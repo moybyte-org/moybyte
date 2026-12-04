@@ -3687,8 +3687,9 @@
 
   function renderShot11(fb, vpW, vpH, framing) {
     // Shot 11 (28.75..32.00 s -> lt = 0.0..3.25 s): Foley Theatre —
-    // Lit lively Art-Deco theatre -> Green gem blackout & dead silence -> Boom's silent shockwave bellow
-    // (4 px shake, flapping headphones, concentric shockwaves) -> bewildered pixel cloud PLOPS onto roof!
+    // Shot 01's EMERALD Art-Deco theatre crowned with giant headphones + EQ sound-bar crest & sound rings,
+    // wooded hills rising to Paint Peak behind, round chasing bulbs, picture-only posters, perspective red-carpet
+    // plaza & brass velvet ropes, terrace-scale Boom stepping onto carpet -> blackout + crest droop + silent bellow!
     const t = state.time;
     const lt = ((t % 3.25) + 3.25) % 3.25;
     const lit = state.lighting;
@@ -3721,16 +3722,17 @@
     const bgL = assets["s11_theatre_bg_light.png"];
     const sheet = assets["s11_boom_cloud.png"];
     const sheetL = assets["s11_boom_cloud_light.png"];
+    const props = assets["props_sheet.png"];
 
-    // 1) Sky + Emerald Art-Deco Foley Theatre Facade
-    const horzCol = skyImg ? (lit ? skyTod[skyImg.data[88 * WORLD_W + 4]] : skyImg.data[88 * WORLD_W + 4]) : 51;
+    // 1) Sky + Wooded Hills to Paint Peak + Emerald Art-Deco Foley Theatre Facade & Perspective Plaza
+    const horzCol = skyImg ? (lit ? skyTod[skyImg.data[84 * WORLD_W + 4]] : skyImg.data[84 * WORLD_W + 4]) : 51;
     for (let y = 0; y < vpH; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
       const srcRow = wy * WORLD_W;
       for (let x = 0; x < vpW; x++) {
         const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-        let c = (wy < 92 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wx]] : skyImg.data[srcRow + wx]) : horzCol;
+        let c = (wy < 88 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wx]] : skyImg.data[srcRow + wx]) : horzCol;
         if (bgImg) {
           const bc = bgImg.data[srcRow + wx];
           if (bc !== TRANSP) {
@@ -3745,109 +3747,142 @@
       }
     }
 
-    // 2) Cheerful rooftop sound-wave arcs while lit -> collapse inward & die on green gem strike!
-    if (lt < hitT + 0.22) {
+    // 2) Giant rooftop headphones CREST: live EQ sound-bars, expanding sound rings -> shrink & earcups DROOP 1-2px dead!
+    const droop = litPhase ? 0 : (lt < hitT + 0.14 ? 1 : 2);
+    // Live 5-bar roof EQ inside dark display window (x=166..218, y=35..42)
+    for (let bar = 0; bar < 5; bar++) {
+      const bx = 171 + bar * 9 - ox;
+      if (litPhase) {
+        const bh = 2 + ((Math.floor(t * 10 + bar * 2.3)) % 6);
+        fbRectFill(fb, vpW, vpH, bx, 42 - bh - oy, 5, bh, bh >= 6 ? 10 : (bh >= 4 ? 11 : 40));
+        fbRectFill(fb, vpW, vpH, bx, 42 - bh - oy, 5, 1, 7);
+      } else {
+        fbRectFill(fb, vpW, vpH, bx, 40 - oy, 5, 2, 54); // dead flat EQ bars!
+      }
+    }
+    // Giant flanking rooftop headphone EARCUPS (droop downward & slightly outward on blackout!)
+    for (const side of ([-1, 1])) {
+      const ex = (side < 0 ? 146 : 226) + side * (droop > 0 ? 1 : 0) - ox;
+      const ey = 28 + droop - oy;
+      fbRect(fb, vpW, vpH, ex - 1, ey - 1, 14, 18, 0);
+      fbRectFill(fb, vpW, vpH, ex, ey, 12, 16, litPhase ? 9 : 28);
+      fbRectFill(fb, vpW, vpH, ex + 2, ey + 2, 8, 12, litPhase ? 10 : 37);
+      fbRectFill(fb, vpW, vpH, ex + (side < 0 ? 3 : 6), ey + 3, 3, 8, litPhase ? 18 : 50);
+    }
+    // Expanding rooftop sound rings while lit -> shrink cleanly into the headphones crest & stop!
+    if (lt < hitT + 0.24) {
       const chase = Math.floor(t * 14);
-      const shrink = litPhase ? 1 : Math.max(0, 1 - (lt - hitT) / 0.22);
+      const shrink = litPhase ? 1 : Math.max(0, 1 - (lt - hitT) / 0.24);
       for (let k = 0; k < 2; k++) {
-        const r = Math.round((10 + ((chase + k * 9) % 18)) * shrink);
-        if (r > 3) {
-          fbCircle(fb, vpW, vpH, 192 - ox, 44 - oy, r, k === 0 ? 10 : 19);
+        const r = Math.round((16 + ((chase + k * 10) % 24)) * shrink);
+        if (r > 5) {
+          fbCircle(fb, vpW, vpH, 192 - ox, 32 - oy, r, k === 0 ? 10 : 19);
         }
       }
     }
 
-    // 3) Marquee bulbs: 11 chasing warm golden/white bulbs while lit -> snap dark L->R on impact (0.65..0.95 s)!
+    // 3) Marquee ROUND warm chasing bulbs (9/10/7) -> pop dark L->R on green gem strike!
     const bulbChase = Math.floor(t * 10);
-    const offCount = litPhase ? 0 : Math.floor((lt - hitT) / 0.026);
+    const offCount = litPhase ? 0 : Math.floor((lt - hitT) / 0.025);
     for (let b = 0; b < 11; b++) {
       const stillLit = b >= offCount && (litPhase || lt < hitT + 0.30);
-      const bx = 98 + b * 18 - ox, by = 69 - oy;
+      const bcx = 102 + b * 18 - ox, bcy = 75 - oy;
+      fbCircleFill(fb, vpW, vpH, bcx, bcy, 5, 0);
       if (stillLit) {
         const bright = ((b + bulbChase) % 2 === 0);
-        fbRect(fb, vpW, vpH, bx - 1, by - 1, 9, 9, 0);
-        fbRectFill(fb, vpW, vpH, bx, by, 7, 7, bright ? 10 : 9);
-        fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 3, 3, bright ? 7 : 18);
+        fbCircleFill(fb, vpW, vpH, bcx, bcy, 4, bright ? 10 : 9);
+        fbRectFill(fb, vpW, vpH, bcx - 2, bcy - 2, 2, 2, bright ? 7 : 18);
       } else {
-        fbRect(fb, vpW, vpH, bx - 1, by - 1, 9, 9, 0);
-        fbRectFill(fb, vpW, vpH, bx, by, 7, 7, 54);
-        fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 2, 2, 51);
+        fbCircleFill(fb, vpW, vpH, bcx, bcy, 4, 54);
+        fbRectFill(fb, vpW, vpH, bcx - 1, bcy - 1, 2, 2, 51);
       }
     }
 
-    // 4) Plush crimson velvet stage curtains parting smoothly (1.12 s) to reveal Boom!
+    // 4) Plush crimson-and-gold stage curtains parting smoothly (1.06..1.22 s) inside proportioned doorway (y=110..190)
     const openU = lt < 1.06 ? 0 : Math.min(1, (lt - 1.06) / 0.16);
-    const curtainOpen = Math.round(4 + 24 * openU);
-    const cw = 48 - curtainOpen;
+    const curtainOpen = Math.round(4 + 22 * openU);
+    const cw = 44 - curtainOpen;
     const cFill = litPhase ? 8 : (lit ? rampsDim[8][2] : 8);
     const cFold = litPhase ? 2 : (lit ? rampsDim[2][1] : 2);
     const cHi = litPhase ? 36 : (lit ? rampsDim[36][3] : 36);
     for (const side of ([-1, 1])) {
-      const cx0 = (side < 0 ? 144 : (192 + curtainOpen)) - ox;
-      const cy0 = 102 - oy;
-      fbRect(fb, vpW, vpH, cx0, cy0, cw, 102, 0);
-      fbRectFill(fb, vpW, vpH, cx0 + 1, cy0 + 1, cw - 2, 100, cFill);
+      const cx0 = (side < 0 ? 148 : (192 + curtainOpen)) - ox;
+      const cy0 = 110 - oy;
+      fbRect(fb, vpW, vpH, cx0, cy0, cw, 80, 0);
+      fbRectFill(fb, vpW, vpH, cx0 + 1, cy0 + 1, cw - 2, 78, cFill);
       for (let fx = 4; fx < cw - 4; fx += 7) {
-        fbLine(fb, vpW, vpH, cx0 + fx, cy0 + 1, cx0 + fx, cy0 + 100, cFold);
-        fbLine(fb, vpW, vpH, cx0 + fx + 2, cy0 + 1, cx0 + fx + 2, cy0 + 100, cHi);
+        fbLine(fb, vpW, vpH, cx0 + fx, cy0 + 1, cx0 + fx, cy0 + 78, cFold);
+        fbLine(fb, vpW, vpH, cx0 + fx + 2, cy0 + 1, cx0 + fx + 2, cy0 + 78, cHi);
       }
-      // Golden curtain tieback sash
-      fbRectFill(fb, vpW, vpH, cx0 + 1, cy0 + 62, cw - 2, 4, litPhase ? 10 : 9);
+      fbRectFill(fb, vpW, vpH, cx0 + 1, cy0 + 48, cw - 2, 4, litPhase ? 10 : 9);
+      fbLine(fb, vpW, vpH, cx0 + 1, cy0 + 78, cx0 + cw - 2, cy0 + 78, litPhase ? 10 : 9);
     }
 
-    // 5) Incoming green diamond gem (0.38..0.65 s) -> slams beside doorway left (106, 192)!
-    const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 3, lt, 0.38, hitT, 48, 18, 106, 192);
+    // 5) Incoming green diamond gem (0.38..0.65 s) -> slams onto plaza left of doorway (104, 198)!
+    const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 3, lt, 0.38, hitT, 48, 18, 104, 198);
     if (landed) {
-      const gx = 106 - ox, gy = 192 - oy;
+      const gx = 104 - ox, gy = 198 - oy;
       if ((Math.floor(t * 6) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 8, 19);
       drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 3);
     }
 
-    // 6) Canonical Boom (full saturation — EXEMPT from dim ramp!) stepping out, inhaling & roaring in TOTAL SILENCE!
-    if (lt >= 1.18 && sheet) {
+    // 6) Terrace-scale Boom (~26 px body, EXEMPT from dim ramp!) stepping forward onto the red carpet!
+    if (lt >= 1.16 && sheet) {
+      const stepU = Math.min(1, (lt - 1.16) / 0.24);
+      const boomY = Math.round(192 + stepU * 14); // steps boldly out onto carpet (y=206)!
       let bSlot = 0;
       if (lt < 1.45) bSlot = 0;
-      else if (lt < 1.75) bSlot = 1; // huge cheek puff inhale
+      else if (lt < 1.75) bSlot = 1; // huge puffed-cheek inhale
       else if (roaring) bSlot = (Math.floor(t * 16) & 1) ? 3 : 2; // silent shockwave bellow!
       else bSlot = 0;
       const boomExempt = new Set([0, 3, 5, 7, 9, 10, 11, 14, 18, 19, 2]);
-      const bx = 192 - 30 - ox;
-      const by = 200 - 47 - oy;
-      blitLitSprite(fb, vpW, vpH, sheet, sheetL, bSlot * 60, 0, 60, 52, bx, by, rampsFocus, lit, false, boomExempt);
-      // Quick blink straight upward at plopped roof cloud (2.88..3.00 s)
+      // Ground contact shadow on red carpet
+      fbRectFill(fb, vpW, vpH, 192 - 11 - ox, boomY - 1 - oy, 22, 3, 2);
+      const bx = 192 - 22 - ox;
+      const by = boomY - 34 - oy;
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, bSlot * 44, 0, 44, 38, bx, by, rampsFocus, lit, false, boomExempt);
       if (!roaring && lt >= 2.88 && lt <= 3.00) {
-        fbRectFill(fb, vpW, vpH, bx + 21, by + 23, 6, 7, 11);
-        fbRectFill(fb, vpW, vpH, bx + 31, by + 23, 6, 7, 11);
-        fbRectFill(fb, vpW, vpH, bx + 21, by + 26, 6, 2, 0);
-        fbRectFill(fb, vpW, vpH, bx + 31, by + 26, 6, 2, 0);
+        fbRectFill(fb, vpW, vpH, bx + 15, by + 16, 4, 5, 11);
+        fbRectFill(fb, vpW, vpH, bx + 23, by + 16, 4, 5, 11);
+        fbRectFill(fb, vpW, vpH, bx + 15, by + 18, 4, 2, 0);
+        fbRectFill(fb, vpW, vpH, bx + 23, by + 18, 4, 2, 0);
       }
     }
 
-    // 7) Concentric golden/white/lime pixel SHOCKWAVE RINGS blasting outward during Boom's silent bellow!
+    // 7) Concentric golden/white/lime SHOCKWAVE RINGS + plaza dust kicked outward during Boom's silent bellow!
     if (roaring) {
       const ru = (lt - 1.75) / 0.60;
       for (let k = 0; k < 3; k++) {
-        const r = Math.round(22 + ((ru * 150 + k * 50) % 150));
-        const rcx = 192 - ox, rcy = 172 - oy;
+        const r = Math.round(18 + ((ru * 146 + k * 48) % 146));
+        const rcx = 192 - ox, rcy = 186 - oy;
         fbCircle(fb, vpW, vpH, rcx, rcy, r, (k % 2 === 0) ? 7 : 10);
         fbCircle(fb, vpW, vpH, rcx, rcy, r + 1, 19);
         if (r > 4) fbCircle(fb, vpW, vpH, rcx, rcy, r - 1, 10);
       }
+      // Plaza dust puffs kicked outward along the perspective stone floor!
+      if (props) {
+        for (let d = 0; d < 4; d++) {
+          const du = ((ru * 1.6 + d * 0.25) % 1);
+          const dir = (d & 1) ? 1 : -1;
+          const dx = Math.round(192 + dir * (22 + du * 96)) - ox;
+          const dy = Math.round(202 - Math.sin(du * Math.PI) * 10 + (d > 1 ? 6 : 0)) - oy;
+          blitSprite(fb, vpW, vpH, props, du > 0.5 ? 0 : 10, du > 0.5 ? 12 : 11, du > 0.5 ? 8 : 12, du > 0.5 ? 8 : 10, dx, dy);
+        }
+      }
     }
 
-    // 8) Bewildered pixel CLOUD dropping straight from top-of-frame (2.35..2.65 s) & PLOPPING flat onto roof!
+    // 8) Bewildered pixel CLOUD dropping straight from top (2.35..2.65 s) & pancaking flat onto roof crest!
     if (lt >= 2.35 && sheet) {
       const dropU = Math.min(1, (lt - 2.35) / 0.30);
       const landedCloud = (dropU >= 1);
-      const cy = landedCloud ? 16 : Math.round(-36 + 52 * dropU * dropU);
+      const cy = landedCloud ? 6 : Math.round(-38 + 44 * dropU * dropU);
       const cSlot = landedCloud ? 1 : 0;
-      blitSprite(fb, vpW, vpH, sheet, cSlot * 76, 52, 76, 44, 192 - 38 - ox, cy - oy);
-      // Soft pillowy PLOP puff accent lines right on roof contact (2.65..2.94 s)!
+      blitSprite(fb, vpW, vpH, sheet, cSlot * 76, 38, 76, 44, 192 - 38 - ox, cy - oy);
       if (landedCloud && lt < 2.94) {
-        fbLine(fb, vpW, vpH, 152 - ox, 45 - oy, 143 - ox, 40 - oy, 7);
-        fbLine(fb, vpW, vpH, 154 - ox, 49 - oy, 145 - ox, 49 - oy, 48);
-        fbLine(fb, vpW, vpH, 232 - ox, 45 - oy, 241 - ox, 40 - oy, 7);
-        fbLine(fb, vpW, vpH, 230 - ox, 49 - oy, 239 - ox, 49 - oy, 48);
+        fbLine(fb, vpW, vpH, 152 - ox, 34 - oy, 143 - ox, 29 - oy, 7);
+        fbLine(fb, vpW, vpH, 154 - ox, 38 - oy, 145 - ox, 38 - oy, 48);
+        fbLine(fb, vpW, vpH, 232 - ox, 34 - oy, 241 - ox, 29 - oy, 7);
+        fbLine(fb, vpW, vpH, 230 - ox, 38 - oy, 239 - ox, 38 - oy, 48);
       }
     }
   }

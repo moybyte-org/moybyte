@@ -2728,145 +2728,266 @@ def make_s10_doodle_sheet() -> ba.PixelBuf:
 # =============================================================================
 
 def make_s11_theatre_bg() -> ba.PixelBuf:
-    """Medium Foley Theatre emerald Art-Deco entrance (384x240, transparent sky above roof so
-    01_sky shows warm morning while lit -> cool overcast powerOut on blackout!).
-    Features stepped Art-Deco crown pediment, sculpted rooftop headphones ornament, fluted emerald
-    pilasters, brass trim, recessed marquee lightbox, poster cases, dark doorway cavity, and
-    red-carpeted stone sidewalk plaza foreground.
+    """Shot 11 Foley Theatre (384x240) built to Shot 01's 5-plane richness:
+      1) Sky (transparent above hills/roof so 01_sky flips morning -> cool slate-lavender powerOut!)
+      2) Far plane: wooded green hills rising behind the theatre toward distant Paint Peak upper-right
+      3) Mid plane: EMERALD-GREEN Art-Deco facade (3/11/40 family, NEVER teal!), stepped pilasters, brass trim,
+         rooftop giant headphones crest housing (earcups & EQ animated live in JS so they droop dead!),
+         recessed marquee lightbox for round chasing bulbs, picture-only posters (cartoon cat + Moy on stage),
+         side stage door right, well-proportioned doorway arch
+      4) Action plane: perspective stone plaza with widening red carpet runner & two brass velvet-rope posts
+      5) Foreground framing: trimmed emerald hedge corner bottom-left & ornate theatre lamp post right!
     """
     b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
 
-    # Distant muted side trees flanking theatre (x<64 and x>320, y=130..204)
-    for tx, ty, tr in ((28, 166, 28), (50, 178, 22), (336, 176, 24), (360, 164, 30)):
-        b.ellipse(tx, ty, tr, tr * 0.85, 3, 1)
-        b.ellipse(tx - 3, ty - 4, tr * 0.78, tr * 0.62, 32, 2)
-        b.ellipse(tx - 6, ty - 8, tr * 0.44, tr * 0.35, 35, 2)
+    # --- PLANE 2 (FAR): Wooded hills rising behind Foley Theatre up to distant Paint Peak! ---
+    # Far distant Paint Peak summit peeking above wooded hills upper-right (x=296..383, y=28..112)
+    px_c, py_t, py_b = 342, 32, 114
+    for y in range(py_t, py_b):
+        p = (y - py_t) / float(py_b - py_t)
+        hw = 5.0 + p * 44.0
+        for x in range(max(0, int(px_c - hw)), min(ba.W, int(px_c + hw) + 1)):
+            dy_d = 56 + int(5 * math.sin((x - px_c) * 0.28))
+            dm_d = 78 + int(5 * math.cos((x - px_c) * 0.26))
+            lit_s = x < px_c + hw * 0.22
+            if y < dy_d:
+                b.set(x, y, 10 if lit_s else 31, 2 if lit_s else 1)
+            elif y < dm_d:
+                b.set(x, y, 14 if lit_s else 25, 2 if lit_s else 1)
+            else:
+                b.set(x, y, 12 if lit_s else 22, 2 if lit_s else 1)
+    b.rect(px_c - 4, py_t - 5, 8, 6, 50, 2)
 
-    # 1. Main Emerald-Green Art-Deco Theatre Facade (x=64..320, y=50..204)
-    fx0, fx1, fy0, fy1 = 64, 320, 50, 204
+    # Rolling wooded hills flanking & behind the theatre (y=98..190)
+    for x in range(ba.W):
+        crest = int(104 - math.sin(x * 0.018 + 0.5) * 14 - (8 if x > 260 else 0))
+        for y in range(crest, 192):
+            d = y - crest
+            n = ba.vnoise(x * 0.09, y * 0.11, seed=111)
+            c = 35 if (d <= 2 and n > -0.1) else (32 if d < 18 else (3 if n > -0.1 else 58))
+            b.set(x, y, c, 2 if d < 24 else 1)
+    # Shot 01 round pixel trees nestled along the hills left & right of the theatre
+    for tx, ty, tr, sd in (
+        (24, 134, 14, 1), (48, 146, 13, 2), (62, 168, 12, 3),
+        (334, 138, 15, 4), (358, 126, 14, 5), (374, 154, 13, 6),
+    ):
+        _stamp_round_tree(b, tx, ty, tr, sd)
+
+    # --- PLANE 3 (MID): EMERALD GREEN Art-Deco Foley Theatre Facade (x=66..318, y=54..190) ---
+    fx0, fx1, fy0, fy1 = 66, 318, 54, 190
     for y in range(fy0, fy1):
         for x in range(fx0, fx1):
-            # Fluted Art-Deco vertical pilasters along left & right wings
-            in_left_wing = (x < 138)
-            in_right_wing = (x > 246)
-            if in_left_wing or in_right_wing:
-                flute = ((x - fx0) % 10)
+            in_wing = (x < 142) or (x > 242)
+            if in_wing:
+                # Stepped emerald Art-Deco fluted pilasters (3/11/40/58 family — true EMERALD, ZERO teal!)
+                flute = (x - fx0) % 10
                 if flute == 0:
-                    c, lv = 1, 0
-                elif flute <= 2:
-                    c, lv = 35, 3
+                    c, lv = 58, 0   # deep forest shadow flute groove
+                elif flute in (1, 2):
+                    c, lv = 11, 3   # bright emerald sunlit bevel (ramps cleanly to 3/47 morning & 3 powerOut!)
                 elif flute >= 8:
-                    c, lv = 3, 1
+                    c, lv = 58, 1
                 else:
-                    c, lv = 32, 2
+                    c, lv = 3, 2    # rich emerald body (#008751!)
             else:
-                # Centre wall above doorway
-                c, lv = (32 if (y % 12) else 3), 2
+                # Centre wall panels above doorway
+                c, lv = (3 if (y % 10) else 58), 2
             b.set(x, y, c, lv)
 
-    # Stepped Art-Deco golden-brass trim rails & corner piers
-    for tx in (64, 72, 134, 248, 310, 318):
+    # Stepped Art-Deco brass pilasters & horizontal deco mouldings
+    for tx in (66, 74, 138, 244, 308, 316):
         b.rect(tx, fy0, 3, fy1 - fy0, 9, 3)
         b.line(tx, fy0, tx, fy1 - 1, 10, 4)
+    b.rect(66, 98, 252, 3, 9, 3)
+    b.line(66, 98, 317, 98, 10, 4)
 
-    # Art-Deco Roof Parapet Cornice (x=58..326, y=42..54) + stepped centre pediment!
-    b.rect(58, 43, 268, 11, 32, 2)
-    b.rect(58, 43, 268, 3, 10, 3)
-    b.rect(58, 52, 268, 2, 9, 2)
-    b.rect(144, 34, 96, 10, 3, 1)
-    b.rect(144, 34, 96, 2, 10, 3)
-    # Sculpted ornamental headphone crest flanking the centre roof pediment (echoes Shot 01!)
-    b.rect(134, 34, 10, 12, 9, 3)
-    b.rect(136, 36, 6, 8, 10, 4)
-    b.rect(240, 34, 10, 12, 9, 3)
-    b.rect(242, 36, 6, 8, 10, 4)
+    # Art-Deco Stepped Roof Parapet Cornice (x=60..324, y=46..56) + central sound-bar pediment (x=152..232, y=32..48)
+    b.rect(60, 46, 264, 10, 3, 2)
+    b.rect(60, 46, 264, 3, 10, 3)
+    b.rect(60, 54, 264, 2, 9, 2)
+    # Stepped deco shoulder risers flanking the headphones crest
+    b.rect(128, 39, 128, 8, 3, 2)
+    b.line(128, 39, 255, 39, 11, 3)
+    b.rect(152, 30, 80, 16, 3, 2)
+    b.line(152, 30, 231, 30, 10, 3)
+    # Recessed dark sound-bar equalizer display window on the roof crest (EQ bars animated live in JS!)
+    b.rect(164, 33, 56, 11, 0, 0)
+    b.rect(165, 34, 54, 9, 55, 0)
+    # Giant rooftop headphone ARCH BAND curving proudly over the sound-bar crest (fits cleanly inside Desk y>=22!)
+    for a_i in range(60):
+        a = math.pi + (a_i / 59.0) * math.pi
+        hx = int(round(192 + math.cos(a) * 39))
+        hy = int(round(37 + math.sin(a) * 14))
+        b.ellipse(hx, hy, 2.5, 2.5, 0, 1)
+    for a_i in range(60):
+        a = math.pi + (a_i / 59.0) * math.pi
+        hx = int(round(192 + math.cos(a) * 39))
+        hy = int(round(37 + math.sin(a) * 14))
+        b.ellipse(hx, hy, 1.4, 1.4, 11 if hy < 28 else 3, 3)
+
     # Crisp dark outlines around roof & facade silhouette
-    b.rect(57, 42, 270, 1, 0, 1)
-    b.line(57, 42, 57, 54, 0, 1)
-    b.line(326, 42, 326, 54, 0, 1)
-    b.line(63, 54, 63, 204, 0, 1)
-    b.line(320, 54, 320, 204, 0, 1)
-    b.rect(133, 33, 118, 1, 0, 1)
-    b.line(133, 33, 133, 44, 0, 1)
-    b.line(250, 33, 250, 44, 0, 1)
+    b.rect(59, 45, 266, 1, 0, 1)
+    b.line(59, 45, 59, 56, 0, 1)
+    b.line(324, 45, 324, 56, 0, 1)
+    b.line(65, 56, 65, 190, 0, 1)
+    b.line(318, 56, 318, 190, 0, 1)
 
-    # 2. Recessed Marquee Lightbox Canopy (x=88..296, y=60..86) — bulbs animated live in JS!
-    b.rect(87, 59, 210, 28, 0, 1)
-    b.rect(88, 60, 208, 26, 9, 3)
-    b.rect(90, 62, 204, 22, 55, 0)
-    b.line(88, 60, 295, 60, 18, 4)
-    b.line(88, 85, 295, 85, 4, 1)
+    # 2. Recessed Marquee Lightbox Canopy (x=88..296, y=62..88) — round chasing bulbs drawn live in JS!
+    b.rect(87, 61, 210, 28, 0, 1)
+    b.rect(88, 62, 208, 26, 9, 3)
+    b.rect(90, 64, 204, 22, 55, 0)
+    b.line(88, 62, 295, 62, 18, 4)
+    b.line(88, 87, 295, 87, 4, 1)
 
-    # 3. Flanking Glass Poster Display Cases left & right of doorway!
-    for px in (82, 264):
-        b.rect(px - 1, 114, 40, 56, 0, 1)
-        b.rect(px, 115, 38, 54, 9, 3)
-        b.rect(px + 3, 118, 32, 48, 55, 0)
-        # Cute little framed poster graphic inside each case (sound-wave icon!)
-        b.rect(px + 6, 122, 26, 40, 32, 2)
-        b.ellipse(px + 19, 138, 8.0, 8.0, 10, 3)
-        b.ellipse(px + 19, 138, 4.5, 4.5, 3, 1)
-        b.rect(px + 10, 152, 18, 3, 18, 3)
-        b.rect(px + 13, 157, 12, 2, 7, 3)
+    # 3. PICTURE-ONLY Poster Display Cases left & right of doorway (ZERO letters!)
+    # Left Poster (x=84..122, y=112..162): Cute Cartoon Orange Cat face on navy backdrop!
+    b.rect(83, 111, 40, 52, 0, 1)
+    b.rect(84, 112, 38, 50, 9, 3)
+    b.rect(87, 115, 32, 44, 1, 1)
+    b.rect(89, 117, 28, 40, 60, 2)
+    # Cartoon cat ears, head, eyes, whiskers & pink nose
+    b.poly([(94, 134), (96, 122), (102, 130)], 9, 3)
+    b.poly([(112, 134), (110, 122), (104, 130)], 9, 3)
+    b.ellipse(103, 138, 9.5, 8.0, 9, 3)
+    b.ellipse(103, 141, 6.0, 4.5, 18, 3)
+    b.rect(98, 135, 3, 3, 0, 2)
+    b.set(98, 135, 7, 3)
+    b.rect(105, 135, 3, 3, 0, 2)
+    b.set(105, 135, 7, 3)
+    b.set(103, 140, 14, 3)  # cute pink cat nose
+    b.line(91, 139, 95, 140, 7, 3)
+    b.line(91, 142, 95, 142, 7, 3)
+    b.line(111, 140, 115, 139, 7, 3)
+    b.line(111, 142, 115, 142, 7, 3)
 
-    # 4. Recessed Stage Entrance Arch / Doorway Cavity (x=142..242, y=102..204)
-    b.rect(140, 98, 104, 106, 9, 3)
-    b.rect(142, 100, 100, 104, 0, 0)
-    b.rect(144, 102, 96, 102, 55, 0)
-    b.line(140, 98, 243, 98, 18, 4)
+    # Right Poster (x=254..292, y=112..162): Stage Curtain & Smiling Mini Moy Face (wordless!)
+    b.rect(253, 111, 40, 52, 0, 1)
+    b.rect(254, 112, 38, 50, 9, 3)
+    b.rect(257, 115, 32, 44, 55, 0)
+    b.rect(259, 117, 28, 40, 18, 3)  # warm stage spotlight backdrop
+    # Mini crimson curtains flanking poster
+    b.rect(259, 117, 5, 40, 8, 2)
+    b.rect(282, 117, 5, 40, 8, 2)
+    b.rect(259, 117, 28, 5, 2, 2)
+    # Cute mini notched lavender Moy silhouette in centre of spotlight!
+    b.rect(267, 133, 12, 12, 13, 3)
+    b.rect(275, 133, 4, 4, 18, 3)  # top-right notch
+    b.rect(267, 142, 12, 3, 2, 2)
+    b.rect(269, 136, 2, 3, 7, 3)
+    b.set(270, 137, 0, 2)
+    b.rect(273, 136, 2, 3, 7, 3)
+    b.set(274, 137, 0, 2)
+    b.line(270, 141, 274, 141, 0, 2)
 
-    # 5. Theatre Stone Sidewalk Plaza + Plush Red Carpet Runner (y=204..239)
-    for y in range(204, ba.H):
+    # Side Stage Door tucked on far-right theatre wing (x=298..314, y=156..190)
+    b.rect(297, 155, 18, 35, 0, 1)
+    b.rect(298, 156, 16, 34, 58, 1)
+    b.rect(300, 159, 12, 13, 3, 2)
+    b.rect(300, 175, 12, 12, 3, 2)
+    b.rect(311, 173, 2, 2, 10, 3)  # brass doorknob!
+
+    # 4. Proportioned Stage Entrance Doorway (x=146..238, y=110..190 — Boom reads boldly stepping out!)
+    b.rect(144, 106, 96, 84, 9, 3)
+    b.rect(146, 108, 92, 82, 0, 0)
+    b.rect(148, 110, 88, 80, 55, 0)
+    b.line(144, 106, 239, 106, 18, 4)
+
+    # --- PLANE 4 (ACTION): Perspective Stone Plaza + Widening Red Carpet + Two Brass Velvet-Rope Posts ---
+    for y in range(190, ba.H):
+        t_p = (y - 190) / float(ba.H - 190)
+        # Widening perspective red carpet runner from doorway (hw=34 -> hw=58)!
+        carp_hw = 34.0 + t_p * 26.0
         for x in range(ba.W):
-            if y == 204:
+            if y == 190:
                 b.set(x, y, 0, 1)
-            elif 148 <= x <= 236 and y >= 205:
-                # Subtle velvet red carpet runner with gold border trim!
-                if x in (148, 149, 235, 236):
-                    b.set(x, y, 9, 3)
-                elif x in (150, 234):
-                    b.set(x, y, 10, 3)
+                continue
+            dx_c = abs(x - 192)
+            if dx_c <= carp_hw:
+                if dx_c >= carp_hw - 2.0:
+                    b.set(x, y, 9, 3)   # outer brass/gold trim
+                elif dx_c >= carp_hw - 3.5:
+                    b.set(x, y, 10, 3)  # inner gold stripe
                 else:
-                    b.set(x, y, 2 if ((x + y) & 3) == 0 else 8, 2)
+                    b.set(x, y, 2 if ((x + y) & 3) == 0 else 8, 2)  # plush crimson velvet
             else:
-                row = (y - 205) // 10
-                mortar = ((y - 205) % 10 == 0) or ((x + (row & 1) * 14) % 28 == 0)
-                if mortar:
+                # Perspective paving stone grid fanning cleanly from (192, 140)!
+                row_y = int(math.sqrt(t_p) * 5.2)
+                is_horiz = (y in (196, 204, 214, 226, 238))
+                persp_x = (x - 192) / (0.52 + t_p * 0.72)
+                is_vert = (abs((persp_x % 32.0)) < 1.3)
+                if is_horiz or is_vert:
                     b.set(x, y, 54, 1)
                 else:
-                    b.set(x, y, 50 if y < 214 else 51, 2 if y < 222 else 1)
+                    tile_h = (int(persp_x // 32) * 13 + row_y * 29) & 3
+                    b.set(x, y, 50 if tile_h < 2 else (49 if y < 206 else 51), 2 if y < 218 else 1)
+
+    # Two ornate Brass Velvet-Rope Stanchion Posts flanking the red carpet (x=140 & x=244, y=184..210)
+    for px in (140, 244):
+        b.ellipse(px, 211, 6.0, 2.2, 54, 0)  # contact shadow on stone plaza
+        b.ellipse(px, 210, 5.0, 1.8, 9, 3)   # weighted brass base
+        b.rect(px - 1, 188, 3, 22, 9, 3)     # brass pole
+        b.line(px - 1, 188, px - 1, 209, 10, 4)
+        b.circle(px, 186, 3, 10, 4)          # brass ball finial
+        b.set(px - 1, 185, 7, 4)
+        # Draped catenary crimson velvet rope leading out toward theatre pilasters
+        rx_end = 104 if px < 192 else 280
+        for s in range(37):
+            u = s / 36.0
+            rx = int(round(px + (rx_end - px) * u))
+            ry = int(round(192 + math.sin(u * math.pi) * 8))
+            b.rect(rx, ry, 2, 2, 8, 2)
+            b.set(rx, ry + 2, 2, 1)
+
+    # --- PLANE 5 (FOREGROUND FRAMING): Trimmed emerald box-hedge bottom-left & Theatre Lamp Post bottom-right! ---
+    # Trimmed emerald hedge framing bottom-left corner (x=0..56, y=194..239)
+    b.rect(0, 198, 54, 42, 58, 1)
+    b.rect(0, 196, 52, 10, 3, 2)
+    b.line(0, 196, 51, 196, 35, 3)
+    for lx in range(4, 50, 7):
+        for ly in range(202, 236, 7):
+            b.set(lx + (ly & 3), ly, 32 if ((lx + ly) & 1) else 11, 2)
+    b.line(52, 196, 52, 239, 0, 1)
+    b.line(0, 195, 52, 195, 0, 1)
+
+    # Ornate dark-iron & glowing-globe Theatre Lamp Post framing right edge (x=338..354, y=132..239)
+    b.rect(343, 148, 4, 92, 54, 1)
+    b.line(343, 148, 343, 239, 50, 2)
+    b.rect(339, 224, 12, 16, 54, 1)
+    b.line(339, 224, 350, 224, 50, 2)
+    b.rect(338, 146, 14, 3, 9, 3)
+    b.ellipse(345, 138, 6.5, 7.5, 18, 3)  # warm frosted glass lamp globe
+    b.ellipse(344, 136, 4.0, 4.5, 7, 4)
+    b.rect(340, 129, 10, 3, 54, 1)
     return b
 
 
 def draw_s11_boom(slot: int) -> ba.PixelBuf:
-    """Draw one 60x52 canonical Boom matching docs/design/moy_island_characters/boom.png!
-    MOY64 palette: 11 (vivid emerald green body), 3 (deep forest band/boots), 19 (lime-mint shine pill),
-    9/10/18 (chunky golden-orange headphone earcups), 5 (charcoal-taupe headband), 0 (bold 2px black outline).
-    Feet sit at y=47 (cx=30).
+    """Draw one 44x38 terrace-scale canonical Boom (~26 px body, ~32 px with headphones, matching
+    boom_sprites_1x.png & pixel_sprites.png; crisp 1px black outline, anchor cx=22, feet_y=34).
+    ZERO arms!
     Slots:
       0 = curious step-out looking straight UP at the dark marquee / roof cloud
       1 = HUGE puffed-cheek deep inhale (cheeks bulging wide left & right!)
-      2 = SILENT SHOCKWAVE BELLOW A (boom.png 'BOOM! Shout': > < eyes, giant roaring teeth+tongue mouth,
-          golden headphones flapping outward off ears!)
+      2 = SILENT SHOCKWAVE BELLOW A (> < eyes, giant roaring teeth+tongue mouth, headphones flapping out!)
       3 = SILENT SHOCKWAVE BELLOW B (alternating frame: headphones flapping wider + huge roar!)
     """
-    s = ba.PixelBuf(60, 52, fill=ba.TRANSP, with_light=True)
-    puff = 4 if slot == 1 else (2 if slot in (2, 3) else 0)
-    x0, x1 = 16 - puff, 44 + puff
-    y0, y1 = 15, 42
-    notch_x, notch_y = 36 + puff // 2, 23
+    s = ba.PixelBuf(44, 38, fill=ba.TRANSP, with_light=True)
+    puff = 3 if slot == 1 else (1 if slot in (2, 3) else 0)
+    x0, x1 = 12 - puff, 31 + puff  # ~20px canonical terrace width
+    y0, y1 = 11, 30                # ~20px body height
+    notch_x, notch_y = 26 + puff // 2, 16
 
-    # Charcoal-taupe headphone headband arching smoothly over Boom's head (index 5)
-    vib = 0 if slot < 2 else (3 if slot == 2 else 5)
-    for a_i in range(44):
-        a = math.pi + (a_i / 43.0) * math.pi
-        hx = int(round(30 + math.cos(a) * (17 + vib)))
-        hy = int(round(27 + math.sin(a) * (19 + vib // 2)))
-        s.ellipse(hx, hy, 2.2, 2.2, 5, 2)
+    # Charcoal headphone headband arching smoothly over Boom's head
+    vib = 0 if slot < 2 else (2 if slot == 2 else 4)
+    for a_i in range(36):
+        a = math.pi + (a_i / 35.0) * math.pi
+        hx = int(round(22 + math.cos(a) * (12 + vib)))
+        hy = int(round(19 + math.sin(a) * (13 + vib // 2)))
+        s.rect(hx - 1, hy - 1, 2, 2, 5, 2)
 
-    # Stubby forest-green boots planted cleanly at y=47
-    s.rect(19, 43, 8, 5, 3, 1)
-    s.rect(33, 43, 8, 5, 3, 1)
+    # Sturdy forest-green feet grounded at y=34
+    s.rect(14, 31, 5, 3, 3, 1)
+    s.rect(25, 31, 5, 3, 3, 1)
 
     # Canonical notched Boom body (vivid emerald 11, forest band 3, lime-mint shine pill 19)
     for y in range(y0, y1 + 1):
@@ -2875,60 +2996,52 @@ def draw_s11_boom(slot: int) -> ba.PixelBuf:
                 continue
             if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
                 continue
-            if y >= y1 - 4:
+            if y >= y1 - 3:
                 s.set(x, y, 3, 1)
             else:
-                s.set(x, y, 19 if (y <= y0 + 2 or x >= x1 - 2) else 11, 2)
-    # Canonical lime-mint pill shine top-left
-    s.rect(x0 + 4, y0 + 3, 7, 3, 19, 3)
+                s.set(x, y, 19 if (y <= y0 + 1 or x >= x1 - 1) else 11, 2)
+    s.line(x0 + 3, y0 + 2, x0 + 6, y0 + 2, 19, 3)
+    s.set(x0 + 4, y0 + 3, 19, 3)
 
-    # Chunky golden-orange headphone earcups flanking ears (flapping outward during bellow!)
+    # Chunky golden-orange headphone earcups flanking ears (flapping outward during silent bellow!)
     for side in (-1, 1):
-        ex = (x0 - 4 - vib) if side < 0 else (x1 - 2 + vib)
-        ey = 24 - (vib // 2)
-        s.rect(ex, ey, 7, 13, 9, 3)
-        s.rect(ex + 1, ey + 1, 5, 11, 10, 3)
-        s.rect(ex + (2 if side < 0 else 3), ey + 2, 2, 8, 18, 4)
+        ex = (x0 - 3 - vib) if side < 0 else (x1 - 1 + vib)
+        ey = 17 - (vib // 2)
+        s.rect(ex, ey, 5, 9, 9, 3)
+        s.rect(ex + 1, ey + 1, 3, 7, 10, 3)
+        s.line(ex + (1 if side < 0 else 2), ey + 2, ex + (1 if side < 0 else 2), ey + 6, 18, 4)
 
-    # Bold 2px cartoon black outline (matches boom.png!)
-    s.outline(0, inside=False)
+    # Crisp 1px black exterior outline (matches canonical terrace Moy, Zip, Chill & Doodle!)
     s.outline(0, inside=False)
 
     # Expressive Boom Eyes & Mouth!
-    ey = 23
+    ey = 16
     if slot == 0:
-        # Looking straight UP at the unlit marquee / roof cloud
-        for ex in (21, 31):
-            s.rect(ex, ey, 6, 7, 7, 2)
-            s.rect(ex + 2, ey, 3, 3, 0, 2)
-        s.rect(27, ey + 11, 6, 2, 0, 2)
+        for ex in (15, 23):
+            s.rect(ex, ey, 4, 5, 7, 2)
+            s.rect(ex + 1, ey, 2, 2, 0, 2)
+        s.line(19, ey + 8, 23, ey + 8, 0, 2)
     elif slot == 1:
-        # HUGE puffed-cheek deep inhale!
-        for ex in (21, 31):
-            s.rect(ex, ey, 6, 6, 7, 2)
-            s.rect(ex + 2, ey + 1, 3, 3, 0, 2)
-        # Bulging puffed cheek highlight circles + tight pinched inhale mouth
-        s.ellipse(x0 + 4, ey + 10, 3.5, 3.5, 19, 3)
-        s.ellipse(x1 - 4, ey + 10, 3.5, 3.5, 19, 3)
-        s.line(25, ey + 10, 35, ey + 10, 0, 2)
-        s.line(25, ey + 8, 25, ey + 12, 0, 2)
-        s.line(35, ey + 8, 35, ey + 12, 0, 2)
+        for ex in (15, 23):
+            s.rect(ex, ey, 4, 4, 7, 2)
+            s.rect(ex + 1, ey + 1, 2, 2, 0, 2)
+        # Bulging puffed cheeks + pinched inhale mouth
+        s.ellipse(x0 + 3, ey + 7, 2.5, 2.5, 19, 3)
+        s.ellipse(x1 - 3, ey + 7, 2.5, 2.5, 19, 3)
+        s.line(18, ey + 7, 25, ey + 7, 0, 2)
+        s.line(18, ey + 6, 18, ey + 8, 0, 2)
+        s.line(25, ey + 6, 25, ey + 8, 0, 2)
     else:
-        # SILENT SHOCKWAVE BELLOW (matches boom.png 'BOOM! Shout'!): squeezed > < eyes + GIANT open mouth!
-        # Left '>' eye
-        for k in range(2):
-            s.line(20, ey + k, 26, ey + 3 + k, 0, 2)
-            s.line(26, ey + 3 + k, 20, ey + 6 + k, 0, 2)
-        # Right '<' eye
-        for k in range(2):
-            s.line(39, ey + k, 33, ey + 3 + k, 0, 2)
-            s.line(33, ey + 3 + k, 39, ey + 6 + k, 0, 2)
-        # Giant wide-open roaring mouth with upper white teeth row & pink tongue!
-        mr = 7.5 if slot == 3 else 6.8
-        s.ellipse(30, ey + 13, mr, 5.8, 0, 2)
-        s.ellipse(30, ey + 13, mr - 2.0, 4.0, 2, 2)
-        s.rect(25, ey + 9, 10, 2, 7, 2)
-        s.ellipse(30, ey + 15, 4.2, 2.4, 14, 3)
+        # Squeezed > < eyes + GIANT silent roaring mouth!
+        s.line(14, ey, 18, ey + 2, 0, 2)
+        s.line(18, ey + 2, 14, ey + 4, 0, 2)
+        s.line(28, ey, 24, ey + 2, 0, 2)
+        s.line(24, ey + 2, 28, ey + 4, 0, 2)
+        mr = 5.5 if slot == 3 else 4.8
+        s.ellipse(21, ey + 9, mr, 4.2, 0, 2)
+        s.ellipse(21, ey + 9, mr - 1.5, 2.8, 2, 2)
+        s.line(18, ey + 7, 24, ey + 7, 7, 2)
+        s.ellipse(21, ey + 11, 2.8, 1.5, 14, 3)
     return s
 
 
@@ -2936,15 +3049,12 @@ def draw_s11_cloud(plopped: bool) -> ba.PixelBuf:
     """Draw one 76x44 bewildered pixel cloud (plopped=False: falling startled; plopped=True: pancaked flat on roof!)."""
     s = ba.PixelBuf(76, 44, fill=ba.TRANSP, with_light=True)
     if not plopped:
-        # Fluffy startled falling cloud
         s.ellipse(38, 24, 22, 11, 7, 3)
         s.ellipse(26, 18, 12, 10, 7, 3)
         s.ellipse(42, 16, 14, 11, 7, 3)
         s.ellipse(52, 22, 10, 9, 7, 3)
         s.ellipse(38, 29, 20, 5, 48, 2)
         s.outline(0, inside=False)
-        s.outline(0, inside=False)
-        # Startled wide eyes looking down + tiny 'o' mouth
         s.rect(29, 18, 5, 6, 0, 2)
         s.rect(30, 19, 3, 4, 7, 2)
         s.rect(31, 21, 2, 2, 0, 2)
@@ -2953,15 +3063,12 @@ def draw_s11_cloud(plopped: bool) -> ba.PixelBuf:
         s.rect(44, 21, 2, 2, 0, 2)
         s.rect(37, 26, 3, 3, 0, 2)
     else:
-        # Pancaked bewildered cloud PLOPPED flat across the roof parapet!
         s.ellipse(38, 30, 32, 7, 7, 3)
         s.ellipse(22, 25, 12, 7, 7, 3)
         s.ellipse(38, 23, 15, 8, 7, 3)
         s.ellipse(54, 25, 12, 7, 7, 3)
         s.rect(10, 32, 56, 5, 48, 2)
         s.outline(0, inside=False)
-        s.outline(0, inside=False)
-        # Tiny stunned bewildered dot eyes & flat puzzled mouth!
         s.rect(29, 25, 4, 4, 0, 2)
         s.set(30, 26, 7, 2)
         s.rect(43, 25, 4, 4, 0, 2)
@@ -2971,13 +3078,13 @@ def draw_s11_cloud(plopped: bool) -> ba.PixelBuf:
 
 
 def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
-    """Pack Boom (Row 0: 4 x 60x52) and Bewildered Cloud (Row 1: 2 x 76x44) into one crisp sheet."""
-    sheet = ba.PixelBuf(240, 96, fill=ba.TRANSP, with_light=True)
+    """Pack terrace-scale Boom (Row 0: 4 x 44x38) and Bewildered Cloud (Row 1: 2 x 76x44)."""
+    sheet = ba.PixelBuf(176, 84, fill=ba.TRANSP, with_light=True)
     for fi in range(4):
         fr = draw_s11_boom(fi)
-        ox = fi * 60
-        for y in range(52):
-            for x in range(60):
+        ox = fi * 44
+        for y in range(38):
+            for x in range(44):
                 c = fr.get(x, y)
                 if c != ba.TRANSP:
                     sheet.set(ox + x, y, c, fr.get_light(x, y))
@@ -2988,7 +3095,7 @@ def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
             for x in range(76):
                 c = fr.get(x, y)
                 if c != ba.TRANSP:
-                    sheet.set(ox + x, 52 + y, c, fr.get_light(x, y))
+                    sheet.set(ox + x, 38 + y, c, fr.get_light(x, y))
     return sheet
 
 
