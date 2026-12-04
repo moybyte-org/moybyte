@@ -11,6 +11,9 @@
 set(MOY_SSH ${CMAKE_CURRENT_LIST_DIR})
 file(GLOB MOY_SSH_DB_SRCS ${MOY_SSH}/dropbear/src/*.c ${MOY_SSH}/dropbear/libtommath/*.c)
 file(GLOB_RECURSE MOY_SSH_LTC_SRCS ${MOY_SSH}/dropbear/libtomcrypt/*.c)
+# Dropbear's client half (cli-*.c, port/moy_ssh_cli.h) is vendored for the
+# SSH client (#21), which no board builds yet.
+list(FILTER MOY_SSH_DB_SRCS EXCLUDE REGEX "/cli-[^/]*\\.c$")
 
 add_library(moy_ssh_core STATIC ${MOY_SSH_DB_SRCS} ${MOY_SSH_LTC_SRCS}
     ${MOY_SSH}/moy_ssh.c

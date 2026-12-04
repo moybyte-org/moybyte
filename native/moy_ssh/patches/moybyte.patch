@@ -40,6 +40,16 @@ the server runs inside the kernel's process, one session served at a time.
   each list's name a pointer to its copy, not .data.
 - svr-authpubkey.c: the authorized keys are the store's, read by the server
   at the connection's start (moy_ssh_keys), not a file under a home folder.
+- cli-session.c, cli-chansession.c, cli-auth.c, cli-authinteract.c and
+  cli-kex.c (the client, where a board builds one, moy_ssh_cli.h): an exit
+  jumps back to the client's step instead of exit(); the log is
+  moy_ssh_cli_log; cli_session_begin is a session set up without its loop,
+  cli_session_step one turn of it; no tty modes, signals or std fds: the
+  channel's ends are the console's (moy_ssh_cli_fd), its size the
+  console's screen (moy_ssh_cli_winsize); a password is the one asked
+  before the session (moy_ssh_cli_password) and an echoed prompt gets no
+  answer; the host key is checked against the console's known hosts
+  (moy_ssh_cli_hostkey), not ~/.ssh/known_hosts and a tty prompt.
 
 diff --git a/libtomcrypt/src/misc/crypt/crypt_cipher_descriptor.c b/libtomcrypt/src/misc/crypt/crypt_cipher_descriptor.c
 index ccc9890..1458331 100644
@@ -1090,3 +1100,319 @@ index 6e50f8f..7a25990 100644
  
  /* Used to work around Memory Sanitizer false positives */
  #if defined(__has_feature)
+diff -ru a/src/cli-auth.c b/src/cli-auth.c
+--- a/src/cli-auth.c
++++ b/src/cli-auth.c
+@@ -31,6 +31,9 @@
+ #include "ssh.h"
+ #include "packet.h"
+ #include "runopts.h"
++#if DROPBEAR_MOY
++#include "moy_ssh_cli.h"
++#endif
+ 
+ /* Send a "none" auth request to get available methods */
+ void cli_auth_getmethods() {
+@@ -360,7 +363,12 @@
+ 	}
+ 
+ 	if (!cli_opts.batch_mode) {
++#if DROPBEAR_MOY
++		/* asked before the session started: no prompt waits in it */
++		password = moy_ssh_cli_password(prompt);
++#else
+ 		password = getpass(prompt);
++#endif
+ 	}
+ 
+ 	/* 0x03 is a ctrl-c character in the buffer. */
+diff -ru a/src/cli-authinteract.c b/src/cli-authinteract.c
+--- a/src/cli-authinteract.c
++++ b/src/cli-authinteract.c
+@@ -28,6 +28,9 @@
+ #include "session.h"
+ #include "ssh.h"
+ #include "runopts.h"
++#if DROPBEAR_MOY
++#include "moy_ssh_cli.h"
++#endif
+ 
+ #if DROPBEAR_CLI_INTERACT_AUTH
+ 
+@@ -39,6 +42,13 @@
+ 	char buf[DROPBEAR_MAX_CLI_PASS];
+ 	char* ret = NULL;
+ 
++#if DROPBEAR_MOY
++	/* the console asks nothing mid-session: an echoed prompt gets no answer */
++	(void)tty; (void)buf; (void)ret;
++	moy_ssh_cli_log(LOG_INFO, prompt);
++	return m_strdup("");
++#endif
++
+ 	fprintf(stderr, "%s", prompt);
+ 
+ 	tty = fopen(_PATH_TTY, "r");
+diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
+--- a/src/cli-chansession.c
++++ b/src/cli-chansession.c
+@@ -34,6 +34,9 @@
+ #include "termcodes.h"
+ #include "chansession.h"
+ #include "agentfwd.h"
++#if DROPBEAR_MOY
++#include "moy_ssh_cli.h"
++#endif
+ 
+ static void cli_closechansess(const struct Channel *channel);
+ static int cli_initchansess(struct Channel *channel);
+@@ -95,6 +98,12 @@
+ /* Taken from OpenSSH's sshtty.c:
+  * RCSID("OpenBSD: sshtty.c,v 1.5 2003/09/19 17:43:35 markus Exp "); */
+ static void cli_tty_setup() {
++#if DROPBEAR_MOY
++	/* the console's screen is raw already: nothing to set */
++	cli_ses.tty_raw_mode = 1;
++}
++static void moy_unused_tty_setup() {
++#endif
+ 
+ 	struct termios tio;
+ 
+@@ -133,6 +142,10 @@
+ }
+ 
+ void cli_tty_cleanup() {
++#if DROPBEAR_MOY
++	cli_ses.tty_raw_mode = 0;
++	return;
++#endif
+ 
+ 	TRACE(("enter cli_tty_cleanup"))
+ 
+@@ -162,6 +175,15 @@
+ 
+ 	TRACE(("enter put_termcodes"))
+ 
++#if DROPBEAR_MOY
++	/* no modes of its own: the encoded modes are TTY_OP_END alone */
++	buf_putint(ses.writepayload, 1);
++	buf_putbyte(ses.writepayload, 0);
++	(void)tio; (void)sshcode; (void)termcode; (void)value; (void)mapcode;
++	(void)bufpos1; (void)bufpos2;
++	return;
++#endif
++
+ 	if (tcgetattr(STDIN_FILENO, &tio) == -1) {
+ 		dropbear_log(LOG_WARNING, "Failed reading termmodes");
+ 		buf_putint(ses.writepayload, 1); /* Just the terminator */
+@@ -229,7 +251,19 @@
+ 
+ 	struct winsize ws;
+ 
++#if DROPBEAR_MOY
++	{
++		unsigned int cols = 80, rows = 25;
++		moy_ssh_cli_winsize(&cols, &rows);
++		ws.ws_col = cols;
++		ws.ws_row = rows;
++		ws.ws_xpixel = 0;
++		ws.ws_ypixel = 0;
++	}
++	if (0) {
++#else
+ 	if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) < 0) {
++#endif
+ 		/* Some sane defaults */
+ 		ws.ws_row = 25;
+ 		ws.ws_col = 80;
+@@ -297,7 +331,13 @@
+ 	encrypt_packet();
+ 
+ 	/* Set up a window-change handler */
++#if DROPBEAR_MOY
++	/* the console sets cli_ses.winchange when its screen's size changes */
++	(void)sigwinch_handler;
++	if (0) {
++#else
+ 	if (signal(SIGWINCH, sigwinch_handler) == SIG_ERR) {
++#endif
+ 		dropbear_exit("Signal error");
+ 	}
+ 	TRACE(("leave send_chansess_pty_req"))
+@@ -333,6 +373,17 @@
+ 
+ /* Shared for normal client channel and netcat-alike */
+ static int cli_init_stdpipe_sess(struct Channel *channel) {
++#if DROPBEAR_MOY
++	/* the console's end of the session's byte pipe: the remote app's */
++	channel->writefd = moy_ssh_cli_fd(MOY_SSH_CLI_OUT);
++	setnonblocking(channel->writefd);
++	channel->readfd = moy_ssh_cli_fd(MOY_SSH_CLI_IN);
++	setnonblocking(channel->readfd);
++	channel->errfd = channel->writefd;
++	channel->extrabuf = cbuf_new(opts.recv_window);
++	channel->bidir_fd = channel->readfd == channel->writefd;
++	return 0;
++#endif
+ 	channel->writefd = STDOUT_FILENO;
+ 	setnonblocking(STDOUT_FILENO);
+ 
+diff -ru a/src/cli-kex.c b/src/cli-kex.c
+--- a/src/cli-kex.c
++++ b/src/cli-kex.c
+@@ -37,6 +37,9 @@
+ #include "runopts.h"
+ #include "signkey.h"
+ #include "ecc.h"
++#if DROPBEAR_MOY
++#include "moy_ssh_cli.h"
++#endif
+ 
+ 
+ static void checkhostkey(const unsigned char* keyblob, unsigned int keybloblen);
+@@ -324,6 +327,16 @@
+ }
+ 
+ static void checkhostkey(const unsigned char* keyblob, unsigned int keybloblen) {
++#if DROPBEAR_MOY
++	/* the console's known hosts: the first key a host shows is kept, and
++	 * one that differs ends the session (moy_ssh_cli.h, THE HOST KEY) */
++	if (!cli_opts.no_hostkey_check) {
++		moy_ssh_cli_hostkey(cli_opts.remotehost, cli_opts.remoteport,
++			signkey_name_from_type(ses.newkeys->algo_hostkey, NULL),
++			keyblob, keybloblen);
++	}
++	return;
++#endif
+ 
+ 	FILE *hostsfile = NULL;
+ 	int readonly = 0;
+diff -ru a/src/cli-session.c b/src/cli-session.c
+--- a/src/cli-session.c
++++ b/src/cli-session.c
+@@ -38,10 +38,14 @@
+ #include "agentfwd.h"
+ #include "crypto_desc.h"
+ #include "netio.h"
++#if DROPBEAR_MOY
++#include "moy_ssh_cli.h"
++#endif
+ 
+ static void cli_remoteclosed(void) ATTRIB_NORETURN;
+ static void cli_sessionloop(void);
+ static void cli_session_init(pid_t proxy_cmd_pid);
++void cli_session_begin(int sock_in, int sock_out, struct dropbear_progress_connection *progress, pid_t proxy_cmd_pid);
+ static void cli_finished(void) ATTRIB_NORETURN;
+ static void recv_msg_service_accept(void);
+ static void cli_session_cleanup(void);
+@@ -110,6 +114,23 @@
+ }
+ 
+ void cli_session(int sock_in, int sock_out, struct dropbear_progress_connection *progress, pid_t proxy_cmd_pid) {
++	cli_session_begin(sock_in, sock_out, progress, proxy_cmd_pid);
++
++	session_loop(cli_sessionloop);
++
++	/* Not reached */
++}
++
++#if DROPBEAR_MOY
++/* One turn of the session's loop, for a caller that runs the select. */
++void cli_session_step(fd_set *readfd, fd_set *writefd) {
++	session_loop_step(readfd, writefd, cli_sessionloop);
++}
++#endif
++
++/* The session set up on its sockets, its identification and first KEXINIT
++ * queued, ready for its loop. */
++void cli_session_begin(int sock_in, int sock_out, struct dropbear_progress_connection *progress, pid_t proxy_cmd_pid) {
+ 
+ 	common_session_init(sock_in, sock_out);
+ 
+@@ -132,11 +153,6 @@
+ 	kexfirstinitialise(); /* initialise the kex state */
+ 
+ 	send_msg_kexinit();
+-
+-	session_loop(cli_sessionloop);
+-
+-	/* Not reached */
+-
+ }
+ 
+ #if DROPBEAR_KEX_FIRST_FOLLOWS
+@@ -155,12 +171,14 @@
+ 
+ 	/* We store std{in,out,err}'s flags, so we can set them back on exit
+ 	 * (otherwise busybox's ash isn't happy */
++#if !DROPBEAR_MOY
+ 	cli_ses.stdincopy = dup(STDIN_FILENO);
+ 	cli_ses.stdinflags = fcntl(STDIN_FILENO, F_GETFL, 0);
+ 	cli_ses.stdoutcopy = dup(STDOUT_FILENO);
+ 	cli_ses.stdoutflags = fcntl(STDOUT_FILENO, F_GETFL, 0);
+ 	cli_ses.stderrcopy = dup(STDERR_FILENO);
+ 	cli_ses.stderrflags = fcntl(STDERR_FILENO, F_GETFL, 0);
++#endif
+ 
+ 	cli_ses.retval = EXIT_SUCCESS; /* Assume it's clean if we don't get a
+ 									  specific exit status */
+@@ -278,6 +296,7 @@
+ 			}
+ #endif
+ 
++#if !DROPBEAR_MOY
+ 			if (cli_opts.backgrounded) {
+ 				int devnull;
+ 				/* keeping stdin open steals input from the terminal and
+@@ -293,6 +312,7 @@
+ 							errno, strerror(errno));
+ 				}
+ 			}
++#endif
+ 			
+ #if DROPBEAR_CLI_NETCAT
+ 			if (cli_opts.netcat_host) {
+@@ -347,6 +367,7 @@
+ }
+ 
+ static void cli_session_cleanup(void) {
++#if !DROPBEAR_MOY
+ 
+ 	if (!ses.init_done) {
+ 		return;
+@@ -370,6 +391,7 @@
+ 	if (cli_ses.server_sig_algs) {
+ 		buf_free(cli_ses.server_sig_algs);
+ 	}
++#endif
+ }
+ 
+ static void cli_finished() {
+@@ -435,7 +457,12 @@
+ 
+ 	/* Do the cleanup first, since then the terminal will be reset */
+ 	session_cleanup();
+-	
++
++#if DROPBEAR_MOY
++	/* the console lives on: back to the client's step, its message the end */
++	moy_ssh_cli_exit_jump(exitcode, fullmsg);
++#endif
++
+ #if DROPBEAR_FUZZ
+     if (fuzz.do_jmp) {
+         longjmp(fuzz.jmp, 1);
+@@ -462,6 +489,12 @@
+ 
+ 	vsnprintf(printbuf, sizeof(printbuf), format, param);
+ 
++#if DROPBEAR_MOY
++	moy_ssh_cli_log(priority, printbuf);
++	(void)name;
++	return;
++#endif
++
+ #ifndef DISABLE_SYSLOG
+ 	if (opts.usingsyslog) {
+ 		syslog(priority, "%s", printbuf);

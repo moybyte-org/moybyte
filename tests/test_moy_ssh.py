@@ -80,7 +80,7 @@ def _build(out, face=()):
              if os.path.basename(o) not in ("sh_main.o", "board_main.o")]
     srcs = [os.path.join(d, f) for top in ("src", "libtommath", "libtomcrypt")
             for d, _dirs, files in os.walk(os.path.join(DB, top))
-            for f in files if f.endswith(".c")]
+            for f in files if f.endswith(".c") and not f.startswith("cli-")]
     srcs += [os.path.join(MOD, f) for f in ("moy_ssh.c", "moy_ssh_run.c", "host/ssh_main.c")]
     srcs += [os.path.join(TTY, f) for f in TTY_SOURCES]
     flags = _cflags()

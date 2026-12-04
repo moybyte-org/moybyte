@@ -72,6 +72,13 @@
     "native/moy_ssh/dropbear/src/chansession.h": "e213cadf1cc9968776522bdc94b8ece1a1b3aecb0b8aa9a5d8a29a0aed0e9436",
     "native/moy_ssh/dropbear/src/circbuffer.c": "c81f1ac6c937891cde3091ad7fdd9daa103a811e86f82053bc70304bd18f0290",
     "native/moy_ssh/dropbear/src/circbuffer.h": "2049e9ab88424c1e43b717ad3d70bc78b627d7798ed0623e7e44034bbd7b5d80",
+    "native/moy_ssh/dropbear/src/cli-auth.c": "e17012eab12d2372ddd932c0ec4560ee63ff91418975c8140cecb1514adf1b2b",
+    "native/moy_ssh/dropbear/src/cli-authinteract.c": "9bcc4d5431c73b77ee74bbcd704b332133996b069f693cce453423e6831a0ceb",
+    "native/moy_ssh/dropbear/src/cli-authpasswd.c": "49a2de9dab5f45018de7f09510bef6cdbbe032daa0f6e5b096c9d37094cd7681",
+    "native/moy_ssh/dropbear/src/cli-channel.c": "6a5fd7b6ec02db98772400acbf1c443a43294a2abe29765deb737665901962e8",
+    "native/moy_ssh/dropbear/src/cli-chansession.c": "b51ad5845bc13e6f89d7d799c9d19c5286d79aac23ec5f0e68050361a1327e0f",
+    "native/moy_ssh/dropbear/src/cli-kex.c": "23931a0e84c63accd58979c6b0b9de58b5b707117d974ea12cb622e6155a39df",
+    "native/moy_ssh/dropbear/src/cli-session.c": "22f731c515e5c0dd40159baea49b84ff283ac3c0fd9bd14f50b5241dd9e55047",
     "native/moy_ssh/dropbear/src/common-algo.c": "df7fa05406243010bbcd20aa7ea431ccd39f7b59f5b55253d5818df5cc65e288",
     "native/moy_ssh/dropbear/src/common-channel.c": "2a133c45de4b017d5f0c9a7511c957e4cad238020e5a7ba240ac9d2ae082dd83",
     "native/moy_ssh/dropbear/src/common-chansession.c": "53386ea22534dea6dc79f6cb5bd4a003d27a11399dcc6a2a21d191298293b1c1",
@@ -154,7 +161,7 @@
     "native/moy_ssh/dropbear/src/termcodes.h": "32bac9d625d76b54b3f281d210e8db832575e3f3ae708656153075739dac9688",
     "native/moy_ssh/dropbear/src/x11fwd.h": "795d480d4af21af02231f19ee37a21ebf5d7d5c1f0404c7802892e31115971d2"
   },
-  "patch": "079f844e2572b059e77046778e39abc02addc336d9d53cbee97f280ed8ae2eae",
+  "patch": "9e7a1afccc6e52a103fb7adc3b434a226db9ee5e65f5cadb084818314eadd115",
   "sha256": "827d3f6e510e7554ee18d5c6a00dfee1a6a555559495e65e2e8f8d41c79eed84",
   "url": "https://github.com/mkj/dropbear/archive/refs/tags/DROPBEAR_2026.94.tar.gz",
   "version": "2026.94"
