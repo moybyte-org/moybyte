@@ -771,7 +771,13 @@ class Frame:
         anchor_y = self.ground if grounded else max(b[2] for b in boxes) + 1
         meta = dict(anchor=[(foot_l + foot_r) // 2, anchor_y], grounded=grounded,
                     body=[self.bx, self.by, self.W, self.H])
-        if self.p.get("x_contact"):
+        if self.p.get("x_contact") == "corner":
+            # The front corner a press lands with: the front-most body column, just
+            # below the lowest row that reaches it (where a button's cap top meets it)
+            front = max(x1 for _, x1 in self.rows.values())
+            low = max(ly for ly, (_, x1) in self.rows.items() if x1 == front)
+            meta["contact"] = [front, self.by + low + 1]
+        elif self.p.get("x_contact"):
             mid = self.H // 2
             meta["contact"] = [self.rows[mid][0 if self.back else 1] + 1, self.by + mid]
         meta.update(self.meta)
@@ -948,6 +954,12 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("track", [P(eyes="wide", brows="raised", look=(1, -1), mouth="o", hold=3),
                    P(eyes="wide", brows="raised", look=(1, 0), mouth="o", hold=3),
                    P(eyes="wide", brows="raised", look=(1, 1), mouth="o", sq=-1, hold=6)]),
+        ("press", [P(look=(1, 1), hold=2),
+                   P(look=(1, 1), lean=-3, sq=2, x=-1, hold=2),
+                   P(look=(1, 1), lean=5, sq=-1, x=1, hold=1),
+                   P(eyes="squint", mouth="flat", lean=9, sq=-1, x=2, hold=2, x_contact="corner"),
+                   P(eyes="wide", mouth="o", lean=-1, sq=2, hold=1),
+                   P(eyes="happy", sq=-1, hold=2)]),
         ("droop_sit", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-3, hold=8)]),
         ("droop_breathe", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-4, hold=6),
                            P(eyes="blink", brows="worried", mouth="frown", feet="sit", sq=-3, hold=2),
@@ -1074,12 +1086,16 @@ def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
                        P(eyes="squint", brows="angry", mouth="teeth", sq=-1, hold=2),
                        P(eyes="wide", look=(1, 1), look_r=(-1, 1), brows="angry", mouth="teeth", lift=2, feet="tuck", sweat=True, hold=1),
                        P(eyes="angry", brows="angry", mouth="teeth", sq=-2, sweat=True, x=1, hold=1)]),
-        ("feral_mash", [P(eyes="squint", brows="angry", mouth="flat", lean=2, hold=1),
-                        P(eyes="squint", brows="angry", mouth="teeth", lean=4, sq=2, x=1, hold=1, x_contact=True),
-                        P(eyes="angry", brows="angry", mouth="teeth", lean=2, sq=-1, hold=1),
-                        P(eyes="wide", look=(1, 1), look_r=(-1, -1), brows="angry", mouth="yell", lean=4, sq=3, x=2, hold=1, x_contact=True),
-                        P(eyes="squint", brows="angry", mouth="yell", lean=1, sq=-2, hold=1),
-                        P(eyes="wide", look=(1, 1), look_r=(1, -1), brows="angry", mouth="yell", lean=4, sq=3, x=2, hold=1, x_contact=True)]),
+        ("press", [P(eyes="squint", look=(1, 1), mouth="flat", hold=2),
+                   P(eyes="squint", look=(1, 1), mouth="flat", lean=-3, sq=2, x=-1, hold=2),
+                   P(eyes="angry", look=(1, 1), mouth="teeth", lean=5, sq=-1, x=1, hold=1),
+                   P(eyes="closed", mouth="teeth", lean=9, sq=-1, x=2, hold=2, x_contact="corner"),
+                   P(eyes="open", mouth="flat", lean=-1, sq=2, hold=1),
+                   P(eyes="squint", look=(-1, 0), mouth="flat", sq=-1, hold=2)]),
+        ("feral_press", [P(eyes="wide", look=(1, 1), look_r=(-1, -1), mouth="teeth", lean=-3, sq=2, x=-1, hold=1),
+                         P(eyes="angry", mouth="yell", lean=9, sq=-3, x=2, hold=1, x_contact="corner"),
+                         P(eyes="wide", look=(1, 1), look_r=(1, -1), mouth="yell", lean=-1, sq=2, sweat=True, hold=1),
+                         P(eyes="closed", mouth="teeth", lean=10, sq=-4, x=2, sweat=True, hold=1, x_contact="corner")]),
         ("guilty", [P(eyes="wide", brows="raised", mouth="flat", sq=-2, hold=2),
                     P(eyes="open", look=(-1, 0), brows="worried", mouth="tremble", hold=2),
                     P(eyes="open", look=(1, 0), brows="worried", mouth="tremble", hold=2),

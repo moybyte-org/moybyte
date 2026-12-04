@@ -442,7 +442,8 @@ def make_s02_game_machine(
 
     # Two-seat wooden bench in front of the dark lower bay (x=101..163, seat top y=162), long enough for
     # two 32 px Moys side by side (Shot 06): the seat sits 7 px below the deck's front lip so a Moy standing
-    # on it reads as on the bench, and its side reaches A (y=139..149) on the bump row's contact frame.
+    # on it reads as on the bench, and its front corner comes down on A's cap (y=139..149) on the press row's
+    # contact frame.
     b.rect(101, 162, 63, 5, 28, 2)      # seat plank
     b.line(101, 162, 163, 162, 37, 3)   # sunlit wood top bevel
     b.line(101, 163, 163, 163, 28, 3)   # warm grain line

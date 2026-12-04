@@ -93,7 +93,7 @@ gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
    centred in front of it. Moy, tiny, polishes the machine from the side,
    shimmying a white-and-lavender checkered cloth against the cabinet, steps
    back to admire the shine (the cloth slides off into the grass, unnoticed),
-   walks over, hops onto the bench, and bumps the A button with its side to
+   walks over, hops onto the bench, and bonks the A button with its body to
    play. The screen wakes on an empty loading bar.
 3. From inside the machine looking out through the screen behind the
    struggling loading bar, Moy's big face watches it crawl, stall, and
