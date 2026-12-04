@@ -179,6 +179,19 @@
 // areas up to 4 MB and caps only the doubling past it.
 #define MOYBYTE_GC_GROW_MAX                 (2048 * 1024)
 
+// The gc mark stack's depth (MicroPython's stock is 64 entries; #96). The
+// mark pushes every unmarked child of an object at once, so the depth a
+// collection needs is the sum of the widths along one path from a root:
+// sys.modules, the shell's own state, a module's globals, a folder's rows.
+// A push past the stack is dropped and the collection ends in a rescan of
+// the whole heap, again for as long as one drops, which was most of every
+// collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
+// block and its area).
+// A P4 has internal SRAM to spare, so the depth is twice the deepest mark
+// measured on the Waveshare's and the Guition's desks, grown heaps and
+// roster carts.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (2048)
+
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM
 // MMU has left beside the heap's.
