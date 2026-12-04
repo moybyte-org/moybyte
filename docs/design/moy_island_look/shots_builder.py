@@ -3708,6 +3708,174 @@ def make_s15_moy_hero_sheet() -> ba.PixelBuf:
     return sheet
 
 
+# =============================================================================
+# SHOT 16: DEDICATED OVERHEAD MOY ISLAND HUB MAP (BG-ISLAND-MAP)
+# (44.50..46.75 s, holds live!) — §1 canonical geography matching Shots 01 & 07
+# =============================================================================
+
+def make_s16_island_map() -> ba.PixelBuf:
+    """Overhead broken-island hub map (384x240, 100% MOY64) matching §1 canonical geography:
+      - West headland: Castle Hill (72, 140) with stone tower & dim empty-crown Game Machine
+      - SW: Brick Valley (164, 180) gatehouse (wiggling spaghetti bridge drawn live in JS)
+      - W-central bay: Chord Cove (172, 140) turquoise crescent with bared low-tide sand & Chill's rock
+      - N-central plateau: Maze Meadow (204, 88) dark hedges & obsidian arch (zigzag tiles live in JS)
+      - NE summit: Paint Peak (286, 70) drained grey cone + tilted silver paint bucket
+      - SE coast: Foley Theatre (294, 164) unlit emerald facade + tiny roof cloud
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=59, with_light=True)
+
+    # Distance field helpers for organic curved Castle Hill headland & Main Moy Island (all inside safe box!)
+    def castle_sdf(x: float, y: float) -> float:
+        dx = (x - 72.0) / 31.0
+        dy = (y - 140.0) / 28.0
+        ang = math.atan2(dy, dx)
+        wob = 0.08 * math.sin(ang * 3.0 + 0.5) + 0.05 * math.cos(ang * 5.0)
+        return math.hypot(dx, dy) - (1.0 + wob)
+
+    def main_island_sdf(x: float, y: float) -> float:
+        # Sweeping organic main island enclosing Meadow (204,88), Peak (286,70), Theatre (294,164), Valley (164,180)
+        dx = (x - 240.0) / 104.0
+        dy = (y - 124.0) / 84.0
+        ang = math.atan2(dy, dx)
+        wob = 0.06 * math.sin(ang * 3.0 - 0.8) + 0.04 * math.cos(ang * 5.0 + 0.4)
+        base = math.hypot(dx, dy) - (1.0 + wob)
+        # Carve out Chord Cove's turquoise crescent bay along west-central shore (cx=166, cy=139)!
+        cdx = (x - 166.0) / 34.0
+        cdy = (y - 139.0) / 22.0
+        cove_cut = 1.0 - math.hypot(cdx, cdy)
+        return max(base, cove_cut * 0.48)
+
+    # 1. Deep overcast sea, turquoise coastal shallows, foamy shoreline, cliff edges & muted green island turf!
+    for y in range(ba.H):
+        for x in range(ba.W):
+            d_c = castle_sdf(x, y)
+            d_m = main_island_sdf(x, y)
+            d = min(d_c, d_m)
+            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            n = ba.vnoise(x * 0.08, y * 0.08, seed=161)
+
+            if d > 0.14:
+                # Deep muted cool overcast sea
+                b.set(x, y, 59 if (n + by * 0.35 > -0.1) else 60, 1)
+            elif d > 0.05:
+                # Shallow bay water hugging coastlines (brighter turquoise inside Chord Cove!)
+                in_cove = (128 <= x <= 206 and 112 <= y <= 166)
+                c = (12 if (by < 0.0) else 42) if in_cove else (42 if (d + by * 0.04 < 0.10) else 59)
+                b.set(x, y, c, 2)
+            elif d > 0.0:
+                # Crisp white coastal foam & shoreline edge!
+                b.set(x, y, 48 if (d < 0.025 or by < 0.0) else 21, 3)
+            else:
+                # Landmass interior: dark shoreline rim, bared golden Chord Cove beach, or muted broken-island meadow!
+                if d > -0.022:
+                    b.set(x, y, 0, 1)
+                else:
+                    # Newly bared golden low-tide sand lining the rim of Chord Cove!
+                    cove_rim = math.hypot((x - 166.0) / 42.0, (y - 139.0) / 29.0)
+                    if cove_rim < 1.04 and x >= 134:
+                        b.set(x, y, 31 if (n + by * 0.3 > 0.0) else 29, 2)
+                    elif d > -0.075 and y > 130:
+                        # Subtle southern rock cliff bevel under island edges
+                        b.set(x, y, 54 if by < 0.0 else 51, 1)
+                    else:
+                        v = n + by * 0.32
+                        b.set(x, y, 32 if v > 0.18 else (3 if v > -0.25 else 32), 2 if v > 0.18 else 1)
+
+    # 2. Warm dirt island connecting paths matching §1 canonical geography!
+    def draw_trail(x0: int, y0: int, x1: int, y1: int) -> None:
+        steps = max(abs(x1 - x0), abs(y1 - y0))
+        for i in range(steps + 1):
+            u = i / max(1, steps)
+            tx = int(round(x0 + (x1 - x0) * u + math.sin(u * math.pi) * 5))
+            ty = int(round(y0 + (y1 - y0) * u))
+            b.ellipse(tx, ty, 3.0, 2.4, 4, 1)
+            b.ellipse(tx, ty, 2.0, 1.5, 29, 2)
+
+    draw_trail(164, 180, 294, 164)  # Brick Valley -> Foley Theatre south road
+    draw_trail(164, 180, 204, 88)   # Brick Valley -> Maze Meadow cove-east trail
+    draw_trail(204, 88,  286, 70)   # Maze Meadow -> Paint Peak north saddle trail
+    draw_trail(286, 70,  294, 164)  # Paint Peak -> Foley Theatre east ridge trail
+
+    # 3. Organic miniature forest tree puffs spacing out the five zones!
+    forests = [
+        (178, 64, 7), (192, 58, 8), (222, 56, 8), (242, 62, 8),
+        (252, 92, 8), (264, 108, 9), (246, 122, 8), (232, 140, 9),
+        (216, 158, 8), (244, 174, 8), (262, 182, 7), (314, 118, 8), (324, 134, 7),
+        (54, 126, 6), (56, 152, 6),
+    ]
+    for fx, fy, fr in forests:
+        b.ellipse(fx, fy + 2, fr, fr * 0.72, 1, 0)
+        b.ellipse(fx, fy, fr, fr * 0.72, 3, 1)
+        b.ellipse(fx - 1, fy - 2, fr * 0.75, fr * 0.52, 32, 2)
+        b.ellipse(fx - 2, fy - 3, fr * 0.42, fr * 0.28, 35, 2)
+
+    # 4. CASTLE HILL (West headland: 72, 140) — mini watchtower + dim empty-crown Game Machine!
+    b.rect(52, 122, 11, 22, 54, 1)
+    b.rect(53, 123, 9, 20, 50, 2)
+    b.rect(51, 120, 13, 3, 51, 2)
+    b.rect(52, 122, 11, 1, 0, 1)
+    # Miniature dim Game Machine (x=64..86, y=122..148)
+    b.rect(63, 123, 24, 25, 0, 1)
+    b.rect(64, 124, 22, 23, 51, 2)
+    b.rect(66, 121, 18, 6, 54, 1)
+    b.rect(67, 129, 16, 10, 55, 0)  # dead unlit CRT
+    b.rect(67, 129, 16, 10, 0, 0)
+    b.rect(68, 130, 14, 8, 55, 0)
+    # 5 tiny empty dark sockets crowning miniature machine
+    for gx in (68, 71, 75, 79, 82):
+        b.set(gx, 124, 0, 0)
+        b.set(gx, 123, 49, 2)
+
+    # 5. BRICK VALLEY (SW: 164, 180) — miniature terracotta gatehouse tower!
+    vx, vy = 164, 180
+    b.rect(vx + 6, vy - 18, 18, 20, 0, 1)
+    b.rect(vx + 7, vy - 17, 16, 18, 4, 2)
+    b.rect(vx + 7, vy - 17, 16, 3, 33, 3)
+    b.rect(vx + 11, vy - 9, 8, 10, 0, 0)
+    b.rect(vx + 12, vy - 8, 6, 9, 55, 0)
+
+    # 6. CHORD COVE (W-central bay: 172, 140) — miniature sandy cove rock!
+    b.ellipse(158, 146, 9.0, 5.5, 0, 1)
+    b.ellipse(158, 146, 7.5, 4.2, 50, 2)
+    b.ellipse(158, 144, 5.5, 2.2, 31, 3)
+
+    # 7. PAINT PEAK (NE: 286, 70) — drained monochrome grey mountain cone + tilted silver paint bucket!
+    px, py = 286, 70
+    b.poly([(px - 28, py + 16), (px, py - 26), (px + 28, py + 16)], 50, 2)
+    b.poly([(px - 28, py + 16), (px, py - 26), (px - 2, py + 16)], 49, 2)
+    b.poly([(px - 12, py - 8), (px, py - 26), (px + 12, py - 8), (px + 4, py - 2), (px - 6, py - 4)], 48, 3)
+    b.line(px - 28, py + 16, px, py - 26, 0, 1)
+    b.line(px + 28, py + 16, px, py - 26, 0, 1)
+    b.line(px - 28, py + 16, px + 28, py + 16, 0, 1)
+    # Tiny tilted silver paint bucket on summit
+    b.rect(px - 3, py - 30, 8, 6, 0, 1)
+    b.rect(px - 2, py - 29, 6, 4, 6, 3)
+
+    # 8. FOLEY THEATRE (SE: 294, 164) — unlit dark emerald Art-Deco theatre + tiny plopped roof cloud!
+    tx, ty = 294, 164
+    b.rect(tx - 19, ty - 16, 38, 30, 0, 1)
+    b.rect(tx - 18, ty - 15, 36, 28, 3, 1)
+    b.rect(tx - 18, ty - 15, 36, 3, 51, 2)
+    b.rect(tx - 15, ty - 10, 30, 6, 55, 0)  # dead unlit marquee bar
+    b.rect(tx - 7, ty - 1, 14, 14, 0, 0)
+    b.rect(tx - 6, ty, 5, 13, 2, 1)         # muted crimson curtains
+    b.rect(tx + 1, ty, 5, 13, 2, 1)
+    # Tiny bewildered white cloud plopped flat on theatre roof!
+    b.ellipse(tx, ty - 18, 9.0, 3.5, 0, 1)
+    b.ellipse(tx, ty - 18, 7.5, 2.4, 7, 3)
+
+    # 9. MAZE MEADOW (N-central: 204, 88) — dark code-block hedges & miniature obsidian arch!
+    mx, my = 204, 88
+    b.rect(mx - 23, my - 15, 46, 30, 0, 1)
+    b.rect(mx - 22, my - 14, 44, 28, 54, 1)
+    b.rect(mx - 20, my - 12, 40, 24, 3, 1)
+    # Miniature light-grey wall + obsidian arch right side of meadow courtyard
+    b.rect(mx + 2, my - 12, 10, 10, 49, 2)
+    b.rect(mx + 12, my - 13, 10, 12, 0, 0)
+    b.set(mx + 17, my - 11, 7, 3)  # tiny obsidian keystone glint
+    return b
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -3738,6 +3906,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s14_crown = make_s14_crown_cu()
     s14_cog = make_s14_cog_cu_sheet()
     s15_hero = make_s15_moy_hero_sheet()
+    s16_map = make_s16_island_map()
     power_out = make_power_out_ramps()
 
     lit_assets = [
@@ -3768,6 +3937,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s14_crown_cu", s14_crown),
         ("s14_cog_cu", s14_cog),
         ("s15_moy_hero", s15_hero),
+        ("s16_island_map", s16_map),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -3826,6 +3996,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         "shot15": {
             "duration": 4.0,
         },
+        "shot16": {
+            "duration": 2.75,
+        },
     }
 
 
@@ -3860,10 +4033,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot13_tdeck.png", ("tdeck", 0.40, "morning", "shot13"), 1),
         ("screenshot_shot14_desk.png",  ("desk",  0.38, "morning", "shot14"), 3),
         ("screenshot_shot14_tdeck.png", ("tdeck", 1.28, "morning", "shot14"), 1),
-        # Shot 15 Desk: lt=1.80 s (42.30 s) — Hero Moy shrug straight at viewer under picture-only [Moy -> 5 gems] bubble!
         ("screenshot_shot15_desk.png",  ("desk",  1.80, "morning", "shot15"), 3),
-        # Shot 15 T-Deck: lt=0.72 s (41.22 s) — Full-size soft checkered cloth shake + tiny soot puff!
         ("screenshot_shot15_tdeck.png", ("tdeck", 0.72, "morning", "shot15"), 1),
+        # Shot 16 Desk: lt=1.95 s (46.45 s) — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
+        ("screenshot_shot16_desk.png",  ("desk",  1.95, "morning", "shot16"), 3),
+        # Shot 16 T-Deck: lt=1.95 s (46.45 s) — Same settled live hub map cleanly inside 320x240 native!
+        ("screenshot_shot16_tdeck.png", ("tdeck", 1.95, "morning", "shot16"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -3921,6 +4096,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 14 — T-Deck (lt=1.28s · Cog palms-up shrug)",   "tdeck", 1.28, "morning", "shot14"),
         ("Shot 15 — Desk (lt=1.80s · Moy -> 5 gems bubble)",   "desk",  1.80, "morning", "shot15"),
         ("Shot 15 — T-Deck (lt=0.72s · Soft cloth shake)",     "tdeck", 0.72, "morning", "shot15"),
+        ("Shot 16 — Desk (lt=1.95s · Broken Island Hub Map)",  "desk",  1.95, "morning", "shot16"),
+        ("Shot 16 — T-Deck (lt=1.95s · Live Hub Map 1x)",      "tdeck", 1.95, "morning", "shot16"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]

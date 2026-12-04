@@ -288,8 +288,18 @@ Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimm
 
 ---
 
+## Shot 16 (Dedicated Overhead Moy Island Hub Map — `44.50–46.75 s`, holds live)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 16 Desk](screenshot_shot16_desk.png) | ![Shot 16 T-Deck](screenshot_shot16_tdeck.png) |
+
+Dedicated centred overhead broken-island hub map (`BG-ISLAND-MAP`, selectable via `#shot16`) following the §1 canonical island geography shared with Shots 01 and 07 cleanly inside both Desk and T-Deck viewports. Adds `s16_island_map.png` (western Castle Hill headland with watchtower and empty-crown Game Machine, turquoise crescent Chord Cove with bared low-tide sand and rock, Brick Valley gatehouse, drained grey Paint Peak cone with silver bucket, unlit Foley Theatre with roof cloud, Maze Meadow courtyard, connecting trails, and wooded dividers). Plays the `0.40 s` circular iris reveal into live broken-zone loops (wiggling spaghetti brick bridge, backwards Chord Cove notes, sliding Maze Meadow zigzag tiles), blinks all five colour-coded diamond beacons in canonical crown order (`R-B-Y-G-K`), and settles onto Maze Meadow's bright golden-white inviting pulse crowned by a hopping canonical `9×9` Moy marker.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
 2. **Board on-glass benchmark:** run Shot 01 as a test cart on T-Deck (`320×240`) and Waveshare P4 (`340×200` → `moy_ppa` 3×) to replace the estimated render costs in the table above with measured `perf_pass` numbers, and verify S3 layer-collapsing stays cleanly within `_MAX_LENT_BAKES = 4`.
-3. **Cold open Shots 02–16:** reuse this indexed layer + baked light map + `pal()` ramp pipeline for the remaining shots in `docs/design/moy_island_coldopen_script_2026-12.md` §4 (medium grassy terrace, inside-CRT loading POV, five zone-break vignettes, Cog's socket inspect, and the Shot 16 hub map).
+3. **Cart playback & audio wiring:** sequence all sixteen shots (`index.html` `#shot01`–`#shot16`) with the `libmoy` chip-music cues in `docs/design/moy_island_coldopen_script_2026-12.md` inside a runnable `.moy` cold-open cart.

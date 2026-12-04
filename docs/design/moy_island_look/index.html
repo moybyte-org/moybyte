@@ -384,6 +384,7 @@
       <button data-shot="shot13">13</button>
       <button data-shot="shot14">14</button>
       <button data-shot="shot15">15</button>
+      <button data-shot="shot16">16</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -4197,6 +4198,139 @@
     }
   }
 
+  function renderShot16(fb, vpW, vpH, framing) {
+    // Shot 16 (44.50..46.75 s, holds live -> lt = 0.0..2.75 s): Dedicated Centred Overhead Moy Island Hub Map!
+    // Exact §1 canonical island geography shared with Shots 01 & 07:
+    // Castle Hill (West), Brick Valley (SW), Chord Cove (W-central bay), Maze Meadow (N-central plateau),
+    // Paint Peak (NE drained grey cone), Foley Theatre (SE unlit facade).
+    // Five crown-order blinking gem beacons (R-B-Y-G-K) -> Maze Meadow swells into bright golden-white PULSE
+    // with hopping canonical 9x9 Moy marker ready for the child's first press!
+    const t = state.time;
+    const lt = Math.min(2.75, Math.max(0, t));
+    const ox = framing.ox;
+    const oy = framing.oy;
+
+    const mapImg = assets["s16_island_map.png"];
+    if (mapImg) {
+      const mdata = mapImg.data;
+      for (let y = 0; y < vpH; y++) {
+        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+        const dstRow = y * vpW;
+        const srcRow = wy * WORLD_W;
+        for (let x = 0; x < vpW; x++) {
+          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+          fb[dstRow + x] = mdata[srcRow + wx];
+        }
+      }
+    } else {
+      fb.fill(59);
+    }
+
+    // 1) Gentle shimmering sea wave sparkles in open water
+    const wPhase = Math.floor(t * 3.5);
+    const waveSpots = [[36, 42], [116, 48], [336, 36], [42, 198], [112, 194], [344, 198], [110, 96]];
+    for (let i = 0; i < waveSpots.length; i++) {
+      const wx = waveSpots[i][0] + ((wPhase + i * 3) % 7) - ox;
+      const wy = waveSpots[i][1] - oy;
+      fbRectFill(fb, vpW, vpH, wx, wy, 7, 1, 42);
+      fbRectFill(fb, vpW, vpH, wx + 2, wy, 3, 1, 21);
+    }
+
+    // 2) Live broken-zone ambient animations anchored at exact §1 canonical map positions!
+    // A) Brick Valley (SW: 164, 180) — wiggling curled spaghetti terracotta brick bridge from Castle Hill (88, 152)!
+    for (let i = 0; i <= 14; i++) {
+      const u = i / 14;
+      const bx = Math.round(92 + (170 - 92) * u) - ox;
+      const by = Math.round(154 + (178 - 154) * u + Math.sin(u * Math.PI * 3.5 + t * 5.0) * 5) - oy;
+      fbRect(fb, vpW, vpH, bx - 2, by - 2, 6, 6, 0);
+      fbRectFill(fb, vpW, vpH, bx - 1, by - 1, 4, 4, 33);
+      fbRectFill(fb, vpW, vpH, bx - 1, by - 1, 4, 1, 15);
+    }
+
+    // B) Chord Cove (W-central bay: 172, 140) — tiny reversed music notes drifting L->R out to sea!
+    for (let n = 0; n < 3; n++) {
+      const nx = Math.round(150 + ((n * 14 + t * 14) % 40)) - ox;
+      const ny = 134 + (n % 2) * 7 - oy;
+      fbRectFill(fb, vpW, vpH, nx, ny, 3, 3, 0);
+      fbLine(fb, vpW, vpH, nx + 2, ny, nx + 2, ny - 6, 0);
+      fbRectFill(fb, vpW, vpH, nx + 3, ny - 6, 2, 2, 0);
+    }
+
+    // C) Maze Meadow (N-central: 204, 88) — live sliding pale-stone zigzag tiles!
+    const ms = Math.round(Math.sin(t * 8.0) * 3);
+    const mcx = 204 - ox, mcy = 88 - oy;
+    fbRect(fb, vpW, vpH, mcx - 18 + ms, mcy - 8, 15, 5, 0);
+    fbRectFill(fb, vpW, vpH, mcx - 17 + ms, mcy - 7, 13, 3, 52);
+    fbRect(fb, vpW, vpH, mcx - 2 - ms, mcy + 2, 15, 5, 0);
+    fbRectFill(fb, vpW, vpH, mcx - 1 - ms, mcy + 3, 13, 3, 52);
+
+    // 3) Five bright colour-coded gem beacons blinking in canonical CROWN ORDER (R-B-Y-G-K)!
+    const zones = [
+      { key: "VALLEY",  gemIdx: 0, x: 164, y: 180, pingT: 0.50 },
+      { key: "COVE",    gemIdx: 1, x: 172, y: 140, pingT: 0.67 },
+      { key: "PEAK",    gemIdx: 2, x: 286, y: 70,  pingT: 0.84 },
+      { key: "THEATRE", gemIdx: 3, x: 294, y: 164, pingT: 1.01 },
+      { key: "MEADOW",  gemIdx: 4, x: 204, y: 88,  pingT: 1.18 },
+    ];
+    const settleMaze = (lt >= 1.40);
+    for (const z of zones) {
+      if (lt < z.pingT) continue;
+      const gs = CANON_GEMS[z.gemIdx];
+      const isMaze = (z.key === "MEADOW");
+      const zx = z.x - ox, zy = z.y - oy;
+      const age = lt - z.pingT;
+      // Expanding coloured beacon ping ring right on each zone's crown-order arrival!
+      if (age < 0.45) {
+        fbCircle(fb, vpW, vpH, zx, zy, Math.round(6 + age * 36), gs.silverBezel ? 7 : gs.trail);
+      }
+      const pulseOn = (Math.floor(t * 4 + z.gemIdx) & 1) === 0;
+      const rad = (isMaze && settleMaze) ? 6 : (settleMaze ? 4 : 5);
+      if (pulseOn) fbCircle(fb, vpW, vpH, zx, zy - 2, rad + 2, gs.silverBezel ? 7 : gs.hi);
+      drawDiamondGem(fb, vpW, vpH, zx, zy - 2, rad, z.gemIdx);
+    }
+
+    // 4) Maze Meadow bright GOLDEN-WHITE INVITING PULSE + hopping canonical 9x9 Moy marker!
+    if (settleMaze) {
+      const mzx = 204 - ox, mzy = 88 - oy;
+      const pr = 13 + Math.round(((t * 16) % 14));
+      fbCircle(fb, vpW, vpH, mzx, mzy, pr, pr < 20 ? 7 : 10);
+      fbCircle(fb, vpW, vpH, mzx, mzy, pr + 1, 10);
+      fbCircle(fb, vpW, vpH, mzx, mzy, 12, 7);
+
+      // Hopping canonical 9x9 notched lavender Moy marker above Maze Meadow!
+      const hop = Math.round(Math.abs(Math.sin(t * 6.5)) * 6);
+      const mmx = mzx - 5, mmy = mzy - 26 - hop;
+      // Ground drop shadow
+      fbRectFill(fb, vpW, vpH, mmx + 1, mzy - 15, 9, 2, 0);
+      // White beacon halo + canonical 9x9 notched Moy cube (lavender 13, plum band 2, white eyes!)
+      fbRect(fb, vpW, vpH, mmx - 1, mmy - 1, 13, 13, 7);
+      fbRect(fb, vpW, vpH, mmx, mmy, 11, 11, 0);
+      fbRectFill(fb, vpW, vpH, mmx + 1, mmy + 1, 9, 9, 13);
+      fbRectFill(fb, vpW, vpH, mmx + 7, mmy, 4, 4, 7); // canonical top-right notch cutout!
+      fbLine(fb, vpW, vpH, mmx + 7, mmy, mmx + 7, mmy + 3, 0);
+      fbLine(fb, vpW, vpH, mmx + 7, mmy + 3, mmx + 10, mmy + 3, 0);
+      fbRectFill(fb, vpW, vpH, mmx + 1, mmy + 8, 9, 2, 2);
+      fbRectFill(fb, vpW, vpH, mmx + 2, mmy + 4, 2, 2, 7);
+      fbRectFill(fb, vpW, vpH, mmx + 6, mmy + 4, 2, 2, 7);
+      fbRectFill(fb, vpW, vpH, mmx + 3, mmy + 5, 1, 1, 0);
+      fbRectFill(fb, vpW, vpH, mmx + 7, mmy + 5, 1, 1, 0);
+    }
+
+    // 5) Brisk 0.40 s circular iris wipe entering Shot 16!
+    if (lt < 0.40) {
+      const u = lt / 0.40;
+      const rad2 = Math.pow(u * 230, 2);
+      const cx = Math.floor(vpW / 2), cy = Math.floor(vpH / 2);
+      for (let y = 0; y < vpH; y++) {
+        const dy2 = (y - cy) * (y - cy);
+        const row = y * vpW;
+        for (let x = 0; x < vpW; x++) {
+          if ((x - cx) * (x - cx) + dy2 > rad2) fb[row + x] = 0;
+        }
+      }
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -4253,6 +4387,10 @@
     }
     if (state.shot === "shot15") {
       renderShot15(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot16") {
+      renderShot16(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;
