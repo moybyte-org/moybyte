@@ -1963,6 +1963,8 @@ class Player(PlayerDiag):
                     s = _RUN_STEPS              # into the run face's frame begun next
                     _steps(ws.input, s, 0)
                     _ui_draw._C.api_run_steps(s[0], s[1])
+                    inp = ws.input              # the pad's X and Y, which no cart reads: the page's roles'
+                    _ui_draw._C.api_run_pad((1 if inp.pressed("x") else 0) | (2 if inp.pressed("y") else 0))
                 if self.ui is not None and lua is None:
                     self._ui_begin(ws, render)
                 elif (lua is not None and getattr(ws.input, "last_key", 0) == _ui_draw.KEY_PASTE

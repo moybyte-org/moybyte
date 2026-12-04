@@ -395,3 +395,69 @@ def test_y_opens_paints_more_in_a_desk_window(desk):
     assert ws.app("artwork").pop == "more"
     p.tap("b")
     assert ws.app("artwork").pop is None
+
+
+# -- a Lua and a compiled app: the engine's role keys ----------------------------------
+
+LUA_ROLES = '''ui.app("Pad Roles", { icon = "calc" })
+local s = ui.state { items = ui.model { key = "id", id = "", name = "" }, cur = ui.row_of("items"), said = "" }
+ui.action("open", "Open", function(row) end, { takes = "row" })
+ui.action("menu", "Menu", function(row) s.said = "menu " .. row.id end, { row = "cur", off = "hide", keys = { "role:menu" } })
+ui.action("more", "More", function() s.said = "more" end, { keys = { "role:more" } })
+ui.hook("opened", function() s.items:set({ { id = "a", name = "Apples" }, { id = "b", name = "Bread" } }) end)
+ui.page("shelf", function()
+  ui.label("{said}")
+  ui.rows("items", { cur = "cur" }, function() ui.link("open", { label = "{.name}" }) end)
+end)
+'''
+
+
+def _roles_app(tmp_path, runtime):
+    """A pad at the handheld with the app holding the menu and more roles
+    (Lua, or the compiled fixture) open: the pad and the trace's reader."""
+    import test_uitree_lua as L
+    from runtime.host import moy_log
+    from tools import wasm_cart
+    carts = str(tmp_path / "carts")
+    from runtime import host_app
+    host_app.moy_carts.ensure_dirs(carts)
+    if runtime == "lua":
+        L._cart(carts, "Pad Roles", LUA_ROLES)
+    else:
+        cart = os.path.join(os.path.dirname(__file__), "fixtures", "uitree_padroles_wasm.moy")
+        wasm_cart.build(cart, os.path.join(carts, "uitree_padroles_wasm.moy"))
+    ws = build_ws(tmp_path, pad=True)
+    ws.use_inputs([("touch", "touch")])
+    p = Pad(ws)
+    seq = moy_log.next()
+    open_cart(ws, "Pad Roles")
+    p.frames(4)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+
+    def trace():
+        import uitree_conf
+        logs = [r[4] for r in moy_log.read(seq, 4000)]
+        return uitree_conf.norm_trace([l.split("[trace] ", 1)[1] for l in logs if "[trace] " in l])
+    return p, trace
+
+
+@pytest.mark.parametrize("runtime", ["lua", "wasm"])
+def test_a_lua_and_a_compiled_apps_x_and_y_run_their_roles(tmp_path, runtime):
+    """The band's X Menu and Y More are the engine's (uit_role_keys) on every
+    tier: Y runs the page's more, X the menu of the row focus is on."""
+    p, trace = _roles_app(tmp_path, runtime)
+
+    def ran(name):
+        return [l.split(None, 2)[2] for l in trace() if l.startswith("action " + name + " ")]
+
+    def said():
+        return [l.split("-> ")[1].split(" (")[0].strip("'") for l in trace() if l.startswith("state said")][-1:]
+    p.tap("y")
+    assert ran("more") == ["from pad more on 'shelf' on '%s'" % ("" if runtime == "lua" else "Pad Roles")]
+    assert said() == ["more"]
+    p.tap("x")
+    assert said() == ["menu a"], trace()
+    p.tap("down")
+    p.tap("x")
+    assert said() == ["menu b"], trace()
+    assert len(ran("menu")) == 2 and len(ran("more")) == 1, trace()

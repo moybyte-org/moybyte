@@ -293,8 +293,9 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
 // One frame of the page on a run (a Lua or compiled app's, moy_uitree_run.c):
 // uit_frame over the RUN face's context and sink into `target` (the run's
 // canvas), in the run's content rect, at its font scale and input, the desk
-// bit the run's face word's (`flags`' own UIT_F_DESK is ignored). Answers as
-// uit_frame, or below 0 where no run is open.
+// bit the run's face word's (`flags`' own UIT_F_DESK is ignored), the run's
+// role keys owed before it (moy_ui_run_role_keys into uit_role_keys). Answers
+// as uit_frame, or below 0 where no run is open.
 int uit_run_frame(uit_t *e, void *target, int flags);
 // Whether the host took the way back the run's frame drawn last offered
 // (UIT_F_BACK: a page under the top one, a dialog, a popover, the back
@@ -386,6 +387,14 @@ int uit_can(uit_t *e, int a, int row);
 // letters hold it lower-cased, and it is on; none while a dialog is shown),
 // -1 none.
 int uit_letter(uit_t *e, int ch);
+// The role keys: a pad's X (`pad` bit UIT_PAD_X) the menu role's action, its Y
+// (UIT_PAD_Y) and the typed `m` (`key`) the more role's, each owed as an action
+// event (uit_next) where no dialog shows and no field's edit is open: on the
+// focused row where the action hangs from a rows list's node, else on the page,
+// and only while it is on. The band names them by the same flags (UIT_A_ROLE_*).
+// How many it owed.
+enum { UIT_PAD_X = 1, UIT_PAD_Y = 2 };
+int uit_role_keys(uit_t *e, int pad, int key);
 // The shown dialog's node, -1 none.
 int uit_dialog(uit_t *e);
 // Back on a shown dialog: its first button's action (-1: no dialog shown),

@@ -324,11 +324,18 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
 
 // -- events -----------------------------------------------------------------------
 
+// Action a owed by node k (on row `row` of `model` where it stands in a list), else (k -1)
+// by a key on the page, the page named by its name (its id after the depth).
 static void fire(uit_t *e, int a, int k, int model, int row, const char *how)
 {
     uit_buf_t b = {0};
     char id[UIT_ID_MAX * 2 + 2];
-    if (row < 0)
+    if (k < 0) {
+        const char *nm = uit_str(e, e->page_id);
+        while (*nm >= '0' && *nm <= '9')
+            nm++;
+        snprintf(id, sizeof id, "%s", nm + (*nm == ' '));
+    } else if (row < 0)
         snprintf(id, sizeof id, "%s", uit_str(e, NODE(k)->key));
     else
         snprintf(id, sizeof id, "%s/%s", row_key(e, model, row), uit_str(e, NODE(k)->key));
@@ -337,12 +344,61 @@ static void fire(uit_t *e, int a, int k, int model, int row, const char *how)
     uit_buf_printf(&b, " on ");
     uint32_t n, at = uit_tmpl_render(e, NODE(0)->t_main, -1, -1, &n);
     uit_buf_repr(&b, e->scratch.p + at, n);
-    uit_buf_printf(&b, "\x02%s", id);           // the node that fired it (ui.push's opener)
-    for (int p = NODE(k)->props; p != (int)UIT_NONE; p = e->props[p].next)
+    uit_buf_printf(&b, "\x02%s", k < 0 ? "" : id);  // the node that fired it (ui.push's opener)
+    for (int p = k < 0 ? (int)UIT_NONE : NODE(k)->props; p != (int)UIT_NONE; p = e->props[p].next)
         if (e->props[p].kind == PK_LIT && !strcmp(uit_str(e, e->props[p].name), "arg"))
             uit_buf_printf(&b, "%c%s", e->props[p].idx ? 4 : 3, uit_str(e, e->props[p].src));
     uit_event(e, UIT_EV_ACTION, a, model, row, b.p, b.n);
     uit_buf_free(&b);
+}
+
+// Whether node k fires action a (its action, or its on=).
+static int hangs(uit_t *e, int k, int a)
+{
+    return e->nodes[k].act == a || e->nodes[k].on == a;
+}
+
+// The action holding role flag `flag` owed by a role key `how` names: on the focused row
+// where it hangs from a rows list's node (and on no other row), else on the page. 1 owed.
+static int role_key(uit_t *e, int flag, const char *how)
+{
+    int act = -1;
+    for (int a = 0; a < e->nacts && act < 0; a++)
+        if (e->acts[a].flags & flag)
+            act = a;
+    if (act < 0)
+        return 0;
+    int row = 0;
+    for (int k = 0; k < e->nnodes && !row; k++)
+        row = hangs(e, k, act) && uit_model_of(e, k) >= 0;
+    const uit_id_t *F = &e->focused;
+    if (row) {
+        if (!e->has_focused || F->gen != e->gen || F->row < 0 || !hangs(e, F->node, act))
+            return 0;
+        int m = uit_model_of(e, F->node);
+        if (!uit_act_can(e, act, m, F->row))
+            return 0;
+        fire(e, act, F->node, m, F->row, how);
+        return 1;
+    }
+    if (!uit_act_can(e, act, -1, -1))
+        return 0;
+    fire(e, act, -1, -1, -1, how);
+    return 1;
+}
+
+int uit_role_keys(uit_t *e, int pad, int key)
+{
+    if (!e->nnodes || uit_dialog(e) >= 0 || e->editing)
+        return 0;
+    int n = 0;
+    if (pad & UIT_PAD_X)
+        n += role_key(e, UIT_A_ROLE_MENU, "pad menu on");
+    if (pad & UIT_PAD_Y)
+        n += role_key(e, UIT_A_ROLE_MORE, "pad more on");
+    if (key == 'm')
+        n += role_key(e, UIT_A_ROLE_MORE, "key more on");
+    return n;
 }
 
 // A list's cur written to row key `v`; `user` where a user's move put it there (focus from one

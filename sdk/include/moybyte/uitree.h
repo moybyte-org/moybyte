@@ -266,11 +266,25 @@ static inline int32_t ut_action_when(const char *name, const char *label, const 
                                 NULL, 0, NULL, 0), name, fn);
 }
 
-// ...that takes the more role: the `m` key, where no field is focused, runs it
-// on the focused row when it hangs from a row's node, else on the page.
+// ...that takes the more role: the `m` key and a pad's Y, where no field's edit
+// is open, run it on the focused row when it hangs from a row's node, else on
+// the page.
 static inline int32_t ut_action_more(const char *name, const char *label, ut_fn fn) {
     return ut_on_(uitree_action(name, ut_len_(name), label, ut_len_(label), NULL, 0, NULL, 0, UT_OFF_NONE,
                                 UT_A_ROLE_MORE, NULL, 0, NULL, 0), name, fn);
+}
+
+// ...that takes the menu role, the menu of the focused row: a pad's X runs it
+// as the more role's keys run theirs. Where `row` names a row_of state (-1
+// none: uitree_action_row) the action is off while that names no row, and its
+// handler, handed -1, reads the row there (a list's focus moves its cur).
+static inline int32_t ut_action_menu(const char *name, const char *label, int32_t row, ut_fn fn) {
+    int32_t a = ut_on_(uitree_action(name, ut_len_(name), label, ut_len_(label), NULL, 0, NULL, 0, UT_OFF_NONE,
+                                     UT_A_ROLE_MENU, NULL, 0, NULL, 0), name, fn);
+    if (a >= 0 && row >= 0) {
+        uitree_action_row(a, row);
+    }
+    return a;
 }
 
 // ...that is handed each typed key `chars` holds (chars=), as ut_arg(), where

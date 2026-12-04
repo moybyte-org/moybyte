@@ -1118,7 +1118,10 @@ band names it. A key is a letter, `"ctrl+LETTER"` or a role, `"role:NAME"`:
 `complete`, `undo`, `redo`, `play`, `tools`, `menu`, each the input's own
 keys for it (`menu`: the menu of the row or card a right click or a long press lands on,
 which the host makes current first, or the focused one's on a gamepad's X; `more`: a
-gamepad's Y, where a keyboard presses the action's own letter). Under a gamepad, which types no
+gamepad's Y, where a keyboard presses the action's own letter, and a Lua or compiled app's
+also `m`). One engine rule runs X, Y and that `m` on every tier
+(`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where the action hangs
+from a list's node, else on the page, never into a field's open edit or under a dialog. Under a gamepad, which types no
 letter, the band names no letter key: it names the `menu` and `more` actions by X and Y
 (their `hint=`; `hint=""` leaves them out), and a label's key after a tab is not shown. `home`, `full` and `system` are the
 shell's (K01), and two actions on one key is K02. A canvas that takes keys of its own does so in its `keys=`
