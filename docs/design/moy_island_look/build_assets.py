@@ -85,12 +85,14 @@ GEM_SPECS = [
 ]
 
 # Zip's Shot 01 route across the island (owner, 2026-12-03):
-#   1) Far (~8x8) runner across Maze Meadow -> Brick Valley -> terracotta bridge -> ducks behind Castle Hill.
-#   2) Brief hidden beat behind Castle Hill hiding the size switch (no intermediate sizes).
-#   3) Near (full cold-open size) emerges over Castle Hill onto the terrace path -> brake-skid -> bounce beside Moy.
-# Each leg records normalized progress u (0..1), world (x, y) foot anchor, facing dir (-1 left, +1 right),
-# depth plane ("island" = layer 5 px=0.52, "hidden", "behind_hill" = behind layer 6 px=0.88, "terrace" = layer 8 px=0.88),
-# and exact size tier ("far" = ~8x8, "near" = full terrace scale).
+#   1) Far (~8x8) runner across Maze Meadow -> Brick Valley -> terracotta bridge -> passes behind the grassy
+#      knoll at the top of the terrace path (06_castle_hill, x=148..178, top y=148), which hides it whole.
+#   2) A hidden beat behind the knoll covers the size switch (no intermediate sizes).
+#   3) Near (full cold-open size) steps out from behind the knoll's left flank onto the terrace path ->
+#      brake-skid -> bounce beside Moy.
+# Each leg records normalized progress u (0..1, over 0.40..3.90 s of the shot), world (x, y) foot anchor, facing
+# dir (-1 left, +1 right), depth plane ("island" = layer 5 px=0.52, "hidden", "behind_hill" = behind layer 6
+# px=0.88, "terrace" = layer 8 px=0.88), and exact size tier ("far" = ~8x8, "near" = full terrace scale).
 ZIP_ROUTE = [
     {"u": 0.00, "x": 266, "y": 110, "dir": -1, "plane": "island",      "size": "far"},
     {"u": 0.10, "x": 223, "y": 111, "dir": -1, "plane": "island",      "size": "far"},
@@ -101,11 +103,13 @@ ZIP_ROUTE = [
     {"u": 0.47, "x": 244, "y": 170, "dir": -1, "plane": "island",      "size": "far"},
     {"u": 0.55, "x": 223, "y": 184, "dir": -1, "plane": "island",      "size": "far"},
     {"u": 0.59, "x": 212, "y": 176, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.71, "x": 164, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.76, "x": 150, "y": 182, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.83, "x": 153, "y": 200, "dir": -1, "plane": "hidden",      "size": "far"},
-    {"u": 0.88, "x": 152, "y": 171, "dir": -1, "plane": "behind_hill", "size": "near"},
-    {"u": 0.92, "x": 150, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"u": 0.71, "x": 180, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.75, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.76, "x": 166, "y": 176, "dir": -1, "plane": "hidden",      "size": "far"},
+    {"u": 0.83, "x": 166, "y": 177, "dir": -1, "plane": "hidden",      "size": "near"},
+    {"u": 0.84, "x": 165, "y": 177, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"u": 0.90, "x": 152, "y": 179, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"u": 0.91, "x": 150, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
     {"u": 0.96, "x": 146, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
     {"u": 1.00, "x": 143, "y": 178, "dir": -1, "plane": "terrace",     "size": "near"},
 ]
@@ -120,8 +124,8 @@ ZIP_SMOKE_PUFFS = [
     {"u": 0.48, "x": 245, "y": 168, "plane": "island",  "sz": 0},
     {"u": 0.56, "x": 225, "y": 182, "plane": "island",  "sz": 0},
     {"u": 0.63, "x": 200, "y": 173, "plane": "island",  "sz": 0},
-    {"u": 0.68, "x": 180, "y": 172, "plane": "island",  "sz": 0},
-    {"u": 0.73, "x": 164, "y": 172, "plane": "island",  "sz": 0},
+    {"u": 0.68, "x": 188, "y": 172, "plane": "island",  "sz": 0},
+    {"u": 0.73, "x": 176, "y": 172, "plane": "island",  "sz": 0},
     {"u": 0.91, "x": 156, "y": 180, "plane": "terrace", "sz": 1},
     {"u": 0.95, "x": 152, "y": 179, "plane": "terrace", "sz": 2},
     {"u": 0.98, "x": 150, "y": 177, "plane": "terrace", "sz": 2},
@@ -1659,6 +1663,35 @@ def make_castle_hill() -> PixelBuf:
         b.line(x0 - 1, y0, x1 - 1, y1, 18, 3)
     b.line(144, 182, 165, 173, 54, 1)
     b.line(146, 193, 167, 183, 54, 1)
+
+    # Grassy knoll at the top of the terrace path (x=145..183, crest y=147), tall enough to hide a full-size Zip:
+    # Shot 01's tiny Zip runs off the bridge behind it and the full-size Zip steps out from its left flank.
+    KN_CX, KN_TOP, KN_HALF = 164, 147, 19
+    for x in range(KN_CX - KN_HALF, KN_CX + KN_HALF + 1):
+        d = abs(x - KN_CX) / KN_HALF
+        top = int(round(KN_TOP + (d ** 2.4) * 32))
+        for y in range(top, 186):
+            n = vnoise(x * 0.18, y * 0.22, seed=19)
+            by = BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            depth = y - top
+            if depth < 2:
+                c, l = (38 if (x > KN_CX - 8 and depth == 0) else 47), 4 if x > KN_CX - 6 else 3
+            elif x < KN_CX - 9:
+                c, l = (39 if n + by * 0.4 > 0.0 else 3), 2
+            else:
+                c, l = (47 if n + by * 0.4 > -0.05 else 39), 3
+            b.set(x, y, c, l)
+    # A round bush on the crest and a grey stone on its lit side so the knoll reads as a hill, not a pillar
+    for (bx, byy, r) in ((157, 150, 5),):
+        for y in range(byy - r, byy + r + 1):
+            for x in range(bx - r, bx + r + 1):
+                if (x - bx) ** 2 + (y - byy) ** 2 <= r * r:
+                    hi = (x - bx) + (byy - y) > 2
+                    b.set(x, y, 47 if hi else (32 if (x + y) & 1 else 3), 3 if hi else 1)
+    for y in range(158, 164):
+        for x in range(170, 178):
+            if (x - 173.5) ** 2 / 16.0 + (y - 161) ** 2 / 9.0 <= 1.0:
+                b.set(x, y, 29 if y < 160 else 50, 3 if y < 160 else 2)
 
     # Continuous stone corner bastion joining back curtain wall & tower down into the left courtyard parapet
     for fy in range(128, 174):

@@ -1141,11 +1141,12 @@
     { 7: 18, 10: 27, 18: 7,  27: 10 },
     { 7: 10, 10: 7,  18: 10, 27: 18 },
   ];
+  // The sun's inner glow bands breathe; its faint outer dither (index 15) stays put so no ring pulses round it
   const SUN_CYCLE = [
-    { 10: 10, 18: 18, 15: 15 },
-    { 10: 7,  18: 10, 15: 18 },
-    { 10: 10, 18: 18, 15: 15 },
-    { 10: 18, 18: 15, 15: 9  },
+    { 10: 10, 18: 18 },
+    { 10: 7,  18: 10 },
+    { 10: 10, 18: 18 },
+    { 10: 18, 18: 10 },
   ];
 
   // Five canonical guardian gem centers in world space (L->R: R-B-Y-G-K) + tint LUT names
@@ -1158,16 +1159,17 @@
   ];
 
   // Shot 01 Zip island-route cycle (5.5 s loop, the shot's length in the script):
-  // 0.00..0.75 s: sunrise peace -> 0.75..3.00 s: tiny 8x8 Zip across Maze Meadow, Brick Valley & bridge ->
-  // disappears behind Castle Hill -> full-size Zip enters terrace path & brake-skids ->
-  // 3.00..5.50 s: arrived hyped bounce beside Moy, held to the cut
+  // 0.00..0.40 s: sunrise peace -> 0.40..3.90 s: tiny 8x8 Zip across Maze Meadow, Brick Valley & bridge ->
+  // gone behind the knoll at the top of the terrace path, where the size switch happens -> full-size Zip
+  // steps out from behind it onto the terrace path & brake-skids -> 3.90..5.50 s: hyped bounce beside Moy
+  const ZIP_RUN0 = 0.40, ZIP_RUN1 = 3.90;
   function getZipCycleState(t) {
     const loopT = ((t % 5.5) + 5.5) % 5.5;
-    if (loopT < 0.75) return { active: false, u: -1, arrived: false, arriveAge: 0 };
-    if (loopT < 3.00) {
-      return { active: true, u: (loopT - 0.75) / 2.25, arrived: false, arriveAge: 0 };
+    if (loopT < ZIP_RUN0) return { active: false, u: -1, arrived: false, arriveAge: 0 };
+    if (loopT < ZIP_RUN1) {
+      return { active: true, u: (loopT - ZIP_RUN0) / (ZIP_RUN1 - ZIP_RUN0), arrived: false, arriveAge: 0 };
     }
-    return { active: true, u: 1.0, arrived: true, arriveAge: loopT - 3.00 };
+    return { active: true, u: 1.0, arrived: true, arriveAge: loopT - ZIP_RUN1 };
   }
 
   function evalZipRoute(u) {
@@ -1310,6 +1312,21 @@
     const zp = evalZipRoute(zipState.u);
     const drawOnExplodedTerrace = (targetLayerIdx === 7 && plane === "terrace" && zp.plane === "behind_hill");
     if (zp.plane !== plane && !drawOnExplodedTerrace) return;
+    // Speed trail behind the tiny far Zip so the 8 px runner reads over the busy island: a fading line of
+    // white then pale-gold dashes along the last stretch of its route, each with a dark under-pixel
+    if (zp.size === "far" && !zipState.arrived) {
+      for (let k = 1; k <= 7; k++) {
+        const tu = zipState.u - k * 0.0045;
+        if (tu < 0) break;
+        const tp = evalZipRoute(tu);
+        if (tp.plane !== plane || tp.size !== "far") continue;
+        const px = Math.round(tp.x) - ox - dx, py = Math.round(tp.y) - 4 - oy - dy;
+        const col = k <= 3 ? 7 : 10;
+        const len = k <= 2 ? 3 : 2;
+        fbRectFill(dst, dw, dh, px - 1, py + 1, len, 1, 0);
+        fbRectFill(dst, dw, dh, px - 1, py, len, 1, col);
+      }
+    }
     const runPhase = Math.floor(zipState.u * 36) & 1;
     let zfr = 0;
     let bounceY = 0;
@@ -5363,25 +5380,25 @@ class AnimaticAudio {
     }
     add(0.05, () => this.noise(1.1, { vol: 0.07, filterFreq: 420, filterType: "lowpass", attack: 0.25 })); // soft surf
     add(0.45, () => { this.tone(1800, 0.07, { type: "sine", endFreq: 2500, vol: 0.12, bus: "sfx" }); this.tone(2200, 0.06, { type: "sine", endFreq: 2800, vol: 0.10, bus: "sfx", delay: 0.09 }); });
-    add(0.78, () => { // Distant playful zip through Maze Meadow
+    add(0.42, () => { // Distant playful zip through Maze Meadow
       this.noise(0.40, { vol: 0.14, filterFreq: 800, endFreq: 1800, q: 2.0 });
       this.tone(380, 0.36, { type: "sawtooth", endFreq: 240, vol: 0.08, bus: "sfx" });
     });
-    add(1.55, () => { // Mid-distance rising doppler ZOOOM through Brick Valley
+    add(1.70, () => { // Mid-distance rising doppler ZOOOM through Brick Valley
       this.noise(0.45, { vol: 0.20, filterFreq: 700, endFreq: 2200, q: 2.0 });
       this.tone(460, 0.40, { type: "sawtooth", endFreq: 280, vol: 0.11, bus: "sfx" });
     });
     add(1.95, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.14, bus: "sfx" })); // curious bird chirp overhead
-    add(2.28, () => { // Brisk rising ZOOOOM crossing the Brick Valley bridge
+    add(2.50, () => { // Brisk rising ZOOOOM crossing the Brick Valley bridge
       this.noise(0.38, { vol: 0.28, filterFreq: 950, endFreq: 3200, q: 2.2 });
       this.tone(580, 0.34, { type: "sawtooth", endFreq: 310, vol: 0.15, bus: "sfx" });
     });
-    add(2.85, () => { // Snappy terrace braking SKRRRT! beside Moy
+    add(3.72, () => { // Snappy terrace braking SKRRRT! beside Moy
       this.noise(0.24, { vol: 0.26, filterFreq: 2200, endFreq: 1100, q: 3.2 });
       this.tone(860, 0.20, { type: "sawtooth", endFreq: 380, vol: 0.11, bus: "sfx" });
     });
-    add(3.20, () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.14, bus: "sfx" })); // Moy's happy hello
-    [3.55, 4.15, 4.75].forEach((tt) => add(tt, () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.10, bus: "sfx" }))); // Zip's hyped bounce boings
+    add(4.05, () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.14, bus: "sfx" })); // Moy's happy hello
+    [4.30, 4.75, 5.20].forEach((tt) => add(tt, () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.10, bus: "sfx" }))); // Zip's hyped bounce boings
 
     // --- SHOT 02 (5.50..9.00 s): M1 Pluck + Moy Side Polish + Walk to Middle Stool + Hop + Polite A Tap + Boot Sag ---
     const m1b = [[5.52, 72], [5.82, 76], [6.14, 79], [6.50, 84], [7.20, 79], [7.55, 81]];
