@@ -382,6 +382,7 @@
       <button data-shot="shot11">11</button>
       <button data-shot="shot12">12</button>
       <button data-shot="shot13">13</button>
+      <button data-shot="shot14">14</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -3886,6 +3887,169 @@
     }
   }
 
+  function renderShot14(fb, vpW, vpH, framing) {
+    // Shot 14 (39.00..40.50 s -> lt = 0.0..1.50 s): Game Machine Crown Arch Close-Up —
+    // Cog's wrench taps all 5 hollow sooty sockets L->R flashing 2-frame coloured gem ghosts (R, B, Y, G, K),
+    // then Cog lifts wrench, glances wrench -> empty sockets, drops wrench & gives clear palms-up "can't" shrug!
+    const t = state.time;
+    const lt = ((t % 1.50) + 1.50) % 1.50;
+    const ox = framing.ox;
+    const oy = framing.oy;
+
+    const bgImg = assets["s14_crown_cu.png"];
+    const cogS = assets["s14_cog_cu.png"];
+
+    // 1) Deep-shadow carved stone Game Machine crown arch close-up
+    if (bgImg) {
+      const bdata = bgImg.data;
+      for (let y = 0; y < vpH; y++) {
+        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+        const dstRow = y * vpW;
+        const srcRow = wy * WORLD_W;
+        for (let x = 0; x < vpW; x++) {
+          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+          fb[dstRow + x] = bdata[srcRow + wx];
+        }
+      }
+    } else {
+      fb.fill(55);
+    }
+
+    // Helper: draw big hollow diamond outline/fill for Shot 14 sockets & 2-frame coloured gem ghosts!
+    const drawDiamondOutline = (cx, cy, r, col, fillCol = -1) => {
+      const icx = Math.round(cx), icy = Math.round(cy);
+      for (let dy = -r; dy <= r; dy++) {
+        const py = icy + dy;
+        if (py < 0 || py >= vpH) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const px = icx + dx;
+          if (px < 0 || px >= vpW) continue;
+          const md = Math.abs(dx) + Math.abs(dy);
+          if (md === r) fb[py * vpW + px] = col;
+          else if (md < r && fillCol >= 0) fb[py * vpW + px] = fillCol;
+        }
+      }
+    };
+
+    // 2) FIVE DARK HOLLOW SOOTY DIAMOND SOCKETS L->R (canonical R-B-Y-G-K order!)
+    const sockets = [[94, 108], [140, 82], [192, 72], [244, 82], [290, 108]];
+    const tapTimes = [0.06, 0.21, 0.36, 0.51, 0.66];
+    let activeTapIdx = -1;
+    for (let i = 0; i < 5; i++) {
+      if (Math.abs(lt - tapTimes[i]) <= 0.055) activeTapIdx = i;
+    }
+
+    for (let i = 0; i < 5; i++) {
+      const sx = sockets[i][0] - ox;
+      const sy = sockets[i][1] - oy;
+      const gs = CANON_GEMS[i];
+      const isTapped = (i === activeTapIdx);
+      const ghostAge = lt - tapTimes[i];
+      const ghostF1 = (ghostAge >= 0 && ghostAge < 0.085);
+      const ghostF2 = (ghostAge >= 0.085 && ghostAge < 0.175);
+
+      // Deep carved hollow socket bevel + dark cavity + subtle soot smudge beneath rim
+      drawDiamondOutline(sx, sy, 18, 0, 54);
+      drawDiamondOutline(sx, sy, 17, isTapped ? 7 : 49, 0);
+      drawDiamondOutline(sx, sy, 14, isTapped ? 48 : 51, 0);
+      fbRectFill(fb, vpW, vpH, sx - 6, sy + 15, 13, 3, 55);
+
+      // 2-frame bright emissive COLOURED GEM GHOST on each wrench tap (ties hollow hole to missing gem!)
+      if (ghostF1) {
+        if (i === 4) {
+          drawDiamondOutline(sx, sy, 12, 7, 48);
+          drawDiamondOutline(sx, sy, 8, 6, 55);
+          fbRectFill(fb, vpW, vpH, sx - 4, sy - 4, 2, 2, 7);
+          fbRectFill(fb, vpW, vpH, sx + 3, sy - 4, 2, 2, 7);
+        } else {
+          drawDiamondOutline(sx, sy, 12, 7, gs.fill);
+          drawDiamondOutline(sx, sy, 6, gs.hi, 0); // hollow phantom center so it reads unmistakably as a ghost!
+          fbRectFill(fb, vpW, vpH, sx - 5, sy - 5, 2, 2, 7);
+        }
+      } else if (ghostF2) {
+        const fadeCol = (i === 4) ? 48 : gs.trail;
+        drawDiamondOutline(sx, sy, 11, fadeCol, -1);
+        drawDiamondOutline(sx, sy, 10, fadeCol, -1);
+        fbRectFill(fb, vpW, vpH, sx - 1, sy - 13, 2, 2, 7);
+        fbRectFill(fb, vpW, vpH, sx - 1, sy + 12, 2, 2, fadeCol);
+      }
+
+      // Metallic *tink* impact ticks when wrench strikes!
+      if (isTapped) {
+        fbLine(fb, vpW, vpH, sx - 23, sy - 7, sx - 18, sy - 2, 7);
+        fbLine(fb, vpW, vpH, sx + 18, sy - 2, sx + 23, sy - 7, 7);
+        fbLine(fb, vpW, vpH, sx, sy - 25, sx, sy - 20, 48);
+      }
+    }
+
+    // Subtle rising dust wisp curling out of centre socket
+    for (let d = 0; d < 3; d++) {
+      const p = ((lt * 0.9 + d * 0.33) % 1);
+      const dx = Math.round(192 + Math.sin(p * 6 + d) * 6) - ox;
+      const dy = Math.round(76 - p * 22) - oy;
+      fbCircleFill(fb, vpW, vpH, dx, dy, 2, 49);
+    }
+
+    // 3) Cog's close-up silver open-end wrench: taps all 5 sockets L->R -> lifts -> drops out of frame!
+    if (lt < 1.08) {
+      let wx = 218, wy = 126;
+      if (lt < 0.72) {
+        let tx = sockets[0][0], ty = sockets[0][1];
+        if (lt <= tapTimes[0]) {
+          tx = sockets[0][0]; ty = sockets[0][1];
+        } else if (lt >= tapTimes[4]) {
+          tx = sockets[4][0]; ty = sockets[4][1];
+        } else {
+          for (let i = 0; i < 4; i++) {
+            if (lt >= tapTimes[i] && lt <= tapTimes[i + 1]) {
+              const u = (lt - tapTimes[i]) / (tapTimes[i + 1] - tapTimes[i]);
+              tx = sockets[i][0] + (sockets[i + 1][0] - sockets[i][0]) * u;
+              ty = sockets[i][1] + (sockets[i + 1][1] - sockets[i][1]) * u;
+              break;
+            }
+          }
+        }
+        const jab = activeTapIdx >= 0 ? -12 : 6;
+        wx = Math.round(tx - 5);
+        wy = Math.round(ty + 25 + jab);
+      } else if (lt < 0.92) {
+        const lu = Math.min(1, (lt - 0.72) / 0.12);
+        wx = Math.round(286 + (218 - 286) * lu);
+        wy = Math.round(134 + (126 - 134) * lu);
+      } else {
+        const du = Math.min(1, (lt - 0.92) / 0.16);
+        wx = 218;
+        wy = Math.round(126 + 130 * du * du);
+      }
+      const rx = wx - ox, ry = wy - oy;
+      // Detailed silver metallic open-end wrench handle & U-jaw!
+      fbRect(fb, vpW, vpH, rx - 1, ry, 12, 140, 0);
+      fbRectFill(fb, vpW, vpH, rx, ry + 1, 10, 138, 6);
+      fbRectFill(fb, vpW, vpH, rx + 1, ry + 2, 3, 136, 7);
+      fbRectFill(fb, vpW, vpH, rx + 7, ry + 2, 3, 136, 50);
+      // Rounded U-jaw wrench head
+      fbRect(fb, vpW, vpH, rx - 8, ry - 13, 26, 16, 0);
+      fbRectFill(fb, vpW, vpH, rx - 7, ry - 12, 24, 14, 6);
+      fbRectFill(fb, vpW, vpH, rx - 6, ry - 11, 5, 11, 7);
+      fbRectFill(fb, vpW, vpH, rx + 12, ry - 11, 4, 11, 50);
+      // Crisp U-jaw cutout
+      fbRectFill(fb, vpW, vpH, rx, ry - 13, 10, 9, 54);
+      fbLine(fb, vpW, vpH, rx, ry - 4, rx + 9, ry - 4, 0);
+      fbLine(fb, vpW, vpH, rx, ry - 13, rx, ry - 4, 0);
+      fbLine(fb, vpW, vpH, rx + 9, ry - 13, rx + 9, ry - 4, 0);
+    }
+
+    // 4) Close-up Orange Cog bust (bottom-left/center, rising in cleanly & giving clear PALMS-UP "can't" shrug!)
+    if (cogS) {
+      const rise = Math.min(1, lt / 0.16);
+      const palmsUp = (lt >= 1.06);
+      const cogX = palmsUp ? 192 : 126; // centred nicely when giving palms-up shrug!
+      const cogY = Math.round(240 + (134 - 240) * rise) + (palmsUp ? 3 : 0);
+      const cSlot = palmsUp ? 3 : (lt < 0.28 ? 0 : (lt < 0.94 ? 1 : 2));
+      blitSprite(fb, vpW, vpH, cogS, cSlot * 90, 0, 90, 104, cogX - 45 - ox, cogY - oy);
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -3934,6 +4098,10 @@
     }
     if (state.shot === "shot13") {
       renderShot13(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot14") {
+      renderShot14(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;

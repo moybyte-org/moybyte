@@ -3374,6 +3374,188 @@ def make_s13_cog_moy_sheet() -> ba.PixelBuf:
     return sheet
 
 
+# =============================================================================
+# SHOT 14: CROWN ARCH CLOSE-UP — 5 HOLLOW SOCKETS, GEM GHOSTS & COG PALMS-UP
+# (39.00..40.50 s, 1.50 s) — BG-CROWN-CU + close-up Cog bust sheet
+# =============================================================================
+
+def make_s14_crown_cu() -> ba.PixelBuf:
+    """Close-up insert of the Game Machine's carved stone crown arch (384x240, deep shadow insert).
+    Sculpted radial stone arch voussoirs, subtle ivy tendrils, and deep recessed charcoal crown cove
+    holding the five hollow sooty diamond sockets (drawn dynamically with 2-frame gem ghosts in JS).
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=55, with_light=True)
+
+    # Subtle overcast dark sky / shadow backdrop outside the curved crown arch
+    for y in range(ba.H):
+        for x in range(ba.W):
+            by = ba.BAYER4[y & 3][x & 3]
+            b.set(x, y, 54 if (y < 60 and by < 4) else 55, 0)
+
+    # Massive curved stone arch body (cx=192, cy=148, rx=164, ry=118)
+    acx, acy = 192.0, 148.0
+    for y in range(ba.H):
+        for x in range(ba.W):
+            dx = (x - acx) / 164.0
+            dy = (y - acy) / 118.0
+            d_outer = dx * dx + dy * dy
+            if d_outer > 1.0:
+                continue
+            dx_in = (x - acx) / 132.0
+            dy_in = (y - 166.0) / 84.0
+            d_inner = dx_in * dx_in + dy_in * dy_in
+            if d_inner <= 1.0:
+                # Deep recessed crown socket cove with crisp inner shadow bevel!
+                if d_inner > 0.90:
+                    b.set(x, y, 51 if y < 140 else 54, 1)
+                elif d_inner > 0.84:
+                    b.set(x, y, 0, 0)
+                else:
+                    n = ba.vnoise(x * 0.12, y * 0.12, seed=141)
+                    b.set(x, y, 54 if n > 0.35 else 55, 0)
+            else:
+                # Carved radial stone arch voussoir blocks!
+                ang = math.atan2(y - acy, x - acx)
+                rad_joint = abs((ang * 9.0) - round(ang * 9.0)) < 0.05
+                ring_joint = abs(d_outer - 0.86) < 0.015
+                if d_outer > 0.975:
+                    b.set(x, y, 0, 0)
+                elif d_outer > 0.945 and y < 130:
+                    b.set(x, y, 49, 2)
+                elif rad_joint or ring_joint:
+                    b.set(x, y, 0, 0)
+                else:
+                    h = (int(round(ang * 9.0)) * 17 + int(d_outer * 10) * 13) & 3
+                    b.set(x, y, 50 if (h == 0 and y < 120) else (51 if h < 3 else 54), 1)
+
+    # Tiny creeping dark moss/ivy accents tucked along upper-left & right arch rim
+    for ix, iy, ir in ((64, 82, 6), (72, 74, 5), (316, 78, 6), (324, 86, 5)):
+        b.ellipse(ix, iy, ir, ir * 0.7, 3, 1)
+        b.ellipse(ix - 1, iy - 1, ir * 0.55, ir * 0.4, 32, 2)
+    return b
+
+
+def draw_s14_cog_cu(slot: int) -> ba.PixelBuf:
+    """Draw one 90x104 close-up Cog bust matching docs/design/moy_island_characters/cog.png!
+    MOY64 palette: 9 (warm orange), 15 (peach rim), 4 (rust bottom band), 6/49 (silver goggles),
+    27/7 (bright cyan goggle lenses), 0 (bold 2px outline).
+    Slots:
+      0 = tracking sockets UP-LEFT (0.00..0.28 s)
+      1 = tracking sockets UP-RIGHT / lifted wrench (0.28..0.94 s)
+      2 = glancing DOWN-RIGHT as wrench drops (0.94..1.06 s)
+      3 = CLEAR "CAN'T" SHRUG: BOTH ORANGE HANDS OUT, PALMS UP beside Cog's chest (1.06..1.50 s)!
+    """
+    s = ba.PixelBuf(90, 104, fill=ba.TRANSP, with_light=True)
+    slump = 4 if slot == 3 else 0
+    x0, x1 = 18, 72
+    y0, y1 = 16 + slump, 103
+    notch_x, notch_y = 56, y0 + 16  # canonical top-right notch!
+
+    # Warm orange notched close-up Cog bust extending cleanly into bottom frame edge!
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if x >= notch_x and y <= notch_y:
+                continue
+            if (x == x0 and y == y0) or (x == notch_x - 1 and y == y0):
+                continue
+            if y >= 86:
+                s.set(x, y, 4, 2)
+            else:
+                if x >= x1 - 3 or y <= y0 + 3:
+                    s.set(x, y, 15, 3)
+                else:
+                    s.set(x, y, 9, 2)
+
+    # Bold 2px cartoon black outline around body
+    s.outline(0, inside=False)
+    s.outline(0, inside=False)
+
+    # BIG SIGNATURE TWIN ROUND CYAN GOGGLES perched across Cog's brow (matching cog.png!)
+    gy = y0 + 3
+    s.rect(x0 - 2, gy + 3, (notch_x - x0) + 4, 5, 0, 2)  # dark leather goggle strap
+    for gcx in (x0 + 11, x0 + 28):
+        s.ellipse(gcx, gy + 5, 9.2, 9.2, 0, 2)
+        s.ellipse(gcx, gy + 5, 7.2, 7.2, 6, 3)
+        s.ellipse(gcx, gy + 5, 5.2, 5.2, 27, 3)
+        s.ellipse(gcx - 2, gy + 3, 2.2, 2.2, 7, 3)
+
+    # Big expressive close-up Eyes & Mouth below goggles!
+    ey = y0 + 21
+    ex_l, ex_r = x0 + 8, x0 + 26
+    for ei, ex in enumerate((ex_l, ex_r)):
+        s.rect(ex - 1, ey - 1, 13, 14, 0, 2)
+        s.rect(ex, ey, 11, 12, 7, 2)
+        if slot == 0:
+            px, py = ex + 1, ey + 1      # tracking UP-LEFT
+        elif slot == 1:
+            px, py = ex + 5, ey + 1      # tracking UP-RIGHT
+        elif slot == 2:
+            px, py = ex + 5, ey + 6      # glancing DOWN-RIGHT at dropping wrench
+        else:
+            px, py = ex + 3, ey + 2      # helpless "can't without gems" gaze up!
+        s.rect(px, py, 5, 5, 0, 2)
+        s.rect(px + 1, py + 1, 2, 2, 7, 2)
+        # Helpless upward-inner slanted brows on palms-up shrug (slot 3)!
+        if slot == 3:
+            for k in range(2):
+                if ei == 0:
+                    s.line(ex - 1, ey - 2 + k, ex + 10, ey - 6 + k, 0, 2)
+                else:
+                    s.line(ex + 1, ey - 6 + k, ex + 12, ey - 2 + k, 0, 2)
+
+    # Mouth
+    my = ey + 18
+    if slot == 3:
+        # Resigned deflated frown ("sorry, can't fix it without the gems!")
+        s.line(x0 + 14, my + 3, x0 + 20, my, 0, 2)
+        s.line(x0 + 20, my, x0 + 28, my, 0, 2)
+        s.line(x0 + 28, my, x0 + 34, my + 3, 0, 2)
+        s.line(x0 + 15, my + 4, x0 + 20, my + 1, 0, 2)
+        s.line(x0 + 20, my + 1, x0 + 28, my + 1, 0, 2)
+        s.line(x0 + 28, my + 1, x0 + 33, my + 4, 0, 2)
+    elif slot == 2:
+        s.ellipse(x0 + 23, my + 2, 3.8, 3.8, 0, 2)
+        s.ellipse(x0 + 23, my + 2, 2.0, 2.0, 4, 2)
+    else:
+        s.rect(x0 + 17, my + 1, 13, 3, 0, 2)
+
+    # Slot 3: UNMISTAKABLE PALMS-UP "CAN'T" SHRUG HANDS OUT ON BOTH SIDES!
+    if slot == 3:
+        for side in (-1, 1):
+            # Arm extending outward from lower side + upturned open palm facing UP!
+            hx = 9 if side < 0 else 80
+            hy = 68
+            # Arm bridge connecting torso to upturned hand
+            ax0 = 10 if side < 0 else 70
+            s.rect(ax0, hy + 2, 10, 8, 0, 2)
+            s.rect(ax0 + 1, hy + 3, 8, 6, 9, 2)
+            # Upturned cupped open palm (flat bright peach palm facing UP, rounded orange hand base, tiny thumb!)
+            s.ellipse(hx, hy + 1, 8.5, 5.2, 0, 2)
+            s.ellipse(hx, hy + 1, 6.8, 3.6, 9, 2)
+            # Bright upturned palm inner surface + curled fingertips
+            s.rect(hx - 6, hy - 3, 13, 4, 0, 2)
+            s.rect(hx - 5, hy - 2, 11, 3, 15, 3)
+            s.line(hx - 4, hy - 2, hx + 4, hy - 2, 18, 3)
+            # Raised little shrug motion arcs above both upturned palms!
+            s.line(hx - 3, hy - 7, hx, hy - 10, 7, 3)
+            s.line(hx + 3, hy - 7, hx + 6, hy - 10, 49, 3)
+    return s
+
+
+def make_s14_cog_cu_sheet() -> ba.PixelBuf:
+    num_frames = 4
+    sheet = ba.PixelBuf(90 * num_frames, 104, fill=ba.TRANSP, with_light=True)
+    for fi in range(num_frames):
+        fr = draw_s14_cog_cu(fi)
+        ox = fi * 90
+        for y in range(104):
+            for x in range(90):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -3401,6 +3583,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s12_meadow = make_s12_meadow_bg()
     s12_chars = make_s12_grim_bot_sheet()
     s13_chars = make_s13_cog_moy_sheet()
+    s14_crown = make_s14_crown_cu()
+    s14_cog = make_s14_cog_cu_sheet()
     power_out = make_power_out_ramps()
 
     lit_assets = [
@@ -3428,6 +3612,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s12_meadow_bg", s12_meadow),
         ("s12_grim_bot", s12_chars),
         ("s13_cog_moy", s13_chars),
+        ("s14_crown_cu", s14_crown),
+        ("s14_cog_cu", s14_cog),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -3480,6 +3666,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         "shot13": {
             "duration": 3.0,
         },
+        "shot14": {
+            "duration": 1.5,
+        },
     }
 
 
@@ -3510,10 +3699,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot11_tdeck.png", ("tdeck", 2.76, "morning", "shot11"), 1),
         ("screenshot_shot12_desk.png",  ("desk",  2.95, "morning", "shot12"), 3),
         ("screenshot_shot12_tdeck.png", ("tdeck", 3.76, "morning", "shot12"), 1),
-        # Shot 13 Desk: lt=2.76 s (38.76 s) — Cog freezes staring at empty crown + 5-gem blueprint roll past Moy!
         ("screenshot_shot13_desk.png",  ("desk",  2.76, "morning", "shot13"), 3),
-        # Shot 13 T-Deck: lt=0.40 s (36.40 s) — Quiet lonely Moy alone beside fallen soft cloth looking up at empty crown!
         ("screenshot_shot13_tdeck.png", ("tdeck", 0.40, "morning", "shot13"), 1),
+        # Shot 14 Desk: lt=0.38 s (39.38 s) — Wrench tapping socket #3 flashing hollow yellow gem ghost!
+        ("screenshot_shot14_desk.png",  ("desk",  0.38, "morning", "shot14"), 3),
+        # Shot 14 T-Deck: lt=1.28 s (40.28 s) — Wrench dropped & Cog's unmistakable palms-up "can't" shrug!
+        ("screenshot_shot14_tdeck.png", ("tdeck", 1.28, "morning", "shot14"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -3567,6 +3758,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 12 — T-Deck (lt=3.76s · Right pink bunny ear)", "tdeck", 3.76, "morning", "shot12"),
         ("Shot 13 — Desk (lt=2.76s · Cog freeze + blueprint)", "desk",  2.76, "morning", "shot13"),
         ("Shot 13 — T-Deck (lt=0.40s · Lonely Moy + cloth)",   "tdeck", 0.40, "morning", "shot13"),
+        ("Shot 14 — Desk (lt=0.38s · Socket tap + gem ghost)", "desk",  0.38, "morning", "shot14"),
+        ("Shot 14 — T-Deck (lt=1.28s · Cog palms-up shrug)",   "tdeck", 1.28, "morning", "shot14"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]

@@ -268,6 +268,16 @@ Reuses `BG-TERRACE-MED` under the cool-overcast `powerOut` `MOY64` ramp (five ho
 
 ---
 
+## Shot 14 (Crown Arch Close-Up: Five Hollow Sockets, Gem Ghosts & Cog Shrug — `39.00–40.50 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 14 Desk](screenshot_shot14_desk.png) | ![Shot 14 T-Deck](screenshot_shot14_tdeck.png) |
+
+Deep-shadow crown arch close-up insert (`BG-CROWN-CU`, selectable via `#shot14`). Adds `s14_crown_cu.png` (carved radial stone arch voussoirs, ivy accents, and recessed dark crown cove) and `s14_cog_cu.png` (`4 × 90×104` close-up Cog bust slots with twin cyan goggles and upturned shrug hands). Plays the `1.5 s` Round 4 beat: Cog's silver open-end wrench taps all five hollow sooty sockets L→R (`0.06–0.66 s`), flashing a `2`-frame bright emissive hollow coloured gem ghost (`R, B, Y, G, K`) on each metallic *tink* as Cog's eyes track across, lifts the wrench (`0.72–0.92 s`), drops it out of frame (`0.92–1.08 s`), and gives a clear palms-up *"can't without the gems"* shrug (`1.06–1.50 s`).
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
