@@ -188,6 +188,16 @@ Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`, muted `01_s
 
 ---
 
+## Shot 06 (Hard Cut Outside: The Beat & Staggered Burst — `15.25–18.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 06 Desk](screenshot_shot06_desk.png) | ![Shot 06 T-Deck](screenshot_shot06_tdeck.png) |
+
+Reuses `BG-TERRACE-MED` (`s02_far_bay.png`, `s02_terrace_hill.png`, `s02_game_machine.png`, `01_sky.png`, `03_distant_sea.png`, and `props_sheet.png`) framed `14 px` higher so the crown and launching gem arcs clear both Desk and T-Deck viewports, selectable via `#shot06`. Adds the shared cool-overcast `powerOut` `MOY64` ramp table (reused across Shots 06–16 while keeping focus characters exempt at full saturation) and `s06_chars.png` (medium Moy, medium Zip in `ZIP_PAL`, and fluttering/landed soft checkered cloth drawn through `draw_checkered_cloth`). Plays the `3.5 s` Round 4 beat: tense freeze with red-hot pipes, `0.50 s` fake-out steam pffft and falling loose bolt, relief drop, Zip's short-arm final dry click onto the A button (`1.17 s`) with overpressure machine bulge, `2`-frame pure-`MOY64` white-gold flash, then staggered power-out burst — all five R-B-Y-G-K diamond gems popping L→R out of hollow sockets first, gentle Moy side-tumble onto the grass beside the landed cloth, and bright-red Zip's shock recoil, comic gulp, and sneaker-smoke streak exit.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.

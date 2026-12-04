@@ -374,6 +374,7 @@
       <button data-shot="shot03">03</button>
       <button data-shot="shot04">04</button>
       <button data-shot="shot05">05</button>
+      <button data-shot="shot06">06</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -2165,6 +2166,443 @@
     });
   }
 
+  // Canonical 5 Guardian Gems (L->R crown order: R-B-Y-G-K: Zip, Chill, Doodle, Boom, Grim)
+  const CANON_GEMS = [
+    { fill: 8,  rim: 2,  hi: 36, spec: 7, trail: 8  }, // Red (Zip)
+    { fill: 12, rim: 42, hi: 21, spec: 7, trail: 27 }, // Blue (Chill)
+    { fill: 10, rim: 9,  hi: 18, spec: 7, trail: 10 }, // Yellow (Doodle)
+    { fill: 11, rim: 3,  hi: 19, spec: 7, trail: 11 }, // Green (Boom)
+    { fill: 55, rim: 49, hi: 50, spec: 7, trail: 49, silverBezel: true }, // Obsidian-in-silver-bezel (Grim)
+  ];
+
+  function drawDiamondGem(fb, vpW, vpH, cx, cy, r, gemIdx) {
+    const gs = CANON_GEMS[gemIdx] || CANON_GEMS[0];
+    const icx = Math.round(cx), icy = Math.round(cy);
+    for (let dy = -r; dy <= r; dy++) {
+      const py = icy + dy;
+      if (py < 0 || py >= vpH) continue;
+      for (let dx = -r; dx <= r; dx++) {
+        const px = icx + dx;
+        if (px < 0 || px >= vpW) continue;
+        const md = Math.abs(dx) + Math.abs(dy);
+        if (md > r) continue;
+        let col = gs.fill;
+        if (md === r) col = gs.silverBezel ? gs.rim : 0;
+        else if (md === r - 1 && (dx > 0 || dy > 0)) col = gs.silverBezel ? 54 : gs.rim;
+        else if (dx <= 0 && dy <= 0) col = (md <= 1) ? gs.spec : gs.hi;
+        else if (dy > 0) col = gs.rim;
+        fb[py * vpW + px] = col;
+      }
+    }
+    if (gs.silverBezel) {
+      // Gleaming silver-bezel star glint on obsidian gem so it pops crisply against dark skies/turf!
+      fbRectFill(fb, vpW, vpH, icx - 1, icy - 1, 2, 2, 7);
+    }
+  }
+
+  function drawHollowSocket(fb, vpW, vpH, cx, cy, r = 5) {
+    const icx = Math.round(cx), icy = Math.round(cy);
+    for (let dy = -r; dy <= r; dy++) {
+      const py = icy + dy;
+      if (py < 0 || py >= vpH) continue;
+      for (let dx = -r; dx <= r; dx++) {
+        const px = icx + dx;
+        if (px < 0 || px >= vpW) continue;
+        const md = Math.abs(dx) + Math.abs(dy);
+        if (md > r) continue;
+        fb[py * vpW + px] = (md === r) ? 51 : (md <= r - 2 ? 0 : 54);
+      }
+    }
+  }
+
+  // Shared BG-TERRACE-MED renderer (reused verbatim across Shots 06, 13, and 15!)
+  // Supports cool powerOut dim ramp (100% MOY64), vertical/horizontal reframe (shiftX/shiftY),
+  // machine overpressure bulge, red-hot pipes, hollow sockets per gem, dead/stutter CRT, and hopeful clearing.
+  function renderTerraceMedBG(fb, vpW, vpH, framing, opts = {}) {
+    const t = state.time;
+    const lit = state.lighting;
+    const tod = state.tod;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const po = (BUNDLE.shots && BUNDLE.shots.powerOut) || null;
+    const powerOut = !!opts.powerOut && !!po;
+    const hopeful = !!opts.hopefulClearing;
+
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus[tod]) || BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
+    const rampsMid = powerOut ? po.mid : ((planeRamps && planeRamps.mid && planeRamps.mid[tod]) || rampsFocus);
+    const rampsFar = powerOut ? po.far : ((planeRamps && planeRamps.far && planeRamps.far[tod]) || rampsFocus);
+    const skyTod = powerOut ? po.sky : (BUNDLE.skyTod[tod] || BUNDLE.skyTod.morning);
+    const seaTod = powerOut ? po.sea : ((BUNDLE.seaTod && BUNDLE.seaTod[tod]) || skyTod);
+    const redTint = BUNDLE.tints.red;
+    const cyanTint = BUNDLE.tints.cyan;
+
+    const shiftX = opts.shiftX || 0;
+    const shiftY = opts.shiftY || 0;
+    const camX = opts.camX || 0;
+    const camY = opts.camY || 0;
+    const ox = framing.ox + camX - shiftX;
+    const oy = framing.oy + camY - shiftY;
+    const bulge = opts.bulge || 0;
+    const pipeHot = !!opts.pipeHot;
+    const btnPressed = !!opts.btnPressed;
+    const crtState = opts.crtState || "dead"; // "dead", "stutter"
+    const gemsMask = opts.gemsMask || [0, 0, 0, 0, 0];
+    const s02 = (BUNDLE.shots && BUNDLE.shots.shot02) || {};
+    const [msx, msy, msw, msh] = s02.screen || [90, 68, 92, 64];
+    const [abx, aby] = s02.aButton || [169, 142];
+    const mGems = s02.gems || [
+      { x: 96, y: 54 }, { x: 116, y: 49 }, { x: 136, y: 47 }, { x: 156, y: 49 }, { x: 176, y: 54 },
+    ];
+    const waterPhase = Math.floor(t * 4.0) & 3;
+    const props = assets["props_sheet.png"];
+    fb.fill(0);
+
+    // 1) Sky + optional hopeful-clearing warm horizon strip + Distant Sea + Far Bay
+    const skyImg = assets["01_sky.png"];
+    const seaImg = assets["03_distant_sea.png"];
+    const farBay = assets["s02_far_bay.png"];
+    const farBayL = assets["s02_far_bay_light.png"];
+    const hill = assets["s02_terrace_hill.png"];
+    const hillL = assets["s02_terrace_hill_light.png"];
+    const mach = assets["s02_game_machine.png"];
+    const machL = assets["s02_game_machine_light.png"];
+
+    const zenithCol = (skyImg && lit) ? skyTod[skyImg.data[0]] : (skyImg ? skyImg.data[0] : 1);
+    for (let y = 0; y < vpH; y++) {
+      const rawWy = y + oy;
+      const dstRow = y * vpW;
+      if (rawWy < 0) {
+        fb.fill(zenithCol, dstRow, dstRow + vpW);
+        continue;
+      }
+      const wy = Math.min(WORLD_H - 1, rawWy);
+      const srcRow = wy * WORLD_W;
+      const byRow = BAYER4[y & 3];
+      for (let x = 0; x < vpW; x++) {
+        const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+        let c = skyImg ? skyImg.data[srcRow + wx] : 1;
+        if (lit) {
+          c = skyTod[c];
+          // Shot 15 hopeful clearing: thin warm sunrise band breaking gently along the right horizon!
+          if (hopeful && wy >= 66 && wy <= 106 && wx >= 180) {
+            const clearF = Math.min(1, (wx - 180) / 140) * (1 - Math.abs(wy - 88) / 24);
+            if (clearF > 0.25 + (byRow[x & 3] / 16.0) * 0.65) {
+              c = (wy > 84) ? 18 : 37;
+            }
+          }
+        }
+        if (seaImg) {
+          let sc = seaImg.data[srcRow + wx];
+          if (sc !== TRANSP) {
+            if (lit) {
+              const cyc = WATER_CYCLE[(waterPhase + (wy >> 2)) & 3][sc];
+              if (cyc !== undefined) sc = cyc;
+              sc = seaTod[sc];
+            }
+            c = sc;
+          }
+        }
+        if (farBay) {
+          let fc = farBay.data[srcRow + wx];
+          if (fc !== TRANSP) {
+            if (lit && farBayL) {
+              const lv = farBayL.data[srcRow + wx];
+              if (lv < 5) fc = rampsFar[fc][lv];
+            }
+            c = fc;
+          }
+        }
+        if (hill) {
+          let hc = hill.data[srcRow + wx];
+          if (hc !== TRANSP) {
+            if (lit && hillL) {
+              const lv = hillL.data[srcRow + wx];
+              // Subtle hopeful warm highlight on the foreground terrace & right steps in Shot 15!
+              if (hopeful && wx >= 195 && wy >= 158 && lv >= 2 && byRow[x & 3] < 8) {
+                hc = ((planeRamps && planeRamps.mid && planeRamps.mid.morning) || rampsMid)[hc][lv];
+              } else if (lv < 5) {
+                hc = rampsMid[hc][lv];
+              }
+            }
+            c = hc;
+          }
+        }
+        fb[dstRow + x] = c;
+      }
+    }
+
+    // Drifting overcast clouds
+    if (props) {
+      for (const cl of clouds) {
+        const cx = Math.floor(((cl.x + t * cl.speed * 0.6) % (WORLD_W + 32)) - 24) - ox;
+        const cy = Math.floor(cl.y - 4) - oy;
+        blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+      }
+    }
+
+    // 2) Game Machine (supports horizontal overpressure bulge around center x=136 & red-hot brass pipes!)
+    if (mach) {
+      const mdata = mach.data;
+      const mldata = machL ? machL.data : null;
+      for (let y = 0; y < vpH; y++) {
+        const wy = y + oy;
+        if (wy < 0 || wy >= WORLD_H) continue;
+        const dstRow = y * vpW;
+        const srcRow = wy * WORLD_W;
+        const byRow = BAYER4[y & 3];
+        // Smooth vertical bulge profile peaking at CRT mid-height (y=55..150)
+        let rowBulge = 0;
+        if (bulge > 0 && wy >= 44 && wy <= 156) {
+          rowBulge = bulge * Math.sin(((wy - 44) / 112) * Math.PI);
+        }
+        for (let x = 0; x < vpW; x++) {
+          let wx = x + ox;
+          if (rowBulge > 0.25 && wx >= 50 && wx <= 212) {
+            const rel = wx - 136;
+            const scale = 68.0 / (68.0 + rowBulge);
+            wx = Math.round(136 + rel * scale);
+          }
+          if (wx < 0 || wx >= WORLD_W) continue;
+          let c = mdata[srcRow + wx];
+          if (c === TRANSP) continue;
+          if (lit && mldata) {
+            const isABtn = (wx >= abx - 9 && wx <= abx + 9 && wy >= aby - 5 && wy <= aby + 5 && (c === 8 || c === 36 || c === 7));
+            const isGemCore = (wy >= 42 && wy <= 60 && wx >= 90 && wx <= 183 && c !== 0 && c !== 54 && c !== 55);
+            const isBrass = (c === 9 || c === 10 || c === 18 || c === 4 || c === 15);
+            const isPipe = isBrass && ((wx <= 66 && wy >= 56) || (wy <= 48 && wx >= 80 && wx <= 108));
+            const lv = mldata[srcRow + wx];
+            if (pipeHot && isPipe && c !== 0) {
+              c = (lv >= 3) ? 10 : ((lv >= 2 && (byRow[x & 3] < 10)) ? 9 : redTint[c]);
+            } else if (!isABtn && !isGemCore && lv < 5) {
+              c = rampsMid[c][lv];
+            }
+          }
+          fb[dstRow + x] = c;
+        }
+      }
+
+      // Overwrite any popped crown sockets as hollow dark cavities!
+      for (let g = 0; g < 5; g++) {
+        if (!gemsMask[g]) {
+          drawHollowSocket(fb, vpW, vpH, mGems[g].x - ox, mGems[g].y - oy, 5);
+        }
+      }
+
+      // Pressed crimson A button depression
+      if (btnPressed) {
+        const bx = abx + Math.round(bulge * 0.7) - ox, by = aby - oy;
+        fbRectFill(fb, vpW, vpH, bx - 7, by - 4, 15, 3, lit ? rampsMid[29][2] : 29);
+        fbRectFill(fb, vpW, vpH, bx - 7, by - 1, 15, 4, 8);
+        fbLine(fb, vpW, vpH, bx - 4, by - 1, bx + 4, by - 1, 36);
+        fbRectFill(fb, vpW, vpH, bx + 2, by - 1, 1, 1, 7);
+      }
+
+      // CRT screen state ("stutter" during The Beat, "dead" after power-out!)
+      const sx = msx - ox, sy = msy - oy;
+      if (crtState === "stutter") {
+        const flick = (Math.floor(t * 24) & 1) === 0;
+        fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, flick ? 1 : 55);
+        // Glitching magenta/cyan loading bar stripes
+        fbRect(fb, vpW, vpH, sx + 12, sy + 38, msw - 24, 10, flick ? 45 : 27);
+        fbRectFill(fb, vpW, vpH, sx + 15, sy + 41, 22, 4, flick ? 41 : 45);
+        fbRectFill(fb, vpW, vpH, sx + 4, sy + 16 + ((Math.floor(t * 30) * 11) % 36), msw - 8, 2, 7);
+        fbRect(fb, vpW, vpH, sx, sy, msw, msh, flick ? 8 : 10);
+      } else {
+        // Dead dark unlit glass with subtle cool diagonal reflection
+        fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, 55);
+        fbRect(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, 0);
+        fbLine(fb, vpW, vpH, sx + 8, sy + 16, sx + 22, sy + 6, 54);
+        fbLine(fb, vpW, vpH, sx + 12, sy + 20, sx + 26, sy + 10, 54);
+      }
+    }
+    return { ox, oy, rampsFocus };
+  }
+
+  function renderShot06(fb, vpW, vpH, framing) {
+    // Shot 06 (15.25..18.75 s -> lt = 0.0..3.50 s): Hard Cut Outside — The Beat & Staggered Burst!
+    const t = state.time;
+    const lt = ((t % 3.50) + 3.50) % 3.50;
+    const lit = state.lighting;
+    const hash1 = (v) => {
+      const s = Math.sin(v * 127.1 + 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+
+    const inBeat = lt < 1.25;
+    const inRelief = lt >= 0.55 && lt < 1.00;
+    const inReReach = lt >= 1.00 && lt < 1.17;
+    const inClickBulge = lt >= 1.17 && lt < 1.25;
+    const inFlash = lt >= 1.25 && lt < 1.42;
+    const afterBurst = lt >= 1.42;
+
+    // 2-frame pure MOY64 warm white-gold flash at burst onset!
+    if (inFlash) {
+      fb.fill(lt < 1.33 ? 7 : 10);
+      return;
+    }
+
+    // Decaying 4 px burst shake (1.25..1.90 s)
+    let amp = 0;
+    if (lt >= 1.42 && lt < 1.92) amp = Math.round(4 * (1 - (lt - 1.42) / 0.50));
+    const st = Math.floor(t * 30);
+    const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
+    const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
+
+    const shiftY = 14;
+    const popTimes = [1.42, 1.52, 1.62, 1.72, 1.82];
+    const gemsMask = popTimes.map(pt => (lt < pt ? 1 : 0));
+    const curBulge = inClickBulge ? 6 : (lt < 0.55 ? 3 : (inRelief ? 1 : (inReReach ? 2 : 0)));
+
+    const { ox, oy, rampsFocus } = renderTerraceMedBG(fb, vpW, vpH, framing, {
+      shiftY, camX, camY,
+      powerOut: afterBurst,
+      bulge: curBulge,
+      btnPressed: inClickBulge,
+      pipeHot: inBeat,
+      gemsMask,
+      crtState: afterBurst ? "dead" : "stutter",
+    });
+
+    const chars = assets["s06_chars.png"];
+    const charsL = assets["s06_chars_light.png"];
+    const props = assets["props_sheet.png"];
+    const zipExempt = new Set([0, 7, 8, 10]);
+
+    // 1-frame overpressure bulge accent ticks right as Zip clicks A (1.17..1.25 s)!
+    if (inClickBulge) {
+      const ax = 169 + Math.round(curBulge * 0.7) - ox;
+      const ay = 142 - oy;
+      fbLine(fb, vpW, vpH, ax - 10, ay - 6, ax - 6, ay - 10, 7);
+      fbLine(fb, vpW, vpH, ax + 10, ay - 6, ax + 6, ay - 10, 10);
+      fbLine(fb, vpW, vpH, ax, ay - 8, ax, ay - 13, 7);
+      // Outward pressure lines on swollen machine flanks
+      fbLine(fb, vpW, vpH, 58 - ox, 92 - oy, 48 - ox, 89 - oy, 10);
+      fbLine(fb, vpW, vpH, 58 - ox, 118 - oy, 48 - ox, 121 - oy, 7);
+      fbLine(fb, vpW, vpH, 208 - ox, 92 - oy, 218 - ox, 89 - oy, 10);
+    }
+
+    // 0.50 s fake-out during Beat: tiny mouse-sized steam pffft + single falling loose bolt!
+    if (lt >= 0.50 && lt < 0.85) {
+      const pu = Math.min(1, (lt - 0.50) / 0.30);
+      if (props) {
+        blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(48 - pu * 14) - ox, Math.round(86 - pu * 4) - oy);
+      }
+      const bu = Math.min(1, Math.max(0, (lt - 0.54) / 0.16));
+      const boltY = Math.round(108 + (182 - 108) * bu) - oy;
+      const boltX = 60 - ox;
+      fbRect(fb, vpW, vpH, boltX - 1, boltY - 1, 6, 5, 0);
+      fbRectFill(fb, vpW, vpH, boltX, boltY, 4, 3, 6);
+      fbRectFill(fb, vpW, vpH, boltX + 1, boltY, 1, 1, 7);
+    }
+
+    // Focus Moy (EXEMPT from powerOut dim ramp — stays full saturation!)
+    if (chars) {
+      if (lt < 1.92) {
+        const recoilX = lt >= 1.42 ? 6 : 0;
+        const mSlot = inRelief ? 1 : (inClickBulge || afterBurst ? 2 : 0);
+        const mx = 136 + recoilX;
+        const my = 166 + (inRelief ? 1 : 0);
+        blitLitSprite(fb, vpW, vpH, chars, charsL, mSlot * 40, 0, 40, 40, mx - 20 - ox, my - 36 - oy, rampsFocus, lit);
+      } else if (lt < 2.50) {
+        const u = (lt - 1.92) / 0.58;
+        const mx = 142 + (236 - 142) * u;
+        const my = 166 + (184 - 166) * u - Math.sin(u * Math.PI) * 20;
+        blitLitSprite(fb, vpW, vpH, chars, charsL, 3 * 40, 0, 40, 40, Math.round(mx) - 20 - ox, Math.round(my) - 36 - oy, rampsFocus, lit);
+        // Fluttering soft checkered cloth separating cleanly off Moy's shoulder toward x=204!
+        const cu = Math.min(1, (lt - 1.92) / 0.54);
+        const clX = 132 + (204 - 132) * cu + Math.sin(cu * Math.PI * 2) * 3;
+        const clY = 138 + (176 - 138) * cu - Math.sin(cu * Math.PI) * 20;
+        blitLitSprite(fb, vpW, vpH, chars, charsL, 32, 80, 32, 24, Math.round(clX) - 16 - ox, Math.round(clY) - 12 - oy, rampsFocus, lit);
+      } else {
+        // Landed soft checkered cloth on grass (x=204) + sitting blinking Moy beside it (x=236)!
+        blitLitSprite(fb, vpW, vpH, chars, charsL, 0, 80, 32, 24, 204 - 16 - ox, 180 - 12 - oy, rampsFocus, lit);
+        const blink = (lt >= 2.75 && lt <= 2.90);
+        blitLitSprite(fb, vpW, vpH, chars, charsL, (blink ? 5 : 4) * 40, 0, 40, 40, 236 - 20 - ox, 184 - 36 - oy, rampsFocus, lit);
+      }
+
+      // Focus Zip (EXEMPT from powerOut dim ramp — stays full crimson/yellow saturation!)
+      if (inBeat) {
+        let zx = 190, zy = 176, zSlot = 0;
+        if (inRelief) {
+          zx = 196; zy = 180; zSlot = 1;
+        } else if (inReReach) {
+          const ru = (lt - 1.00) / 0.17;
+          zx = Math.round(196 + (190 - 196) * ru);
+          zy = Math.round(180 + (176 - 180) * ru);
+          zSlot = 0;
+        } else if (inClickBulge) {
+          zx = 190; zy = 176; zSlot = 2;
+        }
+        blitLitSprite(fb, vpW, vpH, chars, charsL, zSlot * 44, 40, 44, 40, zx - 22 - ox, zy - 37 - oy, rampsFocus, lit, false, zipExempt);
+      } else if (lt < 2.95) {
+        const knock = Math.min(1, (lt - 1.42) / 0.22);
+        const zx = Math.round(192 + (270 - 192) * knock);
+        const gulp = (lt >= 2.72 && lt < 2.92);
+        blitLitSprite(fb, vpW, vpH, chars, charsL, (gulp ? 4 : 3) * 44, 40, 44, 40, zx - 22 - ox, 184 - 37 - oy, rampsFocus, lit, false, zipExempt);
+        if (gulp) {
+          const sx = zx + 12 - ox, sy = 156 - oy;
+          fbRect(fb, vpW, vpH, sx - 1, sy - 1, 5, 6, 0);
+          fbRectFill(fb, vpW, vpH, sx, sy, 3, 4, 27);
+        }
+      } else if (lt < 3.45) {
+        const u = (lt - 2.95) / 0.42;
+        if (u <= 1.0) {
+          const zx = Math.round(270 + (382 - 270) * u);
+          blitLitSprite(fb, vpW, vpH, chars, charsL, 5 * 44, 40, 44, 40, zx - 22 - ox, 184 - 37 - oy, rampsFocus, lit, false, zipExempt);
+        }
+        if (props) {
+          for (let p = 0; p < 3; p++) {
+            blitSprite(fb, vpW, vpH, props, p === 2 ? 0 : 10, p === 2 ? 12 : 11, p === 2 ? 8 : 12, p === 2 ? 8 : 10,
+                       268 + p * 24 - ox, 174 - p * 4 - oy);
+          }
+        }
+      }
+    }
+
+    // Light low soot puffs around the crown rim only (kept subtle so the 5 popping gems stay 100% unobscured!)
+    if (lt >= 1.42 && lt < 2.05 && props) {
+      const bu = (lt - 1.42) / 0.63;
+      for (let p = 0; p < 3; p++) {
+        blitSprite(fb, vpW, vpH, props, bu > 0.5 ? 0 : 10, bu > 0.5 ? 12 : 11, bu > 0.5 ? 8 : 12, bu > 0.5 ? 8 : 10,
+                   130 + (p - 1) * 26 - ox, Math.round(62 - bu * 7) - oy);
+      }
+    }
+
+    // 5 gems popping upward-right like champagne corks L->R (R-B-Y-G-K) into distinct fan lanes!
+    const mGems = (BUNDLE.shots && BUNDLE.shots.shot02 && BUNDLE.shots.shot02.gems) || [
+      { x: 96, y: 54 }, { x: 116, y: 49 }, { x: 136, y: 47 }, { x: 156, y: 49 }, { x: 176, y: 54 },
+    ];
+    const gemLanes = [
+      { dx: 245, arch: 26, drop: 24 }, // Red (Zip): high-far right
+      { dx: 230, arch: 14, drop: 44 }, // Blue (Chill): mid-upper right
+      { dx: 215, arch: 22, drop: 18 }, // Yellow (Doodle): crisp mid arc
+      { dx: 195, arch: 10, drop: 38 }, // Green (Boom): lower-mid right
+      { dx: 175, arch: 28, drop: 10 }, // Obsidian (Grim): crisp trailing upper arc
+    ];
+    for (let g = 0; g < 5; g++) {
+      const pt = popTimes[g];
+      if (lt >= pt && lt < pt + 0.90) {
+        const u = (lt - pt) / 0.90;
+        const gx0 = mGems[g].x, gy0 = mGems[g].y;
+        const lane = gemLanes[g];
+        const gs = CANON_GEMS[g];
+        const evalPos = (uu) => [
+          gx0 + uu * lane.dx - ox,
+          gy0 - Math.sin(Math.min(uu * 1.25, 1) * Math.PI * 0.72) * lane.arch + uu * uu * lane.drop - oy,
+        ];
+        // Crisp comet trail dots behind each popping diamond gem (never stamp back inside socket!)
+        for (let tr = 1; tr <= 6; tr++) {
+          const tu = u - tr * 0.038;
+          if (tu <= 0.03) continue;
+          const [tx, ty] = evalPos(tu);
+          const sz = tr <= 2 ? 4 : (tr <= 4 ? 3 : 2);
+          fbRectFill(fb, vpW, vpH, tx - 1, ty - 1, sz, sz, tr === 1 ? gs.hi : gs.trail);
+        }
+        const [gx, gy] = evalPos(u);
+        drawDiamondGem(fb, vpW, vpH, gx, gy, 5, g);
+      }
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -2181,6 +2619,10 @@
     }
     if (state.shot === "shot05") {
       renderShot05(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot06") {
+      renderShot06(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;
