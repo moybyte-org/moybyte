@@ -329,8 +329,14 @@ def test_a_drag_touches_no_storage_and_rebuilds_no_cache(board):
     a_drag_touches_no_storage_and_rebuilds_no_cache(board)
 
 
+# Calc opens as a window whatever this board remembers of it (`win_full`,
+# `_places`): a full-screen one covers the desk, which then draws nothing
+# and holds no cache in any buffer (`WindowedWM.full_cover`).
 _BANNER_OPEN = """
 import time
+_wm = ws.wm
+_wm._places.pop('calc', None)
+_wm._opens_full = lambda kind, f=_wm._opens_full: kind != 'calc' and f(kind)
 ws.ach.toast = ('You found a badge!', 'First Steps', 'trophy', False)
 ws.toast_at = time.ticks_ms()
 ws.toast_until = ws.toast_at + 2600
@@ -367,9 +373,10 @@ def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_de
     if had:
         board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
         board.drain(1.0)
-    board.pyexec(_BANNER_OPEN, strict=True)
-    board.drain(4.5)                        # its 2.6 s, and the frames after it
     try:
+        board.pyexec(_BANNER_OPEN, strict=True)
+        board.drain(4.5)                    # its 2.6 s, and the frames after it
+        assert board.pyval("ws.wm.full_cover()", strict=True) == -1, "calc opened full screen"
         held = board.pyval("(lambda wm: (wm._backdrop_valid, wm._desk_streak >= wm.retained_n(),"
                            " wm.windows['calc']._chrome_streak >= wm.retained_n()))(ws.wm)",
                            strict=True)
@@ -386,6 +393,8 @@ def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_de
         assert (restores, frames) == (0, 0), \
             "the tap restored the desk %d times and drew the chrome %d" % (restores, frames)
     finally:
+        board.pyexec("try:\n    del ws.wm._opens_full\nexcept AttributeError:\n    pass",
+                     strict=True)
         if not had:
             board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
             board.drain(1.0)
