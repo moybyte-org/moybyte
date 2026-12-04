@@ -560,13 +560,13 @@
     "desk_two_games": "a267458af645d93a1cc5f117ca175e6583defda4e3ab405bfe6cdf937ba75e36"
   },
   "p4_1024x600_cs2_fs1_setup": {
-    "setup_hello": "6637fb6e69ea84c9db1332663aae691afbb8307eea1b9907bc6b66ef50e41a8d",
-    "setup_kids": "72f0ead8d4e2ce9c0f751bde9d51f4deed9079b824c09b804617209a860ad952",
-    "setup_look": "6e0d689b30988565a957c25f9ec1f162737e3a3ea0d9c06e8680f44e4f4cc969",
-    "setup_make": "f2e9b6127ea285dcb2d2c3b36f561d57d8a3361f548770d328ac6533a5bcae4a",
-    "setup_name": "9b90a9f9cb8a70a682ae0d83093dd3f3f6b12c08b01e53ba884e6c9b1e92d6df",
-    "setup_password": "ea3b5ebf4c20e95c76a4d6c20174d935492883bedcaa36e0cdd4874f1a345cfb",
-    "setup_wifi": "54b1c8a6d472db93590d99beec010ef2e1f630ebf7efb3ce0b58eabda6894f1e"
+    "setup_hello": "e0dfe8ff7a4f90f5995a95cb6b1410126838f105cdeb1f1a8c9e70b8897dea5c",
+    "setup_kids": "f9e9f6e9b32e5157d6e7fc0bfe18fdf001db6f829f849fa954c9fd1da8bde0bc",
+    "setup_look": "17f441725a0cd5bd8d2e6b8c706757d63aaa2d25112a1fc418a6aa167d145452",
+    "setup_make": "cf3a90cf9a95980c81c1b4b86d539761953d356abd245ad703b3320bec8ffe6a",
+    "setup_name": "c4427b6d5c51a0a4872a92db0741ab2920986018921206ed9d4c4024b9dde15a",
+    "setup_password": "2fa538e825f9e67a82b004ca9d156152a4b4c3190521fa0aab17930eec980b32",
+    "setup_wifi": "a0704215713ef3ed821dbfbafaa0e5cdaee770eae43643b5235b043458b51f8c"
   },
   "p4_1024x600_cs2_fs1_status": {
     "status_desk_bar": "a6de799644bea7d3795dab9fff693784b3b549ec10d8208d4ee0c06dd97a619b",
@@ -1180,17 +1180,17 @@
     "pad_paint": "e91cb0a8582d4d8f0ba720bc00889c8a4f699e528230bca6791f6e79e77c1423",
     "pad_paint_more": "3fcc1889387914a55e2dd7727da142e685cc449e45000a1c70ec2419696c76c6",
     "pad_play_sheet": "140bd05ceac173a310cb1f8c3cad82a4e4ebbc3c784a862cce0a51bd3e3eb73e",
-    "pad_settings": "d6b49a603f41d9dedfdba5573613afa2a40c40766e03091891888894696836eb",
+    "pad_settings": "8096634a9edf6cbe507f74a915806cef2e10c5648b8903c8ff94502952220ba7",
     "pad_sysmenu": "87a7ecb466e6e41a8874733fb8b3e9a74ac9b137bdaca901580592d1f94f4aad"
   },
   "tdeck_320x240_fs1_setup": {
-    "setup_hello": "2fc869268547c31a2ee39cb25d7dea87f6ff1abd8c19d27a7968796cf870a316",
-    "setup_kids": "24d0c25689e593a9736b5ced7d29b100a89275dc176fcacd48c928bd5f05cd99",
-    "setup_look": "7555a871cdb6a49e2726d7fa2c7d727f34d33a1597dfe231dd59e33acb7e9519",
-    "setup_make": "30419484ad2d279c0038c32325c0a1c80ada8463be36f3610bf913f93e92e58d",
-    "setup_name": "aaaa9194cf627478d0e0cb18cdc2307c5cf674b575cdb7b820ea3179063b1337",
-    "setup_password": "ee11ef168a786632529acfc1ba6191771ebbe71ee8ed08ac88cfd38f292204f6",
-    "setup_wifi": "9b92a14aee2cbd330428c0adb85d39123704e89e1e67d37a2968ca8a3da2fbf0"
+    "setup_hello": "ac3eb5c755592b8a0f159c9468b671a5f9a7d7ed6c551b2ccfeb3576ed4e330c",
+    "setup_kids": "f9bf69e4dec6021ae6038ac611d55d7b36479a340a82a5e9b90fdd65e634899a",
+    "setup_look": "86e584e205e4ac868896fbc393b17b780dddf9753df92be1c84b4a49531b5a7b",
+    "setup_make": "1b523c383dc9808fb624acf3e144cc8d47a1751b4aa8bab521fb02bfbcbc3e15",
+    "setup_name": "c1ad6a49cdb147c9556a5910c5b1e403b455b7ecefd19fb5172050fe7eef2f79",
+    "setup_password": "91a17e1f737b529d341b5c28042798108248becc8f72ea19283beff2e9ab7da3",
+    "setup_wifi": "b6d7a4fa17398bcfdbb5b4d4f4ea43cd6dc2226d2c1fe87dc1efcd2053e183d1"
   },
   "tdeck_320x240_fs1_status": {
     "status_bar_focus": "5d19ac1f1e657dc44d7bc4875766ad1ce01e65b94925de9e0c72718c6765221f",
