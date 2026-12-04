@@ -193,8 +193,9 @@ def rows_poll():
     pick = look.home_style()
     s.home_style = "theme" if pick is None else pick
     # Home style arranges the full-screen home: the desk's has none (its
-    # Projects window draws the console home's design whatever the style)
-    s.has_home_style = getattr(ws.wm, "mode", None) != "desktop"
+    # Projects window draws the console home's design whatever the style),
+    # nor the kids desk's (its own arrangement, `Home.set_home_arrangement`)
+    s.has_home_style = getattr(ws.wm, "mode", None) != "desktop" and not ws.kids_desk
     gen = ws.system.gen()
     if kept.get("gen", -1) != gen or kept.get("system") is not ws.system:
         kept["gen"], kept["system"] = gen, ws.system      # the settings rows moved: read again
@@ -378,7 +379,7 @@ def _toggle_row(name, label):
 
 # The kids desk's Settings (owner, 2026-12-04: "it still needs non destructive
 # settings eg appearance"): the rows a kid can change nothing lasting with --
-# Grown-up desk first, Appearance, the sizes, Layout, Home style, Volume,
+# Grown-up desk first, Appearance, the sizes, Layout, Volume,
 # Brightness, the Boot animation, the Play and Power groups, and About's
 # facts and Achievements. The rest (Wi-Fi, Bluetooth, the time zone, the
 # name, the USB drive, Updates, the browser console, Access, Developer,

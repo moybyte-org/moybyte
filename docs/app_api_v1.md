@@ -455,7 +455,7 @@ Python's alone.
 | kind | is | key props |
 |---|---|---|
 | `rows(model)` | a model's rows, each drawing the body (Python `with`, Lua the function) | `cur=` the `row_of` focus writes, `changed=` run with the row where the user moves it from one row to another (focus arriving from elsewhere writes `cur=` alone), `current=` the row marked, `check=`, `empty=`, `by=` with cases, `filter=`, `group=` |
-| `cards(model)`, `card(action)` | rows as cards; `card` is the body | `cur=`, `current=`, `w=`, `h=`, `cols=`, `flow=`, `look=` (`carousel`, `shelf`, `icons`, `column`); a card's `label=`, `sub=`, `image=`, `badge=`, `fill=` |
+| `cards(model)`, `card(action)` | rows as cards; `card` is the body | `cur=`, `current=`, `w=`, `h=`, `cols=`, `flow=`, `look=` (`carousel`, `shelf`, `icons`, `column`), `cols=` (icons); a card's `label=`, `sub=`, `image=`, `badge=`, `fill=` |
 | `table(model)`, `col(text)` | rows as a table, one `col` a column | `cols=` the header, `cur=`, `changed=` (as a rows' list's), `on=`, `empty=`; `row=` (a height, or an int state holding one) with one canvas child that draws each row and, with `pointer=`, takes the press on its row (`ev.row`) |
 
 **Over the page**
@@ -658,6 +658,11 @@ it).
 - `look="icons"`: tiles in the columns its room holds, in rows that scroll
   down, each named under it on the desk and, on the handheld, the current
   card named with its `sub=`'s items in a caption band along the foot.
+  `cols=` N lays N tiles as big as the room holds them: in N columns, or
+  fewer where that grows them by an eighth or more (a tall room), the tiles
+  that big (a cover's clean multiple where that keeps three quarters of
+  it), the whole rows the room holds centred down it; never smaller than
+  without it (the kids desk's home).
 
 - `look="column"`: tiles `w=` a side on rows `h=` apart (in pixels; the
   class's desk tile where unset) down the room's left edge, column after

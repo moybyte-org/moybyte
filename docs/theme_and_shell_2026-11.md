@@ -2193,7 +2193,7 @@ CAROUSEL, GRID, ICONS, a `ui.cycle` like its neighbours. It crosses to and
 from the page a board serves as a PORTABLE string, as `layout_theme` does
 (`runtime/carts/moy_sync.py`), and a write from there re-applies the layout
 (`console_spine.apply_system_keys`). The home in a window draws the
-carousel whatever the pick (L17).
+carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 
 | tab | source | tap (console mode, every board) | verbs (the hint strip; on the desk its buttons, and the strip naming them, add COPY beside CHANGE; Make's buttons on a real card are its own, CHANGE first, NEW kept on the + tile and the strip's N) |
 |---|---|---|---|
@@ -2487,10 +2487,15 @@ ends in a Kids desk row that turns it on. It is every board's.
   Junior (`Home.new_make`, `moy_carts.new_junior`): the blocks' empty program
   and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
   Moy guiding the kid to the game they want to make is #90's.
-- **No larger text** (owner, 2026-12-04): the preset scales nothing. A
-  larger Text size switches the 1024x600 desks to the handheld layout (no
-  windows, no Junior), and Chrome size 2 grows the desk's bar and shrinks the
-  home's cards, so neither is a preset's to take.
+- **No larger text; larger touch targets** (owner, 2026-12-04): the preset
+  scales nothing. A larger Text size switches the 1024x600 desks to the
+  handheld layout (no windows, no Junior), and Chrome size 2 grows the desk's
+  bar and shrinks the home's cards. Instead the home has an arrangement of
+  its own, whatever the layout or Home style says (`KidsHome`, "kids",
+  `Home.set_home_arrangement`; Settings hides Home style): the icons as big
+  as the home holds three (`home_ui.tiles`, `ui.cards` `cols=`: three
+  across, two on the Guition P4's tall glass), so the kids desk's three apps
+  fill the Apps tab and every tab's cards are a finger's.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
   destructive settings eg appearance"): one Settings, filtered by the preset
   (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI

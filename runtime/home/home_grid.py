@@ -815,7 +815,7 @@ class Launcher:
         if self.horizontal:
             return False
         c = self._sel
-        return c < len(p[1]) and p[1][c] != self.played(self.items[c])
+        return 0 <= c < len(p[1]) and p[1][c] != self.played(self.items[c])
 
     def band_put(self, s):
         """The band's cards as its page's rows (home_ui's `band_put`): each

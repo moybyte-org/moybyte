@@ -126,6 +126,45 @@ def test_the_kids_desk_scales_nothing(tmp_path, board):
     assert ws.system.get("kids_desk") is None and ws.look.font_scale == fs
 
 
+@pytest.mark.parametrize("board", ["p4", "tdeck", "guition_p4"])
+def test_the_kids_desk_home_is_its_big_tiles_filling_the_home(tmp_path, board):
+    """Owner, 2026-12-04: larger touch targets, the kids desk's few apps as
+    big tiles on the home -- its own arrangement, not a scale: the icons as
+    big as the home's band holds three, three across on a wide glass and two
+    on the Guition P4's tall one."""
+    ws, drv = _ws(tmp_path, board)
+    before = type(ws.launcher)
+    ws.toggles.set_kids_desk(True)
+    if board == "p4":
+        ws.home.open_library()          # the desk's full-screen home
+    ws.home.set_home_tab("apps")
+    for _ in range(3):
+        drv.frame(DT)
+    lw = ws.launcher
+    assert type(lw).__name__ == "KidsHome" and lw.tab == "apps"
+    c = lw._cells()
+    band = c.band
+    cols = 2 if board == "guition_p4" else 3
+    assert c.cols == cols and len(lw.items) == 3
+    # the tiles fill the band across, and a whole row shows in it
+    assert cols * c.px >= band[2] * 3 // 4 and c.side < band[3]
+    for i in range(3):
+        r = lw.tile_rect(i)
+        assert r is not None and r[2] == r[3] >= c.side and band[1] <= r[1]
+    # Home style is not the kids desk's to change, and the layout's pick leaves its home
+    ws.look.apply_layout()
+    assert type(ws.launcher).__name__ == "KidsHome"
+    ws.toggles.set_kids_desk(False)
+    assert type(ws.launcher) is before
+
+
+def test_the_kids_desk_boots_into_its_home(tmp_path):
+    ws, _drv = _ws(tmp_path, "tdeck")
+    ws.toggles.set_kids_desk(True)
+    again, _drv2 = _ws(tmp_path, "tdeck")
+    assert type(again.launcher).__name__ == "KidsHome"
+
+
 def test_the_kids_desk_is_kept_across_a_boot(tmp_path):
     ws, _drv = _ws(tmp_path, "tdeck")
     ws.toggles.set_kids_desk(True)
@@ -152,7 +191,7 @@ def test_settings_on_the_kids_desk_shows_its_harmless_rows_and_the_grown_up_desk
     kids = _stops(ws, drv)
     assert "grown_up" in kids and "appearance" in kids and "volume" in kids
     for row in ("wifi", "password", "services", "update_online", "permissions", "log",
-                "setup", "kids_on", "tz", "name"):
+                "setup", "kids_on", "tz", "name", "home_style"):
         assert row not in kids, row
     ws.toggles.set_kids_desk(False)
     assert _stops(ws, drv) == full

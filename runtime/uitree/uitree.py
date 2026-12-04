@@ -2745,7 +2745,8 @@ def cards(model_name, **p):
     scrolls with the page. look="column" lays them as tiles down the room's
     left edge, column after column, shrinking until they fit: `w=` the
     tiles' side and `h=` their rows' pitch in pixels, each card's `fill=`
-    its tile's colour."""
+    its tile's colour. look="icons" with `cols=` N lays N tiles as big as
+    the room holds them."""
     if "paint" in p:
         raise UIError("N04", "cards paint= is retired (G9)", where=_caller(),
                       fix="give the rows an image field (image pic) and the card image=.pic")

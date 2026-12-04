@@ -2,8 +2,9 @@
 (`band`): the tab's cards as the engine's carousel, which moves itself on
 the band's host (`home_carousel.Carousel._page_pass`): on the handheld its
 row, on the desk its shelf under the hero and the details; the grid
-arrangement's (`shelf`) and the icons arrangement's (`icons`) the engine's
-shelf and icons, on every class (`home_grid.Launcher._cells_pass`). The
+arrangement's (`shelf`), the icons arrangement's (`icons`) and the kids
+desk's (`tiles`, its icons grown to fill the home) the engine's shelf and
+icons, on every class (`home_grid.Launcher._cells_pass`). The
 host puts their rows (`band_put`), the card a selection made from outside
 lands them on and their words' ink (`band_set`), and draws their pictures.
 
@@ -106,6 +107,16 @@ def shelf():
 def icons():
     with ui.page(""):
         with ui.cards("cards", look="icons", cur="sel", tone="{tone}"):
+            ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
+
+
+KIDS_COLS = 3        # the kids desk's tiles: its three apps (console_home.KIDS_APPS)
+
+
+def tiles():
+    """The kids desk's home: the icons as big as it holds KIDS_COLS of them."""
+    with ui.page(""):
+        with ui.cards("cards", look="icons", cur="sel", tone="{tone}", cols=KIDS_COLS):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 

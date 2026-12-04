@@ -1377,14 +1377,18 @@ void moy_ui_api_carousel(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
 // columns that scroll across, spaced so the last column on the glass stands cut by a third or
 // more, each card's title under it. Icons: tiles in as many columns as the band holds, in
 // rows that scroll down; on the desk each named under it, on the handheld the card the keys
-// are on named in a caption band along the band's foot. out[MOY_UI_CELLS_*].
+// are on named in a caption band along the band's foot. `cols` above 0 (cards' cols=): the
+// icons in the columns, `cols` at most, that lay `cols` tiles biggest in the band (fewer only
+// for an eighth more side: a tall band's), the tiles that big (a whole cover's clean multiple
+// where that keeps three quarters of it) and the band's whole rows centred down it; never
+// smaller than the class's own. out[MOY_UI_CELLS_*].
 enum { MOY_UI_CELLS_SIDE, MOY_UI_CELLS_R, MOY_UI_CELLS_X0, MOY_UI_CELLS_Y0, MOY_UI_CELLS_PX,
        MOY_UI_CELLS_PY, MOY_UI_CELLS_ROWS, MOY_UI_CELLS_COLS, MOY_UI_CELLS_TITLE_DY,
        MOY_UI_CELLS_TITLE_W, MOY_UI_CELLS_GROW, MOY_UI_CELLS_CAP_H, MOY_UI_CELLS_VIEW_H,
        MOY_UI_CELLS_ACROSS, MOY_UI_CELLS_DESK, MOY_UI_CELLS_LOOK };
 // (TITLE_DY 0: no title under a card; CAP_H the caption band's height, 0 none; VIEW_H the
 // band's height over the caption; ACROSS 1 where the cells scroll across.)
-void moy_ui_api_cells_geom(int look, int fs, int desk, int u, const int32_t b[4],
+void moy_ui_api_cells_geom(int look, int fs, int desk, int u, int cols, const int32_t b[4],
                            int32_t out[MOY_UI_CELLS_G]);
 // The column look's geometry (ui.cards look "column", MOY_UI_LOOK_COLUMN) in band `b` at font
 // scale `fs` for `n` cards whose widest title is `title_w` pixels: tiles `side` across on rows

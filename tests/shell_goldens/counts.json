@@ -429,10 +429,10 @@
     "desk": [0, 0],
     "desk_window_projects": [0, 0],
     "launcher": [0, 0],
-    "launcher_apps": [31, 10],
+    "launcher_apps": [0, 0],
     "launcher_make": [0, 0],
     "launcher_mine": [0, 0],
-    "settings": [40, 25]
+    "settings": [37, 23]
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [11, 6],
