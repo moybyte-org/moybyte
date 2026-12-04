@@ -83,14 +83,57 @@ static void add(moy_hidrep_map_t *m, uint8_t id, uint8_t role, uint32_t size, ui
     f->sign = g->lmin < 0;
     m->has |= role == MOY_HIDREP_KEYBITS || role == MOY_HIDREP_KEYARRAY ? MOY_HIDREP_HAS_KEYS
             : role == MOY_HIDREP_CONSUMER || role == MOY_HIDREP_CONSUMER_BIT
-              ? MOY_HIDREP_HAS_CONSUMER : MOY_HIDREP_HAS_MOUSE;
+              ? MOY_HIDREP_HAS_CONSUMER
+            : role >= MOY_HIDREP_PAD_BUTTONS ? MOY_HIDREP_HAS_PAD : MOY_HIDREP_HAS_MOUSE;
+}
+
+// The count of values from `i` whose usages run on by one from usage_at(l, i).
+static uint32_t run_of(const globals_t *g, const locals_t *l, uint32_t i) {
+    uint32_t u = usage_at(l, i), run = 1;
+    while (i + run < g->count && usage_at(l, i + run) == u + run) {
+        run++;
+    }
+    return run;
+}
+
+// An Input item inside a pad's application collection (the header's A PAD).
+static void pad_input(moy_hidrep_map_t *m, const globals_t *g, const locals_t *l,
+                      bool variable, bool relative, uint32_t bit) {
+    if (!variable) {
+        return;
+    }
+    uint32_t i = 0;
+    while (i < g->count) {
+        uint32_t u = usage_at(l, i);
+        uint16_t page = (uint16_t)(u >> 16), us = (uint16_t)(u & 0xffff);
+        uint32_t at = bit + i * g->size;
+        if (page == PAGE_BUTTONS && g->size == 1) {
+            uint32_t run = run_of(g, l, i);
+            add(m, g->id, MOY_HIDREP_PAD_BUTTONS, 1, run, at, us, g);
+            i += run;
+            continue;
+        }
+        if (page == PAGE_DESKTOP && !relative
+            && (us == 0x30 || us == 0x31 || us == 0x32 || us == 0x35)) {
+            add(m, g->id, MOY_HIDREP_PAD_AXIS, g->size, 1, at, us, g);
+        } else if (page == PAGE_DESKTOP && us == 0x39) {
+            add(m, g->id, MOY_HIDREP_PAD_HAT, g->size, 1, at, us, g);
+        } else if (page == PAGE_CONSUMER && us == 0x224 && g->size == 1) {
+            add(m, g->id, MOY_HIDREP_PAD_BUTTONS, 1, 1, at, 11, g);   // AC Back: button 11
+        }
+        i++;
+    }
 }
 
 // An Input item: its values classified into the map's fields.
 static void input(moy_hidrep_map_t *m, const globals_t *g, const locals_t *l, uint32_t flags,
-                  uint32_t bit) {
+                  uint32_t bit, bool pad) {
     bool constant = flags & 1, variable = flags & 2, relative = flags & 4;
     if (constant) {
+        return;
+    }
+    if (pad) {
+        pad_input(m, g, l, variable, relative, bit);
         return;
     }
     if (!variable) {
@@ -111,10 +154,7 @@ static void input(moy_hidrep_map_t *m, const globals_t *g, const locals_t *l, ui
         uint16_t page = (uint16_t)(u >> 16), us = (uint16_t)(u & 0xffff);
         uint32_t at = bit + i * g->size;
         if ((page == PAGE_KEYS || page == PAGE_BUTTONS) && g->size == 1) {
-            uint32_t run = 1;
-            while (i + run < g->count && usage_at(l, i + run) == u + run) {
-                run++;
-            }
+            uint32_t run = run_of(g, l, i);
             add(m, g->id, page == PAGE_KEYS ? MOY_HIDREP_KEYBITS : MOY_HIDREP_BUTTONS, 1, run, at,
                 us, g);
             i += run;
@@ -137,6 +177,8 @@ int moy_hidrep_parse(const uint8_t *d, size_t n, moy_hidrep_map_t *map) {
     globals_t g, stack[STACK];
     memset(&g, 0, sizeof(g));
     int depth = 0;
+    int nest = 0;                       // collections open
+    bool pad = false;                   // the application collection open is a pad's
     locals_t l;
     memset(&l, 0, sizeof(l));
     uint8_t ids[IDS];
@@ -172,8 +214,16 @@ int moy_hidrep_parse(const uint8_t *d, size_t n, moy_hidrep_map_t *map) {
                     ids[nids] = g.id;
                     bits[nids++] = 0;
                 }
-                input(map, &g, &l, u, bits[k]);
+                input(map, &g, &l, u, bits[k], pad);
                 bits[k] += g.size * g.count;
+            } else if (tag == 0xA) {    // Collection
+                if (nest++ == 0) {
+                    uint32_t app = usage_at(&l, 0);
+                    pad = app == (PAGE_DESKTOP << 16 | 0x04) || app == (PAGE_DESKTOP << 16 | 0x05)
+                          || app == (PAGE_DESKTOP << 16 | 0x08);
+                }
+            } else if (tag == 0xC && nest > 0) {    // End Collection
+                pad = --nest > 0 && pad;
             }
             memset(&l, 0, sizeof(l));   // every main item ends the locals
         } else if (type == 1) {         // global
@@ -266,6 +316,29 @@ static int32_t value(const moy_hidrep_field_t *f, const uint8_t *r, size_t n, ui
     return (int32_t)v;
 }
 
+// A pad's axis value over its logical range, -127 .. 127; 0 outside it.
+static int8_t axis_of(const moy_hidrep_field_t *f, int32_t v) {
+    if (f->lmax <= f->lmin || v < f->lmin || v > f->lmax) {
+        return 0;
+    }
+    uint32_t range = (uint32_t)(f->lmax - f->lmin), off = (uint32_t)(v - f->lmin);
+    while (range > 0xffffu) {
+        range >>= 1;
+        off >>= 1;
+    }
+    return (int8_t)((int32_t)(off * 254u / range) - 127);
+}
+
+// A hat's value as a direction 0 (up) .. 7, clockwise; a four-way hat's are
+// the even ones. Outside its logical range it is centred.
+static uint8_t hat_of(const moy_hidrep_field_t *f, int32_t v) {
+    int32_t n = f->lmax - f->lmin + 1;
+    if (v < f->lmin || v > f->lmax || (n != 8 && n != 4)) {
+        return MOY_HIDREP_HAT_NONE;
+    }
+    return (uint8_t)((v - f->lmin) * (8 / n));
+}
+
 static int16_t clamp16(int32_t v) {
     return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 }
@@ -289,6 +362,7 @@ static void key(moy_hidrep_in_t *o, uint32_t u) {
 bool moy_hidrep_decode(const moy_hidrep_map_t *map, const uint8_t *r, size_t n,
                        moy_hidrep_in_t *o) {
     memset(o, 0, sizeof(*o));
+    o->hat = MOY_HIDREP_HAT_NONE;
     uint8_t id = 0;
     if (map->ids) {
         if (n == 0) {
@@ -360,6 +434,24 @@ bool moy_hidrep_decode(const moy_hidrep_map_t *map, const uint8_t *r, size_t n,
                         o->usage = (uint16_t)(f->usage + (uint32_t)(v - f->lmin));
                     }
                 }
+                break;
+            case MOY_HIDREP_PAD_BUTTONS:
+                o->has |= MOY_HIDREP_HAS_PAD;
+                for (uint32_t i = 0; i < f->count; i++) {
+                    uint32_t b = f->usage + i;
+                    if (b >= 1 && b <= 32 && bits_at(r, n, f->bit + i, 1)) {
+                        o->pad |= 1u << (b - 1);
+                    }
+                }
+                break;
+            case MOY_HIDREP_PAD_AXIS:
+                o->has |= MOY_HIDREP_HAS_PAD;
+                o->axis[f->usage == 0x30 ? 0 : f->usage == 0x31 ? 1 : f->usage == 0x32 ? 2 : 3]
+                    = axis_of(f, value(f, r, n, 0));
+                break;
+            case MOY_HIDREP_PAD_HAT:
+                o->has |= MOY_HIDREP_HAS_PAD;
+                o->hat = hat_of(f, value(f, r, n, 0));
                 break;
             case MOY_HIDREP_CONSUMER_BIT:
                 o->has |= MOY_HIDREP_HAS_CONSUMER;

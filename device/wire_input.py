@@ -71,6 +71,45 @@ def start_keyboards(ws, keyboard, ble_keyboard, _census):
         keyboard.start()
         _census("keyboard")
     start_usb_input(ws, _census)
+    ble = keyboard if hasattr(keyboard, "apply_mouse") else ble_keyboard
+    if ws.usb_input is not None or ble is not None:
+        ws.pad_watch = PadWatch(ws, ws.usb_input, ble)
+
+
+class PadWatch:
+    """The pads that come and go (#5, #10), read once a frame (the board's
+    handle_input): the USB host's two (moy_usb.pads(): the sources "usbpad"
+    and "usbpad2") and a BLE device that is a pad (the "ble" source, a
+    keyboard's otherwise). A pad that comes joins the console's inputs as
+    the pad kind (Workstation.input_joined: its focus and its keys show, and
+    the play sheet's SAME SCREEN counts it); one that goes is let go
+    (input_left), the "ble" source back to the kind the board gave it. A
+    frame with no change reads two ints."""
+
+    SOURCES = ((1, "usbpad"), (2, "usbpad2"), (4, "ble"))
+
+    def __init__(self, ws, usb=None, ble=None):
+        self.ws = ws
+        self.usb_pads = usb.pads if usb is not None else None
+        self.ble_pad = getattr(ble, "pad", None)
+        self.ble_kind = (getattr(ws, "input_kinds", None) or {}).get("ble")
+        self.was = 0
+
+    def __call__(self):
+        m = self.usb_pads() if self.usb_pads is not None else 0
+        if self.ble_pad is not None and self.ble_pad():
+            m |= 4
+        if m != self.was:
+            self.changed(self.was, m)
+            self.was = m
+
+    def changed(self, was, now):
+        ws = self.ws
+        for bit, name in self.SOURCES:
+            if now & bit and not was & bit:
+                ws.input_joined(name, "pad")
+            elif was & bit and not now & bit:
+                ws.input_left(name, self.ble_kind if name == "ble" else None)
 
 
 def start_usb_input(ws, _census):
@@ -81,6 +120,7 @@ def start_usb_input(ws, _census):
     lever ABSENT, never off. A host that does not start (the USB drive has
     the port) starts when the drive lets it go."""
     ws.usb_input = None
+    ws.pad_watch = None
     try:
         import moy_usb
     except ImportError:

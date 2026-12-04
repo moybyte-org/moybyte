@@ -1,6 +1,7 @@
-// moy_hid: the BLE HID keyboard central's protocol -- scan, connect, pair,
-// discover the HID service, subscribe to its keyboard input reports, decode
-// them into the kernel table's "ble" source -- as a state machine over events,
+// moy_hid: the BLE HID central's protocol -- scan, connect, pair, discover
+// the HID service, subscribe to its input reports, decode them into the
+// kernel table's "ble" source: a keyboard, a mouse or a pad -- as a state
+// machine over events,
 // with no radio in it (docs/history/kernel_survival_2026-10.md section 4.2).
 //
 // moy_ble_task.c drives it from NimBLE's host task: every GAP and GATT event
@@ -11,8 +12,9 @@
 //
 // THE PROFILE (HOGP). A Boot Keyboard Input characteristic is preferred: the
 // host writes Protocol Mode = 0 and takes its keys from the fixed eight-byte
-// boot report alone. A Report-only keyboard is subscribed and its eight-byte reports
-// decoded the same way; other layouts are ignored. MEDIA KEYS come in a
+// boot report alone. A Report-only device's Reports are subscribed and read
+// through its map (THE MAP below); until the map is in, an eight-byte one is
+// decoded as the boot report is. MEDIA KEYS come in a
 // Consumer Control report: a two-byte report holding one consumer-page usage
 // (little-endian, 0 when nothing is down), the shape most keyboards give
 // their media keys, read from any Report characteristic a keyboard report
@@ -21,8 +23,19 @@
 // refuses is skipped rather than ending the link. A usage going down or up is
 // a MEDIA record on the source's ring (moy_event.h: `a` the usage, `b` 1 down
 // and 0 up), which the media service answers (native/moy_media/moy_media.h,
-// MEDIA KEYS); a bitmap-shaped consumer report needs the report map, which is
-// not read, so its keys are not heard. Security is Just Works
+// MEDIA KEYS).
+//
+// THE MAP. Once the reports are subscribed and the link is encrypted (a
+// device may refuse the read before), the Report Map is read whole and
+// parsed (moy_hidrep.h), then each subscribed Report's Report Reference for
+// its report ID. From then on a Report characteristic's report is decoded
+// through the map, its ID put back in front as a USB report carries it: a
+// bitmap keyboard, an array of media keys, a report-protocol mouse and a PAD,
+// whose buttons THE PAD below makes the console's (the ANDROID layout: BLE
+// reads no VID or PID). Until then, or for a device whose map does not read,
+// the shapes above are what is decoded. A boot report is never the map's.
+// A read refused before encryption is tried once more when the link is
+// encrypted. Security is Just Works
 // with bonding; a CCCD write the keyboard rejects before encryption is
 // retried once, when the link is encrypted. A report is input only once the
 // link is encrypted, and a link whose encryption fails is dropped with the
@@ -59,6 +72,7 @@
 #define MOY_HID_CHRS 16
 #define MOY_HID_DSCS 24
 #define MOY_HID_INPUTS 6
+#define MOY_HID_REPORT_MAX 64           // a report's bytes a map decode reads
 #define MOY_HID_MEDIA_Q 8          // media key changes held for the next frame
 #define MOY_HID_NAME 24
 #define MOY_HID_ERROR 48
@@ -74,6 +88,8 @@
 #define MOY_HID_UUID_REPORT 0x2A4D
 #define MOY_HID_UUID_PROTOCOL 0x2A4E
 #define MOY_HID_UUID_CCCD 0x2902
+#define MOY_HID_UUID_REPORT_MAP 0x2A4B
+#define MOY_HID_UUID_REPORT_REF 0x2908
 #define MOY_HID_PROP_NOTIFY 0x10
 
 enum {
@@ -111,6 +127,7 @@ typedef struct {
     int (*disc_dscs)(void *ctx, uint16_t conn, uint16_t start, uint16_t end);
     int (*write)(void *ctx, uint16_t conn, uint16_t handle, const uint8_t *src, size_t n,
                  bool response);
+    int (*read)(void *ctx, uint16_t conn, uint16_t handle);     // the whole value, however long
     void (*forget_bonds)(void *ctx);
     void (*save)(void *ctx, const moy_hid_t *h);   // enabled, the picked address, its name
     uint32_t (*ms)(void *ctx);
@@ -133,6 +150,9 @@ typedef struct {
     uint16_t handle;            // its input characteristic's value handle
     bool mouse;                 // a Boot Mouse Input: buttons and deltas
     bool media;                 // a Report beside a boot keyboard: consumer reports alone
+    uint16_t ref;               // a Report's Report Reference descriptor, 0 none
+    uint8_t id;                 // the report ID that reference names
+    bool has_id;
 } moy_hid_report_t;
 
 // THE INPUT A HID DEVICE HOLDS, whatever carries it (this machine's BLE
@@ -152,6 +172,8 @@ typedef struct {
     uint8_t keys[MOY_HIDREP_KEYS];
     uint8_t nkeys;
     uint16_t usage;             // the consumer usage it holds down, 0 none
+    uint32_t pad;               // a pad's held buttons (MOY_INPUT_NAMES bits)
+    uint8_t sh;                 // and its shoulders (MOY_HIDPAD_L, _R)
 } moy_hidin_slot_t;
 
 typedef struct {
@@ -170,7 +192,39 @@ typedef struct {
     int32_t mwheel, mpan;       // and its notches: away from the user, right
     uint8_t mbuttons;           // bit i: button i+1
     uint8_t ptr_held;           // MOY_INPUT_PB_* at the frame's last apply
+    uint32_t pend_pad;          // a pad's buttons gone down since the last frame
+    uint8_t pend_sh;            // and its shoulders
 } moy_hidin_t;
+
+// THE PAD: a pad's decoded report (moy_hidrep.h) as the console's buttons,
+// the one mapping of every pad source -- the browser page's (page_tail.js's
+// GP_BTN) and the simulator's (simulate_desktop.PAD_BUTTONS). The face
+// buttons go by PLACE, as the Gamepad API's standard mapping does: the bottom
+// one is `a`, the right `b`, the left `x`, the top `y`, whatever the pad
+// prints on them; Back/Select/View is `select`, Start/Menu/Options `start`
+// (the console's key), the centre button `home`; the d-pad (a hat, or
+// buttons) and the left stick past half its travel are the directions; the
+// shoulders L and R type the tab keys Q and E, as the page's do, except while
+// a game owns the keys or a text field has them (moy_pad3_typed's quiet).
+// Which HID button sits where is the maker's, a LAYOUT:
+//   ANDROID   1 bottom, 2 right, 4 left, 5 top, 7 L, 8 R, 11 Back, 12 Start,
+//             13 centre: the order Linux and Android give a HID gamepad's
+//             buttons (BTN_GAMEPAD onwards), which pads made for Android
+//             follow -- the Xbox Wireless Controller over BLE, 8BitDo's
+//             D-input modes of its Xbox-labelled pads, the Stadia, the Luna;
+//             every pad no row below names
+//   NINTENDO  the same numbers on a Nintendo-labelled face (A right, B
+//             bottom, X top, Y left): 1 right, 2 bottom, 4 top, 5 left --
+//             8BitDo's D-input mode on such a pad (the Micro, 2dc8:9020)
+//   SONY      1 left, 2 bottom, 3 right, 4 top, 5 L1, 6 R1, 9 Create/Share,
+//             10 Options, 13 PS: the DualShock 4 and the DualSense by cable
+//             (054c, any product)
+// A pad the transport cannot name (BLE, which reads no PnP ID) is ANDROID.
+enum { MOY_HIDPAD_ANDROID = 0, MOY_HIDPAD_NINTENDO, MOY_HIDPAD_SONY };
+enum { MOY_HIDPAD_L = 1, MOY_HIDPAD_R = 2 };
+uint8_t moy_hidpad_layout(uint16_t vid, uint16_t pid);
+// The report's held buttons (MOY_INPUT_NAMES bits), its shoulders into *sh.
+uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout, uint8_t *sh);
 
 void moy_hidin_init(moy_hidin_t *s);
 // A report's keys (`tag`'s slot, taken if new), consumer usage and pointer.
@@ -178,13 +232,17 @@ void moy_hidin_keys(moy_hidin_t *s, uint16_t tag, uint8_t mods, const uint8_t *k
 void moy_hidin_consumer(moy_hidin_t *s, uint16_t tag, uint16_t usage);
 void moy_hidin_mouse(moy_hidin_t *s, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel,
                      int32_t pan);
-// A decoded report (moy_hidrep.h): whichever of the three it carried.
-void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in);
+// A pad's report on `tag`'s slot, through `layout` (THE PAD).
+void moy_hidin_pad(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in, uint8_t layout);
+// A decoded report (moy_hidrep.h): whichever of the four it carried, a pad's
+// through `layout`.
+void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in, uint8_t layout);
 // `tag`'s stream gone: its keys let go and its media key up.
 void moy_hidin_drop(moy_hidin_t *s, uint16_t tag);
 // Every slot and everything pending let go, and the source's level with them.
 void moy_hidin_clear(moy_hidin_t *s, moy_input_t *table, uint32_t src);
-// The frame: the keys and media keys since the last frame into the source.
+// The frame: the keys, the pads' buttons and the media keys since the last
+// frame into the source, and a shoulder gone down its tab key.
 void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src);
 // THE POINTER AHEAD: where the frame's pointer step (moy_hidin_pointer) over
 // the `n` mice `in` (a NULL one skipped) will put `p`, and whether it will
@@ -258,6 +316,14 @@ struct moy_hid {
     uint32_t notify_count;
     bool has_mouse;             // a mouse report is subscribed
     int8_t want_player;         // -1: nobody asked
+    // the report map (THE PROFILE's THE MAP): read on the encrypted link once
+    // the reports are subscribed, then each Report's reference
+    uint16_t map_handle;        // the Report Map characteristic's value, 0 none
+    uint8_t read_step;          // 0 the map, then 1 + each report's reference
+    int32_t read_pending;       // the handle a read waits on, -1 none
+    uint8_t map_tries;
+    bool map_done;              // read, or given up on
+    moy_hidrep_map_t map;
 };
 
 // -- the pure parts, for both the machine and the host's tests --
@@ -309,6 +375,9 @@ void moy_hid_on_chr_done(moy_hid_t *h, uint16_t conn, int status);
 void moy_hid_on_dsc(moy_hid_t *h, uint16_t conn, uint16_t handle, uint16_t uuid);
 void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status);
 void moy_hid_on_write_done(moy_hid_t *h, uint16_t conn, uint16_t handle, int status);
+// A read's value (`status` 0), whole.
+void moy_hid_on_read(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8_t *d, size_t n,
+                     int status);
 void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8_t *r, size_t n);
 void moy_hid_on_conn_update(moy_hid_t *h, uint16_t conn, uint16_t interval, int status);
 void moy_hid_on_enc_change(moy_hid_t *h, uint16_t conn, bool encrypted, bool bonded);
@@ -318,6 +387,8 @@ void moy_hid_frame(moy_hid_t *h);
 void moy_hid_set_player(moy_hid_t *h, int8_t slot);
 // The mouse's frame on the source (moy_hidin_pointer); false with no mouse.
 bool moy_hid_pointer(moy_hid_t *h, moy_input_ptr_t *p, uint32_t now);
+// Whether the device connected is a pad: its map, read, holds one.
+bool moy_hid_is_pad(const moy_hid_t *h);
 
 // What persists, read back at start: enabled, and the picked keyboard (NULL
 // for none) with its name.

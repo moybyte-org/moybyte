@@ -69,6 +69,9 @@ typedef struct {
     uint32_t app_ms;
     ble_addr_t app_peer;
     uint16_t app_conn;
+    // a read's value as its pieces come (op_read), the report map the longest
+    uint8_t rbuf[512];
+    uint16_t rn;
 } ble_t;
 static moy_hid_t *s_h;
 #define B ((ble_t *)s_h)
@@ -343,6 +346,29 @@ static int op_write(void *ctx, uint16_t conn, uint16_t handle, const uint8_t *sr
     return rc == 0 ? 0 : -1;
 }
 
+// A long read's pieces gathered, the machine told once it is whole (a value
+// past rbuf keeps its first bytes).
+static int read_cb(uint16_t conn, const struct ble_gatt_error *err, struct ble_gatt_attr *attr,
+                   void *arg) {
+    uint16_t handle = (uint16_t)(uintptr_t)arg;
+    if (err->status == 0 && attr != NULL) {
+        uint16_t len = OS_MBUF_PKTLEN(attr->om), room = (uint16_t)(sizeof(B->rbuf) - B->rn);
+        uint16_t take = len < room ? len : room;
+        ble_hs_mbuf_to_flat(attr->om, B->rbuf + B->rn, take, NULL);
+        B->rn = (uint16_t)(B->rn + take);
+        return 0;
+    }
+    int status = err->status == BLE_HS_EDONE ? 0 : err->status;
+    moy_hid_on_read(s_h, conn, handle, B->rbuf, B->rn, status);
+    return 0;
+}
+
+static int op_read(void *ctx, uint16_t conn, uint16_t handle) {
+    (void)ctx;
+    B->rn = 0;
+    return ble_gattc_read_long(conn, handle, 0, read_cb, (void *)(uintptr_t)handle) == 0 ? 0 : -1;
+}
+
 static void op_forget(void *ctx) {
     (void)ctx;
     ble_store_clear();
@@ -397,7 +423,7 @@ static uint32_t op_ms(void *ctx) {
 
 static const moy_hid_ops_t s_ops = {
     op_scan, op_scan_stop, op_connect, op_disconnect, op_pair, op_disc_svcs, op_disc_chrs,
-    op_disc_dscs, op_write, op_forget, op_save, op_ms, NULL,
+    op_disc_dscs, op_write, op_read, op_forget, op_save, op_ms, NULL,
 };
 
 // -- the GAP events ----------------------------------------------------------------

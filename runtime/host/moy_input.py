@@ -1292,7 +1292,8 @@ def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_
 # The machine without a radio: `stack` is the test's fake of NimBLE -- scan(picker),
 # scan_stop(), connect(addr), disconnect(conn), pair(conn), disc_svcs(conn),
 # disc_chrs(conn, start, end), disc_dscs(conn, start, end), write(conn, handle,
-# data, response), forget_bonds(), save(machine) and ms() -- each request
+# data, response), read(conn, handle) (a fake without it refuses every read),
+# forget_bonds(), save(machine) and ms() -- each request
 # returning 0 when it went out; the test feeds the stack's events back through
 # the on_* methods, as NimBLE's host task does on a board.
 
@@ -1313,6 +1314,7 @@ _HID_CB = dict(_HidOps._fields_)
 _H_SCAN, _H_CTX, _H_CONNECT = _HID_CB["scan"], _HID_CB["scan_stop"], _HID_CB["connect"]
 _H_CONN, _H_RANGE, _H_WRITE = _HID_CB["disconnect"], _HID_CB["disc_chrs"], _HID_CB["write"]
 _H_VOID, _H_SAVE = _HID_CB["forget_bonds"], _HID_CB["save"]
+_H_READ = _HID_CB["read"]
 
 
 _PHID = _P
@@ -1342,6 +1344,8 @@ _HID_SIGS = (
     ("moy_hid_on_dsc", [_PHID, _U16, _U16, _U16], None),
     ("moy_hid_on_dsc_done", [_PHID, _U16, _I], None),
     ("moy_hid_on_write_done", [_PHID, _U16, _U16, _I], None),
+    ("moy_hid_on_read", [_PHID, _U16, _U16, ctypes.c_char_p, ctypes.c_size_t, _I], None),
+    ("moy_hid_is_pad", [_PHID], _B),
     ("moy_hid_on_notify", [_PHID, _U16, _U16, ctypes.c_char_p, ctypes.c_size_t], None),
     ("moy_hid_on_conn_update", [_PHID, _U16, _U16, _I], None),
     ("moy_hid_on_enc_change", [_PHID, _U16, _B, _B], None),
@@ -1422,6 +1426,7 @@ class HidMachine:
             _H_RANGE(lambda _c, conn, s, e: call("disc_dscs", conn, s, e)),
             _H_WRITE(lambda _c, conn, h, src, n, rsp: call("write", conn, h, bytes(src[:n]),
                                                            bool(rsp))),
+            _H_READ(lambda _c, conn, h: call("read", conn, h) if hasattr(stack, "read") else -1),
             _H_VOID(lambda _c: call("forget_bonds")),
             _H_SAVE(lambda _c, _h: call("save", self)),
             _CLOCK(lambda _c: int(stack.ms()) & _TICKS_MASK),
@@ -1463,6 +1468,16 @@ class HidMachine:
     def connected(self, conn, addr):
         a = _addr(addr)
         _lib().moy_hid_on_connect(self.h, conn, ctypes.byref(a))
+
+    def read_done(self, conn, handle, value, status=0):
+        """A read's whole value (or its failure), as NimBLE's long read ends."""
+        v = bytes(value)
+        _lib().moy_hid_on_read(self.h, conn, handle, v, len(v), status)
+
+    def pad(self):
+        """Whether the device connected is a pad (its map holds one), the
+        board's `moy_input.ble().pad()`."""
+        return bool(_lib().moy_hid_is_pad(self.h))
 
     def notify(self, conn, handle, report):
         r = bytes(report)
