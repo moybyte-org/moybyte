@@ -159,6 +159,7 @@ void moy_rot_init(moy_rot_t *r, const moy_rot_ops_t *ops, int pw, int ph, int an
     r->angle = angle;
     r->async = async;
     r->bounce = bounce;
+    r->copy_scale = true;
     r->bounce_min_px = (int32_t)MOY_ROT_BOUNCE_MIN_PX;
     r->pending = -1;
     r->seq[0] = 0;
@@ -610,14 +611,30 @@ void moy_rot_flush(moy_rot_t *r) {
                 // The copy is the engine's OUTPUT, whose rows must start and
                 // end on a cache line: the scratch is the game's width rounded
                 // up to MOY_ROT_ALIGN_PX, and the rotate reads the game's block.
+                // A game whose rows are that already is copied off the engine
+                // (copy_scale): the copy is what the cart's next tick waits for.
                 int sp = (g->sw + MOY_ROT_ALIGN_PX - 1) & ~(MOY_ROT_ALIGN_PX - 1);
                 int16_t blk[4] = { 0, 0, (int16_t)g->sw, (int16_t)g->sh };
                 o->scratch(o->ctx, (size_t)sp * g->sh * 2u);
-                rot(r, true, false, MOY_ROT_SCRATCH, sp, g->sh, 0, 0, MOY_ROT_GAME, g->sw,
-                    g->sh, 0, 0, g->sw, g->sh, 0);
-                rot_scale(r, true, false, fb, r->pw, r->ph, px, py, MOY_ROT_SCRATCH, sp,
-                          g->sh, g->scale, r->angle, sp == g->sw ? NULL : blk);
-                ops += 2;
+                int n = 0;
+                if (sp == g->sw && r->copy_scale && o->copy_scale != NULL) {
+                    n = o->copy_scale(o->ctx, fb, r->pw, r->ph, px, py, g->sw, g->sh,
+                                      g->scale, r->angle);
+                    if (n < 0) {
+                        r->copy_scale = false;
+                        n = 0;
+                    }
+                }
+                if (n > 0) {
+                    r->copied++;
+                } else {
+                    rot(r, true, false, MOY_ROT_SCRATCH, sp, g->sh, 0, 0, MOY_ROT_GAME,
+                        g->sw, g->sh, 0, 0, g->sw, g->sh, 0);
+                    rot_scale(r, true, false, fb, r->pw, r->ph, px, py, MOY_ROT_SCRATCH, sp,
+                              g->sh, g->scale, r->angle, sp == g->sw ? NULL : blk);
+                    n = 2;
+                }
+                ops += n;
             } else {
                 rot_scale(r, false, false, fb, r->pw, r->ph, px, py, MOY_ROT_GAME, g->sw,
                           g->sh, g->scale, r->angle, NULL);

@@ -926,6 +926,78 @@ def test_a_frame_that_drew_anything_else_paints_and_rotates_whole():
         assert len(ppa.direct) == 1
 
 
+class CopyScalePpa(RotatingPpa):
+    """moy_ppa.copy_scale: the quiet game's copy and scale as one queued job
+    of two transactions, the copy's first; `answer` stands in for 0 (this
+    frame copies on the engine) and -1 (not to be had)."""
+    answer = 2
+
+    def __init__(self):
+        RotatingPpa.__init__(self)
+        self.jobs = []             # (dst, dx, dy, scr, src, sw, sh, scale, angle)
+
+    def copy_scale(self, dst, dw, dh, dx, dy, scr, src, sw, sh, scale, angle):
+        self.jobs.append((dst, dx, dy, scr, src, sw, sh, scale, angle))
+        return self.answer
+
+
+@contextlib.contextmanager
+def rotated_copy_scale():
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        cs = CopyScalePpa()
+        sys.modules["moy_ppa"] = cs
+        yield mod, mod.RotatedCompositor(dsi, cs, angle=90), dsi, cs
+
+
+def converge(comp):
+    """The frames before a quiet game frame lands direct (see above)."""
+    step(comp)
+    game(comp)
+    step(comp)
+    game(comp)
+
+
+def test_a_quiet_game_is_copied_and_scaled_in_one_queued_job():
+    """The game canvas's copy is what the cart's next tick waits for: where
+    the pipeline has copy_scale, the copy is its job's first transaction and
+    the present fences it alone (wait(1)), the scale still flying."""
+    with rotated_copy_scale() as (mod, comp, dsi, ppa):
+        converge(comp)
+        comp.flush()
+        assert ppa.jobs == [(dsi.fb(1), 50, 1280 - 100 - 640, comp._scratch, GAME, 320,
+                             240, 2, 90)]
+        assert ppa.direct == [] and ppa.rotates[-1][3] is not GAME, \
+            "no engine copy or scale of the game beside the job"
+        assert comp.rotate_stats()[5] == 1
+        comp.present_pending()
+        assert ppa.waits[-1] == 1 and dsi.shown[-1] == 1
+
+
+def test_a_game_whose_rows_are_not_whole_cache_lines_copies_on_the_engine():
+    with rotated_copy_scale() as (mod, comp, dsi, ppa):
+        step(comp)
+        for _ in range(3):
+            comp.mark_game(GAME, 868, 475, 100, 60, 1, lambda: None, lambda: True, True)
+            step(comp)
+        assert ppa.jobs == [] and ppa.direct[-1][3] is comp._scratch
+        assert ppa.rotates[-1][3] is GAME
+
+
+@pytest.mark.parametrize("answer, asked", [(0, 2), (-1, 1)])
+def test_a_refused_copy_scale_copies_on_the_engine_that_frame(answer, asked):
+    """0: this frame takes the engine's copy and the next asks again; -1: the
+    pipeline is not to be had and is never asked again."""
+    with rotated_copy_scale() as (mod, comp, dsi, ppa):
+        ppa.answer = answer
+        converge(comp)
+        step(comp)
+        game(comp)
+        step(comp)
+        assert len(ppa.jobs) == asked
+        assert len(ppa.direct) == 2 and ppa.direct[-1][3] is comp._scratch
+        assert ppa.rotates[-1][3] is GAME and comp.rotate_stats()[5] == 0
+
+
 def test_crisp_mode_composites_into_the_paint_buffer_then_rotates_the_rect():
     with rotated() as (mod, comp, dsi, ppa, lit):
         comp.BOUNCE_MIN_PX = 64 * 1024      # the mechanism, on a block this size
