@@ -2801,8 +2801,21 @@
           blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
         }
       }
-      // On Game Machine: dead unlit CRT + 5 hollow dark empty crown sockets!
+      // On Game Machine: dead unlit CRT + 5 hollow dark empty crown sockets + small dazed Moy in front of bench!
       if (def.kind === "machine") {
+        // Cover Shot 01 standing Moy's baked shadow oval on the terrace grass (since Moy tumbled in front of the bench!)
+        const shX = 110 - ox, shY = 174 - oy;
+        for (let sy = 0; sy < 10; sy++) {
+          const py = shY + sy;
+          if (py < 0 || py >= vpH) continue;
+          for (let sx = 0; sx < 24; sx++) {
+            const px = shX + sx;
+            if (px < 0 || px >= vpW) continue;
+            if (fb[py * vpW + px] === 1 || fb[py * vpW + px] === 0) {
+              fb[py * vpW + px] = ((px + py) & 1) ? 32 : 58;
+            }
+          }
+        }
         const sx = SCR_X - ox, sy = SCR_Y - oy;
         fbRectFill(fb, vpW, vpH, sx, sy, SCR_W, SCR_H, 55);
         fbRect(fb, vpW, vpH, sx, sy, SCR_W, SCR_H, 0);
@@ -2811,52 +2824,66 @@
           const g = GEMS[gi];
           drawHollowSocket(fb, vpW, vpH, g.x - ox, g.y - oy, 4);
         }
-        // Full-saturation Moy watching across the bay from terrace grass beside the dim machine!
-        const moyS = assets["moy_sheet.png"];
-        const moyL = assets["moy_sheet_light.png"];
+        // Soft ground shadow + small dazed sitting Moy on the grass in front of the bench (Shot 06 continuity, NO cloth!)
+        fbRectFill(fb, vpW, vpH, 84 - ox, 179 - oy, 16, 3, 58);
+        const moyS = assets["terrace_moy_expr.png"];
+        const moyL = assets["terrace_moy_expr_light.png"];
         if (moyS) {
-          blitLitSprite(fb, vpW, vpH, moyS, moyL, 5 * 32, 0, 32, 32, MOY_X + 6 - ox, MOY_Y + 3 - oy, rampsFocus, lit);
+          blitLitSprite(fb, vpW, vpH, moyS, moyL, 10 * 24, 0, 24, 24, 92 - 12 - ox, 180 - 22 - oy, rampsFocus, lit);
         }
       }
     }
 
-    // 5 bright emissive colour-coded diamond gems & fanning comet trails from Castle Hill crown (82, 85)
-    // straight to each zone's exact §1 canonical island landmark (L->R: R-B-Y-G-K)!
+    // 5 bright emissive colour-coded diamond gems & continuous tapered comet trails from Castle Hill crown (82, 85)
+    // aimed unmistakably at each zone's exact §1 canonical island landmark (L->R: R-B-Y-G-K)!
     const srcX = 82, srcY = 85;
     const targets = [
-      { gemIdx: 0, x: 224, y: 174, arch: 30 }, // Red (Zip) -> Brick Valley gatehouse/bridge
-      { gemIdx: 1, x: 192, y: 152, arch: 18 }, // Blue (Chill) -> Chord Cove turquoise bay
-      { gemIdx: 2, x: 314, y: 72,  arch: 36 }, // Yellow (Doodle) -> Paint Peak dripping summit
-      { gemIdx: 3, x: 320, y: 174, arch: 30 }, // Green (Boom) -> Foley Theatre Art-Deco marquee
-      { gemIdx: 4, x: 243, y: 114, arch: 28 }, // Obsidian/silver (Grim) -> Maze Meadow arch
+      { gemIdx: 0, x: 222, y: 178, arch: 12 }, // Red (Zip) -> Brick Valley gatehouse/bridge
+      { gemIdx: 1, x: 186, y: 150, arch: 24 }, // Blue (Chill) -> Chord Cove turquoise bay
+      { gemIdx: 2, x: 314, y: 46,  arch: 34 }, // Yellow (Doodle) -> Paint Peak dripping summit
+      { gemIdx: 3, x: 322, y: 174, arch: 16 }, // Green (Boom) -> Foley Theatre far right
+      { gemIdx: 4, x: 243, y: 114, arch: 26 }, // Obsidian/silver (Grim) -> Maze Meadow arch
     ];
     for (const tg of targets) {
-      const launchT = tg.gemIdx * 0.04;
+      const launchT = tg.gemIdx * 0.025;
       if (lt < launchT) continue;
-      const u = Math.min(0.86, (lt - launchT) / 0.96);
+      const u = Math.min(0.96, (lt - launchT) / 0.78);
       const gs = CANON_GEMS[tg.gemIdx];
       const evalPt = (uu) => [
         srcX + (tg.x - srcX) * uu - ox,
         srcY + (tg.y - srcY) * uu - Math.sin(uu * Math.PI) * tg.arch - oy,
       ];
-      // Tapered glowing comet tail (18 stepped airy pixel sparkles tracing right back to the crown!)
-      for (let k = 18; k >= 1; k--) {
-        const tu = u - k * 0.032;
-        if (tu <= 0.04) continue;
+      // Continuous tapered comet tail fanning right out of the crown (u=0.04) and thickening toward the 4px comet head!
+      const uStart = Math.max(0.04, u - 0.82);
+      const steps = 54;
+      let prev = null;
+      for (let s = 0; s <= steps; s++) {
+        const frac = s / steps; // 0 = faint tail tip, 1 = bright head
+        const tu = uStart + (u - uStart) * frac;
         const [tx, ty] = evalPt(tu);
         const ix = Math.round(tx), iy = Math.round(ty);
-        const sz = k < 4 ? 4 : (k < 11 ? 3 : 2);
+        let col;
         if (gs.silverBezel) {
-          // Crisp dark-obsidian & gleaming-silver dotted trail matching the airy rhythm of R-B-Y-G!
-          const col = (k % 2 === 0) ? 55 : (k < 7 ? 7 : 49);
-          fbRectFill(fb, vpW, vpH, ix - 1, iy - 1, sz, sz, col);
+          col = frac > 0.72 ? 7 : (frac > 0.35 ? 49 : 55);
         } else {
-          const col = k < 3 ? gs.hi : (k < 13 ? gs.trail : gs.rim);
-          fbRectFill(fb, vpW, vpH, ix - 1, iy - 1, sz, sz, col);
+          col = frac > 0.78 ? gs.hi : (frac > 0.28 ? gs.trail : gs.rim);
         }
+        if (prev) {
+          fbLine(fb, vpW, vpH, prev[0], prev[1], ix, iy, col);
+          if (frac > 0.25) {
+            // 2 px continuous ribbon thickness (3 px near comet head)
+            fbLine(fb, vpW, vpH, prev[0], prev[1] + 1, ix, iy + 1, gs.silverBezel && frac < 0.7 ? 55 : col);
+          }
+          if (frac > 0.72) {
+            fbLine(fb, vpW, vpH, prev[0], prev[1] - 1, ix, iy - 1, gs.silverBezel ? 7 : gs.hi);
+          }
+        }
+        prev = [ix, iy];
       }
+      // Thick 4 px bright emissive comet head + crisp diamond gem core!
       const [gx, gy] = evalPt(u);
       drawDiamondGem(fb, vpW, vpH, gx, gy, 5, tg.gemIdx);
+      fbRectFill(fb, vpW, vpH, Math.round(gx) - 1, Math.round(gy) - 1, 2, 2, 7);
     }
   }
 
