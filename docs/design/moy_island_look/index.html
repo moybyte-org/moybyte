@@ -465,16 +465,17 @@
 
   // Layer manifest grouped by real depth plane so objects sharing ground never slide:
   // Sky (0.05) -> Sea (0.14) -> Far Peak (0.28) -> Island Zones (0.52) -> Castle Hill + Machine + Moy (0.88) -> Front Edge (1.12)
+  // Atmospheric depth tier (owner, 2026-12-04): far = most muted (lighter/cooler), mid = moderate step down, focus = full saturation
   const LAYER_DEFS = [
-    { id: "01_sky",          name: "1. Sky & Clouds",        px: 0.05, py: 0.03, lit: false },
-    { id: "02_sun",          name: "2. Sun & God Rays",      px: 0.05, py: 0.03, lit: false },
-    { id: "03_distant_sea",  name: "3. Distant Sea",         px: 0.14, py: 0.06, lit: false },
-    { id: "04_far_island",   name: "4. Paint Peak (Far)",    px: 0.28, py: 0.12, lit: true  },
-    { id: "05_near_island",  name: "5. Island Zones (Media)",px: 0.52, py: 0.22, lit: true  },
-    { id: "06_castle_hill",  name: "6. Castle Hill & Walls", px: 0.88, py: 0.34, lit: true  },
-    { id: "07_game_machine", name: "7. Game Machine + Jump", px: 0.88, py: 0.34, lit: true  },
-    { id: "08_moy",          name: "8. Moy & Zip (Terrace)", px: 0.88, py: 0.34, lit: true  },
-    { id: "09_foreground",   name: "9. Front Edge & Dust",   px: 1.12, py: 0.44, lit: true  },
+    { id: "01_sky",          name: "1. Sky & Clouds",        px: 0.05, py: 0.03, lit: false, tier: "far"   },
+    { id: "02_sun",          name: "2. Sun & God Rays",      px: 0.05, py: 0.03, lit: false, tier: "far"   },
+    { id: "03_distant_sea",  name: "3. Distant Sea",         px: 0.14, py: 0.06, lit: false, tier: "far"   },
+    { id: "04_far_island",   name: "4. Paint Peak (Far)",    px: 0.28, py: 0.12, lit: true,  tier: "far"   },
+    { id: "05_near_island",  name: "5. Island Zones (Media)",px: 0.52, py: 0.22, lit: true,  tier: "mid"   },
+    { id: "06_castle_hill",  name: "6. Castle Hill & Walls", px: 0.88, py: 0.34, lit: true,  tier: "mid"   },
+    { id: "07_game_machine", name: "7. Game Machine + Jump", px: 0.88, py: 0.34, lit: true,  tier: "mid"   },
+    { id: "08_moy",          name: "8. Moy & Zip (Terrace)", px: 0.88, py: 0.34, lit: true,  tier: "focus" },
+    { id: "09_foreground",   name: "9. Front Edge & Dust",   px: 1.12, py: 0.44, lit: true,  tier: "mid"   },
   ];
 
   // Light-map visualization palette (strictly MOY64 indices!)
@@ -1332,8 +1333,13 @@
     const t = state.time;
     const lit = state.lighting;
     const tod = state.tod;
-    const ramps = BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus[tod]) || BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
+    const rampsMid = (planeRamps && planeRamps.mid && planeRamps.mid[tod]) || rampsFocus;
+    const rampsFar = (planeRamps && planeRamps.far && planeRamps.far[tod]) || rampsFocus;
     const skyTod = BUNDLE.skyTod[tod] || BUNDLE.skyTod.morning;
+    const seaTod = (BUNDLE.seaTod && BUNDLE.seaTod[tod]) || skyTod;
+    const rayTod = (BUNDLE.rayTod && BUNDLE.rayTod[tod]) || (tod === "night" ? NIGHT_RAY_UP : GOD_RAY_UP);
     const cyanTint = BUNDLE.tints.cyan;
     const redTint = BUNDLE.tints.red;
     const goldTint = BUNDLE.tints.gold;
@@ -1368,12 +1374,12 @@
       const dx = Math.round(swayX * def.px);
       const dy = Math.round(swayY * def.py);
 
-      // Full-size Zip emerging from behind Castle Hill crest on Castle Hill's exact depth plane
+      // Full-size Zip emerging from behind Castle Hill crest on Castle Hill's exact depth plane (focus saturation)
       if (li === 5 && targetLayerIdx < 0) {
-        blitZipAndSmoke(fb, vpW, vpH, "behind_hill", ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t);
+        blitZipAndSmoke(fb, vpW, vpH, "behind_hill", ox, oy, dx, dy, zipState, rampsFocus, lit, isNight, targetLayerIdx, t);
       }
 
-      // Special dynamic layer 8: Moy & Zip (terrace arrival) on Castle Hill's shared depth plane!
+      // Special dynamic layer 8: Moy & Zip (terrace arrival) on Castle Hill's shared depth plane (focus saturation)!
       if (li === 7) {
         const moySheet = assets["moy_sheet.png"];
         const moyLight = assets["moy_sheet_light.png"];
@@ -1396,7 +1402,7 @@
             }
             if (lit) {
               const lv = moyLight.data[si];
-              if (c !== 7 && lv < 5) c = ramps[c][lv];
+              if (c !== 7 && lv < 5) c = rampsFocus[c][lv];
               const wx = MOY_X + x, wy = MOY_Y + y;
               const sDist = Math.hypot((wx - (SCR_X + SCR_W * 0.5)) * 0.9, wy - (SCR_Y + SCR_H));
               const bayer = BAYER4[py & 3][px & 3] / 16.0;
@@ -1412,7 +1418,7 @@
         if (isNight && targetLayerIdx < 0) {
           drawSleepZzz(fb, vpW, vpH, ox, oy, dx, dy, t);
         }
-        blitZipAndSmoke(fb, vpW, vpH, "terrace", ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t);
+        blitZipAndSmoke(fb, vpW, vpH, "terrace", ox, oy, dx, dy, zipState, rampsFocus, lit, isNight, targetLayerIdx, t);
         continue;
       }
 
@@ -1420,6 +1426,7 @@
       const lightImg = def.lit ? assets[def.id + "_light.png"] : null;
       const ldata = layerImg.data;
       const ltdata = lightImg ? lightImg.data : null;
+      const layerRamps = (def.tier === "far") ? rampsFar : (def.tier === "mid" ? rampsMid : rampsFocus);
 
       // Blit indexed layer pixels with parallax clamp
       for (let y = 0; y < vpH; y++) {
@@ -1462,7 +1469,7 @@
               const rowOff = (waterPhase + (wy >> 2)) & 3;
               const cyc = WATER_CYCLE[rowOff][c];
               if (cyc !== undefined) c = cyc;
-              if (tod !== "morning") c = skyTod[c];
+              c = seaTod[c];
             } else if (ltdata) {
               // Emissive deck A button, 5 canonical crown gems & Night lit windows stay self-lit!
               const isABtn = (li === 6 && wx >= ABTN_X - 5 && wx <= ABTN_X + 5 && wy >= ABTN_Y - 3 && wy <= ABTN_Y + 3 && (c === 8 || c === 36 || c === 7));
@@ -1477,19 +1484,20 @@
               if (isTowerWindow) {
                 c = (wy <= 84) ? 10 : 9;
               } else if (!isABtn && !isGemCore && !(isNight && (isTheatreGlow || isGateWindow)) && lv < 5) {
-                c = ramps[c][lv];
+                c = layerRamps[c][lv];
               }
 
-              // Animated chasing marquee bulbs on Foley Theatre
-              if (li === 4 && (wy === 168 || wy === 174) && wx >= 304 && wx <= 337 && (c === 10 || c === 7)) {
+              // Animated chasing marquee bulbs on Foley Theatre (calm mid in daylight, warm glow at Night)
+              if (li === 4 && (wy === 168 || wy === 174) && wx >= 304 && wx <= 337 && (c === 10 || c === 7 || c === 18)) {
                 const bulbPhase = Math.floor(t * 2.4) & 1;
-                c = (((wx >> 1) + bulbPhase) & 1) ? 7 : 10;
+                const rawBulb = (((wx >> 1) + bulbPhase) & 1) ? 7 : 10;
+                c = isNight ? rawBulb : (rawBulb === 7 ? 7 : layerRamps[rawBulb][2]);
               }
 
               // Chord Cove musical-staff water shimmer inside Layer 5
               if (li === 4 && wy > 130 && (c === 12 || c === 21 || c === 27 || c === 42)) {
                 const sh = Math.sin(wx * 0.18 - t * 3.8 + wy * 0.22);
-                if (sh > 0.86 && byRow[x & 3] < 8) c = 27;
+                if (sh > 0.86 && byRow[x & 3] < 8) c = isNight ? 27 : 48;
               }
 
               // Local point lights on Castle Hill (li=5) & Game Machine (li=6)
@@ -1549,7 +1557,7 @@
           blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
         }
       } else if (li === 1 && lit) {
-        const rayLut = isNight ? NIGHT_RAY_UP : GOD_RAY_UP;
+        const rayLut = rayTod;
         const sx = SUN_X - ox - dx;
         const sy = SUN_Y - oy - dy;
         const maxY = Math.min(vpH, HORIZON_Y - oy - dy + 2);
@@ -1578,17 +1586,18 @@
           const bx = Math.floor(((bd.x - t * bd.speed) % (WORLD_W + 40) + WORLD_W + 40) % (WORLD_W + 40) - 20) - ox - dx;
           const by = Math.floor(bd.y + Math.sin(t * 2.2 + bd.phase) * 2.5) - oy - dy;
           const bf = (Math.floor(t * 5.0 + bd.phase) & 1) * 8;
-          blitSprite(fb, vpW, vpH, props, bf, 0, 8, 8, bx, by);
+          blitSprite(fb, vpW, vpH, props, bf, 0, 8, 8, bx, by, lit ? (c => rampsFar[c][2]) : null);
         }
       } else if (li === 4) {
-        // Foley Theatre expanding pixel SOUND RINGS + island-plane Zip & sneaker smoke!
+        // Foley Theatre expanding pixel SOUND RINGS (calm mid) + island-plane Zip (focus saturation) & sneaker smoke!
         const fcx = SOUND_X - ox - dx;
         const fcy = SOUND_Y - oy - dy;
         for (let rIdx = 0; rIdx < 3; rIdx++) {
           const prog = ((t * 0.48 + rIdx / 3.0) % 1.0);
           const rad = 8.0 + prog * 22.0;
           const fade = 1.0 - prog;
-          const col = prog < 0.35 ? 7 : (prog < 0.7 ? 11 : 10);
+          const rawCol = prog < 0.35 ? 7 : (prog < 0.7 ? 11 : 10);
+          const col = (lit && rawCol !== 7) ? rampsMid[rawCol][2] : rawCol;
           const steps = Math.floor(rad * 4);
           for (let s = 0; s < steps; s++) {
             const ang = -Math.PI * 0.90 + (s / steps) * Math.PI * 0.72;
@@ -1600,17 +1609,17 @@
             }
           }
         }
-        blitZipAndSmoke(fb, vpW, vpH, "island", ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t);
+        blitZipAndSmoke(fb, vpW, vpH, "island", ox, oy, dx, dy, zipState, rampsFocus, lit, isNight, targetLayerIdx, t);
       } else if (li === 5) {
         const props = assets["props_sheet.png"];
         for (const g of grassTufts) {
           const gf = Math.sin(t * 2.6 + g.phase) > 0.1 ? 52 : 44;
           const gx = g.x - ox - dx;
           const gy = g.y - oy - dy;
-          blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx, gy, lit ? (c => ramps[c][3]) : null);
+          blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx, gy, lit ? (c => rampsMid[c][3]) : null);
         }
       } else if (li === 6) {
-        // Blit the LIVE real Moy's Jump 48x36 screen straight into the Game Machine!
+        // Blit the LIVE real Moy's Jump 48x36 screen straight into the Game Machine (focus saturation)!
         const dstX = SCR_X - ox - dx;
         const dstY = SCR_Y - oy - dy;
         for (let sy = 0; sy < SCR_H; sy++) {
@@ -1641,9 +1650,9 @@
           const py = Math.floor(wy) - oy - dy;
           if (px < 1 || px >= vpW - 1 || py < 1 || py >= vpH - 1) continue;
           if (p.kind === "leaf") {
-            const c = lit ? ramps[47][3] : 47;
+            const c = lit ? rampsMid[47][3] : 47;
             fb[py * vpW + px] = c;
-            fb[py * vpW + px + 1] = lit ? ramps[38][4] : 38;
+            fb[py * vpW + px + 1] = lit ? rampsMid[38][4] : 38;
           } else {
             if (Math.sin(t * 3.0 + p.phase) > -0.25) {
               fb[py * vpW + px] = isNight ? 27 : (lit ? 18 : 10);

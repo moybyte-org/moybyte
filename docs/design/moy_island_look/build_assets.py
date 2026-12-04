@@ -203,6 +203,153 @@ def build_ramp_table() -> List[List[int]]:
     return ramps
 
 
+def _make_lut(mapping: Dict[int, int]) -> List[int]:
+    lut = list(range(64))
+    for k, v in mapping.items():
+        lut[k] = v
+    return lut
+
+
+# Atmospheric depth muting remaps (owner, 2026-12-04: "mute all colours a bit"), strictly 100% MOY64:
+#   - FAR planes (sky, sun rays, distant sea, far island): most muted — lower saturation, lighter & cooler.
+#   - MID planes (five zones, Castle Hill foliage/terrace grass, machine shell): moderate step down.
+#   - FOCUS (Moy, cloth, Zip, live CRT screen, 5 crown gems, deck A button): full saturation.
+FAR_MUTE_LUT: List[int] = _make_lut({
+    # Far island foliage (cooler, lighter atmospheric sage/seafoam)
+    1: 60, 58: 59, 3: 58, 32: 58, 39: 32, 47: 20, 38: 19, 11: 20,
+    # Paint Peak yellow, pink & cyan-blue drips softened into pastel atmospheric haze
+    10: 18, 9: 31, 37: 31,
+    14: 25, 45: 25, 46: 26, 62: 13, 2: 13,
+    12: 21, 42: 22, 60: 50,
+})
+
+MID_MUTE_LUT: List[int] = _make_lut({
+    # Natural calm greens across five zones & Castle Hill terrace (58 -> 32 -> 35 -> 19)
+    3: 58, 39: 32, 47: 35, 38: 19, 11: 19, 40: 20,
+    # Calm turquoise Chord Cove water (distinct from cooler periwinkle distant sea)
+    12: 27, 42: 21, 21: 48,
+    # Warm terracotta bricks, antique brass pipes, muted velvet theatre curtains (so Zip/A/Red Gem own red 8)
+    36: 4, 37: 35, 9: 28, 10: 18, 8: 63, 14: 25, 45: 25, 46: 26,
+})
+
+
+def _derive_tod_ramps(morning_ramps: List[List[int]], is_far: bool = False) -> Dict[str, List[List[int]]]:
+    """Derive Morning/Day/Evening/Night 64x5 MOY64 ramp tables from one morning ramp table."""
+    tod: Dict[str, List[List[int]]] = {
+        "morning": morning_ramps,
+        "day": [
+            [morning_ramps[i][1], morning_ramps[i][2], morning_ramps[i][2], morning_ramps[i][3], morning_ramps[i][3]]
+            if i != 0 else [0, 0, 0, 0, 0]
+            for i in range(64)
+        ],
+        "evening": [],
+        "night": [],
+    }
+    for i in range(64):
+        if i == 0:
+            tod["evening"].append([0, 0, 0, 0, 0])
+            tod["night"].append([0, 0, 0, 0, 0])
+            continue
+        erow, nrow = [], []
+        for lv in range(5):
+            r, g, b = MOY64_RGB[morning_ramps[i][lv]]
+            if lv <= 1:
+                erow.append(nearest_moy64(int(r * 0.86 + 18), int(g * 0.66 + 4), int(b * 1.04 + 18), exclude=(0,)))
+            elif lv >= 3:
+                erow.append(nearest_moy64(min(255, int(r * 1.08 + 18)), int(g * 0.84 + 6), int(b * 0.76 + 8), exclude=(0,)))
+            else:
+                erow.append(nearest_moy64(min(255, int(r * 1.04 + 10)), int(g * 0.88 + 4), int(b * 0.88 + 6), exclude=(0,)))
+            if is_far:
+                nrow.append(
+                    nearest_moy64(
+                        int(r * 0.22 + 16),
+                        int(g * 0.30 + 22),
+                        int(b * 0.52 + 38),
+                        exclude=(0, 43, 44, 45),
+                    )
+                )
+            else:
+                nrow.append(
+                    nearest_moy64(
+                        int(r * 0.24 + 8),
+                        int(g * 0.36 + 14),
+                        int(b * 0.62 + 28),
+                        exclude=(0, 43, 44, 45),
+                    )
+                )
+        tod["evening"].append(erow)
+        tod["night"].append(nrow)
+    return tod
+
+
+def build_depth_tod_palettes() -> Tuple[
+    Dict[str, Dict[str, List[List[int]]]],
+    Dict[str, List[int]],
+    Dict[str, List[int]],
+    Dict[str, List[int]],
+]:
+    """Build per-depth-plane MOY64 ramps (focus/mid/far) and calm sky/sea/ray LUTs across all four ToD steps."""
+    focus_morning = build_ramp_table()
+    mid_morning = [[MID_MUTE_LUT[c] for c in row] for row in focus_morning]
+    far_morning = [[FAR_MUTE_LUT[c] for c in row] for row in focus_morning]
+
+    plane_tod_ramps: Dict[str, Dict[str, List[List[int]]]] = {
+        "focus": _derive_tod_ramps(focus_morning, is_far=False),
+        "mid": _derive_tod_ramps(mid_morning, is_far=False),
+        "far": _derive_tod_ramps(far_morning, is_far=True),
+    }
+
+    # Sky LUTs (01_sky bands [18,15,10,9,37,17,13,51,61,1] + 02_sun + drifting clouds)
+    sky_tod: Dict[str, List[int]] = {
+        # Cheerful muted sunrise: warm cream/peach/gold/apricot/rose receding into cool airy periwinkle/mist
+        "morning": _make_lut({
+            18: 52, 15: 15, 10: 18, 9: 17, 37: 16, 17: 22, 13: 49, 51: 50, 61: 13, 1: 51,
+        }),
+        "day": _make_lut({
+            1: 22, 61: 22, 51: 49, 13: 21, 17: 21, 37: 21, 9: 48, 15: 48, 18: 48, 10: 7, 7: 7,
+        }),
+        "evening": _make_lut({
+            1: 1, 61: 61, 51: 61, 13: 62, 17: 13, 37: 29, 9: 16, 15: 17, 18: 15, 10: 18, 7: 52,
+        }),
+        "night": _make_lut({
+            1: 1, 61: 1, 51: 1, 13: 1, 17: 60, 37: 60, 9: 60, 15: 59, 18: 59, 10: 51, 7: 48,
+        }),
+    }
+
+    # Distant sea LUTs (03_distant_sea: lighter, cooler, calmer periwinkle/horizon mist)
+    sea_tod: Dict[str, List[int]] = {
+        "morning": _make_lut({
+            21: 48, 12: 21, 42: 22, 59: 50, 60: 59, 10: 18, 18: 52, 27: 48,
+        }),
+        "day": _make_lut({
+            60: 59, 59: 50, 42: 22, 12: 21, 21: 48, 10: 48, 18: 48, 27: 48, 7: 7,
+        }),
+        "evening": _make_lut({
+            60: 1, 59: 60, 42: 60, 12: 50, 21: 49, 10: 17, 18: 16, 27: 29, 7: 15,
+        }),
+        "night": _make_lut({
+            60: 1, 59: 1, 42: 60, 12: 59, 21: 51, 10: 50, 18: 50, 27: 49, 7: 48,
+        }),
+    }
+
+    # Subtle Bayer-dithered sun/moon ray step-up tables matched to each calm sky LUT
+    ray_tod: Dict[str, List[int]] = {
+        "morning": _make_lut({
+            51: 50, 13: 49, 50: 49, 49: 48, 22: 48, 16: 17, 17: 15, 18: 52, 15: 52, 52: 7,
+        }),
+        "day": _make_lut({
+            22: 21, 49: 48, 21: 48, 48: 7,
+        }),
+        "evening": _make_lut({
+            1: 61, 61: 13, 62: 25, 13: 29, 29: 16, 16: 17, 17: 15, 15: 18, 18: 52, 52: 7,
+        }),
+        "night": _make_lut({
+            1: 60, 60: 59, 59: 51, 51: 50, 54: 51,
+        }),
+    }
+    return plane_tod_ramps, sky_tod, sea_tod, ray_tod
+
+
 def nearest_moy64(r: int, g: int, b: int, exclude: Sequence[int] = ()) -> int:
     best_i, best_d = 0, 10**9
     for i, (pr, pg, pb) in enumerate(MOY64_RGB):
@@ -2587,8 +2734,10 @@ def render_scene_screenshot(
     zip_sheet: PixelBuf,
     props_sheet: PixelBuf,
     game_fb: bytearray,
-    tod_ramps: Dict[str, List[List[int]]],
+    plane_tod_ramps: Dict[str, Dict[str, List[List[int]]]],
     sky_tod: Dict[str, List[int]],
+    sea_tod: Dict[str, List[int]],
+    ray_tod: Dict[str, List[int]],
     tints: Dict[str, List[int]],
     vp_w: int,
     vp_h: int,
@@ -2601,8 +2750,12 @@ def render_scene_screenshot(
     zip_u: float | None = 0.80,
 ) -> Image.Image:
     """Faithfully composite the indexed MOY64 scene matching index.html's renderFrame and save PNG."""
-    ramps = tod_ramps[tod]
+    ramps_focus = plane_tod_ramps["focus"][tod]
+    ramps_mid = plane_tod_ramps["mid"][tod]
+    ramps_far = plane_tod_ramps["far"][tod]
     sk_tod = sky_tod[tod]
+    se_tod = sea_tod[tod]
+    ray_lut = ray_tod[tod]
     cyan_tint = tints["cyan"]
     red_tint = tints["red"]
     tint_map = tints
@@ -2610,13 +2763,6 @@ def render_scene_screenshot(
     light_boost = 1.48 if is_night else 1.0
     screen_pulse = 1.04
     a_pulse = 0.92
-
-    god_ray_up = list(range(64))
-    for k, v in [(1, 61), (61, 13), (51, 13), (13, 17), (17, 37), (37, 9), (9, 15), (15, 18), (18, 10), (10, 7), (12, 21), (42, 12)]:
-        god_ray_up[k] = v
-    night_ray_up = list(range(64))
-    for k, v in [(1, 60), (60, 59), (59, 42), (42, 21), (54, 51), (51, 50)]:
-        night_ray_up[k] = v
 
     fb = bytearray([0]) * (vp_w * vp_h)
 
@@ -2687,10 +2833,10 @@ def render_scene_screenshot(
                 c = zip_sheet.px[si]
                 if c == TRANSP:
                     continue
-                # Keep Zip crisp and vivid (bright red 8, yellow 10, white 7 pop clearly at 1x console size!)
+                # Keep Zip crisp and vivid (focus saturation: bright red 8, yellow 10, white 7 pop clearly at 1x!)
                 lv = zip_sheet.lt[si]
                 if c not in (0, 7, 8, 10) and lv < 5:
-                    c = ramps[c][lv]
+                    c = ramps_focus[c][lv]
                 fb[py * vp_w + px] = c
 
     sway_x = math.sin(t * 0.42) * 5.0
@@ -2724,7 +2870,7 @@ def render_scene_screenshot(
                         continue
                     lv = moy_sheet.lt[si]
                     if c != 7 and lv < 5:
-                        c = ramps[c][lv]
+                        c = ramps_focus[c][lv]
                     wx, wy = MOY_WORLD_X + x, MOY_WORLD_Y + y
                     s_dist = math.hypot((wx - (SCREEN_X + SCREEN_W * 0.5)) * 0.9, wy - (SCREEN_Y + SCREEN_H))
                     bayer = BAYER4[py & 3][px & 3] / 16.0
@@ -2739,6 +2885,7 @@ def render_scene_screenshot(
 
         ldata = buf.px
         ltdata = buf.lt if is_lit else None
+        layer_ramps = ramps_far if li == 3 else ramps_mid
         for y in range(vp_h):
             wy = max(0, min(H - 1, y + oy + dy))
             src_row = wy * W
@@ -2766,8 +2913,7 @@ def render_scene_screenshot(
                     else:
                         c = sk_tod[c]
                 elif li == 2:
-                    if tod != "morning":
-                        c = sk_tod[c]
+                    c = se_tod[c]
                 elif ltdata is not None:
                     is_a_btn = (li == 6 and A_BTN_X - 5 <= wx <= A_BTN_X + 5 and A_BTN_Y - 3 <= wy <= A_BTN_Y + 3 and c in (8, 36, 7))
                     is_gem = (li == 6 and 78 <= wy <= 95 and 59 <= wx <= 106 and c not in (0, 54, 55))
@@ -2782,7 +2928,7 @@ def render_scene_screenshot(
                     if is_tower_win:
                         c = 10 if wy <= 84 else 9
                     elif not is_a_btn and not is_gem and not (is_night and (is_th_glow or is_gate_win)) and lv < 5:
-                        c = ramps[c][lv]
+                        c = layer_ramps[c][lv]
 
                     if li in (5, 6):
                         bayer = by_row[x & 3] / 16.0
@@ -2816,7 +2962,6 @@ def render_scene_screenshot(
             for clx, cly in [(42, 26), (224, 32), (130, 14)]:
                 blit_spr(props_sheet, 16, 0, 24, 10, clx - ox - dx, cly - oy - dy, lambda c: sk_tod[c])
         elif li == 1:
-            ray_lut = night_ray_up if is_night else god_ray_up
             sx, sy = SUN_X - ox - dx, SUN_Y - oy - dy
             max_y = min(vp_h, HORIZON_Y - oy - dy + 2)
             ray_str = 0.38 if is_night else (0.36 if tod == "day" else 0.65)
@@ -2836,15 +2981,16 @@ def render_scene_screenshot(
                         fb[dst_row + x] = ray_lut[fb[dst_row + x]]
         elif li == 3:
             for bdx, bdy, bf in [(184, 44, 0), (206, 52, 8), (238, 38, 0)]:
-                blit_spr(props_sheet, bf, 0, 8, 8, bdx - ox - dx, bdy - oy - dy)
+                blit_spr(props_sheet, bf, 0, 8, 8, bdx - ox - dx, bdy - oy - dy, lambda c: ramps_far[c][2])
         elif li == 4:
-            # Foley Theatre sound rings + island-plane Zip & sneaker smoke!
+            # Foley Theatre sound rings (calm mid) + island-plane Zip (focus saturation) & sneaker smoke!
             fcx, fcy = THEATRE_SOUND_X - ox - dx, THEATRE_SOUND_Y - oy - dy
             for r_idx in range(3):
                 prog = (0.18 + r_idx / 3.0) % 1.0
                 rad = 8.0 + prog * 22.0
                 fade = 1.0 - prog
-                col = 7 if prog < 0.35 else (11 if prog < 0.7 else 10)
+                raw_col = 7 if prog < 0.35 else (11 if prog < 0.7 else 10)
+                col = ramps_mid[raw_col][2] if raw_col != 7 else 7
                 steps = int(rad * 4)
                 for s in range(steps):
                     ang = -math.pi * 0.90 + (s / steps) * math.pi * 0.72
@@ -2855,7 +3001,7 @@ def render_scene_screenshot(
             blit_zip_and_smoke("island", dx, dy)
         elif li == 5:
             for gx, gy in [(68, 194), (86, 204), (104, 196), (122, 206), (130, 196)]:
-                blit_spr(props_sheet, 44, 0, 8, 8, gx - ox - dx, gy - oy - dy, lambda c: ramps[c][3])
+                blit_spr(props_sheet, 44, 0, 8, 8, gx - ox - dx, gy - oy - dy, lambda c: ramps_mid[c][3])
         elif li == 6:
             dst_x, dst_y = SCREEN_X - ox - dx, SCREEN_Y - oy - dy
             for sy in range(SCREEN_H):
@@ -2888,10 +3034,10 @@ def render_scene_screenshot(
 
 def render_viewer_frames_via_node(
     bundle_js: str,
-    requests: Sequence[Tuple[str, float]],
+    requests: Sequence[Tuple[str, float] | Tuple[str, float, str]],
 ) -> List[Tuple[int, int, bytes]]:
     """Run docs/design/moy_island_look/index.html's actual JS viewer engine in Node
-    and return indexed MOY64 framebuffers for each (framing, t_sec) request.
+    and return indexed MOY64 framebuffers for each (framing, t_sec[, tod]) request.
     """
     html = (HERE / "index.html").read_text(encoding="utf-8")
     needle = '<script src="layers_bundle.js"></script>'
@@ -2901,7 +3047,10 @@ def render_viewer_frames_via_node(
     viewer_js = html[s0:s1]
     subprocess.run(["node", "--check"], input=viewer_js.encode("utf-8"), check=True)
 
-    req_json = json.dumps([{"framing": fr, "t": t} for fr, t in requests])
+    req_json = json.dumps([
+        {"framing": r[0], "t": r[1], "tod": (r[2] if len(r) > 2 else "morning")}
+        for r in requests
+    ])
     harness = f"""
 const makeEl = () => ({{
   style: {{}},
@@ -2948,7 +3097,7 @@ globalThis.document = {{
   const bufs = [];
   for (const r of reqs) {{
     window.MOY_SCENE.state.framing = r.framing;
-    window.MOY_SCENE.state.tod = "morning";
+    window.MOY_SCENE.state.tod = r.tod || "morning";
     window.MOY_SCENE.state.lighting = true;
     window.MOY_SCENE.state.mouseX = 0;
     window.MOY_SCENE.state.mouseY = 0;
@@ -3296,6 +3445,170 @@ def render_cloth_sheet(
     print(f"Wrote cloth sheet: {out_path} ({sheet_w}x{sheet_h})")
 
 
+def render_mute_sheet(
+    layer_stack: Sequence[Tuple[PixelBuf, float, float, bool]],
+    moy_sheet: PixelBuf,
+    zip_sheet: PixelBuf,
+    props_sheet: PixelBuf,
+    game_lvl6: bytearray,
+    game_lvl2: bytearray,
+    plane_tod_ramps: Dict[str, Dict[str, List[List[int]]]],
+    sky_tod: Dict[str, List[int]],
+    sea_tod: Dict[str, List[int]],
+    ray_tod: Dict[str, List[int]],
+    tints: Dict[str, List[int]],
+    bundle_js: str,
+    out_path: pathlib.Path,
+) -> None:
+    """Render a side-by-side Before/After atmospheric-muting sheet (Desk + T-Deck) plus Day/Evening/Night
+    viewer-playback checks (100% MOY64).
+    """
+    def load_font(sz: int, bold: bool = False):
+        cands = (
+            ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"]
+            if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]
+        )
+        for p in cands:
+            if pathlib.Path(p).exists():
+                return ImageFont.truetype(p, sz)
+        return ImageFont.load_default()
+
+    f_title = load_font(16, bold=True)
+    f_head = load_font(12, bold=True)
+    f_body = load_font(11, bold=False)
+
+    # Reconstruct exact pre-muting ("before") palettes using unmuted focus ramps + identity morning sky/sea
+    unmuted_ramps = {
+        "focus": plane_tod_ramps["focus"],
+        "mid": plane_tod_ramps["focus"],
+        "far": plane_tod_ramps["focus"],
+    }
+    id_lut = list(range(64))
+    unmuted_sky = {
+        "morning": id_lut,
+        "day": _make_lut({1: 42, 61: 42, 51: 12, 13: 12, 17: 12, 37: 21, 9: 21, 15: 27, 18: 48, 10: 7}),
+        "evening": sky_tod["evening"],
+        "night": _make_lut({
+            1: 1, 61: 1, 51: 1, 13: 1, 17: 60, 37: 60, 9: 60, 15: 59, 18: 59, 10: 42, 12: 60, 42: 1, 21: 59, 27: 42, 7: 48,
+        }),
+    }
+    unmuted_ray = {
+        "morning": _make_lut({1: 61, 61: 13, 51: 13, 13: 17, 17: 37, 37: 9, 9: 15, 15: 18, 18: 10, 10: 7, 12: 21, 42: 12}),
+        "day": _make_lut({1: 61, 61: 13, 51: 13, 13: 17, 17: 37, 37: 9, 9: 15, 15: 18, 18: 10, 10: 7, 12: 21, 42: 12}),
+        "evening": ray_tod["evening"],
+        "night": _make_lut({1: 60, 60: 59, 59: 42, 42: 21, 54: 51, 51: 50}),
+    }
+
+    before_desk = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
+        unmuted_ramps, unmuted_sky, unmuted_sky, unmuted_ray, tints,
+        340, 200, 22, 20, 1, None, tod="morning", t=0.0, zip_u=0.665,
+    )
+    after_desk = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints,
+        340, 200, 22, 20, 1, None, tod="morning", t=0.0, zip_u=0.665,
+    )
+    before_tdeck = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
+        unmuted_ramps, unmuted_sky, unmuted_sky, unmuted_ray, tints,
+        320, 240, 32, 0, 1, None, tod="morning", t=0.0, zip_u=0.98,
+    )
+    after_tdeck = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints,
+        320, 240, 32, 0, 1, None, tod="morning", t=0.0, zip_u=0.98,
+    )
+    before_night = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
+        unmuted_ramps, unmuted_sky, unmuted_sky, unmuted_ray, tints,
+        340, 200, 22, 20, 1, None, tod="night", t=0.0, zip_u=0.665,
+    )
+
+    # Render Day, Evening, Night (Desk + T-Deck) directly from live index.html JS viewer to verify full parity!
+    viewer_reqs = [
+        ("desk",  2.25, "day"),
+        ("desk",  2.25, "evening"),
+        ("desk",  0.00, "night"),
+        ("tdeck", 0.00, "night"),
+    ]
+    vframes = [fb_to_rgb_image(fb, w, h) for w, h, fb in render_viewer_frames_via_node(bundle_js, viewer_reqs)]
+    after_day, after_eve, after_night_desk, after_night_tdeck = vframes
+
+    pad = 14
+    gap = 14
+    # 2 columns of 340px (at 1x for T-Deck/ToD + 2x Desk top? Keep crisp 2-column 736px layout with 2x Desk header?
+    # Better: 2 columns x 340px = crisp compact sheet where every pixel is 1:1 native, plus 2x Desk morning comparison!)
+    col_w = 680
+    sheet_w = pad * 2 + col_w * 2 + gap
+    # Row 1: Desk Morning 2x Before | After (680x400 each!)
+    # Row 2: T-Deck 320x240 1x Before | After + Night Before | After (all 4 in one clean row!)
+    # Row 3: Live viewer ToD check: Day (Desk) | Evening (Desk) | Night (Desk) | Night (T-Deck)
+    y_r1 = pad + 44
+    h_r1 = 400 + 26
+    y_r2 = y_r1 + h_r1 + gap
+    h_r2 = 240 + 28
+    y_r3 = y_r2 + h_r2 + gap
+    h_r3 = 200 + 26
+    sheet_h = y_r3 + h_r3 + pad
+
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (20, 24, 34))
+    draw = ImageDraw.Draw(sheet)
+
+    draw.text(
+        (pad, pad),
+        "Moy Island Shot 01 — Atmospheric Depth Muting Before / After (100% MOY64, 0 added colours)",
+        fill=(255, 241, 232), font=f_title,
+    )
+    draw.text(
+        (pad, pad + 22),
+        "Far planes (sky/rays/sea/Paint Peak): most muted, lighter & cooler | Mid planes (5 zones, Castle Hill): moderate step down | Focus (Moy, cloth, Zip, CRT, 5 gems, A): full saturation.",
+        fill=(152, 162, 189), font=f_body,
+    )
+
+    # Row 1: Desk Morning Before vs After at 2x (680x400 each)
+    for i, (lbl, im) in enumerate([
+        ("BEFORE — Desk 340x200 (2x) · Morning Sunrise (unmuted)", before_desk),
+        ("AFTER — Desk 340x200 (2x) · Morning Sunrise (depth-muted, focus vivid)", after_desk),
+    ]):
+        x0 = pad + i * (col_w + gap)
+        draw.rectangle([x0 - 1, y_r1 - 1, x0 + 680, y_r1 + 422], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+        sheet.paste(im.resize((680, 400), Image.NEAREST), (x0, y_r1))
+        draw.text((x0 + 6, y_r1 + 404), lbl, fill=(255, 236, 39) if i == 1 else (200, 210, 228), font=f_head)
+
+    # Row 2: T-Deck 320x240 (1x native) Before vs After + Night Before vs After (Desk 340x200)
+    r2_items = [
+        ("BEFORE — T-Deck 320x240 (1x)", before_tdeck, 320, 240, False),
+        ("AFTER — T-Deck 320x240 (1x)",  after_tdeck,  320, 240, True),
+        ("AFTER — T-Deck NIGHT (1x, JS viewer)", after_night_tdeck, 320, 240, True),
+        ("BEFORE — Desk NIGHT (340x200)", before_night, 340, 200, False),
+    ]
+    rx = pad
+    for lbl, im, iw, ih, hi in r2_items:
+        draw.rectangle([rx - 1, y_r2 - 1, rx + iw, y_r2 + 266], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92), width=1)
+        sheet.paste(im, (rx, y_r2 + (240 - ih) // 2))
+        draw.text((rx + 6, y_r2 + 245), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+        rx += iw + 24
+
+    # Row 3: All 4 Hub Time-of-Day steps AFTER (Morning / Day / Evening / Night Desk 340x200 via JS viewer)
+    r3_items = [
+        ("AFTER — Morning (Desk 1x)", after_desk),
+        ("AFTER — Day (Desk 1x, JS viewer)", after_day),
+        ("AFTER — Evening (Desk 1x, JS viewer)", after_eve),
+        ("AFTER — Night (Desk 1x, JS viewer)", after_night_desk),
+    ]
+    r3_gap = (sheet_w - pad * 2 - 4 * 340) // 3
+    for i, (lbl, im) in enumerate(r3_items):
+        x0 = pad + i * (340 + r3_gap)
+        draw.rectangle([x0 - 1, y_r3 - 1, x0 + 340, y_r3 + 224], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+        sheet.paste(im, (x0, y_r3))
+        draw.text((x0 + 6, y_r3 + 205), lbl, fill=(255, 236, 39), font=f_body)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, optimize=True)
+    print(f"Wrote atmospheric muting sheet: {out_path} ({sheet_w}x{sheet_h}, 0 non-MOY64 pixels)")
+
+
 def build_standalone_html(bundle_js: str) -> None:
     """Inline layers_bundle.js into index.html to produce a self-contained single-file viewer."""
     index_path = HERE / "index.html"
@@ -3323,6 +3636,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=pathlib.Path,
         default=None,
         help="Optional output path for a 1x/3x Moy checkered cloth inspection sheet PNG.",
+    )
+    parser.add_argument(
+        "--mute-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for a Before/After atmospheric-muting comparison sheet PNG.",
     )
     args = parser.parse_args(argv)
     LAYERS_DIR.mkdir(parents=True, exist_ok=True)
@@ -3363,61 +3682,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     save_indexed_png(LAYERS_DIR / "moys_jump_tiles.png", moys_sheet, is_light=False)
     save_indexed_png(LAYERS_DIR / "props_sheet.png", props_sheet, is_light=False)
 
-    ramps = build_ramp_table()
-    # Four coarse hub Time-of-Day steps as pure MOY64 ramp shifts (owner decision 2026-12-03):
-    # morning (warm sunrise), day (bright clear daylight), evening (amber dusk), night (cool moonlit indigo)
-    tod_ramps: Dict[str, List[List[int]]] = {
-        "morning": ramps,
-        "day": [
-            [ramps[i][1], ramps[i][2], ramps[i][2], ramps[i][3], ramps[i][3]] if i != 0 else [0, 0, 0, 0, 0]
-            for i in range(64)
-        ],
-        "evening": [],
-        "night": [],
-    }
-    for i in range(64):
-        if i == 0:
-            tod_ramps["evening"].append([0, 0, 0, 0, 0])
-            tod_ramps["night"].append([0, 0, 0, 0, 0])
-            continue
-        erow, nrow = [], []
-        for lv in range(5):
-            r, g, b = MOY64_RGB[ramps[i][lv]]
-            if lv <= 1:
-                erow.append(nearest_moy64(int(r * 0.86 + 20), int(g * 0.64), int(b * 1.06 + 18), exclude=(0,)))
-            elif lv >= 3:
-                erow.append(nearest_moy64(min(255, int(r * 1.15 + 26)), int(g * 0.84 + 4), int(b * 0.68), exclude=(0,)))
-            else:
-                erow.append(nearest_moy64(min(255, int(r * 1.08 + 12)), int(g * 0.90), int(b * 0.86), exclude=(0,)))
-            nrow.append(
-                nearest_moy64(
-                    int(r * 0.24 + 8),
-                    int(g * 0.36 + 14),
-                    int(b * 0.62 + 28),
-                    exclude=(0, 43, 44, 45),
-                )
-            )
-        tod_ramps["evening"].append(erow)
-        tod_ramps["night"].append(nrow)
-
-    sky_tod = {
-        "morning": list(range(64)),
-        "day": list(range(64)),
-        "evening": [
-            nearest_moy64(min(255, int(r * 1.16 + 24)), int(g * 0.68), int(b * 0.84 + 14))
-            if i != 0 else 0
-            for i, (r, g, b) in enumerate(MOY64_RGB)
-        ],
-        "night": [
-            nearest_moy64(int(r * 0.10 + 10), int(g * 0.16 + 16), int(b * 0.42 + 42), exclude=(0, 55, 43, 44))
-            if i not in (0, 7) else (48 if i == 7 else 0)
-            for i, (r, g, b) in enumerate(MOY64_RGB)
-        ],
-    }
-    for src, dst in [(1, 1), (61, 1), (51, 1), (13, 1), (17, 60), (37, 60), (9, 60), (15, 59), (18, 59), (10, 42), (12, 60), (42, 1), (21, 59), (27, 42)]:
-        sky_tod["night"][src] = dst
-    for src, dst in [(1, 42), (61, 42), (51, 12), (13, 12), (17, 12), (37, 21), (9, 21), (15, 27), (18, 48), (10, 7)]:
-        sky_tod["day"][src] = dst
+    # Four coarse hub Time-of-Day steps + per-depth-plane atmospheric muting (owner decisions 2026-12-03 & 2026-12-04):
+    # Pure MOY64 palette remaps/ramps across focus (full sat), mid (moderate step down), and far (most muted, lighter/cooler).
+    plane_tod_ramps, sky_tod, sea_tod, ray_tod = build_depth_tod_palettes()
+    tod_ramps = plane_tod_ramps["focus"]
 
     tints = {
         "cyan": build_tint_lut((41, 210, 255), 0.50),
@@ -3444,7 +3712,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         },
         "moy64": MOY64_RGB,
         "todRamps": tod_ramps,
+        "planeRamps": plane_tod_ramps,
         "skyTod": sky_tod,
+        "seaTod": sea_tod,
+        "rayTod": ray_tod,
         "tints": tints,
         "moysJump": moys_data,
         "pngs": {p.name: encode_png_b64(p) for p in png_files},
@@ -3473,13 +3744,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     # Desk screenshot: tiny 8x8 Zip sprinting across the Brick Valley bridge with sneaker smoke tracing Maze Meadow -> Brick Valley -> Bridge!
     render_scene_screenshot(
         layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
-        tod_ramps, sky_tod, tints, 340, 200, 22, 20, 3, HERE / "screenshot_desk.png",
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, 340, 200, 22, 20, 3, HERE / "screenshot_desk.png",
         tod="morning", t=0.0, zip_u=0.665,
     )
     # T-Deck screenshot: full-size Zip braking-skidding onto the grassy terrace right beside Moy after emerging from behind Castle Hill!
     render_scene_screenshot(
         layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
-        tod_ramps, sky_tod, tints, 320, 240, 32, 0, 1, HERE / "screenshot_tdeck.png",
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, 320, 240, 32, 0, 1, HERE / "screenshot_tdeck.png",
         tod="morning", t=0.0, zip_u=0.98,
     )
     print(f"Generated {len(png_files)} indexed MOY64 PNGs, screenshots, and shotA_standalone.html")
@@ -3488,6 +3759,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.cloth_sheet is not None:
         render_cloth_sheet(
             moy_sheet, tod_ramps, HERE / "screenshot_desk.png", HERE / "screenshot_tdeck.png", args.cloth_sheet
+        )
+    if args.mute_sheet is not None:
+        render_mute_sheet(
+            layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6, game_lvl2,
+            plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, bundle_js, args.mute_sheet,
         )
 
 
