@@ -327,7 +327,7 @@ why = "No compiled carts run here (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_elf"
-why = "No native programs run here (the XIAO's reason)."
+why = "No native programs run here yet: the loader builds for the C3, and its flash and a module's internal RAM are measured on #81; taking it needs a larger factory slot."
 
 [[native.shared.take]]
 module = "moy_kernel"
