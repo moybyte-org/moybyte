@@ -60,23 +60,42 @@ from widgets import rect_in as _in   # one hit-test
 from ticks import _ticks_ms, _ticks_diff, _dots
 
 
-# The site's install page's build for a channel: its card's picker names an
-# update image `<variant>_update` (site/build.py's `pick`).
+# Where a cable install is done: the website's installer (moy_ota.SITE, named
+# again here because this screen also runs in a browser, where moy_ota is
+# not), the beta's on the dev site beside it (site/build.py's CHANNELS). Both
+# sites bake every variant, and a card's picker names a build `<variant>` for
+# the install and `<variant>_update` for the update image (site/build.py's
+# `pick`), which site/flash.js picks from the address's `board` and `build`.
+# The recovery floor's `update` word names the same sites
+# (native/moy_kernel/moy_recovery_floor.c, K_INSTALL).
+SITE = "https://os.moybyte.com/"
 _VARIANTS = {"stable": "stable", "unstable": "beta"}
 
 
-def install_page(site, board, channel):
-    """The address of `site`'s install page with `board`'s update image of
-    `channel` already picked (site/flash.js reads `board` and `build`)."""
-    return "%s?board=%s&build=%s_update#flash" % (
-        site, board, _VARIANTS.get(channel, "stable"))
+def install_site(site, channel):
+    """`site`, or its dev site for the beta."""
+    return site.rstrip("/") + "/dev/" if channel == "unstable" else site
+
+
+def install_page(site, board, channel, fresh=False):
+    """The address of `site`'s install page for `channel` with `board`'s
+    image already picked: its update image, or the whole install where the
+    store starts fresh (another partition table, moy_ota.CABLE_FRESH)."""
+    return "%s?board=%s&build=%s%s#flash" % (
+        install_site(site, channel), board, _VARIANTS.get(channel, "stable"),
+        "" if fresh else "_update")
+
+
+def install_address(channel):
+    """The installer's address as a person types it on a computer."""
+    return install_site(SITE, channel).split("//")[-1].rstrip("/")
 
 
 def cable_site(u):
-    """The site an updater sends its board's next image from, by cable
-    (moy_ota's `cable`), or None where it updates over the air."""
-    cable = getattr(u, "cable", None) if u is not None else None
-    return cable() if cable is not None else None
+    """The site a board with no OTA slot gets every next image from, by
+    cable (moy_ota's `site`), or None where it updates over the air."""
+    site = getattr(u, "site", None) if u is not None else None
+    return site() if site is not None else None
 
 
 class UpdateUI:
@@ -477,27 +496,33 @@ class UpdateUI:
                     self._upd_phase = "error"
                     self._upd_msg = "reset failed"
 
-    def open_install_page(self):
-        """The site's install page with this board's update image of the
-        channel picked, opened in the browser around the console (its
-        `page`); where there is none the screen's lines name the site."""
-        u = self.ws.updater
-        site = cable_site(u)
-        page = getattr(self.ws, "page", None)
-        if not site or page is None:
-            return
+    def _channel(self):
         m = self._online_manifest or {}
-        ch = m.get("channel") or self.ws.toggles.ota_channel()
-        board = m.get("board") or u.board()
-        page.open_link(install_page(site, board, ch))
+        return m.get("channel") or self.ws.toggles.ota_channel()
+
+    def open_install_page(self):
+        """The site's install page with this board's image of the channel
+        picked, opened in the browser around the console (its `page`);
+        where there is none the screen names the address instead."""
+        u = self.ws.updater
+        page = getattr(self.ws, "page", None)
+        if u is None or page is None:
+            return
+        board = (self._online_manifest or {}).get("board") or u.board()
+        page.open_link(install_page(cable_site(u) or SITE, board, self._channel(),
+                                    getattr(u, "cable", None) == "fresh"))
+
+    def _install_word(self, otherwise=""):
+        """A's word where an image goes on by cable: the install page where a
+        browser is around to open it, else `otherwise`."""
+        return INSTALL_PAGE if getattr(self.ws, "page", None) is not None else otherwise
 
     def _cable_lines(self, say):
         """What a board with no OTA slot is told after every check: its
         next image goes on by cable, from the site's install page."""
-        site = cable_site(self.ws.updater) or ""
         say("This board updates by")
         say("cable, from the install")
-        say("page at %s." % site.split("//")[-1].rstrip("/"))
+        say("page at %s." % install_address(self._channel()))
 
     def _leave_every_surface(self):
         """A reboot is an exit path too (#154): every surface's edit is written
@@ -537,7 +562,7 @@ class UpdateUI:
             say("running %s" % vlabel)
             if cable_site(u):
                 self._cable_lines(say)
-                go = INSTALL_PAGE
+                go = self._install_word()
             leave = "Back"
         elif phase == "handed":
             # The browser asked a console WITH GLASS to update. It gave the
@@ -555,17 +580,6 @@ class UpdateUI:
             if cable_site(u):
                 self._cable_lines(say)
             leave = "Back"
-        elif phase == "cable" and self._online_manifest:
-            m = self._online_manifest
-            label = str(m.get("label") or ("v%d" % int(m.get("version", 0) or 0)))
-            run_ch = u.channel() if u is not None else "stable"
-            tgt_ch = m.get("channel") or self.ws.toggles.ota_channel()
-            say("SWITCH TO %s" % ("BETA" if tgt_ch == "unstable" else "STABLE")
-                if tgt_ch != run_ch else "UPDATE AVAILABLE")
-            say("%s ->" % vlabel[:20])
-            say(label[:22])
-            self._cable_lines(say)
-            go, leave = INSTALL_PAGE, "Back"
         elif phase == "confirm_online" and self._online_manifest:
             m = self._online_manifest
             newv = int(m.get("version", 0) or 0)
@@ -593,9 +607,9 @@ class UpdateUI:
             say(CABLE)
             say(str(m.get("label") or ("v%s" % m.get("version"))))
             say(CABLE_WORDS[fresh])
-            say(install_page(m.get("channel")))
+            say(install_address(m.get("channel")))
             say(STORE_WORDS[fresh])
-            go, leave = "Close", "Back"
+            go, leave = self._install_word("Close"), "Back"
         elif phase == "downloading":
             done = u.dl_done if u is not None else 0
             total = u.dl_total if (u is not None and u.dl_total) else 0
@@ -727,16 +741,6 @@ class UpdateUI:
             _bar_mini_btn("X", lay.set_back, th["danger"], cv, lay.tap_box(lay.set_back, 18, 14))
 
 
-# Where a cable install is done: the website's installer, the beta's on the
-# dev site (the `release` skill). The recovery floor's `update` word names
-# the same pages (native/moy_kernel/moy_recovery_floor.c, K_INSTALL).
-INSTALL_PAGES = {"stable": "os.moybyte.com", "unstable": "os.moybyte.com/dev"}
-
-
-def install_page(channel):
-    return INSTALL_PAGES.get(channel) or INSTALL_PAGES["stable"]
-
-
 # The `cable` phase's words, by whether the store starts fresh: the image
 # needs another partition table, or the board has no OTA slot.
 CABLE_WORDS = {
@@ -763,6 +767,7 @@ class _Damage:
 
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
 CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
+INSTALL_PAGE = "Install page"   # A's verb where a browser opens the install page
 
 
 s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
@@ -770,7 +775,7 @@ s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
              cable=False, c_label="", c_words="", c_page="", c_store="")
 
 
-# B leaves these; A leaves the last eight too
+# B leaves these; A leaves the last eight too (but where it opens the install page)
 _LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
               "cable")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
@@ -808,8 +813,11 @@ def go():
         u._start_download()
     elif ph == "c6_confirm":
         u._start_c6_download()
-    elif ph in ("cable", "nopublish") and cable_site(u.ws.updater):
-        u.open_install_page()
+    elif ph == "cable" or (ph == "nopublish" and cable_site(u.ws.updater)):
+        if u._install_word():
+            u.open_install_page()
+        else:
+            u._exit_update()
     elif ph in _LEAVE_ANY:
         u._exit_update()
 
@@ -840,7 +848,7 @@ def cable_body():
         ui.info("Address", "{c_page}")
     ui.label("{c_store}", face="ui", wrap="word", lines=2)
     with ui.foot():
-        ui.button("go", label="Close")
+        ui.button("go", label="{go_word}")
 
 
 def page():

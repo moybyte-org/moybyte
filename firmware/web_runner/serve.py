@@ -364,8 +364,10 @@ else:
         def __init__(self, cable=False):
             self.boot_verdict = None
             self._cable = cable
+            # the C3's verdict on every image: no slot, the store kept
+            self.cable = "keep" if cable else None
 
-        def cable(self):
+        def site(self):
             return "https://os.moybyte.com/" if self._cable else None
 
         def version(self):
@@ -423,7 +425,7 @@ else:
                 return True, "the console took this onto its own screen"
             if self.state in ("downloading", "installing", "reboot"):
                 return False, "busy: " + self.state
-            if action == "install" and self.ota.cable():
+            if action == "install" and self.ota.site():
                 return False, "this board updates by cable"
             self._want = "install" if action == "install" else "check"
             return True, "queued"
@@ -436,7 +438,7 @@ else:
                 self.state = "glass"
                 return
             if want == "check":
-                self.state = "offer"
+                self.state = "cable" if self.ota.cable else "offer"
                 return
             if want == "install":
                 self.state = "downloading"
@@ -456,7 +458,7 @@ else:
             if advance:
                 self._advance()
             offer = progress = None
-            if self.state in ("offer", "downloading", "installing"):
+            if self.state in ("offer", "cable", "downloading", "installing"):
                 offer = {"version": 6, "label": "0.9", "channel": "stable",
                          "size": self.DL_TOTAL}
             if self.state == "downloading":
@@ -467,7 +469,8 @@ else:
                             "total": self.DL_TOTAL}
             return moy_webhost.update_status(
                 self.ota, self.state, self.screen, error=self.error,
-                offer=offer, progress=progress)
+                offer=offer, progress=progress,
+                cable=self.ota.cable if self.state == "cable" else None)
 
     update = (TwinUpdate(update_mode == "glass", cable=update_mode == "cable")
               if update_mode else None)

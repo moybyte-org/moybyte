@@ -394,19 +394,6 @@ def test_the_publisher_signs_when_the_key_is_present(tmp_path, monkeypatch):
     assert on_disk["sig"] == sig
 
 
-def test_a_cable_manifest_is_signed_and_the_kernel_takes_it():
-    """A one-slot board's manifest names no payload (no url, size 0, no
-    sha256); its board, channel and version are signed all the same, and
-    the kernel's judge takes it for that board and refuses an edit."""
-    publish = _load_publish()
-    m = publish.cable_manifest("c3_zero", 1764000000, "unstable", "beta 2026-11-28 10:25")
-    m["sig"] = sign_with_test_key(m)
-    assert nb().ota_judge(json.dumps(m), "c3_zero", True, TEST_KEYS) is None
-    assert nb().ota_judge(json.dumps(dict(m, version=m["version"] + 1)), "c3_zero",
-                          True, TEST_KEYS) == "bad signature"
-    assert nb().ota_judge(json.dumps(m), "xiao_zero", True, TEST_KEYS) == "wrong board"
-
-
 # -- one board must never install another's app image ------------------------
 
 def test_a_manifest_for_another_board_is_refused_by_name(device):

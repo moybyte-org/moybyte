@@ -20,10 +20,11 @@
 #  * ONE APP SLOT (owner, 2026-11-17: the C3 keeps the browser console and
 #    has no OTA). This board is the Zero "without OTA" that the XIAO's
 #    `[image]` names as a way out: a factory slot, no otadata, and
-#    `moy_ota.OtaUpdater.available()` False, its `cable()` the site whose
+#    `moy_ota.OtaUpdater.available()` False, its `site()` the site whose
 #    install page has the update image. A new image goes on by cable, and
-#    the update screen checks the channel's cable manifest and says so
-#    (README.md); its browser console comes from a mirror (`[web]`).
+#    the update screen checks the channel's manifest, which the kernel
+#    judges a cable install, and says so (README.md); its browser console
+#    comes from a mirror (`[web]`).
 #  * SINGLE CORE, RISC-V. Every task the native tier starts is on core 0
 #    (native/moy_kernel/moy_tasks.h).
 

@@ -541,9 +541,11 @@ class ZeroUpdate:
     once before the download and again before the flash -- so the board has to
     be able to stop in between, or the second confirm would gate nothing.
 
-    A board with one app slot (the C3, `cable`) checks as every board does,
-    against its channel's manifest, and stops at `offer`: its next image
-    goes on by cable, from the install page its status names.
+    An offer that installs by cable (the kernel's verdict, `ota.cable`: the
+    C3's one app slot, or another partition table) stops at `cable`, and a
+    board with no OTA slot (`ota.site()`) refuses a download or an install
+    whatever is asked: its next image goes on by cable, from the install
+    page its status names (`site`).
     """
 
     def __init__(self, updater):
@@ -596,9 +598,9 @@ class ZeroUpdate:
             return True, "cancelled"
         if self.state in ("checking", "downloading", "installing", "reboot"):
             return False, "busy: " + self.state
-        if action in ("download", "install") and self._cable():
+        if action in ("download", "install") and self._site():
             # One app slot (the C3): its next image goes on by cable, from
-            # the install page the status names (`cable`).
+            # the install page the status names (`site`).
             return False, "this board updates by cable"
         if action == "install":
             if self.state != "ready":
@@ -615,9 +617,9 @@ class ZeroUpdate:
         self.state = "checking"
         return True, "queued"
 
-    def _cable(self):
-        cable = getattr(self.ota, "cable", None)
-        return cable() if cable is not None else None
+    def _site(self):
+        site = getattr(self.ota, "site", None)
+        return site() if site is not None else None
 
     def boot_check(self):
         """Read the previous install's verdict and say it out loud. Runs once,
@@ -724,13 +726,9 @@ class ZeroUpdate:
                   % (m.get("label", "?"), cable))
             return False
         self.state = "offer"
-        if self._cable():
-            print("ZERO ota: %s available (%s, by cable)"
-                  % (m.get("label", "?"), m.get("channel", "?")))
-        else:
-            print("ZERO ota: %s available (%s, %d bytes)"
-                  % (m.get("label", "?"), m.get("channel", "?"),
-                     int(m.get("size", 0) or 0)))
+        print("ZERO ota: %s available (%s, %d bytes)"
+              % (m.get("label", "?"), m.get("channel", "?"),
+                 int(m.get("size", 0) or 0)))
         return True
 
     def _begin_download(self):

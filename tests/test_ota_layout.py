@@ -78,9 +78,9 @@ def test_the_build_stamps_the_table_it_built():
 
 def test_the_floor_and_the_screen_name_one_installer():
     """The recovery floor's `update` word prints the page the update screen
-    names (update_ui.INSTALL_PAGES)."""
+    names (update_ui.install_address)."""
     sys.path.insert(0, str(ROOT / "runtime"))
     import update_ui
     floor = (ROOT / "native" / "moy_kernel" / "moy_recovery_floor.c").read_text()
-    assert '#define K_INSTALL "%s"' % update_ui.INSTALL_PAGES["stable"] in floor
-    assert '#define K_INSTALL_BETA "%s"' % update_ui.INSTALL_PAGES["unstable"] in floor
+    assert '#define K_INSTALL "%s"' % update_ui.install_address("stable") in floor
+    assert '#define K_INSTALL_BETA "%s"' % update_ui.install_address("unstable") in floor

@@ -183,7 +183,7 @@ static void k_state(const k_floor_t *k) {
 // present and required only of the baked channel. The network is the one the
 // WiFi driver keeps (moy_wifi_connect_kept). An image that installs by cable
 // (moy_ota.h's MOY_OTA_CABLE, MOY_OTA_FRESH) is named with the page that
-// installs it (runtime/system/update_ui.py's INSTALL_PAGES) and never written.
+// installs it (runtime/system/update_ui.py's install_address) and never written.
 #define K_UPDATE_WAIT_MS 20000
 #define K_RELEASES "https://os.moybyte.com/releases/"
 #define K_INSTALL "os.moybyte.com"

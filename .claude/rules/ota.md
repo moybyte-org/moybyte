@@ -57,9 +57,10 @@ paths:
     without the field, or a board that cannot read its table, compares
     nothing. The offer is then a notice, never a download: the update screen's
     `cable` phase on a console and, through the `/update` document's
-    `cable`, on a Zero's page, naming the installer
-    (`update_ui.INSTALL_PAGES`); the floor's `update` word prints the same
-    and installs nothing.
+    `cable`, on a Zero's page, naming the installer (`update_ui.install_address`,
+    and in a browser a link to the install page with the board's image
+    picked, `update_ui.install_page`); the floor's `update` word prints the
+    same address and installs nothing.
   - **The OTA payload is the APP-PARTITION image, never the merged one.**
     `…_app.bin` is the payload; `…​.bin` is bootloader+table+app for a cable flash.
     The merged one is refused at close: it does not verify as an app image.

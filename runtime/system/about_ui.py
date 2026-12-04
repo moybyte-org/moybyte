@@ -56,9 +56,9 @@ def version_words(updater, channel):
 def update_words(updater, offered):
     """About's Updates row: the version a check found ready (`offered`),
     else up to date; on a board whose next image goes on by cable (one app
-    slot, moy_ota's `cable`) it says so, either way."""
-    cable = getattr(updater, "cable", None)
-    if cable is not None and cable():
+    slot, moy_ota's `site`) it says so, either way."""
+    site = getattr(updater, "site", None)
+    if site is not None and site():
         return ("%s is out, by cable" % offered) if offered else "Updates by cable"
     return ("%s is ready" % offered) if offered else "Up to date"
 
