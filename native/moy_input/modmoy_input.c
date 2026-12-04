@@ -1967,6 +1967,19 @@ static mp_obj_t ble_set_player(mp_obj_t self_in, mp_obj_t slot) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_set_player_obj, ble_set_player);
 
+// pad() -> whether a ready link is a pad (moy_hid_is_pad).
+static mp_obj_t ble_pad(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_hid_is_pad(ble_of(self_in)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ble_pad_obj, ble_pad);
+
+// pads() -> the pads linked: bit k pad source k ("blepad", "blepad2"), bit 2
+// a pad read into "ble" (moy_hid_pads).
+static mp_obj_t ble_pads(mp_obj_t self_in) {
+    return mp_obj_new_int_from_uint(moy_hid_pads(ble_of(self_in)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ble_pads_obj, ble_pads);
+
 // apply_mouse(pointer) -> True while a mouse is connected: its frame on the
 // "ble" source (moy_hid_pointer). Before begin_frame, like poll().
 static mp_obj_t ble_apply_mouse(mp_obj_t self_in, mp_obj_t ptr) {
@@ -2018,6 +2031,8 @@ static const mp_rom_map_elem_t ble_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_forget_device), MP_ROM_PTR(&ble_forget_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_scan), MP_ROM_PTR(&ble_scan_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_player), MP_ROM_PTR(&ble_set_player_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pad), MP_ROM_PTR(&ble_pad_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pads), MP_ROM_PTR(&ble_pads_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_game_mode), MP_ROM_PTR(&ble_set_game_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_fast_status), MP_ROM_PTR(&ble_fast_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_trace), MP_ROM_PTR(&ble_trace_obj) },
@@ -2204,7 +2219,9 @@ moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
 uint32_t moy_usb_hidin_mice(void);
 void moy_usb_hidin_taken(void);
+moy_hidin_t *moy_usb_pad(int k, uint32_t *src);
 #pragma weak moy_usb_hidin
+#pragma weak moy_usb_pad
 #pragma weak moy_usb_hidin_source
 #pragma weak moy_usb_hidin_mice
 #pragma weak moy_usb_hidin_taken
@@ -2288,6 +2305,11 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
         moy_hidin_frame(usb, t, src);
         moy_hidin_pointer(usb, moy_usb_hidin_mice() > 0, t, src, p, now);
         moy_usb_hidin_taken();
+        // and its pads, each its own source (moy_usb.h's A PAD)
+        moy_hidin_t *pad;
+        for (int k = 0; (pad = moy_usb_pad(k, &src)) != NULL; k++) {
+            moy_hidin_frame(pad, t, src);
+        }
     }
     if (o[LOOP_TOUCH] != MP_OBJ_NULL) {
         moy_touch_pt_t pt;

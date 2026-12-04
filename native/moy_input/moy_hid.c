@@ -222,8 +222,9 @@ uint16_t moy_hid_usage(int32_t ev) {
 
 enum {
     B_LEFT = 1u << 0, B_RIGHT = 1u << 1, B_UP = 1u << 2, B_DOWN = 1u << 3,
-    B_A = 1u << 4, B_B = 1u << 5, B_RUN = 1u << 6, B_STOP = 1u << 10,
-    B_START = 1u << 14, B_FULL = 1u << 15,
+    B_A = 1u << 4, B_B = 1u << 5, B_RUN = 1u << 6, B_HOME = 1u << 7, B_X = 1u << 8,
+    B_Y = 1u << 9, B_STOP = 1u << 10, B_SELECT = 1u << 13, B_START = 1u << 14,
+    B_FULL = 1u << 15,
 };
 
 // The GUI keys (left 0x08, right 0x80): Super, the console's system key.
@@ -293,10 +294,22 @@ static void copy_name(char *dst, const char *src) {
     snprintf(dst, MOY_HID_NAME, "%s", src && src[0] ? src : "BLE device");
 }
 
+// A link free: no connection, nothing out, no pad.
+static void free_link(moy_hid_link_t *l) {
+    memset(l, 0, sizeof(*l));
+    l->conn = -1;
+    l->write_pending = -1;
+    l->read_pending = -1;
+    l->pad = -1;
+}
+
 void moy_hid_init(moy_hid_t *h, const moy_hid_ops_t *ops, moy_input_t *table, uint32_t src) {
     memset(h, 0, sizeof(*h));
     MOY_DRV_LOCK_INIT(&h->lock);
     moy_hidin_init(&h->in);
+    for (int k = 0; k < MOY_HID_PADS; k++) {
+        moy_hidin_init(&h->pads[k]);
+    }
     h->ops = ops;
     h->table = table;
     h->src = src;
@@ -304,11 +317,11 @@ void moy_hid_init(moy_hid_t *h, const moy_hid_ops_t *ops, moy_input_t *table, ui
     h->npeers_max = MOY_HID_PEERS;
     h->enabled = true;
     for (int i = 0; i < MOY_HID_LINKS; i++) {
-        h->links[i].conn = -1;
-        h->links[i].write_pending = -1;
+        free_link(&h->links[i]);
     }
     h->pending_scan = -1;
     h->want_player = -1;
+    h->reader = -1;
     h->state = MOY_HID_OFF;
 }
 
@@ -434,8 +447,10 @@ static bool pair_peer(moy_hid_t *h, const moy_hid_addr_t *addr, const char *name
     return true;
 }
 
-// The link's reports let go of in `in` and the link freed; the last link
-// gone lets go of the source's level with it.
+static void pump_reads(moy_hid_t *h);
+
+// The link's reports let go of in `in`, its pad's source let go, and the
+// link freed; the last link gone lets go of the source's level with it.
 static void reset_link(moy_hid_t *h, moy_hid_link_t *l) {
     MOY_DRV_LOCK(&h->lock);
     uint8_t n = l->nreports;
@@ -449,12 +464,22 @@ static void reset_link(moy_hid_t *h, moy_hid_link_t *l) {
     if (mouse) {
         moy_hidin_mouse(&h->in, 0, 0, 0, 0, 0);
     }
-    memset(l, 0, sizeof(*l));
-    l->conn = -1;
-    l->write_pending = -1;
+    if (l->pad >= 0) {
+        moy_hidin_clear(&h->pads[l->pad], h->table, h->pad_src[l->pad]);
+    }
+    if (h->reader == l - h->links) {
+        h->reader = -1;
+    }
+    free_link(l);
     if (links_up(h) == 0) {
         moy_hidin_clear(&h->in, h->table, h->src);
     }
+}
+
+// One link gone: its read out (if any) no longer holds up another link's.
+static void drop_link(moy_hid_t *h, moy_hid_link_t *l) {
+    reset_link(h, l);
+    pump_reads(h);
 }
 
 static void reset_links(moy_hid_t *h) {
@@ -466,10 +491,17 @@ static void reset_links(moy_hid_t *h) {
     moy_hidin_clear(&h->in, h->table, h->src);
 }
 
+// The link's disconnect asked for (0 when it went out): it reads nothing
+// more while it goes.
+static int leave(moy_hid_t *h, moy_hid_link_t *l) {
+    l->leaving = true;
+    return h->ops->disconnect(h->ops->ctx, (uint16_t)l->conn);
+}
+
 static void disconnect_all(moy_hid_t *h) {
     for (int i = 0; i < h->nlinks_max; i++) {
         moy_hid_link_t *l = &h->links[i];
-        if (l->conn >= 0 && h->ops->disconnect(h->ops->ctx, (uint16_t)l->conn) != 0) {
+        if (l->conn >= 0 && leave(h, l) != 0) {
             reset_link(h, l);
         }
     }
@@ -572,10 +604,10 @@ static void disconnect_link(moy_hid_t *h, moy_hid_link_t *l, const char *why) {
     if (why) {
         set_error(h, why);
     }
-    if (l->conn >= 0 && h->ops->disconnect(h->ops->ctx, (uint16_t)l->conn) == 0) {
+    if (l->conn >= 0 && leave(h, l) == 0) {
         return;
     }
-    reset_link(h, l);
+    drop_link(h, l);
     if (!radio_busy(h)) {
         radio_next(h, false);
     }
@@ -661,6 +693,11 @@ void moy_hid_set_enabled(moy_hid_t *h, bool on) {
         h->has_cand = false;
         disconnect_all(h);
         moy_hidin_clear(&h->in, h->table, h->src);
+        for (int k = 0; k < MOY_HID_PADS; k++) {
+            if (h->pad_src[k] != 0) {
+                moy_hidin_clear(&h->pads[k], h->table, h->pad_src[k]);
+            }
+        }
         h->state = MOY_HID_DISABLED;
         return;
     }
@@ -704,8 +741,8 @@ bool moy_hid_pick(moy_hid_t *h, const moy_hid_addr_t *addr) {
                 l = &h->links[i];
             }
         }
-        if (h->ops->disconnect(h->ops->ctx, (uint16_t)l->conn) != 0) {
-            reset_link(h, l);
+        if (leave(h, l) != 0) {
+            drop_link(h, l);
         }
     }
     if (h->state == MOY_HID_CONNECTING) {
@@ -733,8 +770,8 @@ bool moy_hid_forget_peer(moy_hid_t *h, const moy_hid_addr_t *addr) {
         h->pending_connect = false;
     }
     moy_hid_link_t *l = link_to(h, addr);
-    if (l != NULL && h->ops->disconnect(h->ops->ctx, (uint16_t)l->conn) != 0) {
-        reset_link(h, l);
+    if (l != NULL && leave(h, l) != 0) {
+        drop_link(h, l);
     }
     if (h->npeers == 0 && !radio_busy(h) && h->enabled) {
         set_state(h, MOY_HID_CHOOSE);
@@ -850,10 +887,9 @@ void moy_hid_on_connect(moy_hid_t *h, uint16_t conn, const moy_hid_addr_t *addr)
     pair_peer(h, addr, h->cand_name);
     h->has_cand = false;
     h->cand_name[0] = 0;
-    memset(l, 0, sizeof(*l));
+    free_link(l);
     l->conn = conn;
     l->addr = *addr;
-    l->write_pending = -1;
     remember(h, addr, h->peers[peer_at(h, addr)].name, -127);
     l->state = MOY_HID_DISCOVERING;
     l->state_at = now(h);
@@ -879,7 +915,7 @@ void moy_hid_on_disconnect(moy_hid_t *h, uint16_t conn) {
     if (l == NULL) {
         return;
     }
-    reset_link(h, l);
+    drop_link(h, l);
     if (!h->enabled) {
         h->state = MOY_HID_DISABLED;
     } else if (!radio_busy(h)) {
@@ -950,10 +986,13 @@ static void set_link_state(moy_hid_t *h, moy_hid_link_t *l, uint8_t s) {
     l->state_at = now(h);
 }
 
+static void start_reads(moy_hid_t *h, moy_hid_link_t *l);
+
 static void write_next(moy_hid_t *h, moy_hid_link_t *l) {
     if (l->sub_next >= l->nsubs) {
         l->write_pending = -1;
         set_link_state(h, l, MOY_HID_READY);
+        start_reads(h, l);
         return;
     }
     uint16_t cccd = l->subs[l->sub_next++];
@@ -973,6 +1012,13 @@ static void subscribe(moy_hid_t *h, moy_hid_link_t *l, const moy_hid_chr_t *c, b
             next_def = l->chrs[j].def;
         }
     }
+    uint16_t ref = 0;
+    for (uint8_t d = 0; d < l->ndscs; d++) {
+        if (l->dscs[d][0] > c->val && l->dscs[d][0] < next_def
+            && l->dscs[d][1] == MOY_HID_UUID_REPORT_REF) {
+            ref = l->dscs[d][0];
+        }
+    }
     for (uint8_t d = 0; d < l->ndscs; d++) {
         if (l->dscs[d][0] > c->val && l->dscs[d][0] < next_def
             && l->dscs[d][1] == MOY_HID_UUID_CCCD) {
@@ -983,11 +1029,144 @@ static void subscribe(moy_hid_t *h, moy_hid_link_t *l, const moy_hid_chr_t *c, b
             r->handle = c->val;
             r->mouse = mouse;
             r->media = media;
+            r->ref = c->uuid == MOY_HID_UUID_REPORT ? ref : 0;
             l->has_mouse = l->has_mouse || mouse;
             MOY_DRV_UNLOCK(&h->lock);
             return;
         }
     }
+}
+
+// -- THE MAP and A PAD (moy_hid.h) --
+
+const char *const MOY_HID_PAD_NAMES[MOY_HID_PADS] = {"blepad", "blepad2"};
+
+// Pad source `k`, made with its first pad (the table holds MOY_INPUT_SOURCES,
+// and a console with no BLE pad spends none on it): false where it is full.
+static bool pad_source(moy_hid_t *h, int k) {
+    uint32_t src;
+    if (h->pad_src[k] == 0
+        && moy_input_source(h->table, MOY_HID_PAD_NAMES[k], 0, &src) == MOY_INPUT_OK) {
+        moy_input_source_events(h->table, src, MOY_EV_FIFO, MOY_EV_DEPTH);
+        h->pad_src[k] = src;
+    }
+    return h->pad_src[k] != 0;
+}
+
+// The link's map is read: the pointer is its mouse too, and a pad takes a
+// free pad source.
+static void map_read(moy_hid_t *h, moy_hid_link_t *l) {
+    l->reading = false;
+    l->map_done = true;
+    if (l->map.has & MOY_HIDREP_HAS_PAD) {
+        uint32_t taken = 0;
+        for (int i = 0; i < h->nlinks_max; i++) {
+            if (h->links[i].conn >= 0 && h->links[i].pad >= 0) {
+                taken |= 1u << h->links[i].pad;
+            }
+        }
+        for (int k = 0; k < MOY_HID_PADS && l->pad < 0; k++) {
+            if (!(taken & (1u << k)) && pad_source(h, k)) {
+                l->pad = (int8_t)k;
+            }
+        }
+    }
+    if (l->map.has & MOY_HIDREP_HAS_MOUSE) {
+        MOY_DRV_LOCK(&h->lock);
+        l->has_mouse = true;
+        MOY_DRV_UNLOCK(&h->lock);
+    }
+}
+
+// The link's next read out: the map, then each report's reference; false
+// once none is left, and its map is read.
+static bool read_next(moy_hid_t *h, moy_hid_link_t *l) {
+    while (l->read_step <= l->nreports) {
+        uint8_t step = l->read_step++;
+        uint16_t handle = step == 0 ? l->map_handle : l->reports[step - 1].ref;
+        if (handle != 0 && (step == 0 || l->map.has != 0)
+            && h->ops->read(h->ops->ctx, (uint16_t)l->conn, handle) == 0) {
+            l->read_pending = handle;
+            return true;
+        }
+    }
+    map_read(h, l);
+    return false;
+}
+
+// One read out at a time across the links: the next link whose reads are
+// due, from the one after the last read's, so two maps read in turns. With
+// input off the links are on their way down, and read nothing.
+static void pump_reads(moy_hid_t *h) {
+    for (int i = 0; i < h->nlinks_max && h->reader < 0 && h->enabled; i++) {
+        int at = (h->read_rr + i) % h->nlinks_max;
+        moy_hid_link_t *l = &h->links[at];
+        if (l->conn >= 0 && l->reading && !l->leaving && l->read_pending < 0
+            && read_next(h, l)) {
+            h->reader = (int8_t)at;
+            h->read_rr = (uint8_t)((at + 1) % h->nlinks_max);
+        }
+    }
+}
+
+// A link's reads are due once its reports are subscribed on an encrypted link.
+static void start_reads(moy_hid_t *h, moy_hid_link_t *l) {
+    if (l->map_handle == 0 || l->map_done || l->reading || l->leaving || !l->encrypted
+        || l->state != MOY_HID_READY || h->ops->read == NULL) {
+        return;
+    }
+    l->read_step = 0;
+    l->reading = true;
+    pump_reads(h);
+}
+
+void moy_hid_on_read(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8_t *d, size_t n,
+                     int status) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL || (int32_t)handle != l->read_pending) {
+        return;
+    }
+    l->read_pending = -1;
+    if (h->reader == l - h->links) {
+        h->reader = -1;
+    }
+    uint8_t step = (uint8_t)(l->read_step - 1);
+    if (status != 0) {
+        if (step == 0 && ++l->map_tries < 2) {
+            l->read_step = 0;           // tried again once the link is encrypted
+            l->reading = l->encrypted;
+        }
+    } else if (step == 0) {
+        if (moy_hidrep_parse(d, n, &l->map) < 0) {
+            l->map.has = 0;
+        }
+    } else if (n >= 1) {
+        MOY_DRV_LOCK(&h->lock);
+        l->reports[step - 1].id = d[0];
+        l->reports[step - 1].has_id = true;
+        MOY_DRV_UNLOCK(&h->lock);
+    }
+    pump_reads(h);
+}
+
+static bool link_is_pad(const moy_hid_link_t *l) {
+    return l->conn >= 0 && !l->leaving && l->state == MOY_HID_READY && l->map_done
+           && (l->map.has & MOY_HIDREP_HAS_PAD) != 0;
+}
+
+bool moy_hid_is_pad(const moy_hid_t *h) {
+    return moy_hid_pads(h) != 0;
+}
+
+uint32_t moy_hid_pads(const moy_hid_t *h) {
+    uint32_t m = 0;
+    for (int i = 0; i < h->nlinks_max; i++) {
+        const moy_hid_link_t *l = &h->links[i];
+        if (link_is_pad(l)) {
+            m |= 1u << (l->pad >= 0 ? l->pad : MOY_HID_PADS);
+        }
+    }
+    return m;
 }
 
 void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
@@ -1006,10 +1185,13 @@ void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
     bool boot = false;
     bool mouse = false;
     l->protocol_handle = 0;
+    l->map_handle = 0;
     for (uint8_t i = 0; i < l->nchrs; i++) {
         moy_hid_chr_t *c = &l->chrs[i];
         if (c->uuid == MOY_HID_UUID_PROTOCOL) {
             l->protocol_handle = c->val;
+        } else if (c->uuid == MOY_HID_UUID_REPORT_MAP) {
+            l->map_handle = c->val;
         } else if (c->uuid == MOY_HID_UUID_BOOT_KBD && (c->props & MOY_HID_PROP_NOTIFY)) {
             boot = true;
         } else if (c->uuid == MOY_HID_UUID_BOOT_MOUSE && (c->props & MOY_HID_PROP_NOTIFY)) {
@@ -1101,11 +1283,17 @@ void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8
     }
     MOY_DRV_LOCK(&h->lock);
     int kind = -1;                      // 0 keys, 1 media, 2 mouse
+    int mapped = -1;                    // the report ID a map decode puts first; 256 none
     uint8_t at = 0;
     for (uint8_t i = 0; i < l->nreports; i++) {
-        if (l->reports[i].handle == handle) {
-            kind = l->reports[i].mouse ? 2 : l->reports[i].media ? 1 : 0;
+        const moy_hid_report_t *rp = &l->reports[i];
+        if (rp->handle == handle) {
+            kind = rp->mouse ? 2 : rp->media ? 1 : 0;
             at = i;
+            bool report = rp->media || (l->protocol == 2 && !rp->mouse);
+            if (report && l->map_done && l->map.has != 0 && (rp->has_id || !l->map.ids)) {
+                mapped = l->map.ids ? rp->id : 256;
+            }
         }
     }
     if (kind >= 0) {
@@ -1113,6 +1301,25 @@ void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8
     }
     MOY_DRV_UNLOCK(&h->lock);
     uint16_t tag = tag_of(h, l, at);
+    if (mapped >= 0) {
+        uint8_t buf[1 + MOY_HID_REPORT_MAX];
+        size_t k = 0;
+        if (mapped < 256) {
+            buf[k++] = (uint8_t)mapped;
+        }
+        n = n < MOY_HID_REPORT_MAX ? n : MOY_HID_REPORT_MAX;
+        memcpy(buf + k, r, n);
+        moy_hidrep_in_t in;
+        if (moy_hidrep_decode(&l->map, buf, k + n, &in)) {
+            // a pad's buttons into its own source (A PAD), the rest into "ble"
+            if ((in.has & MOY_HIDREP_HAS_PAD) && l->pad >= 0) {
+                moy_hidin_pad(&h->pads[l->pad], tag, &in, MOY_HIDPAD_ANDROID);
+                in.has &= (uint8_t)~MOY_HIDREP_HAS_PAD;
+            }
+            moy_hidin_apply(&h->in, tag, &in, MOY_HIDPAD_ANDROID);
+        }
+        return;
+    }
     uint8_t mods, keys[6], nkeys;
     uint16_t cu;
     if (kind == 2) {
@@ -1149,21 +1356,31 @@ void moy_hid_on_enc_change(moy_hid_t *h, uint16_t conn, bool encrypted, bool bon
     if (l->state == MOY_HID_SUBSCRIBE_RETRY) {
         retry_subscriptions(h, l);
     }
+    start_reads(h, l);
 }
 
 // -- the frame -------------------------------------------------------------------
 
-// The player slot this source drives, held only while a link is ready: a
-// cart must not field a character nobody can move. Nobody asking leaves the
-// source's slot alone.
+static void set_slot(moy_hid_t *h, uint32_t src, uint8_t want) {
+    uint8_t now_p;
+    if (moy_input_source_player(h->table, src, &now_p) == MOY_INPUT_OK && now_p != want) {
+        moy_input_set_player(h->table, src, want);
+    }
+}
+
+// The player slot this source and the pads' drive, each held only while a
+// link is ready on it: a cart must not field a character nobody can move.
+// Nobody asking leaves the sources' slots alone.
 static void sync_player(moy_hid_t *h) {
     if (h->want_player < 0) {
         return;
     }
-    uint8_t want = any_ready(h) ? (uint8_t)h->want_player : 0;
-    uint8_t now_p;
-    if (moy_input_source_player(h->table, h->src, &now_p) == MOY_INPUT_OK && now_p != want) {
-        moy_input_set_player(h->table, h->src, want);
+    set_slot(h, h->src, any_ready(h) ? (uint8_t)h->want_player : 0);
+    uint32_t pads = moy_hid_pads(h);
+    for (int k = 0; k < MOY_HID_PADS; k++) {
+        if (h->pad_src[k] != 0) {
+            set_slot(h, h->pad_src[k], pads & (1u << k) ? (uint8_t)h->want_player : 0);
+        }
     }
 }
 
@@ -1185,6 +1402,11 @@ void moy_hid_set_player(moy_hid_t *h, int8_t slot) {
 void moy_hid_frame(moy_hid_t *h) {
     sync_player(h);
     moy_hidin_frame(&h->in, h->table, h->src);
+    for (int k = 0; k < MOY_HID_PADS; k++) {
+        if (h->pad_src[k] != 0) {
+            moy_hidin_frame(&h->pads[k], h->table, h->pad_src[k]);
+        }
+    }
 }
 
 // -- the input a HID device holds (moy_hidin_t) ---------------------------------------
@@ -1308,7 +1530,71 @@ void moy_input_watch_motion(void (*moved)(void)) {
     __atomic_store_n(&s_moved, moved, __ATOMIC_RELEASE);
 }
 
-void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in) {
+// -- THE PAD (moy_hid.h) --
+
+enum { P_A = 1, P_B, P_X, P_Y, P_SEL, P_START, P_HOME, P_L, P_R };
+static const uint32_t P_BITS[P_L] = {0, B_A, B_B, B_X, B_Y, B_SELECT, B_START, B_HOME};
+#define P_BUTTONS 15
+
+// Each layout's HID buttons 1..15, what each is.
+static const uint8_t LAYOUT[3][P_BUTTONS] = {
+    [MOY_HIDPAD_ANDROID] = {P_A, P_B, 0, P_X, P_Y, 0, P_L, P_R, 0, 0, P_SEL, P_START, P_HOME},
+    [MOY_HIDPAD_NINTENDO] = {P_B, P_A, 0, P_Y, P_X, 0, P_L, P_R, 0, 0, P_SEL, P_START, P_HOME},
+    [MOY_HIDPAD_SONY] = {P_X, P_A, P_B, P_Y, P_L, P_R, 0, 0, P_SEL, P_START, 0, 0, P_HOME},
+};
+
+uint8_t moy_hidpad_layout(uint16_t vid, uint16_t pid) {
+    if (vid == 0x054C) {
+        return MOY_HIDPAD_SONY;
+    }
+    if (vid == 0x2DC8 && pid == 0x9020) {
+        return MOY_HIDPAD_NINTENDO;
+    }
+    return MOY_HIDPAD_ANDROID;
+}
+
+uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout, uint8_t *sh) {
+    const uint8_t *map = LAYOUT[layout < 3 ? layout : 0];
+    uint32_t held = 0;
+    *sh = 0;
+    for (int i = 0; i < P_BUTTONS; i++) {
+        if (!(in->pad & (1u << i)) || map[i] == 0) {
+            continue;
+        }
+        if (map[i] == P_L || map[i] == P_R) {
+            *sh |= map[i] == P_L ? MOY_HIDPAD_L : MOY_HIDPAD_R;
+        } else {
+            held |= P_BITS[map[i]];
+        }
+    }
+    uint8_t h = in->hat;                // 0 up, clockwise
+    if (h < MOY_HIDREP_HAT_NONE) {
+        held |= (h == 7 || h <= 1 ? B_UP : 0) | (h >= 1 && h <= 3 ? B_RIGHT : 0)
+                | (h >= 3 && h <= 5 ? B_DOWN : 0) | (h >= 5 && h <= 7 ? B_LEFT : 0);
+    }
+    held |= (in->axis[0] <= -64 ? B_LEFT : 0) | (in->axis[0] >= 64 ? B_RIGHT : 0)
+            | (in->axis[1] <= -64 ? B_UP : 0) | (in->axis[1] >= 64 ? B_DOWN : 0);
+    return held;
+}
+
+void moy_hidin_pad(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in, uint8_t layout) {
+    uint8_t sh;
+    uint32_t held = moy_hidpad_held(in, layout, &sh);
+    MOY_DRV_LOCK(&s->lock);
+    moy_hidin_slot_t *rep = slot_of(s, tag, true);
+    if (rep != NULL) {
+        s->pend_pad |= held & ~rep->pad;    // a press that may end before the next frame
+        s->pend_sh |= (uint8_t)(sh & ~rep->sh);
+        rep->pad = held;
+        rep->sh = sh;
+    }
+    MOY_DRV_UNLOCK(&s->lock);
+}
+
+void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in, uint8_t layout) {
+    if (in->has & MOY_HIDREP_HAS_PAD) {
+        moy_hidin_pad(s, tag, in, layout);
+    }
     if (in->has & MOY_HIDREP_HAS_KEYS) {
         moy_hidin_keys(s, tag, in->mods, in->keys, in->nkeys);
     }
@@ -1343,6 +1629,8 @@ void moy_hidin_clear(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     s->level_idle = false;
     s->mdx = s->mdy = s->mwheel = s->mpan = 0;
     s->mbuttons = 0;
+    s->pend_pad = 0;
+    s->pend_sh = 0;
     MOY_DRV_UNLOCK(&s->lock);
     moy_input_release(table, src);
     moy_input_set_key(table, src, 0);
@@ -1404,13 +1692,13 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     uint8_t mods = 0;
     bool any = false;
     MOY_DRV_LOCK(&s->lock);
-    bool pending = s->pend_mods != 0 || s->gui_seen;
+    bool pending = s->pend_mods != 0 || s->gui_seen || s->pend_pad != 0 || s->pend_sh != 0;
     for (int i = 0; i < 32 && !pending; i++) {
         pending = s->pend_usage[i] != 0;
     }
     bool held = false;
     for (int i = 0; i < MOY_HIDIN_SLOTS && !held; i++) {
-        held = s->slot[i].nkeys || s->slot[i].mods;
+        held = s->slot[i].nkeys || s->slot[i].mods || s->slot[i].pad;
     }
     uint16_t media[MOY_HID_MEDIA_Q];
     uint8_t nmedia = s->npend_media, mdown = s->pend_down;
@@ -1434,6 +1722,13 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     }
     memset(s->pend_usage, 0, sizeof(s->pend_usage));
     s->pend_mods = 0;
+    uint32_t pad = s->pend_pad;
+    for (int i = 0; i < MOY_HIDIN_SLOTS; i++) {
+        pad |= s->slot[i].pad;
+    }
+    uint8_t sh = s->pend_sh;
+    s->pend_pad = 0;
+    s->pend_sh = 0;
     bool caps = s->caps;
     // Super's tap: released with no other key gone down while it was held.
     bool tap = false;
@@ -1447,8 +1742,9 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
 
     bool text = moy_input_text_mode(table);
     bool cart = moy_input_cart_keys(table);
-    uint32_t buttons = 0;
+    uint32_t buttons = pad;
     int32_t key = 0;
+    any = pad != 0;
     // Ascending usage: the first one that types a byte is the held key, like
     // the T-Deck's raw matrix -- editors edge-detect it, carts read its level.
     for (int u = 0; u < 256; u++) {
@@ -1474,6 +1770,16 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     moy_input_set_mask(table, src, buttons & ((1u << moy_input_nbuttons(table)) - 1u));
     moy_input_set_key(table, src, key);
     moy_input_set_typing(table, src, key);  // the held key repeats as typing
+    if (sh && !text && !cart) {
+        // the shoulders type the tab keys (THE PAD), after the level they
+        // would otherwise clear
+        if (sh & MOY_HIDPAD_L) {
+            moy_input_key(table, src, 'q');
+        }
+        if (sh & MOY_HIDPAD_R) {
+            moy_input_key(table, src, 'e');
+        }
+    }
     s->level_idle = !any && !mods && !tap;
 }
 

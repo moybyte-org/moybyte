@@ -104,6 +104,7 @@ class Desktop:
             ws.front_bind = _front_binder(ws, self.comp, game, sys_canvas, moy_glass,
                                           moy_loop)
         cursor = _cursor_delta
+        pads = getattr(ws, "pad_watch", None)
 
         def handle_input():
             if game is not sys_canvas:
@@ -115,6 +116,8 @@ class Desktop:
                     dx = (n >> 12 & 4095) - 2048 if n else 0
                     dy = (n & 4095) - 2048 if n else 0
                     ws.router.ball_frame(dx, dy, n >> 24, pointer, cursor)
+            if pads is not None:
+                pads()
             ws.router.handle_input()
 
         drawn = [0]

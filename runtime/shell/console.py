@@ -829,6 +829,10 @@ class Workstation:
         # the compositor a VM-free game's run is the loop's foreground on. None
         # on the host and the browser, which keep the console's frame.
         self.front_bind = None
+        # The pads that come and go on a board (device/wire_input.PadWatch),
+        # read once a frame; None on the host and the browser, whose pads
+        # join through the page's events.
+        self.pad_watch = None
         self.carts_store = None     # injected: cart store module (moy_carts API)
         # The cart-runtime seam (#67, native/moy_wasm/README.md): a
         # manifest's "runtime" name -> factory(ns, src) returning a running cart
@@ -2122,15 +2126,19 @@ class Workstation:
         self._news = getattr(self.input, "news", None)
         self.input_used(source)
 
-    def input_left(self, source):
-        """Source `source` left: it holds nothing and is no input any more.
-        Were its kind the input in use, the board's first input is in use
-        again (`use_inputs`), until another one is used."""
+    def input_left(self, source, back=None):
+        """Source `source` left: it holds nothing and is no input any more,
+        or (`back`) an input of that kind again -- the BLE source a pad held,
+        the keyboard's once the pad goes. Were its kind the input in use, the
+        board's first input is in use again (`use_inputs`), until another one
+        is used."""
         kinds = self.input_kinds
         if not kinds or source not in kinds:
             return
         self.input.source(source).release_all()
         kind = kinds.pop(source)
+        if back is not None:
+            kinds[source] = back
         if kind == _ui_draw.input_kind() and kinds:
             _ui_draw.input_kind(next(iter(kinds.values())))
             self.frame_state.dirty = True
