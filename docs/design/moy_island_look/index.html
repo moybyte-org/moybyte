@@ -1823,44 +1823,35 @@
     }
   }
 
-  // The deck joystick (Shot 02's dark ball on a stick) at the sprites' whole-number scale. Drawn in the
-  // terrace's left-right order at the left lip; the inside pass mirrors it to the bottom-right, seen
-  // from behind. Its collar sits below the glass, so the ball and the top of the stick show.
-  const INSIDE_JOY = [
-    "..00000..",
-    ".0hwnnn0.",
-    "0hnnnnnn0",
-    "0nnnnnnn0",
-    "0nnnnnnn0",
-    ".0nnnnn0.",
-    "..00000..",
-    "...0s0...",
-    "...0s0...",
-    "...0s0...",
-    "...0s0...",
-    "...0s0...",
-    "...0s0...",
-    "...0s0...",
-    "...0s0...",
-    "0kkkkkkk0",
-    "0ddddddd0",
-    "000000000",
-  ];
-  const INSIDE_JOY_COL = { "0": 0, n: 1, h: 13, w: 7, s: 51, k: 54, d: 55 };
+  // The deck joystick, Shot 02's dark ball on a stick, as the A button's partner: drawn in the terrace's
+  // left-right order at the left lip (housing x 44..92, mirroring the A button's 291..339) so the inside pass
+  // puts it at the bottom-RIGHT lip, seen from behind. A housing like the button's, a stick rising from it,
+  // the navy ball with a white highlight, a black outline and a 1 px light rim that lifts it off the dark
+  // bezel. tilt leans the stick (px at the ball, + = toward the terrace's right).
   let insideMirrorBuf = null;
-  function drawInsideJoystick(buf, vpW, vpH, ox, oy, sc) {
-    // On screen the ball sits right of the bar's end and below it, its top clear of the bar (y 177) and, at x5,
-    // of Moy's feet (y 186); the glass's lower-right corner cuts its outer edge and the lip hides the collar.
-    const cxOnScreen = sc >= 5 ? 330 : 326, top = sc >= 5 ? 189 : 179;
-    const x0 = 383 - cxOnScreen - Math.floor(9 * sc / 2) - ox, y0 = top - oy;
-    for (let r = 0; r < INSIDE_JOY.length; r++) {
-      const line = INSIDE_JOY[r];
-      for (let q = 0; q < line.length; q++) {
-        const ch = line[q];
-        if (ch === ".") continue;
-        fbRectFill(buf, vpW, vpH, x0 + q * sc, y0 + r * sc, sc, sc, INSIDE_JOY_COL[ch]);
-      }
+  function drawInsideJoystick(buf, vpW, vpH, ox, oy, tilt = 0) {
+    const hx = 44 - ox, baseY = 188 - oy;
+    // Housing (the same stone collar as the A button's)
+    fbRect(buf, vpW, vpH, hx, baseY, 48, 14, 0);
+    fbRectFill(buf, vpW, vpH, hx + 1, baseY + 1, 46, 12, 54);
+    fbRectFill(buf, vpW, vpH, hx + 16, baseY + 1, 16, 3, 0);  // the stick's socket
+    const sx = hx + 24, ballY = 155 - oy, r = 10;
+    const bx = sx + tilt;
+    // Stick: outline, light core, shade, leaning from the socket to the ball
+    const top = ballY + r - 2, bot = baseY + 2;
+    for (let y = top; y <= bot; y++) {
+      const u = (bot - y) / Math.max(1, bot - top);
+      const cx = Math.round(sx + tilt * u);
+      fbRectFill(buf, vpW, vpH, cx - 3, y, 7, 1, 0);
+      fbRectFill(buf, vpW, vpH, cx - 2, y, 2, 1, 51);
+      fbRectFill(buf, vpW, vpH, cx, y, 2, 1, 54);
     }
+    // Ball: 1 px light rim, black outline, navy body, highlight upper-left (upper-right once mirrored)
+    fbCircleFill(buf, vpW, vpH, bx, ballY, r + 1, 50);
+    fbCircleFill(buf, vpW, vpH, bx, ballY, r, 0);
+    fbCircleFill(buf, vpW, vpH, bx, ballY, r - 1, 1);
+    fbCircleFill(buf, vpW, vpH, bx - 3, ballY - 3, 3, 13);
+    fbRectFill(buf, vpW, vpH, bx - 5, ballY - 6, 3, 2, 7);
   }
 
   // Shared "Inside the Game Machine CRT Looking Out" renderer (reused across Shots 03, 04, and 05!)
@@ -1960,7 +1951,7 @@
       const mb = insideMirrorBuf;
       mb.fill(255);
       drawChars(rampsFocus, ox, oy, mb);
-      drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickScale || 4);
+      drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickTilt || 0);
       const k = 383 - 2 * ox;
       for (let y = 0; y < vpH; y++) {
         const row = y * vpW;
@@ -1988,7 +1979,8 @@
     fbRectFill(fb, vpW, vpH, icx + 2, icy - 1, 3, 3, 7);
 
     // Hollow glowing cyan loading bar across lower-mid glass (unfilled right half stays transparent!)
-    const bx = 84 + shudderX - ox, by = 158 - oy, bw = 216, bh = 18;
+    // The bar spans x 92..292, leaving the right lip to the joystick (Shot 02's wake bar has the same margins)
+    const bx = 92 + shudderX - ox, by = 158 - oy, bw = 200, bh = 18;
     fbRect(fb, vpW, vpH, bx - 1, by - 1, bw + 2, bh + 2, 0);
     fbRect(fb, vpW, vpH, bx, by, bw, bh, barCol);
     fbRect(fb, vpW, vpH, bx + 1, by + 1, bw - 2, bh - 2, barCol);
@@ -2134,9 +2126,10 @@
       const props = assets["props_sheet.png"];
       const zipExempt = new Set([0, 7, 8, 10]);
 
-      // Moy (terrace sprite x4, no cloth) scoots left-centre (160 -> 124) when Zip skids in on Moy's right
+      // Moy (terrace sprite x4, no cloth) scoots 160 -> 130 in terrace order (rightward on screen, stopping clear
+      // of the joystick) when Zip skids in
       const scoot = lt < 0.25 ? 0 : Math.min(1, (lt - 0.25) / 0.35);
-      const moyX = Math.round(160 + (124 - 160) * scoot);
+      const moyX = Math.round(160 + (130 - 160) * scoot);
       const nodY = Math.round(Math.sin(lt * 8.4) * 2);
       const moyCurious = (lt >= 2.02);
       const moySlot = moyCurious ? 6 : ((lt >= 0.35 && lt <= 0.90) ? 6 : (((Math.floor(lt * 4) % 3) === 0) ? 1 : 0));
@@ -2242,7 +2235,7 @@
       overload: stage === 3 ? 2 : (stage === 2 ? 1 : 0),
       shudderX,
       fillPx: 40,
-      stickScale: 5,
+      stickTilt: (stage === 3 && pressed) ? ((Math.floor(t * 24) & 2) ? 2 : -2) : 0,
       barBurp: burpActive,
       barSnow: stage === 3,
       boltRattle: stage >= 2,
@@ -2256,18 +2249,19 @@
 
       // 2) Giant x5 Terrace Moy (right on screen, 120x120 slot -> 100x105 body; ZERO cloth, ZERO cheek hands!)
       const wJitter = (Math.floor(t * 24) % 2 === 0) ? -1 : 1;
-      let moyX = 114, moyY = 66, moySlot = 6, moySweat = -1;
+      // Moy stands far enough from the right lip (terrace order: from the left) that its body clears the joystick
+      let moyX = 140, moyY = 66, moySlot = 6, moySweat = -1;
       if (stage === 1) {
         moySlot = 6; // polite glance right at Zip
       } else if (stage === 2) {
         moySlot = lt >= 1.05 ? 7 : 6;
         if (lt >= 1.05) {
-          moyX = 110;
+          moyX = 136;
           moySweat = Math.min(1, (lt - 1.05) / 0.35);
         }
       } else {
         // No-arms terror: shiver +-1px, shrunk/squashed slots 8/9, huge darting eyes, wavy mouth, sweatdrop!
-        moyX = 108 + wJitter;
+        moyX = 134 + wJitter;
         moyY = 67 + (wJitter > 0 ? 1 : 0);
         moySlot = lt >= 2.20 ? 9 : 8;
         moySweat = ((lt - 1.40) * 1.1) % 1;

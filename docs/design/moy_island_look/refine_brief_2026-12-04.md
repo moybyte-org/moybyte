@@ -131,9 +131,9 @@ main session.
 - **On screen:** the inner CRT bezel frame; through the glass the terrace and
   sky behind Moy; the loading bar and boot icon floating in front of Moy's
   face. Looking out from inside swaps the sides (owner, 2026-12-04): A
-  lower-left, the deck's stick lower-right, drawn like Shot 02's at the
-  sprites' whole-number scale, sprites flipped, the bar growing from its right
-  end. Moy right of centre with room for Zip on the left in 04.
+  lower-left, the deck's joystick (ball and stick, as in Shot 02) lower-right
+  in a housing like the button's, sprites flipped, the bar inset to leave the
+  joystick room and growing from its right end. Moy right of centre with room for Zip on the left in 04.
 - **Wrong now:**
   - **Moy is a different design** (`s03_moy_bust.png`): a tall flat pillar
     (about 88x140 native), no black outline, no feet, a band taking the bottom
