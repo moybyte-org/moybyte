@@ -890,6 +890,472 @@ def make_s03_crt_bezel() -> ba.PixelBuf:
     return b
 
 
+# ---------------------------------------------------------------------------
+# CANONICAL TERRACE-GRID EXPRESSION SHEETS (ONE design for Moy & Zip across all sizes!)
+# Owner rule (2026-12-04): close-ups are whole-number nearest-neighbour upscales of the
+# terrace sprite (x4 in Shots 03-04, x5 in Shot 05, 1x in Shots 06/07/08/13/15), NEVER
+# separately designed tall busts. Zero arms, zero hands, zero cloth!
+# ---------------------------------------------------------------------------
+
+def draw_terrace_moy_expr(slot: int) -> ba.PixelBuf:
+    """Draw one 24x24 canonical terrace-grid Moy sprite (anchor cx=12, feet_y=22, 20x21 outlined).
+    Same top-right notch, 1px crisp black outline, top-left silver shine (6), lavender body (13),
+    plum lower band (2), and sturdy plum feet as moy_sheet / s02_moy_sheet / pixel_sprites.png.
+    ZERO cloth, ZERO arms!
+    Slots:
+      0  = happy patient smile (looking slightly down at bar)
+      1  = joyful ^ ^ beam (open pink happy mouth)
+      2  = sweet blink (closed horizontal lines, warm smile)
+      3  = curious squint (flat-top squinting eyes, curious flat mouth)
+      4  = eyes-pop shock (huge eyes, raised brows, 'O' gasp on bar cough)
+      5  = pixel track down-right (wide eyes with pupils locked down-right!)
+      6  = friendly glance RIGHT toward Zip
+      7  = worried glance right (Shot 05 stage 2: raised inner brows, small wavy mouth)
+      8  = terrified shiver (Shot 05 stage 3: body shrunk +1px down, huge darting eyes, steep brows, wavy mouth)
+      9  = peak terror gasp (Shot 05 stage 3 climax: shrunk +1px, huge wide eyes with pinpoint pupils, wide wavy 'O')
+      10 = dazed sitting (Shots 06/07/13: rump grounded, feet kicked out front, dizzy uneven eyes, dazed mouth)
+      11 = sad sitting (Shot 13 alone beat: sitting, downturned brows, looking down, sad frown)
+      12 = look straight UP (Shot 15 longer look up at empty crown)
+      13 = no-arms body shrug (Shot 15: squashed +2px down, brows up, eyes sideways, wavy flat mouth)
+      14 = resolute determined nod (Shot 15: focused brows, confident smile)
+    """
+    s = ba.PixelBuf(24, 24, fill=ba.TRANSP, with_light=True)
+    # Body bounds: interior 18x16 (x=3..20, y=3..18), top-right notch x>=16, y<=7
+    squash = 1 if slot in (8, 9) else (2 if slot == 13 else 0)
+    sit = slot in (10, 11)
+    bx0, bx1 = 3, 20
+    by0 = 3 + squash + (2 if sit else 0)
+    by1 = 18 + (2 if sit else 0)
+    notch_x = bx0 + 13  # x=16
+    notch_y = by0 + 4
+
+    def in_body(x: int, y: int) -> bool:
+        if not (bx0 <= x <= bx1 and by0 <= y <= by1):
+            return False
+        if x >= notch_x and y <= notch_y:
+            return False
+        if (x, y) in ((bx0, by0), (notch_x - 1, by0), (bx1, notch_y + 1), (bx0, by1), (bx1, by1)):
+            return False
+        return True
+
+    # Two sturdy plum feet (kicked slightly forward when sitting dazed in 10/11)
+    if sit:
+        feet = [(bx0 + 1, 20, 4, 2), (bx0 + 13, 20, 4, 2)]
+    else:
+        feet = [(bx0 + 2, 19, 4, 3), (bx0 + 11, 19, 4, 3)]
+    for fx0, fy0, fw, fh in feet:
+        for y in range(fy0, fy0 + fh):
+            for x in range(fx0, fx0 + fw):
+                if (x == fx0 or x == fx0 + fw - 1) and y == fy0 + fh - 1 and not sit:
+                    continue
+                s.set(x, y, 2, 1 if x < fx0 + 2 else 2)
+
+    # Canonical lavender body (13) + plum lower band (2)
+    for y in range(24):
+        for x in range(24):
+            if not in_body(x, y):
+                continue
+            if y >= by1 - 2:
+                lv = 3 if x >= bx1 - 1 else (2 if x >= bx0 + 2 else 1)
+                s.set(x, y, 2, lv)
+            else:
+                if x >= bx1 - 1 or (x >= notch_x - 2 and y <= by0 + 1) or (x >= notch_x and y == notch_y + 1):
+                    lv = 4
+                elif x >= bx1 - 2 or y == by0 + 1:
+                    lv = 3
+                elif x <= bx0 + 1:
+                    lv = 1
+                else:
+                    lv = 2
+                s.set(x, y, 13, lv)
+
+    # Canonical top-left silver pill shine (index 6)
+    s.line(bx0 + 2, by0 + 2, bx0 + 5, by0 + 2, 6, 2)
+    s.set(bx0 + 3, by0 + 3, 6, 2)
+    s.set(bx0 + 4, by0 + 3, 6, 2)
+
+    # Crisp 1px black exterior outline
+    s.outline(0, inside=False)
+
+    # Crisp expressions drawn AFTER outline on the terrace grid!
+    ey = by0 + 5
+    ex_l, ex_r = bx0 + 3, bx0 + 9  # x=6, x=12
+    my = by0 + 10
+
+    if slot == 1:
+        # Joyful ^ ^ happy arches + pink smile
+        for ex in (ex_l, ex_r):
+            s.set(ex, ey + 2, 0, 2)
+            s.set(ex + 1, ey + 1, 0, 2)
+            s.set(ex + 2, ey + 2, 0, 2)
+        s.line(bx0 + 5, my, bx0 + 9, my, 0, 2)
+        s.rect(bx0 + 6, my + 1, 3, 2, 0, 2)
+        s.set(bx0 + 7, my + 2, 14, 2)
+    elif slot == 2:
+        # Sweet horizontal blink + calm smile
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey + 2, ex + 2, ey + 2, 0, 2)
+        s.set(bx0 + 5, my, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+        s.set(bx0 + 9, my, 0, 2)
+    elif slot == 3:
+        # Curious squint peering down at stalled bar
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey + 1, ex + 2, ey + 1, 0, 2)
+            s.rect(ex, ey + 2, 3, 2, 7, 2)
+            s.set(ex + 1, ey + 3, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+    elif slot == 4:
+        # Eyes-pop shock on bar cough!
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey - 1, ex + 2, ey - 1, 0, 2)
+            s.rect(ex, ey, 4, 4, 7, 2)
+            s.set(ex + 1, ey + 2, 0, 2)
+            s.set(ex + 2, ey + 2, 0, 2)
+        s.rect(bx0 + 6, my, 3, 3, 0, 2)
+        s.set(bx0 + 7, my + 1, 14, 2)
+    elif slot == 5:
+        # Wide eyes tracking coughed pixel down-right!
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 2)
+            s.rect(ex + 2, ey + 2, 2, 2, 0, 2)
+        s.rect(bx0 + 6, my + 1, 2, 2, 0, 2)
+    elif slot == 6:
+        # Friendly glance RIGHT toward Zip
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 1, 2, 2, 0, 2)
+        s.set(bx0 + 5, my, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+        s.set(bx0 + 9, my, 0, 2)
+    elif slot == 7:
+        # Worried glance right (raised inner worried brows, small wavy mouth)
+        s.line(ex_l, ey - 1, ex_l + 2, ey - 2, 0, 2)
+        s.line(ex_r, ey - 2, ex_r + 2, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 1, 2, 2, 0, 2)
+        s.set(bx0 + 5, my + 1, 0, 2)
+        s.set(bx0 + 6, my, 0, 2)
+        s.set(bx0 + 7, my + 1, 0, 2)
+        s.set(bx0 + 8, my, 0, 2)
+        s.set(bx0 + 9, my + 1, 0, 2)
+    elif slot == 8:
+        # Terrified shiver (NO arms/hands! Steep worried brows, huge darting eyes right, wide wavy mouth)
+        s.line(ex_l - 1, ey, ex_l + 2, ey - 2, 0, 2)
+        s.line(ex_r, ey - 2, ex_r + 3, ey, 0, 2)
+        for ex in (ex_l - 1, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 2)
+            s.rect(ex + 2, ey + 1, 2, 2, 0, 2)
+        s.set(bx0 + 4, my + 1, 0, 2)
+        s.set(bx0 + 5, my, 0, 2)
+        s.set(bx0 + 6, my + 1, 0, 2)
+        s.set(bx0 + 7, my, 0, 2)
+        s.set(bx0 + 8, my + 1, 0, 2)
+        s.set(bx0 + 9, my, 0, 2)
+        s.set(bx0 + 10, my + 1, 0, 2)
+    elif slot == 9:
+        # Peak terror gasp (NO arms/hands! Huge wide eyes with pinpoint pupils, big terrified 'O' gasp)
+        s.line(ex_l - 1, ey - 1, ex_l + 2, ey - 2, 0, 2)
+        s.line(ex_r, ey - 2, ex_r + 3, ey - 1, 0, 2)
+        for ex in (ex_l - 1, ex_r):
+            s.rect(ex, ey, 4, 5, 7, 2)
+            s.set(ex + 2, ey + 2, 0, 2)
+        s.rect(bx0 + 5, my, 5, 3, 0, 2)
+        s.rect(bx0 + 6, my + 1, 3, 1, 14, 2)
+    elif slot == 10:
+        # Dazed sitting (uneven dizzy wide eyes + small dazed 'o' mouth)
+        s.rect(ex_l, ey, 3, 4, 7, 2)
+        s.set(ex_l + 1, ey + 1, 0, 2)
+        s.rect(ex_r, ey + 1, 3, 3, 7, 2)
+        s.set(ex_r + 1, ey + 2, 0, 2)
+        s.rect(bx0 + 6, my + 1, 2, 2, 0, 2)
+    elif slot == 11:
+        # Sad sitting alone (downturned brows, pupils down, sad frown)
+        s.line(ex_l, ey, ex_l + 2, ey - 1, 0, 2)
+        s.line(ex_r, ey - 1, ex_r + 2, ey, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 3, 3, 7, 2)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+        s.set(bx0 + 5, my + 2, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+        s.set(bx0 + 9, my + 2, 0, 2)
+    elif slot == 12:
+        # Looking straight UP at the empty crown
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey, 2, 2, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+    elif slot == 13:
+        # No-arms body shrug (brows up, eyes slid sideways, wavy flat mouth)
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey - 1, ex + 2, ey - 1, 0, 2)
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 1, 2, 2, 0, 2)
+        s.set(bx0 + 5, my + 1, 0, 2)
+        s.set(bx0 + 6, my, 0, 2)
+        s.set(bx0 + 7, my + 1, 0, 2)
+        s.set(bx0 + 8, my, 0, 2)
+        s.set(bx0 + 9, my + 1, 0, 2)
+    elif slot == 14:
+        # Resolute determined nod (slight brow focus, confident smile)
+        s.line(ex_l, ey - 1, ex_l + 2, ey, 0, 2)
+        s.line(ex_r, ey, ex_r + 2, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 1, 2, 2, 0, 2)
+        s.set(bx0 + 5, my, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+        s.set(bx0 + 9, my, 0, 2)
+    else:
+        # Slot 0: happy patient smile looking slightly down at the loading bar
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+        s.set(bx0 + 5, my, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+        s.set(bx0 + 9, my, 0, 2)
+
+    return s
+
+
+def make_terrace_moy_expr_sheet() -> ba.PixelBuf:
+    num = 15
+    sheet = ba.PixelBuf(24 * num, 24, fill=ba.TRANSP, with_light=True)
+    for fi in range(num):
+        fr = draw_terrace_moy_expr(fi)
+        ox = fi * 24
+        for y in range(24):
+            for x in range(24):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    return sheet
+
+
+def draw_terrace_zip_expr(slot: int) -> ba.PixelBuf:
+    """Draw one 30x24 canonical terrace-grid Zip sprite (exact zip_sheet.png design: crimson 8,
+    plum band 2, pink back shine 14, yellow-over-white sweatband 10/7 with two-prong tail,
+    red/white/yellow sneakers grounded at y=22, 1px black outline, top-left notch when facing left).
+    Anchor cx=14, feet_y=22. ZERO arms, ZERO side nubs!
+    Slots:
+      0  = skid arrival (leaned back +1, swept-up tails, wide eyes, 'O' mouth)
+      1  = peer at loading bar (flat impatient brow, pupils down-left)
+      2  = skeptical side-eye LEFT at Moy (half-lidded eyes left, flat mouth)
+      3  = annoyed squint (hopping impatient bounce, tight frown)
+      4  = V-brows gritted teeth (fierce impatient frenzy!)
+      5  = wild comic eye twitch (one huge wide eye + one tiny twitching squint!)
+      6  = fierce lock DOWN-RIGHT onto A button (V-brows, pupils locked down-right, smirk)
+      7  = body-bump slam DOWN-RIGHT onto A (whole body tilted/squashed right onto A, right sneaker down!)
+      8  = feral mash A (Shot 05 Stage 3: clenched manic grin, crazy V-brows, lower-right corner slammed onto A)
+      9  = feral mash B (Shot 05 Stage 3 alternating 12Hz frame: wide manic shout, hopped up -1px)
+      10 = Shot 06 freeze lean right toward A (NO arm! Whole body leaning right, wide frozen eyes)
+      11 = Shot 06 relief sag back (relaxed eyes, relieved sigh mouth, upright)
+      12 = Shot 06 oh-no gulp (huge panicked eyes, tight gulp mouth)
+      13 = Shot 08 Brick Valley guilty stare A (wide awkward eyes looking down at coiled road, flat mouth)
+      14 = Shot 08 Brick Valley guilty side-glance B (pupils darting sideways, right sneaker shuffled +1px)
+    """
+    s = ba.PixelBuf(30, 24, fill=ba.TRANSP, with_light=True)
+    pal = ba.ZIP_PAL
+    lean = 1 if slot in (0, 7, 8, 10) else (-1 if slot == 11 else 0)
+    squash = 1 if slot in (7, 8) else (-1 if slot in (3, 9) else 0)
+    hop_feet = -1 if slot in (3, 4, 9) else 0
+
+    # Canonical notched crimson body (x=5..22 -> 18px wide, y=3..19 -> 17px tall; matches zip_sheet.png!)
+    by0 = max(2, 3 + squash)
+    by1 = 19
+    for y in range(by0, by1 + 1):
+        x_shift = lean if y < 12 else (1 if slot in (7, 8) else 0)
+        for x in range(5, 23):
+            xx = x - x_shift
+            if not (5 <= xx <= 22):
+                continue
+            # Top-left canonical notch
+            if xx <= 9 and y <= by0 + 5:
+                continue
+            if (xx, y) in ((10, by0), (22, by0), (5, by0 + 6), (5, by1), (22, by1)):
+                continue
+            if y >= by1 - 2:
+                s.set(x, y, pal["band"], 2 if x >= 11 else 1)
+            elif xx >= 20 and y <= by1 - 3:
+                s.set(x, y, pal["shine"], 3)
+            else:
+                s.set(x, y, pal["body"], 3 if xx >= 19 else 2)
+
+    # Signature yellow-over-white sweatband across body + fluttering two-prong tail right
+    sb_y = by0 + 2
+    sb_x0 = 10 + (lean if sb_y < 12 else 0)
+    sb_x1 = 22 + (lean if sb_y < 12 else 0)
+    for x in range(sb_x0, min(25, sb_x1)):
+        s.set(x, sb_y, pal["sb_top"], 3)
+        s.set(x, sb_y + 1, pal["sb_bot"], 3)
+    tx0 = min(24, sb_x1)
+    if slot in (0, 8, 9, 10):
+        s.line(tx0, sb_y, tx0 + 4, sb_y - 2, pal["sb_top"], 3)
+        s.line(tx0, sb_y + 1, tx0 + 4, sb_y, pal["sb_bot"], 3)
+    elif slot in (4, 5, 7):
+        s.line(tx0, sb_y, tx0 + 4, sb_y - 1, pal["sb_top"], 3)
+        s.line(tx0, sb_y + 1, tx0 + 4, sb_y + 2, pal["sb_bot"], 3)
+    else:
+        s.line(tx0, sb_y, tx0 + 3, sb_y, pal["sb_top"], 3)
+        s.line(tx0, sb_y + 1, tx0 + 4, sb_y + 2, pal["sb_bot"], 3)
+
+    # Signature red-and-white sneakers with yellow stripe grounded on feet_y=22
+    def draw_shoe(sx: int, sy: int, sw: int = 5) -> None:
+        s.rect(sx, sy, sw, 2, pal["shoe"], 2)
+        s.line(sx, sy + 2, sx + sw - 1, sy + 2, pal["sole"], 3)
+        s.set(sx + 1, sy, pal["stripe"], 3)
+
+    if slot in (7, 8):
+        # Right sneaker & lower-right corner slammed hard DOWN onto A button!
+        draw_shoe(6, 20, 5)
+        draw_shoe(16, 21, 6)
+    elif slot == 14:
+        # Guilty shuffle: right sneaker shifts +1px
+        draw_shoe(6, 20, 5)
+        draw_shoe(16, 20, 5)
+    elif slot == 0:
+        draw_shoe(5, 20, 5)
+        draw_shoe(14, 20, 5)
+    else:
+        draw_shoe(6, 20 + hop_feet, 5)
+        draw_shoe(15, 20 + hop_feet, 5)
+
+    # Crisp 1px black exterior outline
+    s.outline(pal["outline"], inside=False)
+
+    # Crisp Zip eyes & expressions drawn AFTER outline!
+    ex_off = lean if (by0 + 5) < 12 else 0
+    ey = by0 + 5
+    ex_l, ex_r = 7 + ex_off, 13 + ex_off
+    my = by0 + 11
+
+    if slot == 0:
+        # Skid arrival: wide eyes + 'O' mouth
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex, ey + 1, 2, 2, 0, 2)
+        s.rect(ex_l + 3, my, 3, 3, 0, 2)
+        s.set(ex_l + 4, my + 1, 14, 2)
+    elif slot == 1:
+        # Impatient peer down-left at loading bar
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey, ex + 3, ey, 0, 2)
+            s.rect(ex, ey + 1, 4, 3, 7, 3)
+            s.rect(ex, ey + 2, 2, 2, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 0, 2)
+    elif slot == 2:
+        # Skeptical half-lidded side-eye LEFT at Moy
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey + 1, ex + 3, ey + 1, 0, 2)
+            s.rect(ex, ey + 2, 4, 2, 7, 3)
+            s.rect(ex, ey + 2, 2, 2, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 0, 2)
+    elif slot == 3:
+        # Annoyed squint bounce
+        s.line(ex_l, ey, ex_l + 3, ey + 1, 0, 2)
+        s.line(ex_r, ey + 1, ex_r + 3, ey, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 4, 3, 7, 3)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 0, 2)
+    elif slot == 4:
+        # Steep V-brows + gritted white teeth!
+        s.line(ex_l, ey - 1, ex_l + 3, ey + 1, 0, 2)
+        s.line(ex_r, ey + 1, ex_r + 3, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 4, 3, 7, 3)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+        s.rect(ex_l + 1, my, 7, 3, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 7, 3)
+        s.set(ex_l + 4, my + 1, 0, 2)
+    elif slot == 5:
+        # Wild comic eye twitch (left eye HUGE, right eye tiny twitching squint!)
+        s.rect(ex_l - 1, ey, 5, 5, 7, 3)
+        s.set(ex_l + 1, ey + 2, 0, 2)
+        s.line(ex_r, ey + 1, ex_r + 3, ey + 2, 0, 2)
+        s.line(ex_r, ey + 3, ex_r + 3, ey + 2, 0, 2)
+        s.set(ex_l + 1, my + 1, 0, 2)
+        s.set(ex_l + 2, my, 0, 2)
+        s.set(ex_l + 3, my + 1, 0, 2)
+        s.set(ex_l + 4, my, 0, 2)
+        s.set(ex_l + 5, my + 1, 0, 2)
+    elif slot == 6:
+        # Fierce lock DOWN-RIGHT onto A button!
+        s.line(ex_l, ey - 1, ex_l + 3, ey + 1, 0, 2)
+        s.line(ex_r, ey + 1, ex_r + 3, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 4, 3, 7, 3)
+            s.rect(ex + 2, ey + 2, 2, 2, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 5, my + 1, 0, 2)
+        s.set(ex_l + 6, my, 0, 2)
+    elif slot in (7, 8):
+        # Feral / determined body-bump slam onto A (crazy V-brows, clenched grin)
+        s.line(ex_l, ey - 1, ex_l + 3, ey + 1, 0, 2)
+        s.line(ex_r, ey + 1, ex_r + 3, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 4, 3, 7, 3)
+            s.rect(ex + 2, ey + 2, 2, 2, 0, 2)
+        s.rect(ex_l + 1, my, 7, 3, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 7, 3)
+        s.set(ex_l + 3, my + 1, 0, 2)
+        s.set(ex_l + 5, my + 1, 0, 2)
+    elif slot == 9:
+        # Feral mash B (alternating 12Hz manic open shout!)
+        s.line(ex_l, ey - 1, ex_l + 3, ey + 1, 0, 2)
+        s.line(ex_r, ey + 1, ex_r + 3, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.set(ex + 2, ey + 2, 0, 2)
+        s.rect(ex_l + 1, my, 7, 3, 0, 2)
+        s.line(ex_l + 2, my, ex_l + 6, my, 7, 3)
+        s.rect(ex_l + 3, my + 1, 3, 2, 14, 2)
+    elif slot == 10:
+        # Shot 06 freeze lean toward A (wide frozen eyes, tight line)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 2, ey + 1, 2, 2, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 5, my + 1, 0, 2)
+    elif slot == 11:
+        # Shot 06 relief sag back
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey + 2, ex + 3, ey + 2, 0, 2)
+        s.rect(ex_l + 3, my + 1, 2, 2, 0, 2)
+    elif slot == 12:
+        # Shot 06 oh-no gulp!
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.set(ex + 1, ey + 2, 0, 2)
+        s.rect(ex_l + 3, my + 1, 2, 2, 0, 2)
+    elif slot == 13:
+        # Shot 08 Brick Valley guilty stare A (looking down at coiled road)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex, ey + 2, 2, 2, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 0, 2)
+    else:
+        # Slot 14: Shot 08 guilty side-glance B (pupils darted right)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 2, ey + 1, 2, 2, 0, 2)
+        s.line(ex_l + 2, my + 1, ex_l + 5, my + 1, 0, 2)
+    return s
+
+
+def make_terrace_zip_expr_sheet() -> ba.PixelBuf:
+    num = 15
+    sheet = ba.PixelBuf(30 * num, 24, fill=ba.TRANSP, with_light=True)
+    for fi in range(num):
+        fr = draw_terrace_zip_expr(fi)
+        ox = fi * 30
+        for y in range(24):
+            for x in range(30):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    return sheet
+
+
 def draw_s03_moy_bust(slot: int) -> ba.PixelBuf:
     """Draw one 88x140 giant inside-screen canonical Moy bust (anchor cx=44, top head ~y=10, torso extends to y=139
     so Moy stands grounded behind the bottom CRT glass lip instead of floating!).
@@ -3997,6 +4463,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
 
     s03_backdrop = make_s03_crt_backdrop()
     s03_bezel = make_s03_crt_bezel()
+    terrace_moy_expr = make_terrace_moy_expr_sheet()
+    terrace_zip_expr = make_terrace_zip_expr_sheet()
     s03_moy_bust = make_s03_moy_bust_sheet()
     s04_zip_bust = make_s04_zip_bust_sheet()
     s05_moy_worry = make_s05_moy_worry_sheet()
@@ -4028,6 +4496,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s02_fx_sheet", s02_fx_sheet),
         ("s03_crt_backdrop", s03_backdrop),
         ("s03_crt_bezel", s03_bezel),
+        ("terrace_moy_expr", terrace_moy_expr),
+        ("terrace_zip_expr", terrace_zip_expr),
         ("s03_moy_bust", s03_moy_bust),
         ("s04_zip_bust", s04_zip_bust),
         ("s05_moy_worry", s05_moy_worry),

@@ -1371,6 +1371,57 @@
     }
   }
 
+  // Whole-number nearest-neighbour sprite upscaler (owner rule 2026-12-04: close-ups are the terrace
+  // sprite scaled by whole numbers — 2x, 3x, 4x, 5x — never a separately drawn design!).
+  function blitLitSpriteScaled(dst, dw, dh, sheet, lightSheet, sx0, sy0, sw, sh, dx, dy, scale, ramps, lit, flipX = false, exempt = null) {
+    if (!sheet || scale < 1) return;
+    const sc = Math.round(scale);
+    for (let y = 0; y < sh; y++) {
+      const baseY = dy + y * sc;
+      if (baseY + sc <= 0 || baseY >= dh) continue;
+      for (let x = 0; x < sw; x++) {
+        const baseX = dx + x * sc;
+        if (baseX + sc <= 0 || baseX >= dw) continue;
+        const srcX = flipX ? (sw - 1 - x) : x;
+        const si = (sy0 + y) * sheet.w + (sx0 + srcX);
+        let c = sheet.data[si];
+        if (c === TRANSP) continue;
+        if (lit && lightSheet && (!exempt || !exempt.has(c))) {
+          const lv = lightSheet.data[si];
+          if (c !== 7 && lv < 5) c = ramps[c][lv];
+        }
+        const y0 = Math.max(0, baseY), y1 = Math.min(dh, baseY + sc);
+        const x0 = Math.max(0, baseX), x1 = Math.min(dw, baseX + sc);
+        for (let py = y0; py < y1; py++) {
+          const row = py * dw;
+          for (let px = x0; px < x1; px++) dst[row + px] = c;
+        }
+      }
+    }
+  }
+
+  // Shared unlabelled crimson button cap at bottom-right CRT lip (Shots 03, 04, and 05 — wordless, NO 'A' letter!)
+  function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0) {
+    const btnX = 248 - ox, btnBaseY = 191 - oy;
+    const by = btnBaseY + (pressed ? 5 : 0);
+    const bh = pressed ? 10 : 15;
+    // Soft warm tap glow halo fading out after Shot 02's press (or bright on impact)
+    if (tapGlow > 0.05) {
+      const gx = btnX - 3, gy = by - 3, gw = 44, gh = bh + 6;
+      fbRect(fb, vpW, vpH, gx, gy, gw, gh, tapGlow > 0.5 ? 10 : 36);
+      if (tapGlow > 0.45) fbRect(fb, vpW, vpH, gx - 1, gy - 1, gw + 2, gh + 2, 7);
+    }
+    // Dark stone housing collar
+    fbRect(fb, vpW, vpH, btnX - 5, btnBaseY + 8, 48, 14, 0);
+    fbRectFill(fb, vpW, vpH, btnX - 4, btnBaseY + 9, 46, 12, 54);
+    // Unlabelled chunky crimson cap (exact same clean red dome as Shots 01 & 02!)
+    fbRect(fb, vpW, vpH, btnX - 1, by - 1, 40, bh + 2, 0);
+    fbRectFill(fb, vpW, vpH, btnX, by, 38, bh, 8);
+    fbRectFill(fb, vpW, vpH, btnX + 3, by + 1, 32, 2, 14);
+    fbRectFill(fb, vpW, vpH, btnX + 26, by + 2, 5, 2, 7); // specular dome glint
+    fbRectFill(fb, vpW, vpH, btnX, by + bh - (pressed ? 1 : 2), 38, pressed ? 1 : 2, 36);
+  }
+
   function fbRectFill(dst, dw, dh, x, y, w, h, c) {
     const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
     const x1 = Math.min(dw, Math.round(x + w)), y1 = Math.min(dh, Math.round(y + h));
@@ -1838,6 +1889,9 @@
     if (fillPx > 0) {
       fbRectFill(fb, vpW, vpH, bx + 4, by + 4, fillPx, bh - 8, fillCol);
       fbRectFill(fb, vpW, vpH, bx + 4, by + 4, fillPx, 2, 7);
+    } else if (Math.floor(t * 6) & 1) {
+      // Empty bar blinking cursor matching Shot 02's last wake frame
+      fbRectFill(fb, vpW, vpH, bx + 4, by + 4, 4, bh - 8, 27);
     }
 
     // 4-dot spinner centered below the bar
@@ -1900,21 +1954,26 @@
 
   function renderShot03(fb, vpW, vpH, framing) {
     // Shot 03 (7.00..9.75 s -> lt = 0.0..2.75 s): Inside Machine Looking Out — Slow Load & Coughed Pixel!
+    // Owner rules (2026-12-04): Moy is the canonical terrace sprite nearest-neighbour x4 (no cloth!),
+    // loading bar opens EMPTY from Shot 02's wake -> chunk 1 -> chunk 2 -> dead stall -> cough,
+    // and the unlabelled button sits at the bottom-right lip fading from Shot 02's tap glow.
     const t = state.time;
     const lt = ((t % 2.75) + 2.75) % 2.75;
     const lit = state.lighting;
 
     let shudderX = 0;
     if (lt >= 1.45 && lt < 1.68) shudderX = (Math.floor(lt * 32) % 2 === 0 ? -2 : 2);
-    const fillPx = lt < 0.28 ? 28 : (lt < 0.58 ? 40 : 52);
+    // Opens EMPTY (0 px) matching Shot 02 -> 1st chunk on cut (20 px) -> 2nd chunk (40 px) -> dead stall!
+    const fillPx = lt < 0.14 ? 0 : (lt < 0.48 ? 20 : 40);
     const spinStep = lt < 0.75 ? Math.floor(lt * 4) : 3;
     const coughDip = (lt >= 1.58 && lt <= 1.68);
+    const tapGlow = lt < 0.75 ? (1.0 - lt / 0.75) : 0;
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
       shudderX, fillPx, spinStep, coughDip,
     }, (rampsFocus, ox, oy) => {
-      const moyS = assets["s03_moy_bust.png"];
-      const moyL = assets["s03_moy_bust_light.png"];
+      const moyS = assets["terrace_moy_expr.png"];
+      const moyL = assets["terrace_moy_expr_light.png"];
       let slot = 0, dy = 0;
       if (lt < 0.75) {
         dy = -Math.round(Math.abs(Math.sin(lt * 10)) * 3);
@@ -1925,24 +1984,26 @@
         const blink = (lt >= 0.94 && lt <= 1.04) || (lt >= 1.26 && lt <= 1.34);
         slot = blink ? 2 : (lt >= 1.08 ? 3 : 0);
       } else if (lt < 1.75) {
-        dy = -2; slot = 4; // HUGE wide-eyed shock on bar cough!
+        dy = -2; slot = 4; // HUGE eyes-pop shock on bar cough!
       } else if (lt < 2.45) {
-        dy = 1; slot = (lt >= 1.82) ? 5 : 4; // huge eyes track coughed stray pixel down-right!
+        dy = 1; slot = (lt >= 1.82) ? 5 : 4; // eyes track coughed stray pixel down-right!
       } else {
         slot = (lt >= 2.48 && lt <= 2.58) ? 2 : 0; // sweet patient blink & smile!
       }
-      // Position Moy's big bust dead-centre (head/eyes/mouth cleanly above loading bar y=158, torso down behind bottom bezel!)
-      const dstX = 192 - 44 - ox;
-      const dstY = 74 + dy - oy;
-      blitLitSprite(fb, vpW, vpH, moyS, moyL, slot * 88, 0, 88, 140, dstX, dstY, rampsFocus, lit);
+      // Terrace Moy nearest-neighbour x4 (96x96 slot -> ~80x84 outlined Moy) grounded on terrace grass behind bar!
+      const dstX = 160 - 48 - ox;
+      const dstY = 90 + dy - oy;
+      blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, slot * 24, 0, 24, 24, dstX, dstY, 4, rampsFocus, lit);
+      // Shared unlabelled crimson button at bottom-right lip, fading from Shot 02's body-tap glow
+      drawCRTLipButton(fb, vpW, vpH, ox, oy, false, tapGlow);
     }, (bx, by, bw, bh, ox, oy) => {
-      // Glitch scanline flash + COUGHED STRAY PIXEL arcing off the hollow loading bar!
+      // Glitch scanline flash + COUGHED STRAY PIXEL arcing off the 2nd loading chunk!
       if (lt >= 1.52 && lt <= 1.76) {
         fbRectFill(fb, vpW, vpH, 50 - ox, by + 8, 284, 2, 7);
       }
       if (lt >= 1.62 && lt <= 2.45) {
         const u = (lt - 1.62) / 0.78;
-        const px = bx + 4 + 52 + u * 42;
+        const px = bx + 4 + 40 + u * 44;
         const py = by + 10 - Math.sin(Math.min(u * 2.2, 1) * Math.PI) * 18 + u * u * 68;
         if (py + oy < 206) {
           fbRect(fb, vpW, vpH, px - 1, py - 1, 9, 9, 0);
