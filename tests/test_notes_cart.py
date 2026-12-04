@@ -279,6 +279,44 @@ def test_an_empty_vault_is_an_empty_page_whose_verb_makes_a_note(tmp_path):
     assert _s(ws)["asking"] == "new"
 
 
+class _NoCard:
+    """A `files` handle over a console with no card: every call an error."""
+
+    def list(self):
+        return None, "no storage"
+
+
+@pytest.mark.parametrize("desk", (False, True))
+@pytest.mark.parametrize("why", ("off", "no card"))
+def test_notes_without_its_files_says_so_and_never_crashes(tmp_path, desk, why):
+    """Notes with no vault draws its empty, on a handheld and in a desk
+    window: a console with no card answers `files.list()` an error, and
+    Settings' App permissions switches turned off leave `files`,
+    `open_editor` and `prefs` None (2026-12-04: the Waveshare's Notes died
+    on its first `files.list()` with "files:documents" turned off)."""
+    ws = (build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0) if desk
+          else build_ws(tmp_path))
+    _seed(ws, "kept")
+    cart = next(c for c in ws.carts.all if c.get("title") == "Notes")
+    if why == "off":
+        from runtime import app_perms
+        for perm in ("files:documents", "clipboard", "prefs"):
+            ws.consent.turn(app_perms.app_id(cart), perm, False)
+        ns, drv = _open(ws)
+        assert ns["files"] is None and ns["open_editor"] is None and ns["prefs"] is None
+        want = "denied"
+    else:
+        ns, drv = _open(ws)
+        ns["files"] = _NoCard()
+        _act(ws, drv, "opened")
+        want = "nostore"
+    assert _s(ws)["view"] == want and not _s(ws)["store"]
+    assert ns["names"] == [] and ns["ed"] is None
+    _type(drv, "n")                             # New note's key: not on offer
+    assert _s(ws)["asking"] == "none"
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+
+
 # ---------------------------------------------------------------------------
 # a note open
 # ---------------------------------------------------------------------------

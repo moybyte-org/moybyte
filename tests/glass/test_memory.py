@@ -358,6 +358,70 @@ def a_stuck_run_with_the_vm_down_is_ended(board):
         board.cmd("vmstop need", wait_for="REMOTE vmstop")
 
 
+# The PSRAM heap's largest block (esp32.idf_heap_info: the PSRAM region is the
+# one over 4 MB).
+_PS_LARGEST = ("max(r[2] for r in __import__('esp32').idf_heap_info(__import__('esp32').HEAP_DATA)"
+               " if r[0] > (4 << 20))")
+
+_CUT_AND_ASK = """
+import moy_alloc, moy_pages
+fill = []
+out = None
+ink = b'\\xa5' * 4096
+zero = bytes(4096)
+try:
+    while %(lg)s >= 480 * 1024 and len(fill) < 200:
+        fill.append(moy_alloc.alloc(400 * 1024))
+    big = len(fill)
+    while %(lg)s >= 128 * 1024 and len(fill) < big + 400:
+        fill.append(moy_alloc.alloc(64 * 1024))
+    for v in fill[:big:2]:
+        for i in range(0, len(v) - 4095, 4096):
+            v[i:i + 4096] = ink
+        moy_alloc.free(v)
+    fill = fill[1:big:2] + fill[big:]
+    lg = %(lg)s
+    st = (moy_pages.stats(), [r for r in __import__('esp32').idf_heap_info(
+        __import__('esp32').HEAP_DATA) if r[0] > (4 << 20)])
+    used = st[0][1]
+    try:
+        v = moy_alloc.alloc(600 * 1024)
+    except MemoryError:
+        v = None
+    took = moy_pages.stats()[1] - used
+    clean = v is not None and all(bytes(v[i:i + 4096]) == zero for i in range(0, len(v), 4096))
+    if v is not None:
+        moy_alloc.free(v)
+    out = (lg, v is not None, took, clean, moy_pages.stats()[1] - used, st)
+finally:
+    for v in fill:
+        moy_alloc.free(v)
+ws._pg_cut = out
+"""
+
+
+def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
+    """moy_alloc.alloc (moybuf's payloads: Paint's drawing, 614,400 B) takes
+    PSRAM pages where the heap has no block that size
+    (native/moy_alloc/modmoy_alloc.c). PSRAM is filled with 400 KB buffers,
+    its rest with 64 KB ones, and every other 400 KB buffer is inked and
+    freed: holes no free neighbour can join, so the heap's largest block is
+    under the 600 KB asked while it holds megabytes of whole pages. The
+    buffer comes out of the page window, zeroed over the ink, and its pages
+    go back with it. The cut, the buffer and the fill's free are one exec, so
+    no frame allocates between them."""
+    if not board.pyval("__import__('moy_pages').stats()[0]", strict=True):
+        pytest.skip("this board has no page window")
+    board.pyexec(_CUT_AND_ASK % {"lg": _PS_LARGEST}, strict=True, timeout=60)
+    lg, got, took, zero, kept, st = board.pyval("ws._pg_cut", strict=True)
+    board.pyexec("del ws._pg_cut", strict=True)
+    assert lg < 600 * 1024, "the cut left a %d-byte block" % lg
+    assert got, "600 KB refused with the heap's largest block %d bytes: pages, heap %r" % (lg, st)
+    assert took >= 600 * 1024, "the buffer took %d bytes of the window" % took
+    assert zero, "a buffer of pages came back unzeroed"
+    assert kept == 0, "%d bytes of the window stayed mapped after its free" % kept
+
+
 def mem_reports_the_heap(board):
     line = board.cmd("mem", wait_for="REMOTE mem")
     assert line is not None and "live=" in line and "free=" in line, line
@@ -366,6 +430,11 @@ def mem_reports_the_heap(board):
 @needs("console")
 def test_mem_reports_the_heap(board):
     mem_reports_the_heap(board)
+
+
+@needs("console")
+def test_a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
+    a_big_buffer_the_heap_cannot_give_whole_is_pages(board)
 
 
 @needs("console")

@@ -42,7 +42,7 @@ s = ui.state(
     md=False,                       # ...it is Markdown: Open link
     can_run=False,                  # ...it is a program: Run
     selecting=False,                # ...Select is on
-    view=ui.enum("nostore", "empty", "list", "note", init="list"),   # what a handheld shows
+    view=ui.enum("denied", "nostore", "empty", "list", "note", init="list"),   # what a handheld shows
     side=ui.opt(0),                 # the desk's vault column, as its divider left it
     asking=ui.enum("none", "new", "rename", init="none"),
     typed="",                       # the name the dialog holds
@@ -68,13 +68,15 @@ def shown(name):
 
 def _refresh(keep=None):
     global names
-    got, err = files.list()
+    # `files` is None where Settings turned "files:documents" off: no vault
+    got, err = files.list() if files is not None else (None, "denied")
     s.store = err is None
     names = list(got) if err is None else []
     s.notes = [{"name": NEW, "shown": "New note", "icon": "new", "new": True}] + [
         {"name": n, "shown": shown(n), "icon": ICON.get(files.badge(n), "doc"), "new": False}
         for n in names]
-    s.view = "nostore" if err is not None else "note" if s.editing else "list" if names else "empty"
+    s.view = ("denied" if files is None else "nostore" if err is not None
+              else "note" if s.editing else "list" if names else "empty")
     if keep is not None and keep in names:
         s.cur = keep
     elif s.cur not in names:
@@ -101,7 +103,8 @@ def _show(handle, routed=False):
     s.can_run = ed.can_run()
     s.selecting = False
     _status()
-    prefs.set("last", ed.name())
+    if prefs is not None:
+        prefs.set("last", ed.name())
     _refresh(ed.name())
 
 
@@ -118,7 +121,7 @@ def _shut():
 
 
 def _open_name(name):
-    got = open_editor(name)
+    got = open_editor(name) if open_editor is not None else None
     if got is not None:
         _show(got)
 
@@ -135,11 +138,11 @@ def opened():
     """A note the console was asked to open (Files routed a `.md`, a `.json`
     or a `.txt` here) is shown; else the last one opened, where it is kept."""
     _refresh()
-    asked = open_editor()
+    asked = open_editor() if open_editor is not None else None
     if asked is not None:
         _show(asked, True)
         return
-    last = prefs.get("last")
+    last = prefs.get("last") if prefs is not None else None
     if last in names:
         _open_name(last)
 
@@ -351,6 +354,10 @@ def _no_store():
     ui.empty("No storage", icon="notes", lines=["Notes keep to a card;", "put one in to start."])
 
 
+def _denied():
+    ui.empty("Files are off", icon="notes", lines=["Notes may keep files again", "from Settings, App permissions."])
+
+
 NO_NOTES = ("No notes yet", ["A note can be a list, a story,", "a plan or a little program."])
 
 
@@ -375,7 +382,8 @@ def _blank():
 def _no_note():
     # the desk's note pane with none open: the desk's one empty, whose verbs
     # are the vault's rows beside it, New note the first
-    ui.switch("view", {"nostore": _no_store, "empty": _no_notes_words, "_": _pick})
+    ui.switch("view", {"denied": _denied, "nostore": _no_store, "empty": _no_notes_words,
+                       "_": _pick})
 
 
 def build():
@@ -383,11 +391,12 @@ def build():
         # the desk: the vault beside the note
         with ui.panes("row", "desk", shown="@desk"):
             with ui.pane("vault", size="side", start=280, head=False):
-                ui.switch("view", {"nostore": _blank, "_": _vault})
+                ui.switch("view", {"denied": _blank, "nostore": _blank, "_": _vault})
             with ui.pane("doc", grow=True, head=False):
                 ui.switch("editing", {True: _note, False: _no_note})
         # a handheld: one at a time
-        ui.switch("view", {"nostore": _no_store, "empty": _no_notes, "list": _vault, "note": _note},
+        ui.switch("view", {"denied": _denied, "nostore": _no_store, "empty": _no_notes,
+                           "list": _vault, "note": _note},
                   shown="!@desk")
         with ui.popover("row_menu", anchor="notes.cur", shown="menu", close="close_menu",
                         w="{@desk?260:186}", wash="page"):
