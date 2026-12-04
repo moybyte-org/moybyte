@@ -1420,11 +1420,33 @@ def pump():
     the REPL (which is how provision.sh and mpremote get the board back),
     and `pump()` there takes the loop up again on the heap as it stood,
     which is how the on-glass suite reads a serving board's heap between
-    two rounds (tests/glass/test_web.py's `look`)."""
+    two rounds (tests/glass/test_web.py's `look`).
+
+    A turn that raises is said on the serial line and the loop goes on, so
+    one failed turn (a MemoryError on the C3's one heap) never leaves the
+    board at the REPL, neither serving nor resetting. The same error again
+    is said once a second, not every turn."""
     turn = _TURN[0]
+    said = [None, 0]
     while turn is not None:
-        turn()
+        try:
+            turn()
+        except Exception as exc:         # noqa: BLE001 -- the next turn retries
+            _turn_failed(exc, said)
         time.sleep_ms(10)
+
+
+def _turn_failed(exc, said):
+    """`exc` said, unless `said` (the last line and when) said it under a
+    second ago; a MemoryError collects first, so the next turn has the heap
+    back."""
+    if isinstance(exc, MemoryError):
+        gc.collect()
+    line = "ZERO turn ERR %s: %s" % (type(exc).__name__, exc)
+    now = time.ticks_ms()
+    if line != said[0] or time.ticks_diff(now, said[1]) >= 1000:
+        print(line)
+        said[0], said[1] = line, now
 
 
 def serve():
