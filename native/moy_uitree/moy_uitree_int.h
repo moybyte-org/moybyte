@@ -192,7 +192,7 @@ typedef struct {
                                 // gap (GAP_*) in btn and nbtn, its cols and rows in lit's nibbles
     int16_t mark;               // a button's marked= cond: drawn current while it holds; a
                                 // field's, a toggle's or a slider's when= cond: greyed (NL_HIDE:
-                                // not shown) while it fails;
+                                // not shown) while it fails; a link's or a card's acts= cond;
                                 // a hints row's tail= cond
 } uit_node_t;
 

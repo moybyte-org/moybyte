@@ -31,7 +31,7 @@ MODES = {"md": "Markdown", "code": "Program", "json": "Data", "text": "Text"}
 NEW = "+new"           # the list's first row, New note: no note's name
 
 s = ui.state(
-    notes=ui.model(key="name", name="", shown="", icon=""),   # New note, then the vault
+    notes=ui.model(key="name", name="", shown="", icon="", new=False),   # New note, then the vault
     cur=ui.row_of("notes"),
     store=True,                     # a card to keep notes on
     editing=False,                  # a note is open
@@ -71,8 +71,9 @@ def _refresh(keep=None):
     got, err = files.list()
     s.store = err is None
     names = list(got) if err is None else []
-    s.notes = [{"name": NEW, "shown": "New note", "icon": "new"}] + [
-        {"name": n, "shown": shown(n), "icon": ICON.get(files.badge(n), "doc")} for n in names]
+    s.notes = [{"name": NEW, "shown": "New note", "icon": "new", "new": True}] + [
+        {"name": n, "shown": shown(n), "icon": ICON.get(files.badge(n), "doc"), "new": False}
+        for n in names]
     s.view = "nostore" if err is not None else "note" if s.editing else "list" if names else "empty"
     if keep is not None and keep in names:
         s.cur = keep
@@ -328,7 +329,8 @@ ui.action("follow", "Open link", follow, keys=("ctrl+o",), when="md", off="hide"
 def _vault():
     with ui.scroll("vault"):
         with ui.rows("notes", cur="cur", pick=True):
-            ui.link("open", icon="{.icon}", label="{.shown}")
+            # New note is an action, not a note: one click makes it (acts=)
+            ui.link("open", icon="{.icon}", label="{.shown}", acts=".new")
 
 
 def _note():

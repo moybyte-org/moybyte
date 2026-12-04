@@ -1031,7 +1031,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"` |
 | `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
 | `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` |
-| `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond |
+| `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
 | `toggle` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `hint` tpl |
 | `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"`, `icon` tpl |
 | `field` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `max` int, `secret` bool, `hint` tpl, `grow` bool, `commit` bool, `edit` `"open"` `"stop"`, `keys` `"text"` `"number"` `"name"`, `changed` hook |
@@ -1040,7 +1040,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `cells` | 2 | state | `clear` int, `count` int, `first` int, `cols` int, `side` int, `gap` int, `edge` bool, `on` action or hook, `pick` action or hook, `focus` cond |
 | `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"`, `pick` bool |
 | `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl, `pick` bool |
-| `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl |
+| `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl, `acts` cond |
 | `table` | 2 | model | `cols` list, `cur` name, `on` action or hook, `changed` hook, `empty` tpl, `focus` cond, `hint` tpl, `row` int |
 | `col` | 2 | tpl | none |
 | `dialog` | 1 | tpl | `buttons` list of action, `kind` `"primary"` `"danger"`, `look` `"keys"`, `labels` list of tpl |
@@ -1097,8 +1097,11 @@ a mouse's click makes the row current and opens nothing, a double click
 (its second click within the console's double-click time, near the first)
 or Enter opens it, and under touch a tap opens it. The rule is the
 engine's (the tap count `moy_ui_api_taps`, the input in use): the app
-writes the open action once and never times a click. A list without it
-acts on one click, as a menu or a list of places does.
+writes the open action once and never times a click. A row that is an
+action and no thing -- a list's create item, New note, New drawing --
+says so with its link's or card's `acts=` (a cond, `acts=".new"` over a
+model field) and acts on one click under every input. A list without
+`pick` acts on one click, as a menu or a list of places does.
 
 **A field is edited only after Enter (owner, 2026-11-24).** A focused
 `ui.field` is a stop like any other: the arrows, WASD and the trackball move

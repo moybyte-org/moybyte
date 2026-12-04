@@ -2037,7 +2037,7 @@ SCHEMA = {
     "hints": dict(_C, keys="text", label="text", tail="cond", drop="cond", on="action1"),
     "info": dict(_C, label="text", value="text", icon="text", signal="int", tag="text", tone="text"),
     "link": dict(_C, value="text", label="text", icon="text", signal="int", focus="cond", tag="text",
-                 tone="text", swatch="text", sub="text", count="text", mark="text"),
+                 tone="text", swatch="text", sub="text", count="text", mark="text", acts="cond"),
     "button": dict(_C, kind="lit", label="text", icon="text", alone="lit", span="lit", arg="lit",
                    focus="cond", grow="lit", marked="cond", w="int", tone="text", look="lit"),
     "toggle": dict(_C, label="text", on="action0", focus="cond", hint="text", when="cond", off="lit"),
@@ -2057,7 +2057,7 @@ SCHEMA = {
                   changed="action1", group="lit", pad="int", flow="lit", look="lit", tone="text",
                   label="text", pick="lit"),
     "card": dict(_C, label="text", sub="text", badge="text", label_icon="text", image="image",
-                 icon="text", tone="text", fill="text"),
+                 icon="text", tone="text", fill="text", acts="cond"),
     # G9, G13: a picture of its own (an image state, its fallback icon), a
     # progress bar (max= is required), a page that says why there is nothing
     "picture": dict(_C, image="image", icon="text", side="int", tone="text", on="action0", look="lit"),

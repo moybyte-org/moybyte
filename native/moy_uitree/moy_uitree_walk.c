@@ -326,11 +326,14 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
 
 // Whether action `a` of node k, activated on `row`, only makes the row current: the act of
 // a row's or a card's stop in a pick=True list, under a mouse's single click (a key opens
-// it, a double click's second click, and a tap under touch).
-static int picks_only(const uit_t *e, int a, int k, int row)
+// it, a double click's second click, and a tap under touch), but on a row its acts= names
+// an action, which acts on one click.
+static int picks_only(uit_t *e, int a, int k, int model, int row)
 {
     if (row < 0 || a != NODE(k)->act || UIT_IS_LIST(NODE(k)->kind) || e->input == UIT_IN_TOUCH
         || e->taps == 0 || e->taps == 2)
+        return 0;
+    if (NODE(k)->mark >= 0 && uit_cond_eval(e, NODE(k)->mark, model, row))
         return 0;
     int list = uit_list_of(e, k);
     return list >= 0 && (NODE(list)->lit & (NODE(list)->kind == UIT_ROWS ? RS_PICK
@@ -339,7 +342,7 @@ static int picks_only(const uit_t *e, int a, int k, int row)
 
 static void fire(uit_t *e, int a, int k, int model, int row, const char *how)
 {
-    if (how == NULL && picks_only(e, a, k, row))
+    if (how == NULL && picks_only(e, a, k, model, row))
         return;
     uit_buf_t b = {0};
     char id[UIT_ID_MAX * 2 + 2];

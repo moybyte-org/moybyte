@@ -1325,3 +1325,32 @@ def test_a_fields_selection_draws_on_the_selection_ground(tmp_path):
     after = ground()
     grown = [c for c in after if after[c] > before.get(c, 0) + 20]
     assert grown, "the selection drew its ground in the field"
+
+
+# -- a pick list's create item is an action: one click or tap makes the thing ----------
+
+@pytest.mark.parametrize("kind", ["keys", "touch"], ids=["mouse", "touch"])
+def test_one_click_on_new_drawing_makes_one(tmp_path, kind):
+    ws, drv, app = _desk_app(tmp_path, "myart")
+    from runtime import myart_app
+    x, y = _item_at(ws, "myart", app, myart_app.NEW)
+    try:
+        ui_draw.input_kind(kind)
+        _click_at(drv, x, y)
+        _frames(ws, drv)
+    finally:
+        ui_draw.input_kind("keys")
+    assert "artwork" in _opened(ws, "myart"), "New drawing acted on one click"
+
+
+@pytest.mark.parametrize("finger", [False, True], ids=["mouse", "touch"])
+def test_one_click_on_new_note_asks_its_name(tmp_path, finger):
+    from test_notes_cart import _desk, _box, _tap
+    ws, ns, drv = _desk(tmp_path)
+    _tap(drv, _box(ws, ns["NEW"] + "/open"), finger=finger)
+    s = ws.run.player.tree.engine.s._v
+    assert s["asking"] == "new", "New note acted on one click"
+    ws.run.player.tree.act("cancel")
+    drv.frame(1 / 30)
+    _tap(drv, _box(ws, "story/open"), finger=finger)
+    assert (ns["ed"] is not None) == finger, "a note itself: a click picks, a tap opens"

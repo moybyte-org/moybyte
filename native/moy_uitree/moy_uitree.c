@@ -1539,6 +1539,15 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= NL_HIDE;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
+    if (!strcmp(name, "acts") && (kind == UIT_LINK || kind == UIT_CARD)) {
+        // acts=: the rows where it holds are actions (a list's create item), which act on a
+        // pick=True list's single click (`picks_only`)
+        int c = uit_cond_compile(e, src, model);
+        if (c < 0)
+            return c;
+        N->mark = (int16_t)c;
+        return add_prop(e, node, name, src, repr, PK_COND, c);
+    }
     if (!strcmp(name, "marked") && kind == UIT_BUTTON) {
         int c = uit_cond_compile(e, src, model);
         if (c < 0)

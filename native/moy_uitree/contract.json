@@ -1586,6 +1586,10 @@
     "focus": {
      "type": "cond",
      "level": 1
+    },
+    "acts": {
+     "type": "cond",
+     "level": 2
     }
    }
   },
@@ -1980,6 +1984,10 @@
      "type": "tpl",
      "level": 2,
      "owner": "shell"
+    },
+    "acts": {
+     "type": "cond",
+     "level": 2
     }
    }
   },

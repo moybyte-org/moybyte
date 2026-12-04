@@ -51,7 +51,8 @@ s = ui.state(
     none=False,                 # nothing drawn yet
     count="",                   # the caption: how many, and the wallpaper's drawing
     wall="",
-    art=ui.model(key="id", id="", label="", icon="", tone="", badge="", pic=ui.IMAGE),
+    art=ui.model(key="id", id="", label="", icon="", tone="", badge="", pic=ui.IMAGE,
+                 new=False),       # new: New drawing's card, an action (acts=)
     cur=ui.row_of("art"),
     picked=False,               # a drawing is focused, not New drawing
     game_ok=False,              # ...and it is the size a game takes
@@ -84,9 +85,9 @@ def _set(lay, name, value):
 
 def _rows(lay):
     rows = [{"id": NEW, "label": "New drawing", "icon": "new", "tone": "value", "badge": "",
-             "pic": None}]
+             "pic": None, "new": True}]
     for name in lay.drawings:
-        rows.append({"id": name, "label": shown(name), "icon": "", "tone": "",
+        rows.append({"id": name, "label": shown(name), "icon": "", "tone": "", "new": False,
                      "badge": "wallpaper" if name == lay.wallpaper else "",
                      "pic": ui.image.store(DRAWINGS + "/" + name)})
     return rows
@@ -206,7 +207,7 @@ def _grid():
     with ui.cards("art", cur="cur", changed="moved", pick=True, w="{@desk?152:88}", h="{@desk?114:66}",
                   pad="{@desk?11:12}", shown="!none"):
         ui.card("open", label="{.label}", icon="{.icon}", tone="{.tone}", badge="{.badge}",
-                image=".pic")
+                image=".pic", acts=".new")
     with ui.foot(shown="@desk && !none"):
         ui.label("{status}", tone="dim", face="caption")
         ui.button("trash", "danger", shown="picked")
