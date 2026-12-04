@@ -3481,7 +3481,7 @@ def make_s16_island_map() -> ba.PixelBuf:
     """Overhead broken-island hub map (384x240, 100% MOY64), traced from Shot 01's view off Castle Hill: what is
     near in Shot 01 is low on the map, what is far is high, and left stays left.
       - Castle Hill (82, 172): the headland in the bottom-left, whole in both framings, with its tower and the
-        dim Game Machine (dome with five empty socket dots, dead screen, deck)
+        dim Game Machine (dome with five empty hollow sockets, dead screen, deck)
       - Brick Valley (180, 182): the gatehouse in the island's south-west lowlands at the far end of the brick
         bridge over the channel from Castle Hill
       - Chord Cove (184, 140): the bay cut into the west coast just north of the valley, its tide out (sand
@@ -3601,7 +3601,7 @@ def make_s16_island_map() -> ba.PixelBuf:
         b.ellipse(fx - 2, fy - 3, fr * 0.42, fr * 0.28, 35, 2)
 
     # 6. CASTLE HILL (82, 172): watchtower and the dim Game Machine, drawn like Shot 01's: the stone dome with
-    # its dark band and five empty socket dots, the dead screen, the deck with the A button and the stick
+    # its dark band and five empty hollow sockets, the dead screen, the deck with the A button and the stick
     b.rect(46, 150, 14, 36, 0, 1)                      # tower
     b.rect(47, 151, 12, 34, 50, 2)
     for k in range(3):
@@ -3613,8 +3613,10 @@ def make_s16_island_map() -> ba.PixelBuf:
     b.ellipse(mcx, 158, 17, 10, 52, 2)
     b.ellipse(mcx, 159, 14, 7, 0, 0)                   # dark crown band
     for k, gx in enumerate((mcx - 10, mcx - 5, mcx, mcx + 5, mcx + 10)):
-        gy = 157 if k in (1, 2, 3) else 159
-        b.set(gx, gy, 49, 2)                            # five empty socket dots
+        gy = 155 if k in (1, 2, 3) else 156
+        for (dx, dy) in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            b.set(gx + dx, gy + dy, 49, 2)              # five empty sockets: hollow 3 px diamonds
+        b.set(gx, gy, 0, 0)
     b.rect(mcx - 17, 158, 35, 28, 0, 1)                # cabinet
     b.rect(mcx - 16, 159, 33, 26, 52, 2)
     b.rect(mcx - 16, 159, 3, 26, 50, 2)
