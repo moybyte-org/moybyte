@@ -282,7 +282,7 @@ ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("ct
           off="hide")
 ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), when="listed", off="hide")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
-          when="listed && asking=none && !menu", off="hide", hint="")
+          when="listed && asking=none && !menu && cur!=+new", off="hide")
 ui.action("close_menu", "Close", close_menu)
 ui.action("make", "Make", make)
 ui.action("rename_it", "Rename", make)

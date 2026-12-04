@@ -277,7 +277,7 @@ ui.action("f2_name", "Rename", rename_key, takes="row", row="cur",
 ui.action("dup_key", "Duplicate", _verb("COPY"), takes="row", row="cur", keys=("ctrl+d",),
           when="files_shown && cur.v_copy && asking=none", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
-          when="files_shown && asking=none && !menu", off="hide", hint="")
+          when="files_shown && asking=none && !menu", off="hide")
 ui.action("close_menu", "Close", close_menu)
 ui.action("cancel", "Cancel", cancel)
 ui.action("rename_it", "Rename", rename_it)
