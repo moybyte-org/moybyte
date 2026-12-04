@@ -204,8 +204,9 @@ typedef struct {
 // prints on them; Back/Select/View is `select`, Start/Menu/Options `start`
 // (the console's key), the centre button `home`; the d-pad (a hat, or
 // buttons) and the left stick past half its travel are the directions; the
-// shoulders L and R type the tab keys Q and E, as the page's do, except while
-// a game owns the keys or a text field has them (moy_pad3_typed's quiet).
+// shoulders L and R press the tab keys (MOY_INPUT_TAB_KEY: Q and E, and
+// Ctrl+PgUp and Ctrl+PgDn while a text field has the keys), as the page's
+// do, except while a game owns the keys (moy_pad3_typed's quiet).
 // Which HID button sits where is the maker's, a LAYOUT:
 //   ANDROID   1 bottom, 2 right, 4 left, 5 top, 7 L, 8 R, 11 Back, 12 Start,
 //             13 centre: the order Linux and Android give a HID gamepad's

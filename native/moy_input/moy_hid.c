@@ -1463,14 +1463,14 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     moy_input_set_mask(table, src, buttons & ((1u << moy_input_nbuttons(table)) - 1u));
     moy_input_set_key(table, src, key);
     moy_input_set_typing(table, src, key);  // the held key repeats as typing
-    if (sh && !text && !cart) {
-        // the shoulders type the tab keys (THE PAD), after the level they
+    if (sh && !cart) {
+        // the shoulders press the tab keys (THE PAD), after the level they
         // would otherwise clear
         if (sh & MOY_HIDPAD_L) {
-            moy_input_key(table, src, 'q');
+            moy_input_key(table, src, MOY_INPUT_TAB_KEY(-1, text));
         }
         if (sh & MOY_HIDPAD_R) {
-            moy_input_key(table, src, 'e');
+            moy_input_key(table, src, MOY_INPUT_TAB_KEY(1, text));
         }
     }
     s->level_idle = !any && !mods && !tap;
