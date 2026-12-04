@@ -327,6 +327,9 @@ typedef struct {
     // All 0: the verdict did not reach the fit.
     uint32_t fit[5];
     bool stuck;                 // the runaway watch ended its tick
+    // The panel words a run the kernel stopped the VM for failed under
+    // (moy_play_fail: MOY_SAY_*), -1 for its error's own (a raise's title).
+    int8_t say;
 } moy_play_info_t;
 
 // The Player's row and the front's chrome list, made by `alloc` ahead of the
@@ -348,6 +351,12 @@ int  moy_play_contacts(uint32_t run, const struct moy_input_contact *c, uint8_t 
 // NEEDS_VM or STALE.
 int  moy_play_frame(uint32_t run, uint8_t ticks, float dt, bool render, uint32_t *out);
 int  moy_play_end(uint32_t run, int why);
+// A run the kernel stopped the VM for that was refused or raised
+// (moy_play_stop.c): `text` becomes its error, read as raised, under the
+// panel words `say` (MOY_SAY_*, -1 the error's own). Called before its end;
+// the next VM's console shows it on the Player's panel
+// (runtime/run/player_pace.py's `reopen_failed`). STALE with no such run.
+int  moy_play_fail(uint32_t run, int say, const char *text);
 // A run held aside reads no input (`on`): its snapshot's buttons, key and
 // pointer read nothing until it is given back. STALE with no such run.
 int  moy_play_mute(uint32_t run, bool on);
@@ -462,19 +471,10 @@ bool moy_play_front_live(void);
 // One loop frame of the run in front, `dt_us` since the last: 1 drew, 0 did
 // not, -1 the front gave the frame back (the run ended, or needs the console).
 int moy_play_front_frame(uint32_t now, uint32_t dt_us);
-// End the run in front (the dev channel's `end`, a Ctrl-C), or release a
-// stopped run's panel: false with neither.
+// End the run in front (the dev channel's `end`, a Ctrl-C): false with none.
 bool moy_play_front_end(int why);
-// The panel a run the kernel stopped the VM for leaves when its load is
-// refused or it raises (moy_play_stop.c): `run`, ended, holds it up showing
-// `text`; 0 takes it down. While it is up
-// the VM stays down: the dev channel's `end` and `state` reach it as they
-// reach a run in front, and moy_play_front_end releases it.
-void moy_play_panel(uint32_t run, const char *text);
-bool moy_play_panel_up(void);
-// `state` while a run is in front or a stopped run's panel is up: the
-// kernel's JSON object (the shell's screen is the run's, or "panel"), or
-// "null" with neither. The bytes written.
+// `state` while a run is in front: the kernel's JSON object, or "null" with
+// none. The bytes written.
 size_t moy_play_state_json(char *out, size_t n);
 // A Ctrl-C is waiting for the VM (the board's: weak, none elsewhere).
 bool moy_play_interrupt_pending(void);

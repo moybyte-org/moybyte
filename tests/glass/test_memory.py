@@ -6,7 +6,7 @@ import pytest
 
 from glass import needs
 from on_glass import (cart_up, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
-                      _line_since, _said_since, push_fixture, rest_holders)
+                      _line_since, _said_since, _stopped_panel, push_fixture, rest_holders)
 
 
 def a_quiet_console_collects_its_garbage(board):
@@ -327,14 +327,14 @@ def a_run_off_the_shelf_keeps_the_vm_for_its_place(board, title="Doom"):
 def a_stuck_run_with_the_vm_down_is_ended(board):
     """The stuck compiled fixture with the VM stopped (`vmstop force`): the
     runaway watch ends its frame on the VM service task's run, the board says
-    so, the panel waits, and a Ctrl-C reaches a VM whose Player reads the run
-    as stuck with the VM down. Returns the board's stuck line."""
+    so, and the VM comes back by itself, with nothing pressed: its Player
+    reads the run as stuck with the VM down and opens the cart on the panel
+    with the stuck words. Returns the board's stuck line."""
     title = STUCK["wasm"][0]
     line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
     assert line is not None and "force" in line, line
     board.pyval("__import__('moy_play').watch(%d)" % STUCK_BUDGET_MS, strict=True)
     n0 = len(board.lines)
-    ended = False
     try:
         line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=30)
         assert line is not None and title in line, line
@@ -344,23 +344,16 @@ def a_stuck_run_with_the_vm_down_is_ended(board):
         assert said is not None and "stuck: one frame ran over 2 s" in said, said
         # (the stop's line can share the stuck line's burst: read from it)
         assert _said_since(board, n0, "STOP refused or raised", 10), "the stop never said it raised"
-        board.ser.write(b"\x03")
-        board.ser.flush()
-        ended = _said_since(board, n0, "STOP 1/1 ended", 30)
-        assert ended, "the run never ended"
-        _desk_back(board)
+        assert _said_since(board, n0, "STOP 1/1 ended", 30), "the VM never came back"
+        st = _stopped_panel(board)
+        assert st.get("cart") == title, st
+        assert "stuck: one frame ran over 2 s" in (st.get("cart_error") or ""), st
         info = board.pyval("__import__('moy_play').info()", strict=True)
         assert info[12] is True and info[14] is True, info
+        board.leave_cart()
         print("\nSTUCK down: %s" % said.strip())
         return said
     finally:
-        if not ended and not _said_since(board, n0, "STOP 1/1 ended", 0):
-            # a failure above left the run stopped with no VM: a Ctrl-C
-            # ends it and brings one back, or nothing after answers
-            board.ser.write(b"\x03")
-            board.ser.flush()
-            _said_since(board, n0, "STOP 1/1 ended", 30)
-            _desk_back(board)
         board.pyval("__import__('moy_play').watch(0)", strict=True)
         board.cmd("vmstop need", wait_for="REMOTE vmstop")
 

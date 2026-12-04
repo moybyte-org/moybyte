@@ -35,10 +35,12 @@
 // moycore's C open over buffers held here, the canvas the panel's own back
 // buffer. The run is then the loop's foreground (moy_play_front) and the
 // kernel's loop steps until it ends: the hold, quit(), a Ctrl-C (SERIAL), the
-// dev channel's `end`. A refusal or a raise paints the chrome's panel and
-// waits for a press, a Ctrl-C or `end` (moy_play_panel). pmem is written
-// back (moy_pmem.h's record) and everything is closed before the
-// next VM starts, the shell's session made again in its folder last.
+// dev channel's `end`. A refusal or a raise ends the run with its words on it
+// (moy_play_fail) and never holds the VM down: the next VM's console shows
+// them on the Player's panel, as it shows a load that failed with the VM up
+// (runtime/run/player_pace.py's `reopen_failed`). pmem is written back
+// (moy_pmem.h's record) and everything is closed before the next VM starts,
+// the shell's session made again in its folder last.
 
 #include "moy_platform.h"
 
@@ -334,7 +336,6 @@ typedef struct {
     bool ok;
     char err[192];
     int say;                    // the panel's own words (MOY_SAY_*), -1: the run's error
-    moy_chrome_list_t chrome;
 } stop_t;
 
 static stop_t *S;
@@ -646,59 +647,6 @@ static bool k_map(void *ctx, int32_t *x, int32_t *y) {
 
 static const moy_front_ops_t K_FRONT = { k_canvas, k_present, k_map, NULL };
 
-// The panel a refusal or a raise leaves (the run ended), until a press, a
-// Ctrl-C or the dev channel's `end` (moy_play_panel: `end` and `state` reach
-// it as they reach a run in front). With the VM down the kernel's table holds
-// the keys and buttons only: the trackball's click and a touch, which the VM's
-// loop puts there, are read from the board's drivers here, as the recovery
-// floor reads them.
-static void panel_wait(uint32_t run, const char *title, const char *text, bool notice) {
-    int w, h;
-    uint16_t *px = k_canvas(NULL, &w, &h);
-    memset(px, 0, (size_t)w * (size_t)h * 2u);
-    moy_chrome_clear(&S->chrome);
-    moy_chrome_panel(&S->chrome, w, h, notice, title, text);
-    moy_chrome_raster(&S->chrome, px, w, h, S->wire, 1);
-    k_present(NULL, true);
-    moy_play_panel(run, text);
-    moy_input_t *in = moy_input_kernel();
-    moy_ball_t *ball = NULL;
-    bool was = false, click = false;
-    bool has_ball = moy_input_board_ball(&ball, &was);
-    moy_touchdev_t *touch = NULL;
-    bool has_touch = moy_input_board_touch(&touch, MOY_KERNEL_PANEL_W, MOY_KERNEL_PANEL_H)
-                     && touch->available;
-    uint32_t t0 = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
-    for (;;) {
-        moy_loop_step();
-        if (moy_loop_board_serial() || !moy_play_panel_up()) {
-            break;
-        }
-        uint32_t held = 0, pressed = 0;
-        if (in != NULL) {
-            moy_input_masks(in, MOY_INPUT_UNION, &held, &pressed);
-        }
-        uint32_t now = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
-        bool tap = false;
-        if (has_ball) {
-            moy_input_board_ball(&ball, &click);
-            tap = click && !was;
-            was = click;
-        }
-        if (has_touch) {
-            moy_touch_pt_t pt;
-            moy_touchdev_poll(touch, (uint32_t)(moy_now_us() / 1000)
-                              & (MOY_INPUT_TICKS_PERIOD - 1u), &pt);
-            tap |= pt.down && pt.edge;
-        }
-        if (now - t0 > 500u
-            && (pressed || tap || (in != NULL && moy_input_last_key(in) != 0))) {
-            break;
-        }
-    }
-    moy_play_panel(0, NULL);
-}
-
 // The palette's 64 panel words: libmoy's canonical RGB565, byte-swapped
 // where the panel's framebuffer holds them high byte first.
 static void wire_init(void) {
@@ -884,22 +832,11 @@ void moy_play_stopped_run(void) {
             rc = 1;
         }
     }
-    bool serial = moy_loop_board_serial();
     if (rc != 0 && moy_play_current() == run) {
-        moy_play_end(run, serial ? END_SERIAL : MOY_PLAY_END_CRASH);
+        moy_play_fail(run, notice ? MOY_SAY_FIT : S->say, S->err);
+        moy_play_end(run, moy_loop_board_serial() ? END_SERIAL : MOY_PLAY_END_CRASH);
         run_line("refused or raised");
         printf("STOP error: %s\n", S->err);
-        if (!serial) {
-            char title[64];
-            if (notice) {
-                moy_chrome_title(title, sizeof(title), MOY_SAY_FIT, 0);
-            } else if (S->say >= 0) {
-                moy_chrome_title(title, sizeof(title), S->say, 0);
-            } else {
-                moy_chrome_crash_title(title, sizeof(title), S->err, 0);
-            }
-            panel_wait(run, title, S->err, notice);
-        }
     }
     // The exit's first moment, which the return start is measured from.
     moy_kernel_stamp(0);                // MOY_STAMP_EXIT

@@ -146,10 +146,11 @@ class Home:
 
     # -- the resume record (docs/history/kernel_cartpath_2026-10.md 5.4) --------------
 
-    def resume_record(self):
+    def resume_record(self, run=None):
         """The launcher's place as the resume record's text: the selection,
         the shelf's scroll, the search and the selected cart's folder (the
-        selection is found by it again, in case the shelf moved), the paths
+        selection is found by it again, in case the shelf moved), the folder
+        of the cart `run` the VM stops for (Pace.reopen_failed), the paths
         of the Python services running, which the console after the stop
         starts again (scheduler.pause), and the services on tasks of their
         own, which run on through it and that console takes back
@@ -159,14 +160,15 @@ class Home:
         lw = ws.launcher
         sel = lw.selected() or {}
         rec = {"tab": lw.tab, "sel": int(lw.sel),
-               "search": ws.search_query, "path": sel.get("path"),
+               "search": ws.search_query, "path": sel.get("path"), "run": run,
                "svc": _scheduler.SCHED.running_paths(),
                "keep": _scheduler.SCHED.kept_rows()}
         return _with_cron(rec, json)
 
     def resume_launcher(self, text):
-        """Land the launcher where the resume record left it. A record that
-        will not read changes nothing."""
+        """Land the launcher where the resume record left it, and open the
+        cart the VM was stopped for on its panel when its run failed
+        (Pace.reopen_failed). A record that will not read changes nothing."""
         ws = self.ws
         import json
         try:
@@ -194,6 +196,8 @@ class Home:
             _cron.CRON.carry(rec.get("cron"))
         except (ValueError, TypeError, AttributeError) as exc:
             print("Moybyte resume: %s" % exc)
+            return
+        ws.run.player.pace.reopen_failed(rec.get("run"))
 
     # -- the desk (the windowed tier's DESKTOP mode, and the way to console) --
 

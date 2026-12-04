@@ -797,6 +797,22 @@ def _desk_back(board, timeout=120.0):
         assert time.time() < end, "the console never came back"
 
 
+def _stopped_panel(board, timeout=120.0):
+    """`state` once the console that came back after a run the VM was stopped
+    for answers with that cart's panel up: its error or its notice."""
+    import time
+    end = time.time() + timeout
+    while True:
+        try:
+            st = board.state()
+            if st.get("cart_error") or st.get("notice"):
+                return st
+        except RuntimeError:
+            pass
+        assert time.time() < end, "the console never showed the stopped run's panel"
+        board.drain(0.2)
+
+
 def _line_since(board, n0, needle, timeout):
     """The first line from line `n0` of the board's transcript on that holds
     `needle`, waiting up to `timeout` s for one, and the index after it:
