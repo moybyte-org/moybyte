@@ -1496,18 +1496,123 @@ def make_s05_zip_mash_sheet() -> ba.PixelBuf:
 # =============================================================================
 
 def make_power_out_ramps() -> Dict[str, object]:
-    """Build 100% MOY64 cool-overcast power-out lighting ramps (sky, sea, far, mid)
-    plus a high-contrast monochrome LUT for Shot 10 Paint Peak drain.
+    """Build 100% MOY64 cool slate-lavender power-out lighting ramps (sky, sea, far, mid)
+    that keep every zone's hue identity (no grey-brown 5/34/53 wash), plus a cool monochrome
+    stone LUT for Shot 10 Paint Peak's colour drain.
     """
+    # Cool slate-lavender overcast sky (13/50/22/49/51/60/61; zero warm sunrise glow or mud)
+    sky_explicit: Dict[int, int] = {
+        0: 0, 1: 60, 61: 61, 51: 51, 13: 13, 17: 13, 37: 50, 9: 50,
+        10: 22, 15: 22, 18: 49, 52: 49, 7: 48, 48: 48, 49: 49, 50: 50,
+        22: 22, 21: 22, 16: 13, 23: 13, 24: 22, 12: 50, 42: 51, 59: 60, 60: 60,
+    }
+    # Cool steel-slate sea (59/42/60/50)
+    sea_explicit: Dict[int, int] = {
+        0: 0, 1: 1, 60: 1, 59: 60, 42: 59, 12: 42, 21: 50, 27: 50,
+        22: 50, 10: 49, 18: 49, 52: 49, 7: 48, 48: 48, 49: 50, 50: 51,
+    }
+    # Mid-plane power-out 5-level ramps preserving zone hue identities:
+    #   ground/foliage/theatre: 58/32/3 | terracotta bricks: 56/4/36 | water: 59/42/12
+    #   stone/sky: cool slate-lavender 54/51/50/49/13/22 (never muddy 5/34/53)
+    mid_explicit: Dict[int, List[int]] = {
+        0:  [0,  0,  0,  0,  0],
+        1:  [0,  1,  1,  60, 51],
+        # Lush greens & emerald Foley Theatre (stay clearly green under cool overcast)
+        58: [1,  1,  58, 58, 32],
+        3:  [1,  58, 58, 3,  32],
+        32: [1,  58, 58, 32, 32],
+        39: [1,  58, 32, 32, 3],
+        47: [58, 58, 32, 32, 35],
+        11: [1,  58, 3,  3,  32],
+        40: [1,  58, 3,  3,  32],
+        38: [58, 32, 32, 35, 35],
+        35: [58, 32, 32, 35, 35],
+        19: [58, 32, 32, 35, 20],
+        20: [59, 58, 58, 32, 20],
+        # Terracotta bricks & timber (Brick Valley stays warm terracotta 56/4)
+        56: [33, 56, 56, 4,  4],
+        4:  [33, 56, 56, 4,  4],
+        36: [56, 56, 4,  4,  36],
+        33: [0,  33, 33, 56, 57],
+        57: [33, 33, 57, 28, 28],
+        30: [33, 33, 57, 28, 28],
+        28: [33, 57, 28, 28, 29],
+        # Water & cove (Chord Cove stays rich cool turquoise-blue 59/42/12)
+        60: [1,  1,  60, 59, 59],
+        59: [1,  60, 59, 59, 42],
+        42: [1,  60, 59, 42, 42],
+        12: [60, 59, 42, 42, 12],
+        41: [59, 42, 42, 12, 21],
+        21: [59, 42, 50, 21, 22],
+        27: [59, 42, 21, 21, 48],
+        # Stone, Castle Hill, Machine, Sand (cool slate-lavender stone; sand keeps gentle contrast)
+        55: [0,  55, 55, 54, 54],
+        54: [0,  55, 54, 54, 51],
+        51: [55, 54, 51, 51, 50],
+        50: [54, 51, 50, 50, 49],
+        6:  [51, 50, 50, 49, 48],
+        49: [51, 50, 49, 49, 48],
+        48: [50, 49, 49, 48, 7],
+        7:  [50, 49, 48, 48, 7],
+        52: [51, 50, 49, 48, 48],
+        34: [54, 54, 51, 50, 49],
+        5:  [55, 54, 54, 51, 50],
+        53: [54, 51, 51, 50, 49],
+        29: [54, 51, 50, 31, 49],
+        31: [51, 28, 29, 31, 52],
+        18: [50, 29, 31, 18, 52],
+        # Theatre velvet, Paint Peak rainbow, brass/gold, lavender accents
+        8:  [1,  63, 2,  2,  8],
+        2:  [1,  63, 63, 2,  2],
+        63: [1,  63, 63, 2,  2],
+        14: [62, 62, 14, 25, 25],
+        45: [61, 62, 62, 14, 25],
+        46: [63, 2,  2,  14, 26],
+        9:  [30, 28, 37, 37, 9],
+        37: [30, 28, 28, 37, 37],
+        10: [28, 37, 37, 18, 18],
+        13: [61, 61, 13, 13, 22],
+        61: [1,  61, 61, 13, 13],
+        62: [1,  62, 62, 13, 25],
+        22: [60, 50, 22, 22, 48],
+        23: [61, 13, 13, 22, 48],
+        24: [13, 13, 22, 23, 48],
+        25: [62, 13, 25, 25, 49],
+        26: [63, 13, 25, 26, 49],
+        15: [50, 29, 31, 17, 52],
+        16: [63, 13, 26, 16, 52],
+        17: [50, 29, 17, 15, 52],
+        43: [1,  61, 61, 13, 22],
+        44: [61, 62, 62, 13, 23],
+    }
+    # Far-plane power-out: one step cooler/hazier toward slate-lavender (13/50/51/59/60)
+    far_overrides: Dict[int, List[int]] = {
+        58: [60, 60, 59, 58, 58],
+        3:  [60, 59, 58, 58, 32],
+        32: [60, 59, 58, 32, 32],
+        39: [60, 59, 58, 32, 32],
+        47: [59, 58, 32, 32, 50],
+        11: [59, 58, 58, 32, 32],
+        10: [50, 50, 31, 37, 18],
+        9:  [50, 50, 28, 37, 18],
+        14: [61, 13, 25, 14, 25],
+        45: [61, 13, 13, 25, 25],
+        12: [60, 59, 42, 42, 22],
+        42: [60, 59, 59, 42, 22],
+        4:  [54, 56, 56, 4,  28],
+        36: [54, 56, 4,  4,  28],
+    }
+
     sky: List[int] = []
     sea: List[int] = []
     far: List[List[int]] = []
     mid: List[List[int]] = []
     mono: List[int] = []
 
-    lv_scales = (0.56, 0.78, 1.00, 1.15, 1.28)
+    cool_exclude = (0, 5, 34, 53, 29, 28, 30, 33, 57)
+    grey_palette = (0, 55, 54, 51, 50, 6, 49, 48, 7)
+
     for i, (r, g, b) in enumerate(ba.MOY64_RGB):
-        # Luminance for gentle desaturation toward cool overcast blue-grey
         lum = 0.299 * r + 0.587 * g + 0.114 * b
         if i == 0:
             sky.append(0)
@@ -1517,36 +1622,28 @@ def make_power_out_ramps() -> Dict[str, object]:
             mono.append(0)
             continue
 
-        # Overcast sky: noticeably desaturated cool slate-periwinkle (lighter than night, no warm sunrise glow)
-        sr = int(min(255, (r * 0.34 + lum * 0.66) * 0.54 + 28))
-        sg = int(min(255, (g * 0.36 + lum * 0.64) * 0.60 + 34))
-        sb = int(min(255, (b * 0.42 + lum * 0.58) * 0.72 + 48))
-        sky.append(ba.nearest_moy64(sr, sg, sb, exclude=(0,)))
+        if i in sky_explicit:
+            sky.append(sky_explicit[i])
+        else:
+            sr = int(min(255, lum * 0.62 + 34))
+            sg = int(min(255, lum * 0.64 + 36))
+            sb = int(min(255, lum * 0.78 + 56))
+            sky.append(ba.nearest_moy64(sr, sg, sb, exclude=cool_exclude))
 
-        # Overcast sea: darker cool steel-blue
-        wr = int(min(255, (r * 0.32 + lum * 0.68) * 0.44 + 14))
-        wg = int(min(255, (g * 0.38 + lum * 0.62) * 0.54 + 22))
-        wb = int(min(255, (b * 0.48 + lum * 0.52) * 0.68 + 38))
-        sea.append(ba.nearest_moy64(wr, wg, wb, exclude=(0,)))
+        if i in sea_explicit:
+            sea.append(sea_explicit[i])
+        else:
+            wr = int(min(255, lum * 0.42 + 16))
+            wg = int(min(255, lum * 0.54 + 26))
+            wb = int(min(255, lum * 0.72 + 44))
+            sea.append(ba.nearest_moy64(wr, wg, wb, exclude=cool_exclude))
 
-        # Far & Mid power-out 5-level ramps
-        far_row: List[int] = []
-        mid_row: List[int] = []
-        for sc in lv_scales:
-            fr = int(min(255, ((r * 0.42 + lum * 0.58) * 0.52 + 22) * sc))
-            fg = int(min(255, ((g * 0.44 + lum * 0.56) * 0.58 + 26) * sc))
-            fb_c = int(min(255, ((b * 0.48 + lum * 0.52) * 0.68 + 38) * sc))
-            far_row.append(ba.nearest_moy64(fr, fg, fb_c, exclude=(0,)))
-
-            mr = int(min(255, ((r * 0.56 + lum * 0.44) * 0.56 + 12) * sc))
-            mg = int(min(255, ((g * 0.58 + lum * 0.42) * 0.62 + 16) * sc))
-            mb = int(min(255, ((b * 0.62 + lum * 0.38) * 0.72 + 24) * sc))
-            mid_row.append(ba.nearest_moy64(mr, mg, mb, exclude=(0,)))
-        far.append(far_row)
-        mid.append(mid_row)
+        m_row = list(mid_explicit.get(i, [54, 51, 50, 49, 48]))
+        f_row = list(far_overrides.get(i, m_row))
+        mid.append(m_row)
+        far.append(f_row)
 
         # High-contrast cool stone greyscale LUT for Shot 10 Paint Peak drain
-        grey_palette = (0, 55, 54, 51, 50, 6, 49, 48, 7)
         best_g = min(
             grey_palette,
             key=lambda gi: abs(

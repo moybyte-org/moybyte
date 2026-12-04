@@ -210,27 +210,63 @@ def _make_lut(mapping: Dict[int, int]) -> List[int]:
     return lut
 
 
-# Atmospheric depth muting remaps (owner, 2026-12-04: "mute all colours a bit"), strictly 100% MOY64:
-#   - FAR planes (sky, sun rays, distant sea, far island): most muted — lower saturation, lighter & cooler.
-#   - MID planes (five zones, Castle Hill foliage/terrace grass, machine shell): moderate step down.
-#   - FOCUS (Moy, cloth, Zip, live CRT screen, 5 crown gems, deck A button): full saturation.
-FAR_MUTE_LUT: List[int] = _make_lut({
-    # Far island foliage (cooler, lighter atmospheric sage/seafoam)
-    1: 60, 58: 59, 3: 58, 32: 58, 39: 32, 47: 20, 38: 19, 11: 20,
-    # Paint Peak yellow, pink & cyan-blue drips softened into pastel atmospheric haze
-    10: 18, 9: 31, 37: 31,
-    14: 25, 45: 25, 46: 26, 62: 13, 2: 13,
-    12: 21, 42: 22, 60: 50,
-})
+# Atmospheric depth muting (owner, 2026-12-04: halfway between original strong colours and over-muted pastel),
+# strictly 100% MOY64:
+#   - FAR planes (sky, sun rays, distant sea, far island): moderate atmospheric soften; keeps sea 12/42 mid-tones,
+#     Paint Peak 9/14/12 lit drips (pastels 18/25/21 on shaded side only), sky 9/37 orange near sun -> 16/17 top.
+#   - MID planes (five zones, Castle Hill foliage/terrace grass, machine shell): drops only neon hues one step
+#     to their earthier neighbour (never pastel mint): 11->3 shade/base (47 sunlit 3-4), 39->3/32, 38->35,
+#     10->37, 12 stays 12 with 27 highlight, 36 stays 36 lit / 4 base, theatre curtains 8->2.
+#   - FOCUS (Moy, cloth, Zip, CRT, 5 crown gems, deck A button): full saturation.
+FAR_MORNING_OVERRIDES: Dict[int, List[int]] = {
+    # Far foliage: calm earthy sage/olive atmospheric depth (no chalky mint/seafoam)
+    1:  [60, 60, 60, 59, 50],
+    58: [60, 59, 58, 32, 35],
+    3:  [60, 58, 58, 32, 35],
+    32: [60, 58, 32, 32, 35],
+    39: [59, 58, 32, 35, 35],
+    47: [58, 32, 35, 35, 19],
+    11: [58, 32, 32, 35, 35],
+    38: [58, 32, 35, 35, 18],
+    # Paint Peak drips: lit side (lv 2..3) keeps 9, 14, 12; shaded side (lv 0..1) softens to 18, 25, 21
+    10: [31, 18, 9,  9,  10],
+    9:  [31, 18, 9,  9,  18],
+    37: [31, 18, 37, 9,  18],
+    14: [13, 25, 14, 14, 16],
+    45: [13, 25, 25, 14, 25],
+    46: [13, 25, 14, 14, 26],
+    62: [13, 13, 62, 25, 25],
+    2:  [13, 13, 2,  25, 26],
+    12: [50, 21, 12, 12, 21],
+    42: [50, 22, 42, 12, 21],
+    60: [50, 59, 59, 42, 22],
+}
 
-MID_MUTE_LUT: List[int] = _make_lut({
-    # Natural calm greens across five zones & Castle Hill terrace (58 -> 32 -> 35 -> 19)
-    3: 58, 39: 32, 47: 35, 38: 19, 11: 19, 40: 20,
-    # Calm turquoise Chord Cove water (distinct from cooler periwinkle distant sea)
-    12: 27, 42: 21, 21: 48,
-    # Warm terracotta bricks, antique brass pipes, muted velvet theatre curtains (so Zip/A/Red Gem own red 8)
-    36: 4, 37: 35, 9: 28, 10: 18, 8: 63, 14: 25, 45: 25, 46: 26,
-})
+MID_MORNING_OVERRIDES: Dict[int, List[int]] = {
+    # Earthy calm greens (no pastel mint 19/20; neon dropped one step to earthy neighbour)
+    58: [1,  58, 58, 3,  32],
+    3:  [1,  58, 3,  32, 47],
+    32: [1,  58, 32, 35, 47],
+    39: [58, 3,  32, 35, 47],
+    11: [58, 3,  3,  47, 47],
+    47: [3,  32, 35, 47, 47],
+    38: [32, 35, 35, 35, 18],
+    40: [58, 3,  3,  32, 35],
+    # Chord Cove water keeps 12/42 richness with 27 highlights (not washed to 27 everywhere)
+    12: [60, 42, 12, 12, 27],
+    42: [1,  59, 42, 12, 21],
+    21: [42, 12, 21, 27, 48],
+    # Terracotta bricks (36 lit, 4 base), antique gold (10->37), theatre velvet curtains (8->2)
+    4:  [33, 56, 4,  36, 37],
+    36: [56, 4,  4,  36, 37],
+    37: [30, 28, 37, 37, 18],
+    9:  [30, 28, 37, 9,  10],
+    10: [30, 28, 37, 37, 18],
+    8:  [1,  63, 2,  2,  4],
+    14: [2,  63, 14, 25, 16],
+    45: [2,  62, 62, 25, 25],
+    46: [2,  63, 2,  14, 26],
+}
 
 
 def _derive_tod_ramps(morning_ramps: List[List[int]], is_far: bool = False) -> Dict[str, List[List[int]]]:
@@ -290,8 +326,8 @@ def build_depth_tod_palettes() -> Tuple[
 ]:
     """Build per-depth-plane MOY64 ramps (focus/mid/far) and calm sky/sea/ray LUTs across all four ToD steps."""
     focus_morning = build_ramp_table()
-    mid_morning = [[MID_MUTE_LUT[c] for c in row] for row in focus_morning]
-    far_morning = [[FAR_MUTE_LUT[c] for c in row] for row in focus_morning]
+    mid_morning = [list(MID_MORNING_OVERRIDES.get(i, focus_morning[i])) for i in range(64)]
+    far_morning = [list(FAR_MORNING_OVERRIDES.get(i, focus_morning[i])) for i in range(64)]
 
     plane_tod_ramps: Dict[str, Dict[str, List[List[int]]]] = {
         "focus": _derive_tod_ramps(focus_morning, is_far=False),
@@ -301,9 +337,9 @@ def build_depth_tod_palettes() -> Tuple[
 
     # Sky LUTs (01_sky bands [18,15,10,9,37,17,13,51,61,1] + 02_sun + drifting clouds)
     sky_tod: Dict[str, List[int]] = {
-        # Cheerful muted sunrise: warm cream/peach/gold/apricot/rose receding into cool airy periwinkle/mist
+        # Halfway morning sunrise: keeps warm 9/37 orange near the sun, softening to pastel 16/17 & calm periwinkle up top
         "morning": _make_lut({
-            18: 52, 15: 15, 10: 18, 9: 17, 37: 16, 17: 22, 13: 49, 51: 50, 61: 13, 1: 51,
+            18: 52, 15: 18, 10: 15, 9: 9, 37: 37, 17: 17, 13: 16, 51: 22, 61: 13, 1: 51,
         }),
         "day": _make_lut({
             1: 22, 61: 22, 51: 49, 13: 21, 17: 21, 37: 21, 9: 48, 15: 48, 18: 48, 10: 7, 7: 7,
@@ -316,10 +352,10 @@ def build_depth_tod_palettes() -> Tuple[
         }),
     }
 
-    # Distant sea LUTs (03_distant_sea: lighter, cooler, calmer periwinkle/horizon mist)
+    # Distant sea LUTs (03_distant_sea: keeps 12/42 mid-tones with 21/22 only on highlights)
     sea_tod: Dict[str, List[int]] = {
         "morning": _make_lut({
-            21: 48, 12: 21, 42: 22, 59: 50, 60: 59, 10: 18, 18: 52, 27: 48,
+            21: 22, 12: 12, 42: 42, 59: 59, 60: 59, 10: 18, 18: 52, 27: 21,
         }),
         "day": _make_lut({
             60: 59, 59: 50, 42: 22, 12: 21, 21: 48, 10: 48, 18: 48, 27: 48, 7: 7,
@@ -332,10 +368,10 @@ def build_depth_tod_palettes() -> Tuple[
         }),
     }
 
-    # Subtle Bayer-dithered sun/moon ray step-up tables matched to each calm sky LUT
+    # Subtle Bayer-dithered sun/moon ray step-up tables matched to each sky LUT
     ray_tod: Dict[str, List[int]] = {
         "morning": _make_lut({
-            51: 50, 13: 49, 50: 49, 49: 48, 22: 48, 16: 17, 17: 15, 18: 52, 15: 52, 52: 7,
+            51: 50, 13: 22, 22: 48, 16: 17, 17: 15, 37: 17, 9: 15, 15: 18, 18: 52, 52: 7,
         }),
         "day": _make_lut({
             22: 21, 49: 48, 21: 48, 48: 7,
@@ -3621,6 +3657,98 @@ def render_mute_sheet(
     print(f"Wrote atmospheric muting sheet: {out_path} ({sheet_w}x{sheet_h}, 0 non-MOY64 pixels)")
 
 
+def _load_git_png(rev: str, rel_path: str) -> Image.Image:
+    """Load a PNG image straight from a git commit without modifying the working tree."""
+    import io
+    raw = subprocess.check_output(["git", "show", f"{rev}:{rel_path}"], cwd=str(REPO))
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+def render_grade_target_sheet(bundle_js: str, out_path: pathlib.Path) -> None:
+    """Render a BEFORE / NOW / TARGET colour-grade comparison sheet (Desk, T-Deck, Night, Power-Out)."""
+    try:
+        f_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+        f_head = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 11)
+        f_body = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 10)
+    except Exception:
+        f_title = f_head = f_body = ImageFont.load_default()
+
+    # Load BEFORE (original strong colours, 55c574b25) and NOW (2026-12-04 over-mute, 21f41bcba)
+    bef_desk = _load_git_png("55c574b25", "docs/design/moy_island_look/screenshot_desk.png").resize((340, 200), Image.NEAREST)
+    now_desk = _load_git_png("21f41bcba", "docs/design/moy_island_look/screenshot_desk.png").resize((340, 200), Image.NEAREST)
+    tgt_desk = Image.open(HERE / "screenshot_desk.png").convert("RGB").resize((340, 200), Image.NEAREST)
+
+    bef_td = _load_git_png("55c574b25", "docs/design/moy_island_look/screenshot_tdeck.png")
+    now_td = _load_git_png("21f41bcba", "docs/design/moy_island_look/screenshot_tdeck.png")
+    tgt_td = Image.open(HERE / "screenshot_tdeck.png").convert("RGB")
+
+    now_po = _load_git_png("21f41bcba", "docs/design/moy_island_look/screenshot_shot07_desk.png").resize((340, 200), Image.NEAREST)
+    tgt_po = Image.open(HERE / "screenshot_shot07_desk.png").convert("RGB").resize((340, 200), Image.NEAREST)
+
+    vframes = [
+        fb_to_rgb_image(fb, w, h)
+        for w, h, fb in render_viewer_frames_via_node(
+            bundle_js, [("desk", 0.0, "night"), ("desk", 2.25, "day"), ("desk", 2.25, "evening")]
+        )
+    ]
+    tgt_night, tgt_day, tgt_eve = vframes
+
+    pad, gap = 14, 14
+    col_w = 340
+    sheet_w = pad * 2 + col_w * 3 + gap * 2
+    y1 = pad + 42
+    y2 = y1 + 224 + gap
+    y3 = y2 + 264 + gap
+    sheet_h = y3 + 224 + pad
+
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (20, 24, 34))
+    draw = ImageDraw.Draw(sheet)
+    draw.text(
+        (pad, pad),
+        "Moy Island Colour Grade — BEFORE (strong) / NOW (over-muted) / TARGET (halfway + cool slate-lavender power-out)",
+        fill=(255, 241, 232), font=f_title,
+    )
+    draw.text(
+        (pad, pad + 21),
+        "100% MOY64, 0 added colours · Mid neon dropped 1 step earthy (no pastel mint) · Far keeps sea 12/42, Peak 9/14/12 lit, sky 9/37 near sun · Power-out cool slate-lavender.",
+        fill=(152, 162, 189), font=f_body,
+    )
+
+    for i, (lbl, im, hi) in enumerate([
+        ("BEFORE (55c574b25) — Desk 340x200", bef_desk, False),
+        ("NOW (21f41bcba) — Desk 340x200 (over-muted)", now_desk, False),
+        ("TARGET — Desk 340x200 (halfway)", tgt_desk, True),
+    ]):
+        x0 = pad + i * (col_w + gap)
+        draw.rectangle([x0 - 1, y1 - 1, x0 + 340, y1 + 222], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92))
+        sheet.paste(im, (x0, y1))
+        draw.text((x0 + 6, y1 + 204), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+
+    for i, (lbl, im, hi) in enumerate([
+        ("BEFORE — T-Deck 320x240 (1x)", bef_td, False),
+        ("NOW — T-Deck 320x240 (1x)", now_td, False),
+        ("TARGET — T-Deck 320x240 (1x)", tgt_td, True),
+    ]):
+        x0 = pad + i * (col_w + gap) + 10
+        draw.rectangle([x0 - 1, y2 - 1, x0 + 320, y2 + 262], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92))
+        sheet.paste(im, (x0, y2))
+        draw.text((x0 + 6, y2 + 244), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+
+    for i, (lbl, im, hi) in enumerate([
+        ("NOW Power-Out (grey-brown 5/34/53)", now_po, False),
+        ("TARGET Power-Out (cool slate-lavender 13/50/22)", tgt_po, True),
+        ("TARGET Night (ToD check · Desk 1x)", tgt_night, True),
+    ]):
+        x0 = pad + i * (col_w + gap)
+        draw.rectangle([x0 - 1, y3 - 1, x0 + 340, y3 + 222], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92))
+        sheet.paste(im, (x0, y3))
+        draw.text((x0 + 6, y3 + 204), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, optimize=True)
+    print(f"Wrote BEFORE/NOW/TARGET colour grade sheet: {out_path} ({sheet_w}x{sheet_h})")
+
+
 def build_standalone_html(bundle_js: str) -> None:
     """Inline layers_bundle.js into index.html to produce a self-contained single-file viewer."""
     index_path = HERE / "index.html"
@@ -3660,6 +3788,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=pathlib.Path,
         default=None,
         help="Optional output path for the multi-shot cold-open contact sheet PNG.",
+    )
+    parser.add_argument(
+        "--grade-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for the BEFORE/NOW/TARGET colour grade comparison sheet PNG.",
     )
     args = parser.parse_args(argv)
     LAYERS_DIR.mkdir(parents=True, exist_ok=True)
@@ -3794,6 +3928,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     if args.shots_sheet is not None:
         shots_builder.render_coldopen_contact_sheet(bundle_js, args.shots_sheet)
+    if args.grade_sheet is not None:
+        render_grade_target_sheet(bundle_js, args.grade_sheet)
 
 
 if __name__ == "__main__":
