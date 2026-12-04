@@ -1,0 +1,395 @@
+"""The first ten minutes on glass (#28, #86 step 3): the first-run setup a
+new console opens on its first frame, walked on the board by the inputs a
+person has, to a first thing made -- the on-glass half of
+tests/test_first_ten_minutes.py, which walks every step's controls on the
+host.
+
+The setup is made due the way a new store's boot makes it (the `setup`
+row, `moy_docs.mark_setup`) and opened by the console's own first-frame
+check (`Workstation.setup_if_due`). From there every reach is a tap through
+the kernel's pointer feed (the dev channel's `tap`) on a control the
+surface that drew it says is there, or a key typed into the board's
+keyboard source (`InputSource.key`, where its keyboard drivers put theirs)
+where no on-screen keyboard came up:
+
+  Hello        Start
+  look         kept: Next
+  Wi-Fi        Choose a network, a network the board knows that is in range
+               (the bench network from MOYBYTE_BENCH_WIFI, typed, where it
+               knows none), back on the setup joined, Next; Skip where
+               neither is in range
+  name         typed, Enter
+  password     where none is set: Choose a password, typed twice, back on
+               the setup, Next; else Next
+  make         Make a game: the kid's own copy of Moy's Jump, opened in
+               Editor Junior (a windowed board) or the full Editor (the
+               fullscreen ones)
+  first make   Junior: Level 2's rule, A pressed -> jump, in four taps.
+               The full Editor: Moy's page, his walk's 2 made a 4, Play.
+               Either is saved in the copy, and the built-in is as it was.
+
+THE STORE GOES BACK. What the walk changed is put back in a `finally`:
+the name, the `setup` row, the known networks (read and written on the
+board, so no password crosses the cable), the password it set (only one
+it set: a board with a password keeps it untouched), and the copy, which
+goes the way the console removes a cart. Nothing is formatted and the
+look is never changed."""
+
+import json
+import os
+
+import glass
+from glass import needs
+
+NAME = "Journey Moy"
+PASSWORD = "moonbeam42"
+COPY = "Moy's Jump copy"
+
+# On the board, in the pyexec namespace (`ws._g`): what the walk may change,
+# read before it, and the helpers that say where a control is on the glass
+# (system canvas rects times the loop's `render_scale`).
+_BEFORE = """
+import moy_docs as _jdocs
+import ssh_service as _jssh
+import setup_ui as _jsu
+def _jfile(p):
+    try:
+        with open(p, 'rb') as f:
+            return f.read()
+    except OSError:
+        return None
+_jjump = _jsu.jump_cart(ws)
+_jb = {
+    'name': ws.system.get('name'), 'setup': ws.system.get('setup'),
+    'theme': (ws.look.theme_name, ws.look.theme_variant),
+    'pw': _jssh.is_set(ws), 'wifi': _jdocs.load_wifi(ws.carts_root),
+    'jump': None if _jjump is None else _jfile(_jjump['path'] + '/blocks.json'),
+    'windows': list(getattr(ws.wm, 'window_kinds', lambda: [])()),
+}
+def _jglass(r, ox=0, oy=0):
+    if r is None:
+        return None
+    k = getattr(ws, 'render_scale', 1)
+    return [(r[0] + ox) * k, (r[1] + oy) * k, r[2] * k, r[3] * k]
+def _jsettings(r):
+    w = getattr(ws.wm, 'windows', {}).get('settings')
+    if r is None or w is None or not ws.wm.has_desk:
+        return _jglass(r)
+    cx, cy = w.content_rect()[:2]
+    return _jglass(r, cx, cy)
+def _jsub(key):
+    return _jsettings(ws.settings_layer._sub.box(key))
+def _jnet(names):
+    for row in ws.settings_layer.wifi.engine.s._v['nets']:
+        for n in names:
+            if row.name == n[:len(row.name)]:
+                return n, _jsub('%s/join' % row.id)
+    return None
+def _josk():
+    o = ws.osk
+    if not o.shown:
+        return None
+    return [_jglass(k[:4]) + [k[4], k[5]] for k in o.keys]
+def _jtile(target):
+    d = ws.editor_desk
+    ox, oy = d._origin()
+    for r, t in d.junior_view()._targets:
+        if t == target:
+            return _jglass(r, ox, oy)
+    return None
+def _jwalk():
+    for i, row in enumerate(ws.block_ui.blocks_ed.rows):
+        b = row.block if row.kind == 'block' else None
+        if b and b.get('t') == 'call' and b['p'].get('name') == 'walk':
+            return i, b['p']['args'][0]
+    return None
+def _jtab(name):
+    import ui_font
+    u = ws.block_ui
+    fs = u.block_layout.fs
+    x, y, _w, h = u._host.box('obj')
+    for tag in ['Stage'] + list(u._tags):
+        w = ui_font.print_size(tag, fs)[0] + 20 * fs
+        if tag == name:
+            return _jglass((x + w // 2 - 4, y, 8, h))
+        x += w
+    return None
+def _jnumber(i):
+    u = ws.block_ui
+    be = u.blocks_ed
+    row = be.rows[i]
+    b = row.block
+    x0, x1 = u._slot_spans(b, be.slots(b), u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
+    rh = int(u.s.row_h)
+    return _jglass((x0, u._host.box('lines')[1] + i * rh, x1 - x0, rh))
+def _jcell(v):
+    u = ws.block_ui
+    p = u.blk_pick
+    if p is None or 'geo' not in p:
+        return None
+    x, y = u._host.box('pick_pad')[:2]
+    cx, cy, cw, ch = u._pick_cell(p, v - p['lo'])
+    return _jglass((x + cx, y + cy, cw, ch))
+def _jplay():
+    bl = ws.bar_layer
+    bar = bl.cell('menu', 'zone')[0]
+    r = ws.editor_app._head().box('play', None, bl.lent_zone('menu', bar))
+    return r and _jglass((bar[1][0] + r[0], bar[1][1] + r[1], r[2], r[3]))
+def _jkeys():
+    for name, kind in (ws.input_kinds or {}).items():
+        if kind in ('tdeck', 'keys'):
+            return name
+    return None
+def _jtype(text):
+    src = ws.input.source(_jkeys())
+    for c in text:
+        src.key(ord(c))
+def _jmade():
+    p = ws.cart.get('path')
+    return None if p is None else (_jfile(p + '/blocks.json'), _jfile(_jjump['path'] + '/blocks.json'))
+"""
+
+# What the walk changed, put back: each its own short command, since a
+# store write inside a chunked `pyexec` stalls the loop under the upload
+# (.claude/rules/testing.md).
+_AFTER = (
+    "ws.settings_layer.set_name(ws._g['_jb']['name'] or '')",
+    "ws._g['_jb']['name'] is not None or ws.system.get('name') is None"
+    " or ws.system.delete('name')",
+    "ws.system.get('setup') == ws._g['_jb']['setup'] or (ws.system.delete('setup')"
+    " if ws._g['_jb']['setup'] is None else ws.system.set('setup', ws._g['_jb']['setup']))",
+    "ws._g['_jdocs'].load_wifi(ws.carts_root) == ws._g['_jb']['wifi']"
+    " or ws._g['_jdocs'].save_wifi(ws._g['_jb']['wifi'], ws.carts_root)",
+    "[ws.wm.close_window_kind(k) for k in list(getattr(ws.wm, 'window_kinds', lambda: [])())"
+    " if k not in ws._g['_jb']['windows']]",
+)
+
+
+class Walk:
+    """The board's glass and keys, and a record of what each step cost."""
+
+    def __init__(self, board):
+        self.b = board
+        self.taps = 0
+        self.keys = 0
+
+    def val(self, expr, timeout=30):
+        return self.b.pyval(expr, timeout=timeout, strict=True)
+
+    def until(self, expr, what, timeout=20.0):
+        """Polls `expr` on the board until it is truthy; its value."""
+        import time
+        end = time.time() + timeout
+        while True:
+            got = self.val(expr)
+            if got:
+                return got
+            assert time.time() < end, "%s did not happen in %gs" % (what, timeout)
+            self.b.drain(0.2)
+
+    def tap(self, rect, what):
+        assert rect, "%s is not on the glass" % what
+        x, y, w, h = rect
+        self.b.tap(x + w // 2, y + h // 2, settle=0.3)
+        self.taps += 1
+
+    def sub(self, key, what):
+        self.tap(self.val("ws._g['_jsub'](%r)" % key), what)
+
+    def type(self, text, enter=True, clear=0):
+        """`text` typed on the on-screen keyboard where one came up, a
+        Shift before a capital and the page turned for a digit; else into
+        the board's keyboard source, four keys a command. `clear`
+        Backspaces first: what the field held."""
+        from runtime.console_osk import K_BACK, K_CHAR, K_ENTER, K_PAGE, K_SHIFT, K_SPACE
+        self.b.drain(0.3)
+        keys = self.val("ws._g['_josk']()")
+        if keys is None:
+            assert self.val("ws._g['_jkeys']()"), "no on-screen keyboard and no keys to type with"
+            text = "\b" * clear + text
+            for i in range(0, len(text), 4):
+                self.b.pyexec("ws._g['_jtype'](%r)" % text[i:i + 4], strict=True)
+                self.b.drain(0.15)
+            if enter:
+                self.b.pyexec("ws._g['_jtype']('\\r')", strict=True)
+            self.keys += len(text) + bool(enter)
+            self.b.drain(0.5)
+            return
+
+        def find(kind, label=None):
+            for k in keys:
+                if k[4] == kind and (label is None or k[5] == label):
+                    return k[:4]
+            return None
+        for _ in range(clear):
+            self.tap(find(K_BACK), "Backspace")
+        for c in text:
+            if c == " ":
+                self.tap(find(K_SPACE), "the space bar")
+                continue
+            low = c.lower()
+            got = find(K_CHAR, low)
+            if got is None:                         # the other page's
+                self.tap(find(K_PAGE), "the page key")
+                keys = self.val("ws._g['_josk']()")
+                got = find(K_CHAR, low)
+            if c != low:
+                self.tap(find(K_SHIFT), "Shift")
+            self.tap(got, "the key %r" % low)
+        if enter:
+            self.tap(find(K_ENTER), "Enter")
+        self.b.drain(0.5)
+
+
+def _bench():
+    path = os.environ.get("MOYBYTE_BENCH_WIFI")
+    if not path:
+        return None
+    with open(path) as f:
+        nets = json.load(f).get("networks", [])
+    want = os.environ.get("MOYBYTE_BENCH_SSID")
+    for n in nets:
+        if not want or n.get("ssid") == want:
+            return n["ssid"], n.get("password") or ""
+    return None
+
+
+def _wifi(w):
+    """Choose a network: one the board knows, else the bench's, joined."""
+    w.sub("wifi_open", "Choose a network")
+    w.until("ws.settings_layer.page == 'wifi'", "Settings' Wi-Fi page")
+    w.until("ws.settings_layer.wifi_nets and not ws.settings_layer.wifi_scanning",
+            "the networks", timeout=30)
+    known = w.val("ws.settings_layer.wifi_known")
+    got = w.val("ws._g['_jnet'](%r)" % (list(known),)) if known else None
+    typed = None
+    if got is None:
+        bench = _bench()
+        if bench is not None:
+            got = w.val("ws._g['_jnet'](%r)" % ([bench[0]],))
+            typed = bench[1]
+    if got is None:
+        w.b.pyexec("ws.settings_layer.back()", strict=True)   # nothing to join: Skip
+        w.until("ws.settings_layer.page == 'setup'", "back on the setup")
+        return None
+    ssid, rect = got
+    w.tap(rect, "a network")
+    if typed is not None:
+        w.until("ws.input_policy.typing()", "the password field typing")
+        w.type(typed)
+    w.until("ws.wifi.status()[0]", "joined", timeout=45)
+    w.until("ws.settings_layer.page == 'setup' and __import__('setup_ui').s.connected",
+            "back on the setup, joined")
+    return ssid
+
+
+def _password(w):
+    """A password chosen and typed twice, where the board has none."""
+    w.sub("password_open", "Choose a password")
+    w.until("ws.settings_layer.page == 'password'", "Settings' Console password page")
+    w.b.drain(0.3)
+    w.sub("pw", "Password")
+    w.until("ws.input_policy.typing()", "the Password field typing")
+    w.type(PASSWORD)
+    w.until("ws.settings_layer._sub.focused() == 'again'", "on to Again")
+    w.sub("again", "Again")
+    w.until("ws.input_policy.typing()", "the Again field typing")
+    w.type(PASSWORD)
+    w.until("__import__('ssh_service').is_set(ws)", "the password set", timeout=30)
+    w.until("ws.settings_layer.page == 'setup' and __import__('setup_ui').s.pw_set",
+            "back on the setup, set")
+
+
+def _junior(w):
+    """Level 2's gap: a rule, A pressed, its +, jump."""
+    w.until("ws.editor_app.playing() and ws._g['_jtile'](('rule', -1, -1))",
+            "the game beside the rules")
+    w.tap(w.val("ws._g['_jtile'](('rule', -1, -1))"), "+ rule")
+    w.until("ws.editor_desk.junior_view().pick is not None", "the triggers")
+    w.tap(w.val("ws._g['_jtile'](('pick', 'press:a'))"), "A pressed")
+    w.until("[s.when for s in ws.editor_desk.junior_view().strips()]"
+            " == ['held:lr', 'press:a', 'always']", "the A rule")
+    w.tap(w.val("ws._g['_jtile'](('add', 1, -1))"), "the rule's +")
+    w.until("ws.editor_desk.junior_view().pick is not None", "the actions")
+    w.tap(w.val("ws._g['_jtile'](('pick', 'jump'))"), "jump")
+    w.until("ws.editor_desk.junior_view().pick is None"
+            " and ws.editor_desk.junior_view().restarted", "the jump kept, the level restarted")
+
+
+def _faster(w):
+    """Moy's page in the full Editor, his walk's 2 made a 4, and Play."""
+    w.until("ws.block_ui._host.box('obj')", "the Blocks page")
+    w.tap(w.val("ws._g['_jtab']('moy')"), "the moy tab")
+    i, speed = w.until("ws._g['_jwalk']()", "Moy's rules")
+    assert speed == 2, speed
+    w.tap(w.val("ws._g['_jnumber'](%d)" % i), "the walk's number")    # the row
+    w.tap(w.val("ws._g['_jnumber'](%d)" % i), "the walk's number")    # its picker
+    w.until("ws.block_ui.blk_pick is not None", "the number picker")
+    w.b.drain(0.4)                                    # where the popover settles
+    w.tap(w.until("ws._g['_jcell'](4)", "the picker's cells"), "the picker's 4")
+    w.until("ws._g['_jwalk']()[1] == 4", "Moy walking at 4")
+    w.tap(w.val("ws._g['_jplay']()"), "the Editor's Play")
+    w.until("ws.screen != 'menu' and ws.run.player.ns.get('level') == 0", "the game")
+
+
+@needs("console", "uitree")
+def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
+    import on_glass
+    import push_cart as pc
+    w = Walk(board)
+    assert board.pyexec(_BEFORE, strict=True)
+    assert board.pyval("ws._g['_jjump'] is not None", strict=True), "no Moy's Jump on the shelf"
+    pw_before = board.pyval("ws._g['_jb']['pw']", strict=True)
+    folder = None
+    try:
+        board.pyexec("ws.system.set('setup', 'due')\nws.setup_if_due()", strict=True)
+        order = w.until("ws.settings_layer.page == 'setup' and ws.settings_layer.setup.order",
+                        "the setup over the desk")
+        assert board.pyval("ws.system.get('setup')", strict=True) is None, "asked once"
+
+        w.sub("next", "Start")
+        w.until("__import__('setup_ui').s.step == 'look'", "the looks")
+        w.sub("next", "Next")
+        if "wifi" in order:
+            w.until("__import__('setup_ui').s.step == 'wifi'", "the Wi-Fi step")
+            _wifi(w)
+            w.sub("next", "Next")
+        if "name" in order:
+            w.until("__import__('setup_ui').s.step == 'name' and ws.input_policy.typing()",
+                    "the Name field typing")
+            w.type(NAME, clear=len(board.pyval("__import__('setup_ui').s.name", strict=True)))
+            w.until("ws.system.get('name') == %r" % NAME, "the name kept")
+        if "password" in order:
+            w.until("__import__('setup_ui').s.step == 'password'", "the password step")
+            if not pw_before:
+                _password(w)
+            w.sub("next", "Next")
+        assert "make" in order, order
+        w.until("__import__('setup_ui').s.step == 'make'", "the Make step")
+        w.sub("make", "Make a game")
+        w.until("ws.cart.get('title') == %r and ws.editor_app is not None" % COPY, "the copy",
+                timeout=30)
+        folder = board.pyval("ws.cart['path'].rstrip('/').rsplit('/', 1)[-1]", strict=True)
+        assert board.pyval("ws.carts.is_own(ws.cart)", strict=True), folder
+        if board.pyval("ws.editor_app.junior", strict=True):
+            _junior(w)
+        else:
+            assert glass.has("fullscreen"), "a desk opens the copy in Junior"
+            _faster(w)
+        made, built_in = w.until("ws._g['_jmade']()", "the copy's program")
+        assert built_in == board.pyval("ws._g['_jb']['jump']", strict=True), \
+            "the built-in's blocks.json changed"
+        assert made and made != built_in, "the first make is saved in the copy"
+        assert board.state().get("cart_error") is None
+        print("\nthe first ten minutes on %s: %d taps, %d keys" % (glass.BOARD, w.taps, w.keys))
+    finally:
+        board.leave_cart()
+        for line in _AFTER:
+            board.pyval(line, timeout=30, strict=True)
+        if not pw_before and board.pyval("__import__('ssh_service').is_set(ws)", strict=True):
+            board.pyval("__import__('ssh_service').set_password(ws, None)", timeout=30,
+                        strict=True)
+        if folder and folder not in (board.store_before or ()):
+            pc.remove_folders(board, [folder])
+        on_glass._home_desk(board)
+    assert board.pyval("ws.system.get('name') == ws._g['_jb']['name']", strict=True)
