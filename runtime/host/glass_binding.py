@@ -769,12 +769,13 @@ _ROT_CB = dict(_RotOps._fields_)
 _ROT_SHOW, _ROT_REFRESH, _ROT_WAIT = _ROT_CB["show"], _ROT_CB["refreshes"], _ROT_CB["ppa_wait"]
 _ROT_ROTATE, _ROT_SCALE = _ROT_CB["rotate"], _ROT_CB["rotate_scale"]
 _ROT_BOUNCE, _ROT_SCRATCH = _ROT_CB["bounce"], _ROT_CB["scratch"]
+_ROT_COPY_SCALE = _ROT_CB["copy_scale"]
 
 
 _ROT_METERS = ("vsync_waits", "full_n", "full_us", "rect_n", "rect_us", "copies",
                "grown", "dmg_n", "dmg_rects", "dmg_declined", "bounced", "stamp_n",
                "refused", "def_n", "pres_n", "late_n", "fences", "fence_us",
-               "wait_n", "wait_us", "strip_n", "strip_covered")
+               "wait_n", "wait_us", "strip_n", "strip_covered", "copied")
 
 
 def _rot_lib():
@@ -887,6 +888,10 @@ class RotatedCompositor:
             return ppa.rotate_bounce(bufs(fb), pw, ph, fx, fy, bufs(paint), w, h, sx,
                                      sy, bw, bh, angle, nb)
 
+        def copy_scale(_c, fb, pw, ph, px, py, sw, sh, scale, angle):
+            return ppa.copy_scale(bufs(fb), pw, ph, px, py, bufs(MOY_ROT_SCRATCH),
+                                  bufs(MOY_ROT_GAME), sw, sh, scale, angle)
+
         def refreshes(_c):
             return dsi.refreshes()
 
@@ -898,6 +903,7 @@ class RotatedCompositor:
                 self._scratch_n = n
 
         rb = getattr(ppa, "rotate_bounce", None)
+        cs = getattr(ppa, "copy_scale", None)
         self._cb = dict(
             show=_ROT_SHOW(lambda _c, n: dsi.show(n)),
             refreshes=(_ROT_REFRESH(refreshes) if hasattr(dsi, "refreshes")
@@ -909,6 +915,8 @@ class RotatedCompositor:
             rotate=_ROT_ROTATE(rotate), rotate_scale=_ROT_SCALE(rotate_scale),
             bounce=(_ROT_BOUNCE(bounce) if rb is not None
                     else ctypes.cast(None, _ROT_BOUNCE)),
+            copy_scale=(_ROT_COPY_SCALE(copy_scale) if cs is not None
+                        else ctypes.cast(None, _ROT_COPY_SCALE)),
             paint=_VOID(lambda _c: self._game[0]()),
             quiet=_BOOL(lambda _c: bool(self._game[1]())),
             scratch=_ROT_SCRATCH(scratch),
@@ -1093,7 +1101,7 @@ class RotatedCompositor:
                        "bounced")
 
     def rotate_stats(self):
-        return self._m("full_n", "full_us", "rect_n", "rect_us", "copies")
+        return self._m("full_n", "full_us", "rect_n", "rect_us", "copies", "copied")
 
     def damage_stats(self):
         return self._m("dmg_n", "dmg_rects", "dmg_declined", "grown")
