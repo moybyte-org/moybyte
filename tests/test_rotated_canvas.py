@@ -131,26 +131,32 @@ def test_a_frame_that_draws_only_the_game_rotates_only_its_rows(src):
         assert g.frame(game)[1] == [rows]
 
 
-def test_what_the_console_paints_over_the_game_shows_over_it():
+@pytest.mark.parametrize("told", ["console", "window"])
+def test_what_is_painted_over_the_game_shows_over_it(told):
     """A frame that paints over the game it composited -- the pause card over
-    a fullscreen game -- tells the compositor first, as the S3 fold is told
-    (`disarm_scale_fold`, console.py's overlay span): the game lands in the
-    paint buffer then, under what follows, and the flush rotates the buffer
-    whole, never the game composited over the card, nor the game alone."""
+    a fullscreen game, a window or the card over the game's window -- tells
+    the compositor: the console's overlays call `disarm_scale_fold` (as the
+    S3 fold is told, console.py's overlay span), the windowed WM passes
+    defer=False where chrome follows. The game lands in the paint buffer
+    then, under what follows, and the flush rotates the buffer whole, never
+    the game composited over the card, nor the game alone."""
     g = Glass()
     gc = _game()
 
     def over(cv):
         cv.cls(3)
-        cv.blit_game(gc, 160, 40, 3)
-        g.comp.disarm_scale_fold()
+        if told == "console":
+            cv.blit_game(gc, 160, 40, 3)
+            g.comp.disarm_scale_fold()
+        else:
+            cv.blit_game(gc, 160, 40, 3, False)
         cv.rect(560, 340, 160, 120, 4)
 
     want = _p4_canvas().P4SystemCanvas(host_canvas.HostCompositor(LW, LH), font_scale=1)
     want.cls(3)
     want.blit_game(gc, 160, 40, 3)
     want.rect(560, 340, 160, 120, 4)
-    for _ in range(3):                      # every buffer, the gates still between frames
+    for _ in range(3):                      # every buffer
         paint, rotates = g.frame(over)
         assert rotates == [(0, 0, LW, LH)]
         assert bytes(paint) == bytes(want._buf), "the game was composited over the card"
