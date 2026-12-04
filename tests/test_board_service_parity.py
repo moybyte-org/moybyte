@@ -496,6 +496,11 @@ NOT_A_SERVICE = {
                    "panel light for Brightness to set, so it offers no "
                    "Brightness row (Settings, the control center, the "
                    "desk's power rows). The boards keep the class default",
+    "pad_watch": "per-frame state, not a backend: a board's watch of the pads "
+                 "that come and go on its USB host and BLE central "
+                 "(device/wire_input.PadWatch), run once a frame, None where it "
+                 "has neither. The simulator and the page join a pad through "
+                 "Workstation.input_joined as their pad events arrive",
 }
 
 
