@@ -1626,7 +1626,7 @@ def doom_frames_match_the_host(board, board_dir, tics=DOOM_TICS, short=None,
 # A compiled cart's frame to the glass from its own memory (moy_fold.h's frame
 # fold, on the banded boards). The proof re-arms the fold, between two frames,
 # over the copy of the last frame the flush was handed, writes the composite
-# that frame makes into the back buffer in Python -- black, then every pixel
+# that frame makes into the back buffer in Python -- the bezel, then every pixel
 # through the frame's own palette or byte swap -- and has the panel module
 # synthesize every band from the fold and compare it with the same band
 # gathered from that buffer (`fold_test`): 0 differing bytes, on the chip.
@@ -1653,7 +1653,8 @@ def _ff_proof():
         comp.frame_fold(frame, fmt, cf.lut if fmt == 2 else None, scr, gw, gh,
                         0, 0, gw, gh, ox, oy, scale, None, None)
         comp.snap_fence()
-        z = bytes(2 * fbw)
+        bz = ws.sys_canvas.bezel_wire()
+        z = bytes((bz & 0xFF, bz >> 8)) * fbw
         for y in range(fbh):
             fb[2 * fbw * y:2 * fbw * (y + 1)] = z
         lut = cf.lut
@@ -1879,7 +1880,8 @@ def _front_frame_proof(kind, shift):
             comp.frame_fold(kept, fmt, lut if fmt == 2 else None, scr, gw, gh,
                             0, 0, gw, gh, ox, oy, scale, None, None)
             comp.snap_fence()
-            z = bytes(2 * fbw)
+            bz = ws.sys_canvas.bezel_wire()
+            z = bytes((bz & 0xFF, bz >> 8)) * fbw
             for y in range(fbh):
                 fb[2 * fbw * y:2 * fbw * (y + 1)] = z
             row = bytearray(2 * gw * scale)

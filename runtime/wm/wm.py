@@ -744,7 +744,7 @@ class FullscreenStackWM:
     def present_frame(self, cf, view):
         """Show a compiled cart's frame from its own memory (`view`, the
         CartFrame `cf` owes) where composite_game would have read the game
-        canvas: the system canvas snapshots it for its flush, black bezels and
+        canvas: the system canvas snapshots it for its flush, the bezel and
         integer scale included, and the canvas is never written. True when it
         took the frame; False leaves the caller to settle it and composite."""
         gc = self.ws.run.canvas
@@ -759,6 +759,7 @@ class FullscreenStackWM:
             return pf(cf, view, gc, 0, 0, 1, None)
         vp = self.viewport()
         ox, oy, scale = vp
+        sc.bezel = bezel(self.ws)
         took = pf(cf, view, gc, ox, oy, scale,
                   self._vp_view if vp is self._vp_val else self._view_src())
         if took:

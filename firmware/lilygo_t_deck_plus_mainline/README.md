@@ -686,8 +686,8 @@ gets attributed to the overlap in a single reflash.
 the FEEDER — `native/moy_flush/moy_fold`, one body with the Guition's — so no
 bounce slot ever crosses into Python. On a small-canvas play frame `blit_game`
 snapshots the game rectangle and ARMS instead of compositing, and `queue_band`
-synthesizes each band from that snapshot (black outside the viewport, the game
-rows at integer scale inside) rather than copying the root. Both the 153,600 B
+synthesizes each band from that snapshot (the bezel colour outside the
+viewport, the game rows at integer scale inside) rather than copying the root. Both the 153,600 B
 composite and the 153,600 B band read-back of the root disappear; `fold=` on
 the PUMP line climbs on every quiet play frame, and a `fold=` that stops
 climbing is the symptom of something disarming. **The snapshot itself rides

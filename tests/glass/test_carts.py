@@ -368,7 +368,8 @@ def _front_proof(shift):
     try:
         comp.snap_scale_fold(gc._buf, 0, scr, gw, gh, 0, gw, ox, oy, scale)
         comp.snap_fence()
-        z = bytes(2 * fbw)
+        bz = ws.sys_canvas.bezel_wire()
+        z = bytes((bz & 0xFF, bz >> 8)) * fbw
         for y in range(fbh):
             fb[2 * fbw * y:2 * fbw * (y + 1)] = z
         src = memoryview(scr)

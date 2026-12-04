@@ -226,6 +226,16 @@ static mp_obj_t banded_fold_release(mp_obj_t self_in) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(banded_fold_release_obj, banded_fold_release);
+
+// fold_bezel(wire): the colour the fold paints outside the game, as the glass
+// holds it (moy_fold_bezel) -- the console's letterbox, told when it moves.
+// Present where the panel folds.
+static mp_obj_t banded_fold_bezel(mp_obj_t self_in, mp_obj_t wire) {
+    (void)self_in;
+    moy_fold_bezel((uint16_t)mp_obj_get_int(wire));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(banded_fold_bezel_obj, banded_fold_bezel);
 #endif
 
 // A fold verb forwards to the panel's: (the compositor's name, the panel's).
@@ -295,6 +305,13 @@ static void banded_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             mp_load_method_maybe(c->panel, MP_QSTR_arm_fold_snap, probe);
             if (probe[0] != MP_OBJ_NULL) {
                 dest[0] = MP_OBJ_FROM_PTR(&banded_fold_release_obj);
+                dest[1] = self_in;
+            }
+            return;
+        case MP_QSTR_fold_bezel:
+            mp_load_method_maybe(c->panel, MP_QSTR_arm_fold_snap, probe);
+            if (probe[0] != MP_OBJ_NULL) {
+                dest[0] = MP_OBJ_FROM_PTR(&banded_fold_bezel_obj);
                 dest[1] = self_in;
             }
             return;
