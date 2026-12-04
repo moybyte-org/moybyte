@@ -20,11 +20,11 @@ import build_assets as ba
 #   - Game Machine body: x=74..198 (centre=136), arch top y=34, CRT x=90..182 y=68..132 (92x64)
 #   - 5 canonical gems L->R (R-B-Y-G-K): x=96, 116, 136, 156, 176
 #   - Control deck: y=138..154, joystick x=104, chunky crimson A button x=162..178 y=140..149
-#   - Wooden two-seat bench centred in front of machine: x=109..163 (centre=136, top=154, legs=183)
+#   - Wooden two-seat bench centred in front of machine: x=109..163 (centre=136, seat top=162, legs=183)
 # ---------------------------------------------------------------------------
 S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H = 90, 68, 92, 64
 S02_ABTN_X, S02_ABTN_Y = 170, 144
-S02_STOOL_CX, S02_STOOL_TOP_Y = 136, 154
+S02_STOOL_CX, S02_STOOL_TOP_Y = 136, 162
 S02_GEMS = [
     {"x": 96,  "y": 54, "tint": "red",      "phase": 0.0, "guardian": "zip"},
     {"x": 116, "y": 49, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
@@ -440,22 +440,20 @@ def make_s02_game_machine(
     b.rect(82, 161, 13, 5, 1, 0)
     b.line(80, 159, 96, 159, 37, 2)
 
-    # Centred two-step wooden bench wide enough for two Moys (x=109..163, centre=136, top y=154 = 14px below A top)
-    b.rect(109, 154, 55, 6, 28, 2)      # upper seat plank (wide enough for Moy + Zip in Shot 06!)
-    b.line(109, 154, 163, 154, 37, 3)   # sunlit wood top bevel
-    b.line(109, 155, 163, 155, 28, 3)   # warm grain line
-    b.line(109, 159, 163, 159, 33, 1)   # under-bevel shadow
-    b.rect(112, 160, 5, 23, 57, 1)      # left main leg (grounded y=183)
-    b.rect(156, 160, 5, 23, 57, 2)      # right main leg
-    b.line(116, 160, 116, 182, 33, 1)   # leg inner shade
-    b.line(156, 160, 156, 182, 33, 1)
-    b.rect(115, 167, 43, 5, 28, 2)      # lower step plank
-    b.line(115, 167, 157, 167, 37, 3)   # lower step sunlit lip
-    b.line(115, 171, 157, 171, 33, 1)   # lower step underside
-    b.rect(118, 172, 4, 11, 57, 1)      # left step leg
-    b.rect(151, 172, 4, 11, 57, 2)      # right step leg
-    b.rect(122, 174, 29, 3, 33, 1)      # sturdy cross brace
-    b.line(122, 174, 150, 174, 28, 2)
+    # Centred two-seat wooden bench in front of the dark lower bay (x=109..163, centre=136, seat top y=162):
+    # the seat sits 7 px below the deck's front lip so a Moy standing on it reads as on the bench, and its
+    # upper body still reaches A (y=139..149) with a sideways lean.
+    b.rect(109, 162, 55, 5, 28, 2)      # seat plank (wide enough for Moy + Zip in Shot 06)
+    b.line(109, 162, 163, 162, 37, 3)   # sunlit wood top bevel
+    b.line(109, 163, 163, 163, 28, 3)   # warm grain line
+    b.line(109, 166, 163, 166, 33, 1)   # under-bevel shadow
+    b.rect(112, 167, 5, 16, 57, 1)      # left leg (grounded y=183)
+    b.rect(156, 167, 5, 16, 57, 2)      # right leg
+    b.line(116, 167, 116, 182, 33, 1)   # leg inner shade
+    b.line(156, 167, 156, 182, 33, 1)
+    b.rect(117, 175, 39, 3, 28, 2)      # low stretcher
+    b.line(117, 175, 155, 175, 37, 3)
+    b.line(117, 177, 155, 177, 33, 1)
 
     # 6. Organic creeping pixel moss & tiny hanging vines on the stone monument
     for x in range(86, 188):
@@ -1106,8 +1104,8 @@ def draw_terrace_zip_expr(slot: int) -> ba.PixelBuf:
       5  = wild comic eye twitch (one huge wide eye + one tiny twitching squint!)
       6  = fierce lock DOWN-RIGHT onto A button (V-brows, pupils locked down-right, smirk)
       7  = body-bump slam DOWN-RIGHT onto A (whole body tilted/squashed right onto A, right sneaker down!)
-      8  = feral mash A (Shot 05 Stage 3: clenched manic grin, crazy V-brows, lower-right corner slammed onto A)
-      9  = feral mash B (Shot 05 Stage 3 alternating 12Hz frame: wide manic shout, hopped up -1px)
+      8  = feral mash A (Shot 05 Stage 3: bug-eye + slit under a slammed brow, gritted teeth, lower-right corner into A)
+      9  = feral mash B (Shot 05 Stage 3 alternating 12Hz frame: same eyes, yelling mouth with bared teeth, hopped up -1px)
       10 = Shot 06 freeze lean right toward A (NO arm! Whole body leaning right, wide frozen eyes)
       11 = Shot 06 relief sag back (relaxed eyes, relieved sigh mouth, upright)
       12 = Shot 06 oh-no gulp (huge panicked eyes, tight gulp mouth)
@@ -1165,8 +1163,8 @@ def draw_terrace_zip_expr(slot: int) -> ba.PixelBuf:
         s.line(sx, sy + 2, sx + sw - 1, sy + 2, pal["sole"], 3)
         s.set(sx + 1, sy, pal["stripe"], 3)
 
-    if slot in (7, 8):
-        # Right sneaker & lower-right corner slammed hard DOWN onto A button!
+    if slot == 7:
+        # Planted wide while the lower-right corner of the body leans into A
         draw_shoe(6, 20, 5)
         draw_shoe(16, 21, 6)
     elif slot == 14:
@@ -1248,8 +1246,8 @@ def draw_terrace_zip_expr(slot: int) -> ba.PixelBuf:
             s.rect(ex + 2, ey + 2, 2, 2, 0, 2)
         s.line(ex_l + 2, my + 1, ex_l + 5, my + 1, 0, 2)
         s.set(ex_l + 6, my, 0, 2)
-    elif slot in (7, 8):
-        # Feral / determined body-bump slam onto A (crazy V-brows, clenched grin)
+    elif slot == 7:
+        # Determined body-bump into A (V-brows, clenched grin)
         s.line(ex_l, ey - 1, ex_l + 3, ey + 1, 0, 2)
         s.line(ex_r, ey + 1, ex_r + 3, ey - 1, 0, 2)
         for ex in (ex_l, ex_r):
@@ -1259,16 +1257,31 @@ def draw_terrace_zip_expr(slot: int) -> ba.PixelBuf:
         s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 7, 3)
         s.set(ex_l + 3, my + 1, 0, 2)
         s.set(ex_l + 5, my + 1, 0, 2)
-    elif slot == 9:
-        # Feral mash B (alternating 12Hz manic open shout!)
-        s.line(ex_l, ey - 1, ex_l + 3, ey + 1, 0, 2)
+    elif slot in (8, 9):
+        # Feral mash (Shot 05 Stage 3): asymmetric eyes, a wide crazed bug-eye with a pinpoint pupil under a
+        # raised brow and a narrow slit under a thick brow slammed down to the middle; the mouth is a
+        # downturned box of gritted teeth (8) or a yelling one, teeth bared top and bottom (9). No tongue.
+        s.line(ex_l, ey - 2, ex_l + 3, ey - 2, 0, 2)
+        s.rect(ex_l, ey, 4, 4, 7, 3)
+        s.set(ex_l + 1 + (slot - 8), ey + 2, 0, 2)
+        s.rect(ex_r + 1, ey + 3, 3, 1, 7, 3)
+        s.set(ex_r + 1, ey + 3, 0, 2)
+        s.line(ex_r, ey + 2, ex_r + 3, ey, 0, 2)
         s.line(ex_r, ey + 1, ex_r + 3, ey - 1, 0, 2)
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 4, 4, 7, 3)
-            s.set(ex + 2, ey + 2, 0, 2)
-        s.rect(ex_l + 1, my, 7, 3, 0, 2)
-        s.line(ex_l + 2, my, ex_l + 6, my, 7, 3)
-        s.rect(ex_l + 3, my + 1, 3, 2, 14, 2)
+        if slot == 8:
+            s.rect(ex_l, my - 1, 9, 4, 0, 2)
+            s.line(ex_l + 1, my, ex_l + 7, my, 7, 3)
+            s.line(ex_l + 1, my + 1, ex_l + 7, my + 1, 7, 3)
+            for tx in (ex_l + 3, ex_l + 5):
+                s.set(tx, my, 0, 2)
+                s.set(tx, my + 1, 0, 2)
+        else:
+            s.rect(ex_l, my - 2, 9, 6, 0, 2)
+            s.line(ex_l + 1, my - 1, ex_l + 7, my - 1, 7, 3)
+            s.line(ex_l + 2, my + 2, ex_l + 6, my + 2, 7, 3)
+            s.set(ex_l + 4, my - 1, 0, 2)
+        s.set(ex_l - 1, my + 2, 0, 2)
+        s.set(ex_l + 9, my + 2, 0, 2)
     elif slot == 10:
         # Shot 06 freeze lean toward A (wide frozen eyes, tight line)
         for ex in (ex_l, ex_r):

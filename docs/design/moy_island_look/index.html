@@ -1404,7 +1404,8 @@
 
   // Shared unlabelled crimson button cap at bottom-right CRT lip (Shots 03, 04, and 05 — wordless, NO 'A' letter!)
   function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0) {
-    const btnX = 248 - ox, btnBaseY = 191 - oy;
+    // The cap sits at the bottom-right lip just right of Zip's lower body, so a press is a side bump
+    const btnX = 296 - ox, btnBaseY = 180 - oy;
     const by = btnBaseY + (pressed ? 5 : 0);
     const bh = pressed ? 10 : 15;
     // Soft warm tap glow halo fading out after Shot 02's press (or bright on impact)
@@ -1725,20 +1726,28 @@
         slot = (Math.floor(u * 6) & 1) ? 4 : 3;
       } else if (lt < 2.42) {
         const u = (lt - 2.02) / 0.40;
-        mx = 162 + (136 - 162) * u;
+        mx = 162 + (142 - 162) * u;
         my = 185 + (benchTop - 185) * u - Math.sin(u * Math.PI) * 18;
         slot = 5;
       } else {
-        // Standing squarely on the two-seat bench (benchTop=154 -> A at mid-body height on Moy's right!)
-        mx = 136; my = benchTop; slot = 6;
-        if (lt >= 2.56 && lt < 2.63) {
-          // Anticipation squash before body tap
-          mx = 138; my = benchTop + 1; slot = 6;
-        } else if (lt >= 2.63 && lt <= 2.88) {
-          // Body tap: lean right on the right half of bench, right side contacts A button directly!
-          mx = 150; my = benchTop; slot = 7;
-        } else if (lt > 2.88 && lt < 3.24) {
-          mx = 136; my = benchTop; slot = 8;
+        // Standing on the right half of the two-seat bench, feet on the seat (benchTop=162), A at its upper right
+        mx = 142; my = benchTop; slot = 6;
+        if (lt >= 2.50 && lt < 2.58) {
+          // Anticipation: a small squash and lean back before the body tap
+          mx = 140; my = benchTop + 1; slot = 6;
+        } else if (lt >= 2.58 && lt < 2.65) {
+          // The lean: the body slides right along the seat until its side meets A
+          const u = (lt - 2.58) / 0.07;
+          mx = 140 + (149 - 140) * u; slot = 7;
+        } else if (lt >= 2.65 && lt < 2.86) {
+          // Body tap: the right side rests against A's left edge (no arm)
+          mx = 149; slot = 7;
+        } else if (lt >= 2.86 && lt < 3.18) {
+          // Eases back upright to the middle of its half of the seat, beaming at the waking screen
+          const u = (lt - 2.86) / 0.32;
+          mx = 149 + (142 - 149) * (1 - (1 - u) * (1 - u)); slot = 8;
+        } else if (lt >= 3.18) {
+          slot = 8;
         }
       }
 
@@ -1764,6 +1773,34 @@
         fbLine(fb, vpW, vpH, qx, qy + 10, qx - 4, qy + 13, 7);
       }
       blitLitSprite(fb, vpW, vpH, moyS, moyL, slot * 40, 0, 40, 40, dstX, dstY, rampsFocus, lit);
+
+      // Zip, arrived in Shot 01, waits on the grass right of the machine where it stopped: clear of the cloth
+      // heap and of Moy's walk, it fidgets on the spot and watches Moy polish, walk and tap (terrace_zip_expr
+      // faces left, toward Moy). Shot 03's glass does not see it; Shot 04 has it rush over to look.
+      const zipS = assets["terrace_zip_expr.png"];
+      const zipL = assets["terrace_zip_expr_light.png"];
+      if (zipS) {
+        const zx = 254, zy = 185;
+        let zSlot = 1, hop = 0;
+        if (lt < 1.05) {
+          // Watching the polish: impatient little hops, squint and peer
+          zSlot = (Math.floor(lt * 3) & 1) ? 3 : 1;
+          hop = Math.round(Math.abs(Math.sin(lt * Math.PI * 3)) * 2);
+        } else if (lt < 1.48) {
+          zSlot = 2; // side-eye at the glint
+        } else if (lt < 2.50) {
+          // Moy walks and hops up: Zip bounces faster, nearly there
+          zSlot = (Math.floor(lt * 5) & 1) ? 3 : 1;
+          hop = Math.round(Math.abs(Math.sin(lt * Math.PI * 5)) * 3);
+        } else if (lt < 2.65) {
+          zSlot = 1;
+        } else {
+          zSlot = 0; // the tap and the waking screen: wide eyes, about to rush over
+          hop = lt < 2.80 ? 2 : 0;
+        }
+        blitLitSprite(fb, vpW, vpH, zipS, zipL, zSlot * 30, 0, 30, 24, zx - 14 - ox - dx, zy - 22 - hop - oy - dy,
+                      rampsFocus, lit, false, new Set([0, 7, 8, 10]));
+      }
 
       if (lt >= 1.08 && lt <= 1.46 && fxS) {
         const gAge = (lt - 1.08) / 0.38;
@@ -1867,7 +1904,7 @@
 
     // 3) Foreground CRT glass UI drawn IN FRONT of the characters (looking OUT from inside the screen!)
     const barCol = barBurp ? 11 : (barSnow ? (Math.floor(t * 24) % 2 === 0 ? 45 : 41) : (barStutter ? 59 : 27));
-    const fillCol = barBurp ? 11 : (barSnow ? 45 : (barStutter ? 59 : 41));
+    const fillCol = barBurp ? 11 : (barSnow ? 45 : (barStutter ? 27 : 41));
 
     // Mirrored mini-Moy boot icon centered near top of glass (mirrored top-LEFT notch!)
     const icx = 192 - ox, icy = 45 - oy;
@@ -2024,7 +2061,8 @@
     const lt = ((t % 2.50) + 2.50) % 2.50;
     const lit = state.lighting;
     const camX = (lt >= 0.48 && lt <= 0.66) ? 2 : 0; // 2 px recoil on Zip's skid!
-    const barStutter = (Math.floor(t * 14) % 9 === 0);
+    // Dim stutter flashes start a few frames after the cut; the two lit chunks from Shot 03 stay filled
+    const barStutter = lt >= 0.25 && (Math.floor(t * 14) % 9 === 0);
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
       camX, fillPx: 40, spinStep: 3, barStutter, coughDip: barStutter,
@@ -2157,9 +2195,6 @@
       const props = assets["props_sheet.png"];
       const zipExempt = new Set([0, 7, 8, 10]);
 
-      // 1) Shared unlabelled crimson button at bottom-right lip (wordless, NO 'A' letter!)
-      drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed, pressed ? (stage === 3 ? 0.9 : 0.6) : 0);
-
       // 2) Giant x5 Terrace Moy (left, 120x120 slot -> 100x105 body; ZERO cloth, ZERO cheek hands!)
       const wJitter = (Math.floor(t * 24) % 2 === 0) ? -1 : 1;
       let moyX = 114, moyY = 66, moySlot = 6, moySweat = -1;
@@ -2190,41 +2225,28 @@
         fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 2, 2, 7);
       }
 
-      // 3) Giant x5 Terrace Zip (right, 150x120 slot; mouth 100% clear above bar, right sneaker slams onto visible lip button!)
-      let zipX = 248, zipY = 66, zipSlot = 6;
+      // 3) Giant x5 Terrace Zip (right). Every press is a body bump: Zip lurches down-right so the outlined
+      //    lower-right corner of its body knocks the cap's top-left edge and the cap dips; the sneakers stay
+      //    left of the cap. Stage 3 alternates rest and bump at 12 Hz with speed ticks trailing up-left.
+      let zipX = 242, zipY = 64, zipSlot = 6;
+      const bumpX = 8, bumpY = 14;
       if (stage === 1) {
-        zipY = pressed ? 75 : 64;
         zipSlot = pressed ? 7 : 6;
       } else if (stage === 2) {
-        zipY = pressed ? 76 : 63;
         zipSlot = pressed ? 7 : 4;
       } else {
-        zipX = 248 + (pressed ? 2 : -1);
-        zipY = pressed ? 77 : 62;
         zipSlot = (Math.floor(lt * 12) % 2) === 0 ? 8 : 9;
       }
-      // In Stage 3 (12 Hz frenzy): draw crisp lower-body smear & vertical speed ticks right onto button while face stays sharp!
-      if (stage === 3) {
-        const smearX = zipX - 2 - ox;
-        const smearY = 172 - oy;
-        fbRectFill(fb, vpW, vpH, smearX + 2, smearY, 42, 22, pressed ? 14 : 8);
-        fbRectFill(fb, vpW, vpH, smearX + 6, smearY + 4, 34, 14, 7);
-        for (let m = 0; m < 5; m++) {
-          fbLine(fb, vpW, vpH, smearX + 4 + m * 9, smearY - 6, smearX + 4 + m * 9, smearY + 23, 7);
+      if (pressed) { zipX += bumpX; zipY += bumpY; }
+      drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed, pressed ? (stage === 3 ? 0.9 : 0.6) : 0);
+      if (stage === 3 && pressed) {
+        for (let m = 0; m < 4; m++) {
+          const lx = zipX - 62 + m * 5 - ox, ly = zipY + 16 + m * 22 - oy;
+          fbLine(fb, vpW, vpH, lx - 10, ly - 7, lx, ly, 7);
         }
       }
       if (zipS) {
         blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 0, 30, 24, zipX - 70 - ox, zipY - oy, 5, rampsFocus, lit, false, zipExempt);
-      }
-      // Redraw lower half of depressed crimson lip button foreground edge so button cap reads cleanly under Zip's slam!
-      drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed, pressed ? (stage === 3 ? 0.9 : 0.6) : 0);
-      if (pressed && zipS) {
-        // Right sneaker tip overlapping top 3 px of depressed crimson cap so contact reads 100%!
-        const rx = zipX + 10 - ox, ry = zipY + 105 - oy;
-        fbRect(fb, vpW, vpH, rx - 1, ry - 1, 32, 13, 0);
-        fbRectFill(fb, vpW, vpH, rx, ry, 30, 8, 8);
-        fbRectFill(fb, vpW, vpH, rx + 5, ry, 5, 5, 10);
-        fbRectFill(fb, vpW, vpH, rx, ry + 8, 30, 3, 7);
       }
       // Flying cyan exertion droplets bursting off Zip's sweatband in Stage 3!
       if (stage === 3) {
@@ -2266,7 +2288,7 @@
         for (let i = 0; i < 7; i++) {
           const a = hash1(sp * 3.1 + i * 1.7) * Math.PI * 1.05 - Math.PI * 1.02;
           const dist = 12 + hash1(sp * 7.3 + i * 2.3) * 32;
-          const px = Math.round(267 + Math.cos(a) * dist) - ox;
+          const px = Math.round(298 + Math.cos(a) * dist) - ox;
           const py = Math.round(190 + Math.sin(a) * dist) - oy;
           const col = (i % 2 === 0) ? 10 : 7;
           fbRect(fb, vpW, vpH, px - 1, py - 1, 5, 5, 0);
@@ -2589,7 +2611,7 @@
     const zipRunL = assets["zip_sheet_light.png"];
     const props = assets["props_sheet.png"];
     const zipExempt = new Set([0, 7, 8, 10]);
-    const benchTop = 154;
+    const benchTop = 162; // the bench seat top (BUNDLE.shots.shot02.stool)
 
     // 1-frame overpressure bulge accent ticks right as Zip body-taps A (1.17..1.25 s)!
     if (inClickBulge) {
@@ -2618,25 +2640,39 @@
       fbRectFill(fb, vpW, vpH, boltX + 1, boltY, 1, 1, 7);
     }
 
-    // Focus Moy (EXEMPT from powerOut dim; canonical terrace_moy_expr, ZERO cloth, ZERO arms!)
-    // Stands on left half of the centred two-seat bench (mx=123, my=154), then tumbles cleanly off onto grass in front (154, 188)!
+    // Focus Moy (EXEMPT from powerOut dim; canonical terrace_moy_expr, no cloth, no arms).
+    // Feet on the left half of the bench seat (mx=121, my=162). Gems pop first (1.42..1.92); then the tumble
+    // (1.92..2.50): a startled hop up off the seat, a forward arc down past the seat edge, a squash landing
+    // on the grass with a dust puff, and the dazed sit in front of the bench (154, 188).
     if (moyS) {
-      if (lt < 1.48) {
-        const recoilX = lt >= 1.42 ? -4 : 0;
+      const sitX = 154, sitY = 188;
+      if (lt < 1.92) {
+        const recoilX = (lt >= 1.42 && lt < 1.60) ? -2 : 0;
         const mSlot = inRelief ? 2 : (inClickBulge || afterBurst ? 4 : 7);
-        const mx = 123 + recoilX;
+        const mx = 121 + recoilX;
         const my = benchTop + (inRelief ? 1 : 0);
         blitLitSprite(fb, vpW, vpH, moyS, moyL, mSlot * 24, 0, 24, 24, mx - 12 - ox, my - 22 - oy, rampsFocus, lit);
-      } else if (lt < 1.96) {
-        // Clean tumble off the two-seat bench down onto the grass in front of the bench!
-        const u = (lt - 1.48) / 0.48;
-        const mx = 119 + (154 - 119) * u;
-        const my = benchTop + (188 - benchTop) * u - Math.sin(u * Math.PI) * 12;
-        blitLitSprite(fb, vpW, vpH, moyS, moyL, 4 * 24, 0, 24, 24, Math.round(mx) - 12 - ox, Math.round(my) - 22 - oy, rampsFocus, lit);
+      } else if (lt < 2.36) {
+        // Hop up off the seat (u < 0.3), then the long fall forward to the grass
+        const u = (lt - 1.92) / 0.44;
+        const mx = 121 + (sitX - 121) * u;
+        const lift = Math.sin(Math.min(1, u / 0.3) * Math.PI * 0.5) * 9;
+        const fall = u < 0.3 ? 0 : ((u - 0.3) / 0.7) * ((u - 0.3) / 0.7) * (sitY - benchTop + 9);
+        const my = benchTop - lift + fall;
+        blitLitSprite(fb, vpW, vpH, moyS, moyL, (u < 0.55 ? 4 : 9) * 24, 0, 24, 24, Math.round(mx) - 12 - ox, Math.round(my) - 22 - oy, rampsFocus, lit);
       } else {
-        // Continuity out (06 -> 07 -> 13): Moy sitting dazed on the grass in front of the bench (no cloth!)
+        // Landing squash (2.36..2.46) with a dust puff, then the dazed sit (continuity 06 -> 07 -> 13)
+        const landing = lt < 2.46;
         const blink = (lt >= 2.75 && lt <= 2.90);
-        blitLitSprite(fb, vpW, vpH, moyS, moyL, (blink ? 2 : 10) * 24, 0, 24, 24, 154 - 12 - ox, 188 - 22 - oy, rampsFocus, lit);
+        blitLitSprite(fb, vpW, vpH, moyS, moyL, (landing ? 9 : (blink ? 2 : 10)) * 24, 0, 24, 24, sitX - 12 - ox, sitY - 22 + (landing ? 1 : 0) - oy, rampsFocus, lit);
+        if (lt < 2.62 && props) {
+          const du = (lt - 2.36) / 0.26;
+          const big = du < 0.5;
+          for (const side of [-1, 1]) {
+            blitSprite(fb, vpW, vpH, props, big ? 10 : 0, big ? 11 : 12, big ? 12 : 8, big ? 10 : 8,
+                       Math.round(sitX + side * (9 + du * 6)) - (big ? 6 : 4) - ox, Math.round(sitY - 6 - du * 4) - (big ? 5 : 4) - oy);
+          }
+        }
       }
     }
 
@@ -2644,27 +2680,32 @@
     // Stands on RIGHT half of the two-seat bench (x=148..156, y=154) right beside A button (x=170, y=144)!
     if (zipS) {
       if (inBeat) {
-        let zx = 152, zy = benchTop, zSlot = 10;
+        // Feet on the right half of the seat, facing right toward A (flipped); the outline at zx+8
+        let zx = 147, zy = benchTop - 1, zSlot = 10;
         if (inRelief) {
-          // Relief: Zip sags back upright on bench (fake-out reads from lean alone!)
-          zx = 147; zy = benchTop + 1; zSlot = 11;
+          // Relief: Zip sags back upright on the bench (the fake-out reads from the lean alone)
+          zx = 144; zy = benchTop; zSlot = 11;
         } else if (inReReach) {
-          // Re-lean smoothly right toward A
+          // Leans right again, sliding along the seat toward A
           const ru = (lt - 1.00) / 0.17;
-          zx = Math.round(147 + (155 - 147) * ru);
-          zy = benchTop;
+          zx = Math.round(144 + (151 - 144) * ru);
           zSlot = 10;
         } else if (inClickBulge) {
-          // Body tap at 18.42 s: Zip bumps A directly with its right side (ZERO arm!)
-          zx = 158; zy = benchTop; zSlot = 7;
+          // Body tap at 18.42 s: Zip's right side bumps A's left edge (no arm); its outline (x=161) and the
+          // pressed cap's dark rim (x=162) keep the two reds apart while the cap dips
+          zx = 153; zSlot = 7;
         }
-        // Flip horizontally so Zip faces RIGHT directly into the A button with sweatband tails streaming left!
         blitLitSprite(fb, vpW, vpH, zipS, zipL, zSlot * 30, 0, 30, 24, zx - 16 - ox, zy - 22 - oy, rampsFocus, lit, true, zipExempt);
+        if (inClickBulge) {
+          const bx = 170 + Math.round(curBulge * 0.7) - ox, by = 144 - oy;
+          fbRectFill(fb, vpW, vpH, bx - 8, by - 4, 1, 8, 0);
+          fbRectFill(fb, vpW, vpH, bx - 7, by - 4, 15, 1, 0);
+        }
       } else if (lt < 2.95) {
         // Knocked off bench onto terrace grass right, looks back at Moy with oh-no gulp!
         const knock = Math.min(1, (lt - 1.42) / 0.28);
-        const zx = Math.round(156 + (236 - 156) * knock);
-        const zy = Math.round(benchTop + (186 - benchTop) * knock - Math.sin(knock * Math.PI) * 14);
+        const zx = Math.round(153 + (236 - 153) * knock);
+        const zy = Math.round(benchTop - 1 + (186 - benchTop + 1) * knock - Math.sin(knock * Math.PI) * 14);
         const gulp = (lt >= 2.65 && lt < 2.92);
         blitLitSprite(fb, vpW, vpH, zipS, zipL, (gulp ? 12 : 0) * 30, 0, 30, 24, zx - 14 - ox, zy - 22 - oy, rampsFocus, lit, false, zipExempt);
         if (gulp) {
@@ -4463,15 +4504,29 @@
         cSlot = 12; // watching where Moy went
       }
       const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
-      blitLitSprite(fb, vpW, vpH, cogS, cogL, cSlot * 32, 0, 32, 32, 118 - 16 - ox, cy - 30 - oy, rampsFocus, lit, false, cogExempt);
+      // Under the first socket, left of the bench (x=109..163) so it stands clear of the bench leg
+      blitLitSprite(fb, vpW, vpH, cogS, cogL, cSlot * 32, 0, 32, 32, 94 - 16 - ox, cy - 30 - oy, rampsFocus, lit, false, cogExempt);
     }
 
-    // 2) Moy (terrace sprite), up on its feet at the centre of the reframe after the Shot 14 cutaway
-    const homeX = 196;
+    // 2) Moy (terrace sprite) opens where Shot 13 left it, sitting on the grass in front of the bench (154, 188):
+    //    it gets up (0.15..0.42) and shuffles right to the centre of the reframe (0.42..0.95) while looking up.
+    const homeX = 196, sitX = 154;
     let mx = homeX, my = 187, mSlot = 12;
     if (lt < 1.80) {
       // A long look up at the empty crown; one small sag of the body halfway through
       mSlot = 12;
+      if (lt < 0.15) {
+        mx = sitX; my = 188; mSlot = 15;
+      } else if (lt < 0.42) {
+        // Getting up: a squash on the grass, then a small push up onto its feet
+        mx = sitX;
+        mSlot = lt < 0.27 ? 13 : 12;
+        my = lt < 0.27 ? 188 : 187 - Math.round(Math.sin((lt - 0.27) / 0.15 * Math.PI) * 2);
+      } else if (lt < 0.95) {
+        const u = (lt - 0.42) / 0.53;
+        mx = Math.round(sitX + (homeX - sitX) * (1 - (1 - u) * (1 - u)));
+        my = 187 - Math.round(Math.abs(Math.sin(u * Math.PI * 3)) * 2);
+      }
       if (lt >= 0.95 && lt < 1.10) my = 188;
     } else if (lt < BUBBLE0) {
       mSlot = 17; // turns to the lens: the one eye contact

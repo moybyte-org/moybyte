@@ -82,8 +82,9 @@ main session.
   - Colour: this shot is the reference for richness but carries the over-mute
     (§3). Re-grade, do not repaint.
 - **Continuity out:** Moy polishing on the right of the machine with the cloth;
-  Zip beside Moy. (Zip is absent in Shot 02; that is Zip's running gag of being
-  gone and coming back, which Shot 04 pays off. Leave it.)
+  Zip beside Moy. Zip stays in Shot 02, waiting on the grass right of the
+  machine; Shot 03's glass does not see it, and Shot 04 has it rush over to
+  look.
 
 ### Shot 02: terrace medium, polish, body tap, boot (5.5-9.0 s)
 
@@ -99,10 +100,11 @@ main session.
     stool top about y=146, Moy is about 22 px tall, so standing on the stool
     Moy's top only just reaches the deck lip. In the T-Deck frame Moy floats in
     front of the deck with a gap under the feet. Fix by making the stool a
-    **two-step wooden bench wide enough for two Moys** (about 50 px wide native,
-    top about 14 px below the A button's top) or lowering the deck, so that a
-    Moy standing on the bench has the A button **at mid-body height on its
-    right**. The same bench serves Shot 06, where Zip stands on it to Moy's
+    **wooden bench wide enough for two Moys** (about 50 px wide native, its
+    seat about 7 px below the deck's front lip so a Moy on it plainly stands
+    on the seat, not on the deck), so that a Moy standing on the bench has the
+    A button **beside its upper body on its right** and reaches it with a
+    sideways lean. The same bench serves Shot 06, where Zip stands on it to Moy's
     right. Keep it centred in front of the machine (Decision 10).
   - The cloth: per note 5, Moy leaves it here. Staging that needs no new beat:
     Moy steps back from the flank to admire the glint and the cloth, no longer
@@ -178,9 +180,12 @@ main session.
   - Moy's two cheek hands (frames 3-4): replace with the no-arms terror (body
     shiver, shrink, huge darting eyes, wavy mouth, sweatdrop).
   - Zip's pumping fist and fist smear: replace with **Zip's body bumping A**:
-    Zip's lower right corner and right sneaker come down onto the button at the
-    lip, the button squashes, and at 12 Hz the bottom of Zip becomes a 2-3
-    frame smear with speed ticks while the face stays sharp.
+    the button sits at the bottom-right lip just right of Zip's lower body;
+    Zip lurches down-right so the outlined lower-right corner of its body
+    knocks the cap's top-left edge and the cap dips, the sneakers staying off
+    the cap; at 12 Hz the lurch repeats with speed ticks while the face stays
+    sharp. Stage 3's face is feral, not happy: one crazed bug-eye and one slit
+    under a brow slammed down, gritted or yelling bared teeth, no tongue.
   - The button carries an "A" letter (desk about 690,530). The film is
     wordless and the button has no letter elsewhere; remove it.
   - Cloth on Moy: remove.
