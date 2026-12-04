@@ -1432,14 +1432,17 @@
     const sunCycle = SUN_CYCLE[Math.floor(t * 2.2) & 3];
 
     const meta = (BUNDLE.shots && BUNDLE.shots.shot02) || {
-      screen: [90, 68, 92, 64], aButton: [170, 144], stool: [136, 166], gems: [],
+      screen: [90, 68, 92, 64], aButton: [170, 144], stool: [136, 154], gems: [],
     };
     const [msx, msy, msw, msh] = meta.screen;
     const [abx, aby] = meta.aButton;
+    const benchTop = (meta.stool && meta.stool[1]) || 154;
     const s02Gems = meta.gems || [];
-    const btnPressed = (lt >= 2.65 && lt <= 2.85);
+    const btnPressed = (lt >= 2.65 && lt <= 2.88);
+    const btnGlow = (lt >= 2.65 && lt <= 2.86);
+    const pulseActive = (lt >= 2.68 && lt <= 2.88);
     const crtWake = (lt >= 2.80);
-    const crtDim = (lt >= 3.15);
+    const crtFlash = (lt >= 2.80 && lt <= 2.83);
 
     fb.fill(targetLayerIdx >= 0 ? TRANSP : 0);
 
@@ -1521,7 +1524,7 @@
                     }
                   }
                 }
-                if (crtWake && !crtDim) {
+                if (crtWake) {
                   const sdx = Math.max(0, Math.max(msx - wx, wx - (msx + msw)));
                   const sdy = Math.max(0, Math.max(msy - wy, wy - (msy + msh)));
                   const sDist = Math.hypot(sdx, sdy);
@@ -1587,28 +1590,63 @@
           fbRectFill(fb, vpW, vpH, bx - 7, by - 1, 15, 4, 8);
           fbLine(fb, vpW, vpH, bx - 4, by - 1, bx + 4, by - 1, 36);
           fbRectFill(fb, vpW, vpH, bx + 2, by - 1, 1, 1, 7);
+          // 2-frame bright tap glow ring around depressed A button
+          if (btnGlow) {
+            fbRect(fb, vpW, vpH, bx - 9, by - 4, 19, 9, 10);
+            fbRect(fb, vpW, vpH, bx - 10, by - 5, 21, 11, 7);
+          }
+        }
+        // 2-3 frame cyan power pulse racing from A button up the deck seam to the CRT frame ("button caused this"!)
+        if (pulseActive) {
+          const pu = Math.max(0, Math.min(1, (lt - 2.68) / 0.16));
+          const sx = msx - ox - dx, sy = msy - oy - dy;
+          const bx = abx - ox - dx, by = aby - oy - dy;
+          const seamX = sx + msw - 2;
+          const pyCur = Math.round(by - 3 - pu * (by - 3 - (sy + msh)));
+          fbLine(fb, vpW, vpH, bx, by - 3, seamX, by - 3, 12);
+          fbLine(fb, vpW, vpH, seamX, by - 3, seamX, Math.max(sy + msh, pyCur), 41);
+          fbRectFill(fb, vpW, vpH, seamX - 1, Math.max(sy + msh - 1, pyCur - 2), 3, 5, 7);
+          if (pu > 0.6) {
+            fbRect(fb, vpW, vpH, sx - 1, sy - 1, msw + 2, msh + 2, 41);
+          }
         }
         if (crtWake) {
+          // CRT wakes showing Shot 03's EXACT loading UI seen from outside:
+          // mini-Moy boot icon, EMPTY hollow cyan bar (0 filled chunks!), and 4-dot spinner!
           const sx = msx - ox - dx, sy = msy - oy - dy;
-          const bgCol = crtDim ? 55 : 1;
-          const barCol = crtDim ? 59 : 27;
-          const fillCol = crtDim ? 60 : 41;
+          const bgCol = crtFlash ? 42 : 1;
+          const barCol = crtFlash ? 7 : 27;
           fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, bgCol);
-          const icx = sx + Math.floor(msw / 2), icy = sy + 20;
-          fbRectFill(fb, vpW, vpH, icx - 6, icy - 6, 12, 11, crtDim ? 51 : 13);
+          // Mini-Moy boot icon (exact same relative position as Shot 03)
+          const icx = sx + Math.floor(msw / 2), icy = sy + 18;
+          fbRectFill(fb, vpW, vpH, icx - 6, icy - 6, 12, 11, 13);
           fbRectFill(fb, vpW, vpH, icx + 2, icy - 6, 4, 4, bgCol);
-          fbRectFill(fb, vpW, vpH, icx - 6, icy + 3, 12, 2, crtDim ? 54 : 2);
+          fbRectFill(fb, vpW, vpH, icx - 6, icy + 3, 12, 2, 2);
           fbRectFill(fb, vpW, vpH, icx - 4, icy - 2, 2, 2, 7);
           fbRectFill(fb, vpW, vpH, icx,     icy - 2, 2, 2, 7);
-          const bx0 = sx + 14, by0 = sy + 40, bw = msw - 28, bh = 10;
+          fbLine(fb, vpW, vpH, icx - 3, icy + 1, icx + 1, icy + 1, 0);
+          // EMPTY hollow cyan loading bar (starts empty so Shot 03 lights chunk #1 on the cut!)
+          const bx0 = sx + 14, by0 = sy + 35, bw = msw - 28, bh = 10;
           fbRect(fb, vpW, vpH, bx0, by0, bw, bh, barCol);
-          fbRectFill(fb, vpW, vpH, bx0 + 3, by0 + 3, crtDim ? 10 : 8, bh - 6, fillCol);
+          fbRect(fb, vpW, vpH, bx0 + 1, by0 + 1, bw - 2, bh - 2, 12);
+          // Faint blinking empty cursor at left interior lip right before cut to Shot 03
+          if (Math.floor(lt * 6) & 1) {
+            fbRectFill(fb, vpW, vpH, bx0 + 3, by0 + 3, 2, bh - 6, 27);
+          }
+          // 4-dot spinning loader centred directly under the empty bar (matching Shot 03!)
+          const spinIdx = Math.floor((lt - 2.80) * 8) & 3;
+          const scx = sx + Math.floor(msw / 2), scy = by0 + bh + 8;
+          const sOffs = [[-3, -2], [3, -2], [3, 2], [-3, 2]];
+          for (let di = 0; di < 4; di++) {
+            const cDot = (di === spinIdx) ? 7 : ((di === ((spinIdx + 3) & 3)) ? 27 : 42);
+            fbRectFill(fb, vpW, vpH, scx + sOffs[di][0] - 1, scy + sOffs[di][1] - 1, 2, 2, cDot);
+          }
           fbRect(fb, vpW, vpH, sx, sy, msw, msh, barCol);
         }
       }
     }
 
-    // Focus character layer: Moy + canonical checkered cloth + sparkle glint
+    // Focus character layer: Moy (no arms!) + cloth sliding off cabinet into grass heap + sparkle glint
     if (targetLayerIdx < 0 || targetLayerIdx === 6) {
       const dx = Math.round(swayX * 0.88);
       const dy = Math.round(swayY * 0.34);
@@ -1617,29 +1655,51 @@
       const fxS = assets["s02_fx_sheet.png"];
       const fxL = assets["s02_fx_sheet_light.png"];
 
-      let mx = 212, my = 184, slot = 0;
+      let mx = 208, my = 184, slot = 0;
       if (lt < 1.05) {
-        mx = 212; my = 184;
+        // Body-shimmy polish: Moy pressed tight against machine right flank (cloth pinned between them!)
+        mx = 208; my = 184;
         slot = (Math.floor(lt * 6.5) & 1);
       } else if (lt < 1.48) {
-        mx = 216; my = 184;
+        // Step back beaming at the glint; unpinned cloth slides down cabinet and drops behind Moy!
+        const su = Math.min(1, (lt - 1.05) / 0.14);
+        mx = 208 + 10 * su; my = 184;
         slot = (lt < 1.42) ? 2 : 3;
       } else if (lt < 2.02) {
         const u = (lt - 1.48) / 0.54;
-        mx = 216 + (158 - 216) * u;
+        mx = 218 + (162 - 218) * u;
         my = 185 - Math.abs(Math.sin(u * Math.PI * 3)) * 3;
         slot = (Math.floor(u * 6) & 1) ? 4 : 3;
       } else if (lt < 2.42) {
         const u = (lt - 2.02) / 0.40;
-        mx = 158 + (136 - 158) * u;
-        my = 185 + (166 - 185) * u - Math.sin(u * Math.PI) * 16;
+        mx = 162 + (136 - 162) * u;
+        my = 185 + (benchTop - 185) * u - Math.sin(u * Math.PI) * 18;
         slot = 5;
       } else {
-        mx = 136; my = 166; slot = 6;
-        if (lt >= 2.58 && lt <= 2.92) {
-          mx = 146; slot = 7;
-        } else if (lt >= 2.92 && lt < 3.24) {
-          slot = 8;
+        // Standing squarely on the two-seat bench (benchTop=154 -> A at mid-body height on Moy's right!)
+        mx = 136; my = benchTop; slot = 6;
+        if (lt >= 2.56 && lt < 2.63) {
+          // Anticipation squash before body tap
+          mx = 138; my = benchTop + 1; slot = 6;
+        } else if (lt >= 2.63 && lt <= 2.88) {
+          // Body tap: lean right on the right half of bench, right side contacts A button directly!
+          mx = 150; my = benchTop; slot = 7;
+        } else if (lt > 2.88 && lt < 3.24) {
+          mx = 136; my = benchTop; slot = 8;
+        }
+      }
+
+      // Unpinned cloth slides down machine right flank (1.05..1.34) then sits as a rumpled heap on grass (1.34..3.50)
+      if (fxS) {
+        if (lt >= 1.05 && lt < 1.34) {
+          const cu = (lt - 1.05) / 0.29;
+          const cx = 199 - 8 - ox - dx;
+          const cy = Math.round(156 + cu * cu * 22) - 9 - oy - dy;
+          blitLitSprite(fb, vpW, vpH, fxS, fxL, 0, 0, 16, 18, cx, cy, rampsFocus, lit);
+        } else if (lt >= 1.34) {
+          const hx = 202 - 8 - ox - dx;
+          const hy = 184 - 10 - oy - dy;
+          blitLitSprite(fb, vpW, vpH, fxS, fxL, 64, 0, 16, 12, hx, hy, rampsFocus, lit);
         }
       }
 
@@ -1652,13 +1712,6 @@
       }
       blitLitSprite(fb, vpW, vpH, moyS, moyL, slot * 40, 0, 40, 40, dstX, dstY, rampsFocus, lit);
 
-      if (lt >= 1.12 && lt < 1.42 && fxS) {
-        const su = (lt - 1.12) / 0.30;
-        const cx = Math.round(196 + (226 - 196) * su) - 8 - ox - dx;
-        const cy = Math.round(166 - Math.sin(su * Math.PI) * 20) - 9 - oy - dy;
-        blitLitSprite(fb, vpW, vpH, fxS, fxL, 0, 0, 16, 18, cx, cy, rampsFocus, lit);
-        fbLine(fb, vpW, vpH, cx - 5, cy + 5, cx - 1, cy + 7, 7);
-      }
       if (lt >= 1.08 && lt <= 1.46 && fxS) {
         const gAge = (lt - 1.08) / 0.38;
         const gIdx = (gAge < 0.25 || gAge > 0.75) ? 0 : ((gAge < 0.40 || gAge > 0.60) ? 1 : 2);

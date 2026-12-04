@@ -20,11 +20,11 @@ import build_assets as ba
 #   - Game Machine body: x=74..198 (centre=136), arch top y=34, CRT x=90..182 y=68..132 (92x64)
 #   - 5 canonical gems L->R (R-B-Y-G-K): x=96, 116, 136, 156, 176
 #   - Control deck: y=138..154, joystick x=104, chunky crimson A button x=162..178 y=140..149
-#   - Wooden step-stool centred in front of machine: x=120..152 (centre=136, top=166, legs=183)
+#   - Wooden two-seat bench centred in front of machine: x=109..163 (centre=136, top=154, legs=183)
 # ---------------------------------------------------------------------------
 S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H = 90, 68, 92, 64
 S02_ABTN_X, S02_ABTN_Y = 170, 144
-S02_STOOL_CX, S02_STOOL_TOP_Y = 136, 166
+S02_STOOL_CX, S02_STOOL_TOP_Y = 136, 154
 S02_GEMS = [
     {"x": 96,  "y": 54, "tint": "red",      "phase": 0.0, "guardian": "zip"},
     {"x": 116, "y": 49, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
@@ -156,7 +156,7 @@ def make_s02_terrace_hill() -> ba.PixelBuf:
                 # Soft ground shadow beneath left wall & Game Machine base
                 in_wall_sh = (x < 56 and y < 186)
                 in_mach_sh = (64 <= x <= 202 and 164 <= y <= 185)
-                in_stool_sh = (116 <= x <= 156 and 178 <= y <= 187)
+                in_stool_sh = (106 <= x <= 166 and 177 <= y <= 188)
                 if in_wall_sh or in_mach_sh or in_stool_sh:
                     c, lv = 32, 1
                 else:
@@ -434,20 +434,28 @@ def make_s02_game_machine(
     b.line(S02_ABTN_X - 4, ay - 3, S02_ABTN_X + 4, ay - 3, 36, 2)
     b.set(S02_ABTN_X + 2, ay - 3, 7, 3)
 
-    # Recessed dark lower front bay below deck + far-left cartridge slot
+    # Recessed dark lower front bay below deck + far-left cartridge slot (clear of centred bench)
     b.rect(78, 156, 118, 19, 54, 1)
-    b.rect(82, 159, 18, 9, 28, 2)
-    b.rect(84, 161, 14, 5, 1, 0)
-    b.line(82, 159, 99, 159, 37, 2)
+    b.rect(80, 159, 17, 9, 28, 2)
+    b.rect(82, 161, 13, 5, 1, 0)
+    b.line(80, 159, 96, 159, 37, 2)
 
-    # ROUND 4 STAGING: Cozy wooden step-stool squarely in the MIDDLE in front of the machine (x=120..152, centre=136)!
-    b.rect(120, 166, 32, 5, 28, 2)      # stool top plank
-    b.line(120, 166, 151, 166, 37, 3)   # sunlit wood top bevel
-    b.line(120, 170, 151, 170, 33, 1)   # under-bevel shadow
-    b.rect(123, 171, 5, 12, 57, 1)      # left wooden leg (grounded y=183)
-    b.rect(144, 171, 5, 12, 57, 2)      # right wooden leg
-    b.rect(128, 175, 16, 3, 33, 1)      # sturdy cross brace
-    b.line(128, 175, 143, 175, 28, 2)
+    # Centred two-step wooden bench wide enough for two Moys (x=109..163, centre=136, top y=154 = 14px below A top)
+    b.rect(109, 154, 55, 6, 28, 2)      # upper seat plank (wide enough for Moy + Zip in Shot 06!)
+    b.line(109, 154, 163, 154, 37, 3)   # sunlit wood top bevel
+    b.line(109, 155, 163, 155, 28, 3)   # warm grain line
+    b.line(109, 159, 163, 159, 33, 1)   # under-bevel shadow
+    b.rect(112, 160, 5, 23, 57, 1)      # left main leg (grounded y=183)
+    b.rect(156, 160, 5, 23, 57, 2)      # right main leg
+    b.line(116, 160, 116, 182, 33, 1)   # leg inner shade
+    b.line(156, 160, 156, 182, 33, 1)
+    b.rect(115, 167, 43, 5, 28, 2)      # lower step plank
+    b.line(115, 167, 157, 167, 37, 3)   # lower step sunlit lip
+    b.line(115, 171, 157, 171, 33, 1)   # lower step underside
+    b.rect(118, 172, 4, 11, 57, 1)      # left step leg
+    b.rect(151, 172, 4, 11, 57, 2)      # right step leg
+    b.rect(122, 174, 29, 3, 33, 1)      # sturdy cross brace
+    b.line(122, 174, 150, 174, 28, 2)
 
     # 6. Organic creeping pixel moss & tiny hanging vines on the stone monument
     for x in range(86, 188):
@@ -484,56 +492,78 @@ def make_s02_game_machine(
     b.outline(0, inside=False)
     b.bake_sun_rim(ba.SUN_X, ba.SUN_Y, rim_depth=1, shadow_depth=2, preserve_cols=(0, 8, 36, 10, 7, 48, 49, 55))
 
-    # Clean dark glossy CRT screen interior (off state; dynamic wake overlay draws on top in viewer!)
+    # Dark glossy curved CRT glass (standby state matching Shot 01: subtle sunrise sheen + faint standby pip)
     b.rect(S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H, 0, 2)
-    b.rect(S02_SCR_X + 1, S02_SCR_Y + 1, S02_SCR_W - 2, S02_SCR_H - 2, 55, 0)
-    # Subtle diagonal specular glass sheen (looks freshly polished!)
-    for k in range(14):
-        b.set(S02_SCR_X + 8 + k, S02_SCR_Y + 7 + k, 54, 1)
-        b.set(S02_SCR_X + 14 + k, S02_SCR_Y + 7 + k, 54, 1)
+    for sy in range(1, S02_SCR_H - 1):
+        for sx in range(1, S02_SCR_W - 1):
+            edge_d = min(sx, S02_SCR_W - 1 - sx, sy, S02_SCR_H - 1 - sy)
+            c = 55 if edge_d <= 1 else (1 if (sy & 3) == 0 else 54)
+            diag = sx + sy * 1.15
+            bayer = ba.BAYER4[sy & 3][sx & 3] / 16.0
+            if 10 <= diag <= 32 and sy < 34 and sx < 42:
+                if 14 <= diag <= 20 and (sx + sy) < 28:
+                    c = 18 if bayer < 0.55 else 17
+                elif 24 <= diag <= 30 and bayer < 0.40:
+                    c = 13 if sy > 16 else 17
+            elif 36 <= diag <= 41 and 6 <= sy <= 24 and bayer < 0.30:
+                c = 50
+            b.set(S02_SCR_X + sx, S02_SCR_Y + sy, c, 2)
+    # Faint standby cyan pip at bottom-right corner before press
+    b.rect(S02_SCR_X + S02_SCR_W - 9, S02_SCR_Y + S02_SCR_H - 8, 2, 2, 12, 2)
+    b.set(S02_SCR_X + S02_SCR_W - 9, S02_SCR_Y + S02_SCR_H - 8, 21, 3)
     return b
 
 
 def draw_s02_moy_frame(slot: int) -> ba.PixelBuf:
     """Draw one 40x40 medium-scale canonical Moy sprite for Shot 02 (feet anchor cx=20, feet_y=36).
-    Uses the single canonical draw_checkered_cloth() from build_assets.py everywhere the cloth appears!
+    Strict no-arms rule (owner, 2026-12-04): zero paws, zero stick arms, zero shoulder sling.
+    Uses build_assets.draw_checkered_cloth() ONLY in slots 0-1 (body shimmy against cabinet flank);
+    after Moy steps back in slot 2 the cloth slides off and drops on the grass, gone for good.
     Slots:
-      0 = standing right of machine polishing with bunched cloth in left paw (rub down)
-      1 = polishing rub up-left (bob -1, hand_rub cloth with trailing corner)
-      2 = leaning back beaming (^ ^) admiring the sparkle glint (cloth ready to whip)
-      3 = walking left stride A (checkered cloth draped with weight over right shoulder)
-      4 = walking left stride B (bob -1, cloth over right shoulder)
-      5 = airborne hop toward middle stool (legs tucked, eager eyes, cloth over right shoulder)
-      6 = seated on middle stool looking up at CRT (cloth draped over left shoulder)
-      7 = seated on middle stool leaning right with short normal arm tapping A (cloth over left shoulder)
-      8 = seated on middle stool beaming (^ ^) as CRT wakes (cloth over left shoulder)
+      0 = body-shimmy polish down (cloth trapped vertically between cabinet flank & Moy's left side)
+      1 = body-shimmy polish up (bob -1, cloth slides up against cabinet)
+      2 = step back beaming (^ ^) admiring the sparkle glint (no cloth, no paw)
+      3 = walking left stride A (no cloth)
+      4 = walking left stride B (bob -1, no cloth)
+      5 = airborne hop onto centred two-seat bench (legs tucked, eager eyes, no cloth)
+      6 = standing on bench looking up at CRT (no cloth)
+      7 = body-tap on A: anticipation lean right (+3px), right flank pressing A at mid-body height (ZERO arm!)
+      8 = standing on bench beaming (^ ^) as CRT wakes with empty boot bar (no cloth)
     """
     s = ba.PixelBuf(40, 40, fill=ba.TRANSP, with_light=True)
     bob = -1 if slot in (1, 4) else (1 if slot == 2 else 0)
-    lean = -1 if slot in (0, 1, 3, 4) else (1 if slot in (2, 7) else 0)
+    lean = -1 if slot in (0, 1, 3, 4) else (3 if slot == 7 else (1 if slot == 2 else 0))
 
-    # Medium body ~22x20 (x=10..31, y=12..31 -> 1.25x of Shot 01's 18x17 body!)
+    # Medium body ~22x20 (x=10..31, y=12..31 -> exact canonical Moy proportions, top-right notch, 1px outline)
     bx0, bx1 = 10 + lean, 31 + lean
     by0, by1 = 12 + bob, 31 + bob
-    notch_x = bx0 + 15  # canonical top-right notch width=7, height=7
+    # Slot 7 body-tap: slight squash + forward tilt into A on right side
+    if slot == 7:
+        by0 += 1
+    notch_x = bx0 + 15
     notch_y = by0 + 6
 
     def in_body(x: int, y: int) -> bool:
-        if not (bx0 <= x <= bx1 and by0 <= y <= by1):
+        x_tilt = 1 if (slot == 7 and y < by0 + 11) else 0
+        xx = x - x_tilt
+        if not (bx0 <= xx <= bx1 and by0 <= y <= by1):
             return False
-        if x >= notch_x and y <= notch_y:
+        if xx >= notch_x and y <= notch_y:
             return False
-        if (x, y) in ((bx0, by0), (notch_x - 1, by0), (bx1, notch_y + 1), (bx0, by1), (bx1, by1)):
+        if (xx, y) in ((bx0, by0), (notch_x - 1, by0), (bx1, notch_y + 1), (bx0, by1), (bx1, by1)):
             return False
         return True
 
-    # Two sturdy plum feet grounded at y=36 (or walking/tucked)
+    # Two sturdy plum feet grounded squarely at y=36 (zero floating!)
     if slot == 3:
         feet = [(bx0 + 1, 32), (bx0 + 13, 33)]
     elif slot == 4:
         feet = [(bx0 + 4, 33), (bx0 + 11, 32)]
     elif slot == 5:
         feet = [(bx0 + 3, 31), (bx0 + 12, 31)]
+    elif slot == 7:
+        # Planted firmly on the bench while body leans right into A!
+        feet = [(bx0 + 1, 32), (bx0 + 11, 32)]
     else:
         feet = [(bx0 + 3, 32 + (bob if slot == 1 else 0)), (bx0 + 12, 32 + (bob if slot == 1 else 0))]
     for fx0, fy0 in feet:
@@ -563,49 +593,23 @@ def draw_s02_moy_frame(slot: int) -> ba.PixelBuf:
                 s.set(x, y, 13, lv)
 
     # Canonical top-left silver pill shine (index 6)
-    s.rect(bx0 + 3, by0 + 2, 5, 2, 6, 2)
-    s.set(bx0 + 3, by0 + 3, 13, 2)
-    s.set(bx0 + 7, by0 + 3, 13, 2)
+    sx_off = 1 if slot == 7 else 0
+    s.rect(bx0 + 3 + sx_off, by0 + 2, 5, 2, 6, 2)
+    s.set(bx0 + 3 + sx_off, by0 + 3, 13, 2)
+    s.set(bx0 + 7 + sx_off, by0 + 3, 13, 2)
 
-    # Soft white-and-lavender checkered cloth via ONE canonical draw_checkered_cloth()!
+    # Soft white-and-lavender checkered cloth ONLY during body-shimmy polish (slots 0-1, ZERO paw nub!)
+    # Trapped vertically between cabinet right flank and Moy's left side; top fold peeks 1-2 px above top shine.
     if slot == 0:
-        # Bunched in left paw against machine flank
-        ba.draw_checkered_cloth(s, 1, 17 + bob, pose="hand", outline_over=False)
-        s.rect(8, 19 + bob, 4, 4, 13, 2)
-        s.set(8, 19 + bob, 23, 2)
-        s.set(7, 19 + bob, 0, 1)
-        s.set(7, 20 + bob, 61, 2)
-        s.set(8, 22 + bob, 61, 2)
+        ba.draw_checkered_cloth(s, 2, 11 + bob, pose="shimmy", outline_over=False)
     elif slot == 1:
-        # Upward polish rub (trailing hem swings slightly right)
-        ba.draw_checkered_cloth(s, 1, 15 + bob, pose="hand_rub", outline_over=False)
-        s.rect(8, 17 + bob, 4, 4, 13, 2)
-        s.set(8, 17 + bob, 23, 2)
-        s.set(7, 17 + bob, 0, 1)
-        s.set(7, 18 + bob, 61, 2)
-        s.set(8, 20 + bob, 61, 2)
-    elif slot == 2:
-        # Beaming back admiring the glint right as the cloth whips upward into mid-air
-        s.rect(bx0 - 2, by0 + 10, 4, 4, 13, 2)
-        s.set(bx0 - 2, by0 + 10, 23, 2)
-    elif slot in (3, 4, 5):
-        # Cloth draped with weight over Moy's right shoulder ledge while walking/hopping left!
-        ba.draw_checkered_cloth(s, notch_x, notch_y, pose="shoulder", outline_over=True, flip_x=False)
-    else:
-        # Slots 6, 7, 8 (seated on middle stool): cloth draped with weight over Moy's left shoulder!
-        ba.draw_checkered_cloth(s, bx0 - 4, by0 + 2, pose="shoulder", outline_over=True, flip_x=True)
-
-    # Slot 7: short normal lavender arm reaching gently right-up from Moy's right side onto A button!
-    if slot == 7:
-        s.rect(bx1 - 1, by0 + 8, 6, 4, 13, 3)
-        s.rect(bx1 + 3, by0 + 5, 6, 4, 13, 3)
-        s.line(bx1 + 4, by0 + 5, bx1 + 8, by0 + 5, 23, 3)
+        ba.draw_checkered_cloth(s, 2, 10 + bob, pose="shimmy_up", outline_over=False)
 
     s.outline(0, inside=False)
 
     # Canonical Eyes & Expression (drawn after outline so white 7 stays razor crisp)
     ey = by0 + 6
-    ex_l, ex_r = bx0 + 4, bx0 + 10
+    ex_l, ex_r = bx0 + 4 + sx_off, bx0 + 10 + sx_off
     if slot in (2, 8):
         # Joyful ^ ^ happy beam!
         for ex in (ex_l, ex_r):
@@ -622,19 +626,19 @@ def draw_s02_moy_frame(slot: int) -> ba.PixelBuf:
                 py = ey + (1 if slot in (0, 1, 5) else 2)
             elif slot == 6:
                 px, py = ex + 1, ey
-            else:  # slot 7 looking right toward A button
+            else:  # slot 7 looking right into the body tap on A
                 px, py = ex + 2, ey + 1
             s.rect(px, py, 2, 2, 0, 2)
 
     my = by0 + 13
     if slot in (2, 8):
-        s.line(bx0 + 6, my, bx0 + 12, my, 0, 2)
-        s.rect(bx0 + 7, my + 1, 5, 2, 0, 2)
-        s.rect(bx0 + 8, my + 2, 3, 1, 14, 2)
+        s.line(bx0 + 6 + sx_off, my, bx0 + 12 + sx_off, my, 0, 2)
+        s.rect(bx0 + 7 + sx_off, my + 1, 5, 2, 0, 2)
+        s.rect(bx0 + 8 + sx_off, my + 2, 3, 1, 14, 2)
     else:
-        s.set(bx0 + 6, my, 0, 2)
-        s.line(bx0 + 7, my + 1, bx0 + 11, my + 1, 0, 2)
-        s.set(bx0 + 12, my, 0, 2)
+        s.set(bx0 + 6 + sx_off, my, 0, 2)
+        s.line(bx0 + 7 + sx_off, my + 1, bx0 + 11 + sx_off, my + 1, 0, 2)
+        s.set(bx0 + 12 + sx_off, my, 0, 2)
     return s
 
 
@@ -653,21 +657,31 @@ def make_s02_moy_sheet() -> ba.PixelBuf:
 
 
 def make_s02_fx_sheet() -> ba.PixelBuf:
-    """Shot 02 FX sheet (64x24):
-      - (0, 0, 16, 18): fluttering standalone checkered cloth (drawn by draw_checkered_cloth!)
+    """Shot 02 FX sheet (80x24):
+      - (0, 0, 16, 18): sliding checkered cloth slipping down cabinet flank (draw_checkered_cloth 'shimmy')
       - (16, 0, 16, 16): sparkle glint small
       - (32, 0, 16, 16): sparkle glint medium
       - (48, 0, 16, 16): sparkle glint peak 4-point star
+      - (64, 0, 16, 12): dropped rumpled checkered cloth heap on the grass (draw_checkered_cloth 'heap')
     """
-    s = ba.PixelBuf(64, 24, fill=ba.TRANSP, with_light=True)
-    cloth_tmp = ba.PixelBuf(16, 18, fill=ba.TRANSP, with_light=True)
-    ba.draw_checkered_cloth(cloth_tmp, 4, 2, pose="hand_rub", outline_over=False, flip_x=True)
-    cloth_tmp.outline(0, inside=False)
+    s = ba.PixelBuf(80, 24, fill=ba.TRANSP, with_light=True)
+    cloth_slide = ba.PixelBuf(16, 18, fill=ba.TRANSP, with_light=True)
+    ba.draw_checkered_cloth(cloth_slide, 4, 2, pose="shimmy", outline_over=False, flip_x=False)
+    cloth_slide.outline(0, inside=False)
     for y in range(18):
         for x in range(16):
-            c = cloth_tmp.get(x, y)
+            c = cloth_slide.get(x, y)
             if c != ba.TRANSP:
-                s.set(x, y, c, cloth_tmp.get_light(x, y))
+                s.set(x, y, c, cloth_slide.get_light(x, y))
+
+    cloth_heap = ba.PixelBuf(16, 12, fill=ba.TRANSP, with_light=True)
+    ba.draw_checkered_cloth(cloth_heap, 1, 4, pose="heap", outline_over=False, flip_x=False)
+    cloth_heap.outline(0, inside=False)
+    for y in range(12):
+        for x in range(16):
+            c = cloth_heap.get(x, y)
+            if c != ba.TRANSP:
+                s.set(64 + x, y, c, cloth_heap.get_light(x, y))
 
     # 3-step crisp 4-point glass sparkle glint (FX-SPARKLE-GLINT)
     for idx, r in enumerate((3, 5, 7)):
@@ -4105,7 +4119,7 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
     """
     specs = [
         ("screenshot_shot02_desk.png",  ("desk",  0.65, "morning", "shot02"), 3),
-        ("screenshot_shot02_tdeck.png", ("tdeck", 2.74, "morning", "shot02"), 1),
+        ("screenshot_shot02_tdeck.png", ("tdeck", 2.85, "morning", "shot02"), 1),
         ("screenshot_shot03_desk.png",  ("desk",  1.88, "morning", "shot03"), 3),
         ("screenshot_shot03_tdeck.png", ("tdeck", 1.20, "morning", "shot03"), 1),
         ("screenshot_shot04_desk.png",  ("desk",  1.82, "morning", "shot04"), 3),
@@ -4165,8 +4179,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
     samples = [
         ("Shot 01 — Desk (t=2.25s · Sunrise + Zip bridge)",    "desk",  2.25, "morning", "shot01"),
         ("Shot 01 — T-Deck (t=2.96s · Zip terrace skid)",      "tdeck", 2.96, "morning", "shot01"),
-        ("Shot 02 — Desk (lt=0.65s · Moy polishes flank)",     "desk",  0.65, "morning", "shot02"),
-        ("Shot 02 — T-Deck (lt=2.74s · Stool + polite A tap)", "tdeck", 2.74, "morning", "shot02"),
+        ("Shot 02 — Desk (lt=0.65s · Body-shimmy polish)",     "desk",  0.65, "morning", "shot02"),
+        ("Shot 02 — T-Deck (lt=2.85s · Body tap + boot UI)",   "tdeck", 2.85, "morning", "shot02"),
         ("Shot 03 — Desk (lt=1.88s · Coughed pixel track)",    "desk",  1.88, "morning", "shot03"),
         ("Shot 03 — T-Deck (lt=1.20s · Dead stall squint)",    "tdeck", 1.20, "morning", "shot03"),
         ("Shot 04 — Desk (lt=1.82s · Impatient Zip steam)",    "desk",  1.82, "morning", "shot04"),
