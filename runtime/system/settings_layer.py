@@ -11,7 +11,7 @@ in captioned groups (docs/history/look_2026-10.md step 19), every page of it a
 modules below): the engine owns focus, navigation, activation and the page's
 scroll; this layer owns what each row shows and does.
 
-The groups: General (Wi-Fi, the Bluetooth keyboard where a board has one,
+The groups: General (Wi-Fi, Bluetooth where a board has it,
 Appearance, Text size, Layout, Volume, Brightness and Name), Play and Developer (the SETTINGS_TOGGLES registry's ON/OFF
 rows), Power (the idle ladder's rungs), Updates (the web console, the OTA
 channel and the update flows), Access (the console password and the
@@ -311,10 +311,11 @@ class SettingsLayer(Layer):
         self.wifi_scanning = False
         self.wifi_joining = None
         self._wifi_wake = None
-        # Bluetooth keyboard panel, capability-gated through _bt_service():
-        # a board with no BLE service never shows the row.
+        # Bluetooth panel, capability-gated through _bt_service(): a board
+        # with no BLE service never shows the row.
         self.bt_devices = []          # service rows; opaque address stays opaque
-        self.bt_sel = 0
+        self.bt_sel = 0               # the row a pick names
+        self.bt_chosen = None         # the paired device whose Connect and Forget show
         self.bt_msg = ""
         self._bt_state = None
         self.bt_shown = None          # the devices the page last listed
@@ -528,20 +529,20 @@ class SettingsLayer(Layer):
                 self.set_msel = i
                 return
 
-    # -- BLUETOOTH KEYBOARD panel (capability-gated) ------------------------------
+    # -- BLUETOOTH panel (capability-gated) --------------------------------------
 
     def _bt_service(self):
-        """The Bluetooth keyboard service, or None on a board without one
-        (the bt role's server picks between the boards' two shapes)."""
+        """The Bluetooth HID service, or None on a board without one (the
+        bt role's server picks between the boards' two shapes)."""
         return self._bt.keyboard()
 
     def _bt_open(self, _pid=None):
-        """The Bluetooth keyboard picker's opening, STARTING the service if it is idle.
+        """The Bluetooth panel's opening, STARTING the service if it is idle.
 
         The touch-only boards start their service at boot (a paired keyboard
         is their only way out of a cart); a board that already has a keyboard
-        (the T-Deck) starts it at boot only for a picked keyboard, else when
-        a kid opens this picker. `start()`
+        (the T-Deck) starts it at boot only with a device paired, else when
+        a kid opens this panel. `start()`
         early-returns on an available service, so a live link is not
         disturbed (found on glass)."""
         svc = self._bt_service()
@@ -553,6 +554,7 @@ class SettingsLayer(Layer):
         self.bt_msg = ""
         self._bt_state = None
         self.bt_shown = None
+        self.bt_chosen = None
         self._bt_refresh()
         self.pages.open("bt")
 
@@ -560,70 +562,74 @@ class SettingsLayer(Layer):
         svc = self._bt_service()
         if svc is None:
             self.bt_devices = []
-            self.bt_msg = "No Bluetooth keyboard service."
+            self.bt_msg = "No Bluetooth service."
             return (False, "off", None, None, self.bt_msg)
         try:
             status = svc.settings_status()
             self.bt_devices = list(svc.settings_devices())
         except Exception as exc:  # noqa: BLE001 -- Settings must stay usable
             self.bt_devices = []
-            self.bt_msg = ("Keyboard error: " + str(exc))[:40]
+            self.bt_msg = ("Bluetooth error: " + str(exc))[:40]
             return (False, "error", None, None, self.bt_msg)
         if self.bt_sel >= len(self.bt_devices):
             self.bt_sel = max(0, len(self.bt_devices) - 1)
         state = status[1]
         if state != self._bt_state:
             if not status[0]:
-                self.bt_msg = "Keyboard input is off."
+                self.bt_msg = "Bluetooth input is off."
             elif status[4]:
                 self.bt_msg = ("Error: " + str(status[4]))[:40]
             elif state == "ready":
                 self.bt_msg = "Connected and saved."
             elif state == "scanning":
-                self.bt_msg = "Looking for keyboards..."
+                self.bt_msg = "Looking for devices..."
             elif state in ("connecting", "pairing", "discovering",
                            "subscribe-retry", "found"):
                 self.bt_msg = "Connecting..."
             elif state == "choose":
-                self.bt_msg = ("Pick a keyboard." if self.bt_devices
-                               else "Scan, then pick a keyboard.")
+                self.bt_msg = ("Pick a device." if self.bt_devices
+                               else "Scan, then pick a device.")
             else:
                 self.bt_msg = "Ready to scan."
             self._bt_state = state
         return status
 
     def _bt_action(self, action, address=None):
+        """The panel's verbs: `toggle` the input, `scan`, and `connect` or
+        `forget` the device at `address` (the selected row's without one)."""
         svc = self._bt_service()
         if action == "back":
             self._drop("bt")
             return
         if svc is None:
-            self.bt_msg = "No Bluetooth keyboard service."
+            self.bt_msg = "No Bluetooth service."
             return
+        if address is None and action in ("connect", "forget") and self.bt_devices:
+            address = self.bt_devices[self.bt_sel][0]
         try:
             if action == "toggle":
                 on = not bool(svc.settings_status()[0])
                 svc.set_enabled(on)
-                self.bt_msg = "Keyboard input on." if on else "Keyboard input off."
+                self.bt_msg = "Bluetooth input on." if on else "Bluetooth input off."
             elif action == "scan":
                 svc.discover_devices()
-                self.bt_msg = "Looking for keyboards..."
+                self.bt_msg = "Looking for devices..."
             elif action == "forget":
-                svc.forget()
-                self.bt_devices = []
-                self.bt_sel = 0
-                self.bt_msg = "Forgot the saved keyboard."
+                if address is not None and svc.forget_device(address):
+                    self.bt_devices = [d for d in self.bt_devices if d[0] != address]
+                    self.bt_sel = 0
+                    self.bt_msg = "Forgot it."
+                else:
+                    self.bt_msg = "Couldn't forget that device."
             elif action == "connect":
-                if address is None and self.bt_devices:
-                    address = self.bt_devices[self.bt_sel][0]
                 if address is None:
-                    self.bt_msg = "Scan, then pick a keyboard."
+                    self.bt_msg = "Scan, then pick a device."
                 elif svc.connect_device(address):
                     self.bt_msg = "Connecting and saving..."
                 else:
-                    self.bt_msg = "Couldn't pick that keyboard."
+                    self.bt_msg = "Couldn't pick it: forget one first."
         except Exception as exc:  # noqa: BLE001
-            self.bt_msg = ("Keyboard error: " + str(exc))[:40]
+            self.bt_msg = ("Bluetooth error: " + str(exc))[:40]
         self._bt_state = None
         self.ws.mark_dirty()
 
@@ -1105,7 +1111,7 @@ class SettingsLayer(Layer):
         if bt:
             # Keep network/input together. Dynamic capability gating preserves
             # the non-P4 Settings row indices.
-            rows = rows[:1] + (("bluetooth", "BLUETOOTH KEYBOARD", "bluetooth"),) \
+            rows = rows[:1] + (("bluetooth", "BLUETOOTH", "bluetooth"),) \
                 + rows[1:]
         if idle is not None:
             # The kernel's idle ladder (idle_ladder.py): DIM, SAVER and SCREEN

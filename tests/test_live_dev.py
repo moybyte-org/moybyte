@@ -40,7 +40,7 @@ TABLE = [os.path.join(KERNEL, n) for n in (
     "moy_dev.c", "moy_dev_kinds.c", "moy_lease.c", "moy_devbus.c", "moy_ledc.c", "moy_lock.c",
     "moy_evq.c", "moy_super.c", "moy_screen_slot.c", "moy_vmq.c")] + [
     os.path.join(T.SPINE, "moy_htab.c"), os.path.join(INPUT, "moy_input.c"),
-    os.path.join(INPUT, "moy_hid.c")]
+    os.path.join(INPUT, "moy_hid.c"), os.path.join(INPUT, "moy_hidrep.c")]
 FAKE = os.path.join(os.path.dirname(__file__), "live_dev", "fake_lora.c")
 SPEC = "lora:rssi,snr,port:joined,fcnt,busy"
 P_LORA = 1 << 3

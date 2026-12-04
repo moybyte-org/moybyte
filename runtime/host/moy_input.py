@@ -56,6 +56,7 @@ from moy_input_face import (
 from ticks import _ticks_ms, _ticks_us
 from moy_input_face import (
     moy_event_t as _Event, moy_hid_addr_t as _Addr, moy_hid_ops_t as _HidOps,
+    moy_hid_peer_t as _Peer,
     moy_input_ptr_t as _moy_input_ptr_t,
     moy_i2c_t as _Ops, moy_input_isr_t as _Isr, moy_input_ring_info_t as _Ring,
     moy_kbd_t as _Kbd, moy_touch_held_t as _Held, moy_touch_map_t as _Map,
@@ -1299,7 +1300,8 @@ def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_
 # The machine without a radio: `stack` is the test's fake of NimBLE -- scan(picker),
 # scan_stop(), connect(addr), disconnect(conn), pair(conn), disc_svcs(conn),
 # disc_chrs(conn, start, end), disc_dscs(conn, start, end), write(conn, handle,
-# data, response), forget_bonds(), save(machine) and ms() -- each request
+# data, response), read(conn, handle) (a fake without it refuses every read),
+# forget_bonds(), forget_bond(addr), save(machine) and ms() -- each request
 # returning 0 when it went out; the test feeds the stack's events back through
 # the on_* methods, as NimBLE's host task does on a board.
 
@@ -1320,6 +1322,7 @@ _HID_CB = dict(_HidOps._fields_)
 _H_SCAN, _H_CTX, _H_CONNECT = _HID_CB["scan"], _HID_CB["scan_stop"], _HID_CB["connect"]
 _H_CONN, _H_RANGE, _H_WRITE = _HID_CB["disconnect"], _HID_CB["disc_chrs"], _HID_CB["write"]
 _H_VOID, _H_SAVE = _HID_CB["forget_bonds"], _HID_CB["save"]
+_H_BOND, _H_READ = _HID_CB["forget_bond"], _HID_CB["read"]
 
 
 _PHID = _P
@@ -1327,7 +1330,10 @@ _U16 = ctypes.c_uint16
 _HID_SIGS = (
     ("moy_hid_sizeof", [], ctypes.c_size_t),
     ("moy_hid_init", [_PHID, ctypes.POINTER(_HidOps), _P, _U32], None),
-    ("moy_hid_load", [_PHID, _B, _PADDR, ctypes.c_char_p], None),
+    ("moy_hid_load", [_PHID, _B, ctypes.POINTER(_Peer), _U8], None),
+    ("moy_hid_budget", [_PHID, _U8, _U8], None),
+    ("moy_hid_forget_peer", [_PHID, _PADDR], _B),
+    ("moy_hid_peer", [_PHID, _U8, _PADDR, ctypes.c_char_p, ctypes.POINTER(_U8)], _B),
     ("moy_hid_started", [_PHID, _B, ctypes.c_char_p], None),
     ("moy_hid_stopped", [_PHID], None),
     ("moy_hid_tick", [_PHID], None),
@@ -1349,6 +1355,9 @@ _HID_SIGS = (
     ("moy_hid_on_dsc", [_PHID, _U16, _U16, _U16], None),
     ("moy_hid_on_dsc_done", [_PHID, _U16, _I], None),
     ("moy_hid_on_write_done", [_PHID, _U16, _U16, _I], None),
+    ("moy_hid_on_read", [_PHID, _U16, _U16, ctypes.c_char_p, ctypes.c_size_t, _I], None),
+    ("moy_hid_is_pad", [_PHID], _B),
+    ("moy_hid_pads", [_PHID], _U32),
     ("moy_hid_on_notify", [_PHID, _U16, _U16, ctypes.c_char_p, ctypes.c_size_t], None),
     ("moy_hid_on_conn_update", [_PHID, _U16, _U16, _I], None),
     ("moy_hid_on_enc_change", [_PHID, _U16, _B, _B], None),
@@ -1404,9 +1413,11 @@ def hid_buttons_for_key(key, cart=True):
 
 
 class HidMachine:
-    """The central's machine over `stack`, writing `table`'s "ble" source."""
+    """The central's machine over `stack`, writing `table`'s "ble" source:
+    `links` connected at once and `peers` paired (the board's budget,
+    moy_hid_budget), `paired` the saved list of (address, name)."""
 
-    def __init__(self, table, stack, enabled=True, preferred=None, name=""):
+    def __init__(self, table, stack, enabled=True, paired=(), links=4, peers=4):
         lib = _lib()
         self._buf = ctypes.create_string_buffer(lib.moy_hid_sizeof())
         self.h = ctypes.cast(self._buf, _P)
@@ -1429,15 +1440,20 @@ class HidMachine:
             _H_RANGE(lambda _c, conn, s, e: call("disc_dscs", conn, s, e)),
             _H_WRITE(lambda _c, conn, h, src, n, rsp: call("write", conn, h, bytes(src[:n]),
                                                            bool(rsp))),
+            _H_READ(lambda _c, conn, h: call("read", conn, h) if hasattr(stack, "read") else -1),
             _H_VOID(lambda _c: call("forget_bonds")),
+            _H_BOND(lambda _c, a: call("forget_bond", (a.contents.type, bytes(a.contents.a)))),
             _H_SAVE(lambda _c, _h: call("save", self)),
             _CLOCK(lambda _c: int(stack.ms()) & _TICKS_MASK),
         )
         self.ops = _HidOps(*self._fns, None)
         lib.moy_hid_init(self.h, ctypes.byref(self.ops), table._t, self.src.h)
-        pref = _addr(preferred) if preferred is not None else None
-        lib.moy_hid_load(self.h, enabled, ctypes.byref(pref) if pref else None,
-                         name.encode())
+        lib.moy_hid_budget(self.h, links, peers)
+        rows = (_Peer * max(1, len(paired)))()
+        for i, (addr, name) in enumerate(paired):
+            rows[i].addr = _addr(addr)
+            rows[i].name = name.encode()[:23]
+        lib.moy_hid_load(self.h, enabled, rows, len(paired))
 
     def __getattr__(self, name):
         if name.startswith("on_") or name in ("tick", "discover", "forget", "frame",
@@ -1459,6 +1475,10 @@ class HidMachine:
         a = _addr(addr)
         return _lib().moy_hid_pick(self.h, ctypes.byref(a))
 
+    def forget_peer(self, addr):
+        a = _addr(addr)
+        return _lib().moy_hid_forget_peer(self.h, ctypes.byref(a))
+
     def set_player(self, slot):
         _lib().moy_hid_set_player(self.h, slot)
 
@@ -1470,6 +1490,21 @@ class HidMachine:
     def connected(self, conn, addr):
         a = _addr(addr)
         _lib().moy_hid_on_connect(self.h, conn, ctypes.byref(a))
+
+    def read_done(self, conn, handle, value, status=0):
+        """A read's whole value (or its failure), as NimBLE's long read ends."""
+        v = bytes(value)
+        _lib().moy_hid_on_read(self.h, conn, handle, v, len(v), status)
+
+    def pad(self):
+        """Whether a ready link is a pad (its map holds one), the board's
+        `moy_input.ble().pad()`."""
+        return bool(_lib().moy_hid_is_pad(self.h))
+
+    def pads(self):
+        """The pads linked, the board's `moy_input.ble().pads()`: bit k pad
+        source k ("blepad", "blepad2"), bit 2 a pad read into "ble"."""
+        return _lib().moy_hid_pads(self.h)
 
     def notify(self, conn, handle, report):
         r = bytes(report)
@@ -1488,6 +1523,8 @@ class HidMachine:
     notify_count = property(lambda self: self._int(3))
     available = property(lambda self: bool(self._int(5)))
     caps = property(lambda self: bool(self._int(6)))
+    links_up = property(lambda self: self._int(8))
+    budget = property(lambda self: (self._int(9), self._int(11)))
 
     @property
     def name(self):
@@ -1506,6 +1543,17 @@ class HidMachine:
         """The mouse's frame on the source and `pointer` (moy_hid_pointer):
         True while a mouse is connected. Before begin_frame."""
         return _lib().moy_hid_pointer(self.h, ctypes.byref(pointer), _now())
+
+    def paired(self):
+        """((address, name, link state), ...): the paired list, each with its
+        link's state ("off" with none)."""
+        out = []
+        a, name, link = _Addr(), ctypes.create_string_buffer(32), _U8()
+        i = 0
+        while _lib().moy_hid_peer(self.h, i, ctypes.byref(a), name, ctypes.byref(link)):
+            out.append(((a.type, bytes(a.a)), name.value.decode(), HID_STATES[link.value]))
+            i += 1
+        return out
 
     def devices(self):
         out = []

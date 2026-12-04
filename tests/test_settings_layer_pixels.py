@@ -360,7 +360,9 @@ def capture(cfg, carts_dir):
 
     sl.open_page("bt")
     for sel in range(2):
-        out["bt_%d" % sel] = page(sl._sub, "bt%d/bt_use" % sel)
+        out["bt_%d" % sel] = page(sl._sub, ("bp%d/bt_device", "bt%d/bt_use")[sel] % sel)
+    sl.bt_chosen = "AA:BB:CC:DD:EE:FF"             # the paired row chosen: its Forget
+    out["bt_chosen"] = page(sl._sub, "bt_forget")
     sl.close_page()
 
     ws.toggles.set_time_zone("CET-1CEST,M3.5.0,M10.5.0/3", persist=False)
