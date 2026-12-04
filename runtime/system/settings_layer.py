@@ -16,7 +16,8 @@ Appearance, Text size, Layout, Volume, Brightness and Name), Play and Developer 
 rows), Power (the idle ladder's rungs), Updates (the web console, the OTA
 channel and the update flows), Access (the console password and the
 services) and About (the version and its channel, the
-board, storage, battery, App permissions, Achievements, Licences and the System log). Brightness is the
+board, storage, battery, App permissions, Achievements, Licences and the System log); on the kids
+desk, its harmless rows and Grown-up desk alone (`settings_rows.rows_page`). Brightness is the
 panel light's (the idle ladder's top, `IdleLadder.brightness`); Name stores
 a value nothing applies yet. The Wi-Fi panel, the Bluetooth picker, the
 time zones, the paired browsers, the last crash record, the USB drive, the Console password

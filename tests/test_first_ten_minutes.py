@@ -22,7 +22,7 @@ Hello; a look picked (touch) or kept (keyboard); Wi-Fi joined with a
 password typed on Settings' Wi-Fi page, which comes back to the setup;
 the Name typed; a console password skipped (touch) or set twice on
 Settings' Console password page, which comes back to the setup
-(keyboard); the setup's Make a game, which hands
+(keyboard); the kids desk left off; the setup's Make a game, which hands
 the kid's own copy of Moy's Jump over to Editor Junior; Level 2's gap
 fixed by one rule ("A pressed -> jump") in three picks; Play, the gap
 jumped and Level 3 reached, the rule saved in the copy and the built-in
@@ -44,6 +44,7 @@ import re
 
 import pytest
 
+from runtime import console_home
 from runtime import host_app
 from runtime import moy_input as mi
 from runtime import os_log
@@ -87,6 +88,7 @@ TAPS = {
         "join wi-fi": (13, 0),            # Choose a network, the network, 9 letters, Enter; Next
         "name the console": (14, 0),      # Shift, 7 letters, Space, Shift, 3; Enter
         "skip the password": (1, 0),      # Skip
+        "keep the full desk": (1, 0),     # Skip: no kids desk
         "make a game": (1, 0),            # Make a game: Moy's Jump in Junior
         "add a rule": (4, 0),             # + rule, A pressed, its +, jump
         "play it": (7, 0),                # Play; the stick held as A is tapped five times
@@ -99,6 +101,7 @@ TAPS = {
         "name the console": (0, 12),      # the name, Enter
         "set a password": (3, 23),        # Choose a password, the field; 10 letters, Enter,
                                           # Enter, 10 letters, Enter; Next
+        "keep the full desk": (1, 0),
         "make a game": (1, 0),
         "add a rule": (4, 0),
         "play it": (1, 6),                # Play; Right held as Z is pressed five times
@@ -111,6 +114,7 @@ TAPS = {
                                           # 9 letters, Enter; Enter on Next
         "name the console": (0, 12),      # the name, Enter
         "skip the password": (0, 1),      # Enter on Skip
+        "keep the full desk": (0, 1),     # Enter on Skip
         "make a game": (0, 1),            # Enter on Make a game
         "make Moy faster": (4, 0),        # the moy tab, its walk twice, the 4
         "play it": (1, 0),                # the Editor's Play
@@ -122,6 +126,7 @@ TAPS = {
         "join wi-fi": (0, 1),             # A on Skip
         "name the console": (0, 1),       # Start, the keyboard's Enter
         "skip the password": (0, 1),      # A on Skip
+        "keep the full desk": (0, 1),     # A on Skip
         "make a game": (0, 1),            # A on Make a game
         "make Moy faster": (4, 0),
         "play it": (1, 0),
@@ -496,7 +501,13 @@ def _first_ten_minutes(j):
         assert ssh_service.is_password(ws, CONSOLE_PW)
         j.until(lambda: sl.page == "setup" and setup_ui.s.pw_set, "back on the setup, set")
         j.tap(*j.setup("next", "Next"))
+    j.until(lambda: setup_ui.s.step == "kids", "the kids desk step")
+    j.frame(2)
+
+    j.step("keep the full desk")
+    j.tap(*j.setup("next", "Skip"))
     j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    assert not ws.kids_desk
     j.frame(2)
 
     j.step("make a game")
@@ -532,7 +543,7 @@ def _first_ten_minutes(j):
     _built_in_as_shipped(ws)
     with open(os.path.join(ws.cart["path"], "blocks.json")) as f:
         made = f.read()
-    with open(os.path.join(setup_ui.jump_cart(ws)["path"], "blocks.json")) as f:
+    with open(os.path.join(ws.home.starter()["path"], "blocks.json")) as f:
         assert made != f.read(), "the rule is saved in the kid's copy"
 
 
@@ -541,15 +552,15 @@ def _own_jump(ws):
     on the console and opening in the Editor the built-in names."""
     path = ws.cart.get("path")
     assert ws.cart.get("title") == JUMP_COPY, ws.cart.get("title")
-    assert path != setup_ui.jump_cart(ws)["path"] and ws.carts.is_own(ws.cart), path
+    assert path != ws.home.starter()["path"] and ws.carts.is_own(ws.cart), path
     assert host_app.moy_carts.editor_of(path) == "junior"
 
 
 def _built_in_as_shipped(ws):
     """Moy's Jump on the store is the seed's, byte for byte, whatever the
     kid made."""
-    seed = os.path.join(ROOT, "system_carts", setup_ui.JUMP)
-    store = setup_ui.jump_cart(ws)["path"]
+    seed = os.path.join(ROOT, "system_carts", console_home.STARTER)
+    store = ws.home.starter()["path"]
     for name in ("blocks.json", "main.py"):
         with open(os.path.join(seed, name), "rb") as a, open(os.path.join(store, name), "rb") as b:
             assert a.read() == b.read(), "the built-in's %s changed" % name
@@ -662,8 +673,14 @@ def _handheld(j):
     j.step("skip the password")
     j.walk(sub.focused, "next", down, "Skip")
     press()
-    j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    j.until(lambda: setup_ui.s.step == "kids", "the kids desk step")
     assert not ssh_service.is_set(ws)
+
+    j.step("keep the full desk")
+    j.walk(sub.focused, "next", down, "Skip")
+    press()
+    j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    assert not ws.kids_desk
 
     j.step("make a game")
     j.walk(sub.focused, "make", up, "Make a game")

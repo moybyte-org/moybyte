@@ -1517,6 +1517,20 @@ class Appearance:
         if persist:
             self._persist_font_scale()
 
+    def kids_scale(self):
+        """The larger scale the kids desk takes (`SettingsToggles.set_kids_desk`):
+        the largest Text size the glass offers that keeps its metric class, so
+        a desk stays a desk, where Editor Junior is (the Guition P4's 2; the
+        font scale in force where the glass offers one, as the 320x240 boards
+        and the 1024x600 desks do). Chrome size is not taken: on the desk it
+        grows the bar and shrinks the home's cards."""
+        ws = self.ws
+        w, h = ws.panel_wh
+        fonts = [f for f in self.font_scales()
+                 if _layout_base.class_of(ws.panel_diagonal_in, w, h, max(f, self.text_floor))
+                 == ws.metric_class]
+        return max(fonts or [self.font_scale])
+
     def _font_scale_canvas(self):
         """The system canvas that OWNS the shell's font scale.
 

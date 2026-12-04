@@ -533,6 +533,22 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
+    # The first-run setup (runtime/system/setup_ui.py), one surface a step,
+    # over the T-Deck's home and the P4's desk
+    "tdeck_320x240_fs1_setup": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="setup"),
+    "p4_1024x600_cs2_fs1_setup": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="setup"),
+    # The kids desk (#86 step 3): its home's tabs, the desk's column and
+    # Projects (the P4's), and its Settings
+    "tdeck_320x240_fs1_kids": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="kids"),
+    "p4_1024x600_cs2_fs1_kids": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="kids"),
     "p4_1024x600_render2_moy_day": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
         diagonal_in=7.0, theme="moy", render=2),
@@ -744,6 +760,10 @@ def _surface_plan(ws, cfg):
         return _junior_window_plan(ws)
     if cfg.get("plan") == "touchpad":
         return _touchpad_plan(ws, cfg)
+    if cfg.get("plan") == "setup":
+        return _setup_plan(ws, cfg)
+    if cfg.get("plan") == "kids":
+        return _kids_plan(ws, cfg)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -1975,6 +1995,65 @@ JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_key
                    "junior_counters", "junior_grown")
 
 
+SETUP_STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
+KIDS_HANDHELD = ("launcher", "launcher_mine", "launcher_apps", "settings")
+KIDS_DESK = ("desk", "desk_window_projects", "launcher", "launcher_mine", "launcher_apps",
+             "launcher_make", "settings")
+
+
+def _setup_plan(ws, cfg):
+    """The setup a new store's boot makes due, opened by the console's
+    first-frame check, then each of its steps as `_go` shows it."""
+    from runtime import setup_ui
+    from runtime import uitree as ui
+
+    def opened():
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        ws.system.set("setup", "due")
+        ws.setup_if_due()
+
+    def step(name):
+        def enter():
+            sl = ws.settings_layer
+            eng = sl.setup.engine
+            eng.run(lambda: setup_ui._go(name))
+            ui.commit(eng)
+            sl._damage.all()
+        return enter
+
+    return [("setup_hello", opened)] + [("setup_" + s, step(s)) for s in SETUP_STEPS[1:]]
+
+
+def _kids_plan(ws, cfg):
+    """The kids desk on: the desk's column and its Projects (on the P4),
+    the home's tabs, and Settings' kids rows."""
+    plan = []
+    if cfg["windowed"]:
+        def desk():
+            ws.toggles.set_kids_desk(True)
+            ws.home.open_desk()
+        plan.append(("desk", desk))
+
+        def projects():
+            ws.home.open_desk()
+            ws.home.open_projects()
+        plan.append(("desk_window_projects", projects))
+
+    def tab(t):
+        def enter():
+            ws.toggles.set_kids_desk(True)
+            ws.home.go_home()
+            if cfg["windowed"]:
+                ws.home.open_library()
+            ws.home.set_home_tab(t)
+        return enter
+    tabs = ("games", "mine", "apps", "make") if cfg["windowed"] else ("games", "mine", "apps")
+    plan.extend(("launcher" if t == "games" else "launcher_" + t, tab(t)) for t in tabs)
+    plan.append(("settings", lambda: ws.open_settings()))
+    return plan
+
+
 def _junior_plan(ws):
     """Editor Junior over Moy's Jump, its game held on one frame (a running
     cart never settles): the Rules page, a strip's picker, the number picker,
@@ -2418,6 +2497,10 @@ def surface_names(config_name):
         return list(JUNIOR_WINDOW_SURFACES)
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
+    if cfg.get("plan") == "setup":
+        return ["setup_" + s for s in SETUP_STEPS]
+    if cfg.get("plan") == "kids":
+        return list(KIDS_DESK if cfg["windowed"] else KIDS_HANDHELD)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]

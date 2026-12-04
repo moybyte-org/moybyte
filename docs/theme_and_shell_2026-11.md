@@ -2199,7 +2199,7 @@ carousel whatever the pick (L17).
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
 | Mine | the kid's own carts | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`) | the app fullscreen, pushed | OPEN |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's three, §8.13) | the app fullscreen, pushed | OPEN |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
@@ -2463,6 +2463,42 @@ that land on whole device pixels and leave the canvas 320x240, up to 400%:
 Console and desktop mode are the user's choice and the room's, never a size.
 A desk window's game takes its window's whole scale; the Terminal's columns
 and rows follow the glass, so a larger UI size gives fewer.
+
+### 8.13 The kids desk (owner, 2026-11-30)
+
+**"A preset, not a policy"** (#86 step 3). One setting, the `kids_desk` row
+(`SettingsToggles.set_kids_desk`, its one writer), offered at the end of the
+setup (`setup_ui`'s Kids desk step) and turned off by a plain **Grown-up desk**
+row at the head of Settings' General group, with no lock and no PIN: "a kid
+smart enough to enter a menu and turn it off deserves the real os". Off, About
+ends in a Kids desk row that turns it on. It is every board's.
+
+- **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music
+  and My Art (`console_home.KIDS_APPS`; My Art is the console's pictures, the
+  spec's "Photos"), and no unclaimed app carts; Games and Mine are as they
+  are. **Make is where Editor Junior is** (the desk's metrics,
+  `Home.junior_here`): there the desk's column keeps Projects and the home its
+  Make tab. A board without Junior shows no Make tab and no empty Mine's
+  "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
+  console and make in the browser, `docs/media/editor_2026-12/README.md`),
+  and its setup ends on the Kids desk step.
+- **New makes start in Junior.** "+ New" on the kids desk with Junior makes
+  the kid's own copy of the Junior starter, Moy's Jump, and opens it in Junior
+  (`Home.new_make`), as the setup's Make a game does.
+- **The larger scale** is the largest Text size the glass offers that keeps
+  its metric class (`Appearance.kids_scale`), so a desk stays a desk and keeps
+  Junior: the Guition P4 takes Large; the 1024x600 desks and the 320x240
+  boards offer none that does, and keep theirs. Chrome size is not taken: on
+  the desk it grows the bar and shrinks the home's cards. The row holds the
+  Text size it replaced, and Grown-up desk puts it back.
+- **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
+  destructive settings eg appearance"): one Settings, filtered by the preset
+  (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI
+  size, Text size, Layout, Home style, Volume, Brightness, Boot animation, the
+  Play and Power groups, and About's facts and Achievements. Wi-Fi, Bluetooth,
+  the time zone, the name, the USB drive, Updates, the browser console,
+  Access (the password, Services), Developer, App permissions, Licences, the
+  System log and Set up again are the Grown-up desk's.
 
 ## 9. Scrolling: one scroll model
 
