@@ -74,8 +74,13 @@ to a character exists at every size:
 
 Each sheet is an indexed PNG over MOY64 (`MOY64_HEX`, the bytes of
 `device/device_canvas.py`'s `MOY64_RGB`), index 64 transparent, one row per
-named pose, frames left to right in uniform cells. `pixel/sheets.json` gives,
-per character and size, each row's pose name and per frame: its `hold` in
+named pose, frames left to right in uniform cells. A character that needs more
+room than its size's cell takes `headroom` rows on top (Grim, for the bunny
+under the lifted hat) or `margin` columns on both sides (Zip's streaming ties,
+Doodle's brush at 16 px); the body sits where the size puts it, on the ground
+line moved down by the headroom. `pixel/sheets.json` gives, per character and
+size, the sheet's `cell` and `ground_y`, then each row's pose name and per
+frame: its `hold` in
 12 fps ticks, `anchor` (the feet's ground point; on the cell's ground line for a
 `grounded` frame, the feet's bottom for an airborne one), `body` (the body box),
 `prop_tip` for a frame that carries a prop (Cog's wrench head, Doodle's brush
@@ -91,7 +96,8 @@ The rig's parameters, applied the same to every character:
   included) and `view` (`front`, or `back`: no face, notch mirrored).
 - `sq`: squash (-) and stretch (+) in whole close pixels, width traded for
   height (`W - sq`, `H + sq`); `lean`: the top of the body sheared by whole
-  pixels toward the facing side, the feet unsheared; `lift` with `planted`
+  pixels toward the facing side, the feet unsheared (the top corner's rows carry
+  the whole lean, the bottom corner's none, and the rows between step evenly); `lift` with `planted`
   (feet stay on the ground) or not (feet ride with the body); `x`: a whole-sprite
   offset for a step or a shake. Smaller sizes take these amounts halved or
   quartered, rounded half away from zero.
@@ -105,12 +111,13 @@ The rig's parameters, applied the same to every character:
   `sweat`, `blush`.
 - Per character (`x_` parameters): Zip's `x_ties` (`rest`, `trail`,
   `flutter`; `trail` on its own when running or leaning hard); Chill's
-  `x_glint` and `x_tap` (the tapped foot); Doodle's `x_brush` (`back`, `dab`,
+  `x_glint` and `x_tap` (the tapping foot: 1 resting, 2 toe lifted); Doodle's `x_brush` (`back`, `dab`,
   `whip`) and `x_grey` (the drained palette); Boom's `x_flap` (headphones
   lifted off the head); Grim's `x_hat` (`on`, `sink`, `down`: the brim over
-  the eyes, `pop`: off the head, `lift`) and `x_bunny` (1..3: the ears up
-  through the crown; `reveal`: the bunny on the head under the lifted hat); Cog's `x_goggles` (`up`, `down`) and `x_wrench` (`back`,
-  `tilt`, `reach`, `none`); Moy's `x_cloth` and `x_cloth_dy`. A row whose
+  the eyes, `pop`: off the head, `lift`, `perch`: balanced on the bunny's ears)
+  and `x_bunny` (1..3: the ears up through the crown; `reveal`: the whole plush
+  bunny sitting on Grim's head); Cog's `x_goggles` (`up`, `down`) and `x_wrench`
+  (`back`, `tilt`, `reach`, `none`); Moy's `x_cloth` and `x_cloth_dy`. A row whose
   frames set `x_only` draws a detached prop alone: Zip's `puff`, Cog's `wrench`.
 
 Every character has the common rows `idle`, `blink`, `hop` (5: anticipation
@@ -125,15 +132,20 @@ squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
 | Chill | `lounge`, `foot_tap`, `cool_nod`, `glint`, `moved` |
 | Doodle | `paint_dab`, `gasp`, `glare`, `spin`, `grey_idle`, `grey_gasp`, `grey_glare`, `grey_spin`, `starry` |
 | Boom | `inhale`, `bellow`, `look_up_hush`, `whisper` |
-| Grim | `stare`, `glare`, `smirk`, `turn_away`, `bunny_peek` (ears up through the hat), `deep_sigh`, `sulk` (brim over the eyes), `hat_pop`, `bunny` (the hat lifts off the bunny on its head) |
+| Grim | `stare`, `glare`, `smirk`, `turn_away`, `bunny_peek` (ears up through the hat), `deep_sigh`, `sulk` (brim over the eyes), `hat_pop`, `bunny` (the hat pops up and perches on the ears of the bunny sitting on Grim's head) |
 | Cog | `march`, `freeze`, `tap_up` (three hop-tilts bringing the wrench up), `shrug`, `go_on`, `stays_slump`, `goggles_down`, `thinking`, `wrench` |
 
 No Moy has arms: a pose acts with the body, and a prop rides on the back and
 moves only with it. One vector signature pose draws an arm (Moy's "One-Hand
 Stop"); the pixel library has no counterpart for it.
 
+Moy's cloth is the white-and-lavender check of the cold-open script
+(`docs/design/moy_island_coldopen_script_2026-12.md`), so the library's
+`polish` frames can replace the film's Moy sprite without changing its story prop.
+
 Regenerate from this folder with `python3 pixel_rig.py` (stdlib and Pillow,
 deterministic). `tests/test_moy_island_pixel_rig.py` rebuilds it in memory and
 holds the committed sheets and `sheets.json` to it, every pixel to a MOY64
-index, every character to the common rows at every size, every grounded anchor
-to the ground line, and the 16 px Moy to `chrome.py`'s icon.
+index, every character to the common rows at every size, every cell to its
+size's cell grown only by the character's headroom and margin, every grounded
+anchor to the ground line, and the 16 px Moy to `chrome.py`'s icon.

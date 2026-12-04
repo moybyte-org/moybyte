@@ -75,12 +75,31 @@ def test_every_character_has_the_common_poses_at_every_size(rig, built):
                 assert len(rows[pose]) == n, f"{name} {size} {pose}"
 
 
+def test_cells_grow_only_by_headroom_and_margin(rig, built):
+    """A character's taller or wider cell keeps the body where the size puts it:
+    headroom rows go on top (the ground line moves down by as many) and margin
+    columns pad both sides; sheets.json records the cell and ground it got."""
+    images, doc = built
+    for name in rig.CHARACTERS:
+        ch = rig.CHARS[name]
+        for size in rig.SIZE_NAMES:
+            e = doc["characters"][name][size]
+            head = ch.get("headroom", {}).get(size, 0)
+            side = ch.get("margin", {}).get(size, 0)
+            bw, bh = rig.SIZES[size]["cell"]
+            assert e["cell"] == [bw + 2 * side, bh + head], f"{name} {size}"
+            assert e["ground_y"] == rig.SIZES[size]["ground"] + head, f"{name} {size}"
+            ncol = max(len(r["frames"]) for r in e["rows"])
+            assert images[e["file"]].size == (e["cell"][0] * ncol, e["cell"][1] * len(e["rows"]))
+    assert doc["characters"]["grim"]["close"]["cell"][1] > rig.SIZES["close"]["cell"][1]
+
+
 def test_grounded_frames_stand_on_the_ground_line(rig, built):
     _, doc = built
     for name in rig.CHARACTERS:
         for size in rig.SIZE_NAMES:
-            ground = doc["sizes"][size]["ground_y"]
-            cw, ch = doc["sizes"][size]["cell"]
+            ground = doc["characters"][name][size]["ground_y"]
+            cw, ch = doc["characters"][name][size]["cell"]
             for row in doc["characters"][name][size]["rows"]:
                 for i, fr in enumerate(row["frames"]):
                     ax, ay = fr["anchor"]
