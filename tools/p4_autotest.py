@@ -378,6 +378,12 @@ def reset_in(lines):
     return "the board reset" + (": " + why if why else "")
 
 
+# The fields leave_cart reads (`state`'s keys): the run, the kernel's front,
+# the panel a stopped run leaves, the desk, and the frames drawn, which an
+# idle desk leaves where they were.
+LEAVE_KEYS = ("cart", "front", "screen", "desk", "frames")
+
+
 class P4Board:
     """Serial driver for the P4 desktop's dev commands."""
 
@@ -624,10 +630,15 @@ class P4Board:
 
     # -- verbs ------------------------------------------------------------
 
-    def state(self, timeout=8.0):
-        """The `state` snapshot as a dict (see moy_runtime._remote_state).
+    def state(self, timeout=8.0, keys=None):
+        """The `state` snapshot as a dict (see moy_runtime._remote_state),
+        or only its fields `keys`: a poll asks for the fields it waits on,
+        a short line where the whole snapshot is kilobytes through the
+        board's console (a run in the kernel's front answers its own whole
+        state either way).
         A probe, so a missing reply is asked again once, as `cmd` asks."""
-        line = self.cmd("state", wait_for="STATE ", timeout=timeout)
+        line = self.cmd("state" + (" " + ",".join(keys) if keys else ""),
+                        wait_for="STATE ", timeout=timeout)
         if line is None:
             raise RuntimeError("no STATE reply")
         return json.loads(line.split("STATE ", 1)[1])
@@ -642,7 +653,7 @@ class P4Board:
         there was one.
         `desk` is None on a fullscreen tier, which is the "no desk to put
         back" answer and never a 0."""
-        st = self.state()
+        st = self.state(keys=LEAVE_KEYS)
         if not st.get("cart"):
             return
         if st.get("front"):
@@ -671,15 +682,25 @@ class P4Board:
             self._settle(lambda s: s.get("desk"), settle)
 
     def _settle(self, done, settle, timeout=6.0):
-        """Poll `state` until `done(state)` or `timeout`, then one more
-        `settle` of quiet so the next command lands on a stable desk."""
+        """Poll `state` until `done(state)` or `timeout`, then read it again
+        a beat later until two reads agree, within `settle`, so the next
+        command lands on a still desk: a close lands over a few frames, the
+        desk once went a frame after the cart did, and a run launched while
+        the desk still draws takes the kernel's front a console frame late.
+        The frames drawn are among the fields read, so two reads agree once
+        the desk has stopped drawing."""
         end = time.time() + timeout
-        st = self.state()
+        st = self.state(keys=LEAVE_KEYS)
         while not done(st) and time.time() < end:
             self.drain(0.25)
-            st = self.state()
-        self.drain(settle)
-        return st
+            st = self.state(keys=LEAVE_KEYS)
+        quiet = time.time() + settle
+        while True:
+            self.drain(0.2)
+            again = self.state(keys=LEAVE_KEYS)
+            if again == st or time.time() >= quiet:
+                return again
+            st = again
 
     def tap(self, x, y, settle=0.4):
         self.cmd("tap %d %d" % (x, y))

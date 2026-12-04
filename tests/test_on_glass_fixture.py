@@ -88,6 +88,8 @@ class _FakeBoard:
         a list of folders: `_folders` lists them with their marks, `_remove`
         removes the ones it names, `_mark` marks one."""
         self.calls.append(("pyval", timeout))
+        if "_pc_ran" in expr:                 # push_cart.install's ask and note
+            return 1 if "append" in expr else False
         if expr.startswith("ws._g['_folders']"):
             return sorted([f, f in self.marked] for f in self.store)
         arg = ast.literal_eval(re.search(r"\]\((.*)\)$", expr).group(1))
@@ -287,10 +289,10 @@ def test_a_board_that_never_listed_its_store_is_left_alone(monkeypatch):
     _install(monkeypatch, attach_only=True)
     monkeypatch.setattr(_FakeBoard, "pyval",
                         lambda self, expr, **kw: self.calls.append(
-                            ("pyval", 0)))
+                            ("pyval", "_folders" in expr)))
     with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
         pass
-    assert b.calls.count(("pyval", 0)) == 1, "nothing recorded, nothing removed"
+    assert b.calls.count(("pyval", True)) == 1, "nothing recorded, nothing removed"
 
 
 def test_a_store_that_cannot_be_given_back_warns_and_does_not_raise(monkeypatch):
@@ -386,7 +388,7 @@ def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
               {"cart": "Hello Wasm", "front": None, "screen": "desk", "desk": True}]
     said = []
     asked = []
-    monkeypatch.setattr(b, "state", lambda timeout=None: asked.append(1) or (
+    monkeypatch.setattr(b, "state", lambda timeout=None, keys=None: asked.append(1) or (
         states[0] if len(states) == 2 else states[-1]))
     monkeypatch.setattr(b, "cmd", lambda text, **kw: said.append(text) or states.pop(0))
     monkeypatch.setattr(b, "pyexec", lambda src, **kw: said.append(src))
@@ -395,4 +397,5 @@ def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
     monkeypatch.setattr(p4_autotest.time, "time", lambda: next(clock) * 0.01)
     b.leave_cart()
     assert said == ["end"]
-    assert len(asked) == 2, "it waited out its ceiling: %d states" % len(asked)
+    # the read that saw it done, and the one a beat later that agrees
+    assert len(asked) == 3, "it waited out its ceiling: %d states" % len(asked)

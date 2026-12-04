@@ -1891,8 +1891,19 @@ def test_a_second_ssh_session_ends_the_first(zero, ssh, tmp_path):
         wrong = Z.Ssh(_host(zero), "not-" + zero.password, str(tmp_path / "wrong"))
         rc, _o, _e = wrong.run("echo in", timeout=60)
         assert rc != 0, "a wrong password signed in"
-        with socket.create_connection((_host(zero), 22), timeout=10):
-            time.sleep(35)
+        with socket.create_connection((_host(zero), 22), timeout=10) as idle:
+            # held until the server's sign-in timeout ends it (its banner,
+            # then the end of the stream), within 35 s
+            idle.settimeout(1.0)
+            end = time.monotonic() + 35
+            while time.monotonic() < end:
+                try:
+                    if not idle.recv(256):
+                        break
+                except socket.timeout:
+                    pass
+                except OSError:
+                    break
         said = a.command("echo still-one")
         assert a.alive() and said is not None and b"still-one" in said, \
             "a session that did not sign in ended the one signed in: %r" % a.since(0)[-300:]
@@ -2693,12 +2704,13 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
     the two land, and Moy Mesh lands on a board with a `lora` row and is
     refused, nothing written, on one without; the board's internal heap
     after each is the idle one's, give or take HEAP_SPREAD (no install keeps
-    RAM). Calc's own files are written back at the end, as the
+    RAM), the three on one boot and each heap read with the host's loop
+    paused (`quiet`). Calc's own files are written back at the end, as the
     release's copy the page got may differ from the one the flash put
     there."""
     _needs_password(zero)
     calc = CARTS + "/moybyte.calc.moy"
-    with zero.repl(clean=False) as r:
+    with zero.quiet() as r:
         idle = _carts_heap(r)
         kept = {p: r.read(p) for p, size in r.tree(calc).items() if size >= 0}
     print("idle: internal %d free, %d largest, %d low-water; Python heap %d free, "
@@ -2728,7 +2740,7 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
                       "Python heap %d free, %d largest run" % ((name,) + page[:5]))
                 zero.take("zero python largest run, %s just installed" % name, page[4] / 1024.0)
             done = [ln for ln in lines if "official: install %s " % folder in ln]
-            with zero.repl(clean=False) as r:
+            with zero.quiet() as r:
                 heap = _carts_heap(r, folder)
             print("%s: internal %d free, %d largest, %d low-water; Python heap %d free, "
                   "%d largest run; landed %s" % ((name,) + heap))

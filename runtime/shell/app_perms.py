@@ -827,9 +827,11 @@ class Consent:
         for _ in self.forget_steps(aid):
             pass
 
-    def forget_steps(self, aid):
-        """`forget`, its write stepped (`yield from` it)."""
-        if self._all().pop(aid, None) is not None:
+    def forget_steps(self, *aids):
+        """`forget` of every app id in `aids`, the records written once and
+        that write stepped (`yield from` it)."""
+        d = self._all()
+        if [aid for aid in aids if d.pop(aid, None) is not None]:
             yield from self._put_steps()
 
     def turn(self, aid, perm, on):

@@ -272,9 +272,9 @@ def wasi_commands_run(board, board_dir):
         n0 = len(board.lines)
         board._write_line("sh wasi.probe/probe " + verb)
         time.sleep(1.5)
-        f0 = board.state()["upcall_totals"][0]       # the console's frame upcalls
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]       # the console's frame upcalls
         time.sleep(1.0)
-        assert board.state()["upcall_totals"][0] > f0, "the frame stopped under " + verb
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped under " + verb
         board._write_line("sh ^C")
         assert _said_since(board, n0, "SH end 130", 30), board.lines[n0:]
     runs("wasi.probe/probe exit 3", (3, ["leaving with 3"]))    # its record went
@@ -347,9 +347,9 @@ def elf_commands_run(board, board_dir):
     n0 = len(board.lines)
     board._write_line("sh elf.probe/probe sleep")
     time.sleep(1.5)
-    f0 = board.state()["upcall_totals"][0]       # the console's frame upcalls
+    f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]       # the console's frame upcalls
     time.sleep(1.0)
-    assert board.state()["upcall_totals"][0] > f0, "the frame stopped while the command ran"
+    assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped while the command ran"
     # the channel's Ctrl-C for a parked run (a raw 0x03 is the serial ISR's
     # KeyboardInterrupt while the console runs)
     board._write_line("sh ^C")
@@ -415,14 +415,14 @@ def elf_umode_isolates(board, board_dir):
             ("jump 0x40000100", 139, 1), ("row 0x4ff40000", 139, 0x200 | 3),
             ("ecall", 159, 0x100), ("csr", 132, 2), ("stack", 139, 7))
     for args, status, cause in wild:
-        f0 = board.state()["upcall_totals"][0]
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, got = _sh(board, "elf.wild/wild " + args, timeout=60)
         said = " ".join(got)
         assert st == status and "killed" in said and "survived" not in said, (args, st, got)
         last = board.pyval("__import__('moy_elf').faults()[0]", strict=True)
         assert last[2] == cause and "wild" in last[1], (args, last)
         assert board.pyval(sane, strict=True) == kind
-        assert board.state()["upcall_totals"][0] > f0, "the frame stopped: " + args
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped: " + args
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
@@ -436,7 +436,7 @@ def _elf_healthy(board, what, f0=None):
     assert ok, "the heap is corrupt after " + what
     assert vm_free > 512 and (thr_free is None or thr_free > 256), (what, vm_free, thr_free)
     if f0 is not None:
-        assert board.state()["upcall_totals"][0] > f0, "the frame stopped: " + what
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped: " + what
 
 
 def _elf_attacks(board, root, chip, signed):
@@ -481,7 +481,7 @@ def _elf_attacks(board, root, chip, signed):
     f_map, f_thr, f_mtx = hold
     try:
         # the argument sweep
-        f0 = board.state()["upcall_totals"][0]
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, out = _sh(board, "elf.wild/wild cases 0x%x" % f_map, timeout=60)
         cases = [l.split() for l in out if l[:1].isdigit()]
         assert st == 0 and cases, out
@@ -533,7 +533,7 @@ def _elf_attacks(board, root, chip, signed):
         for target in (0x4ff40000, psram):
             for act, status, said in (("ecall", 139, "pivot ecall ok"), ("ill", 132, "illegal"),
                                       ("spin", 139, "wrote outside")):
-                f0 = board.state()["upcall_totals"][0]
+                f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
                 st, out = _sh(board, "elf.wild/wild pivot 0x%x %s" % (target, act), timeout=60)
                 assert st == status and said in " ".join(out), (target, act, st, out)
                 _elf_healthy(board, "a pivot (%s) onto 0x%x" % (act, target), f0)
@@ -542,7 +542,7 @@ def _elf_attacks(board, root, chip, signed):
 
         # teardown
         rounds = int(os.environ.get("MOYBYTE_ELF_SOAK", "4"))
-        f0 = board.state()["upcall_totals"][0]
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, out = _sh(board, "i=0; while [ $i -lt %d ]; do elf.wild/wild churn 40; "
                       "echo \"churn $?\"; i=$((i+1)); done" % (rounds * 5), timeout=60 + 10 * rounds)
         assert st == 0 and [l for l in out if l.startswith("churn")] == ["churn 3"] * rounds * 5, out
@@ -748,7 +748,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         assert pm[_UI_FRAMES] > 0, pm
         got = board.pyval(_RUN_CRC, timeout=30, strict=True)
         assert got == host, "the page's crc %r, the host's %r" % (got, host)
-        assert not board.state().get("cart_error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.leave_cart()
     census = board.pyval("__import__('moy_play').census(%r)" % (root + "/wasm_app_tree.moy"),
@@ -1096,8 +1096,12 @@ def a_stuck_run_is_ended(board, runtime):
         line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
         assert line is not None and "no cart match" not in line, line
         try:
-            board.drain(STUCK_BUDGET_MS / 1000.0 + 3.0)
-            st = board.state()
+            # the frame's end, within the budget and the poll's 3 s
+            end = time.time() + STUCK_BUDGET_MS / 1000.0 + 3.0
+            st = board.state(keys=("cart", "cart_error"))
+            while "stuck" not in (st.get("cart_error") or "") and time.time() < end:
+                board.drain(0.2)
+                st = board.state(keys=("cart", "cart_error"))
             err = st.get("cart_error") or ""
             assert st.get("cart") == title, st.get("cart")
             assert "stuck: one frame ran over 2 s" in err, st
@@ -1557,7 +1561,7 @@ def big_push_skips_when_current_and_sends_when_changed(board, board_dir):
     file_dest = dest + "/big.bin"
     try:
         link = pc.raw_link(board, ser)
-        assert board.pyexec(pc.HELPERS), "could not install the upload helpers"
+        assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
         board.pyval("ws._g['_mkdirs'](%r)" % [dest])
 
         t0 = time.time()
@@ -1733,7 +1737,7 @@ def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(3.0)
+        cart_up(board, title, most=3.0)
         st = board.state()
         assert st.get("cart") == title and not st.get("cart_error"), st
         snaps0 = board.pyval("ws.comp.snap_stats()", strict=True)
@@ -1827,8 +1831,7 @@ def p4_compiled_frames_go_to_the_glass_from_the_cart(board, title, glass,
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(3.0)
-        st = board.state()
+        st = cart_up(board, title, most=3.0)
         assert st.get("cart") == title and not st.get("cart_error"), st
         assert board.pyexec(_P4_FRAME_PROOF, strict=True)
         rows = "ws.run.canvas.h - 24"
@@ -2027,15 +2030,18 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     assert line is not None and "no cart match" not in line, line
     crc = "__import__('binascii').crc32(ws.run.canvas._buf)"
     try:
-        board.drain(3.0)
+        end = time.time() + 3.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
         assert board.pyval("__import__('moy_play').front_live()", strict=True), \
             "the run did not take the front"
         assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
         s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
         c0 = board.pyval(crc, strict=True)
-        f0 = board.state()["frames"]
+        f0 = board.state(keys=("frames",))["frames"]
         board.drain(seconds)
-        f1 = board.state()["frames"]
+        f1 = board.state(keys=("frames",))["frames"]
         s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
         c1 = board.pyval(crc, strict=True)
         bad = board.pyval("ws._g['_front_frame_proof'](%r, 0)" % kind, timeout=180,
