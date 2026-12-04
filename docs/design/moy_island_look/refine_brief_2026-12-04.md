@@ -61,7 +61,7 @@ main session.
 
 ## 2. Shot by shot
 
-### Shot 01: sunrise wide, Zip's route (0.0-3.5 s)
+### Shot 01: sunrise wide, Zip's route (0.0-5.5 s)
 
 - **Communicates:** a happy, peaceful island; little Moy is looking after the
   big game machine; a fast red friend zooms in.
@@ -85,7 +85,7 @@ main session.
   Zip beside Moy. (Zip is absent in Shot 02; that is Zip's running gag of being
   gone and coming back, which Shot 04 pays off. Leave it.)
 
-### Shot 02: terrace medium, polish, body tap, boot (3.5-7.0 s)
+### Shot 02: terrace medium, polish, body tap, boot (5.5-9.0 s)
 
 - **Communicates:** Moy finishes polishing, then presses the button to start a
   game, and the machine starts (slowly).
@@ -122,7 +122,7 @@ main session.
 - **Continuity out:** Moy on the bench, leaning back to centre, eyes on the
   screen; bar empty and blinking; no cloth on Moy.
 
-### Shot 03: inside the machine, slow load (7.0-9.75 s)
+### Shot 03: inside the machine, slow load (9.0-11.75 s)
 
 - **Communicates:** the game is loading very slowly; Moy waits patiently and
   happily.
@@ -149,7 +149,7 @@ main session.
 - **Continuity:** in, Moy's last pose of 02 (just after the body tap); out,
   Moy beaming, bar stalled at 2 chunks, room on the right.
 
-### Shot 04: inside, Zip arrives impatient (9.75-12.25 s)
+### Shot 04: inside, Zip arrives impatient (11.75-14.25 s)
 
 - **Communicates:** Zip wants to play too and can't stand waiting.
 - **On screen:** as 03; Zip enters right in smoke and crowds in to Moy's right.
@@ -165,7 +165,7 @@ main session.
     feet visible or the bottom edge moving, which also sets up 05's body mash.
 - **Continuity out:** Zip's eyes snap down to the A button at the lip.
 
-### Shot 05: inside, mash and overload (12.25-15.25 s)
+### Shot 05: inside, mash and overload (14.25-17.25 s)
 
 - **Communicates:** Zip bashes the button over and over, the machine starts to
   break, and Moy is scared.
@@ -187,7 +187,7 @@ main session.
 - **Continuity out:** Shot 06's freeze: Moy on the bench left, Zip on the bench
   right, A under Zip's side.
 
-### Shot 06: outside, the beat and the burst (15.25-18.75 s)
+### Shot 06: outside, the beat and the burst (17.25-20.75 s)
 
 - **Communicates:** a held breath, then one more little bump, and the machine
   bursts and throws its five gems away.
@@ -212,7 +212,7 @@ main session.
 - **Continuity out:** Moy sitting on the grass in front of the bench, dazed;
   Zip gone right; the five sockets empty.
 
-### Shot 07: five gem trails over the bay (18.75-19.75 s)
+### Shot 07: five gem trails over the bay (20.75-21.75 s)
 
 - **Communicates:** the five gems fly away to five different places.
 - **On screen:** Shot 01's wide under the power-out grade; five trails fanning
@@ -256,7 +256,7 @@ floating in empty space. Every zone needs:
 6. **The zone's identity hue kept in the dim grade** (§3): terracotta valley,
    turquoise cove, rainbow peak, emerald theatre, green-hedge meadow.
 
-### Shot 08: Brick Valley (19.75-22.75 s)
+### Shot 08: Brick Valley (21.75-24.75 s)
 
 - **Communicates:** Zip zooms past, comes back, and the road curls up like
   spaghetti; Zip knows this is Zip's fault.
@@ -290,7 +290,7 @@ floating in empty space. Every zone needs:
 - **Continuity:** Zip enters from the right (Shot 06 bolted right). Out: hard
   cut to the cove.
 
-### Shot 09: Chord Cove (22.75-25.25 s)
+### Shot 09: Chord Cove (24.75-27.25 s)
 
 - **Communicates:** the sea's music goes backwards, the tide goes out and a
   fish swims backwards; Chill doesn't care.
@@ -320,7 +320,7 @@ floating in empty space. Every zone needs:
   surprised face. Chill doesn't look; one nod.
 - **Continuity:** gem arrives from upper left. Out: cut to the peak.
 
-### Shot 10: Paint Peak (25.25-28.75 s)
+### Shot 10: Paint Peak (27.25-30.75 s)
 
 - **Communicates:** all the colour drains out of the mountain and out of
   Doodle into the yellow gem, and Doodle is furious.
@@ -352,7 +352,7 @@ floating in empty space. Every zone needs:
   its back** toward the lens and flings the grey splat. Splat sticks, slides off.
 - **Continuity:** gem from upper left into the puddle. Out: cut to the theatre.
 
-### Shot 11: Foley Theatre (28.75-32.00 s)
+### Shot 11: Foley Theatre (30.75-34.00 s)
 
 - **Communicates:** the theatre's lights and sound go dead; Boom roars and no
   sound comes out; a cloud falls over.
@@ -380,7 +380,7 @@ floating in empty space. Every zone needs:
   on the roof.
 - **Continuity:** gem from upper left. Out: instant quiet into the meadow.
 
-### Shot 12: Maze Meadow (32.00-36.00 s)
+### Shot 12: Maze Meadow (34.00-38.00 s)
 
 - **Communicates:** the path's steps get scrambled; Grim looks like the bad guy
   and seems to like it; (secret: a pink bunny).
@@ -408,7 +408,7 @@ floating in empty space. Every zone needs:
 - **Grim's beat:** as built (Grim reads well). Keep the ear peek after the turn.
 - **Continuity:** gem from upper left. Out: cut to the terrace.
 
-### Shot 13: terrace, Moy alone, Cog's blueprint (36.00-39.00 s)
+### Shot 13: terrace, Moy alone, Cog's blueprint (38.00-41.00 s)
 
 - **Communicates:** Moy is sad and alone; Cog arrives with a plan, and the plan
   needs the gems.
@@ -424,7 +424,7 @@ floating in empty space. Every zone needs:
 - **Continuity:** in from Moy's 06/07 pose. Out: Cog looks up at the crown,
   freezes.
 
-### Shot 14: crown close-up, wrench taps (39.00-40.50 s)
+### Shot 14: crown close-up, wrench taps (41.00-45.00 s)
 
 - **Communicates:** Cog taps each empty hole, sees each missing gem, and can't
   fix it without them.
@@ -443,17 +443,17 @@ floating in empty space. Every zone needs:
   goggles and all. The wrench is **Cog's own open-end silver wrench from its
   model sheet, mounted on its back top-right**, drawn at the same x3. Cog
   **hops along under the band and tips its body so the wrench head clinks each
-  socket** in turn (five quick hop-tilts, one per *tink*), each tap flashing the
+  socket** in turn (five hop-tilts, one per *tink*, `0.45 s` apart), each tap flashing the
   2-frame coloured ghost. Then the wrench **slides off Cog's back** and drops out
   of frame, and Cog does the **body shrug** (rise, drop, brows up, mouth flat).
-- **Continuity:** Shot 13's Cog freeze. Out: Cog walks off left in 15 without
-  the wrench (it was dropped).
+- **Continuity:** Shot 13's Cog freeze. Out: Cog stays in 15 without the
+  wrench (it was dropped).
 
-### Shot 15: terrace, Moy decides (40.50-44.50 s)
+### Shot 15: terrace, Moy decides (45.00-50.00 s)
 
 - **Communicates:** Moy decides to go and get the gems; Moy asks you to come.
 - **On screen:** reframed terrace with the empty crown top-left; Moy centre;
-  steps descending right; Cog leaving left.
+  steps descending right; Cog staying under the crown.
 - **Wrong now:** the cloth on Moy (shake, sling) and the right arm stub on the
   shrug frame. Without the cloth (note 5) the stoop and the shake at
   40.75-41.42 have nothing to act on. Fill that time with what the script
@@ -463,9 +463,10 @@ floating in empty space. Every zone needs:
 - **Make it:** Moy = terrace Moy, no arms; eye contact as built; bubble (Moy
   face → arrow → five gems) is good; **body shrug** and nod; hop right toward
   the steps; the warm horizon break.
-- **Continuity:** Cog leaves without the wrench. Out: wipe to the map.
+- **Continuity:** Cog stays, without the wrench, and watches Moy go (owner,
+  2026-12-04: Moy is the one who leaves). Out: wipe to the map.
 
-### Shot 16: island hub map (44.50-46.75 s, holds live). Not built yet.
+### Shot 16: island hub map (50.00-52.25 s, holds live). Not built yet.
 
 - **Communicates:** here are the five places the gems landed; start with the
   pulsing one.

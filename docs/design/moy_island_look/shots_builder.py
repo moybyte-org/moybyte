@@ -1482,12 +1482,12 @@ def make_power_out_ramps() -> Dict[str, object]:
 
 # =============================================================================
 # SHOT 06: HARD CUT OUTSIDE — THE BEAT & STAGGERED BURST
-# (15.25..18.75 s, 3.50 s) — drawn in index.html from BG-TERRACE-MED, terrace_moy_expr and terrace_zip_expr
+# (17.25..20.75 s, 3.50 s) — drawn in index.html from BG-TERRACE-MED, terrace_moy_expr and terrace_zip_expr
 # =============================================================================
 
 # =============================================================================
 # SHOT 08: BRICK VALLEY — ZIP OVERSHOOT, SPAGHETTI BRICK CURL & GUILTY STARE
-# (19.75..22.75 s, 3.00 s) — BG-VALLEY + Zip Valley reaction sheet
+# (21.75..24.75 s, 3.00 s) — BG-VALLEY + Zip Valley reaction sheet
 # =============================================================================
 
 def _stamp_round_tree(b: ba.PixelBuf, cx: int, by: int, r: int = 11, seed: int = 1) -> None:
@@ -1769,7 +1769,7 @@ def make_s08_brick_valley() -> ba.PixelBuf:
 
 # =============================================================================
 # SHOT 09: CHORD COVE — CHILL UNBOTHERED, TIDE PULL-OUT, REVERSED NOTES & FISH
-# (22.75..25.25 s, 2.50 s) — BG-COVE rock/headland + Chill & 2x Fish sheet
+# (24.75..27.25 s, 2.50 s) — BG-COVE rock/headland + Chill & 2x Fish sheet
 # =============================================================================
 
 def make_s09_cove_bg() -> ba.PixelBuf:
@@ -2038,7 +2038,7 @@ def make_s09_chill_fish_sheet() -> ba.PixelBuf:
 
 # =============================================================================
 # SHOT 10: PAINT PEAK — COLOUR SWIRL-DRAIN, GREY FURY DOODLE & LENS SPLAT
-# (25.25..28.75 s, 3.50 s) — BG-PEAK (colour + 14% pushed-in grey) & Doodle
+# (27.25..30.75 s, 3.50 s) — BG-PEAK (colour + 14% pushed-in grey) & Doodle
 # =============================================================================
 
 def make_s10_paint_peak() -> ba.PixelBuf:
@@ -2393,7 +2393,7 @@ def make_s10_doodle_sheet() -> ba.PixelBuf:
 
 # =============================================================================
 # SHOT 11: FOLEY THEATRE — BLACKOUT SILENCE, BOOM BELLOW & CLOUD ROOF PLOP
-# (28.75..32.00 s, 3.25 s) — BG-THEATRE Art-Deco facade + Boom & Cloud sheet
+# (30.75..34.00 s, 3.25 s) — BG-THEATRE Art-Deco facade + Boom & Cloud sheet
 # =============================================================================
 
 def make_s11_theatre_bg() -> ba.PixelBuf:
@@ -2770,7 +2770,7 @@ def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
 
 # =============================================================================
 # SHOT 12: MAZE MEADOW — SLIDING-PUZZLE ZIGZAG, GRIM BAD-GUY HOLD & BUNNY EAR
-# (32.00..36.00 s, 4.00 s) — BG-MEADOW + Grim & Guard-Bot sheet
+# (34.00..38.00 s, 4.00 s) — BG-MEADOW + Grim & Guard-Bot sheet
 # =============================================================================
 
 def _stamp_code_hedge(
@@ -3151,7 +3151,7 @@ def make_s12_grim_bot_sheet() -> ba.PixelBuf:
 
 # =============================================================================
 # SHOT 13: MOY ALONE, COG MARCH, ROLLED PAPER BLUEPRINT & CROWN FREEZE
-# (36.00..39.00 s, 3.00 s) — REUSES BG-TERRACE-MED + terrace_moy_expr (ZERO cloth!)
+# (38.00..41.00 s, 3.00 s) — REUSES BG-TERRACE-MED + terrace_moy_expr (ZERO cloth!)
 # =============================================================================
 
 def draw_s13_cog(slot: int) -> ba.PixelBuf:
@@ -3422,7 +3422,7 @@ def make_s13_cog_moy_sheet() -> ba.PixelBuf:
 
 # =============================================================================
 # SHOT 16: DEDICATED OVERHEAD MOY ISLAND HUB MAP (BG-ISLAND-MAP)
-# (44.50..46.75 s, holds live!) — §1 canonical geography matching Shots 01 & 07
+# (50.00..52.25 s, holds live!) — §1 canonical geography matching Shots 01 & 07
 # =============================================================================
 
 def make_s16_island_map() -> ba.PixelBuf:
@@ -3793,9 +3793,9 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot14_tdeck.png", ("tdeck", 3.55, "morning", "shot14"), 1),
         ("screenshot_shot15_desk.png",  ("desk",  2.60, "morning", "shot15"), 3),
         ("screenshot_shot15_tdeck.png", ("tdeck", 1.00, "morning", "shot15"), 1),
-        # Shot 16 Desk: lt=1.95 s (46.45 s) — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
+        # Shot 16 Desk: lt=1.95 s (51.95 s) — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
         ("screenshot_shot16_desk.png",  ("desk",  1.95, "morning", "shot16"), 3),
-        # Shot 16 T-Deck: lt=1.95 s (46.45 s) — Same settled live hub map cleanly inside 320x240 native!
+        # Shot 16 T-Deck: lt=1.95 s (51.95 s) — Same settled live hub map cleanly inside 320x240 native!
         ("screenshot_shot16_tdeck.png", ("tdeck", 1.95, "morning", "shot16"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])

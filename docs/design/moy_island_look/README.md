@@ -154,7 +154,7 @@ Shots 01–16 follow the owner's notes of 2026-12-04 (`docs/design/moy_island_co
 
 ---
 
-## Shot 02 (Medium Grassy Terrace — `3.5–7.0 s`)
+## Shot 02 (Medium Grassy Terrace — `5.5–9.0 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -164,7 +164,7 @@ Medium terrace close-up (`BG-TERRACE-MED`, reused in Shots 06, 13, 14, and 15) b
 
 ---
 
-## Shot 03 (Inside Machine CRT Looking Out: Slow Load — `7.0–9.75 s`)
+## Shot 03 (Inside Machine CRT Looking Out: Slow Load — `9.0–11.75 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -174,7 +174,7 @@ Inside-screen POV (`BG-CRT-INSIDE`, reusable for Shots 04 and 05) selectable via
 
 ---
 
-## Shot 04 (Inside Machine CRT Looking Out: Impatient Zip — `9.75–12.25 s`)
+## Shot 04 (Inside Machine CRT Looking Out: Impatient Zip — `11.75–14.25 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -184,7 +184,7 @@ Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`) and `props_
 
 ---
 
-## Shot 05 (Inside Machine CRT Looking Out: Button Mash & Overload — `12.25–15.25 s`)
+## Shot 05 (Inside Machine CRT Looking Out: Button Mash & Overload — `14.25–17.25 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -194,7 +194,7 @@ Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`, muted `01_s
 
 ---
 
-## Shot 06 (Hard Cut Outside: The Beat & Staggered Burst — `15.25–18.75 s`)
+## Shot 06 (Hard Cut Outside: The Beat & Staggered Burst — `17.25–20.75 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -204,7 +204,7 @@ Reuses `BG-TERRACE-MED` (`s02_far_bay.png`, `s02_terrace_hill.png`, `s02_game_ma
 
 ---
 
-## Shot 07 (Wide Bay Panorama: Five Gem Trails — `18.75–19.75 s`)
+## Shot 07 (Wide Bay Panorama: Five Gem Trails — `20.75–21.75 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -214,7 +214,7 @@ Zero new art layers: reuses Shot 01's `BG-ISLAND-WIDE` (`01_sky.png`, `03_distan
 
 ---
 
-## Shot 08 (Brick Valley: Zip Overshoot, Spaghetti Brick Curl & Guilty Stare — `19.75–22.75 s`)
+## Shot 08 (Brick Valley: Zip Overshoot, Spaghetti Brick Curl & Guilty Stare — `21.75–24.75 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -224,7 +224,7 @@ Brick Valley medium vignette (`BG-VALLEY`, selectable via `#shot08`) under the c
 
 ---
 
-## Shot 09 (Chord Cove: Chill Unbothered, Tide Pull-Out & Backwards Fish — `22.75–25.25 s`)
+## Shot 09 (Chord Cove: Chill Unbothered, Tide Pull-Out & Backwards Fish — `24.75–27.25 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -234,7 +234,7 @@ Chord Cove medium vignette (`BG-COVE`, selectable via `#shot09`) under the cool-
 
 ---
 
-## Shot 10 (Paint Peak: Plughole Swirl-Drain, Grey Fury & Lens Splat — `25.25–28.75 s`)
+## Shot 10 (Paint Peak: Plughole Swirl-Drain, Grey Fury & Lens Splat — `27.25–30.75 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -244,7 +244,7 @@ Paint Peak vignette (`BG-PEAK`, selectable via `#shot10`) moving from full vivid
 
 ---
 
-## Shot 11 (Foley Theatre: Blackout Silence, Boom Bellow & Cloud Plop — `28.75–32.00 s`)
+## Shot 11 (Foley Theatre: Blackout Silence, Boom Bellow & Cloud Plop — `30.75–34.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -254,7 +254,7 @@ Foley Theatre medium vignette (`BG-THEATRE`, selectable via `#shot11`) snapping 
 
 ---
 
-## Shot 12 (Maze Meadow: Sliding Zigzag, Grim Bad-Guy Hold & Bunny Ear — `32.00–36.00 s`)
+## Shot 12 (Maze Meadow: Sliding Zigzag, Grim Bad-Guy Hold & Bunny Ear — `34.00–38.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -264,7 +264,7 @@ Maze Meadow medium vignette (`BG-MEADOW`, selectable via `#shot12`) under cool o
 
 ---
 
-## Shot 13 (Castle Hill Terrace: Moy Alone, Cog Blueprint & Crown Freeze — `36.00–39.00 s`)
+## Shot 13 (Castle Hill Terrace: Moy Alone, Cog Blueprint & Crown Freeze — `38.00–41.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -274,27 +274,27 @@ Reuses `BG-TERRACE-MED` under the `powerOut` `MOY64` ramp (five hollow crown soc
 
 ---
 
-## Shot 14 (Crown Close-Up: Five Hollow Sockets, Wrench Taps & Cog Shrug — `39.00–40.50 s`)
+## Shot 14 (Crown Close-Up: Five Hollow Sockets, Wrench Taps & Cog Shrug — `41.00–45.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 14 Desk](screenshot_shot14_desk.png) | ![Shot 14 T-Deck](screenshot_shot14_tdeck.png) |
 
-Crown close-up insert (`BG-CROWN-CU`, selectable via `#shot14`): `BG-TERRACE-MED` rendered natively under the power-out grade, cropped to the crown, and upscaled whole-number ×3, so the dark band under the stone dome, its moss, and the five hollow sockets (the fifth in its silver bezel) are Shot 02's. Cog is the terrace sprite from `s13_cog_moy.png`, also ×3; there is no layer of its own. Plays the `1.5 s` beat: five hop-tilts bring the open-end silver wrench on Cog's back to each socket L→R (`0.10–0.66 s`), each *tink* flashing a `2`-frame bright hollow ghost of the missing gem (`R, B, Y, G, K`) with white tink ticks, then the wrench slides off Cog's back, tips, and drops out of frame (`0.78–1.06 s`), and Cog gives a *"can't without the gems"* body shrug — rise, drop, brows up, mouth flat (`1.06–1.50 s`).
+Crown close-up insert (`BG-CROWN-CU`, selectable via `#shot14`): `BG-TERRACE-MED` rendered natively under the power-out grade, cropped to the crown, and upscaled whole-number ×3, so the dark band under the stone dome, its moss, and the five hollow sockets (the fifth in its silver bezel) are Shot 02's. Cog is the terrace sprite from `s13_cog_moy.png`, also ×3; there is no layer of its own. Plays the `4.0 s` beat: five hop-tilts, one every `0.45 s`, bring the open-end silver wrench on Cog's back to each socket L→R (taps at `0.40, 0.85, 1.30, 1.75, 2.20 s`, each hop rising `0.16 s`, holding the clink `0.10 s` and landing in `0.14 s`), each *tink* burning a bright hollow ghost of the missing gem (`R, B, Y, G, K`) with white tink ticks for `0.14 s` and fading in its trail colour for `0.16 s`; a beat under the last socket, then the wrench slides off Cog's back, tips, and drops out of frame (`2.55–3.15 s`), Cog watches where it went, and gives a *"can't without the gems"* body shrug — rise, drop, brows up, mouth flat (`3.30–3.62 s`), held to the cut.
 
 ---
 
-## Shot 15 (Castle Hill Terrace: Crown Look, Eye Contact & Hero Resolve — `40.50–44.50 s`)
+## Shot 15 (Castle Hill Terrace: Crown Look, Eye Contact & Hero Resolve — `45.00–50.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 15 Desk](screenshot_shot15_desk.png) | ![Shot 15 T-Deck](screenshot_shot15_tdeck.png) |
 
-Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimmed hollow crown sockets stay clearly visible top-left while a subtle warm hopeful horizon break lights the grass and carved steps right, plus `s13_cog_moy.png` (slumped Cog trudging off left without its wrench) and `terrace_moy_expr.png` (Moy), selectable via `#shot15`. Plays the `4.0 s` beat: a `1.3 s` look up-left at the empty crown with one sag of the body, the film's one direct eye contact (`1.30–1.80 s`), the zero-text picture-only bubble (`[Moy's 1× terrace face] → 5 coloured R-B-Y-G-K gems`, `1.80–2.90 s`) with a body shrug and a resolute nod, and a brisk hop right toward the castle steps with a glance back at the lens.
+Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimmed hollow crown sockets stay clearly visible top-left while a subtle warm hopeful horizon break lights the grass and carved steps right, plus `s13_cog_moy.png` (Cog without its wrench: slots 8 slumped looking up at the crown, 12 turned to Moy, 13 a happy *"go on"*) and `terrace_moy_expr.png` (Moy), selectable via `#shot15`. Plays the `5.0 s` beat: Moy and Cog hold a `1.6 s` look up at the empty crown, each with one sag of the body; Cog turns to Moy (`1.60 s`); the film's one direct eye contact (`1.80–2.30 s`); the zero-text picture-only bubble (`[Moy's 1× terrace face] → 5 coloured R-B-Y-G-K gems`, `2.30–3.50 s`) with a body shrug and a resolute nod; and Moy's brisk hop right and down the castle steps with a glance back at the lens (`3.50–4.70 s`). Cog stays: it watches Moy go, gives one little hop (`4.15–4.45 s`), and is left alone under the crown to the cut.
 
 ---
 
-## Shot 16 (Dedicated Overhead Moy Island Hub Map — `44.50–46.75 s`, holds live)
+## Shot 16 (Dedicated Overhead Moy Island Hub Map — `50.00–52.25 s`, holds live)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
