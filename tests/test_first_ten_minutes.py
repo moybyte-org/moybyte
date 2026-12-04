@@ -111,7 +111,7 @@ TAPS = {
                                           # 9 letters, Enter; Enter on Next
         "name the console": (0, 12),      # the name, Enter
         "skip the password": (0, 1),      # Enter on Skip
-        "make a game": (0, 2),            # up to Make a game, Enter
+        "make a game": (0, 1),            # Enter on Make a game
         "make Moy faster": (4, 0),        # the moy tab, its walk twice, the 4
         "play it": (1, 0),                # the Editor's Play
     },
@@ -122,7 +122,7 @@ TAPS = {
         "join wi-fi": (0, 1),             # A on Skip
         "name the console": (0, 1),       # Start, the keyboard's Enter
         "skip the password": (0, 1),      # A on Skip
-        "make a game": (0, 2),            # up to Make a game, A
+        "make a game": (0, 1),            # A on Make a game
         "make Moy faster": (4, 0),
         "play it": (1, 0),
     },
