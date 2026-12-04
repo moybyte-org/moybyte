@@ -116,7 +116,7 @@ def _word(word, keys):
 _TAB_PAD = 28               # a header tab's room beside its word
 _TAB_LEAD = 12              # the tabs row's lead before its first tab (the desk's group pad)
 LOUPE = 3                   # the Sheet's loupe: a held tile at 3x its 16 px
-_DOUBLE_MS = 400            # a second press this soon on a header or handle
+_DOUBLE_MS = ui_draw.DOUBLE_MS     # a second press this soon on a header or handle
 _FULL_MS = 1000
 
 # The key event (native/moy_input/moy_input.h): the code in the low 16 bits,

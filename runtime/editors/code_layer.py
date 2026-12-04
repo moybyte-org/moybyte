@@ -646,7 +646,7 @@ class CodeLayer(Layer):
         if fresh and ev and self._chord(ev):
             ws.mark_dirty()
             return True
-        if i.last_key or i.any_pressed():
+        if i.last_key or i.any_pressed() or (fresh and ev):
             self._mouse.stop()             # any key ends a latched autoscroll
         if self._mouse.armed:
             ws.mark_dirty()                # an autoscroll moves the code on its own
@@ -684,10 +684,10 @@ class CodeLayer(Layer):
         return True
 
     def _chord(self, ev):
-        """A desk keyboard's chords that type no byte (Ctrl's letters are
-        the page's actions' keys): Ctrl+Space completes, Ctrl+Left/Right
-        step the caret a word, Shift extending the selection. True where one
-        acted."""
+        """A desk keyboard's chord that types no byte and is the tab's own
+        (Ctrl's letters are the page's actions' keys; Ctrl+Left/Right,
+        Ctrl+Backspace and Ctrl+Delete the text editor's, its page's):
+        Ctrl+Space completes. True where it acted."""
         code, mods = ev & 0xFFFF, ev >> _MODS_AT
         if not mods & _CTRL or mods & (_ALT | _SUPER):
             return False
@@ -696,10 +696,6 @@ class CodeLayer(Layer):
             if self.s.over != "none":
                 return False
             self.run("complete_open")
-            return True
-        if code in (_KEY_LEFT, _KEY_RIGHT) and ed is not None:
-            self._mouse.stop()
-            ed.move_word(-1 if code == _KEY_LEFT else 1, True if mods & _SHIFT else None)
             return True
         return False
 

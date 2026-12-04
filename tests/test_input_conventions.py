@@ -751,3 +751,254 @@ def test_a_gamepad_at_the_simulator_presses_the_boards_buttons_and_types_q_and_e
     assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)], "R types E"
     sim.pad_apply(drv, pads.events(False, set(), set()))
     assert "gamepad" not in (ws.input_kinds or {})
+
+
+# -- a double click on a title strip ----------------------------------------------------
+
+def _click_at(drv, x, y):
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    drv.frame(1 / 30)
+
+
+def test_a_double_click_on_a_title_strip_toggles_full_screen_and_back(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    assert ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+    win = ws.wm.windows["files"]
+    at = (win.x, win.y, win.w, win.h)
+    x, y = win.x + win.w // 3, win.y + win.title_h // 2
+    _click_at(drv, x, y)
+    assert not win.full(), "one click on the strip is a press, not full screen"
+    _click_at(drv, x, y)
+    assert win.full()
+    hx, hy = win.x + 6, win.y + ws.wm._row_h() // 2
+    assert ws.wm._on_row_head(win, hx, hy)
+    _click_at(drv, hx, hy)
+    _click_at(drv, hx, hy)
+    assert not win.full() and (win.x, win.y, win.w, win.h) == at
+
+
+def test_two_slow_clicks_on_a_title_strip_are_two_presses(tmp_path, monkeypatch):
+    from runtime import wm_route, ui_draw
+    clock = [1000]
+    monkeypatch.setattr(wm_route, "_ticks_ms", lambda: clock[0])
+    ws, drv = _desk_ws(tmp_path)
+    assert ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+    win = ws.wm.windows["files"]
+    x, y = win.x + win.w // 3, win.y + win.title_h // 2
+    _click_at(drv, x, y)
+    clock[0] += ui_draw.DOUBLE_MS
+    _click_at(drv, x, y)
+    assert not win.full()
+    clock[0] += ui_draw.DOUBLE_MS // 2
+    _click_at(drv, x, y)
+    assert win.full(), "the second press is the first of a double click"
+
+
+# -- Files: F2 renames and Ctrl+D duplicates the current row -----------------------------
+
+def test_ctrl_d_duplicates_the_current_files_row(tmp_path, path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    kb.tap(ord("d"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "alpha_2", "beta"]
+
+
+def test_f2_asks_the_current_files_rows_new_name(tmp_path, path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    kb.tap(mi.KEY_F1 + 1)
+    kb.frame(2)
+    assert app.dialog == "rename" and app.rename_text == "alpha"
+    kb.tap(ord("d"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"], "the dialog holds the keys: Ctrl+D is no duplicate"
+
+
+def test_files_keys_act_only_where_the_files_show(tmp_path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, "host")
+    app._in(files_app.back)
+    kb.frame(2)
+    kb.tap(ord("d"), mi.CTRL)
+    kb.tap(mi.KEY_F1 + 1)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"] and app.dialog is None
+
+
+# -- Ctrl+Left/Right step a word, Ctrl+Backspace and Ctrl+Delete delete one -------------
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_ctrl_backspace_and_ctrl_delete_delete_a_word_in_the_code_tab(tmp_path, path, desk):
+    from test_desk_keys import _code_pane
+    ws, kb, ed = (_code_pane if desk else _code)(tmp_path, path, "foo bar(baz)\nqux")
+    ed.row, ed.col, ed.sel = 0, 7, None
+    kb.tap(0x08, mi.CTRL)
+    assert ed.lines[0] == "foo (baz)" and ed.col == 4
+    kb.tap(0x7F, mi.CTRL)
+    assert ed.lines[0] == "foo baz)" and ed.col == 4
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert ed.col == 7
+    ed.row, ed.col = 1, 0
+    kb.tap(0x08, mi.CTRL)
+    assert ed.lines == ["foo baz)qux"], "at a line's start it joins the line above, as Backspace"
+    kb.tap(ord("z"), mi.CTRL)
+    assert ed.lines == ["foo baz)", "qux"], "the deletes are one undo step"
+
+
+def _note(tmp_path, path, text):
+    from runtime import moy_carts
+    from ws_helpers import build_ws, select_on_home
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "clip", text, ws.carts_root)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    ws.run.player.tree.act("open_name", "clip")
+    kb.frame(3)
+    return ws, kb, ws.run.player.ns["ed"].ed
+
+
+def test_ctrl_left_and_right_step_a_notes_caret_a_word(tmp_path, path):
+    ws, kb, ed = _note(tmp_path, path, "one two three\nfour")
+    ed.row, ed.col = 0, 0
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 3)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 7)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL | mi.SHIFT)
+    assert ed.selected_text() == " three", "Shift extends the selection a word"
+    kb.tap(mi.KEY_LEFT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 8) and not ed.has_selection()
+
+
+def test_ctrl_backspace_and_ctrl_delete_delete_a_word_in_a_note(tmp_path, path):
+    ws, kb, ed = _note(tmp_path, path, "one two three")
+    ed.row, ed.col = 0, 7
+    kb.tap(0x08, mi.CTRL)
+    assert ed.lines[0] == "one  three" and ed.col == 4
+    kb.tap(0x7F, mi.CTRL)
+    assert ed.lines[0] == "one " and ed.col == 4
+    kb.tap(ord("z"), mi.CTRL)
+    assert ed.lines[0] == "one two three"
+
+
+# -- the home: Tab walks the shelf, the details' buttons and the tabs --------------------
+
+def _home_part(ws, home):
+    bl = ws.bar_layer
+    if bl.focus is not None and bl.focus_where == "home":
+        return "tabs"
+    return "buttons" if home._button_focus is not None else "shelf"
+
+
+HOMES = {"handheld": ({}, ["tabs", "shelf", "tabs"]),
+         "p4": (dict(sys_size=(1024, 600), panel_diagonal_in=7.0), ["buttons", "tabs", "shelf"])}
+
+
+@pytest.mark.parametrize("home", HOMES)
+def test_tab_walks_the_homes_shelf_buttons_and_tabs_and_shift_tab_walks_back(tmp_path, path, home):
+    """The handheld's home has no buttons beside its cards; a P4's console
+    mode home has the details pane's."""
+    from ws_helpers import build_ws
+    kw, walk = HOMES[home]
+    ws = build_ws(tmp_path, **kw)
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    layer = ws.launcher_layer
+    assert _home_part(ws, layer) == "shelf"
+    seen = []
+    for _ in range(3):
+        kb.tap(0x09)
+        seen.append(_home_part(ws, layer))
+    assert seen == walk
+    assert ws.launcher.tab == "games", "Tab onto the bar lands on the open tab and opens none"
+    kb.tap(0x09, mi.SHIFT)
+    assert _home_part(ws, layer) == walk[-2]
+    kb.tap(0x09, mi.SHIFT)
+    assert _home_part(ws, layer) == (walk[0] if home == "p4" else "tabs")
+
+
+def test_tab_in_the_desks_projects_window_walks_its_shelf_and_buttons(tmp_path):
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    ws.home.open_desk()
+    kb = Keyboard(ws, "host")
+    kb.frame(3)
+    ws.home.open_projects()
+    kb.frame(4)
+    home = ws.projects_layer
+    assert ws.wm.focus_key == "projects"
+    seen = []
+    for _ in range(3):
+        kb.tap(0x09)
+        seen.append(_home_part(ws, home))
+    assert seen == ["buttons", "shelf", "buttons"], "a window's tabs are its band's: Q and E"
+
+
+# -- the desk with no window focused: its tiles by key, a press opens on release ---------
+
+def test_the_desks_arrows_step_its_tiles_and_enter_opens_one(tmp_path, path):
+    ws, _drv = _desk_ws(tmp_path)
+    kb = Keyboard(ws, path)
+    keys = [t[0] for t in ws.wm._backdrop_layer._icon_rects()]
+    for code in (mi.KEY_DOWN, mi.KEY_DOWN, 13):
+        kb.tap(code)
+    kb.frame(3)
+    assert list(ws.wm.windows) == [keys[2]]
+
+
+def test_a_drag_that_starts_on_a_desk_tile_opens_nothing_and_a_tap_opens_on_release(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    _key, box, *_ = next(t for t in ws.wm._backdrop_layer._icon_rects() if t[0] == "files")
+    x, y = box[0] + box[2] // 2, box[1] + box[3] // 2
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    assert not ws.wm.windows, "the press opens nothing"
+    for k in range(1, 8):
+        drv.touch_drag(x + 30 * k, y + 20 * k)
+        drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert not ws.wm.windows
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert list(ws.wm.windows) == ["files"]
+
+
+# -- Get Carts: the wheel over the licence scrolls it ------------------------------------
+
+def test_the_wheel_over_get_carts_licence_scrolls_it(tmp_path):
+    from runtime import host_app
+    from test_cart_store import _shelves, _long_licence, _app_ws, _open, _lic_open
+    from test_settings_scroll import _band
+    gpl, mit, net = _shelves(tmp_path)
+    _long_licence(gpl, net, "dm", "game.wad")
+    ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
+    _open(ws, app)
+    _lic_open(ws, app)
+    drv = host_app.ConsoleDriver(ws)
+
+    def frames(n=20):
+        for _ in range(n):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+    x, y, w, h = app.page_host().box("licence")
+    drv.hover(x + w // 2, y + h // 2)
+    frames(2)
+    top = _band(ws)
+    drv.wheel(0, 3)
+    frames()
+    assert _band(ws) != top, "a notch down scrolled the licence"
+    drv.wheel(0, -3)
+    frames()
+    assert _band(ws) == top and app.phase == "licence"

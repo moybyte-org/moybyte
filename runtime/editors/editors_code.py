@@ -477,6 +477,33 @@ class CodeEditor:
             c += 1
         return c
 
+    def delete_word(self, dc):
+        """Ctrl+Backspace (`dc` < 0) or Ctrl+Delete: from the caret to where
+        a word step lands (`word_end`) deleted; a selection is deleted
+        instead, and at a line's start or end the break, as Backspace and
+        Delete. True iff the text changed."""
+        if self.read_only:
+            return False
+        if self.has_selection():
+            return self.delete_selection()
+        self.sel = None
+        c = self.word_end(dc)
+        if c is None:
+            if dc < 0 and self.row > 0:
+                self.backspace()
+            elif dc > 0 and self.row < len(self.lines) - 1:
+                self.delete()
+            else:
+                return False
+            return True
+        ln = self.lines[self.row]
+        a, b = (c, self.col) if dc < 0 else (self.col, c)
+        self.lines[self.row] = ln[:a] + ln[b:]
+        self.col = a
+        self.dirty = True
+        self._scroll()
+        return True
+
     def move_word(self, dc, select=None):
         """The caret a word along its line (Ctrl+Left/Right), onto the next
         or the previous line at a line's end; `select` as `move`'s."""

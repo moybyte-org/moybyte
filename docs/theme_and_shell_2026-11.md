@@ -1958,7 +1958,9 @@ board and the browser. Up past the top of the surface under a bar -- a
 page's first row (`ui_draw.edge_take`, the engine's `api_edge`), the
 Editor's list, outline, step or map at its top, a canvas tab's page past
 its first row (Sprites', Map's, Scene's: their own page's `api_edge`), the home's cards at theirs (`at_top`) -- puts
-focus on the bar's items
+focus on the bar's items, and so does the home's Tab, which walks its shelf,
+its details pane's buttons where it has them and its tabs on the bar, Shift+Tab
+back (`LauncherHomeLayer._tab_ring`; the T-Deck has no Tab); the items
 (`BarLayer.focus_items`): the OS widgets, the back chevron, a running app's
 lent tools and the zone's targets (the Editor's tabs, undo, redo and Play,
 the home's tabs, `zone_targets`), the Editor and the home landing on their
