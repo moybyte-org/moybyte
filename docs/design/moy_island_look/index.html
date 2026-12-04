@@ -376,6 +376,7 @@
       <button data-shot="shot05">05</button>
       <button data-shot="shot06">06</button>
       <button data-shot="shot07">07</button>
+      <button data-shot="shot08">08</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -2733,6 +2734,242 @@
     }
   }
 
+  function fbCircle(fb, vpW, vpH, cx, cy, r, col) {
+    const icx = Math.round(cx), icy = Math.round(cy), ir = Math.round(r);
+    if (ir <= 0) return;
+    let x = ir, y = 0, d = 1 - ir;
+    const put = (px, py) => { if (px >= 0 && px < vpW && py >= 0 && py < vpH) fb[py * vpW + px] = col; };
+    while (x >= y) {
+      put(icx + x, icy + y); put(icx + y, icy + x);
+      put(icx - y, icy + x); put(icx - x, icy + y);
+      put(icx - x, icy - y); put(icx - y, icy - x);
+      put(icx + y, icy - x); put(icx + x, icy - y);
+      y++;
+      if (d < 0) d += 2 * y + 1;
+      else { x--; d += 2 * (y - x) + 1; }
+    }
+  }
+
+  function fbCircleFill(fb, vpW, vpH, cx, cy, r, col) {
+    const icx = Math.round(cx), icy = Math.round(cy), ir = Math.round(r);
+    const r2 = ir * ir;
+    for (let dy = -ir; dy <= ir; dy++) {
+      const py = icy + dy;
+      if (py < 0 || py >= vpH) continue;
+      for (let dx = -ir; dx <= ir; dx++) {
+        const px = icx + dx;
+        if (px < 0 || px >= vpW) continue;
+        if (dx * dx + dy * dy <= r2) fb[py * vpW + px] = col;
+      }
+    }
+  }
+
+  // Shared incoming gem comet arrival + impact shock ring (reused across Shots 08..12!)
+  function drawGemArrival(fb, vpW, vpH, ox, oy, gemIdx, lt, streakStart, hitT, x0, y0, tx, ty) {
+    const gs = CANON_GEMS[gemIdx] || CANON_GEMS[0];
+    if (lt >= streakStart && lt < hitT) {
+      const u = (lt - streakStart) / (hitT - streakStart);
+      for (let k = 10; k >= 1; k--) {
+        const tu = u - k * 0.052;
+        if (tu < 0) continue;
+        const ax = x0 + (tx - x0) * tu - ox;
+        const ay = y0 + (ty - y0) * tu - Math.sin(tu * Math.PI) * 16 - oy;
+        const sz = k < 3 ? 5 : (k < 6 ? 4 : 3);
+        const col = gs.silverBezel ? ((k % 2 === 0) ? 55 : (k < 4 ? 7 : 49)) : (k < 2 ? gs.hi : gs.trail);
+        fbRectFill(fb, vpW, vpH, Math.round(ax - sz / 2), Math.round(ay - sz / 2), sz, sz, col);
+      }
+      const gx = x0 + (tx - x0) * u - ox;
+      const gy = y0 + (ty - y0) * u - Math.sin(u * Math.PI) * 16 - oy;
+      drawDiamondGem(fb, vpW, vpH, gx, gy, 6, gemIdx);
+      return false;
+    }
+    if (lt >= hitT) {
+      const iu = (lt - hitT) / 0.34;
+      if (iu < 1) {
+        const rx = tx - ox, ry = ty - oy;
+        const rad = Math.round(7 + iu * 26);
+        fbCircle(fb, vpW, vpH, rx, ry, rad, gs.silverBezel ? 7 : gs.trail);
+        if (rad > 3) fbCircle(fb, vpW, vpH, rx, ry, rad - 1, gs.hi);
+        if (iu < 0.30) fbCircleFill(fb, vpW, vpH, rx, ry, 8, 7);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function renderShot08(fb, vpW, vpH, framing) {
+    // Shot 08 (19.75..22.75 s -> lt = 0.0..3.00 s): Brick Valley —
+    // Zip overshoot -> empty still road beat -> skid-back -> red gem curls bricks into spaghetti -> 1.67 s guilty stare!
+    const t = state.time;
+    const lt = ((t % 3.00) + 3.00) % 3.00;
+    const lit = state.lighting;
+    const po = (BUNDLE.shots && BUNDLE.shots.powerOut) || null;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus.morning) || BUNDLE.todRamps.morning;
+    const rampsMid = po ? po.mid : rampsFocus;
+    const skyTod = po ? po.sky : BUNDLE.skyTod.morning;
+    const hash1 = (v) => { const s = Math.sin(v * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+    const hitT = 1.00;
+    const hitX = 116, hitY = 156;
+    const amp = (lt >= hitT && lt < hitT + 0.22) ? 2 : ((lt >= hitT + 0.22 && lt < hitT + 0.38) ? 1 : 0);
+    const st = Math.floor(t * 30);
+    const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
+    const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
+    const ox = framing.ox + camX;
+    const oy = framing.oy + camY;
+
+    const skyImg = assets["01_sky.png"];
+    const bgImg = assets["s08_brick_valley.png"];
+    const bgL = assets["s08_brick_valley_light.png"];
+    const props = assets["props_sheet.png"];
+    const s06Chars = assets["s06_chars.png"];
+    const s06CharsL = assets["s06_chars_light.png"];
+    const zipS = assets["s08_zip_valley.png"];
+    const zipL = assets["s08_zip_valley_light.png"];
+    const zipExempt = new Set([0, 7, 8, 10]);
+
+    // 1) Overcast sky + muted Brick Valley gatehouse, terraces, hills & foreground stone shoulder
+    for (let y = 0; y < vpH; y++) {
+      const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+      const dstRow = y * vpW;
+      const srcRow = wy * WORLD_W;
+      for (let x = 0; x < vpW; x++) {
+        const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+        let c = skyImg ? skyImg.data[srcRow + wx] : 51;
+        if (lit) c = skyTod[c];
+        if (bgImg) {
+          const bc = bgImg.data[srcRow + wx];
+          if (bc !== TRANSP) {
+            c = bc;
+            if (lit && bgL) {
+              const lv = bgL.data[srcRow + wx];
+              // Keep tiny distant golden coins subtly glowing
+              if (c !== 10 && c !== 18 && c !== 7 && lv < 5) c = rampsMid[c][lv];
+              else if ((c === 10 || c === 18) && lv < 5) c = rampsMid[c][3];
+            }
+          }
+        }
+        fb[dstRow + x] = c;
+      }
+    }
+    if (props) {
+      for (const cl of clouds) {
+        const cx = Math.floor(((cl.x + t * cl.speed * 0.5) % (WORLD_W + 32)) - 24) - ox;
+        const cy = Math.floor(cl.y - 6) - oy;
+        blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+      }
+    }
+
+    // 2) Live articulated terracotta brick road -> ripples outward from hitX into bouncy SPAGHETTI COILS!
+    // Keep muted warm terracotta hues (4 / 33 / 2 / 36) so the road & curling coils read clearly as brick!
+    const brickMain = 4;
+    const brickHi = 33;
+    const brickSh = 2;
+    const coilMain = 33;
+    const coilHi = 15;
+    for (let x = 24; x < 364; x += 6) {
+      let cy = 154;
+      let curled = false;
+      if (lt >= hitT) {
+        const dist = Math.abs(x - hitX);
+        const segStart = hitT + dist * 0.0022;
+        if (lt >= segStart) {
+          curled = true;
+          const age = lt - segStart;
+          const u = Math.min(1, age / 0.22);
+          const targetOff = Math.sin(x * 0.088) * 16 + Math.cos(x * 0.042) * 5;
+          const spring = 1 + Math.sin(u * Math.PI) * 0.35 + Math.sin(age * 18) * Math.exp(-age * 4.0) * 0.22;
+          cy = 154 + Math.round(targetOff * u * spring);
+        }
+      }
+      const bx = x - ox, by = cy - 6 - oy;
+      // Drop shadow under bouncy elevated coils
+      if (curled) {
+        fbRectFill(fb, vpW, vpH, bx, 161 - oy, 8, 3, 55);
+      }
+      fbRect(fb, vpW, vpH, bx, by, 8, 13, 0);
+      fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 6, 11, curled ? coilMain : brickMain);
+      fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 6, 2, curled ? coilHi : brickHi);
+      fbRectFill(fb, vpW, vpH, bx + 1, by + 9, 6, 3, brickSh);
+      // Brick course mortar seam
+      fbLine(fb, vpW, vpH, bx + 1, by + 5, bx + 6, by + 5, brickSh);
+      fbLine(fb, vpW, vpH, bx + ((x % 12 === 0) ? 3 : 5), by + 1, bx + ((x % 12 === 0) ? 3 : 5), by + 5, brickSh);
+    }
+
+    // 3) Incoming red gem streak (0.70..1.00 s) + impact ring -> lodges pulsing in a coil left!
+    const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 0, lt, 0.70, hitT, 56, 20, hitX, hitY);
+    if (landed) {
+      const gPulse = (Math.floor(t * 7) & 1) === 0;
+      const gx = hitX - ox, gy = 160 - oy;
+      if (gPulse) fbCircle(fb, vpW, vpH, gx, gy, 8, 36);
+      drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 0);
+    }
+
+    // 4) Vivid crimson Zip (EXEMPT from dim ramp!) — overshoot -> empty still road -> skid-back -> guilty stare!
+    if (lt < 0.25) {
+      // 19.75..20.00 s: Zip rockets L->R overshooting straight off frame right!
+      const u = lt / 0.25;
+      const zx = Math.round(120 + (398 - 120) * u);
+      if (s06Chars) {
+        blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 5 * 44, 40, 44, 40, zx - 22 - ox, 198 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      }
+      if (props && u < 0.85) {
+        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, Math.round(160 + u * 80) - ox, 188 - oy);
+      }
+    } else if (lt < 0.50) {
+      // 20.00..20.25 s: Intentionally EMPTY, STILL intact brick road ("where's Zip?")!
+    } else if (lt < 0.75) {
+      // 20.25..20.50 s: Zip skids back in R->L onto the stone shoulder in billowing sneaker smoke!
+      const u = (lt - 0.50) / 0.25;
+      const ease = 1 - (1 - u) * (1 - u);
+      const zx = Math.round(376 + (260 - 376) * ease);
+      if (zipS) {
+        blitLitSprite(fb, vpW, vpH, zipS, zipL, 0, 0, 44, 40, zx - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      }
+      if (props) {
+        blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 14 - ox, 186 - oy);
+        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx + 28 - ox, 182 - oy);
+      }
+    } else if (lt < 0.82) {
+      if (zipS) {
+        blitLitSprite(fb, vpW, vpH, zipS, zipL, 1 * 44, 0, 44, 40, 260 - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      }
+      if (props) blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, 276 - ox, 186 - oy);
+    } else if (lt < hitT) {
+      // 20.57..20.75 s: Zip snaps eyes up-left tracking the incoming red gem!
+      if (s06Chars) {
+        blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 3 * 44, 40, 44, 40, 260 - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      }
+    } else if (lt < 1.33) {
+      // 20.75..21.08 s: Zip flinches upward on red gem strike!
+      const ju = Math.min(1, (lt - hitT) / 0.22);
+      const hop = Math.round(Math.sin(ju * Math.PI) * 9);
+      if (s06Chars) {
+        blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 4 * 44, 40, 44, 40, 262 - 22 - ox, 199 - hop - 37 - oy, rampsFocus, lit, false, zipExempt);
+      }
+    } else {
+      // 21.08..22.75 s: Full 1.67 s wide-eyed GUILTY STARE darting left at the coiled spaghetti bricks & red gem!
+      const sideGlance = (lt >= 2.37 && lt <= 2.63);
+      const dart = (Math.floor((lt - 1.33) * 4.5) & 1) === 0;
+      const zSlot = sideGlance ? 4 : (dart ? 2 : 3);
+      if (zipS) {
+        blitLitSprite(fb, vpW, vpH, zipS, zipL, zSlot * 44, 0, 44, 40, 262 - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      }
+      // Nervous cyan sweatdrop sliding down right of Zip's head (clear of fluttering sweatband tail)!
+      const sy = Math.round(161 + (((lt - 1.33) * 12) % 9)) - oy;
+      const sx = 286 - ox;
+      fbRect(fb, vpW, vpH, sx - 1, sy - 1, 5, 7, 0);
+      fbRectFill(fb, vpW, vpH, sx, sy, 3, 5, 27);
+      fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 1, 1, 7);
+      // Faint curling sneaker smoke wisp rising behind Zip
+      if (props) {
+        const wu = ((lt - 1.33) * 1.3) % 1;
+        blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(274 + wu * 8) - ox, Math.round(191 - wu * 11) - oy);
+      }
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -2757,6 +2994,10 @@
     }
     if (state.shot === "shot07") {
       renderShot07(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot08") {
+      renderShot08(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;

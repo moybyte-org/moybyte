@@ -208,6 +208,16 @@ Zero new art layers: reuses Shot 01's `BG-ISLAND-WIDE` (`01_sky.png`, `03_distan
 
 ---
 
+## Shot 08 (Brick Valley: Zip Overshoot, Spaghetti Brick Curl & Guilty Stare — `19.75–22.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 08 Desk](screenshot_shot08_desk.png) | ![Shot 08 T-Deck](screenshot_shot08_tdeck.png) |
+
+Brick Valley medium vignette (`BG-VALLEY`, selectable via `#shot08`) under the cool-overcast `powerOut` `MOY64` ramp while keeping bright-red Zip (`ZIP_PAL`) exempt at full saturation. Adds `s08_brick_valley.png` (crenelated terracotta gatehouse with arched stone tunnel, stepped platformer brick ledges with hovering golden coins, muted overcast valley slopes, and flat cobbled stone shoulder) and `s08_zip_valley.png` (`5 × 44×40` skid, catch-breath, and guilty-stare slots, reusing `s06_chars.png` speed-streak/recoil frames and `props_sheet.png` sneaker smoke). Plays the full `3.0 s` Round 4 gag: Zip overshoots right off-frame (`0.00–0.25 s`), leaving an empty still intact brick road beat (`0.25–0.50 s`), skids back R→L in smoke (`0.50–0.75 s`), snaps eyes up-left as the red gem streaks down (`0.70–1.00 s`), flinches on impact (`2 px` shake) as the straight terracotta road ripples L→R into bouncy spaghetti coils lodging the pulsing red gem left, and holds a `1.67 s` wide-eyed guilty stare with sliding cyan sweatdrop and curling sneaker wisp.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
