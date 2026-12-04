@@ -3089,9 +3089,10 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    // During the guilty stare (1.33..3.00 s) the camera drifts 8 px right toward Zip: the valley floor, the
-    // gatehouse, the road and Zip move the full amount, the hills and terraces behind 0.4, the sky 0.1
-    const drift = camDrift(lt, 1.33, 3.00, 8);
+    // As the curl settles (1.33..1.90 s) the camera creeps 8 px right toward Zip (the valley floor, the gatehouse,
+    // the road and Zip move the full amount, the hills and terraces behind 0.4, the sky 0.1), then CUT_INS takes
+    // the x2 cut onto Zip and the nearest coil for the rest of the guilty stare
+    const drift = camDrift(lt, 1.33, 1.90, 8);
     const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
     const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
@@ -4089,9 +4090,9 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    // A slow 8 px creep right toward Grim through the stare (1.65..3.45 s): the meadow ground, the wall, the arch
-    // and everyone on them move the full amount, the hedge rows and the far peak 0.4, the sky 0.1
-    const drift = camDrift(lt, 1.65, 3.45, 8);
+    // The stare (1.65..3.45 s) plays as an x2 cut-in on Grim (CUT_INS); the x1 camera holds still. The far plane
+    // (hedge rows and peak) and the sky keep their own origins so a drift here would split at 0.4 and 0.1.
+    const drift = 0;
     const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
     const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
@@ -4981,7 +4982,46 @@
   }
 
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
+  // Whole-number x2 cut-ins onto the characters (owner, 2026-12-04; never a fractional zoom). The shot renders
+  // at x1 into a scratch frame placed so the world point (cx, cy) sits at the centre of its top-left quarter,
+  // and that quarter fills the viewport at x2. Both framings crop around the same world point, so acting
+  // within cx±77, cy±47 native stays inside the safe box in both. (dx, dy) is what the shot's renderer itself
+  // adds to framing.ox/oy (a reframe or a drift that has settled). lt is the shot's local time.
+  const CUT_INS = {
+    // The fake-out beat on the bench: both Moys and the A button, dead still, back to x1 on the flash
+    shot06: { len: 3.50, at: (lt) => (lt < 1.25 ? { cx: 146, cy: 148, dx: 0, dy: -14 } : null) },
+    // After the curl settles and the camera has crept 8 px right: Zip and the nearest coil, the guilty stare
+    shot08: { len: 3.00, at: (lt) => (lt >= 1.90 ? { cx: 290, cy: 178, dx: 8, dy: 0 } : null) },
+    // Grim's stare and smirk; x1 again on the turn so the walk into the arch and the bunny ear read
+    shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.45 ? { cx: 236, cy: 136, dx: 0, dy: 0 } : null) },
+    // Moy turns to the lens and holds the eye contact; x1 again as the bubble pops (it would not fit at x2)
+    shot15: { len: 5.00, at: (lt) => (lt >= 1.70 && lt < 2.30 ? { cx: 196, cy: 170, dx: 18, dy: 0 } : null) },
+  };
+  let cutInBuf = null;
+  function cutInAt(shot, t) {
+    const c = CUT_INS[shot];
+    if (!c) return null;
+    return c.at(((t % c.len) + c.len) % c.len);
+  }
+
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
+    const cut = cutInAt(state.shot, state.time);
+    if (!cut) {
+      renderFrameX1(fb, vpW, vpH, framing, targetLayerIdx);
+      return;
+    }
+    const hw = vpW >> 1, hh = vpH >> 1;
+    const left = Math.max(0, Math.min(WORLD_W - hw, Math.round(cut.cx - hw / 2)));
+    const top = Math.max(0, Math.min(WORLD_H - hh, Math.round(cut.cy - hh / 2)));
+    if (!cutInBuf || cutInBuf.length !== vpW * vpH) cutInBuf = new Uint8Array(vpW * vpH);
+    renderFrameX1(cutInBuf, vpW, vpH, { ...framing, ox: left - cut.dx, oy: top - cut.dy }, targetLayerIdx);
+    for (let y = 0; y < vpH; y++) {
+      const src = (y >> 1) * vpW, dst = y * vpW;
+      for (let x = 0; x < vpW; x++) fb[dst + x] = cutInBuf[src + (x >> 1)];
+    }
+  }
+
+  function renderFrameX1(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
       renderShot02(fb, vpW, vpH, framing, targetLayerIdx);
       return;

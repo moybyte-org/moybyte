@@ -530,7 +530,9 @@ fully orange sky were too loud. Target **halfway**:
   1 px black outline, top-left shine, band colour, feet, outfit.
 - Allowed sizes: far (Zip's 8x8 on the Shot 01 route only), terrace (1x), and
   **integer upscales** of the terrace sprite for close-ups (x4 in 03-04, x5 in
-  05, x3 for Cog in 14, x2 for a Doodle push-in). No separately drawn busts.
+  05, x3 for Cog in 14, x2 for a Doodle push-in, and the x2 cut-ins of 06, 08,
+  12 and 15, which double a crop of the whole x1 frame). No separately drawn
+  busts.
 - New expressions are drawn on the terrace grid, so each exists at every size.
 - No arms (§1). A prop moves only with the body.
 - Zone guardians stand at terrace scale (about 22-26 px tall native).
