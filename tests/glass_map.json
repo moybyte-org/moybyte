@@ -741,6 +741,8 @@
   {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "guition_s3", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
   {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "guition_p4", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
   {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "elecrow_p4", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
-  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "cores3", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"}
+  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "cores3", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
+  {"test": "tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving"},
+  {"test": "tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving"}
  ]
 }

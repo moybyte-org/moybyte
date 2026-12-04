@@ -161,6 +161,15 @@ if "--close-after" in args:
     i = args.index("--close-after")
     close_after = float(args[i + 1])
     del args[i:i + 2]
+# A BUSY BOARD, on a timer: `--busy-after N` answers /sync 503 {"error":"busy"}
+# for BUSY_S seconds from N seconds in, as a Zero does a request its one heap
+# has no room for (moy_webhost.py's poll). Not a goodbye: the page asks again.
+BUSY_S = 10.0
+busy_after = None
+if "--busy-after" in args:
+    i = args.index("--busy-after")
+    busy_after = float(args[i + 1])
+    del args[i:i + 2]
 official_dir = None
 if "--official" in args:
     i = args.index("--official")
@@ -659,6 +668,15 @@ else:
             self._send(503, b'{"error":"closing","why":"off"}')
             return True
 
+        def _busy(self):
+            """True (and the 503 already sent) inside the busy window."""
+            t = time.time() - _started
+            if busy_after is None or not busy_after <= t < busy_after + BUSY_S:
+                return False
+            print("BUSY %s %s" % (self.command, self.path), flush=True)
+            self._send(503, b'{"error":"busy"}')
+            return True
+
         def _away(self):
             """Dropped unanswered while the radio is elsewhere (`--wifi`)."""
             if not wifi_away():
@@ -671,6 +689,8 @@ else:
                 return
             path = self.path.split("?", 1)[0]
             if serve_pack(self, path):
+                return
+            if path == "/sync" and self._busy():
                 return
             if path == "/sync":
                 # The MODE MARKER (#193): a host that answers this owns the
@@ -785,7 +805,10 @@ else:
                 self._send(404, b'{"error":"not found"}')
                 return
             n = int(self.headers.get("Content-Length") or 0)
-            ops, root_id = moy_sync.parse_batch(self.rfile.read(n))
+            batch = self.rfile.read(n)
+            if self._busy():
+                return
+            ops, root_id = moy_sync.parse_batch(batch)
             if ops is None:
                 self._send(400, b'{"error":"bad batch"}')
                 return
