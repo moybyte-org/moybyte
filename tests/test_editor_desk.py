@@ -973,6 +973,34 @@ def test_a_stamp_pick_sets_the_scenes_brush(desk):
     assert ws.scene_ui.sceneedit.n == 6
 
 
+def test_a_right_click_on_an_actor_in_the_scene_pane_takes_it_as_the_stamp(desk):
+    """The scene pane's right button, as the Map's and the sprite grid's:
+    the pane's context (`EditorDesk.context`) reaches the Scene layer's,
+    which hands its world a "menu" event (`SceneEditorUI.view_menu`)."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("4"), 1)                       # World
+    pane, r, _p = next(t for t in d.panes() if "scene" in t[0])
+    body = d._body(r, d._unit(), pane)
+    x, y = body[0] + body[2] // 2, body[1] + body[3] // 2
+    su = ws.scene_ui
+    se = su.sceneedit
+    wx, wy = d._in_pane("scene", body, su._world_at, x - body[0], y - body[1])
+    se.snap = False
+    se.place(wx, wy, "gem")
+    tile = se.n
+    se.set_brush(tile + 1)
+    se.select_at(-100, -100)                     # nothing picked
+    rows = [dict(a) for a in se.rows]
+    ws.mark_dirty()
+    drv.frame(DT)
+    for down in (True, False):
+        drv.secondary(x, y, down)
+        drv.frame(DT)
+    assert (se.n, se.stamp_tag) == (tile, "gem")
+    assert se.selected() is None and se.rows == rows
+
+
 def test_the_map_and_scene_panes_open_at_2x_and_their_header_tools_act(desk):
     ws, drv = desk
     d = ws.editor_desk

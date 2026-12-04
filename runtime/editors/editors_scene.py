@@ -298,6 +298,18 @@ class SceneEditor(OpHistoryMixin):
             self.stamp_tag = r.get("tag", self.stamp_tag)
         return self.sel
 
+    def take_stamp(self, x, y):
+        """The actor under world (x, y) gives the stamp its sprite and its
+        tag (the scene's right button, as the pixel editors' picks the colour
+        under it); the selection stays. Whether one was there."""
+        i = self.actor_at(x, y)
+        if i is None:
+            return False
+        r = self.rows[i]
+        self.n = r.get("tile", self.n)
+        self.stamp_tag = r.get("tag", self.stamp_tag)
+        return True
+
     def selected(self):
         if self.sel is not None and 0 <= self.sel < len(self.rows):
             return self.rows[self.sel]
