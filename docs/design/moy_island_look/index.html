@@ -367,6 +367,7 @@
   <div class="toolbar" role="toolbar" aria-label="Scene controls">
     <button id="btnPlay" class="toggle-btn active-cool" title="Play or pause animation (Space)">⏸ Pause</button>
     <button id="btnPlayAll" class="toggle-btn" title="Play every shot in order, 01 to 16, then loop">▶ Play all</button>
+    <button id="btnSound" class="toggle-btn" title="Sound for Play all (M)">Sound: ON</button>
 
     <div class="ctrl-group" role="group" aria-label="Cold open shot">
       <span class="ctrl-label">Shot</span>
@@ -5138,9 +5139,415 @@
     btn.classList.toggle("active-cool", state.playing);
   });
 
-  // Play all: each shot runs for its length in the script, then the next one starts at its own 0.
-  // Shot 01 runs its whole 5.4 s loop so Zip's route plays out.
-  const SHOT_LEN = { shot01: 5.4, shot02: 3.5, shot03: 2.75, shot04: 2.5, shot05: 3.0, shot06: 3.5,
+  // Play all: each shot runs for its length in the script (46.75 s in all), then the next one
+  // starts at its own 0; the sound is the stand-in animatic's, on the same script clock.
+  const TOTAL_DURATION = 46.75;
+class AnimaticAudio {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.musicBus = null;
+    this.sfxBus = null;
+    this.noiseBuf = null;
+    this.muted = false;
+    this.unlocked = false;
+    this.activeNodes = new Set();
+    this.events = this.buildTimeline();
+    this.lastMapLoopIdx = -1;
+    this.needsStartTrigger = true;
+  }
+
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      this.ctx = new AC();
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -10;
+      comp.ratio.value = 6;
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.72;
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = 0.52;
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = 0.90;
+      this.musicBus.connect(this.master);
+      this.sfxBus.connect(this.master);
+      this.master.connect(comp);
+      comp.connect(this.ctx.destination);
+
+      // Shared 1.5 s white noise buffer
+      const sr = this.ctx.sampleRate;
+      const len = Math.floor(sr * 1.5);
+      this.noiseBuf = this.ctx.createBuffer(1, len, sr);
+      const ch = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === "suspended") {
+      this.ctx.resume();
+    }
+    this.unlocked = true;
+    return true;
+  }
+
+  setMuted(m) {
+    this.muted = m;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(m ? 0 : 0.72, this.ctx.currentTime, 0.015);
+    }
+    if (m) this.stopAll();
+  }
+
+  track(node) {
+    this.activeNodes.add(node);
+    node.onended = () => this.activeNodes.delete(node);
+  }
+
+  stopAll() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const n of Array.from(this.activeNodes)) {
+      try { n.stop(now + 0.01); } catch (_) {}
+    }
+    this.activeNodes.clear();
+  }
+
+  resetCursor() {
+    this.stopAll();
+    this.lastMapLoopIdx = -1;
+    this.needsStartTrigger = true;
+  }
+
+  midi(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+
+  tone(freq, dur, { type = "triangle", vol = 0.25, endFreq = null, bus = "music", attack = 0.008, delay = 0 } = {}) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(25, endFreq), now + dur);
+    }
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g);
+    g.connect(bus === "sfx" ? this.sfxBus : this.musicBus);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+    this.track(osc);
+  }
+
+  noise(dur, { vol = 0.22, filterFreq = 1200, endFreq = null, q = 1.2, filterType = "bandpass", attack = 0.01, delay = 0 } = {}) {
+    if (!this.ctx || this.muted || !this.noiseBuf) return;
+    const now = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = filterType;
+    flt.frequency.setValueAtTime(filterFreq, now);
+    flt.Q.value = q;
+    if (endFreq !== null) {
+      flt.frequency.exponentialRampToValueAtTime(Math.max(60, endFreq), now + dur);
+    }
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.sfxBus);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+    this.track(src);
+  }
+
+  buildTimeline() {
+    const ev = [];
+    const add = (t, fn) => ev.push({ t, fn });
+
+    // --- SHOT 01 (0.0..3.5 s): M1 Sunrise Theme + Surf + Birds + Zip Island Route (Maze -> Valley -> Bridge -> Terrace) ---
+    const m1Notes = [
+      [0.02, 72, 0.30], [0.32, 76, 0.28], [0.64, 79, 0.32], [1.10, 81, 0.26],
+      [1.75, 79, 0.24], [3.08, 76, 0.28], [3.28, 79, 0.28],
+    ];
+    for (const [t, n, d] of m1Notes) {
+      add(t, () => this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 }));
+    }
+    add(0.05, () => this.noise(1.1, { vol: 0.07, filterFreq: 420, filterType: "lowpass", attack: 0.25 })); // soft surf
+    add(0.45, () => { this.tone(1800, 0.07, { type: "sine", endFreq: 2500, vol: 0.12, bus: "sfx" }); this.tone(2200, 0.06, { type: "sine", endFreq: 2800, vol: 0.10, bus: "sfx", delay: 0.09 }); });
+    add(0.78, () => { // Distant playful zip through Maze Meadow
+      this.noise(0.40, { vol: 0.14, filterFreq: 800, endFreq: 1800, q: 2.0 });
+      this.tone(380, 0.36, { type: "sawtooth", endFreq: 240, vol: 0.08, bus: "sfx" });
+    });
+    add(1.55, () => { // Mid-distance rising doppler ZOOOM through Brick Valley
+      this.noise(0.45, { vol: 0.20, filterFreq: 700, endFreq: 2200, q: 2.0 });
+      this.tone(460, 0.40, { type: "sawtooth", endFreq: 280, vol: 0.11, bus: "sfx" });
+    });
+    add(1.95, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.14, bus: "sfx" })); // curious bird chirp overhead
+    add(2.28, () => { // Brisk rising ZOOOOM crossing the Brick Valley bridge
+      this.noise(0.38, { vol: 0.28, filterFreq: 950, endFreq: 3200, q: 2.2 });
+      this.tone(580, 0.34, { type: "sawtooth", endFreq: 310, vol: 0.15, bus: "sfx" });
+    });
+    add(2.85, () => { // Snappy terrace braking SKRRRT! beside Moy
+      this.noise(0.24, { vol: 0.26, filterFreq: 2200, endFreq: 1100, q: 3.2 });
+      this.tone(860, 0.20, { type: "sawtooth", endFreq: 380, vol: 0.11, bus: "sfx" });
+    });
+
+    // --- SHOT 02 (3.50..7.00 s): M1 Pluck + Moy Side Polish + Walk to Middle Stool + Hop + Polite A Tap + Boot Sag ---
+    const m1b = [[3.52, 72], [3.82, 76], [4.14, 79], [4.50, 84], [5.20, 79], [5.55, 81]];
+    for (const [t, n] of m1b) add(t, () => this.tone(this.midi(n), 0.22, { type: "triangle", vol: 0.20 }));
+    add(3.80, () => this.tone(1100, 0.09, { type: "sine", endFreq: 1650, vol: 0.16, bus: "sfx" })); // squeak 1
+    add(4.25, () => this.tone(1200, 0.09, { type: "sine", endFreq: 1800, vol: 0.16, bus: "sfx" })); // squeak 2
+    add(4.62, () => { this.tone(1568, 0.18, { type: "sine", vol: 0.20, bus: "sfx" }); this.tone(2093, 0.24, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.05 }); }); // sparkle ding
+    add(5.08, () => this.tone(290, 0.04, { type: "triangle", endFreq: 170, vol: 0.11, bus: "sfx" })); // walk step 1
+    add(5.28, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.11, bus: "sfx" })); // walk step 2
+    add(5.48, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.11, bus: "sfx" })); // walk step 3
+    add(5.90, () => this.tone(265, 0.06, { type: "square", endFreq: 135, vol: 0.18, bus: "sfx" })); // single wooden stool clack
+    add(6.15, () => { this.tone(920, 0.04, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.18, filterFreq: 2600 }); }); // crisp A click
+    add(6.30, () => { // hopeful ba-ding sagging into sluggish low hum!
+      this.tone(523, 0.12, { type: "triangle", vol: 0.24, bus: "sfx" });
+      this.tone(659, 0.55, { type: "triangle", endFreq: 145, vol: 0.24, bus: "sfx", delay: 0.11 });
+    });
+
+    // --- SHOT 03 (7.00..9.75 s): M2 Slow Load + 0.7 s DEAD PAUSE (7.75..8.45 s) + Pixel Cough ---
+    add(7.05, () => this.tone(220, 0.08, { type: "triangle", vol: 0.20 }));
+    add(7.22, () => this.noise(0.09, { vol: 0.14, filterFreq: 380, filterType: "lowpass" })); // drive chug 1
+    add(7.42, () => this.tone(247, 0.08, { type: "triangle", vol: 0.20 }));
+    add(7.58, () => this.noise(0.09, { vol: 0.14, filterFreq: 340, filterType: "lowpass" })); // drive chug 2
+    // 7.75..8.45 s: INTENTIONAL 0.70 s DEAD SILENCE HOLD!
+    add(8.58, () => { // dry glitch cough (khh-bep!)
+      this.noise(0.08, { vol: 0.22, filterFreq: 1600, q: 2.5 });
+      this.tone(420, 0.07, { type: "square", endFreq: 190, vol: 0.22, bus: "sfx", delay: 0.06 });
+    });
+    add(9.15, () => this.tone(580, 0.12, { type: "sine", endFreq: 240, vol: 0.22, bus: "sfx" })); // tiny bloop drop
+
+    // --- SHOT 04 (9.75..12.25 s): Zip Skids In + Accelerating Sneaker Taps & M2 Rimshot ---
+    add(9.80, () => this.tone(262, 0.09, { type: "triangle", vol: 0.18 }));
+    add(9.97, () => { // rubber SKRRRT!
+      this.noise(0.32, { vol: 0.28, filterFreq: 2200, endFreq: 1100, q: 3.5 });
+      this.tone(920, 0.28, { type: "sawtooth", endFreq: 360, vol: 0.12, bus: "sfx" });
+    });
+    add(10.30, () => this.tone(520, 0.12, { type: "sine", endFreq: 860, vol: 0.18, bus: "sfx" })); // curious Zip chirp ("Ooh?")
+    // Accelerating sneaker taps + nervous M2 rimshot (2 -> 4 -> 6 Hz)
+    const taps = [10.75, 11.20, 11.43, 11.59, 11.73, 11.87, 12.01, 12.15];
+    taps.forEach((tt, i) => add(tt, () => {
+      this.noise(0.03, { vol: 0.18, filterFreq: 2800 + i * 160, q: 2.5 });
+      this.tone(330 + i * 28, 0.05, { type: "triangle", vol: 0.18 });
+    }));
+
+    // --- SHOT 05 (12.25..15.25 s): 3-Stage A-Button Mashing + M3 Overload Build -> HARD CUT AT 15.25 s ---
+    // Stage 1: 2 deliberate taps
+    add(12.30, () => { this.tone(760, 0.05, { type: "square", endFreq: 360, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.20, filterFreq: 2400 }); });
+    add(12.65, () => { this.tone(790, 0.05, { type: "square", endFreq: 380, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.20, filterFreq: 2500 }); });
+    // Stage 2: 4 brisk hits + wet brass BURP!
+    [12.90, 13.08, 13.26, 13.44].forEach((tt, i) => add(tt, () => {
+      this.tone(820 + i * 45, 0.045, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" });
+    }));
+    add(13.30, () => { // wet metallic BURP!
+      this.tone(160, 0.26, { type: "sawtooth", endFreq: 88, vol: 0.30, bus: "sfx" });
+      this.noise(0.22, { vol: 0.20, filterFreq: 680, endFreq: 320, q: 4.0 });
+    });
+    // Stage 3: 12 Hz TAKATAKA + rising chromatic M3 + rising steam kettle whistle (cuts HARD at 15.25 s!)
+    add(13.65, () => this.tone(680, 1.56, { type: "sine", endFreq: 2150, vol: 0.18, bus: "sfx", attack: 0.08 })); // rising kettle whistle
+    for (let k = 0; k < 18; k++) {
+      const tt = 13.65 + k * 0.085;
+      if (tt < 15.21) {
+        add(tt, () => {
+          this.tone(this.midi(60 + k), 0.07, { type: "square", vol: 0.20 }); // M3 chromatic climb
+          this.noise(0.025, { vol: 0.22, filterFreq: 2600 + k * 80 }); // rapid clack
+        });
+      }
+    }
+
+    // --- SHOT 06 (15.25..18.75 s): 1.25 s BEAT (freeze + pffft/bolt + relief + dry A click 16.42 s!) -> STAGGERED BURST ---
+    add(15.25, () => this.stopAll()); // HARD CUTOFF — MUSIC TACET!
+    add(15.75, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 })); // tiny mouse-sized pffft!
+    add(15.91, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
+    add(16.05, () => this.noise(0.20, { vol: 0.06, filterFreq: 720, endFreq: 340, filterType: "lowpass" })); // quiet relief exhale
+    add(16.42, () => { // One tiny dry CLICK as Zip's finger lands on A -> 1-frame bulge -> burst!
+      this.tone(940, 0.035, { type: "square", endFreq: 440, vol: 0.24, bus: "sfx" });
+      this.noise(0.025, { vol: 0.16, filterFreq: 2800 });
+    });
+    add(16.50, () => { // KA-BOING-PFFWOOOSH!
+      this.tone(140, 0.42, { type: "sawtooth", endFreq: 480, vol: 0.30, bus: "sfx" });
+      this.noise(0.45, { vol: 0.34, filterFreq: 950, endFreq: 280, filterType: "lowpass" });
+    });
+    // 5 pitched champagne-cork pops L->R in canonical R-B-Y-G-K order (C5, D5, E5, G5, A5 — echoed in 07, 14 & 16!)
+    const gemMidi = [72, 74, 76, 79, 81];
+    [16.67, 16.77, 16.87, 16.97, 17.07].forEach((tt, i) => add(tt, () => {
+      this.tone(this.midi(gemMidi[i]) * 0.5, 0.09, { type: "sine", endFreq: this.midi(gemMidi[i]), vol: 0.30, bus: "sfx" });
+      this.noise(0.03, { vol: 0.20, filterFreq: 1800 + i * 250 });
+    }));
+    add(17.70, () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" })); // soft grass thud (Moy's staggered tumble)
+    add(18.13, () => this.tone(680, 0.12, { type: "triangle", endFreq: 1220, vol: 0.24, bus: "sfx" })); // Zip panicked Eep!
+    add(18.20, () => { this.noise(0.32, { vol: 0.28, filterFreq: 800, endFreq: 3200 }); this.tone(520, 0.28, { type: "sawtooth", endFreq: 210, vol: 0.15, bus: "sfx" }); });
+
+    // --- SHOT 07 (18.75..19.75 s): M4 Five Fanned Bay Trails (canonical R-B-Y-G-K stagger) ---
+    [18.77, 18.85, 18.93, 19.01, 19.09].forEach((tt, i) => add(tt, () => {
+      const base = this.midi(gemMidi[i]);
+      this.tone(base, 0.55, { type: "sine", endFreq: base * 1.45, vol: 0.15, bus: "sfx" });
+      this.noise(0.28, { vol: 0.07, filterFreq: 1400 + i * 260, endFreq: 900 });
+    }));
+
+    // --- SHOT 08 (19.75..22.75 s): Brick Valley — Overshoot -> Empty Quiet Beat (20.00..20.25) -> Skid-Back -> Hit 20.75 -> 1.67 s Guilty Stare ---
+    add(19.77, () => { // overshoot ZOOOM off right
+      this.noise(0.20, { vol: 0.22, filterFreq: 1000, endFreq: 2800, q: 2.0 });
+      this.tone(560, 0.18, { type: "sawtooth", endFreq: 280, vol: 0.12, bus: "sfx" });
+    });
+    // 20.00..20.25 s: intentional quiet empty road beat ("where's Zip?")
+    add(20.26, () => this.noise(0.23, { vol: 0.24, filterFreq: 2200, endFreq: 900, q: 3.2 })); // return braking skid
+    add(20.43, () => this.tone(1280, 0.31, { type: "sine", endFreq: 380, vol: 0.14, bus: "sfx" })); // incoming red gem whistle
+    add(20.75, () => { // Impact + rubber spaghetti BOIOIOING!
+      this.tone(170, 0.12, { type: "triangle", endFreq: 420, vol: 0.30, bus: "sfx" });
+      this.tone(420, 0.14, { type: "triangle", endFreq: 220, vol: 0.25, bus: "sfx", delay: 0.11 });
+      this.tone(220, 0.20, { type: "triangle", endFreq: 360, vol: 0.22, bus: "sfx", delay: 0.24 });
+    });
+    for (let k = 0; k < 7; k++) add(20.90 + k * 0.16, () => this.noise(0.035, { vol: 0.12, filterFreq: 3200 })); // light M5 snare flutter
+    add(21.70, () => this.tone(720, 0.20, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" })); // guilty squeak
+
+    // --- SHOT 09 (22.75..25.25 s): Chord Cove — 0.5 s Intact High Tide -> Tide Pulls Out, Reverses Notes/Fish & Chill Nods ---
+    add(22.77, () => this.tone(130, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 1
+    add(22.78, () => this.noise(0.42, { vol: 0.08, filterFreq: 900, endFreq: 480 })); // inward surf
+    add(23.00, () => this.tone(165, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 2
+    add(22.97, () => this.tone(1200, 0.27, { type: "sine", endFreq: 360, vol: 0.14, bus: "sfx" })); // incoming blue gem whistle
+    add(23.25, () => { // Splash + vinyl scratch -> reverse!
+      this.noise(0.14, { vol: 0.28, filterFreq: 2500, endFreq: 850, q: 4.0 });
+      this.tone(440, 0.12, { type: "sawtooth", endFreq: 170, vol: 0.20, bus: "sfx" });
+    });
+    add(23.43, () => this.noise(0.68, { vol: 0.13, filterFreq: 550, endFreq: 1550, attack: 0.38 })); // receding tide slosh!
+    add(23.47, () => this.tone(110, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 1
+    add(24.23, () => this.tone(165, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 2
+    add(24.37, () => this.tone(320, 0.12, { type: "sine", endFreq: 700, vol: 0.18, bus: "sfx" })); // reversed fish bloop
+
+    // --- SHOT 10 (25.25..28.75 s): Paint Peak — Puddle Plop + Swirling Glug-Drain, Doodle Glare At Gem & Lens Splat ---
+    add(25.29, () => { this.tone(587, 0.14, { type: "triangle", vol: 0.20 }); this.tone(740, 0.16, { type: "triangle", vol: 0.20, delay: 0.14 }); }); // cheerful colour pluck
+    add(25.61, () => this.tone(1340, 0.28, { type: "sine", endFreq: 420, vol: 0.14, bus: "sfx" })); // incoming yellow gem whistle
+    add(25.90, () => { // Wet paint-puddle PLOP + swirling plughole glug-glug-slurp!
+      this.tone(340, 0.10, { type: "sine", endFreq: 140, vol: 0.28, bus: "sfx" });
+      this.tone(520, 0.66, { type: "triangle", endFreq: 110, vol: 0.26, bus: "sfx", delay: 0.06 });
+      this.tone(380, 0.12, { type: "sine", endFreq: 220, vol: 0.20, bus: "sfx", delay: 0.26 });
+      this.tone(290, 0.14, { type: "sine", endFreq: 150, vol: 0.20, bus: "sfx", delay: 0.44 });
+      this.noise(0.64, { vol: 0.18, filterFreq: 820, endFreq: 210, delay: 0.06 });
+    });
+    for (let k = 0; k < 5; k++) add(26.70 + k * 0.11, () => this.tone(this.midi(k % 2 === 0 ? 74 : 77), 0.09, { type: "sawtooth", vol: 0.14 })); // M5 oboe trill
+    add(27.10, () => this.tone(540, 0.18, { type: "sine", endFreq: 1100, vol: 0.24, bus: "sfx" })); // scandalised gasp
+    add(27.73, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // angry brush SWISH
+    add(27.90, () => { this.noise(0.14, { vol: 0.30, filterFreq: 520, filterType: "lowpass" }); this.tone(190, 0.12, { type: "triangle", endFreq: 75, vol: 0.26, bus: "sfx" }); }); // wet SPLAT
+    add(28.30, () => this.tone(1320, 0.34, { type: "sine", endFreq: 580, vol: 0.18, bus: "sfx" })); // rubbery squeeeak wipe
+
+    // --- SHOT 11 (28.75..32.00 s): Foley Theatre — Blackout Into TOTAL SILENCE Through Boom's Bellow; Lone Cloud PLOP! ---
+    add(28.77, () => { // lively theatre chime
+      this.tone(this.midi(72), 0.16, { type: "triangle", vol: 0.22 });
+      this.tone(this.midi(76), 0.16, { type: "triangle", vol: 0.22, delay: 0.15 });
+      this.tone(this.midi(79), 0.22, { type: "triangle", vol: 0.22, delay: 0.30 });
+    });
+    add(29.11, () => this.tone(1140, 0.28, { type: "sine", endFreq: 340, vol: 0.14, bus: "sfx" })); // incoming green gem whistle
+    add(29.40, () => this.tone(480, 0.26, { type: "sawtooth", endFreq: 55, vol: 0.28, bus: "sfx" })); // power-down bwooop!
+    add(29.70, () => this.stopAll()); // 1.70 s TOTAL SILENCE — Boom puffs, bellows, shakes frame & drops cloud with ZERO audio!
+    add(31.40, () => this.tone(180, 0.14, { type: "sine", endFreq: 72, vol: 0.26, bus: "sfx" })); // lone soft pillowy PLOP!
+
+    // --- SHOT 12 (32.00..36.00 s): 1.0 s Straight Path -> Zigzag -> Extended Grim Bad-Guy Hold (+1.0 s) -> Right Bunny Squeak ---
+    add(32.00, () => this.stopAll()); // quiet handoff from Boom's lone plop!
+    [32.13, 32.43, 32.70].forEach(tt => add(tt, () => this.tone(320, 0.03, { type: "triangle", vol: 0.06, bus: "sfx" }))); // quiet straight patrol ticks
+    add(32.70, () => this.tone(920, 0.27, { type: "sine", endFreq: 340, vol: 0.10, bus: "sfx" })); // soft obsidian whistle
+    add(33.00, () => { // dry stone tink + sliding-tile puzzle clack-clack!
+      this.tone(1420, 0.06, { type: "sine", vol: 0.16, bus: "sfx" });
+      this.tone(420, 0.06, { type: "square", vol: 0.20, bus: "sfx", delay: 0.04 });
+      this.tone(360, 0.06, { type: "square", vol: 0.20, bus: "sfx", delay: 0.22 });
+    });
+    add(33.38, () => this.tone(98, 0.68, { type: "sawtooth", vol: 0.14 })); // M5: Grim low bassoon entrance (G2)
+    add(33.43, () => this.tone(360, 0.42, { type: "triangle", endFreq: 390, vol: 0.06, bus: "sfx" })); // soft spinning bot whirr
+    add(34.10, () => this.tone(92.5, 0.85, { type: "sawtooth", vol: 0.15 })); // ominous semitone drop (F#2) on narrowed bad-guy glare!
+    add(34.72, () => this.tone(148, 0.20, { type: "triangle", endFreq: 115, vol: 0.22, bus: "sfx" })); // dry lingering "hmmph" on smirk
+    add(35.52, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak after Grim turns!
+
+    // --- SHOT 13 (36.00..39.00 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Endless Blueprint (5-Gem Plan) -> 0.40 s Freeze ---
+    const cogNotes = [[36.75, 48], [37.01, 55], [37.27, 52], [37.53, 55], [37.79, 48], [38.05, 55], [38.31, 52]];
+    for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }));
+    add(37.35, () => this.noise(1.24, { vol: 0.18, filterFreq: 1800, endFreq: 1350, attack: 0.02 })); // endless paper FWIP-rrrrroll!
+    add(38.60, () => {
+      this.stopAll(); // abrupt march stop on 0.40 s freeze!
+      this.noise(0.65, { vol: 0.11, filterFreq: 1350, endFreq: 1050, attack: 0.01 }); // paper rolls under cut into Shot 14!
+    });
+
+    // --- SHOT 14 (39.00..40.50 s): Five Hollow Wrench Tinks L->R (2-fr Colour Ghosts) + Wrench Drop & "Can't" Shrug ---
+    [39.06, 39.21, 39.36, 39.51, 39.66].forEach((tt, i) => add(tt, () => {
+      const f = this.midi(gemMidi[i]);
+      this.tone(f, 0.13, { type: "sine", vol: 0.24, bus: "sfx" });
+      this.tone(f * 2.0, 0.07, { type: "triangle", vol: 0.12, bus: "sfx" });
+    }));
+    add(39.94, () => { // gentle wrench drop + deflated slide!
+      this.tone(360, 0.08, { type: "triangle", endFreq: 180, vol: 0.18, bus: "sfx" });
+      this.tone(240, 0.50, { type: "sawtooth", endFreq: 98, vol: 0.16 });
+    });
+    add(40.10, () => this.tone(250, 0.30, { type: "triangle", endFreq: 175, vol: 0.16, bus: "sfx" })); // resigned "can't" Cog sigh
+
+    // --- SHOT 15 (40.50..44.50 s): Brief Crown Look + Cog Exit -> Full-Size Cloth Shake -> Sole Eye Hold -> Moy-Face Bubble ---
+    add(41.15, () => this.noise(0.14, { vol: 0.18, filterFreq: 900, filterType: "lowpass" })); // cloth fwoof!
+    const heroNotes = [
+      [41.55, 67, 0.36], [41.95, 69, 0.34], [42.32, 72, 0.44],
+      [42.82, 74, 0.36], [43.25, 76, 0.48], [43.80, 79, 0.55],
+    ];
+    for (const [t, n, d] of heroNotes) {
+      add(t, () => {
+        this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 });
+        this.tone(this.midi(n + 12), d * 0.7, { type: "sine", vol: 0.10 });
+      });
+    }
+    add(42.00, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
+    add(42.65, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
+    add(43.45, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // light step 1
+    add(43.78, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.14, bus: "sfx" })); // light step 2
+    add(44.10, () => this.tone(350, 0.04, { type: "triangle", endFreq: 200, vol: 0.14, bus: "sfx" })); // light step 3
+
+    // --- SHOT 16 (44.50..46.75 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
+    [45.00, 45.17, 45.34, 45.51, 45.68].forEach((tt, i) => add(tt, () => {
+      this.tone(this.midi(gemMidi[i]), 0.22, { type: "sine", vol: 0.22, bus: "sfx" });
+    }));
+    add(45.95, () => { // inviting Maze Meadow chime!
+      this.tone(this.midi(72), 0.55, { type: "triangle", vol: 0.22 });
+      this.tone(this.midi(76), 0.55, { type: "sine", vol: 0.18, delay: 0.08 });
+      this.tone(this.midi(79), 0.70, { type: "sine", vol: 0.18, delay: 0.16 });
+    });
+
+    ev.sort((a, b) => a.t - b.t);
+    return ev;
+  }
+
+  playSkipConfirm() {
+    if (!this.ctx || this.muted) return;
+    this.tone(660, 0.07, { type: "triangle", vol: 0.22, bus: "sfx" });
+    this.tone(990, 0.12, { type: "triangle", vol: 0.22, bus: "sfx", delay: 0.06 });
+  }
+
+  step(prevT, currT) {
+    if (!this.unlocked || this.muted) return;
+    const lo = this.needsStartTrigger ? prevT - 0.0001 : prevT;
+    this.needsStartTrigger = false;
+    for (let i = 0; i < this.events.length; i++) {
+      const e = this.events[i];
+      if (e.t >= lo && e.t < currT) e.fn();
+    }
+    // Gentle looping hub-map bell motif when holding live after 46.75 s
+    if (currT >= TOTAL_DURATION) {
+      const loopIdx = Math.floor((currT - TOTAL_DURATION) / 2.0);
+      if (loopIdx !== this.lastMapLoopIdx) {
+        this.lastMapLoopIdx = loopIdx;
+        const notes = [72, 76, 79, 81, 79, 76];
+        notes.forEach((n, idx) => {
+          this.tone(this.midi(n), 0.30, { type: "triangle", vol: 0.14, delay: idx * 0.28 });
+        });
+      }
+    } else {
+      this.lastMapLoopIdx = -1;
+    }
+  }
+}
+  const audio = new AnimaticAudio();
+  const SHOT_LEN = { shot01: 3.5, shot02: 3.5, shot03: 2.75, shot04: 2.5, shot05: 3.0, shot06: 3.5,
     shot07: 1.0, shot08: 3.0, shot09: 2.5, shot10: 3.5, shot11: 3.25, shot12: 4.0, shot13: 3.0,
     shot14: 1.5, shot15: 4.0, shot16: 2.75 };
   const SHOT_ORDER = Object.keys(SHOT_LEN);
@@ -5156,22 +5563,47 @@
     btn.classList.toggle("active-cool", on);
   }
   document.getElementById("btnPlayAll").addEventListener("click", () => {
-    if (state.playAll) { setPlayAll(false); return; }
+    if (state.playAll) { setPlayAll(false); audio.stopAll(); return; }
+    audio.unlock();
+    audio.stopAll(); audio.resetCursor(); globalT = 0;
     setPlayAll(true);
     showShot(SHOT_ORDER[0]);
     if (!state.playing) document.getElementById("btnPlay").click();
   });
+  const SHOT_START = {};
+  { let acc = 0; for (const id of SHOT_ORDER) { SHOT_START[id] = acc; acc += SHOT_LEN[id]; } }
+  const MAP_HOLD = 4.0;   // the hub map holds live (its bell motif) before the loop starts again
+  let globalT = 0;
+  document.getElementById("btnSound").addEventListener("click", () => {
+    audio.unlock();
+    audio.setMuted(!audio.muted);
+    document.getElementById("btnSound").textContent = audio.muted ? "Sound: OFF" : "Sound: ON";
+  });
+  window.addEventListener("keydown", (ev) => {
+    if (ev.code === "KeyM") document.getElementById("btnSound").click();
+  });
   state.advancePlayAll = () => {
     if (!state.playAll) return;
     const len = SHOT_LEN[state.shot];
-    if (len && state.time >= len) {
+    const last = state.shot === SHOT_ORDER[SHOT_ORDER.length - 1];
+    if (len && !last && state.time >= len) {
       const i = SHOT_ORDER.indexOf(state.shot);
-      showShot(SHOT_ORDER[(i + 1) % SHOT_ORDER.length]);
+      const over = state.time - len;
+      showShot(SHOT_ORDER[i + 1]);
+      state.time = over;
+    } else if (last && state.time >= len + MAP_HOLD) {
+      audio.stopAll(); audio.resetCursor(); globalT = 0;
+      showShot(SHOT_ORDER[0]);
+      return;
     }
+    const g = SHOT_START[state.shot] + state.time;
+    audio.step(globalT, g);
+    globalT = g;
   };
 
   document.querySelectorAll("[data-shot]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (state.playAll) audio.stopAll();
       setPlayAll(false);
       state.shot = btn.dataset.shot;
       state.time = 0;
