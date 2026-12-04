@@ -3185,37 +3185,40 @@
       drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 0);
     }
 
-    // 4) Canonical Terrace Zip (zip_sheet & terrace_zip_expr — ZERO arms/nubs!) grounded on grass verge with contact shadow!
-    const zipY = 200;
-    const drawZipShadow = (cx) => {
-      fbRectFill(fb, vpW, vpH, Math.round(cx) - 9 - ox, zipY - 1 - oy, 18, 3, 58);
+    // 4) Canonical Terrace Zip (zip_sheet & terrace_zip_expr, no arms): it overshoots along the brick road itself
+    //    (feet at y=176 on the road, x=82..370, y=155..181), then skids back R->L along the road and slides
+    //    down onto the grass shoulder (y=200) where it watches the road break.
+    const zipY = 200, roadZipY = 176;
+    const drawZipShadow = (cx, fy = zipY) => {
+      fbRectFill(fb, vpW, vpH, Math.round(cx) - 9 - ox, fy - 1 - oy, 18, 3, 58);
     };
     if (lt < 0.25) {
-      // 21.75..22.00 s: Zip rockets L->R overshooting off right edge!
+      // 21.75..22.00 s: Zip rockets L->R along the road, overshooting off the right edge
       const u = lt / 0.25;
       const zx = Math.round(120 + (398 - 120) * u);
-      drawZipShadow(zx);
+      drawZipShadow(zx, roadZipY);
       if (zipRunS) {
         const rf = (Math.floor(lt * 20) & 1) ? 3 : 2;
-        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, rf * 32, 0, 32, 32, zx - 16 - ox, zipY - 26 - oy, rampsFocus, lit, true, zipExempt);
+        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, rf * 32, 0, 32, 32, zx - 16 - ox, roadZipY - 26 - oy, rampsFocus, lit, true, zipExempt);
       }
       if (props && u < 0.85) {
-        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, Math.round(160 + u * 80) - ox, 188 - oy);
+        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, Math.round(160 + u * 80) - ox, roadZipY - 12 - oy);
       }
     } else if (lt < 0.50) {
       // 22.00..22.25 s: Intentionally EMPTY, STILL intact brick road ("where's Zip?")!
     } else if (lt < 0.75) {
-      // 22.25..22.50 s: Zip skids back in R->L onto grass verge in billowing sneaker smoke!
+      // 22.25..22.50 s: Zip skids back in R->L along the road and slides down onto the grass shoulder in smoke
       const u = (lt - 0.50) / 0.25;
       const ease = 1 - (1 - u) * (1 - u);
       const zx = Math.round(376 + (278 - 376) * ease);
-      drawZipShadow(zx);
+      const zy = Math.round(roadZipY + (zipY - roadZipY) * Math.max(0, (ease - 0.35) / 0.65));
+      drawZipShadow(zx, zy);
       if (zipRunS) {
-        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, 4 * 32, 0, 32, 32, zx - 16 - ox, zipY - 26 - oy, rampsFocus, lit, false, zipExempt);
+        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, 4 * 32, 0, 32, 32, zx - 16 - ox, zy - 26 - oy, rampsFocus, lit, false, zipExempt);
       }
       if (props) {
-        blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 12 - ox, 188 - oy);
-        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx + 26 - ox, 184 - oy);
+        blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 12 - ox, zy - 12 - oy);
+        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx + 26 - ox, zy - 16 - oy);
       }
     } else if (lt < hitT) {
       drawZipShadow(278);
@@ -3267,7 +3270,7 @@
     const hash1 = (v) => { const s = Math.sin(v * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
     const hitT = 0.50;
-    const hitX = 304, hitY = 192;
+    const hitX = 304, hitY = 176; // in open water, well above the high-tide shoreline (y~199 at x=304)
     const amp = (lt >= hitT && lt < hitT + 0.17) ? 2 : 0;
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
@@ -3499,24 +3502,43 @@
       }
     }
 
-    // 4) Incoming blue diamond gem (0.22..0.50 s) -> splashes bottom-right -> gleams on rippled bared sand!
+    // 4) Incoming blue diamond gem (0.22..0.50 s) splashes down into the open water: a white spout, a crown
+    //    of droplets and two spreading ripple rings; it rocks in the shallows until the tide pulls out from
+    //    under it and leaves it gleaming on the bared sand.
     const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 1, lt, 0.22, hitT, 56, 20, hitX, hitY);
     if (landed) {
-      if (lt < hitT + 0.30) {
-        const su = (lt - hitT) / 0.30;
-        const drops = [
-          [hitX - 12 - su * 14, hitY - 6 - su * 16, 27],
-          [hitX + 8 + su * 12,  hitY - 8 - su * 14, 7],
-          [hitX - 2,            hitY - 10 - su * 20, 12],
-        ];
-        for (const [dx, dy, col] of drops) {
-          fbRect(fb, vpW, vpH, Math.round(dx) - ox, Math.round(dy) - oy, 5, 5, 1);
-          fbRectFill(fb, vpW, vpH, Math.round(dx) + 1 - ox, Math.round(dy) + 1 - oy, 3, 3, col);
+      const gx = hitX - ox, gy = hitY - oy;
+      const age = lt - hitT;
+      if (age < 0.45) {
+        for (let r = 0; r < 2; r++) {
+          const ra = age - r * 0.10;
+          if (ra < 0) continue;
+          const rx = Math.round(6 + ra * 60), ry = Math.max(2, Math.round(rx * 0.30));
+          for (let k = 0; k < 40; k++) {
+            const a = k * Math.PI * 2 / 40;
+            fbRectFill(fb, vpW, vpH, Math.round(gx + Math.cos(a) * rx), Math.round(gy + 3 + Math.sin(a) * ry), 1, 1, ra < 0.2 ? 7 : 27);
+          }
         }
       }
-      const gx = hitX - ox, gy = 194 - oy;
-      if ((Math.floor(t * 6) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 8, 27);
-      drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 1);
+      if (age < 0.32) {
+        const su = age / 0.32;
+        const spoutH = Math.round(Math.sin(su * Math.PI) * 18);
+        if (spoutH > 1) {
+          fbRectFill(fb, vpW, vpH, gx - 3, gy - spoutH, 7, spoutH, 0);
+          fbRectFill(fb, vpW, vpH, gx - 2, gy - spoutH + 1, 5, spoutH - 1, 27);
+          fbRectFill(fb, vpW, vpH, gx - 1, gy - spoutH + 1, 2, spoutH - 2, 7);
+        }
+        for (let d = 0; d < 6; d++) {
+          const dir = (d - 2.5) / 2.5;
+          const dxp = Math.round(gx + dir * (6 + su * 16));
+          const dyp = Math.round(gy - 4 - Math.sin(Math.min(1, su * 1.6) * Math.PI) * (12 + (d & 1) * 5) + su * su * 10);
+          fbRectFill(fb, vpW, vpH, dxp - 1, dyp - 1, 4, 4, 0);
+          fbRectFill(fb, vpW, vpH, dxp, dyp, 2, 2, (d & 1) ? 7 : 27);
+        }
+      }
+      const bob = tideOut < 0.5 ? Math.round(Math.sin(lt * 9) * 1) : 0;
+      if ((Math.floor(t * 6) & 1) === 0 && age > 0.3) fbCircle(fb, vpW, vpH, gx, gy + bob, 8, 27);
+      drawDiamondGem(fb, vpW, vpH, gx, gy + bob, 6, 1);
     }
 
     // 5) Terrace-scale Chill (~24 px tall) LOUNGING tilted back on the warm sandstone rock top (NO arms!)
@@ -3529,7 +3551,10 @@
       const chillExempt = new Set([0, 1, 7, 12, 21, 27]);
       // Contact shadow under Chill's lounging rump on sandstone ledge (right foot dangling off rock edge!)
       fbRectFill(fb, vpW, vpH, 118 - ox, 152 - oy, 22, 3, 28);
-      blitLitSprite(fb, vpW, vpH, sheet, sheetL, cSlot * 36, 0, 36, 32, 134 - 18 - ox, 154 - 26 - oy, rampsFocus, lit, false, chillExempt);
+      // The one cool nod reads as a whole-body dip forward and back (down 3 px, forward 2 px) with the lens glint
+      const nu = isNod ? Math.sin((lt - 1.50) / 0.40 * Math.PI) : 0;
+      const nodDX = Math.round(nu * 2), nodDY = Math.round(nu * 3);
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, cSlot * 36, 0, 36, 32, 134 - 18 + nodDX - ox, 154 - 26 + nodDY - oy, rampsFocus, lit, false, chillExempt);
     }
   }
 
@@ -3737,19 +3762,28 @@
         if (slide > 1) {
           fbRectFill(fb, vpW, vpH, sxp - 15, 32, 30, Math.round(slide), 49);
         }
-        const lobes = [
-          [0, 0, 19], [-16, -5, 9], [14, 10, 11], [-5, 16, 8], [13, -11, 7],
-          [-28, -17, 3], [27, -14, 4], [27, 21, 3], [-19, 26, 4], [4, 27, 3],
-        ];
-        for (const [dx, dy, r] of lobes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r + 2, 0);
-        fbRectFill(fb, vpW, vpH, sxp - 9, syp + 16, 7, 13, 0);
-        fbRectFill(fb, vpW, vpH, sxp + 8, syp + 14, 6, 15, 0);
-        for (const [dx, dy, r] of lobes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r, 50);
-        fbRectFill(fb, vpW, vpH, sxp - 7, syp + 16, 3, 11, 50);
-        fbRectFill(fb, vpW, vpH, sxp + 10, syp + 14, 2, 13, 50);
-        fbCircleFill(fb, vpW, vpH, sxp - 4, syp - 5, 10, 49);
-        fbCircleFill(fb, vpW, vpH, sxp - 7, syp - 8, 4, 6);
-        fbRectFill(fb, vpW, vpH, sxp - 9, syp - 10, 3, 2, 7);
+        // A paint splat, not a puff: a flat irregular blob with spiky arms flung out from the hit, loose
+        // droplets past their tips and two drips running down the lens; a 1 px dark edge and one flat sheen
+        // streak, no round highlight
+        const shapes = [];
+        for (const [dx, dy, r] of [[0, 0, 12], [-7, -3, 8], [7, 4, 9], [-3, 8, 7], [6, -7, 6]]) shapes.push([dx, dy, r]);
+        const arms = [[-2.9, 24], [-2.2, 18], [-1.4, 26], [-0.7, 17], [0.1, 23], [0.8, 19], [1.6, 25], [2.3, 16], [3.0, 21]];
+        for (const [ang, len] of arms) {
+          for (let k = 8; k <= len; k += 2) {
+            const r = Math.max(1, Math.round(3 * (1 - (k - 8) / (len - 6))));
+            shapes.push([Math.round(Math.cos(ang) * k), Math.round(Math.sin(ang) * k), r]);
+          }
+          shapes.push([Math.round(Math.cos(ang) * (len + 6)), Math.round(Math.sin(ang) * (len + 6)), 2]);
+        }
+        const dripLen = Math.min(18, Math.round((lt - 2.65) * 45));
+        for (const [dx0, w] of [[-6, 3], [8, 2]]) {
+          for (let k = 0; k <= dripLen; k += 2) shapes.push([dx0, 10 + k, w === 3 ? 2 : 1]);
+          shapes.push([dx0, 10 + dripLen + 1, w === 3 ? 3 : 2]);
+        }
+        for (const [dx, dy, r] of shapes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r + 1, 0);
+        for (const [dx, dy, r] of shapes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r, 51);
+        fbLine(fb, vpW, vpH, sxp - 9, syp - 4, sxp - 3, syp - 9, 50);
+        fbLine(fb, vpW, vpH, sxp - 8, syp - 3, sxp - 2, syp - 8, 50);
       }
     }
   }

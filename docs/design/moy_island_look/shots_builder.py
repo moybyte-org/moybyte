@@ -1858,11 +1858,12 @@ def make_s09_cove_bg() -> ba.PixelBuf:
         for x in range(54, 171):
             if not in_rock(x, y):
                 continue
-            n = ba.vnoise(x * 0.12, y * 0.16, seed=91)
+            # Clean sandstone: smooth light falling off down and to the right in a few broad bands (a light
+            # Bayer step only where two bands meet), two strata cracks and a lit top cap; no noise blotches
             by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
             crack = (y in (171, 186) and abs(math.sin(x * 0.09 + y)) < 0.35)
-            sun = (1.0 - (x - 54) / 135.0) * 0.65 + (1.0 - (y - 144) / 70.0) * 0.55 + n * 0.30 + by * 0.18
-            if y <= 157 + int(n * 2.0):
+            sun = (1.0 - (x - 54) / 135.0) * 0.65 + (1.0 - (y - 144) / 70.0) * 0.55 + by * 0.08
+            if y <= 156 + (1 if x % 11 < 5 else 0):
                 c, lv = (31 if sun > 0.62 else 29), (3 if sun > 0.72 else 2)
             elif y >= 195:
                 c, lv = (33 if sun < 0.4 else 57), 1
@@ -2209,34 +2210,40 @@ def make_s10_paint_peak() -> ba.PixelBuf:
     pcx, pcy = 206, 195
     prx, pry = 96, 21
     th_x, th_y = 148, 202  # thumb-hole grass island notch!
+    # The puddle has a wobbly wet edge in a darker shade of the paint it holds (no black rim, so it reads as a
+    # spill of paint, not a plate) and two short white glints on its far edge.
+    def pool_col(x: int, y: int, d: float) -> Tuple[int, int]:
+        if math.hypot((x - 246) / 30.0, (y - 196) / 11.0) <= 1.0:
+            return (12 if d < 0.78 else 27), 42
+        if math.hypot((x - 208) / 28.0, (y - 186) / 9.5) <= 1.0:
+            return (14 if d < 0.72 else 16), 16
+        if math.hypot((x - 170) / 22.0, (y - 184) / 8.5) <= 1.0:
+            return (11 if d < 0.70 else 47), 3
+        return (10 if (x + y) % 9 else 18), 9
+
     for y in range(pcy - pry - 4, min(ba.H, pcy + pry + 5)):
         for x in range(max(0, pcx - prx - 4), min(ba.W, pcx + prx + 5)):
             dx = (x - pcx) / float(prx)
             dy = (y - pcy) / float(pry)
-            # Painter's palette silhouette: slight upper-left indentation + rounded outer lobe right
             ang = math.atan2(dy, dx)
-            r_mod = 1.0 + 0.08 * math.sin(ang * 2.0 + 0.6) - 0.14 * math.exp(-((ang + 2.3) ** 2) * 3.0)
+            r_mod = (1.0 + 0.08 * math.sin(ang * 2.0 + 0.6) - 0.14 * math.exp(-((ang + 2.3) ** 2) * 3.0)
+                     + 0.035 * math.sin(ang * 7.0 + 1.3) + 0.02 * math.sin(ang * 13.0))
             d = math.hypot(dx, dy) / r_mod
-            # Cut crisp oval THUMB-HOLE island inside left-lower lobe!
+            # Grass island (thumb-hole) inside the left-lower lobe, edged in dark wet green
             d_thumb = math.hypot((x - th_x) / 14.0, (y - th_y) / 6.2)
             if d_thumb < 0.85:
                 continue
-            if d_thumb < 1.02 and d < 0.96:
-                b.set(x, y, 0, 1)  # crisp dark rim around thumb-hole notch!
+            if d > 1.03:
                 continue
-            if d <= 1.04:
-                if d > 0.95:
-                    b.set(x, y, 0, 1)
-                else:
-                    # Distinct swirling paint pools around the palette rim (yellow, pink, cyan, emerald)
-                    if math.hypot((x - 246) / 30.0, (y - 196) / 11.0) <= 1.0:
-                        b.set(x, y, 12 if d < 0.78 else 27, 3)
-                    elif math.hypot((x - 208) / 28.0, (y - 186) / 9.5) <= 1.0:
-                        b.set(x, y, 14 if d < 0.72 else 16, 3)
-                    elif math.hypot((x - 170) / 22.0, (y - 184) / 8.5) <= 1.0:
-                        b.set(x, y, 11 if d < 0.70 else 47, 3)
-                    else:
-                        b.set(x, y, 10 if (x + y) % 9 else 18, 3)
+            col, rim = pool_col(x, y, d)
+            if d_thumb < 1.02:
+                b.set(x, y, 3, 1)
+            elif d > 0.95:
+                b.set(x, y, rim, 1)
+            elif dy < -0.6 and 0.82 < d < 0.88 and (196 <= x <= 204 or 252 <= x <= 258):
+                b.set(x, y, 7, 3)
+            else:
+                b.set(x, y, col, 3)
 
     # --- PLANE 5 (FOREGROUND FRAMING): Paint-splattered mossy rock corner bottom-left ---
     b.poly([(0, 239), (0, 206), (34, 212), (56, 224), (66, 239)], 51, 1)
