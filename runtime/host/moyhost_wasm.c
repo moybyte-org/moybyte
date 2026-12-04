@@ -231,11 +231,12 @@ static const char *or_oom(const char *msg, const char *what)
 
 /* A load's footprint by the boards' own sizing (moy_wasm_footprint.h): the
  * host twin refuses a cart over its configured limit by the same arithmetic
- * a board refuses one over its free PSRAM. */
+ * a board refuses one over its free PSRAM, as a board with no page window
+ * (every block in one piece). */
 void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t *total,
                   uint64_t *block)
 {
-    moy_wasm_footprint(memory, module_len, total, block);
+    moy_wasm_footprint(memory, module_len, 0, total, block);
 }
 
 /* interp_footprint's twin: the host always interprets a cart's own main.wasm
@@ -243,7 +244,7 @@ void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t *total,
 void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t *total,
                          uint64_t *block)
 {
-    moy_wasm_interp_footprint(memory, module_len, total, block);
+    moy_wasm_interp_footprint(memory, module_len, 0, total, block);
 }
 
 /* The app ABI's import adapter (native/moy_app/moy_app_wasm.h), in this same
