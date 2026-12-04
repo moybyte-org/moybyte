@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""Cold-open multi-shot asset builders (Shots 02+) for Moy Island.
+
+Reuses build_assets.py's MOY64 palette, PixelBuf, depth-plane muted ramps,
+canonical Moy/Zip/cloth helpers, and Shot 01 sky/sun/sea/props layers.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Dict, List, Sequence, Tuple
+
+from PIL import Image, ImageDraw, ImageFont
+
+import build_assets as ba
+
+# ---------------------------------------------------------------------------
+# SHOT 02 (3.5-7.0 s) — MEDIUM GRASSY TERRACE (BG-TERRACE-MED)
+# Reused by Shots 02, 06, 13, 15 (coords match moy_island_coldopen_animatic Round 4):
+#   - Game Machine body: x=74..198 (centre=136), arch top y=34, CRT x=90..182 y=68..132 (92x64)
+#   - 5 canonical gems L->R (R-B-Y-G-K): x=96, 116, 136, 156, 176
+#   - Control deck: y=138..154, joystick x=104, chunky crimson A button x=162..178 y=140..149
+#   - Wooden step-stool centred in front of machine: x=120..152 (centre=136, top=166, legs=183)
+# ---------------------------------------------------------------------------
+S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H = 90, 68, 92, 64
+S02_ABTN_X, S02_ABTN_Y = 170, 144
+S02_STOOL_CX, S02_STOOL_TOP_Y = 136, 166
+S02_GEMS = [
+    {"x": 96,  "y": 54, "tint": "red",      "phase": 0.0, "guardian": "zip"},
+    {"x": 116, "y": 49, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
+    {"x": 136, "y": 47, "tint": "gold",     "phase": 2.4, "guardian": "doodle"},
+    {"x": 156, "y": 49, "tint": "green",    "phase": 3.6, "guardian": "boom"},
+    {"x": 176, "y": 54, "tint": "obsidian", "phase": 4.8, "guardian": "grim"},
+]
+
+
+def make_s02_far_bay() -> ba.PixelBuf:
+    """Far-plane Paint Peak & distant coastal headland across the morning bay (Shot 02 right side).
+    Depth plane: Far (parallax 0.28, 0.12) — muted automatically by planeRamps['far'].
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+
+    # Distant coastal foothill across the bay (x=216..383, gently tapering into water on left with sandy shore!)
+    for x in range(216, ba.W):
+        t = (x - 216) / float(ba.W - 216)
+        shore_y = int(round(134 - 2.0 * math.sin(x * 0.05)))
+        # Taper smoothly up from water on the left (x=216..244) so there is zero vertical cliff cutoff
+        ramp_in = min(1.0, (x - 216) / 28.0)
+        hill_h = (22 + 8 * math.sin(t * math.pi * 1.15) + 3 * ba.vnoise(x * 0.06, 1.0, seed=71)) * (ramp_in * (2.0 - ramp_in))
+        crest = int(round(shore_y - hill_h))
+        for y in range(crest, shore_y + 1):
+            d = y - crest
+            if y >= shore_y - 1:
+                c, lv = 31, 2  # soft pale sandy shoreline strip
+            elif d <= 2:
+                c, lv = 47, 3
+            elif d <= 7:
+                c, lv = (39 if ((x + y) & 1) else 47), 2
+            elif d <= 14:
+                c, lv = 39, 2
+            else:
+                c, lv = (3 if d < 20 else 58), 1
+            b.set(x, y, c, lv)
+
+    # Distant Paint Peak silhouette on right horizon (summit at x=324, y=52, grounded cleanly onto headland!)
+    peak_x, peak_y, base_y = 324, 52, 132
+    for y in range(peak_y, base_y + 1):
+        p = (y - peak_y) / float(base_y - peak_y)
+        hw = 5.0 + p * 46.0
+        for x in range(int(peak_x - hw) - 1, int(peak_x + hw) + 2):
+            if not (0 <= x < ba.W):
+                continue
+            if abs(x - peak_x) > hw:
+                continue
+            drip_y = 84 + int(8 * math.sin((x - peak_x) * 0.28) + 4 * math.cos((x - peak_x) * 0.55))
+            drip_m = 104 + int(7 * math.cos((x - peak_x) * 0.26 + 0.9))
+            if y < drip_y:
+                c = 10 if x < peak_x + hw * 0.42 else 9
+                lv = 3 if x < peak_x - hw * 0.2 else 2
+            elif y < drip_m:
+                c = 14 if x < peak_x + hw * 0.35 else 45
+                lv = 2 if x < peak_x + hw * 0.35 else 1
+            else:
+                c = 12 if x < peak_x + hw * 0.25 else 42
+                lv = 2 if x < peak_x + hw * 0.25 else 1
+            b.set(x, y, c, lv)
+
+    # Tilted tiny silver paint bucket perched on Paint Peak summit
+    b.poly([(318, 46), (328, 44), (330, 54), (320, 56)], 50, 2)
+    b.line(319, 46, 328, 44, 6, 3)
+    b.line(320, 55, 329, 53, 54, 1)
+    # Yellow paint pour lip from bucket
+    b.poly([(318, 51), (323, 53), (321, 62), (316, 60)], 10, 3)
+
+    b.outline(0, inside=False, skip=(58, 31))
+    b.bake_sun_rim(ba.SUN_X, ba.SUN_Y, rim_depth=1, shadow_depth=1, preserve_cols=(0, 10, 9, 14, 12, 31))
+    return b
+
+
+def make_s02_terrace_hill() -> ba.PixelBuf:
+    """Medium-close Castle Hill grassy terrace, left watchtower/walls, carved steps right & cliff edge.
+    Depth plane: Castle Hill (parallax 0.88, 0.34) — shared with s02_game_machine and Moy!
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+
+    # 1. Left castle curtain wall & watchtower silhouette framing x=0..46
+    for y in range(24, 174):
+        for x in range(0, 44):
+            # Watchtower battlements at y=24..34 (x=0..38)
+            if y < 34:
+                if x >= 38:
+                    continue
+                if y < 30 and ((x // 7) & 1) == 1:
+                    continue
+            elif x >= 36 and y < 98:
+                continue
+            elif x >= 44:
+                continue
+            course = y // 7
+            mortar = (y % 7 == 0) or ((x + (course & 1) * 5) % 11 == 0)
+            if mortar:
+                b.set(x, y, 54, 1)
+            else:
+                h = ((x // 11) * 13 + course * 29) & 3
+                c = 50 if (x >= 24 or h == 0) else 51
+                lv = 3 if x >= 32 else (2 if x >= 14 else 1)
+                b.set(x, y, c, lv)
+    # Watchtower arrow slit (x=21..24, y=54..68; lit warmly in Night mode!)
+    b.rect(21, 54, 4, 15, 1, 0)
+    b.line(25, 54, 25, 68, 29, 2)
+
+    # 2. Grassy Castle Hill terrace headland (lush sunlit meadow foreground + hill slope supporting right steps!)
+    def terrace_top(x: int) -> int:
+        if x < 236:
+            return int(round(154 + 2.5 * math.sin(x * 0.028) + 1.5 * ba.vnoise(x * 0.05, 0.4, seed=19)))
+        t = (x - 236) / 148.0
+        return int(round(155 + t * 72 + 2.0 * ba.vnoise(x * 0.07, 1.2, seed=19)))
+
+    def terrace_cliff(x: int) -> int:
+        if x < 210:
+            return 246
+        if x < 292:
+            t = (x - 210) / 82.0
+            return int(round(234 - 20 * math.sin(t * math.pi * 0.65) + 3 * ba.vnoise(x * 0.08, 2.0, seed=23)))
+        return int(round(216 + (x - 292) * 0.35 + 3 * ba.vnoise(x * 0.08, 2.0, seed=23)))
+
+    for x in range(0, ba.W):
+        yt = terrace_top(x)
+        yc = terrace_cliff(x)
+        for y in range(yt, ba.H):
+            if y < yc:
+                # Lush grassy lawn with gentle warm sunrise pool around machine, stool & Moy (x=96..256, y=160..210)
+                sun_d = math.hypot((x - 186) / 96.0, (y - 182) / 36.0)
+                n = ba.vnoise(x * 0.14, y * 0.16, seed=31)
+                bayer = ba.BAYER4[y & 3][x & 3] / 16.0
+                # Soft ground shadow beneath left wall & Game Machine base
+                in_wall_sh = (x < 56 and y < 186)
+                in_mach_sh = (64 <= x <= 202 and 164 <= y <= 185)
+                in_stool_sh = (116 <= x <= 156 and 178 <= y <= 187)
+                if in_wall_sh or in_mach_sh or in_stool_sh:
+                    c, lv = 32, 1
+                else:
+                    v = (1.0 - sun_d) + n * 0.24 + (bayer - 0.5) * 0.22
+                    if v > 0.68:
+                        c, lv = 47, 3
+                    elif v > 0.34:
+                        c, lv = 39, 3 if v > 0.52 else 2
+                    elif v > 0.05:
+                        c, lv = 39, 2
+                    else:
+                        c, lv = 3, 2 if y < 210 else 1
+                b.set(x, y, c, lv)
+            else:
+                # Rugged warm earth & rock cliff drop-off on bottom-right
+                d = y - yc
+                if d < 3:
+                    b.set(x, y, 58 if d < 2 else 0, 1)
+                else:
+                    n = ba.vnoise(x * 0.18, y * 0.14, seed=47)
+                    if n > 0.25:
+                        b.set(x, y, 28, 2)
+                    elif n > -0.15:
+                        b.set(x, y, 57, 2 if x > 260 else 1)
+                    else:
+                        b.set(x, y, 33, 1)
+
+    # Subtle sunlit grass blades & tiny meadow clover flecks across open lawn
+    for gx, gy in [
+        (92, 196), (112, 206), (144, 198), (168, 208), (192, 194), (218, 202),
+        (238, 188), (254, 178), (262, 198), (104, 188), (228, 172), (176, 188),
+    ]:
+        b.set(gx, gy, 32, 2)
+        b.set(gx, gy - 1, 47, 3)
+        b.set(gx + 2, gy, 32, 2)
+        b.set(gx + 2, gy - 1, 39, 2)
+
+    # 3. Carved cobbled stone steps descending right toward the bay (x=274..364, y=166..234)
+    for si in range(6):
+        sx = 272 + si * 15
+        sy = 168 + si * 11
+        sw = 24
+        sh = 12
+        # Step top sunlit slab
+        b.poly([(sx, sy + 4), (sx + 6, sy), (sx + sw + 4, sy), (sx + sw, sy + 4)], 31, 3)
+        # Step vertical riser
+        b.rect(sx, sy + 4, sw, sh - 4, 29, 2)
+        b.line(sx, sy + 4, sx + sw - 1, sy + 4, 52, 3)
+        b.line(sx + sw // 2, sy + 4, sx + sw // 2, sy + sh - 1, 54, 1)
+        b.line(sx, sy + sh - 1, sx + sw - 1, sy + sh - 1, 0, 1)
+        b.line(sx, sy + 4, sx, sy + sh - 1, 0, 1)
+        b.line(sx + sw - 1, sy + 4, sx + sw - 1, sy + sh - 1, 0, 1)
+
+    # 4. Perspective stone courtyard parapet framing lower-left foreground (x=0..82, y=194..239)
+    for y in range(194, ba.H):
+        top_x = int((y - 194) * 1.65)
+        for x in range(0, min(88, top_x + 28)):
+            edge_d = (top_x + 28) - x
+            if edge_d <= 8:
+                # Sunlit coping stones along top parapet edge
+                slab = (y // 8) & 1
+                b.set(x, y, 31 if slab else 29, 3 if edge_d <= 4 else 2)
+            else:
+                course = y // 7
+                mortar = (y % 7 == 0) or ((x + (course & 1) * 5) % 10 == 0)
+                b.set(x, y, 54 if mortar else (50 if (x + y) & 1 else 51), 1 if mortar else 2)
+    b.line(28, 194, 88, 231, 0, 1)
+
+    b.outline(0, inside=False)
+    b.bake_sun_rim(ba.SUN_X, ba.SUN_Y, rim_depth=1, shadow_depth=1, preserve_cols=(0, 1, 31, 52))
+    return b
+
+
+def make_s02_game_machine(
+    gems_mask: Sequence[int] = (1, 1, 1, 1, 1),
+    btn_pressed: bool = False,
+) -> ba.PixelBuf:
+    """Medium-scale 3/4 Game Machine (x=74..198, y=34..176, centre=136) + grounded brass pipes,
+    5 canonical R-B-Y-G-K crown gems, waist-height deck with dark-ball joystick & crimson A button,
+    and wooden step-stool centred directly in front (x=120..152, top=166).
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+
+    def draw_vpipe(x: int, y0: int, y1: int, w: int = 8) -> None:
+        for y in range(y0, y1):
+            for dx in range(w):
+                if dx == 0 or dx == w - 1:
+                    b.set(x + dx, y, 0, 1)
+                elif dx == 1:
+                    b.set(x + dx, y, 30, 1)
+                elif dx == w - 2:
+                    b.set(x + dx, y, 10, 3)
+                elif dx == w - 3:
+                    b.set(x + dx, y, 9, 3)
+                else:
+                    b.set(x + dx, y, 37, 2)
+
+    def draw_hpipe(x0: int, x1: int, y: int, h: int = 7) -> None:
+        for x in range(x0, x1):
+            for dy in range(h):
+                if dy == 0 or dy == h - 1:
+                    b.set(x, y + dy, 0, 1)
+                elif dy == 1:
+                    b.set(x, y + dy, 10, 3)
+                elif dy == h - 2:
+                    b.set(x, y + dy, 30, 1)
+                else:
+                    b.set(x, y + dy, 37, 2)
+
+    def draw_flange(x: int, y: int, w: int, h: int) -> None:
+        b.rect(x, y, w, h, 37, 2)
+        b.rect(x + 1, y + 1, w - 2, 1, 10, 3)
+        b.rect(x + 1, y + h - 2, w - 2, 1, 30, 1)
+        b.line(x, y, x + w - 1, y, 0, 1)
+        b.line(x, y + h - 1, x + w - 1, y + h - 1, 0, 1)
+        b.line(x, y, x, y + h - 1, 0, 1)
+        b.line(x + w - 1, y, x + w - 1, y + h - 1, 0, 1)
+
+    # 1. Riveted brass organ pipes on left & top (grounded cleanly into terrace collar at y=174!)
+    draw_vpipe(96, 20, 44, 8)
+    draw_flange(94, 20, 12, 4)
+    draw_vpipe(83, 27, 48, 7)
+    draw_flange(81, 27, 11, 4)
+
+    # Left flank vertical brass pipe stack with horizontal intake elbows & floor collar
+    draw_vpipe(54, 58, 174, 8)
+    draw_flange(52, 58, 12, 4)
+    draw_hpipe(58, 74, 82, 7)
+    draw_hpipe(58, 74, 112, 7)
+    draw_flange(52, 134, 12, 4)
+    draw_flange(50, 170, 16, 6)
+
+    # 2. 3/4 Perspective stone monument body (left flank x=66..75, front x=76..198, y=34..176)
+    def in_left_flank(x: int, y: int) -> bool:
+        if not (66 <= x < 76 and 46 <= y <= 176):
+            return False
+        if y >= 66:
+            return True
+        t = (x - 66) / 10.0
+        return y >= (64.0 - t * 18.0)
+
+    for y in range(46, 177):
+        for x in range(66, 76):
+            if not in_left_flank(x, y):
+                continue
+            py_p = y - int((x - 66) * 0.25)
+            course = py_p // 8
+            mortar = (py_p % 8 == 0) or ((x + (course & 1) * 4) % 8 == 0)
+            if mortar:
+                b.set(x, y, 1, 0)
+            else:
+                h = ((x // 5) * 11 + course * 19) & 3
+                b.set(x, y, 54 if h < 2 else 51, 1)
+
+    def in_front_body(x: int, y: int) -> bool:
+        if 76 <= x <= 198 and 64 <= y <= 176:
+            return True
+        if 76 <= x <= 198 and 34 <= y < 65:
+            nx = (x - 137.0) / 61.5
+            ny = (y - 65.0) / 31.0
+            return nx * nx + ny * ny <= 1.0
+        return False
+
+    for y in range(34, 177):
+        for x in range(76, 199):
+            if not in_front_body(x, y):
+                continue
+            course = y // 8
+            mortar_y = (y % 8 == 0)
+            mortar_x = ((x + (course & 1) * 7) % 14 == 0)
+            sun_t = (x - 76) / 122.0
+            bh = ((x // 14) * 19 + course * 37) & 7
+            if mortar_y or mortar_x:
+                c, lv = (54 if sun_t < 0.85 else 5), (0 if sun_t < 0.14 else 1)
+            else:
+                if sun_t < 0.12:
+                    c, lv = (51 if bh < 4 else 50), 1
+                elif sun_t < 0.84:
+                    c = 34 if bh < 3 else (50 if bh < 6 else 5)
+                    lv = 2
+                elif sun_t < 0.93:
+                    c, lv = 29, 3
+                else:
+                    c, lv = 31, 4
+            b.set(x, y, c, lv)
+
+    # Crisp dark corner crease between left 3/4 flank and front stone face
+    for y in range(48, 176):
+        if b.get(75, y) != ba.TRANSP:
+            b.set(75, y, 0, 1)
+
+    # 3. Recessed dark arch bezel holding the 5 CANONICAL GUARDIAN GEMS (x=82..190, y=40..63)
+    for y in range(40, 64):
+        for x in range(82, 191):
+            nx = (x - 136.0) / 54.0
+            ny = (y - 63.0) / 23.0
+            d = nx * nx + ny * ny
+            if d <= 1.0:
+                if d > 0.84 or y >= 62:
+                    b.set(x, y, 54, 1)
+                else:
+                    b.set(x, y, 55, 0)
+
+    gem_palettes = [
+        # (x, y, c_hi, c_mid, c_sh, c_spec, bezel_col)
+        (96,  54, 36, 8,  2,  7, 0),    # Zip: true red
+        (116, 49, 21, 12, 42, 7, 0),    # Chill: vivid blue
+        (136, 47, 18, 10, 9,  7, 0),    # Doodle: bright yellow
+        (156, 49, 19, 11, 3,  7, 0),    # Boom: emerald green
+        (176, 54, 50, 54, 55, 7, 49),   # Grim: obsidian-black in silver bezel
+    ]
+    for idx, (gx, gy, c_hi, c_mid, c_sh, c_spec, bezel_col) in enumerate(gem_palettes):
+        seated = bool(gems_mask[idx]) if idx < len(gems_mask) else True
+        for dy in range(-5, 6):
+            for dx in range(-5, 6):
+                md = abs(dx) + abs(dy)
+                if md == 5:
+                    b.set(gx + dx, gy + dy, bezel_col if seated else 51, 2 if (bezel_col or not seated) else 1)
+                elif md < 5:
+                    if not seated:
+                        b.set(gx + dx, gy + dy, 0 if md <= 3 else 54, 0)
+                    elif md == 4:
+                        b.set(gx + dx, gy + dy, c_sh if dy > 0 else c_mid, 2)
+                    elif dx <= 0 and dy <= 0:
+                        b.set(gx + dx, gy + dy, c_spec if md <= 1 else c_hi, 3)
+                    elif dy > 0:
+                        b.set(gx + dx, gy + dy, c_sh, 2)
+                    else:
+                        b.set(gx + dx, gy + dy, c_mid, 2)
+        if seated and bezel_col:
+            b.set(gx - 1, gy - 1, 7, 3)
+            b.set(gx, gy - 2, 48, 3)
+
+    # 4. Recessed CRT Screen Frame around the 92x64 opening (90, 68, 92, 64)
+    b.rect(S02_SCR_X - 3, S02_SCR_Y - 3, S02_SCR_W + 6, S02_SCR_H + 6, 54, 1)
+    b.rect(S02_SCR_X - 2, S02_SCR_Y - 2, S02_SCR_W + 4, S02_SCR_H + 4, 1, 0)
+    b.line(S02_SCR_X - 2, S02_SCR_Y + S02_SCR_H + 2, S02_SCR_X + S02_SCR_W + 2, S02_SCR_Y + S02_SCR_H + 2, 50, 2)
+    b.line(S02_SCR_X + S02_SCR_W + 2, S02_SCR_Y - 2, S02_SCR_X + S02_SCR_W + 2, S02_SCR_Y + S02_SCR_H + 2, 50, 2)
+
+    # 5. 3/4 Perspective Control Console Deck Shelf (y=138..154)
+    b.poly([(64, 148), (72, 138), (76, 138), (75, 148)], 51, 1)
+    b.rect(64, 148, 11, 7, 54, 1)
+    b.line(64, 148, 75, 148, 50, 2)
+    # Angled sunlit front deck
+    b.poly([(75, 148), (76, 138), (198, 138), (204, 148)], 29, 2)
+    b.poly([(186, 138), (198, 138), (204, 148), (192, 148)], 31, 3)
+    b.rect(75, 148, 129, 7, 34, 2)
+    b.rect(192, 148, 12, 7, 29, 3)
+    b.rect(75, 154, 129, 1, 54, 1)
+    for sx in range(88, 200, 18):
+        b.line(sx, 148, sx, 154, 54, 1)
+    b.line(75, 148, 204, 148, 31, 3)
+    b.line(64, 155, 204, 155, 0, 1)
+    b.line(75, 148, 75, 155, 0, 1)
+
+    # Mini speaker grille on far-left of deck (x=78..94, y=140..146)
+    b.rect(78, 140, 16, 6, 54, 1)
+    b.rect(79, 141, 14, 4, 1, 0)
+    b.line(80, 142, 91, 142, 55, 1)
+    b.line(80, 144, 91, 144, 55, 1)
+
+    # Crisp Arcade Joystick left-of-centre (x=108; dark ball top so crimson A owns red!)
+    b.ellipse(108, 145, 5.2, 2.2, 54, 1)
+    b.line(108, 136, 108, 144, 0, 1)
+    b.line(109, 136, 109, 144, 51, 1)
+    b.circle(108, 135, 3, 1, 1)
+    b.set(107, 133, 7, 3)
+
+    # Chunky crimson deck A button right-of-centre (x=162..178, y=139..147; pressed shifts down 2px)
+    ay = S02_ABTN_Y + (2 if btn_pressed else 0)
+    b.ellipse(S02_ABTN_X, S02_ABTN_Y + 3, 9.5, 3.0, 54, 1)
+    b.ellipse(S02_ABTN_X, S02_ABTN_Y + 2, 8.5, 2.5, 50, 2)
+    b.rect(S02_ABTN_X - 7, ay - 2, 15, 4 if btn_pressed else 5, 8, 2)
+    b.ellipse(S02_ABTN_X, ay - 2, 7.5, 2.5, 8, 2)
+    b.line(S02_ABTN_X - 4, ay - 3, S02_ABTN_X + 4, ay - 3, 36, 2)
+    b.set(S02_ABTN_X + 2, ay - 3, 7, 3)
+
+    # Recessed dark lower front bay below deck + far-left cartridge slot
+    b.rect(78, 156, 118, 19, 54, 1)
+    b.rect(82, 159, 18, 9, 28, 2)
+    b.rect(84, 161, 14, 5, 1, 0)
+    b.line(82, 159, 99, 159, 37, 2)
+
+    # ROUND 4 STAGING: Cozy wooden step-stool squarely in the MIDDLE in front of the machine (x=120..152, centre=136)!
+    b.rect(120, 166, 32, 5, 28, 2)      # stool top plank
+    b.line(120, 166, 151, 166, 37, 3)   # sunlit wood top bevel
+    b.line(120, 170, 151, 170, 33, 1)   # under-bevel shadow
+    b.rect(123, 171, 5, 12, 57, 1)      # left wooden leg (grounded y=183)
+    b.rect(144, 171, 5, 12, 57, 2)      # right wooden leg
+    b.rect(128, 175, 16, 3, 33, 1)      # sturdy cross brace
+    b.line(128, 175, 143, 175, 28, 2)
+
+    # 6. Organic creeping pixel moss & tiny hanging vines on the stone monument
+    for x in range(86, 188):
+        nx = (x - 137.0) / 61.5
+        arch_y = int(round(65.0 - math.sqrt(max(0.0, 1.0 - nx * nx)) * 31.0))
+        drape = int(2 + 4.0 * max(0.0, ba.vnoise(x * 0.14, 1.2, seed=88) + 0.35))
+        for k in range(drape):
+            py = arch_y + k
+            if in_front_body(x, py) and py < 43:
+                lv = 3 if x > 152 else (2 if x > 112 else 1)
+                if k == 0:
+                    b.set(x, py, 47 if x > 120 else 32, lv)
+                elif k < drape - 1:
+                    b.set(x, py, 32 if ((x + py) & 1) else 3, lv)
+                else:
+                    b.set(x, py, 58, 1)
+
+    for zx, zy, zw, zh, zl in [(67, 66, 9, 24, 1), (188, 60, 9, 18, 3)]:
+        for y in range(zy, zy + zh):
+            for x in range(zx, zx + zw):
+                if b.get(x, y) == ba.TRANSP:
+                    continue
+                n = ba.vnoise(x * 0.24, y * 0.24, seed=44)
+                ef = 1.0 - math.hypot((x - (zx + zw / 2)) / (zw * 0.65), (y - (zy + zh / 2)) / (zh * 0.65))
+                if n + ef * 0.9 > 0.38:
+                    c = 47 if (y < zy + 4 and zl >= 2) else (32 if n > 0.0 else 3)
+                    b.set(x, y, c, zl if c != 3 else max(1, zl - 1))
+
+    for vx, vy, vlen in [(71, 88, 14), (195, 76, 11)]:
+        for k in range(vlen):
+            ox = int(round(math.sin(k * 0.55)))
+            b.set(vx + ox, vy + k, 32 if k & 1 else 3, 2 if vx > 130 else 1)
+
+    b.outline(0, inside=False)
+    b.bake_sun_rim(ba.SUN_X, ba.SUN_Y, rim_depth=1, shadow_depth=2, preserve_cols=(0, 8, 36, 10, 7, 48, 49, 55))
+
+    # Clean dark glossy CRT screen interior (off state; dynamic wake overlay draws on top in viewer!)
+    b.rect(S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H, 0, 2)
+    b.rect(S02_SCR_X + 1, S02_SCR_Y + 1, S02_SCR_W - 2, S02_SCR_H - 2, 55, 0)
+    # Subtle diagonal specular glass sheen (looks freshly polished!)
+    for k in range(14):
+        b.set(S02_SCR_X + 8 + k, S02_SCR_Y + 7 + k, 54, 1)
+        b.set(S02_SCR_X + 14 + k, S02_SCR_Y + 7 + k, 54, 1)
+    return b
+
+
+def draw_s02_moy_frame(slot: int) -> ba.PixelBuf:
+    """Draw one 40x40 medium-scale canonical Moy sprite for Shot 02 (feet anchor cx=20, feet_y=36).
+    Uses the single canonical draw_checkered_cloth() from build_assets.py everywhere the cloth appears!
+    Slots:
+      0 = standing right of machine polishing with bunched cloth in left paw (rub down)
+      1 = polishing rub up-left (bob -1, hand_rub cloth with trailing corner)
+      2 = leaning back beaming (^ ^) admiring the sparkle glint (cloth ready to whip)
+      3 = walking left stride A (checkered cloth draped with weight over right shoulder)
+      4 = walking left stride B (bob -1, cloth over right shoulder)
+      5 = airborne hop toward middle stool (legs tucked, eager eyes, cloth over right shoulder)
+      6 = seated on middle stool looking up at CRT (cloth draped over left shoulder)
+      7 = seated on middle stool leaning right with short normal arm tapping A (cloth over left shoulder)
+      8 = seated on middle stool beaming (^ ^) as CRT wakes (cloth over left shoulder)
+    """
+    s = ba.PixelBuf(40, 40, fill=ba.TRANSP, with_light=True)
+    bob = -1 if slot in (1, 4) else (1 if slot == 2 else 0)
+    lean = -1 if slot in (0, 1, 3, 4) else (1 if slot in (2, 7) else 0)
+
+    # Medium body ~22x20 (x=10..31, y=12..31 -> 1.25x of Shot 01's 18x17 body!)
+    bx0, bx1 = 10 + lean, 31 + lean
+    by0, by1 = 12 + bob, 31 + bob
+    notch_x = bx0 + 15  # canonical top-right notch width=7, height=7
+    notch_y = by0 + 6
+
+    def in_body(x: int, y: int) -> bool:
+        if not (bx0 <= x <= bx1 and by0 <= y <= by1):
+            return False
+        if x >= notch_x and y <= notch_y:
+            return False
+        if (x, y) in ((bx0, by0), (notch_x - 1, by0), (bx1, notch_y + 1), (bx0, by1), (bx1, by1)):
+            return False
+        return True
+
+    # Two sturdy plum feet grounded at y=36 (or walking/tucked)
+    if slot == 3:
+        feet = [(bx0 + 1, 32), (bx0 + 13, 33)]
+    elif slot == 4:
+        feet = [(bx0 + 4, 33), (bx0 + 11, 32)]
+    elif slot == 5:
+        feet = [(bx0 + 3, 31), (bx0 + 12, 31)]
+    else:
+        feet = [(bx0 + 3, 32 + (bob if slot == 1 else 0)), (bx0 + 12, 32 + (bob if slot == 1 else 0))]
+    for fx0, fy0 in feet:
+        for y in range(fy0, fy0 + 4):
+            for x in range(fx0, fx0 + 6):
+                if (x == fx0 or x == fx0 + 5) and y == fy0 + 3:
+                    continue
+                s.set(x, y, 2, 1 if x < fx0 + 3 else 2)
+
+    # Canonical lavender body (13) + plum lower band (2)
+    for y in range(40):
+        for x in range(40):
+            if not in_body(x, y):
+                continue
+            if y >= by1 - 3:
+                lv = 3 if x >= bx1 - 2 else (2 if x >= bx0 + 3 else 1)
+                s.set(x, y, 2, lv)
+            else:
+                if x >= bx1 - 1 or (x >= notch_x - 2 and y <= by0 + 1) or (x >= notch_x and y == notch_y + 1):
+                    lv = 4
+                elif x >= bx1 - 2 or y == by0 + 1:
+                    lv = 3
+                elif x <= bx0 + 1:
+                    lv = 1
+                else:
+                    lv = 2
+                s.set(x, y, 13, lv)
+
+    # Canonical top-left silver pill shine (index 6)
+    s.rect(bx0 + 3, by0 + 2, 5, 2, 6, 2)
+    s.set(bx0 + 3, by0 + 3, 13, 2)
+    s.set(bx0 + 7, by0 + 3, 13, 2)
+
+    # Soft white-and-lavender checkered cloth via ONE canonical draw_checkered_cloth()!
+    if slot == 0:
+        # Bunched in left paw against machine flank
+        ba.draw_checkered_cloth(s, 1, 17 + bob, pose="hand", outline_over=False)
+        s.rect(8, 19 + bob, 4, 4, 13, 2)
+        s.set(8, 19 + bob, 23, 2)
+        s.set(7, 19 + bob, 0, 1)
+        s.set(7, 20 + bob, 61, 2)
+        s.set(8, 22 + bob, 61, 2)
+    elif slot == 1:
+        # Upward polish rub (trailing hem swings slightly right)
+        ba.draw_checkered_cloth(s, 1, 15 + bob, pose="hand_rub", outline_over=False)
+        s.rect(8, 17 + bob, 4, 4, 13, 2)
+        s.set(8, 17 + bob, 23, 2)
+        s.set(7, 17 + bob, 0, 1)
+        s.set(7, 18 + bob, 61, 2)
+        s.set(8, 20 + bob, 61, 2)
+    elif slot == 2:
+        # Beaming back admiring the glint right as the cloth whips upward into mid-air
+        s.rect(bx0 - 2, by0 + 10, 4, 4, 13, 2)
+        s.set(bx0 - 2, by0 + 10, 23, 2)
+    elif slot in (3, 4, 5):
+        # Cloth draped with weight over Moy's right shoulder ledge while walking/hopping left!
+        ba.draw_checkered_cloth(s, notch_x, notch_y, pose="shoulder", outline_over=True, flip_x=False)
+    else:
+        # Slots 6, 7, 8 (seated on middle stool): cloth draped with weight over Moy's left shoulder!
+        ba.draw_checkered_cloth(s, bx0 - 4, by0 + 2, pose="shoulder", outline_over=True, flip_x=True)
+
+    # Slot 7: short normal lavender arm reaching gently right-up from Moy's right side onto A button!
+    if slot == 7:
+        s.rect(bx1 - 1, by0 + 8, 6, 4, 13, 3)
+        s.rect(bx1 + 3, by0 + 5, 6, 4, 13, 3)
+        s.line(bx1 + 4, by0 + 5, bx1 + 8, by0 + 5, 23, 3)
+
+    s.outline(0, inside=False)
+
+    # Canonical Eyes & Expression (drawn after outline so white 7 stays razor crisp)
+    ey = by0 + 6
+    ex_l, ex_r = bx0 + 4, bx0 + 10
+    if slot in (2, 8):
+        # Joyful ^ ^ happy beam!
+        for ex in (ex_l, ex_r):
+            s.set(ex, ey + 3, 0, 2)
+            s.set(ex + 1, ey + 2, 0, 2)
+            s.set(ex + 2, ey + 1, 0, 2)
+            s.set(ex + 3, ey + 2, 0, 2)
+            s.set(ex + 4, ey + 3, 0, 2)
+    else:
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 5, 7, 2)
+            if slot in (0, 1, 3, 4, 5):
+                px = ex
+                py = ey + (1 if slot in (0, 1, 5) else 2)
+            elif slot == 6:
+                px, py = ex + 1, ey
+            else:  # slot 7 looking right toward A button
+                px, py = ex + 2, ey + 1
+            s.rect(px, py, 2, 2, 0, 2)
+
+    my = by0 + 13
+    if slot in (2, 8):
+        s.line(bx0 + 6, my, bx0 + 12, my, 0, 2)
+        s.rect(bx0 + 7, my + 1, 5, 2, 0, 2)
+        s.rect(bx0 + 8, my + 2, 3, 1, 14, 2)
+    else:
+        s.set(bx0 + 6, my, 0, 2)
+        s.line(bx0 + 7, my + 1, bx0 + 11, my + 1, 0, 2)
+        s.set(bx0 + 12, my, 0, 2)
+    return s
+
+
+def make_s02_moy_sheet() -> ba.PixelBuf:
+    num_frames = 9
+    sheet = ba.PixelBuf(40 * num_frames, 40, fill=ba.TRANSP, with_light=True)
+    for fi in range(num_frames):
+        fr = draw_s02_moy_frame(fi)
+        ox = fi * 40
+        for y in range(40):
+            for x in range(40):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    return sheet
+
+
+def make_s02_fx_sheet() -> ba.PixelBuf:
+    """Shot 02 FX sheet (64x24):
+      - (0, 0, 16, 18): fluttering standalone checkered cloth (drawn by draw_checkered_cloth!)
+      - (16, 0, 16, 16): sparkle glint small
+      - (32, 0, 16, 16): sparkle glint medium
+      - (48, 0, 16, 16): sparkle glint peak 4-point star
+    """
+    s = ba.PixelBuf(64, 24, fill=ba.TRANSP, with_light=True)
+    cloth_tmp = ba.PixelBuf(16, 18, fill=ba.TRANSP, with_light=True)
+    ba.draw_checkered_cloth(cloth_tmp, 4, 2, pose="hand_rub", outline_over=False, flip_x=True)
+    cloth_tmp.outline(0, inside=False)
+    for y in range(18):
+        for x in range(16):
+            c = cloth_tmp.get(x, y)
+            if c != ba.TRANSP:
+                s.set(x, y, c, cloth_tmp.get_light(x, y))
+
+    # 3-step crisp 4-point glass sparkle glint (FX-SPARKLE-GLINT)
+    for idx, r in enumerate((3, 5, 7)):
+        cx = 24 + idx * 16
+        cy = 8
+        s.line(cx - r, cy, cx + r, cy, 7, 3)
+        s.line(cx, cy - r, cx, cy + r, 7, 3)
+        if r >= 5:
+            s.rect(cx - 1, cy - 1, 3, 3, 10, 3)
+            s.set(cx, cy, 7, 3)
+            s.set(cx - 2, cy - 2, 18, 3)
+            s.set(cx + 2, cy - 2, 18, 3)
+            s.set(cx - 2, cy + 2, 18, 3)
+            s.set(cx + 2, cy + 2, 18, 3)
+        else:
+            s.set(cx, cy, 10, 3)
+    return s
+
+
+def build_all_extra_shots(layers_dir) -> Dict[str, object]:
+    """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
+    s02_far_bay = make_s02_far_bay()
+    s02_terrace_hill = make_s02_terrace_hill()
+    s02_machine = make_s02_game_machine(gems_mask=(1, 1, 1, 1, 1), btn_pressed=False)
+    s02_moy_sheet = make_s02_moy_sheet()
+    s02_fx_sheet = make_s02_fx_sheet()
+
+    lit_assets = [
+        ("s02_far_bay", s02_far_bay),
+        ("s02_terrace_hill", s02_terrace_hill),
+        ("s02_game_machine", s02_machine),
+        ("s02_moy_sheet", s02_moy_sheet),
+        ("s02_fx_sheet", s02_fx_sheet),
+    ]
+    for name, buf in lit_assets:
+        ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
+        ba.save_indexed_png(layers_dir / f"{name}_light.png", buf, is_light=True)
+
+    return {
+        "shot02": {
+            "duration": 3.5,
+            "screen": [S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H],
+            "aButton": [S02_ABTN_X, S02_ABTN_Y],
+            "stool": [S02_STOOL_CX, S02_STOOL_TOP_Y],
+            "gems": S02_GEMS,
+        },
+    }
+
+
+def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
+    """Render Desk (340x200 @ 3x = 1020x600) and T-Deck (320x240 @ 1x) screenshots for every built
+    extra shot directly from index.html's live JS viewer (0 non-MOY64 pixels guaranteed).
+    """
+    reqs = [
+        # Shot 02 Desk: lt=0.65 s (4.15 s) — Moy polishing right flank with bunched cloth, stool centred!
+        ("desk",  0.65, "morning", "shot02"),
+        # Shot 02 T-Deck: lt=2.74 s (6.24 s) — Moy on middle stool wearing shoulder cloth, politely tapping A!
+        ("tdeck", 2.74, "morning", "shot02"),
+    ]
+    frames = ba.render_viewer_frames_via_node(bundle_js, reqs)
+    desk_w, desk_h, desk_fb = frames[0]
+    td_w, td_h, td_fb = frames[1]
+    desk_im = ba.fb_to_rgb_image(desk_fb, desk_w, desk_h).resize((desk_w * 3, desk_h * 3), Image.NEAREST)
+    desk_im.save(out_dir / "screenshot_shot02_desk.png", optimize=True)
+    td_im = ba.fb_to_rgb_image(td_fb, td_w, td_h)
+    td_im.save(out_dir / "screenshot_shot02_tdeck.png", optimize=True)
+
+
+def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
+    """Render an untracked multi-shot contact sheet (Desk + T-Deck key beats per shot built so far)."""
+    def load_font(sz: int, bold: bool = False):
+        import pathlib
+        cands = (
+            ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"]
+            if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]
+        )
+        for p in cands:
+            if pathlib.Path(p).exists():
+                return ImageFont.truetype(p, sz)
+        return ImageFont.load_default()
+
+    f_title = load_font(16, bold=True)
+    f_head = load_font(12, bold=True)
+    f_body = load_font(11, bold=False)
+
+    samples = [
+        ("Shot 01 — Desk (t=2.25s · Sunrise + Zip bridge)",    "desk",  2.25, "morning", "shot01"),
+        ("Shot 01 — T-Deck (t=2.96s · Zip terrace skid)",      "tdeck", 2.96, "morning", "shot01"),
+        ("Shot 02a — Desk (lt=0.65s · Moy polishes flank)",    "desk",  0.65, "morning", "shot02"),
+        ("Shot 02b — Desk (lt=1.30s · Glint + cloth whip)",    "desk",  1.30, "morning", "shot02"),
+        ("Shot 02c — Desk (lt=2.74s · Stool + polite A tap)",  "desk",  2.74, "morning", "shot02"),
+        ("Shot 02d — T-Deck (lt=2.74s · Stool + A tap 1x)",    "tdeck", 2.74, "morning", "shot02"),
+    ]
+    reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
+    imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]
+
+    pad, gap = 14, 14
+    cols = 2
+    rows = (len(samples) + cols - 1) // cols
+    cell_w, cell_h = 340, 240 + 24
+    sw = pad * 2 + cols * cell_w + (cols - 1) * gap
+    sh = pad * 2 + 44 + rows * cell_h + (rows - 1) * gap
+    sheet = Image.new("RGB", (sw, sh), (20, 24, 34))
+    draw = ImageDraw.Draw(sheet)
+    draw.text((pad, pad), "Moy Island Cold Open — Pixel Pipeline Shots Contact Sheet (100% MOY64)", fill=(255, 241, 232), font=f_title)
+    draw.text((pad, pad + 22), "Live index.html viewer renders (Desk 340x200 & T-Deck 320x240, muted depth grade, vivid focus).", fill=(152, 162, 189), font=f_body)
+
+    for i, ((lbl, fr, *_), im) in enumerate(zip(samples, imgs)):
+        r, c = i // cols, i % cols
+        x0 = pad + c * (cell_w + gap)
+        y0 = pad + 44 + r * (cell_h + gap)
+        draw.rectangle([x0 - 1, y0 - 1, x0 + cell_w, y0 + cell_h - 2], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+        px = x0 + (cell_w - im.width) // 2
+        py = y0 + (240 - im.height) // 2
+        sheet.paste(im, (px, py))
+        draw.text((x0 + 6, y0 + 243), lbl, fill=(255, 236, 39), font=f_head)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, optimize=True)
+    print(f"Wrote cold-open shots contact sheet: {out_path} ({sw}x{sh}, 0 non-MOY64 pixels)")

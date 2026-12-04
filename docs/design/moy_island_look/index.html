@@ -367,6 +367,12 @@
   <div class="toolbar" role="toolbar" aria-label="Scene controls">
     <button id="btnPlay" class="toggle-btn active-cool" title="Play or pause animation (Space)">⏸ Pause</button>
 
+    <div class="ctrl-group" role="group" aria-label="Cold open shot">
+      <span class="ctrl-label">Shot</span>
+      <button data-shot="shot01" class="active">01</button>
+      <button data-shot="shot02">02</button>
+    </div>
+
     <div class="ctrl-group" role="group" aria-label="Integer scale">
       <span class="ctrl-label">Scale</span>
       <button id="scale1" data-scale="1">1×</button>
@@ -955,6 +961,7 @@
   // -------------------------------------------------------------------------
   const state = {
     playing: true,
+    shot: "shot01",
     scale: 3,
     framing: "desk",
     lighting: true,
@@ -1328,8 +1335,330 @@
     }
   }
 
+  function blitLitSprite(dst, dw, dh, sheet, lightSheet, sx0, sy0, sw, sh, dx, dy, ramps, lit, flipX = false, exempt = null) {
+    if (!sheet) return;
+    for (let y = 0; y < sh; y++) {
+      const py = dy + y;
+      if (py < 0 || py >= dh) continue;
+      for (let x = 0; x < sw; x++) {
+        const px = dx + x;
+        if (px < 0 || px >= dw) continue;
+        const srcX = flipX ? (sw - 1 - x) : x;
+        const si = (sy0 + y) * sheet.w + (sx0 + srcX);
+        let c = sheet.data[si];
+        if (c === TRANSP) continue;
+        if (lit && lightSheet && (!exempt || !exempt.has(c))) {
+          const lv = lightSheet.data[si];
+          if (c !== 7 && lv < 5) c = ramps[c][lv];
+        }
+        dst[py * dw + px] = c;
+      }
+    }
+  }
+
+  function fbRectFill(dst, dw, dh, x, y, w, h, c) {
+    const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
+    const x1 = Math.min(dw, Math.round(x + w)), y1 = Math.min(dh, Math.round(y + h));
+    for (let yy = y0; yy < y1; yy++) {
+      const row = yy * dw;
+      for (let xx = x0; xx < x1; xx++) dst[row + xx] = c;
+    }
+  }
+
+  function fbRect(dst, dw, dh, x, y, w, h, c) {
+    const ix = Math.round(x), iy = Math.round(y), iw = Math.round(w), ih = Math.round(h);
+    fbRectFill(dst, dw, dh, ix, iy, iw, 1, c);
+    fbRectFill(dst, dw, dh, ix, iy + ih - 1, iw, 1, c);
+    fbRectFill(dst, dw, dh, ix, iy, 1, ih, c);
+    fbRectFill(dst, dw, dh, ix + iw - 1, iy, 1, ih, c);
+  }
+
+  function fbLine(dst, dw, dh, x0, y0, x1, y1, c) {
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy, x = x0, y = y0;
+    while (true) {
+      if (x >= 0 && x < dw && y >= 0 && y < dh) dst[y * dw + x] = c;
+      if (x === x1 && y === y1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x += sx; }
+      if (e2 <= dx) { err += dx; y += sy; }
+    }
+  }
+
+  function renderShot02(fb, vpW, vpH, framing, targetLayerIdx) {
+    const t = state.time;
+    const lt = ((t % 3.5) + 3.5) % 3.5;
+    const lit = state.lighting;
+    const tod = state.tod;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus[tod]) || BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
+    const rampsMid = (planeRamps && planeRamps.mid && planeRamps.mid[tod]) || rampsFocus;
+    const rampsFar = (planeRamps && planeRamps.far && planeRamps.far[tod]) || rampsFocus;
+    const skyTod = BUNDLE.skyTod[tod] || BUNDLE.skyTod.morning;
+    const seaTod = (BUNDLE.seaTod && BUNDLE.seaTod[tod]) || skyTod;
+    const rayTod = (BUNDLE.rayTod && BUNDLE.rayTod[tod]) || (tod === "night" ? NIGHT_RAY_UP : GOD_RAY_UP);
+    const cyanTint = BUNDLE.tints.cyan;
+    const redTint = BUNDLE.tints.red;
+    const tintMap = {
+      cyan: cyanTint, red: redTint, gold: BUNDLE.tints.gold,
+      green: BUNDLE.tints.green, obsidian: BUNDLE.tints.obsidian || cyanTint,
+    };
+    const isNight = (tod === "night");
+    const lightBoost = isNight ? 1.48 : 1.0;
+
+    // 0.5 s gentle push-in settle then lock (plus optional subtle mouse parallax)
+    const camPush = lt < 0.5 ? Math.round(4 * (1 - lt / 0.5)) : 0;
+    const swayX = camPush + state.mouseX * 5.0;
+    const swayY = state.mouseY * 1.6;
+    const ox = framing.ox, oy = framing.oy;
+    const waterPhase = Math.floor(t * 4.5) & 3;
+    const sunCycle = SUN_CYCLE[Math.floor(t * 2.2) & 3];
+
+    const meta = (BUNDLE.shots && BUNDLE.shots.shot02) || {
+      screen: [90, 68, 92, 64], aButton: [170, 144], stool: [136, 166], gems: [],
+    };
+    const [msx, msy, msw, msh] = meta.screen;
+    const [abx, aby] = meta.aButton;
+    const s02Gems = meta.gems || [];
+    const btnPressed = (lt >= 2.65 && lt <= 2.85);
+    const crtWake = (lt >= 2.80);
+    const crtDim = (lt >= 3.15);
+
+    fb.fill(targetLayerIdx >= 0 ? TRANSP : 0);
+
+    const s02Layers = [
+      { id: "01_sky",          px: 0.05, py: 0.03, lit: false, tier: "far", kind: "sky" },
+      { id: "02_sun",          px: 0.05, py: 0.03, lit: false, tier: "far", kind: "sun" },
+      { id: "03_distant_sea",  px: 0.14, py: 0.06, lit: false, tier: "far", kind: "sea" },
+      { id: "s02_far_bay",     px: 0.28, py: 0.12, lit: true,  tier: "far", kind: "solid" },
+      { id: "s02_terrace_hill",px: 0.88, py: 0.34, lit: true,  tier: "mid", kind: "hill" },
+      { id: "s02_game_machine",px: 0.88, py: 0.34, lit: true,  tier: "mid", kind: "machine" },
+    ];
+
+    for (let li = 0; li < s02Layers.length; li++) {
+      if (targetLayerIdx >= 0 && li !== targetLayerIdx) continue;
+      const def = s02Layers[li];
+      const dx = Math.round(swayX * def.px);
+      const dy = Math.round(swayY * def.py);
+      const layerImg = assets[def.id + ".png"];
+      const lightImg = def.lit ? assets[def.id + "_light.png"] : null;
+      if (!layerImg) continue;
+      const ldata = layerImg.data;
+      const ltdata = lightImg ? lightImg.data : null;
+      const layerRamps = (def.tier === "far") ? rampsFar : rampsMid;
+
+      for (let y = 0; y < vpH; y++) {
+        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy + dy));
+        const srcRow = wy * WORLD_W;
+        const dstRow = y * vpW;
+        const byRow = BAYER4[y & 3];
+        for (let x = 0; x < vpW; x++) {
+          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox + dx));
+          let c = ldata[srcRow + wx];
+          if (c === TRANSP) continue;
+          if (lit) {
+            if (def.kind === "sky") {
+              c = skyTod[c];
+              if (isNight && wy < HORIZON_Y - 10) {
+                const sh = ((wx * 374761393 + wy * 668265263) ^ (wx >> 2)) & 1023;
+                if (sh === 7) c = (((Math.floor(t * 3 + wx) & 3) === 0) ? 7 : 48);
+              }
+            } else if (def.kind === "sun") {
+              if (isNight) {
+                const md = Math.hypot(wx - SUN_X, wy - (SUN_Y - 12));
+                const cd = Math.hypot(wx - (SUN_X + 7), wy - (SUN_Y - 16));
+                if (md < 14 && cd > 11) c = 48;
+                else continue;
+              } else {
+                const cyc = sunCycle[c];
+                if (cyc !== undefined) c = cyc;
+                c = skyTod[c];
+              }
+            } else if (def.kind === "sea") {
+              const rowOff = (waterPhase + (wy >> 2)) & 3;
+              const cyc = WATER_CYCLE[rowOff][c];
+              if (cyc !== undefined) c = cyc;
+              c = seaTod[c];
+            } else if (ltdata) {
+              const isABtn = (def.kind === "machine" && wx >= abx - 9 && wx <= abx + 9 && wy >= aby - 6 && wy <= aby + 5 && (c === 8 || c === 36 || c === 7));
+              const isGemCore = (def.kind === "machine" && wy >= 42 && wy <= 61 && wx >= 90 && wx <= 183 && c !== 0 && c !== 54 && c !== 55);
+              const isTowerWin = (def.kind === "hill" && isNight && wx >= 21 && wx <= 24 && wy >= 54 && wy <= 68 && c === 1);
+              const lv = ltdata[srcRow + wx];
+              if (isTowerWin) {
+                c = wy <= 61 ? 10 : 9;
+              } else if (!isABtn && !isGemCore && lv < 5) {
+                c = layerRamps[c][lv];
+              }
+              if (def.kind === "machine") {
+                const bayer = byRow[x & 3] / 16.0;
+                if (wy >= 42 && wy <= 66 && wx >= 84 && wx <= 190) {
+                  for (let gi = 0; gi < s02Gems.length; gi++) {
+                    const g = s02Gems[gi];
+                    const gd = Math.hypot(wx - g.x, wy - g.y);
+                    const gPulse = 0.78 + 0.35 * Math.sin(t * 3.4 + g.phase);
+                    if (gd <= 1.6 && gPulse > 0.90) {
+                      c = 7;
+                    } else if (c !== 0 && gd > 4.5 && gd < 10.5 * lightBoost) {
+                      const str = (1.0 - (gd - 4.5) / (6.2 * lightBoost)) * gPulse;
+                      if (str > 0.28 + bayer * 0.56) c = tintMap[g.tint][c];
+                    }
+                  }
+                }
+                if (crtWake && !crtDim) {
+                  const sdx = Math.max(0, Math.max(msx - wx, wx - (msx + msw)));
+                  const sdy = Math.max(0, Math.max(msy - wy, wy - (msy + msh)));
+                  const sDist = Math.hypot(sdx, sdy);
+                  if (c !== 0 && c !== 8 && c !== 36 && sDist > 0 && sDist < 12.0) {
+                    if ((1.0 - sDist / 12.0) > 0.28 + bayer * 0.56) c = cyanTint[c];
+                  }
+                }
+                if (c !== 0 && !isABtn) {
+                  const rDist = Math.hypot(wx - abx, wy - aby);
+                  if (rDist > 7.5 && rDist < 13.0) {
+                    if ((1.0 - rDist / 13.0) > 0.42 + bayer * 0.52) c = redTint[c];
+                  }
+                }
+              }
+            }
+          }
+          fb[dstRow + x] = c;
+        }
+      }
+
+      const props = assets["props_sheet.png"];
+      if (def.kind === "sky" && props) {
+        for (const cl of clouds) {
+          const cx = Math.floor(((cl.x + t * cl.speed) % (WORLD_W + 32)) - 24) - ox - dx;
+          const cy = Math.floor(cl.y) - oy - dy;
+          blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+        }
+      } else if (def.kind === "sun" && lit) {
+        const sx = SUN_X - ox - dx, sy = SUN_Y - oy - dy;
+        const maxY = Math.min(vpH, HORIZON_Y - oy - dy + 2);
+        const rayStrength = isNight ? 0.38 : (tod === "day" ? 0.36 : 0.65);
+        for (let y = 0; y < maxY; y++) {
+          const byRow = BAYER4[y & 3];
+          const dstRow = y * vpW;
+          for (let x = 0; x < vpW; x++) {
+            const rx = x - sx, ry = y - sy;
+            const dist = Math.hypot(rx, ry);
+            if (dist < 22) continue;
+            const wave = Math.sin(Math.atan2(ry, rx) * 11.0 + Math.sin(t * 0.55) * 0.22);
+            const inten = (wave * 0.5 + 0.5) * Math.max(0, 1.0 - dist / 210.0) * rayStrength;
+            if (wave > 0.22 && inten > (byRow[x & 3] / 16.0) * 0.88) {
+              const cur = fb[dstRow + x];
+              if (cur !== TRANSP) fb[dstRow + x] = rayTod[cur];
+            }
+          }
+        }
+      } else if (def.kind === "solid" && props) {
+        for (const bd of birds) {
+          const bx = Math.floor(((bd.x - t * bd.speed) % (WORLD_W + 40) + WORLD_W + 40) % (WORLD_W + 40) - 20) - ox - dx;
+          const by = Math.floor(bd.y + Math.sin(t * 2.2 + bd.phase) * 2.5) - oy - dy;
+          const bf = (Math.floor(t * 5.0 + bd.phase) & 1) * 8;
+          blitSprite(fb, vpW, vpH, props, bf, 0, 8, 8, bx, by, lit ? (c => rampsFar[c][2]) : null);
+        }
+      } else if (def.kind === "hill" && props) {
+        for (const [gx, gy, ph] of [[96, 198, 0.0], [164, 206, 1.3], [224, 196, 2.4], [250, 184, 3.7]]) {
+          const gf = Math.sin(t * 2.6 + ph) > 0.1 ? 52 : 44;
+          blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx - ox - dx, gy - oy - dy, lit ? (c => rampsMid[c][3]) : null);
+        }
+      } else if (def.kind === "machine") {
+        if (btnPressed) {
+          const bx = abx - ox - dx, by = aby - oy - dy;
+          fbRectFill(fb, vpW, vpH, bx - 7, by - 4, 15, 3, lit ? rampsMid[29][2] : 29);
+          fbRectFill(fb, vpW, vpH, bx - 7, by - 1, 15, 4, 8);
+          fbLine(fb, vpW, vpH, bx - 4, by - 1, bx + 4, by - 1, 36);
+          fbRectFill(fb, vpW, vpH, bx + 2, by - 1, 1, 1, 7);
+        }
+        if (crtWake) {
+          const sx = msx - ox - dx, sy = msy - oy - dy;
+          const bgCol = crtDim ? 55 : 1;
+          const barCol = crtDim ? 59 : 27;
+          const fillCol = crtDim ? 60 : 41;
+          fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, bgCol);
+          const icx = sx + Math.floor(msw / 2), icy = sy + 20;
+          fbRectFill(fb, vpW, vpH, icx - 6, icy - 6, 12, 11, crtDim ? 51 : 13);
+          fbRectFill(fb, vpW, vpH, icx + 2, icy - 6, 4, 4, bgCol);
+          fbRectFill(fb, vpW, vpH, icx - 6, icy + 3, 12, 2, crtDim ? 54 : 2);
+          fbRectFill(fb, vpW, vpH, icx - 4, icy - 2, 2, 2, 7);
+          fbRectFill(fb, vpW, vpH, icx,     icy - 2, 2, 2, 7);
+          const bx0 = sx + 14, by0 = sy + 40, bw = msw - 28, bh = 10;
+          fbRect(fb, vpW, vpH, bx0, by0, bw, bh, barCol);
+          fbRectFill(fb, vpW, vpH, bx0 + 3, by0 + 3, crtDim ? 10 : 8, bh - 6, fillCol);
+          fbRect(fb, vpW, vpH, sx, sy, msw, msh, barCol);
+        }
+      }
+    }
+
+    // Focus character layer: Moy + canonical checkered cloth + sparkle glint
+    if (targetLayerIdx < 0 || targetLayerIdx === 6) {
+      const dx = Math.round(swayX * 0.88);
+      const dy = Math.round(swayY * 0.34);
+      const moyS = assets["s02_moy_sheet.png"];
+      const moyL = assets["s02_moy_sheet_light.png"];
+      const fxS = assets["s02_fx_sheet.png"];
+      const fxL = assets["s02_fx_sheet_light.png"];
+
+      let mx = 212, my = 184, slot = 0;
+      if (lt < 1.05) {
+        mx = 212; my = 184;
+        slot = (Math.floor(lt * 6.5) & 1);
+      } else if (lt < 1.48) {
+        mx = 216; my = 184;
+        slot = (lt < 1.42) ? 2 : 3;
+      } else if (lt < 2.02) {
+        const u = (lt - 1.48) / 0.54;
+        mx = 216 + (158 - 216) * u;
+        my = 185 - Math.abs(Math.sin(u * Math.PI * 3)) * 3;
+        slot = (Math.floor(u * 6) & 1) ? 4 : 3;
+      } else if (lt < 2.42) {
+        const u = (lt - 2.02) / 0.40;
+        mx = 158 + (136 - 158) * u;
+        my = 185 + (166 - 185) * u - Math.sin(u * Math.PI) * 16;
+        slot = 5;
+      } else {
+        mx = 136; my = 166; slot = 6;
+        if (lt >= 2.58 && lt <= 2.92) {
+          mx = 146; slot = 7;
+        } else if (lt >= 2.92 && lt < 3.24) {
+          slot = 8;
+        }
+      }
+
+      const dstX = Math.round(mx) - 20 - ox - dx;
+      const dstY = Math.round(my) - 36 - oy - dy;
+      if (lt < 1.05 && slot === 1) {
+        const qx = 194 - ox - dx, qy = 154 - oy - dy;
+        fbLine(fb, vpW, vpH, qx, qy, qx - 4, qy - 3, 7);
+        fbLine(fb, vpW, vpH, qx, qy + 10, qx - 4, qy + 13, 7);
+      }
+      blitLitSprite(fb, vpW, vpH, moyS, moyL, slot * 40, 0, 40, 40, dstX, dstY, rampsFocus, lit);
+
+      if (lt >= 1.12 && lt < 1.42 && fxS) {
+        const su = (lt - 1.12) / 0.30;
+        const cx = Math.round(196 + (226 - 196) * su) - 8 - ox - dx;
+        const cy = Math.round(166 - Math.sin(su * Math.PI) * 20) - 9 - oy - dy;
+        blitLitSprite(fb, vpW, vpH, fxS, fxL, 0, 0, 16, 18, cx, cy, rampsFocus, lit);
+        fbLine(fb, vpW, vpH, cx - 5, cy + 5, cx - 1, cy + 7, 7);
+      }
+      if (lt >= 1.08 && lt <= 1.46 && fxS) {
+        const gAge = (lt - 1.08) / 0.38;
+        const gIdx = (gAge < 0.25 || gAge > 0.75) ? 0 : ((gAge < 0.40 || gAge > 0.60) ? 1 : 2);
+        const gx = 192 - 8 - ox - dx, gy = 112 - 8 - oy - dy;
+        blitLitSprite(fb, vpW, vpH, fxS, fxL, 16 + gIdx * 16, 0, 16, 16, gx, gy, rampsFocus, lit);
+      }
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
+    if (state.shot === "shot02") {
+      renderShot02(fb, vpW, vpH, framing, targetLayerIdx);
+      return;
+    }
     const t = state.time;
     const lit = state.lighting;
     const tod = state.tod;
@@ -1724,6 +2053,14 @@
     btn.classList.toggle("active-cool", state.playing);
   });
 
+  document.querySelectorAll("[data-shot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.shot = btn.dataset.shot;
+      state.time = 0;
+      document.querySelectorAll("[data-shot]").forEach((b) => b.classList.toggle("active", b === btn));
+    });
+  });
+
   document.querySelectorAll("[data-scale]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.scale = Number(btn.dataset.scale);
@@ -1805,18 +2142,14 @@
   // Boot: Load all indexed PNG assets and start 60 fps loop
   // -------------------------------------------------------------------------
   async function boot() {
-    const needed = [
-      "01_sky.png", "02_sun.png", "03_distant_sea.png",
-      "04_far_island.png", "04_far_island_light.png",
-      "05_near_island.png", "05_near_island_light.png",
-      "06_castle_hill.png", "06_castle_hill_light.png",
-      "07_game_machine.png", "07_game_machine_light.png",
-      "08_moy.png", "08_moy_light.png",
-      "09_foreground.png", "09_foreground_light.png",
-      "moy_sheet.png", "moy_sheet_light.png",
-      "zip_sheet.png", "zip_sheet_light.png",
-      "props_sheet.png",
-    ];
+    if (window.location && window.location.hash) {
+      const h = window.location.hash.replace(/^#/, "");
+      if (h === "shot01" || (BUNDLE.shots && BUNDLE.shots[h])) {
+        state.shot = h;
+        document.querySelectorAll("[data-shot]").forEach((b) => b.classList.toggle("active", b.dataset.shot === h));
+      }
+    }
+    const needed = Object.keys(BUNDLE.pngs || {});
     await Promise.all(needed.map(async (f) => { assets[f] = await loadIndexedAsset(f); }));
 
     initExplodedUI();

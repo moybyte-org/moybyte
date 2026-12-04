@@ -2083,13 +2083,17 @@ def draw_checkered_cloth(
     y0: int,
     pose: str = "hand",
     outline_over: bool = False,
+    flip_x: bool = False,
 ) -> None:
     """Draw Moy's soft white-and-lavender checkered cloth from ONE shared weave & fold model.
     pose: 'hand' (bunched in paw), 'hand_rub' (wiping motion with trailing hem),
-          or 'shoulder' (draped with weight over Moy's right shoulder ledge).
+          or 'shoulder' (draped with weight over Moy's shoulder).
+    flip_x: mirror horizontally (e.g. left-shoulder drape vs right-shoulder drape).
     """
     assert pose in _CLOTH_POSES, f"Unsupported cloth pose {pose!r}"
-    grid = _CLOTH_POSES[pose]
+    raw_grid = _CLOTH_POSES[pose]
+    grid = tuple(row[::-1] for row in raw_grid) if flip_x else raw_grid
+    gw = len(grid[0])
     filled = {
         (rx, ry)
         for ry, row in enumerate(grid)
@@ -2098,9 +2102,10 @@ def draw_checkered_cloth(
     }
 
     if outline_over:
-        # Soft 1px contact shadow on Moy's body just beneath/left of the draped edge
+        # Soft 1px contact shadow on Moy's body just beneath/beside the draped edge
+        sh_dx = 1 if flip_x else -1
         for rx, ry in filled:
-            for ddx, ddy in ((-1, 0), (0, 1)):
+            for ddx, ddy in ((sh_dx, 0), (0, 1)):
                 if (rx + ddx, ry + ddy) not in filled:
                     px, py = x0 + rx + ddx, y0 + ry + ddy
                     c_bg = buf.get(px, py)
@@ -2118,6 +2123,7 @@ def draw_checkered_cloth(
         for rx, ch in enumerate(row):
             if ch == ".":
                 continue
+            sx = (gw - 1 - rx) if flip_x else rx
             if ch in ("A", "a"):
                 pleat, shade = 0, (1 if ch == "A" else 0)
             elif ch in ("B", "b"):
@@ -2131,14 +2137,14 @@ def draw_checkered_cloth(
 
             if pose == "hand":
                 # Check weave angles gently down-left with the hanging corner & steps across folds
-                u = rx + pleat * 1.15 - (ry - 3) * (0.18 if pleat == 0 else -0.05)
-                v = ry + pleat * 0.95 + (0.24 * max(0, 3 - rx) if ry >= 5 else 0.0)
+                u = sx + pleat * 1.15 - (ry - 3) * (0.18 if pleat == 0 else -0.05)
+                v = ry + pleat * 0.95 + (0.24 * max(0, 3 - sx) if ry >= 5 else 0.0)
             elif pose == "hand_rub":
-                u = rx + pleat * 1.15 - (ry - 2) * 0.24
-                v = ry + pleat * 0.95 + rx * 0.14
+                u = sx + pleat * 1.15 - (ry - 2) * 0.24
+                v = ry + pleat * 0.95 + sx * 0.14
             else:
                 # Foreshortened slightly over the shoulder crest, then straight weighted hang
-                u = rx + pleat * 1.10
+                u = sx + pleat * 1.10
                 v = (ry * 1.4 if ry <= 1 else ry + 0.8) + pleat * 0.95
 
             col, lv = _sample_cloth_pixel(u, v, shade)
@@ -3034,10 +3040,10 @@ def render_scene_screenshot(
 
 def render_viewer_frames_via_node(
     bundle_js: str,
-    requests: Sequence[Tuple[str, float] | Tuple[str, float, str]],
+    requests: Sequence[Tuple[str, float] | Tuple[str, float, str] | Tuple[str, float, str, str]],
 ) -> List[Tuple[int, int, bytes]]:
     """Run docs/design/moy_island_look/index.html's actual JS viewer engine in Node
-    and return indexed MOY64 framebuffers for each (framing, t_sec[, tod]) request.
+    and return indexed MOY64 framebuffers for each (framing, t_sec[, tod[, shot]]) request.
     """
     html = (HERE / "index.html").read_text(encoding="utf-8")
     needle = '<script src="layers_bundle.js"></script>'
@@ -3048,7 +3054,12 @@ def render_viewer_frames_via_node(
     subprocess.run(["node", "--check"], input=viewer_js.encode("utf-8"), check=True)
 
     req_json = json.dumps([
-        {"framing": r[0], "t": r[1], "tod": (r[2] if len(r) > 2 else "morning")}
+        {
+            "framing": r[0],
+            "t": r[1],
+            "tod": (r[2] if len(r) > 2 else "morning"),
+            "shot": (r[3] if len(r) > 3 else "shot01"),
+        }
         for r in requests
     ])
     harness = f"""
@@ -3077,7 +3088,7 @@ const makeEl = () => ({{
 }});
 const els = new Map();
 globalThis.window = globalThis;
-globalThis.location = {{ protocol: "file:" }};
+globalThis.location = {{ protocol: "file:", hash: "" }};
 globalThis.requestAnimationFrame = () => 0;
 globalThis.addEventListener = () => {{}};
 globalThis.document = {{
@@ -3098,13 +3109,14 @@ globalThis.document = {{
   for (const r of reqs) {{
     window.MOY_SCENE.state.framing = r.framing;
     window.MOY_SCENE.state.tod = r.tod || "morning";
+    window.MOY_SCENE.state.shot = r.shot || "shot01";
     window.MOY_SCENE.state.lighting = true;
     window.MOY_SCENE.state.mouseX = 0;
     window.MOY_SCENE.state.mouseY = 0;
     window.MOY_SCENE.applyLayout();
     const res = window.MOY_SCENE.renderNow(r.t);
     for (let i = 0; i < res.fb.length; i++) {{
-      if (res.fb[i] >= 64) throw new Error("Non-MOY64 index " + res.fb[i] + " at t=" + r.t);
+      if (res.fb[i] >= 64) throw new Error("Non-MOY64 index " + res.fb[i] + " at shot=" + r.shot + " t=" + r.t);
     }}
     metas.push({{ w: res.w, h: res.h }});
     bufs.push(Buffer.from(res.fb.slice()));
@@ -3643,6 +3655,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=None,
         help="Optional output path for a Before/After atmospheric-muting comparison sheet PNG.",
     )
+    parser.add_argument(
+        "--shots-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for the multi-shot cold-open contact sheet PNG.",
+    )
     args = parser.parse_args(argv)
     LAYERS_DIR.mkdir(parents=True, exist_ok=True)
     moys_tiles, moys_sheet, moys_data = load_moys_jump()
@@ -3682,6 +3700,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     save_indexed_png(LAYERS_DIR / "moys_jump_tiles.png", moys_sheet, is_light=False)
     save_indexed_png(LAYERS_DIR / "props_sheet.png", props_sheet, is_light=False)
 
+    # Build cold-open shots 02+ layers reusing build_assets primitives and Shot 01 assets
+    import sys as _sys
+    if str(HERE) not in _sys.path:
+        _sys.path.insert(0, str(HERE))
+    import shots_builder
+    extra_shots_meta = shots_builder.build_all_extra_shots(LAYERS_DIR)
+
     # Four coarse hub Time-of-Day steps + per-depth-plane atmospheric muting (owner decisions 2026-12-03 & 2026-12-04):
     # Pure MOY64 palette remaps/ramps across focus (full sat), mid (moderate step down), and far (most muted, lighter/cooler).
     plane_tod_ramps, sky_tod, sea_tod, ray_tod = build_depth_tod_palettes()
@@ -3710,6 +3735,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "zipRoute": ZIP_ROUTE,
             "zipSmoke": ZIP_SMOKE_PUFFS,
         },
+        "shots": extra_shots_meta,
         "moy64": MOY64_RGB,
         "todRamps": tod_ramps,
         "planeRamps": plane_tod_ramps,
@@ -3753,6 +3779,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, 320, 240, 32, 0, 1, HERE / "screenshot_tdeck.png",
         tod="morning", t=0.0, zip_u=0.98,
     )
+    shots_builder.render_extra_shot_screenshots(bundle_js, HERE)
     print(f"Generated {len(png_files)} indexed MOY64 PNGs, screenshots, and shotA_standalone.html")
     if args.contact_sheet is not None:
         render_zip_route_contact_sheet(zip_sheet, bundle_js, args.contact_sheet)
@@ -3765,6 +3792,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6, game_lvl2,
             plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, bundle_js, args.mute_sheet,
         )
+    if args.shots_sheet is not None:
+        shots_builder.render_coldopen_contact_sheet(bundle_js, args.shots_sheet)
 
 
 if __name__ == "__main__":

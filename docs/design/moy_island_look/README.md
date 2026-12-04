@@ -148,6 +148,16 @@ Reworked the style reference into the cold open's **Shot 01** per owner notes (2
 
 ---
 
+## Shot 02 (Medium Grassy Terrace — `3.5–7.0 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 02 Desk](screenshot_shot02_desk.png) | ![Shot 02 T-Deck](screenshot_shot02_tdeck.png) |
+
+Medium terrace close-up (`BG-TERRACE-MED`, reusable for Shots 06, 13, and 15) built in `shots_builder.py` and selectable via the Shot picker (`#shot02`) in `index.html` / `shotA_standalone.html`. Reuses Shot 01's `01_sky.png`, `02_sun.png`, `03_distant_sea.png`, `props_sheet.png`, `draw_checkered_cloth`, and the depth-muted `MOY64` ramps (`far` bay & Paint Peak, `mid` terrace/steps/stone machine, `focus` full-saturation Moy, cloth, five R-B-Y-G-K crown gems, crimson A button, and waking CRT). Plays the full `3.5 s` Round 4 beat: right-side polishing with bunched cloth, bezel sparkle glint and mid-air cloth whip onto Moy's shoulder, walk left to the centred wooden step-stool, hop onto the stool, short-arm polite A tap, and sluggish cyan CRT wake.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
