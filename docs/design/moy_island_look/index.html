@@ -3791,7 +3791,7 @@
       else if (lt < 2.25) slot = 4;    // horror gasp + beret popped off head!
       else if (lt >= 2.45 && lt <= 2.68) {
         slot = 6;                      // NO-ARMS body spin/hop-twist whipping back-mounted brush!
-        spinFlip = (lt < 2.54);
+        spinFlip = (lt < 2.49);  // the brush swings round to the right and lets go of the paint at 2.49
       } else {
         slot = 5;                      // furious glare down-right AT THE YELLOW GEM!
         if (lt >= 2.65) dxJitter = (Math.floor(t * 12) & 1) ? 2 : -2;
@@ -3826,10 +3826,34 @@
       if ((Math.floor(t * 7) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 11, 18);
       drawDiamondGem(fb, vpW, vpH, gx, gy, 8, 2);
 
+      // The splat's flight (2.49..2.65, the brush swish to the splat): a blob of grey paint leaves the brush tip
+      // as the whip brings it round and grows as it flies at the lens, trailing droplets and two speed lines
+      const sxp0 = Math.round(vpW * 0.78), syp0 = 48;
+      if (lt >= 2.49 && lt < 2.65) {
+        const u = (lt - 2.49) / 0.16;
+        const tipX = dCutX + 36, tipY = dCutY - 60;
+        const at = (v) => [Math.round(tipX + (sxp0 - tipX) * v), Math.round(tipY + (syp0 - tipY) * v - Math.sin(v * Math.PI) * 14)];
+        const [bx, by] = at(u);
+        const br = Math.round(2 + 9 * u * u);
+        for (let d = 1; d <= 3; d++) {
+          const v = Math.max(0, u - d * 0.12);
+          const [qx, qy] = at(v);
+          const qr = Math.max(1, Math.round((2 + 9 * v * v) * 0.35));
+          fbCircleFill(fb, vpW, vpH, qx, qy, qr + 1, 0);
+          fbCircleFill(fb, vpW, vpH, qx, qy, qr, 51);
+        }
+        const [lx, ly] = at(Math.max(0, u - 0.30));
+        fbLine(fb, vpW, vpH, lx, ly - br, bx - br, by - br, 7);
+        fbLine(fb, vpW, vpH, lx, ly + br, bx - br, by + br - 1, 48);
+        fbCircleFill(fb, vpW, vpH, bx, by, br + 1, 0);
+        fbCircleFill(fb, vpW, vpH, bx, by, br, 51);
+        if (br >= 4) fbLine(fb, vpW, vpH, bx - br + 2, by - 2, bx - 2, by - br + 2, 50);
+      }
+
       // Organic GREY PAINT SPLAT flung onto upper-right lens corner (2.65..3.05 stick -> 3.05..3.45 squeaks off!)
       if (lt >= 2.65 && lt < 3.46) {
         const slide = lt < 3.05 ? 0 : (175 * (lt - 3.05) / 0.40);
-        const sxp = Math.round(vpW * 0.78), syp = Math.round(48 + slide);
+        const sxp = sxp0, syp = Math.round(syp0 + slide);
         if (slide > 1) {
           fbRectFill(fb, vpW, vpH, sxp - 15, 32, 30, Math.round(slide), 49);
         }
