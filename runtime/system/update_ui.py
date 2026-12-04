@@ -57,12 +57,7 @@ from ui_draw import AppHost
 from bar_layer import mini_btn as _bar_mini_btn
 from widgets import rect_in as _in   # one hit-test
 
-from ticks import _ticks_ms, _ticks_diff
-
-
-def _dots():
-    """One to three dots, stepping: a wait that is still running."""
-    return "." * (1 + _ticks_ms() // 400 % 3)
+from ticks import _ticks_ms, _ticks_diff, _dots
 
 
 # The site's install page's build for a channel: its card's picker names an

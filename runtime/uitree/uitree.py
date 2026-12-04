@@ -2806,8 +2806,8 @@ def progress(value, **p):
 
 def empty(title, **p):
     """A page that says why there is nothing: its icon, title and lines,
-    and the controls built inside it under them, centred, each its natural
-    width (a button's w=)."""
+    and the controls built inside it under them, centred across and down
+    the room it has, each control its natural width (a button's w=)."""
     return _node("empty", None, dict(p, title=title), _caller())
 
 

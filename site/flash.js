@@ -36,41 +36,84 @@ class Card {
     this.progress = el.querySelector(".prog");
     this.log = el.querySelector(".log");
     this.state = el.querySelector(".state");
-    // The build picker (site/build.py VARIANTS, and on the C3 the install or
-    // the update of each). A card with one build has no <select>, so `builds`
-    // falls back to the board's own default record and everything below reads
-    // the same shape either way.
-    this.picker = el.querySelector("select.variant");
+    // The card's choice (site/build.py's kind_choice): Update or Fresh
+    // install, none picked until the visitor picks, and the channel where the
+    // site carries more than one. The page's CSS shows the lines of the build
+    // picked; this names the button for it. A card with no build list falls
+    // back to the board's own record, so everything below reads one shape.
+    this.kinds = [...el.querySelectorAll(".kinds input")];
+    this.chans = [...el.querySelectorAll(".chan input")];
+    this.nogo = el.querySelector(".nogo");
+    this.confirm = el.querySelector(".confirm");
     this.file = el.querySelector(".older input[type=file]");
     this.builds = (this.board && this.board.builds && this.board.builds.length)
       ? this.board.builds : [this.board];
-    if (this.go) this.go.addEventListener("click", () => this.flash());
-    if (this.picker) this.picker.addEventListener("change", () => this.showBuild());
+    this.armed = false;
+    if (this.go) this.go.addEventListener("click", () => this.press());
+    if (this.nogo) this.nogo.addEventListener("click", () => this.showBuild());
+    for (const i of this.kinds.concat(this.chans)) i.addEventListener("change", () => this.showBuild());
     if (this.file) this.file.addEventListener("change", () => this.showBuild());
+    this.showBuild();
   }
 
-  // Which build the buttons act on: the picked variant, or a file the visitor
-  // downloaded from a release tag (older versions are not baked into the site
-  // -- see VARIANTS -- so handing the file back is how they get flashed).
+  kind() {
+    const k = this.kinds.find((i) => i.checked);
+    return k ? k.value : null;
+  }
+
+  // Which build the buttons act on: the kind and channel picked (null for an
+  // Update on a board that updates itself, or before a kind is picked).
   build() {
-    const want = this.picker ? this.picker.value : null;
-    return this.builds.find((b) => b && b.pick === want) || this.builds[0];
+    const kind = this.kind(), c = this.chans.find((i) => i.checked);
+    const chan = c ? c.value : this.builds[0] && this.builds[0].variant;
+    if (!this.kinds.length) return this.builds[0];
+    return this.builds.find((b) => b && b.kind === kind && b.variant === chan) || null;
   }
 
   chosenFile() {
     return this.file && this.file.files && this.file.files[0];
   }
 
-  // Show the selected build's provenance and download link, hide the rest.
-  // Toggling rather than rewriting: those lines carry links, and generating
-  // them here would mean building markup in JS.
+  // The button names what it will do: Update to v..., Erase and install
+  // v..., or what is missing. Any change of choice disarms a Fresh install's
+  // second press.
   showBuild() {
-    const want = this.build().pick;
-    for (const el of this.el.querySelectorAll("[data-variant]"))
-      el.hidden = el.dataset.variant !== want;
-    const file = this.chosenFile();
-    if (this.go)
-      this.go.textContent = file ? "Flash " + file.name : "Flash this board";
+    this.armed = false;
+    if (this.nogo) this.nogo.hidden = true;
+    if (this.confirm) this.confirm.hidden = true;
+    if (!this.go) return;
+    this.go.classList.remove("erase-go");
+    const file = this.chosenFile(), b = this.build(), kind = this.kind();
+    const v = b ? (b.version || b.variant_label || "this build") : "";
+    this.go.disabled = busy || !SUPPORTED || (!file && !b);
+    this.go.hidden = !file && !!kind && !b;
+    this.go.textContent = file ? "Flash " + file.name
+      : !kind && this.kinds.length ? "Pick Update or Fresh install"
+      : !b ? "Updates on the board itself"
+      : b.kind === "update" ? "Update to " + v
+      : "Erase and install " + v;
+    if (b && b.kind === "install" && !file) this.go.classList.add("erase-go");
+  }
+
+  // A Fresh install asks once: the first press says what goes and arms the
+  // button; the second, its own gesture (requestPort needs one), flashes.
+  press() {
+    const b = this.build();
+    if (!this.chosenFile() && b && b.kind === "install" && !this.armed) {
+      this.armed = true;
+      this.go.textContent = "Yes, erase it and install " + (b.version || "this build");
+      if (this.nogo) this.nogo.hidden = false;
+      if (this.confirm) {
+        this.confirm.textContent = "This erases everything on the board: its carts, saves, "
+          + "Wi-Fi and password. Press again to go on, or Cancel.";
+        this.confirm.hidden = false;
+      }
+      return;
+    }
+    this.armed = false;
+    if (this.nogo) this.nogo.hidden = true;
+    if (this.confirm) this.confirm.hidden = true;
+    this.flash();
   }
 
   say(line) {
@@ -144,7 +187,7 @@ class Card {
   // over HTTPS makes corruption unlikely, but a half-cached 4 MB file is
   // exactly the thing you want to catch BEFORE it is on the board.
   async image() {
-    const b = this.build();
+    const b = this.build() || this.builds[0];
     // A file the visitor downloaded from a release tag. There is no expected
     // size or hash for it -- the site was not built with it -- so it is checked
     // the two ways that still work: it must LOOK like an ESP32 app image, and
@@ -184,7 +227,7 @@ class Card {
 
   async flash() {
     if (busy) return;
-    const b = this.build();
+    const b = this.build() || this.builds[0];
     let port, transport, loader, written = false;
     try {
       // Must be the first thing after the click: requestPort() needs the user
@@ -279,7 +322,7 @@ class Card {
       this.status(msg + this.advice(msg), "warn");
     } finally {
       busy = false;
-      document.querySelectorAll(".board .go").forEach((g) => (g.disabled = false));
+      cards.forEach((c) => c.showBuild());
       // The lines go back to the board's resting state before the port
       // closes, on every way out: a port left with them asserted holds the
       // chip in reset or in the loader.
@@ -309,6 +352,9 @@ class Card {
         await self.moySetup.run(box, port, {
           lines: b.rest,
           wait: 120000,
+          did: ["Flashed " + (b.version || "the build") + (b.kind === "update"
+            ? ": an update, which kept its carts" : ": a fresh install"),
+                "The board restarted into it"],
           done: (c, secret) => {
             self.moyLink.init({ show: (_c, text, cls, link) => {
               said.textContent = text + (link ? " " : "");
@@ -337,14 +383,15 @@ class Card {
 const cards = [...document.querySelectorAll(".board")].map((el) => new Card(el));
 
 // An address that names a board and a build (`?board=c3_zero&build=beta_update`,
-// a board's update screen sends its owner here) has that build picked on its
-// card; the page's own script picked the card.
+// a board's update screen sends its owner here) has that build's kind and
+// channel picked on its card; the page's own script picked the card.
 {
   const q = new URLSearchParams(location.search);
   const card = cards.find((c) => c.board && c.board.id === q.get("board"));
-  const want = q.get("build");
-  if (card && card.picker && want && card.builds.some((b) => b && b.pick === want)) {
-    card.picker.value = want;
+  const b = card && card.builds.find((x) => x && x.pick === q.get("build"));
+  if (b) {
+    for (const i of card.kinds) i.checked = i.value === b.kind;
+    for (const i of card.chans) i.checked = i.value === b.variant;
     card.showBuild();
   }
 }

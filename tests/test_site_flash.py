@@ -389,10 +389,11 @@ def test_the_zero_is_reset_into_the_loader_and_out_of_it():
     assert zero["manual"] and "BOOT" in zero["manual"]
     # It IS the cart store -- no card slot -- so its install note cannot
     # borrow a console's "an SD card is not touched", and it updates from its
-    # browser page.
+    # page in a browser.
     note = zero["install"].lower()
     assert "internal storage" in note and "sd card" not in note
-    assert "browser page" in note
+    assert "its page in a browser" in zero["self_update"]
+    assert "sd card" not in build.KINDS["install"][1].lower()
 
 
 def test_the_fetcher_and_the_workflow_agree_on_artifact_names():
@@ -435,7 +436,7 @@ def test_a_beta_board_says_so_and_why(site):
     betas = [b for b in build.BOARDS if "beta" in b]
     assert betas, "no board is beta any more -- this check has stopped biting"
     for board in build.BOARDS:
-        card = re.search(r'<li class="board" data-board="%s">(.*?)</li>' % board["id"],
+        card = re.search(r'<li class="board[^"]*" data-board="%s">(.*?)</li>' % board["id"],
                          html, re.S).group(1)
         option = re.search(r'<option value="%s">(.*?)</option>' % board["id"],
                            html).group(1)
@@ -466,8 +467,8 @@ def test_the_heros_play_mark_styles_leave_the_flash_button_alone():
 def test_an_address_naming_a_board_and_a_build_picks_them(site):
     """A board with one app slot sends its owner here from its update
     screen (runtime/system/update_ui.py's install_page): the page opens on
-    that board's card with that build picked, its line and its download
-    shown."""
+    that board's card with that build's kind and channel picked, its lines
+    and its download shown."""
     import functools
     import http.server
     import threading
@@ -483,12 +484,15 @@ def test_an_address_naming_a_board_and_a_build_picks_them(site):
             page = browser.new_page()
             page.goto(base + "?board=c3_zero&build=stable_update#flash")
             page.wait_for_function("document.querySelector('.board[data-board=c3_zero] "
-                                   "select.variant').value === 'stable_update'")
+                                   ".kinds input:checked')")
             got = page.evaluate("""() => {
               const card = document.querySelector('.board[data-board=c3_zero]');
-              const shown = [...card.querySelectorAll('[data-variant]')]
-                .filter((e) => !e.hidden).map((e) => e.dataset.variant);
+              const picked = (sel) => (card.querySelector(sel + ' input:checked') || {}).value;
+              const shown = [...card.querySelectorAll('.btn.dl[data-kind]')]
+                .filter((e) => getComputedStyle(e).display !== 'none')
+                .map((e) => e.dataset.kind + '/' + e.dataset.chan);
               return {device: document.getElementById('device').value, hidden: card.hidden,
+                      kind: picked('.kinds'), chan: picked('.chan'),
                       others: [...document.querySelectorAll('.boards .board')]
                         .filter((c) => !c.hidden).length, shown: shown};
             }""")
@@ -498,5 +502,81 @@ def test_an_address_naming_a_board_and_a_build_picks_them(site):
     finally:
         httpd.shutdown()
     assert got["device"] == "c3_zero" and not got["hidden"] and got["others"] == 1, got
-    assert set(got["shown"]) == {"stable_update"}, got
+    assert got["kind"] == "update" and got["chan"] in ("stable", None), got
+    assert set(got["shown"]) == {"update/stable"}, got
     assert none == "", none
+
+
+def test_the_first_choice_is_update_or_fresh_install(site):
+    """Every card asks first whether to update or to start fresh, as two
+    radio cards with neither picked (a page cannot tell what a board runs
+    before it connects), each saying what it keeps or erases; the channel is
+    a switch under them. Each build's lines are tagged with its kind and
+    channel, which the page's CSS shows for the pick with no script, and a
+    board with no cable update says it updates itself."""
+    out, html = site
+    manifest = json.load(open(os.path.join(out, "firmware", "manifest.json")))
+    for entry in manifest["boards"]:
+        card = html[html.index('data-board="%s"' % entry["id"]):]
+        card = card[:card.index("</li>")]
+        assert card.index('value="update"') < card.index('value="install"') < card.index('class="btn pri go"')
+        assert "checked" not in card[:card.index("</fieldset>")], "a kind is picked for the visitor"
+        assert "Keeps its carts, saves, Wi-Fi and password." in card
+        assert "Erases everything on it" in card
+        kinds = set(b["kind"] for b in entry["builds"])
+        assert ('class="fwnote selfup" data-kind="update"' in card) == ("update" not in kinds), entry["id"]
+        for b in entry["builds"]:
+            assert 'class="btn dl" data-kind="%s" data-chan="%s"' % (b["kind"], b["variant"]) in card
+    assert ".board:not(:has(.kinds input:checked)) [data-kind]{display:none}" in html
+
+
+def test_a_board_that_updates_itself_shows_only_the_note_on_update(site):
+    """On a board with no cable update image, Update is the board's own over
+    Wi-Fi: picked, the card is the choice and that note, and everything only a
+    cable flash uses (the channel, the button and its lines, a different
+    version, the reset checkbox, the progress) is `flashonly`, which the CSS
+    hides then, with no script. The C3, whose Update is a cable flash, keeps
+    them."""
+    _, html = site
+    rule = ".board.selfup:has(.kinds input[value=update]:checked) .flashonly{display:none}"
+    assert rule in html
+    for board in build.BOARDS:
+        import re
+        m = re.search(r'<li class="(board[^"]*)" data-board="%s">(.*?)</li>' % board["id"], html, re.S)
+        selfup, card = m.group(1) == "board selfup", m.group(2)
+        assert selfup == (not board.get("update")), board["id"]
+        for part in ('class="act flashonly"', 'class="older flashonly"',
+                     'class="confirm flashonly"', '<div class="flashonly"><p class="state">'):
+            assert part in card, (board["id"], part)
+        if board["manual"]:
+            assert 'class="erase manual flashonly"' in card, board["id"]
+        # What stays is the choice and, on Update, the board's own way.
+        assert "flashonly" not in card[:card.index('class="kinds"') + 400].split("</fieldset>")[0]
+        assert ('class="fwnote selfup" data-kind="update"' in card) == selfup
+
+
+def test_the_channel_is_a_switch_under_the_choice(tmp_path):
+    """With both channels published, a card's channel is a small radio
+    switch under the kind cards, its first build's channel picked."""
+    src = os.path.join(str(tmp_path), "fw")
+    for variant in ("stable", "beta"):
+        for board in build.BOARDS:
+            folder = os.path.join(src, variant, board["id"])
+            os.makedirs(folder)
+            for _kind, name in build.downloads(board):
+                with open(os.path.join(folder, name), "wb") as f:
+                    f.write(bytes(range(256)) * 8 + name.encode())
+    out = str(tmp_path / "_site")
+    sys.argv = ["build.py", "--out", out, "--no-player", "--firmware", src]
+    build.main()
+    html = open(os.path.join(out, "index.html"), encoding="utf-8").read()
+    card = html[html.index('data-board="c3_zero"'):]
+    card = card[:card.index("</li>")]
+    assert card.index('class="kinds"') < card.index('class="chan flashonly"')
+    assert 'name="chan-c3_zero" value="stable" checked> Latest' in card
+    assert 'name="chan-c3_zero" value="beta"> Dev' in card
+
+
+def test_the_flash_hint_is_two_lines(site):
+    _, html = site
+    assert '<div class="hint lines">' in html
