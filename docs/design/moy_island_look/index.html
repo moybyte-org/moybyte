@@ -4416,12 +4416,13 @@
   }
 
   function renderShot15(fb, vpW, vpH, framing) {
-    // Shot 15 (40.50..44.50 s -> lt = 0.0..4.00 s): Moy decides. Terrace reframed 18 px right with the empty crown
-    // top-left. Cog trudges off left without its wrench; Moy holds a long look up at the empty
-    // crown, turns to the lens (the film's one eye contact), a picture-only bubble (Moy -> five gems), a body shrug
-    // and a nod, then hops right toward the steps as the warm horizon breaks. No cloth, no arms.
+    // Shot 15 (45.00..50.00 s -> lt = 0.0..5.00 s): Moy decides. Terrace reframed 18 px right with the empty crown
+    // top-left. Cog stays under the crown without its wrench: Moy and Cog hold a long look up at the empty crown,
+    // Cog turns to Moy, Moy turns to the lens (the film's one eye contact), a picture-only bubble (Moy -> five
+    // gems), a body shrug and a nod, then Moy hops right toward the steps as the warm horizon breaks; Cog watches
+    // it go and gives one little hop. No cloth, no arms.
     const t = state.time;
-    const lt = ((t % 4.00) + 4.00) % 4.00;
+    const lt = ((t % 5.00) + 5.00) % 5.00;
     const lit = state.lighting;
 
     const { ox, oy, rampsFocus } = renderTerraceMedBG(fb, vpW, vpH, framing, {
@@ -4444,53 +4445,63 @@
       blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(132 + Math.sin(t * 3) * 3) - ox, Math.round(42 - su * 14) - oy);
     }
 
-    // 1) Cog trudges off left, slumped, without the wrench it dropped in Shot 14
-    if (lt < 0.70 && cogS) {
-      const u = lt / 0.70;
-      const cx = Math.round(118 + (16 - 118) * u);
-      const cy = 196 - (Math.floor(lt * 10) & 1);
+    // Beats (lt): look up 0.00..1.60, Cog turns to Moy 1.60, eye contact 1.80..2.30, bubble 2.30..3.50,
+    // Moy's hop-off 3.50..4.70, Cog's little hop 4.15..4.45, Cog alone to 5.00.
+    const BUBBLE0 = 2.30, BUBBLE1 = 3.50, HOP0 = 3.50, HOP1 = 4.70;
+
+    // 1) Cog stays under the crown, without the wrench it dropped in Shot 14
+    if (cogS) {
+      let cSlot = 8, cy = 196;
+      if (lt < 1.60) {
+        if (lt >= 0.55 && lt < 0.70) cy = 197; // one small sag
+      } else if (lt < 4.15) {
+        cSlot = 12; // turned to Moy
+      } else if (lt < 4.45) {
+        cSlot = 13; // a little "go on" hop as Moy leaves
+        cy = 196 - Math.round(Math.sin((lt - 4.15) / 0.30 * Math.PI) * 4);
+      } else {
+        cSlot = 12; // watching where Moy went
+      }
       const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
-      blitLitSprite(fb, vpW, vpH, cogS, cogL, 8 * 32, 0, 32, 32, cx - 16 - ox, cy - 30 - oy, rampsFocus, lit, false, cogExempt);
+      blitLitSprite(fb, vpW, vpH, cogS, cogL, cSlot * 32, 0, 32, 32, 118 - 16 - ox, cy - 30 - oy, rampsFocus, lit, false, cogExempt);
     }
 
     // 2) Moy (terrace sprite), up on its feet at the centre of the reframe after the Shot 14 cutaway
     const homeX = 196;
     let mx = homeX, my = 187, mSlot = 12;
-    if (lt < 1.30) {
+    if (lt < 1.80) {
       // A long look up at the empty crown; one small sag of the body halfway through
       mSlot = 12;
-      if (lt >= 0.80 && lt < 0.95) my = 188;
-    } else if (lt < 1.80) {
+      if (lt >= 0.95 && lt < 1.10) my = 188;
+    } else if (lt < BUBBLE0) {
       mSlot = 17; // turns to the lens: the one eye contact
-      my = 187;
-      if (lt >= 1.30 && lt < 1.36) mSlot = 0;
-    } else if (lt < 2.90) {
-      my = 187;
+      if (lt < 1.86) mSlot = 0;
+    } else if (lt < HOP0) {
       mSlot = 17;
-      if (lt >= 1.92 && lt < 2.32) {
+      if (lt >= 2.42 && lt < 2.82) {
         // Body shrug: rise 2 px, then drop (squashed sprite) — "they're all gone"
         mSlot = 13;
-        my = lt < 2.02 ? 185 : 187;
-      } else if (lt >= 2.40) {
+        my = lt < 2.52 ? 185 : 187;
+      } else if (lt >= 2.90) {
         // Resolute nod: one dip of the body
         mSlot = 14;
-        if (lt >= 2.48 && lt < 2.62) my = 188;
+        if (lt >= 2.98 && lt < 3.12) my = 188;
       }
-    } else {
+    } else if (lt < HOP1) {
       // Hops right toward the castle steps, glancing back at the lens mid-way
-      const hu = (lt - 2.90) / 1.10;
+      const hu = (lt - HOP0) / (HOP1 - HOP0);
       mx = Math.round(homeX + (372 - homeX) * hu);
       const hop = Math.abs(Math.sin(hu * Math.PI * 5));
       my = 187 - Math.round(hop * 9) + Math.round(Math.max(0, (hu - 0.62) * 30));
-      mSlot = (lt >= 3.40 && lt <= 3.66) ? 17 : 14;
+      mSlot = (lt >= 3.95 && lt <= 4.25) ? 17 : 14;
     }
-    if (moyS) {
+    if (moyS && lt < HOP1) {
       blitLitSprite(fb, vpW, vpH, moyS, moyL, mSlot * 24, 0, 24, 24, mx - 12 - ox, my - 22 - oy, rampsFocus, lit);
     }
 
-    // 3) Picture-only bubble (1.80..2.90 s, no text): [Moy face] -> [arrow] -> [five gems R-B-Y-G-K]
-    if (lt >= 1.80 && lt < 2.90) {
-      const pop = Math.min(1, (lt - 1.80) / 0.12);
+    // 3) Picture-only bubble (BUBBLE0..BUBBLE1, no text): [Moy face] -> [arrow] -> [five gems R-B-Y-G-K]
+    if (lt >= BUBBLE0 && lt < BUBBLE1) {
+      const pop = Math.min(1, (lt - BUBBLE0) / 0.12);
       const bw = Math.round(126 * pop), bh = Math.round(40 * pop);
       const bx = 204 - ox, by = 92 + Math.round((40 - bh) / 2) - oy;
       fbRect(fb, vpW, vpH, bx - 1, by - 1, bw + 2, bh + 2, 0);

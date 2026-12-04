@@ -3162,7 +3162,7 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
     MOY64 palette: 9 (warm orange body), 15 (peach highlight), 4 (rust lower band & boots),
     6/48/7/50 (silver open-end wrench & goggle rims), 27 (bright cyan goggle lenses), 0 (1px black outline).
     ZERO arms, ZERO hands, ZERO palms-up! Open-end silver wrench mounts ONLY in Cog's top-right back notch.
-    Slots (12 x 32x32 = 384x32):
+    Slots (14 x 32x32 = 448x32):
       0 = brisk stride RIGHT (Shot 13 walk-in; wrench in back notch)
       1 = foot-nudge / front bump RIGHT (Shot 13 nudges rolled blueprint with front foot; wrench stays on back!)
       2 = glance UP-RIGHT (Shot 13 noticing the empty crown; wrench in back notch)
@@ -3171,13 +3171,14 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
       5 = Shot 14 (3x) HOP-TILT CLINK! Body leans forward-right mid-hop so back-mounted wrench U-jaw clinks socket!
       6 = Shot 14 (3x) glancing DOWN-RIGHT as wrench slides off back (NO wrench!)
       7 = Shot 14 (3x) NO-ARMS BODY SHRUG! Squashed down, brows up, eyes sideways, flat mouth (NO wrench, ZERO hands!)
-      8 = Shot 15 slumped defeated walk LEFT WITHOUT wrench (dropped in Shot 14!)
+      8 = Shot 15 stays under the crown WITHOUT wrench (dropped in Shot 14), slumped, looking UP at the empty crown
       9 = Shot 13 proud plan (happy ^ ^ eyes, wide smile; wrench in back notch)
       10 = the upright wrench alone, where it sits on Cog's back (Shot 14: it slides off)
       11 = the tipped wrench alone, as in slot 5 (Shot 14: it tumbles out of frame)
+      12 = Shot 15 WITHOUT wrench, turned to Moy: eyes right, small hopeful mouth
+      13 = Shot 15 WITHOUT wrench, happy ^ ^ eyes and a small smile (Cog's little "go on" hop as Moy leaves)
     """
     s = ba.PixelBuf(32, 32, fill=ba.TRANSP, with_light=True)
-    face_left = slot == 8
     wrench_only = slot in (10, 11)
     has_wrench = slot in (0, 1, 2, 3, 4, 5, 9, 10, 11)
     shrug = (slot == 7)
@@ -3213,7 +3214,7 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
             s.set(26, 2, 7, 3)
         else:
             # Upright open-end silver wrench mounted in Cog's back top notch (matching pixel_sprites.png!)
-            wx = (bx0 + 1) if face_left else (bx1 - 3)
+            wx = bx1 - 3
             # Shaft tucking down into the notch
             for wy in range(6, by0 + 5):
                 s.set(wx, wy, 7, 3)
@@ -3240,8 +3241,6 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
         feet = [(bx0 + 3, 25, 4, 3), (bx1 - 6, 26, 4, 3)]  # mid-hop tucked feet
     elif slot == 7:
         feet = [(bx0 + 2, 27, 4, 3), (bx1 - 5, 27, 4, 3)]  # planted wide for body shrug
-    elif slot == 8:
-        feet = [(bx0 + 1, 27, 4, 3), (bx1 - 6, 27, 4, 3)]  # trudging left
     else:
         feet = [(bx0 + 2, 27, 4, 3), (bx1 - 5, 27, 4, 3)]
     for fx0, fy0, fw, fh in feet:
@@ -3255,10 +3254,8 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
     for y in range(by0, by1 + 1):
         tilt_x = (1 if (clink_tilt and y < by0 + 7) else 0)
         for x in range(bx0, bx1 + 1):
-            # Notch corner (top-right when facing right, top-left when facing left)
-            if (not face_left) and (x >= bx1 - notch_w + 1 and y <= by0 + notch_h - 1):
-                continue
-            if face_left and (x <= bx0 + notch_w - 1 and y <= by0 + notch_h - 1):
+            # Notch corner (top-right)
+            if x >= bx1 - notch_w + 1 and y <= by0 + notch_h - 1:
                 continue
             # Rounded outer corners (matching Moy's exact 18x16 silhouette!)
             if (x == bx0 and y in (by0, by1)) or (x == bx1 and y in (by0, by1)):
@@ -3266,7 +3263,7 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
             px = x + tilt_x
             if y >= by1 - 1:
                 s.set(px, y, 4, 2 if x > bx0 + 2 else 1)
-            elif y <= by0 + 1 or (x <= bx0 + 1 and not face_left) or (x >= bx1 - 1 and face_left):
+            elif y <= by0 + 1 or x <= bx0 + 1:
                 s.set(px, y, 15, 3)
             else:
                 s.set(px, y, 9, 2)
@@ -3280,7 +3277,7 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
 
     # 4) Signature TWIN ROUND CYAN GOGGLES perched across Cog's brow (matching pixel_sprites.png!)
     gy = by0 + 1
-    gx_l = (bx0 + 5) if face_left else (bx0 + 1)
+    gx_l = bx0 + 1
     if clink_tilt:
         gx_l += 1
     gx_r = gx_l + 6
@@ -3306,7 +3303,7 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
 
     # 5) Expressive Eyes & Mouth below goggles!
     ey = by0 + 6
-    ex_l = (bx0 + 6) if face_left else (bx0 + 3)
+    ex_l = bx0 + 3
     if clink_tilt:
         ex_l += 1
     ex_r = ex_l + 6
@@ -3324,12 +3321,30 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
         s.set(ex_l + 5, ey + 5, 0, 2)
         s.set(ex_l + 6, ey + 6, 0, 2)
     elif slot == 8:
-        # Slumped tired eyes looking down-left (Shot 15 exit without wrench)
+        # Slumped under the crown, eyes rolled UP at the empty sockets, sad brows tilted in, small down mouth
         for ex in (ex_l, ex_r):
-            s.rect(ex, ey + 1, 4, 3, 7, 3)
-            s.rect(ex, ey + 2, 2, 2, 0, 2)
-            s.line(ex, ey + 1, ex + 3, ey + 1, 0, 2)
-        s.line(ex_l + 2, ey + 6, ex_r + 1, ey + 6, 0, 2)
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 1, ey, 2, 2, 0, 2)
+        s.set(ex_l + 3, ey - 1, 0, 2)
+        s.set(ex_r, ey - 1, 0, 2)
+        s.line(ex_l + 3, ey + 6, ex_l + 5, ey + 6, 0, 2)
+        s.set(ex_l + 2, ey + 7, 0, 2)
+        s.set(ex_l + 6, ey + 7, 0, 2)
+    elif slot == 12:
+        # Turned to Moy: eyes right, small hopeful flat mouth
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 2, ey + 1, 2, 2, 0, 2)
+        s.line(ex_l + 3, ey + 6, ex_l + 6, ey + 6, 0, 2)
+    elif slot == 13:
+        # "Go on": happy ^ ^ eyes, small smile with upturned corners
+        for ex in (ex_l, ex_r):
+            s.set(ex, ey + 2, 0, 2)
+            s.line(ex + 1, ey + 1, ex + 2, ey + 1, 0, 2)
+            s.set(ex + 3, ey + 2, 0, 2)
+        s.set(ex_l + 2, ey + 5, 0, 2)
+        s.line(ex_l + 3, ey + 6, ex_l + 5, ey + 6, 0, 2)
+        s.set(ex_l + 6, ey + 5, 0, 2)
     elif slot == 3:
         # Rigid freeze: wide eyes locked up-right on the empty crown, tiny 'o'
         for ex in (ex_l, ex_r):
@@ -3380,9 +3395,9 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
 
 
 def make_s13_cog_moy_sheet() -> ba.PixelBuf:
-    """Pack canonical terrace-scale Cog (12 x 32x32 = 384x32; reused at 1x in Shots 13 & 15 and integer 3x in Shot 14)."""
-    sheet = ba.PixelBuf(12 * 32, 32, fill=ba.TRANSP, with_light=True)
-    for fi in range(12):
+    """Pack canonical terrace-scale Cog (14 x 32x32 = 448x32; reused at 1x in Shots 13 & 15 and integer 3x in Shot 14)."""
+    sheet = ba.PixelBuf(14 * 32, 32, fill=ba.TRANSP, with_light=True)
+    for fi in range(14):
         fr = draw_s13_cog(fi)
         ox = fi * 32
         for y in range(32):
@@ -3400,7 +3415,7 @@ def make_s13_cog_moy_sheet() -> ba.PixelBuf:
 
 
 # =============================================================================
-# SHOT 15: MOY DECIDES (40.50..44.50 s, 4.00 s) — drawn in index.html from BG-TERRACE-MED,
+# SHOT 15: MOY DECIDES (45.00..50.00 s, 5.00 s) — drawn in index.html from BG-TERRACE-MED,
 # terrace_moy_expr and the terrace Cog (s13_cog_moy).
 # =============================================================================
 
@@ -3737,7 +3752,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
             "duration": 4.0,
         },
         "shot15": {
-            "duration": 4.0,
+            "duration": 5.0,
         },
         "shot16": {
             "duration": 2.75,
@@ -3776,7 +3791,7 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot13_tdeck.png", ("tdeck", 0.40, "morning", "shot13"), 1),
         ("screenshot_shot14_desk.png",  ("desk",  1.32, "morning", "shot14"), 3),
         ("screenshot_shot14_tdeck.png", ("tdeck", 3.55, "morning", "shot14"), 1),
-        ("screenshot_shot15_desk.png",  ("desk",  2.20, "morning", "shot15"), 3),
+        ("screenshot_shot15_desk.png",  ("desk",  2.60, "morning", "shot15"), 3),
         ("screenshot_shot15_tdeck.png", ("tdeck", 1.00, "morning", "shot15"), 1),
         # Shot 16 Desk: lt=1.95 s (46.45 s) — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
         ("screenshot_shot16_desk.png",  ("desk",  1.95, "morning", "shot16"), 3),
@@ -3837,8 +3852,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 13 — T-Deck (lt=1.80s · Proud plan unrolled)",  "tdeck", 1.80, "morning", "shot13"),
         ("Shot 14 — Desk (lt=1.32s · Wrench clink + Y ghost)", "desk",  1.32, "morning", "shot14"),
         ("Shot 14 — T-Deck (lt=3.55s · Cog body shrug x3)",    "tdeck", 3.55, "morning", "shot14"),
-        ("Shot 15 — Desk (lt=2.20s · Bubble + body shrug)",    "desk",  2.20, "morning", "shot15"),
-        ("Shot 15 — T-Deck (lt=1.00s · Long look at crown)",   "tdeck", 1.00, "morning", "shot15"),
+        ("Shot 15 — Desk (lt=2.60s · Bubble + shrug, Cog)",    "desk",  2.60, "morning", "shot15"),
+        ("Shot 15 — T-Deck (lt=1.00s · Both look at crown)",   "tdeck", 1.00, "morning", "shot15"),
         ("Shot 16 — Desk (lt=1.95s · Broken Island Hub Map)",  "desk",  1.95, "morning", "shot16"),
         ("Shot 16 — T-Deck (lt=1.95s · Live Hub Map 1x)",      "tdeck", 1.95, "morning", "shot16"),
     ]
