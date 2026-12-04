@@ -39,7 +39,8 @@ holds and the picture shows the parts.
 - **E-06, Settings.** The first workspace and the handheld tab are called
   Settings everywhere (the pictures say Make it mine and Config).
 - **Q-03, flags.** A sprite's eight flags are toggles: a row in the desk's
-  Sprite pane, a Flags row in the handheld sprite tab's more menu.
+  Sprite pane, with (on a tall pane) a line under it saying what they are for (`fget` reads
+  one, `fset` sets it), a Flags row in the handheld sprite tab's more menu.
 - **Q-04, keys first.** The build starts with the keyboard it needs: a key
   event carries its key and its modifiers on the host, the web build and
   BLE keyboards, and Super acts on its release, so it can lead chords.
@@ -122,7 +123,7 @@ Panes from x 6–1018, y 90–594 (1012 × 504). Each workspace's picture is
 | | Code | 678, 378, 340, 216 | the code the blocks make, read only |
 | **Art** (`art`) | Sprite | 6, 90, 400, 504 | flip, rotate; a 44 px tool row of 36 px cells: pen, fill, shape, select, stamp, picker, more; the canvas box 288 × 288 (8 × 8 at 36, 16 × 16 at 18, 24 × 24 at 12); the palette 2 × 8 at 36 at its right; ‹ n ›, the size, "64" for MOY64; the 8 flags at 36; hints |
 | | Map · Game | 412, 90, 606, 336 | pen, box, fill, select, erase, rotate, flip (the last two the selection's, folded first into the header's more menu); brush 1×1; zoom ‹ 2× ›; the view 592 × 288 at 2× (37 × 18 tiles) with the one-screen frame; a status line; holding a cell picks its tile |
-| | Sheet | 412, 432, 606, 162 | both pages at 2× side by side, captioned 1 and 2; one pick sets the sprite and the map's brush; a press on a 16 px tile shows a 3× loupe |
+| | Sheet | 412, 432, 606, 162 | its pages as a grid, as many across as the pane takes and wrapping into the rows its height takes, each captioned with its number, at the zoom its stepper under them sets (1× to 4×, 2× at first: both pages side by side here); one pick sets the sprite and the map's brush; a press on a tile shows a 3× loupe |
 | **World** (`world`, `world-stamp`) | Scene | 6, 90, 666, 504 | pick, stamp, flip, front, back, delete, snap, zoom; the selection's status; the view 640 × 464 at 2× (40 × 29 tiles), the actors over the real map |
 | | Run slot | 678, 90, 340, 282 | |
 | | Actor · Stamps | 678, 378, 340, 216 | two tabs in that order; the tool selects one and never moves them. Actor: Tag (a 32 px field, and 32 px chips of the tags the scene and the code use), Flip, Front and Back, the tile and place, Remove (32 px each), and Edit map (Art, on this place). Stamps: a sheet page at 2× and the tag the stamp gives its actors |
@@ -175,7 +176,7 @@ Pointing, panning and previewing (owner, 2026-10-21):
 | | the sheet | the map and the scene | lists and code |
 |---|---|---|---|
 | touch | press and hold, then slide across the sheet: each sprite under the finger shows in the Sprite pane as it passes, so sliding across a row plays it like an animation; lifting picks the last one | drag pans | drag scrolls |
-| wheel | scrolls the sheet's pages | zooms in whole steps about the pointer; Shift+wheel pans across | scrolls |
+| wheel | scrolls the sheet's pages a row of the grid at a time | zooms in whole steps about the pointer; Shift+wheel pans across | scrolls |
 | middle button | drag pans the sheet | drag pans | lists: drag scrolls; Code: autoscroll, its speed set by how far the pointer moves above or below where it was pressed (a click latches it until the next click or key) |
 | T-Deck trackball | rolls across the sheet (the cursor, with the same live preview) | rolls pan the view | moves the cursor |
 | trackball press | | steps the zoom (1×, 2×, Fit) | |

@@ -631,6 +631,8 @@ def test_a_straight_face_shows_its_apps_as_they_write_and_they_save(straight):
     assert begun == ended_ and begun >= 6, out
     assert b"Xhello" in out and b"PID" in out, out
     assert memo.read_text() == "Xhello!\n"
+    # what an app wrote last is on its own screen: the prompt after takes no mark
+    assert b"\x1b[0;7m%" not in out, out
 
 
 def ended(h, n, wait=10.0):

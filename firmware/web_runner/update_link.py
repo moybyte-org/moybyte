@@ -150,6 +150,15 @@ class RemoteUpdater:
     def slot(self):
         return str(self._running("slot", "?"))
 
+    def board(self):
+        return str(self._running("board", ""))
+
+    def cable(self):
+        """The site whose install page puts the board's next image on by
+        cable, where it has no OTA slot (the C3); None where it updates
+        over the air."""
+        return self._doc.get("cable") or None
+
     def screen(self):
         """Does the board have glass of its own -- the hardware fact that
         decides whether this screen runs the update or hands it back."""

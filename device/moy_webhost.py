@@ -157,6 +157,8 @@ def update_status(ota, state, screen, error=None, offer=None, progress=None,
                  frozen 0/0 is what a broken transfer looks like too.
       absent     the channel has published nothing for this board yet.
       staged     where a downloaded image waits for the second confirm.
+      cable      the site whose install page puts this board's next image on
+                 by cable, where it has no OTA slot (moy_ota's `cable`).
       error      the last failure, in words a person can act on.
     """
     out = {
@@ -179,6 +181,10 @@ def update_status(ota, state, screen, error=None, offer=None, progress=None,
         out["absent"] = True
     if staged:
         out["staged"] = staged
+    cable = getattr(ota, "cable", None)
+    site = cable() if cable is not None else None
+    if site:
+        out["cable"] = site
     return out
 
 

@@ -235,6 +235,7 @@ def goto(desk, name, row):
 # -- the panes that are a page of their own ------------------------------------------
 
 _SHEET_COLS, _SHEET_ROWS = 16, 8    # a sheet page: 16 x 8 tiles
+SHEET_ZOOMS = (1, 2, 3, 4)          # the Sheet's zoom: a tile's pixels at 8 x this (the desk's unit)
 
 
 class PartHost(PageHost):
@@ -251,7 +252,8 @@ class PartHost(PageHost):
         self.part = part
         self.tab = c                    # the pane content: whether the keys are in it
         self._sheet_at = None           # the sheet's pages as drawn: (x0, y0, page w, page h,
-                                        # caption, pages shown, the first, tile px) in its canvas
+                                        # caption, columns, pages shown, the first, tile px, gap)
+                                        # in its canvas
         self._cv_xy = (0, 0)            # the sheet canvas's corner, as drawn
         self._map_at = None             # the map as drawn: (x0, y0, cols, rows, tile px)
         self._items = ()                # the palette's blocks: (item, label)
@@ -284,12 +286,16 @@ class PartHost(PageHost):
         place = gap.join(("Tile %d" % a.get("tile", 0), "x %d" % a.get("x", 0), "y %d" % a.get("y", 0)))
         return (True, tag, tags, tag if tag in tags else "", bool(a.get("flip")), place, roomy)
 
+    def _sync_sheet(self):
+        return (self.desk._sheet_zoom,)
+
     def _sync_stamps(self):
         se = self.ws.scene_ui.sceneedit
-        return (getattr(se, "stamp_tag", None) if se is not None else None) or "thing"
+        return (self.desk._sheet_zoom,
+                (getattr(se, "stamp_tag", None) if se is not None else None) or "thing")
 
     def _sync_sprites(self):
-        return "spr(%d, x, y)" % self.desk._cur_sprite()
+        return (self.desk._sheet_zoom, "spr(%d, x, y)" % self.desk._cur_sprite())
 
     def _sync_made(self):
         _bu, be = _blocks(self.desk)
@@ -433,8 +439,13 @@ class PartHost(PageHost):
         if verb == "insert":
             if ws.editor is not None:
                 ws.history.code_burst_open()
-                ws.editor.insert_text(self._shown[1][-1] if self.part != "sprites" else self._shown[1])
+                ws.editor.insert_text(self._shown[1][-1])
                 ws.mark_dirty()
+            return
+        if verb == "zoom":
+            i = SHEET_ZOOMS.index(d._sheet_zoom) + args[0]
+            d._sheet_zoom = SHEET_ZOOMS[max(0, min(len(SHEET_ZOOMS) - 1, i))]
+            ws.mark_dirty()
             return
         if verb == "cat":
             d.part_state["block cat"] = args[0]
@@ -785,10 +796,24 @@ class PartHost(PageHost):
             return se.n if se is not None else -1
         return self.desk._cur_sprite()
 
+    def _sheet_grid(self, w, h):
+        """The Sheet's pages (16 x 8 tiles each) as a grid in a canvas `w`
+        by `h`, at the desk's zoom (a tile 8 x zoom pixels at the desk's
+        unit): (columns, rows, page w, page h, caption, gap, tile px), as
+        many columns as the width takes, wrapping into the rows the height
+        takes, at least one of each."""
+        u = self.desk._unit()
+        tw = 8 * self.desk._sheet_zoom * u
+        pw, ph = _SHEET_COLS * tw, _SHEET_ROWS * tw
+        cap, gap = 20 * u, 6 * u
+        cols = max(1, w // (pw + cap))
+        rows = max(1, (h + gap) // (ph + gap))
+        return cols, rows, pw, ph, cap, gap, tw
+
     def draw_sheet(self, cv, x, y, w, h):
-        """Two pages of the sprite sheet at 2x side by side (a page 16 x 8
-        tiles) where the canvas holds them, centred down it, each captioned
-        with its number; the current tile ringed by the cursor."""
+        """The sprite sheet's pages as a grid (`_sheet_grid`) from the first
+        shown, each captioned with its number at its left, the grid centred
+        down the canvas; the current tile ringed by the cursor."""
         ws = self.ws
         sh = ws.sheet
         self._sheet_at = None
@@ -797,40 +822,66 @@ class PartHost(PageHost):
         th = ws.theme_colors
         u = self.desk._unit()
         pages = max(1, sh.rows // _SHEET_ROWS)
-        tw = 16 * u
-        pw, ph = _SHEET_COLS * tw, _SHEET_ROWS * tw
-        cap = 20 * u
-        n = max(1, min(2, (w - cap) // (pw + cap)))
-        first = min(self.desk._sheet_page, max(0, pages - n))
-        top = y + max(0, (h - ph) // 2)
+        cols, rows, pw, ph, cap, gap, tw = self._sheet_grid(w, h)
+        first = self._sheet_first(pages, cols * rows, cols)
+        n = min(pages - first, cols * rows)
+        used = (n + cols - 1) // cols
+        top = y + max(0, (h - used * (ph + gap) + gap) // 2)
         self._cv_xy = (x, y)
-        self._sheet_at = (cap, top - y, pw, ph, cap, n, first, tw)
+        self._sheet_at = (cap, top - y, pw, ph, cap, cols, n, first, tw, gap)
         cur = self._cur()
-        px = x + cap
         ring = None
         for k in range(n):
             pg = first + k
-            if k:
-                cv.rect(px - cap, top, cap, ph, th["surface"])
-            cv.print(str(pg + 1), px - cap + 6 * u, top, th["ink_dim"], 1)
-            cv.rect(px, top, pw, ph, th["surface_alt"])
-            cv.sspr(sh, 0, pg * _SHEET_ROWS * 8, _SHEET_COLS * 8, _SHEET_ROWS * 8, px, top, pw, ph, 0)
+            px = x + cap + (k % cols) * (pw + cap)
+            py = top + (k // cols) * (ph + gap)
+            cv.print(str(pg + 1), px - cap + 6 * u, py, th["ink_dim"], 1)
+            cv.rect(px, py, pw, ph, th["surface_alt"])
+            cv.sspr(sh, 0, pg * _SHEET_ROWS * 8, _SHEET_COLS * 8, _SHEET_ROWS * 8, px, py, pw, ph, 0)
             t = cur - pg * _SHEET_ROWS * _SHEET_COLS
             if 0 <= t < _SHEET_ROWS * _SHEET_COLS:
-                ring = (px + (t % _SHEET_COLS) * tw, top + (t // _SHEET_COLS) * tw, tw, tw)
-            px += pw + cap
+                ring = (px + (t % _SHEET_COLS) * tw, py + (t // _SHEET_COLS) * tw, tw, tw)
         if ring is not None:
             cursor(cv, ring)
+
+    def _sheet_first(self, pages, n, cols):
+        """The first page the Sheet shows, `n` at a time a row of `cols` at
+        a time: the desk's, held where the pages fill the grid."""
+        d = self.desk
+        last = max(0, pages - n)
+        last = (last + cols - 1) // cols * cols
+        d._sheet_page = max(0, min(last, d._sheet_page)) // cols * cols
+        return d._sheet_page
+
+    def sheet_wheel(self, step):
+        """The wheel over the Sheet: its grid a row of pages on (`step` 1)
+        or back (-1), where there are more."""
+        g = self._sheet_at
+        sh = self.ws.sheet
+        if g is None or sh is None:
+            return False
+        cols, n = g[5], g[6]
+        pages = max(1, sh.rows // _SHEET_ROWS)
+        d = self.desk
+        was = d._sheet_page
+        if step > 0 and was + n < pages:
+            d._sheet_page = was + cols
+        elif step < 0 and was > 0:
+            d._sheet_page = max(0, was - cols)
+        return d._sheet_page != was
 
     def _tile_at(self, x, y):
         """The tile under (x, y) in the canvas, or -1."""
         g = self._sheet_at
         if g is None:
             return -1
-        x0, y0, pw, ph, cap, n, first, tw = g
-        k = (x - x0) // (pw + cap) if x >= x0 else -1
-        ax, ay = x - x0 - k * (pw + cap), y - y0
-        if not (0 <= k < n and 0 <= ax < pw and 0 <= ay < ph):
+        x0, y0, pw, ph, cap, cols, n, first, tw, gap = g
+        if x < x0 or y < y0:
+            return -1
+        c, r = (x - x0) // (pw + cap), (y - y0) // (ph + gap)
+        ax, ay = x - x0 - c * (pw + cap), y - y0 - r * (ph + gap)
+        k = r * cols + c
+        if not (0 <= c < cols and 0 <= k < n and 0 <= ax < pw and 0 <= ay < ph):
             return -1
         return ((first + k) * _SHEET_ROWS + ay // tw) * _SHEET_COLS + ax // tw
 
@@ -881,10 +932,13 @@ class PartHost(PageHost):
         if not 0 <= n < sh.cols * sh.rows or (dx and n // _SHEET_COLS != cur // _SHEET_COLS):
             return False
         self._pick_tile(n)
-        page = _SHEET_COLS * _SHEET_ROWS
+        page = n // (_SHEET_COLS * _SHEET_ROWS)
         d = self.desk
-        d._sheet_page = min(d._sheet_page, n // page)
-        if n // page > d._sheet_page + 1:
-            d._sheet_page = n // page - 1
+        g = self._sheet_at
+        cols, shown = (g[5], g[6]) if g is not None else (1, 1)
+        if page < d._sheet_page:
+            d._sheet_page = page // cols * cols
+        elif page >= d._sheet_page + shown:
+            d._sheet_page = (page - shown) // cols * cols + cols
         ws.mark_dirty()
         return True

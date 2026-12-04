@@ -119,7 +119,8 @@ class PaintLayout(LayoutBase):
 
     The handheld's arrangement stacks the head row, the grid's row, the
     foot row and the band; the pane's the tool row, the grid's row, the
-    sprite's row, the flags, the preview (a tall pane's) and the band
+    sprite's row, the flags, their line of help and the preview (a tall
+    pane's) and the band
     (the band under an input with keys, `keys`)."""
 
     def __init__(self, w=_BASE_W, h=_BASE_H, font_scale=1,
@@ -148,7 +149,9 @@ class PaintLayout(LayoutBase):
             self.flag_cell = cell
             self.flags_h = max(cell + 4, _ui_draw.font("ui")[2] * fs - self.gap)
             self.preview_h = 34 + 4 if self.tall else 0
-            hroom = ch - 2 * row - self.flags_h - self.preview_h - band
+            # the flags' line of help under them (a tall pane's): two lines of the ui face
+            help_h = 2 * _ui_draw.font("ui")[2] * fs + self.gap if self.tall else 0
+            hroom = ch - 2 * row - self.flags_h - help_h - self.preview_h - band
             wroom = (cw - 2 * self.pad - self.gap) * 4 // 5
         else:
             self.pad1, self.gap1 = (8, 10) if desk else (6, 6)

@@ -2,7 +2,8 @@
 (docs/media/look_2026-10/EDITOR_LAYOUT.md's World, Art, Code and Sound
 workspaces): the World's Actor (the picked actor's tag, the tags the scene
 uses, Flip, Front, Back, its tile and place, and Remove; with nothing
-picked, what to do), the Sheet (two pages of the sprite sheet at 2x, the
+picked, what to do), the Sheet (the sprite sheet's pages as a grid, as
+many across as the pane takes, wrapping, at a zoom its stepper sets, the
 current sprite ringed), the Reference's Sprites (the Sheet over the call a
 pick puts at the Code pane's caret, and Insert), Sounds (a row a sound,
 its sketch and play tool, over `sfx(n)` and Insert), Map (the cart's map at
@@ -34,6 +35,8 @@ s = ui.state(
     part=ui.enum("actor", "sheet", "sprites", "stamps", "made", "palette", "sounds", "ref_sounds",
                  "song", "maps", "log", init="actor"),
     picked=False, tag="", tags=ui.model(key="k", k=""), tag_at=ui.row_of("tags"), many=False,
+    # the Sheet's zoom (editor_parts.SHEET_ZOOMS) and its ends
+    zoom="2", zmin=False, zmax=False,
     flip=False, place="", stamp="thing", call="", made="", roomy=True,
     # the palette: the categories in two columns (where a name would not fit its half, a cycle
     # of them), the current one's blocks or why there are none
@@ -70,12 +73,22 @@ def _actor_sync(vals):
         s.tag_at = at
 
 
+def _zoom_sync(z):
+    s.zoom, s.zmin, s.zmax = str(z), z <= 1, z >= 4
+
+
+def _sheet_sync(vals):
+    _zoom_sync(vals[0])
+
+
 def _stamps_sync(vals):
-    s.stamp = vals
+    _zoom_sync(vals[0])
+    s.stamp = vals[1]
 
 
 def _sprites_sync(vals):
-    s.call = vals
+    _zoom_sync(vals[0])
+    s.call = vals[1]
 
 
 def _made_sync(vals):
@@ -122,7 +135,7 @@ def _log_sync(vals):
     s.errs = [dict(k=str(n), label=t) for n, t in enumerate(vals)]
 
 
-_SYNC = {"actor": _actor_sync, "sheet": lambda v: None, "sprites": _sprites_sync,
+_SYNC = {"actor": _actor_sync, "sheet": _sheet_sync, "sprites": _sprites_sync,
          "stamps": _stamps_sync, "made": _made_sync, "palette": _palette_sync,
          "sounds": _sounds_sync, "ref_sounds": _sounds_sync, "song": _song_sync,
          "maps": _maps_sync, "log": _log_sync}
@@ -258,6 +271,8 @@ ui.action("back_i", "Back", lambda: _act("back"), icon="to_back")
 ui.action("remove", "Remove", lambda: _act("remove"))
 ui.action("remove_i", "Remove", lambda: _act("remove"), icon="trash")
 ui.action("insert", "Insert", lambda: _act("insert"))
+ui.action("zoom_out", "Zoom out", lambda: _act("zoom", -1), when="!zmin", off="grey")
+ui.action("zoom_in", "Zoom in", lambda: _act("zoom", 1), when="!zmax", off="grey")
 ui.action("cat_set", "Category", lambda: _act("cat", s.cat_at))
 ui.action("goto", "Go to", _err, takes="row")
 # the Song's line, left to right as it stands
@@ -295,6 +310,9 @@ def _actor():
 
 def _sheet():
     ui.canvas("sheet", _draw_sheet, keys=sheet_keys, pointer="sheet_press", mark=False)
+    with ui.row("zoom_row", pad="{@desk?5:10}"):
+        ui.row("zoom_gap", grow=True)
+        ui.stepper("Zoom {zoom}x", "zoom_out", "zoom_in", tone="dim")
 
 
 def _sprites():

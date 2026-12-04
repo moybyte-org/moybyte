@@ -540,6 +540,10 @@ class ZeroUpdate:
     browser console this board serves runs the SHARED update screen, which asks
     once before the download and again before the flash -- so the board has to
     be able to stop in between, or the second confirm would gate nothing.
+
+    A board with one app slot (the C3, `cable`) checks as every board does,
+    against its channel's manifest, and stops at `offer`: its next image
+    goes on by cable, from the install page its status names.
     """
 
     def __init__(self, updater):
@@ -592,6 +596,10 @@ class ZeroUpdate:
             return True, "cancelled"
         if self.state in ("checking", "downloading", "installing", "reboot"):
             return False, "busy: " + self.state
+        if action in ("download", "install") and self._cable():
+            # One app slot (the C3): its next image goes on by cable, from
+            # the install page the status names (`cable`).
+            return False, "this board updates by cable"
         if action == "install":
             if self.state != "ready":
                 return False, "nothing downloaded yet -- ask for download first"
@@ -606,6 +614,10 @@ class ZeroUpdate:
         self._want = "check+download" if action == "download" else "check"
         self.state = "checking"
         return True, "queued"
+
+    def _cable(self):
+        cable = getattr(self.ota, "cable", None)
+        return cable() if cable is not None else None
 
     def boot_check(self):
         """Read the previous install's verdict and say it out loud. Runs once,
@@ -704,9 +716,13 @@ class ZeroUpdate:
             return False
         self.offered = True
         self.state = "offer"
-        print("ZERO ota: %s available (%s, %d bytes)"
-              % (m.get("label", "?"), m.get("channel", "?"),
-                 int(m.get("size", 0) or 0)))
+        if self._cable():
+            print("ZERO ota: %s available (%s, by cable)"
+                  % (m.get("label", "?"), m.get("channel", "?")))
+        else:
+            print("ZERO ota: %s available (%s, %d bytes)"
+                  % (m.get("label", "?"), m.get("channel", "?"),
+                     int(m.get("size", 0) or 0)))
         return True
 
     def _begin_download(self):

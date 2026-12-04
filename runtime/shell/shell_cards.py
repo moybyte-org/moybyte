@@ -1617,8 +1617,7 @@ class AboutCard:
         b = board_name()
         upd = ""
         if u is not None:
-            ready = getattr(ws.update_ui, "offered", None)
-            upd = ("%s is ready" % ready) if ready else "Up to date"
+            upd = _about_ui.update_words(u, getattr(ws.update_ui, "offered", None))
         return ("Version " + v if v else "", b or "", upd)
 
     def updates(self):

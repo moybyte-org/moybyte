@@ -260,8 +260,7 @@ static void app_end(sh_t *h) {
     h->rows = NULL;
     h->nrows = 0;
     if (full) {
-        static const char back[] = "\x1b[0m\x1b[?25h\x1b[?1049l";
-        moy_tty_raw(h->f, back, sizeof back - 1);
+        moy_tty_screen_back(h->f);
     }
 }
 

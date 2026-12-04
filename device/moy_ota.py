@@ -132,6 +132,9 @@ OWN_INDEX = "carts-%s.json"      # tools/web_pack.py's INDEX_NAME, beside the ma
 # which the dev site's deploy publishes (tools/site_local.sh, web_pack.dev_index)
 # and a dev build and the dev site's player read as their own.
 DEV_INDEX = "https://os.moybyte.com/dev/official/" + OWN_INDEX
+# The site whose install page puts an image on by cable: a board with no OTA
+# slot (the C3 Zero) is sent there for its next one (OtaUpdater.cable).
+SITE = "https://os.moybyte.com/"
 OTA_CFG_NAME = "ota.json"        # <update_dir>/ota.json -> {"channels": {"stable": url, ...}}
 
 # Where each channel lives when the card says nothing. The two branches publish
@@ -242,8 +245,17 @@ class OtaUpdater(SlotHealth):
         except Exception:
             return False
 
+    def cable(self):
+        """Where a board with no OTA slot gets its next image, by cable: the
+        site (`SITE`), whose install page has the board's update image; None
+        where an update goes on over the air."""
+        return None if self.available() else SITE
+
     def version(self):
         return FIRMWARE_VERSION
+
+    def board(self):
+        return BOARD
 
     def channel(self):
         return FIRMWARE_CHANNEL

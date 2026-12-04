@@ -64,6 +64,18 @@ def test_a_line_is_echoed_and_run_in_the_session(term):
                                    "echo hello; mkdir /made; cd /made; pwd\x1b[0m")
 
 
+def test_output_without_a_final_newline_ends_with_the_mark(term):
+    """A command whose output has no final newline: the next line starts
+    on a line of its own, the mark (a reversed %) ending the output's, as
+    zsh's does; output that ends its line gets none."""
+    _ws, app = term
+    run(app, "printf no-newline")
+    run(app, "echo next")
+    assert plain(app) == ["$ printf no-newline", "no-newline%", "$ echo next", "next"]
+    assert "\x1b[7m%" in app.face.lines()[1]
+    assert "%" not in "".join(plain(app)[2:])
+
+
 def test_a_command_that_goes_on_takes_the_continuation_prompt(term):
     _ws, app = term
     run(app, "for i in 1 2")
@@ -1138,6 +1150,40 @@ def test_a_mouse_drag_selects_and_ctrl_c_copies_it(tmp_path):
         drv.key_up(ord("c"), 0)
         drv.frame(1 / 30)
         assert app.face.line() == "", "Ctrl+C with no selection drops the line"
+    finally:
+        app.close_session()
+
+
+def test_a_double_click_selects_a_word_and_a_triple_click_its_line(tmp_path):
+    """Two presses of a mouse on one cell select the word there (a path
+    whole, stopping at blanks and the shell's quotes), a third the line;
+    a fourth starts again with a single press, which selects nothing."""
+    from runtime import ui_draw
+    ws, app, drv = _desk_or_console(tmp_path / "ws", True)
+    try:
+        drv.paste("echo 'see /sd/moybyte/carts now'\n")
+        drv.frame(1 / 30)
+        r = plain(app).index("see /sd/moybyte/carts now")
+        ws.pointer.hovers = True
+        cx, cy, _w, _h = ws.wm.windows["terminal"].content_rect()
+        x, y = _cells(app, ui_draw)[(r, 8)]
+
+        def press():
+            drv.touch(cx + x, cy + y)
+            drv.frame(1 / 30)
+            drv.touch_up()
+            drv.frame(1 / 30)
+
+        press()
+        assert app.face.selection() is None
+        press()
+        assert app.face.selection() == (r, 4, r, 21)
+        press()
+        assert app.face.selection() == (r, 0, r, 25)
+        app.copy()
+        assert ws.clipboard.text() == "see /sd/moybyte/carts now"
+        press()
+        assert app.face.selection() is None
     finally:
         app.close_session()
 

@@ -27,7 +27,7 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # key (moy_sync.SYSTEM_KEYS). So
                                             # are the apps' folders beside D:
                                             # GET /apps.json, an apps batch.
-    python serve.py ... --carts D --update glass|headless
+    python serve.py ... --carts D --update glass|headless|cable
                                             # ...and a board's FIRMWARE routes
                                             # (GET/POST /update) on top, faked.
                                             # `headless` is a Zero -- the page
@@ -37,6 +37,9 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # there. `glass` is a console: the
                                             # trigger hands its own screen back
                                             # and this page stops being it.
+                                            # `cable` is the C3: headless with
+                                            # one app slot, its newer image
+                                            # offered by cable.
     python serve.py ... --carts D --official R
                                             # ...and a Zero's /official on top:
                                             # the board's own backend
@@ -139,8 +142,8 @@ if "--update" in args:
     i = args.index("--update")
     update_mode = args[i + 1]
     del args[i:i + 2]
-    if update_mode not in ("glass", "headless"):
-        raise SystemExit("--update takes glass or headless")
+    if update_mode not in ("glass", "headless", "cable"):
+        raise SystemExit("--update takes glass, headless or cable")
     if "--carts" not in sys.argv:
         # The firmware routes ride the BOARD-TWIN handler; without --carts this
         # is a plain static server and the flag would be accepted and ignored,
@@ -349,8 +352,12 @@ else:
     class _TwinOta:
         """The handful of things `moy_webhost.update_status` asks an updater."""
 
-        def __init__(self):
+        def __init__(self, cable=False):
             self.boot_verdict = None
+            self._cable = cable
+
+        def cable(self):
+            return "https://os.moybyte.com/" if self._cable else None
 
         def version(self):
             return 5
@@ -385,9 +392,9 @@ else:
         DL_TOTAL = 2100000
         SLICES = 3
 
-        def __init__(self, screen):
+        def __init__(self, screen, cable=False):
             self.screen = screen
-            self.ota = _TwinOta()
+            self.ota = _TwinOta(cable)
             self.state = "idle"
             self.error = None
             self._want = None
@@ -407,6 +414,8 @@ else:
                 return True, "the console took this onto its own screen"
             if self.state in ("downloading", "installing", "reboot"):
                 return False, "busy: " + self.state
+            if action == "install" and self.ota.cable():
+                return False, "this board updates by cable"
             self._want = "install" if action == "install" else "check"
             return True, "queued"
 
@@ -451,7 +460,8 @@ else:
                 self.ota, self.state, self.screen, error=self.error,
                 offer=offer, progress=progress)
 
-    update = TwinUpdate(update_mode == "glass") if update_mode else None
+    update = (TwinUpdate(update_mode == "glass", cable=update_mode == "cable")
+              if update_mode else None)
 
     def twin_official(release, carts):
         """`--official`: the board's own /official backend over this twin's

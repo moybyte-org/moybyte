@@ -1464,6 +1464,7 @@ def state_json():
     one is on its way), the Terminal's grid as lines (`term`, None before
     it first opens), whether a run of its session is parked (`term_busy`:
     a command still going) and the line typed at its prompt (`term_line`),
+    the update screen's lines and A's verb while it shows (`update`),
     the frames stepped (`steps`) and the input events queued for the
     next (`queued`), the media stream's `now()` (`media`, None with no run)
     and how its last run ended (`media_last`, dev_media.last), the heap's
@@ -1521,6 +1522,10 @@ def state_json():
     st["term"] = term.lines() if term is not None else None
     st["term_busy"] = term.busy() if term is not None else None
     st["term_line"] = term.line() if term is not None else None
+    up = getattr(ws, "update_ui", None)
+    shown = getattr(up, "_shown", None) if getattr(ws, "screen", None) == "update" else None
+    st["update"] = {"lines": [t for t in shown[1] if isinstance(t, str)],
+                    "go": shown[2]} if shown else None
     st["steps"] = _STEPS[0]
     st["queued"] = len(_S.get("evq") or ())
     try:

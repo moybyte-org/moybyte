@@ -1399,6 +1399,9 @@ class SettingsLayer(Layer):
         board = board_name()
         if board:
             out.append(("Board", board))
+        cable = getattr(u, "cable", None)
+        if cable is not None and cable():
+            out.append(("Updates", "By cable"))
         if u is not None:
             free = self._free()
             if free is not None:

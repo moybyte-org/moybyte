@@ -1258,6 +1258,13 @@ def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
         {"waitFor": "window.__moyState().then(function (s) { return s.term.some("
                     "function (ln) { return ln.indexOf('zero-42') >= 0; }); })",
          "timeout": 30000},
+    ] + [{"key": c} for c in "printf zz"] + [{"key": "Enter"}] + [
+        {"key": c} for c in "help"] + [
+        {"key": "Enter"},
+        {"waitFor": "window.__moyState().then(function (s) { return s.term.some("
+                    "function (ln) { return ln.indexOf('passwd') >= 0; }); })",
+         "timeout": 30000},
+        {"shot": "term"},
         {"js": TERM % "TERM"},
     ]
     out = _browse(zero, zero.url, steps, tmp_path / "term", query="?dev=1&desktop=1&cart=Terminal",
@@ -1270,6 +1277,14 @@ def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
             heap = Z.internal_heap(info) + (sum(x[3] for x in info if x),)
     got = _tagged(out, "TERM")
     assert got and any("zero-42" in ln for ln in got["term"]), out[-3000:]
+    lines = [re.sub("\x1b\\[[0-9;?]*[a-zA-Z]", "", ln).rstrip() for ln in got["term"]]
+    # printf's line without its newline ends with the mark, and the prompt is a line of its own
+    assert "zz%" in lines, lines
+    # help lists what this board serves: its role commands passwd and wifi,
+    # never the console's it answers "not served here"
+    listed = " ".join(lines[lines.index("The shell's commands (installed commands are in /bin):"):]).split()
+    assert "passwd" in listed and "wifi" in listed, lines
+    assert not {"cron", "python", "perm", "notify", "at"} & set(listed), lines
     assert heap is not None, "the board's RAM was not read with the Terminal open"
     zero.take("zero internal free terminal", heap[0] / 1024.0)
     zero.take("zero internal largest terminal", heap[1] / 1024.0)
@@ -2206,6 +2221,8 @@ def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, 
 # with the board, its carts and its radio).
 TO_UPDATE = web_e2e.menu_pick("Settings") + web_e2e.settings_row("update_online")
 OTA_VERDICT = re.compile(r"ZERO ota: (up to date|.* available|no build published|check failed)")
+UPDATE_SAYS = ("window.__moyState().then(function (s) { return '%s ' + "
+               "JSON.stringify({update: s.update}); })")
 OTA_INSTALLS = re.compile(r"ZERO ota: (downloading|writing|installed|rebooting|image already)")
 
 
@@ -2214,9 +2231,10 @@ OTA_INSTALLS = re.compile(r"ZERO ota: (downloading|writing|installed|rebooting|i
 def test_the_update_screen_shows_what_the_channel_offers_without_installing(
         zero, mirror, tmp_path):
     """Settings' Update online on the page asks the board, which looks at
-    its channel and answers what it offers (on the C3, with one app slot,
-    nothing to install); the screen shows it, and leaving it installs
-    nothing: the board neither downloads nor resets."""
+    its channel and answers what it offers; the screen shows it, and
+    leaving it installs nothing: the board neither downloads nor resets. On
+    the C3, with one app slot, the screen says whatever the check found
+    that the image goes on by cable, its A opening the install page."""
     _needs_password(zero)
     log = []
 
@@ -2233,6 +2251,7 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
     while not any(OTA_VERDICT.search(ln) for ln in log) and time.monotonic() < end:
         keep(0.5)
     out += page.run([{"wait": 2000}, {"shot": "update"}, {"js": STATE % "UPDATE"},
+                     {"js": UPDATE_SAYS % "SAYS"},
                      {"key": "Escape"}, {"wait": 1500}, {"key": "Escape"}, {"wait": 1500},
                      {"js": STATE % "LEFT"}], on_line=lambda _l: keep())
     keep(10.0)
@@ -2245,6 +2264,13 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
         "the board did not say what its channel offers: %s" % log[-20:]
     assert not any(OTA_INSTALLS.search(ln) for ln in ota), "it installed: %s" % ota
     assert not any("ZERO serving" in ln for ln in log), "the board reset"
+    says = (_tagged(out, "SAYS") or {}).get("update") or {}
+    print("%s: the update screen says %s" % (zero.name, says))
+    if zero.name == "c3_zero":
+        assert "This board updates by" in says.get("lines", ()), says
+        assert says.get("go") == "Install page", says
+    else:
+        assert "This board updates by" not in says.get("lines", ()), says
 
 
 # -- across a reboot ----------------------------------------------------------------------------
