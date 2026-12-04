@@ -1437,8 +1437,10 @@
     fbRectFill(fb, vpW, vpH, btnX - 4, btnBaseY + 9, 46, 12, 54);
     // Unlabelled chunky crimson cap (exact same clean red dome as Shots 01 & 02!)
     fbRect(fb, vpW, vpH, btnX - 1, by - 1, 40, bh + 2, 0);
-    fbRectFill(fb, vpW, vpH, btnX, by, 38, bh, 8);
-    fbRectFill(fb, vpW, vpH, btnX + 3, by + 1, 32, 2, 14);
+    // A hit (pressed with a bright glow) flashes the cap: pink body, white top sheen
+    const flash = pressed && tapGlow > 0.8;
+    fbRectFill(fb, vpW, vpH, btnX, by, 38, bh, flash ? 14 : 8);
+    fbRectFill(fb, vpW, vpH, btnX + 3, by + 1, 32, 2, flash ? 7 : 14);
     fbRectFill(fb, vpW, vpH, btnX + 26, by + 2, 5, 2, 7); // specular dome glint
     fbRectFill(fb, vpW, vpH, btnX, by + bh - (pressed ? 1 : 2), 38, pressed ? 1 : 2, 36);
   }
@@ -1847,7 +1849,10 @@
   const INSIDE_JOY_COL = { "0": 0, n: 1, h: 13, w: 7, s: 51, k: 54, d: 55 };
   let insideMirrorBuf = null;
   function drawInsideJoystick(buf, vpW, vpH, ox, oy, sc) {
-    const x0 = 383 - 316 - Math.floor(9 * sc / 2) - ox, y0 = 150 - oy;
+    // On screen the ball sits right of the bar's end and below it, its top clear of the bar (y 177) and, at x5,
+    // of Moy's feet (y 186); the glass's lower-right corner cuts its outer edge and the lip hides the collar.
+    const cxOnScreen = sc >= 5 ? 330 : 326, top = sc >= 5 ? 189 : 179;
+    const x0 = 383 - cxOnScreen - Math.floor(9 * sc / 2) - ox, y0 = top - oy;
     for (let r = 0; r < INSIDE_JOY.length; r++) {
       const line = INSIDE_JOY[r];
       for (let q = 0; q < line.length; q++) {
@@ -2282,8 +2287,11 @@
       // 3) Giant x5 Terrace Zip (left on screen; terrace order below). Every press is a body bump: Zip lurches down-right so the outlined
       //    lower-right corner of its body knocks the cap's top-left edge and the cap dips; the sneakers stay
       //    left of the cap. Stage 3 alternates rest and bump at 12 Hz with speed ticks trailing up-left.
+      // On contact Zip's outlined lower-right body corner (terrace order) lands on the cap's top-left edge, the
+      // cap dips and flashes, and Zip squashes against it: one plain body row (row 13) drops out, so the top
+      // rides 5 px down while the band and sneakers stay put.
       let zipX = 242, zipY = 64, zipSlot = 6;
-      const bumpX = 8, bumpY = 14;
+      const bumpX = 10, bumpY = 20;
       if (stage === 1) {
         zipSlot = pressed ? 7 : 6;
       } else if (stage === 2) {
@@ -2292,7 +2300,7 @@
         zipSlot = (Math.floor(lt * 12) % 2) === 0 ? 8 : 9;
       }
       if (pressed) { zipX += bumpX; zipY += bumpY; }
-      drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed, pressed ? (stage === 3 ? 0.9 : 0.6) : 0);
+      drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed, pressed ? 0.9 : 0);
       if (stage === 3 && pressed) {
         for (let m = 0; m < 4; m++) {
           const lx = zipX - 62 + m * 5 - ox, ly = zipY + 16 + m * 22 - oy;
@@ -2300,7 +2308,13 @@
         }
       }
       if (zipS) {
-        blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 0, 30, 24, zipX - 70 - ox, zipY - oy, 5, rampsFocus, lit, false, zipExempt);
+        const zdx = zipX - 70 - ox, zdy = zipY - oy;
+        if (pressed) {
+          blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 0, 30, 13, zdx, zdy + 5, 5, rampsFocus, lit, false, zipExempt);
+          blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 14, 30, 10, zdx, zdy + 70, 5, rampsFocus, lit, false, zipExempt);
+        } else {
+          blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 0, 30, 24, zdx, zdy, 5, rampsFocus, lit, false, zipExempt);
+        }
       }
       // Flying cyan exertion droplets bursting off Zip's sweatband in Stage 3!
       if (stage === 3) {
@@ -3089,10 +3103,10 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    // As the curl settles (1.33..1.90 s) the camera creeps 8 px right toward Zip (the valley floor, the gatehouse,
+    // As the curl settles (1.33..1.75 s) the camera creeps 8 px right toward Zip (the valley floor, the gatehouse,
     // the road and Zip move the full amount, the hills and terraces behind 0.4, the sky 0.1), then CUT_INS takes
-    // the x2 cut onto Zip and the nearest coil for the rest of the guilty stare
-    const drift = camDrift(lt, 1.33, 1.90, 8);
+    // the x2 cut onto Zip and the nearest coils for the rest of the guilty stare
+    const drift = camDrift(lt, 1.33, 1.75, 8);
     const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
     const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
@@ -3788,10 +3802,10 @@
       // Integer 2x palette-swapped grey Doodle (belly check -> horror beret pop -> glare -> NO-ARMS body spin whip!)
       let slot = 3, dxJitter = 0, spinFlip = false;
       if (lt < 1.85) slot = 3;         // belly check (looking down at grey self)
-      else if (lt < 2.25) slot = 4;    // horror gasp + beret popped off head!
-      else if (lt >= 2.45 && lt <= 2.68) {
+      else if (lt < 2.05) slot = 4;    // horror gasp + beret popped off head!
+      else if (lt >= 2.20 && lt <= 2.43) {
         slot = 6;                      // NO-ARMS body spin/hop-twist whipping back-mounted brush!
-        spinFlip = (lt < 2.49);  // the brush swings round to the right and lets go of the paint at 2.49
+        spinFlip = (lt < 2.28);  // the brush swings round to the right and lets go of the paint at 2.28
       } else {
         slot = 5;                      // furious glare down-right AT THE YELLOW GEM!
         if (lt >= 2.65) dxJitter = (Math.floor(t * 12) & 1) ? 2 : -2;
@@ -3826,11 +3840,11 @@
       if ((Math.floor(t * 7) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 11, 18);
       drawDiamondGem(fb, vpW, vpH, gx, gy, 8, 2);
 
-      // The splat's flight (2.49..2.65, the brush swish to the splat): a blob of grey paint leaves the brush tip
+      // The splat's flight (2.28..2.65, five 12 fps frames from the swish to the splat): a blob of grey paint leaves the brush tip
       // as the whip brings it round and grows as it flies at the lens, trailing droplets and two speed lines
       const sxp0 = Math.round(vpW * 0.78), syp0 = 48;
-      if (lt >= 2.49 && lt < 2.65) {
-        const u = (lt - 2.49) / 0.16;
+      if (lt >= 2.28 && lt < 2.65) {
+        const u = (lt - 2.28) / 0.37;
         const tipX = dCutX + 36, tipY = dCutY - 60;
         const at = (v) => [Math.round(tipX + (sxp0 - tipX) * v), Math.round(tipY + (syp0 - tipY) * v - Math.sin(v * Math.PI) * 14)];
         const [bx, by] = at(u);
@@ -3910,10 +3924,11 @@
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
     // A slight settle before the bellow: the camera eases 6 px left into place over 0..1.70 s (the facade and
     // the plaza the full amount, the wooded hills behind 0.4, the sky 0.1); the impact and bellow shakes add on top.
-    // On the desk it also tilts down 10 px from the sky, where the cloud dozes over the roof, and settles 6 px
-    // above the desk's usual origin so the cloud's face stays in frame (the T-Deck already sees the sky).
+    // On the desk it also tilts down 10 px from the sky, where the cloud dozes over the roof, and settles 10 px
+    // above the desk's usual origin so the whole cloud stays in frame through the strikes (the T-Deck already
+    // sees the sky); Boom's feet keep 4 px above the bottom edge.
     const drift = 6 - camDrift(lt, 0.0, 1.70, 6);
-    const tilt = Math.min(framing.oy, 16 - camDrift(lt, 0.0, 1.70, 10));
+    const tilt = Math.min(framing.oy, 20 - camDrift(lt, 0.0, 1.70, 10));
     const ox = framing.ox + camX + drift;
     const oy = framing.oy - tilt + camY;
     const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
@@ -4086,10 +4101,11 @@
     //    sound but still has force: each time the outermost shockwave ring reaches it, it jolts (a wobble, a
     //    startled face); the last ring flings it up out of the sky, and it drops and plops onto the roof.
     if (sheet) {
-      const cx0 = 252, restY = -1, plopY = 8, flingY = -30;
+      const cx0 = 252, restY = 6, plopY = 8, flingY = -6;
       const hits = s11CloudHits();
       const firstHit = hits[0], lastHit = hits[hits.length - 1];
-      const flingEnd = lastHit + 0.09, landT = flingEnd + 0.25;
+      // The plop lands at 2.65 (its sound); the fall from the top of the fling gets three 12 fps frames
+      const flingEnd = lastHit + 0.06, landT = 2.65;
       let cx = cx0, cy = restY + ((Math.floor(t * 1.2) & 1) ? 1 : 0), cSlot = 2;
       if (lt >= firstHit) cSlot = 0;
       if (lt < lastHit) {
@@ -4097,7 +4113,7 @@
           const age = lt - h;
           if (age >= 0 && age < 0.14) {
             cx = cx0 + ((Math.floor(lt * 24) & 1) ? 2 : -2);
-            cy = restY - Math.round(3 * (1 - age / 0.14));
+            cy = restY - ((age < 0.07) ? 1 : 0);
             if (age < 0.08) {
               // Shock ticks where the ring struck the cloud's lower-left edge
               fbLine(fb, vpW, vpH, cx0 + 14 - ox, 36 - oy, cx0 + 8 - ox, 41 - oy, 7);
@@ -4129,7 +4145,7 @@
 
   // Shot 11's bellow rings: three rings 18..18+SPAN px from Boom's mouth over the 0.60 s bellow, GAP apart.
   // The cloud dozing over the right roof is struck when a ring passes S11_RING_HIT (its lower-left edge).
-  const S11_RING_SPAN = 166, S11_RING_GAP = 55, S11_RING_HIT = 172;
+  const S11_RING_SPAN = 166, S11_RING_GAP = 55, S11_RING_HIT = 166;
   function s11CloudHits() {
     const hits = [];
     for (let k = 0; k < 3; k++) {
@@ -4159,9 +4175,10 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    // The stare (1.65..3.45 s) plays as an x2 cut-in on Grim (CUT_INS); the x1 camera holds still. The far plane
-    // (hedge rows and peak) and the sky keep their own origins so a drift here would split at 0.4 and 0.1.
-    const drift = 0;
+    // Through the patrol pre-roll (0.20..1.60 s) the camera creeps 6 px right toward the wall and the arch (the
+    // meadow ground, the wall, the arch and everyone on them the full amount, the hedge rows and far peak 0.4, the
+    // sky 0.1); the stare (1.65..3.45 s) is an x2 cut-in on Grim (CUT_INS), and the walk out holds the 6 px.
+    const drift = camDrift(lt, 0.20, 1.60, 6);
     const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
     const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
@@ -4637,21 +4654,26 @@
     const RISE = 0.16, HIT = 0.05, FALL = 0.14;
     const SLIDE0 = 2.55, SLIDE1 = 3.15, SHRUG = 3.30;
 
-    // Under the crown band the machine goes on, dim: the cabinet's stonework down to the ledge (running-bond
-    // blocks, a shadow under the band), the ledge itself (the CRT bezel's top lip: lit edge, stone face,
-    // shadow, outline), then the bezel frame and the top of the dead glass with two faint reflection streaks.
+    // Under the crown band the machine goes on, dim, as in the terrace shots: the CRT's upper bezel fills the
+    // band-to-ledge space (an outline under the band, a lit bevel, a dithered metal face with two screw heads
+    // and a faint reflection streak), the ledge is that bezel's lip (lit edge, face, shadow, outline), and the
+    // dead glass shows below it with two faint reflection streaks.
     {
       const bandCol = nat[58 * WORLD_W + 126];
+      const screws = [cx0 + 10, cx0 + Math.ceil(vpW / SC) - 11];
       for (let x = cx0; x < Math.min(WORLD_W, cx0 + Math.ceil(vpW / SC) + 1); x++) {
         if (nat[60 * WORLD_W + x] !== bandCol) continue;
         for (let y = 61; y < LEDGE; y++) {
-          const row = y - 61, course = Math.floor(row / 7), inRow = row % 7;
-          const bx = (x + (course & 1) * 6) % 12;
-          let c = 54;
-          if (row < 2) c = row === 0 ? 0 : 55;               // shadow under the band
-          else if (inRow === 0 || bx === 0) c = 55;          // mortar
-          else if (inRow === 1 && bx < 10) c = 51;           // lit top edge of each block
-          else if (((x * 7 + course * 13) % 23) === 0) c = 53; // a worn fleck
+          const row = y - 61;
+          let c;
+          if (row === 0) c = 0;                                   // outline under the band
+          else if (row === 1) c = 55;
+          else if (row === 2) c = 51;                             // lit bevel
+          else c = ((x + y) & 1) && row > 16 ? 55 : 54;           // metal face, darker toward the lip
+          if (row === 9 && ((x + 3) % 9) < 5) c = 51;             // a faint reflection streak
+          for (const sx of screws) {
+            if (Math.abs(x - sx) <= 1 && Math.abs(row - 14) <= 1) c = (x === sx && row === 14) ? 0 : 53;
+          }
           nat[y * WORLD_W + x] = c;
         }
         nat[LEDGE * WORLD_W + x] = 48;
@@ -4662,11 +4684,10 @@
         for (let y = LEDGE + 5; y < Math.min(WORLD_H, LEDGE + 30); y++) {
           const d = y - (LEDGE + 5);
           let c;
-          if (d < 3) c = d === 2 ? 51 : 54;                  // bezel frame with its inner edge
-          else if (d === 3) c = 0;
+          if (d === 0) c = 0;                                // the lip's inner edge
           else {
             c = 55;                                          // the dead glass
-            const k = x + (d - 4);
+            const k = x + (d - 1);
             if (k % 41 < 3 || k % 41 === 6) c = 60;          // faint diagonal reflections
           }
           nat[y * WORLD_W + x] = c;
@@ -5099,12 +5120,14 @@
   const CUT_INS = {
     // The fake-out beat on the bench: both Moys and the A button, dead still, back to x1 on the flash
     shot06: { len: 3.50, at: (lt) => (lt < 1.25 ? { cx: 146, cy: 148, dx: 0, dy: -14 } : null) },
-    // After the curl settles and the camera has crept 8 px right: Zip and the nearest coil, the guilty stare
-    shot08: { len: 3.00, at: (lt) => (lt >= 1.90 ? { cx: 290, cy: 178, dx: 8, dy: 0 } : null) },
-    // Grim's stare and smirk; x1 again on the turn so the walk into the arch and the bunny ear read
-    shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.45 ? { cx: 236, cy: 136, dx: 0, dy: 0 } : null) },
-    // Moy turns to the lens and holds the eye contact; x1 again as the bubble pops (it would not fit at x2)
-    shot15: { len: 5.00, at: (lt) => (lt >= 1.70 && lt < 2.30 ? { cx: 196, cy: 170, dx: 18, dy: 0 } : null) },
+    // As the camera's 8 px creep ends: Zip centred under the last two coils, the guilty stare
+    shot08: { len: 3.00, at: (lt) => (lt >= 1.75 ? { cx: 280, cy: 172, dx: 8, dy: 0 } : null) },
+    // Grim's stare and smirk (Grim has just stopped; the pre-roll drift has settled at 6 px); x1 again on the turn
+    // so the walk into the arch and the bunny ear read
+    shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.45 ? { cx: 236, cy: 136, dx: 6, dy: 0 } : null) },
+    // Moy still looking up, face just below centre and the steps it is about to take on the right; it turns to
+    // the lens inside the cut-in; x1 again as the bubble pops (it would not fit at x2)
+    shot15: { len: 5.00, at: (lt) => (lt >= 1.45 && lt < 2.30 ? { cx: 212, cy: 170, dx: 18, dy: 0 } : null) },
   };
   let cutInBuf = null;
   function cutInAt(shot, t) {
@@ -5912,7 +5935,7 @@ class AnimaticAudio {
     });
     for (let k = 0; k < 5; k++) add(28.70 + k * 0.11, () => this.tone(this.midi(k % 2 === 0 ? 74 : 77), 0.09, { type: "sawtooth", vol: 0.14 })); // M5 oboe trill
     add(29.10, () => this.tone(540, 0.18, { type: "sine", endFreq: 1100, vol: 0.24, bus: "sfx" })); // scandalised gasp
-    add(29.73, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // angry brush SWISH
+    add(29.48, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // angry brush SWISH
     add(29.90, () => { this.noise(0.14, { vol: 0.30, filterFreq: 520, filterType: "lowpass" }); this.tone(190, 0.12, { type: "triangle", endFreq: 75, vol: 0.26, bus: "sfx" }); }); // wet SPLAT
     add(30.30, () => this.tone(1320, 0.34, { type: "sine", endFreq: 580, vol: 0.18, bus: "sfx" })); // rubbery squeeeak wipe
 

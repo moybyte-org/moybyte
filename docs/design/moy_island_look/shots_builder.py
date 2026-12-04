@@ -3480,7 +3480,8 @@ def make_s13_cog_moy_sheet() -> ba.PixelBuf:
 def make_s16_island_map() -> ba.PixelBuf:
     """Overhead broken-island hub map (384x240, 100% MOY64), traced from Shot 01's view off Castle Hill: what is
     near in Shot 01 is low on the map, what is far is high, and left stays left.
-      - Castle Hill (66, 172): the headland in the bottom-left corner, tower and dim empty-crown Game Machine
+      - Castle Hill (82, 172): the headland in the bottom-left, whole in both framings, with its tower and the
+        dim Game Machine (dome with five empty socket dots, dead screen, deck)
       - Brick Valley (180, 182): the gatehouse in the island's south-west lowlands at the far end of the brick
         bridge over the channel from Castle Hill
       - Chord Cove (184, 140): the bay cut into the west coast just north of the valley, its tide out (sand
@@ -3495,8 +3496,8 @@ def make_s16_island_map() -> ba.PixelBuf:
     b = ba.PixelBuf(ba.W, ba.H, fill=59, with_light=True)
 
     def headland_sdf(x: float, y: float) -> float:
-        dx = (x - 50.0) / 80.0
-        dy = (y - 222.0) / 66.0
+        dx = (x - 82.0) / 44.0
+        dy = (y - 189.0) / 25.0
         ang = math.atan2(dy, dx)
         wob = 0.05 * math.sin(ang * 4.0 + 0.6) + 0.03 * math.cos(ang * 7.0)
         return math.hypot(dx, dy) - (1.0 + wob)
@@ -3568,7 +3569,7 @@ def make_s16_island_map() -> ba.PixelBuf:
     draw_trail(306, 100, 312, 136, 5.0)   # Paint Peak -> Foley Theatre
 
     # 4. Shot 01's terracotta brick bridge across the cove, Castle Hill -> the gatehouse
-    bx0, by0, bx1, by1 = 100, 186, 166, 186
+    bx0, by0, bx1, by1 = 118, 188, 166, 186
     steps = max(abs(bx1 - bx0), abs(by1 - by0))
     for pass_ in (0, 1):
         for i in range(steps + 1):
@@ -3591,7 +3592,7 @@ def make_s16_island_map() -> ba.PixelBuf:
     forests = [
         (186, 54, 8), (206, 60, 7), (262, 66, 8), (214, 132, 7),
         (260, 122, 9), (282, 116, 8), (240, 140, 8), (330, 112, 8), (334, 140, 7),
-        (244, 198, 8), (266, 202, 7), (322, 194, 7), (30, 186, 6), (92, 204, 6),
+        (244, 198, 8), (266, 202, 7), (322, 194, 7), (112, 202, 5),
     ]
     for fx, fy, fr in forests:
         b.ellipse(fx, fy + 2, fr, fr * 0.72, 1, 0)
@@ -3599,27 +3600,32 @@ def make_s16_island_map() -> ba.PixelBuf:
         b.ellipse(fx - 1, fy - 2, fr * 0.75, fr * 0.52, 32, 2)
         b.ellipse(fx - 2, fy - 3, fr * 0.42, fr * 0.28, 35, 2)
 
-    # 6. CASTLE HILL (66, 172): watchtower and the dim empty-crown Game Machine
-    b.rect(40, 140, 16, 34, 0, 1)
-    b.rect(41, 141, 14, 32, 50, 2)
-    b.rect(39, 137, 18, 4, 0, 1)
-    b.rect(40, 138, 16, 2, 51, 2)
+    # 6. CASTLE HILL (82, 172): watchtower and the dim Game Machine, drawn like Shot 01's: the stone dome with
+    # its dark band and five empty socket dots, the dead screen, the deck with the A button and the stick
+    b.rect(46, 150, 14, 36, 0, 1)                      # tower
+    b.rect(47, 151, 12, 34, 50, 2)
     for k in range(3):
-        b.rect(40 + k * 6, 134, 4, 4, 0, 1)
-        b.rect(41 + k * 6, 135, 2, 2, 51, 2)
-    b.rect(46, 150, 3, 6, 0, 0)
-    b.rect(58, 144, 34, 34, 0, 1)
-    b.rect(59, 145, 32, 32, 51, 2)
-    b.ellipse(75, 146, 16, 7, 0, 1)
-    b.ellipse(75, 146, 15, 6, 54, 1)
-    b.rect(62, 152, 26, 15, 0, 0)          # dead unlit CRT
-    b.rect(63, 153, 24, 13, 55, 0)
-    b.line(65, 155, 70, 155, 60, 0)
-    for gx in (66, 70, 75, 80, 84):         # five empty dark sockets
-        b.set(gx, 143, 0, 0)
-        b.set(gx, 142, 49, 2)
-    b.rect(62, 169, 26, 4, 54, 1)          # deck with the A button
-    b.rect(80, 170, 3, 2, 2, 1)
+        b.rect(46 + k * 5, 146, 4, 5, 0, 1)
+        b.rect(47 + k * 5, 147, 2, 3, 51, 2)
+    b.rect(51, 160, 3, 6, 0, 0)
+    mcx = 84
+    b.ellipse(mcx, 158, 18, 11, 0, 1)                  # stone dome
+    b.ellipse(mcx, 158, 17, 10, 52, 2)
+    b.ellipse(mcx, 159, 14, 7, 0, 0)                   # dark crown band
+    for k, gx in enumerate((mcx - 10, mcx - 5, mcx, mcx + 5, mcx + 10)):
+        gy = 157 if k in (1, 2, 3) else 159
+        b.set(gx, gy, 49, 2)                            # five empty socket dots
+    b.rect(mcx - 17, 158, 35, 28, 0, 1)                # cabinet
+    b.rect(mcx - 16, 159, 33, 26, 52, 2)
+    b.rect(mcx - 16, 159, 3, 26, 50, 2)
+    b.rect(mcx - 12, 162, 25, 14, 0, 0)               # the dead screen
+    b.rect(mcx - 11, 163, 23, 12, 55, 0)
+    b.line(mcx - 9, 165, mcx - 5, 165, 60, 0)
+    b.line(mcx - 9, 167, mcx - 7, 167, 60, 0)
+    b.rect(mcx - 16, 178, 33, 4, 51, 2)                # deck
+    b.set(mcx - 9, 177, 1, 1)                          # stick
+    b.set(mcx - 9, 178, 0, 1)
+    b.rect(mcx + 6, 178, 3, 2, 8, 1)                   # A button
 
     # 7. BRICK VALLEY (180, 182): the gatehouse with its slate pyramid roof
     vx, vy = 180, 182
