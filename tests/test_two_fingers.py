@@ -20,6 +20,7 @@ from runtime import ui_draw                 # noqa: E402
 from ws_helpers import install_shape        # noqa: E402
 
 DT = 1 / 30
+TOUCH = (("touch", "touch"), ("ble", "keys"))      # the P4's inputs: its glass, a keyboard
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +34,7 @@ def _keys_after():
 def desk(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.use_inputs(list(TOUCH))
     ws.home.open_desk()
     ws.open_in_editor(install_shape(ws, "sky_run"))
     drv = host_app.ConsoleDriver(ws)
@@ -159,6 +161,7 @@ def test_two_fingers_scroll_the_code_and_leave_the_caret(desk, apart):
 def paint(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.use_inputs(list(TOUCH))
     ws.home.open_desk()
     drv = host_app.ConsoleDriver(ws)
     drv.frame(DT)
@@ -228,6 +231,7 @@ def test_one_finger_still_draws_after_its_wait(paint):
 def _settings(tmp_path):
     from test_settings_scroll import _band, _drv, _ws
     ws = _ws(tmp_path, ota=True)
+    ws.use_inputs(list(TOUCH))
     drv = _drv(ws)
     lay = ws.layout
     wifi = (lay.cx + lay.cw // 2, lay.cy + 19 * lay.fs + 10 * lay.fs + 8 * lay.fs)
@@ -466,3 +470,20 @@ def test_two_fingers_on_the_sheet_pick_no_sprite(desk):
     h.glide(a, b, (0, -8), 6)
     h.up()
     assert d._cur_sprite() == cur, "two fingers on the sheet picked a sprite"
+
+
+def test_a_finger_on_the_touch_pad_stays_the_pads(tmp_path):
+    """Beside a desk game window the pad's stick takes the first finger at
+    once (no wait), and a second finger beside it makes no gesture."""
+    from test_touch_pad import COUNTER, _play
+    ws, drv = _play(tmp_path, title="Counter", src=COUNTER, console=False)
+    tp = ws.tpad
+    assert tp.shows()
+    h = Hand(ws, drv)
+    h.first((tp.cx, tp.cy))
+    h.frames(1)
+    assert tp.grab != 0, "the pad's press waited"
+    h.second((tp.cx + 200, tp.cy))
+    h.frames(2)
+    assert not ws.fingers.taken and ws.input.fingers is None and tp.grab != 0
+    h.up()

@@ -105,13 +105,13 @@ class TwoFingers:
             if self._wait(p, down, sec, fx, fy):
                 return
         elif (p.click and prim is not None and sec is None and not self.taken
-                and not ws.tpad.on and not self._games(fx, fy)):
+                and not ws.tpad.at(fx, fy) and not self._games(fx, fy)):
             self._held = 0              # a finger's press waits for a second
             self._hx, self._hy = p.x, p.y
             p.click = p.down = False
             return
         if not self.taken:
-            if not down or sec is None or ws.tpad.on or self._games(fx, fy):
+            if not down or sec is None or self._games(fx, fy) or self._pads(fx, fy, sec):
                 return
             self.taken = True
             if p.click:
@@ -199,6 +199,13 @@ class TwoFingers:
         if wm.mode == "console":
             return wm.top_is_player()
         return wm.player_has_pointer() and wm.game_has(x, y)
+
+    def _pads(self, fx, fy, sec):
+        """Whether either finger is the touch pad's (a control it took or
+        would take)."""
+        tp = self.ws.tpad
+        return (tp.grab != 0 or tp.holds(sec[2]) or tp.at(fx, fy)
+                or tp.at(sec[0], sec[1]))
 
     def _near(self):
         n = NEAR_FS * self.ws.layout.fs
