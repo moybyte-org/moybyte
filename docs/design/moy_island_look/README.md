@@ -178,6 +178,16 @@ Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`), `s03_moy_b
 
 ---
 
+## Shot 05 (Inside Machine CRT Looking Out: Button Mash & Overload — `12.25–15.25 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 05 Desk](screenshot_shot05_desk.png) | ![Shot 05 T-Deck](screenshot_shot05_tdeck.png) |
+
+Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`, muted `01_sky.png` and `03_distant_sea.png`) and `props_sheet.png` billowing steam, selectable via `#shot05`. Adds full-saturation escalation busts (`s05_moy_worry.png`, `4 × 88×140` slots wearing the `2×` draped shoulder cloth; `s05_zip_mash.png`, `4 × 104×140` slots in `ZIP_PAL`) plus the bottom-right crimson **A button** and Zip's short pumping red fist right on the glass lip. Plays the `3.0 s` three-stage Round 4 escalation: static deliberate test taps, `1 px` shake with four brisk slams and a `1.05 s` wet brass burp turning the loading bar lime with rising steam and alarmed Moy, then `2 → 3 px` shake with Zip's alternating asymmetric feral mashing face, `12 Hz` fist smear, red-hot flashing bezel rim, glitching static bar, and yellow/white button sparks beside Moy's giant terrified face with both hands raised by the cheeks and sliding sweatdrop.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.

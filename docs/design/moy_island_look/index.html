@@ -373,6 +373,7 @@
       <button data-shot="shot02">02</button>
       <button data-shot="shot03">03</button>
       <button data-shot="shot04">04</button>
+      <button data-shot="shot05">05</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -1970,6 +1971,200 @@
     });
   }
 
+  function renderShot05(fb, vpW, vpH, framing) {
+    // Shot 05 (12.25..15.25 s -> lt = 0.0..3.00 s): Inside Machine Looking Out — Button Mash & Overload!
+    // Stage 1 (0.00..0.60): static, 2 deliberate taps, Zip squints closely at bar, Moy watches politely.
+    // Stage 2 (0.60..1.40): 1 px shake, 4 brisk slams, wet brass BURP (1.05..1.40) turns bar lime + steam!
+    // Stage 3 (1.40..3.00): 2->3 px shake, feral Zip mashing blur on A (12 Hz) + red-hot rim + glitch snow + sparks
+    //                       beside giant terrified Moy with raised hands by cheeks & sliding sweatdrop!
+    const t = state.time;
+    const lt = ((t % 3.00) + 3.00) % 3.00;
+    const lit = state.lighting;
+    const hash1 = (v) => {
+      const s = Math.sin(v * 127.1 + 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+
+    let stage = 1;
+    let amp = 0;
+    let pressed = false;
+    if (lt < 0.60) {
+      stage = 1; amp = 0;
+      pressed = (lt >= 0.04 && lt < 0.20) || (lt >= 0.38 && lt < 0.54);
+    } else if (lt < 1.40) {
+      stage = 2; amp = 1;
+      const p = lt - 0.60;
+      const hitIdx = Math.floor(p / 0.18);
+      pressed = hitIdx < 4 && (p - hitIdx * 0.18) < 0.09;
+    } else {
+      stage = 3; amp = lt < 2.20 ? 2 : 3;
+      pressed = (Math.floor(lt * 24) % 2) === 0; // 12 Hz manic mashing!
+    }
+
+    const shakeTick = Math.floor(t * 30);
+    const camX = amp ? Math.round((hash1(shakeTick * 1.37) * 2 - 1) * amp) : 0;
+    const camY = amp ? Math.round((hash1(shakeTick * 2.91 + 7.1) * 2 - 1) * amp) : 0;
+    const burpActive = (lt >= 1.05 && lt < 1.40);
+    const shudderX = stage === 3 ? (Math.floor(t * 24) % 2 === 0 ? -3 : 3)
+      : (burpActive ? (Math.floor(t * 20) % 2 === 0 ? -2 : 2) : 0);
+
+    renderInsideCRTFrame(fb, vpW, vpH, framing, {
+      camX, camY,
+      overload: stage === 3 ? 2 : (stage === 2 ? 1 : 0),
+      shudderX,
+      fillPx: 52,
+      spinStep: 3,
+      barBurp: burpActive,
+      barSnow: stage === 3,
+      hideSpinner: stage === 3,
+      boltRattle: stage >= 2,
+    }, (rampsFocus, ox, oy) => {
+      const moyS = assets["s05_moy_worry.png"];
+      const moyL = assets["s05_moy_worry_light.png"];
+      const zipS = assets["s05_zip_mash.png"];
+      const zipL = assets["s05_zip_mash_light.png"];
+      const props = assets["props_sheet.png"];
+      const zipExempt = new Set([0, 7, 8, 10]);
+
+      // 1) Giant Moy (left, full saturation, face 100% clear above loading bar!)
+      const wJitter = (Math.floor(t * 20) % 2 === 0) ? -1 : 1;
+      let moyX = 122, moyY = 74, moySlot = 0, moySweat = -1;
+      if (stage === 1) {
+        moySlot = 0;
+      } else if (stage === 2) {
+        moySlot = lt >= 1.05 ? 1 : 0;
+        if (lt >= 1.05) {
+          moyX = 117;
+          moySweat = Math.min(1, (lt - 1.05) / 0.35);
+        }
+      } else {
+        moyX = 116;
+        moyY = 74 + (wJitter > 0 ? 1 : 0);
+        moySlot = lt >= 2.20 ? 3 : 2;
+        moySweat = ((lt - 1.40) * 1.1) % 1;
+      }
+      if (moyS) {
+        blitLitSprite(fb, vpW, vpH, moyS, moyL, moySlot * 88, 0, 88, 140, moyX - 44 - ox, moyY - oy, rampsFocus, lit);
+      }
+      // Sliding cyan sweatdrop on Moy's right temple in Stages 2 & 3!
+      if (moySweat >= 0) {
+        const sx = moyX + 18 - ox;
+        const sy = Math.round(98 + moySweat * 24) - oy;
+        fbRect(fb, vpW, vpH, sx - 1, sy - 1, 7, 9, 0);
+        fbRectFill(fb, vpW, vpH, sx, sy, 5, 7, 27);
+        fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 2, 2, 7);
+      }
+
+      // 2) Giant Zip (right, full saturation, canonical ZIP_PAL + sweatband tails!)
+      let zipX = 248, zipY = 74, zipSlot = 0;
+      if (stage === 1) {
+        zipY = 74 + (pressed ? 3 : -1);
+        zipSlot = 0;
+      } else if (stage === 2) {
+        zipY = 74 + (pressed ? 4 : -2);
+        zipSlot = 1;
+      } else {
+        zipX = 248 + (pressed ? -2 : 2);
+        zipY = 72 + (pressed ? 5 : -3);
+        zipSlot = (Math.floor(lt * 12) % 2) === 0 ? 2 : 3;
+      }
+      if (zipS) {
+        blitLitSprite(fb, vpW, vpH, zipS, zipL, zipSlot * 104, 0, 104, 140, zipX - 44 - ox, zipY - oy, rampsFocus, lit, false, zipExempt);
+      }
+      // Flying cyan exertion droplets bursting off Zip's sweatband in Stage 3!
+      if (stage === 3) {
+        for (let d = 0; d < 2; d++) {
+          const u = ((lt - 1.40) * 3.5 + d * 0.5) % 1;
+          const dx = Math.round(zipX + 34 + u * 22) - ox;
+          const dy = Math.round(86 - Math.sin(u * Math.PI) * 15 + d * 11) - oy;
+          fbRect(fb, vpW, vpH, dx - 1, dy - 1, 6, 6, 0);
+          fbRectFill(fb, vpW, vpH, dx, dy, 4, 4, 27);
+          fbRectFill(fb, vpW, vpH, dx + 1, dy + 1, 1, 1, 7);
+        }
+      }
+
+      // 3) Wet brass BURP steam puffs billowing up from bottom-left glass lip (lt >= 1.05 s)
+      if (lt >= 1.05 && props) {
+        const count = stage === 3 ? 5 : 3;
+        for (let i = 0; i < count; i++) {
+          const su = ((lt - 1.05) * 1.55 + i * 0.21) % 1;
+          const px = Math.round(52 + (i % 2) * 16 + su * 22) - ox;
+          const py = Math.round(198 - su * 64) - oy;
+          const sz = su > 0.65 ? 0 : (su > 0.30 ? 1 : 2);
+          const rects = [[0, 12, 8, 8], [10, 11, 12, 10], [24, 10, 16, 12]];
+          const [rx, ry, rw, rh] = rects[sz];
+          blitSprite(fb, vpW, vpH, props, rx, ry, rw, rh, px, py);
+        }
+      }
+
+      // 4) Chunky crimson A button at bottom-right CRT lip + Zip's SHORT pumping red fist!
+      const btnX = 232 - ox, btnBaseY = 189 - oy;
+      const by = btnBaseY + (pressed ? 5 : 0);
+      // Dark housing collar
+      fbRect(fb, vpW, vpH, btnX - 5, btnBaseY + 8, 48, 14, 0);
+      fbRectFill(fb, vpW, vpH, btnX - 4, btnBaseY + 9, 46, 12, 54);
+      // Crimson button cap (depresses 5 px on hits)
+      const bh = pressed ? 10 : 15;
+      fbRect(fb, vpW, vpH, btnX - 1, by - 1, 40, bh + 2, 0);
+      fbRectFill(fb, vpW, vpH, btnX, by, 38, bh, 8);
+      fbRectFill(fb, vpW, vpH, btnX + 3, by + 1, 32, 2, 14);
+      fbRectFill(fb, vpW, vpH, btnX, by + bh - (pressed ? 1 : 2), 38, pressed ? 1 : 2, 36);
+      // Crisp 5x5 pixel 'A' glyph centered on the crimson cap
+      const ax0 = btnX + 17, ay0 = by + (pressed ? 3 : 5);
+      fbRectFill(fb, vpW, vpH, ax0 + 1, ay0, 3, 1, 7);
+      fbRectFill(fb, vpW, vpH, ax0, ay0 + 1, 1, 4, 7);
+      fbRectFill(fb, vpW, vpH, ax0 + 4, ay0 + 1, 1, 4, 7);
+      fbRectFill(fb, vpW, vpH, ax0 + 1, ay0 + 2, 3, 1, 7);
+
+      // Zip's short pumping fist right in front of Zip's chest slamming down onto A (never stretched!)
+      if (stage < 3) {
+        const fy = pressed ? by - 11 : by - 20;
+        // Forearm cuff + clenched red fist
+        fbRect(fb, vpW, vpH, btnX + 23, fy + 1, 18, 10, 0);
+        fbRectFill(fb, vpW, vpH, btnX + 24, fy + 2, 16, 8, 8);
+        fbRect(fb, vpW, vpH, btnX + 9, fy - 1, 20, 12, 0);
+        fbRectFill(fb, vpW, vpH, btnX + 10, fy, 18, 10, 14);
+        fbRectFill(fb, vpW, vpH, btnX + 12, fy + 1, 14, 3, 7);
+        fbRectFill(fb, vpW, vpH, btnX + 10, fy + 7, 18, 3, 8);
+      } else {
+        // 12 Hz manic fist blur smear (afterimage ghost + solid fist + crisp white motion streaks!)
+        const odd = (Math.floor(lt * 24) % 2) === 0;
+        const fy1 = btnBaseY - (odd ? 4 : 20);
+        const fy2 = btnBaseY - (odd ? 17 : 9);
+        fbRect(fb, vpW, vpH, btnX + 7, fy2 - 1, 24, 12, 8);
+        fbRectFill(fb, vpW, vpH, btnX + 8, fy2, 22, 10, 14);
+        fbRect(fb, vpW, vpH, btnX + 7, fy1 - 1, 24, 12, 0);
+        fbRectFill(fb, vpW, vpH, btnX + 8, fy1, 22, 10, 8);
+        fbRectFill(fb, vpW, vpH, btnX + 10, fy1 + 1, 18, 3, 14);
+        for (let m = 0; m < 4; m++) {
+          fbLine(fb, vpW, vpH, btnX + 9 + m * 6, btnBaseY - 22, btnX + 9 + m * 6, btnBaseY + 2, 7);
+        }
+      }
+    }, (bx, by, bw, bh, ox, oy) => {
+      // Stage 3 foreground glass FX: flickering glitch static strips along loading bar & bright A-button sparks!
+      if (stage === 3) {
+        const sp = Math.floor(t * 24);
+        for (let i = 0; i < 14; i++) {
+          const h = hash1(sp * 5.3 + i * 2.1);
+          const gx = bx + Math.floor(h * (bw - 24));
+          const gy = by + Math.floor(hash1(sp * 2.7 + i * 7.3) * (bh - 3));
+          const col = (i % 3 === 0) ? 45 : ((i % 3 === 1) ? 41 : 7);
+          fbRectFill(fb, vpW, vpH, gx, gy, 16, 3, col);
+        }
+        // Bright yellow/white overload sparks bursting UP off the mashing A button!
+        for (let i = 0; i < 7; i++) {
+          const a = hash1(sp * 3.1 + i * 1.7) * Math.PI * 1.05 - Math.PI * 1.02;
+          const dist = 12 + hash1(sp * 7.3 + i * 2.3) * 32;
+          const px = Math.round(251 + Math.cos(a) * dist) - ox;
+          const py = Math.round(187 + Math.sin(a) * dist) - oy;
+          const col = (i % 2 === 0) ? 10 : 7;
+          fbRect(fb, vpW, vpH, px - 1, py - 1, 5, 5, 0);
+          fbRectFill(fb, vpW, vpH, px, py, 3, 3, col);
+        }
+      }
+    });
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -1982,6 +2177,10 @@
     }
     if (state.shot === "shot04") {
       renderShot04(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot05") {
+      renderShot05(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;
