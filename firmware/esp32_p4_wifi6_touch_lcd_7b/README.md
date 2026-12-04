@@ -70,7 +70,8 @@ TinyUSB device is off (`MICROPY_HW_ENABLE_USBDEV` 0 in `mpconfigboard.h`).
 From boot it is also the console's own input: every USB keyboard and mouse
 on it, a composite receiver's included, types and points as a
 BLE one does (`moy_usb.h`, THE CONSOLE'S OWN INPUT; the bus at full speed
-at most, `moybyte_patch_p4_usb_fsls_only`). Gamepads are #10's. The same
+at most, `moybyte_patch_p4_usb_fsls_only`), and a pad in its HID mode is a
+controller (`docs/controllers.md`). The same
 port is Settings' USB drive (native/moy_usbdisk: the card as a drive on a
 computer, the store held closed meanwhile), which refuses while a process
 holds the `usb` API and otherwise stops the host until it is done; the

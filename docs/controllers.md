@@ -1,0 +1,57 @@
+# Game controllers (2026-12)
+
+Which gamepads a Moybyte console reads, by cable and over Bluetooth, and what
+each of their buttons does. How a pad's report becomes the console's buttons is
+`native/moy_input/moy_hid.h`'s THE PAD; the report-map parser is
+`native/moy_input/moy_hidrep.h` (#5, #10).
+
+## What the buttons do
+
+One mapping for every pad, the same as the browser console's and the
+simulator's. The face buttons go by where they sit, whatever is printed on
+them:
+
+| on the pad | on the console |
+|---|---|
+| d-pad, or the left stick pushed past half way | move, step a list |
+| bottom face button (Xbox A, PlayStation Cross, Nintendo B) | `a`: choose, a game's A |
+| right face button (Xbox B, Circle, Nintendo A) | `b`: back, a game's B |
+| left face button (Xbox X, Square, Nintendo Y) | `x`: the card menu |
+| top face button (Xbox Y, Triangle, Nintendo X) | `y`: the more menu |
+| L / R shoulders | the tabs (they type Q and E), except in a game or a text field |
+| Back / Select / View / Create | `select` |
+| Start / Menu / Options | `start`: the console's key (the system menu, a game's pause card) |
+| the centre button (Xbox, PS, Home) | `home` |
+
+Triggers, stick clicks, the right stick, touchpads and motion sensors do
+nothing yet. A game reads the pad with `btn()` as it reads any controller.
+
+## By cable
+
+The P4 boards have a USB host: the Guition P4's USB3 port and the Waveshare
+P4's Type-A socket. A pad in its HID mode is read as soon as it is plugged
+in; two pads are two controllers (the play sheet's SAME SCREEN seats one
+player on each). A pad in XInput mode (Xbox controllers, and the Xbox mode of
+8BitDo's and other pads) is not a HID device and is not read: switch it to
+its D-input or Android mode.
+
+## Over Bluetooth
+
+Every board's radio is Bluetooth LE only. A pad that speaks Bluetooth Classic
+never shows in the picker: the DualShock 4, the DualSense, the Switch Pro
+Controller and Joy-Cons, the Wii remotes, and many cheap pads. A pad is paired
+where a keyboard is (Settings, Bluetooth keyboard); one device is connected at
+a time. Over Bluetooth the console cannot ask a pad who made it, so it reads
+its buttons in the Xbox order: a Nintendo-labelled pad (8BitDo's in Android
+mode) has its A and B, and X and Y, the other way round.
+
+## Pads
+
+| pad | how | result |
+|---|---|---|
+| 8BitDo Micro, D-input (Android) mode | cable, Guition P4 | works, on glass (2026-12-04) |
+| DualShock 4, DualSense | cable | mapped from their published report maps (`tests/fixtures/gamepads/`, host tests) |
+| Xbox Wireless Controller (firmware 5 and later) | Bluetooth LE | mapped from its published report map (host tests) |
+| Stadia Controller (Bluetooth mode), Amazon Luna Controller | Bluetooth LE | mapped from their published report maps (host tests) |
+| Switch Pro Controller | cable | does not work: it sends nothing until a host sends Nintendo's handshake, which the console does not |
+| any Bluetooth Classic pad | Bluetooth | never appears (above) |
