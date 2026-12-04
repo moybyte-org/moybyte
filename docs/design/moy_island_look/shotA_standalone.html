@@ -5006,7 +5006,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
   }
 
   function renderShot16(fb, vpW, vpH, framing) {
-    // Shot 16 (50.00..52.25 s, holds live -> lt = 0.0..2.75 s): Dedicated Centred Overhead Moy Island Hub Map!
+    // Shot 16 (50.00..52.75 s, holds live -> lt = 0.0..2.75 s): Dedicated Centred Overhead Moy Island Hub Map!
     // Exact §1 canonical island geography shared with Shots 01 & 07:
     // Castle Hill (West), Brick Valley (SW), Chord Cove (W-central bay), Maze Meadow (N-central plateau),
     // Paint Peak (NE drained grey cone), Foley Theatre (SE unlit facade).
@@ -5687,9 +5687,9 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     btn.classList.toggle("active-cool", state.playing);
   });
 
-  // Play all: each shot runs for its length in the script (52.25 s in all), then the next one
+  // Play all: each shot runs for its length in the script (52.75 s in all), then the next one
   // starts at its own 0; the sound is the stand-in animatic's, on the same script clock.
-  const TOTAL_DURATION = 52.25;
+  const TOTAL_DURATION = 52.75;
 class AnimaticAudio {
   constructor() {
     this.ctx = null;
@@ -6054,7 +6054,7 @@ class AnimaticAudio {
     [48.74, 48.98, 49.22, 49.46].forEach((tt, i) => add(tt, () => this.tone(310 + i * 20, 0.04, { type: "triangle", endFreq: 180 + i * 10, vol: 0.14, bus: "sfx" }))); // Moy's light hop-steps
     add(49.30, () => this.tone(330, 0.10, { type: "triangle", endFreq: 520, vol: 0.12, bus: "sfx" })); // Cog's little hop: "go on"
 
-    // --- SHOT 16 (50.00..52.25 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
+    // --- SHOT 16 (50.00..52.75 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
     [50.50, 50.67, 50.84, 51.01, 51.18].forEach((tt, i) => add(tt, () => {
       this.tone(this.midi(gemMidi[i]), 0.22, { type: "sine", vol: 0.22, bus: "sfx" });
     }));
@@ -6082,7 +6082,7 @@ class AnimaticAudio {
       const e = this.events[i];
       if (e.t >= lo && e.t < currT) e.fn();
     }
-    // Gentle looping hub-map bell motif when holding live after 52.25 s
+    // Gentle looping hub-map bell motif when holding live after 52.75 s
     if (currT >= TOTAL_DURATION) {
       const loopIdx = Math.floor((currT - TOTAL_DURATION) / 2.0);
       if (loopIdx !== this.lastMapLoopIdx) {

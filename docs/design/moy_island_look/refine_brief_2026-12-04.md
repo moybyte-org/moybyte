@@ -481,7 +481,7 @@ floating in empty space. Every zone needs:
 - **Continuity:** Cog stays, without the wrench, and watches Moy go (owner,
   2026-12-04: Moy is the one who leaves). Out: wipe to the map.
 
-### Shot 16: island hub map (50.00-52.25 s, holds live). Not built yet.
+### Shot 16: island hub map (50.00-52.75 s, holds live). Not built yet.
 
 - **Communicates:** here are the five places the gems landed; start with the
   pulsing one.

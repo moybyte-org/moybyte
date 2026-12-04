@@ -294,7 +294,7 @@ Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimm
 
 ---
 
-## Shot 16 (Dedicated Overhead Moy Island Hub Map — `50.00–52.25 s`, holds live)
+## Shot 16 (Dedicated Overhead Moy Island Hub Map — `50.00–52.75 s`, holds live)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
