@@ -1529,6 +1529,33 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.toggle_max(win)
         return True
 
+    def window_key(self, verb):
+        """Super+Up (`verb` "up"), Super+Down ("down") and Super+W
+        ("close") on the desk, for the focused window (a docked game's:
+        its Editor's): Up full screen; Down back from full screen, else
+        minimised; Close what its strip's close does. A key does what a
+        button the window carries does, so a full-screen game, which
+        carries none, only comes back from full screen. False where no
+        window holds the focus."""
+        win = self._focus_win()
+        if self.mode != "desktop" or win is None or win.minimized:
+            return False
+        if win.docked is not None:
+            win = self.windows.get("menu")
+            if win is None:
+                return False
+        full = win.saved is not None
+        if verb == "up":
+            if not full:
+                self.toggle_max(win)
+        elif verb == "down" and full:
+            self.toggle_max(win)
+        elif any(n == ("min" if verb == "down" else "close")
+                 for n, _r, _side in self._frame_buttons(win)):
+            self._strip_do(win, "min" if verb == "down" else "close", True)
+        self.ws.mark_dirty()
+        return True
+
     def _remember_full(self, win):
         """An app window's full screen, per board (`win_full`, the owner's
         E-04): the next time it opens it opens so."""

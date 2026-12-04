@@ -351,10 +351,11 @@ typedef struct {
     // A field's edit mode: `edit` while its keys type, `begun` once its edit took the text it
     // began from, `opened` once an edit="open" field began one for this focus; `tail` its caret,
     // the bytes of its text after it; cx, cy the caret's steps the frame's keys owe it
-    // (characters across, lines down).
-    uint8_t edit, begun, opened;
+    // (characters across, lines down), `ext` whether they extend its selection (Shift held);
+    // `sel` a selection is open, its other end `mark` bytes from the text's end.
+    uint8_t edit, begun, opened, ext, sel;
     int8_t cx, cy;
-    uint16_t tail;
+    uint16_t tail, mark;
     // A carousel's page (moy_ui_api_carousel): the row its keys and taps carry to the centre,
     // the row it rests on as the app was told, and a fling that came to rest at this frame's
     // begin (its glide to the nearest row starts unticked, as the frame after a fling's). `car`
@@ -664,6 +665,13 @@ typedef struct {
     uint32_t mid_page;              // the page a middle-button drag scrolls
     int16_t mid_y;
     int16_t tap_x, tap_y;           // where the activating tap was released
+    // The taps in a run on one stop, each released within MOY_UI_DOUBLE_MS of
+    // the one before and near it (moy_ui_api_taps): the last one's stop, time
+    // on the context's clock (`clock`, its frames' dt summed) and place.
+    uint8_t taps;
+    uint32_t tap_id;
+    int32_t tap_ms, clock;
+    int16_t tap_lx, tap_ly;
     moy_ui_box_t pa_box;            // the part answered last, where it stands (w 0: none)...
     moy_ui_box_t sp_hit[MOY_UI_API_DIVS];   // the dividers this frame's splits drew: what a press takes
     uint8_t sp_n;
@@ -1703,6 +1711,15 @@ int moy_ui_api_edit_cancel(moy_ui_ctx_t *c, int take);
 int moy_ui_api_owes(const moy_ui_ctx_t *c);
 // Whether this frame's begin moved the focus or a page's scroll.
 int moy_ui_api_moved(const moy_ui_ctx_t *c);
+// The console's double click: a second tap this soon after the first, in
+// milliseconds (runtime/toolkit/ui_draw.py's DOUBLE_MS), within
+// MOY_UI_DOUBLE_SLOP pixels at the scale of it.
+#define MOY_UI_DOUBLE_MS 400
+#define MOY_UI_DOUBLE_SLOP 4
+// How this frame's activation came: 0 by a key (Enter, A) or none, else the
+// tap's count in its run on that stop -- 1 a single tap, 2 a double click's
+// second.
+int moy_ui_api_taps(const moy_ui_ctx_t *c);
 // Whether a page of the context moves on its own -- a fling coasts or a
 // glide eases -- so the next frame is due though no input comes: the
 // declared animation (docs/surface_model_v1.md §3's Class B) a host's frame

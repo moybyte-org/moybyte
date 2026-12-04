@@ -1031,16 +1031,16 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"` |
 | `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
 | `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` |
-| `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond |
+| `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
 | `toggle` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `hint` tpl |
 | `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"`, `icon` tpl |
 | `field` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `max` int, `secret` bool, `hint` tpl, `grow` bool, `commit` bool, `edit` `"open"` `"stop"`, `keys` `"text"` `"number"` `"name"`, `changed` hook |
 | `seg` | 2 | state | `label` tpl, `labels` table, `on` action or hook, `focus` cond, `look` `"seg"` `"cycle"` `"swatches"` `"pictures"`, `text` tpl, `icons` tpl |
 | `tabs` | 2 | state | `labels` table, `icons` table, `text` tpl, `on` action or hook, `focus` cond, `offered` conds, `hint` tpl |
 | `cells` | 2 | state | `clear` int, `count` int, `first` int, `cols` int, `side` int, `gap` int, `edge` bool, `on` action or hook, `pick` action or hook, `focus` cond |
-| `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"` |
-| `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl |
-| `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl |
+| `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"`, `pick` bool |
+| `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl, `pick` bool |
+| `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl, `acts` cond |
 | `table` | 2 | model | `cols` list, `cur` name, `on` action or hook, `changed` hook, `empty` tpl, `focus` cond, `hint` tpl, `row` int |
 | `col` | 2 | tpl | none |
 | `dialog` | 1 | tpl | `buttons` list of action, `kind` `"primary"` `"danger"`, `look` `"keys"`, `labels` list of tpl |
@@ -1090,6 +1090,19 @@ numbers (focus moving on to another field opens it as that one's keys
 say), and the keys arrive as any keyboard's: Backspace and the desk's caret
 keys repeat while held, as a held key does. The app does nothing for it.
 
+**A list of things to open picks on a click (`pick=True`).** A `rows` or
+`cards` list whose rows are things the user opens -- files, notes,
+drawings -- declares `pick=True`, and every such list answers one rule:
+a mouse's click makes the row current and opens nothing, a double click
+(its second click within the console's double-click time, near the first)
+or Enter opens it, and under touch a tap opens it. The rule is the
+engine's (the tap count `moy_ui_api_taps`, the input in use): the app
+writes the open action once and never times a click. A row that is an
+action and no thing -- a list's create item, New note, New drawing --
+says so with its link's or card's `acts=` (a cond, `acts=".new"` over a
+model field) and acts on one click under every input. A list without
+`pick` acts on one click, as a menu or a list of places does.
+
 **A field is edited only after Enter (owner, 2026-11-24).** A focused
 `ui.field` is a stop like any other: the arrows, WASD and the trackball move
 past it, typing nothing, and its hint is Enter's Edit in the input's own
@@ -1098,7 +1111,13 @@ open the field takes the keyboard as text: every key types at its caret,
 WASD included, and the directions (the arrows, the trackball, a pad's
 d-pad, never WASD) move the caret, left and right a character, up and down
 to the line's start and end (a field is one line; `text_editor` is the many
-lines, with keys of its own). Enter, or the trackball's press, ends the edit
+lines, with keys of its own). A click or a tap in it places the caret there.
+Backspace deletes the character before the caret and Delete the one after
+it. Shift with a direction, Home or End (or with a click) selects from
+where the caret was, Ctrl+A selects the whole text, and a typed key, a
+paste, Backspace or Delete takes the selection's place; an arrow alone ends
+it at its end that way. The T-Deck has no Delete, Shift-arrows or Ctrl: its
+Backspace and the trackball are its edit, and a tap its caret. Enter, or the trackball's press, ends the edit
 and commits it (`on=` runs, a `commit=True` draft is written); Esc, B or
 the T-Deck's Mic end it and give back the text it began from. Focus stays
 on the field either way, and focus leaving it ends the edit too. A field
@@ -1215,8 +1234,9 @@ the ones the Files app shows: `files:documents` (the default),
 `files:pictures`, `files:music`, `files:recordings`; asking for two is a
 manifest error, and one the console has none of refuses the launch. The
 verbs are `files.list`, `load_text`/`save_text`, `load`/`save`, `rename`,
-`delete` (to the trash; `(None, None)`, as `load`, where the name names
-nothing), `duplicate`, `new_name(title)` (what a typed name
+`delete` (to the trash, answering the name the trash holds it as;
+`(None, None)`, as `load`, where the name names nothing), `restore(name)`
+(that name back out of the trash: an undo of the delete), `duplicate`, `new_name(title)` (what a typed name
 may be stored as) and `badge(name)` (the row's short label, `MD`, `TXT`,
 `JSON`, `PY`, `LUA`). Storage answers `(value, err)` and never raises (Lua:
 two results), `err` being `None` or why. In Lua the standard `io` and `os`
@@ -1718,6 +1738,7 @@ rows are §3's, every app's with no permission):
 | `files.duplicate` | `files` | `ctx.files.duplicate`, `files.duplicate` | `files.duplicate` | `files_duplicate`, `moybyte.os.files_duplicate` | `moy_files_duplicate` |
 | `files.rename` | `files` | `ctx.files.rename`, `files.rename` | `files.rename` | `files_rename`, `moybyte.os.files_rename` | `moy_files_rename` |
 | `files.new_name` | `files` | `ctx.files.new_name`, `files.new_name` | `files.new_name` | `files_new_name`, `moybyte.os.files_new_name` | `moy_files_new_name` |
+| `files.restore` | `files` | `ctx.files.restore`, `files.restore` | `files.restore` | `files_restore`, `moybyte.os.files_restore` | `moy_files_restore` |
 | `nav.open_app` | `launch`, `front` | `ctx.nav.open_app`, `open_app` | `open_app` | `nav_open_app`, `moybyte.os.nav_open_app` | `moy_nav_open_app` |
 | `prefs.get` | `prefs` | `ctx.prefs.get`, `prefs.get` | `prefs.get` | `prefs_get`, `moybyte.os.prefs_get` | `moy_prefs_get` |
 | `prefs.set` | `prefs` | `ctx.prefs.set`, `prefs.set` | `prefs.set` | `prefs_set`, `moybyte.os.prefs_set` | `moy_prefs_set` |

@@ -142,7 +142,12 @@ def test_a_tap_on_a_row_opens_it(tmp_path):
     app, drv = _files(ws)
     _art(ws, drv)
     assert app.cur == 0
-    _tap(drv, *_row_xy(app, 1))
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")         # a finger's tap: a mouse's click only picks the row
+    try:
+        _tap(drv, *_row_xy(app, 1))
+    finally:
+        ui_draw.input_kind("keys")
     assert app.sel_name() == app.names_shown()[1]
     assert ws.wm.top_kind() == "artwork"
     assert ws.artwork.doc_name() == app.names_shown()[1]

@@ -2693,6 +2693,8 @@ def _init():
     say("rename", *files.rename("trace_note", "renamed"))
     say("sorted", sorted(files.list()[0]))
     say("delete", *files.delete("renamed"))
+    say("restore", *files.restore("renamed"))
+    say("restored", sorted(files.list()[0]))
     say("absent", *files.load("nope"))
     say("absent text", *files.load_text("nope"))
     say("refused", *files.load("a/b"))
@@ -2769,6 +2771,10 @@ function _init()
   table.sort(names)
   say("sorted", names)
   say("delete", files.delete("renamed"))
+  say("restore", files.restore("renamed"))
+  local back = files.list()
+  table.sort(back)
+  say("restored", back)
   say("absent", files.load("nope"))
   say("absent text", files.load_text("nope"))
   say("refused", files.load("a/b"))
@@ -2874,6 +2880,8 @@ duplicate 'trace_note_2' nil
 rename 'renamed' nil
 sorted ['renamed','trace_note_2']
 delete 'renamed' nil
+restore 'renamed' nil
+restored ['renamed','trace_note_2']
 absent nil nil
 absent text '' nil
 refused nil nil

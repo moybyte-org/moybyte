@@ -17,7 +17,8 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 `ws.router`; the state it reads is created in console.py's `_init_state`.
 """
 
-from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _MODS_AT
+from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, SUPER as _SUPER, MODS_AT as _MODS_AT
+from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from editor_app import COMMIT_TABS, THEME_TABS
@@ -121,7 +122,7 @@ class InputRouter:
                 if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
                     ws.system_key()
                 return
-        if self._alt_tab(i):
+        if self._alt_tab(i) or self._window_key(i):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -831,6 +832,24 @@ class InputRouter:
             return False
         cycle = getattr(wm, "cycle", None)
         if cycle is None or not cycle(-1 if (ev >> _MODS_AT) & _SHIFT else 1):
+            return False
+        i.spend_edges()
+        return True
+
+    def _window_key(self, i):
+        """Super+Up, Super+Down and Super+W, before any layer: the focused
+        desk window full screen, back or minimised, and closed
+        (`WindowedWM.window_key`), on every keyboard with a Super (a
+        board's, the host's, and the browser page's in its own fullscreen,
+        whose keyboard lock gives it Super). On a press, as `_alt_tab`
+        reads one. True where it took the frame's keys."""
+        ev = self._press_ev
+        if not ev or (ev >> _MODS_AT) & 0xFF != _SUPER:
+            return False
+        code = ev & 0xFFFF
+        verb = ("up" if code == _KEY_UP else "down" if code == _KEY_DOWN
+                else "close" if code in (0x77, 0x57) else None)
+        if verb is None or not self.ws.wm.window_key(verb):
             return False
         i.spend_edges()
         return True

@@ -52,6 +52,7 @@ enum {
     X(MOY_ROLE_FILES, "files", "duplicate", 0, NULL, MOY_T_FILES_DUPLICATE, 1, LR_VALUE_ERR, 't', "ks", 0, 0, NULL) \
     X(MOY_ROLE_FILES, "files", "rename", 0, NULL, MOY_T_FILES_RENAME, 1, LR_VALUE_ERR, 't', "kss", 0, 0, NULL) \
     X(MOY_ROLE_FILES, "files", "new_name", 0, NULL, MOY_T_FILES_NEW_NAME, 1, LR_VALUE_ERR, 't', "ko", 0, 0, NULL) \
+    X(MOY_ROLE_FILES, "files", "restore", 0, NULL, MOY_T_FILES_RESTORE, 1, LR_VALUE_ERR, 't', "ks", 0, 0, NULL) \
     X(MOY_ROLE_NAV, NULL, "open_app", 0, NULL, MOY_T_NAV_OPEN_APP, 0, LR_BOOL, 'i', "s", 0, 0, NULL) \
     X(MOY_ROLE_PREFS, "prefs", "get", 0, NULL, MOY_T_PREFS_GET, 1, LR_JSON_OR, 't', "s", 0, 0, NULL) \
     X(MOY_ROLE_PREFS, "prefs", "set", 0, NULL, MOY_T_PREFS_SET, 1, LR_NIL_ABSENT, 'i', "sj", 0, 0, NULL) \

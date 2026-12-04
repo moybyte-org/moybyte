@@ -17,7 +17,7 @@
 #
 # The one that matters here is `files:documents`, which brings BOTH the storage verbs
 # (`files.list()`, `files.new_name()`, `files.rename()`, `files.duplicate()`,
-# `files.delete()`, `files.badge()`) and `open_editor(name)` -- a handle onto
+# `files.delete()`, `files.restore()`, `files.badge()`) and `open_editor(name)` -- a handle onto
 # one note, over the console's own editor. The editor is not in this file:
 # the text, the caret, wrap, undo, the clipboard, saving and running a program
 # (`ed.run()` on a `.py` or `.lua`, and back here when it ends) all live in the
@@ -31,7 +31,7 @@ MODES = {"md": "Markdown", "code": "Program", "json": "Data", "text": "Text"}
 NEW = "+new"           # the list's first row, New note: no note's name
 
 s = ui.state(
-    notes=ui.model(key="name", name="", shown="", icon=""),   # New note, then the vault
+    notes=ui.model(key="name", name="", shown="", icon="", new=False),   # New note, then the vault
     cur=ui.row_of("notes"),
     store=True,                     # a card to keep notes on
     editing=False,                  # a note is open
@@ -54,6 +54,7 @@ ui.app("Notes", icon="notes", back="close")
 
 ed = None              # the open note's editor handle (None: none open)
 names = []             # the vault, newest first
+trashed = []           # (name in the Trash, the open note, its edits) per Move to Trash
 
 
 def shown(name):
@@ -70,8 +71,9 @@ def _refresh(keep=None):
     got, err = files.list()
     s.store = err is None
     names = list(got) if err is None else []
-    s.notes = [{"name": NEW, "shown": "New note", "icon": "new"}] + [
-        {"name": n, "shown": shown(n), "icon": ICON.get(files.badge(n), "doc")} for n in names]
+    s.notes = [{"name": NEW, "shown": "New note", "icon": "new", "new": True}] + [
+        {"name": n, "shown": shown(n), "icon": ICON.get(files.badge(n), "doc"), "new": False}
+        for n in names]
     s.view = "nostore" if err is not None else "note" if s.editing else "list" if names else "empty"
     if keep is not None and keep in names:
         s.cur = keep
@@ -194,8 +196,19 @@ def trash(row):
         return
     if ed is not None and ed.name() == row.name:
         _shut()
-    files.delete(row.name)          # to the Trash, which restores: nothing to ask
+    got, err = files.delete(row.name)   # to the Trash, which restores: nothing to ask
+    if err is None and got:
+        trashed.append((got, ed, s.note.edits))
     _refresh()
+
+
+def del_key(c):
+    """Delete (a Mac's Backspace) on the list: the current note to the
+    Trash, as T does."""
+    for row in s.notes:
+        if row.name == s.cur:
+            trash(row)
+            return
 
 
 def make():
@@ -223,6 +236,16 @@ def cancel():
 
 
 def undo():
+    """Ctrl+Z: the last Move to Trash taken back while nothing was typed
+    since, else the note's own undo."""
+    while trashed and (trashed[-1][1] is not ed or trashed[-1][2] != s.note.edits):
+        trashed.pop()               # typed into, or another note opened, since
+    if trashed:
+        got, err = files.restore(trashed.pop()[0])
+        if err is None:
+            _refresh(got)
+            ui.focus(got + "/open")
+        return
     s.note.undo()
 
 
@@ -281,6 +304,8 @@ ui.action("rename", "Rename", rename, takes="row", row="cur", keys=("m",), when=
 ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("ctrl+d",), when="listed",
           off="hide")
 ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), when="listed", off="hide")
+ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\b\x7f",
+          when="listed && asking=none && !menu", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
           when="listed && asking=none && !menu", off="hide", hint="")
 ui.action("close_menu", "Close", close_menu)
@@ -303,8 +328,9 @@ ui.action("follow", "Open link", follow, keys=("ctrl+o",), when="md", off="hide"
 
 def _vault():
     with ui.scroll("vault"):
-        with ui.rows("notes", cur="cur"):
-            ui.link("open", icon="{.icon}", label="{.shown}")
+        with ui.rows("notes", cur="cur", pick=True):
+            # New note is an action, not a note: one click makes it (acts=)
+            ui.link("open", icon="{.icon}", label="{.shown}", acts=".new")
 
 
 def _note():

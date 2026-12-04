@@ -1002,3 +1002,355 @@ def test_the_wheel_over_get_carts_licence_scrolls_it(tmp_path):
     drv.wheel(0, -3)
     frames()
     assert _band(ws) == top and app.phase == "licence"
+
+
+# -- the desk's window keys: Super+Up, Super+Down, Super+W --------------------------------
+
+def test_super_up_down_and_w_full_screen_restore_minimise_and_close_the_window(tmp_path, path):
+    """Super+Up full screen, Super+Down back and then to its chip, Super+W
+    closed: what the strip's buttons do, from every keyboard path. The
+    arrow moves nothing in the window, and Super's tap opens no menu."""
+    ws, _drv = _desk_ws(tmp_path)
+    kb = Keyboard(ws, path)
+    for app in ("files", "calc"):
+        assert ws.spine.open_app(ws.app(app))
+        kb.frame()
+    wm = ws.wm
+    win = wm.windows["calc"]
+    at = (win.x, win.y, win.w, win.h)
+    assert wm.focus_key == "calc"
+    kb.tap(mi.KEY_UP, mi.SUPER)
+    assert win.full() and not ws.sysmenu.open, "Super+Up: full screen, and no menu"
+    kb.tap(mi.KEY_UP, mi.SUPER)
+    assert win.full(), "Super+Up again stays full screen"
+    kb.tap(mi.KEY_DOWN, mi.SUPER)
+    assert not win.full() and (win.x, win.y, win.w, win.h) == at
+    kb.tap(mi.KEY_DOWN, mi.SUPER)
+    assert win.minimized and wm.focus_key is None
+    wm.bring_to_front("files")
+    kb.frame()
+    kb.tap(ord("w"), mi.SUPER)
+    kb.frame(2)
+    assert "files" not in wm.windows and not ws.sysmenu.open
+
+
+def test_super_keys_do_nothing_with_no_window_focused(tmp_path):
+    ws, _drv = _desk_ws(tmp_path)
+    kb = Keyboard(ws, "host")
+    assert ws.spine.open_app(ws.app("files"))
+    kb.frame()
+    ws.wm.move_focus(None)
+    kb.tap(ord("w"), mi.SUPER)
+    kb.tap(mi.KEY_UP, mi.SUPER)
+    assert "files" in ws.wm.windows and not ws.wm.windows["files"].full()
+
+
+# -- Ctrl+Z after Del: the item back out of the Trash ------------------------------------
+
+def test_ctrl_z_after_del_brings_a_files_row_back(tmp_path, path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    app.select("beta")
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha"]
+    app.select("alpha")
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert app.names_shown() == []
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha"] and app.sel_name() == "alpha"
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"] and app.sel_name() == "beta"
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"], "nothing more to take back"
+
+
+def test_ctrl_z_after_del_brings_a_my_art_drawing_back(tmp_path, path):
+    from runtime import host_app, moy_carts
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    for name in ("comet", "rocket"):
+        moy_carts.save_file("drawings", name, moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                            ws.carts_root)
+    app = ws.app("myart")
+    assert ws.spine.open_app(app)
+    kb = Keyboard(ws, path)
+    kb.frame(5)
+    app.focus_card("rocket")
+    kb.frame(2)
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert "rocket" not in app.drawings
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert "rocket" in app.drawings and app.cur == "rocket"
+    trash, _err = app._files.trash_list()
+    assert not trash
+
+
+@pytest.mark.parametrize("key", [0x7F, ord("t")], ids=["del", "t"])
+def test_ctrl_z_after_del_brings_a_note_back(tmp_path, key):
+    ws, _drv = _notes_with(tmp_path, "plans", "ideas")
+    kb = Keyboard(ws, "host")
+    s = ws.run.player.tree.engine.s._v
+    names = lambda: [r.name for r in s["notes"]][1:]  # noqa: E731 (New note leads)
+    kb.frame(2)
+    assert sorted(names()) == ["ideas", "plans"]
+    ws.run.player.tree.act("open_name", "plans")
+    kb.frame(2)
+    ws.run.player.tree.act("close")
+    kb.frame(2)
+    s["cur"] = "ideas"
+    kb.frame()
+    kb.tap(key)
+    kb.frame(2)
+    assert names() == ["plans"]
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert sorted(names()) == ["ideas", "plans"] and s["cur"] == "ideas"
+
+
+def test_del_in_an_open_note_on_the_desk_deletes_a_character_and_trashes_nothing(tmp_path):
+    """On the desk the vault stands beside the open note: Del with the
+    note's text holding the keys is the text's, never the list's Trash."""
+    from test_notes_cart import _desk, _box, _tap
+    ws, ns, drv = _desk(tmp_path)
+    _tap(drv, _box(ws, "story/open"), finger=True)
+    kb = Keyboard(ws, "host")
+    kb.drv = drv
+    ed = ns["ed"].ed
+    text = ed.text()
+    ed.row, ed.col = 0, 0
+    ws.run.player.face.host().focus("note")
+    kb.frame(2)
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert ed.text() == text[1:]
+    assert [r.name for r in ws.run.player.tree.engine.s._v["notes"]][1:] == ["story"]
+
+
+# -- one click rule: a click picks, a double click or Enter opens; a tap opens --------------
+
+def _desk_app(tmp_path, app_id):
+    from runtime import moy_carts
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    for n in ("alpha", "beta"):
+        moy_carts.save_file("docs", n, "hi", ws.carts_root)
+    for n in ("comet", "rocket"):
+        moy_carts.save_file("drawings", n, moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                            ws.carts_root)
+    ws.home.open_desk()
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app(app_id)
+    assert ws.spine.open_app(app)
+    _frames(ws, drv)
+    if app_id == "files":
+        app.open_place(files_app.DOCUMENTS, keep="alpha", show=True)
+        _frames(ws, drv)
+    return ws, drv, app
+
+
+def _frames(ws, drv, n=3):
+    for _ in range(n):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+
+
+def _item_at(ws, app_id, app, name):
+    """Where item `name` stands on the glass, and the window it is in."""
+    host = app.page_host()
+    rid = files_app.row_id(app.names_shown().index(name)) + "/open" if app_id == "files" \
+        else name + "/open"
+    x, y, w, h = host.box(rid)
+    cx, cy, _cw, _ch = ws.wm.windows[app_id].content_rect()
+    return cx + x + w // 2, cy + y + h // 2
+
+
+def _opened(ws, app_id):
+    return [k for k in ws.wm.windows if k != app_id]
+
+
+@pytest.mark.parametrize("app_id", ["files", "myart"])
+def test_a_click_picks_an_item_and_a_double_click_opens_it(tmp_path, app_id):
+    from runtime import ui_draw as _ud
+    ws, drv, app = _desk_app(tmp_path, app_id)
+    name = "beta" if app_id == "files" else "rocket"
+    x, y = _item_at(ws, app_id, app, name)
+    _ud.input_kind("keys")
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    cur = app.sel_name() if app_id == "files" else app.cur
+    assert cur == name and _opened(ws, app_id) == [], "one click picks, opens nothing"
+    _frames(ws, drv, _ud.DOUBLE_MS * 30 // 1000 + 1)
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    assert _opened(ws, app_id) == [], "a second click past DOUBLE_MS is a pick again"
+    _frames(ws, drv, _ud.DOUBLE_MS * 30 // 1000 + 1)
+    _click_at(drv, x, y)
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    assert _opened(ws, app_id) != [], "a double click opens it"
+
+
+def test_enter_opens_the_picked_file(tmp_path):
+    ws, drv, app = _desk_app(tmp_path, "files")
+    x, y = _item_at(ws, "files", app, "beta")
+    ui_draw.input_kind("keys")
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    kb = Keyboard(ws, "host")
+    kb.drv = drv
+    kb.tap(0x0D)
+    _frames(ws, drv)
+    assert _opened(ws, "files") != []
+
+
+@pytest.mark.parametrize("app_id", ["files", "myart"])
+def test_under_touch_a_tap_opens_an_item(tmp_path, app_id):
+    ws, drv, app = _desk_app(tmp_path, app_id)
+    x, y = _item_at(ws, app_id, app, "beta" if app_id == "files" else "rocket")
+    try:
+        ui_draw.input_kind("touch")
+        _click_at(drv, x, y)
+        _frames(ws, drv)
+    finally:
+        ui_draw.input_kind("keys")
+    assert _opened(ws, app_id) != []
+
+
+# -- ui.field: Delete forward, a click places the caret, Shift selects, Ctrl+A --------------
+
+def _rename(tmp_path, path):
+    """Files' Rename dialog over "alpha": an edit="open" field, its caret at
+    the end, on keyboard path `path`."""
+    ws, drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    kb.tap(mi.KEY_F1 + 1)
+    kb.frame(2)
+    assert app.dialog == "rename" and app.rename_text == "alpha"
+    return ws, drv, kb, app
+
+
+def test_delete_in_a_field_deletes_the_character_after_the_caret(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(mi.KEY_HOME)
+    kb.tap(0x7F)
+    assert app.rename_text == "lpha"
+    kb.tap(mi.KEY_END)
+    kb.tap(0x7F)
+    assert app.rename_text == "lpha", "Delete at the end deletes nothing"
+    kb.tap(0x08)
+    assert app.rename_text == "lph", "Backspace still deletes the one before"
+
+
+def test_shift_arrows_select_in_a_field_and_a_key_replaces_the_selection(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(mi.KEY_LEFT, mi.SHIFT)
+    kb.tap(mi.KEY_LEFT, mi.SHIFT)
+    kb.tap(ord("x"))
+    assert app.rename_text == "alpx"
+    kb.tap(mi.KEY_HOME, mi.SHIFT)
+    kb.tap(0x7F)
+    assert app.rename_text == "", "Delete takes the selection"
+
+
+def test_an_arrow_ends_a_selection_at_its_end_that_way(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(mi.KEY_HOME, mi.SHIFT)
+    kb.tap(mi.KEY_RIGHT)
+    kb.tap(ord("y"))
+    assert app.rename_text == "alphay"
+    kb.tap(mi.KEY_LEFT, mi.SHIFT)
+    kb.tap(mi.KEY_LEFT)
+    kb.tap(ord("z"))
+    assert app.rename_text == "alphazy"
+
+
+def test_ctrl_a_selects_a_fields_whole_text(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(ord("a"), mi.CTRL)
+    kb.tap(ord("q"))
+    assert app.rename_text == "q"
+    kb.tap(ord("a"), mi.CTRL)
+    kb.tap(0x08)
+    assert app.rename_text == ""
+
+
+def test_a_paste_replaces_a_fields_selection(tmp_path):
+    ws, drv, kb, app = _rename(tmp_path, "host")
+    kb.tap(ord("a"), mi.CTRL)
+    kb.drv.paste("omega")
+    kb.frame(2)
+    assert app.rename_text == "omega"
+
+
+def test_a_click_in_a_field_places_its_caret(tmp_path):
+    """A click at the field's left places the caret before the first
+    letter, at its right after the last; Shift+click selects to it."""
+    ws, drv, kb, app = _rename(tmp_path, "host")
+    x, y, w, h = app.page_host().box("typed")
+    cx = cy = 0
+    drv = kb.drv
+    _click_at(drv, cx + x + 2, cy + y + h - 4)
+    kb.tap(ord("q"))
+    assert app.rename_text == "qalpha"
+    _click_at(drv, cx + x + w - 2, cy + y + h - 4)
+    kb.tap(ord("z"))
+    assert app.rename_text == "qalphaz"
+    drv.set_mods(mi.SHIFT)
+    _click_at(drv, cx + x + 2, cy + y + h - 4)
+    drv.set_mods(0)
+    kb.tap(0x7F)
+    assert app.rename_text == "", "Shift+click selected from the caret to the start"
+
+
+def test_a_fields_selection_draws_on_the_selection_ground(tmp_path):
+    from collections import Counter
+    ws, drv, kb, app = _rename(tmp_path, "host")
+    x, y, w, h = app.page_host().box("typed")
+
+    def ground():
+        ws.mark_dirty()
+        kb.frame(2)
+        rgb, gw = bytes(kb.drv.rgb888()), ws.glass_canvas.w
+        return Counter(rgb[(yy * gw + xx) * 3:(yy * gw + xx) * 3 + 3]
+                       for yy in range(y, y + h) for xx in range(x, x + w))
+    before = ground()
+    kb.tap(ord("a"), mi.CTRL)
+    after = ground()
+    grown = [c for c in after if after[c] > before.get(c, 0) + 20]
+    assert grown, "the selection drew its ground in the field"
+
+
+# -- a pick list's create item is an action: one click or tap makes the thing ----------
+
+@pytest.mark.parametrize("kind", ["keys", "touch"], ids=["mouse", "touch"])
+def test_one_click_on_new_drawing_makes_one(tmp_path, kind):
+    ws, drv, app = _desk_app(tmp_path, "myart")
+    from runtime import myart_app
+    x, y = _item_at(ws, "myart", app, myart_app.NEW)
+    try:
+        ui_draw.input_kind(kind)
+        _click_at(drv, x, y)
+        _frames(ws, drv)
+    finally:
+        ui_draw.input_kind("keys")
+    assert "artwork" in _opened(ws, "myart"), "New drawing acted on one click"
+
+
+@pytest.mark.parametrize("finger", [False, True], ids=["mouse", "touch"])
+def test_one_click_on_new_note_asks_its_name(tmp_path, finger):
+    from test_notes_cart import _desk, _box, _tap
+    ws, ns, drv = _desk(tmp_path)
+    _tap(drv, _box(ws, ns["NEW"] + "/open"), finger=finger)
+    s = ws.run.player.tree.engine.s._v
+    assert s["asking"] == "new", "New note acted on one click"
+    ws.run.player.tree.act("cancel")
+    drv.frame(1 / 30)
+    _tap(drv, _box(ws, "story/open"), finger=finger)
+    assert (ns["ed"] is not None) == finger, "a note itself: a click picks, a tap opens"

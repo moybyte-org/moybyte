@@ -76,11 +76,21 @@ def _box(ws, id):
     return got
 
 
-def _tap(drv, box):
+def _tap(drv, box, finger=False):
+    """A click on `box`; `finger`: a finger's tap, under touch, where a vault
+    row's tap opens it (a mouse's click only makes it current:
+    `ui.rows(pick=True)`)."""
+    from runtime import ui_draw
     x, y, w, h = box
     gx, gy = drv.ws.wm.viewport()[:2] if drv.ws.run.app_window_canvas else (0, 0)
-    drv.click(gx + x + w // 2, gy + y + h // 2)
-    _frames(drv)
+    was = ui_draw.input_kind()
+    if finger:
+        ui_draw.input_kind("touch")
+    try:
+        drv.click(gx + x + w // 2, gy + y + h // 2)
+        _frames(drv)
+    finally:
+        ui_draw.input_kind(was)
 
 
 def _seed(ws, *names):
@@ -134,7 +144,7 @@ def test_the_page_holds_only_a_handle_and_names_no_engine(tmp_path):
     assert callable(ns["open_editor"])
     for name in ("carts", "shell", "ui_draw", "uitree_app"):
         assert name not in ns
-    _tap(drv, _box(ws, "one/open"))
+    _tap(drv, _box(ws, "one/open"), finger=True)
     assert isinstance(ns["ed"], EditorHandle)
     assert ns["ed"] in ws.run.player.editors, "the run PINS what it opened"
 
@@ -218,7 +228,7 @@ def test_a_row_opens_its_note_by_a_tap_and_by_its_key(tmp_path):
     ws = build_ws(tmp_path)
     _seed(ws, "story")
     ns, drv = _open(ws)
-    _tap(drv, _box(ws, "story/open"))
+    _tap(drv, _box(ws, "story/open"), finger=True)
     assert ns["ed"].name() == "story"
     assert ns["ed"].text() == "body of story"
     assert _s(ws)["view"] == "note"
@@ -391,7 +401,7 @@ def test_the_last_note_reopens_on_the_next_launch(tmp_path):
     ws = build_ws(tmp_path)
     moy_carts.save_file("docs", "kept", "still here", ws.carts_root)
     ns, drv = _open(ws)
-    _tap(drv, _box(ws, "kept/open"))
+    _tap(drv, _box(ws, "kept/open"), finger=True)
     assert ws.system.get("moybyte.notes_last") == "kept"
     ws.spine.exit_to_caller()
     ns, _drv = _open(ws)
@@ -406,7 +416,7 @@ def test_the_carts_files_see_no_drawing(tmp_path):
     moy_carts.save_file("drawings", "dragon", blob, ws.carts_root)
     moy_carts.save_file("docs", "art", "look\n![[dragon]]", ws.carts_root)
     ns, drv = _open(ws)
-    _tap(drv, _box(ws, "art/open"))
+    _tap(drv, _box(ws, "art/open"), finger=True)
     assert ns["ed"] is not None
     assert not ns["files"].load("dragon")[0], \
         "the CART's own files handle is scoped to docs and sees no drawing"
@@ -601,7 +611,7 @@ def test_on_the_desk_the_window_is_the_page_with_no_bar_inside_it(tmp_path):
 def test_the_desk_shows_the_vault_beside_the_note(tmp_path):
     ws, ns, drv = _desk(tmp_path)
     row = _box(ws, "story/open")
-    _tap(drv, row)
+    _tap(drv, row, finger=True)
     assert ns["ed"].name() == "story"
     sel = _box(ws, "select")
     assert sel[0] > row[0] + row[2], "the note's tools stand beside the vault"
@@ -657,7 +667,7 @@ def test_new_note_over_an_open_note_takes_the_keys_and_its_buttons_work(tmp_path
     keyboard on the note, so the name was typed into the note."""
     ws, ns, drv = _desk(tmp_path)
     _act(ws, drv, "open_name", "story")
-    _tap(drv, _box(ws, ns["NEW"] + "/open"))
+    _tap(drv, _box(ws, ns["NEW"] + "/open"), finger=True)
     assert _s(ws)["asking"] == "new"
     _type(drv, "plan")
     assert _s(ws)["typed"] == "plan"

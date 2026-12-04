@@ -24,8 +24,9 @@ it, `artwork.follow`), DUPLICATE, WALLPAPER / USE IN GAME / USED IN for a
 drawing (`picture_copies.PictureCopies`), SEND to a console nearby where the
 console's radio link can come up (`intents.Intents.send`,
 runtime/run/link_beam.py), and DELETE, which moves it to the restorable
-Trash and never destroys -- the Trash restores, and emptying it is the one
-verb that asks first.
+Trash and never destroys -- the Trash restores, Ctrl+Z takes the last
+Deletes back out in turn, and emptying the Trash is the one verb that asks
+first.
 
 A `.moy` cartridge identity on the launcher (`moybyte.files.moy`) backed by
 a SYSTEM process. Projects is a place beside the file kinds but never a store
@@ -159,6 +160,7 @@ s = ui.state(
     cur=ui.row_of("files"),
     any=False,                      # the place lists a file
     trashed=False,                  # the Trash holds something: Empty
+    untrash=False,                  # a Delete this session can take back: Ctrl+Z
     in_trash=False,                 # the place is the Trash
     caption="",                     # the place's name over a handheld's list
     none_line="",                   # what an empty place says
@@ -221,6 +223,10 @@ def del_key(c):
     _f()._act("DEL")
 
 
+def undel_key():
+    _f()._act("UNDEL")
+
+
 def rename_key(row):
     """F2 (`FilesAppLayer.handle_input`): the current row's Rename."""
     _verb("NAME")(row)
@@ -276,6 +282,10 @@ ui.action("f2_name", "Rename", rename_key, takes="row", row="cur",
           when="files_shown && cur.v_name && asking=none && !menu", off="hide", hint="")
 ui.action("dup_key", "Duplicate", _verb("COPY"), takes="row", row="cur", keys=("ctrl+d",),
           when="files_shown && cur.v_copy && asking=none", off="hide", hint="")
+# Ctrl+Z takes the last Delete back out of the Trash, as a desktop's file
+# manager does.
+ui.action("undel_key", "Undo", undel_key, keys=("ctrl+z",),
+          when="files_shown && untrash && asking=none", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
           when="files_shown && asking=none && !menu", off="hide", hint="")
 ui.action("close_menu", "Close", close_menu)
@@ -301,7 +311,7 @@ def _places():
 
 def _list():
     with ui.scroll("list"):
-        with ui.rows("files", cur="cur"):
+        with ui.rows("files", cur="cur", pick=True):
             ui.link("open", "{.kind}", icon="{.icon}", label="{.name}")
     ui.label("{none_line}", tone="dim", shown="!any")
 
@@ -397,6 +407,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self.rows = ()                # (name, kind, kind label, icon, cart) per row
         self.counts = {}
         self.trash = ()
+        self._trashed = []            # (kind, name in the Trash) each Delete put there
         self._save_failed = False
         self.project_names = ()       # Use in game's targets
         self.used_rows = ()           # provenance "used in:" rows (#108 phase 2)
@@ -820,6 +831,9 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
                     len(self.trash), "item is" if len(self.trash) == 1 else "items are")
                 s.asking = "empty"
             return
+        if verb == "UNDEL":
+            self._undelete()
+            return
         if row is None:
             return
         name, kind = row[0], row[1]
@@ -870,7 +884,10 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             s.use = "0" if self.used_rows else ""
             s.asking = "used"
         elif verb == "DEL":
-            if self._persist(self._store.delete(kind, name)):
+            res = self._store.delete(kind, name)
+            if self._persist(res):
+                self._trashed.append((kind, res[0] or name))
+                s.untrash = True
                 self.status = "Moved to the Trash"
                 cur = self.cur
                 self._refresh()
@@ -897,12 +914,27 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
                 self._refresh(keep=new)
         self._focus_cur()
 
+    def _undelete(self):
+        """Ctrl+Z: the last Delete's item back out of the Trash, current
+        in the place that lists it."""
+        if not self._trashed:
+            return
+        kind, held = self._trashed.pop()
+        s.untrash = bool(self._trashed)
+        res = self._store.restore(kind, held)
+        if self._persist(res):
+            self.status = "Restored " + (res[0] or held)
+            self._refresh(keep=res[0] or held)
+
     @_inside
     def _restore(self, index):
         try:
             name, kind = self.rows[index][0], self.rows[index][1]
         except IndexError:
             return
+        if (kind, name) in self._trashed:
+            self._trashed.remove((kind, name))
+            s.untrash = bool(self._trashed)
         if self._persist(self._store.restore(kind, name)):
             self.status = "Restored " + name
             self._refresh()
@@ -911,6 +943,8 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
     def _empty_trash(self):
         s.asking = "none"
         if self._persist(self._store.empty_trash()):
+            self._trashed = []
+            s.untrash = False
             self.status = "The Trash is empty"
         self._refresh()
         self._focus_cur()
