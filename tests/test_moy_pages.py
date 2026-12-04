@@ -244,3 +244,23 @@ def test_the_room_is_the_whole_pages_the_heap_s_pieces_give_at_most_the_window_s
     assert lib.moy_pages_room() == room - 16 * 3 * PAGE
     lib.moy_pages_free(p)
     assert lib.moy_pages_host_errors() == 0
+
+
+def test_a_big_moy_alloc_buffer_is_the_heap_s_first_then_pages():
+    """moy_alloc.alloc (moybuf's payloads: Paint's drawing, 614,400 B) asks the
+    heap for one block first and takes pages only where it has none, zeroed
+    as the heap's calloc is; every buffer goes back through the one release
+    that tells the two apart. Pages first would make every big buffer pay the
+    window's mapping on its reads, and a release that only knew the heap
+    would hand it a window address."""
+    import re
+    with open(os.path.join(ROOT, "native", "moy_alloc", "modmoy_alloc.c")) as f:
+        src = f.read()
+    body = src.split("static mp_obj_t moy_alloc_alloc(", 1)[1].split("\n}\n", 1)[0]
+    heap = body.index("heap_caps_aligned_calloc(")
+    pages = body.index("moy_pages_alloc(")
+    assert heap < pages < body.index("memset(buf, 0,")
+    rel = src.split("static void buf_release(void *p) {", 1)[1].split("\n}\n", 1)[0]
+    assert rel.index("moy_pages_free(p)") < rel.index("heap_caps_free(p)")
+    assert not re.search(r"heap_caps_free\((buf|node->ptr)\)", src), \
+        "a buffer freed past buf_release"
