@@ -1936,20 +1936,25 @@ def _png(w, h):
         chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b"")
 
 
-def _bench_cart(tmp, stem, title, main=PLAIN_MAIN, files=None, lua=False):
-    """A cart `zbench.<stem>.moy` (a Python one, or `lua`), packed as the
-    archive the page imports under that name: (the archive's path, the
-    folder it lands in, {file: bytes})."""
+def _bench_cart(tmp, stem, title, main=PLAIN_MAIN, files=None, lua=False, service=None):
+    """A cart `zbench.<stem>.moy` (a Python one, or `lua`; an app with its
+    own Lua service of source `service`), packed as the archive the page
+    imports under that name: (the archive's path, the folder it lands in,
+    {file: bytes})."""
     from runtime.carts import moy_pack
     folder = "zbench.%s.moy" % stem
     src = tmp / "src" / folder
     src.mkdir(parents=True)
+    ven = {"type": "game", "permissions": ["graphics", "input"]}
+    if service is not None:
+        ven = {"type": "app", "permissions": [], "entries": {"service": "service.lua"}}
     content = {"manifest.json": json.dumps({
         "format": "moy-1", "version": 1, "title": title, "id": folder[:-4],
         "runtime": "lua" if lua else "python", "main": "main.lua" if lua else "main.py",
         "canvas": "128x128", "input": ["keyboard", "touch"],
-        "moybyte": {"type": "game", "permissions": ["graphics", "input"]}},
-        indent=1).encode(), "main.lua" if lua else "main.py": main.encode()}
+        "moybyte": ven}, indent=1).encode(), "main.lua" if lua else "main.py": main.encode()}
+    if service is not None:
+        content["service.lua"] = service.encode()
     content.update(files or {})
     for name, data in content.items():
         (src / name).write_bytes(data)
@@ -2251,6 +2256,9 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
 
 
 SETTING = ("show_fps", True)     # a row of the board's system/settings
+RUN_KEY = "service_run"          # its Services switches (device/zero_svc.py, ON AND OFF)
+KEEP_MAIN = "function _draw()\n  cls(1)\nend\n"
+KEEP_SERVICE = "-- the bench app's service: it ends at once\n"
 
 
 def _setting(ssh, key):
@@ -2258,35 +2266,68 @@ def _setting(ssh, key):
     return json.loads(out) if rc == 0 and out.strip() else None
 
 
+def _switch_on(app_id):
+    """The steps that turn app `app_id`'s service on in the page's Settings >
+    Services, as a hand does (the system menu, the Services row, the arrow
+    keys to its switch, Enter), and wait for the board to take the change."""
+    want = json.dumps("app:%s/on" % app_id)
+    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
+            "window.__moyState().then(function (s) { var f = (s.settings || {}).sub_focus; "
+            "if (f == %s || k > 20) return ok('SVCROW ' + JSON.stringify(f)); "
+            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (web_e2e.PRESS_JS, want))
+    return (web_e2e.menu_pick("Settings") + web_e2e.settings_row("services")
+            + [{"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
+                "timeout": 10000}, {"js": walk}, ACK0, {"key": "Enter"},
+               {"waitFor": "window.__moyState().then(s => ((s.system || {}).%s || {})[%s] "
+                           "=== true)" % (RUN_KEY, json.dumps(app_id)), "timeout": 10000}]
+            + SYNCED)
+
+
+RUN_NOW = {"js": "window.__moyState().then(s => 'RUN ' + JSON.stringify((s.system || {}).%s "
+                 "|| null))" % RUN_KEY}
+
+
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_path):
-    """A cart imported on the page and a setting changed (over SSH, the
-    store's own `settings`) are both there after a reset: on the board, and
-    the cart on the shelf of a page opened after it. A Zero's page keeps its
-    own Settings in the browser: the board has no VM to serve them
-    (/console.json, moy_webhost.c's SYSTEM_PULL)."""
+    """A cart imported on the page, a setting changed (over SSH, the store's
+    own `settings`) and the imported app's service switched on in the page's
+    Settings > Services (owner, 2026-12-04: the page is the Zero's only
+    screen) are all there after a reset: on the board, and the cart and the
+    switch in a page opened after it (/console.json, moy_webhost.StoreSystem)."""
     key, value = SETTING
-    archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep")
-    had = _setting(ssh, key)
+    archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep", main=KEEP_MAIN,
+                                      lua=True, service=KEEP_SERVICE)
+    app_id = folder[:-4]
+    had, had_run = _setting(ssh, key), _setting(ssh, RUN_KEY)
     try:
-        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED"),
-                      tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
+        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED")
+                      + _switch_on(app_id), tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
         assert folder in (_tagged(out, "IMPORTED") or ""), out[-1500:]
+        run = _setting(ssh, RUN_KEY)
+        assert (run or {}).get(app_id) is True, "the board took the switch: %r" % run
         rc, _o, err = ssh.run("settings set %s %s" % (key, json.dumps(value)))
         assert rc == 0, err
         zero.restart()
         rc, ls, _err = ssh.run("ls %s" % CARTS)
         assert folder.encode() in ls, "the cart is gone after the reset: %r" % ls
         assert _setting(ssh, key) == value, "the setting after the reset: %r" % _setting(ssh, key)
+        assert _setting(ssh, RUN_KEY) == run, "the switch after the reset: %r" % (
+            _setting(ssh, RUN_KEY),)
         with _fresh_browser(zero, tmp_path / "after") as other:
-            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF], query="?handheld=1&dev=1")
+            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF, RUN_NOW],
+                            query="?handheld=1&dev=1")
         shelf = _tagged(out, "SHELF")
         assert shelf and folder in shelf, "the page's shelf after the reset: %s" % shelf
+        assert (_tagged(out, "RUN") or {}).get(app_id) is True, \
+            "the page's switch after the reset: %s" % _tagged(out, "RUN")
     finally:
         _remove(ssh, folder)
         ssh.run("settings unset %s" % key if had is None
                 else "settings set %s %s" % (key, json.dumps(had)))
+        ssh.run("settings unset %s" % RUN_KEY if had_run is None
+                else "settings set %s '%s'" % (RUN_KEY, json.dumps(had_run)))
 
 
 # What the page did while its board went away: `#s` as it changed, and an
