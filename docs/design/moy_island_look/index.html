@@ -4270,12 +4270,13 @@
   let s14Native = null;
 
   function renderShot14(fb, vpW, vpH, framing) {
-    // Shot 14 (39.00..40.50 s -> lt = 0.0..1.50 s): crown close-up. The same terrace crown (BG-TERRACE-MED under
+    // Shot 14 (41.00..45.00 s -> lt = 0.0..4.00 s): crown close-up. The same terrace crown (BG-TERRACE-MED under
     // the power-out grade) and the same terrace Cog, both nearest-neighbour x3. Cog hop-tilts along under the band
-    // so the wrench on its back clinks each empty socket R-B-Y-G-K (a 2-frame ghost of the missing gem each time),
-    // the wrench slides off Cog's back and drops out of frame, and Cog shrugs with its body. No arms.
+    // so the wrench on its back clinks each empty socket R-B-Y-G-K, one hop every 0.45 s, each tap lighting a ghost
+    // of the missing gem; a beat under the last socket, the wrench slides off Cog's back and drops out of frame,
+    // Cog watches it go, and shrugs with its body. No arms.
     const t = state.time;
-    const lt = ((t % 1.50) + 1.50) % 1.50;
+    const lt = ((t % 4.00) + 4.00) % 4.00;
     const lit = state.lighting;
     const SC = 3;
 
@@ -4294,16 +4295,19 @@
       { x: 96, y: 54 }, { x: 116, y: 49 }, { x: 136, y: 47 }, { x: 156, y: 49 }, { x: 176, y: 54 },
     ];
 
-    // Five taps, one per socket, then the wrench slides off (0.78) and the shrug (1.06).
-    const tapTimes = [0.10, 0.24, 0.38, 0.52, 0.66];
-    const half = 0.07;
+    // Five taps, one per socket: each hop rises for RISE, holds the clink at the rim (HIT either side of the
+    // tap) and drops for FALL. Then a beat under the last socket, the wrench slides off (SLIDE0..SLIDE1),
+    // Cog watches it go, and the shrug (SHRUG).
+    const tapTimes = [0.40, 0.85, 1.30, 1.75, 2.20];
+    const RISE = 0.16, HIT = 0.05, FALL = 0.14;
+    const SLIDE0 = 2.55, SLIDE1 = 3.15, SHRUG = 3.30;
 
     // Gem ghosts and tink ticks are drawn on the native crown, so they scale with it.
     for (let i = 0; i < 5; i++) {
       const age = lt - tapTimes[i];
       const gx = mGems[i].x, gy = mGems[i].y;
       const gs = CANON_GEMS[i];
-      if (age >= -0.02 && age < 0.05) {
+      if (age >= -0.02 && age < 0.12) {
         // Frame 1: the missing gem's bright outline in its own colour, hollow inside.
         drawDiamondOutlineNat(nat, gx, gy, 4, i === 4 ? 6 : gs.fill);
         drawDiamondOutlineNat(nat, gx, gy, 3, i === 4 ? 55 : gs.hi);
@@ -4315,7 +4319,7 @@
         nat[(gy - 4) * WORLD_W + gx - 8] = 7;
         nat[(gy - 3) * WORLD_W + gx + 7] = 7;
         nat[(gy - 4) * WORLD_W + gx + 8] = 7;
-      } else if (age >= 0.05 && age < 0.12) {
+      } else if (age >= 0.12 && age < 0.28) {
         // Frame 2: the ghost fades to its trail colour.
         drawDiamondOutlineNat(nat, gx, gy, 4, i === 4 ? 50 : gs.trail);
       }
@@ -4342,49 +4346,63 @@
     const restY = vpH - 28 * SC;
     const drawCog = (slot, x, y) => blitLitSpriteScaled(fb, vpW, vpH, cogS, cogL, slot * 32, 0, 32, 32, Math.round(x), Math.round(y), SC, rampsFocus, lit, false, cogExempt);
 
-    if (lt < tapTimes[0] - half) {
+    if (lt < tapTimes[0] - RISE) {
       // In from Shot 13's freeze: Cog under the first socket, staring up
       drawCog(3, clinkX(0), restY);
       return;
     }
-    if (lt < tapTimes[4] + half) {
-      // Five hop-tilts: each hop rises from rest to the socket and lands, moving right one socket per hop.
+    if (lt < tapTimes[4] + HIT + FALL) {
+      // Hop i: rise from rest under socket i-1 to socket i's rim, clink, drop back to rest under socket i.
       let i = 0;
-      while (i < 4 && lt > tapTimes[i] + half) i++;
+      while (i < 4 && lt >= tapTimes[i + 1] - RISE) i++;
       const dt = lt - tapTimes[i];
-      const prevX = clinkX(Math.max(0, i - 1));
-      const u = Math.max(0, Math.min(1, (dt + half) / (2 * half)));
-      const x = i === 0 ? clinkX(0) : prevX + (clinkX(i) - prevX) * Math.min(1, u * 1.6);
+      const fromX = clinkX(Math.max(0, i - 1));
       const peak = clinkY(i);
-      const h = 1 - Math.pow(Math.abs(dt) / half, 2);
-      const y = restY + (peak - restY) * Math.max(0, h);
-      const slot = Math.abs(dt) < 0.035 ? 5 : 4;
-      drawCog(slot, x, y);
+      if (dt < -RISE) {
+        drawCog(4, fromX, restY);
+      } else if (dt < -HIT) {
+        const u = (dt + RISE) / (RISE - HIT);
+        const x = fromX + (clinkX(i) - fromX) * u;
+        drawCog(4, x, restY + (peak - restY) * (1 - (1 - u) * (1 - u)));
+      } else if (dt < HIT) {
+        drawCog(5, clinkX(i), peak);
+      } else if (dt < HIT + FALL) {
+        const u = (dt - HIT) / FALL;
+        drawCog(4, clinkX(i), peak + (restY - peak) * u * u);
+      } else {
+        drawCog(4, clinkX(i), restY);
+      }
       return;
     }
     const endX = clinkX(4);
-    if (lt < 0.78) {
+    if (lt < SLIDE0) {
+      // A beat under the last socket, still looking up at the empty band
       drawCog(4, endX, restY);
       return;
     }
-    if (lt < 1.06) {
-      // The wrench slides off Cog's back to the right, tips and drops out of frame; Cog watches it go.
+    if (lt < SLIDE1) {
+      // The wrench slides slowly off Cog's back to the right, tips and drops out of frame; Cog watches it go.
       drawCog(6, endX, restY);
-      const u = (lt - 0.78) / 0.28;
-      if (u < 0.35) {
-        const su = u / 0.35;
+      const u = (lt - SLIDE0) / (SLIDE1 - SLIDE0);
+      if (u < 0.5) {
+        const su = u / 0.5;
         blitLitSpriteScaled(fb, vpW, vpH, cogS, cogL, 10 * 32, 0, 32, 32, Math.round(endX + su * 3 * SC), Math.round(restY + su * 5 * SC), SC, rampsFocus, lit, false, cogExempt);
       } else {
-        const fu = (u - 0.35) / 0.65;
+        const fu = (u - 0.5) / 0.5;
         blitLitSpriteScaled(fb, vpW, vpH, cogS, cogL, 11 * 32, 0, 32, 32, Math.round(endX + (3 + fu * 4) * SC), Math.round(restY + (5 + fu * fu * 40) * SC), SC, rampsFocus, lit, false, cogExempt);
       }
       return;
     }
-    // Body shrug: rise 2 px, drop 3 px (squash), brows up, mouth flat, eyes sideways.
+    if (lt < SHRUG) {
+      // Still looking down where the wrench went
+      drawCog(6, endX, restY);
+      return;
+    }
+    // Body shrug: rise 2 px, drop 1 px (squash), settle; brows up, mouth flat, eyes sideways.
     let lift = 0;
-    if (lt < 1.14) lift = -2 * SC;
-    else if (lt < 1.22) lift = 1 * SC;
-    drawCog(lt < 1.14 ? 6 : 7, endX, restY + lift);
+    if (lt < SHRUG + 0.16) lift = -2 * SC;
+    else if (lt < SHRUG + 0.32) lift = 1 * SC;
+    drawCog(lt < SHRUG + 0.16 ? 6 : 7, endX, restY + lift);
   }
 
   function drawDiamondOutlineNat(nat, cx, cy, r, col) {

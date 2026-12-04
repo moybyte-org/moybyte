@@ -3394,7 +3394,7 @@ def make_s13_cog_moy_sheet() -> ba.PixelBuf:
 
 
 # =============================================================================
-# SHOT 14: CROWN CLOSE-UP (39.00..40.50 s, 1.50 s) — drawn entirely in index.html:
+# SHOT 14: CROWN CLOSE-UP (41.00..45.00 s, 4.00 s) — drawn entirely in index.html:
 # BG-TERRACE-MED's crown and the terrace Cog (s13_cog_moy), both integer-upscaled x3.
 # =============================================================================
 
@@ -3734,7 +3734,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
             "duration": 3.0,
         },
         "shot14": {
-            "duration": 1.5,
+            "duration": 4.0,
         },
         "shot15": {
             "duration": 4.0,
@@ -3774,8 +3774,8 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot12_tdeck.png", ("tdeck", 3.76, "morning", "shot12"), 1),
         ("screenshot_shot13_desk.png",  ("desk",  2.76, "morning", "shot13"), 3),
         ("screenshot_shot13_tdeck.png", ("tdeck", 0.40, "morning", "shot13"), 1),
-        ("screenshot_shot14_desk.png",  ("desk",  0.38, "morning", "shot14"), 3),
-        ("screenshot_shot14_tdeck.png", ("tdeck", 1.36, "morning", "shot14"), 1),
+        ("screenshot_shot14_desk.png",  ("desk",  1.32, "morning", "shot14"), 3),
+        ("screenshot_shot14_tdeck.png", ("tdeck", 3.55, "morning", "shot14"), 1),
         ("screenshot_shot15_desk.png",  ("desk",  2.20, "morning", "shot15"), 3),
         ("screenshot_shot15_tdeck.png", ("tdeck", 1.00, "morning", "shot15"), 1),
         # Shot 16 Desk: lt=1.95 s (46.45 s) — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
@@ -3835,8 +3835,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 12 — T-Deck (lt=3.76s · Right pink bunny ear)", "tdeck", 3.76, "morning", "shot12"),
         ("Shot 13 — Desk (lt=2.76s · Cog freeze + paper plan)", "desk",  2.76, "morning", "shot13"),
         ("Shot 13 — T-Deck (lt=1.80s · Proud plan unrolled)",  "tdeck", 1.80, "morning", "shot13"),
-        ("Shot 14 — Desk (lt=0.38s · Wrench clink + Y ghost)", "desk",  0.38, "morning", "shot14"),
-        ("Shot 14 — T-Deck (lt=1.36s · Cog body shrug x3)",    "tdeck", 1.36, "morning", "shot14"),
+        ("Shot 14 — Desk (lt=1.32s · Wrench clink + Y ghost)", "desk",  1.32, "morning", "shot14"),
+        ("Shot 14 — T-Deck (lt=3.55s · Cog body shrug x3)",    "tdeck", 3.55, "morning", "shot14"),
         ("Shot 15 — Desk (lt=2.20s · Bubble + body shrug)",    "desk",  2.20, "morning", "shot15"),
         ("Shot 15 — T-Deck (lt=1.00s · Long look at crown)",   "tdeck", 1.00, "morning", "shot15"),
         ("Shot 16 — Desk (lt=1.95s · Broken Island Hub Map)",  "desk",  1.95, "morning", "shot16"),
