@@ -5,6 +5,8 @@ simulator's driver, the browser page's events through
 by the shared layer that owns it, not by one app.
 """
 
+import os
+
 import pytest
 
 from runtime import files_app, moy_input as mi, ui_draw
@@ -509,6 +511,11 @@ def _files_with(tmp_path, *names):
     ws = build_ws(tmp_path)
     for n in names:
         moy_carts.save_file("docs", n, "hi", ws.carts_root)
+        # one second in the past for all: a listing sorts newest first by the
+        # second (moy_ufiles.h), so they list by name, and a file the test
+        # makes lists before them, wherever the wall clock's seconds turn
+        p = moy_carts.file_path("docs", n, ws.carts_root)
+        os.utime(p, (1000, 1000))
     from runtime import host_app
     select_on_home(ws, "Files")
     ws.open()
@@ -805,7 +812,7 @@ def test_ctrl_d_duplicates_the_current_files_row(tmp_path, path):
     kb = Keyboard(ws, path)
     kb.tap(ord("d"), mi.CTRL)
     kb.frame(2)
-    assert app.names_shown() == ["alpha", "alpha_2", "beta"]
+    assert app.names_shown() == ["alpha_2", "alpha", "beta"], "the copy is the newest"
 
 
 def test_f2_asks_the_current_files_rows_new_name(tmp_path, path):
