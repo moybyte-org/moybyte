@@ -52,9 +52,11 @@ chip changes.
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **One app slot, no OTA** (owner, 2026-11-17). The table is a factory slot
   and the store (`boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv`).
-  The updater reports itself unavailable (`moy_ota.OtaUpdater.available()`),
-  so the console's update screen shows no update to offer, and a new image
-  goes on by cable. The store is the space after the slot. The website's
+  The release publishes its manifest as every board's; the board reads it,
+  has no slot to write, and its page's update screen says the new image
+  installs by cable, where, and whether the store is kept (the table's
+  layout, `.claude/rules/ota.md`'s cable install); a new image goes on by
+  cable. The store is the space after the slot. The website's
   card offers the install, the merged image and an empty store
   (`tools/store_image.py`), and, as the C3's only update, the merged image
   as it is, which keeps the store while the table stays. The slot grew by

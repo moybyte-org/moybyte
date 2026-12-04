@@ -102,6 +102,7 @@ class RemoteUpdater:
         # -- the fields UpdateUI reads directly -----------------------------
         self.error = None
         self.absent = False
+        self.cable = None         # the board's image installs by cable: "keep" / "fresh"
         self.handed_off = False   # a board WITH GLASS took this onto its screen
         self.boot_verdict = None
         self.dl_done = 0
@@ -197,6 +198,10 @@ class RemoteUpdater:
         if st == "none" and self._doc.get("absent"):
             self.absent = True
             return None
+        if st == "cable":
+            # The board's image installs by cable (no OTA slot, or another
+            # partition table): the screen says where instead of offering it.
+            self.cable = self._doc.get("cable") or "keep"
         # `available` is present for BOTH verdicts -- a manifest that was
         # fetched and judged not newer is still what the board found, and it
         # is what "UP TO DATE" is drawn from.
@@ -209,7 +214,7 @@ class RemoteUpdater:
         a number it read off the board -- and getting it wrong the first time
         a board runs a build this bundle predates.
         """
-        return self._state() == "offer"
+        return self._state() in ("offer", "cable")
 
     def begin_download(self, manifest):
         """Where the bytes land is the board's own choice."""
@@ -302,6 +307,7 @@ class RemoteUpdater:
         self._asked = None if action == "cancel" else action
         self.error = None
         self.absent = False
+        self.cable = None
         self._want_poll = True
 
     # -- the pump's end (worker.js) -----------------------------------------

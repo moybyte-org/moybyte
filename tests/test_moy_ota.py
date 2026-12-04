@@ -1556,3 +1556,92 @@ def test_a_vm_stop_leaves_the_worker_s_and_the_media_service_s_clients():
         finally:
             nb.http_close(worker)
             nb.http_close(media)
+
+
+# == the layout: an image that installs by cable (#86 step 6) ===================
+
+def _table(*rows):
+    """A partition table's bytes as gen_esp32part writes them: the entries,
+    the MD5 row, 0xFF to the end."""
+    import struct
+    body = b"".join(struct.pack("<2sBBII16sI", b"\xaa\x50", t, st, off, size,
+                                label.encode(), 0) for t, st, off, size, label in rows)
+    md5 = b"\xeb\xeb" + b"\xff" * 14 + hashlib.md5(body).digest()
+    return (body + md5).ljust(0xC00, b"\xff")
+
+
+TABLE = _table((1, 2, 0x9000, 0x6000, "nvs"), (0, 0, 0x10000, 0x200000, "factory"))
+TABLE_GROWN = _table((1, 2, 0x9000, 0x6000, "nvs"), (0, 0, 0x10000, 0x210000, "factory"))
+
+
+@pytest.fixture
+def layout_board(board):
+    nb._table(TABLE)
+    yield board
+    nb._table(b"")
+    nb._slot_reset()
+
+
+def _cable_check(b, **kw):
+    b.u.poll_online = lambda: True
+    blob = app_image(64)
+    with Server() as srv:
+        m = _manifest(b.mod, blob, srv.url("/fw.bin"), **kw)
+        _route_manifest(srv, "/l.json", m)
+        b.u._manifest_source = lambda channel=None: (srv.url("/l.json"), True)
+        got = b.u.check_online()
+    assert got == m and b.u.error is None
+    return b.u.cable
+
+
+def test_the_kernel_and_the_tool_agree_on_a_layout():
+    import ota_layout
+    for t in (TABLE, TABLE_GROWN, TABLE[:64]):
+        assert nb._layout_of(t) == ota_layout.layout_of(t)
+    assert ota_layout.layout_of(TABLE) != ota_layout.layout_of(TABLE_GROWN)
+    assert nb._layout_of(b"\xff" * 64) is None and ota_layout.layout_of(b"") is None
+
+
+def test_the_same_layout_installs_over_the_air(layout_board):
+    import ota_layout
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE)) is None
+
+
+def test_another_layout_installs_by_cable_onto_a_fresh_store(layout_board):
+    import ota_layout
+    got = _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN))
+    assert got == layout_board.mod.CABLE_FRESH == "fresh"
+
+
+def test_a_board_with_no_slot_installs_by_cable_and_keeps_its_store(layout_board):
+    """The C3 Zero: one factory slot. The same table keeps the store."""
+    import ota_layout
+    nb._slot_reset(cap=0)
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE)) == "keep"
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN)) == "fresh"
+
+
+def test_a_layout_either_side_lacks_compares_nothing(layout_board):
+    """Absence, never a mismatch: a manifest published before the field, and
+    a board that cannot read its table, both install over the air."""
+    assert _cable_check(layout_board) is None
+    nb._table(b"")
+    assert _cable_check(layout_board, layout="0123456789abcdef") is None
+
+
+def test_the_layout_is_outside_the_signature(layout_board):
+    """Unsigned like `url`: the field can only refuse an install, and every
+    deployed verifier's canonical form stays what it is."""
+    import ota_layout
+    blob = app_image(64)
+    m = _manifest(layout_board.mod, blob, "http://x/fw.bin")
+    m["sig"] = sign_with_test_key(m)
+    with_layout = dict(m, layout=ota_layout.layout_of(TABLE_GROWN))
+    assert nb.ota_canonical(json.dumps(with_layout)) == nb.ota_canonical(json.dumps(m))
+    assert nb.ota_judge(json.dumps(with_layout), m["board"], True, TEST_KEYS) is None
+
+
+def test_a_cable_check_resets_with_the_next(layout_board):
+    import ota_layout
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN)) == "fresh"
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE)) is None

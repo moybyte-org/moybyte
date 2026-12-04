@@ -57,9 +57,10 @@ class _FakeOta:
     only when the BOARD steps, which is what lets a test prove the screen never
     moved them."""
 
-    def __init__(self, manifest=None, absent=False):
+    def __init__(self, manifest=None, absent=False, cable=None):
         self.manifest = manifest
         self.absent = absent
+        self.cable = cable
         self.error = None
         self.boot_verdict = None
         self.dl_done = self.dl_total = 0
@@ -449,6 +450,74 @@ def test_the_reboot_is_the_boards_and_the_screen_does_not_pretend(tmp_path):
     _frames(ws, link, n=3)                     # calls reset() -- must not raise
     assert ws.update_ui._upd_phase == "done"
     assert ota.reset_called == 0, "the browser rebooted the board"
+
+
+# -- an image that installs by cable ----------------------------------------
+
+
+@pytest.mark.parametrize("cable, store", [("fresh", "Its store starts fresh."),
+                                          ("keep", "Its store is kept.")])
+def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, cable, store):
+    """#86 step 6 (owner, 2026-12-04): a Zero offered an image it cannot take
+    over the air -- no OTA slot (the C3), or another partition table -- gets
+    the page's notice of where it installs, and whether its store starts
+    fresh, instead of an update that fails."""
+    ota, board = _zero(cable=cable)
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert board.state == "cable"
+    assert board.status()["cable"] == cable
+    assert ws.update_ui._upd_phase == "cable", ws.update_ui._upd_msg
+    cap, lines, go, leave = ws.update_ui._screen()
+    assert lines[0] == "CABLE INSTALL NEEDED" and lines[1] == "0.9"
+    assert "os.moybyte.com" in lines and lines[-1] == store
+    assert go == "" and leave == "Back"
+    _tap(ws)                                    # A leaves; it never downloads
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase != "downloading"
+    assert "download" not in link.actions and "dl" not in ota.calls
+
+
+def test_a_zero_asked_to_download_a_cable_image_checks_and_stops(tmp_path):
+    """A curl's `download` checks first; a cable verdict ends it there."""
+    ota, board = _zero(cable="fresh")
+    assert board.request("download") == (True, "queued")
+    for _ in range(4):
+        board.step()
+    assert board.state == "cable" and "dl" not in ota.calls
+    assert board.ota.dl_total == 0
+
+
+def test_an_up_to_date_cable_board_is_up_to_date(tmp_path):
+    """The verdict is what an OFFER needs; an image that is no offer stays
+    UP TO DATE."""
+    ota, board = _zero(cable="keep")
+    ota.offers_it = False
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase == "uptodate"
+    assert "cable" not in board.status()
+
+
+def test_a_console_offered_a_cable_image_says_so_on_its_own_screen(tmp_path):
+    """The console's Settings -> UPDATE ONLINE, its updater local: a beta
+    image with another layout names the dev site's installer."""
+    beta = dict(MANIFEST, channel="unstable", label="beta 2026-12-04")
+    ota = _FakeOta(beta, cable="fresh")
+    ws = _ws(tmp_path, ota)
+    ws.update_ui.open_update_online()
+    for _ in range(4):
+        ws.update_ui._pump_update(0.016)
+    assert ws.update_ui._upd_phase == "cable"
+    _cap, lines, go, _leave = ws.update_ui._screen()
+    assert "os.moybyte.com/dev" in lines and "Its store starts fresh." in lines
+    _tap(ws)
+    ws.update_ui._pump_update(0.016)
+    assert "dl" not in ota.calls
 
 
 # -- a board WITH GLASS ------------------------------------------------------

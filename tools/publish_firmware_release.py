@@ -8,7 +8,6 @@
 #   asset_url          where os.moybyte.com serves a release's file
 #   stage_ota_all      every board's manifest, add-on cart and carts index
 #   run_modules        the native modules each chip's board build made, by cart
-#   stage_addon_only   a board's add-on cart and index with no OTA payload
 #   addon_keep         which earlier add-on entries a channel's index keeps
 #   stage_ota          one board's signed manifest, add-on and carts index
 #   stage_c6           a P4 manifest's C6 block and its image
@@ -150,9 +149,11 @@ OTA_IMAGES = {
     "cores3": "moybyte_cores3_app.bin",
 }
 # Boards whose partition table has ONE app slot, so no OTA payload can install
-# on them: their build is no miss in OTA_IMAGES, and the release publishes
-# only their browser console add-on and its index, which a cable flash
-# installs from (tools/board_flash.py). The C3 Zero (its board.toml).
+# on them (the C3 Zero, its board.toml). The release publishes their
+# manifest and app image all the same: the board reads the manifest, has no
+# slot to write, and says the image installs by cable
+# (moy_ota.h's MOY_OTA_CABLE), as any board does for an image whose `layout`
+# is not the table it runs.
 NO_OTA = {"c3_zero": "moybyte_c3_zero_app.bin"}
 OTA_STAMP = "ota_build.json"     # build.sh's baked identity, carried in the artifact
 
@@ -346,7 +347,8 @@ def asset_url(tag, name):
 
 def stage_ota_all(tag, channel, artifacts, workdir, refused=None,
                   earlier=None, keep=None):
-    """Stage every built board's OTA app image + its manifest.
+    """Stage every built board's app image + its manifest, a one-slot board's
+    (NO_OTA) too.
 
     Returns {board: manifest}. A board absent from this run keeps whatever is
     already published for it, exactly like its flashable image, and so does a
@@ -369,15 +371,7 @@ def stage_ota_all(tag, channel, artifacts, workdir, refused=None,
                       % entry[len(prefix):])
     modules = run_modules(artifacts)
     out = {}
-    for board in sorted(NO_OTA):
-        try:
-            stage_addon_only(artifacts, workdir, board,
-                             earlier(board) if earlier else None, modules, keep)
-        except web_pack.PageError as exc:
-            print("::error::%s -- its add-on stays as published" % exc)
-            if refused is not None:
-                refused.append(board)
-    for board in sorted(OTA_IMAGES):
+    for board in sorted(set(OTA_IMAGES) | set(NO_OTA)):
         try:
             got = stage_ota(tag, channel, artifacts, workdir, board,
                             earlier(board) if earlier else None, modules, keep)
@@ -430,28 +424,6 @@ def run_modules(artifacts):
     return got
 
 
-def stage_addon_only(artifacts, workdir, board, earlier=None, modules=None, keep=None):
-    """Stage a NO_OTA board's add-on cart and its index, or nothing when this
-    run did not build the board. Raises web_pack.PageError like stage_ota.
-    `modules` is run_modules' answer, `keep` addon_keep's."""
-    src = os.path.join(artifacts, "moybyte-firmware-%s" % board, NO_OTA[board])
-    if not os.path.exists(src):
-        print("%-6s no %s in this run -- add-on unchanged" % (board, NO_OTA[board]))
-        return None
-    page = web_pack.page_beside(src, board)
-    stamp = read_stamp(artifacts, board)
-    refuse_dev(stamp, board)
-    version = stamp.get("version")
-    if version is None:
-        version = read_firmware_version()
-    addon = web_pack.publish_addon(page, workdir, board, version,
-                                   ota_sign.read_key(), earlier or b"", modules=modules,
-                                   keep=keep)
-    print("%-6s staged %s, %d official carts and %s (no OTA)"
-          % (board, addon["cart"], addon["official"], addon["index"]))
-    return addon
-
-
 def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
               earlier=None, modules=None, keep=None):
     """Stage one board's OTA app image + `latest-<board>.json`, or None, and
@@ -461,7 +433,7 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
     compiled carts with the native modules `modules` (run_modules; None
     builds them here). Raises web_pack.PageError when the run carries no page
     its image names."""
-    image = OTA_IMAGES[board]
+    image = OTA_IMAGES.get(board) or NO_OTA[board]
     folder = os.path.join(artifacts, "moybyte-firmware-%s" % board)
     src = os.path.join(folder, image)
     if not os.path.exists(src):
@@ -488,7 +460,8 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
               % (OTA_STAMP, version))
     manifest = build_manifest(os.path.join(workdir, name),
                               asset_url(tag, name),
-                              version, channel, stamp.get("label"), board)
+                              version, channel, stamp.get("label"), board,
+                              layout=stamp.get("layout"))
     # The browser console add-on, beside the payload, named by the digest
     # the image carries: where a console installs it from.
     addon = web_pack.publish_addon(page, workdir, board, manifest["version"],

@@ -191,6 +191,13 @@ INSTALL_CHUNK = 32768            # a copied image's bytes per painted frame
 IMAGE_MAGIC = 0xE9               # an ESP32 app image's first byte
 
 # moy_net's sinks and phases (native/moy_net/moy_ota.h).
+# A manifest's image that installs by cable (check_online's `cable`): the
+# board has no OTA slot and its store is kept, or the image needs another
+# partition table (its `layout`, tools/ota_layout.py) and the store starts
+# fresh (owner, 2026-12-04). moy_ota.h's MOY_OTA_CABLE and MOY_OTA_FRESH.
+CABLE_KEEP = "keep"
+CABLE_FRESH = "fresh"
+_CABLE = {2: CABLE_KEEP, 3: CABLE_FRESH}
 SINK_SLOT = 1
 SINK_C6 = 2
 _VERIFIED = 2
@@ -217,6 +224,7 @@ class OtaUpdater(SlotHealth):
         self.path = None          # the image being installed, or a *_STAGED marker
         self.error = None         # the last failure (what the screen shows)
         self.absent = False       # the channel has nothing for this board yet
+        self.cable = None         # CABLE_KEEP / CABLE_FRESH: the last manifest installs by cable
         self.from_card = False    # where the last manifest url came from
         self._manifest_text = None
         self.joining = False      # the link is being dialled; check_online asks again
@@ -517,10 +525,14 @@ class OtaUpdater(SlotHealth):
         with `absent` when the channel has nothing for this board yet, or
         with `joining` (`pending`) while the link is dialled -- the screen
         asks again next frame, so the wait holds no frame. The manifest's
-        fetch blocks, once, behind CHECKING..."""
+        fetch blocks, once, behind CHECKING... A manifest whose image installs
+        by cable comes back with `cable` set (CABLE_KEEP, CABLE_FRESH):
+        whether it is an offer is still offers()' call, and an offer is then
+        a notice that says so, never a download."""
         if not self.joining:
             self.error = None
             self.absent = False
+            self.cable = None
             self._manifest_text = None
             url, from_card = self._manifest_source(channel)
             self.from_card = from_card
@@ -544,10 +556,11 @@ class OtaUpdater(SlotHealth):
             _log("no manifest published on this channel for", BOARD)
             self.absent = True
             return None
-        if rc != 0:
+        if rc != 0 and rc not in _CABLE:
             self.error = text or "no manifest"
             _log("manifest refused:", self.error)
             return None
+        self.cable = _CABLE.get(rc)
         import json
 
         try:
@@ -556,8 +569,9 @@ class OtaUpdater(SlotHealth):
             self.error = _short(exc)
             return None
         self._manifest_text = text
-        _log("manifest: version=%r channel=%r size=%r" % (
-            m.get("version"), m.get("channel"), m.get("size")))
+        _log("manifest: version=%r channel=%r size=%r%s" % (
+            m.get("version"), m.get("channel"), m.get("size"),
+            " (installs by cable, store %s)" % self.cable if self.cable else ""))
         return m
 
     def begin_download(self, manifest, sink=SINK_SLOT):

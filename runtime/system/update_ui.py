@@ -409,7 +409,10 @@ class UpdateUI:
                 return
             self._online_manifest = manifest
             self.offered = str(manifest.get("label") or manifest.get("version") or "")
-            self._upd_phase = "confirm_online"
+            # An image this board cannot take over the air (no OTA slot, or
+            # another partition table: moy_ota.CABLE_*) is a notice of where
+            # it installs, never a download.
+            self._upd_phase = "cable" if getattr(u, "cable", None) else "confirm_online"
         elif ph == "downloading":
             if u is None:
                 self._upd_phase = "error"
@@ -525,6 +528,16 @@ class UpdateUI:
             if kb:
                 say("%d KB download" % kb)
             go, leave = "Download", "Cancel"
+        elif phase == "cable" and self._online_manifest:
+            m = self._online_manifest
+            fresh = getattr(u, "cable", None) == "fresh"
+            say("CABLE INSTALL NEEDED")
+            say(str(m.get("label") or ("v%s" % m.get("version")))[:22])
+            say("It needs a new flash layout:" if fresh else "This board has no OTA slot:")
+            say("install it by cable at")
+            say(install_page(m.get("channel")))
+            say("Its store starts fresh." if fresh else "Its store is kept.")
+            leave = "Back"
         elif phase == "downloading":
             done = u.dl_done if u is not None else 0
             total = u.dl_total if (u is not None and u.dl_total) else 0
@@ -654,6 +667,16 @@ class UpdateUI:
             _bar_mini_btn("X", lay.set_back, th["danger"], cv, lay.tap_box(lay.set_back, 18, 14))
 
 
+# Where a cable install is done: the website's installer, the beta's on the
+# dev site (the `release` skill). The recovery floor's `update` word names
+# the same pages (native/moy_kernel/moy_recovery_floor.c, K_INSTALL).
+INSTALL_PAGES = {"stable": "os.moybyte.com", "unstable": "os.moybyte.com/dev"}
+
+
+def install_page(channel):
+    return INSTALL_PAGES.get(channel) or INSTALL_PAGES["stable"]
+
+
 class _Damage:
     """The page's damage: the console's one dirty flag."""
 
@@ -672,8 +695,9 @@ s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
              tail=ui.model(key="n", n="", text=""), go_word="", leave_word="")
 
 
-# B leaves these; A leaves the last seven too
-_LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate")
+# B leaves these; A leaves the last eight too
+_LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
+              "cable")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
            "c6_checking", "c6_downloading", "c6_flashing") + _LEAVE_ANY
 

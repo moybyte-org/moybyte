@@ -1183,14 +1183,16 @@ static mp_obj_t mod_ota_canonical_c6(mp_obj_t text) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_canonical_c6_obj, mod_ota_canonical_c6);
 
-// ota_check(url, board, require_sig) -> (0, text) | (1, None) | (-1, reason)
+// ota_check(url, board, require_sig) -> (0, text) | (1, None) | (-1, reason),
+// or (2, text) / (3, text) for an image that installs by cable (moy_ota.h's
+// MOY_OTA_CABLE / MOY_OTA_FRESH)
 static mp_obj_t mod_ota_check(mp_obj_t url, mp_obj_t board, mp_obj_t req) {
     char *text = NULL;
     size_t n = 0;
     int rc = moy_ota_check(mp_obj_str_get_str(url), mp_obj_str_get_str(board),
                            mp_obj_is_true(req), &text, &n);
     mp_obj_t o[2] = {MP_OBJ_NEW_SMALL_INT(rc), mp_const_none};
-    if (rc == MOY_OTA_OK) {
+    if (rc == MOY_OTA_OK || rc == MOY_OTA_CABLE || rc == MOY_OTA_FRESH) {
         o[1] = mp_obj_new_str(text, n);
         moy_net_free(text);
     } else if (rc == MOY_OTA_ERR) {

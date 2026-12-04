@@ -533,7 +533,7 @@ class ZeroUpdate:
     answer lives -- which is also the only shape that can report a board that
     is about to reboot out from under the connection.
 
-    States: idle -> checking -> {offer | none | error}
+    States: idle -> checking -> {offer | cable | none | error}
                              -> downloading -> ready -> installing -> reboot
 
     `ready` is the pause between the two acts of consent (2026-08-29). The
@@ -703,6 +703,14 @@ class ZeroUpdate:
             print("ZERO ota: up to date (%s)" % self.ota.version_label())
             return False
         self.offered = True
+        cable = getattr(self.ota, "cable", None)
+        if cable:
+            # No slot to write, or another partition table: the page says it
+            # installs by cable, and nothing downloads.
+            self.state = "cable"
+            print("ZERO ota: %s installs by cable (store %s)"
+                  % (m.get("label", "?"), cable))
+            return False
         self.state = "offer"
         print("ZERO ota: %s available (%s, %d bytes)"
               % (m.get("label", "?"), m.get("channel", "?"),
@@ -856,7 +864,8 @@ class ZeroUpdate:
         return update_status(ota, self.state, False, error=self.error,
                              offer=offer, progress=progress,
                              absent=self.nothing_published,
-                             staged=self.staged)
+                             staged=self.staged,
+                             cable=getattr(ota, "cable", None) if self.state == "cable" else None)
 
 
 def _frozen_or_pushed(names=("zero_host", "zero_setup", "zero_shell",
