@@ -375,6 +375,7 @@
       <button data-shot="shot04">04</button>
       <button data-shot="shot05">05</button>
       <button data-shot="shot06">06</button>
+      <button data-shot="shot07">07</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -2603,6 +2604,135 @@
     }
   }
 
+  function renderShot07(fb, vpW, vpH, framing) {
+    // Shot 07 (18.75..19.75 s -> lt = 0.0..1.0 s): Wide Bay Panorama — Five Gem Trails!
+    // Reuses Shot 01 BG-ISLAND-WIDE verbatim under cool power-out dim ramp (no sunrise rays/sun,
+    // dead CRT, 5 hollow crown sockets) + 5 bright emissive fanning diamond gem trails (R-B-Y-G-K)
+    // aimed straight at each zone's exact §1 canonical island position!
+    const t = state.time;
+    const lt = ((t % 1.0) + 1.0) % 1.0;
+    const lit = state.lighting;
+    const po = (BUNDLE.shots && BUNDLE.shots.powerOut) || null;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus.morning) || BUNDLE.todRamps.morning;
+    const rampsFar = po ? po.far : ((planeRamps && planeRamps.far && planeRamps.far.morning) || rampsFocus);
+    const rampsMid = po ? po.mid : ((planeRamps && planeRamps.mid && planeRamps.mid.morning) || rampsFocus);
+    const skyTod = po ? po.sky : BUNDLE.skyTod.morning;
+    const seaTod = po ? po.sea : (BUNDLE.seaTod && BUNDLE.seaTod.morning) || skyTod;
+
+    const ox = framing.ox;
+    const oy = framing.oy;
+    const waterPhase = Math.floor(t * 3.0) & 3;
+    const props = assets["props_sheet.png"];
+    fb.fill(0);
+
+    // Reuse Shot 01 layers (skip 02_sun rays & live Moy's Jump / Foley sound rings — power is OUT!)
+    const s07Layers = [
+      { id: "01_sky",          kind: "sky" },
+      { id: "03_distant_sea",  kind: "sea" },
+      { id: "04_far_island",   kind: "lit", tier: "far" },
+      { id: "05_near_island",  kind: "lit", tier: "mid" },
+      { id: "06_castle_hill",  kind: "lit", tier: "mid" },
+      { id: "07_game_machine", kind: "machine", tier: "mid" },
+      { id: "09_foreground",   kind: "lit", tier: "mid" },
+    ];
+    for (const def of s07Layers) {
+      const img = assets[def.id + ".png"];
+      if (!img) continue;
+      const limg = (def.kind === "lit" || def.kind === "machine") ? assets[def.id + "_light.png"] : null;
+      const data = img.data;
+      const ldata = limg ? limg.data : null;
+      const ramps = (def.tier === "far") ? rampsFar : rampsMid;
+      for (let y = 0; y < vpH; y++) {
+        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+        const srcRow = wy * WORLD_W;
+        const dstRow = y * vpW;
+        for (let x = 0; x < vpW; x++) {
+          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+          let c = data[srcRow + wx];
+          if (c === TRANSP) continue;
+          if (lit) {
+            if (def.kind === "sky") {
+              c = skyTod[c];
+            } else if (def.kind === "sea") {
+              const cyc = WATER_CYCLE[(waterPhase + (wy >> 2)) & 3][c];
+              if (cyc !== undefined) c = cyc;
+              c = seaTod[c];
+            } else if (ldata) {
+              const lv = ldata[srcRow + wx];
+              if (lv < 5) c = ramps[c][lv];
+            }
+          }
+          fb[dstRow + x] = c;
+        }
+      }
+      // Drifting cool overcast clouds over sky
+      if (def.kind === "sky" && props) {
+        for (const cl of clouds) {
+          const cx = Math.floor(((cl.x + t * cl.speed * 0.5) % (WORLD_W + 32)) - 24) - ox;
+          const cy = Math.floor(cl.y) - oy;
+          blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+        }
+      }
+      // On Game Machine: dead unlit CRT + 5 hollow dark empty crown sockets!
+      if (def.kind === "machine") {
+        const sx = SCR_X - ox, sy = SCR_Y - oy;
+        fbRectFill(fb, vpW, vpH, sx, sy, SCR_W, SCR_H, 55);
+        fbRect(fb, vpW, vpH, sx, sy, SCR_W, SCR_H, 0);
+        fbLine(fb, vpW, vpH, sx + 4, sy + 10, sx + 12, sy + 4, 54);
+        for (let gi = 0; gi < GEMS.length; gi++) {
+          const g = GEMS[gi];
+          drawHollowSocket(fb, vpW, vpH, g.x - ox, g.y - oy, 4);
+        }
+        // Full-saturation Moy watching across the bay from terrace grass beside the dim machine!
+        const moyS = assets["moy_sheet.png"];
+        const moyL = assets["moy_sheet_light.png"];
+        if (moyS) {
+          blitLitSprite(fb, vpW, vpH, moyS, moyL, 5 * 32, 0, 32, 32, MOY_X + 6 - ox, MOY_Y + 3 - oy, rampsFocus, lit);
+        }
+      }
+    }
+
+    // 5 bright emissive colour-coded diamond gems & fanning comet trails from Castle Hill crown (82, 85)
+    // straight to each zone's exact §1 canonical island landmark (L->R: R-B-Y-G-K)!
+    const srcX = 82, srcY = 85;
+    const targets = [
+      { gemIdx: 0, x: 224, y: 174, arch: 30 }, // Red (Zip) -> Brick Valley gatehouse/bridge
+      { gemIdx: 1, x: 192, y: 152, arch: 18 }, // Blue (Chill) -> Chord Cove turquoise bay
+      { gemIdx: 2, x: 314, y: 72,  arch: 36 }, // Yellow (Doodle) -> Paint Peak dripping summit
+      { gemIdx: 3, x: 320, y: 174, arch: 30 }, // Green (Boom) -> Foley Theatre Art-Deco marquee
+      { gemIdx: 4, x: 243, y: 114, arch: 28 }, // Obsidian/silver (Grim) -> Maze Meadow arch
+    ];
+    for (const tg of targets) {
+      const launchT = tg.gemIdx * 0.04;
+      if (lt < launchT) continue;
+      const u = Math.min(0.86, (lt - launchT) / 0.96);
+      const gs = CANON_GEMS[tg.gemIdx];
+      const evalPt = (uu) => [
+        srcX + (tg.x - srcX) * uu - ox,
+        srcY + (tg.y - srcY) * uu - Math.sin(uu * Math.PI) * tg.arch - oy,
+      ];
+      // Tapered glowing comet tail (18 stepped airy pixel sparkles tracing right back to the crown!)
+      for (let k = 18; k >= 1; k--) {
+        const tu = u - k * 0.032;
+        if (tu <= 0.04) continue;
+        const [tx, ty] = evalPt(tu);
+        const ix = Math.round(tx), iy = Math.round(ty);
+        const sz = k < 4 ? 4 : (k < 11 ? 3 : 2);
+        if (gs.silverBezel) {
+          // Crisp dark-obsidian & gleaming-silver dotted trail matching the airy rhythm of R-B-Y-G!
+          const col = (k % 2 === 0) ? 55 : (k < 7 ? 7 : 49);
+          fbRectFill(fb, vpW, vpH, ix - 1, iy - 1, sz, sz, col);
+        } else {
+          const col = k < 3 ? gs.hi : (k < 13 ? gs.trail : gs.rim);
+          fbRectFill(fb, vpW, vpH, ix - 1, iy - 1, sz, sz, col);
+        }
+      }
+      const [gx, gy] = evalPt(u);
+      drawDiamondGem(fb, vpW, vpH, gx, gy, 5, tg.gemIdx);
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -2623,6 +2753,10 @@
     }
     if (state.shot === "shot06") {
       renderShot06(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot07") {
+      renderShot07(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;

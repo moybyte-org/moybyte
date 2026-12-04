@@ -198,6 +198,16 @@ Reuses `BG-TERRACE-MED` (`s02_far_bay.png`, `s02_terrace_hill.png`, `s02_game_ma
 
 ---
 
+## Shot 07 (Wide Bay Panorama: Five Gem Trails — `18.75–19.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 07 Desk](screenshot_shot07_desk.png) | ![Shot 07 T-Deck](screenshot_shot07_tdeck.png) |
+
+Zero new art layers: reuses Shot 01's `BG-ISLAND-WIDE` (`01_sky.png`, `03_distant_sea.png`, `04_far_island.png`, `05_near_island.png`, `06_castle_hill.png`, `07_game_machine.png`, `09_foreground.png`, `moy_sheet.png`, and `props_sheet.png`) verbatim under the shared cool-overcast `powerOut` `MOY64` ramp (sunrise rays and sun disk off, unlit CRT, five hollow dark crown sockets, full-saturation Moy watching from the terrace), selectable via `#shot07`. Plays the `1.0 s` wide split beat: five bright colour-coded diamond gems with tapered pixel comet trails (Red → Brick Valley, Blue → Chord Cove, Yellow → Paint Peak, Green → Foley Theatre, Obsidian-in-silver-bezel → Maze Meadow) fanning from the empty Castle Hill crown straight toward each zone's §1 canonical landmark.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.

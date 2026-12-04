@@ -1914,6 +1914,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
             "shiftY": 14,
             "gems": S02_GEMS,
         },
+        "shot07": {
+            "duration": 1.0,
+        },
     }
 
 
@@ -1934,6 +1937,10 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot06_desk.png",  ("desk",  2.04, "morning", "shot06"), 3),
         # Shot 06 T-Deck: lt=1.20 s (16.45 s) — The Beat: Zip's short-arm dry click onto A + overpressure bulge!
         ("screenshot_shot06_tdeck.png", ("tdeck", 1.20, "morning", "shot06"), 1),
+        # Shot 07 Desk: lt=0.82 s (19.57 s) — Wide bay panorama under power-out dim: 5 fanning gem trails!
+        ("screenshot_shot07_desk.png",  ("desk",  0.82, "morning", "shot07"), 3),
+        # Shot 07 T-Deck: lt=0.72 s (19.47 s) — All 5 fanning gem comets cleanly framed at 320x240 1x!
+        ("screenshot_shot07_tdeck.png", ("tdeck", 0.72, "morning", "shot07"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -1973,6 +1980,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 05 — T-Deck (lt=1.22s · Wet burp + steam)",     "tdeck", 1.22, "morning", "shot05"),
         ("Shot 06 — Desk (lt=2.04s · 5 gems champagne pop)",   "desk",  2.04, "morning", "shot06"),
         ("Shot 06 — T-Deck (lt=1.20s · Dry click + bulge)",    "tdeck", 1.20, "morning", "shot06"),
+        ("Shot 07 — Desk (lt=0.82s · Wide bay 5 gem trails)",  "desk",  0.82, "morning", "shot07"),
+        ("Shot 07 — T-Deck (lt=0.72s · 5 trails over bay)",    "tdeck", 0.72, "morning", "shot07"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]
