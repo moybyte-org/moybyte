@@ -366,6 +366,7 @@
 
   <div class="toolbar" role="toolbar" aria-label="Scene controls">
     <button id="btnPlay" class="toggle-btn active-cool" title="Play or pause animation (Space)">⏸ Pause</button>
+    <button id="btnPlayAll" class="toggle-btn" title="Play every shot in order, 01 to 16, then loop">▶ Play all</button>
 
     <div class="ctrl-group" role="group" aria-label="Cold open shot">
       <span class="ctrl-label">Shot</span>
@@ -5140,8 +5141,41 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     btn.classList.toggle("active-cool", state.playing);
   });
 
+  // Play all: each shot runs for its length in the script, then the next one starts at its own 0.
+  // Shot 01 runs its whole 5.4 s loop so Zip's route plays out.
+  const SHOT_LEN = { shot01: 5.4, shot02: 3.5, shot03: 2.75, shot04: 2.5, shot05: 3.0, shot06: 3.5,
+    shot07: 1.0, shot08: 3.0, shot09: 2.5, shot10: 3.5, shot11: 3.25, shot12: 4.0, shot13: 3.0,
+    shot14: 1.5, shot15: 4.0, shot16: 2.75 };
+  const SHOT_ORDER = Object.keys(SHOT_LEN);
+  function showShot(id) {
+    state.shot = id;
+    state.time = 0;
+    document.querySelectorAll("[data-shot]").forEach((b) => b.classList.toggle("active", b.dataset.shot === id));
+  }
+  function setPlayAll(on) {
+    state.playAll = on;
+    const btn = document.getElementById("btnPlayAll");
+    btn.textContent = on ? "■ Stop play all" : "▶ Play all";
+    btn.classList.toggle("active-cool", on);
+  }
+  document.getElementById("btnPlayAll").addEventListener("click", () => {
+    if (state.playAll) { setPlayAll(false); return; }
+    setPlayAll(true);
+    showShot(SHOT_ORDER[0]);
+    if (!state.playing) document.getElementById("btnPlay").click();
+  });
+  state.advancePlayAll = () => {
+    if (!state.playAll) return;
+    const len = SHOT_LEN[state.shot];
+    if (len && state.time >= len) {
+      const i = SHOT_ORDER.indexOf(state.shot);
+      showShot(SHOT_ORDER[(i + 1) % SHOT_ORDER.length]);
+    }
+  };
+
   document.querySelectorAll("[data-shot]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      setPlayAll(false);
       state.shot = btn.dataset.shot;
       state.time = 0;
       document.querySelectorAll("[data-shot]").forEach((b) => b.classList.toggle("active", b === btn));
@@ -5231,7 +5265,9 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
   async function boot() {
     if (window.location && window.location.hash) {
       const h = window.location.hash.replace(/^#/, "");
-      if (h === "shot01" || (BUNDLE.shots && BUNDLE.shots[h])) {
+      if (h === "all") {
+        document.getElementById("btnPlayAll").click();
+      } else if (h === "shot01" || (BUNDLE.shots && BUNDLE.shots[h])) {
         state.shot = h;
         document.querySelectorAll("[data-shot]").forEach((b) => b.classList.toggle("active", b.dataset.shot === h));
       }
@@ -5264,6 +5300,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
 
       if (state.playing) {
         state.time += dt;
+        if (state.advancePlayAll) state.advancePlayAll();
         updateBlink(dt);
         gameAccum += dt;
         while (gameAccum >= 1 / 30) {
