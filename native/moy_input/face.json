@@ -39,7 +39,7 @@
       "moy_input_contact_t", "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t",
       "moy_touch_raw_t", "moy_touch_contact_t", "moy_touch_palm_t", "moy_touch_set_t",
       "moy_kbd_t", "moy_touchdev_t",
-      "moy_hid_addr_t", "moy_hid_ops_t"
+      "moy_hid_addr_t", "moy_hid_ops_t", "moy_hid_peer_t"
     ],
     "consts": [
       "MOY_INPUT_SOURCES as SOURCES", "MOY_INPUT_RING_SOURCES as RING_SOURCES",

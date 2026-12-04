@@ -153,6 +153,7 @@
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
+#define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
 
 // Input's touch (native/moy_input/moy_input_task.c): the GT911 at 0x5D,
 // self-configured for the 1024x600 panel (INT and RST not wired), its status
