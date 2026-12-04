@@ -1089,6 +1089,10 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             return send.keys(inp)
         if self.pop is not None:
             return self.engine.keys(inp)
+        f = getattr(inp, "fingers", None)
+        if f is not None and self.page is None and self.viewer is None:
+            if self._fingers(f):
+                return True
         wy = getattr(inp, "wheel_y", 0) or 0
         wx = getattr(inp, "wheel_x", 0) or 0
         if (wx or wy) and self.page is None and self.viewer is None:
@@ -1099,6 +1103,23 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             if wy and self._wheel_zoom(-1 if wy < 0 else 1):
                 return True
         return self._canvas_keys(inp)
+
+    def _fingers(self, f):
+        """Two fingers over the drawing (runtime/shell/two_fingers.py): it
+        moves with them, and their spread zooms it about them a step of
+        `ZOOM_WHEEL` each. True where the drawing was under them; their
+        wheel is then no zoom."""
+        p = self._surf.pointer()
+        if self._to_doc(p.x, p.y) is None:
+            return False
+        if f.dx or f.dy:
+            q = self._scale()
+            self.pan[0] -= f.dx * UNIT // q
+            self.pan[1] -= f.dy * UNIT // q
+            self._damage.all()
+        for _ in range(abs(f.zoom)):
+            self._wheel_zoom(-1 if f.zoom > 0 else 1)
+        return True
 
     def _wheel_pan(self, n):
         """Shift+wheel and the wheel across over the drawing: the drawing

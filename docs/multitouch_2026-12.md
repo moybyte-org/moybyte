@@ -79,12 +79,21 @@ two players each holding a stick and a button, with one spare.
 ## 3. The console's rule: one pointer, the primary finger
 
 The shell keeps ONE pointer, the primary finger (moy_touch.h's THE
-PRIMARY), and nothing in it changes: a second finger is invisible to every
-layer, window and app, and the first finger's lift is a lift, never a jump
-to the second. This is the browser's own rule (`isPrimary`: the first
-pointer down while none is down).
+PRIMARY): no layer, window or app reads a second finger as a pointer, and
+the first finger's lift is a lift, never a jump to the second. This is the
+browser's own rule (`isPrimary`: the first pointer down while none is
+down).
 
-Only two readers see the other contacts:
+Three readers see the other contacts:
+
+- **The shell's gesture** (`runtime/shell/two_fingers.py`, #60): two
+  fingers off a game take the first finger's press from the surfaces and
+  turn into the wheel (every list, page and text view scrolls by it) and,
+  for the views that zoom (Paint, the Sprite tab, the Map, the Scene), a
+  pan by their travel and a zoom by their spread (`inp.fingers`). A
+  finger's press waits `HOLD_MS` for a second finger before any surface
+  sees it, so the gesture leaves no dot, caret or tap behind; a press on a
+  game, or beside its touch pad, never waits.
 
 - **The touch pad** (`runtime/shell/touch_pad.py`, TWO FINGERS): the
   router hands it the primary first, as before, and its `others` takes the

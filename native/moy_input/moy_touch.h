@@ -29,8 +29,9 @@
 // THE PRIMARY is the pointer's contact. The pointer binds to a contact as it
 // presses while the pointer is free, and stays bound until that contact
 // lifts; a contact that pressed while it was bound never drives it, so a
-// second finger is invisible to the shell and the first finger's lift is a
-// lift, never a jump. The primary alone runs through the held point above.
+// second finger never moves the pointer (the shell reads it as a contact:
+// runtime/shell/two_fingers.py) and the first finger's lift is a lift,
+// never a jump. The primary alone runs through the held point above.
 //
 // PALM REJECTION, where the board gives thresholds in the chip's size unit
 // (moy_touch_palm_t; 0 is none, and a chip that reports no size is never

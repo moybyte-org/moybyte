@@ -44,13 +44,15 @@ class InputRouter:
     _crows = None                 # the contacts a cart's slots read (_publish_contacts)
 
     def handle_input(self):
-        """The frame's keys, routed (`_route_keys`), between two looks at the
-        keyboard's mode (`InputPolicy.sync`, a change applied, nothing done
-        otherwise): before, for what the last frame's draw moved (a field
+        """Two fingers read first (`TwoFingers.frame`: the wheel and the
+        zoom they make, the press they take), then the frame's keys, routed
+        (`_route_keys`), between two looks at the keyboard's mode
+        (`InputPolicy.sync`, a change applied, nothing done otherwise): before, for what the last frame's draw moved (a field
         focused, a cart's `textmode()`), so the surface reads its keys in its
         mode; after, for what the keys moved, so the key that took a text
         surface is swallowed by the switch."""
         ws = self.ws
+        ws.fingers.frame()
         policy = ws.input_policy
         policy.sync()
         self._route_keys()
