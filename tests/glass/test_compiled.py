@@ -27,8 +27,8 @@ import glass
 from glass import needs
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
-                      _RUN_CRC, _UI_FAIL, _UI_FRAMES, _desk_back, _door, _push_folder,
-                      _runs_clean, _said_since, _sh, _wasm_chip,
+                      _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
+                      _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
                       a_vm_free_frame_makes_no_crossing, app_tree_host_page, jet_push,
                       known_look, perf_diag, remove_carts, rest_holders, wasm_app_push,
                       wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
@@ -1254,6 +1254,52 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
     return notice, need, have
 
 
+# -- a cart whose imports the table refuses ----------------------------------------
+#
+# Older Wasm (tests/fixtures/wasm/older.moy) imports `touch` at level 1's
+# type, which this console's table holds at another: the update notice, never
+# a load. The Player holds the imports to the table before the kernel's
+# launch, whose verdict may stop the VM, so the VM never stops for it.
+
+OLDER_TITLE = "Older Wasm"
+UPDATE_TEXT = json.loads((ROOT / "native" / "moy_spine" / "strings" / "en.json")
+                         .read_text())["strings"]["update.text"]
+
+
+def wasm_refused_imports_keep_the_vm(board, board_dir, stopped=False):
+    """Older Wasm, run from the launcher, opens the update notice with
+    nothing loaded and no run launched in the kernel. With `stopped`, every
+    compiled cart's fit reads as failing (`vmstop force`), so the kernel
+    would stop the VM for it: the VM stays up all the same (no "STOP" line),
+    and the console answers and runs the hello cart after it. Returns the
+    notice."""
+    import tempfile
+    from tools import wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    tmp = tempfile.mkdtemp(prefix="moy_wasm_older_")
+    out = os.path.join(tmp, "older.moy")
+    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "older.moy"), out,
+                    chips=(chip,))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    _push_one_shot(board, board_dir, out, root.rstrip("/") + "/wasm_older.moy")
+    board.pyval(RESCAN, timeout=60)
+    if stopped:
+        line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
+        assert line is not None and "force" in line, line
+    try:
+        n0 = len(board.lines)
+        last = board.pyval("__import__('moy_play').info()", strict=True)
+        notice = _notice_on_launch(board, OLDER_TITLE, UPDATE_TEXT)
+        assert not any("STOP" in ln for ln in board.lines[n0:]), board.lines[n0:]
+        assert board.pyval("__import__('moy_play').info()", strict=True) == last
+    finally:
+        if stopped:
+            board.cmd("vmstop need", wait_for="REMOTE vmstop")
+    _runs_clean(board, WASM_CARTS["hello"], check=hello_read_its_greeting)
+    return notice
+
+
 # -- a cart built for a newer console --------------------------------------------
 #
 # A compiled cart importing a name this board's import table lacks is refused
@@ -1353,10 +1399,10 @@ def wasm_init_trap_is_the_carts_own_error(board, board_dir, stopped=False):
     names its numbers in -- never a retry on the interpreter, which would run
     _init a second time or be refused by the session still open. Its written
     "inits" counts one more run. With `stopped`, the run is the S3s' with the VM down
-    (`vmstop force`, native/moy_play/moy_play_stop.c), whose panel the board
-    prints as "STOP error:" and the dev channel's `end` releases. The hello
-    cart runs after it. Returns the error."""
-    import time
+    (`vmstop force`, native/moy_play/moy_play_stop.c), which the board prints
+    as "STOP error:"; the run ends there and the VM comes back by itself, with
+    nothing pressed, and opens the cart on the Player's panel with that
+    error. The hello cart runs after it. Returns the error."""
     path = _deep_init_push(board, board_dir)
     before = _deep_init_inits(board, path)
     if not stopped:
@@ -1364,35 +1410,18 @@ def wasm_init_trap_is_the_carts_own_error(board, board_dir, stopped=False):
     else:
         line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
         assert line is not None and "force" in line, line
-        n0 = len(board.lines)
-        ended = False
         try:
-            line = board.cmd("run %s" % DEEP_INIT_TITLE.lower(), wait_for="REMOTE run",
-                             timeout=30)
-            assert line is not None and DEEP_INIT_TITLE in line, line
-            said = None
-            end = time.time() + 60
-            while said is None and time.time() < end:
-                said = next((ln for ln in board.lines[n0:] if "STOP error:" in ln), None)
-                if said is None:
-                    board.drain(0.2)
+            n0 = len(board.lines)
+            board.ser.write(("run %s\r\n" % DEEP_INIT_TITLE.lower()).encode())
+            board.ser.flush()
+            said, at = _line_since(board, n0, "STOP error:", 60)
             assert said is not None, "the stop never said its error"
             err = said.split("STOP error:", 1)[1].strip()
-            # the panel waits with the VM down; the kernel's `state` names it,
-            # and the dev channel's `end` releases it and brings the VM back
-            st = board.state()
-            assert st.get("screen") == "panel" and st.get("vm") is False, st
-            assert st["run"]["vm_down"] is True, st
-            board.cmd("end", wait_for="REMOTE end", retry=False)
-            ended = _said_since(board, n0, "STOP 1/1 ended", 30)
-            assert ended, "the run never ended"
-            _desk_back(board)
+            assert _said_since(board, at, "STOP 1/1 ended", 30), "the VM never came back"
+            st = _stopped_panel(board)
+            assert st.get("cart") == DEEP_INIT_TITLE and st.get("cart_error") == err, st
+            board.leave_cart()
         finally:
-            if not ended and not _said_since(board, n0, "STOP 1/1 ended", 0):
-                board.ser.write(b"\x03")
-                board.ser.flush()
-                board.wait_line("STOP 1/1 ended", 30)
-                _desk_back(board)
             board.cmd("vmstop need", wait_for="REMOTE vmstop")
     _assert_stack_trap(err)
     assert _deep_init_inits(board, path) == (before + 1) % 256, err
@@ -2252,6 +2281,16 @@ def test_a_trap_in_init_is_the_carts_own_error(board, wasm_carts):
 @needs("console", "wasm", "vm_stop")
 def test_a_trap_in_init_with_the_vm_down_is_the_carts_own_error(board, wasm_carts):
     wasm_init_trap_is_the_carts_own_error(board, glass.BOARD_DIR, stopped=True)
+
+
+@needs("console", "wasm")
+def test_a_cart_whose_imports_the_table_refuses_opens_the_update_notice(board, wasm_carts):
+    wasm_refused_imports_keep_the_vm(board, glass.BOARD_DIR)
+
+
+@needs("console", "wasm", "vm_stop")
+def test_a_cart_whose_imports_the_table_refuses_never_stops_the_vm(board, wasm_carts):
+    wasm_refused_imports_keep_the_vm(board, glass.BOARD_DIR, stopped=True)
 
 
 @needs("console", "wasm")

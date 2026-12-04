@@ -1127,6 +1127,74 @@ def test_a_cart_built_against_an_older_type_opens_the_update_notice(tmp_path):
     assert ws.run.player.cart_error is None and ws.run.player.notice is None
 
 
+def test_a_cart_the_table_refuses_never_reaches_the_kernels_launch(tmp_path, monkeypatch):
+    """The imports are held to the table before the kernel's launch, whose
+    verdict may stop the VM (native/moy_play/moy_play_stop.c): Older Wasm
+    opens its update notice with no run launched, so a board never stops its
+    VM for a cart the console refuses."""
+    _binding_or_skip()
+    ws = host_app.build_workstation(_store(tmp_path, _older, _hello))
+    launched = []
+    pace = ws.run.player.pace
+    real = pace.launch
+    monkeypatch.setattr(pace, "launch", lambda cart: launched.append(cart) or real(cart))
+    open_cart(ws, "Older Wasm")
+    assert ws.run.player.notice_title == "Needs an update.", ws.run.player.cart_error
+    assert launched == []
+    ws.spine.exit_to_caller()
+    open_cart(ws, "Hello Wasm")
+    assert [c["title"] for c in launched] == ["Hello Wasm"]
+
+
+def test_a_stopped_run_that_failed_opens_on_its_panel_when_the_vm_is_back(tmp_path):
+    """A run the kernel stopped the VM for that was refused or raised ends
+    with its words on it (moy_play_fail) and never holds the VM down: the
+    return start (console_home.resume_launcher, over the record the stop
+    wrote) opens its cart on the Player's panel with those words and loads
+    nothing -- a raise's under its own title, the kernel's fit refusal under
+    the fit notice, an import at an older type under the update notice, as
+    each reads with the VM up -- and the cart plays at its next start. A run
+    that ended any other way leaves the launcher."""
+    _binding_or_skip()
+    from runtime import moy_play as mp
+    from runtime.dev_channel import _remote_state
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    path = _cart(ws, "Hello Wasm")["path"]
+    p = ws.run.player
+
+    def back(say, text, why=mp.END_CRASH):
+        rec = ws.home.resume_record(path)
+        run = mp.launch(path, False)
+        mp.set_down(run)
+        if text is not None:
+            assert mp.fail(run, say, text) == 0
+        mp.end(run, why)
+        ws.home.resume_launcher(rec)
+        return _remote_state(ws)
+
+    trap = "native stack overflow [stack 0x3fc8a000+812 bound +2048]"
+    st = back(-1, trap)
+    assert st["cart"] == "Hello Wasm" and st["cart_error"] == trap, st
+    assert p.notice is None and p.lua is None
+    ws.spine.exit_to_caller()
+
+    fit = "Hello Wasm needs 2.8 MB of memory to run. This console has 0.7 MB free."
+    back(2, fit)                                # MOY_SAY_FIT
+    assert p.notice == fit and p.notice_title == "Too big for this console.", p.notice_title
+    ws.spine.exit_to_caller()
+
+    back(-1, "imports moy.touch, which is not in the import table at that type")
+    assert p.notice_title == "Needs an update." and "moy.touch" in p.notice_detail
+    ws.spine.exit_to_caller()
+
+    open_cart(ws, "Hello Wasm")
+    assert p.cart_error is None and p.notice is None and p.lua is not None
+    ws.spine.exit_to_caller()
+
+    st = back(-1, None, mp.END_MENU)
+    assert st["cart"] is None, st
+
+
 def test_a_load_refused_for_an_import_type_opens_the_update_notice(tmp_path, monkeypatch):
     """The engine's own refusal of an import at another type -- one the
     comparison did not read, an extension's -- opens the same notice, never
