@@ -113,8 +113,8 @@ main session.
     to the bench. This also makes it gone from 03-16 without explanation.
   - The CRT is pure black at the tap. On the body tap the button dips and glows,
     then on the boot *ba-ding* the CRT wakes **showing the exact loading UI of
-    Shot 03, seen from outside**: the mini-Moy boot icon, the empty hollow cyan
-    bar and the 4-dot spinner, at the same relative positions on the glass. A
+    Shot 03, seen from outside**: the mini-Moy boot icon and the empty hollow
+    cyan bar, at the same relative positions on the glass. A
     2-3 frame cyan pulse running from the A button up the deck seam to the
     screen frame makes "button caused this" readable for a 4-year-old.
 - **Action (no arms):** shimmy-polish (3.5-4.55) / step back, glint, cloth
@@ -129,8 +129,11 @@ main session.
 - **Communicates:** the game is loading very slowly; Moy waits patiently and
   happily.
 - **On screen:** the inner CRT bezel frame; through the glass the terrace and
-  sky behind Moy; the loading bar, boot icon and spinner floating in front of
-  Moy's face. Moy left-centre with room for Zip on the right in 04.
+  sky behind Moy; the loading bar and boot icon floating in front of Moy's
+  face. Looking out from inside swaps the sides (owner, 2026-12-04): A
+  lower-left, the deck's stick lower-right, drawn like Shot 02's at the
+  sprites' whole-number scale, sprites flipped, the bar growing from its right
+  end. Moy right of centre with room for Zip on the left in 04.
 - **Wrong now:**
   - **Moy is a different design** (`s03_moy_bust.png`): a tall flat pillar
     (about 88x140 native), no black outline, no feet, a band taking the bottom
@@ -145,16 +148,17 @@ main session.
     note 4 the shot opens on the **empty** bar of Shot 02's last frame and the
     first chunk lights on the cut, then a second; then the stall, the shudder
     and the coughed pixel.
-  - Show the top of the glowing A button at the bottom-right lip in 03 too
+  - Show the top of the glowing A button at the bottom-left lip in 03 too
     (as 05 does), fading from the tap's glow, so the three inside shots share
     one geography and the cause is still on screen.
 - **Continuity:** in, Moy's last pose of 02 (just after the body tap); out,
-  Moy beaming, bar stalled at 2 chunks, room on the right.
+  Moy beaming, bar stalled at 2 chunks, room on the left.
 
 ### Shot 04: inside, Zip arrives impatient (11.75-14.25 s)
 
 - **Communicates:** Zip wants to play too and can't stand waiting.
-- **On screen:** as 03; Zip enters right in smoke and crowds in to Moy's right.
+- **On screen:** as 03; Zip enters from the left in smoke and crowds in on
+  Moy's left (its right on the terrace).
 - **Wrong now:**
   - **Zip is a different design** (`s04_zip_bust.png`): a tall pillar with a
     separate red block "cap" above the sweatband, no outline, no sneakers, no
@@ -173,16 +177,16 @@ main session.
   break, and Moy is scared.
 - **On screen:** tighter: both faces bigger (Moy and Zip **x5** of the terrace
   sprite, about 100x110 and 120x110 native, which fits the 310 px safe box
-  side by side), the bar glitching, the A button at the bottom-right lip, the
+  side by side), the bar glitching, the A button at the bottom-left lip, the
   bezel rim going red-hot, steam, sparks.
 - **Wrong now:**
   - Pillar busts (`s05_moy_worry.png`, `s05_zip_mash.png`): replace as above.
   - Moy's two cheek hands (frames 3-4): replace with the no-arms terror (body
     shiver, shrink, huge darting eyes, wavy mouth, sweatdrop).
   - Zip's pumping fist and fist smear: replace with **Zip's body bumping A**:
-    the button sits at the bottom-right lip just right of Zip's lower body;
-    Zip lurches down-right so the outlined lower-right corner of its body
-    knocks the cap's top-left edge and the cap dips, the sneakers staying off
+    the button sits at the bottom-left lip, beside Zip's lower body on its left;
+    Zip lurches down-left so the outlined lower-left corner of its body
+    knocks the cap's top-right edge and the cap dips, the sneakers staying off
     the cap; at 12 Hz the lurch repeats with speed ticks while the face stays
     sharp. Stage 3's face is feral, not happy: one crazed bug-eye and one slit
     under a brow slammed down, gritted or yelling bared teeth, no tongue.

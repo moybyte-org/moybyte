@@ -1422,9 +1422,10 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     }
   }
 
-  // Shared unlabelled crimson button cap at bottom-right CRT lip (Shots 03, 04, and 05 — wordless, NO 'A' letter!)
+  // Shared unlabelled crimson A button cap at the CRT lip (Shots 03, 04, and 05 — wordless, NO 'A' letter!)
   function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0) {
-    // The cap sits at the bottom-right lip just right of Zip's lower body, so a press is a side bump
+    // Drawn in the terrace's own left-right order, right of Zip's lower body so a press is a side bump;
+    // the inside pass mirrors it to the bottom-LEFT lip.
     const btnX = 296 - ox, btnBaseY = 180 - oy;
     const by = btnBaseY + (pressed ? 5 : 0);
     const bh = pressed ? 10 : 15;
@@ -1686,7 +1687,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
         }
         if (crtWake) {
           // CRT wakes showing Shot 03's EXACT loading UI seen from outside:
-          // mini-Moy boot icon, EMPTY hollow cyan bar (0 filled chunks!), and 4-dot spinner!
+          // mini-Moy boot icon and the EMPTY hollow cyan bar (0 filled chunks!)
           const sx = msx - ox - dx, sy = msy - oy - dy;
           const bgCol = crtFlash ? 42 : 1;
           const barCol = crtFlash ? 7 : 27;
@@ -1706,14 +1707,6 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
           // Faint blinking empty cursor at left interior lip right before cut to Shot 03
           if (Math.floor(lt * 6) & 1) {
             fbRectFill(fb, vpW, vpH, bx0 + 3, by0 + 3, 2, bh - 6, 27);
-          }
-          // 4-dot spinning loader centred directly under the empty bar (matching Shot 03!)
-          const spinIdx = Math.floor((lt - 2.80) * 8) & 3;
-          const scx = sx + Math.floor(msw / 2), scy = by0 + bh + 8;
-          const sOffs = [[-3, -2], [3, -2], [3, 2], [-3, 2]];
-          for (let di = 0; di < 4; di++) {
-            const cDot = (di === spinIdx) ? 7 : ((di === ((spinIdx + 3) & 3)) ? 27 : 42);
-            fbRectFill(fb, vpW, vpH, scx + sOffs[di][0] - 1, scy + sOffs[di][1] - 1, 2, 2, cDot);
           }
           fbRect(fb, vpW, vpH, sx, sy, msw, msh, barCol);
         }
@@ -1831,10 +1824,47 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     }
   }
 
+  // The deck joystick (Shot 02's dark ball on a stick) at the sprites' whole-number scale. Drawn in the
+  // terrace's left-right order at the left lip; the inside pass mirrors it to the bottom-right, seen
+  // from behind. Its collar sits below the glass, so the ball and the top of the stick show.
+  const INSIDE_JOY = [
+    "..00000..",
+    ".0hwnnn0.",
+    "0hnnnnnn0",
+    "0nnnnnnn0",
+    "0nnnnnnn0",
+    ".0nnnnn0.",
+    "..00000..",
+    "...0s0...",
+    "...0s0...",
+    "...0s0...",
+    "...0s0...",
+    "...0s0...",
+    "...0s0...",
+    "...0s0...",
+    "...0s0...",
+    "0kkkkkkk0",
+    "0ddddddd0",
+    "000000000",
+  ];
+  const INSIDE_JOY_COL = { "0": 0, n: 1, h: 13, w: 7, s: 51, k: 54, d: 55 };
+  let insideMirrorBuf = null;
+  function drawInsideJoystick(buf, vpW, vpH, ox, oy, sc) {
+    const x0 = 383 - 316 - Math.floor(9 * sc / 2) - ox, y0 = 150 - oy;
+    for (let r = 0; r < INSIDE_JOY.length; r++) {
+      const line = INSIDE_JOY[r];
+      for (let q = 0; q < line.length; q++) {
+        const ch = line[q];
+        if (ch === ".") continue;
+        fbRectFill(buf, vpW, vpH, x0 + q * sc, y0 + r * sc, sc, sc, INSIDE_JOY_COL[ch]);
+      }
+    }
+  }
+
   // Shared "Inside the Game Machine CRT Looking Out" renderer (reused across Shots 03, 04, and 05!)
   // Depth order: 1) Muted sunrise sky + distant sea + exterior Castle Hill parapet (far/mid muted)
-  //              2) Full-saturation giant character busts (Moy / Zip / Shot 05 A-button & fist)
-  //              3) Foreground CRT glass UI (mirrored mini-Moy boot icon, hollow cyan loading bar, spinner, glass FX)
+  //              2) Full-saturation terrace sprites + the deck's A button and joystick, mirrored left-right
+  //              3) Foreground CRT glass UI (mirrored mini-Moy boot icon, hollow cyan loading bar, glass FX)
   //              4) Dark rounded interior CRT housing bezel + corner mounting bolts + internal LED!
   function renderInsideCRTFrame(fb, vpW, vpH, framing, opts, drawChars, drawGlassFX) {
     const t = state.time;
@@ -1857,7 +1887,6 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     const coughDip = !!opts.coughDip;
     const shudderX = opts.shudderX || 0;
     const fillPx = opts.fillPx !== undefined ? opts.fillPx : 52;
-    const spinStep = opts.spinStep !== undefined ? opts.spinStep : 3;
     const barStutter = !!opts.barStutter;
     const barBurp = !!opts.barBurp;
     const barSnow = !!opts.barSnow;
@@ -1919,8 +1948,28 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       }
     }
 
-    // 2) Full-saturation giant character busts right behind the glass!
-    if (drawChars) drawChars(rampsFocus, ox, oy);
+    // 2) Characters and deck controls. drawChars(rampsFocus, ox, oy, buf) draws them as the terrace sees
+    //    them (Moy left, Zip and the A button right, joystick left); the pass then mirrors that layer about
+    //    the glass centre (world x 191.5), so from inside the machine Zip and A sit LEFT, Moy and the
+    //    joystick RIGHT, and every sprite faces the other way.
+    if (drawChars) {
+      const n = vpW * vpH;
+      if (!insideMirrorBuf || insideMirrorBuf.length !== n) insideMirrorBuf = new Uint8Array(n);
+      const mb = insideMirrorBuf;
+      mb.fill(255);
+      drawChars(rampsFocus, ox, oy, mb);
+      drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickScale || 4);
+      const k = 383 - 2 * ox;
+      for (let y = 0; y < vpH; y++) {
+        const row = y * vpW;
+        for (let x = 0; x < vpW; x++) {
+          const c = mb[row + x];
+          if (c === 255) continue;
+          const mx = k - x;
+          if (mx >= 0 && mx < vpW) fb[row + mx] = c;
+        }
+      }
+    }
 
     // 3) Foreground CRT glass UI drawn IN FRONT of the characters (looking OUT from inside the screen!)
     const barCol = barBurp ? 11 : (barSnow ? (Math.floor(t * 24) % 2 === 0 ? 45 : 41) : (barStutter ? 59 : 27));
@@ -1945,24 +1994,13 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     for (let tx = bx + 20; tx < bx + bw - 8; tx += 20) {
       fbLine(fb, vpW, vpH, tx, by + 4, tx, by + bh - 5, barCol);
     }
+    // Seen from inside, the bar fills right-to-left: the mirror of what the terrace sees
     if (fillPx > 0) {
-      fbRectFill(fb, vpW, vpH, bx + 4, by + 4, fillPx, bh - 8, fillCol);
-      fbRectFill(fb, vpW, vpH, bx + 4, by + 4, fillPx, 2, 7);
+      fbRectFill(fb, vpW, vpH, bx + bw - 4 - fillPx, by + 4, fillPx, bh - 8, fillCol);
+      fbRectFill(fb, vpW, vpH, bx + bw - 4 - fillPx, by + 4, fillPx, 2, 7);
     } else if (Math.floor(t * 6) & 1) {
-      // Empty bar blinking cursor matching Shot 02's last wake frame
-      fbRectFill(fb, vpW, vpH, bx + 4, by + 4, 4, bh - 8, 27);
-    }
-
-    // 4-dot spinner centered below the bar
-    if (!opts.hideSpinner) {
-      const spOff = [[0, -6], [6, 0], [0, 6], [-6, 0]];
-      for (let i = 0; i < 4; i++) {
-        const active = (i === (spinStep & 3));
-        const [sdx, sdy] = spOff[i];
-        const sx = 190 + sdx - ox, sy = 188 + sdy - oy;
-        fbRect(fb, vpW, vpH, sx - 1, sy - 1, 6, 6, 0);
-        fbRectFill(fb, vpW, vpH, sx, sy, 4, 4, active ? 27 : 59);
-      }
+      // Empty bar blinking cursor at the right end, mirroring Shot 02's last wake frame
+      fbRectFill(fb, vpW, vpH, bx + bw - 8, by + 4, 4, bh - 8, 27);
     }
 
     if (drawGlassFX) drawGlassFX(bx, by, bw, bh, ox, oy);
@@ -2015,7 +2053,8 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     // Shot 03 (9.00..11.75 s -> lt = 0.0..2.75 s): Inside Machine Looking Out — Slow Load & Coughed Pixel!
     // Owner rules (2026-12-04): Moy is the canonical terrace sprite nearest-neighbour x4 (no cloth!),
     // loading bar opens EMPTY from Shot 02's wake -> chunk 1 -> chunk 2 -> dead stall -> cough,
-    // and the unlabelled button sits at the bottom-right lip fading from Shot 02's tap glow.
+    // and the unlabelled button sits at the bottom-left lip fading from Shot 02's tap glow. drawChars places
+    // everything in the terrace's left-right order; renderInsideCRTFrame mirrors it (Moy ends up right).
     const t = state.time;
     const lt = ((t % 2.75) + 2.75) % 2.75;
     const lit = state.lighting;
@@ -2024,13 +2063,12 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     if (lt >= 1.45 && lt < 1.68) shudderX = (Math.floor(lt * 32) % 2 === 0 ? -2 : 2);
     // Opens EMPTY (0 px) matching Shot 02 -> 1st chunk on cut (20 px) -> 2nd chunk (40 px) -> dead stall!
     const fillPx = lt < 0.14 ? 0 : (lt < 0.48 ? 20 : 40);
-    const spinStep = lt < 0.75 ? Math.floor(lt * 4) : 3;
     const coughDip = (lt >= 1.58 && lt <= 1.68);
     const tapGlow = lt < 0.75 ? (1.0 - lt / 0.75) : 0;
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
-      shudderX, fillPx, spinStep, coughDip,
-    }, (rampsFocus, ox, oy) => {
+      shudderX, fillPx, coughDip,
+    }, (rampsFocus, ox, oy, fb) => {
       const moyS = assets["terrace_moy_expr.png"];
       const moyL = assets["terrace_moy_expr_light.png"];
       let slot = 0, dy = 0;
@@ -2053,7 +2091,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       const dstX = 160 - 48 - ox;
       const dstY = 90 + dy - oy;
       blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, slot * 24, 0, 24, 24, dstX, dstY, 4, rampsFocus, lit);
-      // Shared unlabelled crimson button at bottom-right lip, fading from Shot 02's body-tap glow
+      // Shared unlabelled crimson button (bottom-left lip on screen), fading from Shot 02's body-tap glow
       drawCRTLipButton(fb, vpW, vpH, ox, oy, false, tapGlow);
     }, (bx, by, bw, bh, ox, oy) => {
       // Glitch scanline flash + COUGHED STRAY PIXEL arcing off the 2nd loading chunk!
@@ -2062,7 +2100,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       }
       if (lt >= 1.62 && lt <= 2.45) {
         const u = (lt - 1.62) / 0.78;
-        const px = bx + 4 + 40 + u * 44;
+        const px = bx + bw - 51 - u * 44; // leaves the left end of the 2nd chunk, arcing left
         const py = by + 10 - Math.sin(Math.min(u * 2.2, 1) * Math.PI) * 18 + u * u * 68;
         if (py + oy < 206) {
           fbRect(fb, vpW, vpH, px - 1, py - 1, 9, 9, 0);
@@ -2080,13 +2118,13 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     const t = state.time;
     const lt = ((t % 2.50) + 2.50) % 2.50;
     const lit = state.lighting;
-    const camX = (lt >= 0.48 && lt <= 0.66) ? 2 : 0; // 2 px recoil on Zip's skid!
+    const camX = (lt >= 0.48 && lt <= 0.66) ? -2 : 0; // 2 px recoil the way Zip skids (rightward, seen from inside)
     // Dim stutter flashes start a few frames after the cut; the two lit chunks from Shot 03 stay filled
     const barStutter = lt >= 0.25 && (Math.floor(t * 14) % 9 === 0);
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
-      camX, fillPx: 40, spinStep: 3, barStutter, coughDip: barStutter,
-    }, (rampsFocus, ox, oy) => {
+      camX, fillPx: 40, barStutter, coughDip: barStutter,
+    }, (rampsFocus, ox, oy, fb) => {
       const moyS = assets["terrace_moy_expr.png"];
       const moyL = assets["terrace_moy_expr_light.png"];
       const zipS = assets["terrace_zip_expr.png"];
@@ -2102,10 +2140,10 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       const moySlot = moyCurious ? 6 : ((lt >= 0.35 && lt <= 0.90) ? 6 : (((Math.floor(lt * 4) % 3) === 0) ? 1 : 0));
       blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, moySlot * 24, 0, 24, 24, moyX - 48 - ox, 90 + nodY - oy, 4, rampsFocus, lit);
 
-      // Shared unlabelled crimson button at bottom-right lip (Zip locks eyes straight onto it at lt >= 2.24!)
+      // Shared unlabelled crimson button, bottom-left lip on screen (Zip locks eyes onto it at lt >= 2.24!)
       drawCRTLipButton(fb, vpW, vpH, ox, oy, false, 0);
 
-      // Zip (canonical zip_sheet terrace sprite x4 -> 120x96 slot) skids in from right and hops whole-body 2->4->6 Hz!
+      // Zip (terrace sprite x4 -> 120x96 slot) skids in (from the left on screen) and hops whole-body 2->4->6 Hz!
       if (lt >= 0.20) {
         let zx = 244, zy = 88, zSlot = 1, sweatY = -1;
         if (lt < 0.60) {
@@ -2202,12 +2240,11 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       overload: stage === 3 ? 2 : (stage === 2 ? 1 : 0),
       shudderX,
       fillPx: 40,
-      spinStep: 3,
+      stickScale: 5,
       barBurp: burpActive,
       barSnow: stage === 3,
-      hideSpinner: stage === 3,
       boltRattle: stage >= 2,
-    }, (rampsFocus, ox, oy) => {
+    }, (rampsFocus, ox, oy, fb) => {
       const moyS = assets["terrace_moy_expr.png"];
       const moyL = assets["terrace_moy_expr_light.png"];
       const zipS = assets["terrace_zip_expr.png"];
@@ -2215,7 +2252,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       const props = assets["props_sheet.png"];
       const zipExempt = new Set([0, 7, 8, 10]);
 
-      // 2) Giant x5 Terrace Moy (left, 120x120 slot -> 100x105 body; ZERO cloth, ZERO cheek hands!)
+      // 2) Giant x5 Terrace Moy (right on screen, 120x120 slot -> 100x105 body; ZERO cloth, ZERO cheek hands!)
       const wJitter = (Math.floor(t * 24) % 2 === 0) ? -1 : 1;
       let moyX = 114, moyY = 66, moySlot = 6, moySweat = -1;
       if (stage === 1) {
@@ -2245,7 +2282,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
         fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 2, 2, 7);
       }
 
-      // 3) Giant x5 Terrace Zip (right). Every press is a body bump: Zip lurches down-right so the outlined
+      // 3) Giant x5 Terrace Zip (left on screen; terrace order below). Every press is a body bump: Zip lurches down-right so the outlined
       //    lower-right corner of its body knocks the cap's top-left edge and the cap dips; the sneakers stay
       //    left of the cap. Stage 3 alternates rest and bump at 12 Hz with speed ticks trailing up-left.
       let zipX = 242, zipY = 64, zipSlot = 6;
@@ -2280,7 +2317,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
         }
       }
 
-      // 4) Wet brass BURP steam puffs billowing up from bottom-left glass lip (lt >= 1.05 s)
+      // 4) Wet brass BURP steam puffs billowing up from the bottom-right glass lip on screen (lt >= 1.05 s)
       if (lt >= 1.05 && props) {
         const count = stage === 3 ? 5 : 3;
         for (let i = 0; i < count; i++) {
@@ -2308,7 +2345,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
         for (let i = 0; i < 7; i++) {
           const a = hash1(sp * 3.1 + i * 1.7) * Math.PI * 1.05 - Math.PI * 1.02;
           const dist = 12 + hash1(sp * 7.3 + i * 2.3) * 32;
-          const px = Math.round(298 + Math.cos(a) * dist) - ox;
+          const px = Math.round(85 - Math.cos(a) * dist) - ox; // mirrored: A sits at the bottom-left lip
           const py = Math.round(190 + Math.sin(a) * dist) - oy;
           const col = (i % 2 === 0) ? 10 : 7;
           fbRect(fb, vpW, vpH, px - 1, py - 1, 5, 5, 0);
