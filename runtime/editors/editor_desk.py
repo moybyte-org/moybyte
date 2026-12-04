@@ -1524,7 +1524,7 @@ class EditorDesk(Layer):
         keys = _V.hint_kind() == "keys"
         if self._code_rows[0] != keys:
             self._code_rows = (keys, tuple((ic, _word(wd, keys), op) for ic, wd, op in _CODE_MORE))
-        snd = ws.music_ui.sound.head_vals(self) if c == "song" else (False, False, "", False, False, False)
+        snd = ws.music_ui.sound.head_vals(self) if c == "song" else (False, False, "", False, False, False, False, False)
         return (kind, form, icon, title, status, tabs, tab, shorts,
                 tuple((ic, _word(wd, keys), op, self._tool_on(op)) for ic, wd, op in reversed(tools)),
                 tuple((ic, _word(wd, keys), op) for ic, wd, op in folded),
