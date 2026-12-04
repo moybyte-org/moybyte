@@ -1270,8 +1270,8 @@ def draw_terrace_zip_expr(slot: int) -> ba.PixelBuf:
         s.line(ex_l + 2, my + 1, ex_l + 6, my + 1, 7, 3)
         s.set(ex_l + 4, my + 1, 0, 2)
     elif slot == 5:
-        # Wild comic eye twitch (left eye HUGE, right eye tiny twitching squint!)
-        s.rect(ex_l - 1, ey, 5, 5, 7, 3)
+        # Wild comic eye twitch (left eye HUGE inside outline, right eye tiny twitching squint!)
+        s.rect(ex_l, ey, 4, 5, 7, 3)
         s.set(ex_l + 1, ey + 2, 0, 2)
         s.line(ex_r, ey + 1, ex_r + 3, ey + 2, 0, 2)
         s.line(ex_r, ey + 3, ex_r + 3, ey + 2, 0, 2)
@@ -4465,8 +4465,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s03_bezel = make_s03_crt_bezel()
     terrace_moy_expr = make_terrace_moy_expr_sheet()
     terrace_zip_expr = make_terrace_zip_expr_sheet()
-    s03_moy_bust = make_s03_moy_bust_sheet()
-    s04_zip_bust = make_s04_zip_bust_sheet()
     s05_moy_worry = make_s05_moy_worry_sheet()
     s05_zip_mash = make_s05_zip_mash_sheet()
     s06_chars = make_s06_chars_sheet()
@@ -4498,8 +4496,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s03_crt_bezel", s03_bezel),
         ("terrace_moy_expr", terrace_moy_expr),
         ("terrace_zip_expr", terrace_zip_expr),
-        ("s03_moy_bust", s03_moy_bust),
-        ("s04_zip_bust", s04_zip_bust),
         ("s05_moy_worry", s05_moy_worry),
         ("s05_zip_mash", s05_zip_mash),
         ("s06_chars", s06_chars),

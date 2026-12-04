@@ -2016,6 +2016,8 @@
 
   function renderShot04(fb, vpW, vpH, framing) {
     // Shot 04 (9.75..12.25 s -> lt = 0.0..2.50 s): Inside Machine Looking Out — Impatient Zip!
+    // Owner rules (2026-12-04): BOTH Moy and Zip are whole-number x4 nearest-neighbour upscales of their
+    // canonical terrace sprites (no cloth, no pillar busts), whole-body hopping 2->4->6 Hz with sneakers visible!
     const t = state.time;
     const lt = ((t % 2.50) + 2.50) % 2.50;
     const lit = state.lighting;
@@ -2023,34 +2025,37 @@
     const barStutter = (Math.floor(t * 14) % 9 === 0);
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
-      camX, fillPx: 52, spinStep: 3, barStutter, coughDip: barStutter,
+      camX, fillPx: 40, spinStep: 3, barStutter, coughDip: barStutter,
     }, (rampsFocus, ox, oy) => {
-      const moyS = assets["s03_moy_bust.png"];
-      const moyL = assets["s03_moy_bust_light.png"];
-      const zipS = assets["s04_zip_bust.png"];
-      const zipL = assets["s04_zip_bust_light.png"];
+      const moyS = assets["terrace_moy_expr.png"];
+      const moyL = assets["terrace_moy_expr_light.png"];
+      const zipS = assets["terrace_zip_expr.png"];
+      const zipL = assets["terrace_zip_expr_light.png"];
       const props = assets["props_sheet.png"];
       const zipExempt = new Set([0, 7, 8, 10]);
 
-      // Moy scoots left-centre (192 -> 126) when Zip skids in on Moy's right, staying serenely happy!
+      // Moy (terrace sprite x4, no cloth) scoots left-centre (160 -> 124) when Zip skids in on Moy's right
       const scoot = lt < 0.25 ? 0 : Math.min(1, (lt - 0.25) / 0.35);
-      const moyX = Math.round(192 + (126 - 192) * scoot);
+      const moyX = Math.round(160 + (124 - 160) * scoot);
       const nodY = Math.round(Math.sin(lt * 8.4) * 2);
       const moyCurious = (lt >= 2.02);
       const moySlot = moyCurious ? 6 : ((lt >= 0.35 && lt <= 0.90) ? 6 : (((Math.floor(lt * 4) % 3) === 0) ? 1 : 0));
-      blitLitSprite(fb, vpW, vpH, moyS, moyL, moySlot * 88, 0, 88, 140, moyX - 44 - ox, 76 + nodY - oy, rampsFocus, lit);
+      blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, moySlot * 24, 0, 24, 24, moyX - 48 - ox, 90 + nodY - oy, 4, rampsFocus, lit);
 
-      // Zip skids in from right (lt = 0.20..0.60 s) and escalates impatient bounce beside Moy!
+      // Shared unlabelled crimson button at bottom-right lip (Zip locks eyes straight onto it at lt >= 2.24!)
+      drawCRTLipButton(fb, vpW, vpH, ox, oy, false, 0);
+
+      // Zip (canonical zip_sheet terrace sprite x4 -> 120x96 slot) skids in from right and hops whole-body 2->4->6 Hz!
       if (lt >= 0.20) {
-        let zx = 248, zy = 76, zSlot = 1, sweatY = -1;
+        let zx = 244, zy = 88, zSlot = 1, sweatY = -1;
         if (lt < 0.60) {
           const u = (lt - 0.20) / 0.40;
           const ease = 1 - (1 - u) * (1 - u);
-          zx = Math.round(370 + (248 - 370) * ease);
+          zx = Math.round(372 + (244 - 372) * ease);
           zSlot = 0;
           if (props) {
             for (let p = 0; p < 3; p++) {
-              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 28 + p * 12 - ox, 184 - p * 10 - oy);
+              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 32 + p * 12 - ox, 182 - p * 10 - oy);
             }
           }
         } else if (lt < 1.00) {
@@ -2058,37 +2063,34 @@
         } else if (lt < 2.00) {
           const p = lt - 1.00;
           const freq = p < 0.45 ? 2 : (p < 0.75 ? 4 : 6);
-          const tapUp = (Math.floor(p * freq * 2) & 1) === 1;
-          zy = 76 + (tapUp ? -6 : 1);
+          const hopUp = (Math.floor(p * freq * 2) & 1) === 1;
+          zy = 88 + (hopUp ? -10 : 2); // whole body + red-white sneakers visibly hopping on the bench!
           zSlot = p < 0.45 ? 3 : 4;
           if (p >= 0.75) {
-            sweatY = Math.round(108 + (((p - 0.75) / 0.25) % 1) * 28);
-            // Impatient steam wisps curling up off Zip's yellow/white sweatband!
+            sweatY = Math.round(112 + (((p - 0.75) / 0.25) % 1) * 26);
             if (props) {
               for (let s = 0; s < 2; s++) {
                 const su = (((p - 0.75) * 3.6 + s * 0.5) % 1);
-                blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx - 22 + s * 36 - ox, Math.round(78 - su * 20) - oy);
+                blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx - 18 + s * 34 - ox, Math.round(88 - su * 22) - oy);
               }
             }
           }
-          // Curling sneaker smoke rising from bottom-right behind glass
           if (props) {
             for (let s = 0; s < 3; s++) {
               const su = ((p * 1.4 + s * 0.33) % 1);
               blitSprite(fb, vpW, vpH, props, su > 0.5 ? 0 : 10, su > 0.5 ? 12 : 11, su > 0.5 ? 8 : 12, su > 0.5 ? 8 : 10,
-                         Math.round(zx + 28 + Math.sin(p * 8 + s) * 4) - ox, Math.round(200 - su * 42) - oy);
+                         Math.round(zx + 32 + Math.sin(p * 8 + s) * 4) - ox, Math.round(196 - su * 40) - oy);
             }
           }
         } else {
-          // 11.75..12.25 s: wild comic eye twitch (2.02..2.24) -> fierce lock down onto A button!
+          // 11.75..12.25 s: wild comic eye twitch (2.02..2.24) -> fierce lock down onto unlabelled button at lip!
           const twitch = (lt >= 2.02 && lt <= 2.24);
           zSlot = twitch ? 5 : 6;
-          zy = twitch ? 74 : 81;
+          zy = twitch ? 84 : 92;
         }
-        blitLitSprite(fb, vpW, vpH, zipS, zipL, zSlot * 104, 0, 104, 140, zx - 44 - ox, zy - oy, rampsFocus, lit, false, zipExempt);
-        // Optional cyan sweatdrop sliding down Zip's temple during 6 Hz frenzy
+        blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zSlot * 30, 0, 30, 24, zx - 56 - ox, zy - oy, 4, rampsFocus, lit, false, zipExempt);
         if (sweatY >= 0) {
-          const sx = zx + 22 - ox, sy = sweatY - oy;
+          const sx = zx + 26 - ox, sy = sweatY - oy;
           fbRect(fb, vpW, vpH, sx - 1, sy - 1, 7, 9, 0);
           fbRectFill(fb, vpW, vpH, sx, sy, 5, 7, 27);
           fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 2, 2, 7);
