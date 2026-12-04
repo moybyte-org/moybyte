@@ -228,6 +228,16 @@ Chord Cove medium vignette (`BG-COVE`, selectable via `#shot09`) under the cool-
 
 ---
 
+## Shot 10 (Paint Peak: Plughole Swirl-Drain, Grey Fury & Lens Splat — `25.25–28.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 10 Desk](screenshot_shot10_desk.png) | ![Shot 10 T-Deck](screenshot_shot10_tdeck.png) |
+
+Paint Peak vignette (`BG-PEAK`, selectable via `#shot10`) moving from full vivid colour through a live monochrome `MOY64` swirl-drain into a `14%` pushed-in high-contrast monochrome reaction where only the yellow gem stays warm. Adds `s10_peak_color.png`, `s10_peak_grey.png` (pale cool-stone mountain and dark charcoal-slate puddle with dried plughole rings), and `s10_doodle.png` (full-colour `3 × 56×52` and pushed-in Drained Grey `4 × 64×60` slots matching `docs/design/moy_island_characters/doodle.png`). Plays the `3.5 s` Round 4 beat: cheerful Messy Joy Doodle admiring colourful Paint Peak, yellow gem landing in the right paint puddle (`0.65 s`, `2 px` shake) as a spinning whirlpool plughole pulling rainbow paint ribbons off the mountain and Doodle into monochrome, `14%` push-in onto Drained Grey Doodle checking its grey belly, horror gasp popping the beret off, furious glare down-right at the lone yellow gem (saving camera eye contact for Moy in Shot 15), and angry brush whip flinging a dripping grey paint splat onto the upper-right lens that sticks `0.4 s` and slides off.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
