@@ -388,6 +388,21 @@ class SceneEditorUI(ViewHost):
                     self._sync_live()
         self._mode = None
 
+    def view_menu(self, px, py):
+        """A long press held still in the view (the console's, `LONG_PRESS_MS`)
+        or a right click: the actor under it gives the stamp its sprite and
+        its tag, the picked actor stays picked, and a long press's move is
+        taken back. Whether it picked."""
+        se = self.sceneedit
+        w = self._world_at(px, py)
+        if se is None or self._panning or w is None or not se.take_stamp(w[0], w[1]):
+            return False
+        if self._mode == "move":
+            se.abort_edit()
+        self._mode = None
+        self._press = None
+        return True
+
     # -- drawing ---------------------------------------------------------------
 
     def draw_sprite(self, cv, x, y, w, h):

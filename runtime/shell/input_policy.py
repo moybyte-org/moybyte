@@ -25,7 +25,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   else the Editor's, wherever no text is typed.
 - CONTEXT (`context`): a secondary press (a mouse's right button) or a
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
-  it for the menu of what is there (`Layer.context`).
+  it for the menu of what is there (`Layer.context`); on a text editor
+  that is the word there and Cut, Copy and Paste (`text_menu`).
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
 - SOUND (`sound`): the front run is heard, but for Editor Junior's live
   game: docked in Junior's frame, it plays on muted while the editor
@@ -62,6 +63,23 @@ _EDITOR = "menu"                    # the Editor's process kind
 # menu of what is under it, as the right button opens (`InputPolicy.context`).
 # The toolkit's one threshold, which a Music slot's held Enter reads too.
 LONG_PRESS_MS = _ui_draw.LONG_PRESS_MS
+
+
+# The text menu a long press or a right click on a text editor offers
+# (`InputPolicy.text_menu`): each row the page's action of that name.
+_TEXT_ROWS = (("cut", "Cut"), ("copy", "Copy"), ("paste", "Paste"))
+
+
+class _TextVerb:
+    """A text menu's row: `act(name)`, the surface running its page's
+    action `name`."""
+
+    def __init__(self, act, name):
+        self.act = act
+        self.name = name
+
+    def __call__(self):
+        self.act(self.name)
 
 
 def _clip_cut(text):
@@ -376,6 +394,23 @@ class InputPolicy:
         if s is not True:
             ws.defer(s.context_menu, toast=False)
         ws.mark_dirty()
+        return True
+
+    def text_menu(self, act, has):
+        """Cut, Copy and Paste hung at the pointer in the console's menu, as
+        a phone's text offers them under a held finger: what a long press or
+        a right click on a text editor opens once its document took the word
+        there (`DocBuf.take_word`). Each row the surface's `act(name)`, the
+        page's action of that name, where `has(name)` says the page declares
+        one. True where a row was offered."""
+        rows = []
+        for name, word in _TEXT_ROWS:
+            if has(name):
+                rows.append(("item", word.upper(), _TextVerb(act, name), name, word))
+        p = self.ws.pointer
+        if not rows or p is None:
+            return False
+        self.ws.menu_ui.open_at(rows, (p.x, p.y))
         return True
 
     # -- tabs --------------------------------------------------------------------

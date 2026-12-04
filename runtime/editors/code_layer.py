@@ -742,6 +742,30 @@ class CodeLayer(Layer):
         row, col = self._cell(px, py, ed)
         ed.place(col - ed.left, row - ed.top, select)
 
+    def context(self, x, y):
+        """A long press or a right click on the code: the word there taken
+        (`DocBuf.take_word`) and Cut, Copy and Paste offered at the pointer
+        (`InputPolicy.text_menu`), the press held there ending untapped;
+        elsewhere the page's stop there (`Layer.context`)."""
+        ws = self.ws
+        ed = ws.editor
+        self._ctx()
+        page = self.page
+        if ed is None or page.popover_shown() or not _in(x, y, self._code_rect()):
+            return Layer.context(self, x, y)
+        row, col = self._cell(x, y, ed)
+        if row >= len(ed.lines):
+            return Layer.context(self, x, y)
+        b = self._buf()
+        b.adopt(ed, self._journal, self._lang())
+        b.take_word(row + 1, col + 1)
+        if ws.pointer is not None and ws.pointer.down:
+            self._host.press_end()
+        ro = ed.read_only
+        ws.input_policy.text_menu(self.run, lambda n: n in page.actions and (n == "copy" or not ro))
+        ws.mark_dirty()
+        return True
+
     def handle_pointer(self, px, py, click):
         """The pointer over the tab: See why's popover goes at any tap; the
         bar takes its slice; an open popover is modal, and the page's other
