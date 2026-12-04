@@ -4271,17 +4271,45 @@
     }
   }
 
-  function drawBlueprintMachinePanel(fb, vpW, vpH, px, topY, ox, oy) {
-    // The plan's first panel: the game machine in white line, its crown band holding the five gems
-    // R-B-Y-G-K as coloured dots (the plan needs all five), and its screen.
-    const X = px - ox, T = topY - oy;
-    fbRectFill(fb, vpW, vpH, X, T + 1, 20, 8, 42);
-    fbRect(fb, vpW, vpH, X + 1, T + 1, 18, 8, 7);
-    fbRectFill(fb, vpW, vpH, X + 2, T + 2, 16, 2, 1);
-    const dots = [8, 12, 10, 11, 6];
-    for (let g = 0; g < 5; g++) fbRectFill(fb, vpW, vpH, X + 3 + g * 3, T + 2, 2, 2, dots[g]);
-    fbLine(fb, vpW, vpH, X + 2, T + 4, X + 17, T + 4, 7);
-    fbRectFill(fb, vpW, vpH, X + 5, T + 5, 10, 3, 27);
+  function drawBlueprintMachinePanel(fb, vpW, vpH, px, botY, ox, oy) {
+    // The plan's panel, a taller sheet at the start of the strip (34x30, bottom on the strip's near edge):
+    // the Game Machine in white line, its crown arch holding the five gems R-B-Y-G-K as coloured diamonds
+    // (the plan needs all five), its screen and deck with the A button. It reads at 1x in both framings.
+    const W = 34, H = 30;
+    const X = px - ox, T = botY - H + 1 - oy;
+    fbRect(fb, vpW, vpH, X - 1, T - 1, W + 2, H + 2, 0);
+    fbRectFill(fb, vpW, vpH, X, T, W, H, 42);
+    for (let gx = 4; gx < W; gx += 5) fbRectFill(fb, vpW, vpH, X + gx, T + 1, 1, H - 2, 59);
+    for (let gy = 4; gy < H; gy += 5) fbRectFill(fb, vpW, vpH, X + 1, T + gy, W - 2, 1, 59);
+    fbRect(fb, vpW, vpH, X, T, W, H, 12);
+    fbRectFill(fb, vpW, vpH, X, T, W, 1, 7);
+    // Machine: crown arch (rows 3..11), body (11..25), screen, deck line, A button
+    const cx = X + 17;
+    for (let x = X + 2; x <= X + 31; x++) {
+      const nx = (x - cx) / 15.0;
+      const ay = Math.round(T + 11 - Math.sqrt(Math.max(0, 1 - nx * nx)) * 8);
+      fbRectFill(fb, vpW, vpH, x, ay, 1, 1, 7);
+      fbRectFill(fb, vpW, vpH, x, ay + 1, 1, T + 11 - ay - 1, 1);
+    }
+    fbRect(fb, vpW, vpH, X + 2, T + 11, 30, 15, 7);
+    fbRect(fb, vpW, vpH, X + 7, T + 13, 20, 7, 27);
+    fbLine(fb, vpW, vpH, X + 3, T + 22, X + 30, T + 22, 7);
+    fbRectFill(fb, vpW, vpH, X + 23, T + 23, 3, 2, 8);
+    // Five 7x7 diamonds sitting in the arch, filled with each gem's own colour (outline 0; Grim's in silver)
+    for (let g = 0; g < 5; g++) {
+      const gs = CANON_GEMS[g];
+      const gx = X + 5 + g * 6;
+      const nx = (gx - cx) / 15.0;
+      const gy = Math.min(T + 9, Math.round(T + 15 - Math.sqrt(Math.max(0, 1 - nx * nx)) * 8));
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const md = Math.abs(dx) + Math.abs(dy);
+          if (md > 3) continue;
+          const col = md === 3 ? (gs.silverBezel ? 49 : 0) : ((dx === -1 && dy === -1) ? gs.hi : gs.fill);
+          fbRectFill(fb, vpW, vpH, gx + dx, gy + dy, 1, 1, col);
+        }
+      }
+    }
   }
 
   function renderShot13(fb, vpW, vpH, framing) {
@@ -4311,18 +4339,6 @@
       blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(132 + Math.sin(t * 3) * 3) - ox, Math.round(42 - su * 14) - oy);
     }
 
-    // Moy sits dazed-sad on the grass in front of the bench, exactly where Shots 06/07 left it (154, 188).
-    if (moyS) {
-      let mSlot = 11;
-      if (lt >= 0.75 && lt < 1.40) mSlot = 15;
-      else if (lt >= 1.40 && lt < 2.55) mSlot = 16;
-      else if (lt >= 2.55) mSlot = 15;
-      if ((lt >= 0.42 && lt < 0.52) || (lt >= 2.05 && lt < 2.14)) mSlot = 2;
-      // One small surprised lift as the roll whizzes past Moy's feet
-      const lift = (lt >= 1.50 && lt < 1.62) ? 1 : 0;
-      blitLitSprite(fb, vpW, vpH, moyS, moyL, mSlot * 24, 0, 24, 24, 154 - 12 - ox, 188 - 22 - lift - oy, rampsFocus, lit);
-    }
-
     // Blueprint: Cog rolls it in ahead of its feet, nudges it at 1.42 s and it unrolls right past Moy's feet
     // and on off screen (the endless blueprint); its first panel is the machine with five coloured dots.
     const groundY = 199;
@@ -4343,9 +4359,21 @@
         const u = Math.min(1, (lt - nudgeT) / 0.50);
         const lead = Math.round(startX + 4 + (WORLD_W + 40 - startX) * (u * (2 - u) * 0.35 + u * 0.65));
         drawBlueprintSheet(fb, vpW, vpH, startX, lead, paperTop, groundY - 1, ox, oy);
-        if (lead > startX + 28) drawBlueprintMachinePanel(fb, vpW, vpH, startX + 4, paperTop, ox, oy);
+        if (lead > startX + 36) drawBlueprintMachinePanel(fb, vpW, vpH, startX - 3, groundY - 1, ox, oy);
         if (u < 1) drawBlueprintRoll(fb, vpW, vpH, lead - ox, groundY - oy, 5, (lead / (2 * Math.PI * 5)) % 1);
       }
+    }
+
+    // Moy sits dazed-sad on the grass in front of the bench, exactly where Shots 06/07 left it (154, 188).
+    if (moyS) {
+      let mSlot = 11;
+      if (lt >= 0.75 && lt < 1.40) mSlot = 15;
+      else if (lt >= 1.40 && lt < 2.55) mSlot = 16;
+      else if (lt >= 2.55) mSlot = 15;
+      if ((lt >= 0.42 && lt < 0.52) || (lt >= 2.05 && lt < 2.14)) mSlot = 2;
+      // One small surprised lift as the roll whizzes past Moy's feet
+      const lift = (lt >= 1.50 && lt < 1.62) ? 1 : 0;
+      blitLitSprite(fb, vpW, vpH, moyS, moyL, mSlot * 24, 0, 24, 24, 154 - 12 - ox, 188 - 22 - lift - oy, rampsFocus, lit);
     }
 
     // Cog (terrace scale, wrench in its back notch) walks in from the left after Moy's alone beat.

@@ -426,8 +426,9 @@ floating in empty space. Every zone needs:
   Cog's blueprint flick (frame 5) holds the wrench out like a hand: Cog
   **nudges the rolled blueprint with a foot** (or bumps it with its front) and
   it unrolls. The blueprint is a flat cyan UI strip; draw it as paper: a rolled
-  end, a curl at the leading edge, grid lines, the final panel's machine drawing
-  with five coloured dots. Moy's sitting pose must match Shot 07's.
+  end, a curl at the leading edge, grid lines, and a panel beside Cog large
+  enough to read at 1x (the strip is taller there): the machine's outline with
+  five coloured gem diamonds in its crown. Moy's sitting pose must match Shot 07's.
 - **Continuity:** in from Moy's 06/07 pose. Out: Cog looks up at the crown,
   freezes.
 
