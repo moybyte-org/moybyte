@@ -24,8 +24,9 @@ THE SUBSET, and why each bound is where it is:
     ~30 bytes and lands in version 2 (32 at L). A crash report wants all the
     room there is, and the bound is the smallest panel: MAX_VERSION is the
     largest symbol a 320x240 console's stop card shows at 3 pixels a module
-    with its quiet zone (`crash_qr.MODULE_PX`; tests/test_crash_qr.py measures
-    it on the card): version 9, 53 modules, 183 pixels with the quiet zone.
+    with its quiet zone, the card's foot under it and nothing scrolled
+    (`crash_qr.MODULE_PX`; tests/test_crash_qr.py measures it on the card):
+    version 8, 49 modules, 171 pixels with the quiet zone.
     From version 6 an EC level's codewords split into BLOCKS, each with its
     own check codewords, interleaved codeword by codeword (`_interleave`);
     from version 7 the symbol carries more alignment patterns and its version
@@ -60,8 +61,7 @@ the spec asks for is a drawing decision, not an encoding one.
 # the header (a 4-bit mode indicator and an 8-bit count) and the 4-bit
 # terminator land together on a byte boundary.
 _BLOCKS = ((7, 1, 19, 0), (10, 1, 34, 0), (15, 1, 55, 0), (20, 1, 80, 0),
-           (26, 1, 108, 0), (18, 2, 68, 0), (20, 2, 78, 0), (24, 2, 97, 0),
-           (30, 2, 116, 0))
+           (26, 1, 108, 0), (18, 2, 68, 0), (20, 2, 78, 0), (24, 2, 97, 0))
 
 MAX_VERSION = len(_BLOCKS)
 MASK = 0                       # the one mask pattern, see the module docstring
