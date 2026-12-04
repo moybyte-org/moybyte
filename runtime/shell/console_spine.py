@@ -193,7 +193,7 @@ class Spine:
         # registry entry, not a line here.
         for key, _label, default, setter, _gate, _dev in SETTINGS_TOGGLES:
             getattr(ws.toggles, setter)(ws.system.get(key, default), persist=False)
-        # The kids desk's preset; its scales are their own rows, read above.
+        # The kids desk's preset.
         ws.kids_desk = bool(ws.system.get("kids_desk"))
         # The bar's clock reads the stored time zone (UTC with none).
         ws.toggles.set_time_zone(ws.system.get("tz"), persist=False)

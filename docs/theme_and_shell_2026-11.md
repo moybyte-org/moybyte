@@ -2487,12 +2487,10 @@ ends in a Kids desk row that turns it on. It is every board's.
   Junior (`Home.new_make`, `moy_carts.new_junior`): the blocks' empty program
   and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
   Moy guiding the kid to the game they want to make is #90's.
-- **The larger scale** is the largest Text size the glass offers that keeps
-  its metric class (`Appearance.kids_scale`), so a desk stays a desk and keeps
-  Junior: the Guition P4 takes Large; the 1024x600 desks and the 320x240
-  boards offer none that does, and keep theirs. Chrome size is not taken: on
-  the desk it grows the bar and shrinks the home's cards. The row holds the
-  Text size it replaced, and Grown-up desk puts it back.
+- **No larger text** (owner, 2026-12-04): the preset scales nothing. A
+  larger Text size switches the 1024x600 desks to the handheld layout (no
+  windows, no Junior), and Chrome size 2 grows the desk's bar and shrinks the
+  home's cards, so neither is a preset's to take.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
   destructive settings eg appearance"): one Settings, filtered by the preset
   (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI

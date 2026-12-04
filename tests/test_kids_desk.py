@@ -3,9 +3,8 @@
 Offered at the end of the setup (runtime/system/setup_ui.py's `kids` step)
 and turned off by Settings' plain Grown-up desk row: Paint, Music and My Art
 on the home and the desk, Make where Editor Junior is (owner, 2026-12-01: a
-player-style board's kids desk plays, the browser makes), the larger Text
-size that keeps the desk, a new make an empty game in Junior, and
-Settings' harmless rows alone (owner, 2026-12-04). Every test
+player-style board's kids desk plays, the browser makes), a new make an
+empty game in Junior, and Settings' harmless rows alone (owner, 2026-12-04). Every test
 drives the console's own verbs on the P4's desk and the T-Deck's 320x240."""
 
 import pytest
@@ -114,19 +113,17 @@ def test_the_tdeck_kids_desk_offers_no_make(tmp_path):
     assert all(c.get("path") for c in mine), "an empty Mine holds no + New"
 
 
-def test_the_kids_desk_takes_the_larger_text_size_that_keeps_the_class(tmp_path):
-    """The Guition P4's 800x1280 lays out as a handheld either way, so it
-    takes Large; the Waveshare's 1024x600 would lose the desk (and Junior)
-    at Large, so it keeps Normal. Grown-up desk puts back what it replaced."""
-    ws, _drv = _ws(tmp_path, "guition_p4")
-    assert ws.look.font_scales() == (1, 2)
+@pytest.mark.parametrize("board", ["guition_p4", "p4"])
+def test_the_kids_desk_scales_nothing(tmp_path, board):
+    """Owner, 2026-12-04: no larger text size on the kids desk; its row is
+    the preset alone."""
+    ws, _drv = _ws(tmp_path, board)
+    fs, cs, cls = ws.look.font_scale, ws.look.chrome_scale, ws.metric_class
     ws.toggles.set_kids_desk(True)
-    assert ws.look.font_scale == 2 and ws.system.get("font_scale") == 2
+    assert ws.system.get("kids_desk") is True
+    assert (ws.look.font_scale, ws.look.chrome_scale, ws.metric_class) == (fs, cs, cls)
     ws.toggles.set_kids_desk(False)
-    assert ws.look.font_scale == 1 and ws.system.get("font_scale") == 1
-    ws2, _drv2 = _ws(tmp_path / "p4", "p4")
-    ws2.toggles.set_kids_desk(True)
-    assert ws2.look.font_scale == 1 and ws2.metric_class == "desk"
+    assert ws.system.get("kids_desk") is None and ws.look.font_scale == fs
 
 
 def test_the_kids_desk_is_kept_across_a_boot(tmp_path):
