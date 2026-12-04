@@ -523,7 +523,10 @@ column split its cells' sum), each cell a column.
 (as a split's cell, the cell is the card), and `look="rules"` parts its rows
 with a rule as a captioned group's are (a `row` among them one of its rows);
 `gap=` sets its children that far apart wherever it stands: among a page's
-rows, captioned or not, on its card, in a split's cell and down a row's column. `ui.split(..., rule=True)`
+rows, captioned or not, on its card, in a split's cell and down a row's column.
+An open group (captioned, a card or ruled) keeps the group gap (style.json's
+group `gap`, at the scale) under it, and a card under the page's rows keeps
+it above as well. `ui.split(..., rule=True)`
 draws a rule between its cells; a row split's fixed sizes that its width
 cannot hold share it by their sizes, and a cell that is a row, a group or a
 seg widens to what it needs, its neighbours giving up at most half theirs

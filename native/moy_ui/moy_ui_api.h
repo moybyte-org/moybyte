@@ -722,6 +722,7 @@ typedef struct {
     // rows stacked on it, its last row's box and that row's marks, and the
     // marks of the row before it.
     int16_t grp_top;
+    int16_t grp_end;                // where the last group's gap under it ended
     uint16_t grp_flags;
     uint8_t grp_open, grp_n, grp_any, grp_first;
     uint8_t grp_card;               // the open group is a desk's card (ui.group's `card`)

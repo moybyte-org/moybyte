@@ -1,5 +1,6 @@
 """Two buttons in a group with gap=, one page for each kind of group: an
-uncaptioned one, a captioned one, one on a card, and one in a split's cell."""
+uncaptioned one, a captioned one, one on a card, and one in a split's cell;
+and a card under a row, under another card, and two free rows."""
 import uitree as ui
 
 s = ui.state(gap=0)
@@ -51,3 +52,24 @@ def cell():
         with ui.split("row", sizes=("1*",)):
             with ui.group("", gap="{gap}"):
                 _two()
+
+
+def under_rows():
+    with ui.page(""):
+        ui.button("b")
+        with ui.group("", look="card"):
+            ui.button("a")
+
+
+def under_group():
+    with ui.page(""):
+        with ui.group("", look="card"):
+            ui.button("b")
+        with ui.group("", look="card"):
+            ui.button("a")
+
+
+def free():
+    with ui.page(""):
+        ui.button("b")
+        ui.button("a")
