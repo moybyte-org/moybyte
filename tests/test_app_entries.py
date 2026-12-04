@@ -493,6 +493,17 @@ def test_a_copy_keeps_its_service_and_what_its_program_asks_for(tmp_path):
     assert run["id"] == dup["id"] != APP and run["src"] == LUA_SVC
 
 
+def test_a_copy_of_a_junior_starter_opens_in_junior_with_its_challenges(tmp_path):
+    """The Editor a cart opens in and Junior's hero and challenges live in
+    its manifest alone: a copy keeps them, so the kid's copy of Moy's Jump
+    (the setup's first make) opens in Junior with its hints."""
+    from runtime import moy_carts
+    src = os.path.join(ROOT, "system_carts", "moybyte.moys_jump.moy")
+    dup = moy_carts.duplicate(moy_carts.load(src), str(tmp_path))
+    assert moy_carts.editor_of(dup["path"]) == "junior"
+    assert moy_carts.junior_of(dup["path"]) == moy_carts.junior_of(src) != {}
+
+
 # -- a WASI service entry --------------------------------------------------------
 
 @pytest.fixture(scope="module")
