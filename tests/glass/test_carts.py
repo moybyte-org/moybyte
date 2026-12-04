@@ -14,7 +14,7 @@ import pytest
 import glass
 from glass import needs
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
-                      _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched,
+                      _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
 
 
@@ -119,9 +119,10 @@ def cart_runs_and_exits(board, spec, title=None, door="quit", clear=0):
     # SERVICE and REFUSED from before the launch: a cart's load -- a compiled
     # cart's _init reading its own files -- is in them too.
     before = board.state(keys=("upcall_totals",))["upcall_totals"][3:]
+    fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    launched(board, title, 2.5 if clear else 2.0)
+    launched(board, title, fronts, 2.5 if clear else 2.0)
     st = board.state()
     assert st.get("cart"), "the cart never started: %r" % st
     if title is not None:
@@ -176,9 +177,10 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
     run is left by the shell."""
     import time
     _clear_to_console(board, clear)
+    fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    launched(board, title)
+    launched(board, title, fronts)
     ended = False
     try:
         st = board.state()

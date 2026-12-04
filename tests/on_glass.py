@@ -219,16 +219,24 @@ def cart_up(board, title=None, frames=30, most=2.5):
 GONE_KEYS = ("screen", "frames", "cart", "front", "stack", "desk", "order")
 
 
-def launched(board, title, most=2.0):
-    """The wait after a launch whose next read decides whether the run took
-    the kernel's front: on a board whose compositor gives no front
-    (`ws.front_bind` None) the run's own frames (`cart_up`); where one may
-    take it, the whole `most` seconds, as a front comes once the glass
-    around the game is still, frames after the launch."""
+def can_front(board):
+    """Whether this board's compositor gives the kernel a front
+    (`ws.front_bind`), asked once a session. Asked BEFORE a launch: a `py`
+    in a run's first frames is a console frame of the run, and the front
+    takes it a frame late."""
     fronts = getattr(board, "_fronts", None)
     if fronts is None:
         fronts = board._fronts = bool(board.pyval(
             "getattr(ws, 'front_bind', None) is not None", strict=True))
+    return fronts
+
+
+def launched(board, title, fronts, most=2.0):
+    """The wait after a launch whose next read decides whether the run took
+    the kernel's front: on a board whose compositor gives no front
+    (`fronts`, can_front's) the run's own frames (`cart_up`); where one may
+    take it, the whole `most` seconds, as a front comes once the glass
+    around the game is still, frames after the launch."""
     if fronts:
         board.drain(most)
     else:
@@ -730,9 +738,10 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
         return [t[1]] + t[3:]
     before = crossings()
     launch = [0]
+    fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    launched(board, title)
+    launched(board, title, fronts)
     try:
         st = board.state()
         assert st.get("cart") == title, st.get("cart")
