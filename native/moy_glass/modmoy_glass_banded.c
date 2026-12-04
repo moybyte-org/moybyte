@@ -208,10 +208,18 @@ static MP_DEFINE_CONST_FUN_OBJ_1(banded_bounce_stats_obj, banded_bounce_stats);
 
 // -- the game fold, where the panel module has it (moy_fold.h) ------------------
 
+// Disarms that found an arm since boot: each is an overlay painting the
+// buffer a fold had taken (keep_fold's answer).
+static mp_uint_t banded_disarms;
+
 static mp_obj_t banded_disarm(mp_obj_t self_in) {
     glass_banded_obj_t *c = MP_OBJ_TO_PTR(self_in);
-    return mp_call_function_1(mp_load_attr(c->panel, MP_QSTR_disarm_fold),
-                              MP_OBJ_NEW_SMALL_INT(c->b.back));
+    mp_obj_t had = mp_call_function_1(mp_load_attr(c->panel, MP_QSTR_disarm_fold),
+                                      MP_OBJ_NEW_SMALL_INT(c->b.back));
+    if (mp_obj_is_true(had)) {
+        banded_disarms++;
+    }
+    return had;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(banded_disarm_obj, banded_disarm);
 
@@ -226,6 +234,24 @@ static mp_obj_t banded_fold_release(mp_obj_t self_in) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(banded_fold_release_obj, banded_fold_release);
+
+// keep_fold(changed) -> the disarms since boot, or -1: the frame this one
+// folds keeps the glass around the game from the buffer it draws into
+// (moy_fold_keep), the console having laid the bands there (the touch pad
+// standing in them); `changed`, they changed since the panel last showed
+// them. -1 with no live arm. A disarm since the caller's last answer is an
+// overlay that painted a buffer the caller laid.
+static mp_obj_t banded_keep_fold(mp_obj_t self_in, mp_obj_t changed) {
+    glass_banded_obj_t *c = MP_OBJ_TO_PTR(self_in);
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(c->fbs[c->b.back], &b, MP_BUFFER_READ);
+    if (b.len < (size_t)c->w * (size_t)c->h * 2u
+            || !moy_fold_keep((const uint16_t *)b.buf, (int)c->w, mp_obj_is_true(changed))) {
+        return MP_OBJ_NEW_SMALL_INT(-1);
+    }
+    return MP_OBJ_NEW_SMALL_INT(banded_disarms & 0x3fffffffu);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(banded_keep_fold_obj, banded_keep_fold);
 #endif
 
 // A fold verb forwards to the panel's: (the compositor's name, the panel's).
@@ -295,6 +321,13 @@ static void banded_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             mp_load_method_maybe(c->panel, MP_QSTR_arm_fold_snap, probe);
             if (probe[0] != MP_OBJ_NULL) {
                 dest[0] = MP_OBJ_FROM_PTR(&banded_fold_release_obj);
+                dest[1] = self_in;
+            }
+            return;
+        case MP_QSTR_keep_fold:
+            mp_load_method_maybe(c->panel, MP_QSTR_arm_fold_snap, probe);
+            if (probe[0] != MP_OBJ_NULL) {
+                dest[0] = MP_OBJ_FROM_PTR(&banded_keep_fold_obj);
                 dest[1] = self_in;
             }
             return;

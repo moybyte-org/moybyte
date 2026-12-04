@@ -1481,7 +1481,8 @@ class DeviceCanvas:
         frame because the root ping-pongs two physical buffers (the
         letterbox_inplace lesson: paint into the buffer being drawn into).
         `defer` is accepted for signature parity with the P4; there is no async
-        engine here, so it is ignored."""
+        engine here, so it is ignored. True when the fold took the frame
+        (`keep_glass`)."""
         if gc is not self._bg_gc:
             self._bg_gc = gc
             self._bg_fb = getattr(gc, "flush_batch", None)
@@ -1545,7 +1546,7 @@ class DeviceCanvas:
                 if snap(src_buf, sy * gw * 2, scr.framebuffer(), vw, vh, sx, gw,
                         ox, oy, scale):
                     self._snap_live = True
-                return
+                return True
             except ValueError:
                 pass
         if sx or sy or vw != gw or vh != gh:
@@ -1640,6 +1641,18 @@ class DeviceCanvas:
         self._snap_live = True
         cf.presented(scr, kept)
         return True
+
+    def keep_glass(self, changed):
+        """The frame blit_game (True) or present_frame just folded keeps the
+        glass around the game from the buffer this canvas draws into, where
+        the caller laid the bands (moy_fold.h's KEPT GLASS, the compositor's
+        keep_fold); `changed`, they changed since the panel last showed them.
+        The compositor's disarms since boot (an overlay painted a buffer the
+        fold had taken), or -1: no fold to keep, or a compositor that cannot."""
+        try:
+            return self._comp.keep_fold(changed)
+        except AttributeError:
+            return -1
 
     def fill_rects(self, arr, n=-1, ox=0, oy=0, c=-1):
         # #163 span-batch: n packed int16 quads (x, y, w, h, ci) in ONE call.
