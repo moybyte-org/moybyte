@@ -290,8 +290,8 @@ def _idle(ws, drv, n):
 
 
 def test_a_passwords_typed_character_shows_a_second_then_its_dot(tmp_path):
-    """The character typed last into a secret field draws plain for about a
-    second of the loop's clock (MOY_UI_PEEK_MS), as a phone's keyboard shows
+    """The character the on-screen keyboard typed last into a secret field
+    draws plain for about a second of the loop's clock (MOY_UI_PEEK_MS), as a phone's keyboard shows
     it, the frames coming on their own until its `*` is back; a Delete puts
     it back at once (a paste: tests/test_app_field_typing.py)."""
     ws = build_ws(tmp_path)

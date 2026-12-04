@@ -86,6 +86,8 @@ int moy_ui_run_typed(int32_t out[2]);
 // focused stop scrolled into view by its next frame (moy_ui_api_reveal,
 // moy_ui_api_show_focus).
 void moy_ui_run_reveal(int on);
+// The on-screen keyboard's key over the run's context (moy_ui_api_glass_key).
+void moy_ui_run_glass_key(int key);
 void moy_ui_run_show_focus(void);
 // The host's back over the run's frame drawn last (moy_ui_api_back): 1 where
 // the app takes it, 0 where the host leaves the app; `take` 0 only asks.

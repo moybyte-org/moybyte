@@ -277,6 +277,12 @@ void moy_ui_run_reveal(int on) {
     }
 }
 
+void moy_ui_run_glass_key(int key) {
+    if (s_ctx != NULL) {
+        moy_ui_api_glass_key(s_ctx, key);
+    }
+}
+
 void moy_ui_run_show_focus(void) {
     if (s_ctx != NULL) {
         moy_ui_api_show_focus(s_ctx);

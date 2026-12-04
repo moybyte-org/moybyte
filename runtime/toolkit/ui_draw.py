@@ -2081,6 +2081,16 @@ def app_reveal(ctx, on):
         _C.api_reveal(ctx, bool(on))
 
 
+def app_glass_key(ctx, key):
+    """Key `key` the on-screen keyboard typed into `ctx`'s page, which its
+    input brings next: a secret field draws it plain a while, as a phone's
+    keyboard shows it. A keyboard's key or a paste never shows."""
+    if ctx is RUN_CTX:
+        _C.api_run_glass_key(int(key))
+    else:
+        _C.api_glass_key(ctx, int(key))
+
+
 def app_show_focus(ctx):
     """`ctx`'s focused stop scrolled into view by its next frame, at once:
     the page under it moved (the on-screen keyboard docked)."""

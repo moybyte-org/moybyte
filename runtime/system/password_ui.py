@@ -4,7 +4,7 @@ first-run sequence that asks for one.
 
 It says whether a password is set and what it is for, takes a new one
 typed twice into secret fields (each character drawn as a `*` but the
-one typed last, plain for a second; the on-screen keyboard's Show draws it
+one the on-screen keyboard typed last, plain for a second; the on-screen keyboard's Show draws it
 plain while held), and saves it where
 the two agree and it is long enough; Remove asks first, then takes it away.
 Where nothing in use can type, it says so in place of the fields.
