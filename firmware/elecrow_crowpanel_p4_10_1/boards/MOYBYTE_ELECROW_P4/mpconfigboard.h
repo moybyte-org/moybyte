@@ -201,9 +201,10 @@
 // the whole heap, again for as long as one drops, which was most of every
 // collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
 // block and its area).
-// The Waveshare's depth, over the same 1024x600 desk, unmeasured on this
-// board's own glass.
-#define MICROPY_ALLOC_GC_STACK_SIZE         (2048)
+// Unmeasured on this board's own glass: the depth every measured console
+// affords, which holds the deepest mark of the Waveshare's 1024x600 desk and
+// grown heap.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (1024)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM
