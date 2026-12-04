@@ -918,11 +918,13 @@ def draw_terrace_moy_expr(slot: int) -> ba.PixelBuf:
       12 = look straight UP (Shot 15 longer look up at empty crown)
       13 = no-arms body shrug (Shot 15: squashed +2px down, brows up, eyes sideways, wavy flat mouth)
       14 = resolute determined nod (Shot 15: focused brows, confident smile)
+      15 = sad sitting, glancing LEFT (Shot 13: Moy hears Cog arrive, lifts sad eyes toward the left)
+      16 = sitting, eyes down-right (Shot 13: the blueprint unrolls past Moy's feet, small curious 'o')
     """
     s = ba.PixelBuf(24, 24, fill=ba.TRANSP, with_light=True)
     # Body bounds: interior 18x16 (x=3..20, y=3..18), top-right notch x>=16, y<=7
     squash = 1 if slot in (8, 9) else (2 if slot == 13 else 0)
-    sit = slot in (10, 11)
+    sit = slot in (10, 11, 15, 16)
     bx0, bx1 = 3, 20
     by0 = 3 + squash + (2 if sit else 0)
     by1 = 18 + (2 if sit else 0)
@@ -1080,6 +1082,20 @@ def draw_terrace_moy_expr(slot: int) -> ba.PixelBuf:
         s.set(bx0 + 5, my + 2, 0, 2)
         s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
         s.set(bx0 + 9, my + 2, 0, 2)
+    elif slot == 15:
+        # Sad sitting, eyes lifted toward the left (worried brows kept)
+        s.line(ex_l, ey, ex_l + 2, ey - 1, 0, 2)
+        s.line(ex_r, ey - 1, ex_r + 2, ey, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 3, 3, 7, 2)
+            s.rect(ex, ey + 1, 2, 2, 0, 2)
+        s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
+    elif slot == 16:
+        # Sitting, eyes down-right on the paper rolling past, small 'o'
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+        s.rect(bx0 + 7, my, 2, 2, 0, 2)
     elif slot == 12:
         # Looking straight UP at the empty crown
         for ex in (ex_l, ex_r):
@@ -1120,7 +1136,7 @@ def draw_terrace_moy_expr(slot: int) -> ba.PixelBuf:
 
 
 def make_terrace_moy_expr_sheet() -> ba.PixelBuf:
-    num = 15
+    num = 17
     sheet = ba.PixelBuf(24 * num, 24, fill=ba.TRANSP, with_light=True)
     for fi in range(num):
         fr = draw_terrace_moy_expr(fi)
@@ -3481,186 +3497,239 @@ def make_s12_grim_bot_sheet() -> ba.PixelBuf:
 
 
 # =============================================================================
-# SHOT 13: MOY ALONE, COG MARCH, ENDLESS 5-GEM BLUEPRINT & CROWN FREEZE
-# (36.00..39.00 s, 3.00 s) — REUSES BG-TERRACE-MED + s06 landed cloth!
+# SHOT 13: MOY ALONE, COG MARCH, ROLLED PAPER BLUEPRINT & CROWN FREEZE
+# (36.00..39.00 s, 3.00 s) — REUSES BG-TERRACE-MED + terrace_moy_expr (ZERO cloth!)
 # =============================================================================
 
-def draw_s13_cog_med(slot: int) -> ba.PixelBuf:
-    """Draw one 48x44 canonical medium-scale Cog matching docs/design/moy_island_characters/cog.png!
-    MOY64 palette: 9 (warm amber-orange body), 4 (rust-brown bottom band & boots), 15 (peach highlight),
-    6 (silver wrench & goggle rims), 27 (bright cyan goggle lenses), 7 (white glints), 0 (2px black outline).
-    Feet sit at y=40 (cx=24). Reused in Shot 13 AND Shot 15!
-    Slots:
-      0 = brisk L->R stride right (wrench tucked in top-right notch, cheerful smile, gleaming cyan goggles)
-      1 = standing facing right flicking open blueprint (confident proud plan smile)
-      2 = turning left-up toward empty crown (facing left, glancing up-left)
-      3 = RIGID FREEZE staring wide-eyed straight up-left at the 5 empty crown sockets!
-      4 = slumped defeated walk LEFT (reused in Shot 15: drooped posture, low wrench, tired eyes!)
+def draw_s13_cog(slot: int) -> ba.PixelBuf:
+    """Draw one 32x32 canonical terrace-scale Cog matching docs/design/moy_island_characters/pixel_sprites.png!
+    Same body grid (18x16, anchor cx=16, feet_y=30) as Moy (terrace_moy_expr.png) & Zip so:
+      - Shots 13 & 15 render Cog at 1x right beside terrace Moy, AND
+      - Shot 14 renders this EXACT SAME sprite scaled integer 3x (96x96) under the crown band!
+    MOY64 palette: 9 (warm orange body), 15 (peach highlight), 4 (rust lower band & boots),
+    6/48/7/50 (silver open-end wrench & goggle rims), 27 (bright cyan goggle lenses), 0 (1px black outline).
+    ZERO arms, ZERO hands, ZERO palms-up! Open-end silver wrench mounts ONLY in Cog's top-right back notch.
+    Slots (10 x 32x32 = 320x32):
+      0 = brisk stride RIGHT (Shot 13 walk-in; wrench in back notch)
+      1 = foot-nudge / front bump RIGHT (Shot 13 nudges rolled blueprint with front foot; wrench stays on back!)
+      2 = glance UP-RIGHT (Shot 13 noticing the empty crown; wrench in back notch)
+      3 = RIGID FREEZE staring wide-eyed UP-RIGHT at the empty crown (Shot 13 out, Shot 14 in)
+      4 = Shot 14 (3x) looking UP-RIGHT tracking hollow sockets (wrench upright in back notch)
+      5 = Shot 14 (3x) HOP-TILT CLINK! Body leans forward-right mid-hop so back-mounted wrench U-jaw clinks socket!
+      6 = Shot 14 (3x) glancing DOWN-RIGHT as wrench slides off back (NO wrench!)
+      7 = Shot 14 (3x) NO-ARMS BODY SHRUG! Squashed down, brows up, eyes sideways, flat mouth (NO wrench, ZERO hands!)
+      8 = Shot 15 slumped defeated walk LEFT WITHOUT wrench (dropped in Shot 14!)
+      9 = Shot 13 proud plan (happy ^ ^ eyes, wide smile; wrench in back notch)
     """
-    s = ba.PixelBuf(48, 44, fill=ba.TRANSP, with_light=True)
-    face_left = slot in (2, 3, 4)
-    slump = 2 if slot == 4 else 0
-    x0, x1 = 11, 35
-    y0, y1 = 14 + slump, 36
-    notch_w = 7
-    notch_y = y0 + 7
+    s = ba.PixelBuf(32, 32, fill=ba.TRANSP, with_light=True)
+    face_left = slot == 8
+    has_wrench = slot in (0, 1, 2, 3, 4, 5, 9)
+    shrug = (slot == 7)
+    slump = 1 if slot == 8 else (2 if shrug else 0)
+    clink_tilt = (slot == 5)
+    nudge = (slot == 1)
 
-    # Giant silver open-end wrench tucked cleanly in canonical notch (or hanging low on slumped exit slot 4!)
-    if slot == 4:
-        # Drooping silver wrench held low on Cog's left side
-        s.rect(4, 29, 10, 4, 6, 2)
-        s.rect(2, 27, 5, 8, 6, 3)
-        s.rect(2, 29, 3, 4, 54, 1)
-    else:
-        wx = (x0 + 1) if face_left else (x1 - 5)
-        wy = y0 - 2
-        # Angled silver wrench shaft & U-jaw emerging from Cog's notch!
-        s.rect(wx, wy + 2, 5, 11, 6, 2)
-        s.ellipse(wx + 2, wy, 4.5, 4.2, 6, 3)
-        s.ellipse(wx + 2, wy - 2, 2.2, 2.5, ba.TRANSP, 2)  # crisp U-jaw cutout!
-        s.set(wx + 1, wy + 2, 7, 3)
+    bx0 = 7 + (1 if nudge else 0) - (1 if shrug else 0)
+    bx1 = 24 + (1 if nudge else 0) + (1 if shrug else 0)
+    by0 = 11 + slump - (1 if clink_tilt else 0)
+    by1 = 26 - (1 if clink_tilt else 0)
+    notch_w = 5
+    notch_h = 5
 
-    # Stubby rust-brown boots at y=37..40 (animated stride offset on slot 0 & 4!)
+    # 1) Back-mounted silver open-end wrench tucked cleanly in Cog's back top notch (part-back-prop)!
+    if has_wrench:
+        if clink_tilt:
+            # Body tips right-up mid-hop so back-mounted wrench swings forward-upward to clink the socket!
+            for k in range(10):
+                wx = 20 + int(k * 0.75)
+                wy = 12 - k
+                s.set(wx, wy, 6, 3)
+                s.set(wx + 1, wy, 7 if k > 3 else 6, 3)
+                s.set(wx + 2, wy, 50, 2)
+            # Crisp open-end U-jaw head angled up-right around (28, 2)
+            s.rect(25, 1, 6, 5, 6, 3)
+            s.line(25, 1, 30, 1, 7, 3)
+            s.line(30, 1, 30, 5, 50, 2)
+            # Clear U-jaw cutout opening up-right
+            s.rect(27, 0, 3, 3, ba.TRANSP, 2)
+            s.set(28, 1, ba.TRANSP, 2)
+            s.set(27, 2, ba.TRANSP, 2)
+            s.set(26, 2, 7, 3)
+        else:
+            # Upright open-end silver wrench mounted in Cog's back top notch (matching pixel_sprites.png!)
+            wx = (bx0 + 1) if face_left else (bx1 - 3)
+            # Shaft tucking down into the notch
+            for wy in range(6, by0 + 5):
+                s.set(wx, wy, 7, 3)
+                s.set(wx + 1, wy, 6, 3)
+                s.set(wx + 2, wy, 50, 2)
+            # Open-end U-jaw head at top (y=2..6)
+            s.rect(wx - 2, 2, 7, 5, 6, 3)
+            s.line(wx - 2, 2, wx - 2, 6, 7, 3)
+            s.line(wx + 4, 2, wx + 4, 6, 50, 2)
+            # Crisp open U-notch cutout at very top center
+            s.rect(wx, 1, 3, 3, ba.TRANSP, 2)
+            s.set(wx - 1, 2, 7, 3)
+
+    # 2) Sturdy rust-brown boots (4) at bottom (y=27..29 -> outline reaches y=30!)
     if slot == 0:
-        s.rect(13, 36, 7, 5, 4, 2)
-        s.rect(27, 35, 7, 5, 4, 2)
-    elif slot == 4:
-        s.rect(13, 36, 7, 4, 4, 2)
-        s.rect(25, 36, 7, 4, 4, 2)
+        feet = [(bx0 + 2, 27, 4, 3), (bx1 - 4, 26, 4, 3)]  # striding right
+    elif slot == 1:
+        feet = [(bx0 + 2, 27, 4, 3), (bx1 - 2, 27, 5, 3)]  # front right foot extended nudging blueprint!
+    elif slot == 5:
+        feet = [(bx0 + 3, 25, 4, 3), (bx1 - 6, 26, 4, 3)]  # mid-hop tucked feet
+    elif slot == 7:
+        feet = [(bx0 + 2, 27, 4, 3), (bx1 - 5, 27, 4, 3)]  # planted wide for body shrug
+    elif slot == 8:
+        feet = [(bx0 + 1, 27, 4, 3), (bx1 - 6, 27, 4, 3)]  # trudging left
     else:
-        s.rect(14, 36, 7, 5, 4, 2)
-        s.rect(25, 36, 7, 5, 4, 2)
+        feet = [(bx0 + 2, 27, 4, 3), (bx1 - 5, 27, 4, 3)]
+    for fx0, fy0, fw, fh in feet:
+        for y in range(fy0, fy0 + fh):
+            for x in range(fx0, fx0 + fw):
+                if (x == fx0 or x == fx0 + fw - 1) and y == fy0 + fh - 1:
+                    continue
+                s.set(x, y, 4, 2 if x >= fx0 + 2 else 1)
 
-    # Canonical notched warm-orange Cog body (9 body, 15 highlight, 4 rust bottom band)
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            if (not face_left) and (x >= x1 - notch_w and y <= notch_y):
+    # 3) Canonical notched warm-orange Cog body (9 body, 15 top-left highlight, 4 rust lower band)
+    for y in range(by0, by1 + 1):
+        tilt_x = (1 if (clink_tilt and y < by0 + 7) else 0)
+        for x in range(bx0, bx1 + 1):
+            # Notch corner (top-right when facing right, top-left when facing left)
+            if (not face_left) and (x >= bx1 - notch_w + 1 and y <= by0 + notch_h - 1):
                 continue
-            if face_left and (x < x0 + notch_w and y <= notch_y):
+            if face_left and (x <= bx0 + notch_w - 1 and y <= by0 + notch_h - 1):
                 continue
-            if y >= y1 - 3:
-                s.set(x, y, 4, 2)
+            # Rounded outer corners (matching Moy's exact 18x16 silhouette!)
+            if (x == bx0 and y in (by0, by1)) or (x == bx1 and y in (by0, by1)):
+                continue
+            px = x + tilt_x
+            if y >= by1 - 1:
+                s.set(px, y, 4, 2 if x > bx0 + 2 else 1)
+            elif y <= by0 + 1 or (x <= bx0 + 1 and not face_left) or (x >= bx1 - 1 and face_left):
+                s.set(px, y, 15, 3)
             else:
-                s.set(x, y, 15 if (y <= y0 + 2 or x == x1 - 1) else 9, 3 if y <= y0 + 2 else 2)
+                s.set(px, y, 9, 2)
 
-    # Bold cartoon black outline
+    # Crisp 1px black pixel-art outline (scales razor-sharp to 3px at 3x in Shot 14!)
     s.outline(0, inside=False)
+    # A black seam between the rust band and the boots, as on the model sheet
+    for x in range(bx0, bx1 + 2):
+        if s.get(x, by1 + 1) == 4:
+            s.set(x, by1 + 1, 0, 2)
 
-    # Signature TWIN ROUND CYAN GOGGLES perched across Cog's upper brow (matching cog.png!)
-    gy = y0 + 1
-    gx_l = (x0 + 8) if face_left else (x0 + 2)
-    gx_r = gx_l + 9
-    s.line(gx_l - 2, gy + 1, gx_r + 6, gy + 1, 0, 2)  # dark goggle strap
+    # 4) Signature TWIN ROUND CYAN GOGGLES perched across Cog's brow (matching pixel_sprites.png!)
+    gy = by0 + 1
+    gx_l = (bx0 + 5) if face_left else (bx0 + 1)
+    if clink_tilt:
+        gx_l += 1
+    gx_r = gx_l + 6
+    # Dark strap hugging head
+    s.line(gx_l - 1, gy + 1, gx_r + 5, gy + 1, 0, 2)
     for gx in (gx_l, gx_r):
-        s.ellipse(gx + 2, gy + 1, 4.4, 4.4, 0, 2)
-        s.ellipse(gx + 2, gy + 1, 3.3, 3.3, 6, 3)
-        s.ellipse(gx + 2, gy + 1, 2.2, 2.2, 27, 3)
+        # 5x5 round silver goggle frame with bright 3x3 cyan lens & crisp white glint!
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                if abs(dx) == 2 and abs(dy) == 2:
+                    continue
+                if abs(dx) == 2 or abs(dy) == 2:
+                    s.set(gx + 2 + dx, gy + 1 + dy, 0, 2)
+                elif abs(dx) == 1 and abs(dy) == 1:
+                    s.set(gx + 2 + dx, gy + 1 + dy, 6, 3)
+                else:
+                    s.set(gx + 2 + dx, gy + 1 + dy, 27, 3)
         s.set(gx + 1, gy, 7, 3)
+        s.set(gx + 2, gy + 1, 27, 3)
+        # Silver outer rim sparkle pixels
+        s.set(gx + 1, gy - 1, 48, 3)
+        s.set(gx + 3, gy - 1, 6, 3)
 
-    # Eyes & Mouth below goggles!
-    ey = y0 + 8
-    ex_l = (x0 + 8) if face_left else (x0 + 5)
-    ex_r = ex_l + 7
-    if slot == 4:
-        # Slumped tired eyes looking down-left
+    # 5) Expressive Eyes & Mouth below goggles!
+    ey = by0 + 6
+    ex_l = (bx0 + 6) if face_left else (bx0 + 3)
+    if clink_tilt:
+        ex_l += 1
+    ex_r = ex_l + 6
+
+    if slot == 7:
+        # NO-ARMS BODY SHRUG (Shot 14 3x): raised brows peeking under goggles, sideways eyes, flat wavy mouth!
         for ex in (ex_l, ex_r):
-            s.rect(ex, ey + 1, 5, 4, 7, 2)
-            s.rect(ex, ey + 3, 2, 2, 0, 2)
-            s.line(ex, ey + 1, ex + 4, ey + 1, 0, 2)
-        s.line(ex_l + 2, ey + 8, ex_r + 2, ey + 8, 0, 2)
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 2, ey + 1, 2, 2, 0, 2)
+            s.line(ex, ey - 1, ex + 3, ey - 1, 0, 2)  # raised shrug brow
+        # Wavy flat "can't fix it" mouth
+        s.set(ex_l + 2, ey + 6, 0, 2)
+        s.set(ex_l + 3, ey + 5, 0, 2)
+        s.set(ex_l + 4, ey + 6, 0, 2)
+        s.set(ex_l + 5, ey + 5, 0, 2)
+        s.set(ex_l + 6, ey + 6, 0, 2)
+    elif slot == 8:
+        # Slumped tired eyes looking down-left (Shot 15 exit without wrench)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 4, 3, 7, 3)
+            s.rect(ex, ey + 2, 2, 2, 0, 2)
+            s.line(ex, ey + 1, ex + 3, ey + 1, 0, 2)
+        s.line(ex_l + 2, ey + 6, ex_r + 1, ey + 6, 0, 2)
     elif slot == 3:
-        # RIGID FREEZE: huge startled wide eyes looking up-left at empty crown + tiny 'o'!
+        # Rigid freeze: wide eyes locked up-right on the empty crown, tiny 'o'
         for ex in (ex_l, ex_r):
-            s.rect(ex, ey - 1, 5, 6, 7, 2)
-            s.rect(ex, ey, 2, 2, 0, 2)
-        s.rect(ex_l + 4, ey + 7, 3, 3, 0, 2)
-        s.set(ex_l + 5, ey + 8, 2, 2)
-    elif slot == 2:
+            s.rect(ex, ey - 1, 4, 5, 7, 3)
+            s.rect(ex + 2, ey - 1, 2, 2, 0, 2)
+        s.rect(ex_l + 4, ey + 5, 2, 2, 0, 2)
+    elif slot == 5:
+        # Hop-tilt CLINK! Focused happy squint up-right on impact!
         for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex, ey + 1, 2, 2, 0, 2)
-        s.line(ex_l + 3, ey + 7, ex_r + 1, ey + 7, 0, 2)
-    else:
-        # Cheerful confident "I have a plan!" smile (slots 0 & 1)
+            s.rect(ex, ey, 4, 3, 7, 3)
+            s.rect(ex + 2, ey, 2, 2, 0, 2)
+        s.line(ex_l + 2, ey + 5, ex_l + 6, ey + 5, 0, 2)
+    elif slot == 6:
+        # Glancing DOWN-RIGHT at falling wrench
         for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex, ey, 4, 4, 7, 3)
             s.rect(ex + 2, ey + 2, 2, 2, 0, 2)
-        s.line(ex_l + 2, ey + 7, ex_r + 1, ey + 7, 0, 2)
-        s.set(ex_r + 2, ey + 6, 0, 2)
-    return s
-
-
-def draw_s13_moy_alone(slot: int) -> ba.PixelBuf:
-    """Draw one 40x40 Shot 13 medium Moy sitting on terrace grass (feet at y=36, cx=20).
-    Slots:
-      0 = alone drooping sadly looking up-left at empty crown (0.00..0.75 s)
-      1 = lifting head watching Cog stride in from left (0.75..1.45 s)
-      2 = glancing down-left blinking as endless blueprint shoots past Moy's feet (1.45..3.00 s)
-    """
-    s = ba.PixelBuf(40, 40, fill=ba.TRANSP, with_light=True)
-    droop = 2 if slot == 0 else 0
-    x0, x1 = 10 - (1 if slot == 0 else 0), 31 + (1 if slot == 0 else 0)
-    y0, y1 = 12 + droop, 33
-
-    # Sitting legs forward-left on terrace grass
-    s.rect(8, 32, 7, 4, 1, 1)
-    s.rect(25, 32, 7, 4, 1, 1)
-
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            if x >= x1 - 4 and y <= y0 + 5:
-                continue
-            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
-                continue
-            if y >= y1 - 3:
-                s.set(x, y, 2, 2 if x > x0 + 3 else 1)
-            else:
-                lv = 4 if (x >= x1 - 1 or (y == y0 and x < x1 - 5)) else (3 if (x >= x1 - 3 or y <= y0 + 2) else (1 if x <= x0 + 2 else 2))
-                s.set(x, y, 13, lv)
-    s.line(x0 + 3, y0 + 2, x0 + 7, y0 + 2, 6, 2)
-    s.outline(0, inside=False)
-
-    ey = y0 + 7
-    if slot == 0:
-        # Sad drooping eyes with gently angled worried lids looking up-left!
-        for ei, ex in enumerate((13, 21)):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex, ey + 1, 2, 2, 0, 2)
-            if ei == 0:
-                s.line(ex, ey, ex + 4, ey - 1, 0, 2)
-            else:
-                s.line(ex, ey - 1, ex + 4, ey, 0, 2)
-        s.line(18, ey + 8, 21, ey + 8, 0, 2)
-        s.set(17, ey + 9, 0, 2)
-        s.set(22, ey + 9, 0, 2)
+        s.rect(ex_l + 4, ey + 6, 2, 2, 0, 2)
+    elif slot == 9:
+        # Proud plan: happy ^ ^ eyes, wide smile with upturned corners
+        for ex in (ex_l, ex_r):
+            s.set(ex, ey + 2, 0, 2)
+            s.line(ex + 1, ey + 1, ex + 2, ey + 1, 0, 2)
+            s.set(ex + 3, ey + 2, 0, 2)
+        s.set(ex_l + 1, ey + 5, 0, 2)
+        s.line(ex_l + 2, ey + 6, ex_l + 6, ey + 6, 0, 2)
+        s.set(ex_l + 7, ey + 5, 0, 2)
+    elif slot == 4:
+        # Tracking UP-RIGHT at crown sockets (Shot 14 3x)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 2, ey, 2, 2, 0, 2)
+        s.line(ex_l + 3, ey + 6, ex_l + 6, ey + 6, 0, 2)
+    elif slot == 2:
+        # Glancing up-right at the crown
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 2, ey, 2, 2, 0, 2)
+        s.line(ex_l + 2, ey + 6, ex_l + 5, ey + 6, 0, 2)
     else:
-        for ex in (13, 21):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            py = ey + (3 if slot == 2 else 2)
-            s.rect(ex, py, 2, 2, 0, 2)
-        s.line(18, ey + 7, 21, ey + 7, 0, 2)
+        # Cheerful confident plan smile (slots 0 walk-in & 1 foot-nudge!)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 3)
+            s.rect(ex + 2, ey + 1, 2, 2, 0, 2)
+        s.line(ex_l + 2, ey + 6, ex_l + 5, ey + 6, 0, 2)
+        s.set(ex_l + 6, ey + 5, 0, 2)
     return s
 
 
 def make_s13_cog_moy_sheet() -> ba.PixelBuf:
-    """Pack Cog (Row 0: 5 x 48x44, reused in Shots 13 & 15) and Moy Alone (Row 1: 3 x 40x40)."""
-    sheet = ba.PixelBuf(240, 84, fill=ba.TRANSP, with_light=True)
-    for fi in range(5):
-        fr = draw_s13_cog_med(fi)
-        ox = fi * 48
-        for y in range(44):
-            for x in range(48):
+    """Pack canonical terrace-scale Cog (10 x 32x32 = 320x32; reused at 1x in Shots 13 & 15 and integer 3x in Shot 14)."""
+    sheet = ba.PixelBuf(10 * 32, 32, fill=ba.TRANSP, with_light=True)
+    for fi in range(10):
+        fr = draw_s13_cog(fi)
+        ox = fi * 32
+        for y in range(32):
+            for x in range(32):
                 c = fr.get(x, y)
                 if c != ba.TRANSP:
                     sheet.set(ox + x, y, c, fr.get_light(x, y))
-    for fi in range(3):
-        fr = draw_s13_moy_alone(fi)
-        ox = fi * 40
-        for y in range(40):
-            for x in range(40):
-                c = fr.get(x, y)
-                if c != ba.TRANSP:
-                    sheet.set(ox + x, 44 + y, c, fr.get_light(x, y))
     return sheet
 
 

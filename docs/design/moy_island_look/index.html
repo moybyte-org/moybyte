@@ -4125,9 +4125,65 @@
     drawBushPuff(bcx + 4, bcy - 4, 5, 3, 35, 32);
   }
 
+  function drawBlueprintRoll(fb, vpW, vpH, cx, groundY, r, phase) {
+    // A rolled blueprint seen end-on: a paper spiral resting on the ground, turning as it rolls.
+    const cy = groundY - r;
+    fbRectFill(fb, vpW, vpH, cx - r, groundY, 2 * r + 1, 1, 60);
+    fbCircleFill(fb, vpW, vpH, cx, cy, r, 0);
+    fbCircleFill(fb, vpW, vpH, cx, cy, r - 1, 21);
+    fbCircle(fb, vpW, vpH, cx, cy, r - 2, 42);
+    if (r >= 4) fbCircle(fb, vpW, vpH, cx, cy, r - 3, 12);
+    fbRectFill(fb, vpW, vpH, cx, cy, 1, 1, 42);
+    // The paper's loose end turns with the roll so the spiral reads as rolling.
+    const a = phase * Math.PI * 2;
+    const ex = Math.round(cx + Math.cos(a) * (r - 1));
+    const ey = Math.round(cy + Math.sin(a) * (r - 1));
+    fbRectFill(fb, vpW, vpH, ex, ey, 1, 1, 7);
+    fbRectFill(fb, vpW, vpH, cx - Math.round(r * 0.5), cy - r + 1, 2, 1, 7);
+  }
+
+  function drawBlueprintSheet(fb, vpW, vpH, x0, x1, topY, botY, ox, oy) {
+    // Flat blueprint paper on the grass, column by column: it lifts a pixel here and there where the
+    // fresh-off-the-roll paper has not settled; lit far edge, blue face with a white grid, dark near edge.
+    if (x1 - x0 < 2) return;
+    const midY = Math.round((topY + botY) / 2);
+    for (let x = x0; x < x1; x++) {
+      const k = x - x0;
+      const lift = (Math.sin(k * 0.19) > 0.6 ? 1 : 0) + (k < 2 ? 1 : 0);
+      const T = topY - lift - oy, B = botY - lift - oy, X = x - ox;
+      fbRectFill(fb, vpW, vpH, X, botY + 1 - oy, 1, 1, 60);
+      fbRectFill(fb, vpW, vpH, X, T, 1, B - T + 1, 42);
+      fbRectFill(fb, vpW, vpH, X, T, 1, 1, k < 2 ? 7 : 12);
+      fbRectFill(fb, vpW, vpH, X, B, 1, 1, 1);
+      if (k % 5 === 4 || k < 1) fbRectFill(fb, vpW, vpH, X, T + 1, 1, B - T - 1, 12);
+      fbRectFill(fb, vpW, vpH, X, midY - lift - oy, 1, 1, 12);
+    }
+    // Further along: the endless plan, gears and wiring marks.
+    for (let mx = x0 + 34; mx < x1 - 16; mx += 23) {
+      const lift = Math.sin((mx - x0) * 0.19) > 0.6 ? 1 : 0;
+      fbRect(fb, vpW, vpH, mx - ox, topY + 2 - lift - oy, 4, 4, 7);
+      fbLine(fb, vpW, vpH, mx + 4 - ox, topY + 4 - lift - oy, mx + 12 - ox, topY + 4 - lift - oy, 27);
+      fbRectFill(fb, vpW, vpH, mx + 13 - ox, topY + 3 - lift - oy, 3, 3, 27);
+    }
+  }
+
+  function drawBlueprintMachinePanel(fb, vpW, vpH, px, topY, ox, oy) {
+    // The plan's first panel: the game machine in white line, its crown band holding the five gems
+    // R-B-Y-G-K as coloured dots (the plan needs all five), and its screen.
+    const X = px - ox, T = topY - oy;
+    fbRectFill(fb, vpW, vpH, X, T + 1, 20, 8, 42);
+    fbRect(fb, vpW, vpH, X + 1, T + 1, 18, 8, 7);
+    fbRectFill(fb, vpW, vpH, X + 2, T + 2, 16, 2, 1);
+    const dots = [8, 12, 10, 11, 6];
+    for (let g = 0; g < 5; g++) fbRectFill(fb, vpW, vpH, X + 3 + g * 3, T + 2, 2, 2, dots[g]);
+    fbLine(fb, vpW, vpH, X + 2, T + 4, X + 17, T + 4, 7);
+    fbRectFill(fb, vpW, vpH, X + 5, T + 5, 10, 3, 27);
+  }
+
   function renderShot13(fb, vpW, vpH, framing) {
-    // Shot 13 (36.00..39.00 s -> lt = 0.0..3.00 s): Moy Alone, Cog Arrives, Endless 5-Gem Blueprint & Crown Freeze!
-    // Reuses BG-TERRACE-MED (dim cool-overcast powerOut, 5 empty crown sockets, dead CRT) + s06 landed soft cloth!
+    // Shot 13 (36.00..39.00 s -> lt = 0.0..3.00 s): Moy alone, Cog rolls in a blueprint and nudges it open,
+    // the plan needs all five gems, Cog looks up at the empty crown and freezes.
+    // BG-TERRACE-MED under the power-out grade; no cloth; no arms.
     const t = state.time;
     const lt = ((t % 3.00) + 3.00) % 3.00;
     const lit = state.lighting;
@@ -4138,106 +4194,73 @@
       crtState: "dead",
     });
 
-    const s06Chars = assets["s06_chars.png"];
-    const s06CharsL = assets["s06_chars_light.png"];
-    const s13Chars = assets["s13_cog_moy.png"];
-    const s13CharsL = assets["s13_cog_moy_light.png"];
+    const moyS = assets["terrace_moy_expr.png"];
+    const moyL = assets["terrace_moy_expr_light.png"];
+    const cogS = assets["s13_cog_moy.png"];
+    const cogL = assets["s13_cog_moy_light.png"];
     const props = assets["props_sheet.png"];
+    const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
 
-    // Faint wisp of lingering smoke curling from empty crown
+    // Faint wisp of lingering smoke curling from the empty crown
     if (props) {
       const su = (t * 0.45) % 1;
       blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(132 + Math.sin(t * 3) * 3) - ox, Math.round(42 - su * 14) - oy);
     }
 
-    // Fallen soft white-and-lavender checkered cloth lying in exact Shot 06 landing spot (x=204, y=180)!
-    if (s06Chars) {
-      blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 0, 80, 32, 24, 204 - 16 - ox, 180 - 12 - oy, rampsFocus, lit);
+    // Moy sits dazed-sad on the grass in front of the bench, exactly where Shots 06/07 left it (154, 188).
+    if (moyS) {
+      let mSlot = 11;
+      if (lt >= 0.75 && lt < 1.40) mSlot = 15;
+      else if (lt >= 1.40 && lt < 2.55) mSlot = 16;
+      else if (lt >= 2.55) mSlot = 15;
+      if ((lt >= 0.42 && lt < 0.52) || (lt >= 2.05 && lt < 2.14)) mSlot = 2;
+      // One small surprised lift as the roll whizzes past Moy's feet
+      const lift = (lt >= 1.50 && lt < 1.62) ? 1 : 0;
+      blitLitSprite(fb, vpW, vpH, moyS, moyL, mSlot * 24, 0, 24, 24, 154 - 12 - ox, 188 - 22 - lift - oy, rampsFocus, lit);
     }
 
-    // Focus Moy (EXEMPT from powerOut dim!) sitting on grass beside fallen cloth (x=236, y=184):
-    // 0.00..0.75: ALONE drooping looking sadly up-left at empty crown -> 0.75..1.45: watches Cog stride in ->
-    // 1.45..3.00: glances down blinking as endless blueprint unrolls past Moy's feet!
-    if (s13Chars) {
-      const mSlot = lt < 0.75 ? 0 : (lt < 1.45 ? 1 : 2);
-      const dstX = 236 - 20 - ox;
-      const dstY = 184 - 36 - oy;
-      blitLitSprite(fb, vpW, vpH, s13Chars, s13CharsL, mSlot * 40, 44, 40, 40, dstX, dstY, rampsFocus, lit);
-      if (lt >= 1.60 && lt <= 1.74) {
-        fbRectFill(fb, vpW, vpH, dstX + 13, dstY + 19, 5, 5, 13);
-        fbRectFill(fb, vpW, vpH, dstX + 21, dstY + 19, 5, 5, 13);
-        fbRectFill(fb, vpW, vpH, dstX + 13, dstY + 21, 5, 2, 0);
-        fbRectFill(fb, vpW, vpH, dstX + 21, dstY + 21, 5, 2, 0);
-      }
+    // Blueprint: Cog rolls it in ahead of its feet, nudges it at 1.42 s and it unrolls right past Moy's feet
+    // and on off screen (the endless blueprint); its first panel is the machine with five coloured dots.
+    const groundY = 199;
+    const paperTop = 189;
+    const stopX = 100;
+    const nudgeT = 1.42;
+    const startX = stopX + 13;
+    let cogX = stopX;
+    if (lt >= 0.75 && lt < 1.35) {
+      const u = (lt - 0.75) / 0.60;
+      cogX = Math.round(-14 + (stopX + 14) * u);
     }
-
-    // Endless Cyan-Blue Blueprint Strip shooting L->R past Moy's feet & unrolling off screen right (1.35..3.00 s)!
-    if (lt >= 1.35) {
-      const u = Math.min(1, (lt - 1.35) / 0.35);
-      const bpStart = 180 - ox;
-      const bpEnd = Math.round(192 + (WORLD_W - 192) * u) - ox;
-      const bpY = 186 - oy;
-      const bpH = 24;
-      const bw = Math.max(4, bpEnd - bpStart);
-      fbRect(fb, vpW, vpH, bpStart, bpY, bw, bpH, 0);
-      fbRectFill(fb, vpW, vpH, bpStart + 1, bpY + 1, bw - 2, bpH - 2, 12);
-      // Scrolling cyan blueprint drafting grid lines!
-      const scroll = Math.floor((lt - 1.35) * 90) % 18;
-      for (let gx = bpStart + 2 + scroll; gx < bpEnd - 2; gx += 18) {
-        fbLine(fb, vpW, vpH, gx, bpY + 2, gx, bpY + bpH - 3, 27);
-      }
-      fbLine(fb, vpW, vpH, bpStart + 2, bpY + 12, bpEnd - 2, bpY + 12, 27);
-      // Final schematic panel rolling into view right beside Cog (1.75..3.00 s): mini machine + FIVE COLOURED GEMS!
-      if (lt >= 1.75) {
-        const pu = Math.min(1, (lt - 1.75) / 0.28);
-        const px = Math.round(182 + (188 - 182) * pu) - ox;
-        const py = bpY + 2;
-        fbRect(fb, vpW, vpH, px, py, 60, 20, 7);
-        fbRectFill(fb, vpW, vpH, px + 1, py + 1, 58, 18, 1);
-        // White-line Game Machine schematic + cyan CRT
-        fbRect(fb, vpW, vpH, px + 14, py + 8, 32, 9, 7);
-        fbRect(fb, vpW, vpH, px + 19, py + 10, 22, 5, 27);
-        // FIVE COLOURED GEM DOTS crowning the schematic (R-B-Y-G-K — the repair plan needs all 5 gems!)
-        for (let g = 0; g < 5; g++) {
-          const gcx = px + 16 + g * 7;
-          const gcy = py + 5 - (g === 2 ? 1 : 0);
-          const gs = CANON_GEMS[g];
-          if (g === 4) {
-            fbRect(fb, vpW, vpH, gcx - 2, gcy - 2, 5, 5, 7);
-            fbRectFill(fb, vpW, vpH, gcx - 1, gcy - 1, 3, 3, 55);
-          } else {
-            fbRectFill(fb, vpW, vpH, gcx - 1, gcy - 1, 3, 3, gs.fill);
-            fbRectFill(fb, vpW, vpH, gcx - 1, gcy - 1, 1, 1, 7);
-          }
-        }
-      }
-      // Rolling white paper tube cylinder on the leading edge while unrolling
-      if (u < 1) {
-        fbRect(fb, vpW, vpH, bpEnd - 6, bpY - 2, 9, bpH + 4, 0);
-        fbRectFill(fb, vpW, vpH, bpEnd - 5, bpY - 1, 7, bpH + 2, 7);
-        fbRectFill(fb, vpW, vpH, bpEnd - 4, bpY + 1, 3, bpH - 2, 21);
-      }
-    }
-
-    // Focus Cog (EXEMPT from powerOut dim!) enters AFTER Moy's 0.75 s alone beat, stopping cleanly right of stool!
-    if (lt >= 0.75 && s13Chars) {
-      let cx = 172, cy = 186, cSlot = 1;
-      if (lt < 1.35) {
-        const u = (lt - 0.75) / 0.60;
-        cx = Math.round(24 + (172 - 24) * u);
-        cy = 186 - Math.round(Math.abs(Math.sin(u * Math.PI * 5)) * 5);
-        cSlot = 0;
-      } else if (lt < 2.35) {
-        cx = 172; cy = 186; cSlot = 1;
-      } else if (lt < 2.60) {
-        const u = (lt - 2.35) / 0.25;
-        cx = Math.round(172 + (166 - 172) * u);
-        cy = 186; cSlot = 2;
+    if (lt >= 0.75) {
+      if (lt < nudgeT) {
+        const rx = cogX + 17;
+        drawBlueprintRoll(fb, vpW, vpH, rx - ox, groundY - oy, 5, (rx / (2 * Math.PI * 5)) % 1);
       } else {
-        cx = 166; cy = 186; cSlot = 3; // 0.40 s rigid freeze staring up-left at the 5 empty sockets!
+        const u = Math.min(1, (lt - nudgeT) / 0.50);
+        const lead = Math.round(startX + 4 + (WORLD_W + 40 - startX) * (u * (2 - u) * 0.35 + u * 0.65));
+        drawBlueprintSheet(fb, vpW, vpH, startX, lead, paperTop, groundY - 1, ox, oy);
+        if (lead > startX + 28) drawBlueprintMachinePanel(fb, vpW, vpH, startX + 4, paperTop, ox, oy);
+        if (u < 1) drawBlueprintRoll(fb, vpW, vpH, lead - ox, groundY - oy, 5, (lead / (2 * Math.PI * 5)) % 1);
       }
-      const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
-      blitLitSprite(fb, vpW, vpH, s13Chars, s13CharsL, cSlot * 48, 0, 48, 44, cx - 24 - ox, cy - 40 - oy, rampsFocus, lit, false, cogExempt);
+    }
+
+    // Cog (terrace scale, wrench in its back notch) walks in from the left after Moy's alone beat.
+    if (lt >= 0.75 && cogS) {
+      let cSlot = 9, cy = groundY - 1;
+      if (lt < 1.35) {
+        cSlot = 0;
+        cy -= (Math.floor(lt * 16) & 1);
+      } else if (lt < 1.58) {
+        cSlot = 1;
+      } else if (lt < 2.30) {
+        cSlot = 9;
+      } else if (lt < 2.55) {
+        cSlot = 2;
+      } else {
+        cSlot = 3;
+        if (lt < 2.62) cy -= 1;
+      }
+      blitLitSprite(fb, vpW, vpH, cogS, cogL, cSlot * 32, 0, 32, 32, cogX - 16 - ox, cy - 30 - oy, rampsFocus, lit, false, cogExempt);
     }
   }
 
@@ -4443,7 +4466,7 @@
       const cx = Math.round(158 + (36 - 158) * u);
       const cy = 186 - Math.round(Math.abs(Math.sin(u * Math.PI * 3)) * 2);
       const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
-      blitLitSprite(fb, vpW, vpH, s13Chars, s13CharsL, 4 * 48, 0, 48, 44, cx - 24 - ox, cy - 40 - oy, rampsFocus, lit, false, cogExempt);
+      blitLitSprite(fb, vpW, vpH, s13Chars, s13CharsL, 8 * 32, 0, 32, 32, cx - 16 - ox, cy - 30 - oy, rampsFocus, lit, false, cogExempt);
     }
 
     // 2) Fallen soft checkered cloth lying at x=204 until Moy picks it up at 0.48 s!
