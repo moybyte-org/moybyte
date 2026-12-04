@@ -2499,11 +2499,14 @@ ends in a Kids desk row that turns it on. It is every board's.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
   destructive settings eg appearance"): one Settings, filtered by the preset
   (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI
-  size, Text size, Layout, Home style, Volume, Brightness, Boot animation, the
-  Play and Power groups, and About's facts and Achievements. Wi-Fi, Bluetooth,
+  size, Text size, Layout, Volume, Brightness, Boot animation, the Play and
+  Power groups, and About's facts and Achievements (Home style goes: the
+  kids desk's home is its own). Wi-Fi, Bluetooth,
   the time zone, the name, the USB drive, Updates, the browser console,
   Access (the password, Services), Developer, App permissions, Licences, the
-  System log and Set up again are the Grown-up desk's.
+  System log and Set up again are the Grown-up desk's. Its rows are a
+  finger's, as a board's tap floor makes them (`AppHost.finger`, moy_ui.h's
+  `MOY_UI_TAP_ROW`), the page's alone.
 
 ## 9. Scrolling: one scroll model
 

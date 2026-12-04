@@ -506,6 +506,9 @@ class RowsPage:
         return bool(h.tap or h.hold)
 
     def draw(self, cv, th, rect, desk, dt, pressed=False):
+        # The kids desk's rows are a finger's (owner, 2026-12-04: larger touch
+        # targets), as a tap floor's are (moy_ui.h's MOY_UI_TAP_ROW)
+        self._host.finger = self._ws.kids_desk
         if self.polled:
             self.polled = False
         elif self.due or not pressed or self._gens_moved():

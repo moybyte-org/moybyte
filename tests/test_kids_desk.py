@@ -197,6 +197,23 @@ def test_settings_on_the_kids_desk_shows_its_harmless_rows_and_the_grown_up_desk
     assert _stops(ws, drv) == full
 
 
+@pytest.mark.parametrize("board", ["p4", "tdeck"])
+def test_settings_rows_on_the_kids_desk_are_a_fingers(tmp_path, board):
+    """Owner, 2026-12-04: taller rows on the kids desk's Settings, the rows
+    a board's tap floor gives (moy_ui.h's MOY_UI_TAP_ROW, 36 px)."""
+    ws, drv = _ws(tmp_path, board)
+    ws.open_settings()
+    _stops(ws, drv)
+    host = ws.settings_layer._host
+    before = host.box("appearance")[3]
+    ws.toggles.set_kids_desk(True)
+    _stops(ws, drv)
+    assert before < 36 <= host.box("appearance")[3]
+    ws.toggles.set_kids_desk(False)
+    _stops(ws, drv)
+    assert host.box("appearance")[3] == before
+
+
 def test_setup_offers_the_kids_desk_and_drops_make_where_the_desk_plays(tmp_path):
     ws, drv = _ws(tmp_path, "tdeck", setup=True)
     for _ in range(5):
