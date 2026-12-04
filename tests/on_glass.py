@@ -2,6 +2,7 @@
 #   session                           one console board, held open for a suite
 #   at_the_start                      what a session holds before its first test
 #   take_store                        the store as a session opens, given back as it closes
+#   take_consent                      the consent records, given back and checked as it closes
 #   store_room                        give the store back mid-suite on a small one
 #   -- the sprite lane                the corpora the host tests share: sprites, fonts
 #   perf_diag                         PERF DIAG on for a block, put back after
@@ -67,10 +68,15 @@ def session(port, board_dir):
         at_the_start(b)
         before = take_store(b)
         b.store_before = before
+        consent = take_consent(b)
         try:
             yield b
         finally:
             give_store_back(b, before)
+            turned = give_consent_back(b, consent)
+        assert not turned, (
+            "the suite turned App permissions switches of %r and left them "
+            "(given back)" % (turned,))
     finally:
         b.close()
 
@@ -154,6 +160,39 @@ def give_store_back(board, before):
             warnings.warn("the suite left folders on the store: %r" % (left,))
     except Exception as exc:  # noqa: BLE001
         warnings.warn("could not give the store back: %r" % (exc,))
+
+
+# The consent records go back too (`push_cart.consent_take`): Settings' App
+# permissions switches are the owner's, and a check's tap or key on that page
+# turns one. A record a push added goes with the push; one that was there and
+# moved is put back, and the session then FAILS naming its app, because a
+# check that turns a switch owes it back itself.
+
+def take_consent(board):
+    """The consent records as the session opens (`push_cart.consent_take`),
+    None when the board did not answer. Never raises."""
+    import push_cart as pc
+    try:
+        return pc.consent_take(board)
+    except Exception as exc:  # noqa: BLE001
+        warnings.warn("could not read the consent records: %r" % (exc,))
+        return None
+
+
+def give_consent_back(board, before):
+    """Put the consent records back as they were (`push_cart.consent_give_back`)
+    and return the app ids whose record the suite moved. Never raises (it
+    runs while a failing suite unwinds): what it could not give back is a
+    warning, and so is every app it names."""
+    import push_cart as pc
+    try:
+        turned = pc.consent_give_back(board, before) or []
+    except Exception as exc:  # noqa: BLE001
+        warnings.warn("could not give the consent records back: %r" % (exc,))
+        return []
+    if turned:
+        warnings.warn("the suite moved the consent records of %r: given back" % (turned,))
+    return turned
 
 
 def store_room(board, blocks):

@@ -16,9 +16,12 @@ stay the gate.
 import ast
 import re
 
+import json
+
 import pytest
 
 import on_glass
+import push_cart
 from on_glass import ROOT
 
 # on_glass puts ROOT/"tools" on sys.path -- that is its job, not this file's.
@@ -39,8 +42,13 @@ class _FakeBoard:
     def __init__(self, port, board_dir=None, attach_only=True,
                  expect_board="tdeck", state_reply="STATE {}",
                  reset_is_damage=False, store=("celeste.moy", "doom.moy"),
-                 marked=(), at_rest=None, py=None):
+                 marked=(), at_rest=None, py=None, consent=None):
         self.at_rest = {} if at_rest is None else at_rest
+        # the consent records: the store's row, and the console's in RAM
+        self.row = {"moybyte.notes": {"perms": ["prefs"], "off": []}} if consent is None \
+            else consent
+        self.ram = json.loads(json.dumps(self.row))
+        self.g = {}
         self.py = {"py ws.frame_state.frames_drawn": "PY 5",
                    "py boot.done": "PY True"} if py is None else py
         self.store = list(store)
@@ -81,6 +89,8 @@ class _FakeBoard:
 
     def pyexec(self, code, timeout=30.0, strict=False):
         self.calls.append(("pyexec",))
+        if code.startswith("_consent_back = "):
+            self.g["_consent_back"] = ast.literal_eval(code.split(" = ", 1)[1])
         return True
 
     def pyval(self, expr, timeout=30.0, strict=False):
@@ -88,6 +98,16 @@ class _FakeBoard:
         a list of folders: `_folders` lists them with their marks, `_remove`
         removes the ones it names, `_mark` marks one."""
         self.calls.append(("pyval", timeout))
+        if expr == push_cart.CONSENT_READ:
+            text = None if self.row is None else json.dumps(self.row)
+            return (text, json.loads(json.dumps(self.ram)),
+                    json.loads(json.dumps(self.row or {})))
+        if expr.endswith("ws.consent.reload())[1]"):
+            self.calls.append(("consent written",))
+            self.row = (json.loads(self.g["_consent_back"]) if "set_text" in expr
+                        else None)
+            self.ram = json.loads(json.dumps(self.row or {}))
+            return []
         if expr.startswith("ws._g['_folders']"):
             return sorted([f, f in self.marked] for f in self.store)
         arg = ast.literal_eval(re.search(r"\]\((.*)\)$", expr).group(1))
@@ -287,10 +307,10 @@ def test_a_board_that_never_listed_its_store_is_left_alone(monkeypatch):
     _install(monkeypatch, attach_only=True)
     monkeypatch.setattr(_FakeBoard, "pyval",
                         lambda self, expr, **kw: self.calls.append(
-                            ("pyval", 0)))
+                            ("pyval", "_folders" in expr)))
     with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
         pass
-    assert b.calls.count(("pyval", 0)) == 1, "nothing recorded, nothing removed"
+    assert b.calls.count(("pyval", True)) == 1, "nothing recorded, nothing removed"
 
 
 def test_a_store_that_cannot_be_given_back_warns_and_does_not_raise(monkeypatch):
@@ -396,3 +416,31 @@ def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
     b.leave_cart()
     assert said == ["end"]
     assert len(asked) == 2, "it waited out its ceiling: %d states" % len(asked)
+
+
+def test_a_switch_the_suite_turned_is_given_back_and_fails_the_session(monkeypatch):
+    """An App permissions switch is the owner's: one a check turned (a tap
+    or a key on Settings' page) is put back as the session closes, in the
+    store's row and in the console's records, and the session fails naming
+    its app."""
+    _install(monkeypatch, attach_only=True)
+    with pytest.raises(AssertionError, match="moybyte.notes"):
+        with pytest.warns(UserWarning, match="consent records of"):
+            with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
+                b.ram["moybyte.notes"]["off"] = ["prefs"]   # turned, not yet written
+    assert b.row == b.ram == {"moybyte.notes": {"perms": ["prefs"], "off": []}}
+    assert b.calls[-1] == ("close",)
+
+
+def test_a_record_a_push_added_goes_without_failing_the_session(monkeypatch):
+    _install(monkeypatch, attach_only=True, consent={})
+    with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
+        b.row["local.pushed"] = b.ram["local.pushed"] = {"perms": None, "off": []}
+    assert b.row == b.ram == {}
+
+
+def test_records_the_suite_left_alone_are_not_written(monkeypatch):
+    _install(monkeypatch, attach_only=True)
+    with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
+        pass
+    assert ("consent written",) not in b.calls
