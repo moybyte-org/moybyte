@@ -139,26 +139,19 @@ class SettingsToggles:
         """The kids desk (#86, owner 2026-11-30: "a preset, not a policy"),
         offered at the end of the setup and turned off by Settings' plain
         Grown-up desk row, with no lock: fewer apps on the home and the desk
-        (`Home.shown_apps`, Make where Editor Junior is: `Home.makes`), the
-        shell at the larger Text size the glass offers (`Appearance.kids_scale`),
-        a new make started in Junior (`Home.new_make`), and Settings' harmless
-        rows alone (settings_rows.rows_page). Its row, `kids_desk`, holds the
-        Text size it replaced, and turning it off puts it back."""
+        (`Home.shown_apps`, Make where Editor Junior is: `Home.makes`), a new
+        make started in Junior (`Home.new_make`), and Settings' harmless rows
+        alone (settings_rows.rows_page). It scales nothing (owner,
+        2026-12-04: no larger text). Its row is `kids_desk`, true while on."""
         ws = self.ws
         on = bool(on)
         if on == ws.kids_desk:
             return
-        look = ws.look
         if on:
-            ws.system.set("kids_desk", {"font_scale": look.font_scale})
-            font = look.kids_scale()
+            ws.system.set("kids_desk", True)
         else:
-            was = ws.system.get("kids_desk")
             ws.system.delete("kids_desk")
-            font = was.get("font_scale", 1) if isinstance(was, dict) else 1
         ws.kids_desk = on
-        if look.zoom is None and font != look.font_scale:
-            look.set_font_scale(font)
         ws.home.preset_moved()
 
     def set_time_zone(self, tz, persist=True):

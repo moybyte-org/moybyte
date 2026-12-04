@@ -330,22 +330,17 @@ class CartManager:
     # Each action is one storage session for its write and one for the
     # rescan of the folder it wrote; the card is free between them.
 
-    def new(self):
-        """Create a fresh GAME cart from the store's NEW_TEMPLATE, adopt the new
-        roster and return the created cart -- None on a read-only store (a device
-        without SD writes) or a failed write, so the caller can stay put rather
-        than crash.
-
-        ONE body, where there were two: `new_cart` and the first half of
-        `new_cart_and_edit` were the same six lines written twice, differing only
-        in which element of the (create, scan) tuple they kept. `new_cart` had no
-        callers left anywhere in the tree."""
+    def new(self, junior=False):
+        """Create a fresh GAME cart -- Editor Junior's empty one (`junior`),
+        else the store's NEW_TEMPLATE -- adopt the new roster and return the
+        created cart: None on a read-only store (a device without SD writes)
+        or a failed write, so the caller can stay put rather than crash."""
         if not self.store.writable():
             return None
         ws = self.ws
         try:
             new = self.store.call(
-                lambda: moy_catalogue.new(ws.carts_root, ns=self._ns()))
+                lambda: moy_catalogue.new(ws.carts_root, ns=self._ns(), junior=junior))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte new cart failed:", exc)
             self._say_if_full(exc, "CAN'T MAKE")

@@ -1190,17 +1190,19 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
              (kind == UIT_LINK && (!strcmp(name, "swatch") || !strcmp(name, "sub") || !strcmp(name, "count") ||
                                    !strcmp(name, "mark"))) ||
              (kind == UIT_MONTH && (!strcmp(name, "year") || !strcmp(name, "month") || !strcmp(name, "today"))) ||
-             (kind == UIT_CARD && (!strcmp(name, "badge") || !strcmp(name, "label_icon") || !strcmp(name, "fill"))) || (kind == UIT_CARDS && (!strcmp(name, "pad") || !strcmp(name, "tone") || !strcmp(name, "label"))) ||
+             (kind == UIT_CARD && (!strcmp(name, "badge") || !strcmp(name, "label_icon") || !strcmp(name, "fill"))) || (kind == UIT_CARDS && (!strcmp(name, "pad") || !strcmp(name, "tone") || !strcmp(name, "label") ||
+                                    !strcmp(name, "cols"))) ||
              (kind == UIT_CELLS && (!strcmp(name, "first") || !strcmp(name, "count") || !strcmp(name, "cols") ||
                                     !strcmp(name, "side") || !strcmp(name, "gap") || !strcmp(name, "clear")))) {
         // templates the draw finds among its props by name (uit_tmpl_prop); signal=, a month's
-        // year=, month= and today= and a cards list's pad= ints; a carousel's tone= its caption's
-        // ink, and label= its desk shelf's caption
+        // year=, month= and today= and a cards list's pad= and cols= ints; a carousel's tone= its
+        // caption's ink, and label= its desk shelf's caption
         int t = uit_tmpl_compile(e, src, model);
         if (t < 0)
             return t;
         int ty = e->tmpls[t].type, want_int = !strcmp(name, "signal") || kind == UIT_MONTH ||
-                                           (kind == UIT_CARDS && name[0] == 'p') || kind == UIT_CELLS;
+                                           (kind == UIT_CARDS && (name[0] == 'p' || name[0] == 'c')) ||
+                                           kind == UIT_CELLS;
         if (want_int ? ty != UIT_INT && !e->tmpls[t].lit : ty == UIT_BOOL || ty == UIT_MODEL)
             return uit_check_fail(e, "T03", UIT_MSG("%s %s=%s is a %s, not %s", "%s %s %s %s %s"), uit_kind_names[kind],
                                   name, src, uit_type_name(ty), want_int ? "an int" : "a text");

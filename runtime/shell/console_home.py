@@ -19,7 +19,7 @@ model, the tab and search state and the title the bar shows. The console's
 console.py.
 """
 
-from home_icons import IconHome
+from home_icons import IconHome, KidsHome
 from home_carousel import Carousel
 from home_grid import (Launcher, new_tile, NEW_TILE_TYPE, PSEUDO_TILE_TYPES,
                        HOME_TABS, tab_count_title, PROJECTS_BUTTON_SETS)
@@ -58,16 +58,16 @@ def _with_cron(rec, json):
 
 # The kids desk (#86, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
 # apps it shows, in this order -- Paint, Music, and My Art, the console's
-# pictures (the spec's "Photos") -- and the starter a new make copies where
-# Editor Junior is, Moy's Jump (docs/junior_learning_2026-12.md).
+# pictures (the spec's "Photos").
 KIDS_APPS = ("artwork", "jukebox", "myart")
+# The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
 STARTER = "moybyte.moys_jump.moy"
 HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 
 
 # The home's arrangements by the layout's `home` value
 # (docs/theme_and_shell_2026-11.md §8.10); an unknown one is the carousel.
-_HOME_CLASSES = {"carousel": Carousel, "grid": Launcher, "icons": IconHome}
+_HOME_CLASSES = {"carousel": Carousel, "grid": Launcher, "icons": IconHome, "kids": KidsHome}
 
 
 class Home:
@@ -299,12 +299,16 @@ class Home:
         ws.open_in_editor(new)
 
     def new_make(self):
-        """A new make: on the kids desk where Editor Junior is, the kid's own
-        copy of the starter, which opens in Junior; else a fresh game
-        (`CartManager.new`). The cart as the shelf holds it, or None."""
+        """A new make (`CartManager.new`): on the kids desk where Editor
+        Junior is, an empty game that opens in Junior (owner, 2026-12-04);
+        else the template's game. The cart as the shelf holds it, or None."""
         ws = self.ws
-        starter = self.starter() if ws.kids_desk and self.junior_here() else None
-        return ws.carts.dup(starter) if starter is not None else ws.carts.new()
+        return ws.carts.new(junior=ws.kids_desk and self.junior_here())
+
+    def new_card(self):
+        """The "+ New" card (`new_tile`): on the kids desk it says what it
+        makes, "New game"."""
+        return new_tile("New game" if self.ws.kids_desk else "New")
 
     def starter(self):
         """Moy's Jump on the shelf (`STARTER`), or None."""
@@ -486,7 +490,7 @@ class Home:
             elif not own(c) and c.get("type") not in ("app", "tool"):
                 out.append(c)
         if tab == "mine" and not out and manage and self.makes():
-            out.append(new_tile())
+            out.append(self.new_card())
         return out
 
     def runs_here(self, carts):
@@ -576,8 +580,11 @@ class Home:
     def set_home_arrangement(self, arrangement):
         """Show the home as `arrangement` -- "carousel", "grid" or "icons",
         the layout's `home` key (look.apply_layout) -- on the same tab and
-        card."""
+        card; on the kids desk as its own, "kids" (`KidsHome`), whatever
+        the layout says."""
         ws = self.ws
+        if ws.kids_desk:
+            arrangement = "kids"
         old = ws.launcher
         if type(old) is _HOME_CLASSES.get(arrangement, Carousel):
             return
@@ -614,10 +621,12 @@ class Home:
         ws.frame_state.dirty = True
 
     def preset_moved(self):
-        """The kids desk turned on or off: the home off a tab it no longer
+        """The kids desk turned on or off (or found on at boot): the home in
+        its arrangement (`set_home_arrangement`), off a tab it no longer
         offers, and every card list read again (the Apps tab's apps, an
         empty Mine's "+ New")."""
         ws = self.ws
+        self.set_home_arrangement(ws.look.home)
         lw = ws.launcher
         if lw.tab not in self.home_tabs():
             self.set_home_tab(HOME_TAB_IDS[0])
@@ -751,7 +760,7 @@ class Home:
                 if not claimed:
                     keep.append(c)
             carts = keep
-        return [new_tile()] + list(carts)
+        return [self.new_card()] + list(carts)
 
     def leave_or_home(self, leave):
         """The B-leaves-the-sub-view / HOME-backs-out (`home_key`) shape shared by
