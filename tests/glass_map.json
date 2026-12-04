@@ -729,6 +729,8 @@
   {"test": "tests/glass/test_panel.py::test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk", "board": "p4", "target": "glass:tests/glass/test_panel.py::test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk"},
   {"test": "tests/glass/test_panel.py::test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk", "board": "guition_p4", "target": "glass:tests/glass/test_panel.py::test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk"},
   {"test": "tests/glass/test_panel.py::test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk", "board": "elecrow_p4", "target": "glass:tests/glass/test_panel.py::test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk"},
-  {"test": "tests/glass/test_input.py::test_the_pointer_follows_the_mouse_while_a_frame_takes_100_ms", "board": "p4", "target": "glass:tests/glass/test_input.py::test_the_pointer_follows_the_mouse_while_a_frame_takes_100_ms"}
+  {"test": "tests/glass/test_input.py::test_the_pointer_follows_the_mouse_while_a_frame_takes_100_ms", "board": "p4", "target": "glass:tests/glass/test_input.py::test_the_pointer_follows_the_mouse_while_a_frame_takes_100_ms"},
+  {"test": "tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving"},
+  {"test": "tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_appearance_changes_reach_the_board_and_it_keeps_serving"}
  ]
 }
