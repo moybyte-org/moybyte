@@ -310,7 +310,12 @@ def _remove(folders):
     return 1
 """
 
-REMOVE_BATCH = 4        # a removal is store work: ~1 s a cart on the T-Deck's card
+# One call removes a batch and pays the console's settings write once (the
+# consents it forgets) and the removed record's read and write once: on the
+# Guition S3's card about 1.3 s a call, 0.4 s on the T-Deck's. A session gives
+# back about 28 folders, so one batch carries them all; the cap bounds one
+# reply, at about 0.4 s a small cart.
+REMOVE_BATCH = 32
 REMOVE_S = 180.0        # one batch's reply, a large cart's files included
 
 
