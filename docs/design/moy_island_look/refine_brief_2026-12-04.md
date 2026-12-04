@@ -385,7 +385,9 @@ floating in empty space. Every zone needs:
 - **Break:** on the gem's strike, bulbs pop dark left to right, the roof rings
   shrink into the headphones crest and stop, and the crest's cups droop one
   pixel (dead). Silent bellow: cheeks puff, mouth wide, headphones flap, ring
-  shockwaves with dust kicked off the plaza, then the cloud drops and pancakes
+  shockwaves with dust kicked off the plaza. The roar has no sound but has
+  force: a cloud dozes over the roof from the first frame, the outermost ring
+  reaches it and it jolts (wobble, startled face), then it drops and pancakes
   on the roof.
 - **Continuity:** gem from upper left. Out: instant quiet into the meadow.
 

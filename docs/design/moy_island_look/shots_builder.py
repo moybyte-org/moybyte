@@ -2746,10 +2746,24 @@ def draw_s11_boom(slot: int) -> ba.PixelBuf:
     return s
 
 
-def draw_s11_cloud(plopped: bool) -> ba.PixelBuf:
-    """Draw one 76x44 bewildered pixel cloud (plopped=False: falling startled; plopped=True: pancaked flat on roof!)."""
+def draw_s11_cloud(state: str) -> ba.PixelBuf:
+    """Draw one 76x44 pixel cloud: "calm" dozing in the sky, "startled" when the shockwave hits and it falls,
+    "plopped" pancaked flat on the roof."""
     s = ba.PixelBuf(76, 44, fill=ba.TRANSP, with_light=True)
-    if not plopped:
+    if state == "calm":
+        s.ellipse(38, 24, 22, 11, 7, 3)
+        s.ellipse(26, 18, 12, 10, 7, 3)
+        s.ellipse(42, 16, 14, 11, 7, 3)
+        s.ellipse(52, 22, 10, 9, 7, 3)
+        s.ellipse(38, 29, 20, 5, 48, 2)
+        s.outline(0, inside=False)
+        # Dozing: closed eyes as two flat lids, a small content smile
+        s.rect(29, 22, 5, 1, 0, 2)
+        s.rect(42, 22, 5, 1, 0, 2)
+        s.rect(36, 27, 5, 1, 0, 2)
+        s.set(35, 26, 0, 2)
+        s.set(41, 26, 0, 2)
+    elif state == "startled":
         s.ellipse(38, 24, 22, 11, 7, 3)
         s.ellipse(26, 18, 12, 10, 7, 3)
         s.ellipse(42, 16, 14, 11, 7, 3)
@@ -2779,8 +2793,8 @@ def draw_s11_cloud(plopped: bool) -> ba.PixelBuf:
 
 
 def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
-    """Pack terrace-scale Boom (Row 0: 4 x 44x38) and Bewildered Cloud (Row 1: 2 x 76x44)."""
-    sheet = ba.PixelBuf(176, 84, fill=ba.TRANSP, with_light=True)
+    """Pack terrace-scale Boom (Row 0: 4 x 44x38) and the cloud (Row 1: 3 x 76x44, startled, plopped, calm)."""
+    sheet = ba.PixelBuf(228, 84, fill=ba.TRANSP, with_light=True)
     for fi in range(4):
         fr = draw_s11_boom(fi)
         ox = fi * 44
@@ -2789,8 +2803,8 @@ def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
                 c = fr.get(x, y)
                 if c != ba.TRANSP:
                     sheet.set(ox + x, y, c, fr.get_light(x, y))
-    for fi, plop in enumerate((False, True)):
-        fr = draw_s11_cloud(plop)
+    for fi, state in enumerate(("startled", "plopped", "calm")):
+        fr = draw_s11_cloud(state)
         ox = fi * 76
         for y in range(44):
             for x in range(76):

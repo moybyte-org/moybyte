@@ -3885,10 +3885,13 @@
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
     // A slight settle before the bellow: the camera eases 6 px left into place over 0..1.70 s (the facade and
-    // the plaza the full amount, the wooded hills behind 0.4, the sky 0.1); the impact and bellow shakes add on top
+    // the plaza the full amount, the wooded hills behind 0.4, the sky 0.1); the impact and bellow shakes add on top.
+    // On the desk it also tilts down 10 px from the sky, where the cloud dozes over the roof, and settles 6 px
+    // above the desk's usual origin so the cloud's face stays in frame (the T-Deck already sees the sky).
     const drift = 6 - camDrift(lt, 0.0, 1.70, 6);
+    const tilt = Math.min(framing.oy, 16 - camDrift(lt, 0.0, 1.70, 10));
     const ox = framing.ox + camX + drift;
-    const oy = framing.oy + camY;
+    const oy = framing.oy - tilt + camY;
     const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
 
     const rimFlash = roaring && (Math.floor(lt * 16) % 3 === 0);
@@ -4037,7 +4040,7 @@
     if (roaring) {
       const ru = (lt - 1.75) / 0.60;
       for (let k = 0; k < 3; k++) {
-        const r = Math.round(18 + ((ru * 146 + k * 48) % 146));
+        const r = Math.round(18 + ((ru * S11_RING_SPAN + k * S11_RING_GAP) % S11_RING_SPAN));
         const rcx = 192 - ox, rcy = 186 - oy;
         fbCircle(fb, vpW, vpH, rcx, rcy, r, (k % 2 === 0) ? 7 : 10);
         fbCircle(fb, vpW, vpH, rcx, rcy, r + 1, 19);
@@ -4055,20 +4058,62 @@
       }
     }
 
-    // 8) Bewildered pixel CLOUD dropping straight from top (2.35..2.65 s) & pancaking flat onto roof crest!
-    if (lt >= 2.35 && sheet) {
-      const dropU = Math.min(1, (lt - 2.35) / 0.30);
-      const landedCloud = (dropU >= 1);
-      const cy = landedCloud ? 6 : Math.round(-38 + 44 * dropU * dropU);
-      const cSlot = landedCloud ? 1 : 0;
-      blitSprite(fb, vpW, vpH, sheet, cSlot * 76, 38, 76, 44, 192 - 38 - ox, cy - oy);
-      if (landedCloud && lt < 2.94) {
-        fbLine(fb, vpW, vpH, 152 - ox, 34 - oy, 143 - ox, 29 - oy, 7);
-        fbLine(fb, vpW, vpH, 154 - ox, 38 - oy, 145 - ox, 38 - oy, 48);
-        fbLine(fb, vpW, vpH, 232 - ox, 34 - oy, 241 - ox, 29 - oy, 7);
-        fbLine(fb, vpW, vpH, 230 - ox, 38 - oy, 239 - ox, 38 - oy, 48);
+    // 8) The cloud dozes in the sky over the right half of the roof from the first frame. The bellow makes no
+    //    sound but still has force: each time the outermost shockwave ring reaches it, it jolts (a wobble, a
+    //    startled face); the last ring flings it up out of the sky, and it drops and plops onto the roof.
+    if (sheet) {
+      const cx0 = 252, restY = -1, plopY = 8, flingY = -30;
+      const hits = s11CloudHits();
+      const firstHit = hits[0], lastHit = hits[hits.length - 1];
+      const flingEnd = lastHit + 0.09, landT = flingEnd + 0.25;
+      let cx = cx0, cy = restY + ((Math.floor(t * 1.2) & 1) ? 1 : 0), cSlot = 2;
+      if (lt >= firstHit) cSlot = 0;
+      if (lt < lastHit) {
+        for (const h of hits) {
+          const age = lt - h;
+          if (age >= 0 && age < 0.14) {
+            cx = cx0 + ((Math.floor(lt * 24) & 1) ? 2 : -2);
+            cy = restY - Math.round(3 * (1 - age / 0.14));
+            if (age < 0.08) {
+              // Shock ticks where the ring struck the cloud's lower-left edge
+              fbLine(fb, vpW, vpH, cx0 + 14 - ox, 36 - oy, cx0 + 8 - ox, 41 - oy, 7);
+              fbLine(fb, vpW, vpH, cx0 + 20 - ox, 38 - oy, cx0 + 18 - ox, 45 - oy, 7);
+              fbLine(fb, vpW, vpH, cx0 + 8 - ox, 30 - oy, cx0 + 2 - ox, 32 - oy, 10);
+            }
+          }
+        }
+      } else if (lt < flingEnd) {
+        const u = (lt - lastHit) / (flingEnd - lastHit);
+        cx = cx0 + 4;
+        cy = Math.round(restY + (flingY - restY) * (1 - (1 - u) * (1 - u)));
+      } else if (lt < landT) {
+        const u = (lt - flingEnd) / (landT - flingEnd);
+        cx = cx0 + 4 - Math.round(4 * u);
+        cy = Math.round(flingY + (plopY - flingY) * u * u);
+      } else {
+        cx = cx0; cy = plopY; cSlot = 1;
+      }
+      blitSprite(fb, vpW, vpH, sheet, cSlot * 76, 38, 76, 44, cx - ox, cy - oy);
+      if (cSlot === 1 && lt < landT + 0.29) {
+        fbLine(fb, vpW, vpH, cx - 2 - ox, cy + 28 - oy, cx - 11 - ox, cy + 23 - oy, 7);
+        fbLine(fb, vpW, vpH, cx - ox, cy + 32 - oy, cx - 9 - ox, cy + 32 - oy, 48);
+        fbLine(fb, vpW, vpH, cx + 78 - ox, cy + 28 - oy, cx + 87 - ox, cy + 23 - oy, 7);
+        fbLine(fb, vpW, vpH, cx + 76 - ox, cy + 32 - oy, cx + 85 - ox, cy + 32 - oy, 48);
       }
     }
+  }
+
+  // Shot 11's bellow rings: three rings 18..18+SPAN px from Boom's mouth over the 0.60 s bellow, GAP apart.
+  // The cloud dozing over the right roof is struck when a ring passes S11_RING_HIT (its lower-left edge).
+  const S11_RING_SPAN = 166, S11_RING_GAP = 55, S11_RING_HIT = 172;
+  function s11CloudHits() {
+    const hits = [];
+    for (let k = 0; k < 3; k++) {
+      let u = (S11_RING_HIT - 18 - k * S11_RING_GAP) / S11_RING_SPAN;
+      while (u < 0) u += 1;
+      hits.push(1.75 + u * 0.60);
+    }
+    return hits.sort((a, b) => a - b);
   }
 
   function renderShot12(fb, vpW, vpH, framing) {
