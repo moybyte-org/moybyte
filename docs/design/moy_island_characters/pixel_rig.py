@@ -1,0 +1,1890 @@
+#!/usr/bin/env python3
+"""Moy Island pixel characters: one parametric rig, seven Moys, three sizes.
+
+Every frame is a pose description (a dict of rig parameters, `pose()`), and
+each size is a renderer of that description:
+
+  close  32x32 body grid (the canonical 16x16 body doubled): the master,
+         with pupils that look, brows and the full mouth set
+  wide   16x16, the canonical body of chrome.py's "moy" sprite
+  far    8x8, silhouette, body colour and one accessory cue
+
+`python3 pixel_rig.py` writes the indexed MOY64 sheets, `sheets.json` and the
+RGB review sheets into `pixel/`. `build()` returns the same in memory.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from PIL import Image, ImageDraw
+
+HERE = pathlib.Path(__file__).resolve().parent
+OUT_DIR = HERE / "pixel"
+
+# The exact bytes of device/device_canvas.py's MOY64_RGB.
+MOY64_HEX = (
+    "0000001d2b537e2553008751ab52365f574fc2c3c7fff1e8"
+    "ff004dffa300ffec2700e43629adff83769cff77a8ffccaa"
+    "e6a1a1e6b9a1e6d2a1aee6a1a1e6d1a1d1e6a1b4e6b7a1e6"
+    "d8a1e6e6a1cae6a1b1a1e6e68c6b4da88d7966502eccbf9f"
+    "50734757382b857a6d9e936ae0582de0992dd2e02d30e02d"
+    "2de08a2de0e02d8ae0512de0a72de0e02dc4e02d7871e02d"
+    "dae1f2afb6c7828899585d6be6dcd38c857e393d47292929"
+    "662e2e66492e2e66552e55662e3e66402e66662e60662e45"
+)
+_B = bytes.fromhex(MOY64_HEX)
+MOY64_RGB = [(_B[i * 3], _B[i * 3 + 1], _B[i * 3 + 2]) for i in range(64)]
+TRANSPARENT = 64          # the sheets' transparent index (slot 64, magenta key)
+FPS = 12
+CHARACTERS = ("moy", "zip", "chill", "doodle", "boom", "grim", "cog")
+
+
+# --------------------------------------------------------------------------
+# Pixel grid
+# --------------------------------------------------------------------------
+
+class Grid:
+    """A palette-index raster; drawing outside it is counted, not ignored."""
+
+    def __init__(self, w: int, h: int) -> None:
+        self.w, self.h = w, h
+        self.px = [TRANSPARENT] * (w * h)
+        self.clipped = 0
+
+    def get(self, x: int, y: int) -> int:
+        if 0 <= x < self.w and 0 <= y < self.h:
+            return self.px[y * self.w + x]
+        return TRANSPARENT
+
+    def put(self, x: int, y: int, c: int) -> None:
+        if c == TRANSPARENT:
+            return
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.px[y * self.w + x] = c
+        else:
+            self.clipped += 1
+
+    def mirrored(self, axis2: int) -> "Grid":
+        """Mirror about the column axis2/2 (x -> axis2 - x)."""
+        g = Grid(self.w, self.h)
+        for y in range(self.h):
+            for x in range(self.w):
+                c = self.px[y * self.w + x]
+                if c != TRANSPARENT:
+                    g.put(axis2 - x, y, c)
+        g.clipped += self.clipped
+        return g
+
+    def bbox(self) -> Optional[Tuple[int, int, int, int]]:
+        xs = [i % self.w for i, c in enumerate(self.px) if c != TRANSPARENT]
+        ys = [i // self.w for i, c in enumerate(self.px) if c != TRANSPARENT]
+        if not xs:
+            return None
+        return min(xs), min(ys), max(xs) + 1, max(ys) + 1
+
+
+def edge_of(mask, ol: int, open_row=None, seeds=frozenset()):
+    """The outline band of a mask: pixels within ol 4-steps of its outside.
+
+    Neighbours on open_row count as inside (a shape that continues there).
+    """
+    edge = set(p for p in seeds if p in mask)
+    for (x, y) in mask:
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if (nx, ny) not in mask and ny != open_row:
+                edge.add((x, y))
+                break
+    cur = set(edge)
+    for _ in range(ol - 1):
+        nxt = set()
+        for (x, y) in mask:
+            if (x, y) in edge:
+                continue
+            for q in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if q in cur:
+                    nxt.add((x, y))
+                    break
+        edge |= nxt
+        cur = nxt
+    return edge
+
+
+def disk(cx: float, cy: float, r: float):
+    """Pixels whose centres lie within r of (cx, cy)."""
+    out = set()
+    for y in range(int(cy - r) - 1, int(cy + r) + 2):
+        for x in range(int(cx - r) - 1, int(cx + r) + 2):
+            if (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r:
+                out.add((x, y))
+    return out
+
+
+def seg(p0, p1, r: float):
+    """Pixels whose centres lie within r of the segment p0-p1."""
+    (x0, y0), (x1, y1) = p0, p1
+    dx, dy = x1 - x0, y1 - y0
+    ll = dx * dx + dy * dy or 1.0
+    out = set()
+    for y in range(int(min(y0, y1) - r) - 1, int(max(y0, y1) + r) + 2):
+        for x in range(int(min(x0, x1) - r) - 1, int(max(x0, x1) + r) + 2):
+            px, py = x + 0.5, y + 0.5
+            t = max(0.0, min(1.0, ((px - x0) * dx + (py - y0) * dy) / ll))
+            qx, qy = x0 + t * dx - px, y0 + t * dy - py
+            if qx * qx + qy * qy <= r * r:
+                out.add((x, y))
+    return out
+
+
+def poly(points):
+    """Pixels whose centres lie inside the polygon (even-odd)."""
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    out = set()
+    n = len(points)
+    for y in range(int(min(ys)) - 1, int(max(ys)) + 2):
+        for x in range(int(min(xs)) - 1, int(max(xs)) + 2):
+            px, py = x + 0.5, y + 0.5
+            inside = False
+            for i in range(n):
+                ax, ay = points[i]
+                bx, by = points[(i + 1) % n]
+                if (ay > py) != (by > py):
+                    if px < ax + (py - ay) * (bx - ax) / (by - ay):
+                        inside = not inside
+            if inside:
+                out.add((x, y))
+    return out
+
+
+def rdiv(a: int, b: int) -> int:
+    """a / b rounded half away from zero (b > 0)."""
+    if a >= 0:
+        return (2 * a + b) // (2 * b)
+    return -((-2 * a + b) // (2 * b))
+
+
+# --------------------------------------------------------------------------
+# Sizes: one renderer description per size
+# --------------------------------------------------------------------------
+
+SIZES = {
+    "close": dict(
+        div=1, cell=(56, 52), ground=48, ax=28,
+        W=28, H=26, nw=8, nh=8, ol=2,
+        tl=(4, 2, 1, 1), tr=(2, 1), sh=(2, 1), br=(4, 2, 1, 1), bl=(4, 2, 1, 1),
+        open_bottom=False, band_h=3,
+        shine=((4, 4), (5, 4), (6, 4), (7, 4), (4, 5), (5, 5), (6, 5), (7, 5)),
+        foot_w=9, foot_xl=2, foot_xr=14, foot_style="boot", feet_front=False,
+        foot_below=4, foot_overlap=2,
+        eye_w=4, eye_h=4, eye_xl=6, eye_xr=12, eye_y=10,
+        mouth_cx=10, mouth_y=16, brow_dy=2,
+    ),
+    "wide": dict(
+        div=2, cell=(28, 26), ground=24, ax=14,
+        W=14, H=14, nw=4, nh=4, ol=1,
+        tl=(2, 1), tr=(1,), sh=(1,), br=(2, 1), bl=(2, 1),
+        open_bottom=False, band_h=1,
+        shine=((2, 2), (3, 2)),
+        foot_w=5, foot_xl=1, foot_xr=7, foot_style="boot", feet_front=True,
+        foot_below=1, foot_overlap=0,
+        eye_w=2, eye_h=2, eye_xl=3, eye_xr=6, eye_y=5,
+        mouth_cx=5, mouth_y=8, brow_dy=1,
+    ),
+    "far": dict(
+        div=4, cell=(16, 16), ground=14, ax=8,
+        W=8, H=7, nw=2, nh=2, ol=1,
+        tl=(1,), tr=(), sh=(1,), br=(1,), bl=(1,),
+        open_bottom=True, band_h=1,
+        shine=(),
+        foot_w=2, foot_xl=1, foot_xr=5, foot_style="nub", feet_front=True,
+        foot_below=1, foot_overlap=0,
+        eye_w=1, eye_h=1, eye_xl=2, eye_xr=4, eye_y=3,
+        mouth_cx=3, mouth_y=5, brow_dy=1,
+    ),
+}
+SIZE_NAMES = ("close", "wide", "far")
+
+
+def sc(v: int, div: int) -> int:
+    """A close-grid amount at a smaller size, rounded half away from zero."""
+    return rdiv(v, div) if div > 1 else v
+
+
+# --------------------------------------------------------------------------
+# Pose description
+# --------------------------------------------------------------------------
+
+DEFAULT_POSE = dict(
+    facing=1,          # +1 right (notch side), -1 left: the whole sprite mirrors
+    view="front",      # "front" or "back" (no face, notch mirrored)
+    sq=0,              # squash(-)/stretch(+) in close px: W-=sq, H+=sq
+    lean=0,            # top-of-body shear toward the facing side, close px
+    lift=0,            # hop height above the ground, close px
+    planted=False,     # feet stay on the ground while the body lifts
+    feet="stand",      # stand walk_a walk_b pass_l pass_r run_a run_b skid sit dangle tuck
+    x=0,               # whole-sprite offset (shake, step), close px
+    eyes="open",       # open blink half wide squint happy closed angry worried
+    look=None,         # (dx, dy) in -1..1, screen space; None = the rest gaze
+    look_r=None,       # right eye's own look (cross-eyed, twitch)
+    brows="none",      # none flat raised angry worried skeptical
+    mouth="smile",     # smile grin flat o O teeth frown tongue tremble smirk yell bellow none
+    sweat=False,
+    blush=False,
+    hold=2,            # 12 fps ticks the frame holds
+)
+
+
+def pose(**kw) -> dict:
+    p = dict(DEFAULT_POSE)
+    for k in kw:
+        if k not in DEFAULT_POSE and not k.startswith("x_"):
+            raise KeyError(f"unknown pose parameter {k}")
+    p.update(kw)
+    return p
+
+
+# Foot offsets (left foot, right foot) in close px, right-facing: (dx, dy).
+FOOT_PHASES = {
+    "stand": ((0, 0), (0, 0)),
+    "walk_a": ((-2, 0), (2, 0)),
+    "walk_b": ((2, 0), (-2, 0)),
+    "pass_l": ((0, -2), (0, 0)),
+    "pass_r": ((0, 0), (0, -2)),
+    "run_a": ((-3, -1), (3, 0)),
+    "run_b": ((3, 0), (-3, -2)),
+    "skid": ((-1, 0), (4, 0)),
+    "sit": ((3, 0), (5, 0)),
+    "dangle": ((1, 0), (2, 0)),
+    "tuck": ((1, -2), (-1, -2)),
+}
+
+
+# --------------------------------------------------------------------------
+# Face kits, per size
+# --------------------------------------------------------------------------
+
+# Mouth patterns: k outline/ink, w white, r mouth interior, t tongue, b body.
+MOUTHS = {
+    "close": {
+        "smile": ("kk......kk", ".kkk..kkk.", "..kkkkkk.."),
+        "grin": ("kkkkkkkkkk", "kwwwwwwwwk", ".kwwwwwwk.", "..kkkkkk.."),
+        "flat": ("kkkkkk",),
+        "o": (".kk.", "krrk", "krrk", ".kk."),
+        "O": (".kkkk.", "krrrrk", "krrrrk", "krttrk", ".kkkk."),
+        "teeth": ("kkkkkkkk", "kwkwwkwk", "kkkkkkkk"),
+        "frown": ("...kkkk...", ".kk....kk.", "k........k"),
+        "tongue": ("k........k", ".kk....kk.", "...kkkkk..", "....kttk..", ".....kk..."),
+        "tremble": (".kk..kk.", "k..kk..k"),
+        "smirk": (".......k", "......k.", "kkkkkk.."),
+        "yell": ("kkkkkkkk", "kwwwwwwk", "krrrrrrk", "krrttrrk", ".kkkkkk."),
+        "bellow": (".kkkkkkkk.", "kwwwwwwwwk", "krrrrrrrrk", "krrrrrrrrk",
+                   "krrrttrrrk", ".kkkkkkkk."),
+        "none": (),
+    },
+    "wide": {
+        "smile": ("k...k", ".kkk."),
+        "grin": ("kkkkk", ".kwk."),
+        "flat": (".kkk.",),
+        "o": (".k.", "krk", ".k."),
+        "O": (".kkk.", "krrrk", ".kkk."),
+        "teeth": ("kkkkk", "kwkwk", "kkkkk"),
+        "frown": (".kkk.", "k...k"),
+        "tongue": ("k...k", ".kkkt"),
+        "tremble": (".k.k.", "k.k.k"),
+        "smirk": ("....k", "kkkk."),
+        "yell": ("kkkkk", "krtrk", ".kkk."),
+        "bellow": (".kkk.", "krrrk", "krtrk", ".kkk."),
+        "none": (),
+    },
+    "far": {
+        "o": ("k",), "O": ("krk",), "yell": ("krk",), "bellow": ("krk",),
+        "none": (),
+    },
+}
+FAR_MOUTH_DEFAULT = ("kkk",)
+
+
+def eye_pixels(size: str, state: str, look: Tuple[int, int], side: int):
+    """Pixels (x, y, role) of one eye relative to its white's top-left.
+
+    side is -1 for the left eye and +1 for the right one (inner = -side).
+    Roles: E eye white, k ink, b body (lid fill).
+    """
+    dx, dy = look
+    out = []
+    if size == "close":
+        def white(rows):
+            for y in rows:
+                for x in range(4):
+                    out.append((x, y, "E"))
+
+        def pupil(px, py, h=2):
+            for y in range(py, py + h):
+                for x in (px, px + 1):
+                    out.append((x, y, "k"))
+        px, py = 1 + dx, 1 + dy
+        if state == "open":
+            white(range(4)); pupil(px, py)
+        elif state == "wide":
+            white(range(-1, 4)); pupil(px, dy + 1)
+        elif state == "half":
+            out.extend((x, 1, "k") for x in range(4))
+            white((2, 3)); pupil(px, 2)
+        elif state == "squint":
+            out.extend((x, 2, "k") for x in range(4))
+            white((3,)); pupil(px, 3, 1)
+        elif state == "blink":
+            out.extend((x, 2, "k") for x in range(4))
+        elif state == "happy":
+            out.extend([(1, 1, "k"), (2, 1, "k"), (0, 2, "k"), (3, 2, "k")])
+        elif state == "closed":
+            out.extend([(0, 2, "k"), (3, 2, "k"), (1, 3, "k"), (2, 3, "k")])
+        elif state in ("angry", "worried"):
+            white(range(4)); pupil(px, max(py, 1) if state == "worried" else 2)
+            # the lid cuts the corner the brow presses on
+            inner = 3 if side < 0 else 0
+            outer = 3 - inner
+            if state == "angry":
+                cut = [(inner, 0), (inner + (1 if inner == 0 else -1), 0), (inner, 1)]
+            else:
+                cut = [(outer, 0), (outer + (1 if outer == 0 else -1), 0), (outer, 1)]
+            out = [(x, y, "b") if (x, y) in cut else (x, y, r) for x, y, r in out]
+        else:
+            raise KeyError(state)
+        return out
+    if size == "wide":
+        px = 1 if dx >= 0 else 0
+        py = 1 if dy >= 0 else 0
+        if state == "open":
+            out = [(x, y, "E") for y in (0, 1) for x in (0, 1)]
+            out.append((px, py, "k"))
+        elif state == "wide":
+            out = [(x, y, "E") for y in (-1, 0, 1) for x in (0, 1)]
+            out.append((px, 1 if dy > 0 else 0, "k"))
+        elif state == "half":
+            out = [(0, 0, "k"), (1, 0, "k"), (0, 1, "E"), (1, 1, "E"), (px, 1, "k")]
+        elif state == "squint":
+            out = [(0, 1, "E"), (1, 1, "E"), (px, 1, "k")]
+        elif state in ("blink", "closed"):
+            out = [(0, 1, "k"), (1, 1, "k")]
+        elif state == "happy":
+            out = [(0, 0, "k"), (1, 0, "k"), (-1, 1, "k"), (2, 1, "k")]
+        elif state in ("angry", "worried"):
+            inner = 1 if side < 0 else 0
+            cut = inner if state == "angry" else 1 - inner
+            out = [(x, y, "E") for y in (0, 1) for x in (0, 1)]
+            out = [(x, y, "k" if (x, y) == (cut, 0) else r) for x, y, r in out]
+            out.append((px, 1, "k"))
+        else:
+            raise KeyError(state)
+        return out
+    # far: one pixel
+    if state in ("blink", "closed", "happy"):
+        return [(0, 0, "k")]
+    return [(min(0, dx), min(0, dy) if state != "wide" else 0, "E")]
+
+
+def brow_pixels(size: str, state: str, side: int):
+    if state == "none" or size == "far":
+        return []
+    if state == "skeptical":
+        state = "flat" if side < 0 else "raised"
+    if size == "close":
+        rows = {
+            "flat": [(0, -2), (1, -2), (2, -2), (3, -2)],
+            "raised": [(0, -2), (1, -3), (2, -3), (3, -2)],
+            "angry": [(0, -3), (1, -3), (2, -2), (3, -2)],
+            "worried": [(0, -2), (1, -2), (2, -3), (3, -3)],
+        }[state]
+        w = 4
+    else:
+        rows = {
+            "flat": [(0, -1), (1, -1)],
+            "raised": [(0, -2), (1, -2)],
+            "angry": [(0, -2), (1, -1)],
+            "worried": [(0, -1), (1, -2)],
+        }[state]
+        w = 2
+    if side > 0:
+        rows = [(w - 1 - x, y) for x, y in rows]
+    return rows
+
+
+# --------------------------------------------------------------------------
+# The rig: one frame of one character at one size
+# --------------------------------------------------------------------------
+
+def _ins(tab: Sequence[int], i: int) -> int:
+    return tab[i] if 0 <= i < len(tab) else 0
+
+
+class Frame:
+    """Builds one cell. Drawing happens right-facing; facing -1 mirrors at the end."""
+
+    def __init__(self, ch: dict, p: dict, size: str) -> None:
+        S = SIZES[size]
+        if p["facing"] < 0:
+            p = dict(p)
+            for k in ("look", "look_r"):
+                if p[k] is not None:
+                    p[k] = (-p[k][0], p[k][1])
+        self.ch, self.p, self.size, self.S = ch, p, size, S
+        d = self.d = S["div"]
+        self.g = Grid(*S["cell"])
+        self.colors = dict(ch["colors"])
+        if p.get("x_grey"):
+            self.colors.update(ch.get("grey", {}))
+        sq = sc(p["sq"], d)
+        self.W, self.H = S["W"] - sq, S["H"] + sq
+        self.lean = sc(p["lean"], d)
+        self.lift = sc(p["lift"], d)
+        self.back = p["view"] == "back"
+        ax = S["ax"] + sc(p["x"], d)
+        self.ax = ax
+        fc = (S["foot_xl"] + S["foot_xr"] + S["foot_w"] - 1) // 2
+        self.nbx = ax - fc                       # the neutral body's left column
+        self.bx = self.nbx + (S["W"] - self.W) // 2
+        ground = S["ground"]
+        if p["feet"] in ("sit", "dangle"):
+            self.by = ground - self.H - self.lift
+        else:
+            self.by = ground - S["foot_below"] - self.H - self.lift
+        self.ground = ground
+        self.meta: Dict[str, object] = {}
+        self._mask()
+
+    # ---- geometry -------------------------------------------------------
+    def shift(self, ly: int) -> int:
+        H = self.H
+        return rdiv(self.lean * (H - 1 - ly), H - 1) if H > 1 else 0
+
+    def at(self, lx: int, ly: int) -> Tuple[int, int]:
+        """Body-local point -> cell point, with the lean of that row."""
+        return self.bx + lx + self.shift(ly), self.by + ly
+
+    def head_right(self) -> int:
+        return self.W - self.S["nw"] - 1
+
+    def _span(self, ly: int) -> Tuple[int, int]:
+        S, W, H = self.S, self.W, self.H
+        x0 = max(_ins(S["tl"], ly), _ins(S["bl"], H - 1 - ly))
+        if ly < S["nh"]:
+            x1 = W - S["nw"] - 1 - _ins(S["tr"], ly)
+        else:
+            x1 = W - 1 - max(_ins(S["sh"], ly - S["nh"]), _ins(S["br"], H - 1 - ly))
+        if self.back:
+            x0, x1 = W - 1 - x1, W - 1 - x0
+        return x0, x1
+
+    def _mask(self) -> None:
+        self.rows: Dict[int, Tuple[int, int]] = {}
+        self.mask = set()
+        for ly in range(self.H):
+            x0, x1 = self._span(ly)
+            cx0, cy = self.at(x0, ly)
+            cx1 = cx0 + (x1 - x0)
+            self.rows[ly] = (cx0, cx1)
+            for x in range(cx0, cx1 + 1):
+                self.mask.add((x, cy))
+
+    def inside(self, x: int, y: int) -> bool:
+        return (x, y) in self.mask
+
+    # ---- drawing helpers -------------------------------------------------
+    def color(self, role: str) -> int:
+        if role in self.colors:
+            return self.colors[role]
+        if role == "k":
+            return 0
+        if role == "b":
+            return self.colors["B"]
+        if role == "w":
+            return 7
+        if len(role) == 1 and role in "0123456789":
+            return int(role)
+        raise KeyError(role)
+
+    def put(self, x: int, y: int, role) -> None:
+        self.g.put(x, y, role if isinstance(role, int) else self.color(role))
+
+    def stamp(self, x0: int, y0: int, rows: Sequence[str], keys: Optional[dict] = None,
+              only_inside: bool = False) -> None:
+        """Pattern rows at a cell point; '.' skips. keys map chars to roles/indices."""
+        for j, row in enumerate(rows):
+            for i, ch in enumerate(row):
+                if ch == ".":
+                    continue
+                x, y = x0 + i, y0 + j
+                if only_inside and not self.inside(x, y):
+                    continue
+                role = keys[ch] if keys and ch in keys else ch
+                self.put(x, y, role)
+
+    def part(self, lx: int, ly: int, rows: Sequence[str], keys=None, rigid_row=None,
+             only_inside=False) -> None:
+        """A rigid pattern at a body-local point, riding the lean of rigid_row.
+
+        In the back view the pattern mirrors with the body.
+        """
+        if not rows:
+            return
+        w = max(len(r) for r in rows)
+        if self.back:
+            lx = self.W - lx - w
+            rows = [r.ljust(w, ".")[::-1] for r in rows]
+        sh = self.shift(ly if rigid_row is None else rigid_row)
+        self.stamp(self.bx + lx + sh, self.by + ly, rows, keys, only_inside)
+
+    def to_cell(self, pts, rigid_row: int):
+        """Body-local pixel set -> cell pixel set (lean of rigid_row, back mirror)."""
+        sh = self.shift(rigid_row)
+        out = set()
+        for (x, y) in pts:
+            if self.back:
+                x = self.W - 1 - x
+            out.add((self.bx + x + sh, self.by + y))
+        return out
+
+    def stamp_local(self, lx: int, ly: int, rows: Sequence[str], keys=None,
+                    only_inside=False, row_shift=True) -> None:
+        """Pattern at a body-local point, each row riding that row's lean."""
+        for j, row in enumerate(rows):
+            if row_shift:
+                x0, y0 = self.at(lx, ly + j)
+            else:
+                x0, y0 = self.at(lx, ly)
+                y0 += j
+            self.stamp(x0, y0, (row,), keys, only_inside)
+
+    # ---- parts -------------------------------------------------------------
+    def draw_body(self) -> None:
+        S, H = self.S, self.H
+        ol = S["ol"]
+        open_row = self.by + H if S["open_bottom"] else None
+        band_top = H - S["band_h"] - (0 if S["open_bottom"] else ol)
+        seeds = set()
+        if S["nh"] > 0:
+            wall = self.rows[S["nh"] - 1][0 if self.back else 1]
+            seeds.add((wall, self.by + S["nh"]))
+        edge = edge_of(self.mask, ol, open_row, seeds)
+        for (x, y) in self.mask:
+            ly = y - self.by
+            if (x, y) in edge:
+                self.put(x, y, 0)
+            elif ly >= band_top:
+                self.put(x, y, "N")
+            else:
+                self.put(x, y, "B")
+        for (sx, sy) in S["shine"]:
+            if self.back:
+                sx = self.W - 1 - sx
+            x, y = self.at(sx, sy)
+            if self.g.get(x, y) == self.color("B"):
+                self.put(x, y, "S")
+
+    def foot_offsets(self) -> List[Tuple[int, int]]:
+        offs = FOOT_PHASES[self.p["feet"]]
+        spread = (self.W - self.S["W"]) // 4 if self.d == 1 else 0
+        out = []
+        for i, (dx, dy) in enumerate(offs):
+            sdx = sc(dx, self.d) + (-spread if i == 0 else spread)
+            out.append((sdx, sc(dy, self.d)))
+        return out
+
+    def feet_boxes(self) -> List[Tuple[int, int, int]]:
+        """(x0, top, bottom_row) of each foot in cell space."""
+        S, p = self.S, self.p
+        base_bottom = self.by + self.H - 1       # body's last row
+        out = []
+        for i, (dx, dy) in enumerate(self.foot_offsets()):
+            fx = S["foot_xl"] if i == 0 else S["foot_xr"]
+            x0 = self.nbx + fx + dx
+            if p["feet"] == "sit":
+                bot = base_bottom
+                top = bot - (3 if self.d == 1 else 1)
+            elif p["feet"] == "dangle":
+                top = base_bottom - S["foot_overlap"]
+                bot = base_bottom + S["foot_below"] + (2 if self.d == 1 else 1) + dy
+            else:
+                if p["planted"] or self.lift <= 0:
+                    bot = self.ground - 1 + dy
+                else:
+                    bot = base_bottom + S["foot_below"] + dy
+                top = min(base_bottom - S["foot_overlap"], bot - 1) if S["foot_style"] == "boot" else bot
+                if S["foot_style"] == "boot" and dy < 0:
+                    top = min(top, bot - 1)
+            out.append((x0, top, bot))
+        return out
+
+    def draw_feet(self) -> None:
+        draw_hook = self.ch.get("foot_draw")
+        deco = self.ch.get("foot_deco")
+        for i, (x0, top, bot) in enumerate(self.feet_boxes()):
+            if draw_hook and draw_hook(self, i, x0, top, bot):
+                continue
+            self._plain_foot(x0, top, bot)
+            if deco:
+                deco(self, i, x0, top, bot)
+
+    def _plain_foot(self, x0, top, bot) -> None:
+        S = self.S
+        w = S["foot_w"]
+        if S["foot_style"] == "nub":
+            for x in range(x0, x0 + w):
+                self.put(x, bot, 0)
+            return
+        mask = set()
+        for y in range(top, bot + 1):
+            inset = 1 if y == bot else 0
+            for x in range(x0 + inset, x0 + w - inset):
+                mask.add((x, y))
+        self.fill_shape(mask, "F", open_row=top - 1)
+
+    def fill_shape(self, mask, role, open_row=None, ol=None, seeds=()) -> None:
+        """A filled shape with the size's outline width around it."""
+        edge = edge_of(mask, self.S["ol"] if ol is None else ol, open_row, set(seeds))
+        for (x, y) in mask:
+            self.put(x, y, 0 if (x, y) in edge else role)
+
+    def ring_shape(self, mask, role) -> None:
+        """A thin shape filled with role and ringed by one outline pixel outside it."""
+        ring = set()
+        for (x, y) in mask:
+            for q in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if q not in mask:
+                    ring.add(q)
+        for (x, y) in ring:
+            self.put(x, y, 0)
+        for (x, y) in mask:
+            self.put(x, y, role(x, y) if callable(role) else role)
+
+    def face_layout(self):
+        S = self.S
+        ey = rdiv(S["eye_y"] * self.H, S["H"])
+        fx = (self.W - S["W"]) // 2
+        return fx, ey
+
+    def draw_face(self) -> None:
+        if self.back:
+            return
+        S, p, size = self.S, self.p, self.size
+        fx, ey = self.face_layout()
+        rest = self.ch.get("rest_look", (1, 1))
+        for side, ex in ((-1, S["eye_xl"]), (1, S["eye_xr"])):
+            look = p["look"] if p["look"] is not None else rest
+            if side > 0 and p["look_r"] is not None:
+                look = p["look_r"]
+            mid = ey + S["eye_h"] // 2
+            x0, y0 = self.bx + ex + fx + self.shift(mid), self.by + ey
+            for (x, y, role) in eye_pixels(size, p["eyes"], look, side):
+                self.put(x0 + x, y0 + y, role)
+            drop = self.ch.get("brow_drop", {}).get(size, 0)
+            for (x, y) in brow_pixels(size, p["brows"], side):
+                self.put(x0 + x, y0 + y + drop, 0)
+        my = ey + (S["mouth_y"] - S["eye_y"])
+        rows = self.ch.get("mouths", {}).get(size, {}).get(p["mouth"])
+        if rows is None:
+            rows = MOUTHS[size].get(p["mouth"])
+        if rows is None:
+            rows = FAR_MOUTH_DEFAULT if size == "far" else MOUTHS[size]["smile"]
+        if rows:
+            w = len(rows[0])
+            lx = S["mouth_cx"] + fx - (w // 2) + (1 if size == "close" else 0)
+            if size == "far":
+                lx = S["mouth_cx"] + fx - (w // 2)
+            x0 = self.bx + lx + self.shift(my + len(rows) // 2)
+            keys = {"r": 2, "t": 14, "w": 7, "k": 0, "b": "B"}
+            keys.update(self.ch.get("mouth_keys", {}))
+            self.stamp(x0, self.by + my, rows, keys)
+        if p["blush"] and size != "far":
+            for ex in (S["eye_xl"] - 1, S["eye_xr"] + S["eye_w"] - (1 if size == "close" else 0)):
+                bw = 2 if size == "close" else 1
+                x0 = self.bx + ex + fx + self.shift(ey + S["eye_h"])
+                for i in range(bw):
+                    self.put(x0 + i, self.by + ey + S["eye_h"] + (1 if size == "close" else 0), 14)
+        if p["sweat"] and size != "far":
+            lx = self.head_right() + (3 if size == "close" else 2)
+            if size == "close":
+                self.stamp_local(lx, 1, (".k.", "kck", "kck", ".k."), {"c": 12},
+                                 row_shift=False)
+            else:
+                self.stamp_local(lx, 1, ("c", "c"), {"c": 12}, row_shift=False)
+
+    # ---- assembly ------------------------------------------------------
+    def render(self) -> Tuple[Grid, dict]:
+        ch = self.ch
+        if self.p.get("x_only"):
+            return self.render_prop()
+        hooks = ch.get("parts", {})
+        for fn in hooks.get("back", ()):
+            fn(self)
+        if not self.S["feet_front"] and self.p["feet"] != "sit":
+            self.draw_feet()
+        self.draw_body()
+        for fn in hooks.get("body", ()):
+            fn(self)
+        if self.S["feet_front"] or self.p["feet"] == "sit":
+            self.draw_feet()
+        for fn in hooks.get("under_face", ()):
+            fn(self)
+        self.draw_face()
+        for fn in hooks.get("outfit", ()):
+            fn(self)
+        for fn in hooks.get("front", ()):
+            fn(self)
+        g = self.g
+        boxes = self.feet_boxes()
+        foot_l = boxes[0][0]
+        foot_r = boxes[1][0] + self.S["foot_w"] - 1
+        grounded = self.p["feet"] in ("sit", "dangle") or self.lift <= 0 or self.p["planted"]
+        anchor_y = self.ground if grounded else max(b[2] for b in boxes) + 1
+        meta = dict(anchor=[(foot_l + foot_r) // 2, anchor_y], grounded=grounded,
+                    body=[self.bx, self.by, self.W, self.H])
+        if self.p.get("x_contact"):
+            mid = self.H // 2
+            meta["contact"] = [self.rows[mid][0 if self.back else 1] + 1, self.by + mid]
+        meta.update(self.meta)
+        if self.p["facing"] < 0:
+            axis2 = 2 * self.ax
+            g = g.mirrored(axis2)
+            meta = _mirror_meta(meta, axis2)
+        return g, meta
+
+
+    def render_prop(self) -> Tuple[Grid, dict]:
+        """A detached prop alone in the cell, standing on the anchor."""
+        name = self.p["x_only"]
+        self.ch["props"][name](self, self.p.get("x_frame", 0))
+        meta = dict(anchor=[self.ax, self.ground], grounded=True, prop=name)
+        meta.update(self.meta)
+        g = self.g
+        if self.p["facing"] < 0:
+            axis2 = 2 * self.ax
+            g = g.mirrored(axis2)
+            meta = _mirror_meta(meta, axis2)
+        return g, meta
+
+
+def _mirror_meta(meta: dict, axis2: int) -> dict:
+    out = {}
+    for k, v in meta.items():
+        if k == "body":
+            x, y, w, h = v
+            out[k] = [axis2 - (x + w - 1), y, w, h]
+        elif isinstance(v, list) and len(v) == 2 and all(isinstance(i, int) for i in v):
+            out[k] = [axis2 - v[0], v[1]]
+        else:
+            out[k] = v
+    return out
+
+
+# --------------------------------------------------------------------------
+# Named poses: every character's common set, built from rig parameters
+# --------------------------------------------------------------------------
+
+COMMON_POSES = ("idle", "blink", "hop", "walk", "run", "lean_left", "lean_right",
+                "bump", "sit", "look_up", "happy", "surprised", "worried",
+                "angry", "sad")
+
+
+def common_rows(ch: dict) -> List[Tuple[str, List[dict]]]:
+    base = ch.get("base", {})
+
+    def P(**kw):
+        return pose(**{**base, **kw})
+
+    run_face = ch.get("run_face", {})
+    return [
+        ("idle", [P(hold=6), P(sq=-1, hold=6)]),
+        ("blink", [P(eyes="half", hold=1), P(eyes="blink", hold=1), P(eyes="half", hold=1)]),
+        ("hop", [P(sq=-3, hold=2),
+                 P(sq=3, lift=3, feet="tuck", hold=1),
+                 P(lift=7, feet="tuck", hold=2),
+                 P(sq=-3, hold=1),
+                 P(sq=1, hold=2)]),
+        ("walk", [P(feet="walk_a", hold=2),
+                  P(feet="pass_l", lift=1, planted=True, hold=2),
+                  P(feet="walk_b", hold=2),
+                  P(feet="pass_r", lift=1, planted=True, hold=2)]),
+        ("run", [P(feet="run_a", lean=2, sq=-1, hold=1, **run_face),
+                 P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **run_face),
+                 P(feet="run_b", lean=2, sq=-1, hold=1, **run_face),
+                 P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **run_face)]),
+        ("lean_left", [P(lean=-2, look=(-1, 0), hold=2), P(lean=-4, look=(-1, 0), hold=4)]),
+        ("lean_right", [P(lean=2, look=(1, 0), hold=2), P(lean=4, look=(1, 0), hold=4)]),
+        ("bump", [P(lean=-1, sq=-1, hold=2),
+                  P(lean=3, hold=1),
+                  P(lean=3, sq=2, x=1, hold=1, x_contact=True),
+                  P(lean=1, hold=2),
+                  P(hold=2)]),
+        ("sit", [P(feet="sit", sq=-1, hold=6)]),
+        ("look_up", [P(look=(0, -1), brows="raised", lean=-1, hold=4),
+                     P(look=(0, -1), brows="raised", lean=-1, sq=1, hold=6)]),
+        ("happy", [P(eyes="happy", mouth="grin", sq=-2, hold=2),
+                   P(eyes="happy", mouth="grin", sq=2, lift=2, feet="tuck", hold=2),
+                   P(eyes="happy", mouth="grin", hold=3)]),
+        ("surprised", [P(eyes="wide", brows="raised", mouth="o", sq=-2, hold=1),
+                       P(eyes="wide", brows="raised", mouth="O", sq=3, lift=1, hold=4)]),
+        ("worried", [P(eyes="worried", brows="worried", mouth="tremble", sweat=True, sq=-1, hold=2),
+                     P(eyes="worried", brows="worried", mouth="tremble", sweat=True, sq=-1, x=1, hold=2)]),
+        ("angry", [P(eyes="angry", brows="angry", mouth="teeth", sq=-2, lean=1, hold=2),
+                   P(eyes="angry", brows="angry", mouth="teeth", sq=-2, lean=1, x=1, hold=2)]),
+        ("sad", [P(eyes="half", look=(0, 1), brows="worried", mouth="frown", sq=-2, hold=6)]),
+    ]
+
+
+# --------------------------------------------------------------------------
+# Characters: colours, outfit parts per size, props, signature poses
+# --------------------------------------------------------------------------
+
+def _fx_ey(f: Frame) -> Tuple[int, int]:
+    return f.face_layout()
+
+
+# ---- Moy: the polishing cloth ---------------------------------------------
+
+def moy_cloth(f: Frame) -> None:
+    """The cloth pinned between Moy's flank and what it polishes.
+
+    It stays where the neutral body puts it, so a body shimmy rubs against it.
+    """
+    if not f.p.get("x_cloth"):
+        return
+    S = f.S
+    fc = (S["foot_xl"] + S["foot_xr"] + S["foot_w"] - 1) // 2
+    nbx = S["ax"] - fc
+    nby = S["ground"] - S["foot_below"] - S["H"]
+    dy = sc(f.p.get("x_cloth_dy", 0), f.d)
+    if f.size == "close":
+        rows = ("kkkkk..", "kyyyykk", "kyyyyyk", "kyyyyyk", ".kyyyk.", "..kkk..")
+        f.stamp(nbx + S["W"] - 3, nby + 11 + dy, rows, {"y": 10})
+    elif f.size == "wide":
+        f.stamp(nbx + S["W"] - 2, nby + 5 + dy, ("kkk", "kyyk", ".kk"), {"y": 10})
+    else:
+        f.stamp(nbx + S["W"] - 1, nby + 3, ("y",), {"y": 10})
+    f.meta["prop_tip"] = [nbx + S["W"] + (2 if f.d == 1 else 1), nby + (13 if f.d == 1 else 6) + dy]
+
+
+def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
+    P = pose
+    return [
+        ("polish", [P(x_cloth=1, lean=1, hold=2),
+                    P(x_cloth=1, lean=2, sq=1, x_cloth_dy=1, hold=2),
+                    P(x_cloth=1, lean=1, sq=0, hold=2),
+                    P(x_cloth=1, lean=2, sq=-1, x_cloth_dy=-1, hold=2),
+                    P(x_cloth=1, lean=1, eyes="happy", hold=2),
+                    P(x_cloth=1, lean=2, sq=1, eyes="happy", x_cloth_dy=1, hold=2)]),
+        ("idle_cloth", [P(x_cloth=1, hold=6), P(x_cloth=1, sq=-1, hold=6)]),
+        ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=2),
+                    P(eyes="wide", brows="raised", mouth="O", lean=-3, lift=3, feet="tuck", hold=1),
+                    P(eyes="closed", brows="worried", mouth="yell", lean=-6, lift=4, x=-2, feet="tuck", hold=1),
+                    P(eyes="closed", brows="worried", mouth="o", lean=-6, lift=1, x=-4, feet="tuck", sq=-2, hold=1),
+                    P(eyes="blink", mouth="tremble", sq=-4, x=-4, feet="sit", hold=2),
+                    P(eyes="open", look=(-1, -1), look_r=(1, -1), mouth="tremble", sq=-2, x=-4, feet="sit", hold=4)]),
+        ("dazed_sit", [P(eyes="open", look=(-1, -1), look_r=(1, -1), mouth="tremble", sq=-2, feet="sit", hold=4),
+                       P(eyes="open", look=(1, 1), look_r=(-1, 1), mouth="tremble", sq=-2, x=1, feet="sit", hold=4),
+                       P(eyes="half", mouth="flat", sq=-1, feet="sit", hold=6)]),
+        ("eye_contact", [P(look=(-1, 0), hold=3),
+                         P(look=(0, 0), eyes="wide", brows="raised", hold=2),
+                         P(look=(0, 0), mouth="flat", hold=6)]),
+        ("determined_nod", [P(eyes="angry", brows="angry", mouth="flat", hold=3),
+                            P(eyes="angry", brows="angry", mouth="flat", sq=-2, lean=1, hold=1),
+                            P(eyes="angry", brows="angry", mouth="smile", sq=1, hold=2),
+                            P(eyes="angry", brows="angry", mouth="smile", hold=4)]),
+        ("curious", [P(mouth="o", look=(1, -1), brows="raised", lean=1, hold=4)]),
+        ("droop_sit", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-3, hold=8)]),
+    ]
+
+
+# ---- Zip: sweatband, ties, sneakers, smoke puff --------------------------
+
+def _zip_ties_state(f: Frame) -> str:
+    st = f.p.get("x_ties")
+    if st:
+        return st
+    if f.p["feet"].startswith("run") or f.p["lean"] >= 3:
+        return "trail"
+    return "rest"
+
+
+ZIP_TIES = {
+    "wide": {
+        "rest": ("kww", ".kk", "kk.", "k.."),
+        "trail": ("kkww", ".kkk", "kkk."),
+        "flutter": (".kww", "kkkk", ".kk."),
+    },
+}
+
+
+# The two tails of the sweatband knot (body-local x, rows from the band's top).
+ZIP_TAILS = {
+    "rest": (((0.5, 1.2), (-3.5, 0.0), (-6.5, -0.4), (-8.6, 1.6), (-4.0, 2.9), (0.5, 3.0)),
+             ((0.5, 2.6), (-3.0, 4.6), (-5.6, 7.2), (-6.6, 9.4), (-2.4, 6.6), (0.5, 4.2))),
+    "trail": (((0.5, 1.0), (-5.0, 0.6), (-10.6, 0.2), (-6.0, 2.6), (0.5, 3.0)),
+              ((0.5, 2.6), (-5.0, 3.6), (-9.8, 5.4), (-4.5, 5.0), (0.5, 4.2))),
+    "flutter": (((0.5, 1.0), (-4.5, -0.2), (-10.0, 1.4), (-5.5, 2.4), (0.5, 3.0)),
+                ((0.5, 2.6), (-4.5, 4.6), (-10.2, 3.8), (-5.0, 5.6), (0.5, 4.2))),
+}
+
+
+def zip_band(f: Frame) -> None:
+    fx, ey = _fx_ey(f)
+    hr = f.head_right()
+    if f.size == "close":
+        r0 = ey - 6
+        n = hr + 3
+        rows = ("k" * n, "k" + "w" * (n - 2) + "k", "k" + "y" * (n - 2) + "k",
+                "k" + "w" * (n - 2) + "k", "k" * n)
+        for j, row in enumerate(rows):
+            f.part(-1, r0 + j, (row,), {"y": 10})
+        st = _zip_ties_state(f)
+        m = set()
+        for tail in ZIP_TAILS[st]:
+            m |= poly([(x, r0 + y) for x, y in tail])
+        f.ring_shape(f.to_cell(m, r0 + 2), 7)
+    elif f.size == "wide":
+        r0 = ey - 3
+        f.part(1, r0, ("w" * (hr - 1), "y" * (hr - 1)), {"y": 10})
+        pat = ZIP_TIES["wide"][_zip_ties_state(f)]
+        f.part(-len(pat[0]) + 1, r0, pat, rigid_row=r0)
+    else:
+        f.part(1, ey - 2, ("w" + "y" * (hr - 2),), {"y": 10})
+
+
+def zip_foot(f: Frame, i: int, x0: int, top: int, bot: int) -> None:
+    w = f.S["foot_w"]
+    if f.size == "close":
+        for x in range(x0 + 2, x0 + w - 2):
+            f.put(x, bot - 2, 7)
+        f.put(x0 + 3, bot - 3, 10)
+        f.put(x0 + 4, bot - 3, 10)
+    elif f.size == "wide":
+        f.put(x0 + 2, bot - 1, 10)
+        for x in range(x0 + 1, x0 + w - 1):
+            f.put(x, bot, 7)
+    else:
+        f.put(x0, bot, 7)
+        f.put(x0 + 1, bot, 7)
+        f.put(x0 - 1, bot, 0)
+        f.put(x0 + 2, bot, 0)
+
+
+def zip_puff(f: Frame, frame: int) -> None:
+    """The smoke puff Zip's sneakers leave behind: 0 burst, 1 drift, 2 fade."""
+    ax, gy = f.ax, f.ground
+    if f.size == "close":
+        shapes = [((0.0, -3.0, 2.8, 7), (-5.0, -5.0, 1.9, 6)),
+                  ((-1.0, -5.0, 2.4, 6), (-6.0, -7.0, 1.5, 6)),
+                  ((-2.0, -7.0, 1.6, 6), (-7.0, -9.0, 0.9, 6))][frame]
+        for (cx, cy, r, col) in shapes:
+            m = disk(ax + cx, gy + cy, r + 1)
+            f.fill_shape(m, col, ol=1)
+    elif f.size == "wide":
+        pats = [("kk.", "kwwk", ".kk"), (".kk", "k66k", ".kk."), ("k6", ".k")][frame]
+        f.stamp(ax - 2, gy - 4, pats, {"w": 7})
+    else:
+        f.put(ax - 1, gy - 2, (7, 6, 6)[frame])
+
+
+def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
+    b = ch["base"]
+
+    def P(**kw):
+        return pose(**{**b, **kw})
+    return [
+        ("skid", [P(feet="skid", lean=-3, sq=-2, eyes="wide", brows="raised", mouth="o", x_ties="trail", hold=1),
+                  P(feet="skid", lean=-4, sq=-3, eyes="wide", brows="raised", mouth="O", x_ties="flutter", hold=2),
+                  P(feet="skid", lean=-2, sq=-1, eyes="wide", mouth="O", x_ties="flutter", hold=2),
+                  P(lean=-1, sq=1, eyes="open", mouth="o", x_ties="rest", hold=2),
+                  P(sq=-1, hold=2)]),
+        ("impatient", [P(eyes="squint", brows="flat", mouth="flat", hold=6),
+                       P(eyes="squint", brows="angry", mouth="teeth", lift=1, feet="tuck", hold=2),
+                       P(eyes="squint", brows="angry", mouth="teeth", sq=-1, hold=2),
+                       P(eyes="wide", look=(1, 1), look_r=(-1, 1), brows="angry", mouth="teeth", lift=2, feet="tuck", sweat=True, hold=1),
+                       P(eyes="angry", brows="angry", mouth="teeth", sq=-2, sweat=True, x=1, hold=1)]),
+        ("feral_mash", [P(eyes="squint", brows="angry", mouth="flat", lean=2, hold=1),
+                        P(eyes="squint", brows="angry", mouth="teeth", lean=4, sq=2, x=1, hold=1, x_contact=True),
+                        P(eyes="angry", brows="angry", mouth="teeth", lean=2, sq=-1, hold=1),
+                        P(eyes="wide", look=(1, 1), look_r=(-1, -1), brows="angry", mouth="yell", lean=4, sq=3, x=2, hold=1, x_contact=True),
+                        P(eyes="squint", brows="angry", mouth="yell", lean=1, sq=-2, hold=1),
+                        P(eyes="wide", look=(1, 1), look_r=(1, -1), brows="angry", mouth="yell", lean=4, sq=3, x=2, hold=1, x_contact=True)]),
+        ("guilty", [P(eyes="wide", brows="raised", mouth="flat", sq=-2, hold=2),
+                    P(eyes="open", look=(-1, 0), brows="worried", mouth="tremble", hold=2),
+                    P(eyes="open", look=(1, 0), brows="worried", mouth="tremble", hold=2),
+                    P(eyes="half", look=(-1, 1), brows="worried", mouth="tremble", sweat=True, hold=6)]),
+        ("hyped", [P(eyes="open", look=(1, 0), mouth="grin", hold=3),
+                   P(eyes="happy", mouth="grin", lift=2, feet="tuck", sq=2, hold=2)]),
+        ("puff", [pose(x_only="puff", x_frame=0, hold=1), pose(x_only="puff", x_frame=1, hold=2),
+                  pose(x_only="puff", x_frame=2, hold=2)]),
+    ]
+
+
+# ---- Chill: shades, tapping foot ---------------------------------------------
+
+CHILL_SHADES_CLOSE = (
+    "kkkkkkkkkkkkkkkkkkkkkk",
+    "kknnnnnnnnkknnnnnnnnkk",
+    ".knnnnnnnnkknnnnnnnnk.",
+    ".knnnnnnnnkknnnnnnnnk.",
+    ".knnnnnnnnk.knnnnnnnk.",
+    "..knnnnnnnk.knnnnnnk..",
+    "...kkkkkkk...kkkkkkk..",
+)
+CHILL_GLINT_CLOSE = ((6, 1), (5, 2), (4, 3), (3, 4), (8, 2), (7, 3), (6, 4),
+                     (16, 1), (15, 2), (14, 3), (13, 4))
+
+
+def chill_shades(f: Frame) -> None:
+    fx, ey = _fx_ey(f)
+    glint = f.p.get("x_glint")
+    gcol = 7 if glint else 27
+    if f.back:
+        if f.size == "close":
+            f.part(0, ey - 1, ("k" * (f.W),))
+        else:
+            f.part(0, ey - 1, ("k" * f.W,))
+        return
+    if f.size == "close":
+        rows = [list(r) for r in CHILL_SHADES_CLOSE]
+        for (c, r) in CHILL_GLINT_CLOSE:
+            rows[r][c] = "g"
+        rows = ["".join(r) for r in rows]
+        f.part(-1 + fx, ey - 1, rows, {"n": 1, "g": gcol}, rigid_row=ey + 2)
+        if glint:
+            x, y = f.at(8 + fx, ey - 3)
+            for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
+                f.put(x + dx, y + dy, 7)
+    elif f.size == "wide":
+        f.part(-1 + fx, ey - 1, ("kkkkkkkkkkkkkk", "kngnkkngnk", "kgnnkkgnnk", ".kkkkkkkkk"),
+               {"n": 1, "g": gcol}, rigid_row=ey)
+        if glint:
+            x, y = f.at(3 + fx, ey - 2)
+            f.put(x, y, 7)
+    else:
+        f.part(0, ey - 1, ("kkkkkkk", "kngkngk", "kkkkkk"), {"n": 1, "g": gcol}, rigid_row=ey)
+
+
+def chill_foot(f: Frame, i: int, x0: int, top: int, bot: int) -> bool:
+    tap = f.p.get("x_tap", 0)
+    if i != 1 or not tap or f.p["feet"] not in ("stand",) or f.lift > 0:
+        return False
+    if f.size == "close":
+        # heel on the ground, toe tipped up toward the facing side
+        up = 0 if tap == 1 else 2
+        spans = {-6: (2, 9), -5: (1, 10), -4: (0, 10), -3: (0, 10), -2: (0, 9), -1: (0, 7), 0: (1, 5)}
+        m = set()
+        for dy, (a_, b_) in spans.items():
+            for x in range(a_, b_ + 1):
+                m.add((x0 + 3 + x, bot + dy - up))
+        f.fill_shape(m, "F", ol=2, open_row=bot - 7 - up)
+        return True
+    if f.size == "wide":
+        f._plain_foot(x0 + 1, top - tap, bot - tap)
+        return True
+    return False
+
+
+def chill_rows(ch) -> List[Tuple[str, List[dict]]]:
+    b = ch["base"]
+
+    def P(**kw):
+        return pose(**{**b, **kw})
+    return [
+        ("lounge", [P(feet="sit", lean=-3, sq=-2, mouth="smirk", hold=8),
+                    P(feet="sit", lean=-3, sq=-1, mouth="smirk", x_glint=1, hold=2)]),
+        ("foot_tap", [P(x_tap=1, hold=2), P(x_tap=2, hold=2), P(x_tap=1, hold=2), P(x_tap=2, sq=-1, hold=2)]),
+        ("cool_nod", [P(hold=3), P(sq=-2, lean=1, hold=2), P(sq=1, hold=2), P(x_glint=1, hold=3)]),
+        ("glint", [P(hold=4), P(x_glint=1, hold=2), P(hold=4)]),
+        ("moved", [P(mouth="tremble", sq=-1, hold=4), P(mouth="smile", sq=1, hold=4)]),
+    ]
+
+
+# ---- Doodle: beret, brush, splatters, grey -------------------------------
+
+def doodle_beret(f: Frame) -> None:
+    fx, ey = _fx_ey(f)
+    hr = f.head_right()
+    if f.size == "close":
+        prof = {-4: (7, 5), -3: (3, 2), -2: (1, 1), -1: (0, 0), 0: (0, 0), 1: (0, 0),
+                2: (0, 0), 3: (0, 0), 4: (1, 1)}
+        m = set()
+        for y, (li, ri) in prof.items():
+            for x in range(-1 + li, hr + 2 - ri):
+                m.add((x, y))
+        cm = f.to_cell(m, 0)
+        edge = edge_of(cm, 2)
+        for (x, y) in cm:
+            ly = y - f.by
+            f.put(x, y, 0 if (x, y) in edge else ("Q" if ly >= 2 else "P"))
+        stem = f.to_cell({(9, -5), (10, -6), (10, -5)}, 0)
+        for (x, y) in stem:
+            f.put(x, y, 0)
+    elif f.size == "wide":
+        n = hr
+        f.part(1, -1, ("...k",), rigid_row=0)
+        f.part(0, 0, ("." + "k" * (n - 1) + ".", "k" + "p" * (n - 1) + "k", "k" + "d" * (n - 1) + "k"),
+               {"p": "P", "d": "Q"}, rigid_row=0)
+    else:
+        f.part(0, -1, (".kppk",), {"p": "P"}, rigid_row=0)
+        f.part(0, 0, ("kddddk",), {"d": "Q"}, rigid_row=0)
+
+
+def doodle_splatters(f: Frame) -> None:
+    if f.back:
+        return
+    fx = (f.W - f.S["W"]) // 2
+    if f.size == "close":
+        dots = ((21.2, 14.0, 1.9, 12), (23.8, 17.2, 1.1, 12), (19.6, 19.6, 1.5, 8),
+                (4.0, 20.4, 1.2, 11), (22.4, 11.2, 0.8, 14))
+        for (cx, cy, r, col) in dots:
+            for (x, y) in f.to_cell(disk(cx + fx, cy, r), int(cy)):
+                if f.inside(x, y) and f.g.get(x, y) == f.color("B"):
+                    f.put(x, y, col if not f.p.get("x_grey") else 5)
+    elif f.size == "wide":
+        for (x, y, col) in ((10, 6, 12), (10, 7, 12), (11, 8, 12), (9, 9, 8), (11, 5, 14), (2, 10, 11)):
+            for (cx, cy) in f.to_cell({(x + fx, y)}, y):
+                if f.g.get(cx, cy) == f.color("B"):
+                    f.put(cx, cy, col if not f.p.get("x_grey") else 5)
+    else:
+        for (cx, cy) in f.to_cell({(5, 4)}, 4):
+            if f.g.get(cx, cy) == f.color("B"):
+                f.put(cx, cy, 8 if not f.p.get("x_grey") else 5)
+
+
+def doodle_brush(f: Frame) -> None:
+    import math
+    st = f.p.get("x_brush", "back")
+    if st == "none":
+        return
+    grey = bool(f.p.get("x_grey"))
+    angle = {"back": -68.5, "dab": -50.0, "whip": -52.0}[st]
+    a = math.radians(angle)
+    u = (math.cos(a), math.sin(a))
+    k = 1.0 / f.d
+    base = (17.7 * k + (f.W - f.S["W"]), 23.3 * k)
+    L = 28.0 * k
+    tip = (base[0] + u[0] * L, base[1] + u[1] * L)
+    rigid = int(base[1])
+    if f.size == "far":
+        x, y = int(tip[0]), int(tip[1]) + 1
+        for (cx, cy) in f.to_cell({(x, y)}, rigid):
+            f.put(cx, cy, 12 if not grey else 6)
+        f.meta["prop_tip"] = list(next(iter(f.to_cell({(x, y)}, rigid))))
+        return
+    at = lambda t: (base[0] + u[0] * t * L, base[1] + u[1] * t * L)
+    if f.size == "close":
+        handle = seg(base, at(0.66), 0.75)
+        ferrule = seg(at(0.64), at(0.74), 1.5)
+        bristle = seg(at(0.74), at(0.97), 1.2) | disk(*at(0.84), 2.1)
+    else:
+        handle = seg(base, at(0.62), 0.3)
+        ferrule = seg(at(0.62), at(0.72), 0.5)
+        bristle = seg(at(0.72), at(0.95), 0.6)
+    hc, fc_, bc = (f.to_cell(m, rigid) for m in (handle, ferrule, bristle))
+
+    def col(x, y):
+        if (x, y) in bc:
+            return 12 if not grey else 6
+        if (x, y) in fc_:
+            return 6 if not grey else 5
+        return 4 if not grey else 5
+    f.ring_shape(hc | fc_ | bc, col)
+    tx, ty = f.to_cell({(int(tip[0]), int(tip[1]))}, rigid).pop()
+    f.meta["prop_tip"] = [tx, ty]
+
+
+def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
+    b = ch["base"]
+
+    def P(**kw):
+        return pose(**{**b, **kw})
+
+    def G(**kw):
+        return P(x_grey=1, **kw)
+    spin = lambda mk: [mk(hold=1), mk(view="back", x_brush="whip", hold=1),
+                       mk(facing=-1, x_brush="whip", hold=1), mk(facing=-1, view="back", hold=1),
+                       mk(hold=2)]
+    return [
+        ("paint_dab", [P(eyes="happy", hold=2),
+                       P(eyes="happy", lean=-2, sq=-1, hold=2),
+                       P(eyes="happy", mouth="tongue", lean=3, sq=1, x_brush="dab", hold=1),
+                       P(eyes="happy", mouth="tongue", lean=2, x_brush="dab", hold=3),
+                       P(mouth="tongue", hold=2)]),
+        ("gasp", [P(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, hold=1),
+                  P(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", hold=4)]),
+        ("glare", [P(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=6)]),
+        ("spin", spin(P)),
+        ("grey_idle", [G(mouth="frown", eyes="angry", brows="angry", hold=6),
+                       G(mouth="frown", eyes="angry", brows="angry", sq=-1, hold=6)]),
+        ("grey_gasp", [G(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, hold=1),
+                       G(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", hold=4)]),
+        ("grey_glare", [G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=6)]),
+        ("grey_spin", spin(G)),
+        ("starry", [P(eyes="wide", look=(0, -1), mouth="grin", brows="raised", hold=6)]),
+    ]
+
+
+# ---- Boom: headphones ---------------------------------------------------------
+
+_ARC_CACHE: Dict[tuple, Tuple[set, set]] = {}
+
+
+def _boom_arc(W: int, ey: int, lift: int):
+    key = (W, ey, lift)
+    if key not in _ARC_CACHE:
+        p0 = (-0.8, ey + 2.4 - lift)
+        p1 = (-1.2, ey - 15.6 - lift)
+        p2 = (W + 1.2, ey - 15.6 - lift)
+        p3 = (W + 0.8, ey + 2.4 - lift)
+        pts = []
+        for i in range(161):
+            t = i / 160
+            mt = 1 - t
+            x = mt ** 3 * p0[0] + 3 * mt * mt * t * p1[0] + 3 * mt * t * t * p2[0] + t ** 3 * p3[0]
+            y = mt ** 3 * p0[1] + 3 * mt * mt * t * p1[1] + 3 * mt * t * t * p2[1] + t ** 3 * p3[1]
+            pts.append((x, y))
+        outer, inner = set(), set()
+        for y in range(int(ey - 16 - lift), int(ey + 6)):
+            for x in range(-4, W + 4):
+                px, py = x + 0.5, y + 0.5
+                dmin = min((px - a) ** 2 + (py - b) ** 2 for a, b in pts)
+                if dmin <= 2.05 ** 2:
+                    outer.add((x, y))
+                if dmin <= 0.95 ** 2:
+                    inner.add((x, y))
+        _ARC_CACHE[key] = (outer, inner)
+    return _ARC_CACHE[key]
+
+
+def boom_phones(f: Frame) -> None:
+    fx, ey = _fx_ey(f)
+    flap = f.p.get("x_flap", 0)
+    W = f.W
+    if f.size == "close":
+        up = (0, 2, 1)[flap]
+        out = (0, 1, 2)[flap]
+        outer, inner = _boom_arc(W, ey, up)
+        oc = f.to_cell(outer, ey - 4)
+        ic = f.to_cell(inner, ey - 4)
+        for (x, y) in oc:
+            f.put(x, y, 5 if (x, y) in ic else 0)
+        for side in (-1, 1):
+            x0 = -6 - out if side < 0 else W - 2 + out
+            m = set()
+            prof = (2, 1)
+            for j in range(11):
+                ins = max(_ins(prof, j), _ins(prof, 10 - j))
+                for x in range(x0 + ins, x0 + 8 - ins):
+                    m.add((x, ey - 1 - up + j))
+            cm = f.to_cell(m, ey + 4)
+            edge = edge_of(cm, 2)
+            # highlight on the outer face, yellow strip against the head
+            hx = x0 + 2 if side < 0 else x0 + 5
+            yx = x0 + 5 if side < 0 else x0 + 2
+            hl = f.to_cell({(hx, ey + 1 - up + j) for j in range(3)}, ey + 4)
+            ys = f.to_cell({(yx, ey + 1 - up + j) for j in range(7)}, ey + 4)
+            for (x, y) in cm:
+                col = 0 if (x, y) in edge else (7 if (x, y) in hl else (10 if (x, y) in ys else 9))
+                f.put(x, y, col)
+    elif f.size == "wide":
+        up = (0, 1, 1)[flap]
+        out = (0, 0, 1)[flap]
+        f.part(-1, -1 - up, ("....kkkkkkkk",), rigid_row=0)
+        f.part(-1, 0 - up, ("..kkgggggggg",), {"g": 5}, rigid_row=0)
+        f.part(-1, 1 - up, (".kgk",), {"g": 5}, rigid_row=1)
+        f.part(-1, 2 - up, (".kk",), rigid_row=2)
+        f.part(W - 5, -1 - up, ("kkk",), rigid_row=0)  # arc continues over the notch
+        f.part(W - 5, 0 - up, ("ggkk",), {"g": 5}, rigid_row=0)
+        f.part(W - 4, 1 - up, ("kggk",), {"g": 5}, rigid_row=1)
+        f.part(W - 2, 2 - up, ("kgk",), {"g": 5}, rigid_row=2)
+        f.part(W - 1, 3 - up, ("kk",), rigid_row=3)
+        for x0 in (-1 - out, W - 2 + out):
+            f.part(x0, ey - 1 - up, ("kkk", "kok", "kok", "kok", "kkk"), {"o": 9}, rigid_row=ey)
+    else:
+        f.part(1, 0 - (1 if flap else 0), ("kggggk",), {"g": 5}, rigid_row=0)
+        for x0 in (-1 - (1 if flap else 0), W - 1 + (1 if flap else 0)):
+            f.part(x0, 1, ("k", "o", "o", "k"), {"o": 9}, rigid_row=2)
+
+
+def boom_rows(ch) -> List[Tuple[str, List[dict]]]:
+    b = ch["base"]
+
+    def P(**kw):
+        return pose(**{**b, **kw})
+    return [
+        ("inhale", [P(eyes="closed", mouth="o", sq=-2, hold=2),
+                    P(eyes="closed", mouth="o", sq=2, lift=1, planted=True, hold=3),
+                    P(eyes="closed", brows="raised", mouth="flat", sq=4, lift=2, planted=True, blush=True, hold=6)]),
+        ("bellow", [P(eyes="happy", brows="angry", mouth="bellow", sq=-3, x_flap=1, hold=1),
+                    P(eyes="happy", brows="angry", mouth="bellow", sq=-2, x_flap=2, x=1, hold=1),
+                    P(eyes="happy", brows="angry", mouth="bellow", sq=-3, x_flap=1, hold=1),
+                    P(eyes="happy", brows="angry", mouth="bellow", sq=-2, x_flap=2, x=-1, hold=1)]),
+        ("look_up_hush", [P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=1, hold=6)]),
+        ("whisper", [P(eyes="happy", mouth="o", sq=-1, hold=4)]),
+    ]
+
+
+# ---- Grim: hood, spikes, hem, bunny ---------------------------------------------
+
+GRIM_BRIM = (9, 8, 7, 7, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6)
+
+
+def grim_spikes(f: Frame) -> None:
+    fx, ey = _fx_ey(f)
+    if f.size == "close":
+        tris = (((2.6, 0.0), (5.0, -6.2), (8.0, 0.0)),
+                ((8.2, 0.0), (10.8, -7.0), (13.6, 0.0)),
+                ((13.8, 0.0), (16.4, -6.0), (19.0, 0.0)))
+        if f.p.get("x_spike_droop"):
+            tris = tuple(((a[0], a[1]), (b[0] - 1.5, b[1] + 1.2), (c[0], c[1])) for a, b, c in tris)
+        for t in tris:
+            f.ring_shape(f.to_cell(poly(t), 0), 5)
+    elif f.size == "wide":
+        f.part(1, -2, ("..k..k..k",), rigid_row=0)
+    else:
+        pass
+
+
+def grim_hood(f: Frame) -> None:
+    fx, ey = _fx_ey(f)
+    hr = f.head_right()
+    if f.size == "close":
+        dy = ey - 10
+        brim = set()
+        for x in range(1, hr):
+            by = GRIM_BRIM[min(x, len(GRIM_BRIM) - 1)] + dy - 1
+            brim.add((x, by))
+            nxt = GRIM_BRIM[min(x + 1, len(GRIM_BRIM) - 1)] + dy - 1
+            for y in range(min(by, nxt), max(by, nxt)):
+                brim.add((x, y))
+        for (x, y) in f.to_cell(brim, 5):
+            if f.inside(x, y):
+                f.put(x, y, 0)
+        cape = poly([(hr + 1.0, 7.0), (f.W + 0.9, 7.0), (f.W + 0.9, 12.6), (f.W - 2.5, 9.4), (hr + 1.0, 9.2)])
+        f.fill_shape(f.to_cell(cape, 8), "B", ol=1)
+    elif f.size == "wide":
+        f.part(0, 3 + (ey - 5), ("k" * (hr + 1),), rigid_row=3)
+        f.part(1, -1, ("kgkkgkkgk",), {"g": 5}, rigid_row=0)
+    else:
+        f.part(0, -1, ("gkgkgk",), {"g": 5}, rigid_row=0)
+
+
+def grim_hem(f: Frame) -> None:
+    W, H = f.W, f.H
+    if f.size == "close":
+        dy = H - 26
+        sx = W / 28.0
+        top = [(27.6, 21.2), (20.8, 22.6), (14.0, 23.0), (7.2, 22.6), (0.4, 20.8)]
+        zig = [(0.4, 20.8), (2.4, 25.6), (6.4, 24.4), (10.4, 26.2), (14.8, 24.4),
+               (19.2, 26.2), (23.6, 24.4), (27.6, 25.6)]
+        pts = [((x - 14) * sx + 14 - 0.8 if x < 14 else (x - 14) * sx + 14 + 0.8, y + dy)
+               for (x, y) in zig + top]
+        cm = f.to_cell(poly(pts), H - 3)
+        f.fill_shape(cm, 54, ol=1)
+    elif f.size == "wide":
+        n = W
+        f.part(0, H - 2, ("k" + "h" * (n - 2) + "k",), {"h": 54}, rigid_row=H - 2)
+        teeth = "".join("k" if i % 3 == 0 else "h" for i in range(n - 2))
+        f.part(1, H - 1, (teeth,), {"h": 54}, rigid_row=H - 1)
+
+
+def grim_bunny(f: Frame) -> None:
+    """The plush bunny's ear peeking from behind Grim's back (x_bunny 1..3)."""
+    lvl = f.p.get("x_bunny", 0)
+    if not lvl:
+        return
+    hr = f.head_right()
+    if f.size == "close":
+        h = (0, 4, 7, 9)[lvl]
+        x0 = hr + 4
+        m = set((x, y) for y in range(8 - h, 9) for x in (x0, x0 + 1))
+        inner = f.to_cell({(x0 + 1, y) for y in range(8 - h + 1, 9)}, 6)
+        f.ring_shape(f.to_cell(m, 6), lambda x, y: 15 if (x, y) in inner else 14)
+    elif f.size == "wide":
+        h = (0, 2, 3, 4)[lvl]
+        f.part(hr + 2, 4 - h, tuple(["kek"] * h), {"e": 14}, rigid_row=3)
+
+
+def grim_bunny_prop(f: Frame, frame: int) -> None:
+    """The bunny alone: 0 ear tip, 1 ear, 2 head and ear, 3 ducking."""
+    ax, gy = f.ax, f.ground
+    if f.size == "close":
+        h = (3, 6, 9, 4)[frame]
+        head = frame == 2
+        m = set()
+        for y in range(gy - h, gy):
+            for x in range(ax - 1, ax + 2):
+                m.add((x, y))
+        if head:
+            m |= disk(ax + 2.5, gy - 1.5, 3.2)
+        edge = edge_of(m, 1)
+        for (x, y) in m:
+            f.put(x, y, 0 if (x, y) in edge else 14)
+        f.put(ax, gy - h + 2, 15)
+        if head:
+            f.put(ax + 2, gy - 2, 0)
+            f.put(ax + 4, gy - 2, 0)
+    elif f.size == "wide":
+        h = (2, 3, 4, 2)[frame]
+        f.stamp(ax - 1, gy - h, tuple(["kek"] * h), {"e": 14})
+    else:
+        f.put(ax, gy - 1, 14)
+
+
+def grim_rows(ch) -> List[Tuple[str, List[dict]]]:
+    b = ch["base"]
+
+    def P(**kw):
+        return pose(**{**b, **kw})
+    return [
+        ("stare", [P(hold=6), P(eyes="squint", hold=6), P(eyes="squint", look=(0, 1), hold=6)]),
+        ("glare", [P(eyes="angry", brows="angry", sq=-1, lean=1, hold=8)]),
+        ("smirk", [P(eyes="squint", mouth="smirk", hold=4), P(eyes="squint", mouth="smirk", sq=-1, hold=3),
+                   P(eyes="squint", mouth="smirk", sq=1, hold=6)]),
+        ("turn_away", [P(eyes="squint", hold=2), P(facing=-1, look=(-1, 0), hold=2),
+                       P(facing=-1, view="back", hold=2),
+                       P(facing=-1, view="back", feet="walk_a", hold=2),
+                       P(facing=-1, view="back", feet="pass_l", lift=1, planted=True, hold=2),
+                       P(facing=-1, view="back", feet="walk_b", hold=2)]),
+        ("bunny_peek", [P(x_bunny=1, hold=3), P(x_bunny=2, hold=3), P(x_bunny=3, hold=4),
+                        P(x_bunny=1, eyes="wide", look=(1, 0), hold=2)]),
+        ("deep_sigh", [P(eyes="blink", mouth="frown", sq=1, hold=4), P(eyes="blink", mouth="frown", sq=-2, x_spike_droop=1, hold=8)]),
+        ("bunny", [pose(x_only="bunny", x_frame=i, hold=3) for i in range(4)]),
+    ]
+
+
+# ---- Cog: goggles, wrench ------------------------------------------------------------
+
+def cog_goggles(f: Frame) -> None:
+    fx, ey = _fx_ey(f)
+    down = f.p.get("x_goggles") == "down"
+    if f.back:
+        r = ey - 6 if not down else ey
+        f.part(-1, r, ("k" * (f.W + 2), "s" * (f.W + 2), "k" * (f.W + 2)), {"s": 5}, rigid_row=r)
+        return
+    if f.size == "close":
+        cy = (ey - 5.2) if not down else (ey + 2.0)
+        cxs = (6.8 + fx, 14.8 + fx)
+        rig = int(cy)
+        strap = set((x, y) for x in range(-1, f.head_right() + 2) for y in range(int(cy) - 2, int(cy) + 2))
+        sc_ = f.to_cell(strap, rig)
+        f.fill_shape(sc_, 5, ol=1)
+        for cx in cxs:
+            outer = f.to_cell(disk(cx, cy, 4.65), rig)
+            lens = f.to_cell(disk(cx, cy, 2.75), rig)
+            e1 = edge_of(outer, 1)
+            e2 = edge_of(lens, 1)
+            for (x, y) in outer:
+                if (x, y) in e1:
+                    col = 0
+                elif (x, y) in lens:
+                    col = 0 if (x, y) in e2 else 27
+                else:
+                    col = 6
+                f.put(x, y, col)
+            gx, gy = f.to_cell({(int(cx - 1.0), int(cy - 1.0))}, rig).pop()
+            f.put(gx, gy, 7)
+    elif f.size == "wide":
+        r = 1 if not down else ey
+        f.part(0, r, (".k66kk66k.", "k6rr66rr6k", "k566kk665k"), {"r": 27}, rigid_row=r + 1)
+    else:
+        r = 0 if not down else ey
+        f.part(0, r, ("k6kk6k", "6r66r6"), {"r": 27}, rigid_row=r)
+
+
+def _wrench_mask(base, angle_deg: float, scale: float):
+    import math
+    a = math.radians(angle_deg)
+    u = (math.cos(a), math.sin(a))
+    v = (-u[1], u[0])
+    L = 15.5 * scale
+    hc = (base[0] + u[0] * 18.4 * scale, base[1] + u[1] * 18.4 * scale)
+    handle = seg(base, (base[0] + u[0] * L, base[1] + u[1] * L), 0.9 * scale)
+    head = disk(hc[0], hc[1], 3.5 * scale)
+    jaw = set()
+    for (x, y) in head:
+        px, py = x + 0.5 - hc[0], y + 0.5 - hc[1]
+        along = px * u[0] + py * u[1]
+        across = px * v[0] + py * v[1]
+        if along > -0.6 * scale and abs(across) < 1.2 * scale:
+            jaw.add((x, y))
+    tip = (hc[0] + u[0] * 3.2 * scale, hc[1] + u[1] * 3.2 * scale)
+    return (handle | head) - jaw, tip
+
+
+COG_WRENCH_ANGLE = {"back": -70.0, "tilt": -40.0, "reach": -15.0}
+
+
+def cog_wrench(f: Frame) -> None:
+    st = f.p.get("x_wrench", "back")
+    if st == "none":
+        return
+    dW = f.W - f.S["W"]
+    if f.size == "close":
+        base = (18.1 + dW, 21.3)
+        m, tip = _wrench_mask(base, COG_WRENCH_ANGLE[st], 1.0)
+        cm = f.to_cell(m, 21)
+        f.ring_shape(cm, 6)
+        tx, ty = f.to_cell({(int(tip[0]), int(tip[1]))}, 21).pop()
+        f.meta["prop_tip"] = [tx, ty]
+    elif f.size == "wide":
+        hr = f.head_right()
+        off = {"back": (0, 0), "tilt": (1, -1), "reach": (2, -1)}[st]
+        f.part(hr + 1 + off[0], -1 + off[1], (".k.k.", "k6k6k", ".k6k.", ".k6k.", ".k6k.", "kk6k."), rigid_row=2)
+        tx, ty = f.to_cell({(hr + 3 + off[0], -1 + off[1])}, 2).pop()
+        f.meta["prop_tip"] = [tx, ty]
+    else:
+        hr = f.head_right()
+        f.part(hr + 1, -1, ("6", "6"), rigid_row=0)
+        tx, ty = f.to_cell({(hr + 1, -1)}, 0).pop()
+        f.meta["prop_tip"] = [tx, ty]
+
+
+def cog_wrench_prop(f: Frame, frame: int) -> None:
+    """The wrench off Cog's back: 0 upright, 1 tipping, 2 falling, 3 flat."""
+    ang = (-90.0, -60.0, -25.0, 0.0)[frame]
+    ax, gy = f.ax, f.ground
+    if f.size == "close":
+        import math
+        a = math.radians(ang)
+        base = (ax - math.cos(a) * 11.0, gy - 2.0 - max(0.0, -math.sin(a)) * 0.0)
+        m, tip = _wrench_mask((base[0], gy - 1.5), ang, 1.0)
+        # stand the lowest pixel on the ground
+        low = max(y for _, y in m)
+        m = set((x, y + (gy - 2 - low)) for x, y in m)
+        f.ring_shape(m, 6)
+        f.meta["prop_tip"] = [int(tip[0]), int(tip[1]) + (gy - 2 - low)]
+    elif f.size == "wide":
+        pats = ((".k.k.", "k6k6k", ".k6k.", ".k6k.", ".k6k.", ".k6k.", ".kkk."),
+                ("..k.k", ".k6k6k", "..k6k.", ".k6k..", ".k6k..", "kkk..."),
+                ("....kk", "kkkk66k", "k6666k.", "kkkkkk."),
+                ("kkkkkk.k", "k66666kk", "kkkkkkk."))[frame]
+        f.stamp(ax - 3, gy - len(pats), pats)
+    else:
+        f.stamp(ax - 1, gy - (3, 2, 2, 1)[frame], (("6", "6", "6"), ("6.", "66"), ("66", "6."), ("666",))[frame])
+
+
+def cog_rows(ch) -> List[Tuple[str, List[dict]]]:
+    b = ch["base"]
+
+    def P(**kw):
+        return pose(**{**b, **kw})
+    tap = []
+    for i in range(3):
+        tap += [P(sq=-2, eyes="squint", brows="flat", mouth="flat", hold=2),
+                P(sq=2, lift=4, feet="tuck", lean=3, x_wrench="tilt", look=(1, -1), mouth="flat", hold=2)]
+    return [
+        ("march", [P(feet="walk_a", lean=1, brows="flat", hold=2),
+                   P(feet="pass_l", lift=2, planted=True, lean=1, brows="flat", hold=2),
+                   P(feet="walk_b", lean=1, brows="flat", hold=2),
+                   P(feet="pass_r", lift=2, planted=True, lean=1, brows="flat", hold=2)]),
+        ("freeze", [P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=2, hold=1),
+                    P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=1, hold=5)]),
+        ("tap_up", tap),
+        ("shrug", [P(eyes="half", brows="worried", mouth="tremble", sq=-2, hold=2),
+                   P(eyes="half", brows="worried", mouth="flat", sq=3, lift=1, planted=True, hold=3),
+                   P(eyes="closed", brows="worried", mouth="frown", sq=-2, hold=6)]),
+        ("go_on", [P(x_wrench="none", look=(-1, 0), eyes="happy", mouth="smile", sq=-2, hold=2),
+                   P(x_wrench="none", look=(-1, 0), eyes="happy", mouth="grin", sq=2, lift=4, feet="tuck", hold=2),
+                   P(x_wrench="none", eyes="happy", mouth="smile", hold=4)]),
+        ("stays_slump", [P(x_wrench="none", look=(0, -1), eyes="half", brows="worried", mouth="frown", sq=-3, hold=8)]),
+        ("goggles_down", [P(x_goggles="down", mouth="grin", hold=6)]),
+        ("thinking", [P(eyes="squint", brows="angry", mouth="flat", look=(1, -1), hold=6)]),
+        ("wrench", [pose(x_only="wrench", x_frame=i, hold=2) for i in range(4)]),
+    ]
+
+
+CHARS: Dict[str, dict] = {
+    "moy": dict(
+        title="Moy",
+        colors=dict(B=13, N=2, S=6, F=2, E=7),
+        base={},
+        parts=dict(front=(moy_cloth,)),
+        signature=moy_rows,
+    ),
+    "zip": dict(
+        title="Zip",
+        colors=dict(B=8, N=2, S=14, F=8, E=7),
+        base=dict(mouth="grin", brows="angry"),
+        brow_drop={"close": 1},
+        parts=dict(outfit=(zip_band,)),
+        foot_deco=zip_foot,
+        props=dict(puff=zip_puff),
+        signature=zip_rows,
+    ),
+    "chill": dict(
+        title="Chill",
+        colors=dict(B=12, N=1, S=21, F=1, E=7),
+        base=dict(mouth="smirk", x_tap=1),
+        mouths={"wide": {"smirk": ("....k", "kkk..")}},
+        parts=dict(outfit=(chill_shades,)),
+        foot_draw=chill_foot,
+        signature=chill_rows,
+    ),
+    "doodle": dict(
+        title="Doodle",
+        colors=dict(B=10, N=9, S=10, F=9, E=7, P=14, Q=2),
+        grey=dict(B=6, N=5, S=6, F=5, P=6, Q=5),
+        base=dict(mouth="tongue"),
+        parts=dict(back=(doodle_brush,), body=(doodle_splatters,), outfit=(doodle_beret,)),
+        signature=doodle_rows,
+    ),
+    "boom": dict(
+        title="Boom",
+        colors=dict(B=11, N=3, S=19, F=3, E=7),
+        base=dict(mouth="grin"),
+        parts=dict(outfit=(boom_phones,)),
+        signature=boom_rows,
+    ),
+    "grim": dict(
+        title="Grim",
+        colors=dict(B=55, N=54, S=55, F=54, E=10),
+        base=dict(eyes="open", brows="flat", mouth="flat"),
+        brow_drop={"close": 2, "wide": 1},
+        mouths={"close": {"flat": ("kkkkkk",)}, "wide": {"flat": ("kkkk",)},
+                "far": {"flat": ("kkk",)}},
+        mouth_keys={"k": 7, "w": 0},
+        parts=dict(back=(grim_bunny, grim_spikes), body=(grim_hem,), outfit=(grim_hood,)),
+        props=dict(bunny=grim_bunny_prop),
+        signature=grim_rows,
+    ),
+    "cog": dict(
+        title="Cog",
+        colors=dict(B=9, N=4, S=15, F=4, E=7),
+        base=dict(mouth="smirk"),
+        parts=dict(back=(cog_wrench,), outfit=(cog_goggles,)),
+        props=dict(wrench=cog_wrench_prop),
+        signature=cog_rows,
+    ),
+}
+
+
+def char_rows(name: str) -> List[Tuple[str, List[dict]]]:
+    ch = CHARS[name]
+    return common_rows(ch) + ch["signature"](ch)
+
+
+# --------------------------------------------------------------------------
+# Build: sheets, metadata, review
+# --------------------------------------------------------------------------
+
+def render(name: str, p: dict, size: str) -> Tuple[Grid, dict]:
+    f = Frame(CHARS[name], p, size)
+    g, meta = f.render()
+    if g.clipped:
+        raise ValueError(f"{name} {size} {p}: {g.clipped} pixels fall outside the cell")
+    return g, meta
+
+
+def build_sheet(name: str, size: str):
+    rows = char_rows(name)
+    cw, chh = SIZES[size]["cell"]
+    ncol = max(len(fr) for _, fr in rows)
+    sheet = Grid(cw * ncol, chh * len(rows))
+    meta_rows = []
+    for r, (pname, frames) in enumerate(rows):
+        fmeta = []
+        for c, p in enumerate(frames):
+            g, m = render(name, p, size)
+            for y in range(chh):
+                for x in range(cw):
+                    v = g.px[y * cw + x]
+                    if v != TRANSPARENT:
+                        sheet.px[(r * chh + y) * sheet.w + c * cw + x] = v
+            m = dict(m)
+            m["hold"] = p["hold"]
+            fmeta.append(m)
+        meta_rows.append(dict(pose=pname, frames=fmeta))
+    return sheet, meta_rows
+
+
+def indexed_image(g: Grid) -> Image.Image:
+    im = Image.new("P", (g.w, g.h))
+    pal: List[int] = []
+    for rgb in MOY64_RGB:
+        pal.extend(rgb)
+    pal.extend((255, 0, 255))
+    pal.extend([0, 0, 0] * (256 - 65))
+    im.putpalette(pal)
+    im.frombytes(bytes(g.px))
+    im.info["transparency"] = TRANSPARENT
+    return im
+
+
+def build() -> Tuple[Dict[str, Image.Image], dict]:
+    """Every indexed sheet (file name -> image) and the sheets.json document."""
+    images: Dict[str, Image.Image] = {}
+    doc = dict(
+        fps=FPS, transparent_index=TRANSPARENT, palette="MOY64",
+        sizes={s: dict(cell=list(SIZES[s]["cell"]), ground_y=SIZES[s]["ground"],
+                       body_grid={"close": 32, "wide": 16, "far": 8}[s])
+               for s in SIZE_NAMES},
+        characters={},
+    )
+    for name in CHARS:
+        entry = {}
+        for size in SIZE_NAMES:
+            sheet, rows = build_sheet(name, size)
+            fname = f"{name}_{size}.png"
+            images[fname] = indexed_image(sheet)
+            entry[size] = dict(file=fname, rows=rows)
+        doc["characters"][name] = entry
+    return images, doc
+
+
+def sheets_json(doc: dict) -> str:
+    """sheets.json: one line per frame, so a diff names the frame that moved."""
+    def dump(v):
+        return json.dumps(v, sort_keys=True, separators=(",", ":"))
+    out = ["{"]
+    head = {k: v for k, v in doc.items() if k != "characters"}
+    for k in sorted(head):
+        out.append(f' "{k}": {dump(head[k])},')
+    out.append(' "characters": {')
+    names = list(doc["characters"])
+    for i, name in enumerate(names):
+        out.append(f'  "{name}": {{')
+        sizes = list(doc["characters"][name])
+        for j, size in enumerate(sizes):
+            e = doc["characters"][name][size]
+            out.append(f'   "{size}": {{"file": {dump(e["file"])}, "rows": [')
+            for r, row in enumerate(e["rows"]):
+                out.append(f'    {{"pose": {dump(row["pose"])}, "frames": [')
+                for c, fr in enumerate(row["frames"]):
+                    out.append("     " + dump(fr) + ("," if c < len(row["frames"]) - 1 else ""))
+                out.append("    ]}" + ("," if r < len(e["rows"]) - 1 else ""))
+            out.append("   ]}" + ("," if j < len(sizes) - 1 else ""))
+        out.append("  }" + ("," if i < len(names) - 1 else ""))
+    out.append(" }")
+    out.append("}")
+    text = "\n".join(out) + "\n"
+    assert json.loads(text) == json.loads(json.dumps(doc))
+    return text
+
+
+# --------------------------------------------------------------------------
+# Review sheets (RGB, x6): for eyes, not for the film
+# --------------------------------------------------------------------------
+
+REVIEW_SCALE = 6
+REVIEW_BG = (200, 198, 194)
+REVIEW_GROUND = (150, 146, 140)
+# The front-view panel of each <name>.png (char at translate(64,148) scale(1.12)).
+VECTOR_FRONT_BOX = (30, 122, 292, 366)
+VECTOR_BODY_PX = 163          # body + feet height of the front view in <name>.png
+LINEUP_BOX = (28, 126, 1296, 284)
+LINEUP_BODY_PX = 104          # a 1.0-scale body + feet in lineup.png
+
+
+def _font(px: int):
+    from PIL import ImageFont
+    try:
+        return ImageFont.load_default(size=px)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _cell_rgba(sheet: Image.Image, size: str, row: int, col: int) -> Image.Image:
+    cw, chh = SIZES[size]["cell"]
+    return sheet.crop((col * cw, row * chh, (col + 1) * cw, (row + 1) * chh)).convert("RGBA")
+
+
+def _paste_cell(canvas: Image.Image, cell: Image.Image, x: int, y: int, size: str,
+                anchor=None) -> None:
+    k = REVIEW_SCALE
+    big = cell.resize((cell.width * k, cell.height * k), Image.NEAREST)
+    d = ImageDraw.Draw(canvas)
+    gy = y + SIZES[size]["ground"] * k
+    d.line([(x, gy), (x + big.width - 1, gy)], fill=REVIEW_GROUND, width=2)
+    d.rectangle([x, y, x + big.width - 1, y + big.height - 1], outline=(186, 183, 178))
+    canvas.paste(big, (x, y), big)
+    if anchor is not None:
+        axp, ayp = x + anchor[0] * k, y + anchor[1] * k
+        d.line([(axp, ayp), (axp, ayp + 8)], fill=(255, 0, 77), width=2)
+
+
+def review_sheet(name: str, images: Dict[str, Image.Image], doc: dict) -> Image.Image:
+    k = REVIEW_SCALE
+    entry = doc["characters"][name]
+    rows = entry["close"]["rows"]
+    label_w, gap = 220, 36
+    ncol = max(len(r["frames"]) for r in rows)
+    widths = {s: SIZES[s]["cell"][0] * k for s in SIZE_NAMES}
+    heights = {s: SIZES[s]["cell"][1] * k for s in SIZE_NAMES}
+    col_x = {}
+    x = label_w
+    for s in SIZE_NAMES:
+        col_x[s] = x
+        x += ncol * widths[s] + gap
+    total_w = x
+    vec = Image.open(HERE / f"{name}.png").convert("RGB").crop(VECTOR_FRONT_BOX)
+    f = (30 * k) / VECTOR_BODY_PX
+    vec = vec.resize((round(vec.width * f), round(vec.height * f)), Image.LANCZOS)
+    head_h = 90 + max(vec.height, heights["close"]) + 30
+    row_h = heights["close"] + 40
+    canvas = Image.new("RGB", (max(total_w, label_w + vec.width + 3 * widths["close"]),
+                               head_h + row_h * len(rows)), REVIEW_BG)
+    d = ImageDraw.Draw(canvas)
+    big, small = _font(34), _font(22)
+    d.text((16, 12), f"{CHARS[name]['title']}  pixel rig review (x{k})", fill=(0, 0, 0), font=big)
+    d.text((16, 56), "vector front view", fill=(40, 40, 40), font=small)
+    canvas.paste(vec, (16, 90))
+    hx = 16 + vec.width + 40
+    for s in SIZE_NAMES:
+        sheet = images[entry[s]["file"]]
+        cell = _cell_rgba(sheet, s, 0, 0)
+        d.text((hx, 56), f"{s} idle", fill=(40, 40, 40), font=small)
+        _paste_cell(canvas, cell, hx, 90, s, entry[s]["rows"][0]["frames"][0]["anchor"])
+        hx += widths[s] + gap
+    y = head_h
+    for r, row in enumerate(rows):
+        holds = " ".join(str(fr["hold"]) for fr in row["frames"])
+        d.text((16, y + 20), row["pose"], fill=(0, 0, 0), font=big)
+        d.text((16, y + 64), f"{len(row['frames'])} fr  hold {holds}", fill=(60, 60, 60), font=small)
+        for s in SIZE_NAMES:
+            sheet = images[entry[s]["file"]]
+            for c, fr in enumerate(entry[s]["rows"][r]["frames"]):
+                cell = _cell_rgba(sheet, s, r, c)
+                _paste_cell(canvas, cell, col_x[s] + c * widths[s], y, s, fr["anchor"])
+        y += row_h
+    return canvas
+
+
+def lineup_review(images: Dict[str, Image.Image], doc: dict) -> Image.Image:
+    k = REVIEW_SCALE
+    cw = SIZES["close"]["cell"][0] * k
+    chh = SIZES["close"]["cell"][1] * k
+    vec = Image.open(HERE / "lineup.png").convert("RGB").crop(LINEUP_BOX)
+    f = (30 * k) / LINEUP_BODY_PX
+    vec = vec.resize((round(vec.width * f), round(vec.height * f)), Image.LANCZOS)
+    w = max(cw * len(CHARS), vec.width) + 32
+    canvas = Image.new("RGB", (w, chh + vec.height + 120), REVIEW_BG)
+    d = ImageDraw.Draw(canvas)
+    d.text((16, 12), f"Moy Island line-up: close idle x{k} over the vector line-up",
+           fill=(0, 0, 0), font=_font(34))
+    gy = 60 + SIZES["close"]["ground"] * k
+    d.line([(0, gy), (w, gy)], fill=REVIEW_GROUND, width=2)
+    for i, name in enumerate(CHARS):
+        sheet = images[doc["characters"][name]["close"]["file"]]
+        cell = _cell_rgba(sheet, "close", 0, 0).resize((cw, chh), Image.NEAREST)
+        canvas.paste(cell, (16 + i * cw, 60), cell)
+    canvas.paste(vec, (16, 60 + chh + 40))
+    return canvas
+
+
+def write_all(out_dir: pathlib.Path = OUT_DIR) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    images, doc = build()
+    for fname, im in images.items():
+        im.save(out_dir / fname, transparency=TRANSPARENT)
+    (out_dir / "sheets.json").write_text(sheets_json(doc))
+    for name in CHARS:
+        review_sheet(name, images, doc).save(out_dir / f"{name}_review.png")
+    lineup_review(images, doc).save(out_dir / "lineup_review.png")
+
+
+if __name__ == "__main__":
+    write_all()
