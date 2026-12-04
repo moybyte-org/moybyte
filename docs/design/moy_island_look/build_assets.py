@@ -59,11 +59,14 @@ BAYER4 = (
 SUN_X, SUN_Y = 168, 84
 HORIZON_Y = 86
 
+# Shot 01 CRT mode: dark standby glass with sunrise reflection (keeps Moy's Jump code intact, switched off for Shot 01)
+SHOT01_LIVE_CRT = False
+
 # Live Moy's Jump CRT screen rectangle on the smaller 3/4 Game Machine (exact 48x36 = 6x4.5 tiles, 4:3)
 SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H = 58, 99, 48, 36
 
-# Moy world anchor on the sunlit green grass terrace on the right side of the Game Machine
-MOY_WORLD_X, MOY_WORLD_Y = 104, 152
+# Moy world anchor on the sunlit green grass terrace pressed right beside the Game Machine flank
+MOY_WORLD_X, MOY_WORLD_Y = 102, 152
 
 # Control-deck chunky A button centre (used for local red specular glint)
 A_BTN_X, A_BTN_Y = 98, 141
@@ -1609,9 +1612,9 @@ def make_castle_hill() -> PixelBuf:
                 by = BAYER4[y & 3][x & 3] / 16.0 - 0.5
                 rim_dist = oy - y
 
-                # Organic ground shadows under smaller Game Machine, centred stool, and Moy (no red button!)
+                # Organic ground shadows under smaller Game Machine, centred two-seat bench, and Moy
                 gm_d = ((x - 80.0) / 34.0) ** 2 + ((y - 168.0) / 7.5) ** 2
-                stool_d = ((x - 82.0) / 13.0) ** 2 + ((y - 173.0) / 3.8) ** 2
+                stool_d = ((x - 82.0) / 18.5) ** 2 + ((y - 173.0) / 4.0) ** 2
                 moy_d = ((x - (MOY_WORLD_X + 18)) / 10.5) ** 2 + ((y - (MOY_WORLD_Y + 26)) / 3.4) ** 2
 
                 if moy_d < 0.72:
@@ -1962,18 +1965,23 @@ def make_game_machine() -> PixelBuf:
     b.line(A_BTN_X - 2, A_BTN_Y - 2, A_BTN_X + 2, A_BTN_Y - 2, 36, 2)
     b.set(A_BTN_X + 1, A_BTN_Y - 2, 7, 3)
 
-    # Lower stone base: small recessed cartridge slot far-left (completely clear of centred stool!)
-    b.rect(58, 154, 11, 7, 28, 2)
-    b.rect(59, 155, 9, 5, 1, 0)
-    b.line(58, 154, 68, 154, 37, 2)
-    b.line(58, 161, 68, 161, 0, 1)
+    # Lower stone base: small recessed cartridge slot far-left (clear of centred two-seat bench!)
+    b.rect(57, 155, 8, 6, 28, 2)
+    b.rect(58, 156, 6, 4, 1, 0)
+    b.line(57, 155, 64, 155, 37, 2)
+    b.line(57, 161, 64, 161, 0, 1)
 
-    # ROUND 4 STAGING: Cozy wooden step-stool squarely in the MIDDLE in front of the machine (x=72..92, centre=82)!
-    b.rect(72, 162, 20, 4, 28, 2)      # stool top plank
-    b.line(72, 162, 91, 162, 37, 3)    # sunlit top edge
-    b.rect(74, 166, 3, 7, 57, 1)       # left wooden leg
-    b.rect(87, 166, 3, 7, 57, 2)       # right wooden leg
-    b.rect(77, 168, 10, 2, 33, 1)      # cross brace
+    # Centred two-step wooden bench wide enough for two Moys (x=67..97, centre=82, top y=154 -> A at mid-body height)
+    b.rect(67, 154, 31, 4, 28, 2)      # upper seat plank
+    b.line(67, 154, 97, 154, 37, 3)    # sunlit top edge
+    b.line(67, 157, 97, 157, 57, 1)    # plank underside shade
+    b.rect(69, 158, 3, 15, 57, 1)      # left main leg
+    b.rect(93, 158, 3, 15, 57, 2)      # right main leg
+    b.rect(70, 162, 25, 3, 28, 2)      # lower step plank
+    b.line(70, 162, 94, 162, 37, 3)    # lower step sunlit lip
+    b.rect(72, 165, 21, 2, 33, 1)      # cross brace under step
+    b.rect(72, 167, 2, 6, 57, 1)       # left step support
+    b.rect(91, 167, 2, 6, 57, 2)       # right step support
 
     # 6. ORGANIC CREEPING PIXEL MOSS & TINY HANGING VINES (preserves style reference look!)
     for x in range(60, 104):
@@ -2091,6 +2099,50 @@ _CLOTH_POSES: Dict[str, Tuple[str, ...]] = {
         "..Aa.bB2C",  # soft front corner; heavier outer fold hangs lower
         "......bCC",  # weighted outer corner hanging past Moy's side
         ".......Cc",  # hanging lower corner tip
+    ),
+    # Body-shimmy polish: soft cloth trapped vertically between cabinet flank (left) and Moy's body (right);
+    # top fold peeks 1-2 px above Moy's shine, bottom drapes down with an uneven folded hem (zero arms/paws!).
+    "shimmy": (
+        ".aAAAA..",
+        "AAAA1Bb.",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        ".AA1BB2c",
+        ".AA1BB2c",
+        ".AA1Bb2c",
+        ".AA1Bb2.",
+        "..AAb2..",
+        "..AAb...",
+        "...a....",
+    ),
+    # Body-shimmy upward bob: top pushed 1 px higher against cabinet, lower hem trailing softly
+    "shimmy_up": (
+        ".aAAAA..",
+        "AAAA1Bb.",
+        "AAAA1BBc",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        ".AA1BB2c",
+        ".AA1BB2c",
+        ".AA1BB2c",
+        "..A1BB2c",
+        "..AA1B2c",
+        "...AAb2.",
+        "....AA..",
+        ".....a..",
+    ),
+    # Dropped rumpled heap on the grass after sliding off the cabinet flank (Shot 02)
+    "heap": (
+        "....aAAAa.....",
+        "..aAAA1BBba...",
+        ".AAAA1BBB2Cba.",
+        "AAAA1BBB2CC2cb",
+        "AAA1BBB2CC2ccb",
+        ".aA1bb2cC2ccb.",
     ),
 }
 
@@ -2257,25 +2309,17 @@ def draw_moy_frame(frame: int) -> PixelBuf:
     s.set(14, 10 + bob, 6, 2)
 
     # Soft white-and-lavender checkered cloth drawn via the single canonical draw_checkered_cloth()
+    # No arms/paws: cloth is trapped between Moy's left side and the cabinet flank (body shimmy),
+    # with its top edge 1-2 px above Moy's top shine (y=9+bob).
     if frame == 4:
-        # Night nap: cloth hangs with weight over Moy's right shoulder ledge
+        # Night nap: cloth rests like a soft blanket over Moy's right side
         draw_checkered_cloth(s, 22, 12 + bob, pose="shoulder", outline_over=True)
     elif frame == 2:
-        # Upward polish wipe: cloth bunches in raised paw while hanging hem swings softly right
-        draw_checkered_cloth(s, 1, 11 + bob, pose="hand_rub", outline_over=False)
-        s.rect(8, 13 + bob, 3, 3, 13, 2)
-        s.set(8, 13 + bob, 23, 2)   # sunlit paw top
-        s.set(7, 13 + bob, 0, 1)    # grip seam pinching the cloth
-        s.set(7, 14 + bob, 61, 2)   # gather crease under paw
-        s.set(8, 15 + bob, 61, 2)   # paw underside shade
+        # Upward body-shimmy bob: cloth slides up with Moy's flank against cabinet
+        draw_checkered_cloth(s, 3, 5 + bob, pose="shimmy_up", outline_over=False)
     else:
-        # Idle polish / blink / cheer / glance-right: bunched in left paw, draping down with corner
-        draw_checkered_cloth(s, 1, 12 + bob, pose="hand", outline_over=False)
-        s.rect(8, 14 + bob, 3, 3, 13, 2)
-        s.set(8, 14 + bob, 23, 2)   # sunlit paw top
-        s.set(7, 14 + bob, 0, 1)    # grip seam pinching the cloth
-        s.set(7, 15 + bob, 61, 2)   # gather crease under paw
-        s.set(8, 16 + bob, 61, 2)   # paw underside shade
+        # Body-shimmy polish / blink / happy bounce / glance right: cloth pinned between flank & cabinet
+        draw_checkered_cloth(s, 3, 6 + bob, pose="shimmy", outline_over=False)
 
     # Crisp 1px black outline around pure canonical Moy + checkered cloth silhouette
     s.outline(0, inside=False)
@@ -2913,13 +2957,14 @@ def render_scene_screenshot(
                     lv = moy_sheet.lt[si]
                     if c != 7 and lv < 5:
                         c = ramps_focus[c][lv]
-                    wx, wy = MOY_WORLD_X + x, MOY_WORLD_Y + y
-                    s_dist = math.hypot((wx - (SCREEN_X + SCREEN_W * 0.5)) * 0.9, wy - (SCREEN_Y + SCREEN_H))
-                    bayer = BAYER4[py & 3][px & 3] / 16.0
-                    glow_rad = 54.0 if is_night else 30.0
-                    glow = (1.0 - s_dist / glow_rad) * screen_pulse
-                    if c != 0 and c != 7 and glow > ((0.26 if is_night else 0.44) + bayer * 0.48) and x < (18 if is_night else 11):
-                        c = cyan_tint[c]
+                    if SHOT01_LIVE_CRT:
+                        wx, wy = MOY_WORLD_X + x, MOY_WORLD_Y + y
+                        s_dist = math.hypot((wx - (SCREEN_X + SCREEN_W * 0.5)) * 0.9, wy - (SCREEN_Y + SCREEN_H))
+                        bayer = BAYER4[py & 3][px & 3] / 16.0
+                        glow_rad = 54.0 if is_night else 30.0
+                        glow = (1.0 - s_dist / glow_rad) * screen_pulse
+                        if c != 0 and c != 7 and glow > ((0.26 if is_night else 0.44) + bayer * 0.48) and x < (18 if is_night else 11):
+                            c = cyan_tint[c]
                     fb[py * vp_w + px] = c
             # Draw Zip & terrace sneaker smoke on Castle Hill's shared depth plane!
             blit_zip_and_smoke("terrace", dx, dy)
@@ -2974,7 +3019,7 @@ def render_scene_screenshot(
 
                     if li in (5, 6):
                         bayer = by_row[x & 3] / 16.0
-                        if li == 6 or (wy >= 156 and 52 <= wx <= 122):
+                        if SHOT01_LIVE_CRT and (li == 6 or (wy >= 156 and 52 <= wx <= 122)):
                             sdx = max(0, max(SCREEN_X - wx, wx - (SCREEN_X + SCREEN_W)))
                             sdy = max(0, max(SCREEN_Y - wy, wy - (SCREEN_Y + SCREEN_H)))
                             s_dist = math.hypot(sdx, sdy)
@@ -3046,6 +3091,7 @@ def render_scene_screenshot(
                 blit_spr(props_sheet, 44, 0, 8, 8, gx - ox - dx, gy - oy - dy, lambda c: ramps_mid[c][3])
         elif li == 6:
             dst_x, dst_y = SCREEN_X - ox - dx, SCREEN_Y - oy - dy
+            standby_pulse = 0.55 + 0.45 * math.sin(t * 2.4)
             for sy in range(SCREEN_H):
                 py = dst_y + sy
                 if py < 0 or py >= vp_h:
@@ -3054,9 +3100,34 @@ def render_scene_screenshot(
                     px = dst_x + sx
                     if px < 0 or px >= vp_w:
                         continue
-                    c = game_fb[sy * SCREEN_W + sx]
-                    if sx + sy < 10 and (sx + sy) % 3 == 0 and c == 12:
-                        c = 21
+                    if SHOT01_LIVE_CRT:
+                        c = game_fb[sy * SCREEN_W + sx]
+                        if sx + sy < 10 and (sx + sy) % 3 == 0 and c == 12:
+                            c = 21
+                    else:
+                        # Dark curved CRT glass with subtle sunrise reflection and faint cyan standby glow
+                        edge_d = min(sx, SCREEN_W - 1 - sx, sy, SCREEN_H - 1 - sy)
+                        c = 0 if edge_d == 0 else (55 if edge_d == 1 else (1 if (sy & 3) == 0 else 54))
+                        # Curved diagonal sunrise reflection across upper-left glass
+                        diag = sx + sy * 1.15
+                        bayer = BAYER4[py & 3][px & 3] / 16.0
+                        if 5 <= diag <= 19 and sy < 20 and sx < 24:
+                            if is_night:
+                                if 8 <= diag <= 13 and bayer < 0.45:
+                                    c = 51
+                            else:
+                                if 8 <= diag <= 12 and (sx + sy) < 16:
+                                    c = 18 if bayer < 0.55 else 17
+                                elif 14 <= diag <= 18 and bayer < 0.42:
+                                    c = 13 if sy > 10 else 17
+                        elif 22 <= diag <= 25 and 4 <= sy <= 14 and not is_night and bayer < 0.35:
+                            c = 50
+                        # Faint cyan standby pip + soft inner halo at bottom-right glass corner
+                        sd = math.hypot(sx - (SCREEN_W - 6), sy - (SCREEN_H - 5))
+                        if sd <= 1.2:
+                            c = 21 if standby_pulse > 0.5 else 12
+                        elif sd < 5.0 and (1.0 - sd / 5.0) * standby_pulse > 0.35 + bayer * 0.65:
+                            c = 59 if sd > 2.6 else 42
                     fb[py * vp_w + px] = c
 
     # Convert indexed framebuffer strictly through MOY64_RGB and verify 0 colours outside MOY64

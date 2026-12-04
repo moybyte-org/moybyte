@@ -467,6 +467,7 @@
   const [SOUND_X, SOUND_Y] = BUNDLE.world.theatreSound || [321, 154];
   const ZIP_ROUTE = BUNDLE.world.zipRoute || [];
   const ZIP_SMOKE = BUNDLE.world.zipSmoke || [];
+  const SHOT01_LIVE_CRT = false; // Dark standby glass in Shot 01 (keeps Moy's Jump sim intact)
   const TRANSP = 64;
 
   const MOY64 = BUNDLE.moy64; // 64 x [r,g,b]
@@ -4466,13 +4467,15 @@
             if (lit) {
               const lv = moyLight.data[si];
               if (c !== 7 && lv < 5) c = rampsFocus[c][lv];
-              const wx = MOY_X + x, wy = MOY_Y + y;
-              const sDist = Math.hypot((wx - (SCR_X + SCR_W * 0.5)) * 0.9, wy - (SCR_Y + SCR_H));
-              const bayer = BAYER4[py & 3][px & 3] / 16.0;
-              const glowRad = isNight ? 54.0 : 30.0;
-              const glow = (1.0 - sDist / glowRad) * screenPulse;
-              if (c !== 0 && c !== 7 && glow > (isNight ? 0.26 : 0.44) + bayer * 0.48 && x < (isNight ? 18 : 11)) {
-                c = cyanTint[c];
+              if (SHOT01_LIVE_CRT) {
+                const wx = MOY_X + x, wy = MOY_Y + y;
+                const sDist = Math.hypot((wx - (SCR_X + SCR_W * 0.5)) * 0.9, wy - (SCR_Y + SCR_H));
+                const bayer = BAYER4[py & 3][px & 3] / 16.0;
+                const glowRad = isNight ? 54.0 : 30.0;
+                const glow = (1.0 - sDist / glowRad) * screenPulse;
+                if (c !== 0 && c !== 7 && glow > (isNight ? 0.26 : 0.44) + bayer * 0.48 && x < (isNight ? 18 : 11)) {
+                  c = cyanTint[c];
+                }
               }
             }
             fb[py * vpW + px] = c;
@@ -4566,8 +4569,8 @@
               // Local point lights on Castle Hill (li=5) & Game Machine (li=6)
               if (li === 5 || li === 6) {
                 const bayer = byRow[x & 3] / 16.0;
-                // 1) Game Machine CRT screen cyan spill onto bezel, pipes, deck & terrace
-                const allowScreenSpill = (li === 6) || (wy >= 156 && wx >= 52 && wx <= 122);
+                // 1) Game Machine CRT screen cyan spill onto bezel, pipes, deck & terrace (only when live CRT is on)
+                const allowScreenSpill = SHOT01_LIVE_CRT && ((li === 6) || (wy >= 156 && wx >= 52 && wx <= 122));
                 if (allowScreenSpill) {
                   const sdx = Math.max(0, Math.max(SCR_X - wx, wx - (SCR_X + SCR_W)));
                   const sdy = Math.max(0, Math.max(SCR_Y - wy, wy - (SCR_Y + SCR_H)));
@@ -4682,19 +4685,45 @@
           blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx, gy, lit ? (c => rampsMid[c][3]) : null);
         }
       } else if (li === 6) {
-        // Blit the LIVE real Moy's Jump 48x36 screen straight into the Game Machine (focus saturation)!
+        // Shot 01 CRT: dark standby glass with sunrise reflection (Moy's Jump code stays intact behind SHOT01_LIVE_CRT)
         const dstX = SCR_X - ox - dx;
         const dstY = SCR_Y - oy - dy;
+        const standbyPulse = 0.55 + 0.45 * Math.sin(t * 2.4);
         for (let sy = 0; sy < SCR_H; sy++) {
           const py = dstY + sy;
           if (py < 0 || py >= vpH) continue;
           const sRow = sy * SCR_W;
           const dRow = py * vpW;
+          const byRow = BAYER4[py & 3];
           for (let sx = 0; sx < SCR_W; sx++) {
             const px = dstX + sx;
             if (px < 0 || px >= vpW) continue;
-            let c = game.fb[sRow + sx];
-            if (lit && sx + sy < 10 && (sx + sy) % 3 === 0 && c === 12) c = 21;
+            let c;
+            if (SHOT01_LIVE_CRT) {
+              c = game.fb[sRow + sx];
+              if (lit && sx + sy < 10 && (sx + sy) % 3 === 0 && c === 12) c = 21;
+            } else {
+              const edgeD = Math.min(sx, SCR_W - 1 - sx, sy, SCR_H - 1 - sy);
+              c = edgeD === 0 ? 0 : (edgeD === 1 ? 55 : ((sy & 3) === 0 ? 1 : 54));
+              const diag = sx + sy * 1.15;
+              const bayer = byRow[px & 3] / 16.0;
+              if (diag >= 5 && diag <= 19 && sy < 20 && sx < 24) {
+                if (isNight) {
+                  if (diag >= 8 && diag <= 13 && bayer < 0.45) c = 51;
+                } else {
+                  if (diag >= 8 && diag <= 12 && (sx + sy) < 16) c = bayer < 0.55 ? 18 : 17;
+                  else if (diag >= 14 && diag <= 18 && bayer < 0.42) c = sy > 10 ? 13 : 17;
+                }
+              } else if (diag >= 22 && diag <= 25 && sy >= 4 && sy <= 14 && !isNight && bayer < 0.35) {
+                c = 50;
+              }
+              const sd = Math.hypot(sx - (SCR_W - 6), sy - (SCR_H - 5));
+              if (sd <= 1.2) {
+                c = standbyPulse > 0.5 ? 21 : 12;
+              } else if (sd < 5.0 && (1.0 - sd / 5.0) * standbyPulse > 0.35 + bayer * 0.65) {
+                c = sd > 2.6 ? 59 : 42;
+              }
+            }
             fb[dRow + px] = c;
           }
         }
