@@ -163,3 +163,15 @@
 // block of scattered 64 KB pages is mapped at, as many as the PSRAM has, from
 // the one 32 MB table the image's flash mappings and the PSRAM heap share.
 #define MOY_PAGES_WINDOW_KIB                (8 * 1024)
+
+// The gc mark stack's depth (MicroPython's stock is 64 entries; #96). The
+// mark pushes every unmarked child of an object at once, so the depth a
+// collection needs is the sum of the widths along one path from a root:
+// sys.modules, the shell's own state, a module's globals, a folder's rows.
+// A push past the stack is dropped and the collection ends in a rescan of
+// the whole heap, again for as long as one drops, which was most of every
+// collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
+// block and its area).
+// The C3 Zero's depth, for the same store host: unmeasured on this board's
+// own glass.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (256)

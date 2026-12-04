@@ -727,6 +727,33 @@ def test_the_gc_grow_step_call_and_the_board_define_agree():
             "MOYBYTE_GC_GROW_MAX = %r" % (build, called, defined))
 
 
+# Each board's gc mark stack depth (MICROPY_ALLOC_GC_STACK_SIZE), chosen from
+# the mark depths measured on its glass against its internal SRAM (#96). A
+# board that drops the define falls back to MicroPython's 64 entries, whose
+# overflow rescans were most of every collection; a board added without one
+# fails here until it chooses.
+GC_STACK = {
+    "esp32_p4_wifi6_touch_lcd_7b": 2048,
+    "guition_jc8012p4a1c": 1024,
+    "elecrow_crowpanel_p4_10_1": 1024,
+    "lilygo_t_deck_plus_mainline": 1024,
+    "guition_jc3248w535": 1024,
+    "m5stack_cores3_se": 1024,
+    "esp32c3_zero": 256,
+    "seeed_xiao_esp32s3_zero": 256,
+}
+
+
+def test_each_board_sets_its_gc_mark_stack_depth():
+    got = {}
+    for build in _esp32_builds():
+        hdr = board_config.sdkconfig_path(build.parent).parent / "mpconfigboard.h"
+        m = re.findall(r"^#define MICROPY_ALLOC_GC_STACK_SIZE\s+\((\d+)\)",
+                       hdr.read_text(encoding="utf-8"), re.M)
+        got[build.parent.name] = int(m[0]) if len(m) == 1 else m
+    assert got == GC_STACK
+
+
 def test_repr_c_unboxed_floats_wired():
     """REPR_C (unboxed 30-bit floats) is ONE body in the shared lib -- its sed
     and guard are executed in tests/test_esp32_build_lib.py -- and no board may

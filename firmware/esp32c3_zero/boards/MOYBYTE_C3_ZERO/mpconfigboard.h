@@ -66,6 +66,19 @@
 // handshake's record and an SSH session (the README's SSH paragraph).
 #define MOYBYTE_GC_SPLIT_RESERVE            (1024 * 1024)
 
+// The gc mark stack's depth (MicroPython's stock is 64 entries; #96). The
+// mark pushes every unmarked child of an object at once, so the depth a
+// collection needs is the sum of the widths along one path from a root:
+// sys.modules, the shell's own state, a module's globals, a folder's rows.
+// A push past the stack is dropped and the collection ends in a rescan of
+// the whole heap, again for as long as one drops, which was most of every
+// collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
+// block and its area).
+// The store host's serving heap is small and its deepest mark measured
+// shallow, so this depth holds it with room for what a request holds, for
+// little of the internal SRAM everything on this board shares.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (256)
+
 // The serial-only recovery floor takes SAFE after this long (the XIAO's
 // reason: the board's only interface is its USB port).
 #define MOY_KERNEL_IDLE_SAFE_MS             (30000)

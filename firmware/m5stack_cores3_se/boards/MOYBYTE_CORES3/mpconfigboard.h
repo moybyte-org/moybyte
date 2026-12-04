@@ -30,6 +30,21 @@
 // 8 MB (quad here, octal there).
 #define MOYBYTE_GC_SPLIT_RESERVE            (3072 * 1024)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+
+// The gc mark stack's depth (MicroPython's stock is 64 entries; #96). The
+// mark pushes every unmarked child of an object at once, so the depth a
+// collection needs is the sum of the widths along one path from a root:
+// sys.modules, the shell's own state, a module's globals, a folder's rows.
+// A push past the stack is dropped and the collection ends in a rescan of
+// the whole heap, again for as long as one drops, which was most of every
+// collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
+// block and its area).
+// This depth holds the deepest mark measured on the S3 consoles' (T-Deck,
+// CoreS3, Guition S3) desks and grown heaps; Notes on a grown heap goes past
+// it and pays one rescan. At 1536 the CoreS3 could not start Bluetooth again
+// (its host task found no internal block for its stack), so the three keep
+// the depth that left every start working.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (1024)
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 #define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)
 #define MOY_WASM_STACK_BYTES                (16 * 1024)

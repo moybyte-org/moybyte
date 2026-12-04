@@ -97,6 +97,21 @@
 // on the stock 1 MB step and on this one, three times on a 256 KB step.
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
 
+// The gc mark stack's depth (MicroPython's stock is 64 entries; #96). The
+// mark pushes every unmarked child of an object at once, so the depth a
+// collection needs is the sum of the widths along one path from a root:
+// sys.modules, the shell's own state, a module's globals, a folder's rows.
+// A push past the stack is dropped and the collection ends in a rescan of
+// the whole heap, again for as long as one drops, which was most of every
+// collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
+// block and its area).
+// This depth holds the deepest mark measured on the S3 consoles' (T-Deck,
+// CoreS3, Guition S3) desks and grown heaps; Notes on a grown heap goes past
+// it and pays one rescan. At 1536 the CoreS3 could not start Bluetooth again
+// (its host task found no internal block for its stack), so the three keep
+// the depth that left every start working.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (1024)
+
 // Paint SAVES pictures, and since 2026-09-07 a `.moyimg` is a deflate stream --
 // ONE format, the compressed one (runtime/carts/moy_image.py). The esp32 port sits at
 // MICROPY_CONFIG_ROM_LEVEL_EXTRA_FEATURES, which builds `deflate` READ-ONLY:
