@@ -2367,6 +2367,12 @@
   // Shared BG-TERRACE-MED renderer (reused verbatim across Shots 06, 13, and 15!)
   // Supports cool powerOut dim ramp (100% MOY64), vertical/horizontal reframe (shiftX/shiftY),
   // machine overpressure bulge, red-hot pipes, hollow sockets per gem, dead/stutter CRT, and hopeful clearing.
+  // A slow camera move: 0 before t0, eased (smoothstep) to `px` at t1, held after; whole pixels only
+  function camDrift(lt, t0, t1, px) {
+    const u = Math.max(0, Math.min(1, (lt - t0) / (t1 - t0)));
+    return Math.round(px * u * u * (3 - 2 * u));
+  }
+
   function renderTerraceMedBG(fb, vpW, vpH, framing, opts = {}) {
     const t = state.time;
     const lit = state.lighting;
@@ -2388,8 +2394,14 @@
     const shiftY = opts.shiftY || 0;
     const camX = opts.camX || 0;
     const camY = opts.camY || 0;
-    const ox = framing.ox + camX - shiftX;
+    // drift: a slow whole-pixel camera pan (px of ground-plane travel, + = camera moves right). The terrace,
+    // machine and everything standing on them move the full amount; the far bay 0.4, the sea 0.2, the sky 0.1.
+    const drift = Math.round(opts.drift || 0);
+    const ox = framing.ox + camX - shiftX + drift;
     const oy = framing.oy + camY - shiftY;
+    const oxSky = ox - drift + Math.round(drift * 0.1);
+    const oxSea = ox - drift + Math.round(drift * 0.2);
+    const oxFar = ox - drift + Math.round(drift * 0.4);
     const bulge = opts.bulge || 0;
     const pipeHot = !!opts.pipeHot;
     const btnPressed = !!opts.btnPressed;
@@ -2428,19 +2440,22 @@
       const byRow = BAYER4[y & 3];
       for (let x = 0; x < vpW; x++) {
         const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-        let c = skyImg ? skyImg.data[srcRow + wx] : 1;
+        const wxSky = Math.max(0, Math.min(WORLD_W - 1, x + oxSky));
+        const wxSea = Math.max(0, Math.min(WORLD_W - 1, x + oxSea));
+        const wxFar = Math.max(0, Math.min(WORLD_W - 1, x + oxFar));
+        let c = skyImg ? skyImg.data[srcRow + wxSky] : 1;
         if (lit) {
           c = skyTod[c];
           // Shot 15 hopeful clearing: thin warm sunrise band breaking gently along the right horizon!
-          if (hopeful && wy >= 66 && wy <= 106 && wx >= 180) {
-            const clearF = Math.min(1, (wx - 180) / 140) * (1 - Math.abs(wy - 88) / 24);
+          if (hopeful && wy >= 66 && wy <= 106 && wxSky >= 180) {
+            const clearF = Math.min(1, (wxSky - 180) / 140) * (1 - Math.abs(wy - 88) / 24);
             if (clearF > 0.25 + (byRow[x & 3] / 16.0) * 0.65) {
               c = (wy > 84) ? 18 : 37;
             }
           }
         }
         if (seaImg) {
-          let sc = seaImg.data[srcRow + wx];
+          let sc = seaImg.data[srcRow + wxSea];
           if (sc !== TRANSP) {
             if (lit) {
               const cyc = WATER_CYCLE[(waterPhase + (wy >> 2)) & 3][sc];
@@ -2451,10 +2466,10 @@
           }
         }
         if (farBay) {
-          let fc = farBay.data[srcRow + wx];
+          let fc = farBay.data[srcRow + wxFar];
           if (fc !== TRANSP) {
             if (lit && farBayL) {
-              const lv = farBayL.data[srcRow + wx];
+              const lv = farBayL.data[srcRow + wxFar];
               if (lv < 5) fc = rampsFar[fc][lv];
             }
             c = fc;
@@ -2482,7 +2497,7 @@
     // Drifting overcast clouds
     if (props) {
       for (const cl of clouds) {
-        const cx = Math.floor(((cl.x + t * cl.speed * 0.6) % (WORLD_W + 32)) - 24) - ox;
+        const cx = Math.floor(((cl.x + t * cl.speed * 0.6) % (WORLD_W + 32)) - 24) - oxSky;
         const cy = Math.floor(cl.y - 4) - oy;
         blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
       }
@@ -2808,6 +2823,9 @@
     const skyTod = po ? po.sky : BUNDLE.skyTod.morning;
     const seaTod = po ? po.sea : (BUNDLE.seaTod && BUNDLE.seaTod.morning) || skyTod;
 
+    // The camera drifts 6 px right after the trails fanning out (eased over the shot), each Shot 01 plane at its
+    // own depth rate; Moy and the crown ride the machine's plane, the trails the near island's
+    const pan = camDrift(lt, 0.0, 1.0, 6);
     const ox = framing.ox;
     const oy = framing.oy;
     const waterPhase = Math.floor(t * 3.0) & 3;
@@ -2816,15 +2834,16 @@
 
     // Reuse Shot 01 layers (skip 02_sun rays & live Moy's Jump / Foley sound rings — power is OUT!)
     const s07Layers = [
-      { id: "01_sky",          kind: "sky" },
-      { id: "03_distant_sea",  kind: "sea" },
-      { id: "04_far_island",   kind: "lit", tier: "far" },
-      { id: "05_near_island",  kind: "lit", tier: "mid" },
-      { id: "06_castle_hill",  kind: "lit", tier: "mid" },
-      { id: "07_game_machine", kind: "machine", tier: "mid" },
-      { id: "09_foreground",   kind: "lit", tier: "mid" },
+      { id: "01_sky",          kind: "sky", px: 0.05 },
+      { id: "03_distant_sea",  kind: "sea", px: 0.14 },
+      { id: "04_far_island",   kind: "lit", tier: "far", px: 0.28 },
+      { id: "05_near_island",  kind: "lit", tier: "mid", px: 0.52 },
+      { id: "06_castle_hill",  kind: "lit", tier: "mid", px: 0.88 },
+      { id: "07_game_machine", kind: "machine", tier: "mid", px: 0.88 },
+      { id: "09_foreground",   kind: "lit", tier: "mid", px: 1.0 },
     ];
     for (const def of s07Layers) {
+      const ox = framing.ox + Math.round(pan * def.px);
       const img = assets[def.id + ".png"];
       if (!img) continue;
       const limg = (def.kind === "lit" || def.kind === "machine") ? assets[def.id + "_light.png"] : null;
@@ -2898,6 +2917,7 @@
     // 5 bright emissive colour-coded diamond gems & continuous tapered comet trails from Castle Hill crown (82, 85)
     // aimed unmistakably at each zone's exact §1 canonical island landmark (L->R: R-B-Y-G-K)!
     const srcX = 82, srcY = 85;
+    const oxT = framing.ox + Math.round(pan * 0.52);
     const targets = [
       { gemIdx: 0, x: 222, y: 178, arch: 12 }, // Red (Zip) -> Brick Valley gatehouse/bridge
       { gemIdx: 1, x: 186, y: 150, arch: 24 }, // Blue (Chill) -> Chord Cove turquoise bay
@@ -2911,7 +2931,7 @@
       const u = Math.min(0.96, (lt - launchT) / 0.78);
       const gs = CANON_GEMS[tg.gemIdx];
       const evalPt = (uu) => [
-        srcX + (tg.x - srcX) * uu - ox,
+        srcX + (tg.x - srcX) * uu - oxT,
         srcY + (tg.y - srcY) * uu - Math.sin(uu * Math.PI) * tg.arch - oy,
       ];
       // Continuous tapered comet tail fanning right out of the crown (u=0.04) and thickening toward the 4px comet head!
@@ -3032,12 +3052,18 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    const ox = framing.ox + camX;
+    // During the guilty stare (1.33..3.00 s) the camera drifts 8 px right toward Zip: the valley floor, the
+    // gatehouse, the road and Zip move the full amount, the hills and terraces behind 0.4, the sky 0.1
+    const drift = camDrift(lt, 1.33, 3.00, 8);
+    const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
+    const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
 
     const skyImg = assets["01_sky.png"];
     const bgImg = assets["s08_brick_valley.png"];
     const bgL = assets["s08_brick_valley_light.png"];
+    const farImg = assets["s08_valley_far.png"];
+    const farL = assets["s08_valley_far_light.png"];
     const props = assets["props_sheet.png"];
     const zipRunS = assets["zip_sheet.png"];
     const zipRunL = assets["zip_sheet_light.png"];
@@ -3052,14 +3078,17 @@
       const srcRow = wy * WORLD_W;
       for (let x = 0; x < vpW; x++) {
         const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-        let c = skyImg ? skyImg.data[srcRow + wx] : 51;
+        const wxS = Math.max(0, Math.min(WORLD_W - 1, x + oxSky));
+        const wxF = Math.max(0, Math.min(WORLD_W - 1, x + oxFar));
+        let c = skyImg ? skyImg.data[srcRow + wxS] : 51;
         if (lit) c = skyTod[c];
-        if (bgImg) {
-          const bc = bgImg.data[srcRow + wx];
+        for (const [img, limg, sx] of [[farImg, farL, wxF], [bgImg, bgL, wx]]) {
+          if (!img) continue;
+          const bc = img.data[srcRow + sx];
           if (bc !== TRANSP) {
             c = bc;
-            if (lit && bgL) {
-              const lv = bgL.data[srcRow + wx];
+            if (lit && limg) {
+              const lv = limg.data[srcRow + sx];
               if (c !== 10 && c !== 18 && c !== 7 && lv < 5) c = rampsMid[c][lv];
               else if ((c === 10 || c === 18) && lv < 5) c = rampsMid[c][3];
             }
@@ -3070,7 +3099,7 @@
     }
     if (props) {
       for (const cl of clouds) {
-        const cx = Math.floor(((cl.x + t * cl.speed * 0.5) % (WORLD_W + 32)) - 24) - ox;
+        const cx = Math.floor(((cl.x + t * cl.speed * 0.5) % (WORLD_W + 32)) - 24) - oxSky;
         const cy = Math.floor(cl.y - 6) - oy;
         blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
       }
@@ -3275,8 +3304,12 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    const ox = framing.ox + camX;
+    // As the tide pulls out the camera drifts 6 px right with the backwards groove (0.62..2.50 s): the water,
+    // beach, rock and Chill the full amount, the far headlands 0.4, the sky 0.1
+    const drift = camDrift(lt, 0.62, 2.50, 6);
+    const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
+    const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
 
     // Sweeping crescent shoreline curving naturally around the cove (higher left near rock, curving out right!)
     // On break, waterline slides smoothly UP toward the horizon uncovering rippled wet sand + starfish + shell!
@@ -3308,7 +3341,7 @@
         const syShore = shoreYAt(wx);
         let c;
         if (wy < 90) {
-          c = skyImg ? skyImg.data[srcRow + wx] : 51;
+          c = skyImg ? skyImg.data[srcRow + Math.max(0, Math.min(WORLD_W - 1, x + oxSky))] : 51;
           if (lit) c = skyTod[c];
         } else if (wy < syShore) {
           // Perspective Chord Cove turquoise bay (cool slate-blue far -> rich 42/12 mid -> pale cyan shallows!)
@@ -3340,7 +3373,7 @@
     // Overcast clouds over sky
     if (props) {
       for (const cl of clouds) {
-        const cx = Math.floor(((cl.x + t * cl.speed * 0.45) % (WORLD_W + 32)) - 24) - ox;
+        const cx = Math.floor(((cl.x + t * cl.speed * 0.45) % (WORLD_W + 32)) - 24) - oxSky;
         const cy = Math.floor(cl.y - 8) - oy;
         if (cy + oy < 82) blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
       }
@@ -3356,7 +3389,7 @@
         const dstRow = y * vpW;
         const srcRow = wy * WORLD_W;
         for (let x = 0; x < vpW; x++) {
-          const wx = x + ox;
+          const wx = x + oxFar;
           if (wx < 0 || wx >= WORLD_W) continue;
           let c = bdata[srcRow + wx];
           if (c === TRANSP) continue;
@@ -3813,8 +3846,12 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    const ox = framing.ox + camX;
+    // A slight settle before the bellow: the camera eases 6 px left into place over 0..1.70 s (the facade and
+    // the plaza the full amount, the wooded hills behind 0.4, the sky 0.1); the impact and bellow shakes add on top
+    const drift = 6 - camDrift(lt, 0.0, 1.70, 6);
+    const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
+    const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
 
     const rimFlash = roaring && (Math.floor(lt * 16) % 3 === 0);
     // The overcast power-out sky from the first frame; only the theatre's lit marquee is bright until impact
@@ -3824,6 +3861,8 @@
     const skyImg = assets["01_sky.png"];
     const bgImg = assets["s11_theatre_bg.png"];
     const bgL = assets["s11_theatre_bg_light.png"];
+    const farImg = assets["s11_theatre_far.png"];
+    const farL = assets["s11_theatre_far_light.png"];
     const sheet = assets["s11_boom_cloud.png"];
     const sheetL = assets["s11_boom_cloud_light.png"];
     const props = assets["props_sheet.png"];
@@ -3836,13 +3875,16 @@
       const srcRow = wy * WORLD_W;
       for (let x = 0; x < vpW; x++) {
         const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-        let c = (wy < 88 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wx]] : skyImg.data[srcRow + wx]) : horzCol;
-        if (bgImg) {
-          const bc = bgImg.data[srcRow + wx];
+        const wxS = Math.max(0, Math.min(WORLD_W - 1, x + oxSky));
+        const wxF = Math.max(0, Math.min(WORLD_W - 1, x + oxFar));
+        let c = (wy < 88 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wxS]] : skyImg.data[srcRow + wxS]) : horzCol;
+        for (const [img, limg, sx] of [[farImg, farL, wxF], [bgImg, bgL, wx]]) {
+          if (!img) continue;
+          const bc = img.data[srcRow + sx];
           if (bc !== TRANSP) {
             c = bc;
-            if (lit && bgL) {
-              const lv = bgL.data[srcRow + wx];
+            if (lit && limg) {
+              const lv = limg.data[srcRow + sx];
               if (lv < 5) c = rampsMid[c][lv];
             }
           }
@@ -4010,12 +4052,18 @@
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
     const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
-    const ox = framing.ox + camX;
+    // A slow 8 px creep right toward Grim through the stare (1.65..3.45 s): the meadow ground, the wall, the arch
+    // and everyone on them move the full amount, the hedge rows and the far peak 0.4, the sky 0.1
+    const drift = camDrift(lt, 1.65, 3.45, 8);
+    const ox = framing.ox + camX + drift;
     const oy = framing.oy + camY;
+    const oxSky = ox - drift + Math.round(drift * 0.1), oxFar = ox - drift + Math.round(drift * 0.4);
 
     const skyImg = assets["01_sky.png"];
     const bgImg = assets["s12_meadow_bg.png"];
     const bgL = assets["s12_meadow_bg_light.png"];
+    const farImg = assets["s12_meadow_far.png"];
+    const farL = assets["s12_meadow_far_light.png"];
     const sheet = assets["s12_grim_bot.png"];
 
     // 1) Cool overcast sky + Maze Meadow backdrop (keeping lighter cool-grey wall bright & crisp!)
@@ -4026,7 +4074,19 @@
       const srcRow = wy * WORLD_W;
       for (let x = 0; x < vpW; x++) {
         const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-        let c = (wy < 84 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wx]] : skyImg.data[srcRow + wx]) : horzCol;
+        const wxS = Math.max(0, Math.min(WORLD_W - 1, x + oxSky));
+        const wxF = Math.max(0, Math.min(WORLD_W - 1, x + oxFar));
+        let c = (wy < 84 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wxS]] : skyImg.data[srcRow + wxS]) : horzCol;
+        if (farImg) {
+          const fc = farImg.data[srcRow + wxF];
+          if (fc !== TRANSP) {
+            c = fc;
+            if (lit && farL && c !== 0 && c !== 7 && c !== 48) {
+              const lv = farL.data[srcRow + wxF];
+              if (lv < 5) c = rampsDim[c][lv];
+            }
+          }
+        }
         if (bgImg) {
           const bc = bgImg.data[srcRow + wx];
           if (bc !== TRANSP) {
@@ -4354,10 +4414,12 @@
     const lt = ((t % 3.00) + 3.00) % 3.00;
     const lit = state.lighting;
 
+    // The camera pans 10 px right with the blueprint as it unrolls (1.42..3.00 s), the far planes slower
     const { ox, oy, rampsFocus } = renderTerraceMedBG(fb, vpW, vpH, framing, {
       powerOut: true,
       gemsMask: [0, 0, 0, 0, 0],
       crtState: "dead",
+      drift: camDrift(lt, 1.42, 3.00, 10),
     });
 
     const moyS = assets["terrace_moy_expr.png"];
@@ -4606,8 +4668,10 @@
     const lt = ((t % 5.00) + 5.00) % 5.00;
     const lit = state.lighting;
 
+    // As Moy leaves, the camera drifts 4 px right toward the steps (3.30..5.00 s; the desk framing's slack)
     const { ox, oy, rampsFocus } = renderTerraceMedBG(fb, vpW, vpH, framing, {
       shiftX: -18,
+      drift: camDrift(lt, 3.30, 5.00, 4),
       powerOut: true,
       hopefulClearing: true,
       gemsMask: [0, 0, 0, 0, 0],

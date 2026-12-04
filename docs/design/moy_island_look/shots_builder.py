@@ -1534,6 +1534,27 @@ def _stamp_grass_tuft(b: ba.PixelBuf, gx: int, gy: int, bright: bool = False) ->
     b.line(gx + 4, gy, gx + 5, gy - 2, c2, 2)
 
 
+_SPLIT_SENT = 65  # outside MOY64 (0..63) and TRANSP (64): marks pixels the action plane leaves empty
+FAR_PLANES: Dict[str, ba.PixelBuf] = {}
+
+
+def _split_far(b: ba.PixelBuf, name: str) -> None:
+    """Split a zone background at its action plane: what is drawn so far (sky gaps, far and mid planes) is kept
+    as the layer `name`, and `b` restarts as an empty action plane, so the renderer can pan the planes at their
+    own depth rates. The planes after the split never read back what is under them."""
+    far = ba.PixelBuf(b.w, b.h, fill=ba.TRANSP, with_light=True)
+    far.px[:] = b.px
+    if b.lt is not None:
+        far.lt[:] = b.lt
+    FAR_PLANES[name] = far
+    b.px[:] = bytearray([_SPLIT_SENT]) * len(b.px)
+
+
+def _finish_split(b: ba.PixelBuf) -> ba.PixelBuf:
+    b.px[:] = bytes(ba.TRANSP if c == _SPLIT_SENT else c for c in b.px)
+    return b
+
+
 def make_s08_brick_valley() -> ba.PixelBuf:
     """Shot 08 Brick Valley (384x240) built to Shot 01's 5-plane richness:
       1) Sky (transparent above horizon so cool slate-lavender 01_sky + clouds show behind)
@@ -1661,6 +1682,8 @@ def make_s08_brick_valley() -> ba.PixelBuf:
         b.set(cx + 1, cy + 1, 37, 2)
         b.set(cx, cy + 3, 56, 0)  # tiny contact shadow on brick top!
 
+    _split_far(b, "s08_valley_far")
+
     # --- PLANE 4 (ACTION): Grassy valley floor, bare dirt roadbed trough & Shot 01 Terracotta Gatehouse ---
     for y in range(138, 190):
         for x in range(ba.W):
@@ -1777,7 +1800,7 @@ def make_s08_brick_valley() -> ba.PixelBuf:
     b.line(36, 218, 40, 238, 54, 1)
     _stamp_grass_tuft(b, 54, 221, bright=True)
     _stamp_grass_tuft(b, 64, 232, bright=False)
-    return b
+    return _finish_split(b)
 
 
 # =============================================================================
@@ -2449,6 +2472,8 @@ def make_s11_theatre_bg() -> ba.PixelBuf:
     ):
         _stamp_round_tree(b, tx, ty, tr, sd)
 
+    _split_far(b, "s11_theatre_far")
+
     # --- PLANE 3 (MID): EMERALD GREEN Art-Deco Foley Theatre Facade (x=66..318, y=54..190) ---
     fx0, fx1, fy0, fy1 = 66, 318, 54, 190
     for y in range(fy0, fy1):
@@ -2634,7 +2659,7 @@ def make_s11_theatre_bg() -> ba.PixelBuf:
     b.ellipse(345, 138, 6.5, 7.5, 18, 3)  # warm frosted glass lamp globe
     b.ellipse(344, 136, 4.0, 4.5, 7, 4)
     b.rect(340, 129, 10, 3, 54, 1)
-    return b
+    return _finish_split(b)
 
 
 def draw_s11_boom(slot: int) -> ba.PixelBuf:
@@ -2911,6 +2936,8 @@ def make_s12_meadow_bg() -> ba.PixelBuf:
     _stamp_code_hedge(b, 26, 104, 68, 30, notch_xs=(20,), tab_xs=(44,), seed=123, depth=1)
     _stamp_code_hedge(b, 108, 102, 72, 32, notch_xs=(42,), tab_xs=(14,), seed=124, depth=1)
 
+    _split_far(b, "s12_meadow_far")
+
     # --- PLANE 4 (ACTION): Material lush meadow lawn, light-grey notched stone wall, OBSIDIAN STONE ARCH! ---
     for y in range(134, ba.H):
         for x in range(ba.W):
@@ -3004,7 +3031,7 @@ def make_s12_meadow_bg() -> ba.PixelBuf:
 
     # --- PLANE 5 (FOREGROUND FRAMING): Trimmed code-block hedge corner bottom-right (x=318..383, y=198..239) ---
     _stamp_code_hedge(b, 318, 200, 66, 40, notch_xs=(14,), tab_xs=(36,), seed=129, depth=0)
-    return b
+    return _finish_split(b)
 
 
 def draw_s12_grim(slot: int) -> ba.PixelBuf:
@@ -3705,6 +3732,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s11_boom_cloud", s11_chars),
         ("s12_meadow_bg", s12_meadow),
         ("s12_grim_bot", s12_chars),
+        ("s08_valley_far", FAR_PLANES["s08_valley_far"]),
+        ("s11_theatre_far", FAR_PLANES["s11_theatre_far"]),
+        ("s12_meadow_far", FAR_PLANES["s12_meadow_far"]),
         ("s13_cog_moy", s13_chars),
         ("s16_island_map", s16_map),
     ]
