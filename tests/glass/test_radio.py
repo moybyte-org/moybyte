@@ -140,10 +140,21 @@ def ble_budget_reads_as_built_and_the_picker_scans(board, board_dir, timeout=20.
     """moy_hid.h's SEVERAL PERIPHERALS on glass: the central's budget (links
     at once, peripherals paired) is the image's NimBLE configuration's, and
     the picker's scan runs and ends without dropping a link the board holds.
-    It pairs and forgets nothing."""
+    It pairs and forgets nothing, and leaves BLE as it found it: a host it
+    started is stopped again (the SRAM checks after it measure the radio's
+    start from the board's own state)."""
     ble = _ble(board)
-    if not board.pyval("bool(%s.available)" % ble, strict=True):
+    was_up = board.pyval("bool(%s.available)" % ble, strict=True)
+    if not was_up:
         assert board.pyval("%s.start()" % ble, timeout=30, strict=True) is True
+    try:
+        _budget_and_picker(board, ble, board_dir, timeout)
+    finally:
+        if not was_up:
+            board.pyval("%s.stop()" % ble, timeout=30)
+
+
+def _budget_and_picker(board, ble, board_dir, timeout):
     _ble_up_and_working(board, ble)
     want = _image_budget(board_dir)
     got = tuple(board.pyval("%s.budget" % ble, strict=True))
