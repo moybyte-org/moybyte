@@ -2507,15 +2507,23 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
         fbRectFill(fb, vpW, vpH, bx + 2, by - 1, 1, 1, 7);
       }
 
-      // CRT screen state ("stutter" during The Beat, "dead" after power-out!)
+      // CRT screen state ("stutter" during The Beat freeze in both framings, "dead" after flash!)
       const sx = msx - ox, sy = msy - oy;
       if (crtState === "stutter") {
         const flick = (Math.floor(t * 24) & 1) === 0;
-        fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, flick ? 1 : 55);
-        // Glitching magenta/cyan loading bar stripes
-        fbRect(fb, vpW, vpH, sx + 12, sy + 38, msw - 24, 10, flick ? 45 : 27);
-        fbRectFill(fb, vpW, vpH, sx + 15, sy + 41, 22, 4, flick ? 41 : 45);
-        fbRectFill(fb, vpW, vpH, sx + 4, sy + 16 + ((Math.floor(t * 30) * 11) % 36), msw - 8, 2, 7);
+        fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, 1);
+        // Mini-Moy boot icon matching Shots 02-05
+        const icx = sx + Math.floor(msw / 2), icy = sy + 18;
+        fbRectFill(fb, vpW, vpH, icx - 6, icy - 6, 12, 11, 13);
+        fbRectFill(fb, vpW, vpH, icx + 2, icy - 6, 4, 4, 1);
+        fbRectFill(fb, vpW, vpH, icx - 6, icy + 3, 12, 2, 2);
+        fbRectFill(fb, vpW, vpH, icx - 4, icy - 2, 2, 2, 7);
+        fbRectFill(fb, vpW, vpH, icx,     icy - 2, 2, 2, 7);
+        // Stalled 2-chunk glitching cyan/magenta loading bar
+        const bx0 = sx + 14, by0 = sy + 35, bw = msw - 28, bh = 10;
+        fbRect(fb, vpW, vpH, bx0, by0, bw, bh, flick ? 45 : 27);
+        fbRectFill(fb, vpW, vpH, bx0 + 3, by0 + 3, 14, bh - 6, flick ? 41 : 45);
+        fbRectFill(fb, vpW, vpH, sx + 4, sy + 14 + ((Math.floor(t * 30) * 11) % 38), msw - 8, 2, 7);
         fbRect(fb, vpW, vpH, sx, sy, msw, msh, flick ? 8 : 10);
       } else {
         // Dead dark unlit glass with subtle cool diagonal reflection
@@ -2573,12 +2581,17 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       crtState: afterBurst ? "dead" : "stutter",
     });
 
-    const chars = assets["s06_chars.png"];
-    const charsL = assets["s06_chars_light.png"];
+    const moyS = assets["terrace_moy_expr.png"];
+    const moyL = assets["terrace_moy_expr_light.png"];
+    const zipS = assets["terrace_zip_expr.png"];
+    const zipL = assets["terrace_zip_expr_light.png"];
+    const zipRunS = assets["zip_sheet.png"];
+    const zipRunL = assets["zip_sheet_light.png"];
     const props = assets["props_sheet.png"];
     const zipExempt = new Set([0, 7, 8, 10]);
+    const benchTop = 154;
 
-    // 1-frame overpressure bulge accent ticks right as Zip clicks A (1.17..1.25 s)!
+    // 1-frame overpressure bulge accent ticks right as Zip body-taps A (1.17..1.25 s)!
     if (inClickBulge) {
       const ax = 169 + Math.round(curBulge * 0.7) - ox;
       const ay = 142 - oy;
@@ -2605,65 +2618,72 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       fbRectFill(fb, vpW, vpH, boltX + 1, boltY, 1, 1, 7);
     }
 
-    // Focus Moy (EXEMPT from powerOut dim ramp — stays full saturation!)
-    if (chars) {
-      if (lt < 1.92) {
-        const recoilX = lt >= 1.42 ? 6 : 0;
-        const mSlot = inRelief ? 1 : (inClickBulge || afterBurst ? 2 : 0);
-        const mx = 136 + recoilX;
-        const my = 166 + (inRelief ? 1 : 0);
-        blitLitSprite(fb, vpW, vpH, chars, charsL, mSlot * 40, 0, 40, 40, mx - 20 - ox, my - 36 - oy, rampsFocus, lit);
-      } else if (lt < 2.50) {
-        const u = (lt - 1.92) / 0.58;
-        const mx = 142 + (236 - 142) * u;
-        const my = 166 + (184 - 166) * u - Math.sin(u * Math.PI) * 20;
-        blitLitSprite(fb, vpW, vpH, chars, charsL, 3 * 40, 0, 40, 40, Math.round(mx) - 20 - ox, Math.round(my) - 36 - oy, rampsFocus, lit);
-        // Fluttering soft checkered cloth separating cleanly off Moy's shoulder toward x=204!
-        const cu = Math.min(1, (lt - 1.92) / 0.54);
-        const clX = 132 + (204 - 132) * cu + Math.sin(cu * Math.PI * 2) * 3;
-        const clY = 138 + (176 - 138) * cu - Math.sin(cu * Math.PI) * 20;
-        blitLitSprite(fb, vpW, vpH, chars, charsL, 32, 80, 32, 24, Math.round(clX) - 16 - ox, Math.round(clY) - 12 - oy, rampsFocus, lit);
+    // Focus Moy (EXEMPT from powerOut dim; canonical terrace_moy_expr, ZERO cloth, ZERO arms!)
+    // Stands on left half of the centred two-seat bench (mx=123, my=154), then tumbles cleanly off onto grass in front (154, 188)!
+    if (moyS) {
+      if (lt < 1.48) {
+        const recoilX = lt >= 1.42 ? -4 : 0;
+        const mSlot = inRelief ? 2 : (inClickBulge || afterBurst ? 4 : 7);
+        const mx = 123 + recoilX;
+        const my = benchTop + (inRelief ? 1 : 0);
+        blitLitSprite(fb, vpW, vpH, moyS, moyL, mSlot * 24, 0, 24, 24, mx - 12 - ox, my - 22 - oy, rampsFocus, lit);
+      } else if (lt < 1.96) {
+        // Clean tumble off the two-seat bench down onto the grass in front of the bench!
+        const u = (lt - 1.48) / 0.48;
+        const mx = 119 + (154 - 119) * u;
+        const my = benchTop + (188 - benchTop) * u - Math.sin(u * Math.PI) * 12;
+        blitLitSprite(fb, vpW, vpH, moyS, moyL, 4 * 24, 0, 24, 24, Math.round(mx) - 12 - ox, Math.round(my) - 22 - oy, rampsFocus, lit);
       } else {
-        // Landed soft checkered cloth on grass (x=204) + sitting blinking Moy beside it (x=236)!
-        blitLitSprite(fb, vpW, vpH, chars, charsL, 0, 80, 32, 24, 204 - 16 - ox, 180 - 12 - oy, rampsFocus, lit);
+        // Continuity out (06 -> 07 -> 13): Moy sitting dazed on the grass in front of the bench (no cloth!)
         const blink = (lt >= 2.75 && lt <= 2.90);
-        blitLitSprite(fb, vpW, vpH, chars, charsL, (blink ? 5 : 4) * 40, 0, 40, 40, 236 - 20 - ox, 184 - 36 - oy, rampsFocus, lit);
+        blitLitSprite(fb, vpW, vpH, moyS, moyL, (blink ? 2 : 10) * 24, 0, 24, 24, 154 - 12 - ox, 188 - 22 - oy, rampsFocus, lit);
       }
+    }
 
-      // Focus Zip (EXEMPT from powerOut dim ramp — stays full crimson/yellow saturation!)
+    // Focus Zip (EXEMPT from powerOut dim; canonical zip_sheet / terrace_zip_expr, ZERO stick arm, ZERO side nubs!)
+    // Stands on RIGHT half of the two-seat bench (x=148..156, y=154) right beside A button (x=170, y=144)!
+    if (zipS) {
       if (inBeat) {
-        let zx = 190, zy = 176, zSlot = 0;
+        let zx = 152, zy = benchTop, zSlot = 10;
         if (inRelief) {
-          zx = 196; zy = 180; zSlot = 1;
+          // Relief: Zip sags back upright on bench (fake-out reads from lean alone!)
+          zx = 147; zy = benchTop + 1; zSlot = 11;
         } else if (inReReach) {
+          // Re-lean smoothly right toward A
           const ru = (lt - 1.00) / 0.17;
-          zx = Math.round(196 + (190 - 196) * ru);
-          zy = Math.round(180 + (176 - 180) * ru);
-          zSlot = 0;
+          zx = Math.round(147 + (155 - 147) * ru);
+          zy = benchTop;
+          zSlot = 10;
         } else if (inClickBulge) {
-          zx = 190; zy = 176; zSlot = 2;
+          // Body tap at 16.42 s: Zip bumps A directly with its right side (ZERO arm!)
+          zx = 158; zy = benchTop; zSlot = 7;
         }
-        blitLitSprite(fb, vpW, vpH, chars, charsL, zSlot * 44, 40, 44, 40, zx - 22 - ox, zy - 37 - oy, rampsFocus, lit, false, zipExempt);
+        // Flip horizontally so Zip faces RIGHT directly into the A button with sweatband tails streaming left!
+        blitLitSprite(fb, vpW, vpH, zipS, zipL, zSlot * 30, 0, 30, 24, zx - 16 - ox, zy - 22 - oy, rampsFocus, lit, true, zipExempt);
       } else if (lt < 2.95) {
-        const knock = Math.min(1, (lt - 1.42) / 0.22);
-        const zx = Math.round(192 + (270 - 192) * knock);
-        const gulp = (lt >= 2.72 && lt < 2.92);
-        blitLitSprite(fb, vpW, vpH, chars, charsL, (gulp ? 4 : 3) * 44, 40, 44, 40, zx - 22 - ox, 184 - 37 - oy, rampsFocus, lit, false, zipExempt);
+        // Knocked off bench onto terrace grass right, looks back at Moy with oh-no gulp!
+        const knock = Math.min(1, (lt - 1.42) / 0.28);
+        const zx = Math.round(156 + (236 - 156) * knock);
+        const zy = Math.round(benchTop + (186 - benchTop) * knock - Math.sin(knock * Math.PI) * 14);
+        const gulp = (lt >= 2.65 && lt < 2.92);
+        blitLitSprite(fb, vpW, vpH, zipS, zipL, (gulp ? 12 : 0) * 30, 0, 30, 24, zx - 14 - ox, zy - 22 - oy, rampsFocus, lit, false, zipExempt);
         if (gulp) {
-          const sx = zx + 12 - ox, sy = 156 - oy;
+          const sx = zx + 9 - ox, sy = zy - 22 - oy;
           fbRect(fb, vpW, vpH, sx - 1, sy - 1, 5, 6, 0);
           fbRectFill(fb, vpW, vpH, sx, sy, 3, 4, 27);
         }
       } else if (lt < 3.45) {
+        // Zip streaks off right using canonical zip_sheet.png near sprint frames (flipped right!)
         const u = (lt - 2.95) / 0.42;
-        if (u <= 1.0) {
-          const zx = Math.round(270 + (382 - 270) * u);
-          blitLitSprite(fb, vpW, vpH, chars, charsL, 5 * 44, 40, 44, 40, zx - 22 - ox, 184 - 37 - oy, rampsFocus, lit, false, zipExempt);
+        if (u <= 1.0 && zipRunS) {
+          const zx = Math.round(236 + (382 - 236) * u);
+          const rf = (Math.floor(lt * 18) & 1) ? 3 : 2;
+          blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, rf * 32, 0, 32, 32, zx - 16 - ox, 186 - 26 - oy, rampsFocus, lit, true, zipExempt);
         }
         if (props) {
           for (let p = 0; p < 3; p++) {
             blitSprite(fb, vpW, vpH, props, p === 2 ? 0 : 10, p === 2 ? 12 : 11, p === 2 ? 8 : 12, p === 2 ? 8 : 10,
-                       268 + p * 24 - ox, 174 - p * 4 - oy);
+                       238 + p * 26 - ox, 174 - p * 4 - oy);
           }
         }
       }
