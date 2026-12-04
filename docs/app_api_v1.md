@@ -756,7 +756,10 @@ and Ctrl+Delete delete a word back and on (the T-Deck has no Ctrl). A handler ch
 selected), `paste`, `duplicate` (the line or the selection's lines again
 below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col`, `sel`, `word`,
 `edits`; a template shows `{note.line}`, `{note.can_undo}` and the rest of
-its fields. A document is Python's (Lua has no `ui.doc`).
+its fields. A long press on its text, or a right click, takes the word there
+(a selection it lands in stays) and offers Cut, Copy and Paste at the
+pointer, each the page's action of that name where it declares one; a held
+finger that moves pans the text. A document is Python's (Lua has no `ui.doc`).
 
 **The editor handle (#112).** `open_editor` hands the cart the console's own
 text editor over one document, and the page shows it: `s.note.adopt(ed)`

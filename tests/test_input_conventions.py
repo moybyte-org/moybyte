@@ -1096,3 +1096,110 @@ def test_a_mouse_over_an_unfocused_window_hovers_in_it_and_its_mark_goes_when_it
     _settle(drv, 3)
     assert _glass_in(ws, tools) == still, "the mark went with the pointer"
     assert _glass_in(ws, rows) == rest
+
+
+# -- Code tab and a note: a held finger takes the word and offers Cut, Copy and Paste ----
+
+def _code_at(ws, row, col):
+    """The glass pixel of the Code tab's text at document (row, col): the
+    handheld tab's, or on a desk its pane's, whose view is in its body's
+    coordinates (the Editor's window's content at the glass's corner)."""
+    rect, top, cell, lh, x0 = ws.layer_of("code").view()
+    ox = oy = 0
+    if ws.windowed_chrome:
+        d = ws.editor_desk
+        pane, r, _p = next(t for t in d.panes() if t[0] == ("code",))
+        ox, oy = d._body(r, d._unit(), pane)[:2]
+    return ox + x0 + col * cell + cell // 2, oy + rect[1] + (row - top) * lh + lh // 2
+
+
+def _held(drv, x, y):
+    from runtime.input_policy import LONG_PRESS_MS
+    _long_press(drv, x, y, frames=LONG_PRESS_MS * 30 // 1000 + 3)
+
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_a_long_press_on_code_selects_the_word_and_offers_cut_copy_and_paste(tmp_path, path, desk):
+    from test_desk_keys import _code, _code_pane
+    ws, kb, ed = (_code_pane if desk else _code)(tmp_path, path, "abc def\nghi jkl")
+    _fingers(ws)
+    drv = kb.drv
+    drv.frame(1 / 30)
+    _held(drv, *_code_at(ws, 0, 5))
+    assert ed.selected_text() == "def", "the held finger took the word under it"
+    assert ws.sysmenu.open and _menu_words(ws) == ["Cut", "Copy", "Paste"]
+    _pick(ws, "Cut")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert ed.lines == ["abc ", "ghi jkl"] and not ws.sysmenu.open
+    _held(drv, *_code_at(ws, 1, 1))
+    assert ed.selected_text() == "ghi"
+    _pick(ws, "Paste")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert ed.lines == ["abc ", "def jkl"], "Paste put the cut word over the selection"
+
+
+def test_a_right_click_in_a_selection_keeps_it_and_offers_the_menu(tmp_path):
+    from test_desk_keys import _code
+    ws, kb, ed = _code(tmp_path, "host", "abc def ghi")
+    drv = kb.drv
+    ed.row, ed.col = 0, 0
+    ed.sel = (0, 0)
+    ed.col = 7                                   # "abc def" selected
+    ws.mark_dirty()
+    drv.frame(1 / 30)
+    _right_click(drv, *_code_at(ws, 0, 5), "host")
+    assert ed.selected_text() == "abc def" and _menu_words(ws) == ["Cut", "Copy", "Paste"]
+
+
+def test_a_held_finger_that_moves_on_code_still_pans(tmp_path):
+    from test_desk_keys import _code
+    ws, kb, ed = _code(tmp_path, "host", "\n".join("line %d" % n for n in range(80)))
+    _fingers(ws)
+    drv = kb.drv
+    drv.frame(1 / 30)
+    x, y = _code_at(ws, 3, 2)
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    for n in range(1, 25):
+        drv.touch_drag(x, y - 2 * n)
+        drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert not ws.sysmenu.open and not ed.has_selection()
+    assert ws.layer_of("code").view()[1] > 0, "the drag scrolled the code"
+
+
+def _note_at(ws, row, col):
+    """The glass pixel of an open note's text at document (row, col) on the
+    handheld, whose app draws on the glass's own coordinates."""
+    tree = ws.run.player.tree
+    cv = ws.run.canvas
+    for y in range(0, cv.h, 2):
+        for x in range(0, cv.w, 2):
+            if ui_draw.text_at(tree._host, "note", x, y) == (row, col):
+                return x, y
+    raise AssertionError("no pixel of the note shows (%d, %d)" % (row, col))
+
+
+def test_a_long_press_on_a_note_selects_the_word_and_offers_cut_copy_and_paste(tmp_path):
+    ws, kb, ed = _note(tmp_path, "host", "one two three\nfour")
+    _fingers(ws)
+    drv = kb.drv
+    drv.frame(1 / 30)
+    x, y = _note_at(ws, 0, 5)
+    _held(drv, x, y)
+    assert ed.selected_text() == "two", "the held finger took the word under it"
+    assert ws.sysmenu.open and _menu_words(ws) == ["Cut", "Copy", "Paste"]
+    assert not ws.run.player.tree.engine.s._v["menu"], "the vault's row menu stays shut"
+    _pick(ws, "Copy")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    _held(drv, *_note_at(ws, 1, 1))
+    assert ed.selected_text() == "four"
+    _pick(ws, "Paste")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert ed.lines == ["one two three", "two"], "Paste put the copied word over the selection"
