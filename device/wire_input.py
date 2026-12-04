@@ -79,26 +79,27 @@ def start_keyboards(ws, keyboard, ble_keyboard, _census):
 class PadWatch:
     """The pads that come and go (#5, #10), read once a frame (the board's
     handle_input): the USB host's two (moy_usb.pads(): the sources "usbpad"
-    and "usbpad2") and a BLE device that is a pad (the "ble" source, a
-    keyboard's otherwise). A pad that comes joins the console's inputs as
+    and "usbpad2") and the BLE central's (ble.pads(): "blepad" and
+    "blepad2", and the "ble" source, a keyboard's otherwise, for a pad no
+    pad source was free for). A pad that comes joins the console's inputs as
     the pad kind (Workstation.input_joined: its focus and its keys show, and
     the play sheet's SAME SCREEN counts it); one that goes is let go
     (input_left), the "ble" source back to the kind the board gave it. A
     frame with no change reads two ints."""
 
-    SOURCES = ((1, "usbpad"), (2, "usbpad2"), (4, "ble"))
+    SOURCES = ((1, "usbpad"), (2, "usbpad2"), (4, "blepad"), (8, "blepad2"), (16, "ble"))
 
     def __init__(self, ws, usb=None, ble=None):
         self.ws = ws
         self.usb_pads = usb.pads if usb is not None else None
-        self.ble_pad = getattr(ble, "pad", None)
+        self.ble_pads = getattr(ble, "pads", None)
         self.ble_kind = (getattr(ws, "input_kinds", None) or {}).get("ble")
         self.was = 0
 
     def __call__(self):
         m = self.usb_pads() if self.usb_pads is not None else 0
-        if self.ble_pad is not None and self.ble_pad():
-            m |= 4
+        if self.ble_pads is not None:
+            m |= self.ble_pads() << 2
         if m != self.was:
             self.changed(self.was, m)
             self.was = m

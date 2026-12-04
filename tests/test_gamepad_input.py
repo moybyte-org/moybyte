@@ -424,7 +424,8 @@ class FakeStack:
 
     def __getattr__(self, name):
         if name in ("scan", "scan_stop", "connect", "disconnect", "pair", "disc_svcs",
-                    "disc_chrs", "disc_dscs", "write", "read", "forget_bonds"):
+                    "disc_chrs", "disc_dscs", "write", "read", "forget_bonds",
+                    "forget_bond"):
             return lambda *a: self._rec(name, *a)
         raise AttributeError(name)
 
@@ -479,8 +480,8 @@ def test_a_ble_pads_map_is_read_once_its_link_is_encrypted():
     assert _reads(stack) == [3, 7]                               # then the report's reference
     assert not m.pad()
     m.read_done(3, 7, b"\x01\x01")                               # ID 1, input
-    assert m.pad()
-    src = table.source("ble")
+    assert m.pad() and m.pads() == 1                             # its own source, "blepad"
+    src = table.source("blepad")
     m.notify(3, 5, xbox(buttons=1, hat=4)[1:])                   # A, down-right: no ID byte
     m.frame()
     table.begin_frame()
@@ -522,6 +523,180 @@ def test_a_disconnected_pad_is_no_pad():
     assert not m.pad()
 
 
+# -- several BLE peripherals: each link reads its own map, one read at a time ---------------
+
+KEYS, PAD2, PAD3 = ((0, b"\x0a\x0b\x0c\x0d\x0e\x0f"), (0, b"\x11\x12\x13\x14\x15\x16"),
+                    (0, b"\x21\x22\x23\x24\x25\x26"))
+KEYBOARD_MAP = bytes((                  # the boot keyboard's, in the report protocol
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00,
+    0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
+    0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02, 0x95, 0x01,
+    0x75, 0x03, 0x91, 0x01, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07,
+    0x19, 0x00, 0x29, 0x65, 0x81, 0x00, 0xC0,
+))
+
+
+def _several(*paired, links=4):
+    table = mi.InputTable()
+    stack = FakeStack()
+    m = mi.HidMachine(table, stack, paired=paired, links=links)
+    m.started(True)
+    return table, stack, m
+
+
+def _mapped(m, conn, addr):
+    """`addr` linked on `conn`, subscribed and encrypted: its Report Map at
+    handle 3, one input Report at 5 (CCCD 6, reference 7) -- the same handles
+    on every peripheral, as two units of one model have."""
+    m.connected(conn, addr)
+    m.on_svc(conn, 1, 12, mi.HID_SERVICE)
+    m.on_svc_done(conn, 0)
+    m.on_chr(conn, 2, 3, 0x02, REPORT_MAP)
+    m.on_chr(conn, 4, 5, mi.HID_NOTIFY, mi.HID_REPORT)
+    m.on_chr_done(conn, 0)
+    m.on_dsc(conn, 6, mi.HID_CCCD)
+    m.on_dsc(conn, 7, REPORT_REF)
+    m.on_dsc_done(conn, 0)
+    m.on_write_done(conn, 6, 0)
+    m.on_enc_change(conn, True, True)
+
+
+def _out(stack):
+    """The reads asked for, (conn, handle) each."""
+    return [(c[1], c[2]) for c in stack.calls if c[0] == "read"]
+
+
+def _held(m, table, name):
+    m.frame()
+    table.begin_frame()
+    return table.source(name).held_names()
+
+
+def _pad_up(m, conn, addr):
+    """A pad's link up and its map and reference read, none other out."""
+    _mapped(m, conn, addr)
+    m.read_done(conn, 3, _fix("xbox_series_ble.bin"))
+    m.read_done(conn, 7, b"\x01\x01")
+
+
+def test_a_keyboard_and_a_pad_each_read_their_own_map_in_turns():
+    """Two links come up together: the stack has one read out at a time,
+    the links take turns, and each report decodes through its own link's
+    map -- the keyboard's keys into "ble", the pad's buttons into its own
+    source, both on the same GATT handle."""
+    table, stack, m = _several((KEYS, "Keys"), (ADDR, "Pad"))
+    _mapped(m, 4, KEYS)
+    assert _out(stack) == [(4, 3)]
+    _mapped(m, 5, ADDR)
+    assert _out(stack) == [(4, 3)], "one read out at a time"
+    m.read_done(4, 3, KEYBOARD_MAP)
+    assert _out(stack) == [(4, 3), (5, 3)], "the other link's map next"
+    m.read_done(5, 3, _fix("xbox_series_ble.bin"))
+    assert _out(stack)[2:] == [(4, 7)]
+    m.read_done(4, 7, b"\x00\x01")                              # no report IDs
+    assert _out(stack)[3:] == [(5, 7)] and not m.pad()
+    m.read_done(5, 7, b"\x01\x01")
+    assert len(_out(stack)) == 4 and m.pad() and m.pads() == 1
+    m.notify(4, 5, b"\x00\x00\x04\x00\x00\x00\x00\x00")       # the keyboard's `a`
+    m.notify(5, 5, xbox(buttons=1, hat=4)[1:])                    # the pad's A, down-right
+    assert _held(m, table, "blepad") == {"a", "down", "right"}
+    assert table.source("ble").held_names() == set() and table.last_key == ord("a")
+    m.notify(4, 5, bytes(8))
+    m.notify(5, 5, xbox()[1:])
+    assert _held(m, table, "blepad") == set()
+
+
+def test_a_link_dropping_mid_map_read_hands_the_read_to_the_next():
+    table, stack, m = _several((ADDR, "Pad"), (PAD2, "Pad 2"))
+    _mapped(m, 4, ADDR)
+    _mapped(m, 5, PAD2)
+    assert _out(stack) == [(4, 3)]
+    m.on_disconnect(4)
+    assert _out(stack) == [(4, 3), (5, 3)]
+    m.read_done(4, 3, _fix("xbox_series_ble.bin"))               # a late answer: unheard
+    assert len(_out(stack)) == 2 and not m.pad()
+    m.read_done(5, 3, _fix("xbox_series_ble.bin"))
+    m.read_done(5, 7, b"\x01\x01")
+    assert m.pads() == 1                                         # the free source, "blepad"
+    m.notify(5, 5, xbox(buttons=1 << 1)[1:])
+    assert _held(m, table, "blepad") == {"b"}
+
+
+def test_forgetting_a_peripheral_while_its_map_reads():
+    """Its disconnect is asked for, its read stays the one out until the
+    stack ends it (as NimBLE does when the link breaks), it is not tried
+    again, and the next link's read follows; its pad never joins."""
+    table, stack, m = _several((ADDR, "Pad"), (KEYS, "Keys"))
+    _mapped(m, 4, ADDR)
+    _mapped(m, 5, KEYS)
+    m.read_done(4, 3, _fix("xbox_series_ble.bin"))
+    assert _out(stack) == [(4, 3), (5, 3)]
+    m.read_done(5, 3, KEYBOARD_MAP)
+    assert _out(stack)[2:] == [(4, 7)]                           # the pad's reference out
+    assert m.forget_peer(ADDR)
+    assert ("disconnect", 4) in stack.calls and ("forget_bond", ADDR) in stack.calls
+    assert len(_out(stack)) == 3 and not m.pad()
+    m.read_done(4, 7, b"", status=7)                             # the link broke under it
+    assert _out(stack)[3:] == [(5, 7)]
+    m.on_disconnect(4)
+    m.read_done(5, 7, b"\x00\x01")
+    assert len(_out(stack)) == 4 and m.pads() == 0
+    m.notify(5, 5, b"\x00\x00\x05\x00\x00\x00\x00\x00")
+    m.frame()
+    table.begin_frame()
+    assert table.last_key == ord("b")
+
+
+def test_forgetting_a_pad_lets_its_source_go_and_keeps_the_others():
+    table, stack, m = _several((ADDR, "Pad"), (PAD2, "Pad 2"))
+    _pad_up(m, 4, ADDR)
+    _pad_up(m, 5, PAD2)
+    assert m.pads() == 3
+    m.notify(4, 5, xbox(buttons=1)[1:])
+    m.notify(5, 5, xbox(buttons=1 << 1)[1:])
+    assert _held(m, table, "blepad") == {"a"}
+    assert table.source("blepad2").held_names() == {"b"}
+    assert m.forget_peer(ADDR)
+    assert m.pads() == 2                                         # gone as its disconnect goes out
+    m.on_disconnect(4)
+    assert _held(m, table, "blepad") == set()
+    assert table.source("blepad2").held_names() == {"b"}
+
+
+def test_two_ble_pads_are_two_sources_and_a_third_reads_into_ble():
+    """Each pad's own source, so SAME SCREEN seats two; a third pad with no
+    pad source free is read into "ble", as before there were pad sources."""
+    table, stack, m = _several((ADDR, "Pad"), (PAD2, "Pad 2"), (PAD3, "Pad 3"))
+    _pad_up(m, 4, ADDR)
+    _pad_up(m, 5, PAD2)
+    _pad_up(m, 6, PAD3)
+    assert m.pads() == 1 | 2 | 4
+    m.notify(4, 5, xbox(hat=7)[1:])                              # left
+    m.notify(5, 5, xbox(hat=3)[1:])                              # right
+    m.notify(6, 5, xbox(buttons=1)[1:])
+    assert _held(m, table, "blepad") == {"left"}
+    assert table.source("blepad2").held_names() == {"right"}
+    assert table.source("ble").held_names() == {"a"}
+    m.on_disconnect(4)
+    assert m.pads() == 2 | 4 and _held(m, table, "blepad") == set()
+    _pad_up(m, 7, ADDR)
+    assert m.pads() == 1 | 2 | 4, "the pad back takes the free source"
+
+
+def test_the_player_asked_of_the_ble_central_is_its_pads_too():
+    """A board whose second controller is "the BLE one" (the T-Deck's)
+    seats a BLE pad by the central's slot; a pad source with no pad
+    holds slot 0."""
+    table, stack, m = _several((ADDR, "Pad"), (PAD2, "Pad 2"))
+    _pad_up(m, 4, ADDR)
+    m.set_player(1)
+    m.frame()
+    assert table.source("ble").player == 1 and table.source("blepad").player == 1
+    m.on_disconnect(4)
+    m.frame()
+    assert table.source("blepad").player == 0
+
+
 # -- the console: pads join and leave, a pad drives the desk and a game ----------------------
 
 class _Ws:
@@ -547,23 +722,27 @@ def _wire_input(monkeypatch):
 def test_pads_that_come_and_go_join_and_leave_the_consoles_inputs(monkeypatch):
     wire_input = _wire_input(monkeypatch)
     usb = types.SimpleNamespace(pads=lambda: state["usb"])
-    ble = types.SimpleNamespace(pad=lambda: state["ble"])
-    state = {"usb": 0, "ble": False}
+    ble = types.SimpleNamespace(pads=lambda: state["ble"])
+    state = {"usb": 0, "ble": 0}
     ws = _Ws((("touch", "touch"), ("ble", "keys")))
     watch = wire_input.PadWatch(ws, usb, ble)
     watch()
     assert ws.log == []
     state["usb"] = 1
     watch()
-    state["ble"] = True
+    state["ble"] = 3
     state["usb"] = 3
     watch()
     watch()
     state["usb"] = 2
-    state["ble"] = False
+    state["ble"] = 1 | 4                                        # a third pad, read into "ble"
+    watch()
+    state["ble"] = 0
     watch()
     assert ws.log == [("joined", "usbpad", "pad"), ("joined", "usbpad2", "pad"),
-                      ("joined", "ble", "pad"), ("left", "usbpad", None),
+                      ("joined", "blepad", "pad"), ("joined", "blepad2", "pad"),
+                      ("left", "usbpad", None), ("left", "blepad2", None),
+                      ("joined", "ble", "pad"), ("left", "blepad", None),
                       ("left", "ble", "keys")]
 
 

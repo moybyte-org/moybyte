@@ -35,7 +35,9 @@
 // reads no VID or PID). Until then, or for a device whose map does not read,
 // the shapes above are what is decoded. A boot report is never the map's.
 // A read refused before encryption is tried once more when the link is
-// encrypted. Security is Just Works
+// encrypted. Each link reads its own map, one read at a time across the
+// links (`reader`): the stack gathers a long read into one buffer
+// (moy_ble_task.c), and a map is read once a connection. Security is Just Works
 // with bonding; a CCCD write the keyboard rejects before encryption is
 // retried once, when the link is encrypted. A report is input only once the
 // link is encrypted, and a link whose encryption fails is dropped with the
@@ -50,13 +52,35 @@
 // owns the keys; a text surface gets the key and no alias but the arrows.
 // A key event carries the report's modifiers (moy_input.h).
 //
-// RECONNECT. A keyboard is picked in Settings (the picker's scan, then a
-// pick), and only that address is ever connected: its address and name are
-// saved, so it reconnects after a reboot. With none picked the machine waits
-// in `choose` and scans for nothing: a keyboard nobody picked is never
-// connected. Background scans look only for the picked keyboard, passive
-// and 10% duty (the radio is shared with WiFi and ESP-NOW, #7); the picker's
-// scan is active and continuous, and it waits for an explicit pick.
+// SEVERAL PERIPHERALS. The machine keeps a list of paired peripherals -- a
+// keyboard, a mouse, a gamepad, each picked in Settings (the picker's scan,
+// then a pick) -- and holds a link to each it hears, up to the board's
+// budget (moy_hid_budget: links at once, peers paired; a board's are its
+// NimBLE configuration's, moy_ble_task.c). Every link's reports but a pad's
+// buttons (A PAD) go into the one `in` (each report stream its own slot), so
+// two keyboards' keys never undo each other's and the "ble" source is their
+// union. Only a paired
+// address is ever connected, and the list's addresses and names are saved, so
+// each reconnects after a reboot. With none paired the machine waits in
+// `choose` and scans for nothing: a peripheral nobody picked is never
+// connected. Background scans look only for the paired peripherals without a
+// link, passive and 10% duty (the radio is shared with WiFi and ESP-NOW, #7),
+// and only while a link is free; the picker's scan is active and continuous,
+// leaves the links up, and waits for an explicit pick. A pick with every link
+// taken drops the oldest link for it; a pick with the list full is refused.
+// Forgetting one peripheral drops its link, its bond and its row.
+//
+// A PAD (a link whose map holds a pad, THE MAP) is a source of its own, as
+// the USB host's are (native/p4/moy_usb/moy_usb.h, A PAD), so two pads are
+// two players' (the play sheet's SAME SCREEN seats each on a slot): the first
+// pad linked writes "blepad", the second "blepad2", each through its own
+// moy_hidin_t; the source is made when its first pad comes. A pad's other
+// reports (its keys, its media keys) stay the "ble" source's, and a pad with
+// no pad source free (a third, or a table with no room) is read into "ble"
+// as a keyboard is. moy_hid_pads says which are linked, which the console's
+// Python joins as inputs of the pad kind (device/wire_input.PadWatch); the
+// slot moy_hid_set_player asks for is the pad sources' too, so a board
+// whose second controller is "the BLE one" seats its pad there.
 
 #ifndef MOY_HID_H
 #define MOY_HID_H
@@ -69,6 +93,9 @@
 #include "moy_hidrep.h"
 
 #define MOY_HID_DEVICES 8
+#define MOY_HID_LINKS 4            // the most links a board's budget can name
+#define MOY_HID_PEERS 4            // the most paired peripherals it can name
+#define MOY_HID_PADS 2             // pads each read into a source of its own
 #define MOY_HID_CHRS 16
 #define MOY_HID_DSCS 24
 #define MOY_HID_INPUTS 6
@@ -129,7 +156,8 @@ typedef struct {
                  bool response);
     int (*read)(void *ctx, uint16_t conn, uint16_t handle);     // the whole value, however long
     void (*forget_bonds)(void *ctx);
-    void (*save)(void *ctx, const moy_hid_t *h);   // enabled, the picked address, its name
+    void (*forget_bond)(void *ctx, const moy_hid_addr_t *peer);
+    void (*save)(void *ctx, const moy_hid_t *h);   // enabled and the paired list
     uint32_t (*ms)(void *ctx);
     void *ctx;
 } moy_hid_ops_t;
@@ -156,15 +184,16 @@ typedef struct {
 } moy_hid_report_t;
 
 // THE INPUT A HID DEVICE HOLDS, whatever carries it (this machine's BLE
-// keyboard, the USB host's devices in native/p4/moy_usb): what its reports
+// peripherals, the USB host's devices in native/p4/moy_usb): what its reports
 // held down and moved, written by the transport's task under `lock` and
 // taken by the frame into a source of the table. Each report stream is a
-// slot named by the transport's tag (a characteristic's handle; a USB
-// device's address and interface), so two keyboards' keys, or a composite
-// receiver's keyboard and mouse, never undo each other's. A key that goes
-// down and up between two frames is kept for one; Caps Lock toggles on its
-// make; the GUI key is Super, whose tap is `start` (THE KEYMAP above).
-#define MOY_HIDIN_SLOTS 8
+// slot named by the transport's tag (a BLE link and its report's index; a
+// USB device's address and interface), so two keyboards' keys, or a
+// composite receiver's keyboard and mouse, never undo each other's: as many
+// as four links' keyboard and media reports. A key that goes down and up
+// between two frames is kept for one; Caps Lock toggles on its make; the GUI
+// key is Super, whose tap is `start` (THE KEYMAP above).
+#define MOY_HIDIN_SLOTS 16
 
 typedef struct {
     uint16_t tag;               // 0: free
@@ -265,33 +294,14 @@ void moy_hidin_take_mouse(moy_hidin_t *s, int32_t *dx, int32_t *dy, int32_t *whe
 void moy_hidin_pointer(moy_hidin_t *s, bool has, moy_input_t *table, uint32_t src,
                        moy_input_ptr_t *p, uint32_t now);
 
-struct moy_hid {
-    const moy_hid_ops_t *ops;
-    moy_input_t *table;
-    uint32_t src;
-    // what persists
-    bool enabled;
-    bool has_pref;
-    moy_hid_addr_t pref;
-    char name[MOY_HID_NAME];
-    bool dirty;
-    // the machine
-    bool available;
-    uint8_t state;
-    uint32_t state_at, retry_at;
-    char error[MOY_HID_ERROR];
-    moy_hid_dev_t devs[MOY_HID_DEVICES];
-    uint8_t ndev;
-    bool scan_picker;
-    int8_t pending_scan;        // -1 none, else picker or not
-    bool pending_connect;
-    moy_hid_addr_t pend_addr;
-    char pend_name[MOY_HID_NAME];
-    bool manual_hold;
-    bool has_cand;
-    moy_hid_addr_t cand;
-    char cand_name[MOY_HID_NAME];
-    int32_t conn;               // -1: none
+// ONE LINK: a connected peripheral's connection, its discovery and its
+// subscriptions. `reports` is under the machine's lock; a report's stream in
+// `in` is tagged by its link and its index (moy_hid.c, tag_of).
+typedef struct {
+    int32_t conn;               // -1: free
+    moy_hid_addr_t addr;
+    uint8_t state;              // MOY_HID_PAIRING .. MOY_HID_READY
+    uint32_t state_at;
     bool has_hid;
     uint16_t hid_start, hid_end;
     moy_hid_chr_t chrs[MOY_HID_CHRS];
@@ -308,24 +318,68 @@ struct moy_hid {
     uint8_t sub_retries;
     bool encrypted;
     uint16_t interval;          // the connection interval, 1.25 ms units
-    // the reports: subscribed by the machine, applied into `in` by the stack's
-    // task, taken by the frame; `lock` guards the subscriptions and the devices
-    moy_drv_lock_t lock;
     moy_hid_report_t reports[MOY_HID_INPUTS];
     uint8_t nreports;
-    moy_hidin_t in;
-    uint32_t notify_count;
     bool has_mouse;             // a mouse report is subscribed
-    int8_t want_player;         // -1: nobody asked
-    // the report map (THE PROFILE's THE MAP): read on the encrypted link once
+    // its report map (THE PROFILE's THE MAP): read on the encrypted link once
     // the reports are subscribed, then each Report's reference
     uint16_t map_handle;        // the Report Map characteristic's value, 0 none
     uint8_t read_step;          // 0 the map, then 1 + each report's reference
+    bool reading;               // its reads are due, or out
+    bool leaving;               // its disconnect is out
     int32_t read_pending;       // the handle a read waits on, -1 none
     uint8_t map_tries;
     bool map_done;              // read, or given up on
+    int8_t pad;                 // its pad source (A PAD), -1 none
     moy_hidrep_map_t map;
+} moy_hid_link_t;
+
+// A paired peripheral: what persists of it beside its bond.
+typedef struct {
+    moy_hid_addr_t addr;
+    char name[MOY_HID_NAME];
+} moy_hid_peer_t;
+
+struct moy_hid {
+    const moy_hid_ops_t *ops;
+    moy_input_t *table;
+    uint32_t src;
+    // the board's budget (moy_hid_budget): links at once, peers paired
+    uint8_t nlinks_max, npeers_max;
+    // what persists
+    bool enabled;
+    moy_hid_peer_t peers[MOY_HID_PEERS];
+    uint8_t npeers;
+    bool dirty;
+    // the radio: one scan or one connection attempt at a time
+    bool available;
+    uint8_t state;              // OFF, DISABLED, IDLE, SCANNING, FOUND, CONNECTING, CHOOSE
+    uint32_t state_at, retry_at;
+    char error[MOY_HID_ERROR];
+    moy_hid_dev_t devs[MOY_HID_DEVICES];
+    uint8_t ndev;
+    bool scan_picker;
+    int8_t pending_scan;        // -1 none, else picker or not
+    bool pending_connect;
+    moy_hid_addr_t pend_addr;
+    char pend_name[MOY_HID_NAME];
+    bool has_cand;
+    moy_hid_addr_t cand;
+    char cand_name[MOY_HID_NAME];
+    // the links; `lock` guards their reports and the devices
+    moy_hid_link_t links[MOY_HID_LINKS];
+    moy_drv_lock_t lock;
+    moy_hidin_t in;
+    uint32_t notify_count;
+    int8_t want_player;         // -1: nobody asked
+    int8_t reader;              // the link whose read is out, -1 none
+    uint8_t read_rr;            // the link the next read is looked for from
+    // the pads' sources (A PAD); a source made stays the table's
+    moy_hidin_t pads[MOY_HID_PADS];
+    uint32_t pad_src[MOY_HID_PADS];
 };
+
+extern const char *const MOY_HID_PAD_NAMES[MOY_HID_PADS];
 
 // -- the pure parts, for both the machine and the host's tests --
 bool moy_hid_adv_has_hid(const uint8_t *adv, size_t n);
@@ -358,9 +412,12 @@ void moy_hid_stopped(moy_hid_t *h);
 void moy_hid_tick(moy_hid_t *h);                    // timeouts and retries, ~2 Hz
 void moy_hid_set_enabled(moy_hid_t *h, bool on);
 void moy_hid_discover(moy_hid_t *h);                // the picker's scan
+// A listed device paired (when the list has room) and connected; false for
+// an address no scan listed, or a full list.
 bool moy_hid_pick(moy_hid_t *h, const moy_hid_addr_t *addr);
-void moy_hid_forget(moy_hid_t *h);
-bool moy_hid_scan(moy_hid_t *h);                    // a background scan now, for the picked keyboard
+void moy_hid_forget(moy_hid_t *h);                  // every peripheral and every bond
+bool moy_hid_forget_peer(moy_hid_t *h, const moy_hid_addr_t *addr);   // one, its bond with it
+bool moy_hid_scan(moy_hid_t *h);                    // a background scan now, for the paired ones
 
 void moy_hid_on_scan_result(moy_hid_t *h, const moy_hid_addr_t *addr, int8_t rssi,
                             const uint8_t *adv, size_t n);
@@ -388,21 +445,36 @@ void moy_hid_frame(moy_hid_t *h);
 void moy_hid_set_player(moy_hid_t *h, int8_t slot);
 // The mouse's frame on the source (moy_hidin_pointer); false with no mouse.
 bool moy_hid_pointer(moy_hid_t *h, moy_input_ptr_t *p, uint32_t now);
-// Whether the device connected is a pad: its map, read, holds one.
+// Whether a ready link is a pad: its map, read, holds one.
 bool moy_hid_is_pad(const moy_hid_t *h);
+// The pads linked: bit k, pad source k (MOY_HID_PAD_NAMES); bit
+// MOY_HID_PADS, a pad read into "ble" (A PAD).
+uint32_t moy_hid_pads(const moy_hid_t *h);
 
-// What persists, read back at start: enabled, and the picked keyboard (NULL
-// for none) with its name.
-void moy_hid_load(moy_hid_t *h, bool enabled, const moy_hid_addr_t *pref, const char *name);
+// The board's budget: `links` connected at once and `peers` paired (its
+// bonds), each clamped to 1..MOY_HID_LINKS and 1..MOY_HID_PEERS. Before load.
+void moy_hid_budget(moy_hid_t *h, uint8_t links, uint8_t peers);
+// What persists, read back at start: enabled, and the paired list.
+void moy_hid_load(moy_hid_t *h, bool enabled, const moy_hid_peer_t *peers, uint8_t n);
 
 // -- reads for the host's binding --
 size_t moy_hid_sizeof(void);
+// The machine's state as one word: off and disabled; the picker's scan;
+// a link coming up, or the radio connecting; ready while any link is; else
+// the radio's (idle, scanning, choose).
 uint8_t moy_hid_state(const moy_hid_t *h);
-const char *moy_hid_text(const moy_hid_t *h, int which);   // 0 name, 1 error
+// 0 the name (the first ready link's peripheral, else the first paired), 1 error
+const char *moy_hid_text(const moy_hid_t *h, int which);
 // 0 enabled, 1 protocol, 2 conn, 3 notifications, 4 devices, 5 available,
-// 6 caps lock, 7 the connection interval
+// 6 caps lock, 7 the connection interval (1, 2 and 7: the first ready link's,
+// else the first link's),
+// 8 links up, 9 the links' budget, 10 peers paired, 11 the peers' budget
 int32_t moy_hid_int(const moy_hid_t *h, int which);
 bool moy_hid_dev(const moy_hid_t *h, uint8_t i, moy_hid_addr_t *addr, char *name, int8_t *rssi);
+// The first paired peripheral's address; false with none paired.
 bool moy_hid_pref(const moy_hid_t *h, moy_hid_addr_t *addr);
+// Paired peripheral `i`: its address, name and link (MOY_HID_OFF none, else
+// its link's state, MOY_HID_CONNECTING while the radio connects it).
+bool moy_hid_peer(const moy_hid_t *h, uint8_t i, moy_hid_addr_t *addr, char *name, uint8_t *link);
 
 #endif // MOY_HID_H

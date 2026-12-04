@@ -318,7 +318,7 @@ def _idle_set(key):
 ui.hook("rows_opened", rows_opened)
 ui.hook("rows_poll", rows_poll)
 for _key, _label, _does in (
-        ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH KEYBOARD", _page("bt")),
+        ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH", _page("bt")),
         ("appearance", "APPEARANCE", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
         ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "WEB CONSOLE", web_toggle),
         ("paired", "PAIRED BROWSERS", _page("paired")), ("update", "UPDATE FW", _act("update")),

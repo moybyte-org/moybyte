@@ -48,8 +48,10 @@ its D-input or Android mode.
 Every board's radio is Bluetooth LE only. A pad that speaks Bluetooth Classic
 never shows in the picker: the DualShock 4, the DualSense, the Switch Pro
 Controller and Joy-Cons, the Wii remotes, and many cheap pads. A pad is paired
-where a keyboard is (Settings, Bluetooth keyboard); one device is connected at
-a time. Over Bluetooth the console cannot ask a pad who made it, so it reads
+where a keyboard is (Settings, Bluetooth), and as many devices are connected
+at once as the board's Bluetooth budget names (`native/moy_input/moy_ble_task.c`,
+THE BUDGET). Two pads are two controllers, as by cable: each is a source of
+its own (`moy_hid.h`, A PAD). Over Bluetooth the console cannot ask a pad who made it, so it reads
 its buttons in the Xbox order: a Nintendo-labelled pad (8BitDo's in Android
 mode) has its A and B, and X and Y, the other way round.
 

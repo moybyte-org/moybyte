@@ -357,9 +357,17 @@ class moy_hid_ops_t(_c.Structure):
         ("write", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_uint16, _c.c_uint16, _c.POINTER(_c.c_uint8), _c.c_size_t, _c.c_bool)),
         ("read", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_uint16, _c.c_uint16)),
         ("forget_bonds", _c.CFUNCTYPE(None, _c.c_void_p)),
+        ("forget_bond", _c.CFUNCTYPE(None, _c.c_void_p, _c.POINTER(moy_hid_addr_t))),
         ("save", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_void_p)),
         ("ms", _c.CFUNCTYPE(_c.c_uint32, _c.c_void_p)),
         ("ctx", _c.c_void_p),
+    ]
+
+
+class moy_hid_peer_t(_c.Structure):
+    _fields_ = [
+        ("addr", moy_hid_addr_t),
+        ("name", _c.c_char * 24),
     ]
 
 
