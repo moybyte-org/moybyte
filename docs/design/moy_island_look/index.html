@@ -3562,6 +3562,12 @@
     const dSheet = assets["s10_doodle.png"];
     const dLight = assets["s10_doodle_light.png"];
     const doodleExempt = new Set([0, 7, 8, 9, 10, 11, 12, 14, 15, 18, 4]);
+    // The sky is the power-out overcast from the first frame (the burst in Shot 06 already dimmed the
+    // island); only the zone itself (the paint, Doodle) is vivid until the gem drains it
+    const skyImg = assets["01_sky.png"];
+    const skyDim = po ? po.sky : BUNDLE.skyTod.morning;
+    const horzCol = skyImg ? (lit ? skyDim[skyImg.data[84 * WORLD_W + 4]] : skyImg.data[84 * WORLD_W + 4]) : 51;
+    const skyAt = (wx, wy) => (wy < 88 && skyImg) ? (lit ? skyDim[skyImg.data[wy * WORLD_W + wx]] : skyImg.data[wy * WORLD_W + wx]) : horzCol;
 
     // Doodle anchor & yellow gem plughole in 1x world space:
     const dWorldX = 186, dWorldY = 192;
@@ -3577,7 +3583,8 @@
           const srcRow = wy * WORLD_W;
           for (let x = 0; x < vpW; x++) {
             const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-            fb[dstRow + x] = bdata[srcRow + wx];
+            const c = bdata[srcRow + wx];
+            fb[dstRow + x] = c !== TRANSP ? c : skyAt(wx, wy);
           }
         }
       } else {
@@ -3664,7 +3671,8 @@
           const srcRow = wy * WORLD_W;
           for (let x = 0; x < vpW; x++) {
             const wx = Math.max(0, Math.min(WORLD_W - 1, Math.floor((x - vpW * 0.5) / 2 + focusWX)));
-            const c = monoLut[bdata[srcRow + wx] & 63];
+            const raw = bdata[srcRow + wx];
+            const c = monoLut[(raw !== TRANSP ? raw : skyAt(wx, wy)) & 63];
             fb[dstRow + x] = c;
           }
         }
@@ -3775,7 +3783,8 @@
     const oy = framing.oy + camY;
 
     const rimFlash = roaring && (Math.floor(lt * 16) % 3 === 0);
-    const skyTod = litPhase ? skyMorning : skyDim;
+    // The overcast power-out sky from the first frame; only the theatre's lit marquee is bright until impact
+    const skyTod = skyDim;
     const rampsMid = (litPhase || rimFlash) ? rampsMorning : rampsDim;
 
     const skyImg = assets["01_sky.png"];

@@ -2057,7 +2057,7 @@ def make_s09_chill_fish_sheet() -> ba.PixelBuf:
 def make_s10_paint_peak() -> ba.PixelBuf:
     """Shot 10 Paint Peak ONE canonical drawing (384x240) built to Shot 01's 5-plane richness!
     Drained live through powerOut.mono in renderShot10 (never a second simpler grey drawing!):
-      1) Sky & sunlit clouds
+      1) Sky: transparent here, drawn by renderShot10 as the power-out overcast sky
       2) Far plane: distant wooded saddle & turquoise cove sea peeking far left
       3) Mid/back: Shot 01's scalloped glossy dripping Paint Peak (yellow/magenta/cyan paint sheets +
          specular highlights + tilted silver summit bucket pouring glossy yellow paint)
@@ -2069,21 +2069,8 @@ def make_s10_paint_peak() -> ba.PixelBuf:
     b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
     ground_y = 158
 
-    # --- PLANE 1 (SKY): Bright airy morning mountain sky (drains cleanly to pale cool stone via monoLut!) ---
-    for y in range(ground_y):
-        t_sky = y / float(ground_y)
-        for x in range(ba.W):
-            by = ba.BAYER4[y & 3][x & 3] / 16.0
-            if t_sky + by * 0.14 < 0.34:
-                c = 22
-            elif t_sky + by * 0.14 < 0.70:
-                c = 21
-            else:
-                c = 48
-            b.set(x, y, c, 2)
-    for cx, cy, rx, ry in ((72, 46, 22, 7), (316, 52, 24, 8), (118, 78, 16, 5), (278, 34, 15, 5)):
-        b.ellipse(cx, cy, rx, ry, 7, 3)
-        b.ellipse(cx, cy + 3, rx * 0.84, ry * 0.50, 48, 2)
+    # --- PLANE 1 (SKY): left transparent; renderShot10 fills it with Shot 01's sky under the power-out
+    # overcast grade from the first frame (the burst has already put the island under it) ---
 
     # --- PLANE 2 (FAR): Distant turquoise bay sea & wooded coastal headland peeking far left (x=0..108) ---
     for y in range(106, 146):
