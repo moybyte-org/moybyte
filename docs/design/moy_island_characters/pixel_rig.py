@@ -888,19 +888,20 @@ def moy_cloth(f: Frame) -> None:
     dy = sc(f.p.get("x_cloth_dy", 0), f.d)
     keys = {"w": 7, "l": 23}
     if f.size == "close":
-        rows = ("kkkkk..", "kwwllkk", "kwwllwk", "kllwwlk", ".klwwk.", "..kkk..")
-        f.stamp(nbx + S["W"] - 3, nby + 11 + dy, rows, keys)
+        f.stamp(nbx + S["W"] - 4, nby + 10 + dy, MOY_CLOTH_PROP["close"][0], keys)
     elif f.size == "wide":
         f.stamp(nbx + S["W"] - 2, nby + 5 + dy, ("kkkk", "kwlk", "klwk", ".kk."), keys)
     else:
         f.stamp(nbx + S["W"] - 1, nby + 3, ("w",), keys)
-    f.meta["prop_tip"] = [nbx + S["W"] + (2 if f.d == 1 else 1), nby + (13 if f.d == 1 else 6) + dy]
+    f.meta["prop_tip"] = [nbx + S["W"] + 1, nby + (14 if f.d == 1 else 6) + dy]
 
 
 # The cloth off Moy's flank: 0 hanging as it slides, 1 the heap it lands in.
 MOY_CLOTH_PROP = {
-    "close": (("kkkkk..", "kwwllkk", "kwwllwk", "kllwwlk", "kllwwlk", ".klwwk.", "..kkk.."),
-              ("...kkkk...", ".kkwwllkk.", "kwwllwwllk", "kllwwllwwk", ".kkkkkkkk.")),
+    "close": (("kkkkkkkk..", "kwwllwwlkk", "kwwllwwllk", "kllwwllwwk", "kllwwllwwk", "kwwllwwllk",
+               ".kwllwwlk.", "..kkkkkk.."),
+              ("....kkkkk....", "..kkwwllwwkk.", ".kwwllwwllwwk", "kllwwllwwllwk", "kllwwllwwllwk",
+               ".kkkkkkkkkkk.")),
     "wide": (("kkkk", "kwlk", "klwk", ".kk."), (".kkk.", "kwlwk", "kkkkk")),
     "far": (("w",), ("ww",)),
 }
@@ -1303,9 +1304,10 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
 
     def G(**kw):
         return P(x_grey=1, **kw)
-    spin = lambda mk: [mk(hold=1), mk(view="back", x_brush="whip", hold=1),
-                       mk(facing=-1, x_brush="whip", hold=1), mk(facing=-1, view="back", hold=1),
-                       mk(hold=2)]
+    # The front frames of a spin take the row's face; the grey spin keeps the grey rows' scowl to its end.
+    spin = lambda mk, **face: [mk(hold=1, **face), mk(view="back", x_brush="whip", hold=1),
+                               mk(facing=-1, x_brush="whip", hold=1, **face), mk(facing=-1, view="back", hold=1),
+                               mk(hold=2, **face)]
     return [
         ("paint_dab", [P(eyes="happy", hold=2),
                        P(eyes="happy", lean=-2, sq=-1, hold=2),
@@ -1321,7 +1323,7 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("grey_gasp", [G(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, hold=1),
                        G(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", hold=4)]),
         ("grey_glare", [G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=6)]),
-        ("grey_spin", spin(G)),
+        ("grey_spin", spin(G, mouth="frown", eyes="angry", brows="angry")),
         ("starry", [P(eyes="wide", look=(0, -1), mouth="grin", brows="raised", hold=6)]),
     ]
 

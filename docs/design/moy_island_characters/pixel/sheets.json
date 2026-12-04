@@ -77,22 +77,22 @@
      {"anchor":[28,48],"body":[15,20,30,24],"grounded":true,"hold":6}
     ]},
     {"pose": "polish", "frames": [
-     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":2,"prop_tip":[46,31]},
-     {"anchor":[28,48],"body":[16,17,27,27],"grounded":true,"hold":2,"prop_tip":[46,32]},
-     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":2,"prop_tip":[46,31]},
-     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":2,"prop_tip":[46,30]},
-     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":2,"prop_tip":[46,31]},
-     {"anchor":[28,48],"body":[16,17,27,27],"grounded":true,"hold":2,"prop_tip":[46,32]}
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":2,"prop_tip":[45,32]},
+     {"anchor":[28,48],"body":[16,17,27,27],"grounded":true,"hold":2,"prop_tip":[45,33]},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":2,"prop_tip":[45,32]},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":2,"prop_tip":[45,31]},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":2,"prop_tip":[45,32]},
+     {"anchor":[28,48],"body":[16,17,27,27],"grounded":true,"hold":2,"prop_tip":[45,33]}
     ]},
     {"pose": "idle_cloth", "frames": [
-     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[46,31]},
-     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":6,"prop_tip":[46,31]}
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[45,32]},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":6,"prop_tip":[45,32]}
     ]},
     {"pose": "cloth_glance", "frames": [
-     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":4,"prop_tip":[46,31]},
-     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":3,"prop_tip":[46,31]},
-     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[46,31]},
-     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":6,"prop_tip":[46,31]}
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":4,"prop_tip":[45,32]},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":3,"prop_tip":[45,32]},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[45,32]},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":6,"prop_tip":[45,32]}
     ]},
     {"pose": "cloth", "frames": [
      {"anchor":[28,48],"grounded":true,"hold":2,"prop":"cloth"},
