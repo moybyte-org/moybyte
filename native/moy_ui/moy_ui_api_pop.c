@@ -1252,6 +1252,9 @@ int moy_ui_api_taps(const moy_ui_ctx_t *c) {
 }
 
 int moy_ui_api_moving(const moy_ui_ctx_t *c) {
+    if (c->peek_ms) {
+        return 1;                       // a secret field's typed character puts its `*` back
+    }
     for (int i = 0; i < MOY_UI_API_KEEP; i++) {
         if (c->keep[i].id && moy_ui_scroll_moving(&c->keep[i].sc)) {
             return 1;

@@ -44,7 +44,7 @@
     "osk_name": "44fba463e0eebc7afcf9899e58032d53002895b10f5ffdc005c4ba1b6cf75192",
     "osk_notes_new": "93be86ccf68801045e6265dcd96a7fe6c600eeeacac1496a94e605be59aa9236",
     "osk_numbers": "15eb005a57b806664c38acba17c04d885e4af8328d6cd2537cf67ac3db3a1246",
-    "osk_wifi": "306e5d63cea308d1244a81571b7ce076541ab75bce27831e1f3c87a365b722b9",
+    "osk_wifi": "7cbf721f5ad1e6af534de77bdab699f3d0afcef44e7e358eee12bc55c3273d86",
     "osk_wifi_shown": "d0e9946b161cbdcdc00a6dd5c3d9cee99b51610c5cf3fa5e9faf1785285e14c0"
   },
   "guition_480x320_fs1_dark": {
@@ -529,7 +529,7 @@
   "p4_1024x600_cs2_fs1_osk": {
     "osk_desk_code": "6db1fe5c5984f343c79edc68572ce43275117c76632ed987043e52b71ded7004",
     "osk_desk_name": "2ef05d7b0f0b8b18c6d946451cf38eec21ba496eb44a71c07dfd981792800bf6",
-    "osk_desk_wifi": "978c330baea49aee4580157aa1f178f98323227ffc83ddc88fe82536cdb18963"
+    "osk_desk_wifi": "fa8b1866aa1f63950b7c563c1f6130ca6f7e7fc7a49bd4543fe46dc69ccfa00e"
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": "cd2203ef14f29ef57d24a580d4a8b5899fd84b77e46a02971d92b419847062e1",
