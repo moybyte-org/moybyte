@@ -41,6 +41,9 @@ moybyte_patch_repr_c
 moybyte_patch_map_cache_for_repr_c
 moybyte_patch_gc_run_hints
 moybyte_patch_gc_meters
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
 moybyte_patch_slice_store
 moybyte_patch_fatfs_lfn
 moybyte_patch_fatfs_close

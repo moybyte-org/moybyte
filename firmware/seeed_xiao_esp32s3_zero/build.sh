@@ -124,6 +124,9 @@ moybyte_patch_usj_improv
 #    map above twelve slots. It is bought per frame and this board has no
 #    frame loop. Taken the day something here looks names up at a rate.
 #
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
 # DECLINED moybyte_patch_gc_meters -- gc.pauses() feeds the PERF line and
 #    gc.areas() the dev channel's `heapcaps`; this board runs neither.
 #

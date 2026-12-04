@@ -82,6 +82,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_map_load -- heap on every map above twelve slots, out
 #    of a 32 KB Python heap, for a frame loop this board has not got (the
 #    XIAO's reason).
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
 # DECLINED moybyte_patch_gc_meters -- the PERF line and `heapcaps` it feeds run
 #    on neither Zero (the XIAO's reason).
 # DECLINED moybyte_patch_mdns_psram -- there is no PSRAM to move the responder's

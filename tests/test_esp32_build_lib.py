@@ -2214,6 +2214,107 @@ def test_a_gc_grow_step_line_that_changed_shape_FAILS_and_writes_nothing(tmp_pat
     assert gc_c.read_text(encoding="utf-8") == text
 
 
+# The stock lines tools/patch_gc_ptr_bounds.py anchors on, in stock order: the
+# end of gc_get_ptr_area, the collect's common start, and the two calls the
+# mark makes to find a word's area (gc_collect_root, gc_mark_subtree).
+_GC_C_BOUNDS_STOCK = (
+    "#if MICROPY_GC_SPLIT_HEAP\n"
+    "static inline mp_state_mem_area_t *gc_get_ptr_area(const void *ptr) {\n"
+    "    for (mp_state_mem_area_t *area = &MP_STATE_MEM(area); area != NULL; area = NEXT_AREA(area)) {\n"
+    "        if (ptr >= (void *)area->gc_pool_start   // must be above start of pool\n"
+    "            && ptr < (void *)area->gc_pool_end) {   // must be below end of pool\n"
+    "            return area;\n"
+    "        }\n"
+    "    }\n"
+    "    return NULL;\n"
+    "}\n"
+    "#endif\n"
+    "\n"
+    "static void gc_collect_start_common(void) {\n"
+    "    GC_ENTER();\n"
+    "    MP_STATE_THREAD(gc_lock_depth) |= GC_COLLECT_FLAG;\n"
+    "    MP_STATE_MEM(gc_stack_overflow) = 0;\n"
+    "}\n"
+    "\n"
+    "void gc_collect_root(void **ptrs, size_t len) {\n"
+    "        #if MICROPY_GC_SPLIT_HEAP\n"
+    "        mp_state_mem_area_t *area = gc_get_ptr_area(ptr);\n"
+    "        if (!area) {\n"
+    "            continue;\n"
+    "        }\n"
+    "}\n"
+    "\n"
+    "static void gc_mark_subtree(mp_state_mem_area_t *area, size_t block)\n"
+    "            #if MICROPY_GC_SPLIT_HEAP\n"
+    "            mp_state_mem_area_t *ptr_area = gc_get_ptr_area(ptr);\n"
+    "            if (!ptr_area) {\n"
+    "}\n"
+    "\n"
+    "static void gc_deal_with_stack_overflow(void) {\n"
+    "    while (MP_STATE_MEM(gc_stack_overflow)) {\n"
+    "        MP_STATE_MEM(gc_stack_overflow) = 0;\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "void gc_free(void *ptr) {\n"
+    "    area = gc_get_ptr_area(ptr);\n"
+    "}\n"
+)
+
+
+def _bounds(tmp_path, text=_GC_C_BOUNDS_STOCK):
+    (tmp_path / "py").mkdir(exist_ok=True)
+    gc_c = tmp_path / "py" / "gc.c"
+    gc_c.write_text(text, encoding="utf-8")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "patch_gc_ptr_bounds.py"),
+                        str(tmp_path)], capture_output=True, text=True)
+    return gc_c, r
+
+
+def test_the_gc_mark_bounds_patch_bounds_the_mark_and_nothing_else(tmp_path):
+    gc_c, r = _bounds(tmp_path)
+    assert r.returncode == 0, r.stderr
+    src = gc_c.read_text(encoding="utf-8")
+    # The bounds are taken where every collection starts, inside the split
+    # heap's #if, and defined before that start reads them.
+    take = src.index("    gc_mark_bounds(); // Moybyte: mark bounds\n")
+    assert src.index("static void gc_mark_bounds(void) {") < take
+    assert src.index("MP_STATE_THREAD(gc_lock_depth) |= GC_COLLECT_FLAG;") < take
+    assert src.rindex("#if MICROPY_GC_SPLIT_HEAP", 0, take) > src.index("static void gc_collect_start_common")
+    # The mark's two lookups go through the bound; the other callers keep the walk.
+    assert src.count("gc_get_mark_area(ptr); // Moybyte: mark bounds") == 2
+    assert "    area = gc_get_ptr_area(ptr);\n" in src
+    # One unsigned compare rejects a word on either side.
+    assert "(uintptr_t)ptr - moybyte_gc_mark_lo >= moybyte_gc_mark_span" in src
+    _gc, again = _bounds(tmp_path, src)
+    assert again.returncode == 0 and _gc.read_text(encoding="utf-8") == src
+
+
+def test_a_gc_mark_bounds_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    text = _GC_C_BOUNDS_STOCK.replace(
+        "mp_state_mem_area_t *ptr_area = gc_get_ptr_area(ptr);",
+        "mp_state_mem_area_t *ptr_area = gc_get_ptr_area((void *)ptr);")
+    gc_c, r = _bounds(tmp_path, text)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    assert gc_c.read_text(encoding="utf-8") == text
+
+
+def test_the_gc_mark_bounds_patch_lands_beside_the_growth_step(tmp_path):
+    """Both patch gc.c and neither hunk touches the other's lines: either
+    order gives the same file."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    tools = ROOT / "tools"
+    for d in (a, b):
+        (d / "py").mkdir(parents=True)
+        (d / "py" / "gc.c").write_text(_GC_C_BOUNDS_STOCK + _GC_C_GROW_STOCK, encoding="utf-8")
+    bounds = [sys.executable, str(tools / "patch_gc_ptr_bounds.py")]
+    grow = [sys.executable, str(tools / "patch_gc_grow_step.py")]
+    for d, order in ((a, (bounds, grow)), (b, (grow, bounds))):
+        for cmd in order:
+            assert subprocess.run(cmd + [str(d)]).returncode == 0
+    assert (a / "py" / "gc.c").read_text() == (b / "py" / "gc.c").read_text()
+
+
 def test_every_board_that_takes_the_ui_engine_stages_its_pages_and_lua_layer():
     """A board's build.sh calls the two stagers and its board.toml keeps what
     they write: a board that takes `moy_uitree` and does neither builds an
