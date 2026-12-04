@@ -762,29 +762,3 @@ def verify_sig(payload, sig, keys=None):
     from rsa_check import verify_digest
 
     return verify_digest(hashlib.sha256(payload).digest(), sig, keys)
-    try:
-        s = int(sig, 16)
-    except (TypeError, ValueError):
-        return False
-
-    import hashlib
-
-    digest = hashlib.sha256(payload).digest()
-    for mod_hex, exp in keys:
-        try:
-            n = int(mod_hex, 16)
-        except (TypeError, ValueError):
-            continue
-        # From the hex, not n.bit_length(): MicroPython has no bit_length.
-        k = (len(mod_hex) + 1) // 2
-        if not 0 < s < n:
-            continue
-        tail = _SHA256_DER + digest
-        want = b"\x00\x01" + b"\xff" * (k - len(tail) - 3) + b"\x00" + tail
-        try:
-            got = pow(s, exp, n).to_bytes(k, "big")
-        except (OverflowError, ValueError):
-            continue
-        if got == want:
-            return True
-    return False
