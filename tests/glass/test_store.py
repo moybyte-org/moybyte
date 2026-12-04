@@ -144,7 +144,7 @@ def _sd_saves(caps):
     after = moy_store.save_stats()[1], moy_sd.stats()
     return {'left': left, 'refused': after[0] - before[0],
             'errors': after[1][2] - before[1][2], 'back': back,
-            'hops': after[1][4] - before[1][4], 'hop_free': after[1][5]}
+            'psram_stack': after[1][4] - before[1][4]}
 
 ws._g['_sd_io'] = _sd_io
 ws._g['_sd_saves'] = _sd_saves
@@ -168,8 +168,8 @@ def sd_card_io_allocates_nothing(board, caps, saves=True):
     ran short; PSRAM on a P4's SDMMC, whose bounce was taken per call. What
     an S3's saver lost was a few bytes a command, under what the squeeze
     can reach (moy_alloc's registry nodes are internal SRAM too), so there
-    its transfers are also held to the hop, the internal stack sdspi's
-    command bytes stay on, with headroom left on it. A P4
+    its transfers are also held to have been asked on its PSRAM stack, whose
+    command bytes sdspi moves through its slot's bounce. A P4
     checks no saves: the store's file and record buffers are PSRAM
     (moy_store_alloc), so with PSRAM gone the saver's open is refused before
     the card sees a sector. The squeeze is moy_alloc's, freed before each
@@ -191,7 +191,7 @@ def sd_card_io_allocates_nothing(board, caps, saves=True):
     assert saves["left"] < 512, ("the squeeze left a sector's worth: no power", saves)
     assert saves["refused"] == 0 and saves["errors"] == 0 and saves["back"], saves
     if caps == SD_INTERNAL_DMA:
-        assert saves["hops"] > 0 and saves["hop_free"] >= 512, saves
+        assert saves["psram_stack"] > 0, saves
     return got, saves
 
 

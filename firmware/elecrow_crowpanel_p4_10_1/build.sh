@@ -194,6 +194,8 @@ moybyte_patch_tinyusb_msc_psram
 # the file does not exist in its build. Its PSRAM constraint is a different one
 # entirely (200MHz or the DSI scan-out underruns -- see this dir's README).
 
+# DECLINED moybyte_patch_sdspi_stack_bounce -- its card is SDMMC (native/moy_sd), not sdspi.
+
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared] -- the
 #    denials, moy_sd/moy_audio/moy_flush, live there WITH their reasons; all

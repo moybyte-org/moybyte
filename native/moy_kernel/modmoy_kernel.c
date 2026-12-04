@@ -23,10 +23,11 @@
 //                                  small-block pool (moy_kernel.h), None
 //                                  on a board that keeps none
 //   moy_kernel.tasks()             ((name, stack bytes, internal bytes, in a
-//                                  heap), ...): every FreeRTOS task, the
-//                                  internal SRAM its stack and control block
-//                                  hold, and whether its stack is a heap
-//                                  block (a static one is not)
+//                                  heap, stack never used), ...): every
+//                                  FreeRTOS task, the internal SRAM its stack
+//                                  and control block hold, whether its stack
+//                                  is a heap block (a static one is not), and
+//                                  its stack's high-water margin in bytes
 //   moy_kernel.bands()             bytes of internal SRAM the panel flush's
 //                                  bounce slots hold (native/moy_flush), None
 //                                  on a board that does not link it
@@ -363,6 +364,7 @@ typedef struct {
     uint8_t *stack;
     uint32_t bytes;
     uint32_t internal;
+    uint32_t unused;
 } task_row_t;
 
 // The snapshot is taken with this core's scheduler suspended and copied out
@@ -388,19 +390,21 @@ static mp_obj_t mod_tasks(void) {
         r->bytes = bytes;
         r->internal = (esp_ptr_internal(lo) ? bytes : 0)
                       + (esp_ptr_internal(snap[i].pxTCB) ? (uint32_t)tcb : 0);
+        r->unused = (uint32_t)uxTaskGetStackHighWaterMark(h) * sizeof(StackType_t);
     }
     xTaskResumeAll();
     mp_obj_t out = mp_obj_new_tuple(n, NULL);
     for (UBaseType_t i = 0; i < n; i++) {
         task_row_t *r = &rows[i];
         bool heap = r->stack != NULL && heap_caps_check_integrity_addr((intptr_t)r->stack, false);
-        mp_obj_t t[4] = {
+        mp_obj_t t[5] = {
             mp_obj_new_str(r->name, strlen(r->name)),
             mp_obj_new_int_from_uint(r->bytes),
             mp_obj_new_int_from_uint(r->internal),
             mp_obj_new_bool(heap),
+            mp_obj_new_int_from_uint(r->unused),
         };
-        ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(out))->items[i] = mp_obj_new_tuple(4, t);
+        ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(out))->items[i] = mp_obj_new_tuple(5, t);
     }
     m_del(TaskSnapshot_t, snap, TASKS_MAX);
     m_del(task_row_t, rows, TASKS_MAX);

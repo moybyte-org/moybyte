@@ -833,7 +833,9 @@ moybyte_patch_p4_usb_hcd_buffer_flash() {
 # (measured 2026-08-16). The patch relaxes the vendor gate to warn-and-run and
 # turns the task's other brick path -- an abort() when the scanned points share
 # no temperature range -- into "stop adjusting", degrading to the un-mitigated
-# build rather than a dead one. Inert, not wrong, at 80MHz.
+# build rather than a dead one. Inert, not wrong, at 80MHz. The retune task's
+# stack, internal SRAM for the power-on, is cut from upstream's 5 KB to 3 KB
+# (patches/esp_psram_retune_stack.patch has what it uses).
 #
 # ESP32-S3 only: the file it patches is the S3 port of the MSPI timing tuner.
 # Reads IDF_DIR, REPO_ROOT.
@@ -842,6 +844,26 @@ moybyte_patch_psram_retune() {
   if [ -f "${f}" ] && ! grep -q "Moybyte #169" "${f}"; then
     echo "== applying PSRAM temperature-retune vendor-gate patch (#169)"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_temp_retune_any_vendor.patch"
+  fi
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the retune task's stack" "${f}"; then
+    echo "== applying PSRAM retune task stack patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_retune_stack.patch" || exit 1
+  fi
+}
+
+# sdspi's command, token and CRC bytes through the slot's own DMA bounce when
+# its caller's stack is PSRAM (patches/sdspi_stack_bounce.patch): a card
+# transfer asked on a PSRAM stack (the saver's, a shell's) then takes no
+# internal DMA block per transaction, with no task of its own to run on.
+# native/moy_sd refuses to build an SPI card on a PSRAM board without it
+# (SDSPI_HOST_STACK_BOUNCE). The IDF tree is shared, so every board's build
+# sees it once one has applied it; only an SPI card's board takes it.
+# Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_sdspi_stack_bounce() {
+  local f="${IDF_DIR}/components/esp_driver_sdspi/src/sdspi_host.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a transaction's own small buffers" "${f}"; then
+    echo "== applying sdspi stack-bounce patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/sdspi_stack_bounce.patch" || exit 1
   fi
 }
 
