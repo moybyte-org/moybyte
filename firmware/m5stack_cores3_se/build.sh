@@ -44,6 +44,9 @@ moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
 # every board takes it (tools/patch_gc_ptr_bounds.py, #96).
 moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 moybyte_patch_slice_store
 moybyte_patch_fatfs_lfn
 moybyte_patch_fatfs_close

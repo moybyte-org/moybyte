@@ -2315,6 +2315,168 @@ def test_the_gc_mark_bounds_patch_lands_beside_the_growth_step(tmp_path):
     assert (a / "py" / "gc.c").read_text() == (b / "py" / "gc.c").read_text()
 
 
+# The stock lines tools/patch_gc_stack_psram.py anchors on, one hunk a file:
+# the MP state's two stack arrays, gc_init's first area, the port config's
+# last include and the end of the port's gc_collect.
+_STK_STOCK = {
+    "py/mpstate.h": (
+        "typedef struct _mp_state_mem_t {\n"
+        "    mp_state_mem_area_t area;\n"
+        "\n"
+        "    int gc_stack_overflow;\n"
+        "    MICROPY_GC_STACK_ENTRY_TYPE gc_block_stack[MICROPY_ALLOC_GC_STACK_SIZE];\n"
+        "    #if MICROPY_GC_SPLIT_HEAP\n"
+        "    // Array that tracks the area for each block on gc_block_stack.\n"
+        "    mp_state_mem_area_t *gc_area_stack[MICROPY_ALLOC_GC_STACK_SIZE];\n"
+        "    #endif\n"
+        "} mp_state_mem_t;\n"),
+    "py/gc.c": (
+        "void gc_init(void *start, void *end) {\n"
+        "    gc_setup_area(&MP_STATE_MEM(area), start, end);\n"
+        "}\n"),
+    "ports/esp32/mpconfigport.h": (
+        "#include \"mpconfigboard.h\"\n"
+        "\n"
+        "#include <stdint.h>\n"
+        "#include \"freertos/FreeRTOS.h\"\n"),
+    "ports/esp32/gccollect.c": (
+        "#if 1\n"
+        "#else\n"
+        "#error unknown CONFIG_IDF_TARGET_ARCH\n"
+        "#endif\n"),
+}
+
+# Compiles the four patched files against stub heaps: two gc_inits (a soft
+# reset between them), then the state's size, the depth, and where the stacks
+# point. Stores to both stacks' last entries keep the layout honest.
+_STK_HARNESS = """\
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+static unsigned s_caps, s_allocs;
+static size_t s_size;
+static void *s_block;
+void *heap_caps_malloc_prefer(size_t size, size_t num, ...) {
+    va_list ap;
+    va_start(ap, num);
+    s_caps = va_arg(ap, unsigned);
+    va_end(ap);
+    s_size = size;
+    s_allocs++;
+    return s_block = malloc(size);
+}
+void esp_restart(void) { exit(3); }
+#include "mpconfigport.h"
+#ifndef MICROPY_ALLOC_GC_STACK_SIZE
+#define MICROPY_ALLOC_GC_STACK_SIZE (64)
+#endif
+#define MICROPY_GC_STACK_ENTRY_TYPE size_t
+#define MICROPY_GC_SPLIT_HEAP (1)
+typedef struct { int unused; } mp_state_mem_area_t;
+#include "mpstate.h"
+static mp_state_mem_t mem;
+#define MP_STATE_MEM(x) (mem.x)
+static void gc_setup_area(mp_state_mem_area_t *a, void *s, void *e) { (void)a; (void)s; (void)e; }
+#include "gc.c"
+#include "gccollect.c"
+int main(void) {
+    gc_init(NULL, NULL);
+    void *first = (void *)mem.gc_block_stack;
+    gc_init(NULL, NULL);
+    int n = MICROPY_ALLOC_GC_STACK_SIZE;
+    mem.gc_block_stack[n - 1] = 1;
+    mem.gc_area_stack[n - 1] = &mem.area;
+    int in_block = s_block != NULL && (void *)mem.gc_block_stack == s_block
+        && (char *)mem.gc_area_stack == (char *)s_block + n * sizeof(size_t)
+        && (char *)&mem.gc_area_stack[n] == (char *)s_block + s_size;
+    printf("%zu %d %u %u %zu %d %d\\n", sizeof(mem), n, s_allocs, s_caps, s_size,
+           in_block, first == (void *)mem.gc_block_stack);
+    return 0;
+}
+"""
+
+
+def _stk_tree(tmp_path, texts=None):
+    for rel, text in (texts or _STK_STOCK).items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+
+def _stk_patch(tmp_path):
+    return sh("moybyte_patch_gc_stack_psram", MPY_DIR=str(tmp_path),
+              REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+
+
+@pytest.fixture
+def gc_stack(tmp_path):
+    """The patched tree, compiled per (CONFIG_SPIRAM, the board's depth): a
+    tuple (state bytes, depth, allocations, caps asked, bytes asked, stacks in
+    the block, same block after the soft reset)."""
+    if shutil.which("gcc") is None:
+        pytest.skip("no host C compiler")
+    _stk_tree(tmp_path)
+    r = _stk_patch(tmp_path)
+    assert r.returncode == 0, r.stderr
+    port = tmp_path / "ports" / "esp32"
+    (port / "freertos").mkdir()
+    (port / "freertos" / "FreeRTOS.h").write_text("#include <stddef.h>\n", encoding="utf-8")
+    (port / "esp_heap_caps.h").write_text(
+        "#define MALLOC_CAP_SPIRAM (1u << 10)\n#define MALLOC_CAP_8BIT (1u << 2)\n"
+        "#define MALLOC_CAP_DEFAULT (1u << 12)\n", encoding="utf-8")
+    (port / "esp_system.h").write_text("", encoding="utf-8")
+    (port / "harness.c").write_text(_STK_HARNESS, encoding="utf-8")
+
+    def build(spiram, depth=None):
+        (port / "mpconfigboard.h").write_text(
+            "#define MICROPY_ALLOC_GC_STACK_SIZE (%d)\n" % depth if depth else "", encoding="utf-8")
+        exe = port / ("h_%d_%d" % (spiram, depth or 0))
+        defs = ["-DCONFIG_SPIRAM=1"] if spiram else []
+        subprocess.run(["gcc", "-Wall", "-Werror", "-I", str(port), "-I", str(tmp_path / "py")]
+                       + defs + ["-o", str(exe), str(port / "harness.c")], check=True)
+        out = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
+        return tuple(int(x) for x in out.split())
+    return build
+
+
+def test_a_psram_build_keeps_the_mark_stack_in_one_psram_block(gc_stack):
+    import ctypes
+    word = ctypes.sizeof(ctypes.c_size_t)
+    state, depth, allocs, caps, size, in_block, same = gc_stack(spiram=True)
+    assert depth == 4096
+    assert caps == (1 << 10) | (1 << 2)              # MALLOC_CAP_SPIRAM | 8BIT first
+    assert size == depth * 2 * word and in_block
+    assert allocs == 1 and same                      # made once, kept across a soft reset
+    assert state < 64 * word                         # the state holds two pointers, not the stack
+
+
+def test_a_build_without_psram_keeps_the_stock_arrays_at_the_boards_depth(gc_stack):
+    import ctypes
+    word = ctypes.sizeof(ctypes.c_size_t)
+    state, depth, allocs, caps, size, in_block, same = gc_stack(spiram=False, depth=256)
+    assert depth == 256 and allocs == 0 and not in_block
+    assert state >= 256 * 2 * word                   # both arrays in the MP state
+
+
+def test_the_gc_stack_psram_patch_is_idempotent(tmp_path):
+    _stk_tree(tmp_path)
+    assert _stk_patch(tmp_path).returncode == 0
+    once = {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel in _STK_STOCK}
+    assert all("Moybyte: mark stack in PSRAM" in t for t in once.values())
+    assert _stk_patch(tmp_path).returncode == 0
+    assert {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel in _STK_STOCK} == once
+
+
+def test_a_gc_stack_psram_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    texts = dict(_STK_STOCK)
+    texts["py/gc.c"] = texts["py/gc.c"].replace("&MP_STATE_MEM(area)", "&MP_STATE_MEM(area) ")
+    _stk_tree(tmp_path, texts)
+    r = _stk_patch(tmp_path)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    assert {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel in texts} == texts
+
+
 def test_every_board_that_takes_the_ui_engine_stages_its_pages_and_lua_layer():
     """A board's build.sh calls the two stagers and its board.toml keeps what
     they write: a board that takes `moy_uitree` and does neither builds an
