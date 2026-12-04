@@ -5573,7 +5573,7 @@ class AnimaticAudio {
     add(14.30, () => { this.tone(760, 0.05, { type: "square", endFreq: 360, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.20, filterFreq: 2400 }); });
     add(14.65, () => { this.tone(790, 0.05, { type: "square", endFreq: 380, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.20, filterFreq: 2500 }); });
     // Stage 2: 4 brisk hits + wet brass BURP!
-    [14.90, 15.08, 15.26, 15.44].forEach((tt, i) => add(tt, () => {
+    [14.86, 15.04, 15.22, 15.40].forEach((tt, i) => add(tt, () => {
       this.tone(820 + i * 45, 0.045, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" });
     }));
     add(15.30, () => { // wet metallic BURP!
@@ -5595,7 +5595,7 @@ class AnimaticAudio {
     // --- SHOT 06 (17.25..20.75 s): 1.25 s BEAT (freeze + pffft/bolt + relief + dry A click 18.42 s!) -> STAGGERED BURST ---
     add(17.25, () => this.stopAll()); // HARD CUTOFF — MUSIC TACET!
     add(17.75, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 })); // tiny mouse-sized pffft!
-    add(17.91, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
+    add(17.95, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
     add(18.05, () => this.noise(0.20, { vol: 0.06, filterFreq: 720, endFreq: 340, filterType: "lowpass" })); // quiet relief exhale
     add(18.42, () => { // One tiny dry CLICK as Zip's finger lands on A -> 1-frame bulge -> burst!
       this.tone(940, 0.035, { type: "square", endFreq: 440, vol: 0.24, bus: "sfx" });
@@ -5611,7 +5611,7 @@ class AnimaticAudio {
       this.tone(this.midi(gemMidi[i]) * 0.5, 0.09, { type: "sine", endFreq: this.midi(gemMidi[i]), vol: 0.30, bus: "sfx" });
       this.noise(0.03, { vol: 0.20, filterFreq: 1800 + i * 250 });
     }));
-    add(19.70, () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" })); // soft grass thud (Moy's staggered tumble)
+    add(19.61, () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" })); // soft grass thud (Moy's staggered tumble)
     add(20.13, () => this.tone(680, 0.12, { type: "triangle", endFreq: 1220, vol: 0.24, bus: "sfx" })); // Zip panicked Eep!
     add(20.20, () => { this.noise(0.32, { vol: 0.28, filterFreq: 800, endFreq: 3200 }); this.tone(520, 0.28, { type: "sawtooth", endFreq: 210, vol: 0.15, bus: "sfx" }); });
 
@@ -5697,7 +5697,7 @@ class AnimaticAudio {
     // --- SHOT 13 (38.00..41.00 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Endless Blueprint (5-Gem Plan) -> 0.40 s Freeze ---
     const cogNotes = [[38.75, 48], [39.01, 55], [39.27, 52], [39.53, 55], [39.79, 48], [40.05, 55], [40.31, 52]];
     for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }));
-    add(39.35, () => this.noise(1.24, { vol: 0.18, filterFreq: 1800, endFreq: 1350, attack: 0.02 })); // endless paper FWIP-rrrrroll!
+    add(39.42, () => this.noise(1.17, { vol: 0.18, filterFreq: 1800, endFreq: 1350, attack: 0.02 })); // endless paper FWIP-rrrrroll on the nudge
     add(40.60, () => {
       this.stopAll(); // abrupt march stop on 0.40 s freeze!
       this.noise(0.65, { vol: 0.11, filterFreq: 1350, endFreq: 1050, attack: 0.01 }); // paper rolls under cut into Shot 14!
