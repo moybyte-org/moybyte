@@ -1426,7 +1426,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
   function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0) {
     // Drawn in the terrace's own left-right order, right of Zip's lower body so a press is a side bump;
     // the inside pass mirrors it to the bottom-LEFT lip.
-    const btnX = 296 - ox, btnBaseY = 180 - oy;
+    const btnX = 296 - ox, btnBaseY = INSIDE_LIP_Y - 15 - oy;  // the cap stands on the deck lip
     const by = btnBaseY + (pressed ? 5 : 0);
     const bh = pressed ? 10 : 15;
     // Soft warm tap glow halo fading out after Shot 02's press (or bright on impact)
@@ -1435,9 +1435,8 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       fbRect(fb, vpW, vpH, gx, gy, gw, gh, tapGlow > 0.5 ? 10 : 36);
       if (tapGlow > 0.45) fbRect(fb, vpW, vpH, gx - 1, gy - 1, gw + 2, gh + 2, 7);
     }
-    // Dark stone housing collar
-    fbRect(fb, vpW, vpH, btnX - 5, btnBaseY + 8, 48, 14, 0);
-    fbRectFill(fb, vpW, vpH, btnX - 4, btnBaseY + 9, 46, 12, 54);
+    // Its well in the deck lip
+    fbRectFill(fb, vpW, vpH, btnX - 3, btnBaseY + 15, 44, 3, 0);
     // Unlabelled chunky crimson cap (exact same clean red dome as Shots 01 & 02!)
     fbRect(fb, vpW, vpH, btnX - 1, by - 1, 40, bh + 2, 0);
     // A hit (pressed with a bright glow) flashes the cap: pink body, white top sheen
@@ -1826,22 +1825,45 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     }
   }
 
-  // The deck joystick, Shot 02's dark ball on a stick, as the A button's partner: drawn in the terrace's
-  // left-right order at the left lip (housing x 44..92, mirroring the A button's 291..339) so the inside pass
-  // puts it at the bottom-RIGHT lip, seen from behind. A housing like the button's, a stick rising from it,
-  // the navy ball with a white highlight, a black outline and a 1 px light rim that lifts it off the dark
-  // bezel. tilt leans the stick (px at the ball, + = toward the terrace's right).
+  // What the glass shows below the characters, near to far, all in the terrace's left-right order (the inside
+  // pass mirrors it): the far edge of the control deck as a continuous stone lip along the bottom (y 198..210,
+  // Shot 02's deck stone) with the A button and the joystick standing ON it, and behind it the bench seat, a
+  // wooden plank at the sprites' scale whose top (y 184) carries both characters' feet and whose front edge
+  // shows above the lip.
+  const INSIDE_LIP_Y = 198, INSIDE_PLANK_Y = 184;
+  function drawInsideBench(buf, vpW, vpH, ox, oy, sc) {
+    // Shot 02's seat plank (55 x 5 native: sunlit bevel, plank, grain, under-bevel shadow) at x sc, centred
+    // between the two characters' terrace positions
+    const w = 55 * sc, x0 = 193 - Math.floor(w / 2) - ox, y0 = INSIDE_PLANK_Y - oy;
+    fbRectFill(buf, vpW, vpH, x0 - 1, y0 - 1, w + 2, 5 * sc + 2, 0);
+    fbRectFill(buf, vpW, vpH, x0, y0, w, sc, 37);
+    fbRectFill(buf, vpW, vpH, x0, y0 + sc, w, 3 * sc, 28);
+    fbRectFill(buf, vpW, vpH, x0, y0 + 2 * sc, w, 1, 30);
+    fbRectFill(buf, vpW, vpH, x0, y0 + 4 * sc, w, sc, 33);
+    for (let k = 1; k < 6; k++) fbRectFill(buf, vpW, vpH, x0 + Math.round(w * k / 6), y0 + sc + 2, 2 * sc, 1, 30);
+  }
+  function drawInsideDeckLip(buf, vpW, vpH, ox, oy) {
+    const x0 = 40 - ox, x1 = 344 - ox, y0 = INSIDE_LIP_Y - oy;
+    fbRectFill(buf, vpW, vpH, x0, y0, x1 - x0, 1, 0);
+    fbRectFill(buf, vpW, vpH, x0, y0 + 1, x1 - x0, 1, 31);           // sunlit edge
+    fbRectFill(buf, vpW, vpH, x0, y0 + 2, x1 - x0, 4, 29);           // deck top
+    fbRectFill(buf, vpW, vpH, x0, y0 + 6, x1 - x0, 8, 34);           // deck front
+    for (let sx = 52; sx < 344; sx += 36) fbRectFill(buf, vpW, vpH, sx - ox, y0 + 6, 1, 8, 54);
+  }
+
+  // The deck joystick, Shot 02's dark ball on a stick, the A button's partner: drawn in the terrace's
+  // left-right order at x 68 so the inside pass stands it on the deck lip at the bottom-RIGHT, seen from
+  // behind: a socket in the lip, a stick rising from it, the navy ball with a white highlight, a black outline
+  // and a 1 px light rim that lifts it off the dark bezel. tilt leans the stick (px at the ball).
   let insideMirrorBuf = null;
   function drawInsideJoystick(buf, vpW, vpH, ox, oy, tilt = 0) {
-    const hx = 44 - ox, baseY = 188 - oy;
-    // Housing (the same stone collar as the A button's)
-    fbRect(buf, vpW, vpH, hx, baseY, 48, 14, 0);
-    fbRectFill(buf, vpW, vpH, hx + 1, baseY + 1, 46, 12, 54);
-    fbRectFill(buf, vpW, vpH, hx + 16, baseY + 1, 16, 3, 0);  // the stick's socket
-    const sx = hx + 24, ballY = 155 - oy, r = 10;
+    const sx = 68 - ox, baseY = INSIDE_LIP_Y - oy;
+    fbRectFill(buf, vpW, vpH, sx - 6, baseY, 13, 3, 0);              // the stick's socket in the lip
+    fbRectFill(buf, vpW, vpH, sx - 5, baseY + 1, 11, 1, 54);
+    const ballY = 155 - oy, r = 10;
     const bx = sx + tilt;
     // Stick: outline, light core, shade, leaning from the socket to the ball
-    const top = ballY + r - 2, bot = baseY + 2;
+    const top = ballY + r - 2, bot = baseY;
     for (let y = top; y <= bot; y++) {
       const u = (bot - y) / Math.max(1, bot - top);
       const cx = Math.round(sx + tilt * u);
@@ -1953,7 +1975,10 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       if (!insideMirrorBuf || insideMirrorBuf.length !== n) insideMirrorBuf = new Uint8Array(n);
       const mb = insideMirrorBuf;
       mb.fill(255);
+      drawInsideBench(mb, vpW, vpH, ox, oy, opts.benchScale || 4);
       drawChars(rampsFocus, ox, oy, mb);
+      drawInsideDeckLip(mb, vpW, vpH, ox, oy);
+      drawCRTLipButton(mb, vpW, vpH, ox, oy, !!opts.btnPressed, opts.btnGlow || 0);
       drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickTilt || 0);
       const k = 383 - 2 * ox;
       for (let y = 0; y < vpH; y++) {
@@ -2064,7 +2089,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     const tapGlow = lt < 0.75 ? (1.0 - lt / 0.75) : 0;
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
-      shudderX, fillPx, coughDip,
+      shudderX, fillPx, coughDip, btnGlow: tapGlow,
     }, (rampsFocus, ox, oy, fb) => {
       const moyS = assets["terrace_moy_expr.png"];
       const moyL = assets["terrace_moy_expr_light.png"];
@@ -2084,12 +2109,10 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       } else {
         slot = (lt >= 2.48 && lt <= 2.58) ? 2 : 0; // sweet patient blink & smile!
       }
-      // Terrace Moy nearest-neighbour x4 (96x96 slot -> ~80x84 outlined Moy) grounded on terrace grass behind bar!
+      // Terrace Moy nearest-neighbour x4, standing on the bench plank (feet at y 184) behind the bar
       const dstX = 160 - 48 - ox;
-      const dstY = 90 + dy - oy;
+      const dstY = 92 + dy - oy;
       blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, slot * 24, 0, 24, 24, dstX, dstY, 4, rampsFocus, lit);
-      // Shared unlabelled crimson button (bottom-left lip on screen), fading from Shot 02's body-tap glow
-      drawCRTLipButton(fb, vpW, vpH, ox, oy, false, tapGlow);
     }, (bx, by, bw, bh, ox, oy) => {
       // Glitch scanline flash + COUGHED STRAY PIXEL arcing off the 2nd loading chunk!
       if (lt >= 1.52 && lt <= 1.76) {
@@ -2136,22 +2159,24 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       const nodY = Math.round(Math.sin(lt * 8.4) * 2);
       const moyCurious = (lt >= 2.02);
       const moySlot = moyCurious ? 6 : ((lt >= 0.35 && lt <= 0.90) ? 6 : (((Math.floor(lt * 4) % 3) === 0) ? 1 : 0));
-      blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, moySlot * 24, 0, 24, 24, moyX - 48 - ox, 90 + nodY - oy, 4, rampsFocus, lit);
-
-      // Shared unlabelled crimson button, bottom-left lip on screen (Zip locks eyes onto it at lt >= 2.24!)
-      drawCRTLipButton(fb, vpW, vpH, ox, oy, false, 0);
+      blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, moySlot * 24, 0, 24, 24, moyX - 48 - ox, 92 + Math.min(0, nodY) - oy, 4, rampsFocus, lit);
 
       // Zip (terrace sprite x4 -> 120x96 slot) skids in (from the left on screen) and hops whole-body 2->4->6 Hz!
       if (lt >= 0.20) {
         let zx = 244, zy = 88, zSlot = 1, sweatY = -1;
         if (lt < 0.60) {
+          // Zip comes up from the grass beyond the bench's end, hops onto the plank (landing at u 0.30) and
+          // skids along it to Moy's side, the skid smoke curling off the plank
           const u = (lt - 0.20) / 0.40;
           const ease = 1 - (1 - u) * (1 - u);
           zx = Math.round(372 + (244 - 372) * ease);
           zSlot = 0;
-          if (props) {
+          if (u < 0.30) {
+            const v = u / 0.30;
+            zy = Math.round(102 + (88 - 102) * v - Math.sin(v * Math.PI) * 16);
+          } else if (props) {
             for (let p = 0; p < 3; p++) {
-              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 32 + p * 12 - ox, 182 - p * 10 - oy);
+              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 32 + p * 12 - ox, 174 - p * 9 - oy);
             }
           }
         } else if (lt < 1.00) {
@@ -2160,7 +2185,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
           const p = lt - 1.00;
           const freq = p < 0.45 ? 2 : (p < 0.75 ? 4 : 6);
           const hopUp = (Math.floor(p * freq * 2) & 1) === 1;
-          zy = 88 + (hopUp ? -10 : 2); // whole body + red-white sneakers visibly hopping on the bench!
+          zy = 88 + (hopUp ? -10 : 0); // whole body + red-white sneakers visibly hopping on the bench plank
           zSlot = p < 0.45 ? 3 : 4;
           if (p >= 0.75) {
             sweatY = Math.round(112 + (((p - 0.75) / 0.25) % 1) * 26);
@@ -2182,7 +2207,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
           // 13.75..14.25 s: wild comic eye twitch (2.02..2.24) -> fierce lock down onto unlabelled button at lip!
           const twitch = (lt >= 2.02 && lt <= 2.24);
           zSlot = twitch ? 5 : 6;
-          zy = twitch ? 84 : 92;
+          zy = twitch ? 84 : 88;
         }
         blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zSlot * 30, 0, 30, 24, zx - 56 - ox, zy - oy, 4, rampsFocus, lit, false, zipExempt);
         if (sweatY >= 0) {
@@ -2239,6 +2264,9 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       shudderX,
       fillPx: 40,
       stickTilt: (stage === 3 && pressed) ? ((Math.floor(t * 24) & 2) ? 2 : -2) : 0,
+      benchScale: 5,
+      btnPressed: pressed,
+      btnGlow: pressed ? 0.9 : 0,
       barBurp: burpActive,
       barSnow: stage === 3,
       boltRattle: stage >= 2,
@@ -2253,7 +2281,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       // 2) Giant x5 Terrace Moy (right on screen, 120x120 slot -> 100x105 body; ZERO cloth, ZERO cheek hands!)
       const wJitter = (Math.floor(t * 24) % 2 === 0) ? -1 : 1;
       // Moy stands far enough from the right lip (terrace order: from the left) that its body clears the joystick
-      let moyX = 140, moyY = 66, moySlot = 6, moySweat = -1;
+      let moyX = 140, moyY = 69, moySlot = 6, moySweat = -1;
       if (stage === 1) {
         moySlot = 6; // polite glance right at Zip
       } else if (stage === 2) {
@@ -2265,7 +2293,7 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
       } else {
         // No-arms terror: shiver +-1px, shrunk/squashed slots 8/9, huge darting eyes, wavy mouth, sweatdrop!
         moyX = 134 + wJitter;
-        moyY = 67 + (wJitter > 0 ? 1 : 0);
+        moyY = 69 - (wJitter > 0 ? 1 : 0);
         moySlot = lt >= 2.20 ? 9 : 8;
         moySweat = ((lt - 1.40) * 1.1) % 1;
       }
@@ -2297,7 +2325,6 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
         zipSlot = (Math.floor(lt * 12) % 2) === 0 ? 8 : 9;
       }
       if (pressed) { zipX += bumpX; zipY += bumpY; }
-      drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed, pressed ? 0.9 : 0);
       if (stage === 3 && pressed) {
         for (let m = 0; m < 4; m++) {
           const lx = zipX - 62 + m * 5 - ox, ly = zipY + 16 + m * 22 - oy;
@@ -4487,17 +4514,31 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
   }
 
   function drawBlueprintMachinePanel(fb, vpW, vpH, px, botY, ox, oy) {
-    // The plan's panel, a taller sheet at the start of the strip (34x30, bottom on the strip's near edge):
-    // the Game Machine in white line, its crown arch holding the five gems R-B-Y-G-K as coloured diamonds
-    // (the plan needs all five), its screen and deck with the A button. It reads at 1x in both framings.
-    const W = 34, H = 30;
-    const X = px - ox, T = botY - H + 1 - oy;
+    // The plan's panel is the start of the sheet, still curled from the roll: it stands up out of the
+    // left-over roll (a side-on roller lying across its foot, its spiral end showing at the left) with its top
+    // edge curling back. The panel (34x30): the Game Machine in white line, its crown arch holding the five
+    // gems R-B-Y-G-K as coloured diamonds (the plan needs all five), its screen and deck with the A button.
+    // It reads at 1x in both framings.
+    const W = 34, H = 30, RH = 7;
+    const X = px - ox, T = botY - RH - H + 1 - oy, RB = botY - oy;
+    // The roller under the panel's foot
+    fbRect(fb, vpW, vpH, X - 3, RB - RH + 1, W + 6, RH, 0);
+    fbRectFill(fb, vpW, vpH, X - 2, RB - RH + 2, W + 4, RH - 2, 21);
+    fbRectFill(fb, vpW, vpH, X - 2, RB - RH + 2, W + 4, 1, 7);
+    fbRectFill(fb, vpW, vpH, X - 2, RB - 2, W + 4, 1, 42);
+    for (let k = 4; k < W + 2; k += 6) fbRectFill(fb, vpW, vpH, X - 2 + k, RB - RH + 3, 1, RH - 4, 42);
+    drawBlueprintRoll(fb, vpW, vpH, X - 3, RB, 3, 0.2);
     fbRect(fb, vpW, vpH, X - 1, T - 1, W + 2, H + 2, 0);
     fbRectFill(fb, vpW, vpH, X, T, W, H, 42);
     for (let gx = 4; gx < W; gx += 5) fbRectFill(fb, vpW, vpH, X + gx, T + 1, 1, H - 2, 59);
     for (let gy = 4; gy < H; gy += 5) fbRectFill(fb, vpW, vpH, X + 1, T + gy, W - 2, 1, 59);
     fbRect(fb, vpW, vpH, X, T, W, H, 12);
     fbRectFill(fb, vpW, vpH, X, T, W, 1, 7);
+    // The top edge curls back: a rolled lip along the top with its end turning at the right
+    fbRect(fb, vpW, vpH, X - 1, T - 4, W + 2, 4, 0);
+    fbRectFill(fb, vpW, vpH, X, T - 3, W, 2, 21);
+    fbRectFill(fb, vpW, vpH, X, T - 3, W, 1, 7);
+    fbRectFill(fb, vpW, vpH, X + W - 3, T - 3, 2, 2, 42);
     // Machine: crown arch (rows 3..11), body (11..25), screen, deck line, A button
     const cx = X + 17;
     for (let x = X + 2; x <= X + 31; x++) {
@@ -4746,8 +4787,20 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     const drawCog = (slot, x, y) => blitLitSpriteScaled(fb, vpW, vpH, cogS, cogL, slot * 32, 0, 32, 32, Math.round(x), Math.round(y), SC, rampsFocus, lit, false, cogExempt);
 
     if (lt < tapTimes[0] - RISE) {
-      // In from Shot 13's freeze: Cog under the first socket, staring up
-      drawCog(3, clinkX(0), restY);
+      // Cog comes up onto the lip from below the frame in two hops while the paper sound tails: the first
+      // shows its wrench and head over the bottom edge and drops back, the second clears the lip and lands
+      // under the first socket, where it dips once and stares up.
+      const arc = (u, a, b, peak) => a + (b - a) * u - 4 * ((a + b) / 2 - peak) * u * (1 - u);
+      const x0 = clinkX(0) + 6 * SC, x1 = clinkX(0);
+      const low = vpH - 20;
+      if (lt < 0.10) {
+        drawCog(4, x0, arc(lt / 0.10, vpH - 18, low, restY + 30));
+      } else if (lt < 0.20) {
+        const u = (lt - 0.10) / 0.10;
+        drawCog(4, x0 + (x1 - x0) * u, arc(u, low, restY, restY - 4 * SC));
+      } else {
+        drawCog(3, x1, restY + (lt < 0.22 ? SC : 0));
+      }
       return;
     }
     if (lt < tapTimes[4] + HIT + FALL) {
