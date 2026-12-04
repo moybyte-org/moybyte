@@ -3474,8 +3474,9 @@
 
   function renderShot10(fb, vpW, vpH, framing) {
     // Shot 10 (25.25..28.75 s -> lt = 0.0..3.50 s): Paint Peak —
-    // Full Colour -> Yellow Gem Lands In Puddle As Plughole -> Live Swirl-Drain Into Gem ->
-    // 14% Push-In High-Contrast Grey Fury Doodle Glaring At Gem + Grey Paint Splat On Lens!
+    // ONE single Paint Peak drawing (Shot 01 scalloped drips, bucket, splashed saddle trees, painter's palette puddle)
+    // + ONE single terrace-scale Doodle sprite (back-mounted brush, NO arms!).
+    // Drains live through powerOut.mono -> crisp INTEGER 2x cut on palette-swapped grey fury Doodle glaring at warm yellow gem!
     const t = state.time;
     const lt = ((t % 3.50) + 3.50) % 3.50;
     const lit = state.lighting;
@@ -3496,130 +3497,191 @@
 
     const isDrained = (lt >= drainEnd);
     const isDraining = (lt >= hitT && lt < drainEnd);
-    const gemX = isDrained ? 268 : 256;
-    const gemY = isDrained ? 198 : 192;
-
-    // 1) Paint Peak backdrop (vivid colour before/during swirl-drain; 14% pushed-in high-contrast monochrome after!)
-    const bgImg = assets[isDrained ? "s10_peak_grey.png" : "s10_peak_color.png"];
-    if (bgImg) {
-      const bdata = bgImg.data;
-      for (let y = 0; y < vpH; y++) {
-        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
-        const dstRow = y * vpW;
-        const srcRow = wy * WORLD_W;
-        for (let x = 0; x < vpW; x++) {
-          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-          fb[dstRow + x] = bdata[srcRow + wx];
-        }
-      }
-    } else {
-      fb.fill(isDrained ? 48 : 21);
-    }
-
-    // 2) Doodle (full vivid colour -> drained high-contrast 14% pushed-in Grey Fury glaring at the yellow gem!)
+    const bgImg = assets["s10_peak_color.png"];
     const dSheet = assets["s10_doodle.png"];
     const dLight = assets["s10_doodle_light.png"];
-    if (dSheet) {
-      if (!isDrained) {
-        const slot = lt < 0.44 ? 0 : (lt < hitT ? 1 : 2);
-        const doodleExempt = new Set([0, 7, 8, 9, 10, 11, 12, 14, 15, 18, 4]);
-        blitLitSprite(fb, vpW, vpH, dSheet, dLight, slot * 56, 0, 56, 52, 180 - 28 - ox, 192 - 48 - oy, rampsFocus, lit, false, doodleExempt);
-      } else {
-        let slot = 0;
-        let dxJitter = 0;
-        if (lt < 1.85) slot = 0;         // checking own grey belly
-        else if (lt < 2.25) slot = 1;    // horror gasp + beret popped off head!
-        else if (lt >= 2.45 && lt <= 2.68) slot = 3; // angry brush whip toward lens!
-        else {
-          slot = 2;                       // furious glare down-right AT THE YELLOW GEM!
-          if (lt >= 2.65) dxJitter = (Math.floor(t * 12) & 1) ? 1 : -1;
-        }
-        // Keep grey Doodle exact crisp monochrome indices (zero colour tinting!)
-        blitSprite(fb, vpW, vpH, dSheet, slot * 64, 52, 64, 60, 174 + dxJitter - 32 - ox, 198 - 55 - oy);
-      }
-    }
+    const doodleExempt = new Set([0, 7, 8, 9, 10, 11, 12, 14, 15, 18, 4]);
 
-    // 3) LIVE SWIRL-DRAIN INTO THE YELLOW GEM PLUGHOLE (0.65..1.40 s)!
-    if (isDraining && monoLut) {
-      const drainU = Math.min(1, (lt - hitT) / (drainEnd - hitT));
-      const thresh = drainU * 1.18;
-      for (let y = 0; y < vpH; y++) {
-        const wy = y + oy;
-        const yTerm = (1 - wy / 215.0) * 0.52;
-        const dstRow = y * vpW;
-        for (let x = 0; x < vpW; x++) {
-          const wx = x + ox;
-          const dTerm = Math.min(1, Math.hypot(wx - gemX, wy - gemY) / 260.0) * 0.48;
-          if (yTerm + dTerm >= 1.0 - thresh) {
-            fb[dstRow + x] = monoLut[fb[dstRow + x] & 63];
+    // Doodle anchor & yellow gem plughole in 1x world space:
+    const dWorldX = 186, dWorldY = 192;
+    const gemWorldX = 246, gemWorldY = 196;
+
+    if (!isDrained) {
+      // 1x Wide Paint Peak (vivid colour -> live swirl-drain through monoLut!)
+      if (bgImg) {
+        const bdata = bgImg.data;
+        for (let y = 0; y < vpH; y++) {
+          const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+          const dstRow = y * vpW;
+          const srcRow = wy * WORLD_W;
+          for (let x = 0; x < vpW; x++) {
+            const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+            fb[dstRow + x] = bdata[srcRow + wx];
           }
         }
+      } else {
+        fb.fill(21);
       }
-      // Vivid paint ribbons visibly swirling down from mountain summit & Doodle straight into the yellow gem!
-      const ribbons = [
-        { x0: 192, y0: 46,  col: 10, hi: 18, bend: -28 }, // yellow peak ribbon
-        { x0: 146, y0: 106, col: 14, hi: 7,  bend: 18  }, // pink slope ribbon
-        { x0: 180, y0: 162, col: 10, hi: 18, bend: -14 }, // Doodle's own colour draining straight out!
-        { x0: 222, y0: 122, col: 12, hi: 27, bend: 24  }, // cyan ribbon
-      ];
-      for (let r = 0; r < ribbons.length; r++) {
-        const rs = ribbons[r];
-        const headU = Math.min(1, Math.max(0, drainU * 1.35 - r * 0.06));
-        const tailU = Math.min(0.92, Math.max(0, drainU * 1.15 - 0.55));
-        for (let s = 0; s <= 20; s++) {
-          const u = tailU + (headU - tailU) * (s / 20);
-          const swirl = Math.sin(u * Math.PI * 2 + lt * 12 + r) * (1 - u) * 14;
-          const rx = Math.round(rs.x0 + (gemX - rs.x0) * u + Math.sin(u * Math.PI) * rs.bend + swirl) - ox;
-          const ry = Math.round(rs.y0 + (gemY - rs.y0) * u + Math.sin(u * Math.PI) * 10) - oy;
-          const sz = s > 13 ? 4 : 3;
-          fbRectFill(fb, vpW, vpH, rx - 1, ry - 1, sz, sz, s > 16 ? rs.hi : rs.col);
+
+      // Ground contact shadow + 1x terrace-scale Doodle
+      fbRectFill(fb, vpW, vpH, dWorldX - 10 - ox, dWorldY - 1 - oy, 20, 3, 58);
+      if (dSheet) {
+        const slot = lt < 0.44 ? 0 : (lt < hitT ? 1 : 2);
+        blitLitSprite(fb, vpW, vpH, dSheet, dLight, slot * 34, 0, 34, 34, dWorldX - 16 - ox, dWorldY - 30 - oy, rampsFocus, lit, false, doodleExempt);
+      }
+
+      // LIVE SWIRL-DRAIN INTO THE YELLOW GEM PLUGHOLE (0.65..1.40 s): top of peak -> trees -> Doodle -> palette puddle!
+      if (isDraining && monoLut) {
+        const drainU = Math.min(1, (lt - hitT) / (drainEnd - hitT));
+        const thresh = drainU * 1.18;
+        for (let y = 0; y < vpH; y++) {
+          const wy = y + oy;
+          const yTerm = (1 - wy / 215.0) * 0.56;
+          const dstRow = y * vpW;
+          for (let x = 0; x < vpW; x++) {
+            const wx = x + ox;
+            const dTerm = Math.min(1, Math.hypot(wx - gemWorldX, wy - gemWorldY) / 260.0) * 0.44;
+            if (yTerm + dTerm >= 1.0 - thresh) {
+              fb[dstRow + x] = monoLut[fb[dstRow + x] & 63];
+            }
+          }
+        }
+        // Vivid colour ribbons peeling off slopes, splashed trees & Doodle spiraling straight into the palette puddle!
+        const ribbons = [
+          { x0: 196, y0: 44,  col: 10, hi: 18, bend: -26 }, // yellow summit ribbon
+          { x0: 148, y0: 100, col: 14, hi: 7,  bend: 18  }, // magenta slope ribbon
+          { x0: 108, y0: 144, col: 12, hi: 27, bend: 20  }, // splashed tree cyan ribbon
+          { x0: 186, y0: 174, col: 10, hi: 18, bend: -12 }, // Doodle's own colour draining straight out!
+          { x0: 232, y0: 118, col: 12, hi: 27, bend: 22  }, // cyan slope ribbon
+        ];
+        for (let r = 0; r < ribbons.length; r++) {
+          const rs = ribbons[r];
+          const headU = Math.min(1, Math.max(0, drainU * 1.35 - r * 0.05));
+          const tailU = Math.min(0.92, Math.max(0, drainU * 1.15 - 0.52));
+          for (let s = 0; s <= 22; s++) {
+            const u = tailU + (headU - tailU) * (s / 22);
+            const swirl = Math.sin(u * Math.PI * 2 + lt * 12 + r) * (1 - u) * 14;
+            const rx = Math.round(rs.x0 + (gemWorldX - rs.x0) * u + Math.sin(u * Math.PI) * rs.bend + swirl) - ox;
+            const ry = Math.round(rs.y0 + (gemWorldY - rs.y0) * u + Math.sin(u * Math.PI) * 10) - oy;
+            const sz = s > 14 ? 4 : 3;
+            fbRectFill(fb, vpW, vpH, rx - 1, ry - 1, sz, sz, s > 17 ? rs.hi : rs.col);
+          }
+        }
+        // Spinning whirlpool rings right around the yellow gem plughole
+        const vRad = Math.round(24 + (9 - 24) * drainU);
+        for (let aI = 0; aI < 36; aI++) {
+          const a = aI * (Math.PI * 2 / 36) + lt * 8;
+          const px1 = Math.round(gemWorldX + Math.cos(a) * vRad) - ox;
+          const py1 = Math.round(gemWorldY + Math.sin(a) * Math.max(4, vRad * 0.38)) - oy;
+          fbRectFill(fb, vpW, vpH, px1, py1, 2, 2, (aI & 1) ? 10 : 14);
+          const px2 = Math.round(gemWorldX + Math.cos(-a) * Math.max(6, vRad - 6)) - ox;
+          const py2 = Math.round(gemWorldY + Math.sin(-a) * Math.max(3, (vRad - 6) * 0.38)) - oy;
+          fbRectFill(fb, vpW, vpH, px2, py2, 2, 2, 7);
         }
       }
-      // Spinning whirlpool rings right around the yellow gem plughole!
-      const vRad = Math.round(24 + (9 - 24) * drainU);
-      for (let aI = 0; aI < 36; aI++) {
-        const a = aI * (Math.PI * 2 / 36) + lt * 8;
-        const px1 = Math.round(gemX + Math.cos(a) * vRad) - ox;
-        const py1 = Math.round(gemY + Math.sin(a) * Math.max(4, vRad * 0.38)) - oy;
-        fbRectFill(fb, vpW, vpH, px1, py1, 2, 2, (aI & 1) ? 10 : 14);
-        const px2 = Math.round(gemX + Math.cos(-a) * Math.max(6, vRad - 6)) - ox;
-        const py2 = Math.round(gemY + Math.sin(-a) * Math.max(3, (vRad - 6) * 0.38)) - oy;
-        fbRectFill(fb, vpW, vpH, px2, py2, 2, 2, 7);
-      }
-    }
 
-    // 4) Incoming yellow diamond gem (0.38..0.65 s) -> lands IN paint puddle as the ONLY warm glow left!
-    const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 2, lt, 0.38, hitT, 52, 18, gemX, gemY);
-    if (landed) {
-      const gx = gemX - ox, gy = gemY - oy;
-      if ((Math.floor(t * 7) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 9, 18);
-      drawDiamondGem(fb, vpW, vpH, gx, gy, 7, 2);
-    }
-
-    // 5) Organic GREY PAINT SPLAT stuck on upper-right lens corner (2.65..3.05 stick -> 3.05..3.45 squeaks off!)
-    if (lt >= 2.65 && lt < 3.46) {
-      const slide = lt < 3.05 ? 0 : (175 * (lt - 3.05) / 0.40);
-      const sxp = 286 - ox, syp = Math.round(64 + slide) - oy;
-      // Wet rubbery streak trail as splat squeaks off lens
-      if (slide > 1) {
-        fbRectFill(fb, vpW, vpH, sxp - 15, 48 - oy, 30, Math.round(slide), 49);
+      // Incoming yellow diamond gem (0.38..0.65 s) -> lands IN palette puddle
+      const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 2, lt, 0.38, hitT, 52, 18, gemWorldX, gemWorldY);
+      if (landed) {
+        const gx = gemWorldX - ox, gy = gemWorldY - oy;
+        if ((Math.floor(t * 7) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 9, 18);
+        drawDiamondGem(fb, vpW, vpH, gx, gy, 7, 2);
       }
-      // Crisp dark-outlined multi-lobe dripping paint splat blob + detached splatter droplets!
-      const lobes = [
-        [0, 0, 19], [-16, -5, 9], [14, 10, 11], [-5, 16, 8], [13, -11, 7],
-        [-28, -17, 3], [27, -14, 4], [27, 21, 3], [-19, 26, 4], [4, 27, 3],
-      ];
-      for (const [dx, dy, r] of lobes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r + 2, 0);
-      // Two slow gravity paint drips hanging down from bottom edge
-      fbRectFill(fb, vpW, vpH, sxp - 9, syp + 16, 7, 13, 0);
-      fbRectFill(fb, vpW, vpH, sxp + 8, syp + 14, 6, 15, 0);
-      for (const [dx, dy, r] of lobes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r, 50);
-      fbRectFill(fb, vpW, vpH, sxp - 7, syp + 16, 3, 11, 50);
-      fbRectFill(fb, vpW, vpH, sxp + 10, syp + 14, 2, 13, 50);
-      // Soft lighter glossy paint highlight
-      fbCircleFill(fb, vpW, vpH, sxp - 4, syp - 5, 10, 49);
-      fbCircleFill(fb, vpW, vpH, sxp - 7, syp - 8, 4, 6);
-      fbRectFill(fb, vpW, vpH, sxp - 9, syp - 10, 3, 2, 7);
+    } else {
+      // CRISP INTEGER 2x CUT (no 14% resample!) on the EXACT SAME Paint Peak drawing drained via monoLut
+      // + the EXACT SAME terrace Doodle sprite scaled 2x nearest-neighbour (~50 px tall native) & palette-swapped grey!
+      // Focus point in 1x world coords mapped to viewport centre (vpW/2, vpH/2):
+      const focusWX = 208, focusWY = 166;
+      const worldToCutX = (wx) => Math.round((wx - focusWX) * 2 + vpW * 0.5);
+      const worldToCutY = (wy) => Math.round((wy - focusWY) * 2 + vpH * 0.5);
+
+      if (bgImg && monoLut) {
+        const bdata = bgImg.data;
+        for (let y = 0; y < vpH; y++) {
+          const wy = Math.max(0, Math.min(WORLD_H - 1, Math.floor((y - vpH * 0.5) / 2 + focusWY)));
+          const dstRow = y * vpW;
+          const srcRow = wy * WORLD_W;
+          for (let x = 0; x < vpW; x++) {
+            const wx = Math.max(0, Math.min(WORLD_W - 1, Math.floor((x - vpW * 0.5) / 2 + focusWX)));
+            const c = monoLut[bdata[srcRow + wx] & 63];
+            fb[dstRow + x] = c;
+          }
+        }
+      } else {
+        fb.fill(49);
+      }
+
+      // Subtle dried concentric plughole rings around the lone warm yellow gem in the grey palette puddle!
+      const gx = worldToCutX(gemWorldX), gy = worldToCutY(gemWorldY);
+      for (const [rx, ry] of [[24, 9], [38, 14]]) {
+        for (let aI = 0; aI < 48; aI++) {
+          const a = aI * (Math.PI * 2 / 48);
+          fbRectFill(fb, vpW, vpH, Math.round(gx + Math.cos(a) * rx), Math.round(gy + Math.sin(a) * ry), 2, 2, 51);
+        }
+      }
+
+      // Integer 2x palette-swapped grey Doodle (belly check -> horror beret pop -> glare -> NO-ARMS body spin whip!)
+      let slot = 3, dxJitter = 0, spinFlip = false;
+      if (lt < 1.85) slot = 3;         // belly check (looking down at grey self)
+      else if (lt < 2.25) slot = 4;    // horror gasp + beret popped off head!
+      else if (lt >= 2.45 && lt <= 2.68) {
+        slot = 6;                      // NO-ARMS body spin/hop-twist whipping back-mounted brush!
+        spinFlip = (lt < 2.54);
+      } else {
+        slot = 5;                      // furious glare down-right AT THE YELLOW GEM!
+        if (lt >= 2.65) dxJitter = (Math.floor(t * 12) & 1) ? 2 : -2;
+      }
+      const dCutX = worldToCutX(dWorldX) + dxJitter;
+      const dCutY = worldToCutY(dWorldY);
+      // Contact shadow under 2x Doodle
+      fbRectFill(fb, vpW, vpH, dCutX - 20, dCutY - 2, 40, 5, 54);
+      if (dSheet && monoLut) {
+        // Pure palette swap of the EXACT same terrace Doodle sprite at integer 2x (high-contrast Drained Grey
+        // so medium-grey Doodle & crisp white sclera pop cleanly off the pale drained palette puddle!)
+        const doodleGreyMap = { 10: 50, 18: 49, 9: 54, 14: 49, 15: 6, 12: 51, 4: 54, 11: 54, 8: 55 };
+        const sw = 34, sh = 34, sx0 = slot * 34;
+        const dstX = dCutX - 32, dstY = dCutY - 60;
+        for (let y = 0; y < sh; y++) {
+          for (let x = 0; x < sw; x++) {
+            const sx = spinFlip ? (sw - 1 - x) : x;
+            const rawC = dSheet.data[y * dSheet.w + (sx0 + sx)];
+            if (rawC === TRANSP) continue;
+            const c = (rawC === 0 || rawC === 7) ? rawC : (doodleGreyMap[rawC] !== undefined ? doodleGreyMap[rawC] : monoLut[rawC & 63]);
+            fbRectFill(fb, vpW, vpH, dstX + x * 2, dstY + y * 2, 2, 2, c);
+          }
+        }
+        // Crisp white whip-motion arc lines behind back-mounted brush during slot 6 spin!
+        if (slot === 6) {
+          fbLine(fb, vpW, vpH, dCutX + 16, dCutY - 56, dCutX + 34, dCutY - 64, 7);
+          fbLine(fb, vpW, vpH, dCutX + 20, dCutY - 48, dCutX + 38, dCutY - 54, 48);
+        }
+      }
+
+      // Lone glowing WARM YELLOW GEM sitting in the grey palette puddle (ONLY warm colour left!)
+      if ((Math.floor(t * 7) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 11, 18);
+      drawDiamondGem(fb, vpW, vpH, gx, gy, 8, 2);
+
+      // Organic GREY PAINT SPLAT flung onto upper-right lens corner (2.65..3.05 stick -> 3.05..3.45 squeaks off!)
+      if (lt >= 2.65 && lt < 3.46) {
+        const slide = lt < 3.05 ? 0 : (175 * (lt - 3.05) / 0.40);
+        const sxp = Math.round(vpW * 0.78), syp = Math.round(48 + slide);
+        if (slide > 1) {
+          fbRectFill(fb, vpW, vpH, sxp - 15, 32, 30, Math.round(slide), 49);
+        }
+        const lobes = [
+          [0, 0, 19], [-16, -5, 9], [14, 10, 11], [-5, 16, 8], [13, -11, 7],
+          [-28, -17, 3], [27, -14, 4], [27, 21, 3], [-19, 26, 4], [4, 27, 3],
+        ];
+        for (const [dx, dy, r] of lobes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r + 2, 0);
+        fbRectFill(fb, vpW, vpH, sxp - 9, syp + 16, 7, 13, 0);
+        fbRectFill(fb, vpW, vpH, sxp + 8, syp + 14, 6, 15, 0);
+        for (const [dx, dy, r] of lobes) fbCircleFill(fb, vpW, vpH, sxp + dx, syp + dy, r, 50);
+        fbRectFill(fb, vpW, vpH, sxp - 7, syp + 16, 3, 11, 50);
+        fbRectFill(fb, vpW, vpH, sxp + 10, syp + 14, 2, 13, 50);
+        fbCircleFill(fb, vpW, vpH, sxp - 4, syp - 5, 10, 49);
+        fbCircleFill(fb, vpW, vpH, sxp - 7, syp - 8, 4, 6);
+        fbRectFill(fb, vpW, vpH, sxp - 9, syp - 10, 3, 2, 7);
+      }
     }
   }
 

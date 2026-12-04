@@ -2372,318 +2372,353 @@ def make_s09_chill_fish_sheet() -> ba.PixelBuf:
 # (25.25..28.75 s, 3.50 s) — BG-PEAK (colour + 14% pushed-in grey) & Doodle
 # =============================================================================
 
-def make_s10_paint_peak(drained: bool = False) -> ba.PixelBuf:
-    """Medium Paint Peak foothill & paint puddle backdrop (384x240).
-    - drained=False: full vivid colour before/during swirl-drain (bright sky, yellow/pink/blue/green
-      dripping Paint Peak with tilted silver paint bucket on summit, sunlit green meadow, vivid rainbow puddle).
-    - drained=True: 14% pushed-in high-contrast monochrome (pale stone peak & overcast sky behind
-      medium-grey dark-outlined Doodle + dark charcoal-slate drained puddle with dried plughole rings).
+def make_s10_paint_peak() -> ba.PixelBuf:
+    """Shot 10 Paint Peak ONE canonical drawing (384x240) built to Shot 01's 5-plane richness!
+    Drained live through powerOut.mono in renderShot10 (never a second simpler grey drawing!):
+      1) Sky & sunlit clouds
+      2) Far plane: distant wooded saddle & turquoise cove sea peeking far left
+      3) Mid/back: Shot 01's scalloped glossy dripping Paint Peak (yellow/magenta/cyan paint sheets +
+         specular highlights + tilted silver summit bucket pouring glossy yellow paint)
+      3b) Mid foothills: wooded green saddle with Shot 01 round trees whose canopies are splashed with paint
+      4) Action plane: lush meadow foothill (material grass tufts, paint-dot flowers, paint-splattered rocks)
+         + ARTIST'S PAINTER'S PALETTE PUDDLE (kidney shape with green thumb-hole notch & swirling colour pools!)
+      5) Foreground framing: paint-splattered mossy rock & grass tuft cluster bottom-left!
     """
     b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
-    zpad = 22 if drained else 0
-    peak_top = 14 if drained else 28
-    ground_y = 174 if drained else 168
+    ground_y = 158
 
-    # 1. Sky gradient (cheerful sunny pastel blue in colour; pale stone overcast in drained!)
+    # --- PLANE 1 (SKY): Bright airy morning mountain sky (drains cleanly to pale cool stone via monoLut!) ---
     for y in range(ground_y):
         t_sky = y / float(ground_y)
         for x in range(ba.W):
             by = ba.BAYER4[y & 3][x & 3] / 16.0
-            if drained:
-                c = 49 if (t_sky + by * 0.14 < 0.45) else 48
+            if t_sky + by * 0.14 < 0.34:
+                c = 22
+            elif t_sky + by * 0.14 < 0.70:
+                c = 21
             else:
-                if t_sky + by * 0.14 < 0.35:
-                    c = 22
-                elif t_sky + by * 0.14 < 0.72:
-                    c = 21
-                else:
-                    c = 48
+                c = 48
             b.set(x, y, c, 2)
+    for cx, cy, rx, ry in ((72, 46, 22, 7), (316, 52, 24, 8), (118, 78, 16, 5), (278, 34, 15, 5)):
+        b.ellipse(cx, cy, rx, ry, 7, 3)
+        b.ellipse(cx, cy + 3, rx * 0.84, ry * 0.50, 48, 2)
 
-    # Soft clouds framing summit (pure cool silver in drained mode so ONLY the yellow gem is warm!)
-    for cx, cy, rx, ry in ((72, 48, 22, 8), (316, 54, 24, 9), (118, 86, 16, 6)):
-        b.ellipse(cx, cy, rx, ry, 48 if drained else 7, 3)
-        b.ellipse(cx, cy + 3, rx * 0.85, ry * 0.55, 49 if drained else 48, 2)
+    # --- PLANE 2 (FAR): Distant turquoise bay sea & wooded coastal headland peeking far left (x=0..108) ---
+    for y in range(106, 146):
+        for x in range(0, 108):
+            by = ba.BAYER4[y & 3][x & 3]
+            c = 42 if y < 120 else (12 if by < 8 else 42)
+            b.set(x, y, c, 2)
+            if y % 5 == 0 and ((x + y * 3) % 15) < 4:
+                b.set(x, y, 21, 3)
+    # Distant misty headland across far left water
+    for x in range(0, 82):
+        crest = int(98 + (x / 82.0) ** 1.6 * 18 + math.sin(x * 0.09) * 2)
+        for y in range(crest, 118):
+            b.set(x, y, 32 if y < crest + 5 else 58, 1)
 
-    # 2. Paint Peak mountain body (summit x=192, slopes fanning left & right)
-    left_base = 44 - zpad
-    right_base = 340 + zpad
-    for y in range(peak_top, ground_y + 1):
-        u = (y - peak_top) / float(max(1, ground_y - peak_top))
-        x_l = int(192 - (192 - left_base) * u - math.sin(u * 5.0) * 4)
-        x_r = int(192 + (right_base - 192) * u + math.cos(u * 4.5) * 4)
+    # --- PLANE 3 (MID/BACK): Shot 01's EXACT Paint Peak shape with glossy scalloped dripping paint sheets! ---
+    peak_top = 34
+    peak_x = 196
+    for y in range(peak_top, ground_y + 2):
+        u = (y - peak_top) / float(ground_y - peak_top)
+        # Graceful volcanic cone matching Shot 01's silhouette
+        hw = 7.0 + (u ** 1.06) * 124.0
+        x_l = int(peak_x - hw)
+        x_r = int(peak_x + hw)
+        ridge_x = peak_x + int(math.sin((y - peak_top) * 0.05) * 6 + u * 10)
         for x in range(max(0, x_l), min(ba.W, x_r + 1)):
-            n = ba.vnoise(x * 0.08, y * 0.08, seed=101)
-            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
-            # Dripping wavy colour bands down the mountain slopes!
-            drip1 = 54 + int(math.sin(x * 0.16) * 10 + math.cos(x * 0.09) * 6)
-            drip2 = 96 + int(math.cos(x * 0.14 + 1.2) * 12 + math.sin(x * 0.07) * 5)
-            drip3 = 136 + int(math.sin(x * 0.13 + 2.4) * 10)
-            ridge_x = 192 + int(math.sin(y * 0.05) * 6)
             sun_side = x < ridge_x
-            if drained:
-                # High-contrast pure cool-stone monochrome peak so ONLY the yellow gem stays warm!
-                if y < drip1:
-                    c = 7 if (sun_side and by < 0.0) else 48
-                elif y < drip2:
-                    c = 48 if sun_side else 49
-                elif y < drip3:
-                    c = 49 if (sun_side or n > 0.0) else 50
+            # Deep glossy SCALLOPED drip lobes (rounded teardrop fingers hanging down the slopes!)
+            sx = (x - peak_x)
+            lobe_y = int(12 * abs(math.sin(sx * 0.095)) + 7 * math.sin(sx * 0.21 + 0.5))
+            lobe_m = int(13 * abs(math.cos(sx * 0.088 + 0.4)) + 6 * math.cos(sx * 0.19))
+            lobe_c = int(10 * abs(math.sin(sx * 0.082 + 1.1)))
+            drip_y = 66 + lobe_y
+            drip_m = 104 + lobe_m
+            drip_c = 138 + lobe_c
+            # Specular vertical paint gloss highlights on upper-left of each scallop finger!
+            gloss = (abs(math.cos(sx * 0.095)) < 0.22) and sun_side
+            if y < drip_y:
+                if y >= drip_y - 2:
+                    c = 4 if not sun_side else 9  # glossy dark drip lip under yellow sheet
+                elif gloss and y < drip_y - 5:
+                    c = 7 if y < 56 else 18
                 else:
-                    c = 49 if sun_side else 50
-                lv = 2
-            else:
-                if y < drip1:
-                    c = 18 if (sun_side and y < drip1 - 6) else (10 if sun_side else 9)
-                elif y < drip2:
+                    c = 10 if sun_side else 9
+            elif y < drip_m:
+                if y >= drip_m - 2:
+                    c = 2 if not sun_side else 45  # drip lip under magenta sheet
+                elif gloss and y < drip_m - 5:
+                    c = 16
+                else:
                     c = 14 if sun_side else 45
-                elif y < drip3:
-                    c = 27 if (sun_side and by < 0.0) else (12 if sun_side else 42)
+            elif y < drip_c:
+                if y >= drip_c - 2:
+                    c = 59 if not sun_side else 42  # drip lip under cyan sheet
+                elif gloss and y < drip_c - 5:
+                    c = 27
                 else:
-                    c = 35 if sun_side else 32
-                lv = 3 if sun_side else 2
-            b.set(x, y, c, lv)
-        # Crisp ridge silhouette outline
+                    c = 12 if sun_side else 42
+            else:
+                # Verdant green base slopes rooting Paint Peak into the wooded saddle
+                c = 32 if sun_side else 3
+            b.set(x, y, c, 3 if sun_side else 2)
         if 0 <= x_l < ba.W:
-            b.set(x_l, y, 50 if drained else 0, 1)
+            b.set(x_l, y, 0, 1)
         if 0 <= x_r < ba.W:
-            b.set(x_r, y, 50 if drained else 0, 1)
+            b.set(x_r, y, 0, 1)
 
-    # Tilted silver paint bucket perched on Paint Peak summit!
-    bx, by_b = 184, peak_top - 4
-    b.poly([(bx, by_b + 8), (bx + 15, by_b), (bx + 22, by_b + 12), (bx + 7, by_b + 20)], 49 if drained else 50, 2)
-    b.line(bx + 1, by_b + 8, bx + 15, by_b + 1, 7 if drained else 6, 3)
-    b.line(bx, by_b + 8, bx + 15, by_b, 50 if drained else 0, 1)
-    b.line(bx + 15, by_b, bx + 22, by_b + 12, 50 if drained else 0, 1)
-    b.line(bx + 22, by_b + 12, bx + 7, by_b + 20, 50 if drained else 0, 1)
-    b.line(bx + 7, by_b + 20, bx, by_b + 8, 50 if drained else 0, 1)
-    # Spill lip pouring from bucket mouth
-    b.poly([(bx - 2, by_b + 10), (bx + 7, by_b + 18), (bx + 3, by_b + 26), (bx - 5, by_b + 18)], 48 if drained else 10, 3)
+    # Shot 01's tilted silver paint bucket perched on Paint Peak summit pouring glossy yellow!
+    bx, by_b = peak_x - 10, peak_top - 10
+    b.poly([(bx, by_b + 8), (bx + 15, by_b), (bx + 23, by_b + 12), (bx + 8, by_b + 20)], 50, 2)
+    b.poly([(bx + 1, by_b + 8), (bx + 15, by_b + 1), (bx + 18, by_b + 6), (bx + 4, by_b + 13)], 6, 3)
+    b.line(bx, by_b + 8, bx + 15, by_b, 0, 1)
+    b.line(bx + 15, by_b, bx + 23, by_b + 12, 0, 1)
+    b.line(bx + 23, by_b + 12, bx + 8, by_b + 20, 0, 1)
+    b.line(bx + 8, by_b + 20, bx, by_b + 8, 0, 1)
+    # Curved wire bucket handle
+    b.line(bx + 14, by_b, bx + 20, by_b - 3, 54, 1)
+    b.line(bx + 20, by_b - 3, bx + 25, by_b + 5, 54, 1)
+    # Glossy pouring yellow paint stream over the summit rim
+    b.poly([(bx - 2, by_b + 10), (bx + 8, by_b + 19), (bx + 4, by_b + 30), (bx - 5, by_b + 21)], 10, 3)
+    b.line(bx - 1, by_b + 13, bx + 2, by_b + 25, 7, 3)
 
-    # 3. Foothill meadow / drained slate ground (y=ground_y..239)
+    # --- PLANE 3b (MID WOODED SADDLE): Green hills + Shot 01 round trees splashed with colourful paint! ---
+    for x in range(ba.W):
+        crest = int(142 - math.sin(x * 0.025 + 0.4) * 9 - (12 if (x < 105 or x > 286) else 0))
+        for y in range(crest, ground_y + 10):
+            d = y - crest
+            n = ba.vnoise(x * 0.10, y * 0.12, seed=107)
+            c = 47 if (d <= 2 and n > -0.1) else (39 if d < 10 else (32 if n > -0.15 else 3))
+            b.set(x, y, c, 2 if d < 12 else 1)
+
+    splashed_trees = [
+        (46, 146, 13, 14, 1), (78, 144, 11, 10, 2), (108, 152, 10, 12, 3),
+        (282, 152, 11, 14, 4), (314, 144, 14, 10, 5), (346, 146, 13, 12, 6), (370, 152, 11, 8, 7),
+    ]
+    for tx, ty, tr, splash_col, sd in splashed_trees:
+        _stamp_round_tree(b, tx, ty, tr, sd)
+        # Playful colourful paint splash blob & drips on each saddle tree canopy!
+        cy = ty - max(4, tr // 2) - int(tr * 0.65)
+        b.ellipse(tx - 2, cy - 1, tr * 0.44, tr * 0.28, splash_col, 3)
+        b.line(tx - 3, cy + 1, tx - 3, cy + 5, splash_col, 3)
+        b.line(tx + 2, cy + 1, tx + 2, cy + 4, splash_col, 3)
+
+    # --- PLANE 4 (ACTION): Material meadow foothill with paint-dot flowers, splattered rocks & PAINTER'S PALETTE PUDDLE! ---
     for y in range(ground_y, ba.H):
         for x in range(ba.W):
-            n = ba.vnoise(x * 0.07, y * 0.09, seed=105)
+            n = ba.vnoise(x * 0.10, y * 0.12, seed=105)
             by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
-            if drained:
-                c = 51 if (n + by * 0.35 > -0.05) else 50
-                lv = 2
-            else:
-                v = n + by * 0.35
-                c = 35 if v > 0.18 else (32 if v > -0.18 else 3)
-                lv = 2
-            b.set(x, y, c, lv)
+            v = n + by * 0.26
+            c = 47 if v > 0.34 else (32 if v > -0.10 else 3)
+            b.set(x, y, c, 2 if y < 214 else 1)
 
-    # 4. Foreground Paint Puddle spanning under Doodle and right plughole!
-    pcx, pcy = 206, 198 if drained else 194
-    prx, pry = (122, 21) if drained else (108, 19)
-    for y in range(pcy - pry - 2, min(ba.H, pcy + pry + 3)):
-        for x in range(max(0, pcx - prx - 2), min(ba.W, pcx + prx + 3)):
+    for gx, gy in [
+        (42, 174), (88, 168), (126, 170), (264, 168), (316, 172), (350, 180),
+        (68, 206), (112, 220), (298, 224), (344, 212),
+    ]:
+        _stamp_grass_tuft(b, gx, gy, bright=(gy < 185))
+
+    # Paint-dot meadow flowers scattered naturally in the grass
+    for fx, fy, fc in (
+        (58, 178, 14), (96, 174, 10), (132, 176, 12), (274, 174, 14),
+        (308, 178, 10), (336, 194, 12), (82, 214, 10), (318, 218, 14),
+    ):
+        b.set(fx, fy, fc, 3)
+        b.set(fx + 1, fy, 7, 3)
+        b.set(fx, fy + 1, 3, 2)
+
+    # Small paint-splattered meadow rock right of puddle (x=314..346, y=184..202)
+    b.ellipse(328, 194, 14, 8, 50, 2)
+    b.ellipse(326, 191, 11, 5, 6, 3)
+    b.ellipse(324, 190, 5, 3, 14, 3)  # pink paint splatter on rock!
+    b.ellipse(334, 193, 3, 2, 10, 3)
+
+    # ARTIST'S PAINTER'S PALETTE PUDDLE (curved kidney/bean silhouette with green THUMB-HOLE NOTCH left-mid!)
+    # Centred around x=204, y=194, spanning Doodle (left-center) & yellow gem plughole (x=248, y=196)
+    pcx, pcy = 206, 195
+    prx, pry = 96, 21
+    th_x, th_y = 148, 202  # thumb-hole grass island notch!
+    for y in range(pcy - pry - 4, min(ba.H, pcy + pry + 5)):
+        for x in range(max(0, pcx - prx - 4), min(ba.W, pcx + prx + 5)):
             dx = (x - pcx) / float(prx)
             dy = (y - pcy) / float(pry)
-            wob = 0.05 * math.sin(math.atan2(dy, dx) * 5.0)
-            d = dx * dx + dy * dy + wob
-            if d <= 1.06:
-                if d > 0.94:
+            # Painter's palette silhouette: slight upper-left indentation + rounded outer lobe right
+            ang = math.atan2(dy, dx)
+            r_mod = 1.0 + 0.08 * math.sin(ang * 2.0 + 0.6) - 0.14 * math.exp(-((ang + 2.3) ** 2) * 3.0)
+            d = math.hypot(dx, dy) / r_mod
+            # Cut crisp oval THUMB-HOLE island inside left-lower lobe!
+            d_thumb = math.hypot((x - th_x) / 14.0, (y - th_y) / 6.2)
+            if d_thumb < 0.85:
+                continue
+            if d_thumb < 1.02 and d < 0.96:
+                b.set(x, y, 0, 1)  # crisp dark rim around thumb-hole notch!
+                continue
+            if d <= 1.04:
+                if d > 0.95:
                     b.set(x, y, 0, 1)
-                elif drained:
-                    # High-contrast dark charcoal-slate drained puddle!
-                    b.set(x, y, 55 if d > 0.65 else 54, 1)
                 else:
-                    # Vivid swirling rainbow puddle (yellow outer, pink middle, sky-blue right swirl!)
-                    if ((x - 248) / 36.0) ** 2 + ((y - pcy) / 11.0) ** 2 <= 1.0:
-                        b.set(x, y, 12 if d < 0.7 else 27, 3)
-                    elif d < 0.45:
-                        b.set(x, y, 14, 3)
+                    # Distinct swirling paint pools around the palette rim (yellow, pink, cyan, emerald)
+                    if math.hypot((x - 246) / 30.0, (y - 196) / 11.0) <= 1.0:
+                        b.set(x, y, 12 if d < 0.78 else 27, 3)
+                    elif math.hypot((x - 208) / 28.0, (y - 186) / 9.5) <= 1.0:
+                        b.set(x, y, 14 if d < 0.72 else 16, 3)
+                    elif math.hypot((x - 170) / 22.0, (y - 184) / 8.5) <= 1.0:
+                        b.set(x, y, 11 if d < 0.70 else 47, 3)
                     else:
-                        b.set(x, y, 10, 3)
-    if drained:
-        # Subtle dried concentric plughole rings around the yellow gem spot (268, 198)
-        for rx, ry in ((18, 6), (28, 9)):
-            for a_i in range(48):
-                a = a_i * math.tau / 48.0
-                b.set(int(round(268 + math.cos(a) * rx)), int(round(198 + math.sin(a) * ry)), 51, 2)
-    else:
-        # Cheerful scattered paint splatters on the grass around the puddle!
-        for sx, sy, sr, sc in ((76, 188, 5, 14), (96, 206, 4, 12), (318, 184, 5, 10), (332, 202, 4, 8)):
-            b.ellipse(sx, sy, sr, sr * 0.65, 0, 1)
-            b.ellipse(sx, sy, sr - 1.2, sr * 0.65 - 1.0, sc, 3)
+                        b.set(x, y, 10 if (x + y) % 9 else 18, 3)
+
+    # --- PLANE 5 (FOREGROUND FRAMING): Paint-splattered mossy rock corner bottom-left ---
+    b.poly([(0, 239), (0, 206), (34, 212), (56, 224), (66, 239)], 51, 1)
+    b.poly([(0, 206), (34, 212), (52, 224), (24, 222), (0, 214)], 50, 2)
+    b.line(0, 206, 34, 212, 6, 3)
+    b.line(34, 212, 56, 224, 0, 1)
+    b.line(56, 224, 66, 239, 0, 1)
+    # Bright cyan & pink paint splatters dripping down the foreground boulder!
+    b.ellipse(22, 216, 7, 4, 12, 3)
+    b.line(22, 219, 22, 227, 12, 3)
+    b.ellipse(42, 224, 5, 3, 14, 3)
+    _stamp_grass_tuft(b, 56, 234, bright=True)
     return b
 
 
-def draw_s10_doodle(slot: int, drained: bool = False) -> ba.PixelBuf:
-    """Draw canonical Doodle matching docs/design/moy_island_characters/doodle.png!
-    - drained=False (56x52): Full vivid colour (10 yellow body, 9 orange band/boots, 14 pink beret,
-      blue/red/green paint splatters, giant paintbrush tucked in top-right notch!).
-        slot 0 = Messy Joy (beaming smile + pink tongue peek looking at mountain)
-        slot 1 = Looking up-right at incoming yellow gem (wide eyes)
-        slot 2 = Shocked wide-eyed watching colour swirl off into plughole!
-    - drained=True (64x60, 14% pushed-in!): High-contrast Drained Grey matching doodle.png's
-      'Drained Grey' panel (50/49 grey body & beret, 54 charcoal band/splatters, bold 2px black outline!).
-        slot 0 = Checking own grey belly (looking straight down, bewildered flat mouth)
-        slot 1 = Horror gasp (beret popped 6 px up off head, huge wide eyes, open 'O' gasp!)
-        slot 2 = FURIOUS GLARE down-right AT THE YELLOW GEM (steep furrowed V-brows, angry frown!)
-        slot 3 = FURIOUS GLARE + grey paintbrush whipping angrily up-right toward lens!
+def draw_s10_doodle(slot: int) -> ba.PixelBuf:
+    """Draw ONE canonical terrace-scale Doodle sprite (34x34, ~25 px tall native, matching
+    doodle_sprites_1x.png & pixel_sprites.png; anchor cx=16, feet_y=30).
+    Drained state is this EXACT SAME sprite palette-swapped via powerOut.mono (never a second design!),
+    and the push-in cut is integer 2x nearest-neighbour (~50 px tall native)!
+    Strict no-arms rule: paintbrush stays mounted in Doodle's back top-right notch (part-back-prop),
+    and slot 6 is a body spin/hop-twist whipping the back-mounted brush (NO arm-like rod!).
+    Slots:
+      0 = messy joy beaming + tiny pink tongue peek
+      1 = looking up-right at incoming yellow gem
+      2 = shocked wide-eyed watching colour swirl out
+      3 = belly check (looking straight down at self, flat bewildered mouth)
+      4 = horror gasp (beret popped +4px up off head!, huge wide eyes, 'O' gasp)
+      5 = FURIOUS GLARE down-right AT THE YELLOW GEM (steep V-brows, angry scowl)
+      6 = NO-ARMS BODY SPIN / HOP-TWIST whipping the back-mounted brush right to fling grey lens splat!
     """
-    w, h = (64, 60) if drained else (56, 52)
-    s = ba.PixelBuf(w, h, fill=ba.TRANSP, with_light=True)
+    s = ba.PixelBuf(34, 34, fill=ba.TRANSP, with_light=True)
+    hop = -2 if slot == 6 else 0
+    twist = 1 if slot == 6 else 0
 
-    if not drained:
-        x0, x1 = 11, 39
-        y0, y1 = 16, 43
-        notch_x, notch_y = 31, 24
-        foot_y = 44
-        beret_y = 11
+    x0, x1 = 6 + twist, 23 + twist   # 18 px wide canonical terrace body
+    y0, y1 = 11 + hop, 26 + hop      # 16 px tall body
+    notch_x, notch_y = x0 + 13, y0 + 4
+    beret_y = y0 - 3 - (4 if slot == 4 else 0)  # Horror gasp pops beret 4px off head!
+
+    # Back-mounted paintbrush tucked firmly inside Doodle's top-right back notch (part-back-prop!)
+    bx, by = notch_x + 1, notch_y + 2
+    if slot == 6:
+        # Body spin/hop-twist: brush still rooted in Doodle's notch whips briskly angled forward-right!
+        s.line(bx, by, bx + 6, by - 5, 4, 2)
+        s.line(bx, by + 1, bx + 6, by - 4, 4, 2)
+        s.poly([(bx + 4, by - 6), (bx + 9, by - 7), (bx + 9, by - 2), (bx + 5, by - 3)], 12, 3)
+        s.set(bx + 8, by - 6, 7, 3)
     else:
-        x0, x1 = 12, 44
-        y0, y1 = 20, 50
-        notch_x, notch_y = 35, 29
-        foot_y = 51
-        beret_y = 14 - (7 if slot == 1 else 0)  # Horror gasp pops beret 7 px up off head!
+        # Canonical upright paintbrush tucked into top-right back notch (matches pixel_sprites.png!)
+        s.line(bx, by, bx + 3, by - 7, 4, 2)
+        s.line(bx + 1, by, bx + 4, by - 7, 4, 2)
+        s.poly([(bx + 2, by - 6), (bx + 6, by - 6), (bx + 6, by - 11), (bx + 3, by - 10)], 12, 3)
+        s.set(bx + 4, by - 9, 7, 3)
 
-    body_col = 50 if drained else 10
-    hi_col = 49 if drained else 18
-    band_col = 54 if drained else 9
-    beret_col = 49 if drained else 14
-    beret_hi = 48 if drained else 15
-    foot_col = 55 if drained else 9
-
-    # Giant paintbrush tucked in canonical top-right notch (or swinging angrily in drained slot 3!)
-    if drained and slot == 3:
-        # Angry diagonal brush whip up-right!
-        for k in range(-1, 2):
-            s.line(x1 - 3, y0 + 16 + k, w - 7, 8 + k, 54, 1)
-        s.ellipse(w - 7, 8, 5.2, 5.2, 50, 2)
-        s.ellipse(w - 8, 7, 2.5, 2.5, 49, 3)
+    # Two sturdy orange feet grounded at y=30
+    if slot == 6:
+        s.rect(x0 + 1, 27 + hop, 4, 3, 9, 2)
+        s.rect(x1 - 4, 26 + hop, 4, 3, 9, 2)
     else:
-        bx, by = notch_x + 2, notch_y + 2
-        # Wooden/grey handle + ferrule + fat paint-dipped brush tip!
-        s.line(bx, by, bx + 7, by - 11, 54 if drained else 4, 2)
-        s.line(bx + 1, by, bx + 8, by - 11, 54 if drained else 4, 2)
-        s.line(bx + 2, by, bx + 9, by - 11, 54 if drained else 4, 2)
-        s.poly([(bx + 4, by - 7), (bx + 10, by - 5), (bx + 11, by - 16), (bx + 6, by - 13)], 49 if drained else 12, 3)
-        s.line(bx + 7, by - 11, bx + 10, by - 14, 7 if not drained else 48, 3)
+        s.rect(x0 + 2, 27, 4, 3, 9, 2)
+        s.rect(x1 - 6, 27, 4, 3, 9, 2)
 
-    # Stubby feet
-    s.rect(x0 + 4, foot_y, 7, 5, foot_col, 2)
-    s.rect(x1 - 11, foot_y, 7, 5, foot_col, 2)
-
-    # Canonical notched Doodle cube body
+    # Canonical notched yellow body (10) + orange lower band (9) + top-left shine (18)
     for y in range(y0, y1 + 1):
+        x_sh = (1 if (slot == 6 and y < y0 + 8) else 0)
         for x in range(x0, x1 + 1):
-            if x >= notch_x and y <= notch_y:
+            xx = x - x_sh
+            if not (x0 <= xx <= x1):
                 continue
-            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
+            if xx >= notch_x and y <= notch_y:
                 continue
-            if y >= y1 - 4:
-                s.set(x, y, band_col, 2)
+            if (xx, y) in ((x0, y0), (notch_x - 1, y0), (x1, notch_y + 1), (x0, y1), (x1, y1)):
+                continue
+            if y >= y1 - 2:
+                s.set(x, y, 9, 2)
+            elif y <= y0 + 1 or xx >= x1 - 1:
+                s.set(x, y, 18, 3)
             else:
-                s.set(x, y, hi_col if (y <= y0 + 2 or x >= x1 - 2) else body_col, 2)
+                s.set(x, y, 10, 2)
 
-    # Canonical paint splatters on Doodle's body (colourful in colour mode, dark charcoal spots in Drained Grey!)
-    if not drained:
-        s.ellipse(x1 - 5, y0 + 13, 2.6, 2.6, 12, 3)
-        s.ellipse(x1 - 7, y1 - 7, 2.2, 2.2, 8, 3)
-        s.ellipse(x0 + 4, y1 - 7, 2.0, 2.0, 11, 3)
-        s.set(x1 - 2, y0 + 17, 12, 3)
-    else:
-        s.ellipse(x1 - 6, y0 + 15, 2.8, 2.8, 54, 1)
-        s.ellipse(x0 + 5, y1 - 7, 2.1, 2.1, 54, 1)
+    # Playful paint splatters on Doodle's body (palette-swap cleanly to dark charcoal when drained!)
+    s.rect(x1 - 3, y0 + 7, 2, 2, 12, 3)
+    s.set(x0 + 2, y1 - 4, 11, 3)
+    s.set(x1 - 4, y1 - 4, 8, 3)
 
-    # Signature puffed Artist Beret resting atop head (or popped mid-air in horror gasp!)
-    b_cx = (x0 + notch_x) // 2
-    b_rx = (notch_x - x0) * 0.56
-    s.ellipse(b_cx, beret_y + 2, b_rx, 5.2, beret_col, 2)
-    s.ellipse(b_cx - 1, beret_y, b_rx * 0.65, 2.4, beret_hi, 3)
-    s.rect(b_cx - 1, beret_y - 5, 3, 3, 0, 1)  # tiny beret stem nub!
+    # Signature puffed pink artist beret sitting atop head (or popped +4px mid-air in slot 4!)
+    bcx = (x0 + notch_x) // 2 + (1 if slot == 6 else 0)
+    s.ellipse(bcx, beret_y + 1, 6.2, 2.8, 14, 2)
+    s.line(bcx - 3, beret_y, bcx + 1, beret_y, 15, 3)
+    s.rect(bcx, beret_y - 3, 2, 2, 0, 1)  # cute beret stem nub
 
-    # Bold 2px cartoon black outline (matches doodle.png!)
+    # Crisp 1px black exterior outline (matches canonical Moy, Zip & pixel_sprites.png!)
     s.outline(0, inside=False)
-    s.outline(0, inside=False)
-    # Crisp black beret brim crease separating beret from forehead (matches doodle.png!)
-    if not (drained and slot == 1):
-        s.line(x0, y0, notch_x, y0, 0, 2)
-        s.line(x0 + 1, y0 + 1, notch_x - 1, y0 + 1, 0, 2)
+    if slot != 4:
+        s.line(x0, y0, notch_x - 1, y0, 0, 2)  # crisp beret brim crease
 
-    # Eyes, Brows & Mouth!
-    ey = y0 + (8 if not drained else 10)
-    ex_l, ex_r = x0 + 6, x0 + (15 if not drained else 17)
-    if not drained:
-        eh = 7 if slot in (1, 2) else 6
+    # Crisp terrace-grid Doodle expressions drawn AFTER outline!
+    ey = y0 + 4
+    ex_l, ex_r = x0 + 3 + (1 if slot == 6 else 0), x0 + 9 + (1 if slot == 6 else 0)
+    my = y0 + 10
+    if slot == 0:
         for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 6, eh, 7, 2)
-            px = ex + (3 if slot in (1, 2) else 2)
-            py = ey + (1 if slot == 1 else (3 if slot == 2 else 2))
-            s.rect(px, py, 3, 3, 0, 2)
-        my = ey + 10
-        if slot == 0:
-            # Messy Joy smile + cute little pink tongue peek!
-            s.line(x0 + 8, my, x0 + 16, my + 2, 0, 2)
-            s.line(x0 + 16, my + 2, x0 + 21, my - 1, 0, 2)
-            s.rect(x0 + 14, my + 2, 4, 3, 0, 2)
-            s.rect(x0 + 15, my + 2, 2, 2, 14, 3)
-        else:
-            s.ellipse(x0 + 14, my + 1, 2.6, 2.8, 0, 2)
-            s.set(x0 + 14, my + 1, 2, 2)
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 1, 2, 2, 0, 2)
+        s.line(x0 + 5, my, x0 + 9, my + 1, 0, 2)
+        s.set(x0 + 10, my, 0, 2)
+        s.rect(x0 + 8, my + 1, 2, 2, 14, 3)  # pink tongue peek!
+    elif slot in (1, 2):
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 4, 4, 7, 2)
+            s.rect(ex + 2, ey + (0 if slot == 1 else 2), 2, 2, 0, 2)
+        s.rect(x0 + 7, my, 2, 2, 0, 2)
+    elif slot == 3:
+        # Belly check: eyes looking straight DOWN + flat bewildered mouth
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+        s.line(x0 + 6, my + 1, x0 + 9, my + 1, 0, 2)
+    elif slot == 4:
+        # Horror gasp: huge wide white eyes + tall 'O' gasp!
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey - 1, 4, 5, 7, 2)
+            s.set(ex + 1, ey + 2, 0, 2)
+        s.rect(x0 + 6, my, 3, 3, 0, 2)
+        s.set(x0 + 7, my + 1, 55, 1)
     else:
-        if slot == 0:
-            # Checking own grey belly: pupils looking straight DOWN!
-            for ex in (ex_l, ex_r):
-                s.rect(ex - 1, ey - 1, 8, 9, 0, 2)
-                s.rect(ex, ey, 6, 7, 7, 2)
-                s.rect(ex + 2, ey + 4, 3, 3, 0, 2)
-            s.rect(x0 + 11, ey + 12, 9, 2, 0, 2)
-        elif slot == 1:
-            # Horror gasp: huge popping wide white eyes + tall open gasp!
-            for ex in (ex_l, ex_r):
-                s.rect(ex - 1, ey - 2, 8, 10, 0, 2)
-                s.rect(ex, ey - 1, 6, 8, 7, 2)
-                s.rect(ex + 2, ey + 3, 2, 3, 0, 2)
-            s.ellipse(x0 + 15, ey + 12, 4.2, 4.5, 0, 2)
-            s.ellipse(x0 + 15, ey + 12, 2.2, 2.6, 55, 1)
-        else:
-            # FURIOUS GLARE down-right AT THE YELLOW GEM (slots 2 & 3)!
-            for ei, ex in enumerate((ex_l, ex_r)):
-                s.rect(ex - 1, ey, 8, 8, 0, 2)
-                s.rect(ex, ey + 1, 6, 6, 7, 2)
-                # Pupils locked hard DOWN-RIGHT toward the yellow gem (NOT camera!)
-                s.rect(ex + 3, ey + 4, 3, 3, 0, 2)
-                # Steep furious V-furrowed black brows!
-                for k in range(2):
-                    if ei == 0:
-                        s.line(ex - 1, ey - 2 + k, ex + 7, ey + 1 + k, 0, 2)
-                    else:
-                        s.line(ex - 1, ey + 1 + k, ex + 7, ey - 2 + k, 0, 2)
-            # Tight furious downward scowl matching doodle.png 'Drained Grey'!
-            my = ey + 12
-            s.line(x0 + 9, my + 2, x0 + 14, my - 1, 0, 2)
-            s.line(x0 + 14, my - 1, x0 + 18, my - 1, 0, 2)
-            s.line(x0 + 18, my - 1, x0 + 23, my + 2, 0, 2)
-            s.line(x0 + 10, my + 3, x0 + 14, my, 0, 2)
-            s.line(x0 + 14, my, x0 + 18, my, 0, 2)
-            s.line(x0 + 18, my, x0 + 22, my + 3, 0, 2)
+        # Slots 5 & 6: FURIOUS GLARE down-right AT THE YELLOW GEM!
+        s.line(ex_l - 1, ey - 1, ex_l + 3, ey + 1, 0, 2)
+        s.line(ex_r, ey + 1, ex_r + 3, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 3, 3, 7, 2)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+        s.set(x0 + 5, my + 1, 0, 2)
+        s.line(x0 + 6, my, x0 + 9, my, 0, 2)
+        s.set(x0 + 10, my + 1, 0, 2)
     return s
 
 
 def make_s10_doodle_sheet() -> ba.PixelBuf:
-    """Pack Colour Doodle (Row 0: 3 x 56x52) & 14% Pushed-In Grey Fury Doodle (Row 1: 4 x 64x60)."""
-    sheet = ba.PixelBuf(256, 112, fill=ba.TRANSP, with_light=True)
-    for fi in range(3):
-        fr = draw_s10_doodle(fi, drained=False)
-        ox = fi * 56
-        for y in range(52):
-            for x in range(56):
+    """Pack ONE canonical terrace-scale Doodle sheet (7 x 34x34); grey state is palette-swapped via monoLut!"""
+    num = 7
+    sheet = ba.PixelBuf(34 * num, 34, fill=ba.TRANSP, with_light=True)
+    for fi in range(num):
+        fr = draw_s10_doodle(fi)
+        ox = fi * 34
+        for y in range(34):
+            for x in range(34):
                 c = fr.get(x, y)
                 if c != ba.TRANSP:
                     sheet.set(ox + x, y, c, fr.get_light(x, y))
-    for fi in range(4):
-        fr = draw_s10_doodle(fi, drained=True)
-        ox = fi * 64
-        for y in range(60):
-            for x in range(64):
-                c = fr.get(x, y)
-                if c != ba.TRANSP:
-                    sheet.set(ox + x, 52 + y, c, fr.get_light(x, y))
     return sheet
 
 
@@ -3899,8 +3934,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s08_valley = make_s08_brick_valley()
     s09_cove = make_s09_cove_bg()
     s09_chars = make_s09_chill_fish_sheet()
-    s10_peak_col = make_s10_paint_peak(drained=False)
-    s10_peak_grey = make_s10_paint_peak(drained=True)
+    s10_peak_col = make_s10_paint_peak()
     s10_doodle = make_s10_doodle_sheet()
     s11_theatre = make_s11_theatre_bg()
     s11_chars = make_s11_boom_cloud_sheet()
@@ -3928,7 +3962,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s09_cove_bg", s09_cove),
         ("s09_chill_fish", s09_chars),
         ("s10_peak_color", s10_peak_col),
-        ("s10_peak_grey", s10_peak_grey),
         ("s10_doodle", s10_doodle),
         ("s11_theatre_bg", s11_theatre),
         ("s11_boom_cloud", s11_chars),
