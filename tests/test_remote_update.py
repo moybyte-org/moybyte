@@ -42,6 +42,7 @@ sys.path.insert(0, str(ROOT / "runtime"))
 sys.path.insert(0, str(ROOT / "firmware" / "web_runner"))
 
 import moy_webhost                                                # noqa: E402
+import update_ui                                                 # noqa: E402
 import update_link                                               # noqa: E402
 import zero_host                                                 # noqa: E402
 
@@ -60,7 +61,7 @@ class _FakeOta:
     def __init__(self, manifest=None, absent=False, cable=None):
         self.manifest = manifest
         self.absent = absent
-        self.site = cable
+        self.cable = cable
         self.error = None
         self.boot_verdict = None
         self.dl_done = self.dl_total = 0
@@ -453,6 +454,81 @@ def test_the_reboot_is_the_boards_and_the_screen_does_not_pretend(tmp_path):
     _frames(ws, link, n=3)                     # calls reset() -- must not raise
     assert ws.update_ui._upd_phase == "done"
     assert ota.reset_called == 0, "the browser rebooted the board"
+
+
+# -- an image that installs by cable ----------------------------------------
+
+
+@pytest.mark.parametrize("cable, store", [("fresh", "Your games and files will be erased."),
+                                          ("keep", "Your games and files stay.")])
+def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, cable, store):
+    """#86 step 6 (owner, 2026-12-04): a Zero offered an image it cannot take
+    over the air -- no OTA slot (the C3), or another partition table -- gets
+    the page's notice of where it installs, and whether its store starts
+    fresh, instead of an update that fails."""
+    ota, board = _zero(cable=cable)
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert board.state == "cable"
+    assert board.status()["cable"] == cable
+    assert ws.update_ui._upd_phase == "cable", ws.update_ui._upd_msg
+    cap, lines, go, leave = ws.update_ui._screen()
+    assert cap == "Install by cable"
+    assert lines[0] is update_ui.CABLE and lines[1] == "0.9"
+    assert "Wi-Fi" in lines[2] and lines[3] == "os.moybyte.com" and lines[4] == store
+    assert go == "Close" and leave == "Back"
+    _tap(ws)                                    # A leaves; it never downloads
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase != "downloading"
+    assert "download" not in link.actions and "dl" not in ota.calls
+
+
+def test_a_zero_asked_to_download_a_cable_image_checks_and_stops(tmp_path):
+    """A curl's `download` checks first; a cable verdict ends it there."""
+    ota, board = _zero(cable="fresh")
+    assert board.request("download") == (True, "queued")
+    for _ in range(4):
+        board.step()
+    assert board.state == "cable" and "dl" not in ota.calls
+    assert board.ota.dl_total == 0
+
+
+def test_an_up_to_date_cable_board_is_up_to_date(tmp_path):
+    """The verdict is what an OFFER needs; an image that is no offer stays
+    UP TO DATE."""
+    ota, board = _zero(cable="keep")
+    ota.offers_it = False
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase == "uptodate"
+    assert "cable" not in board.status()
+
+
+def test_a_console_offered_a_cable_image_says_so_on_its_own_screen(tmp_path):
+    """The console's Settings -> UPDATE ONLINE, its updater local: a beta
+    image with another layout names the dev site's installer."""
+    beta = dict(MANIFEST, channel="unstable", label="beta 2026-12-04")
+    ota = _FakeOta(beta, cable="fresh")
+    ws = _ws(tmp_path, ota)
+    ws.update_ui.open_update_online()
+    for _ in range(4):
+        ws.update_ui._pump_update(0.016)
+    assert ws.update_ui._upd_phase == "cable"
+    _cap, lines, go, _leave = ws.update_ui._screen()
+    assert lines[3] == "os.moybyte.com/dev"
+    assert lines[4] == "Your games and files will be erased."
+    from ui_said import said
+    with said() as got:
+        ws.update_ui._draw_update(0.016)
+    assert ("info", "Address", "os.moybyte.com/dev") in got
+    assert ("label", "Install by cable", "title") in got
+    _tap(ws)
+    ws.update_ui._pump_update(0.016)
+    assert "dl" not in ota.calls
 
 
 # -- a board WITH GLASS ------------------------------------------------------

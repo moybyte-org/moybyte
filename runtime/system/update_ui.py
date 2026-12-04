@@ -428,9 +428,10 @@ class UpdateUI:
                 return
             self._online_manifest = manifest
             self.offered = str(manifest.get("label") or manifest.get("version") or "")
-            # A board with no OTA slot (the C3) takes it by cable: the screen
-            # says so and opens the install page, never a download.
-            self._upd_phase = "cable" if cable_site(u) else "confirm_online"
+            # An image this board cannot take over the air (no OTA slot, or
+            # another partition table: moy_ota.CABLE_*) is a notice of where
+            # it installs, never a download.
+            self._upd_phase = "cable" if getattr(u, "cable", None) else "confirm_online"
         elif ph == "downloading":
             if u is None:
                 self._upd_phase = "error"
@@ -584,6 +585,17 @@ class UpdateUI:
             if kb:
                 say("%d KB download" % kb)
             go, leave = "Download", "Cancel"
+        elif phase == "cable" and self._online_manifest:
+            # Its own body on the page (`cable_body`): a heading, the words,
+            # the installer's address in a card of its own.
+            m = self._online_manifest
+            fresh = getattr(u, "cable", None) == "fresh"
+            say(CABLE)
+            say(str(m.get("label") or ("v%s" % m.get("version"))))
+            say(CABLE_WORDS[fresh])
+            say(install_page(m.get("channel")))
+            say(STORE_WORDS[fresh])
+            go, leave = "Close", "Back"
         elif phase == "downloading":
             done = u.dl_done if u is not None else 0
             total = u.dl_total if (u is not None and u.dl_total) else 0
@@ -690,6 +702,8 @@ class UpdateUI:
             say((self._upd_msg or "?")[:26])
             leave = "Back"
         cap = "C6 radio" if phase and phase.startswith("c6_") else "Firmware update"
+        if phase == "cable":
+            cap = "Install by cable"
         return cap, tuple(out), go, leave
 
     def _draw_update(self, dt):
@@ -713,6 +727,28 @@ class UpdateUI:
             _bar_mini_btn("X", lay.set_back, th["danger"], cv, lay.tap_box(lay.set_back, 18, 14))
 
 
+# Where a cable install is done: the website's installer, the beta's on the
+# dev site (the `release` skill). The recovery floor's `update` word names
+# the same pages (native/moy_kernel/moy_recovery_floor.c, K_INSTALL).
+INSTALL_PAGES = {"stable": "os.moybyte.com", "unstable": "os.moybyte.com/dev"}
+
+
+def install_page(channel):
+    return INSTALL_PAGES.get(channel) or INSTALL_PAGES["stable"]
+
+
+# The `cable` phase's words, by whether the store starts fresh: the image
+# needs another partition table, or the board has no OTA slot.
+CABLE_WORDS = {
+    True: "This update changes how the board's memory is laid out, so it can't "
+          "install over Wi-Fi. Connect a cable and open this address on a computer:",
+    False: "This board can't install updates over Wi-Fi. Connect a cable and "
+           "open this address on a computer:",
+}
+STORE_WORDS = {True: "Your games and files will be erased.",
+               False: "Your games and files stay."}
+
+
 class _Damage:
     """The page's damage: the console's one dirty flag."""
 
@@ -726,13 +762,15 @@ class _Damage:
 # -- the page -------------------------------------------------------------------
 
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
-INSTALL_PAGE = "Install page"   # A's verb where the next image goes on by cable
+CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
+
 
 s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
-             tail=ui.model(key="n", n="", text=""), go_word="", leave_word="")
+             tail=ui.model(key="n", n="", text=""), go_word="", leave_word="",
+             cable=False, c_label="", c_words="", c_page="", c_store="")
 
 
-# B leaves these; A leaves those of _LEAVE_ANY too (but where it opens the install page)
+# B leaves these; A leaves the last eight too
 _LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
               "cable")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
@@ -742,6 +780,10 @@ _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", 
 def show(screen):
     cap, lines, go_, leave_ = screen
     s.cap, s.go_word, s.leave_word = cap, go_, leave_
+    s.cable = bool(lines) and lines[0] is CABLE
+    if s.cable:
+        s.c_label, s.c_words, s.c_page, s.c_store = lines[1:5]
+        lines = ()
     at = lines.index(BAR) if BAR in lines else len(lines)
     s.bar = at < len(lines)
     s.frac = int(max(0.0, min(1.0, lines[at + 1])) * 1000) if s.bar else 0
@@ -785,11 +827,31 @@ ui.action("go", "Go", go, keys=("role:confirm",), hint="{go_word}")
 ui.action("leave", "Back", leave, keys=("role:back",), hint="{leave_word}")
 
 
+def cable_body():
+    """An image this board installs by cable, as the setup's steps head
+    theirs: the heading and the version, what happens in dim plain words,
+    the installer's address marked on a card, and what becomes of the
+    store."""
+    with ui.group(""):
+        ui.label("{cap}", face="title")
+        ui.label("{c_label}", tone="dim")
+    ui.label("{c_words}", tone="dim", face="ui", wrap="word", lines=4)
+    with ui.group("", look="card"):
+        ui.info("Address", "{c_page}")
+    ui.label("{c_store}", face="ui", wrap="word", lines=2)
+    with ui.foot():
+        ui.button("go", label="Close")
+
+
 def page():
     with ui.page(""):
-        with ui.group("{cap}"):
-            with ui.rows("head"):
-                ui.label("{.text}")
-            ui.progress("frac", max=1000, label="Done", shown="bar")
-            with ui.rows("tail"):
-                ui.label("{.text}")
+        ui.switch("cable", {True: cable_body, False: steps_body})
+
+
+def steps_body():
+    with ui.group("{cap}"):
+        with ui.rows("head"):
+            ui.label("{.text}")
+        ui.progress("frac", max=1000, label="Done", shown="bar")
+        with ui.rows("tail"):
+            ui.label("{.text}")

@@ -1406,6 +1406,10 @@ moybyte_build_and_collect() {
   moybyte_phase collect
   cp "${bout}/firmware.bin" "${DIST_DIR}/${stem}.bin"
   cp "${bout}/micropython.bin" "${DIST_DIR}/${stem}_app.bin"
+  # The table this image needs, into its OTA stamp: a board running another
+  # one is told the image installs by cable (tools/ota_layout.py).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/ota_layout.py" stamp \
+    "${bout}/partition_table/partition-table.bin" "${DIST_DIR}/ota_build.json"
   local floor board_id
   floor="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" \
            headroom-floor "${SCRIPT_DIR}")"

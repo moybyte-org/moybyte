@@ -52,13 +52,12 @@ chip changes.
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **One app slot, no OTA** (owner, 2026-11-17). The table is a factory slot
   and the store (`boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv`).
-  The updater has no slot to install into (`moy_ota.OtaUpdater.available()`
-  is False) and names the site's install page instead (`cable()`): Update
-  online in the page's Settings checks the channel's cable manifest (its
-  latest version, signed, no payload) against the running build and says
-  that the image goes on by cable, its Install page opening the site's
-  card with this board's update image picked; a new image goes on by
-  cable. Settings' About and the system menu's About card show the running
+  The release publishes its manifest as every board's; the board reads it,
+  has no slot to write, and its page's update screen says the new image
+  installs by cable, where (the site's install page with this board's
+  update image picked), and whether the store is kept (the table's layout,
+  `.claude/rules/ota.md`'s cable install); a new image goes on by cable.
+  Settings' About and the system menu's About card show the running
   version (a beta's label names its build: "beta 2026-11-28 10:25") and
   that this board updates by cable. The store is the space after the slot. The website's
   card offers the install, the merged image and an empty store

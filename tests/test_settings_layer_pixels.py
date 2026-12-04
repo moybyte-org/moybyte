@@ -125,6 +125,7 @@ class _Updater(object):
     done = 900 * 1024
     total = 3000 * 1024
     boot_verdict = None
+    cable = "fresh"                 # the `cable` phase's image needs another table
 
     def slot(self):
         return "ota_0"
@@ -238,7 +239,7 @@ class _UsbLever(object):
 
 _UPDATE_PHASES = ("checking", "nopublish", "uptodate", "confirm_online",
                   "downloading", "confirm", "install", "done", "updated",
-                  "rolledback", "error")
+                  "rolledback", "error", "cable")
 
 
 # ---------------------------------------------------------------------------
