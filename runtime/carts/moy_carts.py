@@ -1086,14 +1086,25 @@ def _copy_cart_files(src, dst, main):
 # What a copy's program does, which the copy's regenerated manifest keeps:
 # the permissions it asks for (its consent is its own, under its new id), the
 # MIME types its app opens, the messages it takes, its badges, its entry
-# points and whether it draws every frame. A seed cart's own fields (`system`,
-# `order`, `targets`, `app`) do not follow a copy: the copy is the kid's.
+# points and whether it draws every frame; and, read from its manifest, the
+# Editor it opens in and Junior's hero and challenges (`editor_of`,
+# `junior_of`), so a copy of a Junior starter opens in Junior with its hints.
+# A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
+# a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
               "entries", "animates")
 
 
 def _kept(cart):
-    return {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
+    kept = {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
+    path = cart.get("path")
+    if path:
+        editor, junior = editor_of(path), junior_of(path)
+        if editor:
+            kept["editor"] = editor
+        if junior:
+            kept["junior"] = junior
+    return kept
 
 
 def duplicate(cart, root=CARTS_DIR, new_title=None, ns=USER_NS):

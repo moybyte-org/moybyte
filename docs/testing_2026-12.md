@@ -147,8 +147,9 @@ after both boards' suites end. Solo runs of multiplayer carts arm no radio
   `boot`, `panel`, `input`, `memory`, `store`, `radio`, `ota`, `services`,
   `carts` (the Python and Lua runs, with their perf), `compiled`,
   `conformance`, `web` (the browser console, live socket and SSH: the
-  Zeros' tests and the consoles' web console), `perf` (the probes and the
-  drift test) and `pair`.
+  Zeros' tests and the consoles' web console), `journey` (the first-run
+  setup walked to a first make, #28), `perf` (the probes and the drift
+  test) and `pair`.
 - The bodies in `tests/on_glass.py` move into those modules. A check is
   written once, where it runs. There is no body file beside a call file.
 - The seven per-board files (`test_<board>_on_glass.py`) are gone (P2);

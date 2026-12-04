@@ -735,6 +735,12 @@
   {"test": "tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans"},
   {"test": "tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans", "board": "p4", "target": "glass:tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans"},
   {"test": "tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans", "board": "guition_p4", "target": "glass:tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans"},
-  {"test": "tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans", "board": "elecrow_p4", "target": "glass:tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans"}
+  {"test": "tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans", "board": "elecrow_p4", "target": "glass:tests/glass/test_radio.py::test_bluetooth_budget_is_the_images_and_the_picker_scans"},
+  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "tdeck", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
+  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "p4", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
+  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "guition_s3", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
+  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "guition_p4", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
+  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "elecrow_p4", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"},
+  {"test": "tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make", "board": "cores3", "target": "glass:tests/glass/test_journey.py::test_the_first_ten_minutes_from_the_setup_to_a_first_make"}
  ]
 }

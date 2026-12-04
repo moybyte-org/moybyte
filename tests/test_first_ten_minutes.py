@@ -23,11 +23,13 @@ password typed on Settings' Wi-Fi page, which comes back to the setup;
 the Name typed; a console password skipped (touch) or set twice on
 Settings' Console password page, which comes back to the setup
 (keyboard); the setup's Make a game, which hands
-Moy's Jump over to Editor Junior; Level 2's gap fixed by one rule ("A
-pressed -> jump") in three picks; Play, the gap jumped and Level 3
-reached. The T-Deck's 320x240 handheld tier walks the same setup by its
-trackball and keyboard, and the CoreS3's by its gamepad alone, each to
-Moy's Jump in the full Editor. Every step's taps,
+the kid's own copy of Moy's Jump over to Editor Junior; Level 2's gap
+fixed by one rule ("A pressed -> jump") in three picks; Play, the gap
+jumped and Level 3 reached, the rule saved in the copy and the built-in
+as it shipped. The T-Deck's 320x240 handheld tier walks the same setup by
+its trackball and keyboard, and the CoreS3's by its gamepad alone, each to
+the copy in the full Editor, where Moy is made faster by touch (his
+walk's 2 made a 4) and played. Every step's taps,
 keys and frames and its smallest control as drawn (in mm of glass; the
 desk's title-strip buttons hit wider than they draw, `_strip_button_hit`)
 are recorded, the taps and keys pinned in `TAPS`, and nothing
@@ -51,6 +53,8 @@ from runtime.console_osk import K_CHAR, K_ENTER, K_PAGE, K_SHIFT, K_SPACE
 from ws_helpers import ship_shelf
 
 DT = 1 / 30
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JUMP_COPY = "Moy's Jump copy"
 SHOTS = os.environ.get("MOYBYTE_JOURNEY_SHOTS")
 
 # The P4 as its board wires it (device/p4_desktop.py, wire_input's
@@ -108,6 +112,8 @@ TAPS = {
         "name the console": (0, 12),      # the name, Enter
         "skip the password": (0, 1),      # Enter on Skip
         "make a game": (0, 2),            # up to Make a game, Enter
+        "make Moy faster": (4, 0),        # the moy tab, its walk twice, the 4
+        "play it": (1, 0),                # the Editor's Play
     },
     "pad": {
         "boot": (0, 0),
@@ -117,6 +123,8 @@ TAPS = {
         "name the console": (0, 1),       # Start, the keyboard's Enter
         "skip the password": (0, 1),      # A on Skip
         "make a game": (0, 2),            # up to Make a game, A
+        "make Moy faster": (4, 0),
+        "play it": (1, 0),
     },
 }
 
@@ -218,7 +226,7 @@ class Journey:
         self.seen(rect, what)
         x, y = rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
         drv = self.drv
-        if self.hand == "touch":
+        if self.hand != "keyboard":                 # the handhelds' glass is touch too
             drv.touch(x, y)
             self.frame()
             drv.touch_up()
@@ -296,6 +304,49 @@ class Journey:
             if t == target:
                 return (ox + x, oy + y, w, h), "Junior's %r" % (target,)
         raise AssertionError("Junior shows no %r: %r" % (target, [t for _r, t in d.junior_view()._targets]))
+
+    def object_tab(self, name):
+        """The full Editor's Blocks tab for object `name`: the tabs as the
+        page lays them out (`BlockEditorUI._objects`, the Stage first)."""
+        from runtime import ui_font
+        u = self.ws.block_ui
+        fs = u.block_layout.fs
+        x, y, _w, h = u._host.box("obj")
+        for tag in ["Stage"] + list(u._tags):
+            w = ui_font.print_size(tag, fs)[0] + 20 * fs
+            if tag == name:
+                return (x + w // 2 - 4, y, 8, h), "the %s tab" % name
+            x += w
+        raise AssertionError("the Blocks tab shows no %s: %r" % (name, u._tags))
+
+    def block_number(self, i):
+        """The first argument of row `i` of the Blocks outline, where the
+        row draws it (`BlockEditorUI._slot_spans`) on the row its table
+        lays out."""
+        u = self.ws.block_ui
+        be = u.blocks_ed
+        row = be.rows[i]
+        b = row.block
+        x0, x1 = u._slot_spans(b, be.slots(b), u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
+        y = u._host.box("lines")[1]
+        rh = int(u.s.row_h)
+        return (x0, y + i * rh, x1 - x0, rh), "row %d's number" % i
+
+    def pick_cell(self, value):
+        """The number picker's cell for `value`."""
+        u = self.ws.block_ui
+        p = u.blk_pick
+        x, y = u._host.box("pick_pad")[:2]
+        cx, cy, cw, ch = u._pick_cell(p, value - p["lo"])
+        return (x + cx, y + cy, cw, ch), "the picker's %d" % value
+
+    def editor_play(self):
+        """The full Editor's Play on its bar."""
+        ws = self.ws
+        bar = ws.bar_layer.cell("menu", "zone")[0]
+        zone = ws.bar_layer.lent_zone("menu", bar)
+        r = ws.editor_app._head().box("play", None, zone)
+        return (r and (bar[1][0] + r[0], bar[1][1] + r[1], r[2], r[3])), "the Editor's Play"
 
     def key(self, code):
         """One key of a keyboard (the trackball's directions are the arrows,
@@ -453,7 +504,7 @@ def _first_ten_minutes(j):
     j.until(lambda: getattr(ws, "editor_app", None) is not None and ws.editor_app.junior,
             "Editor Junior")
     j.until(lambda: "settings" not in ws.wm.windows, "Settings closed behind the setup")
-    assert ws.cart.get("title") == "Moy's Jump"
+    _own_jump(ws)
     j.until(lambda: ws.editor_app.playing(), "the game beside the rules")
     jr = ws.editor_desk.junior_view()
     assert jr.level == 1, "the starter opens on Level 2, the gap"
@@ -478,6 +529,30 @@ def _first_ten_minutes(j):
     j.frame(10)
     _over_the_gap(j, ns)
     assert ns["level"] == 2, "Level 3: the gap was jumped"
+    _built_in_as_shipped(ws)
+    with open(os.path.join(ws.cart["path"], "blocks.json")) as f:
+        made = f.read()
+    with open(os.path.join(setup_ui.jump_cart(ws)["path"], "blocks.json")) as f:
+        assert made != f.read(), "the rule is saved in the kid's copy"
+
+
+def _own_jump(ws):
+    """What the setup's Make opened is the kid's own copy of Moy's Jump, made
+    on the console and opening in the Editor the built-in names."""
+    path = ws.cart.get("path")
+    assert ws.cart.get("title") == JUMP_COPY, ws.cart.get("title")
+    assert path != setup_ui.jump_cart(ws)["path"] and ws.carts.is_own(ws.cart), path
+    assert host_app.moy_carts.editor_of(path) == "junior"
+
+
+def _built_in_as_shipped(ws):
+    """Moy's Jump on the store is the seed's, byte for byte, whatever the
+    kid made."""
+    seed = os.path.join(ROOT, "system_carts", setup_ui.JUMP)
+    store = setup_ui.jump_cart(ws)["path"]
+    for name in ("blocks.json", "main.py"):
+        with open(os.path.join(seed, name), "rb") as a, open(os.path.join(store, name), "rb") as b:
+            assert a.read() == b.read(), "the built-in's %s changed" % name
 
 
 def _over_the_gap(j, ns):
@@ -528,9 +603,9 @@ def _handheld(j):
     bar, by the stops focus walks: the T-Deck Plus's trackball and keyboard
     (`tdeck`), or the CoreS3's gamepad alone (`pad`), which skips the Wi-Fi
     and keeps the default name (its on-screen keyboard's Enter), the steps
-    a pad can skip with one press. Its hand-over is Moy's Jump in the full Editor (Junior is the big
-    screens', docs/junior_learning_2026-12.md Q11); the first make there,
-    Level 2's jump block, is not walked here (#28)."""
+    a pad can skip with one press. Its hand-over is the kid's copy of Moy's Jump in the full
+    Editor (Junior is the big screens', docs/junior_learning_2026-12.md
+    Q11), and the first make there is `_moy_faster`'s."""
     ws = j.ws
     sl = ws.settings_layer
     sub = sl._sub
@@ -594,9 +669,76 @@ def _handheld(j):
     j.walk(sub.focused, "make", up, "Make a game")
     j.seen(*j.setup("make", "Make a game"))
     press()
-    j.until(lambda: ws.screen == "menu" and ws.cart.get("title") == "Moy's Jump", "the Editor")
+    j.until(lambda: ws.screen == "menu" and ws.cart.get("title") == JUMP_COPY, "the Editor")
+    _own_jump(ws)
     assert not ws.editor_app.junior, "a handheld makes in the full Editor"
+    _moy_faster(j)
     j.end()
+
+
+def _rows(ws):
+    u = ws.block_ui
+    return [u._blk_row_text(r.block, r.is_else) if r.kind == "block" else "+"
+            for r in u.blocks_ed.rows]
+
+
+def walk_speed(ws):
+    """Moy's walk on its page of the program the Editor holds."""
+    i = _walk_row(ws)
+    return None if i is None else ws.block_ui.blocks_ed.rows[i].block["p"]["args"][0]
+
+
+def _walk_row(ws):
+    for i, row in enumerate(ws.block_ui.blocks_ed.rows):
+        b = row.block if row.kind == "block" else None
+        if b and b.get("t") == "call" and b["p"].get("name") == "walk":
+            return i
+    return None
+
+
+def _moy_faster(j):
+    """The first make on a handheld (#28's "make the cat faster"): Moy's
+    page, its walk's 2 tapped and 4 picked, then Play, which keeps the
+    change in the kid's copy and plays it."""
+    ws = j.ws
+    u = ws.block_ui
+    j.step("make Moy faster")
+    j.until(lambda: u._host.box("obj") is not None, "the Blocks page")
+    j.tap(*j.object_tab("moy"))
+    j.until(lambda: walk_speed(ws) is not None, "Moy's rules")
+    assert walk_speed(ws) == 2, _rows(ws)
+    i = _walk_row(ws)
+    j.tap(*j.block_number(i))                       # the row picked
+    j.tap(*j.block_number(i))                       # and its number opened
+    j.until(lambda: u.blk_pick is not None, "the number picker")
+    j.frame(4)                                      # the popover settles where it opens
+    j.tap(*j.pick_cell(4))
+    j.until(lambda: walk_speed(ws) == 4, "Moy walking at 4")
+
+    j.step("play it")
+    j.tap(*j.editor_play())
+    j.until(lambda: ws.screen != "menu" and ws.run.player.ns.get("level") == 0, "the game on Level 1")
+    j.frame(10)
+    _built_in_as_shipped(ws)
+    with open(os.path.join(ws.cart["path"], "blocks.json")) as f:
+        prog = f.read()
+    assert _saved_walk(prog) == 4, "Moy's 4 is saved in the kid's copy"
+
+
+def _saved_walk(text):
+    """The walk's speed in a blocks.json's text: its first call of walk."""
+    import json
+
+    def calls(node):
+        if isinstance(node, dict):
+            if node.get("t") == "call" and node.get("p", {}).get("name") == "walk":
+                yield node["p"]["args"][0]
+            for v in node.values():
+                yield from calls(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from calls(v)
+    return next(calls(json.loads(text)), None)
 
 
 @pytest.mark.parametrize("hand", ["tdeck", "pad"])

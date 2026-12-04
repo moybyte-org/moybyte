@@ -358,25 +358,31 @@ class CartManager:
     def dup(self, sel):
         """COPY on the home's Make tab: duplicate the cart `sel` as the kid's
         own, made here unless `sel` is still to be asked about (a copy of a
-        cart that arrived as files is asked on its first run, as it is)."""
+        cart that arrived as files is asked on its first run, as it is).
+        The copy as the shelf holds it, or None where none was made."""
         ws = self.ws
         if sel is not None and not sel.get("path"):
             sel = None                     # the "+ New" card is not a cart
         if not self.store.writable() or sel is None:
-            return
+            return None
         try:
             made = self.store.call(lambda: moy_catalogue.duplicate(
                 sel["h"], ws.carts_root, ns=self._ns()))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte duplicate failed:", exc)
             self._say_if_full(exc, "CAN'T COPY")
-            return
-        if made:
-            perms = _perms()
-            consent = getattr(ws, "consent", None)
-            if consent is None or not perms.asks_first(sel, consent.get(perms.app_id(sel))):
-                perms.made_here(ws, made)
-            self.rescan([made["path"]])
+            return None
+        if not made:
+            return None
+        perms = _perms()
+        consent = getattr(ws, "consent", None)
+        if consent is None or not perms.asks_first(sel, consent.get(perms.app_id(sel))):
+            perms.made_here(ws, made)
+        self.rescan([made["path"]])
+        for cart in self.all:
+            if cart.get("path") == made["path"]:
+                return cart
+        return None
 
     def _ns(self):
         """The author a made cart's id takes (#162): the Settings field, else

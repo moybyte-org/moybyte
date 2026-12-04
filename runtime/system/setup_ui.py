@@ -15,9 +15,10 @@ at a time:
   type): whether one is set, and Choose a password, which opens Settings'
   own page (`password_ui.py`) over this one; a save there brings the setup
   back on this step.
-- Make (where Moy's Jump is on the shelf): the hand-over, Moy's Jump opened
-  to change (`Workstation.open_in_editor`: Editor Junior where the glass
-  holds it, the Editor else).
+- Make (where Moy's Jump is on the shelf): the hand-over, the kid's own
+  copy of Moy's Jump made (`CartManager.dup`) and opened to change
+  (`Workstation.open_in_editor`: Editor Junior where the glass holds it,
+  the Editor else).
 
 Each step's foot is one button, Next, which reads Skip while the step holds
 nothing new (no network joined, no name typed, no password set); Back goes a step back, and
@@ -253,10 +254,14 @@ def name_kept():
 
 
 def make():
+    """Moy's Jump copied as the kid's own and the copy opened: the built-in
+    stays as it shipped, and a newer built-in's re-seed never replaces
+    what the kid made (moy_seed)."""
     sl = _sl()
     ws = sl.ws
     cart = jump_cart(ws)
-    sl.setup_done(None if cart is None else lambda: ws.open_in_editor(cart))
+    own = None if cart is None else ws.carts.dup(cart)
+    sl.setup_done(None if own is None else lambda: ws.open_in_editor(own))
 
 
 ui.hook("opened", opened)
