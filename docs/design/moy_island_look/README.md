@@ -218,6 +218,16 @@ Brick Valley medium vignette (`BG-VALLEY`, selectable via `#shot08`) under the c
 
 ---
 
+## Shot 09 (Chord Cove: Chill Unbothered, Tide Pull-Out & Backwards Fish — `22.75–25.25 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 09 Desk](screenshot_shot09_desk.png) | ![Shot 09 T-Deck](screenshot_shot09_tdeck.png) |
+
+Chord Cove medium vignette (`BG-COVE`, selectable via `#shot09`) under the cool-overcast `powerOut` `MOY64` sky/rock ramp with full-saturation Chill (`MOY64` `12/1/21/27/0` matching `docs/design/moy_island_characters/chill.png`), `2×`-sized reef fish, and blue gem. Adds `s09_cove_bg.png` (far cove headlands and weathered sandstone cove rock) and `s09_chill_fish.png` (`4 × 44×44` Chill foot-tap/nod/scratch slots + `2 × 48×36` calm/surprised `2×` fish slots). Plays the `2.5 s` Round 4 beat: `0.5 s` intact high-tide pre-roll with forwards R→L waves, five-line musical staff notes, and calm nose-first fish; incoming blue gem splash bottom-right (`0.50 s`, `2 px` shake) pulling the tide visibly out to bare warm golden sand, wet-sand rim, starfish, and fan seashell while notes jerk and reverse L→R and the `2×` fish drifts tail-first backwards with a wide-eyed surprised face past unfazed nodding Chill.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.

@@ -377,6 +377,7 @@
       <button data-shot="shot06">06</button>
       <button data-shot="shot07">07</button>
       <button data-shot="shot08">08</button>
+      <button data-shot="shot09">09</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -2970,6 +2971,254 @@
     }
   }
 
+  function renderShot09(fb, vpW, vpH, framing) {
+    // Shot 09 (22.75..25.25 s -> lt = 0.0..2.50 s): Chord Cove —
+    // 0.5 s intact high tide -> blue gem splashes bottom-right -> tide pulls OUT baring sand + starfish & shell ->
+    // musical staff notes reverse L->R & 2x wide-eyed surprised fish drifts tail-first past unfazed Chill!
+    const t = state.time;
+    const lt = ((t % 2.50) + 2.50) % 2.50;
+    const lit = state.lighting;
+    const po = (BUNDLE.shots && BUNDLE.shots.powerOut) || null;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus.morning) || BUNDLE.todRamps.morning;
+    const rampsMid = po ? po.mid : rampsFocus;
+    const skyTod = po ? po.sky : BUNDLE.skyTod.morning;
+    const hash1 = (v) => { const s = Math.sin(v * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+    const hitT = 0.50;
+    const hitX = 304, hitY = 192;
+    const amp = (lt >= hitT && lt < hitT + 0.17) ? 2 : 0;
+    const st = Math.floor(t * 30);
+    const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
+    const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
+    const ox = framing.ox + camX;
+    const oy = framing.oy + camY;
+
+    // Tide state change: high tide laps down to y=198 before impact, then pulls OUT to y=156 baring wide golden sand!
+    const tideOut = lt < hitT + 0.12 ? 0 : Math.min(1, (lt - (hitT + 0.12)) / 0.73);
+    const waterBottom = Math.round(198 + (156 - 198) * tideOut);
+
+    const skyImg = assets["01_sky.png"];
+    const coveBg = assets["s09_cove_bg.png"];
+    const coveBgL = assets["s09_cove_bg_light.png"];
+    const sheet = assets["s09_chill_fish.png"];
+    const sheetL = assets["s09_chill_fish_light.png"];
+    const props = assets["props_sheet.png"];
+
+    // 1) Overcast sky (y<92), dynamic receding turquoise Chord Cove water (92..waterBottom),
+    //    wet-sand strip + warm pale golden beach sand (waterBottom..239)!
+    const wetBand = tideOut > 0.05 ? Math.round(4 + 8 * tideOut) : 3;
+    for (let y = 0; y < vpH; y++) {
+      const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+      const dstRow = y * vpW;
+      const srcRow = wy * WORLD_W;
+      const byRow = BAYER4[y & 3];
+      for (let x = 0; x < vpW; x++) {
+        const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+        let c;
+        if (wy < 92) {
+          c = skyImg ? skyImg.data[srcRow + wx] : 51;
+          if (lit) c = skyTod[c];
+        } else if (wy < waterBottom) {
+          // Musical-staff muted overcast turquoise bay with subtle depth dither
+          const depthT = (wy - 92) / Math.max(1, waterBottom - 92);
+          const b = byRow[x & 3] / 16.0;
+          if (depthT < 0.25) c = (b < 0.45) ? 42 : 59;
+          else if (depthT < 0.78) c = (b < 0.35) ? 12 : 42;
+          else c = (b < 0.55) ? 21 : 12;
+        } else {
+          // Newly bared sandy beach with damp dark wet-sand ribbon near the receding tide!
+          const dyBeach = wy - waterBottom;
+          const b = byRow[x & 3] / 16.0;
+          if (dyBeach < wetBand) {
+            c = (dyBeach < wetBand - 2 || b < 0.5) ? 53 : 29;
+          } else {
+            const grain = ((wx * 13 + wy * 29) & 15) === 0;
+            c = grain ? 29 : ((b < 0.35 && dyBeach > wetBand + 8) ? 31 : 29);
+            if (dyBeach > wetBand + 4 && b > 0.45) c = 31;
+          }
+        }
+        fb[dstRow + x] = c;
+      }
+    }
+
+    // Overcast clouds over sky
+    if (props) {
+      for (const cl of clouds) {
+        const cx = Math.floor(((cl.x + t * cl.speed * 0.45) % (WORLD_W + 32)) - 24) - ox;
+        const cy = Math.floor(cl.y - 8) - oy;
+        if (cy + oy < 84) blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+      }
+    }
+
+    // Far misty headland silhouette (above y=93) from s09_cove_bg!
+    if (coveBg) {
+      const bdata = coveBg.data;
+      const bldata = coveBgL ? coveBgL.data : null;
+      for (let y = 0; y < vpH; y++) {
+        const wy = y + oy;
+        if (wy < 60 || wy >= 94) continue;
+        const dstRow = y * vpW;
+        const srcRow = wy * WORLD_W;
+        for (let x = 0; x < vpW; x++) {
+          const wx = x + ox;
+          if (wx < 0 || wx >= WORLD_W) continue;
+          let c = bdata[srcRow + wx];
+          if (c === TRANSP) continue;
+          if (lit && bldata) {
+            const lv = bldata[srcRow + wx];
+            if (lv < 5) c = rampsMid[c][lv];
+          }
+          fb[dstRow + x] = c;
+        }
+      }
+    }
+
+    // Continuous staff-note & wave travel: FORWARDS R->L before hitT, 0.12 s vinyl scratch pause, then BACKWARDS L->R!
+    let scrollPx = 0;
+    if (lt < hitT) scrollPx = -lt * 96;
+    else if (lt < hitT + 0.12) scrollPx = -hitT * 96 + Math.sin((lt - hitT) * 70) * 3;
+    else scrollPx = -hitT * 96 + (lt - (hitT + 0.12)) * 78;
+
+    // Foamy undulating waterline crest
+    const foamShift = Math.floor(lt * (lt < hitT ? -22 : 22));
+    for (let fx0 = 16; fx0 < 372; fx0 += 16) {
+      const fxx = 16 + (((fx0 + foamShift) % 356) + 356) % 356;
+      const fsy = waterBottom - 2 + ((fx0 & 16) ? 1 : 0);
+      fbRectFill(fb, vpW, vpH, fxx - ox, fsy - oy, 11, 2, 7);
+      fbRectFill(fb, vpW, vpH, fxx + 2 - ox, fsy + 2 - oy, 7, 1, 21);
+    }
+
+    // Exposed starfish & spiral shell revealed on the newly bared sand once tide pulls above them!
+    if (waterBottom < 174) {
+      const sx = 244 - ox, sy = 178 - oy;
+      fbRectFill(fb, vpW, vpH, sx - 4, sy - 1, 9, 3, 14);
+      fbRectFill(fb, vpW, vpH, sx - 1, sy - 4, 3, 9, 14);
+      fbRectFill(fb, vpW, vpH, sx - 3, sy + 2, 2, 2, 36);
+      fbRectFill(fb, vpW, vpH, sx + 2, sy + 2, 2, 2, 36);
+      fbRectFill(fb, vpW, vpH, sx, sy, 1, 1, 7);
+    }
+    if (waterBottom < 182) {
+      // Cute rounded scalloped fan seashell on the newly bared sand!
+      const shx = 204 - ox, shy = 186 - oy;
+      fbRectFill(fb, vpW, vpH, shx + 2, shy,     5, 1, 0);
+      fbRectFill(fb, vpW, vpH, shx + 1, shy + 1, 7, 3, 18);
+      fbRectFill(fb, vpW, vpH, shx + 2, shy + 4, 5, 2, 15);
+      fbRectFill(fb, vpW, vpH, shx + 3, shy + 6, 3, 1, 0);
+      fbLine(fb, vpW, vpH, shx, shy + 1, shx + 2, shy + 5, 0);
+      fbLine(fb, vpW, vpH, shx + 8, shy + 1, shx + 6, shy + 5, 0);
+      fbRectFill(fb, vpW, vpH, shx + 2, shy + 1, 2, 2, 7);
+      fbLine(fb, vpW, vpH, shx + 4, shy + 1, shx + 4, shy + 5, 9);
+      fbLine(fb, vpW, vpH, shx + 6, shy + 1, shx + 5, shy + 5, 9);
+    }
+
+    // Bay wave glints moving with current
+    for (let w = 0; w < 7; w++) {
+      const rawW = (w * 52 + scrollPx * 0.75) % 340;
+      const wx = 24 + (rawW < 0 ? rawW + 340 : rawW);
+      const wy = 96 + (w % 3) * 19;
+      if (wy < waterBottom - 5) {
+        fbRectFill(fb, vpW, vpH, wx - ox, wy - oy, 10, 2, 27);
+        fbRectFill(fb, vpW, vpH, wx + 2 - ox, wy - oy, 4, 1, 7);
+      }
+    }
+
+    // 5-line musical staff & crisp eighth-notes scrolling across the bay water (fits cleanly even at low tide!)
+    for (let s = 0; s < 5; s++) {
+      fbLine(fb, vpW, vpH, 24 - ox, 102 + s * 10 - oy, 364 - ox, 102 + s * 10 - oy, 1);
+    }
+    for (let n = 0; n < 5; n++) {
+      const raw = (n * 66 + scrollPx) % 320;
+      const nx = Math.round(36 + (raw < 0 ? raw + 320 : raw)) - ox;
+      const ny = 107 + (n % 3) * 14 - oy;
+      // Note head + stem + flag
+      fbCircleFill(fb, vpW, vpH, nx, ny, 4, 0);
+      fbRectFill(fb, vpW, vpH, nx - 1, ny - 2, 2, 1, 59);
+      fbRectFill(fb, vpW, vpH, nx + 3, ny - 14, 2, 14, 0);
+      fbLine(fb, vpW, vpH, nx + 4, ny - 14, nx + 10, ny - 10, 0);
+      fbLine(fb, vpW, vpH, nx + 4, ny - 13, nx + 10, ny - 9, 0);
+    }
+
+    // 2) 2x-SIZE PIXEL FISH (full saturation!) — swims calmly nose-first left, jerks, then drifts TAIL-FIRST backwards!
+    let fx, fy;
+    const surprised = (lt >= hitT);
+    if (lt < hitT) {
+      fx = 278 + (182 - 278) * (lt / hitT);
+      fy = 114 + Math.round(Math.sin(lt * 12) * 2);
+    } else if (lt < hitT + 0.12) {
+      fx = 182 + Math.round(Math.sin((lt - hitT) * 90) * 2);
+      fy = 114;
+    } else {
+      fx = 182 + (322 - 182) * Math.min(1, (lt - (hitT + 0.12)) / 1.76);
+      fy = 114 + Math.round(Math.sin(lt * 10) * 3);
+    }
+    if (sheet) {
+      const fSlot = surprised ? 1 : 0;
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, fSlot * 48, 44, 48, 36, Math.round(fx) - ox, Math.round(fy) - oy, rampsFocus, lit);
+    }
+    if (lt >= hitT && lt < hitT + 0.16) {
+      const sx = Math.round(fx) - ox, sy = Math.round(fy) - oy;
+      fbLine(fb, vpW, vpH, sx - 5, sy + 2, sx - 1, sy + 6, 7);
+      fbLine(fb, vpW, vpH, sx - 5, sy + 26, sx - 1, sy + 22, 7);
+      fbLine(fb, vpW, vpH, sx + 48, sy + 4, sx + 52, sy + 8, 10);
+      fbLine(fb, vpW, vpH, sx + 48, sy + 24, sx + 52, sy + 20, 10);
+    }
+
+    // 3) Sculpted sandstone Cove Rock foreground centre-left (from s09_cove_bg, y>=140)
+    if (coveBg) {
+      const bdata = coveBg.data;
+      const bldata = coveBgL ? coveBgL.data : null;
+      for (let y = 0; y < vpH; y++) {
+        const wy = y + oy;
+        if (wy < 140 || wy >= WORLD_H) continue;
+        const dstRow = y * vpW;
+        const srcRow = wy * WORLD_W;
+        for (let x = 0; x < vpW; x++) {
+          const wx = x + ox;
+          if (wx < 0 || wx >= WORLD_W) continue;
+          let c = bdata[srcRow + wx];
+          if (c === TRANSP) continue;
+          if (lit && bldata) {
+            const lv = bldata[srcRow + wx];
+            if (lv < 5) c = rampsMid[c][lv];
+          }
+          fb[dstRow + x] = c;
+        }
+      }
+    }
+
+    // 4) Incoming blue diamond gem (0.22..0.50 s) -> splashes bottom-right -> sits gleaming on bared sand!
+    const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 1, lt, 0.22, hitT, 56, 20, hitX, hitY);
+    if (landed) {
+      if (lt < hitT + 0.30) {
+        const su = (lt - hitT) / 0.30;
+        const drops = [
+          [hitX - 12 - su * 14, hitY - 6 - su * 16, 27],
+          [hitX + 8 + su * 12,  hitY - 8 - su * 14, 7],
+          [hitX - 2,            hitY - 10 - su * 20, 12],
+        ];
+        for (const [dx, dy, col] of drops) {
+          fbRect(fb, vpW, vpH, Math.round(dx) - ox, Math.round(dy) - oy, 5, 5, 1);
+          fbRectFill(fb, vpW, vpH, Math.round(dx) + 1 - ox, Math.round(dy) + 1 - oy, 3, 3, col);
+        }
+      }
+      const gx = hitX - ox, gy = 194 - oy;
+      if ((Math.floor(t * 6) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 8, 27);
+      drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 1);
+    }
+
+    // 5) Canonical Chill lounging on cove rock in giant shades (full saturation — EXEMPT from dim ramp!)
+    // NEVER looks up or back: pauses one tap on vinyl scratch, locks onto backwards groove, gives one cool nod!
+    if (sheet) {
+      const inScratch = (lt >= hitT && lt < hitT + 0.14);
+      const isNod = (lt >= 1.50 && lt <= 1.90);
+      const tap = !inScratch && (Math.floor(lt * 4) % 2 === 1);
+      const cSlot = isNod ? 2 : (inScratch ? 3 : (tap ? 1 : 0));
+      const chillExempt = new Set([0, 1, 7, 12, 21, 27]);
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, cSlot * 44, 0, 44, 44, 124 - 22 - ox, 152 - 40 - oy, rampsFocus, lit, false, chillExempt);
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -2998,6 +3247,10 @@
     }
     if (state.shot === "shot08") {
       renderShot08(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot09") {
+      renderShot09(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;

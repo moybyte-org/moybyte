@@ -2136,6 +2136,230 @@ def make_s08_zip_valley_sheet() -> ba.PixelBuf:
     return sheet
 
 
+# =============================================================================
+# SHOT 09: CHORD COVE — CHILL UNBOTHERED, TIDE PULL-OUT, REVERSED NOTES & FISH
+# (22.75..25.25 s, 2.50 s) — BG-COVE rock/headland + Chill & 2x Fish sheet
+# =============================================================================
+
+def make_s09_cove_bg() -> ba.PixelBuf:
+    """Chord Cove far headland (y=68..92) + sculpted sandy-top cove rock (x=66..178, y=144..206).
+    Sky (y<92), dynamic receding bay water, and golden beach sand are painted live in renderShot09 so
+    the tide pulls out smoothly while the rock sits grounded across water & sand!
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+
+    # 1. Far misty cove headland silhouette on the horizon (y=68..93)
+    for x in range(ba.W):
+        # Sweeping coastal headland left & right framing open sea center
+        h_left = max(0.0, 18.0 - x * 0.14) if x < 140 else 0.0
+        h_right = max(0.0, (x - 235) * 0.14) if x > 235 else 0.0
+        crest = int(91 - max(h_left, h_right) - math.sin(x * 0.05) * 2.5)
+        if crest < 91:
+            for y in range(crest, 93):
+                by = ba.BAYER4[y & 3][x & 3]
+                if y < crest + 3:
+                    b.set(x, y, 35 if by < 8 else 32, 2)
+                else:
+                    b.set(x, y, 32 if y < crest + 10 else 3, 1)
+
+    # 2. Sun-weathered coastal Cove Rock centre-left (x=66..176, y=144..204)
+    # Rounded organic coastal boulder silhouette with flat warm sandy top shelf for Chill!
+    def in_rock(x: int, y: int) -> bool:
+        if not (66 <= x <= 176 and 144 <= y <= 204):
+            return False
+        # Flat-ish top shelf y=146..154 tapering smoothly on flanks
+        top_y = 146 + max(0, (82 - x) * 0.65) + max(0, (x - 160) * 0.65)
+        bot_y = 202 - max(0, (80 - x) * 0.30) - max(0, (x - 162) * 0.30) + math.sin(x * 0.15) * 2.0
+        return top_y <= y <= bot_y
+
+    for y in range(144, 206):
+        for x in range(66, 177):
+            if not in_rock(x, y):
+                continue
+            n = ba.vnoise(x * 0.11, y * 0.14, seed=91)
+            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            # Warm sandy crest cap where Chill lounges (y <= 155)
+            if y <= 154 + int(n * 2.5):
+                c = 31 if (y <= 150 or n + by * 0.3 > 0.1) else 29
+                lv = 3 if y <= 149 else 2
+            elif y >= 194:
+                # Damp waterline moss/shadow skirt around rock base
+                c = 54 if (n + by * 0.3) < 0.05 else 3
+                lv = 1
+            else:
+                # Smoothly shaded layered sandstone strata & organic crevices (zero hard vertical seams!)
+                strata = math.sin(y * 0.42 + n * 2.6)
+                sun_x = (x - 66) / 110.0 + by * 0.25
+                if strata < -0.70:
+                    c, lv = 54, 1
+                elif sun_x > 0.72:
+                    c, lv = (29 if strata > 0.05 else 50), 2
+                elif sun_x < 0.22:
+                    c, lv = (54 if strata < 0.05 else 51), 1
+                else:
+                    c, lv = (50 if strata > 0.12 else 51), 2
+            b.set(x, y, c, lv)
+
+    # Crisp dark outline around rock boulder + subtle beachgrass tuft on left corner
+    b.outline(0, inside=False)
+    for dx, h in ((74, 6), (77, 8), (80, 5)):
+        b.line(dx, 152, dx - 2, 152 - h, 35, 2)
+        b.line(dx + 1, 152, dx - 1, 152 - h + 1, 32, 2)
+    return b
+
+
+def draw_s09_chill(slot: int) -> ba.PixelBuf:
+    """Draw one 44x44 canonical Chill matching docs/design/moy_island_characters/chill.png!
+    MOY64 palette: 12 (bright sky blue body), 1 (deep navy band/feet/lenses), 21 (icy blue pill shine
+    & diagonal shades sheen), 27 (bright cyan highlight), 0 (crisp black outline & shades frame).
+    Feet sit at y=40 (cx=22). Canonical top-RIGHT notch, giant shades NEVER come off!
+    Slots:
+      0 = cool lounge facing down-right, both feet down, glint phase A
+      1 = tapping right foot UP to the beat (angled stubby navy boot!), glint phase B
+      2 = unfazed COOL NOD (leaning slightly forward-right, bright cyan shades sheen, smug smirk!)
+      3 = vinyl scratch pause beat (foot flat, totally unbothered, shades glint center)
+    """
+    s = ba.PixelBuf(44, 44, fill=ba.TRANSP, with_light=True)
+    nod = 2 if slot == 2 else 0
+    x0, x1 = 9, 34
+    y0, y1 = 10 + nod, 35 + nod
+    notch_x, notch_y = 26, y0 + 7  # canonical top-RIGHT notch matching chill.png!
+
+    # Stubby deep-navy feet (y=36..41; right foot angled UP in tap slot 1!)
+    s.rect(12, 36, 7, 5, 1, 1)
+    if slot == 1:
+        # Right boot angled up tapping the beat!
+        s.poly([(24, 36), (32, 33), (33, 38), (25, 40)], 1, 1)
+    else:
+        s.rect(24, 36, 7, 5, 1, 1)
+
+    # Main bright sky-blue notched cube body (index 12) + deep navy bottom band (index 1)
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if x >= notch_x and y <= notch_y:
+                continue
+            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
+                continue
+            if y >= y1 - 3:
+                s.set(x, y, 1, 1)
+            else:
+                if x >= x1 - 2 or y <= y0 + 1:
+                    s.set(x, y, 27, 3)
+                else:
+                    s.set(x, y, 12, 2)
+
+    # Canonical light icy-blue pill shine top-left (index 21)
+    s.rect(x0 + 3, y0 + 3, 6, 3, 21, 3)
+    s.set(x0 + 3, y0 + 3, 12, 2)
+    s.set(x0 + 8, y0 + 3, 12, 2)
+
+    # Bold 2px cartoon black outline (matches chill.png chunky style!)
+    s.outline(0, inside=False)
+    s.outline(0, inside=False)
+
+    # GIANT COOL SUNGLASSES wrapping across eyes (facing slightly down-right!)
+    gy = y0 + 8
+    # Top frame bridge bar
+    s.rect(x0 - 2, gy, 26, 3, 0, 2)
+    # Left & Right oversized rounded-bottom dark navy lenses (9x9 each)
+    for lx in (x0, x0 + 13):
+        s.rect(lx - 1, gy + 1, 11, 9, 0, 2)
+        s.rect(lx, gy + 2, 9, 7, 1, 1)
+        s.set(lx, gy + 8, 0, 2)
+        s.set(lx + 8, gy + 8, 0, 2)
+        # Signature twin diagonal icy-blue/cyan sheen slashes across each dark lens (matching chill.png!)
+        sheen_main = 7 if slot == 2 else 21
+        sheen_sub = 21 if slot == 2 else 27
+        s.line(lx + 1, gy + 7, lx + 5, gy + 3, sheen_main, 3)
+        s.line(lx + 4, gy + 7, lx + 7, gy + 4, sheen_sub, 3)
+
+    # Cool curved smirk directly beneath shades!
+    my = gy + 12
+    s.line(x0 + 8, my, x0 + 14, my, 0, 2)
+    s.line(x0 + 8, my + 1, x0 + 13, my + 1, 0, 2)
+    s.line(x0 + 14, my, x0 + 16, my - 2, 0, 2)
+    s.line(x0 + 14, my + 1, x0 + 17, my - 2, 0, 2)
+    return s
+
+
+def draw_s09_fish(surprised: bool) -> ba.PixelBuf:
+    """Draw one 48x36 2x-SIZE comic reef fish facing LEFT (coral-orange 15, peach 14, warm amber 9).
+    Calm nose-first swimmer before splash -> HUGE wide-eyed surprised face drifting tail-first backwards!
+    """
+    s = ba.PixelBuf(48, 36, fill=ba.TRANSP, with_light=True)
+    # Dorsal fin on top (flared taller when surprised!)
+    fin_h = 8 if surprised else 5
+    s.poly([(16, 11), (26, 11), (24, 11 - fin_h)], 9, 3)
+    s.line(18, 10, 24, 11 - fin_h + 1, 18, 3)
+    # Belly pelvic fin
+    s.poly([(18, 25), (25, 25), (24, 29)], 9, 2)
+    # Big forked tailfin on right (x=31..45)
+    s.poly([(30, 18), (44, 8), (41, 18), (44, 28)], 9, 2)
+    s.line(33, 17, 42, 11, 15, 3)
+    s.line(33, 19, 42, 25, 4, 1)
+
+    # Plump rounded fish body (cx=18, cy=18, rx=14, ry=9)
+    for y in range(8, 29):
+        for x in range(4, 33):
+            dx = (x - 18.0) / 14.0
+            dy = (y - 18.0) / 9.0
+            if dx * dx + dy * dy <= 1.0:
+                if dy < -0.45:
+                    s.set(x, y, 14, 3)
+                elif dy > 0.45:
+                    s.set(x, y, 18, 3)
+                else:
+                    # Subtle scalloped pixel scale shimmer
+                    sc = ((x + (y & 2)) % 5 == 0) and (x > 13)
+                    s.set(x, y, 14 if sc else 15, 2)
+
+    # Crisp black outline
+    s.outline(0, inside=False)
+
+    # Face (nose at left x=4..14)
+    if surprised:
+        # HUGE popping wide white eye + pinpoint pupil + shocked round 'O' mouth!
+        s.rect(8, 11, 9, 9, 0, 2)
+        s.rect(9, 12, 7, 7, 7, 2)
+        s.rect(11, 14, 3, 3, 0, 2)
+        s.set(11, 14, 7, 2)
+        # Raised startled fin-brow
+        s.line(8, 9, 15, 8, 0, 2)
+        # Shocked open 'O' fish mouth at nose tip
+        s.ellipse(6, 22, 3.0, 3.2, 0, 2)
+        s.ellipse(6, 22, 1.5, 1.8, 8, 3)
+    else:
+        # Calm relaxed fish eye & tiny peaceful smile
+        s.rect(9, 13, 6, 6, 0, 2)
+        s.rect(10, 14, 4, 4, 7, 2)
+        s.rect(10, 15, 2, 2, 0, 2)
+        s.line(5, 21, 9, 21, 0, 2)
+        s.set(10, 20, 0, 2)
+    return s
+
+
+def make_s09_chill_fish_sheet() -> ba.PixelBuf:
+    """Pack Chill (Row 0: 4 x 44x44) and 2x Surprised/Calm Fish (Row 1: 2 x 48x36) into one crisp sheet."""
+    sheet = ba.PixelBuf(176, 80, fill=ba.TRANSP, with_light=True)
+    for fi in range(4):
+        fr = draw_s09_chill(fi)
+        ox = fi * 44
+        for y in range(44):
+            for x in range(44):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    for fi, surp in enumerate((False, True)):
+        fr = draw_s09_fish(surp)
+        ox = fi * 48
+        for y in range(36):
+            for x in range(48):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, 44 + y, c, fr.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -2153,6 +2377,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s06_chars = make_s06_chars_sheet()
     s08_valley = make_s08_brick_valley()
     s08_zip = make_s08_zip_valley_sheet()
+    s09_cove = make_s09_cove_bg()
+    s09_chars = make_s09_chill_fish_sheet()
     power_out = make_power_out_ramps()
 
     lit_assets = [
@@ -2170,6 +2396,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s06_chars", s06_chars),
         ("s08_brick_valley", s08_valley),
         ("s08_zip_valley", s08_zip),
+        ("s09_cove_bg", s09_cove),
+        ("s09_chill_fish", s09_chars),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -2207,6 +2435,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         "shot08": {
             "duration": 3.0,
         },
+        "shot09": {
+            "duration": 2.5,
+        },
     }
 
 
@@ -2227,10 +2458,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot06_tdeck.png", ("tdeck", 1.20, "morning", "shot06"), 1),
         ("screenshot_shot07_desk.png",  ("desk",  0.82, "morning", "shot07"), 3),
         ("screenshot_shot07_tdeck.png", ("tdeck", 0.72, "morning", "shot07"), 1),
-        # Shot 08 Desk: lt=1.95 s (21.70 s) — Curled spaghetti bricks, pulsing red gem & Zip's guilty stare!
         ("screenshot_shot08_desk.png",  ("desk",  1.95, "morning", "shot08"), 3),
-        # Shot 08 T-Deck: lt=0.88 s (20.63 s) — Intact brick road, incoming red gem streak & startled Zip!
         ("screenshot_shot08_tdeck.png", ("tdeck", 0.88, "morning", "shot08"), 1),
+        # Shot 09 Desk: lt=1.65 s (24.40 s) — Tide pulled out baring sand + starfish + reversed 2x fish + nodding Chill!
+        ("screenshot_shot09_desk.png",  ("desk",  1.65, "morning", "shot09"), 3),
+        # Shot 09 T-Deck: lt=0.38 s (23.13 s) — Intact high tide, calm nose-first fish & incoming blue gem comet!
+        ("screenshot_shot09_tdeck.png", ("tdeck", 0.38, "morning", "shot09"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -2274,6 +2507,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 07 — T-Deck (lt=0.72s · 5 trails over bay)",    "tdeck", 0.72, "morning", "shot07"),
         ("Shot 08 — Desk (lt=1.95s · Spaghetti bricks + Zip)", "desk",  1.95, "morning", "shot08"),
         ("Shot 08 — T-Deck (lt=0.88s · Red gem + Zip snaps)",  "tdeck", 0.88, "morning", "shot08"),
+        ("Shot 09 — Desk (lt=1.65s · Low tide + 2x fish)",     "desk",  1.65, "morning", "shot09"),
+        ("Shot 09 — T-Deck (lt=0.38s · High tide + blue gem)", "tdeck", 0.38, "morning", "shot09"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]
