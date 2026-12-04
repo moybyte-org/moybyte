@@ -531,6 +531,14 @@
     "osk_desk_name": "2ef05d7b0f0b8b18c6d946451cf38eec21ba496eb44a71c07dfd981792800bf6",
     "osk_desk_wifi": "978c330baea49aee4580157aa1f178f98323227ffc83ddc88fe82536cdb18963"
   },
+  "p4_1024x600_cs2_fs1_pad": {
+    "pad_desk": "11443c8e3988ae5ccf3285189f31cdc86a70dda727688399eb8f6b786b8704fc",
+    "pad_desk_files": "21cd00f427a57c7c96279929ec927d007f3a8e31ea02a15dfd64ddecfaedba74",
+    "pad_desk_music": "0cedbc3028d2f1ec7a9bf5cedf8fd9fbc2d0102b6e13873e0cb1db46ea84e797",
+    "pad_desk_notes": "f4e9aa0dcca1c2646464de6d8c51c15ad8879fcad997a2c6843f7c90c374c498",
+    "pad_desk_paint": "93c0e0b816c2ebcbb8b4682beb7089043b457b575f9707d512035b2e90626e69",
+    "pad_desk_sysmenu": "4c8fa6c6d4eb2c352e95ca18707656c01ca33bf1c98d79600b03b7aa8eb8160c"
+  },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": "cd2203ef14f29ef57d24a580d4a8b5899fd84b77e46a02971d92b419847062e1",
     "popover_battery": "ebfacdd75eb90bfbf76ec6b0cf1a04ed4e0067c6ba16bd9e135ba3ca187d0413",
@@ -1137,6 +1145,19 @@
     "music_nowifi": "c9428074f81db8cea1880bbc146688fcd9946853949a04a831f77c136c893c2b",
     "music_radio": "61ecace33779188da77f9422d7d6e5acde83d520445a5068cba9eaccba16a2f7",
     "music_radio_connecting": "217d059e59de02c7ee8ba5133586d825c90b53577277c8113c0598bd2de5059c"
+  },
+  "tdeck_320x240_fs1_pad": {
+    "pad_editor_code": "522d2d50f006c0181bd5d7f2f308ceabb11d7726c539d590deee030fabd89ad8",
+    "pad_files": "741882960c1ee6b98619f730931372e8beb63ef6f0c04d8df490bf40bb546b4a",
+    "pad_getcarts": "a58ca79ef9e17b957a3091cd3c2aae0590b8092688e490bc9e154fbfe854bd34",
+    "pad_home": "e658e50c45e1031150d3c8b9dfafebd4b8426f8035fa51587cf98b13088a72eb",
+    "pad_music": "015579126842893179ab2aa8a8d2494796db207bb16d131321e8d9146214a4cc",
+    "pad_notes": "b3a498ab99847caee7aa966eb15f3f9b43efc60d010eeeb4a16cc15ae4d05bb9",
+    "pad_paint": "e91cb0a8582d4d8f0ba720bc00889c8a4f699e528230bca6791f6e79e77c1423",
+    "pad_paint_more": "3fcc1889387914a55e2dd7727da142e685cc449e45000a1c70ec2419696c76c6",
+    "pad_play_sheet": "140bd05ceac173a310cb1f8c3cad82a4e4ebbc3c784a862cce0a51bd3e3eb73e",
+    "pad_settings": "d6b49a603f41d9dedfdba5573613afa2a40c40766e03091891888894696836eb",
+    "pad_sysmenu": "87a7ecb466e6e41a8874733fb8b3e9a74ac9b137bdaca901580592d1f94f4aad"
   },
   "tdeck_320x240_fs1_status": {
     "status_bar_focus": "5d19ac1f1e657dc44d7bc4875766ad1ce01e65b94925de9e0c72718c6765221f",

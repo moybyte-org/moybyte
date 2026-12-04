@@ -16,15 +16,23 @@ them:
 | d-pad, or the left stick pushed past half way | move, step a list |
 | bottom face button (Xbox A, PlayStation Cross, Nintendo B) | `a`: choose, a game's A |
 | right face button (Xbox B, Circle, Nintendo A) | `b`: back, a game's B |
-| left face button (Xbox X, Square, Nintendo Y) | `x`: the card menu |
-| top face button (Xbox Y, Triangle, Nintendo X) | `y`: the more menu |
-| L / R shoulders | the tabs (they type Q and E), except in a game or a text field |
+| left face button (Xbox X, Square, Nintendo Y) | `x`: the menu of the card or row it is on (a right click's) |
+| top face button (Xbox Y, Triangle, Nintendo X) | `y`: the more menu (Paint's More, Music's Player) |
+| L / R shoulders | the tabs (they type Q and E; in a text field Ctrl+PgUp and Ctrl+PgDn, which type nothing), except in a game |
 | Back / Select / View / Create | `select` |
 | Start / Menu / Options | `start`: the console's key (the system menu, a game's pause card) |
 | the centre button (Xbox, PS, Home) | `home` |
 
 Triggers, stick clicks, the right stick, touchpads and motion sensors do
 nothing yet. A game reads the pad with `btn()` as it reads any controller.
+
+While a pad is the input in use, every band names its buttons and no
+keyboard's letter. Every shell surface is entered, used and left with the pad
+alone (`tests/test_pad_journeys.py`): B leaves a surface on its first page,
+a desk window too (Close, or Minimise where its back minimises it, as Music's
+does); a canvas that holds the d-pad (Paint's drawing) hands focus on past its
+edge; a field's on-screen keyboard hides on Select, after which B is back
+again.
 
 ## By cable
 
