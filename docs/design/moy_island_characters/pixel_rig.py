@@ -1327,111 +1327,138 @@ def boom_rows(ch) -> List[Tuple[str, List[dict]]]:
     ]
 
 
-# ---- Grim: hood, spikes, hem, bunny ---------------------------------------------
+# ---- Grim: black hat, straight hem, the bunny under the hat --------------------
 
-GRIM_BRIM = (9, 8, 7, 7, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6)
+# The hat in the vector rig's 160-unit space (grim.svg's), its crown's pinch deepened
+# and its tilt about (60, 20) eased from -7 to -4 degrees so both read at 32 px.
+GRIM_HAT_CROWN = ((26, 20), (25, 0), (27, -20), (33, -29), (44, -31), (54, -29), (62, -17),
+                  (70, -29), (80, -31), (91, -29), (96, -20), (97, 0), (96, 20))
+GRIM_HAT_BAND = ((18, 4), (104, 4), (104, 18), (18, 18))
+GRIM_HAT_BRIM = ((-14, 22), (-12, 17), (-4, 14.5), (10, 14), (110, 14), (130, 14.5), (136, 18),
+                 (136, 22), (134, 28), (120, 32.5), (106, 34), (14, 34), (-2, 32.5), (-12, 28))
+# x_hat: (close dy, extra tilt in degrees); smaller sizes take dy halved or quartered.
+GRIM_HAT_STATE = {"on": (0, 0), "sink": (2, 0), "down": (10, -4), "pop": (-4, -8), "lift": (-8, -3)}
+GRIM_HAT_WIDE = (
+    "....kk.kk.......",
+    "...kcckcck......",
+    "...kcccccck.....",
+    "...kbbbbbbk.....",
+    ".kkkkkkkkkkkkkkk",
+    "krrrrrrrrrrrrrrk",
+    ".kkkkkkkkkkkkkk.",
+)
+GRIM_HAT_FAR = (
+    "..kkk.....",
+    ".kbbbk....",
+    "kkkkkkkkkk",
+)
 
 
-def grim_spikes(f: Frame) -> None:
-    fx, ey = _fx_ey(f)
+def _grim_hat_state(f: Frame) -> Tuple[int, int]:
+    dy, tilt = GRIM_HAT_STATE[f.p.get("x_hat", "on")]
+    return sc(dy, f.d), tilt
+
+
+def _grim_hat_masks(f: Frame):
+    """Crown, band and brim of the close hat as body-local pixel sets."""
+    import math
+    dy, extra = _grim_hat_state(f)
+    fx = (f.W - f.S["W"]) // 2
+    a = math.radians(-4 + extra)
+    ca, sa = math.cos(a), math.sin(a)
+
+    def tr(pts, thick=1.0):
+        out = []
+        for (u, v) in pts:
+            v = 24 + (v - 24) * thick
+            ru = 60 + (u - 60) * ca - (v - 20) * sa
+            rv = 20 + (u - 60) * sa + (v - 20) * ca
+            out.append(((ru - 15) * 0.2154 + fx, (rv - 15) * 0.2167 + dy))
+        return out
+    return (poly(tr(GRIM_HAT_CROWN)), poly(tr(GRIM_HAT_BAND)),
+            poly(tr(GRIM_HAT_BRIM, 1.45)))
+
+
+def grim_ears(f: Frame) -> None:
+    """The plush bunny's ears poking up through the hat's crown (x_bunny 1..3)."""
+    lvl = f.p.get("x_bunny", 0)
+    if not isinstance(lvl, int) or not lvl:
+        return
     if f.size == "close":
-        tris = (((2.6, 0.0), (5.0, -6.2), (8.0, 0.0)),
-                ((8.2, 0.0), (10.8, -7.0), (13.6, 0.0)),
-                ((13.8, 0.0), (16.4, -6.0), (19.0, 0.0)))
-        if f.p.get("x_spike_droop"):
-            tris = tuple(((a[0], a[1]), (b[0] - 1.5, b[1] + 1.2), (c[0], c[1])) for a, b, c in tris)
-        for t in tris:
-            f.ring_shape(f.to_cell(poly(t), 0), 5)
+        crown, _, _ = _grim_hat_masks(f)
+        h = (0, 2, 4, 6)[lvl]
+        for (x0, lean) in ((7, -1), (11, 1)):
+            top = min(y for (x, y) in crown if x in (x0, x0 + 1))
+            m, inner = set(), set()
+            for j in range(h + 2):
+                y = top + 1 - j
+                dx = lean if j >= 5 else 0
+                m |= {(x0 + dx, y), (x0 + 1 + dx, y)}
+                if 1 <= j < h:
+                    inner.add((x0 + (1 if lean < 0 else 0) + dx, y))
+            m |= {(x0, top + 2), (x0 + 1, top + 2)}
+            ic = f.to_cell(inner, 0)
+            f.ring_shape(f.to_cell(m, 0), lambda x, y: 15 if (x, y) in ic else 14)
     elif f.size == "wide":
-        f.part(1, -2, ("..k..k..k",), rigid_row=0)
-    else:
-        pass
+        dy, _ = _grim_hat_state(f)
+        h = (0, 1, 2, 3)[lvl]
+        f.part(1, -5 + dy - h, tuple(["kek.kek"] * h), {"e": 14}, rigid_row=0)
+    elif lvl >= 2:
+        dy, _ = _grim_hat_state(f)
+        f.part(1, -3 + dy, ("e.e",), {"e": 14}, rigid_row=0)
 
 
-def grim_hood(f: Frame) -> None:
-    fx, ey = _fx_ey(f)
-    hr = f.head_right()
+def grim_bunny_face(f: Frame) -> None:
+    """The bunny sitting on Grim's head, seen under the lifted brim (x_bunny "reveal")."""
+    if f.p.get("x_bunny") != "reveal":
+        return
+    fx = (f.W - f.S["W"]) // 2
     if f.size == "close":
-        dy = ey - 10
-        brim = set()
-        for x in range(1, hr):
-            by = GRIM_BRIM[min(x, len(GRIM_BRIM) - 1)] + dy - 1
-            brim.add((x, by))
-            nxt = GRIM_BRIM[min(x + 1, len(GRIM_BRIM) - 1)] + dy - 1
-            for y in range(min(by, nxt), max(by, nxt)):
-                brim.add((x, y))
-        for (x, y) in f.to_cell(brim, 5):
-            if f.inside(x, y):
-                f.put(x, y, 0)
-        cape = poly([(hr + 1.0, 7.0), (f.W + 0.9, 7.0), (f.W + 0.9, 12.6), (f.W - 2.5, 9.4), (hr + 1.0, 9.2)])
-        f.fill_shape(f.to_cell(cape, 8), "B", ol=1)
+        m = set()
+        for y in range(-6, 1):
+            ins = (3, 2, 1, 0, 0, 0, 0)[y + 6]
+            for x in range(3 + ins + fx, 17 - ins + fx):
+                m.add((x, y))
+        cm = f.to_cell(m, 0)
+        edge = edge_of(cm, 1)
+        for (x, y) in cm:
+            f.put(x, y, 0 if (x, y) in edge else 14)
+        f.part(7 + fx, -2, ("k....k", "..ee.."), {"e": 2}, rigid_row=0)
     elif f.size == "wide":
-        f.part(0, 3 + (ey - 5), ("k" * (hr + 1),), rigid_row=3)
-        f.part(1, -1, ("kgkkgkkgk",), {"g": 5}, rigid_row=0)
+        f.part(1 + fx, -3, (".kkkkkk.", "keekeekk", "keeeeeek"), {"e": 14}, rigid_row=0)
     else:
-        f.part(0, -1, ("gkgkgk",), {"g": 5}, rigid_row=0)
+        f.part(0, -1, (".eeee.",), {"e": 14}, rigid_row=0)
+
+
+def grim_hat(f: Frame) -> None:
+    dy, _ = _grim_hat_state(f)
+    if f.size == "close":
+        crown, band, brim = _grim_hat_masks(f)
+        cc = f.to_cell(crown, 0)
+        edge = edge_of(cc, 2)
+        bc = f.to_cell(band, 0)
+        for (x, y) in cc:
+            f.put(x, y, 0 if (x, y) in edge else (51 if (x, y) in bc else 55))
+        f.fill_shape(f.to_cell(brim, 0), 54, ol=2)
+    elif f.size == "wide":
+        fx = (f.W - f.S["W"]) // 2
+        f.part(-3 + fx, -5 + dy, GRIM_HAT_WIDE, {"c": 55, "b": 51, "r": 54}, rigid_row=0)
+    else:
+        f.part(-2, -2 + dy, GRIM_HAT_FAR, {"b": 51}, rigid_row=0)
 
 
 def grim_hem(f: Frame) -> None:
+    """The straight hem band across the bottom of the body."""
     W, H = f.W, f.H
     if f.size == "close":
-        dy = H - 26
-        sx = W / 28.0
-        top = [(27.6, 21.2), (20.8, 22.6), (14.0, 23.0), (7.2, 22.6), (0.4, 20.8)]
-        zig = [(0.4, 20.8), (2.4, 25.6), (6.4, 24.4), (10.4, 26.2), (14.8, 24.4),
-               (19.2, 26.2), (23.6, 24.4), (27.6, 25.6)]
-        pts = [((x - 14) * sx + 14 - 0.8 if x < 14 else (x - 14) * sx + 14 + 0.8, y + dy)
-               for (x, y) in zig + top]
-        cm = f.to_cell(poly(pts), H - 3)
-        f.fill_shape(cm, 54, ol=1)
-    elif f.size == "wide":
-        n = W
-        f.part(0, H - 2, ("k" + "h" * (n - 2) + "k",), {"h": 54}, rigid_row=H - 2)
-        teeth = "".join("k" if i % 3 == 0 else "h" for i in range(n - 2))
-        f.part(1, H - 1, (teeth,), {"h": 54}, rigid_row=H - 1)
-
-
-def grim_bunny(f: Frame) -> None:
-    """The plush bunny's ear peeking from behind Grim's back (x_bunny 1..3)."""
-    lvl = f.p.get("x_bunny", 0)
-    if not lvl:
-        return
-    hr = f.head_right()
-    if f.size == "close":
-        h = (0, 4, 7, 9)[lvl]
-        x0 = hr + 4
-        m = set((x, y) for y in range(8 - h, 9) for x in (x0, x0 + 1))
-        inner = f.to_cell({(x0 + 1, y) for y in range(8 - h + 1, 9)}, 6)
-        f.ring_shape(f.to_cell(m, 6), lambda x, y: 15 if (x, y) in inner else 14)
-    elif f.size == "wide":
-        h = (0, 2, 3, 4)[lvl]
-        f.part(hr + 2, 4 - h, tuple(["kek"] * h), {"e": 14}, rigid_row=3)
-
-
-def grim_bunny_prop(f: Frame, frame: int) -> None:
-    """The bunny alone: 0 ear tip, 1 ear, 2 head and ear, 3 ducking."""
-    ax, gy = f.ax, f.ground
-    if f.size == "close":
-        h = (3, 6, 9, 4)[frame]
-        head = frame == 2
         m = set()
-        for y in range(gy - h, gy):
-            for x in range(ax - 1, ax + 2):
+        for y in range(H - 7, H):
+            ins = {H - 1: 3, H - 2: 1}.get(y, 0)
+            for x in range(-1 + ins, W + 1 - ins):
                 m.add((x, y))
-        if head:
-            m |= disk(ax + 2.5, gy - 1.5, 3.2)
-        edge = edge_of(m, 1)
-        for (x, y) in m:
-            f.put(x, y, 0 if (x, y) in edge else 14)
-        f.put(ax, gy - h + 2, 15)
-        if head:
-            f.put(ax + 2, gy - 2, 0)
-            f.put(ax + 4, gy - 2, 0)
+        f.fill_shape(f.to_cell(m, H - 4), 54, ol=2)
     elif f.size == "wide":
-        h = (2, 3, 4, 2)[frame]
-        f.stamp(ax - 1, gy - h, tuple(["kek"] * h), {"e": 14})
-    else:
-        f.put(ax, gy - 1, 14)
+        f.part(0, H - 3, ("k" * W, "k" + "h" * (W - 2) + "k"), {"h": 54}, rigid_row=H - 3)
 
 
 def grim_rows(ch) -> List[Tuple[str, List[dict]]]:
@@ -1450,9 +1477,17 @@ def grim_rows(ch) -> List[Tuple[str, List[dict]]]:
                        P(facing=-1, view="back", feet="pass_l", lift=1, planted=True, hold=2),
                        P(facing=-1, view="back", feet="walk_b", hold=2)]),
         ("bunny_peek", [P(x_bunny=1, hold=3), P(x_bunny=2, hold=3), P(x_bunny=3, hold=4),
-                        P(x_bunny=1, eyes="wide", look=(1, 0), hold=2)]),
-        ("deep_sigh", [P(eyes="blink", mouth="frown", sq=1, hold=4), P(eyes="blink", mouth="frown", sq=-2, x_spike_droop=1, hold=8)]),
-        ("bunny", [pose(x_only="bunny", x_frame=i, hold=3) for i in range(4)]),
+                        P(x_bunny=1, eyes="wide", look=(0, -1), hold=2)]),
+        ("deep_sigh", [P(eyes="blink", mouth="frown", sq=1, hold=4),
+                       P(eyes="blink", mouth="frown", sq=-2, x_hat="sink", hold=8)]),
+        ("sulk", [P(x_hat="sink", mouth="frown", sq=-1, hold=2),
+                  P(x_hat="down", mouth="frown", sq=-2, hold=8)]),
+        ("hat_pop", [P(eyes="wide", brows="raised", mouth="o", sq=-2, hold=1),
+                     P(x_hat="pop", eyes="wide", brows="raised", mouth="O", sq=1, hold=4),
+                     P(eyes="wide", mouth="flat", hold=3)]),
+        ("bunny", [P(x_hat="pop", x_bunny=1, eyes="wide", look=(0, -1), sq=-2, hold=2),
+                   P(x_hat="lift", x_bunny="reveal", eyes="wide", look=(0, -1), mouth="o", sq=-2, hold=4),
+                   P(x_hat="lift", x_bunny="reveal", eyes="squint", mouth="tremble", blush=True, sq=-2, hold=8)]),
     ]
 
 
@@ -1647,8 +1682,7 @@ CHARS: Dict[str, dict] = {
         mouths={"close": {"flat": ("kkkkkk",)}, "wide": {"flat": ("kkkk",)},
                 "far": {"flat": ("kkk",)}},
         mouth_keys={"k": 7, "w": 0},
-        parts=dict(back=(grim_bunny, grim_spikes), body=(grim_hem,), outfit=(grim_hood,)),
-        props=dict(bunny=grim_bunny_prop),
+        parts=dict(body=(grim_hem,), outfit=(grim_ears, grim_bunny_face, grim_hat)),
         signature=grim_rows,
     ),
     "cog": dict(

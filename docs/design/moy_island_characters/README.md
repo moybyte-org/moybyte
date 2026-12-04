@@ -9,6 +9,11 @@ line-up as the smallest Moy), and none has arms (owner, 2026-12-04): a Moy acts
 with hops, leans and body bumps, and its prop rides on its back
 (`part-back-prop`).
 
+Grim is a black-hat hacker in a tilted wide-brim black hat, with the plush
+bunny hidden inside it (owner, 2026-12-04): the spiky hood and ragged hem it
+replaced lost their detail below 3 px, while the brim still reads at 8 px as a
+flat line wider than the body under a crown bump.
+
 ## Files
 
 | File | Contents |
@@ -21,7 +26,7 @@ with hops, leans and body bumps, and its prop rides on its back
 | `chill.svg`, `chill.png`, `chill_sprites_1x.png` | Chill (blue, Chord Cove): oversized shades, double-shades/groove/soaked poses, and 1x strip |
 | `doodle.svg`, `doodle.png`, `doodle_sprites_1x.png` | Doodle (yellow, Paint Peak): beret, paintbrush, paint-splatter/camera-splat/grey poses, and 1x strip |
 | `boom.svg`, `boom.png`, `boom_sprites_1x.png` | Boom (green, Foley Theatre): giant headphones, shout/whisper/holding-silence poses, and 1x strip |
-| `grim.svg`, `grim.png`, `grim_sprites_1x.png` | Grim (black, Maze Meadow): spiky hood, tattered hem, plush-bunny poses, and 1x strip |
+| `grim.svg`, `grim.png`, `grim_sprites_1x.png` | Grim (black, Maze Meadow): a black-hat hacker in a tilted wide-brim black hat and a straight hem, the hat acting (brim-down sulk, hat pop), the bunny-under-the-hat poses, and 1x strip |
 | `cog.svg`, `cog.png`, `cog_sprites_1x.png` | Cog (orange, Sky Lab): round goggles, wrench, blueprint/wrench/overthinking poses, and 1x strip |
 | `pixel_rig.py`, `pixel/` | The pixel character library: one parametric rig that draws all seven Moys at three sizes (below) |
 
@@ -37,7 +42,7 @@ All vector fills and pixel sprites use exact indices from `MOY64_RGB` in
 | **Chill** | `12` (`#29adff`) | `1` (`#1d2b53`) | `21` (`#a1d1e6`) | `0` (`#000000`), `27` (`#a1e6e6`) |
 | **Doodle** | `10` (`#ffec27`) | `9` (`#ffa300`) | `7` (`#fff1e8`) | `14` (`#ff77a8`), `2` (`#7e2553`), `12` (`#29adff`), `8` (`#ff004d`), `11` (`#00e436`), `4` (`#ab5236`) |
 | **Boom** | `11` (`#00e436`) | `3` (`#008751`) | `19` (`#aee6a1`) | `9` (`#ffa300`), `10` (`#ffec27`), `5` (`#5f574f`) |
-| **Grim** | `55` (`#292929`) | `54` (`#393d47`) | `51` (`#585d6b`) | `5` (`#5f574f`), `10` (`#ffec27`), `14` (`#ff77a8`) |
+| **Grim** | `55` (`#292929`) | `54` (`#393d47`) | `51` (`#585d6b`) | `10` (`#ffec27`); hat: crown `55`, brim `54`, band `51`; bunny `14` (`#ff77a8`), `15` (`#ffccaa`), `7` (`#fff1e8`), `2` (`#7e2553`) |
 | **Cog** | `9` (`#ffa300`) | `4` (`#ab5236`) | `15` (`#ffccaa`) | `6` (`#c2c3c7`), `5` (`#5f574f`), `27` (`#a1e6e6`), `12` (`#29adff`) |
 
 ## Cutout SVG part names
@@ -46,13 +51,13 @@ Each character rig (`<g id="char-<name>">`, `<g class="moy-rig">`) is built in
 a shared `160x160` coordinate space (10x the 16x16 pixel grid) from independent
 `<g>` layers ordered back to front for cutout animation:
 
-- `part-back-prop` — rear prop (`zip` sneaker smoke, `doodle` paintbrush, `grim` peeking bunny, `cog` wrench)
-- `part-feet` — `part-foot-left` and `part-foot-right` (standard feet, Zip's sneakers, Chill's tapping foot, Grim's cloaked feet)
+- `part-back-prop` — rear prop (`zip` sneaker smoke, `doodle` paintbrush, `grim` plush bunny under the hat, `cog` wrench)
+- `part-feet` — `part-foot-left` and `part-foot-right` (standard feet, Zip's sneakers, Chill's tapping foot)
 - `part-body` — canonical notched body, bottom band, top-left shine, and Doodle's splatters
 - `part-eyes` — `part-eye-left` (`part-pupil-left`) and `part-eye-right` (`part-pupil-right`)
 - `part-mouth` — swappable mouth shapes
-- `part-outfit` — `part-sweatband`, `part-sunglasses` (`part-sunglasses-mini`), `part-beret`, `part-headphones`, `part-hood`, or `part-goggles`
-- `part-front-prop` — foreground story props (Moy's cloth/button, Chill's notes/splash, Doodle's camera splat, Boom's sound waves, Grim's hugged bunny, Cog's blueprint/gears)
+- `part-outfit` — `part-sweatband`, `part-sunglasses` (`part-sunglasses-mini`), `part-beret`, `part-headphones`, Grim's `part-hem` and `part-hat` (`part-hat-crown`, `part-hat-band`, `part-hat-brim`), or `part-goggles`
+- `part-front-prop` — foreground story props (Moy's cloth/button, Chill's notes/splash, Doodle's camera splat, Boom's sound waves, Cog's blueprint/gears)
 
 ## Pixel character library
 
@@ -102,11 +107,11 @@ The rig's parameters, applied the same to every character:
   `flutter`; `trail` on its own when running or leaning hard); Chill's
   `x_glint` and `x_tap` (the tapped foot); Doodle's `x_brush` (`back`, `dab`,
   `whip`) and `x_grey` (the drained palette); Boom's `x_flap` (headphones
-  lifted off the head); Grim's `x_bunny` (the ear peeking behind its back) and
-  `x_spike_droop`; Cog's `x_goggles` (`up`, `down`) and `x_wrench` (`back`,
+  lifted off the head); Grim's `x_hat` (`on`, `sink`, `down`: the brim over
+  the eyes, `pop`: off the head, `lift`) and `x_bunny` (1..3: the ears up
+  through the crown; `reveal`: the bunny on the head under the lifted hat); Cog's `x_goggles` (`up`, `down`) and `x_wrench` (`back`,
   `tilt`, `reach`, `none`); Moy's `x_cloth` and `x_cloth_dy`. A row whose
-  frames set `x_only` draws a detached prop alone: Zip's `puff`, Grim's
-  `bunny`, Cog's `wrench`.
+  frames set `x_only` draws a detached prop alone: Zip's `puff`, Cog's `wrench`.
 
 Every character has the common rows `idle`, `blink`, `hop` (5: anticipation
 squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
@@ -120,13 +125,12 @@ squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
 | Chill | `lounge`, `foot_tap`, `cool_nod`, `glint`, `moved` |
 | Doodle | `paint_dab`, `gasp`, `glare`, `spin`, `grey_idle`, `grey_gasp`, `grey_glare`, `grey_spin`, `starry` |
 | Boom | `inhale`, `bellow`, `look_up_hush`, `whisper` |
-| Grim | `stare`, `glare`, `smirk`, `turn_away`, `bunny_peek`, `deep_sigh`, `bunny` |
+| Grim | `stare`, `glare`, `smirk`, `turn_away`, `bunny_peek` (ears up through the hat), `deep_sigh`, `sulk` (brim over the eyes), `hat_pop`, `bunny` (the hat lifts off the bunny on its head) |
 | Cog | `march`, `freeze`, `tap_up` (three hop-tilts bringing the wrench up), `shrug`, `go_on`, `stays_slump`, `goggles_down`, `thinking`, `wrench` |
 
 No Moy has arms: a pose acts with the body, and a prop rides on the back and
-moves only with it. Two vector signature poses draw an arm (Moy's "One-Hand
-Stop", Grim's "Caught Hugging Bunny"); the pixel library has no counterpart for
-either.
+moves only with it. One vector signature pose draws an arm (Moy's "One-Hand
+Stop"); the pixel library has no counterpart for it.
 
 Regenerate from this folder with `python3 pixel_rig.py` (stdlib and Pillow,
 deterministic). `tests/test_moy_island_pixel_rig.py` rebuilds it in memory and
