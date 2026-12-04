@@ -298,7 +298,7 @@ ui.action("dup_key", "Duplicate", _verb("COPY"), takes="row", row="cur", keys=("
 ui.action("undel_key", "Undo", undel_key, keys=("ctrl+z",),
           when="files_shown && untrash && asking=none", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
-          when="files_shown && asking=none && !menu", off="hide", hint="")
+          when="files_shown && asking=none && !menu", off="hide")
 ui.action("close_menu", "Close", close_menu)
 ui.action("cancel", "Cancel", cancel)
 ui.action("rename_it", "Rename", rename_it)

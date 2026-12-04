@@ -22,7 +22,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   toolkit's step, the surface's own page step, then leaving the surface.
 - TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
   a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
-  else the Editor's, wherever no text is typed.
+  else the Editor's, wherever no text is typed; Ctrl+PgUp/PgDn, which type
+  none, where text is typed too (a gamepad's L and R press them there).
 - CONTEXT (`context`): a secondary press (a mouse's right button) or a
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
   it for the menu of what is there (`Layer.context`); on a text editor
@@ -297,8 +298,10 @@ class InputPolicy:
 
     def takes_b(self, s):
         """Whether B on surface `s` is the host's back: a surface whose B
-        is its back (`B_BACK`), or one with a page open."""
-        return s.B_BACK or self.has_page(s)
+        is its back (`B_BACK`), one with a page open, or an app offering its
+        declared back (Notes' open note, which a gamepad's B closes as Esc
+        does: `back_offered`)."""
+        return s.B_BACK or self.has_page(s) or bool(s.back_offered())
 
     def takes_stop(self, s):
         """Whether Esc (`stop`) is the host's back over surface `s`: a
@@ -415,26 +418,28 @@ class InputPolicy:
 
     # -- tabs --------------------------------------------------------------------
 
-    def tab_step(self, d):
+    def tab_step(self, d, chord=False):
         """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's, a
         gamepad's L and R shoulders, which type them (the browser page's
-        pad, #254) -- or Ctrl+Tab and Ctrl+PgUp/PgDn: the tab before or after
-        on the surface holding the keys, where it types no text and no menu
-        is over it. Its own tabs (`Layer.step_tab`: Editor Junior's rail),
+        pad, #254) -- or a `chord`, Ctrl+Tab or Ctrl+PgUp/PgDn (a gamepad's
+        shoulders where a text field has the keys): the tab before or after
+        on the surface holding the keys, where no menu is over it and, for
+        Q and E, it types no text (a chord types none). Its own tabs (`Layer.step_tab`: Editor Junior's rail),
         else, on the Editor, the Editor's (`EditorApp.step_tab`), but where
-        Q and E are the tab's own keys (`OWN_QE`). True where a tab
+        Q and E are the tab's own keys (`OWN_QE`) and the keys are not a
+        gamepad's, whose shoulders are the tab keys everywhere. True where a tab
         stepped; False and the key keeps its meaning (the home's and an
         app page's tabs read Q and E themselves)."""
         ws = self.ws
         if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
-                or ws.wm.popover_takes_keys() or ws.input.text_mode:
+                or ws.wm.popover_takes_keys() or (ws.input.text_mode and not chord):
             return False
         s = self.holder()
         if s is None:
             return False
         if s.step_tab(d):
             pass
-        elif ws.wm.input_kind() == "menu" and not s.OWN_QE:
+        elif ws.wm.input_kind() == "menu" and (not s.OWN_QE or _ui_draw.input_kind() == "pad"):
             ws.editor_app.step_tab(d)
         else:
             return False

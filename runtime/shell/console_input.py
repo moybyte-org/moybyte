@@ -155,10 +155,10 @@ class InputRouter:
         # (`nav`), Shift extending the selection; the step is theirs alone.
         if pressed and self._caret_step(i):
             return
-        if self._press_ev and self._caret_jump(self._press_ev):
-            return
         d = self._tab_key(i)
-        if d and policy.tab_step(d):
+        if d and policy.tab_step(d, chord=not i.typed):
+            return
+        if self._press_ev and self._caret_jump(self._press_ev):
             return
         if (pressed or i.last_key or getattr(i, "wheel_y", 0) or getattr(i, "wheel_x", 0)
                 or getattr(i, "pointer_buttons", 0)):
@@ -876,7 +876,8 @@ class InputRouter:
     def _tab_key(self, i):
         """The tab step a key asks this frame (`InputPolicy.tab_step`): Q -1
         and E 1, typed alone (a gamepad's L and R type them); Ctrl+Tab 1 and
-        Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1. Else 0."""
+        Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1 (a gamepad's L and R
+        press them where a text field has the keys). Else 0."""
         k = i.typed
         if k in (0x71, 0x51, 0x65, 0x45) and not getattr(i, "mods", 0) & (_CTRL | _ALT):
             return -1 if k in (0x71, 0x51) else 1

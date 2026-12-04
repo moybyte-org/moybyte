@@ -996,22 +996,37 @@ static void hint_tabs(uit_t *e, uit_buf_t *b, int k)
     }
 }
 
-// Whether action a goes in the band by its keys: an arrow role or a letter, and available.
+// Whether focus is on a row of a list: what the menu role's menu is of.
+static int on_row(uit_t *e)
+{
+    return e->has_focused && e->focused.gen == e->gen && e->focused.row >= 0;
+}
+
+// Whether action a goes in the band by its keys, and is available: an arrow role or a
+// letter; under a pad, which types no letter, an arrow role or the more role its Y
+// presses, and the menu role its X does where focus is on a row.
 static int band_key(uit_t *e, int a)
 {
-    return (e->acts[a].letter || (e->acts[a].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H))) &&
-           uit_act_can(e, a, -1, -1);
+    int f = e->acts[a].flags;
+    int keyed = e->input == UIT_IN_PAD ? (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H | UIT_A_ROLE_MORE)) ||
+                                             ((f & UIT_A_ROLE_MENU) && on_row(e))
+                                       : e->acts[a].letter || (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H));
+    return keyed && uit_act_can(e, a, -1, -1);
 }
 
 // Action a's keys in the band, and the next action's with it where that one says the same:
 // two on the up and down arrows are the scroll keys, two on left and right the change keys,
-// two letters both letters. Answers the last action it took.
+// two letters both letters. Under a pad a role's action is its key (`options`, `more`).
+// Answers the last action it took.
 static int hint_keys(uit_t *e, uit_buf_t *b, int a)
 {
     int ax = e->acts[a].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H);
+    int pad = e->input == UIT_IN_PAD;
     uint32_t n, at = uit_tmpl_render(e, e->acts[a].hint, -1, -1, &n);
+    if (pad && !ax && n == 0)
+        return a;                   // a role's action the band does not name (hint="")
     int two = 0;
-    if (a + 1 < e->nacts && band_key(e, a + 1) &&
+    if (a + 1 < e->nacts && (ax || !pad) && band_key(e, a + 1) &&
         (e->acts[a + 1].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H)) == ax) {
         uint32_t n2, at2 = uit_tmpl_render(e, e->acts[a + 1].hint, -1, -1, &n2);
         two = n2 == n && !memcmp(e->scratch.p + at, e->scratch.p + at2, n);
@@ -1021,6 +1036,9 @@ static int hint_keys(uit_t *e, uit_buf_t *b, int a)
         hint_add(b, two ? "scroll" : "up down", two ? 6 : 7);
     } else if (ax) {
         hint_add(b, two ? "change" : "left right", two ? 6 : 10);
+    } else if (pad) {
+        int menu = e->acts[a].flags & UIT_A_ROLE_MENU;
+        hint_add(b, menu ? "options" : "more", menu ? 7 : 4);
     } else {
         int l = e->acts[a].letter, l2 = two ? e->acts[a + 1].letter : 0;
         keys[0] = (char)(l >= 'a' && l <= 'z' ? l - 32 : l);
@@ -1044,9 +1062,31 @@ static int shown_fields(uit_t *e, int k)
     return n;
 }
 
+static void band_items(uit_t *e, uit_buf_t *b, int pages);
+
 // The band's items, NUL-separated into b (its length b->n, the last NUL
-// included).
+// included). Under a pad each word ends at a tab: a label's key after one
+// ("Fill\tF") is a keyboard's, which a pad has not.
 static void hints(uit_t *e, uit_buf_t *b, int pages)
+{
+    band_items(e, b, pages);
+    if (e->input != UIT_IN_PAD)
+        return;
+    uint32_t o = 0;
+    int cut = 0;
+    for (uint32_t i = 0; i < b->n; i++) {
+        char ch = b->p[i];
+        if (ch == 0)
+            cut = 0;
+        else if (ch == '\t')
+            cut = 1;
+        if (!cut)
+            b->p[o++] = ch;
+    }
+    b->n = o;
+}
+
+static void band_items(uit_t *e, uit_buf_t *b, int pages)
 {
     b->n = 0;
     int d = uit_dialog(e);
@@ -3120,6 +3160,13 @@ static void item_label(uit_t *e, int g, int model, int row, int keys, uit_buf_t 
     uint32_t mark = e->scratch.n, ln, la = text(e, g, 0, model, row, &ln);
     uit_buf_printf(b, "%.*s", (int)ln, e->scratch.p + la);
     e->scratch.n = mark;
+    if (e->input == UIT_IN_PAD) {
+        // a pad's menu: its words alone, a key after a tab being a keyboard's
+        char *tab = memchr(b->p + b->n - ln, '\t', ln);
+        if (tab != NULL)
+            b->n = (uint32_t)(tab - b->p);
+        return;
+    }
     const char *hot = uit_str(e, A->letters);
     if (hot[0] && keys)
         uit_buf_printf(b, "\t%c", hot[0] >= 'a' && hot[0] <= 'z' ? hot[0] - 32 : hot[0]);

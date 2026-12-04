@@ -310,7 +310,7 @@ ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), 
 ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\b\x7f",
           when="listed && asking=none && !menu", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
-          when="listed && asking=none && !menu", off="hide", hint="")
+          when="listed && asking=none && !menu && cur!=+new", off="hide")
 ui.action("close_menu", "Close", close_menu)
 ui.action("make", "Make", make)
 ui.action("rename_it", "Rename", make)

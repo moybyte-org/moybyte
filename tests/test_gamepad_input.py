@@ -328,7 +328,7 @@ def test_two_pads_are_two_sources_and_an_unplugged_one_lets_go(con):
     assert N.pads() == 3
 
 
-def test_the_shoulders_type_the_tab_keys_but_not_in_a_game_or_a_field(con):
+def test_the_shoulders_type_the_tab_keys_and_in_a_field_press_ctrl_pgup_and_pgdn(con):
     table = con
     _plug_pad(5, _fix("dualshock4_usb.bin"))
     N.sim_hid_in(5, 0, ds4(buttons=1 << 4))                     # L1
@@ -342,14 +342,22 @@ def test_the_shoulders_type_the_tab_keys_but_not_in_a_game_or_a_field(con):
     N.sim_hid_in(5, 0, ds4())
     _frame(table)
     _frame(table)
-    for quiet in ("cart_keys", "text_mode"):
-        setattr(table, quiet, True)
-        N.sim_hid_in(5, 0, ds4(buttons=1 << 4))
+    table.cart_keys = True                                      # a game's: nothing
+    N.sim_hid_in(5, 0, ds4(buttons=1 << 4))
+    _frame(table)
+    assert table.last_key == 0
+    N.sim_hid_in(5, 0, ds4())
+    _frame(table)
+    table.cart_keys = False
+    table.text_mode = True                                      # a field's: no letter typed
+    for bit, code in ((4, mi.KEY_PGUP), (5, mi.KEY_PGDN)):
+        N.sim_hid_in(5, 0, ds4(buttons=1 << bit))
         _frame(table)
-        assert table.last_key == 0, quiet
+        assert table.typed == 0
+        assert table.key_event == code | mi.CTRL << mi.MODS_AT
         N.sim_hid_in(5, 0, ds4())
         _frame(table)
-        setattr(table, quiet, False)
+    table.text_mode = False
 
 
 def test_a_pad_beside_a_keyboard_on_one_receiver_drives_both(con):

@@ -21,7 +21,7 @@ WM's.
 from widgets import rect_in as _in
 from moy_input import PB_MIDDLE as _PB_MIDDLE
 from ticks import _ticks_ms, _ticks_diff
-from ui_draw import DOUBLE_MS as _DOUBLE_MS
+from ui_draw import DOUBLE_MS as _DOUBLE_MS, input_kind as _input_kind
 
 _DRAG_MIN = 4                         # px of travel before a press becomes a drag
 
@@ -58,8 +58,10 @@ class WindowRoute:
             keys = getattr(host, "dock_keys", None)
             if keys is not None and keys(i):
                 return True           # the host Editor's chords reach past its game
-        if (i.pressed("b") or i.pressed("stop")) and self._win_back(win):
+        if (i.pressed("b") or i.pressed("stop")) and self._win_back(win, offered=i.pressed("b")):
             return True               # the window's back chevron (`_win_back`)
+        if i.pressed("b") and self._pad_leaves(win):
+            return True               # a pad's B on its first page: the window left
         if getattr(content, "KEYS_IDLE", False) and self._keys_idle(i, content):
             return True               # a second frame of no input: nothing to hand it
         if win.ctx is not None:
@@ -140,6 +142,27 @@ class WindowRoute:
         if hit:
             win._owed = True
             win._stamp_streak = 0
+
+    def _pad_leaves(self, win):
+        """A gamepad's B on window `win`'s first page, where B is the
+        host's back (`Layer.B_BACK`, and an app cart's in the player's
+        window; a game's B is its own): what its
+        strip's button does, Minimise where a back minimises it
+        (`BACK_MINIMISES`), else Close, as B leaves the surface on a
+        handheld, since a pad has no pointer for the strip. True where it
+        was."""
+        if _input_kind() != "pad" or self._is_game(win):
+            return False
+        s = self.ws.surface_of(win.kind)
+        if s is None or not (s.B_BACK or win.kind == "desktop"):
+            return False                # (the player's window here runs an app: B is its back)
+        names = [n for n, _r, _side in self._frame_buttons(win)]
+        name = "min" if getattr(s, "BACK_MINIMISES", False) else "close"
+        if name not in names:
+            return False
+        self._strip_do(win, name, True)
+        self.ws.mark_dirty()
+        return True
 
     def _keys_idle(self, i, content):
         """Whether the frame's keys hold nothing -- no button held or

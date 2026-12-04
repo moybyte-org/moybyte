@@ -358,7 +358,7 @@ ui.action("show", "Show", _verb("show"), icon="maximize")
 ui.action("colours", "Colours", _verb("colours"), keys=("c",), hint="Colours", when="draw",
           off="hide")
 ui.action("brush", "Brush", _verb("brush"), icon="brush")
-ui.action("more", "More\tM", _verb("more"), icon="more", keys=("m",), hint="More")
+ui.action("more", "More\tM", _verb("more"), icon="more", keys=("m", "role:more"), hint="More")
 ui.action("zoom", "Zoom", _verb("zoom"), keys=("z",), hint="Zoom")
 ui.action("close_pop", "Close", close_pop)
 ui.hook("use_moved", use_moved)
@@ -1102,7 +1102,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
                 return True
             if wy and self._wheel_zoom(-1 if wy < 0 else 1):
                 return True
-        return self._canvas_keys(inp)
+        return self.engine.keys(inp)        # the drawing's while it has focus (`view_keys`)
 
     def _fingers(self, f):
         """Two fingers over the drawing (runtime/shell/two_fingers.py): it
@@ -1164,7 +1164,9 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
     def _canvas_keys(self, inp):
         """The keys on the drawing (the view canvas's keys=): a tool, a verb,
         the arrows moving the cursor, `a` drawing at it, Space held moving the
-        drawing."""
+        drawing. A fresh press of an arrow that would take the cursor past the
+        drawing's edge is not the canvas's: focus moves off it that way (the
+        tools, the colours, the bar), as a pad reaches them."""
         k = getattr(inp, "typed", 0)
         typed = k != 0
         self._space = k == SPACE
@@ -1179,6 +1181,13 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         else:
             self._held = 0
         step = dx or dy
+        fresh = inp.pressed("left") or inp.pressed("right") or inp.pressed("up") or inp.pressed("down")
+        if (step and fresh and self.viewer is None and not self._space
+                and self.tool != MOVE and not self._drawing_key and not inp.held("a")):
+            d = self.doc
+            if not (0 <= self.cur[0] + dx < d.W and 0 <= self.cur[1] + dy < d.H):
+                self._held = 0
+                return False
         moved = step and (self._held == 1 or self._held > 8)
         if self.viewer is not None:
             if moved and self.viewer.zoom != FIT:
@@ -1542,8 +1551,8 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
                 if c != self._drip_seen:
                     self._drip_seen = c       # the band says the colour under the cursor
                     self.fill_owed = True
-        if self.fill_owed or self.engine.owes:
-            self._damage.gen += 1         # the page moves: no stroke frame
+        if self.fill_owed or self.engine.owes or self.engine.q:
+            self._damage.gen += 1         # the page moves (or runs a key's action): no stroke frame
         if (self.page is None and self.viewer is None and d is not None
                 and self._stroke_frame(cv, th)):
             self._changed = True

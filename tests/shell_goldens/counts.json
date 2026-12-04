@@ -531,6 +531,14 @@
     "osk_desk_name": [34, 14],
     "osk_desk_wifi": [19, 18]
   },
+  "p4_1024x600_cs2_fs1_pad": {
+    "pad_desk": [0, 0],
+    "pad_desk_files": [16, 26],
+    "pad_desk_music": [17, 9],
+    "pad_desk_notes": [0, 0],
+    "pad_desk_paint": [2, 0],
+    "pad_desk_sysmenu": [3, 12]
+  },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": [0, 0],
     "popover_battery": [50, 32],
@@ -1137,6 +1145,19 @@
     "music_nowifi": [9, 14],
     "music_radio": [31, 33],
     "music_radio_connecting": [30, 33]
+  },
+  "tdeck_320x240_fs1_pad": {
+    "pad_editor_code": [8, 15],
+    "pad_files": [5, 4],
+    "pad_getcarts": [6, 8],
+    "pad_home": [0, 0],
+    "pad_music": [12, 9],
+    "pad_notes": [5, 10],
+    "pad_paint": [2, 0],
+    "pad_paint_more": [31, 24],
+    "pad_play_sheet": [9, 11],
+    "pad_settings": [10, 4],
+    "pad_sysmenu": [3, 12]
   },
   "tdeck_320x240_fs1_status": {
     "status_bar_focus": [0, 0],

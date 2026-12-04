@@ -240,6 +240,13 @@ enum {
 #define MOY_INPUT_MODS(ev) ((uint8_t)(((uint32_t)(ev) >> MOY_INPUT_MODS_AT) & 0xFFu))
 // The byte event `ev` types, 0 for none.
 int32_t moy_input_typed(int32_t ev);
+// The key a pad's tab button presses (`d` -1 its L, 1 its R; a Gamepad3's
+// Select with left or right): the tab keys Q and E; while a text field has
+// the keys, where those would type, Ctrl+PgUp and Ctrl+PgDn, which type
+// nothing and step tabs there too (InputPolicy.tab_step).
+#define MOY_INPUT_TAB_KEY(d, text)                                                              \
+    ((text) ? MOY_INPUT_EVENT((d) < 0 ? MOY_INPUT_KEY_PGUP : MOY_INPUT_KEY_PGDN, MOY_INPUT_MOD_CTRL) \
+            : (int32_t)((d) < 0 ? 'q' : 'e'))
 
 extern const char *const MOY_INPUT_NAMES[MOY_INPUT_BUTTONS];
 

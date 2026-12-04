@@ -533,6 +533,15 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
+    # A gamepad the input in use (#60): the surfaces a first-time user
+    # meets, their bands in the pad's keys, on the T-Deck's canvas and the
+    # P4's desk
+    "tdeck_320x240_fs1_pad": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="pad"),
+    "p4_1024x600_cs2_fs1_pad": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="pad"),
     "p4_1024x600_render2_moy_day": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
         diagonal_in=7.0, theme="moy", render=2),
@@ -738,6 +747,8 @@ def _surface_plan(ws, cfg):
         return _status_plan(ws, cfg)
     if cfg.get("plan") == "osk":
         return _osk_plan(ws, cfg)
+    if cfg.get("plan") == "pad":
+        return _pad_plan(ws, cfg)
     if cfg.get("plan") == "junior":
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
@@ -1535,6 +1546,89 @@ def _osk_plan(ws, cfg):
         return [("osk_desk_name", name), ("osk_desk_wifi", wifi), ("osk_desk_code", code)]
     return [("osk_name", name), ("osk_numbers", numbers), ("osk_wifi", wifi),
             ("osk_wifi_shown", shown), ("osk_notes_new", notes)]
+
+
+# A gamepad joined beside touch (#60): each surface a first-time user meets
+# with the pad the input in use, so its band names the pad's keys (A, B, X
+# Menu, Y More, L R) and no keyboard's letter.
+PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_files",
+                "pad_notes", "pad_paint", "pad_paint_more", "pad_music", "pad_editor_code",
+                "pad_play_sheet")
+PAD_DESK = ("pad_desk", "pad_desk_sysmenu", "pad_desk_paint", "pad_desk_files", "pad_desk_notes",
+            "pad_desk_music")
+PAD_INPUTS = (("gamepad", "pad"), ("touch", "touch"))
+
+
+def _pad_plan(ws, cfg):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(PAD_INPUTS))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def fresh():
+        ws._golden_popover = False
+        ws.close_popover()
+        if ws.sysmenu.open:
+            ws.sysmenu.close()
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        else:
+            ws.home.go_home()
+        frames(2)
+
+    def home():
+        fresh()
+
+    def sysmenu():
+        fresh()
+        ws._golden_popover = True
+        ws.system_key()
+        assert ws.sysmenu.open
+
+    def settings():
+        fresh()
+        ws.open_settings()
+
+    def app(kind):
+        def enter():
+            fresh()
+            ws.spine.open_app(ws.app(kind))
+            frames(4)
+        return enter
+
+    def notes():
+        fresh()
+        open_cart(ws, "Notes")
+        frames(4)
+
+    def paint_more():
+        ws.app("artwork")._verb("more")
+
+    def code():
+        fresh()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("code")
+        frames(4)
+
+    def play_sheet():
+        fresh()
+        ws.play_sheet.open_lobby(_cart_by_title(ws, _EDITOR_CART))
+        frames(2)
+
+    if cfg["windowed"]:
+        return [("pad_desk", home), ("pad_desk_sysmenu", sysmenu), ("pad_desk_paint", app("artwork")),
+                ("pad_desk_files", app("files")), ("pad_desk_notes", notes),
+                ("pad_desk_music", app("jukebox"))]
+    return [("pad_home", home), ("pad_sysmenu", sysmenu), ("pad_settings", settings),
+            ("pad_getcarts", app("getcarts")), ("pad_files", app("files")), ("pad_notes", notes),
+            ("pad_paint", app("artwork")), ("pad_paint_more", paint_more),
+            ("pad_music", app("jukebox")), ("pad_editor_code", code),
+            ("pad_play_sheet", play_sheet)]
 
 
 def _status_plan(ws, cfg):
@@ -2412,6 +2506,8 @@ def surface_names(config_name):
         return list(STATUS_DESK if cfg["windowed"] else STATUS_HANDHELD)
     if cfg.get("plan") == "osk":
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
+    if cfg.get("plan") == "pad":
+        return list(PAD_DESK if cfg["windowed"] else PAD_HANDHELD)
     if cfg.get("plan") == "junior":
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":

@@ -34,14 +34,15 @@ KEYS = {"tdeck": _TDECK, "pad": _PAD}
 # the input in use does it with (moy_ui_hint_keys), which the check reads
 # as the band spells them.
 ACTIONS = ("confirm", "back", "change", "tabs", "menu", "cancel", "flip", "rotate", "shift", "clear",
-           "copy", "more", "search", "move", "scroll")
+           "copy", "more", "search", "move", "scroll", "options")
 INPUTS = ("keys", "tdeck", "pad", "touch")     # moy_ui.h's MOY_UI_INPUT_*
 
 # The keys an action's row names that its input lacks, each with why: the
-# gamepad column is a physical pad's, whose shoulders (tabs) and Y (more)
-# the browser's on-screen pad has none of (docs/history/ui_api_2026-10.md, "Hints";
-# no board declares a physical pad, #98).
-ACT_BEYOND = {"pad": {"L", "R", "Y"}}
+# gamepad column is a physical pad's (a USB or BLE pad, THE PAD in
+# native/moy_input/moy_hid.h, the simulator's and the browser's Gamepad
+# API's), whose shoulders (tabs), X (options) and Y (more) the browser's
+# on-screen pad has none of (docs/history/ui_api_2026-10.md, "Hints").
+ACT_BEYOND = {"pad": {"L", "R", "X", "Y"}}
 
 # Stops that hold other stops: one's box over another's is nesting, not
 # overlap.

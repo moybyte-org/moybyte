@@ -1021,7 +1021,7 @@ _DRV_SIGS = (
                          ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
     ("moy_pad3_buttons", [_U8], _U32),
     ("moy_pad3_held", [_U8, _B, ctypes.POINTER(_U8)], _U32),
-    ("moy_pad3_typed", [_U8, _U8, _B], _I),
+    ("moy_pad3_typed", [_U8, _U8, _B, _B], _I),
     ("moy_pad3_init", [_P, _P, _U32], None),
     ("moy_pad3_probe", [_P, _POPS], None),
     ("moy_pad3_pass", [_P, _POPS], None),
@@ -1151,10 +1151,11 @@ def pad3_held(raw, game=False):
     return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
 
 
-def pad3_typed(was, raw, quiet=False):
-    """The key a change of the Gamepad3's byte types, "" for none."""
-    k = _lib().moy_pad3_typed(was, raw, bool(quiet))
-    return chr(k) if k else ""
+def pad3_typed(was, raw, game=False, text=False):
+    """The key a change of the Gamepad3's byte presses, "" for none: the
+    letter it types, or its key event (an int) where it types none."""
+    k = _lib().moy_pad3_typed(was, raw, bool(game), bool(text))
+    return "" if not k else chr(k) if k < 0x100 else k
 
 
 class Pad3Driver:
