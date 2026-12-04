@@ -107,11 +107,16 @@ def _addon(folder, board, index_url, digest):
 
 
 def test_the_board_chips_are_the_aot_keys_and_the_native_tools_boards():
-    """web_pack's chips are moy_wasm_key.h's, and they are every chip
-    tools/elf_cart.py builds a module for but the host."""
-    from tools import elf_cart, wasm_module
+    """web_pack's chips are moy_wasm_key.h's, and they are the chips of the
+    boards that take moy_elf (board.toml): a chip tools/elf_cart.py builds
+    for only to measure (the C3, whose board denies the loader) carries no
+    module in a pack."""
+    from tools import board_config, elf_cart, wasm_module
     assert web_pack.BOARD_CHIPS == tuple(wasm_module.targets())
-    assert set(web_pack.BOARD_CHIPS) == set(elf_cart.CHIPS) - {"host"}
+    taking = {board_config.load(d)["board"]["chip"] for d in web_pack.boards().values()
+              if "moy_elf" in board_config.native_modules(d)}
+    assert set(web_pack.BOARD_CHIPS) == taking
+    assert taking <= set(elf_cart.CHIPS) - {"host"}
     assert "host" not in web_pack.BOARD_CHIPS
 
 
