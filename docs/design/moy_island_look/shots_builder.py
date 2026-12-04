@@ -20,11 +20,11 @@ import build_assets as ba
 #   - Game Machine body: x=74..198 (centre=136), arch top y=34, CRT x=90..182 y=68..132 (92x64)
 #   - 5 canonical gems L->R (R-B-Y-G-K): x=96, 116, 136, 156, 176
 #   - Control deck: y=138..154, joystick x=104, chunky crimson A button x=162..178 y=140..149
-#   - Wooden two-seat bench centred in front of machine: x=109..163 (centre=136, seat top=162, legs=183)
+#   - Wooden two-seat bench in front of the machine: x=101..163 (seat top=162, legs=183)
 # ---------------------------------------------------------------------------
 S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H = 90, 68, 92, 64
 S02_ABTN_X, S02_ABTN_Y = 170, 144
-S02_STOOL_CX, S02_STOOL_TOP_Y = 136, 162
+S02_STOOL_CX, S02_STOOL_TOP_Y = 132, 162
 S02_GEMS = [
     {"x": 96,  "y": 54, "tint": "red",      "phase": 0.0, "guardian": "zip"},
     {"x": 116, "y": 49, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
@@ -440,20 +440,20 @@ def make_s02_game_machine(
     b.rect(82, 161, 13, 5, 1, 0)
     b.line(80, 159, 96, 159, 37, 2)
 
-    # Centred two-seat wooden bench in front of the dark lower bay (x=109..163, centre=136, seat top y=162):
-    # the seat sits 7 px below the deck's front lip so a Moy standing on it reads as on the bench, and its
-    # upper body still reaches A (y=139..149) with a sideways lean.
-    b.rect(109, 162, 55, 5, 28, 2)      # seat plank (wide enough for Moy + Zip in Shot 06)
-    b.line(109, 162, 163, 162, 37, 3)   # sunlit wood top bevel
-    b.line(109, 163, 163, 163, 28, 3)   # warm grain line
-    b.line(109, 166, 163, 166, 33, 1)   # under-bevel shadow
-    b.rect(112, 167, 5, 16, 57, 1)      # left leg (grounded y=183)
+    # Two-seat wooden bench in front of the dark lower bay (x=101..163, seat top y=162), long enough for
+    # two 32 px Moys side by side (Shot 06): the seat sits 7 px below the deck's front lip so a Moy standing
+    # on it reads as on the bench, and its side reaches A (y=139..149) on the bump row's contact frame.
+    b.rect(101, 162, 63, 5, 28, 2)      # seat plank
+    b.line(101, 162, 163, 162, 37, 3)   # sunlit wood top bevel
+    b.line(101, 163, 163, 163, 28, 3)   # warm grain line
+    b.line(101, 166, 163, 166, 33, 1)   # under-bevel shadow
+    b.rect(104, 167, 5, 16, 57, 1)      # left leg (grounded y=183)
     b.rect(156, 167, 5, 16, 57, 2)      # right leg
-    b.line(116, 167, 116, 182, 33, 1)   # leg inner shade
+    b.line(108, 167, 108, 182, 33, 1)   # leg inner shade
     b.line(156, 167, 156, 182, 33, 1)
-    b.rect(117, 175, 39, 3, 28, 2)      # low stretcher
-    b.line(117, 175, 155, 175, 37, 3)
-    b.line(117, 177, 155, 177, 33, 1)
+    b.rect(109, 175, 47, 3, 28, 2)      # low stretcher
+    b.line(109, 175, 155, 175, 37, 3)
+    b.line(109, 177, 155, 177, 33, 1)
 
     # 6. Organic creeping pixel moss & tiny hanging vines on the stone monument
     for x in range(86, 188):
