@@ -4,13 +4,15 @@ Offered at the end of the setup (runtime/system/setup_ui.py's `kids` step)
 and turned off by Settings' plain Grown-up desk row: Paint, Music and My Art
 on the home and the desk, Make where Editor Junior is (owner, 2026-12-01: a
 player-style board's kids desk plays, the browser makes), the larger Text
-size that keeps the desk, a new make the kid's own copy of the Junior
-starter, and Settings' harmless rows alone (owner, 2026-12-04). Every test
+size that keeps the desk, a new make an empty game in Junior, and
+Settings' harmless rows alone (owner, 2026-12-04). Every test
 drives the console's own verbs on the P4's desk and the T-Deck's 320x240."""
 
 import pytest
 
+from runtime import blocks
 from runtime import host_app
+from runtime import moy_carts
 from runtime import setup_ui
 from runtime import uitree as ui
 from ws_helpers import ship_shelf
@@ -69,14 +71,24 @@ def test_the_desk_column_holds_play_projects_and_the_kids_apps(tmp_path):
     assert [k for k, _l, _c in desk._icon_catalog()] == before
 
 
-def test_a_new_make_on_the_kids_desk_is_a_junior_copy_of_the_starter(tmp_path):
+def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
+    """Owner, 2026-12-04: "+ New" makes a new, empty project that opens in an
+    empty Junior, its card worded for what it makes."""
     ws, _drv = _ws(tmp_path, "p4")
     ws.toggles.set_kids_desk(True)
-    starter = ws.home.starter()
     ws.home.set_home_tab("make")
+    new = ws.launcher.items[0]
+    assert new["type"] == "new" and new["title"] == "New game"
     ws.home.new_cart_and_edit()
-    assert ws.cart["path"] != starter["path"] and ws.carts.is_own(ws.cart)
-    assert ws.editor_app.junior_for(), "the copy opens in Editor Junior"
+    assert ws.cart["title"] == "New Game" and ws.carts.is_own(ws.cart)
+    assert ws.editor_app.junior_for(), "it opens in Editor Junior"
+    assert moy_carts.load_blocks(ws.cart) == blocks.empty_program()
+    assert moy_carts.junior_of(ws.cart["path"]) == {}, "no challenges"
+    j = ws.editor_desk.junior_view()
+    assert j.hero() is None and j.mapview().count() == 0
+    ws.toggles.set_kids_desk(False)
+    ws.home.set_home_tab("make")
+    assert ws.launcher.items[0]["title"] == "New"
 
 
 def test_a_new_make_on_the_full_desk_is_a_fresh_game(tmp_path):

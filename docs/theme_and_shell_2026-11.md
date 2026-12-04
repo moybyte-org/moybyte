@@ -2482,9 +2482,11 @@ ends in a Kids desk row that turns it on. It is every board's.
   "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
   console and make in the browser, `docs/media/editor_2026-12/README.md`),
   and its setup ends on the Kids desk step.
-- **New makes start in Junior.** "+ New" on the kids desk with Junior makes
-  the kid's own copy of the Junior starter, Moy's Jump, and opens it in Junior
-  (`Home.new_make`), as the setup's Make a game does.
+- **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
+  "New game" there (`Home.new_card`), makes a new, empty game and opens it in
+  Junior (`Home.new_make`, `moy_carts.new_junior`): the blocks' empty program
+  and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
+  Moy guiding the kid to the game they want to make is #90's.
 - **The larger scale** is the largest Text size the glass offers that keeps
   its metric class (`Appearance.kids_scale`), so a desk stays a desk and keeps
   Junior: the Guition P4 takes Large; the 1024x600 desks and the 320x240

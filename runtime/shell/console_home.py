@@ -58,9 +58,9 @@ def _with_cron(rec, json):
 
 # The kids desk (#86, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
 # apps it shows, in this order -- Paint, Music, and My Art, the console's
-# pictures (the spec's "Photos") -- and the starter a new make copies where
-# Editor Junior is, Moy's Jump (docs/junior_learning_2026-12.md).
+# pictures (the spec's "Photos").
 KIDS_APPS = ("artwork", "jukebox", "myart")
+# The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
 STARTER = "moybyte.moys_jump.moy"
 HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 
@@ -295,12 +295,16 @@ class Home:
         ws.open_in_editor(new)
 
     def new_make(self):
-        """A new make: on the kids desk where Editor Junior is, the kid's own
-        copy of the starter, which opens in Junior; else a fresh game
-        (`CartManager.new`). The cart as the shelf holds it, or None."""
+        """A new make (`CartManager.new`): on the kids desk where Editor
+        Junior is, an empty game that opens in Junior (owner, 2026-12-04);
+        else the template's game. The cart as the shelf holds it, or None."""
         ws = self.ws
-        starter = self.starter() if ws.kids_desk and self.junior_here() else None
-        return ws.carts.dup(starter) if starter is not None else ws.carts.new()
+        return ws.carts.new(junior=ws.kids_desk and self.junior_here())
+
+    def new_card(self):
+        """The "+ New" card (`new_tile`): on the kids desk it says what it
+        makes, "New game"."""
+        return new_tile("New game" if self.ws.kids_desk else "New")
 
     def starter(self):
         """Moy's Jump on the shelf (`STARTER`), or None."""
@@ -482,7 +486,7 @@ class Home:
             elif not own(c) and c.get("type") not in ("app", "tool"):
                 out.append(c)
         if tab == "mine" and not out and manage and self.makes():
-            out.append(new_tile())
+            out.append(self.new_card())
         return out
 
     def runs_here(self, carts):
@@ -747,7 +751,7 @@ class Home:
                 if not claimed:
                     keep.append(c)
             carts = keep
-        return [new_tile()] + list(carts)
+        return [self.new_card()] + list(carts)
 
     def leave_or_home(self, leave):
         """The B-leaves-the-sub-view / HOME-backs-out (`home_key`) shape shared by

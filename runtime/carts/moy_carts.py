@@ -1072,6 +1072,16 @@ def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
                   edit=NEW_TEMPLATE["edit"], type=NEW_TEMPLATE["type"], ns=ns)
 
 
+def new_junior(root=CARTS_DIR, title="New Game", ns=USER_NS):
+    """An empty game that opens in Editor Junior (the kids desk's "+ New"):
+    the blocks' empty program (blocks.json, and main.py compiled from it)
+    and the manifest's `"editor": "junior"`, nothing else -- no pictures,
+    no levels, no Junior field, so Junior offers no challenge."""
+    cart = create(title, root, src="", type="game", ns=ns, vendor_kept={"editor": "junior"})
+    save_blocks(cart, _import_blocks().empty_program())
+    return cart
+
+
 def _copy_cart_files(src, dst, main):
     """Copy a cart folder's asset files (one level of subfolders -- images/,
     scenes/, docs/) into a fresh copy, leaving out what the copy writes itself
