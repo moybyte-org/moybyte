@@ -19,7 +19,8 @@ device build without the module does.
 
 A cart bigger than the host's configured limit (`MEMORY_LIMIT`) gets the
 notice a board with too little free PSRAM gives it, by the boards' own
-footprint arithmetic (`WasmHostRuntime`).
+footprint arithmetic and their own answer to what a load can count on
+(`WasmHostRuntime`, `PAGES_FROM`).
 
 The cart's written files (moy-spec SPEC.md 16.12) are kept beside the carts
 store, `apps/<id>/`, by native/moy_store/moy_files.c, as on a board.
@@ -44,6 +45,12 @@ from ticks import _since_ms
 # What the host gives a compiled cart: the most any console board has, the
 # P4's 32 MB of PSRAM, so a cart the host refuses is one no board could run.
 MEMORY_LIMIT = 32 * 1024 * 1024
+# The host's page window (native/moy_pages): none, so every block is one
+# piece of MEMORY_LIMIT. A board's are its moy_pages_from() and the whole
+# pages its heap's pieces hold (moy_pages_room); set, the host sizes and
+# fits a cart as that board does.
+PAGES_FROM = 0
+PAGES_ROOM = 0
 
 
 def available():
@@ -119,6 +126,11 @@ class WasmHostRuntime:
         EXECUTES a module is host policy", and this one's policy is WAMR's
         interpreter on every cart), so it sizes by the INTERPRETED rule, not
         the AOT one a board uses only when it has a matching module."""
+        shape = self._shape(cart)
+        return None if shape is None else self.footprint_of(*shape)
+
+    def _shape(self, cart):
+        """(pages, module bytes, interpreted) of the cart's load, or None."""
         import os
         pages = cart.get("memory")
         path = cart.get("path")
@@ -128,16 +140,31 @@ class WasmHostRuntime:
             size = os.path.getsize(os.path.join(path, cart.get("main", "main.wasm")))
         except OSError:
             return None
-        return self.footprint_of(pages, size, True)
+        return pages, size, True
 
     def footprint_of(self, pages, module_len, interp):
         """`footprint` from the numbers alone (Get Carts asks it off the
         index, #124). Interpreted whatever `interp` says: the host's policy."""
         from runtime import wasm_binding
-        return wasm_binding.interp_footprint(int(pages) * 65536, int(module_len))
+        return wasm_binding.interp_footprint(int(pages) * 65536, int(module_len), PAGES_FROM)
 
-    def memory(self):
+    def memory(self, cart=None):
+        """(free, largest block): `MEMORY_LIMIT`; with `cart`, the free its
+        load can count on (`memory_of`)."""
+        shape = None if cart is None else self._shape(cart)
+        if shape is not None:
+            return self.memory_of(*shape)
         return MEMORY_LIMIT, MEMORY_LIMIT
+
+    def memory_of(self, pages, module_len, interp):
+        """`memory` for a load of `footprint_of`'s numbers, by the boards'
+        own answer (wasm_binding.usable_free): MEMORY_LIMIT where no block
+        is pages, else what `PAGES_ROOM` gives as whole pages."""
+        from runtime import wasm_binding
+        del interp
+        free = wasm_binding.usable_free(int(pages) * 65536, int(module_len), True, PAGES_FROM,
+                                        MEMORY_LIMIT, PAGES_ROOM)
+        return free, MEMORY_LIMIT
 
     RUNNING = -100                       # moy_wasi.h's MOY_WASI_RUNNING
 

@@ -266,10 +266,13 @@ def _lib():
             d.hw_snd_counts.argtypes = [_P, _P]
             d.hw_snd_counts.restype = None
             _U64P = ctypes.POINTER(ctypes.c_uint64)
-            d.hw_footprint.argtypes = [ctypes.c_uint64, ctypes.c_uint64, _U64P, _U64P]
+            _U64 = ctypes.c_uint64
+            d.hw_footprint.argtypes = [_U64, _U64, _U64, _U64P, _U64P]
             d.hw_footprint.restype = None
-            d.hw_interp_footprint.argtypes = [ctypes.c_uint64, ctypes.c_uint64, _U64P, _U64P]
+            d.hw_interp_footprint.argtypes = [_U64, _U64, _U64, _U64P, _U64P]
             d.hw_interp_footprint.restype = None
+            d.hw_usable_free.argtypes = [_U64, _U64, _I, _U64, _U64, _U64]
+            d.hw_usable_free.restype = _U64
             d.hw_wasi_start.argtypes = [_C, _I, ctypes.POINTER(_C), _C, ctypes.c_uint32,
                                         ctypes.c_uint32, _C, _P, _I]
             d.hw_wasi_start.restype = _I
@@ -305,21 +308,22 @@ def _lib():
     return _LIB[0] or None
 
 
-def footprint(memory, module_len):
+def footprint(memory, module_len, pages_from=0):
     """(total, block): what a load of a `module_len`-byte module for a cart
     declaring `memory` bytes of linear memory takes at its peak, and the
     largest single block it asks for -- the boards' own sizing
-    (native/moy_wasm/moy_wasm_footprint.h), compiled into this binding."""
+    (native/moy_wasm/moy_wasm_footprint.h), compiled into this binding, on a
+    board whose blocks from `pages_from` bytes are pages (0: none)."""
     d = _lib()
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
     total, block = ctypes.c_uint64(0), ctypes.c_uint64(0)
-    d.hw_footprint(int(memory), int(module_len), ctypes.byref(total),
+    d.hw_footprint(int(memory), int(module_len), int(pages_from), ctypes.byref(total),
                    ctypes.byref(block))
     return total.value, block.value
 
 
-def interp_footprint(memory, module_len):
+def interp_footprint(memory, module_len, pages_from=0):
     """`footprint`'s twin for a session with no AOT module -- the one the
     host always runs by (`wasm_host.WasmHostRuntime`): the module file is
     never freed back to the linear memory, so the two are separate,
@@ -328,9 +332,21 @@ def interp_footprint(memory, module_len):
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
     total, block = ctypes.c_uint64(0), ctypes.c_uint64(0)
-    d.hw_interp_footprint(int(memory), int(module_len), ctypes.byref(total),
-                          ctypes.byref(block))
+    d.hw_interp_footprint(int(memory), int(module_len), int(pages_from),
+                          ctypes.byref(total), ctypes.byref(block))
     return total.value, block.value
+
+
+def usable_free(memory, module_len, interp, pages_from, free, room):
+    """The free a load of `footprint`'s numbers can count on where the heap
+    has `free` bytes free and its pieces hold `room` bytes of whole pages: a
+    board's own answer (moy_wasm_footprint.h's moy_wasm_usable_free, which the
+    kernel's VM-stop verdict and the boards' moy_wasm.usable read)."""
+    d = _lib()
+    if d is None:
+        raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
+    return d.hw_usable_free(int(memory), int(module_len), 1 if interp else 0,
+                            int(pages_from), int(free), int(room))
 
 
 def table():
