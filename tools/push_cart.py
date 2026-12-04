@@ -303,9 +303,8 @@ def _remove(folders):
     r = str(ws.carts_root).rstrip('/')
     rec = getattr(moy_carts, 'load_removed', None)
     had = _gated(lambda: rec(r)) if rec else []
-    for f in folders:
-        for _ in pkg.through(pkg.removed(inst, f)):
-            pass
+    for _ in pkg.through(pkg.removed(inst, *folders)):
+        pass
     if rec:
         _gated(lambda: moy_carts.unremove(r, [f for f in folders if f not in had]))
     return 1
