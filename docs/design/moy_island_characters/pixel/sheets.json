@@ -88,6 +88,20 @@
      {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[46,31]},
      {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":6,"prop_tip":[46,31]}
     ]},
+    {"pose": "cloth_glance", "frames": [
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":4,"prop_tip":[46,31]},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":3,"prop_tip":[46,31]},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[46,31]},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":6,"prop_tip":[46,31]}
+    ]},
+    {"pose": "cloth", "frames": [
+     {"anchor":[28,48],"grounded":true,"hold":2,"prop":"cloth"},
+     {"anchor":[28,48],"grounded":true,"hold":6,"prop":"cloth"}
+    ]},
+    {"pose": "sleep", "frames": [
+     {"anchor":[28,48],"body":[15,20,30,24],"grounded":true,"hold":12},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":12}
+    ]},
     {"pose": "tumble", "frames": [
      {"anchor":[28,48],"body":[17,16,26,28],"grounded":true,"hold":2},
      {"anchor":[28,43],"body":[16,15,28,26],"grounded":false,"hold":1},
@@ -114,6 +128,11 @@
     ]},
     {"pose": "curious", "frames": [
      {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":4}
+    ]},
+    {"pose": "track", "frames": [
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":3},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":3},
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":6}
     ]},
     {"pose": "droop_sit", "frames": [
      {"anchor":[32,48],"body":[14,25,31,23],"grounded":true,"hold":8}
@@ -202,6 +221,20 @@
      {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":6,"prop_tip":[23,15]},
      {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":6,"prop_tip":[23,15]}
     ]},
+    {"pose": "cloth_glance", "frames": [
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":4,"prop_tip":[23,15]},
+     {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":3,"prop_tip":[23,15]},
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":6,"prop_tip":[23,15]},
+     {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":6,"prop_tip":[23,15]}
+    ]},
+    {"pose": "cloth", "frames": [
+     {"anchor":[14,24],"grounded":true,"hold":2,"prop":"cloth"},
+     {"anchor":[14,24],"grounded":true,"hold":6,"prop":"cloth"}
+    ]},
+    {"pose": "sleep", "frames": [
+     {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":12},
+     {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":12}
+    ]},
     {"pose": "tumble", "frames": [
      {"anchor":[14,24],"body":[8,8,13,15],"grounded":true,"hold":2},
      {"anchor":[14,21],"body":[8,7,14,14],"grounded":false,"hold":1},
@@ -228,6 +261,11 @@
     ]},
     {"pose": "curious", "frames": [
      {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":4}
+    ]},
+    {"pose": "track", "frames": [
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":3},
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":3},
+     {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":6}
     ]},
     {"pose": "droop_sit", "frames": [
      {"anchor":[16,24],"body":[7,12,16,12],"grounded":true,"hold":8}
@@ -316,6 +354,20 @@
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6,"prop_tip":[14,12]},
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6,"prop_tip":[14,12]}
     ]},
+    {"pose": "cloth_glance", "frames": [
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":4,"prop_tip":[14,12]},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":3,"prop_tip":[14,12]},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6,"prop_tip":[14,12]},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6,"prop_tip":[14,12]}
+    ]},
+    {"pose": "cloth", "frames": [
+     {"anchor":[8,14],"grounded":true,"hold":2,"prop":"cloth"},
+     {"anchor":[8,14],"grounded":true,"hold":6,"prop":"cloth"}
+    ]},
+    {"pose": "sleep", "frames": [
+     {"anchor":[8,14],"body":[4,7,9,6],"grounded":true,"hold":12},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":12}
+    ]},
     {"pose": "tumble", "frames": [
      {"anchor":[8,14],"body":[5,5,7,8],"grounded":true,"hold":2},
      {"anchor":[8,12],"body":[5,5,8,7],"grounded":false,"hold":1},
@@ -342,6 +394,11 @@
     ]},
     {"pose": "curious", "frames": [
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":4}
+    ]},
+    {"pose": "track", "frames": [
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":3},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":3},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6}
     ]},
     {"pose": "droop_sit", "frames": [
      {"anchor":[9,14],"body":[4,8,9,6],"grounded":true,"hold":8}
@@ -447,6 +504,10 @@
      {"anchor":[34,48],"body":[22,18,28,26],"grounded":true,"hold":2},
      {"anchor":[34,48],"body":[22,18,28,26],"grounded":true,"hold":2},
      {"anchor":[34,48],"body":[22,18,28,26],"grounded":true,"hold":6}
+    ]},
+    {"pose": "lock_on", "frames": [
+     {"anchor":[34,48],"body":[21,19,29,25],"grounded":true,"hold":2},
+     {"anchor":[34,48],"body":[21,20,30,24],"grounded":true,"hold":6}
     ]},
     {"pose": "hyped", "frames": [
      {"anchor":[34,48],"body":[22,18,28,26],"grounded":true,"hold":3},
@@ -557,6 +618,10 @@
      {"anchor":[16,24],"body":[10,9,14,14],"grounded":true,"hold":2},
      {"anchor":[16,24],"body":[10,9,14,14],"grounded":true,"hold":6}
     ]},
+    {"pose": "lock_on", "frames": [
+     {"anchor":[16,24],"body":[9,10,15,13],"grounded":true,"hold":2},
+     {"anchor":[16,24],"body":[9,10,15,13],"grounded":true,"hold":6}
+    ]},
     {"pose": "hyped", "frames": [
      {"anchor":[16,24],"body":[10,9,14,14],"grounded":true,"hold":3},
      {"anchor":[16,22],"body":[10,7,13,15],"grounded":false,"hold":2}
@@ -665,6 +730,10 @@
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":2},
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":2},
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6}
+    ]},
+    {"pose": "lock_on", "frames": [
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":2},
+     {"anchor":[8,14],"body":[4,7,9,6],"grounded":true,"hold":6}
     ]},
     {"pose": "hyped", "frames": [
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":3},

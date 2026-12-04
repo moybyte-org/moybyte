@@ -1237,8 +1237,8 @@
     ];
     for (const g of glyphs) {
       const prog = (t * 0.45 + g.phase) % 1.0;
-      const gx = Math.round(MOY_X + 24 + prog * 7 + Math.sin(prog * 5.0) * 1.5) - ox - camDx;
-      const gy = Math.round(MOY_Y + 4 - prog * 14) - oy - camDy;
+      const gx = Math.round(MOY_X + 4 + prog * 7 + Math.sin(prog * 5.0) * 1.5) - ox - camDx;
+      const gy = Math.round(MOY_Y - 30 - prog * 14) - oy - camDy;
       const col = prog < 0.7 ? 48 : 22;
       const put = (x, y) => {
         if (x >= 0 && x < dw && y >= 0 && y < dh) dst[y * dw + x] = col;
@@ -1272,9 +1272,7 @@
   function blitZipAndSmoke(dst, dw, dh, plane, ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t) {
     if (isNight || !zipState || !zipState.active) return;
     const props = assets["props_sheet.png"];
-    const zipSheet = assets["zip_sheet.png"];
-    const zipLight = assets["zip_sheet_light.png"];
-    if (!props || !zipSheet) return;
+    if (!props) return;
 
     const puffRects = [
       [0, 12, 8, 8],
@@ -1302,7 +1300,7 @@
     if (plane === "terrace" && zipState.arrived && zipState.arriveAge < 1.65) {
       for (let w = 0; w < 2; w++) {
         const prog = ((t * 1.4 + w * 0.5) % 1.0);
-        const px = Math.round(150 + w * 5 + prog * 4) - ox - dx;
+        const px = Math.round(166 + w * 5 + prog * 4) - ox - dx;
         const py = Math.round(176 - prog * 11) - oy - dy;
         blitSprite(dst, dw, dh, props, 0, 12, 8, 8, px, py);
       }
@@ -1327,46 +1325,28 @@
         fbRectFill(dst, dw, dh, px - 1, py, len, 1, col);
       }
     }
-    const runPhase = Math.floor(zipState.u * 36) & 1;
-    let zfr = 0;
-    let bounceY = 0;
+    // Zip from the library: the 16 px run across the island (distant in frame), the 32 px run, skid and
+    // hyped bounce on the terrace; the knoll hides the size switch. Zip faces the way it runs.
+    const loopT = ((t % 5.5) + 5.5) % 5.5;
+    const flip = zp.dir < 0;
+    const ax = Math.round(zp.x) - ox - dx, ay = Math.round(zp.y) + 1 - oy - dy;
+    const map = lit ? (c) => ((c !== 0 && c !== 7 && c !== 8 && c !== 10) ? ramps[c][2] : c) : null;
     if (zp.size === "far") {
-      zfr = runPhase ? 1 : 0;
-    } else if (zipState.arrived) {
-      zfr = 5;
-      bounceY = Math.round(Math.abs(Math.sin(t * 9.0)) * -2);
-    } else if (zipState.u >= 0.955) {
-      zfr = 4;
-    } else {
-      zfr = runPhase ? 3 : 2;
+      drawChar(dst, dw, dh, "zip", "wide", "run", charFrameAt("zip", "wide", "run", loopT), ax, ay, { flip, map });
+      return;
     }
-
-    const flipX = zp.dir > 0;
-    const sx0 = zfr * 32;
-    const dstX = Math.round(zp.x) - 16 - ox - dx;
-    const dstY = Math.round(zp.y) - 26 + bounceY - oy - dy;
-    for (let y = 0; y < 32; y++) {
-      const py = dstY + y;
-      if (py < 0 || py >= dh) continue;
-      for (let x = 0; x < 32; x++) {
-        const px = dstX + x;
-        if (px < 0 || px >= dw) continue;
-        const srcX = flipX ? (32 - x) : x;
-        if (srcX < 0 || srcX >= 32) continue;
-        const si = y * zipSheet.w + (sx0 + srcX);
-        let c = zipSheet.data[si];
-        if (c === TRANSP) continue;
-        if (targetLayerIdx >= 0 && state.showLightMaps && zipLight) {
-          dst[py * dw + px] = LIGHT_VIS_MOY64[zipLight.data[si] & 7];
-          continue;
-        }
-        if (lit && zipLight) {
-          const lv = zipLight.data[si];
-          if (c !== 0 && c !== 7 && c !== 8 && c !== 10 && lv < 5) c = ramps[c][lv];
-        }
-        dst[py * dw + px] = c;
-      }
+    const tSkid = ZIP_RUN0 + (ZIP_RUN1 - ZIP_RUN0) * 0.94;
+    const skidLen = charRowSec("zip", "close", "skid");
+    let pose = "run", fi = charFrameAt("zip", "close", "run", loopT);
+    if (loopT >= tSkid + skidLen) {
+      // Settled beside Moy: hyped bounces, then an idle with a blink
+      const a = loopT - tSkid - skidLen;
+      if (a < 0.9) { pose = "hyped"; fi = charFrameAt("zip", "close", "hyped", a); }
+      else { pose = (a % 1.5) > 1.25 ? "blink" : "idle"; fi = charFrameAt("zip", "close", pose, a); }
+    } else if (loopT >= tSkid) {
+      pose = "skid"; fi = charFrameAt("zip", "close", "skid", loopT - tSkid, false);
     }
+    drawChar(dst, dw, dh, "zip", "close", pose, fi, ax, ay, { flip: true, map });
   }
 
   function blitLitSprite(dst, dw, dh, sheet, lightSheet, sx0, sy0, sw, sh, dx, dy, ramps, lit, flipX = false, exempt = null) {
@@ -1419,13 +1399,127 @@
     }
   }
 
+  // -------------------------------------------------------------------------
+  // The pixel character library (docs/design/moy_island_characters/pixel_rig.py): every character on screen
+  // is a named row of its sheets, copied to layers/char_<name>_<size>.png by build_assets.py, with
+  // BUNDLE.chars carrying sheets.json. close = 32 px (wide and close shots), wide = 16 px (distant in frame),
+  // far = 8 px (map dots). A frame is placed by its anchor (the feet's ground point) and shown for its hold
+  // in 12 fps ticks. The library draws every character facing right; flip faces it left.
+  // -------------------------------------------------------------------------
+  const CHARS = (BUNDLE.chars && BUNDLE.chars.characters) || {};
+  const CHAR_FPS = (BUNDLE.chars && BUNDLE.chars.fps) || 12;
+  const charRowCache = new Map();
+  function charRow(name, size, pose) {
+    const key = name + "/" + size + "/" + pose;
+    let r = charRowCache.get(key);
+    if (r === undefined) {
+      const rows = CHARS[name][size].rows;
+      const i = rows.findIndex((row) => row.pose === pose);
+      if (i < 0) throw new Error("no row " + pose + " for " + name + " " + size);
+      r = { index: i, frames: rows[i].frames, ticks: rows[i].frames.reduce((a, f) => a + f.hold, 0) };
+      charRowCache.set(key, r);
+    }
+    return r;
+  }
+  // The row's length in seconds (its holds summed).
+  function charRowSec(name, size, pose) {
+    return charRow(name, size, pose).ticks / CHAR_FPS;
+  }
+  // The frame a row shows `sec` seconds after it starts: whole 12 fps ticks, each frame for its hold.
+  // A looping row wraps; otherwise its last frame holds.
+  function charFrameAt(name, size, pose, sec, loop = true) {
+    const r = charRow(name, size, pose);
+    let tick = Math.max(0, Math.floor(sec * CHAR_FPS + 1e-6));
+    if (loop) tick %= r.ticks;
+    for (let i = 0; i < r.frames.length; i++) {
+      tick -= r.frames[i].hold;
+      if (tick < 0) return i;
+    }
+    return r.frames.length - 1;
+  }
+  // A sequence of acted beats: [[pose, sec, {loop, flip, dx, dy}], ...] played back to back from 0; returns
+  // { pose, fi, opts, t } for local time lt (the last beat holds its last frame unless it loops).
+  function charBeat(name, size, beats, lt) {
+    let t0 = 0;
+    for (let i = 0; i < beats.length; i++) {
+      const [pose, dur, o] = beats[i];
+      const last = i === beats.length - 1;
+      if (lt < t0 + dur || last) {
+        const opts = o || {};
+        const loop = opts.loop !== undefined ? opts.loop : (pose === "idle" || pose === "walk" || pose === "run");
+        return { pose, fi: charFrameAt(name, size, pose, lt - t0, loop), opts, t: lt - t0 };
+      }
+      t0 += dur;
+    }
+    return null;
+  }
+  // Draw frame fi of a row standing at viewport (ax, ay): the character's neutral anchor (its idle feet's
+  // ground point) goes there, so each frame keeps the offsets the rig drew into it (a lift, a step, a shake)
+  // and every grounded frame's feet stand on ay. opts: flip (face left), scale (a whole number), map(c) (a
+  // grade or palette swap; TRANSP drops the pixel), clip {x0, y0, x1, y1} in viewport pixels. Returns the
+  // frame's box and its anchor, body, prop tip and contact in viewport pixels.
+  function drawChar(fb, vpW, vpH, name, size, pose, fi, ax, ay, opts = {}) {
+    const ent = CHARS[name][size];
+    const sheet = assets[ent.file];
+    const r = charRow(name, size, pose);
+    fi = Math.max(0, Math.min(r.frames.length - 1, fi));
+    const f = r.frames[fi];
+    const [cw, ch] = ent.cell;
+    const sc = Math.max(1, Math.round(opts.scale || 1));
+    const flip = !!opts.flip, map = opts.map || null;
+    const fx = (x) => (flip ? cw - 1 - x : x);
+    const ref = ent.rows[0].frames[0].anchor;
+    const x0 = Math.round(ax) - fx(ref[0]) * sc, y0 = Math.round(ay) - ent.ground_y * sc;
+    const cl = opts.clip || null;
+    const X0 = cl ? Math.max(0, cl.x0) : 0, Y0 = cl ? Math.max(0, cl.y0) : 0;
+    const X1 = cl ? Math.min(vpW, cl.x1) : vpW, Y1 = cl ? Math.min(vpH, cl.y1) : vpH;
+    const sx0 = fi * cw, sy0 = r.index * ch;
+    for (let y = 0; y < ch; y++) {
+      const by = y0 + y * sc;
+      if (by + sc <= Y0 || by >= Y1) continue;
+      const srow = (sy0 + y) * sheet.w + sx0;
+      for (let x = 0; x < cw; x++) {
+        const bx = x0 + x * sc;
+        if (bx + sc <= X0 || bx >= X1) continue;
+        let c = sheet.data[srow + fx(x)];
+        if (c === TRANSP) continue;
+        if (map) {
+          c = map(c);
+          if (c === TRANSP) continue;
+        }
+        const ya = Math.max(Y0, by), yb = Math.min(Y1, by + sc);
+        const xa = Math.max(X0, bx), xb = Math.min(X1, bx + sc);
+        for (let py = ya; py < yb; py++) {
+          const row = py * vpW;
+          for (let px = xa; px < xb; px++) fb[row + px] = c;
+        }
+      }
+    }
+    const pt = (p) => (p ? [x0 + fx(p[0]) * sc, y0 + p[1] * sc] : null);
+    const b = f.body || [f.anchor[0], f.anchor[1], 0, 0];
+    const bx0 = flip ? cw - (b[0] + b[2]) : b[0];
+    return {
+      x0, y0, w: cw * sc, h: ch * sc, frame: f,
+      anchor: pt(f.anchor),
+      body: [x0 + bx0 * sc, y0 + b[1] * sc, b[2] * sc, b[3] * sc],
+      propTip: pt(f.prop_tip), contact: pt(f.contact),
+    };
+  }
+  // drawChar for a charBeat result: the beat's own flip and offsets ride on the given placement.
+  function drawBeat(fb, vpW, vpH, name, size, beat, ax, ay, opts = {}) {
+    if (!beat) return null;
+    const o = beat.opts || {};
+    return drawChar(fb, vpW, vpH, name, size, beat.pose, beat.fi, ax + (o.dx || 0) * (opts.scale || 1),
+      ay + (o.dy || 0) * (opts.scale || 1), { ...opts, flip: o.flip !== undefined ? o.flip : opts.flip });
+  }
+
   // Shared unlabelled crimson A button cap at the CRT lip (Shots 03, 04, and 05 — wordless, NO 'A' letter!)
-  function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0) {
+  function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0, capX = 296, capH = 15) {
     // Drawn in the terrace's own left-right order, right of Zip's lower body so a press is a side bump;
-    // the inside pass mirrors it to the bottom-LEFT lip.
-    const btnX = 296 - ox, btnBaseY = INSIDE_LIP_Y - 15 - oy;  // the cap stands on the deck lip
+    // the inside pass mirrors it to the bottom-LEFT lip. capH is the cap's height above the lip.
+    const btnX = capX - ox, btnBaseY = INSIDE_LIP_Y - capH - oy;  // the cap stands on the deck lip
     const by = btnBaseY + (pressed ? 5 : 0);
-    const bh = pressed ? 10 : 15;
+    const bh = pressed ? capH - 5 : capH;
     // Soft warm tap glow halo fading out after Shot 02's press (or bright on impact)
     if (tapGlow > 0.05) {
       const gx = btnX - 3, gy = by - 3, gw = 44, gh = bh + 6;
@@ -1433,7 +1527,7 @@
       if (tapGlow > 0.45) fbRect(fb, vpW, vpH, gx - 1, gy - 1, gw + 2, gh + 2, 7);
     }
     // Its well in the deck lip
-    fbRectFill(fb, vpW, vpH, btnX - 3, btnBaseY + 15, 44, 3, 0);
+    fbRectFill(fb, vpW, vpH, btnX - 3, btnBaseY + capH, 44, 3, 0);
     // Unlabelled chunky crimson cap (exact same clean red dome as Shots 01 & 02!)
     fbRect(fb, vpW, vpH, btnX - 1, by - 1, 40, bh + 2, 0);
     // A hit (pressed with a bright glow) flashes the cap: pink body, white top sheen
@@ -1715,103 +1809,82 @@
     if (targetLayerIdx < 0 || targetLayerIdx === 6) {
       const dx = Math.round(swayX * 0.88);
       const dy = Math.round(swayY * 0.34);
-      const moyS = assets["s02_moy_sheet.png"];
-      const moyL = assets["s02_moy_sheet_light.png"];
       const fxS = assets["s02_fx_sheet.png"];
       const fxL = assets["s02_fx_sheet_light.png"];
-
-      let mx = 208, my = 184, slot = 0;
+      const cmap = lit ? (c) => (c !== 7 ? rampsFocus[c][2] : c) : null;
+      // Ground lines: the grass in front of the machine, the bench seat; Moy's polish spot puts the cloth on
+      // the machine's right flank, its seat spot puts its right side against A on the bump's contact frame.
+      const GRASS = 185, SEAT = 163, FLANK_X = 221, SEAT_X = 146, HOP_X = 168;
+      const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
+      let mPose, mFi, mx, my, mFlip = true;
       if (lt < 1.05) {
-        // Body-shimmy polish: Moy pressed tight against machine right flank (cloth pinned between them!)
-        mx = 208; my = 184;
-        slot = (Math.floor(lt * 6.5) & 1);
+        // Body-shimmy polish against the right flank, the cloth pinned between them
+        mPose = "polish"; mFi = charFrameAt("moy", "close", "polish", lt); mx = FLANK_X; my = GRASS;
       } else if (lt < 1.48) {
-        // Step back beaming at the glint; unpinned cloth slides down cabinet and drops behind Moy!
-        const su = Math.min(1, (lt - 1.05) / 0.14);
-        mx = 208 + 10 * su; my = 184;
-        slot = (lt < 1.42) ? 2 : 3;
-      } else if (lt < 2.02) {
-        const u = (lt - 1.48) / 0.54;
-        mx = 218 + (162 - 218) * u;
-        my = 185 - Math.abs(Math.sin(u * Math.PI * 3)) * 3;
-        slot = (Math.floor(u * 6) & 1) ? 4 : 3;
-      } else if (lt < 2.42) {
-        const u = (lt - 2.02) / 0.40;
-        mx = 162 + (142 - 162) * u;
-        my = 185 + (benchTop - 185) * u - Math.sin(u * Math.PI) * 18;
-        slot = 5;
+        // Steps back beaming at the glint; the unpinned cloth slides down the flank
+        const u = Math.min(1, (lt - 1.05) / 0.17);
+        mPose = "happy"; mFi = charFrameAt("moy", "close", "happy", lt - 1.05, false);
+        mx = FLANK_X + Math.round(6 * (1 - (1 - u) * (1 - u))); my = GRASS;
+      } else if (lt < 1.90) {
+        // Walks left to the bench, easing in and out
+        const u = (lt - 1.48) / 0.42;
+        mPose = "walk"; mFi = charFrameAt("moy", "close", "walk", lt - 1.48);
+        mx = Math.round(FLANK_X + 6 + (HOP_X - FLANK_X - 6) * ease(u)); my = GRASS;
+      } else if (lt < 2.40) {
+        // Hops up onto the seat: crouch on the grass, rise and apex along an arc, turning to face A in the air
+        const h = lt - 1.90;
+        mPose = "hop"; mFi = charFrameAt("moy", "close", "hop", h, false);
+        if (mFi === 0) { mx = HOP_X; my = GRASS; }
+        else if (mFi >= 3) { mx = SEAT_X; my = SEAT; mFlip = false; }
+        else {
+          const u = Math.min(1, (h - 2 / 12) / (3 / 12));
+          mx = Math.round(HOP_X + (SEAT_X - HOP_X) * u);
+          my = Math.round(GRASS + (SEAT - GRASS) * u - 5 * Math.sin(Math.PI * u));
+          mFlip = mFi === 1;
+        }
       } else {
-        // Standing on the right half of the two-seat bench, feet on the seat (benchTop=162), A at its upper right
-        mx = 142; my = benchTop; slot = 6;
-        if (lt >= 2.50 && lt < 2.58) {
-          // Anticipation: a small squash and lean back before the body tap
-          mx = 140; my = benchTop + 1; slot = 6;
-        } else if (lt >= 2.58 && lt < 2.65) {
-          // The lean: the body slides right along the seat until its side meets A
-          const u = (lt - 2.58) / 0.07;
-          mx = 140 + (149 - 140) * u; slot = 7;
-        } else if (lt >= 2.65 && lt < 2.86) {
-          // Body tap: the right side rests against A's left edge (no arm)
-          mx = 149; slot = 7;
-        } else if (lt >= 2.86 && lt < 3.18) {
-          // Eases back upright to the middle of its half of the seat, beaming at the waking screen
-          const u = (lt - 2.86) / 0.32;
-          mx = 149 + (142 - 149) * (1 - (1 - u) * (1 - u)); slot = 8;
-        } else if (lt >= 3.18) {
-          slot = 8;
+        // On the seat, facing A: lean back, bump A with the right side (the contact frame lands at 2.65 s),
+        // settle, then look up at the waking screen and breathe
+        mx = SEAT_X; my = SEAT; mFlip = false;
+        const b = lt - 2.40, bl = charRowSec("moy", "close", "bump");
+        if (b < bl) { mPose = "bump"; mFi = charFrameAt("moy", "close", "bump", b, false); }
+        else {
+          mPose = "look_up";
+          const g = b - bl;
+          mFi = g < 4 / 12 ? 0 : 1;
         }
       }
 
-      // Unpinned cloth slides down machine right flank (1.05..1.34) then sits as a rumpled heap on grass (1.34..3.50)
-      if (fxS) {
-        if (lt >= 1.05 && lt < 1.34) {
-          const cu = (lt - 1.05) / 0.29;
-          const cx = 199 - 8 - ox - dx;
-          const cy = Math.round(156 + cu * cu * 22) - 9 - oy - dy;
-          blitLitSprite(fb, vpW, vpH, fxS, fxL, 0, 0, 16, 18, cx, cy, rampsFocus, lit);
-        } else if (lt >= 1.34) {
-          const hx = 202 - 8 - ox - dx;
-          const hy = 184 - 10 - oy - dy;
-          blitLitSprite(fb, vpW, vpH, fxS, fxL, 64, 0, 16, 12, hx, hy, rampsFocus, lit);
-        }
+      // The cloth: pinned in Moy's polish frames, then the library's detached cloth slides down the flank
+      // (1.05..1.34) and lies as a heap on the grass
+      if (lt >= 1.05 && lt < 1.34) {
+        const cu = (lt - 1.05) / 0.29;
+        drawChar(fb, vpW, vpH, "moy", "close", "cloth", 0, 203 - ox - dx, Math.round(172 + cu * cu * 13) - oy - dy,
+                 { map: cmap });
+      } else if (lt >= 1.34) {
+        drawChar(fb, vpW, vpH, "moy", "close", "cloth", 1, 203 - ox - dx, GRASS - oy - dy, { map: cmap });
       }
-
-      const dstX = Math.round(mx) - 20 - ox - dx;
-      const dstY = Math.round(my) - 36 - oy - dy;
-      if (lt < 1.05 && slot === 1) {
-        const qx = 194 - ox - dx, qy = 154 - oy - dy;
+      if (lt < 1.05 && (mFi === 1 || mFi === 3)) {
+        // Squeak ticks off the cloth on the shimmy's push frames
+        const qx = 198 - ox - dx, qy = 160 - oy - dy;
         fbLine(fb, vpW, vpH, qx, qy, qx - 4, qy - 3, 7);
-        fbLine(fb, vpW, vpH, qx, qy + 10, qx - 4, qy + 13, 7);
+        fbLine(fb, vpW, vpH, qx, qy + 12, qx - 4, qy + 15, 7);
       }
-      blitLitSprite(fb, vpW, vpH, moyS, moyL, slot * 40, 0, 40, 40, dstX, dstY, rampsFocus, lit);
+      drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, mx - ox - dx, my - oy - dy, { flip: mFlip, map: cmap });
 
-      // Zip, arrived in Shot 01, waits on the grass right of the machine where it stopped: clear of the cloth
-      // heap and of Moy's walk, it fidgets on the spot and watches Moy polish, walk and tap (terrace_zip_expr
-      // faces left, toward Moy). Shot 03's glass does not see it; Shot 04 has it rush over to look.
-      const zipS = assets["terrace_zip_expr.png"];
-      const zipL = assets["terrace_zip_expr_light.png"];
-      if (zipS) {
-        const zx = 254, zy = 185;
-        let zSlot = 1, hop = 0;
-        if (lt < 1.05) {
-          // Watching the polish: impatient little hops, squint and peer
-          zSlot = (Math.floor(lt * 3) & 1) ? 3 : 1;
-          hop = Math.round(Math.abs(Math.sin(lt * Math.PI * 3)) * 2);
-        } else if (lt < 1.48) {
-          zSlot = 2; // side-eye at the glint
-        } else if (lt < 2.50) {
-          // Moy walks and hops up: Zip bounces faster, nearly there
-          zSlot = (Math.floor(lt * 5) & 1) ? 3 : 1;
-          hop = Math.round(Math.abs(Math.sin(lt * Math.PI * 5)) * 3);
-        } else if (lt < 2.65) {
-          zSlot = 1;
-        } else {
-          zSlot = 0; // the tap and the waking screen: wide eyes, about to rush over
-          hop = lt < 2.80 ? 2 : 0;
-        }
-        blitLitSprite(fb, vpW, vpH, zipS, zipL, zSlot * 30, 0, 30, 24, zx - 14 - ox - dx, zy - 22 - hop - oy - dy,
-                      rampsFocus, lit, false, new Set([0, 7, 8, 10]));
-      }
+      // Zip, arrived in Shot 01, waits on the grass right of the machine where it stopped, facing Moy: it
+      // breathes and hops impatiently through the polish, starts at the glint, bounces while Moy walks and
+      // hops, holds still for the tap, and starts again a few frames after it. Shot 03's glass does not see
+      // it; Shot 04 has it rush over to look.
+      let zPose = "idle", zFi = 0;
+      if (lt < 0.55) { zPose = "idle"; zFi = charFrameAt("zip", "close", "idle", lt); }
+      else if (lt < 1.12) { zPose = "hop"; zFi = charFrameAt("zip", "close", "hop", lt - 0.55, false); }
+      else if (lt < 1.50) { zPose = "surprised"; zFi = charFrameAt("zip", "close", "surprised", lt - 1.12, false); }
+      else if (lt < 2.40) { zPose = "hyped"; zFi = charFrameAt("zip", "close", "hyped", lt - 1.50); }
+      else if (lt < 2.74) { zPose = "idle"; zFi = 0; }
+      else if (lt < 3.10) { zPose = "surprised"; zFi = charFrameAt("zip", "close", "surprised", lt - 2.74, false); }
+      else { zPose = "lean_right"; zFi = charFrameAt("zip", "close", "lean_right", lt - 3.10, false); }
+      drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, 262 - ox - dx, 186 - oy - dy, { flip: true, map: cmap });
 
       if (lt >= 1.08 && lt <= 1.46 && fxS) {
         const gAge = (lt - 1.08) / 0.38;
@@ -1972,10 +2045,10 @@
       if (!insideMirrorBuf || insideMirrorBuf.length !== n) insideMirrorBuf = new Uint8Array(n);
       const mb = insideMirrorBuf;
       mb.fill(255);
-      drawInsideBench(mb, vpW, vpH, ox, oy, opts.benchScale || 4);
+      drawInsideBench(mb, vpW, vpH, ox, oy, opts.benchScale || 3);
       drawChars(rampsFocus, ox, oy, mb);
       drawInsideDeckLip(mb, vpW, vpH, ox, oy);
-      drawCRTLipButton(mb, vpW, vpH, ox, oy, !!opts.btnPressed, opts.btnGlow || 0);
+      drawCRTLipButton(mb, vpW, vpH, ox, oy, !!opts.btnPressed, opts.btnGlow || 0, opts.capX || 296, opts.capH || 15);
       drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickTilt || 0);
       const k = 383 - 2 * ox;
       for (let y = 0; y < vpH; y++) {
@@ -2088,28 +2161,15 @@
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
       shudderX, fillPx, coughDip, btnGlow: tapGlow,
     }, (rampsFocus, ox, oy, fb) => {
-      const moyS = assets["terrace_moy_expr.png"];
-      const moyL = assets["terrace_moy_expr_light.png"];
-      let slot = 0, dy = 0;
-      if (lt < 0.75) {
-        dy = -Math.round(Math.abs(Math.sin(lt * 10)) * 3);
-        slot = (lt >= 0.14 && lt <= 0.36) ? 1 : 0;
-      } else if (lt < 1.45) {
-        const leanIn = Math.max(0, Math.min(1, (lt - 0.90) / 0.35));
-        dy = Math.round(leanIn * 4);
-        const blink = (lt >= 0.94 && lt <= 1.04) || (lt >= 1.26 && lt <= 1.34);
-        slot = blink ? 2 : (lt >= 1.08 ? 3 : 0);
-      } else if (lt < 1.75) {
-        dy = -2; slot = 4; // HUGE eyes-pop shock on bar cough!
-      } else if (lt < 2.45) {
-        dy = 1; slot = (lt >= 1.82) ? 5 : 4; // eyes track coughed stray pixel down-right!
-      } else {
-        slot = (lt >= 2.48 && lt <= 2.58) ? 2 : 0; // sweet patient blink & smile!
-      }
-      // Terrace Moy nearest-neighbour x4, standing on the bench plank (feet at y 184) behind the bar
-      const dstX = 160 - 48 - ox;
-      const dstY = 92 + dy - oy;
-      blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, slot * 24, 0, 24, 24, dstX, dstY, 4, rampsFocus, lit);
+      // Moy x3 on the bench plank (terrace order x 160, so the glass shows it right of centre, facing the
+      // bar): it bounces happily as the first chunk lights, waits and blinks through the stall, leans in,
+      // jumps at the cough, tracks the stray pixel down, blinks and smiles.
+      const B = charBeat("moy", "close", [
+        ["idle", 0.14], ["happy", 0.62, { loop: false }], ["idle", 0.18], ["blink", 0.25, { loop: false }],
+        ["idle", 0.08], ["lean_right", 0.30, { loop: false }], ["surprised", 0.30, { loop: false }],
+        ["track", 0.70, { loop: false }], ["blink", 0.25, { loop: false }], ["idle", 1.0],
+      ], lt);
+      drawBeat(fb, vpW, vpH, "moy", "close", B, 160 - ox, INSIDE_PLANK_Y - oy, { scale: 3 });
     }, (bx, by, bw, bh, ox, oy) => {
       // Glitch scanline flash + COUGHED STRAY PIXEL arcing off the 2nd loading chunk!
       if (lt >= 1.52 && lt <= 1.76) {
@@ -2142,71 +2202,64 @@
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
       camX, fillPx: 40, barStutter, coughDip: barStutter,
     }, (rampsFocus, ox, oy, fb) => {
-      const moyS = assets["terrace_moy_expr.png"];
-      const moyL = assets["terrace_moy_expr_light.png"];
-      const zipS = assets["terrace_zip_expr.png"];
-      const zipL = assets["terrace_zip_expr_light.png"];
       const props = assets["props_sheet.png"];
-      const zipExempt = new Set([0, 7, 8, 10]);
+      const ease = (u) => 1 - (1 - u) * (1 - u);
+      // Moy x3 (terrace order: left, facing Zip) scoots 160 -> 130 a few frames after Zip appears, startled,
+      // watches it, blinks, and worries as the hops speed up.
+      const scoot = lt < 0.28 ? 0 : Math.min(1, (lt - 0.28) / 0.30);
+      const moyX = Math.round(160 + (130 - 160) * ease(scoot));
+      const MB = charBeat("moy", "close", [
+        ["idle", 0.28], ["surprised", 0.50, { loop: false }], ["idle", 0.30], ["blink", 0.25, { loop: false }],
+        ["idle", 0.37], ["worried", 0.80], ["track", 1.0, { loop: false }],
+      ], lt);
 
-      // Moy (terrace sprite x4, no cloth) scoots 160 -> 130 in terrace order (rightward on screen, stopping clear
-      // of the joystick) when Zip skids in
-      const scoot = lt < 0.25 ? 0 : Math.min(1, (lt - 0.25) / 0.35);
-      const moyX = Math.round(160 + (130 - 160) * scoot);
-      const nodY = Math.round(Math.sin(lt * 8.4) * 2);
-      const moyCurious = (lt >= 2.02);
-      const moySlot = moyCurious ? 6 : ((lt >= 0.35 && lt <= 0.90) ? 6 : (((Math.floor(lt * 4) % 3) === 0) ? 1 : 0));
-      blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, moySlot * 24, 0, 24, 24, moyX - 48 - ox, 92 + Math.min(0, nodY) - oy, 4, rampsFocus, lit);
-
-      // Zip (terrace sprite x4 -> 120x96 slot) skids in (from the left on screen) and hops whole-body 2->4->6 Hz!
+      // Zip x3 comes up from the grass beyond the bench's end, hops onto the plank and skids along it to Moy's
+      // side, side-eyes Moy, hops faster and faster (2 -> 4 -> 6 Hz, the impatient row's faces escalating),
+      // twitches and locks its eyes down onto the button, turning to face it.
       if (lt >= 0.20) {
-        let zx = 244, zy = 88, zSlot = 1, sweatY = -1;
-        if (lt < 0.60) {
-          // Zip comes up from the grass beyond the bench's end, hops onto the plank (landing at u 0.30) and
-          // skids along it to Moy's side, the skid smoke curling off the plank
-          const u = (lt - 0.20) / 0.40;
-          const ease = 1 - (1 - u) * (1 - u);
-          zx = Math.round(372 + (244 - 372) * ease);
-          zSlot = 0;
-          if (u < 0.30) {
-            const v = u / 0.30;
-            zy = Math.round(102 + (88 - 102) * v - Math.sin(v * Math.PI) * 16);
-          } else if (props) {
+        const ZX = 244;
+        let zx = ZX, zy = INSIDE_PLANK_Y, pose = "skid", fi = 0, flip = true, sweatY = -1;
+        if (lt < 0.36) {
+          // The hop up onto the plank: an arc, the hop row's rise and apex
+          const v = (lt - 0.20) / 0.16;
+          zx = Math.round(372 + (300 - 372) * v);
+          zy = Math.round(INSIDE_PLANK_Y + 14 * (1 - v) - Math.sin(v * Math.PI) * 18);
+          pose = "hop"; fi = v < 0.4 ? 1 : 2;
+        } else if (lt < 1.00) {
+          const u = Math.min(1, (lt - 0.36) / 0.30);
+          zx = Math.round(300 + (ZX - 300) * ease(u));
+          if (lt < 0.36 + charRowSec("zip", "close", "skid")) { pose = "skid"; fi = charFrameAt("zip", "close", "skid", lt - 0.36, false); }
+          else { pose = "impatient"; fi = 0; }  // the side-eye at Moy
+          if (u < 1 && props) {
             for (let p = 0; p < 3; p++) {
-              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 32 + p * 12 - ox, 174 - p * 9 - oy);
+              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 30 + p * 12 - ox, 172 - p * 9 - oy);
             }
           }
-        } else if (lt < 1.00) {
-          zSlot = (lt >= 0.75 && lt <= 0.92) ? 2 : 1; // skeptical side-eye left at Moy!
-        } else if (lt < 2.00) {
+        } else if (lt < 2.02) {
+          // Hops: airborne and squash frames of the impatient row at 2, 4 then 6 Hz, the face escalating
           const p = lt - 1.00;
           const freq = p < 0.45 ? 2 : (p < 0.75 ? 4 : 6);
-          const hopUp = (Math.floor(p * freq * 2) & 1) === 1;
-          zy = 88 + (hopUp ? -10 : 0); // whole body + red-white sneakers visibly hopping on the bench plank
-          zSlot = p < 0.45 ? 3 : 4;
+          const up = (Math.floor(p * freq * 2) & 1) === 0;
+          pose = "impatient";
+          fi = p < 0.45 ? (up ? 1 : 2) : (up ? 3 : 4);
+          if (up) zy -= 6;
           if (p >= 0.75) {
             sweatY = Math.round(112 + (((p - 0.75) / 0.25) % 1) * 26);
             if (props) {
-              for (let s = 0; s < 2; s++) {
-                const su = (((p - 0.75) * 3.6 + s * 0.5) % 1);
-                blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx - 18 + s * 34 - ox, Math.round(88 - su * 22) - oy);
+              for (let s2 = 0; s2 < 2; s2++) {
+                const su = (((p - 0.75) * 3.6 + s2 * 0.5) % 1);
+                blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx - 18 + s2 * 34 - ox, Math.round(84 - su * 22) - oy);
               }
             }
           }
-          if (props) {
-            for (let s = 0; s < 3; s++) {
-              const su = ((p * 1.4 + s * 0.33) % 1);
-              blitSprite(fb, vpW, vpH, props, su > 0.5 ? 0 : 10, su > 0.5 ? 12 : 11, su > 0.5 ? 8 : 12, su > 0.5 ? 8 : 10,
-                         Math.round(zx + 32 + Math.sin(p * 8 + s) * 4) - ox, Math.round(196 - su * 40) - oy);
-            }
-          }
+        } else if (lt < 2.24) {
+          // Wild eye twitch
+          pose = "impatient"; fi = (Math.floor(lt * 12) & 1) ? 3 : 4;
         } else {
-          // 13.75..14.25 s: wild comic eye twitch (2.02..2.24) -> fierce lock down onto unlabelled button at lip!
-          const twitch = (lt >= 2.02 && lt <= 2.24);
-          zSlot = twitch ? 5 : 6;
-          zy = twitch ? 84 : 88;
+          // Turns to the button and locks on
+          pose = "lock_on"; fi = charFrameAt("zip", "close", "lock_on", lt - 2.24, false); flip = false;
         }
-        blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zSlot * 30, 0, 30, 24, zx - 56 - ox, zy - oy, 4, rampsFocus, lit, false, zipExempt);
+        drawChar(fb, vpW, vpH, "zip", "close", pose, fi, zx - ox, zy - oy, { scale: 3, flip });
         if (sweatY >= 0) {
           const sx = zx + 26 - ox, sy = sweatY - oy;
           fbRect(fb, vpW, vpH, sx - 1, sy - 1, 7, 9, 0);
@@ -2214,6 +2267,8 @@
           fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 2, 2, 7);
         }
       }
+      // Moy is drawn over Zip, so Zip's streaming ties pass behind it
+      drawBeat(fb, vpW, vpH, "moy", "close", MB, moyX - ox, INSIDE_PLANK_Y - oy, { scale: 3 });
     });
   }
 
@@ -2232,21 +2287,26 @@
       return s - Math.floor(s);
     };
 
+    // Zip's presses are the library's body bumps: a press is a frame that carries a contact. Stage 1: two
+    // deliberate taps (bump row); Stage 2: four brisk slams (feral_mash wind-up and contact); Stage 3: the
+    // feral_mash row looping, three contacts a cycle.
     let stage = 1;
     let amp = 0;
-    let pressed = false;
+    let zPose = "bump", zFi = 0;
+    const tick = Math.floor(lt * 12 + 1e-6);
     if (lt < 0.60) {
       stage = 1; amp = 0;
-      pressed = (lt >= 0.04 && lt < 0.20) || (lt >= 0.38 && lt < 0.54);
+      zPose = "bump"; zFi = [0, 1, 2, 3, 1, 2, 3, 3][Math.min(7, tick)];
     } else if (lt < 1.40) {
       stage = 2; amp = 1;
       const p = lt - 0.60;
-      const hitIdx = Math.floor(p / 0.18);
-      pressed = hitIdx < 4 && (p - hitIdx * 0.18) < 0.09;
+      const k = Math.floor(p / 0.20), q = p - k * 0.20;
+      zPose = "feral_mash"; zFi = k >= 4 ? 2 : (q < 1 / 12 ? 0 : (q < 2 / 12 ? 1 : 2));
     } else {
       stage = 3; amp = lt < 2.20 ? 2 : 3;
-      pressed = (Math.floor(lt * 24) % 2) === 0; // 12 Hz manic body-bump mashing!
+      zPose = "feral_mash"; zFi = charFrameAt("zip", "close", "feral_mash", lt - 1.40);
     }
+    const pressed = !!charRow("zip", "close", zPose).frames[zFi].contact;
 
     const shakeTick = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(shakeTick * 1.37) * 2 - 1) * amp) : 0;
@@ -2261,87 +2321,39 @@
       shudderX,
       fillPx: 40,
       stickTilt: (stage === 3 && pressed) ? ((Math.floor(t * 24) & 2) ? 2 : -2) : 0,
-      benchScale: 5,
+      benchScale: 4,
+      capX: 302, capH: 42,
       btnPressed: pressed,
       btnGlow: pressed ? 0.9 : 0,
       barBurp: burpActive,
       barSnow: stage === 3,
       boltRattle: stage >= 2,
     }, (rampsFocus, ox, oy, fb) => {
-      const moyS = assets["terrace_moy_expr.png"];
-      const moyL = assets["terrace_moy_expr_light.png"];
-      const zipS = assets["terrace_zip_expr.png"];
-      const zipL = assets["terrace_zip_expr_light.png"];
       const props = assets["props_sheet.png"];
-      const zipExempt = new Set([0, 7, 8, 10]);
-
-      // 2) Giant x5 Terrace Moy (right on screen, 120x120 slot -> 100x105 body; ZERO cloth, ZERO cheek hands!)
-      const wJitter = (Math.floor(t * 24) % 2 === 0) ? -1 : 1;
-      // Moy stands far enough from the right lip (terrace order: from the left) that its body clears the joystick
-      let moyX = 140, moyY = 69, moySlot = 6, moySweat = -1;
-      if (stage === 1) {
-        moySlot = 6; // polite glance right at Zip
-      } else if (stage === 2) {
-        moySlot = lt >= 1.05 ? 7 : 6;
-        if (lt >= 1.05) {
-          moyX = 136;
-          moySweat = Math.min(1, (lt - 1.05) / 0.35);
-        }
-      } else {
-        // No-arms terror: shiver +-1px, shrunk/squashed slots 8/9, huge darting eyes, wavy mouth, sweatdrop!
-        moyX = 134 + wJitter;
-        moyY = 69 - (wJitter > 0 ? 1 : 0);
-        moySlot = lt >= 2.20 ? 9 : 8;
-        moySweat = ((lt - 1.40) * 1.1) % 1;
-      }
-      if (moyS) {
-        blitLitSpriteScaled(fb, vpW, vpH, moyS, moyL, moySlot * 24, 0, 24, 24, moyX - 60 - ox, moyY - oy, 5, rampsFocus, lit);
-      }
-      // Sliding cyan sweatdrop on Moy's right temple in Stages 2 & 3!
-      if (moySweat >= 0) {
-        const sx = moyX + 24 - ox;
-        const sy = Math.round(94 + moySweat * 24) - oy;
-        fbRect(fb, vpW, vpH, sx - 1, sy - 1, 7, 9, 0);
-        fbRectFill(fb, vpW, vpH, sx, sy, 5, 7, 27);
-        fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 2, 2, 7);
-      }
-
-      // 3) Giant x5 Terrace Zip (left on screen; terrace order below). Every press is a body bump: Zip lurches down-right so the outlined
-      //    lower-right corner of its body knocks the cap's top-left edge and the cap dips; the sneakers stay
-      //    left of the cap. Stage 3 alternates rest and bump at 12 Hz with speed ticks trailing up-left.
-      // On contact Zip's outlined lower-right body corner (terrace order) lands on the cap's top-left edge, the
-      // cap dips and flashes, and Zip squashes against it: one plain body row (row 13) drops out, so the top
-      // rides 5 px down while the band and sneakers stay put.
-      let zipX = 242, zipY = 64, zipSlot = 6;
-      const bumpX = 10, bumpY = 20;
-      if (stage === 1) {
-        zipSlot = pressed ? 7 : 6;
-      } else if (stage === 2) {
-        zipSlot = pressed ? 7 : 4;
-      } else {
-        zipSlot = (Math.floor(lt * 12) % 2) === 0 ? 8 : 9;
-      }
-      if (pressed) { zipX += bumpX; zipY += bumpY; }
+      // Zip x4 (terrace order: right, facing the button) stands at the plank's end, its front lower body corner
+      // just short of the cap's top-left edge: each contact frame carries it over the edge and the cap dips.
+      const zipX = 240, zipY = INSIDE_PLANK_Y;
+      const z = drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, zipX - ox, zipY - oy, { scale: 4 });
       if (stage === 3 && pressed) {
         for (let m = 0; m < 4; m++) {
-          const lx = zipX - 62 + m * 5 - ox, ly = zipY + 16 + m * 22 - oy;
+          const lx = z.body[0] - 12 + m * 5, ly = z.body[1] + 16 + m * 22;
           fbLine(fb, vpW, vpH, lx - 10, ly - 7, lx, ly, 7);
         }
       }
-      if (zipS) {
-        const zdx = zipX - 70 - ox, zdy = zipY - oy;
-        if (pressed) {
-          blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 0, 30, 13, zdx, zdy + 5, 5, rampsFocus, lit, false, zipExempt);
-          blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 14, 30, 10, zdx, zdy + 70, 5, rampsFocus, lit, false, zipExempt);
-        } else {
-          blitLitSpriteScaled(fb, vpW, vpH, zipS, zipL, zipSlot * 30, 0, 30, 24, zdx, zdy, 5, rampsFocus, lit, false, zipExempt);
-        }
-      }
+      // Moy x4 (terrace order: left, facing Zip): a polite look, the start at the burp, then the no-arms
+      // terror of the worried row (shiver, sweat, trembling mouth) with its eyes darting wide.
+      const MB = charBeat("moy", "close", [
+        ["idle", 0.60], ["blink", 0.25, { loop: false }], ["idle", 0.20], ["surprised", 0.35, { loop: false }],
+        ["worried", 1.6],
+      ], lt);
+      if (MB.pose === "worried" && lt >= 2.20 && (Math.floor(lt * 4) & 1)) { MB.pose = "surprised"; MB.fi = 1; }
+      drawBeat(fb, vpW, vpH, "moy", "close", MB, 126 - ox, INSIDE_PLANK_Y - oy, { scale: 4 });
+
       // Flying cyan exertion droplets bursting off Zip's sweatband in Stage 3!
       if (stage === 3) {
         for (let d = 0; d < 2; d++) {
           const u = ((lt - 1.40) * 3.5 + d * 0.5) % 1;
-          const dx = Math.round(zipX + 36 + u * 22) - ox;
+          const dx = Math.round(zipX + 40 + u * 22) - ox;
           const dy = Math.round(86 - Math.sin(u * Math.PI) * 15 + d * 11) - oy;
           fbRect(fb, vpW, vpH, dx - 1, dy - 1, 6, 6, 0);
           fbRectFill(fb, vpW, vpH, dx, dy, 4, 4, 27);
@@ -2377,8 +2389,8 @@
         for (let i = 0; i < 7; i++) {
           const a = hash1(sp * 3.1 + i * 1.7) * Math.PI * 1.05 - Math.PI * 1.02;
           const dist = 12 + hash1(sp * 7.3 + i * 2.3) * 32;
-          const px = Math.round(85 - Math.cos(a) * dist) - ox; // mirrored: A sits at the bottom-left lip
-          const py = Math.round(190 + Math.sin(a) * dist) - oy;
+          const px = Math.round(80 - Math.cos(a) * dist) - ox; // mirrored: A sits at the bottom-left lip
+          const py = Math.round(172 + Math.sin(a) * dist) - oy;
           const col = (i % 2 === 0) ? 10 : 7;
           fbRect(fb, vpW, vpH, px - 1, py - 1, 5, 5, 0);
           fbRectFill(fb, vpW, vpH, px, py, 3, 3, col);
@@ -5313,42 +5325,19 @@
 
       // Special dynamic layer 8: Moy & Zip (terrace arrival) on Castle Hill's shared depth plane (focus saturation)!
       if (li === 7) {
-        const moySheet = assets["moy_sheet.png"];
-        const moyLight = assets["moy_sheet_light.png"];
-        const fr = currentMoyFrame(zipState);
-        const sx0 = fr * 32;
-        const dstX = MOY_X - ox - dx;
-        const dstY = MOY_Y - oy - dy;
-        for (let y = 0; y < 32; y++) {
-          const py = dstY + y;
-          if (py < 0 || py >= vpH) continue;
-          for (let x = 0; x < 32; x++) {
-            const px = dstX + x;
-            if (px < 0 || px >= vpW) continue;
-            const si = y * moySheet.w + (sx0 + x);
-            let c = moySheet.data[si];
-            if (c === TRANSP) continue;
-            if (targetLayerIdx >= 0 && state.showLightMaps) {
-              fb[py * vpW + px] = LIGHT_VIS_MOY64[moyLight.data[si] & 7];
-              continue;
-            }
-            if (lit) {
-              const lv = moyLight.data[si];
-              if (c !== 7 && lv < 5) c = rampsFocus[c][lv];
-              if (SHOT01_LIVE_CRT) {
-                const wx = MOY_X + x, wy = MOY_Y + y;
-                const sDist = Math.hypot((wx - (SCR_X + SCR_W * 0.5)) * 0.9, wy - (SCR_Y + SCR_H));
-                const bayer = BAYER4[py & 3][px & 3] / 16.0;
-                const glowRad = isNight ? 54.0 : 30.0;
-                const glow = (1.0 - sDist / glowRad) * screenPulse;
-                if (c !== 0 && c !== 7 && glow > (isNight ? 0.26 : 0.44) + bayer * 0.48 && x < (isNight ? 18 : 11)) {
-                  c = cyanTint[c];
-                }
-              }
-            }
-            fb[py * vpW + px] = c;
-          }
+        // Moy faces the cabinet's right flank and polishes it with the cloth pinned against it; it glances
+        // back over its shoulder at Zip a few frames after the skid starts, then keeps the smile, breathing.
+        const loopT = ((t % 5.5) + 5.5) % 5.5;
+        const tGlance = ZIP_RUN0 + (ZIP_RUN1 - ZIP_RUN0) * 0.94 + 0.25;
+        let mPose = "polish", mFi = charFrameAt("moy", "close", "polish", loopT);
+        if (isNight) { mPose = "sleep"; mFi = charFrameAt("moy", "close", "sleep", t); }
+        else if (zipState.active && loopT >= tGlance) {
+          mPose = "cloth_glance";
+          const g = loopT - tGlance, gl = charRowSec("moy", "close", "cloth_glance");
+          mFi = g < gl ? charFrameAt("moy", "close", "cloth_glance", g, false) : 2 + (Math.floor((g - gl) * 2) & 1);
         }
+        const moyMap = lit ? (c) => (c !== 7 ? rampsFocus[c][2] : c) : null;
+        drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, MOY_X - ox - dx, MOY_Y - oy - dy, { flip: true, map: moyMap });
         if (isNight && targetLayerIdx < 0) {
           drawSleepZzz(fb, vpW, vpH, ox, oy, dx, dy, t);
         }

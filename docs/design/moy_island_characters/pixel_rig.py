@@ -897,6 +897,20 @@ def moy_cloth(f: Frame) -> None:
     f.meta["prop_tip"] = [nbx + S["W"] + (2 if f.d == 1 else 1), nby + (13 if f.d == 1 else 6) + dy]
 
 
+# The cloth off Moy's flank: 0 hanging as it slides, 1 the heap it lands in.
+MOY_CLOTH_PROP = {
+    "close": (("kkkkk..", "kwwllkk", "kwwllwk", "kllwwlk", "kllwwlk", ".klwwk.", "..kkk.."),
+              ("...kkkk...", ".kkwwllkk.", "kwwllwwllk", "kllwwllwwk", ".kkkkkkkk.")),
+    "wide": (("kkkk", "kwlk", "klwk", ".kk."), (".kkk.", "kwlwk", "kkkkk")),
+    "far": (("w",), ("ww",)),
+}
+
+
+def moy_cloth_prop(f: Frame, frame: int) -> None:
+    rows = MOY_CLOTH_PROP[f.size][frame]
+    f.stamp(f.ax - len(rows[0]) // 2, f.ground - len(rows), rows, {"w": 7, "l": 23})
+
+
 def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
     P = pose
     return [
@@ -907,6 +921,12 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
                     P(x_cloth=1, lean=1, eyes="happy", hold=2),
                     P(x_cloth=1, lean=2, sq=1, eyes="happy", x_cloth_dy=1, hold=2)]),
         ("idle_cloth", [P(x_cloth=1, hold=6), P(x_cloth=1, sq=-1, hold=6)]),
+        ("cloth_glance", [P(x_cloth=1, look=(-1, 0), hold=4),
+                          P(x_cloth=1, look=(-1, 0), eyes="happy", mouth="grin", sq=-1, hold=3),
+                          P(x_cloth=1, look=(-1, 0), mouth="smile", hold=6),
+                          P(x_cloth=1, look=(-1, 0), mouth="smile", sq=-1, hold=6)]),
+        ("cloth", [P(x_only="cloth", x_frame=0, hold=2), P(x_only="cloth", x_frame=1, hold=6)]),
+        ("sleep", [P(eyes="closed", mouth="flat", sq=-2, hold=12), P(eyes="closed", mouth="flat", sq=-1, hold=12)]),
         ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=2),
                     P(eyes="wide", brows="raised", mouth="O", lean=-3, lift=3, feet="tuck", hold=1),
                     P(eyes="closed", brows="worried", mouth="yell", lean=-6, lift=4, x=-2, feet="tuck", hold=1),
@@ -924,6 +944,9 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
                             P(eyes="angry", brows="angry", mouth="smile", sq=1, hold=2),
                             P(eyes="angry", brows="angry", mouth="smile", hold=4)]),
         ("curious", [P(mouth="o", look=(1, -1), brows="raised", lean=1, hold=4)]),
+        ("track", [P(eyes="wide", brows="raised", look=(1, -1), mouth="o", hold=3),
+                   P(eyes="wide", brows="raised", look=(1, 0), mouth="o", hold=3),
+                   P(eyes="wide", brows="raised", look=(1, 1), mouth="o", sq=-1, hold=6)]),
         ("droop_sit", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-3, hold=8)]),
     ]
 
@@ -1057,6 +1080,8 @@ def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
                     P(eyes="open", look=(-1, 0), brows="worried", mouth="tremble", hold=2),
                     P(eyes="open", look=(1, 0), brows="worried", mouth="tremble", hold=2),
                     P(eyes="half", look=(-1, 1), brows="worried", mouth="tremble", sweat=True, hold=6)]),
+        ("lock_on", [P(eyes="angry", brows="angry", look=(1, 1), mouth="teeth", sq=-1, hold=2),
+                     P(eyes="angry", brows="angry", look=(1, 1), mouth="teeth", sq=-2, lean=1, hold=6)]),
         ("hyped", [P(eyes="open", look=(1, 0), mouth="grin", hold=3),
                    P(eyes="happy", mouth="grin", lift=2, feet="tuck", sq=2, hold=2)]),
         ("puff", [pose(x_only="puff", x_frame=0, hold=1), pose(x_only="puff", x_frame=1, hold=2),
@@ -1746,6 +1771,7 @@ CHARS: Dict[str, dict] = {
         colors=dict(B=13, N=2, S=6, F=2, E=7),
         base={},
         parts=dict(front=(moy_cloth,)),
+        props=dict(cloth=moy_cloth_prop),
         signature=moy_rows,
     ),
     "zip": dict(

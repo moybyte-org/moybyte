@@ -65,8 +65,9 @@ SHOT01_LIVE_CRT = False
 # Live Moy's Jump CRT screen rectangle on the smaller 3/4 Game Machine (exact 48x36 = 6x4.5 tiles, 4:3)
 SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H = 58, 99, 48, 36
 
-# Moy world anchor on the sunlit green grass terrace pressed right beside the Game Machine flank
-MOY_WORLD_X, MOY_WORLD_Y = 102, 152
+# Moy's ground point (the library frame's anchor) on the sunlit grass terrace, its cloth against the
+# Game Machine's right flank
+MOY_WORLD_X, MOY_WORLD_Y = 123, 180
 
 # Control-deck chunky A button centre (used for local red specular glint)
 A_BTN_X, A_BTN_Y = 98, 141
@@ -107,11 +108,11 @@ ZIP_ROUTE = [
     {"u": 0.75, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
     {"u": 0.76, "x": 166, "y": 176, "dir": -1, "plane": "hidden",      "size": "far"},
     {"u": 0.83, "x": 166, "y": 177, "dir": -1, "plane": "hidden",      "size": "near"},
-    {"u": 0.84, "x": 165, "y": 177, "dir": -1, "plane": "behind_hill", "size": "near"},
-    {"u": 0.90, "x": 152, "y": 179, "dir": -1, "plane": "behind_hill", "size": "near"},
-    {"u": 0.91, "x": 150, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
-    {"u": 0.96, "x": 146, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
-    {"u": 1.00, "x": 143, "y": 178, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"u": 0.84, "x": 176, "y": 178, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"u": 0.90, "x": 168, "y": 179, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"u": 0.91, "x": 167, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"u": 0.96, "x": 161, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"u": 1.00, "x": 158, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
 ]
 
 # Persistent sneaker smoke bursts spawned along Zip's route (small 8x8 wisps on far island; full skid clouds on terrace)
@@ -126,9 +127,9 @@ ZIP_SMOKE_PUFFS = [
     {"u": 0.63, "x": 200, "y": 173, "plane": "island",  "sz": 0},
     {"u": 0.68, "x": 188, "y": 172, "plane": "island",  "sz": 0},
     {"u": 0.73, "x": 176, "y": 172, "plane": "island",  "sz": 0},
-    {"u": 0.91, "x": 156, "y": 180, "plane": "terrace", "sz": 1},
-    {"u": 0.95, "x": 152, "y": 179, "plane": "terrace", "sz": 2},
-    {"u": 0.98, "x": 150, "y": 177, "plane": "terrace", "sz": 2},
+    {"u": 0.91, "x": 174, "y": 180, "plane": "terrace", "sz": 1},
+    {"u": 0.95, "x": 170, "y": 179, "plane": "terrace", "sz": 2},
+    {"u": 0.98, "x": 167, "y": 177, "plane": "terrace", "sz": 2},
 ]
 
 
@@ -1619,7 +1620,7 @@ def make_castle_hill() -> PixelBuf:
                 # Organic ground shadows under smaller Game Machine, centred two-seat bench, and Moy
                 gm_d = ((x - 80.0) / 34.0) ** 2 + ((y - 168.0) / 7.5) ** 2
                 stool_d = ((x - 82.0) / 18.5) ** 2 + ((y - 173.0) / 4.0) ** 2
-                moy_d = ((x - (MOY_WORLD_X + 18)) / 10.5) ** 2 + ((y - (MOY_WORLD_Y + 26)) / 3.4) ** 2
+                moy_d = ((x - (MOY_WORLD_X - 2)) / 14.0) ** 2 + ((y - (MOY_WORLD_Y - 2)) / 3.4) ** 2
 
                 if moy_d < 0.72:
                     b.set(x, y, 1, 0)
@@ -3853,6 +3854,26 @@ def render_grade_target_sheet(bundle_js: str, out_path: pathlib.Path) -> None:
     print(f"Wrote BEFORE/NOW/TARGET colour grade sheet: {out_path} ({sheet_w}x{sheet_h})")
 
 
+CHARACTERS_DIR = HERE.parent / "moy_island_characters" / "pixel"
+
+
+def install_character_library() -> dict:
+    """Copy the pixel character library's sheets (docs/design/moy_island_characters/pixel_rig.py) into
+    layers/ as char_<name>_<size>.png, byte for byte, and return sheets.json's characters with each
+    entry's file renamed to its layers/ name. The film draws every character from these sheets."""
+    doc = json.loads((CHARACTERS_DIR / "sheets.json").read_text(encoding="utf-8"))
+    for old in LAYERS_DIR.glob("char_*.png"):
+        old.unlink()
+    chars = {}
+    for name, sizes in doc["characters"].items():
+        chars[name] = {}
+        for size, entry in sizes.items():
+            dst = f"char_{name}_{size}.png"
+            (LAYERS_DIR / dst).write_bytes((CHARACTERS_DIR / entry["file"]).read_bytes())
+            chars[name][size] = {**entry, "file": dst}
+    return {"fps": doc["fps"], "characters": chars}
+
+
 def build_standalone_html(bundle_js: str) -> None:
     """Inline layers_bundle.js into index.html to produce a self-contained single-file viewer."""
     index_path = HERE / "index.html"
@@ -3944,6 +3965,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         _sys.path.insert(0, str(HERE))
     import shots_builder
     extra_shots_meta = shots_builder.build_all_extra_shots(LAYERS_DIR)
+    char_library = install_character_library()
 
     # Four coarse hub Time-of-Day steps + per-depth-plane atmospheric muting (owner decisions 2026-12-03 & 2026-12-04):
     # Pure MOY64 palette remaps/ramps across focus (full sat), mid (moderate step down), and far (most muted, lighter/cooler).
@@ -3974,6 +3996,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "zipSmoke": ZIP_SMOKE_PUFFS,
         },
         "shots": extra_shots_meta,
+        "chars": char_library,
         "moy64": MOY64_RGB,
         "todRamps": tod_ramps,
         "planeRamps": plane_tod_ramps,
