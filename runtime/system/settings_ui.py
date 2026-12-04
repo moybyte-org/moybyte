@@ -9,10 +9,10 @@ in its sub page's frame (`SettingsPages`):
   sessions), and with two or more Remove all forgets every one. Under them
   the SSH host key's fingerprint, for checking a first SSH connection
   reached this console.
-- Bluetooth: the input switch and the central's state, the paired devices
-  (choosing one opens its page: its state, Connect while it has no link,
-  and Forget) and the ones a scan found (choosing one pairs and connects it),
-  and Scan.
+- Bluetooth: the input switch and the central's state; the paired devices,
+  choosing one showing its group (its state, Connect while it has no link,
+  and Forget this device, which forgets that one alone); the ones a scan
+  found, choosing one pairing and connecting it; and Scan.
 - Last crash: the kernel's record, the core dump's size with a button that
   clears it where one is in flash, and Back.
 - USB drive: off, what it does and Turn on (and why it did not, where it
@@ -166,7 +166,8 @@ def bt_poll(sl):
     """The Bluetooth service as the page shows it (`SettingsLayer._bt_refresh`),
     the devices written only where they moved: the paired ones (rows "bp<i>")
     and the rest a scan found (rows "bt<i>"), each <i> its index in
-    `sl.bt_devices`; and the device page's, the selected one's."""
+    `sl.bt_devices`; and the chosen paired device's (`sl.bt_chosen`), which
+    is let go once it is listed no more."""
     enabled, state, name, _preferred, _error = sl._bt_refresh()
     s.bt_on = bool(enabled)
     s.bt_name = name or "No device"
@@ -183,9 +184,12 @@ def bt_poll(sl):
                 {"id": ("bp%d" if dev[3] else "bt%d") % k, "name": str(dev[1]), "value": _say(dev)})
         s.paired = paired
         s.keyboards = found
-    if sl.bt_sel < len(devs):
-        dev = devs[sl.bt_sel]
-        s.bt_dev, s.bt_dev_state, s.bt_dev_on = str(dev[1]), _say(dev) or "Saved", bool(dev[4])
+    dev = next((d for d in devs if d[0] == sl.bt_chosen and d[3]), None)
+    if dev is None:
+        sl.bt_chosen = None
+        s.bt_dev = ""
+    else:
+        s.bt_dev, s.bt_dev_state, s.bt_dev_on = str(dev[1]), _say(dev), bool(dev[4])
 
 
 def bt_picked(row):
@@ -199,19 +203,25 @@ def bt_use(row):
 
 
 def bt_device(row):
+    """A paired device chosen: its group under the lists, focus on its
+    Connect while it has no link, else on its Forget."""
     sl = _sl()
     sl.bt_sel = int(row.id[2:])
+    sl.bt_chosen = sl.bt_devices[sl.bt_sel][0]
     bt_poll(sl)
-    ui.push(bt_device_page)
+    ui.focus("bt_forget" if s.bt_dev_on else "bt_connect")
 
 
 def bt_connect():
-    _sl()._bt_action("connect")
+    sl = _sl()
+    sl._bt_action("connect", sl.bt_chosen)
 
 
 def bt_forget():
-    _sl()._bt_action("forget")
-    ui.pop()
+    sl = _sl()
+    sl._bt_action("forget", sl.bt_chosen)
+    sl.bt_chosen = None
+    s.bt_dev = ""
 
 
 def bt_toggle():
@@ -225,7 +235,7 @@ def bt_scan():
 ui.hook("bt_poll", bt_poll, takes="arg")
 ui.hook("bt_picked", bt_picked, takes="row")
 ui.action("bt_use", "Use", bt_use, takes="row")
-ui.action("bt_device", "Open", bt_device, takes="row")
+ui.action("bt_device", "Choose", bt_device, takes="row")
 ui.action("bt_connect", "Connect", bt_connect)
 ui.action("bt_forget", "Forget this device", bt_forget, hint="Forget")
 ui.action("bt_toggle", "Bluetooth input", bt_toggle)
@@ -242,20 +252,16 @@ def bt_page():
             ui.label("None yet.", shown="!paired")
             with ui.rows("paired", cur="bt_psel", changed="bt_picked"):
                 ui.link("bt_device", "{.value}", label="{.name}", icon="key")
+        with ui.group("Chosen", shown="bt_dev"):
+            ui.info("{bt_dev}", "{bt_dev_state}")
+            ui.button("bt_connect", shown="!bt_dev_on")
+            ui.button("bt_forget", "danger")
         with ui.group("Found"):
             ui.label("{bt_scanning?Scanning...:Scan to find a device.}", shown="!keyboards")
             with ui.rows("keyboards", cur="bt_sel", changed="bt_picked"):
                 ui.link("bt_use", "{.value}", label="{.name}", icon="key")
         with ui.group("Options"):
             ui.link("bt_scan")
-
-
-def bt_device_page():
-    with ui.page(""):
-        with ui.group("Device"):
-            ui.info("{bt_dev}", "{bt_dev_state}")
-            ui.button("bt_connect", shown="!bt_dev_on")
-            ui.button("bt_forget", "danger")
 
 
 # -- Last crash -----------------------------------------------------------------

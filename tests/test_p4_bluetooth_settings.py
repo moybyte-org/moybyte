@@ -159,9 +159,9 @@ def test_a_first_keyboard_is_picked_by_touch_alone(tmp_path):
     assert sl.bt_msg == "Connecting and saving..."
 
 
-def test_a_paired_devices_page_connects_and_forgets_it_by_touch(tmp_path):
-    """Each paired device opens its own page: Connect while it has no link,
-    and Forget, which forgets that device alone and goes back."""
+def test_a_chosen_paired_device_connects_and_forgets(tmp_path):
+    """Choosing a paired device shows its group, focus on it: Connect while
+    it has no link, and Forget this device, which forgets that one alone."""
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"),
                                     sys_size=(1024, 600), font_scale=2,
@@ -181,13 +181,23 @@ def test_a_paired_devices_page_connects_and_forgets_it_by_touch(tmp_path):
         drv.frame(1 / 30)
 
     tap(sl._host, "bluetooth")
+    assert sl._sub.box("bt_forget") is None       # nothing chosen: no Forget
+    def press(key):
+        drv.press(key)
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+
     tap(sl._sub, "bp0/bt_device")
-    tap(sl._sub, "bt_connect")
+    drv.frame(1 / 30)                             # focus lands the frame after it is asked
+    assert sl._sub.focused() == "bt_connect"      # the chosen one's group
+    press("a")
     assert svc.calls[-1] == ("connect", svc.rows[0][0])
-    tap(sl._sub, "bt_forget")
+    press("down")
+    assert sl._sub.focused() == "bt_forget"
+    press("a")
     assert svc.calls[-1] == ("forget", (0, b"\x01\x02\x03\x04\x05\x06"))
-    assert sl.showing("bt")
+    assert sl.showing("bt") and sl._sub.box("bt_forget") is None
     tap(sl._sub, "bp0/bt_device")                 # the pad, online: no Connect
-    assert sl.bt_devices[sl.bt_sel][1] == "Pad"
     drv.frame(1 / 30)
-    assert sl._sub.box("bt_connect") is None
+    assert sl.bt_devices[sl.bt_sel][1] == "Pad"
+    assert sl._sub.box("bt_connect") is None and sl._sub.box("bt_forget") is not None

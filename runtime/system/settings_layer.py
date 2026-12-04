@@ -314,7 +314,8 @@ class SettingsLayer(Layer):
         # Bluetooth panel, capability-gated through _bt_service(): a board
         # with no BLE service never shows the row.
         self.bt_devices = []          # service rows; opaque address stays opaque
-        self.bt_sel = 0               # the row a pick or a device page names
+        self.bt_sel = 0               # the row a pick names
+        self.bt_chosen = None         # the paired device whose Connect and Forget show
         self.bt_msg = ""
         self._bt_state = None
         self.bt_shown = None          # the devices the page last listed
@@ -553,6 +554,7 @@ class SettingsLayer(Layer):
         self.bt_msg = ""
         self._bt_state = None
         self.bt_shown = None
+        self.bt_chosen = None
         self._bt_refresh()
         self.pages.open("bt")
 
