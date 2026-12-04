@@ -769,6 +769,11 @@ exits.
 | `open_editor(name)` | an editor over the document `name` in the kind your `files` permission granted. Never a path and never another kind |
 | `open_editor()` | the document the console was asked to open (a file tapped in Files, a project's own file on the Editor's Config tab), or `None`. Call it once, in the `opened` hook |
 
+A document holds at most an eighth of the heap free when it opens
+(`editor_handle.limit`), so a board with less heap opens and types less. A
+larger one is not opened: the console says so in a notice ("Too big to
+open", its size and this console's most) and `open_editor` answers `None`.
+
 The kind that arrives with `open_editor()` may be one you were never granted:
 a person chose that file, not your cart. One of them is a whole project,
 `project:<folder>.moy`, a `.moy` folder's own files, reached only through the
