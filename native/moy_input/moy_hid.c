@@ -1093,9 +1093,10 @@ void moy_hid_on_write_done(moy_hid_t *h, uint16_t conn, uint16_t handle, int sta
 
 void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8_t *r, size_t n) {
     // A report is input only on an encrypted link: a device that takes a
-    // paired peripheral's address has no bond to encrypt it with.
+    // paired peripheral's address has no bond to encrypt it with. With input
+    // off, a link waiting on its disconnect types nothing.
     moy_hid_link_t *l = link_of(h, conn);
-    if (l == NULL || !l->encrypted) {
+    if (l == NULL || !l->encrypted || !h->enabled) {
         return;
     }
     MOY_DRV_LOCK(&h->lock);

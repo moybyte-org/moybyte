@@ -520,9 +520,12 @@ def test_forgetting_the_keyboard_stops_its_reconnection():
 
 
 def test_disable_disconnects_without_forgetting_and_enable_rescans():
-    _table, stack, m = _machine()
+    table, stack, m = _machine()
     _ready(m, conn=7)
     m.set_enabled(False)
+    m.notify(7, 3, b"\x00\x00\x50\x00\x00\x00\x00\x00")   # before the link's end
+    _frame(m, table)
+    assert not table.held("left")
     assert ("disconnect", 7) in stack.calls
     assert (m.enabled, m.state) == (False, "disabled")
     assert m.preferred == ADDR and ("forget",) not in stack.calls
