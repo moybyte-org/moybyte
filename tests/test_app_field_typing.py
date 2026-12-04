@@ -261,6 +261,37 @@ def test_the_pads_d_pad_moves_the_caret_in_an_edit(tmp_path, runtime):
     assert _focus(ws) == "name"
 
 
+@pytest.mark.parametrize("runtime", ["lua", "python"])
+def test_a_secret_fields_typed_character_shows_a_second_and_a_paste_none(tmp_path, runtime):
+    """A secret field draws the character typed last plain for about a
+    second of the loop's clock, as a phone's keyboard shows it, then its
+    `*`; a keyboard's paste lands drawn as `*`s from its first frame."""
+    src = (LUA_APP.replace("max = 11,", "max = 11, secret = true,") if runtime == "lua"
+           else PY_APP.replace("max=11,", "max=11, secret=True,"))
+    ws, drv = _open(tmp_path, "Field App", src, runtime)
+
+    def field_rows():
+        cv = ws.glass_canvas            # the field, the page's first row under the bar (and its clock)
+        return bytes(cv._buf[cv.w * 2 * 28:cv.w * 2 * 60])
+    _edit(drv)
+    _type(drv, "ab")
+    assert _name(ws) == "ab"
+    peek = field_rows()
+    for _ in range(40):
+        drv.frame(DT)
+    dots = field_rows()
+    assert dots != peek, "the typed character is a `*` again"
+    ws.clipboard.put_text("c")
+    drv.type_char(0x16)                         # Ctrl+V
+    for _ in range(3):
+        drv.frame(DT)
+    assert _name(ws) == "abc"
+    pasted = field_rows()
+    for _ in range(40):
+        drv.frame(DT)
+    assert field_rows() == pasted, "a paste showed none of its characters"
+
+
 def test_a_lua_carts_textmode_reaches_the_keyboard(tmp_path):
     ws, drv = _open(tmp_path, "Typing Cart", LUA_TEXTMODE, "lua", tree=False)
     assert ws.input.text_mode, "textmode(true) from a Lua cart is the console's text mode"

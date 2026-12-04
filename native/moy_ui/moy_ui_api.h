@@ -42,6 +42,8 @@
 #define MOY_UI_API_PASTE 240        // the bytes the console's paste brings a field at most
 #define MOY_UI_API_UNDO 256         // the bytes of a field's text a cancel gives back at most
 #define MOY_UI_API_EDITS 4          // the fields' edits an instance keeps the start of at once
+#define MOY_UI_PEEK_MS 1000         // how long a secret field's typed character draws plain
+#define MOY_UI_PEEK_NONE 0xFFFF     // a peek its field has not placed
 
 // The input a frame resolves over, the run snapshot's shape: the buttons held
 // and pressed this frame (bit i is MOY_INPUT_NAMES[i]: left, right, up, down,
@@ -827,6 +829,14 @@ typedef struct {
     // (moy_ui_api_reveal: the on-screen keyboard's Show).
     uint32_t secret, number;
     uint8_t show_secret;
+    // The secret field whose character typed last draws plain (0: none), as
+    // a phone's keyboard shows it: that character's byte (MOY_UI_PEEK_NONE
+    // until the field's pass places it) and the ms of the loop's clock it
+    // stays plain (MOY_UI_PEEK_MS from its frame; with no clock it never
+    // shows). A Delete, a paste, the caret moving or the focus leaving puts
+    // its `*` back.
+    uint32_t peek;
+    uint16_t peek_at, peek_ms;
     // The page's hint band this frame (h 0: none), which a wash leaves clear.
     moy_ui_box_t hint_band;
     // ui.tool's tooltip: the tool a resting pointer is over (w 0: none) and

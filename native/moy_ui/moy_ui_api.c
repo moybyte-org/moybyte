@@ -1538,6 +1538,14 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     if (field && c->typed) {
         c->typed_box = f->b;        // its row joins a shift frame's floor
     }
+    // the secret field's typed character: plain until its clock runs out
+    c->peek_ms = (uint16_t)(dt > 0 && dt < c->peek_ms ? c->peek_ms - dt : 0);
+    if (field && c->typed >= 32 && c->typed < 127 && f->id == c->secret && !c->show_secret
+        && dt > 0) {
+        c->peek = f->id;
+        c->peek_at = MOY_UI_PEEK_NONE;
+        c->peek_ms = MOY_UI_PEEK_MS;
+    }
     int carry_x = c->carry_x, carry_y = c->carry_y;
     c->carry_x = c->carry_y = 0;
     if (c->walk && !ends && !c->page_y && !in[MOY_UI_IN_BTNP]) {
