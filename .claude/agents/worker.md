@@ -25,8 +25,13 @@ Cost is turns × context: every turn re-reads everything so far.
 - Run only FOCUSED tests: the files your change touches and the tests that
   cover them (`pytest tests/x.py -k name`, at most `-n 4`), plus the browser
   e2e of a page you changed. Never the full host suite, `tools/preflight.sh`
-  or `tools/board.py pass`: the main session runs one preflight and one
-  board pass over each batch (owner, 2026-11-25).
+  or a full `tools/board.py pass`, even where a brief asks for one: the main
+  session runs one preflight and one board pass over each batch (owner,
+  2026-11-25, and again 2026-12-04). On glass, test your feature only: flash
+  your image to the boards your brief gives you (`tools/board.py BOARD flash
+  --build`) and run the checks that cover your change (`tools/board.py pass
+  BOARD --skip-build -k <your tests>`, or the one `py`/`tap`/`shot` that
+  shows it working).
 
 Work only in your worktree (`tools/worktree.py new NAME` makes one that builds
 and tests as it is). Your shell's working directory resets to the MAIN checkout
