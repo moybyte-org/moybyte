@@ -39,11 +39,12 @@
 // the whole heap, again for as long as one drops, which was most of every
 // collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
 // block and its area).
-// Half again the deepest mark measured on the S3 consoles (T-Deck, CoreS3,
-// Guition S3): their desks, grown heaps and roster carts, Notes on a grown
-// heap the deepest. Every further 512 entries are 4 KB of the internal SRAM
-// the S3's radio, panel and audio starts share.
-#define MICROPY_ALLOC_GC_STACK_SIZE         (1536)
+// This depth holds the deepest mark measured on the S3 consoles' (T-Deck,
+// CoreS3, Guition S3) desks and grown heaps; Notes on a grown heap goes past
+// it and pays one rescan. At 1536 the CoreS3 could not start Bluetooth again
+// (its host task found no internal block for its stack), so the three keep
+// the depth that left every start working.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (1024)
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 #define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)
 #define MOY_WASM_STACK_BYTES                (16 * 1024)

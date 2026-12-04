@@ -203,7 +203,7 @@
 // block and its area).
 // The Waveshare's depth, over the same 1024x600 desk, unmeasured on this
 // board's own glass.
-#define MICROPY_ALLOC_GC_STACK_SIZE         (2048)
+#define MICROPY_ALLOC_GC_STACK_SIZE         (1024)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM

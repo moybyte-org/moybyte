@@ -210,10 +210,12 @@
 // the whole heap, again for as long as one drops, which was most of every
 // collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
 // block and its area).
-// A P4 has internal SRAM to spare, so the depth is twice the deepest mark
-// measured on the Waveshare's and the Guition's desks, grown heaps and
-// roster carts.
-#define MICROPY_ALLOC_GC_STACK_SIZE         (2048)
+// This depth holds the deepest mark measured on the Waveshare's and the
+// Guition's desks and grown heaps; a cart's frame on a grown heap can go past
+// it and pay one rescan. A deeper stack moves the boot's internal SRAM: on the
+// Waveshare at 1536 a boot allocation no longer fit the region it had and
+// split the largest internal block.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (1024)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, all 32 MB the PSRAM MMU has

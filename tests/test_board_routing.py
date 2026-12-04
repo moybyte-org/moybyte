@@ -733,12 +733,12 @@ def test_the_gc_grow_step_call_and_the_board_define_agree():
 # overflow rescans were most of every collection; a board added without one
 # fails here until it chooses.
 GC_STACK = {
-    "esp32_p4_wifi6_touch_lcd_7b": 2048,
-    "guition_jc8012p4a1c": 2048,
-    "elecrow_crowpanel_p4_10_1": 2048,
-    "lilygo_t_deck_plus_mainline": 1536,
-    "guition_jc3248w535": 1536,
-    "m5stack_cores3_se": 1536,
+    "esp32_p4_wifi6_touch_lcd_7b": 1024,
+    "guition_jc8012p4a1c": 1024,
+    "elecrow_crowpanel_p4_10_1": 1024,
+    "lilygo_t_deck_plus_mainline": 1024,
+    "guition_jc3248w535": 1024,
+    "m5stack_cores3_se": 1024,
     "esp32c3_zero": 256,
     "seeed_xiao_esp32s3_zero": 256,
 }
