@@ -1177,7 +1177,8 @@ DOODLE_BERET_FAR = ("..kkk..", ".kpppk.", "kpppppk")
 # Paint dots: (body-local x, y, rows) per size; a row's letters are palette roles.
 DOODLE_DOTS = {
     "close": ((20, 11, (".ccc.", "ccccc", "ccccc", "ccccc", ".ccc.")), (24, 17, ("cc", "cc")),
-              (25, 10, ("e",)), (17, 17, (".rr.", "rrrr", "rrrr", ".rr.")), (3, 17, ("gg", "gg"))),
+              (25, 10, ("e",)), (16, 16, (".rrr.", "rrrrr", "rrrrr", "rrrrr", ".rrr.")),
+              (3, 17, ("gg", "gg"))),
     "wide": ((10, 6, ("cc", "cc")), (12, 8, ("c",)), (11, 5, ("e",)), (9, 9, ("r",)), (2, 10, ("g",))),
     "far": ((5, 4, ("r",)),),
 }
@@ -1401,8 +1402,8 @@ def boom_rows(ch) -> List[Tuple[str, List[dict]]]:
 
 # The hat in the vector rig's 160-unit space (grim.svg's), its tilt about (60, 20)
 # eased from -7 to -4 degrees so the brim's slope reads at 32 px.
-GRIM_HAT_CROWN = ((26, 20), (25, 0), (27, -20), (33, -29), (44, -31), (54, -30), (62, -25),
-                  (70, -30), (80, -31), (91, -29), (96, -20), (97, 0), (96, 20))
+GRIM_HAT_CROWN = ((26, 20), (25, 0), (27, -28), (32, -37), (42, -40), (56, -40), (61, -38.5),
+                  (66, -40), (80, -40), (90, -38), (95, -28), (97, 0), (96, 20))
 GRIM_HAT_BAND = ((18, 4), (104, 4), (104, 18), (18, 18))
 GRIM_HAT_BRIM = ((-14, 22), (-12, 17), (-4, 14.5), (10, 14), (110, 14), (130, 14.5), (136, 18),
                  (136, 22), (134, 28), (120, 32.5), (106, 34), (14, 34), (-2, 32.5), (-12, 28))
