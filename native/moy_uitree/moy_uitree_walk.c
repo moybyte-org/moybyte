@@ -4802,19 +4802,23 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
             empty_line(e, s, &lines, e->scratch.p + at, n, c->has_at ? c->at.w : c->page.w);
         }
         int32_t m[4] = {c->has_at ? c->at.x : c->page.x, 0, c->has_at ? c->at.w : c->page.w, 0};
-        // on the desk a sixth of the page down, as its column of words, as far as the room under
-        // it holds what it says and its controls; where they run past the view even at the
-        // top, no disc (an empty icon)
+        // centred down the room it has, its column of words and its controls under them; where
+        // they run past it even at the top, no disc (an empty icon)
         int32_t ev[5];
         moy_ui_span_t icon = ni ? sspan(e, ai, ni) : span_of("warn", 4);
         if (c->has_at) {
-            // placed at its rect: no disc where what it says and its controls would run past it
+            // placed at its rect: centred down it
             moy_ui_box_t mb = {0, 0, c->at.w, 0};
             const uint8_t *lp = (const uint8_t *)(lines.p ? lines.p : "");
             int desk = (e->flags & UIT_F_DESK) ? MOY_UI_DESK : 0;
-            if (moy_ui_empty(s, mb, 0, -1, sspan(e, a1, n1), lp, lines.n, e->fs, desk, 0) +
-                    empty_controls_h(e, k, model, row) > c->at.h)
+            int32_t need = moy_ui_empty(s, mb, 0, -1, sspan(e, a1, n1), lp, lines.n, e->fs, desk, 0)
+                           + empty_controls_h(e, k, model, row);
+            if (need > c->at.h) {
                 icon = span_of("", 0);
+            } else if (need < c->at.h) {
+                int32_t sp = (c->at.h - need) / 2;
+                moy_ui_api_at(c, c->at.x, c->at.y + sp, c->at.w, c->at.h - sp);
+            }
         } else if (moy_ui_api_view(c, ev)) {
             moy_ui_box_t mb = {0, 0, (int16_t)ev[3], 0};
             moy_ui_span_t t = sspan(e, a1, n1);
@@ -4828,10 +4832,8 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
                 need = moy_ui_empty(s, mb, -1, -1, t, lp, lines.n, e->fs, desk, 0)
                        + empty_controls_h(e, k, model, row);
             }
-            int32_t sp = e->rect[3] / 6;
-            sp = sp < room - need ? sp : room - need;
-            if (desk && ev[0] == 0 && sp > 0)
-                moy_ui_api_space(c, sp);
+            if (room > need)
+                moy_ui_api_space(c, (room - need) / 2);
         }
         int32_t y = moy_ui_api_empty(c, s, icon, sspan(e, a1, n1),
                                      (const uint8_t *)(lines.p ? lines.p : ""), lines.n);

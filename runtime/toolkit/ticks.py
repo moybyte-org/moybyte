@@ -55,3 +55,8 @@ def _since_ms(start):
     Player's `cart_start_ms` stamp, on every tier and every runtime."""
     return _ticks_diff(_ticks_ms(), start)
 
+
+def _dots():
+    """One to three dots, a step each 400 ms: what a wait that is still
+    running ends its words with."""
+    return "." * (1 + _ticks_ms() // 400 % 3)
