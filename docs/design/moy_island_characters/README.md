@@ -5,7 +5,9 @@ line-up for all seven Moys described in `docs/design/moy_island_story_2026-12.md
 Moy (the helper) plus the five island guardians and Cog (Sky Lab). Every
 character shares the canonical 16x16 body and top-right notch of the `"moy"`
 sprite in `runtime/shell/chrome.py` (Moy sits at 0.88x scale in the vector
-line-up as the smallest Moy).
+line-up as the smallest Moy), and none has arms (owner, 2026-12-04): a Moy acts
+with hops, leans and body bumps, and its prop rides on its back
+(`part-back-prop`).
 
 ## Files
 
@@ -49,4 +51,4 @@ a shared `160x160` coordinate space (10x the 16x16 pixel grid) from independent
 - `part-eyes` — `part-eye-left` (`part-pupil-left`) and `part-eye-right` (`part-pupil-right`)
 - `part-mouth` — swappable mouth shapes
 - `part-outfit` — `part-sweatband`, `part-sunglasses` (`part-sunglasses-mini`), `part-beret`, `part-headphones`, `part-hood`, or `part-goggles`
-- `part-front-prop` — foreground story props (Moy's cloth/button/stop hand, Chill's notes/splash, Doodle's camera splat, Boom's sound waves, Grim's hugged bunny, Cog's blueprint/gears)
+- `part-front-prop` — foreground story props (Moy's cloth/button, Chill's notes/splash, Doodle's camera splat, Boom's sound waves, Grim's hugged bunny, Cog's blueprint/gears)
