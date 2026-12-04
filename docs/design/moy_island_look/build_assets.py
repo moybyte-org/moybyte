@@ -1617,14 +1617,12 @@ def make_castle_hill() -> PixelBuf:
                 by = BAYER4[y & 3][x & 3] / 16.0 - 0.5
                 rim_dist = oy - y
 
-                # Organic ground shadows under smaller Game Machine, centred two-seat bench, and Moy
+                # Organic ground shadows under smaller Game Machine and centred two-seat bench (Moy's is drawn
+                # over the path below)
                 gm_d = ((x - 80.0) / 34.0) ** 2 + ((y - 168.0) / 7.5) ** 2
                 stool_d = ((x - 82.0) / 18.5) ** 2 + ((y - 173.0) / 4.0) ** 2
-                moy_d = ((x - (MOY_WORLD_X - 2)) / 14.0) ** 2 + ((y - (MOY_WORLD_Y - 2)) / 3.4) ** 2
 
-                if moy_d < 0.72:
-                    b.set(x, y, 1, 0)
-                elif moy_d < 1.05 or gm_d < 0.85 or stool_d < 0.88:
+                if gm_d < 0.85 or stool_d < 0.88:
                     c = 58 if (n + by * 0.35) < 0.10 else 32
                     b.set(x, y, c, 1)
                 elif rim_dist < 7:
@@ -1664,6 +1662,17 @@ def make_castle_hill() -> PixelBuf:
         b.line(x0 - 1, y0, x1 - 1, y1, 18, 3)
     b.line(144, 182, 165, 173, 54, 1)
     b.line(146, 193, 167, 183, 54, 1)
+
+    # Moy's contact shadow, over grass and path alike: centred under its feet (1.5 px left of its anchor, as
+    # it faces left) on its ground line, so the dark core fills the gap between the feet and shows two pixels
+    # under them, with a soft rim (dark green on grass, dark earth on the path)
+    for y in range(MOY_WORLD_Y - 4, MOY_WORLD_Y + 4):
+        for x in range(MOY_WORLD_X - 16, MOY_WORLD_X + 14):
+            d = ((x - (MOY_WORLD_X - 1.5)) / 13.0) ** 2 + ((y - (MOY_WORLD_Y - 0.5)) / 3.0) ** 2
+            if d < 0.72:
+                b.set(x, y, 1, 1)
+            elif d < 1.05 and b.get(x, y) != TRANSP:
+                b.set(x, y, 33 if b.get(x, y) in (28, 29, 30, 31, 4) else 32, 1)
 
     # Grassy knoll at the top of the terrace path (x=145..183, crest y=147), tall enough to hide a full-size Zip:
     # Shot 01's tiny Zip runs off the bridge behind it and the full-size Zip steps out from its left flank.

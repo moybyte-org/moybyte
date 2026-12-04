@@ -1443,29 +1443,39 @@
       ay + (o.dy || 0) * (opts.scale || 1), { ...opts, flip: o.flip !== undefined ? o.flip : opts.flip });
   }
 
-  // Shared unlabelled crimson A button cap at the CRT lip (Shots 03, 04, and 05 — wordless, NO 'A' letter!)
-  function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0, capX = 296, capH = 15) {
-    // Drawn in the terrace's own left-right order, right of Zip's lower body so a press is a side bump;
-    // the inside pass mirrors it to the bottom-LEFT lip. capH is the cap's height above the lip.
-    const btnX = capX - ox, btnBaseY = INSIDE_LIP_Y - capH - oy;  // the cap stands on the deck lip
-    const by = btnBaseY + (pressed ? 5 : 0);
-    const bh = pressed ? capH - 5 : capH;
+  // Shared unlabelled crimson A button at the CRT lip (Shots 03, 04, and 05 — wordless, NO 'A' letter!)
+  // An arcade button standing on the deck lip: a dark housing, and on it the red dome cap (Shots 01 and 02's
+  // clean red dome) with a darker base band and a highlight; pressed, the cap sits 2 px lower. Drawn in the
+  // terrace's own left-right order at x capX..capX+35, its top under the lower front corner of a ×3 Zip
+  // standing at the plank's end, so a body bump lands on it; the inside pass mirrors it to the bottom-LEFT lip.
+  const LIP_BTN_X = 290, LIP_BTN_W = 36;
+  function drawCRTLipButton(fb, vpW, vpH, ox, oy, pressed = false, tapGlow = 0) {
+    const x0 = LIP_BTN_X - ox, w = LIP_BTN_W, lip = INSIDE_LIP_Y - oy;
+    const hT = lip - 10;                       // housing top
+    const cT = hT - 16 + (pressed ? 2 : 0);    // cap top
     // Soft warm tap glow halo fading out after Shot 02's press (or bright on impact)
     if (tapGlow > 0.05) {
-      const gx = btnX - 3, gy = by - 3, gw = 44, gh = bh + 6;
-      fbRect(fb, vpW, vpH, gx, gy, gw, gh, tapGlow > 0.5 ? 10 : 36);
-      if (tapGlow > 0.45) fbRect(fb, vpW, vpH, gx - 1, gy - 1, gw + 2, gh + 2, 7);
+      fbRect(fb, vpW, vpH, x0 - 4, cT - 4, w + 8, hT - cT + 6, tapGlow > 0.5 ? 10 : 36);
+      if (tapGlow > 0.45) fbRect(fb, vpW, vpH, x0 - 5, cT - 5, w + 10, hT - cT + 8, 7);
     }
-    // Its well in the deck lip
-    fbRectFill(fb, vpW, vpH, btnX - 3, btnBaseY + capH, 44, 3, 0);
-    // Unlabelled chunky crimson cap (exact same clean red dome as Shots 01 & 02!)
-    fbRect(fb, vpW, vpH, btnX - 1, by - 1, 40, bh + 2, 0);
-    // A hit (pressed with a bright glow) flashes the cap: pink body, white top sheen
+    // Housing: black outline, dark stone, a lit top edge
+    fbRectFill(fb, vpW, vpH, x0 - 5, hT - 1, w + 10, lip - hT + 1, 0);
+    fbRectFill(fb, vpW, vpH, x0 - 4, hT, w + 8, lip - hT, 5);
+    fbRectFill(fb, vpW, vpH, x0 - 4, hT, w + 8, 1, 6);
+    // Cap: a dome (rounded top corners) in a black outline
+    fbRectFill(fb, vpW, vpH, x0 + 2, cT - 1, w - 4, 1, 0);
+    fbRectFill(fb, vpW, vpH, x0, cT, 2, 1, 0);
+    fbRectFill(fb, vpW, vpH, x0 + w - 2, cT, 2, 1, 0);
+    fbRectFill(fb, vpW, vpH, x0 - 1, cT + 1, 1, hT - cT - 1, 0);
+    fbRectFill(fb, vpW, vpH, x0 + w, cT + 1, 1, hT - cT - 1, 0);
+    // A hit (pressed with a bright glow) flashes the cap: pink body, white sheen
     const flash = pressed && tapGlow > 0.8;
-    fbRectFill(fb, vpW, vpH, btnX, by, 38, bh, flash ? 14 : 8);
-    fbRectFill(fb, vpW, vpH, btnX + 3, by + 1, 32, 2, flash ? 7 : 14);
-    fbRectFill(fb, vpW, vpH, btnX + 26, by + 2, 5, 2, 7); // specular dome glint
-    fbRectFill(fb, vpW, vpH, btnX, by + bh - (pressed ? 1 : 2), 38, pressed ? 1 : 2, 36);
+    fbRectFill(fb, vpW, vpH, x0 + 2, cT, w - 4, 1, flash ? 7 : 8);
+    fbRectFill(fb, vpW, vpH, x0, cT + 1, w, hT - cT - 1, flash ? 14 : 8);
+    fbRectFill(fb, vpW, vpH, x0 + 4, cT + 2, w - 14, 2, flash ? 7 : 14);   // highlight
+    fbRectFill(fb, vpW, vpH, x0 + w - 8, cT + 2, 3, 2, 7);                   // specular glint
+    fbRectFill(fb, vpW, vpH, x0, hT - 4, w, 3, 2);                           // darker base band
+    fbRectFill(fb, vpW, vpH, x0, hT - 1, w, 1, 0);
   }
 
   function fbRectFill(dst, dw, dh, x, y, w, h, c) {
@@ -1831,10 +1841,13 @@
   // wooden plank at the sprites' scale whose top (y 184) carries both characters' feet and whose front edge
   // shows above the lip.
   const INSIDE_LIP_Y = 198, INSIDE_PLANK_Y = 184;
+  // Where Moy and Zip stand from Shot 04's settle on (terrace order): Moy clear of the joystick, Zip at the
+  // plank's end over the A button, its ties stopping short of Moy when it faces the button.
+  const INSIDE_MOY_X = 114, INSIDE_ZIP_X = 260;
   function drawInsideBench(buf, vpW, vpH, ox, oy, sc) {
-    // Shot 02's seat plank (63 x 5 native: sunlit bevel, plank, grain, under-bevel shadow) at x sc, centred
-    // between the two characters' terrace positions
-    const w = 63 * sc, x0 = 193 - Math.floor(w / 2) - ox, y0 = INSIDE_PLANK_Y - oy;
+    // Shot 02's seat plank (5 native rows: sunlit bevel, plank, grain, under-bevel shadow) at x sc, 70 native
+    // long so both characters' feet stand on it, centred between their terrace positions
+    const w = 70 * sc, x0 = 188 - Math.floor(w / 2) - ox, y0 = INSIDE_PLANK_Y - oy;
     fbRectFill(buf, vpW, vpH, x0 - 1, y0 - 1, w + 2, 5 * sc + 2, 0);
     fbRectFill(buf, vpW, vpH, x0, y0, w, sc, 37);
     fbRectFill(buf, vpW, vpH, x0, y0 + sc, w, 3 * sc, 28);
@@ -1852,12 +1865,12 @@
   }
 
   // The deck joystick, Shot 02's dark ball on a stick, the A button's partner: drawn in the terrace's
-  // left-right order at x 68 so the inside pass stands it on the deck lip at the bottom-RIGHT, seen from
+  // left-right order at x 62 so the inside pass stands it on the deck lip at the bottom-RIGHT, seen from
   // behind: a socket in the lip, a stick rising from it, the navy ball with a white highlight, a black outline
   // and a 1 px light rim that lifts it off the dark bezel. tilt leans the stick (px at the ball).
   let insideMirrorBuf = null;
   function drawInsideJoystick(buf, vpW, vpH, ox, oy, tilt = 0) {
-    const sx = 68 - ox, baseY = INSIDE_LIP_Y - oy;
+    const sx = 62 - ox, baseY = INSIDE_LIP_Y - oy;
     fbRectFill(buf, vpW, vpH, sx - 6, baseY, 13, 3, 0);              // the stick's socket in the lip
     fbRectFill(buf, vpW, vpH, sx - 5, baseY + 1, 11, 1, 54);
     const ballY = 155 - oy, r = 10;
@@ -1975,10 +1988,10 @@
       if (!insideMirrorBuf || insideMirrorBuf.length !== n) insideMirrorBuf = new Uint8Array(n);
       const mb = insideMirrorBuf;
       mb.fill(255);
-      drawInsideBench(mb, vpW, vpH, ox, oy, opts.benchScale || 3);
+      drawInsideBench(mb, vpW, vpH, ox, oy, 3);
       drawChars(rampsFocus, ox, oy, mb);
       drawInsideDeckLip(mb, vpW, vpH, ox, oy);
-      drawCRTLipButton(mb, vpW, vpH, ox, oy, !!opts.btnPressed, opts.btnGlow || 0, opts.capX || 296, opts.capH || 15);
+      drawCRTLipButton(mb, vpW, vpH, ox, oy, !!opts.btnPressed, opts.btnGlow || 0);
       drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickTilt || 0);
       const k = 383 - 2 * ox;
       for (let y = 0; y < vpH; y++) {
@@ -2007,8 +2020,10 @@
     fbRectFill(fb, vpW, vpH, icx + 2, icy - 1, 3, 3, 7);
 
     // Hollow glowing cyan loading bar across lower-mid glass (unfilled right half stays transparent!)
-    // The bar spans x 92..292, leaving the right lip to the joystick (Shot 02's wake bar has the same margins)
-    const bx = 92 + shudderX - ox, by = 158 - oy, bw = 200, bh = 18;
+    // The bar spans x 92..292, leaving the right lip to the joystick (Shot 02's wake bar has the same margins),
+    // and y 154..171 including its outline: the band between a ×3 character's mouth and its feet standing on
+    // the plank, so it crosses their lower bodies and never a face or the feet.
+    const bx = 92 + shudderX - ox, by = INSIDE_PLANK_Y - 29 - oy, bw = 200, bh = 16;
     fbRect(fb, vpW, vpH, bx - 1, by - 1, bw + 2, bh + 2, 0);
     fbRect(fb, vpW, vpH, bx, by, bw, bh, barCol);
     fbRect(fb, vpW, vpH, bx + 1, by + 1, bw - 2, bh - 2, barCol);
@@ -2073,7 +2088,7 @@
 
   function renderShot03(fb, vpW, vpH, framing) {
     // Shot 03 (9.00..11.75 s -> lt = 0.0..2.75 s): Inside Machine Looking Out — Slow Load & Coughed Pixel!
-    // Owner rules (2026-12-04): Moy is the canonical terrace sprite nearest-neighbour x4 (no cloth!),
+    // Owner rules (2026-12-04): Moy is its library sheet x3 (no cloth!),
     // loading bar opens EMPTY from Shot 02's wake -> chunk 1 -> chunk 2 -> dead stall -> cough,
     // and the unlabelled button sits at the bottom-left lip fading from Shot 02's tap glow. drawChars places
     // everything in the terrace's left-right order; renderInsideCRTFrame mirrors it (Moy ends up right).
@@ -2120,8 +2135,9 @@
 
   function renderShot04(fb, vpW, vpH, framing) {
     // Shot 04 (11.75..14.25 s -> lt = 0.0..2.50 s): Inside Machine Looking Out — Impatient Zip!
-    // Owner rules (2026-12-04): BOTH Moy and Zip are whole-number x4 nearest-neighbour upscales of their
-    // canonical terrace sprites (no cloth, no pillar busts), whole-body hopping 2->4->6 Hz with sneakers visible!
+    // Moy and Zip are their library sheets x3 standing on the plank, whole-body hopping 2->4->6 Hz with sneakers
+    // visible. They stand far enough apart that Zip's ties, trailing toward Moy once Zip turns to the button,
+    // stop short of Moy's body.
     const t = state.time;
     const lt = ((t % 2.50) + 2.50) % 2.50;
     const lit = state.lighting;
@@ -2134,10 +2150,10 @@
     }, (rampsFocus, ox, oy, fb) => {
       const props = assets["props_sheet.png"];
       const ease = (u) => 1 - (1 - u) * (1 - u);
-      // Moy x3 (terrace order: left, facing Zip) scoots 160 -> 130 a few frames after Zip appears, startled,
+      // Moy x3 (terrace order: left, facing Zip) scoots 160 -> 122 a few frames after Zip appears, startled,
       // watches it, blinks, and worries as the hops speed up.
       const scoot = lt < 0.28 ? 0 : Math.min(1, (lt - 0.28) / 0.30);
-      const moyX = Math.round(160 + (130 - 160) * ease(scoot));
+      const moyX = Math.round(160 + (INSIDE_MOY_X - 160) * ease(scoot));
       const MB = charBeat("moy", "close", [
         ["idle", 0.28], ["surprised", 0.50, { loop: false }], ["idle", 0.30], ["blink", 0.25, { loop: false }],
         ["idle", 0.37], ["worried", 0.80], ["track", 1.0, { loop: false }],
@@ -2147,7 +2163,7 @@
       // side, side-eyes Moy, hops faster and faster (2 -> 4 -> 6 Hz, the impatient row's faces escalating),
       // twitches and locks its eyes down onto the button, turning to face it.
       if (lt >= 0.20) {
-        const ZX = 244;
+        const ZX = INSIDE_ZIP_X;
         let zx = ZX, zy = INSIDE_PLANK_Y, pose = "skid", fi = 0, flip = true, sweatY = -1;
         if (lt < 0.36) {
           // The hop up onto the plank: an arc, the hop row's rise and apex
@@ -2205,7 +2221,7 @@
   function renderShot05(fb, vpW, vpH, framing) {
     // Shot 05 (14.25..17.25 s -> lt = 0.0..3.00 s): Inside Machine Looking Out — Button Mash & Overload!
     // Owner rules (2026-12-04):
-    //   - Both Moy and Zip are nearest-neighbour x5 of their canonical terrace sprites (no pillar busts, no cloth!).
+    //   - Moy and Zip are their library sheets x3 where Shot 04 left them (no pillar busts, no cloth!).
     //   - ZERO cheek hands on Moy: no-arms terror (body shiver, shrink, huge darting eyes, steep brows, wavy mouth, sweatdrop).
     //   - ZERO pumping fist and ZERO 'A' letter on button: Zip's lower-right body & sneaker slam down onto the
     //     unlabelled crimson lip button (12 Hz lower-body smear + speed ticks while Zip's feral face stays sharp!).
@@ -2251,8 +2267,6 @@
       shudderX,
       fillPx: 40,
       stickTilt: (stage === 3 && pressed) ? ((Math.floor(t * 24) & 2) ? 2 : -2) : 0,
-      benchScale: 4,
-      capX: 302, capH: 42,
       btnPressed: pressed,
       btnGlow: pressed ? 0.9 : 0,
       barBurp: burpActive,
@@ -2260,31 +2274,31 @@
       boltRattle: stage >= 2,
     }, (rampsFocus, ox, oy, fb) => {
       const props = assets["props_sheet.png"];
-      // Zip x4 (terrace order: right, facing the button) stands at the plank's end, its front lower body corner
-      // just short of the cap's top-left edge: each contact frame carries it over the edge and the cap dips.
-      const zipX = 240, zipY = INSIDE_PLANK_Y;
-      const z = drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, zipX - ox, zipY - oy, { scale: 4 });
+      // Zip x3 (terrace order: right, facing the button) stands at the plank's end, its front lower body corner
+      // over the cap's top-left edge: each contact frame carries it onto the cap and the cap dips.
+      const zipX = INSIDE_ZIP_X, zipY = INSIDE_PLANK_Y;
+      const z = drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, zipX - ox, zipY - oy, { scale: 3 });
       if (stage === 3 && pressed) {
         for (let m = 0; m < 4; m++) {
           const lx = z.body[0] - 12 + m * 5, ly = z.body[1] + 16 + m * 22;
           fbLine(fb, vpW, vpH, lx - 10, ly - 7, lx, ly, 7);
         }
       }
-      // Moy x4 (terrace order: left, facing Zip): a polite look, the start at the burp, then the no-arms
+      // Moy x3 (terrace order: left, facing Zip): a polite look, the start at the burp, then the no-arms
       // terror of the worried row (shiver, sweat, trembling mouth) with its eyes darting wide.
       const MB = charBeat("moy", "close", [
         ["idle", 0.60], ["blink", 0.25, { loop: false }], ["idle", 0.20], ["surprised", 0.35, { loop: false }],
         ["worried", 1.6],
       ], lt);
       if (MB.pose === "worried" && lt >= 2.20 && (Math.floor(lt * 4) & 1)) { MB.pose = "surprised"; MB.fi = 1; }
-      drawBeat(fb, vpW, vpH, "moy", "close", MB, 126 - ox, INSIDE_PLANK_Y - oy, { scale: 4 });
+      drawBeat(fb, vpW, vpH, "moy", "close", MB, INSIDE_MOY_X - ox, INSIDE_PLANK_Y - oy, { scale: 3 });
 
       // Flying cyan exertion droplets bursting off Zip's sweatband in Stage 3!
       if (stage === 3) {
         for (let d = 0; d < 2; d++) {
           const u = ((lt - 1.40) * 3.5 + d * 0.5) % 1;
-          const dx = Math.round(zipX + 40 + u * 22) - ox;
-          const dy = Math.round(86 - Math.sin(u * Math.PI) * 15 + d * 11) - oy;
+          const dx = Math.round(zipX + 30 + u * 18) - ox;
+          const dy = Math.round(102 - Math.sin(u * Math.PI) * 12 + d * 9) - oy;
           fbRect(fb, vpW, vpH, dx - 1, dy - 1, 6, 6, 0);
           fbRectFill(fb, vpW, vpH, dx, dy, 4, 4, 27);
           fbRectFill(fb, vpW, vpH, dx + 1, dy + 1, 1, 1, 7);
@@ -2319,8 +2333,8 @@
         for (let i = 0; i < 7; i++) {
           const a = hash1(sp * 3.1 + i * 1.7) * Math.PI * 1.05 - Math.PI * 1.02;
           const dist = 12 + hash1(sp * 7.3 + i * 2.3) * 32;
-          const px = Math.round(80 - Math.cos(a) * dist) - ox; // mirrored: A sits at the bottom-left lip
-          const py = Math.round(172 + Math.sin(a) * dist) - oy;
+          const px = Math.round(383 - LIP_BTN_X - LIP_BTN_W / 2 - Math.cos(a) * dist) - ox; // the mirrored cap
+          const py = Math.round(INSIDE_LIP_Y - 26 + Math.sin(a) * dist) - oy;
           const col = (i % 2 === 0) ? 10 : 7;
           fbRect(fb, vpW, vpH, px - 1, py - 1, 5, 5, 0);
           fbRectFill(fb, vpW, vpH, px, py, 3, 3, col);
@@ -3962,6 +3976,7 @@
     // 6) Boom (32 px, full saturation) steps out of the doorway onto the red carpet (the walk row, toward the
     //    lens), the inhale row's anticipation, the bellow row through the silent roar, a breath, then looks up
     //    at the cloud as it falls, blinks at the plop and keeps looking up, hushed.
+    let boomAt = null;
     if (lt >= 1.16) {
       const stepU = Math.min(1, (lt - 1.16) / 0.17);
       const boomY = Math.round(185 + (1 - (1 - stepU) * (1 - stepU)) * 12);
@@ -3974,15 +3989,16 @@
       else if (lt < 2.95) { pose = "blink"; fi = charFrameAt("boom", "close", "blink", lt - 2.70, false); }
       else { pose = "look_up_hush"; fi = 0; }
       fbRectFill(fb, vpW, vpH, 192 - 15 - ox, boomY - 2 - oy, 30, 3, 2);
-      drawChar(fb, vpW, vpH, "boom", "close", pose, fi, 192 - ox, boomY - oy);
+      boomAt = drawChar(fb, vpW, vpH, "boom", "close", pose, fi, 192 - ox, boomY - oy).anchor;
     }
 
     // 7) Concentric golden/white/lime SHOCKWAVE RINGS + plaza dust kicked outward during Boom's silent bellow!
-    if (roaring) {
+    //    The rings centre on the bellow row's open mouth, 2 px left of and 10 px above the frame's anchor.
+    if (roaring && boomAt) {
       const ru = (lt - 1.75) / 0.60;
       for (let k = 0; k < 3; k++) {
         const r = Math.round(18 + ((ru * S11_RING_SPAN + k * S11_RING_GAP) % S11_RING_SPAN));
-        const rcx = 192 - ox, rcy = 186 - oy;
+        const rcx = boomAt[0] - 2, rcy = boomAt[1] - 10;
         fbCircle(fb, vpW, vpH, rcx, rcy, r, (k % 2 === 0) ? 7 : 10);
         fbCircle(fb, vpW, vpH, rcx, rcy, r + 1, 19);
         if (r > 4) fbCircle(fb, vpW, vpH, rcx, rcy, r - 1, 10);
@@ -4248,10 +4264,10 @@
 
     // 5) Grim (32 px, the black-hat hacker) walks out of the arch's side and stops in front of the light-grey
     //    wall (gx=236) for the bad-guy hold, facing left: the stare row's deadpan, the glare, the smirk row's
-    //    nod. It turns away (3.30, the turn_away row) and walks into the obsidian arch (3.50..3.84, mouth
+    //    nod. It turns away (3.30, the turn_away row) and walks to the obsidian arch (3.46..3.74, mouth
     //    x=290..328, floor y=160) seen from behind, the plush bunny's ears rising up through the hat's crown
-    //    (the away_ears row): Grim's own secret. In the dark mouth Grim sinks down the interior steps as a
-    //    silhouette, eyes and ears last (3.84..3.98).
+    //    (the away_ears row): Grim's own secret. It stops a beat on the threshold with the ears at full height
+    //    (3.74..3.86), then sinks down the interior steps as a black silhouette, the ears last (3.86..3.98).
     if (lt >= 1.35) {
       const glt = lt - 1.35;
       const archX = 309, floorY = 160, G = 161;
@@ -4263,18 +4279,21 @@
       } else if (lt < 2.35) { pose = "stare"; fi = glt < 0.42 ? 1 : 0; }
       else if (lt < 2.70) { pose = "glare"; fi = 0; }
       else if (lt < 3.30) { pose = "smirk"; fi = charFrameAt("grim", "close", "smirk", lt - 2.70, false); }
-      else if (lt < 3.50) { pose = "turn_away"; fi = lt < 3.40 ? 1 : 2; }
-      else if (lt < 3.84) {
-        const u = (lt - 3.50) / 0.34;
-        gx = Math.round(236 + (archX - 236) * u);
-        pose = "away_ears"; fi = charFrameAt("grim", "close", "away_ears", lt - 3.50, false);
+      else if (lt < 3.46) { pose = "turn_away"; fi = lt < 3.38 ? 1 : 2; }
+      else if (lt < 3.74) {
+        // The walk: the ears up a level each step (frames 0, 1), then full height on the walk's last steps
+        const w = lt - 3.46;
+        gx = Math.round(236 + (archX - 236) * (w / 0.28));
+        pose = "away_ears"; fi = w < 0.07 ? 0 : (w < 0.14 ? 1 : 2 + (Math.floor((w - 0.14) * 12) & 1));
+      } else if (lt < 3.86) {
+        gx = archX; pose = "away_ears"; fi = 2;
       } else {
-        gx = archX; inMouth = true; pose = "away_ears"; fi = 3;
-        sink = Math.round(Math.min(1, (lt - 3.84) / 0.14) * 14);
+        gx = archX; inMouth = true; pose = "away_ears"; fi = 2;
+        sink = Math.round(Math.min(1, (lt - 3.86) / 0.12) * 14);
       }
       if (!inMouth) fbRectFill(fb, vpW, vpH, gx - 15 - ox, G - 2 - oy, 30, 3, 0);
       if (lt < 3.98) {
-        const silhouette = inMouth ? (c) => (c === 0 ? 0 : (c === 14 || c === 15 || c === 10 ? c : 1)) : null;
+        const silhouette = inMouth ? (c) => (c === 14 || c === 15 || c === 10 ? c : 0) : null;
         drawChar(fb, vpW, vpH, "grim", "close", pose, fi, gx - ox, G + sink - oy,
                  { flip: true, map: silhouette, clip: inMouth ? { x0: 0, y0: 0, x1: vpW, y1: floorY - oy } : null });
       }
@@ -4594,7 +4613,7 @@
 
     // Cog at the scene's x3. The tap_back row's airborne frame lifts the open-end wrench on Cog's back (its
     // prop tip): Cog is placed so that tip lands on socket i's lower rim. The wrench rides on Cog's facing side,
-    // so Cog taps the first three sockets facing left (standing right of each) and turns in the air to face
+    // so Cog taps the first three sockets facing left (standing right of each) and turns on the lip to face
     // right for the last two; that keeps Cog whole in frame at both ends.
     const flipAt = (i) => i < 3;
     const ent = CHARS.cog.close, ref = ent.rows[0].frames[0].anchor, G0 = ent.ground_y;
@@ -4616,15 +4635,35 @@
         drawCog("hop", 2, x0, arc(lt / 0.10, vpH + 34 * SC, low, vpH + 10 * SC), true);
       } else if (lt < 0.20) {
         const u = (lt - 0.10) / 0.10;
-        drawCog("hop", u < 0.5 ? 1 : 2, x0 + (x1 - x0) * u, arc(u, low, restY, restY - 10 * SC), true);
+        drawCog("hop", u < 0.5 ? 1 : 2, x0 + (x1 - x0) * u, arc(u, low, restY, restY - 8 * SC), true);
       } else {
         drawCog("hop", lt < 0.22 ? 3 : 4, x1, restY, true);
       }
       return;
     }
+    if (lt >= tapTimes[2] + HIT && lt < tapTimes[3] - HIT) {
+      // The turn between sockets 3 and 4: the clink knocks Cog back a little as it drops (still facing left),
+      // it lands in a crouch, takes a step left, turns on the spot to face right looking up at socket 4, and
+      // crouches to hop straight up to it.
+      const xa = clinkX(2), xb = clinkX(3), xl = xb + Math.round((xa - xb) * 0.75);
+      const T = tapTimes[2] + HIT;
+      if (lt < T + 0.11) {
+        const u = (lt - T) / 0.11;
+        drawCog("tap_back", 1, xa + (xl - xa) * u, clinkY(2) + (restY - clinkY(2)) * u * u, true);
+      } else if (lt < T + 0.19) {
+        drawCog("tap_back", 0, xl, restY, true);
+      } else if (lt < T + 0.27) {
+        drawCog("walk", 1, Math.round((xl + xb) / 2), restY, true);
+      } else if (lt < T + 0.33) {
+        drawCog("look_up", 0, xb, restY, false);
+      } else {
+        drawCog("tap_back", 0, xb, restY, false);
+      }
+      return;
+    }
     if (lt < tapTimes[4] + HIT + FALL) {
       // Hop i: crouch at rest under socket i-1, rise to socket i's rim on the airborne tilt, clink, drop back
-      // and land in a crouch under socket i, then look up at the next socket.
+      // and land in a crouch under socket i, then look up at the next socket (the turn before socket 4 above).
       let i = 0;
       while (i < 4 && lt >= tapTimes[i + 1] - RISE) i++;
       const dt = lt - tapTimes[i];
@@ -4754,8 +4793,11 @@
     else if (lt < HOP0) { pose = "determined_nod"; fi = charFrameAt("moy", "close", "determined_nod", lt - 2.82, false); }
     else if (lt < HOP1) {
       // Hop, hop, glance back, hop, hop: each hop the hop row's crouch, rise, apex and landing along an arc
+      // The castle steps go down to the right a step every 15 px across and 12 px down (tops y 180, 192, 204,
+      // 216 at x 283, 298, 313, 328): Moy hops onto the third, the fourth, and off the next out of frame.
       const hops = [[3.50, 3.86, homeX, 248, G, G], [3.86, 4.10, 248, 248, G, G, "glance"],
-                    [4.10, 4.40, 248, 306, G, G + 6], [4.40, 4.70, 306, 404, G + 6, G + 20]];
+                    [4.10, 4.36, 248, 298, G, G + 4], [4.36, 4.54, 298, 313, G + 4, G + 16],
+                    [4.54, 4.70, 313, 352, G + 16, G + 60]];
       for (const [h0, h1, x0, x1, y0, y1, kind] of hops) {
         if (lt >= h1) continue;
         if (kind === "glance") { pose = "eye_contact"; fi = 2; mx = x0; my = y0; break; }
@@ -4961,7 +5003,10 @@
     shot08: { len: 3.00, at: (lt) => (lt >= 1.75 ? { cx: 280, cy: 172, dx: 8, dy: 0 } : null) },
     // Grim's stare and smirk (Grim has just stopped; the pre-roll drift has settled at 6 px); x1 again on the turn
     // so the walk into the arch and the bunny's ears read
-    shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.30 ? { cx: 236, cy: 136, dx: 6, dy: 0 } : null) },
+    shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.30 ? { cx: 250, cy: 136, dx: 6, dy: 0 } : null) },
+    // Cut on Cog's nudge: Cog, the unrolling blueprint with its five-gem panel and Moy's glance down; the pan
+    // with the blueprint runs on inside it; x1 again as Cog looks up at the real crown
+    shot13: { len: 3.00, at: (lt) => (lt >= 1.42 && lt < 2.25 ? { cx: 124, cy: 176, dx: 0, dy: 0 } : null) },
     // Moy still looking up, face just below centre and the steps it is about to take on the right; it turns to
     // the lens inside the cut-in; x1 again as the bubble pops (it would not fit at x2)
     shot15: { len: 5.00, at: (lt) => (lt >= 1.45 && lt < 2.30 ? { cx: 212, cy: 170, dx: 18, dy: 0 } : null) },
