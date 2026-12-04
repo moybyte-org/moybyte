@@ -104,6 +104,7 @@ F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across 
 OWE = 1 << 16
 A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_SHIFT_ENTER, A_ARROWS_V, A_ARROWS_H, A_APP_BACK = 1, 2, 4, 16, 64, 128, 256
 A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X
+PAD_X, PAD_Y = 1, 2                    # uit_role_keys' pad bits
 INPUTS = ("keys", "tdeck", "pad", "touch")
 # the size classes a handler and a derive read (`uitree._ref`'s @desk...), by their bits: 4 the
 # desk, 2 wide (as C's: the content 4:3 or wider), 1 touch
@@ -1342,7 +1343,10 @@ class CEngine(Engine):
         if self._shut:
             self._resume()
         self._bind()
-        if (i.pressed("x") or i.pressed("y")) and self._pad_role("menu" if i.pressed("x") else "more"):
+        pad = (PAD_X if i.pressed("x") else 0) | (PAD_Y if i.pressed("y") else 0)
+        if pad and self._x.role_keys(pad, 0):
+            self._drain()           # the role's action, queued ahead of a canvas's keys
+            self._damage.all()
             return True
         if self._canvas_keys and _stirs(i) and self._canvas_took(i):
             return True
@@ -1368,26 +1372,6 @@ class CEngine(Engine):
                 self.q.append((a, self.args_for(a), "role confirm"))
         if damage and (took or self.q) or self.q:
             self._damage.all()
-        return True
-
-    def _pad_role(self, role):
-        """A pad's X (`role` "menu") or Y ("more"), which only a pad
-        presses: the action answering the role, on the row the cursor holds,
-        ahead of a canvas's keys, where it is on offer and no dialog shows
-        and no field's edit is open. True where one is owed."""
-        if self.dialog_shown() or _C.api_edit_cancel(self._ui.ctx, False):
-            return False
-        a = self.role_action(role)
-        if a is None:
-            return False
-        was, S._NOW.app = S._NOW.app, self
-        try:
-            if not a.can():
-                return False
-        finally:
-            S._NOW.app = was
-        self.q.append((a, self.args_for(a), "pad " + role))
-        self._damage.all()
         return True
 
     def _chord(self, ch):

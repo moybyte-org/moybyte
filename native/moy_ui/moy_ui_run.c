@@ -141,6 +141,8 @@ static uint8_t s_paste[MOY_UI_API_PASTE];  // moy_ui_run_paste's, for the frame 
 static size_t s_paste_n;
 static int32_t s_rep, s_keyrep;            // moy_ui_run_steps', likewise
 static int s_taken;                        // moy_ui_run_keys_taken's, likewise
+static int32_t s_pad;                      // moy_ui_run_pad's, likewise
+static int32_t s_role[2];                  // the frame's role keys (moy_ui_run_role_keys)
 
 static moy_ui_ctx_t *run_ctx(const void *target) {
     const moy_canvas *c = (const moy_canvas *)target;
@@ -178,6 +180,9 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
             in[MOY_UI_IN_BTNP] = in[MOY_UI_IN_KEY] = in[MOY_UI_IN_REP] = in[MOY_UI_IN_KEYREP] = 0;
         }
         s_taken = 0;
+        s_role[0] = in[MOY_UI_IN_KEY];
+        s_role[1] = s_pad;
+        s_pad = 0;
         in[MOY_UI_IN_DT] = moycore_ui_dt_take();   // the ticks' clock since the last frame
         // an app's frame is its content_rect() (the snapshot's room), a
         // game's the whole canvas
@@ -219,6 +224,16 @@ void moy_ui_run_keys_taken(void) {
 void moy_ui_run_steps(int32_t rep, int32_t keyrep) {
     s_rep = rep;
     s_keyrep = keyrep;
+}
+
+void moy_ui_run_pad(int32_t pressed) {
+    s_pad = pressed;
+}
+
+void moy_ui_run_role_keys(int32_t out[2]) {
+    out[0] = s_role[0];
+    out[1] = s_role[1];
+    s_role[0] = s_role[1] = 0;
 }
 
 void moy_ui_run_paste(const uint8_t *text, size_t n) {
