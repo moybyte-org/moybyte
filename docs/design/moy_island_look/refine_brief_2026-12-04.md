@@ -405,12 +405,14 @@ floating in empty space. Every zone needs:
   **obsidian arch** in black stone (54/55) with a silver rim and the keystone
   socket, a dark interior with a hint of steps. The path: five pale stone tiles
   set into meadow grass (tufts, a few white flowers), each with its step arrow.
-  Foreground: a hedge corner bottom-right; the bunny's bush beside the arch.
+  Foreground: a hedge corner bottom-right; a round bush beside the arch.
 - **Break:** the five tiles slide like a sliding puzzle, one at a time, with
   their **arrows ending up pointing different ways** (the steps are scrambled,
   which is Grim's game); the guard-bot walks into a turned arrow and spins with
   dizzy stars.
-- **Grim's beat:** as built (Grim reads well). Keep the ear peek after the turn.
+- **Grim's beat:** as built (Grim reads well). After the stare Grim turns and
+  walks into the arch, and the bunny's ear pokes up from behind Grim's back as
+  it goes, so the secret plainly belongs to Grim.
 - **Continuity:** gem from upper left. Out: cut to the terrace.
 
 ### Shot 13: terrace, Moy alone, Cog's blueprint (38.00-41.00 s)

@@ -4122,38 +4122,9 @@
       fbRectFill(fb, vpW, vpH, gx - 4, gy - 5, 3, 3, 7);
     }
 
-    // 5) Canonical Grim stepping ALL THE WAY OUT in front of lighter cool-grey wall (gx=236) for extended 1.8 s bad-guy hold!
-    if (lt >= 1.35 && sheet) {
-      const glt = lt - 1.35;
-      let gx = 236, gy = 160, gSlot = 0;
-      if (glt < 0.30) {
-        gx = Math.round(294 + (236 - 294) * (glt / 0.30));
-        gSlot = 0;
-      } else if (glt < 0.75) {
-        gx = 236; gSlot = 0;
-      } else if (glt < 1.30) {
-        gx = 236; gSlot = 1;
-      } else if (glt < 2.10) {
-        gx = 236; gSlot = 2;
-        if (glt >= 1.50 && glt <= 1.78) gy = 162;
-      } else {
-        const u = Math.min(1, (glt - 2.10) / 0.27);
-        gx = Math.round(236 + (302 - 236) * u);
-        gSlot = 3;
-      }
-      if (gx < 294) {
-        fbRectFill(fb, vpW, vpH, gx - 12 - ox, gy - 2 - oy, 24, 3, 0);
-        blitSprite(fb, vpW, vpH, sheet, gSlot * 52, 0, 52, 52, gx - 26 - ox, gy - 47 - oy);
-      }
-    }
-
-    // 6) Post-exit right-side PINK PLUSH BUNNY EAR peeking ONLY AFTER Grim turns (3.45..4.00 s) behind rounded bush!
-    if (lt >= 3.45 && lt <= 4.00) {
-      let peek = 1;
-      if (lt < 3.53) peek = (lt - 3.45) / 0.08;
-      else if (lt > 3.93) peek = 1 - (lt - 3.93) / 0.07;
-      const earH = Math.max(4, Math.round(17 * Math.max(0, Math.min(1, peek))));
-      const ecx = 336 - ox, ey0 = 148 - earH - oy;
+    // A pink plush bunny ear (outline 0, pink 14, white inner 7), base at (ecx, baseY), earH tall
+    const drawBunnyEar = (ecx, baseY, earH) => {
+      const ey0 = baseY - earH;
       for (let dy = 0; dy <= earH; dy++) {
         const u = dy / Math.max(1, earH);
         const halfW = Math.round(2.0 + Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.75) * 3.0);
@@ -4168,6 +4139,69 @@
         fbRectFill(fb, vpW, vpH, ecx + shift - halfW, ey0 + dy, halfW * 2 + 1, 1, 14);
         if (dy >= 3 && dy <= earH - 2 && halfW >= 2) {
           fbRectFill(fb, vpW, vpH, ecx + shift - 1, ey0 + dy, 3, 1, 7);
+        }
+      }
+    };
+
+    // 5) Grim steps all the way out in front of the light-grey wall (gx=236) for the 1.8 s bad-guy hold, then
+    //    turns right (3.45) and walks into the obsidian arch (3.50..3.84, mouth x=290..328, floor y=160). As it
+    //    goes, a pink plush bunny ear pokes up from behind its back (3.56): Grim's own secret. In the dark mouth
+    //    Grim sinks down the interior steps as a silhouette (3.84..3.98) with the ear the last thing showing,
+    //    which ducks in after it (3.92..4.00).
+    if (lt >= 1.35 && sheet) {
+      const glt = lt - 1.35;
+      const archX = 309, floorY = 160;
+      let gx = 236, gy = 160, gSlot = 0, sink = 0, inMouth = false;
+      if (glt < 0.30) {
+        gx = Math.round(294 + (236 - 294) * (glt / 0.30));
+        gSlot = 0;
+      } else if (glt < 0.75) {
+        gx = 236; gSlot = 0;
+      } else if (glt < 1.30) {
+        gx = 236; gSlot = 1;
+      } else if (glt < 2.10) {
+        gx = 236; gSlot = 2;
+        if (glt >= 1.50 && glt <= 1.78) gy = 162;
+      } else if (glt < 2.15) {
+        gx = 236; gSlot = 3; // the turn
+      } else if (lt < 3.84) {
+        const u = (lt - 3.50) / 0.34;
+        gx = Math.round(236 + (archX - 236) * u);
+        gy = 160 - ((Math.floor(lt * 12) & 1) ? 1 : 0);
+        gSlot = 3;
+      } else {
+        gx = archX; gSlot = 3; inMouth = true;
+        sink = Math.round(Math.min(1, (lt - 3.84) / 0.14) * 12);
+      }
+      // The ear rides behind Grim's back (trailing left side as it walks right), drawn first so Grim covers its base
+      if (lt >= 3.56) {
+        let earH = 18;
+        if (lt < 3.62) earH = Math.round(6 + 12 * (lt - 3.56) / 0.06);
+        if (lt >= 3.92) earH = Math.max(0, Math.round(18 * (1 - (lt - 3.92) / 0.08)));
+        if (earH >= 3) {
+          // The plush's pink head peeks past Grim's back edge, its ear standing up beside Grim's crown
+          const hx = gx - 20 - ox, hy = gy - 24 + sink - oy;
+          drawBunnyEar(hx + 3, hy - 3, earH + 4);
+          fbRectFill(fb, vpW, vpH, hx - 4, hy - 4, 10, 8, 0);
+          fbRectFill(fb, vpW, vpH, hx - 3, hy - 3, 8, 6, 14);
+          fbRectFill(fb, vpW, vpH, hx - 2, hy - 2, 1, 1, 0);
+        }
+      }
+      if (!inMouth) fbRectFill(fb, vpW, vpH, gx - 12 - ox, gy - 2 - oy, 24, 3, 0);
+      if (lt < 3.98) {
+        const sx0 = gSlot * 52, dx0 = gx - 26 - ox, dy0 = gy - 47 + sink - oy;
+        const clipY = floorY - oy;
+        for (let yy = 0; yy < 52; yy++) {
+          const py = dy0 + yy;
+          if (py < 0 || py >= vpH || (inMouth && py >= clipY)) continue;
+          for (let xx = 0; xx < 52; xx++) {
+            const px = dx0 + xx;
+            if (px < 0 || px >= vpW) continue;
+            let c = sheet.data[yy * sheet.w + sx0 + xx];
+            if (c === TRANSP) continue;
+            if (inMouth) c = (c === 7 || c === 48 || c === 49) ? 51 : (c === 0 ? 0 : 1);
+            fb[py * vpW + px] = c;
+          }
         }
       }
     }
@@ -5575,7 +5609,7 @@ class AnimaticAudio {
     add(35.43, () => this.tone(360, 0.42, { type: "triangle", endFreq: 390, vol: 0.06, bus: "sfx" })); // soft spinning bot whirr
     add(36.10, () => this.tone(92.5, 0.85, { type: "sawtooth", vol: 0.15 })); // ominous semitone drop (F#2) on narrowed bad-guy glare!
     add(36.72, () => this.tone(148, 0.20, { type: "triangle", endFreq: 115, vol: 0.22, bus: "sfx" })); // dry lingering "hmmph" on smirk
-    add(37.52, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak after Grim turns!
+    add(37.57, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak as the ear pokes up behind Grim
 
     // --- SHOT 13 (38.00..41.00 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Endless Blueprint (5-Gem Plan) -> 0.40 s Freeze ---
     const cogNotes = [[38.75, 48], [39.01, 55], [39.27, 52], [39.53, 55], [39.79, 48], [40.05, 55], [40.31, 52]];
