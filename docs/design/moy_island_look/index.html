@@ -4409,9 +4409,12 @@
     const lit = state.lighting;
     const SC = 3;
 
-    // Crop of the native terrace: the five sockets plus Cog's margin on the left, sockets kept high in frame.
-    const cx0 = Math.round(128 - vpW / (2 * SC));
-    const cy0 = Math.round(47 - (vpH - 125) / SC);
+    // Crop of the native terrace: the dome near the top, all five sockets (x=91..181) inside the frame with a
+    // margin on both sides, Cog's first stance just in at the left. The ledge Cog stands and hops on is the top
+    // lip of the CRT bezel, drawn in the close-up at native y=LEDGE under the crown band.
+    const cx0 = vpW >= 340 ? 76 : 79;
+    const cy0 = 30;
+    const LEDGE = 90;
     const nW = Math.ceil(vpW / SC) + 1, nH = Math.ceil(vpH / SC) + 1;
     if (!s14Native || s14Native.length !== WORLD_W * WORLD_H) s14Native = new Uint8Array(WORLD_W * WORLD_H);
     const nat = s14Native;
@@ -4430,6 +4433,21 @@
     const tapTimes = [0.40, 0.85, 1.30, 1.75, 2.20];
     const RISE = 0.16, HIT = 0.05, FALL = 0.14;
     const SLIDE0 = 2.55, SLIDE1 = 3.15, SHRUG = 3.30;
+
+    // The crown band runs down to the ledge: rows below it are filled with the band's own dark, then the lip
+    // (lit top edge, stone face, shadow, outline) spans the band where it meets the CRT
+    {
+      const bandCol = nat[58 * WORLD_W + 126];
+      for (let x = cx0; x < Math.min(WORLD_W, cx0 + Math.ceil(vpW / SC) + 1); x++) {
+        if (nat[60 * WORLD_W + x] !== bandCol) continue;
+        for (let y = 61; y < LEDGE; y++) nat[y * WORLD_W + x] = bandCol;
+        nat[LEDGE * WORLD_W + x] = 48;
+        nat[(LEDGE + 1) * WORLD_W + x] = 50;
+        nat[(LEDGE + 2) * WORLD_W + x] = 50;
+        nat[(LEDGE + 3) * WORLD_W + x] = 54;
+        nat[(LEDGE + 4) * WORLD_W + x] = 0;
+      }
+    }
 
     // Gem ghosts and tink ticks are drawn on the native crown, so they scale with it.
     for (let i = 0; i < 5; i++) {
@@ -4472,7 +4490,7 @@
     // Sprite origin that puts the tipped wrench head (sprite x 25..30, y 1..5) on socket i's lower rim
     const clinkX = (i) => (mGems[i].x - cx0) * SC - 28 * SC;
     const clinkY = (i) => (mGems[i].y - cy0) * SC + 1 * SC;
-    const restY = vpH - 28 * SC;
+    const restY = (LEDGE - cy0) * SC - 30 * SC; // feet (sprite y 29) on the ledge's top edge
     const drawCog = (slot, x, y) => blitLitSpriteScaled(fb, vpW, vpH, cogS, cogL, slot * 32, 0, 32, 32, Math.round(x), Math.round(y), SC, rampsFocus, lit, false, cogExempt);
 
     if (lt < tapTimes[0] - RISE) {

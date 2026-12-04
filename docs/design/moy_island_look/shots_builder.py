@@ -3154,6 +3154,22 @@ def make_s12_grim_bot_sheet() -> ba.PixelBuf:
 # (38.00..41.00 s, 3.00 s) — REUSES BG-TERRACE-MED + terrace_moy_expr (ZERO cloth!)
 # =============================================================================
 
+def _spanner_head(s: ba.PixelBuf, cx: float, cy: float, r: float, dx: float, dy: float) -> None:
+    """A hand-drawn open-end spanner head: a round silver head of radius r with a jaw slot cut along the
+    unit direction (dx, dy) from just past its centre to its rim; lit up-left (7), silver (6), shaded (50)."""
+    for y in range(int(cy - r - 1), int(cy + r + 2)):
+        for x in range(int(cx - r - 1), int(cx + r + 2)):
+            px, py = x - cx, y - cy
+            if px * px + py * py > r * r:
+                continue
+            along = px * dx + py * dy
+            across = abs(px * dy - py * dx)
+            if along > 0.4 and across < 1.3:
+                continue
+            shade = px + py
+            s.set(x, y, 7 if shade < -1.5 else (50 if shade > 2.0 else 6), 3 if shade < 2.0 else 2)
+
+
 def draw_s13_cog(slot: int) -> ba.PixelBuf:
     """Draw one 32x32 canonical terrace-scale Cog matching docs/design/moy_island_characters/pixel_sprites.png!
     Same body grid (18x16, anchor cx=16, feet_y=30) as Moy (terrace_moy_expr.png) & Zip so:
@@ -3203,15 +3219,8 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
                 s.set(wx, wy, 6, 3)
                 s.set(wx + 1, wy, 7 if k > 3 else 6, 3)
                 s.set(wx + 2, wy, 50, 2)
-            # Crisp open-end U-jaw head angled up-right around (28, 2)
-            s.rect(25, 1, 6, 5, 6, 3)
-            s.line(25, 1, 30, 1, 7, 3)
-            s.line(30, 1, 30, 5, 50, 2)
-            # Clear U-jaw cutout opening up-right
-            s.rect(27, 0, 3, 3, ba.TRANSP, 2)
-            s.set(28, 1, ba.TRANSP, 2)
-            s.set(27, 2, ba.TRANSP, 2)
-            s.set(26, 2, 7, 3)
+            # Open-end spanner head angled up-right around (27, 4), jaw opening up-right
+            _spanner_head(s, 27, 4, 3.5, 0.72, -0.69)
         else:
             # Upright open-end silver wrench mounted in Cog's back top notch (matching pixel_sprites.png!)
             wx = bx1 - 3
@@ -3220,13 +3229,8 @@ def draw_s13_cog(slot: int) -> ba.PixelBuf:
                 s.set(wx, wy, 7, 3)
                 s.set(wx + 1, wy, 6, 3)
                 s.set(wx + 2, wy, 50, 2)
-            # Open-end U-jaw head at top (y=2..6)
-            s.rect(wx - 2, 2, 7, 5, 6, 3)
-            s.line(wx - 2, 2, wx - 2, 6, 7, 3)
-            s.line(wx + 4, 2, wx + 4, 6, 50, 2)
-            # Crisp open U-notch cutout at very top center
-            s.rect(wx, 1, 3, 3, ba.TRANSP, 2)
-            s.set(wx - 1, 2, 7, 3)
+            # Open-end spanner head on top, its jaw opening up and a little right
+            _spanner_head(s, wx + 1, 4, 3.6, 0.26, -0.97)
 
     if wrench_only:
         s.outline(0, inside=False)

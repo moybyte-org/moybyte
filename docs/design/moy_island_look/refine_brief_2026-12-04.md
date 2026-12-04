@@ -449,9 +449,10 @@ floating in empty space. Every zone needs:
     palms-up hands in the shrug.
 - **Make it:** Cog = the terrace Cog (`s13_cog_moy.png`) at **integer x3**,
   goggles and all. The wrench is **Cog's own open-end silver wrench from its
-  model sheet, mounted on its back top-right**, drawn at the same x3. Cog
-  **hops along under the band and tips its body so the wrench head clinks each
-  socket** in turn (five hop-tilts, one per *tink*, `0.45 s` apart), each tap flashing the
+  model sheet, mounted on its back top-right**, drawn at the same x3, its head
+  a hand-drawn open-end spanner head. Cog stands on a ledge, the top lip of the
+  CRT bezel drawn in the close-up under the band, and **hops along it and tips
+  its body so the wrench head clinks each socket** in turn (five hop-tilts, one per *tink*, `0.45 s` apart), each tap flashing the
   2-frame coloured ghost. Then the wrench **slides off Cog's back** and drops out
   of frame, and Cog does the **body shrug** (rise, drop, brows up, mouth flat).
 - **Continuity:** Shot 13's Cog freeze. Out: Cog stays in 15 without the
