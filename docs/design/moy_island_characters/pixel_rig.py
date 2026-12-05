@@ -984,6 +984,9 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
                        P(feet="sit", sq=-1, lift=2, eyes="wide", brows="raised", look=(0, 1), mouth="O", hold=2),
                        P(feet="sit", sq=-3, eyes="open", brows="raised", look=(-1, 1), mouth="o", hold=2),
                        P(feet="sit", sq=-3, eyes="open", brows="raised", look=(1, 1), mouth="o", hold=6)]),
+        ("sit_track", [P(feet="sit", sq=-3, eyes="wide", brows="raised", look=(1, 1), mouth="o", hold=2),
+                       P(feet="sit", sq=-3, eyes="wide", brows="raised", look=(1, 0), mouth="o", hold=3),
+                       P(feet="sit", sq=-2, eyes="open", brows="raised", look=(1, 0), mouth="flat", hold=6)]),
         ("droop_sit", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-3, hold=8)]),
         ("droop_breathe", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-4, hold=6),
                            P(eyes="blink", brows="worried", mouth="frown", feet="sit", sq=-3, hold=2),
@@ -1822,6 +1825,11 @@ def cog_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("stays_slump", [P(x_wrench="none", look=(0, -1), eyes="half", brows="worried", mouth="frown", sq=-3, hold=8)]),
         ("goggles_down", [P(x_goggles="down", mouth="grin", hold=6)]),
         ("thinking", [P(eyes="squint", brows="angry", mouth="flat", look=(1, -1), hold=6)]),
+        ("track", [P(look=(1, 1), eyes="wide", brows="raised", mouth="o", hold=2),
+                   P(look=(1, 0), eyes="wide", brows="raised", mouth="o", hold=3),
+                   P(look=(1, 0), eyes="open", brows="raised", mouth="flat", hold=6)]),
+        ("point", [P(lean=2, look=(1, 1), mouth="grin", sq=-1, hold=2),
+                   P(lean=4, look=(1, 1), eyes="happy", mouth="grin", hold=6)]),
         ("wrench", [pose(x_only="wrench", x_frame=i, hold=2) for i in range(4)]),
     ]
 

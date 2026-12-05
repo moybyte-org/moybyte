@@ -148,6 +148,11 @@
      {"anchor":[28,48],"body":[14,23,31,23],"grounded":true,"hold":2},
      {"anchor":[28,48],"body":[14,23,31,23],"grounded":true,"hold":6}
     ]},
+    {"pose": "sit_track", "frames": [
+     {"anchor":[28,48],"body":[14,23,31,23],"grounded":true,"hold":2},
+     {"anchor":[28,48],"body":[14,23,31,23],"grounded":true,"hold":3},
+     {"anchor":[28,48],"body":[15,22,30,24],"grounded":true,"hold":6}
+    ]},
     {"pose": "droop_sit", "frames": [
      {"anchor":[28,48],"body":[14,23,31,23],"grounded":true,"hold":8}
     ]},
@@ -300,6 +305,11 @@
      {"anchor":[14,24],"body":[7,11,16,12],"grounded":true,"hold":2},
      {"anchor":[14,24],"body":[7,11,16,12],"grounded":true,"hold":6}
     ]},
+    {"pose": "sit_track", "frames": [
+     {"anchor":[14,24],"body":[7,11,16,12],"grounded":true,"hold":2},
+     {"anchor":[14,24],"body":[7,11,16,12],"grounded":true,"hold":3},
+     {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":6}
+    ]},
     {"pose": "droop_sit", "frames": [
      {"anchor":[14,24],"body":[7,11,16,12],"grounded":true,"hold":8}
     ]},
@@ -450,6 +460,11 @@
      {"anchor":[8,14],"body":[4,8,9,6],"grounded":true,"hold":2},
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":2},
      {"anchor":[8,14],"body":[4,8,9,6],"grounded":true,"hold":2},
+     {"anchor":[8,14],"body":[4,8,9,6],"grounded":true,"hold":6}
+    ]},
+    {"pose": "sit_track", "frames": [
+     {"anchor":[8,14],"body":[4,8,9,6],"grounded":true,"hold":2},
+     {"anchor":[8,14],"body":[4,8,9,6],"grounded":true,"hold":3},
      {"anchor":[8,14],"body":[4,8,9,6],"grounded":true,"hold":6}
     ]},
     {"pose": "droop_sit", "frames": [
@@ -2230,6 +2245,15 @@
     {"pose": "thinking", "frames": [
      {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[44,20]}
     ]},
+    {"pose": "track", "frames": [
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":2,"prop_tip":[44,20]},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":3,"prop_tip":[44,20]},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[44,20]}
+    ]},
+    {"pose": "point", "frames": [
+     {"anchor":[28,48],"body":[15,19,29,25],"grounded":true,"hold":2,"prop_tip":[44,21]},
+     {"anchor":[28,48],"body":[16,18,28,26],"grounded":true,"hold":6,"prop_tip":[45,20]}
+    ]},
     {"pose": "wrench", "frames": [
      {"anchor":[28,48],"grounded":true,"hold":2,"prop":"wrench","prop_tip":[28,23]},
      {"anchor":[28,48],"grounded":true,"hold":2,"prop":"wrench","prop_tip":[33,26]},
@@ -2368,6 +2392,15 @@
     {"pose": "thinking", "frames": [
      {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":6,"prop_tip":[19,7]}
     ]},
+    {"pose": "track", "frames": [
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":2,"prop_tip":[19,7]},
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":3,"prop_tip":[19,7]},
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":6,"prop_tip":[19,7]}
+    ]},
+    {"pose": "point", "frames": [
+     {"anchor":[14,24],"body":[7,10,15,13],"grounded":true,"hold":2,"prop_tip":[20,8]},
+     {"anchor":[14,24],"body":[8,9,14,14],"grounded":true,"hold":6,"prop_tip":[21,7]}
+    ]},
     {"pose": "wrench", "frames": [
      {"anchor":[14,24],"grounded":true,"hold":2,"prop":"wrench"},
      {"anchor":[14,24],"grounded":true,"hold":2,"prop":"wrench"},
@@ -2505,6 +2538,15 @@
     ]},
     {"pose": "thinking", "frames": [
      {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6,"prop_tip":[11,5]}
+    ]},
+    {"pose": "track", "frames": [
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":2,"prop_tip":[11,5]},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":3,"prop_tip":[11,5]},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6,"prop_tip":[11,5]}
+    ]},
+    {"pose": "point", "frames": [
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":2,"prop_tip":[12,5]},
+     {"anchor":[8,14],"body":[5,6,8,7],"grounded":true,"hold":6,"prop_tip":[12,5]}
     ]},
     {"pose": "wrench", "frames": [
      {"anchor":[8,14],"grounded":true,"hold":2,"prop":"wrench"},
