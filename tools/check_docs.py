@@ -292,7 +292,6 @@ DUP_BUDGET = {
     # on 2026-08-29, so the pins moved with it -- and every one came DOWN,
     # because the root no longer restates what the rule now owns.
     (".claude/rules/shell.md", "docs/shell_ux_v1.md"): 7,
-    (".claude/rules/rendering.md", "moybyte_console_plan_2026-07.md"): 6,
     (".claude/rules/carts.md",
      "native/moy_audio/libmoy/UPSTREAM.md"): 16,
     ("docs/moy_cart_api.md", "runtime/README.md"): 14,

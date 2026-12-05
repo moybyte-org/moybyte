@@ -10,12 +10,12 @@ The audits and the check are the appendix:
 
 | file | holds |
 |---|---|
-| `docs/refactor_2026-11/BRIEF.md` | what the auditors were told, and what was already measured |
-| `docs/refactor_2026-11/native.md` | the native C core: N1–N15 |
-| `docs/refactor_2026-11/shell.md` | the Python console: S1–S16 |
-| `docs/refactor_2026-11/tiers.md` | the toolkit, the tiers, the bindings, the generators, the build: T1–T16 |
-| `docs/refactor_2026-11/extra.md` | god objects G1–G7, maintenance X1–X8, the live bugs |
-| `docs/refactor_2026-11/verification.md` | every finding's tag and what the check found |
+| `docs/history/refactor_2026-11/BRIEF.md` | what the auditors were told, and what was already measured |
+| `docs/history/refactor_2026-11/native.md` | the native C core: N1–N15 |
+| `docs/history/refactor_2026-11/shell.md` | the Python console: S1–S16 |
+| `docs/history/refactor_2026-11/tiers.md` | the toolkit, the tiers, the bindings, the generators, the build: T1–T16 |
+| `docs/history/refactor_2026-11/extra.md` | god objects G1–G7, maintenance X1–X8, the live bugs |
+| `docs/history/refactor_2026-11/verification.md` | every finding's tag and what the check found |
 
 This plan uses three ids the audits do not: **L1–L3** for the live bugs in
 `extra.md`'s last section, in its order, and **B1–B3** for three items the
@@ -67,7 +67,7 @@ Four conditions, agreed in principle:
 
 ## 2. What the check found
 
-`docs/refactor_2026-11/verification.md` has one row per finding. Of 80 rows:
+`docs/history/refactor_2026-11/verification.md` has one row per finding. Of 80 rows:
 56 verified, 21 corrected, 1 dropped, 2 not checked (X8: headroom is what a
 build prints, and the check built nothing; F2: a flake shows only on a
 board).
@@ -983,7 +983,7 @@ for 67 test files.
   the test suite (427 of 540 test files import the runtime in-process on
   CPython, 172 use `monkeypatch`), the pygame simulator, the CPython-only
   hardware stand-ins, the in-process render tools and pdb.
-  `docs/refactor_2026-11/tiers.md` §2.4 has the comparison.
+  `docs/history/refactor_2026-11/tiers.md` §2.4 has the comparison.
 
 **3. `Workstation` is carved into services handed out through
 `app_context`** (phase 9), the input policy first (phase 5), which proves

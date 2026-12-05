@@ -1,5 +1,5 @@
 """The console's input policy: the ONE owner of what the keys mean on the
-surface that holds them (docs/refactor_2026-11.md, phase 5).
+surface that holds them (docs/history/refactor_2026-11.md, phase 5).
 
 Four policies, each decided in one place from what the surface answers
 (the `Layer` input protocol, runtime/shell/layers.py) and, under that, from

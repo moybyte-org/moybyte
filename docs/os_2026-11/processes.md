@@ -137,7 +137,7 @@ tick.** It declares its wake sources and sleeps between them: timers
 packet, a message). Events are read from the C rings of `hardware.md` §2, so nothing is
 lost and a record keeps its real timestamp; timers are rows of the kernel's
 one table on every tier (`native/moy_kernel/moy_evq.h`, TIMERS; decided
-2026-11-11, `docs/refactor_2026-11.md` §6), which the wake registry
+2026-11-11, `docs/history/refactor_2026-11.md` §6), which the wake registry
 (`runtime/system/moybyte.py`) maps to a Python process's functions. An idle process costs nothing, the
 idle ladder can still dim and sleep (§5), and it is one model on every tier:
 the service model below. A timer means "no earlier than"; jitter of up

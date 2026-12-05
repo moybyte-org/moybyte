@@ -1,4 +1,4 @@
-"""The input owner's guard (docs/refactor_2026-11.md, phase 5).
+"""The input owner's guard (docs/history/refactor_2026-11.md, phase 5).
 
 Four policies have one owner, runtime/shell/input_policy.py: text mode,
 cancel, back and the trackball's steps. Every surface answers the input

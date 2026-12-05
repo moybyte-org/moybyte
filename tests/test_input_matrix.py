@@ -1,4 +1,4 @@
-"""The input conformance matrix (#242's I1; docs/refactor_2026-11.md, phase 4):
+"""The input conformance matrix (#242's I1; docs/history/refactor_2026-11.md, phase 4):
 every widget kind under every input as its driver delivers it, on every
 layer an app is written in.
 

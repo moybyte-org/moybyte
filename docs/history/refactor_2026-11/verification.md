@@ -2,7 +2,7 @@
 
 Every finding in `native.md`, `shell.md`, `tiers.md` and `extra.md`, checked
 against origin/dev 5465b571c by opening the cited lines and re-running the
-counts. `docs/refactor_2026-11.md` plans on these results, not on the audits'
+counts. `docs/history/refactor_2026-11.md` plans on these results, not on the audits'
 own text.
 
 **Tags.** *verified*: the claim, its counts and the fix's feasibility hold.

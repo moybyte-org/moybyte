@@ -1,4 +1,4 @@
-"""The native platform layer's guard (docs/refactor_2026-11.md, phase 1).
+"""The native platform layer's guard (docs/history/refactor_2026-11.md, phase 1).
 
 Our C decides what it is built for, reads the clock, makes a lock, allocates,
 starts a task and names an optional symbol through one owner each:
