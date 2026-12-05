@@ -506,15 +506,6 @@
     "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @p4_1024x600_fs2/status",
     "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @tdeck_320x240_fs1/status"
    ]
-  },
-  {
-   "why": "The music editor's channel badge, drawn by its canvas (editor_music) at the font scale into a pill laid out for scale 1: 1 px of the number past its clip at fs2, all of it at fs3 (guition_p4 fs3 draws the pill with no number).",
-   "keys": [
-    "clipped runtime.editor_music music_page canvas badge \"1\" @elecrow_p4_1024x600_fs2/default",
-    "clipped runtime.editor_music music_page canvas badge \"1\" @guition_p4_1280x800_fs2/default",
-    "clipped runtime.editor_music music_page canvas badge \"1\" @guition_p4_1280x800_fs3/default",
-    "clipped runtime.editor_music music_page canvas badge \"1\" @p4_1024x600_fs2/default"
-   ]
   }
  ]
 }

@@ -179,6 +179,12 @@ PIANO = {"z": 0, "s": 1, "x": 2, "d": 3, "c": 4, "v": 5, "g": 6, "b": 7, "h": 8,
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
 _NO_CHIPS = ("", [], "", 0, 0, 32, 0)
+
+
+def _page_unit(fs):
+    """The page's unit at font scale `fs`: 1 on the desk, else the font
+    scale (a canvas's h= and a button's w= are multiplied by it)."""
+    return 1 if _layout_base.metric_class() == _layout_base.DESK else fs
 HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
@@ -1092,8 +1098,10 @@ class MusicEditorUI(_Music):
         it moved."""
         me = self.musicedit
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
+        # the canvases' h= in the page's unit, which the engine multiplies by
+        pu = fs // _page_unit(fs)
         if me is None:
-            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * fs, "", 24 * fs, [], "", 12,
+            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * pu, "", 24 * pu, [], "", 12,
                     [], "", 0)
         else:
             th = self.ws.theme_colors
@@ -1113,8 +1121,8 @@ class MusicEditorUI(_Music):
                 grid, grid_at, rh = self._grid_rows(me)
             hints = self._hints(me)
             vals = (False, self._empty(me), clip, clip_record.can_record(), self.music_preview is not None,
-                    bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * fs,
-                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid)
+                    bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * pu,
+                    step, 24 * pu, grid, grid_at, rh, hints) + self._names(me, grid)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -1139,7 +1147,8 @@ class MusicEditorUI(_Music):
         n = me.slot_count() if song else len(me.bank.sfx)
         at = (me.slot if song else me.sfx_idx) // k
         # in the page's unit: a labelled button's natural width is its word's in the UI font and 28
-        hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui")) // fs) + 28
+        hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui"))
+               // _page_unit(fs)) + 28
         made = (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx, me.track_idx, n, flash, k, ph,
                 th.get("surface_light", False), hw)
         got = self._parts.get("chips")
