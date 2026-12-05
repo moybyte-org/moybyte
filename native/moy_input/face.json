@@ -37,7 +37,7 @@
     "structs": [
       "moy_input_ptr_t", "moy_event_t", "moy_input_ring_info_t", "moy_input_isr_t", "moy_i2c_t",
       "moy_input_contact_t", "moy_touch_edge_t", "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t",
-      "moy_touch_raw_t", "moy_touch_contact_t", "moy_touch_palm_t", "moy_touch_hand_t", "moy_touch_set_t",
+      "moy_touch_raw_t", "moy_touch_contact_t", "moy_touch_palm_t", "moy_touch_set_t",
       "moy_kbd_t", "moy_touchdev_t",
       "moy_hid_addr_t", "moy_hid_ops_t", "moy_hid_peer_t"
     ],

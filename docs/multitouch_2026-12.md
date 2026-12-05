@@ -25,7 +25,11 @@ SPEC.md, and cuts them from here.
    rule reads "unless its `needs` says otherwise". No capability query in
    v1 (§5.5).
 5. The Guition P4 ships without palm rejection: its GSL3680 reports no
-   size (§4).
+   size (§4). Owner, 2026-12-05: palm rejection only where the panel
+   reports a size. A rule from how a palm lands (several contacts at once)
+   was built against the owner's timed traces and dropped as too fiddly to
+   trust; the Guition S3 has none either. The CoreS3 has none though its
+   FT6336U reports a size (owner, 2026-12-05: its screen is tiny).
 6. Contacts are numbered from 0; while a stylus is down only a palm-sized
    contact is ignored (§4's rules as written); the cap is 5 contacts; a
    contact's place is clamped to the canvas (§5).
@@ -127,7 +131,9 @@ contact is SMALL only once its first three sizes all read small, because a
 finger's contact starts small and grows as it flattens. The bounds are in
 each chip's own unit, a board's `MOY_INPUT_TOUCH_SMALL`, `_LARGE` and
 `_NEAR` (`native/moy_input/moy_input_task.c`); a board that defines none
-rejects nothing.
+rejects nothing. The Waveshare P4 sets them from the owner's presses
+(its mpconfigboard.h); the T-Deck and the Elecrow P4, whose GT911s report
+a size, have none measured yet, and the CoreS3 none by decision 5.
 
 **Setting a board's bounds.** `tools/board.py BOARD touches` while a person
 presses a stylus, a fingertip, a flat thumb and a palm, ten presses each;
@@ -139,7 +145,7 @@ stylus and a fingertip overlap, SMALL stays off on that board.
 | GT911 | its point size (undocumented unit; Linux reports it as touch width), and the large flag |
 | FT6336U | area << 8 \| weight; a field that reads constant is absent. With 2 contacts on 2" glass a palm takes the second slot |
 | GSL3680 | nothing: no size, so no palm rejection (decision 5); a stylus works as a finger |
-| AXS15231B | nothing: one contact, no size; a palm, if it lands, IS the contact |
+| AXS15231B | nothing: one contact, no size, so no palm rejection (decision 5); a palm, if it lands, IS the contact |
 | browser | `pointerType` "pen" is SMALL by type (an Apple Pencil or an active pen, whose palm the OS already rejects); a "touch" pointer's `width`/`height` in CSS px, the larger, with no SMALL by size; the default (1 × 1) is no size. moy_touch.h's THE PAGE has the bounds |
 
 ## 5. The cart verb and the declaration
@@ -253,6 +259,10 @@ page_core.html's (no overscroll, a canvas touchmove the console's).
   class.
 - The GSL3680 and the AXS15231B report no size: no palm rejection there
   (decision 5).
+- A flat palm on a GT911 lands as 3 to 5 contacts, and some of them read
+  finger-sized (18 to 75 on the Waveshare, 2026-12-05, beside palm-sized
+  ones up to 255): those press as fingers. Only its palm-sized contacts,
+  and new ones within `near` of them, are ignored.
 
 **A cart written for one finger, on multi-touch.**
 

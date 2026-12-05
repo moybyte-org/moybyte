@@ -269,88 +269,25 @@ static int index_of(const moy_touch_set_t *s, uint32_t id) {
     return -1;
 }
 
-// THE HAND's bounce: a raw point no contact claimed, within `near` of a
-// contact still bouncing, is that contact pressed again, nearest first.
-static void rebound(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, int8_t *to) {
-    bool used[MOY_TOUCH_CONTACTS] = {false};
-    for (uint8_t i = 0; i < n; i++) {
-        if (to[i] >= 0) {
-            used[to[i]] = true;
-        }
-    }
-    int64_t near2 = (int64_t)s->hand.near * s->hand.near;
-    for (;;) {
-        int64_t best = -1;
-        int bi = -1, bj = -1;
-        for (uint8_t i = 0; i < n; i++) {
-            if (to[i] >= 0) {
-                continue;
-            }
-            for (uint8_t j = 0; j < s->n; j++) {
-                if (used[j] || !(s->c[j].flags & MOY_TOUCH_C_LOST)) {
-                    continue;
-                }
-                int64_t d = dist2(raw[i].x, raw[i].y, s->c[j].x, s->c[j].y);
-                if (d <= near2 && (best < 0 || d < best)) {
-                    best = d;
-                    bi = i;
-                    bj = j;
-                }
-            }
-        }
-        if (bi < 0) {
-            return;
-        }
-        to[bi] = (int8_t)bj;
-        used[bj] = true;
-    }
-}
-
 int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, bool large,
                     uint32_t now) {
     if (n > s->max) {
         n = s->max;
     }
-    bool hand = s->hand.bounce_ms != 0;
-    if (s->bare && moy_input_ticks_diff(now, s->bare_ms) >= s->hand.quiet_ms) {
-        s->is_hand = false;
-        s->bounced = 0;
-    }
     int8_t to[MOY_TOUCH_CONTACTS];
     match(s, raw, n, to);
-    if (hand) {
-        rebound(s, raw, n, to);
-    }
     bool kept[MOY_TOUCH_CONTACTS] = {false};
-    bool stays[MOY_TOUCH_CONTACTS] = {false};
     for (uint8_t i = 0; i < n; i++) {
         if (to[i] >= 0) {
             kept[to[i]] = true;
-            stays[to[i]] = true;
         }
     }
-    // the lifts: under THE HAND a contact bounces before it lifts
+    // the lifts
     for (uint8_t j = 0; j < s->n; j++) {
-        moy_touch_contact_t *c = &s->c[j];
         if (kept[j]) {
-            if (c->flags & MOY_TOUCH_C_LOST) {
-                c->flags &= (uint8_t)~MOY_TOUCH_C_LOST;
-                s->bounced++;
-            }
             continue;
         }
-        if (hand) {
-            if (!(c->flags & MOY_TOUCH_C_LOST)) {
-                c->flags |= MOY_TOUCH_C_LOST;
-                c->lost_ms = now;
-                stays[j] = true;
-                continue;
-            }
-            if (moy_input_ticks_diff(now, c->lost_ms) < s->hand.bounce_ms) {
-                stays[j] = true;
-                continue;
-            }
-        }
+        const moy_touch_contact_t *c = &s->c[j];
         if (c->flags & MOY_TOUCH_C_REJECT) {
             s->gone = true;
             s->gone_ms = now;
@@ -369,23 +306,22 @@ int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, b
     moy_touch_contact_t next[MOY_TOUCH_CONTACTS] = {{0}};
     uint8_t m = 0;
     for (uint8_t j = 0; j < s->n; j++) {
-        if (!stays[j]) {
+        if (!kept[j]) {
             continue;
         }
-        next[m] = s->c[j];
-        next[m].flags &= (uint8_t)~MOY_TOUCH_C_NEW;
         for (uint8_t i = 0; i < n; i++) {
             if (to[i] == (int8_t)j) {
+                next[m] = s->c[j];
                 next[m].x = raw[i].x;
                 next[m].y = raw[i].y;
                 next[m].size = raw[i].size;
-                next[m].chip_id = raw[i].chip_id;
+                next[m].flags &= (uint8_t)~MOY_TOUCH_C_NEW;
+                m++;
                 break;
             }
         }
-        m++;
     }
-    for (uint8_t i = 0; i < n && m < MOY_TOUCH_CONTACTS; i++) {
+    for (uint8_t i = 0; i < n; i++) {
         if (to[i] >= 0) {
             continue;
         }
@@ -400,18 +336,6 @@ int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, b
     }
     memcpy(s->c, next, m * sizeof(next[0]));
     s->n = m;
-    if (m == 0) {
-        if (!s->bare) {
-            s->bare = true;
-            s->bare_ms = now;
-        }
-    } else {
-        s->bare = false;
-    }
-    if (hand && ((s->hand.bounces && s->bounced >= s->hand.bounces)
-                 || (s->hand.crowd && m >= s->hand.crowd))) {
-        s->is_hand = true;
-    }
     s->large = large;
     s->cancel = false;
     // the classes, and whether a stylus draws
@@ -434,7 +358,7 @@ int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, b
         if (c->flags & MOY_TOUCH_C_REJECT) {
             continue;
         }
-        bool palm = s->is_hand || (c->flags & MOY_TOUCH_C_LARGE)
+        bool palm = (c->flags & MOY_TOUCH_C_LARGE)
                     || (drawing && large && !(c->flags & MOY_TOUCH_C_SMALL));
         if (palm || ((c->flags & (MOY_TOUCH_C_NEW | MOY_TOUCH_C_SMALL)) == MOY_TOUCH_C_NEW
                      && near_rejected(s, c, now))) {

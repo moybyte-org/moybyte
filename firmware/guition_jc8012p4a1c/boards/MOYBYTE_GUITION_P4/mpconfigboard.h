@@ -205,12 +205,6 @@
                                              {{45}, {191}}, \
                                              {{36, 45}, {320, 142}}, \
                                              {{20, 45}, {735, 150}}}
-// Palm rejection with no size (moy_touch.h's THE HAND).
-#define MOY_INPUT_TOUCH_HAND_BOUNCE_MS      (60)
-#define MOY_INPUT_TOUCH_HAND_QUIET_MS       (300)
-#define MOY_INPUT_TOUCH_HAND_NEAR           (80)
-#define MOY_INPUT_TOUCH_HAND_BOUNCES        (2)
-#define MOY_INPUT_TOUCH_HAND_CROWD          (3)
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is

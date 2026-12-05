@@ -421,8 +421,8 @@ ws.fingers.frame = _traced
 
 def touch_trace(b, a):
     """The touch set's every change, timed by the console's frame, as JSON
-    lines in `a.trace`: what a size-free palm rule (moy_touch.h's THE
-    HAND) is set from. The desk runs on while it records."""
+    lines in `a.trace`: when contacts land, lift and land again, which a
+    touch rule is checked against. The desk runs on while it records."""
     import time
     if not b.pyexec("_ = 1\n_ = 2") or b.pyval("ws._g.__setitem__('touch', touch) or 1") != 1:
         print("ERR %s" % b.last_error)

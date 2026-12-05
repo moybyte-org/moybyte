@@ -521,8 +521,8 @@ void moy_touchdev_poll(moy_touchdev_t *d, uint32_t now, moy_touch_pt_t *out) {
         pointer_of(d, moy_touch_track(&d->set, raw, n, large, now), now, out);
         out->cancel = d->set.cancel && !out->down;
     } else if (rv == MOY_RAW_UP) {
-        pointer_of(d, moy_touch_track(&d->set, NULL, 0, false, now), now, out);
-        out->cancel = d->set.cancel && !out->down;
+        moy_touch_track(&d->set, NULL, 0, false, now);
+        pointer_of(d, -1, now, out);
     } else {
         moy_touch_set_hold(&d->set);
         if (d->set.n && moy_input_ticks_diff(now, d->set_ms) >= d->held.hold_ms) {

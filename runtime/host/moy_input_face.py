@@ -245,7 +245,6 @@ class moy_touch_contact_t(_c.Structure):
         ("flags", _c.c_uint8),
         ("samples", _c.c_uint8),
         ("smalls", _c.c_uint8),
-        ("lost_ms", _c.c_uint32),
     ]
 
 
@@ -254,16 +253,6 @@ class moy_touch_palm_t(_c.Structure):
         ("small", _c.c_uint16),
         ("large", _c.c_uint16),
         ("near", _c.c_int32),
-    ]
-
-
-class moy_touch_hand_t(_c.Structure):
-    _fields_ = [
-        ("bounce_ms", _c.c_uint16),
-        ("quiet_ms", _c.c_uint16),
-        ("near", _c.c_int32),
-        ("bounces", _c.c_uint8),
-        ("crowd", _c.c_uint8),
     ]
 
 
@@ -282,11 +271,6 @@ class moy_touch_set_t(_c.Structure):
         ("gone", _c.c_bool),
         ("reach", _c.c_int32),
         ("palm", moy_touch_palm_t),
-        ("hand", moy_touch_hand_t),
-        ("is_hand", _c.c_bool),
-        ("bounced", _c.c_uint8),
-        ("bare", _c.c_bool),
-        ("bare_ms", _c.c_uint32),
         ("c", moy_touch_contact_t * 5),
     ]
 
