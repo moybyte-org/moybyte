@@ -208,6 +208,84 @@ def test_a_pages_shown_runs_as_a_push_or_back_makes_it_the_top_page(tmp_path):
     assert [f.state for f in fs] == ["", "d1", "d1d2", "d1d2d2", "d1d2d2f"], [f.state for f in fs]
 
 
+
+ROWS = '''
+import uitree as ui
+
+s = ui.state(items=ui.model(key="id", id="", name=""), sel=ui.row_of("items"), seen="")
+
+
+def opened():
+    s.items = [{"id": "a", "name": "Apples"}, {"id": "b", "name": "Bread"}]
+
+
+def open_row(row):
+    ui.push(details, row)
+
+
+def other():
+    ui.push(details, "b")
+
+
+def details_shown():
+    s.seen += s.sel
+
+
+ui.hook("opened", opened)
+ui.hook("details_shown", details_shown)
+ui.action("open", "Open", open_row, takes="row")
+ui.action("other", "Other", other)
+
+
+def build():
+    with ui.page("Shelf"):
+        with ui.rows("items"):
+            ui.link("open", label="{.name}")
+        ui.link("about")
+
+
+def details():
+    with ui.page("Details", arg="sel", shown="details_shown"):
+        ui.label("{sel.name}")
+        ui.button("other")
+
+
+def about():
+    with ui.page("About"):
+        ui.label("About")
+
+
+ui.action("about", "About", None, push=about)
+'''
+
+
+def test_a_page_takes_the_row_its_push_hands_and_has_it_back_at_the_back_onto_it(tmp_path):
+    """A page's arg= (a row_of) is written with the row its push hands, before
+    its shown= runs; pushed over itself on another row, the Back onto it
+    writes its own row again. An action's push= opens its page with no
+    handler."""
+    import uitree_app
+    import uitree_c
+    import uitree_parity as P
+    app_py = tmp_path / "rows" / "app.py"
+    app_py.parent.mkdir()
+    app_py.write_text(ROWS)
+    mod = C._module(str(app_py))
+    cls = uitree_app.app_layer("rows_c", "Rows", mod.build, engine=uitree_c.CEngine)
+    seen = {}
+
+    def opened(ws):
+        seen["app"] = P.host(ws, cls)
+
+    def probe(ws):
+        e = seen["app"].engine
+        return "%s %s %d" % (e.s._v["seen"], e.s._v["sel"], len(e.pages))
+    fs = P.frames(C.CONFIGS[0], P.Surface(opened, probe=probe),
+                  ["k:a", "k:a", "back", "back", "k:down", "k:down", "k:a"])
+    assert [f.state for f in fs] == ["  1", "a a 2", "ab b 3", "aba a 2", "aba a 1", "aba a 1", "aba a 1",
+                                     "aba a 2"], [f.state for f in fs]
+    assert seen["app"].engine.pages[-1] is mod.about
+
 def test_still_answers_a_frame_that_would_draw_what_the_last_drew(tmp_path, monkeypatch):
     """`uit_still`, asked inside each frame the host draws before the page's
     walk: False on the first frame, on a frame that took a key and on the

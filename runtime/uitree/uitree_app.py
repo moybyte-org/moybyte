@@ -237,6 +237,7 @@ class Engine(S.Builder):
         self.pages = self.pages[:1]
         self.openers = []
         self.shown_due = False
+        self.arg_due, self.page_rows = None, {}
         self._ui.reset()
         self.root = None
         self.want_focus = None          # a fresh visit: no focus, cur or row order carried over

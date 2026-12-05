@@ -441,6 +441,17 @@ def _check(t, v, what):
             v = dict(v._d())
         if isinstance(v, dict) and set(v) == set(t.fields):
             return {k: _check(t.fields[k], v[k], what + "." + k) for k in t.fields}
+        if not isinstance(v, dict):
+            raise UIError("S05", "%s is a record, written as a dict of its fields" % what,
+                          expected=", ".join(t.fields), found="%r (%s)" % (v, _pyt(v)),
+                          fix="{%s}" % ", ".join("%r: ..." % f for f in t.fields))
+        miss = [f for f in t.fields if f not in v]
+        extra = [f for f in v if f not in t.fields]
+        raise UIError("S05", "%s written with %s" % (what, " and ".join(
+            x for x in ("missing field " + ", ".join(miss) if miss else "",
+                        "unknown field " + ", ".join(extra) if extra else "") if x)),
+                      expected=", ".join(t.fields), found=", ".join(v),
+                      fix="every field of the record, or s.NAME.set(field=...)")
     elif isinstance(t, Model):
         if isinstance(v, (list, tuple, ModelView)):
             rows, keys = [], set()
@@ -448,7 +459,7 @@ def _check(t, v, what):
                 r = _row(t, r, what)
                 k = r._f[t.key]
                 if k in keys:
-                    raise UIError("S04", "two rows of %s keyed %r" % (what, k),
+                    raise UIError("S05", "two rows of %s keyed %r" % (what, k),
                                   fix="a model's key field is unique: give each row its own %s" % t.key)
                 keys.add(k)
                 rows.append(r)
@@ -542,12 +553,12 @@ def _row_slow(m, d, what):
     if isinstance(d, Row):
         d = d._f
     if not isinstance(d, dict):
-        raise UIError("S04", "a row of %s is a dict of its fields" % what,
+        raise UIError("S05", "a row of %s is a dict of its fields" % what,
                       expected=", ".join(m.fields), found="%r (%s)" % (d, _pyt(d)), fix='{%s}' % ', '.join('%r: ...' % f for f in m.fields))
     miss = [f for f in m.fields if f not in d]
     extra = [f for f in d if f not in m.fields]
     if miss or extra:
-        raise UIError("S04", "a row of %s with %s" % (what, " and ".join(
+        raise UIError("S05", "a row of %s with %s" % (what, " and ".join(
             x for x in ("missing field " + ", ".join(miss) if miss else "",
                         "unknown field " + ", ".join(extra) if extra else "") if x)),
                       expected=", ".join(m.fields), found=", ".join(d),
@@ -603,12 +614,15 @@ class ModelView:
     def update(self, key, **fields):
         r = self.get(key)
         if r is None:
-            raise UIError("S04", "no row of %s keyed %r" % (self._n, key), fix='s.%s.get(key) is None for a key that may be gone; update only a row that is there' % self._n)
+            raise UIError("S05", "no row of %s keyed %r" % (self._n, key), fix='s.%s.get(key) is None for a key that may be gone; update only a row that is there' % self._n)
         d = dict(r._f)
         for k, v in fields.items():
             if k not in d:
-                raise UIError("S04", "a row of %s has no field %r" % (self._n, k),
+                raise UIError("S05", "a row of %s has no field %r" % (self._n, k),
                               expected=", ".join(d), fix=("did you mean %s?" % _near(k, d)) or None)
+            if k == self._t.key and v != d[k]:
+                raise UIError("S05", "an update of %s changes its key %r" % (self._n, k), found=repr(v),
+                              fix="s.%s.remove(key), then s.%s.put(row) with the new key" % (self._n, self._n))
             d[k] = v
         setattr(self._s, self._n, [Row(self._t, d) if x is r else x for x in self._rows()])
         _check(self._t, self._s._v[self._n], self._n)
@@ -621,7 +635,7 @@ class ModelView:
         rows = {r._f[self._t.key]: r for r in self._rows()}
         keys = list(keys)
         if sorted(map(str, keys)) != sorted(map(str, rows)) or len(set(keys)) != len(keys):
-            raise UIError("S04", "s.%s.order(keys): the keys are not the model's, each once" % self._n,
+            raise UIError("S05", "s.%s.order(keys): the keys are not the model's, each once" % self._n,
                           expected=", ".join(map(repr, rows)), found=", ".join(map(repr, keys)), fix='s.%s.order([...]): every key of the model, each once' % self._n)
         setattr(self._s, self._n, [rows[k] for k in keys])
 
@@ -774,14 +788,14 @@ class State:
         if k not in self._t:
             raise _undeclared(k, self._t)
         if isinstance(self._t[k], Load) and not _NOW.load_move:
-            raise UIError("S08", "s.%s = ...: a load's state is the engine's" % k,
+            raise UIError("S03", "s.%s = ...: a load's state is the engine's" % k,
                           fix="s.%s.start() (it hands the ticket), s.%s.done(), s.%s.fail()" % (k, k, k))
         if _NOW.action is None and not (_NOW.building or _NOW.frame) and _NOW.app is None:
             raise UIError("S06", "s.%s written outside a handler" % k,
                           expected="writes happen in handlers; a service posts",
                           fix='ui.post("HOOK", value) from the service, and the hook writes s.%s' % k)
         if k in self._derive:
-            raise UIError("S08", "s.%s = ...: %s is derived; the engine computes it, nobody writes it" % (k, k),
+            raise UIError("S09", "s.%s = ...: %s is derived; the engine computes it, nobody writes it" % (k, k),
                           fix="write the names its expression reads")
         if _NOW.building:
             e = UIError("B02", "s.%s written inside a build" % k,
@@ -827,10 +841,10 @@ def derive(name, *, cond=None, text=None):
 def _derive(st, name, src, kind, where):
     """Compile one derive over declared state (and derives declared before
     it): typed now, read by templates, conditions and handlers."""
-    global DEPS
+    global DEPS, DERIVING
     if name in st._t:
         raise UIError("U02", "derive %s: the name is taken" % name, where=where, fix='give the derive a name no state, action or derive has')
-    DEPS = set()
+    DEPS, DERIVING = set(), name
     try:
         if kind == "cond":
             g = cond_full(src, Ctx(), where)
@@ -839,7 +853,7 @@ def _derive(st, name, src, kind, where):
             tm = tmpl(src, Ctx(), where)
             g, t = ((tm.g if tm.t is TEXT else (lambda row, g0=tm.g: _text(g0(row)))), TEXT)
     finally:
-        deps, DEPS = DEPS, None
+        deps, DEPS, DERIVING = DEPS, None, None
     st._t[name] = t
     st._v[name] = None
     st._ver[name] = 0
@@ -1223,6 +1237,9 @@ def _ref(name, ctx, where):
                           where=where, fix='{%s} names the derive whole' % base)
         fn = st._derive[base]
         return st._t[base], lambda row: fn()
+    if base == DERIVING:
+        raise UIError("G01", "the derive %s reads itself, a cycle" % base, where=where,
+                      expected="derives that reach no cycle", fix="compute one of them in a handler")
     if base not in st._t:
         e = _undeclared(base, st._t)
         e2 = UIError("T02", "{%s}: " % name + e.what, e.expected, e.found, where=where,
@@ -1269,6 +1286,7 @@ def _ref(name, ctx, where):
 
 
 DEPS = None        # while a derive compiles: the names it reads
+DERIVING = None    # and its name: a derive that reads it reads itself (G01)
 
 
 def _truth(t, name, where):
@@ -1767,6 +1785,8 @@ def _params(fn):
 ROLES = ("search", "goto", "complete", "undo", "redo", "play", "more", "tools", "confirm", "back",
          "left", "right", "up", "down", "menu")
 ARROWS = ("left", "right", "up", "down")
+# the roles the shell keeps for itself: an app that names one is refused (K01)
+SHELL_ROLES = ("home", "full", "system")
 # an action's retired props, each with its replacement (the contract's retired.props)
 RETIRED_ACTION = {"key": "keys=(%(v)r,)", "does": "hint=%(v)r"}
 
@@ -1794,13 +1814,13 @@ _HANDED = {"none": "nothing", "row": "the row", "arg": "the site's arg=", "char"
 OFFS = ("hide", "grey")
 
 
-def _declare(name, label, fn, takes, where, what):
+def _declare(name, label, fn, takes, where, what, pushes=False):
     _declaring(what)
     if not isinstance(name, str) or not _fullmatch(r"[a-z_][a-z0-9_]*", name):
         raise UIError("A03", "%s name %r" % (what, name), where=where,
                       expected="a lower-case name: letters, digits and _",
                       fix='ui.%s("save", ...)' % what)
-    if not callable(fn):
+    if not callable(fn) and not pushes:
         raise UIError("A03", "ui.%s(%r): the handler is not a function" % (what, name), where=where,
                       found="%r (%s)" % (fn, _pyt(fn)),
                       fix="pass the function itself: %s, not its result" % getattr(fn, "__name__", "fn"))
@@ -1822,7 +1842,7 @@ def _declare(name, label, fn, takes, where, what):
                       expected="one name in one key space: a state, an action or a hook",
                       fix="rename one: the state for what it holds (%s_word, %s_on), the %s for what it does"
                           % (name, name, what))
-    got, want = _params(fn), TAKES[takes]
+    got, want = (None if pushes else _params(fn)), TAKES[takes]
     if got is not None and got != want:
         f = getattr(fn, "__name__", "handler")
         raise UIError("A03", "%s %r takes=%r: its handler is handed %s" % (what, name, takes, _HANDED[takes]),
@@ -1873,6 +1893,9 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
         raise UIError("K03", "action %r: keys=%r is one text, not a list" % (name, keys), where=where,
                       fix="keys=(%r,)" % keys)
     for k in keys:
+        if isinstance(k, str) and k.startswith("role:") and k[5:] in SHELL_ROLES:
+            raise UIError("K01", "action %r takes the shell's role %r" % (name, k[5:]), where=where,
+                          expected="a role of the app's", found=repr(k), fix='a role such as "role:more"')
         if not isinstance(k, str) or not (_chord_byte(k) or _letter(k) or k == SHIFT_ENTER
                                           or k.startswith("role:") and k[5:] in ROLES):
             raise UIError("K03", "action %r: keys=%r" % (name, k), where=where,
@@ -1882,7 +1905,18 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
     if icon is not None and (not isinstance(icon, str) or "{" in icon):
         raise UIError("I02", "action %r: icon=%r" % (name, icon), where=where,
                       expected="an icon's name; a site's icon= may be a template", fix='icon="play"')
-    d = _declare(name, label, fn, takes, where, "action")
+    if push is not None:
+        if fn is not None:
+            raise UIError("P03", "action %r pushes %s and has a handler" % (name, getattr(push, "__name__", repr(push))),
+                          where=where, expected="no handler", found="a handler",
+                          fix="ui.action(%r, %r, None, push=%s)" % (name, label, getattr(push, "__name__", "page")))
+        if takes != "none":
+            raise UIError("P02", "action %r pushes a page and declares takes=%r" % (name, takes), where=where,
+                          fix="drop takes=")
+        if not callable(push):
+            raise UIError("P01", "action %r push=%r names no page" % (name, push), where=where,
+                          fix="push the page function: push=about, where about opens `with ui.page(\"About\"):`")
+    d = _declare(name, label, fn, takes, where, "action", pushes=push is not None)
     for other in d.actions.values():
         both = set(keys) & set(getattr(other, "keys", ()))
         if both and (other.unit == unit or other.unit is None or unit is None):
@@ -1924,17 +1958,19 @@ def hook(name, fn, *, takes="none", unit=None):
     return name
 
 
-def _arity(a, hands, site, where):
-    """A site hands `hands`; the action declared what it takes (A02)."""
+def _arity(a, hands, site, where, code="A02"):
+    """A site hands `hands`; the action declared what it takes (A02; W01
+    where the site is a two-way control's on= or changed=)."""
     if a.takes != hands:
-        raise UIError("A02", "%s %r is reached from %s, which hands %s" % (
+        raise UIError(code, "%s %r is reached from %s, which hands %s" % (
             "hook" if a.hook else "action", a.name, site, _HANDED[hands]), where=where,
             expected="takes=%r (%s), as declared at %s:%s" % (a.takes, _HANDED[a.takes], a.where[0], a.where[1]),
-            fix='declare it takes="%s", or a second %s for this site' % (
+            fix='takes="%s", %s' % (hands, "reading the state" if hands == "none" else "handed the row")
+            if code == "W01" else 'declare it takes="%s", or a second %s for this site' % (
                 hands, "hook" if a.hook else "action"))
 
 
-def _action(name, hands, site, where, seen=True):
+def _action(name, hands, site, where, seen=True, code="A02"):
     """The action a site names. `seen`: a node a person sees (a button, a
     link, an item, a card, a dialog's button), where a hook is H01."""
     if callable(name) and not isinstance(name, str):
@@ -1965,7 +2001,7 @@ def _action(name, hands, site, where, seen=True):
                           % (a.name, _st()._t[a.row].model, site), where=where,
                           fix="a second action with row= over this list's model")
         hands = "row"
-    _arity(a, hands, site, where)
+    _arity(a, hands, site, where, code)
     return a
 
 
@@ -2021,7 +2057,7 @@ class Node:
 # contract's (`_check_prop`); this table only routes what that check let through.
 _C = {"shown": "cond"}
 SCHEMA = {
-    "page": {"title": "text", "status": "text", "shown": "action0"},
+    "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit"},
     "group": dict(_C, caption="text", close="action0", look="lit", gap="int"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
                   lines="lit", align="lit", scale="int", w="int"),
@@ -2121,10 +2157,14 @@ def _shell_refused(kind, props, where):
 
 def _checked(kind, k, v, where):
     """The contract's check of prop `k` of a `kind` node, its value's class included: N01, N04
-    or T03 at the call's line."""
+    or T03 at the call's line; O04 for a `when=` or `off=` the kind does not take."""
     bad = _check_prop and _check_prop(kind, k, _vclass(v), v if type(v) is str else None)
     if bad is not None:
         code, what, expected, fix = bad
+        if code == "N01" and k in ("when", "off"):
+            raise UIError("O04", "ui.%s has %s=, and it is neither an action's site nor a two-way control"
+                          % (kind, k), where=where, expected="when= and off= on the action",
+                          fix='ui.action(NAME, LABEL, fn, when=..., off="grey")')
         raise UIError(code, what, expected=expected or None, fix=fix, where=where)
 
 
@@ -2178,7 +2218,8 @@ def _node(kind, key, props, where, act=None):
             n.l[k] = {x: cond(c, b.ctx, where) for x, c in v.items()}
         elif pt in ("action0", "action1", "actionp"):
             want = "row" if pt == "action1" else "pointer" if pt == "actionp" else "none"
-            n.l[k] = _action(v, want, "ui.%s %s=" % (kind, k), where, seen=False)
+            n.l[k] = _action(v, want, "ui.%s %s=" % (kind, k), where, seen=False,
+                             code="W01" if kind in TWO_WAY and k in ("on", "changed") else "A02")
         elif pt == "texts":
             if isinstance(v, str) or not isinstance(v, (list, tuple)):
                 raise UIError("N01", "ui.%s %s= is a list of texts" % (kind, k), where=where,
@@ -2208,6 +2249,9 @@ def _node(kind, key, props, where, act=None):
     parent.kids.append(n)
     return n
 
+
+# the two-way controls: the state they edit is what their on= and changed= read (W01)
+TWO_WAY = ("toggle", "slider", "field", "cells")
 
 # what a direct build (`Builder.direct`) leaves to the engine's compiler
 _DIRECT = ("cond", "text", "int", "choice", "ints", "image", "texts")
@@ -2324,10 +2368,20 @@ def _state_name(name, want, site, where):
 # -- the calls an app makes ---------------------------------------------------
 
 def page(title, **p):
+    """The page's root. `arg=` names the `row_of` a push hands its row to
+    (`ui.push(page, row)`): the push writes it, and the Back onto the page
+    writes it again while that row stands."""
     b = _b()
+    where = _caller()
     if b.stack:
         raise UIError("N03", "ui.page inside a page", fix="a page is the root; ui.push opens another")
-    return _node("page", "page", dict(p, title=title), _caller())
+    arg = p.get("arg")
+    if arg is not None and not (isinstance(arg, str) and isinstance(_st()._t.get(arg), RowOf)):
+        raise UIError("P04", "the page %r's arg=%r names no row_of" % (title, arg), where=where,
+                      expected="a ui.row_of state the push writes",
+                      found=str(_st()._t[arg]) if isinstance(arg, str) and arg in _st()._t else "undeclared",
+                      fix="arg= naming a row_of of the pushed row's model")
+    return _node("page", "page", dict(p, title=title), where)
 
 
 def group(caption="", **p):
@@ -2467,7 +2521,7 @@ def toggle(label, name, **p):
         n = _node("toggle", f, dict(p, label=label), where)
         n.l["field"] = f
         if on is not None:          # it hands its row (G10)
-            n.l["on"] = _action(on, "row", "ui.toggle %s on=" % name, where, seen=False)
+            n.l["on"] = _action(on, "row", "ui.toggle %s on=" % name, where, seen=False, code="W01")
         return n
     return _node("toggle", _state_name(name, (BOOL,), "ui.toggle", where), dict(p, label=label), where)
 
@@ -2488,7 +2542,7 @@ def slider(label, name, lo, hi, look="bar", **p):
         n = _node("slider", f, dict(p, label=label, lo=lo, hi=hi), where)
         n.l["field"] = f
         if on is not None:          # it hands its row (G10)
-            n.l["on"] = _action(on, "row", "ui.slider %s on=" % name, where, seen=False)
+            n.l["on"] = _action(on, "row", "ui.slider %s on=" % name, where, seen=False, code="W01")
         return n
     return _node("slider", _state_name(name, (INT,), "ui.slider", where),
                  dict(p, label=label, lo=lo, hi=hi), where)
@@ -3165,9 +3219,19 @@ def _anchors(root):
     check(root)
 
 
-def push(build):
+def push(build, row=None):
+    """From a handler: page function `build` opens over this one. A page
+    whose `arg=` names a row_of is handed `row` (a row, or its key): the
+    push writes it there once the page is built (P04 where it does not fit)."""
     a = _command("push")
+    if not callable(build):
+        raise UIError("P01", "ui.push(%r) names no page" % (build,),
+                      fix="push the page function: ui.push(about), where about opens `with ui.page(\"About\"):`")
     a.pages.append(build)
+    if getattr(a, "page_rows", None) is None:
+        a.page_rows = {}
+    a.page_rows[len(a.pages)] = (row, _caller())
+    a.arg_due = "push"
     a.openers = getattr(a, "openers", []) + [getattr(a, "fired_id", None)]
     a.shown_due = True
     _trace("page", "push", "page %d, opened from %r" % (len(a.pages), a.openers[-1]))
@@ -3183,6 +3247,7 @@ def pop():
         a.pages.pop()
         a.root = None
         a.shown_due = True
+        a.arg_due = "back"
         a.want_focus = a.openers.pop() if getattr(a, "openers", None) else None
         _trace("page", "pop", "page %d, focus back to %r" % (len(a.pages), a.want_focus))
         return
@@ -3260,6 +3325,8 @@ class Builder:
         self.pages = [build]
         self.root = None
         self.shown_due = False          # a push or a Back: the next build runs its page's shown=
+        self.arg_due = None             # "push" or "back": the next build writes its page's arg= (`page_arg`)
+        self.page_rows = {}             # a page's depth in the stack -> (the row its push handed, the push's line)
         self.builds = 0
         self.clock = 0
         self.timers = []
@@ -3310,7 +3377,38 @@ class Builder:
                 _trace("action", act.name, "from %s" % source)
             finally:
                 _NOW.app = was
-        self.run(act.fn, *args, action=act.name)
+        if act.push is not None:
+            self.run(push, act.push, action=act.name)
+        else:
+            self.run(act.fn, *args, action=act.name)
+        commit(self)
+
+    def page_arg(self, arg):
+        """After a push or a Back builds the page on top: the row its push
+        handed, written to its `arg=` (None: it takes none). A push's row that
+        does not fit is P04 at the push; at a Back a row gone is left alone."""
+        due, self.arg_due = self.arg_due, None
+        if due is None:
+            return
+        row, where = getattr(self, "page_rows", {}).get(len(self.pages), (None, None))
+        title = getattr(self.pages[-1], "__name__", "page")
+        if arg is None:
+            if row is not None and due == "push":
+                raise UIError("P04", "the page %r takes no argument" % title, where=where, found=repr(row)[:40],
+                              fix="ui.push(%s), or arg= on its ui.page naming a row_of" % title)
+            return
+        st = self.s
+        mname = st._t[arg].model
+        kf = st._t[mname].key
+        key = row._f[kf] if isinstance(row, Row) else row
+        if key is None or not any(r._f[kf] == key for r in st._v[mname]):
+            if due == "back":
+                return
+            raise UIError("P04", "ui.push(%s) hands %r, which is no row of %s" % (title, key, mname)
+                          if key is not None else "the page %r takes a row of %s" % (title, mname),
+                          where=where, expected="a row of %s" % mname,
+                          fix="ui.push(%s, row) with a row of %s" % (title, mname))
+        self.run(setattr, st, arg, key, action="push " + title)
         commit(self)
 
     def args_for(self, act, row=None, arg=None):
@@ -3588,14 +3686,22 @@ class _Refused(Node):
 
 # the props a declaration takes, checked before the call; a node
 # kind's are its SCHEMA's
-DECL_PROPS = {"action": ("takes", "when", "off", "hint", "row", "chars", "keys", "icon", "unit", "push")}
+DECL_PROPS = {"action": ("takes", "when", "off", "hint", "row", "chars", "keys", "icon", "unit", "push"),
+              "hook": ("takes", "unit")}
+# what a person sees of an action: on a hook, H03
+_SEEN_PROPS = ("label", "icon", "keys", "when", "hint", "off")
 
 
-def _strict(fn, k, props):
+def _strict(fn, a, k, props):
     """A prop the call does not take: N04 with its replacement where the
-    contract retired it (an action's `key=`), else N01 naming the ones it takes."""
+    contract retired it (an action's `key=`), H03 for what a person sees of
+    an action given a hook, else N01 naming the ones it takes."""
     for x in k:
         if x not in props:
+            if fn.__name__ == "hook" and x in _SEEN_PROPS:
+                raise UIError("H03", "hook %r has %s=" % (a[0] if a else k.get("name"), x), where=_caller(),
+                              expected="takes= alone", found="%s=%r" % (x, k[x]),
+                              fix="an action, if a person sees it: ui.action(NAME, LABEL, fn, %s=...)" % x)
             if fn.__name__ == "action" and x in RETIRED_ACTION:
                 raise UIError("N04", "ui.action %s= is retired" % x, where=_caller(),
                               fix=RETIRED_ACTION[x] % {"v": k[x]})
@@ -3610,11 +3716,11 @@ def _collecting(fn, returns_node):
     def call(*a, **k):
         if _NOW.collect is None:
             if props is not None:
-                _strict(fn, k, props)
+                _strict(fn, a, k, props)
             return fn(*a, **k)
         try:
             if props is not None:
-                _strict(fn, k, props)
+                _strict(fn, a, k, props)
             return fn(*a, **k)
         except UIError as e:
             _NOW.collect.append(e)
