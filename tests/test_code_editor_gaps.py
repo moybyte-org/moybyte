@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 import canvas_probe as probe  # noqa: E402  (pixel-width-agnostic "it drew" probes)
 from ws_helpers import device_frames as _dframe  # noqa: E402
 import pytest
-from ws_helpers import boot_on_fixture, settle_badges
+from ws_helpers import boot_on_fixture, hold_ticks, settle_badges
 
 @pytest.fixture(autouse=True)
 def _on_the_night_fixture(monkeypatch):
@@ -1081,12 +1081,8 @@ def test_a_flung_code_view_coasts_on_frames_its_gate_paints(tmp_path, monkeypatc
     """The text view's coast asks for its own frames from the draw: a
     release that flings the code paints frame after frame with no input
     while the view moves, and once it rests the gate paints nothing."""
-    import sys
     now = [100000]
-    for mod in list(sys.modules.values()):
-        f = (getattr(mod, "__file__", None) or "").replace("\\", "/")
-        if "/runtime/" in f and hasattr(mod, "_ticks_ms"):
-            monkeypatch.setattr(mod, "_ticks_ms", lambda: now[0])
+    hold_ticks(monkeypatch, now)
     ws = _ws(tmp_path)
     drv = _enter_code(ws)
     ws.editor.set_text("\n".join("line %d = %d" % (i, i * 7) for i in range(300)))
