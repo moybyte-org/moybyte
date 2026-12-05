@@ -480,7 +480,7 @@ def test_a_zeros_page_sets_its_services_switches_and_a_consoles_does_not(tmp_pat
     twin = wh.StoreSystem(str(carts), headless=False)
     assert "service_run" not in _doc(twin.pull()[SETTINGS])
     ws = _Ws({"service_run": {"moymesh": True}})
-    console = wh.ConsoleSystem(ws)
+    console = cw.ConsoleSystem(ws)
     assert "service_run" not in _doc(console.pull()[SETTINGS])
     console.apply([{"p": SETTINGS, "t": _text({"service_run": {"moymesh": False}})}])
     assert ws.system.get("service_run") == {"moymesh": True}
