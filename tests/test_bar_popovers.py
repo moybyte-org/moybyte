@@ -264,6 +264,42 @@ def test_the_handheld_control_center_moves_the_levels_and_opens_wifi(tmp_path):
     assert not ws.sysmenu.open
 
 
+class _Gauge:
+    """A battery gauge reading `lvl` percent (None: no cell)."""
+
+    def __init__(self, lvl):
+        self.lvl = lvl
+
+    def level(self):
+        return self.lvl
+
+    def charging(self):
+        return None if self.lvl is None else False
+
+
+def test_the_handheld_control_center_heads_with_the_batterys_level(tmp_path):
+    """The battery's line, its percent, heads the control center where the
+    board reads a level, and is gone where it reads none; the panel's
+    height follows it."""
+    ws, drv = _handheld(tmp_path)
+    ws.battery = _Gauge(None)
+    ws.toggle_popover("battery")
+    drv.frame(1 / 30)
+    none_h = ws.sysmenu.size[1]
+    ws.close_popover()
+    ws.battery = _Gauge(97)
+    ws.toggle_popover("battery")
+    drv.frame(1 / 30)
+    import cc_ui
+    assert cc_ui.s.power and cc_ui.s.battery == "97%"
+    assert ws.sysmenu.size[1] > none_h, "the line takes a row"
+    ws.battery.lvl = None                   # the cell taken out, read at the panel's next draw
+    ws.popover_touch()
+    for _ in range(2):
+        drv.frame(1 / 30)
+    assert not cc_ui.s.power and ws.sysmenu.size[1] == none_h
+
+
 @pytest.mark.parametrize("where", ["desk", "handheld"])
 def test_the_power_popover_opens_from_the_bar_and_closes_on_b(tmp_path, where):
     if where == "desk":

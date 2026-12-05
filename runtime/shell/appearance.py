@@ -354,6 +354,7 @@ class Appearance:
         # and the loader's answers per package (cleared by a theme switch).
         self.bars = _shell_layout.FALLBACK
         self.layout_notes = ()
+        self.battery_laid = None        # `battery_shown()` as the bars were resolved
         self.home = "carousel"          # the home's arrangement the layout names
         self._layouts = {}
         self._choices = None
@@ -1854,18 +1855,28 @@ class Appearance:
             bars, self._theme_layout(DEFAULT_THEME)[1], root.w, root.h,
             self.effective_chrome_scale(), wm.layout_catalogue(), wm.LAYOUT_EDGES,
             _ui_text_w, notes)
-        return self._radio_bars(bars), notes
+        return self._status_bars(bars), notes
 
-    def _radio_bars(self, bars):
+    def _status_bars(self, bars):
         """`bars` with no `wifi` widget where the console has no radio (a
-        browser page no Zero serves): the widget is not laid out at all, so no cell, no
-        glyph and no tap. (The boot's bars keep it: the radio is wired after
-        them, and the first `apply_layout` resolves with it known.)"""
-        if getattr(self.ws, "wifi", None) is not None:
+        browser page no Zero serves), and no `battery` where the board reads
+        no battery (`Workstation.battery_shown`) but for a console with no
+        radio, whose battery is the one cell left that opens the control
+        center: the widget is not laid out at all, so no cell, no glyph and
+        no tap. (The boot's bars keep both: the radio and the gauge are wired
+        after them, and the first `apply_layout` resolves with them known;
+        the frame resolves again when a cell comes or goes.)"""
+        ws = self.ws
+        radio = getattr(ws, "wifi", None) is not None
+        self.battery_laid = shown = ws.battery_shown()
+        gone = () if radio else ("wifi",)
+        if radio and not shown:
+            gone = ("battery",)
+        if not gone:
             return bars
         out = []
         for bar in bars:
-            out.append(bar[:2] + tuple(tuple(w for w in part if w != "wifi")
+            out.append(bar[:2] + tuple(tuple(w for w in part if w not in gone)
                                        for part in bar[2:5]) + bar[5:])
         return tuple(out)
 

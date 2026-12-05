@@ -79,3 +79,44 @@ def test_the_console_reads_the_hold_as_no_battery(tmp_path):
     assert ws.battery_level() is None and not ws.battery_charging()
     ws.battery = battery.Battery(4, 2, adc=_Adc(1_900_000))
     assert ws.battery_level() == 55 and ws.battery_charging() is None
+
+
+def test_a_power_managers_gauge_reads_no_cell_as_nothing(tmp_path):
+    """The CoreS3's AXP2101 through `moy_cores3.pmic`'s (level, charging,
+    vbus, mv): an empty socket on USB answers None for the level and the
+    charging, so the console reads no battery; a chip that will not answer
+    reads the same."""
+    reads = [(None, None, True, None)]
+    gauge = battery.PmicBattery(lambda: reads[0])
+    ws = build_ws(tmp_path)
+    ws.battery = gauge
+    assert ws.battery_level() is None and ws.battery_charging() is None
+    reads[0] = (97, True, True, 4120)
+    gauge._at = None
+    assert ws.battery_level() == 97 and ws.battery_charging() is True
+
+    def silent():
+        raise OSError("no ack")
+
+    ws.battery = battery.PmicBattery(silent)
+    assert ws.battery_level() is None and ws.battery_charging() is None
+
+
+def test_the_bar_lays_out_no_battery_where_the_gauge_reads_no_cell(tmp_path):
+    """A board whose gauge reads no cell (the CoreS3 with no battery base, a
+    Waveshare at its charger's hold) shows no battery in the bar, and its
+    battery comes back with a cell, at the next frame; a console with no
+    gauge keeps its glyph."""
+    from ws_helpers import make_drv
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    drv.frame(1 / 30)
+    assert ws.layout.batt_btn is not None                  # the host: no gauge
+    reads = [(None, None, True, None)]
+    ws.battery = battery.PmicBattery(lambda: reads[0])
+    drv.frame(1 / 30)
+    assert ws.layout.batt_btn is None and not ws.battery_shown()
+    reads[0] = (64, True, True, 3900)
+    ws.battery._at = None
+    drv.frame(1 / 30)
+    assert ws.layout.batt_btn is not None

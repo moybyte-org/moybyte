@@ -33,6 +33,7 @@
 
 #include "driver/gpio.h"
 #include "esp_err.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -268,10 +269,61 @@ void moy_board_rtc_set(int64_t unix_s) {
 
 // -- the module ----------------------------------------------------------------
 
-// pmic() -> (level, charging, vbus, mv): the fuel gauge's percent (None with
-// no cell), whether the charger is charging the cell, whether USB powers the
-// board, and the cell's voltage in mV (None with no cell). None when the
-// AXP2101 does not answer.
+// The charger's watch, off the VM task. On USB with the socket empty the
+// charger holds BAT at its own 4.1 V, and the gauge reads a cell present at
+// 100 % and charging, while the charge state (0x01 bits 2:0) steps constant
+// current, constant voltage, stopped (101) and round again, each state held 5
+// to 20 ms; a fitted cell's holds. Register 0x00's present bit is set either
+// way. A watch reads 0x01 every WATCH_US on the esp_timer task, WATCH_READS
+// times or to a stop or a change: `s_cycling` 1 for a cycling charger (no
+// cell), 0 for a state that held, -1 before a watch has ended since USB came.
+#define WATCH_READS 10
+#define WATCH_US 3000
+static esp_timer_handle_t s_watch;
+static volatile int8_t s_cycling = -1;
+static uint8_t s_first;
+static int s_reads;
+
+static void watch_stop(int8_t verdict) {
+    esp_timer_stop(s_watch);
+    s_cycling = verdict;
+}
+
+static void watch_tick(void *arg) {
+    (void)arg;
+    uint8_t now;
+    if (rd(AXP_ADDR, &s_axp, 0x01, &now, 1) != 0) {
+        esp_timer_stop(s_watch);
+        return;
+    }
+    if (s_reads++ == 0) {
+        s_first = now;
+    }
+    if ((now & 0x07) == 5 || (now & 0x07) != (s_first & 0x07)) {
+        watch_stop(1);
+    } else if (s_reads == WATCH_READS) {
+        watch_stop(0);
+    }
+}
+
+// A watch begun where none runs: its verdict is the next pmic()'s.
+static void watch_start(void) {
+    if (s_watch == NULL) {
+        const esp_timer_create_args_t args = {.callback = watch_tick, .name = "axp_watch"};
+        if (esp_timer_create(&args, &s_watch) != ESP_OK) {
+            return;
+        }
+    }
+    if (!esp_timer_is_active(s_watch)) {
+        s_reads = 0;
+        esp_timer_start_periodic(s_watch, WATCH_US);
+    }
+}
+
+// pmic() -> (level, charging, vbus, mv): the fuel gauge's percent, whether
+// the charger is charging the cell, whether USB powers the board, and the
+// cell's voltage in mV; the level, charging and voltage None with no cell.
+// None when the AXP2101 does not answer.
 static mp_obj_t cores3_pmic(void) {
     uint8_t st[2], pct, v[2];
     if (rd(AXP_ADDR, &s_axp, 0x00, st, 2) != 0 || rd(AXP_ADDR, &s_axp, 0xA4, &pct, 1) != 0
@@ -279,13 +331,22 @@ static mp_obj_t cores3_pmic(void) {
         return mp_const_none;
     }
     // The SE has no cell of its own; one reads through the M-Bus where a base
-    // carries it. A present bit over a voltage no cell rests at is no cell.
+    // carries it. A present bit over a voltage no cell rests at is no cell,
+    // and so, on USB, is a stopped charger or one the last watch saw cycle;
+    // until a watch has ended the board shows none.
     int mv = ((v[0] & 0x3F) << 8) | v[1];
+    bool vbus = st[0] & 0x20;
     bool cell = (st[0] & 0x08) && mv >= 2500;
+    if (!vbus) {
+        s_cycling = -1;
+    } else if (cell) {
+        cell = (st[1] & 0x07) != 5 && s_cycling == 0;
+        watch_start();
+    }
     mp_obj_t out[4] = {
         cell ? MP_OBJ_NEW_SMALL_INT(pct > 100 ? 100 : pct) : mp_const_none,
-        mp_obj_new_bool(cell && ((st[1] >> 5) & 3) == 1),
-        mp_obj_new_bool(st[0] & 0x20),
+        cell ? mp_obj_new_bool(((st[1] >> 5) & 3) == 1) : mp_const_none,
+        mp_obj_new_bool(vbus),
         cell ? MP_OBJ_NEW_SMALL_INT(mv) : mp_const_none,
     };
     return mp_obj_new_tuple(4, out);

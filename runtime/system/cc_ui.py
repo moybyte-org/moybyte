@@ -1,7 +1,8 @@
 """The status items' rows as a page (`popover.ControlCenter`,
 `popover.StatusMenu`, `popover.PowerRows`): on a handheld the control
-center -- the console's group (Volume, Brightness, Wi-Fi), then each app's
-rows in a group under its app's name, in the bar's order; on the desk one
+center -- the console's group (the battery's level where the board reads
+one, Volume, Brightness, Wi-Fi), then each app's rows in a group under its
+app's name, in the bar's order; on the desk one
 item's menu, its rows alone, and the battery's popover, the console's group
 with the battery's line in place of Wi-Fi. An item's rows are its panel
 (`status_items.Panel`, one model a slot); a bare item lists one row, Open,

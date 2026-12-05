@@ -8,7 +8,8 @@ its content on the public UI API's verbs.
   `battery`  PowerRows   on the desk: the battery's line, then Volume and
                          Brightness (`cc_ui`'s page)
              ControlCenter  on a handheld, opened by the status cluster:
-                         the console's group, then each app's status rows
+                         the console's group (the battery's line where the
+                         board reads a level), then each app's status rows
                          (`cc_ui`'s page)
   `status`   StatusMenu  on the desk: an app's status item's menu, its rows
                          (the same page)
@@ -574,16 +575,34 @@ class ControlCenter(_Console):
     §8.6): `cc_ui`'s page, the console's group first (Volume, Brightness,
     Wi-Fi), then each app's rows under its app's name, in the bar's order.
     Its first view ends FIRST_FOOT under the first app's group; the page
-    scrolls the rest. The battery has no row: the bar's glyph shows it low
-    and charging, and Settings keeps its exact level."""
+    scrolls the rest. The battery's line, its level, heads the console's
+    group where the board reads one."""
 
     CC = True
     W = 232                     # at the font scale
     FIRST_FOOT = 6
     SCRIM = 128                 # the page beside it dims by half, in both themes
 
+    def __init__(self, ws):
+        _Console.__init__(self, ws)
+        self.lvl = None                 # the level the line was written at
+
     def items(self):
         return _ITEMS.shown
+
+    def rows(self):
+        return _Console.rows(self) + (self.ws.battery_level() is not None)
+
+    def poll(self, s):
+        lvl = self.ws.battery_level()
+        _Console.poll(self, s)
+        s.power = lvl is not None
+        if lvl != self.lvl:
+            if lvl is not None:
+                s.battery = "%d%%" % lvl
+            if (lvl is None) != (self.lvl is None):
+                _fit(self.ws, self)
+            self.lvl = lvl
 
     def column(self):
         """(the first view's height, the column's), from the panel's top."""

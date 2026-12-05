@@ -295,6 +295,12 @@ int uit_absent(const uit_t *e, int slot);
 // redraw of the whole page.
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
               int flags, int fs, int input);
+// The lowest address the frame's walk takes the C stack to (NULL, the default: unchecked):
+// a node that would draw under it is not drawn, and uit_deep then answers 1 until the next
+// frame. The walk recurses a level a container, so a page nested past the stack it has stops
+// there, for the host to raise, instead of running the stack past its end.
+void uit_stack_floor(uit_t *e, const char *floor);
+int uit_deep(const uit_t *e);
 // One frame of the page on a run (a Lua or compiled app's, moy_uitree_run.c):
 // uit_frame over the RUN face's context and sink into `target` (the run's
 // canvas), in the run's content rect, at its font scale and input, the desk

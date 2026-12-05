@@ -124,8 +124,8 @@ class PmicBattery:
     """A power manager's own fuel gauge and charger (the CoreS3's AXP2101):
     `read()` answers (level, charging, vbus, mv) as `moy_cores3.pmic` does, or
     None where the chip does not answer. Read at most every REFRESH_MS, like
-    the ADC gauge; `level` None with no cell, `charging` None where nothing
-    was read."""
+    the ADC gauge; `level` and `charging` None with no cell, and where
+    nothing was read."""
 
     def __init__(self, read):
         self._read = read
@@ -148,6 +148,7 @@ class PmicBattery:
         return None if r is None else r[0]
 
     def charging(self):
-        """Whether the charger is charging the cell, or None unread."""
+        """Whether the charger is charging the cell, or None (no cell, or
+        unread)."""
         r = self._get()
         return None if r is None else r[1]

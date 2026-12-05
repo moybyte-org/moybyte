@@ -2421,6 +2421,13 @@ class Workstation:
         (no `battery` gauge: the glyph is the widget's whole value)."""
         return None if self.battery is None else self.battery.level()
 
+    def battery_shown(self):
+        """Whether the bar lays out a battery: not where the board's gauge
+        reads no cell, a level nor a charge (`Appearance._status_bars`). A
+        console with no gauge (`battery` None) keeps its glyph."""
+        return (self.battery is None or self.battery_level() is not None
+                or self.battery_charging() is not None)
+
     def battery_charging(self):
         """Whether a charger feeds the board, or None where the board's
         gauge cannot tell (the T-Deck's has no charge-status line)."""
@@ -3647,6 +3654,9 @@ class Workstation:
             lk.sync(self)             # the session the link formed, the cart it asked for
         if self.play_sheet.open:
             self.play_sheet.tick()
+        look = self.look
+        if look.battery_laid is not None and self.battery_shown() is not look.battery_laid:
+            look.apply_layout()       # a cell came or went: the bar's battery with it
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()

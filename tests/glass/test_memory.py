@@ -1,9 +1,13 @@
-"""The real allocator, late in the session: the heap report, a quiet
-console's collector, a Ctrl-C out of a run in front, the VM's stops and
-what a run with it down does, and the soft resets, last."""
+"""The real allocator, late in the session: the heap report, the VM
+task's stack under the deepest page, a quiet console's collector, a Ctrl-C
+out of a run in front, the VM's stops and what a run with it down does, and
+the soft resets, last."""
+
+import time
 
 import pytest
 
+import glass
 from glass import needs
 from on_glass import (cart_up, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
                       _line_since, _said_since, _stopped_panel, push_fixture, rest_holders)
@@ -444,6 +448,49 @@ def mem_reports_the_heap(board):
 @needs("console")
 def test_mem_reports_the_heap(board):
     mem_reports_the_heap(board)
+
+
+# What the VM task's stack keeps free under the battery widget's popover (a
+# handheld's control center, an app's section a page drawn inside its page;
+# the desk's power rows) over the bar, its battery drawn as a level, low and
+# charging (the hand-drawn glyph is a canvas the bar's page calls back into
+# Python for). A CoreS3 ran its 16 KB out there on 2026-12-05. The margin is
+# the UI tree walk's floor (MicroPython's 1 KB under its limit, the engine's
+# UIT_STACK_RESERVE over it) and a KB more: under it, a page a little deeper
+# is a frame error.
+STACK_MARGIN = glass.floor("STACK_MARGIN", 4096)
+
+_GAUGE = """
+class _Gauge:
+    def __init__(self, lvl, chg):
+        self.lvl, self.chg = lvl, chg
+    def level(self):
+        return self.lvl
+    def charging(self):
+        return self.chg
+ws._sg = (ws.battery, _Gauge)
+ws.close_popover()
+"""
+
+
+@needs("console")
+def test_the_battery_popover_leaves_the_vm_stack_room(board):
+    board.pyexec(_GAUGE, strict=True)
+    lows = []
+    try:
+        for lvl, chg in ((97, False), (9, False), (55, True)):
+            board.pyexec("ws.battery = ws._sg[1](%r, %r)" % (lvl, chg), strict=True)
+            time.sleep(0.5)
+            assert board.pyval("__import__('moy_kernel').stack_watch(True)", strict=True) is True
+            board.pyexec("ws.widget_tap('battery')", strict=True)
+            time.sleep(1.0)
+            assert board.pyval("ws.sysmenu.open and ws.sysmenu.widget", strict=True) == "battery"
+            board.pyexec("ws.close_popover()", strict=True)
+            time.sleep(0.5)
+            lows.append(board.pyval("__import__('moy_kernel').stack_watch(False)", strict=True))
+    finally:
+        board.pyexec("ws.close_popover()\nws.battery = ws._sg[0]\nws._sg = None", strict=True)
+    assert min(lows) >= STACK_MARGIN, "the VM task's stack kept %s bytes free" % lows
 
 
 @needs("console")
