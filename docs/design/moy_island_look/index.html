@@ -1388,6 +1388,13 @@
   // and every grounded frame's feet stand on ay. opts: flip (face left), scale (a whole number), map(c) (a
   // grade or palette swap; TRANSP drops the pixel), clip {x0, y0, x1, y1} in viewport pixels. Returns the
   // frame's box and its anchor, body, prop tip and contact in viewport pixels.
+  // The review log (review_sheets.py, through MOY_SCENE.renderTraced): while a traced render runs, drawChar
+  // logs each character it draws into which buffer, and the two passes that carry one buffer onto another
+  // (the inside-screen mirror, the cut-in's ×2) log the carry. It reads and never writes a pixel.
+  let traceLog = null;
+  function traceMove(src, dst, kind, k = 0) {
+    if (traceLog) traceLog.moves.push({ src, dst, kind, k });
+  }
   function drawChar(fb, vpW, vpH, name, size, pose, fi, ax, ay, opts = {}) {
     const ent = CHARS[name][size];
     const sheet = assets[ent.file];
@@ -1424,6 +1431,10 @@
           for (let px = xa; px < xb; px++) fb[row + px] = c;
         }
       }
+    }
+    if (traceLog) {
+      traceLog.chars.push({ fb, name, size, pose, row: r.index, frame: fi, x: x0, y: y0, w: cw * sc, h: ch * sc,
+        flip, scale: sc, mapped: !!map });
     }
     const pt = (p) => (p ? [x0 + fx(p[0]) * sc, y0 + p[1] * sc] : null);
     const b = f.body || [f.anchor[0], f.anchor[1], 0, 0];
@@ -2023,6 +2034,7 @@
       drawCRTLipButton(mb, vpW, vpH, ox, oy, opts.btnDepth || 0, !!opts.btnHit, opts.btnGlow || 0);
       drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickTilt || 0);
       const k = 383 - 2 * ox;
+      traceMove(mb, fb, "mirror", k);
       for (let y = 0; y < vpH; y++) {
         const row = y * vpW;
         for (let x = 0; x < vpW; x++) {
@@ -5257,6 +5269,7 @@
     const top = Math.max(0, Math.min(WORLD_H - hh, Math.round(cut.cy - hh / 2)));
     if (!cutInBuf || cutInBuf.length !== vpW * vpH) cutInBuf = new Uint8Array(vpW * vpH);
     renderFrameX1(cutInBuf, vpW, vpH, { ...framing, ox: left - cut.dx, oy: top - cut.dy }, targetLayerIdx);
+    traceMove(cutInBuf, fb, "x2");
     for (let y = 0; y < vpH; y++) {
       const src = (y >> 1) * vpW, dst = y * vpW;
       for (let x = 0; x < vpW; x++) fb[dst + x] = cutInBuf[src + (x >> 1)];
@@ -6279,6 +6292,27 @@ class AnimaticAudio {
       presenter.present(mainFB, fr.w, fr.h);
       return { w: fr.w, h: fr.h, fb: mainFB, uniqueIndices: new Set(mainFB).size };
     },
+    // renderNow(tSec) with the review log on: the same pixels, plus the shot's cut-in and every character
+    // drawn, as [{name, size, pose, row, frame, x, y, w, h, flip, scale, mapped, placed}] in frame pixels
+    // (the sprite cell's box after the mirror and ×2 passes; placed is false for a buffer never shown).
+    renderTraced(tSec) {
+      const log = { chars: [], moves: [] };
+      traceLog = log;
+      try { this.renderNow(tSec); } finally { traceLog = null; }
+      const chars = log.chars.map(({ fb, ...c }) => {
+        let buf = fb;
+        for (let hop = 0; buf !== mainFB && hop < 4; hop++) {
+          const m = log.moves.find((mv) => mv.src === buf);
+          if (!m) break;
+          if (m.kind === "mirror") { c.x = m.k - c.x - c.w + 1; c.flip = !c.flip; }
+          else { c.x *= 2; c.y *= 2; c.w *= 2; c.h *= 2; }
+          buf = m.dst;
+        }
+        return { ...c, placed: buf === mainFB };
+      });
+      return { cut: cutInAt(state.shot, state.time), chars };
+    },
+    shots: { len: SHOT_LEN, order: SHOT_ORDER, start: SHOT_START },
   };
 
   // -------------------------------------------------------------------------
