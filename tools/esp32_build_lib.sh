@@ -397,6 +397,16 @@ moybyte_patch_native_code_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
+# A P4's I-caches let go of each new native function's range before it runs:
+# the code runs from the gc block the emitter assembled it in, which other
+# code may have run from. tools/patch_native_code_icache.py is the patch and
+# why; all-or-nothing, idempotent. A P4 takes it; an S3 (its commit does the
+# cache work) and the C3 (its code runs from uncached internal SRAM) decline it.
+moybyte_patch_native_code_icache() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_icache.py" "${MPY_DIR}" || exit 1
+}
+
 # REPR_C unboxed floats (#66). REPR_A boxes every float RESULT in 16 bytes of
 # heap (~73KB/frame measured in sakura), and the heap-wrap gc collect that
 # follows is a 130-175ms visible hitch. A GUARDED SED rather than a context

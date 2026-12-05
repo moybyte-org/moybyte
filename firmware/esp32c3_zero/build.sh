@@ -47,6 +47,8 @@ moybyte_setup_idf esp32c3 \
 moybyte_patch_native_code_free
 # DECLINED moybyte_patch_native_code_psram -- no PSRAM: native code stays in
 # internal SRAM, the only executable memory this chip has.
+# DECLINED moybyte_patch_native_code_icache -- its commit copies the code into
+# internal SRAM, which no cache stands in front of.
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 # An equal-length slice store moves no tail: every board takes it.
