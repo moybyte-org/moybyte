@@ -1717,6 +1717,19 @@ def make_castle_hill() -> PixelBuf:
             if (x - 173.5) ** 2 / 16.0 + (y - 161) ** 2 / 9.0 <= 1.0:
                 b.set(x, y, 29 if y < 160 else 50, 3 if y < 160 else 2)
 
+    # The top of the terrace path where it meets the terrace, right of Moy: a small flight of four steps coming
+    # down off the knoll's left foot, the same flight Shots 02, 06, 13 and 15 see close (each a lit tread over
+    # a shaded riser, joined, a lit cheek on the left and the outline round it)
+    for j in range(4):
+        x0, ty = 133 + 5 * j, 183 + 3 * j
+        for x in range(x0, x0 + 9):
+            b.set(x, ty, 31, 3)
+            b.set(x, ty + 1, 52 if x < x0 + 8 else 31, 3)
+            b.set(x, ty + 2, 34, 2)
+        b.set(x0 - 1, ty, 0, 1); b.set(x0 - 1, ty + 1, 35, 3); b.set(x0 - 1, ty + 2, 0, 1)
+        b.set(x0 + 9, ty, 28, 1); b.set(x0 + 9, ty + 1, 28, 1); b.set(x0 + 9, ty + 2, 0, 1)
+    b.line(132, 182, 141, 182, 0, 1)
+
     # Continuous stone corner bastion joining back curtain wall & tower down into the left courtyard parapet
     for fy in range(128, 174):
         for fx in range(0, 26):

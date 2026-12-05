@@ -2890,8 +2890,9 @@
       zx = ZG; zy = GRASS - 3; zFlip = true;
       zPose = "panic_lean"; zFi = charFrameAt("zip", "close", "panic_lean", lt - LEAN0, false);
     } else {
+      // The run off right takes the flight of steps down, a riser a tread
       const u = Math.min(1, (lt - RUN0) / 0.25);
-      zx = Math.round(ZG + (400 - ZG) * u * u); zy = GRASS - 3;
+      zx = Math.round(ZG + (400 - ZG) * u * u); zy = Math.max(GRASS - 3, stepGround(zx) || 0);
       zPose = "run_panic"; zFi = charFrameAt("zip", "close", "run_panic", lt - RUN0, true);
       if (props) {
         for (let p = 0; p < 3; p++) {
@@ -4544,7 +4545,19 @@
   // disc with the dark spiral of the wound sheet. flap draws the sheet's loose edge peeling off the roll's
   // back onto the grass (0 none, 1 lying, 2 lifted). Everything below is in world pixels; ox, oy place it.
   const BP_FAR = 190, BP_NEAR = 212, BP_X0 = 109;
+  // The terrace's flight of steps (shots_builder.py's STEP_*): step k's tread from x STEP_X0 + k*STEP_DX,
+  // STEP_W wide, its walking line at y STEP_Y0 + k*STEP_DY. stepGround(x) is the walking line a character on
+  // the flight stands on (undefined left of it); bpDrop(x) is how far the blueprint has stepped down at x: it
+  // runs onto the second tread level with the grass and drops one riser at each tread after.
+  const STEP_X0 = 276, STEP_DX = 15, STEP_W = 26, STEP_Y0 = 180, STEP_DY = 12;
+  function stepGround(x) {
+    return x < STEP_X0 ? undefined : STEP_Y0 + STEP_DY * Math.floor((x - STEP_X0) / STEP_DX);
+  }
+  function bpDrop(x) {
+    return x < STEP_X0 + 2 * STEP_DX ? 0 : STEP_DY * (Math.floor((x - STEP_X0) / STEP_DX) - 1);
+  }
   function drawBlueprintRoll(fb, vpW, vpH, cx, r, phase, ox, oy, flap = 0) {
+    oy -= bpDrop(cx);
     const X = cx - ox, ry = Math.max(1, r - 3);
     const yf = BP_FAR + 3 - ry - oy, yn = BP_NEAR - r - oy;
     fbRectFill(fb, vpW, vpH, X - r, BP_NEAR + 1 - oy, 2 * r + 1, 1, 60);       // its shadow
@@ -4575,12 +4588,21 @@
 
   // The laid sheet from BP_X0 to x1 (exclusive): its grid, then its drawing, revealed only where it lies.
   // lift raises the columns from liftX on by 1 px (the freshly laid paper by the roll, the end's bounce);
-  // corner (0..3) curls its near right corner up.
+  // corner (0..3) curls its near right corner up. Over the flight of steps the sheet steps down a riser at
+  // each tread (bpDrop), the paper hanging over each tread's lip as a shaded column joining the two levels.
   function drawBlueprintSheet(fb, vpW, vpH, x1, ox, oy, liftX = Infinity, corner = 0) {
     for (let x = BP_X0; x < x1; x++) {
-      const up = x >= liftX ? 1 : 0;
-      const X = x - ox, T = BP_FAR - up - oy, B = BP_NEAR - up - oy;
-      fbRectFill(fb, vpW, vpH, X, BP_NEAR + 1 - oy, 1, 1, 60);
+      const up = x >= liftX ? 1 : 0, d = bpDrop(x), dPrev = bpDrop(x - 1);
+      const X = x - ox, T = BP_FAR - up + d - oy, B = BP_NEAR - up + d - oy;
+      fbRectFill(fb, vpW, vpH, X, BP_NEAR + 1 + d - oy, 1, 1, 60);
+      if (d > dPrev) {
+        // The paper hanging over the tread's lip down the riser: a shaded fold from the upper level's far edge
+        // to the lower level's near edge, outlined on its left
+        fbRectFill(fb, vpW, vpH, X - 1, T - (d - dPrev), 1, B - T + (d - dPrev) + 1, 0);
+        fbRectFill(fb, vpW, vpH, X, T - (d - dPrev), 1, B - T + (d - dPrev) + 1, 12);
+        fbRectFill(fb, vpW, vpH, X, T - (d - dPrev), 1, 1, 7);
+        continue;
+      }
       fbRectFill(fb, vpW, vpH, X, T, 1, B - T + 1, 42);
       for (let gy = 4; gy < B - T; gy += 4) fbRectFill(fb, vpW, vpH, X, T + gy, 1, 1, 12);
       if ((x - BP_X0) % 6 === 5) fbRectFill(fb, vpW, vpH, X, T + 1, 1, B - T - 1, 12);
@@ -4645,19 +4667,19 @@
     px(203, 195, 7);
     hline(199, 200, 195, 27); vline(207, 195, 207, 27); hline(207, 209, 207, 27);
     hline(209, 212, 205, 7); hline(209, 212, 209, 7); vline(209, 205, 209, 7); vline(212, 205, 209, 7); px(210, 207, 8); px(211, 207, 8);
-    // Past the plan the paper is blank but for one small doodle: a smiling face
+    // Past the plan the paper is blank but for one small doodle: a smiling face, before the steps
     for (let a = 0; a < 16; a++) {
       const an = a / 16 * Math.PI * 2;
-      px(Math.round(292 + Math.cos(an) * 4), Math.round(200 + Math.sin(an) * 3), 7);
+      px(Math.round(256 + Math.cos(an) * 4), Math.round(200 + Math.sin(an) * 3), 7);
     }
-    px(290, 199, 7); px(294, 199, 7); px(290, 201, 7); hline(291, 293, 202, 7); px(294, 201, 7);
+    px(254, 199, 7); px(258, 199, 7); px(254, 201, 7); hline(255, 257, 202, 7); px(258, 201, 7);
   }
 
   // Shot 13 at 12 fps: frame -> what happens. Moy alone 0..7; Cog marches in pushing the roll 8..12, rears
-  // back 13, leans in 14 and bumps the roll at 15 (1.25 s). The roll travels right at one steady pace
+  // back 13, winds up 14 and bumps the roll at 15 (1.25 s). The roll travels right at one steady pace
   // (BP_V px a frame) and never gets smaller on the terrace: it lays the plan by 26, rolls on over blank paper
-  // past Moy, who turns to follow it (23), and leaves the frame on the right at 41 while Cog's beam turns into
-  // a stare (30). Both stare off right after it 42..47. The wide 48..62: the roll, small, comes out of the
+  // past Moy, who turns to follow it (23), goes down the flight of steps and leaves the frame at the bottom right
+  // by 39 (40 on the T-Deck) while Cog's beam turns into a stare (30). Both stare off right after it 42..47. The wide 48..62: the roll, small, comes out of the
   // gatehouse arch with the strip trailing back to the terrace, trundles along the valley path, runs out,
   // its last curl flips over (58) and lands with a bounce (59). Back on the terrace 63..72: Moy turns back,
   // Cog leans toward the plan at its feet (65) and beams (69); x1 again, Cog looks up at the crown (73) and

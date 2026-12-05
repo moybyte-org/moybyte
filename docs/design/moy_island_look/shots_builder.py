@@ -25,6 +25,11 @@ import build_assets as ba
 S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H = 90, 68, 92, 64
 S02_ABTN_X, S02_ABTN_Y = 170, 144
 S02_STOOL_CX, S02_STOOL_TOP_Y = 132, 162
+# The flight of steps cut into the terrace's right edge, descending right toward the bay: step k's tread
+# spans x STEP_X0 + k*STEP_DX .. + STEP_W, its walking line (where a character's feet stand) at
+# y STEP_Y0 + k*STEP_DY; the tread shows 5 rows (walking line -3..+1) and its riser the 7 below. index.html
+# mirrors these numbers (STEP_* there) for Moy's hops, Zip's run and the blueprint stepping down.
+STEP_X0, STEP_DX, STEP_W, STEP_Y0, STEP_DY = 276, 15, 26, 180, 12
 S02_GEMS = [
     {"x": 96,  "y": 54, "tint": "red",      "phase": 0.0, "guardian": "zip"},
     {"x": 116, "y": 49, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
@@ -98,7 +103,7 @@ def make_s02_far_bay() -> ba.PixelBuf:
 
 
 def make_s02_terrace_hill() -> ba.PixelBuf:
-    """Medium-close Castle Hill grassy terrace, left watchtower/walls, carved steps right & cliff edge.
+    """Medium-close Castle Hill grassy terrace, left watchtower/walls, the flight of steps cut into its right edge.
     Depth plane: Castle Hill (parallax 0.88, 0.34) — shared with s02_game_machine and Moy!
     """
     b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
@@ -134,7 +139,12 @@ def make_s02_terrace_hill() -> ba.PixelBuf:
         if x < 236:
             return int(round(154 + 2.5 * math.sin(x * 0.028) + 1.5 * ba.vnoise(x * 0.05, 0.4, seed=19)))
         t = (x - 236) / 148.0
-        return int(round(155 + t * 72 + 2.0 * ba.vnoise(x * 0.07, 1.2, seed=19)))
+        edge = 155 + t * 72 + 2.0 * ba.vnoise(x * 0.07, 1.2, seed=19)
+        # The hill's shoulder holds the flight of steps: its far edge stays above the back of every tread
+        # (a bank 4 px over the treads' back-right corners), so no step stands against the sea
+        bank = max(155.0, STEP_Y0 - 3 + (x - STEP_X0 - STEP_W) * STEP_DY / STEP_DX - 5
+                   + 1.5 * ba.vnoise(x * 0.09, 3.1, seed=19))
+        return int(round(min(edge, bank)))
 
     def terrace_cliff(x: int) -> int:
         if x < 210:
@@ -194,21 +204,35 @@ def make_s02_terrace_hill() -> ba.PixelBuf:
         b.set(gx + 2, gy, 32, 2)
         b.set(gx + 2, gy - 1, 39, 2)
 
-    # 3. Carved cobbled stone steps descending right toward the bay (x=274..364, y=166..234)
-    for si in range(6):
-        sx = 272 + si * 15
-        sy = 168 + si * 11
-        sw = 24
-        sh = 12
-        # Step top sunlit slab
-        b.poly([(sx, sy + 4), (sx + 6, sy), (sx + sw + 4, sy), (sx + sw, sy + 4)], 31, 3)
-        # Step vertical riser
-        b.rect(sx, sy + 4, sw, sh - 4, 29, 2)
-        b.line(sx, sy + 4, sx + sw - 1, sy + 4, 52, 3)
-        b.line(sx + sw // 2, sy + 4, sx + sw // 2, sy + sh - 1, 54, 1)
-        b.line(sx, sy + sh - 1, sx + sw - 1, sy + sh - 1, 0, 1)
-        b.line(sx, sy + 4, sx, sy + sh - 1, 0, 1)
-        b.line(sx + sw - 1, sy + 4, sx + sw - 1, sy + sh - 1, 0, 1)
+    # 3. The flight of steps cut into the terrace's edge, descending right out of frame toward the bay. Each
+    #    step: a lit tread with a bright front lip, a shaded riser in coursed stone with a dark crease at its
+    #    foot, a sunlit cheek on its left (the sun is up and left of the steps) and a shaded cheek on its right
+    #    where the hill's bank meets it; the treads join, each riser standing on the next tread, and the grass
+    #    beside each riser's foot is shadowed, so the flight sits in the hill.
+    for k in range(6):
+        x0, yw = STEP_X0 + k * STEP_DX, STEP_Y0 + k * STEP_DY
+        x1 = x0 + STEP_W
+        top, lip, rb = yw - 3, yw + 1, yw + 8
+        # The grass shadow at the foot of the riser, left of the next step
+        for x in range(x0 - 2, x0 + STEP_DX - 2):
+            for y in (rb + 1, rb + 2):
+                b.set(x, y, 32, 1)
+        for x in range(x0, x1):
+            b.set(x, top, 35, 2)                                   # the tread's back edge, recessed
+            for y in range(top + 1, lip):
+                b.set(x, y, 31, 3)                                 # the lit tread
+            b.set(x, lip, 52, 3)                                   # its bright front lip
+            for y in range(lip + 1, rb):
+                joint = (x - x0 + (3 if (y - lip) > 3 else 0)) % 9 == 8 or y == lip + 4
+                b.set(x, y, 53 if joint else 34, 2)                # the riser, coursed
+            b.set(x, rb, 54, 1)                                    # the crease at the riser's foot
+        for y in range(top - 1, rb + 1):
+            b.set(x0 - 2, y, 0, 1)                                 # left cheek: outline, then the lit face
+            b.set(x0 - 1, y, 35 if y < lip else 29, 3)
+            b.set(x1, y, 28, 1)                                    # right cheek in shade, then the outline
+            b.set(x1 + 1, y, 0, 1)
+        for x in range(x0 - 2, x1 + 2):
+            b.set(x, top - 1, 0, 1)                                # the outline along the back
 
     # 4. Perspective stone courtyard parapet framing lower-left foreground (x=0..82, y=194..239)
     for y in range(194, ba.H):
@@ -2142,7 +2166,8 @@ def make_s16_island_map() -> ba.PixelBuf:
     """Overhead broken-island hub map (384x240, 100% MOY64), traced from Shot 01's view off Castle Hill: what is
     near in Shot 01 is low on the map, what is far is high, and left stays left.
       - Castle Hill (82, 172): the headland in the bottom-left, whole in both framings, with its tower and the
-        dim Game Machine (dome with five empty hollow sockets, dead screen, deck)
+        dim Game Machine (dome with five empty hollow sockets, dead screen, deck), and the terrace's steps down
+        from the machine's right to the bridge's foot
       - Brick Valley (180, 182): the gatehouse in the island's south-west lowlands at the far end of the brick
         bridge over the channel from Castle Hill
       - Chord Cove (184, 140): the bay cut into the west coast just north of the valley, its tide out (sand
@@ -2288,6 +2313,13 @@ def make_s16_island_map() -> ba.PixelBuf:
     b.set(mcx - 9, 177, 1, 1)                          # stick
     b.set(mcx - 9, 178, 0, 1)
     b.rect(mcx + 6, 178, 3, 2, 8, 1)                   # A button
+
+    # The terrace's flight of steps from the machine's right down to the bridge's foot, seen from above: a
+    # pale stone strip crossed by the treads' dark edges
+    b.rect(101, 185, 15, 6, 0, 1)
+    b.rect(102, 186, 13, 4, 31, 3)
+    for tx in (105, 108, 111, 114):
+        b.line(tx, 186, tx, 189, 34, 2)
 
     # 7. BRICK VALLEY (180, 182): the gatehouse with its slate pyramid roof
     vx, vy = 180, 182
