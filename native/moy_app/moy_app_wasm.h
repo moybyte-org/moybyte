@@ -58,6 +58,13 @@ int32_t moy_app_wasm_prefs_set(void *e, const uint8_t *key, uint32_t key_n,
                                const uint8_t *json, uint32_t json_n);
 int32_t moy_app_wasm_prefs_clear(void *e, const uint8_t *key, uint32_t key_n);
 
+// A store file for the UI engine's pictures (native/moy_uitree/moy_uitree_wasm.c: an
+// `image.store` picture a compiled app's card shows): the files.load row of the run `e`'s call
+// is for, under that run's grant, as the module's own import reads it (its folder's kinds
+// alone). Its length, -MOY_APP_FULL where it does not fit `data_cap`, or another code negated.
+int32_t moy_app_wasm_files_load(void *e, const char *kind, const char *name, uint8_t *data,
+                                uint32_t data_cap);
+
 // The run a native's call is for (moy_app_run.h): the engine's handle on the
 // call -- a WAMR exec env, or the browser's binding -- to the run its glue
 // holds for that instance, which the engine's glue defines

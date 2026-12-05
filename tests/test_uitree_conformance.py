@@ -237,9 +237,11 @@ def _wasm_or_skip():
 def test_a_compiled_app_on_the_c_engine_writes_the_references_trace(name, config):
     """A compiled app is its own front end over the uitree rows: its trace is
     the engine's and the reference's line for line, the reference's build line
-    left out (the compiled front builds through the engine and writes none)."""
+    left out (the compiled front builds through the engine and writes none),
+    and the picture body's lines, as the Lua trace's (TRACE_OPEN): the
+    compiled front steps one owed picture in each of its frames."""
     _wasm_or_skip()
-    own = re.compile(r"^(build|open) |^action opened from ")
+    own = re.compile(r"^(build|open) |^action opened from |^image ")
     got, _ = C.run_wasm(name, SMALL, _script(name))
     assert [l for l in got if not own.match(l)] == [l for l in _expected(name, "trace.txt") if not own.match(l)]
 
