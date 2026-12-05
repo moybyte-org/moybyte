@@ -33,7 +33,7 @@ local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, 
                 item = 18, split = 19, switch = 22, case = 23, table = 24, col = 25, foot = 26, popover = 30,
                 canvas = 20, tabs = 21, cards = 27, card = 28, picture = 29, row = 32, panel = 38, rule = 40, note = 41, grid = 42,
                 bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48,
-                status = 33 }
+                status = 33, tools = 31, panes = 35, pane = 36 }
 local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL }
 local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT }
 -- a prop whose value is a literal the dump prints as one (its Python repr)
@@ -57,6 +57,13 @@ local POINTERS = {}             -- each canvas of the lowered page a pointer is 
 local UNITS, UNIT_NAMES = {}, {}  -- the lowered page's switch cases that are units: their nodes, and their units' names
 local READS_OF = {}             -- a canvas's node -> the states its draw may read (reads=), a set
 local DRAWN = {}                -- a canvas's node -> { x, y, w, h, the frame that drew it there }
+local PANE_KEY = {}             -- a pane's node -> its key
+local PANE_ROOTS = {}           -- the outermost panes: { node, focused=, grown= }
+local PANES = {}                -- a pane's or panes' node -> { key, size=, start=, grow=, its panes or nil }
+local PANE_KIDS = {}            -- a pane's or panes' node -> the panes and panes nodes in it, in order
+local PANE_CUR = nil            -- the key of the pane the keys reach
+local FOCUS_SEEN = nil          -- the focus the workspace last followed
+local FRAMED = nil              -- the outermost panes the last frame showed
 local FRAMES = 0                -- the frames run
 local HELD = nil                -- the canvas a press started on, held until its release
 
@@ -335,7 +342,11 @@ local SHAPE = {
            last = function(n) return { pair("labels", n.o.labels), pair("text", n.o.text) } end },
   cards = { model = true },
   hints = { model = true },
+  panes = { takes = { "dir" }, last = function(n) return { pair("dir", n.o.dir) } end },
+  pane = { takes = { "min", "offered" } },
 }
+-- the kinds that stand only on a placed page: a page that holds one is placed (uit_set_placed)
+local PLACED = { panes = true, pane = true, tools = true }
 -- a prop given as a list that is one prop: its values joined, as the Python layer joins a tuple
 local JOINED = { sizes = 1 }
 
@@ -385,6 +396,28 @@ local function lower_node(n, parent, path, model, modal)
   if shape.last then
     local h = shape.last(n)
     for i = 1, #h do prop(h[i][1], h[i][2]) end
+  end
+  if n.kind == "pane" and n.o.min then      -- one prop a pair: "w h", its tab the literal ("" the one pair)
+    local m = n.o.min
+    if m[1] ~= nil then
+      check(X:prop(me, "min", m[1] .. " " .. m[2], ""), "ui.pane min=", n.at)
+    else
+      for _, v in ipairs(sorted(m)) do check(X:prop(me, "min", m[v][1] .. " " .. m[v][2], v), "ui.pane min " .. q(v), n.at) end
+    end
+  end
+  if n.kind == "pane" then PANE_KEY[me] = key end
+  if n.kind == "pane" or n.kind == "panes" then
+    local inside = n.up.kind == "pane" or n.up.kind == "panes"
+    PANES[me] = { key = key, size = n.o.size, start = n.o.start, grow = n.o.grow,
+                  up = n.up.kind == "panes" and parent or nil }
+    if inside then
+      local kids = PANE_KIDS[parent] or {}
+      kids[#kids + 1] = me
+      PANE_KIDS[parent] = kids
+    end
+  end
+  if n.kind == "panes" and n.up.kind ~= "pane" and n.up.kind ~= "panes" then
+    PANE_ROOTS[#PANE_ROOTS + 1] = { me, n.o.focused, n.o.grown }
   end
   if n.kind == "canvas" then
     DRAWS[me] = n.o.draw
@@ -438,9 +471,20 @@ local function anchors(n)
   for _, k in ipairs(n.kids) do anchors(k) end
 end
 
+local function holds_placed(n)
+  if PLACED[n.kind] then return true end
+  for _, k in ipairs(n.kids) do if holds_placed(k) then return true end end
+  for _, c in pairs(n.built or {}) do if holds_placed(c) then return true end end
+  if n.body and holds_placed(n.body) then return true end
+  for _, c in pairs(n.cases or {}) do if holds_placed(c) then return true end end
+  return false
+end
+
 local function lower(p)
   KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, false, {}, {}, nil, {}, {}
-  CANVAS_KEYS, UNITS, UNIT_NAMES = {}, {}, {}
+  CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, FOCUS_SEEN = {}, {}, {}, {}, {}, nil
+  PANES, PANE_KIDS, FRAMED = {}, {}, nil
+  X:set_placed(holds_placed(p.root))
   X:build_begin(string.format("%d %s", #stack, p.def.name):sub(1, 31))
   lower_node(p.root, -1, p.def.name)
   check(X:build_end(), "the page " .. q(p.def.name), p.def.at)
@@ -636,6 +680,234 @@ local function canvas_keys()
   return true
 end
 
+-- -- the panes a page's own frame draws ---------------------------------------------------
+--
+-- The engine lays them out, draws their dividers inline and writes the held sizes a let-go
+-- leaves (queued writes, pulled as any control's). The back end keeps the pane the keys reach:
+-- a press in a pane gives it them, focus moved into one follows, and the outermost panes'
+-- focused= state holds its key (uitree_c.py's CEditorEngine._workspace).
+
+-- the outermost panes the page shows, else nil
+local function panes_shown()
+  for _, r in ipairs(PANE_ROOTS) do
+    if X:pane_ask(r[1], 0, 0) == 1 then return r end
+  end
+end
+
+-- the panes the last pass drew, in reading order: { key, x, y, w, h } each
+local function pane_order()
+  local w = X:panes()
+  local out = {}
+  if #w < 8 then return out end
+  local at = 9 + w[5] * 10 + w[6] * 11
+  for _ = 1, w[7] do
+    out[#out + 1] = { PANE_KEY[w[at]], w[at + 1], w[at + 2], w[at + 3], w[at + 4] }
+    at = at + 10
+  end
+  return out
+end
+
+local function pane_at(order, x, y)
+  if x == nil then return nil end
+  for _, p in ipairs(order) do
+    if x >= p[2] and x < p[2] + p[4] and y >= p[3] and y < p[3] + p[5] then return p[1] end
+  end
+end
+
+-- before the frame: a press in a pane gives it the keys
+local function panes_point(root)
+  local tx, ty, tapped = touch()
+  if tapped and X:dialog() < 0 and X:popover() == nil then
+    local k = pane_at(pane_order(), tx, ty)
+    if k then PANE_CUR = k end
+  end
+  X:panes_set(1, PANE_CUR, false, FRAMES * 1000 // 30)     -- the run's frame sets the unit and the pointer
+end
+
+-- the shown panes under panes `node`, in reading order: their nodes (uitree_editor.py's _panes_in)
+local function panes_in(node, out)
+  out = out or {}
+  for _, k in ipairs(PANE_KIDS[node] or {}) do
+    if X:pane_ask(k, 0, 0) == 1 then
+      if PANE_KEY[k] then out[#out + 1] = k else panes_in(k, out) end
+    end
+  end
+  return out
+end
+
+-- state `nm` written by the workspace, traced as uitree_c.py's _write and _hold trace it (each
+-- value's Python repr)
+local function repr(v)
+  if v == nil then return "None" end
+  return type(v) == "string" and q(v) or tostring(v)
+end
+
+local function ws_write(nm, v, why)
+  local old = V[nm]
+  V[nm] = v
+  touched(nm)
+  trace("state", nm, repr(old) .. " -> " .. repr(v) .. "   (" .. why .. ")")
+end
+
+-- after the frame: the pane the keys reach follows focus, else stays, else is the first; the
+-- outermost panes' focused= state written with its key
+local function workspace(root)
+  local order = pane_order()
+  local fk = X:focused()
+  if fk ~= FOCUS_SEEN then
+    FOCUS_SEEN = fk
+    local x, y = nil, nil
+    if fk and fk ~= "" then x, y = X:rect(fk) end
+    PANE_CUR = pane_at(order, x, y) or PANE_CUR
+  end
+  local shown = panes_in(root[1])
+  local named = false
+  for _, k in ipairs(shown) do if PANE_KEY[k] == PANE_CUR then named = true end end
+  if not named then PANE_CUR = shown[1] and PANE_KEY[shown[1]] or nil end
+  local nm = root[2]
+  if nm and V[nm] ~= PANE_CUR then ws_write(nm, PANE_CUR, "pane focus") end
+end
+
+-- -- the workspace's keys (uitree_c.py's CEditorEngine._pane_keys) --------------------------
+
+local KEY_STEP = 8              -- desk units a Ctrl+Alt+arrow moves a divider (uitree_editor.py's)
+local PQ_MIN, PQ_UNIT = 1, 4    -- uit_pane_ask's
+
+-- the keys to pane `key`: its first stop takes focus (uitree_c.py's focus_pane)
+local function focus_pane(key)
+  PANE_CUR = key
+  local order, i = pane_order(), 0
+  while true do
+    local id = X:stop(i)
+    if id == nil then break end
+    local x, y = X:rect(id)
+    if pane_at(order, x, y) == key then
+      X:want_focus(id)
+      break
+    end
+    i = i + 1
+  end
+  return true
+end
+
+-- a child's held size now, in pixels: its state, else its start (desk units); nil grows
+local function size_of(k, du)
+  local p = PANES[k]
+  if p.grow or not p.size then return nil end
+  local v = V[p.size]
+  if v ~= nil then return v end
+  local st = p.start
+  return (type(st) == "string" and (V[st] or 0) or st or 0) * du
+end
+
+-- the held sizes of children `js` of `kids` written from `sizes`; the child that grows holds none
+local function hold(kids, sizes, js, du, why)
+  for _, j in ipairs(js) do
+    local p = PANES[kids[j]]
+    if p.size and not p.grow and not (size_of(kids[j], du) == sizes[j] and V[p.size] ~= nil) then
+      ws_write(p.size, sizes[j], why)
+    end
+  end
+end
+
+-- every divider under panes `node` back where its panes start (Ctrl+0)
+local function reset_sizes(node)
+  for _, k in ipairs(PANE_KIDS[node] or {}) do
+    local p = PANES[k]
+    if p.size and not p.grow and V[p.size] ~= nil then ws_write(p.size, nil, "Ctrl+0") end
+    reset_sizes(k)
+  end
+end
+
+-- the last pass's splits: { node, axis, kids, sizes } each
+local function splits()
+  local w = X:panes()
+  local out = {}
+  if #w < 8 then return out end
+  local at = 9 + w[5] * 10 + w[6] * 11 + w[7] * 10
+  for _ = 1, w[8] do
+    local sp = { node = w[at], axis = w[at + 2], kids = {}, sizes = {} }
+    local nk = w[at + 1]
+    at = at + 13
+    for j = 1, nk do
+      sp.kids[j], sp.sizes[j] = w[at], w[at + 1]
+      at = at + 4
+    end
+    out[#out + 1] = sp
+  end
+  return out
+end
+
+-- Ctrl+Alt+arrows: the pane the keys reach moves its right (left and right) or bottom (up and
+-- down) divider KEY_STEP units, neither pane beside it under its minimum (uitree_editor.py's nudge)
+local function nudge(root, code)
+  local axis = (code == T.LEFT or code == T.RIGHT) and 0 or 1
+  local du = X:pane_ask(root[1], PQ_UNIT, 0)
+  local step = KEY_STEP * du * ((code == T.LEFT or code == T.UP) and -1 or 1)
+  local p
+  for _, k in ipairs(panes_in(root[1])) do if PANE_KEY[k] == PANE_CUR then p = k end end
+  local all = splits()
+  while p ~= nil and PANES[p].up ~= nil do
+    local par = PANES[p].up
+    for _, sp in ipairs(all) do
+      local kids, sizes = sp.kids, sp.sizes
+      local i
+      for j = 1, #kids - 1 do if kids[j] == p then i = j end end
+      if sp.node == par and sp.axis == axis and i then
+        local lo = X:pane_ask(kids[i], PQ_MIN, axis)
+        local pair = sizes[i] + sizes[i + 1]
+        local hi = math.max(lo, pair - X:pane_ask(kids[i + 1], PQ_MIN, axis))
+        local got = { table.unpack(sizes) }
+        got[i] = math.min(hi, math.max(lo, sizes[i] + step))
+        got[i + 1] = pair - got[i]
+        hold(kids, got, { i, i + 1 }, du, "Ctrl+Alt+arrow on " .. q(PANE_CUR))
+        return true
+      end
+    end
+    p = par
+  end
+  return true
+end
+
+-- F6 and Shift+F6 step the pane the keys reach, Ctrl+Shift+Enter grows it or puts it back,
+-- Ctrl+0 puts every divider back, Ctrl+Alt+arrows move its right or bottom divider: true where
+-- one acted, its keys then taken from the page (ui.key: the frame's key event at its press)
+local function pane_keys()
+  local root = FRAMED
+  if root == nil then return false end
+  local code, mods, press = T.key()
+  if not press then return false end
+  local ctrl = mods & T.CTRL ~= 0
+  local took = false
+  if code == T.F1 + 5 and not ctrl then
+    local order = panes_in(root[1])
+    if #order == 0 then return false end
+    local j = 1
+    for i, k in ipairs(order) do if PANE_KEY[k] == PANE_CUR then j = i end end
+    j = (j - 1 + (mods & T.SHIFT ~= 0 and -1 or 1)) % #order + 1
+    took = focus_pane(PANE_KEY[order[j]])
+  elseif ctrl and mods & T.SHIFT ~= 0 and (code == 10 or code == 13) and root[3] then
+    ws_write(root[3], V[root[3]] ~= PANE_CUR and PANE_CUR or nil, "Ctrl+Shift+Enter")
+    took = true
+  elseif ctrl and mods & (T.ALT | T.SHIFT) == 0 and code == 48 then
+    reset_sizes(root[1])
+    took = true
+  elseif ctrl and mods & T.ALT ~= 0 and code >= T.LEFT and code <= T.DOWN then
+    took = nudge(root, code)
+  end
+  if took then X:keys_taken() end
+  return took
+end
+
+-- The host's back while the panes the last frame showed hold a pane grown (the engine offers
+-- the way back then): the pane put back, unless a popover shows (uitree_c.py's _back)
+local function back_grown()
+  local nm = FRAMED and FRAMED[3]
+  if nm == nil or V[nm] == nil or X:back_popover() ~= -2 then return false end
+  ws_write(nm, nil, "back")
+  return true
+end
+
 I.BACK.frame = function(p)
   made()
   if LOWERED ~= p then
@@ -644,7 +916,7 @@ I.BACK.frame = function(p)
     LOWERED = p
     if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
   end
-  local took = canvas_keys()
+  local took = pane_keys() or canvas_keys()
   committed()
   pointers()
   if not took then letters() end
@@ -656,12 +928,16 @@ I.BACK.frame = function(p)
     end
     check(X:want_focus(pf.key), "ui.focus(" .. q(pf.key) .. ")", pf.at)
   end
-  if X:backed() then back() end
+  if X:backed() and not back_grown() then back() end
   FRAMES = FRAMES + 1
+  local root = #PANE_ROOTS > 0 and panes_shown() or nil
+  if root then panes_point(root) end
   local r = X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES)
   if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
   live_units()
   drain()
+  if root then workspace(root) end
+  FRAMED = root
   R.focused = X:focused()
   I.SYS.focus = R.focused or ""
 end

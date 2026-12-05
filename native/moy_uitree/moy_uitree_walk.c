@@ -6895,6 +6895,8 @@ int uit_pane_ask(uit_t *e, int node, int what, int arg)
         return pn_min(e, node, arg != 0);
     case UIT_PQ_HELD:
         return pn_held(e, node);
+    case UIT_PQ_UNIT:
+        return e->du > 0 ? e->du : 1;
     case UIT_PQ_OFFERS: {
         const uit_node_t *N = NODE(node);
         if (N->kind != UIT_PANE || N->slot < 0 || arg < 0 || arg >= e->slots[N->slot].nvals)
@@ -7433,6 +7435,23 @@ static int in_cells(uit_t *e, int k)
     return 0;
 }
 
+// Whether shown panes hold a pane grown (their grown= state names one of theirs): the way back
+// is then the front's, which puts it back.
+static int pn_grown(uit_t *e)
+{
+    if (!e->has_panes)
+        return 0;
+    for (int k = 0; k < e->nnodes; k++) {
+        const uit_node_t *N = NODE(k);
+        if (N->kind != UIT_PANES || N->cur < 0 || e->slots[N->cur].absent || pn_shown(e, k) != 1)
+            continue;
+        const uit_slot_t *S = &e->slots[N->cur];
+        if (pn_pane_keyed(e, k, S->s ? S->s : "", S->sn) >= 0)
+            return 1;
+    }
+    return 0;
+}
+
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
               int flags, int fs, int input)
 {
@@ -7717,7 +7736,7 @@ ids:;
     if (e->fits_on)
         moy_ui_fit_tap(NULL, NULL);
     if (flags & UIT_F_BACK)             // the way back the host's back takes (uit_run_backed)
-        moy_ui_api_way(c, pages > 1 || uit_dialog(e) >= 0 || popover_of(e) >= 0 ||
+        moy_ui_api_way(c, pages > 1 || uit_dialog(e) >= 0 || popover_of(e) >= 0 || pn_grown(e) ||
                               role_action(e, UIT_A_ROLE_BACK) >= 0);
     return (e->nevs - e->evat) | (owe ? 1 << 16 : 0);
 }

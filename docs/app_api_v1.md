@@ -417,14 +417,26 @@ it; Lua passes the props in a table after the head
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
 Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
 `lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
-never meets L03 either. `panes`, `pane`, `tools` and `text_editor` stand
-only on a placed page, and the Python front end holds what they need beyond
-the C engine: the text editor's drawing and its document (`ui.doc`,
-`runtime/uitree/uitree_editor.py`, `uitree_doc.py`) and the panes'
-stand-ins; it also decodes every picture named by an image value
-(`ui.image`, `ui.pictures`, a card's `image=`, `uitree_pics.py`). A Lua
-app's frame runs in moycore on the C engine alone, which holds none of
-those bodies; `tests/uitree_contract/known.json` lists each gap.
+never meets L03 either. `text_editor` needs what the Python front end holds
+beyond the C engine: the text editor's drawing and its document (`ui.doc`,
+`runtime/uitree/uitree_editor.py`, `uitree_doc.py`); it also decodes every
+picture named by an image value (`ui.image`, `ui.pictures`, a card's
+`image=`, `uitree_pics.py`). A Lua app's frame runs in moycore on the C
+engine alone, which holds none of those bodies;
+`tests/uitree_contract/known.json` lists each gap.
+
+Panes take their head, then their props and body:
+`ui.panes("row", "ws", { focused = "cur" }, function() ... end)` (the key
+optional), `ui.pane("side", { size = "side_w", start = 280, title = "Files" },
+function() ... end)`, a pane's `min=` `{ 224, 48 }` or by tab
+`{ code = { 224, 48 }, _ = { 64, 48 } }`, and `ui.tools("t", function() ...
+end)`. The engine lays them out and draws and drags their dividers; the
+front end keeps the pane the keys reach, which a press in a pane or a focus
+moved into one gives it, and writes its key to `focused=`. The workspace's
+keys are the front end's on both tiers, traced alike: F6 and Shift+F6 step
+the pane, Ctrl+Shift+Enter grows it into `grown=` (Back or the chord again
+puts it back), Ctrl+0 puts every divider back, Ctrl+Alt+arrows move the
+pane's right or bottom divider 8 desk units.
 
 **The page and its regions**
 
@@ -439,9 +451,9 @@ those bodies; `tests/uitree_contract/known.json` lists each gap.
 | `grid(cols, rows)` | a fixed grid of cells | `gap=`, `pad=` (ints at 1x, 6 and 0 unless given), `w=`, `h=` |
 | `panel(key)` | a region of its own | |
 | `switch(name, cases)` | one of several bodies by an enum's or a bool's value (`"_"` the rest) | |
-| `panes(dir)`, `pane(key)` | panes a person resizes by their dividers; one grows (no Lua) | `size=`, `start=`, `min=`, `grow=`; a pane's `tabs=`, `title=` |
+| `panes(dir)`, `pane(key)` | panes a person resizes by their dividers; one grows | `size=`, `start=`, `min=`, `grow=`; a pane's `tabs=`, `title=` |
 | `slot(name)` | a hole another process's window docks in (no Lua) | `min=` |
-| `tools(key)`, `lent(key)` | buttons a shown tab lends, and where they draw (no Lua); `lend="bar"` lends them to the shell's bar, after its title | `lend=` |
+| `tools(key)`, `lent(key)` | buttons a shown tab lends, and where they draw (`lent` and `lend=` no Lua); `lend="bar"` lends them to the shell's bar, after its title | `lend=` |
 
 **Words and pictures** (no stop, but where noted)
 
@@ -585,7 +597,8 @@ stack instead, as `dir="row"` stands them along a placed row: a button its
 `w=` down the stack, else a square of the stack's width, and a labelled bar
 item its own width, centred across. A Python app whose
 state holds a `ui.doc` runs on the Editor's kinds (`text_editor`, `panes`),
-and its pages are placed; `split` and `grid` place their cells on any page.
+and its pages are placed; a Lua app's page that holds `panes`, a `pane` or
+`tools` is placed; `split` and `grid` place their cells on any page.
 
 **How the kinds look.** What the tables above leave out:
 
@@ -771,7 +784,7 @@ A canvas in a rows' body, or a table's child that draws the table's rows
 |---|---|
 | `reads=` | the states its draw reads; the page's shift frames count them, and a read of another state is R01. A canvas that names none draws the frame after it whole |
 | `pointer=` | an action or hook `takes="pointer"`, handed a press and its drag and release in the canvas's own coordinates (`ev.kind` `"down"`, `"drag"`, `"up"`; `ev.x`, `ev.y`; `ev.row`), and on the system tier `"menu"` where a right click or a finger's long press asks for the menu of what is under it (a handler that has none ignores it); while a popover or a dialog is open only a canvas inside it takes a press. C reads `ut_point()` |
-| `keys=` | handed the frame's keys while the canvas holds focus, run as a handler, and answers true for keys it took, which the page then never sees; a canvas with no `keys=` is no stop. Python: `keys(i)` (`keys(i, row)` in a list's body), `i` the input; Lua: `keys = function() ... end` (`function(row)` in a list's body), reading `btnp()` and `keyp()`; C: `ut_canvas_keys(keys)` after `ut_canvas`, `keys()` answering non-zero (its row `ut_canvas_row()`), the module's export `_uitree_keys` |
+| `keys=` | handed the frame's keys while the canvas holds focus, run as a handler, and answers true for keys it took, which the page then never sees; a canvas with no `keys=` is no stop. Python: `keys(i)` (`keys(i, row)` in a list's body), `i` the input; Lua: `keys = function() ... end` (`function(row)` in a list's body), reading `btnp()`, `keyp()` and `ui.key()` (Keys, §4); C: `ut_canvas_keys(keys)` after `ut_canvas`, `keys()` answering non-zero (its row `ut_canvas_row()`), the module's export `_uitree_keys` |
 | `hint=` | the band's confirm word while it holds focus |
 | `h=`, `w=` | its size (a template); `ground=` the theme role painted under it |
 
@@ -1260,6 +1273,24 @@ permission for it, on every tier.
 `textmode(True)` for typing. A Python process reads raw input records,
 timestamped, with `moybyte.on("keys" | "touch" | "pad", fn)` and
 `moybyte.events(into)`.
+
+**Keys.** The frame's key event is the key and the modifiers held with it
+(`native/moy_input/moy_input.h`, A KEY EVENT): its code is the byte the key
+types with Shift applied and Ctrl not (`z` for Ctrl+Z, `!` for Shift+1), or
+a code above the bytes for a key that types none (F1 to F12, PgUp, PgDn,
+Home, End, and an arrow pressed with Ctrl, Alt or Super; an arrow alone is
+the d-pad's button). A Python app reads it off the input its `keys(i)` is
+handed: `i.key_event`, the code in the low 16 bits and the modifiers above
+(Ctrl 1, Shift 2, Alt 4, Super 8, shifted 16), a press where it differs
+from the frame before's, and `i.mods`, the modifiers held now. A Lua app
+reads the same from `ui.key()`, which answers the code (0 none), its
+modifiers and whether this frame is its press, and `ui.mods()`, with
+`ui.CTRL`, `ui.SHIFT`, `ui.ALT`, `ui.SUPER` and the codes `ui.F1` (F6 is
+`ui.F1 + 5`), `ui.LEFT`, `ui.RIGHT`, `ui.UP`, `ui.DOWN`, `ui.PGUP`,
+`ui.PGDN`, `ui.HOME` and `ui.END`. A page's build reads neither (B01).
+Every tier hands a Lua run the same three words (the run's snapshot,
+`native/moycore/moycore_run.h`'s `SNAP_KEY_EVENT`, `SNAP_KEY_PRESS`,
+`SNAP_MODS`), and none in a linked match.
 
 ## 5. Storage, files and other apps
 

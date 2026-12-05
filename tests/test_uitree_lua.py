@@ -892,6 +892,152 @@ def test_a_work_steps_once_a_frame_while_due_and_traces_its_run(tmp_path):
     assert not [l for l in lines if l.split()[1:2] == ["state"]], lines
 
 
+PANES = ('ui.app("Panes", { icon = "calc" })\n'
+         'local s = ui.state { side = ui.opt(0), cur = ui.opt(""), n = 0 }\n'
+         'ui.action("go", "Go", function() s.n = s.n + 1 end)\n'
+         'ui.page("p", function()\n'
+         '  ui.panes("row", "ws", { focused = "cur" }, function()\n'
+         '    ui.pane("left", { size = "side", start = 100, title = "Left" }, function()\n'
+         '      ui.tools("lt", function() ui.button("go") end)\n'
+         '      ui.label("left {side}")\n'
+         '    end)\n'
+         '    ui.pane("right", { grow = true, title = "Right" }, function() ui.label("right {cur} {n}") end)\n'
+         '  end)\n'
+         'end)\n')
+
+
+def test_panes_lay_out_a_let_go_holds_the_size_and_a_press_gives_a_pane_the_keys(tmp_path):
+    """A page that holds panes is placed (uit_set_placed): the engine lays
+    them out and draws their divider, whose let-go writes the held size into
+    the pane's size= state; the outermost panes' focused= follows the pane
+    the keys reach, the first at the start and the one a press lands in
+    after, each write traced as a Python app's (uitree_c.py's _workspace).
+    The left pane's tools stand in its header, where its button fires."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Panes", PANES)
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Panes")
+    for _ in range(4):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    assert any(l.split()[1:] == ["state", "cur", "None", "->", "'left'", "(pane", "focus)"] for l in lines), lines
+    seq = moy_log.next()
+    drv.touch(102, 125)         # the divider's grip, at the left pane's 100 units
+    frame()
+    for x in (120, 150):
+        drv.touch_drag(x, 125)
+        frame()
+    drv.touch_up()
+    frame()
+    frame()
+    drv.touch(250, 150)
+    frame()
+    drv.touch_up()
+    frame()
+    frame()
+    drv.press("a")              # Enter: the focused tool, the left pane's Go
+    frame()
+    frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, acts = _acts(seq)
+    held = [l for l in lines if l.split()[1:3] == ["state", "side"]]
+    assert len(held) == 1 and "None -> 148" in held[0] and "let go" in held[0], lines
+    assert any(" ".join(l.split()[1:]) == "state cur 'left' -> 'right' (pane focus)" for l in lines), lines
+    assert acts == ["action go from button 'go' on ''"], lines
+
+
+def _keys_run(tmp_path, main):
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Keys", main)
+    ws, drv, frame, open_cart = _console(carts)
+    open_cart(ws, "Keys")
+    for _ in range(4):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return ws, drv, frame, moy_log
+
+
+def _chord(drv, frame, code, mods=0):
+    drv.key_down(code, mods)
+    frame()
+    drv.key_up(code, mods)
+    frame()
+
+
+def test_ui_key_reads_the_frames_key_event_its_press_and_the_held_modifiers(tmp_path):
+    """ui.key() is the frame's key event as a Python app's input carries it
+    (key_event): a key that types no byte (F6) and a chord (Ctrl+Shift+Z) with
+    their modifiers, pressed once however long they are held; ui.mods() the
+    modifiers held now (moycore_run.h's SNAP_KEY_EVENT, SNAP_KEY_PRESS,
+    SNAP_MODS)."""
+    from runtime.host import moy_input as mi
+    main = ('ui.app("Keys", { icon = "calc" })\n'
+            'local s = ui.state { seen = "" }\n'
+            'ui.page("p", function()\n'
+            '  ui.canvas("c", { draw = function() end, h = 20, keys = function()\n'
+            '    local code, mods, press = ui.key()\n'
+            '    if press then s.seen = s.seen .. string.format("%x:%d:%d ", code, mods, ui.mods()) end\n'
+            '  end })\n'
+            '  ui.label("{seen}")\n'
+            'end)\n')
+    ws, drv, frame, moy_log = _keys_run(tmp_path, main)
+    seq = moy_log.next()
+    drv.key_down(mi.KEY_F1 + 5)
+    for _ in range(3):
+        frame()
+    drv.key_up(mi.KEY_F1 + 5)
+    frame()
+    _chord(drv, frame, ord("z"), mi.CTRL | mi.SHIFT)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    seen = [" ".join(l.split()[1:]) for l in _acts(seq)[0] if l.split()[1:3] == ["state", "seen"]]
+    assert seen == ['state seen "" -> "106:0:0 " (in keys on canvas \'c\')',
+                    'state seen "106:0:0 " -> "106:0:0 7a:3:3 " (in keys on canvas \'c\')'], seen
+
+
+PANE_KEYS = PANES.replace("{ focused = \"cur\" }", "{ focused = \"cur\", grown = \"big\" }").replace(
+    "cur = ui.opt(\"\")", "cur = ui.opt(\"\"), big = ui.opt(\"\")")
+
+
+def test_the_workspace_keys_step_grow_reset_and_move_as_a_python_apps(tmp_path):
+    """The workspace's keys on a Lua page's panes, traced as a Python app's
+    (uitree_c.py's _pane_keys): F6 and Shift+F6 step the pane the keys reach
+    (focused= follows), Ctrl+Alt+Right moves the left pane's divider
+    KEY_STEP units and Ctrl+0 puts it back, Ctrl+Shift+Enter grows the pane
+    into grown= and Back puts it back."""
+    from runtime.host import moy_input as mi
+    assert "grown = \"big\"" in PANE_KEYS and "big = ui.opt" in PANE_KEYS
+    ws, drv, frame, moy_log = _keys_run(tmp_path, PANE_KEYS)
+    seq = moy_log.next()
+    _chord(drv, frame, mi.KEY_F1 + 5)
+    _chord(drv, frame, mi.KEY_F1 + 5, mi.SHIFT)
+    _chord(drv, frame, mi.KEY_RIGHT, mi.CTRL | mi.ALT)
+    _chord(drv, frame, ord("0"), mi.CTRL)
+    _chord(drv, frame, 13, mi.CTRL | mi.SHIFT)
+    drv.escape()
+    frame()
+    frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines = [" ".join(l.split()[1:]) for l in _acts(seq)[0] if l.split()[1:2] == ["state"]]
+    want = ["state cur 'left' -> 'right' (pane focus)", "state cur 'right' -> 'left' (pane focus)"]
+    assert [l for l in lines if l.startswith("state cur")] == want, lines
+    side = [l for l in lines if l.startswith("state side")]
+    assert len(side) == 2, lines
+    assert side[0].startswith("state side None -> ") and side[0].endswith("(Ctrl+Alt+arrow on 'left')"), side
+    moved = int(side[0].split()[4])
+    assert moved % 108 == 0, side           # start=100 and KEY_STEP 8, in desk units
+    assert side[1] == "state side %d -> None (Ctrl+0)" % moved, side
+    big = [l for l in lines if l.startswith("state big")]
+    assert big == ["state big None -> 'left' (Ctrl+Shift+Enter)", "state big 'left' -> None (back)"], lines
+
+
 # -- the checker: one failing case per code ------------------------------------------
 
 APP = 'ui.app("T", { icon = "calc" })\n'
@@ -957,6 +1103,19 @@ CASES = {
     "N03": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" } }\nui.page("p", function()\n'
             '  ui.rows("m", function()\n    ui.rows("m", function() ui.label("x") end)\n  end)\nend)\n', 5, None),
     "N04": (APP + 'ui.at(0, 0, 10, 10)' + PAGE, 2, None),
+    "N07": (APP + 'ui.page("p", function()\n  ui.panes("row", function()\n'
+            '    ui.pane("a", { grow = true }, function() ui.label("a") end)\n'
+            '    ui.pane("b", { grow = true }, function() ui.label("b") end)\n  end)\nend)\n', 3, None),
+    "N01 pane": (APP + 'ui.page("p", function()\n  ui.panes("row", function()\n'
+                 '    ui.pane("a", { title = "A" }, function() ui.label("a") end)\n  end)\nend)\n', 4, None),
+    "T03 pane": (APP + 'local s = ui.state { side = 0 }\nui.page("p", function()\n  ui.panes("row", function()\n'
+                 '    ui.pane("a", { size = "side", start = 100 }, function() ui.label("a") end)\n'
+                 '    ui.pane("b", { grow = true }, function() ui.label("b") end)\n  end)\nend)\n', 5, None),
+    "N03 panes": (APP + 'local s = ui.state { side = ui.opt(0), cur = ui.opt("") }\nui.page("p", function()\n'
+                  '  ui.panes("row", function()\n'
+                  '    ui.panes("col", { size = "side", start = 100, focused = "cur" }, function()\n'
+                  '      ui.pane("c", { grow = true }, function() ui.label("c") end)\n    end)\n'
+                  '    ui.pane("b", { grow = true }, function() ui.label("b") end)\n  end)\nend)\n', 5, None),
     "O01": (APP + 'local s = ui.state { a = false }\nui.action("go", "Go", function() end, { when = "a" })' + PAGE, 3, None),
     "O02": (APP + 'ui.action("go", "Go", function() end, { off = "grey" })' + PAGE, 2, None),
     "O04": (APP + 'local s = ui.state { a = false }\nui.page("p", function() ui.label("x", { when = "a" }) end)\n', 3, None),

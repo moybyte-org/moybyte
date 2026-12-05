@@ -433,7 +433,7 @@ struct uit {
     uint8_t nmcells;
     uit_arr_t *arr;             // the panes' answers (a page with panes or a hosted body)
     uint8_t has_panes;
-    int16_t du;                 // the desk unit the host hands (`uit_panes_set`)
+    int16_t du;                 // the desk unit the host hands (`uit_panes_set`), a run's frame its own
     int16_t unit;               // a placed row's unit the host hands (0: 1 on a desk, else fs)
     int16_t sc;                 // the scale a 1x spacing is multiplied by (`uit_set_scale`; 0: 2 on a desk, else fs)
     int16_t pane_cur;           // the pane the keys reach, -1 none

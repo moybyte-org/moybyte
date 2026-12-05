@@ -1452,6 +1452,27 @@ def test_the_ui_face_crosses_whole(w):
     assert run.snap[C_CONSTS["SNAP_FACE"]] == 0
 
 
+def test_an_apps_keys_cross_as_the_event_its_press_and_the_held_modifiers(w):
+    """The frame's key event (code | mods << 16), the same again on the tick
+    it differs from the one before (its press), and the modifiers held now:
+    what a Lua app's ui.key() and ui.mods() read (lua_ext.snap_shared's THE
+    KEYS); none in a linked match."""
+    ev = 0x106 | 2 << 16                 # Shift+F6
+    inp = FakeInput(key_event=ev, mods=2)
+    run = w.run(ws=FakeWs(inp=inp))
+    s, c = run.snap, C_CONSTS
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (ev, ev, 2)
+    run._refresh()                       # held: the event stays, its press does not
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]]) == (ev, 0)
+    inp.key_event, inp.mods = 0, 1
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (0, 0, 1)
+    inp.key_event, inp.netplay_live = ev, True
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (0, 0, 0)
+
+
 def test_the_slot_numbers_are_bound_once_at_construction(w):
     """They were a module attribute lookup per frame, a dozen times a frame."""
     run = w.run()

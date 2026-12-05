@@ -86,6 +86,9 @@ PY = {
             "ui.action(\"go\", \"Go\", go, takes=\"row\", row=\"cur\", off=\"grey\")\n" + PAGE
             + "        with ui.rows(\"n\"):\n            ui.link(\"go\", label=\"{.id}\")\n", 9),
     "W02": (H + NOTHING + "s = ui.state(busy=False)\nui.work(\"w\", nothing, \"busy\", budget=99)\n", 5),
+    "N07": (H + "s = ui.state(d=ui.doc(\"\"))\n" + PAGE + "        with ui.panes(\"row\"):\n"
+            "            with ui.pane(\"a\", grow=True):\n                ui.text_editor(\"d\")\n"
+            "            with ui.pane(\"b\", grow=True):\n                ui.label(\"b\")\n", 5),
     "W01": (H + "s = ui.state(t=\"\")\ndef go(row):\n    pass\nui.action(\"go\", \"Go\", go, takes=\"row\")\n"
             + PAGE + "        ui.field(\"T\", \"t\", on=\"go\")\n", 8),
 }
@@ -159,11 +162,8 @@ def test_lua_reports_the_mistake_at_its_line(code, tmp_path):
 
 
 # code: (app.py, the line its error names): the codes the Python layer alone raises (Lua has no
-# panes, docs or typed source to read), each at its line
+# docs or typed source to read), each at its line
 PY_ONLY = {
-    "N07": (H + "s = ui.state(d=ui.doc(\"\"))\n" + PAGE + "        with ui.panes(\"row\"):\n"
-            "            with ui.pane(\"a\", grow=True):\n                ui.text_editor(\"d\")\n"
-            "            with ui.pane(\"b\", grow=True):\n                ui.label(\"b\")\n", 5),
     "S08": (H + "s = ui.state(n=0)\ndef go():\n    if s.n == None:\n        pass\nui.action(\"go\", \"Go\", go)\n", 4),
     "S12": (H + "s = ui.state(d=ui.doc(\"\", lang=\"cobol\"))\n", 2),
     "T06": (H + "s = ui.state(e=ui.enum(\"a\", \"b\", init=\"a\"))\ndef go():\n    if s.e:\n        pass\n"

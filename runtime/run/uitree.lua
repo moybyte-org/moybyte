@@ -1507,8 +1507,10 @@ if CHECK == nil then
 end
 -- what the table has that this layer does not build yet
 local OWN = { ["card.image"] = false }
--- a parent's prop the table lets every child carry: the one kind the layer builds it on
+-- a parent's prop the table lets every child carry: the one kind the layer builds it on, beside
+-- the kinds whose own prop it is
 local CHILD = { span = "button", grow = "field" }
+local CHILD_OWN = { ["pane.grow"] = true, ["panes.grow"] = true }
 local VC_APP = 16       -- moy_uitree_check.h's UIT_VC_APP: every Lua page is an app's
 local STOPS = { button = 1, link = 1, toggle = 1, slider = 1, field = 1, bubble = 1, rows = 1 }
 
@@ -1533,7 +1535,7 @@ local function check_opts(kind, o, at)
          describe(o[1]), "name it: { value = ... }")
   end
   for k, v in pairs(o) do
-    if OWN[kind .. "." .. k] == false or (CHILD[k] and CHILD[k] ~= kind) then
+    if OWN[kind .. "." .. k] == false or (CHILD[k] and CHILD[k] ~= kind and not CHILD_OWN[kind .. "." .. k]) then
       fail("E00", at, "the Lua layer does not build ui." .. kind .. "'s " .. k .. " yet",
            CHILD[k] and "it on ui." .. CHILD[k] .. " alone" or "a prop this layer builds", q(k), "drop it")
     end
@@ -1555,10 +1557,12 @@ local function check_opts(kind, o, at)
     elseif ty == "list" or ty == "list:tpl" then
       if ty == "list" and #v == 0 then fail("N01", at, "ui." .. kind .. "'s " .. k .. " is an empty table", "a list: { ... }", "{}") end
       for _, x in ipairs(v) do
-        if not (type(x) == "string" or (k == "sizes" and math.type(x) == "integer")) then
-          fail("N01", at, "ui." .. kind .. "'s " .. k .. " holds " .. describe(x), k == "sizes" and "ints or weights (\"2*\")" or "texts", describe(x))
+        local ints = k == "sizes" or k == "min"
+        if not (type(x) == "string" and k ~= "min" or (ints and math.type(x) == "integer")) then
+          fail("N01", at, "ui." .. kind .. "'s " .. k .. " holds " .. describe(x),
+               k == "sizes" and "ints or weights (\"2*\")" or k == "min" and "two ints, { w, h }" or "texts", describe(x))
         end
-        if k ~= "sizes" then compile_tpl(x, ty == "list:tpl" and nil or false, at) end
+        if not ints then compile_tpl(x, ty == "list:tpl" and nil or false, at) end
       end
     elseif ty == "int" and type(v) == "string" then
       local ref = k == "signal" and v:match("^{([%w_.@]+)}$")
@@ -2332,6 +2336,164 @@ function T.panel(key, body)
   return n
 end
 
+-- -- the panes: a page that holds them is placed ------------------------------------------
+
+-- a state named by a pane's prop, of type `t`, optional where `opt`
+local function pane_state(kind, prop, name, t, opt, at, fix)
+  local ty = DECL[name]
+  if not ty then undeclared(name, at) end
+  if ty.t ~= t or (opt and not ty.opt) then
+    fail("T03", at, "ui." .. kind .. " " .. prop .. "=" .. q(name) .. " is " .. tname(ty),
+         opt and "an optional " .. t or "an " .. t, tname(ty), fix)
+  end
+  return ty
+end
+
+-- a child of ui.panes holds its size in state or grows: start= is desk units, or names an int
+-- state its host writes (a start that depends on the area or the cart: a build reads no state)
+local function sized(kind, key, o, at)
+  if type(o.start) == "string" then
+    pane_state(kind, "start", o.start, "int", false, at, o.start .. " = 340 in the state, which the host writes from the area")
+  end
+  if o.size ~= nil then
+    pane_state(kind, "size", o.size, "int", true, at, o.size .. " = ui.opt(0) in the state: absent until a divider moves it")
+    if o.start == nil then
+      fail("N01", at, "ui." .. kind .. "(" .. q(key) .. ") size=" .. q(o.size) .. " has no start", "start = 340",
+           "none", "start = 340: where it is until the user drags it")
+    end
+  end
+end
+
+local function pane_key(kind, key, at)
+  if type(key) ~= "string" or not key:match("^[%a_][%w_]*$") then
+    fail("N01", at, "ui." .. kind .. "'s key is " .. describe(key), "a word: ui." .. kind .. "(\"side\", { ... }, function() ... end)", describe(key))
+  end
+end
+
+-- panes side by side ("row") or stacked ("col"): each child a ui.pane or a ui.panes, which holds
+-- its size (size= an optional int state, start= until the user drags it) or grows (grow = true);
+-- exactly one grows. A divider between two children is dragged by the user, and its let-go
+-- writes the sizes beside it into their states. The outermost panes may name focused=, an
+-- optional text state the engine writes with the key of the pane the keys reach (a press, a
+-- focus moved into it), and grown=, an optional text state holding the key of the pane grown
+-- over the others, absent while none is.
+function T.panes(dir, ...)
+  local at = where()
+  local args = table.pack(...)
+  local n = node("panes", at)
+  local from = 1
+  if type(args[1]) == "string" then pane_key("panes", args[1], at); n.o_key = args[1]; from = 2 end
+  local o, body = tail("panes", args, from, at)
+  if o ~= nil and type(o) == "table" and o.dir ~= nil then
+    fail("N01", at, "ui.panes takes its dir first", "ui.panes(\"row\", { ... }, body)", "dir in its props")
+  end
+  if o ~= nil and (type(o) ~= "table" or getmetatable(o) ~= nil) then check_opts("panes", o, at) end
+  if dir == nil then fail("N01", at, "ui.panes has no dir", "ui.panes(\"row\", { ... }, body), or \"col\"", "none") end
+  local props = {}
+  for k, v in pairs(o or {}) do props[k] = v end
+  props.dir = dir
+  n.o = check_opts("panes", props, at)
+  if n.o.min ~= nil then
+    fail("E00", at, "the C engine does not draw ui.panes' min yet", "min on a ui.pane", "min", "drop it")
+  end
+  sized("panes", n.o_key or "panes", n.o, at)
+  for _, p in ipairs({ "focused", "grown" }) do
+    if n.o[p] ~= nil then
+      pane_state("panes", p, n.o[p], "text", true, at, n.o[p] .. " = ui.opt(\"\") in the state: the engine writes a pane's key")
+      if n.up.kind == "pane" or n.up.kind == "panes" then
+        fail("N03", at, "ui.panes' " .. p .. " on panes inside panes", "focused and grown on the outermost ui.panes",
+             "panes in a ui." .. n.up.kind, "name them on the outermost ui.panes: pane focus and grow are the workspace's")
+      end
+    end
+  end
+  if n.o_key then n.o.key = n.o_key end
+  run_body(n, body)
+  return n
+end
+
+-- one pane of ui.panes: size= names an optional int state the engine writes when a divider beside
+-- it is let go (absent: start=), or grow = true takes what is left. min= is its least { w, h }, or
+-- by tab ({ VALUE = { w, h }, _ = { w, h } }: the largest of its offered tabs'). tabs= names an
+-- enum whose ui.switch is its body, labels= that enum's table; its header shows them, offered= a
+-- condition a value (a value whose condition fails has no tab; a pane left with none is not
+-- shown). head = false: no header, the body is the pane's whole rect.
+function T.pane(key, ...)
+  local at = where()
+  local n = node("pane", at)
+  pane_key("pane", key, at)
+  local o, body = tail("pane", table.pack(...), 1, at)
+  n.o = check_opts("pane", o, at)
+  local min = type(n.o.min) == "table" and n.o.min[1] == nil and next(n.o.min) ~= nil and n.o.min or nil
+  if n.o.min ~= nil and not min and not (#n.o.min == 2 and math.type(n.o.min[1]) == "integer" and math.type(n.o.min[2]) == "integer") then
+    fail("N01", at, "ui.pane(" .. q(key) .. ") min is " .. describe(n.o.min), "two ints, { w, h }, or a pair a tab", describe(n.o.min))
+  end
+  sized("pane", key, n.o, at)
+  if n.o.size == nil and not n.o.grow then
+    fail("N01", at, "ui.pane(" .. q(key) .. ") neither holds a size nor grows", "size and start, or grow", "neither",
+         "size = \"name\", start = 340; or grow = true on the one that takes the rest")
+  end
+  local ty = n.o.tabs and pane_state("pane", "tabs", n.o.tabs, "enum", false, at, n.o.tabs .. " = ui.enum(...) in the state")
+  if n.o.labels ~= nil and not LABELS[n.o.labels] then
+    fail("T02", at, "ui.pane(" .. q(key) .. ") has no label table " .. q(n.o.labels), "labels = the name of a ui.labels table",
+         q(n.o.labels), "ui.labels(\"" .. n.o.labels .. "\", { value = \"Word\", ... })")
+  end
+  for _, p in ipairs({ "offered", "min" }) do
+    local v = p == "min" and min or n.o.offered
+    if v ~= nil then
+      if not ty then
+        fail("N01", at, "ui.pane(" .. q(key) .. ") " .. p .. " by tab with no tabs", "tabs = an enum's name", "none",
+             p == "min" and "min = { 64, 48 }" or "shown = ...")
+      end
+      for x, w in pairs(v) do
+        if not ty.set[x] and not (p == "min" and x == "_") then
+          fail("N01", at, "ui.pane(" .. q(key) .. ") " .. p .. " names " .. describe(x) .. ", not a tab",
+               "one of " .. table.concat(ty.values, ", "), describe(x))
+        end
+        if p == "min" and not (type(w) == "table" and #w == 2 and math.type(w[1]) == "integer" and math.type(w[2]) == "integer") then
+          fail("N01", at, "ui.pane(" .. q(key) .. ") min holds " .. describe(w) .. " for " .. q(x), "two ints, { w, h }", describe(w))
+        end
+      end
+    end
+  end
+  n.o.key = key
+  if body then run_body(n, body) end
+  return n
+end
+
+-- the buttons the shown tab lends: a pane's header on the desk, the head row on a handheld
+function T.tools(key, ...)
+  local at = where()
+  local n = node("tools", at)
+  pane_key("tools", key, at)
+  local o, body = tail("tools", table.pack(...), 1, at)
+  n.o = check_opts("tools", o, at)
+  n.o.key = key
+  run_body(n, body)
+  return n
+end
+
+-- exactly one child of a ui.panes grows among the children shown together: one, or several each
+-- shown by a condition (the layout holds the rest)
+local function panes_grow(n)
+  if n.kind == "panes" then
+    local grow, always = {}, 0
+    for i, k in ipairs(n.kids) do
+      if k.o.grow or ((k.kind == "pane" or k.kind == "panes") and k.o.size == nil) then
+        grow[#grow + 1] = k.o.key or k.kind .. "#" .. (i - 1)
+        if k.o.shown == nil then always = always + 1 end
+      end
+    end
+    if #grow == 0 or always > 1 or (always > 0 and #grow > 1) then
+      fail("N07", n.at, "ui.panes has " .. #grow .. " children that grow", "exactly one that grows",
+           #grow > 0 and table.concat(grow, ", ") or "none", "exactly one grows; the others hold size = \"name\", start = N")
+    end
+  end
+  for _, k in ipairs(n.kids) do panes_grow(k) end
+  for _, c in pairs(n.built or {}) do panes_grow(c) end
+  if n.body then panes_grow(n.body) end
+  for _, c in pairs(n.cases or {}) do panes_grow(c) end
+end
+
 -- a rect the app draws itself: draw(x, y, w, h) is called inside each
 -- frame, with the cart's own verbs, and writes no state; a canvas that
 -- stands in a model's row (a rows list's body, or a table's child, which
@@ -2435,6 +2597,7 @@ local function build_page(p)
   building = nil
   if not ok then error(err, 0) end
   regions(root)
+  panes_grow(root)
   finish(root, p.def.name)
   p.root = root
   trace("build", p.def.name, "page (builds " .. T.stats.builds .. ")")
@@ -2697,6 +2860,33 @@ T.sys = setmetatable({}, {
   end,
   __newindex = function(_, k) fail("S03", where(), "a write into ui.sys." .. tostring(k), "a read", "a write") end,
 })
+
+-- -- the keys ----------------------------------------------------------------------
+--
+-- ui.key(): the frame's key event, as a Python app's input carries it (its key_event): the
+-- code (the byte the key types with Shift applied and Ctrl not, else one of ui.F1 .. ui.END
+-- for a key that types none; 0 none), the modifiers held with it (ui.CTRL, ui.SHIFT, ui.ALT,
+-- ui.SUPER) and whether this tick is its press. ui.mods(): the modifiers held now. The run's
+-- moycore hands them (__moy_key); a build reads neither (B01).
+local KEYF = __moy_key
+__moy_key = nil
+T.CTRL, T.SHIFT, T.ALT, T.SUPER = 1, 2, 4, 8
+T.F1, T.LEFT, T.RIGHT, T.UP, T.DOWN, T.PGUP, T.PGDN, T.HOME, T.END =
+  0x101, 0x110, 0x111, 0x112, 0x113, 0x114, 0x115, 0x116, 0x117
+
+function T.key()
+  no_read_in_build("ui.key()", where())
+  if not KEYF then return 0, 0, false end
+  local ev, press = KEYF()
+  return ev & 0xFFFF, ev >> 16, press ~= 0
+end
+
+function T.mods()
+  no_read_in_build("ui.mods()", where())
+  if not KEYF then return 0 end
+  local _, _, mods = KEYF()
+  return mods
+end
 
 -- the page a site was on, by its title; an overlay's site names its overlay
 local function page_title(p)
