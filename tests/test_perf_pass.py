@@ -553,6 +553,20 @@ def test_a_metric_with_a_baseline_that_measured_nothing_is_lost():
     assert warm["flag"] == "warming", "nothing to lose without a baseline"
 
 
+def test_a_metric_its_last_ten_runs_read_nothing_for_gates_nothing():
+    nothing = [pp.record("tdeck", {"Brick Siege fps": pp.metric(None, "fps", pp.HIGHER)},
+                         "n%07d" % i, date="2026-11-20T10:%02d:00" % i,
+                         protocol=pp.protocol(pp.PASS))
+               for i in range(pp.BASE_N)]
+    recs = _history([46.0] * 5) + nothing
+    now = pp.record("tdeck", {"Brick Siege fps": pp.metric(None, "fps", pp.HIGHER)},
+                    "ffffffff", date="2026-11-30T10:00:00", protocol=pp.protocol(pp.PASS))
+    v = pp.verdict(recs, now, "Brick Siege fps")
+    assert v["flag"] == "warming" and v["n"] == 0, v
+    recs = _history([46.0] * 5) + nothing[:pp.BASE_N - pp.WARM]
+    assert pp.verdict(recs, now, "Brick Siege fps")["flag"] == pp.LOST
+
+
 def test_a_failed_phase_loses_the_metrics_it_measured_before_and_the_block_says_so():
     recs = _history([46.0] * 5)
     now = pp.record("tdeck", {}, "ffffffff", date="2026-11-30T10:00:00",

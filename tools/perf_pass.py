@@ -482,14 +482,16 @@ def accept_record(board, name, why, date=None):
 
 def baseline(records, rec, name, accepts=()):
     """(median or None, values): `name` over the newest BASE_N records
-    before `rec` under its protocol at other commits, none older than the
+    that took it (a reading of nothing counts toward the BASE_N, so a metric
+    a board stopped being able to read stops gating once its last BASE_N
+    runs read nothing) before `rec` under its protocol at other commits, none older than the
     newest accept of `name` (or of "*"), and none whose suite failed on it
     (the record's `worse`): a regression is never its own baseline. The
     median is None while fewer than WARM records hold a value: the board is
     warming."""
     since = max((a.get("date") or "" for a in accepts
                  if a.get("metric") in (name, "*")), default="")
-    vals = []
+    vals, seen = [], 0
     for r in reversed(records):
         if r is rec or r == rec:
             continue
@@ -499,11 +501,14 @@ def baseline(records, rec, name, accepts=()):
             continue
         if name in (r.get("worse") or ()):
             continue
-        v = ((r.get("metrics") or {}).get(name) or {}).get("value")
-        if isinstance(v, (int, float)):
-            vals.append(v)
-            if len(vals) == BASE_N:
-                break
+        m = (r.get("metrics") or {}).get(name)
+        if m is None:
+            continue
+        seen += 1
+        if isinstance(m.get("value"), (int, float)):
+            vals.append(m["value"])
+        if seen == BASE_N:
+            break
     return (statistics.median(vals) if len(vals) >= WARM else None), vals
 
 
