@@ -2486,7 +2486,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   `home_ui.tiles`'s `ui.empty`).
 - **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
   "New game" there (`Home.new_card`), makes a new, empty game and opens it in
-  Junior (`Home.new_cart_and_edit`, `moy_carts.new_junior`): the blocks' empty program
+  Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): the blocks' empty program
   and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
   Moy guiding the kid to the game they want to make is #90's.
 - **No larger text; larger touch targets** (owner, 2026-12-04): the preset
