@@ -2425,8 +2425,7 @@ class Workstation:
         """Whether a charger feeds the board, or None where the board's
         gauge cannot tell (the T-Deck's has no charge-status line)."""
         b = self.battery
-        f = getattr(b, "charging", None) if b is not None else None
-        return None if f is None else f()
+        return None if b is None else b.charging()
 
     # -- firmware update screen (#53) -----------------------------------------
     #
