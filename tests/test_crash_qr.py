@@ -3,7 +3,6 @@ report and its codes (runtime/system/crash_qr.py), and the card that shows
 them, on the smallest glass at the module size a phone reads there. The
 encoder is pinned in tests/test_moy_qr.py."""
 
-import sys
 
 from runtime import crash_qr, moy_qr
 from ws_helpers import build_ws_with_cart
@@ -12,7 +11,7 @@ DT = 1 / 30
 CRASHER = "def _draw():\n    cls(1)\n    x = None * 2.0\n"
 LONG = "Traceback (most recent call last):\n" + "".join(
     '  File "main.py", line %d, in step%d\n    x = thing.go(y, %d)\n' % (i, i, i)
-    for i in range(1, 9)) + "TypeError: unsupported operand type(s) for *: 'NoneType' and 'float'"
+    for i in range(1, 7)) + "TypeError: unsupported operand type(s) for *: 'NoneType' and 'float'"
 
 
 def _frames(ws, n=3):
@@ -125,27 +124,45 @@ class _Enter:
         return name == "a"
 
 
-def test_the_largest_code_fits_the_smallest_glass_at_its_module_size(tmp_path, monkeypatch):
-    """MAX_VERSION is a measure of the 320x240 card: its code, quiet zone and
-    all, at MODULE_PX a module inside the card inside the glass, and one
-    version more is not."""
-    ws = _stopped(tmp_path)
+def _code_page(path, linger):
+    """The first code of LONG on the stop card, Details drawn first where
+    `linger` (the scroll a page leaves is the next one's): the card's box and
+    the code's."""
+    path.mkdir()
+    ws = _stopped(path)
     p = ws.pause
     ws.cart_error = LONG
     p.choose_row(p.DETAILS)
+    if linger:
+        _frames(ws)
     p.choose_row(p.TELL)
     _frames(ws)
+    return ws, p._host.box("Pause"), p._host.box("qr")
+
+
+def _fits(tmp_path, tag):
+    """Whether the code page stands whole in the card with nothing scrolled:
+    a page taller than the card scrolls, and the scroll Details leaves puts
+    the code's top under the card's fade."""
+    _ws, card, qr = _code_page(tmp_path / (tag + "a"), False)
+    _ws, card2, qr2 = _code_page(tmp_path / (tag + "b"), True)
+    return (card == card2 and qr == qr2 and card[1] <= qr[1]
+            and qr[1] + qr[3] <= card[1] + card[3])
+
+
+def test_the_largest_code_fits_the_smallest_glass_at_its_module_size(tmp_path, monkeypatch):
+    """MAX_VERSION is a measure of the 320x240 card: its code, quiet zone and
+    all, at MODULE_PX a module inside the card inside the glass with the
+    card's foot under it and nothing scrolled, and one version more is not."""
+    ws, card, qr = _code_page(tmp_path / "glass", True)
+    p = ws.pause
     cv = ws.glass_canvas
     assert (cv.w, cv.h) == (320, 240)
     assert len(p._matrix) == 17 + 4 * moy_qr.MAX_VERSION
-    card, qr = p._host.box("Pause"), p._host.box("qr")
     side = (len(p._matrix) + 2 * moy_qr.QUIET) * crash_qr.MODULE_PX
     assert qr[3] >= side and qr[2] >= side
-    assert card[1] <= qr[1] and qr[1] + qr[3] <= card[1] + card[3] <= cv.h
-    p.back()
-    _frames(ws)
-    monkeypatch.setattr(sys.modules["moy_qr"], "MAX_VERSION", moy_qr.MAX_VERSION + 1)
-    p.choose_row(p.TELL)
-    _frames(ws)
-    card, qr = p._host.box("Pause"), p._host.box("qr")
-    assert qr[1] < card[1] or qr[1] + qr[3] > card[1] + card[3], "a version more fits"
+    assert card[1] + card[3] <= cv.h
+    assert _fits(tmp_path, "max")
+    more = (17 + 4 * (moy_qr.MAX_VERSION + 1) + 2 * moy_qr.QUIET) * crash_qr.MODULE_PX
+    monkeypatch.setattr(type(p), "_qr_side", lambda self, desk: more)
+    assert not _fits(tmp_path, "more"), "a version more fits"
