@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[4]
-OUT_DIR = ROOT / "docs/design/moy_island_cold_open"
+OUT_DIR = ROOT / "docs/history/moy_island_cold_open_2026-12-03"
 INDEX_URL = (OUT_DIR / "index.html").as_uri()
 CHAR_URL = (ROOT / "docs/design/moy_island_characters/index.html").as_uri()
 

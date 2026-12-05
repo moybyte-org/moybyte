@@ -1,5 +1,5 @@
-"""Every module a board stages has exactly one host face (docs/
-docs/history/refactor_2026-11.md, phase 6, T10): each MicroPython module a staged
+"""Every module a board stages has exactly one host face (docs/history/
+refactor_2026-11.md, phase 6, T10): each MicroPython module a staged
 native dir registers is named by one native/<dir>/face.json, and the host
 registers a face's module through runtime/host/faces.py's table alone, never
 by a sys.modules write of its own."""

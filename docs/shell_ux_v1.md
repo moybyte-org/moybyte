@@ -1,33 +1,18 @@
 # Moybyte shell UX v1 — what the user experiences
 
-**Status:** SHIPPED (2026-07) / CURRENT UX REFERENCE — the shell described here is
-implemented (branch `refactor/shell-ux`), and this doc has been corrected where the
-build deliberately diverged from the original lock: §4 (the maker/player tap-mode was
-RETIRED in favour of the Editor-as-an-app model), §7 (the bar's compact SAVE icon was
-ITSELF retired, #111 -- autosave is the only model now, so there is no persist-now
-affordance left to keep), and §9 (tools/apps run with a minimal bar; text-mode games
-exit via the new `quit()` cart verb). It remains the "what the user experiences"; the
-"how" docs beneath it are
-implemented and archived under `docs/history/` (`shell_ux_technical_plan_v1.md`,
-`shell_layers_refactor_v1.md`, `shell_os_architecture_v1.md`, and
-`shell_architecture_v1.md`, superseded; `runtime/shell/system_api.py` is the authority
-on the cart API's trust level). The shipped module
-map (`runtime/editors/project.py` / `player.py` / `editor_app.py` / `wm.py` + the shrunk
-`Workstation` kernel) lives in `runtime/README.md` and `.claude/rules/shell.md`. This doc deliberately does NOT contain
-module design, migration phases, or code; mechanisms are named only where the UX
-guarantee is meaningless without one.
-**Issues:** #29 (blocks — becomes a graduating Editor tab), #46 (the unified bar —
-becomes the zoned OS shell), #71 (exit/pause — resolved by the taskbar-vs-fullscreen
-split), #55 (Editor/Settings as privileged system carts), #22/#41 (the web view — one
-more window-manager surface), #58 (the P4 "One" — the big-screen presentation), #66
-(the perf guardrails §11 bakes in).
-**Companion docs (the "how", beneath this one — implemented, archived):**
-`docs/history/shell_ux_technical_plan_v1.md` (the staged migration that shipped this
-spec), `docs/history/shell_layers_refactor_v1.md` (the Layer decomposition),
-`docs/history/shell_os_architecture_v1.md` (the capability/syscall boundary; its
-per-surface API track remains open). `docs/history/shell_architecture_v1.md` (privileged
-system carts + layered compositor) is current. The kid-facing cart contract
-(`docs/moy_cart_api.md`) stayed frozen; the one addition is the `quit()` verb (§9).
+**What this is:** the shipped 2026-07 shell's UX reference: what the user
+experiences. It contains no module design, migration phases or code; a mechanism
+is named only where the UX guarantee is meaningless without one. The module map
+is `runtime/README.md` and `.claude/rules/shell.md`; the theme format, the bars
+and modes, the home, scrolling and the text files are
+`docs/theme_and_shell_2026-11.md`; `runtime/shell/system_api.py` is the authority
+on the cart API's trust level, and the cart contract is `docs/moy_cart_api.md`
+(this shell's one addition is the `quit()` verb, §9). Autosave is the only save
+model (§7), the Editor is an app and a tap on a played tab plays (§4), and
+tools and apps run with a minimal bar (§9). The staged plans that built it are
+under `docs/history/` (`shell_ux_technical_plan_v1.md`,
+`shell_layers_refactor_v1.md`, `shell_os_architecture_v1.md`,
+`shell_architecture_v1.md`).
 **One-line thesis:** there are exactly two concerns — *authoring* a cart and *playing*
 a cart — joined by exactly one primitive: `run(cart)` plays until exit and returns
 control to whoever called it. Everything else in the shell is an app the OS runs, and
@@ -634,19 +619,9 @@ clean its boundaries are.
 
 ---
 
-## 13. Relationship to the other docs, and tracking
+## 13. The shipped modules
 
-**The stack, top to bottom:** this doc (the "what") → the implemented "how" docs, now
-archived under `docs/history/` — `shell_ux_technical_plan_v1.md` (the staged migration
-that shipped the 2026-07 shell), `shell_layers_refactor_v1.md` (the Layer decomposition
-that made surfaces movable), `shell_os_architecture_v1.md` (the capability boundary;
-its per-surface `make_system_api` track remains open) and `shell_architecture_v1.md`
-(privileged system carts and the layered compositor; superseded, and
-`runtime/shell/system_api.py` is the authority on the cart API's trust level). Beside
-this doc, `docs/theme_and_shell_2026-11.md` is the contract for the theme
-format, the bars and modes, the home, scrolling and the text files.
-
-Concretely, as shipped: the extracted layer modules (`runtime/editors/code_layer.py`,
+The extracted layer modules (`runtime/editors/code_layer.py`,
 `runtime/editors/paint_layer.py`, `runtime/editors/map_editor_ui.py`, `runtime/editors/music_editor_ui.py`,
 `runtime/editors/cards_layer.py`, `runtime/editors/block_editor_ui.py`) ARE the Editor's tabs, owned
 by `runtime/editors/editor_app.py` (§6); `runtime/run/player.py` is the Player (§2);
@@ -655,15 +630,3 @@ by `runtime/editors/editor_app.py` (§6); `runtime/run/player.py` is the Player 
 launcher/settings/bar layers are the launcher app, the Settings app, and the zoned OS
 bar. `Workstation` (`runtime/shell/console.py`) is the kernel — see `runtime/README.md` for the
 module map.
-
-**Issue map:**
-
-| Issue | What this spec makes of it |
-|---|---|
-| #29 (blocks-on-device) | the Blocks tab — a graduating view of the one program (§8) |
-| #46 (unified top bar) | re-framed as the zoned OS shell + app-populated left zone (§5) |
-| #71 (BACKSPACE / pause / exit) | resolved by the taskbar-vs-fullscreen split (§9); the pause-screen machinery and the text-mode backspace carve-out both retire |
-| #55 (system-as-carts) | the Editor and Settings are exactly its privileged system carts (§10, §11) |
-| #22 / #41 (web view) | one more window-manager surface (§3) — same apps, browser presentation |
-| #58 (ESP32-P4 "One") | the big-screen WM presentation (§3) — windows, not a different console |
-| #66 (perf ledger) | holds the regression bar for §12's guardrails |
