@@ -68,6 +68,21 @@ PY = {
     "D01": (H + "s = ui.state(n=0)\nui.app(\"T\", icon=\"calc\")\nui.app(\"T2\", icon=\"calc\")\n", 4),
     "D02": (H + "s = ui.state(n=0)\nui.app(\"T\", icon=\"calc\", size=3)\n", 3),
     "A09": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, takes=\"all\")\n", 5),
+    "G01": (H + "s = ui.state(n=0)\nui.derive(\"x\", cond=\"x\")\n", 3),
+    "H03": (H + NOTHING + "s = ui.state(n=0)\nui.hook(\"tick\", nothing, hint=\"Tick\")\n", 5),
+    "K01": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, keys=[\"role:home\"])\n", 5),
+    "O04": (H + "s = ui.state(a=False)\n" + PAGE + "        ui.label(\"x\", when=\"a\")\n", 5),
+    "P02": (H + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\")\n"
+            "ui.action(\"open\", \"Open\", None, push=build, takes=\"row\")\n", 6),
+    "P03": (H + NOTHING + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\")\n"
+            "ui.action(\"open\", \"Open\", nothing, push=build)\n", 8),
+    "P04": (H + "s = ui.state(n=0)\ndef build():\n    with ui.page(\"P\", arg=\"n\"):\n        ui.label(\"x\")\n", 4),
+    "S05": (H + "s = ui.state(m=ui.model(key=\"id\", id=\"\"))\ndef go():\n"
+            "    s.m = [{\"id\": \"a\"}, {\"id\": \"a\"}]\nui.action(\"go\", \"Go\", go)\n", 4),
+    "S09": (H + "s = ui.state(a=False)\nui.derive(\"big\", cond=\"!a\")\ndef go():\n    s.big = True\n"
+            "ui.action(\"go\", \"Go\", go)\n", 5),
+    "W01": (H + "s = ui.state(t=\"\")\ndef go(row):\n    pass\nui.action(\"go\", \"Go\", go, takes=\"row\")\n"
+            + PAGE + "        ui.field(\"T\", \"t\", on=\"go\")\n", 8),
 }
 
 # codes both layers raise that have no pair here, and why

@@ -123,7 +123,9 @@ _KINDS = {"page": 1, "group": 2, "label": 3, "info": 4, "link": 5, "button": 6, 
 # `tools` that lends its row (`lend=`) stands on any page, drawn at the site it lends to
 _PLACED_KINDS = ("tools", "row", "status", "text_editor", "panes", "pane", "slot", "panel", "lent")
 _PANE_KINDS = ("panes", "pane")
-_HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",)}
+# the props a node's lowering passes over: a list's model and a dialog's buttons are its head, and a
+# page's arg= is the front end's (`uitree.Builder.page_arg`)
+_HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",), "page": ("arg",)}
 _KIND_NAMES = dict((v, k) for k, v in _KINDS.items())
 _KIND_NAMES[len(_KINDS) + 1] = "cycle"          # UIT_KINDS: a seg of the cycle look
 _BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints")       # a two-way control: bound to the state of its key
@@ -621,12 +623,14 @@ class CEngine(Engine):
         while self.root is None:        # again where the shown= handler pushes or pops
             self._build()
             shown = self.root.l.get("shown") if self.shown_due else None
+            arg = self.root.l.get("arg")
             self.shown_due = False
             self.lower(self.root)
             self.root = LOWERED
             self._lowered = self.pages[-1]
             for name in self._docs:
                 self._push_doc(name, self.s._v[name])     # the fields the lowered page reads
+            self.page_arg(arg)          # the row its push handed, before its shown= reads it
             if shown is not None:       # a page pushed or shown again by Back: before the frame draws it
                 self.run_action(shown, (), "the page shown")
 
@@ -1462,6 +1466,7 @@ class CEngine(Engine):
             self.pages.pop()
             self.root = None
             self.shown_due = True
+            self.arg_due = "back"
             back_to = self.openers.pop() if getattr(self, "openers", None) else None
             self.want_focus = back_to
             was, S._NOW.app = S._NOW.app, self

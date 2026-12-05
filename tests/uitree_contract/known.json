@@ -1,19 +1,6 @@
 {
  "about": "Every way a layer differs from contract.json, one line each. tests/test_uitree_contract.py fails on a line missing here and on a line here that no longer holds: delete a line with the fix that closes it.",
- "python": [
-  "code never raised: G01",
-  "code never raised: H03",
-  "code never raised: K01",
-  "code never raised: O04",
-  "code never raised: P02",
-  "code never raised: P03",
-  "code never raised: P04",
-  "code never raised: S05",
-  "code never raised: S09",
-  "code never raised: W01",
-  "prop missing: L1 page.arg",
-  "verb missing: L2 pictures"
- ],
+ "python": [],
  "lua": [
   "code never raised: A07",
   "code never raised: L03",

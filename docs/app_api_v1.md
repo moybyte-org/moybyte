@@ -334,13 +334,16 @@ handler (a service's message, a callback), which it runs before the next
 frame. The hook named `opened` runs as the app opens: where an app fills its
 models and reads its prefs.
 
-A page that shows one row takes it as its argument: a Lua page declares
-`arg=` (a `row_of`) and is pushed with its row (`ui.push("thread", row)`), a
-compiled one by `ut_push_row`. The push writes the row into that state, and
-each page on the stack keeps the row it was pushed with: when the page over
-it pops, the state holds that row again (where it still stands), so a page
-pushed over itself on another row steps back to its own. A Python page is a
-function and carries its argument itself: `ui.push(lambda: thread(key))`.
+A page that shows one row takes it as its argument: it declares `arg=` (a
+`row_of`) and is pushed with its row, Python's `ui.page("Thread", arg="sel")`
+by `ui.push(thread, row)`, Lua's by `ui.push("thread", row)`, a compiled one
+by `ut_push_row`. The push writes the row into that state (Python's once the
+pushed page is built, since only its build names its `arg=`), and each page
+on the stack keeps the row it was pushed with: when the page over it pops,
+the state holds that row again (where it still stands), so a page pushed
+over itself on another row steps back to its own. A push that hands a page
+no row, a row of another model or a key no row has, or a row to a page with
+no `arg=`, is P04 at the push.
 
 A page's `shown=` names an action or hook that takes nothing, which runs
 each time the page becomes the top page: at its push, and at the Back
@@ -379,7 +382,10 @@ name (true where a bool is true, a number non-zero, a text non-empty, a
 model holds rows; an enum is compared, `mode=a`), `!name`,
 `name=value` or `name!=value`, joined by `&&` or by `||` but never both.
 `ui.derive("ok", cond="a && (b || c)")` names a longer one, and
-`ui.derive("line", text="...")` a template. Every node takes `shown=`, which
+`ui.derive("line", text="...")` a template. A Python derive reads the state
+and the derives declared above it, so its one cycle is a derive that reads
+itself; a Lua derive may read one declared below it, and two that read each
+other are a cycle too (G01). Every node takes `shown=`, which
 hides it while its condition is false.
 
 **Strict errors.** Every mistake is an error with a code, the app's file and
