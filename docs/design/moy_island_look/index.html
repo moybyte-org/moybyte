@@ -4618,7 +4618,7 @@
         let c = 42;
         if (v === 0) c = 7;
         else if (v === depth) c = 1;
-        else if (v % 4 === 0 || (x - BP_X0) % 6 === 5 || x === BP_X0) c = 12;
+        else if (v % 7 === 0 || (x - BP_X0) % 12 === 11 || x === BP_X0) c = 12;
         if (st.riser) c = v === 0 ? 48 : (st.riser === 3 ? 43 : 60);        // the fold: its lit crease, then shade
         // where a nosing crosses this column the nearer rows lie a tread lower: the paper between hangs in shade
         if (last !== null && y > last + 1) fbRectFill(fb, vpW, vpH, X, last + 1, 1, y - last - 1, 60);
@@ -4638,73 +4638,186 @@
     }
   }
 
-  // The plan, clipped to the laid paper (x < x1): the Game Machine in white line with its crown arch holding
-  // the five gems R-B-Y-G-K as 7x7 white-rimmed diamonds (the plan needs all five), its screen, deck and A button; then
-  // gears and wiring that end in a socket at x 212.
+  // The sheet's drawing, fixed to the paper, revealed only where it lies (x < x1) and falling with it over the
+  // steps (bpFall). White (7) for the plan's outlines, pale cyan (27, 21) for the secondary lines and the
+  // doodles, the gem colours only for the gems. Wordless: ticks, dashes, squiggles and symbols.
+  //   The plan proper (x 111..227, what the x2 cut-ins frame): a corner stamp over three lines of squiggle; the
+  //   Game Machine's front elevation between its height and width dimension lines (arch, the crown's five gem
+  //   dots, screen, stick, red A button, deck, base); a magnifying glass onto the crown's detail, the band's two
+  //   arcs carrying the five gems R-B-Y-G-K as 7 px white-rimmed diamonds, each with a dotted leader up to a
+  //   tick; a side section (cut line, cabinet profile, the tube inside, hatched base); a gear train with a
+  //   turning arrow.
+  //   Then five zone sketches in corner ticks, each with its gem (road loop, waves, peak, theatre, maze), on a
+  //   dashed route.
+  //   Then Cog's doodles, one a tread down the steps: the smiley, a framed portrait of the wrench, a gear with
+  //   a face, noughts and crosses, an exploded bolt, a mug's ring over a bitten sandwich, a crossed-out bad
+  //   idea, a dragged pen's wobbly line off the end and a last tiny heart; tiny footprints walk along the near
+  //   edge under them.
   function drawBlueprintPlan(fb, vpW, vpH, x1, ox, oy) {
     const px = (x, y, c) => {
-      if (x >= x1 || stepAt(x, y).riser) return;
+      if (x >= x1 || x <= BP_X0 || y <= BP_FAR || y >= BP_NEAR) return;
       fbRectFill(fb, vpW, vpH, x - ox, y + bpFall(x, y) - oy, 1, 1, c);
     };
     const hline = (xa, xb, y, c) => { for (let x = xa; x <= xb; x++) px(x, y, c); };
     const vline = (x, ya, yb, c) => { for (let y = ya; y <= yb; y++) px(x, y, c); };
-    const L = 111, R = 147, C = 129;
-    // Cabinet, screen, deck line, stick and A button
-    hline(L + 2, R - 2, 199, 7); hline(L + 2, R - 2, 210, 7); vline(L + 2, 199, 210, 7); vline(R - 2, 199, 210, 7);
-    hline(L + 6, R - 6, 201, 27); hline(L + 6, R - 6, 205, 27); vline(L + 6, 201, 205, 27); vline(R - 6, 201, 205, 27);
-    hline(L + 3, R - 3, 207, 7);
-    px(L + 8, 208, 7); px(R - 9, 208, 8); px(R - 8, 208, 8);
-    // Crown arch over it: a white curve from the cabinet's top corners up over the five gems
-    for (let x = L; x <= R; x++) {
-      const nx = (x - C) / 18;
-      px(x, Math.round(199 - Math.sqrt(Math.max(0, 1 - nx * nx)) * 7), 7);
-    }
-    const gy = [197, 195, 194, 195, 197];
-    for (let g = 0; g < 5; g++) {
-      const gs = CANON_GEMS[g], cx = L + 4 + g * 7, cy = gy[g];
-      for (let dy = -3; dy <= 3; dy++) {
-        for (let dx = -3; dx <= 3; dx++) {
+    const dash = (xa, xb, y, c, on = 2, off = 2) => { for (let x = xa; x <= xb; x++) if ((x - xa) % (on + off) < on) px(x, y, c); };
+    const line = (xa, ya, xb, yb, c) => {
+      const n = Math.max(Math.abs(xb - xa), Math.abs(yb - ya), 1);
+      for (let i = 0; i <= n; i++) px(Math.round(xa + (xb - xa) * i / n), Math.round(ya + (yb - ya) * i / n), c);
+    };
+    const box = (xa, ya, xb, yb, c) => { hline(xa, xb, ya, c); hline(xa, xb, yb, c); vline(xa, ya, yb, c); vline(xb, ya, yb, c); };
+    const arc = (cx, cy, rx, ry, xa, xb, c) => {
+      for (let x = xa; x <= xb; x++) {
+        const u = (x - cx) / rx;
+        if (Math.abs(u) <= 1) px(x, Math.round(cy - Math.sqrt(1 - u * u) * ry), c);
+      }
+    };
+    const ring = (cx, cy, rx, ry, c, skip = null) => {
+      const n = Math.max(12, Math.round((rx + ry) * 5));
+      for (let a = 0; a < n; a++) {
+        if (skip && a >= skip[0] * n && a < skip[1] * n) continue;
+        const an = a / n * Math.PI * 2;
+        px(Math.round(cx + Math.cos(an) * rx), Math.round(cy + Math.sin(an) * ry), c);
+      }
+    };
+    const gear = (cx, cy, r, c) => {
+      ring(cx, cy, r, r, c);
+      for (let a = 0; a < 8; a++) {
+        const an = a / 8 * Math.PI * 2;
+        px(Math.round(cx + Math.cos(an) * (r + 1.2)), Math.round(cy + Math.sin(an) * (r + 1.2)), c);
+      }
+      px(cx, cy, c);
+    };
+    // A gem as a white-rimmed diamond of Manhattan radius r in its colour, its lit corner lighter and its far
+    // facets darker (navy for the blue gem, whose own blue is the paper's)
+    const gem = (cx, cy, g, r) => {
+      const gs = CANON_GEMS[g];
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
           const md = Math.abs(dx) + Math.abs(dy);
-          if (md > 3) continue;
-          px(cx + dx, cy + dy, md === 3 ? 7 : ((dx === -1 && dy === -1) ? gs.hi : gs.fill));
+          if (md > r) continue;
+          let c = gs.fill;
+          if (md === r && r > 1) c = 7;
+          else if ((dx === -1 && dy === -1) || (r === 1 && dy === -1)) c = gs.hi;
+          else if (r > 1 && md === r - 1 && dx >= 0 && dy >= 0) c = g === 1 ? 1 : gs.rim;
+          px(cx + dx, cy + dy, c);
         }
       }
-    }
-    // Gears and wiring toward the end of the sheet
-    for (const [gx, gy2] of [[160, 200], [180, 204]]) {
-      for (let a = 0; a < 16; a++) {
-        const an = a / 16 * Math.PI * 2, rr = a & 1 ? 3 : 4;
-        px(Math.round(gx + Math.cos(an) * rr), Math.round(gy2 + Math.sin(an) * rr * 0.8), 7);
+    };
+    const corners = (xa, ya, xb, yb, c) => {
+      for (const [x, y, sx, sy] of [[xa, ya, 1, 1], [xb, ya, -1, 1], [xa, yb, 1, -1], [xb, yb, -1, -1]]) {
+        px(x, y, c); px(x + sx, y, c); px(x, y + sy, c);
       }
-      px(gx, gy2, 7);
+    };
+
+    // --- The plan proper -------------------------------------------------------------------------------------
+    // Corner stamp (a framed compass star) over three lines of squiggle
+    box(111, 192, 119, 199, 27);
+    vline(115, 194, 197, 7); hline(113, 117, 196, 7); px(114, 195, 27); px(116, 195, 27); px(114, 197, 27); px(116, 197, 27);
+    dash(111, 119, 202, 21, 3, 1); dash(111, 117, 205, 21, 2, 1); dash(111, 118, 208, 21, 4, 1);
+    // Front elevation between its dimension lines: arch, crown dots, screen, stick, A button, deck, base
+    vline(121, 192, 209, 27); hline(120, 122, 192, 27); hline(120, 122, 209, 27); px(120, 200, 27); px(122, 201, 27);
+    arc(135, 197, 12, 5, 123, 147, 7);
+    vline(123, 197, 209, 7); vline(147, 197, 209, 7); hline(123, 147, 209, 7);
+    hline(125, 145, 197, 27);
+    for (let g = 0; g < 5; g++) px(127 + g * 4, [195, 194, 194, 194, 195][g], g === 4 ? 7 : CANON_GEMS[g].fill === 12 ? 27 : CANON_GEMS[g].fill);
+    box(127, 199, 143, 203, 27); px(129, 200, 7); px(130, 201, 7);
+    vline(129, 204, 205, 7); px(128, 204, 7); px(130, 204, 7);
+    px(140, 205, 8); px(141, 205, 8); px(142, 205, 8);
+    hline(122, 148, 206, 7);
+    dash(125, 145, 208, 27, 1, 2);
+    hline(124, 146, 211, 27); px(123, 210, 27); px(123, 211, 27); px(147, 210, 27); px(147, 211, 27);
+    // A magnifying glass onto the crown: its detail, the band's two arcs carrying the five gems in crown order,
+    // each with a dotted leader up to a tick
+    ring(152, 193, 2, 2, 27); px(154, 195, 27); px(155, 196, 27);
+    arc(174, 214, 24, 18, 150, 198, 7);
+    arc(174, 216, 19, 9, 155, 193, 27);
+    const gx = [158, 166, 174, 182, 190], gy = [205, 202, 201, 202, 205];
+    for (let g = 0; g < 5; g++) {
+      for (let y = 193; y < gy[g] - 4; y += 2) px(gx[g], y, 27);
+      hline(gx[g] + (g < 2 ? -3 : (g === 2 ? -1 : 0)), gx[g] + (g < 2 ? 0 : (g === 2 ? 1 : 3)), 192, 27);
+      gem(gx[g], gy[g], g, 3);
     }
-    hline(R + 1, 155, 200, 27); hline(165, 175, 202, 27); vline(165, 200, 202, 27); hline(185, 198, 204, 27); vline(198, 195, 204, 27);
-    // A third, smaller gear at the end of the wire, and a lead running on to a socket at the sheet's end
-    for (let a = 0; a < 12; a++) {
-      const an = a / 12 * Math.PI * 2, rr = a & 1 ? 2 : 3;
-      px(Math.round(203 + Math.cos(an) * rr), Math.round(195 + Math.sin(an) * rr * 0.8), 7);
+    // Side section: the cut line, the cabinet's profile with its deck, the tube inside, the base hatched
+    for (let y = 192; y <= 210; y++) if (y % 4 !== 2) px(200, y, 27);
+    hline(204, 212, 193, 7); vline(212, 193, 209, 7); vline(204, 193, 201, 7); hline(202, 204, 202, 7);
+    vline(202, 202, 204, 7); hline(202, 204, 204, 7); vline(204, 204, 209, 7); hline(204, 212, 209, 7);
+    vline(206, 195, 200, 27); line(206, 195, 210, 197, 27); line(206, 200, 210, 198, 27); px(211, 197, 27); px(211, 198, 27);
+    for (let y = 205; y <= 208; y++) for (let x = 205; x <= 211; x++) if ((x + y) % 3 === 0) px(x, y, 27);
+    // Gear train with a turning arrow
+    gear(218, 198, 3, 7); gear(224, 204, 2, 7);
+    px(215, 193, 27); px(216, 192, 27); px(217, 192, 27); px(218, 192, 27); px(219, 193, 27); px(220, 194, 27); px(220, 192, 27); px(221, 193, 27);
+    dash(215, 226, 210, 21, 2, 1);
+
+    // --- Five zone sketches in corner ticks, each with its gem, on a dashed route ------------------------------
+    for (let k = 0; k < 5; k++) corners(229 + k * 11, 192, 238 + k * 11, 207, 27);
+    dash(229, 282, 210, 21, 1, 2);
+    // The road curled into a loop (red)
+    line(230, 205, 232, 203, 7); ring(234, 200, 3, 3, 7); line(236, 198, 237, 195, 7); gem(236, 205, 0, 1);
+    // Waves (blue, on a white dot so it reads on the paper)
+    for (let x = 241; x <= 248; x++) { px(x, 198 + Math.round(Math.sin(x * 1.1)), 7); px(x, 202 + Math.round(Math.sin(x * 1.1 + 2)), 7); }
+    px(246, 195, 7); px(247, 194, 7); px(248, 195, 7);
+    gem(244, 205, 1, 1); px(244, 205, 7);
+    // The peak (yellow)
+    line(252, 205, 256, 194, 7); line(256, 194, 260, 205, 7); hline(252, 260, 205, 7);
+    px(254, 199, 27); px(255, 200, 27); px(256, 199, 27); px(257, 200, 27); px(258, 199, 27);
+    gem(259, 195, 2, 1);
+    // The theatre (green)
+    box(264, 199, 270, 205, 7); line(263, 199, 267, 195, 7); line(267, 195, 271, 199, 7);
+    vline(267, 202, 205, 27); px(265, 201, 27); px(269, 201, 27);
+    gem(270, 194, 3, 1);
+    // The maze (the obsidian gem, white-rimmed)
+    hline(274, 282, 195, 7); vline(274, 195, 205, 7); hline(274, 280, 205, 7); vline(282, 195, 203, 7);
+    hline(276, 280, 197, 27); vline(280, 197, 203, 27); hline(276, 278, 203, 27); vline(276, 199, 201, 27);
+    px(278, 200, 55); px(278, 199, 7); px(277, 200, 7); px(279, 200, 7); px(278, 201, 7);
+
+    // --- Cog's doodles, one a tread down the steps --------------------------------------------------------------
+    // The smiley
+    ring(289, 199, 3, 3, 7); px(288, 198, 7); px(290, 198, 7); px(287, 200, 7); px(288, 201, 7); px(289, 201, 7); px(290, 201, 7); px(291, 200, 7);
+    // A portrait of the wrench, framed and hung from a nail
+    box(298, 194, 306, 206, 27); px(302, 193, 27); px(302, 192, 7);
+    vline(300, 195, 197, 7); vline(304, 195, 197, 7); hline(301, 303, 198, 7); vline(302, 199, 203, 7);
+    px(301, 204, 7); px(303, 204, 7); px(302, 205, 7);
+    px(305, 195, 21); px(299, 202, 21);
+    // A gear with a face
+    gear(316, 199, 4, 7); px(314, 198, 7); px(318, 198, 7); px(314, 200, 27); hline(315, 317, 201, 27); px(318, 200, 27);
+    // Noughts and crosses
+    vline(330, 194, 204, 21); vline(334, 194, 204, 21); hline(327, 337, 197, 21); hline(327, 337, 201, 21);
+    for (const [cx, cy] of [[328, 195], [332, 199], [336, 203]]) { px(cx - 1, cy - 1, 7); px(cx + 1, cy - 1, 7); px(cx, cy, 7); px(cx - 1, cy + 1, 7); px(cx + 1, cy + 1, 7); }
+    for (const [cx, cy] of [[336, 195], [328, 203]]) { hline(cx - 1, cx + 1, cy - 1, 27); hline(cx - 1, cx + 1, cy + 1, 27); px(cx - 1, cy, 27); px(cx + 1, cy, 27); }
+    // An exploded bolt on its dashed axis: head, washer, threaded shaft, nut
+    for (let y = 192; y <= 206; y += 2) px(344, y, 21);
+    box(342, 193, 346, 195, 7); hline(342, 346, 197, 27);
+    vline(344, 199, 203, 7); px(343, 200, 27); px(345, 201, 27); px(343, 202, 27);
+    box(342, 205, 346, 207, 7);
+    // A mug's ring, twice, over a sandwich with a bite out of it
+    ring(357, 196, 4, 3, 60, [0.05, 0.2]); ring(358, 197, 4, 3, 43, [0.55, 0.95]);
+    hline(354, 359, 202, 7); px(353, 203, 7); vline(353, 204, 205, 7); hline(354, 362, 206, 7); px(363, 205, 7);
+    dash(355, 361, 204, 27, 1, 1); px(360, 203, 7); px(361, 203, 7); px(362, 204, 7);
+    px(363, 202, 21); px(365, 203, 21);
+    // A crossed-out bad idea: a little bulb under a big cross
+    ring(373, 197, 2, 2, 27); hline(372, 374, 200, 27); hline(372, 374, 202, 27);
+    line(369, 193, 377, 204, 7); line(377, 193, 369, 204, 7);
+    // The dragged pen's wobbly line off the end of the sheet, and a last tiny heart
+    for (let x = 376; x < WORLD_W; x++) px(x, 206 - Math.round(Math.sin(x * 0.9) * 1.2), 21);
+    px(381, 194, 27); px(383, 194, 27); px(381, 195, 27); px(382, 195, 27); px(383, 195, 27); px(382, 196, 27);
+    // Tiny footprints walking along the near edge under the doodles
+    for (let k = 0; k < 13; k++) {
+      const fx = 293 + k * 5, fy = k & 1 ? 208 : 210;
+      px(fx, fy, 21); px(fx + 1, fy, 21); px(fx + 2, fy - 1, 21);
     }
-    px(203, 195, 7);
-    hline(199, 200, 195, 27); vline(207, 195, 207, 27); hline(207, 209, 207, 27);
-    hline(209, 212, 205, 7); hline(209, 212, 209, 7); vline(209, 205, 209, 7); vline(212, 205, 209, 7); px(210, 207, 8); px(211, 207, 8);
-    // Past the plan the paper is blank but for one small doodle: a smiling face, before the steps
-    for (let a = 0; a < 16; a++) {
-      const an = a / 16 * Math.PI * 2;
-      px(Math.round(256 + Math.cos(an) * 4), Math.round(200 + Math.sin(an) * 3), 7);
-    }
-    px(254, 199, 7); px(258, 199, 7); px(254, 201, 7); hline(255, 257, 202, 7); px(258, 201, 7);
   }
 
   // Shot 13 at 12 fps: frame -> what happens. Moy alone 0..7; Cog marches in pushing the roll 8..12, rears
   // back 13, winds up 14 and bumps the roll at 15 (1.25 s). The roll travels right at one steady pace
-  // (BP_V px a frame) and never gets smaller on the terrace: it lays the plan by 26, rolls on over blank paper
+  // (BP_V px a frame) and never gets smaller on the terrace: it lays the plan by 27, rolls on over the zone sketches and the doodles
   // past Moy, who turns to follow it (23), goes down the steps and leaves the frame at the bottom right
   // by 41 (40 on the T-Deck) while Cog's beam turns into a stare (30). Both stare off right after it 42..47. The wide 48..62: the roll, small, comes out of the
   // gatehouse arch with the strip trailing back to the terrace, trundles along the valley path, runs out,
   // its last curl flips over (58) and lands with a bounce (59). Back on the terrace 63..72: Moy turns back,
   // Cog leans toward the plan at its feet (65) and beams (69); x1 again, Cog looks up at the crown (73) and
   // freezes (75) to the cut (6.75 s).
-  const S13_LEN = 6.75, S13_BUMP = 15, BP_V = 10, BP_X1 = 216, BP_R0 = 7;
+  const S13_LEN = 6.75, S13_BUMP = 15, BP_V = 10, BP_X1 = 227, BP_R0 = 7;
   const S13_WIDE = 48, S13_RUNOUT = 55, S13_BACK = 63, S13_LOOKUP = 73, S13_FREEZE = 75;
   function s13RollX(f) {
     return BP_X0 + (f - S13_BUMP) * BP_V;
