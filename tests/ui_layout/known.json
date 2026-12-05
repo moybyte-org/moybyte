@@ -2,7 +2,7 @@
  "about": "The layout check's findings of 2026-12-05 (tools/ui_layout.py, tests/test_ui_layout.py): each key a finding of one run (board glass and font scale / goldens plan), grouped by why it stands. A key no run finds any more fails its run until it leaves the list; a finding not listed fails too.",
  "groups": [
   {
-   "why": "The desk's rows and buttons (26-30 px) on the Waveshare P4's 7-inch glass: 3.9-4.4 mm against chrome.MIN_TAP_MM's 4.5 mm (31 px there). The desk metric class sizes its rows for the desk glasses (layout_base.CLASSES) and the tap floor (#203) grows the chrome only, not a page's rows.",
+   "why": "The desk's rows and buttons (26-30 px) on the Waveshare P4's 7-inch glass: 3.9-4.4 mm against chrome.MIN_TAP_MM's 4.5 mm (31 px there). The desk metric class sizes its rows for the desk glasses (layout_base.CLASSES) and the tap floor (#203) grows the chrome only, not a page's rows. Kept as they are (owner, 2026-12-05): the desk is used with a keyboard and mouse, the handheld's Editor is for small edits, and a game is made with an input attached; a page's rows stay dense, and the tap floor stays the chrome's.",
    "keys": [
     "small cart:moybyte.notes build link +new/open @p4_1024x600_fs1/console",
     "small cart:moybyte.notes build link +new/open @p4_1024x600_fs1/default",
@@ -386,7 +386,7 @@
    ]
   },
   {
-   "why": "The handheld's 18-28 px rows and tool buttons on the Guition S3's 3.5-inch glass: 2.7-4.2 mm against chrome.MIN_TAP_MM's 4.5 mm (30 px there). Its tap floor (chrome size 2, #203) grows the chrome, not a page's rows.",
+   "why": "The handheld's 18-28 px rows and tool buttons on the Guition S3's 3.5-inch glass: 2.7-4.2 mm against chrome.MIN_TAP_MM's 4.5 mm (30 px there). Its tap floor (chrome size 2, #203) grows the chrome, not a page's rows. Kept as they are (owner, 2026-12-05): the desk is used with a keyboard and mouse, the handheld's Editor is for small edits, and a game is made with an input attached; a page's rows stay dense, and the tap floor stays the chrome's.",
    "keys": [
     "small cart:moybyte.notes build button copy @guition_s3_480x320_fs1/default",
     "small cart:moybyte.notes build button cut @guition_s3_480x320_fs1/default",
