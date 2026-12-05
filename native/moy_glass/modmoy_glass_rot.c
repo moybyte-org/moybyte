@@ -437,6 +437,15 @@ static mp_obj_t rot_note_damage(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(rot_note_damage_obj, 5, 5, rot_note_damage);
 
+// disarm_scale_fold(): the console paints over the game it composited
+// (console.py's overlay span): the marked game lands in the paint buffer
+// now, under what follows (moy_rot_paint_game).
+static mp_obj_t rot_disarm(mp_obj_t self_in) {
+    moy_rot_paint_game(&((glass_rot_obj_t *)MP_OBJ_TO_PTR(self_in))->r);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(rot_disarm_obj, rot_disarm);
+
 // set_strips([(x, y, w, h), ...]): the bar strips, set on relayout.
 static mp_obj_t rot_set_strips(mp_obj_t self_in, mp_obj_t rects_in) {
     glass_rot_obj_t *c = MP_OBJ_TO_PTR(self_in);
@@ -737,6 +746,7 @@ static const mp_rom_map_elem_t rot_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_angle), MP_ROM_PTR(&rot_set_angle_obj) },
     { MP_ROM_QSTR(MP_QSTR_mark_game), MP_ROM_PTR(&rot_mark_game_obj) },
     { MP_ROM_QSTR(MP_QSTR_note_damage), MP_ROM_PTR(&rot_note_damage_obj) },
+    { MP_ROM_QSTR(MP_QSTR_disarm_scale_fold), MP_ROM_PTR(&rot_disarm_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy_last), MP_ROM_PTR(&rot_copy_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_shift_last), MP_ROM_PTR(&rot_shift_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_shift_fence), MP_ROM_PTR(&rot_shift_fence_obj) },

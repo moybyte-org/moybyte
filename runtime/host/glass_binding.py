@@ -787,6 +787,7 @@ def _rot_lib():
                                               ctypes.c_bool]),
                            ("moy_rot_set_angle", [R, ctypes.c_int]),
                            ("moy_rot_note_damage", [R] + [ctypes.c_int] * 4),
+                           ("moy_rot_paint_game", [R]),
                            ("moy_rot_note_beside", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_strip_moved", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_set_strips", [R, ctypes.POINTER(_Rect), ctypes.c_int]),
@@ -1026,6 +1027,11 @@ class RotatedCompositor:
         s = self._r.stamp
         s.dw, s.dh, s.x, s.y, s.sw, s.sh = dw, dh, x, y, sw, sh
         self._r.has_stamp = True
+
+    def disarm_scale_fold(self):
+        """The console paints over the game it composited: the marked game
+        lands in the paint buffer now (moy_rot_paint_game)."""
+        _rot_lib().moy_rot_paint_game(ctypes.byref(self._r))
 
     def note_damage(self, x, y, w, h):
         _rot_lib().moy_rot_note_damage(ctypes.byref(self._r), int(x), int(y), int(w),

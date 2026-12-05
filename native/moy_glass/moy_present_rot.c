@@ -192,6 +192,13 @@ static bool clip_rect(const moy_rot_t *r, int x, int y, int w, int h, moy_rect_t
     return true;
 }
 
+void moy_rot_paint_game(moy_rot_t *r) {
+    if (r->has_game && !r->game_painted) {
+        r->ops->paint(r->ops->ctx);
+        r->game_painted = true;
+    }
+}
+
 void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h) {
     moy_rect_t d;
     if (!clip_rect(r, x, y, w, h, &d)) {
@@ -455,6 +462,8 @@ void moy_rot_flush(moy_rot_t *r) {
     }
     bool game = r->has_game;
     r->has_game = false;
+    bool painted = r->game_painted;    // moy_rot_paint_game: under what followed
+    r->game_painted = false;
     moy_rect_t damage[MOY_ROT_DAMAGE];
     int ndamage = r->ndamage;
     memcpy(damage, r->damage, sizeof(damage));
@@ -489,7 +498,6 @@ void moy_rot_flush(moy_rot_t *r) {
     int nrects = -1;            // -1: no description, a full rotate
     bool direct_game = false;
     int tail = 1;
-    bool painted = false;
     moy_rect_t grect = { 0, 0, 0, 0 };
     const moy_rot_game_t *g = &r->game;
     if (game) {
@@ -501,14 +509,14 @@ void moy_rot_flush(moy_rot_t *r) {
         for (int i = 0; i < nbeside; i++) {
             clear = clear && !meets(&r->beside[i], &grect);
         }
-        if (ndamage == 0 && !stamp && clear && o->quiet(o->ctx)) {
+        if (!painted && ndamage == 0 && !stamp && clear && o->quiet(o->ctx)) {
             rects[0] = grect;
             nrects = 1;
             for (int i = 0; i < nbeside; i++) {
                 rects[nrects++] = r->beside[i];
             }
             direct_game = g->direct;
-        } else {
+        } else if (!painted) {
             o->paint(o->ctx);           // the paint buffer needs it too
             painted = true;
         }

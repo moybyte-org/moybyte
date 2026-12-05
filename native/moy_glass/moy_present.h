@@ -265,6 +265,7 @@ typedef struct {
     int32_t seq[3], rseq[3], shows;
     int front, back, pi, pending, keep;
     bool async, bounce, copy_scale, has_game, has_stamp;
+    bool game_painted;          // the marked game is in the paint buffer already
     int32_t bounce_min_px;      // a block this big goes through the bounce
     bool stale_full[3];
     uint8_t nstale[3];
@@ -291,6 +292,12 @@ void moy_rot_init(moy_rot_t *r, const moy_rot_ops_t *ops, int pw, int ph, int an
                   bool async, bool bounce);
 void moy_rot_set_angle(moy_rot_t *r, int angle);
 void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h);
+// The game this frame marked, composited into the paint buffer NOW rather
+// than at the flush: the console paints over it (the pause card, a toast
+// over a fullscreen game; the S3 fold's `disarm_scale_fold`), and the
+// flush then rotates the paint buffer that holds both, never the game
+// alone and never the game composited over them. No-op with none marked.
+void moy_rot_paint_game(moy_rot_t *r);
 // A rect the frame wrote beside the game, inside the paint buffer (the
 // touch pad the kernel's front draws, native/moy_input/moy_tpad.h): clear
 // of the game they ride a quiet game frame, rotated from the paint buffer;

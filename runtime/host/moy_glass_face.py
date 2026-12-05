@@ -148,6 +148,7 @@ class moy_rot_t(_c.Structure):
         ("copy_scale", _c.c_bool),
         ("has_game", _c.c_bool),
         ("has_stamp", _c.c_bool),
+        ("game_painted", _c.c_bool),
         ("bounce_min_px", _c.c_int32),
         ("stale_full", _c.c_bool * 3),
         ("nstale", _c.c_uint8 * 3),
