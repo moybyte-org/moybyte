@@ -802,6 +802,7 @@ class Workstation:
         # LEASE (console_spine's wifi_hold/wifi_release): the tags holding it,
         # and the last one out powers it down.
         self.wifi = None            # injected wifi backend (host FakeWifi / device WLAN)
+        self.cc_at = "control"      # the status icon the control center opened from (`toggle_popover`)
         self.leases = Wifi()        # the radio's lease row (moy_lease.h, THE RADIO)
         if self.kernel_tables is None:
             wifi_reset()            # a console with no kernel starts with no holders
@@ -2302,16 +2303,13 @@ class Workstation:
         side bar. Across a horizontal bar the panel right-aligns to the cell
         so it hangs toward the glass's middle; every anchor is clamped to the
         canvas, a `ph`-tall panel kept on it (the control center's and the
-        Wi-Fi panel's at the status icon the bar lays out); a component's card keeps the
+        Wi-Fi panel's at their status icon, `cc_at`); a component's card keeps the
         popover's gap off its bar and the glass's edges, and on a handheld
         hangs at the bar's end. The popover draws on the SYSTEM canvas, so it
         anchors to the responsive Layout's packing."""
         m = self.sysmenu
         bars = self.layout.bars
-        got = _shell_layout.cell_of(bars, widget)
-        if got is None and widget in _shell_layout.CLUSTER:
-            for name in _shell_layout.CLUSTER:     # the status icon the bar lays out
-                got = got or _shell_layout.cell_of(bars, name)
+        got = _shell_layout.cell_of(bars, self.cc_at if widget in ("control", "wifi") else widget)
         i, (bx, by, bw, bh) = got if got is not None else (0, self.layout.zone_left)
         edge, (rx, ry, rw, rh) = bars[i][0], bars[i][1]
         cw, ch = self.sys_canvas.w, self.sys_canvas.h
@@ -2336,10 +2334,13 @@ class Workstation:
             if ph:
                 m.anchor_y = max(e, min(m.anchor_y, ch - ph - e))
 
-    def toggle_popover(self, widget):
+    def toggle_popover(self, widget, at=None):
         """A bar widget's popover: open its component anchored
         at the widget's cell -- one at a time, so another one closes -- or, on
-        the anchor tapped again, close it."""
+        the anchor tapped again, close it. The control center and the Wi-Fi
+        panel hang from a status icon (`cc_at`): `at`, the one tapped, else
+        the one they hung from while the bar still lays it out, else the
+        first it lays out; the bar marks it open while they show."""
         m = self.sysmenu
         if m.open and m.widget == widget:
             m.close()
@@ -2348,6 +2349,8 @@ class Workstation:
         comp = _component_for(self, widget)
         if comp is None:
             return
+        if widget in ("control", "wifi"):
+            self.cc_at = self._status_icon(at)
         m.fs = self.look.effective_font_scale()
         m.cs = self.layout.cs
         opened = getattr(comp, "opened", None)
@@ -2400,14 +2403,25 @@ class Workstation:
         on it, was the keyboard's."""
         self._press_taken = True
 
-    def widget_tap(self, widget):
+    def widget_tap(self, widget, at=None):
         """A bar widget's tap (docs/theme_and_shell_2026-11.md §8.6): the system
         menu is the popup it is; another widget opens its component in a
-        popover hung from it, in both modes (docs/history/look_2026-10.md step 33)."""
+        popover hung from it, in both modes (docs/history/look_2026-10.md step 33);
+        `at` the status icon tapped for the control center."""
         if widget == "menu":
             self.toggle_sysmenu()
         else:
-            self.toggle_popover(widget)
+            self.toggle_popover(widget, at)
+
+    def _status_icon(self, at):
+        """The status icon a control center or Wi-Fi panel hangs from
+        (`toggle_popover`): `at`, else `cc_at`, where the bar lays it out,
+        else the first of the cluster's it lays out."""
+        bars = self.layout.bars
+        for name in (at, self.cc_at) + _shell_layout.CLUSTER:
+            if name is not None and _shell_layout.cell_of(bars, name) is not None:
+                return name
+        return "control"
 
     def open_wifi_panel(self):
         """An app's way to the Settings WIFI panel, the one wifi

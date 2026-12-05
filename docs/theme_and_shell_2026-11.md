@@ -322,8 +322,10 @@ renders the owner chose from):
    Wi-Fi where there is a radio: the browser page has neither), then each
    app's rows in a group under its app's name, the page scrolling. On a
    handheld its first view ends 6 px under the first app's group, over a 50%
-   scrim; on the desk it hangs from the status icons as an item's menu does,
-   with no wash. **The status corner on every tier (owner, 2026-12-05):**
+   scrim; on the desk it hangs from the status icon tapped as an item's menu
+   does, with no wash, and that icon wears the selected fill while it, or
+   the Wi-Fi panel its row opens, is open (`BarLayer._opened`; a handheld's
+   cluster wears it whole). **The status corner on every tier (owner, 2026-12-05):**
    the clock opens the calendar; Wi-Fi and the battery are STATUS, and a tap
    on either opens the control center, the one place for the console's
    settings (no battery menu, no Wi-Fi popover of the bar's own: the

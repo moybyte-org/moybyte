@@ -337,6 +337,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # as the popover found it.
         self._mark_owed = 0
         self._mark_kept = False
+        # The bar's status icons, one marked open while the control center or
+        # the Wi-Fi panel hangs from it (`BarLayer.tile_on` 8 and up): owed to
+        # every buffer as they now draw when the mark comes, goes or moves
+        # (`_pop_icons`), and the tile the buffers took last.
+        self._icon_owed = 0
+        self._icon_tile = 0
         # The pause menu's card over its riding scrim: the frames still owed
         # its paint, and the rect its paints have covered since it opened.
         self._pause_owed = 0

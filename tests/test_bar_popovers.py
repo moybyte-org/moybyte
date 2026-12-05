@@ -318,3 +318,49 @@ def test_the_control_center_opens_from_the_bar_and_closes_on_b(tmp_path, where):
         assert ws.sysmenu.open and ws.sysmenu.widget == "control"
     _press(drv, "b")
     assert not ws.sysmenu.open
+
+
+def _bar_px(ws, where, name, pad=12):
+    """The system canvas's pixels over status icon `name`'s cell, `pad`
+    either side (room for its ON mark), as bytes."""
+    _bar, (x, y, w, h) = ws.bar_layer.cell(where, name)
+    cv = ws.sys_canvas
+    buf = bytes(cv._buf)
+    x0, x1 = max(0, x - pad), min(cv.w, x + w + pad)
+    return b"".join(buf[(r * cv.w + x0) * 2:(r * cv.w + x1) * 2] for r in range(y, y + h))
+
+
+@pytest.mark.parametrize("opener", ["wifi", "battery", "battery_low", "control"])
+def test_the_desk_marks_the_status_icon_the_control_center_opened_from(tmp_path, opener):
+    """On the desk the status icon tapped wears the bar's ON mark while the
+    control center it opened shows, and while the Wi-Fi panel its row opens
+    shows in its place; the other icon does not, and the mark goes with the
+    popover. The battery's hand-drawn low glyph wears it too."""
+    from ws_helpers import Gauge, full_cluster
+    ws, drv = _desk(tmp_path)
+    name = "battery" if opener == "battery_low" else opener
+    if opener != "control":
+        full_cluster(ws)
+        if opener == "battery_low":
+            ws.battery = Gauge(lvl=5)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    other = {"wifi": "battery", "battery": "wifi"}.get(name)
+    shut = _bar_px(ws, "desk", name)
+    shut_other = other and _bar_px(ws, "desk", other, -4)    # its glyph, not its neighbour's mark
+    ws.bar_layer.handle_bar_tap("desk", *_cell(ws, "desk", name))
+    drv.frame(1 / 30)
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control"
+    assert ws.cc_at == name and ws.bar_layer._opened() == name
+    assert _bar_px(ws, "desk", name) != shut, "the opener wears the ON mark"
+    if other:
+        assert _bar_px(ws, "desk", other, -4) == shut_other, "the other icon does not"
+    marked = _bar_px(ws, "desk", name)
+    if ws.wifi is not None:
+        ws.toggle_popover("wifi")              # what the control center's Wi-Fi row runs
+        drv.frame(1 / 30)
+        assert ws.sysmenu.open and ws.sysmenu.widget == "wifi"
+        assert ws.cc_at == name and _bar_px(ws, "desk", name) == marked
+    _press(drv, "b")
+    assert not ws.sysmenu.open
+    assert _bar_px(ws, "desk", name) == shut, "the mark goes with the popover"

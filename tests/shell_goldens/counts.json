@@ -335,7 +335,7 @@
     "popover_clock": [4, 43],
     "popover_clock_six": [26, 65],
     "popover_control": [53, 35],
-    "popover_wifi": [28, 39],
+    "popover_wifi": [7, 24],
     "popover_wifi_many": [28, 51],
     "status_desk_panel": [11, 10],
     "status_desk_panel_full": [15, 14]
@@ -570,7 +570,7 @@
     "popover_clock": [27, 66],
     "popover_control": [53, 35],
     "popover_menu": [3, 13],
-    "popover_wifi": [28, 39]
+    "popover_wifi": [7, 24]
   },
   "p4_1024x600_cs2_fs1_procs": {
     "desk_close_refusal": [6, 4],

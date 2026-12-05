@@ -418,6 +418,7 @@ class _PopoverUnderLayer(Layer):
         if not self.wm._lead_refused:
             self.wm._pop_restore(True)
             self.wm._pop_marks_paint()
+            self.wm._pop_icons_paint()
 
 
 class _PopoverOverLayer(Layer):

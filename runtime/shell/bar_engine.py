@@ -100,6 +100,7 @@ def _place(rect, names, cs, fs, clock_w, sys_len, n_items, cluster):
 
 _WINS = [None]                  # the `wins` rows last written (the window manager's, kept while they stand)
 SEL = [-1]                      # the status item whose menu is open (the bar layer's), -1 none
+OPENED = ["none"]               # the status icon marked open (the bar layer's `_opened`)
 PAUSED = ["ink_dim"]            # a paused item's ink as a tone: the look's content role (the bar layer's)
 _ITEMS = [None, -1, -2, None, -1]   # the `items` rows, and the items' gen, SEL, PAUSED and count they show
 _ITEMS_W = [None]               # the `items` rows last written
@@ -364,6 +365,7 @@ def draw(cv, th, rect, names, cs, fs, clock_w, sys_len, n_items, wifi, time, gly
         rect, oy = m[2], m[3]       # (kept while the bar's place stands)
     _put("wicon", bar_ui.WIFI_ICON[wifi])
     _put("wtone", bar_ui.WIFI_TONE[wifi])
+    _put("opened", OPENED[0])
     _put("time", time)
     if _DIRTY[0]:
         _DIRTY[0] = False
@@ -593,6 +595,7 @@ def draw_shaped(cv, th, rect, edge, cells, cs, fs, clock_w, sys_len, n_items, wi
                           glyph, wins)
     _put("wicon", bar_ui.WIFI_ICON[wifi], ss)
     _put("wtone", bar_ui.WIFI_TONE[wifi], ss)
+    _put("opened", OPENED[0], ss)
     _put("time", time, ss)
     _put("title", title, ss)
     _commit(page)
