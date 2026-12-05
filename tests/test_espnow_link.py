@@ -671,6 +671,83 @@ def test_two_free_consoles_alone_glance_and_stay_home():
     assert len(a.heard_from(b, since)) >= 0.8 * 30000 / 1200
 
 
+def test_two_consoles_mid_game_never_glance():
+    """Once a port's game is under way it takes no more players
+    (moy_match_port_gather; Moy Party Pack's host says so in its MPH), and a
+    console no longer glances: two consoles playing stay on their channel
+    every frame, as a live match never tunes, and glance again in the lobby."""
+    air, clock = _Air(), _Clock()
+    a = _Party(air, clock, b"\x01" * 6, "Ada", host=True)
+    b = _Party(air, clock, b"\x02" * 6, "Bo", phase=500)
+    _run_party(clock, (a, b), 3000)
+    for c in (a, b):
+        assert c.lk.port_gather(42, False) == 0
+    home = []
+    for _ in range(1500):                    # 30 s at 50 fps
+        _run_party(clock, (a, b), 20, every=20)
+        home.append(a.lk.wlan.ch == 1 and b.lk.wlan.ch == 1)
+    assert all(home), "a game under way never leaves its channel"
+    for c in (a, b):
+        c.lk.port_gather(42, True)
+    away = []
+    for _ in range(300):
+        _run_party(clock, (a, b), 20, every=20)
+        away.append(a.lk.wlan.ch != 1)
+    assert any(away), "the lobby glances again"
+
+
+def test_a_press_sent_during_a_glance_goes_out_where_the_console_rests():
+    """What a glancing console's ports send is held and sent on its own
+    channel when it is back: a guest's press sent mid-glance, and its repeat,
+    reach the host, and nothing of it goes out on the glance channel."""
+    air, clock = _Air(), _Clock()
+    a = _Party(air, clock, b"\x01" * 6, "Ada", host=True)
+    b = _Party(air, clock, b"\x02" * 6, "Bo", phase=500)
+    _run_party(clock, (a, b), 3000, every=10)
+    sent, real = [], air.carry
+
+    def carry(src, dst, payload):
+        if src == b.mac and payload[1:2] == bytes((netplay.T_PORT,)):
+            sent.append((_ch(air.radios[src]), bytes(payload[4:7])))
+        real(src, dst, payload)
+    air.carry = carry
+    for _ in range(500):
+        _run_party(clock, (a, b), 10, every=10)
+        if b.lk.wlan.ch != 1:
+            break
+    assert b.lk.wlan.ch != 1, "the guest glanced"
+    since = clock.t
+    assert b.lk.port_send(42, b"MPB\x07\x01\x01") == 0
+    clock.advance(25)
+    assert b.lk.port_send(42, b"MPB\x07\x01\x01") == 0
+    _run_party(clock, (a, b), 300, every=10)
+    presses = [x for x in sent if x[1] == b"MPB"]
+    assert presses and all(ch == 1 for ch, _x in presses), presses
+    got = [t for t, mac in a.heard if mac == b.mac and t >= since]
+    assert len(got) >= 2, "the host heard the press and its repeat"
+
+
+def test_two_free_consoles_gather_on_a_zero_s_page_held_on_7():
+    """A page a Zero serves runs the match in the browser over its board's
+    radio, its link always pinned to the board's station's channel
+    (native/moy_net/moy_link_web.c), so it beacons as a pinned console does:
+    two free consoles at home hearing each other glance, find the page
+    hosting Moy Party Pack on 7, and gather there."""
+    air, clock = _Air(), _Clock()
+    a = _Party(air, clock, b"\x01" * 6, "Ada", phase=200)
+    b = _Party(air, clock, b"\x02" * 6, "Bo", phase=800)
+    _run_party(clock, (a, b), 20000)
+    page = _Party(air, clock, b"\x05" * 6, "Page", host=True, pinned=7)
+    t0, met = clock.t, None
+    while clock.t - t0 < 15000:
+        _run_party(clock, (a, b, page), 33)
+        if a.heard_from(page, t0) and b.heard_from(page, t0) and page.heard_from(a, t0) \
+                and page.heard_from(b, t0):
+            met = clock.t - t0
+            break
+    assert met is not None and met <= 12500, met
+
+
 class _Notices:
     def __init__(self):
         self.said = []

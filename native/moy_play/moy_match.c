@@ -94,6 +94,23 @@ bool moy_match_broadcast(moy_match_t *m, const uint8_t *p, size_t n) {
     return broadcast(m, p, n);
 }
 
+static void tune(moy_match_t *m, uint32_t now);
+
+// A frame of the console's own ports or game: held while it glances
+// (THE GATHER), sent where it rests when it is back; a glance whose hold is
+// full ends now.
+static bool send_own(moy_match_t *m, const uint8_t *p, size_t n) {
+    if (m->glance && n <= sizeof(m->held[0])) {
+        if (m->held_n < MOY_MATCH_GLANCE_HELD) {
+            memcpy(m->held[m->held_n], p, n);
+            m->held_len[m->held_n++] = (uint8_t)n;
+            return true;
+        }
+        tune(m, m->polled);
+    }
+    return broadcast(m, p, n);
+}
+
 static void add_peer(moy_match_t *m, const uint8_t mac[6]) {
     if (m->io != NULL && m->io->add_peer != NULL) {
         m->io->add_peer(m->io->ctx, mac);
@@ -718,6 +735,7 @@ void moy_match_start(moy_match_t *m, const uint8_t mac[6]) {
     m->error[0] = 0;
     m->company_known = false;
     m->glance = false;
+    m->held_n = 0;
     add_peer(m, MOY_MATCH_BROADCAST);
 }
 
@@ -1998,10 +2016,22 @@ static void tune(moy_match_t *m, uint32_t now) {
     if (m->io == NULL || m->io->channel == NULL) {
         return;
     }
-    if (m->s.live) {
-        if (back && m->rest != 0 && m->rest != m->ch && !m->pinned) {
+    if (back) {
+        // Back where it rests: what it held goes there, and a pinned channel
+        // the glance found is said there before the tick that goes to it.
+        if (m->rest != 0 && m->rest != m->ch && !m->pinned) {
             set_channel(m, m->rest);
         }
+        for (uint8_t i = 0; i < m->held_n; i++) {
+            broadcast(m, m->held[i], m->held_len[i]);
+        }
+        m->held_n = 0;
+        if (!m->s.live && follow_fresh(m, now) && m->follow_heard && m->follow_ch != m->ch) {
+            beacon(m);
+        }
+        return;
+    }
+    if (m->s.live) {
         return;
     }
     if (m->ch != 0 && beam_hears(m, now)) {
@@ -2014,17 +2044,6 @@ static void tune(moy_match_t *m, uint32_t now) {
     m->pinned = c < 0;
     m->ch = (uint8_t)(c < 0 ? -c : c);
     if (m->pinned || c == 0) {
-        return;
-    }
-    if (back) {
-        // Back where it rests, and a pinned channel the glance found is said
-        // there before the tick that goes to it.
-        if (m->rest != 0 && m->rest != m->ch) {
-            set_channel(m, m->rest);
-        }
-        if (follow_fresh(m, now) && m->follow_heard && m->follow_ch != m->ch) {
-            beacon(m);
-        }
         return;
     }
     int want = 0;
@@ -2048,8 +2067,10 @@ static void tune(moy_match_t *m, uint32_t now) {
             held = true;
         }
     }
+    bool gathers = false;
     for (int i = 0; i < MOY_MATCH_PORTS; i++) {
         const moy_match_port_t *q = &m->ports[i];
+        gathers = gathers || (q->port != 0 && !q->closed);
         if (q->port != 0 && q->has_heard
                 && (int32_t)(now - q->heard) <= MOY_MATCH_PORT_HOLD_MS) {
             talks = true;
@@ -2060,7 +2081,7 @@ static void tune(moy_match_t *m, uint32_t now) {
     }
     held = held || beam_holds_channel(m);
     bool kin = held || talks;
-    bool glances = talks && !held && (int32_t)(now - m->glance_due) >= 0;
+    bool glances = talks && !held && gathers && (int32_t)(now - m->glance_due) >= 0;
     int follows = 0;
     if (want == 0 && follow_fresh(m, now)) {
         want = follows = m->follow_ch;
@@ -2183,7 +2204,7 @@ int moy_match_send_msg(moy_match_t *m, const uint8_t *body, size_t n) {
     p[0] = MOY_MATCH_PROTO;
     p[1] = MOY_MATCH_T_MSG;
     memcpy(p + 2, body, n);
-    return broadcast(m, p, n + 2u) ? 0 : -2;
+    return send_own(m, p, n + 2u) ? 0 : -2;
 }
 
 int moy_match_take_msg(moy_match_t *m, uint8_t *out, size_t cap) {
@@ -2216,6 +2237,7 @@ int moy_match_port_open(moy_match_t *m, uint16_t port, int from) {
             q->budget.has_at = false;
             q->has_heard = false;
             q->has_anchor = false;
+            q->closed = false;
             m->company_known = false;
             return 0;
         }
@@ -2281,7 +2303,7 @@ int moy_match_port_send(moy_match_t *m, uint16_t port, const uint8_t *body, size
     if (n) {
         memcpy(p + MOY_MATCH_PORT_HDR, body, n);
     }
-    if (!broadcast(m, p, MOY_MATCH_PORT_HDR + n)) {
+    if (!send_own(m, p, MOY_MATCH_PORT_HDR + n)) {
         return MOY_MATCH_PORT_DOWN;
     }
     q->budget.credit -= 1000u;
@@ -2351,6 +2373,15 @@ int moy_match_channel_note(moy_match_t *m, uint32_t now, char *name, size_t cap,
         *ch = m->ch;
         return 2;
     }
+    return 0;
+}
+
+int moy_match_port_gather(moy_match_t *m, uint16_t port, bool on) {
+    moy_match_port_t *q = port_of(m, port);
+    if (q == NULL) {
+        return MOY_MATCH_PORT_ABSENT;
+    }
+    q->closed = !on;
     return 0;
 }
 

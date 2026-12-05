@@ -205,13 +205,20 @@ it so (a Zero button); consoles move with their group.
 a T-Deck and a CoreS3 at home heard each other's Party Pack ports, so neither
 probed, and a Waveshare P4 associated to its AP on 6 was never found. A free
 console whose ports hear only consoles, resting at home or following,
-glances instead of probing: every `MOY_MATCH_GLANCE_EVERY_MS`, plus up to a
-beacon tick so a cart's own period never meets its glances for good, it
-spends `MOY_MATCH_GLANCE_MS` on the next channel of a glance list (every
-channel, 6 and 11 first, shared out among the free consoles heard by their
-MACs' order) and beacons there. Each glance deafens the console to its own
-channel for its dwell, which is the price: a smaller interval gathers
-faster and loses more of the frames sent to it. A pinned console with a port open answers a free
+glances instead of probing while one of its ports' games still takes
+players: every `MOY_MATCH_GLANCE_EVERY_MS`, plus up to a beacon tick so a
+cart's own period never meets its glances for good, it spends
+`MOY_MATCH_GLANCE_MS` on the next channel of a glance list (every channel,
+6 and 11 first, shared out among the free consoles heard by their MACs'
+order) and beacons there. What its own ports and game send meanwhile is held
+and sent on its channel when it is back. A glance deafens the console to its
+own channel for its dwell, so a game under way glances no more, as a live
+match never tunes: a port opens taking players, and Moy Party Pack's host
+says in every MPH whether its lobby is open (mode 0) or a game is under way,
+which the `net` handle passes on for a port that sends or hears it
+(`moy_match_port_gather`). A page a Zero serves is found the same way: its
+link is always pinned to the board's channel and beacons as a console's
+does. A pinned console with a port open answers a free
 one that arrives at once, as it answers one on its cart. A free console's
 beacon names the pinned channel it follows, heard itself; the one whose
 glance found it says so where it rests before it goes, and a free console

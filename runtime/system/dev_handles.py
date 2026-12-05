@@ -206,6 +206,16 @@ def _net_rc(rc):
     return rc
 
 
+def _mp_mode(body):
+    """Moy Party Pack's host mode in an MPH frame (the "MP" wire
+    device/zero_button.py speaks too): 0 its lobby, 1-3 a game under way;
+    None for any other frame."""
+    try:
+        return body[3] if len(body) >= 5 and bytes(body[:3]) == b"MPH" else None
+    except (TypeError, ValueError):
+        return None
+
+
 class _Net(_Handle):
     """One port of the radio link (players.EspNowLink's ports), the
     process's radio hold ("net") taken at its first port and let go at its
@@ -230,10 +240,23 @@ class _Net(_Handle):
             self._let_go(ws, pid)
             raise
 
+    _gathers = True
+
+    def _heard_mode(self, body):
+        """A port whose Party Pack game is under way takes no more players,
+        so the console stops glancing for one held on another channel, and
+        takes them again in the lobby (moy_match.h, THE GATHER): the mode its
+        host says in every MPH, sent here or heard."""
+        mode = _mp_mode(body)
+        if mode is not None and (mode == 0) != self._gathers:
+            self._gathers = mode == 0
+            self.link.port_gather(self.port, self._gathers)
+
     def write(self, data):
         if len(data) > 240:
             raise OSError(EINVAL, "a message is at most 240 bytes")
         _net_rc(self.link.port_send(self.port, data))
+        self._heard_mode(data)
         return len(data)
 
     def read(self, cap):
@@ -247,6 +270,7 @@ class _Net(_Handle):
             if isinstance(r, int):
                 _net_rc(r)
             mac, body = r
+            self._heard_mode(body)
             out += mac + head + len(body).to_bytes(2, "little") + body
         if not out and (r == -2 or (r is None and self.link.port_waiting(self.port) > 0)):
             return FULL

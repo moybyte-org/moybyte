@@ -1021,6 +1021,12 @@ class EspNowLink:
             return PORT_DOWN
         return self._m.port_send(port, body, self._ticks_ms())
 
+    def port_gather(self, port, on):
+        """Whether open `port`'s game still takes players (moy_match.h, THE
+        GATHER): only then does the console glance for a console held on
+        another channel. 0, or PORT_ABSENT."""
+        return PORT_ABSENT if self._m is None else self._m.port_gather(port, on)
+
     def port_take(self, port, cap=PORT_MSG_MAX):
         """(sender's MAC, bytes) of the oldest message on `port`, None with
         none, PORT_FULL where it is longer than `cap` (it waits on), or

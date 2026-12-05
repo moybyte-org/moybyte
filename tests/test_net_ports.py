@@ -420,3 +420,25 @@ def test_a_port_talks_with_a_console_a_protocol_apart(two):
     assert [p[0] for p in sent] == [P.PROTO_OLD], "a port frame says 3"
     _hear(b)
     assert b.port_take(42) == (A_MAC, b"MPH\x00\x00HOST")
+
+
+def test_party_pack_s_host_mode_says_whether_the_port_still_takes_players(two):
+    """Moy Party Pack's host says its mode in every MPH (0 the lobby, 1-3 a
+    game under way): a port that sends or hears one tells the link whether
+    its game still takes players (moy_match.h, THE GATHER), once a change,
+    and any other frame tells it nothing."""
+    _air, clock, a, b = two
+    said = []
+    real = a.port_gather
+    a.port_gather = lambda port, on: said.append((port, on)) or real(port, on)
+    h = _open(41, "port=42")
+    for body in (b"MPH\x00\x00HOST", b"MPH\x01\x01HOST", b"MPH\x01\x02HOST", b"MPJ\x03GUEST",
+                 b"MPH\x00\x00HOST"):
+        assert _as(41, lambda: H.write(41, h, body)) == len(body)
+        clock.advance(400)
+    assert said == [(42, False), (42, True)]
+    assert b.start() and b.open_port(42) == 0
+    assert b.port_send(42, b"MPH\x02\x00OTHER") == 0
+    _hear(a)
+    _as(41, lambda: H.read(41, h, 512))
+    assert said[-1] == (42, False), "a heard host's game under way"

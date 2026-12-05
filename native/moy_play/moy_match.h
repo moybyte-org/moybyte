@@ -240,11 +240,15 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // frame from a console heard beaconing, which moves with the group, does not
 // hold a console as a Zero button's does (one whose first beacon comes after
 // its first frame takes the hold back): such a console, resting at home or
-// following, glances every GLANCE_EVERY_MS plus up to a beacon tick (so a
+// following, while one of its ports' games still takes players (a Party
+// Pack lobby, not a game under way: moy_match_port_gather), glances every
+// GLANCE_EVERY_MS plus up to a beacon tick (so a
 // cart's own period never falls in its glances for good) at the next channel
 // of the glance list (every channel, 6 and 11 first; the free consoles heard
 // share it out by their MACs' order), beacons where it rests and there, and is
-// back after GLANCE_MS. A pinned
+// back after GLANCE_MS; what its own ports and game send meanwhile is held
+// (GLANCE_HELD frames, past which the glance ends) and sent where it rests
+// when it is back. A pinned
 // console with a port open answers a free one that arrives at once, as it
 // does one on its cart. A free console's beacon names the pinned channel it
 // follows, heard itself (`g`), and one that found it says so where it rests
@@ -273,6 +277,7 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_GLANCE_EVERY_MS 1200  // three beacon ticks
 #define MOY_MATCH_GLANCE_MS 70          // a pinned console's answer: a frame of its loop, and the air
 #define MOY_MATCH_ALONE_MS 8000
+#define MOY_MATCH_GLANCE_HELD 4         // a press and its repeat, a release, a hello
 #define MOY_MATCH_SPLIT_HOLD_MS 60000   // past a glance list's walk by one console
 // A lobby keeps its member (a host its guest, a guest its host) until a frame
 // of it has not been heard for LOBBY_HOLD_MS, the hold a free console follows
@@ -475,6 +480,7 @@ typedef struct {
     bool has_anchor;                    // (a Zero button: THE GATHER)...
     bool anchor_one;                    // ...every such frame since from one sender...
     uint8_t anchor_mac[6];              // ...the last one's
+    bool closed;                        // its game takes no more players (THE GATHER)
     moy_match_budget_t budget;
     uint8_t mac[MOY_MATCH_PORT_DEPTH][6];
     uint8_t len[MOY_MATCH_PORT_DEPTH];
@@ -654,6 +660,9 @@ typedef struct {
     bool glance;                        // away on a glance, back after GLANCE_MS
     uint8_t rest;                       // the channel it rests on while away
     uint32_t glance_due;                // when the next glance is due
+    uint8_t held_n;                     // the console's own frames a glance holds...
+    uint8_t held_len[MOY_MATCH_GLANCE_HELD];
+    uint8_t held[MOY_MATCH_GLANCE_HELD][MOY_MATCH_PORT_HDR + MOY_MATCH_MSG_MAX];
     uint8_t split_ch;                   // a pinned console on another channel than the group's...
     char split_name[24];                // ...its name...
     uint32_t split_at;                  // ...and when it was last heard of
@@ -736,6 +745,9 @@ int moy_match_take_msg(moy_match_t *m, uint8_t *out, size_t cap);
 // held on another network's channel `*ch`; 2 this console is held on
 // channel `*ch` and has heard nobody for ALONE_MS.
 int moy_match_channel_note(moy_match_t *m, uint32_t now, char *name, size_t cap, int *ch);
+// THE GATHER: whether open `port`'s game still takes players (a port opens
+// taking them): 0, or MOY_MATCH_PORT_ABSENT.
+int moy_match_port_gather(moy_match_t *m, uint16_t port, bool on);
 // PORTS: `port` 1..65535 opened, its sender rule `from` (MOY_MATCH_FROM_*):
 // 0, or MOY_MATCH_PORT_BAD, _FULL (every slot taken), _BUSY (open already).
 // The port stays open across the link's stop and start; its close drops
