@@ -139,9 +139,10 @@ def test_a_run_closes_its_books_and_refuses_its_handle_after(tmp_path):
     by = _run(tmp_path)
     info1 = eval(by["INFO1"])
     (runtime, vm_free, why, frames, ticks, upcalls, ended, error, so, sf, _end_why,
-     stop, vm_down, fit, stuck) = info1
+     stop, vm_down, fit, stuck, say) = info1
     assert (runtime, vm_free, why) == ("lua", True, "free")
     assert stuck is False
+    assert say == -1, "a raise ends under its own words: %r" % (info1,)
     # The VM-free rule holds, and the unix port has no VM stop (no board hook),
     # so no verdict reached a fit check.
     assert (stop, vm_down, fit) == ("lever", False, None), info1
