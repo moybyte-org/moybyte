@@ -119,6 +119,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._keyed_gen = -1          # the cover gen `_band_key` keyed the band under
         self._hk = _Keyed()
         self._beside_drew = []
+        self._beside_fn = self._beside   # bound once: `_band_frame` hands it each step
         # what the hint strip's key was made of, and the key (`_outside_key`)
         self._ok = [None, None, None, None, None, None, None, None, None, None, None]
         self._st_parts = [None] * 16  # the statics key's parts (`_statics_key`)
@@ -543,7 +544,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         `_beside_drew`. With `draw` False they are only named (a frame
         that drew them by other means)."""
         drew = self._beside_drew
-        del drew[:]
+        drew.clear()
         g = self.grid
         now = self._outside_key()
         if now is None:
@@ -552,13 +553,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         held = _band.held("hint", kh)
         # where the last frame's buffer holds the frame round the band and
         # the part as this frame draws them, the part is copied out of it
-        cl = (getattr(cv, "copy_last", None)
-              if draw and not whole and _band.held_last("band", self._keys[0]) else None)
+        # (hasattr, then the call: a bound method a frame is a heap object a frame)
+        cl = (draw and not whole and hasattr(cv, "copy_last")
+              and _band.held_last("band", self._keys[0]))
         if draw and (whole or not held):
             h = g.foot()[5]
             if h[2] > 0 and h[3] > 0:
-                if not (cl is not None and _band.held_last("hint", kh)
-                        and cl(h[0], h[1], h[2], h[3])):
+                if not (cl and _band.held_last("hint", kh)
+                        and cv.copy_last(h[0], h[1], h[2], h[3])):
                     self.ws.wallpaper.restorer(cv, self._bd_now)(cv, h)
                     self._draw_home_chrome(cv)
                 drew.append(h)
@@ -594,7 +596,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         frame's stamp, a still frame that drew no band): the band's kept
         table and the parts beside it noted as this frame holds them."""
         g = self.grid
-        return g.band_pass(cv, self.ws.covers.sheet_icon, None, _band_key(self, cv, dt, g, vouch),
+        return g.band_pass(cv, None, _band_key(self, cv, dt, g, vouch),
                            True, _cursor_stamp(self.ws), self._name_beside if vouch else None,
                            note=True)
 
@@ -870,7 +872,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             cv.clip()
             wm.hand_content_damage(cv, r[0], r[1], r[2], r[3])
         if band_lag:
-            g.repaint_band(cv, ws.covers.sheet_icon, fill, _band_key(self, cv, dt, g, True),
+            g.repaint_band(cv, fill, _band_key(self, cv, dt, g, True),
                            _cursor_stamp(ws), None, False, marks, True)
             bx, by, bw, bh = g.band_rect()
             laid.append((bx, by, bw, bh))
@@ -963,7 +965,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._face_key(ws.wallpaper.restore_key(True))
         # (the band's kept table records this paint: the cursor's stamp about
         # to land on top in it, and the parts beside the band named)
-        end = self.grid.draw(cv, ws.covers.sheet_icon, _band_key(self, cv, dt, self.grid, True),
+        end = self.grid.draw(cv, _band_key(self, cv, dt, self.grid, True),
                              _cursor_stamp(ws), self._name_beside)
         self._band_landed(cv, dt)
         if carousel and self.grid.desk():
@@ -1393,7 +1395,7 @@ class HomeWindowLayer(LauncherHomeLayer):
             return
         cv.cls(th["panel"])
         self._draw_home_chrome(cv)
-        grid.draw(cv, ws.covers.sheet_icon, _band_key(self, cv, dt, grid, False),
+        grid.draw(cv, _band_key(self, cv, dt, grid, False),
                   _cursor_stamp(ws))
         self._band_landed(cv, dt, False)
         if grid.desk():
