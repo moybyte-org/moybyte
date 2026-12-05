@@ -104,8 +104,7 @@ detail of each is in `docs/design/moy_island_look/refine_brief_2026-12-04.md`
   02's material, button and joystick, with the characters standing behind it.
 - **The inside view reads as looking out through the console's screen glass:**
   scanlines, corners shading darker and a glare streak over the whole picture
-  under the bezel, and Shot 03 opens on the screen switching on; the terrace
-  shots carry none of it.
+  under the bezel; the terrace shots carry none of it.
 - **A seated Moy shows two feet:** its body rests on the ground with two feet
   poking out in front (no feet and a flat bottom at the 8 px size), never a
   band cut into four stubs.
@@ -377,7 +376,7 @@ unless noted. Frame counts are on the **12 fps** character grid.
 |---|---|---|---|
 | `BG-ISLAND-WIDE` | Shots 01, 07 | `384×240` (9 layers + light maps) | **Exists** in `docs/design/moy_island_look/layers/` (Pass 2: compact Game Machine with dark standby CRT and deck A button, canonical R-B-Y-G-K crown gems, and centred two-seat bench on the grassy Castle Hill terrace; five well-spaced canonical zones across the bay). Shot 07 reuses the dim ramp with all 5 zones still intact. |
 | `BG-TERRACE-MED` | Shots 02, 06, 13, 15 | `384×240` (layered + dead-CRT overlay) | **New** (adapts reworked `06_castle_hill` + `07_game_machine` at medium terrace framing with a two-seat wooden bench centred in front of the machine and the deck A button beside the upper body of a Moy standing on its seat; reused across 4 shots, reframed in 15 to keep empty crown top-left). |
-| `BG-CRT-INSIDE` | Shots 03, 04, 05 | `384×240` (interior CRT housing + exterior terrace backdrop) | **New** (dark rounded interior CRT frame with corner mounting bolts & red-hot overload rim variant, looking out through the glass onto sunny Castle Hill terrace behind the hollow foreground loading bar; seen from inside, so left and right are mirrored: Shot 02's control deck at ×3 along the bottom with its A button at the left and its joystick at the right, the characters standing behind it; the whole view under the screen glass: scanlines, shaded corners, a glare streak, and Shot 03's switch-on). |
+| `BG-CRT-INSIDE` | Shots 03, 04, 05 | `384×240` (interior CRT housing + exterior terrace backdrop) | **New** (dark rounded interior CRT frame with corner mounting bolts & red-hot overload rim variant, looking out through the glass onto sunny Castle Hill terrace behind the hollow foreground loading bar; seen from inside, so left and right are mirrored: Shot 02's control deck at ×3 along the bottom with its A button at the left and its joystick at the right, the characters standing behind it; the whole view under the screen glass: scanlines, shaded corners, and a glare streak). |
 | `BG-CROWN-CU` | Shot 14 | crop of `BG-TERRACE-MED` at ×3 | **Reuse** (the terrace crown, a dark band under the stone dome with 5 hollow diamond sockets and the fifth's silver bezel, cropped under the power-out grade and upscaled ×3; no layer of its own). |
 | `BG-VALLEY` | Shot 08 | `384×240` | **New** (Brick Valley gatehouse & road bed authored intact so `FX-ZONE-BREAKS` curls the bricks live; reusable for Brick Valley intro & ending). |
 | `BG-COVE` | Shot 09 | `384×240` | **New** (Chord Cove rock outcrop & musical-staff bay strip supporting forward and reversed wave/note scroll; reusable for Chord Cove intro & ending). |
