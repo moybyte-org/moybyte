@@ -509,7 +509,7 @@ class AddonStep:
         if up is None:
             return True
         if not up:
-            return self._end("WiFi isn't connected.")
+            return self._end(_ci.NO_WIFI)
         self._fetch = _ci.index_fetch(net, self._url)
         self.phase = "index"
         return True
@@ -978,7 +978,7 @@ class OfficialCarts:
         if up is None:
             return True
         if not up:
-            return self._end("WiFi isn't connected.")
+            return self._end(_ci.NO_WIFI)
         self._phase = "index"
         return True
 

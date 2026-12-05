@@ -170,8 +170,9 @@ def test_wifi_off_offers_the_wifi_page_and_looks_again_on_the_way_back(tmp_path)
     assert app.phase == "list", app.phase
 
 
-@pytest.mark.parametrize("phase,title", [("unreached", "Shelf away"), ("nomemory", "Memory full"),
-                                         ("nonet", "No internet")])
+@pytest.mark.parametrize("phase,title", [("unreached", "Can't reach the shelf"),
+                                         ("nomemory", "Can't download now"),
+                                         ("nonet", "No internet here")])
 def test_a_shelf_out_of_reach_offers_try_again_alone(tmp_path, phase, title):
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
@@ -179,7 +180,7 @@ def test_a_shelf_out_of_reach_offers_try_again_alone(tmp_path, phase, title):
     app._go(phase)
     _frames(ws)
     icon, got, _lines = app._empty_words()
-    assert (icon, got) == ("warn", title)
+    assert (icon, got) == ("moy", title)
     assert app._current_verbs() == ("TRY AGAIN",)
     assert _focus(app) == gc.vid("TRY AGAIN")
 
