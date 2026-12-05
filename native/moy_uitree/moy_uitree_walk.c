@@ -3501,14 +3501,14 @@ static int32_t foot_stacked(uit_t *e, int k)
     return any ? h : 0;
 }
 
-// The foot's line over its buttons (`_foot_line`): its label's line, else 0.
+// The foot's line over its buttons (`_foot_line`): its label's line at the font scale, else 0.
 static int foot_line(uit_t *e, int k)
 {
     if (foot_label(e, k) < 0)
         return 0;
     moy_font_info_t fi;
     int line = moy_font_info(moy_text_print_font(), &fi) ? fi.line : 8;
-    return line + ((e->flags & UIT_F_DESK) ? 8 : 4 * e->fs);
+    return line * e->fs + ((e->flags & UIT_F_DESK) ? 8 : 4 * e->fs);
 }
 
 // The page's shown foot (`_foot_of`): at its root, or in the shown case of a switch there.
