@@ -207,9 +207,11 @@ probed, and a Waveshare P4 associated to its AP on 6 was never found. A free
 console whose ports hear only consoles, resting at home or following,
 glances instead of probing: every `MOY_MATCH_GLANCE_EVERY_MS`, plus up to a
 beacon tick so a cart's own period never meets its glances for good, it
-spends `MOY_MATCH_GLANCE_MS` on the next channel of a glance list (6, 11 and
-home in three of every four glances, the other channels in turn in the
-fourth) and beacons there. A pinned console with a port open answers a free
+spends `MOY_MATCH_GLANCE_MS` on the next channel of a glance list (every
+channel, 6 and 11 first, shared out among the free consoles heard by their
+MACs' order) and beacons there. Each glance deafens the console to its own
+channel for its dwell, which is the price: a smaller interval gathers
+faster and loses more of the frames sent to it. A pinned console with a port open answers a free
 one that arrives at once, as it answers one on its cart. A free console's
 beacon names the pinned channel it follows, heard itself; the one whose
 glance found it says so where it rests before it goes, and a free console

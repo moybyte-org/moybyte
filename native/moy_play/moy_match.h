@@ -238,11 +238,13 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // (2026-12-05: a T-Deck and a CoreS3 at home heard each other's ports, so
 // neither probed, and a P4 pinned to its AP's 6 was never found). A port's
 // frame from a console heard beaconing, which moves with the group, does not
-// hold a console as a Zero button's does: such a console, resting at home or
+// hold a console as a Zero button's does (one whose first beacon comes after
+// its first frame takes the hold back): such a console, resting at home or
 // following, glances every GLANCE_EVERY_MS plus up to a beacon tick (so a
 // cart's own period never falls in its glances for good) at the next channel
-// of the glance list (6, 11 and home in three of every four, the rest in turn
-// in the fourth), beacons there, and is back after GLANCE_MS. A pinned
+// of the glance list (every channel, 6 and 11 first; the free consoles heard
+// share it out by their MACs' order), beacons where it rests and there, and is
+// back after GLANCE_MS. A pinned
 // console with a port open answers a free one that arrives at once, as it
 // does one on its cart. A free console's beacon names the pinned channel it
 // follows, heard itself (`g`), and one that found it says so where it rests
@@ -271,6 +273,7 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_GLANCE_EVERY_MS 1200  // three beacon ticks
 #define MOY_MATCH_GLANCE_MS 70          // a pinned console's answer: a frame of its loop, and the air
 #define MOY_MATCH_ALONE_MS 8000
+#define MOY_MATCH_SPLIT_HOLD_MS 60000   // past a glance list's walk by one console
 // A lobby keeps its member (a host its guest, a guest its host) until a frame
 // of it has not been heard for LOBBY_HOLD_MS, the hold a free console follows
 // a pinned peer's channel by: across the lossy link that hold is sized from,
@@ -469,7 +472,9 @@ typedef struct {
     uint32_t heard;                     // when it last heard a frame (has_heard)
     bool has_heard;
     uint32_t anchored;                  // ...one from a sender heard beaconing no console
-    bool has_anchor;                    // (a Zero button: THE GATHER)
+    bool has_anchor;                    // (a Zero button: THE GATHER)...
+    bool anchor_one;                    // ...every such frame since from one sender...
+    uint8_t anchor_mac[6];              // ...the last one's
     moy_match_budget_t budget;
     uint8_t mac[MOY_MATCH_PORT_DEPTH][6];
     uint8_t len[MOY_MATCH_PORT_DEPTH];

@@ -619,20 +619,24 @@ def _run_party(clock, consoles, ms, every=33):
             c.step()
 
 
-@pytest.mark.parametrize("arrives", range(0, 5400, 600))
-def test_three_consoles_gather_on_the_channel_a_pinned_one_is_held_on(arrives):
+@pytest.mark.parametrize("ch", [6, 7])
+@pytest.mark.parametrize("arrives", range(0, 5400, 900))
+def test_three_consoles_gather_on_the_channel_a_pinned_one_is_held_on(arrives, ch):
     """Moy Party Pack on three consoles (2026-12-05): a host and a guest whose
     stations are free play at home and hear each other's ports, and a third
-    whose station is associated to its AP on 6 opens the game later, at any
-    phase of their glances. Both free consoles glance, one finds the pinned
-    console, says so at home and goes; the other follows, and within the
-    bound every console's port hears the other two, on 6, where they stay."""
+    whose station is associated to its AP (on 6, or on 7 as the bench's is)
+    opens the game later, at any phase of their glances. The two free
+    consoles share the glance list out, one finds the pinned console, says
+    so at home and goes; the other follows, and within the bound (half the
+    list's walk at GLANCE_EVERY_MS and its jitter, a tick, and the cart's
+    1.2 s hello) every console's port hears the other two, on the pinned
+    channel, where they stay."""
     air, clock = _Air(), _Clock()
     a = _Party(air, clock, b"\x01" * 6, "Ada", host=True)
     b = _Party(air, clock, b"\x02" * 6, "Bo", phase=500)
     _run_party(clock, (a, b), 20000 + arrives)
     assert a.heard_from(b, clock.t - 3000) and b.heard_from(a, clock.t - 3000)
-    c = _Party(air, clock, b"\x03" * 6, "Cy", pinned=6, phase=100)
+    c = _Party(air, clock, b"\x03" * 6, "Cy", pinned=ch, phase=100)
     t0, met = clock.t, None
     while clock.t - t0 < 15000:
         _run_party(clock, (a, b, c), 33)
@@ -640,13 +644,13 @@ def test_three_consoles_gather_on_the_channel_a_pinned_one_is_held_on(arrives):
             met = clock.t - t0
             break
     assert met is not None, "the three never met"
-    assert met <= 6500, "met %d ms after the pinned console came" % met
+    assert met <= 12500, "met %d ms after the pinned console came" % met
     since, on6 = clock.t, []
     for _ in range(600):                     # 20 s more, sampled each frame
         _run_party(clock, (a, b, c), 33)
-        on6.append(a.lk.wlan.ch == 6 and b.lk.wlan.ch == 6)
-    assert sum(on6) >= 0.85 * len(on6), "the free ones rest on 6 between glances"
-    assert c.lk.wlan.ch == 6 and c.lk.wlan.assoc, "the pinned station never moved"
+        on6.append(a.lk.wlan.ch == ch and b.lk.wlan.ch == ch)
+    assert sum(on6) >= 0.85 * len(on6), "the free ones rest there between glances"
+    assert c.lk.wlan.ch == ch and c.lk.wlan.assoc, "the pinned station never moved"
     assert len(a.heard_from(c, since)) >= 14, "the host hears the pinned guest's hellos"
     assert len(c.heard_from(a, since)) >= 0.8 * 20000 / 350, "and the guest the host"
 

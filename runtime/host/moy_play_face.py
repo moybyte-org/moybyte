@@ -244,6 +244,8 @@ class moy_match_port_t(_c.Structure):
         ("has_heard", _c.c_bool),
         ("anchored", _c.c_uint32),
         ("has_anchor", _c.c_bool),
+        ("anchor_one", _c.c_bool),
+        ("anchor_mac", _c.c_uint8 * 6),
         ("budget", moy_match_budget_t),
         ("mac", (_c.c_uint8 * 6) * 4),
         ("len", _c.c_uint8 * 4),

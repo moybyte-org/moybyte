@@ -751,7 +751,7 @@ static bool follow_fresh(const moy_match_t *m, uint32_t now) {
 }
 
 static bool split_fresh(const moy_match_t *m, uint32_t now) {
-    return m->split_ch != 0 && (int32_t)(now - m->split_at) <= MOY_MATCH_FOLLOW_HOLD_MS;
+    return m->split_ch != 0 && (int32_t)(now - m->split_at) <= MOY_MATCH_SPLIT_HOLD_MS;
 }
 
 // THE GATHER's tail of a free console's beacon: "|g<ch>", the pinned channel
@@ -1461,6 +1461,12 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
     p->seen = now;
     m->company_at = now;
     m->company_known = true;
+    for (int i = 0; i < MOY_MATCH_PORTS; i++) {
+        moy_match_port_t *q = &m->ports[i];
+        if (q->has_anchor && q->anchor_one && memcmp(q->anchor_mac, mac, 6) == 0) {
+            q->has_anchor = false;      // it was a console all along (THE GATHER)
+        }
+    }
     // A free console on its cart arriving where this pinned one rests may be
     // probing (THE CHANNEL, moy_match.h): it stays one tick, and follows only
     // a pinned peer it hears in it, so this console's beacon goes now rather
@@ -1790,7 +1796,14 @@ static void on_port(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, si
     m->company_known = true;
     const moy_match_peer_t *sender = peer_of(m, mac);
     if (sender == NULL || (int32_t)(now - sender->seen) > MOY_MATCH_PEER_TTL_MS) {
-        q->anchored = now;              // no console beacons from there (THE GATHER)
+        // No console beacons from there (THE GATHER): a Zero button, or a
+        // console whose first beacon is still to come, which takes it back.
+        bool other = q->has_anchor && memcmp(q->anchor_mac, mac, 6) != 0
+                     && (int32_t)(now - q->anchored) <= MOY_MATCH_PORT_HOLD_MS;
+        q->anchor_one = !other && (!q->has_anchor || q->anchor_one
+                                   || (int32_t)(now - q->anchored) > MOY_MATCH_PORT_HOLD_MS);
+        memcpy(q->anchor_mac, mac, 6);
+        q->anchored = now;
         q->has_anchor = true;
     }
     if (q->n >= MOY_MATCH_PORT_DEPTH) {
@@ -1933,14 +1946,28 @@ static void expire(moy_match_t *m, uint32_t now) {
 }
 
 static const uint8_t PROBE[] = {6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
-// THE GATHER's glance list: 6, 11 and home, then one of the rest, in turn.
-static const uint8_t GLANCE_RARE[] = {2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
-#define GLANCE_LEN (4u * sizeof(GLANCE_RARE))
+// THE GATHER's glance list: every channel, the common ones first. The free
+// consoles resting together share it out by their MACs' order, so two sweep
+// it in half the time.
+static const uint8_t GLANCE[] = {6, 11, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
 
-static uint8_t glance_ch(unsigned k) {
-    static const uint8_t common[3] = {6, 11, MOY_MATCH_HOME_CH};
-    k %= GLANCE_LEN;
-    return k % 4u < 3u ? common[k % 4u] : GLANCE_RARE[k / 4u];
+static uint8_t glance_next(moy_match_t *m, uint8_t rest, uint32_t now) {
+    unsigned rank = 0, n = 1;
+    for (int i = 0; i < MOY_MATCH_PEERS; i++) {
+        const moy_match_peer_t *p = &m->peers[i];
+        if (p->used && !p->pinned && (int32_t)(now - p->seen) <= MOY_MATCH_PEER_TTL_MS) {
+            n++;
+            rank += memcmp(p->mac, m->mac, 6) < 0;
+        }
+    }
+    for (unsigned tries = 0; tries < sizeof(GLANCE); tries++) {
+        unsigned j = m->probe_at % sizeof(GLANCE);
+        m->probe_at = (uint8_t)((j + 1u) % sizeof(GLANCE));
+        if (j % n == rank % n && GLANCE[j] != rest) {
+            return GLANCE[j];
+        }
+    }
+    return GLANCE[0] != rest ? GLANCE[0] : GLANCE[1];
 }
 
 static bool nearby_scans(const moy_match_t *m) {
@@ -2067,14 +2094,10 @@ static void tune(moy_match_t *m, uint32_t now) {
     }
     if (!m->away && glances && (want == MOY_MATCH_HOME_CH || want == follows)) {
         m->rest = (uint8_t)want;
-        uint8_t to = glance_ch(m->probe_at);
-        m->probe_at = (uint8_t)((m->probe_at + 1u) % GLANCE_LEN);
-        if (to == want) {
-            to = glance_ch(m->probe_at);
-            m->probe_at = (uint8_t)((m->probe_at + 1u) % GLANCE_LEN);
-        }
+        uint8_t to = glance_next(m, (uint8_t)want, now);
         uint32_t jitter = (now ^ ((uint32_t)m->mac[5] << 8 | m->mac[4])) * 2654435761u;
         m->glance_due = now + MOY_MATCH_GLANCE_EVERY_MS + (jitter >> 16) % MOY_MATCH_BEACON_MS;
+        beacon(m);                      // the tick's own, where it rests
         m->away = m->glance = true;
         set_channel(m, to);
         beacon(m);
