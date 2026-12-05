@@ -20,6 +20,7 @@ import pytest
 import test_shell_goldens as g
 
 from runtime import bar_layer, editor_app
+from ws_helpers import full_cluster
 
 DESK = "p4_1024x600_cs2_fs1_windowed"
 HANDHELD = "tdeck_320x240_fs1_dark"
@@ -306,6 +307,7 @@ def test_the_status_widgets_give_way_only_where_the_ladder_needs_their_room(
         return [c[0] for b in ws.bar_layer._packed(where) for c in b[3]]
     for config, gone in ((TAPFLOOR, {"wifi"}), (HANDHELD, {"wifi"})):
         ws, drv = _ws(tmp_path / config, config, "moy", "touch")
+        full_cluster(ws)                    # a cell and a link: both glyphs laid out
         _editor(ws, drv, False)
         shown = cells(ws, "menu")
         assert "clock" in shown and not gone & set(shown), (config, shown)
@@ -352,8 +354,8 @@ def test_a_desk_window_zone_is_tapped_on_the_rect_it_is_drawn_on(tmp_path, monke
 def test_a_bar_draws_one_icon_size_across_its_tray_and_zone(tmp_path, config):
     """Where the chrome scale is above the font scale (the tap-floored
     Guition, a P4 desk at chrome size 2 and font scale 1) the bar's cells are
-    the chrome scale's, but every icon alone in it -- the tray's Wi-Fi and
-    battery -- draws at its zone's size (16 units at the zone's scale),
+    the chrome scale's, but every icon alone in it -- the tray's Wi-Fi,
+    battery or control center's icon -- draws at its zone's size (16 units at the zone's scale),
     centred in its cell, which keeps the chrome scale's tap."""
     from runtime import bar_engine
     ws, drv = _ws(tmp_path, config, "moy", "touch")
@@ -366,7 +368,7 @@ def test_a_bar_draws_one_icon_size_across_its_tray_and_zone(tmp_path, config):
     cv = ws.sys_canvas
     page = bar_engine._page()
     seen = 0
-    for name in ("wifi", "battery"):
+    for name in ("wifi", "battery", "control"):
         r = page.rect_of(name)
         if r is None:
             continue

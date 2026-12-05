@@ -67,6 +67,8 @@
     "small runtime.cc_ui page link 0.5/press @p4_1024x600_fs1/desk_popovers",
     "small runtime.cc_ui page link 0.6/press @p4_1024x600_fs1/desk_popovers",
     "small runtime.cc_ui page link 0.7/press @p4_1024x600_fs1/desk_popovers",
+    "small runtime.cc_ui page link wifi @p4_1024x600_fs1/desk_popovers",
+    "small runtime.cc_ui page link wifi @p4_1024x600_fs1/popovers",
     "small runtime.cc_ui page slider 0.3/v @p4_1024x600_fs1/desk_popovers",
     "small runtime.cc_ui page slider 0.3/v @p4_1024x600_fs1/status",
     "small runtime.cc_ui page slider bri @p4_1024x600_fs1/desk_popovers",

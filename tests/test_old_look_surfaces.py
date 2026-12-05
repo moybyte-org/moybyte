@@ -140,12 +140,12 @@ def test_the_calendar_popover_pages_and_marks_today(tmp_path):
     assert m.comp.month() == (2025, 10, 0)
 
 
-def test_the_power_popovers_sliders_change_the_volume(tmp_path):
+def test_the_control_centers_sliders_change_the_volume(tmp_path):
     ws = no_unlock_banner(build_ws(tmp_path))
     sl = ws.settings_layer
     sl.set_level("volume", 3)
     _frames(ws)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     _frames(ws, 3)
     comp = ws.sysmenu.comp
     comp.host.focus("Volume")
@@ -275,13 +275,14 @@ def test_a_tool_carts_bar_is_the_compact_band_on_the_glass(tmp_path):
     """On a glass the game canvas is scaled onto, a tool's bar is drawn by
     the shell at the glass's resolution over the canvas's 18 rows, and over
     as much of the letterbox above them as makes it a 36 px tap: Moy's
-    tile, the chevron and the title, the battery and the clock."""
+    tile, the chevron and the title, the status cluster's icon (the control
+    center's here: no gauge, no link) and the clock."""
     ws = _tool_on(tmp_path, (480, 320))
     ox, oy, sc = ws.wm.viewport()
     band = ws.bar_layer.tool_band()
     assert band == (ox, oy + 18 * sc - 36, 320 * sc, 36)
     names = [c[0] for c in ws.bar_layer._packed("tool")[0][3]]
-    assert "menu" in names and "zone" in names and "clock" in names and "battery" in names
+    assert "menu" in names and "zone" in names and "clock" in names and "control" in names
     assert "wifi" not in names and "close" not in names
     # drawn on the system canvas, in the letterbox above the game too: its
     # tile, chevron, title and clock stand out of the letterbox's colour

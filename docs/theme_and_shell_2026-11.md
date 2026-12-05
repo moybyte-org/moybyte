@@ -294,7 +294,8 @@ renders the owner chose from):
    menu, a popover hung from it, and wears the selected fill while that is
    open. On a handheld the items' icons join the status cluster (the T-Deck
    shows Music's ♫ while it plays), and the cluster -- items, Wi-Fi,
-   battery -- is ONE focus stop that opens the control center. A
+   battery or the control center's icon -- is ONE focus stop that opens the
+   control center. A
    compiled program's item (owner, 2026-11-09, on #246) is an icon in a
    state and an optional panel of rows it describes -- text, buttons, a
    toggle, a slider (`moybyte.status_show` to `status_remove`,
@@ -315,14 +316,36 @@ renders the owner chose from):
    text rows or a full panel are one mechanism: an item with no panel (or
    a Python item with no section) has no menu, and a tap on it opens its
    app, on a handheld its card's one Open row.
-7. **The handheld control center** grew from the battery's component
-   (`popover.ControlCenter`): `cc_ui`'s page, the console's group (the
-   battery's level where the board reads one, Volume, Brightness where
-   there is a panel light, Wi-Fi where there is a radio: the browser page
-   has neither), then each app's rows in a group under its app's
-   name, the page scrolling, its first view ending 6 px under the first
-   app's group, over a 50% scrim. The bar's glyph shows the battery low
-   (the danger ink under 15%) and charging (a bolt).
+7. **The control center** (`popover.ControlCenter`, the `control`
+   popover): `cc_ui`'s page, the console's group (the battery's level where
+   the board reads one, Volume, Brightness where there is a panel light,
+   Wi-Fi where there is a radio: the browser page has neither), then each
+   app's rows in a group under its app's name, the page scrolling. On a
+   handheld its first view ends 6 px under the first app's group, over a 50%
+   scrim; on the desk it hangs from the status icon tapped as an item's menu
+   does, with no wash, and that icon wears the selected fill while it, or
+   the Wi-Fi panel its row opens, is open (`BarLayer._opened`; a handheld's
+   cluster wears it whole). **The status corner on every tier (owner, 2026-12-05):**
+   the clock opens the calendar; Wi-Fi and the battery are STATUS, and a tap
+   on either opens the control center, the one place for the console's
+   settings (no battery menu, no Wi-Fi popover of the bar's own: the
+   control center's Wi-Fi row opens Settings' Wi-Fi page). Where neither
+   draws a glyph the control center's icon (the sliders, every icon set's
+   `sliders`) stands where they would, so the cluster always has a way in;
+   it gives way to the first glyph that comes (`Appearance._status_bars`,
+   resolved again only when `Workstation.status_shown` moves). A board with
+   no battery gauge draws no battery (the Guitions, the browser, the
+   simulator), nor one whose gauge reads no cell. The battery's glyph shows
+   it low (the danger ink under 15%) and charging (a bolt).
+   **The Wi-Fi glyph's states (owner, 2026-12-05), on every theme and the
+   pixel bar alike**: none while the radio is off (no lease holds it, the
+   usual state) or up with no network asked (a scan), and none on a board
+   with no radio; dimmed (`chrome_ink_dim`) while a join runs; the glyph
+   once linked; crossed (`wifi_off`) while a network asked cannot be joined
+   (refused, gone, timed out), the driver trying again. The state is the
+   wifi service's `link()` (`Workstation.wifi_state`, on a board the
+   kernel driver's latched `moy_net.wifi_link()`), read each frame without
+   an allocation and folded into the bar's cache key.
 8. **A paused game shows the bar** on a handheld, so the cluster and the
    control center are reachable from the pause card. A popover the bar
    opens there (the system menu, the control center) is the topmost
@@ -1692,8 +1715,8 @@ thing in both modes; what differs is only the container a component opens in
 | `zone` | the surface's lent zone: its chips (PLAY, CHANGE, SEARCH on the home; the Editor's title, status), headed by the back chevron where the bar has a way back and no `close` | the surface's zone generation | the chevron: the way back; the rest the surface's `zone_tap` | 64×16, flexes / horizontal only |
 | `title` | the surface's title | the title string | — | 24×8, flexes / dropped |
 | `clock` | `HH:MM` in the console's time zone, `--:--` until the clock is synced (`docs/os_2026-11/hardware.md` §1) | the minute | the calendar component | 40×8 / 16×16 (two lines) |
-| `wifi` | the wifi glyph | `_wifi_icon_kind()` | the wifi component (§8.6): the Settings panel as a popover hung from the widget, in both modes | 16×16 / 16×16 |
-| `battery` | the battery glyph | the level bucket | the power component: Settings' level, VOLUME and BRIGHTNESS rows, drawn by Settings (owner, 2026-10-13) | 16×16 / 16×16 |
+| `wifi` | the wifi glyph in its state (§1.5), laid out only while it draws one | `Workstation.wifi_state()` | the control center (§1.5) | 16×16 / 16×16 |
+| `battery` | the battery glyph, laid out only where the board reads a cell | the level bucket | the control center (§1.5) | 16×16 / 16×16 |
 | `chips` | the taskbar's window chips (desktop mode) | `_chip_sig` | focus, minimise, restore as today | one chip 24×16, flexes / icon chips 16×16 each |
 | `text` | a theme string, 1 to 24 characters | constant | — | fit / fit |
 | `spacer` | nothing, takes the slack | — | — | 0 |
@@ -1973,7 +1996,7 @@ the container's business, not the component's.
 | `menu` | the system menu's rows | rows |
 | `clock` | the month calendar, today marked; left/right page months | a 7-column grid; the day cursor is display only |
 | `wifi` | the Settings WIFI panel's rows, the one implementation (owner, 2026-10-13: the `moybyte.wifi.moy` tool cart goes, `docs/history/shell_layout_2026-10.md` §13 step 6) — its radio lease is released whenever the container closes, a tap outside included | rows; picking one runs the password step in the same container |
-| `battery` | the control center's console group (`cc_ui`): VOLUME and BRIGHTNESS as Settings' levels, under the battery's line on the desk — one implementation, the popover a container for it | rows |
+| `control` | the control center (§1.5), which Wi-Fi, the battery and the control center's icon open: the console's group (`cc_ui`: the battery's line where a level reads, VOLUME and BRIGHTNESS as Settings' levels, Wi-Fi), then each app's status rows — one implementation, the popover a container for it | rows |
 
 **One container.** A component draws in a popover hung from its widget, in
 both modes (docs/history/look_2026-10.md step 33: the calendar's, power's and
@@ -1983,14 +2006,12 @@ component is a registered app or a desk icon. The components are
 `runtime/system/popover.py`'s, each a `uitree` page in the system's
 flat card: the wifi panel is Settings' Wi-Fi page
 (`SettingsLayer.wifi_page`, its popover form the joined network and the
-networks as a menu) over the component's own UI context, the power rows are
-the control center's console group with the battery's line in place of
-Wi-Fi (`cc_ui`), the
-calendar is `month_ui`'s page (the engine's `ui.month`), and the battery's line reads Battery where the
-board reads no level. An app that
+networks as a menu) over the component's own UI context, which the control
+center's Wi-Fi row opens, the control center is `cc_ui`'s page, and the
+calendar is `month_ui`'s page (the engine's `ui.month`). An app that
 asks for the Wi-Fi page (`Workstation.open_wifi_panel`) still gets Settings'
 page in console mode. An app's status item's menu (`popover.StatusMenu`)
-and its group in the handheld's control center are one page of the rows its
+and its group in the control center are one page of the rows its
 section or its program described, or of the slot its page section paints
 in (`cc_ui`, §1.5).
 
@@ -2017,7 +2038,7 @@ bar is a touch's, and the system menu's Home is their way out. On the desk
 (desktop mode) the keys reach the desk's bar the same two ways from the
 focused window's surface (the desk's own with no window focused): its
 items are the system button, a chip per window, the status items, Wi-Fi,
-the battery and the clock; confirm on a chip brings its window forward as
+the battery (or the control center's icon) and the clock; confirm on a chip brings its window forward as
 a tap does, and down, back and stop hand the keys back to the window. A
 full-screen window covers the bar, and the keys stay its.
 
@@ -2033,8 +2054,8 @@ keeps the ring's room); on the zone's targets it is their rect and a ring
 round it. On a bar the bar page draws (`runtime/shell/bar_ui.py`: every
 top or bottom bar of the themes' shape, the desk's and the handheld's,
 whose items stand in its icon row at the chrome scale), an item that is a
-bar item (the system button, a chip, Wi-Fi, the battery, the clock, a
-status item) wears the bar
+bar item (the system button, a chip, Wi-Fi, the battery, the control
+center's icon, the clock, a status item) wears the bar
 item's own focus mark instead, drawn by the page: the theme's pill tint
 under the item and its ring, the cell's height (owner call 2026-11-21:
 the engine's one look stands where it differs from an old bar detail),

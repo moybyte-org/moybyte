@@ -7,6 +7,8 @@ ConsoleDriver: mouse == touch, arrows == trackball), so these assert host==devic
 behavior. The IconSheet/storage tests poke the cores directly."""
 
 from pathlib import Path
+
+import pytest
 from ws_helpers import shelf  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -237,18 +239,25 @@ def test_wifi_off_glyph_is_a_distinct_nonblank_tile():
     assert 8 in off.pix                                    # the red slash is present
 
 
-def test_wifi_icon_kind_tracks_connection_state(tmp_path):
-    """ws.wifi_icon_kind() -- the glyph the bar draws -- is "wifi_off" when there's no
-    connection and "wifi" once the injected wifi service reports a link. FakeWifi boots
-    disconnected, so the host default is deterministic ("wifi_off")."""
+def test_wifi_state_follows_the_radio_and_its_link(tmp_path):
+    """ws.wifi_state() -- the glyph the bar draws (bar_ui.WIFI_*) -- is the
+    service's link: off while no lease holds the radio and up with no
+    network asked (no glyph either way), joining (dimmed), linked (the
+    glyph), a failed join (crossed), and no radio at all. FakeWifi boots
+    with its radio off."""
+    from runtime import bar_ui as B
     ws = _ws(tmp_path)
-    assert ws.wifi.status()[0] is False        # host FakeWifi boots offline
-    assert ws.wifi_icon_kind() == "wifi_off"  # ...so the status glyph is the slashed wifi
-    ws.wifi.connect("Home WiFi", "pw")         # now associated
-    assert ws.wifi.status()[0] is True
-    assert ws.wifi_icon_kind() == "wifi"      # connected -> the plain wifi glyph
-    ws.wifi.disconnect()
-    assert ws.wifi_icon_kind() == "wifi_off"  # back offline -> slashed again
+    assert ws.wifi_state() == B.WIFI_DOWN and not B.WIFI_SHOWN[B.WIFI_DOWN]
+    ws.spine.wifi_hold("settings")             # a holder: the radio comes up
+    assert ws.wifi_state() == B.WIFI_IDLE and not B.WIFI_SHOWN[B.WIFI_IDLE]
+    assert B.WIFI_TONE[B.WIFI_JOINING] == "chrome_ink_dim" and B.WIFI_SHOWN[B.WIFI_JOINING]
+    ws.wifi.connect("Home WiFi", "pw")
+    assert ws.wifi_state() == B.WIFI_LINKED and B.WIFI_ICON[B.WIFI_LINKED] == "wifi"
+    ws.spine.wifi_release("settings")          # the last holder out: the radio goes
+    assert ws.wifi_state() == B.WIFI_DOWN
+    assert B.WIFI_ICON[B.WIFI_FAILED] == "wifi_off" and B.WIFI_SHOWN[B.WIFI_FAILED]
+    ws.wifi = None
+    assert ws.wifi_state() == B.WIFI_NONE and not B.WIFI_SHOWN[B.WIFI_NONE]
 
 
 def test_wifi_status_change_repaints_the_bar_strip(tmp_path):
@@ -262,59 +271,86 @@ def test_wifi_status_change_repaints_the_bar_strip(tmp_path):
     def counting(cv, key, i=0):
         calls[0] += 1
         return orig(cv, key, i)
+    ws.spine.wifi_hold("settings")              # the radio up, joining: the glyph, dimmed
+    ws.wifi.link = lambda: 2
+    drv.frame(1 / 30)
     ws.bar_layer._render_cart_bar = counting
     drv.frame(1 / 30)
     assert calls[0] == 0                        # unchanged state -> cache reused
+    del ws.wifi.link
     ws.wifi.connect("Home WiFi", "pw")          # link comes up -> the wifi glyph changes
     ws.mark_dirty()
     drv.frame(1 / 30)
     assert calls[0] == 1, "a wifi status change must re-render the bar once"
 
 
-def test_tapping_the_wifi_icon_opens_the_settings_wifi_panel(tmp_path):
-    """On a handheld the Wi-Fi is part of the status cluster, which opens the
-    control center; its Wi-Fi row opens the Settings WIFI panel, the one wifi
-    implementation (docs/theme_and_shell_2026-11.md §8.6), in its popover
-    hung from the widget, over whatever ran; never a cart."""
+def test_tapping_the_wifi_icon_opens_the_control_center(tmp_path):
+    """On a handheld the Wi-Fi glyph is part of the status cluster, which
+    opens the control center; its Wi-Fi row opens the Settings WIFI panel,
+    the one wifi implementation (docs/theme_and_shell_2026-11.md §8.6), in
+    its popover hung from the cluster, over whatever ran; never a cart."""
     from runtime import host_app
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     assert ws.screen == "launcher"
+    ws.wifi.connect("Home WiFi", "pw")          # linked: the bar lays out the glyph
+    drv.frame(1 / 30)
     drv.click(*_center(ws.layout.wifi_btn))     # tap the wifi status icon
     drv.frame(1 / 30)
-    assert ws.sysmenu.open and ws.sysmenu.widget == "battery"   # the control center
-    ws.close_popover()
-    ws.toggle_popover("wifi")                   # its Wi-Fi row's way
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control"   # the control center
+    ws.sysmenu.comp.wifi()                      # its Wi-Fi row
     drv.frame(1 / 30)
     assert ws.sysmenu.open and ws.sysmenu.widget == "wifi"
     assert ws.screen == "launcher" and ws.cart is None   # nothing was launched
     assert "settings" in ws.leases.holders()    # the panel holds the radio
-    drv.click(*_center(ws.layout.wifi_btn))     # the widget again closes it
+    ws.close_popover()
     drv.frame(1 / 30)
-    assert not ws.sysmenu.open
     assert ws.leases.holders() == []            # ...and lets the radio go
 
 
-def test_tapping_the_wifi_icon_on_the_desk_opens_the_panel_as_a_popover(tmp_path):
-    """The same tap in desktop mode: the panel in a popover anchored at the
-    widget, no Settings window, the lease held while it is open and let go
-    when the widget closes it."""
+@pytest.mark.parametrize("where", ["desk", "handheld"])
+def test_a_status_icon_opens_the_one_control_center(tmp_path, where):
+    """Wi-Fi, the battery and the control center's icon all open the one
+    control center, on the desk as on a handheld: the desk has no power
+    rows nor a Wi-Fi popover of its own (the control center's Wi-Fi row
+    opens that). The icon stands only where neither glyph draws."""
     from ws_helpers import build_desktop_ws
     from runtime import host_app
-    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    if where == "desk":
+        ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    else:
+        ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     drv.frame(1 / 30)
-    lay = ws.wm.root_ctx.layout
-    drv.click(*_center(lay.wifi_btn))
+
+    def lay():
+        return ws.wm.root_ctx.layout if where == "desk" else ws.layout
+
+    assert lay().ctrl_btn is not None and lay().wifi_btn is None and lay().batt_btn is None
+    drv.click(*_center(lay().ctrl_btn))
     drv.frame(1 / 30)
-    assert ws.sysmenu.open and ws.sysmenu.widget == "wifi"
-    assert not ws.wm.top_is("settings")
-    assert "settings" in ws.leases.holders()
-    assert not any(c.get("path", "").endswith("wifi.moy") for c in ws.carts.all)
-    drv.click(*_center(lay.wifi_btn))
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control"
+    assert type(ws.sysmenu.comp).__name__ == "ControlCenter"
+    drv.click(*_center(lay().ctrl_btn))         # the icon again closes it
     drv.frame(1 / 30)
     assert not ws.sysmenu.open
-    assert ws.leases.holders() == []
+
+    class Gauge:
+        def level(self):
+            return 70
+
+        def charging(self):
+            return None
+    ws.battery = Gauge()
+    ws.wifi.connect("Home WiFi", "pw")
+    drv.frame(1 / 30)                           # both glyphs come: the icon gives way
+    assert lay().ctrl_btn is None
+    for cell in (lay().wifi_btn, lay().batt_btn):
+        drv.click(*_center(cell))
+        drv.frame(1 / 30)
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
+        ws.close_popover()
+        drv.frame(1 / 30)
 
 
 # -- cached running-cart top bar (#43): render once, blit each frame ---------
@@ -1267,3 +1303,27 @@ def test_the_keys_stepping_on_the_bar_draw_the_pill_alone(tmp_path):
         ws.mark_dirty()
         drv.frame(1 / 30)
     assert parts[0] == 3 and whole[0] == 0, "nothing moved: the strip is reused"
+
+
+def test_the_cluster_lays_out_again_only_when_a_glyph_comes_or_goes(tmp_path):
+    """The control center's icon gives way to the first glyph that comes and
+    is back when the last goes; a glyph that changes its state (joining,
+    linked, crossed) repaints the bar and lays nothing out again."""
+    from runtime import bar_ui as B
+    from runtime import host_app
+    ws = _ws(tmp_path)
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(1 / 30)
+    laid = []
+    real = ws.look.apply_layout
+    ws.look.apply_layout = lambda: (laid.append(1), real())[1]
+    state = [B.WIFI_DOWN]
+    ws.wifi.link = lambda: state[0]
+    for st, cells in ((B.WIFI_DOWN, ("control",)), (B.WIFI_JOINING, ("wifi",)),
+                      (B.WIFI_LINKED, ("wifi",)), (B.WIFI_FAILED, ("wifi",)),
+                      (B.WIFI_IDLE, ("control",))):
+        state[0] = st
+        drv.frame(1 / 30)
+        names = [c[0] for b in ws.layout.bars for c in b[3]]
+        assert [n for n in names if n in ("wifi", "battery", "control")] == list(cells), st
+    assert len(laid) == 2, "the icon went and came back: two layouts, no more"

@@ -265,8 +265,9 @@ hardcoded strip of mode buttons.
   the active tab's chips there for its selected card (§4); Settings
   fills it with its sections. The app owns the pixels and the taps inside the zone;
   the OS owns the zone's existence and bounds.
-- **RIGHT zone = OS-owned system status**: wifi / clock / battery — each tappable,
-  opening its component (the WIFI panel, the calendar, the power rows) as a popover
+- **RIGHT zone = OS-owned system status**: wifi / battery / clock — each tappable:
+  the clock opens the calendar, Wi-Fi and the battery the control center (or,
+  where neither draws a glyph, the control center's own icon), as a popover
   hung from it, in both modes (`docs/theme_and_shell_2026-11.md` §8.6). Apps cannot draw here; the right zone is how the OS stays present
   and trustworthy no matter which app is active.
 - **The bar HIDES entirely while a fullscreen game plays.** The game owns all of

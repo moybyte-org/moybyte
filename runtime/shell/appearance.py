@@ -354,7 +354,7 @@ class Appearance:
         # and the loader's answers per package (cleared by a theme switch).
         self.bars = _shell_layout.FALLBACK
         self.layout_notes = ()
-        self.battery_laid = None        # `battery_shown()` as the bars were resolved
+        self.status_laid = None         # `Workstation.status_shown()` as the bars were resolved
         self.home = "carousel"          # the home's arrangement the layout names
         self._layouts = {}
         self._choices = None
@@ -1858,26 +1858,34 @@ class Appearance:
         return self._status_bars(bars), notes
 
     def _status_bars(self, bars):
-        """`bars` with no `wifi` widget where the console has no radio (a
-        browser page no Zero serves), and no `battery` where the board reads
-        no battery (`Workstation.battery_shown`) but for a console with no
-        radio, whose battery is the one cell left that opens the control
-        center: the widget is not laid out at all, so no cell, no glyph and
-        no tap. (The boot's bars keep both: the radio and the gauge are wired
-        after them, and the first `apply_layout` resolves with them known;
-        the frame resolves again when a cell comes or goes.)"""
-        ws = self.ws
-        radio = getattr(ws, "wifi", None) is not None
-        self.battery_laid = shown = ws.battery_shown()
-        gone = () if radio else ("wifi",)
-        if radio and not shown:
-            gone = ("battery",)
-        if not gone:
+        """`bars` with the status cluster's icons that draw now: no `wifi`
+        where it shows no glyph (no radio, or no lease holds it:
+        `Workstation.wifi_state`), no `battery` where the board reads no
+        cell (`Workstation.battery_shown`), and, with neither, the control
+        center's icon (`control`) where the first of them stood, so the
+        cluster always keeps a cell that opens the control center. A widget
+        not laid out has no cell, no glyph and no tap. (The boot's bars keep
+        both: the radio and the gauge are wired after them, and the first
+        `apply_layout` resolves with them known; the frame resolves again
+        when `Workstation.status_shown` moves.)"""
+        self.status_laid = shown = self.ws.status_shown()
+        if shown == 3:
             return bars
+        put = shown == 0
         out = []
         for bar in bars:
-            out.append(bar[:2] + tuple(tuple(w for w in part if w not in gone)
-                                       for part in bar[2:5]) + bar[5:])
+            parts = []
+            for part in bar[2:5]:
+                got = []
+                for w in part:
+                    if (w == "wifi" and not shown & 1) or (w == "battery" and not shown & 2):
+                        if put:
+                            got.append("control")
+                            put = False
+                        continue
+                    got.append(w)
+                parts.append(tuple(got))
+            out.append(bar[:2] + tuple(parts) + bar[5:])
         return tuple(out)
 
     def boot_bars(self):

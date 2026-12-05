@@ -301,7 +301,7 @@ class _BackdropLayer(Layer):
             wm._desk_clock()
             if bar.tile_on() != wm._desk_tile:
                 wm._outside_f = self.ws.frame_state.frames_drawn
-                bar.redraw_tile("desk")        # the cache holds the button's other state
+                bar.redraw_tile("desk", wm._desk_tile)   # the cache holds the item's other state
             return
         wm._desk_streak = 0
         wm._desk_painted = True

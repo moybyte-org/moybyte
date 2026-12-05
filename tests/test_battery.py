@@ -106,12 +106,13 @@ def test_the_bar_lays_out_no_battery_where_the_gauge_reads_no_cell(tmp_path):
     """A board whose gauge reads no cell (the CoreS3 with no battery base, a
     Waveshare at its charger's hold) shows no battery in the bar, and its
     battery comes back with a cell, at the next frame; a console with no
-    gauge keeps its glyph."""
+    gauge (the host) draws none either. With no Wi-Fi glyph beside it the
+    control center's icon stands in the cluster instead."""
     from ws_helpers import make_drv
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     drv.frame(1 / 30)
-    assert ws.layout.batt_btn is not None                  # the host: no gauge
+    assert ws.layout.batt_btn is None and ws.layout.ctrl_btn is not None   # the host: no gauge
     reads = [(None, None, True, None)]
     ws.battery = battery.PmicBattery(lambda: reads[0])
     drv.frame(1 / 30)
@@ -119,4 +120,4 @@ def test_the_bar_lays_out_no_battery_where_the_gauge_reads_no_cell(tmp_path):
     reads[0] = (64, True, True, 3900)
     ws.battery._at = None
     drv.frame(1 / 30)
-    assert ws.layout.batt_btn is not None
+    assert ws.layout.batt_btn is not None and ws.layout.ctrl_btn is None

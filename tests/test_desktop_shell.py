@@ -1400,9 +1400,9 @@ def test_console_mode_hangs_each_widgets_popover_from_it(tmp_path):
     assert m.open and m.widget == "wifi" and ws.screen == "launcher"
     layer.handle_input(_K("b"))
     assert ws.leases.holders() == []
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     drv.frame(1 / 30)
-    assert m.open and m.widget == "battery"
+    assert m.open and m.widget == "control"
     layer.handle_input(_K("b"))
     ws.widget_tap("menu")
     assert ws.sysmenu.open and ws.sysmenu.comp is None

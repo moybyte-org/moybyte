@@ -450,9 +450,9 @@ def test_mem_reports_the_heap(board):
     mem_reports_the_heap(board)
 
 
-# What the VM task's stack keeps free under the battery widget's popover (a
-# handheld's control center, an app's section a page drawn inside its page;
-# the desk's power rows) over the bar, its battery drawn as a level, low and
+# What the VM task's stack keeps free under the control center (an app's
+# section a page drawn inside its page) over the bar, its battery drawn as a
+# level, low and
 # charging (the hand-drawn glyph is a canvas the bar's page calls back into
 # Python for). A CoreS3 ran its 16 KB out there on 2026-12-05. The margin is
 # the UI tree walk's floor (MicroPython's 1 KB under its limit, the engine's
@@ -474,7 +474,7 @@ ws.close_popover()
 
 
 @needs("console")
-def test_the_battery_popover_leaves_the_vm_stack_room(board):
+def test_the_control_center_leaves_the_vm_stack_room(board):
     board.pyexec(_GAUGE, strict=True)
     lows = []
     try:
@@ -482,9 +482,9 @@ def test_the_battery_popover_leaves_the_vm_stack_room(board):
             board.pyexec("ws.battery = ws._sg[1](%r, %r)" % (lvl, chg), strict=True)
             time.sleep(0.5)
             assert board.pyval("__import__('moy_kernel').stack_watch(True)", strict=True) is True
-            board.pyexec("ws.widget_tap('battery')", strict=True)
+            board.pyexec("ws.widget_tap('control')", strict=True)
             time.sleep(1.0)
-            assert board.pyval("ws.sysmenu.open and ws.sysmenu.widget", strict=True) == "battery"
+            assert board.pyval("ws.sysmenu.open and ws.sysmenu.widget", strict=True) == "control"
             board.pyexec("ws.close_popover()", strict=True)
             time.sleep(0.5)
             lows.append(board.pyval("__import__('moy_kernel').stack_watch(False)", strict=True))

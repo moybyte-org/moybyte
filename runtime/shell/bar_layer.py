@@ -111,8 +111,8 @@ _ZONE_LEFT_GAME = (2, _BAR_Y, _ZONE_CLOCK[0] - 4, _BAR_ICON)     # the app-lent 
 
 # The status widgets that give their room to a zone too narrow for what its
 # owner draws (`BarLayer._make_room`), in the order they give it: the battery
-# first, then the Wi-Fi. The clock never does.
-_YIELD = ("battery", "wifi")
+# first, then the Wi-Fi, then the control center's icon. The clock never does.
+_YIELD = ("battery", "wifi", "control")
 # Under this charge the bar's battery is drawn low, all in the danger ink;
 # its exact level is Settings' (owner, 2026-11-05).
 LOW_BATTERY = 15
@@ -127,7 +127,7 @@ import layout_base as _layout_base
 import iconsets as _iconsets
 import bar_engine as _bar_engine
 import bar_ui as _bar_ui
-from shell_layout import ITEMS as _SL_ITEMS, RING_ROOM as _RING_ROOM
+from shell_layout import ITEMS as _SL_ITEMS, RING_ROOM as _RING_ROOM, CLUSTER as _SL_CLUSTER
 from status_items import ITEMS as _ITEMS, PAUSED as _PAUSED, ERROR as _ERROR
 
 
@@ -141,28 +141,34 @@ _BAND_SIDE = {"top": _ui_draw.BAND_BOTTOM, "bottom": _ui_draw.BAND_TOP,
               "left": _ui_draw.BAND_RIGHT, "right": _ui_draw.BAND_LEFT}
 # The OS widgets a bar paints itself (the zone is its owner's, the chips the
 # WM's, a spacer nothing).
-_PAINTED = ("menu", "close", "wifi", "battery", "clock", "title", "text", "separator",
-            "status")
+_PAINTED = ("menu", "close", "wifi", "battery", "control", "clock", "title", "text",
+            "separator", "status")
 # The widgets whose tap is the OS's (§4): the system menu, the X, and the
-# three that open a component (§8).
-_TAPPED = ("clock", "menu", "wifi", "battery", "close", "status")
+# ones that open a component (§8).
+_TAPPED = ("clock", "menu", "wifi", "battery", "control", "close", "status")
+# The status icons: a tap on any opens the control center (the `control`
+# popover's component), on every tier.
+_TO_CC = _SL_CLUSTER
 # The widgets a handheld's status cluster joins into one focus stop, which
-# opens the control center (the `battery` widget's component).
-_CLUSTER = ("status", "wifi", "battery")
+# opens the control center.
+_CLUSTER = ("status",) + _SL_CLUSTER
 # The focus items that are stops of the bar page on a bar it draws.
-_PAGE_STOPS = ("menu", "chip", "status", "wifi", "battery", "clock")
+_PAGE_STOPS = ("menu", "chip", "status", "wifi", "battery", "control", "clock")
 # A bar's titles where no running cart names one.
 _TITLES = {"projects": "PROJECTS", "settings": "SETTINGS", "desk": "DESK",
            "webconsole": "Web console", "tasks": "Tasks"}
 # _cart_bar_key's fields every bar folds, and the ones a widget adds (field 2:
 # whether focus marks draw, which the lent zone's current tab shows).
 _KEY_ALWAYS = (0, 3, 4, 10, 12)
-_KEY_OF = {"clock": (1,), "zone": (2, 5, 6, 8, 9), "title": (6, 8), "wifi": (7,),
-           "menu": (11,), "status": (13,), "battery": (13,), "chips": (14,)}
+_KEY_OF = {"clock": (1,), "zone": (2, 5, 6, 8, 9), "title": (6, 8), "wifi": (7, 13),
+           "menu": (11,), "status": (13,), "battery": (13,), "control": (13,), "chips": (14,)}
 _KEY_N = 15                 # 12: the item keys focus (`focus_item`); 13: the status
                             # items and the selected widget (`_status_key`); 14: the
                             # taskbar chips (the window manager's `chips_gen`)
 _KEY_ALL = (1 << _KEY_N) - 1
+# The bar widget a popover marks open on the desk (`BarLayer._opened`), as the
+# bar's key folds it.
+_OPENED = {"none": 0, "wifi": 1, "battery": 2, "control": 3}
 _KEY_UNDO = 1 << 9          # drawn only by the Editor's zone ("menu")
 _KEY_CHIPS = 1 << 14
 # the fields drawn in a part of the bar: the zone, the pill, the chips
@@ -926,8 +932,9 @@ class BarLayer:
         if had is None or had[0] >= need(had[1]):
             return bars
         out = bars
-        for k in range(1, len(_YIELD) + 1):
-            wider = layout.bars_without(_YIELD[:k] + (("wifi",) if where == "menu" else ()))
+        give = tuple(n for n in _YIELD if _cell_of(bars, n) is not None)    # the ones laid out
+        for k in range(1, len(give) + 1):
+            wider = layout.bars_without(give[:k] + (("wifi",) if where == "menu" else ()))
             got = self._owner_w(where, wider)
             if got is None or got[0] <= had[0]:
                 break
@@ -1335,7 +1342,7 @@ class BarLayer:
             owner = self._zone_owner(where)
             key[6] = owner.zone_gen if owner is not None else 0
         if need & 128:
-            key[7] = ws.wifi_icon_kind()      # the wifi status glyph
+            key[7] = ws.wifi_state()          # the wifi status glyph
         if need & 256:
             # the tool bar's title (a registered app's: its top page's)
             t = self._title(where) if ws.cart else self.page_named(key[0])
@@ -1365,16 +1372,27 @@ class BarLayer:
 
     def _status_key(self):
         """Key field 13: the status items' generation, and which bar item is
-        selected (its popover open): 1 the control center (the `battery`
-        widget's, on a handheld), 2 + k item k's menu (the desk), 0 none."""
+        selected (its popover open): 1 the control center (on a handheld),
+        2 + k item k's menu (the desk), 0 none; the status icon the desk
+        marks open (`_opened`)."""
         m = getattr(self.ws, "sysmenu", None)
         sel = 0
         if m is not None and m.open:
-            if m.widget == "battery" and self._cluster():
+            if m.widget == "control" and self._cluster():
                 sel = 1
             elif m.widget == "status":
                 sel = 2 + self.ws.status_open_k
-        return (_ITEMS.gen * 8 + sel) * 4 + self._battery_state()
+        return ((_ITEMS.gen * 8 + sel) * 4 + _OPENED[self._opened()]) * 4 + self._battery_state()
+
+    def _opened(self):
+        """The status icon the bar page marks open: on the desk, the one the
+        control center or the Wi-Fi panel hangs from (`Workstation.cc_at`)
+        while it shows; "none" else (a handheld's cluster is marked whole,
+        `_selected_box`)."""
+        m = getattr(self.ws, "sysmenu", None)
+        if m is None or not m.open or m.widget not in ("control", "wifi") or self._cluster():
+            return "none"
+        return self.ws.cc_at
 
     def _battery_state(self):
         """The battery glyph's state: 0 as drawn, 1 low (under LOW_BATTERY
@@ -1474,7 +1492,7 @@ class BarLayer:
             if got is not None:
                 return got, 6 * fs, u
         t = 4 * u
-        if across or name not in ("menu", "wifi", "battery", "clock"):
+        if across or name not in ("menu", "wifi", "battery", "control", "clock"):
             y0 = max(0, r[1] - t)
             y1 = min(bar[3], r[1] + r[3] + t)
             return (r[0] - t, y0, r[2] + 2 * t, y1 - y0), rad, u
@@ -1598,14 +1616,14 @@ class BarLayer:
             self._sys_plate(cv, bar, cells, clip, edge in ("left", "right"))
         if not _paged(edge, cells):
             _bar_engine.draw_shaped(cv, ws.theme_colors, bar, edge, cells, L.cs, L.fs, cw or L.clock_w,
-                                    sys_w, n_items, ws.wifi_icon_kind(), self.clock_text(),
+                                    sys_w, n_items, ws.wifi_state(), self.clock_text(),
                                     self._battery_state() != 0, self._title(where), self.show_x(where),
                                     clip, self._wins())
             return
         f = self.focus_item
         focus = self._page_stop(where, f) if f is not None and self.focus_where == where else None
         _bar_engine.draw(cv, ws.theme_colors, bar, names, L.cs, L.fs, cw or L.clock_w, sys_w,
-                         n_items, ws.wifi_icon_kind(), self.clock_text(), self._battery_state() != 0,
+                         n_items, ws.wifi_state(), self.clock_text(), self._battery_state() != 0,
                          clip, self._wins(), focus)
 
     def _sys_plate(self, cv, bar, cells, clip, across=False):
@@ -1639,14 +1657,18 @@ class BarLayer:
 
     def page_tap(self, name):
         """The bar page's open of an OS widget (`bar_ui.TAP`): its component,
-        the control center for any of a handheld's cluster; the clock's tap
-        also counts toward its Easter egg."""
+        the control center for a status icon on every tier and for any of a
+        handheld's cluster; the clock's tap also counts toward its Easter
+        egg."""
         ws = self.ws
         if name == "clock":
             ws.ach_ui._tap_clock()
         else:
             ws.ach_ui._clock_taps = 0
-        ws.widget_tap("battery" if name in _CLUSTER and self._cluster() else name)
+        if name in _TO_CC:
+            ws.widget_tap("control", name)
+        else:
+            ws.widget_tap("control" if name in _CLUSTER and self._cluster() else name)
 
     def _chip_tap(self, kind):
         """The bar page's tap of a window's chip (`bar_ui.CHIP`): the window
@@ -1704,8 +1726,10 @@ class BarLayer:
         menu is open (`bar_engine.SEL`) and the look's paused ink
         (`bar_engine.PAUSED`)."""
         m = getattr(self.ws, "sysmenu", None)
+        inside = self._in_window(where)
         _bar_engine.SEL[0] = self.ws.status_open_k \
-            if m is not None and m.open and m.widget == "status" and not self._in_window(where) else -1
+            if m is not None and m.open and m.widget == "status" and not inside else -1
+        _bar_engine.OPENED[0] = "none" if inside else self._opened()
         _bar_engine.PAUSED[0] = self.ws.look.live.tones.get("paused", "ink_dim")
 
     def page_item_rects(self, bar, out):
@@ -1813,7 +1837,17 @@ class BarLayer:
                 u = self.ws.layout.cs              # the page's unit
                 side = 16 * u
                 gy = (box[3] - side) // 2 if w < box[3] else y - oy + (h - side) // 2
-                self._battery_glyph(cv, x + (w - side) // 2, gy, side, u, self._battery_state())
+                gx = x + (w - side) // 2
+                if _bar_engine.OPENED[0] == "battery":
+                    # the bar item's ON mark round the glyph's ink (moy_ui_bar_item's),
+                    # kept inside the canvas, which clips it
+                    fs = self.ws.layout.fs
+                    cx, top = gx + side // 2, y - oy
+                    mx0, mx1 = max(x, cx - 10 * u), min(x + w, cx + 11 * u)
+                    my0, my1 = max(top, gy - (3 * u) // 2), min(top + h, gy + side + (3 * u) // 2)
+                    _ui_draw.current(cv, self.ws.theme_colors, (mx0, my0, mx1 - mx0, my1 - my0),
+                                     r=5 * fs, fs=fs, keep=True)
+                self._battery_glyph(cv, gx, gy, side, u, self._battery_state())
         finally:
             if ox or oy:
                 cv.camera(0, 0)
@@ -1988,9 +2022,15 @@ class BarLayer:
                 r = (r[0] + (r[2] - 2 * fw) // 2, r[1] + (r[3] - 2 * lh) // 2,
                      2 * fw, 2 * lh)
         elif name == "wifi":
-            s = ws.wifi_icon_kind()
-            if s != "wifi":            # off is the quiet state: no glyph
-                return
+            st = ws.wifi_state()
+            if _bar_ui.WIFI_SHOWN[st]:
+                tone = _bar_ui.WIFI_TONE[st]
+                ws.icon(_bar_ui.WIFI_ICON[st], r[0], r[1], cv, cs or None,
+                        ws.theme_colors.get(tone, 6) if tone else None)
+            return
+        elif name == "control":
+            ws.icon("sliders", r[0], r[1], cv, cs or None)
+            return
         elif name == "title":
             s = self._title(where)
         elif name == "text":
@@ -2062,8 +2102,8 @@ class BarLayer:
 
     def _cluster_box(self, cells):
         """The handheld's status cluster's focus ring, (x, y, w, h) in its
-        bar's coordinates: RING_ROOM out from the ink of the items, Wi-Fi
-        and battery across, three units out from their icons' row down."""
+        bar's coordinates: RING_ROOM out from the ink of the items and the
+        status icons across, three units out from their icons' row down."""
         fs = self.ws.layout.fs
         u = _layout_base.unit()
         x0 = x1 = None
@@ -2075,7 +2115,7 @@ class BarLayer:
             elif name == "status" and text:
                 a = self._status_x(r, text)[0] + u
                 b = a
-            elif name in ("wifi", "battery"):
+            elif name in _SL_CLUSTER:
                 a, b = self._ink(name, r)
             else:
                 continue
@@ -2095,7 +2135,7 @@ class BarLayer:
         m = getattr(self.ws, "sysmenu", None)
         if m is None or not m.open or self._in_window(where):
             return None
-        if m.widget == "battery" and self._cluster():
+        if m.widget == "control" and self._cluster():
             return self._cluster_box(cells)
         if m.widget != "status":
             return None
@@ -2119,7 +2159,8 @@ class BarLayer:
         side = 16 * u
         gx = x + (w - side) // 2
         sp = self.ws.icon_spec()
-        kinds = ("wifi", "wifi_off") if name == "wifi" else (name,)
+        kinds = ("wifi", "wifi_off") if name == "wifi" else \
+            ("sliders",) if name == "control" else (name,)
         a = b = None
         for k in kinds:
             got = _iconsets.ink_span(k, side, side, sp)
@@ -2277,7 +2318,8 @@ class BarLayer:
     def tile_on(self):
         """What of the bar's pixels an open popover selects: 1 the system
         button's tile (its menu is up), 2 + k status item k's cell (its
-        menu), 0 none."""
+        menu), 8 + the status icon the control center or the Wi-Fi panel
+        hangs from (`_opened`), 0 none."""
         m = self.ws.sysmenu
         if not m.open:
             return 0
@@ -2285,13 +2327,17 @@ class BarLayer:
             return 1
         if m.widget == "status":
             return 2 + self.ws.status_open_k
-        return 0
+        k = _OPENED[self._opened()]
+        return 8 + k if k else 0
 
-    def redraw_tile(self, where):
+    def redraw_tile(self, where, was=0):
         """Repaint JUST the system button's cell of an already-drawn bar, its
         tile open or not as the menu now stands: the desk's change of it
         when the menu's scrim rides, or a cached desk that holds the other
-        state."""
+        state (`was`, its `tile_on`): there the status icons too, where
+        either marks one open."""
+        if was >= 8 or self.tile_on() >= 8:
+            self.redraw_icons(where)
         got = self.repaint_cell(where, "menu", self._tile_span)
         if got is None:
             return
@@ -2302,6 +2348,26 @@ class BarLayer:
         self._page_again(cv, where, bar, self._tile_span((x - bx, y - by, w, h), bar))
         self.strip_moved(cv, x, y, w, h)
         self._redraw_status(where)
+
+    def redraw_icons(self, where):
+        """Repaint the status icons' cells of an already-drawn bar, the one
+        the control center hangs from marked open as it now stands."""
+        for name in _SL_CLUSTER:
+            self._redraw_icon(where, name)
+
+    def _redraw_icon(self, where, name):
+        """Repaint status icon `name`'s cell of an already-drawn bar, marked
+        open or not as the control center now stands (`_opened`)."""
+        got = self.repaint_cell(where, name, self._status_span)
+        if got is None:
+            return
+        cv, bar, (x, y, w, h), looked = got
+        edge, (bx, by, bw, bh), _dy, cells = bar
+        if not looked or edge in ("left", "right"):
+            return
+        span = self._status_span((x - bx, y - by, w, h), bar)
+        self._page_again(cv, where, bar, span)
+        self.strip_moved(cv, span[0] + bx, span[1] + by, span[2], span[3])
 
     def _chips_span(self, cell, bar):
         """The chips' cell and the reach of their marks past it
@@ -2631,21 +2697,22 @@ class BarLayer:
             ws.ach_ui._tap_clock()
         else:
             ws.ach_ui._clock_taps = 0            # any other bar tap resets the run
-        # The ≡, the clock, wifi and battery open their component
+        # The ≡ and the clock open their component
         # (docs/theme_and_shell_2026-11.md §8.6): the system menu as the popup it
-        # is, the rest a popover hung from the widget, in both modes -- wifi's
-        # the Settings WIFI panel, the one wifi implementation. Consumed, so a tap never
-        # leaks to the lent zone.
-        if name in _CLUSTER and self._cluster(self.zone_is_game(where)) \
-                and bar[0] in ("top", "bottom"):
-            ws.widget_tap("battery")         # the cluster opens the control center
+        # is, the calendar a popover hung from the clock, in both modes; Wi-Fi,
+        # the battery and the control icon open the control center, and so does
+        # all of a handheld's cluster. Consumed, so a tap never leaks to the lent
+        # zone.
+        if name in _TO_CC or (name in _CLUSTER and self._cluster(self.zone_is_game(where))
+                              and bar[0] in ("top", "bottom")):
+            ws.widget_tap("control", name if name in _TO_CC else None)    # the control center
             return True
         if name == "status":
             k = self.status_hit(hit[1], hit[2] or 0, px, bar)
             if k is not None:
                 ws.notices.open_status_menu(_ITEMS.at(k))
             return True
-        if name in ("clock", "menu", "wifi", "battery"):
+        if name in ("clock", "menu"):
             ws.widget_tap(name)
             return True
         # The X, where a layout places `close` (spec Section 9): tap to EXIT the active surface toward

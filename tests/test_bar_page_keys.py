@@ -9,7 +9,7 @@ import pytest
 import moybyte
 from runtime import moy_log
 from runtime.status_items import ITEMS
-from ws_helpers import build_desktop_ws, make_drv
+from ws_helpers import build_desktop_ws, full_cluster, make_drv
 
 
 class _Section:
@@ -31,8 +31,12 @@ def _fresh():
             ITEMS._free(it)
 
 
-def _console(tmp_path):
+def _console(tmp_path, full=True):
+    """A desk's console mode, its cluster the battery and the Wi-Fi glyph
+    (`full`) or, as the host draws it, the control center's icon."""
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    if full:
+        full_cluster(ws)
     drv = make_drv(ws)
     ws.wm.enter_console()
     for _ in range(3):
@@ -58,11 +62,11 @@ def _bar_px(ws):
             for y in range(bh)]
 
 
-@pytest.mark.parametrize("name", ["wifi", "battery", "clock"])
+@pytest.mark.parametrize("name", ["wifi", "battery", "control", "clock"])
 def test_the_page_draws_the_focus_mark_and_confirm_runs_its_action(tmp_path, monkeypatch, name):
     import bar_engine
     import ui_draw
-    ws, drv = _console(tmp_path)
+    ws, drv = _console(tmp_path, full=name != "control")
     plain = _bar_px(ws)
     bl = ws.bar_layer
     old_ring = []
@@ -78,7 +82,8 @@ def test_the_page_draws_the_focus_mark_and_confirm_runs_its_action(tmp_path, mon
     drv.press("a")
     drv.frame(1 / 30)
     assert fired == [name], "confirm is the page's action"
-    assert ws.sysmenu.open and ws.sysmenu.widget == name
+    want = "clock" if name == "clock" else "control"    # a status icon: the control center
+    assert ws.sysmenu.open and ws.sysmenu.widget == want
 
 
 def test_the_mark_leaves_with_the_keys(tmp_path):
