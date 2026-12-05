@@ -1522,6 +1522,64 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
 # LAYER 6: CASTLE HILL (Watchtower, Continuous Perspective Courtyard Walls, Grass Terrace & Path)
 # Depth plane: Castle Hill (SHARED with 07_game_machine and 08_moy — zero ground sliding!)
 # ---------------------------------------------------------------------------
+# The terrace's steps in the wide view (the flight Shots 02, 06, 13 and 15 see close): where the lawn's back rim
+# rounds into the hill's right shoulder, WS_N slab treads step down toward the bridge, which passes behind the hill
+WS_X0, WS_Y0, WS_RUN, WS_RISE, WS_N, WS_DEPTH = 146, 165, 7, 3, 4, 4
+WS_X1 = WS_X0 + WS_RUN * WS_N
+
+
+def _paint_wide_steps(b: PixelBuf) -> None:
+    """Cut the flight into the hill's shoulder and draw it as this layer draws its buildings, in a black outline:
+    each tread a pale slab with a bright nosing and a shadowed riser, a stone cheek and turf on the lawn's side,
+    a worn flag and a post at its head."""
+    for j in range(WS_N):
+        xa, ty = WS_X0 + WS_RUN * j, WS_Y0 + WS_RISE * j
+        for x in range(xa, xa + WS_RUN + (1 if j == WS_N - 1 else 0)):
+            for y in range(150, ty):
+                b.set(x, y, TRANSP, 2)
+        for x in range(xa, xa + WS_RUN):
+            ui = x - xa
+            for r in range(0, WS_DEPTH + 3):
+                y = ty + r
+                if r == 0:
+                    c, l = 0, 1
+                elif r <= WS_DEPTH:
+                    if ui == WS_RUN - 1:
+                        c, l = 54, 1                                       # the riser, in shadow
+                    elif ui == WS_RUN - 2:
+                        c, l = 52, 3                                       # the worn nosing
+                    elif ui == 0 and j > 0:
+                        c, l = 31, 2                                       # the riser above casts onto the tread
+                    elif r == 2 + (j & 1) and 0 < ui < WS_RUN - 3:
+                        c, l = 29, 2                                       # the joint between its two slabs
+                    else:
+                        c, l = 52, 2
+                elif r == WS_DEPTH + 1:
+                    c, l = (54, 1) if (ui + j) % 4 else (34, 2)            # the cheek on the lawn's side
+                else:
+                    c, l = 58, 1                                           # its shadow on the turf
+                if b.get(x, y) != TRANSP:
+                    b.set(x, y, c, l)
+        tx, tyy = xa + 2 + (j & 1), ty + WS_DEPTH + 1                      # turf over the cut's near edge
+        b.set(tx, tyy, 47, 4)
+        b.set(tx, tyy + 1, 47, 4)
+        b.set(tx + 1, tyy + 1, 39, 3)
+    # the worn flag at the head of the flight, and two stepping stones in from it
+    for y in range(WS_Y0 - 1, WS_Y0 + 5):
+        for x in range(WS_X0 - 9, WS_X0):
+            q = ((x - (WS_X0 - 4.5)) / 5.0) ** 2 + ((y - (WS_Y0 + 1.5)) / 3.2) ** 2
+            if q < 1.0 and b.get(x, y) != TRANSP:
+                b.set(x, y, 52 if q < 0.5 else 31, 2)
+    for sx, sy in ((WS_X0 - 12, WS_Y0 + 6), (WS_X0 - 8, WS_Y0 + 10)):
+        b.rect(sx, sy, 4, 2, 31, 2)
+        b.rect(sx + 1, sy, 2, 1, 52, 2)
+    # the post at the head, standing on the rim
+    b.rect(WS_X0 - 3, WS_Y0 - 9, 3, 7, 31, 3)
+    b.rect(WS_X0 - 3, WS_Y0 - 9, 1, 7, 29, 2)
+    b.rect(WS_X0 - 4, WS_Y0 - 10, 5, 1, 52, 3)
+    b.rect(WS_X0 - 3, WS_Y0 - 11, 3, 1, 52, 3)
+
+
 def make_castle_hill() -> PixelBuf:
     b = PixelBuf(W, H, fill=TRANSP, with_light=True)
     rng = random.Random(77)
@@ -1581,23 +1639,21 @@ def make_castle_hill() -> PixelBuf:
             elif y > 138 and x > 34:
                 b.set(x, y, 54, 0)
 
-    # 3. Grassy Castle Hilltop Terrace & Overhanging Sandstone Cliff (x=0..172)
+    # 3. Grassy Castle Hilltop Terrace & Overhanging Sandstone Cliff (x=0..196)
     # Kept lush and grassy (owner preference, 2026-12-03), trimmed back so the 5 zones dominate the island vista!
     def hill_top_y(x: int) -> int:
         if x < 64:
             return int(160 - (64 - x) * 0.04)
-        if x < 138:
-            return int(159 + (x - 64) * 0.04)
-        if x < 164:
-            return int(162 + ((x - 138) / 26.0) ** 1.35 * 14)
-        if x < 176:
-            return int(176 + ((x - 164) / 12.0) ** 1.35 * 30)
-        return 240
+        return int(159 + (min(x, WS_X0) - 64) * 0.04)
 
     hill_pts: List[Tuple[float, float]] = [(0, 156)]
-    for x in range(0, 176, 4):
+    for x in range(0, WS_X1 + 1, 4):
         hill_pts.append((x, hill_top_y(x)))
-    hill_pts.extend([(176, 208), (180, 224), (186, 240), (0, 240)])
+    # the right flank, below the foot of the steps
+    foot = WS_Y0 + WS_RISE * WS_N
+    for k in range(0, 13, 2):
+        hill_pts.append((WS_X1 + k, foot + (k / 12.0) ** 1.35 * 30))
+    hill_pts.extend([(WS_X1 + 12, 208), (WS_X1 + 16, 224), (WS_X1 + 22, 240), (0, 240)])
     b.poly(hill_pts, 39, 2)
 
     def overhang_y(x: int) -> int:
@@ -1609,7 +1665,7 @@ def make_castle_hill() -> PixelBuf:
         return 196
 
     for y in range(154, H):
-        for x in range(0, 188):
+        for x in range(0, WS_X1 + 24):
             if b.get(x, y) == TRANSP:
                 continue
             oy = overhang_y(x)
@@ -1632,7 +1688,7 @@ def make_castle_hill() -> PixelBuf:
                 rim_dist = oy - y
 
                 # Organic ground shadows under smaller Game Machine and centred two-seat bench (Moy's is drawn
-                # over the path below)
+                # below)
                 gm_d = ((x - 80.0) / 34.0) ** 2 + ((y - 168.0) / 7.5) ** 2
                 stool_d = ((x - 82.0) / 18.5) ** 2 + ((y - 173.0) / 4.0) ** 2
 
@@ -1653,94 +1709,17 @@ def make_castle_hill() -> PixelBuf:
                     c = 3 if (n + by * 0.35) > 0.0 else 32
                     b.set(x, y, c, 1)
 
-    # 4. CARVED COBBLED PATH & STONE STEPS climbing from the Brick Valley bridge landing (x=166, y=174)
-    # straight up onto the sunlit grassy terrace beside Moy (x=130..146, y=184..190) — Zip's final climb!
-    path_poly = [
-        (132, 186), (146, 182), (156, 175), (166, 173),
-        (168, 183), (158, 189), (146, 194), (132, 195),
-    ]
-    b.poly(path_poly, 29, 2)
-    path_center = [
-        (135, 188), (147, 184), (157, 177), (165, 175),
-        (166, 181), (157, 186), (146, 191), (135, 192),
-    ]
-    b.poly(path_center, 31, 3)
-    steps = [
-        (144, 183, 149, 190),
-        (150, 180, 155, 187),
-        (156, 177, 161, 184),
-        (162, 174, 166, 181),
-    ]
-    for x0, y0, x1, y1 in steps:
-        b.line(x0, y0, x1, y1, 54, 1)
-        b.line(x0 - 1, y0, x1 - 1, y1, 18, 3)
-    b.line(144, 182, 165, 173, 54, 1)
-    b.line(146, 193, 167, 183, 54, 1)
-
-    # Moy's contact shadow, over grass and path alike: centred under its feet (1.5 px left of its anchor, as
-    # it faces left) on its ground line, so the dark core fills the gap between the feet and shows two pixels
-    # under them, with a soft rim (dark green on grass, dark earth on the path)
+    # Moy's contact shadow: centred under its feet (1.5 px left of its anchor, as it faces left) on its ground
+    # line, so the dark core fills the gap between the feet and shows two pixels under them, with a soft rim
     for y in range(MOY_WORLD_Y - 4, MOY_WORLD_Y + 4):
         for x in range(MOY_WORLD_X - 16, MOY_WORLD_X + 14):
             d = ((x - (MOY_WORLD_X - 1.5)) / 13.0) ** 2 + ((y - (MOY_WORLD_Y - 0.5)) / 3.0) ** 2
             if d < 0.72:
                 b.set(x, y, 1, 1)
             elif d < 1.05 and b.get(x, y) != TRANSP:
-                b.set(x, y, 33 if b.get(x, y) in (28, 29, 30, 31, 4) else 32, 1)
+                b.set(x, y, 32, 1)
 
-    # Grassy knoll at the top of the terrace path (x=145..183, crest y=147), tall enough to hide a full-size Zip:
-    # Shot 01's tiny Zip runs off the bridge behind it and the full-size Zip steps out from its left flank.
-    KN_CX, KN_TOP, KN_HALF = 164, 147, 19
-    for x in range(KN_CX - KN_HALF, KN_CX + KN_HALF + 1):
-        d = abs(x - KN_CX) / KN_HALF
-        top = int(round(KN_TOP + (d ** 2.4) * 32))
-        for y in range(top, 186):
-            n = vnoise(x * 0.18, y * 0.22, seed=19)
-            by = BAYER4[y & 3][x & 3] / 16.0 - 0.5
-            depth = y - top
-            if depth < 2:
-                c, l = (38 if (x > KN_CX - 8 and depth == 0) else 47), 4 if x > KN_CX - 6 else 3
-            elif x < KN_CX - 9:
-                c, l = (39 if n + by * 0.4 > 0.0 else 3), 2
-            else:
-                c, l = (47 if n + by * 0.4 > -0.05 else 39), 3
-            b.set(x, y, c, l)
-    # A round bush on the crest and a grey stone on its lit side so the knoll reads as a hill, not a pillar
-    for (bx, byy, r) in ((157, 150, 5),):
-        for y in range(byy - r, byy + r + 1):
-            for x in range(bx - r, bx + r + 1):
-                if (x - bx) ** 2 + (y - byy) ** 2 <= r * r:
-                    hi = (x - bx) + (byy - y) > 2
-                    b.set(x, y, 47 if hi else (32 if (x + y) & 1 else 3), 3 if hi else 1)
-    for y in range(158, 164):
-        for x in range(170, 178):
-            if (x - 173.5) ** 2 / 16.0 + (y - 161) ** 2 / 9.0 <= 1.0:
-                b.set(x, y, 29 if y < 160 else 50, 3 if y < 160 else 2)
-
-    # The head of the terrace path, right of Moy: the terrace's steps seen small (the flight Shots 02, 06, 13
-    # and 15 see close): four slab treads going down to the right with leaning nosings, each riser in shadow,
-    # a course of dark retaining stones under the turf on the hill side, the worn post at the head
-    for j in range(4):
-        x0, y0 = 134 + 6 * j, 184 + 2 * j
-        for r in range(6):
-            xr = x0 - r // 3
-            b.set(xr - 1, y0 + r, 29, 2)                         # the riser above casts onto the tread
-            for x in range(xr, xr + 3):
-                b.set(x, y0 + r, 31, 3)
-            b.set(xr + 3, y0 + r, 52, 3)                         # the nosing
-            b.set(xr + 4, y0 + r, 5, 2)                          # the riser
-            if r == 2 + (j & 1):
-                b.set(xr + 1, y0 + r, 29, 2)                     # the joint between its two slabs
-        for x in range(x0, x0 + 6):
-            b.set(x, y0 - 1, 34 if (x + j) % 3 else 5, 2)        # retaining stones
-            b.set(x - 2, y0 + 6, 58, 1)                          # the flight's shadow on the turf below it
-        b.set(x0 + 2, y0 - 2, 47, 3)                             # turf over them
-    b.rect(130, 180, 3, 4, 31, 3)
-    b.rect(130, 179, 3, 1, 52, 3)
-    b.set(132, 181, 29, 2)
-    b.set(132, 182, 29, 2)
-    b.set(132, 183, 29, 2)
-    b.line(129, 184, 133, 184, 58, 1)
+    _paint_wide_steps(b)
 
     # Continuous stone corner bastion joining back curtain wall & tower down into the left courtyard parapet
     for fy in range(128, 174):
@@ -1823,7 +1802,7 @@ def make_castle_hill() -> PixelBuf:
     # Crisp dark silhouette on right cliff edge
     snap = bytes(b.px)
     for y in range(154, H):
-        for x in range(114, 188):
+        for x in range(114, WS_X1 + 24):
             if snap[y * W + x] == TRANSP:
                 continue
             for ox, oy in ((1, 0), (0, -1)):

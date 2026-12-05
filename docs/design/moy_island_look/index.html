@@ -3100,8 +3100,8 @@
       fbRectFill(fb, vpW, vpH, 96 - ox, 182 - oy, 16, 2, 58);
       drawChar(fb, vpW, vpH, "moy", "wide", "dazed_sit", charFrameAt("moy", "wide", "dazed_sit", lt + 0.6),
                104 - ox, 183 - oy, { flip: true });
-      // Zip (16 px, as on Shot 01's route), bolted off the terrace in Shot 06, panics on down the knoll path
-      // toward the bridge
+      // Zip (16 px, as on Shot 01's route), bolted off the terrace in Shot 06, panics on down the steps and
+      // onto the bridge
       const zx = Math.round(150 + 40 * lt);
       drawChar(fb, vpW, vpH, "zip", "wide", "run_panic", charFrameAt("zip", "wide", "run_panic", lt, true), zx - ox, wideRouteY(zx) + 1 - oy);
     });
@@ -4824,9 +4824,9 @@
   }
 
   // The wide's strip: the sheet seen from Shot 01's distance, a white edge over a blue line with its shadow,
-  // lying along WIDE_ROUTE (world x -> ground y) from the terrace in front of Moy and Cog, down the knoll
-  // path, over the bridge, through the gatehouse arch (hidden from x 212 to 231) and along the valley path.
-  const WIDE_ROUTE = [[86, 187], [132, 189], [160, 193], [176, 184], [186, 179], [210, 180], [221, 193],
+  // lying along WIDE_ROUTE (world x -> ground y) from the terrace in front of Moy and Cog, back across the lawn
+  // to the head of the steps, down them, over the bridge, through the gatehouse arch (hidden from x 212 to 231) and along the valley path.
+  const WIDE_ROUTE = [[86, 187], [120, 185], [142, 167], [149, 167], [170, 176], [180, 175], [208, 176], [221, 193],
     [234, 193], [262, 196], [300, 200], [320, 202]];
   const WR_X0 = 256, WR_V = 5, WR_END = 306;
   function wideRouteY(x) {
