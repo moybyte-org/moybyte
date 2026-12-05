@@ -1602,13 +1602,14 @@
     const [abx, aby] = meta.aButton;
     const benchTop = (meta.stool && meta.stool[1]) || 154;
     const s02Gems = meta.gems || [];
-    // Moy's tap on A: the press row from the seat landing (frame 29), its contact frames 32..33 (8.17 s); the
-    // cap is down on exactly those, the pulse runs up the seam on them and the CRT wakes the frame after.
+    // Moy's tap on A: the press row's rear-back from frame 34 once Moy has settled on the seat, its contact
+    // frames 38..39 (8.67 s); the cap is down on exactly those, the pulse runs up the seam on them and the CRT
+    // wakes the frame after.
     const fr02 = Math.floor(lt * 12 + 1e-6);
-    const btnPressed = fr02 === 32 || fr02 === 33;
+    const btnPressed = fr02 === 38 || fr02 === 39;
     const pulseActive = btnPressed;
-    const crtWake = fr02 >= 34;
-    const crtFlash = fr02 === 34;
+    const crtWake = fr02 >= 40;
+    const crtFlash = fr02 === 40;
 
     fb.fill(targetLayerIdx >= 0 ? TRANSP : 0);
 
@@ -1798,44 +1799,44 @@
       const cmap = lit ? (c) => (c !== 7 ? rampsFocus[c][2] : c) : null;
       // Ground lines: the grass in front of the machine, the bench seat; Moy's polish spot puts the cloth on
       // the machine's right flank, its seat spot leaves a gap to A that its press row's lunge closes.
-      const GRASS = 185, SEAT = 163, FLANK_X = 221, SEAT_X = 143, HOP_X = 168;
+      const GRASS = 185, SEAT = 163, FLANK_X = 221, SEAT_X = 143, MOUNT_X = 130;
       const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
       let mPose, mFi, mx, my, mFlip = true;
       if (lt < 1.05) {
         // Body-shimmy polish against the right flank, the cloth pinned between them
         mPose = "polish"; mFi = charFrameAt("moy", "close", "polish", lt); mx = FLANK_X; my = GRASS;
-      } else if (lt < 1.48) {
+      } else if (fr02 < 17) {
         // Steps back beaming at the glint; the unpinned cloth slides down the flank
         const u = Math.min(1, (lt - 1.05) / 0.17);
         mPose = "happy"; mFi = charFrameAt("moy", "close", "happy", lt - 1.05, false);
         mx = FLANK_X + Math.round(6 * (1 - (1 - u) * (1 - u))); my = GRASS;
-      } else if (lt < 1.90) {
-        // Walks left to the bench, easing in and out
-        const u = (lt - 1.48) / 0.42;
-        mPose = "walk"; mFi = charFrameAt("moy", "close", "walk", lt - 1.48);
-        mx = Math.round(FLANK_X + 6 + (HOP_X - FLANK_X - 6) * ease(u)); my = GRASS;
-      } else if (lt < 2.40) {
-        // Hops up onto the seat: crouch on the grass, then a low hop that goes left first and up second (the
-        // rise frame, no apex lift), so it is over the seat, away from A, before it is high; it turns to face A
-        // in the air and lands
-        const h = lt - 1.90;
-        mPose = "hop"; mFi = charFrameAt("moy", "close", "hop", h, false);
-        if (mFi === 0) { mx = HOP_X; my = GRASS; }
-        else if (mFi >= 3) { mx = SEAT_X; my = SEAT; mFlip = false; }
-        else {
-          const u = Math.min(1, (h - 2 / 12) / (3 / 12));
-          mx = Math.round(HOP_X + (SEAT_X - HOP_X) * Math.min(1, u * 1.6));
-          my = Math.round(GRASS + (SEAT - GRASS) * u * u);
-          mFlip = u < 0.4;
-          mFi = 1;
-        }
+      } else if (fr02 < 23) {
+        // Walks left along the grass in front of the bench (frames 17..22), easing in and out, to the middle of
+        // the bench, well left of A
+        const u = (lt - 17 / 12) / (6 / 12);
+        mPose = "walk"; mFi = charFrameAt("moy", "close", "walk", lt - 17 / 12);
+        mx = Math.round(FLANK_X + 6 + (MOUNT_X - FLANK_X - 6) * ease(u)); my = GRASS;
+      } else if (fr02 < 28) {
+        // Steps up onto the seat there, still facing left: crouch (frames 23..24), the hop row's rise frame
+        // halfway up with no apex (25), the landing squash on the seat (26) and its settle (27)
+        mx = MOUNT_X; mFlip = true; mPose = "hop";
+        if (fr02 < 25) { mFi = 0; my = GRASS; }
+        else if (fr02 === 25) { mFi = 1; my = Math.round((GRASS + SEAT) / 2) - 2; }
+        else { mFi = fr02 === 26 ? 3 : 4; my = SEAT; }
+      } else if (fr02 < 34) {
+        // On the seat: turns to face A (28), shuffles right along the seat to its spot in two small steps
+        // (29..30), and settles there facing A for a beat (31..33)
+        my = SEAT; mFlip = false;
+        if (fr02 === 28) { mPose = "idle"; mFi = 0; mx = MOUNT_X; }
+        else if (fr02 < 31) {
+          mPose = "walk"; mFi = fr02 === 29 ? 0 : 1;
+          mx = fr02 === 29 ? MOUNT_X + 6 : SEAT_X - 2;
+        } else { mPose = "idle"; mFi = 0; mx = SEAT_X; }
       } else {
-        // On the seat, facing A across a gap: rears back, drives its front corner down onto the cap (contact
-        // frames 32..33), rebounds, beams, then looks up at the waking screen
-        mx = SEAT_X; my = SEAT; mFlip = false;
-        const seq = [1, 1, 2, 3, 3, 4, 5, 5];
-        if (fr02 - 29 < seq.length) { mPose = "press"; mFi = seq[Math.max(0, fr02 - 29)]; }
-        else { mPose = "look_up"; mFi = fr02 - 37 < 4 ? 0 : 1; }
+        // At its spot, facing A across a gap: rears back (34..36), drives its front corner down onto the cap
+        // (strike 37, contact 38..39), springs back as the screen wakes (40) and beams (41)
+        mx = SEAT_X; my = SEAT; mFlip = false; mPose = "press";
+        mFi = [1, 1, 1, 2, 3, 3, 4, 5][Math.min(7, fr02 - 34)];
       }
 
       // The cloth: pinned in Moy's polish frames, then the library's detached cloth slides down the flank
@@ -1860,16 +1861,15 @@
 
       // Zip, arrived in Shot 01, waits on the grass right of the machine where it stopped, facing Moy: it
       // breathes and hops impatiently through the polish, starts at the glint, bounces while Moy walks and
-      // hops, holds still for the tap, and starts again a few frames after it. Shot 03's glass does not see
-      // it; Shot 04 has it rush over to look.
+      // steps up, holds still while Moy settles and taps, and starts as the screen wakes. Shot 03's glass does
+      // not see it; Shot 04 has it rush over to look.
       let zPose = "idle", zFi = 0;
       if (lt < 0.55) { zPose = "idle"; zFi = charFrameAt("zip", "close", "idle", lt); }
       else if (lt < 1.17) { zPose = "hop"; zFi = charFrameAt("zip", "close", "hop", lt - 0.55, false); }
       else if (lt < 1.50) { zPose = "surprised"; zFi = charFrameAt("zip", "close", "surprised", lt - 1.17, false); }
-      else if (lt < 2.40) { zPose = "hyped"; zFi = charFrameAt("zip", "close", "hyped", lt - 1.50); }
-      else if (lt < 2.74) { zPose = "idle"; zFi = 0; }
-      else if (lt < 3.10) { zPose = "surprised"; zFi = charFrameAt("zip", "close", "surprised", lt - 2.74, false); }
-      else { zPose = "lean_right"; zFi = charFrameAt("zip", "close", "lean_right", lt - 3.10, false); }
+      else if (fr02 < 30) { zPose = "hyped"; zFi = charFrameAt("zip", "close", "hyped", lt - 1.50); }
+      else if (fr02 < 40) { zPose = "idle"; zFi = charFrameAt("zip", "close", "idle", lt - 30 / 12); }
+      else { zPose = "surprised"; zFi = charFrameAt("zip", "close", "surprised", lt - 40 / 12, false); }
       drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, 262 - ox - dx, 186 - oy - dy, { flip: true, map: cmap });
 
       if (lt >= 1.08 && lt <= 1.46 && fxS) {
@@ -1903,7 +1903,7 @@
   const BAR_N = 9, BAR_BW = 20, BAR_BH = 13;
   function barSlotX(i) { return 95 + (BAR_N - 1 - i) * (BAR_BW + 2); }
   // Where Moy and Zip stand from Shot 04's settle on (terrace order): Moy clear of the joystick, Zip facing
-  // the A button across a gap its press row's lunge closes, its ties stopping short of Moy.
+  // the A button across a gap its press row's lunge closes, its perked ties clear of Moy.
   const INSIDE_MOY_X = 106, INSIDE_ZIP_X = 230;
   function drawInsideDeck(buf, vpW, vpH, ox, oy) {
     const x0 = 36 - ox, w = 312, y0 = INSIDE_DECK_Y - oy;
@@ -2216,8 +2216,8 @@
     // Shot 03 (9.00..12.25 s -> lt = 0.0..3.25 s): Inside Machine Looking Out — the bar fills on a beat and
     // stops one block short. Moy is its library sheet x3 (no cloth), the picture already on from Shot 02's
     // wake (a two-frame scanline settle), the bar opens EMPTY from Shot 02's wake and ticks a block in every
-    // 3 frames while Moy nods to each tick; the ninth tick never comes, the empty slot blinks on the beat and
-    // Moy waits, idle and blinking. The unlabelled button stands on the deck at the bottom left. drawChars places everything in the terrace's left-right order; renderInsideCRTFrame
+    // 3 frames while Moy watches it and nods to each tick; the ninth tick never comes, the empty slot blinks on
+    // the beat and Moy waits, idle and blinking. The unlabelled button stands on the deck at the bottom left. drawChars places everything in the terrace's left-right order; renderInsideCRTFrame
     // mirrors it (Moy ends up right).
     const t = state.time;
     const lt = ((t % S03_LEN) + S03_LEN) % S03_LEN;
@@ -2227,11 +2227,11 @@
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
       blocks: s03Blocks(f), blink: stalled && f % 3 === 0, switchOn: lt,
     }, (rampsFocus, ox, oy, fb) => {
-      // Moy x3 behind the deck (terrace order x 160, so the glass shows it right of centre): a happy nod on
-      // every tick (the happy row's squash on the tick frame, its grin between), then idle through the stall
-      // with one blink
+      // Moy x3 behind the deck (terrace order x 160, so the glass shows it right of centre): watching the bar
+      // with a grin and nodding on every tick (the bar_nod row: eyes on the bar, shut only on the tick frame's
+      // dip), then idle through the stall with one blink
       let pose = "idle", fi = charFrameAt("moy", "close", "idle", lt);
-      if (f >= S03_TICK0 && !stalled) { pose = "happy"; fi = (f - S03_TICK0) % S03_TICK === 0 ? 0 : 2; }
+      if (f >= S03_TICK0 && !stalled) { pose = "bar_nod"; fi = (f - S03_TICK0) % S03_TICK === 0 ? 1 : 0; }
       else if (f >= 32 && f < 35) { pose = "blink"; fi = f - 32; }
       drawChar(fb, vpW, vpH, "moy", "close", pose, fi, 160 - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
     });
@@ -2239,8 +2239,8 @@
 
   function renderShot04(fb, vpW, vpH, framing) {
     // Shot 04 (12.25..16.00 s -> lt = 0.0..3.75 s): Inside Machine Looking Out — Impatient Zip and the block
-    // that won't stick. Moy and Zip are their library sheets x3 standing behind the deck, far enough apart
-    // that Zip's ties, trailing toward Moy once Zip turns to the button, stop short of Moy's body. The empty
+    // that won't stick. Moy and Zip are their library sheets x3 standing behind the deck, far enough apart,
+    // and Zip's ties perked up short once it turns to the button (lock_on), that the ties never reach Moy. The empty
     // slot blinks on the beat; twice the last block flickers on for a frame and drops out, and both lean in
     // (look_up) and sag (sad); Zip hops faster and faster; the bar loses a block, Zip twitches and locks its
     // eyes onto the button.
@@ -2254,6 +2254,7 @@
     // Each flicker: both lean in on the flicker frame and the next, then sag for five frames
     const fl = S04_FLICKERS.find((k) => f >= k && f < k + 7);
     const react = fl === undefined ? null : (f < fl + 2 ? "look_up" : "sad");
+    // Moy's lean-in is the hopeful hope_up (brows up, a small mouth): it stays wary, never smiling
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
       camX, blocks, flicker, blink: !flicker && f % 3 === 0 && !(lost && f < S04_LOSS + 3),
@@ -2269,7 +2270,7 @@
       const moyX = Math.round(160 + (INSIDE_MOY_X - 160) * ease(scoot));
       let mPose = "idle", mFi = charFrameAt("moy", "close", "idle", lt);
       if (f >= 9) { mPose = "wary"; mFi = charFrameAt("moy", "close", "wary", lt - 9 / 12, false); }
-      if (react) { mPose = react; mFi = 0; }
+      if (react) { mPose = react === "look_up" ? "hope_up" : react; mFi = 0; }
       else if (f >= 3 && f < 9) { mPose = "surprised"; mFi = charFrameAt("moy", "close", "surprised", lt - 3 / 12, false); }
       else if (f >= S04_HOPS[1] && f < S04_LOSS) { mPose = "worried"; mFi = charFrameAt("moy", "close", "worried", lt); }
       else if (lost && f < S04_LOSS + 3) { mPose = "surprised"; mFi = f === S04_LOSS ? 0 : 1; }
@@ -2332,7 +2333,7 @@
         drawChar(fb, vpW, vpH, "zip", "close", pose, fi, zx - ox, zy - oy, { scale: 3, flip });
         if (sweatY >= 0) drawSweatDrop(fb, vpW, vpH, zx + 24 - ox, sweatY - oy, 2);
       }
-      // Moy is drawn over Zip, so Zip's streaming ties pass behind it
+      // Moy is drawn over Zip, so any tie of Zip's that reached it would pass behind it
       drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, moyX - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
     });
   }
@@ -2413,7 +2414,7 @@
       barHit: pressed,
       barBurp: burpActive && f < S05_BURP + 4,
       barSnow: stage === 3,
-      barStutter: stage === 1 && released,
+      barStutter: stage === 1 && pressed,
       boltRattle: stage >= 2,
     }, (rampsFocus, ox, oy, fb) => {
       const props = assets["props_sheet.png"];
@@ -2759,7 +2760,7 @@
       // CRT screen state ("stutter" during The Beat freeze in both framings, "dead" after flash!)
       const sx = msx - ox, sy = msy - oy;
       if (crtState === "stutter") {
-        // crtFrozen: the screen holds dead still with the rest of the freeze (its flicker and scan bar stop)
+        // crtFrozen: the screen holds dead still with the rest of the freeze (its flicker stops)
         const tc = opts.crtFrozen ? 0 : t;
         const flick = (Math.floor(tc * 24) & 1) === 0;
         fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, 1);
@@ -2772,7 +2773,6 @@
         fbRectFill(fb, vpW, vpH, icx,     icy - 2, 2, 2, 7);
         // The loading bar as Shot 05 left it: one glitching block of nine
         drawMiniBar(fb, vpW, vpH, sx + 14, sy + 35, msw - 28, 10, 1, flick ? 45 : 27, flick ? 41 : 45);
-        fbRectFill(fb, vpW, vpH, sx + 4, sy + 14 + ((Math.floor(tc * 30) * 11) % 38), msw - 8, 2, 7);
         fbRect(fb, vpW, vpH, sx, sy, msw, msh, flick ? 8 : 10);
       } else {
         // Dead dark unlit glass with subtle cool diagonal reflection
@@ -2903,7 +2903,7 @@
     const zb = drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, zx - ox, zy - oy, { flip: zFlip });
     if (inClickBulge && zb.contact) drawImpactStar(fb, vpW, vpH, zb.contact[0], zb.contact[1], 1, 3);
 
-    // Moy (full saturation) on the left half of the seat, facing Zip, clear of Zip's streaming ties: tense
+    // Moy (full saturation) on the left half of the seat, facing Zip, clear of Zip's perked ties: tense
     // and still through the fake-out, a blink in the relief, a start as Zip leans in again; the burst's
     // shock while the gems pop, then the tumble row off the seat and down onto the grass in front of the
     // bench (a dust puff on the landing), and the dazed sit (continuity 06 -> 07 -> 13).
@@ -3116,17 +3116,19 @@
       { gemIdx: 3, x: 322, y: 174, arch: 16 }, // Green (Boom) -> Foley Theatre far right
       { gemIdx: 4, x: 243, y: 114, arch: 26 }, // Obsidian/silver (Grim) -> Maze Meadow arch
     ];
-    // Shot 06 launched them, so at f0 every gem is already in the air (the crown empty) and at the cut every
-    // trail is still in flight: u runs 0.18..0.66 of each path, staggered in crown order; none lands here.
+    // Shot 06 flew them out of its frame, so at f0 every gem is well out over the bay on its own heading (the
+    // crown empty, nothing near it) and at the cut every trail is still in flight: u runs 0.34..0.76 of each
+    // path, staggered in crown order; none lands here. Each trail reaches back at most 0.24 of its path and
+    // never nearer the crown than 0.28 of it.
     for (const tg of targets) {
-      const u = 0.18 - tg.gemIdx * 0.02 + 0.52 * lt;
+      const u = 0.42 - tg.gemIdx * 0.02 + 0.34 * lt;
       const gs = CANON_GEMS[tg.gemIdx];
       const evalPt = (uu) => [
         srcX + (tg.x - srcX) * uu - oxT,
         srcY + (tg.y - srcY) * uu - Math.sin(uu * Math.PI) * tg.arch - oy,
       ];
-      // Continuous tapered comet tail fanning right out of the crown (u=0.04) and thickening toward the 4px comet head!
-      const uStart = Math.max(0.04, u - 0.82);
+      // Continuous tapered comet tail thickening toward the 4 px comet head
+      const uStart = Math.max(0.28, u - 0.24);
       const steps = 54;
       let prev = null;
       for (let s = 0; s <= steps; s++) {
@@ -4489,7 +4491,7 @@
         const u = glt / 0.30;
         gx = Math.round(archX + (236 - archX) * (1 - (1 - u) * (1 - u)));
         pose = "walk"; fi = charFrameAt("grim", "close", "walk", glt);
-      } else if (lt < 2.35) { pose = "stare"; fi = glt < 0.42 ? 1 : 0; }
+      } else if (lt < 2.35) { pose = "stare"; fi = 0; }
       else if (lt < 2.70) { pose = "glare"; fi = 0; }
       else if (lt < 3.30) { pose = "smirk"; fi = charFrameAt("grim", "close", "smirk", lt - 2.70, false); }
       else if (lt < 3.46) { pose = "turn_away"; fi = lt < 3.38 ? 1 : 2; }
@@ -4807,13 +4809,13 @@
     }
 
     // Cog (32 px, wrench on its back) marches in from the left pushing the roll, rears back, leans in and
-    // bumps it (the bump row's contact frame at 15), beams as the plan is laid, then stares after the roll;
-    // back from the wide it leans toward the plan at its feet and beams, looks up at the real empty crown and
+    // bumps it (the bump_drive row: stretch back, wind-up squash, the drive and its contact frame at 15),
+    // beams as the plan is laid, then stares after the roll; back from the wide it leans toward the plan at its feet and beams, looks up at the real empty crown and
     // freezes (the freeze row, held to the cut).
     if (f >= 8) {
       let pose, fi;
       if (f < 13) { pose = "march"; fi = charFrameAt("cog", "close", "march", lt - 8 / 12); }
-      else if (f < 18) { pose = "bump"; fi = f - 13; }
+      else if (f < 18) { pose = "bump_drive"; fi = f - 13; }
       else if (f < 30) { pose = "happy"; fi = charFrameAt("cog", "close", "happy", lt - 18 / 12, false); }
       else if (f < S13_BACK + 2) { pose = "track"; fi = f < 32 ? 0 : (f < 37 ? 1 : 2); }
       else if (f < S13_BACK + 6) { pose = "point"; fi = f < S13_BACK + 4 ? 0 : 1; }
@@ -4841,7 +4843,7 @@
     // Crop of the native terrace: the dome near the top, all five sockets (x=91..181) and Cog whole at every
     // tap inside the frame with a margin on both sides. The ledge Cog stands and hops on is the top lip of the
     // CRT bezel, drawn in the close-up at native y=LEDGE under the crown band.
-    const cx0 = vpW >= 340 ? 70 : 74;
+    const cx0 = vpW >= 340 ? 72 : 74;
     const cy0 = 30;
     const LEDGE = 90;
     const nW = Math.ceil(vpW / SC) + 1, nH = Math.ceil(vpH / SC) + 1;
@@ -4918,9 +4920,18 @@
       const gx = mGems[i].x, gy = mGems[i].y;
       const gs = CANON_GEMS[i];
       if (age >= -0.02 && age < 0.12) {
-        // Frame 1: the missing gem's bright outline in its own colour, hollow inside.
-        drawDiamondOutlineNat(nat, gx, gy, 4, i === 4 ? 6 : gs.fill);
-        drawDiamondOutlineNat(nat, gx, gy, 3, i === 4 ? 55 : gs.hi);
+        // Frame 1: the missing gem's bright outline in its own colour, hollow inside. The fifth, the obsidian
+        // gem in its silver bezel, burns as a white gem with a black core so it parts from the bezel's grey.
+        if (i === 4) {
+          drawDiamondOutlineNat(nat, gx, gy, 4, 7);
+          drawDiamondOutlineNat(nat, gx, gy, 3, 48);
+          drawDiamondOutlineNat(nat, gx, gy, 2, 0);
+          drawDiamondOutlineNat(nat, gx, gy, 1, 0);
+          nat[gy * WORLD_W + gx] = 0;
+        } else {
+          drawDiamondOutlineNat(nat, gx, gy, 4, gs.fill);
+          drawDiamondOutlineNat(nat, gx, gy, 3, gs.hi);
+        }
         nat[(gy - 2) * WORLD_W + gx - 1] = 7;
         // Tink: three short white ticks off the rim
         nat[(gy - 7) * WORLD_W + gx] = 7;
@@ -4930,8 +4941,16 @@
         nat[(gy - 3) * WORLD_W + gx + 7] = 7;
         nat[(gy - 4) * WORLD_W + gx + 8] = 7;
       } else if (age >= 0.12 && age < 0.28) {
-        // Frame 2: the ghost fades to its trail colour.
-        drawDiamondOutlineNat(nat, gx, gy, 4, i === 4 ? 50 : gs.trail);
+        // Frame 2: the ghost fades to its trail colour (the fifth to pale grey round its black core).
+        if (i === 4) {
+          drawDiamondOutlineNat(nat, gx, gy, 4, 49);
+          drawDiamondOutlineNat(nat, gx, gy, 3, 50);
+          drawDiamondOutlineNat(nat, gx, gy, 2, 0);
+          drawDiamondOutlineNat(nat, gx, gy, 1, 0);
+          nat[gy * WORLD_W + gx] = 0;
+        } else {
+          drawDiamondOutlineNat(nat, gx, gy, 4, gs.trail);
+        }
       }
     }
 
@@ -4963,18 +4982,18 @@
     if (lt < tapTimes[0] - RISE) {
       // Cog comes up onto the lip from below the frame in two hops while the paper sound tails, still wide-eyed
       // from Shot 13's freeze: the first shows its goggles and wrench over the bottom edge and drops back, the
-      // second clears the lip and lands under the first socket (the tap_back row's airborne tilt and crouch),
-      // then looks up searching.
+      // second clears the lip and lands under the first socket (the tap_back_wide row's airborne tilt and
+      // crouch: tap_back with the freeze's wide eyes), and the first hop's rise settles into the searching face.
       const arc = (u, a, b, peak) => a + (b - a) * u - 4 * ((a + b) / 2 - peak) * u * (1 - u);
       const x0 = clinkX(0) + 6 * SC, x1 = clinkX(0);
       const low = vpH + 30 * SC;
       if (lt < 0.10) {
-        drawCog("tap_back", 1, x0, arc(lt / 0.10, vpH + 34 * SC, low, vpH + 10 * SC));
+        drawCog("tap_back_wide", 1, x0, arc(lt / 0.10, vpH + 34 * SC, low, vpH + 10 * SC));
       } else if (lt < 0.20) {
         const u = (lt - 0.10) / 0.10;
-        drawCog("tap_back", 1, x0 + (x1 - x0) * u, arc(u, low, restY, restY - 8 * SC));
+        drawCog("tap_back_wide", 1, x0 + (x1 - x0) * u, arc(u, low, restY, restY - 8 * SC));
       } else {
-        drawCog(lt < 0.25 ? "tap_back" : "search_up", 0, x1, restY);
+        drawCog("tap_back_wide", 0, x1, restY);
       }
       return;
     }
@@ -4989,7 +5008,8 @@
       if (dt < -RISE) {
         drawCog("search_up", i === 0 ? 0 : searchFi(i - 1), fromX, restY);
       } else if (dt < -RISE + 0.06) {
-        drawCog("tap_back", 0, fromX, restY);
+        // The crouch before the first hop still wide-eyed; the first rise settles into the searching face
+        drawCog(i === 0 ? "tap_back_wide" : "tap_back", 0, fromX, restY);
       } else if (dt < -HIT) {
         const u = (dt + RISE - 0.06) / (RISE - 0.06 - HIT);
         const x = fromX + (clinkX(i) - fromX) * u;
@@ -5086,20 +5106,25 @@
     // The wrench Cog lost in Shot 14 lies flat where it fell, on the deck right of the A button
     drawChar(fb, vpW, vpH, "cog", "close", "wrench", 3, 182 - ox, 149 - oy);
 
-    // Beats (lt): look up 0.00..1.60, Cog turns to Moy 1.60, eye contact 1.80..2.30, bubble 2.30..3.50,
+    // Beats (lt): Cog lands 0.00..0.33, look up 0.00..1.60, Cog turns to Moy 1.60, eye contact 1.80..2.30, bubble 2.30..3.50,
     // Moy's hop-off 3.50..4.70, Cog's little hop 4.15..4.45, Cog alone to 5.00.
     const BUBBLE0 = 2.30, BUBBLE1 = 3.50, HOP0 = 3.50, HOP1 = 4.70;
 
     // 1) Cog stays under the crown without the wrench it dropped in Shot 14 (ground y 197, left of the bench):
-    //    it looks up at the empty crown, sagging and blinking; turns to Moy (1.60) and watches; gives one
-    //    little "go on" hop as Moy leaves, and watches where it went.
+    //    it lands from the hop down off the machine that ends Shot 14's shrug (the bare_drop row: two frames
+    //    falling in from up and right, a squash on the grass), looks up at the empty crown, sagging and
+    //    blinking; turns to Moy (1.60) and watches; gives one little "go on" hop as Moy leaves, and watches
+    //    where it went.
     {
-      let pose, fi;
-      if (lt < 1.60) { pose = "bare_look_up"; fi = charFrameAt("cog", "close", "bare_look_up", lt); }
+      let pose, fi, cx = 90, cy = 197;
+      const DROP = [[100, 150], [94, 178]];
+      if (lt < 2 / 12) { pose = "bare_drop"; fi = 0; [cx, cy] = DROP[Math.floor(lt * 12 + 1e-6)]; }
+      else if (lt < 4 / 12) { pose = "bare_drop"; fi = 1; }
+      else if (lt < 1.60) { pose = "bare_look_up"; fi = charFrameAt("cog", "close", "bare_look_up", lt - 4 / 12); }
       else if (lt < 4.15) { pose = "bare_watch"; fi = charFrameAt("cog", "close", "bare_watch", lt - 1.60); }
       else if (lt < 4.15 + charRowSec("cog", "close", "go_on")) { pose = "go_on"; fi = charFrameAt("cog", "close", "go_on", lt - 4.15, false); }
       else { pose = "bare_watch"; fi = charFrameAt("cog", "close", "bare_watch", lt - 4.82); }
-      drawChar(fb, vpW, vpH, "cog", "close", pose, fi, 90 - ox, 197 - oy);
+      drawChar(fb, vpW, vpH, "cog", "close", pose, fi, cx - ox, cy - oy);
     }
 
     // 2) Moy opens where Shot 13 left it, sitting on the grass in front of the bench (160, 189), facing left and
@@ -5332,6 +5357,11 @@
   const CUT_INS = {
     // The fake-out beat on the bench: both Moys and the A button, dead still, back to x1 on the flash
     shot06: { len: 4.25, at: (lt) => (lt < 1.25 ? { cx: 146, cy: 148, dx: 0, dy: -14 } : null) },
+    // Boom's acting on the carpet: the frown up at the dead marquee, the inhale and the roar's first frames, Boom
+    // whole and centred (dx takes out the settle drift, dy the renderer's 16 px tilt); x1 again as the rings
+    // reach the cloud
+    shot11: { len: 3.25, at: (lt) => (lt >= 13 / 12 && lt < 23 / 12
+      ? { cx: 192, cy: 178, dx: 6 - camDrift(lt, 0.0, 1.70, 6), dy: -16 } : null) },
     // As the camera's 8 px creep ends: the guilty stare, Zip on the right and the red gem in its coil on the left
     shot08: { len: 3.00, at: (lt) => (lt >= 1.75 ? { cx: 218, cy: 172, dx: 8, dy: 0 } : null) },
     // Grim's stare and smirk (Grim has just stopped; the pre-roll drift has settled at 6 px), Grim right of centre
@@ -6002,14 +6032,15 @@ class AnimaticAudio {
     add(5.80, () => this.tone(1100, 0.09, { type: "sine", endFreq: 1650, vol: 0.16, bus: "sfx" })); // squeak 1
     add(6.25, () => this.tone(1200, 0.09, { type: "sine", endFreq: 1800, vol: 0.16, bus: "sfx" })); // squeak 2
     add(6.62, () => { this.tone(1568, 0.18, { type: "sine", vol: 0.20, bus: "sfx" }); this.tone(2093, 0.24, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.05 }); }); // sparkle ding
-    add(7.08, () => this.tone(290, 0.04, { type: "triangle", endFreq: 170, vol: 0.11, bus: "sfx" })); // walk step 1
-    add(7.28, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.11, bus: "sfx" })); // walk step 2
-    add(7.48, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.11, bus: "sfx" })); // walk step 3
-    add(7.90, () => this.tone(265, 0.06, { type: "square", endFreq: 135, vol: 0.18, bus: "sfx" })); // single wooden stool clack
-    add(8.15, () => { this.tone(920, 0.04, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.18, filterFreq: 2600 }); }); // crisp A click
-    add(8.30, () => { // hopeful ba-ding sagging into sluggish low hum!
+    add(6.92, () => this.tone(290, 0.04, { type: "triangle", endFreq: 170, vol: 0.11, bus: "sfx" })); // walk step 1
+    add(7.08, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.11, bus: "sfx" })); // walk step 2
+    add(7.25, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.11, bus: "sfx" })); // walk step 3
+    add(7.67, () => this.tone(265, 0.06, { type: "square", endFreq: 135, vol: 0.18, bus: "sfx" })); // single wooden bench clack (frame 26)
+    [7.92, 8.00].forEach((tt) => add(tt, () => this.tone(240, 0.03, { type: "triangle", endFreq: 160, vol: 0.07, bus: "sfx" }))); // the shuffle along the seat
+    add(8.67, () => { this.tone(920, 0.04, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.18, filterFreq: 2600 }); }); // crisp A click (contact frame 38)
+    add(8.83, () => { // hopeful ba-ding as the screen wakes (frame 40), sagging into a short low hum
       this.tone(523, 0.12, { type: "triangle", vol: 0.24, bus: "sfx" });
-      this.tone(659, 0.55, { type: "triangle", endFreq: 145, vol: 0.24, bus: "sfx", delay: 0.11 });
+      this.tone(659, 0.22, { type: "triangle", endFreq: 145, vol: 0.24, bus: "sfx", delay: 0.11 });
     });
 
     // --- SHOT 03 (9.00..12.25 s): M2 Slow Load: one tick per block on a 4 Hz beat, then the ninth never comes ---
