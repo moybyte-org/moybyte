@@ -31,7 +31,7 @@ not a gap; a row nobody chose is.
 | Optimisation level | `-O2`; the XIAO `-Os` | `-O2` | `-Os` | consoles and XIAO DECIDED (`sdkconfig.board`); C3 INHERITED from MicroPython's `sdkconfig.riscv`, which the P4 does not take; per-module `-Os` (shell, SSH, loaders) is chip-agnostic | none; the C3's matches the XIAO's reason |
 | Core pinning | the VM core 1; audio feeder core 1; a native module and a service core 1; input, flush, radio core 0 | the VM core 1; audio feeder core 0 (A/B'd 2026-11-05); modules and services core 0 | one core | DECIDED: `native/moy_kernel/moy_tasks.h`, each P4 `mpconfigboard.h`, `native/moy_elf/moy_os_proc.c` | none |
 | The BLE host task (NimBLE) | core 1, the VM's, at `configMAX_PRIORITIES - 4`, above the VM | core 0 | no BLE | INHERITED: MicroPython's `sdkconfig.ble` pins it to core 1 so MicroPython's `bluetooth` module shares the VM's core, and every S3 board builds with that module off (`MICROPY_PY_BLUETOOTH 0`); the P4s do not take `sdkconfig.ble` | a connected BLE pad's or keyboard's traffic preempts the VM on the S3s, the opposite of the core split `moy_tasks.h` describes |
-| Task watchdog | 15 s, panics, armed by the console's frame feed (`native/moy_kernel/moy_wd.c`) | the same | 5 s, warns only, never armed | consoles DECIDED (GitHub issue 160); the Zeros INHERITED: `device/zero_host.py` never feeds it, and their `sdkconfig.board` keeps IDF's default | a Zero whose loop hangs stays hung until a power cycle (a board-class gap, on the XIAO too) |
+| Task watchdog | 15 s, panics, armed by the console's frame feed (`native/moy_kernel/moy_wd.c`); the XIAO's by its serving loop's turn | the same | 15 s, panics, armed by the serving loop's turn | consoles DECIDED (GitHub issue 160); the Zeros DECIDED (#105): `device/zero_host.py`'s `pump` feeds it, each Zero's `sdkconfig.board` panics, `tests/glass/test_web.py` hangs a turn on glass | none |
 | Interrupt watchdog | 800 ms | 800 ms | 300 ms | INHERITED: ESP-IDF's default rises with PSRAM | none |
 | Stack overflow detection | canary at a context switch only | hardware stack guard (IDF default) | canary only | INHERITED: the C3's guard is off by MicroPython's `sdkconfig.c3usb` (ESP-IDF issue 14456) | an S3 overflow is caught later, or as corruption |
 | A crash record's backtrace | four frames | `ra` only | `ra` only | INHERITED from the RISC-V ABI (no frame walk without `eh_frame`); the P4s also keep a core dump in flash | a P4 or C3 crash record names less |
@@ -108,9 +108,10 @@ internal SRAM to PSRAM (the natpsram branch).
    `CONFIG_I2S_ISR_IRAM_SAFE` on the T-Deck and the CoreS3, as the P4s did,
    priced in IRAM (it pulls GDMA's ISR into IRAM on the S3) and A/B'd with the
    pmem-spam fixtures.
-5. **A Zero's loop is never watched.** Feed the kernel's watchdog from
-   `device/zero_host.py`'s loop and give both Zeros the consoles' panic and
-   timeout, so a hung store host restarts and leaves a crash record.
+5. **A Zero's loop is never watched.** DECIDED: `device/zero_host.py`'s
+   loop feeds the kernel's watchdog once a turn, and both Zeros take the
+   consoles' panic and timeout, so a hung store host restarts and leaves a
+   crash record.
 6. **The XIAO tests its PSRAM at every boot.** Take the consoles'
    `CONFIG_SPIRAM_MEMTEST=` line.
 7. **`MOY_HOT` is Xtensa-only by its guard, not by a measurement.** A/B the

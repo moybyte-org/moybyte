@@ -1,5 +1,6 @@
 """The Zero's serve loop (`zero_host.pump`): a turn that raises is said and
-the loop goes on, and Ctrl-C still drops it to the REPL."""
+the loop goes on, Ctrl-C still drops it to the REPL, and every turn feeds the
+kernel's task watchdog, which the loop's end stops feeding."""
 
 import sys
 from pathlib import Path
@@ -28,10 +29,24 @@ class _Clock:
         return a - b
 
 
+class _Kernel:
+    """moy_kernel's watchdog half: what was fed, and whether it rests."""
+
+    def __init__(self):
+        self.log = []
+
+    def feed(self):
+        self.log.append("feed")
+
+    def rest(self):
+        self.log.append("rest")
+
+
 @pytest.fixture
 def loop(monkeypatch):
     monkeypatch.setattr(zero_host, "time", _Clock())
     monkeypatch.setattr(zero_host, "_TURN", [None])
+    monkeypatch.setattr(zero_host, "moy_kernel", _Kernel())
     return zero_host
 
 
@@ -70,3 +85,26 @@ def test_the_same_error_is_said_again_after_a_second(loop, capsys):
         loop.pump()
     said = [ln for ln in capsys.readouterr().out.splitlines() if "ZERO turn ERR" in ln]
     assert said == ["ZERO turn ERR ValueError: bad"] * 2
+
+
+def test_every_turn_is_fed_and_ctrl_c_stops_the_feed(loop):
+    seen = []
+
+    def turn():
+        seen.append(list(loop.moy_kernel.log))
+        if len(seen) == 3:
+            raise KeyboardInterrupt
+        if len(seen) == 2:
+            raise OSError(113)      # a failed turn is still a turn the loop came round to
+
+    loop._TURN[0] = turn
+    with pytest.raises(KeyboardInterrupt):
+        loop.pump()
+    # each turn runs after its feed, and the REPL the interrupt drops to is not watched
+    assert seen == [["feed"], ["feed"] * 2, ["feed"] * 3]
+    assert loop.moy_kernel.log == ["feed"] * 3 + ["rest"]
+
+
+def test_no_turn_neither_feeds_nor_arms(loop):
+    loop.pump()
+    assert loop.moy_kernel.log == ["rest"]

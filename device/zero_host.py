@@ -94,6 +94,10 @@ try:
     import moy_net
 except ImportError:                  # host: this module is import-only there
     moy_net = None
+try:
+    import moy_kernel
+except ImportError:                  # host
+    moy_kernel = None
 
 ROOT = "/moy"
 CARTS_DIR = ROOT + "/carts"
@@ -1452,15 +1456,28 @@ def pump():
     A turn that raises is said on the serial line and the loop goes on, so
     one failed turn (a MemoryError on the C3's one heap) never leaves the
     board at the REPL, neither serving nor resetting. The same error again
-    is said once a second, not every turn."""
+    is said once a second, not every turn.
+
+    Each turn feeds the kernel's task watchdog (native/moy_kernel/moy_wd.c),
+    as a console's frame does: a turn that never ends panics the board into
+    a crash record and a restart (the timeout is the board's sdkconfig.board).
+    The loop's end, Ctrl-C included, stops the feed, so the REPL is never
+    watched."""
     turn = _TURN[0]
     said = [None, 0]
-    while turn is not None:
-        try:
-            turn()
-        except Exception as exc:         # noqa: BLE001 -- the next turn retries
-            _turn_failed(exc, said)
-        time.sleep_ms(10)
+    kernel = moy_kernel
+    try:
+        while turn is not None:
+            if kernel is not None:
+                kernel.feed()
+            try:
+                turn()
+            except Exception as exc:     # noqa: BLE001 -- the next turn retries
+                _turn_failed(exc, said)
+            time.sleep_ms(10)
+    finally:
+        if kernel is not None:
+            kernel.rest()
 
 
 def _turn_failed(exc, said):
