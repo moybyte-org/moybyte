@@ -131,7 +131,7 @@ class Desktop:
             if st != rung[0]:
                 rung[0] = st
                 ws.saver_state(st == moy_loop.SAVER)
-            ws.frame(dt)
+            console_frame(ws, dt)
             n = fs.frames_drawn
             if not boot.done:
                 boot.first_frame(ws)
@@ -165,6 +165,21 @@ class Desktop:
         upd = getattr(ws, "updater", None)
         moy_loop.health(upd is not None and not getattr(upd, "confirmed", True))
         return self
+
+
+def console_frame(ws, dt):
+    """The console's frame, where the Python heap may be short: a frame it
+    could not hold gets back what the WM keeps as caches in PSRAM (the fit
+    check's release: the home's retained frame, a dialog's held page, parked
+    stamps), one a frame, so the heap can grow into the room they leave
+    above the C side's reserve (`MOYBYTE_GC_SPLIT_RESERVE`); the next frame
+    draws again. With nothing left to give back the error is the frame's."""
+    try:
+        ws.frame(dt)
+    except MemoryError:
+        if not ws.wm.release_cache():
+            raise
+        print("Moybyte frame: the heap was short, a cache given back")
 
 
 def _front_binder(ws, comp, game, sys_canvas, glass, loop):
