@@ -131,6 +131,15 @@ endif()
 add_library(moy_wamr STATIC ${MOY_WAMR_SRCS}
     ${CMAKE_CURRENT_LIST_DIR}/moy_wasm_thread.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wasm_mem.c)
+# -Os after the build's own level (the consoles build -O2) for the loaders and
+# the wasm-c-api: they run when a module loads, never inside a call, and a
+# board's image pays for them in both OTA slots.
+set_source_files_properties(
+    ${MOY_WAMR_CORE}/iwasm/aot/aot_loader.c
+    ${MOY_WAMR_CORE}/iwasm/interpreter/wasm_loader.c
+    ${MOY_WAMR_CORE}/iwasm/common/wasm_loader_common.c
+    ${MOY_WAMR_CORE}/iwasm/common/wasm_c_api.c
+    PROPERTIES COMPILE_OPTIONS -Os)
 
 idf_build_get_property(_moy_wamr_inc INCLUDE_DIRECTORIES GENERATOR_EXPRESSION)
 idf_build_get_property(_moy_wamr_opts COMPILE_OPTIONS GENERATOR_EXPRESSION)

@@ -274,7 +274,7 @@ They lived here alone until then, which made "the browser can update the board
 that serves it" true on exactly one board of four. What stays this board's own
 is the BACKEND behind them: `ZeroUpdate` drives the install slice by slice in
 the poll loop, where a board with a screen instead hands its glass back
-(`moy_webhost.ConsoleUpdate`) and lets its own update screen do the work. The
+(`console_webhost.ConsoleUpdate`) and lets its own update screen do the work. The
 two are not one class behind a flag, for the reason `confirm_when_serving` is
 not one with `confirm_when_healthy`: the backend is where the claim about this
 hardware lives.

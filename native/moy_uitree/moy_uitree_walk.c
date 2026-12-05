@@ -1477,18 +1477,8 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
     sc = sc > e->fs ? sc : 0;
     int t = N->nbtn, opts = tone || (t & ~LT_CHAR) || sc || cap > 0;
     int lines = (t & LT_WRAP) == LT_WORD || (t & LT_LINES) ? (N->btn ? N->btn : 16) : 0;
-    // wrap="char": lines of what fits the page's width, cut anywhere, each a label
-    uint32_t per = 0;
-    if ((t & LT_WRAP) == LT_CHAR) {
-        moy_font_info_t fi;
-        moy_ui_font(s->cart, MOY_UI_FONT_UI, &fi);
-        int cw = fi.w * e->fs;
-        per = (uint32_t)((e->pw - 32) / (cw > 1 ? cw : 1));
-        if (per < 8)
-            per = 8;
-    }
-    // `per` characters a line (a UTF-8 sequence is one); one line however long unwrapped,
-    // none for an empty text cut by character (the reference's range over its length)
+    // wrap="char": lines each a label, cut where its glyphs fill the label's width; one line
+    // however long unwrapped, none for an empty text cut by character
     if ((t & LT_WRAP) == LT_CHAR && !n1)
         return;
     int face = ((t >> LT_FACE_SHIFT) & 7) - 1;
@@ -1513,20 +1503,21 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
     const char *txt = e->scratch.p + a1;
     uint32_t at = 0;
     do {
-        uint32_t m = at, chars = 0;
-        while (m < n1 && chars < per) {
-            m++;
-            while (m < n1 && (txt[m] & 0xc0) == 0x80)
-                m++;
-            chars++;
-        }
-        if ((t & LT_WRAP) != LT_CHAR)
-            m = n1;
+        uint32_t m = n1;
         if (opts) {
             moy_ui_api_text(c, lines, (t >> LT_ALIGN_SHIFT) & 7, tone, face);
             moy_ui_api_text_size(c, sc, cap);
         }
         moy_ui_over_none(&o);
+        if ((t & LT_WRAP) == LT_CHAR) {
+            // the most of the rest its line draws whole, a character (a UTF-8 sequence) at least
+            m = at + (uint32_t)moy_ui_api_label_fit(c, s, sspan(e, a1 + at, n1 - at), opts ? &o : NULL);
+            if (m == at) {
+                m++;
+                while (m < n1 && (txt[m] & 0xc0) == 0x80)
+                    m++;
+            }
+        }
         if (h) {
             int32_t out[5];
             moy_ui_api_measure(c, s, MOY_UI_MEASURE_LABEL, sspan(e, a1 + at, m - at), opts ? &o : NULL, out);
@@ -3483,6 +3474,7 @@ static int foot_label(uit_t *e, int k)
 
 static int32_t fixed_h(uit_t *e, int k);
 static int placed_shown(uit_t *e, int k, int model, int row);
+static int row_lines(uit_t *e, int k, int model, int row, int32_t room, int32_t h);
 static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                   const int32_t r[4]);
 
@@ -3501,14 +3493,14 @@ static int32_t foot_stacked(uit_t *e, int k)
     return any ? h : 0;
 }
 
-// The foot's line over its buttons (`_foot_line`): its label's line, else 0.
+// The foot's line over its buttons (`_foot_line`): its label's line at the font scale, else 0.
 static int foot_line(uit_t *e, int k)
 {
     if (foot_label(e, k) < 0)
         return 0;
     moy_font_info_t fi;
     int line = moy_font_info(moy_text_print_font(), &fi) ? fi.line : 8;
-    return line + ((e->flags & UIT_F_DESK) ? 8 : 4 * e->fs);
+    return line * e->fs + ((e->flags & UIT_F_DESK) ? 8 : 4 * e->fs);
 }
 
 // The page's shown foot (`_foot_of`): at its root, or in the shown case of a switch there.
@@ -4394,7 +4386,8 @@ static void canvas_draw(uit_t *e, int k, int model, int row, int x, int y, int w
 // -- the fit report (`uit_fits`) ---------------------------------------------------------
 
 // A text the toolkit drew, for the node being drawn (moy_ui_fit_fn).
-static void fit_told(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int room, int how)
+static void fit_told(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int h, const int32_t clip[4],
+                     int room, int how)
 {
     uit_t *e = ud;
     char id[UIT_ID_MAX + 1] = "";
@@ -4403,8 +4396,11 @@ static void fit_told(void *ud, const uint8_t *p, size_t n, int x, int y, int w, 
         node_id(e, e->fit_k, e->fit_model, e->fit_row, id);
         kind = NODE(e->fit_k)->kind;
     }
-    uit_buf_printf(&e->fits, "%s\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%.*s\x1e", id, kind, how, x, y, w, room,
-                   (int)n, (const char *)p);
+    int32_t c[4] = {x, y, x + w, y + h};
+    if (clip != NULL)
+        memcpy(c, clip, sizeof c);
+    uit_buf_printf(&e->fits, "%s\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%.*s\x1e", id,
+                   kind, how, x, y, w, h, (int)c[0], (int)c[1], (int)c[2], (int)c[3], room, (int)n, (const char *)p);
 }
 
 void uit_fits_on(uit_t *e, int on)
@@ -5552,6 +5548,8 @@ static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int 
         }
         kids[n] = (int16_t)g, km[n] = (int16_t)model, kr[n] = (int16_t)row;
         hs[n] = fixed_h(e, g);
+        if (kind == UIT_ROW && (NODE(g)->lit & RW_WRAP) && hs[n] > 0)
+            hs[n] *= row_lines(e, g, model, row, r[2], hs[n]);     // a wrap= row: a line each
         if (hs[n] > 0)
             fixed += hs[n];
         else if (hs[n] < 0)
@@ -5926,18 +5924,77 @@ static int canvas_tall(uit_t *e, int k)
     return 0;
 }
 
+// A wrap= row's cells on lines `room` wide (its pad= in from each end), each cell's line in
+// `line`: a fixed cell at its natural width, gap= apart, one that does not fit starting the next
+// line; a fill there with two rows' height at least, the rest of its line where it draws.
+// Answers the lines.
+static int wrap_lines(uit_t *e, int k, int model, int row, const int16_t *kids, const int16_t *km,
+                      const int16_t *kr, int n, int32_t room, int32_t h, uint8_t *line)
+{
+    const uit_node_t *R = NODE(k);
+    int32_t gap = space_of(e, R->t_value, model, row, 2), used = 0;
+    int at = 0, empty = 1;
+    room -= 2 * space_of(e, R->t_aux, model, row, 0);
+    for (int i = 0; i < n; i++) {
+        int32_t v = natural(e, kids[i], km[i], kr[i], h);
+        if (v < 0)
+            v = 2 * h;
+        if (!empty && used + gap + v > room)
+            at++, used = 0, empty = 1;
+        used += (empty ? 0 : gap) + v;
+        empty = 0;
+        line[i] = (uint8_t)at;
+    }
+    return at + 1;
+}
+
+// How many lines wrap= row `k` takes `room` wide, each `h` tall.
+static int row_lines(uit_t *e, int k, int model, int row, int32_t room, int32_t h)
+{
+    int16_t kids[PLACE_KIDS], km[PLACE_KIDS], kr[PLACE_KIDS];
+    uint8_t line[PLACE_KIDS];
+    int st = 0, sts = 0, n = row_kids(e, k, model, row, kids, km, kr, &st, &sts);
+    return n ? wrap_lines(e, k, model, row, kids, km, kr, n, room, h, line) : 1;
+}
+
+static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
+                     const int32_t r[4], int16_t *kids, int16_t *km, int16_t *kr, int n);
+
 static void row_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                       const int32_t r[4])
 {
     int16_t kids[PLACE_KIDS], km[PLACE_KIDS], kr[PLACE_KIDS];
-    int32_t nat[PLACE_KIDS], ws[PLACE_KIDS], base[PLACE_KIDS];
-    int st = 0, st_shown = 0, mid = -1, grow = 0;
+    int st = 0, st_shown = 0;
     int n = row_kids(e, k, model, row, kids, km, kr, &st, &st_shown);
     const uit_node_t *R = NODE(k);
     if (st && !st_shown && !e->placing) {
         moy_ui_box_t b = {(int16_t)r[0], (int16_t)r[1], (int16_t)r[2], (int16_t)r[3]};
         moy_ui_api_status_band(c, s, b);        // a status row's band, its line hidden
     }
+    int32_t lh = R->kind == UIT_ROW && (R->lit & RW_WRAP) ? fixed_h(e, k) : 0;
+    uint8_t line[PLACE_KIDS];
+    int lines = lh > 0 && n > 1 ? wrap_lines(e, k, model, row, kids, km, kr, n, r[2], lh, line) : 1;
+    if (lines < 2) {
+        row_line(e, c, s, k, model, row, r, kids, km, kr, n);
+        return;
+    }
+    for (int a = 0, li = 0; a < n; li++) {      // a wrap= row's lines, `lh` apart down its rect
+        int b = a;
+        while (b < n && line[b] == li)
+            b++;
+        int32_t lr[4] = {r[0], r[1] + li * lh, r[2], lh};
+        row_line(e, c, s, k, model, row, lr, kids + a, km + a, kr + a, b - a);
+        a = b;
+    }
+}
+
+// One line of a row's cells across `r`.
+static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
+                     const int32_t r[4], int16_t *kids, int16_t *km, int16_t *kr, int n)
+{
+    int32_t nat[PLACE_KIDS], ws[PLACE_KIDS], base[PLACE_KIDS];
+    int mid = -1, grow = 0;
+    const uit_node_t *R = NODE(k);
     for (int i = 0; i < n; i++) {
         nat[i] = natural(e, kids[i], km[i], kr[i], r[3]);
         grow += nat[i] < 0;

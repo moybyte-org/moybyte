@@ -325,6 +325,7 @@ handler)` is a handler no person sees, named by a node's `on=` or
 | `hint=` | the hints band's words for it (`""` keeps it out of the band) |
 | `icon=` | the icon a button or tool shows for it |
 | `push=` | a page function the action opens, with no handler |
+| `unit=` | the unit it belongs to: live only while a switch case of that unit shows (Python's case `(body, "code")`, Lua's `{ body, unit = "code" }`), so two units may share a key; a key that reaches two shown units is U08. A hook takes it too |
 
 The commands a handler gives: `ui.push(page)` opens a page over this one,
 `ui.pop()` closes it, `ui.focus(key)` moves focus to a node,
@@ -334,13 +335,25 @@ handler (a service's message, a callback), which it runs before the next
 frame. The hook named `opened` runs as the app opens: where an app fills its
 models and reads its prefs.
 
-A page that shows one row takes it as its argument: a Lua page declares
-`arg=` (a `row_of`) and is pushed with its row (`ui.push("thread", row)`), a
-compiled one by `ut_push_row`. The push writes the row into that state, and
-each page on the stack keeps the row it was pushed with: when the page over
-it pops, the state holds that row again (where it still stands), so a page
-pushed over itself on another row steps back to its own. A Python page is a
-function and carries its argument itself: `ui.push(lambda: thread(key))`.
+A work is a step the engine runs once a frame while its condition holds,
+after the frame's input and paint, as a handler: Python's
+`ui.work("index", step, "busy", budget=4)`, Lua's
+`ui.work("index", step, "busy", { budget = 4 })`. The step takes nothing
+and reads state; `budget=` is the milliseconds a step should take (an int of
+1 to 16, W02), and a step past it is counted in the trace's line for the
+run, one line where it falls due and one where it ends, with what it wrote.
+A work with `unit=` steps only while its unit shows.
+
+A page that shows one row takes it as its argument: it declares `arg=` (a
+`row_of`) and is pushed with its row, Python's `ui.page("Thread", arg="sel")`
+by `ui.push(thread, row)`, Lua's by `ui.push("thread", row)`, a compiled one
+by `ut_push_row`. The push writes the row into that state (Python's once the
+pushed page is built, since only its build names its `arg=`), and each page
+on the stack keeps the row it was pushed with: when the page over it pops,
+the state holds that row again (where it still stands), so a page pushed
+over itself on another row steps back to its own. A push that hands a page
+no row, a row of another model or a key no row has, or a row to a page with
+no `arg=`, is P04 at the push.
 
 A page's `shown=` names an action or hook that takes nothing, which runs
 each time the page becomes the top page: at its push, and at the Back
@@ -379,7 +392,10 @@ name (true where a bool is true, a number non-zero, a text non-empty, a
 model holds rows; an enum is compared, `mode=a`), `!name`,
 `name=value` or `name!=value`, joined by `&&` or by `||` but never both.
 `ui.derive("ok", cond="a && (b || c)")` names a longer one, and
-`ui.derive("line", text="...")` a template. Every node takes `shown=`, which
+`ui.derive("line", text="...")` a template. A Python derive reads the state
+and the derives declared above it, so its one cycle is a derive that reads
+itself; a Lua derive may read one declared below it, and two that read each
+other are a cycle too (G01). Every node takes `shown=`, which
 hides it while its condition is false.
 
 **Strict errors.** Every mistake is an error with a code, the app's file and
@@ -399,7 +415,16 @@ takes a function last in Lua. The tables spell each kind as Python calls
 it; Lua passes the props in a table after the head
 (`ui.toggle("loud", { label = "Loud" })`, §1). Every node takes `shown=`; a
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
-Python's alone.
+Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
+`lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
+never meets L03 either. `panes`, `pane`, `tools` and `text_editor` stand
+only on a placed page, and the Python front end holds what they need beyond
+the C engine: the text editor's drawing and its document (`ui.doc`,
+`runtime/uitree/uitree_editor.py`, `uitree_doc.py`) and the panes'
+stand-ins; it also decodes every picture named by an image value
+(`ui.image`, `ui.pictures`, a card's `image=`, `uitree_pics.py`). A Lua
+app's frame runs in moycore on the C engine alone, which holds none of
+those bodies; `tests/uitree_contract/known.json` lists each gap.
 
 **The page and its regions**
 
@@ -494,7 +519,8 @@ path of its own (owner, 2026-10-29). A long document is a `text_view` or a
 - `wrap=True` packs its children from its start at their natural widths (a
   group as wide as its widest child), one that does not fit starting a line
   under them (the desk home's buttons); in a group's column the row stands
-  at its cell;
+  at its cell; on a placed page each line is a row tall and the stack gives
+  the row its lines (Notes' tools in a narrow window);
 - a row of buttons wider than its room closes its gaps, then stands its
   labelled icon buttons as their icons alone, from the end, until it fits;
   a row from a model's cells (`ui.rows(dir="row")`) keep their labels and
@@ -768,7 +794,8 @@ below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col
 its fields. A long press on its text, or a right click, takes the word there
 (a selection it lands in stays) and offers Cut, Copy and Paste at the
 pointer, each the page's action of that name where it declares one; a held
-finger that moves pans the text. A document is Python's (Lua has no `ui.doc`).
+finger that moves pans the text. A document is Python's: Lua has no `ui.doc`
+(see "The kinds").
 
 **The editor handle (#112).** `open_editor` hands the cart the console's own
 text editor over one document, and the page shows it: `s.note.adopt(ed)`
@@ -1157,7 +1184,8 @@ which the host makes current first, or the focused one's on a gamepad's X; `more
 gamepad's Y, where a keyboard presses the action's own letter, and a Lua or compiled app's
 also `m`). One engine rule runs X, Y and that `m` on every tier
 (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where the action hangs
-from a list's node, else on the page, never into a field's open edit or under a dialog. Under a gamepad, which types no
+from a list's node, else on the page, never into a field's open edit or under a dialog; the
+system menu offers both as rows, for a pad with no X or Y (`Layer.pad_roles`). Under a gamepad, which types no
 letter, the band names no letter key: it names the `menu` and `more` actions by X and Y
 (their `hint=`; `hint=""` leaves them out), and a label's key after a tab is not shown. `home`, `full` and `system` are the
 shell's (K01), and two actions on one key is K02. A canvas that takes keys of its own does so in its `keys=`
@@ -2101,7 +2129,9 @@ slider <id> <label> <min> <max> <v>    a value from min to max
 ```
 
 An id is the program's own word, at most 16 bytes; a label runs to the
-numbers that end its line. A press, a toggle's change or a slider's step
+numbers that end its line. A text row's value stands beside its label in
+the desk's menu, and on a line of its own under it in a handheld's control
+centre (`runtime/system/cc_ui.py`). A press, a toggle's change or a slider's step
 reaches the program as the system's message `moybyte.status`,
 `[item, id, value]` (a button's value 1), which it hears without asking:
 its first panel listens on the name for it, one of the eight names a

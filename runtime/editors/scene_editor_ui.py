@@ -65,7 +65,7 @@ class SceneEditorUI(ViewHost):
     -- the world view, the actor's sprite and the stamps its canvases,
     their gestures and keys, and the page's actions over the SceneEditor.
     One instance lives on Workstation (`self.scene_ui`), built at its first
-    use; `ws.scene_ui.build()` is called lazily from set_menu_view("scene")
+    use and let go as the Editor is left; `ws.scene_ui.build()` is called lazily from set_menu_view("scene")
     the first time a cart's scene tab is opened -- exactly the MapEditorUI
     lifecycle."""
 

@@ -35,6 +35,7 @@ MODULES = ROOT / "device"
 sys.path.insert(0, str(MODULES))
 
 import moy_webhost as wh                                       # noqa: E402
+import console_webhost as cw                                   # noqa: E402
 from runtime import net_binding as nb                           # noqa: E402
 from tools.board_config import runtime_file
 from ws_helpers import settle_badges  # noqa: E402
@@ -241,12 +242,12 @@ def test_a_theme_packages_font_crosses_both_ways_as_its_bytes(tmp_path):
 def test_a_recorded_sound_crosses_from_the_browser_to_the_board_and_back(tmp_path):
     """A cart's recording (SPEC.md 8.4: `{"clip": "clip_00.pcm"}` in its
     sounds.json, 16-bit mono at 11,025 Hz) through the real wire both ways:
-    the browser's watcher (runtime/carts/moy_sync's StoreWatcher) ships it
+    the browser's watcher (runtime/carts/moy_sync_watch's StoreWatcher) ships it
     in BINARY_PART pieces to the board's POST /sync (moy_sync_apply.c), and
     the board's pull (moy_webhost.c) hands it back as its bytes. Two full
     seconds of samples are no UTF-8, so a text rule loses it on either side."""
     import base64
-    from runtime.carts import moy_sync
+    from runtime.carts import moy_sync_watch
     pcm = bytes((i * 151 + (i >> 8)) & 255 for i in range(44100))
     sounds = '{"sfx": [{"clip": "clip_00.pcm", "name": "Recording"}], "music": []}'
     web = tmp_path / "web"
@@ -256,7 +257,7 @@ def test_a_recorded_sound_crosses_from_the_browser_to_the_board_and_back(tmp_pat
     (web / "hop.moy" / "clip_00.pcm").write_bytes(pcm)
     board = _store(tmp_path)
     h = wh.WebHost(str(board))
-    w = moy_sync.StoreWatcher(str(web))
+    w = moy_sync_watch.StoreWatcher(str(web))
     w._snap = {}                          # a fresh page: everything is new
     w.sweep()
     sent = []
@@ -1365,7 +1366,7 @@ def test_make_webhost_reads_the_wifi_service_lazily():
         wifi = None
 
     ws = _WS()
-    host = wh.make_webhost(ws, "/moy/carts", "/moy/web")
+    host = cw.make_webhost(ws, "/moy/carts", "/moy/web")
     ws.wifi = _Wifi2()                    # attached AFTER construction
     assert host._dial() is True and dialled == ["home"]
 
@@ -1457,17 +1458,17 @@ def test_the_sign_in_folder_is_read_at_START_not_at_construction(tmp_path):
             return None
 
     w = _WS()
-    real = wh._system_dir
-    wh._system_dir = lambda ws: (seen.append(1), real(ws))[1]
+    real = cw._system_dir
+    cw._system_dir = lambda ws: (seen.append(1), real(ws))[1]
     try:
-        host = wh.make_webhost(w, str(carts), port=0)
+        host = cw.make_webhost(w, str(carts), port=0)
         assert not seen and host.auth is None, "make_webhost read the folder at construction"
         w.carts_root = str(carts)
         host.start(ip="10.0.0.7")
         assert seen and host.auth == str(tmp_path / "sd" / "moybyte" / "system")
         assert len(nb.web_auth(host.auth)) == 32, "the sign-in has no board id"
     finally:
-        wh._system_dir = real
+        cw._system_dir = real
         host.stop()
 
 
@@ -1608,7 +1609,7 @@ def test_every_board_wires_the_release_to_the_socket(tmp_path):
     """make_webhost is the ONE injection every board takes, so the lease's
     release lives there and not in four board files."""
     ws = _ws(tmp_path)
-    h = wh.make_webhost(ws, str(_store(tmp_path)), port=free_port())
+    h = cw.make_webhost(ws, str(_store(tmp_path)), port=free_port())
     ws.spine.wifi_hold("web")
     h.start(ip="127.0.0.1")
     assert h.serving
@@ -2251,7 +2252,7 @@ def test_turning_a_join_off_ends_it_and_lets_the_radio_go(tmp_path):
 def test_the_console_parks_when_the_join_arrives_and_not_before(tmp_path):
     ws = _ws(tmp_path)
     nb._link(None)
-    ws.webhost = wh.make_webhost(ws, str(_store(tmp_path)), port=free_port())
+    ws.webhost = cw.make_webhost(ws, str(_store(tmp_path)), port=free_port())
     ws.web.toggle()
     assert ws.webhost.joining and not ws.web.parked
     assert ws.web.label() == "JOINING..."

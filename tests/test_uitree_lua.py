@@ -806,6 +806,92 @@ def test_a_cancelled_timer_runs_nothing(tmp_path):
     assert any("cancelled" in l for l in lines), lines
 
 
+UNITS = ('ui.app("Units", { icon = "calc" })\n'
+         'local s = ui.state { mode = ui.enum("list", "code", { init = "list" }), saved = 0, picked = 0 }\n'
+         'ui.action("save", "Save", function() s.saved = s.saved + 1 end, { keys = { "s" }, unit = "code" })\n'
+         'ui.action("pick", "Pick", function() s.picked = s.picked + 1 end, { keys = { "s" }, unit = "list" })\n'
+         'ui.action("code", "Code", function() s.mode = "code" end, { keys = { "c" } })\n'
+         'ui.page("p", function()\n'
+         '  ui.label("{saved} {picked}")\n'
+         '  ui.switch("mode", { list = { function() ui.label("list") end, unit = "list" },\n'
+         '                      code = { function() ui.label("code") end, unit = "code" } })\n'
+         'end)\n')
+
+
+def _acts(seq):
+    from runtime.host import moy_log
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    return lines, [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["action"]]
+
+
+def test_a_units_action_answers_its_key_while_its_case_shows(tmp_path):
+    """Two units' actions share the key `s`: it reaches the one whose
+    switch case shows (uit_live), as a Python app's units do
+    (tests/test_uitree_c_run_codes.py)."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Units", UNITS)
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Units")
+    for _ in range(4):
+        frame()
+    for ch in "scs":
+        drv.type_char(ord(ch))
+        frame()
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, acts = _acts(seq)
+    assert acts == ["action pick from key 's'", "action code from key 'c'", "action save from key 's'"], lines
+
+
+def test_two_shown_units_on_one_key_stop_the_run_at_the_second(tmp_path):
+    from runtime import host_app
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    main = UNITS.replace("picked = 0 }", "picked = 0, wide = false }").replace(
+        '  ui.label("{saved} {picked}")\n',
+        '  ui.label("{saved} {picked}")\n  ui.switch("wide", { _ = { function() ui.label("all") end, unit = "code" } })\n')
+    _cart(carts, "Units", main)
+    ws, drv, frame, open_cart = _console(carts)
+    open_cart(ws, "Units")
+    for _ in range(4):
+        frame()
+    drv.type_char(ord("s"))
+    frame()
+    frame()
+    err = ws.run.player.cart_error
+    assert err and "error[U08] main.lua:4:" in err, err
+
+
+def test_a_work_steps_once_a_frame_while_due_and_traces_its_run(tmp_path):
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Work", 'ui.app("Work", { icon = "calc" })\n'
+                         'local s = ui.state { busy = true, n = 0 }\n'
+                         'ui.work("count", function()\n'
+                         '  s.n = s.n + 1\n'
+                         '  if s.n == 3 then s.busy = false end\n'
+                         'end, "busy", { budget = 2 })\n'
+                         'ui.page("p", function() ui.label("{n}") end)\n')
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Work")
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    work = [" ".join(l.split()[2:]) for l in lines if l.split()[1:2] == ["work"]]
+    assert len(work) == 2, lines
+    assert work[0] == "count due (busy), budget 2 ms a frame", work
+    assert work[1].startswith("count ended: 3 steps over 3 frames, ") and work[1].endswith("; wrote busy, n"), work
+    assert not [l for l in lines if l.split()[1:2] == ["state"]], lines
+
+
 # -- the checker: one failing case per code ------------------------------------------
 
 APP = 'ui.app("T", { icon = "calc" })\n'
@@ -818,7 +904,12 @@ CASES = {
     "A01": (APP + GO + 'ui.page("p", function() ui.button(function() end) end)\n', 3, None),
     "A02": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" }, cur = ui.opt(ui.row_of("m")) }\n'
             'ui.action("del", "Delete", function(a) end, { row = "cur", takes = "arg", off = "hide" })' + PAGE, 3, None),
+    "A02 work": (APP + 'local s = ui.state { busy = false }\nui.work("w", function(x) end, "busy")' + PAGE, 3, None),
     "A03": (APP + 'ui.action("go", "Go", function(a, b) end)' + PAGE, 2, None),
+    "A07": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" }, n = ui.model { key = "id", id = "" },'
+            ' cur = ui.row_of("m") }\n'
+            'ui.action("go", "Go", function(row) end, { row = "cur", off = "grey" })\n'
+            'ui.page("p", function()\n  ui.rows("n", function() ui.link("go", { label = "{.id}" }) end)\nend)\n', 5, None),
     "A08": (APP + 'ui.action("go", "", function() end)' + PAGE, 2, None),
     "A09": (APP + 'ui.action(3, "Go", function() end)' + PAGE, 2, None),
     "A10": (APP + 'ui.after(100, "go")\n' + GO + PAGE, 2, None),
@@ -854,6 +945,8 @@ CASES = {
                  '  ui.card("pick", { label = "{.id}", fill = "{.id}" }) end) end)\n', 5, None),
     "K02": (APP + 'ui.action("go", "Go", function() end, { keys = { "s" } })\n'
             'ui.action("stop", "Stop", function() end, { keys = { "s" } })' + PAGE, 3, None),
+    "K02 unit": (APP + 'ui.action("go", "Go", function() end, { keys = { "s" }, unit = "code" })\n'
+                 'ui.action("stop", "Stop", function() end, { keys = { "s" } })' + PAGE, 3, None),
     "K03": (APP + 'ui.action("go", "Go", function() end, { keys = { "alt+x" } })' + PAGE, 2, None),
     "N01": (APP + 'ui.page("p", function() ui.label("x", { nope = 1 }) end)\n', 2, None),
     "N01 scroll": (APP + 'ui.page("p", function() ui.scroll(function() ui.label("x") end) end)\n', 2, None),
@@ -900,6 +993,8 @@ CASES = {
     "U02": (APP + 'local s = ui.state { go = 0 }\n' + GO + PAGE, 3, None),
     "W01": (APP + 'local s = ui.state { t = "" }\nui.action("go", "Go", function(row) end, { takes = "row" })\n'
             'ui.page("p", function() ui.field("t", { on = "go" }) end)\n', 4, None),
+    "W02": (APP + 'local s = ui.state { busy = false }\nui.work("w", function() end, "busy", { budget = 99 })' + PAGE,
+            3, None),
     # what only the source read sees
     "Q01": (APP + 'ui.action("go", "Go", function()\n  undefined_thing()\nend)' + PAGE, 3, None),
     "S13 source": (APP + 'local s = ui.state { a = nil, n = 0 }' + PAGE, 2, None),
@@ -917,7 +1012,7 @@ CASES = {
 # condition was checked at build.
 NOT_RAISABLE = {"X01"}
 # what only a frame raises, cased on the console above
-RUN_CASES = {"N08", "N06", "R01"}
+RUN_CASES = {"N08", "N06", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
 
 
 def test_every_code_the_layer_raises_has_a_case():

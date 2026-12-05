@@ -177,6 +177,9 @@ class FullscreenStackWM:
     # -- the two modes (docs/theme_and_shell_2026-11.md §8.1) ----------------------
 
     has_desk = False                   # capability probe: only WindowedWM has a desk
+    # Whether the Editor's parts outlive a visit (`Workstation.release_editor`):
+    # here nothing holds them once the Editor is left.
+    KEEPS_EDITOR_PARTS = False
     mode = "console"                   # this WM has console mode alone
 
     # What a theme's bars may place here (docs/theme_and_shell_2026-11.md §8.8):

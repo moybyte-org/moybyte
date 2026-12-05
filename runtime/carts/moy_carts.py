@@ -12,7 +12,7 @@
 #   -- block source            load_blocks, save_blocks
 #   -- persistent cart memory  load_pmem, save_pmem, save_pmem_later
 #   -- shared sprite sheet     load_shared_sheet, save_shared_sheet
-#   -- cart management         store_full, create, new_from_template, duplicate
+#   -- cart management         create, new_from_template, duplicate
 #   -- the modules split off this file  moy_seed; moy_docs (wifi, system, achievements); moy_pack
 # Moybyte SD cartridge store.
 #
@@ -115,7 +115,8 @@ from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
-                    _pmem_save, _save_wait, _pmem_tidy)
+                    _pmem_save, _save_wait, _pmem_tidy, ENOSPC, store_full)
+from moy_store_base import _write_sibling
 
 
 def load_cover(path):
@@ -279,13 +280,6 @@ def _read_sibling(root, name):
         return _read(_sibling_path(root, name))
     except OSError:
         return None
-
-
-def _write_sibling(root, name, text):
-    """Persist a sibling store atomically (an interrupted write must never
-    truncate system state). Ensures the parent dir exists."""
-    ensure_dirs(root)
-    _write_atomic(_sibling_path(root, name), text)
 
 
 def load_artwork(root=CARTS_DIR):
@@ -951,23 +945,6 @@ NEW_TEMPLATE = {
 }
 
 
-# errno ENOSPC: what every store's filesystem (FAT on a card, littlefs on the
-# P4s' flash, the host's) raises for a write that does not fit.
-ENOSPC = 28
-
-
-def store_full(exc):
-    """True for an error that says the store has no room left. A copy or an
-    install that fails this way is a notice to the kid ("the store is full"), never
-    a silent half-cart: the writers below remove what they had written."""
-    if not isinstance(exc, OSError):
-        return False
-    code = getattr(exc, "errno", None)
-    if code is None and exc.args:
-        code = exc.args[0]
-    return code == ENOSPC
-
-
 def _whole_or_none(d, fn):
     """`fn()`, which writes a new cart folder `d`. When the store runs out of
     room part way, the folder goes with it -- a cart missing its module or its
@@ -1070,16 +1047,6 @@ def _create_in(d, title, src, cfg, edit, type, runtime, main, scenes,
 def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
     return create(title, root, src=NEW_TEMPLATE["src"], cfg=dict(NEW_TEMPLATE["cfg"]),
                   edit=NEW_TEMPLATE["edit"], type=NEW_TEMPLATE["type"], ns=ns)
-
-
-def new_junior(root=CARTS_DIR, title="New Game", ns=USER_NS):
-    """An empty game that opens in Editor Junior (the kids desk's "+ New"):
-    the blocks' empty program (blocks.json, and main.py compiled from it)
-    and the manifest's `"editor": "junior"`, nothing else -- no pictures,
-    no levels, no Junior field, so Junior offers no challenge."""
-    cart = create(title, root, src="", type="game", ns=ns, vendor_kept={"editor": "junior"})
-    save_blocks(cart, _import_blocks().empty_program())
-    return cart
 
 
 def _copy_cart_files(src, dst, main):

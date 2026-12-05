@@ -109,7 +109,7 @@ belongs here is only what a coder must not undo:
   rate and the per-send cost are in that campaign record. Phase G (same day): the C6
   image SHIPS -- the release builds and publishes it (tools/release_publish.py), `latest-p4.json` carries a `c6`
   block under its own signature, and Settings -> UPGRADE C6 RADIO
-  (`moy_ota.C6Updater` over the kernel's updater, P4-gated) streams the image
+  (`moy_ota_c6.C6Updater` over the kernel's updater, P4-gated) streams the image
   into the slave over SDIO as it downloads with the slave self-reporting its version (MOYC6_V_VERSION). On-glass
   end to end, including the second-run UP TO DATE.
   **FLOAT WIDTH IS PART OF THE LOCKSTEP CONTRACT** (found by the owner's

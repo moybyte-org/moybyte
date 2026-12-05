@@ -1658,7 +1658,7 @@ def test_a_shelf_out_of_reach_for_memory_says_to_restart(tmp_path):
     _open(ws, app)
     assert app.phase == "nomemory"
     icon, title, lines = app._empty_words()
-    assert title == "Memory full" and " ".join(lines) == ci.NET_MEMORY
+    assert title == "Can't download now" and " ".join(lines) == ci.NET_MEMORY
     assert "Restart the console" in ci.NET_MEMORY
     assert "carts" not in ws.leases.holders()
     net.starved = False
@@ -1706,7 +1706,7 @@ def test_an_install_out_of_memory_says_to_restart(tmp_path):
     assert app.phase == "failed"
     icon, title, lines = app._empty_words()
     n = lines.index("Nothing changed.")
-    assert title == "Not installed" and " ".join(lines[:n]) == ci.NET_MEMORY
+    assert title == "Can't get this cart" and " ".join(lines[:n]) == ci.NET_MEMORY
     # the cause exact under the kid's words, for a parent or the shelf's author
     assert " ".join(lines[n + 1:]).startswith("Details: ") and app.why_detail
     assert "carts" not in ws.leases.holders()

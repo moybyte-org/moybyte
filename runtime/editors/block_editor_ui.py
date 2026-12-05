@@ -225,7 +225,8 @@ class _Damage:
 class BlockEditorUI:
     """The structured-outline UI over a cart's block program: cursor + insert menu
     + inline prompts (draw + input/pointer). One instance lives on Workstation
-    (`self.block_ui`), built once in Workstation.__init__; `ws.block_ui.build()` is
+    (`self.block_ui`), built at its first use and let go as the Editor is left
+    (`Workstation.release_editor`); `ws.block_ui.build()` is
     called lazily from `set_menu_view("blocks")` the first time a cart's block
     editor is opened, exactly like the pre-extraction code did inline."""
 
@@ -300,7 +301,7 @@ class BlockEditorUI:
 
     def _selected_scene_tag(self):
         """The tag of the currently-selected scene actor, or None (Stage)."""
-        se = self.ws.scene_ui.sceneedit
+        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
         if se is not None:
             sel = getattr(se, "sel", None)
             if sel is not None and 0 <= sel < len(se.rows):
@@ -326,7 +327,7 @@ class BlockEditorUI:
         or not it's on the stage yet). Scene-placement order first."""
         tags = []
         seen = {}
-        se = self.ws.scene_ui.sceneedit
+        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
         if se is not None:
             for r in se.rows:
                 t = r.get("tag")
@@ -350,7 +351,7 @@ class BlockEditorUI:
         if be is None:
             return
         be.set_target(tag)
-        se = self.ws.scene_ui.sceneedit
+        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
         if tag is not None and se is not None:
             for i, r in enumerate(se.rows):
                 if r.get("tag") == tag:
@@ -433,8 +434,7 @@ class BlockEditorUI:
         the scene has its OWN commit path (save_scene -> Project.commit_scene),
         separate from save_blocks. No-op unless a scene editor is built AND dirty,
         so a blocks-only cart / an untouched scene never writes."""
-        su = self.ws.scene_ui
-        se = getattr(su, "sceneedit", None)
+        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
         if se is not None and getattr(se, "dirty", False):
             self.ws.saves.save_scene()
 
@@ -1432,7 +1432,7 @@ class BlockEditorUI:
         g = self._made
         lay = self.block_layout
         st = self.blk_status
-        se = self.ws.scene_ui.sceneedit
+        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
         sg = se._hist.gen if se is not None else -1
         lg = self.ws.look.look_gen
         mode = m["mode"] if m is not None else None

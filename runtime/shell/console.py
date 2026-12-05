@@ -49,7 +49,8 @@ except ImportError:  # pragma: no cover - host: the ctypes binding
 # `paint_layer`, `theme_config_layer`) that imports its
 # module and builds the one
 # instance when something first reads it; `built(attr)` answers without
-# building. Each module stays the single source of its geometry constants; the
+# building. Going home lets the Editor's parts go (`release_editor`), and the
+# next visit builds them again. Each module stays the single source of its geometry constants; the
 # names tests reach as `console.X` resolve through the module's __getattr__
 # below. block_editor_ui.py's docstring says why the UIs take NAMES/_err_text/
 # _clamp_scroll as constructor args instead of importing them back from here.
@@ -103,10 +104,15 @@ def _build_theme_config_layer(ws):
     return _lazy_module("theme_editor").ConfigLayer(ws, NAMES)
 
 
+# Each `_first_use` part's slot by its name, so `Workstation.built` reads one
+# with no string made: a frame draw reads it.
+_SLOTS = {}
+
+
 def _first_use(attr, build):
     """A Workstation property over `_<attr>`: built by `build(ws)` when first
     read, assignable like the attribute it replaces."""
-    slot = "_" + attr
+    slot = _SLOTS[attr] = "_" + attr
 
     def get(self):
         obj = getattr(self, slot)
@@ -1378,11 +1384,38 @@ class Workstation:
             desk = self.built_editor_desk = EditorDesk(self, _ui_draw.AppHost)
         return desk
 
+    # The Editor's parts `release_editor` lets go: built at their first use
+    # again on the next visit.
+    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer")
+
+    def release_editor(self):
+        """The Editor was left with its workspace (`Home.go_home`): its parts
+        are let go, and the heap they hold with them -- or reset where the WM
+        keeps them (`KEEPS_EDITOR_PARTS`). What a part held of the project
+        was written as it was left (`leave_surface`), so the next visit
+        builds it again over the store, as a reset part rebuilds its editor.
+        The Editor lets go of the workspace and its head row (`EditorApp.release`)."""
+        self.editor_app.release()
+        if self.wm.KEEPS_EDITOR_PARTS:
+            for attr in ("map_ui", "scene_ui", "block_ui"):
+                ui = self.built(attr)
+                if ui is not None:
+                    ui.reset()
+            return
+        mu = self._music_ui
+        if mu is not None:
+            if mu.music_preview is not None:
+                mu._stop_music_preview()
+            mu.release_mic()
+        self._content_layers.pop("paint", None)
+        for attr in self.EDITOR_PARTS:
+            setattr(self, _SLOTS[attr], None)
+
     def built(self, attr):
         """The editor surface `attr` names (`block_ui`, `map_ui`, ...) when it
         has been built, else None: what a reset or a check reads without
         building one."""
-        return getattr(self, "_" + attr, None)
+        return getattr(self, _SLOTS[attr])
 
     def layer_of(self, key):
         """The content layer for router key `key`, None for none. The paint and
@@ -3125,7 +3158,9 @@ class Workstation:
         that home, on the tab and the card it was opened from -- unless a
         window the desk did not have then is open on it now (a playtest
         included), which keeps the kid on the desk (owner, 2026-10-20)."""
-        self.music_ui.release_mic()
+        mu = self._music_ui
+        if mu is not None:
+            mu.release_mic()
         back, self._editor_from = self._editor_from, None
         wm = self.wm
         if back is None or not wm.desk_open():
@@ -3405,7 +3440,7 @@ class Workstation:
             return True
         # A music-editor preview must keep ticking the mixer + redrawing the PLAY/STOP
         # button (and clearing the flag when the effect ends) without input (#50).
-        if kind == "menu" and self.music_ui.music_preview is not None \
+        if kind == "menu" and getattr(self._music_ui, "music_preview", None) is not None \
                 and (self.menu_view == "music"
                      or (self.built_editor_desk is not None
                          and self.built_editor_desk.key == "sound")):

@@ -86,6 +86,7 @@
       {"api": "run_cancel", "c": "moy_ui_run_cancel", "flag": ["take"], "ret": "bool"},
       {"api": "run_back", "c": "moy_ui_run_back", "flag": ["take"], "ret": "bool"},
       {"api": "run_page_title", "c": "moy_ui_run_page_title", "doc": "The title of the top page of the running cart's own frame drawn last (moy_ui_run_page_title), None with no run open."},
+      {"api": "run_hints", "c": "moy_ui_run_hints", "doc": "The band's hints of the running cart's own frame drawn last (moy_ui_run_hints): each verb then its words, every one ended by a newline; None with no run open."},
       {"api": "paste"},
       {"api": "run_paste", "c": "moy_ui_run_paste"},
       {"api": "run_steps", "c": "moy_ui_run_steps"},

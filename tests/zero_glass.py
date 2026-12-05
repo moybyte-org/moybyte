@@ -43,6 +43,13 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import zero_improv  # noqa: E402 -- the board's side of the protocol
 
+# The Python heap a Zero's store host leaves free once it is up, at the
+# least: what tests/test_zero_heap.py's twin plays a page's session in (an
+# install among it), and what the on-glass Get Carts test holds the board
+# to. A C3 has one heap of 64 KB, and what its host makes resident comes out
+# of this; below it the twin's session no longer covers the board.
+IDLE_PY_FREE = 22 * 1024
+
 # -- Improv over the cable -----------------------------------------------------
 
 MAGIC = b"IMPROV"

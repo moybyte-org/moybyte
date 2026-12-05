@@ -770,18 +770,24 @@ def test_the_zero_stages_the_sync_stack_and_nothing_that_draws():
     could not travel. Every name below is a feature, not a dependency detail.
 
     The negative half is what makes two OTA slots fit in 8MB: a module that
-    draws is a module this board pays for twice and never calls.
+    draws is a module this board pays for twice and never calls. The store's
+    umbrella (`moy_carts`) and the leaves only it imports are a console's
+    editor, shelf and on-glass undo: a Zero imports each name from its leaf,
+    and every module it stages is made at its start in a C3's 64 KB heap
+    (tests/test_zero_heap.py).
     """
     staged = set(board_config.staged_modules(ZERO, ROOT))
     for name in ("moy_sync.py", "moy_fs.py",          # the 3.4 RPC
-                 "moy_carts.py", "moyimg.py",         # #108 files sync
-                 "moy_store_base.py", "moy_seed.py",  # ...and the store's own
-                 "moy_docs.py", "moy_pack.py",        # ...its documents and archive
-                 "moy_journal.py",                    # the store of record
+                 "moy_store_base.py",                 # #108 files sync: the layout
+                 "moy_seed.py", "moy_docs.py",        # ...the store's seed and documents
                  "ticks.py",                          # the transport's clock leaf
                  "moy_webhost.py",
                  "moy_ota.py"):                       # #53, wired 2026-08-29
         assert name in staged, "the Zero no longer stages %s" % name
+    for name in ("moy_carts.py", "moy_pack.py", "moyimg.py", "moy_journal.py"):
+        assert name not in staged, (
+            "the Zero stages %s, the console's store umbrella or a leaf only it "
+            "imports: import the name from its leaf" % name)
     # The transport is the kernel's (native/moy_net): the setup form, the
     # store host and /gpio over its webhost.
     assert "moy_webserver.py" not in staged

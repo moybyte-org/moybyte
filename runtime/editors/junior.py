@@ -621,6 +621,14 @@ class Junior:
 
     # -- a tap ---------------------------------------------------------------------
 
+    def pad_roles(self):
+        """The band's Y, Moy's hint, where it names one (`Layer.pad_roles`)."""
+        return (("Hint", self._hint_asked),) if self.keys and self._hinted() else ()
+
+    def _hint_asked(self):
+        self.keys = True
+        self.follow_hint()
+
     def step_tab(self, d):
         """The rail's next (`d` 1) or previous (-1) tab, as a tap on it
         (Q and E, `InputPolicy.tab_step`)."""
@@ -1034,8 +1042,7 @@ class Junior:
             self.ws.mark_dirty()
             return True
         if (i.pressed("y") or getattr(i, "typed", 0) in (0x6D, 0x4D)) and self._hinted():
-            self.keys = True
-            self.follow_hint()
+            self._hint_asked()
             return True
         moved = None
         for name, d in (("left", (0, -1)), ("right", (0, 1)), ("up", (-1, 0)),

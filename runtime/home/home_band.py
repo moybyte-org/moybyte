@@ -193,8 +193,8 @@ def _band_frame(layer, cv, dt, grid, kind, fill, strip, timed=False, steps=False
     # own page moving (the handheld's carousel) is this frame's.
     if ws.animating(dt, False):
         return False
-    top = getattr(ws.wm, "top_kind", None)
-    if top is not None and top() != kind:
+    wm = ws.wm
+    if hasattr(wm, "top_kind") and wm.top_kind() != kind:     # (no bound method a frame)
         return False
     bx, by, bw, bh = grid.band_rect()
     stamp = _cursor_stamp(ws)
@@ -205,9 +205,9 @@ def _band_frame(layer, cv, dt, grid, kind, fill, strip, timed=False, steps=False
         if not (bx <= sx and sx + sw <= bx + bw and by <= sy and sy + sh <= by + bh):
             return False
     _t0 = _ticks_ms() if timed and getattr(ws, "perf_capture", False) else None
-    end = grid.repaint_band(cv, ws.covers.sheet_icon, fill,
+    end = grid.repaint_band(cv, fill,
                             _band_key(layer, cv, dt, grid, steps, True), stamp,
-                            layer._beside if steps else None, True)
+                            layer._beside_fn if steps else None, True)
     if end is None:
         return False
     # The rects drawn are the frame's damage (read before a landing's note

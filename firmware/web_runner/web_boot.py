@@ -669,6 +669,7 @@ def _build_watchers(carts_root, site, seeded=None):
     out = {}
     try:
         import moy_sync
+        import moy_sync_watch
         for root in moy_sync.SYNC_ROOTS:
             if site and not root.site:
                 continue                 # another keeper writes it here
@@ -684,9 +685,9 @@ def _build_watchers(carts_root, site, seeded=None):
                 os.stat(path)            # present in the VFS?
             except OSError:
                 continue                 # not seeded -> not watched
-            out[root.id] = moy_sync.StoreWatcher(
+            out[root.id] = moy_sync_watch.StoreWatcher(
                 path, root_id=root.id, skip=root.watch_skip(site),
-                top=root.watch_top(site), read=root.watch_read())
+                top=root.watch_top(site), read=moy_sync_watch.watch_read(root))
     except Exception as exc:  # noqa: BLE001 -- sync must never block a boot
         print("sync watcher unavailable:", exc)
         return {}
@@ -737,13 +738,14 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
     nobody asked for. The served carts are the bundle's
     (`moy_sync.served_carts`), else the shelf's."""
     import moy_sync
+    import moy_sync_watch
     q = json.loads(query_json)
     if q.get("meter"):
         _METER[0] = 1
     _S["linkcheck"] = bool(q.get("linkcheck"))
     names = moy_sync.served_carts()
     if names is None:
-        names = json.loads(moy_sync.folders_json(carts_root))
+        names = json.loads(moy_sync_watch.folders_json(carts_root))
     cart = q.get("cart") or (names[0] if len(names) == 1 else None)
     desktop = not q.get("handheld") and bool(q.get("desktop") or not cart)
     scheme = scheme if scheme in ("dark", "light") else None

@@ -569,8 +569,9 @@ enum {
 };
 // A widget whose caller draws an icon image (or its own glyph) between the
 // frame and the content draws in two calls, FRAME then CONTENT; every other
-// call is ALL.
-enum { MOY_UI_PHASE_FRAME = 1, MOY_UI_PHASE_CONTENT = 2, MOY_UI_PHASE_ALL = 3 };
+// call is ALL. AGAIN beside them: the part drawn once more under a clip (a
+// group's rounded foot over its last row), its focus mark counted no more.
+enum { MOY_UI_PHASE_FRAME = 1, MOY_UI_PHASE_CONTENT = 2, MOY_UI_PHASE_ALL = 3, MOY_UI_PHASE_AGAIN = 4 };
 
 // The six-state ladder: flags' on/hot/disabled, and `interact` (PRESSED,
 // HOVER or -1) from the pointer pump.
@@ -654,7 +655,8 @@ typedef struct {
 int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
                   const moy_ui_button_t *k, int phase);
 // Button b's focus ring alone, where its theme's focus mark is a ring (0 where
-// it is not): its foot drawn again over the row drawn flush under it.
+// it is not): its foot drawn again over the row drawn flush under it, a mark
+// counted no more.
 int moy_ui_button_ring(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
                        const moy_ui_button_t *k);
 int moy_ui_button_x(moy_ui_box_t b, int flags, moy_ui_span_t label, int fs);
@@ -949,6 +951,9 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
 // `n` of them), a link's chevron, the gaps between them. A row narrower cuts
 // its label with an ellipsis.
 int moy_ui_vrow_w(const moy_ui_sink_t *s, int kind, const moy_ui_vrow_t *r);
+// The width a label row (MOY_UI_V_LABEL) in box b cuts its label to: the row
+// less its pads, the gap after the label and its icon's room where it has one.
+int moy_ui_vrow_label_w(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r);
 // The height a progress row given it draws tall at: its label and percent
 // on a line, its bar under them.
 int moy_ui_vrow_tall_h(int desk, int fs);
@@ -1238,6 +1243,9 @@ int moy_ui_modal_drop(int fs);
 int moy_ui_modal_round(int fs, int desk);
 // The width of text `t` in type role `role`'s font on the sink.
 int moy_ui_role_w(const moy_ui_sink_t *s, int role, moy_ui_span_t t);
+// The longest prefix of `t` that draws whole in `maxw` pixels in type role
+// `role`'s font on the sink, ending on a codepoint boundary (moy_text_fit_px).
+size_t moy_ui_role_fit(const moy_ui_sink_t *s, int role, moy_ui_span_t t, int maxw);
 // A tool's part (ui.tool) in box b: flat but for its marks (`flags`
 // MOY_UI_F_ON, _FOCUS, _DISABLED; `interact` the pointer's state, -1 none),
 // its icon, and on the handheld its `word` under it in the caption face.
@@ -1377,12 +1385,15 @@ size_t moy_ui_fit(uint32_t font, moy_ui_span_t t, int maxw, int scale, int *ell)
 // text's whole), their width in the font and at the scale that draw it, the
 // room the primitive fitted it to (-1: it fitted it to none), where it drew
 // (x, y, the line's top left; 0, 0 for a text cut to nothing, which draws
-// none) and how (MOY_UI_FIT_*). Text from the string table and each copy a
+// none), the rows its ink may reach down from there (the font's `h` at the
+// scale), the clip it drew under (x0, y0, x1, y1, ends excluded, in the
+// coordinates x and y are in; NULL for a text cut to nothing) and how
+// (MOY_UI_FIT_*). Text from the string table and each copy a
 // text effect draws under its text report nothing. NULL, the default and a
 // board's only value, taps nothing; a host's checks set it around a frame.
 enum { MOY_UI_FIT_WHOLE = 0, MOY_UI_FIT_ELLIPSIS = 1, MOY_UI_FIT_CUT = 2 };
-typedef void (*moy_ui_fit_fn)(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int room,
-                              int how);
+typedef void (*moy_ui_fit_fn)(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int h,
+                              const int32_t clip[4], int room, int how);
 void moy_ui_fit_tap(moy_ui_fit_fn fn, void *ud);
 // The look's `keycap` fields (moy_ui_depth_use reads them): look colours,
 // MOY_THEME_NONE where silent; alpha 0..255.

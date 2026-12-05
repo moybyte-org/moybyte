@@ -556,16 +556,15 @@ class _Units:
     verb's frames (its bare yields)."""
 
     SLOW = (("os", ("mkdir", "rename", "remove", "rmdir")),
-            ("shelf", ("shelf_take",)), ("fs", ("_publish_bak", "_publish_mark")),
-            ("ci", ("save_record", "_write_atomic")), ("carts", ("adopt",)))
+            ("shelf", ("shelf_take", "adopt")), ("fs", ("_publish_bak", "_publish_mark")),
+            ("ci", ("save_record", "_write_atomic")))
 
     def __init__(self, monkeypatch, inst):
         self.now = 0
         self.frames = []
         self.depth = 0
         from runtime import moy_fs
-        mods = {"os": os, "shelf": ci._shelf, "ci": ci, "carts": ci._moy_carts(),
-                "fs": moy_fs}
+        mods = {"os": os, "shelf": ci._shelf, "ci": ci, "fs": moy_fs}
         for mod, names in self.SLOW:
             for name in names:
                 monkeypatch.setattr(mods[mod], name, self._unit(getattr(mods[mod], name)))

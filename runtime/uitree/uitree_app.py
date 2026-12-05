@@ -237,6 +237,7 @@ class Engine(S.Builder):
         self.pages = self.pages[:1]
         self.openers = []
         self.shown_due = False
+        self.arg_due, self.page_rows = None, {}
         self._ui.reset()
         self.root = None
         self.want_focus = None          # a fresh visit: no focus, cur or row order carried over
@@ -516,6 +517,9 @@ class App(AppLayer):
             return False
         self.engine._ui.press_end()
         return True
+
+    def pad_roles(self):
+        return self.engine.pad_roles()
 
     def moved(self):
         """The page owes a frame (its band drawn before its focus landed): a

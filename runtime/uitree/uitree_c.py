@@ -123,7 +123,9 @@ _KINDS = {"page": 1, "group": 2, "label": 3, "info": 4, "link": 5, "button": 6, 
 # `tools` that lends its row (`lend=`) stands on any page, drawn at the site it lends to
 _PLACED_KINDS = ("tools", "row", "status", "text_editor", "panes", "pane", "slot", "panel", "lent")
 _PANE_KINDS = ("panes", "pane")
-_HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",)}
+# the props a node's lowering passes over: a list's model and a dialog's buttons are its head, and a
+# page's arg= is the front end's (`uitree.Builder.page_arg`)
+_HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",), "page": ("arg",)}
 _KIND_NAMES = dict((v, k) for k, v in _KINDS.items())
 _KIND_NAMES[len(_KINDS) + 1] = "cycle"          # UIT_KINDS: a seg of the cycle look
 _BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints")       # a two-way control: bound to the state of its key
@@ -621,12 +623,14 @@ class CEngine(Engine):
         while self.root is None:        # again where the shown= handler pushes or pops
             self._build()
             shown = self.root.l.get("shown") if self.shown_due else None
+            arg = self.root.l.get("arg")
             self.shown_due = False
             self.lower(self.root)
             self.root = LOWERED
             self._lowered = self.pages[-1]
             for name in self._docs:
                 self._push_doc(name, self.s._v[name])     # the fields the lowered page reads
+            self.page_arg(arg)          # the row its push handed, before its shown= reads it
             if shown is not None:       # a page pushed or shown again by Back: before the frame draws it
                 self.run_action(shown, (), "the page shown")
 
@@ -1280,6 +1284,26 @@ class CEngine(Engine):
         t = self._x.hints()
         return tuple(t.split("\0")[:-1]) if t else ()
 
+    def pad_roles(self):
+        """The band's X and Y as ((words, run), ...) (`Layer.pad_roles`)."""
+        return tuple((w, lambda b=bit: self.pad_press(b)) for w, bit in _D.pad_roles(self.hints()))
+
+    def pad_press(self, bits):
+        """A pad's X (PAD_X) or Y pressed on the page, as its keys take
+        them: the role's action runs now, as one commit (`role`'s way)."""
+        if not self._visiting():
+            return False
+        self._bind()
+        if not self._x.role_keys(bits, 0):
+            return False
+        self._drain()
+        q, self.q = self.q, []
+        for act, args, src in q:
+            self.run_action(act, args, src)
+        S.commit(self)
+        self._damage.all()
+        return True
+
     def _canvas_at(self, key, model, px, py):
         """(rect, row) of canvas `key` the last frame drew under (px, py),
         its row where it stands in a list of `model`, else (None, None)."""
@@ -1402,16 +1426,19 @@ class CEngine(Engine):
     def fits(self):
         """The texts the last frame drew, as the toolkit measured and fitted
         them (`uit_fits`, armed by `_x.fits_on`): one (id, kind, how, x, y,
-        w, room, text) a text, `id` the node's ("" the page's own), `how`
-        moy_ui.h's MOY_UI_FIT_* (0 whole, 1 cut with an ellipsis, 2 cut bare)
-        and `room` -1 where the toolkit fitted it to none."""
+        w, h, clip, room, text) a text, `id` the node's ("" the page's own),
+        `how` moy_ui.h's MOY_UI_FIT_* (0 whole, 1 cut with an ellipsis, 2 cut
+        bare), `h` the rows its ink may reach down from `y`, `clip` (x0, y0,
+        x1, y1, ends excluded) what it drew under and `room` -1 where the
+        toolkit fitted it to none."""
         if not self._visiting():
             return []
         out = []
         for r in self._x.fits().split("\x1e")[:-1]:
-            f = r.split("\x1f", 7)
+            f = r.split("\x1f", 12)
             out.append((f[0], _KIND_NAMES[int(f[1])] if f[1] != "0" else "page", int(f[2]), int(f[3]),
-                        int(f[4]), int(f[5]), int(f[6]), f[7]))
+                        int(f[4]), int(f[5]), int(f[6]), (int(f[7]), int(f[8]), int(f[9]), int(f[10])),
+                        int(f[11]), f[12]))
         return out
 
     def dump(self):
@@ -1462,6 +1489,7 @@ class CEngine(Engine):
             self.pages.pop()
             self.root = None
             self.shown_due = True
+            self.arg_due = "back"
             back_to = self.openers.pop() if getattr(self, "openers", None) else None
             self.want_focus = back_to
             was, S._NOW.app = S._NOW.app, self

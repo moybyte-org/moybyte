@@ -360,8 +360,8 @@ class _Ranged:
             self.zip = _ZipReader(self.job, self.src, self.cart, self.asset,
                                   self.seen, run=True)
             return True
-        tail = bytes(_exact(_Fetched(self.job, resp, self.need, None, self.what),
-                            self.need, self.job))
+        tail = _exact(_Fetched(self.job, resp, self.need, None, self.what),
+                      self.need, self.job)
         self.spent += len(tail)
         self.close()
         self._directory(tail)

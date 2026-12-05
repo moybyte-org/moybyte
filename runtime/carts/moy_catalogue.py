@@ -237,8 +237,17 @@ def create(title, root=CARTS_DIR, **fields):
 
 
 def new(root=CARTS_DIR, ns=USER_NS, junior=False):
-    """A new game: Editor Junior's empty one (`junior`), else the template's."""
-    made = moy_carts.new_junior(root, ns=ns) if junior else moy_carts.new_from_template(root, ns=ns)
+    """A new game: the template's, or with `junior` (the kids desk's "+ New")
+    one that opens in Editor Junior: the blocks' empty program (blocks.json,
+    and main.py compiled from it) and the manifest's `"editor": "junior"`,
+    nothing else -- no pictures, no levels, no Junior field, so Junior offers
+    no challenge. Made here, not in moy_carts, which a Zero keeps resident."""
+    if junior:
+        made = moy_carts.create("New Game", root, src="", type="game", ns=ns,
+                                vendor_kept={"editor": "junior"})
+        moy_carts.save_blocks(made, moy_carts._import_blocks().empty_program())
+    else:
+        made = moy_carts.new_from_template(root, ns=ns)
     return _stamp(made, root)
 
 

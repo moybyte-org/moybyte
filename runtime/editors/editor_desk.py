@@ -1890,6 +1890,20 @@ class EditorDesk(Layer):
         workspaces are Ctrl+1 to 5 (`OWN_QE`)."""
         return self.key == P.JUNIOR and self.junior_view().step_tab(d)
 
+    def pad_roles(self):
+        """The focused pane's surface's X and Y (`Layer.pad_roles`), or
+        Editor Junior's; under a pad, the other workspaces too, which only
+        its L and R step to (EDITOR_LAYOUT.md's Input table)."""
+        if self.key == P.JUNIOR:
+            return self.junior_view().pad_roles()
+        tab = P.CONTENTS[self.tab_of(self.focused()[0])][2]
+        s = self._surface(tab) if tab is not None else None
+        got = s.pad_roles() if s is not None and hasattr(s, "pad_roles") else ()
+        if self.key == P.THEME or ui_draw.hint_kind() != "pad":
+            return got
+        return got + tuple((label + " workspace", lambda k=k: self.switch(k))
+                           for k, label, _i in self.ws.editor_app.workspaces() if k != self.key)
+
     def handle_input(self, i):
         ws = self.ws
         if self.key == P.JUNIOR:

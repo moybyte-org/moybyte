@@ -6,9 +6,11 @@ the glass.
   host's: Resume, Restart, Quit and the rows a tier adds).
 - Options (`card` "options", the desk's card): the console's Volume.
 - Stopped (`card` "stop"): the cart's title and Stopped (a notice's: no
-  state), the sentence, then what to do -- or with Details chosen the error
-  exact -- and the rows; with Tell its maker chosen, a code of the crash
-  report alone (`code`), its place in the set the hint of its Enter.
+  state), the sentence (under a rule on the desk; a handheld's card spends
+  no row on it, to stand whole on its glass), then what to do -- or with
+  Details chosen the error exact -- and the rows; with Tell its maker chosen,
+  a code of the crash report alone (`code`), its place in the set the hint
+  of its Enter.
 
 The handlers hand each choice to the host (`uitree_app.env()`).
 """
@@ -84,7 +86,7 @@ def page():
     with ui.page(""):
         with ui.popover("Pause", w="{w}", close="away"):
             ui.info("{title}", "{state}", icon="moy", shown="!code")
-            ui.rule(shown="card=stop && !code")
+            ui.rule(shown="card=stop && !code && @desk")
             ui.label("{sentence}", wrap="word", lines=2, shown="card=stop && !code")
             ui.label("{words}", tone="dim", wrap="word", lines=4, shown="card=stop && !details && !code")
             ui.label("{error}", face="mono", wrap="word", lines=4,

@@ -86,7 +86,7 @@ class TooLarge(Exception):
         from cart_index import size_text
         if self.size is None:
             return ("Too big to open", "Not enough memory for %s" % self.name)
-        return ("Too big to open", "%s is %s; this console opens up to %s"
+        return ("Too big to open", "%s is %s; %s fits here"
                 % (self.name, size_text(self.size), size_text(self.most)))
 
 

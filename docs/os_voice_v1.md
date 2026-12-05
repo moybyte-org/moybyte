@@ -248,6 +248,34 @@ UPDATE FAILED          →  Update didn't finish. Nothing changed.
 (`Nothing changed.` is load-bearing: the rollback design means a failed update
 truly is harmless, and saying so is the machine being trustworthy.)
 
+**Every dead end says the same three things (#41, 2026-12-05).** A screen
+that ends a kid's way forward answers, in this order: what happened, what
+they can do, and the cause exact. It is built from the toolkit's existing
+kinds, never a new widget:
+
+- **A page** (`ui.empty`: Get Carts' shelf away, an update that did not take,
+  a search that matched nothing) puts its picture first. Something that went
+  wrong shows **Moy** (`icon="moy"`, the bar's own Moy, wordless per §3.4);
+  something that is only missing shows the thing that is missing, which is
+  also the fix (`wifi_off`, `search`, `folder`). The title is what happened,
+  a short Spoken sentence or a `Can't <verb>` refusal; the first line is what
+  to do, naming the button or key that does it; the last line is the cause
+  as the machine gave it, in the small-print register, never cut short.
+- **A card** (the stop card, `runtime/shell/pause_ui.py`) is the same three
+  under the cart's title and Moy: the sentence, what to do, and Details for
+  the error exact.
+- **A dialog** (`confirm.tell`, the SD card's trouble) carries the title and
+  the lines; it has no picture.
+- **A notice** (the banner) is a title and one line that fits the T-Deck's
+  banner whole: a notice cannot scroll, so a line that would be cut is
+  rewritten shorter, never truncated.
+
+None of them is drawn in the danger tone: danger marks a button that loses
+something (Delete), not news. A failure the kid caused nothing of says so by
+saying what happened to the *thing* ("The cart shelf didn't answer."), and a
+failure the system recovered from says that it did ("Nothing lost.",
+"Nothing changed.").
+
 **Failure we design away (Scratch doctrine).** Before wordsmithing any frequent
 error, ask whether the interaction should exist: the console already prefers
 failsoft (degrade to built-in carts on SD failure, two-tap instead of confirm

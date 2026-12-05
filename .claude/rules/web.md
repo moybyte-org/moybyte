@@ -292,7 +292,7 @@ nor those docs will warn you about:
   because a torn `system/settings` boots the console on its defaults. **On a
   board the root is the VM's, never the C's**: the page seeds from `GET
   /console.json` and pushes `{"v": 2, "root": "system"}` batches, which the C
-  parks (its seal checked) for `moy_webhost.ConsoleSystem` (a Zero's
+  parks (its seal checked) for `console_webhost.ConsoleSystem` (a Zero's
   `StoreSystem` keeps them and applies nothing); the board is of record
   and takes a page's change KEY BY KEY (`moy_sync.SYSTEM_KEYS`: an unknown key
   is LOCAL, so the consent records are never taken; the update channel is
@@ -317,7 +317,7 @@ nor those docs will warn you about:
   sealed `/official` answered (`web_boot.official_enable`) -- keyed on that
   answer, never on the board's kind: every board's webhost answers it (a
   Zero's `zero_host.make_official`, a console's
-  `moy_webhost.console_official`, both `runtime/carts/web_addon.py`'s
+  `console_webhost.console_official`, both `runtime/carts/web_addon.py`'s
   `OfficialCarts`), and the console's glass is parked while its web console
   serves, so the board is its store's one writer. Get Carts lists the carts
   of the board's indexes (its `system/sources`, else moybyte-org/carts, and
@@ -398,10 +398,10 @@ nor those docs will warn you about:
     covers), so its scan leaves the board's compiled carts off its shelf
     (`moy_carts.load`: no main, no cart); they play on the board.
   - **The site-mode sweep must pass a file it cannot carry by stat**
-    (`moy_sync.StoreWatcher`, crc None): when it re-read every binary file on
+    (`moy_sync_watch.StoreWatcher`, crc None): when it re-read every binary file on
     every sweep, an installed Doom drew a frame a second.
   - **The sweep re-reads the files of its newest second only for
-    `moy_sync.HOT_MS`** after it first saw that second: a browser seeds every
+    `moy_sync_watch.HOT_MS`** after it first saw that second: a browser seeds every
     file in one second, and a hot set with no end re-read and hashed the whole
     store every sweep for as long as nothing wrote a newer file.
 - **The site's Terminal runs WASI commands on the BROWSER'S engine, through

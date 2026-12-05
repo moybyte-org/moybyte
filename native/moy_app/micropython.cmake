@@ -17,6 +17,18 @@ target_sources(usermod_moy_app INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_app.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_store/moy_ufiles.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_store/modmoy_ufiles.c)
+# -Os after the build's own level (the consoles build -O2) for the app ABI's
+# own files: a grant, a policy check or a role row is a call an app makes
+# now and then, never a frame's drawing. A usermod source is compiled where
+# the image's executable links it, the project's top directory, so the
+# property is set there as well as here.
+set_source_files_properties(
+    ${CMAKE_CURRENT_LIST_DIR}/moy_app.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_app_wasm.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_app_lua.c
+    ${CMAKE_CURRENT_LIST_DIR}/modmoy_app.c
+    DIRECTORY ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
+    PROPERTIES COMPILE_OPTIONS -Os)
 target_include_directories(usermod_moy_app INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/../moy_spine

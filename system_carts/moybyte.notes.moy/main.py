@@ -338,7 +338,7 @@ def _vault():
 
 def _note():
     ui.text_editor("note", focus=True)
-    with ui.row("tools"):
+    with ui.row("tools", wrap=True):
         ui.button("undo", icon="undo", alone=True)
         ui.button("redo", icon="redo", alone=True)
         ui.button("select", icon="select", alone=True, marked="selecting")
@@ -392,7 +392,7 @@ def build():
         with ui.panes("row", "desk", shown="@desk"):
             with ui.pane("vault", size="side", start=280, head=False):
                 ui.switch("view", {"denied": _blank, "nostore": _blank, "_": _vault})
-            with ui.pane("doc", grow=True, head=False):
+            with ui.pane("doc", grow=True, head=False, min=(224, 48)):
                 ui.switch("editing", {True: _note, False: _no_note})
         # a handheld: one at a time
         ui.switch("view", {"denied": _denied, "nostore": _no_store, "empty": _no_notes,
