@@ -216,6 +216,9 @@ def mini_btn(label, rect, fill, cv, label_rect=None):
 # draws it after the surface's page (`BarLayer.draw_surface`).
 STRIP_OF = {"settings": "settings", "cards": "menu", "tasks": "tasks", "webconsole": "webconsole",
             "map": "menu", "scene": "menu", "music": "menu", "paint": "menu"}
+# The strips a surface of one back-stack kind draws, each named as its kind:
+# given back when that kind leaves the stack (`BarLayer.drop_left`).
+KIND_STRIPS = ("settings", "menu", "tasks", "webconsole")
 # The surfaces that draw their strip themselves, and why the frame cannot.
 STRIP_SELF = {
     "block_editor_ui.py": "an entry prompt draws over the bar",
@@ -2252,6 +2255,14 @@ class BarLayer:
             _ui_draw.bar_part(cv, th, _band_part(), r, _BAND_SIDE[edge])
         cv.clip()
         return looked
+
+    def drop_left(self, stack):
+        """Give back the strips of every surface whose back-stack kind left
+        `stack` (`KIND_STRIPS`, each its kind's own name): a closed app's
+        bar leaves nothing behind it, and is drawn again at its next open."""
+        for where in KIND_STRIPS:
+            if where in self._bar_strips and not stack.has(where):
+                self.drop_strips(where)
 
     def drop_strips(self, where):
         """Give back `where`'s cached strips: a bar shown only for a while

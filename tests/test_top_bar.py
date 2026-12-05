@@ -1107,6 +1107,28 @@ def test_bar_strip_slots_stay_bounded(tmp_path):
     assert len(slots) <= _bl._BAR_STRIP_SLOTS
 
 
+def test_a_closed_apps_strips_go_with_it(tmp_path):
+    """A surface's strips are held while its kind is on the back-stack and
+    given back when it leaves (`BarLayer.drop_left`): each pins a layer the
+    glass's width, which a console that opened Settings once kept for good."""
+    ws = _ws(tmp_path)
+    ws.open_settings()
+    for _ in range(2):
+        ws.frame(1 / 60)
+    held = ws.bar_layer._bar_strips["settings"][0]
+    layers = [slot[0] for slot in held if slot]
+    assert layers
+    ws.home.go_home()
+    for _ in range(2):
+        ws.frame(1 / 60)
+    assert "settings" not in ws.bar_layer._bar_strips
+    assert "home" in ws.bar_layer._bar_strips, "the root's stays"
+    ws.open_settings()
+    for _ in range(2):
+        ws.frame(1 / 60)
+    assert ws.bar_layer._bar_strips["settings"][0], "drawn again at the next open"
+
+
 def test_bar_strip_rebuild_budget(tmp_path):
     """The REGRESSION NET for the 2026-07-26 bar-strip bug, expressed as a budget.
 
