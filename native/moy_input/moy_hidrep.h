@@ -2,7 +2,7 @@
 // (the report map) parsed into the fields the console reads, and a report
 // decoded through it into keys, a pointer's motion and buttons, and consumer
 // (media) usages. Pure: no transport, no lock, no table. The USB host's
-// class driver (native/p4/moy_usb) parses each HID interface's report map
+// class driver (native/moy_usb) parses each HID interface's report map
 // with it; a device in its boot protocol is decoded through the boot
 // layouts, which are the HID specification's boot descriptors (appendix B)
 // parsed by the same parser. What a decoded report does to the console is

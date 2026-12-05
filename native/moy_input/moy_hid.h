@@ -71,7 +71,7 @@
 // Forgetting one peripheral drops its link, its bond and its row.
 //
 // A PAD (a link whose map holds a pad, THE MAP) is a source of its own, as
-// the USB host's are (native/p4/moy_usb/moy_usb.h, A PAD), so two pads are
+// the USB host's are (native/moy_usb/moy_usb.h, A PAD), so two pads are
 // two players' (the play sheet's SAME SCREEN seats each on a slot): the first
 // pad linked writes "blepad", the second "blepad2", each through its own
 // moy_hidin_t; the source is made when its first pad comes. A pad's other
@@ -184,7 +184,7 @@ typedef struct {
 } moy_hid_report_t;
 
 // THE INPUT A HID DEVICE HOLDS, whatever carries it (this machine's BLE
-// peripherals, the USB host's devices in native/p4/moy_usb): what its reports
+// peripherals, the USB host's devices in native/moy_usb): what its reports
 // held down and moved, written by the transport's task under `lock` and
 // taken by the frame into a source of the table. Each report stream is a
 // slot named by the transport's tag (a BLE link and its report's index; a

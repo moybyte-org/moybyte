@@ -51,6 +51,15 @@ player on each). A pad in XInput mode (Xbox controllers, and the Xbox mode of
 8BitDo's and other pads) is not a HID device and is not read: switch it to
 its D-input or Android mode.
 
+The T-Deck and the CoreS3 read a pad on their USB-C port while Settings'
+USB gamepad is on (General, under USB drive; `runtime/system/usb_gamepad.py`).
+That port is also their serial console, which is gone while it is on and
+comes back when it is turned off or the board restarts; the mode is always off
+after a start. The CoreS3 powers the pad from its battery, but not while
+something else powers the port; the T-Deck's port cannot power a device, so a
+pad there needs a powered OTG adapter (each board's README, USB host). The
+Guition S3 has no USB gamepad until its battery is fitted.
+
 ## Over Bluetooth
 
 Every board's radio is Bluetooth LE only. A pad that speaks Bluetooth Classic

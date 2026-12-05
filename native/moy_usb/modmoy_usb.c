@@ -5,13 +5,14 @@
 //
 //   open(owner) close(owner) sweep(owner) owner() present() source() count()
 //   console(on) -> 0 | -errno  console_on() mice()  pads() -> mask
+//   dev_port() -> bool  vbus() -> True | False | None (no switch)
 //   hid_map(i) -> (addr, iface, bytes) | None  inject(addr, iface, buf, hold_ms)
 //   port_yield() -> 0 | -errno  port_resume()  trace(level)  stats() -> (11 counts)
 //   stats_clear()  bench(hz, n, dx)
 //   device(i) -> (addr, cls, kind, iface_class, vid, pid, name) | None
 //   report(owner, addr, buf) -> n  serial(owner, addr, baud)
 //   write(owner, addr, buf)  read(owner, addr, buf) -> n
-//   sim(on) sim_attach(addr, cls, kind, vid, pid, name) sim_detach(addr)
+//   sim(on) sim_dev_port(on) sim_attach(addr, cls, kind, vid, pid, name) sim_detach(addr)
 //   sim_in(addr, buf) sim_out(addr) -> (bytes, baud) reset()
 //   sim_hid(addr, iface, kind, map) -> what the console reads  sim_hid_in(addr, iface, buf)
 
@@ -43,7 +44,25 @@ NONE(owner, mp_obj_new_int_from_uint(moy_usb_owner()))
 NONE(present, mp_obj_new_bool(moy_usb_present()))
 NONE(source, mp_obj_new_int_from_uint(moy_usb_source()))
 NONE(count, mp_obj_new_int_from_uint(moy_usb_count()))
-ONE(console, rc(moy_usb_console(mp_obj_is_true(a))))
+// Off waits, on an S3, for the host's tasks to uninstall the library, which
+// take no lock of the VM's.
+static mp_obj_t usb_console(mp_obj_t a) {
+    if (mp_obj_is_true(a)) {
+        return rc(moy_usb_console(1));
+    }
+    MP_THREAD_GIL_EXIT();
+    int r = moy_usb_console(0);
+    MP_THREAD_GIL_ENTER();
+    return rc(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(usb_console_obj, usb_console);
+NONE(dev_port, mp_obj_new_bool(moy_usb_dev_port()))
+
+static mp_obj_t usb_vbus(void) {
+    int v = moy_usb_vbus();
+    return v < 0 ? mp_const_none : mp_obj_new_bool(v);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(usb_vbus_obj, usb_vbus);
 NONE(console_on, mp_obj_new_bool(moy_usb_console_on()))
 NONE(mice, mp_obj_new_int_from_uint(moy_usb_hidin_mice()))
 NONE(pads, MP_OBJ_NEW_SMALL_INT(moy_usb_pads()))
@@ -149,6 +168,12 @@ static mp_obj_t usb_sim(mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(usb_sim_obj, usb_sim);
 
+static mp_obj_t usb_sim_dev_port(mp_obj_t on) {
+    moy_usb_sim_dev_port(mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(usb_sim_dev_port_obj, usb_sim_dev_port);
+
 static mp_obj_t usb_sim_attach(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     return rc(moy_usb_sim_attach((uint8_t)u32(a[0]), (uint8_t)u32(a[1]), (uint8_t)u32(a[2]),
@@ -217,6 +242,8 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_count), MP_ROM_PTR(&usb_count_obj) },
     { MP_ROM_QSTR(MP_QSTR_console), MP_ROM_PTR(&usb_console_obj) },
     { MP_ROM_QSTR(MP_QSTR_console_on), MP_ROM_PTR(&usb_console_on_obj) },
+    { MP_ROM_QSTR(MP_QSTR_dev_port), MP_ROM_PTR(&usb_dev_port_obj) },
+    { MP_ROM_QSTR(MP_QSTR_vbus), MP_ROM_PTR(&usb_vbus_obj) },
     { MP_ROM_QSTR(MP_QSTR_mice), MP_ROM_PTR(&usb_mice_obj) },
     { MP_ROM_QSTR(MP_QSTR_pads), MP_ROM_PTR(&usb_pads_obj) },
     { MP_ROM_QSTR(MP_QSTR_hid_map), MP_ROM_PTR(&usb_hid_map_obj) },
@@ -233,6 +260,7 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&usb_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&usb_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_sim), MP_ROM_PTR(&usb_sim_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sim_dev_port), MP_ROM_PTR(&usb_sim_dev_port_obj) },
     { MP_ROM_QSTR(MP_QSTR_sim_attach), MP_ROM_PTR(&usb_sim_attach_obj) },
     { MP_ROM_QSTR(MP_QSTR_sim_detach), MP_ROM_PTR(&usb_sim_detach_obj) },
     { MP_ROM_QSTR(MP_QSTR_sim_in), MP_ROM_PTR(&usb_sim_in_obj) },

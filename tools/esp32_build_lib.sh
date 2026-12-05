@@ -822,7 +822,7 @@ moybyte_patch_p4_clk_switch() {
 # soft reset in a port's recovery): a hub then comes up at full speed, where
 # no split transaction is needed. No device the console drives (HID, CDC-ACM,
 # USB-MIDI) needs more; what a hub's devices do on glass is
-# native/p4/moy_usb/moy_usb.h's THE BUS.
+# native/moy_usb/moy_usb.h's THE BUS.
 moybyte_patch_p4_usb_fsls_only() {
   local f="${IDF_DIR}/components/hal/include/hal/usb_dwc_hal.h"
   if [ -f "${f}" ] && ! grep -q "Moybyte P4: a high-speed controller enumerates at full speed" "${f}"; then
@@ -919,7 +919,7 @@ moybyte_stage_native() {
   local dest
   dest="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" native-dest "${SCRIPT_DIR}")"
   local staged="${SCRIPT_DIR}/${dest}"
-  # The USB host's bench switch (native/p4/moy_usb/micropython.cmake), read
+  # The USB host's bench switch (native/moy_usb/micropython.cmake), read
   # when CMake configures: its include moves only when MOYBYTE_USB_DEBUG does.
   if [ -d "${staged}/moy_usb" ]; then
     local usb_dbg="set(MOY_USB_DEBUG \"${MOYBYTE_USB_DEBUG:-}\")"

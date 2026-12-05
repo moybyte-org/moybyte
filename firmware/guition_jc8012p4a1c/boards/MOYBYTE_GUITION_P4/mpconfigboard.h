@@ -52,7 +52,7 @@
 
 // The REPL is the P4's OWN USB-Serial/JTAG on this board (no CH343 -- the
 // USB-C goes straight to the SoC, enumerating 303a:1001). USBDEV is off: the
-// high-speed OTG port is the `usb` device API's host (native/p4/moy_usb), not
+// high-speed OTG port is the `usb` device API's host (native/moy_usb), not
 // MicroPython's TinyUSB device. The UART REPL is off: with it on, the port
 // writes every console byte to UART0 as well, at 115200 and blocking until the
 // FIFO takes it, so the whole console ran at the UART's 11 KB/s where the

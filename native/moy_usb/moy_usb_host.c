@@ -1,6 +1,8 @@
 // moy_usb's class drivers over ESP-IDF's USB Host Library (moy_usb.h): the
 // board half, on the OTG port the host library takes by default (a P4's
-// high-speed one, run at full speed at most: moy_usb.h's THE BUS).
+// high-speed one, run at full speed at most: moy_usb.h's THE BUS; an S3's
+// full-speed one on the PHY moy_usb_phy.h hands it, switched from
+// USB-Serial/JTAG while the host runs).
 //
 // TWO TASKS, made at the start: the library's daemon, which runs the bus
 // (enumeration, the root port's power, an external hub), and this file's
@@ -19,14 +21,22 @@
 // enumeration's control traffic, which pumps the client's events while it
 // waits.
 //
-// THE STOP (the drive's turn at the port, moy_usb_yield): the client closes
-// every device and deregisters, the daemon frees what the library holds and
-// uninstalls it, and both tasks end; a start installs it all again.
+// THE STOP (the drive's turn at the port, moy_usb_yield, or the console's
+// input off on an S3): the client closes every device and deregisters, the
+// daemon frees what the library holds and uninstalls it, and both tasks end;
+// a start installs it all again.
+//
+// THE PORT'S 5 V is the board's (moy_board_usb_vbus, weak: a board with no
+// switch has none, and a device there is powered by whatever powers the
+// port). It is asked for once the library is up, and again each second while
+// the board answers that it is not driving it (the port already had 5 V from
+// outside); it is let go when the host stops.
 //
 // The state is one PSRAM allocation, and so are the two tasks' stacks (the
-// kernel's table, moy_tasks.h) and, by the board's sdkconfig
-// (USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM), every transfer's buffer and
-// descriptor list, which the controller's DMA reads in PSRAM.
+// kernel's table, moy_tasks.h). Every transfer's buffer and descriptor list
+// is the controller's DMA memory: in PSRAM on a P4, by its sdkconfig
+// (USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM); internal on an S3, whose DWC cannot
+// reach PSRAM, for as long as the host runs.
 
 #ifdef MOY_USB_DEBUG_LOG
 #define LOG_LOCAL_LEVEL 4                   // DEBUG, the bench build's (micropython.cmake)
@@ -42,7 +52,7 @@
 #endif
 #endif
 
-#if defined(USB_ON_BOARD) && defined(MOY_API_USB)
+#if defined(USB_ON_BOARD)
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -52,6 +62,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "usb/usb_host.h"
+
+#include "moy_usb_phy.h"
 
 #define IN_BYTES 512
 #define OUT_BYTES 512
@@ -94,6 +106,19 @@ typedef struct {
 
 static host_t *H;
 static const char *TAG = "moy_usb";
+
+// The board's switch of the port's 5 V (moy_usb.h's moy_usb_vbus): 1 driven,
+// 0 not (the port has 5 V from outside, or `on` was 0), -1 no switch.
+__attribute__((weak)) int moy_board_usb_vbus(int on) {
+    (void)on;
+    return -1;
+}
+
+static volatile int s_vbus = -1;
+
+int moy_usb_vbus(void) {
+    return s_vbus;
+}
 
 static usbdev_t *by_addr(uint8_t addr) {
     for (int i = 0; i < MOY_USB_DEVS; i++) {
@@ -516,10 +541,14 @@ static void client_task(void *arg) {
 static void daemon_task(void *arg) {
     (void)arg;
     int step = 0;
-    TickType_t since = 0;
+    TickType_t since = 0, asked = xTaskGetTickCount();
     for (;;) {
         uint32_t flags = 0;
         usb_host_lib_handle_events(pdMS_TO_TICKS(20), &flags);
+        if (s_vbus == 0 && !H->stopping && xTaskGetTickCount() - asked > pdMS_TO_TICKS(1000)) {
+            s_vbus = moy_board_usb_vbus(1);
+            asked = xTaskGetTickCount();
+        }
         if (!(H->stopping && H->client_gone)) {
             if (flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
                 usb_host_device_free_all();
@@ -570,8 +599,14 @@ static int op_start(void) {
         return -MOY_USB_ENODEV;
     }
     h->done = xSemaphoreCreateBinary();
-    usb_host_config_t hc = {.skip_phy_setup = false, .intr_flags = ESP_INTR_FLAG_LEVEL1};
-    if (h->done == NULL || usb_host_install(&hc) != ESP_OK) {
+    // On an S3 the PHY is USB-Serial/JTAG's until this takes it (moy_usb_phy.h);
+    // a P4's host library makes its own on the port's UTMI PHY.
+    usb_host_config_t hc = {.skip_phy_setup = MOY_USB_PHY_SERIAL, .intr_flags = ESP_INTR_FLAG_LEVEL1};
+    if (h->done == NULL || (MOY_USB_PHY_SERIAL && moy_usb_phy_otg(1) != 0)
+        || usb_host_install(&hc) != ESP_OK) {
+        if (MOY_USB_PHY_SERIAL) {
+            moy_usb_phy_free();
+        }
         if (h->done != NULL) {
             vSemaphoreDelete(h->done);
         }
@@ -579,6 +614,7 @@ static int op_start(void) {
         return -MOY_USB_ENODEV;
     }
     H = h;
+    s_vbus = moy_board_usb_vbus(1);
     moy_task_spawn(MOY_TASK_USBLIB, daemon_task, NULL, NULL);
     usb_host_client_config_t cc = {
         .is_synchronous = false,
@@ -603,6 +639,13 @@ static void op_stop(void) {
     vSemaphoreDelete(H->done);
     heap_caps_free(H);
     H = NULL;
+    if (s_vbus >= 0) {
+        moy_board_usb_vbus(0);
+        s_vbus = 0;
+    }
+    if (MOY_USB_PHY_SERIAL) {
+        moy_usb_phy_free();
+    }
 }
 
 static int op_line(uint8_t addr, uint32_t baud) {

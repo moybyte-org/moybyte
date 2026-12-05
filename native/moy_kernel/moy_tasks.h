@@ -12,7 +12,7 @@
 // Outside the table: MicroPython's own mp_task (moy_kernel.c's pinned copy of
 // the port's), the panel flush's feeder (native/moy_flush, whose harness builds
 // it with no board) and the P4 silicon tier's (native/p4), but for its USB
-// host's daemon and client (USBLIB, USBCLI: native/p4/moy_usb/moy_usb_host.c).
+// host's daemon and client (USBLIB, USBCLI: native/moy_usb/moy_usb_host.c).
 
 #ifndef MOY_TASKS_H
 #define MOY_TASKS_H
@@ -93,7 +93,7 @@
 #define MOY_TASK_SVC_PSRAM 1
 #endif
 
-// The P4's USB host (native/p4/moy_usb/moy_usb_host.c): the host library's
+// The USB host (native/moy_usb/moy_usb_host.c): the host library's
 // daemon and the class drivers' client, their stacks in PSRAM. Neither runs
 // with the cache off (the controller's interrupt is not IRAM-safe, and
 // neither task touches flash), and the controller's DMA never reads a stack.

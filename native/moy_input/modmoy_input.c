@@ -2220,7 +2220,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(input_ball_coast_obj, input_ball_coast);
 #include "moy_loop.h"
 #pragma weak moy_loop_vm
 
-// The USB host's console input (native/p4/moy_usb/moy_usb.h), weak: an image
+// The USB host's console input (native/moy_usb/moy_usb.h), weak: an image
 // without the USB host has none.
 moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
@@ -2304,7 +2304,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
         ble = &h->in;
     }
     __atomic_store_n(&s_ahead_ble, ble, __ATOMIC_RELEASE);
-    // The USB host's keyboards and mice (native/p4/moy_usb), where the image
+    // The USB host's keyboards and mice (native/moy_usb), where the image
     // has it and the console's input over it is on.
     moy_hidin_t *usb = moy_usb_hidin != NULL ? moy_usb_hidin() : NULL;
     if (usb != NULL) {

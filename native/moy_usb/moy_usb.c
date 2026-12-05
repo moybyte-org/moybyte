@@ -9,6 +9,7 @@
 #include "moy_drivers.h"
 #include "moy_input.h"
 #include "moy_midi.h"
+#include "moy_usb_phy.h"
 
 #if defined(MOY_ON_BOARD)
 #include "esp_heap_caps.h"
@@ -78,6 +79,18 @@ __attribute__((weak)) void moy_usb_trace(int level) {
     (void)level;
 }
 
+__attribute__((weak)) int moy_usb_vbus(void) {
+    return -1;
+}
+
+// The port is the dev channel's (moy_usb.h's THE DEV CHANNEL'S PORT): an S3's
+// one PHY, or the stand-in told so.
+static int s_dev_port = MOY_USB_PHY_SERIAL;
+
+int moy_usb_dev_port(void) {
+    return s_dev_port;
+}
+
 static const moy_usb_ops_t *ops(void) {
     const moy_usb_ops_t *o = moy_usb_board_ops();
     return o != NULL ? o : sim_ops();
@@ -142,6 +155,9 @@ static int up(void) {
 static int open_(uint32_t owner) {
     if (owner == 0 || !moy_usb_present()) {
         return -MOY_USB_ENODEV;
+    }
+    if (s_dev_port) {
+        return -MOY_USB_EBUSY;          // the console's alone
     }
     if (s_owner == owner) {
         return 0;
@@ -474,6 +490,9 @@ int moy_usb_console(int on) {
                     moy_hidin_clear(&C->pad[k], moy_input_kernel(), C->pad_src[k]);
                 }
             }
+        }
+        if (s_dev_port) {
+            moy_usb_yield();            // the PHY back to the dev channel
         }
         return 0;
     }
@@ -862,6 +881,10 @@ void moy_usb_sim(int on) {
     s_sim_on = on;
 }
 
+void moy_usb_sim_dev_port(int on) {
+    s_dev_port = on;
+}
+
 int moy_usb_sim_attach(uint8_t addr, uint8_t cls, uint8_t kind, uint16_t vid, uint16_t pid,
                        const char *name) {
     int i = sim_at(0);
@@ -932,6 +955,10 @@ void moy_usb_sim(int on) {
     (void)on;
 }
 
+void moy_usb_sim_dev_port(int on) {
+    (void)on;
+}
+
 int moy_usb_sim_attach(uint8_t addr, uint8_t cls, uint8_t kind, uint16_t vid, uint16_t pid,
                        const char *name) {
     (void)addr, (void)cls, (void)kind, (void)vid, (void)pid, (void)name;
@@ -965,6 +992,7 @@ int moy_usb_sim_out(uint8_t addr, uint8_t *out, size_t cap, uint32_t *baud) {
 void moy_usb_reset(void) {
     s_owner = 0;
     s_console = 0;
+    s_dev_port = MOY_USB_PHY_SERIAL;
     if (C != NULL) {
         memset(C->hid, 0, sizeof(C->hid));
         memset(C->stats, 0, sizeof(C->stats));

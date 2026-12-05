@@ -1,6 +1,6 @@
-"""The `usb` device API's driver (native/p4/moy_usb/moy_usb.h) on CPython, by
-ctypes: the module `moy_usb` as the P4 boards import it, name for name
-(native/p4/moy_usb/modmoy_usb.c has the list). The host has no USB host: the
+"""The `usb` device API's driver (native/moy_usb/moy_usb.h) on CPython, by
+ctypes: the module `moy_usb` as the boards import it, name for name
+(native/moy_usb/modmoy_usb.c has the list). The host has no USB host: the
 C's stand-in answers for devices a test attaches (runtime/host/usb_sim.py)."""
 
 from __future__ import annotations
@@ -13,11 +13,11 @@ import native_build
 from ticks import _ticks_ms
 from moy_usb_face import moy_usb_dev_t as _Dev
 
-_USB = os.path.join(native_build.ROOT, "native", "p4", "moy_usb")
+_USB = os.path.join(native_build.ROOT, "native", "moy_usb")
 _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
 
-PART = native_build.Part("usb", ("moy_usb.h", "moy_usb.c", "moy_usb_dev.c"), (_USB, _INPUT, _SPINE))
+PART = native_build.Part("usb", ("moy_usb.h", "moy_usb_phy.h", "moy_usb.c", "moy_usb_dev.c"), (_USB, _INPUT, _SPINE))
 
 OTHER, HID, CDC, MIDI = 0, 1, 2, 3
 KEYBOARD, MOUSE = 1, 2
@@ -49,6 +49,9 @@ _SIGS = (
     ("moy_usb_reset", [], None),
     ("moy_usb_console", [_I], _I),
     ("moy_usb_console_on", [], _I),
+    ("moy_usb_dev_port", [], _I),
+    ("moy_usb_sim_dev_port", [_I], None),
+    ("moy_usb_vbus", [], _I),
     ("moy_usb_hidin_mice", [], _U32),
     ("moy_usb_hidin_stat", [_I], _U32),
     ("moy_usb_hidin_stats_clear", [], None),
@@ -126,6 +129,15 @@ def console(on):
 
 def console_on():
     return bool(_lib().moy_usb_console_on())
+
+
+def dev_port():
+    return bool(_lib().moy_usb_dev_port())
+
+
+def vbus():
+    v = _lib().moy_usb_vbus()
+    return None if v < 0 else bool(v)
 
 
 def mice():
@@ -249,6 +261,10 @@ def read(owner, addr, buf):
 
 def sim(on):
     _lib().moy_usb_sim(1 if on else 0)
+
+
+def sim_dev_port(on):
+    _lib().moy_usb_sim_dev_port(1 if on else 0)
 
 
 def sim_attach(addr, cls, kind, vid, pid, name):

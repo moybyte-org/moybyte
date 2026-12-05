@@ -67,7 +67,7 @@ the whole lever existed for. Why, with numbers:
 
 OTA is wired on this board like every other. The high-speed USB OTG port,
 the board's USB Type-A connector (Waveshare's wiki; its two Type-C are the
-CH343 and the USB-Serial/JTAG), is the `usb` device API's host (`native/p4/moy_usb/moy_usb.h`: HID reports,
+CH343 and the USB-Serial/JTAG), is the `usb` device API's host (`native/moy_usb/moy_usb.h`: HID reports,
 CDC-ACM serial and USB-MIDI for the process holding it), so MicroPython's
 TinyUSB device is off (`MICROPY_HW_ENABLE_USBDEV` 0 in `mpconfigboard.h`).
 From boot it is also the console's own input: every USB keyboard and mouse

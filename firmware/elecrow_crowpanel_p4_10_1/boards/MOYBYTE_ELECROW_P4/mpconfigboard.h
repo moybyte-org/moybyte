@@ -52,7 +52,7 @@
 // Enable UART REPL for modules that have an external USB-UART and don't use native USB.
 #define MICROPY_HW_ENABLE_UART_REPL     (1)
 
-// The high-speed OTG port is the `usb` device API's host (native/p4/moy_usb):
+// The high-speed OTG port is the `usb` device API's host (native/moy_usb):
 // MicroPython's TinyUSB device, which mainline brings up there by default,
 // stays out of the image. The REPL is the CH340K's UART either way.
 #define MICROPY_HW_ENABLE_USBDEV        (0)

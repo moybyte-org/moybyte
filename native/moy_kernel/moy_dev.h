@@ -125,7 +125,7 @@
 //            address (6 bytes, as printed) and the name (a the device's
 //            index, b its RSSI), READ's the value read, NOTIFY's the
 //            notification's (a its handle, b its length)
-//   usb      the USB host's devices (native/p4/moy_usb/moy_usb.h; its one
+//   usb      the USB host's devices (native/moy_usb/moy_usb.h; its one
 //            holder shared with the process's `moybyte.usb`, BUSY while
 //            another process holds it; a device is its bus address, 1..127):
 //            set serial=<addr> (baud=<n>, 115200) opens a CDC-ACM device's

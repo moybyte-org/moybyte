@@ -46,7 +46,17 @@
 // the OTG controller as a device: while a process holds the API the drive
 // refuses; a drive that starts stops the host (moy_usb_yield: the console's
 // USB input pauses, every device detaches) and the host comes back when it
-// stops (moy_usb_resume). While the drive is on, the API refuses.
+// stops (moy_usb_resume). While the drive is on, the API refuses. The PHY
+// under both is moy_usb_phy.h's.
+//
+// THE DEV CHANNEL'S PORT (moy_usb_dev_port). On an ESP32-S3 the OTG port's
+// PHY is USB-Serial/JTAG's, the console's serial and its dev channel, so the
+// host is the console's alone and runs only while the console's input is on:
+// the console turns it on for Settings' USB gamepad (runtime/system/
+// usb_gamepad.py), never at its start, and turning it off stops the host and
+// hands the PHY back (a restart hands it back too). A process's open answers
+// -EBUSY there. The board's switch of the port's 5 V, where it has one, is
+// moy_board_usb_vbus (moy_usb_host.c's THE PORT'S 5 V).
 //
 // THE BUS runs full speed at most (the P4's patched host,
 // patches/p4_usb_host_fsls_only.patch): its OTG controller has no split
@@ -63,8 +73,8 @@
 // The machine and the host's stand-in are this file's moy_usb.c; the board's
 // class drivers over ESP-IDF's USB Host Library are moy_usb_host.c, started at
 // the first open or the console's start (the host library's tasks and the
-// table's one PSRAM allocation), present where the board's [hardware] table
-// names the `usb` API (MOY_API_USB).
+// table's one PSRAM allocation), present on every board that takes this
+// module (its board.toml's [[native.shared.take]]).
 
 #ifndef MOY_USB_H
 #define MOY_USB_H
@@ -227,5 +237,17 @@ void moy_usb_trace(int level);
 
 // The host port's stack is up (moy_usb_host.c).
 int moy_usb_host_up(void);
+
+// 1 where the port is the dev channel's (THE DEV CHANNEL'S PORT).
+int moy_usb_dev_port(void);
+// The stand-in's port the dev channel's (`on` 1) or not; reset puts it back.
+void moy_usb_sim_dev_port(int on);
+// The port's 5 V: 1 the board drives it, 0 it does not (the host is down, or
+// the port has 5 V from outside), -1 the board has no switch.
+int moy_usb_vbus(void);
+// The board's switch (weak; a board with one defines it): `on` 1 drives the
+// port's 5 V where nothing outside already does, answering 1 driven or 0
+// not; `on` 0 lets it go (0). -1: no switch.
+int moy_board_usb_vbus(int on);
 
 #endif // MOY_USB_H

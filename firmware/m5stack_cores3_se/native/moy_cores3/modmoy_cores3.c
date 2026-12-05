@@ -11,6 +11,8 @@
 //   moy_lcd_board_light   the backlight, which is the AXP2101's DLDO1 voltage
 //   moy_board_rtc_set     every NTP answer, kept by the BM8563
 //                         (native/moy_net/moy_net.h)
+//   moy_board_usb_vbus    the USB-C port's 5 V for a device on the USB host
+//                         (native/moy_usb/moy_usb.h)
 //
 // The sequences are M5Stack's, MIT: M5Unified's Power_Class::begin for the
 // CoreS3 (the AXP2101's rails, its power key, charge voltage and TS pin) and
@@ -57,13 +59,15 @@
 // (1 an input), the global control 0x11 (bit 4: P0 push-pull) and the LED-mode
 // switches 0x12/0x13 (1 a GPIO).
 //   P0: 0 touch reset, 1 BUS_OUT_EN (the M-Bus 5 V out), 2 the amplifier's
-//       enable, 3 and 4 inputs
+//       enable, 3 and 4 inputs, 5 USB_OTG_EN (the boost's 5 V out of the
+//       USB-C port, which then no longer feeds the AXP2101)
 //   P1: 0 the camera's reset (the SE has none), 1 the panel's reset, 2 the
 //       touch INT and 3 the amplifier's INT as inputs, 7 the SY7088 boost
 #define AW_P0 0x02
 #define AW_P1 0x03
 #define AW_P0_BUS_OUT 0x02
 #define AW_P0_AMP 0x04
+#define AW_P0_USB_OTG 0x20
 #define AW_P1_LCD_RST 0x02
 #define AW_P1_BOOST 0x80
 
@@ -129,7 +133,9 @@ esp_err_t moy_lcd_board_up(void) {
     // switched to an output comes up at its level.
     // BUS_OUT_EN puts 5 V on the M-Bus: without it a base's parts (the
     // Bottom3's LED bar) have no supply on USB power.
-    e |= bits(AW_ADDR, &s_aw, AW_P0, 0x01 | AW_P0_BUS_OUT | AW_P0_AMP, 0);
+    // USB_OTG_EN off: the port is the board's input at every start, whatever
+    // the expander kept through the reset (moy_board_usb_vbus).
+    e |= bits(AW_ADDR, &s_aw, AW_P0, 0x01 | AW_P0_BUS_OUT | AW_P0_AMP, AW_P0_USB_OTG);
     e |= bits(AW_ADDR, &s_aw, AW_P1, 0x01 | AW_P1_LCD_RST | AW_P1_BOOST, 0);
     e |= AW(0x04, 0x18);
     e |= AW(0x05, 0x0C);
@@ -165,6 +171,30 @@ esp_err_t moy_lcd_board_up(void) {
     bar_show(BAR_PIN_ALT, dark);
     s_step = 0;
     return e == 0 ? ESP_OK : ESP_FAIL;
+}
+
+// The USB-C port's 5 V for the USB host (native/moy_usb/moy_usb.h), the
+// schematic's (Sch_M5_CoreS3_SE_v1.0, page 6): the SY7088 boost (P1 7) feeds
+// BUS_OUT through U14 (BUS_OUT_EN, P0 1, on since the bring-up), and
+// USB_OTG_EN (P0 5) turns U17 on, BUS_OUT to the port, and U18 off, the port
+// to the AXP2101's VBUS input. So it is never driven while the AXP2101 sees
+// VBUS (0x00 bit 5): the port already has 5 V from a computer, a charger or a
+// powered adapter, which the boost would push against, and on no battery the
+// board would cut its own supply. M5Unified's setUsbOutput is the same bit.
+int moy_board_usb_vbus(int on) {
+    if (!on) {
+        bits(AW_ADDR, &s_aw, AW_P0, 0, AW_P0_USB_OTG);
+        return 0;
+    }
+    uint8_t st;
+    if (rd(AXP_ADDR, &s_axp, 0x00, &st, 1) != 0 || (st & 0x20)) {
+        return 0;
+    }
+    if (bits(AW_ADDR, &s_aw, AW_P1, AW_P1_BOOST, 0) != 0
+        || bits(AW_ADDR, &s_aw, AW_P0, AW_P0_USB_OTG, 0) != 0) {
+        return 0;
+    }
+    return 1;
 }
 
 // DLDO1's voltage is the light: 0.5 V + 0.1 V a code, lit from code 20 (2.5 V)
