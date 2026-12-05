@@ -924,6 +924,8 @@ def _remote_state(ws, keys=None):
             "sel": sl.set_msel, "rows": len(sl._settings_rows()),
             # the focused row and where it drew (the page's scroll moves it)
             "focus": f, "focus_box": None if box is None else list(box),
+            # the open panel page's focused id (Services: "<row id>/on")
+            "sub_focus": sl._sub_focused if sl.page is not None else None,
             "wifi_view": sl.showing("wifi"),
             "bt_view": sl.showing("bt"),
             # the kernel's last-crash panel is up (Settings -> LAST CRASH)

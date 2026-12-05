@@ -1518,8 +1518,10 @@ runs in the browser, and the two exchange their messages over the live
 socket's channel `m` (`native/moy_net/moy_live_svc.c`); the page starts
 no service of an app whose service runs on its board
 (`scheduler.on_board`), so a device the service holds (Moy Mesh's `lora`)
-is held once. The board starts one at boot where its app asks for
-`autostart`, and only where it fits the RAM the board gives its services
+is held once. The board starts one at boot where its switch in the
+page's Settings ▸ Services is on, or, with none kept, where its app asks
+for `autostart` (the console's rule; the switch crosses to the board,
+`moy_sync.HEADLESS_KEYS`, and starts or stops it at once), and only where it fits the RAM the board gives its services
 (board.toml's `[services] ram_kib`, every service's state summed): what
 the app needs is its manifest's `service_kib`, else a service's start
 (40 KB). One that does not fit is refused with the reason and runs in the
