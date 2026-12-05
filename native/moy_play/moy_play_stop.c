@@ -33,7 +33,9 @@
 // interpreter, as device/moycore_glue.py's WasmRun finds it), main.wasm's head
 // and sha256, the config as cfg() reads it, pmem from pmem.bin -- through
 // moycore's C open over buffers held here, the canvas the panel's own back
-// buffer. The run is then the loop's foreground (moy_play_front) and the
+// buffer -- or, for a cart that declares none (320x240) on a bigger panel, a
+// 320x240 canvas of its own, copied centred into the back buffer at each
+// present, the panel's touches moved into it. The run is then the loop's foreground (moy_play_front) and the
 // kernel's loop steps until it ends: the hold, quit(), a Ctrl-C (SERIAL), the
 // dev channel's `end`. A refusal or a raise ends the run with its words on it
 // (moy_play_fail) and never holds the VM down: the next VM's console shows
@@ -167,6 +169,10 @@ bool MOY_KERNEL_PANEL(wait)(void);
 
 static bool s_force;
 
+// A cart that declares no canvas draws 320x240.
+#define CART_W 320
+#define CART_H 240
+
 void moy_play_stop_force(bool on) {
     s_force = on;
 }
@@ -288,7 +294,8 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     }
     if (MOY_KERNEL_PANEL(fbn)(0) == NULL || MOY_KERNEL_PANEL_ROT != 0
         || (e->canvas != 0 && (e->canvas_w != MOY_KERNEL_PANEL_W
-                               || e->canvas_h != MOY_KERNEL_PANEL_H))) {
+                               || e->canvas_h != MOY_KERNEL_PANEL_H))
+        || (e->canvas == 0 && (MOY_KERNEL_PANEL_W < CART_W || MOY_KERNEL_PANEL_H < CART_H))) {
         return MOY_PLAY_KEEP_FRONT;
     }
     module_t m;
@@ -333,6 +340,7 @@ typedef struct {
     char title[48];
     int fps;
     bool compiled;
+    bool own;                   // no canvas declared: the run's canvas is `canvas`
     bool ok;
     char err[192];
     int say;                    // the panel's own words (MOY_SAY_*), -1: the run's error
@@ -344,6 +352,7 @@ static stop_t *S;
 static int entry_read(void *ctx, const moy_cat_entry_t *e) {
     const char *path = ctx;
     S->compiled = e->compiled != 0;
+    S->own = e->canvas == 0 && (MOY_KERNEL_PANEL_W != CART_W || MOY_KERNEL_PANEL_H != CART_H);
     if (!S->compiled || !module_of(e, path, &S->m)) {
         return 0;
     }
@@ -621,9 +630,18 @@ static void pmem_save(const char *path) {
 // -- the kernel's present -----------------------------------------------------------
 
 static int s_back;
+// The run's own canvas (S->own), centred on the panel at (OWN_X, OWN_Y).
+static uint16_t *s_own;
+#define OWN_X ((MOY_KERNEL_PANEL_W - CART_W) / 2)
+#define OWN_Y ((MOY_KERNEL_PANEL_H - CART_H) / 2)
 
 static uint16_t *k_canvas(void *ctx, int *w, int *h) {
     (void)ctx;
+    if (s_own != NULL) {
+        *w = CART_W;
+        *h = CART_H;
+        return s_own;
+    }
     *w = MOY_KERNEL_PANEL_W;
     *h = MOY_KERNEL_PANEL_H;
     return (uint16_t *)MOY_KERNEL_PANEL(fbn)(s_back);
@@ -634,6 +652,13 @@ static void k_present(void *ctx, bool drew) {
     if (!drew) {
         return;
     }
+    if (s_own != NULL) {
+        uint16_t *fb = (uint16_t *)MOY_KERNEL_PANEL(fbn)(s_back);
+        for (int y = 0; y < CART_H; y++) {
+            memcpy(fb + (size_t)(OWN_Y + y) * MOY_KERNEL_PANEL_W + OWN_X,
+                   s_own + (size_t)y * CART_W, CART_W * sizeof(uint16_t));
+        }
+    }
     MOY_KERNEL_PANEL(kick)(s_back);
     if (MOY_KERNEL_PANEL(nfbs)() > 1) {
         s_back ^= 1;
@@ -642,7 +667,27 @@ static void k_present(void *ctx, bool drew) {
 
 static bool k_map(void *ctx, int32_t *x, int32_t *y) {
     (void)ctx;
+    if (s_own != NULL) {
+        *x -= OWN_X;
+        *y -= OWN_Y;
+        return *x >= 0 && *y >= 0 && *x < CART_W && *y < CART_H;
+    }
     return *x >= 0 && *y >= 0 && *x < MOY_KERNEL_PANEL_W && *y < MOY_KERNEL_PANEL_H;
+}
+
+// The run's own canvas, and the panel's buffers black around it.
+static bool own_open(void) {
+    s_own = moy_kalloc((size_t)CART_W * CART_H * sizeof(uint16_t),
+                       MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (s_own == NULL) {
+        return false;
+    }
+    MOY_KERNEL_PANEL(wait)();
+    for (int i = 0; i < MOY_KERNEL_PANEL(nfbs)(); i++) {
+        memset(MOY_KERNEL_PANEL(fbn)(i), 0,
+               (size_t)MOY_KERNEL_PANEL_W * MOY_KERNEL_PANEL_H * sizeof(uint16_t));
+    }
+    return true;
 }
 
 static const moy_front_ops_t K_FRONT = { k_canvas, k_present, k_map, NULL };
@@ -690,6 +735,11 @@ static int load(uint32_t run, const char *path, bool *notice) {
     }
     if (!S->m.interp && sha_of(S->m.main) != 0) {
         snprintf(S->err, sizeof(S->err), "refused: main.wasm would not read");
+        return 1;
+    }
+    if (S->own && !own_open()) {
+        snprintf(S->err, sizeof(S->err), "%s", moy_chrome_say_text(MOY_SAY_NOLOAD));
+        S->say = MOY_SAY_NOLOAD;
         return 1;
     }
     cfg_load(path);
@@ -852,6 +902,8 @@ void moy_play_stopped_run(void) {
     }
     moy_play_front_ops(NULL);
     MOY_KERNEL_PANEL(wait)();
+    moy_kfree(s_own);
+    s_own = NULL;
     moy_kfree(S->head);
     moy_kfree(S);
     S = NULL;
