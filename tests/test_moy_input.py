@@ -25,7 +25,7 @@ def test_the_fuzz_walk_holds_under_the_sanitizers(tmp_path):
          "-fno-sanitize-recover=all", "-I", INPUT, "-I", SPINE,
          "-I", os.path.join(ROOT, "native", "moy_kernel"),
          os.path.join(INPUT, "fuzz_input.c"), os.path.join(INPUT, "moy_input.c"),
-         os.path.join(INPUT, "moy_hid.c"),
+         os.path.join(INPUT, "moy_hid.c"), os.path.join(INPUT, "moy_hidrep.c"),
          "-o", exe],
         capture_output=True, text=True)
     assert build.returncode == 0, build.stderr

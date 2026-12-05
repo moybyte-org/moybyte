@@ -79,7 +79,8 @@ nor those docs will warn you about:
   and `front` (`MOY_GLASS_PRESENT=0`), `moy_net`'s webhost, web console,
   DNS, GPIO route, updater and HTTP client (`MOY_NET_SERVE=0`) and
   `moy_input`'s keyboard, touch, trackball and BLE drivers
-  (`MOY_INPUT_DRIVERS=0`; its event rings stay), all set in
+  (`MOY_INPUT_DRIVERS=0`; its event rings and the contact set, the page's
+  pointers', stay), all set in
   `variant/mpconfigvariant.mk`; Python probes for them (`getattr`).
 - **The browser draws what its boards draw: each arrangement on its board's
   metric class, in the theme's fonts and icon set** (owner, 2026-10-20: the
@@ -133,7 +134,7 @@ nor those docs will warn you about:
   browser grants full screen and its file chooser only inside a user's
   gesture, so the page does those while the tap that chose the row is
   still active, else arms them for the next pointerup or keydown and the
-  console says to tap. What stays HTML is the loader's progress, the
+  console says to tap. What stays HTML is the loader's card when no source answers, the
   pairing card before the console boots and a crash's text.
 - **An iPhone's full screen is the page saved to its Home Screen** (owner,
   2026-11-25/26): its Safari has no element full screen, and where an
@@ -235,8 +236,7 @@ nor those docs will warn you about:
   `?scheme=dark|light` (else the browser's `prefers-color-scheme`) is the
   theme VARIANT of a first run, handed to `console.wire_workstation_core(
   first_variant=)` -- the absent-row default of `load_system`, so a saved
-  Settings choice always wins and booting on the scheme saves nothing; `?start=1`
-  skips the play button; `?demo=1` keeps a storage-less page's "This tab keeps
+  Settings choice always wins and booting on the scheme saves nothing; `?demo=1` keeps a storage-less page's "This tab keeps
   nothing" off the screen on arrival (`pzMode` in `page_tail.js`), leaving it to
   Settings' Carts row (In this tab only), while a page that stops keeping later
   still says so; `?handheld=1&size=WxH` is the full-screen tier on that glass,
@@ -573,8 +573,10 @@ nor those docs will warn you about:
   bug, and the misplaced FPS chip was invisible in a frame dump and obvious in a
   PNG. When a bug survives that (worker pump, transferable ping-pong, rAF),
   `browsershot.mjs` drives the shipped page in real headless Chrome. **The page
-  waits behind a play-button splash unless the scenario passes `?dev=1`**, so a
-  scenario that forgets it screenshots a blank canvas and looks like a raster bug.
+  shows its start (the boot animation, then the splash) until the console
+  has drawn and the animation has ended, about four seconds; `?dev=1` skips
+  the animation**, so a shot taken earlier shows the splash, not the console
+  (`__moyShown.last` says which the canvas holds).
   For a one-off look at a page, `tools/web.py shot URL` prints the PNG's path
   and the page's errors (`shot /?dev=1` serves this tree's dist for the shot;
   `tools/web.py serve` serves it on a free port until stopped). It drives the

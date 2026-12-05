@@ -183,8 +183,10 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   finds it wholly empty, which one surviving object prevents
   (`docs/history/native_kernel_2026-09.md` §1.3). The stock step doubles the
   heap, so a 20 KB request a collect cannot place added a megabyte that stayed;
-  `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth at 512 KB
-  on both S3s, a bigger request still getting its own size.
+  `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth, a bigger
+  request still getting its own size: 512 KB on the S3s, and on the P4s the
+  value each board's soak chose (#96), because every area lengthens every
+  collection.
   `MOYBYTE_GC_SPLIT_RESERVE` (each board's `mpconfigboard.h`, applied by
   `moybyte_patch_gc_split_reserve`) keeps 3 MB outside it; without it one
   fragmented allocation takes every byte and every big cart fails to load until

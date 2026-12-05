@@ -58,6 +58,7 @@ static volatile uint8_t s_keep;         // an address came: keep the network
 static volatile uint8_t s_scan;         // SCAN_IDLE, _ASKING, _RUNNING or _DONE
 static uint32_t s_scan_ms;              // since when it is asked for, or runs
 static uint32_t s_ask_ms;               // the last ask of the driver
+static volatile uint8_t s_scan_again;   // scans the driver ended unfinished, asked again
 static volatile uint8_t s_txp = MOY_WIFI_TXP_FULL;  // the max TX power the next attempt asks for
 static uint8_t s_txp_set = MOY_WIFI_TXP_FULL;      // the power the started driver holds, 0 unknown
 static uint8_t s_txp_lowered;           // a power below full was asked for this boot
@@ -66,9 +67,14 @@ static volatile uint8_t s_txp_ok;       // the power the last address came at
 static volatile uint8_t s_txp_search;   // a lower power is searched for (moy_wifi_txp_next)
 
 // A scan the driver refused (a station still starting or associating) is
-// asked again every SCAN_ASK_MS until MOY_WIFI_SCAN_MS has passed.
+// asked again every SCAN_ASK_MS until MOY_WIFI_SCAN_MS has passed. One the
+// driver ends unfinished (SCAN_DONE's status: a connect of its own took the
+// radio, as a P4's C6 slave rejoining its stored network does at its start,
+// ending the first scan at once with no records) is asked again, up to
+// SCAN_AGAIN times.
 enum { SCAN_IDLE, SCAN_ASKING, SCAN_RUNNING, SCAN_DONE };
 #define SCAN_ASK_MS 250u
+#define SCAN_AGAIN 3u
 
 // A lost or failed association is retried after a backoff (0.5 s doubling to
 // 8 s), never from the event itself: an immediate esp_wifi_connect() lands on
@@ -271,8 +277,14 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         s_scan = SCAN_IDLE;
         radio(false, 0);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
+        const wifi_event_sta_scan_done_t *d = data;
         if (s_scan == SCAN_RUNNING) {
-            s_scan = SCAN_DONE;
+            if (d != NULL && d->status != 0 && s_scan_again < SCAN_AGAIN) {
+                s_scan_again++;
+                s_scan = SCAN_ASKING;
+            } else {
+                s_scan = SCAN_DONE;
+            }
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
@@ -850,6 +862,7 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
     uint32_t ms = (uint32_t)(moy_now_us() / 1000);
     if (s_scan == SCAN_IDLE) {
         s_scan = SCAN_ASKING;
+        s_scan_again = 0;
         s_scan_ms = ms;
         s_ask_ms = ms - SCAN_ASK_MS;
     }

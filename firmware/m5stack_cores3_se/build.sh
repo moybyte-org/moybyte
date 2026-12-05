@@ -41,6 +41,12 @@ moybyte_patch_repr_c
 moybyte_patch_map_cache_for_repr_c
 moybyte_patch_gc_run_hints
 moybyte_patch_gc_meters
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 moybyte_patch_slice_store
 moybyte_patch_fatfs_lfn
 moybyte_patch_fatfs_close
@@ -133,6 +139,10 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_psram_retune -- the #169 temperature retune is
 # octal PSRAM's (IDF's Kconfig depends on SPIRAM_MODE_OCT); this board's
 # PSRAM is quad (sdkconfig.board).
+
+# A card transfer asked on a PSRAM stack takes no internal DMA block: sdspi's
+# command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
+moybyte_patch_sdspi_stack_bounce
 
 moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"

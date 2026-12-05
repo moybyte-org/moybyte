@@ -2037,7 +2037,7 @@ SCHEMA = {
     "hints": dict(_C, keys="text", label="text", tail="cond", drop="cond", on="action1"),
     "info": dict(_C, label="text", value="text", icon="text", signal="int", tag="text", tone="text"),
     "link": dict(_C, value="text", label="text", icon="text", signal="int", focus="cond", tag="text",
-                 tone="text", swatch="text", sub="text", count="text", mark="text"),
+                 tone="text", swatch="text", sub="text", count="text", mark="text", acts="cond"),
     "button": dict(_C, kind="lit", label="text", icon="text", alone="lit", span="lit", arg="lit",
                    focus="cond", grow="lit", marked="cond", w="int", tone="text", look="lit"),
     "toggle": dict(_C, label="text", on="action0", focus="cond", hint="text", when="cond", off="lit"),
@@ -2049,15 +2049,15 @@ SCHEMA = {
     "seg": dict(_C, label="text", on="action0", focus="cond", look="lit", labels="lit", text="text",
                 icons="text"),
     "rows": dict(_C, cur="lit", current="lit", empty="text", filter="lit", changed="action1", group="lit",
-                 dir="lit", by="lit", check="lit"),
+                 dir="lit", by="lit", check="lit", pick="lit"),
     "table": dict(_C, cur="lit", cols="lit", changed="action1", on="action1", empty="text", hint="text", focus="cond",
                   row="int"),
     "col": dict(_C, text="text"),
     "cards": dict(_C, cur="lit", current="lit", w="int", h="int", cols="int", new="action0",
                   changed="action1", group="lit", pad="int", flow="lit", look="lit", tone="text",
-                  label="text"),
+                  label="text", pick="lit"),
     "card": dict(_C, label="text", sub="text", badge="text", label_icon="text", image="image",
-                 icon="text", tone="text", fill="text"),
+                 icon="text", tone="text", fill="text", acts="cond"),
     # G9, G13: a picture of its own (an image state, its fallback icon), a
     # progress bar (max= is required), a page that says why there is nothing
     "picture": dict(_C, image="image", icon="text", side="int", tone="text", on="action0", look="lit"),
@@ -2745,7 +2745,8 @@ def cards(model_name, **p):
     scrolls with the page. look="column" lays them as tiles down the room's
     left edge, column after column, shrinking until they fit: `w=` the
     tiles' side and `h=` their rows' pitch in pixels, each card's `fill=`
-    its tile's colour."""
+    its tile's colour. look="icons" with `cols=` N lays N tiles as big as
+    the room holds them."""
     if "paint" in p:
         raise UIError("N04", "cards paint= is retired (G9)", where=_caller(),
                       fix="give the rows an image field (image pic) and the card image=.pic")
@@ -2806,8 +2807,8 @@ def progress(value, **p):
 
 def empty(title, **p):
     """A page that says why there is nothing: its icon, title and lines,
-    and the controls built inside it under them, centred, each its natural
-    width (a button's w=)."""
+    and the controls built inside it under them, centred across and down
+    the room it has, each control its natural width (a button's w=)."""
     return _node("empty", None, dict(p, title=title), _caller())
 
 

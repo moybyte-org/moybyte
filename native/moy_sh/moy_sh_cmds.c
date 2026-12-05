@@ -28,6 +28,7 @@
 #include "system.h"
 
 #include "moy_sh_int.h"
+#include "moy_sh_app.h"
 #include "../moy_kernel/moy_proc_exit.h"
 #include "moy_fs.h"
 #include "moy_vol.h"
@@ -39,6 +40,9 @@
 #include "mbedtls/sha256.h"
 
 #define CMD_BUF 4096
+
+// The text apps (moy_sh_app.c), which a harness without them leaves out.
+#pragma weak moy_sh_app_find
 
 // --- helpers ----------------------------------------------------------------
 
@@ -3378,26 +3382,79 @@ int moy_sh_core_names(moy_sh_ent_fn fn, void *arg, const char *prefix) {
     return 0;
 }
 
+#define HELP_ROLES 64                   // the service commands `help` asks the host about
+
+typedef struct {
+    moy_sh_t *s;
+    int col;
+    int nroles;
+    unsigned char served[HELP_ROLES];   // per host.roles entry: does this host serve it?
+} help_t;
+
+// Does this host serve `name`? A core command over a host entry the host
+// left NULL answers that it is not here, as a service command the host
+// says it does not serve (host.serves) answers "not served here".
+static int help_served(help_t *h, const char *name) {
+    const moy_sh_host_t *host = &h->s->host;
+    const struct builtincmd *c = moy_sh_core_builtin(name);
+    if (c != NULL) {
+        if (c->builtin == appcmd) {
+            return host->app != NULL && moy_sh_app_find != NULL && moy_sh_app_find(name) != NULL;
+        }
+        if (c->builtin == logcmd) {
+            return host->log != NULL;
+        }
+        if (c->builtin == rebootcmd) {
+            return host->reboot != NULL;
+        }
+        if (c->builtin == freecmd) {
+            return host->mem != NULL;
+        }
+        return 1;
+    }
+    for (int i = 0; i < h->nroles; i++) {
+        if (strcmp(host->roles[i], name) == 0) {
+            return h->served[i];
+        }
+    }
+    return 1;
+}
+
 static int help_name(void *arg, const char *name, int is_dir, uint32_t size) {
-    int *col = arg;
+    help_t *h = arg;
     (void)is_dir;
     (void)size;
-    out1fmt("%s%s", *col ? " " : "", name);
-    *col += (int)strlen(name) + 1;
-    if (*col > 60) {
+    if (!help_served(h, name)) {
+        return 0;
+    }
+    out1fmt("%s%s", h->col ? " " : "", name);
+    h->col += (int)strlen(name) + 1;
+    if (h->col > 60) {
         out1c('\n');
-        *col = 0;
+        h->col = 0;
     }
     return 0;
 }
 
+// The commands this host serves: the shell's, the C core's it has the
+// entries for, and the service commands it says it serves.
 static int helpcmd(int argc, char **argv) {
-    int col = 0;
+    moy_sh_t *s = moy_sh_cur;
+    help_t h;
     (void)argc;
     (void)argv;
+    memset(&h, 0, sizeof h);
+    h.s = s;
+    while (s->host.roles != NULL && h.nroles < HELP_ROLES && s->host.roles[h.nroles] != NULL) {
+        h.nroles++;
+    }
+    memset(h.served, 1, sizeof h.served);
+    if (s->host.serves != NULL && h.nroles > 0) {
+        s->host.serves(s->host.ctx, h.nroles, s->host.roles, h.served);
+    }
     out1str("The shell's commands (installed commands are in /bin):\n");
-    moy_sh_complete(moy_sh_cur, "", help_name, &col);
-    if (col) {
+    moy_sh_complete(s, "", help_name, &h);
+    if (h.col) {
         out1c('\n');
     }
     return 0;

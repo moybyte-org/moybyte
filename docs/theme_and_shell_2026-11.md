@@ -1958,7 +1958,9 @@ board and the browser. Up past the top of the surface under a bar -- a
 page's first row (`ui_draw.edge_take`, the engine's `api_edge`), the
 Editor's list, outline, step or map at its top, a canvas tab's page past
 its first row (Sprites', Map's, Scene's: their own page's `api_edge`), the home's cards at theirs (`at_top`) -- puts
-focus on the bar's items
+focus on the bar's items, and so does the home's Tab, which walks its shelf,
+its details pane's buttons where it has them and its tabs on the bar, Shift+Tab
+back (`LauncherHomeLayer._tab_ring`; the T-Deck has no Tab); the items
 (`BarLayer.focus_items`): the OS widgets, the back chevron, a running app's
 lent tools and the zone's targets (the Editor's tabs, undo, redo and Play,
 the home's tabs, `zone_targets`), the Editor and the home landing on their
@@ -2191,13 +2193,13 @@ CAROUSEL, GRID, ICONS, a `ui.cycle` like its neighbours. It crosses to and
 from the page a board serves as a PORTABLE string, as `layout_theme` does
 (`runtime/carts/moy_sync.py`), and a write from there re-applies the layout
 (`console_spine.apply_system_keys`). The home in a window draws the
-carousel whatever the pick (L17).
+carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 
 | tab | source | tap (console mode, every board) | verbs (the hint strip; on the desk its buttons, and the strip naming them, add COPY beside CHANGE; Make's buttons on a real card are its own, CHANGE first, NEW kept on the + tile and the strip's N) |
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
 | Mine | the kid's own carts | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`) | the app fullscreen, pushed | OPEN |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's three, §8.13) | the app fullscreen, pushed | OPEN |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
@@ -2461,6 +2463,52 @@ that land on whole device pixels and leave the canvas 320x240, up to 400%:
 Console and desktop mode are the user's choice and the room's, never a size.
 A desk window's game takes its window's whole scale; the Terminal's columns
 and rows follow the glass, so a larger UI size gives fewer.
+
+### 8.13 The kids desk (owner, 2026-11-30)
+
+**"A preset, not a policy"** (#86 step 3). One setting, the `kids_desk` row
+(`SettingsToggles.set_kids_desk`, its one writer), offered at the end of the
+setup (`setup_ui`'s Kids desk step) and turned off by a plain **Grown-up desk**
+row at the head of Settings' General group, with no lock and no PIN: "a kid
+smart enough to enter a menu and turn it off deserves the real os". Off, About
+ends in a Kids desk row that turns it on. It is every board's.
+
+- **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music
+  and My Art (`console_home.KIDS_APPS`; My Art is the console's pictures, the
+  spec's "Photos"), and no unclaimed app carts; Games and Mine are as they
+  are. **Make is where Editor Junior is** (the desk's metrics,
+  `Home.junior_here`): there the desk's column keeps Projects and the home its
+  Make tab. A board without Junior shows no Make tab and no empty Mine's
+  "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
+  console and make in the browser, `docs/media/editor_2026-12/README.md`),
+  and its setup ends on the Kids desk step. Its empty Mine says one line,
+  "Games you make show up here" (owner, 2026-12-04; `home_grid._EMPTY`,
+  `home_ui.tiles`'s `ui.empty`).
+- **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
+  "New game" there (`Home.new_card`), makes a new, empty game and opens it in
+  Junior (`Home.new_cart_and_edit`, `moy_carts.new_junior`): the blocks' empty program
+  and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
+  Moy guiding the kid to the game they want to make is #90's.
+- **No larger text; larger touch targets** (owner, 2026-12-04): the preset
+  scales nothing. A larger Text size switches the 1024x600 desks to the
+  handheld layout (no windows, no Junior), and Chrome size 2 grows the desk's
+  bar and shrinks the home's cards. Instead the home has an arrangement of
+  its own, whatever the layout or Home style says (`KidsHome`, "kids",
+  `Home.set_home_arrangement`; Settings hides Home style): the icons as big
+  as the home holds three (`home_ui.tiles`, `ui.cards` `cols=`: three
+  across, two on the Guition P4's tall glass), so the kids desk's three apps
+  fill the Apps tab and every tab's cards are a finger's.
+- **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
+  destructive settings eg appearance"): one Settings, filtered by the preset
+  (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI
+  size, Text size, Layout, Volume, Brightness, Boot animation, the Play and
+  Power groups, and About's facts and Achievements (Home style goes: the
+  kids desk's home is its own). Wi-Fi, Bluetooth,
+  the time zone, the name, the USB drive, Updates, the browser console,
+  Access (the password, Services), Developer, App permissions, Licences, the
+  System log and Set up again are the Grown-up desk's. Its rows are a
+  finger's, as a board's tap floor makes them (`AppHost.finger`, moy_ui.h's
+  `MOY_UI_TAP_ROW`), the page's alone.
 
 ## 9. Scrolling: one scroll model
 

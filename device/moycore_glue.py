@@ -1409,6 +1409,12 @@ class WasmRuntime:
         skipping a cart with no matching module, or sizing it as AOT would.
         An engine with no compiled-module tier (CHIP None, the browser's)
         sizes main.wasm by its one rule."""
+        shape = self._shape(cart)
+        return None if shape is None else self.footprint_of(*shape)
+
+    def _shape(self, cart):
+        """(pages, module bytes, interpreted) of the cart's load, as
+        `footprint` reads them, or None with nothing to measure."""
         pages = cart.get("memory")
         path = cart.get("path")
         if not pages or not path:
@@ -1435,7 +1441,7 @@ class WasmRuntime:
                 return None
         if not size:
             return None
-        return self.footprint_of(pages, size, interp)
+        return pages, size, interp
 
     def missing(self, cart):
         """`(absent, retyped)`: the names the cart's main.wasm imports that
@@ -1468,12 +1474,24 @@ class WasmRuntime:
             return _moy_wasm.interp_footprint(memory, int(module_len))
         return _moy_wasm.footprint(memory, int(module_len))
 
-    def memory(self):
+    def memory(self, cart=None):
         """(free, largest block) of the memory a cart loads into, the
         engine's own report: PSRAM on a board, the largest memory the
-        browser gives one module there."""
+        browser gives one module there. With `cart`, the free its load can
+        count on (`memory_of`)."""
+        shape = None if cart is None else self._shape(cart)
+        if shape is not None:
+            return self.memory_of(*shape)
         m = _moy_wasm.mem()
         return m[3], m[4]
+
+    def memory_of(self, pages, module_len, interp):
+        """`memory` for a load of `footprint_of`'s numbers: the engine's
+        answer (moy_wasm.usable), the free PSRAM as the kernel's VM-stop
+        verdict counts it -- on a board whose big blocks are pages, what the
+        heap's pieces give as whole pages -- and the largest block."""
+        memory = min(int(pages), _MAX_PAGES) * 65536
+        return _moy_wasm.usable(memory, int(module_len), bool(interp))
 
     RUNNING = -100                       # moy_wasi.h's MOY_WASI_RUNNING
 

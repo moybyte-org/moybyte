@@ -355,11 +355,12 @@ nothing else; a run's state is PSRAM, taken by the first `start`. During a run:
 
 | what | where |
 |---|---|
-| the module file | PSRAM, read once; a run keeps it for its passes, a cart's session frees it once the module is loaded (below) |
-| the runtime's pool (module and instance structures, the module's data segments, the loader's relocation tables while it relocates, the exec env) | PSRAM, `MOY_WASM_POOL_BYTES` (256 KB; 320 KB on the P4 boards, whose loader holds more) plus a quarter of the module (`MOY_WASM_POOL_SHARE`), allocated at the run's start and freed at its end |
+| the module file | PSRAM, read once; a run keeps it for its passes, a cart's session frees it once the module is loaded (below). PSRAM pages where it is 256 KB or more and the linear memory is (below) |
+| the runtime's pool (module and instance structures, the module's data segments, the loader's relocation tables while it relocates, the exec env) | PSRAM, `MOY_WASM_POOL_BYTES` (256 KB; 320 KB on the P4 boards, whose loader holds more) plus a quarter of the module (`MOY_WASM_POOL_SHARE`), allocated at the run's start and freed at its end; in a cart's session PSRAM pages where the heap has no block for it |
 | the import tables | flash: the WASI, `moybyte.term`, `moybyte.os` and `moybyte.app` rows are const, in their names' strcmp order (`tools/gen_os_table.py` generates the last two that way), and the fork's `wasm_runtime_register_natives_sorted` registers them where they are, refusing a table out of order (`tests/test_wasm_native_tables.py`). Only libmoy's verb table, moy-spec's and not in that order, is copied to PSRAM per cart run for WAMR to sort. Each registration's node (20 bytes) comes from PSRAM's heap, not the session's pool (`moy_wasm_register_rows`) |
 | the AOT text | PSRAM: the S3 fetches it through the instruction-bus alias, the P4's external RAM carries no PMP entry |
-| linear memory, AOT data sections, any runtime allocation of 1 KB or more | PSRAM only (`WASM_ESPIDF_PSRAM_THRESHOLD` in the fork's esp-idf platform) |
+| linear memory | as the next row; PSRAM pages where the heap has no block for it and it is 256 KB or more (below) |
+| AOT data sections, any runtime allocation of 1 KB or more | PSRAM only (`WASM_ESPIDF_PSRAM_THRESHOLD` in the fork's esp-idf platform) |
 | the run's stack | per board, `MOY_WASM_STACK_BYTES` / `MOY_WASM_STACK_PSRAM` in `mpconfigboard.h`: 16 KB in PSRAM on every board |
 | the thread's control block | internal SRAM, under 1 KB |
 | a `par` lane, once a cart calls `par` | its thread's stack as the run stack's (16 KB, PSRAM) and control block (internal, under 1 KB); the sibling instance and its exec env, from the pool |
@@ -377,10 +378,32 @@ from the launcher with the stack internal or in PSRAM (2026-09-27), each
 using under a third of its 16 KB. The number that pins this is `WASM_RUN_SRAM_MAX` in
 `tests/on_glass.py`.
 
+**A big cart's memory is PSRAM pages where the heap has no block for it**
+(`native/moy_pages/moy_pages.h`): 64 KB pages taken from the heap wherever it
+has them and mapped side by side, so a heap cut into pieces still gives a cart
+its memory while the pieces add up, and a cart's end gives every page back.
+The heap's own block comes first, because a cart's frame measured slower with
+its memory in pages (Doom on the Waveshare P4, #96). The runtime asks its
+platform for a linear memory through `os_mmap` with no access
+(`MMAP_PROT_NONE`, the one such call this build makes), grows it through
+`os_mremap` and frees it through `os_munmap`; the link wraps the three
+(`moy_wasm_mem.c`, `micropython.cmake`), so the vendored copy is not edited.
+A request with no access that the platform cannot serve is pages where it is
+256 KB or more; the loader's text and data sections stay the platform's own
+blocks. A `memory.grow` of a memory in pages maps more pages after it where
+the window has them free, so the memory does not move and is not copied;
+else it is copied into a new block, as the platform's own grow does. A board
+with no window (the C3), or a window or heap with no room, gets the
+platform's answer alone. A session's runtime pool is the heap's block or
+pages the same way (`big_alloc`), and its module file, read once and freed
+after the load, is pages first, so it leaves no hole: of a load only the text
+needs one free block.
+
 **A cart's module file is gone before its memory is allocated.** The
-session reads the file into a block the size of the linear memory the
-manifest declares, loads it, and frees it before instantiating, so the
-linear memory takes that block back: read into a block of its own size, the
+session loads the file and frees it before instantiating. Where the linear
+memory will not be pages, the file is read into a block the size of the
+linear memory the manifest declares, so the linear memory takes that block
+back: read into a block of its own size, the
 file left a hole below the text that the linear memory could not use, and a
 cart that fit the free PSRAM in total was refused for want of one block. The
 load is freeable: the fork's AOT loader copies everything the module keeps,
@@ -416,25 +439,39 @@ A cart above the tier's floor is allowed, and a board that cannot fit it says
 so before anything loads (2026-09-26, "Decisions" above). The Player asks the
 runtime what the cart's load takes -- `moycore_glue.WasmRuntime.footprint`:
 the manifest's `memory`, this chip's module file as it sits in the store,
-through `footprint()` above -- and compares it with `mem()`'s PSRAM free total
-and largest block. A cart that does not fit opens the fit NOTICE: the Player's
+through `footprint()` above -- and compares it with what that load can
+count on, `memory(cart)`: the engine's `usable()`, the free total the
+kernel's VM-stop verdict counts (`moy_wasm_usable_free`, below) and the
+largest free block. A cart that does not fit opens the fit NOTICE: the Player's
 panel under the title "Too big for this console." naming the cart, what it
 needs and what the board has free, with the same way out as every panel and
 no EDIT (`runtime/run/player_fit.py`'s `fit_notice`). The footprint is the file's
 block (which the linear memory takes back), the pool, the module's own size
-for the text and data the loader maps, and the run stack; it over-counts the
-text by the module's relocations and symbols, so a cart it passes has the
-room. A `par` lane is not in it: a lane whose stack or instance cannot be
+for the text and data the loader maps, and the run stack. The largest block
+it needs is the text's on a board whose big blocks are pages (the file, the
+pool and the memory need none: `moy_wasm_footprint.h`'s `pages_from`), and
+the biggest of the four elsewhere. There the free total both checks count,
+the Player's and the kernel's VM-stop verdict
+(`native/moy_play/moy_play_stop.c`), is what the heap's pieces give as whole
+pages once the text has its block (`moy_wasm_usable_free` in
+`moy_wasm_footprint.h`, over `moy_pages_room`), so a heap cut too fine for
+pages stops the VM for the load, as it did when the memory needed one block,
+and where a stop cannot help it opens the notice before anything loads. The
+footprint over-counts the text by the module's relocations and symbols, so a
+cart it passes has the room. A `par` lane is not in it: a lane whose stack or instance cannot be
 made takes no items, and the session's core runs them all. That shape is
 AOT's; a cart with no module for this console sizes by "The interpreter
-tier"'s rule below instead, whose file is never reused.
+tier"'s rule below instead, whose file is never reused. Get Carts asks the
+same two questions before a download, from the index's numbers
+(`footprint_of`, `memory_of`).
 
 A load that runs out of memory anyway -- the heap in more pieces than the
 free total suggests -- gets the same notice: every allocation failure on the
 start path, the engine's and moycore's and WAMR's "allocate ... failed", reads
 `out of memory: ...`, and a MemoryError reads the same. The host twin refuses
 by the same header against `wasm_host.MEMORY_LIMIT`, the biggest board's
-PSRAM, so a cart the host refuses is one no board could run.
+PSRAM, so a cart the host refuses is one no board could run; it has no page
+window, and `wasm_host.PAGES_FROM` and `PAGES_ROOM` give it a board's.
 
 ## A cart built for a newer console
 
@@ -857,8 +894,8 @@ console's task until the loop returns.
   own source carries no `main.wasm` to walk to), rebuilds one that has gone
   stale from a known local recipe (`tools/refresh_wasm.py`'s `known_sources`),
   and prunes whatever module the board can no longer use.
-- On glass, every declaring board's suite: the idle cost against a module-free
-  image of the same tree, the hello module and six a board refuses (no key,
+- On glass, every declaring board's suite: the idle desk's internal SRAM,
+  which the perf start probe holds to the board's history, the hello module and six a board refuses (no key,
   another format, other flags, another chip, no signature, one byte of a
   signed module's key changed), the same run with `allow_unsigned` -- the
   unsigned module runs, an unsigned module keyed for another format is

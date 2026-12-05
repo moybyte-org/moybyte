@@ -8,6 +8,14 @@ quotes below are what the animation says, not text on screen.
 Stage order (owner, 2026-12-02): this story first, then its animated
 scenes, then the games.
 
+## Title (owner, 2026-12-04)
+
+The game is **Moybyte Island**; its full title, where there is room, is
+**Moybyte Island: The Five Gems**. "Adventure" is not part of it. Inside the
+story the island is still Moy Island and the hero is still Moy. The title
+leads with the console's own word because "Moy" alone is already the name of
+an established kids' virtual-pet app series (Frojo Apps).
+
 ## Art decisions (owner, 2026-12-02)
 
 - **Characters are 16x16 in the games and in Junior, the world's tiles 8x8.**
@@ -20,10 +28,13 @@ scenes, then the games.
 
 Moy Island is where every game on the console is made. Its games are built
 by the Moys, one in each corner of the island, each the guardian of one
-making skill. One morning Zip runs past and slams the Game Machine's big red
-button, and the machine explodes, blowing its five parts across the island:
-steps, colours, tunes, sounds and roads. Every zone stops working in its own
-silly way, and its guardian is far too proud to say they need help.
+making skill. One morning the island's Game Machine is slow to start,
+Zip mashes its A button to hurry it, and it overheats and bursts, flinging
+the five gems that power it across the island: roads, tunes, colours,
+sounds and steps (canonical crown order and island geography live in
+`docs/design/moy_island_coldopen_script_2026-12.md`).
+Every zone stops working in its own silly way, and its guardian is far too
+proud to say they need help.
 
 Our Moy (lavender, the one in the corner of Junior) is the smallest Moy, and
 the only one who isn't a guardian of anything. That is the point: Moy is
@@ -32,7 +43,9 @@ the helper, and so is the child.
 ## The guardians
 
 Each is a Moy: same body, same notch, own colour, own thing they wear, own
-way of moving. A child should tell them apart by silhouette alone.
+way of moving. A child should tell them apart by silhouette alone. No Moy has
+arms (owner, 2026-12-04): a Moy presses, nudges and shrugs with its body (a
+hop, a lean, a bump with its side, a foot), and a prop rides on its back.
 
 | Moy | Colour | Wears | Personality | Zone and skill |
 |---|---|---|---|---|
@@ -58,31 +71,61 @@ Running gags (one per guardian, the jokes kids repeat):
 - **Cog** says "I have a plan" and unrolls a blueprint that keeps unrolling
   off screen.
 
-## The cold open (about 40 seconds, the first thing a new child sees)
+## The cold open (about 45 seconds, the first thing a new child sees)
 
-Storyboard (`320×240` panels + contact sheet) and timed browser animatic:
-`docs/design/moy_island_cold_open/`.
+Why the machine breaks (owner, 2026-12-03): Zip cannot wait for a slow
+game to load. Every child has mashed a button on a slow screen, so it
+reads without words, and it is the flaw Zip's zone later teaches out of
+Zip. Grim's twist still holds: the machine was already struggling, and
+Zip's mashing is the last straw. Zip's Brick Valley beat (animatic
+revision, 2026-12-03) uses an overshoot across a brief empty-road beat and
+skid-back into a wide-eyed guilty stare instead of a pure already-gone gag, so
+the child sees that Zip knows the burst was Zip's fault. Canonical island
+geography (shared by the opening wide, launch trails and hub map) and crown
+gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
 
-1. Sunrise over Moy Island. Birds. Peace. Zip runs across the screen,
-   left to right, then right to left, for no reason.
-2. On the castle terrace, the Game Machine hums. Moy, tiny, is happily
-   playing **Moy's Jump** on the machine's screen (the same game the child
-   builds in the castle at the end, so the story opens and closes with it).
-3. Zip runs in from the wrong side, spots the big red button on the side
-   of the machine, slams it down, and streaks off before it finishes
-   rebounding.
-4. The machine wobbles, inflates, and explodes. Five glowing parts rocket
-   out in five directions and land in five zones. Each zone goes grey and
-   glitchy in its own way: the meadow's paths shuffle, the cove's music
-   plays backwards, the peak's colours drain out like a bath, the theatre
-   goes silent, the valley's roads curl up like spaghetti.
-5. The five guardians come out of their zones to look, each in character:
-   Zip arrives before the smoke clears; Chill doesn't look up; Doodle is
-   now grey and furious about it; Boom shouts "WHAT?!" so loud a cloud
-   falls down; Grim deadpans "good." and goes back inside past a peeking
-   pink plush bunny.
-6. Moy looks at the smoking Game Machine, looks at the camera, and shrugs:
-   "I'll go." The island map opens. Maze Meadow pulses.
+1. Sunrise over Moy Island. Birds. Peace. On Castle Hill's grassy terrace,
+   Moy polishes the Game Machine while tiny red Zip weaves out of Maze Meadow
+   through Brick Valley and over the bridge, slips behind the hill, and skids
+   in full-sized along the terrace path beside Moy in sneaker smoke.
+2. The Game Machine on the castle hill: five gems glow in its crown, one
+   per zone (red, blue, yellow, green, black), with a two-seat wooden bench
+   centred in front of it. Moy, tiny, polishes the machine from the side,
+   shimmying a white-and-lavender checkered cloth against the cabinet, steps
+   back to admire the shine (the cloth slides off into the grass, unnoticed),
+   walks over, hops onto the bench, and bumps the A button with its side to
+   play. The screen wakes on an empty loading bar.
+3. From inside the machine looking out through the screen behind the
+   struggling loading bar, Moy's big face watches it crawl, stall, and
+   cough a pixel. Zip skids in to Moy's right, wanting to play too,
+   hopping faster and faster as impatient faces build beside serene Moy.
+4. Still behind the bar, Zip can't wait and mashes the A button right
+   below the glass with its side, faster and faster, while the machine burps, steams,
+   and rattles and Moy's giant face grows worried. Cutting back outside,
+   it holds a brief fake-out pause and bursts on Zip's one last body tap
+   on A: the five gems pop out of its crown and fly in five directions
+   to their zones. Each zone breaks in its own silly way: the valley's
+   roads curl up like spaghetti, the cove's tide pulls out and music plays
+   backwards, the peak's colours swirl into the yellow gem like a plughole,
+   the theatre goes silent, and the meadow's stone path slides like a
+   sliding puzzle into a broken zigzag.
+5. Each guardian reacts in character as their zone breaks: Zip overshoots
+   past, leaves an empty road beat, skids back in, and holds a wide-eyed
+   guilty stare at the tangled road; Chill doesn't look up; Doodle is now
+   grey, furious at the gem, and spins so the brush on its back flings
+   grey paint at the lens; Boom
+   mouths a huge silent "WHAT" so hard a cloud falls down; Grim steps out
+   with a dry "good" and goes back inside.
+6. Moy sits alone by the dim machine. Cog arrives with a wrench on its
+   back and nudges open a blueprint that unrolls off the screen (ending on a
+   plan of the machine drawn with five coloured gems), looks up at the crown,
+   hops along under it so the wrench taps all five empty sockets one by one
+   as each missing gem colour flashes, and shrugs as the wrench slides off
+   its back. Cog can fix the machine, but not without the gems.
+7. Moy takes a long look up at the empty crown, looks straight at the
+   camera, pops a picture bubble (*Moy → five
+   gems*) and shrugs: "I'll go." The island map opens, the five gems
+   blinking in crown order where they landed. Maze Meadow pulses.
 
 ## Each zone: problem, twist, payoff
 
@@ -104,7 +147,7 @@ it is never said out loud.
   fan, looping everything from then on, sighs included. **Wait** arrives
   as "wait for the guard-bot to pass".
 - **The subversion:** Grim isn't the villain the story keeps hinting at.
-  Grim noticed the Game Machine was sick before it sneezed, and wrote the
+  Grim noticed the Game Machine was sick before it burst, and wrote the
   guard-bots to keep everyone away from it while it was dangerous.
 - **Payoff:** the guard-bots line up and salute. The plush bunny is
   finally seen, clearly. Everyone politely pretends not to see it. Grim
@@ -167,24 +210,24 @@ it is never said out loud.
 
 ## The castle (the capstone: Moy's Jump in Junior)
 
-All five parts are back, but the Game Machine is still broken: it ran on
-the parts and on games people made, and nobody has made a new game since
-the sneeze.
+All five gems are back in the crown and Cog has fixed the machine, but
+it still won't start: it ran on the gems and on games people made, and
+nobody has made a new game since it burst.
 
-- The guardians argue about whose job it is. Cog arrives with a plan that
+- The guardians argue about whose job it is. Cog unrolls a new plan that
   unrolls off the screen.
-- Moy pulls the cloth off the Game Machine. Inside is not machinery but
+- Moy bumps the cloth off the Game Machine. Inside is not machinery but
   an empty game: Moy's Jump, half-built.
 - **The second twist:** nobody fixes the machine. The child makes a game,
   in Junior, with everything each zone taught, and that is what powers it.
   Every guardian's skill appears in the game the child makes: Grim's steps
   and loops, Chill's song, Doodle's colours, Boom's sounds, Zip's level.
-- **Finale:** the Game Machine wakes up and plays the child's own **Moy's
-  Jump** on the castle screen, closing the loop from the opening shot. The
-  whole island watches. Zip watches the whole thing, all the way to the end,
-  without leaving, and everyone turns to look at Zip.
-- **Last shot:** the red button. Moy guards it now. Zip runs past.
-  Moy holds up one hand. Zip stops. Cut to black, "end?", one sneeze.
+- **Finale:** the machine wakes up and plays the child's game on the
+  castle wall. The whole island watches. Zip watches the whole thing, all
+  the way to the end, without leaving, and everyone turns to look at Zip.
+- **Last shot:** a loading bar on the machine's screen. Zip skids in and
+  leans in to bump the A button. Moy hops once into Zip's way and gives one
+  small firm shake of the body. Zip stops, and waits. The bar fills. Cut to black, "end?", one burp from the machine.
 
 ## After the story
 
@@ -205,17 +248,15 @@ the sneeze.
 - **Each skill is a personality's flaw,** so the lesson is a feeling, not
   a rule: impatience, then sequencing and waiting; showing off, then
   practice; too much, then less.
-- **The subversions** (the button Moy doesn't press, Grim the protector,
+- **The subversions** (Zip learning to wait, Grim the protector,
   the machine powered by making) reward older siblings and parents, and
   give the end a real surprise.
 
 ## Open questions for the owner
 
 1. Names: Zip, Chill, Doodle, Boom, Grim, Cog are working names.
-2. Is the Game Machine (and the sneeze) the right inciting event, or should
-   it be a character (the static cloud of the earlier draft)?
-3. Grim's twist: a protector, or a guardian who did cause it by accident?
-4. How much story per zone: a 40-second intro and a 20-second ending each,
+2. Grim's twist: a protector, or a guardian who did cause it by accident?
+3. How much story per zone: a 40-second intro and a 20-second ending each,
    or more scenes inside the games?
-5. One island game with a minimap (zones as areas), or separate games
+4. One island game with a minimap (zones as areas), or separate games
    joined by the map?

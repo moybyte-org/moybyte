@@ -893,7 +893,9 @@ class Junior:
     def handle_pointer(self, px, py, click):
         """A press finds its target; its release takes it, unless it was held
         long enough to show the tile's word. A press in the editor gives the
-        keys back from the game."""
+        keys back from the game. A press whose release came in the same
+        frame (`web_input.frame_cut`) is a click: its release is taken with
+        it, as the toolkit takes one (`ui_host`'s `point`)."""
         ws = self.ws
         down = ws.pointer.down
         if click:
@@ -908,8 +910,9 @@ class Junior:
             self.carry = None
             if t is not None and t[0] == "grid":
                 self._grid().press(px, py)
-            ws.mark_dirty()
-            return True
+            if down:
+                ws.mark_dirty()
+                return True
         p = self._press
         if p is None:
             return False

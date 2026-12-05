@@ -47,18 +47,23 @@ const unsigned char moy_web_want[32];
 const unsigned char moy_web_pack_sha[32];
 char moy_web_stamp[64];
 unsigned char moy_web_online;
-unsigned char moy_web_loader[8192];
+// A test's loader: room for the real one (gen_web_blob.loader_gz, about 17 KB
+// gzipped) several times over; a larger one is refused, never cut.
+unsigned char moy_web_loader[65536];
 unsigned int moy_web_loader_len;
 
 void moy_net_host_stamp(const char *stamp) {
     snprintf(moy_web_stamp, sizeof(moy_web_stamp), "%s", stamp ? stamp : "");
 }
 
-void moy_net_host_loader(const unsigned char *gz, size_t n, int online) {
-    n = n < sizeof(moy_web_loader) ? n : 0;
+int moy_net_host_loader(const unsigned char *gz, size_t n, int online) {
+    if (n > sizeof(moy_web_loader)) {
+        return -1;
+    }
     memcpy(moy_web_loader, gz, n);
     moy_web_loader_len = (unsigned int)n;
     moy_web_online = online != 0;
+    return 0;
 }
 
 // The panel feeder's drain (native/moy_flush), counted: every store touch the

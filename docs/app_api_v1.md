@@ -427,7 +427,7 @@ Python's alone.
 | `status(text)` | a status line, cut at its `" · "` fields | |
 | `rule()` | a divider | |
 | `note(lines)` | a card in the page's flow | `icon=` (`"warn"` in the danger tone) |
-| `empty(title)` | what a page with nothing on it says; controls built in it stand under it; its lines wrap at word breaks to the column it stands in (a page, a cell); where its disc would push them past its room (its view, a placed page's stack), its words stand without it | `icon=`, `lines=` |
+| `empty(title)` | what a page with nothing on it says, centred down the room it has; controls built in it stand under it; its lines wrap at word breaks to the column it stands in (a page, a cell); where its disc would push them past its room (its view, a placed page's stack), its words stand without it | `icon=`, `lines=` |
 | `toast(text)` | a pill over the page's foot, or a banner | `icon=`, `sub=`, `burst=`, `look="flat"` `"badge"` `"secret"`, `key=` the name a host's `rect_of` asks by |
 | `bubble(text)` | a chat message, a stop | `side="in"`/`"out"`, `head=`, `status=`, `signal=`, `tone="failed"`, `lines=`, `on=`, `cut=` |
 | `text_view(name)` | read-only lines of a text state or a model | `wrap=`, `follow=`, `syntax=`, `face=`, `look="well"`, `gutter=` |
@@ -444,7 +444,7 @@ Python's alone.
 | `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
 | `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
 | `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`, `icon=`, `on=`, `when=` with `off=` (below) |
-| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#58; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=`, `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
+| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#58; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
 | `seg(label, name)` | one of an enum's values, or of a model's rows | `labels=`, `text=`, `icons=` (over a `row_of`, each row's icon before its word), `look=` (`seg`, `cycle`, `swatches`, `pictures`), `on=` |
 | `tabs(name, labels)` | a tab strip over an enum, or over a `row_of` a tab a row; a `switch` on the same name is its body | `icons=`, `offered=`, `hint=`, `text=` |
 | `stepper(value, prev, next)` | "‹ value ›", its chevrons two actions | `tone="dim"`, `grow=` |
@@ -455,7 +455,7 @@ Python's alone.
 | kind | is | key props |
 |---|---|---|
 | `rows(model)` | a model's rows, each drawing the body (Python `with`, Lua the function) | `cur=` the `row_of` focus writes, `changed=` run with the row where the user moves it from one row to another (focus arriving from elsewhere writes `cur=` alone), `current=` the row marked, `check=`, `empty=`, `by=` with cases, `filter=`, `group=` |
-| `cards(model)`, `card(action)` | rows as cards; `card` is the body | `cur=`, `current=`, `w=`, `h=`, `cols=`, `flow=`, `look=` (`carousel`, `shelf`, `icons`, `column`); a card's `label=`, `sub=`, `image=`, `badge=`, `fill=` |
+| `cards(model)`, `card(action)` | rows as cards; `card` is the body | `cur=`, `current=`, `w=`, `h=`, `cols=`, `flow=`, `look=` (`carousel`, `shelf`, `icons`, `column`), `cols=` (icons); a card's `label=`, `sub=`, `image=`, `badge=`, `fill=` |
 | `table(model)`, `col(text)` | rows as a table, one `col` a column | `cols=` the header, `cur=`, `changed=` (as a rows' list's), `on=`, `empty=`; `row=` (a height, or an int state holding one) with one canvas child that draws each row and, with `pointer=`, takes the press on its row (`ev.row`) |
 
 **Over the page**
@@ -522,7 +522,11 @@ column split its cells' sum), each cell a column.
 **Groups and splits.** `ui.group("", look="card")` lays its rows on a card
 (as a split's cell, the cell is the card), and `look="rules"` parts its rows
 with a rule as a captioned group's are (a `row` among them one of its rows);
-`gap=` sets its column's children that far apart. `ui.split(..., rule=True)`
+`gap=` sets its children that far apart wherever it stands: among a page's
+rows, captioned or not, on its card, in a split's cell and down a row's column.
+An open group (captioned, a card or ruled) keeps the group gap (style.json's
+group `gap`, at the scale) under it, and a card under the page's rows keeps
+it above as well. `ui.split(..., rule=True)`
 draws a rule between its cells; a row split's fixed sizes that its width
 cannot hold share it by their sizes, and a cell that is a row, a group or a
 seg widens to what it needs, its neighbours giving up at most half theirs
@@ -658,6 +662,11 @@ it).
 - `look="icons"`: tiles in the columns its room holds, in rows that scroll
   down, each named under it on the desk and, on the handheld, the current
   card named with its `sub=`'s items in a caption band along the foot.
+  `cols=` N lays N tiles as big as the room holds them: in N columns, or
+  fewer where that grows them by an eighth or more (a tall room), the tiles
+  that big (a cover's clean multiple where that keeps three quarters of
+  it), the whole rows the room holds centred down it; never smaller than
+  without it (the kids desk's home).
 
 - `look="column"`: tiles `w=` a side on rows `h=` apart (in pixels; the
   class's desk tile where unset) down the room's left edge, column after
@@ -748,13 +757,18 @@ their tallest canvas: `runtime/apps/music_app.py` draws what plays this way.
 A state that holds `ui.doc(text, lang)` (`lang` one of `plain`, `python`,
 `lua`, `json`, `markdown`) is a document the engine owns: its buffer, caret,
 selection, undo and view. `ui.text_editor(name)` shows it and takes typed
-keys into it with no app code. A handler changes it through its verbs
+keys into it with no app code: the arrows, Home, End, PgUp and PgDn move its
+caret, Ctrl+Left and Ctrl+Right a word, Shift selecting, and Ctrl+Backspace
+and Ctrl+Delete delete a word back and on (the T-Deck has no Ctrl). A handler changes it through its verbs
 (`set_text`, `insert`, `go(line, col)`, `place`, `select`, `select_all`,
 `find`, `undo`, `redo`, `copy`, `cut` (the caret's line where nothing is
 selected), `paste`, `duplicate` (the line or the selection's lines again
 below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col`, `sel`, `word`,
 `edits`; a template shows `{note.line}`, `{note.can_undo}` and the rest of
-its fields. A document is Python's (Lua has no `ui.doc`).
+its fields. A long press on its text, or a right click, takes the word there
+(a selection it lands in stays) and offers Cut, Copy and Paste at the
+pointer, each the page's action of that name where it declares one; a held
+finger that moves pans the text. A document is Python's (Lua has no `ui.doc`).
 
 **The editor handle (#112).** `open_editor` hands the cart the console's own
 text editor over one document, and the page shows it: `s.note.adopt(ed)`
@@ -768,6 +782,11 @@ exits.
 |---|---|
 | `open_editor(name)` | an editor over the document `name` in the kind your `files` permission granted. Never a path and never another kind |
 | `open_editor()` | the document the console was asked to open (a file tapped in Files, a project's own file on the Editor's Config tab), or `None`. Call it once, in the `opened` hook |
+
+A document holds at most an eighth of the heap free when it opens
+(`editor_handle.limit`), so a board with less heap opens and types less. A
+larger one is not opened: the console says so in a notice ("Too big to
+open", its size and this console's most) and `open_editor` answers `None`.
 
 The kind that arrives with `open_editor()` may be one you were never granted:
 a person chose that file, not your cart. One of them is a whole project,
@@ -1029,16 +1048,16 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"` |
 | `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
 | `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` |
-| `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond |
+| `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
 | `toggle` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `hint` tpl |
 | `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"`, `icon` tpl |
 | `field` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `max` int, `secret` bool, `hint` tpl, `grow` bool, `commit` bool, `edit` `"open"` `"stop"`, `keys` `"text"` `"number"` `"name"`, `changed` hook |
 | `seg` | 2 | state | `label` tpl, `labels` table, `on` action or hook, `focus` cond, `look` `"seg"` `"cycle"` `"swatches"` `"pictures"`, `text` tpl, `icons` tpl |
 | `tabs` | 2 | state | `labels` table, `icons` table, `text` tpl, `on` action or hook, `focus` cond, `offered` conds, `hint` tpl |
 | `cells` | 2 | state | `clear` int, `count` int, `first` int, `cols` int, `side` int, `gap` int, `edge` bool, `on` action or hook, `pick` action or hook, `focus` cond |
-| `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"` |
-| `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl |
-| `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl |
+| `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"`, `pick` bool |
+| `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl, `pick` bool |
+| `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl, `acts` cond |
 | `table` | 2 | model | `cols` list, `cur` name, `on` action or hook, `changed` hook, `empty` tpl, `focus` cond, `hint` tpl, `row` int |
 | `col` | 2 | tpl | none |
 | `dialog` | 1 | tpl | `buttons` list of action, `kind` `"primary"` `"danger"`, `look` `"keys"`, `labels` list of tpl |
@@ -1088,6 +1107,19 @@ numbers (focus moving on to another field opens it as that one's keys
 say), and the keys arrive as any keyboard's: Backspace and the desk's caret
 keys repeat while held, as a held key does. The app does nothing for it.
 
+**A list of things to open picks on a click (`pick=True`).** A `rows` or
+`cards` list whose rows are things the user opens -- files, notes,
+drawings -- declares `pick=True`, and every such list answers one rule:
+a mouse's click makes the row current and opens nothing, a double click
+(its second click within the console's double-click time, near the first)
+or Enter opens it, and under touch a tap opens it. The rule is the
+engine's (the tap count `moy_ui_api_taps`, the input in use): the app
+writes the open action once and never times a click. A row that is an
+action and no thing -- a list's create item, New note, New drawing --
+says so with its link's or card's `acts=` (a cond, `acts=".new"` over a
+model field) and acts on one click under every input. A list without
+`pick` acts on one click, as a menu or a list of places does.
+
 **A field is edited only after Enter (owner, 2026-11-24).** A focused
 `ui.field` is a stop like any other: the arrows, WASD and the trackball move
 past it, typing nothing, and its hint is Enter's Edit in the input's own
@@ -1096,7 +1128,13 @@ open the field takes the keyboard as text: every key types at its caret,
 WASD included, and the directions (the arrows, the trackball, a pad's
 d-pad, never WASD) move the caret, left and right a character, up and down
 to the line's start and end (a field is one line; `text_editor` is the many
-lines, with keys of its own). Enter, or the trackball's press, ends the edit
+lines, with keys of its own). A click or a tap in it places the caret there.
+Backspace deletes the character before the caret and Delete the one after
+it. Shift with a direction, Home or End (or with a click) selects from
+where the caret was, Ctrl+A selects the whole text, and a typed key, a
+paste, Backspace or Delete takes the selection's place; an arrow alone ends
+it at its end that way. The T-Deck has no Delete, Shift-arrows or Ctrl: its
+Backspace and the trackball are its edit, and a tap its caret. Enter, or the trackball's press, ends the edit
 and commits it (`on=` runs, a `commit=True` draft is written); Esc, B or
 the T-Deck's Mic end it and give back the text it began from. Focus stays
 on the field either way, and focus leaving it ends the edit too. A field
@@ -1115,7 +1153,13 @@ band names it. A key is a letter, `"ctrl+LETTER"` or a role, `"role:NAME"`:
 `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`,
 `complete`, `undo`, `redo`, `play`, `tools`, `menu`, each the input's own
 keys for it (`menu`: the menu of the row or card a right click or a long press lands on,
-which the host makes current first). `home`, `full` and `system` are the
+which the host makes current first, or the focused one's on a gamepad's X; `more`: a
+gamepad's Y, where a keyboard presses the action's own letter, and a Lua or compiled app's
+also `m`). One engine rule runs X, Y and that `m` on every tier
+(`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where the action hangs
+from a list's node, else on the page, never into a field's open edit or under a dialog. Under a gamepad, which types no
+letter, the band names no letter key: it names the `menu` and `more` actions by X and Y
+(their `hint=`; `hint=""` leaves them out), and a label's key after a tab is not shown. `home`, `full` and `system` are the
 shell's (K01), and two actions on one key is K02. A canvas that takes keys of its own does so in its `keys=`
 (§3, Canvases).
 
@@ -1213,8 +1257,9 @@ the ones the Files app shows: `files:documents` (the default),
 `files:pictures`, `files:music`, `files:recordings`; asking for two is a
 manifest error, and one the console has none of refuses the launch. The
 verbs are `files.list`, `load_text`/`save_text`, `load`/`save`, `rename`,
-`delete` (to the trash; `(None, None)`, as `load`, where the name names
-nothing), `duplicate`, `new_name(title)` (what a typed name
+`delete` (to the trash, answering the name the trash holds it as;
+`(None, None)`, as `load`, where the name names nothing), `restore(name)`
+(that name back out of the trash: an undo of the delete), `duplicate`, `new_name(title)` (what a typed name
 may be stored as) and `badge(name)` (the row's short label, `MD`, `TXT`,
 `JSON`, `PY`, `LUA`). Storage answers `(value, err)` and never raises (Lua:
 two results), `err` being `None` or why. In Lua the standard `io` and `os`
@@ -1716,6 +1761,7 @@ rows are §3's, every app's with no permission):
 | `files.duplicate` | `files` | `ctx.files.duplicate`, `files.duplicate` | `files.duplicate` | `files_duplicate`, `moybyte.os.files_duplicate` | `moy_files_duplicate` |
 | `files.rename` | `files` | `ctx.files.rename`, `files.rename` | `files.rename` | `files_rename`, `moybyte.os.files_rename` | `moy_files_rename` |
 | `files.new_name` | `files` | `ctx.files.new_name`, `files.new_name` | `files.new_name` | `files_new_name`, `moybyte.os.files_new_name` | `moy_files_new_name` |
+| `files.restore` | `files` | `ctx.files.restore`, `files.restore` | `files.restore` | `files_restore`, `moybyte.os.files_restore` | `moy_files_restore` |
 | `nav.open_app` | `launch`, `front` | `ctx.nav.open_app`, `open_app` | `open_app` | `nav_open_app`, `moybyte.os.nav_open_app` | `moy_nav_open_app` |
 | `prefs.get` | `prefs` | `ctx.prefs.get`, `prefs.get` | `prefs.get` | `prefs_get`, `moybyte.os.prefs_get` | `moy_prefs_get` |
 | `prefs.set` | `prefs` | `ctx.prefs.set`, `prefs.set` | `prefs.set` | `prefs_set`, `moybyte.os.prefs_set` | `moy_prefs_set` |
@@ -2240,7 +2286,7 @@ a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
 | `ctx.damage` | whole-surface invalidation: repaint next frame, or ask for one more frame from inside `draw()`; the kernel's flags, folded by the frame gate where it folds the console's dirty flag | the shell | `all()`, `again()` |
 | `ctx.surface` | the grant's surface row, which the shell writes wherever it changes (on the desk, the window the app is in): the canvas the app draws on, its size, its scales, the window flag, the content rect the host's exitable strip leaves a running app (`content_rect()`, `(x, y, w, h)`, and `bar_h()`, its `y` -- what a user app's ungated `content_rect()` and `bar_h()` read), the pointer in the surface's coordinates (`x`, `y`, `down`, `click`, `visible`). | the shell | `canvas()`, `size()`, `font_scale()`, `chrome_scale()`, `windowed()`, `bar_h()`, `content_rect()`, `pointer()` |
 | `ctx.theme` | the live token table the look writes at every switch, under a generation: the token dict (rebuilt only when the generation moves), one token by its role id, the generation, the light flag, the theme's and variant's names (the reads every app is given, the floor); the verbs that change the look; and the Appearance page's (`docs/history/theming_2026-09.md` §9 phase 6 step 7): a change to the theme (landing in `custom`), what its rows show, CHROME SIZE, EDIT FILE, and NAME… (step 8: `custom` renamed into a theme of its own, and why a name will not do) | `appearance` | `colors()`, `token()`, `gen()`, `light()`, `name()`, `variant()`, `set()`, `set_variant()`, `change()`, `choices()`, `set_chrome_scale()`, `edit_file()`, `name_custom()`, `name_check()`, `set_pointer()` |
-| `ctx.files` | the USER-FILES store (#108), C rows over the layer in `native/moy_store/moy_ufiles.h`: named documents (`docs` is plain Markdown — `files/Documents/<name>.md`, the file's body IS the document), the trash, history sidecars, the image, cover and text codecs, provenance stamps; a grant made for a shared folder (a user app's) reaches the kinds in that folder alone | `files` | `readable()`, `ready()`, `begin()`, `end()`, `list()`, `count()`, `load()`, `save()`, `delete()`, `duplicate()`, `rename()`, `new_name()`, `trash_list()`, `restore()`, `empty_trash()`, `history()`, `history_ops()`, `history_commit()`, `encode_image()`, `decode_image()`, `decode_cover()`, `encode_cover()`, `sig()`, `stamp()`, `encode_text()`, `decode_text()`, `provenance()` |
+| `ctx.files` | the USER-FILES store (#108), C rows over the layer in `native/moy_store/moy_ufiles.h`: named documents (`docs` is plain Markdown — `files/Documents/<name>.md`, the file's body IS the document), the trash, history sidecars, the image, cover and text codecs, provenance stamps; a grant made for a shared folder (a user app's) reaches the kinds in that folder alone | `files` | `readable()`, `ready()`, `begin()`, `end()`, `list()`, `count()`, `load()`, `save()`, `delete()`, `duplicate()`, `rename()`, `new_name()`, `trash_list()`, `restore()`, `move()`, `empty_trash()`, `history()`, `history_ops()`, `history_commit()`, `encode_image()`, `decode_image()`, `decode_cover()`, `encode_cover()`, `sig()`, `stamp()`, `encode_text()`, `decode_text()`, `provenance()` |
 | `ctx.carts` | the CART store: the live cart list, a new cart, a project's undo journal and its images | the shell | `readable()`, `ready()`, `begin()`, `end()`, `all()`, `can_journal()`, `slug()`, `create()`, `journal()`, `rescan()`, `hydrate()`, `images()`, `save_image()`, `encode_image()` |
 | `ctx.nav` | where the console goes next: another app, the Editor, a document, a run | `launch` | `open_app()`, `is_system_app()`, `projects()`, `edit()`, `open_image()`, `open_text()`, `edit_file()`, `play()`, `run_script()`, `cover()`, `cover_gen()` |
 | `ctx.prefs` | per-app settings on `system/settings`' rows, namespaced per app (the grant's namespace), a write saved as it is made | `prefs` | `get()`, `set()`, `clear()` |
@@ -2250,7 +2296,7 @@ a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
 | `ctx.clipboard` | the system cut/copy/paste buffer (#132): at most 4 KiB of text, kernel state, so it outlives a VM stop; a longer `put_text` answers False and keeps the old text | `clipboard` | `put_text()`, `text()`, `kind()`, `seq()` |
 | `ctx.install` | carts from outside (#124): the network Get Carts fetches through, its radio lease, one store op of an install (`op(fn)`, inside the bus gate), the engine's sizing, this console's chip and compiled-code format; in the browser, the keeper that makes an install durable in OPFS, the page's file picker, where carts come from on a page a board serves, and the console serving one where it answers `/official`, which installs and removes carts in its own store when asked (`board()`); the Wi-Fi page Get Carts opens when the radio has no network, and whether it is still open; the console's consent records, which the install prompt reads and writes (`runtime/shell/app_perms.py`); whether the console has a password and whether one typed is it, which the unreviewed warning's yes takes (`runtime/shell/pkg.py`'s `gated`) | the shell | `hold()`, `release()`, `fit()`, `memory()`, `chip()`, `runtimes()`, `touches()`, `home()`, `can_pick()`, `pick()`, `root()`, `writable()`, `op()`, `rescan()`, `free()`, `find()`, `net()`, `keep()`, `wifi()`, `wifi_open()`, `consent()`, `own()`, `board()`, `locked()`, `unlock()` |
 | `ctx.wifi` | the console's Wi-Fi station, which Settings' Wi-Fi panel scans, joins and forgets through (`station()`), and the radio lease the panel holds while it is open (`hold()`, `release()`, under the grant's app id); never a cart's | the shell | `hold()`, `release()`, `station()` |
-| `ctx.bt` | the Bluetooth keyboard service Settings' keyboard picker drives, or None on a board with none: the touch-only boards' keyboard itself, the T-Deck's second one (`keyboard()`); never a cart's | the shell | `keyboard()` |
+| `ctx.bt` | the Bluetooth HID service Settings' Bluetooth page drives, or None on a board with none: the touch-only boards' keyboard itself, the T-Deck's second one (`keyboard()`); never a cart's | the shell | `keyboard()` |
 | `ctx.usb` | the USB drive, which lends the card to a computer (`runtime/system/usb_drive.py`): the drive or None (`drive()`), turning it on and off, and its state as the computer moved it (`poll()`); never a cart's | the shell | `drive()`, `turn_on()`, `turn_off()`, `poll()` |
 <!-- END GENERATED -->
 

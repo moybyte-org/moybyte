@@ -122,14 +122,18 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   the volume in NVS (`moy_kernel_boot_anim_kept`). The row is on every
   console, the host's drawn as a board's, which keeps it in its settings
   alone.
-- **The browser console plays it too**, when it turns on: its first frames
-  after the page's play button, the gesture that lets the page play sound,
-  with the same C (the module `moy_boot`, `native/moy_kernel/modmoy_boot.c`)
-  and the chime through the page's sink, the sink's count of played samples
-  its clock (`firmware/web_runner/web_boot.py`'s `_BootPlay`); the same
-  Settings row turns it off. The page says it turns the console on (the
-  worker's `init` message's `on`); a harness that drives the worker or
-  `web_boot.boot` itself plays none.
+- **The browser page plays it too, from its first paint** (owner,
+  2026-12-03, #86): while the console downloads and boots unseen, the page
+  plays the animation through a port of this C
+  (`firmware/web_runner/boot_anim.js`, held to the C's frames pixel for pixel
+  by `tests/test_web_boot_anim_js.py`), and hands the canvas to the console
+  once the animation has ended and the console has drawn a frame; a console
+  not ready by then leaves the splash with its progress bar filling under the
+  wordmark (`page_core.html`'s THE START, the loader's too). The port was the
+  smaller over the wire: the C compiled alone to a wasm was not. It plays
+  silent: a page has no gesture at its first paint to let it sound. The same
+  Settings row turns it off, kept in the page's storage with the console's
+  splash palette, as a board keeps both in NVS.
 
 ### 1.4 Per-tier rendering, performance budget & hardware reality
 

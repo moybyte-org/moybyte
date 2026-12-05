@@ -294,7 +294,7 @@ static int s_rot = 0;
 
 // --- the #190-cousin GAME FOLD (armed by DeviceCanvas.blit_game through
 // guition_panel; see that module's prose). While armed, the flush SYNTHESIZES
-// every band -- black bezels + the game pixels read STRAIGHT from the
+// every band -- the bezels + the game pixels read STRAIGHT from the
 // (scratch-snapshotted) game buffer, at any integer scale -- and the root
 // framebuffer is neither written by a composite nor read by the pump.
 //
@@ -309,21 +309,19 @@ static uint32_t s_fold_win_frames;     // folded flushes that shipped game-windo
 // THE GAME WINDOW (owner's insight, 2026-08-19: "it doesn't move double the
 // pixels -- the banding around the game never changes"). The panel's GRAM
 // persists, so the bezels only need shipping when they might have changed:
-// the FIRST folded flush after anything else goes full-screen (bezels black
-// + game), and every folded flush after it, same geometry, arms CASET/RASET
-// to just the game's physical rectangle (8-aligned -- the AXS draw-rounding)
-// and ships game bytes alone. For the stock viewport that is 240x320 =
+// the FIRST folded flush after anything else goes full-screen (the bezels
+// + game), and every folded flush after it, same geometry and bezel colour,
+// arms CASET/RASET to just the game's physical rectangle (8-aligned -- the
+// AXS draw-rounding) and ships game bytes alone. For the stock viewport that is 240x320 =
 // 153,600 B, a ~7.7ms transfer against the full frame's ~15.4 -- the flush
 // ceiling for play frames roughly doubles, and the synthesis halves with it.
 // Every flush (windowed or not) runs through one window state, full-panel by
 // default:
 static int s_win_x, s_win_y, s_win_w, s_win_h;   // physical rect this flush
 static int s_win_bands;                          // ceil(s_win_h / BAND_ROWS)
-// Whether the bezels currently on the glass belong to this fold geometry
-// (rot + viewport + scale). Set when a FULL folded flush ships; cleared by any
-// non-folded flush, a rot flip, or a geometry change.
-static bool s_bezels_valid;
-static int s_bez_rot, s_bez_ox, s_bez_oy, s_bez_vw, s_bez_vh, s_bez_scale;
+// What the glass holds outside the game (moy_fold_window): cleared by any
+// flush the fold does not decide, and by a rot flip.
+static moy_fold_glass_t s_glass;
 
 // This panel's half of the fold: the rotation and the window rect. The gather
 // itself is moy_fold_band_rot -- one body with the T-Deck's straight-through
@@ -512,30 +510,12 @@ static esp_err_t moy_axs_arm_window_acquired(int x, int y, int w, int h) {
     return moy_axs_cmd_acquired(0x2B, p, 4);            // RASET
 }
 
-// The fold geometry's physical rect, 8-aligned outward (the AXS draw-rounding;
-// the synthesis paints any alignment sliver black). Writes s_win_*.
-static void moy_axs_set_game_window(void) {
-    // The LOGICAL rect the fold paints -- the game rectangle at its scale, not
-    // the game's own size. The two differ only above scale 1.
-    const int lw = moy_fold.vw * moy_fold.scale;
-    const int lh = moy_fold.vh * moy_fold.scale;
-    const int lx = moy_fold.ox, ly = moy_fold.oy;
-    int px0, pw, py0, ph;
-    if (s_rot == 0) {
-        px0 = ly;                                 pw = lh;
-        py0 = MOY_AXS_PANEL_H - lx - lw;          ph = lw;
-    } else {
-        px0 = MOY_AXS_PANEL_W - ly - lh;          pw = lh;
-        py0 = lx;                                 ph = lw;
-    }
-    int px1 = (px0 + pw + 7) & ~7;
-    int py1 = (py0 + ph + 7) & ~7;
-    px0 &= ~7;
-    py0 &= ~7;
-    if (px1 > MOY_AXS_PANEL_W) { px1 = MOY_AXS_PANEL_W; }
-    if (py1 > MOY_AXS_PANEL_H) { py1 = MOY_AXS_PANEL_H; }
-    s_win_x = px0; s_win_w = px1 - px0;
-    s_win_y = py0; s_win_h = py1 - py0;
+// The fold geometry's physical rect, 8-aligned outward (the AXS
+// draw-rounding; the synthesis paints any alignment sliver black), or the
+// whole panel. Writes s_win_*.
+static void moy_axs_set_window(const int *r) {
+    s_win_x = r[0]; s_win_w = r[2];
+    s_win_y = r[1]; s_win_h = r[3];
     s_win_bands = (s_win_h + MOY_AXS_BAND_ROWS - 1) / MOY_AXS_BAND_ROWS;
 }
 
@@ -727,7 +707,7 @@ int moy_axs_kblit(const uint16_t *src, bool wait) {
     moy_flush_kdrain();
     esp_err_t e = moy_flush_take_err();
     moy_fold_consume();
-    s_bezels_valid = false;
+    s_glass.valid = false;
     moy_axs_set_full_window();
     moy_flush_kick((const uint8_t *)src, s_win_h);
     if (!wait) {
@@ -793,7 +773,7 @@ int moy_axs_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (err != ESP_OK) {
         return err;
     }
-    s_bezels_valid = false;
+    s_glass.valid = false;
     err = moy_axs_arm_window_acquired(r[0], r[1], r[2], r[3]);
     if (err == ESP_OK) {
         spi_transaction_t hdr = { 0 };
@@ -858,7 +838,7 @@ static mp_obj_t moy_axs_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
         moy_fold_reset();
         s_cs_open = false;
         s_fault = 0;
-        s_bezels_valid = false;
+        s_glass.valid = false;
         moy_axs_set_full_window();
         return mp_const_none;
     }
@@ -953,7 +933,7 @@ static esp_err_t moy_axs_frame_begin(void) {
     }
     if (err != ESP_OK) {
         // Whatever is on the glass is no longer a picture this fold laid.
-        s_bezels_valid = false;
+        s_glass.valid = false;
     }
     return err;
 }
@@ -1025,38 +1005,14 @@ static void moy_axs_frame_end(bool ok) {
 // MP-side: decide THIS frame's window before handing it to the engine.
 //
 // Consume the one-shot fold arm FIRST -- the window decision needs it (THE
-// GAME WINDOW above): a folded flush whose geometry matches the bezels already
-// on the glass ships the game rect alone; the first folded flush (or any
-// geometry/rot change) ships full-screen to lay the bezels; a non-folded flush
-// is always full-screen and invalidates them. Runs with the feeder IDLE (every
-// caller drains first), which is what keeps the fold/bezel history race-free.
+// GAME WINDOW above; the decision is moy_fold_window's, moy_fold.h). Runs
+// with the feeder IDLE (every caller drains first), which is what keeps the
+// fold/bezel history race-free.
 static void moy_axs_decide_window(void) {
-    bool windowed = false;
-    if (moy_fold_consume()) {
-        if (moy_fold.around != NULL) {
-            // KEPT GLASS (moy_fold_keep): the glass around the game is the
-            // frame the panel already shows, so the game's rect alone ships
-            // unless that frame changed (the pad's knob), and the glass holds
-            // no black bezels for a later fold to keep.
-            windowed = !moy_fold.around_changed;
-            s_bezels_valid = false;
-        } else if (s_bezels_valid && s_bez_rot == s_rot
-                && s_bez_ox == moy_fold.ox && s_bez_oy == moy_fold.oy
-                && s_bez_vw == moy_fold.vw && s_bez_vh == moy_fold.vh
-                && s_bez_scale == moy_fold.scale) {
-            windowed = true;
-        } else {
-            s_bez_rot = s_rot;
-            s_bez_ox = moy_fold.ox; s_bez_oy = moy_fold.oy;
-            s_bez_vw = moy_fold.vw; s_bez_vh = moy_fold.vh;
-            s_bez_scale = moy_fold.scale;
-            s_bezels_valid = true;      // this full flush lays them
-        }
-    } else {
-        s_bezels_valid = false;
-    }
-    if (windowed) {
-        moy_axs_set_game_window();
+    const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+    int r[4];
+    if (moy_fold_window(&s_glass, moy_fold_consume(), &geom, 8, r)) {
+        moy_axs_set_window(r);
         s_fold_win_frames++;
     } else {
         moy_axs_set_full_window();
@@ -1369,7 +1325,7 @@ static mp_obj_t moy_axs_snap_stats(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_axs_snap_stats_obj, moy_axs_snap_stats);
 
 // disarm_fold(back_fb) -- an overlay is about to paint the root: perform the
-// SKIPPED composite (black bezels + the game rect at scale) into framebuffer
+// SKIPPED composite (the bezels + the game rect at scale) into framebuffer
 // `back_fb` so the overlay lands on a current picture, and clear the arm. The
 // frame then flushes through the ordinary rotate path.
 static mp_obj_t moy_axs_disarm_fold(mp_obj_t back_in) {
@@ -1427,7 +1383,10 @@ static mp_obj_t moy_axs_fold_test(mp_obj_t back_in) {
         if (pass == 0) {
             moy_axs_set_full_window();
         } else {
-            moy_axs_set_game_window();
+            const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+            int r[4];
+            moy_fold_window_rect(&geom, 8, r);
+            moy_axs_set_window(r);
         }
         for (int k = 0; k < s_win_bands; k++) {
             int y = k * MOY_AXS_BAND_ROWS;
@@ -1460,7 +1419,7 @@ static mp_obj_t moy_axs_set_rot(mp_obj_t v_in) {
     moy_flush_drain();         // never flip mid-frame
     moy_axs_require_idle();
     s_rot = (int)v;
-    s_bezels_valid = false;
+    s_glass.valid = false;
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_set_rot_obj, moy_axs_set_rot);

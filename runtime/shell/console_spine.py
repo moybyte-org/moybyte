@@ -183,9 +183,9 @@ class Spine:
                                                     ws.look.theme_variant))
         if ws.look.theme_name != name:
             ws.look.set_theme_variant(DEFAULT_VARIANT, persist=False)
-        # The kernel lights the next boot's glass on this theme's ground.
+        # The next start lights the glass on this theme's ground.
         from console import keep_splash
-        keep_splash(ws.theme_colors)
+        keep_splash(ws.theme_colors, getattr(ws, "page", None))
         # Every persisted ON/OFF setting, through the verb its registry entry
         # names (#209 section 7): the key is the system/settings key, the default is
         # declared beside it, and a board that cannot serve one gets the honest
@@ -193,6 +193,10 @@ class Spine:
         # registry entry, not a line here.
         for key, _label, default, setter, _gate, _dev in SETTINGS_TOGGLES:
             getattr(ws.toggles, setter)(ws.system.get(key, default), persist=False)
+        # The kids desk's preset, and the home it lays out.
+        ws.kids_desk = bool(ws.system.get("kids_desk"))
+        if ws.kids_desk:
+            ws.home.preset_moved()
         # The bar's clock reads the stored time zone (UTC with none).
         ws.toggles.set_time_zone(ws.system.get("tz"), persist=False)
         # A key a retired setting left behind (#217 took FRAMESKIP) would ride

@@ -2,15 +2,16 @@
 admits, the order the modules take the board in (tests/glass/__init__.py).
 
 The modules share one board in ORDER: the boot's own lines first, while the
-desk is as it booted (the engine's idle cost is read there), the compiled
-tier before anything brings a radio up (its guards need an internal heap
-the radios have not spent), the radios, the starts under a grown Lua heap
-(test_sram.py) and the OTA checks after, the VM's stops and resets late, and
-the perf module last. Inside a module, file order. Two checks stand outside
-the order: the engine's idle cost is read first, on the desk as it booted
-(a read, which the probe's Star Catcher would leave internal RAM behind
-for), the perf start probe next, before everything else, and the drift
-checks after everything, holding the end to it (tests/glass/perf.py).
+desk is as it booted, the compiled tier before anything brings a radio up
+(its guards need an internal heap the radios have not spent), the radios,
+the starts under a grown Lua heap (test_sram.py), the OTA checks and the
+first-run journey (test_journey.py) after,
+the VM's stops and resets late, and the perf module last. Inside a module,
+file order. Two checks stand outside the order: the perf start probe first,
+on the desk as it booted (its internal SRAM is the idle desk's, every part
+of the image held to the board's history, the compiled engine's included),
+and the drift checks after everything, holding the end to it
+(tests/glass/perf.py).
 """
 
 import contextlib
@@ -23,10 +24,9 @@ import on_glass
 from glass import perf
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
-         "services", "store", "web", "radio", "sram", "ota", "boards", "memory",
+         "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "memory",
          "perf", "pair")
-FIRST = ("test_the_wasm_engine_costs_the_idle_desk_at_most_a_constant",
-         "test_perf_start_probe")
+FIRST = ("test_perf_start_probe",)
 LAST = "test_perf_drift_"
 
 

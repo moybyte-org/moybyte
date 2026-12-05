@@ -411,6 +411,9 @@ ALIGN_RIGHT = 2
 # what is under it (the home's card verbs, the Music editor's slot menu), in
 # frame milliseconds.
 LONG_PRESS_MS = 500
+# The console's double click: a second press this soon after the first, in
+# milliseconds.
+DOUBLE_MS = 400
 
 # --- metric slots -------------------------------------------------------------
 # One tuple per kind (`metrics(kind)`); the constants are its indices, and
@@ -1882,6 +1885,12 @@ def moving_take():
     return got
 
 
+def moving_mark():
+    """A page drawn this frame moves on its own: `moving_take` answers True
+    next (a reader that took the answer to learn one page's puts it back)."""
+    _MOVING[0] = True
+
+
 def again_take():
     """Whether a pass drawn since the last call changed what it had drawn
     before the change and owes the next frame (`AppHost.again`): the console
@@ -1978,6 +1987,9 @@ POINTER = [None]
 # The host the console's pointer hovered last (`AppHost.point`), or None: its
 # page says the pointer's shape there (`AppHost.cursor`).
 UNDER = [None]
+# The pointer's press was taken this frame by a second finger
+# (runtime/shell/two_fingers.py): its release, this frame, activates nothing.
+TAKEN = [False]
 
 
 def paste_text():
@@ -2076,6 +2088,16 @@ def app_reveal(ctx, on):
         _C.api_run_reveal(bool(on))
     else:
         _C.api_reveal(ctx, bool(on))
+
+
+def app_glass_key(ctx, key):
+    """Key `key` the on-screen keyboard typed into `ctx`'s page, which its
+    input brings next: a secret field draws it plain a while, as a phone's
+    keyboard shows it. A keyboard's key or a paste never shows."""
+    if ctx is RUN_CTX:
+        _C.api_run_glass_key(int(key))
+    else:
+        _C.api_glass_key(ctx, int(key))
 
 
 def app_show_focus(ctx):

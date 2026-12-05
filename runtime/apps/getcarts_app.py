@@ -16,7 +16,9 @@ The screens, in the order a kid meets them:
   CHECKING   the radio comes up under the "carts" lease and every index is
              fetched -- moybyte-org's carts repository unless `system/sources`
              names others (runtime/shell/pkg.py, the shell's `pkg`) --
-             one busy page, the shelves counted as they come.
+             one busy page, the shelves counted as they come. The first
+             check of a session has no shelf under it: no Cancel, and
+             back leaves the app.
   LIST       the shelf: a card per cart, its cover (the 128 x 128
              cover.png of SPEC.md 3.6, which the card names: `cover_pic`)
              -- a cart on the console its copy's, drawn from the shell's
@@ -111,7 +113,7 @@ import app_perms as _perms
 import cart_index as _ci
 import cart_listing as _cl
 import moy_store
-from ticks import _ticks_ms, _ticks_diff
+from ticks import _ticks_ms, _ticks_diff, _dots
 import pkg as _pkg
 import moy_carts as _store
 
@@ -631,7 +633,7 @@ def _busy():
     with ui.empty("{title}", icon="getcarts", lines=["{line}"]):
         ui.progress("step", max="{steps}", label="{shelf}", shown="counting")
         with ui.row("verbs"):
-            ui.button("cancel", icon="close")
+            ui.button("cancel", icon="close", shown="v_cancel")
 
 
 def _words():
@@ -1797,7 +1799,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def _paged(self):
         ph = self.phase
-        return self.asking or ph in _PAGES or ph in BUSY
+        return self.asking or ph in _PAGES or ph in BUSY and not self._first_check()
+
+    def _first_check(self):
+        """Whether the shelf is being checked for the first time this
+        session: the app's first page, with no shelf under it to go back to."""
+        return self.phase == "checking" and not self.rows
 
     def _in_pane(self):
         """Whether the desk shows this phase in the pane beside the shelf."""
@@ -1808,7 +1815,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
     def back(self):
         """Back one level (B, Esc, the bar's chevron): Remove's dialog closes,
         a licence is declined, a fetch or a pick cancelled, a cart's page goes
-        back to the shelf. False on the shelf: the host leaves the app."""
+        back to the shelf. False on the shelf and on a first check, which has
+        no shelf under it: the host leaves the app."""
         if self._tail is not None:
             return True
         if not self._paged() or self.desk and self.phase in ("cart", "done") \
@@ -1842,6 +1850,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if ph == "licence":
             return ("NO", "I AGREE")
         if ph == "getting" and self._shelving():
+            return ()
+        if ph in BUSY and self._first_check():
             return ()
         if ph in BUSY or ph == "pick":
             return ("CANCEL",)
@@ -2066,20 +2076,22 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
     # -- the pages that are words and a verb -------------------------------------
 
     def _busy_words(self):
+        """(title, line) of the work in hand, the line's dots stepping: a
+        BUSY phase fills the page every frame (`_pump`)."""
         ph = self.phase
         if ph == "checking":
-            return ("Checking", "Looking for carts…")
+            return ("Checking", "Looking for carts" + _dots())
         if ph == "licence_fetch":
-            return ("One moment", "Getting the licence…")
+            return ("One moment", "Getting the licence" + _dots())
         if ph == "probing":
             e = self._external()
-            return ("One moment", "Looking for %s…" % (e["path"] if e else "it"))
+            return ("One moment", "Looking for %s" % (e["path"] if e else "it") + _dots())
         if ph == "picked":
-            return ("Your copy", "Checking your copy…")
+            return ("Your copy", "Checking your copy" + _dots())
         if ph == "connecting":
             if self._inst.board() is not None:
-                return ("Connecting", "Asking the console…")
-            return ("Connecting", "Turning on Wi-Fi…")
+                return ("Connecting", "Asking the console" + _dots())
+            return ("Connecting", "Turning on Wi-Fi" + _dots())
         return ("", "")
 
     def _empty_words(self):

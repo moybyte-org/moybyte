@@ -1,9 +1,10 @@
 # Map (grep -n a name to jump there):
-#   LauncherHomeLayer           the home: wallpaper, the cells, the bar's tabs, the hints
-#   LauncherHomeLayer.draw      the home frame
-#   LauncherHomeLayer.at_top    up from the cards goes on to the bar
-#   LauncherHomeLayer.zone_gen  the int the bar's strip key reads (the zone is HomeZone's)
-#   HomeWindowLayer             the home in a desktop-mode window (PROJECTS)
+#   LauncherHomeLayer            the home: wallpaper, the cells, the bar's tabs, the hints
+#   LauncherHomeLayer.draw       the home frame
+#   LauncherHomeLayer.at_top     up from the cards goes on to the bar
+#   LauncherHomeLayer._tab_ring  Tab and Shift+Tab round the shelf, the buttons and the bar's tabs
+#   LauncherHomeLayer.zone_gen   the int the bar's strip key reads (the zone is HomeZone's)
+#   HomeWindowLayer              the home in a desktop-mode window (PROJECTS)
 """The home (#28), extracted from Workstation (runtime/shell/console.py) as a Layer
 -- docs/history/shell_layers_refactor_v1.md (Move 1b).
 
@@ -60,6 +61,7 @@ every frame through the row. The grid's own
 
 
 from array import array
+from moy_input import CTRL as _CTRL, ALT as _ALT, SHIFT as _SHIFT
 
 import home_band as _band
 import ui_draw as _ui_draw
@@ -1057,7 +1059,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if getattr(ws, "search_typing", False):
             return self._search_keys(i)
         ws.ach_ui.konami_watch(i)
-        if self._pane_keys(i):
+        if self._tab_ring(i) or self._pane_keys(i):
             return True
         if self._hint_keys(i):
             return True
@@ -1076,6 +1078,38 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if i.steps("up") and desk and self._desk_buttons():
             self._button_focus = 0
         self._card_keys(i)
+        return True
+
+    def _tab_ring(self, i):
+        """Tab, and Shift+Tab back: the keys round the home's parts, as a
+        page's Tab steps its stops -- the shelf, the details pane's buttons
+        (the desk home's) and the tabs on the bar (a home under the OS
+        bar; a desk window's band is Q and E's). True where it took the
+        key. The T-Deck has no Tab: its ball's up reaches the bar."""
+        mods = getattr(i, "mods", 0)
+        if getattr(i, "typed", 0) != 9 or mods & (_CTRL | _ALT):
+            return False
+        ws = self.ws
+        bl = ws.bar_layer
+        grid = self._grid_or_none()
+        parts = ["shelf"]
+        if grid is not None and self._carousel() and grid.desk() and self._desk_buttons():
+            parts.append("buttons")
+        if ws.router.bar_where() == "home":
+            parts.append("tabs")
+        at = "tabs" if bl.focus is not None and bl.focus_where == "home" else \
+            "buttons" if self._button_focus is not None else "shelf"
+        if at not in parts:
+            at = "shelf"
+        to = parts[(parts.index(at) + (-1 if mods & _SHIFT else 1)) % len(parts)]
+        if to == at:
+            return True
+        if at == "tabs":
+            bl.focus_leave()
+        self._button_focus = 0 if to == "buttons" else None
+        if to == "tabs":
+            bl.focus_enter("home", ws.router.bar_open_x("home"))
+        ws.mark_dirty()
         return True
 
     def _card_keys(self, i):

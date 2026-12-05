@@ -1679,14 +1679,16 @@ class SoundPane(_Music):
 
     def head_vals(self, desk):
         """The Song pane's header tools (editor_head.py): whether there is a
-        song, whether it plays, its Tempo, whether the sounds menu stands in
-        for a Sounds list the desk does not show."""
+        song, whether the editor plays anything (its play then stops it,
+        `play_song`), its Tempo and whether slower and faster change it,
+        whether the sounds menu stands in for a Sounds list the desk does
+        not show."""
         me = self.editor()
         if me is None:
-            return (False, False, "", False, False, False)
-        mu = self.mu
-        return (True, mu.music_preview is not None and mu.music_preview[0] == "song",
-                tempo_word(me.cur_track().speed), False, not desk.shows("sounds"), False)
+            return (False, False, "", False, False, False, False, False)
+        word, slow, fast = self._tempo_vals(me)
+        return (True, self.mu.music_preview is not None, word, slow, fast, False, not desk.shows("sounds"),
+                False)
 
     def head_act(self, desk, op):
         """A Song pane header tool: play, faster, slower or the sounds menu."""

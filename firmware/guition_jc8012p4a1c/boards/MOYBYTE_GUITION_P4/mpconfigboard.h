@@ -53,10 +53,13 @@
 // The REPL is the P4's OWN USB-Serial/JTAG on this board (no CH343 -- the
 // USB-C goes straight to the SoC, enumerating 303a:1001). USBDEV is off: the
 // high-speed OTG port is the `usb` device API's host (native/p4/moy_usb), not
-// MicroPython's TinyUSB device; the UART REPL stays on as upstream ships it
-// (UART0 is on the pin header) and costs nothing here.
+// MicroPython's TinyUSB device. The UART REPL is off: with it on, the port
+// writes every console byte to UART0 as well, at 115200 and blocking until the
+// FIFO takes it, so the whole console ran at the UART's 11 KB/s where the
+// USB-Serial/JTAG alone carries over ten times that. UART0 goes only to the
+// USB-TTL connector's CH340C, which no tool here uses.
 #define MICROPY_HW_ENABLE_USBDEV        (0)
-#define MICROPY_HW_ENABLE_UART_REPL     (1)
+#define MICROPY_HW_ENABLE_UART_REPL     (0)
 
 #define MICROPY_PY_MACHINE_I2S          (1)
 
@@ -167,11 +170,12 @@
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
+#define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
 
 // Input's touch (native/moy_input/moy_input_task.c): the GSL3680 at 0x40, RST
 // and INT on board.toml's `i2c0` row (INT held low across a reset to pick the
 // address), RAM-loaded with
-// this glass's firmware (gsl_fw_jc8012.c). Calibrated on glass 2026-09-06: it
+// this glass's firmware (gsl_fw_jc8012.c, deflated pages). Calibrated on glass 2026-09-06: it
 // reports LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no
 // flips), its space starting ~10 x ~21 counts in and spanning 1640 x 865 over
 // the 1280x800 glass. At ROTATION 90 both flips go true.
@@ -179,6 +183,7 @@
 #define MOY_INPUT_TOUCH_ADDR                (0x40)
 #define MOY_INPUT_TOUCH_FW                  moy_gsl_fw
 #define MOY_INPUT_TOUCH_FW_LEN              moy_gsl_fw_LEN
+#define MOY_INPUT_TOUCH_FW_PAGES            moy_gsl_fw_PAGES
 #define MOY_INPUT_TOUCH_SWAP                (0)
 #define MOY_INPUT_TOUCH_FLIP_X              (0)
 #define MOY_INPUT_TOUCH_FLIP_Y              (0)
@@ -192,10 +197,21 @@
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
 
+// One growth of the Python heap adds at most this much
+// (tools/patch_gc_grow_step.py); a bigger request still gets its own size.
+// The stock step is the whole heap, bounded only by PSRAM's largest block, so
+// a request of a few KB added an area of up to 2 MB, and a desk of maximised
+// 1280x800 windows fills this board's PSRAM. On its soak (#96) this cap left
+// the heap holding the least of the caps that cost no area and no pause over
+// stock; 512 KB held little less for more areas.
+#define MOYBYTE_GC_GROW_MAX                 (1024 * 1024)
+
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
-// block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM
-// MMU has left beside the heap's.
-#define MOY_PAGES_WINDOW_KIB                (16 * 1024)
+// block of scattered 64 KB pages is mapped at, all 32 MB the PSRAM MMU has
+// left beside the heap's (MOY_PAGES_MAX). Half of it was filled by eight
+// maximised windows of this panel, and every block it refused came out of the
+// contiguous heap instead (#96).
+#define MOY_PAGES_WINDOW_KIB                (32 * 1024)
 
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).

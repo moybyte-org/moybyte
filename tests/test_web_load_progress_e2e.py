@@ -1,16 +1,19 @@
-"""On a slow link the page says how its boot goes until the console's first
-frame (page_core.html's loading card, the loader's line): the wasm's or
-the pack's bytes as they arrive, then that the console starts. Both ways
-a page boots: the page served whole (worker.js fetches the wasm) and a
-board's loader (loader.html fetches the pack from its mirror), each in the
-system Chrome through Playwright with the link throttled over CDP.
+"""On a slow link the page starts as a board does (page_core.html's THE
+START): its first paint plays the boot animation while the console
+downloads, holds the animation's last picture with the splash's bar filling
+under it while the console is not ready, and hands the canvas to the
+console, never before the animation has ended and never playing it twice.
+Both ways a page boots: the page served whole (worker.js fetches the wasm)
+and a board's loader (loader.html fetches the pack from its mirror, plays
+the start itself and hands its clock and its bar to the page it writes),
+each in the system Chrome through Playwright with the link throttled over
+CDP. Each run prints its timings (`-s`).
 
-    MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_load_progress_e2e.py
+    MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_load_progress_e2e.py -s
 """
 
 import contextlib
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -29,13 +32,20 @@ pytestmark = pytest.mark.skipif(
     not os.environ.get("MOYBYTE_WEB_E2E"),
     reason="MOYBYTE_WEB_E2E not set (spawns headless Chrome on a throttled link)")
 
-# What the page shows now: the loader's line before the page is written, the
-# loading card while it stands, and "live" once the first frame took it down.
+# What the page shows now: [phase, words, the bar's permille, ms since the
+# start's clock began, the start's frames (the loader's, then the page's),
+# the console's, the glass, ms from the navigation to the start's clock].
+# "loader" before the page is written, "page" while the start holds the
+# canvas, "live" once the console has it.
 SAMPLE = """() => {
-  if (!document.getElementById('cv')) { const s = document.getElementById('s');
-    return ['loader', s ? s.textContent : '']; }
-  const t = document.getElementById('ldt');
-  return t ? ['page', t.textContent] : ['live', ''];
+  if (typeof START === 'undefined') { const s = document.getElementById('s'), st = self.moyStart;
+    return ['loader', s ? s.textContent : '', st ? st.pm : -1,
+            st ? Math.round(performance.now() - st.t0) : -1, st ? st.n : 0, 0, [0, 0],
+            st ? Math.round(st.t0) : -1]; }
+  const sh = window.__moyShown;
+  return [START.holds ? 'page' : 'live', window.__moyLoading || '', START.pm,
+          Math.round(performance.now() - START.t0), sh.boot, sh.console, [W, H],
+          Math.round(START.t0)];
 }"""
 
 LINK = 400 * 1024           # bytes a second each way
@@ -64,15 +74,16 @@ def _serve(*extra):
         server.wait(timeout=10)
 
 
-def _watch(url):
-    """Every change of what the page shows from `url` on a throttled link
-    until the console's first frame: [(phase, words)]."""
+def _watch(url, viewport=None, touch=False):
+    """Every sample of what the page shows from `url` on a throttled link
+    until the console has the canvas: [SAMPLE's list]."""
     from playwright.sync_api import sync_playwright
     seen = []
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=True)
         try:
-            ctx = browser.new_context(viewport={"width": 960, "height": 640})
+            ctx = browser.new_context(viewport=viewport or {"width": 960, "height": 640},
+                                      has_touch=touch, is_mobile=touch)
             page = ctx.new_page()
             cdp = ctx.new_cdp_session(page)
             cdp.send("Network.enable")
@@ -83,59 +94,90 @@ def _watch(url):
             end = time.time() + 120
             while time.time() < end:
                 try:
-                    got = tuple(page.evaluate(SAMPLE))
+                    got = page.evaluate(SAMPLE)
                 except Exception:       # noqa: BLE001 -- a document being written
                     got = None
-                if got and (not seen or seen[-1] != got):
+                if got and (not seen or seen[-1][:6] != got[:6]):
                     seen.append(got)
                 if got and got[0] == "live":
                     break
-                time.sleep(0.05)
+                time.sleep(0.03)
         finally:
             browser.close()
     return seen
 
 
-def _mb(seen, phase):
-    """The megabytes the loading words said in `phase`, in order."""
-    out = []
-    for ph, words in seen:
-        m = re.match(r"Loading the console, ([\d.]+)( of ([\d.]+))? MB$", words)
-        if ph == phase and m:
-            out.append((float(m.group(1)), m.group(3)))
-    return out
+def _timeline(seen, tag):
+    """The start's story in `seen`, checked and printed: the first frame of
+    the animation (the loader's where a loader played it), where the bar
+    stood as it ended, the hand-over and the frames the start drew."""
+    assert seen and seen[-1][0] == "live", seen[-6:]
+    drew = [s for s in seen if s[0] != "live" and s[4] > 0]
+    assert drew, ("the start drew nothing", seen[:6])
+    assert all(s[5] == 0 for s in seen if s[0] != "live"), "the console showed under the start"
+    first = drew[0][3]
+    live = seen[-1]
+    assert live[3] >= 3800, ("the console took the canvas before the animation ended", live)
+    pms = [s[2] for s in seen if s[2] >= 0]
+    assert pms == sorted(pms), ("the bar went back", pms)
+    at_end = [s[2] for s in seen if s[0] != "live" and s[3] >= 3800]
+    frames = max([s[4] for s in seen if s[0] == "loader"] or [0]) + live[4]
+    page = [s[3] for s in seen if s[0] == "page"]
+    print("\n%s: the start's clock began %d ms after the navigation; first start frame "
+          "%d ms after it, animation ended at 3800 ms with the bar at %s/1000, page up "
+          "at %s ms, console on the canvas at %d ms, %d start frames drawn" % (
+              tag, drew[0][7], first, at_end[0] if at_end else "(ready)",
+              page[0] if page else "-", live[3], frames))
+    return at_end
 
 
-def test_the_page_says_its_download_and_its_start(tmp_path):
+def test_the_page_plays_the_start_while_the_console_downloads(tmp_path):
     web_e2e.require()
     with _serve() as base:
-        seen = _watch(base + "/index.html?start=1")
-    assert seen and seen[-1][0] == "live", seen
-    got = _mb(seen, "page")
-    assert len(got) >= 3 and [g[0] for g in got] == sorted(g[0] for g in got) \
-        and got[-1][0] > got[0][0], ("the bytes did not count up", seen)
-    assert ("page", "Starting the console") in seen, seen
+        seen = _watch(base + "/index.html")
+    at_end = _timeline(seen, "page")
+    loading = [s for s in seen if s[1].startswith("Loading the console")]
+    assert len(set(s[2] for s in loading)) >= 3, ("the bar did not count the wasm's bytes", loading)
+    assert all(s[2] <= 750 for s in loading), loading
+    assert at_end and at_end[0] < 1000, ("a 400 KB/s link outlasts the animation", at_end)
+    assert any(s[1] == "Starting the console" for s in seen), seen
+    assert seen[-1][4] >= 150, ("the animation did not play through", seen[-1])
 
 
-def test_a_board_s_loader_says_the_pack_s_download_and_the_page_its_start(tmp_path):
+def test_a_board_s_loader_plays_the_start_and_the_page_goes_on(tmp_path):
     web_e2e.require("sync")
     store = tmp_path / "store"
     shutil.copytree(os.path.join(ROOT, "system_carts", "moybyte.star_catcher.moy"),
                     store / "moybyte.star_catcher.moy")
     web_e2e.warm_host_library()
     with _serve("--carts", str(store), "--loader") as base:
-        seen = _watch(base + "/?start=1")
-    assert seen and seen[-1][0] == "live", seen
-    got = _mb(seen, "loader")
-    assert len(got) >= 3 and got[-1][0] > got[0][0], ("the pack's bytes did not count up", seen)
-    assert all(g[1] is not None for g in got), ("the pack's total went unsaid", got)
-    assert ("page", "Starting the console") in seen, seen
+        seen = _watch(base + "/")
+    loader = [s for s in seen if s[0] == "loader"]
+    assert len(set(s[2] for s in loader)) >= 3, ("the loader's bar did not count the pack", loader)
+    assert any(s[4] > 0 and s[3] < 1000 for s in loader), ("the loader's start was late", loader[:4])
+    page = [s for s in seen if s[0] != "loader"]
+    assert page and page[0][2] >= max(s[2] for s in loader), "the page's bar went back"
+    assert page[0][3] >= loader[-1][3], "the page's start began its clock again"
+    _timeline(seen, "loader")
+
+
+@pytest.mark.parametrize("vp", [{"width": 390, "height": 844}, {"width": 844, "height": 390},
+                                {"width": 1280, "height": 800}], ids=lambda v: "%dx%d" % (
+                                    v["width"], v["height"]))
+def test_the_start_draws_on_the_console_s_glass(tmp_path, vp):
+    """A phone held either way and a desk: the start's glass is the one the
+    console boots on, so the hand-over moves no pixel of the canvas."""
+    web_e2e.require()
+    with _serve() as base:
+        seen = _watch(base + "/index.html", vp, vp["width"] < 1000)
+    starts = {tuple(s[6]) for s in seen if s[0] == "page"}
+    assert len(starts) == 1 and starts == {tuple(seen[-1][6])}, (starts, seen[-1])
 
 
 def test_a_boot_whose_first_sign_in_meets_no_answer_asks_again(tmp_path):
     """A slow phone's first requests can meet a host still busy with its
     downloads: a sign-in that gets no answer at all is asked again, the
-    card saying the boot's stage, and the console starts; it never says
+    page saying the boot's stage, and the console starts; it never says
     the console does not answer while the boot can still go on."""
     web_e2e.require()
     from playwright.sync_api import sync_playwright
@@ -153,14 +195,14 @@ def test_a_boot_whose_first_sign_in_meets_no_answer_asks_again(tmp_path):
                     route.continue_()
             ctx.route("**/auth", drop)
             page = ctx.new_page()
-            page.goto(base + "/index.html?start=1", wait_until="commit")
+            page.goto(base + "/index.html", wait_until="commit")
             seen, end = [], time.time() + 60
             while time.time() < end:
                 try:
-                    got = tuple(page.evaluate(SAMPLE))
+                    got = page.evaluate(SAMPLE)
                 except Exception:       # noqa: BLE001
                     got = None
-                if got and (not seen or seen[-1] != got):
+                if got and (not seen or seen[-1][:2] != got[:2]):
                     seen.append(got)
                 if got and got[0] == "live":
                     break
@@ -169,38 +211,5 @@ def test_a_boot_whose_first_sign_in_meets_no_answer_asks_again(tmp_path):
             browser.close()
     assert len(failed) == 2, ("the sign-in was not asked again", failed, seen)
     assert seen and seen[-1][0] == "live", seen
-    assert ("page", "Loading your carts") in seen, seen
+    assert any(s[1] == "Loading your carts" for s in seen), seen
     assert not [s for s in seen if "does not answer" in s[1]], seen
-
-
-def test_the_loading_card_stands_on_the_console_s_screen(tmp_path):
-    """In a phone's portrait the pads lie under the console's screen, and
-    the card stands on the screen's middle, not the page's."""
-    web_e2e.require()
-    from playwright.sync_api import sync_playwright
-    with _serve() as base, sync_playwright() as p:
-        browser = p.chromium.launch(channel="chrome", headless=True)
-        try:
-            for vp in ({"width": 390, "height": 844}, {"width": 844, "height": 390},
-                       {"width": 1280, "height": 800}):
-                ctx = browser.new_context(viewport=vp, has_touch=vp["width"] < 1000,
-                                          is_mobile=vp["width"] < 1000)
-                page = ctx.new_page()
-                cdp = ctx.new_cdp_session(page)
-                cdp.send("Network.enable")
-                cdp.send("Network.emulateNetworkConditions", {
-                    "offline": False, "latency": 40,
-                    "downloadThroughput": LINK, "uploadThroughput": LINK})
-                page.goto(base + "/index.html", wait_until="commit")
-                page.wait_for_selector("#ld", timeout=20000)
-                page.wait_for_timeout(500)
-                at = page.evaluate("""() => {
-                  const a = document.getElementById('ld').getBoundingClientRect(),
-                        b = document.getElementById('cv').getBoundingClientRect();
-                  return [a.left + a.width / 2, a.top + a.height / 2,
-                          b.left + b.width / 2, b.top + b.height / 2, b.height];
-                }""")
-                ctx.close()
-                assert abs(at[0] - at[2]) <= 2 and abs(at[1] - at[3]) <= 2 and at[4] > 0, (vp, at)
-        finally:
-            browser.close()

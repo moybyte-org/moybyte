@@ -1362,3 +1362,13 @@ int32_t moy_lobby(void)
     return ((moy_os_fn_moy_lobby *)__moy_os->fn[135])();
 }
 #endif
+
+#if MOY_OS_ROW(136)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap);
+MOY_OS_USED(136);
+int32_t moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap)
+{
+    return ((moy_os_fn_moy_files_restore *)__moy_os->fn[136])(kind, name, restored, restored_cap);
+}
+#endif

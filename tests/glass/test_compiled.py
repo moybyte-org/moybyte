@@ -27,8 +27,8 @@ import glass
 from glass import needs
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
-                      _RUN_CRC, _UI_FAIL, _UI_FRAMES, _desk_back, _door, _push_folder,
-                      _runs_clean, _said_since, _sh, _wasm_chip,
+                      _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
+                      _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
                       a_vm_free_frame_makes_no_crossing, app_tree_host_page, jet_push,
                       known_look, perf_diag, remove_carts, rest_holders, wasm_app_push,
                       wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
@@ -272,9 +272,9 @@ def wasi_commands_run(board, board_dir):
         n0 = len(board.lines)
         board._write_line("sh wasi.probe/probe " + verb)
         time.sleep(1.5)
-        f0 = board.state()["upcall_totals"][0]       # the console's frame upcalls
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]       # the console's frame upcalls
         time.sleep(1.0)
-        assert board.state()["upcall_totals"][0] > f0, "the frame stopped under " + verb
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped under " + verb
         board._write_line("sh ^C")
         assert _said_since(board, n0, "SH end 130", 30), board.lines[n0:]
     runs("wasi.probe/probe exit 3", (3, ["leaving with 3"]))    # its record went
@@ -347,9 +347,9 @@ def elf_commands_run(board, board_dir):
     n0 = len(board.lines)
     board._write_line("sh elf.probe/probe sleep")
     time.sleep(1.5)
-    f0 = board.state()["upcall_totals"][0]       # the console's frame upcalls
+    f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]       # the console's frame upcalls
     time.sleep(1.0)
-    assert board.state()["upcall_totals"][0] > f0, "the frame stopped while the command ran"
+    assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped while the command ran"
     # the channel's Ctrl-C for a parked run (a raw 0x03 is the serial ISR's
     # KeyboardInterrupt while the console runs)
     board._write_line("sh ^C")
@@ -415,14 +415,14 @@ def elf_umode_isolates(board, board_dir):
             ("jump 0x40000100", 139, 1), ("row 0x4ff40000", 139, 0x200 | 3),
             ("ecall", 159, 0x100), ("csr", 132, 2), ("stack", 139, 7))
     for args, status, cause in wild:
-        f0 = board.state()["upcall_totals"][0]
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, got = _sh(board, "elf.wild/wild " + args, timeout=60)
         said = " ".join(got)
         assert st == status and "killed" in said and "survived" not in said, (args, st, got)
         last = board.pyval("__import__('moy_elf').faults()[0]", strict=True)
         assert last[2] == cause and "wild" in last[1], (args, last)
         assert board.pyval(sane, strict=True) == kind
-        assert board.state()["upcall_totals"][0] > f0, "the frame stopped: " + args
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped: " + args
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
@@ -436,7 +436,7 @@ def _elf_healthy(board, what, f0=None):
     assert ok, "the heap is corrupt after " + what
     assert vm_free > 512 and (thr_free is None or thr_free > 256), (what, vm_free, thr_free)
     if f0 is not None:
-        assert board.state()["upcall_totals"][0] > f0, "the frame stopped: " + what
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped: " + what
 
 
 def _elf_attacks(board, root, chip, signed):
@@ -481,7 +481,7 @@ def _elf_attacks(board, root, chip, signed):
     f_map, f_thr, f_mtx = hold
     try:
         # the argument sweep
-        f0 = board.state()["upcall_totals"][0]
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, out = _sh(board, "elf.wild/wild cases 0x%x" % f_map, timeout=60)
         cases = [l.split() for l in out if l[:1].isdigit()]
         assert st == 0 and cases, out
@@ -533,7 +533,7 @@ def _elf_attacks(board, root, chip, signed):
         for target in (0x4ff40000, psram):
             for act, status, said in (("ecall", 139, "pivot ecall ok"), ("ill", 132, "illegal"),
                                       ("spin", 139, "wrote outside")):
-                f0 = board.state()["upcall_totals"][0]
+                f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
                 st, out = _sh(board, "elf.wild/wild pivot 0x%x %s" % (target, act), timeout=60)
                 assert st == status and said in " ".join(out), (target, act, st, out)
                 _elf_healthy(board, "a pivot (%s) onto 0x%x" % (act, target), f0)
@@ -542,7 +542,7 @@ def _elf_attacks(board, root, chip, signed):
 
         # teardown
         rounds = int(os.environ.get("MOYBYTE_ELF_SOAK", "4"))
-        f0 = board.state()["upcall_totals"][0]
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, out = _sh(board, "i=0; while [ $i -lt %d ]; do elf.wild/wild churn 40; "
                       "echo \"churn $?\"; i=$((i+1)); done" % (rounds * 5), timeout=60 + 10 * rounds)
         assert st == 0 and [l for l in out if l.startswith("churn")] == ["churn 3"] * rounds * 5, out
@@ -748,7 +748,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         assert pm[_UI_FRAMES] > 0, pm
         got = board.pyval(_RUN_CRC, timeout=30, strict=True)
         assert got == host, "the page's crc %r, the host's %r" % (got, host)
-        assert not board.state().get("cart_error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.leave_cart()
     census = board.pyval("__import__('moy_play').census(%r)" % (root + "/wasm_app_tree.moy"),
@@ -1056,9 +1056,10 @@ HUGE_TITLE = "Huge Wasm"
 
 def wasm_fit(board, title):
     """((total, block), (free, largest)) the Player's fit check reads for
-    the cart `title`: its footprint and this board's free PSRAM."""
+    the cart `title`: its footprint and the free PSRAM its load can count
+    on."""
     return board.pyval(
-        "(lambda c, r: (r.footprint(c), r.memory()))"
+        "(lambda c, r: (r.footprint(c), r.memory(c)))"
         "([c for c in ws.carts.all if c['title'] == %r][0], ws.runtimes['wasm'])"
         % title, timeout=30, strict=True)
 
@@ -1095,8 +1096,12 @@ def a_stuck_run_is_ended(board, runtime):
         line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
         assert line is not None and "no cart match" not in line, line
         try:
-            board.drain(STUCK_BUDGET_MS / 1000.0 + 3.0)
-            st = board.state()
+            # the frame's end, within the budget and the poll's 3 s
+            end = time.time() + STUCK_BUDGET_MS / 1000.0 + 3.0
+            st = board.state(keys=("cart", "cart_error"))
+            while "stuck" not in (st.get("cart_error") or "") and time.time() < end:
+                board.drain(0.2)
+                st = board.state(keys=("cart", "cart_error"))
             err = st.get("cart_error") or ""
             assert st.get("cart") == title, st.get("cart")
             assert "stuck: one frame ran over 2 s" in err, st
@@ -1253,6 +1258,52 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
     return notice, need, have
 
 
+# -- a cart whose imports the table refuses ----------------------------------------
+#
+# Older Wasm (tests/fixtures/wasm/older.moy) imports `touch` at level 1's
+# type, which this console's table holds at another: the update notice, never
+# a load. The Player holds the imports to the table before the kernel's
+# launch, whose verdict may stop the VM, so the VM never stops for it.
+
+OLDER_TITLE = "Older Wasm"
+UPDATE_TEXT = json.loads((ROOT / "native" / "moy_spine" / "strings" / "en.json")
+                         .read_text())["strings"]["update.text"]
+
+
+def wasm_refused_imports_keep_the_vm(board, board_dir, stopped=False):
+    """Older Wasm, run from the launcher, opens the update notice with
+    nothing loaded and no run launched in the kernel. With `stopped`, every
+    compiled cart's fit reads as failing (`vmstop force`), so the kernel
+    would stop the VM for it: the VM stays up all the same (no "STOP" line),
+    and the console answers and runs the hello cart after it. Returns the
+    notice."""
+    import tempfile
+    from tools import wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    tmp = tempfile.mkdtemp(prefix="moy_wasm_older_")
+    out = os.path.join(tmp, "older.moy")
+    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "older.moy"), out,
+                    chips=(chip,))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    _push_one_shot(board, board_dir, out, root.rstrip("/") + "/wasm_older.moy")
+    board.pyval(RESCAN, timeout=60)
+    if stopped:
+        line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
+        assert line is not None and "force" in line, line
+    try:
+        n0 = len(board.lines)
+        last = board.pyval("__import__('moy_play').info()", strict=True)
+        notice = _notice_on_launch(board, OLDER_TITLE, UPDATE_TEXT)
+        assert not any("STOP" in ln for ln in board.lines[n0:]), board.lines[n0:]
+        assert board.pyval("__import__('moy_play').info()", strict=True) == last
+    finally:
+        if stopped:
+            board.cmd("vmstop need", wait_for="REMOTE vmstop")
+    _runs_clean(board, WASM_CARTS["hello"], check=hello_read_its_greeting)
+    return notice
+
+
 # -- a cart built for a newer console --------------------------------------------
 #
 # A compiled cart importing a name this board's import table lacks is refused
@@ -1352,10 +1403,10 @@ def wasm_init_trap_is_the_carts_own_error(board, board_dir, stopped=False):
     names its numbers in -- never a retry on the interpreter, which would run
     _init a second time or be refused by the session still open. Its written
     "inits" counts one more run. With `stopped`, the run is the S3s' with the VM down
-    (`vmstop force`, native/moy_play/moy_play_stop.c), whose panel the board
-    prints as "STOP error:" and the dev channel's `end` releases. The hello
-    cart runs after it. Returns the error."""
-    import time
+    (`vmstop force`, native/moy_play/moy_play_stop.c), which the board prints
+    as "STOP error:"; the run ends there and the VM comes back by itself, with
+    nothing pressed, and opens the cart on the Player's panel with that
+    error. The hello cart runs after it. Returns the error."""
     path = _deep_init_push(board, board_dir)
     before = _deep_init_inits(board, path)
     if not stopped:
@@ -1363,35 +1414,18 @@ def wasm_init_trap_is_the_carts_own_error(board, board_dir, stopped=False):
     else:
         line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
         assert line is not None and "force" in line, line
-        n0 = len(board.lines)
-        ended = False
         try:
-            line = board.cmd("run %s" % DEEP_INIT_TITLE.lower(), wait_for="REMOTE run",
-                             timeout=30)
-            assert line is not None and DEEP_INIT_TITLE in line, line
-            said = None
-            end = time.time() + 60
-            while said is None and time.time() < end:
-                said = next((ln for ln in board.lines[n0:] if "STOP error:" in ln), None)
-                if said is None:
-                    board.drain(0.2)
+            n0 = len(board.lines)
+            board.ser.write(("run %s\r\n" % DEEP_INIT_TITLE.lower()).encode())
+            board.ser.flush()
+            said, at = _line_since(board, n0, "STOP error:", 60)
             assert said is not None, "the stop never said its error"
             err = said.split("STOP error:", 1)[1].strip()
-            # the panel waits with the VM down; the kernel's `state` names it,
-            # and the dev channel's `end` releases it and brings the VM back
-            st = board.state()
-            assert st.get("screen") == "panel" and st.get("vm") is False, st
-            assert st["run"]["vm_down"] is True, st
-            board.cmd("end", wait_for="REMOTE end", retry=False)
-            ended = _said_since(board, n0, "STOP 1/1 ended", 30)
-            assert ended, "the run never ended"
-            _desk_back(board)
+            assert _said_since(board, at, "STOP 1/1 ended", 30), "the VM never came back"
+            st = _stopped_panel(board)
+            assert st.get("cart") == DEEP_INIT_TITLE and st.get("cart_error") == err, st
+            board.leave_cart()
         finally:
-            if not ended and not _said_since(board, n0, "STOP 1/1 ended", 0):
-                board.ser.write(b"\x03")
-                board.ser.flush()
-                board.wait_line("STOP 1/1 ended", 30)
-                _desk_back(board)
             board.cmd("vmstop need", wait_for="REMOTE vmstop")
     _assert_stack_trap(err)
     assert _deep_init_inits(board, path) == (before + 1) % 256, err
@@ -1527,7 +1561,7 @@ def big_push_skips_when_current_and_sends_when_changed(board, board_dir):
     file_dest = dest + "/big.bin"
     try:
         link = pc.raw_link(board, ser)
-        assert board.pyexec(pc.HELPERS), "could not install the upload helpers"
+        assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
         board.pyval("ws._g['_mkdirs'](%r)" % [dest])
 
         t0 = time.time()
@@ -1626,7 +1660,7 @@ def doom_frames_match_the_host(board, board_dir, tics=DOOM_TICS, short=None,
 # A compiled cart's frame to the glass from its own memory (moy_fold.h's frame
 # fold, on the banded boards). The proof re-arms the fold, between two frames,
 # over the copy of the last frame the flush was handed, writes the composite
-# that frame makes into the back buffer in Python -- black, then every pixel
+# that frame makes into the back buffer in Python -- the bezel, then every pixel
 # through the frame's own palette or byte swap -- and has the panel module
 # synthesize every band from the fold and compare it with the same band
 # gathered from that buffer (`fold_test`): 0 differing bytes, on the chip.
@@ -1653,7 +1687,8 @@ def _ff_proof():
         comp.frame_fold(frame, fmt, cf.lut if fmt == 2 else None, scr, gw, gh,
                         0, 0, gw, gh, ox, oy, scale, None, None)
         comp.snap_fence()
-        z = bytes(2 * fbw)
+        bz = ws.sys_canvas.bezel_wire()
+        z = bytes((bz & 0xFF, bz >> 8)) * fbw
         for y in range(fbh):
             fb[2 * fbw * y:2 * fbw * (y + 1)] = z
         lut = cf.lut
@@ -1702,7 +1737,7 @@ def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(3.0)
+        cart_up(board, title, most=3.0)
         st = board.state()
         assert st.get("cart") == title and not st.get("cart_error"), st
         snaps0 = board.pyval("ws.comp.snap_stats()", strict=True)
@@ -1796,8 +1831,7 @@ def p4_compiled_frames_go_to_the_glass_from_the_cart(board, title, glass,
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(3.0)
-        st = board.state()
+        st = cart_up(board, title, most=3.0)
         assert st.get("cart") == title and not st.get("cart_error"), st
         assert board.pyexec(_P4_FRAME_PROOF, strict=True)
         rows = "ws.run.canvas.h - 24"
@@ -1879,7 +1913,8 @@ def _front_frame_proof(kind, shift):
             comp.frame_fold(kept, fmt, lut if fmt == 2 else None, scr, gw, gh,
                             0, 0, gw, gh, ox, oy, scale, None, None)
             comp.snap_fence()
-            z = bytes(2 * fbw)
+            bz = ws.sys_canvas.bezel_wire()
+            z = bytes((bz & 0xFF, bz >> 8)) * fbw
             for y in range(fbh):
                 fb[2 * fbw * y:2 * fbw * (y + 1)] = z
             row = bytearray(2 * gw * scale)
@@ -1995,15 +2030,18 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     assert line is not None and "no cart match" not in line, line
     crc = "__import__('binascii').crc32(ws.run.canvas._buf)"
     try:
-        board.drain(3.0)
+        end = time.time() + 3.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
         assert board.pyval("__import__('moy_play').front_live()", strict=True), \
             "the run did not take the front"
         assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
         s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
         c0 = board.pyval(crc, strict=True)
-        f0 = board.state()["frames"]
+        f0 = board.state(keys=("frames",))["frames"]
         board.drain(seconds)
-        f1 = board.state()["frames"]
+        f1 = board.state(keys=("frames",))["frames"]
         s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
         c1 = board.pyval(crc, strict=True)
         bad = board.pyval("ws._g['_front_frame_proof'](%r, 0)" % kind, timeout=180,
@@ -2249,6 +2287,16 @@ def test_a_trap_in_init_is_the_carts_own_error(board, wasm_carts):
 @needs("console", "wasm", "vm_stop")
 def test_a_trap_in_init_with_the_vm_down_is_the_carts_own_error(board, wasm_carts):
     wasm_init_trap_is_the_carts_own_error(board, glass.BOARD_DIR, stopped=True)
+
+
+@needs("console", "wasm")
+def test_a_cart_whose_imports_the_table_refuses_opens_the_update_notice(board, wasm_carts):
+    wasm_refused_imports_keep_the_vm(board, glass.BOARD_DIR)
+
+
+@needs("console", "wasm", "vm_stop")
+def test_a_cart_whose_imports_the_table_refuses_never_stops_the_vm(board, wasm_carts):
+    wasm_refused_imports_keep_the_vm(board, glass.BOARD_DIR, stopped=True)
 
 
 @needs("console", "wasm")

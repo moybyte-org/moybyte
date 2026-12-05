@@ -163,4 +163,4 @@ def test_a_games_directions_are_no_chord():
 
 def test_a_game_keeps_its_directions_under_select_and_types_nothing():
     assert set(mi.pad3_held(_down("select", "left"), game=True)) == {"select", "left"}
-    assert mi.pad3_typed(_down("select"), _down("select", "left"), quiet=True) == ""
+    assert mi.pad3_typed(_down("select"), _down("select", "left"), game=True) == ""

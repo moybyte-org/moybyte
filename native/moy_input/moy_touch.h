@@ -29,8 +29,9 @@
 // THE PRIMARY is the pointer's contact. The pointer binds to a contact as it
 // presses while the pointer is free, and stays bound until that contact
 // lifts; a contact that pressed while it was bound never drives it, so a
-// second finger is invisible to the shell and the first finger's lift is a
-// lift, never a jump. The primary alone runs through the held point above.
+// second finger never moves the pointer (the shell reads it as a contact:
+// runtime/shell/two_fingers.py) and the first finger's lift is a lift,
+// never a jump. The primary alone runs through the held point above.
 //
 // PALM REJECTION, where the board gives thresholds in the chip's size unit
 // (moy_touch_palm_t; 0 is none, and a chip that reports no size is never
@@ -43,11 +44,25 @@
 // lift, and a new contact within `near` px of one, or of where one lifted in
 // the last MOY_TOUCH_NEAR_MS, is rejected with it. A rejected primary is
 // cancelled: the pointer lets go and binds the stylus at once, if one is down.
+// A source that knows a contact is a stylus by its type (a browser's pen)
+// reports MOY_TOUCH_SIZE_STYLUS: SMALL from its press, never LARGE, never
+// rejected with a rejected contact near it.
+//
+// THE PAGE: a browser page's touch and pen pointers on its canvas are a set
+// of their own, its reports the pointers down at each of the page's pointer
+// events (moy_touch_page, for runtime/shell/web_input.py's PageContacts), so
+// a page rejects palms by the rules above. A pointer's size is its
+// PointerEvent width or height, the larger, in CSS px, and none at 1 or less
+// (the browser's default, a device that measures nothing); a pen is a
+// stylus. The page's bounds are MOY_TOUCH_PAGE_*: no SMALL by size, since a
+// passive stylus and a fingertip overlap in CSS px, and LARGE past a flat
+// thumb.
 
 #ifndef MOY_TOUCH_H
 #define MOY_TOUCH_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "moy_input.h"
@@ -86,6 +101,7 @@ typedef struct {
 
 #define MOY_TOUCH_CONTACTS 5
 #define MOY_TOUCH_SIZE_NONE 0xFFFFu   // the chip reports no size
+#define MOY_TOUCH_SIZE_STYLUS 0xFFFEu // the source says a stylus (PALM REJECTION)
 #define MOY_TOUCH_ID_NONE 0xFFu       // the chip reports no track id
 #define MOY_TOUCH_SMALL_RUN 3
 #define MOY_TOUCH_DRAWING_MS 1500
@@ -149,6 +165,23 @@ int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, b
 uint8_t moy_touch_contacts(const moy_touch_set_t *s, moy_input_contact_t *out);
 // A pass with no news: the set stands, its presses spent.
 void moy_touch_set_hold(moy_touch_set_t *s);
+
+// THE PAGE's set, in its caller's buffer of MOY_TOUCH_PAGE_BYTES (4-aligned),
+// and its report rows: MOY_TOUCH_PAGE_ROW int32 words a pointer down, its id
+// (0..254, the page's own while it is down), x, y on the glass, its size in
+// CSS px and 1 for a pen.
+#define MOY_TOUCH_PAGE_BYTES 256
+#define MOY_TOUCH_PAGE_ROW 5
+#define MOY_TOUCH_PAGE_LARGE 120    // CSS px: a palm, past a flat thumb
+#define MOY_TOUCH_PAGE_NEAR 32      // glass px
+// A page's set, empty: 0, or -1 for a short or unaligned buffer.
+int moy_touch_page_init(uint8_t *st, size_t n);
+// A report of the `count` pointers down now (`rows`), at `now` ms on the VM's
+// tick clock: the contacts a reader sees into `out` (MOY_INPUT_CONTACTS rows
+// of 4 int32 words: x, y, id, MOY_INPUT_C_* flags, the pointer's contact
+// PRIMARY, a press EDGE), and how many; -1 for a bad buffer or count.
+int moy_touch_page(uint8_t *st, size_t n, const uint8_t *rows, size_t rn, int count,
+                   uint8_t *out, size_t on, int32_t now);
 
 void moy_touch_held_init(moy_touch_held_t *hp, bool extrapolate, int32_t w, int32_t h, float damp,
                          int32_t hold_ms);

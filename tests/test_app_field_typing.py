@@ -261,6 +261,62 @@ def test_the_pads_d_pad_moves_the_caret_in_an_edit(tmp_path, runtime):
     assert _focus(ws) == "name"
 
 
+@pytest.mark.parametrize("runtime", ["lua", "python"])
+@pytest.mark.parametrize("source", ["osk", "host", "browser", "ble"])
+def test_only_the_on_screen_keyboards_key_shows_in_a_secret_field(tmp_path, monkeypatch, runtime, source):
+    """A secret field draws the character the on-screen keyboard typed last
+    plain for about a second of the loop's clock, as a phone's keyboard
+    shows it, then its `*`. A keyboard's key -- the simulator's and the
+    T-Deck's local source, a browser's, a BLE keyboard's -- and a paste
+    never show."""
+    from runtime.console_osk import K_CHAR
+    from test_desk_keys import Keyboard
+    if source == "ble":
+        from runtime import moy_input as mi
+        monkeypatch.setattr(host_app, "InputState", mi.InputTable)
+    src = (LUA_APP.replace("max = 11,", "max = 11, secret = true,") if runtime == "lua"
+           else PY_APP.replace("max=11,", "max=11, secret=True,"))
+    ws, drv = _open(tmp_path, "Field App", src, runtime)
+
+    def field_rows():
+        cv = ws.glass_canvas            # the field, the page's first row under the bar (and its clock)
+        return bytes(cv._buf[cv.w * 2 * 28:cv.w * 2 * 60])
+
+    def frames(n):
+        for _ in range(n):
+            drv.frame(DT)
+    if source == "osk":
+        ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    _edit(drv)
+    if source == "osk":
+        frames(3)
+        assert ws.osk.shown
+        for ch in "ab":
+            x, y, w, h = [k for k in ws.osk.keys if k[4] == K_CHAR and k[5] == ch][0][:4]
+            drv.click(x + w // 2, y + h // 2)
+            frames(2)
+    else:
+        kb = Keyboard(ws, source)
+        for ch in "ab":
+            kb.tap(ord(ch))
+        kb.frame()
+    assert _name(ws) == "ab"
+    typed = field_rows()
+    frames(40)
+    dots = field_rows()
+    if source == "osk":
+        assert dots != typed, "the glass's character showed, then is a `*` again"
+        return
+    assert dots == typed, "a keyboard's character never shows"
+    ws.clipboard.put_text("c")
+    drv.type_char(0x16)                         # Ctrl+V
+    frames(3)
+    assert _name(ws) == "abc"
+    pasted = field_rows()
+    frames(40)
+    assert field_rows() == pasted, "a paste showed none of its characters"
+
+
 def test_a_lua_carts_textmode_reaches_the_keyboard(tmp_path):
     ws, drv = _open(tmp_path, "Typing Cart", LUA_TEXTMODE, "lua", tree=False)
     assert ws.input.text_mode, "textmode(true) from a Lua cart is the console's text mode"

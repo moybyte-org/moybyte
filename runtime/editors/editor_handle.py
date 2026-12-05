@@ -1,4 +1,5 @@
 # Map (grep -n a name to jump there):
+#   TooLarge           a document past what the heap holds open (`limit`)
 #   EditorHandle       the cart-facing editor over one document
 #   EditorHandle.key   feed one byte
 #   EditorHandle.save  write the document
@@ -57,11 +58,50 @@ import ui_draw as _ui_draw
 import uitree_editor as _te
 from ticks import _ticks_ms, _ticks_diff
 from array import array as _array
+from face_errors import ERR as _ERR, NOMEM as _NOMEM_CODE
 
 
-MAX_CHARS = 8000       # per document -- bounds the SD write + device memory
+# A document takes at most one byte of text in HEAP_SHARE of the heap free
+# when it opens: its bytes, their lines, the buffer's and a save's copies sit
+# on the heap together. A board with less heap opens and types less (`limit`).
+HEAP_SHARE = 8
+HOST_HEAP = 64 << 20   # the host's stand-in: CPython has no heap to read
 AUTOSAVE_MS = 2500     # idle before a SOFT save (Writer's #108 debounce)
 INVALID = "INVALID"    # the badge a mode's gate raises (#154's SYNTAX twin)
+
+
+
+class TooLarge(Exception):
+    """A document past what this console's heap can hold open (`limit`):
+    `size` its bytes, None where the store ran out reading them."""
+
+    def __init__(self, name, size, most):
+        super().__init__(name)          # MicroPython has no Exception.__init__
+        self.name = name
+        self.size = size
+        self.most = most
+
+    def words(self):
+        """What the console says: (title, line)."""
+        from cart_index import size_text
+        if self.size is None:
+            return ("Too big to open", "Not enough memory for %s" % self.name)
+        return ("Too big to open", "%s is %s; this console opens up to %s"
+                % (self.name, size_text(self.size), size_text(self.most)))
+
+
+def limit():
+    """The most bytes a document may hold here, from the heap free now."""
+    try:
+        import gc
+        gc.collect()
+        free = gc.mem_free()
+    except (ImportError, AttributeError):
+        free = HOST_HEAP
+    return free // HEAP_SHARE
+
+
+_NOMEM = _ERR[_NOMEM_CODE]   # the err a store row answers when it ran out
 
 _BURST_BREAK = ".,!?;:"   # a typing burst closes here (#111 phase 3)
 
@@ -150,7 +190,7 @@ class EditorHandle:
     def __init__(self, files, kind, name, mode, canvas, theme,
                  clip=None, host=None, frame=None):
         self._files = files          # the (kind, name)-taking Files role
-        self._max = MAX_CHARS        # the document's size cap
+        self._max = most = limit()   # the document's size cap
         self._canvas = canvas
         self._theme = theme          # () -> the live token dict
         self._host = host            # the shell, for the keyboard-focus flip
@@ -158,8 +198,18 @@ class EditorHandle:
         self._name = str(name)
         self._mode = mode or _modes.mode_for_kind(kind, name)
         self._m = _modes.MODES[self._mode]
-        blob, err = files.load(kind, self._name)
-        body = "\n".join(files.decode_text(blob)) if err is None else ""
+        try:
+            blob, err = files.load(kind, self._name)
+        except MemoryError:
+            blob, err = None, _NOMEM
+        if err == _NOMEM:
+            raise TooLarge(self._name, None, most)
+        if blob is not None and len(blob) > most:
+            raise TooLarge(self._name, len(blob), most)
+        try:
+            body = "\n".join(files.decode_text(blob)) if err is None else ""
+        except MemoryError:
+            raise TooLarge(self._name, len(blob), most)
         # The mode's own reading layout, applied to the document as OPENED and
         # not as an edit: JSON arrives from a program as one long line, and a
         # kid cannot read or repair that on 320px. Nothing is dirty yet, so a

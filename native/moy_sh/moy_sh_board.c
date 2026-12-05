@@ -672,6 +672,42 @@ static int b_ble(moy_sh_t *s, int argc, char **argv) {
 }
 #endif
 
+// Which service commands this board serves (`help`): those C serves where
+// their driver is (C_ROLES), and of the others those the door lists in
+// answer to `serves`, a name a line (the Zero's, device/zero_shell.py); a
+// door that does not know the verb (the console's) serves every one.
+static void b_serves(void *ctx, int n, const char *const *names, unsigned char *out) {
+    (void)ctx;
+    char *ans = NULL;
+    size_t an = 0;
+    int32_t r = door("serves", 0, NULL, &ans, &an);
+    for (int i = 0; i < n; i++) {
+        const char *name = names[i];
+        if (strcmp(name, "mic") == 0) {
+            out[i] = moy_mic_present != NULL && moy_mic_present();
+        } else if (strcmp(name, "lora") == 0) {
+            out[i] = moy_lora_present != NULL && moy_lora_present();
+        } else if (strcmp(name, "ble") == 0) {
+#ifdef MOY_SH_BLE
+            out[i] = moy_gatt_present != NULL && moy_gatt_present();
+#else
+            out[i] = 0;
+#endif
+        } else if (r >= 0 && ans != NULL) {
+            size_t k = strlen(name);
+            int got = 0;
+            for (const char *p = ans; p < ans + an && !got;) {
+                const char *e = memchr(p, '\n', (size_t)(ans + an - p));
+                size_t m = e != NULL ? (size_t)(e - p) : (size_t)(ans + an - p);
+                got = m == k && memcmp(p, name, k) == 0;
+                p += m + 1;
+            }
+            out[i] = (unsigned char)got;
+        }
+    }
+    b_free(NULL, ans);
+}
+
 // A role command that names a file names it by the session's path, which
 // crosses as the store's (moy_sh_resolve): the console's VM has no session
 // folder. 0, or the errno that refused the path, said.
@@ -1504,6 +1540,7 @@ void moy_sh_board_host(moy_sh_host_t *h, void *ctx,
     h->procs = b_procs;
     h->roles = ROLES;
     h->role = b_role;
+    h->serves = b_serves;
     h->unask = b_unask;
     h->mem = b_mem;
     h->df = b_df;

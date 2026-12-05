@@ -124,6 +124,7 @@ static const wild_row_t WILD_ROWS[] = {
     { 132, "moy_game_write", 4, { A_BUF, A_VAL, A_BUF0, A_VAL }, { 1, -1, 3, -1 } },
     { 133, "moy_game_erase", 2, { A_BUF, A_VAL }, { 1, -1 } },
     { 134, "moy_game_list", 5, { A_BUF0, A_VAL, A_VAL, A_BUF0, A_VAL }, { 1, -1, -1, 4, -1 } },
+    { 136, "moy_files_restore", 4, { A_STR, A_STR, A_BUF, A_VAL }, { -1, -1, 3, -1 } },
 };
 
 #define WILD_NROWS (sizeof WILD_ROWS / sizeof WILD_ROWS[0])

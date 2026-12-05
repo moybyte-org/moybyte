@@ -83,7 +83,7 @@ here, with the window table, the modes and the window verbs.
 import gc
 
 from wm import FullscreenStackWM
-from widgets import _ticks_ms, _ticks_diff, _err_text
+from widgets import _err_text
 from wm_desk import _BackdropLayer
 from wm_parts import (_LayoutCtx, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
                       _PlayerWindowLayer, _PopoverUnderLayer, _PopoverOverLayer,
@@ -94,7 +94,6 @@ from wm_paint import WindowPaint
 from wm_route import WindowRoute
 from moy_spine import EDITOR
 from shell_layout import WIDGETS as _LAYOUT_WIDGETS
-from notifications import NOTES as _NOTES
 import layout_base as _layout_base
 import ui_draw as _ui_draw
 import wm_strip as _strip
@@ -223,6 +222,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                                       # is held, 2 once released; no content
                                       # has had it (_content_static)
         self._held_in = None          # the window a held press went down in
+        self._behind = None           # the unfocused window a mouse hovers in
+                                      # (`_hover_behind`)
         self._restored = False        # what the last cache restore covered: a
                                       # rect, None (all of it) or False (nothing)
         self._restored_f = -1         # ...and the frame it was this frame's in
@@ -249,6 +250,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._installed = None        # the window whose layouts are installed
         self._drawn = None            # ...when its content draws under them
         self._drag_armed = None       # (kind, ox, oy, wx, wy) press-in-strip origin
+        self._strip_press = None      # (kind, ms) the last press on a strip: a double click's first
         self._chip = None             # the taskbar chip a held press went down on
         self._resize = None           # in flight: (kind, press x, press y, start w,
                                       # start h, rubber w, rubber h, edges (RZ_*),
@@ -692,6 +694,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._rest = None
         self._grab = 0
         self._held_in = None
+        self._behind = None
         self._content_gesture = False
         self._gesture_hist = []
         self.mode = "console"
@@ -1528,6 +1531,33 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.toggle_max(win)
         return True
 
+    def window_key(self, verb):
+        """Super+Up (`verb` "up"), Super+Down ("down") and Super+W
+        ("close") on the desk, for the focused window (a docked game's:
+        its Editor's): Up full screen; Down back from full screen, else
+        minimised; Close what its strip's close does. A key does what a
+        button the window carries does, so a full-screen game, which
+        carries none, only comes back from full screen. False where no
+        window holds the focus."""
+        win = self._focus_win()
+        if self.mode != "desktop" or win is None or win.minimized:
+            return False
+        if win.docked is not None:
+            win = self.windows.get("menu")
+            if win is None:
+                return False
+        full = win.saved is not None
+        if verb == "up":
+            if not full:
+                self.toggle_max(win)
+        elif verb == "down" and full:
+            self.toggle_max(win)
+        elif any(n == ("min" if verb == "down" else "close")
+                 for n, _r, _side in self._frame_buttons(win)):
+            self._strip_do(win, "min" if verb == "down" else "close", True)
+        self.ws.mark_dirty()
+        return True
+
     def _remember_full(self, win):
         """An app window's full screen, per board (`win_full`, the owner's
         E-04): the next time it opens it opens so."""
@@ -2047,15 +2077,14 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         """Whether the desk's own pixels change this frame with nothing
         marking them: a live wallpaper, the boot logo, the unlock banner, a
         notice or a notification over it. A running game, a music preview or any other
-        content animates inside its window, over the desk's cache."""
-        ws = self.ws
-        if ws.splash_until is not None or ws.wallpaper.is_animating(dt):
-            return True
-        if ws.toast_until and _ticks_diff(ws.toast_until, _ticks_ms()) > 0:
-            return True
-        if _NOTES.banner is not None and _NOTES.up() is not None:
-            return True
-        return ws.notices.notice_active()
+        content animates inside its window, over the desk's cache.
+
+        The logo (1), the unlock banner (32), a notice (256) and a
+        notification (2048) are read off the stack's own signature
+        (`cache_sig`), the frame's one read of their deadlines: a banner
+        whose time runs out mid-frame is drawn and moves the desk in that
+        frame, or neither."""
+        return bool(self.cache_sig & 2337) or self.ws.wallpaper.is_animating(dt)
 
     def gesture_live(self):
         """True while a window is dragged, moved or resized, or, on the desk,

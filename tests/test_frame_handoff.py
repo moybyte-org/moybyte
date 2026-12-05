@@ -268,7 +268,7 @@ class ScratchFrame(FakeCartFrame):
 
 def _canvas(comp):
     from device.device_canvas import DeviceCanvas
-    cv = SimpleNamespace(_comp=comp, _snap_live=False)
+    cv = SimpleNamespace(_comp=comp, _snap_live=False, bezel_wire=lambda: 0)
     cv.frame_scratch = lambda cf, gw, gh, n=0: DeviceCanvas.frame_scratch(cv, cf, gw, gh, n)
     return DeviceCanvas, cv
 

@@ -123,6 +123,8 @@ class _Win:
         self._look_gen = -1           # the look buf's content was drawn under
         self._marked = False          # buf was drawn focused: it holds a focus mark
         self._landed = 0              # its layer's pictures landed when buf was drawn behind
+        self._owed = False            # unfocused, a hover or the wheel changed its page
+                                      # (`WindowRoute._into_behind`): buf is drawn again
         # While buf is stale: [x0, y0, x1, y1, known], the part of it the
         # content changed since buf last held its page (known 0: unknown).
         self._lag = [0, 0, 0, 0, 0]

@@ -1206,8 +1206,15 @@ int moy_ui_month(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title,
 // rect, moy_ui_api_field) to them, as a button's are; its text stands 8
 // pixels at the scale inside it. `edge`, a colour index or -1, is
 // the box's border in place of its own (a field in error: the danger ink).
+// `mark`, a byte of the text or -1, is a selection's other end: the text
+// between it and the caret on the selection's ground in its ink.
 int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, moy_ui_span_t text,
-                 moy_ui_span_t hint, int flags, int fs, int desk, int card, int first, int edge, int caret);
+                 moy_ui_span_t hint, int flags, int fs, int desk, int card, int first, int edge, int caret,
+                 int mark);
+// The byte of `text` whose boundary stands nearest x `px` in the field row
+// moy_ui_field draws with the same arguments: where a click places its caret.
+int moy_ui_field_at(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, moy_ui_span_t text,
+                    moy_ui_span_t hint, int flags, int fs, int desk, int card, int caret, int px);
 // The height a field row takes outside a group (at least the stacked row's):
 // the field's box, its letters' ink with 3 pixels at the scale above and
 // below inside its ring, and room round it for its focus ring. In a group

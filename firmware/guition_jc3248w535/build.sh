@@ -63,6 +63,12 @@ moybyte_patch_gc_run_hints
 # The gc meters (gc.pauses, gc.areas): every console board takes them, for
 # the PERF line's gc= field and the dev channel's `heapcaps` word.
 moybyte_patch_gc_meters
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
@@ -105,6 +111,10 @@ moybyte_patch_pwm_ledc_book
 # 2c) PSRAM temperature retune (#169) -- REQUIRED by the 120MHz MSPI profile in
 #     sdkconfig.board (adopted 2026-08-19).
 moybyte_patch_psram_retune
+
+# A card transfer asked on a PSRAM stack takes no internal DMA block: sdspi's
+# command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
+moybyte_patch_sdspi_stack_bounce
 
 # The mDNS responder's scratch and its task's stack are PSRAM while it runs
 # (the SSH server's `<name>.local`), not internal SRAM

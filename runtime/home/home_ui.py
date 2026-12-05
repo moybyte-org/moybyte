@@ -2,8 +2,9 @@
 (`band`): the tab's cards as the engine's carousel, which moves itself on
 the band's host (`home_carousel.Carousel._page_pass`): on the handheld its
 row, on the desk its shelf under the hero and the details; the grid
-arrangement's (`shelf`) and the icons arrangement's (`icons`) the engine's
-shelf and icons, on every class (`home_grid.Launcher._cells_pass`). The
+arrangement's (`shelf`), the icons arrangement's (`icons`) and the kids
+desk's (`tiles`, its icons grown to fill the home) the engine's shelf and
+icons, on every class (`home_grid.Launcher._cells_pass`). The
 host puts their rows (`band_put`), the card a selection made from outside
 lands them on and their words' ink (`band_set`), and draws their pictures.
 
@@ -50,6 +51,7 @@ _decl["sel"] = ui.row_of("cards")        # ...the one it rests on
 _decl["tone"] = ""       # ...and its caption's ink ("" the theme's)
 _decl["side"] = 64       # ...its cards' side (the desk shelf's, in glass pixels)
 _decl["caption"] = ""    # ...and the desk shelf's caption
+_decl["empty"] = ""      # what a tab with no card says (`Launcher.band_put`), "" none
 _decl["hero"] = ui.IMAGE     # the desk hero's picture: the selected card's
 _decl["hero_side"] = 128     # ...and its side, in glass pixels
 s = ui.state(**_decl)
@@ -106,6 +108,18 @@ def shelf():
 def icons():
     with ui.page(""):
         with ui.cards("cards", look="icons", cur="sel", tone="{tone}"):
+            ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
+
+
+KIDS_COLS = 3        # the kids desk's tiles: its three apps (console_home.KIDS_APPS)
+
+
+def tiles():
+    """The kids desk's home: the icons as big as it holds KIDS_COLS of them,
+    and what a tab with none says."""
+    with ui.page(""):
+        ui.empty("{empty}", icon="folder", shown="empty")
+        with ui.cards("cards", look="icons", cur="sel", tone="{tone}", cols=KIDS_COLS):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 

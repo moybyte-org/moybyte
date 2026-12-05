@@ -220,7 +220,7 @@ def test_site_a_stations_now_playing_text_shows_where_the_page_can_read_its_icy_
 
 
 # The project site's hero: the desk boots into the Editor on a cart's code.
-_HERO = "?dev=1&desktop=1&start=1&edit=moybyte.star_catcher.moy&tab=code&scheme=light"
+_HERO = "?dev=1&desktop=1&edit=moybyte.star_catcher.moy&tab=code&scheme=light"
 
 
 def test_site_a_station_plays_on_a_desk_that_booted_into_the_editor(tmp_path):

@@ -1,0 +1,311 @@
+# Moy Island Look Prototype — Shot 01 (All-Pixel Diorama + Zone Media)
+
+Live, animated browser build of the cold open's **Shot 01** (*sunrise over five well-spaced Moy Island zones, Castle Hill's grassy terrace with the compact Game Machine (its CRT dark on standby), the centred two-seat wooden bench, and Moy polishing its side with a white-and-lavender checkered cloth pinned against the cabinet as Zip zips through Maze Meadow, Brick Valley, and the bridge up to Moy with sneaker smoke*), built strictly from indexed pixel-art operations inside the 64-colour console palette `MOY64_RGB` (`device/device_canvas.py`).
+
+Open `docs/design/moy_island_look/index.html` (or the self-contained single-file `docs/design/moy_island_look/shotA_standalone.html`) directly in a browser via `file://` or a local HTTP server. Controls include Play/Pause (`Space`), `1×`/`2×`/`3×` integer scale, Desk vs T-Deck framing from the shared layers, **Show Layers** (3D exploded stack + optional baked light-map inspection), **Lighting ON/OFF**, and a **Hub Time** ramp-shift selector (`Morning`, `Day`, `Evening`, `Night`).
+
+| Desk framing (`340×200` at 3× integer → `1020×600` on P4) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Desk framing](screenshot_desk.png) | ![T-Deck framing](screenshot_tdeck.png) |
+
+---
+
+## Style Reference
+
+**This hand-built parallax scene is the style reference for the cold open and the island (owner, 2026-12-03):** its characters, props and pixel treatment, drawn by `build_assets.py` in `MOY64`. Generated concept images (the A1 stills, a local open model) were tried and set aside: they lose the characters' shapes and the scene's look. New shots are built in this pipeline, staged from `docs/design/moy_island_coldopen_animatic/`.
+
+## Native Resolution, Shared Framing & Depth Planes
+
+All nine scene layers are authored once on a shared **`384×240`** indexed world canvas, with every primary landmark composed inside the shared safe box (`x=38..348, y=26..214`):
+
+- **P4 Desk (`340×200` native → `1020×600` at 3× integer on `1024×600`):**
+  - `200 × 3 = 600` fills 100% of the P4's vertical glass with zero vertical letterboxing and exact integer pixels.
+  - `340 × 3 = 1020` fills 99.6% of the 1024 px width (leaving 2 px dark bezel per side) while keeping width a multiple of 4 for 32-bit DMA/PPA alignment and clean 4×4 `fillp` Bayer dither tiling.
+  - Aspect ratio is `1.70:1`, matching the P4's `1024:600` (`1.71:1`) widescreen composition.
+  - One indexed frame is `68,000 B` (`136,000 B` RGB565), fitting comfortably inside the ESP32-P4's 256 KB L2 cache before hardware `moy_ppa` 3× upscale to the `1024×600` scan-out buffer.
+- **T-Deck / CoreS3 Handheld (`320×240` native 1×):**
+  - Samples `[x=32..352, y=0..240]` from the **exact same `384×240` layers** with zero stretching, zero re-authoring, and zero letterboxing — revealing 40 extra vertical pixels of sky above and cliff/parapet below while keeping every landmark (watchtower arrow-slit, compact Game Machine with deck A button & centred bench, Moy, Zip's route across the bay, sun, Paint Peak, Maze Meadow, Chord Cove, Brick Valley, and Foley Theatre) inside frame.
+
+### Depth-Plane Parallax Grouping
+
+Gentle camera sway groups the 9 layers into **six real depth planes** so every object standing on shared ground moves with the exact same integer shift and every plane boundary falls on a natural occlusion edge (horizon, water line, treeline, or cliff rim):
+
+| Depth plane | Layers | Parallax `(px, py)` | Boundary edge |
+|---|---|---|---|
+| **Sky** | `01_sky`, `02_sun` | `(0.05, 0.03)` | Horizon line (`y=86`) |
+| **Distant Sea** | `03_distant_sea` | `(0.14, 0.06)` | Horizon above; bay & cliff below |
+| **Far Peak** | `04_far_island` | `(0.28, 0.12)` | Base tucks behind Maze Meadow treeline |
+| **Island & Zones** | `05_near_island` (+ Zip & smoke across Maze, Valley & bridge) | `(0.52, 0.22)` | Water line; bridge abutment tucks behind Castle Hill cliff |
+| **Castle Hill** | `06_castle_hill`, `07_game_machine`, `08_moy` (+ Zip & skid smoke on steps/terrace) | `(0.88, 0.34)` | Single shared plane: walls, grassy terrace, steps, machine, pipes, centred bench, Moy & arrived Zip never slide on each other |
+| **Very Front Edge** | `09_foreground` | `(1.12, 0.44)` | Detached close corner foliage & drifting air motes |
+
+---
+
+## Lighting & Time of Day
+
+- **Time-of-day policy (owner decision, 2026-12-03):**
+  - **Story scenes** use **authored lighting per story beat** (sunrise cold open, flicker as the machine bursts, colour draining in broken zones, night finale lit by the child's game and fireworks), never the clock.
+  - **The island hub** between zones follows the player's **real clock** in **four coarse steps** — **Morning**, **Day**, **Evening**, and **Night** (at night the Moys sleep and windows are lit) — with a **parent setting** to turn clock-driven time of day off.
+  - **The games** may follow the same clock.
+- The viewer's **Hub Time** selector defaults to these four hub steps (`Morning`, `Day`, `Evening`, `Night`), implemented as pure `MOY64` 64×5 palette-ramp swaps and 64-byte sky LUTs with zero extra bitmaps. In `Night` mode, Moy switches to the sleeping pose (closed eyes + floating pixel `z Z`), and warm self-lit windows glow on the castle watchtower arrow-slit, Brick Valley gatehouse, and Foley Theatre marquee, curtains, and stage door.
+
+---
+
+## Asset Pipeline (Reusable for the Rest of the Cold Open)
+
+Every visible pixel is strictly an index `0..63` in `MOY64_RGB` (slot `64` is the PNG `tRNS` transparent colour key so black outlines stay index `0`). The pipeline in `docs/design/moy_island_look/build_assets.py` produces standard, editable 8-bit palettized PNGs under `docs/design/moy_island_look/layers/`:
+
+1. **Author separate base layers (`01_sky.png` – `09_foreground.png`)** at `384×240` in `MOY64`:
+   - Layers can be drawn programmatically (as in `build_assets.py`), painted by hand in Aseprite/Pixel Lab using the `MOY64` palette, or reduced from single-prop sketches to native resolution and cleaned pixel-by-pixel for consistent outlines and light direction.
+   - Each island zone encodes its guardian's medium and colour in pixels: **Paint Peak** (`04_far_island.png`) with a tilted paint bucket pouring glossy dripping Doodle yellow, magenta, and cyan paint; **Maze Meadow** (`05_near_island.png`) as a finger-traceable interlocking code-block hedge maze with Grim's obsidian arch keystone; **Chord Cove** as a curved turquoise crescent bay with water-clipped 5-line musical-staff waves and bold 2 px notes; **Brick Valley** from midground-scale terracotta brickwork (bridge, arched gatehouse, stepped platformer terraces, and 5×5 golden coins); **Foley Theatre** in Boom's emerald green with giant crowning headphones, a glowing marquee, crimson-and-gold stage curtains, show posters, stage door, and expanding dithered sound rings.
+   - The Game Machine's five arch gems follow the canonical L→R crown order (`docs/design/moy_island_coldopen_script_2026-12.md` §1): **Zip** (red), **Chill** (blue), **Doodle** (yellow), **Boom** (green), and **Grim** (gleaming obsidian-black in a silver bezel).
+2. **Bake one 3-bit directional sun light map per solid layer (`*_light.png`):**
+   - Stores integer light levels `0..4` (`0` deep shadow, `1` shadow, `2` neutral base, `3` sunlit, `4` hot sunrise rim facing the sun).
+   - Generated automatically from surface orientation + silhouette sun-ray probes (`bake_sun_rim`) and editable per pixel as a tiny 6-colour indexed PNG.
+3. **Extract live game assets directly from carts:**
+   - `build_assets.py` reads `system_carts/moybyte.moys_jump.moy/sprites.moygfx`, `map.moymap`, and `scenes/level2.moyscene` + `level6.moyscene` verbatim into `layers/moys_jump_tiles.png` and `layers_bundle.js`. With `SHOT01_LIVE_CRT` on, the compact Game Machine's `48×36` CRT plays real 8×8 *Moy's Jump* tiles at 1:1 pixel scale; Shot 01 keeps it off, so the CRT is dark glass on standby until Shot 02's tap wakes it.
+4. **Canonical character sprite sheets (`layers/moy_sheet.png`, `layers/zip_sheet.png` + baked light maps):**
+   - **Moy (`moy_sheet.png`, 6 × `32×32` frames)** matching `docs/design/moy_island_characters/moy.svg`: stands on the sunny grass right of the Game Machine pressing a white-and-lavender checkered polishing cloth against the cabinet with its side, no arms (idle polish, quick blink, polish shimmy bob, joyful cheer, night sleeping pose, and friendly smile glancing right as Zip arrives).
+   - **Zip (`zip_sheet.png`, 6 × `32×32` frames)** matching `docs/design/moy_island_characters/zip.svg` and `pixel_sprites.png`: drawn from one character definition in exactly two sizes — a tiny `~8×8` 2-frame run cycle across Maze Meadow, Brick Valley, and the bridge, plus a full terrace-scale 2-frame run cycle, braking skid, and arrived bounce matching Moy (authored facing left and mirrored horizontally when running right), with Castle Hill hiding the switch and sneaker smoke puffs in `layers/props_sheet.png`.
+5. **Pack offline browser bundle (`layers_bundle.js`), standalone viewer (`shotA_standalone.html`), and verified screenshots:**
+   - Over HTTP, `index.html` decodes raw PNG index bytes directly from `layers/*.png` via `DecompressionStream('deflate')` (avoiding browser sRGB/gamma drift). Over `file://`, it decodes the same PNG bytes from `layers_bundle.js`; `shotA_standalone.html` inlines `layers_bundle.js` directly into `index.html`.
+   - WebGL2 renders the indexed framebuffer through a 64×1 `NEAREST` `MOY64_RGB` palette texture, guaranteeing zero colours outside `MOY64` reach the screen.
+   - `build_assets.py` also renders `screenshot_desk.png` (`1020×600`) and `screenshot_tdeck.png` (`320×240`) directly from the indexed layers using the exact same `MOY64` compositing rules.
+
+---
+
+## Effects Table: Console Implementation & Hardware Cost
+
+Every visual effect in `index.html` maps directly to integer indexed operations on the console's rendering architecture (`docs/moy_cart_api.md`, `device/device_canvas.py`, `docs/perf/levers.md`, and measured board baselines in `docs/perf/ledger.md`). Estimates below assume an indexed working canvas (`320×240` = `76,800 px` on ESP32-S3; `340×200` = `68,000 px` on ESP32-P4 upscaled 3× by `moy_ppa`).
+
+| Effect | How it is done | What the console needs | Est. cost: ESP32-S3 (`320×240`) | Est. cost: ESP32-P4 (`1024×600` via `340×200` 3×) |
+|---|---|---|---|---|
+| **9 layers across 6 depth planes** | Back-to-front indexed layer blits shifted by `round(sway * factor)` | **Existing:** `make_layer` / `draw_layer` (opaque sky/sea) + `image()` / `spr()` (transparent midground/foreground). Layers sharing a depth plane (e.g. Castle Hill + Machine + Moy) collapse cleanly into one cached band on S3. | `~3.5–5.5 ms` (opaque sky+sea GDMA copy + 3–4 sparse transparent blits; collapse static layers on S3 to stay under `_MAX_LENT_BAKES = 4`) | `~1.8–2.8 ms` (68 KB fits L2 cache; `moy_ppa` 3× upscale + DSI composite overlaps loop) |
+| **Material colour ramps + baked sun light maps** | Each pixel resolves `ramp[tod][base_idx][light_level]` (64×5 byte table, 320 B in SRAM) | **New C verb** (`blit_lit` in `native/moy_gfx/`): reads `(index, light)` pair and emits `PAL565[ramp[idx][lv]]` — OR **Existing** zero-cost path: pre-bake static lit layers once per Time-of-Day change with `pal()` and draw normally. | Pre-baked per ToD: `0 ms/frame` (`~2 ms` one-time rebake). Live per-pixel `blit_lit`: `~2.0–3.0 ms` across solid layers | Pre-baked per ToD: `0 ms/frame`. Live `blit_lit`: `~0.9–1.4 ms` |
+| **Hub Time of Day (Morning / Day / Evening / Night)** | Swap active 64-byte sky LUT and 320-byte ramp table; zero extra bitmaps | **Existing:** `pal(c0, c1, 1)` (screen palette) for sky/sprites + one-shot rebake of cached RGB565 scroll layers on transition | `~0.01 ms` (`pal()` LUT update; `~2–4 ms` single-frame rebake if transitioning smoothly) | `~0.01 ms` (same; `~1–2 ms` single-frame rebake) |
+| **4×4 Bayer dither god rays & soft light falloff** | Screen-anchored 4×4 threshold matrix (`bayer4[y&3][x&3]`) stepping pixels up one ramp index | **Existing** for flat dithered rays: `fillp(pattern)` + `tri()`/`rect()`. **New C verb** (`shade_tri` / `tint_rect` with 64-byte LUT + 4×4 mask) for additive ramp-step rays over sky without solid fill. | `~0.6–1.2 ms` (upper sky only, `~26,000 px`, integer LUT + mask) | `~0.3–0.6 ms` |
+| **Local point lights (CRT screen, 5 gems, deck A button, Night windows)** | Bounding-box integer distance + 4×4 Bayer mask → 64-byte tint LUT (`TINT_CYAN`, `TINT_RED`, etc.) | **New C verb** (`light_halo(x, y, r, lut64)` operating on a small indexed region before 565 flush) — OR **Existing** fallback: 2-frame pre-baked `spr()` dithered glow overlays for pulsing halos. | `~0.3–0.7 ms` (compact local rects around the `48×36` CRT, 5 arch gems & deck A button) | `~0.15–0.3 ms` |
+| **Colour cycling (water shimmer, sun corona, gems, A button glint, marquee bulbs)** | Rotate 3–4 palette entries in a 64-byte LUT every 4–8 frames | **Existing:** `pal(c0, c1)` before drawing indexed sprites/tilemaps (sea shimmer strip as indexed `Image`, gems & A button as indexed sprites) | `~0.05 ms` (`pal()` remap costs zero extra bytes per pixel; pal-state variant cache reuses the 4 phase bakes) | `~0.02 ms` |
+| **Live *Moy's Jump* on the Game Machine screen** | Run actual Level 2/6 tilemap (`48×36`, 6×4.5 tiles) with `map()` + `spr()` clipped to CRT rect | **Existing:** `clip(sx, sy, 48, 36)` + `map()` + `spr()` + `print()` | `~0.3–0.5 ms` (`1,728 px` — 1/44th of screen) | `~0.1–0.2 ms` |
+| **Character animation & ambient motion (Moy, Zip route & smoke, birds, clouds, grass, sound rings, particles)** | ~30 small `spr()` calls + 3 pixel-arc `circb()`/`pix()` sound rings | **Existing:** `spr()` (auto-coalesced into native C batch) + `pix()`/`rect()` | `~0.3–0.6 ms` | `~0.15–0.3 ms` |
+| **Total estimated frame render budget** | All effects active simultaneously (including live *Moy's Jump*) | Existing verbs cover ~80% today; adding 1 small C kernel (`blit_lit` / `tint_region`) unlocks live dynamic lights & ramp rays | **`~6.0–9.5 ms` render** (hits **30–45+ fps** alongside SPI DMA bounce flush) | **`~3.0–5.0 ms` render** (locks **60 fps** with headroom after `moy_ppa` 3× scale) |
+
+---
+
+## Files in This Folder
+
+- `index.html` — live WebGL2 indexed scene viewer with all toggles and exploded 3D layer inspector.
+- `shotA_standalone.html` — self-contained single-file viewer (`layers_bundle.js` inlined directly into `index.html`).
+- `build_assets.py` — reproducible generator that builds all indexed MOY64 PNGs, baked light maps, MOY64 material ramps, real *Moy's Jump* level extracts, `layers_bundle.js`, `shotA_standalone.html`, and both screenshots.
+- `layers_bundle.js` — offline fallback bundle (same PNGs + ramp tables + *Moy's Jump* Level 2 & 6 data) so `index.html` works identically over `file://`.
+- `layers/` — 21 real 8-bit indexed PNG assets:
+  - `01_sky.png`, `02_sun.png`, `03_distant_sea.png`
+  - `04_far_island.png` + `04_far_island_light.png`
+  - `05_near_island.png` + `05_near_island_light.png`
+  - `06_castle_hill.png` + `06_castle_hill_light.png`
+  - `07_game_machine.png` + `07_game_machine_light.png`
+  - `08_moy.png` + `08_moy_light.png`, `moy_sheet.png` + `moy_sheet_light.png`, `zip_sheet.png` + `zip_sheet_light.png`
+  - `09_foreground.png` + `09_foreground_light.png`
+  - `moys_jump_tiles.png`, `props_sheet.png`
+- `screenshot_desk.png` — `1020×600` (exact 3× integer of `340×200`), verified 0 pixels outside `MOY64`.
+- `screenshot_tdeck.png` — `320×240` (1× native), verified 0 pixels outside `MOY64`.
+- `review_pass1.md` — independent composition and story art review for Pass 1.
+
+---
+
+## Pass 1 (Composition, Story & Parallax Fixes)
+
+Summary of findings from `docs/design/moy_island_look/review_pass1.md` and owner notes addressed in Pass 1:
+
+- **Depth-plane parallax sway (owner):** Kept gentle camera sway and grouped layers into 6 real depth planes (`06_castle_hill`, `07_game_machine`, and `08_moy` share `(0.88, 0.34)`; `01_sky` and `02_sun` share `(0.05, 0.03)`), eliminating sliding between walls, hill, machine, stool, and Moy.
+- **Hub Time of Day policy (owner, 2026-12-03):** Recorded the story-vs-hub lighting decision above and switched the viewer selector to `Morning`, `Day`, `Evening`, `Night` (with sleeping Moy + `z Z` and lit castle/gatehouse/theatre windows at night).
+- **Finding 1 (Moy focal priority & pose):** Moved Moy forward onto bright sunlit grass (`y=171..201`), gave Moy the cold-open polishing cloth pose glancing right toward the Big Red Button, and separated the wooden step-stool cleanly from the lower cartridge slot.
+- **Finding 2 (Brick Valley bridge & zone identity):** Anchored the bridge onto a stone abutment meeting Castle Hill's carved steps, pierced the gatehouse tower with an open archway carrying a visible cobbled road to Foley Theatre and Maze Meadow, and replaced the stray water brick/coins with stepped terracotta-brick terraces and 5×5 coins on land.
+- **Finding 3 (Foley Theatre silhouette):** Replaced the barn with Boom's emerald-green Art-Deco theatre featuring giant crowning headphones + sound-bar crest, a glowing chasing-bulb marquee, crimson-and-gold stage curtains over a lit doorway, framed show posters, and a side stage door inside `x <= 349`, connected directly to the gatehouse road.
+- **Finding 4 (Paint Peak):** Replaced the geometric grey triangle with a soft coastal foothill, replaced the snowy cap and sandstone strata with glossy scalloped dripping paint sheets (led by Doodle yellow, magenta, and cyan), and perched a tilted paint bucket pouring yellow paint at the summit.
+- **Finding 5 (Chord Cove):** Widened the bay into a continuous sandy crescent cove, clipped and tapered both S-curving 5-line musical staves strictly inside the water mask, removed the noisy 1 px treble clef, and drew bold 2 px notes strictly over bright turquoise water.
+- **Finding 6 (Maze Meadow):** Rebuilt the maze as a finger-traceable winding path with bold vertical wall legs, L-turns, and interlocking code-block notches, and moved the arched entrance (with Grim's obsidian keystone) to the front rim opening onto trails to Brick Valley and Paint Peak.
+- **Finding 7 (3/4 Game Machine & grounded pipes):** Added a shadowed 3/4 left stone flank, angled control deck, and grounded all left brass pipes cleanly into the flank or terrace floor collars with zero floating caps or orphaned stubs.
+- **Finding 8 (Five guardian gems):** Mapped the five arch gems 1-to-1 onto Doodle (yellow), Chill (blue), Boom (green), Zip (red), and Grim (gleaming obsidian-black in a silver bezel).
+- **Finding 9 (Big Red Button):** Shifted the dome to true saturated red (`8`/`36`, zero pink), warmed Brick Valley masonry to terracotta (`4`/`36`/`56`), routed the right conduit below the collar, and grounded the 3/4 stone pedestal to the terrace grass.
+- **Finding 10 (Castle Hill walls & exit route):** Connected the watchtower, back curtain wall, and perspective front courtyard parapet into one continuous wall on `06_castle_hill.png`, replaced the rectangular shadow with organic contour-following shadows, and carved cobbled stone steps down the right slope to the bridge landing.
+- **Finding 11 (Southern coastline & cove mouth):** Closed the unfilled transparent triangle on `05_near_island.png` with one unified headland and crescent beach down to `y=239`, and replaced the straight horizontal cove cutoff with a curved Bayer-dithered bay mouth.
+- **Finding 12 (Scale ladder & cliff grass):** Halved Brick Valley bricks to `4×2` midground scale, tightened Foley Theatre to ~42 px tall, shrunk coins to `5×5 px`, and moved all cliff-rim grass tufts safely onto `06_castle_hill.png` back from the cliff lip.
+- **Finding 13 (Safe box & sunburst balance):** Composed every landmark inside `x=38..348, y=26..214` (unclipped watchtower arrow-slit, top pipe cap `y=27`, Paint Peak summit `x=308, y=38`, Foley Theatre `x <= 349`), trimmed machine width to open the sea channel, and shifted/softened the rising sun (`x=208`) into open water clear of the Red Button.
+
+---
+
+## Pass 2 (Shot 01)
+
+Reworked the style reference into the cold open's **Shot 01** per owner notes (2026-12-03), preserving the pixel art treatment, `MOY64` palette, shared Desk/T-Deck framing, six depth planes, time-of-day ramps, and grassy Castle Hill terrace:
+
+- **Scale & five separated zones:** Compacted the Game Machine (`53×94 px` front body with a live `48×36` *Moy's Jump* CRT) and trimmed the Castle Hill headland back to `x<=172` with the sun centred over the open sea channel (`x=168`). That opened ~200 px across the bay so **Brick Valley**, **Chord Cove**, **Maze Meadow**, **Paint Peak**, and **Foley Theatre** read as five distinct places (~40 px of open green meadow separating Brick Valley from Foley Theatre, a wide unobstructed crescent Chord Cove north of the bridge, and a wooded saddle below Paint Peak) while preserving §1's exact canonical X/Y island geography shared with Shots 07 and 16 of `docs/design/moy_island_coldopen_animatic/`.
+- **Round 4 story staging on the grassy terrace:** Removed the cut standalone Big Red Button pedestal and right conduit, highlighted the control deck's own chunky crimson **A button** beside a dark-ball joystick, centred the seat (now the two-seat bench) directly in front of the machine, ordered the five crown gems canonically left-to-right (**R-B-Y-G-K**: Zip, Chill, Doodle, Boom, Grim), and positioned Moy on the sunny grass right of the cabinet polishing its flank with the white-and-lavender checkered cloth.
+- **Zip's island-route entrance (`zip_sheet.png`):** Replaced the old foreground left-right-left dash with Zip running across the island — weaving through Maze Meadow, racing down the cove-rim trail into Brick Valley and through the gatehouse arch, crossing the terracotta bridge, disappearing behind the grassy knoll at the top of the terrace path (`06_castle_hill.png`, tall enough to hide a full-size Zip), and stepping out from behind it onto the path to brake-skid beside Moy with sneaker smoke puffs (`props_sheet.png`), split cleanly across the Island (`0.52`) and Castle Hill (`0.88`) depth planes for crisp 1× console readability and zero parallax slide.
+- **Single-design two-size Zip staging (owner, 2026-12-03):** Unified `zip_sheet.png` to one character definition (`build_assets.py`, 6 × `32×32` frames mirrored when facing right) with exactly two sizes — far `~8×8` on the island and near full size on the terrace, with the knoll concealing the size switch and no intermediate sizes; a fading line of white speed dashes trails the tiny runner so it reads over the busy island.
+- **Soft-fabric checkered cloth (owner, 2026-12-03):** Redrew Moy's white-and-lavender checkered cloth through one shared draped-fabric generator in `build_assets.py` with an irregular folded silhouette, curved crease lines, hanging corner, uneven hem, and fold-following checks — pinned between Moy's side and the cabinet while polishing and hanging with weight over Moy's right shoulder when resting.
+- **Atmospheric depth grade (owner, 2026-12-04: "mute all colours a bit", then "between the original strong colours and the mute"):** Remaps each depth plane, halfway between the original ramps and the full mute, to calmer `MOY64` entries across all four time-of-day steps in `build_assets.py` and `index.html` (`planeRamps`, `skyTod`, `seaTod`, `rayTod`) — far planes (sky, rays, distant sea, Paint Peak) most muted, lighter and cooler; mid planes (five zones, Castle Hill foliage/terrace grass, machine shell) stepped down moderately; focus (Moy, cloth, Zip, CRT screen, five crown gems, deck A button) kept at full saturation. The power-out grade of Shots 06–16 is a cool slate-lavender that keeps each zone's hue.
+
+---
+
+## Refinement (owner's notes, 2026-12-04)
+
+Shots 01–16 follow the owner's notes of 2026-12-04 (`docs/design/moy_island_coldopen_script_2026-12.md`, "Owner's notes on the built shots"), worked shot by shot in `refine_brief_2026-12-04.md`: no Moy has arms, the close-ups are whole-number upscales of the terrace sprites (`terrace_moy_expr.png`, `terrace_zip_expr.png`, `s13_cog_moy.png`), the cloth leaves the film in Shot 02, and Shots 08–12 are built to Shot 01's richness.
+
+---
+
+## Shot 02 (Medium Grassy Terrace — `5.5–9.0 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 02 Desk](screenshot_shot02_desk.png) | ![Shot 02 T-Deck](screenshot_shot02_tdeck.png) |
+
+Medium terrace close-up (`BG-TERRACE-MED`, reused in Shots 06, 13, 14, and 15) built in `shots_builder.py` and selectable via the Shot picker (`#shot02`) in `index.html` / `shotA_standalone.html`. Reuses Shot 01's `01_sky.png`, `02_sun.png`, `03_distant_sea.png`, `props_sheet.png`, `draw_checkered_cloth`, and the depth `MOY64` ramps (`far` bay & Paint Peak, `mid` terrace/steps/stone machine, `focus` full-saturation Moy, cloth, five R-B-Y-G-K crown gems, crimson A button, and waking CRT); Moy is `s02_moy_sheet.png`; Zip (`terrace_zip_expr.png`) fidgets on the lawn beside the steps, where it stopped in Shot 01, watching Moy. Plays the `3.5 s` beat: body-shimmy polish with the cloth pinned between Moy's side and the right flank, a bezel glint as Moy steps back and the unpinned cloth slides down the cabinet into a heap on the grass, walk left to the centred two-seat bench, hop up onto its seat (which sits below the deck's front lip), one body tap on A with Moy's right side (button dip and glow ring, a cyan pulse up the deck seam), and the CRT waking on Shot 03's loading UI with the bar empty.
+
+---
+
+## Shot 03 (Inside Machine CRT Looking Out: Slow Load — `9.0–11.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 03 Desk](screenshot_shot03_desk.png) | ![Shot 03 T-Deck](screenshot_shot03_tdeck.png) |
+
+Inside-screen POV (`BG-CRT-INSIDE`, reusable for Shots 04 and 05) selectable via the Shot picker (`#shot03`). Looks out through the dark rounded inner CRT housing (`s03_crt_bezel.png` with corner mounting bolts and power LED) past the mirrored mini-Moy boot icon and hollow cyan loading bar onto the muted sunrise sky (`01_sky.png`), distant sea (`03_distant_sea.png`), and exterior Castle Hill parapet (`s03_crt_backdrop.png`). The view from inside swaps the sides (the script's Decision 11): `renderInsideCRTFrame` draws the character layer in the terrace's order and flips it about the glass centre, which puts the unlabelled crimson A button (fading from Shot 02's tap glow) on the deck's stone lip at the lower left and the deck's joystick socketed in that lip at the lower right: a stick rising to a navy ball with a white highlight, a black outline and a 1 px light rim against the bezel. The bar is inset to x `92–292` (Shot 02's wake-screen margins) to leave the joystick room, and grows from its right end. Moy is the terrace sprite (`terrace_moy_expr.png`, expressions drawn on the terrace grid) nearest-neighbour ×4, right of centre, its feet on the plank of the two-seat bench (`drawInsideBench`, at sprite scale and mirrored with the characters), which sits between the deck lip and the grass. Plays the `2.75 s` beat: the bar opens empty as Shot 02 left it and lights its first chunk on the cut, eager bounce as it crawls to two chunks, `0.7 s` dead stall with double blink and lean-in squint, bar shudder and coughed stray pixel arcing left, tracked wide-eyed all the way down, and patient smile.
+
+---
+
+## Shot 04 (Inside Machine CRT Looking Out: Impatient Zip — `11.75–14.25 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 04 Desk](screenshot_shot04_desk.png) | ![Shot 04 T-Deck](screenshot_shot04_tdeck.png) |
+
+Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`) and `props_sheet.png` sneaker smoke, selectable via `#shot04`. Moy and Zip are their terrace sprites (`terrace_moy_expr.png`, `terrace_zip_expr.png`) nearest-neighbour ×4. Plays the `2.5 s` two-shot beat: serene Moy scoots right as Zip skids in from the left and hops onto the bench plank, billowing smoke off it (`2 px` camera recoil the way Zip travels), gives Moy a skeptical side-eye, hops whole-body faster and faster (`2 → 4 → 6 Hz`, sneakers visible) from flat squint to angry V-brows, gritted teeth, temple sweatdrop, and sweatband steam, hits a wild asymmetric eye twitch, and locks eyes down onto the button on the deck lip.
+
+---
+
+## Shot 05 (Inside Machine CRT Looking Out: Button Mash & Overload — `14.25–17.25 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 05 Desk](screenshot_shot05_desk.png) | ![Shot 05 T-Deck](screenshot_shot05_tdeck.png) |
+
+Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`, muted `01_sky.png` and `03_distant_sea.png`) and `props_sheet.png` billowing steam, selectable via `#shot05`. Moy and Zip are their terrace sprites (`terrace_moy_expr.png`, `terrace_zip_expr.png`) nearest-neighbour ×5, mirrored as in Shot 03: Zip left, Moy right, both on the ×5 bench plank, the unlabelled crimson **A button** on the deck's stone lip just left of Zip's lower body, the joystick socketed in that lip at the right with Moy standing clear of it; Stage 3's slams wobble the stick. Each press drops Zip's outlined lower-left body corner onto the cap's top-right edge; the cap dips with a pink-white flash for that frame while Zip squashes against it (one plain body row of the sprite drops out, so the top rides `5 px` down); the sneakers stay off the cap. Plays the `3.0 s` three-stage escalation: static deliberate test taps, `1 px` shake with four brisk slams and a `1.05 s` wet brass burp turning the loading bar lime with rising steam and alarmed Moy, then `2 → 3 px` shake with Zip's feral mashing face (a crazed bug-eye and a slit under a slammed-down brow, gritted and yelling bared teeth alternating) as the bumps repeat at `12 Hz` with speed ticks while the face stays sharp, red-hot flashing bezel rim, glitching static bar, and yellow/white button sparks beside Moy's terror without arms: huge darting eyes, steep brows, wavy mouth, a `1 px` shiver, a shrinking squash, and a sliding sweatdrop.
+
+---
+
+## Shot 06 (Hard Cut Outside: The Beat & Staggered Burst — `17.25–20.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 06 Desk](screenshot_shot06_desk.png) | ![Shot 06 T-Deck](screenshot_shot06_tdeck.png) |
+
+Reuses `BG-TERRACE-MED` (`s02_far_bay.png`, `s02_terrace_hill.png`, `s02_game_machine.png`, `01_sky.png`, `03_distant_sea.png`, and `props_sheet.png`) framed `14 px` higher so the crown and launching gem arcs clear both Desk and T-Deck viewports, selectable via `#shot06`. The fake-out beat (`0–1.25 s`) is the ×1 frame cropped around the bench, both Moys and the A button and doubled (`CUT_INS` in `index.html`: every cut-in renders the shot at ×1 and doubles one quarter of it, around the same world point in both framings), back to ×1 on the flash. Adds the shared slate-lavender `powerOut` `MOY64` ramp table (reused across Shots 06–16 while keeping focus characters exempt at full saturation); Moy and Zip are the terrace sprites (`terrace_moy_expr.png`, `terrace_zip_expr.png`, `zip_sheet.png`). Plays the `3.5 s` beat: tense freeze with Moy on the left half of the two-seat bench and Zip on its right half leaning toward A, red-hot pipes, `0.50 s` fake-out steam pffft and falling loose bolt, Zip's relief sag, the re-lean and Zip's body tap on A (`1.17 s`) with overpressure machine bulge, `2`-frame pure-`MOY64` white-gold flash, then staggered power-out burst — all five R-B-Y-G-K diamond gems popping L→R out of hollow sockets first, Moy hopping up off the bench seat and tumbling forward onto the grass in front of it (a squash landing with a dust puff) and sitting there dazed, and bright-red Zip knocked onto the grass, gulping, and streaking off right in sneaker smoke.
+
+---
+
+## Shot 07 (Wide Bay Panorama: Five Gem Trails — `20.75–21.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 07 Desk](screenshot_shot07_desk.png) | ![Shot 07 T-Deck](screenshot_shot07_tdeck.png) |
+
+Zero new art layers: reuses Shot 01's `BG-ISLAND-WIDE` (`01_sky.png`, `03_distant_sea.png`, `04_far_island.png`, `05_near_island.png`, `06_castle_hill.png`, `07_game_machine.png`, `09_foreground.png`, and `props_sheet.png`) verbatim under the shared `powerOut` `MOY64` ramp (sunrise rays and sun disk off, unlit CRT, five hollow dark crown sockets, full-saturation Moy from `terrace_moy_expr.png` sitting dazed on the grass in front of the bench), selectable via `#shot07`. Plays the `1.0 s` wide split beat: five bright colour-coded diamond gems with tapered pixel comet trails (Red → Brick Valley, Blue → Chord Cove, Yellow → Paint Peak, Green → Foley Theatre, Obsidian-in-silver-bezel → Maze Meadow) fanning from the empty Castle Hill crown straight toward each zone's §1 canonical landmark. The camera drifts `6 px` right over the shot after the fanning trails, each Shot 01 layer at its own parallax rate (sky `0.05` to foreground `1.0`), with Moy and the crown riding the machine's plane.
+
+---
+
+## Shot 08 (Brick Valley: Zip Overshoot, Spaghetti Brick Curl & Guilty Stare — `21.75–24.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 08 Desk](screenshot_shot08_desk.png) | ![Shot 08 T-Deck](screenshot_shot08_tdeck.png) |
+
+Brick Valley medium vignette (`BG-VALLEY`, selectable via `#shot08`) under the cool-overcast `powerOut` `MOY64` ramp while keeping bright-red Zip (`ZIP_PAL`) exempt at full saturation. Adds `s08_brick_valley.png` (Shot 01's terracotta gatehouse with its slate pyramid roof and open dark arch, stepped brick terraces, the far bridge, Castle Hill and Paint Peak, and a grass verge) with the terrace Zip (`zip_sheet.png`, `terrace_zip_expr.png`) and `props_sheet.png` sneaker smoke. Plays the full `3.0 s` Round 4 gag: Zip overshoots right along the brick road and off-frame (`0.00–0.25 s`), leaving an empty still intact brick road beat (`0.25–0.50 s`), skids back R→L along the road in smoke and slides down onto the grass shoulder (`0.50–0.75 s`), snaps eyes up-left as the red gem streaks down (`0.70–1.00 s`), flinches on impact (`2 px` shake) as the straight terracotta road peels up L→R into one continuous springy coiled ribbon with the red gem glowing inside the left coil, and holds a `1.67 s` wide-eyed guilty stare with sliding cyan sweatdrop and curling sneaker wisp. `s08_valley_far.png` holds the far and mid planes (channel, hills, stepped terraces) split from the ground plane `s08_brick_valley.png`, so the camera can creep `8 px` toward Zip while the curl settles, the far planes at `0.4` of the ground's travel and the sky at `0.1`; from `1.75 s`, as the creep ends, the rest of the stare is the ×1 frame cropped with Zip centred under the last two coils and doubled (`CUT_INS` in `index.html`).
+
+---
+
+## Shot 09 (Chord Cove: Chill Unbothered, Tide Pull-Out & Backwards Fish — `24.75–27.25 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 09 Desk](screenshot_shot09_desk.png) | ![Shot 09 T-Deck](screenshot_shot09_tdeck.png) |
+
+Chord Cove medium vignette (`BG-COVE`, selectable via `#shot09`) under the cool-overcast `powerOut` `MOY64` sky/rock ramp with full-saturation Chill (`MOY64` `12/1/21/27/0` matching `docs/design/moy_island_characters/chill.png`), `2×`-sized reef fish, and blue gem. Adds `s09_cove_bg.png` (far cove headlands and weathered sandstone cove rock) and `s09_chill_fish.png` (`4 × 44×44` Chill foot-tap/nod/scratch slots + `2 × 48×36` calm/surprised `2×` fish slots). Plays the `2.5 s` Round 4 beat: `0.5 s` intact high-tide pre-roll with forwards R→L waves, five-line musical staff notes, and calm nose-first fish; incoming blue gem splashing into the open water bottom-right (`0.50 s`, `2 px` shake; a white spout, droplets and two ripple rings) pulling the tide visibly out to bare warm golden sand, wet-sand rim, starfish, and fan seashell while notes jerk and reverse L→R and the `2×` fish drifts tail-first backwards with a wide-eyed surprised face past unfazed nodding Chill. During the tide's pull-out, a `6 px` rightward drift: the water, beach, rock and Chill the full amount, the far headlands `0.4`, the sky `0.1`.
+
+---
+
+## Shot 10 (Paint Peak: Plughole Swirl-Drain, Grey Fury & Lens Splat — `27.25–30.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 10 Desk](screenshot_shot10_desk.png) | ![Shot 10 T-Deck](screenshot_shot10_tdeck.png) |
+
+Paint Peak vignette (`BG-PEAK`, selectable via `#shot10`) under the power-out overcast sky from its first frame (`s10_peak_color.png` leaves its sky transparent for it), moving from full vivid colour through a live monochrome `MOY64` swirl-drain into a hard whole-number ×2 cut on the high-contrast monochrome reaction where only the yellow gem stays warm. Adds one Paint Peak drawing (`s10_peak_color.png`: scalloped drips, bucket, splashed saddle trees, and a painter's-palette puddle with a wobbly wet edge in a darker shade of its paints, no black rim) that drains live through the power-out mono table, and one terrace-scale Doodle (`s10_doodle.png`, brush mounted on its back, matching `docs/design/moy_island_characters/doodle.png`) that the reaction shows palette-swapped grey at ×2. Plays the `3.5 s` Round 4 beat: cheerful Messy Joy Doodle admiring colourful Paint Peak, yellow gem landing in the right paint puddle (`0.65 s`, `2 px` shake) as a spinning whirlpool plughole pulling rainbow paint ribbons off the mountain and Doodle into monochrome, the ×2 cut onto Drained Grey Doodle checking its grey belly, horror gasp popping the beret off, furious glare down-right at the lone yellow gem (saving camera eye contact for Moy in Shot 15), and an angry body spin whose back-mounted brush lets go of a blob of paint as the whip comes round (`2.28 s`); the blob, five frames in the air at 12 fps, grows on its way to the lens and lands as a spiky dark-grey splat with two running drips on the upper-right lens that sticks `0.4 s` and slides off.
+
+---
+
+## Shot 11 (Foley Theatre: Blackout Silence, Boom Bellow & Cloud Plop — `30.75–34.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 11 Desk](screenshot_shot11_desk.png) | ![Shot 11 T-Deck](screenshot_shot11_tdeck.png) |
+
+Foley Theatre medium vignette (`BG-THEATRE`, selectable via `#shot11`) under the power-out overcast sky from its first frame, snapping from a warm lit facade into cool blackout with full-saturation Boom (`MOY64` `11/3/19/9/5/0` matching `docs/design/moy_island_characters/boom.png`). Adds `s11_theatre_bg.png` (fluted emerald Art-Deco facade, rooftop headphone crest, brass trim, marquee lightbox, flanking poster cases, and red-carpeted plaza) and `s11_boom_cloud.png` (`4 × 60×52` Boom step-out, puffed-cheek inhale, and silent bellow slots + `3 × 76×44` cloud slots: startled, roof-pancaked and dozing). Plays the `3.25 s` Round 4 beat: chasing warm marquee bulbs and rooftop sound arcs snapping dark L→R on the green gem strike (`0.65 s`, `2 px` shake), plush crimson curtains parting (`1.12 s`), Boom puffing cheeks huge (`1.45 s`) and roaring in total blackout silence with flapping golden headphones, concentric pixel shockwaves, and `4 px` screen shake (`1.75–2.35 s`), while the cloud that has dozed over the right roof since the first frame jolts each time the outermost ring reaches it (`s11CloudHits`), is flung up off its rest by the last one and drops over three 12 fps frames flat onto the roof (`2.65 s`) as Boom blinks straight up at it. On the desk the opening settle also tilts down `10 px` from that sky and comes to rest `10 px` above the desk origin, keeping the whole cloud in frame through the strikes. `s11_theatre_far.png` holds the wooded hills split from the facade and plaza (`s11_theatre_bg.png`), and a `6 px` leftward settle lands before the bellow (hills `0.4`, sky `0.1`) under the impact and bellow shakes.
+
+---
+
+## Shot 12 (Maze Meadow: Sliding Zigzag, Grim Bad-Guy Hold & Bunny Ear — `34.00–38.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 12 Desk](screenshot_shot12_desk.png) | ![Shot 12 T-Deck](screenshot_shot12_tdeck.png) |
+
+Maze Meadow medium vignette (`BG-MEADOW`, selectable via `#shot12`) under cool overcast turf so the five pale-stone sliding tiles and gleaming silver-bezel obsidian gem pop brightest in frame, while the lighter cool-grey notched stone wall separates dark obsidian Grim cleanly. Adds `s12_meadow_bg.png` (overcast treeline, deep meadow lawn, light cool-grey notched wall, and obsidian-keystoned hedge arch) and `s12_grim_bot.png` (`4 × 52×52` Grim slots matching `docs/design/moy_island_characters/grim.png` with spiky hood tufts, silver hood rim, bright yellow eyes, and ragged slate hem + `2 × 32×32` patrolling/dizzy guard-bot slots). Plays the `4.0 s` Round 4 beat: `1.0 s` intact straight five-tile path and guard-bot patrol, obsidian gem strike bottom-left (`1.00 s`, `1 px` shake) gleaming with a white star glint as the five pale tiles slide into a broken zigzag and the guard-bot spins dizzy with orbiting stars, Grim stepping out in front of the lighter cool-grey wall for an extended `1.8 s` hold (`1.0 s` deadpan → narrowed yellow-eye glare, `0.8 s` lingering bad-guy smirk and nod) before turning (`3.45 s`) and walking right into the obsidian arch (`3.50–3.84 s`) with a pink plush bunny's head and ear poking up behind its back (`3.56 s`), sinking down the arch's interior steps as a dark silhouette while the ear, last to show, ducks in after it (`3.84–4.00 s`). `s12_meadow_far.png` holds the far peak and the receding hedge rows split from the wall, arch and lawn (`s12_meadow_bg.png`), the camera creeps `6 px` toward the wall and arch through the patrol pre-roll (`0.20–1.60 s`, hedges `0.4`, sky `0.1`), and Grim's stare and smirk (`1.65–3.45 s`) are the ×1 frame cropped around Grim and doubled (`CUT_INS`), back to ×1 on the turn.
+
+---
+
+## Shot 13 (Castle Hill Terrace: Moy Alone, Cog Blueprint & Crown Freeze — `38.00–41.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 13 Desk](screenshot_shot13_desk.png) | ![Shot 13 T-Deck](screenshot_shot13_tdeck.png) |
+
+Reuses `BG-TERRACE-MED` under the `powerOut` `MOY64` ramp (five hollow crown sockets, dead CRT, lingering smoke wisp), selectable via `#shot13`. Adds `s13_cog_moy.png`: the terrace-scale Cog on the same body grid as Moy and Zip (twin cyan goggles, thin rust band, the open-end silver wrench in its back notch, matching `docs/design/moy_island_characters/cog.png`), reused in Shot 14 at ×3 and in Shot 15. Moy is `terrace_moy_expr.png`, with its sitting faces on the terrace grid. Plays the `3.0 s` beat: a quiet `0.75 s` with drooping Moy alone on the grass in front of the bench (where Shots 06 and 07 left it) looking up-left at the empty crown, Cog striding in (`0.75–1.35 s`) rolling a paper blueprint ahead of its feet and nudging it open with a foot (`1.42 s`) so it unrolls past Moy's feet and off screen (rolled end, curled leading edge, white grid, a taller `34×30` sheet beside Cog, the still-curled start of the paper, which stands on the leftover roll lying across its foot, its top edge curling back, drawing the Game Machine in white line with five coloured R-B-Y-G-K gem diamonds in its crown arch, readable at 1×), followed by Cog looking up at the real empty crown and freezing. The camera pans `10 px` right with the unrolling blueprint (`renderTerraceMedBG`'s `drift`: terrace and machine `1.0`, far bay `0.4`, sea `0.2`, sky `0.1`).
+
+---
+
+## Shot 14 (Crown Close-Up: Five Hollow Sockets, Wrench Taps & Cog Shrug — `41.00–45.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 14 Desk](screenshot_shot14_desk.png) | ![Shot 14 T-Deck](screenshot_shot14_tdeck.png) |
+
+Crown close-up insert (`BG-CROWN-CU`, selectable via `#shot14`): `BG-TERRACE-MED` rendered natively under the power-out grade, cropped to the crown, and upscaled whole-number ×3, so the dark band under the stone dome, its moss, and the five hollow sockets (the fifth in its silver bezel) are Shot 02's. The crop keeps the dome near the top and all five sockets inside the frame with a margin in both framings; the close-up draws the top lip of the CRT bezel as a ledge under the band, and Cog's feet rest on it. Between band and ledge it draws the CRT's dim upper bezel as in the terrace shots (an outline under the band, a lit bevel, a dithered metal face with two screw heads and a faint reflection streak), the ledge is that bezel's lip, the dead glass with two faint reflection streaks shows below it, and seven dust motes drift across the crop. The wrench head strikes the first socket's lower-right rim, the third's centre and the last one's lower-left rim, which keeps Cog whole in frame at both ends. Cog is the terrace sprite from `s13_cog_moy.png`, also ×3, its wrench head an open-end spanner head; there is no layer of its own. Plays the `4.0 s` beat: Cog comes up from below the frame in two hops (the first shows its wrench and head and drops back, the second lands it on the lip under the first socket at `0.20 s`, where it dips once), then five hop-tilts, one every `0.45 s`, bring the open-end silver wrench on Cog's back to each socket L→R (taps at `0.40, 0.85, 1.30, 1.75, 2.20 s`, each hop rising `0.16 s`, holding the clink `0.10 s` and landing in `0.14 s`), each *tink* burning a bright hollow ghost of the missing gem (`R, B, Y, G, K`) with white tink ticks for `0.14 s` and fading in its trail colour for `0.16 s`; a beat under the last socket, then the wrench slides off Cog's back, tips, and drops out of frame (`2.55–3.15 s`), Cog watches where it went, and gives a *"can't without the gems"* body shrug — rise, drop, brows up, mouth flat (`3.30–3.62 s`), held to the cut.
+
+---
+
+## Shot 15 (Castle Hill Terrace: Crown Look, Eye Contact & Hero Resolve — `45.00–50.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 15 Desk](screenshot_shot15_desk.png) | ![Shot 15 T-Deck](screenshot_shot15_tdeck.png) |
+
+Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimmed hollow crown sockets stay clearly visible top-left while a subtle warm hopeful horizon break lights the grass and carved steps right, plus `s13_cog_moy.png` (Cog without its wrench: slots 8 slumped looking up at the crown, 12 turned to Moy, 13 a happy *"go on"*) and `terrace_moy_expr.png` (Moy), selectable via `#shot15`. Plays the `5.0 s` beat: Moy opens sitting on the grass where Shot 13 left it, gets up (`0.15–0.42 s`) and shuffles to the centre while it and Cog (under the first socket, left of the bench) hold a `1.6 s` look up at the empty crown, each with one sag of the body; Cog turns to Moy (`1.60 s`); the film's one direct eye contact (`1.80–2.30 s`); the zero-text picture-only bubble (`[Moy's 1× terrace face] → 5 coloured R-B-Y-G-K gems`, `2.30–3.50 s`) with a body shrug and a resolute nod; and Moy's brisk hop right and down the castle steps with a glance back at the lens (`3.50–4.70 s`). Cog stays: it watches Moy go, gives one little hop (`4.15–4.45 s`), and is left alone under the crown to the cut. From `1.45 s`, still looking up, through the turn to the lens and the eye contact to `2.30 s`, Moy is the ×1 frame cropped with its face just below centre and the steps on the right, and doubled (`CUT_INS`); the bubble pops back at ×1. As Moy leaves, the camera drifts `4 px` right toward the steps (the desk framing's slack at this reframe), far planes slower.
+
+---
+
+## Shot 16 (Dedicated Overhead Moy Island Hub Map — `50.00–52.75 s`, holds live)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 16 Desk](screenshot_shot16_desk.png) | ![Shot 16 T-Deck](screenshot_shot16_tdeck.png) |
+
+Dedicated centred overhead broken-island hub map (`BG-ISLAND-MAP`, selectable via `#shot16`) following the §1 canonical island geography shared with Shots 01 and 07 cleanly inside both Desk and T-Deck viewports. Adds `s16_island_map.png`, traced from Shot 01's view off Castle Hill (what is near there is low on the map, what is far is high): the Castle Hill headland whole in the bottom-left with its watchtower and the Game Machine (stone dome with five empty socket dots, dead screen, deck), the brick bridge over the channel to the Brick Valley gatehouse in the south-west lowlands, Chord Cove's bay just north of it with bared low-tide sand and Chill's rock, the Maze Meadow plateau across the middle, the drained grey Paint Peak cone with its bucket in the north-east, the unlit Foley Theatre with its roof cloud on the south-east coast, connecting trails and wooded dividers, the open sea running off north-west. `renderShot16` dims the whole map through the power-out ramp of the terrace shots, so only the gem beacons keep full colour. Plays the `0.40 s` circular iris opening from a disc half the frame wide into live broken-zone loops (Brick Valley's road curled into three boinging coils, mirrored backwards Chord Cove notes at low tide, sliding Maze Meadow tiles with turned arrows), blinks all five colour-coded diamond beacons in canonical crown order (`R-B-Y-G-K`), and settles onto Maze Meadow's bright golden-white inviting pulse crowned by the hopping `8×8` far-scale Moy marker.
+
+---
+
+## Next Steps
+
+1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
+2. **Board on-glass benchmark:** run Shot 01 as a test cart on T-Deck (`320×240`) and Waveshare P4 (`340×200` → `moy_ppa` 3×) to replace the estimated render costs in the table above with measured `perf_pass` numbers, and verify S3 layer-collapsing stays cleanly within `_MAX_LENT_BAKES = 4`.
+3. **Cart playback & audio wiring:** sequence all sixteen shots (`index.html` `#shot01`–`#shot16`) with the `libmoy` chip-music cues in `docs/design/moy_island_coldopen_script_2026-12.md` inside a runnable `.moy` cold-open cart.

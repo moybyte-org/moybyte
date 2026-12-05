@@ -72,8 +72,12 @@ def test_the_scenarios_cover_the_fold_as_a_whole():
                  "fold_rot_bands_match_the_composite",
                  "fold_fence_waits_for_the_feed",
                  "fold_reset_keeps_the_meter",
+                 # THE BEZEL: the theme's desktop around the game.
+                 "fold_bezel_is_the_consoles",
                  # KEPT GLASS: a touch pad beside the kernel's front stays.
                  "fold_kept_glass_stands_around_the_game",
+                 # THE GAME WINDOW: the rect a panel larger than the game ships.
+                 "fold_window_ships_the_game_once_the_glass_holds_it",
                  # THE SNAPSHOT (2026-09-08): the DMA copy of the live canvas,
                  # the feeder's wait for it, the VM's fence, the decline to a
                  # memcpy, the one-shot timeout, and the crop geometry.
@@ -188,15 +192,13 @@ def test_blit_game_fences_before_it_overwrites_the_scratch():
     the cart's next write -- in `sync_back`, which both boards' first upcall
     hooks run before every Player tick, and BEFORE it re-points the draw
     target. The lever is probed by the snapshot verb's absence, never by a
-    flag a base class could inherit."""
+    flag a base class could inherit. The snapshot fence runs on the host
+    (tests/test_fold_canvas.py); the feed fence needs a feeder reading the
+    scratch beside the VM, which only the harness's scenarios have, so its
+    place in blit_game is pinned here, as is the boards' routing."""
     dc = (DEVICE / "device_canvas.py").read_text(encoding="utf-8")
     body = dc[dc.index("def blit_game"):]
     assert body.index("comp.fold_fence()") < body.index("if snap(")
-    assert '"snap_scale_fold", None' in body
-    assert "_snap_live = True" in body
-    sync = dc[dc.index("def sync_back"):dc.index("def _t_layer_us")]
-    assert sync.index("_snap_live") < sync.index("snap_fence()") \
-        < sync.index("back_buffer()")
     from board_source import runtime_text
     for path in (GUITION / "modules" / "moy_runtime.py",
                  TDECK / "modules" / "moy_runtime.py"):

@@ -187,9 +187,12 @@ changing it (§5, §10).
 
 ## 3. The loader
 
-**Every board's root serves a loader**, a page of a few KB that lives in the
-image, gzipped and served `no-cache`. A test holds it to 4 KiB gzipped, and
-its cost shows in the image ledger (`docs/perf/image.md`) like any part's.
+**Every board's root serves a loader**, a page that lives in the image,
+gzipped and served `no-cache`. Its first paint plays the boot animation while
+the pack downloads (the console page's start, owner 2026-12-03: the renderer
+`firmware/web_runner/boot_anim.js` is most of its bytes). A test holds it to
+20 KiB gzipped, and its cost shows in the image ledger (`docs/perf/image.md`)
+like any part's.
 The console's own page is inside the pack.
 
 **What it asks the board.** `GET /sync` is already the unsealed mode
@@ -426,8 +429,8 @@ the console's.
 board's origin, so its WebSocket to its board is `ws://` from an http page,
 as today. An https page cannot open `ws://`, so the site's window never
 carries the socket; the link carries what the site
-needs. The loader also takes the pack off the board's serving: a C3 sends a
-few KB at a page load, not the pack. #256's in-frame serving still applies to
+needs. The loader also takes the pack off the board's serving: a C3 sends
+the loader at a page load (under 20 KB), not the pack. #256's in-frame serving still applies to
 the loader and `/sync`, so phase 1 measures a page load's frame stall on
 the C3 and writes it to #256.
 
@@ -521,7 +524,12 @@ step.
 **Manage by cable** (owner, 2026-11-24: "we should be able to set its
 wifi/password anytime using my console serial"). Each card in My consoles
 has "Manage by cable", and "Set up a board by cable" opens the same panel
-for a board already on a network (`site/os/setup.js`, `manage`). Over the
+for a board already on a network (`site/os/setup.js`, `manage`); so does
+the flasher after a write to a board that comes back on a network (an
+update keeps it). The panel is one form of what the board is now, each
+part "as before" until it is changed, and its one Save applies what
+changed; Done folds it into a list of what happened (the flash first,
+on the flasher) under a Change settings that opens it again. Over the
 port it offers:
 
 - **Wi-Fi**: Improv's join, which a board on a network takes too; the card

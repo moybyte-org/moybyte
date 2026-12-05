@@ -426,9 +426,11 @@ SIGS = (
     ("moy_ui_api_paste", [c.c_void_p, c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_steps", [c.c_int32, c.c_int32], None),
+    ("moy_ui_run_pad", [c.c_int32], None),
     ("moy_ui_run_typing", [], c.c_int),
     ("moy_ui_run_typed", [c.c_void_p], c.c_int),
     ("moy_ui_run_reveal", [c.c_int], None),
+    ("moy_ui_run_glass_key", [c.c_int], None),
     ("moy_ui_run_show_focus", [], None),
     ("moy_ui_api_rule", [c.c_void_p, c.POINTER(moy_ui_sink_t)], None),
     ("moy_ui_api_text", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int], None),
@@ -465,6 +467,7 @@ SIGS = (
     ("moy_ui_api_typing", [c.c_void_p], c.c_int),
     ("moy_ui_api_typed", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_reveal", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_glass_key", [c.c_void_p, c.c_int], None),
     ("moy_ui_api_show_focus", [c.c_void_p], None),
     ("moy_ui_api_edge", [c.c_void_p], c.c_int),
     ("moy_ui_api_enter", [c.c_void_p, c.c_int], None),
@@ -862,6 +865,9 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_steps(rep, keyrep):
         lib.moy_ui_run_steps(int(rep), int(keyrep))
     m.api_run_steps = api_run_steps
+    def api_run_pad(pressed):
+        lib.moy_ui_run_pad(int(pressed))
+    m.api_run_pad = api_run_pad
     def api_run_typing():
         return bool(lib.moy_ui_run_typing())
     m.api_run_typing = api_run_typing
@@ -874,6 +880,9 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_reveal(on):
         lib.moy_ui_run_reveal(1 if on else 0)
     m.api_run_reveal = api_run_reveal
+    def api_run_glass_key(key):
+        lib.moy_ui_run_glass_key(int(key))
+    m.api_run_glass_key = api_run_glass_key
     def api_run_show_focus():
         lib.moy_ui_run_show_focus()
     m.api_run_show_focus = api_run_show_focus
@@ -1031,6 +1040,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_reveal(p_, 1 if on else 0)
     m.api_reveal = api_reveal
+    def api_glass_key(ctx, key):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_glass_key(p_, int(key))
+    m.api_glass_key = api_glass_key
     def api_show_focus(ctx):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_show_focus(p_)

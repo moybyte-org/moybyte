@@ -132,6 +132,9 @@ OWN_INDEX = "carts-%s.json"      # tools/web_pack.py's INDEX_NAME, beside the ma
 # which the dev site's deploy publishes (tools/site_local.sh, web_pack.dev_index)
 # and a dev build and the dev site's player read as their own.
 DEV_INDEX = "https://os.moybyte.com/dev/official/" + OWN_INDEX
+# The site whose install page puts an image on by cable: a board with no OTA
+# slot (the C3 Zero) is sent there for every next one (OtaUpdater.site).
+SITE = "https://os.moybyte.com/"
 OTA_CFG_NAME = "ota.json"        # <update_dir>/ota.json -> {"channels": {"stable": url, ...}}
 
 # Where each channel lives when the card says nothing. The two branches publish
@@ -191,6 +194,13 @@ INSTALL_CHUNK = 32768            # a copied image's bytes per painted frame
 IMAGE_MAGIC = 0xE9               # an ESP32 app image's first byte
 
 # moy_net's sinks and phases (native/moy_net/moy_ota.h).
+# A manifest's image that installs by cable (check_online's `cable`): the
+# board has no OTA slot and its store is kept, or the image needs another
+# partition table (its `layout`, tools/ota_layout.py) and the store starts
+# fresh (owner, 2026-12-04). moy_ota.h's MOY_OTA_CABLE and MOY_OTA_FRESH.
+CABLE_KEEP = "keep"
+CABLE_FRESH = "fresh"
+_CABLE = {2: CABLE_KEEP, 3: CABLE_FRESH}
 SINK_SLOT = 1
 SINK_C6 = 2
 _VERIFIED = 2
@@ -217,6 +227,7 @@ class OtaUpdater(SlotHealth):
         self.path = None          # the image being installed, or a *_STAGED marker
         self.error = None         # the last failure (what the screen shows)
         self.absent = False       # the channel has nothing for this board yet
+        self.cable = None         # CABLE_KEEP / CABLE_FRESH: the last manifest installs by cable
         self.from_card = False    # where the last manifest url came from
         self._manifest_text = None
         self.joining = False      # the link is being dialled; check_online asks again
@@ -242,8 +253,18 @@ class OtaUpdater(SlotHealth):
         except Exception:
             return False
 
+    def site(self):
+        """Where a board with no OTA slot gets every next image, by cable:
+        the site (`SITE`), whose install page has the board's update image;
+        None where an update goes on over the air. A fact of the board, where
+        `cable` is the verdict on the last manifest checked."""
+        return None if self.available() else SITE
+
     def version(self):
         return FIRMWARE_VERSION
+
+    def board(self):
+        return BOARD
 
     def channel(self):
         return FIRMWARE_CHANNEL
@@ -517,10 +538,14 @@ class OtaUpdater(SlotHealth):
         with `absent` when the channel has nothing for this board yet, or
         with `joining` (`pending`) while the link is dialled -- the screen
         asks again next frame, so the wait holds no frame. The manifest's
-        fetch blocks, once, behind CHECKING..."""
+        fetch blocks, once, behind CHECKING... A manifest whose image installs
+        by cable comes back with `cable` set (CABLE_KEEP, CABLE_FRESH):
+        whether it is an offer is still offers()' call, and an offer is then
+        a notice that says so, never a download."""
         if not self.joining:
             self.error = None
             self.absent = False
+            self.cable = None
             self._manifest_text = None
             url, from_card = self._manifest_source(channel)
             self.from_card = from_card
@@ -544,10 +569,11 @@ class OtaUpdater(SlotHealth):
             _log("no manifest published on this channel for", BOARD)
             self.absent = True
             return None
-        if rc != 0:
+        if rc != 0 and rc not in _CABLE:
             self.error = text or "no manifest"
             _log("manifest refused:", self.error)
             return None
+        self.cable = _CABLE.get(rc)
         import json
 
         try:
@@ -556,8 +582,9 @@ class OtaUpdater(SlotHealth):
             self.error = _short(exc)
             return None
         self._manifest_text = text
-        _log("manifest: version=%r channel=%r size=%r" % (
-            m.get("version"), m.get("channel"), m.get("size")))
+        _log("manifest: version=%r channel=%r size=%r%s" % (
+            m.get("version"), m.get("channel"), m.get("size"),
+            " (installs by cable, store %s)" % self.cable if self.cable else ""))
         return m
 
     def begin_download(self, manifest, sink=SINK_SLOT):
@@ -750,29 +777,3 @@ def verify_sig(payload, sig, keys=None):
     from rsa_check import verify_digest
 
     return verify_digest(hashlib.sha256(payload).digest(), sig, keys)
-    try:
-        s = int(sig, 16)
-    except (TypeError, ValueError):
-        return False
-
-    import hashlib
-
-    digest = hashlib.sha256(payload).digest()
-    for mod_hex, exp in keys:
-        try:
-            n = int(mod_hex, 16)
-        except (TypeError, ValueError):
-            continue
-        # From the hex, not n.bit_length(): MicroPython has no bit_length.
-        k = (len(mod_hex) + 1) // 2
-        if not 0 < s < n:
-            continue
-        tail = _SHA256_DER + digest
-        want = b"\x00\x01" + b"\xff" * (k - len(tail) - 3) + b"\x00" + tail
-        try:
-            got = pow(s, exp, n).to_bytes(k, "big")
-        except (OverflowError, ValueError):
-            continue
-        if got == want:
-            return True
-    return False

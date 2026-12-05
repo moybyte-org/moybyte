@@ -103,6 +103,8 @@ F_PAGES_SHIFT = 8
 F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across it
 OWE = 1 << 16
 A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_SHIFT_ENTER, A_ARROWS_V, A_ARROWS_H, A_APP_BACK = 1, 2, 4, 16, 64, 128, 256
+A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X
+PAD_X, PAD_Y = 1, 2                    # uit_role_keys' pad bits
 INPUTS = ("keys", "tdeck", "pad", "touch")
 # the size classes a handler and a derive read (`uitree._ref`'s @desk...), by their bits: 4 the
 # desk, 2 wide (as C's: the content 4:3 or wider), 1 touch
@@ -392,7 +394,8 @@ class CEngine(Engine):
                 A_ROLE_BACK if "role:back" in a.keys else 0) | (A_SHIFT_ENTER if S.SHIFT_ENTER in a.keys else 0) | (
                 A_ARROWS_V if {"role:up", "role:down"} & set(a.keys) else 0) | (
                 A_ARROWS_H if {"role:left", "role:right"} & set(a.keys) else 0) | (
-                A_APP_BACK if self.decl.app is not None and self.decl.app.back == a.name else 0)
+                A_APP_BACK if self.decl.app is not None and self.decl.app.back == a.name else 0) | (
+                A_ROLE_MORE if "role:more" in a.keys else 0) | (A_ROLE_MENU if "role:menu" in a.keys else 0)
             off = {"hide": 1, "grey": 2}.get(getattr(a, "off", None), 0)
             self._aidx[a.name] = self._ck(x.action(
                 a.name, a.label or "", a.hint if isinstance(a.hint, str) else "", a.when_src, off, flags,
@@ -1340,9 +1343,21 @@ class CEngine(Engine):
         if self._shut:
             self._resume()
         self._bind()
+        pad = (PAD_X if i.pressed("x") else 0) | (PAD_Y if i.pressed("y") else 0)
+        if pad and self._x.role_keys(pad, 0):
+            self._drain()           # the role's action, queued ahead of a canvas's keys
+            self._damage.all()
+            return True
         if self._canvas_keys and _stirs(i) and self._canvas_took(i):
             return True
         ch = getattr(i, "typed", 0)
+        if 0 < ch <= 26 and getattr(i, "mods", 0) & _CTRL and not self.dialog_shown():
+            was, S._NOW.app = S._NOW.app, self
+            try:
+                if self._chord(ch):
+                    return True         # a Ctrl+letter an action's keys= names
+            finally:
+                S._NOW.app = was
         a = self._x.letter(ch) if ch else -1
         if a >= 0:
             act = self._acts[a]
@@ -1357,6 +1372,31 @@ class CEngine(Engine):
                 self.q.append((a, self.args_for(a), "role confirm"))
         if damage and (took or self.q) or self.q:
             self._damage.all()
+        return True
+
+    def _chord(self, ch):
+        """A typed byte an action's chord names (`uitree_editor.Engine._keys`):
+        the action, ahead of a document; a bare letter is the document's.
+        A chord's byte is a Ctrl+letter's, 1 to 26 (`_chord_byte`), so any
+        other byte reads no action's keys."""
+        if not ch or ch > 26:
+            return False
+        hit = key = None
+        for a in self._acts:
+            for k in a.keys:
+                if S._chord_byte(k) == ch and a.live():
+                    if hit is not None:     # the checker proves this cannot happen; the engine says so if it does
+                        raise S.UIError("U08", "%s and %s answer one key while both are shown" % (hit.name, a.name),
+                                        fix="never show two units that answer one key together")
+                    hit, key = a, k
+                    break
+        if hit is None:
+            return False
+        if hit.can():
+            self.q.append((hit, self.args_for(hit), "key %r (unit %s)" % (key, hit.unit)))
+        else:
+            S._trace("off", hit.name, "key %r: %s" % (key, hit.when_src))
+        self._damage.all()
         return True
 
     def fits(self):
@@ -1791,31 +1831,6 @@ class CEditorEngine(CEngine, _ed.Engine):
             S._NOW.app = was
         return CEngine.keys(self, i, damage)
 
-    def _chord(self, ch):
-        """A typed byte an action's chord names (`uitree_editor.Engine._keys`):
-        the action, ahead of the document; a bare letter is the document's.
-        A chord's byte is a Ctrl+letter's, 1 to 26 (`_chord_byte`), so any
-        other byte reads no action's keys."""
-        if not ch or ch > 26:
-            return False
-        hit = key = None
-        for a in self._acts:
-            for k in a.keys:
-                if S._chord_byte(k) == ch and a.live():
-                    if hit is not None:     # the checker proves this cannot happen; the engine says so if it does
-                        raise S.UIError("U08", "%s and %s answer one key while both are shown" % (hit.name, a.name),
-                                        fix="never show two units that answer one key together")
-                    hit, key = a, k
-                    break
-        if hit is None:
-            return False
-        if hit.can():
-            self.q.append((hit, self.args_for(hit), "key %r (unit %s)" % (key, hit.unit)))
-        else:
-            S._trace("off", hit.name, "key %r: %s" % (key, hit.when_src))
-        self._damage.all()
-        return True
-
     def _doc_keys(self, i, ch):
         """The arrows and the typed bytes into the shown text editor's
         document (`uitree_editor.Engine._keys`), where it takes them."""
@@ -1843,9 +1858,21 @@ class CEditorEngine(CEngine, _ed.Engine):
             self._into_doc(ek, ch, bool(getattr(i, "mods", 0) & _SHIFT))
             moved = True
         ev = getattr(i, "key_event", 0) or 0
-        if not self.host_arrows and ev != self._ui.jump_ev:
-            mods = ev >> _MODS_AT
-            if doc.jump(ev & 0xFFFF, bool(mods & _CTRL), True if mods & _SHIFT else None):
+        if ev and ev != self._ui.jump_ev:
+            # a press: Ctrl+Left/Right a word along and Ctrl+Backspace/Delete
+            # a word deleted, whoever moves the caret; Home, End, PgUp and
+            # PgDn, where the arrows are the document's (else the host's nav)
+            mods, code = ev >> _MODS_AT, ev & 0xFFFF
+            shift = True if mods & _SHIFT else None
+            word = mods & (_CTRL | _ALT) == _CTRL
+            if word and code in (_ed._LEFT, _ed._RIGHT):
+                doc.move_word(-1 if code == _ed._LEFT else 1, shift)
+                took = True
+            elif word and code in (0x08, 0x7F):
+                took = doc.delete_word(-1 if code == 0x08 else 1)
+            else:
+                took = not self.host_arrows and doc.jump(code, bool(mods & _CTRL), shift)
+            if took:
                 self._ui.jump_ev = ev   # the press is the document's: the page's keys see none
                 moved = True
         if moved:

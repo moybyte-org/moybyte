@@ -49,6 +49,9 @@ typedef struct {
     void (*run_free)(void *run);
     // The heap's largest free block.
     size_t (*largest)(void);
+    // The bytes of whole pages its free blocks could give as runs, each
+    // block's alignment, tail and size-class rounding left out.
+    size_t (*room)(void);
     // The physical page numbers of the pages a run's `bytes` touch, the
     // lines of those bytes under its heap address dropped (no further: the
     // rest of a last page is the heap's).
@@ -82,15 +85,30 @@ void moy_pages_reset(void);
 
 // True where a block of `n` bytes is made of pages on a board with a window.
 bool moy_pages_wants(size_t n);
+// The size from which a block is pages: MOY_PAGES_MIN, or 0 on a board with
+// no window (every block one piece of the heap).
+size_t moy_pages_from(void);
 // A block of `n` bytes made of pages, its contents undefined; NULL where it
 // is not wanted (moy_pages_wants) or there is no room.
 void *moy_pages_alloc(size_t n);
+// Grows the block that starts at `p` to `n` bytes where it stands: more
+// heap runs mapped after its pages, the bytes it held kept (the new ones
+// undefined). True where the block now holds `n` bytes (a smaller `n`
+// included); false, and the block as it was, for any other pointer, a block
+// whose bytes end inside a page (its last page is shared with the heap),
+// window pages after it that are taken, or a heap without the pages.
+bool moy_pages_grow(void *p, size_t n);
 // Frees `p` and returns true if it is a block of pages; false (and nothing
 // done) for any other pointer.
 bool moy_pages_free(void *p);
 // The window's addresses, [lo, hi), both 0 where there is none: read by
 // code that runs with the caches off (the PSRAM pointer check's wrap).
 extern uintptr_t moy_pages_lo, moy_pages_hi;
+// The bytes a block of pages could be made of now: the whole pages the
+// heap's free blocks hold (moy_pages_ops_t's `room`), at most the window's
+// longest free run; 0 where there is no window. A walk of the heap: for a
+// decision about a load, not a frame.
+size_t moy_pages_room(void);
 // True for an address inside the window.
 bool moy_pages_owns(const void *p);
 void moy_pages_stats(moy_pages_stats_t *out);

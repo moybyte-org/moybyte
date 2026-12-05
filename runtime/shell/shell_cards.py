@@ -74,6 +74,11 @@ def _in_box(px, py, b):
     return b is not None and b[0] <= px < b[0] + b[2] and b[1] <= py < b[1] + b[3]
 
 
+def _crash_qr():
+    import crash_qr
+    return crash_qr
+
+
 def _desk_class():
     return _lb.metric_class() == _lb.DESK
 
@@ -116,7 +121,10 @@ class PauseMenu:
     sentence (`say.crash_line`), then See why (the Code tab on the line,
     `Workstation._crash_to_code`; none for a compiled or native cart or
     one with nothing to edit), Restart, Home and Details (the error exact
-    in the code face). A notice (a
+    in the code face, over Tell its maker and Details again: the crash
+    report as QR codes a phone reads, `crash_qr.py`, the card showing a code
+    alone, the next one at Enter or a tap and Details again after the last;
+    B goes back). A notice (a
     compiled cart this console cannot run) is the same card with its words
     in the body face and Open Updates (a newer console's) or Home. Esc, B or
     Super leave for Home.
@@ -146,8 +154,10 @@ class PauseMenu:
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
     SEE_CODE, DETAILS = "See the code", "Details"
+    TELL = "Tell its maker"
     _STOP_ICONS = {"See why": "code", "Restart": "rotate", "Home": "home",
-                   "Open Updates": "settings", "See the code": "code", "Details": "doc"}
+                   "Open Updates": "settings", "See the code": "code", "Details": "doc",
+                   "Tell its maker": "bubble"}
 
     def __init__(self, ws):
         self.ws = ws
@@ -164,6 +174,11 @@ class PauseMenu:
         self._capture = False       # keep that frame before the card first draws
         self.stopped = False        # the stop card, over a run that stopped
         self.details = False        # ...its Details shown: the error exact
+        self.code = None            # ...the report's code shown (its index), or None
+        self.codes = ()             # ...the report's codes' payloads (`crash_qr.pages`)
+        self._matrix = None         # ...the shown code's matrix (`moy_qr.encode`)
+        self._stop_rows = ()        # ...its rows and icons, while Details' stand in for them
+        self._new_rows = None       # the row the next `put` hands the page the rows on
         self.rows = self.ITEMS      # the card's rows
         self.icons = self.ICONS
         self._chosen = None         # the row a handler chose, taken at the frame's tail
@@ -229,6 +244,10 @@ class PauseMenu:
         else:
             rows = (self.SEE_WHY, self.RESTART, self.HOME, self.DETAILS)
         self.details = False
+        self.code = None
+        self.codes = ()
+        self._matrix = None
+        self._stop_rows = ()
         self.rows = rows
         self.icons = tuple([self._STOP_ICONS[r] for r in rows])
         self._open()
@@ -253,25 +272,36 @@ class PauseMenu:
         ws.pause_touch()
 
     def put(self, s):
-        """The card as the page shows it (pause_ui's `put` hook)."""
+        """The card as the page shows it (pause_ui's `put` hook): the row
+        the keys go to where its rows were replaced, else None."""
         ws = self.ws
         cart = ws.cart
         s.title = str((cart.get("title") if cart else "") or "Game")
         s.card = "stop" if self.stopped else ("options" if self.page else "menu")
-        if self._fresh:               # an open: its rows, the keys on the first
-            self._fresh = False
+        focus = None
+        if self._fresh or self._new_rows:   # an open: its rows, the keys on the first
             s.rows = [{"id": r, "icon": i} for r, i in zip(self.rows, self.icons)]
-            s.sel = self.rows[0]
+            s.sel = self.rows[0] if self._fresh else self._new_rows
+            focus = None if self._fresh else self._new_rows
+            self._fresh = False
+            self._new_rows = None
         s.details = self.details
         desk = _desk_class()
+        s.code = self.code is not None
+        if s.code:
+            n = len(self.codes)
+            s.qr_hint = ("Next (%d of %d)" % (self.code + 1, n) if self.code + 1 < n
+                         else "Done (%d of %d)" % (n, n) if n > 1 else "Done")
+            s.qr_h = self._qr_side(desk)
         s.w = (520 if desk else 288) if self.stopped else (300 if desk else 188)
-        s.back_word = "Home" if self.stopped else ("Back" if self.page else "Resume")
+        s.back_word = (("Back" if self.details else "Home") if self.stopped
+                       else ("Back" if self.page else "Resume"))
         if not self.stopped:
             s.state = "Paused"
             cur, lo, hi = ws.settings_layer.level("volume")
             s.vol, s.vlo, s.vhi = cur, lo, hi
             s.vicon = "mute" if cur == lo else "volume"
-            return
+            return focus
         player = ws.run.player
         if player.notice is not None:
             s.state = ""
@@ -282,8 +312,10 @@ class PauseMenu:
         else:
             s.state = "Stopped"
             s.sentence = _ch.crash_title(ws.cart_error, player.crash_line)
-            s.words = _ui_draw.s("stop.yours" if self.SEE_WHY in self.rows else "stop.maker")
+            rows = self._stop_rows[0] if self.details and self._stop_rows else self.rows
+            s.words = _ui_draw.s("stop.yours" if self.SEE_WHY in rows else "stop.maker")
             s.error = str(ws.cart_error or "").strip() or _ui_draw.s("chrome.no_text")
+        return focus
 
     def _put(self):
         """What the card shows moved: the page takes it."""
@@ -306,6 +338,91 @@ class PauseMenu:
         """Options' slider moved."""
         self.ws.settings_layer.set_level("volume", v)
         self._put()
+
+    def _qr_side(self, desk):
+        """The code's square: the largest symbol at `crash_qr.MODULE_PX` a
+        module, on the handheld as tall as the glass leaves the card."""
+        import moy_qr
+        side = (17 + 4 * moy_qr.MAX_VERSION + 2 * moy_qr.QUIET) * _crash_qr().MODULE_PX
+        return side * 2 if desk else side
+
+    def _rows_now(self, rows, sel):
+        self.rows = rows
+        self.icons = tuple([self._STOP_ICONS[r] for r in rows])
+        self._new_rows = sel
+
+    def _tell(self):
+        """Tell its maker: the report's first code, standing in for the
+        card's words and rows."""
+        ws = self.ws
+        if not self.codes:
+            cart = ws.cart or {}
+            u = ws.updater
+            fw = _about_ui.version_words(u, u.channel() if u is not None else None)
+            cq = _crash_qr()
+            self.codes = cq.pages(cq.report(cart.get("id"), cart.get("version"),
+                                            _about_ui.board_of() or "host", fw or "host",
+                                            ws.cart_error, ws.run.player.crash_line))
+        self._show_code(0)
+
+    def _show_code(self, i):
+        import moy_qr
+        self.code = i
+        self._matrix = moy_qr.encode(self.codes[i])
+        self._put()
+        self.ws.mark_dirty()
+
+    def next_code(self):
+        """Enter or a tap on the code: the next one, or Details again after
+        the last."""
+        if self.code is None:
+            return
+        if self.code + 1 < len(self.codes):
+            self._show_code(self.code + 1)
+        else:
+            self._untell()
+
+    def qr_keys(self, i):
+        """The code's keys: Enter is the next code (B is the card's back)."""
+        if i.pressed("a"):
+            self.next_code()
+            return True
+        return False
+
+    def _untell(self):
+        """Details again, the keys on Tell its maker."""
+        self.code = None
+        self._matrix = None
+        self._rows_now((self.TELL, self.DETAILS), self.TELL)
+        self._put()
+        self.ws.mark_dirty()
+
+    def _details(self):
+        """Details shown or hidden: shown, the error exact over Tell its
+        maker (a crash's: a notice has no report) and Details again."""
+        self.details = not self.details
+        if self.details:
+            self._stop_rows = (self.rows, self.icons)
+            if self.ws.run.player.notice is None:
+                self._rows_now((self.TELL, self.DETAILS), self.TELL)
+        elif self._stop_rows:
+            self.rows, self.icons = self._stop_rows
+            self._new_rows = self.DETAILS
+        self._put()
+        self.ws.mark_dirty()
+
+    def draw_qr(self, cv, rect):
+        """The shown code (pause_ui's canvas), and where there are more its place in the set ("1/2") in
+        the room left of it."""
+        if self._matrix is None:
+            return
+        import moy_qr
+        scale = moy_qr.draw(cv, rect, self._matrix)
+        n = len(self.codes)
+        if n > 1:
+            room = (rect[2] - (len(self._matrix) + 2 * moy_qr.QUIET) * scale) // 2
+            _ui_draw.label(cv, (rect[0], rect[1], room, 16), "%d/%d" % (self.code + 1, n),
+                           self.ws.theme_colors["value"], _ui_draw.ALIGN_CENTER)
 
     def away(self):
         """A press outside the card: Options back to the menu, the menu
@@ -339,7 +456,7 @@ class PauseMenu:
     def chosen(self, row):
         """A row the page chose: Options and Details change the card now;
         a row that leaves it acts at the frame's tail."""
-        if row == "Options" or row == self.DETAILS:
+        if row in ("Options", self.DETAILS, self.TELL):
             self.choose(self.rows.index(row))
             return
         self._chosen = row
@@ -378,8 +495,13 @@ class PauseMenu:
             self._page.forget()
 
     def back(self):
-        """Esc and B: Options back to the menu, the menu back to the game."""
-        if self.page:
+        """Esc and B: a code back to the stop card, Options back to the
+        menu, the menu back to the game."""
+        if self.code is not None:
+            self._untell()
+        elif self.details and self.stopped:
+            self._details()
+        elif self.page:
             self.page = 0
             self._put()
         else:
@@ -409,9 +531,10 @@ class PauseMenu:
         exact, the card staying up."""
         ws = self.ws
         if row == self.DETAILS:
-            self.details = not self.details
-            self._put()
-            ws.mark_dirty()
+            self._details()
+            return
+        if row == self.TELL:
+            self._tell()
             return
         self._shut()
         if row == self.SEE_WHY and ws.crash_to_code():
@@ -1617,8 +1740,7 @@ class AboutCard:
         b = board_name()
         upd = ""
         if u is not None:
-            ready = getattr(ws.update_ui, "offered", None)
-            upd = ("%s is ready" % ready) if ready else "Up to date"
+            upd = _about_ui.update_words(u, getattr(ws.update_ui, "offered", None))
         return ("Version " + v if v else "", b or "", upd)
 
     def updates(self):

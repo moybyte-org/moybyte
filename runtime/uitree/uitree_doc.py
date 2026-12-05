@@ -245,6 +245,24 @@ class DocBuf:
         self.ed.move(dy, dx, select)
         self.gen += 1
 
+    def move_word(self, dc, select=None):
+        """Ctrl+Left (`dc` < 0) or Ctrl+Right (`TextEditor.move_word`)."""
+        self.ed.move_word(dc, select)
+        self.gen += 1
+
+    def delete_word(self, dc):
+        """Ctrl+Backspace (`dc` < 0) or Ctrl+Delete (`TextEditor.delete_word`),
+        one run with the deletes around it, as Backspace's: True where the
+        text changed."""
+        self._open(None if self.ed.has_selection() else "del")
+        got = self.ed.delete_word(dc)
+        self._changed(got)
+        if got:
+            self._ran("del")
+        else:
+            self.close_burst()
+        return got
+
     def jump(self, code, whole=False, select=None):
         """Home, End, PgUp or PgDn (`TextEditor.jump`): True where it moved."""
         took = self.ed.jump(code, whole, select)
@@ -258,6 +276,20 @@ class DocBuf:
         e.col = max(0, min(len(e.lines[e.row]), col - 1))
         if not select:
             e.sel = None
+        e._scroll()
+        self.gen += 1
+
+    def take_word(self, line, col):
+        """What a long press or a right click on the text takes: the word at
+        (line, col) selected (an identifier's run, else the one character
+        there), or the selection where (line, col) is inside it, which
+        stays."""
+        e = self.ed
+        b = e.selection_bounds()
+        r, c = line - 1, col - 1
+        if b is not None and (b[0], b[1]) <= (r, c) < (b[2], b[3]):
+            return
+        e.select_word(r, c)
         e._scroll()
         self.gen += 1
 

@@ -1078,7 +1078,11 @@ enough: where the last painted frame showed something moving on its own
 outside the windows (`desk_moves`: an unlock's banner, a notice, a live
 wallpaper) and it is still now, that frame does not hold this one -- the
 banner it showed has gone -- so this frame is a change (`_moved_f`): the
-desk renders whole and is cached again, and its repeats follow it. A
+desk renders whole and is cached again, and its repeats follow it. The
+banners' part of `desk_moves` is read off the frame's overlay signature,
+the one read of their deadlines the stack was built from, so a banner whose
+time runs out mid-frame is drawn and moves the desk in the same frame, or
+neither. A
 repeat counts as its frame painted once more for every per-buffer streak
 it stands in for, the desk's, each window's stamp and chrome, and the
 chips' (`_repeat_note`), so a tap after it draws no chrome and restores no

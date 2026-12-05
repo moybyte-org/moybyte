@@ -21,6 +21,9 @@ static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_u
     if (input < 0 || input >= MOY_UI_INPUTS)
         input = UIT_IN_KEYS;
     int fs = s->fs > 1 ? s->fs : 1;
+    int32_t keys[2];
+    moy_ui_run_role_keys(keys);
+    uit_role_keys(a->e, keys[1], keys[0]);      // on the page the last frame drew, as a Python app's keys
     return uit_frame(a->e, c, s, surf.x, surf.y, surf.w, surf.h, flags, fs, input);
 }
 

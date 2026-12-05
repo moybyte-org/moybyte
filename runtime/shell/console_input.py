@@ -17,7 +17,8 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 `ws.router`; the state it reads is created in console.py's `_init_state`.
 """
 
-from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _MODS_AT
+from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, SUPER as _SUPER, MODS_AT as _MODS_AT
+from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from editor_app import COMMIT_TABS, THEME_TABS
@@ -44,13 +45,15 @@ class InputRouter:
     _crows = None                 # the contacts a cart's slots read (_publish_contacts)
 
     def handle_input(self):
-        """The frame's keys, routed (`_route_keys`), between two looks at the
-        keyboard's mode (`InputPolicy.sync`, a change applied, nothing done
-        otherwise): before, for what the last frame's draw moved (a field
+        """Two fingers read first (`TwoFingers.frame`: the wheel and the
+        zoom they make, the press they take), then the frame's keys, routed
+        (`_route_keys`), between two looks at the keyboard's mode
+        (`InputPolicy.sync`, a change applied, nothing done otherwise): before, for what the last frame's draw moved (a field
         focused, a cart's `textmode()`), so the surface reads its keys in its
         mode; after, for what the keys moved, so the key that took a text
         surface is swallowed by the switch."""
         ws = self.ws
+        ws.fingers.frame()
         policy = ws.input_policy
         policy.sync()
         self._route_keys()
@@ -121,7 +124,7 @@ class InputRouter:
                 if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
                     ws.system_key()
                 return
-        if self._alt_tab(i):
+        if self._alt_tab(i) or self._window_key(i):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -152,10 +155,10 @@ class InputRouter:
         # (`nav`), Shift extending the selection; the step is theirs alone.
         if pressed and self._caret_step(i):
             return
-        if self._press_ev and self._caret_jump(self._press_ev):
-            return
         d = self._tab_key(i)
-        if d and policy.tab_step(d):
+        if d and policy.tab_step(d, chord=not i.typed):
+            return
+        if self._press_ev and self._caret_jump(self._press_ev):
             return
         if (pressed or i.last_key or getattr(i, "wheel_y", 0) or getattr(i, "wheel_x", 0)
                 or getattr(i, "pointer_buttons", 0)):
@@ -835,6 +838,24 @@ class InputRouter:
         i.spend_edges()
         return True
 
+    def _window_key(self, i):
+        """Super+Up, Super+Down and Super+W, before any layer: the focused
+        desk window full screen, back or minimised, and closed
+        (`WindowedWM.window_key`), on every keyboard with a Super (a
+        board's, the host's, and the browser page's in its own fullscreen,
+        whose keyboard lock gives it Super). On a press, as `_alt_tab`
+        reads one. True where it took the frame's keys."""
+        ev = self._press_ev
+        if not ev or (ev >> _MODS_AT) & 0xFF != _SUPER:
+            return False
+        code = ev & 0xFFFF
+        verb = ("up" if code == _KEY_UP else "down" if code == _KEY_DOWN
+                else "close" if code in (0x77, 0x57) else None)
+        if verb is None or not self.ws.wm.window_key(verb):
+            return False
+        i.spend_edges()
+        return True
+
     def _caret_step(self, i):
         """A direction pressed while a caret has the keys: `nav` it, and
         no layer sees the press. False where no caret wants it."""
@@ -855,7 +876,8 @@ class InputRouter:
     def _tab_key(self, i):
         """The tab step a key asks this frame (`InputPolicy.tab_step`): Q -1
         and E 1, typed alone (a gamepad's L and R type them); Ctrl+Tab 1 and
-        Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1. Else 0."""
+        Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1 (a gamepad's L and R
+        press them where a text field has the keys). Else 0."""
         k = i.typed
         if k in (0x71, 0x51, 0x65, 0x45) and not getattr(i, "mods", 0) & (_CTRL | _ALT):
             return -1 if k in (0x71, 0x51) else 1

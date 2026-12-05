@@ -29,6 +29,7 @@ class moy_play_info_t(_c.Structure):
         ("id", _c.c_char * 24),
         ("fit", _c.c_uint32 * 5),
         ("stuck", _c.c_bool),
+        ("say", _c.c_int8),
     ]
 
 
@@ -333,6 +334,9 @@ class moy_match_t(_c.Structure):
         ("probe_at", _c.c_uint8),
         ("tuned_at", _c.c_uint32),
         ("away", _c.c_bool),
+        ("follow_mac", _c.c_uint8 * 6),
+        ("follow_ch", _c.c_uint8),
+        ("follow_at", _c.c_uint32),
         ("ports_budget", moy_match_budget_t),
         ("beam", _c.c_void_p),
         ("frame_max", _c.c_uint16),

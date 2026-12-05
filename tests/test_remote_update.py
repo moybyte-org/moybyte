@@ -42,6 +42,7 @@ sys.path.insert(0, str(ROOT / "runtime"))
 sys.path.insert(0, str(ROOT / "firmware" / "web_runner"))
 
 import moy_webhost                                                # noqa: E402
+import update_ui                                                 # noqa: E402
 import update_link                                               # noqa: E402
 import zero_host                                                 # noqa: E402
 
@@ -57,9 +58,11 @@ class _FakeOta:
     only when the BOARD steps, which is what lets a test prove the screen never
     moved them."""
 
-    def __init__(self, manifest=None, absent=False):
+    def __init__(self, manifest=None, absent=False, cable=None, site=None):
         self.manifest = manifest
         self.absent = absent
+        self.cable = cable              # the kernel's verdict: "keep" / "fresh"
+        self._site = site               # a board with no OTA slot
         self.error = None
         self.boot_verdict = None
         self.dl_done = self.dl_total = 0
@@ -83,7 +86,10 @@ class _FakeOta:
         return "ota_0"
 
     def available(self):
-        return True
+        return self._site is None
+
+    def site(self):
+        return self._site
 
     def offers(self, manifest, channel=None):
         return self.offers_it
@@ -451,6 +457,99 @@ def test_the_reboot_is_the_boards_and_the_screen_does_not_pretend(tmp_path):
     assert ota.reset_called == 0, "the browser rebooted the board"
 
 
+# -- an image that installs by cable ----------------------------------------
+
+
+@pytest.mark.parametrize("cable, store", [("fresh", "Your games and files will be erased."),
+                                          ("keep", "Your games and files stay.")])
+def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, cable, store):
+    """#86 step 6 (owner, 2026-12-04): a Zero offered an image it cannot take
+    over the air -- no OTA slot (the C3), or another partition table -- gets
+    the page's notice of where it installs, and whether its store starts
+    fresh, instead of an update that fails."""
+    ota, board = _zero(cable=cable)
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert board.state == "cable"
+    assert board.status()["cable"] == cable
+    assert ws.update_ui._upd_phase == "cable", ws.update_ui._upd_msg
+    cap, lines, go, leave = ws.update_ui._screen()
+    assert cap == "Install by cable"
+    assert lines[0] is update_ui.CABLE and lines[1] == "0.9"
+    assert "Wi-Fi" in lines[2] and lines[3] == "os.moybyte.com" and lines[4] == store
+    assert go == "Close" and leave == "Back"
+    _tap(ws)                                    # A leaves; it never downloads
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase != "downloading"
+    assert "download" not in link.actions and "dl" not in ota.calls
+
+
+def test_a_zero_asked_to_download_a_cable_image_checks_and_stops(tmp_path):
+    """A curl's `download` checks first; a cable verdict ends it there."""
+    ota, board = _zero(cable="fresh")
+    assert board.request("download") == (True, "queued")
+    for _ in range(4):
+        board.step()
+    assert board.state == "cable" and "dl" not in ota.calls
+    assert board.ota.dl_total == 0
+
+
+def test_an_up_to_date_cable_board_is_up_to_date(tmp_path):
+    """The verdict is what an OFFER needs; an image that is no offer stays
+    UP TO DATE."""
+    ota, board = _zero(cable="keep")
+    ota.offers_it = False
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase == "uptodate"
+    assert "cable" not in board.status()
+
+
+def test_a_console_offered_a_cable_image_says_so_on_its_own_screen(tmp_path):
+    """The console's Settings -> UPDATE ONLINE, its updater local: a beta
+    image with another layout names the dev site's installer."""
+    beta = dict(MANIFEST, channel="unstable", label="beta 2026-12-04")
+    ota = _FakeOta(beta, cable="fresh")
+    ws = _ws(tmp_path, ota)
+    ws.update_ui.open_update_online()
+    for _ in range(4):
+        ws.update_ui._pump_update(0.016)
+    assert ws.update_ui._upd_phase == "cable"
+    _cap, lines, go, _leave = ws.update_ui._screen()
+    assert lines[3] == "os.moybyte.com/dev"
+    assert lines[4] == "Your games and files will be erased."
+    from ui_said import said
+    with said() as got:
+        ws.update_ui._draw_update(0.016)
+    assert ("info", "Address", "os.moybyte.com/dev") in got
+    assert ("label", "Install by cable", "title") in got
+    _tap(ws)
+    ws.update_ui._pump_update(0.016)
+    assert "dl" not in ota.calls
+
+
+def test_a_fresh_install_in_a_browser_opens_the_whole_install(tmp_path, monkeypatch):
+    """Where the store starts fresh (another partition table) the install
+    page's link picks the board's whole install, never its update image,
+    which would keep the table."""
+    monkeypatch.setattr(moy_webhost, "_ota_board", lambda: "xiao_zero")
+    ota, board = _zero(dict(MANIFEST, board="xiao_zero"), cable="fresh")
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.page = _Page()
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase == "cable"
+    assert ws.update_ui._screen()[2] == "Install page"
+    _tap(ws)
+    assert ws.page.links == ["https://os.moybyte.com/?board=xiao_zero&build=stable#flash"]
+    assert "dl" not in ota.calls
+
+
 # -- a board WITH GLASS ------------------------------------------------------
 
 
@@ -553,3 +652,98 @@ def test_the_two_halves_agree_about_the_verbs():
     src = (ROOT / "firmware" / "web_runner" / "update_link.py").read_text()
     for verb in ("check", "download", "install", "cancel"):
         assert '"%s"' % verb in src or "'%s'" % verb in src
+
+
+# -- a board with one app slot: its update goes on by cable -------------------
+
+SITE = "https://os.moybyte.com/"
+CABLE_MANIFEST = {"board": "c3_zero", "version": 6, "label": "beta 2026-12-01 10:00",
+                  "channel": "unstable", "size": 0, "sha256": "", "cable": True}
+
+
+class _Page:
+    """The browser around the console (page_link.PageLink): the links it
+    was asked to open."""
+
+    def __init__(self):
+        self.links = []
+
+    def open_link(self, url):
+        self.links.append(url)
+
+
+def _cable_ws(tmp_path, monkeypatch, manifest=CABLE_MANIFEST, **kw):
+    monkeypatch.setattr(moy_webhost, "_ota_board", lambda: "c3_zero")
+    ota, board = _zero(manifest, cable="keep", site=SITE, **kw)
+    link = _Link(board)
+    ws = _ws(tmp_path, link.remote)
+    ws.page = _Page()
+    return ota, board, link, ws
+
+
+def _lines(ws):
+    return ws.update_ui._screen()[1]
+
+
+def test_a_newer_image_on_a_cable_board_opens_the_install_page(tmp_path, monkeypatch):
+    """The C3 (one app slot) checks as every board does and is offered its
+    channel's newer image; the screen says it goes on by cable and where,
+    A opens the install page (the beta's, on the dev site) with the board's
+    update image of that channel picked, and the board downloads nothing
+    whatever is asked."""
+    ota, board, link, ws = _cable_ws(tmp_path, monkeypatch)
+    assert link.remote.site() == SITE
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase == "cable"
+    cap, lines, go, leave = ws.update_ui._screen()
+    assert lines[0] is update_ui.CABLE and lines[1] == "beta 2026-12-01 10:00"
+    assert lines[3] == "os.moybyte.com/dev" and lines[4] == "Your games and files stay."
+    assert (go, leave) == ("Install page", "Back")
+    _tap(ws)
+    assert ws.page.links == [
+        SITE + "dev/?board=c3_zero&build=beta_update#flash"]
+    assert ws.update_ui._upd_phase == "cable"
+    assert board.request("download") == (False, "this board updates by cable")
+    assert board.request("install") == (False, "this board updates by cable")
+    _frames(ws, link, n=4)
+    assert "dl" not in ota.calls and "flash" not in ota.calls
+
+
+def test_a_cable_board_says_so_when_it_is_up_to_date(tmp_path, monkeypatch):
+    ota, _board, link, ws = _cable_ws(tmp_path, monkeypatch)
+    ota.offers_it = False
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase == "uptodate"
+    assert "This board updates by" in _lines(ws)
+
+
+def test_nothing_published_on_a_cable_board_is_not_up_to_date(tmp_path, monkeypatch):
+    """"Nothing new" never stands in for "this board updates differently":
+    with nothing published for it, the screen still says it goes on by
+    cable, and A opens the install page."""
+    _ota, _board, link, ws = _cable_ws(tmp_path, monkeypatch, manifest=None, absent=True)
+    ws.update_ui.open_update_online()
+    _frames(ws, link, n=8)
+    assert ws.update_ui._upd_phase == "nopublish"
+    cap, lines, go, leave = ws.update_ui._screen()
+    assert "This board updates by" in lines and go == "Install page"
+    _tap(ws)
+    assert ws.page.links == [SITE + "?board=c3_zero&build=stable_update#flash"]
+
+
+def test_about_says_a_cable_board_updates_by_cable(tmp_path, monkeypatch):
+    """Settings' About and the system menu's About card show the running
+    version and, on a board with one app slot, that it updates by cable."""
+    import about_ui
+    _ota, _board, _link, ws = _cable_ws(tmp_path, monkeypatch)
+    rows = dict(ws.settings_layer._read_about())
+    assert rows["Version"].startswith("0.8")
+    assert rows["Updates"] == "By cable"
+    assert about_ui.update_words(ws.updater, None) == "Updates by cable"
+    assert about_ui.update_words(ws.updater, "0.9") == "0.9 is out, by cable"
+    _ota2, board2 = _zero()
+    remote = update_link.RemoteUpdater(board2.status(), log=lambda *a: None)
+    assert remote.site() is None
+    assert about_ui.update_words(remote, None) == "Up to date"

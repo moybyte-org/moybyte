@@ -158,6 +158,10 @@ bool moy_fold_keep(const uint16_t *around, int fb_w, bool changed) {
     return true;
 }
 
+void moy_fold_bezel(uint16_t wire) {
+    moy_fold.bezel = wire;
+}
+
 bool moy_fold_arm(const uint8_t *src, size_t len, int vw, int vh,
                   int ox, int oy, int scale, int fb_w, int fb_h) {
     if (src == NULL || !moy_fold_geometry_ok(vw, vh, ox, oy, scale, fb_w, fb_h)
@@ -373,6 +377,28 @@ void moy_fold_reset(void) {
 // The pixels
 // ---------------------------------------------------------------------------
 
+// `n` pixels of the bezel colour from `d`: a memset where both bytes are one
+// (black, white), else word stores -- `d` is a bounce slot or a frame, 2-byte
+// aligned, and the S3 faults on a misaligned word.
+static void moy_fold_fill(uint16_t *d, size_t n, uint16_t c) {
+    if ((c >> 8) == (c & 0xFFu)) {
+        memset(d, c & 0xFF, n * 2u);
+        return;
+    }
+    if (n > 0 && ((uintptr_t)d & 2u) != 0) {
+        *d++ = c;
+        n--;
+    }
+    const uint32_t w = (uint32_t)c * 0x10001u;
+    uint32_t *o = (uint32_t *)d;
+    for (size_t i = n >> 1; i > 0; i--) {
+        *o++ = w;
+    }
+    if ((n & 1u) != 0) {
+        *(uint16_t *)o = c;
+    }
+}
+
 // A source row -- `gy` of the rectangle -- and one pixel of it, in wire order.
 static inline const uint8_t *moy_fold_row(const moy_fold_t *f, int gy) {
     const size_t bpp = (f->fmt == MOY_FOLD_IDX8) ? 1u : 2u;
@@ -476,7 +502,7 @@ static void moy_fold_expand(uint16_t *d, const moy_fold_t *f, int gy, int sc) {
 }
 
 // The composite the fold skips, and the reference every band below must
-// reassemble into: `moy_gfx.fill(fb, 0)` + `moy_gfx.blit565_scale(...)`, which
+// reassemble into: `moy_gfx.fill(fb, bezel)` + `moy_gfx.blit565_scale(...)`, which
 // is nearest-neighbour replication with no clipping to do (the arm refused any
 // geometry that would need some).
 void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h) {
@@ -493,7 +519,7 @@ void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h) {
             memcpy(dst, f->around, (size_t)fb_w * (size_t)fb_h * 2u);
         }
     } else {
-        memset(dst, 0, (size_t)fb_w * (size_t)fb_h * 2u);
+        moy_fold_fill(dst, (size_t)fb_w * (size_t)fb_h, f->bezel);
     }
     for (int gy = 0; gy < f->vh; gy++) {
         uint16_t *first = dst + (size_t)(f->oy + gy * sc) * (size_t)fb_w + f->ox;
@@ -527,7 +553,7 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
             if (k != NULL) {
                 memcpy(dst, k, row_bytes);          // bezel row, kept
             } else {
-                memset(dst, 0, row_bytes);          // bezel row
+                moy_fold_fill(dst, (size_t)dst_w, f->bezel);   // bezel row
             }
             continue;
         }
@@ -540,7 +566,7 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
             if (k != NULL) {
                 memcpy(dst, k, (size_t)f->ox * 2u);
             } else {
-                memset(dst, 0, (size_t)f->ox * 2u);
+                moy_fold_fill(dst, (size_t)f->ox, f->bezel);
             }
         }
         moy_fold_expand(dst + f->ox, f, gy, sc);
@@ -549,7 +575,7 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
             if (k != NULL) {
                 memcpy(dst + f->ox + rw, k + f->ox + rw, n);
             } else {
-                memset(dst + f->ox + rw, 0, n);
+                moy_fold_fill(dst + f->ox + rw, n / 2u, f->bezel);
             }
         }
         last_gy = gy;
@@ -586,7 +612,7 @@ static uint16_t moy_fold_px_patched(const moy_fold_t *f, const uint8_t *row,
 #define MOY_FOLD_ROT_WALK(FETCH)                                               \
     for (int r = 0; r < rows; r++) {                                           \
         int gx = gxmap[r];                                                     \
-        *d = (gx >= 0) ? (FETCH) : (krow != NULL ? krow[lx0 + r * lxs] : 0);  \
+        *d = (gx >= 0) ? (FETCH) : (krow != NULL ? krow[lx0 + r * lxs] : bz); \
         d += stride;                                                           \
     }
 
@@ -612,6 +638,7 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
         gxmap[r] = (dx >= 0 && dx < rw) ? (int16_t)(dx / sc) : (int16_t)-1;
     }
     const uint16_t *lut = f->lut;
+    const uint16_t bz = f->bezel;
     // KEPT GLASS: the pixels outside the game are the kept frame's, logical
     // row `ly` of it (`krow`), column lx0 + r * lxs: a frame as wide as the
     // logical one, or none.
@@ -628,7 +655,7 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
         int dy = ly - f->oy;
         if (dy < 0 || dy >= rh) {
             for (int r = 0; r < rows; r++) {        // bezel row of the panel
-                *d = krow != NULL ? krow[lx0 + r * lxs] : 0;
+                *d = krow != NULL ? krow[lx0 + r * lxs] : bz;
                 d += stride;
             }
             continue;
@@ -639,7 +666,7 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
             for (int r = 0; r < rows; r++) {
                 int gx = gxmap[r];
                 *d = (gx >= 0) ? moy_fold_px_patched(f, row, gy, gx)
-                               : (krow != NULL ? krow[lx0 + r * lxs] : 0);
+                               : (krow != NULL ? krow[lx0 + r * lxs] : bz);
                 d += stride;
             }
         } else if (f->fmt == MOY_FOLD_WIRE) {
@@ -654,6 +681,65 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
 }
 
 #undef MOY_FOLD_ROT_WALK
+
+void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]) {
+    const moy_fold_t *f = &moy_fold;
+    // The LOGICAL rect the fold paints (the game at its scale), turned onto
+    // the panel as moy_fold_turn maps it.
+    const int lw = f->vw * f->scale, lh = f->vh * f->scale;
+    int px0, py0;
+    if (geom->rot == 0) {
+        px0 = f->oy;
+        py0 = geom->panel_h - f->ox - lw;
+    } else {
+        px0 = geom->panel_w - f->oy - lh;
+        py0 = f->ox;
+    }
+    const int m = align - 1;
+    int px1 = (px0 + lh + m) & ~m;
+    int py1 = (py0 + lw + m) & ~m;
+    px0 &= ~m;
+    py0 &= ~m;
+    if (px1 > geom->panel_w) {
+        px1 = geom->panel_w;
+    }
+    if (py1 > geom->panel_h) {
+        py1 = geom->panel_h;
+    }
+    win[0] = px0;
+    win[1] = py0;
+    win[2] = px1 - px0;
+    win[3] = py1 - py0;
+}
+
+bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
+                     const moy_fold_rot_t *geom, int align, int win[4]) {
+    const moy_fold_t *f = &moy_fold;
+    bool windowed = false;
+    if (!folded) {
+        glass->valid = false;
+    } else if (f->around != NULL) {
+        windowed = !f->around_changed;
+        glass->valid = false;
+    } else if (glass->valid && glass->rot == geom->rot && glass->ox == f->ox
+            && glass->oy == f->oy && glass->vw == f->vw && glass->vh == f->vh
+            && glass->scale == f->scale && glass->bezel == f->bezel) {
+        windowed = true;
+    } else {
+        glass->rot = geom->rot;
+        glass->ox = f->ox;
+        glass->oy = f->oy;
+        glass->vw = f->vw;
+        glass->vh = f->vh;
+        glass->scale = f->scale;
+        glass->bezel = f->bezel;
+        glass->valid = true;            // this whole-panel flush lays them
+    }
+    if (windowed) {
+        moy_fold_window_rect(geom, align, win);
+    }
+    return windowed;
+}
 
 void moy_fold_turn(uint16_t *dst, const uint16_t *src, int x, int y, int w,
                    int rows, const moy_fold_rot_t *geom, int rect[4]) {

@@ -647,6 +647,28 @@ def test_a_landing_or_a_removal_stopped_partway_finishes(tmp_path):
     assert ci.load_record(inst.root()) == {}
 
 
+def test_a_removal_of_several_carts_writes_their_consents_once(tmp_path):
+    """`pkg.removed` over several folders takes each off the shelf and
+    forgets every consent in ONE write of the records: on a slow card that
+    write is most of a removal (the Guition S3's, about 0.6 s of 1 s)."""
+    repo = Repo(BASE)
+    for cid in ("aa", "bb", "cc"):
+        repo.add(cid, name=cid.upper(), moybyte={"permissions": ["internet"]})
+    inst, p, out, err = _pkg(tmp_path, repo)
+    assert done(p.install(["aa", "bb", "cc"], yes=True)) == 0, err
+    assert len(inst.prefs["consent"]) == 3
+    writes = []
+    put = inst.set
+    inst.set = lambda key, value: (writes.append(key), put(key, value))
+    for _ in pkg.through(pkg.removed(inst, "aa.moy", "bb.moy", "cc.moy")):
+        pass
+    assert writes == ["consent"], writes
+    assert not inst.prefs["consent"]
+    assert not any((tmp_path / "carts" / f).exists() for f in ("aa.moy", "bb.moy", "cc.moy"))
+    assert inst.rescans[-3:] == ["aa.moy", "bb.moy", "cc.moy"]
+    assert ci.load_record(inst.root()) == {}
+
+
 def test_ctrl_c_mid_landing_finishes_the_landing_and_what_follows_it(tmp_path, monkeypatch):
     """Ctrl-C while the build lands: the cart lands (Install.finish) and so do
     the consent it was installed with and the shelf's re-read (`land_now`)."""

@@ -147,8 +147,9 @@ after both boards' suites end. Solo runs of multiplayer carts arm no radio
   `boot`, `panel`, `input`, `memory`, `store`, `radio`, `ota`, `services`,
   `carts` (the Python and Lua runs, with their perf), `compiled`,
   `conformance`, `web` (the browser console, live socket and SSH: the
-  Zeros' tests and the consoles' web console), `perf` (the probes and the
-  drift test) and `pair`.
+  Zeros' tests and the consoles' web console), `journey` (the first-run
+  setup walked to a first make, #28), `perf` (the probes and the drift
+  test) and `pair`.
 - The bodies in `tests/on_glass.py` move into those modules. A check is
   written once, where it runs. There is no body file beside a call file.
 - The seven per-board files (`test_<board>_on_glass.py`) are gone (P2);
@@ -518,13 +519,8 @@ flash and boot.
 
 | board | target |
 |---|---|
-| T-Deck, Guition S3 | 9 min |
-| CoreS3 | 8 min (it grows: it gains the compiled tier and every shared check its board.toml admits) |
-| Guition P4, Waveshare P4 | 10–11 min |
-| Elecrow P4 | 12 min |
-| XIAO Zero | 8 min |
-| C3 Zero | 15 min |
-| **a pass of every board** | **25 min wall**: build, flash, boot, the longest suite (the C3), the pair stage |
+| every board, console or Zero | 15 min (owner, 2026-12-03: the budget a nightly pass of every board can afford; faster where a board can get there; #102) |
+| **a pass of every board** | **35 min wall**: build, flash, boot, the longest suite, the pair stage |
 
 Appendix A1 has today's numbers beside these. How the consoles get there:
 
@@ -1160,7 +1156,7 @@ the board's toml declares the absence.
 | a_folder_in_the_cart_reads_as_a_missing_file | TSWGE | 4 | – | 8/13 | KEEP |
 | a_compiled_carts_written_files_outlive_its_session | TSWGE | 4 | – | 13/24 | KEEP |
 | a_lua_cart_after_a_wasm_run_keeps_its_sram | TSWGE | 5 | – | 11/23 | KEEP |
-| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | KEEP |
+| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | FOLD → the perf start probe (its internal SRAM free and largest block, the same reading, against the board's history: #101) |
 | a_run_with_wifi_and_ble_up_costs_at_most_a_constant | TSWGE | 3, 5 | – | 4/4 | KEEP |
 | load_unload_loop_under_a_live_cart_and_wifi | TSWGE | 3, 5 | – | 10/9 | KEEP |
 | a_compiled_app_reaches_its_roles_through_imports | TWE | 1 | – | 19/- | KEEP, add S, G |

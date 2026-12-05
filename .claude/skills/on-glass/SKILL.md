@@ -141,7 +141,7 @@ headroom the build printed, passed/skipped/failed, the time each step took
 name; every step's log is a file under the directory it prints.
 
 **The perf checks** are the suite's (`tests/glass/test_perf.py`; the `perf`
-skill has the gate): a start probe first (after only the engine's idle read), the roster late, the drift checks
+skill has the gate): a start probe first, on the desk as it booted, the roster late, the drift checks
 last, each cart measured under that cart's perf lock (two consoles in one
 two-player cart form a match, and a LINKED cart is not measured), so the
 boards measure the roster one cart behind another. The suite

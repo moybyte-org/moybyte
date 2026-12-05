@@ -102,7 +102,10 @@ under its own name made safe and never over another file. It is the layer's
 `downloads` kind, its one WHOLE kind: any file, under the whole name it
 arrived with, its extension any (`moy_ufiles.h`, "a whole kind"); the
 console's own reach to it is the shell's files grant, which holds no folder.
-No verb moves a download into another kind's folder.
+Files' Move takes a file into the place whose kind keeps its type, a
+download's `.md` into Documents as a note, any file out to Downloads under
+its whole name (`moy_uf_move`, the files role's `move`): a row of the
+shell's alone, which no app face carries.
 
 **The picker** is OS chrome: an app with no `files:*` permission calls
 `moybyte.pick(mime, mode)` and the console's one question
