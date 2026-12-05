@@ -170,6 +170,13 @@ class moy_input_contact_t(_c.Structure):
     ]
 
 
+class moy_touch_edge_t(_c.Structure):
+    _fields_ = [
+        ("at", _c.c_uint16 * 4),
+        ("gain", _c.c_uint16 * 4),
+    ]
+
+
 class moy_touch_map_t(_c.Structure):
     _fields_ = [
         ("w", _c.c_int32),
@@ -181,6 +188,9 @@ class moy_touch_map_t(_c.Structure):
         ("swap", _c.c_bool),
         ("flip_x", _c.c_bool),
         ("flip_y", _c.c_bool),
+        ("edge_w", _c.c_int32),
+        ("edge_h", _c.c_int32),
+        ("edges", moy_touch_edge_t * 4),
     ]
 
 

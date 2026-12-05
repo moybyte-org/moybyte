@@ -2,10 +2,22 @@
 // mapping and the no-news contract -- in one body for the GT911 (T-Deck,
 // Waveshare P4), the GSL3680 (Guition P4) and the AXS15231 (Guition S3).
 //
-// THE MAPPING: swap the axes, scale the controller's own space (an origin and
-// a span, where it is not the glass's) onto the panel's, flip, clamp both ends.
-// A touch past the panel edge reads bigger than its axis, which a flip turns
-// negative, so the lower clamp matters as much as the upper.
+// THE MAPPING: stretch the edges, swap the axes, scale the controller's own
+// space (an origin and a span, where it is not the glass's) onto the panel's,
+// flip, clamp both ends. A touch past the panel edge reads bigger than its
+// axis, which a flip turns negative, so the lower clamp matters as much as the
+// upper.
+//
+// THE EDGES, where a board gives them (the controller's span `edge_w` x
+// `edge_h`, in its own counts and axes; 0 is none): a finger's centroid near
+// an edge reads pulled in, since the sensor has no electrode past it, so each
+// edge's last counts are stretched back out. An edge is up to
+// MOY_TOUCH_EDGE_BANDS bands, each its inner bound (counts from the edge,
+// ascending) and its gain (1/128): a point past the last bound is as read, and
+// one inside is moved out by each band it crosses, the band's width times its
+// gain, so a band whose gain is 160 makes 10 counts of finger travel 12.5 on the
+// glass. Silead's panel configurations carry such tables (the GSL3680's
+// `gsl_config_data_id`), which the controller's host algorithm applies.
 //
 // THE NO-NEWS CONTRACT, all three clauses:
 //   1. HOLD the point while the finger is down and the hardware said nothing
@@ -70,11 +82,21 @@
 #define MOY_TOUCH_HOLD_MS 400   // #74-measured: rides out the 20-45 ms stall clusters
 #define MOY_TOUCH_HOLD_MS_STREAM 90  // a controller that streams while touched (the AXS)
 
+#define MOY_TOUCH_EDGE_BANDS 4
+
+// One edge's bands (THE EDGES): unused bands trail with a bound of 0.
+typedef struct {
+    uint16_t at[MOY_TOUCH_EDGE_BANDS];
+    uint16_t gain[MOY_TOUCH_EDGE_BANDS];
+} moy_touch_edge_t;
+
 typedef struct {
     int32_t w, h;               // the glass
     int32_t raw_w, raw_h;       // the controller's span; 0 when it is the glass's
     int32_t raw_x0, raw_y0;
     bool swap, flip_x, flip_y;
+    int32_t edge_w, edge_h;     // THE EDGES' span, the controller's; 0: none
+    moy_touch_edge_t edges[4];  // x's low and high end, then y's, in the controller's axes
 } moy_touch_map_t;
 
 typedef struct {

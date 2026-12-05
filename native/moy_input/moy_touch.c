@@ -6,7 +6,43 @@
 
 #include "moy_input.h"
 
+// A point `d` counts from an edge, as the edge's bands move it (THE EDGES).
+static int32_t edge_out(const moy_touch_edge_t *e, int32_t d) {
+    int n = 0;
+    while (n < MOY_TOUCH_EDGE_BANDS && e->at[n]) {
+        n++;
+    }
+    if (n == 0 || d >= e->at[n - 1]) {
+        return d;
+    }
+    int32_t moved = 0;          // 1/128 count
+    for (int i = n - 1; i >= 0; i--) {
+        int32_t lo = i ? e->at[i - 1] : INT32_MIN;
+        int32_t from = d > lo ? d : lo;
+        moved += (e->at[i] - from) * (int32_t)e->gain[i];
+        if (d >= lo) {
+            break;
+        }
+    }
+    int32_t out = (int32_t)e->at[n - 1] * 128 - moved;
+    return out >= 0 ? out / 128 : -((-out + 127) / 128);
+}
+
+static int32_t edge_axis(const moy_touch_edge_t *lo, const moy_touch_edge_t *hi, int32_t span,
+                         int32_t v) {
+    if (v < span / 2) {
+        return edge_out(lo, v);
+    }
+    return span - edge_out(hi, span - v);
+}
+
 void moy_touch_map(const moy_touch_map_t *m, int32_t rx, int32_t ry, int32_t *x, int32_t *y) {
+    if (m->edge_w) {
+        rx = edge_axis(&m->edges[0], &m->edges[1], m->edge_w, rx);
+    }
+    if (m->edge_h) {
+        ry = edge_axis(&m->edges[2], &m->edges[3], m->edge_h, ry);
+    }
     int32_t px = m->swap ? ry : rx;
     int32_t py = m->swap ? rx : ry;
     if (m->raw_w) {
