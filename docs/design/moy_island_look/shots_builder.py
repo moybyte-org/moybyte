@@ -2282,9 +2282,8 @@ def make_s16_island_map() -> ba.PixelBuf:
     b.rect(mcx - 16, 159, 33, 26, 52, 2)
     b.rect(mcx - 16, 159, 3, 26, 50, 2)
     b.rect(mcx - 12, 162, 25, 14, 0, 0)               # the dead screen
-    b.rect(mcx - 11, 163, 23, 12, 55, 0)
-    b.line(mcx - 9, 165, mcx - 5, 165, 60, 0)
-    b.line(mcx - 9, 167, mcx - 7, 167, 60, 0)
+    b.rect(mcx - 11, 163, 23, 12, 0, 0)
+    b.line(mcx - 9, 165, mcx - 6, 165, 54, 0)
     b.rect(mcx - 16, 178, 33, 4, 51, 2)                # deck
     b.set(mcx - 9, 177, 1, 1)                          # stick
     b.set(mcx - 9, 178, 0, 1)
@@ -2433,7 +2432,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
             "aperture": [S03_AX, S03_AY, S03_AW, S03_AH],
         },
         "shot06": {
-            "duration": 3.5,
+            "duration": 4.25,
             "shiftY": 14,
             "gems": S02_GEMS,
         },
