@@ -325,6 +325,7 @@ handler)` is a handler no person sees, named by a node's `on=` or
 | `hint=` | the hints band's words for it (`""` keeps it out of the band) |
 | `icon=` | the icon a button or tool shows for it |
 | `push=` | a page function the action opens, with no handler |
+| `unit=` | the unit it belongs to: live only while a switch case of that unit shows (Python's case `(body, "code")`, Lua's `{ body, unit = "code" }`), so two units may share a key; a key that reaches two shown units is U08. A hook takes it too |
 
 The commands a handler gives: `ui.push(page)` opens a page over this one,
 `ui.pop()` closes it, `ui.focus(key)` moves focus to a node,
@@ -333,6 +334,15 @@ it), and `ui.post(name, value)` hands a hook a value from outside every
 handler (a service's message, a callback), which it runs before the next
 frame. The hook named `opened` runs as the app opens: where an app fills its
 models and reads its prefs.
+
+A work is a step the engine runs once a frame while its condition holds,
+after the frame's input and paint, as a handler: Python's
+`ui.work("index", step, "busy", budget=4)`, Lua's
+`ui.work("index", step, "busy", { budget = 4 })`. The step takes nothing
+and reads state; `budget=` is the milliseconds a step should take (an int of
+1 to 16, W02), and a step past it is counted in the trace's line for the
+run, one line where it falls due and one where it ends, with what it wrote.
+A work with `unit=` steps only while its unit shows.
 
 A page that shows one row takes it as its argument: it declares `arg=` (a
 `row_of`) and is pushed with its row, Python's `ui.page("Thread", arg="sel")`
@@ -405,7 +415,16 @@ takes a function last in Lua. The tables spell each kind as Python calls
 it; Lua passes the props in a table after the head
 (`ui.toggle("loud", { label = "Loud" })`, §1). Every node takes `shown=`; a
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
-Python's alone.
+Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
+`lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
+never meets L03 either. `panes`, `pane`, `tools` and `text_editor` stand
+only on a placed page, and the Python front end holds what they need beyond
+the C engine: the text editor's drawing and its document (`ui.doc`,
+`runtime/uitree/uitree_editor.py`, `uitree_doc.py`) and the panes'
+stand-ins; it also decodes every picture named by an image value
+(`ui.image`, `ui.pictures`, a card's `image=`, `uitree_pics.py`). A Lua
+app's frame runs in moycore on the C engine alone, which holds none of
+those bodies; `tests/uitree_contract/known.json` lists each gap.
 
 **The page and its regions**
 
@@ -774,7 +793,8 @@ below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col
 its fields. A long press on its text, or a right click, takes the word there
 (a selection it lands in stays) and offers Cut, Copy and Paste at the
 pointer, each the page's action of that name where it declares one; a held
-finger that moves pans the text. A document is Python's (Lua has no `ui.doc`).
+finger that moves pans the text. A document is Python's: Lua has no `ui.doc`
+(see "The kinds").
 
 **The editor handle (#112).** `open_editor` hands the cart the console's own
 text editor over one document, and the page shows it: `s.note.adopt(ed)`
