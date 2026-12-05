@@ -98,11 +98,12 @@ internal SRAM to PSRAM (the natpsram branch).
    `CONFIG_COMPILER_FLOAT_LIB_FROM_GCCLIB` on the P4s unless a double never
    reaches cart state. `tests/test_web_lockstep_floats.py` is where the
    check belongs.
-3. **The Lua heap's 24 KB desk floor is the T-Deck's alone.** Measure the
-   Guition S3's and the CoreS3's Lua carts at 24 KB against 48 KB (the
-   CoreS3's quad PSRAM makes internal SRAM worth more there), then move the
-   one call into `device/desktop_spine.py` after `after_services`, with the
-   floor a board knob where the measurements differ.
+3. **The Lua heap's 24 KB desk floor is the T-Deck's alone.** The Guition
+   S3 was measured at both (2026-12-05, #105): no Lua cart's frame moved, and
+   at 24 KB its internal DMA-capable pool's low-water fell to under a
+   kilobyte, the drivers' pool, so it keeps 48 KB. The CoreS3 (whose quad
+   PSRAM makes internal SRAM worth more) and the T-Deck's own 24 KB want the
+   same low-water read before any floor moves into `device/desktop_spine.py`.
 4. **The S3s' speaker drops samples across an internal-flash write.**
    DECIDED: the T-Deck and the CoreS3 take `CONFIG_I2S_ISR_IRAM_SAFE`, as the
    P4s did; the A/B and its price are on #105.
