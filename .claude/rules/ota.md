@@ -140,7 +140,7 @@ paths:
     `WebHost.poll()`. Two backends, deliberately not one behind a flag (the same
     argument as the two confirm gates above): a HEADLESS board drives the
     install slice by slice (`zero_host.ZeroUpdate`), and a board WITH GLASS
-    HANDS THE GLASS BACK (`moy_webhost.ConsoleUpdate` — wasm mode off, then
+    HANDS THE GLASS BACK (`console_webhost.ConsoleUpdate` — wasm mode off, then
     `update_ui.open_update_online()`), so no browser-driven install exists, no
     chunk work reaches the webhost's poll, and the T-Deck's frame-tail SD gate is
     never in the picture. `screen` in the status document is that hardware

@@ -12,7 +12,7 @@
 #   -- block source            load_blocks, save_blocks
 #   -- persistent cart memory  load_pmem, save_pmem, save_pmem_later
 #   -- shared sprite sheet     load_shared_sheet, save_shared_sheet
-#   -- cart management         store_full, create, new_from_template, duplicate
+#   -- cart management         create, new_from_template, duplicate
 #   -- the modules split off this file  moy_seed; moy_docs (wifi, system, achievements); moy_pack
 # Moybyte SD cartridge store.
 #
@@ -115,7 +115,8 @@ from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
-                    _pmem_save, _save_wait, _pmem_tidy)
+                    _pmem_save, _save_wait, _pmem_tidy, ENOSPC, store_full)
+from moy_store_base import _write_sibling
 
 
 def load_cover(path):
@@ -279,13 +280,6 @@ def _read_sibling(root, name):
         return _read(_sibling_path(root, name))
     except OSError:
         return None
-
-
-def _write_sibling(root, name, text):
-    """Persist a sibling store atomically (an interrupted write must never
-    truncate system state). Ensures the parent dir exists."""
-    ensure_dirs(root)
-    _write_atomic(_sibling_path(root, name), text)
 
 
 def load_artwork(root=CARTS_DIR):
@@ -949,23 +943,6 @@ NEW_TEMPLATE = {
         {"key": "size", "type": "int", "min": 4, "max": 80, "step": 4, "card": "DOT SIZE {value}"},
     ],
 }
-
-
-# errno ENOSPC: what every store's filesystem (FAT on a card, littlefs on the
-# P4s' flash, the host's) raises for a write that does not fit.
-ENOSPC = 28
-
-
-def store_full(exc):
-    """True for an error that says the store has no room left. A copy or an
-    install that fails this way is a notice to the kid ("the store is full"), never
-    a silent half-cart: the writers below remove what they had written."""
-    if not isinstance(exc, OSError):
-        return False
-    code = getattr(exc, "errno", None)
-    if code is None and exc.args:
-        code = exc.args[0]
-    return code == ENOSPC
 
 
 def _whole_or_none(d, fn):

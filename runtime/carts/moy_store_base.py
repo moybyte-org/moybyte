@@ -16,7 +16,7 @@ try:
 except ImportError:  # pragma: no cover
     os = None
 
-from moy_fs import (_exists, _mkdir, set_publish_root, _native as _store)
+from moy_fs import (_exists, _mkdir, set_publish_root, _write_atomic, _native as _store)
 
 
 CARTS_DIR = "/sd/moybyte/carts"
@@ -468,6 +468,13 @@ def ensure_dirs(root=CARTS_DIR):
     # `root`, the #108 files layer and the sibling stores (system/settings,
     # wifi.json, shared.moygfx) beside it. One marker, one read per boot.
     set_publish_root(parent or root)
+
+
+def _write_sibling(root, name, text):
+    """Persist a sibling store atomically (an interrupted write must never
+    truncate system state). Ensures the parent dir exists."""
+    ensure_dirs(root)
+    _write_atomic(_sibling_path(root, name), text)
 
 
 def _is_dir(path):
