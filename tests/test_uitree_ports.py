@@ -481,8 +481,9 @@ STALE_TOGGLE_HINT = ("the old rows page drew its hints before its rows, so the f
                      "turned still offered the turn it had just made (Turn off on a toggle now off); "
                      "the port's hints are the toggle's as it now is")
 
-CUT_ENDS_IN_ELLIPSIS = ("a value row's label wider than its room ends in an ellipsis (the toolkit's "
-                        "row), where the old row cut it hard: the SSH host key's line")
+CHAR_WRAP_FILLS = ("the SSH host key's fingerprint (wrap=\"char\") breaks where its glyphs fill the "
+                   "label's line (moy_ui_api_label_fit), whole on every line, where the old page broke "
+                   "it elsewhere")
 
 LICENCES_K5 = ("Licences is a uitree page that takes the engine's layout (owner ruling K5): its "
                "frames are the port's, reviewed as side-by-sides and re-baked in its goldens")
@@ -568,12 +569,13 @@ RUNS = (
     ("settings_tz-desk", "settings_tz", "p4_1024x600_cs2_fs1_windowed",
      ["k:down", "k:down", "k:down", "k:a", "f:2", "k:a", "back"]),
     # each browser by name and day, one forgotten, then Remove all; the host
-    # key's fingerprint cut to the page's width
+    # key's fingerprint broken to the label's width
     ("settings_paired-tdeck", "settings_paired", "tdeck_320x240_fs1_dark",
      ["k:down", "k:a", "f:2", "k:down", "k:a", "f:2", "back"],
-     {i: (NO_FALSE_HINT + "; " if i >= 5 else "") + CUT_ENDS_IN_ELLIPSIS for i in range(7)}),
+     {i: (NO_FALSE_HINT + "; " if i >= 5 else "") + CHAR_WRAP_FILLS for i in range(7)}),
     ("settings_paired-desk", "settings_paired", "p4_1024x600_cs2_fs1_windowed",
-     ["k:down", "k:down", "k:a", "f:2", "k:down", "k:a", "f:2"], dict.fromkeys(range(6), RING_ROOM)),
+     ["k:down", "k:down", "k:a", "f:2", "k:down", "k:a", "f:2"],
+     {**dict.fromkeys(range(6), RING_ROOM + "; " + CHAR_WRAP_FILLS), **dict.fromkeys((6, 7), CHAR_WRAP_FILLS)}),
     ("settings_paired_none-big", "settings_paired_none", "big_960x720_fs3_dark", ["k:down", "back"],
      {0: NO_FALSE_HINT, 1: NO_FALSE_HINT}),
     # the image on the card: A installs it a chunk a frame, B stops the

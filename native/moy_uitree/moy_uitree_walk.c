@@ -1477,18 +1477,8 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
     sc = sc > e->fs ? sc : 0;
     int t = N->nbtn, opts = tone || (t & ~LT_CHAR) || sc || cap > 0;
     int lines = (t & LT_WRAP) == LT_WORD || (t & LT_LINES) ? (N->btn ? N->btn : 16) : 0;
-    // wrap="char": lines of what fits the page's width, cut anywhere, each a label
-    uint32_t per = 0;
-    if ((t & LT_WRAP) == LT_CHAR) {
-        moy_font_info_t fi;
-        moy_ui_font(s->cart, MOY_UI_FONT_UI, &fi);
-        int cw = fi.w * e->fs;
-        per = (uint32_t)((e->pw - 32) / (cw > 1 ? cw : 1));
-        if (per < 8)
-            per = 8;
-    }
-    // `per` characters a line (a UTF-8 sequence is one); one line however long unwrapped,
-    // none for an empty text cut by character (the reference's range over its length)
+    // wrap="char": lines each a label, cut where its glyphs fill the label's width; one line
+    // however long unwrapped, none for an empty text cut by character
     if ((t & LT_WRAP) == LT_CHAR && !n1)
         return;
     int face = ((t >> LT_FACE_SHIFT) & 7) - 1;
@@ -1513,20 +1503,21 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
     const char *txt = e->scratch.p + a1;
     uint32_t at = 0;
     do {
-        uint32_t m = at, chars = 0;
-        while (m < n1 && chars < per) {
-            m++;
-            while (m < n1 && (txt[m] & 0xc0) == 0x80)
-                m++;
-            chars++;
-        }
-        if ((t & LT_WRAP) != LT_CHAR)
-            m = n1;
+        uint32_t m = n1;
         if (opts) {
             moy_ui_api_text(c, lines, (t >> LT_ALIGN_SHIFT) & 7, tone, face);
             moy_ui_api_text_size(c, sc, cap);
         }
         moy_ui_over_none(&o);
+        if ((t & LT_WRAP) == LT_CHAR) {
+            // the most of the rest its line draws whole, a character (a UTF-8 sequence) at least
+            m = at + (uint32_t)moy_ui_api_label_fit(c, s, sspan(e, a1 + at, n1 - at), opts ? &o : NULL);
+            if (m == at) {
+                m++;
+                while (m < n1 && (txt[m] & 0xc0) == 0x80)
+                    m++;
+            }
+        }
         if (h) {
             int32_t out[5];
             moy_ui_api_measure(c, s, MOY_UI_MEASURE_LABEL, sspan(e, a1 + at, m - at), opts ? &o : NULL, out);

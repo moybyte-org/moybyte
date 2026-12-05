@@ -556,3 +556,48 @@ def test_a_canvas_in_a_rows_body_is_handed_its_row(tmp_path):
     rows = [d for d in mod.DRAWN if d[0] != "tap"]
     assert ("a", True) in rows and ("b", True) in rows
     assert ("tap", "down") in mod.DRAWN
+
+
+WIDE = '''
+import uitree as ui
+
+s = ui.state(fp="%s")
+
+
+def build():
+    with ui.page("Key"):
+        with ui.group("Host key"):
+            ui.label("{fp}", wrap="char")
+'''
+
+
+@pytest.mark.parametrize("config", ["tdeck_320x240_fs1_dark", "big_960x720_fs3_dark"])
+def test_a_char_wrapped_label_breaks_where_its_glyphs_fill_the_line(tmp_path, config, monkeypatch):
+    """wrap="char" cuts each line where the measured glyphs reach the label's
+    room at the page's scale: glyphs wider than the face's nominal cell draw
+    every line whole, no ellipsis, and no line could have held one more."""
+    import uitree_app
+    import uitree_c
+    import uitree_parity as P
+    text = "W" * 120
+    app_py = tmp_path / "wide" / "app.py"
+    app_py.parent.mkdir()
+    app_py.write_text(WIDE % text)
+    mod = C._module(str(app_py))
+    cls = uitree_app.app_layer("wide_c", "Wide", mod.build, engine=uitree_c.CEngine)
+    paint, drawn = uitree_c.CEngine.paint, []
+
+    def kept(self, *a):
+        r = paint(self, *a)
+        got = sorted({(y, how, w, room, t) for _k, kind, how, _x, y, w, _h, _c, room, t in self.fits()
+                      if kind == "label" and t and set(t) == {"W"}})
+        if got:
+            drawn[:] = got              # the last frame that drew the label
+        return r
+    monkeypatch.setattr(uitree_c.CEngine, "paint", kept)
+    P.frames(config, lambda ws: P.host(ws, cls), [])
+    assert len(drawn) > 1 and "".join(t for *_r, t in drawn) == text, drawn
+    for i, (_y, how, w, room, t) in enumerate(drawn):
+        assert how == 0 and w <= room, ("line %d is cut" % i, drawn)
+        if i < len(drawn) - 1:
+            assert w + w // len(t) > room, ("line %d breaks early" % i, drawn)

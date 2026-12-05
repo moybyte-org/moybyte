@@ -1213,7 +1213,7 @@
     "saver": [0, 0],
     "settings_bluetooth": [35, 22],
     "settings_crash": [32, 15],
-    "settings_paired": [27, 14],
+    "settings_paired": [27, 13],
     "settings_password": [27, 14],
     "settings_services": [15, 8],
     "settings_tz": [40, 25],
