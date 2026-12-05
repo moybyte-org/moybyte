@@ -332,6 +332,14 @@ pins = [29]
 why = "the gate of Q11, the backlight supply's switch, which the schematic marks not fitted and the vendor firmware never drives"
 
 [[hardware.resource]]
+name = "usb_host"
+check = "none"
+check_why = "no device sits on the USB host port on the bench"
+class = "class"
+api = "usb"
+pins = []
+
+[[hardware.resource]]
 name = "usb_phy"
 class = "never"
 pins = [25, 27]
@@ -356,7 +364,9 @@ why = """
 The `usb` device API's host (native/moy_usb/moy_usb.h) on the high-speed OTG
 port, and the console's own USB keyboards, mice and pads (docs/controllers.md),
 on from the start: the dev channel is elsewhere, so the port is the host's.
-The drive (moy_usbdisk), where this board takes it, shares the port and its
+The port is the Type-C J16, which takes 5 V and never gives it (README), so a
+device there needs its 5 V from elsewhere: a USB-C OTG adapter with a
+charging input, or a powered hub. The drive (moy_usbdisk), where this board takes it, shares the port and its
 PHY (moy_usb_phy.h)."""
 
 [[native.shared.take]]

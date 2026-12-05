@@ -699,6 +699,25 @@ def test_every_board_decides_the_usb_host_and_the_drive_stands_on_it(board):
         assert "moy_input" in staged, board
 
 
+@pytest.mark.parametrize("board", ("p4", "guition-p4", "elecrow-p4"))
+def test_a_p4_with_the_usb_host_says_so_in_every_file(board):
+    """A P4 that takes the host (native/moy_usb) serves the `usb` device API
+    (a `class` row naming it) and builds the host's two ESP-IDF patches;
+    one that denies it does neither. The Elecrow once took the module while
+    its build.sh declined the patches as "not routed": its J16 carries the
+    OTG port's data pair and takes 5 V without giving it, a port a powered
+    adapter makes a host's, as on the T-Deck."""
+    d = BOARDS[board]
+    takes = "moy_usb" in board_config.native_modules(d, ROOT)
+    apis = {a for r in board_config.hardware(d)[2] if r["class"] == "class"
+            for a in r["api"]}
+    assert ("usb" in apis) == takes, board
+    build = (d / "build.sh").read_text(encoding="utf-8")
+    for fn in ("moybyte_patch_p4_usb_fsls_only", "moybyte_patch_p4_usb_hcd_buffer_flash"):
+        called = re.search(r"^%s(\s|$)" % fn, build, re.M) is not None
+        assert called == takes, (board, fn)
+
+
 # -- the [flash]/[monitor] declaration (#202 Phase A) -------------------------
 
 
