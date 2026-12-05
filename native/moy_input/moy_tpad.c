@@ -90,6 +90,12 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
     P.armed = false;
     hold_clear();
     if (!P.g[MOY_TPAD_G_FITS] || !P.g[MOY_TPAD_G_FULL]) {
+        // No faces to draw (pause alone, or no pad): their block goes, made
+        // again at the next geometry that shows the stick, A and B.
+        moy_kfree(P.block);
+        P.block = NULL;
+        P.cap = 0;
+        memset(P.face, 0, sizeof(P.face));
         return 0;
     }
     size_t need = 0;

@@ -312,6 +312,18 @@ class TouchPad:
         self._placed = self.ws.frame_state.frames_drawn
         return self.fits
 
+    def release(self):
+        """The game it stood beside is gone (the run's end): moy_tpad's
+        faces' block goes with an empty geometry, and the next `place` lays
+        it out again."""
+        self.let_go()
+        self.fits = False
+        self._key[0] = 0
+        g = self._geo
+        for i in range(len(g)):
+            g[i] = 0
+        tpad_geo(g)
+
     def keep(self, where):
         """A frame that shows the game without redrawing the surface that
         placed the pad `where` keeps it standing there."""

@@ -824,6 +824,10 @@ class Player(PlayerDiag):
         # A cart-supplied palette (spec 2.2) dies with its run -- the system
         # surfaces underneath get the default table back.
         self._restore_palette()
+        # ...and the touch pad it stood beside: its faces' memory goes.
+        tp = getattr(self.ws, "tpad", None)
+        if tp is not None:
+            tp.release()
         ns = self.ns
         # Was there a world to drop? The collect below and the exit diags are
         # for the heap a RUN leaves behind; go_home reaches here from the desk
