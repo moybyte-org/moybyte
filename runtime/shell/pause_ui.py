@@ -38,6 +38,7 @@ s = ui.state(
     w=188,
     back_word="Resume",
 )
+ui.derive("error_desk", cond="card=stop && @desk && !code && (crash || details)")
 
 
 def put():
@@ -91,11 +92,8 @@ def page():
             # The error exact: under the sentence on the desk, a crash's
             # always; under Details on the handheld, whose card has no room
             # for it beside the words and the rows, and for a notice's cause.
-            ui.label("{error}", face="mono", wrap="word", lines=4,
-                     shown="card=stop && crash && @desk && !code")
+            ui.label("{error}", face="mono", wrap="word", lines=4, shown="error_desk")
             ui.label("{words}", tone="dim", wrap="word", lines=4, shown="card=stop && !details && !code")
-            ui.label("{error}", face="mono", wrap="word", lines=4,
-                     shown="card=stop && details && !crash && @desk && !code")
             ui.label("{error}", face="mono", wrap="word", lines=3,
                      shown="card=stop && details && !@desk && !code")
             ui.canvas("qr", draw_qr, h="{qr_h}", reads=("qr_hint",), keys=qr_keys,
