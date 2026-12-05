@@ -112,6 +112,7 @@ Every visual effect in `index.html` maps directly to integer indexed operations 
 - `screenshot_desk.png` — `1020×600` (exact 3× integer of `340×200`), verified 0 pixels outside `MOY64`.
 - `screenshot_tdeck.png` — `320×240` (1× native), verified 0 pixels outside `MOY64`.
 - `review_pass1.md` — independent composition and story art review for Pass 1.
+- `review_sheets.py` — renders the review sheets of the whole film (see [Reviewing the Film](#reviewing-the-film)).
 
 ---
 
@@ -303,6 +304,25 @@ Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimm
 | ![Shot 16 Desk](screenshot_shot16_desk.png) | ![Shot 16 T-Deck](screenshot_shot16_tdeck.png) |
 
 Dedicated centred overhead broken-island hub map (`BG-ISLAND-MAP`, selectable via `#shot16`) following the §1 canonical island geography shared with Shots 01 and 07 cleanly inside both Desk and T-Deck viewports. Adds `s16_island_map.png`, traced from Shot 01's view off Castle Hill (what is near there is low on the map, what is far is high): the Castle Hill headland whole in the bottom-left with its watchtower and the Game Machine (stone dome with five hollow socket diamonds, dead screen, deck), the brick bridge over the channel to the Brick Valley gatehouse in the south-west lowlands, Chord Cove's bay just north of it with bared low-tide sand and Chill's rock, the Maze Meadow plateau across the middle, the drained grey Paint Peak cone with its bucket in the north-east, the unlit Foley Theatre with its roof cloud on the south-east coast, connecting trails and wooded dividers, the open sea running off north-west. `renderShot16` dims the whole map through the power-out ramp of the terrace shots, so only the gem beacons keep full colour. Plays the `0.40 s` circular iris opening from a disc half the frame wide into live broken-zone loops (Brick Valley's road curled into three boinging coils, mirrored backwards Chord Cove notes at low tide, sliding Maze Meadow tiles with turned arrows), blinks all five colour-coded diamond beacons in canonical crown order (`R-B-Y-G-K`), and settles onto Maze Meadow's bright golden-white inviting pulse crowned by the library's 8 px `far` Moy hopping as the marker.
+
+---
+
+## Reviewing the Film
+
+A review round gives a fresh reviewer the rendered frames and the script, nothing else, and one command renders the frames:
+
+```bash
+.venv/bin/python docs/design/moy_island_look/review_sheets.py OUTDIR [--shots 3,4,5] [--framing tdeck]
+```
+
+It drives `index.html` in headless Chrome (one session for the whole film) at the film's 12 fps through `MOY_SCENE.renderTraced`, which is `renderNow` plus a log of every character `drawChar` draws (row name, frame index, box in frame pixels after the inside-screen mirror and the cut-in's ×2); the log reads and never writes a pixel. Per shot, `OUTDIR/shotNN/` gets:
+
+- `strip.png` — every frame at ×1, labelled with its frame number in the shot and its film time; a run of identical frames is one `hold` cell.
+- `beats.png` — the first frame of each beat at ×2, labelled with why it is one: a character's row change, a cut-in, or a burst of change outside the characters (a prop, a flash, a camera move).
+- `faces.png` — each character tight-cropped at 6 px per sprite pixel wherever its drawn library frame changes, labelled `row[frame]`.
+- `cuts.png` — the previous shot's last two frames over this shot's first two, at ×2.
+
+A sheet stays under 1600 px wide and splits into `strip_1.png`, `strip_2.png`… past 1800 px tall. `OUTDIR/index.md` lists each shot's start, length, holds, beats and files with the script headings it answers to, and `OUTDIR/film_contact.png` holds one mid-beat frame per shot. The sheets carry no sound and only the 12 fps samples of the viewer's continuous playback.
 
 ---
 
