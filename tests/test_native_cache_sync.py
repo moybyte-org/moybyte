@@ -11,7 +11,10 @@ fix 6). esp_cache_msync is the door; a raw call is allowed only inside the lock.
 
 What a P4 compiles is what is checked: each source the C preprocessor runs
 with the P4's switches (its includes left out), so a call in a branch for
-another chip is not one, and comments are gone. ROUTING, so a grep is right."""
+another chip is not one, and comments are gone. ROUTING, so a grep is right.
+
+The tests at the end hold the other half of a module's text on RISC-V: a
+fence.i between its relocation and its first instruction, on the P4 and the C3."""
 
 import os
 import re
@@ -107,3 +110,41 @@ def test_the_check_sees_an_unlocked_sync_and_a_branch_no_p4_compiles():
         cache_hal_writeback_addr(a, n);
     """
     assert unlocked(p4_text(locked)) == ["cache_hal_writeback_addr"]
+
+
+# A RISC-V core may run instructions it fetched before a store to them, so a
+# module's text needs a fence.i between its relocation and its first
+# instruction on every RISC-V chip the loader builds for: the P4's is the
+# loader's flush (esp_elf_arch_flush, which esp_elf_relocate calls under
+# LOAD_PSRAM), the C3's is the binding's, after esp_elf_relocate returns.
+C3 = ("CONFIG_IDF_TARGET_ESP32C3=1", "MOY_ON_BOARD=1")
+LOADER = os.path.join(ROOT, "native", "moy_elf")
+
+
+def chip_text(path, defs):
+    with open(os.path.join(LOADER, path), encoding="utf-8") as f:
+        source = f.read()
+    r = subprocess.run([CC, "-E", "-P", "-undef", "-nostdinc", "-x", "c", "-"]
+                       + ["-D" + d for d in defs],
+                       input=INCLUDE.sub("", source), capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_a_p4_module_load_ends_in_a_fence_i():
+    relocate = chip_text("elf_loader/src/esp_elf.c", P4)
+    assert "esp_elf_arch_flush(elf)" in relocate
+    flush = chip_text("elf_loader/src/esp_elf_adapter.c", P4)
+    body = flush[flush.index("esp_elf_arch_flush(esp_elf_t *elf)"):]
+    assert '"fence.i"' in body[:body.index("return 0;")]
+
+
+def test_a_c3_module_load_has_a_fence_i_before_the_module_runs():
+    # the loader's flush is not the C3's: it has no PSRAM
+    assert "esp_elf_arch_flush" not in chip_text("elf_loader/src/esp_elf.c", C3)
+    binding = chip_text("modmoy_elf.c", C3)
+    at = binding.index("esp_elf_relocate(elf")
+    fence = binding.find('"fence.i"', at)
+    assert fence != -1, "no fence.i after the C3's relocation"
+    assert fence < binding.index("map_module(elf", at), \
+        "the C3's fence.i comes after the module is mapped"
