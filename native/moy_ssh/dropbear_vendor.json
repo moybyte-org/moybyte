@@ -76,7 +76,7 @@
     "native/moy_ssh/dropbear/src/cli-authinteract.c": "9bcc4d5431c73b77ee74bbcd704b332133996b069f693cce453423e6831a0ceb",
     "native/moy_ssh/dropbear/src/cli-authpasswd.c": "49a2de9dab5f45018de7f09510bef6cdbbe032daa0f6e5b096c9d37094cd7681",
     "native/moy_ssh/dropbear/src/cli-channel.c": "6a5fd7b6ec02db98772400acbf1c443a43294a2abe29765deb737665901962e8",
-    "native/moy_ssh/dropbear/src/cli-chansession.c": "b51ad5845bc13e6f89d7d799c9d19c5286d79aac23ec5f0e68050361a1327e0f",
+    "native/moy_ssh/dropbear/src/cli-chansession.c": "bc179a293ebae03e9f76adef2ddc9a1c6ff871002f46bb9e26355ce180e7b10f",
     "native/moy_ssh/dropbear/src/cli-kex.c": "23931a0e84c63accd58979c6b0b9de58b5b707117d974ea12cb622e6155a39df",
     "native/moy_ssh/dropbear/src/cli-session.c": "8d1ba33fdd6a3739ea78321227213a53b36cdb8f01fa0af01ac524547fe46095",
     "native/moy_ssh/dropbear/src/common-algo.c": "2b0eaac83105d4595d909433ee1d83b2bec2c292a0cfa4e50a3fd8f7d90a2560",
@@ -161,7 +161,7 @@
     "native/moy_ssh/dropbear/src/termcodes.h": "32bac9d625d76b54b3f281d210e8db832575e3f3ae708656153075739dac9688",
     "native/moy_ssh/dropbear/src/x11fwd.h": "795d480d4af21af02231f19ee37a21ebf5d7d5c1f0404c7802892e31115971d2"
   },
-  "patch": "67e535878636b1346d5c4e7e81eb5b788f0a528404244c4c33e8cc42d8b74670",
+  "patch": "8039556f216cd4cb85f629cd1e82e7bf51c81c1226780bdff3c6000581e98182",
   "sha256": "827d3f6e510e7554ee18d5c6a00dfee1a6a555559495e65e2e8f8d41c79eed84",
   "url": "https://github.com/mkj/dropbear/archive/refs/tags/DROPBEAR_2026.94.tar.gz",
   "version": "2026.94"

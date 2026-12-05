@@ -80,6 +80,7 @@ static int ssh_open(moy_sh_app_t *a, void *v, int argc, char **argv) {
     st->fd = -1;
     moy_sh_t *s = moy_sh_app_session(a);
     moy_sh_ssh_req_t *want = s->app_arg;
+    s->app_arg = NULL;                  // the command's stack: read once
     if (want == NULL) {                 // opened by name, not by the command
         say(a, "usage: ssh [-p PORT] USER@HOST[:PORT]\n");
         return 2;
@@ -97,7 +98,8 @@ static int ssh_open(moy_sh_app_t *a, void *v, int argc, char **argv) {
 #endif
     if (fd < 0) {
 #if SSH_CLIENT
-        say(a, fd == MOY_SSH_EBUSY ? "ssh: an SSH session is connected to this console\n"
+        // EBUSY: a session served, or the last one out still ending
+        say(a, fd == MOY_SSH_EBUSY ? "ssh: another SSH session runs on this console\n"
                                    : "ssh: out of memory\n");
 #endif
         return 1;

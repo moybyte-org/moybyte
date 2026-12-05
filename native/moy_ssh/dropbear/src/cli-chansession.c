@@ -486,6 +486,7 @@ do_escape(unsigned char c) {
 		case '.':
 			dropbear_exit("Terminated");
 			return 1;
+#ifndef DROPBEAR_MOY
 		case 0x1a:
 			/* ctrl-z */
 			cli_tty_cleanup();
@@ -494,6 +495,7 @@ do_escape(unsigned char c) {
 			cli_tty_setup();
 			cli_ses.winchange = 1;
 			return 1;
+#endif
 		case 'R':
 			/* rekey */
 			TRACE(("rekey"));

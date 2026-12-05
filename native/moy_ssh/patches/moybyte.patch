@@ -49,7 +49,8 @@ the server runs inside the kernel's process, one session served at a time.
   console's screen (moy_ssh_cli_winsize); a password is the one asked
   before the session (moy_ssh_cli_password) and an echoed prompt gets no
   answer; the host key is checked against the console's known hosts
-  (moy_ssh_cli_hostkey), not ~/.ssh/known_hosts and a tty prompt.
+  (moy_ssh_cli_hostkey), not ~/.ssh/known_hosts and a tty prompt; the
+  escapes are `~.` and `~R`, `~^Z` (suspend) being a process's.
 
 diff --git a/libtomcrypt/src/misc/crypt/crypt_cipher_descriptor.c b/libtomcrypt/src/misc/crypt/crypt_cipher_descriptor.c
 index ccc9890..1458331 100644
@@ -1275,6 +1276,22 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  	channel->writefd = STDOUT_FILENO;
  	setnonblocking(STDOUT_FILENO);
  
+@@ -435,6 +486,7 @@ do_escape(unsigned char c) {
+ 		case '.':
+ 			dropbear_exit("Terminated");
+ 			return 1;
++#ifndef DROPBEAR_MOY
+ 		case 0x1a:
+ 			/* ctrl-z */
+ 			cli_tty_cleanup();
+@@ -443,6 +495,7 @@ do_escape(unsigned char c) {
+ 			cli_tty_setup();
+ 			cli_ses.winchange = 1;
+ 			return 1;
++#endif
+ 		case 'R':
+ 			/* rekey */
+ 			TRACE(("rekey"));
 diff -ru a/src/cli-kex.c b/src/cli-kex.c
 --- a/src/cli-kex.c
 +++ b/src/cli-kex.c

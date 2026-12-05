@@ -1111,3 +1111,41 @@ def test_the_ssh_command_s_wrong_password_is_said_on_the_app_s_screen(client, ha
               "the refusal never showed")
     cli_send(client, "webkey 20")
     assert say(client, "noweb", "NOWEB") == "NOWEB"
+
+
+def test_the_ssh_app_s_tilde_dot_ends_its_session_here(client, harness):
+    """`~.` after an Enter, a key at a time, ends the session on the console's
+    side (Dropbear's escape), whatever the remote is doing."""
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+    cli_until(lambda: "password: " in web_out(client), "no password asked")
+    cli_send(client, "webtype " + PASSWORD)
+    cli_send(client, "webtype echo tilde-$((3*3))")
+    cli_until(lambda: "tilde-9" in web_out(client), "the remote's shell never answered")
+    for key in ("0d", "7e", "2e"):
+        time.sleep(0.3)
+        cli_send(client, "webkey " + key)
+    cli_until(lambda: "exited: Terminated" in web_out(client), "~. never ended the session")
+    cli_send(client, "webkey 20")
+    assert say(client, "noweb", "NOWEB") == "NOWEB"
+
+
+def test_a_face_that_ends_mid_session_leaves_the_next_ssh_its_own(client, harness):
+    """The face ending closes the app with its session running (the client
+    stopped); the next face's `ssh` gets a session of its own, not the last
+    one's end, and the radio goes back to none at each app's close."""
+    radio = client["out"] / "tree" / ".radio"
+    for word in ("first", "second"):
+        assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+        cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+        before = len(web_out(client))
+        cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+        cli_until(lambda: "password: " in web_out(client)[before:], "no password asked")
+        cli_send(client, "webtype " + PASSWORD)
+        cli_send(client, "webtype echo %s-$((5+5))" % word)
+        cli_until(lambda: "%s-10" % word in web_out(client)[before:],
+                  "the %s session never answered" % word)
+        assert "a key closes this" not in web_out(client)[before:]
+        assert say(client, "noweb", "NOWEB") == "NOWEB"
+        cli_until(lambda: radio.read_text().strip() == "0", "the radio was never let go")
