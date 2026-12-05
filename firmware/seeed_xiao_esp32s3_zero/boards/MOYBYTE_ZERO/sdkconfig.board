@@ -131,6 +131,13 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 # starts raising ValueError; the getter is unaffected.
 CONFIG_PM_ENABLE=
 
+# --- No PSRAM memtest at every boot -----------------------------------------
+# IDF's default writes and reads all 8 MB of the octal PSRAM before the app
+# starts ("Disable this for slightly faster startup"); the consoles and the P4s
+# boot without it, and this board's restart is its store going dark. The cost
+# is the boot's automatic bad-PSRAM detector.
+CONFIG_SPIRAM_MEMTEST=
+
 # --- The task watchdog: the serving loop's ----------------------------------
 # The store host's loop feeds it once a turn (device/zero_host.py's pump, over
 # native/moy_kernel/moy_wd.c, the consoles' #160 mechanism) and a timeout
