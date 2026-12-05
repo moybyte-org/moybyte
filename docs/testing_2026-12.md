@@ -372,15 +372,24 @@ The known sources this test names:
   in a session (#248's first item). This is drift in the other direction,
   and the probe catches it once the popover close is in the probe set.
 
-**How the plan handles the expected failures.** The drift checks are three
-(`tests/glass/test_perf.py`): the rates (`test_perf_drift_rates`: the idle
-loop, Star Catcher's fps and frame) assert from the first day; the gc heap
-and PSRAM (`test_perf_drift_gc_heap`, GitLab #62, which carries GitHub issue
-248) and internal SRAM's free, largest block and parts
-(`test_perf_drift_internal_sram`, GitLab #91, filed for it on 2026-12-01)
-are `xfail(strict=True)`. Strict means a fix turns the mark into a
-failure, so the mark goes with the fix. Each finding is classified in its
-issue:
+**How the drift checks hold.** They are three (`tests/glass/test_perf.py`):
+the rates (`test_perf_drift_rates`: the idle loop, Star Catcher's fps and
+frame) assert from the first day; the gc heap and PSRAM free outside it
+(`test_perf_drift_gc_heap`, GitLab #62, which carries GitHub issue 248) and
+internal SRAM's free, largest block and parts (`test_perf_drift_internal_sram`,
+GitLab #91) hold two bounds (owner, 2026-12-05, replacing the strict xfails
+of 2026-11-27, which could not fail on a session that lost more):
+
+- **The allowance** (`tools/perf_drift.py`'s `ALLOWANCE`): each console may
+  lose what it lost on 2026-12-03, before the step its entry names, plus a
+  small margin per metric, and no more. A session past it fails; one that
+  beats an entry by more than the margin warns that the entry can tighten.
+  An entry moves only with a fix that moved it.
+- **The gate**: each drift is a `drift ` metric of the record, held to the
+  board's history like every other metric, so a step inside the allowance
+  still fails the pass, and a failed one is never its own baseline.
+
+Each finding is classified in its issue:
 
 - **A leak.** Fix it.
 - **A cost paid at first use and kept on purpose.** Move it to boot, so
@@ -609,8 +618,8 @@ Each phase lands alone and keeps coverage.
   `tools/timings.py`'s 1.25× flag is.
 
 **P4. Performance in the suite, one protocol.**
-- The start probe and the drift test (memory metrics xfail with their
-  issues).
+- The start probe and the drift test (its memory metrics held to each
+  board's allowance and its history).
 - The roster, drag, Jet and Zero numbers taken in their tests.
 - The perf stage removed, the record and ledger changes made, and the docs
   of section 5 corrected.
@@ -635,9 +644,10 @@ Each phase lands alone and keeps coverage.
   weak point is the snapshot: a test added between P0 and P2 must be added
   to the snapshot by its own commit.
 - **New coverage looks like breakage.** The CoreS3's first compiled-tier
-  run, and the drift test's memory metrics, will fail on real bugs. Strict
-  xfails with issues keep the pass green on what was green, without hiding
-  the new failures.
+  run will fail on real bugs. Strict xfails with issues keep the pass green
+  on what was green, without hiding the new failures. The drift test's
+  memory metrics hold an allowance instead (section 5): a strict xfail
+  passes a session that loses more.
 - **A false perf gate is worse than no gate.** If a board's bands fail
   passes that measured nothing new, people stop trusting the pass. The
   re-measure, warming, the accept record and the per-metric MAD are the

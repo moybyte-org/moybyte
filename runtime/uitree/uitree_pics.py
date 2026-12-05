@@ -198,6 +198,17 @@ class PicEngine:
                 k[0], k[1], k[2], old[2]))
         return True
 
+    def release(self):
+        """Every decoded picture let go: its page let go whole
+        (`Engine.forget`)."""
+        for got in self.cache.values():
+            _let_go(got)
+        self.cache.clear()
+        self.used = 0
+        self.carts.clear()
+        self.owed.clear()
+        self.seen.clear()
+
     def forget_own(self, key):
         """The app put own picture `key` again: its decoded pixels let go.
         Answers whether any were held (a card showing them changes)."""

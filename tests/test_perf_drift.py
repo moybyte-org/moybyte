@@ -1,0 +1,157 @@
+"""tools/perf_drift.py: the allowance a session's memory drift is held to,
+and the drift metrics the perf gate holds to the board's history."""
+
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import perf_drift as pd                                         # noqa: E402
+import perf_pass as pp                                          # noqa: E402
+
+
+def probe(**kib):
+    return {name.replace("_", " "): pp.metric(v, "KiB", pp.HIGHER, n=1)
+            for name, v in kib.items()}
+
+
+def at_entry(board):
+    """A drift reading exactly the board's allowance entry."""
+    e = pd.ALLOWANCE[board]
+    return {n: e[n] for n in pd.NAMES if n in e}
+
+
+def test_moves_are_end_less_start_and_psram_is_net_of_the_gc_heap():
+    start = probe(heap_sram_free=100.0, heap_psram_free=4000.0, heap_gc_held=1000.0)
+    end = probe(heap_sram_free=90.0, heap_psram_free=3000.0, heap_gc_held=1512.0)
+    d = pd.moves(start, end)
+    assert d["heap sram free"] == -10.0
+    # 1000 KiB less PSRAM, 512 of it a gc area grown: 488 lost outside the gc heap
+    assert d[pd.PSRAM] == -488.0
+    assert d["heap gc held"] == 512.0
+    assert d["sram unnamed"] is None
+
+
+def test_a_record_s_drift_block_reads_as_the_metrics():
+    d = pd.of_block({"heap psram free": -1148.5, "heap gc held": 512.0,
+                     "heap sram free": -63.0})
+    assert d[pd.PSRAM] == -636.5 and d["heap sram free"] == -63.0
+    assert d["heap sram largest"] is None
+
+
+def test_the_entry_passes_and_one_past_the_margin_fails():
+    for board in pd.ALLOWANCE:
+        over, tighten = pd.judge(board, at_entry(board))
+        assert over == [] and tighten == [], board
+    d = at_entry("guition_s3")
+    d["heap sram free"] = -16.15 - 4.0          # the margin: still allowed
+    assert pd.judge("guition_s3", d) == ([], [])
+    d["heap sram free"] = -63.0                 # the 2026-12-03 step
+    over, _ = pd.judge("guition_s3", d)
+    assert [(n, b, i) for n, _v, b, i in over] == [("heap sram free", -20.15, "#91")]
+
+
+def test_held_more_is_worse_for_a_part_and_the_gc_heap():
+    d = at_entry("tdeck")
+    d["sram unnamed"] = 64.6
+    d["heap gc held"] = 1024.0
+    over, _ = pd.judge("tdeck", d)
+    assert sorted(n for n, *_ in over) == ["heap gc held", "sram unnamed"]
+
+
+def test_a_board_that_gets_better_is_told_to_tighten():
+    d = at_entry("p4")
+    d["heap sram free"] = -60.0
+    d[pd.PSRAM] = -965.4 + 10.0                 # inside the margin: no word
+    over, tighten = pd.judge("p4", d)
+    assert over == []
+    assert tighten == [("heap sram free", -60.0, -70.28)]
+    assert "heap sram free" in pd.tighten_text("p4", tighten)
+
+
+def test_a_board_with_no_entry_fails_on_what_it_measured():
+    over, tighten = pd.judge("elecrow_p4", {"heap sram free": -1.0, "sram usb": None})
+    assert over == [("heap sram free", -1.0, None, "#91")] and tighten == []
+    assert "no allowance for elecrow_p4" in pd.over_text("elecrow_p4", over)
+
+
+def test_a_part_the_board_lacks_is_absent_from_its_entry_and_its_metrics():
+    assert "sram usb" not in pd.ALLOWANCE["guition_s3"]
+    lacks = {"sram usb": pp.metric(None, "KiB", pp.LOWER, n=1, sram=True)}
+    start = dict(probe(heap_sram_free=100.0), **lacks)
+    end = dict(probe(heap_sram_free=99.0), **lacks)
+    got = pd.metrics(start, end)
+    assert "drift sram usb" not in got and "drift heap psram outside gc" not in got
+    assert got["drift heap sram free"]["value"] == -1.0
+
+
+def test_a_drift_the_end_lost_is_none_so_the_gate_reads_it_lost():
+    start = probe(heap_sram_free=100.0)
+    end = {"heap sram free": pp.metric(None, "KiB", pp.HIGHER, n=1)}
+    assert pd.metrics(start, end)["drift heap sram free"]["value"] is None
+
+
+def test_every_entry_holds_every_metric_but_the_parts_its_board_lacks():
+    for board, entry in pd.ALLOWANCE.items():
+        missing = [n for n in pd.NAMES if n not in entry and not n.startswith("sram ")]
+        assert not missing, (board, missing)
+        assert set(entry) - {"before"} <= set(pd.NAMES), board
+
+
+# -- the gate over the drift metrics --------------------------------------------
+
+
+def rec(commit, date, drift=None, metrics=None, worse=()):
+    r = pp.record("guition_s3", dict(metrics or {}), commit,
+                  protocol=pp.protocol(pp.PASS))
+    r["date"] = date
+    if drift is not None:
+        r["drift"] = drift
+    r["worse"] = list(worse)
+    return r
+
+
+def history(free):
+    return [rec("c%02d" % i, "2026-12-0%dT%02d:00:00" % (1 + i // 24, i % 24),
+                drift={"heap sram free": v, "heap psram free": -651.0,
+                       "heap gc held": 0.0})
+            for i, v in enumerate(free)]
+
+
+def test_the_gate_reads_the_drift_of_records_from_before_the_metric():
+    records = history([-63.0, -62.5, -63.2, -63.0, -62.8])
+    now = rec("new", "2026-12-06T00:00:00")
+    now["metrics"] = pd.metrics(probe(heap_sram_free=100.0), probe(heap_sram_free=37.0))
+    v = pp.verdict(records, now, "drift heap sram free")
+    assert v["baseline"] == -63.0 and v["flag"] == ""
+    now["metrics"] = pd.metrics(probe(heap_sram_free=100.0), probe(heap_sram_free=30.0))
+    assert pp.verdict(records, now, "drift heap sram free")["flag"] == pp.WORSE
+
+
+def test_a_step_inside_its_floor_is_no_move():
+    records = history([-63.0] * 5)
+    now = rec("new", "2026-12-06T00:00:00")
+    now["metrics"] = pd.metrics(probe(heap_sram_free=100.0), probe(heap_sram_free=34.0))
+    assert pp.verdict(records, now, "drift heap sram free")["flag"] == ""
+
+
+def test_a_gc_area_grown_or_not_is_no_move_and_a_second_is():
+    records = history([-63.0] * 5)
+    for held, flag in ((512.0, ""), (1536.0, pp.WORSE)):
+        now = rec("new", "2026-12-06T00:00:00")
+        now["metrics"] = pd.metrics(probe(heap_gc_held=1000.0),
+                                    probe(heap_gc_held=1000.0 + held))
+        assert pp.verdict(records, now, "drift heap gc held")["flag"] == flag, held
+
+
+def test_a_failed_drift_is_never_its_own_baseline():
+    records = history([-63.0] * 5)
+    records += [rec("bad%d" % i, "2026-12-05T1%d:00:00" % i,
+                    metrics=pd.metrics(probe(heap_sram_free=100.0),
+                                       probe(heap_sram_free=20.0)),
+                    worse=["drift heap sram free"]) for i in range(6)]
+    now = rec("new", "2026-12-06T00:00:00")
+    now["metrics"] = pd.metrics(probe(heap_sram_free=100.0), probe(heap_sram_free=20.0))
+    v = pp.verdict(records, now, "drift heap sram free")
+    assert v["baseline"] == -63.0 and v["flag"] == pp.WORSE

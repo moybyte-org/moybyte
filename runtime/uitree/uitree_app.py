@@ -257,9 +257,13 @@ class Engine(S.Builder):
         self.root = None
 
     def forget(self):
-        """Everything the page holds for a visit let go (the C engine's store
-        too): as `close` here."""
+        """Everything the page holds let go: its built tree, its decoded
+        pictures (the picture engine is made again at the next picture a
+        frame draws), and the C engine's store too."""
         self.close()
+        pics, self.pics = self.pics, None
+        if pics is not None:
+            pics.release()
 
     _started = False        # the frame's start ran in its hosted phase
 

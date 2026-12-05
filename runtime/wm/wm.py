@@ -356,8 +356,10 @@ class FullscreenStackWM:
 
     def on_nav(self):
         """A real top-of-stack change happened: bump the content generation so the
-        memoized layer stack (Stage 6c) rebuilds on the next access."""
+        memoized layer stack (Stage 6c) rebuilds on the next access, and give
+        back the bar strips of the kinds that left the stack."""
         self.content_gen += 1
+        self.ws.bar_layer.drop_left(self.stack)
 
     def note_content_change(self):
         """Signal that the ACTIVE content layer changed WITHOUT a stack push/pop -- the

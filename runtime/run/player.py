@@ -216,8 +216,9 @@ from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 
 # Compiled-code cache (#66 exec-arena fix, see Player.start): one entry per
 # cart, keyed by the source's (len, hash) -- so the native emitter runs once
-# per source VERSION, not once per PLAY. Module-level: survives Player runs,
-# dies with the VM (exactly the arena's own lifetime).
+# per source VERSION while its machine code is in the arena. It lives exactly
+# as long as the arena's blobs: emptied with them where a front run ends with
+# no running set (Player._release_native_code) and at a compile miss.
 _CODE_CACHE = {}
 
 
@@ -823,6 +824,10 @@ class Player(PlayerDiag):
         # A cart-supplied palette (spec 2.2) dies with its run -- the system
         # surfaces underneath get the default table back.
         self._restore_palette()
+        # ...and the touch pad it stood beside: its faces' memory goes.
+        tp = getattr(self.ws, "tpad", None)
+        if tp is not None:
+            tp.release()
         ns = self.ns
         # Was there a world to drop? The collect below and the exit diags are
         # for the heap a RUN leaves behind; go_home reaches here from the desk
@@ -897,8 +902,26 @@ class Player(PlayerDiag):
                 pass
             self._diag_frag(big)   # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
+            self._release_native_code()
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
+
+    def _release_native_code(self):
+        """The esp32 port's exec arena given back as the front run ends with
+        no running set (#91): its blobs are internal SRAM (MALLOC_CAP_EXEC),
+        the dead run's machine code is all they hold, and kept to the next
+        compile miss they were held at the desk, where a radio's start needs
+        that SRAM, and read as the session's internal SRAM drift. The cache
+        goes with them (its code objects run those blobs), so playing the same
+        cart again compiles it again. With a running set beside the front, or
+        for a run that is not the front, other worlds' code is in the arena and
+        nothing is given back (the compile miss's rule)."""
+        procs = getattr(self.ws, "procs", None)
+        if (procs is not None and procs.list) or getattr(self.ws, "run", None) is not self.run:
+            return
+        if _CODE_CACHE:
+            _CODE_CACHE.clear()
+            _free_native_code()
 
     def _maybe_diag_slow_logic(self, upd_us, render_us, audio_us):
         # Microseconds since 2026-08-14 (see the note at the call site); the gate
@@ -1592,13 +1615,12 @@ class Player(PlayerDiag):
         # a heavy cart; the emitter then died on a ~300-byte MemoryError and the
         # silent bytecode fallback HALVED the cart's logic speed ("the floor",
         # logic 6.5 -> 13-17ms; nfail= in RUNSTART names it). So compile ONCE per
-        # (cart, source version): the cache key is the source's (len, hash) and
-        # re-PLAYs of unchanged source re-exec the SAME code object -- its blobs
-        # are immortal in the arena anyway, so reuse costs nothing and saves the
-        # ~110-210ms recompile per PLAY too. An EDIT legitimately recompiles (new
-        # hash -> one new blob-set; the old one still leaks -- the arena has no
-        # free -- so a marathon edit session can still exhaust it, but at the
-        # per-edit rate instead of the per-PLAY rate; the fallback stays graceful).
+        # (cart, source version) while its blobs are in the arena: the cache key
+        # is the source's (len, hash), and a start of unchanged source with the
+        # arena still holding it (a run beside a running set) re-execs the SAME
+        # code object. A front run's end with no running set gives the arena
+        # and the cache back (_release_native_code), so the next PLAY compiles
+        # again. An EDIT recompiles (new hash -> one new blob-set).
         _ckey = project.cart.get("path") or id(project.cart)
         _csig = (len(src), hash(src))
         _hit = _CODE_CACHE.get(_ckey)

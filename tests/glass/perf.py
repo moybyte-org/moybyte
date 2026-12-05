@@ -36,6 +36,7 @@ import os
 import time
 
 import glass
+import perf_drift
 import perf_pass
 
 PROBE_CART = "Star Catcher"
@@ -200,6 +201,27 @@ def gate(st, taken):
     RUN.phases.update(st.phases)
     RUN.conditions.update({k: v for k, v in st.conditions.items()
                            if k not in RUN.conditions})
+    return worse
+
+
+def gate_drift(names):
+    """[(name, value, baseline, band %)] of the `drift ` metrics of `names`
+    (tools/perf_drift.py) the gate fails against the board's history, which
+    are the record's `worse`. The end probe took each of its readings past
+    its band of the start twice already, so none is taken again."""
+    records = perf_pass.history(glass.BOARD)
+    accepts = perf_pass.history(glass.BOARD, accepts=True)
+    rec = record()
+    worse = []
+    for name in names:
+        key = perf_drift.DRIFT + name
+        m = RUN.metrics.get(key)
+        if m is None:
+            continue
+        v = perf_pass.verdict(records, rec, key, m, accepts)
+        if v["flag"] in perf_pass.FAILS:
+            worse.append((key, m["value"], v["baseline"], v["band"]))
+    RUN.worse.extend(n for n, _v, _b, _bd in worse)
     return worse
 
 

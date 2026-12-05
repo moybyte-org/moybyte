@@ -108,7 +108,9 @@ enum { MOY_TPAD_BACK = -1, MOY_TPAD_GAME = 0, MOY_TPAD_MINE = 1 };
 
 // -- the console's ---------------------------------------------------------------
 
-// The geometry (MOY_TPAD_GEO int16 words): every face and the front's hold go.
+// The geometry (MOY_TPAD_GEO int16 words): every face and the front's hold go,
+// and a geometry without the stick, A and B (all zeros: the console's pad let
+// go at its game's end, TouchPad.release) frees the faces' block.
 // 0, or -1 for a short buffer or no room for the faces.
 int moy_tpad_geo(const uint8_t *geo, size_t n);
 // The control a press at glass (x, y) lands on, MOY_TPAD_NONE for none.
