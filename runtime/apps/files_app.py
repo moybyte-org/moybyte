@@ -20,12 +20,14 @@ the page's foot, the one Enter does last: OPEN in the owning app (Enter, or
 a tap on the row, does the same), OPEN WITH (the "open with" menu of the apps
 whose manifest opens the file's type, runtime/system/intents.py, the one
 picked becoming the choice), RENAME in a dialog (Paint's open picture follows
-it, `artwork.follow`), DUPLICATE, WALLPAPER / USE IN GAME / USED IN for a
+it, `artwork.follow`), MOVE to another place that keeps its type (a dialog of
+the places; `FilesAppLayer.move_kinds`), DUPLICATE, WALLPAPER / USE IN GAME / USED IN for a
 drawing (`picture_copies.PictureCopies`), SEND to a console nearby where the
 console's radio link can come up (`intents.Intents.send`,
 runtime/run/link_beam.py), and DELETE, which moves it to the restorable
-Trash and never destroys -- the Trash restores, and emptying it is the one
-verb that asks first.
+Trash and never destroys -- the Trash restores, Ctrl+Z takes the last
+Deletes back out in turn, and emptying the Trash is the one verb that asks
+first.
 
 A `.moy` cartridge identity on the launcher (`moybyte.files.moy`) backed by
 a SYSTEM process. Projects is a place beside the file kinds but never a store
@@ -101,11 +103,16 @@ CART_KIND = {
     "theme": ("Theme", "wallpaper"),
 }
 
-# A verb's row field (the current row offers it where true) and the action
-# that does it, in the foot's order: Enter's verb last.
-VERBS = (("WITH", "v_with"), ("NAME", "v_name"), ("COPY", "v_copy"), ("WALL", "v_wall"),
-         ("GAME", "v_game"), ("USE", "v_use"), ("SEND", "v_send"), ("DEL", "v_del"),
-         ("PLAY", "v_play"), ("RUN", "v_run"), ("RESTORE", "v_restore"), ("OPEN", "v_open"))
+# A verb and the action that does it, in the foot's order: Enter's verb last.
+VERBS = (("WITH", "v_with"), ("NAME", "v_name"), ("MOVE", "v_move"), ("COPY", "v_copy"),
+         ("WALL", "v_wall"), ("GAME", "v_game"), ("USE", "v_use"), ("SEND", "v_send"),
+         ("DEL", "v_del"), ("PLAY", "v_play"), ("RUN", "v_run"), ("RESTORE", "v_restore"),
+         ("OPEN", "v_open"))
+# The row field each verb's action stands on (the current row offers it where
+# true): the action's own name, but the three a drawing alone offers, which
+# share one (a model holds at most 16 fields, native/moy_uitree).
+FIELD = {"WALL": "v_pic", "GAME": "v_pic", "USE": "v_pic"}
+FIELDS = tuple(sorted({FIELD.get(v, a) for v, a in VERBS}))
 
 
 def _cap(word):
@@ -153,23 +160,24 @@ def row_id(i):
 s = ui.state(
     places=ui.model(key="id", id="", label="", icon="", count=""),
     place=ui.row_of("places"),
-    files=ui.model(key="id", id="", name="", kind="", icon="", v_with=False, v_name=False,
-                   v_copy=False, v_wall=False, v_game=False, v_use=False, v_send=False, v_del=False,
-                   v_play=False, v_run=False, v_restore=False, v_open=False),
+    files=ui.model(key="id", id="", name="", kind="", icon="", **{f: False for f in FIELDS}),
     cur=ui.row_of("files"),
     any=False,                      # the place lists a file
     trashed=False,                  # the Trash holds something: Empty
+    untrash=False,                  # a Delete this session can take back: Ctrl+Z
     in_trash=False,                 # the place is the Trash
     caption="",                     # the place's name over a handheld's list
     none_line="",                   # what an empty place says
     view=ui.enum("places", "files", init="places"),     # what a handheld shows (the desk shows both)
     status="",                      # what the last verb did, at the foot's start
-    asking=ui.enum("none", "rename", "empty", "game", "used", init="none"),
+    asking=ui.enum("none", "rename", "empty", "game", "used", "move", init="none"),
     typed="",                       # the rename dialog's name
     empty_line="",                  # the Trash's count, as emptying it says it
     targets=ui.model(key="id", id="", title=""),        # Use in game's projects
     target=ui.row_of("targets"),
     uses=ui.model(key="id", id="", label="", note=""),  # Used in's copies
+    dests=ui.model(key="id", id="", label="", icon=""), # Move to's places
+    dest=ui.row_of("dests"),
     use=ui.row_of("uses"),
     menu=False,                     # the current file's verbs as a menu (a right click, a long press)
     menu_title="",                  # ...its name over them
@@ -221,6 +229,10 @@ def del_key(c):
     _f()._act("DEL")
 
 
+def undel_key():
+    _f()._act("UNDEL")
+
+
 def rename_key(row):
     """F2 (`FilesAppLayer.handle_input`): the current row's Rename."""
     _verb("NAME")(row)
@@ -243,6 +255,10 @@ def resend(row):
     _f()._resend(int(row.id))
 
 
+def move_it(row):
+    _f()._move_commit(int(row.id))
+
+
 def cancel():
     _f()._close_dialog()
 
@@ -261,11 +277,12 @@ ui.action("back", "Back", back, when="!@desk && view=files", off="hide")
 ui.action("pick_place", "Show", pick_place, takes="row", hint="")
 ui.action("open_place", "Open", open_place, takes="row")
 ui.action("open", "Open", open_row, takes="row")
-_LABELS = {"WITH": "Open with…", "NAME": "Rename", "COPY": "Duplicate", "WALL": "Wallpaper",
+_LABELS = {"WITH": "Open with…", "NAME": "Rename", "MOVE": "Move to…", "COPY": "Duplicate", "WALL": "Wallpaper",
            "GAME": "Use in game", "USE": "Used in", "SEND": "Send", "DEL": "Delete", "PLAY": "Play",
            "RUN": "Run", "RESTORE": "Restore", "OPEN": "Open"}
-for _v, _field in VERBS:
-    ui.action(_field, _LABELS[_v], _verb(_v), takes="row", row="cur", when="cur." + _field, off="hide")
+for _v, _act in VERBS:
+    ui.action(_act, _LABELS[_v], _verb(_v), takes="row", row="cur",
+              when="cur." + FIELD.get(_v, _act), off="hide")
 ui.action("empty", "Empty", empty_trash, when="in_trash && trashed", off="hide")
 ui.action("del_key", "Delete", del_key, takes="char", chars="\b\x7f",
           when="files_shown && cur.v_del && asking=none", off="hide")
@@ -276,8 +293,12 @@ ui.action("f2_name", "Rename", rename_key, takes="row", row="cur",
           when="files_shown && cur.v_name && asking=none && !menu", off="hide", hint="")
 ui.action("dup_key", "Duplicate", _verb("COPY"), takes="row", row="cur", keys=("ctrl+d",),
           when="files_shown && cur.v_copy && asking=none", off="hide", hint="")
+# Ctrl+Z takes the last Delete back out of the Trash, as a desktop's file
+# manager does.
+ui.action("undel_key", "Undo", undel_key, keys=("ctrl+z",),
+          when="files_shown && untrash && asking=none", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
-          when="files_shown && asking=none && !menu", off="hide", hint="")
+          when="files_shown && asking=none && !menu", off="hide")
 ui.action("close_menu", "Close", close_menu)
 ui.action("cancel", "Cancel", cancel)
 ui.action("rename_it", "Rename", rename_it)
@@ -285,9 +306,10 @@ ui.action("empty_it", "Empty", empty_it)
 ui.action("add", "Add", add, takes="row", row="target", off="hide")
 ui.action("close_used", "Close", cancel)
 ui.action("resend", "Send again", resend, takes="row", row="use", off="hide")
+ui.action("move_it", "Move", move_it, takes="row", row="dest", off="hide")
 
 # Each verb's icon at the foot, and its button's kind.
-_ICONS = {"WITH": "app", "NAME": "pencil", "COPY": "dup", "WALL": "wallpaper", "GAME": "game",
+_ICONS = {"WITH": "app", "NAME": "pencil", "MOVE": "folder", "COPY": "dup", "WALL": "wallpaper", "GAME": "game",
           "USE": "search", "SEND": "export", "DEL": "del", "PLAY": "play", "RUN": "run",
           "RESTORE": "back", "OPEN": "folder_open"}
 _KINDS = {"DEL": "danger", "RESTORE": "primary", "OPEN": "primary"}
@@ -301,7 +323,7 @@ def _places():
 
 def _list():
     with ui.scroll("list"):
-        with ui.rows("files", cur="cur"):
+        with ui.rows("files", cur="cur", pick=True):
             ui.link("open", "{.kind}", icon="{.icon}", label="{.name}")
     ui.label("{none_line}", tone="dim", shown="!any")
 
@@ -340,6 +362,9 @@ def files_page():
         with ui.dialog("Use in a game", ["cancel", "add"], shown="asking=game"):
             with ui.rows("targets", cur="target"):
                 ui.link("add", icon="game", label="{.title}")
+        with ui.dialog("Move to", ["cancel", "move_it"], shown="asking=move"):
+            with ui.rows("dests", cur="dest"):
+                ui.link("move_it", icon="{.icon}", label="{.label}")
         with ui.dialog("Used in", ["close_used", "resend"], shown="asking=used"):
             with ui.rows("uses", cur="use", empty="Not used yet."):
                 ui.link("resend", "{.note}", icon="game", label="{.label}")
@@ -367,16 +392,18 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
     """The Files app: the page's engine, and what its handlers ask of the
     console (the store, the router, the verbs)."""
 
-    PICTURE_ACTIONS = ("OPEN", "WITH", "NAME", "COPY", "WALL", "GAME", "USE", "DEL")
-    DOC_ACTIONS = ("OPEN", "WITH", "NAME", "COPY", "DEL")   # the kinds the router opens
+    # MOVE stands where the file has another place to go (`move_kinds`).
+    PICTURE_ACTIONS = ("OPEN", "WITH", "NAME", "MOVE", "COPY", "WALL", "GAME", "USE", "DEL")
+    DOC_ACTIONS = ("OPEN", "WITH", "NAME", "MOVE", "COPY", "DEL")   # the kinds the router opens
     # A vault SCRIPT is a PROGRAM, so RUN leads (docs/history/text_editing_2026-09.md
     # step 6). OPEN stays beside it: a script is still text, and editing it is
     # the other thing you do with one.
-    SCRIPT_ACTIONS = ("RUN", "OPEN", "WITH", "NAME", "COPY", "DEL")
-    PLAIN_ACTIONS = ("WITH", "NAME", "COPY", "DEL")     # kinds the shell opens no door to
+    SCRIPT_ACTIONS = ("RUN", "OPEN", "WITH", "NAME", "MOVE", "COPY", "DEL")
+    PLAIN_ACTIONS = ("WITH", "NAME", "MOVE", "COPY", "DEL")     # kinds the shell opens no door to
     # An arrival is opened (the door its type takes, through "open with";
-    # never RUN, whatever it is), sent on, or deleted to the Trash.
-    DOWNLOAD_ACTIONS = ("OPEN", "WITH", "DEL")
+    # never RUN, whatever it is), moved to the place that keeps its type,
+    # sent on, or deleted to the Trash.
+    DOWNLOAD_ACTIONS = ("OPEN", "WITH", "MOVE", "DEL")
     PROJECT_ACTIONS = ("OPEN", "PLAY")
     THEME_ACTIONS = ("OPEN",)
     TRASH_ACTIONS = ("RESTORE",)
@@ -384,6 +411,9 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
     # can beam (runtime/run/link_beam.py): a project as its cart, a file as
     # it is; recordings and stories are folders, which a beam does not carry.
     SEND_KINDS = (PROJECTS, "docs", "drawings", "sprites", "music", "downloads")
+    # The kinds a file MOVEs between (native/moy_store's moy_uf_move): one file
+    # each, never a folder kind's item, a project or the system's.
+    MOVE_KINDS = ("docs", "drawings", "sprites", "music", "downloads")
 
     def __init__(self, ctx, names=None):
         super().__init__(ctx, names)
@@ -397,10 +427,12 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self.rows = ()                # (name, kind, kind label, icon, cart) per row
         self.counts = {}
         self.trash = ()
+        self._trashed = []            # (kind, name in the Trash) each Delete put there
         self._save_failed = False
         self.project_names = ()       # Use in game's targets
         self.used_rows = ()           # provenance "used in:" rows (#108 phase 2)
         self.used_name = None
+        self.move_to = ()             # Move to's (place label, kind) rows
 
     _ev = 0                       # the key event the last frame's keys held
 
@@ -614,8 +646,11 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
     def _model_row(self, i, r, place, send):
         labels = self._labels(place, r[1], r[0], send)
         row = {"id": row_id(i), "name": r[0], "kind": r[2], "icon": r[3]}
-        for v, field in VERBS:
-            row[field] = v in labels
+        for f in FIELDS:
+            row[f] = False
+        for v, act in VERBS:
+            if v in labels:
+                row[FIELD.get(v, act)] = True
         return row
 
     def _refresh(self, keep=None):
@@ -657,6 +692,8 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
 
     def _labels(self, place, kind, name, send):
         labels = self._row_labels(place, kind, name)
+        if "MOVE" in labels and not self.move_kinds(kind, name):
+            labels = tuple(v for v in labels if v != "MOVE")
         if send and kind in self.SEND_KINDS:
             if labels[-1:] == ("DEL",):
                 return labels[:-1] + ("SEND", "DEL")
@@ -679,6 +716,28 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
                 return self.SCRIPT_ACTIONS
             return self.DOC_ACTIONS
         return self.PLAIN_ACTIONS
+
+    def move_kinds(self, kind, name):
+        """The places file `name` of `kind` can MOVE to, each with the kind
+        there that keeps its type: ((place label, icon, kind), ...). A place
+        whose kinds keep no file of its type is not one (a picture never goes
+        to Documents), and neither is its own."""
+        if kind not in self.MOVE_KINDS:
+            return ()
+        from moy_store_base import FILE_KIND_DIRS
+        whole = _modes.file_name(kind, name)
+        out = []
+        for _key, label, icon, kinds in PLACES:
+            if kind in kinds:
+                continue
+            for k in kinds:
+                if k not in self.MOVE_KINDS:
+                    continue
+                got = _intents.split(FILE_KIND_DIRS[k] + "/" + whole)
+                if got is not None and got[0] == k:
+                    out.append((label, icon, k))
+                    break
+        return tuple(out)
 
     # -- the router -----------------------------------------------------------
 
@@ -820,6 +879,9 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
                     len(self.trash), "item is" if len(self.trash) == 1 else "items are")
                 s.asking = "empty"
             return
+        if verb == "UNDEL":
+            self._undelete()
+            return
         if row is None:
             return
         name, kind = row[0], row[1]
@@ -848,6 +910,12 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             s.typed = name[:self.RENAME_MAX]
             s.asking = "rename"
             ui.focus("typed")
+        elif verb == "MOVE":
+            self.move_to = self.move_kinds(kind, name)
+            s.dests = [{"id": str(i), "label": d[0], "icon": d[1]}
+                       for i, d in enumerate(self.move_to)]
+            s.dest = "0" if self.move_to else ""
+            s.asking = "move"
         elif verb == "COPY":
             res = self._store.duplicate(kind, name)
             if self._persist(res):
@@ -870,7 +938,10 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             s.use = "0" if self.used_rows else ""
             s.asking = "used"
         elif verb == "DEL":
-            if self._persist(self._store.delete(kind, name)):
+            res = self._store.delete(kind, name)
+            if self._persist(res):
+                self._trashed.append((kind, res[0] or name))
+                s.untrash = True
                 self.status = "Moved to the Trash"
                 cur = self.cur
                 self._refresh()
@@ -897,12 +968,27 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
                 self._refresh(keep=new)
         self._focus_cur()
 
+    def _undelete(self):
+        """Ctrl+Z: the last Delete's item back out of the Trash, current
+        in the place that lists it."""
+        if not self._trashed:
+            return
+        kind, held = self._trashed.pop()
+        s.untrash = bool(self._trashed)
+        res = self._store.restore(kind, held)
+        if self._persist(res):
+            self.status = "Restored " + (res[0] or held)
+            self._refresh(keep=res[0] or held)
+
     @_inside
     def _restore(self, index):
         try:
             name, kind = self.rows[index][0], self.rows[index][1]
         except IndexError:
             return
+        if (kind, name) in self._trashed:
+            self._trashed.remove((kind, name))
+            s.untrash = bool(self._trashed)
         if self._persist(self._store.restore(kind, name)):
             self.status = "Restored " + name
             self._refresh()
@@ -911,6 +997,8 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
     def _empty_trash(self):
         s.asking = "none"
         if self._persist(self._store.empty_trash()):
+            self._trashed = []
+            s.untrash = False
             self.status = "The Trash is empty"
         self._refresh()
         self._focus_cur()
@@ -927,6 +1015,21 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             else:
                 self.status = art.last_error or "Can't send"
             self._uses()
+
+    @_inside
+    def _move_commit(self, i):
+        """The current file moved to Move to's row i, under the name its new
+        kind keeps it by; the place shows the row after it, as a delete's."""
+        row = self._row()
+        s.asking = "none"
+        if row is not None and 0 <= i < len(self.move_to):
+            label, _icon, to = self.move_to[i]
+            if self._persist(self._store.move(row[1], row[0], to)):
+                self.status = "Moved to " + label
+                cur = self.cur
+                self._refresh()
+                self.cur = min(cur, len(self.rows) - 1)
+        self._focus_cur()
 
     @_inside
     def _game_pick(self, i):

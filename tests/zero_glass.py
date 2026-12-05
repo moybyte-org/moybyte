@@ -234,11 +234,17 @@ class Repl:
         """Ctrl-C, then the raw REPL. `clean`: a soft reset there too, which
         in the raw REPL starts no main.py, so the code runs on an empty heap
         (the C3's is small, and the stopped host's objects fill it) -- and
-        whatever the host served, its sockets included, is gone."""
+        whatever the host served, its sockets included, is gone. A Ctrl-C
+        is sent again, up to three, while no prompt has come 0.3 s after
+        it: one the host's loop caught leaves it running."""
         for _ in range(3):
             self.ser.write(b"\r\x03")
             self.ser.flush()
-            time.sleep(0.3)
+            try:
+                self._until(lambda b: b.endswith(b">>> "), 0.3, "prompt")
+                break
+            except ReplError:
+                pass
         self.ser.reset_input_buffer()
         self.ser.write(b"\r\x01")
         self.ser.flush()

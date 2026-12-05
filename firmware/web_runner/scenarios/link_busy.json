@@ -1,0 +1,20 @@
+{
+ "query": "?handheld=1&dev=1",
+ "boot_ms": 15000,
+ "steps": [
+  {
+   "note": "A BUSY BOARD. The twin's --busy-after answers /sync 503 {\"error\":\"busy\"} for ten seconds, as a Zero answers a request its one heap has no room for. The board answered, so the page says nothing: neither the goodbye (\"the console took its screen back\") nor a lost board.",
+   "wait": 2000
+  },
+  {
+   "js": "JSON.stringify({at:'live',link:window.__moyLink||null})"
+  },
+  {
+   "note": "Nothing is touched: the idle heartbeat's GET /sync meets the busy window and comes out of it.",
+   "wait": 28000
+  },
+  {
+   "js": "JSON.stringify({at:'after',link:window.__moyLink||null,head:(window.__moyLinkCard?window.__moyLinkCard.head:'')})"
+  }
+ ]
+}

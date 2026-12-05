@@ -172,6 +172,16 @@ shown on its way, and Alt's release ends the walk
 it; a browser page has it only in its own fullscreen, whose keyboard lock
 takes the chord from the OS (§9a).)*
 
+*(Status 2026-12-04 — THE WINDOW KEYS: Super+Up puts the focused window full
+screen, Super+Down brings it back from full screen and else minimises it, and
+Super+W closes it, each doing what the button its strip carries does, so a
+full-screen game, which carries none, only comes back from full screen
+(`ConsoleInput._window_key`, `WindowedWM.window_key`); F11 still toggles full
+screen. A keyboard with a Super has them: a board's USB or BLE one (a Mac
+keyboard's Cmd is its Super), the host's where its own desktop leaves the
+chord, and a browser page only in its own fullscreen, whose keyboard lock
+takes Super from the OS but on a Mac. The T-Deck has no desk.)*
+
 *(Status 2026-07-31 — PLAY INTENT, #178: `run(cart)` stays one verb, but the
 windowed tier reads WHY it was called to pick the playtest window's default
 size. A **PLAY from the Editor is a dev action** — the window opens at **2× of

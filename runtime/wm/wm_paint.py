@@ -1570,14 +1570,22 @@ class WindowPaint:
             self._win_touched = True
             self._fresh(win)              # the move stamps its page
         elif not focused and (win._look_gen != self.ws.look.look_gen or win._marked
-                              or landed or self._behind_moved(win)):
+                              or landed or win._owed or self._behind_moved(win)):
             # A background window's retained buffer under an older look,
             # drawn while it had the focus mark, before a picture its page
-            # waited for landed, or behind what its content shows now
-            # (`Layer.moved`).
+            # waited for landed, before a hover or the wheel changed its page
+            # (`WindowRoute._into_behind`), or behind what its content shows
+            # now (`Layer.moved`).
             win._look_gen = self.ws.look.look_gen
             self._win_touched = True
+            was = _ui_draw.moving_take()
             self.prewarm(win)
+            # a page the wheel set gliding is drawn again until it rests
+            win._owed = _ui_draw.moving_take()
+            if win._owed:
+                win._stamp_streak = 0
+            if was or win._owed:
+                _ui_draw.moving_mark()
         elif not focused:
             self._fresh(win)
         if focused and not moving:

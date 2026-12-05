@@ -1,5 +1,4 @@
-// moy_hid: the BLE HID keyboard central's state machine. moy_hid.h has the
-// contract.
+// moy_hid: the BLE HID central's state machine. moy_hid.h has the contract.
 
 #include "moy_hid.h"
 
@@ -223,8 +222,9 @@ uint16_t moy_hid_usage(int32_t ev) {
 
 enum {
     B_LEFT = 1u << 0, B_RIGHT = 1u << 1, B_UP = 1u << 2, B_DOWN = 1u << 3,
-    B_A = 1u << 4, B_B = 1u << 5, B_RUN = 1u << 6, B_STOP = 1u << 10,
-    B_START = 1u << 14, B_FULL = 1u << 15,
+    B_A = 1u << 4, B_B = 1u << 5, B_RUN = 1u << 6, B_HOME = 1u << 7, B_X = 1u << 8,
+    B_Y = 1u << 9, B_STOP = 1u << 10, B_SELECT = 1u << 13, B_START = 1u << 14,
+    B_FULL = 1u << 15,
 };
 
 // The GUI keys (left 0x08, right 0x80): Super, the console's system key.
@@ -291,25 +291,106 @@ static bool addr_eq(const moy_hid_addr_t *a, const moy_hid_addr_t *b) {
 }
 
 static void copy_name(char *dst, const char *src) {
-    snprintf(dst, MOY_HID_NAME, "%s", src && src[0] ? src : "BLE keyboard");
+    snprintf(dst, MOY_HID_NAME, "%s", src && src[0] ? src : "BLE device");
+}
+
+// A link free: no connection, nothing out, no pad.
+static void free_link(moy_hid_link_t *l) {
+    memset(l, 0, sizeof(*l));
+    l->conn = -1;
+    l->write_pending = -1;
+    l->read_pending = -1;
+    l->pad = -1;
 }
 
 void moy_hid_init(moy_hid_t *h, const moy_hid_ops_t *ops, moy_input_t *table, uint32_t src) {
     memset(h, 0, sizeof(*h));
     MOY_DRV_LOCK_INIT(&h->lock);
     moy_hidin_init(&h->in);
+    for (int k = 0; k < MOY_HID_PADS; k++) {
+        moy_hidin_init(&h->pads[k]);
+    }
     h->ops = ops;
     h->table = table;
     h->src = src;
+    h->nlinks_max = MOY_HID_LINKS;
+    h->npeers_max = MOY_HID_PEERS;
     h->enabled = true;
-    h->conn = -1;
-    h->write_pending = -1;
+    for (int i = 0; i < MOY_HID_LINKS; i++) {
+        free_link(&h->links[i]);
+    }
     h->pending_scan = -1;
     h->want_player = -1;
+    h->reader = -1;
     h->state = MOY_HID_OFF;
 }
 
-// The device list: the picked keyboard first, every newly seen peer after.
+// -- the paired list and the links ----------------------------------------------------
+
+static int peer_at(const moy_hid_t *h, const moy_hid_addr_t *addr) {
+    for (uint8_t i = 0; i < h->npeers; i++) {
+        if (addr_eq(&h->peers[i].addr, addr)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static moy_hid_link_t *link_of(moy_hid_t *h, uint16_t conn) {
+    for (int i = 0; i < h->nlinks_max; i++) {
+        if (h->links[i].conn == (int32_t)conn) {
+            return &h->links[i];
+        }
+    }
+    return NULL;
+}
+
+static moy_hid_link_t *link_to(moy_hid_t *h, const moy_hid_addr_t *addr) {
+    for (int i = 0; i < h->nlinks_max; i++) {
+        if (h->links[i].conn >= 0 && addr_eq(&h->links[i].addr, addr)) {
+            return &h->links[i];
+        }
+    }
+    return NULL;
+}
+
+static int links_up(const moy_hid_t *h) {
+    int n = 0;
+    for (int i = 0; i < h->nlinks_max; i++) {
+        n += h->links[i].conn >= 0;
+    }
+    return n;
+}
+
+static bool any_ready(const moy_hid_t *h) {
+    for (int i = 0; i < h->nlinks_max; i++) {
+        if (h->links[i].conn >= 0 && h->links[i].state == MOY_HID_READY) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A paired peripheral without a link, and a link free for it: what a
+// background scan looks for.
+static bool want_link(moy_hid_t *h) {
+    if (links_up(h) >= h->nlinks_max) {
+        return false;
+    }
+    for (uint8_t i = 0; i < h->npeers; i++) {
+        if (link_to(h, &h->peers[i].addr) == NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A report stream's tag in `in`: its link and its index, never 0.
+static uint16_t tag_of(const moy_hid_t *h, const moy_hid_link_t *l, uint8_t report) {
+    return (uint16_t)(1 + (l - h->links) * MOY_HID_INPUTS + report);
+}
+
+// The device list: the paired peripherals first, every newly seen peer after.
 static int remember(moy_hid_t *h, const moy_hid_addr_t *addr, const char *name, int8_t rssi) {
     for (uint8_t i = 0; i < h->ndev; i++) {
         if (addr_eq(&h->devs[i].addr, addr)) {
@@ -325,12 +406,8 @@ static int remember(moy_hid_t *h, const moy_hid_addr_t *addr, const char *name, 
     if (h->ndev == MOY_HID_DEVICES) {
         return -1;
     }
-    bool first = h->has_pref && addr_eq(addr, &h->pref);
     MOY_DRV_LOCK(&h->lock);
-    int at = first ? 0 : h->ndev;
-    if (first) {
-        memmove(&h->devs[1], &h->devs[0], h->ndev * sizeof(h->devs[0]));
-    }
+    int at = h->ndev;
     h->devs[at].addr = *addr;
     copy_name(h->devs[at].name, name);
     h->devs[at].rssi = rssi;
@@ -339,55 +416,122 @@ static int remember(moy_hid_t *h, const moy_hid_addr_t *addr, const char *name, 
     return at;
 }
 
-static void clear_reports(moy_hid_t *h) {
+static void unlist(moy_hid_t *h, const moy_hid_addr_t *addr) {
     MOY_DRV_LOCK(&h->lock);
-    h->nreports = 0;
+    for (uint8_t i = 0; i < h->ndev; i++) {
+        if (addr_eq(&h->devs[i].addr, addr)) {
+            memmove(&h->devs[i], &h->devs[i + 1], (h->ndev - i - 1) * sizeof(h->devs[0]));
+            h->ndev--;
+            break;
+        }
+    }
     MOY_DRV_UNLOCK(&h->lock);
+}
+
+// `addr` added to the paired list (named `name`, renamed if listed); false
+// when the list is full.
+static bool pair_peer(moy_hid_t *h, const moy_hid_addr_t *addr, const char *name) {
+    int at = peer_at(h, addr);
+    if (at < 0) {
+        if (h->npeers >= h->npeers_max) {
+            return false;
+        }
+        at = h->npeers++;
+        h->peers[at].addr = *addr;
+        copy_name(h->peers[at].name, name);
+        h->dirty = true;
+    } else if (name && name[0] && strcmp(h->peers[at].name, name) != 0) {
+        copy_name(h->peers[at].name, name);
+        h->dirty = true;
+    }
+    return true;
+}
+
+static void pump_reads(moy_hid_t *h);
+
+// The link's reports let go of in `in`, its pad's source let go, and the
+// link freed; the last link gone lets go of the source's level with it.
+static void reset_link(moy_hid_t *h, moy_hid_link_t *l) {
+    MOY_DRV_LOCK(&h->lock);
+    uint8_t n = l->nreports;
+    bool mouse = l->has_mouse;
+    l->nreports = 0;
+    l->has_mouse = false;
+    MOY_DRV_UNLOCK(&h->lock);
+    for (uint8_t i = 0; i < n; i++) {
+        moy_hidin_drop(&h->in, tag_of(h, l, i));
+    }
+    if (mouse) {
+        moy_hidin_mouse(&h->in, 0, 0, 0, 0, 0);
+    }
+    if (l->pad >= 0) {
+        moy_hidin_clear(&h->pads[l->pad], h->table, h->pad_src[l->pad]);
+    }
+    if (h->reader == l - h->links) {
+        h->reader = -1;
+    }
+    free_link(l);
+    if (links_up(h) == 0) {
+        moy_hidin_clear(&h->in, h->table, h->src);
+    }
+}
+
+// One link gone: its read out (if any) no longer holds up another link's.
+static void drop_link(moy_hid_t *h, moy_hid_link_t *l) {
+    reset_link(h, l);
+    pump_reads(h);
+}
+
+static void reset_links(moy_hid_t *h) {
+    for (int i = 0; i < MOY_HID_LINKS; i++) {
+        if (h->links[i].conn >= 0) {
+            reset_link(h, &h->links[i]);
+        }
+    }
     moy_hidin_clear(&h->in, h->table, h->src);
 }
 
-static void reset_connection(moy_hid_t *h) {
-    h->conn = -1;
-    h->has_cand = false;
-    h->cand_name[0] = 0;
-    h->has_hid = false;
-    h->protocol_handle = 0;
-    h->nchrs = 0;
-    h->ndscs = 0;
-    h->nsubs = 0;
-    h->sub_next = 0;
-    h->write_pending = -1;
-    h->sub_retries = 0;
-    h->encrypted = false;
-    h->interval = 0;
-    h->has_mouse = false;
-    clear_reports(h);
+// The link's disconnect asked for (0 when it went out): it reads nothing
+// more while it goes.
+static int leave(moy_hid_t *h, moy_hid_link_t *l) {
+    l->leaving = true;
+    return h->ops->disconnect(h->ops->ctx, (uint16_t)l->conn);
 }
 
-// A background scan looks only for the picked keyboard: with none picked
-// there is nothing for it to find, and the machine waits for a pick.
-static bool start_scan(moy_hid_t *h, bool picker) {
-    if (!h->available || !h->enabled || h->conn >= 0) {
-        return false;
+static void disconnect_all(moy_hid_t *h) {
+    for (int i = 0; i < h->nlinks_max; i++) {
+        moy_hid_link_t *l = &h->links[i];
+        if (l->conn >= 0 && leave(h, l) != 0) {
+            reset_link(h, l);
+        }
     }
-    if (!picker && !h->has_pref) {
-        h->has_cand = false;
-        h->cand_name[0] = 0;
-        h->scan_picker = false;
-        set_error(h, NULL);
-        set_state(h, MOY_HID_CHOOSE);
+}
+
+// -- the radio: one scan or one connection attempt ------------------------------------
+
+// A background scan looks only for the paired peripherals without a link:
+// with none paired the machine waits for a pick, and with nothing to find it
+// rests idle.
+static bool start_scan(moy_hid_t *h, bool picker) {
+    if (!h->available || !h->enabled) {
         return false;
     }
     h->has_cand = false;
     h->cand_name[0] = 0;
+    if (!picker && !want_link(h)) {
+        h->scan_picker = false;
+        set_state(h, h->npeers == 0 ? MOY_HID_CHOOSE : MOY_HID_IDLE);
+        h->retry_at = now(h) + MOY_HID_RETRY_MS;
+        return false;
+    }
     h->scan_picker = picker;
     if (picker) {
-        // Only the saved identity stays while fresh results arrive.
+        // Only the paired identities stay while fresh results arrive.
         MOY_DRV_LOCK(&h->lock);
         h->ndev = 0;
         MOY_DRV_UNLOCK(&h->lock);
-        if (h->has_pref) {
-            remember(h, &h->pref, h->name, -127);
+        for (uint8_t i = 0; i < h->npeers; i++) {
+            remember(h, &h->peers[i].addr, h->peers[i].name, -127);
         }
     }
     set_error(h, NULL);
@@ -408,6 +552,7 @@ static void connect_candidate(moy_hid_t *h) {
     set_state(h, MOY_HID_CONNECTING);
     if (h->ops->connect(h->ops->ctx, &h->cand) != 0) {
         set_error(h, "connect failed");
+        h->has_cand = false;
         idle_retry(h);
     }
 }
@@ -417,6 +562,9 @@ static bool begin_pending_connect(moy_hid_t *h) {
         h->pending_connect = false;
         return false;
     }
+    if (links_up(h) >= h->nlinks_max) {
+        return false;                   // a link still going: its end starts it
+    }
     h->pending_connect = false;
     h->cand = h->pend_addr;
     h->has_cand = true;
@@ -425,18 +573,43 @@ static bool begin_pending_connect(moy_hid_t *h) {
     return true;
 }
 
-static void disconnect(moy_hid_t *h, const char *why) {
+// The radio free (a scan or an attempt ended): a pick waiting, a scan asked
+// for, else the next background scan -- now (`soon`) or after the retry gap.
+static void radio_next(moy_hid_t *h, bool soon) {
+    if (!h->enabled) {
+        h->state = MOY_HID_DISABLED;
+    } else if (h->pending_connect) {
+        if (!begin_pending_connect(h)) {
+            idle_retry(h);
+        }
+    } else if (h->pending_scan >= 0) {
+        bool picker = h->pending_scan;
+        h->pending_scan = -1;
+        start_scan(h, picker);
+    } else if (soon) {
+        start_scan(h, false);
+    } else if (h->npeers == 0) {
+        set_state(h, MOY_HID_CHOOSE);
+    } else {
+        idle_retry(h);
+    }
+}
+
+static bool radio_busy(const moy_hid_t *h) {
+    return h->state == MOY_HID_SCANNING || h->state == MOY_HID_FOUND
+           || h->state == MOY_HID_CONNECTING;
+}
+
+static void disconnect_link(moy_hid_t *h, moy_hid_link_t *l, const char *why) {
     if (why) {
         set_error(h, why);
     }
-    if (h->conn >= 0 && h->ops->disconnect(h->ops->ctx, (uint16_t)h->conn) == 0) {
+    if (l->conn >= 0 && leave(h, l) == 0) {
         return;
     }
-    reset_connection(h);
-    if (h->enabled) {
-        idle_retry(h);
-    } else {
-        h->state = MOY_HID_DISABLED;
+    drop_link(h, l);
+    if (!radio_busy(h)) {
+        radio_next(h, false);
     }
 }
 
@@ -445,21 +618,16 @@ static bool request_scan(moy_hid_t *h, bool picker) {
         return false;
     }
     h->pending_connect = false;
-    if (h->conn >= 0) {
-        h->pending_scan = picker;
-        if (h->ops->disconnect(h->ops->ctx, (uint16_t)h->conn) == 0) {
-            return true;
-        }
-        reset_connection(h);
-    }
     if (h->state == MOY_HID_SCANNING || h->state == MOY_HID_FOUND) {
         h->pending_scan = picker;
         if (h->ops->scan_stop(h->ops->ctx) == 0) {
             return true;
         }
         h->pending_scan = -1;
+    } else if (h->state == MOY_HID_CONNECTING) {
+        h->pending_scan = picker;       // the attempt's end starts it
+        return true;
     }
-    reset_connection(h);
     return start_scan(h, picker);
 }
 
@@ -481,7 +649,8 @@ void moy_hid_started(moy_hid_t *h, bool ok, const char *why) {
 
 void moy_hid_stopped(moy_hid_t *h) {
     moy_input_radio(h->table, MOY_EV_BLE, false, 0, NULL);
-    reset_connection(h);
+    reset_links(h);
+    h->has_cand = false;
     h->available = false;
     h->state = MOY_HID_OFF;
 }
@@ -492,17 +661,20 @@ void moy_hid_tick(moy_hid_t *h) {
         h->dirty = false;
         h->ops->save(h->ops->ctx, h);
     }
-    if (h->available && h->enabled && !h->manual_hold && h->conn < 0
-        && h->state == MOY_HID_IDLE && moy_input_ticks_diff(t, h->retry_at) >= 0) {
+    if (h->available && h->enabled && h->state == MOY_HID_IDLE
+        && moy_input_ticks_diff(t, h->retry_at) >= 0) {
         start_scan(h, false);
-    } else if (h->conn < 0 && h->state == MOY_HID_CONNECTING
+    } else if (h->state == MOY_HID_CONNECTING
                && moy_input_ticks_diff(t, h->state_at) > MOY_HID_CONNECT_MS) {
+        h->has_cand = false;
         idle_retry(h);
-    } else if (h->conn >= 0
-               && (h->state == MOY_HID_PAIRING || h->state == MOY_HID_DISCOVERING
-                   || h->state == MOY_HID_SUBSCRIBE_RETRY)
-               && moy_input_ticks_diff(t, h->state_at) > MOY_HID_DISCOVERY_MS) {
-        disconnect(h, "discovery timeout");
+    }
+    for (int i = 0; i < h->nlinks_max; i++) {
+        moy_hid_link_t *l = &h->links[i];
+        if (l->conn >= 0 && l->state != MOY_HID_READY
+            && moy_input_ticks_diff(t, l->state_at) > MOY_HID_DISCOVERY_MS) {
+            disconnect_link(h, l, "discovery timeout");
+        }
     }
 }
 
@@ -514,14 +686,17 @@ void moy_hid_set_enabled(moy_hid_t *h, bool on) {
     h->dirty = true;
     h->pending_scan = -1;
     h->pending_connect = false;
-    h->manual_hold = false;
     if (!on) {
-        clear_reports(h);
         if (h->state == MOY_HID_SCANNING || h->state == MOY_HID_FOUND) {
             h->ops->scan_stop(h->ops->ctx);
         }
-        if (h->conn < 0 || h->ops->disconnect(h->ops->ctx, (uint16_t)h->conn) != 0) {
-            reset_connection(h);
+        h->has_cand = false;
+        disconnect_all(h);
+        moy_hidin_clear(&h->in, h->table, h->src);
+        for (int k = 0; k < MOY_HID_PADS; k++) {
+            if (h->pad_src[k] != 0) {
+                moy_hidin_clear(&h->pads[k], h->table, h->pad_src[k]);
+            }
         }
         h->state = MOY_HID_DISABLED;
         return;
@@ -537,7 +712,6 @@ void moy_hid_discover(moy_hid_t *h) {
     if (!h->enabled) {
         return;
     }
-    h->manual_hold = true;
     request_scan(h, true);
 }
 
@@ -548,27 +722,31 @@ bool moy_hid_pick(moy_hid_t *h, const moy_hid_addr_t *addr) {
             at = i;
         }
     }
-    if (at < 0) {
+    if (at < 0 || !pair_peer(h, addr, h->devs[at].name)) {
         return false;
     }
-    h->pref = *addr;
-    h->has_pref = true;
-    copy_name(h->name, h->devs[at].name);
-    h->dirty = true;
-    h->manual_hold = false;
+    if (link_to(h, addr) != NULL || (h->state == MOY_HID_CONNECTING && h->has_cand
+                                      && addr_eq(&h->cand, addr))) {
+        return true;                    // linked, or on its way
+    }
     h->pending_scan = -1;
     h->pending_connect = true;
     h->pend_addr = *addr;
-    copy_name(h->pend_name, h->name);
-    if (h->conn >= 0) {
-        if (h->has_cand && addr_eq(&h->cand, addr) && h->state == MOY_HID_READY) {
-            h->pending_connect = false;
-            return true;
+    copy_name(h->pend_name, h->devs[at].name);
+    if (links_up(h) >= h->nlinks_max) {
+        // Every link taken: the oldest gives way, and its end starts this one.
+        moy_hid_link_t *l = &h->links[0];
+        for (int i = 1; i < h->nlinks_max; i++) {
+            if (moy_input_ticks_diff(h->links[i].state_at, l->state_at) < 0) {
+                l = &h->links[i];
+            }
         }
-        if (h->ops->disconnect(h->ops->ctx, (uint16_t)h->conn) == 0) {
-            return true;
+        if (leave(h, l) != 0) {
+            drop_link(h, l);
         }
-        reset_connection(h);
+    }
+    if (h->state == MOY_HID_CONNECTING) {
+        return true;                    // the attempt's end starts it
     }
     if ((h->state == MOY_HID_SCANNING || h->state == MOY_HID_FOUND)
         && h->ops->scan_stop(h->ops->ctx) == 0) {
@@ -578,23 +756,48 @@ bool moy_hid_pick(moy_hid_t *h, const moy_hid_addr_t *addr) {
     return true;
 }
 
+bool moy_hid_forget_peer(moy_hid_t *h, const moy_hid_addr_t *addr) {
+    int at = peer_at(h, addr);
+    if (at < 0) {
+        return false;
+    }
+    memmove(&h->peers[at], &h->peers[at + 1], (h->npeers - at - 1) * sizeof(h->peers[0]));
+    h->npeers--;
+    h->dirty = true;
+    h->ops->forget_bond(h->ops->ctx, addr);
+    unlist(h, addr);
+    if (h->pending_connect && addr_eq(&h->pend_addr, addr)) {
+        h->pending_connect = false;
+    }
+    moy_hid_link_t *l = link_to(h, addr);
+    if (l != NULL && leave(h, l) != 0) {
+        drop_link(h, l);
+    }
+    if (h->npeers == 0 && !radio_busy(h) && h->enabled) {
+        set_state(h, MOY_HID_CHOOSE);
+    }
+    return true;
+}
+
 void moy_hid_forget(moy_hid_t *h) {
-    int32_t conn = h->conn;
     h->ops->forget_bonds(h->ops->ctx);
-    h->has_pref = false;
+    h->npeers = 0;
     MOY_DRV_LOCK(&h->lock);
     h->ndev = 0;
     MOY_DRV_UNLOCK(&h->lock);
-    h->name[0] = 0;
     h->dirty = true;
-    h->manual_hold = true;
     h->pending_scan = -1;
     h->pending_connect = false;
-    clear_reports(h);
-    if (conn >= 0) {
-        h->ops->disconnect(h->ops->ctx, (uint16_t)conn);
+    if (h->state == MOY_HID_SCANNING || h->state == MOY_HID_FOUND) {
+        h->ops->scan_stop(h->ops->ctx);
     }
-    reset_connection(h);
+    h->has_cand = false;
+    for (int i = 0; i < h->nlinks_max; i++) {
+        if (h->links[i].conn >= 0) {
+            h->ops->disconnect(h->ops->ctx, (uint16_t)h->links[i].conn);
+        }
+    }
+    reset_links(h);
     h->state = h->enabled ? MOY_HID_CHOOSE : MOY_HID_DISABLED;
 }
 
@@ -602,7 +805,6 @@ bool moy_hid_scan(moy_hid_t *h) {
     if (!h->available || !h->enabled) {
         return false;
     }
-    h->manual_hold = false;
     return request_scan(h, false);
 }
 
@@ -618,42 +820,43 @@ void moy_hid_on_scan_result(moy_hid_t *h, const moy_hid_addr_t *addr, int8_t rss
     for (uint8_t i = 0; i < h->ndev; i++) {
         known = known || addr_eq(&h->devs[i].addr, addr);
     }
-    bool preferred = h->has_pref && addr_eq(addr, &h->pref);
+    int peer = peer_at(h, addr);
     // A scan response often carries only the name, after the advertisement
     // that established HIDS: remember or update that same peer.
-    if (!hid && !known && !preferred) {
+    if (!hid && !known && peer < 0) {
         return;
     }
     char name[MOY_HID_NAME];
     name[0] = 0;
     moy_hid_adv_name(adv, n, name, sizeof(name));
     int at = remember(h, addr, name, rssi);
-    if (h->scan_picker || at < 0) {
+    if (h->scan_picker || at < 0 || peer < 0 || link_to(h, addr) != NULL
+        || links_up(h) >= h->nlinks_max) {
         return;
     }
-    if (preferred) {
-        h->cand = *addr;
-        h->has_cand = true;
-        copy_name(h->cand_name, h->devs[at].name);
-        set_state(h, MOY_HID_FOUND);
-        if (h->ops->scan_stop(h->ops->ctx) != 0) {
-            connect_candidate(h);
-        }
+    h->cand = *addr;
+    h->has_cand = true;
+    copy_name(h->cand_name, h->devs[at].name);
+    set_state(h, MOY_HID_FOUND);
+    if (h->ops->scan_stop(h->ops->ctx) != 0) {
+        connect_candidate(h);
     }
 }
 
 void moy_hid_on_scan_done(moy_hid_t *h) {
     if (!h->enabled) {
         h->state = MOY_HID_DISABLED;
-    } else if (h->pending_connect) {
-        begin_pending_connect(h);
-    } else if (h->pending_scan >= 0) {
-        bool picker = h->pending_scan;
-        h->pending_scan = -1;
-        start_scan(h, picker);
+    } else if (h->pending_connect || h->pending_scan >= 0) {
+        radio_next(h, false);
     } else if (h->scan_picker) {
-        h->state = MOY_HID_CHOOSE;
-        h->manual_hold = true;
+        h->scan_picker = false;
+        // The list stays for a pick; the paired ones without a link are
+        // looked for again after the gap.
+        if (want_link(h)) {
+            idle_retry(h);
+        } else {
+            set_state(h, MOY_HID_CHOOSE);
+        }
     } else if (h->state == MOY_HID_FOUND) {
         connect_candidate(h);
     } else if (h->state == MOY_HID_SCANNING) {
@@ -669,154 +872,310 @@ void moy_hid_on_connect(moy_hid_t *h, uint16_t conn, const moy_hid_addr_t *addr)
     if (h->has_cand && !addr_eq(addr, &h->cand)) {
         return;
     }
-    h->conn = conn;
-    h->encrypted = false;
-    copy_name(h->name, h->cand_name[0] ? h->cand_name : h->name);
-    h->pref = *addr;
-    h->has_pref = true;
-    remember(h, addr, h->name, -127);
-    h->dirty = true;
-    set_state(h, MOY_HID_PAIRING);
+    moy_hid_link_t *l = NULL;
+    for (int i = 0; i < h->nlinks_max && l == NULL; i++) {
+        l = h->links[i].conn < 0 ? &h->links[i] : NULL;
+    }
+    // Only a paired peripheral is linked: one forgotten while it connected
+    // is let go.
+    if (l == NULL || peer_at(h, addr) < 0) {
+        h->has_cand = false;
+        h->ops->disconnect(h->ops->ctx, conn);
+        radio_next(h, false);
+        return;
+    }
+    pair_peer(h, addr, h->cand_name);
+    h->has_cand = false;
+    h->cand_name[0] = 0;
+    free_link(l);
+    l->conn = conn;
+    l->addr = *addr;
+    remember(h, addr, h->peers[peer_at(h, addr)].name, -127);
+    l->state = MOY_HID_DISCOVERING;
+    l->state_at = now(h);
+    // The radio is free for the next: another paired peripheral, or a pick.
+    radio_next(h, true);
     // Pairing and discovery proceed together: a cheap keyboard's Just Works
     // encryption completes the encrypted CCCD writes once SMP has the keys.
     h->ops->pair(h->ops->ctx, conn);
-    h->has_hid = false;
-    h->nchrs = 0;
-    h->ndscs = 0;
-    clear_reports(h);
-    set_state(h, MOY_HID_DISCOVERING);
     if (h->ops->disc_svcs(h->ops->ctx, conn) != 0) {
-        disconnect(h, "service discovery failed");
+        disconnect_link(h, l, "service discovery failed");
     }
 }
 
 void moy_hid_on_connect_failed(moy_hid_t *h) {
-    if (h->conn < 0 && h->state == MOY_HID_CONNECTING) {
-        idle_retry(h);
+    if (h->state == MOY_HID_CONNECTING) {
+        h->has_cand = false;
+        radio_next(h, false);
     }
 }
 
 void moy_hid_on_disconnect(moy_hid_t *h, uint16_t conn) {
-    if (h->conn != conn) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL) {
         return;
     }
-    reset_connection(h);
+    drop_link(h, l);
     if (!h->enabled) {
         h->state = MOY_HID_DISABLED;
-    } else if (h->pending_connect) {
-        begin_pending_connect(h);
-    } else if (h->pending_scan >= 0) {
-        bool picker = h->pending_scan;
-        h->pending_scan = -1;
-        start_scan(h, picker);
-    } else if (h->manual_hold) {
-        h->state = MOY_HID_CHOOSE;
-    } else {
-        idle_retry(h);
+    } else if (!radio_busy(h)) {
+        radio_next(h, false);
     }
 }
 
 void moy_hid_on_svc(moy_hid_t *h, uint16_t conn, uint16_t start, uint16_t end, uint16_t uuid) {
-    if (conn == h->conn && uuid == MOY_HID_UUID_SERVICE) {
-        h->has_hid = true;
-        h->hid_start = start;
-        h->hid_end = end;
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l != NULL && uuid == MOY_HID_UUID_SERVICE) {
+        l->has_hid = true;
+        l->hid_start = start;
+        l->hid_end = end;
     }
 }
 
 void moy_hid_on_svc_done(moy_hid_t *h, uint16_t conn, int status) {
-    if (conn != h->conn) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL) {
         return;
     }
-    if (status || !h->has_hid) {
-        disconnect(h, "HID service not found");
-    } else if (h->ops->disc_chrs(h->ops->ctx, conn, h->hid_start, h->hid_end) != 0) {
-        disconnect(h, "characteristic discovery failed");
+    if (status || !l->has_hid) {
+        disconnect_link(h, l, "HID service not found");
+    } else if (h->ops->disc_chrs(h->ops->ctx, conn, l->hid_start, l->hid_end) != 0) {
+        disconnect_link(h, l, "characteristic discovery failed");
     }
 }
 
 void moy_hid_on_chr(moy_hid_t *h, uint16_t conn, uint16_t def, uint16_t val, uint8_t props,
                     uint16_t uuid) {
-    if (conn == h->conn && h->nchrs < MOY_HID_CHRS) {
-        h->chrs[h->nchrs++] = (moy_hid_chr_t){def, val, props, uuid};
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l != NULL && l->nchrs < MOY_HID_CHRS) {
+        l->chrs[l->nchrs++] = (moy_hid_chr_t){def, val, props, uuid};
     }
 }
 
 void moy_hid_on_chr_done(moy_hid_t *h, uint16_t conn, int status) {
-    if (conn != h->conn) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL) {
         return;
     }
     if (status) {
-        disconnect(h, "characteristic discovery failed");
-    } else if (h->ops->disc_dscs(h->ops->ctx, conn, h->hid_start, h->hid_end) != 0) {
-        disconnect(h, "descriptor discovery failed");
+        disconnect_link(h, l, "characteristic discovery failed");
+    } else if (h->ops->disc_dscs(h->ops->ctx, conn, l->hid_start, l->hid_end) != 0) {
+        disconnect_link(h, l, "descriptor discovery failed");
     }
 }
 
 void moy_hid_on_dsc(moy_hid_t *h, uint16_t conn, uint16_t handle, uint16_t uuid) {
-    if (conn == h->conn && h->ndscs < MOY_HID_DSCS) {
-        h->dscs[h->ndscs][0] = handle;
-        h->dscs[h->ndscs][1] = uuid;
-        h->ndscs++;
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l != NULL && l->ndscs < MOY_HID_DSCS) {
+        l->dscs[l->ndscs][0] = handle;
+        l->dscs[l->ndscs][1] = uuid;
+        l->ndscs++;
     }
 }
 
-static bool set_boot_protocol(moy_hid_t *h) {
+static bool set_boot_protocol(moy_hid_t *h, moy_hid_link_t *l) {
     static const uint8_t BOOT = 0;
     // Protocol Mode is Write Without Response in HIDS.
-    return h->conn >= 0 && h->protocol_handle
-           && h->ops->write(h->ops->ctx, (uint16_t)h->conn, h->protocol_handle, &BOOT, 1,
+    return l->protocol_handle
+           && h->ops->write(h->ops->ctx, (uint16_t)l->conn, l->protocol_handle, &BOOT, 1,
                             false) == 0;
 }
 
-static void write_next(moy_hid_t *h) {
-    if (h->conn < 0) {
+static void set_link_state(moy_hid_t *h, moy_hid_link_t *l, uint8_t s) {
+    l->state = s;
+    l->state_at = now(h);
+}
+
+static void start_reads(moy_hid_t *h, moy_hid_link_t *l);
+
+static void write_next(moy_hid_t *h, moy_hid_link_t *l) {
+    if (l->sub_next >= l->nsubs) {
+        l->write_pending = -1;
+        set_link_state(h, l, MOY_HID_READY);
+        start_reads(h, l);
         return;
     }
-    if (h->sub_next >= h->nsubs) {
-        h->write_pending = -1;
-        set_state(h, MOY_HID_READY);
-        return;
-    }
-    uint16_t cccd = h->subs[h->sub_next++];
+    uint16_t cccd = l->subs[l->sub_next++];
     static const uint8_t NOTIFY[2] = {1, 0};
-    h->write_pending = cccd;
-    if (h->ops->write(h->ops->ctx, (uint16_t)h->conn, cccd, NOTIFY, 2, true) != 0) {
-        disconnect(h, "subscribe failed");
+    l->write_pending = cccd;
+    if (h->ops->write(h->ops->ctx, (uint16_t)l->conn, cccd, NOTIFY, 2, true) != 0) {
+        disconnect_link(h, l, "subscribe failed");
     }
 }
 
 // Characteristic `c`'s CCCD queued for its notifications, its report kept.
-static void subscribe(moy_hid_t *h, const moy_hid_chr_t *c, bool mouse, bool media) {
-    uint32_t next_def = (uint32_t)h->hid_end + 1;
-    for (uint8_t j = 0; j < h->nchrs; j++) {
-        if (h->chrs[j].def > c->def && h->chrs[j].def < next_def) {
-            next_def = h->chrs[j].def;
+static void subscribe(moy_hid_t *h, moy_hid_link_t *l, const moy_hid_chr_t *c, bool mouse,
+                      bool media) {
+    uint32_t next_def = (uint32_t)l->hid_end + 1;
+    for (uint8_t j = 0; j < l->nchrs; j++) {
+        if (l->chrs[j].def > c->def && l->chrs[j].def < next_def) {
+            next_def = l->chrs[j].def;
         }
     }
-    for (uint8_t d = 0; d < h->ndscs; d++) {
-        if (h->dscs[d][0] > c->val && h->dscs[d][0] < next_def
-            && h->dscs[d][1] == MOY_HID_UUID_CCCD) {
-            h->subs[h->nsubs++] = h->dscs[d][0];
+    uint16_t ref = 0;
+    for (uint8_t d = 0; d < l->ndscs; d++) {
+        if (l->dscs[d][0] > c->val && l->dscs[d][0] < next_def
+            && l->dscs[d][1] == MOY_HID_UUID_REPORT_REF) {
+            ref = l->dscs[d][0];
+        }
+    }
+    for (uint8_t d = 0; d < l->ndscs; d++) {
+        if (l->dscs[d][0] > c->val && l->dscs[d][0] < next_def
+            && l->dscs[d][1] == MOY_HID_UUID_CCCD) {
+            l->subs[l->nsubs++] = l->dscs[d][0];
             MOY_DRV_LOCK(&h->lock);
-            moy_hid_report_t *r = &h->reports[h->nreports++];
+            moy_hid_report_t *r = &l->reports[l->nreports++];
             memset(r, 0, sizeof(*r));
             r->handle = c->val;
             r->mouse = mouse;
             r->media = media;
-            h->has_mouse = h->has_mouse || mouse;
+            r->ref = c->uuid == MOY_HID_UUID_REPORT ? ref : 0;
+            l->has_mouse = l->has_mouse || mouse;
             MOY_DRV_UNLOCK(&h->lock);
             return;
         }
     }
 }
 
+// -- THE MAP and A PAD (moy_hid.h) --
+
+const char *const MOY_HID_PAD_NAMES[MOY_HID_PADS] = {"blepad", "blepad2"};
+
+// Pad source `k`, made with its first pad (the table holds MOY_INPUT_SOURCES,
+// and a console with no BLE pad spends none on it): false where it is full.
+static bool pad_source(moy_hid_t *h, int k) {
+    uint32_t src;
+    if (h->pad_src[k] == 0
+        && moy_input_source(h->table, MOY_HID_PAD_NAMES[k], 0, &src) == MOY_INPUT_OK) {
+        moy_input_source_events(h->table, src, MOY_EV_FIFO, MOY_EV_DEPTH);
+        h->pad_src[k] = src;
+    }
+    return h->pad_src[k] != 0;
+}
+
+// The link's map is read: the pointer is its mouse too, and a pad takes a
+// free pad source.
+static void map_read(moy_hid_t *h, moy_hid_link_t *l) {
+    l->reading = false;
+    l->map_done = true;
+    if (l->map.has & MOY_HIDREP_HAS_PAD) {
+        uint32_t taken = 0;
+        for (int i = 0; i < h->nlinks_max; i++) {
+            if (h->links[i].conn >= 0 && h->links[i].pad >= 0) {
+                taken |= 1u << h->links[i].pad;
+            }
+        }
+        for (int k = 0; k < MOY_HID_PADS && l->pad < 0; k++) {
+            if (!(taken & (1u << k)) && pad_source(h, k)) {
+                l->pad = (int8_t)k;
+            }
+        }
+    }
+    if (l->map.has & MOY_HIDREP_HAS_MOUSE) {
+        MOY_DRV_LOCK(&h->lock);
+        l->has_mouse = true;
+        MOY_DRV_UNLOCK(&h->lock);
+    }
+}
+
+// The link's next read out: the map, then each report's reference; false
+// once none is left, and its map is read.
+static bool read_next(moy_hid_t *h, moy_hid_link_t *l) {
+    while (l->read_step <= l->nreports) {
+        uint8_t step = l->read_step++;
+        uint16_t handle = step == 0 ? l->map_handle : l->reports[step - 1].ref;
+        if (handle != 0 && (step == 0 || l->map.has != 0)
+            && h->ops->read(h->ops->ctx, (uint16_t)l->conn, handle) == 0) {
+            l->read_pending = handle;
+            return true;
+        }
+    }
+    map_read(h, l);
+    return false;
+}
+
+// One read out at a time across the links: the next link whose reads are
+// due, from the one after the last read's, so two maps read in turns. With
+// input off the links are on their way down, and read nothing.
+static void pump_reads(moy_hid_t *h) {
+    for (int i = 0; i < h->nlinks_max && h->reader < 0 && h->enabled; i++) {
+        int at = (h->read_rr + i) % h->nlinks_max;
+        moy_hid_link_t *l = &h->links[at];
+        if (l->conn >= 0 && l->reading && !l->leaving && l->read_pending < 0
+            && read_next(h, l)) {
+            h->reader = (int8_t)at;
+            h->read_rr = (uint8_t)((at + 1) % h->nlinks_max);
+        }
+    }
+}
+
+// A link's reads are due once its reports are subscribed on an encrypted link.
+static void start_reads(moy_hid_t *h, moy_hid_link_t *l) {
+    if (l->map_handle == 0 || l->map_done || l->reading || l->leaving || !l->encrypted
+        || l->state != MOY_HID_READY || h->ops->read == NULL) {
+        return;
+    }
+    l->read_step = 0;
+    l->reading = true;
+    pump_reads(h);
+}
+
+void moy_hid_on_read(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8_t *d, size_t n,
+                     int status) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL || (int32_t)handle != l->read_pending) {
+        return;
+    }
+    l->read_pending = -1;
+    if (h->reader == l - h->links) {
+        h->reader = -1;
+    }
+    uint8_t step = (uint8_t)(l->read_step - 1);
+    if (status != 0) {
+        if (step == 0 && ++l->map_tries < 2) {
+            l->read_step = 0;           // tried again once the link is encrypted
+            l->reading = l->encrypted;
+        }
+    } else if (step == 0) {
+        if (moy_hidrep_parse(d, n, &l->map) < 0) {
+            l->map.has = 0;
+        }
+    } else if (n >= 1) {
+        MOY_DRV_LOCK(&h->lock);
+        l->reports[step - 1].id = d[0];
+        l->reports[step - 1].has_id = true;
+        MOY_DRV_UNLOCK(&h->lock);
+    }
+    pump_reads(h);
+}
+
+static bool link_is_pad(const moy_hid_link_t *l) {
+    return l->conn >= 0 && !l->leaving && l->state == MOY_HID_READY && l->map_done
+           && (l->map.has & MOY_HIDREP_HAS_PAD) != 0;
+}
+
+bool moy_hid_is_pad(const moy_hid_t *h) {
+    return moy_hid_pads(h) != 0;
+}
+
+uint32_t moy_hid_pads(const moy_hid_t *h) {
+    uint32_t m = 0;
+    for (int i = 0; i < h->nlinks_max; i++) {
+        const moy_hid_link_t *l = &h->links[i];
+        if (link_is_pad(l)) {
+            m |= 1u << (l->pad >= 0 ? l->pad : MOY_HID_PADS);
+        }
+    }
+    return m;
+}
+
 void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
-    if (conn != h->conn) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL) {
         return;
     }
     if (status) {
-        disconnect(h, "descriptor discovery failed");
+        disconnect_link(h, l, "descriptor discovery failed");
         return;
     }
     // Prefer Boot Host whenever the keyboard exposes it: Protocol Mode = 0 and
@@ -825,11 +1184,14 @@ void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
     // and its Reports after both, read for consumer reports alone.
     bool boot = false;
     bool mouse = false;
-    h->protocol_handle = 0;
-    for (uint8_t i = 0; i < h->nchrs; i++) {
-        moy_hid_chr_t *c = &h->chrs[i];
+    l->protocol_handle = 0;
+    l->map_handle = 0;
+    for (uint8_t i = 0; i < l->nchrs; i++) {
+        moy_hid_chr_t *c = &l->chrs[i];
         if (c->uuid == MOY_HID_UUID_PROTOCOL) {
-            h->protocol_handle = c->val;
+            l->protocol_handle = c->val;
+        } else if (c->uuid == MOY_HID_UUID_REPORT_MAP) {
+            l->map_handle = c->val;
         } else if (c->uuid == MOY_HID_UUID_BOOT_KBD && (c->props & MOY_HID_PROP_NOTIFY)) {
             boot = true;
         } else if (c->uuid == MOY_HID_UUID_BOOT_MOUSE && (c->props & MOY_HID_PROP_NOTIFY)) {
@@ -837,96 +1199,127 @@ void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
         }
     }
     uint16_t want = boot ? MOY_HID_UUID_BOOT_KBD : MOY_HID_UUID_REPORT;
-    h->protocol = boot || mouse ? 1 : 2;
-    if (h->protocol == 1) {
-        set_boot_protocol(h);
+    l->protocol = boot || mouse ? 1 : 2;
+    if (l->protocol == 1) {
+        set_boot_protocol(h, l);
         if (!boot) {
             want = 0;                   // a mouse alone: no keyboard report
         }
     }
-    h->nsubs = 0;
+    l->nsubs = 0;
     MOY_DRV_LOCK(&h->lock);
-    h->nreports = 0;
-    h->has_mouse = false;
+    l->nreports = 0;
+    l->has_mouse = false;
     MOY_DRV_UNLOCK(&h->lock);
-    for (uint8_t i = 0; i < h->nchrs && h->nsubs < MOY_HID_INPUTS; i++) {
-        moy_hid_chr_t *c = &h->chrs[i];
+    for (uint8_t i = 0; i < l->nchrs && l->nsubs < MOY_HID_INPUTS; i++) {
+        moy_hid_chr_t *c = &l->chrs[i];
         bool is_mouse = c->uuid == MOY_HID_UUID_BOOT_MOUSE;
         if ((c->uuid == want || is_mouse) && (c->props & MOY_HID_PROP_NOTIFY)) {
-            subscribe(h, c, is_mouse, false);
+            subscribe(h, l, c, is_mouse, false);
         }
     }
-    h->nsubs_core = h->nsubs;
+    l->nsubs_core = l->nsubs;
     // Beside a boot keyboard, its Report characteristics for media keys.
-    for (uint8_t i = 0; boot && i < h->nchrs && h->nsubs < MOY_HID_INPUTS; i++) {
-        moy_hid_chr_t *c = &h->chrs[i];
+    for (uint8_t i = 0; boot && i < l->nchrs && l->nsubs < MOY_HID_INPUTS; i++) {
+        moy_hid_chr_t *c = &l->chrs[i];
         if (c->uuid == MOY_HID_UUID_REPORT && (c->props & MOY_HID_PROP_NOTIFY)) {
-            subscribe(h, c, false, true);
+            subscribe(h, l, c, false, true);
         }
     }
-    h->sub_next = 0;
-    h->write_pending = -1;
-    h->sub_retries = 0;
-    if (h->nsubs_core == 0) {
-        disconnect(h, "no keyboard input report CCCD");
+    l->sub_next = 0;
+    l->write_pending = -1;
+    l->sub_retries = 0;
+    if (l->nsubs_core == 0) {
+        disconnect_link(h, l, "no keyboard input report CCCD");
         return;
     }
-    write_next(h);
+    write_next(h, l);
 }
 
-static void retry_subscriptions(moy_hid_t *h) {
-    if (h->conn < 0 || h->nsubs == 0) {
+static void retry_subscriptions(moy_hid_t *h, moy_hid_link_t *l) {
+    if (l->nsubs == 0) {
         return;
     }
-    if (h->protocol == 1) {
-        set_boot_protocol(h);      // the first may have preceded encryption
+    if (l->protocol == 1) {
+        set_boot_protocol(h, l);        // the first may have preceded encryption
     }
-    h->sub_next = 0;
-    h->write_pending = -1;
-    write_next(h);
+    l->sub_next = 0;
+    l->write_pending = -1;
+    write_next(h, l);
 }
 
 void moy_hid_on_write_done(moy_hid_t *h, uint16_t conn, uint16_t handle, int status) {
-    if (conn != h->conn || (int32_t)handle != h->write_pending) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL || (int32_t)handle != l->write_pending) {
         return;
     }
-    h->write_pending = -1;
+    l->write_pending = -1;
     // A media report's subscription refused leaves the keyboard as it was.
-    if (status == 0 || h->sub_next > h->nsubs_core) {
-        write_next(h);
+    if (status == 0 || l->sub_next > l->nsubs_core) {
+        write_next(h, l);
         return;
     }
     // A security-gated CCCD commonly rejects the first write while SMP is still
     // establishing encryption: keep the link and retry the whole set once the
     // link is encrypted. A second failure is a real incompatibility.
-    if (h->sub_retries < 1) {
-        h->sub_retries++;
-        set_state(h, MOY_HID_SUBSCRIBE_RETRY);
-        if (h->encrypted) {
-            retry_subscriptions(h);
+    if (l->sub_retries < 1) {
+        l->sub_retries++;
+        set_link_state(h, l, MOY_HID_SUBSCRIBE_RETRY);
+        if (l->encrypted) {
+            retry_subscriptions(h, l);
         }
     } else {
-        disconnect(h, "keyboard notification subscribe failed");
+        disconnect_link(h, l, "keyboard notification subscribe failed");
     }
 }
 
 void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8_t *r, size_t n) {
-    // A report is input only on an encrypted link: a device that takes the
-    // picked keyboard's address has no bond to encrypt it with.
-    if (conn != h->conn || !h->encrypted) {
+    // A report is input only on an encrypted link: a device that takes a
+    // paired peripheral's address has no bond to encrypt it with. With input
+    // off, a link waiting on its disconnect types nothing.
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL || !l->encrypted || !h->enabled) {
         return;
     }
     MOY_DRV_LOCK(&h->lock);
     int kind = -1;                      // 0 keys, 1 media, 2 mouse
-    for (uint8_t i = 0; i < h->nreports; i++) {
-        if (h->reports[i].handle == handle) {
-            kind = h->reports[i].mouse ? 2 : h->reports[i].media ? 1 : 0;
+    int mapped = -1;                    // the report ID a map decode puts first; 256 none
+    uint8_t at = 0;
+    for (uint8_t i = 0; i < l->nreports; i++) {
+        const moy_hid_report_t *rp = &l->reports[i];
+        if (rp->handle == handle) {
+            kind = rp->mouse ? 2 : rp->media ? 1 : 0;
+            at = i;
+            bool report = rp->media || (l->protocol == 2 && !rp->mouse);
+            if (report && l->map_done && l->map.has != 0 && (rp->has_id || !l->map.ids)) {
+                mapped = l->map.ids ? rp->id : 256;
+            }
         }
     }
     if (kind >= 0) {
         h->notify_count++;
     }
     MOY_DRV_UNLOCK(&h->lock);
+    uint16_t tag = tag_of(h, l, at);
+    if (mapped >= 0) {
+        uint8_t buf[1 + MOY_HID_REPORT_MAX];
+        size_t k = 0;
+        if (mapped < 256) {
+            buf[k++] = (uint8_t)mapped;
+        }
+        n = n < MOY_HID_REPORT_MAX ? n : MOY_HID_REPORT_MAX;
+        memcpy(buf + k, r, n);
+        moy_hidrep_in_t in;
+        if (moy_hidrep_decode(&l->map, buf, k + n, &in)) {
+            // a pad's buttons into its own source (A PAD), the rest into "ble"
+            if ((in.has & MOY_HIDREP_HAS_PAD) && l->pad >= 0) {
+                moy_hidin_pad(&h->pads[l->pad], tag, &in, MOY_HIDPAD_ANDROID);
+                in.has &= (uint8_t)~MOY_HIDREP_HAS_PAD;
+            }
+            moy_hidin_apply(&h->in, tag, &in, MOY_HIDPAD_ANDROID);
+        }
+        return;
+    }
     uint8_t mods, keys[6], nkeys;
     uint16_t cu;
     if (kind == 2) {
@@ -934,53 +1327,69 @@ void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8
             moy_hidin_mouse(&h->in, r[0], (int8_t)r[1], (int8_t)r[2], n >= 4 ? (int8_t)r[3] : 0, 0);
         }
     } else if (kind == 0 && moy_hid_decode(r, n, &mods, keys, &nkeys)) {
-        moy_hidin_keys(&h->in, handle, mods, keys, nkeys);
+        moy_hidin_keys(&h->in, tag, mods, keys, nkeys);
     } else if (kind >= 0 && moy_hid_consumer(r, n, &cu)) {
-        moy_hidin_consumer(&h->in, handle, cu);
+        moy_hidin_consumer(&h->in, tag, cu);
     }
 }
 
 void moy_hid_on_conn_update(moy_hid_t *h, uint16_t conn, uint16_t interval, int status) {
-    if (conn == h->conn && status == 0) {
-        h->interval = interval;
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l != NULL && status == 0) {
+        l->interval = interval;
     }
 }
 
 void moy_hid_on_enc_change(moy_hid_t *h, uint16_t conn, bool encrypted, bool bonded) {
-    if (conn != h->conn) {
+    moy_hid_link_t *l = link_of(h, conn);
+    if (l == NULL) {
         return;
     }
-    h->encrypted = encrypted;
+    l->encrypted = encrypted;
     if (!encrypted) {
-        disconnect(h, "pairing failed: forget it, pick it again");
+        disconnect_link(h, l, "pairing failed: forget it, pick it again");
         return;
     }
     if (bonded) {
         h->dirty = true;
     }
-    if (encrypted && h->state == MOY_HID_SUBSCRIBE_RETRY) {
-        retry_subscriptions(h);
+    if (l->state == MOY_HID_SUBSCRIBE_RETRY) {
+        retry_subscriptions(h, l);
     }
+    start_reads(h, l);
 }
 
 // -- the frame -------------------------------------------------------------------
 
-// The player slot this keyboard drives, held only while it is connected: a
-// cart must not field a character nobody can move. Nobody asking leaves the
-// source's slot alone.
+static void set_slot(moy_hid_t *h, uint32_t src, uint8_t want) {
+    uint8_t now_p;
+    if (moy_input_source_player(h->table, src, &now_p) == MOY_INPUT_OK && now_p != want) {
+        moy_input_set_player(h->table, src, want);
+    }
+}
+
+// The player slot this source and the pads' drive, each held only while a
+// link is ready on it: a cart must not field a character nobody can move.
+// Nobody asking leaves the sources' slots alone.
 static void sync_player(moy_hid_t *h) {
     if (h->want_player < 0) {
         return;
     }
-    uint8_t want = h->state == MOY_HID_READY ? (uint8_t)h->want_player : 0;
-    uint8_t now_p;
-    if (moy_input_source_player(h->table, h->src, &now_p) == MOY_INPUT_OK && now_p != want) {
-        moy_input_set_player(h->table, h->src, want);
+    set_slot(h, h->src, any_ready(h) ? (uint8_t)h->want_player : 0);
+    uint32_t pads = moy_hid_pads(h);
+    for (int k = 0; k < MOY_HID_PADS; k++) {
+        if (h->pad_src[k] != 0) {
+            set_slot(h, h->pad_src[k], pads & (1u << k) ? (uint8_t)h->want_player : 0);
+        }
     }
 }
 
 bool moy_hid_pointer(moy_hid_t *h, moy_input_ptr_t *p, uint32_t now) {
-    bool has = h->has_mouse && h->state == MOY_HID_READY;
+    bool has = false;
+    for (int i = 0; i < h->nlinks_max; i++) {
+        const moy_hid_link_t *l = &h->links[i];
+        has = has || (l->conn >= 0 && l->state == MOY_HID_READY && l->has_mouse);
+    }
     moy_hidin_pointer(&h->in, has, h->table, h->src, p, now);
     return has;
 }
@@ -993,6 +1402,11 @@ void moy_hid_set_player(moy_hid_t *h, int8_t slot) {
 void moy_hid_frame(moy_hid_t *h) {
     sync_player(h);
     moy_hidin_frame(&h->in, h->table, h->src);
+    for (int k = 0; k < MOY_HID_PADS; k++) {
+        if (h->pad_src[k] != 0) {
+            moy_hidin_frame(&h->pads[k], h->table, h->pad_src[k]);
+        }
+    }
 }
 
 // -- the input a HID device holds (moy_hidin_t) ---------------------------------------
@@ -1116,7 +1530,71 @@ void moy_input_watch_motion(void (*moved)(void)) {
     __atomic_store_n(&s_moved, moved, __ATOMIC_RELEASE);
 }
 
-void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in) {
+// -- THE PAD (moy_hid.h) --
+
+enum { P_A = 1, P_B, P_X, P_Y, P_SEL, P_START, P_HOME, P_L, P_R };
+static const uint32_t P_BITS[P_L] = {0, B_A, B_B, B_X, B_Y, B_SELECT, B_START, B_HOME};
+#define P_BUTTONS 15
+
+// Each layout's HID buttons 1..15, what each is.
+static const uint8_t LAYOUT[3][P_BUTTONS] = {
+    [MOY_HIDPAD_ANDROID] = {P_A, P_B, 0, P_X, P_Y, 0, P_L, P_R, 0, 0, P_SEL, P_START, P_HOME},
+    [MOY_HIDPAD_NINTENDO] = {P_B, P_A, 0, P_Y, P_X, 0, P_L, P_R, 0, 0, P_SEL, P_START, P_HOME},
+    [MOY_HIDPAD_SONY] = {P_X, P_A, P_B, P_Y, P_L, P_R, 0, 0, P_SEL, P_START, 0, 0, P_HOME},
+};
+
+uint8_t moy_hidpad_layout(uint16_t vid, uint16_t pid) {
+    if (vid == 0x054C) {
+        return MOY_HIDPAD_SONY;
+    }
+    if (vid == 0x2DC8 && pid == 0x9020) {
+        return MOY_HIDPAD_NINTENDO;
+    }
+    return MOY_HIDPAD_ANDROID;
+}
+
+uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout, uint8_t *sh) {
+    const uint8_t *map = LAYOUT[layout < 3 ? layout : 0];
+    uint32_t held = 0;
+    *sh = 0;
+    for (int i = 0; i < P_BUTTONS; i++) {
+        if (!(in->pad & (1u << i)) || map[i] == 0) {
+            continue;
+        }
+        if (map[i] == P_L || map[i] == P_R) {
+            *sh |= map[i] == P_L ? MOY_HIDPAD_L : MOY_HIDPAD_R;
+        } else {
+            held |= P_BITS[map[i]];
+        }
+    }
+    uint8_t h = in->hat;                // 0 up, clockwise
+    if (h < MOY_HIDREP_HAT_NONE) {
+        held |= (h == 7 || h <= 1 ? B_UP : 0) | (h >= 1 && h <= 3 ? B_RIGHT : 0)
+                | (h >= 3 && h <= 5 ? B_DOWN : 0) | (h >= 5 && h <= 7 ? B_LEFT : 0);
+    }
+    held |= (in->axis[0] <= -64 ? B_LEFT : 0) | (in->axis[0] >= 64 ? B_RIGHT : 0)
+            | (in->axis[1] <= -64 ? B_UP : 0) | (in->axis[1] >= 64 ? B_DOWN : 0);
+    return held;
+}
+
+void moy_hidin_pad(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in, uint8_t layout) {
+    uint8_t sh;
+    uint32_t held = moy_hidpad_held(in, layout, &sh);
+    MOY_DRV_LOCK(&s->lock);
+    moy_hidin_slot_t *rep = slot_of(s, tag, true);
+    if (rep != NULL) {
+        s->pend_pad |= held & ~rep->pad;    // a press that may end before the next frame
+        s->pend_sh |= (uint8_t)(sh & ~rep->sh);
+        rep->pad = held;
+        rep->sh = sh;
+    }
+    MOY_DRV_UNLOCK(&s->lock);
+}
+
+void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in, uint8_t layout) {
+    if (in->has & MOY_HIDREP_HAS_PAD) {
+        moy_hidin_pad(s, tag, in, layout);
+    }
     if (in->has & MOY_HIDREP_HAS_KEYS) {
         moy_hidin_keys(s, tag, in->mods, in->keys, in->nkeys);
     }
@@ -1151,6 +1629,8 @@ void moy_hidin_clear(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     s->level_idle = false;
     s->mdx = s->mdy = s->mwheel = s->mpan = 0;
     s->mbuttons = 0;
+    s->pend_pad = 0;
+    s->pend_sh = 0;
     MOY_DRV_UNLOCK(&s->lock);
     moy_input_release(table, src);
     moy_input_set_key(table, src, 0);
@@ -1212,13 +1692,13 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     uint8_t mods = 0;
     bool any = false;
     MOY_DRV_LOCK(&s->lock);
-    bool pending = s->pend_mods != 0 || s->gui_seen;
+    bool pending = s->pend_mods != 0 || s->gui_seen || s->pend_pad != 0 || s->pend_sh != 0;
     for (int i = 0; i < 32 && !pending; i++) {
         pending = s->pend_usage[i] != 0;
     }
     bool held = false;
     for (int i = 0; i < MOY_HIDIN_SLOTS && !held; i++) {
-        held = s->slot[i].nkeys || s->slot[i].mods;
+        held = s->slot[i].nkeys || s->slot[i].mods || s->slot[i].pad;
     }
     uint16_t media[MOY_HID_MEDIA_Q];
     uint8_t nmedia = s->npend_media, mdown = s->pend_down;
@@ -1242,6 +1722,13 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     }
     memset(s->pend_usage, 0, sizeof(s->pend_usage));
     s->pend_mods = 0;
+    uint32_t pad = s->pend_pad;
+    for (int i = 0; i < MOY_HIDIN_SLOTS; i++) {
+        pad |= s->slot[i].pad;
+    }
+    uint8_t sh = s->pend_sh;
+    s->pend_pad = 0;
+    s->pend_sh = 0;
     bool caps = s->caps;
     // Super's tap: released with no other key gone down while it was held.
     bool tap = false;
@@ -1255,8 +1742,9 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
 
     bool text = moy_input_text_mode(table);
     bool cart = moy_input_cart_keys(table);
-    uint32_t buttons = 0;
+    uint32_t buttons = pad;
     int32_t key = 0;
+    any = pad != 0;
     // Ascending usage: the first one that types a byte is the held key, like
     // the T-Deck's raw matrix -- editors edge-detect it, carts read its level.
     for (int u = 0; u < 256; u++) {
@@ -1282,6 +1770,16 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     moy_input_set_mask(table, src, buttons & ((1u << moy_input_nbuttons(table)) - 1u));
     moy_input_set_key(table, src, key);
     moy_input_set_typing(table, src, key);  // the held key repeats as typing
+    if (sh && !cart) {
+        // the shoulders press the tab keys (THE PAD), after the level they
+        // would otherwise clear
+        if (sh & MOY_HIDPAD_L) {
+            moy_input_key(table, src, MOY_INPUT_TAB_KEY(-1, text));
+        }
+        if (sh & MOY_HIDPAD_R) {
+            moy_input_key(table, src, MOY_INPUT_TAB_KEY(1, text));
+        }
+    }
     s->level_idle = !any && !mods && !tap;
 }
 
@@ -1289,26 +1787,67 @@ size_t moy_hid_sizeof(void) {
     return sizeof(moy_hid_t);
 }
 
-// -- reads for the host's binding (a board's binding reads the struct) --
+// -- reads for the bindings --
+
+static const moy_hid_link_t *first_ready(const moy_hid_t *h) {
+    for (int i = 0; i < h->nlinks_max; i++) {
+        if (h->links[i].conn >= 0 && h->links[i].state == MOY_HID_READY) {
+            return &h->links[i];
+        }
+    }
+    return NULL;
+}
 
 uint8_t moy_hid_state(const moy_hid_t *h) {
-    return h->state;
+    if (h->state == MOY_HID_OFF || h->state == MOY_HID_DISABLED
+        || (h->state == MOY_HID_SCANNING && h->scan_picker)) {
+        return h->state;
+    }
+    for (int i = 0; i < h->nlinks_max; i++) {
+        if (h->links[i].conn >= 0 && h->links[i].state != MOY_HID_READY) {
+            return h->links[i].state;
+        }
+    }
+    if (h->state == MOY_HID_FOUND || h->state == MOY_HID_CONNECTING) {
+        return h->state;
+    }
+    return first_ready(h) != NULL ? MOY_HID_READY : h->state;
 }
 
 const char *moy_hid_text(const moy_hid_t *h, int which) {
-    return which == 0 ? h->name : h->error;
+    if (which != 0) {
+        return h->error;
+    }
+    const moy_hid_link_t *l = first_ready(h);
+    int at = l != NULL ? peer_at(h, &l->addr) : -1;
+    return at >= 0 ? h->peers[at].name : h->npeers ? h->peers[0].name : "";
 }
 
 int32_t moy_hid_int(const moy_hid_t *h, int which) {
+    const moy_hid_link_t *l = first_ready(h);
+    for (int i = 0; l == NULL && i < h->nlinks_max; i++) {
+        l = h->links[i].conn >= 0 ? &h->links[i] : NULL;
+    }
     switch (which) {
         case 0: return h->enabled;
-        case 1: return h->protocol;
-        case 2: return h->conn;
+        case 1: return l != NULL ? l->protocol : 0;
+        case 2: {
+            for (int i = 0; i < h->nlinks_max; i++) {
+                if (h->links[i].conn >= 0) {
+                    return h->links[i].conn;
+                }
+            }
+            return -1;
+        }
         case 3: return (int32_t)h->notify_count;
         case 4: return h->ndev;
         case 5: return h->available;
         case 6: return h->in.caps;
-        case 7: return h->interval;
+        case 7: return l != NULL ? l->interval : 0;
+        case 8: return links_up(h);
+        case 9: return h->nlinks_max;
+        case 10: return h->npeers;
+        case 11: return h->npeers_max;
         default: return -1;
     }
 }
@@ -1324,21 +1863,46 @@ bool moy_hid_dev(const moy_hid_t *h, uint8_t i, moy_hid_addr_t *addr, char *name
 }
 
 bool moy_hid_pref(const moy_hid_t *h, moy_hid_addr_t *addr) {
-    if (h->has_pref) {
-        *addr = h->pref;
+    if (h->npeers) {
+        *addr = h->peers[0].addr;
     }
-    return h->has_pref;
+    return h->npeers > 0;
 }
 
-void moy_hid_load(moy_hid_t *h, bool enabled, const moy_hid_addr_t *pref, const char *name) {
+bool moy_hid_peer(const moy_hid_t *h, uint8_t i, moy_hid_addr_t *addr, char *name, uint8_t *link) {
+    if (i >= h->npeers) {
+        return false;
+    }
+    *addr = h->peers[i].addr;
+    memcpy(name, h->peers[i].name, MOY_HID_NAME);
+    *link = MOY_HID_OFF;
+    for (int k = 0; k < h->nlinks_max; k++) {
+        if (h->links[k].conn >= 0 && addr_eq(&h->links[k].addr, addr)) {
+            *link = h->links[k].state;
+        }
+    }
+    if (*link == MOY_HID_OFF && h->state == MOY_HID_CONNECTING && h->has_cand
+        && addr_eq(&h->cand, addr)) {
+        *link = MOY_HID_CONNECTING;
+    }
+    return true;
+}
+
+void moy_hid_budget(moy_hid_t *h, uint8_t links, uint8_t peers) {
+    h->nlinks_max = links < 1 ? 1 : links > MOY_HID_LINKS ? MOY_HID_LINKS : links;
+    h->npeers_max = peers < 1 ? 1 : peers > MOY_HID_PEERS ? MOY_HID_PEERS : peers;
+}
+
+void moy_hid_load(moy_hid_t *h, bool enabled, const moy_hid_peer_t *peers, uint8_t n) {
     h->enabled = enabled;
-    if (pref != NULL) {
-        h->pref = *pref;
-        h->has_pref = true;
-        copy_name(h->name, name);
-        h->devs[0].addr = *pref;
-        copy_name(h->devs[0].name, name);
-        h->devs[0].rssi = -127;
-        h->ndev = 1;
+    h->npeers = 0;
+    h->ndev = 0;
+    for (uint8_t i = 0; i < n && h->npeers < h->npeers_max; i++) {
+        if (peer_at(h, &peers[i].addr) < 0) {
+            h->peers[h->npeers] = peers[i];
+            copy_name(h->peers[h->npeers].name, peers[i].name);
+            remember(h, &peers[i].addr, h->peers[h->npeers].name, -127);
+            h->npeers++;
+        }
     }
 }

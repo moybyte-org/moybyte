@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   version_words       the firmware's version and channel, as About says them
+#   update_words        the Updates row: ready, up to date, or by cable
 #   list_page           Settings' Licences: the parts and their licences (a desk: and the text)
 #   LicencesPage        the page as Settings hosts it
 #   card_page           the system menu's About card
@@ -50,6 +51,16 @@ def version_words(updater, channel):
         return None
     ch = _CHANNELS.get(channel)
     return v + " · " + ch if ch else v
+
+
+def update_words(updater, offered):
+    """About's Updates row: the version a check found ready (`offered`),
+    else up to date; on a board whose next image goes on by cable (one app
+    slot, moy_ota's `site`) it says so, either way."""
+    site = getattr(updater, "site", None)
+    if site is not None and site():
+        return ("%s is out, by cable" % offered) if offered else "Updates by cable"
+    return ("%s is ready" % offered) if offered else "Up to date"
 
 
 def board_words(name):

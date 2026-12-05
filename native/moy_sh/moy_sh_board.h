@@ -29,6 +29,8 @@
 //   read PATH / list DIR    the bytes / a name a line (a folder's ends in /)
 //   write PATH BYTES        0, or an errno
 //   df PATH / mem           text: `total free`
+//   serves                  text: the role commands it serves, a name a
+//                           line (`help` lists those); ABSENT: every one
 //   rescan NAME...          0: the shelf re-reads those cart folders (SFTP's
 //                           changes, native/moy_tty/moy_tty_sftp.c)
 // A spawned program and a role command write and read their streams through

@@ -1465,7 +1465,7 @@ static void sc_fold_rot_bands_match_the_composite(void) {
 
 // KEPT GLASS (moy_fold_keep): the console's touch pad stands in the glass
 // around a game the kernel's front plays, so the bands take every pixel
-// outside the game from the frame the panel shows -- never black -- through
+// outside the game from the frame the panel shows -- never the bezel -- through
 // both gathers, the composite agreeing; and only for the arm it was given.
 static uint16_t f_keep[FOLD_LW * FOLD_LH];
 static uint16_t f_want[FOLD_LW * FOLD_LH];
@@ -1632,13 +1632,60 @@ static void sc_fold_kept_glass_stands_around_the_game(void) {
     fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
     CHECK(moy_fold_keep(f_keep, FOLD_W, true));
     CHECK_EQ(moy_fold.around_changed, true);
-    // The next arm draws black around the game again.
+    // The next arm draws the bezel around the game again.
     fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
     CHECK(moy_fold.around == NULL && !moy_fold.around_changed);
     moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
     CHECK_EQ(f_ref[0], 0);
     CHECK_EQ(f_ref[FOLD_W * FOLD_H - 1], 0);
     moy_fold_reset();
+}
+
+// THE BEZEL (moy_fold_bezel): the glass outside the game is the theme's
+// desktop colour the console names, as the composite every other tier draws
+// -- never black unless the theme's is. Both gathers and the composite agree
+// on it, across odd offsets (the fill's half-word ends), and a geometry's laid
+// bezels are re-laid when the colour moves.
+static void sc_fold_bezel_is_the_consoles(void) {
+    const uint16_t BZ = 0x5AA9;
+    moy_fold_bezel(BZ);
+    fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
+    moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
+    CHECK_EQ(f_ref[0], BZ);                                  // the glass corner
+    CHECK_EQ(f_ref[FOLD_W * FOLD_H - 1], BZ);
+    CHECK_EQ(f_ref[56 * FOLD_W + 95], BZ);                   // left of the game
+    CHECK_EQ(f_ref[56 * FOLD_W + 96], f_game[0]);
+    CHECK_EQ(f_ref[56 * FOLD_W + 224], BZ);                  // right of it
+    fold_gather_linear(FOLD_W, FOLD_H, 32);
+    fold_expect("bezel linear bands", FOLD_W, FOLD_H);
+    CHECK_EQ(f_got[0], BZ);
+    fold_check_linear(64, 64, 95, 55, 2, 32);
+    fold_check_linear(127, 120, 33, 0, 2, 7);
+    fold_check_rot(128, 128, 112, 32, 2, 0, 0, 0, FOLD_PW, FOLD_PH);
+    fold_check_rot(120, 120, 117, 37, 2, 1, 32, 128, 256, 256);
+    CHECK_EQ(f_ref[0], BZ);
+    // A colour whose bytes are one takes the memset.
+    moy_fold_bezel(0xFFFF);
+    fold_check_linear(128, 120, 33, 0, 2, 32);
+    CHECK_EQ(f_ref[0], 0xFFFF);
+    // The glass holds this geometry's bezels until the colour moves.
+    moy_fold_glass_t glass = { 0 };
+    const moy_fold_rot_t geom = { FOLD_PW, FOLD_PH, 0, 0, 0, 0 };
+    int win[4];
+    fold_arm_or_fail(320, 240, 80, 40, 1, FOLD_LW, FOLD_LH);
+    CHECK(!moy_fold_window(&glass, moy_fold_consume(), &geom, 8, win));
+    moy_fold_end();
+    fold_arm_or_fail(320, 240, 80, 40, 1, FOLD_LW, FOLD_LH);
+    CHECK(moy_fold_window(&glass, moy_fold_consume(), &geom, 8, win));
+    moy_fold_end();
+    moy_fold_bezel(BZ);
+    fold_arm_or_fail(320, 240, 80, 40, 1, FOLD_LW, FOLD_LH);
+    CHECK(!moy_fold_window(&glass, moy_fold_consume(), &geom, 8, win));
+    moy_fold_end();
+    CHECK_EQ(glass.bezel, BZ);
+    // It holds across a reset: a setting, not a latch.
+    moy_fold_reset();
+    CHECK_EQ(moy_fold.bezel, BZ);
 }
 
 // The kernel's band (moy_axs_kband, the boot animation): a packed logical
@@ -2497,6 +2544,7 @@ static const scenario_t SCENARIOS[] = {
       sc_fold_disarm_performs_the_composite },
     { "fold_bands_match_the_composite", sc_fold_bands_match_the_composite },
     { "fold_turn_is_the_rotated_frame", sc_fold_turn_is_the_rotated_frame },
+    { "fold_bezel_is_the_consoles", sc_fold_bezel_is_the_consoles },
     { "fold_kept_glass_stands_around_the_game",
       sc_fold_kept_glass_stands_around_the_game },
     { "fold_window_ships_the_game_once_the_glass_holds_it",

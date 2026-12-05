@@ -91,7 +91,7 @@ def test_the_teardown_gives_the_vms_off_heap_buffers_back():
     with open(os.path.join(ROOT, "native", "moy_alloc", "modmoy_alloc.c")) as f:
         alloc = f.read()
     body = alloc.split("void moy_alloc_vm_swept(void) {", 1)[1].split("\n}\n", 1)[0]
-    assert "heap_caps_free(node->ptr);" in body and "moy_buf_live = node->next;" in body
+    assert "buf_release(node->ptr);" in body and "moy_buf_live = node->next;" in body
 
 
 def test_comments_strings_and_formatting_are_not_changes():

@@ -30,6 +30,7 @@
 // 8 MB (quad here, octal there).
 #define MOYBYTE_GC_SPLIT_RESERVE            (3072 * 1024)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 #define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)
 #define MOY_WASM_STACK_BYTES                (16 * 1024)

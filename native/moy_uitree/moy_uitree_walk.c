@@ -324,11 +324,36 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
 
 // -- events -----------------------------------------------------------------------
 
+// Whether action `a` of node k, activated on `row`, only makes the row current: the act of
+// a row's or a card's stop in a pick=True list, under a mouse's single click (a key opens
+// it, a double click's second click, and a tap under touch), but on a row its acts= names
+// an action, which acts on one click.
+static int picks_only(uit_t *e, int a, int k, int model, int row)
+{
+    if (k < 0 || row < 0 || a != NODE(k)->act || UIT_IS_LIST(NODE(k)->kind) || e->input == UIT_IN_TOUCH
+        || e->taps == 0 || e->taps == 2)
+        return 0;
+    if (NODE(k)->mark >= 0 && uit_cond_eval(e, NODE(k)->mark, model, row))
+        return 0;
+    int list = uit_list_of(e, k);
+    return list >= 0 && (NODE(list)->lit & (NODE(list)->kind == UIT_ROWS ? RS_PICK
+                                            : NODE(list)->kind == UIT_CARDS ? CD_PICK : 0));
+}
+
+// Action a owed by node k (on row `row` of `model` where it stands in a list), else (k -1)
+// by a key on the page, the page named by its name (its id after the depth).
 static void fire(uit_t *e, int a, int k, int model, int row, const char *how)
 {
+    if (how == NULL && picks_only(e, a, k, model, row))
+        return;
     uit_buf_t b = {0};
     char id[UIT_ID_MAX * 2 + 2];
-    if (row < 0)
+    if (k < 0) {
+        const char *nm = uit_str(e, e->page_id);
+        while (*nm >= '0' && *nm <= '9')
+            nm++;
+        snprintf(id, sizeof id, "%s", nm + (*nm == ' '));
+    } else if (row < 0)
         snprintf(id, sizeof id, "%s", uit_str(e, NODE(k)->key));
     else
         snprintf(id, sizeof id, "%s/%s", row_key(e, model, row), uit_str(e, NODE(k)->key));
@@ -337,12 +362,61 @@ static void fire(uit_t *e, int a, int k, int model, int row, const char *how)
     uit_buf_printf(&b, " on ");
     uint32_t n, at = uit_tmpl_render(e, NODE(0)->t_main, -1, -1, &n);
     uit_buf_repr(&b, e->scratch.p + at, n);
-    uit_buf_printf(&b, "\x02%s", id);           // the node that fired it (ui.push's opener)
-    for (int p = NODE(k)->props; p != (int)UIT_NONE; p = e->props[p].next)
+    uit_buf_printf(&b, "\x02%s", k < 0 ? "" : id);  // the node that fired it (ui.push's opener)
+    for (int p = k < 0 ? (int)UIT_NONE : NODE(k)->props; p != (int)UIT_NONE; p = e->props[p].next)
         if (e->props[p].kind == PK_LIT && !strcmp(uit_str(e, e->props[p].name), "arg"))
             uit_buf_printf(&b, "%c%s", e->props[p].idx ? 4 : 3, uit_str(e, e->props[p].src));
     uit_event(e, UIT_EV_ACTION, a, model, row, b.p, b.n);
     uit_buf_free(&b);
+}
+
+// Whether node k fires action a (its action, or its on=).
+static int hangs(uit_t *e, int k, int a)
+{
+    return e->nodes[k].act == a || e->nodes[k].on == a;
+}
+
+// The action holding role flag `flag` owed by a role key `how` names: on the focused row
+// where it hangs from a rows list's node (and on no other row), else on the page. 1 owed.
+static int role_key(uit_t *e, int flag, const char *how)
+{
+    int act = -1;
+    for (int a = 0; a < e->nacts && act < 0; a++)
+        if (e->acts[a].flags & flag)
+            act = a;
+    if (act < 0)
+        return 0;
+    int row = 0;
+    for (int k = 0; k < e->nnodes && !row; k++)
+        row = hangs(e, k, act) && uit_model_of(e, k) >= 0;
+    const uit_id_t *F = &e->focused;
+    if (row) {
+        if (!e->has_focused || F->gen != e->gen || F->row < 0 || !hangs(e, F->node, act))
+            return 0;
+        int m = uit_model_of(e, F->node);
+        if (!uit_act_can(e, act, m, F->row))
+            return 0;
+        fire(e, act, F->node, m, F->row, how);
+        return 1;
+    }
+    if (!uit_act_can(e, act, -1, -1))
+        return 0;
+    fire(e, act, -1, -1, -1, how);
+    return 1;
+}
+
+int uit_role_keys(uit_t *e, int pad, int key)
+{
+    if (!e->nnodes || uit_dialog(e) >= 0 || e->editing)
+        return 0;
+    int n = 0;
+    if (pad & UIT_PAD_X)
+        n += role_key(e, UIT_A_ROLE_MENU, "pad menu on");
+    if (pad & UIT_PAD_Y)
+        n += role_key(e, UIT_A_ROLE_MORE, "pad more on");
+    if (key == 'm')
+        n += role_key(e, UIT_A_ROLE_MORE, "key more on");
+    return n;
 }
 
 // A list's cur written to row key `v`; `user` where a user's move put it there (focus from one
@@ -978,22 +1052,37 @@ static void hint_tabs(uit_t *e, uit_buf_t *b, int k)
     }
 }
 
-// Whether action a goes in the band by its keys: an arrow role or a letter, and available.
+// Whether focus is on a row of a list: what the menu role's menu is of.
+static int on_row(uit_t *e)
+{
+    return e->has_focused && e->focused.gen == e->gen && e->focused.row >= 0;
+}
+
+// Whether action a goes in the band by its keys, and is available: an arrow role or a
+// letter; under a pad, which types no letter, an arrow role or the more role its Y
+// presses, and the menu role its X does where focus is on a row.
 static int band_key(uit_t *e, int a)
 {
-    return (e->acts[a].letter || (e->acts[a].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H))) &&
-           uit_act_can(e, a, -1, -1);
+    int f = e->acts[a].flags;
+    int keyed = e->input == UIT_IN_PAD ? (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H | UIT_A_ROLE_MORE)) ||
+                                             ((f & UIT_A_ROLE_MENU) && on_row(e))
+                                       : e->acts[a].letter || (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H));
+    return keyed && uit_act_can(e, a, -1, -1);
 }
 
 // Action a's keys in the band, and the next action's with it where that one says the same:
 // two on the up and down arrows are the scroll keys, two on left and right the change keys,
-// two letters both letters. Answers the last action it took.
+// two letters both letters. Under a pad a role's action is its key (`options`, `more`).
+// Answers the last action it took.
 static int hint_keys(uit_t *e, uit_buf_t *b, int a)
 {
     int ax = e->acts[a].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H);
+    int pad = e->input == UIT_IN_PAD;
     uint32_t n, at = uit_tmpl_render(e, e->acts[a].hint, -1, -1, &n);
+    if (pad && !ax && n == 0)
+        return a;                   // a role's action the band does not name (hint="")
     int two = 0;
-    if (a + 1 < e->nacts && band_key(e, a + 1) &&
+    if (a + 1 < e->nacts && (ax || !pad) && band_key(e, a + 1) &&
         (e->acts[a + 1].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H)) == ax) {
         uint32_t n2, at2 = uit_tmpl_render(e, e->acts[a + 1].hint, -1, -1, &n2);
         two = n2 == n && !memcmp(e->scratch.p + at, e->scratch.p + at2, n);
@@ -1003,6 +1092,9 @@ static int hint_keys(uit_t *e, uit_buf_t *b, int a)
         hint_add(b, two ? "scroll" : "up down", two ? 6 : 7);
     } else if (ax) {
         hint_add(b, two ? "change" : "left right", two ? 6 : 10);
+    } else if (pad) {
+        int menu = e->acts[a].flags & UIT_A_ROLE_MENU;
+        hint_add(b, menu ? "options" : "more", menu ? 7 : 4);
     } else {
         int l = e->acts[a].letter, l2 = two ? e->acts[a + 1].letter : 0;
         keys[0] = (char)(l >= 'a' && l <= 'z' ? l - 32 : l);
@@ -1026,9 +1118,31 @@ static int shown_fields(uit_t *e, int k)
     return n;
 }
 
+static void band_items(uit_t *e, uit_buf_t *b, int pages);
+
 // The band's items, NUL-separated into b (its length b->n, the last NUL
-// included).
+// included). Under a pad each word ends at a tab: a label's key after one
+// ("Fill\tF") is a keyboard's, which a pad has not.
 static void hints(uit_t *e, uit_buf_t *b, int pages)
+{
+    band_items(e, b, pages);
+    if (e->input != UIT_IN_PAD)
+        return;
+    uint32_t o = 0;
+    int cut = 0;
+    for (uint32_t i = 0; i < b->n; i++) {
+        char ch = b->p[i];
+        if (ch == 0)
+            cut = 0;
+        else if (ch == '\t')
+            cut = 1;
+        if (!cut)
+            b->p[o++] = ch;
+    }
+    b->n = o;
+}
+
+static void band_items(uit_t *e, uit_buf_t *b, int pages)
 {
     b->n = 0;
     int d = uit_dialog(e);
@@ -1454,11 +1568,14 @@ static int gap_px(uit_t *e, int v)
 static int col_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
     int32_t h = 0;
+    int n = 0;
     KIDS(k, g) {
         const uit_node_t *N = NODE(g);
         if (!uit_shown(e, g, model, row) ||
             (N->act >= 0 && !uit_act_can(e, N->act, model, row) && e->acts[N->act].off != 2))
             continue;
+        if (NODE(k)->kind == UIT_GROUP && NODE(k)->t_value >= 0 && n++)
+            h += space_of(e, NODE(k)->t_value, model, row, 0);
         if (N->kind == UIT_LABEL) {
             label_rows(e, c, s, g, model, row, &h);
         } else if (N->kind == UIT_BUTTON) {
@@ -1897,7 +2014,8 @@ static void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k)
     if (column) {
         column_geom(e, k, cd, band, e->fs, desk, g);
     } else {
-        moy_ui_api_cells_geom(look, e->fs, desk, desk ? moy_ui_render_scale() : 1, band, g);
+        moy_ui_api_cells_geom(look, e->fs, desk, desk ? moy_ui_render_scale() : 1,
+                              prop_int(e, k, "cols", -1, -1), band, g);
     }
     int across = (int)g[MOY_UI_CELLS_ACROSS];
     int per = (int)(across ? g[MOY_UI_CELLS_ROWS] : g[MOY_UI_CELLS_COLS]);
@@ -2178,7 +2296,7 @@ int uit_cells_geom(uit_t *e, const int32_t b[4], int fs, int desk, int32_t out[1
             return 1;
         }
         moy_ui_api_cells_geom((NODE(k)->lit & CD_SHELF) ? MOY_UI_LOOK_SHELF : MOY_UI_LOOK_ICONS, fs, desk,
-                              desk ? moy_ui_render_scale() : 1, b, out);
+                              desk ? moy_ui_render_scale() : 1, prop_int(e, k, "cols", -1, -1), b, out);
         return 1;
     }
     return 0;
@@ -3102,6 +3220,13 @@ static void item_label(uit_t *e, int g, int model, int row, int keys, uit_buf_t 
     uint32_t mark = e->scratch.n, ln, la = text(e, g, 0, model, row, &ln);
     uit_buf_printf(b, "%.*s", (int)ln, e->scratch.p + la);
     e->scratch.n = mark;
+    if (e->input == UIT_IN_PAD) {
+        // a pad's menu: its words alone, a key after a tab being a keyboard's
+        char *tab = memchr(b->p + b->n - ln, '\t', ln);
+        if (tab != NULL)
+            b->n = (uint32_t)(tab - b->p);
+        return;
+    }
     const char *hot = uit_str(e, A->letters);
     if (hot[0] && keys)
         uit_buf_printf(b, "\t%c", hot[0] >= 'a' && hot[0] <= 'z' ? hot[0] - 32 : hot[0]);
@@ -4923,12 +5048,17 @@ static void empty_controls(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
 
 static void walk(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
+    // a group's gap=: its flowing children that far apart, as down a row's column
+    int32_t gap = NODE(k)->kind == UIT_GROUP && NODE(k)->t_value >= 0 ? col_gap(e, k, model, row) : -1;
+    int n = 0;
     KIDS(k, c2) {
         const uit_node_t *N = NODE(c2);
         if (!uit_shown(e, c2, model, row))
             continue;
         if (N->act >= 0 && !uit_act_can(e, N->act, model, row) && e->acts[N->act].off != 2)
             continue;
+        if (gap >= 0 && N->kind != UIT_DIALOG && N->kind != UIT_POPOVER && n++)
+            moy_ui_api_gap(c, s, gap);
         draw(e, c, s, c2, model, row);
     }
 }
@@ -7254,6 +7384,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->flags = flags & ~(UIT_F_UP | UIT_F_DOWN);
     e->fs = fs;
     e->input = input;
+    e->taps = moy_ui_api_taps(c);
     e->cx = (int16_t)x, e->cy = (int16_t)y, e->cw = (int16_t)w, e->ch = (int16_t)h;
     e->scratch.n = 0;
     e->nanc = 0;

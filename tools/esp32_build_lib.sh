@@ -647,6 +647,27 @@ moybyte_patch_gc_grow_step() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_grow_step.py" "${MPY_DIR}" || exit 1
 }
 
+# The mark's bounds check. A split heap finds the area of every word the mark
+# scans by walking the area list, and a word that points into none (a NULL, a
+# buffer's bytes) walks all of them, so each area a grown heap adds lengthens
+# every collection (#96). tools/patch_gc_ptr_bounds.py rejects a word outside
+# the lowest-to-highest area range before the walk. Every board takes it: it
+# costs one compare per block-aligned word, in a collection only.
+moybyte_patch_gc_ptr_bounds() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_ptr_bounds.py" "${MPY_DIR}" || exit 1
+}
+
+# The mark stack in PSRAM. MicroPython keeps the gc mark stack in the MP
+# state, internal SRAM at 8 bytes an entry, and a push past it costs a rescan
+# of the whole heap (#96). tools/patch_gc_stack_psram.py makes it one PSRAM
+# block on a build with PSRAM, 4096 entries deep; a board without PSRAM
+# declines it and keeps the stock arrays at its own depth.
+moybyte_patch_gc_stack_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_stack_psram.py" "${MPY_DIR}" || exit 1
+}
+
 # Split-heap growth reserve. MicroPython's esp32 port grows the Python heap
 # on demand by DOUBLING it, from the same ESP heap the Lua VM, the panel DMA
 # and the layer pool allocate from, and gives an area back only when a sweep
@@ -1385,6 +1406,10 @@ moybyte_build_and_collect() {
   moybyte_phase collect
   cp "${bout}/firmware.bin" "${DIST_DIR}/${stem}.bin"
   cp "${bout}/micropython.bin" "${DIST_DIR}/${stem}_app.bin"
+  # The table this image needs, into its OTA stamp: a board running another
+  # one is told the image installs by cable (tools/ota_layout.py).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/ota_layout.py" stamp \
+    "${bout}/partition_table/partition-table.bin" "${DIST_DIR}/ota_build.json"
   local floor board_id
   floor="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" \
            headroom-floor "${SCRIPT_DIR}")"

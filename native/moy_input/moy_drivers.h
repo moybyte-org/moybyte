@@ -238,18 +238,19 @@ typedef struct {
 // The byte as the table's held mask (MOY_INPUT_NAMES bits).
 uint32_t moy_pad3_buttons(uint8_t raw);
 // SELECT IS THE SHIFT of a pad with two face buttons and no shoulders: held,
-// A is `x` and B is `y`, and left and right type the tab keys Q and E (the
+// A is `x` and B is `y`, and left and right press the tab keys (the
 // browser gamepad's shoulders) instead of moving, except in a game, which
 // keeps its directions (`game`, moy_input_cart_keys); `select` itself stays
 // held, so Select+Start is still the Editor's Play. A button Select shifted
 // stays consumed until it is let go (`chorded`, the driver's): Select let go
 // first leaves B held as nothing, never a fresh `b`. moy_pad3_held is the held
 // mask of `raw` under that; moy_pad3_typed the key a change from `was` to
-// `raw` types, 0 for none or while `quiet` (a game or a text field, as the
-// browser's shoulders are). The hints show the chords (moy_ui_parts.c's
+// `raw` presses (MOY_INPUT_TAB_KEY, its Ctrl+PgUp and Ctrl+PgDn while `text`,
+// a text field having the keys), 0 for none or while a `game` owns the keys,
+// as the browser's shoulders are. The hints show the chords (moy_ui_parts.c's
 // MOY_UI_PAD_TABS and MOY_UI_PAD_MORE, this board's mpconfigboard.h).
 uint32_t moy_pad3_held(uint8_t raw, bool game, uint8_t *chorded);
-int moy_pad3_typed(uint8_t was, uint8_t raw, bool quiet);
+int moy_pad3_typed(uint8_t was, uint8_t raw, bool game, bool text);
 void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src);
 // Whether a Gamepad3 answers its model at p->addr.
 void moy_pad3_probe(moy_pad3_t *p, const moy_i2c_t *bus);

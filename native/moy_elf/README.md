@@ -104,7 +104,7 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
 `moy_os.h`'s header is the authority. What it rests on:
 
 - The OS makes every thread: a task at the process's caps (`moy_os_caps_t`),
-  its stack in PSRAM. The defaults (`moy_os_default_caps`) are core 1 at the
+  its stack in PSRAM (internal RAM on a C3, below). The defaults (`moy_os_default_caps`) are core 1 at the
   VM's priority on an S3 and core 0 on a P4, where core 1 is the frame's.
   A game's threads besides its first (its par lane) have no core on a P4
   or an S3: FreeRTOS SMP runs them on whichever core is free, at the VM
@@ -162,6 +162,22 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   the task that serves its session, and `runtime/run/elf_run.py` holds the
   WiFi for it until the last such process ends. The `network` permission
   reaches the kernel as the run's `MOY_OS_NET` flag (`runtime/shell/sh_door.py`).
+
+## The C3
+
+The loader builds for an ESP32-C3 (`modmoy_elf.c`'s CHIP `esp32c3`, and
+`tools/elf_cart.py --chip esp32c3` for its modules), and no image takes it:
+the C3 Zero's board.toml denies it, and what taking it would cost (its flash,
+and a module's internal RAM) is measured on #81. With no PSRAM a module is the
+P4's one segment in executable internal SRAM: the link wraps `esp_elf_malloc`
+to ask the heap for `MALLOC_CAP_EXEC`, which answers with the block's
+instruction-bus address, and the module's data is read and written through
+that address too. Its threads' stacks and its mappings are internal RAM. It
+runs unisolated, as on an S3, so a module's fault resets the board. A build
+that stages no `native/moy_app` (the C3 Zero's) serves no app calls: each
+answers ENOSYS (`moy_os.h`'s `MOY_OS_APP`). A module that uses floats does not
+link for the C3: the toolchain's soft-float `libgcc` for rv32imc is not
+position-independent.
 
 ## Isolation (the P4s)
 

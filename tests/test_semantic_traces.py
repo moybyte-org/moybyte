@@ -2249,6 +2249,9 @@ def roles_trace(ws):
     say("restore", _n(f.restore("docs", "renamed")))
     say("empty_trash", _n(f.delete("docs", "renamed")), _n(f.empty_trash()),
         _n(f.trash_list()))
+    say("move", _n(f.save("downloads", "Got It.md", "x")),
+        _n(f.move("downloads", "Got It.md", "docs")), _n(f.move("docs", "got_it", "drawings")),
+        _n(f.move("docs", "got_it", "downloads")), _n(f.delete("downloads", "got_it.md")))
     px = f.encode_image(2, 2, bytes([1, 2, 3, 4]))
     say("image", type(px).__name__, _n(f.decode_image(px)))
     cover = f.encode_cover(bytes(128 * 128))
@@ -2289,24 +2292,31 @@ def roles_trace(ws):
         _n(f.decode_image(c.images(cart)[0]["pic"])))
 
     # -- nav
+    # a verb's open runs at the console's next frame start (front.py): top()
+    # drains it as that frame does, then reads what is on top
+    from front import FRONT
+
+    def top():
+        FRONT.run_due()
+        return ws.wm.top_kind()
     nv = ctx.nav
     say("nav", nv.is_system_app(cart), cart in nv.projects())
-    say("open_app", nv.open_app("calc"), nv.open_app("nope"), ws.wm.top_kind())
+    say("open_app", nv.open_app("calc"), nv.open_app("nope"), top())
     ws.home.go_home()
-    say("edit", nv.edit(cart, "code"), ws.wm.top_kind())
+    say("edit", nv.edit(cart, "code"), top())
     ws.home.go_home()
-    say("edit_file", nv.edit_file(cart, "manifest.json"), ws.wm.top_kind())
+    say("edit_file", nv.edit_file(cart, "manifest.json"), top())
     ws.home.go_home()
-    say("open_image", nv.open_image("pic", "drawings"), ws.wm.top_kind())
+    say("open_image", nv.open_image("pic", "drawings"), top())
     ws.home.go_home()
-    say("open_text", nv.open_text("missing.md", "docs"), ws.wm.top_kind())
+    say("open_text", nv.open_text("missing.md", "docs"), top())
     ws.home.go_home()
-    say("run_script", _n(nv.run_script("docs", "nope.py")))
+    say("run_script", _n(nv.run_script("docs", "nope.py")), top())
     ws.home.go_home()
     say("cover", nv.cover({"title": "Nowhere"}))
     say("cover_gen", isinstance(nv.cover_gen(), int))
     nv.play(cart)
-    say("play", ws.wm.top_kind())
+    say("play", top())
     ws.home.go_home()
 
     # -- notify
@@ -2558,6 +2568,7 @@ delete ['renamed',None]
 trash [[['docs','renamed']],None]
 restore ['renamed',None]
 empty_trash ['renamed',None] [None,None] [[],None]
+move ['Got It.md',None] ['got_it',None] [None,'a refused argument'] ['got_it.md',None] ['got_it.md',None]
 image str [2,2,b4]
 cover True 3
 stamp int drawings/src True [None,None]
@@ -2577,7 +2588,7 @@ edit True menu
 edit_file True desktop
 open_image True artwork
 open_text True desktop
-run_script [False,"CAN'T READ IT"]
+run_script [True,None] launcher
 cover None
 cover_gen True
 play desktop
@@ -2693,6 +2704,8 @@ def _init():
     say("rename", *files.rename("trace_note", "renamed"))
     say("sorted", sorted(files.list()[0]))
     say("delete", *files.delete("renamed"))
+    say("restore", *files.restore("renamed"))
+    say("restored", sorted(files.list()[0]))
     say("absent", *files.load("nope"))
     say("absent text", *files.load_text("nope"))
     say("refused", *files.load("a/b"))
@@ -2769,6 +2782,10 @@ function _init()
   table.sort(names)
   say("sorted", names)
   say("delete", files.delete("renamed"))
+  say("restore", files.restore("renamed"))
+  local back = files.list()
+  table.sort(back)
+  say("restored", back)
   say("absent", files.load("nope"))
   say("absent text", files.load_text("nope"))
   say("refused", files.load("a/b"))
@@ -2874,6 +2891,8 @@ duplicate 'trace_note_2' nil
 rename 'renamed' nil
 sorted ['renamed','trace_note_2']
 delete 'renamed' nil
+restore 'renamed' nil
+restored ['renamed','trace_note_2']
 absent nil nil
 absent text '' nil
 refused nil nil

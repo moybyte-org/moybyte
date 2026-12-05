@@ -3369,7 +3369,8 @@ function syncPump() {
                 return;
             }
             if (ok) { syncOk(now); outstanding = false; storeFullSaid(r.text); }
-            else if (r.status === 503) { closingSaid(r.text); }
+            else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
+            else if (r.status === 503) syncOk(now);     // busy: answered, and asked again
             else syncFailed(now);
             try { syncAck(ok ? 1 : 0); } catch (e) { }
         })
@@ -3417,7 +3418,7 @@ function heartbeat(now) {
     fetch("sync", { method: "GET" })
         .then((r) => {
             if (r.ok) syncOk(now);
-            else if (r.status === 503) closing(r);
+            else if (r.status === 503) closing(r, now);
             else syncFailed(now);
         })
         .catch(() => syncFailed(now))
@@ -3448,8 +3449,17 @@ async function podRun(cart) {
 //
 // It is EXPECTED, so it carries no data-loss warning: the board is right there
 // and took everything it was given.
-function closing(r) {
-    r.text().then(closingSaid).catch(() => expected("the console is shutting down", ""));
+//
+// Only a 503 that says so ({"error":"closing"}, moy_webhost.c's route) is the
+// goodbye. Any other is a board too busy for this request now (a Zero with no
+// room on its one heap for the batch, moy_webhost.py's {"error":"busy"}):
+// it answered, so it is no loss, and the batch goes again on the next sweep.
+function goodbye(t) {
+    try { return (JSON.parse(t) || {}).error === "closing"; } catch (e) { return false; }
+}
+function closing(r, now) {
+    r.text().then((t) => { if (goodbye(t)) closingSaid(t); else syncOk(now); })
+        .catch(() => expected("the console is shutting down", ""));
 }
 function closingSaid(t) {
     let why = "";

@@ -4,8 +4,9 @@
 // raises.
 //
 //   open(owner) close(owner) sweep(owner) owner() present() source() count()
-//   console(on) -> 0 | -errno  console_on() mice()
-//   port_yield() -> 0 | -errno  port_resume()  trace(level)  stats() -> (10 counts)
+//   console(on) -> 0 | -errno  console_on() mice()  pads() -> mask
+//   hid_map(i) -> (addr, iface, bytes) | None  inject(addr, iface, buf, hold_ms)
+//   port_yield() -> 0 | -errno  port_resume()  trace(level)  stats() -> (11 counts)
 //   stats_clear()  bench(hz, n, dx)
 //   device(i) -> (addr, cls, kind, iface_class, vid, pid, name) | None
 //   report(owner, addr, buf) -> n  serial(owner, addr, baud)
@@ -45,6 +46,27 @@ NONE(count, mp_obj_new_int_from_uint(moy_usb_count()))
 ONE(console, rc(moy_usb_console(mp_obj_is_true(a))))
 NONE(console_on, mp_obj_new_bool(moy_usb_console_on()))
 NONE(mice, mp_obj_new_int_from_uint(moy_usb_hidin_mice()))
+NONE(pads, MP_OBJ_NEW_SMALL_INT(moy_usb_pads()))
+
+static mp_obj_t usb_hid_map(mp_obj_t i) {
+    uint8_t addr, iface, d[MOY_USB_MAP_KEEP];
+    int n = moy_usb_hid_map((int)mp_obj_get_int(i), &addr, &iface, d, sizeof(d));
+    if (n < 0) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = { MP_OBJ_NEW_SMALL_INT(addr), MP_OBJ_NEW_SMALL_INT(iface),
+                      mp_obj_new_bytes(d, (size_t)n < sizeof(d) ? (size_t)n : sizeof(d)) };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(usb_hid_map_obj, usb_hid_map);
+
+static mp_obj_t usb_inject(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(a[2], &b, MP_BUFFER_READ);
+    return rc(moy_usb_inject((uint8_t)u32(a[0]), (uint8_t)u32(a[1]), b.buf, b.len, u32(a[3])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(usb_inject_obj, 4, 4, usb_inject);
 NONE(port_yield, rc(moy_usb_yield()))
 
 static mp_obj_t usb_stats(void) {
@@ -196,6 +218,9 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_console), MP_ROM_PTR(&usb_console_obj) },
     { MP_ROM_QSTR(MP_QSTR_console_on), MP_ROM_PTR(&usb_console_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_mice), MP_ROM_PTR(&usb_mice_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pads), MP_ROM_PTR(&usb_pads_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hid_map), MP_ROM_PTR(&usb_hid_map_obj) },
+    { MP_ROM_QSTR(MP_QSTR_inject), MP_ROM_PTR(&usb_inject_obj) },
     { MP_ROM_QSTR(MP_QSTR_port_yield), MP_ROM_PTR(&usb_port_yield_obj) },
     { MP_ROM_QSTR(MP_QSTR_port_resume), MP_ROM_PTR(&usb_port_resume_obj) },
     { MP_ROM_QSTR(MP_QSTR_trace), MP_ROM_PTR(&usb_trace_obj) },

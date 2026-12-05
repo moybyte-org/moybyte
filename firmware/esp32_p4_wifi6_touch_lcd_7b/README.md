@@ -22,9 +22,12 @@ prefers the Boot Host path (Protocol Mode `0x00`, then Boot Keyboard Input
 for the keys), and writes make/break state and the typed byte into the kernel
 table's `ble` source, which the frame takes before its edge snapshot. There is no
 `bluetooth` module and nothing of it runs Python, so a soft reset leaves the
-link up. `bt status` names the machine's state. Settings' picker lists every
-nearby HOGP keyboard; no keyboard is connected until one is picked there, and
-then only that one, reconnected after a reboot. Report-only keyboards
+link up. `bt status` names the machine's state, its links up and its budget.
+Settings' Bluetooth page lists every nearby HOGP peripheral; none is
+connected until one is picked there, and then each paired one has a link,
+reconnected after a reboot (moy_hid.h, SEVERAL PERIPHERALS): three at once
+here, the C6 controller's links (`MOY_INPUT_BLE_LINKS`), and three paired,
+NimBLE's bonds. Report-only keyboards
 are decoded as the standard eight-byte report; a two-byte Consumer Control
 report (one usage) is a media key, which the media service answers
 (`native/moy_input/moy_hid.h`); arbitrary/NKRO Report Maps, bitmap consumer
@@ -70,7 +73,8 @@ TinyUSB device is off (`MICROPY_HW_ENABLE_USBDEV` 0 in `mpconfigboard.h`).
 From boot it is also the console's own input: every USB keyboard and mouse
 on it, a composite receiver's included, types and points as a
 BLE one does (`moy_usb.h`, THE CONSOLE'S OWN INPUT; the bus at full speed
-at most, `moybyte_patch_p4_usb_fsls_only`). Gamepads are #10's. The same
+at most, `moybyte_patch_p4_usb_fsls_only`), and a pad in its HID mode is a
+controller (`docs/controllers.md`). The same
 port is Settings' USB drive (native/moy_usbdisk: the card as a drive on a
 computer, the store held closed meanwhile), which refuses while a process
 holds the `usb` API and otherwise stops the host until it is done; the
@@ -206,9 +210,9 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
     `mpconfigboard.h` (`MOY_INPUT_TOUCH_*`, both flips for the 180° panel
     mount), and polled once a frame by the input stage's `moy_input.kick()`.
   - the BLE HID keyboard is the kernel's central (`moy_input.ble()`, above),
-    here over the hosted C6. Settings can enable/disable, scan/pick and
-    forget; the picked address and the enable gate persist in NVS beside
-    NimBLE's bonds. Radio or protocol failures degrade to touch-only.
+    here over the hosted C6. Settings can enable/disable, scan/pick, and
+    connect or forget each paired peripheral; the paired list and the enable
+    gate persist in NVS beside NimBLE's bonds. Radio or protocol failures degrade to touch-only.
   - `moy_runtime.py` — the P4 backend: `P4SystemCanvas` (`device/p4_canvas.py`
     since 2026-09-06, shared with the Guition P4; a `DeviceCanvas` over
     the DSI framebuffer + the system-surface contract: `font_scale` text via

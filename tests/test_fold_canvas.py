@@ -9,8 +9,9 @@ panel's fold verbs over the real moy_fold.c -- and the glass the bands make is
 held to the composite the other tiers draw: the fold is a data path, never a
 picture of its own.
 
-The bezel is index 0 throughout: the fold's bands outside the game are black
-(moy_fold_composite), whatever colour the WM names.
+The bezel is the colour the WM names (`wm.bezel`, the theme's desktop),
+under the fold as on every other tier: the canvas tells the fold when it
+moves (`bezel_wire`, moy_fold_bezel).
 """
 
 import pytest
@@ -38,9 +39,10 @@ def _game(w, h, owner=None, seed=0):
     return gc
 
 
-def _plain(gc, ox, oy, scale, src=None):
+def _plain(gc, ox, oy, scale, src=None, bezel=0):
     """The composite every other tier draws: the same canvas class, no fold."""
     cv = dc.DeviceCanvas(host_canvas.HostCompositor(W, H))
+    cv.bezel = bezel
     cv.blit_game(gc, ox, oy, scale, src=src)
     return bytes(cv._buf)
 
@@ -157,3 +159,63 @@ def test_the_fronts_scratch_is_blit_games_own():
     assert (cv._snap_scratch._w, cv._snap_scratch._h) == (128, 128)
     cv.sync_back()
     assert not cv._snap_live
+
+
+def _px(buf, x, y):
+    return buf[2 * (y * W + x)] | buf[2 * (y * W + x) + 1] << 8
+
+
+def test_the_folds_bezel_is_the_colour_the_wm_names():
+    """The glass around a folded game is the theme's desktop the WM names,
+    as the composite every other tier draws: the canvas tells the fold the
+    colour when it moves (a look change), and a frame where it did not move
+    tells it nothing."""
+    comp, cv = _folding()
+    told = []
+    fold_bezel = comp.fold_bezel
+    comp.fold_bezel = lambda c: (told.append(c), fold_bezel(c))
+    gc = _game(128, 128)
+    for bezel in (5, 5, 9):
+        cv.bezel = bezel
+        cv.blit_game(gc, 40, 10, 1)
+        cv.sync_back()
+        comp.flush()
+        want = cv._col(bezel)
+        assert want != 0
+        assert _px(comp.glass, 0, 0) == want, "the glass corner is the bezel"
+        assert _px(comp.glass, W - 1, H - 1) == want
+        assert _px(comp.glass, 39, 10) == want, "beside the game"
+        assert bytes(comp.glass) == _plain(gc, 40, 10, 1, bezel=bezel)
+    assert comp.folded == 3
+    assert told == [cv._col(5), cv._col(9)], "told when it moved, and only then"
+    # An overlay's disarm composites the skipped frame in the same colour.
+    cv.blit_game(gc, 40, 10, 2)
+    comp.disarm_scale_fold()
+    comp.flush()
+    assert comp.folded == 3
+    assert _px(comp.glass, 0, 0) == cv._col(9)
+    assert bytes(comp.glass) == _plain(gc, 40, 10, 2, bezel=9)
+
+
+def test_the_fronts_bezel_is_the_one_the_console_paints():
+    """The kernel's front is handed the letterbox as the glass holds it
+    (desktop_spine's binder, `bezel_wire`), and the fold the front arms
+    paints it: the bands of the front's arm, over the scratch the binder
+    hands it, are the composite the console draws in that colour."""
+    comp, cv = _folding()
+    gc = _game(128, 96, owner="fold_front")
+    cv.bezel = 12
+    bz = cv.bezel_wire()
+    assert bz == cv._col(12) != 0
+    scr = cv.front_scratch(gc.w, gc.h)
+    # moy_glass.front's banded fold present: the bezel set at the bind, the
+    # game canvas snapshotted into the scratch, the bands from it
+    comp.fold_bezel(bz)
+    comp.snap_scale_fold(gc._buf, 0, scr, gc.w, gc.h, 0, gc.w, 32, 24, 2)
+    comp.snap_fence()
+    comp.flush()
+    assert comp.folded == 1
+    assert _px(comp.glass, 0, H - 1) == bz, "the glass corner is the bezel"
+    assert bytes(comp.glass) == _plain(gc, 32, 24, 2, bezel=12)
+    cv.sync_back()
+    dc._owner_done("fold_front")

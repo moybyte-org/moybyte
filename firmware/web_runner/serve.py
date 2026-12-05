@@ -27,7 +27,7 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # key (moy_sync.SYSTEM_KEYS). So
                                             # are the apps' folders beside D:
                                             # GET /apps.json, an apps batch.
-    python serve.py ... --carts D --update glass|headless
+    python serve.py ... --carts D --update glass|headless|cable
                                             # ...and a board's FIRMWARE routes
                                             # (GET/POST /update) on top, faked.
                                             # `headless` is a Zero -- the page
@@ -37,6 +37,9 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # there. `glass` is a console: the
                                             # trigger hands its own screen back
                                             # and this page stops being it.
+                                            # `cable` is the C3: headless with
+                                            # one app slot, its newer image
+                                            # offered by cable.
     python serve.py ... --carts D --official R
                                             # ...and a Zero's /official on top:
                                             # the board's own backend
@@ -139,8 +142,8 @@ if "--update" in args:
     i = args.index("--update")
     update_mode = args[i + 1]
     del args[i:i + 2]
-    if update_mode not in ("glass", "headless"):
-        raise SystemExit("--update takes glass or headless")
+    if update_mode not in ("glass", "headless", "cable"):
+        raise SystemExit("--update takes glass, headless or cable")
     if "--carts" not in sys.argv:
         # The firmware routes ride the BOARD-TWIN handler; without --carts this
         # is a plain static server and the flag would be accepted and ignored,
@@ -157,6 +160,15 @@ _started = time.time()
 if "--close-after" in args:
     i = args.index("--close-after")
     close_after = float(args[i + 1])
+    del args[i:i + 2]
+# A BUSY BOARD, on a timer: `--busy-after N` answers /sync 503 {"error":"busy"}
+# for BUSY_S seconds from N seconds in, as a Zero does a request its one heap
+# has no room for (moy_webhost.py's poll). Not a goodbye: the page asks again.
+BUSY_S = 10.0
+busy_after = None
+if "--busy-after" in args:
+    i = args.index("--busy-after")
+    busy_after = float(args[i + 1])
     del args[i:i + 2]
 official_dir = None
 if "--official" in args:
@@ -349,8 +361,14 @@ else:
     class _TwinOta:
         """The handful of things `moy_webhost.update_status` asks an updater."""
 
-        def __init__(self):
+        def __init__(self, cable=False):
             self.boot_verdict = None
+            self._cable = cable
+            # the C3's verdict on every image: no slot, the store kept
+            self.cable = "keep" if cable else None
+
+        def site(self):
+            return "https://os.moybyte.com/" if self._cable else None
 
         def version(self):
             return 5
@@ -385,9 +403,9 @@ else:
         DL_TOTAL = 2100000
         SLICES = 3
 
-        def __init__(self, screen):
+        def __init__(self, screen, cable=False):
             self.screen = screen
-            self.ota = _TwinOta()
+            self.ota = _TwinOta(cable)
             self.state = "idle"
             self.error = None
             self._want = None
@@ -407,6 +425,8 @@ else:
                 return True, "the console took this onto its own screen"
             if self.state in ("downloading", "installing", "reboot"):
                 return False, "busy: " + self.state
+            if action == "install" and self.ota.site():
+                return False, "this board updates by cable"
             self._want = "install" if action == "install" else "check"
             return True, "queued"
 
@@ -418,7 +438,7 @@ else:
                 self.state = "glass"
                 return
             if want == "check":
-                self.state = "offer"
+                self.state = "cable" if self.ota.cable else "offer"
                 return
             if want == "install":
                 self.state = "downloading"
@@ -438,7 +458,7 @@ else:
             if advance:
                 self._advance()
             offer = progress = None
-            if self.state in ("offer", "downloading", "installing"):
+            if self.state in ("offer", "cable", "downloading", "installing"):
                 offer = {"version": 6, "label": "0.9", "channel": "stable",
                          "size": self.DL_TOTAL}
             if self.state == "downloading":
@@ -449,9 +469,11 @@ else:
                             "total": self.DL_TOTAL}
             return moy_webhost.update_status(
                 self.ota, self.state, self.screen, error=self.error,
-                offer=offer, progress=progress)
+                offer=offer, progress=progress,
+                cable=self.ota.cable if self.state == "cable" else None)
 
-    update = TwinUpdate(update_mode == "glass") if update_mode else None
+    update = (TwinUpdate(update_mode == "glass", cable=update_mode == "cable")
+              if update_mode else None)
 
     def twin_official(release, carts):
         """`--official`: the board's own /official backend over this twin's
@@ -649,6 +671,15 @@ else:
             self._send(503, b'{"error":"closing","why":"off"}')
             return True
 
+        def _busy(self):
+            """True (and the 503 already sent) inside the busy window."""
+            t = time.time() - _started
+            if busy_after is None or not busy_after <= t < busy_after + BUSY_S:
+                return False
+            print("BUSY %s %s" % (self.command, self.path), flush=True)
+            self._send(503, b'{"error":"busy"}')
+            return True
+
         def _away(self):
             """Dropped unanswered while the radio is elsewhere (`--wifi`)."""
             if not wifi_away():
@@ -661,6 +692,8 @@ else:
                 return
             path = self.path.split("?", 1)[0]
             if serve_pack(self, path):
+                return
+            if path == "/sync" and self._busy():
                 return
             if path == "/sync":
                 # The MODE MARKER (#193): a host that answers this owns the
@@ -775,7 +808,10 @@ else:
                 self._send(404, b'{"error":"not found"}')
                 return
             n = int(self.headers.get("Content-Length") or 0)
-            ops, root_id = moy_sync.parse_batch(self.rfile.read(n))
+            batch = self.rfile.read(n)
+            if self._busy():
+                return
+            ops, root_id = moy_sync.parse_batch(batch)
             if ops is None:
                 self._send(400, b'{"error":"bad batch"}')
                 return

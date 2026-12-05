@@ -357,7 +357,7 @@ jobs:
             tests/test_web_mic_e2e.py tests/test_web_soft_keyboard_e2e.py \
             tests/test_web_touch_e2e.py \
             tests/test_web_fonts.py tests/test_web_look_parity.py \
-            tests/test_editor_ladder_icons.py
+            tests/test_editor_ladder_icons.py tests/test_site_flash.py
 
       # pytest was green -- but was it green over anything? The prerequisite
       # skips fail hard above, so this catches the other way of proving nothing:

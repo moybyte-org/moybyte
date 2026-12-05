@@ -279,6 +279,20 @@ class DocBuf:
         e._scroll()
         self.gen += 1
 
+    def take_word(self, line, col):
+        """What a long press or a right click on the text takes: the word at
+        (line, col) selected (an identifier's run, else the one character
+        there), or the selection where (line, col) is inside it, which
+        stays."""
+        e = self.ed
+        b = e.selection_bounds()
+        r, c = line - 1, col - 1
+        if b is not None and (b[0], b[1]) <= (r, c) < (b[2], b[3]):
+            return
+        e.select_word(r, c)
+        e._scroll()
+        self.gen += 1
+
     def set_text(self, text):
         self.close_burst()
         self.ed.set_text(text)

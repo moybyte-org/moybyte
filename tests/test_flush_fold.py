@@ -72,6 +72,8 @@ def test_the_scenarios_cover_the_fold_as_a_whole():
                  "fold_rot_bands_match_the_composite",
                  "fold_fence_waits_for_the_feed",
                  "fold_reset_keeps_the_meter",
+                 # THE BEZEL: the theme's desktop around the game.
+                 "fold_bezel_is_the_consoles",
                  # KEPT GLASS: a touch pad beside the kernel's front stays.
                  "fold_kept_glass_stands_around_the_game",
                  # THE GAME WINDOW: the rect a panel larger than the game ships.

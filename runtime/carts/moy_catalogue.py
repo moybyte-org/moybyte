@@ -236,8 +236,10 @@ def create(title, root=CARTS_DIR, **fields):
     return _stamp(moy_carts.create(title, root, **fields), root)
 
 
-def new(root=CARTS_DIR, title="New Cart", ns=USER_NS):
-    return _stamp(moy_carts.new_from_template(root, title, ns), root)
+def new(root=CARTS_DIR, ns=USER_NS, junior=False):
+    """A new game: Editor Junior's empty one (`junior`), else the template's."""
+    made = moy_carts.new_junior(root, ns=ns) if junior else moy_carts.new_from_template(root, ns=ns)
+    return _stamp(made, root)
 
 
 def duplicate(h, root=CARTS_DIR, new_title=None, ns=USER_NS):

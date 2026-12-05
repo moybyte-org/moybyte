@@ -114,6 +114,7 @@ static volatile uint32_t s_timeouts = 0;
 #define PPA_FENCE_TIMEOUT_US 500000
 
 static SemaphoreHandle_t s_rb_ppa_sem = NULL;   // the bounce worker's wake-up
+static volatile uint32_t s_rb_pending = 0;      // the worker's jobs queued or running
 // Every engine submit from this module takes this. The IDF driver guards its
 // queues with spinlocks but the submit -> engine-start handoff is not one
 // critical section; with the bounce worker and the console submitting to the
@@ -146,9 +147,11 @@ static bool ppa_trans_done_cb(ppa_client_handle_t client,
         // may be blocked on exactly that.
         *(volatile bool *)user_data = false;
         s_rb_cb_flagged++;
-        if (s_rb_ppa_sem != NULL) {
-            xSemaphoreGiveFromISR(s_rb_ppa_sem, &hp);
-        }
+    }
+    // The worker waits on a band or on its job's fence: any completion may
+    // be the one, while it has a job.
+    if (s_rb_ppa_sem != NULL && (user_data != NULL || s_rb_pending > 0)) {
+        xSemaphoreGiveFromISR(s_rb_ppa_sem, &hp);
     }
     return hp == pdTRUE;
 }
@@ -580,6 +583,11 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_rotate_obj, 13, 15, moy_ppa_r
 #define RB_TASK_PRIO 10
 #define RB_TASK_CORE 1
 
+// A job is a bounced rotate (RB_BANDS) or a copy_scale (RB_COPY_SCALE):
+// `src` copied whole into `scr` by the GDMA, then `scr` rotate-scaled by
+// `scale` into dst at (dx, dy).
+enum { RB_BANDS = 0, RB_COPY_SCALE = 1 };
+
 typedef struct {
     uint8_t *dst;
     int32_t dw, dh, dx, dy;
@@ -589,6 +597,9 @@ typedef struct {
     int32_t band_rows;
     int32_t nbands;
     uint32_t fence;      // s_submitted before this job: what must land first
+    int32_t kind;
+    uint8_t *scr;        // RB_COPY_SCALE: the copy's destination, sw x h
+    int32_t scale;
 } rb_job_t;
 
 static uint8_t *s_rb[2] = { NULL, NULL };
@@ -597,7 +608,6 @@ static bool s_rb_failed = false;
 static QueueHandle_t s_rb_q = NULL;
 static SemaphoreHandle_t s_rb_dma_sem = NULL;
 static TaskHandle_t s_rb_task = NULL;
-static volatile uint32_t s_rb_pending = 0;               // jobs queued or running
 static volatile uint32_t s_rb_fallbacks = 0;             // bands the CPU copied
 // The pipeline's own meters: where a wait gave up, and how many completions
 // carried a band flag. A pipeline that KEEPS stalling disables itself
@@ -659,6 +669,40 @@ static void rb_free_bands(void) {
 
 static void rb_worker(void *arg);
 
+// The worker, its queue and the GDMA, which copy_scale needs without the
+// bands; a failure latches for the session.
+static bool s_rb_task_dead = false;
+
+static bool rb_task_setup(void) {
+    if (s_rb_task_dead) {
+        return false;
+    }
+    if (s_rb_q == NULL) {
+        s_rb_q = xQueueCreate(RB_QUEUE_LEN, sizeof(rb_job_t));
+        s_rb_dma_sem = xSemaphoreCreateBinary();
+        // BINARY, not counting: a completion the worker was not waiting for
+        // must not bank a wake-up, or a backlog of them makes every later
+        // wait return at once -- the first cut counted tries, saw twenty
+        // instant returns as a timeout, ran ahead until the engine queue was
+        // full and then slept a 10ms tick per refused submit (2026-09-09).
+        s_rb_ppa_sem = xSemaphoreCreateBinary();
+        if (s_rb_q == NULL || s_rb_dma_sem == NULL || s_rb_ppa_sem == NULL) {
+            s_rb_task_dead = true;
+            return false;
+        }
+    }
+    if (s_rb_task == NULL) {
+        if (xTaskCreatePinnedToCore(rb_worker, "moy_rb", 4096, NULL, RB_TASK_PRIO,
+                                    &s_rb_task, RB_TASK_CORE) != pdPASS) {
+            s_rb_task = NULL;
+            s_rb_task_dead = true;
+            return false;
+        }
+    }
+    rb_dma_install();                                 // absent -> CPU copies, still off the frame
+    return true;
+}
+
 static bool rb_setup(void) {
     if (s_rb_failed) {
         return false;
@@ -674,30 +718,7 @@ static bool rb_setup(void) {
             }
         }
     }
-    if (s_rb_q == NULL) {
-        s_rb_q = xQueueCreate(RB_QUEUE_LEN, sizeof(rb_job_t));
-        s_rb_dma_sem = xSemaphoreCreateBinary();
-        // BINARY, not counting: a completion the worker was not waiting for
-        // must not bank a wake-up, or a backlog of them makes every later
-        // wait return at once -- the first cut counted tries, saw twenty
-        // instant returns as a timeout, ran ahead until the engine queue was
-        // full and then slept a 10ms tick per refused submit (2026-09-09).
-        s_rb_ppa_sem = xSemaphoreCreateBinary();
-        if (s_rb_q == NULL || s_rb_dma_sem == NULL || s_rb_ppa_sem == NULL) {
-            s_rb_failed = true;
-            return false;
-        }
-    }
-    if (s_rb_task == NULL) {
-        if (xTaskCreatePinnedToCore(rb_worker, "moy_rb", 4096, NULL, RB_TASK_PRIO,
-                                    &s_rb_task, RB_TASK_CORE) != pdPASS) {
-            s_rb_task = NULL;
-            s_rb_failed = true;
-            return false;
-        }
-    }
-    rb_dma_install();                                 // absent -> CPU copies, still off the frame
-    return true;
+    return rb_task_setup();
 }
 
 // Wait for the ISR-cleared flag / the fence count, waking on completions,
@@ -726,6 +747,102 @@ static bool rb_wait_fence(uint32_t fence) {
     return true;
 }
 
+static ppa_srm_rotation_angle_t rb_angle(int32_t angle) {
+    return angle == 90 ? PPA_SRM_ROTATION_ANGLE_90
+           : angle == 180 ? PPA_SRM_ROTATION_ANGLE_180
+           : angle == 270 ? PPA_SRM_ROTATION_ANGLE_270 : PPA_SRM_ROTATION_ANGLE_0;
+}
+
+// Submit a transaction counted as submitted at enqueue: a full engine queue
+// drains at completion rate, so wait for one; one never submitted is retired
+// so no fence waits on it.
+static void rb_submit(ppa_srm_oper_config_t *op, volatile bool *busy) {
+    esp_err_t err = ppa_submit_srm(op);
+    if (err != ESP_OK) {
+        int64_t deadline = esp_timer_get_time() + RB_WAIT_US;
+        while (err != ESP_OK && esp_timer_get_time() < deadline) {
+            xSemaphoreTake(s_rb_ppa_sem, pdMS_TO_TICKS(5));
+            err = ppa_submit_srm(op);
+        }
+    }
+    if (err != ESP_OK) {
+        if (busy != NULL) {
+            *busy = false;
+        }
+        __atomic_fetch_add(&s_done, 1, __ATOMIC_RELAXED);
+        fence_wake();
+        s_timeouts++;
+        s_rb_t_submit++;
+    }
+}
+
+// RB_COPY_SCALE: the copy, then the scale from it. The copy's transaction is
+// retired once the scale is in the engine's queue, so a wait(1) behind the
+// job returns when the source may be written again, and nothing the caller
+// submits after that lands in the engine ahead of the scale.
+static void rb_copy_scale(const rb_job_t *job) {
+    size_t n = (size_t)job->sw * (size_t)job->h * 2u;
+    bool copied = false;
+    if (s_mcp != NULL
+            && esp_async_memcpy(s_mcp, job->scr, (void *)job->src, n,
+                                rb_dma_done_cb, NULL) == ESP_OK) {
+        copied = xSemaphoreTake(s_rb_dma_sem, pdMS_TO_TICKS(100)) == pdTRUE;
+        if (!copied) {
+            s_timeouts++;
+            s_rb_t_dma++;
+            s_rb_stalls++;
+        }
+    }
+    if (!copied) {
+        // As a band's: this core's cache may hold the source from an earlier
+        // job, and the engine reads the copy from memory.
+        if (esp_cache_msync((void *)job->src, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
+            s_rb_stalls++;
+        }
+        memcpy(job->scr, job->src, n);
+        if (esp_cache_msync(job->scr, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M
+                            | ESP_CACHE_MSYNC_FLAG_INVALIDATE) != ESP_OK) {
+            s_rb_stalls++;
+        }
+        s_rb_fallbacks++;
+    }
+    bool turned = job->angle == 90 || job->angle == 270;
+    int32_t oh = (turned ? job->sw : job->h) * job->scale;
+    ppa_srm_oper_config_t op = {
+        .in = {
+            .buffer = job->scr,
+            .pic_w = (uint32_t)job->sw,
+            .pic_h = (uint32_t)job->h,
+            .block_w = (uint32_t)job->sw,
+            .block_h = (uint32_t)job->h,
+            .block_offset_x = 0,
+            .block_offset_y = 0,
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .out = {
+            .buffer = job->dst + (size_t)job->dy * (size_t)job->dw * 2u,   // see rotate()
+            .buffer_size = (uint32_t)((size_t)oh * (size_t)job->dw * 2u),
+            .pic_w = (uint32_t)job->dw,
+            .pic_h = (uint32_t)oh,
+            .block_offset_x = (uint32_t)job->dx,
+            .block_offset_y = 0,
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .rotation_angle = rb_angle(job->angle),
+        .scale_x = (float)job->scale,
+        .scale_y = (float)job->scale,
+        .mirror_x = false,
+        .mirror_y = false,
+        .rgb_swap = false,
+        .byte_swap = false,
+        .alpha_update_mode = PPA_ALPHA_NO_CHANGE,
+        .mode = PPA_TRANS_MODE_NON_BLOCKING,
+    };
+    rb_submit(&op, NULL);
+    __atomic_fetch_add(&s_done, 1, __ATOMIC_RELAXED);    // the copy's transaction
+    fence_wake();
+}
+
 static void rb_worker(void *arg) {
     (void)arg;
     rb_job_t job;
@@ -741,12 +858,13 @@ static void rb_worker(void *arg) {
             s_rb_t_fence++;
             s_rb_stalls++;
         }
+        if (job.kind == RB_COPY_SCALE) {
+            rb_copy_scale(&job);
+        }
         size_t sstride = (size_t)job.sw * 2u;
-        ppa_srm_rotation_angle_t rot =
-            job.angle == 90 ? PPA_SRM_ROTATION_ANGLE_90
-            : job.angle == 180 ? PPA_SRM_ROTATION_ANGLE_180
-            : job.angle == 270 ? PPA_SRM_ROTATION_ANGLE_270 : PPA_SRM_ROTATION_ANGLE_0;
-        for (int32_t i = 0, y0 = 0; y0 < job.h; i++, y0 += job.band_rows) {
+        ppa_srm_rotation_angle_t rot = rb_angle(job.angle);
+        for (int32_t i = 0, y0 = 0; job.kind == RB_BANDS && y0 < job.h;
+             i++, y0 += job.band_rows) {
             int32_t bh = job.h - y0 < job.band_rows ? job.h - y0 : job.band_rows;
             if (bh < job.band_rows && job.h >= job.band_rows) {
                 // NEVER A SLIVER: the last band overlaps the previous one so
@@ -836,24 +954,7 @@ static void rb_worker(void *arg) {
                 .mode = PPA_TRANS_MODE_NON_BLOCKING,
                 .user_data = (void *)&s_rb_busy[k],
             };
-            esp_err_t err = ppa_submit_srm(&op);
-            if (err != ESP_OK) {
-                // A full engine queue drains at completion rate: wait for one.
-                int64_t deadline = esp_timer_get_time() + RB_WAIT_US;
-                while (err != ESP_OK && esp_timer_get_time() < deadline) {
-                    xSemaphoreTake(s_rb_ppa_sem, pdMS_TO_TICKS(5));
-                    err = ppa_submit_srm(&op);
-                }
-            }
-            if (err != ESP_OK) {
-                // Counted as submitted at enqueue: retire it so no fence
-                // waits on a transaction that never existed.
-                s_rb_busy[k] = false;
-                __atomic_fetch_add(&s_done, 1, __ATOMIC_RELAXED);
-                fence_wake();
-                s_timeouts++;
-                s_rb_t_submit++;
-            }
+            rb_submit(&op, &s_rb_busy[k]);
         }
         if (s_rb_stalls > 0 && s_rb_stalls == stalls_before) {
             s_rb_stalls--;                            // a clean job pays one back
@@ -942,6 +1043,87 @@ static mp_obj_t moy_ppa_rotate_bounce(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_rotate_bounce_obj, 13, 14,
                                            moy_ppa_rotate_bounce);
+
+// copy_scale(dst, dw, dh, dx, dy, scr, src, sw, sh, scale, angle) -> the
+//   transactions it plans: rotate_scale(dst, dw, dh, dx, dy, scr, sw, sh,
+//   scale, angle, True, False) from a copy of the sw x sh `src` that the
+//   worker's GDMA makes into `scr` first, queued. 2 (the copy's, which lands
+//   first, then the scale's, counted as submitted HERE like rotate_bounce's,
+//   so wait(1) is the copy's fence); 0 when this picture or this frame does
+//   not take it (an unaligned buffer, a full queue): the caller copies on the
+//   engine; -1 when the pipeline is not to be had.
+//
+//   Why: the rotated compositor's quiet game frame copies the game canvas
+//   before the cart's next tick may draw into it, so the copy is on the
+//   frame's critical path beside the cart's own work, and the engine reads
+//   PSRAM at a third of the AXI GDMA's rate (rotate_bounce's note). On the
+//   engine, a cart whose tick filled most of its slot spent the rest waiting
+//   at that fence instead of asleep (#86 has the measurements).
+static mp_obj_t moy_ppa_copy_scale(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    if (s_srm == NULL) {
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("moy_ppa not init"));
+    }
+    mp_buffer_info_t dst, scr, src;
+    mp_get_buffer_raise(args[0], &dst, MP_BUFFER_WRITE);
+    mp_int_t dw = mp_obj_get_int(args[1]);
+    mp_int_t dh = mp_obj_get_int(args[2]);
+    mp_int_t dx = mp_obj_get_int(args[3]);
+    mp_int_t dy = mp_obj_get_int(args[4]);
+    mp_get_buffer_raise(args[5], &scr, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(args[6], &src, MP_BUFFER_READ);
+    mp_int_t sw = mp_obj_get_int(args[7]);
+    mp_int_t sh = mp_obj_get_int(args[8]);
+    mp_int_t scale = mp_obj_get_int(args[9]);
+    mp_int_t angle = mp_obj_get_int(args[10]);
+    if (angle != 0 && angle != 90 && angle != 180 && angle != 270) {
+        mp_raise_ValueError(MP_ERROR_TEXT("angle 0/90/180/270"));
+    }
+    size_t n = (size_t)sw * (size_t)sh * 2u;
+    bool turned = (angle == 90 || angle == 270);
+    mp_int_t ow = (turned ? sh : sw) * scale;
+    mp_int_t oh = (turned ? sw : sh) * scale;
+    if (sw <= 0 || sh <= 0 || scale < 1 || src.len < n || scr.len < n
+            || dx < 0 || dy < 0 || dx + ow > dw || dy + oh > dh
+            || (mp_int_t)dst.len < dw * dh * 2) {
+        mp_raise_ValueError(MP_ERROR_TEXT("copy_scale block"));
+    }
+    // The GDMA moves whole cache lines of PSRAM.
+    if ((((uintptr_t)src.buf | (uintptr_t)scr.buf | n) & MOY_CACHE_MASK) != 0) {
+        return MP_OBJ_NEW_SMALL_INT(0);
+    }
+    if (!rb_task_setup() || s_rb_stalls > RB_MAX_STALLS) {
+        return MP_OBJ_NEW_SMALL_INT(-1);
+    }
+    if (s_rb_pending >= RB_QUEUE_LEN) {
+        return MP_OBJ_NEW_SMALL_INT(0);
+    }
+    // The cart's paints reach memory before the GDMA reads them, and no line
+    // of `scr` this core holds is written back over the copy.
+    if (esp_cache_msync(src.buf, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK
+            || esp_cache_msync(scr.buf, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M
+                               | ESP_CACHE_MSYNC_FLAG_INVALIDATE) != ESP_OK) {
+        return MP_OBJ_NEW_SMALL_INT(0);
+    }
+    rb_job_t job = {
+        .dst = (uint8_t *)dst.buf, .dw = (int32_t)dw, .dh = (int32_t)dh,
+        .dx = (int32_t)dx, .dy = (int32_t)dy,
+        .src = (const uint8_t *)src.buf, .sw = (int32_t)sw,
+        .w = (int32_t)sw, .h = (int32_t)sh, .angle = (int32_t)angle,
+        .fence = s_submitted, .kind = RB_COPY_SCALE,
+        .scr = (uint8_t *)scr.buf, .scale = (int32_t)scale,
+    };
+    __atomic_fetch_add(&s_rb_pending, 1, __ATOMIC_RELAXED);
+    s_submitted += 2u;
+    if (xQueueSend(s_rb_q, &job, 0) != pdTRUE) {
+        s_submitted -= 2u;
+        __atomic_fetch_sub(&s_rb_pending, 1, __ATOMIC_RELAXED);
+        return MP_OBJ_NEW_SMALL_INT(0);
+    }
+    return MP_OBJ_NEW_SMALL_INT(2);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_copy_scale_obj, 11, 11,
+                                           moy_ppa_copy_scale);
 
 // rotate_bounce_stats() -> (pending jobs, CPU-copied bands, fence timeouts,
 //   band-flag timeouts, DMA timeouts, submit failures, STALLS, flagged
@@ -2045,6 +2227,7 @@ static const mp_rom_map_elem_t moy_ppa_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_rotate), MP_ROM_PTR(&moy_ppa_rotate_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_scale), MP_ROM_PTR(&moy_ppa_rotate_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_bounce), MP_ROM_PTR(&moy_ppa_rotate_bounce_obj) },
+    { MP_ROM_QSTR(MP_QSTR_copy_scale), MP_ROM_PTR(&moy_ppa_copy_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_dma_copy), MP_ROM_PTR(&moy_ppa_dma_copy_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy), MP_ROM_PTR(&moy_ppa_copy_obj) },
     { MP_ROM_QSTR(MP_QSTR_fbcpy), MP_ROM_PTR(&moy_ppa_fbcpy_obj) },

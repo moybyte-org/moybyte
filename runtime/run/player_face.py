@@ -446,11 +446,16 @@ class AppFace:
 
     def context(self, x, y):
         """A secondary press at (x, y) on a UI tree app's page, in its
-        coordinates: the stop there focused, then the action answering its
-        `role:menu`, at the frame's tail (`Layer.context`), a press held
-        there ending untapped where it opened. True where a stop was
-        there."""
+        coordinates: on a text editor's line its text menu
+        (`CartTree.text_context`), else the stop there focused, then the
+        action answering its `role:menu`, at the frame's tail
+        (`Layer.context`), a press held there ending untapped where it
+        opened. True where a stop was there."""
         tree, h = self.pl.tree, self._uh
+        if tree is not None and h is not None and tree.text_context(x, y):
+            if getattr(self.pl.ws.pointer, "down", False):
+                h.press_end()       # a long press's: its release places nothing
+            return True
         if tree is None or h is None or not _ui_draw.focus_at(h.ctx, x, y):
             return False
         self._owe = max(self._owe, 1)

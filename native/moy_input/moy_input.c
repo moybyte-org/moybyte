@@ -1574,6 +1574,11 @@ uint8_t moy_input_mods(const moy_input_t *t) {
     return (uint8_t)(t->mods | MOY_INPUT_MODS(t->front->last_key));
 }
 
+void moy_input_add_wheel(moy_input_t *t, int32_t dx, int32_t dy) {
+    t->wheel_x += dx;
+    t->wheel_y += dy;
+}
+
 void moy_input_wheel(const moy_input_t *t, int32_t *dx, int32_t *dy) {
     *dx = t->wheel_x;
     *dy = t->wheel_y;

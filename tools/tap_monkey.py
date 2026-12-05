@@ -61,8 +61,12 @@ is `dead`. Serial lines carrying a traceback during a tap are its errors.
 
 **What it leaves.** After each tap that moved something, a setting it
 changed is written back and applied as a board's page sync applies one
-(`apply_system_keys`), the look it moved put back, and the screen set up
-again (a popover or a dialog a page kept is backed out of). Verbs that
+(`apply_system_keys`; an App permissions switch's record read again by
+the console, which holds the records in RAM: `Consent.reload`), the look
+it moved put back, and the screen set up again (a popover or a dialog a
+page kept is backed out of). The consent records are taken as the walk
+starts and given back as it ends (`push_cart.consent_give_back`), which
+names any app whose switch a tap left turned. Verbs that
 would end the session or change the store are refused while the walk runs
 (sleep, reboot, the machine's reset, cart deletes, installs, the Wi-Fi
 forget, the USB drive, the look's changes, which write the store's
@@ -87,6 +91,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import push_cart  # noqa: E402
 import wm_split  # noqa: E402  (its console half and its Run carry the walk)
 
 # -- the console side ------------------------------------------------------------
@@ -380,6 +385,8 @@ def _tm_rows_back():
         if k not in S.b_rows:
             s.delete(k)
             keys.append(k)
+    if __import__('app_perms').KEY in keys:
+        ws.consent.reload()         # the switches' records, which it holds in RAM
     lk = ws.look
     fs, cs, th, tv = S.look0
     if lk.font_scale != fs or lk.chrome_scale != cs or ws.metric_class != S.class0:
@@ -1223,6 +1230,7 @@ def walk(a):
             scratch_push(a.board, tmp)
         b = P4Board(wm_split._port(a.board), board_dir=board_dirs()[a.board])
         m = Monkey(b, a.board, a)
+        consent = push_cart.consent_take(b)
         try:
             m.setup()
             data["glass"] = m.size
@@ -1233,6 +1241,11 @@ def walk(a):
         finally:
             try:
                 m.cleanup()
+                turned = push_cart.consent_give_back(b, consent)
+                if turned:
+                    data["consent_given_back"] = turned
+                    print("! the walk left App permissions switches of %s turned: given back"
+                          % ", ".join(turned), flush=True)
             finally:
                 b.close()
     finally:

@@ -294,27 +294,34 @@ def through(steps):
                 pass
 
 
-def removed(inst, folder):
-    """`yield from` it, a step a frame: the cart in `folder` taken off the
-    shelf with what it wrote (cart_index.remove_steps, a store op a step),
-    the consent it was installed with forgotten, its keys deleted
-    (app_keys.forget), and the shelf re-read
+def removed(inst, *folders):
+    """`yield from` it, a step a frame: the cart in each of `folders` taken
+    off the shelf with what it wrote (cart_index.remove_steps, a store op a
+    step), the consents they were installed with forgotten in one write of
+    the records, their keys deleted (app_keys.forget), and the shelf re-read
     there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
     again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
-    shelf's Delete all step it, through `through`."""
-    had = inst.find(folder)
-    if _store.recorded(folder):
-        inst.op(lambda: _store.note_removed(inst.root(), folder))
-    yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
-    if had is not None:
+    shelf's Delete all step it for one folder, through `through`; the
+    on-glass suites' give-back for several, whose consent records are one
+    document a card rewrites crash-safe once, not once a cart."""
+    had = []
+    for folder in folders:
+        cart = inst.find(folder)
+        if _store.recorded(folder):
+            inst.op(lambda: _store.note_removed(inst.root(), folder))
+        yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
+        had.append(None if cart is None else _perms.app_id(cart))
+    aids = [aid for aid in had if aid is not None]
+    if aids:
         yield
-        aid = _perms.app_id(had)
-        yield from inst.consent().forget_steps(aid)
+        yield from inst.consent().forget_steps(*aids)
+    for folder, aid in zip(folders, had):
+        if aid is not None:
+            yield
+            inst.op(lambda: _keys.forget(inst.root(), aid))
         yield
-        inst.op(lambda: _keys.forget(inst.root(), aid))
-    yield
-    inst.rescan(folder)
+        inst.rescan(folder)
 
 
 def land_now(inst, job, consented):

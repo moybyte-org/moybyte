@@ -153,6 +153,7 @@
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
+#define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
 
 // Input's touch (native/moy_input/moy_input_task.c): the GT911 at 0x5D,
 // self-configured for the 1024x600 panel (INT and RST not wired), its status
@@ -168,6 +169,16 @@
 // released layer buffers it keeps for the next run. A window's buffer is
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
+
+// One growth of the Python heap adds at most this much
+// (tools/patch_gc_grow_step.py); a bigger request still gets its own size.
+// The stock step is the whole heap, bounded only by PSRAM's largest block, so
+// at a 4 MB heap a small request added a 3 MB area. Each area lengthens every
+// collection (a candidate pointer is checked against the areas in turn): on
+// this board's soak (#96) a 1 MB or 512 KB cap ended at more areas and longer
+// pauses for no fewer refusals, where this one grows the heap in the stock
+// areas up to 4 MB and caps only the doubling past it.
+#define MOYBYTE_GC_GROW_MAX                 (2048 * 1024)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM

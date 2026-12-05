@@ -59,11 +59,14 @@ BAYER4 = (
 SUN_X, SUN_Y = 168, 84
 HORIZON_Y = 86
 
+# Shot 01 CRT mode: dark standby glass with sunrise reflection (keeps Moy's Jump code intact, switched off for Shot 01)
+SHOT01_LIVE_CRT = False
+
 # Live Moy's Jump CRT screen rectangle on the smaller 3/4 Game Machine (exact 48x36 = 6x4.5 tiles, 4:3)
 SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H = 58, 99, 48, 36
 
-# Moy world anchor on the sunlit green grass terrace on the right side of the Game Machine
-MOY_WORLD_X, MOY_WORLD_Y = 104, 152
+# Moy world anchor on the sunlit green grass terrace pressed right beside the Game Machine flank
+MOY_WORLD_X, MOY_WORLD_Y = 102, 152
 
 # Control-deck chunky A button centre (used for local red specular glint)
 A_BTN_X, A_BTN_Y = 98, 141
@@ -82,12 +85,14 @@ GEM_SPECS = [
 ]
 
 # Zip's Shot 01 route across the island (owner, 2026-12-03):
-#   1) Far (~8x8) runner across Maze Meadow -> Brick Valley -> terracotta bridge -> ducks behind Castle Hill.
-#   2) Brief hidden beat behind Castle Hill hiding the size switch (no intermediate sizes).
-#   3) Near (full cold-open size) emerges over Castle Hill onto the terrace path -> brake-skid -> bounce beside Moy.
-# Each leg records normalized progress u (0..1), world (x, y) foot anchor, facing dir (-1 left, +1 right),
-# depth plane ("island" = layer 5 px=0.52, "hidden", "behind_hill" = behind layer 6 px=0.88, "terrace" = layer 8 px=0.88),
-# and exact size tier ("far" = ~8x8, "near" = full terrace scale).
+#   1) Far (~8x8) runner across Maze Meadow -> Brick Valley -> terracotta bridge -> passes behind the grassy
+#      knoll at the top of the terrace path (06_castle_hill, x=148..178, top y=148), which hides it whole.
+#   2) A hidden beat behind the knoll covers the size switch (no intermediate sizes).
+#   3) Near (full cold-open size) steps out from behind the knoll's left flank onto the terrace path ->
+#      brake-skid -> bounce beside Moy.
+# Each leg records normalized progress u (0..1, over 0.40..3.90 s of the shot), world (x, y) foot anchor, facing
+# dir (-1 left, +1 right), depth plane ("island" = layer 5 px=0.52, "hidden", "behind_hill" = behind layer 6
+# px=0.88, "terrace" = layer 8 px=0.88), and exact size tier ("far" = ~8x8, "near" = full terrace scale).
 ZIP_ROUTE = [
     {"u": 0.00, "x": 266, "y": 110, "dir": -1, "plane": "island",      "size": "far"},
     {"u": 0.10, "x": 223, "y": 111, "dir": -1, "plane": "island",      "size": "far"},
@@ -98,11 +103,13 @@ ZIP_ROUTE = [
     {"u": 0.47, "x": 244, "y": 170, "dir": -1, "plane": "island",      "size": "far"},
     {"u": 0.55, "x": 223, "y": 184, "dir": -1, "plane": "island",      "size": "far"},
     {"u": 0.59, "x": 212, "y": 176, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.71, "x": 164, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.76, "x": 150, "y": 182, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.83, "x": 153, "y": 200, "dir": -1, "plane": "hidden",      "size": "far"},
-    {"u": 0.88, "x": 152, "y": 171, "dir": -1, "plane": "behind_hill", "size": "near"},
-    {"u": 0.92, "x": 150, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"u": 0.71, "x": 180, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.75, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.76, "x": 166, "y": 176, "dir": -1, "plane": "hidden",      "size": "far"},
+    {"u": 0.83, "x": 166, "y": 177, "dir": -1, "plane": "hidden",      "size": "near"},
+    {"u": 0.84, "x": 165, "y": 177, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"u": 0.90, "x": 152, "y": 179, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"u": 0.91, "x": 150, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
     {"u": 0.96, "x": 146, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
     {"u": 1.00, "x": 143, "y": 178, "dir": -1, "plane": "terrace",     "size": "near"},
 ]
@@ -117,8 +124,8 @@ ZIP_SMOKE_PUFFS = [
     {"u": 0.48, "x": 245, "y": 168, "plane": "island",  "sz": 0},
     {"u": 0.56, "x": 225, "y": 182, "plane": "island",  "sz": 0},
     {"u": 0.63, "x": 200, "y": 173, "plane": "island",  "sz": 0},
-    {"u": 0.68, "x": 180, "y": 172, "plane": "island",  "sz": 0},
-    {"u": 0.73, "x": 164, "y": 172, "plane": "island",  "sz": 0},
+    {"u": 0.68, "x": 188, "y": 172, "plane": "island",  "sz": 0},
+    {"u": 0.73, "x": 176, "y": 172, "plane": "island",  "sz": 0},
     {"u": 0.91, "x": 156, "y": 180, "plane": "terrace", "sz": 1},
     {"u": 0.95, "x": 152, "y": 179, "plane": "terrace", "sz": 2},
     {"u": 0.98, "x": 150, "y": 177, "plane": "terrace", "sz": 2},
@@ -201,6 +208,189 @@ def build_ramp_table() -> List[List[int]]:
     for k, v in explicit.items():
         ramps[k] = v
     return ramps
+
+
+def _make_lut(mapping: Dict[int, int]) -> List[int]:
+    lut = list(range(64))
+    for k, v in mapping.items():
+        lut[k] = v
+    return lut
+
+
+# Atmospheric depth muting (owner, 2026-12-04: halfway between original strong colours and over-muted pastel),
+# strictly 100% MOY64:
+#   - FAR planes (sky, sun rays, distant sea, far island): moderate atmospheric soften; keeps sea 12/42 mid-tones,
+#     Paint Peak 9/14/12 lit drips (pastels 18/25/21 on shaded side only), sky 9/37 orange near sun -> 16/17 top.
+#   - MID planes (five zones, Castle Hill foliage/terrace grass, machine shell): drops only neon hues one step
+#     to their earthier neighbour (never pastel mint): 11->3 shade/base (47 sunlit 3-4), 39->3/32, 38->35,
+#     10->37, 12 stays 12 with 27 highlight, 36 stays 36 lit / 4 base, theatre curtains 8->2.
+#   - FOCUS (Moy, cloth, Zip, CRT, 5 crown gems, deck A button): full saturation.
+FAR_MORNING_OVERRIDES: Dict[int, List[int]] = {
+    # Far foliage: calm earthy sage/olive atmospheric depth (no chalky mint/seafoam)
+    1:  [60, 60, 60, 59, 50],
+    58: [60, 59, 58, 32, 35],
+    3:  [60, 58, 58, 32, 35],
+    32: [60, 58, 32, 32, 35],
+    39: [59, 58, 32, 35, 35],
+    47: [58, 32, 35, 35, 19],
+    11: [58, 32, 32, 35, 35],
+    38: [58, 32, 35, 35, 18],
+    # Paint Peak drips: lit side (lv 2..3) keeps 9, 14, 12; shaded side (lv 0..1) softens to 18, 25, 21
+    10: [31, 18, 9,  9,  10],
+    9:  [31, 18, 9,  9,  18],
+    37: [31, 18, 37, 9,  18],
+    14: [13, 25, 14, 14, 16],
+    45: [13, 25, 25, 14, 25],
+    46: [13, 25, 14, 14, 26],
+    62: [13, 13, 62, 25, 25],
+    2:  [13, 13, 2,  25, 26],
+    12: [50, 21, 12, 12, 21],
+    42: [50, 22, 42, 12, 21],
+    60: [50, 59, 59, 42, 22],
+}
+
+MID_MORNING_OVERRIDES: Dict[int, List[int]] = {
+    # Earthy calm greens (no pastel mint 19/20; neon dropped one step to earthy neighbour)
+    58: [1,  58, 58, 3,  32],
+    3:  [1,  58, 3,  32, 47],
+    32: [1,  58, 32, 35, 47],
+    39: [58, 3,  32, 35, 47],
+    11: [58, 3,  3,  47, 47],
+    47: [3,  32, 35, 47, 47],
+    38: [32, 35, 35, 35, 18],
+    40: [58, 3,  3,  32, 35],
+    # Chord Cove water keeps 12/42 richness with 27 highlights (not washed to 27 everywhere)
+    12: [60, 42, 12, 12, 27],
+    42: [1,  59, 42, 12, 21],
+    21: [42, 12, 21, 27, 48],
+    # Terracotta bricks (36 lit, 4 base), antique gold (10->37), theatre velvet curtains (8->2)
+    4:  [33, 56, 4,  36, 37],
+    36: [56, 4,  4,  36, 37],
+    37: [30, 28, 37, 37, 18],
+    9:  [30, 28, 37, 9,  10],
+    10: [30, 28, 37, 37, 18],
+    8:  [1,  63, 2,  2,  4],
+    14: [2,  63, 14, 25, 16],
+    45: [2,  62, 62, 25, 25],
+    46: [2,  63, 2,  14, 26],
+}
+
+
+def _derive_tod_ramps(morning_ramps: List[List[int]], is_far: bool = False) -> Dict[str, List[List[int]]]:
+    """Derive Morning/Day/Evening/Night 64x5 MOY64 ramp tables from one morning ramp table."""
+    tod: Dict[str, List[List[int]]] = {
+        "morning": morning_ramps,
+        "day": [
+            [morning_ramps[i][1], morning_ramps[i][2], morning_ramps[i][2], morning_ramps[i][3], morning_ramps[i][3]]
+            if i != 0 else [0, 0, 0, 0, 0]
+            for i in range(64)
+        ],
+        "evening": [],
+        "night": [],
+    }
+    for i in range(64):
+        if i == 0:
+            tod["evening"].append([0, 0, 0, 0, 0])
+            tod["night"].append([0, 0, 0, 0, 0])
+            continue
+        erow, nrow = [], []
+        for lv in range(5):
+            r, g, b = MOY64_RGB[morning_ramps[i][lv]]
+            if lv <= 1:
+                erow.append(nearest_moy64(int(r * 0.86 + 18), int(g * 0.66 + 4), int(b * 1.04 + 18), exclude=(0,)))
+            elif lv >= 3:
+                erow.append(nearest_moy64(min(255, int(r * 1.08 + 18)), int(g * 0.84 + 6), int(b * 0.76 + 8), exclude=(0,)))
+            else:
+                erow.append(nearest_moy64(min(255, int(r * 1.04 + 10)), int(g * 0.88 + 4), int(b * 0.88 + 6), exclude=(0,)))
+            if is_far:
+                nrow.append(
+                    nearest_moy64(
+                        int(r * 0.22 + 16),
+                        int(g * 0.30 + 22),
+                        int(b * 0.52 + 38),
+                        exclude=(0, 43, 44, 45),
+                    )
+                )
+            else:
+                nrow.append(
+                    nearest_moy64(
+                        int(r * 0.24 + 8),
+                        int(g * 0.36 + 14),
+                        int(b * 0.62 + 28),
+                        exclude=(0, 43, 44, 45),
+                    )
+                )
+        tod["evening"].append(erow)
+        tod["night"].append(nrow)
+    return tod
+
+
+def build_depth_tod_palettes() -> Tuple[
+    Dict[str, Dict[str, List[List[int]]]],
+    Dict[str, List[int]],
+    Dict[str, List[int]],
+    Dict[str, List[int]],
+]:
+    """Build per-depth-plane MOY64 ramps (focus/mid/far) and calm sky/sea/ray LUTs across all four ToD steps."""
+    focus_morning = build_ramp_table()
+    mid_morning = [list(MID_MORNING_OVERRIDES.get(i, focus_morning[i])) for i in range(64)]
+    far_morning = [list(FAR_MORNING_OVERRIDES.get(i, focus_morning[i])) for i in range(64)]
+
+    plane_tod_ramps: Dict[str, Dict[str, List[List[int]]]] = {
+        "focus": _derive_tod_ramps(focus_morning, is_far=False),
+        "mid": _derive_tod_ramps(mid_morning, is_far=False),
+        "far": _derive_tod_ramps(far_morning, is_far=True),
+    }
+
+    # Sky LUTs (01_sky bands [18,15,10,9,37,17,13,51,61,1] + 02_sun + drifting clouds)
+    sky_tod: Dict[str, List[int]] = {
+        # Halfway morning sunrise: keeps warm 9/37 orange near the sun, softening to pastel 16/17 & calm periwinkle up top
+        "morning": _make_lut({
+            18: 52, 15: 18, 10: 15, 9: 9, 37: 37, 17: 17, 13: 16, 51: 22, 61: 13, 1: 51,
+        }),
+        "day": _make_lut({
+            1: 22, 61: 22, 51: 49, 13: 21, 17: 21, 37: 21, 9: 48, 15: 48, 18: 48, 10: 7, 7: 7,
+        }),
+        "evening": _make_lut({
+            1: 1, 61: 61, 51: 61, 13: 62, 17: 13, 37: 29, 9: 16, 15: 17, 18: 15, 10: 18, 7: 52,
+        }),
+        "night": _make_lut({
+            1: 1, 61: 1, 51: 1, 13: 1, 17: 60, 37: 60, 9: 60, 15: 59, 18: 59, 10: 51, 7: 48,
+        }),
+    }
+
+    # Distant sea LUTs (03_distant_sea: keeps 12/42 mid-tones with 21/22 only on highlights)
+    sea_tod: Dict[str, List[int]] = {
+        "morning": _make_lut({
+            21: 22, 12: 12, 42: 42, 59: 59, 60: 59, 10: 18, 18: 52, 27: 21,
+        }),
+        "day": _make_lut({
+            60: 59, 59: 50, 42: 22, 12: 21, 21: 48, 10: 48, 18: 48, 27: 48, 7: 7,
+        }),
+        "evening": _make_lut({
+            60: 1, 59: 60, 42: 60, 12: 50, 21: 49, 10: 17, 18: 16, 27: 29, 7: 15,
+        }),
+        "night": _make_lut({
+            60: 1, 59: 1, 42: 60, 12: 59, 21: 51, 10: 50, 18: 50, 27: 49, 7: 48,
+        }),
+    }
+
+    # Subtle Bayer-dithered sun/moon ray step-up tables matched to each sky LUT
+    ray_tod: Dict[str, List[int]] = {
+        "morning": _make_lut({
+            51: 50, 13: 22, 22: 48, 16: 17, 17: 15, 37: 17, 9: 15, 15: 18, 18: 52, 52: 7,
+        }),
+        "day": _make_lut({
+            22: 21, 49: 48, 21: 48, 48: 7,
+        }),
+        "evening": _make_lut({
+            1: 61, 61: 13, 62: 25, 13: 29, 29: 16, 16: 17, 17: 15, 15: 18, 18: 52, 52: 7,
+        }),
+        "night": _make_lut({
+            1: 60, 60: 59, 59: 51, 51: 50, 54: 51,
+        }),
+    }
+    return plane_tod_ramps, sky_tod, sea_tod, ray_tod
 
 
 def nearest_moy64(r: int, g: int, b: int, exclude: Sequence[int] = ()) -> int:
@@ -1426,9 +1616,9 @@ def make_castle_hill() -> PixelBuf:
                 by = BAYER4[y & 3][x & 3] / 16.0 - 0.5
                 rim_dist = oy - y
 
-                # Organic ground shadows under smaller Game Machine, centred stool, and Moy (no red button!)
+                # Organic ground shadows under smaller Game Machine, centred two-seat bench, and Moy
                 gm_d = ((x - 80.0) / 34.0) ** 2 + ((y - 168.0) / 7.5) ** 2
-                stool_d = ((x - 82.0) / 13.0) ** 2 + ((y - 173.0) / 3.8) ** 2
+                stool_d = ((x - 82.0) / 18.5) ** 2 + ((y - 173.0) / 4.0) ** 2
                 moy_d = ((x - (MOY_WORLD_X + 18)) / 10.5) ** 2 + ((y - (MOY_WORLD_Y + 26)) / 3.4) ** 2
 
                 if moy_d < 0.72:
@@ -1473,6 +1663,35 @@ def make_castle_hill() -> PixelBuf:
         b.line(x0 - 1, y0, x1 - 1, y1, 18, 3)
     b.line(144, 182, 165, 173, 54, 1)
     b.line(146, 193, 167, 183, 54, 1)
+
+    # Grassy knoll at the top of the terrace path (x=145..183, crest y=147), tall enough to hide a full-size Zip:
+    # Shot 01's tiny Zip runs off the bridge behind it and the full-size Zip steps out from its left flank.
+    KN_CX, KN_TOP, KN_HALF = 164, 147, 19
+    for x in range(KN_CX - KN_HALF, KN_CX + KN_HALF + 1):
+        d = abs(x - KN_CX) / KN_HALF
+        top = int(round(KN_TOP + (d ** 2.4) * 32))
+        for y in range(top, 186):
+            n = vnoise(x * 0.18, y * 0.22, seed=19)
+            by = BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            depth = y - top
+            if depth < 2:
+                c, l = (38 if (x > KN_CX - 8 and depth == 0) else 47), 4 if x > KN_CX - 6 else 3
+            elif x < KN_CX - 9:
+                c, l = (39 if n + by * 0.4 > 0.0 else 3), 2
+            else:
+                c, l = (47 if n + by * 0.4 > -0.05 else 39), 3
+            b.set(x, y, c, l)
+    # A round bush on the crest and a grey stone on its lit side so the knoll reads as a hill, not a pillar
+    for (bx, byy, r) in ((157, 150, 5),):
+        for y in range(byy - r, byy + r + 1):
+            for x in range(bx - r, bx + r + 1):
+                if (x - bx) ** 2 + (y - byy) ** 2 <= r * r:
+                    hi = (x - bx) + (byy - y) > 2
+                    b.set(x, y, 47 if hi else (32 if (x + y) & 1 else 3), 3 if hi else 1)
+    for y in range(158, 164):
+        for x in range(170, 178):
+            if (x - 173.5) ** 2 / 16.0 + (y - 161) ** 2 / 9.0 <= 1.0:
+                b.set(x, y, 29 if y < 160 else 50, 3 if y < 160 else 2)
 
     # Continuous stone corner bastion joining back curtain wall & tower down into the left courtyard parapet
     for fy in range(128, 174):
@@ -1779,18 +1998,23 @@ def make_game_machine() -> PixelBuf:
     b.line(A_BTN_X - 2, A_BTN_Y - 2, A_BTN_X + 2, A_BTN_Y - 2, 36, 2)
     b.set(A_BTN_X + 1, A_BTN_Y - 2, 7, 3)
 
-    # Lower stone base: small recessed cartridge slot far-left (completely clear of centred stool!)
-    b.rect(58, 154, 11, 7, 28, 2)
-    b.rect(59, 155, 9, 5, 1, 0)
-    b.line(58, 154, 68, 154, 37, 2)
-    b.line(58, 161, 68, 161, 0, 1)
+    # Lower stone base: small recessed cartridge slot far-left (clear of centred two-seat bench!)
+    b.rect(57, 155, 8, 6, 28, 2)
+    b.rect(58, 156, 6, 4, 1, 0)
+    b.line(57, 155, 64, 155, 37, 2)
+    b.line(57, 161, 64, 161, 0, 1)
 
-    # ROUND 4 STAGING: Cozy wooden step-stool squarely in the MIDDLE in front of the machine (x=72..92, centre=82)!
-    b.rect(72, 162, 20, 4, 28, 2)      # stool top plank
-    b.line(72, 162, 91, 162, 37, 3)    # sunlit top edge
-    b.rect(74, 166, 3, 7, 57, 1)       # left wooden leg
-    b.rect(87, 166, 3, 7, 57, 2)       # right wooden leg
-    b.rect(77, 168, 10, 2, 33, 1)      # cross brace
+    # Centred two-step wooden bench wide enough for two Moys (x=67..97, centre=82, top y=154 -> A at mid-body height)
+    b.rect(67, 154, 31, 4, 28, 2)      # upper seat plank
+    b.line(67, 154, 97, 154, 37, 3)    # sunlit top edge
+    b.line(67, 157, 97, 157, 57, 1)    # plank underside shade
+    b.rect(69, 158, 3, 15, 57, 1)      # left main leg
+    b.rect(93, 158, 3, 15, 57, 2)      # right main leg
+    b.rect(70, 162, 25, 3, 28, 2)      # lower step plank
+    b.line(70, 162, 94, 162, 37, 3)    # lower step sunlit lip
+    b.rect(72, 165, 21, 2, 33, 1)      # cross brace under step
+    b.rect(72, 167, 2, 6, 57, 1)       # left step support
+    b.rect(91, 167, 2, 6, 57, 2)       # right step support
 
     # 6. ORGANIC CREEPING PIXEL MOSS & TINY HANGING VINES (preserves style reference look!)
     for x in range(60, 104):
@@ -1909,6 +2133,50 @@ _CLOTH_POSES: Dict[str, Tuple[str, ...]] = {
         "......bCC",  # weighted outer corner hanging past Moy's side
         ".......Cc",  # hanging lower corner tip
     ),
+    # Body-shimmy polish: soft cloth trapped vertically between cabinet flank (left) and Moy's body (right);
+    # top fold peeks 1-2 px above Moy's shine, bottom drapes down with an uneven folded hem (zero arms/paws!).
+    "shimmy": (
+        ".aAAAA..",
+        "AAAA1Bb.",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        ".AA1BB2c",
+        ".AA1BB2c",
+        ".AA1Bb2c",
+        ".AA1Bb2.",
+        "..AAb2..",
+        "..AAb...",
+        "...a....",
+    ),
+    # Body-shimmy upward bob: top pushed 1 px higher against cabinet, lower hem trailing softly
+    "shimmy_up": (
+        ".aAAAA..",
+        "AAAA1Bb.",
+        "AAAA1BBc",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        "AAA1BB2c",
+        ".AA1BB2c",
+        ".AA1BB2c",
+        ".AA1BB2c",
+        "..A1BB2c",
+        "..AA1B2c",
+        "...AAb2.",
+        "....AA..",
+        ".....a..",
+    ),
+    # Dropped rumpled heap on the grass after sliding off the cabinet flank (Shot 02)
+    "heap": (
+        "....aAAAa.....",
+        "..aAAA1BBba...",
+        ".AAAA1BBB2Cba.",
+        "AAAA1BBB2CC2cb",
+        "AAA1BBB2CC2ccb",
+        ".aA1bb2cC2ccb.",
+    ),
 }
 
 
@@ -1936,13 +2204,17 @@ def draw_checkered_cloth(
     y0: int,
     pose: str = "hand",
     outline_over: bool = False,
+    flip_x: bool = False,
 ) -> None:
     """Draw Moy's soft white-and-lavender checkered cloth from ONE shared weave & fold model.
     pose: 'hand' (bunched in paw), 'hand_rub' (wiping motion with trailing hem),
-          or 'shoulder' (draped with weight over Moy's right shoulder ledge).
+          or 'shoulder' (draped with weight over Moy's shoulder).
+    flip_x: mirror horizontally (e.g. left-shoulder drape vs right-shoulder drape).
     """
     assert pose in _CLOTH_POSES, f"Unsupported cloth pose {pose!r}"
-    grid = _CLOTH_POSES[pose]
+    raw_grid = _CLOTH_POSES[pose]
+    grid = tuple(row[::-1] for row in raw_grid) if flip_x else raw_grid
+    gw = len(grid[0])
     filled = {
         (rx, ry)
         for ry, row in enumerate(grid)
@@ -1951,9 +2223,10 @@ def draw_checkered_cloth(
     }
 
     if outline_over:
-        # Soft 1px contact shadow on Moy's body just beneath/left of the draped edge
+        # Soft 1px contact shadow on Moy's body just beneath/beside the draped edge
+        sh_dx = 1 if flip_x else -1
         for rx, ry in filled:
-            for ddx, ddy in ((-1, 0), (0, 1)):
+            for ddx, ddy in ((sh_dx, 0), (0, 1)):
                 if (rx + ddx, ry + ddy) not in filled:
                     px, py = x0 + rx + ddx, y0 + ry + ddy
                     c_bg = buf.get(px, py)
@@ -1971,6 +2244,7 @@ def draw_checkered_cloth(
         for rx, ch in enumerate(row):
             if ch == ".":
                 continue
+            sx = (gw - 1 - rx) if flip_x else rx
             if ch in ("A", "a"):
                 pleat, shade = 0, (1 if ch == "A" else 0)
             elif ch in ("B", "b"):
@@ -1984,14 +2258,14 @@ def draw_checkered_cloth(
 
             if pose == "hand":
                 # Check weave angles gently down-left with the hanging corner & steps across folds
-                u = rx + pleat * 1.15 - (ry - 3) * (0.18 if pleat == 0 else -0.05)
-                v = ry + pleat * 0.95 + (0.24 * max(0, 3 - rx) if ry >= 5 else 0.0)
+                u = sx + pleat * 1.15 - (ry - 3) * (0.18 if pleat == 0 else -0.05)
+                v = ry + pleat * 0.95 + (0.24 * max(0, 3 - sx) if ry >= 5 else 0.0)
             elif pose == "hand_rub":
-                u = rx + pleat * 1.15 - (ry - 2) * 0.24
-                v = ry + pleat * 0.95 + rx * 0.14
+                u = sx + pleat * 1.15 - (ry - 2) * 0.24
+                v = ry + pleat * 0.95 + sx * 0.14
             else:
                 # Foreshortened slightly over the shoulder crest, then straight weighted hang
-                u = rx + pleat * 1.10
+                u = sx + pleat * 1.10
                 v = (ry * 1.4 if ry <= 1 else ry + 0.8) + pleat * 0.95
 
             col, lv = _sample_cloth_pixel(u, v, shade)
@@ -2068,25 +2342,17 @@ def draw_moy_frame(frame: int) -> PixelBuf:
     s.set(14, 10 + bob, 6, 2)
 
     # Soft white-and-lavender checkered cloth drawn via the single canonical draw_checkered_cloth()
+    # No arms/paws: cloth is trapped between Moy's left side and the cabinet flank (body shimmy),
+    # with its top edge 1-2 px above Moy's top shine (y=9+bob).
     if frame == 4:
-        # Night nap: cloth hangs with weight over Moy's right shoulder ledge
+        # Night nap: cloth rests like a soft blanket over Moy's right side
         draw_checkered_cloth(s, 22, 12 + bob, pose="shoulder", outline_over=True)
     elif frame == 2:
-        # Upward polish wipe: cloth bunches in raised paw while hanging hem swings softly right
-        draw_checkered_cloth(s, 1, 11 + bob, pose="hand_rub", outline_over=False)
-        s.rect(8, 13 + bob, 3, 3, 13, 2)
-        s.set(8, 13 + bob, 23, 2)   # sunlit paw top
-        s.set(7, 13 + bob, 0, 1)    # grip seam pinching the cloth
-        s.set(7, 14 + bob, 61, 2)   # gather crease under paw
-        s.set(8, 15 + bob, 61, 2)   # paw underside shade
+        # Upward body-shimmy bob: cloth slides up with Moy's flank against cabinet
+        draw_checkered_cloth(s, 3, 5 + bob, pose="shimmy_up", outline_over=False)
     else:
-        # Idle polish / blink / cheer / glance-right: bunched in left paw, draping down with corner
-        draw_checkered_cloth(s, 1, 12 + bob, pose="hand", outline_over=False)
-        s.rect(8, 14 + bob, 3, 3, 13, 2)
-        s.set(8, 14 + bob, 23, 2)   # sunlit paw top
-        s.set(7, 14 + bob, 0, 1)    # grip seam pinching the cloth
-        s.set(7, 15 + bob, 61, 2)   # gather crease under paw
-        s.set(8, 16 + bob, 61, 2)   # paw underside shade
+        # Body-shimmy polish / blink / happy bounce / glance right: cloth pinned between flank & cabinet
+        draw_checkered_cloth(s, 3, 6 + bob, pose="shimmy", outline_over=False)
 
     # Crisp 1px black outline around pure canonical Moy + checkered cloth silhouette
     s.outline(0, inside=False)
@@ -2587,8 +2853,10 @@ def render_scene_screenshot(
     zip_sheet: PixelBuf,
     props_sheet: PixelBuf,
     game_fb: bytearray,
-    tod_ramps: Dict[str, List[List[int]]],
+    plane_tod_ramps: Dict[str, Dict[str, List[List[int]]]],
     sky_tod: Dict[str, List[int]],
+    sea_tod: Dict[str, List[int]],
+    ray_tod: Dict[str, List[int]],
     tints: Dict[str, List[int]],
     vp_w: int,
     vp_h: int,
@@ -2601,8 +2869,12 @@ def render_scene_screenshot(
     zip_u: float | None = 0.80,
 ) -> Image.Image:
     """Faithfully composite the indexed MOY64 scene matching index.html's renderFrame and save PNG."""
-    ramps = tod_ramps[tod]
+    ramps_focus = plane_tod_ramps["focus"][tod]
+    ramps_mid = plane_tod_ramps["mid"][tod]
+    ramps_far = plane_tod_ramps["far"][tod]
     sk_tod = sky_tod[tod]
+    se_tod = sea_tod[tod]
+    ray_lut = ray_tod[tod]
     cyan_tint = tints["cyan"]
     red_tint = tints["red"]
     tint_map = tints
@@ -2610,13 +2882,6 @@ def render_scene_screenshot(
     light_boost = 1.48 if is_night else 1.0
     screen_pulse = 1.04
     a_pulse = 0.92
-
-    god_ray_up = list(range(64))
-    for k, v in [(1, 61), (61, 13), (51, 13), (13, 17), (17, 37), (37, 9), (9, 15), (15, 18), (18, 10), (10, 7), (12, 21), (42, 12)]:
-        god_ray_up[k] = v
-    night_ray_up = list(range(64))
-    for k, v in [(1, 60), (60, 59), (59, 42), (42, 21), (54, 51), (51, 50)]:
-        night_ray_up[k] = v
 
     fb = bytearray([0]) * (vp_w * vp_h)
 
@@ -2687,10 +2952,10 @@ def render_scene_screenshot(
                 c = zip_sheet.px[si]
                 if c == TRANSP:
                     continue
-                # Keep Zip crisp and vivid (bright red 8, yellow 10, white 7 pop clearly at 1x console size!)
+                # Keep Zip crisp and vivid (focus saturation: bright red 8, yellow 10, white 7 pop clearly at 1x!)
                 lv = zip_sheet.lt[si]
                 if c not in (0, 7, 8, 10) and lv < 5:
-                    c = ramps[c][lv]
+                    c = ramps_focus[c][lv]
                 fb[py * vp_w + px] = c
 
     sway_x = math.sin(t * 0.42) * 5.0
@@ -2724,14 +2989,15 @@ def render_scene_screenshot(
                         continue
                     lv = moy_sheet.lt[si]
                     if c != 7 and lv < 5:
-                        c = ramps[c][lv]
-                    wx, wy = MOY_WORLD_X + x, MOY_WORLD_Y + y
-                    s_dist = math.hypot((wx - (SCREEN_X + SCREEN_W * 0.5)) * 0.9, wy - (SCREEN_Y + SCREEN_H))
-                    bayer = BAYER4[py & 3][px & 3] / 16.0
-                    glow_rad = 54.0 if is_night else 30.0
-                    glow = (1.0 - s_dist / glow_rad) * screen_pulse
-                    if c != 0 and c != 7 and glow > ((0.26 if is_night else 0.44) + bayer * 0.48) and x < (18 if is_night else 11):
-                        c = cyan_tint[c]
+                        c = ramps_focus[c][lv]
+                    if SHOT01_LIVE_CRT:
+                        wx, wy = MOY_WORLD_X + x, MOY_WORLD_Y + y
+                        s_dist = math.hypot((wx - (SCREEN_X + SCREEN_W * 0.5)) * 0.9, wy - (SCREEN_Y + SCREEN_H))
+                        bayer = BAYER4[py & 3][px & 3] / 16.0
+                        glow_rad = 54.0 if is_night else 30.0
+                        glow = (1.0 - s_dist / glow_rad) * screen_pulse
+                        if c != 0 and c != 7 and glow > ((0.26 if is_night else 0.44) + bayer * 0.48) and x < (18 if is_night else 11):
+                            c = cyan_tint[c]
                     fb[py * vp_w + px] = c
             # Draw Zip & terrace sneaker smoke on Castle Hill's shared depth plane!
             blit_zip_and_smoke("terrace", dx, dy)
@@ -2739,6 +3005,7 @@ def render_scene_screenshot(
 
         ldata = buf.px
         ltdata = buf.lt if is_lit else None
+        layer_ramps = ramps_far if li == 3 else ramps_mid
         for y in range(vp_h):
             wy = max(0, min(H - 1, y + oy + dy))
             src_row = wy * W
@@ -2766,8 +3033,7 @@ def render_scene_screenshot(
                     else:
                         c = sk_tod[c]
                 elif li == 2:
-                    if tod != "morning":
-                        c = sk_tod[c]
+                    c = se_tod[c]
                 elif ltdata is not None:
                     is_a_btn = (li == 6 and A_BTN_X - 5 <= wx <= A_BTN_X + 5 and A_BTN_Y - 3 <= wy <= A_BTN_Y + 3 and c in (8, 36, 7))
                     is_gem = (li == 6 and 78 <= wy <= 95 and 59 <= wx <= 106 and c not in (0, 54, 55))
@@ -2782,11 +3048,11 @@ def render_scene_screenshot(
                     if is_tower_win:
                         c = 10 if wy <= 84 else 9
                     elif not is_a_btn and not is_gem and not (is_night and (is_th_glow or is_gate_win)) and lv < 5:
-                        c = ramps[c][lv]
+                        c = layer_ramps[c][lv]
 
                     if li in (5, 6):
                         bayer = by_row[x & 3] / 16.0
-                        if li == 6 or (wy >= 156 and 52 <= wx <= 122):
+                        if SHOT01_LIVE_CRT and (li == 6 or (wy >= 156 and 52 <= wx <= 122)):
                             sdx = max(0, max(SCREEN_X - wx, wx - (SCREEN_X + SCREEN_W)))
                             sdy = max(0, max(SCREEN_Y - wy, wy - (SCREEN_Y + SCREEN_H)))
                             s_dist = math.hypot(sdx, sdy)
@@ -2816,7 +3082,6 @@ def render_scene_screenshot(
             for clx, cly in [(42, 26), (224, 32), (130, 14)]:
                 blit_spr(props_sheet, 16, 0, 24, 10, clx - ox - dx, cly - oy - dy, lambda c: sk_tod[c])
         elif li == 1:
-            ray_lut = night_ray_up if is_night else god_ray_up
             sx, sy = SUN_X - ox - dx, SUN_Y - oy - dy
             max_y = min(vp_h, HORIZON_Y - oy - dy + 2)
             ray_str = 0.38 if is_night else (0.36 if tod == "day" else 0.65)
@@ -2836,15 +3101,16 @@ def render_scene_screenshot(
                         fb[dst_row + x] = ray_lut[fb[dst_row + x]]
         elif li == 3:
             for bdx, bdy, bf in [(184, 44, 0), (206, 52, 8), (238, 38, 0)]:
-                blit_spr(props_sheet, bf, 0, 8, 8, bdx - ox - dx, bdy - oy - dy)
+                blit_spr(props_sheet, bf, 0, 8, 8, bdx - ox - dx, bdy - oy - dy, lambda c: ramps_far[c][2])
         elif li == 4:
-            # Foley Theatre sound rings + island-plane Zip & sneaker smoke!
+            # Foley Theatre sound rings (calm mid) + island-plane Zip (focus saturation) & sneaker smoke!
             fcx, fcy = THEATRE_SOUND_X - ox - dx, THEATRE_SOUND_Y - oy - dy
             for r_idx in range(3):
                 prog = (0.18 + r_idx / 3.0) % 1.0
                 rad = 8.0 + prog * 22.0
                 fade = 1.0 - prog
-                col = 7 if prog < 0.35 else (11 if prog < 0.7 else 10)
+                raw_col = 7 if prog < 0.35 else (11 if prog < 0.7 else 10)
+                col = ramps_mid[raw_col][2] if raw_col != 7 else 7
                 steps = int(rad * 4)
                 for s in range(steps):
                     ang = -math.pi * 0.90 + (s / steps) * math.pi * 0.72
@@ -2855,9 +3121,10 @@ def render_scene_screenshot(
             blit_zip_and_smoke("island", dx, dy)
         elif li == 5:
             for gx, gy in [(68, 194), (86, 204), (104, 196), (122, 206), (130, 196)]:
-                blit_spr(props_sheet, 44, 0, 8, 8, gx - ox - dx, gy - oy - dy, lambda c: ramps[c][3])
+                blit_spr(props_sheet, 44, 0, 8, 8, gx - ox - dx, gy - oy - dy, lambda c: ramps_mid[c][3])
         elif li == 6:
             dst_x, dst_y = SCREEN_X - ox - dx, SCREEN_Y - oy - dy
+            standby_pulse = 0.55 + 0.45 * math.sin(t * 2.4)
             for sy in range(SCREEN_H):
                 py = dst_y + sy
                 if py < 0 or py >= vp_h:
@@ -2866,9 +3133,34 @@ def render_scene_screenshot(
                     px = dst_x + sx
                     if px < 0 or px >= vp_w:
                         continue
-                    c = game_fb[sy * SCREEN_W + sx]
-                    if sx + sy < 10 and (sx + sy) % 3 == 0 and c == 12:
-                        c = 21
+                    if SHOT01_LIVE_CRT:
+                        c = game_fb[sy * SCREEN_W + sx]
+                        if sx + sy < 10 and (sx + sy) % 3 == 0 and c == 12:
+                            c = 21
+                    else:
+                        # Dark curved CRT glass with subtle sunrise reflection and faint cyan standby glow
+                        edge_d = min(sx, SCREEN_W - 1 - sx, sy, SCREEN_H - 1 - sy)
+                        c = 0 if edge_d == 0 else (55 if edge_d == 1 else (1 if (sy & 3) == 0 else 54))
+                        # Curved diagonal sunrise reflection across upper-left glass
+                        diag = sx + sy * 1.15
+                        bayer = BAYER4[py & 3][px & 3] / 16.0
+                        if 5 <= diag <= 19 and sy < 20 and sx < 24:
+                            if is_night:
+                                if 8 <= diag <= 13 and bayer < 0.45:
+                                    c = 51
+                            else:
+                                if 8 <= diag <= 12 and (sx + sy) < 16:
+                                    c = 18 if bayer < 0.55 else 17
+                                elif 14 <= diag <= 18 and bayer < 0.42:
+                                    c = 13 if sy > 10 else 17
+                        elif 22 <= diag <= 25 and 4 <= sy <= 14 and not is_night and bayer < 0.35:
+                            c = 50
+                        # Faint cyan standby pip + soft inner halo at bottom-right glass corner
+                        sd = math.hypot(sx - (SCREEN_W - 6), sy - (SCREEN_H - 5))
+                        if sd <= 1.2:
+                            c = 21 if standby_pulse > 0.5 else 12
+                        elif sd < 5.0 and (1.0 - sd / 5.0) * standby_pulse > 0.35 + bayer * 0.65:
+                            c = 59 if sd > 2.6 else 42
                     fb[py * vp_w + px] = c
 
     # Convert indexed framebuffer strictly through MOY64_RGB and verify 0 colours outside MOY64
@@ -2888,10 +3180,10 @@ def render_scene_screenshot(
 
 def render_viewer_frames_via_node(
     bundle_js: str,
-    requests: Sequence[Tuple[str, float]],
+    requests: Sequence[Tuple[str, float] | Tuple[str, float, str] | Tuple[str, float, str, str]],
 ) -> List[Tuple[int, int, bytes]]:
     """Run docs/design/moy_island_look/index.html's actual JS viewer engine in Node
-    and return indexed MOY64 framebuffers for each (framing, t_sec) request.
+    and return indexed MOY64 framebuffers for each (framing, t_sec[, tod[, shot]]) request.
     """
     html = (HERE / "index.html").read_text(encoding="utf-8")
     needle = '<script src="layers_bundle.js"></script>'
@@ -2901,7 +3193,15 @@ def render_viewer_frames_via_node(
     viewer_js = html[s0:s1]
     subprocess.run(["node", "--check"], input=viewer_js.encode("utf-8"), check=True)
 
-    req_json = json.dumps([{"framing": fr, "t": t} for fr, t in requests])
+    req_json = json.dumps([
+        {
+            "framing": r[0],
+            "t": r[1],
+            "tod": (r[2] if len(r) > 2 else "morning"),
+            "shot": (r[3] if len(r) > 3 else "shot01"),
+        }
+        for r in requests
+    ])
     harness = f"""
 const makeEl = () => ({{
   style: {{}},
@@ -2928,7 +3228,7 @@ const makeEl = () => ({{
 }});
 const els = new Map();
 globalThis.window = globalThis;
-globalThis.location = {{ protocol: "file:" }};
+globalThis.location = {{ protocol: "file:", hash: "" }};
 globalThis.requestAnimationFrame = () => 0;
 globalThis.addEventListener = () => {{}};
 globalThis.document = {{
@@ -2948,14 +3248,15 @@ globalThis.document = {{
   const bufs = [];
   for (const r of reqs) {{
     window.MOY_SCENE.state.framing = r.framing;
-    window.MOY_SCENE.state.tod = "morning";
+    window.MOY_SCENE.state.tod = r.tod || "morning";
+    window.MOY_SCENE.state.shot = r.shot || "shot01";
     window.MOY_SCENE.state.lighting = true;
     window.MOY_SCENE.state.mouseX = 0;
     window.MOY_SCENE.state.mouseY = 0;
     window.MOY_SCENE.applyLayout();
     const res = window.MOY_SCENE.renderNow(r.t);
     for (let i = 0; i < res.fb.length; i++) {{
-      if (res.fb[i] >= 64) throw new Error("Non-MOY64 index " + res.fb[i] + " at t=" + r.t);
+      if (res.fb[i] >= 64) throw new Error("Non-MOY64 index " + res.fb[i] + " at shot=" + r.shot + " t=" + r.t);
     }}
     metas.push({{ w: res.w, h: res.h }});
     bufs.push(Buffer.from(res.fb.slice()));
@@ -3296,6 +3597,262 @@ def render_cloth_sheet(
     print(f"Wrote cloth sheet: {out_path} ({sheet_w}x{sheet_h})")
 
 
+def render_mute_sheet(
+    layer_stack: Sequence[Tuple[PixelBuf, float, float, bool]],
+    moy_sheet: PixelBuf,
+    zip_sheet: PixelBuf,
+    props_sheet: PixelBuf,
+    game_lvl6: bytearray,
+    game_lvl2: bytearray,
+    plane_tod_ramps: Dict[str, Dict[str, List[List[int]]]],
+    sky_tod: Dict[str, List[int]],
+    sea_tod: Dict[str, List[int]],
+    ray_tod: Dict[str, List[int]],
+    tints: Dict[str, List[int]],
+    bundle_js: str,
+    out_path: pathlib.Path,
+) -> None:
+    """Render a side-by-side Before/After atmospheric-muting sheet (Desk + T-Deck) plus Day/Evening/Night
+    viewer-playback checks (100% MOY64).
+    """
+    def load_font(sz: int, bold: bool = False):
+        cands = (
+            ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"]
+            if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]
+        )
+        for p in cands:
+            if pathlib.Path(p).exists():
+                return ImageFont.truetype(p, sz)
+        return ImageFont.load_default()
+
+    f_title = load_font(16, bold=True)
+    f_head = load_font(12, bold=True)
+    f_body = load_font(11, bold=False)
+
+    # Reconstruct exact pre-muting ("before") palettes using unmuted focus ramps + identity morning sky/sea
+    unmuted_ramps = {
+        "focus": plane_tod_ramps["focus"],
+        "mid": plane_tod_ramps["focus"],
+        "far": plane_tod_ramps["focus"],
+    }
+    id_lut = list(range(64))
+    unmuted_sky = {
+        "morning": id_lut,
+        "day": _make_lut({1: 42, 61: 42, 51: 12, 13: 12, 17: 12, 37: 21, 9: 21, 15: 27, 18: 48, 10: 7}),
+        "evening": sky_tod["evening"],
+        "night": _make_lut({
+            1: 1, 61: 1, 51: 1, 13: 1, 17: 60, 37: 60, 9: 60, 15: 59, 18: 59, 10: 42, 12: 60, 42: 1, 21: 59, 27: 42, 7: 48,
+        }),
+    }
+    unmuted_ray = {
+        "morning": _make_lut({1: 61, 61: 13, 51: 13, 13: 17, 17: 37, 37: 9, 9: 15, 15: 18, 18: 10, 10: 7, 12: 21, 42: 12}),
+        "day": _make_lut({1: 61, 61: 13, 51: 13, 13: 17, 17: 37, 37: 9, 9: 15, 15: 18, 18: 10, 10: 7, 12: 21, 42: 12}),
+        "evening": ray_tod["evening"],
+        "night": _make_lut({1: 60, 60: 59, 59: 42, 42: 21, 54: 51, 51: 50}),
+    }
+
+    before_desk = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
+        unmuted_ramps, unmuted_sky, unmuted_sky, unmuted_ray, tints,
+        340, 200, 22, 20, 1, None, tod="morning", t=0.0, zip_u=0.665,
+    )
+    after_desk = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints,
+        340, 200, 22, 20, 1, None, tod="morning", t=0.0, zip_u=0.665,
+    )
+    before_tdeck = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
+        unmuted_ramps, unmuted_sky, unmuted_sky, unmuted_ray, tints,
+        320, 240, 32, 0, 1, None, tod="morning", t=0.0, zip_u=0.98,
+    )
+    after_tdeck = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints,
+        320, 240, 32, 0, 1, None, tod="morning", t=0.0, zip_u=0.98,
+    )
+    before_night = render_scene_screenshot(
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
+        unmuted_ramps, unmuted_sky, unmuted_sky, unmuted_ray, tints,
+        340, 200, 22, 20, 1, None, tod="night", t=0.0, zip_u=0.665,
+    )
+
+    # Render Day, Evening, Night (Desk + T-Deck) directly from live index.html JS viewer to verify full parity!
+    viewer_reqs = [
+        ("desk",  2.25, "day"),
+        ("desk",  2.25, "evening"),
+        ("desk",  0.00, "night"),
+        ("tdeck", 0.00, "night"),
+    ]
+    vframes = [fb_to_rgb_image(fb, w, h) for w, h, fb in render_viewer_frames_via_node(bundle_js, viewer_reqs)]
+    after_day, after_eve, after_night_desk, after_night_tdeck = vframes
+
+    pad = 14
+    gap = 14
+    # 2 columns of 340px (at 1x for T-Deck/ToD + 2x Desk top? Keep crisp 2-column 736px layout with 2x Desk header?
+    # Better: 2 columns x 340px = crisp compact sheet where every pixel is 1:1 native, plus 2x Desk morning comparison!)
+    col_w = 680
+    sheet_w = pad * 2 + col_w * 2 + gap
+    # Row 1: Desk Morning 2x Before | After (680x400 each!)
+    # Row 2: T-Deck 320x240 1x Before | After + Night Before | After (all 4 in one clean row!)
+    # Row 3: Live viewer ToD check: Day (Desk) | Evening (Desk) | Night (Desk) | Night (T-Deck)
+    y_r1 = pad + 44
+    h_r1 = 400 + 26
+    y_r2 = y_r1 + h_r1 + gap
+    h_r2 = 240 + 28
+    y_r3 = y_r2 + h_r2 + gap
+    h_r3 = 200 + 26
+    sheet_h = y_r3 + h_r3 + pad
+
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (20, 24, 34))
+    draw = ImageDraw.Draw(sheet)
+
+    draw.text(
+        (pad, pad),
+        "Moy Island Shot 01 — Atmospheric Depth Muting Before / After (100% MOY64, 0 added colours)",
+        fill=(255, 241, 232), font=f_title,
+    )
+    draw.text(
+        (pad, pad + 22),
+        "Far planes (sky/rays/sea/Paint Peak): most muted, lighter & cooler | Mid planes (5 zones, Castle Hill): moderate step down | Focus (Moy, cloth, Zip, CRT, 5 gems, A): full saturation.",
+        fill=(152, 162, 189), font=f_body,
+    )
+
+    # Row 1: Desk Morning Before vs After at 2x (680x400 each)
+    for i, (lbl, im) in enumerate([
+        ("BEFORE — Desk 340x200 (2x) · Morning Sunrise (unmuted)", before_desk),
+        ("AFTER — Desk 340x200 (2x) · Morning Sunrise (depth-muted, focus vivid)", after_desk),
+    ]):
+        x0 = pad + i * (col_w + gap)
+        draw.rectangle([x0 - 1, y_r1 - 1, x0 + 680, y_r1 + 422], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+        sheet.paste(im.resize((680, 400), Image.NEAREST), (x0, y_r1))
+        draw.text((x0 + 6, y_r1 + 404), lbl, fill=(255, 236, 39) if i == 1 else (200, 210, 228), font=f_head)
+
+    # Row 2: T-Deck 320x240 (1x native) Before vs After + Night Before vs After (Desk 340x200)
+    r2_items = [
+        ("BEFORE — T-Deck 320x240 (1x)", before_tdeck, 320, 240, False),
+        ("AFTER — T-Deck 320x240 (1x)",  after_tdeck,  320, 240, True),
+        ("AFTER — T-Deck NIGHT (1x, JS viewer)", after_night_tdeck, 320, 240, True),
+        ("BEFORE — Desk NIGHT (340x200)", before_night, 340, 200, False),
+    ]
+    rx = pad
+    for lbl, im, iw, ih, hi in r2_items:
+        draw.rectangle([rx - 1, y_r2 - 1, rx + iw, y_r2 + 266], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92), width=1)
+        sheet.paste(im, (rx, y_r2 + (240 - ih) // 2))
+        draw.text((rx + 6, y_r2 + 245), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+        rx += iw + 24
+
+    # Row 3: All 4 Hub Time-of-Day steps AFTER (Morning / Day / Evening / Night Desk 340x200 via JS viewer)
+    r3_items = [
+        ("AFTER — Morning (Desk 1x)", after_desk),
+        ("AFTER — Day (Desk 1x, JS viewer)", after_day),
+        ("AFTER — Evening (Desk 1x, JS viewer)", after_eve),
+        ("AFTER — Night (Desk 1x, JS viewer)", after_night_desk),
+    ]
+    r3_gap = (sheet_w - pad * 2 - 4 * 340) // 3
+    for i, (lbl, im) in enumerate(r3_items):
+        x0 = pad + i * (340 + r3_gap)
+        draw.rectangle([x0 - 1, y_r3 - 1, x0 + 340, y_r3 + 224], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+        sheet.paste(im, (x0, y_r3))
+        draw.text((x0 + 6, y_r3 + 205), lbl, fill=(255, 236, 39), font=f_body)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, optimize=True)
+    print(f"Wrote atmospheric muting sheet: {out_path} ({sheet_w}x{sheet_h}, 0 non-MOY64 pixels)")
+
+
+def _load_git_png(rev: str, rel_path: str) -> Image.Image:
+    """Load a PNG image straight from a git commit without modifying the working tree."""
+    import io
+    raw = subprocess.check_output(["git", "show", f"{rev}:{rel_path}"], cwd=str(REPO))
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+def render_grade_target_sheet(bundle_js: str, out_path: pathlib.Path) -> None:
+    """Render a BEFORE / NOW / TARGET colour-grade comparison sheet (Desk, T-Deck, Night, Power-Out)."""
+    try:
+        f_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+        f_head = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 11)
+        f_body = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 10)
+    except Exception:
+        f_title = f_head = f_body = ImageFont.load_default()
+
+    # Load BEFORE (original strong colours, 55c574b25) and NOW (2026-12-04 over-mute, 21f41bcba)
+    bef_desk = _load_git_png("55c574b25", "docs/design/moy_island_look/screenshot_desk.png").resize((340, 200), Image.NEAREST)
+    now_desk = _load_git_png("21f41bcba", "docs/design/moy_island_look/screenshot_desk.png").resize((340, 200), Image.NEAREST)
+    tgt_desk = Image.open(HERE / "screenshot_desk.png").convert("RGB").resize((340, 200), Image.NEAREST)
+
+    bef_td = _load_git_png("55c574b25", "docs/design/moy_island_look/screenshot_tdeck.png")
+    now_td = _load_git_png("21f41bcba", "docs/design/moy_island_look/screenshot_tdeck.png")
+    tgt_td = Image.open(HERE / "screenshot_tdeck.png").convert("RGB")
+
+    now_po = _load_git_png("21f41bcba", "docs/design/moy_island_look/screenshot_shot07_desk.png").resize((340, 200), Image.NEAREST)
+    tgt_po = Image.open(HERE / "screenshot_shot07_desk.png").convert("RGB").resize((340, 200), Image.NEAREST)
+
+    vframes = [
+        fb_to_rgb_image(fb, w, h)
+        for w, h, fb in render_viewer_frames_via_node(
+            bundle_js, [("desk", 0.0, "night"), ("desk", 2.25, "day"), ("desk", 2.25, "evening")]
+        )
+    ]
+    tgt_night, tgt_day, tgt_eve = vframes
+
+    pad, gap = 14, 14
+    col_w = 340
+    sheet_w = pad * 2 + col_w * 3 + gap * 2
+    y1 = pad + 42
+    y2 = y1 + 224 + gap
+    y3 = y2 + 264 + gap
+    sheet_h = y3 + 224 + pad
+
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (20, 24, 34))
+    draw = ImageDraw.Draw(sheet)
+    draw.text(
+        (pad, pad),
+        "Moy Island Colour Grade — BEFORE (strong) / NOW (over-muted) / TARGET (halfway + cool slate-lavender power-out)",
+        fill=(255, 241, 232), font=f_title,
+    )
+    draw.text(
+        (pad, pad + 21),
+        "100% MOY64, 0 added colours · Mid neon dropped 1 step earthy (no pastel mint) · Far keeps sea 12/42, Peak 9/14/12 lit, sky 9/37 near sun · Power-out cool slate-lavender.",
+        fill=(152, 162, 189), font=f_body,
+    )
+
+    for i, (lbl, im, hi) in enumerate([
+        ("BEFORE (55c574b25) — Desk 340x200", bef_desk, False),
+        ("NOW (21f41bcba) — Desk 340x200 (over-muted)", now_desk, False),
+        ("TARGET — Desk 340x200 (halfway)", tgt_desk, True),
+    ]):
+        x0 = pad + i * (col_w + gap)
+        draw.rectangle([x0 - 1, y1 - 1, x0 + 340, y1 + 222], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92))
+        sheet.paste(im, (x0, y1))
+        draw.text((x0 + 6, y1 + 204), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+
+    for i, (lbl, im, hi) in enumerate([
+        ("BEFORE — T-Deck 320x240 (1x)", bef_td, False),
+        ("NOW — T-Deck 320x240 (1x)", now_td, False),
+        ("TARGET — T-Deck 320x240 (1x)", tgt_td, True),
+    ]):
+        x0 = pad + i * (col_w + gap) + 10
+        draw.rectangle([x0 - 1, y2 - 1, x0 + 320, y2 + 262], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92))
+        sheet.paste(im, (x0, y2))
+        draw.text((x0 + 6, y2 + 244), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+
+    for i, (lbl, im, hi) in enumerate([
+        ("NOW Power-Out (grey-brown 5/34/53)", now_po, False),
+        ("TARGET Power-Out (cool slate-lavender 13/50/22)", tgt_po, True),
+        ("TARGET Night (ToD check · Desk 1x)", tgt_night, True),
+    ]):
+        x0 = pad + i * (col_w + gap)
+        draw.rectangle([x0 - 1, y3 - 1, x0 + 340, y3 + 222], fill=(28, 32, 44), outline=(255, 236, 39) if hi else (65, 72, 92))
+        sheet.paste(im, (x0, y3))
+        draw.text((x0 + 6, y3 + 204), lbl, fill=(255, 236, 39) if hi else (200, 210, 228), font=f_head)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, optimize=True)
+    print(f"Wrote BEFORE/NOW/TARGET colour grade sheet: {out_path} ({sheet_w}x{sheet_h})")
+
+
 def build_standalone_html(bundle_js: str) -> None:
     """Inline layers_bundle.js into index.html to produce a self-contained single-file viewer."""
     index_path = HERE / "index.html"
@@ -3323,6 +3880,24 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=pathlib.Path,
         default=None,
         help="Optional output path for a 1x/3x Moy checkered cloth inspection sheet PNG.",
+    )
+    parser.add_argument(
+        "--mute-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for a Before/After atmospheric-muting comparison sheet PNG.",
+    )
+    parser.add_argument(
+        "--shots-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for the multi-shot cold-open contact sheet PNG.",
+    )
+    parser.add_argument(
+        "--grade-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for the BEFORE/NOW/TARGET colour grade comparison sheet PNG.",
     )
     args = parser.parse_args(argv)
     LAYERS_DIR.mkdir(parents=True, exist_ok=True)
@@ -3363,61 +3938,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     save_indexed_png(LAYERS_DIR / "moys_jump_tiles.png", moys_sheet, is_light=False)
     save_indexed_png(LAYERS_DIR / "props_sheet.png", props_sheet, is_light=False)
 
-    ramps = build_ramp_table()
-    # Four coarse hub Time-of-Day steps as pure MOY64 ramp shifts (owner decision 2026-12-03):
-    # morning (warm sunrise), day (bright clear daylight), evening (amber dusk), night (cool moonlit indigo)
-    tod_ramps: Dict[str, List[List[int]]] = {
-        "morning": ramps,
-        "day": [
-            [ramps[i][1], ramps[i][2], ramps[i][2], ramps[i][3], ramps[i][3]] if i != 0 else [0, 0, 0, 0, 0]
-            for i in range(64)
-        ],
-        "evening": [],
-        "night": [],
-    }
-    for i in range(64):
-        if i == 0:
-            tod_ramps["evening"].append([0, 0, 0, 0, 0])
-            tod_ramps["night"].append([0, 0, 0, 0, 0])
-            continue
-        erow, nrow = [], []
-        for lv in range(5):
-            r, g, b = MOY64_RGB[ramps[i][lv]]
-            if lv <= 1:
-                erow.append(nearest_moy64(int(r * 0.86 + 20), int(g * 0.64), int(b * 1.06 + 18), exclude=(0,)))
-            elif lv >= 3:
-                erow.append(nearest_moy64(min(255, int(r * 1.15 + 26)), int(g * 0.84 + 4), int(b * 0.68), exclude=(0,)))
-            else:
-                erow.append(nearest_moy64(min(255, int(r * 1.08 + 12)), int(g * 0.90), int(b * 0.86), exclude=(0,)))
-            nrow.append(
-                nearest_moy64(
-                    int(r * 0.24 + 8),
-                    int(g * 0.36 + 14),
-                    int(b * 0.62 + 28),
-                    exclude=(0, 43, 44, 45),
-                )
-            )
-        tod_ramps["evening"].append(erow)
-        tod_ramps["night"].append(nrow)
+    # Build cold-open shots 02+ layers reusing build_assets primitives and Shot 01 assets
+    import sys as _sys
+    if str(HERE) not in _sys.path:
+        _sys.path.insert(0, str(HERE))
+    import shots_builder
+    extra_shots_meta = shots_builder.build_all_extra_shots(LAYERS_DIR)
 
-    sky_tod = {
-        "morning": list(range(64)),
-        "day": list(range(64)),
-        "evening": [
-            nearest_moy64(min(255, int(r * 1.16 + 24)), int(g * 0.68), int(b * 0.84 + 14))
-            if i != 0 else 0
-            for i, (r, g, b) in enumerate(MOY64_RGB)
-        ],
-        "night": [
-            nearest_moy64(int(r * 0.10 + 10), int(g * 0.16 + 16), int(b * 0.42 + 42), exclude=(0, 55, 43, 44))
-            if i not in (0, 7) else (48 if i == 7 else 0)
-            for i, (r, g, b) in enumerate(MOY64_RGB)
-        ],
-    }
-    for src, dst in [(1, 1), (61, 1), (51, 1), (13, 1), (17, 60), (37, 60), (9, 60), (15, 59), (18, 59), (10, 42), (12, 60), (42, 1), (21, 59), (27, 42)]:
-        sky_tod["night"][src] = dst
-    for src, dst in [(1, 42), (61, 42), (51, 12), (13, 12), (17, 12), (37, 21), (9, 21), (15, 27), (18, 48), (10, 7)]:
-        sky_tod["day"][src] = dst
+    # Four coarse hub Time-of-Day steps + per-depth-plane atmospheric muting (owner decisions 2026-12-03 & 2026-12-04):
+    # Pure MOY64 palette remaps/ramps across focus (full sat), mid (moderate step down), and far (most muted, lighter/cooler).
+    plane_tod_ramps, sky_tod, sea_tod, ray_tod = build_depth_tod_palettes()
+    tod_ramps = plane_tod_ramps["focus"]
 
     tints = {
         "cyan": build_tint_lut((41, 210, 255), 0.50),
@@ -3442,9 +3973,13 @@ def main(argv: Sequence[str] | None = None) -> None:
             "zipRoute": ZIP_ROUTE,
             "zipSmoke": ZIP_SMOKE_PUFFS,
         },
+        "shots": extra_shots_meta,
         "moy64": MOY64_RGB,
         "todRamps": tod_ramps,
+        "planeRamps": plane_tod_ramps,
         "skyTod": sky_tod,
+        "seaTod": sea_tod,
+        "rayTod": ray_tod,
         "tints": tints,
         "moysJump": moys_data,
         "pngs": {p.name: encode_png_b64(p) for p in png_files},
@@ -3473,15 +4008,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     # Desk screenshot: tiny 8x8 Zip sprinting across the Brick Valley bridge with sneaker smoke tracing Maze Meadow -> Brick Valley -> Bridge!
     render_scene_screenshot(
         layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
-        tod_ramps, sky_tod, tints, 340, 200, 22, 20, 3, HERE / "screenshot_desk.png",
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, 340, 200, 22, 20, 3, HERE / "screenshot_desk.png",
         tod="morning", t=0.0, zip_u=0.665,
     )
     # T-Deck screenshot: full-size Zip braking-skidding onto the grassy terrace right beside Moy after emerging from behind Castle Hill!
     render_scene_screenshot(
         layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
-        tod_ramps, sky_tod, tints, 320, 240, 32, 0, 1, HERE / "screenshot_tdeck.png",
+        plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, 320, 240, 32, 0, 1, HERE / "screenshot_tdeck.png",
         tod="morning", t=0.0, zip_u=0.98,
     )
+    shots_builder.render_extra_shot_screenshots(bundle_js, HERE)
     print(f"Generated {len(png_files)} indexed MOY64 PNGs, screenshots, and shotA_standalone.html")
     if args.contact_sheet is not None:
         render_zip_route_contact_sheet(zip_sheet, bundle_js, args.contact_sheet)
@@ -3489,6 +4025,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         render_cloth_sheet(
             moy_sheet, tod_ramps, HERE / "screenshot_desk.png", HERE / "screenshot_tdeck.png", args.cloth_sheet
         )
+    if args.mute_sheet is not None:
+        render_mute_sheet(
+            layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6, game_lvl2,
+            plane_tod_ramps, sky_tod, sea_tod, ray_tod, tints, bundle_js, args.mute_sheet,
+        )
+    if args.shots_sheet is not None:
+        shots_builder.render_coldopen_contact_sheet(bundle_js, args.shots_sheet)
+    if args.grade_sheet is not None:
+        render_grade_target_sheet(bundle_js, args.grade_sheet)
 
 
 if __name__ == "__main__":

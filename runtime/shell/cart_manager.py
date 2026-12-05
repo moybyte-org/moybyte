@@ -330,22 +330,17 @@ class CartManager:
     # Each action is one storage session for its write and one for the
     # rescan of the folder it wrote; the card is free between them.
 
-    def new(self):
-        """Create a fresh GAME cart from the store's NEW_TEMPLATE, adopt the new
-        roster and return the created cart -- None on a read-only store (a device
-        without SD writes) or a failed write, so the caller can stay put rather
-        than crash.
-
-        ONE body, where there were two: `new_cart` and the first half of
-        `new_cart_and_edit` were the same six lines written twice, differing only
-        in which element of the (create, scan) tuple they kept. `new_cart` had no
-        callers left anywhere in the tree."""
+    def new(self, junior=False):
+        """Create a fresh GAME cart -- Editor Junior's empty one (`junior`),
+        else the store's NEW_TEMPLATE -- adopt the new roster and return the
+        created cart: None on a read-only store (a device without SD writes)
+        or a failed write, so the caller can stay put rather than crash."""
         if not self.store.writable():
             return None
         ws = self.ws
         try:
             new = self.store.call(
-                lambda: moy_catalogue.new(ws.carts_root, ns=self._ns()))
+                lambda: moy_catalogue.new(ws.carts_root, ns=self._ns(), junior=junior))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte new cart failed:", exc)
             self._say_if_full(exc, "CAN'T MAKE")
@@ -358,25 +353,31 @@ class CartManager:
     def dup(self, sel):
         """COPY on the home's Make tab: duplicate the cart `sel` as the kid's
         own, made here unless `sel` is still to be asked about (a copy of a
-        cart that arrived as files is asked on its first run, as it is)."""
+        cart that arrived as files is asked on its first run, as it is).
+        The copy as the shelf holds it, or None where none was made."""
         ws = self.ws
         if sel is not None and not sel.get("path"):
             sel = None                     # the "+ New" card is not a cart
         if not self.store.writable() or sel is None:
-            return
+            return None
         try:
             made = self.store.call(lambda: moy_catalogue.duplicate(
                 sel["h"], ws.carts_root, ns=self._ns()))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte duplicate failed:", exc)
             self._say_if_full(exc, "CAN'T COPY")
-            return
-        if made:
-            perms = _perms()
-            consent = getattr(ws, "consent", None)
-            if consent is None or not perms.asks_first(sel, consent.get(perms.app_id(sel))):
-                perms.made_here(ws, made)
-            self.rescan([made["path"]])
+            return None
+        if not made:
+            return None
+        perms = _perms()
+        consent = getattr(ws, "consent", None)
+        if consent is None or not perms.asks_first(sel, consent.get(perms.app_id(sel))):
+            perms.made_here(ws, made)
+        self.rescan([made["path"]])
+        for cart in self.all:
+            if cart.get("path") == made["path"]:
+                return cart
+        return None
 
     def _ns(self):
         """The author a made cart's id takes (#162): the Settings field, else

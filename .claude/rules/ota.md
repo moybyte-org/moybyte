@@ -26,7 +26,10 @@ paths:
     slot and the store (owner, 2026-11-17: no OTA): its updater's
     `available()` is False, a new image goes on by cable (the cable flash, or
     the website's update download, which keeps its carts), and the board
-    installs the browser console add-on that fits it. The slot sizes differ per board and are NOT
+    installs the browser console add-on that fits it. Its manifest and app
+    image are published all the same, and the board answers an offer with
+    the cable notice below, whose address is the install page with this
+    board's image picked (`update_ui.install_page`). The slot sizes differ per board and are NOT
     repeated here: each board's partition CSV is the only thing that decides
     whether an image fits, and the build prints the headroom against it (#168).
     **The Zero's is the one authored under a real constraint** — 8MB of flash,
@@ -41,6 +44,23 @@ paths:
     recovery floor's `update` word drives it with no VM (`update` checks,
     `update install` installs and restarts) over the network the WiFi driver
     keeps in NVS from its last address.
+  - **An image OTA cannot carry is a CABLE INSTALL, said, never attempted**
+    (owner, 2026-12-04, #86 step 6). An OTA writes an app slot and nothing
+    else, so a changed partition table (a slot resized, the store moved) or
+    a board with no slot has no migration: the board is reflashed by cable.
+    The build stamps the table it built into `ota_build.json` (`layout`,
+    `tools/ota_layout.py`), the publisher and the LAN mirror carry it into
+    the manifest, unsigned (it can only refuse), and the kernel's check
+    compares it with the table the board runs (`moy_ota_needs`): another
+    table is `MOY_OTA_FRESH` (a cable install, the store starts fresh), no
+    slot `MOY_OTA_CABLE` (a cable install that keeps the store). A manifest
+    without the field, or a board that cannot read its table, compares
+    nothing. The offer is then a notice, never a download: the update screen's
+    `cable` phase on a console and, through the `/update` document's
+    `cable`, on a Zero's page, naming the installer (`update_ui.install_address`,
+    and in a browser a link to the install page with the board's image
+    picked, `update_ui.install_page`); the floor's `update` word prints the
+    same address and installs nothing.
   - **The OTA payload is the APP-PARTITION image, never the merged one.**
     `…_app.bin` is the payload; `…​.bin` is bootloader+table+app for a cable flash.
     The merged one is refused at close: it does not verify as an app image.

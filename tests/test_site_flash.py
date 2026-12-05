@@ -462,6 +462,51 @@ def test_the_heros_play_mark_styles_leave_the_flash_button_alone():
     assert not bare, bare
 
 
+@pytest.mark.skipif(not os.environ.get("MOYBYTE_WEB_E2E"),
+                    reason="MOYBYTE_WEB_E2E not set (spawns headless Chrome)")
+def test_an_address_naming_a_board_and_a_build_picks_them(site):
+    """A board with one app slot sends its owner here from its update
+    screen (runtime/system/update_ui.py's install_page): the page opens on
+    that board's card with that build's kind and channel picked, its lines
+    and its download shown."""
+    import functools
+    import http.server
+    import threading
+    from playwright.sync_api import sync_playwright
+    out, _ = site
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=out)
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/" % httpd.server_address[1]
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chrome", headless=True)
+            page = browser.new_page()
+            page.goto(base + "?board=c3_zero&build=stable_update#flash")
+            page.wait_for_function("document.querySelector('.board[data-board=c3_zero] "
+                                   ".kinds input:checked')")
+            got = page.evaluate("""() => {
+              const card = document.querySelector('.board[data-board=c3_zero]');
+              const picked = (sel) => (card.querySelector(sel + ' input:checked') || {}).value;
+              const shown = [...card.querySelectorAll('.btn.dl[data-kind]')]
+                .filter((e) => getComputedStyle(e).display !== 'none')
+                .map((e) => e.dataset.kind + '/' + e.dataset.chan);
+              return {device: document.getElementById('device').value, hidden: card.hidden,
+                      kind: picked('.kinds'), chan: picked('.chan'),
+                      others: [...document.querySelectorAll('.boards .board')]
+                        .filter((c) => !c.hidden).length, shown: shown};
+            }""")
+            page.goto(base + "?board=nope&build=x#flash")
+            none = page.evaluate("document.getElementById('device').value")
+            browser.close()
+    finally:
+        httpd.shutdown()
+    assert got["device"] == "c3_zero" and not got["hidden"] and got["others"] == 1, got
+    assert got["kind"] == "update" and got["chan"] in ("stable", None), got
+    assert set(got["shown"]) == {"update/stable"}, got
+    assert none == "", none
+
+
 def test_the_first_choice_is_update_or_fresh_install(site):
     """Every card asks first whether to update or to start fresh, as two
     radio cards with neither picked (a page cannot tell what a board runs

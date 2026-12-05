@@ -19,7 +19,19 @@
 // control, LEDs and outputs are not read. A keyboard array holding
 // ErrorRollOver (usage 1) decodes as no key report, so the keys held stay.
 //
-// GAMEPADS are not read yet (#10's gamepad row).
+// A PAD: inside a generic desktop application collection of a Joystick (4),
+// a Gamepad (5) or a Multi-axis Controller (8) the same pages read as a pad's
+//   button page (9)    buttons 1..32 (bit i: button i+1), whatever order
+//                      or gaps the map gives them
+//   generic desktop    the absolute X, Y, Z and Rz axes (the sticks), each
+//                      scaled to -127..127 over its logical range, and the
+//                      Hat Switch (0x39): eight directions, or four
+//   consumer page (C)  AC Back (0x224) as button 11, where a pad that puts
+//                      its View/Back key there (the Luna, early Xbox
+//                      firmware) keeps the button the Android order gives it
+// and nothing else of the collection: a pad's triggers, motion sensors and
+// vendor fields are not read. Which button is which is the pad's maker's
+// (moy_hid.h's THE PAD).
 
 #ifndef MOY_HIDREP_H
 #define MOY_HIDREP_H
@@ -41,6 +53,9 @@ enum {
     MOY_HIDREP_PAN,
     MOY_HIDREP_CONSUMER,            // consumer usages, an array
     MOY_HIDREP_CONSUMER_BIT,        // one consumer usage, a variable bit
+    MOY_HIDREP_PAD_BUTTONS,         // a pad's variable bits on the button page
+    MOY_HIDREP_PAD_AXIS,            // a pad's absolute X, Y, Z or Rz (`usage`)
+    MOY_HIDREP_PAD_HAT,             // a pad's hat switch
 };
 
 // What a map's reports carry, and what one decoded report held.
@@ -48,7 +63,10 @@ enum {
     MOY_HIDREP_HAS_KEYS = 1,
     MOY_HIDREP_HAS_MOUSE = 2,
     MOY_HIDREP_HAS_CONSUMER = 4,
+    MOY_HIDREP_HAS_PAD = 8,
 };
+
+#define MOY_HIDREP_HAT_NONE 8       // the hat centred, or a pad with none
 
 typedef struct {
     uint8_t id;                     // the report ID (0: the map has none)
@@ -76,6 +94,9 @@ typedef struct {
     int16_t dx, dy;                 // motion, right and down
     int16_t wheel, pan;             // notches: away from the user, right
     uint16_t usage;                 // the consumer usage held, 0 none
+    uint32_t pad;                   // a pad's buttons: bit i, button i+1
+    int8_t axis[4];                 // X, Y, Z, Rz: -127 left/up .. 127, 0 centred
+    uint8_t hat;                    // 0 up, clockwise to 7 up-left; HAT_NONE
 } moy_hidrep_in_t;
 
 // A report descriptor -> its map: the fields' count, or -1 for a malformed

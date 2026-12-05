@@ -103,6 +103,8 @@ F_PAGES_SHIFT = 8
 F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across it
 OWE = 1 << 16
 A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_SHIFT_ENTER, A_ARROWS_V, A_ARROWS_H, A_APP_BACK = 1, 2, 4, 16, 64, 128, 256
+A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X
+PAD_X, PAD_Y = 1, 2                    # uit_role_keys' pad bits
 INPUTS = ("keys", "tdeck", "pad", "touch")
 # the size classes a handler and a derive read (`uitree._ref`'s @desk...), by their bits: 4 the
 # desk, 2 wide (as C's: the content 4:3 or wider), 1 touch
@@ -392,7 +394,8 @@ class CEngine(Engine):
                 A_ROLE_BACK if "role:back" in a.keys else 0) | (A_SHIFT_ENTER if S.SHIFT_ENTER in a.keys else 0) | (
                 A_ARROWS_V if {"role:up", "role:down"} & set(a.keys) else 0) | (
                 A_ARROWS_H if {"role:left", "role:right"} & set(a.keys) else 0) | (
-                A_APP_BACK if self.decl.app is not None and self.decl.app.back == a.name else 0)
+                A_APP_BACK if self.decl.app is not None and self.decl.app.back == a.name else 0) | (
+                A_ROLE_MORE if "role:more" in a.keys else 0) | (A_ROLE_MENU if "role:menu" in a.keys else 0)
             off = {"hide": 1, "grey": 2}.get(getattr(a, "off", None), 0)
             self._aidx[a.name] = self._ck(x.action(
                 a.name, a.label or "", a.hint if isinstance(a.hint, str) else "", a.when_src, off, flags,
@@ -1340,6 +1343,11 @@ class CEngine(Engine):
         if self._shut:
             self._resume()
         self._bind()
+        pad = (PAD_X if i.pressed("x") else 0) | (PAD_Y if i.pressed("y") else 0)
+        if pad and self._x.role_keys(pad, 0):
+            self._drain()           # the role's action, queued ahead of a canvas's keys
+            self._damage.all()
+            return True
         if self._canvas_keys and _stirs(i) and self._canvas_took(i):
             return True
         ch = getattr(i, "typed", 0)

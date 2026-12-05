@@ -96,6 +96,7 @@ class AppHost:
         self.over = False               # a mouse rests or moves over the page since the frame begun last
         self._gx = self._gy = -1        # ...and where the console's pointer was then
         self.mid = False                # the middle button is held
+        self.finger = False             # a finger's rows on its pages, the board's tap floor or not
         self.jump_ev = 0                # the key event `keys` saw last (`_jump_key`)
         # What the frames before left of the page in their buffers, the
         # plan and the lag are the context's (moy_ui_api_host_begin); its
@@ -213,6 +214,11 @@ class AppHost:
         self.inp[3] = int(y)
         if not down:
             self.hold = False
+            if TAKEN[0]:                # two fingers took the press: no tap
+                _C.api_press_end(self.ctx)
+                if self.tap == 1:
+                    self.tap = 0        # (one no pass took yet is no press at all)
+                    return True
             if self.tap != 1:
                 self.tap = 2            # (a press no frame took yet: it, then the release)
         return True
@@ -405,7 +411,7 @@ class AppHost:
         hp[_HP_TAP] = tap
         flags = ((_DESK if desk else 0) | (_PANEL if window == "panel" else _WINDOW if window else 0)
                  | (_ELSEWHERE if away else 0) | (_KEY_EDGE if edge else 0)
-                 | (_TAP if _TAP_FLOOR[0] else 0))
+                 | (_TAP if _TAP_FLOOR[0] or self.finger else 0))
         self._t3 = u[3] = flags & (_DESK | _WINDOW | _PANEL)
         if self.app is not None:
             flags |= (_app_row(self.app) + 1) << _APP_SHIFT
@@ -1068,7 +1074,7 @@ from ui_draw import (
     UI_IN_LEN, UI_TARGET, _AGAIN, _APP_SHIFT, _CHANGE, _DESK, _EDGE, _ELSEWHERE,
     _HOST_BUTTONS, _IN_KEYREP, _IN_REP, _KEYS_HOST, _KEY_EDGE, _KEY_END, _KEY_PGUP, _MOVING, _ON_BAR,
     _PAINT, _PANEL, _PB_MIDDLE, _PF, _PF_WIN, _P_MIDDLE, _ROWS, _SHIFT, _TAP, _TAP_FLOOR,
-    _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER,
+    _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER, TAKEN,
     _app_row, _drew_last, _fs, _look, _rep_dirs, paste_text, rows_drawn, ui_context,
     window_frame, within)
 from ui_scroll import PaintRing

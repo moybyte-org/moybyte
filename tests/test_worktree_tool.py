@@ -316,3 +316,21 @@ def test_the_tools_read_dev_through_furthest(script):
         src = f.read()
     assert "worktree.py\" furthest" in src or "worktree.py furthest" in src
     assert "origin/dev" not in src and "origin dev" not in src
+
+
+def test_rm_counts_a_landing_on_a_remote_dev_the_local_one_diverged_from(
+        repo, tmp_path, capsys):
+    """The main checkout's dev holds a commit the remotes have only as a
+    cherry-pick, so it diverged from theirs: a tree landed on the remotes'
+    dev is still landed."""
+    for name in ("origin", "gitlab"):
+        remote = tmp_path / (name + ".git")
+        git(repo, "clone", "-q", "--bare", str(repo), str(remote))
+        git(repo, "remote", "add", name, str(remote))
+    new(repo)
+    commit(wt_path(repo), "new.txt", "work\n", "work")
+    git(wt_path(repo), "push", "-q", "gitlab", "HEAD:dev")
+    git(wt_path(repo), "push", "-q", "origin", "HEAD:dev")
+    commit(repo, "local.txt", "x\n", "kept on the local dev only")
+    assert rm(repo) == 0
+    assert "freed" in capsys.readouterr().out

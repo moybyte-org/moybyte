@@ -25,7 +25,7 @@ local reading = I.reading
 local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 local EV_ACTION, EV_WRITE, EV_CELL = 1, 2, 3
 local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
-local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK = 1, 2, 4
+local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 local E_CHECK = -6
 local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, toggle = 7, rows = 8, dialog = 9,
                 seg = 10, slider = 11, field = 12, empty = 13, progress = 14, text_view = 15, scroll = 16, menu = 17,
@@ -49,7 +49,6 @@ local PUSHED = {}               -- each state's write count (a derive's value) a
 local LOWERED = nil             -- the page whose tree the store holds
 local KEYS = {}                 -- the keys of the lowered page's nodes: a row's node its model's name, a
                                 -- field "field", any other true
-local ROW_ACT = {}              -- a row's node's key -> the action it fires
 local DRAWS = {}                -- a canvas's node -> its draw
 local CANVAS_KEYS = {}          -- a canvas's key -> { its keys=, the model of the list it stands in or nil, its handler label }
 local ROWS = false              -- the lowered page lists rows (whose keys are data)
@@ -135,6 +134,8 @@ local function declare()
     for _, k in ipairs(a.keys or {}) do
       if k == "role:confirm" then flags = flags | A_ROLE_CONFIRM
       elseif k == "role:back" then flags = flags | A_ROLE_BACK
+      elseif k == "role:more" then flags = flags | A_ROLE_MORE      -- the `m` key, a pad's Y (uit_role_keys)
+      elseif k == "role:menu" then flags = flags | A_ROLE_MENU      -- a pad's X
       elseif k:match("^%l$") then letters[#letters + 1] = k; LETTERS[#LETTERS + 1] = string.byte(k) end
     end
     local off = a.off == "hide" and 1 or a.off == "grey" and 2 or 0
@@ -336,7 +337,6 @@ local function lower_node(n, parent, path, model, modal)
   if not kind then fail("E00", n.at, "the C engine does not draw ui." .. n.kind .. " yet", nil, nil, FIX) end
   local key = c_key(n)
   KEYS[key] = model or n.kind == "field" and "field" or true
-  if model then ROW_ACT[key] = n.action or n.o.on end
   local me = check(X:node(kind, key, parent), "ui." .. n.kind .. " " .. q(key), n.at)
   local function prop(k, v)
     if v == nil then return end
@@ -428,7 +428,7 @@ local function anchors(n)
 end
 
 local function lower(p)
-  KEYS, ROW_ACT, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, {}, false, {}, {}, nil, {}, {}
+  KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, false, {}, {}, nil, {}, {}
   CANVAS_KEYS = {}
   X:build_begin(string.format("%d %s", #stack, p.def.name):sub(1, 31))
   lower_node(p.root, -1, p.def.name)
@@ -590,8 +590,6 @@ local function canvas_keys()
   return true
 end
 
-local ROLE_KEYS = { more = function() return btnp("y") or keyp(109) end }
-
 I.BACK.frame = function(p)
   made()
   if LOWERED ~= p then
@@ -619,26 +617,6 @@ I.BACK.frame = function(p)
   drain()
   R.focused = X:focused()
   I.SYS.focus = R.focused or ""
-  -- a role key: a row's action on the focused row that fires it, any other on the page; none
-  -- while a field's edit is open
-  local f = R.focused or ""
-  local typing = X:editing()
-  for role, pressed in pairs(ROLE_KEYS) do
-    local name = KEYMAP["role:" .. role]
-    if name and not took and not typing and pressed() then
-      local rk, nk = f:match("^(.*)/([^/]*)$")
-      local m = ACTIONS[name].takes == "row" and nk and ROW_ACT[nk] == name and V[KEYS[nk]]
-      if m then
-        for _, r in ipairs(m.rows) do
-          if tostring(r[m.key]) == rk then
-            fire(name, "key " .. role .. " on " .. q(f), frozen(r, "row " .. q(r[m.key]) .. " of " .. q(m.name), m.ty))
-          end
-        end
-      elseif ACTIONS[name].takes ~= "row" and X:can(AIDX[name], -1) then
-        fire(name, "key " .. role .. " on " .. q(p.def.name))
-      end
-    end
-  end
 end
 
 -- the store's tree as text (the dump's grammar, uitree.py's): the page the last frame drew

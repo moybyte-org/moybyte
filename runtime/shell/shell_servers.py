@@ -648,16 +648,17 @@ class InstallServer:
 
     def fit(self, g, runtime, pages, module_len, interp):
         """`(need, have)` for a cart of `runtime` declaring `pages` of memory
-        whose module is `module_len` bytes, by the engine's own sizing, or
-        None when the runtime cannot say."""
+        whose module is `module_len` bytes, by the engine's own sizing and
+        its own answer to what that load can count on, or None when the
+        runtime cannot say."""
         rt = self.__ws.runtimes.get(runtime)
         of = getattr(rt, "footprint_of", None)
-        mem = getattr(rt, "memory", None)
+        mem = getattr(rt, "memory_of", None)
         if of is None or mem is None or not pages:
             return None
         try:
             need = of(pages, module_len, interp)
-            return None if need is None else (need, mem())
+            return None if need is None else (need, mem(pages, module_len, interp))
         except Exception:  # noqa: BLE001 -- a report is advisory
             return None
 

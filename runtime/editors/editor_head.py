@@ -6,7 +6,8 @@ name and the tools do not fit, the status gives way, then the icon, then
 the words, the pane's icon naming it (`form`); the tools its
 content carries and the more menu of those that did not fit; the Game's
 auto-reload and Pause; the Code pane's file tabs, Find, Go to definition and its more
-menu; the Song pane's Tempo (slower, its rows a second, faster), its play and, where no
+menu; the Song pane's Tempo (slower, its rows a second, faster, each greyed where it changes
+nothing), its play (Pause while anything the editor plays sounds) and, where no
 Sounds list shows, the sounds' menu; and Grow.
 
 The page stands on the whole pane, the header its top row and the body's
@@ -27,7 +28,7 @@ s = ui.state(
     game=False, paused=False, playing=False, reloading=False,
     files=ui.model(key="k", k=""), file=ui.row_of("files"), finding=False,
     code_rows=ui.model(key="k", k="", icon="", label=""),
-    sound=False, clip=False, sounding=False, speed="", looping=False, sounds_menu=False, adds=False, recs=False,
+    sound=False, clip=False, sounding=False, speed="", slow=False, fast=False, looping=False, sounds_menu=False, adds=False, recs=False,
     pop=ui.enum("none", "more", "code", init="none"),
     cell=32, pad=2, lead=20, below=0, more_w=160, code_w=200,
 )
@@ -52,7 +53,7 @@ def sync(vals):
     if s.file != file:
         s.file = file
     s.finding = find
-    s.sound, s.sounding, s.speed, s.looping, s.sounds_menu, s.clip = sound
+    s.sound, s.sounding, s.speed, s.slow, s.fast, s.looping, s.sounds_menu, s.clip = sound
     s.adds, s.recs = new_sound
     s.cell, s.pad, s.lead, s.below, s.more_w, s.code_w, code_rows = measures
     s.code_rows = [dict(k=op, icon=ic, label=label) for ic, label, op in code_rows]
@@ -117,8 +118,8 @@ ui.action("code_row", "Use", _code_row, takes="row")
 ui.action("new_sound", "New sound", lambda: _act("new_sound"))
 ui.action("record", "Record a sound", lambda: _act("record"))
 ui.action("sounds", "Sounds", lambda: _act("sound", "menu"))
-ui.action("slower", "Slower tempo", lambda: _act("sound", "slower"))
-ui.action("faster", "Faster tempo", lambda: _act("sound", "faster"))
+ui.action("slower", "Slower tempo", lambda: _act("sound", "slower"), when="slow", off="grey")
+ui.action("faster", "Faster tempo", lambda: _act("sound", "faster"), when="fast", off="grey")
 ui.action("play", "{sounding?Pause:Play}", lambda: _act("sound", "play"))
 
 

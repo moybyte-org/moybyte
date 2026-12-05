@@ -17,10 +17,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "moy_app.h"
 #include "moy_evq.h"
 #include "moy_evq_codes.h"
 #include "moy_os.h"
+#if MOY_OS_APP
+#include "moy_app.h"
+#endif
 #include "moy_os_rows.h"
 #include "moy_proc.h"
 #include "moy_sh_prog.h"

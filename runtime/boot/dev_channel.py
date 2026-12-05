@@ -808,10 +808,19 @@ def _stage_report():
     return out
 
 
-def _remote_state(ws):
+def _remote_state(ws, keys=None):
     """One-line JSON snapshot for the `state` command -- the assertion source an
     on-glass harness reads instead of pixels. Every field best-effort: a broken
     subsystem reads as an error string, never a crash that kills the loop.
+
+    `keys` (`state cart,stack,...`): only those fields, and a part of the
+    snapshot none of them is in is not read at all -- a harness that polls
+    for a run to start or end asks for the few fields it waits on. The
+    whole snapshot is a line of kilobytes, and writing it out through a
+    board's console is most of a `state`'s round trip, where a `py` of a
+    small value is a fraction of it. The first part (screen, frames, cart, notice, error,
+    diag, the idle ladder, costs) is read for any request. An error key
+    (`*_err`) comes with the fields it stands for.
 
     ONE snapshot for every tier: the windowed fields (desk/order/focus/wins)
     appear when the WM has windows (`_wins`), the fullscreen back-stack when it
@@ -848,7 +857,12 @@ def _remote_state(ws):
         st["prune_fails"] = fails() if fails is not None else None
     except Exception as exc:  # noqa: BLE001
         st["ws_err"] = str(exc)
+    def want(*names):
+        return keys is None or any(n in keys for n in names)
+
     try:
+        if not want("stack", "desk", "order", "focus", "parked", "wins", "win_retained"):
+            raise _Skip
         wm = ws.wm
         if hasattr(wm, "stack"):
             # The process back-stack, which on the fullscreen tier IS the whole
@@ -876,18 +890,26 @@ def _remote_state(ws):
                 (k, getattr(wm.windows[k].buf, "RETAINED_FRAMES", None))
                 for k in st["order"]
                 if wm.windows.get(k) is not None and wm.windows[k].buf is not None)
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["wm_err"] = str(exc)
     try:
+        if not want("theme"):
+            raise _Skip
         # The theme in force and the store's theme packages as the loader
         # resolves them (`Appearance.package_rows`): what a theme carried
         # from another console is compared by.
         look = ws.look
         st["theme"] = {"name": look.theme_name, "variant": look.theme_variant,
                        "packages": look.package_rows()}
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["theme_err"] = str(exc)
     try:
+        if not want("settings"):
+            raise _Skip
         sl = ws.settings_layer
         f = sl._focused
         box = sl._host.box(f) if f else None
@@ -904,39 +926,59 @@ def _remote_state(ws):
         if win is not None and win.ctx is not None:
             lay = win.ctx.layout
             st["settings"]["content"] = [lay.cx, lay.cy, lay.cw, lay.ch]
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["settings_err"] = str(exc)
     try:
+        if not want("wifi", "wifi_held"):
+            raise _Skip
         st["wifi"] = list(ws.wifi.status()) if ws.wifi is not None else None
         st["wifi_held"] = sorted(ws.leases.holders())  # the radio lease's holders
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["wifi_err"] = str(exc)
     try:
+        if not want("crash", "dump"):
+            raise _Skip
         # The last crash the kernel recorded (native/moy_kernel): what was
         # OPEN in the strike ledger, why it stopped, where. None on a board
         # with no record and on every tier without the kernel. `dump`: the
         # size of the core dump the panic wrote to flash, or None.
         st["crash"] = last_crash()
         st["dump"] = core_dump()
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["crash_err"] = str(exc)
     try:
+        if not want("start"):
+            raise _Skip
         # How this VM started and what each part of it took, from the
         # kernel's stamps (docs/history/kernel_cartpath_2026-10.md section 5.5).
         # None on a tier without them.
         st["start"] = kernel_start()
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["start_err"] = str(exc)
     try:
+        if not want("link"):
+            raise _Skip
         # The #7 radio. A board with no link reports None -- never a zeroed
         # tuple, because a board that HAS one and is simply not paired must be
         # distinguishable from a board that can never pair. (The scale-fold
         # meter printed a frozen 0 for a month for exactly the other reason.)
         _lk = getattr(ws, "link", None)
         st["link"] = list(_lk.status()) if _lk is not None else None
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["link_err"] = str(exc)
     try:
+        if not want("pump", "fold", "ffold", "ppa"):
+            raise _Skip
         # The banded flush's meters, for the boards that have one (absent on the
         # P4, whose DSI panel scans and does not push). `pump` is the whole
         # moy_flush tuple:
@@ -967,9 +1009,13 @@ def _remote_state(ws):
         # loop, so it shows up here or nowhere.
         ov = getattr(comp, "overlap_stats", None)
         st["ppa"] = list(ov()) if ov is not None else None
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["pump_err"] = str(exc)
     try:
+        if not want("stages", "upcalls", "upcall_totals"):
+            raise _Skip
         # #210's per-stage deadline meters: {stage: {budget_us, last_us, max_us,
         # misses, n}} in the loop's invariant order. `state` is the route
         # because it is the one every board serves -- the Guition stages no
@@ -984,9 +1030,13 @@ def _remote_state(ws):
         ups = None if _loop is None else _loop.upcalls()
         st["upcalls"] = None if ups is None else list(ups[0])
         st["upcall_totals"] = None if ups is None else list(ups[1])
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["stages_err"] = str(exc)
     try:
+        if not want("appearance_cart", "app_claims"):
+            raise _Skip
         app = ws.registered_app("appearance")     # its claim, nothing built
         cart = None
         for c in ws.carts.all:
@@ -1006,9 +1056,13 @@ def _remote_state(ws):
         for _app in getattr(ws, "app_layers", ()):
             claims[_app.id] = sum(1 for c in ws.carts.all if _app.is_app(c))
         st["app_claims"] = claims
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["app_err"] = str(exc)
     try:
+        if not want("tick", "uncap", "run", "play"):
+            raise _Skip
         # The tick model (#217): [rate, divisor, misses, steady] while a game
         # is paced, else None -- the on-glass suites read "did the cart hold
         # its tick" from here rather than from pixels.
@@ -1047,9 +1101,13 @@ def _remote_state(ws):
                        # runtime opened, after the Player's open, after the
                        # last frame (None off a board)
                        "stack": [pl.stack_pre, info[8], info[9]]})
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["tick_err"] = str(exc)
     try:
+        if not want("sram"):
+            raise _Skip
         # #211: the internal-SRAM headroom the cart run actually had --
         # {sram_free_min, psram_fallback, floor} -- live while a Lua cart is
         # open, the ended run's at the launcher. None (never zeros) for a Python
@@ -1057,9 +1115,17 @@ def _remote_state(ws):
         # tips into the ~2x-slower PSRAM regime has to be distinguishable from
         # the board that cannot tip at all.
         st["sram"] = ws.run.player.sram_report()
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["sram_err"] = str(exc)
+    if keys is not None:
+        st = dict((k, v) for k, v in st.items() if k in keys or k.endswith("_err"))
     return st
+
+
+class _Skip(Exception):
+    """A part of `_remote_state` no asked key is in."""
 
 
 
@@ -1132,7 +1198,8 @@ class DevChannel:
     `tools/p4_autotest.py`'s approach -- drive the console over serial, assert
     against `state` -- points at this directly.
 
-      state           one-line JSON snapshot (_remote_state above)
+      state [k,k,...] one-line JSON snapshot (_remote_state above), or only
+                      the fields named
       tap <x> <y>     a synthetic tap at canvas coords
       tap <name>      tap a named bar button (any ws.layout.<name>_btn rect)
       run [name]      select the first cart whose title matches, and run it
@@ -1970,7 +2037,8 @@ class DevChannel:
             return
         if cmd == "state":
             import json
-            print("STATE %s" % json.dumps(_remote_state(ws)))
+            keys = parts[1].split(",") if len(parts) > 1 else None
+            print("STATE %s" % json.dumps(_remote_state(ws, keys)))
             return
         if cmd == "run":
             # The lookup is ws.home.launch_named -- the SAME body the browser's PLAY

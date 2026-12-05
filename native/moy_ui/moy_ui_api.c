@@ -1262,7 +1262,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->tp.open = 0;
     c->tp.keep = 0;
     c->scope = 0;
-    c->y = 0;
+    c->y = c->grp_end = 0;
     c->scroll = 0;
     c->has_at = 0;
     c->page_keep = -1;
@@ -1388,6 +1388,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int over_last = c->fl.dirty;
     int moved = 0;
     int dt = in[MOY_UI_IN_DT];
+    c->clock += dt > 0 ? dt : 0;
     // the dialog the last frame drew, for this frame's plan, and the frames
     // it has stood as it is
     int dw = c->dlg.id != 0 && c->dlg.held && !c->fl.top && !c->fl.mute;
@@ -1538,6 +1539,19 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     if (field && c->typed) {
         c->typed_box = f->b;        // its row joins a shift frame's floor
     }
+    // the secret field's character the on-screen keyboard typed: plain until
+    // its clock runs out; the next key typed takes the keyboard's mark
+    c->peek_ms = (uint16_t)(dt > 0 && dt < c->peek_ms ? c->peek_ms - dt : 0);
+    int glass = key != 0 && key == c->glass_key;
+    if (key != 0) {
+        c->glass_key = 0;
+    }
+    if (field && glass && c->typed >= 32 && c->typed < 127 && f->id == c->secret && !c->show_secret
+        && dt > 0) {
+        c->peek = f->id;
+        c->peek_at = MOY_UI_PEEK_NONE;
+        c->peek_ms = MOY_UI_PEEK_MS;
+    }
     int carry_x = c->carry_x, carry_y = c->carry_y;
     c->carry_x = c->carry_y = 0;
     if (c->walk && !ends && !c->page_y && !in[MOY_UI_IN_BTNP]) {
@@ -1595,13 +1609,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             ek->edit = 1;
             settled = 0;
         } else if (field && dir && !tab && fk != NULL) {
-            // in an edit the directions move its caret
+            // in an edit the directions move its caret, with Shift its selection's end
             int cx = fk->cx + sx, cy = fk->cy + sy;
             fk->cx = (int8_t)(cx < -127 ? -127 : cx > 127 ? 127 : cx);
             fk->cy = (int8_t)(cy < -127 ? -127 : cy > 127 ? 127 : cy);
+            fk->ext = (uint8_t)((in[MOY_UI_IN_MODS] & MOY_UI_MOD_SHIFT) != 0);
             settled = 0;
         } else if (field && ends && fk != NULL) {
             fk->cx = (int8_t)(ends * 127);  // Home and End: the caret to the text's ends
+            fk->ext = (uint8_t)((in[MOY_UI_IN_MODS] & MOY_UI_MOD_SHIFT) != 0);
             settled = 0;
         } else if ((ends || pg) && (f->flags & STOP_KEEP_UD)) {
             // Home and End: a list's or a table's first and last row, a text
@@ -1848,6 +1864,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 }
                 c->tap_x = (int16_t)x;
                 c->tap_y = (int16_t)y;
+                int tol = MOY_UI_DOUBLE_SLOP * c->fs;
+                int run = c->tap_id == c->press && c->clock - c->tap_ms <= MOY_UI_DOUBLE_MS
+                          && x - c->tap_lx <= tol && c->tap_lx - x <= tol
+                          && y - c->tap_ly <= tol && c->tap_ly - y <= tol;
+                c->taps = (uint8_t)(run && c->taps < 255 ? c->taps + 1 : 1);
+                c->tap_id = c->press;
+                c->tap_ms = c->clock;
+                c->tap_lx = (int16_t)x;
+                c->tap_ly = (int16_t)y;
             }
         }
         c->gesture = 0;
@@ -2684,6 +2709,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     // a desk's card keeps its ring's foot below its last row
     c->y = (int16_t)(c->y + (mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_GAP) + c->grp_card) * c->fs);
     c->grp_card = 0;
+    c->grp_end = c->y;
 }
 
 // Whether a dialog's or a popover's body (or a dialog's buttons) is being
@@ -3328,7 +3354,7 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
     c->page_new = (uint8_t)(mua_keep_of(c, id) == NULL);
     moy_ui_keep_t *k = mua_keep(c, id, MOY_UI_KEEP_PAGE);
     c->page = ct;
-    c->y = 0;
+    c->y = c->grp_end = 0;
     c->scroll = 0;
     c->page_keep = -1;
     c->snap.on = c->snap.out = c->snap.rows = c->snap.more = 0;
@@ -4031,9 +4057,11 @@ void moy_ui_api_group_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     c->grp_open = 1;
     c->ring.due = 0;
     c->grp_n = 0;
-    // on the desk a card is a ring round its rows: its top's room above them
+    // a card under the page's rows keeps the group gap above it, as it keeps it
+    // below; on the desk a card is a ring round its rows: its top's room above them
+    int above = c->y != c->grp_end ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_GAP) : 0;
     c->grp_card = (uint8_t)(c->cls != 0);
-    c->y = (int16_t)(c->y + c->grp_card * c->fs);
+    c->y = (int16_t)(c->y + (above + c->grp_card) * c->fs);
     c->grp_top = c->y;
 }
 
@@ -4060,6 +4088,22 @@ int moy_ui_api_group_row(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
         mua_clip_out(&k);
     }
     return 1;
+}
+
+void moy_ui_api_gap(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
+    if (c->has_at) {
+        return;
+    }
+    if (c->grp_open && c->grp_n) {
+        moy_ui_box_t b = stack_row(c);
+        b.h = (int16_t)h;
+        clip_t k;
+        EACH_ROW(c, k, s, b, 1, c->page) {
+            moy_ui_group_band(s, mua_card_of(c), b, 1, c->fs, mua_card_flags(c));
+            mua_clip_out(&k);
+        }
+    }
+    moy_ui_api_space(c, h - stack_gap(c));
 }
 
 void moy_ui_api_group(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t caption,
@@ -5350,6 +5394,10 @@ int moy_ui_api_typed(const moy_ui_ctx_t *c, int32_t out[2]) {
 
 void moy_ui_api_reveal(moy_ui_ctx_t *c, int on) {
     c->show_secret = on ? 1 : 0;
+}
+
+void moy_ui_api_glass_key(moy_ui_ctx_t *c, int key) {
+    c->glass_key = key;
 }
 
 void moy_ui_api_show_focus(moy_ui_ctx_t *c) {

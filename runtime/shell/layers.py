@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   Layer            the protocol a surface answers: draw, keys, pointer, its menu, back
+#   Layer.context    a right click or a long press: the menu of what is under it
+#   AppLayer         a registered app's surface
+#   _PlayerLayer     the running cart, a game or an app's pages
+#   _MapLayer        the Editor's Map tab
+#   _SceneLayer      the Editor's Scene tab
+#   _SysMenuLayer    the one modal panel a bar widget or a context menu opens
 """The console's Layer protocol + the self-contained surface adapters, extracted
 from Workstation (runtime/shell/console.py) -- docs/history/shell_layers_refactor_v1.md.
 
@@ -522,6 +530,12 @@ class _SceneLayer(Layer):
             return True         # the Editor's lent zone (Stage 4) claimed the tap
         ws.scene_ui.handle_pointer(px, py, click)
         return True
+
+    def context(self, x, y):
+        """A secondary press: the world's under it (a long press or a right
+        click takes the actor's sprite as the stamp,
+        `SceneEditorUI.view_menu`), else the page's stop (`Layer.context`)."""
+        return self.ws.scene_ui.context(x, y) or Layer.context(self, x, y)
 
 
 class _MusicLayer(Layer):
