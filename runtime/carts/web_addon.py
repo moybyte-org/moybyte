@@ -962,7 +962,7 @@ class OfficialCarts:
                 return False
             return getattr(self, "_" + self._phase)(budget_ms)
         except MemoryError as exc:
-            _ci._log("official: %s in %s" % (exc, self._phase))
+            _ci._log("official: %s in %s: %s" % (exc, self._phase, _ci.where(exc)))
             return self._end(_ci.NO_MEMORY)
         except Exception as exc:  # noqa: BLE001 -- a request never takes the host down
             _ci._log("official: %s in %s" % (getattr(exc, "detail", None) or repr(exc),

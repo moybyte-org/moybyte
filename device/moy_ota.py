@@ -200,7 +200,6 @@ IMAGE_MAGIC = 0xE9               # an ESP32 app image's first byte
 # fresh (owner, 2026-12-04). moy_ota.h's MOY_OTA_CABLE and MOY_OTA_FRESH.
 CABLE_KEEP = "keep"
 CABLE_FRESH = "fresh"
-_CABLE = {2: CABLE_KEEP, 3: CABLE_FRESH}
 SINK_SLOT = 1
 SINK_C6 = 2
 _VERIFIED = 2
@@ -569,11 +568,12 @@ class OtaUpdater(SlotHealth):
             _log("no manifest published on this channel for", BOARD)
             self.absent = True
             return None
-        if rc != 0 and rc not in _CABLE:
+        cable = CABLE_KEEP if rc == 2 else CABLE_FRESH if rc == 3 else None
+        if rc != 0 and cable is None:
             self.error = text or "no manifest"
             _log("manifest refused:", self.error)
             return None
-        self.cable = _CABLE.get(rc)
+        self.cable = cable
         import json
 
         try:
