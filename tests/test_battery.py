@@ -59,22 +59,23 @@ def test_the_console_answers_the_gauge_or_none(tmp_path):
     assert ws.battery_level() == 100
 
 
-def test_at_the_chargers_hold_the_board_is_on_usb_and_reads_no_level():
+def test_at_the_chargers_hold_the_gauge_answers_nothing():
     """The Waveshare P4's BAT node behind 200k/100k: at the ETA6098's 4.2 V
-    hold a USB-C feeds the board, with a cell or without one, so no level
-    reads and the charger is charging; a cell alone reads below it."""
+    hold a USB-C feeds the board, a full cell or none (owner, 2026-12-05:
+    the sockets are mostly empty), so neither a level nor charging reads; a
+    cell alone reads below it."""
     adc = _Adc(1_401_000)                                  # 4.203 V at BAT
     gauge = battery.Battery(20, 3, hold_mv=4150, adc=adc)
-    assert gauge.level() is None and gauge.charging() is True
+    assert gauge.level() is None and gauge.charging() is None
     adc.uv = 1_266_667                                     # 3.8 V: a cell alone
     gauge._at = None
     assert gauge.level() == 55 and gauge.charging() is False
     assert battery.Battery(4, 2, adc=_Adc(2_100_000)).charging() is None
 
 
-def test_the_console_reads_the_hold_as_charging_with_no_level(tmp_path):
+def test_the_console_reads_the_hold_as_no_battery(tmp_path):
     ws = build_ws(tmp_path)
     ws.battery = battery.Battery(20, 3, hold_mv=4150, adc=_Adc(1_401_000))
-    assert ws.battery_level() is None and ws.battery_charging() is True
+    assert ws.battery_level() is None and not ws.battery_charging()
     ws.battery = battery.Battery(4, 2, adc=_Adc(1_900_000))
     assert ws.battery_level() == 55 and ws.battery_charging() is None

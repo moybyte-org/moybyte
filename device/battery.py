@@ -14,9 +14,11 @@ T-Deck has no charge-status line to tell the two apart.
 `hold_mv` is a charger's hold where the board's node reads it: at or above it
 the charger holds the node (the Waveshare's ETA6098 at its 4.2 V end of
 charge), so the board is on USB and no cell's level reads there, with a cell
-or without one. The gauge then answers level None and `charging()` True; a
-cell alone, under the board's load, reads below it. A gauge without one
-answers `charging()` None. A read allocates nothing (tests/test_frame_alloc.py):
+or without one. The node cannot tell a full cell on USB from no cell at all,
+and a board with a battery socket is mostly run with none fitted (owner,
+2026-12-05), so the gauge then answers nothing: level None and `charging()`
+None, and the bar draws no battery. A cell alone, under the board's load,
+reads below it, and its level shows. A read allocates nothing (tests/test_frame_alloc.py):
 the bar asks on every frame it paints.
 
 `PmicBattery(read)` is a power manager's own gauge (the CoreS3's AXP2101),
@@ -109,13 +111,13 @@ class Battery:
         return self._level
 
     def charging(self):
-        """True where the charger holds the node (the board on USB), False
-        where a cell alone reads, None where the gauge has no hold to
-        read."""
+        """False where a cell alone reads; None where the gauge has no hold
+        to read, or the charger holds the node (a full cell on USB and no
+        cell read the same)."""
         if self.hold_mv is None:
             return None
         self._read()
-        return self._held
+        return None if self._held else False
 
 
 class PmicBattery:
