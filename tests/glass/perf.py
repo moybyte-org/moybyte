@@ -11,17 +11,23 @@ collect, internal SRAM by part (the SRAM line) and one capped cart, Star
 Catcher, the roster's quietest within a run on every board.
 
 THE GATE. Each metric a check takes is set beside the median of the board's
-last runs under the protocol (`perf_pass.verdict`). One past its band is
-taken once more, in the same run, by the phase that took it; the check fails
-only when both readings are past it. The probe's desk readings are taken
+last runs under the protocol (`perf_pass.verdict`). One past its band, or
+LOST (it has a baseline and this run measured nothing: its value None, or
+its phase failed, as a window drag that drew no frame does), is taken once
+more, in the same run, by the phase that took it; the check fails only when
+both readings fail. The metrics a check failed on are the record's `worse`,
+which no later run's baseline takes: a regression keeps failing until it is
+fixed or accepted (tools/perf_accept.py). The probe's desk readings are taken
 again before its cart runs (`probe`'s `past`): a cart leaves its speaker up,
 whose internal SRAM a heap read after it counts. A board with fewer than
 perf_pass.WARM earlier runs warms: its numbers are recorded and gate nothing.
 
 THE RECORD. Where the pass names a file (MOYBYTE_PERF_OUT, with
 MOYBYTE_PERF_IMAGE the stamp of the image it flashed), the session's end
-writes the record there (conftest's pytest_sessionfinish), and the pass
-appends it to the board's history for tools/perf_ledger.py.
+writes the record there (conftest's pytest_sessionfinish). Only a pass run
+with `--record` (the landing pass) appends it to the board's history, which
+the gate and tools/perf_ledger.py read; any other pass gates against that
+history and prints its verdict, and adds nothing to it.
 """
 
 import contextlib
@@ -44,6 +50,7 @@ class Run:
         self.conditions = {}
         self.start = None
         self.drift = {}
+        self.worse = []           # the metrics a check failed on (the gate's)
 
 
 RUN = Run()
@@ -63,6 +70,7 @@ class Taken:
         self.st = st
         self.by = {}
         self.first = {}
+        self.failed = {}          # label -> fn of each phase that failed
 
     def phase(self, label, fn):
         before = dict(self.st.metrics)
@@ -70,6 +78,8 @@ class Taken:
         for k, v in self.st.metrics.items():
             if before.get(k) is not v:
                 self.by[k] = (label, fn)
+        if label in self.st.errors:
+            self.failed[label] = fn
 
     def again(self, name):
         label, fn = self.by[name]
@@ -126,13 +136,17 @@ def image():
     return {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
 
 
-def record(metrics=None):
-    """The suite's record as it stands (or of `metrics`)."""
-    return perf_pass.record(
+def record(metrics=None, errors=None):
+    """The suite's record as it stands (or of `metrics` and `errors`), its
+    `worse` the metrics a check failed on."""
+    rec = perf_pass.record(
         glass.BOARD, dict(RUN.metrics if metrics is None else metrics),
         image()["stamp"], image=image(), secs=time.monotonic() - RUN.t0,
         conditions=dict(RUN.conditions, phases=RUN.phases),
-        errors=RUN.errors, protocol=perf_pass.protocol(perf_pass.PASS))
+        errors=RUN.errors if errors is None else errors,
+        protocol=perf_pass.protocol(perf_pass.PASS))
+    rec["worse"] = sorted(set(RUN.worse))
+    return rec
 
 
 def past_band(metrics):
@@ -142,27 +156,45 @@ def past_band(metrics):
     accepts = perf_pass.history(glass.BOARD, accepts=True)
     rec = record(metrics)
     return [name for name in metrics
-            if perf_pass.verdict(records, rec, name, metrics[name], accepts)["flag"] == "WORSE"]
+            if perf_pass.verdict(records, rec, name, metrics[name], accepts)["flag"]
+            in perf_pass.FAILS]
 
 
 def gate(st, taken):
-    """`st`'s metrics into the run's record, each past its band taken once
-    more (one `probe` took again is set beside its first reading instead);
-    [(name, value, baseline, band %)] of those past it twice."""
+    """`st`'s metrics into the run's record, each past its band or LOST
+    taken once more (one `probe` took again is set beside its first reading
+    instead), and each phase that failed where it measured before run once
+    more; [(name, value, baseline, band %)] of those that failed twice,
+    which are the record's `worse` (a LOST one's value None)."""
+    fails = perf_pass.FAILS
     records = perf_pass.history(glass.BOARD)
     accepts = perf_pass.history(glass.BOARD, accepts=True)
     rec = record(st.metrics)
     worse = []
     for name in list(st.metrics):
         v = perf_pass.verdict(records, rec, name, st.metrics[name], accepts)
-        if v["flag"] == "WORSE" and name in taken.first:
+        if v["flag"] in fails and name in taken.first:
             v = perf_pass.verdict(records, rec, name, taken.first[name], accepts)
-        elif v["flag"] == "WORSE" and name in taken.by:
+        elif v["flag"] in fails and name in taken.by:
             m = taken.again(name)
             if m is not None:
                 v = perf_pass.verdict(records, rec, name, m, accepts)
-        if v["flag"] == "WORSE":
+        if v["flag"] in fails:
             worse.append((name, st.metrics[name]["value"], v["baseline"], v["band"]))
+    for label, fn in list(taken.failed.items()):
+        if label not in st.errors:
+            continue
+        gone = perf_pass.lost(records, record(st.metrics, st.errors), [label], accepts)
+        if not gone:
+            continue
+        with lock(label):
+            taken.phase(label, fn)
+        RUN.conditions.setdefault("taken_again", []).append(label)
+        for name in perf_pass.lost(records, record(st.metrics, st.errors), [label],
+                                   accepts):
+            worse.append((name, None, perf_pass.baseline(records, rec, name, accepts)[0],
+                          0.0))
+    RUN.worse.extend(n for n, _v, _b, _bd in worse)
     RUN.metrics.update(st.metrics)
     RUN.errors.update(st.errors)
     RUN.phases.update(st.phases)
@@ -172,8 +204,10 @@ def gate(st, taken):
 
 
 def worse_text(worse):
-    return "; ".join("%s %s against a baseline of %s (band %.0f%%)"
-                     % (n, v, b, bd) for n, v, b, bd in worse)
+    return "; ".join(("%s %s against a baseline of %s (band %.0f%%)" % (n, v, b, bd))
+                     if v is not None else
+                     ("%s measured nothing against a baseline of %s" % (n, b))
+                     for n, v, b, bd in worse)
 
 
 def took(name, value, unit, better, sram=False):
