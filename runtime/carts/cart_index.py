@@ -1542,7 +1542,6 @@ _SKIPPED = -2                 # a capture's length once its entry names another 
 # read (an index whose entries do not lead with it: web_pack.ENTRY_LEAD):
 # these members alone, to learn whether it was the one asked for.
 _NAMING = (b"folder", b"id")
-_LAYOUT = b" \t\r"            # the blanks a newline's indentation is made of
 # The members of an entry an install reads (check_cart, plan, Install, the
 # fit, API and licence checks, the cover): EntryRead captures no other, so
 # what an entry's parse costs is what its install needs, whatever its
@@ -1589,6 +1588,36 @@ def _member_str(b, n, key):
             last = None
         i += 1
     return None
+
+
+def _unlaid(b, start, end, blank, dst, at):
+    """`b[start:end]` less its layout -- a newline and the blanks after it,
+    and its leading blanks where `blank` (it starts inside a newline's
+    indentation) -- written into `dst` at `at` when `dst` is given: (its
+    length, whether it ends inside a newline's indentation). Nothing is
+    made but the views a copy goes through, so a piece of an index costs
+    the capture it lands in and no copy of itself."""
+    k = 0
+    i = start
+    while True:
+        if blank:
+            while i < end:
+                c = b[i]
+                if c != 32 and c != 9 and c != 13:
+                    break
+                i += 1
+            if i >= end:
+                return k, True
+            blank = False
+        j = b.find(b"\n", i, end)
+        stop = end if j < 0 else j
+        if dst is not None and stop > i:
+            memoryview(dst)[at + k:at + k + stop - i] = memoryview(b)[i:stop]
+        k += stop - i
+        if j < 0:
+            return k, False
+        i = j + 1
+        blank = True
 
 
 def _wants(folder, ident):
@@ -1691,16 +1720,9 @@ class _Scan:
                 lo = cn - t + 1 if cn > t else 0
                 seam = bytes(memoryview(cap)[lo:cn]) + b[start:min(end, start + t - 1)]
                 self.hit = self.tag in seam
-        seg = b[start:end]
-        if self.blank:
-            seg = seg.lstrip(_LAYOUT)
-            self.blank = not seg
-        if b"\n" in seg:
-            parts = seg.split(b"\n")
-            seg = parts[0] + b"".join([p.lstrip(_LAYOUT) for p in parts[1:]])
-            self.blank = not parts[-1].lstrip(_LAYOUT)
-            parts = None
-        k = len(seg)
+        was = self.blank
+        k, blank = _unlaid(b, start, end, was, None, 0)
+        self.blank = blank
         if cn + k > ENTRY_MAX:
             self.cn = -1
             return
@@ -1721,7 +1743,7 @@ class _Scan:
             grown = bytearray(cn + k + INDEX_READ)
             memoryview(grown)[:cn] = memoryview(cap)[:cn]
             self.cap = cap = grown
-        memoryview(cap)[cn:cn + k] = seg
+        _unlaid(b, start, end, was, cap, cn)
         self.cn = cn + k
 
     def _begin(self, what):
