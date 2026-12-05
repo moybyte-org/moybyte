@@ -341,6 +341,69 @@ int uit_draw_clip(const uit_t *e, int32_t out[4]);
 typedef int (*uit_pic_fn)(void *ud, int node, const char *pic, size_t n, const int32_t *r);
 void uit_on_pic(uit_t *e, uit_pic_fn fn, void *ud);
 void uit_pics_moved(uit_t *e);
+
+// THE PICTURE BODY (moy_uitree_pics.c): an app's pictures on every front, Python's and Lua's
+// alike, the app running no code for them. uit_pics_on makes it the engine's uit_pic_fn. A picture
+// is its image value's text, "kind:key": `store:KIND/NAME` (a drawing in the console's store),
+// `own:KEY` (one the app put) or `cart:PATH` (a cart's cover, the shell's cover cache's). A card
+// asks for it at its tile's size as it draws: the body draws the picture it holds there, else owes
+// it; uit_pics_step finds and decodes the first owed (one a frame, before the frame paints) and
+// keeps its pixels under `budget` bytes, the least recently drawn out of view let go first (a
+// picture in view is never let go: one the view overfills is refused, veiled, until the view
+// moves). A picture that does not decode fails until its source moves (uit_pics_changed), traced
+// once. A drawing stands whole in its tile at its own aspect; a cover PNG and a picture the app
+// draws fill it. Pixels follow the canvas: RGB565 in its wire order (moy_gfx_base.h), a drawing's
+// MOY64 indices resolved through the console palette. An image without the decoders
+// (native/moy_png, native/moy_store's moy_img) draws no picture of that kind.
+//
+// The front finds the picture's source, under the app's permissions (uit_pic_src_fn): with lend 0,
+// the idle step asks for picture `pic` at w x h and the front answers BYTES (a cover PNG or a
+// .moyimg), IDX (w*h MOY64 indices), RGB (the app's drawing of exactly the size asked, w*h
+// RGB565 words in the canvas's order, `clear` where its corner's colour is left out), LENT (pixels
+// the front's lender keeps, side x side RGB565: a cart's cover, which the body neither copies nor
+// counts), WAIT (in flight: owed again) or NONE (with `why`). The body copies what it keeps before
+// the next call. With lend 1 the body draws or asks after a LENT picture: its pixels now, else
+// NONE (the lender let them go, and it is owed again).
+enum { UIT_PIC_NONE = 0, UIT_PIC_BYTES = 1, UIT_PIC_IDX = 2, UIT_PIC_RGB = 3, UIT_PIC_LENT = 4, UIT_PIC_WAIT = 5 };
+typedef struct {
+    const void *p;
+    size_t n;                   // BYTES: its bytes
+    int32_t w, h;               // IDX, RGB, LENT: its size
+    uint8_t form;               // UIT_PIC_*
+    uint8_t clear;
+    char why[62];               // NONE: why there is none
+} uit_pic_src_t;
+typedef void (*uit_pic_src_fn)(void *ud, const char *pic, size_t n, int w, int h, int lend, uit_pic_src_t *out);
+// The body as the engine's pictures, `budget` bytes of pixels: 0 (its blocks are made at the first
+// picture a card asks for).
+int uit_pics_on(uit_t *e, uit_pic_src_fn src, void *ud, uint32_t budget);
+// What the body does for a card's picture, as uit_pic_fn: for a front's own uit_pic_fn that hands
+// the body on (a recorder of the tiles).
+int uit_pics_card(uit_t *e, int node, const char *pic, size_t n, const int32_t *r);
+void uit_pics_budget(uit_t *e, uint32_t budget);
+// The lender's gen (the cover cache's): a lent picture it had none of is asked again once it moves.
+void uit_pics_lender(uit_t *e, uint32_t gen);
+// Whether a picture the last frame showed is owed (the page is not quiet until it shows them).
+int uit_pics_owed(const uit_t *e);
+// The idle step: the first owed picture found and decoded, or failed. 1 where one landed (every
+// gen moves, uit_pics_moved), else 0.
+int uit_pics_step(uit_t *e);
+// Picture `pic`'s source moved (a put, a drop, a store file written): its pixels and its failure
+// go and its gen moves. Whether it held any (every gen then moves).
+int uit_pics_changed(uit_t *e, const char *pic, size_t n);
+// What a frame does for picture `pic` at w x h outside one: 1 where the body holds it, else 0 and
+// it is owed (a test's, a recorder's).
+int uit_pics_ask(uit_t *e, const char *pic, size_t n, int w, int h);
+// Whether the body holds `pic` at w x h: out[0..3] its pixels' size, the bytes it counts and its
+// first pixel (0 where it is lent).
+int uit_pics_held(const uit_t *e, const char *pic, size_t n, int w, int h, int32_t out[4]);
+// The sizes the cards ask their pictures at (each node's unfocused tile as it last drew), distinct,
+// as w, h pairs into out (cap pairs at most): how many.
+int uit_pics_sizes(const uit_t *e, int32_t *out, int cap);
+// The counts: out[UIT_PICS_*].
+enum { UIT_PICS_DECODED, UIT_PICS_FAILED, UIT_PICS_REFUSED, UIT_PICS_EVICTED, UIT_PICS_USED,
+       UIT_PICS_BUDGET, UIT_PICS_HELD, UIT_PICS_N };
+void uit_pics_stats(const uit_t *e, int32_t out[UIT_PICS_N]);
 // The page's carousel (ui.cards look="carousel") as the last frame drew it: out[0..3] its band,
 // [4..13] its geometry (moy_ui_api_carousel_geom's), [14] its scroll, [15] its motion
 // (MOY_UI_SCROLL_DRAG, _FLING, _GLIDE), [16] the row nearest the centre, [17] the row it rests

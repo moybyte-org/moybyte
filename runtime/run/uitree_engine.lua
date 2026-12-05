@@ -21,6 +21,7 @@ local fire_placed, event = I.fire_placed, I.event
 local build_page, touched, T = I.build_page, I.touched, I.T
 local reading = I.reading
 local KEYS_ON, live = I.KEYS_ON, I.live
+local PICS, BACK_PICS = I.PICS, I.BACK_PICS
 
 -- the engine's numbers (native/moy_uitree/moy_uitree.h)
 local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
@@ -34,8 +35,9 @@ local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, 
                 canvas = 20, tabs = 21, cards = 27, card = 28, picture = 29, row = 32, panel = 38, rule = 40, note = 41, grid = 42,
                 bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48,
                 status = 33, tools = 31, panes = 35, pane = 36 }
-local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL }
-local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT }
+-- an image is its text ("own:KEY"), which a card's image= hands the picture body
+local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL, image = TEXT }
+local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT, image = TEXT }
 -- a prop whose value is a literal the dump prints as one (its Python repr)
 local LIT = { kind = 1, wrap = 1, face = 1, size = 1, align = 1, alone = 1, span = 1, arg = 1, grow = 1, max = 1,
               secret = 1, commit = 1, look = 1, cur = 1, current = 1, check = 1, follow = 1, snap = 1, gutter = 1, filter = 1, dir = 1,
@@ -493,9 +495,38 @@ end
 
 -- -- the frame -----------------------------------------------------------------------
 
+-- -- pictures: the picture body's sources ----------------------------------------
+--
+-- The C picture body (native/moy_uitree/moy_uitree.h) asks for a picture the page shows at the size
+-- its card draws it: the app's own puts (ui.pictures), and a store drawing through the files the
+-- app holds, its folder's kind alone (moy_app_lua.c's files.kind). A cart's cover is the shell's
+-- cover cache's, which no Lua app holds.
+local function pic_source(pic, w, h)
+  local kind, key = pic:match("^(%a+):(.*)$")
+  if kind == "own" then
+    local p = PICS[key]
+    if p == nil then return nil, "no picture " .. q(key) .. " put" end
+    if p.data then return "bytes", p.data end
+    if p.pixels then return "idx", p.w, p.h, p.pixels end
+    local lay = p.render(w, h)
+    if lay == nil then return nil, "not drawn at " .. w .. "x" .. h end
+    return "rgb", lay, p.clear
+  elseif kind == "store" then
+    local f = rawget(_G, "files")
+    local sk, name = key:match("^([^/]+)/(.+)$")
+    if type(f) ~= "table" or f.kind ~= sk or not f.load then return nil, "no file " .. key end
+    local blob, err = f.load(name)
+    if type(blob) ~= "string" or err then return nil, "no file " .. key end
+    return "bytes", blob
+  end
+  return nil, "no cover"
+end
+
 local function made()
   if X then return X end
   X = NEW()
+  X:pics((rawget(_G, "W") or 320) * (rawget(_G, "H") or 240) * 4, pic_source)
+  BACK_PICS.moved = function(text) X:pics_changed(text) end
   X:on_draw(function(node, x, y, w, h, m, ri)
     local f = DRAWS[node]
     if f then
@@ -932,6 +963,7 @@ I.BACK.frame = function(p)
   FRAMES = FRAMES + 1
   local root = #PANE_ROOTS > 0 and panes_shown() or nil
   if root then panes_point(root) end
+  if X:pics_owed() then X:pics_step() end    -- one owed picture a frame, before it paints
   local r = X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES)
   if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
   live_units()

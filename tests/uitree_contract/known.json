@@ -4,10 +4,7 @@
  "lua": [
   "code never raised: S12",
   "kind missing: L2 text_editor",
-  "prop missing: L2 card.image",
   "verb missing: L2 doc",
-  "verb missing: L2 image",
-  "verb missing: L2 pictures",
   "verb missing: L2 text_editor"
  ]
 }

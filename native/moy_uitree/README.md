@@ -17,6 +17,7 @@ as `moybyte.app` imports, one store a run, and the app's header is
 | `moy_uitree_lang.c` | templates and conditions, compiled at the call that names them |
 | `moy_uitree_walk.c` | the frame: the walk, focus, hints, dialogs, the placed layout |
 | `moy_uitree_aot.c` | a page compiled ahead of time: `uit_save`, `uit_load` |
+| `moy_uitree_pics.c` | the picture body (moy_uitree.h's THE PICTURE BODY): an app's pictures, which every front's cards show (`uit_pics_on`), found through the front's source, decoded (`native/moy_png`, native/moy_store's moy_img), kept under a budget and drawn into the frame's canvas |
 | `moy_uitree_run.c` | a page's frame on a run (`uit_run_frame`): the walk over the run's context and sink (`native/moy_ui/moy_ui_run.c`), a Lua or compiled app's |
 | `moy_uitree_check.c`, `moy_uitree_check.h` | the API's prop check every front makes at the call that names a prop (`uit_check_prop`): names, retired names, words and value classes; the header needs no engine, so the host checker's bare Lua takes it alone (`native/moycore/moycore_uitree_check.h`, the Lua face's `__moy_uitree_check`). `uit_prop` makes the same check at lowering, so a front that carries none (a compiled app's) is held to it too |
 | `contract.json` | the UI API's contract as data: every kind, prop, word, verb, role and error code, each with its level and owner; every front is tested against it (`tests/test_uitree_contract.py`, the fronts' gaps in `tests/uitree_contract/known.json`) and `tools/api_level.py` fingerprints it |

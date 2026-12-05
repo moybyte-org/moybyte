@@ -39,6 +39,9 @@
  *   e:pane_ask(node, what, arg) -> uit_pane_ask's answer
  *   e:panes()                   -> the last pass's panes (uit_panes) as a list of ints
  *   e:stop(i)                   -> the last frame's stop i's id (uit_stop), nil past the last
+ *   e:pics(budget, fn)          the picture body as the store's pictures (uit_pics_on), fn(pic,
+ *                               w, h, lend) its source (moycore_uit_src says what it answers)
+ *   e:pics_step() e:pics_owed() e:pics_changed(pic) e:pics_held(pic, w, h) e:pics_stats()
  *   e:error() e:error_code() e:free()
  *
  * Beside it the global `__moy_key()`, which the layer takes for ui.key and
@@ -52,6 +55,7 @@
 #ifndef MOYCORE_UITREE_H
 #define MOYCORE_UITREE_H
 
+#include <stdio.h>
 #include <string.h>
 
 #include "lua.h"
@@ -69,6 +73,7 @@ typedef struct {
     lua_State *L;           // the state a frame runs in, while it runs
     int draw;               // on_draw's function (a registry ref), LUA_NOREF none
     int raised;             // what a draw raised inside the frame (a registry ref), raised after it
+    int src;                // pics' function (a registry ref), LUA_NOREF none
 } moycore_uit_t;
 
 static moycore_uit_t *moycore_uit_of(lua_State *L)
@@ -107,7 +112,7 @@ static int l_uit_new(lua_State *L)
     moycore_uit_t *u = (moycore_uit_t *)lua_newuserdatauv(L, sizeof *u, 0);
     u->e = uit_new();
     u->L = NULL;
-    u->draw = u->raised = LUA_NOREF;
+    u->draw = u->raised = u->src = LUA_NOREF;
     if (u->e == NULL) return luaL_error(L, "no memory for a UI tree store");
     uit_set_app(u->e, 1);
     luaL_setmetatable(L, MOYCORE_UIT_MT);
@@ -123,7 +128,8 @@ static int l_uit_free(lua_State *L)
     }
     luaL_unref(L, LUA_REGISTRYINDEX, u->draw);
     luaL_unref(L, LUA_REGISTRYINDEX, u->raised);
-    u->draw = u->raised = LUA_NOREF;
+    luaL_unref(L, LUA_REGISTRYINDEX, u->src);
+    u->draw = u->raised = u->src = LUA_NOREF;
     return 0;
 }
 
@@ -355,6 +361,131 @@ static int l_uit_on_draw(lua_State *L)
     }
     uit_on_draw(u->e, u->draw == LUA_NOREF ? NULL : moycore_uit_draw, u);
     return 0;
+}
+
+/* The picture body's source (moy_uitree.h's uit_pic_src_fn): pics' function with the picture's
+ * text, the size asked and whether it is a lent picture's draw. It answers "bytes", DATA (a cover
+ * PNG or a .moyimg); "idx", W, H, PIXELS (MOY64 indices, one byte each); "rgb", LAYER, CLEAR (a
+ * make_layer layer of the size asked); or nil, WHY. What it answers stays on the stack of the call
+ * that asked until that call returns, so the body copies it from there; what it raises is raised
+ * by that call. */
+static void moycore_uit_src(void *ud, const char *pic, size_t n, int w, int h, int lend, uit_pic_src_t *out)
+{
+    moycore_uit_t *u = (moycore_uit_t *)ud;
+    lua_State *L = u->L;
+    if (L == NULL || u->raised != LUA_NOREF || u->src == LUA_NOREF) return;
+    luaL_checkstack(L, 8, "pictures");
+    lua_rawgeti(L, LUA_REGISTRYINDEX, u->src);
+    lua_pushlstring(L, pic, n);
+    lua_pushinteger(L, w);
+    lua_pushinteger(L, h);
+    lua_pushboolean(L, lend);
+    if (lua_pcall(L, 4, 4, 0) != LUA_OK) {
+        u->raised = luaL_ref(L, LUA_REGISTRYINDEX);
+        return;
+    }
+    int at = lua_gettop(L) - 3;
+    const char *kind = lua_tostring(L, at);
+    size_t k = 0;
+    if (kind && !strcmp(kind, "bytes") && lua_type(L, at + 1) == LUA_TSTRING) {
+        out->p = lua_tolstring(L, at + 1, &out->n);
+        out->form = UIT_PIC_BYTES;
+    } else if (kind && !strcmp(kind, "idx") && lua_type(L, at + 3) == LUA_TSTRING) {
+        out->w = (int32_t)lua_tointeger(L, at + 1);
+        out->h = (int32_t)lua_tointeger(L, at + 2);
+        out->p = lua_tolstring(L, at + 3, &k);
+        out->form = (int64_t)out->w * out->h == (int64_t)k && out->w > 0 ? UIT_PIC_IDX : UIT_PIC_NONE;
+        if (out->form == UIT_PIC_NONE) snprintf(out->why, sizeof out->why, "pixels are w * h palette indices");
+    } else if (kind && !strcmp(kind, "rgb") && lua_type(L, at + 1) == LUA_TTABLE) {
+        lua_getfield(L, at + 1, "__c");
+        const moy_canvas *c = (const moy_canvas *)luaL_testudata(L, -1, "moybyte.layer");
+        lua_pop(L, 1);
+        if (c != NULL && c->pix != NULL) {
+            out->p = c->pix;
+            out->w = c->w;
+            out->h = c->h;
+            out->clear = (uint8_t)lua_toboolean(L, at + 2);
+            out->form = UIT_PIC_RGB;
+        } else {
+            snprintf(out->why, sizeof out->why, "not drawn at %dx%d", w, h);
+        }
+    } else {
+        const char *why = lua_tostring(L, at + 1);
+        snprintf(out->why, sizeof out->why, "%s", why ? why : "none");
+    }
+}
+
+static int moycore_uit_raise(lua_State *L, moycore_uit_t *u)
+{
+    if (u->raised == LUA_NOREF) return 0;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, u->raised);
+    luaL_unref(L, LUA_REGISTRYINDEX, u->raised);
+    u->raised = LUA_NOREF;
+    return lua_error(L);
+}
+
+/* e:pics(budget, fn): the picture body as the store's pictures, fn its source. */
+static int l_uit_pics(lua_State *L)
+{
+    moycore_uit_t *u = moycore_uit_of(L);
+    lua_Integer budget = luaL_checkinteger(L, 2);
+    luaL_checktype(L, 3, LUA_TFUNCTION);
+    luaL_unref(L, LUA_REGISTRYINDEX, u->src);
+    lua_pushvalue(L, 3);
+    u->src = luaL_ref(L, LUA_REGISTRYINDEX);
+    if (uit_pics_on(u->e, moycore_uit_src, u, (uint32_t)(budget > 0 ? budget : 0)) < 0)
+        return luaL_error(L, "no memory for the pictures");
+    return 0;
+}
+
+static int l_uit_pics_step(lua_State *L)
+{
+    moycore_uit_t *u = moycore_uit_of(L);
+    u->L = L;
+    int r = uit_pics_step(u->e);
+    u->L = NULL;
+    moycore_uit_raise(L, u);
+    lua_pushboolean(L, r);
+    return 1;
+}
+
+static int l_uit_pics_owed(lua_State *L)
+{
+    lua_pushboolean(L, uit_pics_owed(moycore_uit(L)));
+    return 1;
+}
+
+static int l_uit_pics_changed(lua_State *L)
+{
+    size_t n = 0;
+    uit_t *e = moycore_uit(L);
+    const char *p = luaL_checklstring(L, 2, &n);
+    lua_pushboolean(L, uit_pics_changed(e, p, n));
+    return 1;
+}
+
+/* e:pics_held(pic, w, h) -> its pixels' w, h, the bytes it counts and its first pixel; nil none */
+static int l_uit_pics_held(lua_State *L)
+{
+    size_t n = 0;
+    uit_t *e = moycore_uit(L);
+    const char *p = luaL_checklstring(L, 2, &n);
+    int32_t out[4];
+    if (!uit_pics_held(e, p, n, moycore_uit_int(L, 3), moycore_uit_int(L, 4), out)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    for (int i = 0; i < 4; i++) lua_pushinteger(L, out[i]);
+    return 4;
+}
+
+/* e:pics_stats() -> decoded, failed, refused, evicted, used, budget, held */
+static int l_uit_pics_stats(lua_State *L)
+{
+    int32_t out[UIT_PICS_N];
+    uit_pics_stats(moycore_uit(L), out);
+    for (int i = 0; i < UIT_PICS_N; i++) lua_pushinteger(L, out[i]);
+    return UIT_PICS_N;
 }
 
 static int l_uit_frame(lua_State *L)
@@ -627,6 +758,8 @@ static void moycore_uitree_open(lua_State *L)
         {"build_begin", l_uit_build_begin}, {"node", l_uit_node}, {"prop", l_uit_prop},
         {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end},
         {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus},
+        {"pics", l_uit_pics}, {"pics_step", l_uit_pics_step}, {"pics_owed", l_uit_pics_owed},
+        {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
         {"frame", l_uit_frame}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},

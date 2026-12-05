@@ -393,6 +393,11 @@ struct uit {
     uint8_t draw_clip_on;
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;
+    struct uit_pics *pics;      // the picture body's pictures (moy_uitree_pics.c), made at the first asked
+    uit_pic_src_fn pics_src;    // ...the front's source of them, where it took the body (uit_pics_on)
+    void *pics_ud;
+    uint32_t pics_budget, pics_lender;
+    const moy_ui_sink_t *sink;  // the frame's sink, while a frame draws
     // The page's carousel as the last frame drew it (uit_carousel's words), its node + 1 (0: none
     // drawn since the page was built).
     int32_t *car;               // UIT_CAROUSEL_WORDS, made at the first carousel drawn
@@ -498,6 +503,9 @@ const char *uit_type_name(int type);
 
 // moy_uitree.c
 void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ...);
+// The picture body's (moy_uitree_pics.c): its blocks let go; a frame begins (nothing seen or owed).
+void uit_pics_free(uit_t *e);
+void uit_pics_frame(uit_t *e);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);
 int uit_set_text_q(uit_t *e, int slot, const char *s, size_t n);   // no version moved

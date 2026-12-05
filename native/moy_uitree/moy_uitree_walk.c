@@ -7461,6 +7461,8 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->fs = fs;
     e->input = input;
     e->taps = moy_ui_api_taps(c);
+    e->sink = s;
+    uit_pics_frame(e);
     e->cx = (int16_t)x, e->cy = (int16_t)y, e->cw = (int16_t)w, e->ch = (int16_t)h;
     e->scratch.n = 0;
     e->nanc = 0;
