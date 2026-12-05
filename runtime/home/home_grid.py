@@ -331,6 +331,7 @@ class Launcher:
         self.today_for = None         # optional () -> today as YYYYMMDD, 0 unknown
         self.searching = None         # optional () -> the home's search is open: its
                                       # line takes the hint strip under touch too
+        self.query_for = None         # optional () -> the search's query, "" none
         self._card_clip = None        # the clip cards draw in while a draw runs
         self.restore_whole = False    # a band's backdrop goes back in one copy (the home's)
         self.face_key = None          # (look gen, plain ground or None): the cards'
@@ -839,11 +840,20 @@ class Launcher:
             keys.append((hash(it.get("title")) ^ (hash(it.get("type")) << 15)) & _KEY_MASK)
             rows.append(dict(id=k, name=name, sub="\t".join(self._meta(it)), pic=pic))
         s.cards = rows
-        s.empty = "" if items else _EMPTY.get(self.tab, "")
+        s.empty, s.empty_line, s.empty_icon = ("", "", "folder") if items else self._empty_says()
         self._pic_ix = ix
         self._fkeys = keys
         self._covs = [None] * len(items)
         self._put = (items, recs)
+
+    def _empty_says(self):
+        """(title, line, icon) of a band with no card: a search that matched
+        none says so and how to get back, else the tab's words (`_EMPTY`)."""
+        q = self.query_for() if self.query_for is not None else ""
+        if q:
+            return ('Nothing matches "%s"' % q, "Try a shorter word, or Close to see them all.",
+                    "search")
+        return _EMPTY.get(self.tab, ""), "", "folder"
 
     def _set_more(self, q):
         """Whether what the band's words were set from moved beside its
