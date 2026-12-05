@@ -216,6 +216,7 @@ def test_notes_by_pad_names_no_letter_and_x_opens_a_notes_menu(handheld):
 
 
 def test_music_by_pad_y_is_the_player(handheld):
+    from runtime import music_app
     p = handheld
     ws = p.ws
     ws.spine.open_app(ws.app("jukebox"))
@@ -223,14 +224,20 @@ def test_music_by_pad_y_is_the_player(handheld):
     eng = ws.app("jukebox").engine
     p.tap("down")
     p.tap("a", n=6)                     # a station plays
-    hints = _hints(eng)
-    assert ("more", "Player") in tuple(zip(hints[0::2], hints[1::2])), hints
-    assert not _keyboard_letters(hints), hints
-    p.tap("y", n=6)
-    assert eng.s.view == "now", "Y opens the player"
-    p.tap("y", n=6)
-    assert eng.s.view != "now"
-    assert p.until("b", lambda: ws.wm.input_kind() != "jukebox", most=4)
+    try:
+        hints = _hints(eng)
+        assert ("more", "Player") in tuple(zip(hints[0::2], hints[1::2])), hints
+        assert not _keyboard_letters(hints), hints
+        p.tap("y", n=6)
+        assert eng.s.view == "now", "Y opens the player"
+        p.tap("y", n=6)
+        assert eng.s.view != "now"
+        assert p.until("b", lambda: ws.wm.input_kind() != "jukebox", most=4)
+    finally:
+        # the stream is the process's (`music_app.STREAM`), as it is the
+        # board's: left playing, its bar item shows on every later console
+        # the worker builds
+        music_app.STREAM.stop()
 
 
 # -- Paint -------------------------------------------------------------------------------
