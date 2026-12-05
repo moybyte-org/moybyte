@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   wamr             fetch and build the fork at the boards' pin, once
+#   build            the binding's shim into the host's one library
+#   footprint        what a module's run needs, as the kernel counts it
+#   usable_free      the free a paged load can use (the Player's fit check)
+#   run_command      a command cart: run, start, step, stop
+#   start_service    a service cart: start, stop, reap, keep
+#   HostWasmRun      one game cart's run: init, tick, audio, pmem, close
 """Build + load the host's libmoy WASM binding (native/moy_wasm/README.md).
 
 The host runs a `"runtime": "wasm"` cart through the same C the boards run:
