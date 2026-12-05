@@ -793,6 +793,19 @@ def test_native_code_runs_from_psram_on_every_s3_that_has_it():
             % (build, _chip(build), takes, want))
 
 
+def test_every_p4_has_its_icaches_let_go_of_new_native_code():
+    """tools/patch_native_code_icache.py invalidates the I-caches over each
+    new native function on a P4, whose port leaves the code in the gc block
+    it was assembled in. An S3's commit does its own cache work and the C3
+    runs its code from uncached internal SRAM: both decline."""
+    for build in _esp32_builds():
+        takes = _opts_in(build, "moybyte_patch_native_code_icache")
+        want = _chip(build) == "esp32p4"
+        assert takes == want, (
+            "%s (%s): takes the native-code I-cache patch = %r, should = %r"
+            % (build, _chip(build), takes, want))
+
+
 def test_repr_c_unboxed_floats_wired():
     """REPR_C (unboxed 30-bit floats) is ONE body in the shared lib -- its sed
     and guard are executed in tests/test_esp32_build_lib.py -- and no board may
