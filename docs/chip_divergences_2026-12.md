@@ -70,8 +70,11 @@ Each file outside the vendored trees that branches on the chip
   names.
 - `native/moy_serial/modmoy_serial.c`: the P4's baud setter under its atomic
   clock-reset scope.
-- `native/moy_usbdisk/moy_usbdisk.c`, `native/moy_usbdisk/modmoy_usbdisk.c`,
-  `native/moy_usbdisk/moy_tusb_config.h`: the USB OTG peripheral each chip has.
+- `native/moy_usbdisk/modmoy_usbdisk.c`, `native/moy_usbdisk/moy_tusb_config.h`:
+  the USB OTG peripheral each chip has.
+- `native/moy_usb/moy_usb_phy.c`, `native/moy_usb/moy_usb_phy.h`: the one owner
+  of the S3's single USB PHY (USB-Serial/JTAG or OTG, for the USB drive and the
+  USB gamepad host); a P4's host has a PHY of its own (DECIDED: s3padhost, !132).
 - `native/moy_sh/moy_sh_cmds.c`: the machine name the shell prints.
 
 The vendored trees (`native/moy_wasm/wamr/`, `native/moy_elf/elf_loader/`,
