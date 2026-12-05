@@ -22,8 +22,10 @@ pane, the page of `runtime/editors/editor_sound.py`, which `SoundPane`
 hosts. Both draw with `music_view.MusicView`.
 
 One instance lives on Workstation (`ws.music_ui`), with a back-reference to
-it for the cart's audio session and `save_sounds`. Home.go_home() does
-not reset musicedit/music_preview. Ctrl+Z/Ctrl+Y walk the editor's undo."""
+it for the cart's audio session and `save_sounds`. Going home lets it go
+(`Workstation.release_editor`), its preview stopped and its microphone
+released; a windowed tier keeps it, musicedit and music_preview as they
+were. Ctrl+Z/Ctrl+Y walk the editor's undo."""
 
 from editors_music import MusicEditor
 from audio import MusicTrack, SFX, note_to_freq, CLIP_RATE
@@ -943,7 +945,8 @@ class _Music(_ClipHost):
 class MusicEditorUI(_Music):
     """The music editor's UI: the host of the handheld page, the keys and
     the preview. One instance lives on Workstation (`self.music_ui`), built
-    once in Workstation.__init__; `ws.music_ui.build()` is called lazily
+    at its first use and let go as the Editor is left
+    (`Workstation.release_editor`); `ws.music_ui.build()` is called lazily
     from `set_menu_view("music")` the first time a cart's music editor is
     opened."""
 
