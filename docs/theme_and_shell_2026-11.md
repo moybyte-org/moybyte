@@ -326,7 +326,8 @@ renders the owner chose from):
    does, with no wash, and that icon wears the selected fill while it, or
    the Wi-Fi panel its row opens, is open (`BarLayer._opened`; a handheld's
    cluster wears it whole). **The status corner on every tier (owner, 2026-12-05):**
-   the clock opens the calendar; Wi-Fi and the battery are STATUS, and a tap
+   the clock opens the calendar, and wears the selected fill while it shows,
+   on every tier (owner, 2026-12-05); Wi-Fi and the battery are STATUS, and a tap
    on either opens the control center, the one place for the console's
    settings (no battery menu, no Wi-Fi popover of the bar's own: the
    control center's Wi-Fi row opens Settings' Wi-Fi page). Where neither
@@ -336,7 +337,8 @@ renders the owner chose from):
    resolved again only when `Workstation.status_shown` moves). A board with
    no battery gauge draws no battery (the Guitions, the browser, the
    simulator), nor one whose gauge reads no cell. The battery's glyph shows
-   it low (the danger ink under 15%) and charging (a bolt).
+   it low (the danger ink under 15%) and charging (a bolt), drawn by hand
+   at the battery icon's size and place (no icon set has those states).
    **The Wi-Fi glyph's states (owner, 2026-12-05), on every theme and the
    pixel bar alike**: none while the radio is off (no lease holds it, the
    usual state) or up with no network asked (a scan), and none on a board

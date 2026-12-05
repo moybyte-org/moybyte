@@ -2,6 +2,8 @@
 over it: a percent where a board reads a cell, None where it reads none."""
 
 import importlib.util
+
+import pytest
 from pathlib import Path
 
 from ws_helpers import build_ws
@@ -121,3 +123,84 @@ def test_the_bar_lays_out_no_battery_where_the_gauge_reads_no_cell(tmp_path):
     ws.battery._at = None
     drv.frame(1 / 30)
     assert ws.layout.batt_btn is not None and ws.layout.ctrl_btn is None
+
+
+# The glasses the bar's battery is drawn on: the Waveshare P4's desk at both
+# font scales, the Guition P4's desk, the T-Deck's handheld and the larger
+# handheld (the Guition S3's 480x320).
+_GLASSES = {"p4_desk": dict(sys_size=(1024, 600), windowed=True, panel_diagonal_in=7.0),
+            "p4_desk_fs2": dict(sys_size=(1024, 600), windowed=True, panel_diagonal_in=7.0,
+                                font_scale=2),
+            "guition_p4_desk": dict(sys_size=(1280, 800), windowed=True, panel_diagonal_in=10.1),
+            "tdeck": dict(),
+            "guition_s3": dict(sys_size=(480, 320))}
+
+
+def _battery_ink(tmp_path, glass, lvl, chg=None):
+    """The bar's battery drawn at `lvl` percent (charging `chg`) on `glass`:
+    the box its ink covers on the system canvas."""
+    from ws_helpers import Gauge, full_cluster, make_drv
+    from runtime import shell_layout
+    ws = build_ws(tmp_path, **_GLASSES[glass])
+    if ws.wm.desk_open() or _GLASSES[glass].get("windowed"):
+        ws.home.open_desk()
+    drv = make_drv(ws)
+    full_cluster(ws)
+    ws.battery = Gauge(lvl, chg)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    _i, (x, y, w, h) = shell_layout.cell_of(ws.layout.bars, "battery")
+    cv = ws.sys_canvas
+    px = memoryview(cv._buf).cast("H")
+    clock = shell_layout.cell_of(ws.layout.bars, "clock")[1][0]
+    x0, x1 = x - 8, min(clock, x + w + 8)
+    ground = px[y * cv.w + x0]
+    xs, ys = [], []
+    for yy in range(y, y + h):
+        for xx in range(x0, x1):
+            if px[yy * cv.w + xx] != ground:
+                xs.append(xx)
+                ys.append(yy)
+    return (min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
+
+
+@pytest.mark.parametrize("glass", list(_GLASSES))
+@pytest.mark.parametrize("state", ["low", "charging"])
+def test_the_hand_drawn_battery_is_the_battery_icons_size(tmp_path, glass, state):
+    """The battery low or charging, which no icon set draws, is drawn by hand
+    at the battery icon's size and place on every glass: its ink covers the
+    box the icon's does, at the page's scale, not the chrome scale's."""
+    icon = _battery_ink(tmp_path / "icon", glass, 80)
+    drawn = _battery_ink(tmp_path / state, glass, 5 if state == "low" else 60,
+                         state == "charging")
+    assert all(abs(a - b) <= 1 for a, b in zip(drawn, icon)), (glass, state, drawn, icon)
+
+
+@pytest.mark.parametrize("glass", ["p4_desk", "tdeck"])
+def test_the_bar_shows_the_battery_going_low_with_no_input(tmp_path, glass):
+    """The battery going low, then onto its charger, repaints the bar with
+    nothing else moving: the desk's cached bar too, which its clock alone
+    used to repaint."""
+    from ws_helpers import Gauge, full_cluster, make_drv
+    from runtime import shell_layout
+    ws = build_ws(tmp_path, **_GLASSES[glass])
+    if _GLASSES[glass].get("windowed"):
+        ws.home.open_desk()
+    drv = make_drv(ws)
+    full_cluster(ws)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    _i, (x, y, w, h) = shell_layout.cell_of(ws.layout.bars, "battery")
+    cv = ws.sys_canvas
+
+    def cell():
+        buf = bytes(cv._buf)
+        return b"".join(buf[(r * cv.w + x) * 2:(r * cv.w + x + w) * 2] for r in range(y, y + h))
+    seen = [cell()]
+    for lvl, chg in ((5, None), (5, True)):
+        ws.battery.lvl, ws.battery.chg = lvl, chg
+        for _ in range(4):
+            drv.frame(1 / 30)
+        assert cell() not in seen, (lvl, chg)
+        seen.append(cell())

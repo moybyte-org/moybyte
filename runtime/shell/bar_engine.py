@@ -10,6 +10,7 @@ of a shaped page."""
 
 import bar_ui
 import iconsets as _iconsets
+import moy_ui as _moy_ui
 import layout_base as LB
 import shell_layout as SL
 import status_items as _status
@@ -94,7 +95,17 @@ def _row(rect, cs, row):
 def _place(rect, names, cs, fs, clock_w, sys_len, n_items, cluster):
     page = _states(names, cs, fs, clock_w, sys_len, n_items, cluster=cluster)
     page.unit = page.scale = cs
-    page.place(_row(rect, cs, cluster), desk=True)
+    row = _row(rect, cs, cluster)
+    page.place(row, desk=True)
+    # the hand-drawn battery's canvas as wide as the battery icon's item
+    # (moy_ui_bar_item_w in the row's height), so the two stand in one place
+    r = page.rect_of("battery") or page.rect_of("battery_st")
+    if r is not None:
+        want = _moy_ui.bar_item_w("battery", "", r[3], fs)
+        if s._v["batt_w"] != want:
+            _put("batt_w", want)
+            _commit(page)
+            page.place(row, desk=True)
     return page
 
 

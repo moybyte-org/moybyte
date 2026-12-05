@@ -14,7 +14,8 @@ each, `wins`, which the window manager writes, its focused one marked) and
 the apps' status items (a row from a model: an item each, `items`, its icon
 in its state's ink, the one whose menu is open marked) are bar items
 (`button kind="bar"`; on the desk the status icon the control center or the
-Wi-Fi panel hangs from is marked while it shows, `opened`), and so is the system button (`menu`, Moy), whose
+Wi-Fi panel hangs from is marked while it shows, and the clock while its
+calendar does, `opened`), and so is the system button (`menu`, Moy), whose
 plate, the theme's own part (`ui_draw.bar_part`, pressed while the system
 menu shows), the bar layer draws at its rect before the page paints. The
 items, Wi-Fi, the battery and the control icon stand in one row, `cluster`: a handheld's
@@ -30,9 +31,9 @@ the page."""
 import uitree as ui
 
 s = ui.state(sys_w=16, sg=4, cw=40, ring=0, cg=4, wicon="wifi", wtone="", time="00:00",
-             opened=ui.enum("none", "wifi", "battery", "control", init="none"),
+             opened=ui.enum("none", "wifi", "battery", "control", "clock", init="none"),
              menu_on=True, cluster=True, chips=True, zone=True, tray=True, wifi_on=True,
-             batt_icon=True, batt_glyph=False, control_on=False, clock_on=True,
+             batt_icon=True, batt_glyph=False, batt_w=16, control_on=False, clock_on=True,
              wins=ui.model(key="k", k="", title="", icon="", on=False, tone=""),
              items=ui.model(key="k", k="", icon="", on=False, tone=""))
 
@@ -131,7 +132,8 @@ def bar():
                               shown="wifi_on", marked="opened=wifi")
                     ui.button("battery", icon="battery", alone=True, kind="bar", shown="batt_icon",
                               marked="opened=battery")
-                    ui.canvas("battery_st", battery_cell, w=16, shown="batt_glyph")
+                    ui.canvas("battery_st", battery_cell, w="{batt_w}", shown="batt_glyph")
                     ui.button("control", icon="sliders", alone=True, kind="bar", shown="control_on",
                               marked="opened=control")
-                ui.button("clock", label="{time}", kind="bar", w="{cw}", shown="clock_on")
+                ui.button("clock", label="{time}", kind="bar", w="{cw}", shown="clock_on",
+                          marked="opened=clock")
