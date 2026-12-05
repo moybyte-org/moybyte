@@ -385,6 +385,9 @@ int moy_app_files_trash_list(moy_appabi_t *a, uint32_t g, moy_buf_t *out,
                              uint32_t *count);
 int moy_app_files_restore(moy_appabi_t *a, uint32_t g, const char *kind,
                           const char *name, char *name_out);
+// The file into kind `to` (moy_uf_move), both kinds the grant's.
+int moy_app_files_move(moy_appabi_t *a, uint32_t g, const char *kind,
+                       const char *name, const char *to, char *name_out);
 int moy_app_files_empty_trash(moy_appabi_t *a, uint32_t g);
 // The sidecar's records, and the ops after its last keyframe: JSON arrays.
 int moy_app_files_history(moy_appabi_t *a, uint32_t g, const char *kind,

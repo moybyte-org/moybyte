@@ -336,6 +336,44 @@ renders the owner chose from):
 10. The system menu has no Stop music row: the music app's status item is
     where a stream stops.
 
+### 1.6 Keyboards and controllers (owner, 2026-11-24)
+
+The input decisions of #77 (the input tracker is #18):
+
+1. **A field is edited only after Enter.** On the T-Deck W A S D move
+   focus, so a field that took the keys as focus came onto it would trap
+   the focus. A focused field is a stop whose hint is "↵ Edit"; Enter, a
+   tap, a click or a pad's A begins its edit, Enter commits it and Esc
+   gives it back. A page that exists for typing declares `edit="open"`
+   (`docs/app_api_v1.md` §4 has the field's keys).
+2. **While a field is edited the trackball moves its caret**, and so do
+   the arrows and a pad's d-pad: left and right a character, up and down a
+   line, or the start and the end in a one-line field; the trackball's
+   press is Enter.
+3. **The minimum controller is the d-pad, A, B and Start.** X, Y, L, R and
+   Select are shortcuts, never required, because a custom-built board's pad
+   may lack them. The tabs are reached by going up onto their row and
+   choosing there, and the system menu Start opens offers as rows what a
+   surface's X and Y do (its band's menu and more, `Layer.pad_roles`), the
+   home card's verbs and, under a pad, the desk Editor's other workspaces.
+   `tests/test_pad_minimum.py` walks every app and Editor tab with the four
+   alone and fails the first surface that needs a fifth.
+4. **L and R are the tab keys**: Q and E on the T-Deck and every keyboard,
+   which a pad's shoulders type (`native/moy_input/moy_hid.h`'s THE PAD;
+   Ctrl+PgUp and Ctrl+PgDn while a text field has the keys).
+5. **The on-screen keyboard (#58) turns its pages with a key of its own**
+   (123, #+=, ABC) and hides with its Hide key; a pad's X and Select are
+   their shortcuts.
+6. **The desk's window geometry is pointer and touch.** Moving, resizing
+   and snapping a window by keyboard or pad is not built: a P4 with a pad
+   is for playing, and playing is driven by the pad alone.
+7. **A P4 without a touch screen is unsupported** until someone asks for
+   one: every P4 product supported has touch.
+8. **Editing with a pad is the Editor's pad row**
+   (`docs/media/look_2026-10/EDITOR_LAYOUT.md`, its Input table): Sprite,
+   Map, Scene, Music and Blocks work with a pad, and Code falls back to the
+   on-screen keyboard. Nothing pad-first is built for the Editor.
+
 ## 2. The theme package
 
 **A theme is one small, data-only package that re-skins every layer of the
@@ -1549,10 +1587,23 @@ the layers a modal keeps what lies under it in, kept across modals: a
 dialog's held page and the frame under the pause card (`ui_host.Hold`),
 and last the drag backdrop (`WindowedWM.release_cache`). A window's buffer
 takes the same caches back, one at a time, where the glass has no room
-for it (`WindowedWM._mint`); a maximise or a resize that still does not
+for it (`WindowedWM._mint`), and so does a console frame that raised
+MemoryError (`desktop_spine.console_frame`): on an S3 the Python heap
+grows into PSRAM only above the C side's reserve, which these caches hold
+too, so the heap grows into the room each gives back; a maximise or a resize that still does not
 fit puts the window back at the rect and size it had and says "Not enough
 memory", and a new window that does not fit is refused (#96). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
+
+**Window buffers are PSRAM pages** (owner, 2026-12-03, #96). A window
+buffer, a game canvas or a frame's scratch of 256 KB or more is 64 KB
+pages taken from the PSRAM heap and mapped side by side through the MMU
+(`native/moy_pages/moy_pages.h`), so a heap cut up by a day of windows
+still gives it while the pages add up, and closing the window gives them
+back. Nothing is set aside for the desk: a run full screen has whatever
+the windows it parks gave back. No region is reserved and nothing is lent
+or repacked: a reserved region held memory a full-screen program could
+not have.
 
 **No boot setting** (owner, 2026-10-13: not for now). A P4 boots to the
 desk; PLAY is the only way into console mode and the bar's back the way out (§12.2).
@@ -1948,7 +1999,9 @@ board and the browser. Up past the top of the surface under a bar -- a
 page's first row (`ui_draw.edge_take`, the engine's `api_edge`), the
 Editor's list, outline, step or map at its top, a canvas tab's page past
 its first row (Sprites', Map's, Scene's: their own page's `api_edge`), the home's cards at theirs (`at_top`) -- puts
-focus on the bar's items
+focus on the bar's items, and so does the home's Tab, which walks its shelf,
+its details pane's buttons where it has them and its tabs on the bar, Shift+Tab
+back (`LauncherHomeLayer._tab_ring`; the T-Deck has no Tab); the items
 (`BarLayer.focus_items`): the OS widgets, the back chevron, a running app's
 lent tools and the zone's targets (the Editor's tabs, undo, redo and Play,
 the home's tabs, `zone_targets`), the Editor and the home landing on their
@@ -2003,8 +2056,8 @@ button, Games, Mine, Apps, Make, the status cluster and the clock -- and stop
 at the row's ends; up stays, the row being the top line, and down and back
 go to the cards from anywhere on it. The walk moves the bar's focus and
 opens nothing: confirm opens the tab the focus is on and takes the keys to
-its cards, or opens a bar item as a tap on it does; Q and E open the
-previous and the next tab at once, and a tap opens a tab at once. The
+its cards, or opens a bar item as a tap on it does; Q and E (a pad's L
+and R) open the previous and the next tab at once, and a tap opens a tab at once. The
 focused tab wears the bar's focus pill and the open one its current mark,
 so the two read apart; the hint strip names the bar's keys
 (`ui_draw.BAR_KEYS`). Where the zone holds every tab named (the desk) each
@@ -2181,13 +2234,13 @@ CAROUSEL, GRID, ICONS, a `ui.cycle` like its neighbours. It crosses to and
 from the page a board serves as a PORTABLE string, as `layout_theme` does
 (`runtime/carts/moy_sync.py`), and a write from there re-applies the layout
 (`console_spine.apply_system_keys`). The home in a window draws the
-carousel whatever the pick (L17).
+carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 
 | tab | source | tap (console mode, every board) | verbs (the hint strip; on the desk its buttons, and the strip naming them, add COPY beside CHANGE; Make's buttons on a real card are its own, CHANGE first, NEW kept on the + tile and the strip's N) |
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
 | Mine | the kid's own carts | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`) | the app fullscreen, pushed | OPEN |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's three, §8.13) | the app fullscreen, pushed | OPEN |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
@@ -2264,7 +2317,9 @@ B comes back to the shelf. The hint strip names
 its keys: on a keyboard C, /, N, Y and X its verbs, and the tabs' action;
 on a gamepad, which has no letters, the verb its confirm does (Play,
 Open, New, or Change on Make), X for the card's list and the tabs'
-shoulders. Under touch there is no strip, and the home lays out in its
+shoulders, L and R, which type Q and E. Both are shortcuts (§1.6): the
+system menu Start opens carries the card's list too, and up reaches the
+tabs. Under touch there is no strip, and the home lays out in its
 height too; a long press opens the card's list.
 
 **Damage first.** The fullscreen home's band frame (`_band_frame`) hands
@@ -2451,6 +2506,52 @@ that land on whole device pixels and leave the canvas 320x240, up to 400%:
 Console and desktop mode are the user's choice and the room's, never a size.
 A desk window's game takes its window's whole scale; the Terminal's columns
 and rows follow the glass, so a larger UI size gives fewer.
+
+### 8.13 The kids desk (owner, 2026-11-30)
+
+**"A preset, not a policy"** (#86 step 3). One setting, the `kids_desk` row
+(`SettingsToggles.set_kids_desk`, its one writer), offered at the end of the
+setup (`setup_ui`'s Kids desk step) and turned off by a plain **Grown-up desk**
+row at the head of Settings' General group, with no lock and no PIN: "a kid
+smart enough to enter a menu and turn it off deserves the real os". Off, About
+ends in a Kids desk row that turns it on. It is every board's.
+
+- **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music
+  and My Art (`console_home.KIDS_APPS`; My Art is the console's pictures, the
+  spec's "Photos"), and no unclaimed app carts; Games and Mine are as they
+  are. **Make is where Editor Junior is** (the desk's metrics,
+  `Home.junior_here`): there the desk's column keeps Projects and the home its
+  Make tab. A board without Junior shows no Make tab and no empty Mine's
+  "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
+  console and make in the browser, `docs/media/editor_2026-12/README.md`),
+  and its setup ends on the Kids desk step. Its empty Mine says one line,
+  "Games you make show up here" (owner, 2026-12-04; `home_grid._EMPTY`,
+  `home_ui.tiles`'s `ui.empty`).
+- **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
+  "New game" there (`Home.new_card`), makes a new, empty game and opens it in
+  Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): the blocks' empty program
+  and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
+  Moy guiding the kid to the game they want to make is #90's.
+- **No larger text; larger touch targets** (owner, 2026-12-04): the preset
+  scales nothing. A larger Text size switches the 1024x600 desks to the
+  handheld layout (no windows, no Junior), and Chrome size 2 grows the desk's
+  bar and shrinks the home's cards. Instead the home has an arrangement of
+  its own, whatever the layout or Home style says (`KidsHome`, "kids",
+  `Home.set_home_arrangement`; Settings hides Home style): the icons as big
+  as the home holds three (`home_ui.tiles`, `ui.cards` `cols=`: three
+  across, two on the Guition P4's tall glass), so the kids desk's three apps
+  fill the Apps tab and every tab's cards are a finger's.
+- **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
+  destructive settings eg appearance"): one Settings, filtered by the preset
+  (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI
+  size, Text size, Layout, Volume, Brightness, Boot animation, the Play and
+  Power groups, and About's facts and Achievements (Home style goes: the
+  kids desk's home is its own). Wi-Fi, Bluetooth,
+  the time zone, the name, the USB drive, Updates, the browser console,
+  Access (the password, Services), Developer, App permissions, Licences, the
+  System log and Set up again are the Grown-up desk's. Its rows are a
+  finger's, as a board's tap floor makes them (`AppHost.finger`, moy_ui.h's
+  `MOY_UI_TAP_ROW`), the page's alone.
 
 ## 9. Scrolling: one scroll model
 

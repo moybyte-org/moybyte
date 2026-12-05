@@ -1,6 +1,6 @@
 """The console over a compositor that carries the pointer as its own plane
 (native/moy_glass/moy_cursor.h, the P4s'): the console draws no cursor and
-repaints nothing for a move, binds the plane and hands it the shape the
+repaints nothing for a hover, binds the plane and hands it the shape the
 pointer's place asks."""
 
 import sys
@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from runtime import host_app, pointers  # noqa: E402
+from runtime import moy_input as _mi  # noqa: E402
 from ws_helpers import build_desktop_ws, quiesce  # noqa: E402
 
 DT = 1 / 30
@@ -127,3 +128,51 @@ def test_the_plane_is_off_over_the_boot_logo(tmp_path):
     ws.splash_until = None
     ws.frame(DT)
     assert pl.bound[-1] is ws.pointer
+
+
+def _held_window_drag(ws, d, moves=12):
+    """A finger held on the focused window's title strip and moved a few
+    pixels a frame: [(frames drawn, window x)] after each move. A
+    touchscreen's contact holds no mouse button (only a HID mouse sets
+    `pointer_buttons`, native/moy_input/moy_hid.c), so nothing but the
+    pointer's own state asks for the frame."""
+    from test_files_app import _open_app
+    _open_app(ws, "Files")
+    for _ in range(6):
+        d.frame(DT)
+    quiesce(ws)
+    win = ws.wm.windows[ws.wm.focus_key]
+    x, y = win.x + win.w // 2, win.y + win.title_h // 2
+    d.touch(x, y)
+    d._buttons(_mi.PB_PRIMARY, False)
+    d.frame(DT)
+    out = []
+    for i in range(1, moves + 1):
+        d.touch_drag(x + 4 * i, y)
+        d.frame(DT)
+        out.append((ws.frame_state.frames_drawn, win.x))
+    d.touch_up()
+    d.frame(DT)
+    return out
+
+
+def test_a_held_drag_draws_every_frame_it_moves_where_the_plane_carries_it(tmp_path):
+    """A window dragged by touch follows the finger a frame at a time with the
+    plane bound: the held pointer's place is the picture's (the window it
+    holds moves), only a hover's is the plane's alone. Reading only the
+    held/click flags left a touch drag drawing no frame at all (the
+    Waveshare's and the Guition P4's window drag at 0 fps, 2026-12-02)."""
+    ws, d, _pl = _desk(tmp_path)
+    got = _held_window_drag(ws, d)
+    drawn = [b[0] - a[0] for a, b in zip(got, got[1:])]
+    xs = [x for _, x in got]
+    assert drawn == [1] * len(drawn), drawn
+    assert len(set(xs)) == len(xs), xs
+
+
+def test_a_held_drag_draws_the_same_frames_with_and_without_the_plane(tmp_path):
+    def steps(got):
+        return [(b[0] - a[0], b[1] - a[1]) for a, b in zip(got, got[1:])]
+    a = _held_window_drag(*_desk(tmp_path / "a")[:2])
+    b = _held_window_drag(*_desk(tmp_path / "b", plane=False)[:2])
+    assert steps(a) == steps(b)

@@ -236,8 +236,19 @@ def create(title, root=CARTS_DIR, **fields):
     return _stamp(moy_carts.create(title, root, **fields), root)
 
 
-def new(root=CARTS_DIR, title="New Cart", ns=USER_NS):
-    return _stamp(moy_carts.new_from_template(root, title, ns), root)
+def new(root=CARTS_DIR, ns=USER_NS, junior=False):
+    """A new game: the template's, or with `junior` (the kids desk's "+ New")
+    one that opens in Editor Junior: the blocks' empty program (blocks.json,
+    and main.py compiled from it) and the manifest's `"editor": "junior"`,
+    nothing else -- no pictures, no levels, no Junior field, so Junior offers
+    no challenge. Made here, not in moy_carts, which a Zero keeps resident."""
+    if junior:
+        made = moy_carts.create("New Game", root, src="", type="game", ns=ns,
+                                vendor_kept={"editor": "junior"})
+        moy_carts.save_blocks(made, moy_carts._import_blocks().empty_program())
+    else:
+        made = moy_carts.new_from_template(root, ns=ns)
+    return _stamp(made, root)
 
 
 def duplicate(h, root=CARTS_DIR, new_title=None, ns=USER_NS):

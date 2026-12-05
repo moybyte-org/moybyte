@@ -1886,8 +1886,9 @@ def test_the_home_idle_paints_nothing_and_allocates_nothing(result):
 # frame is a full paint -- the wallpaper, its blit, the hint strip's page
 # over the rows put last (`HomeHints._hint_moved`) and the band's table pass. What is
 # left is the band pass's cards and caption, the path HOME_BAND_FRAME holds
-# a ceiling over (2026-11-18: 576 B, down from 3 KB; 240 B 2026-11-23).
-HOME_LIVE_FRAME = 384
+# a ceiling over (2026-11-18: 576 B, down from 3 KB; 240 B 2026-11-23; 144
+# B 2026-12-05).
+HOME_LIVE_FRAME = 192
 
 
 def test_a_live_wallpaper_home_frame_allocates_under_its_ceiling(result):
@@ -1906,14 +1907,15 @@ def test_a_live_wallpaper_home_frame_allocates_under_its_ceiling(result):
     assert max(drag) <= HOME_SWIPE_FRAME, drag
 
 
-# What one moving frame of the T-Deck home's carousel may allocate: a
-# ceiling, not zero. The band's pass (the engine's carousel, which moves
-# itself, and the home's picture calls) and the frame around it allocate 0.2-0.5 KB
-# a moving frame (2026-11-22; the band's table of parts before it 0.5-1.1
-# KB, and the private band path before that 0.5-2.8 KB on the same driver;
-# 368 at most 2026-11-23, each card's cover kept for it), and no frame of
-# the home's is pinned at zero until what allocates is found by line.
-HOME_BAND_FRAME = 1024
+# What one frame of the T-Deck home's carousel may allocate: a ceiling, not
+# zero. A gliding frame allocates nothing (2026-12-05: the band pass's slice
+# deletions, its bound methods and the dead sheet argument's gone; 96 B
+# before, 0.2-0.5 KB 2026-11-22, 0.5-2.8 KB on the private band path before
+# that); what is left is the frames round the rest: the key's release (its
+# input path, 64 B), the settle's (the statics key a new selection makes, the
+# centre card's star badge, the settle itself: 272 B at most) and the
+# retained frame's capture after it.
+HOME_BAND_FRAME = 320
 
 
 def test_a_home_band_frame_allocates_under_its_ceiling(result):
@@ -1952,10 +1954,15 @@ def test_a_home_band_frame_allocates_under_its_ceiling(result):
 # engine held a grid's picture names, 736 and 784 on the Python cells
 # before it). The fling's largest frames are the first ones, which decode
 # the covers the band brings in (the decode's output, kept): 352 a frame
-# once the covers are in.
-HOME_SWIPE_FRAME = 3 * 1024
-HOME_SWIPE_MEAN = 1536
-ICONS_SWIPE_MEDIAN = 512
+# once the covers are in, and 1472 where a coverless card's title tile met a
+# new size (2026-11-23). Since 2026-12-05 a title tile keeps its letter's
+# rects per title, put again in place at a new size, and a moving frame
+# allocates 0-32 B; the first frames that meet a title make its entry (kept),
+# the retained frame's capture after the rest takes 912 B, and the frame a
+# live wallpaper's drag lets go of the most, 1712 B: the ceiling.
+HOME_SWIPE_FRAME = 2048
+HOME_SWIPE_MEAN = 256
+ICONS_SWIPE_MEDIAN = 256
 
 
 def _moved(info, key, least):

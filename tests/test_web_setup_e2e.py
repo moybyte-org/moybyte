@@ -350,8 +350,8 @@ def test_manage_by_cable_moves_its_wifi_renames_it_and_replaces_its_password(tmp
         kept = "JSON.parse(localStorage.getItem('moy.consoles') || '[]')"
         said = "document.querySelector('#setup .setup-said').textContent"
         card = "document.querySelector('#list li .state').textContent"
-        pw = ("(() => { const f = document.querySelector('#setup form[name=password]'); "
-              "const p = f.querySelectorAll('input[type=password]'); p[0].value = p[1].value = %s; "
+        pw = ("(() => { const f = document.querySelector('#setup form[name=settings]'); "
+              "f.querySelector('input[name=pw]').value = f.querySelector('input[name=again]').value = %s; "
               "f.requestSubmit(); return 1; })()" % json.dumps(NEW_PASSWORD))
         steps = [
             {"waitFor": "typeof render == 'function'", "timeout": 15000},
@@ -361,20 +361,23 @@ def test_manage_by_cable_moves_its_wifi_renames_it_and_replaces_its_password(tmp
              "timeout": 15000},
             {"note": "the setup entry on a board already on a network manages it"},
             {"press": "#cable"},
-            {"waitFor": "document.querySelector('#setup form[name=wifi] option[value=home]')",
+            {"waitFor": "document.querySelector('#setup select[name=net] option[value=home]')",
              "timeout": 15000},
+            _js("UNCHANGED", "[document.querySelector('#setup select[name=net]').value, "
+                             "document.querySelector('#setup input[name=pw]').placeholder, "
+                             "document.querySelector('#setup button[name=save]').disabled]"),
             _js("FIRST", kept),
             _js("CARDBUTTON", "!!document.querySelector('#list li button.manage')"),
-            {"js": "(() => { const f = document.querySelector('#setup form[name=wifi]'); "
-                   "f.querySelector('select').value = ''; f.querySelector('select').onchange(); "
+            {"js": "(() => { const f = document.querySelector('#setup form[name=settings]'); "
+                   "f.querySelector('select').value = '*'; f.querySelector('select').onchange(); "
                    "f.querySelector('input[name=ssid]').value = 'office'; "
                    "f.querySelector('input[name=wifi]').value = 'office pass'; f.requestSubmit(); "
                    "return 1; })()"},
             {"waitFor": "%s.includes('joined') || !!document.querySelector('#setup .setup-said.bad')" % said,
              "timeout": 15000},
             _js("JOINED", "[%s, %s]" % (kept, said)),
-            {"js": "(() => { const f = document.querySelector('#setup form[name=rename]'); "
-                   "f.querySelector('input').value = 'Den'; f.requestSubmit(); return 1; })()"},
+            {"js": "(() => { const f = document.querySelector('#setup form[name=settings]'); "
+                   "f.querySelector('input[name=name]').value = 'Den'; f.requestSubmit(); return 1; })()"},
             {"waitFor": "%s.startsWith('Named')" % said, "timeout": 15000},
             _js("NAMED", "[%s, window.__improv.includes(6)]" % kept),
             {"note": "a claim a newer one replaced: refused, and the prompt says why"},
@@ -390,7 +393,7 @@ def test_manage_by_cable_moves_its_wifi_renames_it_and_replaces_its_password(tmp
                           "document.getElementById('pinp').textContent, "
                           "document.getElementById('pinb').disabled]"),
             {"tab": site},
-            {"waitFor": "%s.includes('not set')" % card, "timeout": 15000},
+            {"waitFor": "%s.includes('run out')" % card, "timeout": 15000},
             _js("CARDSAID", card),
             {"note": "the fresh claim replaces the password and this browser pairs"},
             {"js": pw},
@@ -399,7 +402,9 @@ def test_manage_by_cable_moves_its_wifi_renames_it_and_replaces_its_password(tmp
             {"waitFor": "%s == 'signed in'" % card, "timeout": 60000},
             _js("ASKED", "window.__improv"),
             {"press": "#setup button[name=done]"},
-            _js("CLOSED", "document.getElementById('setup').hidden"),
+            _js("CLOSED", "[!!document.querySelector('#setup form[name=settings]'), "
+                          "[...document.querySelectorAll('#setup ul.did li')].map((l) => l.textContent), "
+                          "!!document.querySelector('#setup button[name=again]')]"),
         ]
         out, js = web_e2e.run(tmp_path, "manage", "console/", steps, site, tmp_path / "chrome",
                               boot_ms=1000)
@@ -417,7 +422,11 @@ def test_manage_by_cable_moves_its_wifi_renames_it_and_replaces_its_password(tmp
         assert "by cable" in prompt and "WEB CONSOLE" not in prompt and disabled is False, tail
         assert "run out" in _tagged(js, "CARDSAID"), tail
         assert _tagged(js, "ASKED").count(240) == 2, tail
-        assert _tagged(js, "CLOSED") is True, tail
+        assert _tagged(js, "UNCHANGED") == ["", "Same as before", True], tail
+        form, did, again = _tagged(js, "CLOSED")
+        assert not form and again, tail
+        assert did[0].startswith("Joined office") and did[1].startswith("Named Den"), did
+        assert any(d.startswith("New password") for d in did), did
         rec = (system / "password").read_text()
         assert rec.startswith("$moy2$") and rec != old_record, tail
         with pytest.raises(seal_client.Refused) as e:

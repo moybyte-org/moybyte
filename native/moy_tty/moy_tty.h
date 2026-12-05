@@ -138,6 +138,10 @@ void moy_tty_reap_all(int via, int wait_ms);
 // app's escapes), its Ctrl-C, its standard input, and its size.
 void moy_tty_out(moy_tty_t *f, const char *p, size_t n);
 void moy_tty_raw(moy_tty_t *f, const char *p, size_t n);
+// A full-screen app's end: the alternate screen left, and the main screen
+// back as its command line left it, on a fresh line (the prompt takes no mark
+// for whatever the app wrote last).
+void moy_tty_screen_back(moy_tty_t *f);
 int moy_tty_poll(moy_tty_t *f);
 long moy_tty_in(moy_tty_t *f, void *buf, size_t n);
 // On the face's task, the output sent first: whether the stream has bytes to

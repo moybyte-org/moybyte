@@ -55,7 +55,7 @@ def test_the_zeros_module_set_is_on_the_staging_closure_net():
         "the Zero is in the closure suite's tables but not in TARGETS, so "
         "nothing parametrizes over it")
     staged = set(board_config.staged_modules(ZERO, ROOT))
-    for name in ("moy_sync.py", "moy_carts.py", "moy_journal.py",
+    for name in ("moy_sync.py", "moy_store_base.py", "moy_fs.py", "cart_index.py",
                  "moy_webhost.py", "moy_ota.py"):
         assert name in staged, "the Zero's declaration lost %s" % name
 

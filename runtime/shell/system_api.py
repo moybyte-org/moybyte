@@ -207,6 +207,11 @@ class ScopedFiles:
     def delete(self, name):
         return self.__files.delete(self.kind, name)
 
+    def restore(self, name):
+        """The item `delete` put in the Trash as `name` (what it answered),
+        back: `(name, err)`, the name it came back as."""
+        return self.__files.restore(self.kind, name)
+
     def rename(self, name, new):
         return self.__files.rename(self.kind, name, new)
 

@@ -774,6 +774,25 @@ class Consent:
     def ids(self):
         return sorted(k for k in self._all() if self.get(k) is not None)
 
+    def records(self):
+        """Every record, by app id."""
+        return {aid: self.get(aid) for aid in self.ids()}
+
+    def reload(self):
+        """The records read again from the store: a tool that wrote the row
+        beside this object, which keeps them in RAM (tools/tap_monkey.py and
+        the on-glass session putting back what they changed,
+        `push_cart.consent_give_back`). Each app whose record moved is
+        regranted; returns their ids."""
+        old = self.records()
+        self._d = None
+        new = self.records()
+        moved = sorted(a for a in set(old) | set(new) if old.get(a) != new.get(a))
+        if self._changed is not None:
+            for aid in moved:
+                self._changed(aid)
+        return moved
+
     def record(self, aid, perms, unreviewed=None):
         """Consent given at install to every permission of `perms`, and with
         `unreviewed` (an index url) to the unreviewed warning of a Python
@@ -827,9 +846,11 @@ class Consent:
         for _ in self.forget_steps(aid):
             pass
 
-    def forget_steps(self, aid):
-        """`forget`, its write stepped (`yield from` it)."""
-        if self._all().pop(aid, None) is not None:
+    def forget_steps(self, *aids):
+        """`forget` of every app id in `aids`, the records written once and
+        that write stepped (`yield from` it)."""
+        d = self._all()
+        if [aid for aid in aids if d.pop(aid, None) is not None]:
             yield from self._put_steps()
 
     def turn(self, aid, perm, on):

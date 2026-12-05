@@ -15,8 +15,8 @@ org, so releases moved off GitHub), served at
 `https://os.moybyte.com/releases/<folder>/<file>` by the site's Pages
 Function (`functions/releases/[[path]].js`, the bucket bound in
 `wrangler.toml`; `tools/release_store.py` reads and writes it). `dev` is
-published as the beta (channel `unstable` → `firmware-beta/`), nightly, by
-`make publish-beta` in a worktree at dev; `master` as the stable
+published as the beta (channel `unstable` → `firmware-beta/`) with each
+deploy of the dev site, by `tools/deploy_dev.py` (below); `master` as the stable
 (→ `firmware-latest/`, which the site's flasher writes and the stable OTA
 offers) by `make release`. Both build every board's image on this machine
 (`tools/release_publish.py`: preflight's firmware lane, the P4's C6, each
@@ -33,7 +33,33 @@ os.moybyte.com/releases/ over HTTPS) and deployed to Cloudflare Pages
 the dev channel's index at `/dev/official/` (dev's official carts, which a
 dev build and the dev player read, signed with `MOYBYTE_OTA_SIGNING_KEY`:
 `web_pack.dev_index`), My consoles and the console's packs at `/console/`,
-moybyte-org/carts' shelf at `/carts/`. Publishing takes the `cf` CLI's login (it lists the bucket)
+moybyte-org/carts' shelf at `/carts/`.
+
+**Every deploy of `/dev/` publishes the beta from the same commit** (owner,
+2026-12-03), so the dev site's flasher, its browser console and the beta
+OTA are one build of dev. Right after dev is pushed:
+
+```bash
+export MOYBYTE_OTA_SIGNING_KEY=~/.moybyte-ota-signing-key.pem
+tools/deploy_dev.py --from <worktree at gitlab/dev's tip> \
+    --carts ~/Documents/Work/carts/_site          # --dry-run: no upload, no deploy
+```
+
+It asks GitLab for dev's tip (`git ls-remote`) and refuses, before building
+anything, a tree that is the main checkout, is not at that tip, or has a
+tracked change; then runs `make publish-beta COMMIT=<sha>` there
+(`tools/release_publish.py --commit`: the tree must be that commit, clean,
+every board built, and the publisher refuses any image whose
+`ota_build.json` names another commit or a `+`), moves the master
+checkout's `_dev` to the same commit, runs that checkout's
+`tools/site_local.sh --dev _dev` (no `--pull`) and `web_pack.py dev-index`,
+refuses the deploy unless every beta image the dev flasher carries
+(`source.json`) is that commit's, and runs `tools/site_deploy_cf.sh`. The
+images preflight or a board pass left in the tree are DEV builds (no
+`MOYBYTE_OTA_CHANNEL`), which the publisher refuses and whose frozen
+identity differs from the beta's, so the publish rebuilds them in that tree
+with the beta's stamp, an incremental build there. A `--dry-run` builds and
+stages them; `--skip-build` after it publishes those same images. Publishing takes the `cf` CLI's login (it lists the bucket)
 and wrangler's (`wrangler login` or `CLOUDFLARE_API_TOKEN`: it writes and
 deletes objects), and `MOYBYTE_OTA_SIGNING_KEY` to sign; every read of the
 bucket is an HTTPS GET of its public address (`tools/release_store.py`).

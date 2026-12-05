@@ -16,8 +16,9 @@ buffer as the last frame's for a test's ring of buffers presented in turn.
 
 Deliberately ABSENT, each one a `getattr` probe in DeviceCanvas that must
 fail here: `pump_if_pending` (the T-Deck's SRAM-bounce flush pump),
-`fold_supported`/`fold_fence`/`arm_scale_fold` (the #190 S3 composite fold),
-and any `_fbs` list (the P4's DPI buffer rotation, which is what sets
+the S3 game fold's verbs (`snap_scale_fold`, `fold_fence`, ...: moy_fold.h;
+the host suite runs DeviceCanvas's fold branch over `tests/fold_host.py`'s
+compositor, which adds them over the real C), and any `_fbs` list (the P4's DPI buffer rotation, which is what sets
 RETAINED_FRAMES > 1 there).
 
 The raster module is handed in: `moy_gfx` in the browser, the host's ctypes

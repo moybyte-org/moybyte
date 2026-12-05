@@ -90,9 +90,9 @@ def test_the_console_starts_as_the_stills_were_taken(tmp_path, monkeypatch):
     (web_boot.start_edit), only there: in console mode, a frame without the
     desk's room, the visit lands on the home (`only=desk`)."""
     _, html = _site(tmp_path, monkeypatch, _fake_capture([]))
-    assert 'return "?start=1&edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"' in html
+    assert 'return "?edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"' in html
     assert "handheld=1" not in html and 'class="tab' not in html and "data-tier" not in html
-    assert build.STILL_QUERY == ("?desktop=1&start=1&edit=moybyte.star_catcher.moy"
+    assert build.STILL_QUERY == ("?desktop=1&edit=moybyte.star_catcher.moy"
                                  "&tab=code&play=1")
     # The capture fails unless the Editor is a window, its game plays and the
     # game's frame is clean on both sides of the shot (no catch flash).

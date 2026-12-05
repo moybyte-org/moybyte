@@ -281,7 +281,9 @@ def fit_notice(title, need, have):
 
 def _cart_fit(make, cart):
     """(need, have) from a runtime that can say what a cart's load takes
-    (`footprint`) and what it can give (`memory`), or None when it cannot:
+    (`footprint`) and what it can give that load (`memory(cart)`: for a
+    compiled cart, the free its load can count on as the kernel counts it,
+    moy_wasm_footprint.h's moy_wasm_usable_free), or None when it cannot:
     a runtime with no such report, a cart with nothing to measure, or a
     report that failed -- the load then answers for itself."""
     fp = getattr(make, "footprint", None)
@@ -292,7 +294,7 @@ def _cart_fit(make, cart):
         need = fp(cart)
         if need is None:
             return None
-        return need, mem()
+        return need, mem(cart)
     except Exception:  # noqa: BLE001 -- a report is advisory; the load decides
         return None
 

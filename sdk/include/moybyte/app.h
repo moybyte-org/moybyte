@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 136
+#define MOYBYTE_APP_VERSION 137
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -68,6 +68,9 @@ int32_t files_rename(const char *kind, uint32_t kind_n, const char *name, uint32
 // files.new_name: files
 int32_t files_new_name(const char *kind, uint32_t kind_n, const char *title, uint32_t title_n,
                        void *name, uint32_t name_cap) MOYBYTE_APP_IMPORT(files_new_name);
+// files.restore: files
+int32_t files_restore(const char *kind, uint32_t kind_n, const char *name, uint32_t name_n,
+                      void *restored, uint32_t restored_cap) MOYBYTE_APP_IMPORT(files_restore);
 // nav.open_app: launch, front
 int32_t nav_open_app(const char *id, uint32_t id_n) MOYBYTE_APP_IMPORT(nav_open_app);
 // prefs.get: prefs

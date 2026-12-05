@@ -10,7 +10,8 @@ its fix, and the run goes on past it:
    `takes=`, `when=` with its `off=`, label tables, derives, work).
 2. Read its source: every `s.NAME` read and write against the declared
    names, a literal written against its type, a nested write, a read or a
-   write inside a page function, a row a handler is handed written into.
+   write inside a page function, a write to a derive, a row a handler is
+   handed written into.
 3. Run each page function once (a module-level function whose body opens
    `with ui.page(...)`). A page function reads no state, so one run visits
    every node: props, templates, conditions, actions, `takes=` at every
@@ -165,6 +166,10 @@ def _store(tgt, val, node, names, st, path, builds):
                         fix="replace the value whole, or s.<model>.update(key, field=...)"))
         return out
     if not isinstance(tgt, ast.Attribute) or tgt.attr not in st._t:
+        return out
+    if tgt.attr in st._derive:
+        out.append(_err("S09", "s.%s = ...: %s is derived; the engine computes it, nobody writes it"
+                        % (tgt.attr, tgt.attr), path, node.lineno, fix="write the names its expression reads"))
         return out
     if id(node) in builds:
         out.append(_err("B02", "s.%s written inside a page function" % tgt.attr, path, node.lineno,

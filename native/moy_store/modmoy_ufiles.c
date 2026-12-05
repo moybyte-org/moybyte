@@ -262,6 +262,19 @@ static mp_obj_t mod_rename_file(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_rename_file_obj, 3, 4, mod_rename_file);
 
+// move_file(kind, name, to, root=CARTS_DIR)
+static mp_obj_t mod_move_file(size_t n_args, const mp_obj_t *args) {
+    const char *root = root_of(n_args, args, 3), *kind = s(args[0]), *name = s(args[1]);
+    const char *to = s(args[2]);
+    char out[MOY_UF_NAME_MAX + 1];
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_uf_move(root, kind, name, to, out);
+    GUARD_END
+    return named(rc == MOY_UF_NONE ? MP_ENOENT : rc, out);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_move_file_obj, 3, 4, mod_move_file);
+
 // -- the trash ------------------------------------------------------------------------------
 
 static mp_obj_t mod_trash_list(size_t n_args, const mp_obj_t *args) {
@@ -661,6 +674,7 @@ static const mp_rom_map_elem_t moy_ufiles_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_new_file_name), MP_ROM_PTR(&mod_new_file_name_obj) },
     { MP_ROM_QSTR(MP_QSTR_free_file_name), MP_ROM_PTR(&mod_free_file_name_obj) },
     { MP_ROM_QSTR(MP_QSTR_rename_file), MP_ROM_PTR(&mod_rename_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_move_file), MP_ROM_PTR(&mod_move_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_duplicate_file), MP_ROM_PTR(&mod_duplicate_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_delete_file), MP_ROM_PTR(&mod_delete_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_restore_file), MP_ROM_PTR(&mod_restore_file_obj) },

@@ -100,7 +100,7 @@ class _BackdropLayer(Layer):
     def __init__(self, wm):
         self.wm = wm
         self.ws = wm.ws
-        self._cat_at = [None, None, None]  # what `_cat_sig` was made at (`_column_sig`)
+        self._cat_at = [None, None, None, None]  # what `_cat_sig` was made at (`_column_sig`)
         self._cat_sig = None
         self._catalog = None          # the `_icon_catalog` `_cat_sig` was made of
         # The column's rects (`_icon_rects`), the quiet rectangles and the
@@ -433,17 +433,18 @@ class _BackdropLayer(Layer):
     def _column_sig(self):
         """What the icon column takes from the apps and the roster: each
         tile's key, label and cart folder (`_icon_catalog`). Made again only
-        when the roster or a title moves (`CartManager.gen`, `titled`) or
-        the apps do, so a cart installed or removed that is no tile of the
+        when the roster or a title moves (`CartManager.gen`, `titled`), the
+        apps do or the kids desk turns on or off, so a cart installed or removed that is no tile of the
         column leaves the desk's cache whole: a live desk is a full repaint."""
         ws = self.ws
         carts = ws.carts
         at = self._cat_at
         n = len(getattr(ws, "app_layers", ()))
-        if at[0] != carts.gen or at[1] != carts.titled or at[2] != n:
+        if at[0] != carts.gen or at[1] != carts.titled or at[2] != n or at[3] != ws.kids_desk:
             at[0] = carts.gen
             at[1] = carts.titled
             at[2] = n
+            at[3] = ws.kids_desk
             cat = self._catalog = self._icon_catalog()
             self._cat_sig = tuple((key, label, c.get("path") if c else None)
                                   for key, label, c in cat)
@@ -486,7 +487,8 @@ class _BackdropLayer(Layer):
     # A static v1 column: PLAY (console mode, over the home), PROJECTS (the
     # home in a window, on Make), then the home's Apps tab: every registered
     # app (minus HIDDEN_APPS), then the installed app- and tool-typed carts no
-    # app claims (Notes; a kid's installed app). The column is a page of the
+    # app claims (Notes; a kid's installed app). The kids desk's is PLAY,
+    # PROJECTS (its Make) and its apps (`Home.shown_apps`). The column is a page of the
     # engine's (`desk_ui.tiles`, `ui.cards(look="column")`), which lays it
     # out, draws it and takes its keys and taps; the icons render before the
     # drag backdrop capture, so the drag cache carries them for free.
@@ -506,20 +508,12 @@ class _BackdropLayer(Layer):
         ws = self.ws
         out = [("play", "Play", None), ("projects", "Projects", None)]
         carts = ws.home.runs_here(ws.carts.all)
-        apps = getattr(ws, "app_layers", ())
-        for app in apps:
-            if app.id in self.HIDDEN_APPS or not getattr(app, "DESK_TILE", True):
-                continue
-            cart = None
-            for c in carts:
-                if app.is_app(c):
-                    cart = c
-                    break
-            if cart is None:
-                # No cart in the store carries it (a C3 Zero's store holds a
-                # handful): open_app could not open it, so it has no tile.
+        for app, cart in ws.home.shown_apps(carts):
+            if not getattr(app, "DESK_TILE", True):
                 continue
             out.append((app.id, str(ws.spine.app_title(app.id) or app.id.upper()), cart))
+        if ws.kids_desk:
+            return out
         for c in ws.home.unclaimed_apps(carts):
             cid = str(c.get("id") or c.get("title") or "")
             tail = cid.rsplit(".", 1)[-1]

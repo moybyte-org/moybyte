@@ -311,6 +311,18 @@ def test_more_role_runs_on_the_m_key():
         "action open from key more on 'b/open' on 'Shelf'"]
 
 
+def test_a_secret_field_is_typed_unseen():
+    """A compiled app's field with the contract's `secret` prop
+    (ut_p_secret) is the engine's secret field, as a Python or Lua app's:
+    what is typed into it is traced as `*`s."""
+    import uitree_conf as C
+    cart = os.path.join(ROOT, "tests", "fixtures", "uitree_secret_wasm.moy")
+    trace, _ = C.run_wasm(None, C.CONFIGS[0], ["f:2", "k:a", "t:a", "t:b"], cart=cart)
+    assert [l for l in trace if l.startswith("state pw")] == [
+        "state pw '' -> '*' (typed in field 'pw')",
+        "state pw '*' -> '**' (typed in field 'pw')"]
+
+
 def test_a_buttons_arg_and_a_typed_char_reach_their_handlers():
     """A button's arg= reaches its action's handler (ut_arg), each button of
     one action keyed by its arg; a typed key an action's chars= holds owes

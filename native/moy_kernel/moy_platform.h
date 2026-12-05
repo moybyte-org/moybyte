@@ -31,7 +31,11 @@
 // THE MUTEX. moy_mutex_t is a lock a task may hold across a wait or an
 // allocation, plain (MOY_MUTEX_INIT) or recursive (MOY_RMUTEX_INIT), made at
 // its first use so a static one costs nothing until then. On a board it is
-// a FreeRTOS mutex in the struct's own buffer; with threads a pthread mutex;
+// a FreeRTOS mutex: its control block made in PSRAM at that use where the
+// board has PSRAM (a static one is a handle's worth of internal .bss, and it
+// is never taken with the cache off or from an ISR), in the struct's own
+// buffer where it has none (a block made mid-session would split that one
+// heap for good); with threads a pthread mutex;
 // in the browser nothing. One inside a block made at run time takes
 // moy_mutex_init and, before the block is freed, moy_mutex_destroy. It is not
 // moy_sync.h's critical section, which is
@@ -101,7 +105,9 @@ static inline uint64_t moy_now_ms(void) {
 // Out of line (moy_platform.c): its first use makes it under one spinlock.
 typedef struct {
     SemaphoreHandle_t h;
+#ifndef MOY_HAS_PSRAM
     StaticSemaphore_t buf;
+#endif
     bool recursive;
 } moy_mutex_t;
 #define MOY_MUTEX_INIT {.h = NULL}

@@ -30,7 +30,7 @@
 // The MicroPython module is `moy_wasm`, the engine's name on every tier, with
 // the surface moycore_glue reads: CHIP and FORMAT (None: this engine has no
 // compiled-module tier, so a cart never "needs an update" here), footprint
-// and interp_footprint (one rule), and mem().
+// and interp_footprint (one rule), mem() and usable().
 
 #include "moy_kmem.h"
 
@@ -357,6 +357,21 @@ static mp_obj_t mod_mem(void)
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_mem_obj, mod_mem);
 
+// usable(memory, module_bytes, interp) -> (free, largest): what a cart's load
+// can count on, a board's usable() in shape: here mem()'s limit for both, the
+// browser giving a module its memory in one block or not at all.
+static mp_obj_t mod_usable(mp_obj_t memory_obj, mp_obj_t module_obj, mp_obj_t interp_obj)
+{
+    (void)memory_obj;
+    (void)module_obj;
+    (void)interp_obj;
+    mp_obj_t *m;
+    mp_obj_get_array_fixed_n(mod_mem(), 5, &m);
+    mp_obj_t t[2] = { m[3], m[4] };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mod_usable_obj, mod_usable);
+
 // -- a WASI command (native/moy_wasm/moy_wasi.h) ---------------------------------
 //
 // The site's build only (MOY_WASI_WEB, `build.sh --site`): the console that
@@ -566,6 +581,7 @@ static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_FORMAT), MP_ROM_NONE },
     { MP_ROM_QSTR(MP_QSTR_footprint), MP_ROM_PTR(&mod_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_interp_footprint), MP_ROM_PTR(&mod_footprint_obj) },
+    { MP_ROM_QSTR(MP_QSTR_usable), MP_ROM_PTR(&mod_usable_obj) },
     { MP_ROM_QSTR(MP_QSTR_mem), MP_ROM_PTR(&mod_mem_obj) },
 #if MOY_WASI_WEB
     { MP_ROM_QSTR(MP_QSTR_command_start), MP_ROM_PTR(&mod_command_start_obj) },

@@ -45,8 +45,7 @@ typedef struct {
     uint32_t calls, sectors;
     uint32_t errors;            // transfers that failed
     uint32_t nomem;             // of them, for want of memory (never, by design)
-    uint32_t hops;              // SPI transfers asked on a PSRAM stack, run on the hop
-    uint32_t hop_free;          // the hop's stack never used, bytes (0: no hop)
+    uint32_t psram_stack;       // SPI transfers asked on a PSRAM stack (sdspi's bounce)
 } moy_sd_stats_t;
 const moy_sd_stats_t *moy_sd_stats(int reset);
 

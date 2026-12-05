@@ -489,9 +489,11 @@ class ElfRuntime:
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
         return size + 2 * px + stack, max(size, px, stack)
 
-    def memory(self):
+    def memory(self, cart=None):
         """(free, largest block) of the memory a module and its frame take:
-        a board's PSRAM (moy_elf.mem), the host's limit."""
+        a board's PSRAM (moy_elf.mem), the host's limit, the same for every
+        `cart`."""
+        del cart
         mem = getattr(self.engine, "mem", None)
         if mem is None:
             return 32 * 1024 * 1024, 32 * 1024 * 1024

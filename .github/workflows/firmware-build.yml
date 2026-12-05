@@ -184,7 +184,8 @@ jobs:
           python-version: "3.11"
 
       # build.sh compresses the console's assets with zopfli (tools/zopfli_gz.py,
-      # pinned in pyproject.toml's dev extra); it fails when the package is absent.
+      # pinned in pyproject.toml's dev extra), and every board's gen_web_blob.py
+      # the loader it bakes; both fail when the package is absent.
       - name: Install zopfli
         if: steps.gate.outputs.run == 'true'
         run: python3 -m pip install --quiet 'zopfli==0.4.3'

@@ -5,8 +5,8 @@
 # over moy_os_int.h), the OS table the generator writes (moy_os_table.c),
 # the verdict a module passes before it is relocated (moy_elf_check.c) and
 # the binding (modmoy_elf.c).
-# ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V) only; on any other target this
-# file adds nothing.
+# ESP32-S3 (Xtensa), ESP32-P4 and ESP32-C3 (RISC-V) only; on any other
+# target this file adds nothing.
 #
 # The component's Kconfig is not in this build, so its switches are set here
 # as its Kconfig would select them for each chip with PSRAM: text and data in
@@ -19,9 +19,16 @@
 if(CONFIG_IDF_TARGET_ESP32S3)
     set(MOY_ELF_ARCH xtensa)
     set(MOY_ELF_CHIP_DEFS
+        CONFIG_ELF_LOADER_LOAD_PSRAM=1
         CONFIG_ELF_LOADER_BUS_ADDRESS_MIRROR=1
         CONFIG_ELF_LOADER_CACHE_OFFSET=1)
 elseif(CONFIG_IDF_TARGET_ESP32P4)
+    set(MOY_ELF_ARCH riscv)
+    set(MOY_ELF_CHIP_DEFS CONFIG_ELF_LOADER_LOAD_PSRAM=1)
+elseif(CONFIG_IDF_TARGET_ESP32C3)
+    # No PSRAM: the P4's one segment, in executable internal SRAM, which the
+    # C3's build leaves possible (MicroPython's sdkconfig.base turns its
+    # memory protection off); the link's wrap allocates it (modmoy_elf.c).
     set(MOY_ELF_ARCH riscv)
     set(MOY_ELF_CHIP_DEFS)
 else()
@@ -32,7 +39,6 @@ set(MOY_ELF ${CMAKE_CURRENT_LIST_DIR}/elf_loader)
 
 set(MOY_ELF_DEFS
     CONFIG_ELF_LOADER=1
-    CONFIG_ELF_LOADER_LOAD_PSRAM=1
     CONFIG_ELF_LOADER_NUMBER_SYMBOLS=4
     ${MOY_ELF_CHIP_DEFS}
     ELF_LOADER_VER_MAJOR=2
@@ -90,13 +96,17 @@ target_include_directories(usermod_moy_elf INTERFACE
     ${MOY_ELF}/include
     ${CMAKE_CURRENT_LIST_DIR}/../moy_sh
     ${CMAKE_CURRENT_LIST_DIR}/../moy_kernel
-    ${CMAKE_CURRENT_LIST_DIR}/../moy_input
     ${CMAKE_CURRENT_LIST_DIR}/../moy_spine
     ${CMAKE_CURRENT_LIST_DIR}/../moy_net
-    ${CMAKE_CURRENT_LIST_DIR}/../moy_app
     ${CMAKE_CURRENT_LIST_DIR}/../moy_store
-    ${CMAKE_CURRENT_LIST_DIR}/../moy_png
 )
+# A board that denies these stages none of them (the C3 Zero): without
+# moy_app the loader serves no app calls (moy_os.h's MOY_OS_APP).
+foreach(dir moy_input moy_app moy_png)
+    if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../${dir})
+        target_include_directories(usermod_moy_elf INTERFACE ${CMAKE_CURRENT_LIST_DIR}/../${dir})
+    endif()
+endforeach()
 # The loader's struct layout follows its switches, so the binding that reads
 # it is compiled with them too. They reach every usermod source, which is
 # harmless: nothing else in the tree reads a CONFIG_ELF_ name.
@@ -115,5 +125,7 @@ if(CONFIG_IDF_TARGET_ESP32P4)
     target_compile_definitions(usermod_moy_elf INTERFACE MOY_OS_UMODE=1)
     target_link_options(usermod_moy_elf INTERFACE
         "-Wl,--wrap=esp_elf_malloc" "-Wl,--wrap=esp_elf_free")
+elseif(CONFIG_IDF_TARGET_ESP32C3)
+    target_link_options(usermod_moy_elf INTERFACE "-Wl,--wrap=esp_elf_malloc")
 endif()
 target_link_libraries(usermod INTERFACE usermod_moy_elf)

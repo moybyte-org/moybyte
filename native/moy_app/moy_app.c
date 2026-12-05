@@ -1399,6 +1399,21 @@ int moy_app_files_rename(moy_appabi_t *a, uint32_t g, const char *kind,
     return gate_off(a, a->uf->rename(a->root, kind, name, title, name_out));
 }
 
+int moy_app_files_move(moy_appabi_t *a, uint32_t g, const char *kind,
+                       const char *name, const char *to, char *name_out) {
+    int rc;
+    name_out[0] = 0;
+    const moy_grant_t *gr = files_row(a, g, MOY_ROW_FILES_MOVE, kind, NEED_WRITE, &rc);
+    if (gr == NULL) {
+        return rc;
+    }
+    if (gr->kind >= 0 && moy_app_kind_folder(to, strlen(to)) != gr->kind) {
+        return MOY_APP_DENIED;      // a folder's grant moves within its folder alone
+    }
+    GATE_ON(a);
+    return gate_off(a, a->uf->move(a->root, kind, name, to, name_out));
+}
+
 int moy_app_files_new_name(moy_appabi_t *a, uint32_t g, const char *kind,
                            const char *title, char *name_out) {
     int rc;
@@ -2444,6 +2459,15 @@ DOOR(files_rename) {
         return -MOY_APP_BAD;
     }
     return ans_name(moy_app_files_rename(a, g, k, nm, t, out), out, ans, cap);
+}
+
+DOOR(files_move) {
+    char k[MOY_UF_NAME_MAX + 1u], nm[MOY_UF_NAME_MAX + 1u], to[MOY_UF_NAME_MAX + 1u];
+    char out[MOY_UF_NAME_MAX + 1u];
+    if (!text(&v[0], k) || !text(&v[1], nm) || !text(&v[2], to)) {
+        return -MOY_APP_BAD;
+    }
+    return ans_name(moy_app_files_move(a, g, k, nm, to, out), out, ans, cap);
 }
 
 // An empty title is none.

@@ -56,6 +56,25 @@ bool moy_boot_anim_done(uint32_t t_ms);
 // that failed (0: none).
 int moy_boot_anim_frame(uint16_t *fb, const moy_rgeom_t *g, const uint16_t *pal, uint32_t t_ms);
 
+// What a target -- a framebuffer, or the glass of a panel written over a
+// bus -- holds of the animation, kept by its player from one frame into it
+// to the next. Zeroed, it holds nothing (every column is drawn).
+#define MOY_BOOT_ANIM_KEEP_BANDS 80
+typedef struct {
+    bool held;                      // it holds the frame the rest describe
+    uint16_t c1, c2;                // that frame's backdrop circles' colours
+    int16_t lo[MOY_BOOT_ANIM_KEEP_BANDS], hi[MOY_BOOT_ANIM_KEEP_BANDS];
+                                    // each band's columns its moving parts cover
+} moy_boot_anim_keep_t;
+
+// moy_boot_anim_frame into a target `keep` describes: of each band only the
+// columns where the picture can differ from what the target holds are
+// drawn, on the 8-pixel grid, and the pass's [dx0, dx1) names them to the
+// band's out (moy_scr.h; none: dx1 <= dx0); every other column of the
+// target is already this frame's. `keep` is then this frame's.
+int moy_boot_anim_frame_kept(uint16_t *fb, const moy_rgeom_t *g, const uint16_t *pal, uint32_t t_ms,
+                             moy_boot_anim_keep_t *keep);
+
 #ifdef __cplusplus
 }
 #endif

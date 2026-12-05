@@ -186,42 +186,15 @@ class WebConsoleUI:
         """The code, centered in `rect` at the largest whole-pixel module size
         that fits -- including the spec's four-module quiet zone, which is drawn
         as part of the light field rather than left to whatever is behind --
-        or, while there is no address, NO ADDRESS centred in its place.
-        BLACK ON WHITE from the palette, never from the theme: `ink` is white on
-        every dark theme, and an inverted code is one most scanners refuse."""
+        or, while there is no address, NO ADDRESS centred in its place
+        (`moy_qr.draw`: black on white)."""
         NAMES = self._NAMES
         url = self._web.url()
         m = self.matrix(url) if url else None
         if not m:
             _ui_draw.label(cv, rect, "NO ADDRESS", NAMES["red"], _ui_draw.ALIGN_CENTER)
             return
-        n = len(m) + 2 * _qr.QUIET
-        scale = rect[2] // n
-        if rect[3] // n < scale:
-            scale = rect[3] // n
-        if scale < 1:
-            return                    # no room for even a 1px module: draw none
-        side = n * scale
-        ox = rect[0] + (rect[2] - side) // 2
-        oy = rect[1] + (rect[3] - side) // 2
-        cv.rect(ox, oy, side, side, NAMES["white"])
-        dark = NAMES["black"]
-        ox += _qr.QUIET * scale
-        oy += _qr.QUIET * scale
-        for r in range(len(m)):
-            row = m[r]
-            y = oy + r * scale
-            c = 0
-            width = len(row)
-            while c < width:
-                if not row[c]:
-                    c += 1
-                    continue
-                run = c
-                while run < width and row[run]:
-                    run += 1
-                cv.rect(ox + c * scale, y, (run - c) * scale, scale, dark)
-                c = run
+        _qr.draw(cv, rect, m)
 
 
 def _split(url):

@@ -64,6 +64,10 @@ _SIGS = (
     ("moy_hidin_pointer", [_P, ctypes.c_bool, _P, _U32, _P, _U32], None),
     ("moy_usb_sim_hid", [_U8, _U8, _U8, _B, ctypes.c_size_t], _U8),
     ("moy_usb_sim_hid_in", [_U8, _U8, _B, ctypes.c_size_t], None),
+    ("moy_usb_pads", [], _U32),
+    ("moy_usb_pad", [_I, ctypes.POINTER(_U32)], _P),
+    ("moy_usb_hid_map", [_I, ctypes.POINTER(_U8), ctypes.POINTER(_U8), _P, ctypes.c_size_t], _I),
+    ("moy_usb_inject", [_U8, _U8, _B, ctypes.c_size_t, _U32], _I),
 )
 
 _LIB = [None]
@@ -128,8 +132,23 @@ def mice():
     return _lib().moy_usb_hidin_mice()
 
 
+def pads():
+    return _lib().moy_usb_pads()
+
+
+def hid_map(i):
+    addr, iface, out = _U8(), _U8(), ctypes.create_string_buffer(512)
+    n = _lib().moy_usb_hid_map(i, ctypes.byref(addr), ctypes.byref(iface), out, 512)
+    return None if n < 0 else (addr.value, iface.value, out.raw[:min(n, 512)])
+
+
+def inject(addr, iface, buf, hold_ms):
+    b = bytes(buf)
+    return _lib().moy_usb_inject(addr, iface, b, len(b), hold_ms)
+
+
 def stats():
-    return tuple(_lib().moy_usb_hidin_stat(i) for i in range(10))
+    return tuple(_lib().moy_usb_hidin_stat(i) for i in range(11))
 
 
 def stats_clear():
@@ -167,6 +186,16 @@ def hidin_frame():
     p = lib.moy_usb_hidin()
     if p:
         lib.moy_hidin_frame(p, lib.moy_input_kernel(), lib.moy_usb_hidin_source())
+
+
+def pad_frame():
+    """Each pad's buttons since the last frame into its source."""
+    lib = _lib()
+    src = _U32()
+    for k in range(2):
+        p = lib.moy_usb_pad(k, ctypes.byref(src))
+        if p:
+            lib.moy_hidin_frame(p, lib.moy_input_kernel(), src.value)
 
 
 def hidin_mouse():

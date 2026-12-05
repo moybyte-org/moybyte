@@ -38,7 +38,7 @@ class _FakeBle:
     ADDR = (0, b"\x01\x02\x03\x04\x05\x06")
 
     def __init__(self, table, connected=True):
-        self.m = _mi.HidMachine(table, _Stack(), preferred=self.ADDR)
+        self.m = _mi.HidMachine(table, _Stack(), paired=[(self.ADDR, "Keys")])
         self.src = self.m.src
         self.m.started(True)
         if connected:

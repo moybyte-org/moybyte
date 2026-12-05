@@ -9,7 +9,7 @@
 // (moybyte.com, an export, file://) keeps the carts HERE, and this module is
 // where they live.
 //
-// The engine is the same one either way: runtime/carts/moy_sync's StoreWatcher
+// The engine is the same one either way: runtime/carts/moy_sync_watch's StoreWatcher
 // already sweeps the wasm VFS ~1/s and hands out commit-shaped op batches, so
 // mode 1 is not a second persistence design -- it is a second DELIVERY TARGET
 // for the batch the sweep already built. Writes, deletes and cart-deletes all

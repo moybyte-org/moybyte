@@ -184,8 +184,9 @@ from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_sibling_path, _is_dir, COVER_MAX_BYTES,
                             builtin_ns, cart_path, api_above, api_text,
                             needs_why)  # noqa: F401 -- Get Carts' line, beside newer_why
-from moy_fs import _exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps
-import moy_carts as _store
+from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
+                    store_full)
+from moy_store_base import _write_sibling
 import cart_files as _cart_files
 import cart_listing as _cl
 import app_imports as _app_imports
@@ -271,14 +272,15 @@ CONFIG = "config.json"        # carried when the kid changed it
 # What the kid reads when an install stops. The detail goes to serial.
 UNREACHABLE = "Can't reach the cart shelf."
 STOPPED = "The download stopped."
-MISMATCH = "A file came back wrong."
+MISMATCH = "A file didn't arrive whole."
 PACKING = "This cart is packed in a way this console can't open."
-FULL = "The store is full."
+FULL = "There's no room left on this console."
 NO_WRITE = "Can't write to the store."
 NO_LICENCE = "Its licence wasn't accepted."
 NO_MEMORY = "Not enough memory free to unpack it."
 NET_MEMORY = "Not enough memory free to download. Restart the console, then try again."
-BAD_SIGNATURE = "The cart shelf's signature is wrong."
+NO_WIFI = "Wi-Fi isn't connected. Join a network, then try again."
+BAD_SIGNATURE = "The cart shelf's signature doesn't match."
 NOT_FOR_APPS = "It uses a part of the console apps can't: %s."
 NOT_HERE = "This cart can't be installed on this console."
 REVOKED = "Its store took this cart back, so it can't be installed."
@@ -1080,7 +1082,7 @@ def record_text(rec):
 
 
 def save_record(root, rec):
-    _store._write_sibling(root, RECORD_NAME, record_text(rec))
+    _write_sibling(root, RECORD_NAME, record_text(rec))
 
 
 def _record_steps(root, text, again):
@@ -1182,11 +1184,6 @@ def listing(c, state=None, had=None):
         out["state"] = state
         out["had"] = had
     return out
-
-
-def _moy_carts():
-    import moy_carts
-    return moy_carts
 
 
 def stage_root(root):
@@ -1542,7 +1539,6 @@ _SKIPPED = -2                 # a capture's length once its entry names another 
 # read (an index whose entries do not lead with it: web_pack.ENTRY_LEAD):
 # these members alone, to learn whether it was the one asked for.
 _NAMING = (b"folder", b"id")
-_LAYOUT = b" \t\r"            # the blanks a newline's indentation is made of
 # The members of an entry an install reads (check_cart, plan, Install, the
 # fit, API and licence checks, the cover): EntryRead captures no other, so
 # what an entry's parse costs is what its install needs, whatever its
@@ -1589,6 +1585,36 @@ def _member_str(b, n, key):
             last = None
         i += 1
     return None
+
+
+def _unlaid(b, start, end, blank, dst, at):
+    """`b[start:end]` less its layout -- a newline and the blanks after it,
+    and its leading blanks where `blank` (it starts inside a newline's
+    indentation) -- written into `dst` at `at` when `dst` is given: (its
+    length, whether it ends inside a newline's indentation). Nothing is
+    made but the views a copy goes through, so a piece of an index costs
+    the capture it lands in and no copy of itself."""
+    k = 0
+    i = start
+    while True:
+        if blank:
+            while i < end:
+                c = b[i]
+                if c != 32 and c != 9 and c != 13:
+                    break
+                i += 1
+            if i >= end:
+                return k, True
+            blank = False
+        j = b.find(b"\n", i, end)
+        stop = end if j < 0 else j
+        if dst is not None and stop > i:
+            memoryview(dst)[at + k:at + k + stop - i] = memoryview(b)[i:stop]
+        k += stop - i
+        if j < 0:
+            return k, False
+        i = j + 1
+        blank = True
 
 
 def _wants(folder, ident):
@@ -1691,16 +1717,9 @@ class _Scan:
                 lo = cn - t + 1 if cn > t else 0
                 seam = bytes(memoryview(cap)[lo:cn]) + b[start:min(end, start + t - 1)]
                 self.hit = self.tag in seam
-        seg = b[start:end]
-        if self.blank:
-            seg = seg.lstrip(_LAYOUT)
-            self.blank = not seg
-        if b"\n" in seg:
-            parts = seg.split(b"\n")
-            seg = parts[0] + b"".join([p.lstrip(_LAYOUT) for p in parts[1:]])
-            self.blank = not parts[-1].lstrip(_LAYOUT)
-            parts = None
-        k = len(seg)
+        was = self.blank
+        k, blank = _unlaid(b, start, end, was, None, 0)
+        self.blank = blank
         if cn + k > ENTRY_MAX:
             self.cn = -1
             return
@@ -1721,7 +1740,7 @@ class _Scan:
             grown = bytearray(cn + k + INDEX_READ)
             memoryview(grown)[:cn] = memoryview(cap)[:cn]
             self.cap = cap = grown
-        memoryview(cap)[cn:cn + k] = seg
+        _unlaid(b, start, end, was, cap, cn)
         self.cn = cn + k
 
     def _begin(self, what):
@@ -2524,7 +2543,7 @@ class Install:
             self._fail(NO_MEMORY, "out of memory at %d of %d bytes, in %s"
                        % (self.done, self.total, where(exc)))
         elif isinstance(exc, OSError):
-            self._fail(FULL if _store.store_full(exc) else NO_WRITE,
+            self._fail(FULL if store_full(exc) else NO_WRITE,
                        "%s: %s" % (self.folder, exc))
         else:
             self._fail(STOPPED, "%s: %r" % (self.folder, exc))
@@ -2757,7 +2776,7 @@ class Install:
             self._carry_saves()           # with the move aside: a save between is never left behind
             os.rename(self.target, aside)
         yield
-        _moy_carts().adopt(self.stage, self.target)
+        _shelf.adopt(self.stage, self.target)
         yield
 
         def made():
@@ -2773,7 +2792,7 @@ class Install:
         """The keeper's build into the carts folder by one rename (the old
         copy aside first), and the record. Inside one store session."""
         rec = load_record(self.root)
-        _moy_carts().adopt(self.stage, self.target)
+        _shelf.adopt(self.stage, self.target)
         rec[self.folder] = entry
         save_record(self.root, rec)
 

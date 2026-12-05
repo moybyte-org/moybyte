@@ -375,7 +375,7 @@ def test_a_seed_into_a_full_store_names_the_store_as_full(tmp_path, monkeypatch,
     def refuse(*_a, **_k):
         raise OSError(2, "ENOENT")
 
-    monkeypatch.setattr(moy_carts, "seed_packed", refuse)
+    monkeypatch.setattr(moy_seed, "seed_packed", refuse)
     monkeypatch.setattr(os, "statvfs",
                         lambda _p: (4096, 4096, 352, 0, 0, 0, 0, 0, 0, 255),
                         raising=False)

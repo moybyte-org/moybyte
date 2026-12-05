@@ -496,6 +496,12 @@ NOT_A_SERVICE = {
                    "panel light for Brightness to set, so it offers no "
                    "Brightness row (Settings, the control center, the "
                    "desk's power rows). The boards keep the class default",
+    "pad_watch": "per-frame state over services already attached: the board's "
+                 "handle_input reads, through it, which pads its USB host and "
+                 "BLE central (ws.usb_input, the keyboard) hold "
+                 "(device/wire_input.PadWatch). The host and the browser keep "
+                 "the class default None: their pads join through the page's "
+                 "events",
 }
 
 

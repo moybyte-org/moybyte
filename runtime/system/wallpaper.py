@@ -1074,7 +1074,7 @@ class Wallpaper:
             self._refused = None
             note = getattr(getattr(ws, "notices", None), "notice", None)
             if note is not None:
-                note("WALLPAPER OFF", "%s couldn't start" % title, "warn")
+                note("Wallpaper off", "%s couldn't start" % title, "warn")
         # The desk's fill: the theme's backdrop over its `desktop` (NONE, a
         # picture or cart that draws nothing, a struck-out wallpaper), on the
         # SYSTEM canvas -- the surface the desktop actually shows (#39; the

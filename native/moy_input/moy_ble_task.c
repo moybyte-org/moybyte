@@ -18,8 +18,16 @@
 // sharing costs the S3s no internal SRAM.
 //
 // PERSISTENCE is NVS: the bonds are NimBLE's own store (CONFIG_BT_NIMBLE_NVS_PERSIST),
-// and the machine's settings -- enabled, the picked keyboard's address and
-// name -- are namespace "moy_ble".
+// and the machine's settings -- enabled, and each paired peripheral's address
+// and name -- are namespace "moy_ble": the first peripheral's under "pref" and
+// "name", peripheral i's under "pref<i>" and "name<i>".
+//
+// THE BUDGET is NimBLE's configuration: as many links as it holds
+// connections (CONFIG_BT_NIMBLE_MAX_CONNECTIONS; the `ble` API's connections
+// share them), capped by a companion controller's own limit where the board
+// names one (MOY_INPUT_BLE_LINKS), and as many peripherals paired as it
+// keeps bonds (CONFIG_BT_NIMBLE_MAX_BONDS), so no pairing evicts a paired
+// peripheral's bond.
 
 #include "moy_kmem.h"
 
@@ -37,6 +45,7 @@
 #define ESP_PLATFORM 1
 #endif
 
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -69,6 +78,12 @@ typedef struct {
     uint32_t app_ms;
     ble_addr_t app_peer;
     uint16_t app_conn;
+    // a read's value as its pieces come (op_read), the report map the longest:
+    // one for every link, as the machine has one read out at a time (moy_hid.h,
+    // THE MAP); `rconn` the link it is for
+    uint8_t rbuf[512];
+    uint16_t rn;
+    uint16_t rconn;
 } ble_t;
 static moy_hid_t *s_h;
 #define B ((ble_t *)s_h)
@@ -82,7 +97,7 @@ static moy_drv_lock_t s_verb_lock = portMUX_INITIALIZER_UNLOCKED;
 
 // -- the verbs the frame queues ---------------------------------------------------
 
-enum { V_NONE, V_ENABLE, V_DISABLE, V_DISCOVER, V_PICK, V_FORGET, V_SCAN };
+enum { V_NONE, V_ENABLE, V_DISABLE, V_DISCOVER, V_PICK, V_FORGET, V_SCAN, V_FORGET_ONE };
 #define VERBS 4
 static struct {
     uint8_t v;
@@ -112,6 +127,7 @@ static void verb_run(struct ble_npl_event *ev) {
             case V_PICK: moy_hid_pick(s_h, &addr); break;
             case V_FORGET: moy_hid_forget(s_h); break;
             case V_SCAN: moy_hid_scan(s_h); break;
+            case V_FORGET_ONE: moy_hid_forget_peer(s_h, &addr); break;
         }
     }
 }
@@ -236,7 +252,9 @@ int moy_gatt_gap_event(struct ble_gap_event *e, void *arg);
 // event goes on to the side that made it, for the connection's life.
 static int conn_event(struct ble_gap_event *event, void *arg) {
     int client = (int)(intptr_t)arg;
-    if (event->type == BLE_GAP_EVENT_CONNECT || event->type == BLE_GAP_EVENT_DISCONNECT) {
+    // Only an attempt's CONNECT ends it: another link's DISCONNECT may come
+    // while the next attempt is out.
+    if (event->type == BLE_GAP_EVENT_CONNECT) {
         moy_scan_connected(&B->scan, client);
         arm();
     }
@@ -343,9 +361,56 @@ static int op_write(void *ctx, uint16_t conn, uint16_t handle, const uint8_t *sr
     return rc == 0 ? 0 : -1;
 }
 
+// A long read's pieces gathered, the machine told once it is whole (a value
+// past rbuf keeps its first bytes). A read whose link the machine let go of
+// while it was out, another link's read since, is left to end unheard.
+static int read_cb(uint16_t conn, const struct ble_gatt_error *err, struct ble_gatt_attr *attr,
+                   void *arg) {
+    uint16_t handle = (uint16_t)(uintptr_t)arg;
+    if (conn != B->rconn) {
+        return 1;                       // nonzero: the procedure ends here
+    }
+    if (err->status == 0 && attr != NULL) {
+        uint16_t len = OS_MBUF_PKTLEN(attr->om), room = (uint16_t)(sizeof(B->rbuf) - B->rn);
+        uint16_t take = len < room ? len : room;
+        ble_hs_mbuf_to_flat(attr->om, B->rbuf + B->rn, take, NULL);
+        B->rn = (uint16_t)(B->rn + take);
+        return 0;
+    }
+    int status = err->status == BLE_HS_EDONE ? 0 : err->status;
+    moy_hid_on_read(s_h, conn, handle, B->rbuf, B->rn, status);
+    return 0;
+}
+
+static int op_read(void *ctx, uint16_t conn, uint16_t handle) {
+    (void)ctx;
+    B->rn = 0;
+    B->rconn = conn;
+    return ble_gattc_read_long(conn, handle, 0, read_cb, (void *)(uintptr_t)handle) == 0 ? 0 : -1;
+}
+
 static void op_forget(void *ctx) {
     (void)ctx;
     ble_store_clear();
+}
+
+static void op_forget_bond(void *ctx, const moy_hid_addr_t *peer) {
+    (void)ctx;
+    ble_addr_t a;
+    addr_to_ble(peer, &a);
+    ble_store_util_delete_peer(&a);
+}
+
+// Peripheral i's NVS keys: "pref" and "name" for the first, "pref<i>" and
+// "name<i>" after it.
+static void peer_keys(int i, char *pref, char *name) {
+    if (i == 0) {
+        strcpy(pref, "pref");
+        strcpy(name, "name");
+    } else {
+        snprintf(pref, 8, "pref%d", i);
+        snprintf(name, 8, "name%d", i);
+    }
 }
 
 static void op_save(void *ctx, const moy_hid_t *h) {
@@ -355,14 +420,18 @@ static void op_save(void *ctx, const moy_hid_t *h) {
         return;
     }
     nvs_set_u8(nv, "on", h->enabled);
-    if (h->has_pref) {
-        uint8_t blob[7] = {h->pref.type};
-        memcpy(&blob[1], h->pref.a, 6);
-        nvs_set_blob(nv, "pref", blob, sizeof(blob));
-        nvs_set_str(nv, "name", h->name);
-    } else {
-        nvs_erase_key(nv, "pref");
-        nvs_erase_key(nv, "name");
+    for (int i = 0; i < MOY_HID_PEERS; i++) {
+        char kp[8], kn[8];
+        peer_keys(i, kp, kn);
+        if (i < h->npeers) {
+            uint8_t blob[7] = {h->peers[i].addr.type};
+            memcpy(&blob[1], h->peers[i].addr.a, 6);
+            nvs_set_blob(nv, kp, blob, sizeof(blob));
+            nvs_set_str(nv, kn, h->peers[i].name);
+        } else {
+            nvs_erase_key(nv, kp);
+            nvs_erase_key(nv, kn);
+        }
     }
     nvs_commit(nv);
     nvs_close(nv);
@@ -375,19 +444,25 @@ static void load(moy_hid_t *h) {
     }
     uint8_t on = 1;
     nvs_get_u8(nv, "on", &on);
-    uint8_t blob[7];
-    size_t n = sizeof(blob);
-    char name[MOY_HID_NAME] = "";
-    size_t len = sizeof(name);
-    moy_hid_addr_t pref;
-    bool has = nvs_get_blob(nv, "pref", blob, &n) == ESP_OK && n == sizeof(blob);
-    if (has) {
-        pref.type = blob[0];
-        memcpy(pref.a, &blob[1], 6);
-        nvs_get_str(nv, "name", name, &len);
+    moy_hid_peer_t peers[MOY_HID_PEERS];
+    uint8_t n = 0;
+    for (int i = 0; i < MOY_HID_PEERS; i++) {
+        char kp[8], kn[8];
+        peer_keys(i, kp, kn);
+        uint8_t blob[7];
+        size_t bn = sizeof(blob);
+        if (nvs_get_blob(nv, kp, blob, &bn) != ESP_OK || bn != sizeof(blob)) {
+            continue;
+        }
+        moy_hid_peer_t *p = &peers[n++];
+        p->addr.type = blob[0];
+        memcpy(p->addr.a, &blob[1], 6);
+        size_t len = sizeof(p->name);
+        p->name[0] = 0;
+        nvs_get_str(nv, kn, p->name, &len);
     }
     nvs_close(nv);
-    moy_hid_load(h, on != 0, has ? &pref : NULL, name);
+    moy_hid_load(h, on != 0, peers, n);
 }
 
 static uint32_t op_ms(void *ctx) {
@@ -397,7 +472,7 @@ static uint32_t op_ms(void *ctx) {
 
 static const moy_hid_ops_t s_ops = {
     op_scan, op_scan_stop, op_connect, op_disconnect, op_pair, op_disc_svcs, op_disc_chrs,
-    op_disc_dscs, op_write, op_forget, op_save, op_ms, NULL,
+    op_disc_dscs, op_write, op_read, op_forget, op_forget_bond, op_save, op_ms, NULL,
 };
 
 // -- the GAP events ----------------------------------------------------------------
@@ -623,6 +698,11 @@ moy_hid_t *moy_ble_hid(void) {
         // a report is stamped as the host task takes it off the controller's queue
         moy_input_source_events(t, h, MOY_EV_FIFO, MOY_EV_DEPTH);
         moy_hid_init(s_h, &s_ops, t, h);
+        int links = MYNEWT_VAL(BLE_MAX_CONNECTIONS);
+        #if defined(MOY_INPUT_BLE_LINKS)
+        links = links < MOY_INPUT_BLE_LINKS ? links : MOY_INPUT_BLE_LINKS;
+        #endif
+        moy_hid_budget(s_h, (uint8_t)links, (uint8_t)MYNEWT_VAL(BLE_STORE_MAX_BONDS));
         load(s_h);
         s_inited = true;
     }
@@ -747,6 +827,7 @@ bool moy_ble_verb(uint8_t verb, const moy_hid_addr_t *addr) {
         [MOY_BLE_ENABLE] = V_ENABLE, [MOY_BLE_DISABLE] = V_DISABLE,
         [MOY_BLE_DISCOVER] = V_DISCOVER, [MOY_BLE_PICK] = V_PICK,
         [MOY_BLE_FORGET] = V_FORGET, [MOY_BLE_SCAN] = V_SCAN,
+        [MOY_BLE_FORGET_ONE] = V_FORGET_ONE,
     };
     if (verb >= sizeof(MAP)) {
         return false;
@@ -763,13 +844,12 @@ bool moy_ble_verb(uint8_t verb, const moy_hid_addr_t *addr) {
             return true;
         }
         if (verb == MOY_BLE_FORGET) {
-            h->has_pref = false;
+            h->npeers = 0;
             h->ndev = 0;
-            h->name[0] = 0;
             op_save(NULL, h);
             return true;
         }
-        return false;
+        return false;                   // a bond is forgotten with the host up
     }
     return post(MAP[verb], addr);
 }

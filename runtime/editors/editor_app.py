@@ -1033,7 +1033,7 @@ class EditorApp:
     def head_sync(self):
         """The console's values the head row shows, written into its state
         (before each of its passes: a strip drawn, a tap, the bar's keys)."""
-        self._head_zone.engine.run(self._head_write)
+        self._head().engine.run(self._head_write)
 
     def _head_write(self):
         import editor_ui
@@ -1183,16 +1183,16 @@ class EditorApp:
                     and _quiet(proj._map_history() if proj is not None else None))
         if tab == "blocks":
             # ...and the scene its workspace edits beside it, which its commit saves
-            blk = getattr(getattr(ws, "block_ui", None), "blocks_ed", None)
-            se = getattr(getattr(ws, "scene_ui", None), "sceneedit", None)
+            blk = getattr(ws.built("block_ui"), "blocks_ed", None)
+            se = getattr(ws.built("scene_ui"), "sceneedit", None)
             return (blk is not None and not getattr(blk, "dirty", True)
                     and not getattr(se, "dirty", False))
         if tab == "scene":
-            se = getattr(getattr(ws, "scene_ui", None), "sceneedit", None)
+            se = getattr(ws.built("scene_ui"), "sceneedit", None)
             return (se is not None and not getattr(se, "dirty", True)
                     and _quiet(proj._scene_history() if proj is not None else None))
         if tab == "music":
-            me = getattr(getattr(ws, "music_ui", None), "musicedit", None)
+            me = getattr(ws.built("music_ui"), "musicedit", None)
             return (me is not None and not getattr(me, "dirty", True)
                     and _quiet(proj._music_history() if proj is not None else None))
         if tab == "cards":
@@ -1246,6 +1246,13 @@ class EditorApp:
                 wrote = True
         if wrote:
             self.ws.mark_dirty()      # a commit may move what the Editor shows
+
+    def release(self):
+        """The Editor was left with its workspace (`Workstation.release_editor`):
+        it lets go of the project and of its head row's page, which the next
+        visit makes again (`bar_zone`)."""
+        self.project = None
+        self._head_zone = None
 
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the

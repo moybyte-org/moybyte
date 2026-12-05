@@ -6,6 +6,7 @@
 #   MusicEditor.duplicate_sfx     a whole sound or track appended as a copy
 #   MusicEditor.add_clip          a recording appended as a sound, and recut_clip one recorded over (SPEC.md 8.4)
 #   MusicEditor.select_slot       the song's lanes: a slot picked, assign, add_row, the slot menu's verbs
+#   MusicEditor.delete_sound      a sound emptied in place, its slots silent, the bank's last dropped
 #   MusicEditor.asks              a shared sound's once-only ask, and the copy Just this one makes
 #   MusicEditor.set_wave          a step's wave, volume and effect, a sound's Rate and loop, the song's Tempo
 #   MusicEditor._snapshot         what one undo step records
@@ -879,6 +880,70 @@ class MusicEditor(OpHistoryMixin):
         """The selected slots silent; one undo step."""
         self.assign(_ME_REST)
 
+    # -- a sound deleted -------------------------------------------------------
+    def plays(self, sid):
+        """How many slots of every song play sound `sid`."""
+        n = 0
+        for t in self.bank.music:
+            n += self.uses(sid, t)
+        return n
+
+    def _blank(self, i):
+        """Whether sound `i` holds nothing and no slot plays it: no name, no
+        recording, every step a rest."""
+        s = self.bank.sfx[i]
+        if getattr(s, "name", None) or getattr(s, "clip", None) is not None or self.plays(i):
+            return False
+        for st in s.steps:
+            if st[0] >= 0:
+                return False
+        return True
+
+    def delete_sound(self, sid=None):
+        """Sound `sid` (the open one by default) emptied in place, as a new
+        sound is, and every song's slot that plays it silent; every other
+        sound keeps its number, since a cart's code and its songs name
+        sounds by it. The bank's last sound goes instead, and with it the
+        empty ones before it that no slot plays (the first always stays).
+        One undo step."""
+        bank = self.bank
+        sid = self.sfx_idx if sid is None else sid
+        n = len(bank.sfx)
+        fresh = self._new_sfx() if 0 <= sid < n else None
+        if fresh is None:
+            return
+        drop = sid if sid == n - 1 and sid > 0 else n
+        while drop < n and drop > 1 and self._blank(drop - 1):
+            drop -= 1
+        s = bank.sfx[sid]
+        clip = getattr(s, "clip", None)
+        if clip and clip not in self._takes:
+            self._takes[clip] = s.pcm
+        tracks = [k for k in range(len(bank.music)) if self.uses(sid, bank.music[k])]
+        self._push_undo(list(range(drop, n)) if drop < n else [sid], tracks, own=False)
+        for t in bank.music:
+            for i in range(len(t.pattern)):
+                for lane in range(self.width(t)):
+                    if self.lane_sound(i, lane, t) == sid:
+                        self._put(t, i, lane, _ME_REST)
+        s.steps = fresh.steps
+        s.speed = fresh.speed
+        s.loop = fresh.loop
+        s.loop_start = 0
+        s.filters = 0
+        s.name = None
+        s.clip = None
+        s.pcm = None
+        while len(bank.sfx) > drop:
+            bank.sfx.pop()
+        for k in [sid] + list(range(drop, n)):
+            self.shared.pop(k, None)
+        if self.mark is not None and self.mark[0] == sid:
+            self.mark = None
+        self.step = 0
+        self._clamp()
+        self._commit_op()
+
     # -- a shared sound's once-only ask ---------------------------------------
     def asks(self):
         """Whether an edit of the slot's sound must ask first: it plays in
@@ -1338,7 +1403,7 @@ class MusicEditor(OpHistoryMixin):
     def _snap_sfx(self, i):
         s = self.bank.sfx[i]
         return [i, [list(st) for st in s.steps], s.speed, s.loop, getattr(s, "loop_start", 0),
-                getattr(s, "name", None), getattr(s, "clip", None)]
+                getattr(s, "name", None), getattr(s, "clip", None), getattr(s, "filters", 0)]
 
     def _snap_track(self, i):
         t = self.bank.music[i]
@@ -1392,7 +1457,7 @@ class MusicEditor(OpHistoryMixin):
             if t is None:
                 return
             bank.music.append(t)
-        for i, steps, speed, loop, loop_start, name, clip in sfx:
+        for i, steps, speed, loop, loop_start, name, clip, filters in sfx:
             if not 0 <= i < len(bank.sfx):
                 continue
             obj = bank.sfx[i]
@@ -1401,6 +1466,7 @@ class MusicEditor(OpHistoryMixin):
             obj.loop = loop
             obj.loop_start = loop_start
             obj.name = name
+            obj.filters = filters
             if clip != getattr(obj, "clip", None) or (clip is not None and obj.pcm is None):
                 obj.clip = clip
                 if clip in self._takes:

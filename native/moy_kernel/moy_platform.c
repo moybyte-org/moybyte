@@ -3,6 +3,32 @@
 #include "moy_platform.h"
 
 #ifdef MOY_ON_BOARD
+#include <stdlib.h>
+
+#include "moy_kmem.h"
+
+#ifdef MOY_HAS_PSRAM
+// The control block is made here, outside any lock, and the first to publish
+// its handle wins; a loser's is given back. The handle is the block.
+static SemaphoreHandle_t made(moy_mutex_t *m) {
+    SemaphoreHandle_t h = __atomic_load_n(&m->h, __ATOMIC_ACQUIRE);
+    if (h != NULL) {
+        return h;
+    }
+    StaticSemaphore_t *buf = moy_kalloc(sizeof *buf, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+    if (buf == NULL) {
+        abort();
+    }
+    SemaphoreHandle_t fresh = m->recursive ? xSemaphoreCreateRecursiveMutexStatic(buf)
+        : xSemaphoreCreateMutexStatic(buf);
+    if (!__atomic_compare_exchange_n(&m->h, &h, fresh, false, __ATOMIC_ACQ_REL,
+                                     __ATOMIC_ACQUIRE)) {
+        vSemaphoreDelete(fresh);
+        moy_kfree(buf);
+    }
+    return __atomic_load_n(&m->h, __ATOMIC_ACQUIRE);
+}
+#else
 static portMUX_TYPE s_made = portMUX_INITIALIZER_UNLOCKED;
 
 static SemaphoreHandle_t made(moy_mutex_t *m) {
@@ -16,6 +42,7 @@ static SemaphoreHandle_t made(moy_mutex_t *m) {
     }
     return m->h;
 }
+#endif
 
 void moy_mutex_init(moy_mutex_t *m, bool recursive) {
     m->h = NULL;
@@ -46,6 +73,9 @@ void moy_mutex_unlock(moy_mutex_t *m) {
 void moy_mutex_destroy(moy_mutex_t *m) {
     if (m->h != NULL) {
         vSemaphoreDelete(m->h);
+#ifdef MOY_HAS_PSRAM
+        moy_kfree((void *)m->h);
+#endif
         m->h = NULL;
     }
 }

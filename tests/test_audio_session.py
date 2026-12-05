@@ -10,7 +10,7 @@ import json
 import pytest
 
 from runtime import moy_spine
-from runtime.audio import AudioBank, SFX
+from runtime.audio import AudioBank, SFX, MusicTrack
 import audio_synth
 
 na = None
@@ -107,8 +107,8 @@ def test_a_refused_bank_leaves_a_live_silent_session():
 
 
 def test_a_bank_swap_holds_the_lock_for_microseconds_whatever_its_size():
-    """The parse runs outside the lock; the lock covers a pointer swap and a
-    voice reset. A board's feeder never waits on a big bank.
+    """The parse runs outside the lock; the lock covers a pointer swap and
+    the play's carry onto it. A board's feeder never waits on a big bank.
 
     Each swap is read alone and the FASTEST of each kind compared: the stats
     are maxima, and on a loaded host one preempted hold of a few microseconds
@@ -126,6 +126,89 @@ def test_a_bank_swap_holds_the_lock_for_microseconds_whatever_its_size():
         parse.append(st[9])
         hold.append(st[8])
     assert min(parse) > min(hold) * 4, (parse, hold)
+
+
+# -- an edit of the bank under a playing song -------------------------------------
+#
+# A bank swap is an edit of the bank the session plays (the Music editor's,
+# Editor Junior's Hear): what plays goes on where it is, over the new sounds.
+
+TUNE = [60, 62, 64, 65, 67, 69, 71, 72] * 2     # 16 steps at 8 a second: a 2 s row
+
+
+def _tune(pitches, speed=8):
+    return SFX([[p, 1, 5] if p >= 0 else [-1, 1, 0] for p in pitches], speed=speed)
+
+
+def _song(*sfx, row=(0,), speed=0.5):
+    return json.dumps(AudioBank(list(sfx), [MusicTrack([list(row)], speed, True)]).to_dict())
+
+
+def _dump(h, n):
+    buf = bytearray(2 * n)
+    na.dump(h, buf, n)
+    return bytes(buf)
+
+
+def test_a_bank_edit_plays_the_song_on_from_where_it_is():
+    """The same bank again sounds as if nothing was swapped; a step changed
+    ahead of the song is heard when the song reaches it, and not before."""
+    edited = list(TUNE)
+    edited[12] = 48
+    same, new = _song(_tune(TUNE)), _song(_tune(edited))
+    a, b, c = _open(), _open(), _open()
+    for h, text in ((a, same), (b, same), (c, new)):
+        na.bank(h, text)
+        na.music(h, 0)
+        _dump(h, 4000)                              # 0.5 s in: step 4
+    na.bank(a, same)
+    assert _dump(a, 2000) == _dump(b, 2000)         # 0.75 s in: step 6
+    _dump(c, 2000)
+    na.bank(a, new)
+    heard, was, edit = _dump(a, 8000), _dump(b, 8000), _dump(c, 8000)
+    assert heard == edit                            # the song as edited, from step 6
+    assert heard[:12000] == was[:12000] and heard != was    # step 12 is 1.5 s in
+
+
+def test_a_tempo_change_keeps_the_song_s_place_in_its_beats():
+    """Twice the tempo at step 4 of 8 sounding steps: the four left sound for
+    a quarter second (the place kept in beats, not in milliseconds, which
+    would be past them, and not restarted, which would sound half a second)."""
+    tune = [60] * 8 + [-1] * 8
+    a = _open()
+    na.bank(a, _song(_tune(tune, 8), speed=0.5))
+    na.music(a, 0)
+    _dump(a, 4000)
+    na.bank(a, _song(_tune(tune, 16), speed=1))
+    assert any(_dump(a, 1900))
+    assert not any(_dump(a, 1600)[400:])           # its slew done by 0.26 s
+
+
+def test_a_lane_turned_off_or_on_mid_row_plays_from_where_the_row_is():
+    """A lane of the playing row emptied stops at once; given a sound again,
+    the sound starts where the row is (here in its silent half, so nothing
+    sounds), not from its first step."""
+    bed = _tune([-1] * 16)
+    drum = _tune([60] * 4 + [-1] * 12)
+    a = _open()
+    na.bank(a, _song(bed, drum, row=(0, 1)))
+    na.music(a, 0)
+    assert na.active(a) & 0xF == 0xC
+    _dump(a, 1000)
+    na.bank(a, _song(bed, drum, row=(0, -1)))
+    assert na.active(a) & 0xF == 0x8
+    _dump(a, 3000)                                  # 0.5 s in: step 4
+    na.bank(a, _song(bed, drum, row=(0, 1)))
+    assert na.active(a) & 0xF == 0xC and not any(_dump(a, 4000))
+
+
+def test_a_song_the_new_bank_lacks_stops():
+    a = _open()
+    na.bank(a, _song(_tune(TUNE)))
+    na.music(a, 0)
+    _dump(a, 1000)
+    na.bank(a, json.dumps(AudioBank([_tune(TUNE)], []).to_dict()))
+    assert na.active(a) == 0
 
 
 def test_hush_silences_every_session_and_closes_none():

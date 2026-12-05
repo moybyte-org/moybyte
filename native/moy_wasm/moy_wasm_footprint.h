@@ -12,6 +12,7 @@
 #ifndef MOY_WASM_FOOTPRINT_H
 #define MOY_WASM_FOOTPRINT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 // The run thread's stack: its size, and whether it lives in PSRAM. Each board
@@ -98,20 +99,79 @@ static inline uint64_t moy_wasm_file_block(uint64_t memory, uint64_t file_len)
     return b > file_len ? b : file_len;
 }
 
+// A block of `n` bytes as the heap must find it in one piece: none where it
+// is made of PSRAM pages (`pages_from`: native/moy_pages/moy_pages.h's
+// MOY_PAGES_MIN on a board with a page window, 0 where there is none), which
+// a heap in pieces gives while the pieces add up.
+static inline uint64_t moy_wasm_piece(uint64_t n, uint64_t pages_from)
+{
+    return pages_from && n >= pages_from ? 0 : n;
+}
+
+// The block a cart's module file is read into, as the engine sizes it: the
+// file's own where the linear memory will be pages (it takes no block back),
+// else moy_wasm_file_block's.
+static inline uint64_t moy_wasm_file_read(uint64_t memory, uint64_t file_len,
+                                          uint64_t pages_from)
+{
+    return moy_wasm_piece(memory, pages_from) || !memory
+        ? moy_wasm_file_block(memory, file_len) : file_len;
+}
+
 // A load's footprint for a cart declaring `memory` bytes of linear memory
 // whose module file is `module_len` bytes. `*total` is what the load holds at
 // its peak: the file's block (which the linear memory takes back), the pool,
 // the text and data the loader maps (at most the module's own size) and the
 // run stack when it is in PSRAM. `*block` is the largest single free block
-// that peak asks the heap for.
+// that peak asks the heap for: the text always, and the file, the pool and
+// the linear memory where they are not pages (`pages_from`, moy_wasm_piece).
 static inline void moy_wasm_footprint(uint64_t memory, uint64_t module_len,
-                                      uint64_t *total, uint64_t *block)
+                                      uint64_t pages_from, uint64_t *total,
+                                      uint64_t *block)
 {
     uint64_t file = moy_wasm_file_block(memory, module_len);
     uint64_t pool = moy_wasm_pool_bytes(module_len);
-    uint64_t big = file > pool ? file : pool;
     *total = file + pool + module_len + (MOY_WASM_STACK_PSRAM ? MOY_WASM_STACK_BYTES : 0);
+    uint64_t big = moy_wasm_piece(moy_wasm_file_read(memory, module_len, pages_from), pages_from);
+    uint64_t p = moy_wasm_piece(pool, pages_from);
+    big = big > p ? big : p;
     *block = moy_wasm_heap_block(big > module_len ? big : module_len);
+}
+
+// The bytes of a load's peak that are pages (moy_wasm_piece): the pool and,
+// for AOT, the file or the linear memory, whichever is more (the file is
+// freed before the memory is made); for the interpreter, the file and the
+// memory both. 0 on a board with no page window.
+static inline uint64_t moy_wasm_paged(uint64_t memory, uint64_t module_len, bool interp,
+                                      uint64_t pages_from)
+{
+    if (!pages_from) {
+        return 0;
+    }
+    uint64_t file = moy_wasm_file_read(memory, module_len, pages_from);
+    uint64_t pool = interp ? moy_wasm_interp_pool_bytes(module_len)
+                           : moy_wasm_pool_bytes(module_len);
+    uint64_t f = moy_wasm_piece(file, pages_from) ? 0 : file;
+    uint64_t m = moy_wasm_piece(memory, pages_from) ? 0 : memory;
+    uint64_t p = moy_wasm_piece(pool, pages_from) ? 0 : pool;
+    return p + (interp ? f + m : (f > m ? f : m));
+}
+
+// The free PSRAM a load can count on for its `total`: all of `free_` where
+// none of it is pages; else no more than the one-piece part and the whole
+// pages the heap's free blocks hold (`room`, moy_pages_room) once its
+// largest one-piece block, the text, has taken its place, which may cost
+// that block and two pages of room. A heap in pieces too small for pages
+// reads as less free than it holds, so the fit sends a load it would fail.
+static inline uint64_t moy_wasm_usable(uint64_t free_, uint64_t room, uint64_t total,
+                                       uint64_t paged, uint64_t block)
+{
+    if (paged == 0) {
+        return free_;
+    }
+    uint64_t placed = block + 2u * 65536u;
+    uint64_t u = (room > placed ? room - placed : 0) + (total > paged ? total - paged : 0);
+    return u < free_ ? u : free_;
 }
 
 // A load's footprint for an INTERPRETED session (main.wasm, no module for
@@ -122,15 +182,40 @@ static inline void moy_wasm_footprint(uint64_t memory, uint64_t module_len,
 // linear memory are two separate allocations, live together, on top of the
 // interpreter's own (smaller) pool.
 static inline void moy_wasm_interp_footprint(uint64_t memory, uint64_t module_len,
-                                             uint64_t *total, uint64_t *block)
+                                             uint64_t pages_from, uint64_t *total,
+                                             uint64_t *block)
 {
     uint64_t file = moy_wasm_file_block(memory, module_len);
     uint64_t mem = memory ? moy_wasm_heap_block(memory) : 0;
     uint64_t pool = moy_wasm_interp_pool_bytes(module_len);
-    uint64_t big = file > mem ? file : mem;
-    big = big > pool ? big : pool;
     *total = file + mem + pool + (MOY_WASM_STACK_PSRAM ? MOY_WASM_STACK_BYTES : 0);
-    *block = moy_wasm_heap_block(big);
+    uint64_t big = moy_wasm_piece(moy_wasm_file_read(memory, module_len, pages_from), pages_from);
+    uint64_t m = moy_wasm_piece(mem, pages_from);
+    uint64_t p = moy_wasm_piece(pool, pages_from);
+    big = big > m ? big : m;
+    big = big > p ? big : p;
+    *block = big ? moy_wasm_heap_block(big) : 0;
+}
+
+// The free PSRAM a cart's load can count on: moy_wasm_usable over the load's
+// own footprint and the part of it that is pages, for a cart declaring
+// `memory` bytes of linear memory whose module file is `module_len` bytes,
+// interpreted or not. `free_` is the heap's free total and `room` the pages
+// its free blocks hold (moy_pages_room). The one answer both fit checks read:
+// the kernel's VM-stop verdict (native/moy_play/moy_play_stop.c) and the
+// Player's (moy_wasm.usable).
+static inline uint64_t moy_wasm_usable_free(uint64_t memory, uint64_t module_len, bool interp,
+                                            uint64_t pages_from, uint64_t free_,
+                                            uint64_t room)
+{
+    uint64_t total, block;
+    if (interp) {
+        moy_wasm_interp_footprint(memory, module_len, pages_from, &total, &block);
+    } else {
+        moy_wasm_footprint(memory, module_len, pages_from, &total, &block);
+    }
+    uint64_t paged = moy_wasm_paged(memory, module_len, interp, pages_from);
+    return moy_wasm_usable(free_, room, total, paged, block);
 }
 
 #endif

@@ -641,6 +641,7 @@ int moy_os_on_session(thr_t *t, void (*fn)(void *arg), void *arg) {
 // hop's wait nor a here row's time is its wake's cost; a queue that is full
 // answers EAGAIN.
 
+#if MOY_OS_APP
 typedef struct {
     const moy_app_run_t *run;
     uint32_t row;
@@ -650,6 +651,7 @@ typedef struct {
     size_t cap;
     int32_t r;
 } role_call_t;
+#endif // MOY_OS_APP
 
 // fn(arg) on the VM's task for service `p`, the calling thread waiting until
 // it has run (moy_vmq_hop): its wait is moved out of the wake that made it.
@@ -671,6 +673,7 @@ static bool vm_hop(moy_os_proc_t *p, void (*fn)(void *), void *arg) {
     return rc == MOY_VMQ_OK;
 }
 
+#if MOY_OS_APP
 // A row answered on the module's own thread: its time is the console's (the
 // store's lock and its medium), moved out of the wake that made it as a
 // hop's wait is.
@@ -699,6 +702,7 @@ static void role_body(void *arg) {
         moy_vmq_defer();
     }
 }
+#endif // MOY_OS_APP
 
 static void put32(uint8_t *q, uint32_t v) {
     q[0] = (uint8_t)v;
@@ -707,6 +711,7 @@ static void put32(uint8_t *q, uint32_t v) {
     q[3] = (uint8_t)(v >> 24);
 }
 
+#if MOY_OS_APP
 // The errno of a door's negative answer (native/os_calls.json's errors).
 static int role_errno(int32_t r) {
     switch (-r) {
@@ -717,6 +722,7 @@ static int role_errno(int32_t r) {
             return role_errno(-MOY_APP_FALLBACK);
     }
 }
+#endif // MOY_OS_APP
 
 // The errno of an event queue's code (native/os_calls.json's evq_errors).
 static int evq_errno(int rc) {
@@ -731,6 +737,18 @@ static int evq_errno(int rc) {
 
 #define MOY_OS_CALL_ARGS 8u          // a row's registers bound its fields
 
+#if !MOY_OS_APP
+int32_t moy_os_call(uint32_t row, int how, const moy_os_arg_t *a, int n, void *out, size_t cap) {
+    (void)row;
+    (void)how;
+    (void)a;
+    (void)n;
+    (void)out;
+    (void)cap;
+    moy_os_errno_set(ENOSYS);
+    return -1;
+}
+#else
 int32_t moy_os_call(uint32_t row, int how, const moy_os_arg_t *a, int n, void *out, size_t cap) {
     thr_t *t = moy_os_enter();
     moy_os_proc_t *p = t != NULL ? t->p : NULL;
@@ -814,6 +832,7 @@ int32_t moy_os_call(uint32_t row, int how, const moy_os_arg_t *a, int n, void *o
     }
     return r;
 }
+#endif // MOY_OS_APP
 
 // -- the rows: the process ---------------------------------------------------------
 

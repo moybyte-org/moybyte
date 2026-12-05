@@ -135,7 +135,7 @@ def _nothing():
         ui.label("Nothing picked", wrap="word", lines=2)
     with ui.row("none_help", pad="{pad}"):
         ui.label("Tap an actor to change it, or take the stamp to place one", tone="dim",
-                 wrap="word", lines=4)
+                 wrap="word", lines=6)
 
 
 def _actor():

@@ -22,19 +22,22 @@ uint16_t moy_scr_mix(uint16_t a, uint16_t b, int k) {
 
 // ---- the passes -----------------------------------------------------------------
 
-// The band's rows, turned into the framebuffer (copied, unturned).
+// The band's drawn columns, turned into the framebuffer (copied, unturned).
 static void turn(const moy_scr_t *s) {
+    if (s->dx1 <= s->dx0) {
+        return;
+    }
     if (s->rot == 0) {
         for (int j = s->y0; j < s->y1; j++) {
-            memcpy(s->fb + (size_t)j * (size_t)s->fb_w,
-                   s->px + (size_t)(j - s->y0) * (size_t)s->stride,
-                   (size_t)s->w * sizeof(uint16_t));
+            memcpy(s->fb + (size_t)j * (size_t)s->fb_w + (size_t)s->dx0,
+                   s->px + (size_t)(j - s->y0) * (size_t)s->stride + (size_t)s->dx0,
+                   (size_t)(s->dx1 - s->dx0) * sizeof(uint16_t));
         }
         return;
     }
     for (int j = s->y0; j < s->y1; j++) {
         const uint16_t *row = s->px + (size_t)(j - s->y0) * (size_t)s->stride;
-        for (int i = 0; i < s->w; i++) {
+        for (int i = s->dx0; i < s->dx1; i++) {
             int fx, fy;
             switch (s->rot) {
                 case 90:  fx = j;            fy = s->w - 1 - i; break;
@@ -58,6 +61,8 @@ int moy_scr_draw(moy_scr_t *s, moy_scr_paint_t paint, const void *ctx) {
         s->stride = s->fb_w;
         s->y0 = 0;
         s->y1 = s->h;
+        s->dx0 = 0;
+        s->dx1 = s->w;
         paint(s, ctx);
     } else if (s->band != NULL && s->band_rows > 0) {
         for (int y = 0; y < s->h; y += s->band_rows) {
@@ -65,6 +70,8 @@ int moy_scr_draw(moy_scr_t *s, moy_scr_paint_t paint, const void *ctx) {
             s->stride = s->w;
             s->y0 = y;
             s->y1 = y + s->band_rows < s->h ? y + s->band_rows : s->h;
+            s->dx0 = 0;
+            s->dx1 = s->w;
             paint(s, ctx);
             if (s->out != NULL) {
                 s->out(s, s->out_ctx);

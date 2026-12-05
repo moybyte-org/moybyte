@@ -5,7 +5,7 @@ and the text console.
 """
 
 from runtime import ui_draw
-from ws_helpers import build_ws, build_ws_with_cart, no_unlock_banner
+from ws_helpers import build_desktop_ws, build_ws, build_ws_with_cart, no_unlock_banner, select_on_home
 
 DT = 1 / 30
 
@@ -44,6 +44,30 @@ def test_a_crash_opens_the_stop_card_with_see_why_restart_home_and_details(tmp_p
     p.choose_row(p.SEE_WHY)                      # the crash-to-code throw
     assert ws.screen == "menu" and ws.menu_view == "code"
     assert ws.crash_popup and not p.open
+
+
+def test_the_desks_stop_card_keeps_a_crashs_error_under_details(tmp_path):
+    """On the desk a crash's error stands under the sentence, and stays
+    there with Details chosen (pause_ui's derive over @desk, pushed to the
+    engine as the desk's after the commit that chose it)."""
+    ws = no_unlock_banner(build_desktop_ws(tmp_path, panel_diagonal_in=7.0))
+    ws.home.open_desk()
+    select_on_home(ws, "Star Catcher")
+    ws.open()
+    _frames(ws, 3)
+    ws.cart_error = "TypeError: a bench stop"
+    ws.pause.stop()
+    _frames(ws, 3)
+    p = ws.pause
+    assert p.open and p.stopped and "desk" in p._page.classes
+
+    def error_shown():
+        return [ln for ln in p._page.dump().splitlines() if "bench stop" in ln and "lines=4" in ln]
+    assert len(error_shown()) == 1 and "= True" in error_shown()[0], error_shown()
+    p.choose_row(p.DETAILS)
+    _frames(ws)
+    assert p.details
+    assert len(error_shown()) == 1 and "= True" in error_shown()[0], error_shown()
 
 
 def test_the_stop_cards_restart_and_home(tmp_path):

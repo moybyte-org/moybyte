@@ -556,16 +556,15 @@ class _Units:
     verb's frames (its bare yields)."""
 
     SLOW = (("os", ("mkdir", "rename", "remove", "rmdir")),
-            ("shelf", ("shelf_take",)), ("fs", ("_publish_bak", "_publish_mark")),
-            ("ci", ("save_record", "_write_atomic")), ("carts", ("adopt",)))
+            ("shelf", ("shelf_take", "adopt")), ("fs", ("_publish_bak", "_publish_mark")),
+            ("ci", ("save_record", "_write_atomic")))
 
     def __init__(self, monkeypatch, inst):
         self.now = 0
         self.frames = []
         self.depth = 0
         from runtime import moy_fs
-        mods = {"os": os, "shelf": ci._shelf, "ci": ci, "carts": ci._moy_carts(),
-                "fs": moy_fs}
+        mods = {"os": os, "shelf": ci._shelf, "ci": ci, "fs": moy_fs}
         for mod, names in self.SLOW:
             for name in names:
                 monkeypatch.setattr(mods[mod], name, self._unit(getattr(mods[mod], name)))
@@ -644,6 +643,28 @@ def test_a_landing_or_a_removal_stopped_partway_finishes(tmp_path):
     verb.close()
     assert not (tmp_path / "carts" / "dm.moy").exists()
     assert not os.listdir(tmp_path / "install") and inst.rescans[-1] == "dm.moy"
+    assert ci.load_record(inst.root()) == {}
+
+
+def test_a_removal_of_several_carts_writes_their_consents_once(tmp_path):
+    """`pkg.removed` over several folders takes each off the shelf and
+    forgets every consent in ONE write of the records: on a slow card that
+    write is most of a removal (the Guition S3's, about 0.6 s of 1 s)."""
+    repo = Repo(BASE)
+    for cid in ("aa", "bb", "cc"):
+        repo.add(cid, name=cid.upper(), moybyte={"permissions": ["internet"]})
+    inst, p, out, err = _pkg(tmp_path, repo)
+    assert done(p.install(["aa", "bb", "cc"], yes=True)) == 0, err
+    assert len(inst.prefs["consent"]) == 3
+    writes = []
+    put = inst.set
+    inst.set = lambda key, value: (writes.append(key), put(key, value))
+    for _ in pkg.through(pkg.removed(inst, "aa.moy", "bb.moy", "cc.moy")):
+        pass
+    assert writes == ["consent"], writes
+    assert not inst.prefs["consent"]
+    assert not any((tmp_path / "carts" / f).exists() for f in ("aa.moy", "bb.moy", "cc.moy"))
+    assert inst.rescans[-3:] == ["aa.moy", "bb.moy", "cc.moy"]
     assert ci.load_record(inst.root()) == {}
 
 

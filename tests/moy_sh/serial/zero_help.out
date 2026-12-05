@@ -1,0 +1,12 @@
+> sh help
+SH The shell's commands (installed commands are in /bin):
+SH . : [ alias bg break cd chdir command continue echo eval exec
+SH exit export false fg getopts hash jobs kill local printf pwd
+SH read readonly return set shift test trap true type umask unalias
+SH unset wait basename cat clear cp cut date df dirname dmesg du
+SH edit find free grep head help hostname ifconfig less log ls md5sum
+SH mkdir more mv neofetch nslookup ping ps reboot rm rmdir sh sha256sum
+SH sleep sort tail tee top touch tr uname uniq uptime vi view vim
+SH wc xxd passwd pkg settings wifi
+SH end 0
+[exit 0]

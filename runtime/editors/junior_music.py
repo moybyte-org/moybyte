@@ -36,7 +36,11 @@ Every change is a step of the page's own `MusicEditor` over the live bank
 (so the Music tab's commit never clears its undo), saved with `Junior.commit`.
 What the page plays, it plays on a session of its own (`_session`), so the
 game beside it stays as the shell's sound rule has it
-(`InputPolicy.sound`)."""
+(`InputPolicy.sound`). Hear plays on through an edit, an undo and a redo:
+the session follows the bank as edited (`_carry`) and the kernel carries the
+song across it from where it is (`moy_aud_bank`), so a changed beat is heard
+when the song next reaches it and the beat clock (`beat`) runs on. A chord
+picked while Hear plays is heard where it is put, not on its own."""
 
 import ui_draw as _ui
 import clip_record
@@ -332,7 +336,8 @@ class JuniorMusic(_ClipHost):
 
     def edit(self, fn):
         """One edit of the song, `fn(song)`: written as one undo step of the
-        page's MusicEditor, the level restarted."""
+        page's MusicEditor, heard in place while Hear plays, the level
+        restarted."""
         me = self.editor()
         song = self.song()
         if me is None or song is None:
@@ -341,14 +346,14 @@ class JuniorMusic(_ClipHost):
         t = self.track()
         ids = [i for i in song["ids"] if i is not None and i >= 0]
         me.change(ids, (t,), lambda: write_song(me.bank, t, song))
+        self._carry()
         self.j.did(("music",))
-        if self.heard:
-            self.hear(True)
 
     def step(self, entry, redo=False):
         me = self.editor()
         if me is None or not (me.redo() if redo else me.undo()):
             return None
+        self._carry()
         return True
 
     def landed(self, entry, got):
@@ -369,11 +374,17 @@ class JuniorMusic(_ClipHost):
         a = self._aud
         if a is None:
             a = self._aud = audio_session.AudioSession(bank, "music_editor", focus=False)
-        else:
-            a.bank = bank
         a.sound_stop()
+        a.follow(bank)
         a.focus()
         return a
+
+    def _carry(self):
+        """Hear plays on over the bank as it is now: the song goes on from
+        where it is, an edit heard when the song reaches it."""
+        me = self.editor()
+        if self.heard and self._aud is not None and me is not None:
+            self._aud.follow(me.bank)
 
     def audition(self, sounds):
         """The synth sounds `sounds` played now, together, each on a channel
@@ -440,7 +451,8 @@ class JuniorMusic(_ClipHost):
         kind = t[0]
         if kind == "chord":
             self.chord = t[1]
-            self.audition(self.chord_sounds(t[1]))
+            if not self.heard:
+                self.audition(self.chord_sounds(t[1]))
         elif kind == "beat":
             c = self.chord
 

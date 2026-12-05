@@ -162,6 +162,33 @@ class CartTree:
             if got is not None:
                 self._place(key, got, True)
 
+    def text_context(self, px, py):
+        """A long press or a right click at (px, py), in the page's
+        coordinates: on a text editor's line, the word there taken
+        (`DocBuf.take_word`) and Cut, Copy and Paste offered, each the
+        page's action of that name (`InputPolicy.text_menu`). Whether it
+        was on one."""
+        eng = self.engine
+        if not self.editor or eng.popover_shown() or eng.dialog_shown():
+            return False
+        docs = self._docs
+        for i in range(len(docs)):
+            key = docs[i]
+            got = _ui_draw.text_at(self._host, key, px, py) if key in eng.views else None
+            if got is None:
+                continue
+            doc = eng.s._v[key]
+            if got[0] >= len(doc.ed.lines):
+                return False
+            doc.take_word(got[0] + 1, got[1] + 1)
+            eng.s._ver[key] += 1
+            self._held = None
+            pl = self.pl
+            pl.face.owe()
+            pl.ws.input_policy.text_menu(self.act, lambda n: n in eng.actions)
+            return True
+        return False
+
     def _place(self, key, cell, select):
         eng = self.engine
         doc = eng.s._v[key]

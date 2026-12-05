@@ -26,6 +26,8 @@
  *                               inside the frame; what it raises the frame raises
  *   e:next()                    -> kind, a, b, c, text; nil where none waits
  *   e:trace_next()              -> "KIND\1NAME\1TEXT", nil where none waits
+ *   e:live(nodes)               -> the units shown: bit i set where node nodes[i]
+ *                               showed in the last frame (uit_live), below 0 a refusal
  *   e:can(a, row) e:letter(ch) e:dialog() e:unfocused() e:editing()
  *   e:back_dialog() e:back_popover() -> action (-1 none, -2 no popover), key
  *   e:focused() e:popover() e:hints() e:leave() e:dump()
@@ -408,6 +410,23 @@ static int l_uit_can(lua_State *L)
     return 1;
 }
 
+static int l_uit_live(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    int16_t units[31];
+    int n = (int)luaL_len(L, 2), node = -1;
+    if (n > 31)
+        n = -1;                 /* uit_live refuses it: UIT_E_ARG */
+    for (int i = 0; i < n; i++) {
+        lua_rawgeti(L, 2, i + 1);
+        units[i] = (int16_t)luaL_checkinteger(L, -1);
+        lua_pop(L, 1);
+    }
+    lua_pushinteger(L, uit_live(e, units, n, &node));
+    return 1;
+}
+
 static int l_uit_letter(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
@@ -538,7 +557,7 @@ static void moycore_uitree_open(lua_State *L)
         {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end},
         {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus},
         {"frame", l_uit_frame}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
-        {"can", l_uit_can}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
+        {"can", l_uit_can}, {"live", l_uit_live}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},
         {"back_popover", l_uit_back_popover}, {"focused", l_uit_focused},
         {"popover", l_uit_popover}, {"rect", l_uit_rect}, {"hints", l_uit_hints}, {"leave", l_uit_leave},

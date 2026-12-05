@@ -187,6 +187,10 @@ static void match(const moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t 
 // The size classes: SMALL once its first run of sizes were all small, LARGE
 // from its first large one, each for good.
 static void classify(const moy_touch_palm_t *p, moy_touch_contact_t *c) {
+    if (c->size == MOY_TOUCH_SIZE_STYLUS) {
+        c->flags |= MOY_TOUCH_C_SMALL;
+        return;
+    }
     if (c->size == MOY_TOUCH_SIZE_NONE) {
         return;
     }
@@ -320,7 +324,8 @@ int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, b
         }
         bool palm = drawing && ((c->flags & MOY_TOUCH_C_LARGE)
                                 || (large && !(c->flags & MOY_TOUCH_C_SMALL)));
-        if (palm || ((c->flags & MOY_TOUCH_C_NEW) && near_rejected(s, c, now))) {
+        if (palm || ((c->flags & (MOY_TOUCH_C_NEW | MOY_TOUCH_C_SMALL)) == MOY_TOUCH_C_NEW
+                     && near_rejected(s, c, now))) {
             c->flags |= MOY_TOUCH_C_REJECT;
         }
     }
@@ -371,4 +376,62 @@ void moy_touch_set_hold(moy_touch_set_t *s) {
     for (uint8_t j = 0; j < s->n; j++) {
         s->c[j].flags &= (uint8_t)~MOY_TOUCH_C_NEW;
     }
+}
+
+// -- the page ------------------------------------------------------------------------
+
+_Static_assert(sizeof(moy_touch_set_t) <= MOY_TOUCH_PAGE_BYTES, "a page's set outgrew its buffer");
+
+static moy_touch_set_t *page_of(uint8_t *st, size_t n) {
+    if (n < sizeof(moy_touch_set_t) || ((uintptr_t)st & 3u)) {
+        return NULL;
+    }
+    return (moy_touch_set_t *)(void *)st;
+}
+
+int moy_touch_page_init(uint8_t *st, size_t n) {
+    moy_touch_set_t *s = page_of(st, n);
+    if (!s) {
+        return -1;
+    }
+    moy_touch_set_init(s, MOY_TOUCH_CONTACTS, 0);
+    s->palm.large = MOY_TOUCH_PAGE_LARGE;
+    s->palm.near = MOY_TOUCH_PAGE_NEAR;
+    return 0;
+}
+
+int moy_touch_page(uint8_t *st, size_t n, const uint8_t *rows, size_t rn, int count,
+                   uint8_t *out, size_t on, int32_t now) {
+    moy_touch_set_t *s = page_of(st, n);
+    if (!s || count < 0 || count > MOY_TOUCH_CONTACTS
+        || rn < (size_t)count * MOY_TOUCH_PAGE_ROW * sizeof(int32_t) || ((uintptr_t)rows & 3u)
+        || on < MOY_INPUT_CONTACTS * 4 * sizeof(int32_t) || ((uintptr_t)out & 3u)) {
+        return -1;
+    }
+    const int32_t *r = (const int32_t *)(const void *)rows;
+    moy_touch_raw_t raw[MOY_TOUCH_CONTACTS];
+    for (int i = 0; i < count; i++, r += MOY_TOUCH_PAGE_ROW) {
+        if (r[0] < 0 || r[0] >= (int32_t)MOY_TOUCH_ID_NONE) {
+            return -1;
+        }
+        raw[i].chip_id = (uint8_t)r[0];
+        raw[i].x = r[1];
+        raw[i].y = r[2];
+        raw[i].size = r[4] ? MOY_TOUCH_SIZE_STYLUS
+                      : r[3] <= 1 ? MOY_TOUCH_SIZE_NONE
+                      : r[3] < (int32_t)MOY_TOUCH_SIZE_STYLUS ? (uint16_t)r[3]
+                                                              : MOY_TOUCH_SIZE_STYLUS - 1;
+    }
+    moy_touch_track(s, raw, (uint8_t)count, false,
+                    (uint32_t)now & (MOY_INPUT_TICKS_PERIOD - 1u));
+    moy_input_contact_t c[MOY_TOUCH_CONTACTS];
+    uint8_t k = moy_touch_contacts(s, c);
+    int32_t *o = (int32_t *)(void *)out;
+    for (uint8_t i = 0; i < k; i++, o += 4) {
+        o[0] = c[i].x;
+        o[1] = c[i].y;
+        o[2] = (int32_t)c[i].id;
+        o[3] = c[i].flags;
+    }
+    return k;
 }

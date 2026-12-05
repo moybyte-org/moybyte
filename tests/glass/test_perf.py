@@ -77,12 +77,15 @@ def test_perf_line_is_the_one_format(board):
 def test_perf_start_probe(board):
     """The probe set first thing after the session's boot: the record's idle
     desk, heaps, internal SRAM by part and Star Catcher, each within its
-    history band. An idle desk draws nothing and collects nothing."""
+    history band. An idle desk draws nothing and collects nothing. Its
+    internal SRAM free and largest block are the desk's as it booted, so
+    what any part of the image keeps internal at idle, the compiled
+    engine's statics included, is held to the board's history here."""
     st = perf.stage(board)
     taken = perf.Taken(st)
     st.begin()
     try:
-        perf.probe(st, taken)
+        perf.probe(st, taken, perf.past_band)
     finally:
         st.end()
     perf.RUN.start = {k: dict(v) for k, v in st.metrics.items()}
@@ -139,15 +142,13 @@ def end_probe(board):
     taken = perf.Taken(st)
     st.begin()
     try:
-        perf.probe(st, taken)
         # one past its band is taken once more by the phase that took it,
-        # as the gate does: a drift fails on two readings, never on one
-        again = {}
-        for name, _, _, _ in drifted(st.metrics, list(st.metrics)):
-            if name in taken.by:
-                again.setdefault(taken.by[name][0], name)
-        for name in again.values():
-            taken.again(name)
+        # as the gate does (the desk's before the cart): a drift fails on two
+        # readings, never on one
+        def past(metrics):
+            return [name for name, _, _, _ in drifted(metrics, list(metrics))]
+        perf.probe(st, taken, past)
+        taken.retake(past(st.metrics))
         perf.RUN.conditions["end"] = {k: st.conditions.get(k)
                                       for k in ("wifi_held", "sram_tasks")}
     finally:

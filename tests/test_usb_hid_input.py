@@ -86,7 +86,8 @@ class _In(ctypes.Structure):
     _fields_ = [("has", ctypes.c_uint8), ("mods", ctypes.c_uint8),
                 ("keys", ctypes.c_uint8 * 10), ("nkeys", ctypes.c_uint8),
                 ("buttons", ctypes.c_uint8), ("dx", ctypes.c_int16), ("dy", ctypes.c_int16),
-                ("wheel", ctypes.c_int16), ("pan", ctypes.c_int16), ("usage", ctypes.c_uint16)]
+                ("wheel", ctypes.c_int16), ("pan", ctypes.c_int16), ("usage", ctypes.c_uint16),
+                ("pad", ctypes.c_uint32), ("axis", ctypes.c_int8 * 4), ("hat", ctypes.c_uint8)]
 
 
 def _lib():

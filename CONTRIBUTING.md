@@ -11,19 +11,19 @@ Thanks for your interest! First, the promise that governs everything here:
 
 ## Which branch
 
-**Branch off `dev`, and target `dev` with your PR.** `dev` is where work lands;
+**Branch off `dev`, and target `dev` with your merge request.** `dev` is where work lands;
 `master` is the tested tree that people's boards actually run — the project
 site flashes it and the stable over-the-air channel offers it, so a change gets
 there only after a maintainer has tested it on the hardware it touches (the
 merge into `master` is the release, and it bumps the firmware version).
 
 Builds off `dev` are published as **beta** firmware, which is how a change can
-be tried on a real board before it is anyone's default. GitHub still shows
-`master` by default, so a PR opened from a fork may need its base switched.
+be tried on a real board before it is anyone's default. GitLab offers
+`master` as the target branch, so switch a merge request's target to `dev`.
 
 ## Before you start
 
-- **Bugs / small fixes:** open an issue or a PR directly.
+- **Bugs / small fixes:** open an issue or a merge request directly.
 - **Features:** open an issue first. The console is deliberately small and
   opinionated ("learn to make", not "learn to use": `docs/os_2026-11.md` §2);
   a quick design conversation saves you from building something we can't
@@ -50,7 +50,7 @@ git commit -s
 This appends `Signed-off-by: Your Name <you@example.com>`, certifying you
 wrote the change (or have the right to submit it) and that the project may
 distribute it under its licenses, including the FSL's future-MIT grant and
-commercial licensing. PRs without sign-off can't be merged.
+commercial licensing. Merge requests without sign-off can't be merged.
 
 ## Development
 
@@ -61,7 +61,7 @@ make preflight      # what CI runs, in CI's order: the gate before you push
 .venv/bin/python tools/simulate_desktop.py   # the console itself, on your PC
 ```
 
-The host side needs Python 3.10 or 3.11 (CI tests 3.11, and 3.10 nightly), a C compiler and git:
+The host side needs Python 3.10 or 3.11 (preflight tests 3.11), a C compiler and git:
 the simulator runs the boards' C library, and `make test` builds a desktop
 MicroPython. `make preflight` runs `tools/preflight.sh`, which needs Docker: it
 runs the host suite in CI's own image (ubuntu 26.04, Python 3.11,
@@ -86,18 +86,21 @@ bite there. Three of them catch newcomers:
   `.venv/bin/python -m pip install -e '.[device]'` (esptool, pyserial); a
   board image needs ESP-IDF, which each board's build fetches at its pinned
   version. Untested on a board is fine for a change that reaches firmware;
-  say so in the PR and the maintainers flash and verify.
+  say so in the merge request and the maintainers flash and verify.
 
 Match the surrounding code's style; tests go in `tests/`.
 
-## Opening the PR
+## Opening the merge request
 
-Branch off `dev`, merge the current `dev` in before you open the PR
+The project's home is GitLab,
+[moybyte-group/moybyte](https://gitlab.com/moybyte-group/moybyte). Branch off
+`dev`, merge the current `dev` in before you open the merge request
 (`git fetch origin && git merge origin/dev`; in a fork, the remote that points
 here), and fill in the checklist of the
-[pull request template](.github/pull_request_template.md). CI's "PR base" check
-fails a branch that does not contain `dev`'s tip, because everything else in CI
-then tests a tree that is not the one being merged.
+[merge request template](.gitlab/merge_request_templates/Default.md). No CI
+runs on a merge request: `make preflight` is the gate, so run it on the branch
+with `dev` merged in, because a branch without `dev`'s tip tests a tree that is
+not the one being merged, and say in the template what it reached.
 
 ## What we're unlikely to merge
 

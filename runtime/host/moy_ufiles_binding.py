@@ -70,6 +70,7 @@ _SIGS = (
     ("moy_uf_new_name", [_P, _P, _P, c.c_char_p], c.c_int),
     ("moy_uf_free_name", [_P, _P, _P, c.c_char_p], c.c_int),
     ("moy_uf_rename", [_P, _P, _P, _P, c.c_char_p], c.c_int),
+    ("moy_uf_move", [_P, _P, _P, _P, c.c_char_p], c.c_int),
     ("moy_uf_duplicate", [_P, _P, _P, c.c_char_p], c.c_int),
     ("moy_uf_delete", [_P, _P, _P, c.c_char_p], c.c_int),
     ("moy_uf_restore", [_P, _P, _P, c.c_char_p], c.c_int),
@@ -257,6 +258,13 @@ def binding():
 
     def rename_file(kind, name, new_title, root=CARTS_DIR):
         return _named(lib().moy_uf_rename, _root(root), _b(kind), _b(name), _b(new_title))
+
+    def move_file(kind, name, to, root=CARTS_DIR):
+        out = _NAME()
+        rc = lib().moy_uf_move(_root(root), _b(kind), _b(name), _b(to), out)
+        if rc:
+            _raise(errno.ENOENT if rc == NONE else rc)    # the layer's OSError
+        return out.value.decode()
 
     def duplicate_file(kind, name, root=CARTS_DIR):
         return _named(lib().moy_uf_duplicate, _root(root), _b(kind), _b(name))

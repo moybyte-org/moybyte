@@ -454,6 +454,24 @@ def test_keys_go_in_and_their_echo_comes_back_in_few_frames(host):
     ws.close()
 
 
+def test_output_without_a_final_newline_puts_the_prompt_on_a_line_of_its_own(host):
+    """`printf` with no final newline: the prompt after it starts its own
+    line, the mark (a reversed %) first, as zsh's; output that ended its
+    line gets none."""
+    ws = WS(host)
+    ws.read_until(b"$ ")
+    ws.send(b"printf no-newline\r")
+    out = ws.read_until(b"$ ")
+    assert b"no-newline\x1b[0;7m%\x1b[0m\r\n" in out, out
+    ws.send(b"echo with-newline\r")
+    out = ws.read_until(b"$ ")
+    assert b"with-newline\r\n" in out and b"\x1b[0;7m%" not in out, out
+    ws.send(b"true\r")
+    out = ws.read_until(b"$ ")
+    assert b"\x1b[0;7m%" not in out, out
+    ws.close()
+
+
 def test_a_resize_reaches_the_shell(host):
     """A full-screen app lays out on the page's size: `top`'s rows run to the
     resized terminal's last."""

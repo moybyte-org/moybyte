@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moy Island — Cold Open Animatic (320x240)</title>
+<style>
+  :root {
+    --bg: #121520;
+    --panel: #1b2030;
+    --border: #2e3650;
+    --ink: #fff1e8;
+    --muted: #afb6c7;
+    --accent: #ffec27;
+    --moy: #83769c;
+    --red: #ff004d;
+    --green: #00e436;
+    --blue: #29adff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+    gap: 12px;
+  }
+  header {
+    width: 100%;
+    max-width: 960px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 15px;
+    letter-spacing: 0.02em;
+  }
+  header p {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .top-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--ink);
+    background: #262d42;
+    border: 1px solid #3c4666;
+    border-radius: 6px;
+    padding: 6px 10px;
+    cursor: pointer;
+    transition: background 120ms, border-color 120ms;
+  }
+  button:hover { background: #313a56; border-color: #5b6a96; }
+  button.active { background: #394466; border-color: var(--accent); color: var(--accent); }
+  button.primary { background: #008751; border-color: #00e436; color: #fff1e8; font-weight: 700; }
+  button.primary:hover { background: #00a362; }
+  button.exit-btn { background: #5a1834; border-color: #ff004d; color: #fff1e8; font-weight: 700; }
+  button.exit-btn:hover { background: #7e2553; }
+
+  .viewport-shell {
+    position: relative;
+    background: #000;
+    border: 3px solid #2e3650;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 18px 42px rgba(0,0,0,0.55);
+    line-height: 0;
+  }
+  #stage {
+    display: block;
+    background: #000;
+    shape-rendering: geometricPrecision;
+  }
+  .pixel-layer {
+    shape-rendering: crispEdges;
+  }
+  .exit-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(18, 21, 32, 0.94);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+    padding: 20px;
+    line-height: 1.4;
+  }
+  .exit-overlay.visible { display: flex; }
+  .exit-overlay h2 { margin: 0; font-size: 18px; color: var(--accent); }
+  .exit-overlay p { margin: 0; font-size: 12px; color: var(--muted); max-width: 340px; }
+
+  .controls-card {
+    width: 100%;
+    max-width: 960px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .transport {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .time-readout {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+    min-width: 108px;
+  }
+  .shot-readout {
+    font-size: 12px;
+    color: var(--ink);
+    flex: 1;
+    min-width: 180px;
+  }
+  .camera-readout {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .scrub-wrap {
+    position: relative;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  input[type="range"]#scrubber {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+    margin: 0;
+  }
+  .shot-pills {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
+  }
+  @media (max-width: 700px) {
+    .shot-pills { grid-template-columns: repeat(2, 1fr); }
+  }
+  .shot-pill {
+    text-align: left;
+    font-size: 10px;
+    padding: 5px 7px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shot-pill.current {
+    background: #303a5a;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* Panel-capture mode (?hud=1) strips chrome and locks to exact 320x240 */
+  body.panel-mode {
+    padding: 0;
+    margin: 0;
+    min-height: 0;
+    background: #000;
+    overflow: hidden;
+    display: block;
+  }
+  body.panel-mode header,
+  body.panel-mode .controls-card {
+    display: none !important;
+  }
+  body.panel-mode .viewport-shell {
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    width: 320px;
+    height: 240px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Moy Island — Cold Open Animatic</h1>
+    <p>320×240 T-Deck native framing · 40.0 s timed · Approved SVG cutout rigs · MOY64 palette · Caption-only sound</p>
+  </div>
+  <div class="top-actions">
+    <button data-scale="1">1×</button>
+    <button data-scale="2" class="active">2×</button>
+    <button data-scale="3">3×</button>
+    <button id="btn-captions" class="active">Captions: ON</button>
+    <button id="btn-hud">Shot HUD: OFF</button>
+    <button id="btn-exit" class="exit-btn" title="Exit animatic (Esc)">✕ Exit</button>
+  </div>
+</header>
+
+<div class="viewport-shell" id="viewport-shell">
+  <svg id="stage" viewBox="0 0 320 240" width="640" height="480" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <clipPath id="clip-stage"><rect x="0" y="0" width="320" height="240"/></clipPath>
+      <clipPath id="clip-screen"><rect x="171" y="76" width="76" height="54" rx="3"/></clipPath>
+      <clipPath id="clip-triptych-0"><rect x="0" y="0" width="105" height="240"/></clipPath>
+      <clipPath id="clip-triptych-1"><rect x="108" y="0" width="104" height="240"/></clipPath>
+      <clipPath id="clip-triptych-2"><rect x="215" y="0" width="105" height="240"/></clipPath>
+      <clipPath id="clip-split-l"><rect x="0" y="0" width="158" height="240"/></clipPath>
+      <clipPath id="clip-split-r"><rect x="162" y="0" width="158" height="240"/></clipPath>
+      <clipPath id="clip-z0"><rect x="6" y="18" width="151" height="94" rx="4"/></clipPath>
+      <clipPath id="clip-z1"><rect x="163" y="18" width="151" height="94" rx="4"/></clipPath>
+      <clipPath id="clip-z2"><rect x="6" y="118" width="99" height="98" rx="4"/></clipPath>
+      <clipPath id="clip-z3"><rect x="110" y="118" width="100" height="98" rx="4"/></clipPath>
+      <clipPath id="clip-z4"><rect x="215" y="118" width="99" height="98" rx="4"/></clipPath>
+    </defs>
+    <g id="scene-root" clip-path="url(#clip-stage)"></g>
+    <g id="hud-overlay"></g>
+    <g id="caption-overlay"></g>
+  </svg>
+  <div class="exit-overlay" id="exit-overlay">
+    <h2>Exited Cold Open</h2>
+    <p>On the console, pressing Exit skips straight to the Moy Island map with Maze Meadow pulsing.</p>
+    <div style="display:flex;gap:8px;">
+      <button id="btn-replay" class="primary">↺ Replay Cold Open</button>
+      <button id="btn-resume">Resume</button>
+    </div>
+  </div>
+</div>
+
+<div class="controls-card">
+  <div class="transport">
+    <button id="btn-play" class="primary">▶ Play</button>
+    <button id="btn-restart">↺ 0.0s</button>
+    <button id="btn-loop" class="active">Loop: ON</button>
+    <span class="time-readout" id="time-readout">00.0s / 40.0s</span>
+    <span class="shot-readout" id="shot-readout">01 Sunrise over Moy Island</span>
+    <span class="camera-readout" id="camera-readout">Wide establishing, static</span>
+  </div>
+  <div class="scrub-wrap">
+    <input type="range" id="scrubber" min="0" max="40" step="0.05" value="0">
+  </div>
+  <div class="shot-pills" id="shot-pills"></div>
+</div>
+
+<script>
+const RIGS = {"moy": "<g class=\"moy-rig\">\n      \n      <g class=\"part-feet\">\n      <g class=\"part-foot-left\">\n        <rect x=\"27\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#7e2553\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n      <g class=\"part-foot-right\">\n        <rect x=\"87\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#7e2553\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n    </g>\n      <g class=\"part-body\">\n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"#83769c\"/>\n      <path d=\"M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z\" fill=\"#7e2553\"/>\n      <rect x=\"28\" y=\"28\" width=\"22\" height=\"10\" rx=\"5\" fill=\"#c2c3c7\"/>\n      \n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"none\" stroke=\"#000000\" stroke-width=\"8\" stroke-linejoin=\"round\"/>\n    </g>\n      <g class=\"part-eyes\">\n          <g class=\"part-eye-left\"><rect x=\"40\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-left\" x=\"50\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n          <g class=\"part-eye-right\"><rect x=\"72\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-right\" x=\"82\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n        </g>\n      <g class=\"part-mouth\"><path d=\"M 46 94 Q 66 111 86 94\" fill=\"none\" stroke=\"#000000\" stroke-width=\"6.5\" stroke-linecap=\"round\"/></g>\n      \n      \n    </g>", "zip": "<g class=\"moy-rig\">\n      <g class=\"part-back-prop\">\n          <circle cx=\"4\" cy=\"142\" r=\"9\" fill=\"#fff1e8\" stroke=\"#000000\" stroke-width=\"5\"/>\n          <circle cx=\"-10\" cy=\"134\" r=\"6\" fill=\"#c2c3c7\" stroke=\"#000000\" stroke-width=\"4\"/>\n        </g>\n      <g class=\"part-feet\">\n          <g class=\"part-foot-left\">\n            <rect x=\"16\" y=\"130\" width=\"48\" height=\"24\" rx=\"10\" fill=\"#ff004d\" stroke=\"#000000\" stroke-width=\"7\"/>\n            <rect x=\"20\" y=\"146\" width=\"40\" height=\"6\" rx=\"3\" fill=\"#fff1e8\"/><rect x=\"30\" y=\"134\" width=\"14\" height=\"6\" rx=\"2\" fill=\"#ffec27\"/>\n          </g>\n          <g class=\"part-foot-right\">\n            <rect x=\"84\" y=\"130\" width=\"48\" height=\"24\" rx=\"10\" fill=\"#ff004d\" stroke=\"#000000\" stroke-width=\"7\"/>\n            <rect x=\"88\" y=\"146\" width=\"40\" height=\"6\" rx=\"3\" fill=\"#fff1e8\"/><rect x=\"98\" y=\"134\" width=\"14\" height=\"6\" rx=\"2\" fill=\"#ffec27\"/>\n          </g>\n        </g>\n      <g class=\"part-body\">\n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"#ff004d\"/>\n      <path d=\"M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z\" fill=\"#7e2553\"/>\n      <rect x=\"28\" y=\"28\" width=\"22\" height=\"10\" rx=\"5\" fill=\"#ff77a8\"/>\n      \n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"none\" stroke=\"#000000\" stroke-width=\"8\" stroke-linejoin=\"round\"/>\n    </g>\n      <g class=\"part-eyes\">\n          <g class=\"part-eye-left\"><rect x=\"39\" y=\"56\" width=\"22\" height=\"24\" rx=\"6\" fill=\"#fff1e8\"/><circle cx=\"53\" cy=\"68\" r=\"5.5\" fill=\"#000000\"/></g>\n          <g class=\"part-eye-right\"><rect x=\"71\" y=\"54\" width=\"24\" height=\"26\" rx=\"6\" fill=\"#fff1e8\"/><circle cx=\"86\" cy=\"67\" r=\"6\" fill=\"#000000\"/></g>\n          <path d=\"M 38 52 L 60 56\" stroke=\"#000000\" stroke-width=\"4.5\" stroke-linecap=\"round\"/>\n          <path d=\"M 94 50 L 72 55\" stroke=\"#000000\" stroke-width=\"4.5\" stroke-linecap=\"round\"/>\n        </g>\n      <g class=\"part-mouth\"><path d=\"M 44 92 Q 66 118 88 92 Z\" fill=\"#fff1e8\" stroke=\"#000000\" stroke-width=\"5.5\" stroke-linejoin=\"round\"/></g>\n      <g class=\"part-outfit\">\n          <g class=\"part-sweatband\">\n            <path d=\"M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z\" fill=\"#fff1e8\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n            <path d=\"M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z\" fill=\"#fff1e8\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n            <rect x=\"13\" y=\"34\" width=\"94\" height=\"18\" rx=\"6\" fill=\"#fff1e8\" stroke=\"#000000\" stroke-width=\"6\"/>\n            <rect x=\"17\" y=\"40\" width=\"86\" height=\"6\" rx=\"2\" fill=\"#ffec27\"/>\n          </g>\n        </g>\n      \n    </g>", "chill": "<g class=\"moy-rig\">\n      \n      <g class=\"part-feet\">\n          <g class=\"part-foot-left\">\n            <rect x=\"28\" y=\"131\" width=\"33\" height=\"22\" rx=\"9\" fill=\"#1d2b53\" stroke=\"#000000\" stroke-width=\"7\"/>\n          </g>\n          <g class=\"part-foot-right\">\n            <polygon points=\"91.7,135.4 125.9,124.3 132.1,143.3 97.9,154.5\" fill=\"#1d2b53\" stroke=\"#000000\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\n          </g>\n        </g>\n      <g class=\"part-body\">\n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"#29adff\"/>\n      <path d=\"M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z\" fill=\"#1d2b53\"/>\n      <rect x=\"28\" y=\"28\" width=\"22\" height=\"10\" rx=\"5\" fill=\"#a1d1e6\"/>\n      \n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"none\" stroke=\"#000000\" stroke-width=\"8\" stroke-linejoin=\"round\"/>\n    </g>\n      \n      <g class=\"part-mouth\"><path d=\"M 52 100 Q 70 104 84 92\" fill=\"none\" stroke=\"#000000\" stroke-width=\"6\" stroke-linecap=\"round\"/></g>\n      <g class=\"part-outfit\">\n          <g class=\"part-sunglasses\">\n            <path d=\"M 4 56 L 108 56 L 104 83 Q 102 90 93 90 L 73 90 Q 67 90 65 82 L 60 73 L 55 82 Q 53 90 47 90 L 20 90 Q 11 90 9 83 Z\" fill=\"#000000\" stroke=\"#000000\" stroke-width=\"5\" stroke-linejoin=\"round\"/>\n            <rect x=\"14\" y=\"62\" width=\"39\" height=\"22\" rx=\"5\" fill=\"#1d2b53\"/><rect x=\"66\" y=\"62\" width=\"34\" height=\"22\" rx=\"5\" fill=\"#1d2b53\"/><path d=\"M 20 80 L 35 65 M 31 80 L 42 69\" stroke=\"#a1e6e6\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M 72 80 L 87 65\" stroke=\"#a1e6e6\" stroke-width=\"4\" stroke-linecap=\"round\"/>\n          </g>\n        </g>\n      \n    </g>", "doodle": "<g class=\"moy-rig\">\n      <g class=\"part-back-prop\"><polygon points=\"119.1,45.8 131.9,51.5 98.5,126.4 85.7,120.7\" fill=\"#ab5236\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n      <polygon points=\"123.0,32.2 139.4,39.5 132.1,55.9 115.6,48.6\" fill=\"#c2c3c7\" stroke=\"#000000\" stroke-width=\"5\" stroke-linejoin=\"round\"/>\n      <polygon points=\"121.1,31.4 126.7,16.3 144.2,6.6 148.7,26.1 141.2,40.3\" fill=\"#29adff\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g>\n      <g class=\"part-feet\">\n      <g class=\"part-foot-left\">\n        <rect x=\"27\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#ffa300\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n      <g class=\"part-foot-right\">\n        <rect x=\"87\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#ffa300\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n    </g>\n      <g class=\"part-body\">\n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"#ffec27\"/>\n      <path d=\"M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z\" fill=\"#ffa300\"/>\n      <rect x=\"28\" y=\"28\" width=\"22\" height=\"10\" rx=\"5\" fill=\"#fff1e8\"/>\n      \n      <circle cx=\"116\" cy=\"80\" r=\"9\" fill=\"#29adff\"/>\n      <circle cx=\"129\" cy=\"96\" r=\"5\" fill=\"#29adff\"/>\n      <circle cx=\"108\" cy=\"108\" r=\"7\" fill=\"#ff004d\"/>\n      <circle cx=\"30\" cy=\"112\" r=\"6\" fill=\"#00e436\"/>\n      <circle cx=\"122\" cy=\"66\" r=\"4\" fill=\"#ff77a8\"/>\n    \n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"none\" stroke=\"#000000\" stroke-width=\"8\" stroke-linejoin=\"round\"/>\n    </g>\n      <g class=\"part-eyes\">\n          <g class=\"part-eye-left\"><rect x=\"40\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-left\" x=\"50\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n          <g class=\"part-eye-right\"><rect x=\"72\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-right\" x=\"82\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n        </g>\n      <g class=\"part-mouth\">\n          <path d=\"M 46 93 Q 66 112 86 93\" fill=\"none\" stroke=\"#000000\" stroke-width=\"6\" stroke-linecap=\"round\"/>\n          <path d=\"M 68 101 Q 78 116 84 106 Q 81 98 68 101 Z\" fill=\"#ff77a8\" stroke=\"#000000\" stroke-width=\"4\"/>\n        </g>\n      <g class=\"part-outfit\">\n          <g class=\"part-beret\">\n            <path d=\"M 52 2 L 58 -12\" stroke=\"#000000\" stroke-width=\"7\" stroke-linecap=\"round\"/>\n            <path d=\"M 4 24 Q 2 -6 56 -6 Q 116 -4 114 22 Q 112 34 94 34 L 22 34 Q 5 34 4 24 Z\" fill=\"#ff77a8\" stroke=\"#000000\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\n            <path d=\"M 16 26 Q 58 22 102 26 L 98 32 L 20 32 Z\" fill=\"#7e2553\"/>\n          </g>\n        </g>\n      \n    </g>", "doodle_grey": "<g class=\"moy-rig\">\n      <g class=\"part-back-prop\"><polygon points=\"119.1,45.8 131.9,51.5 98.5,126.4 85.7,120.7\" fill=\"#5f574f\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n      <polygon points=\"123.0,32.2 139.4,39.5 132.1,55.9 115.6,48.6\" fill=\"#c2c3c7\" stroke=\"#000000\" stroke-width=\"5\" stroke-linejoin=\"round\"/>\n      <polygon points=\"121.1,31.4 126.7,16.3 144.2,6.6 148.7,26.1 141.2,40.3\" fill=\"#585d6b\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g>\n      <g class=\"part-feet\">\n      <g class=\"part-foot-left\">\n        <rect x=\"27\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#828899\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n      <g class=\"part-foot-right\">\n        <rect x=\"87\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#828899\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n    </g>\n      <g class=\"part-body\">\n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"#c2c3c7\"/>\n      <path d=\"M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z\" fill=\"#828899\"/>\n      <rect x=\"28\" y=\"28\" width=\"22\" height=\"10\" rx=\"5\" fill=\"#fff1e8\"/>\n      \n      <circle cx=\"116\" cy=\"80\" r=\"9\" fill=\"#585d6b\"/>\n      <circle cx=\"129\" cy=\"96\" r=\"5\" fill=\"#585d6b\"/>\n      <circle cx=\"108\" cy=\"108\" r=\"7\" fill=\"#5f574f\"/>\n      <circle cx=\"30\" cy=\"112\" r=\"6\" fill=\"#828899\"/>\n      <circle cx=\"122\" cy=\"66\" r=\"4\" fill=\"#828899\"/>\n    \n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"none\" stroke=\"#000000\" stroke-width=\"8\" stroke-linejoin=\"round\"/>\n    </g>\n      <g class=\"part-eyes\">\n          <g class=\"part-eye-left\"><rect x=\"40\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-left\" x=\"50\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n          <g class=\"part-eye-right\"><rect x=\"72\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-right\" x=\"82\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n        </g>\n      <g class=\"part-mouth\">\n          <path d=\"M 46 93 Q 66 112 86 93\" fill=\"none\" stroke=\"#000000\" stroke-width=\"6\" stroke-linecap=\"round\"/>\n          <path d=\"M 68 101 Q 78 116 84 106 Q 81 98 68 101 Z\" fill=\"#828899\" stroke=\"#000000\" stroke-width=\"4\"/>\n        </g>\n      <g class=\"part-outfit\">\n          <g class=\"part-beret\">\n            <path d=\"M 52 2 L 58 -12\" stroke=\"#000000\" stroke-width=\"7\" stroke-linecap=\"round\"/>\n            <path d=\"M 4 24 Q 2 -6 56 -6 Q 116 -4 114 22 Q 112 34 94 34 L 22 34 Q 5 34 4 24 Z\" fill=\"#828899\" stroke=\"#000000\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\n            <path d=\"M 16 26 Q 58 22 102 26 L 98 32 L 20 32 Z\" fill=\"#585d6b\"/>\n          </g>\n        </g>\n      \n    </g>", "boom": "<g class=\"moy-rig\">\n      \n      <g class=\"part-feet\">\n      <g class=\"part-foot-left\">\n        <rect x=\"27\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#008751\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n      <g class=\"part-foot-right\">\n        <rect x=\"87\" y=\"131\" width=\"34\" height=\"22\" rx=\"9\" fill=\"#008751\" stroke=\"#000000\" stroke-width=\"7\"/>\n      </g>\n    </g>\n      <g class=\"part-body\">\n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"#00e436\"/>\n      <path d=\"M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z\" fill=\"#008751\"/>\n      <rect x=\"28\" y=\"28\" width=\"22\" height=\"10\" rx=\"5\" fill=\"#aee6a1\"/>\n      \n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"none\" stroke=\"#000000\" stroke-width=\"8\" stroke-linejoin=\"round\"/>\n    </g>\n      <g class=\"part-eyes\">\n          <g class=\"part-eye-left\"><rect x=\"40\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-left\" x=\"50\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n          <g class=\"part-eye-right\"><rect x=\"72\" y=\"58\" width=\"21\" height=\"22\" rx=\"5\" fill=\"#fff1e8\"/><rect class=\"part-pupil-right\" x=\"82\" y=\"68\" width=\"10\" height=\"11\" rx=\"2\" fill=\"#000000\"/></g>\n        </g>\n      <g class=\"part-mouth\"><path d=\"M 44 92 Q 66 118 88 92 Z\" fill=\"#fff1e8\" stroke=\"#000000\" stroke-width=\"5.5\" stroke-linejoin=\"round\"/></g>\n      <g class=\"part-outfit\">\n          <g class=\"part-headphones\">\n            <path d=\"M 6 72 C 4 -18 156 -18 154 72\" fill=\"none\" stroke=\"#000000\" stroke-width=\"20\" stroke-linecap=\"round\"/>\n            <path d=\"M 6 72 C 4 -18 156 -18 154 72\" fill=\"none\" stroke=\"#5f574f\" stroke-width=\"10\" stroke-linecap=\"round\"/>\n            <rect x=\"-16\" y=\"54\" width=\"32\" height=\"54\" rx=\"14\" fill=\"#ffa300\" stroke=\"#000000\" stroke-width=\"7\"/>\n            <rect x=\"144\" y=\"54\" width=\"32\" height=\"54\" rx=\"14\" fill=\"#ffa300\" stroke=\"#000000\" stroke-width=\"7\"/>\n            <rect x=\"7\" y=\"60\" width=\"10\" height=\"42\" rx=\"4\" fill=\"#ffec27\"/><rect x=\"143\" y=\"60\" width=\"10\" height=\"42\" rx=\"4\" fill=\"#ffec27\"/><rect x=\"-9\" y=\"64\" width=\"8\" height=\"16\" rx=\"4\" fill=\"#fff1e8\"/><rect x=\"161\" y=\"64\" width=\"8\" height=\"16\" rx=\"4\" fill=\"#fff1e8\"/>\n          </g>\n        </g>\n      \n    </g>", "grim": "<g class=\"moy-rig\">\n      \n      <g class=\"part-feet\">\n          <g class=\"part-foot-left\">\n            <rect x=\"32\" y=\"132\" width=\"28\" height=\"20\" rx=\"8\" fill=\"#393d47\" stroke=\"#000000\" stroke-width=\"7\"/>\n          </g>\n          <g class=\"part-foot-right\">\n            <rect x=\"88\" y=\"132\" width=\"28\" height=\"20\" rx=\"8\" fill=\"#393d47\" stroke=\"#000000\" stroke-width=\"7\"/>\n          </g>\n        </g>\n      <g class=\"part-body\">\n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"#292929\"/>\n      <path d=\"M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z\" fill=\"#393d47\"/>\n      <rect x=\"28\" y=\"28\" width=\"22\" height=\"10\" rx=\"5\" fill=\"#585d6b\"/>\n      \n      <path d=\"M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z\" fill=\"none\" stroke=\"#000000\" stroke-width=\"8\" stroke-linejoin=\"round\"/>\n    </g>\n      <g class=\"part-eyes\">\n          <g class=\"part-eye-left\"><rect x=\"40\" y=\"64\" width=\"21\" height=\"14\" rx=\"4\" fill=\"#ffec27\"/><rect x=\"49\" y=\"68\" width=\"8\" height=\"8\" rx=\"2\" fill=\"#000000\"/></g>\n          <g class=\"part-eye-right\"><rect x=\"72\" y=\"64\" width=\"21\" height=\"14\" rx=\"4\" fill=\"#ffec27\"/><rect x=\"81\" y=\"68\" width=\"8\" height=\"8\" rx=\"2\" fill=\"#000000\"/></g>\n          <path d=\"M 37 63 L 62 65\" stroke=\"#000000\" stroke-width=\"6\" stroke-linecap=\"round\"/>\n          <path d=\"M 96 63 L 71 65\" stroke=\"#000000\" stroke-width=\"6\" stroke-linecap=\"round\"/>\n        </g>\n      <g class=\"part-mouth\"><path d=\"M 51 99 L 81 99\" fill=\"none\" stroke=\"#fff1e8\" stroke-width=\"5.5\" stroke-linecap=\"round\"/></g>\n      <g class=\"part-outfit\">\n          <g class=\"part-hood\">\n            <polygon points=\"28,16 36,-10 49,14\" fill=\"#5f574f\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n            <polygon points=\"52,14 63,-14 75,14\" fill=\"#5f574f\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n            <polygon points=\"78,16 90,-8 100,18\" fill=\"#5f574f\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n            <path d=\"M 14 58 Q 14 14 36 14 L 96 14 Q 108 14 108 32 L 108 54 L 144 54 Q 150 54 150 66 L 150 74 Q 126 52 104 52 L 104 38 Q 62 28 24 46 Z\" fill=\"#292929\" stroke=\"#000000\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\n            <path d=\"M 12 114 L 22 138 L 42 132 L 62 140 L 84 132 L 106 140 L 128 132 L 148 138 L 148 116 Q 80 126 12 114 Z\" fill=\"#393d47\" stroke=\"#000000\" stroke-width=\"6\" stroke-linejoin=\"round\"/>\n          </g>\n        </g>\n      \n    </g>"};
+const SHOTS = [{"id": 1, "start": 0.0, "end": 3.5, "title": "01 Sunrise over Moy Island", "camera": "Wide establishing, static", "sound": "[birds chirping... WHOOSH! ...WHOOSH!]", "panel_t": 1.65}, {"id": 2, "start": 3.5, "end": 8.0, "title": "02 Moy Plays Moy's Jump", "camera": "Medium two-shot", "sound": "[boing! ding! 8-bit chiptune humming...]", "panel_t": 5.8}, {"id": 3, "start": 8.0, "end": 11.5, "title": "03 Zip From the Wrong Side", "camera": "Medium, slight push-in", "sound": "[SKRRRT! *sneaker smoke*]", "panel_t": 10.3}, {"id": 4, "start": 11.5, "end": 14.5, "title": "04 The Big Red Button", "camera": "Tight close-up, snap zoom", "sound": "[KLUNK! BEEP-BEEP-BEEP! zip!]", "panel_t": 12.35}, {"id": 5, "start": 14.5, "end": 18.5, "title": "05 Kaboom! Five Parts Fly", "camera": "Wide hill, camera shake", "sound": "[WOBBLE... KAAA-BOOM! fwoosh x5!]", "panel_t": 16.9}, {"id": 6, "start": 18.5, "end": 22.5, "title": "06 Five Zones Go Wrong", "camera": "5-panel island montage", "sound": "[bzzt! ...dlrow olleh... glug... (silence)... sproing!]", "panel_t": 20.8}, {"id": 7, "start": 22.5, "end": 27.0, "title": "07 Zip, Chill & Doodle", "camera": "3-way comic split", "sound": "[tap-tap-tap | *cool sigh* | *grey paint splat!*]", "panel_t": 25.0}, {"id": 8, "start": 27.0, "end": 31.0, "title": "08 Boom & Grim", "camera": "2-way split, left shakes", "sound": "[WHAT?! *THUD* (cloud falls) | \"...good.\" *click*]", "panel_t": 29.2}, {"id": 9, "start": 31.0, "end": 35.5, "title": "09 Moy's Shrug (\"I'll go.\")", "camera": "Medium close-up, slow push-in", "sound": "[...fizzle... *tiny sigh* ... \"I'll go.\"]", "panel_t": 33.8}, {"id": 10, "start": 35.5, "end": 40.0, "title": "10 The Island Map Opens", "camera": "Top-down map, beacon pulse", "sound": "[ping! ping! (adventure motif starts)]", "panel_t": 38.0}];
+const DURATION = 40.0;
+
+// MOY64 named colours used throughout
+const C = {
+  black: "#000000",
+  navy: "#1d2b53",
+  plum: "#7e2553",
+  dgreen: "#008751",
+  brown: "#ab5236",
+  dgrey: "#5f574f",
+  lgrey: "#c2c3c7",
+  white: "#fff1e8",
+  red: "#ff004d",
+  orange: "#ffa300",
+  yellow: "#ffec27",
+  green: "#00e436",
+  blue: "#29adff",
+  moy: "#83769c",
+  pink: "#ff77a8",
+  peach: "#ffccaa",
+  sky: "#a1d1e6",
+  cyan: "#a1e6e6",
+  slateL: "#afb6c7",
+  slateM: "#828899",
+  slateD: "#585d6b",
+  charcoal: "#393d47",
+  grim: "#292929",
+  cream: "#e6dcd3",
+  mint: "#aee6a1",
+};
+
+const stage = document.getElementById("stage");
+const sceneRoot = document.getElementById("scene-root");
+const hudOverlay = document.getElementById("hud-overlay");
+const captionOverlay = document.getElementById("caption-overlay");
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function lerp(a, b, u) { return a + (b - a) * u; }
+function smooth(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
+
+// Deterministic quick blink helper: eyes closed ~120ms every ~3.2s with occasional double blink
+function isBlinking(t, offset) {
+  const period = 3.4;
+  const local = ((t + offset) % period + period) % period;
+  if (local >= 2.85 && local <= 2.97) return true;
+  // Occasional double blink on odd cycles
+  const cycle = Math.floor((t + offset) / period);
+  if ((cycle % 3 === 1) && local >= 3.10 && local <= 3.21) return true;
+  return false;
+}
+
+// Build a character rig placed by foot-center (x, y) and uniform scale (1.0 = 160px tall; Moy uses 0.88 relative)
+function placeRig(key, x, y, scale, opts = {}) {
+  const flip = opts.flip ? -1 : 1;
+  const rot = opts.rot || 0;
+  const sx = (opts.sx || 1) * scale * flip;
+  const sy = (opts.sy || 1) * scale;
+  let inner = RIGS[key];
+  if (opts.blink) {
+    inner = inner.replace(
+      /class="part-eye-left"/g,
+      'class="part-eye-left" transform="translate(0, 62) scale(1, 0.1) translate(0, -62)"'
+    ).replace(
+      /class="part-eye-right"/g,
+      'class="part-eye-right" transform="translate(0, 62) scale(1, 0.1) translate(0, -62)"'
+    );
+  }
+  if (opts.wideEyes) {
+    inner = inner.replace(
+      /class="part-eyes"/g,
+      'class="part-eyes" transform="translate(66, 68) scale(1.16, 1.18) translate(-66, -68)"'
+    );
+  }
+  if (opts.pupilDx || opts.pupilDy) {
+    const pdx = opts.pupilDx || 0, pdy = opts.pupilDy || 0;
+    inner = inner.replace(
+      /class="part-pupil-left"/g,
+      `class="part-pupil-left" transform="translate(${pdx},${pdy})"`
+    ).replace(
+      /class="part-pupil-right"/g,
+      `class="part-pupil-right" transform="translate(${pdx},${pdy})"`
+    );
+  }
+  if (opts.mouth) {
+    // Replace the default mouth group contents
+    inner = inner.replace(/<g class="part-mouth">[\s\S]*?<\/g>/, `<g class="part-mouth">${opts.mouth}</g>`);
+  }
+  const extra = opts.extra || "";
+  // Anchor around foot-center (80, 152) in the 160x160 rig space
+  return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${sx.toFixed(3)},${sy.toFixed(3)}) translate(-80,-152)">${inner}${extra}</g>`;
+}
+
+// Tiny animated Moy's Jump pixel mini-game drawn inside a 76x54 screen at (sx, sy)
+function drawMoysJumpScreen(sx, sy, t, glitched = false) {
+  if (glitched) {
+    let bars = `<rect x="${sx}" y="${sy}" width="76" height="54" fill="${C.grim}"/>`;
+    for (let i = 0; i < 9; i++) {
+      const y = sy + i * 6;
+      const w = 18 + ((i * 23 + Math.floor(t * 25)) % 56);
+      const x = sx + ((i * 17 + Math.floor(t * 19)) % (76 - w));
+      const col = [C.slateM, C.slateD, C.blue, C.red, C.lgrey][i % 5];
+      bars += `<rect x="${x}" y="${y}" width="${w}" height="4" fill="${col}" opacity="0.8"/>`;
+    }
+    bars += `<text x="${sx + 38}" y="${sy + 30}" text-anchor="middle" fill="${C.white}" font-size="8" font-weight="bold">NO SIGNAL</text>`;
+    return `<g class="pixel-layer">${bars}</g>`;
+  }
+  const phase = (t * 0.9) % 2.2;
+  // Moy hops from left platform to mid platform, grabs coin, toward flag
+  let mx = sx + 8, my = sy + 36;
+  let coinTaken = false;
+  if (phase < 0.7) {
+    const u = phase / 0.7;
+    mx = lerp(sx + 8, sx + 28, u);
+    my = sy + 36 - Math.sin(u * Math.PI) * 16;
+  } else if (phase < 1.3) {
+    const u = (phase - 0.7) / 0.6;
+    mx = lerp(sx + 28, sx + 48, u);
+    my = sy + 30 - Math.sin(u * Math.PI) * 15;
+    if (u > 0.35) coinTaken = true;
+  } else {
+    const u = (phase - 1.3) / 0.9;
+    mx = lerp(sx + 48, sx + 60, u);
+    my = sy + 36 - Math.sin(u * Math.PI) * 8;
+    coinTaken = true;
+  }
+  const coinBob = Math.sin(t * 7) * 1.5;
+  return `<g class="pixel-layer">
+    <rect x="${sx}" y="${sy}" width="76" height="54" fill="${C.blue}"/>
+    <!-- Clouds -->
+    <rect x="${sx+6}" y="${sy+7}" width="12" height="4" fill="${C.white}"/>
+    <rect x="${sx+9}" y="${sy+5}" width="6" height="2" fill="${C.white}"/>
+    <rect x="${sx+52}" y="${sy+9}" width="14" height="4" fill="${C.white}"/>
+    <rect x="${sx+56}" y="${sy+7}" width="6" height="2" fill="${C.white}"/>
+    <!-- Red brick overhang -->
+    <rect x="${sx+24}" y="${sy+2}" width="24" height="10" fill="${C.red}"/>
+    <rect x="${sx+25}" y="${sy+3}" width="6" height="3" fill="${C.pink}"/>
+    <rect x="${sx+33}" y="${sy+3}" width="6" height="3" fill="${C.pink}"/>
+    <rect x="${sx+41}" y="${sy+3}" width="6" height="3" fill="${C.pink}"/>
+    <rect x="${sx+29}" y="${sy+8}" width="6" height="3" fill="${C.pink}"/>
+    <rect x="${sx+37}" y="${sy+8}" width="6" height="3" fill="${C.pink}"/>
+    <!-- Platforms (grass + dirt) -->
+    <rect x="${sx}" y="${sy+44}" width="24" height="10" fill="${C.brown}"/>
+    <rect x="${sx}" y="${sy+44}" width="24" height="3" fill="${C.green}"/>
+    <rect x="${sx+27}" y="${sy+38}" width="18" height="4" fill="${C.green}"/>
+    <rect x="${sx+27}" y="${sy+41}" width="18" height="3" fill="${C.brown}"/>
+    <rect x="${sx+48}" y="${sy+44}" width="28" height="10" fill="${C.brown}"/>
+    <rect x="${sx+48}" y="${sy+44}" width="28" height="3" fill="${C.green}"/>
+    <!-- Coin -->
+    ${coinTaken ? "" : `<rect x="${sx+34}" y="${(sy+22+coinBob).toFixed(1)}" width="5" height="6" fill="${C.yellow}"/><rect x="${sx+35}" y="${(sy+23+coinBob).toFixed(1)}" width="2" height="4" fill="${C.white}"/>`}
+    <!-- Goal flag -->
+    <rect x="${sx+66}" y="${sy+30}" width="2" height="14" fill="${C.white}"/>
+    <polygon points="${sx+68},${sy+30} ${sx+74},${sy+33} ${sx+68},${sy+36}" fill="${C.red}"/>
+    <!-- Tiny 8x8 Moy sprite -->
+    <g transform="translate(${mx.toFixed(1)},${my.toFixed(1)})">
+      <rect x="0" y="0" width="8" height="8" fill="${C.moy}" stroke="${C.black}" stroke-width="1"/>
+      <rect x="5" y="0" width="3" height="2" fill="${C.blue}"/>
+      <rect x="1" y="2" width="2" height="2" fill="${C.white}"/>
+      <rect x="4" y="2" width="2" height="2" fill="${C.white}"/>
+      <rect x="2" y="3" width="1" height="1" fill="${C.black}"/>
+      <rect x="5" y="3" width="1" height="1" fill="${C.black}"/>
+      <rect x="1" y="6" width="6" height="2" fill="${C.plum}"/>
+    </g>
+    <!-- HUD coin counter -->
+    <rect x="${sx+3}" y="${sy+3}" width="4" height="4" fill="${C.yellow}"/>
+    <rect x="${sx+9}" y="${sy+4}" width="4" height="2" fill="${C.white}"/>
+  </g>`;
+}
+
+// Draw the Game Machine on the castle terrace
+function drawGameMachine(x, y, t, opts = {}) {
+  const broken = opts.broken || false;
+  const pressed = opts.pressed || false;
+  const wobbleX = opts.wobbleX || 0;
+  const sx = opts.scaleX || 1;
+  const sy = opts.scaleY || 1;
+  const btnY = pressed ? 132 : 124;
+  const glow = !broken ? (0.65 + 0.35 * Math.sin(t * 6)) : 0.15;
+  const gemCols = broken
+    ? [C.slateD, C.slateD, C.slateD, C.slateD, C.slateD]
+    : [C.moy, C.blue, C.yellow, C.green, C.red];
+
+  return `<g transform="translate(${(x + wobbleX).toFixed(1)},${y.toFixed(1)}) scale(${sx.toFixed(3)},${sy.toFixed(3)})">
+    <!-- Pedestal & Shadow -->
+    <ellipse cx="56" cy="148" rx="64" ry="8" fill="${C.black}" opacity="0.28"/>
+    <!-- Main chassis -->
+    <rect x="10" y="18" width="96" height="126" rx="10" fill="${C.charcoal}" stroke="${C.black}" stroke-width="3"/>
+    <rect x="16" y="24" width="84" height="114" rx="7" fill="${C.slateD}"/>
+    <!-- Crown with 5 part gems -->
+    <rect x="22" y="6" width="72" height="16" rx="6" fill="${C.charcoal}" stroke="${C.black}" stroke-width="3"/>
+    ${gemCols.map((gc, i) => `<circle cx="${34 + i * 12}" cy="14" r="4" fill="${gc}" stroke="${C.black}" stroke-width="1.5"/>`).join("")}
+    <!-- Antenna -->
+    <line x1="58" y1="6" x2="58" y2="-8" stroke="${C.black}" stroke-width="3"/>
+    <circle cx="58" cy="-10" r="4.5" fill="${broken ? C.slateM : C.yellow}" stroke="${C.black}" stroke-width="2"/>
+    <!-- Screen bezel -->
+    <rect x="19" y="30" width="82" height="60" rx="5" fill="${C.grim}" stroke="${C.black}" stroke-width="2.5"/>
+    ${drawMoysJumpScreen(22, 33, t, broken)}
+    <!-- Control deck -->
+    <rect x="18" y="96" width="80" height="22" rx="4" fill="${C.charcoal}" stroke="${C.black}" stroke-width="2"/>
+    <circle cx="32" cy="107" r="4" fill="${C.blue}" stroke="${C.black}" stroke-width="1.5"/>
+    <circle cx="44" cy="107" r="4" fill="${C.green}" stroke="${C.black}" stroke-width="1.5"/>
+    <rect x="58" y="103" width="30" height="8" rx="2" fill="${C.grim}" stroke="${C.black}" stroke-width="1.5"/>
+    <!-- Big Red Button side pedestal (on right side of machine) -->
+    <rect x="104" y="128" width="26" height="16" rx="3" fill="${C.yellow}" stroke="${C.black}" stroke-width="2.5"/>
+    <line x1="110" y1="128" x2="106" y2="144" stroke="${C.black}" stroke-width="2.5"/>
+    <line x1="120" y1="128" x2="116" y2="144" stroke="${C.black}" stroke-width="2.5"/>
+    <rect x="108" y="${btnY}" width="18" height="${130 - btnY + 2}" rx="5" fill="${C.red}" stroke="${C.black}" stroke-width="2.5"/>
+    <rect x="111" y="${btnY + 2}" width="6" height="3" rx="1.5" fill="${C.pink}" opacity="${glow.toFixed(2)}"/>
+    ${broken ? `
+      <!-- Crack & smoke wisps -->
+      <polyline points="26,34 40,48 34,58 50,74" fill="none" stroke="${C.black}" stroke-width="2.5"/>
+      <polyline points="80,96 72,114 84,132" fill="none" stroke="${C.black}" stroke-width="2"/>
+      <circle cx="${48 + Math.sin(t*3)*5}" cy="${-12 - ((t*14)%24)}" r="5" fill="${C.lgrey}" opacity="0.65"/>
+      <circle cx="${64 + Math.cos(t*2.4)*4}" cy="${-4 - ((t*11+10)%26)}" r="4" fill="${C.slateM}" opacity="0.5"/>
+    ` : ""}
+  </g>`;
+}
+
+function drawCastleTerraceBg(t, gloomy = false) {
+  const skyTop = gloomy ? C.slateM : C.blue;
+  const skyBot = gloomy ? C.lgrey : C.sky;
+  const cloudX = (t * 4) % 360;
+  return `
+    <rect x="0" y="0" width="320" height="162" fill="${skyTop}"/>
+    <rect x="0" y="95" width="320" height="67" fill="${skyBot}"/>
+    <!-- Distant clouds -->
+    <g transform="translate(${(cloudX - 40).toFixed(1)},26)" opacity="${gloomy ? 0.5 : 0.9}">
+      <ellipse cx="20" cy="10" rx="18" ry="8" fill="${C.white}"/>
+      <ellipse cx="34" cy="8" rx="12" ry="7" fill="${C.white}"/>
+    </g>
+    <g transform="translate(${((cloudX + 160) % 360 - 40).toFixed(1)},44)" opacity="${gloomy ? 0.45 : 0.85}">
+      <ellipse cx="18" cy="8" rx="16" ry="6" fill="${C.white}"/>
+      <ellipse cx="30" cy="7" rx="10" ry="5" fill="${C.white}"/>
+    </g>
+    <!-- Castle battlements -->
+    <rect x="0" y="144" width="320" height="22" fill="${C.slateM}" stroke="${C.black}" stroke-width="2"/>
+    ${[8,44,80,116,152,188,224,260,296].map(bx => `<rect x="${bx}" y="134" width="22" height="14" fill="${C.slateL}" stroke="${C.black}" stroke-width="2"/>`).join("")}
+    <!-- Stone terrace floor -->
+    <rect x="0" y="164" width="320" height="76" fill="${C.lgrey}" stroke="${C.black}" stroke-width="2"/>
+    <line x1="0" y1="186" x2="320" y2="186" stroke="${C.slateM}" stroke-width="2"/>
+    <line x1="0" y1="212" x2="320" y2="212" stroke="${C.slateM}" stroke-width="2"/>
+    ${[40,120,200,280].map(lx => `<line x1="${lx}" y1="164" x2="${lx-12}" y2="186" stroke="${C.slateM}" stroke-width="2"/>`).join("")}
+    ${[75,165,255].map(lx => `<line x1="${lx}" y1="186" x2="${lx-16}" y2="212" stroke="${C.slateM}" stroke-width="2"/>`).join("")}
+  `;
+}
+
+// Shot renderers -------------------------------------------------------
+
+function renderShot1(t, localT) {
+  const u = localT / 3.5;
+  const sunY = lerp(138, 108, smooth(u));
+  const birdX1 = lerp(40, 145, u);
+  const birdX2 = lerp(220, 290, u);
+  const flap = Math.sin(t * 16) * 3;
+
+  // Zip streaks L->R (1.1..1.9) then R->L (2.2..3.0)
+  let zipEl = "";
+  if (localT >= 1.1 && localT <= 1.95) {
+    const zu = (localT - 1.1) / 0.85;
+    const zx = lerp(-30, 355, zu);
+    zipEl = `
+      <line x1="${zx - 65}" y1="194" x2="${zx - 12}" y2="194" stroke="${C.yellow}" stroke-width="3" opacity="0.85"/>
+      <line x1="${zx - 50}" y1="204" x2="${zx - 8}" y2="204" stroke="${C.white}" stroke-width="2.5" opacity="0.8"/>
+      <circle cx="${zx - 22}" cy="208" r="7" fill="${C.white}" stroke="${C.black}" stroke-width="1.5"/>
+      <circle cx="${zx - 34}" cy="204" r="5" fill="${C.lgrey}" stroke="${C.black}" stroke-width="1.5"/>
+      ${placeRig("zip", zx, 212, 0.28, { rot: 10 })}
+    `;
+  } else if (localT >= 2.25 && localT <= 3.1) {
+    const zu = (localT - 2.25) / 0.85;
+    const zx = lerp(355, -30, zu);
+    zipEl = `
+      <line x1="${zx + 12}" y1="196" x2="${zx + 72}" y2="196" stroke="${C.yellow}" stroke-width="3" opacity="0.85"/>
+      <line x1="${zx + 8}" y1="206" x2="${zx + 54}" y2="206" stroke="${C.white}" stroke-width="2.5" opacity="0.8"/>
+      <circle cx="${zx + 22}" cy="210" r="7" fill="${C.white}" stroke="${C.black}" stroke-width="1.5"/>
+      ${placeRig("zip", zx, 214, 0.30, { flip: true, rot: -10 })}
+    `;
+  }
+
+  return `
+    <!-- Sunrise sky bands -->
+    <rect x="0" y="0" width="320" height="46" fill="${C.navy}"/>
+    <rect x="0" y="46" width="320" height="34" fill="${C.plum}"/>
+    <rect x="0" y="80" width="320" height="32" fill="${C.pink}"/>
+    <rect x="0" y="112" width="320" height="42" fill="${C.peach}"/>
+    <!-- Rising Sun -->
+    <circle cx="160" cy="${sunY.toFixed(1)}" r="28" fill="${C.yellow}"/>
+    <circle cx="160" cy="${sunY.toFixed(1)}" r="36" fill="${C.yellow}" opacity="0.22"/>
+    <!-- Ocean -->
+    <rect x="0" y="152" width="320" height="88" fill="${C.blue}"/>
+    <rect x="0" y="152" width="320" height="12" fill="${C.peach}" opacity="0.45"/>
+    ${[34,92,148,175,244,282].map((sx,i) => `<rect x="${sx + Math.sin(t*2+i)*4}" y="${170 + (i%3)*18}" width="18" height="3" rx="1.5" fill="${C.sky}" opacity="0.7"/>`).join("")}
+    <!-- Moy Island silhouette & hills -->
+    <path d="M 28 178 Q 62 126 115 138 Q 160 92 205 134 Q 258 122 292 178 Z" fill="${C.dgreen}" stroke="${C.black}" stroke-width="2.5"/>
+    <path d="M 46 178 Q 95 148 160 144 Q 225 148 274 178 Z" fill="${C.green}"/>
+    <path d="M 22 178 Q 160 194 298 178 Q 275 188 160 190 Q 45 188 22 178 Z" fill="${C.peach}" stroke="${C.black}" stroke-width="2"/>
+    <!-- Castle & Game Machine silhouette on peak -->
+    <rect x="142" y="84" width="36" height="24" fill="${C.slateD}" stroke="${C.black}" stroke-width="2"/>
+    <rect x="139" y="78" width="9" height="8" fill="${C.slateM}" stroke="${C.black}" stroke-width="2"/>
+    <rect x="155" y="78" width="10" height="8" fill="${C.slateM}" stroke="${C.black}" stroke-width="2"/>
+    <rect x="172" y="78" width="9" height="8" fill="${C.slateM}" stroke="${C.black}" stroke-width="2"/>
+    <rect x="153" y="66" width="14" height="14" rx="2" fill="${C.charcoal}" stroke="${C.black}" stroke-width="1.5"/>
+    <rect x="155" y="68" width="10" height="7" fill="${C.cyan}"/>
+    <!-- Tiny zone landmarks -->
+    <rect x="64" y="146" width="14" height="12" fill="${C.grim}" stroke="${C.black}" stroke-width="1.5"/> <!-- Maze Meadow -->
+    <polygon points="212,148 226,120 240,148" fill="${C.yellow}" stroke="${C.black}" stroke-width="1.5"/> <!-- Paint Peak -->
+    <rect x="248" y="152" width="18" height="12" fill="${C.red}" stroke="${C.black}" stroke-width="1.5"/> <!-- Brick Valley -->
+    <!-- Birds -->
+    <path d="M ${birdX1} 54 Q ${birdX1+4} ${50+flap} ${birdX1+8} 54 Q ${birdX1+12} ${50+flap} ${birdX1+16} 54" fill="none" stroke="${C.black}" stroke-width="2"/>
+    <path d="M ${birdX2} 42 Q ${birdX2+3} ${39-flap} ${birdX2+6} 42 Q ${birdX2+9} ${39-flap} ${birdX2+12} 42" fill="none" stroke="${C.black}" stroke-width="2"/>
+    <!-- Foreground grassy ridge -->
+    <path d="M 0 212 Q 80 198 160 210 Q 240 220 320 206 L 320 240 L 0 240 Z" fill="${C.dgreen}" stroke="${C.black}" stroke-width="2.5"/>
+    ${zipEl}
+  `;
+}
+
+function renderShot2(t, localT) {
+  const bob = Math.sin(t * 7.5) * 3.5;
+  const blink = isBlinking(t, 0.4);
+  const happyMouth = `<path d="M 52 99 Q 66 112 80 99" fill="none" stroke="${C.black}" stroke-width="7" stroke-linecap="round"/>`;
+  return `
+    ${drawCastleTerraceBg(t, false)}
+    ${drawGameMachine(149, 43, t, { broken: false })}
+    <!-- Controller cable from machine to Moy -->
+    <path d="M 167 166 Q 130 196 104 176" fill="none" stroke="${C.black}" stroke-width="3"/>
+    <!-- Moy (0.88x relative scale) happily playing Moy's Jump -->
+    <ellipse cx="86" cy="204" rx="28" ry="6" fill="${C.black}" opacity="0.24"/>
+    ${placeRig("moy", 86, 202 + bob, 0.56 * 0.88, {
+      blink,
+      pupilDx: 4,
+      pupilDy: -2,
+      mouth: happyMouth,
+    })}
+    <!-- Tiny handheld controller in front of Moy -->
+    <g transform="translate(96,${(168 + bob * 0.7).toFixed(1)})">
+      <rect x="0" y="0" width="24" height="14" rx="5" fill="${C.charcoal}" stroke="${C.black}" stroke-width="2"/>
+      <rect x="4" y="5" width="7" height="3" fill="${C.lgrey}"/>
+      <rect x="6" y="3" width="3" height="7" fill="${C.lgrey}"/>
+      <circle cx="17" cy="6" r="2" fill="${C.red}"/>
+      <circle cx="20" cy="9" r="2" fill="${C.yellow}"/>
+    </g>
+    <!-- Little chiptune music note floating from screen -->
+    <g transform="translate(${(184 + Math.sin(t*4)*6).toFixed(1)},${(32 - ((t*12)%18)).toFixed(1)})">
+      <circle cx="0" cy="6" r="3" fill="${C.yellow}" stroke="${C.black}" stroke-width="1.2"/>
+      <line x1="3" y1="6" x2="3" y2="-4" stroke="${C.black}" stroke-width="2"/>
+      <line x1="3" y1="-4" x2="9" y2="-2" stroke="${C.yellow}" stroke-width="2.5"/>
+    </g>
+  `;
+}
+
+function renderShot3(t, localT) {
+  const u = clamp(localT / 3.5, 0, 1);
+  const camScale = lerp(1.0, 1.07, smooth(u));
+  const bob = Math.sin(t * 7.5) * 3;
+  // Zip skids in from the RIGHT edge (wrong side!)
+  const zipX = lerp(365, 272, smooth(clamp(u * 1.45, 0, 1)));
+  const skidTilt = u < 0.65 ? -12 : lerp(-12, 6, (u - 0.65) / 0.35);
+  const smokeScale = clamp(1 - u * 0.8, 0.2, 1);
+  const grinMouth = `<path d="M 50 98 Q 66 116 84 98 Z" fill="${C.white}" stroke="${C.black}" stroke-width="6" stroke-linejoin="round"/>`;
+  return `
+    <g transform="translate(160,120) scale(${camScale.toFixed(3)}) translate(-160,-120)">
+      ${drawCastleTerraceBg(t, false)}
+      ${drawGameMachine(122, 43, t, { broken: false })}
+      <path d="M 140 166 Q 108 194 84 176" fill="none" stroke="${C.black}" stroke-width="3"/>
+      <!-- Moy still totally absorbed -->
+      <ellipse cx="66" cy="204" rx="26" ry="6" fill="${C.black}" opacity="0.24"/>
+      ${placeRig("moy", 66, 202 + bob, 0.56 * 0.88, {
+        blink: isBlinking(t, 0.4),
+        pupilDx: 4,
+        pupilDy: -2,
+      })}
+      <g transform="translate(76,${(168 + bob * 0.7).toFixed(1)})">
+        <rect x="0" y="0" width="24" height="14" rx="5" fill="${C.charcoal}" stroke="${C.black}" stroke-width="2"/>
+        <circle cx="17" cy="6" r="2" fill="${C.red}"/>
+      </g>
+      <!-- Skid smoke from right edge -->
+      <circle cx="${(zipX + 28).toFixed(1)}" cy="198" r="${(11 * smokeScale).toFixed(1)}" fill="${C.white}" stroke="${C.black}" stroke-width="2"/>
+      <circle cx="${(zipX + 44).toFixed(1)}" cy="194" r="${(8 * smokeScale).toFixed(1)}" fill="${C.lgrey}" stroke="${C.black}" stroke-width="2"/>
+      <!-- Zip (1.0x full guardian scale, flipped facing left toward button!) -->
+      <ellipse cx="${zipX.toFixed(1)}" cy="204" rx="30" ry="6" fill="${C.black}" opacity="0.24"/>
+      ${placeRig("zip", zipX, 202 + Math.abs(Math.sin(t * 14)) * -5, 0.56, {
+        flip: true,
+        rot: skidTilt,
+        mouth: grinMouth,
+      })}
+      <!-- Attention sparkle above the Big Red Button -->
+      <g transform="translate(240,148)">
+        <line x1="0" y1="-10" x2="0" y2="-18" stroke="${C.yellow}" stroke-width="2.5"/>
+        <line x1="8" y1="-6" x2="15" y2="-11" stroke="${C.yellow}" stroke-width="2.5"/>
+        <line x1="-8" y1="-6" x2="-15" y2="-11" stroke="${C.yellow}" stroke-width="2.5"/>
+      </g>
+    </g>
+  `;
+}
+
+function renderShot4(t, localT) {
+  const pressed = localT >= 0.65;
+  const flash = pressed && (Math.floor(localT * 10) % 2 === 0);
+  const shakeX = pressed ? Math.sin(localT * 65) * 3 : 0;
+  const shakeY = pressed ? Math.cos(localT * 58) * 2 : 0;
+  const btnTop = pressed ? 132 : 108;
+
+  // Zip slams button then streaks off left!
+  let zipLayer = "";
+  if (localT < 0.75) {
+    const zu = clamp(localT / 0.65, 0, 1);
+    const zx = lerp(290, 226, smooth(zu));
+    const zy = lerp(128, 152, smooth(zu));
+    zipLayer = placeRig("zip", zx, zy, 0.72, { flip: true, rot: -14 });
+  } else if (localT < 1.6) {
+    const zu = (localT - 0.75) / 0.85;
+    const zx = lerp(210, -90, zu);
+    zipLayer = `
+      <rect x="${zx + 20}" y="92" width="140" height="14" rx="7" fill="${C.red}" opacity="0.65"/>
+      <rect x="${zx + 40}" y="114" width="120" height="8" rx="4" fill="${C.yellow}" opacity="0.8"/>
+      <circle cx="210" cy="136" r="14" fill="${C.white}" stroke="${C.black}" stroke-width="2.5"/>
+      <circle cx="232" cy="128" r="10" fill="${C.lgrey}" stroke="${C.black}" stroke-width="2"/>
+      ${placeRig("zip", zx, 146, 0.68, { flip: true, rot: -18 })}
+    `;
+  }
+
+  // Moy peeking in shocked from bottom-left
+  const moyY = localT > 0.9 ? lerp(280, 232, smooth((localT - 0.9) / 0.5)) : 280;
+  const shockedMouth = `<circle cx="66" cy="102" r="11" fill="${C.black}"/>`;
+
+  return `
+    <g transform="translate(${shakeX.toFixed(1)},${shakeY.toFixed(1)})">
+      <rect x="-10" y="-10" width="340" height="260" fill="${flash ? C.plum : C.navy}"/>
+      <!-- Radial speed lines -->
+      ${[0,30,60,90,120,150,180,210,240,270,300,330].map(a => {
+        const rad = a * Math.PI / 180;
+        return `<line x1="${(165 + Math.cos(rad)*65).toFixed(1)}" y1="${(125 + Math.sin(rad)*55).toFixed(1)}" x2="${(165 + Math.cos(rad)*210).toFixed(1)}" y2="${(125 + Math.sin(rad)*180).toFixed(1)}" stroke="${flash ? C.yellow : C.blue}" stroke-width="2" opacity="0.35"/>`;
+      }).join("")}
+      <!-- Machine side wall -->
+      <rect x="-10" y="18" width="118" height="232" fill="${C.charcoal}" stroke="${C.black}" stroke-width="4"/>
+      <rect x="8" y="34" width="84" height="196" fill="${C.slateD}"/>
+      <!-- Hazard pedestal -->
+      <rect x="108" y="140" width="120" height="46" rx="8" fill="${C.yellow}" stroke="${C.black}" stroke-width="4"/>
+      ${[122,148,174,200].map(hx => `<line x1="${hx}" y1="140" x2="${hx-14}" y2="186" stroke="${C.black}" stroke-width="7"/>`).join("")}
+      <!-- THE BIG RED BUTTON -->
+      <rect x="124" y="${btnTop}" width="88" height="${146 - btnTop}" rx="14" fill="${C.red}" stroke="${C.black}" stroke-width="4"/>
+      <rect x="136" y="${btnTop + 5}" width="30" height="7" rx="3.5" fill="${C.pink}"/>
+      ${pressed ? `
+        <!-- Impact burst (above button so red button stays visible) -->
+        <polygon points="168,72 175,90 194,82 183,98 202,106 180,108 168,120 156,108 134,106 153,98 142,82 161,90" fill="${C.yellow}" stroke="${C.black}" stroke-width="2.5" opacity="0.92"/>
+      ` : ""}
+      ${zipLayer}
+      <!-- Shocked Moy peeking up -->
+      ${placeRig("moy", 62, moyY, 0.72 * 0.88, { wideEyes: true, mouth: shockedMouth })}
+    </g>
+  `;
+}
+
+function renderShot5(t, localT) {
+  // 0..1.1s wobble & inflate; 1.1..1.55s kaboom flash; 1.55..4.0s five parts rocket out
+  const preBoom = localT < 1.15;
+  const boomPeak = localT >= 1.15 && localT < 1.65;
+  const shakeAmt = preBoom ? localT * 3 : (boomPeak ? 9 : Math.max(0, 6 - (localT - 1.65) * 4));
+  const sx = Math.sin(localT * 70) * shakeAmt;
+  const sy = Math.cos(localT * 62) * shakeAmt * 0.7;
+
+  const inflateX = preBoom ? lerp(1.0, 1.32, smooth(localT / 1.15)) : 1.0;
+  const inflateY = preBoom ? lerp(1.0, 1.24, smooth(localT / 1.15)) : 1.0;
+
+  let partsSvg = "";
+  if (localT >= 1.2) {
+    const pu = clamp((localT - 1.2) / 2.6, 0, 1);
+    const parts = [
+      { name: "steps", col: C.moy, tx: 28, ty: 185, peakY: 36, icon: "gear" },
+      { name: "music", col: C.blue, tx: 86, ty: 205, peakY: 22, icon: "note" },
+      { name: "paint", col: C.yellow, tx: 162, ty: 28, peakY: 8, icon: "drop" },
+      { name: "sound", col: C.green, tx: 244, ty: 196, peakY: 28, icon: "wave" },
+      { name: "roads", col: C.red, tx: 294, ty: 175, peakY: 42, icon: "brick" },
+    ];
+    partsSvg = parts.map((p, i) => {
+      const px = lerp(160, p.tx, pu);
+      const py = (1 - pu) * (1 - pu) * 110 + 2 * (1 - pu) * pu * p.peakY + pu * pu * p.ty;
+      const rot = pu * 420 * (i % 2 === 0 ? 1 : -1);
+      // Dotted arc trail
+      const trail = `<path d="M 160 110 Q ${(160 + p.tx) / 2} ${p.peakY} ${px.toFixed(1)} ${py.toFixed(1)}" fill="none" stroke="${p.col}" stroke-width="3" stroke-dasharray="5 5" opacity="0.85"/>`;
+      return `${trail}
+        <g transform="translate(${px.toFixed(1)},${py.toFixed(1)}) rotate(${rot.toFixed(0)})">
+          <circle cx="0" cy="0" r="11" fill="${p.col}" stroke="${C.black}" stroke-width="2.5"/>
+          <circle cx="0" cy="0" r="5" fill="${C.white}"/>
+        </g>`;
+    }).join("");
+  }
+
+  const burstR = localT >= 1.15 ? lerp(18, 95, smooth(clamp((localT - 1.15) / 0.55, 0, 1))) : 0;
+  const burstOp = localT >= 1.15 ? clamp(1 - (localT - 1.35) / 1.1, 0, 1) : 0;
+
+  return `
+    <g transform="translate(${sx.toFixed(1)},${sy.toFixed(1)})">
+      <!-- Sky -->
+      <rect x="-12" y="-12" width="344" height="264" fill="${boomPeak ? C.yellow : C.blue}"/>
+      <!-- Distant sea & island -->
+      <rect x="-12" y="164" width="344" height="88" fill="${C.navy}"/>
+      <path d="M 24 190 Q 160 120 296 190 L 320 245 L 0 245 Z" fill="${C.dgreen}" stroke="${C.black}" stroke-width="2.5"/>
+      <!-- Castle hill platform -->
+      <rect x="112" y="142" width="96" height="32" fill="${C.slateM}" stroke="${C.black}" stroke-width="2.5"/>
+      <!-- Game Machine (scaled down for wide hill view) -->
+      <g transform="translate(160,144) scale(${(0.44 * inflateX).toFixed(3)},${(0.44 * inflateY).toFixed(3)}) translate(-58,-146)">
+        ${drawGameMachine(0, 0, t, { broken: !preBoom, pressed: true })}
+      </g>
+      <!-- Tiny Moy tumbling back -->
+      ${placeRig("moy", preBoom ? 118 : lerp(118, 86, smooth(clamp((localT - 1.15) / 0.8, 0, 1))), 162, 0.25 * 0.88, {
+        rot: preBoom ? 0 : -28,
+        wideEyes: true,
+      })}
+      <!-- Explosion starburst -->
+      ${burstOp > 0 ? `
+        <g transform="translate(160,112)" opacity="${burstOp.toFixed(2)}">
+          <circle cx="0" cy="0" r="${burstR.toFixed(1)}" fill="${C.orange}" stroke="${C.black}" stroke-width="3"/>
+          <circle cx="0" cy="0" r="${(burstR * 0.65).toFixed(1)}" fill="${C.yellow}"/>
+          <circle cx="0" cy="0" r="${(burstR * 0.32).toFixed(1)}" fill="${C.white}"/>
+        </g>
+      ` : ""}
+      <!-- Five glowing parts flying out -->
+      ${partsSvg}
+    </g>
+  `;
+}
+
+function renderShot6(t, localT) {
+  const shift = Math.sin(localT * 5) * 8;
+  const drainH = lerp(0, 74, smooth(clamp(localT / 3.0, 0, 1)));
+  const curl = Math.sin(localT * 4) * 6;
+  return `
+    <rect x="0" y="0" width="320" height="240" fill="${C.black}"/>
+    <!-- Top-Left: Maze Meadow (paths shuffle) -->
+    <g clip-path="url(#clip-z0)">
+      <rect x="6" y="18" width="151" height="94" fill="${C.slateD}"/>
+      ${[0,1,2,3].map(r => [0,1,2,3,4].map(c => {
+        const dx = (r % 2 === 0 ? shift : -shift);
+        const col = (r + c) % 2 === 0 ? C.charcoal : C.slateM;
+        return `<rect x="${(14 + c*28 + dx).toFixed(1)}" y="${26 + r*20}" width="24" height="16" rx="2" fill="${col}" stroke="${C.black}" stroke-width="1.5"/>`;
+      }).join("")).join("")}
+      <rect x="10" y="21" width="76" height="13" rx="3" fill="${C.black}" opacity="0.78"/>
+      <text x="14" y="30" fill="${C.white}" font-size="8" font-weight="bold">MAZE MEADOW</text>
+    </g>
+    <rect x="6" y="18" width="151" height="94" rx="4" fill="none" stroke="${C.white}" stroke-width="2"/>
+
+    <!-- Top-Right: Chord Cove (backwards waves & fish) -->
+    <g clip-path="url(#clip-z1)">
+      <rect x="163" y="18" width="151" height="94" fill="${C.slateM}"/>
+      <path d="M 163 72 Q 195 60 227 72 T 291 72 T 340 72 L 340 115 L 163 115 Z" fill="${C.navy}" transform="translate(${((localT * 28) % 32).toFixed(1)},0)"/>
+      <!-- Backwards fish -->
+      <g transform="translate(${(270 - ((localT * 26) % 95)).toFixed(1)},82)">
+        <ellipse cx="0" cy="0" rx="10" ry="6" fill="${C.sky}" stroke="${C.black}" stroke-width="1.5"/>
+        <polygon points="-10,0 -17,-5 -17,5" fill="${C.sky}" stroke="${C.black}" stroke-width="1.5"/>
+        <circle cx="5" cy="-1" r="1.5" fill="${C.black}"/>
+      </g>
+      <!-- Reversed note & arrow -->
+      <text x="200" y="56" fill="${C.yellow}" font-size="14" font-weight="bold">← ♪ ← ♫</text>
+      <rect x="167" y="21" width="70" height="13" rx="3" fill="${C.black}" opacity="0.78"/>
+      <text x="171" y="30" fill="${C.white}" font-size="8" font-weight="bold">CHORD COVE</text>
+    </g>
+    <rect x="163" y="18" width="151" height="94" rx="4" fill="none" stroke="${C.white}" stroke-width="2"/>
+
+    <!-- Bottom-Left: Paint Peak (colours drain like a bath) -->
+    <g clip-path="url(#clip-z2)">
+      <rect x="6" y="118" width="99" height="98" fill="${C.lgrey}"/>
+      <polygon points="12,216 56,136 100,216" fill="${C.yellow}" stroke="${C.black}" stroke-width="2"/>
+      <!-- Grey drain curtain moving down -->
+      <rect x="6" y="118" width="99" height="${drainH.toFixed(1)}" fill="${C.slateM}" opacity="0.88"/>
+      <ellipse cx="56" cy="204" rx="14" ry="5" fill="${C.black}"/>
+      <path d="M 46 204 Q 56 196 66 204" fill="none" stroke="${C.white}" stroke-width="1.5"/>
+      <rect x="10" y="121" width="66" height="13" rx="3" fill="${C.black}" opacity="0.78"/>
+      <text x="14" y="130" fill="${C.white}" font-size="8" font-weight="bold">PAINT PEAK</text>
+    </g>
+    <rect x="6" y="118" width="99" height="98" rx="4" fill="none" stroke="${C.white}" stroke-width="2"/>
+
+    <!-- Bottom-Mid: Foley Theatre (silent) -->
+    <g clip-path="url(#clip-z3)">
+      <rect x="110" y="118" width="100" height="98" fill="${C.charcoal}"/>
+      <rect x="122" y="142" width="76" height="52" rx="3" fill="${C.lgrey}" stroke="${C.black}" stroke-width="2"/>
+      <!-- Muted speaker icon -->
+      <polygon points="145,162 154,162 162,154 162,182 154,174 145,174" fill="${C.grim}"/>
+      <line x1="168" y1="158" x2="182" y2="178" stroke="${C.red}" stroke-width="4"/>
+      <line x1="182" y1="158" x2="168" y2="178" stroke="${C.red}" stroke-width="4"/>
+      <rect x="114" y="121" width="84" height="13" rx="3" fill="${C.black}" opacity="0.78"/>
+      <text x="118" y="130" fill="${C.white}" font-size="8" font-weight="bold">FOLEY THEATRE</text>
+    </g>
+    <rect x="110" y="118" width="100" height="98" rx="4" fill="none" stroke="${C.white}" stroke-width="2"/>
+
+    <!-- Bottom-Right: Brick Valley (spaghetti roads) -->
+    <g clip-path="url(#clip-z4)">
+      <rect x="215" y="118" width="99" height="98" fill="${C.slateD}"/>
+      <path d="M 222 204 C 242 156, 266 156, 256 184 C 248 206, 286 198, 286 164 C 286 144, 304 ${162 + curl}, 308 150" fill="none" stroke="${C.red}" stroke-width="9" stroke-linecap="round"/>
+      <path d="M 222 204 C 242 156, 266 156, 256 184 C 248 206, 286 198, 286 164 C 286 144, 304 ${162 + curl}, 308 150" fill="none" stroke="${C.yellow}" stroke-width="2" stroke-dasharray="5 5"/>
+      <rect x="219" y="121" width="76" height="13" rx="3" fill="${C.black}" opacity="0.78"/>
+      <text x="223" y="130" fill="${C.white}" font-size="8" font-weight="bold">BRICK VALLEY</text>
+    </g>
+    <rect x="215" y="118" width="99" height="98" rx="4" fill="none" stroke="${C.white}" stroke-width="2"/>
+  `;
+}
+
+function renderShot7(t, localT) {
+  const zipBounce = Math.abs(Math.sin(t * 15)) * -7;
+  const doodleShake = Math.sin(t * 36) * 2.2;
+  const chillTap = Math.sin(t * 7) * 2;
+  const angryBrows = `
+    <line x1="36" y1="48" x2="64" y2="58" stroke="${C.black}" stroke-width="8" stroke-linecap="round"/>
+    <line x1="98" y1="48" x2="70" y2="58" stroke="${C.black}" stroke-width="8" stroke-linecap="round"/>
+  `;
+  const frownMouth = `<path d="M 52 108 Q 66 96 80 108" fill="none" stroke="${C.black}" stroke-width="7" stroke-linecap="round"/>`;
+
+  return `
+    <rect x="0" y="0" width="320" height="240" fill="${C.black}"/>
+    <!-- Panel 1: Zip already at the smoking crater -->
+    <g clip-path="url(#clip-triptych-0)">
+      <rect x="0" y="0" width="105" height="162" fill="${C.peach}"/>
+      <rect x="0" y="162" width="105" height="78" fill="${C.lgrey}"/>
+      <circle cx="24" cy="148" r="14" fill="${C.slateL}" opacity="0.7"/>
+      <circle cx="84" cy="138" r="10" fill="${C.white}" opacity="0.7"/>
+      ${placeRig("zip", 54, 198 + zipBounce, 0.48, { blink: isBlinking(t, 1.1) })}
+      <rect x="8" y="20" width="36" height="14" rx="3" fill="${C.red}" stroke="${C.black}" stroke-width="1.5"/>
+      <text x="26" y="30" text-anchor="middle" fill="${C.white}" font-size="9" font-weight="bold">ZIP</text>
+    </g>
+
+    <!-- Panel 2: Chill lounging, doesn't look up -->
+    <g clip-path="url(#clip-triptych-1)">
+      <rect x="108" y="0" width="104" height="154" fill="${C.sky}"/>
+      <rect x="108" y="154" width="104" height="86" fill="${C.navy}"/>
+      <!-- Backwards fish arcing behind Chill -->
+      <g transform="translate(${(192 - ((localT * 18) % 60)).toFixed(1)},${(118 + Math.sin(localT*4)*10).toFixed(1)})">
+        <ellipse cx="0" cy="0" rx="8" ry="4.5" fill="${C.cyan}" stroke="${C.black}" stroke-width="1.5"/>
+        <polygon points="-8,0 -14,-4 -14,4" fill="${C.cyan}" stroke="${C.black}" stroke-width="1.5"/>
+      </g>
+      <!-- Rock -->
+      <ellipse cx="160" cy="198" rx="44" ry="18" fill="${C.slateM}" stroke="${C.black}" stroke-width="2"/>
+      ${placeRig("chill", 160, 194 + chillTap * 0.4, 0.48, { rot: -4 })}
+      <rect x="116" y="20" width="46" height="14" rx="3" fill="${C.blue}" stroke="${C.black}" stroke-width="1.5"/>
+      <text x="139" y="30" text-anchor="middle" fill="${C.white}" font-size="9" font-weight="bold">CHILL</text>
+    </g>
+
+    <!-- Panel 3: Doodle is now GREY and furious -->
+    <g clip-path="url(#clip-triptych-2)">
+      <rect x="215" y="0" width="105" height="162" fill="${C.slateL}"/>
+      <rect x="215" y="162" width="105" height="78" fill="${C.slateD}"/>
+      <!-- Steam puffs -->
+      <circle cx="242" cy="${(98 - ((t * 16) % 24)).toFixed(1)}" r="7" fill="${C.white}" stroke="${C.black}" stroke-width="1.5"/>
+      <circle cx="294" cy="${(104 - ((t * 16 + 10) % 24)).toFixed(1)}" r="6" fill="${C.white}" stroke="${C.black}" stroke-width="1.5"/>
+      ${placeRig("doodle_grey", 268 + doodleShake, 198, 0.48, {
+        mouth: frownMouth,
+        extra: angryBrows,
+      })}
+      <rect x="223" y="20" width="54" height="14" rx="3" fill="${C.slateD}" stroke="${C.black}" stroke-width="1.5"/>
+      <text x="250" y="30" text-anchor="middle" fill="${C.white}" font-size="9" font-weight="bold">DOODLE</text>
+    </g>
+
+    <!-- Crisp comic gutters -->
+    <rect x="105" y="0" width="3" height="240" fill="${C.black}"/>
+    <rect x="212" y="0" width="3" height="240" fill="${C.black}"/>
+  `;
+}
+
+function renderShot8(t, localT) {
+  // Boom shouts WHAT?! at 0.35s+, shaking left panel & dropping a cloud!
+  const shouting = localT >= 0.35;
+  const bShakeX = shouting ? Math.sin(localT * 75) * 3.5 : 0;
+  const bShakeY = shouting ? Math.cos(localT * 68) * 2.5 : 0;
+  const cloudY = shouting ? lerp(38, 178, smooth(clamp((localT - 0.5) / 0.85, 0, 1))) : 38;
+  const waveR = shouting ? ((localT - 0.35) * 65) % 85 : 0;
+  const shoutMouth = `<ellipse cx="66" cy="102" rx="18" ry="15" fill="${C.red}" stroke="${C.black}" stroke-width="6"/>`;
+
+  // Grim peeks out, deadpans "good.", slides back inside
+  const grimSlide = localT < 2.2 ? 0 : lerp(0, 38, smooth((localT - 2.2) / 1.4));
+
+  return `
+    <rect x="0" y="0" width="320" height="240" fill="${C.black}"/>
+    <!-- Left panel: Boom -->
+    <g clip-path="url(#clip-split-l)">
+      <g transform="translate(${bShakeX.toFixed(1)},${bShakeY.toFixed(1)})">
+        <rect x="-8" y="-8" width="174" height="176" fill="${C.blue}"/>
+        <rect x="-8" y="166" width="174" height="82" fill="${C.dgreen}"/>
+        ${shouting ? `
+          <circle cx="72" cy="148" r="${waveR.toFixed(1)}" fill="none" stroke="${C.yellow}" stroke-width="4" opacity="0.85"/>
+          <circle cx="72" cy="148" r="${((waveR + 40) % 85).toFixed(1)}" fill="none" stroke="${C.orange}" stroke-width="3" opacity="0.65"/>
+        ` : ""}
+        <!-- Startled cloud falling down! -->
+        <g transform="translate(124,${cloudY.toFixed(1)})">
+          <ellipse cx="0" cy="0" rx="20" ry="11" fill="${C.white}" stroke="${C.black}" stroke-width="2"/>
+          <ellipse cx="-10" cy="3" rx="11" ry="8" fill="${C.white}"/>
+          <ellipse cx="10" cy="3" rx="11" ry="8" fill="${C.white}"/>
+          <circle cx="-5" cy="-1" r="1.8" fill="${C.black}"/>
+          <circle cx="4" cy="-1" r="1.8" fill="${C.black}"/>
+        </g>
+        ${placeRig("boom", 66, 200, 0.60, {
+          mouth: shouting ? shoutMouth : null,
+          wideEyes: shouting,
+        })}
+        ${shouting ? `
+          <polygon points="88,82 146,72 152,102 106,106 94,116 96,102" fill="${C.yellow}" stroke="${C.black}" stroke-width="2.5"/>
+          <text x="120" y="95" text-anchor="middle" fill="${C.black}" font-size="11" font-weight="bold">WHAT?!</text>
+        ` : ""}
+        <rect x="8" y="20" width="44" height="14" rx="3" fill="${C.green}" stroke="${C.black}" stroke-width="1.5"/>
+        <text x="30" y="30" text-anchor="middle" fill="${C.black}" font-size="9" font-weight="bold">BOOM</text>
+      </g>
+    </g>
+
+    <!-- Right panel: Grim -->
+    <g clip-path="url(#clip-split-r)">
+      <rect x="162" y="0" width="158" height="240" fill="${C.slateD}"/>
+      <!-- Dark Maze Meadow doorway -->
+      <rect x="206" y="48" width="96" height="162" rx="6" fill="${C.black}" stroke="${C.slateM}" stroke-width="4"/>
+      <!-- Pink plush bunny peeking from behind the doorframe! -->
+      <g transform="translate(282,172) rotate(-14)">
+        <ellipse cx="-5" cy="-16" rx="4" ry="11" fill="${C.pink}" stroke="${C.black}" stroke-width="2"/>
+        <ellipse cx="5" cy="-16" rx="4" ry="11" fill="${C.pink}" stroke="${C.black}" stroke-width="2"/>
+        <circle cx="0" cy="0" r="10" fill="${C.pink}" stroke="${C.black}" stroke-width="2"/>
+        <circle cx="-3" cy="-2" r="1.5" fill="${C.black}"/>
+        <circle cx="3" cy="-2" r="1.5" fill="${C.black}"/>
+      </g>
+      <!-- Grim stepping back into doorway -->
+      <g transform="translate(${grimSlide.toFixed(1)},0)">
+        ${placeRig("grim", 232, 206, 0.62, { blink: isBlinking(t, 2.2) })}
+      </g>
+      <!-- Doorframe right wall masking Grim as they retreat -->
+      <rect x="294" y="44" width="30" height="172" fill="${C.slateD}"/>
+      <line x1="294" y1="48" x2="294" y2="210" stroke="${C.slateM}" stroke-width="4"/>
+      <rect x="162" y="206" width="158" height="34" fill="${C.charcoal}" stroke="${C.black}" stroke-width="2"/>
+      <!-- Deadpan speech bubble -->
+      <rect x="172" y="70" width="54" height="22" rx="6" fill="${C.white}" stroke="${C.black}" stroke-width="2"/>
+      <text x="199" y="84" text-anchor="middle" fill="${C.black}" font-size="10" font-weight="bold">good.</text>
+      <rect x="170" y="20" width="42" height="14" rx="3" fill="${C.grim}" stroke="${C.white}" stroke-width="1.5"/>
+      <text x="191" y="30" text-anchor="middle" fill="${C.white}" font-size="9" font-weight="bold">GRIM</text>
+    </g>
+
+    <rect x="158" y="0" width="4" height="240" fill="${C.black}"/>
+  `;
+}
+
+function renderShot9(t, localT) {
+  const u = clamp(localT / 4.5, 0, 1);
+  const camScale = lerp(1.0, 1.09, smooth(u));
+  // Moy glances at broken machine (0..1.4s), then turns eyes to camera (1.4s+), blinks (~2.2s), shrugs (2.4s+)
+  const lookAtCam = localT >= 1.4;
+  const shrug = localT >= 2.35 ? Math.sin(clamp((localT - 2.35) / 0.8, 0, 1) * Math.PI) : 0;
+  const blink = (localT >= 2.05 && localT <= 2.18) || isBlinking(t, 1.5);
+  const braveMouth = localT >= 2.4
+    ? `<path d="M 55 101 Q 66 109 77 101" fill="none" stroke="${C.black}" stroke-width="6" stroke-linecap="round"/>`
+    : `<line x1="56" y1="104" x2="76" y2="104" stroke="${C.black}" stroke-width="6" stroke-linecap="round"/>`;
+
+  return `
+    <g transform="translate(150,152) scale(${camScale.toFixed(3)}) translate(-150,-152)">
+      ${drawCastleTerraceBg(t, true)}
+      <!-- Smoking cracked Game Machine behind right -->
+      <g transform="translate(182,54) scale(0.84)">
+        ${drawGameMachine(0, 0, t, { broken: true, pressed: true })}
+      </g>
+      <!-- Moy front-center-left -->
+      <ellipse cx="116" cy="206" rx="34" ry="7" fill="${C.black}" opacity="0.28"/>
+      ${placeRig("moy", 116, 204 - shrug * 5, 0.70 * 0.88, {
+        blink,
+        sx: 1 + shrug * 0.06,
+        sy: 1 - shrug * 0.05,
+        pupilDx: lookAtCam ? 0 : 4,
+        pupilDy: lookAtCam ? 0 : -1,
+        mouth: braveMouth,
+      })}
+      <!-- Thought bubble: tiny Moy's Jump + heart -> "I'll go." without words -->
+      ${localT >= 2.5 ? `
+        <g transform="translate(46,72)">
+          <circle cx="44" cy="48" r="4" fill="${C.white}" stroke="${C.black}" stroke-width="2"/>
+          <circle cx="36" cy="39" r="6" fill="${C.white}" stroke="${C.black}" stroke-width="2"/>
+          <rect x="0" y="0" width="54" height="34" rx="10" fill="${C.white}" stroke="${C.black}" stroke-width="2.5"/>
+          <!-- Mini pixel Moy's Jump icon inside bubble -->
+          <rect x="7" y="6" width="40" height="22" rx="3" fill="${C.blue}"/>
+          <rect x="7" y="23" width="40" height="5" fill="${C.green}"/>
+          <rect x="13" y="15" width="7" height="7" fill="${C.moy}" stroke="${C.black}" stroke-width="1"/>
+          <rect x="38" y="12" width="2" height="11" fill="${C.white}"/>
+          <polygon points="40,12 45,15 40,18" fill="${C.red}"/>
+        </g>
+      ` : ""}
+    </g>
+  `;
+}
+
+function renderShot10(t, localT) {
+  const pulse = (localT * 1.4) % 1;
+  const ringR = lerp(12, 34, pulse);
+  const ringOp = 1 - pulse;
+  const moyHop = Math.abs(Math.sin(t * 7)) * -5;
+
+  return `
+    <!-- Deep ocean -->
+    <rect x="0" y="0" width="320" height="240" fill="${C.navy}"/>
+    ${[22,68,248,284].map((wx,i) => `<rect x="${wx + Math.sin(t*2+i)*5}" y="${38 + i*48}" width="22" height="3" rx="1.5" fill="${C.blue}" opacity="0.45"/>`).join("")}
+    <!-- Island landmass (sandy beach + green interior) -->
+    <path d="M 46 136 Q 36 74 96 52 Q 160 32 224 54 Q 284 78 272 142 Q 262 198 164 206 Q 60 206 46 136 Z" fill="${C.peach}" stroke="${C.black}" stroke-width="3"/>
+    <path d="M 56 134 Q 48 82 102 62 Q 160 44 218 64 Q 272 84 262 138 Q 252 188 164 196 Q 70 196 56 134 Z" fill="${C.dgreen}"/>
+    <!-- Dotted paths between castle and 5 zones -->
+    <g fill="none" stroke="${C.cream}" stroke-width="2.5" stroke-dasharray="4 4" opacity="0.8">
+      <path d="M 160 76 L 94 148"/>
+      <path d="M 160 76 L 146 168"/>
+      <path d="M 160 76 L 222 106"/>
+      <path d="M 160 76 L 230 156"/>
+      <path d="M 94 148 Q 120 170 146 168 Q 190 172 230 156"/>
+    </g>
+    <!-- Castle (north-center, smoking) -->
+    <g transform="translate(160,74)">
+      <rect x="-14" y="-12" width="28" height="20" rx="3" fill="${C.slateM}" stroke="${C.black}" stroke-width="2"/>
+      <rect x="-16" y="-16" width="8" height="6" fill="${C.lgrey}" stroke="${C.black}" stroke-width="1.5"/>
+      <rect x="-4" y="-16" width="8" height="6" fill="${C.lgrey}" stroke="${C.black}" stroke-width="1.5"/>
+      <rect x="8" y="-16" width="8" height="6" fill="${C.lgrey}" stroke="${C.black}" stroke-width="1.5"/>
+      <circle cx="${4 + Math.sin(t*3)*3}" cy="${-20 - ((t*10)%10)}" r="4" fill="${C.lgrey}" opacity="0.7"/>
+      <text x="0" y="20" text-anchor="middle" fill="${C.white}" font-size="7" font-weight="bold">CASTLE</text>
+    </g>
+    <!-- Greyed-out zones (Chord Cove, Paint Peak, Foley Theatre, Brick Valley) -->
+    ${[
+      { x: 152, y: 170, label: "CHORD COVE", col: C.slateM },
+      { x: 222, y: 102, label: "PAINT PEAK", col: C.slateM },
+      { x: 218, y: 152, label: "FOLEY", col: C.slateM },
+      { x: 92, y: 92, label: "BRICK VALLEY", col: C.slateM },
+    ].map(z => `
+      <g transform="translate(${z.x},${z.y})">
+        <circle cx="0" cy="0" r="10" fill="${z.col}" stroke="${C.black}" stroke-width="2"/>
+        <text x="0" y="18" text-anchor="middle" fill="${C.lgrey}" font-size="6.5" font-weight="bold">${z.label}</text>
+      </g>
+    `).join("")}
+
+    <!-- MAZE MEADOW pulsing beacon! -->
+    <g transform="translate(96,142)">
+      <circle cx="0" cy="0" r="${ringR.toFixed(1)}" fill="none" stroke="${C.yellow}" stroke-width="3" opacity="${ringOp.toFixed(2)}"/>
+      <circle cx="0" cy="0" r="13" fill="${C.moy}" stroke="${C.yellow}" stroke-width="2.5"/>
+      <text x="0" y="23" text-anchor="middle" fill="${C.yellow}" font-size="8" font-weight="bold">MAZE MEADOW</text>
+    </g>
+    <!-- Tiny bouncing Moy icon heading to Maze Meadow -->
+    ${placeRig("moy", 118, 134 + moyHop, 0.22 * 0.88, { blink: isBlinking(t, 0.7) })}
+    <!-- Title banner top-left -->
+    <rect x="8" y="18" width="96" height="16" rx="4" fill="${C.black}" opacity="0.72" stroke="${C.yellow}" stroke-width="1.5"/>
+    <text x="56" y="29" text-anchor="middle" fill="${C.yellow}" font-size="9" font-weight="bold">MOY ISLAND</text>
+  `;
+}
+
+function getShot(t) {
+  for (let i = 0; i < SHOTS.length; i++) {
+    if (t < SHOTS[i].end || i === SHOTS.length - 1) return SHOTS[i];
+  }
+  return SHOTS[0];
+}
+
+let currentT = 0;
+let playing = true;
+let loopOn = true;
+let showCaptions = true;
+let showHud = false;
+let lastFrame = null;
+
+function renderAt(t) {
+  t = clamp(t, 0, DURATION);
+  currentT = t;
+  const shot = getShot(t);
+  const localT = clamp(t - shot.start, 0, shot.end - shot.start);
+
+  let svg = "";
+  switch (shot.id) {
+    case 1: svg = renderShot1(t, localT); break;
+    case 2: svg = renderShot2(t, localT); break;
+    case 3: svg = renderShot3(t, localT); break;
+    case 4: svg = renderShot4(t, localT); break;
+    case 5: svg = renderShot5(t, localT); break;
+    case 6: svg = renderShot6(t, localT); break;
+    case 7: svg = renderShot7(t, localT); break;
+    case 8: svg = renderShot8(t, localT); break;
+    case 9: svg = renderShot9(t, localT); break;
+    case 10: svg = renderShot10(t, localT); break;
+  }
+  sceneRoot.innerHTML = svg;
+
+  // Optional storyboard HUD bar at top (always on in ?hud=1 panel export mode)
+  if (showHud) {
+    const dur = (shot.end - shot.start).toFixed(1) + "s";
+    hudOverlay.innerHTML = `
+      <rect x="0" y="0" width="320" height="15" fill="${C.black}" opacity="0.82"/>
+      <text x="5" y="10.5" fill="${C.yellow}" font-size="8" font-weight="bold">${shot.title}</text>
+      <text x="315" y="10.5" text-anchor="end" fill="${C.slateL}" font-size="7.5">${dur} · ${shot.camera}</text>
+    `;
+  } else {
+    hudOverlay.innerHTML = "";
+  }
+
+  // Sound caption bar at bottom
+  if (showCaptions) {
+    captionOverlay.innerHTML = `
+      <rect x="4" y="221" width="312" height="15" rx="3" fill="${C.black}" opacity="0.82" stroke="${C.slateD}" stroke-width="1"/>
+      <text x="160" y="231.5" text-anchor="middle" fill="${C.white}" font-size="8">${shot.sound}</text>
+    `;
+  } else {
+    captionOverlay.innerHTML = "";
+  }
+
+  // Sync UI
+  document.getElementById("time-readout").textContent = `${t.toFixed(1).padStart(4, "0")}s / 40.0s`;
+  document.getElementById("shot-readout").textContent = shot.title;
+  document.getElementById("camera-readout").textContent = shot.camera;
+  document.getElementById("scrubber").value = t.toFixed(2);
+  document.querySelectorAll(".shot-pill").forEach((el, idx) => {
+    el.classList.toggle("current", idx + 1 === shot.id);
+  });
+}
+
+// Build shot-jump pills
+const pillsWrap = document.getElementById("shot-pills");
+SHOTS.forEach(s => {
+  const b = document.createElement("button");
+  b.className = "shot-pill";
+  b.textContent = `${s.title} (${(s.end - s.start).toFixed(1)}s)`;
+  b.onclick = () => {
+    renderAt(s.start + 0.01);
+  };
+  pillsWrap.appendChild(b);
+});
+
+// Controls
+const btnPlay = document.getElementById("btn-play");
+function setPlaying(p) {
+  playing = p;
+  btnPlay.textContent = playing ? "⏸ Pause" : "▶ Play";
+  if (playing) lastFrame = performance.now();
+}
+btnPlay.onclick = () => {
+  if (currentT >= DURATION - 0.05) currentT = 0;
+  setPlaying(!playing);
+};
+document.getElementById("btn-restart").onclick = () => {
+  renderAt(0);
+  setPlaying(true);
+};
+const btnLoop = document.getElementById("btn-loop");
+btnLoop.onclick = () => {
+  loopOn = !loopOn;
+  btnLoop.classList.toggle("active", loopOn);
+  btnLoop.textContent = loopOn ? "Loop: ON" : "Loop: OFF";
+};
+const btnCap = document.getElementById("btn-captions");
+btnCap.onclick = () => {
+  showCaptions = !showCaptions;
+  btnCap.classList.toggle("active", showCaptions);
+  btnCap.textContent = showCaptions ? "Captions: ON" : "Captions: OFF";
+  renderAt(currentT);
+};
+const btnHud = document.getElementById("btn-hud");
+btnHud.onclick = () => {
+  showHud = !showHud;
+  btnHud.classList.toggle("active", showHud);
+  btnHud.textContent = showHud ? "Shot HUD: ON" : "Shot HUD: OFF";
+  renderAt(currentT);
+};
+document.getElementById("scrubber").addEventListener("input", e => {
+  setPlaying(false);
+  renderAt(parseFloat(e.target.value));
+});
+
+// Scale buttons
+document.querySelectorAll("button[data-scale]").forEach(btn => {
+  btn.onclick = () => {
+    const sc = parseInt(btn.dataset.scale, 10);
+    stage.setAttribute("width", String(320 * sc));
+    stage.setAttribute("height", String(240 * sc));
+    document.querySelectorAll("button[data-scale]").forEach(b => b.classList.toggle("active", b === btn));
+  };
+});
+
+// Exit overlay
+const exitOverlay = document.getElementById("exit-overlay");
+function showExit(on) {
+  exitOverlay.classList.toggle("visible", on);
+  if (on) setPlaying(false);
+}
+document.getElementById("btn-exit").onclick = () => showExit(true);
+document.getElementById("btn-replay").onclick = () => {
+  showExit(false);
+  renderAt(0);
+  setPlaying(true);
+};
+document.getElementById("btn-resume").onclick = () => {
+  showExit(false);
+  setPlaying(true);
+};
+
+// Keyboard shortcuts
+window.addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); btnPlay.click(); }
+  else if (e.code === "Escape") { showExit(!exitOverlay.classList.contains("visible")); }
+  else if (e.code === "ArrowRight") { setPlaying(false); renderAt(currentT + 0.5); }
+  else if (e.code === "ArrowLeft") { setPlaying(false); renderAt(currentT - 0.5); }
+});
+
+// Main loop
+function tick(now) {
+  if (playing) {
+    if (lastFrame === null) lastFrame = now;
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    let nextT = currentT + dt;
+    if (nextT >= DURATION) {
+      if (loopOn) nextT = nextT % DURATION;
+      else { nextT = DURATION; setPlaying(false); }
+    }
+    renderAt(nextT);
+  } else {
+    lastFrame = now;
+  }
+  requestAnimationFrame(tick);
+}
+
+// Query-param support for deterministic 320x240 storyboard PNG capture
+const params = new URLSearchParams(window.location.search);
+if (params.get("hud") === "1") {
+  document.body.classList.add("panel-mode");
+  stage.setAttribute("width", "320");
+  stage.setAttribute("height", "240");
+  showHud = true;
+  showCaptions = true;
+  playing = false;
+  const pNum = parseInt(params.get("panel") || "1", 10);
+  const shot = SHOTS[clamp(pNum - 1, 0, SHOTS.length - 1)];
+  const tVal = params.has("t") ? parseFloat(params.get("t")) : shot.panel_t;
+  renderAt(tVal);
+} else {
+  setPlaying(true);
+  renderAt(0);
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

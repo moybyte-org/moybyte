@@ -21,8 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from runtime import moy_carts, moy_journal, moy_sync            # noqa: E402
-from runtime.moy_sync import StoreWatcher, BATCH_BUDGET          # noqa: E402
+from runtime import moy_carts, moy_journal, moy_sync, moy_sync_watch  # noqa: E402
+from runtime.moy_sync import BATCH_BUDGET                        # noqa: E402
+from runtime.moy_sync_watch import StoreWatcher                  # noqa: E402
 
 
 def _mkstore(tmp_path, name):
@@ -44,7 +45,7 @@ def _visible(root):
     """{rel: text} for everything the sync protocol owns: cart dirs only,
     skip-filtered -- the set both stores must agree on."""
     out = {}
-    for cart, isdir in sorted(moy_sync._entries(root)):
+    for cart, isdir in sorted(moy_sync_watch._entries(root)):
         if not isdir or moy_sync._skip(cart):
             continue
         _walk(root, cart, out)
@@ -52,14 +53,14 @@ def _visible(root):
 
 
 def _walk(root, rel, out):
-    for name, isdir in sorted(moy_sync._entries(root + "/" + rel)):
+    for name, isdir in sorted(moy_sync_watch._entries(root + "/" + rel)):
         if moy_sync._skip(name):
             continue
         sub = rel + "/" + name
         if isdir:
             _walk(root, sub, out)
             continue
-        text = moy_sync._read_text(root + "/" + sub)
+        text = moy_sync_watch._read_text(root + "/" + sub)
         if text is not None:
             out[sub] = text
     return out
@@ -73,7 +74,7 @@ def _files_visible(carts_root):
     root = moy_carts.files_root(carts_root)
     out = {}
     try:
-        entries = sorted(moy_sync._entries(root))
+        entries = sorted(moy_sync_watch._entries(root))
     except OSError:
         return out                            # nothing made yet: no files root
     for folder, isdir in entries:
@@ -394,7 +395,7 @@ def test_the_two_roots_ship_separate_batches(tmp_path):
 def _apps_wire(a, b):
     root = moy_sync.APPS_ROOT
     return Wire(StoreWatcher(root.path(a), root_id=root.id,
-                             skip=root.watch_skip(False), read=root.watch_read()),
+                             skip=root.watch_skip(False), read=moy_sync_watch.watch_read(root)),
                 root.path(b))
 
 

@@ -415,3 +415,119 @@ def test_a_store_change_the_page_did_not_make_reaches_it_at_once(
         host.end()
         air.close()
         shutil.rmtree(root, ignore_errors=True)
+
+
+PAGE_MAC, DECK_MAC = bytes.fromhex("020000000001"), bytes.fromhex("020000000003")
+# Two walks of a free console's probe list (moy_match.h, THE CHANNEL: a channel
+# a PROBE_EVERY beacon ticks, twelve channels): the first can pass the page's
+# channel before its radio is up.
+PROBE_WALK_MS = 2 * 3 * 12 * 400
+
+
+class PartyConsole:
+    """A console on the air playing Moy Party Pack's protocol on port 42
+    (tests/fixtures/partypack.moy): `host`, it beacons MPH and keeps what it
+    hears; a guest, it says MPJ every 1.2 s, as the cart does. Its station
+    is free (on no AP), as a T-Deck off Wi-Fi is."""
+
+    def __init__(self, air, host):
+        import test_espnow_link as E
+        from runtime.run import players as P
+        radio, wlan = E._FakeRadio(air, DECK_MAC), E._FakeWlan(DECK_MAC)
+        radio.wlan = wlan
+        self.wlan = wlan
+        self.link = P.EspNowLink(board="tdeck", name="Deck", radio=radio, wlan=wlan,
+                                 launch=lambda ws, title: True)
+        self.host = host
+        self.heard = []
+        self.alive = True
+        self.t = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        lk = self.link
+        assert lk.open_port(42) == 0
+        said = 0.0
+        while self.alive:
+            lk.poll()
+            now = time.monotonic()
+            if now - said >= (0.3 if self.host else 1.2):
+                said = now
+                lk.port_send(42, b"MPH\x00\x00DECK" if self.host else b"MPJ\x03DECK")
+            while True:
+                r = lk.port_take(42)
+                if r is None or isinstance(r, int):
+                    break
+                self.heard.append((bytes(r[0]), bytes(r[1])))
+            time.sleep(0.016)
+
+    def from_page(self, tag):
+        return [b for mac, b in self.heard if mac == PAGE_MAC and b[:3] == tag]
+
+    def end(self):
+        self.alive = False
+        self.t.join(2)
+
+
+@pytest.mark.parametrize("page_hosts", [False, True], ids=["deck_hosts", "page_hosts"])
+@pytest.mark.parametrize("ch", [1, 6], ids=["ch1", "ch6"])
+def test_party_pack_on_a_page_a_zero_serves_meets_a_console(page_hosts, ch, live_exe, tmp_path,
+                                                            monkeypatch):
+    """Moy Party Pack on the page and on a console: the page's host lists
+    the console's MPJ and answers it, and the console's host hears the
+    page's MPJ. `ch`: the board's station's channel, which the console off
+    Wi-Fi must find."""
+    import test_live_link as L
+    import test_moy_tty as T
+    import test_web_term_e2e as W
+    air = L.Air()
+    air.ch = ch
+    monkeypatch.setenv("MOY_AIR", str(air.port))
+    monkeypatch.setenv("MOY_AIR_MAC", PAGE_MAC.hex())
+    monkeypatch.setenv("MOY_AIR_CH", str(ch))
+    root = W.tempfile.mkdtemp(prefix="moyp")
+    host = T.Host(live_exe, W.pathlib.Path(root))
+    store = host.tree / "sd" / "moybyte" / "carts"
+    for src in sorted((ROOT / "system_carts").glob("*.moy")):
+        shutil.copytree(src, store / src.name)
+    shutil.copytree(ROOT / "tests" / "fixtures" / "partypack.moy", store / "partypack.moy")
+    server, base = W._serve(tmp_path, host.port)
+    console = PartyConsole(air, host=not page_hosts)
+    console.t.start()
+    cart = "Moy Party Pack"
+    st = ("window.__moyState().then(s => '%s ' + JSON.stringify({cart: s.cart, "
+          "notice: s.notice, error: s.cart_error, stats: s.link_stats}))")
+    try:
+        role = [] if page_hosts else [{"key": "ArrowDown"}, {"wait": 300}]
+        # The consent card ("Talk to nearby consoles") answered Open, as a
+        # person does the first time (Open is right of No), then the role.
+        steps = [{"waitFor": "window.__moyState().then(s => !!(s.card && "
+                             "/nearby/.test(s.card.lines.join(' '))))", "timeout": 30000},
+                 {"wait": 500}, {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"},
+                 {"wait": 300}, {"key": "Enter"},
+                 {"waitFor": "window.__moyState().then(s => s.cart === %r && !s.card)" % cart,
+                  "timeout": 30000},
+                 {"wait": 1500}] + role + [{"key": "z"}, {"wait": PROBE_WALK_MS},
+                                           {"js": st % "PARTY"}]
+        query = "?dev=1&desktop=1&cart=" + cart.replace(" ", "%20") + W._qr_fragment(host)
+        out, js = web_e2e.run(tmp_path, "party", query, steps, base, tmp_path / "chrome",
+                              boot_ms=30000)
+        party = W._tagged(js, "PARTY")
+        assert party and party["cart"] == cart and not party.get("error"), js
+        why = "\n%s\n-- console heard %s on ch %d, peers %s\n%s" % (
+            js, console.heard[:12], console.wlan.ch, console.link.peers,
+            W._sides(host, tmp_path, out))
+        print("party %s ch%d: console heard %d frames, %s" % (
+            "page hosts" if page_hosts else "deck hosts", ch, len(console.heard),
+            sorted(set(b[:3] for _m, b in console.heard))))
+        if page_hosts:
+            mpc = [b for b in console.from_page(b"MPC") if b[3:9] == DECK_MAC]
+            assert console.from_page(b"MPH"), "the console heard the page's host" + why
+            assert mpc, "the page's host listed the console and answered it" + why
+        else:
+            assert console.from_page(b"MPJ"), "the console's host heard the page join" + why
+    finally:
+        console.end()
+        server.terminate()
+        host.end()
+        air.close()
+        shutil.rmtree(root, ignore_errors=True)

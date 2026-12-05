@@ -414,6 +414,7 @@ int moy_gpio_sense(int pin) {
 #include <netdb.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include "esp_flash.h"
 #include "esp_flash_partitions.h"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
@@ -942,6 +943,17 @@ void moy_slot_abort(void) {
     s_slot_closed = 0;
 }
 
+int moy_slot_exists(void) {
+    return esp_ota_get_next_update_partition(NULL) != NULL;
+}
+
+int moy_table_read(uint32_t at, void *p, size_t n) {
+    if (at + n > ESP_PARTITION_TABLE_MAX_LEN) {
+        return -EINVAL;
+    }
+    return esp_flash_read(NULL, p, ESP_PARTITION_TABLE_OFFSET + at, n) == ESP_OK ? 0 : -EIO;
+}
+
 #elif MOY_NET_POSIX
 #include <netdb.h>
 
@@ -1094,6 +1106,23 @@ int moy_slot_boot(char *label, size_t cap) {
 void moy_slot_abort(void) {
     s_open = 0;
     s_closed = 0;
+}
+
+// A host with a slot of 0 bytes has none (a one-slot board's), and its
+// partition table is `moy_table_host_n` bytes the tests write (0: none).
+uint8_t moy_table_host[MOY_OTA_TABLE_MAX];
+uint32_t moy_table_host_n;
+
+int moy_slot_exists(void) {
+    return moy_slot_host_cap != 0;
+}
+
+int moy_table_read(uint32_t at, void *p, size_t n) {
+    if (at + n > moy_table_host_n) {
+        return -ENOENT;
+    }
+    memcpy(p, moy_table_host + at, n);
+    return 0;
 }
 #endif
 

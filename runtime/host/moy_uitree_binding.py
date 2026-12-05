@@ -40,6 +40,7 @@ _SIGS = (
     ("uit_action_chars", [_P, _I, _S], _I),
     ("uit_action", [_P, _S, _S, _S, _S, _I, _I, _S, _S], _I),
     ("uit_letter", [_P, _I], _I),
+    ("uit_role_keys", [_P, _I, _I], _I),
     ("uit_labels", [_P, _S, _S, _Z, _S, _Z], _I),
     ("uit_focused", [_P, c.c_char_p, _Z], _I),
     ("uit_draft", [_P, _S, c.POINTER(_Z)], c.POINTER(c.c_char)),
@@ -254,6 +255,9 @@ class Engine:
 
     def letter(self, ch):
         return self._L.uit_letter(self._e, ch)
+
+    def role_keys(self, pad, key):
+        return self._L.uit_role_keys(self._e, pad, key)
 
     def labels(self, name, keys, words):
         return self._L.uit_labels(self._e, b(name), keys, len(keys), words, len(words))

@@ -110,7 +110,7 @@ def idle_saver_and_wake(board):
     is swallowed and moves the kernel epoch, so the console repaints every
     buffer the saver held (`frame_state.frames_drawn` advances by at least the backend's
     RETAINED_FRAMES) and comes back on the stack it left."""
-    stack = board.state()["stack"]
+    stack = board.state(keys=("stack",))["stack"]
     board.cmd("power blank 0", wait_for="REMOTE power")
     board.cmd("power saver 2", wait_for="REMOTE power")
     board.drain(4.0)                       # say nothing: silence is the stimulus
@@ -212,22 +212,37 @@ def _wm_meters_measured(board, win):
     started = board.cmd("drag 80", wait_for="REMOTE drag ", timeout=15.0)
     assert started and "no window open" not in started, \
         "the drag verb declined: %r" % (started,)
-    board.drain(6.0)
+    if not any("drag done" in ln for ln in board.lines[n0:]):
+        board.wait_line("drag done", 51)
+    # the sample the drag's end fell in
+    board.wait_line("PERF ", 3.0)
     seen = {}
     for ln in board.perf_lines(n0):
         got = parse_perf(ln)
         for name in _WM_METERS:
             if got.get(name) is not None:
                 seen.setdefault(name, got[name])
-    if not any("drag done" in ln for ln in board.lines[n0:]):
-        board.wait_line("drag done", 45)
-    board.drain(0.5)
 
     missing = [n for n in _WM_METERS if n not in seen]
     assert not missing, (
         "%s never carried a number across a whole window drag (saw %r) -- "
         "the column is dead, not merely quiet" % (missing, seen))
     return seen
+
+
+def prefetched(board, most=16.0):
+    """Wait for the idle prefetch to finish the store: its arm
+    (`ws.covers._seen`, runtime/shell/cover_cache.py) latches off once every
+    cart's cover file is known and the grids' first screenful is decoded, and
+    a surface drawing covers arms it again, so it reads off twice in a row
+    only once the open window has stopped asking. At `most` seconds, as it
+    then is."""
+    import time
+    end = time.time() + most
+    off = 0
+    while off < 2 and time.time() < end:
+        board.drain(0.5)
+        off = off + 1 if not board.pyval("ws.covers._seen", strict=True) else 0
 
 
 def a_drag_touches_no_storage_and_rebuilds_no_cache(board):
@@ -249,7 +264,7 @@ def a_drag_touches_no_storage_and_rebuilds_no_cache(board):
 
     Counted on the build/read side only, so this net costs nothing when healthy."""
     board.open("projects")
-    board.drain(16.0)                    # let the idle prefetch finish the store
+    prefetched(board)
     g = board.pyval("ws.wm.windows['projects'].ctx.layout.lib_grid")
     assert g is not None, "the projects window did not open"
     w = board.state()["wins"]["projects"]
@@ -257,7 +272,7 @@ def a_drag_touches_no_storage_and_rebuilds_no_cache(board):
     gx, gy, gw, gh = g
     cy = oy + gy + gh // 2
     board.pyexec("ws.costs.clear()")
-    f0 = board.state()["frames"]
+    f0 = board.state(keys=("frames",))["frames"]
     for _ in range(3):
         board.swipe(ox + gx + gw - 40, cy, ox + gx + 60, cy, 30)
     st = board.state()
@@ -329,8 +344,14 @@ def test_a_drag_touches_no_storage_and_rebuilds_no_cache(board):
     a_drag_touches_no_storage_and_rebuilds_no_cache(board)
 
 
+# Calc opens as a window whatever this board remembers of it (`win_full`,
+# `_places`): a full-screen one covers the desk, which then draws nothing
+# and holds no cache in any buffer (`WindowedWM.full_cover`).
 _BANNER_OPEN = """
 import time
+_wm = ws.wm
+_wm._places.pop('calc', None)
+_wm._opens_full = lambda kind, f=_wm._opens_full: kind != 'calc' and f(kind)
 ws.ach.toast = ('You found a badge!', 'First Steps', 'trophy', False)
 ws.toast_at = time.ticks_ms()
 ws.toast_until = ws.toast_at + 2600
@@ -367,9 +388,10 @@ def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_de
     if had:
         board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
         board.drain(1.0)
-    board.pyexec(_BANNER_OPEN, strict=True)
-    board.drain(4.5)                        # its 2.6 s, and the frames after it
     try:
+        board.pyexec(_BANNER_OPEN, strict=True)
+        board.drain(4.5)                    # its 2.6 s, and the frames after it
+        assert board.pyval("ws.wm.full_cover()", strict=True) == -1, "calc opened full screen"
         held = board.pyval("(lambda wm: (wm._backdrop_valid, wm._desk_streak >= wm.retained_n(),"
                            " wm.windows['calc']._chrome_streak >= wm.retained_n()))(ws.wm)",
                            strict=True)
@@ -386,6 +408,8 @@ def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_de
         assert (restores, frames) == (0, 0), \
             "the tap restored the desk %d times and drew the chrome %d" % (restores, frames)
     finally:
+        board.pyexec("try:\n    del ws.wm._opens_full\nexcept AttributeError:\n    pass",
+                     strict=True)
         if not had:
             board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
             board.drain(1.0)

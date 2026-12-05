@@ -55,12 +55,12 @@ uint32_t moy_pad3_held(uint8_t raw, bool game, uint8_t *chorded) {
     return moy_pad3_buttons((uint8_t)~(down & ~*chorded)) | chord;
 }
 
-int moy_pad3_typed(uint8_t was, uint8_t raw, bool quiet) {
+int moy_pad3_typed(uint8_t was, uint8_t raw, bool game, bool text) {
     uint8_t down = (uint8_t)~raw, edge = (uint8_t)(was & ~raw);
-    if (quiet || !(down & PAD3_SELECT)) {
+    if (game || !(down & PAD3_SELECT)) {
         return 0;
     }
-    return edge & PAD3_LEFT ? 'q' : edge & PAD3_RIGHT ? 'e' : 0;
+    return edge & PAD3_LEFT ? MOY_INPUT_TAB_KEY(-1, text) : edge & PAD3_RIGHT ? MOY_INPUT_TAB_KEY(1, text) : 0;
 }
 
 void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src) {
@@ -111,7 +111,7 @@ void moy_pad3_pass(moy_pad3_t *p, const moy_i2c_t *bus) {
         p->raw = raw;
         moy_input_t *t = (moy_input_t *)p->table;
         moy_input_set_mask(t, p->src, moy_pad3_held(raw, moy_input_cart_keys(t), &p->chorded));
-        int key = moy_pad3_typed(was, raw, moy_input_cart_keys(t) || moy_input_text_mode(t));
+        int key = moy_pad3_typed(was, raw, moy_input_cart_keys(t), moy_input_text_mode(t));
         if (key) {
             moy_input_key(t, p->src, key);
         }

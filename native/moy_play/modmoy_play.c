@@ -436,12 +436,13 @@ static mp_obj_t stack_obj(uint32_t v) {
 }
 
 // info([run]) -> (runtime, vm_free, why, frames, ticks, upcalls, ended,
-// error, stack_open, stack_frame, end_why, stop, vm_down, fit, stuck), the live run's
+// error, stack_open, stack_frame, end_why, stop, vm_down, fit, stuck, say), the live run's
 // or the last one's (`stop`: the launch's stop verdict, "stops" or the clause
 // that kept the VM; `vm_down`: it ran with the VM stopped; `fit`: the
 // verdict's fit check with the VM up -- (need, need_block, free, largest,
 // freed) bytes, `freed` what the stop would give back -- or None when it did not reach one; `stuck`: the runaway
-// watch ended a tick); None when
+// watch ended a tick; `say`: the panel words a stopped run failed under,
+// moy_play_fail's, -1 its error's own); None when
 // there is none. `upcalls` is a tuple by class: CONSOLE, APP, DRIVER,
 // SERVICE, REFUSED; the two stack readings are moy_play.stack()'s, taken
 // after the open and after the last frame, None off a board.
@@ -465,7 +466,7 @@ static mp_obj_t mod_info(size_t n_args, const mp_obj_t *a) {
         }
         fit = mp_obj_new_tuple(5, f);
     }
-    mp_obj_t t[15] = {
+    mp_obj_t t[16] = {
         mp_obj_new_str(i.runtime, strlen(i.runtime)),
         mp_obj_new_bool(i.vm_free),
         mp_obj_new_str(why, strlen(why)),
@@ -481,8 +482,9 @@ static mp_obj_t mod_info(size_t n_args, const mp_obj_t *a) {
         mp_obj_new_bool(i.vm_down),
         fit,
         mp_obj_new_bool(i.stuck),
+        MP_OBJ_NEW_SMALL_INT(i.say),
     };
-    return mp_obj_new_tuple(15, t);
+    return mp_obj_new_tuple(16, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_info_obj, 0, 1, mod_info);
 

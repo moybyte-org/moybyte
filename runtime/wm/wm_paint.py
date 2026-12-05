@@ -563,8 +563,8 @@ class WindowPaint:
 
     def play_viewport(self):
         """The game rect, (ox, oy, scale), a run the kernel drives in front
-        composes (native/moy_play's front): console mode's fullscreen game,
-        or on the desk a game full screen at the top of the windows, once
+        composes (native/moy_play's front): console mode's fullscreen game
+        (FullscreenStackWM's one body, this tier's z-order empty), or on the desk a game full screen at the top of the windows, once
         the console has drawn the glass around it into every buffer it
         scans (the front keeps that glass and draws only the game), the
         touch pad standing in it included once it stands still
@@ -573,12 +573,7 @@ class WindowPaint:
         if self._view_src() is not None:
             return None
         if self.mode != "desktop":
-            if self.z_order:
-                return None
-            vp = FullscreenStackWM.viewport(self)
-            if self._pad_takes(vp) and not (self.ws.tpad.still() and self._bezel_held()):
-                return None
-            return vp
+            return None if self.z_order else FullscreenStackWM.play_viewport(self)
         win = self.windows.get("desktop")
         order = self.z_order
         if (win is None or self.ws.run.app_window_canvas or not self.game_full()
@@ -1575,14 +1570,22 @@ class WindowPaint:
             self._win_touched = True
             self._fresh(win)              # the move stamps its page
         elif not focused and (win._look_gen != self.ws.look.look_gen or win._marked
-                              or landed or self._behind_moved(win)):
+                              or landed or win._owed or self._behind_moved(win)):
             # A background window's retained buffer under an older look,
             # drawn while it had the focus mark, before a picture its page
-            # waited for landed, or behind what its content shows now
-            # (`Layer.moved`).
+            # waited for landed, before a hover or the wheel changed its page
+            # (`WindowRoute._into_behind`), or behind what its content shows
+            # now (`Layer.moved`).
             win._look_gen = self.ws.look.look_gen
             self._win_touched = True
+            was = _ui_draw.moving_take()
             self.prewarm(win)
+            # a page the wheel set gliding is drawn again until it rests
+            win._owed = _ui_draw.moving_take()
+            if win._owed:
+                win._stamp_streak = 0
+            if was or win._owed:
+                _ui_draw.moving_mark()
         elif not focused:
             self._fresh(win)
         if focused and not moving:

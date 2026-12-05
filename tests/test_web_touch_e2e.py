@@ -4,9 +4,13 @@ phone's touch screen (five points), two fingers go down on the canvas
 through the DevTools protocol (`Input.dispatchTouchEvent`), and the cart,
 which declares `"needs": {"touch": 2}`, writes each slot into its pmem,
 which the page's state reads. The first finger is the primary, touch(0);
-the second keeps touch(1) after the first lifts. The same cart on a
-desktop page with a mouse, which reads one touch at once, is refused with
-the notice. The decode is tests/test_web_touches.py's.
+the second keeps touch(1) after the first lifts. A pen and fingers that
+carry their size (the DevTools touch point's radius) meet a board's palm
+rules (moy_touch.h, THE PAGE): beside a pen a palm is no contact, a
+fingertip and a finger of no size are, and with no pen a palm is a finger
+too. The same cart on a desktop page with a mouse, which reads one touch
+at once, is refused with the notice. The decode is
+tests/test_web_touches.py's.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_touch_e2e.py
 """
@@ -109,6 +113,42 @@ def test_two_fingers_on_a_phones_page_are_touch_0_and_touch_1(tmp_path):
     assert s1 is not None and s1[2] and abs(s1[0] - 240) <= 2 and abs(s1[1] - 150) <= 2, \
         "the second finger keeps touch(1) to its lift: %r" % one
     assert _slots(none)[1] is None, none
+
+
+PALM_R = 100     # CSS px: a 200 px wide contact, past TOUCH_PAGE_LARGE
+FINGER_R = 15
+
+
+def _near(slot, x, y):
+    return slot is not None and slot[2] and abs(slot[0] - x) <= 2 and abs(slot[1] - y) <= 2
+
+
+def test_a_palm_beside_a_pen_is_no_finger_on_a_phones_page(tmp_path):
+    out, got = _scenario(tmp_path, "palm", [
+        {"note": "the cart up", "wait": 2500},
+        {"pen": "mousePressed", "at": [60, 80]},
+        {"touch": "touchStart", "points": [[250, 160, 2, PALM_R]], "settle": 600},
+        {"js": _STATE},
+        {"touch": "touchStart", "points": [[200, 60, 3, FINGER_R]]},
+        {"touch": "touchStart", "points": [[120, 200, 4]], "settle": 600},
+        {"js": _STATE},
+        {"touch": "touchEnd", "points": [[250, 160, 2], [200, 60, 3], [120, 200, 4]]},
+        {"pen": "mouseReleased", "at": [60, 80], "settle": 2500},
+        {"touch": "touchStart", "points": [[250, 160, 5, PALM_R]], "settle": 600},
+        {"js": _STATE},
+        {"touch": "touchEnd", "points": [[250, 160, 5]], "settle": 300},
+    ], device=PHONE)
+    assert len(got) == 3, "the scenario did not run to its end:\n%s" % out[-4000:]
+    palm, fingers, alone = got
+    assert palm["err"] is None, (palm, out[-3000:])
+    s0, s1, s2 = _slots(palm)
+    assert _near(s0, 60, 80), "the pen is the pointer, touch(0): %r" % palm
+    assert s1 is None and s2 is None, "the palm is in no slot: %r" % palm
+    s0, s1, s2 = _slots(fingers)
+    assert _near(s0, 60, 80), fingers
+    assert _near(s1, 200, 60), "a fingertip beside the pen is a contact: %r" % fingers
+    assert _near(s2, 120, 200), "a finger the browser gives no radius is a contact: %r" % fingers
+    assert _near(_slots(alone)[0], 250, 160), "with no pen a palm is a finger: %r" % alone
 
 
 def test_a_mouse_page_refuses_a_cart_that_needs_two_fingers(tmp_path):

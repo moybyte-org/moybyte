@@ -47,6 +47,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "device"))
 
 import moy_webhost as wh  # noqa: E402
+import console_webhost as cw  # noqa: E402
 import seal_client  # noqa: E402
 from seal_client import Refused, split  # noqa: E402
 from runtime import net_binding as nb  # noqa: E402
@@ -555,7 +556,7 @@ def test_a_console_s_webhost_starts_the_ssh_server_on_a_claim(tmp_path, monkeypa
                                  is_set=lambda ws: False, is_password=lambda ws, pw: False)
     monkeypatch.setitem(sys.modules, "ssh_service", stub)
     ws = types.SimpleNamespace()
-    h = wh.make_webhost(ws, str(_store(tmp_path)), port=0)
+    h = cw.make_webhost(ws, str(_store(tmp_path)), port=0)
     h.on_password()
     assert started == [ws]
 

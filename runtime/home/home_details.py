@@ -23,7 +23,7 @@ to the shelf.
 """
 
 import ui_draw as _ui_draw
-from home_grid import button_kind, day_words, NEW_TILE_TYPE, PSEUDO_TILE_TYPES, _VERB_HINT
+from home_grid import button_kind, day_words, PSEUDO_TILE_TYPES, _VERB_HINT
 from widgets import rect_in as _in   # one hit-test
 _EDGE_UP, _EDGE_DOWN = 1, 2     # uitree_app's EDGE_UP and EDGE_DOWN
 
@@ -283,7 +283,7 @@ class HomeDetails:
         s.hero = home_ui.ui.image.own(str(i))
         s.hero_side = dk[0][2]
         pseudo = it.get("type") in PSEUDO_TILE_TYPES
-        s.title = "New" if it.get("type") == NEW_TILE_TYPE else str(it.get("title") or "")
+        s.title = str(it.get("title") or "")
         ts, ms, _ks, _vs, bh, pane, _u = dk[5]
         s.title_scale = ts
         facts_on, meta_on = dk[7]

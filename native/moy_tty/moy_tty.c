@@ -11,6 +11,7 @@
 
 #include "moy_fs.h"
 #include "moy_proc_exit.h"
+#include "moy_sh.h"
 #include "moy_tty.h"
 #include "moy_tty_int.h"
 
@@ -44,6 +45,7 @@ struct moy_tty {
     int started;                // 1 the face task took it, 2 the reaper did
     int more, esc, esc_num, last_cr, eof, front;
     int secret;                 // the prompt is a secret question's: its answer is not echoed
+    int mid;                    // the output's last line has no newline yet (the prompt's mark)
     int once;                   // an exec answering its command's question: ends when none waits
     volatile int interrupt;     // a `signal` request (INT)
     volatile int hup;           // the transport's session ended: every poll stops
@@ -187,6 +189,9 @@ static void out(moy_tty_t *f, const char *p, size_t n, int raw) {
         hold(f, p, n);
         return;
     }
+    if (!raw && n > 0) {
+        f->mid = p[n - 1] != '\n';
+    }
     if (raw || !f->pty) {
         gather(f, p, n);
         return;
@@ -209,6 +214,12 @@ void moy_tty_out(moy_tty_t *f, const char *p, size_t n) {
 
 void moy_tty_raw(moy_tty_t *f, const char *p, size_t n) {
     out(f, p, n, 1);
+}
+
+void moy_tty_screen_back(moy_tty_t *f) {
+    static const char back[] = "\x1b[0m\x1b[?25h\x1b[?1049l";
+    out(f, back, sizeof back - 1, 1);
+    f->mid = 0;
 }
 
 int moy_tty_pty(const moy_tty_t *f) {
@@ -322,12 +333,17 @@ int moy_tty_ready(moy_tty_t *f, int ms) {
     return readable(f, ms);
 }
 
-// The prompt; while it is a secret question's (moy_sh.h's MOY_SH_ASK_SECRET)
+// The prompt, on a line of its own: after output that ended without a newline
+// (`cat` of a file without a final one) the mark and a newline go first, as
+// fish's and zsh's do. While it is a secret question's (moy_sh.h's MOY_SH_ASK_SECRET)
 // the line typed is echoed by nothing, its edits move nothing on the
 // terminal, Up, Down and Tab do nothing, and it is kept from the history.
 static void prompt(moy_tty_t *f) {
     f->secret = f->front == MOY_TTY_FRONT_SHELL && !f->more && shell()->secret != NULL
         && shell()->secret(f->sh);
+    if (f->mid && f->pty) {
+        moy_tty_out(f, MOY_SH_NO_NEWLINE, sizeof MOY_SH_NO_NEWLINE - 1);
+    }
     char p[128];
     size_t n = shell()->prompt(f->sh, f->more, p, sizeof p);
     moy_tty_out(f, p, n);

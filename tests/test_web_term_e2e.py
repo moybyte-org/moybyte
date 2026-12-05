@@ -122,8 +122,10 @@ def _lines(tag):
 
 def _until(test, timeout=30000):
     """A step that holds until a grid line passes `test` (a JS predicate over
-    one line), so each check waits on what it checks, never on a guess."""
-    return {"waitFor": "window.__moyState().then(s => s.term.some(%s))" % test,
+    one line as it reads, its colours' escapes taken out), so each check
+    waits on what it checks, never on a guess."""
+    return {"waitFor": "window.__moyState().then(s => (s.term || []).map(ln => "
+                       "ln.replace(/\x1b\[[0-9;]*m/g, '')).some(%s))" % test,
             "timeout": timeout}
 
 
@@ -131,7 +133,28 @@ def _says(text):
     return _until("ln => ln.includes(%s)" % json.dumps(text))
 
 
+_VI = "ln => ln === '~'"
 _SHELL = "ln => /\\$\\s*$/.test(ln)"
+
+# The site's shell at its prompt: the Terminal's face made, no run of its
+# session parked (`term_busy`) and nothing typed on its line. A board's
+# shell is the board's: its prompts land in the log (`_SHELL`).
+_AT_PROMPT = ("window.__moyState().then(s => !!s.term && s.term_busy === false "
+              "&& s.term_line === ''%s)")
+# ...and the first: the Terminal in front, taking the keys.
+_SITE_SHELL = {"waitFor": _AT_PROMPT % " && s.focus === 'terminal'"}
+
+
+def _entered():
+    """Enter on the site's shell, then steps that hold until the console has
+    taken every key sent (web_e2e's `taken`) and the run they started has
+    ended, its output in the log."""
+    return [{"key": "Enter"}, web_e2e.TAKEN, {"waitFor": _AT_PROMPT % ""}]
+
+
+def _ran(cmd):
+    """`cmd` typed and entered in the site's shell, to its end."""
+    return _typed(cmd) + _entered()
 
 # The sign-in's prompt as the page shows it, and the keys it holds.
 _PROMPT = ("({shown: getComputedStyle(document.getElementById('pin')).display, "
@@ -243,7 +266,9 @@ def _alt_tap_opens_the_menu(tag):
 # The system menu's Full screen, chosen: the page's own fullscreen, which its
 # keyboard lock holds in.
 _FULL = (web_e2e.menu_pick("Full screen")
-         + [{"js": "new Promise(ok => setTimeout(ok, 800)).then(() => window.__moyState())"
+         + [{"waitFor": "window.__moyState().then(s => !!document.fullscreenElement "
+                        "&& window.__moyLocked !== undefined && s.page.fs)"},
+            {"js": "window.__moyState()"
                    ".then(s => 'LOCK ' + JSON.stringify({fs: !!document.fullscreenElement, "
                    "locked: window.__moyLocked, said: s.page.fs}))"}])
 
@@ -275,7 +300,7 @@ def test_a_page_paired_by_the_qr_reloads_signed_in_and_its_terminal_is_sealed(
                                                    _lines("ECHO")]
                  + _neofetch("NF") + [{"shot": "term_board"}]
                  # the board's vi over the socket: Esc leaves INSERT, `:wq` saves
-                 + _typed("vi v.txt") + [{"key": "Enter"}, _says("v.txt"), {"key": "i"},
+                 + _typed("vi v.txt") + [{"key": "Enter"}, _until(_VI), {"key": "i"},
                                          _says("-- INSERT --")] + _typed("over the socket")
                  + [{"key": "Escape"}, _until("ln => ln.includes('[+]')")]
                  + _typed(":wq") + [{"key": "Enter"}, _until(_SHELL)]
@@ -480,16 +505,16 @@ def test_the_site_s_terminal_runs_the_shell_on_the_browser_s_store(tmp_path):
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
-        steps = ([{"note": "the site's shell", "wait": 1500}]
-                 + _typed("pwd; ls /") + [{"key": "Enter"}, {"wait": 600}, _lines("LS")]
-                 + _typed("sleep 30") + [{"key": "Enter"}, {"wait": 4500}, _lines("SLEPT")]
-                 + _typed("echo back") + [{"key": "Enter"}, {"wait": 600}, _lines("BACK")]
+        steps = ([{"note": "the site's shell"}, _SITE_SHELL]
+                 + _ran("pwd; ls /") + [_lines("LS")]
+                 + _ran("sleep 30") + [_lines("SLEPT")]
+                 + _ran("echo back") + [_lines("BACK")]
                  + _typed("echo late-") + _late("i") + _typed("-key")
-                 + [{"key": "Enter"}, {"wait": 600}, _lines("LATE")]
+                 + _entered() + [_lines("LATE")]
                  + _lost("ArrowDown")
                  + _typed("cd; printf 'import sys\\nprint(sys.argv)\\n' > p.py; python p.py web;"
                           " printf '#!python\\nprint(6 * 7)\\n' > q.py; ./q.py")
-                 + [{"key": "Enter"}, {"wait": 1200}, _lines("PY")]
+                 + _entered() + [_lines("PY")]
                  + _neofetch("NF"))
         _out, js = _play(tmp_path, "term_site", base, steps)
         ls = "\n".join(_tagged(js, "LS"))
@@ -607,16 +632,19 @@ def test_the_site_s_terminal_runs_a_wasi_command_on_the_page_s_engine(tmp_path):
     server, base = web_e2e.serve(site, web_e2e.free_port())
     lines = []
 
-    def line(tag, text):
+    def line(tag, text, until=None):
         lines.append(text)
-        return _typed(text) + [{"key": "Enter"}, {"wait": 800}, _lines(tag)]
+        return _typed(text) + (_entered() if until is None else
+                               [{"key": "Enter"}, until]) + [_lines(tag)]
 
     try:
-        steps = ([{"note": "the site's shell", "wait": 1500},
+        steps = ([{"note": "the site's shell"}, _SITE_SHELL,
                   {"file": "$MOY_DROP", "as": "__drop"},
-                  {"js": _DROP}, {"wait": 3000}]
+                  {"js": _DROP}, {"waitFor": "window.__moyImported"}]
+                 # the module asks first: its question up, the run parked on it
                  + line("ASK", "mkdir -p /files/Documents; cd /files/Documents; "
-                               'wasi.asks/asks args one "two words"')
+                               'wasi.asks/asks args one "two words"',
+                        _says("Read and save your documents"))
                  + line("ARGS", "y")
                  + line("ENV", "export GREETING=hi; wasi.probe/probe env GREETING")
                  + line("EXIT", "wasi.probe/probe exit 7; echo status $?")
@@ -629,7 +657,7 @@ def test_the_site_s_terminal_runs_a_wasi_command_on_the_page_s_engine(tmp_path):
                  + line("TERM", "wasi.probe/probe term")
                  + line("TRAP", "wasi.probe/probe trap; echo status $?")
                  + line("CRYPTO", "wasi.crypto/crypto; echo status $?")
-                 + _typed("wasi.probe/probe spin") + [{"key": "Enter"}, {"wait": 4500}]
+                 + _ran("wasi.probe/probe spin")
                  + line("SPIN", "echo status $?")
                  + [{"wait": 3000}])
         out, js = _play(tmp_path, "term_wasi", base, steps, profile="wasi",
@@ -656,10 +684,9 @@ def test_the_site_s_terminal_runs_a_wasi_command_on_the_page_s_engine(tmp_path):
         spin = [re.sub("\x1b\\[[0-9;]*m", "", ln).strip() for ln in _tagged(js, "SPIN")]
         assert "[stopped: a command in the browser runs for 3 s at most]" in spin, spin
         assert _after(js, "SPIN", lines[12]) == ["status 130"]
-        again = (_typed("cat /files/Documents/m.txt") + [{"key": "Enter"}, {"wait": 800},
-                                                          _lines("AGAIN")])
+        again = _ran("cat /files/Documents/m.txt") + [_lines("AGAIN")]
         _out, js = _play(tmp_path, "term_wasi_again", base,
-                         [{"note": "reloaded", "wait": 1500}] + again, profile="wasi")
+                         [{"note": "reloaded"}, _SITE_SHELL] + again, profile="wasi")
         assert _after(js, "AGAIN", "cat /files/Documents/m.txt") == ["hello", "web"], js
     finally:
         server.terminate()
@@ -674,12 +701,12 @@ def test_the_site_s_terminal_takes_esc_and_the_browser_s_clipboard(tmp_path):
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
-        steps = ([_GRANT, {"note": "the site's shell", "wait": 1500}, _until(_SHELL)]
-                 + _typed("vi /files/v.txt") + [{"key": "Enter"}, _says("v.txt")]
+        steps = ([_GRANT, {"note": "the site's shell"}, _SITE_SHELL]
+                 + _typed("vi /files/v.txt") + [{"key": "Enter"}, _until(_VI)]
                  + [{"key": "i"}, _says("-- INSERT --")] + _typed("hi esc")
                  + [{"key": "Escape"}, _until("ln => ln.includes('[+]')")]
-                 + _typed(":wq") + [{"key": "Enter"}, {"wait": 600}]
-                 + _typed("cat /files/v.txt") + [{"key": "Enter"}, {"wait": 600}, _lines("VI")]
+                 + _typed(":wq") + _entered()
+                 + _ran("cat /files/v.txt") + [_lines("VI")]
                  + [_clipboard_holds("echo pasted-$((6*7))\necho pasted-two\n"),
                     _PASTE, _says("pasted-two"), _lines("PASTE")]
                  + _typed("echo copy-me") + [{"key": "Enter"}, _says("copy-me")]
@@ -717,9 +744,8 @@ def test_the_site_s_notes_takes_the_browser_s_paste_whole(tmp_path):
                                        {"wait": 3000}])
         web_e2e.run(tmp_path, "notes_paste", "?dev=1&desktop=1&cart=Notes", steps, base,
                     tmp_path / "notes", boot_ms=30000)
-        steps = ([{"note": "the Terminal", "wait": 1500}, _until(_SHELL)]
-                 + _typed("cat /files/Documents/pasted.md") + [{"key": "Enter"}, {"wait": 800},
-                                                               _lines("NOTE")])
+        steps = ([{"note": "the Terminal"}, _SITE_SHELL]
+                 + _ran("cat /files/Documents/pasted.md") + [_lines("NOTE")])
         _out, js = _play(tmp_path, "notes_read", base, steps, profile="notes")
         assert _after(js, "NOTE", "cat /files/Documents/pasted.md") == [
             "first line", "second line"], js
@@ -740,8 +766,8 @@ def test_alt_tab_walks_the_site_s_windows_in_its_fullscreen(tmp_path):
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
-        steps = ([{"note": "the Editor and the Terminal on the desk", "wait": 1500},
-                  _until(_SHELL)] + _FULL + [_focus("FRONT"),
+        steps = ([{"note": "the Editor and the Terminal on the desk"}, _SITE_SHELL]
+                 + _FULL + [_focus("FRONT"),
                   {"key": "Tab", "mods": ["alt"]}, {"wait": 400}, _focus("ALT_TAB"),
                   {"key": "Tab", "mods": ["alt", "shift"]}, {"wait": 400}, _focus("BACK"),
                   {"shot": "alt_tab"}])

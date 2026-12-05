@@ -72,7 +72,7 @@ def grown(board, title):
     finally:
         out["low"] = board.pyval("__import__('moy_kernel').sram_watch(False)",
                                  timeout=10)
-        if board.state().get("cart"):
+        if board.state(keys=("cart",)).get("cart"):
             board.leave_cart()
 
 

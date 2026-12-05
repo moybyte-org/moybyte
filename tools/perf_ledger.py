@@ -9,7 +9,7 @@
                                                       from what its records give
 
 THE RECORDS are the ones each board's suite writes in `tools/board.py pass`
-(tests/glass/perf.py) and the pass appends to the board's history
+(tests/glass/perf.py) and a pass run with `--record` appends to the board's history
 (`~/.cache/moybyte-perf/<board>.jsonl`; MOYBYTE_PERF_DIR moves the directory).
 They are this machine's, so the ledger is committed when someone chooses to,
 never by the pass; the pass prints the command.

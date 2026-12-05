@@ -83,6 +83,10 @@ moybyte_idf_component esp_driver_ppa
 #      THIS board the C6 runs Elecrow's factory slave, which this build never
 #      touches; README records what hosted 2.12 against it reports.
 moybyte_patch_esp_hosted_bump esp32p4
+# Its copy of each received frame in PSRAM: lwIP holds it until the socket is
+# read, and a download read slowly held a TCP window of internal SRAM (the
+# lib and tools/patch_hosted_rx_psram.py say why).
+moybyte_patch_hosted_rx_psram
 
 # 2d) Un-static esp_native_code_free_all (#66) -- shared with the T-Deck.
 #     Mainline's ports/esp32/main.c has the identical grow-only
@@ -119,6 +123,12 @@ moybyte_patch_gc_run_hints
 # The gc meters (gc.pauses, gc.areas): every console board takes them, for
 # the PERF line's gc= field and the dev channel's `heapcaps` word.
 moybyte_patch_gc_meters
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
@@ -169,8 +179,9 @@ moybyte_patch_lfs_sizes
 # This console has no card in play: carts live on the internal flash VFS (the
 # moy_sd denial in board.toml says the same for the T-Deck's module).
 
-# DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap. A
-# P4's 32 MB keeps the stock doubling; MOYBYTE_GC_GROW_MAX is the S3 boards' alone.
+# The split heap's growth step cap: one growth adds at most the board's
+# MOYBYTE_GC_GROW_MAX (mpconfigboard.h says why its value, #96).
+moybyte_patch_gc_grow_step
 # DECLINED moybyte_patch_gc_split_reserve -- the split-heap growth cap (#66).
 # The patch reserves MOYBYTE_GC_SPLIT_RESERVE bytes of PSRAM outside the Python
 # heap, and that define is set by the two S3 boards' mpconfigboard.h alone, so a
@@ -189,6 +200,8 @@ moybyte_patch_tinyusb_msc_psram
 # ESP32-S3 MSPI timing tuner's flash-vendor gate (#169); this is an ESP32-P4 and
 # the file does not exist in its build. Its PSRAM constraint is a different one
 # entirely (200MHz or the DSI scan-out underruns -- see this dir's README).
+
+# DECLINED moybyte_patch_sdspi_stack_bounce -- its card is SDMMC (native/moy_sd), not sdspi.
 
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared] -- the

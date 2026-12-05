@@ -30,6 +30,7 @@
 // 8 MB (quad here, octal there).
 #define MOYBYTE_GC_SPLIT_RESERVE            (3072 * 1024)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 #define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)
 #define MOY_WASM_STACK_BYTES                (16 * 1024)
@@ -52,12 +53,12 @@
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_lcd's kblit, klend,
-// kback and kband, at up to this many frames a second. Off here while the
-// VM's catalogue scan (moy_store.catalogue) holds the store's lock across the
-// whole scan: on this card, which shares the panel's bus and D/C pad, that
-// hold ran to 2.5 s beside the animation and the boot to 2.6-3.5 s longer.
-#define MOY_KERNEL_BOOT_PLAY                (0)
-#define MOY_BOOT_PLAY_FPS                   (30)
+// kback and kband, at up to this many frames a second. The card shares the
+// panel's bus and D/C pad: its transfers and the bands take turns on the bus
+// (modmoy_lcd.c, THE BUS'S TURN), not the store's lock, which the VM's
+// catalogue scan holds across the whole scan.
+#define MOY_KERNEL_BOOT_PLAY                (1)
+#define MOY_BOOT_PLAY_FPS                   (60)
 #define MOY_VM_STOP                         (1)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): the board's internal bus
@@ -94,6 +95,11 @@
 #define MOY_AUDIO_MCLK_WHOLE                (1)
 
 #define MOY_GLASS_POOL_BYTES                (160 * 1024)
+
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, as many as the PSRAM has, from
+// the one 32 MB table the image's flash mappings and the PSRAM heap share.
+#define MOY_PAGES_WINDOW_KIB                (8 * 1024)
 #define MOY_SHARES_BOARD                    "cores3"
 
 // The Gamepad3 has A, B, a d-pad, Select and Start: Select is the shift for

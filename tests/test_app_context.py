@@ -828,6 +828,8 @@ def test_nav_opens_a_registered_app_by_id_and_refuses_an_unknown_one(tmp_path):
     assert nav.open_app("no_such_app") is False
     assert ws.screen == "launcher"
     assert nav.open_app("calc") is True
+    ws.input.begin_frame()
+    ws.frame(1 / 30)                  # the open runs at the frame's start
     assert ws.screen == "calc"
 
 

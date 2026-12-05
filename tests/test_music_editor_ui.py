@@ -283,6 +283,33 @@ def test_the_step_rows_cells_step_wave_volume_and_effect(hh):
     assert st[1] == (w0 + 1) % 8 and st[2] == (v0 + 1) % 8 and st[3] == 1
 
 
+def test_delete_sound_stands_under_the_rule_and_asks_where_a_song_plays_it(hh):
+    ws, drv, mu, me = hh
+    lead = me.bank.sfx[0]
+    me.pick_sound(0)
+    mu.open_menu()
+    assert _menu(ws)[-1] == "delsound" and ws.sysmenu.items[-2][0] == "sep"
+    _pick(ws, "delsound")
+    assert mu.s.asking == "del" and (mu.s.del_title, mu.s.del_line) == ("Delete Lead?", "Used in 4 places")
+    assert lead.name == "Lead", "asked first, nothing changed"
+    mu.run("del_no")
+    assert mu.s.asking == "none" and lead.name == "Lead" and me.plays(0) == 4
+    mu.menu_pick("delsound")
+    mu.run("del_yes")
+    assert mu.s.asking == "none" and lead.name is None and me.plays(0) == 0
+    assert len(me.bank.sfx) == 4 and me.bank.sfx[0] is lead
+    assert me.undo() and lead.name == "Lead" and me.plays(0) == 4
+
+
+def test_delete_sound_no_song_plays_goes_without_asking(hh):
+    ws, drv, mu, me = hh
+    me.pick_sound(3)
+    mu.menu_pick("delsound")
+    assert mu.s.asking == "none" and len(me.bank.sfx) == 3, "Wind, the bank's last, dropped"
+    drv.frame(DT)
+    assert me.undo() and me.bank.sfx[3].name == "Wind"
+
+
 def test_a_clip_alone_shows_its_waveform_and_its_tools(hh):
     ws, drv, mu, me = hh
     assert me.add_clip(b"\x10\x00" * 4000, "Hi")
@@ -384,6 +411,34 @@ def test_hear_plays_the_song_from_the_slots_row_or_the_sound_alone(hh):
     _tap_at(drv, mu.page.rect_of("play"))
     assert mu.music_preview == ("sfx", 2)
     assert ws.editor_app.tab == "music", "Hear plays in the editor, not the game"
+
+
+@pytest.mark.parametrize("play", ["song", "from"])
+def test_an_edit_while_the_song_plays_is_heard_in_place(hh, play):
+    """Edited while it plays (the song, or the song from a row): the song
+    plays on from where it is over the edited bank, through a tempo change
+    and its undo, never started again or stopped (Editor Junior's Hear is
+    the same, moy_aud_bank carrying the play)."""
+    from runtime import audio_session
+    na = audio_session.native()
+    if na is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws, drv, mu, me = hh
+    mu.play_song() if play == "song" else mu.play_from(0)
+    au = ws.run.audio
+    want = mu.music_preview
+    drv.frame(DT)
+    na.trace(True)
+    me.nudge_tempo(1)
+    assert na.active(au.h)
+    drv.frame(DT)
+    me.undo()
+    assert na.active(au.h)
+    kinds = {r[1] for r in na.trace() if r[0] == au.h & 0xFF}
+    na.trace(False)
+    assert 2 in kinds and not kinds & {6, 7, 8}         # BANK; no MUSIC, MUSIC_STOP, STOP
+    drv.frame(DT)
+    assert mu.music_preview == want and na.active(au.h)
 
 
 def test_the_hint_strip_leaves_hear_to_its_button(hh):
@@ -567,6 +622,17 @@ def test_the_heads_make_a_copy_and_into_a_slot(desk):
     assert mu.music_preview is None
 
 
+def test_delete_sound_on_the_desk_asks_in_its_pane(desk):
+    ws, drv, mu, me = desk
+    snd = mu.sound
+    me.pick_sound(1)
+    snd.menu_pick("delsound")
+    assert snd.s.asking == "del" and snd.s.del_line == "Used in 4 places"
+    snd.run("del_yes")
+    drv.frame(DT)
+    assert me.bank.sfx[1].name is None and me.plays(1) == 0 and len(me.bank.sfx) == 4
+
+
 def test_a_wave_cell_and_the_vol_lane_edit_the_step_after_the_ask(desk):
     ws, drv, mu, me = desk
     snd = mu.sound
@@ -622,6 +688,42 @@ def test_the_desk_heads_hear_is_space_and_a_clip_keeps_its_own(desk):
     assert mu.music_preview == ("sfx", 2)
     snd.press("head", "down", x, y)
     assert mu.music_preview is None
+
+
+def _song_head(ws, drv):
+    """The Song pane's header page's state (editor_head.py), as the last
+    frame handed it."""
+    import editor_head
+    drv.frame(DT)
+    d = ws.editor_desk
+    h = next(h for h in d._heads.values() if h.pane is not None and d.tab_of(h.pane) == "song")
+    h._page()._bind()
+    return editor_head.s
+
+
+def test_the_song_heads_tempo_arrows_grey_at_its_ends_and_play_turns_to_pause(desk):
+    """The Song pane head's slower and faster grey where they change
+    nothing, as the Tempo popover's do; its play shows Pause while
+    anything the editor plays sounds (a press then stops it)."""
+    ws, drv, mu, me = desk
+    snd = mu.sound
+    d = ws.editor_desk
+    s = _song_head(ws, drv)
+    assert s.sound and s.slow and s.fast and not s.sounding
+    while me.tempo_nudged(1) is not None:
+        snd.head_act(d, "faster")
+    s = _song_head(ws, drv)
+    assert s.slow and not s.fast
+    while me.tempo_nudged(-1) is not None:
+        snd.head_act(d, "slower")
+    s = _song_head(ws, drv)
+    assert not s.slow and s.fast
+    me.select_slot(1, 0)
+    snd.play_here()
+    assert mu.music_preview == ("from", 1)
+    assert _song_head(ws, drv).sounding
+    snd.head_act(d, "play")
+    assert mu.music_preview is None and not _song_head(ws, drv).sounding
 
 
 def test_the_desk_head_leaves_a_clips_hear_to_its_tools(desk):

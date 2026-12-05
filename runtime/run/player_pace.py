@@ -156,7 +156,7 @@ class Pace:
         resume = getattr(moy_kernel, "resume", None)
         if rec is not None and resume is not None:
             try:
-                resume(rec())
+                resume(rec(cart.get("path")))
             except Exception as exc:  # noqa: BLE001 -- a lost place is not a lost run
                 print("PLAY resume:", exc)
         # The VM's heap goes with the stop: every Python service TERMed now,
@@ -168,6 +168,27 @@ class Pace:
         print("PLAY stop: %s runs with the VM down" % (cart.get("title") or "cart"))
         pl._stopping = True
         stop()
+        return True
+
+    def reopen_failed(self, path):
+        """The return start's half of a run the kernel stopped the VM for
+        that was refused or raised (native/moy_play/moy_play_stop.c): it
+        ended with its words on it (moy_play_fail) and the VM came back, and
+        its cart, `path` (the resume record's `run`), opens again on the Player's
+        panel with those words, as a load that failed with the VM up shows
+        them; nothing of it loads. A run that ended any other way, or a cart
+        no longer on the shelf, leaves the launcher. True when it opened."""
+        info_of = getattr(_moy_play, "info", None)
+        info = info_of() if info_of is not None else None
+        if (info is None or len(info) < 16 or not info[12] or info[7] is None
+                or info[10] != _moy_play.END_CRASH):
+            return False
+        ws = self.pl.ws
+        cart = next((c for c in ws.carts.all if path and c.get("path") == path), None)
+        if cart is None:
+            return False
+        self.pl._stopped = (path, info[15], info[7])
+        ws.open(cart)
         return True
 
     def bind(self, run):

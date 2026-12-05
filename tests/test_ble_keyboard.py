@@ -61,8 +61,11 @@ class FakeStack:
     def forget_bonds(self):
         return self._rec("forget")
 
+    def forget_bond(self, addr):
+        return self._rec("forget_bond", addr)
+
     def save(self, machine):
-        self.saved.append((machine.enabled, machine.preferred, machine.name))
+        self.saved.append((machine.enabled, [(a, n) for a, n, _link in machine.paired()]))
 
     def ms(self):
         return self.t
@@ -362,7 +365,7 @@ def test_the_machine_scans_pairs_discovers_subscribes_and_feeds_input():
     _frame(m, table)
     assert table.last_key == 0 and table.released("left")
     m.tick()
-    assert stack.saved[-1] == (True, ADDR, "BLE keyboard")
+    assert stack.saved[-1] == (True, [(ADDR, "BLE device")])
 
 
 def test_boot_keyboard_is_selected_and_protocol_mode_is_written():
@@ -470,7 +473,7 @@ def test_picker_lists_all_hid_devices_and_connects_only_the_picked_one():
 
 
 def test_a_picked_keyboard_is_the_only_one_reconnected():
-    _table, stack, m = _machine(preferred=(1, b"\x11\x12\x13\x14\x15\x16"), name="Air")
+    _table, stack, m = _machine(paired=[((1, b"\x11\x12\x13\x14\x15\x16"), "Air")])
     m.started(True)
     assert ("scan", False) in stack.calls
     m.scan_result(ADDR, -30, HID_ADV)           # another keyboard, closer
@@ -485,9 +488,9 @@ def test_a_picked_keyboard_reconnects_after_a_reboot():
     _table, stack, m = _machine()
     _ready(m, conn=7)
     m.tick()
-    enabled, preferred, name = stack.saved[-1]
-    assert (enabled, preferred) == (True, ADDR)
-    _table, stack, m = _machine(enabled=enabled, preferred=preferred, name=name)
+    enabled, paired = stack.saved[-1]
+    assert (enabled, [a for a, _n in paired]) == (True, [ADDR])
+    _table, stack, m = _machine(enabled=enabled, paired=paired)
     m.started(True)
     assert m.state == "scanning" and ("scan", False) in stack.calls
     other = (1, b"\x11\x12\x13\x14\x15\x16")
@@ -495,7 +498,7 @@ def test_a_picked_keyboard_reconnects_after_a_reboot():
     m.scan_result(ADDR, -60, HID_ADV)
     m.on_scan_done()
     assert ("connect", ADDR) in stack.calls and ("connect", other) not in stack.calls
-    assert m.name == name
+    assert m.name == paired[0][1]
 
 
 def test_forgetting_the_keyboard_stops_its_reconnection():
@@ -504,22 +507,25 @@ def test_forgetting_the_keyboard_stops_its_reconnection():
     m.forget()
     m.on_disconnect(7)
     m.tick()
-    assert stack.saved[-1][1] is None           # the next boot has none picked
+    assert stack.saved[-1][1] == []             # the next boot has none paired
     stack.calls.clear()
     stack.t += 60000
     m.tick()
     m.scan_result(ADDR, -40, HID_ADV)
     assert m.state == "choose" and stack.calls == []
-    _table, stack, m = _machine(preferred=stack.saved[-1][1])
+    _table, stack, m = _machine(paired=stack.saved[-1][1])
     m.started(True)
     m.scan_result(ADDR, -40, HID_ADV)
     assert m.state == "choose" and stack.calls == []
 
 
 def test_disable_disconnects_without_forgetting_and_enable_rescans():
-    _table, stack, m = _machine()
+    table, stack, m = _machine()
     _ready(m, conn=7)
     m.set_enabled(False)
+    m.notify(7, 3, b"\x00\x00\x50\x00\x00\x00\x00\x00")   # before the link's end
+    _frame(m, table)
+    assert not table.held("left")
     assert ("disconnect", 7) in stack.calls
     assert (m.enabled, m.state) == (False, "disabled")
     assert m.preferred == ADDR and ("forget",) not in stack.calls
@@ -537,7 +543,7 @@ def test_forget_drops_the_keyboard_and_every_bond():
 
 
 def test_timeouts_retry_and_a_stalled_discovery_disconnects():
-    _table, stack, m = _machine(preferred=ADDR)
+    _table, stack, m = _machine(paired=[(ADDR, "Keys")])
     m.started(True)
     m.on_scan_done()                            # nothing found
     assert m.state == "idle"
@@ -553,7 +559,7 @@ def test_timeouts_retry_and_a_stalled_discovery_disconnects():
 
 
 def test_the_player_slot_is_held_only_while_connected():
-    table, _stack, m = _machine(preferred=ADDR)
+    table, _stack, m = _machine(paired=[(ADDR, "Keys")])
     m.set_player(1)
     m.started(True)
     m.frame()
@@ -755,6 +761,202 @@ def test_a_keyboard_with_no_mouse_has_no_mouse_to_take():
     _table, _stack, m = _machine()
     _ready(m)
     assert not m.apply_mouse(mi.Pointer(320, 240))
+
+
+# -- several peripherals at once (#5) -------------------------------------------------
+
+PAD = (1, b"\x21\x22\x23\x24\x25\x26")
+MOUSE = (0, b"\x31\x32\x33\x34\x35\x36")
+
+
+def _up(m, conn, addr, handle=3):
+    """`addr` connected on `conn` and brought to ready, encrypted, its one
+    Report-only keyboard report on `handle` (the same handles on every
+    peripheral, as two units of one model have)."""
+    m.connected(conn, addr)
+    m.on_svc(conn, 1, 12, mi.HID_SERVICE)
+    m.on_svc_done(conn, 0)
+    m.on_chr(conn, 2, handle, mi.HID_NOTIFY, mi.HID_REPORT)
+    m.on_chr_done(conn, 0)
+    m.on_dsc(conn, handle + 1, mi.HID_CCCD)
+    m.on_dsc_done(conn, 0)
+    m.on_write_done(conn, handle + 1, 0)
+    m.on_enc_change(conn, True, True)
+
+
+def _links(m):
+    return {a: link for a, _n, link in m.paired()}
+
+
+def test_every_paired_peripheral_reconnects_from_boot():
+    """The saved list is what a boot loads: a background scan finds each in
+    turn, the radio connects one and scans again for the rest."""
+    _table, stack, m = _machine(paired=[(ADDR, "Keys"), (PAD, "Pad")])
+    m.started(True)
+    assert m.state == "scanning" and ("scan", False) in stack.calls
+    m.scan_result(PAD, -50, HID_ADV)
+    assert m.state == "found"
+    m.on_scan_done()
+    assert ("connect", PAD) in stack.calls
+    stack.calls.clear()
+    _up(m, 4, PAD)
+    assert ("scan", False) in stack.calls        # the radio, free again, looks for the rest
+    m.scan_result(ADDR, -40, HID_ADV)
+    m.on_scan_done()
+    assert ("connect", ADDR) in stack.calls
+    _up(m, 5, ADDR)
+    assert _links(m) == {ADDR: "ready", PAD: "ready"} and m.links_up == 2
+    stack.calls.clear()
+    stack.t += 60000
+    m.tick()
+    assert not any(c[0] == "scan" for c in stack.calls)   # nothing left to look for
+    assert m.state == "ready"
+
+
+def test_two_peripherals_type_into_one_source_without_undoing_each_other():
+    """Two links report on the same handle: each report stream is its own
+    slot, so one keyboard letting go leaves the other's key held, and a link
+    gone lets go of its keys alone."""
+    table, _stack, m = _machine(paired=[(ADDR, "Keys"), (PAD, "Pad")])
+    m.started(True)
+    m.scan_result(ADDR, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 4, ADDR)
+    m.scan_result(PAD, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 5, PAD)
+    m.notify(4, 3, b"\x00\x00\x50\x00\x00\x00\x00\x00")     # left arrow
+    m.notify(5, 3, b"\x00\x00\x4f\x00\x00\x00\x00\x00")     # right arrow
+    _frame(m, table)
+    assert table.held("left") and table.held("right")
+    m.notify(5, 3, bytes(8))
+    _frame(m, table)
+    assert table.held("left") and not table.held("right")
+    m.notify(5, 3, b"\x00\x00\x4f\x00\x00\x00\x00\x00")
+    _frame(m, table)
+    m.on_disconnect(4)
+    _frame(m, table)
+    assert not table.held("left") and table.held("right")
+    assert m.state == "ready" and _links(m)[ADDR] == "off"
+
+
+def test_a_link_that_drops_is_looked_for_again_beside_the_others():
+    _table, stack, m = _machine(paired=[(ADDR, "Keys"), (PAD, "Pad")])
+    m.started(True)
+    m.scan_result(ADDR, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 4, ADDR)
+    m.scan_result(PAD, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 5, PAD)
+    m.on_disconnect(5)
+    assert m.state == "ready" and _links(m) == {ADDR: "ready", PAD: "off"}
+    stack.calls.clear()
+    stack.t += 5000
+    m.tick()
+    assert ("scan", False) in stack.calls
+    m.scan_result(PAD, -40, HID_ADV)
+    m.on_scan_done()
+    assert ("connect", PAD) in stack.calls
+
+
+def test_the_pickers_scan_leaves_the_links_up_and_a_pick_adds_one():
+    _table, stack, m = _machine(paired=[(ADDR, "Keys")])
+    m.started(True)
+    m.scan_result(ADDR, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 4, ADDR)
+    stack.calls.clear()
+    m.discover()
+    assert ("scan", True) in stack.calls and m.state == "scanning"
+    assert not any(c[0] == "disconnect" for c in stack.calls)
+    m.scan_result(PAD, -40, HID_ADV)
+    m.on_scan_done()
+    assert m.state == "ready"                     # the keyboard's link stands
+    assert [d[0] for d in m.devices()] == [ADDR, PAD]
+    assert m.pick(PAD) and ("connect", PAD) in stack.calls
+    _up(m, 5, PAD)
+    assert _links(m) == {ADDR: "ready", PAD: "ready"}
+    m.tick()
+    assert [a for a, _n in stack.saved[-1][1]] == [ADDR, PAD]
+
+
+def test_with_one_link_a_pick_takes_the_link_from_the_oldest():
+    """The S3s' NimBLE holds one connection: two peripherals pair, one is
+    connected at a time, and picking the other moves the link to it."""
+    _table, stack, m = _machine(paired=[(ADDR, "Keys"), (PAD, "Pad")], links=1)
+    assert m.budget == (1, 4)
+    m.started(True)
+    m.scan_result(ADDR, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 4, ADDR)
+    stack.calls.clear()
+    stack.t += 60000
+    m.tick()
+    assert not any(c[0] == "scan" for c in stack.calls)   # no link free: no scan
+    m.discover()
+    m.scan_result(PAD, -40, HID_ADV)
+    m.on_scan_done()
+    assert m.pick(PAD) and ("disconnect", 4) in stack.calls
+    assert ("connect", PAD) not in stack.calls    # the link's end starts it
+    m.on_disconnect(4)
+    assert ("connect", PAD) in stack.calls
+    _up(m, 5, PAD)
+    assert _links(m) == {ADDR: "off", PAD: "ready"}
+
+
+def test_a_full_list_refuses_a_pick_and_forgetting_one_makes_room():
+    _table, stack, m = _machine(paired=[(ADDR, "Keys"), (PAD, "Pad")], peers=2)
+    m.started(True)
+    m.discover()
+    assert ("scan_stop",) in stack.calls          # the background scan gives way ...
+    m.on_scan_done()
+    assert ("scan", True) in stack.calls          # ... to the picker's
+    m.scan_result(MOUSE, -40, HID_ADV)
+    m.on_scan_done()
+    assert not m.pick(MOUSE) and not any(c[:2] == ("connect", MOUSE) for c in stack.calls)
+    assert m.forget_peer(PAD) and ("forget_bond", PAD) in stack.calls
+    assert ("forget",) not in stack.calls         # every other bond stays
+    assert m.pick(MOUSE)
+    assert [a for a, _n, _l in m.paired()] == [ADDR, MOUSE]
+
+
+def test_forgetting_one_drops_its_link_and_bond_and_leaves_the_rest():
+    table, stack, m = _machine(paired=[(ADDR, "Keys"), (PAD, "Pad")])
+    m.started(True)
+    m.scan_result(ADDR, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 4, ADDR)
+    m.scan_result(PAD, -40, HID_ADV)
+    m.on_scan_done()
+    _up(m, 5, PAD)
+    m.notify(4, 3, b"\x00\x00\x50\x00\x00\x00\x00\x00")
+    _frame(m, table)
+    assert m.forget_peer(PAD)
+    assert ("disconnect", 5) in stack.calls and ("forget_bond", PAD) in stack.calls
+    assert ("disconnect", 4) not in stack.calls
+    m.on_disconnect(5)
+    _frame(m, table)
+    assert table.held("left") and _links(m) == {ADDR: "ready"}
+    assert PAD not in [d[0] for d in m.devices()]
+    m.tick()
+    assert stack.saved[-1] == (True, [(ADDR, "Keys")])
+    assert not m.forget_peer(PAD)
+
+
+def test_a_forgotten_peripheral_that_connects_anyway_is_let_go():
+    _table, stack, m = _machine(paired=[(ADDR, "Keys")])
+    m.started(True)
+    m.scan_result(ADDR, -40, HID_ADV)
+    m.on_scan_done()
+    m.forget_peer(ADDR)
+    m.connected(4, ADDR)                          # the attempt was already out
+    assert ("disconnect", 4) in stack.calls and m.links_up == 0
+
+
+def test_the_budget_is_clamped_to_what_the_machine_can_name():
+    _table, _stack, m = _machine(links=9, peers=0)
+    assert m.budget == (4, 1)
 
 
 # -- the boards' wiring --------------------------------------------------------------

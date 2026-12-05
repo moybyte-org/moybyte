@@ -28,6 +28,20 @@
 // takes it (modmoy_input.c, moy_usb_hidin). A process holding the API still
 // gets every report; the console types them too.
 //
+// A PAD (an interface whose map holds a joystick's or a gamepad's
+// collection, moy_hidrep.h's A PAD) is a source of its own, so two pads are
+// two players' (the play sheet's SAME SCREEN seats each on a slot): the
+// first pad attached writes "usbpad", the second "usbpad2", each through its
+// own moy_hidin_t and moy_hid.h's THE PAD, its layout named by the device's
+// VID and PID (moy_hidpad_layout). Each source is made when its first pad
+// comes (the kernel table holds MOY_INPUT_SOURCES, and a console with no pad
+// spends none); a third pad, or one the table has no room for, is not read,
+// and goes to a holder alone. moy_usb_pads says
+// which are attached, which the console's Python joins as inputs of the pad
+// kind and lets go when they leave (wire_input.PadWatch). Every report map
+// read is kept for moy_usb_hid_map, the last MOY_USB_MAPS of them, whether
+// the console reads the interface or not: what a pad nobody reads sends.
+//
 // THE PORT is shared with USB mass storage (native/moy_usbdisk), which runs
 // the OTG controller as a device: while a process holds the API the drive
 // refuses; a drive that starts stops the host (moy_usb_yield: the console's
@@ -62,6 +76,9 @@
 
 #define MOY_USB_DEVS 8
 #define MOY_USB_HIDS 12                 // HID interfaces whose maps the console keeps
+#define MOY_USB_PADS 2                  // pads the console reads, each its own source
+#define MOY_USB_MAPS 4                  // report maps kept as read
+#define MOY_USB_MAP_KEEP 512            // a kept map's bytes, at most
 #define MOY_USB_NAME 24
 #define MOY_USB_REPORT 64               // a HID report kept
 #define MOY_USB_RX 1024                 // a serial or MIDI device's bytes kept
@@ -142,13 +159,21 @@ int moy_usb_console_on(void);
 moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
 uint32_t moy_usb_hidin_mice(void);
+// Pad `k`'s input and its source (NULL while the console's input is off).
+moy_hidin_t *moy_usb_pad(int k, uint32_t *src);
+extern const char *const MOY_USB_PAD_NAMES[MOY_USB_PADS];
+// The pads attached: bit k, pad k.
+uint32_t moy_usb_pads(void);
+// Kept report map `i` (0 .. MOY_USB_MAPS-1): its device's address and its
+// interface, up to `cap` of its bytes into `out`; its length, or -ENOENT.
+int moy_usb_hid_map(int i, uint8_t *addr, uint8_t *iface, uint8_t *out, size_t cap);
 // What the console's input has taken since its start (or the last clear): 0
 // key reports, 1 pointer reports, 2 consumer reports, 3 the pointer buttons
 // seen (a mask), 4 wheel notches either way, 5 keys held across key reports,
 // 6 streams mapped (a replug maps again), and the WAIT a report sat applied
 // before the frame took it: 7 the frames that took one, 8 their waits'
-// sum and 9 the longest, in microseconds.
-#define MOY_USB_STATS 10
+// sum and 9 the longest, in microseconds; 10 pad reports.
+#define MOY_USB_STATS 11
 uint32_t moy_usb_hidin_stat(int which);
 void moy_usb_hidin_stats_clear(void);
 // The kernel's frame took the input (modmoy_input.c): a wait ends.
@@ -157,6 +182,12 @@ void moy_usb_hidin_taken(void);
 // back, `buttons` held and `wheel` notches each, then one with nothing held,
 // each applied as a report is; -EBUSY while the last run is live.
 int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx, uint8_t buttons, int32_t wheel);
+// The bench's hand on a device nobody presses: report `d` on the HID
+// interface `iface` of the device at `addr`, read by the console as if the
+// device sent it, through that interface's own map; the device's own reports
+// there unread for `hold_ms` after, so a press holds. 0, or -ENOENT for an
+// interface the console does not read.
+int moy_usb_inject(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n, uint32_t hold_ms);
 // The drive's turn at the port: -EBUSY while a process holds the API, else
 // the host stopped (0); and the host back when the drive is done.
 int moy_usb_yield(void);
@@ -189,7 +220,9 @@ void moy_usb_reset(void);
 
 // ESP-IDF's USB host log (its HUB, USBH, ENUM, HCD, EXT_HUB and EXT_PORT
 // tags, and the class drivers' own "moy_usb") at `level`, an esp_log level:
-// the bench's eye on an enumeration.
+// the bench's eye on an enumeration, in an image built with
+// MOYBYTE_USB_DEBUG=1 (micropython.cmake); the others compile no line over
+// ERROR.
 void moy_usb_trace(int level);
 
 // The host port's stack is up (moy_usb_host.c).

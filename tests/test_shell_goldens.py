@@ -137,6 +137,23 @@ keeps the matrix a clean product instead of a pile of special cases.
                            (the host's networks, then ten), the battery's
                            rows, a compiled program's status menu (four
                            rows, then eight) and Music's.
+  tdeck_320x240_fs1_pages, p4_1024x600_cs2_fs1_pages
+                           the pages a console shows only with a device, a
+                           record or a moment the other plans have none of
+                           (a config's `plan`, PAGES_HANDHELD and PAGES_DESK):
+                           Settings' Time zone, Paired browsers, Bluetooth,
+                           Last crash, USB drive, Console password and
+                           Services over stand-ins, the update screen,
+                           Paint's Put in a game and Put in a story, the
+                           Editor's Files, the theme mode's Config, the
+                           loading pill, and the screen saver (the T-Deck)
+                           or the chevron's tooltip under a mouse (the P4).
+  tdeck_320x240_fs1_sidebar, p4_1024x600_cs2_fs1_sidebar
+                           §8.4's fifth example, a thin left bar beside the
+                           top bar, over the home and Settings on the T-Deck
+                           and the desk, a window and the home on the P4. One
+                           axis (the layout) from the T-Deck row and the
+                           as-shipped P4 row.
   tdeck_320x240_fs1_homegrid, p4_1024x600_cs2_fs1_homegrid
                            the home in its GRID arrangement (the layout's
                            `home`, docs/theme_and_shell_2026-11.md §8.10), one
@@ -186,9 +203,10 @@ Deliberately NOT covered
   * A RUNNING cart. That is the game domain -- pinned by
     `tests/test_spec_conformance.py` against the spec's own goldens -- and
     seed carts are free to use `rnd()`, so it is not deterministic here.
-  * The OTA update screen: it is not in the Phase 0 list, and its content
-    is a live network state machine. (The Editor's theme mode is
-    tests/test_theme_mode.py's.)
+  * The OTA update screen's live phases (checking, downloading, flashing):
+    a network state machine. The `pages` plan draws its two still ones, an
+    image on the card and one that goes on by cable, over a stand-in
+    updater.
 
 The draw budgets
 ----------------
@@ -243,6 +261,7 @@ from ws_helpers import open_cart, select_on_home, settle_badges, ship_shelf
 from runtime import crash_guard
 
 ROOT = Path(__file__).resolve().parent.parent
+_CRASH_NATIVE = crash_guard._native     # the kernel's crash record as the host has it
 GOLDEN_DIR = Path(__file__).resolve().parent / "shell_goldens"
 GOLDEN_FILE = GOLDEN_DIR / "hashes.json"
 # The draw budgets: each settled surface's (fills, texts) through the system
@@ -370,6 +389,12 @@ class _GoldenWebHost:
 # arrangement (a layout is set whole, its bars with it).
 _DEFAULT_BARS = [{"edge": "top", "size": 18, "left": ["menu", "chips", "zone"],
                   "right": ["close", "wifi", "battery", "clock"]}]
+
+# docs/theme_and_shell_2026-11.md §8.4's fifth example: a thin left bar beside
+# a top bar that keeps the zone.
+_SIDE_BARS = [{"edge": "top", "size": 18, "left": ["zone"], "right": ["close", "wifi"]},
+              {"edge": "left", "size": 24, "left": ["menu", "separator"],
+               "right": ["clock", "battery"]}]
 
 # The inputs a T-Deck config's console declares (Workstation.use_inputs), as
 # its board does: the hints draw its keyboard's keys.
@@ -533,6 +558,45 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
+    # A gamepad the input in use (#60): the surfaces a first-time user
+    # meets, their bands in the pad's keys, on the T-Deck's canvas and the
+    # P4's desk
+    "tdeck_320x240_fs1_pad": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="pad"),
+    "p4_1024x600_cs2_fs1_pad": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="pad"),
+    # The first-run setup (runtime/system/setup_ui.py), one surface a step,
+    # over the T-Deck's home and the P4's desk
+    "tdeck_320x240_fs1_setup": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="setup"),
+    "p4_1024x600_cs2_fs1_setup": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="setup"),
+    # The kids desk (#86 step 3): its home's tabs, the desk's column and
+    # Projects (the P4's), and its Settings
+    "tdeck_320x240_fs1_kids": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="kids"),
+    "p4_1024x600_cs2_fs1_kids": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="kids"),
+    # The pages only a device, a record or a moment shows (`PAGES_*`)
+    "tdeck_320x240_fs1_pages": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="pages"),
+    "p4_1024x600_cs2_fs1_pages": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="pages"),
+    # A side bar beside the top bar (`SIDEBAR_*`)
+    "tdeck_320x240_fs1_sidebar": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, layout=_SIDE_BARS, plan="sidebar"),
+    "p4_1024x600_cs2_fs1_sidebar": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, layout=_SIDE_BARS, plan="sidebar"),
     "p4_1024x600_render2_moy_day": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
         diagonal_in=7.0, theme="moy", render=2),
@@ -562,9 +626,12 @@ def _axes(cfg):
 
 
 def _layout_name(cfg):
-    """The package a config's `layout` is installed as, or None."""
+    """The package a config's `layout` is installed as (its `layout_name`,
+    else its row's name's last word), or None."""
     if "layout" not in cfg:
         return None
+    if "layout_name" in cfg:
+        return cfg["layout_name"]
     return [k for k, v in CONFIGS.items() if v is cfg][0].rsplit("_", 1)[-1]
 
 
@@ -738,12 +805,22 @@ def _surface_plan(ws, cfg):
         return _status_plan(ws, cfg)
     if cfg.get("plan") == "osk":
         return _osk_plan(ws, cfg)
+    if cfg.get("plan") == "pad":
+        return _pad_plan(ws, cfg)
     if cfg.get("plan") == "junior":
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
         return _junior_window_plan(ws)
     if cfg.get("plan") == "touchpad":
         return _touchpad_plan(ws, cfg)
+    if cfg.get("plan") == "setup":
+        return _setup_plan(ws, cfg)
+    if cfg.get("plan") == "kids":
+        return _kids_plan(ws, cfg)
+    if cfg.get("plan") == "pages":
+        return _pages_plan(ws, cfg)
+    if cfg.get("plan") == "sidebar":
+        return _sidebar_plan(ws, cfg)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -1537,6 +1614,89 @@ def _osk_plan(ws, cfg):
             ("osk_wifi_shown", shown), ("osk_notes_new", notes)]
 
 
+# A gamepad joined beside touch (#60): each surface a first-time user meets
+# with the pad the input in use, so its band names the pad's keys (A, B, X
+# Menu, Y More, L R) and no keyboard's letter.
+PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_files",
+                "pad_notes", "pad_paint", "pad_paint_more", "pad_music", "pad_editor_code",
+                "pad_play_sheet")
+PAD_DESK = ("pad_desk", "pad_desk_sysmenu", "pad_desk_paint", "pad_desk_files", "pad_desk_notes",
+            "pad_desk_music")
+PAD_INPUTS = (("gamepad", "pad"), ("touch", "touch"))
+
+
+def _pad_plan(ws, cfg):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(PAD_INPUTS))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def fresh():
+        ws._golden_popover = False
+        ws.close_popover()
+        if ws.sysmenu.open:
+            ws.sysmenu.close()
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        else:
+            ws.home.go_home()
+        frames(2)
+
+    def home():
+        fresh()
+
+    def sysmenu():
+        fresh()
+        ws._golden_popover = True
+        ws.system_key()
+        assert ws.sysmenu.open
+
+    def settings():
+        fresh()
+        ws.open_settings()
+
+    def app(kind):
+        def enter():
+            fresh()
+            ws.spine.open_app(ws.app(kind))
+            frames(4)
+        return enter
+
+    def notes():
+        fresh()
+        open_cart(ws, "Notes")
+        frames(4)
+
+    def paint_more():
+        ws.app("artwork")._verb("more")
+
+    def code():
+        fresh()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("code")
+        frames(4)
+
+    def play_sheet():
+        fresh()
+        ws.play_sheet.open_lobby(_cart_by_title(ws, _EDITOR_CART))
+        frames(2)
+
+    if cfg["windowed"]:
+        return [("pad_desk", home), ("pad_desk_sysmenu", sysmenu), ("pad_desk_paint", app("artwork")),
+                ("pad_desk_files", app("files")), ("pad_desk_notes", notes),
+                ("pad_desk_music", app("jukebox"))]
+    return [("pad_home", home), ("pad_sysmenu", sysmenu), ("pad_settings", settings),
+            ("pad_getcarts", app("getcarts")), ("pad_files", app("files")), ("pad_notes", notes),
+            ("pad_paint", app("artwork")), ("pad_paint_more", paint_more),
+            ("pad_music", app("jukebox")), ("pad_editor_code", code),
+            ("pad_play_sheet", play_sheet)]
+
+
 def _status_plan(ws, cfg):
     """The apps' status items (docs/theme_and_shell_2026-11.md §8.6): on the
     desk, Music's item in the bar's right zone and its menu open; on a
@@ -1973,6 +2133,313 @@ JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_key
                    "junior_map_keys", "junior_map_backdrop", "junior_map_things",
                    "junior_map_show", "junior_paint", "junior_music", "junior_sounds",
                    "junior_counters", "junior_grown")
+
+
+SETUP_STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
+KIDS_HANDHELD = ("launcher", "launcher_mine", "launcher_apps", "settings")
+KIDS_DESK = ("desk", "desk_window_projects", "launcher", "launcher_mine", "launcher_apps",
+             "launcher_make", "settings")
+
+
+def _setup_plan(ws, cfg):
+    """The setup a new store's boot makes due, opened by the console's
+    first-frame check, then each of its steps as `_go` shows it."""
+    from runtime import setup_ui
+    from runtime import uitree as ui
+
+    def opened():
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        ws.system.set("setup", "due")
+        ws.setup_if_due()
+
+    def step(name):
+        def enter():
+            sl = ws.settings_layer
+            eng = sl.setup.engine
+            eng.run(lambda: setup_ui._go(name))
+            ui.commit(eng)
+            sl._damage.all()
+        return enter
+
+    return [("setup_hello", opened)] + [("setup_" + s, step(s)) for s in SETUP_STEPS[1:]]
+
+
+def _kids_plan(ws, cfg):
+    """The kids desk on: the desk's column and its Projects (on the P4),
+    the home's tabs, and Settings' kids rows."""
+    plan = []
+    if cfg["windowed"]:
+        def desk():
+            ws.toggles.set_kids_desk(True)
+            ws.home.open_desk()
+        plan.append(("desk", desk))
+
+        def projects():
+            ws.home.open_desk()
+            ws.home.open_projects()
+        plan.append(("desk_window_projects", projects))
+
+    def tab(t):
+        def enter():
+            ws.toggles.set_kids_desk(True)
+            ws.home.go_home()
+            if cfg["windowed"]:
+                ws.home.open_library()
+            ws.home.set_home_tab(t)
+        return enter
+    tabs = ("games", "mine", "apps", "make") if cfg["windowed"] else ("games", "mine", "apps")
+    plan.extend(("launcher" if t == "games" else "launcher_" + t, tab(t)) for t in tabs)
+    plan.append(("settings", lambda: ws.open_settings()))
+    return plan
+
+
+# The pages a console shows only with a device, a record or a moment the
+# other plans have none of (the `pages` plan): Settings' pages over a
+# stand-in Bluetooth keyboard service, two paired browsers and an SSH host
+# key, a crash record with its core dump and a USB drive a computer holds;
+# the console password and Moy Mesh's service; the update screen over an image on
+# the card and over one that goes on by cable; Paint's two ways to send a
+# drawing; the Editor's Files and the theme mode's Config; the loading pill
+# a transition holds; and the screen saver on a handheld, the chevron's
+# tooltip under a mouse on the desk.
+PAGES_COMMON = ("settings_tz", "settings_paired", "settings_bluetooth", "settings_crash",
+                "settings_usb", "settings_password", "settings_services", "update_sd",
+                "update_cable", "paint_game", "paint_story", "editor_files", "theme_config",
+                "loading")
+PAGES_HANDHELD = PAGES_COMMON + ("saver",)
+PAGES_DESK = PAGES_COMMON + ("tip",)
+
+GOLDEN_BROWSERS = (("k1", "School laptop"), ("k2", ""))
+# A host key in Dropbear's file shape (ssh_service.fingerprint): fixed bytes,
+# so its fingerprint is.
+GOLDEN_HOST_KEY = (len(b"ssh-ed25519").to_bytes(4, "big") + b"ssh-ed25519"
+                   + (64).to_bytes(4, "big") + bytes(range(64)))
+GOLDEN_BT = (("a1", "Keys-To-Go", -48, True, True), ("a2", "Pad Zero", -63, True, False),
+             ("a3", "Mini Keyboard", -71, False, False), ("a4", "", -90, False, False))
+GOLDEN_CRASH = {"kind": "panic", "task": "moy_app", "id": "moybyte.star_catcher", "role": "game",
+                "pc": 0x4200A1C4, "cause": 28, "addr": 0x0000001C, "reset": "panic", "boot": 7,
+                "uptime_ms": 81234, "what": "LoadProhibited"}
+
+
+class _PairedWebHost(_GoldenWebHost):
+    """The golden web host with two browsers paired a day before `_NOW`."""
+
+    def browsers(self):
+        return [(kid, _NOW - 172800, _NOW - 86400, name) for kid, name in GOLDEN_BROWSERS]
+
+
+class _GoldenBt:
+    """The Bluetooth role's keyboard service (`settings_status`,
+    `settings_devices`): input on, a keyboard linked, a pad saved, two found."""
+
+    def keyboard(self):
+        return self
+
+    def start(self):
+        pass
+
+    def settings_status(self):
+        return (True, "ready", "Keys-To-Go", "a1", None)
+
+    def settings_devices(self):
+        return list(GOLDEN_BT)
+
+
+class _GoldenCrash:
+    """The kernel's crash record (`crash_guard._native`): one panic, a dump."""
+
+    def last(self):
+        return dict(GOLDEN_CRASH)
+
+    def dump(self):
+        return 262144
+
+
+class _GoldenLever:
+    """A USB drive's lever with a computer holding the card."""
+
+    def state(self):
+        from runtime import usb_drive
+        return usb_drive.MOUNTED
+
+
+class _GoldenUpdater:
+    """The updater the update screen asks: an image on the card, a board
+    whose next image goes on by cable."""
+
+    cable = "fresh"
+    error = None
+
+    def available(self):
+        return True
+
+    def slot(self):
+        return "ota_0"
+
+    def version_label(self):
+        return "v0.16"
+
+    def find_bin(self):
+        return ("/sd/update/moybyte-p4-v0.17.bin", 1835008)
+
+    def cancel(self):
+        pass
+
+    def download_cancel(self):
+        pass
+
+
+def _pages_plan(ws, cfg):
+    """The `pages` plan's surfaces (PAGES_HANDHELD, PAGES_DESK), each from
+    the console's own door."""
+    from runtime import crash_guard as cg
+    from runtime import ssh_service, usb_drive
+    desktop = cfg["windowed"]
+    sl = ws.settings_layer
+
+    def page(name, before=None):
+        def enter():
+            if before is not None:
+                before()
+            ws.open_settings()
+            sl.open_page(name)
+        return enter
+
+    def paired():
+        ws.webhost = _PairedWebHost()
+        path = ssh_service._path(ws, ssh_service.HOST_KEY)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(GOLDEN_HOST_KEY)
+
+    def bt():
+        sl._bt = _GoldenBt()
+
+    def crash():
+        cg._native = _GoldenCrash()
+        del cg._dump[:]
+
+    def usb():
+        cg._native = _CRASH_NATIVE
+        del cg._dump[:]
+        d = ws.usb_drive = usb_drive.UsbDrive(_GoldenLever(), lambda: None, lambda: None,
+                                              lambda: True, dev_channel=True)
+        d.on = d._had = True
+
+    def password():
+        d = ws.usb_drive
+        d.on = False
+
+    def services():
+        # Moy Mesh's service, on the stand-in radio it requires (the host
+        # carries no SSH server, whose row stands above it on a board)
+        from runtime.host import lora_sim
+        shutil.copytree(MESH_APP, os.path.join(str(ws.carts_root), "moymesh.moy"))
+        ws.carts.rescan()
+        lora_sim.install()
+
+    def update_sd():
+        ws.home.go_home()
+        ws.updater = _GoldenUpdater()
+        ws.open_settings()
+        ws.update_ui.open_update()
+
+    def update_cable():
+        u = ws.update_ui
+        u._online_manifest = {"label": "v0.17", "version": "0.17", "channel": "stable"}
+        u._upd_phase = "cable"
+
+    def paint(verb):
+        def enter():
+            if verb == "game":
+                ws.update_ui._exit_update()
+                ws.home.go_home()
+                if desktop:
+                    ws.home.open_desk()
+                app = ws.app("artwork")
+                ws.spine.open_app(app)
+                app._verb("new_game")
+            else:
+                app = ws.app("artwork")
+                app.game.close()
+                app.game, app.page = None, None
+            app._verb(verb)
+        return enter
+
+    def files():
+        ws.home.go_home()
+        if desktop:
+            ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("cards")
+        ws.cards_layer.run("files")
+
+    def theme():
+        ws.home.go_home()
+        if desktop:
+            ws.home.open_desk()
+        ws.spine.open_app(ws.app("appearance"))
+        assert ws.look.edit_file()
+
+    def loading():
+        ws.editor_app.close_theme()
+        ws.home.go_home()
+        if desktop:
+            ws.home.open_library()
+        select_on_home(ws, _EDITOR_CART)
+
+        def held():                       # a transition that never lands: the pill held
+            ws.defer(held)
+        ws.defer(held)
+
+    plan = [("settings_tz", page("tz")),
+            ("settings_paired", page("paired", paired)),
+            ("settings_bluetooth", page("bt", bt)),
+            ("settings_crash", page("crash", crash)),
+            ("settings_usb", page("usb", usb)),
+            ("settings_password", page("password", password)),
+            ("settings_services", page("services", services)),
+            ("update_sd", update_sd),
+            ("update_cable", update_cable),
+            ("paint_game", paint("game")),
+            ("paint_story", paint("story")),
+            ("editor_files", files),
+            ("theme_config", theme),
+            ("loading", loading)]
+    if desktop:
+        def tip():
+            from runtime import ui_draw
+            del ws.deferred[:]
+            ui_draw.input_kind("keys")
+            r = ws.bar_layer.back_rect("home")
+            ws.launcher_layer.handle_pointer(r[0] + r[2] // 2, r[1] + r[3] // 2, False)
+        plan.append(("tip", tip))
+    else:
+        def saver():
+            del ws.deferred[:]
+            ws.saver_state(True)
+        plan.append(("saver", saver))
+    return plan
+
+
+# The side bar of docs/theme_and_shell_2026-11.md §8.4's fifth example, beside a
+# top bar (the `sidebar` plan): over the desk and a window on the desk's
+# tier, the home and Settings on a handheld's.
+SIDEBAR_DESK = ("desk", "desk_window_calc", "launcher")
+SIDEBAR_HANDHELD = ("launcher", "settings")
+
+
+def _sidebar_plan(ws, cfg):
+    def home():
+        ws.home.go_home()
+        if cfg["windowed"]:
+            ws.home.open_library()
+    if cfg["windowed"]:
+        return [("desk", lambda: ws.home.open_desk()),
+                ("desk_window_calc", lambda: ws.spine.open_app(ws.app("calc"))),
+                ("launcher", home)]
+    return [("launcher", home), ("settings", lambda: ws.open_settings())]
 
 
 def _junior_plan(ws):
@@ -2412,12 +2879,22 @@ def surface_names(config_name):
         return list(STATUS_DESK if cfg["windowed"] else STATUS_HANDHELD)
     if cfg.get("plan") == "osk":
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
+    if cfg.get("plan") == "pad":
+        return list(PAD_DESK if cfg["windowed"] else PAD_HANDHELD)
     if cfg.get("plan") == "junior":
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":
         return list(JUNIOR_WINDOW_SURFACES)
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
+    if cfg.get("plan") == "setup":
+        return ["setup_" + s for s in SETUP_STEPS]
+    if cfg.get("plan") == "kids":
+        return list(KIDS_DESK if cfg["windowed"] else KIDS_HANDHELD)
+    if cfg.get("plan") == "pages":
+        return list(PAGES_DESK if cfg["windowed"] else PAGES_HANDHELD)
+    if cfg.get("plan") == "sidebar":
+        return list(SIDEBAR_DESK if cfg["windowed"] else SIDEBAR_HANDHELD)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]
@@ -2473,6 +2950,34 @@ def capture(config_name, carts_dir, golden=None, moved=None):
         wallclock._now = now
 
 
+def _leave(ws, kind):
+    """Put back what a plan leaves process-wide: the console's run, its
+    services, the theme and the input `kind` it was built under."""
+    from runtime import ui_draw
+    ws.home.go_home()                   # the run in front ends: its canvas is the glass's
+    from runtime import scheduler
+    scheduler.SCHED.reset()        # a service a plan started is process-wide too
+    from runtime import notifications
+    notifications.NOTES.reset()    # ...and so is what it posted
+    from runtime import devices
+    devices.MIC[0] = 0             # ...and the microphone's holder
+    from runtime import moy_lora, moybyte
+    while moy_lora.owner():        # ...and the radio, Moy Mesh's service's
+        moybyte.end(moy_lora.owner())
+    from runtime.host import lora_sim
+    lora_sim.remove()
+    _ui().use_shape(None)          # the shape is process-wide: leave none behind
+    _ui().theme_uninstall()        # ...as is the installed package
+    ui_draw.input_kind(kind[0])    # ...and the input in use
+    ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
+    from runtime import layout_base
+    layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
+    ui_draw.keys_docked(False)
+    ws.app("terminal").close_session()   # ...and the shell's session
+    crash_guard._native = _CRASH_NATIVE  # ...and the kernel's crash record
+    del crash_guard._dump[:]
+
+
 def _capture(cfg, config_name, carts_dir, golden, moved):
     ws = _build(cfg, carts_dir)
     expect_bytes = ws.glass_canvas.w * ws.glass_canvas.h * 2  # RGB565
@@ -2493,26 +2998,7 @@ def _capture(cfg, config_name, carts_dir, golden, moved):
                     lambda: pixel_goldens.rgb565_rows(cv._buf, cv.w, cv.h),
                     cv.w, cv.h))
     finally:
-        ws.home.go_home()                   # the run in front ends: its canvas is the glass's
-        from runtime import scheduler
-        scheduler.SCHED.reset()        # a service a plan started is process-wide too
-        from runtime import notifications
-        notifications.NOTES.reset()    # ...and so is what it posted
-        from runtime import devices
-        devices.MIC[0] = 0             # ...and the microphone's holder
-        from runtime import moy_lora, moybyte
-        while moy_lora.owner():        # ...and the radio, Moy Mesh's service's
-            moybyte.end(moy_lora.owner())
-        from runtime.host import lora_sim
-        lora_sim.remove()
-        _ui().use_shape(None)          # the shape is process-wide: leave none behind
-        _ui().theme_uninstall()        # ...as is the installed package
-        ui_draw.input_kind(kind[0])    # ...and the input in use
-        ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
-        from runtime import layout_base
-        layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
-        ui_draw.keys_docked(False)
-        ws.app("terminal").close_session()   # ...and the shell's session
+        _leave(ws, kind)
     return out
 
 

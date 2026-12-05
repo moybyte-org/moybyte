@@ -20,12 +20,13 @@ local fail, q, trace, frozen, fire, fire_fn = I.fail, I.q, I.trace, I.frozen, I.
 local fire_placed, event = I.fire_placed, I.event
 local build_page, touched, T = I.build_page, I.touched, I.T
 local reading = I.reading
+local KEYS_ON, live = I.KEYS_ON, I.live
 
 -- the engine's numbers (native/moy_uitree/moy_uitree.h)
 local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 local EV_ACTION, EV_WRITE, EV_CELL = 1, 2, 3
 local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
-local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK = 1, 2, 4
+local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 local E_CHECK = -6
 local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, toggle = 7, rows = 8, dialog = 9,
                 seg = 10, slider = 11, field = 12, empty = 13, progress = 14, text_view = 15, scroll = 16, menu = 17,
@@ -49,11 +50,11 @@ local PUSHED = {}               -- each state's write count (a derive's value) a
 local LOWERED = nil             -- the page whose tree the store holds
 local KEYS = {}                 -- the keys of the lowered page's nodes: a row's node its model's name, a
                                 -- field "field", any other true
-local ROW_ACT = {}              -- a row's node's key -> the action it fires
 local DRAWS = {}                -- a canvas's node -> its draw
 local CANVAS_KEYS = {}          -- a canvas's key -> { its keys=, the model of the list it stands in or nil, its handler label }
 local ROWS = false              -- the lowered page lists rows (whose keys are data)
 local POINTERS = {}             -- each canvas of the lowered page a pointer is routed to: { node, key, its pointer= action, in a popover or a dialog }
+local UNITS, UNIT_NAMES = {}, {}  -- the lowered page's switch cases that are units: their nodes, and their units' names
 local READS_OF = {}             -- a canvas's node -> the states its draw may read (reads=), a set
 local DRAWN = {}                -- a canvas's node -> { x, y, w, h, the frame that drew it there }
 local FRAMES = 0                -- the frames run
@@ -135,6 +136,8 @@ local function declare()
     for _, k in ipairs(a.keys or {}) do
       if k == "role:confirm" then flags = flags | A_ROLE_CONFIRM
       elseif k == "role:back" then flags = flags | A_ROLE_BACK
+      elseif k == "role:more" then flags = flags | A_ROLE_MORE      -- the `m` key, a pad's Y (uit_role_keys)
+      elseif k == "role:menu" then flags = flags | A_ROLE_MENU      -- a pad's X
       elseif k:match("^%l$") then letters[#letters + 1] = k; LETTERS[#LETTERS + 1] = string.byte(k) end
     end
     local off = a.off == "hide" and 1 or a.off == "grey" and 2 or 0
@@ -149,6 +152,11 @@ local function declare()
       for c in a.chars:gmatch(".") do LETTERS[#LETTERS + 1] = string.byte(c) end
     end
   end
+  local seen, once = {}, {}
+  for _, code in ipairs(LETTERS) do
+    if not seen[code] then seen[code] = true; once[#once + 1] = code end
+  end
+  LETTERS = once
 end
 
 -- -- state across the line ----------------------------------------------------------
@@ -336,7 +344,6 @@ local function lower_node(n, parent, path, model, modal)
   if not kind then fail("E00", n.at, "the C engine does not draw ui." .. n.kind .. " yet", nil, nil, FIX) end
   local key = c_key(n)
   KEYS[key] = model or n.kind == "field" and "field" or true
-  if model then ROW_ACT[key] = n.action or n.o.on end
   local me = check(X:node(kind, key, parent), "ui." .. n.kind .. " " .. q(key), n.at)
   local function prop(k, v)
     if v == nil then return end
@@ -413,6 +420,10 @@ local function lower_node(n, parent, path, model, modal)
       local c = n.built[v]
       local cv = v == "true" and "True" or v == "false" and "False" or v
       local cm = check(X:node(KINDS.case, "case:" .. cv, me), "ui.switch case " .. q(v), n.at)
+      if c.unit then
+        UNITS[#UNITS + 1], UNIT_NAMES[#UNIT_NAMES + 1] = cm, c.unit
+        if #UNITS > 31 then fail("E00", n.at, "the C engine does not draw 32 units on one page yet", nil, nil, FIX) end
+      end
       for _, k in ipairs(c.kids) do lower_node(k, cm, path .. "/" .. v, model, modal) end
     end
   end
@@ -428,8 +439,8 @@ local function anchors(n)
 end
 
 local function lower(p)
-  KEYS, ROW_ACT, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, {}, false, {}, {}, nil, {}, {}
-  CANVAS_KEYS = {}
+  KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, false, {}, {}, nil, {}, {}
+  CANVAS_KEYS, UNITS, UNIT_NAMES = {}, {}, {}
   X:build_begin(string.format("%d %s", #stack, p.def.name):sub(1, 31))
   lower_node(p.root, -1, p.def.name)
   check(X:build_end(), "the page " .. q(p.def.name), p.def.at)
@@ -544,21 +555,56 @@ end
 -- a letter an action declares, pressed where the engine gives it to that
 -- action (uit_letter: not into a focused field), and the confirm role's key
 -- where nothing is focused, as uitree_c.py's keys() fires them
+-- The one action answering key `k` whose unit shows (uitree_c.py's _chord): two units'
+-- actions may share a key, and two of them shown together are U08
+local function live_on(k)
+  local hit
+  for _, o in ipairs(KEYS_ON[k] or {}) do
+    local b = ACTIONS[o.name]
+    if live(b) then
+      if hit then
+        fail("U08", b.at, q(hit.name) .. " and " .. q(b.name) .. " answer one key while both are shown", "one shown unit on "
+             .. q(k), "two", "never show two units that answer one key together")
+      end
+      hit = b
+    end
+  end
+  return hit
+end
+
 local function letters()
   for _, code in ipairs(LETTERS) do
     if keyp(code) then
       local a = X:letter(code)
       if a >= 0 then
         local c = string.char(code)
-        if ACTS[a].takes == "char" then fire_placed(ACTS[a].name, "key " .. q(c), c)
-        else fire_placed(ACTS[a].name, "key " .. q(c)) end
+        local x = ACTS[a]
+        if KEYS_ON[c] then              -- the C engine's pick knows no units: the shown unit's action
+          local hit = live_on(c)
+          x = hit and (hit == x or X:can(AIDX[hit.name], -1)) and hit or nil
+        elseif not live(x) then
+          x = nil
+        end
+        if x and x.takes == "char" then fire_placed(x.name, "key " .. q(c), c)
+        elseif x then fire_placed(x.name, "key " .. q(c)) end
       end
     end
   end
-  local name = KEYMAP["role:confirm"]
-  if name and (btnp("a") or keyp(13)) and X:unfocused() and X:dialog() < 0 then
-    fire_placed(name, "role confirm")
+  if KEYMAP["role:confirm"] and (btnp("a") or keyp(13)) and X:unfocused() and X:dialog() < 0 then
+    local hit = live_on("role:confirm")
+    if hit then fire_placed(hit.name, "role confirm") end
   end
+end
+
+-- The units the frame showed (uit_live), the layer's R.live, once a page has bound one
+local function live_units()
+  if #UNITS == 0 and R.live == nil then return end
+  local mask = check(X:live(UNITS), "the units shown", "frame")
+  local on = {}
+  for i, u in ipairs(UNIT_NAMES) do
+    if (mask >> (i - 1)) & 1 == 1 then on[u] = true end
+  end
+  R.live = on
 end
 
 -- The keys to the focused canvas's keys= (handed its row in a list's body, as
@@ -590,8 +636,6 @@ local function canvas_keys()
   return true
 end
 
-local ROLE_KEYS = { more = function() return btnp("y") or keyp(109) end }
-
 I.BACK.frame = function(p)
   made()
   if LOWERED ~= p then
@@ -616,29 +660,10 @@ I.BACK.frame = function(p)
   FRAMES = FRAMES + 1
   local r = X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES)
   if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
+  live_units()
   drain()
   R.focused = X:focused()
   I.SYS.focus = R.focused or ""
-  -- a role key: a row's action on the focused row that fires it, any other on the page; none
-  -- while a field's edit is open
-  local f = R.focused or ""
-  local typing = X:editing()
-  for role, pressed in pairs(ROLE_KEYS) do
-    local name = KEYMAP["role:" .. role]
-    if name and not took and not typing and pressed() then
-      local rk, nk = f:match("^(.*)/([^/]*)$")
-      local m = ACTIONS[name].takes == "row" and nk and ROW_ACT[nk] == name and V[KEYS[nk]]
-      if m then
-        for _, r in ipairs(m.rows) do
-          if tostring(r[m.key]) == rk then
-            fire(name, "key " .. role .. " on " .. q(f), frozen(r, "row " .. q(r[m.key]) .. " of " .. q(m.name), m.ty))
-          end
-        end
-      elseif ACTIONS[name].takes ~= "row" and X:can(AIDX[name], -1) then
-        fire(name, "key " .. role .. " on " .. q(p.def.name))
-      end
-    end
-  end
 end
 
 -- the store's tree as text (the dump's grammar, uitree.py's): the page the last frame drew

@@ -79,12 +79,21 @@ two players each holding a stick and a button, with one spare.
 ## 3. The console's rule: one pointer, the primary finger
 
 The shell keeps ONE pointer, the primary finger (moy_touch.h's THE
-PRIMARY), and nothing in it changes: a second finger is invisible to every
-layer, window and app, and the first finger's lift is a lift, never a jump
-to the second. This is the browser's own rule (`isPrimary`: the first
-pointer down while none is down).
+PRIMARY): no layer, window or app reads a second finger as a pointer, and
+the first finger's lift is a lift, never a jump to the second. The
+browser's page keeps the same primary: its pointers are a set of the same
+C (§7), not the browser's `isPrimary`.
 
-Only two readers see the other contacts:
+Three readers see the other contacts:
+
+- **The shell's gesture** (`runtime/shell/two_fingers.py`, #60): two
+  fingers off a game take the first finger's press from the surfaces and
+  turn into the wheel (every list, page and text view scrolls by it) and,
+  for the views that zoom (Paint, the Sprite tab, the Map, the Scene), a
+  pan by their travel and a zoom by their spread (`inp.fingers`). A
+  finger's press waits `HOLD_MS` for a second finger before any surface
+  sees it, so the gesture leaves no dot, caret or tap behind; a press on a
+  game, or beside its touch pad, never waits.
 
 - **The touch pad** (`runtime/shell/touch_pad.py`, TWO FINGERS): the
   router hands it the primary first, as before, and its `others` takes the
@@ -127,7 +136,7 @@ stylus and a fingertip overlap, SMALL stays off on that board.
 | FT6336U | area << 8 \| weight; a field that reads constant is absent. With 2 contacts on 2" glass a palm takes the second slot |
 | GSL3680 | nothing: no size, so no palm rejection (decision 5); a stylus works as a finger |
 | AXS15231B | nothing: one contact, no size; a palm, if it lands, IS the contact |
-| browser | `pointerType` "pen" is SMALL by type (an Apple Pencil or an active pen, whose palm the OS already rejects); a "touch" pointer's `width`/`height` in CSS px, its bounds measured on a phone and a tablet as a board's are; the default (1 × 1) is no size |
+| browser | `pointerType` "pen" is SMALL by type (an Apple Pencil or an active pen, whose palm the OS already rejects); a "touch" pointer's `width`/`height` in CSS px, the larger, with no SMALL by size; the default (1 × 1) is no size. moy_touch.h's THE PAGE has the bounds |
 
 ## 5. The cart verb and the declaration
 
@@ -184,12 +193,13 @@ pause alone for a cart whose `input` hint omits `"buttons"`
 ## 7. The browser
 
 Built: every touch or pen pointer on the canvas is a contact of the page's
-source (`firmware/web_runner/page_core.html`, THE CONTACTS, and
-`runtime/shell/web_input.py`'s `PageContacts`), the page's
-`navigator.maxTouchPoints` is its count (`web_boot.boot`'s `touches`), and
-the iPhone's page rules are page_core.html's (no overscroll, a canvas
-touchmove the console's). The page sends no contact's size, so §4's browser
-row has nothing to read; `tests/test_web_touch_e2e.py` drives two fingers.
+source, with its size (`firmware/web_runner/page_core.html`, THE CONTACTS,
+and `runtime/shell/web_input.py`'s `PageContacts`), run through §4's rules
+in moy_touch.c (moy_touch.h, THE PAGE), whose primary is the page's
+pointer in both web modes; the page's `navigator.maxTouchPoints` is its
+count (`web_boot.boot`'s `touches`), and the iPhone's page rules are
+page_core.html's (no overscroll, a canvas touchmove the console's).
+`tests/test_web_touch_e2e.py` drives two fingers, and a pen beside a palm.
 
 ## 8. Adversarial review
 

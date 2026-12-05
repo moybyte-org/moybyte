@@ -71,12 +71,12 @@ def python_facts():
         if callable(fn) and "N04" not in inspect.getsource(fn):
             retired_live.add(v)
     verbs = {n for n in dir(U) if callable(getattr(U, n)) and not n.startswith("_")}
-    objects = {n for n in TABLE["verbs"] if hasattr(U, n)}        # a verb that is an object (ui.pictures)
+    verbs |= {n for n in TABLE["verbs"] if hasattr(U, n)}         # a verb that is an object (ui.pictures)
     if hasattr(U, "sys"):
         verbs.add("sys")
     return {"codes": _codes(PY_FILES), "kinds": kinds, "common": {"shown"}, "action": action, "hook": hook,
             "page": kinds["page"], "takes": set(U.TAKES), "roles": set(U.ROLES), "shell_roles": set(),
-            "verbs": verbs, "objects": objects, "retired_live": retired_live, "app": set(U.APP_FIELDS)}
+            "verbs": verbs, "retired_live": retired_live, "app": set(U.APP_FIELDS)}
 
 
 def lua_facts():

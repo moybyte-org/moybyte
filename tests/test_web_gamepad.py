@@ -160,8 +160,7 @@ def test_the_shoulders_step_the_homes_tabs(page):
     assert ui_draw.input_kind() == "pad", "a shoulder is the pad's, not the keyboard's"
 
 
-@pytest.mark.parametrize("flag", ["text_mode", "cart_keys"])
-def test_a_shoulder_types_nothing_into_a_field_or_a_game(page, flag):
+def test_a_shoulder_types_nothing_into_a_game(page):
     inp = page.ws.input
     events = []
 
@@ -174,9 +173,17 @@ def test_a_shoulder_types_nothing_into_a_field_or_a_game(page, flag):
             return inp.source(name)
 
     i = Input()
-    setattr(i, flag, True)
+    i.cart_keys = True
     web_input.apply_events([{"type": "key", "code": ord("q"), "src": SRC}], i, None)
     assert events == []
+
+
+def test_a_shoulder_in_a_field_presses_ctrl_pgup_and_types_no_letter():
+    import moy_input
+    ev = moy_input.CTRL << moy_input.MODS_AT
+    assert web_input.pad_tab_key(ord("q"), True) == moy_input.KEY_PGUP | ev
+    assert web_input.pad_tab_key(ord("e"), True) == moy_input.KEY_PGDN | ev
+    assert web_input.pad_tab_key(ord("e"), False) == ord("e")
 
 
 def test_the_homes_strip_names_the_pads_keys_once_it_connects(page):

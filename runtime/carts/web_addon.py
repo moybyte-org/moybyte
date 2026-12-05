@@ -509,7 +509,7 @@ class AddonStep:
         if up is None:
             return True
         if not up:
-            return self._end("WiFi isn't connected.")
+            return self._end(_ci.NO_WIFI)
         self._fetch = _ci.index_fetch(net, self._url)
         self.phase = "index"
         return True
@@ -694,7 +694,7 @@ WRONG_PASSWORD = "That isn't the console's password."
 
 class OfficialCarts:
     """`/official`'s backend on every board (a Zero's zero_host.make_official,
-    a console's moy_webhost.console_official): the carts of the indexes
+    a console's console_webhost.console_official): the carts of the indexes
     this board browses (cart_index.load_indexes: its
     `system/sources`, else moybyte-org/carts, and its own release's index,
     `index`, a url or a callable answering one), listed for the page it
@@ -830,12 +830,12 @@ class OfficialCarts:
         self._cancelled = False
         root = self.inst.root()
         if action == "remove":
-            import moy_carts
-            if moy_carts.is_core(folder):
+            import moy_seed
+            if moy_seed.is_core(folder):
                 return False, "%s stays on this console" % folder
             if not self.inst.op(lambda: _exists(_cart_path(root, folder))):
                 return False, "%s isn't on this console" % folder
-            if not moy_carts.removable(folder) \
+            if not moy_seed.removable(folder) \
                     and folder not in self.inst.op(lambda: _ci.load_record(root)):
                 return False, "%s wasn't installed from a shelf" % folder
             self.state = "removing"
@@ -962,7 +962,7 @@ class OfficialCarts:
                 return False
             return getattr(self, "_" + self._phase)(budget_ms)
         except MemoryError as exc:
-            _ci._log("official: %s in %s" % (exc, self._phase))
+            _ci._log("official: %s in %s: %s" % (exc, self._phase, _ci.where(exc)))
             return self._end(_ci.NO_MEMORY)
         except Exception as exc:  # noqa: BLE001 -- a request never takes the host down
             _ci._log("official: %s in %s" % (getattr(exc, "detail", None) or repr(exc),
@@ -978,7 +978,7 @@ class OfficialCarts:
         if up is None:
             return True
         if not up:
-            return self._end("WiFi isn't connected.")
+            return self._end(_ci.NO_WIFI)
         self._phase = "index"
         return True
 
@@ -1149,16 +1149,16 @@ class OfficialCarts:
         self._asked_at = None
         if not job.path:
             return self._end(None if self._cancelled else (job.error or _ci.STOPPED))
-        import moy_carts
+        import moy_seed
         root = self.inst.root()
         folder = self.folder
-        self.inst.op(lambda: moy_carts.unremove(root, [folder]))
+        self.inst.op(lambda: moy_seed.unremove(root, [folder]))
         self.inst.rescan(job.path)
         return self._end(None)
 
     def _removal(self, root, folder):
-        import moy_carts
-        self.inst.op(lambda: moy_carts.note_removed(root, folder))
+        import moy_seed
+        self.inst.op(lambda: moy_seed.note_removed(root, folder))
         yield
         yield from _ci.stepped(self.inst.op, _ci.remove_steps(root, folder))
         self.inst.rescan(folder)

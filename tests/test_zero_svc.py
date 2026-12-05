@@ -186,3 +186,85 @@ def test_the_page_says_where_a_service_too_big_for_its_board_runs():
         "gives its services 128 KB.")
     assert S.board_reason(m, (1024, 100)).endswith("gives its services 1024 KB, 100 KB of it free.")
     assert S.board_reason(m, None) is None
+
+
+# -- on and off: the switches the page sets (owner, 2026-12-04) ----------------
+
+
+def _cart(m):
+    """Manifest `m` as the console's shelf holds a cart (its `moybyte` keys
+    on top), for the console's functions."""
+    return dict(m, **(m.get("moybyte") or {}))
+
+
+def _switch(host, carts, run):
+    """`service_run` set from the page: a system batch through the Zero's
+    system root over the services' rows (zero_host.make_system)."""
+    import moy_webhost
+    from runtime import moy_sync
+    from runtime.moy_carts import settings_text
+    system = moy_webhost.StoreSystem(carts, host.rows, host.keys_changed)
+    doc = {"theme": "dusk", "service_run": run}
+    assert system.apply([{"p": moy_sync.SYSTEM_SETTINGS, "t": settings_text(doc)}]) == (1, [])
+
+
+def test_the_switch_is_the_console_s_keyed_by_the_cart_id():
+    m = json.load(open(os.path.join(MESH, "manifest.json")))
+    assert zero_svc.RUN_KEY == S.RUN_KEY
+    assert zero_svc.service_name(m) == S.service_name(_cart(m)) == "moymesh"
+    m2 = dict(m, id=None)
+    assert zero_svc.service_name(m2) == S.service_name(_cart(m2)) == "Moy Mesh"
+
+
+def test_a_switch_outranks_the_manifest_at_boot(carts):
+    """On starts a service whose app does not ask for `autostart`; off
+    leaves one that does down; with no choice kept the manifest decides
+    (scheduler.wants_autostart)."""
+    _install(carts, autostart=False)
+    host = zero_svc.Services(carts)
+    host.rows.set(zero_svc.RUN_KEY, {"moymesh": True})
+    assert host.boot() == ["moymesh"]
+    moycore.svc_reset()
+    shutil.rmtree(os.path.join(carts, "moymesh.moy"))
+    _install(carts, autostart=True)
+    host = zero_svc.Services(carts)
+    host.rows.set(zero_svc.RUN_KEY, {"moymesh": False})
+    assert host.boot() == []
+    host.rows.set(zero_svc.RUN_KEY, {"someone.else": False})
+    assert host.boot() == ["moymesh"]
+
+
+def test_a_switch_the_page_moves_starts_and_stops_the_service_at_once(carts):
+    """As a console's Services page turns one (console_services.turn): the
+    page's batch lands in the services' rows, kept across a reset, and the
+    service starts or stops on it; an off is an asked end, so no restart
+    policy brings it back."""
+    _install(carts, autostart=False)
+    host = zero_svc.Services(carts)
+    host.set_policy("moymesh", zero_svc.ALWAYS)
+    assert host.boot() == []
+    _switch(host, carts, {"moymesh": True})
+    assert "moymesh" in host.running
+    _switch(host, carts, {"moymesh": False})
+    for _ in range(50):
+        host.turn()
+    assert "moymesh" not in host.running and host.pending == {}
+    moycore.svc_reset()
+    again = zero_svc.Services(carts)
+    assert again.choice(json.load(open(os.path.join(carts, "moymesh.moy", "manifest.json")))) \
+        is False, "the switch is the store's"
+    assert again.boot() == []
+
+
+def test_a_switch_left_where_it_was_starts_nothing_again(carts, monkeypatch):
+    """Only a switch that moved is acted on: a service switched on that its
+    restart cap left down stays down when the page changes anything else."""
+    _install(carts, autostart=False)
+    host = zero_svc.Services(carts)
+    host.rows.set(zero_svc.RUN_KEY, {"moymesh": True})
+    assert host.boot() == ["moymesh"]
+    _crash(host)
+    _switch(host, carts, {"moymesh": True})
+    assert "moymesh" not in host.running
+    assert host.switched() == []
+

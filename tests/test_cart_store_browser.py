@@ -626,11 +626,11 @@ def test_a_removal_tells_the_keeper_the_record_before_the_folder_goes(tmp_path):
 
 
 def test_the_sweep_adopts_a_kept_folder_instead_of_shipping_it(tmp_path):
-    from runtime import moy_sync
+    from runtime import moy_sync_watch
     root = Path(tmp_path / "carts")
     (root / "mine.moy").mkdir(parents=True)
     (root / "mine.moy" / "main.lua").write_text("x = 1")
-    w = moy_sync.StoreWatcher(str(root))
+    w = moy_sync_watch.StoreWatcher(str(root))
     (root / "mine.moy" / "main.lua").write_text("x = 22")       # the kid's edit
     (root / "jet.moy").mkdir()
     for n, body in (("manifest.json", "{}"), ("config.json", "{}")):

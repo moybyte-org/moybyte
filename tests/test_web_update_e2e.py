@@ -51,7 +51,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @contextlib.contextmanager
-def _twin(tmp_path, mode, close_after=None):
+def _twin(tmp_path, mode, close_after=None, busy_after=None):
     """serve.py's board twin with a faked /update of the given shape.
 
     Yields `(base_url, process)`. The process is handed out because one test
@@ -70,7 +70,9 @@ def _twin(tmp_path, mode, close_after=None):
             "--carts", str(store), "--update", mode]
     if close_after is not None:
         argv += ["--close-after", str(close_after)]
-    server = subprocess.Popen(argv, cwd=RUNNER, stdout=subprocess.DEVNULL,
+    if busy_after is not None:
+        argv += ["--busy-after", str(busy_after)]
+    server = subprocess.Popen(argv, cwd=RUNNER, stdout=open(tmp_path / "twin.log", "w"),
                               stderr=subprocess.STDOUT)
     base = "http://127.0.0.1:%d" % port
     try:
@@ -361,6 +363,22 @@ def test_an_idle_page_still_notices_and_does_not_cry_wolf(tmp_path):
             % (gone,))
         assert "do not reload" not in gone["body"], gone
         assert "Nothing of yours is waiting to be saved" in gone["body"], gone
+
+
+def test_a_busy_board_is_neither_a_goodbye_nor_lost(tmp_path):
+    """A 503 that is not the goodbye ({"error":"busy"}: a Zero with no room
+    on its one heap for a request) is a board that answered. The page asks
+    again and says nothing; it read every 503 as "the console took its
+    screen back", which on a Zero, with no screen, read as the board dying
+    (GitHub issue 269 item 1b)."""
+    web_e2e.require("update")
+    with _twin(tmp_path, "headless", busy_after=12.0) as (base, _server):
+        p, out = _probes("link_busy.json", base, tmp_path / "shots")
+        busy = (tmp_path / "twin.log").read_text().count("BUSY GET /sync")
+        assert busy >= 2, "the page met no busy answer (%d): the window missed it" % busy
+        assert p["live"]["link"] is None, p["live"]
+        assert p["after"]["link"] is None, (
+            "a busy board was reported as gone: %r" % (p["after"],))
 
 
 def test_a_board_that_says_goodbye_is_not_reported_as_lost(tmp_path):

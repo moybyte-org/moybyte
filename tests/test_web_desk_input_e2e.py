@@ -56,11 +56,12 @@ def _probe(tag):
 
 def _edit(tab):
     return [
-        {"note": "the console up", "wait": 4000},
+        {"note": "the console up"}, web_e2e.DRAWN,
         {"js": "window.__moyEdited = null; WORKER.postMessage({t: 'edit', cart: %s, "
                "tab: %s}); 'sent'" % (json.dumps(CART), json.dumps(tab))},
-        {"waitFor": "window.__moyEdited", "timeout": 20000},
-        {"wait": 1500},
+        {"waitFor": "window.__moyEdited"},
+        {"waitFor": "window.__moyState().then(s => s.edit.tab === %s)" % json.dumps(tab)},
+        web_e2e.TAKEN,
         {"js": "document.getElementById('cv').focus(); 'focused'"},
     ]
 
@@ -88,14 +89,14 @@ def test_the_sprite_tabs_keys_in_chrome(tmp_path, base):
     back."""
     steps = _edit("paint") + [
         _probe("START"),
-        {"key": "f"}, {"wait": 300}, _probe("FLIPPED"),
+        {"key": "f"}, web_e2e.TAKEN, _probe("FLIPPED"),
         {"key": "s"}, {"key": "x"}, {"wait": 300}, _probe("LETTERS"),
-        {"key": "w"}, {"wait": 300}, _probe("NEXT"),
-        {"key": "q"}, {"wait": 300}, _probe("BACK"),
-        {"key": "z", "mods": ["ctrl"]}, {"wait": 300}, _probe("UNDONE"),
-        {"key": "y", "mods": ["ctrl"]}, {"wait": 300}, _probe("REDONE"),
-        {"key": "c", "mods": ["ctrl"]}, {"key": "Delete"}, {"wait": 300}, _probe("CLEARED"),
-        {"key": "v", "mods": ["ctrl"]}, {"wait": 300}, _probe("PASTED"),
+        {"key": "w"}, web_e2e.TAKEN, _probe("NEXT"),
+        {"key": "q"}, web_e2e.TAKEN, _probe("BACK"),
+        {"key": "z", "mods": ["ctrl"]}, web_e2e.TAKEN, _probe("UNDONE"),
+        {"key": "y", "mods": ["ctrl"]}, web_e2e.TAKEN, _probe("REDONE"),
+        {"key": "c", "mods": ["ctrl"]}, {"key": "Delete"}, web_e2e.TAKEN, _probe("CLEARED"),
+        {"key": "v", "mods": ["ctrl"]}, web_e2e.TAKEN, _probe("PASTED"),
     ]
     out, got = _run(tmp_path, base, "keys_sprite", steps)
     sprite = {t: got[t]["edit"]["sprite"] for t in got}
@@ -116,12 +117,12 @@ def test_shift_tab_super_and_f11_in_chrome(tmp_path, base):
     steps = _edit("code") + [
         _probe("START"),
         {"key": "a", "mods": ["ctrl"]},
-        {"key": "Tab"}, {"wait": 300}, _probe("TABBED"),
-        {"key": "Tab", "mods": ["shift"]}, {"wait": 300}, _probe("UNTABBED"),
-        {"key": "F11"}, {"wait": 600}, _probe("FULL"),
-        {"key": "F11"}, {"wait": 600}, _probe("BACK"),
-        {"key": "Meta"}, {"wait": 600}, _probe("MENU"),
-        {"key": "Escape"}, {"wait": 400},
+        {"key": "Tab"}, web_e2e.TAKEN, _probe("TABBED"),
+        {"key": "Tab", "mods": ["shift"]}, web_e2e.TAKEN, _probe("UNTABBED"),
+        {"key": "F11"}, web_e2e.TAKEN, _probe("FULL"),
+        {"key": "F11"}, web_e2e.TAKEN, _probe("BACK"),
+        {"key": "Meta"}, web_e2e.TAKEN, _probe("MENU"),
+        {"key": "Escape"}, web_e2e.TAKEN,
         {"key": "ArrowRight", "mods": ["meta"]}, {"wait": 600}, _probe("CHORD"),
     ]
     out, got = _run(tmp_path, base, "keys_desk", steps)
@@ -186,10 +187,11 @@ def test_the_wheel_scrolls_files_list_in_chrome(tmp_path, base):
         return [*_list_settled(), {"js": "'%s ' + JSON.stringify(%s)" % (tag, _LIST_HASH)}]
 
     steps = [
-        {"note": "the console up", "wait": 4000},
+        {"note": "the console up"}, web_e2e.DRAWN,
         *_overflow_the_shelf(tmp_path),
         {"js": "WORKER.postMessage({t: 'open', cart: 'moybyte.files.moy'}); 'sent'"},
-        {"note": "Files up", "wait": 6000},
+        {"note": "Files up, in front"},
+        {"waitFor": "window.__moyState().then(s => s.focus === 'files')"},
         {"move": at}, *probe("BEFORE"), {"shot": "files_before"},
         {"wheel": at + [0, 300]}, *probe("DOWN"), {"shot": "files_down"},
         {"wheel": at + [0, -300]}, *probe("BACK"),
@@ -221,14 +223,14 @@ def test_the_mouse_selects_and_autoscrolls_the_code_in_chrome(tmp_path, base):
     steps = _edit("code") + [
         _probe("START"),
         {"move": at(0, 0)},
-        {"drag": at(0, 0) + at(0, 4) + [4]}, {"wait": 300}, _probe("DRAGGED"),
-        {"dblclick": at(1, 2)}, _probe("WORD"),
-        {"click": at(0, 0)}, {"click": at(0, 3), "mods": ["shift"]}, _probe("SHIFTED"),
+        {"drag": at(0, 0) + at(0, 4) + [4]}, web_e2e.TAKEN, _probe("DRAGGED"),
+        {"dblclick": at(1, 2)}, web_e2e.TAKEN, _probe("WORD"),
+        {"click": at(0, 0)}, {"click": at(0, 3), "mods": ["shift"]}, web_e2e.TAKEN, _probe("SHIFTED"),
         {"move": at(4, 10)},
         {"middle": at(4, 10) + at(4, 10)}, {"move": at(4, 10)},
         {"move": [at(4, 10)[0], at(4, 10)[1] + 8 * lh]}, {"wait": 1500},
         _probe("SCROLLED"),
-        {"key": "ArrowRight"}, {"wait": 300}, _probe("STOPPED"),
+        {"key": "ArrowRight"}, web_e2e.TAKEN, _probe("STOPPED"),
     ]
     out, got = _run(tmp_path, base, "code_mouse", steps)
     start = got["START"]["edit"]["code"]

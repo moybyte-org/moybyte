@@ -65,7 +65,7 @@ class SceneEditorUI(ViewHost):
     -- the world view, the actor's sprite and the stamps its canvases,
     their gestures and keys, and the page's actions over the SceneEditor.
     One instance lives on Workstation (`self.scene_ui`), built at its first
-    use; `ws.scene_ui.build()` is called lazily from set_menu_view("scene")
+    use and let go as the Editor is left; `ws.scene_ui.build()` is called lazily from set_menu_view("scene")
     the first time a cart's scene tab is opened -- exactly the MapEditorUI
     lifecycle."""
 
@@ -387,6 +387,21 @@ class SceneEditorUI(ViewHost):
                     se.place(w[0], w[1])
                     self._sync_live()
         self._mode = None
+
+    def view_menu(self, px, py):
+        """A long press held still in the view (the console's, `LONG_PRESS_MS`)
+        or a right click: the actor under it gives the stamp its sprite and
+        its tag, the picked actor stays picked, and a long press's move is
+        taken back. Whether it picked."""
+        se = self.sceneedit
+        w = self._world_at(px, py)
+        if se is None or self._panning or w is None or not se.take_stamp(w[0], w[1]):
+            return False
+        if self._mode == "move":
+            se.abort_edit()
+        self._mode = None
+        self._press = None
+        return True
 
     # -- drawing ---------------------------------------------------------------
 

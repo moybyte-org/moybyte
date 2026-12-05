@@ -78,7 +78,9 @@ paths:
 - **On-glass testing is ONE suite, `tests/glass`, for every board**
   (`docs/testing_2026-12.md` §4). It runs on the board `MOYBYTE_GLASS_BOARD`
   names (its `[board] ota` id) at `MOYBYTE_GLASS_PORT`, sharing one session
-  in the conftest's module ORDER, leaving the board where it found it; a host
+  in the conftest's module ORDER, leaving the board where it found it (its
+  pushes taken off, its consent records given back: a check that leaves an
+  App permissions switch turned fails the session, `on_glass.take_consent`); a host
   run names none and does not collect it (`tests/conftest.py`). A check says
   what it needs (`@glass.needs("wasm")`, `@glass.check("touch")`), and the
   board's capability set (`tools/board_caps.py`, read from its board.toml)
@@ -135,7 +137,9 @@ paths:
     takes raw bytes — is the ONLY cart-push transport, so an image that predates
     it is refused by `tools/push_cart.py` rather than pushed slowly. Board
     extras arrive as a handler dict, `py` scope extras via `env`. Assertions
-    read console STATE (`state` is one-line JSON), not pixels; `swipe` goes
+    read console STATE (`state` is one-line JSON), not pixels, and a poll
+    asks for the fields it waits on (`state cart,stack`, `P4Board.state(keys=)`:
+    the whole snapshot's line, kilobytes, is most of its round trip); `swipe` goes
     through the real pointer feed; `py` evals against the live console between
     frames. `tests/test_tools_smoke.py` holds every tool's verbs to that list.
   - **`quit` exits the DESKTOP to the REPL, not the running cart**

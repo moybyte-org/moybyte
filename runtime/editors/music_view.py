@@ -383,9 +383,10 @@ class MusicView:
         if not me.in_song():
             return
         c = me.lane
-        d = h - 8 * u
-        cv.rrect(x + 4 * u, y + 4 * u, d, d, d // 2, lane_ink(th, c))
-        _ui_draw.label(cv, (x + 4 * u, y + 4 * u, d, d), str(c + 1), th["panel"], _ui_draw.ALIGN_CENTER)
+        d = max(u, min(h - 8 * u, w - 10 * u))     # the pill chips_geom left room for, at the scale
+        by = y + (h - d) // 2
+        cv.rrect(x + 4 * u, by, d, d, d // 2, lane_ink(th, c))
+        _ui_draw.label(cv, (x + 4 * u, by, d, d), str(c + 1), th["panel"], _ui_draw.ALIGN_CENTER)
 
     def draw_word(self, cv, th, me, x, y, w, h, u):
         """Where the slot is in the song: "row 5/12" (a sound alone: none)."""

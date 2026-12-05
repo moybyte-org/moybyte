@@ -208,6 +208,84 @@ def test_a_pages_shown_runs_as_a_push_or_back_makes_it_the_top_page(tmp_path):
     assert [f.state for f in fs] == ["", "d1", "d1d2", "d1d2d2", "d1d2d2f"], [f.state for f in fs]
 
 
+
+ROWS = '''
+import uitree as ui
+
+s = ui.state(items=ui.model(key="id", id="", name=""), sel=ui.row_of("items"), seen="")
+
+
+def opened():
+    s.items = [{"id": "a", "name": "Apples"}, {"id": "b", "name": "Bread"}]
+
+
+def open_row(row):
+    ui.push(details, row)
+
+
+def other():
+    ui.push(details, "b")
+
+
+def details_shown():
+    s.seen += s.sel
+
+
+ui.hook("opened", opened)
+ui.hook("details_shown", details_shown)
+ui.action("open", "Open", open_row, takes="row")
+ui.action("other", "Other", other)
+
+
+def build():
+    with ui.page("Shelf"):
+        with ui.rows("items"):
+            ui.link("open", label="{.name}")
+        ui.link("about")
+
+
+def details():
+    with ui.page("Details", arg="sel", shown="details_shown"):
+        ui.label("{sel.name}")
+        ui.button("other")
+
+
+def about():
+    with ui.page("About"):
+        ui.label("About")
+
+
+ui.action("about", "About", None, push=about)
+'''
+
+
+def test_a_page_takes_the_row_its_push_hands_and_has_it_back_at_the_back_onto_it(tmp_path):
+    """A page's arg= (a row_of) is written with the row its push hands, before
+    its shown= runs; pushed over itself on another row, the Back onto it
+    writes its own row again. An action's push= opens its page with no
+    handler."""
+    import uitree_app
+    import uitree_c
+    import uitree_parity as P
+    app_py = tmp_path / "rows" / "app.py"
+    app_py.parent.mkdir()
+    app_py.write_text(ROWS)
+    mod = C._module(str(app_py))
+    cls = uitree_app.app_layer("rows_c", "Rows", mod.build, engine=uitree_c.CEngine)
+    seen = {}
+
+    def opened(ws):
+        seen["app"] = P.host(ws, cls)
+
+    def probe(ws):
+        e = seen["app"].engine
+        return "%s %s %d" % (e.s._v["seen"], e.s._v["sel"], len(e.pages))
+    fs = P.frames(C.CONFIGS[0], P.Surface(opened, probe=probe),
+                  ["k:a", "k:a", "back", "back", "k:down", "k:down", "k:a"])
+    assert [f.state for f in fs] == ["  1", "a a 2", "ab b 3", "aba a 2", "aba a 1", "aba a 1", "aba a 1",
+                                     "aba a 2"], [f.state for f in fs]
+    assert seen["app"].engine.pages[-1] is mod.about
+
 def test_still_answers_a_frame_that_would_draw_what_the_last_drew(tmp_path, monkeypatch):
     """`uit_still`, asked inside each frame the host draws before the page's
     walk: False on the first frame, on a frame that took a key and on the
@@ -478,3 +556,48 @@ def test_a_canvas_in_a_rows_body_is_handed_its_row(tmp_path):
     rows = [d for d in mod.DRAWN if d[0] != "tap"]
     assert ("a", True) in rows and ("b", True) in rows
     assert ("tap", "down") in mod.DRAWN
+
+
+WIDE = '''
+import uitree as ui
+
+s = ui.state(fp="%s")
+
+
+def build():
+    with ui.page("Key"):
+        with ui.group("Host key"):
+            ui.label("{fp}", wrap="char")
+'''
+
+
+@pytest.mark.parametrize("config", ["tdeck_320x240_fs1_dark", "big_960x720_fs3_dark"])
+def test_a_char_wrapped_label_breaks_where_its_glyphs_fill_the_line(tmp_path, config, monkeypatch):
+    """wrap="char" cuts each line where the measured glyphs reach the label's
+    room at the page's scale: glyphs wider than the face's nominal cell draw
+    every line whole, no ellipsis, and no line could have held one more."""
+    import uitree_app
+    import uitree_c
+    import uitree_parity as P
+    text = "W" * 120
+    app_py = tmp_path / "wide" / "app.py"
+    app_py.parent.mkdir()
+    app_py.write_text(WIDE % text)
+    mod = C._module(str(app_py))
+    cls = uitree_app.app_layer("wide_c", "Wide", mod.build, engine=uitree_c.CEngine)
+    paint, drawn = uitree_c.CEngine.paint, []
+
+    def kept(self, *a):
+        r = paint(self, *a)
+        got = sorted({(y, how, w, room, t) for _k, kind, how, _x, y, w, _h, _c, room, t in self.fits()
+                      if kind == "label" and t and set(t) == {"W"}})
+        if got:
+            drawn[:] = got              # the last frame that drew the label
+        return r
+    monkeypatch.setattr(uitree_c.CEngine, "paint", kept)
+    P.frames(config, lambda ws: P.host(ws, cls), [])
+    assert len(drawn) > 1 and "".join(t for *_r, t in drawn) == text, drawn
+    for i, (_y, how, w, room, t) in enumerate(drawn):
+        assert how == 0 and w <= room, ("line %d is cut" % i, drawn)
+        if i < len(drawn) - 1:
+            assert w + w // len(t) > room, ("line %d breaks early" % i, drawn)

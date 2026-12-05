@@ -14,7 +14,7 @@ def home_shelf_fling(board, x0, x1, y):
 
     The coordinates come from the caller because they are the one thing here
     that is not shared: this tier's glass is a different size per board."""
-    frames0 = board.state()["frames"]
+    frames0 = board.state(keys=("frames",))["frames"]
     board.swipe(x0, y, x1, y, frames=20)
     st = board.state()
     assert st["stack"][-1] == "launcher", st["stack"]

@@ -231,19 +231,30 @@ static const char *or_oom(const char *msg, const char *what)
 
 /* A load's footprint by the boards' own sizing (moy_wasm_footprint.h): the
  * host twin refuses a cart over its configured limit by the same arithmetic
- * a board refuses one over its free PSRAM. */
-void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t *total,
+ * a board refuses one over its free PSRAM. `pages_from` is the board's
+ * moy_pages_from(): 0 for a board with no page window, every block in one
+ * piece, as the host is (wasm_host.PAGES_FROM). */
+void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from, uint64_t *total,
                   uint64_t *block)
 {
-    moy_wasm_footprint(memory, module_len, total, block);
+    moy_wasm_footprint(memory, module_len, pages_from, total, block);
 }
 
 /* interp_footprint's twin: the host always interprets a cart's own main.wasm
  * (there is no AOT tier here), so this is the one WasmHostRuntime sizes by. */
-void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t *total,
-                         uint64_t *block)
+void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from,
+                         uint64_t *total, uint64_t *block)
 {
-    moy_wasm_interp_footprint(memory, module_len, total, block);
+    moy_wasm_interp_footprint(memory, module_len, pages_from, total, block);
+}
+
+/* The free a load can count on, by a board's own answer
+ * (moy_wasm_usable_free): `free_` is the host's configured limit and `room`
+ * the pages its heap's pieces hold, as a board's moy_pages_room reports. */
+uint64_t hw_usable_free(uint64_t memory, uint64_t module_len, int interp, uint64_t pages_from,
+                        uint64_t free_, uint64_t room)
+{
+    return moy_wasm_usable_free(memory, module_len, interp != 0, pages_from, free_, room);
 }
 
 /* The app ABI's import adapter (native/moy_app/moy_app_wasm.h), in this same

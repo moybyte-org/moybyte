@@ -47,18 +47,34 @@ GAME = [160, 150]
 EXIT = [309, 10]
 BLITZ = "?dev=1&edit=moybyte.letter_blitz"
 FOCUSED = "document.activeElement.id==='kbin'"
+TEXT = "window.__moyText"
+# Whether the tap's user activation (Chrome's, 5 s) still lasted when the
+# console's text mode came on: the page opens the keyboard from the message
+# only then, and a console starved of CPU can answer later than that. Kept
+# by a setter on the page's own window.__moyText, before the page runs.
+ACTIVATION = ("(function(){var v=false;Object.defineProperty(window,'__moyText',{"
+              "configurable:true,get:function(){return v;},set:function(x){"
+              "if(x&&!v){var u=navigator.userActivation;window.__moyTextAct=!u||u.isActive;}"
+              "v=x;}});})();")
 
 
 def _probe(tag):
-    """What the page holds: whether #kbin has the focus, and the console's
-    text mode as its last message said."""
-    return {"js": "'%s '+JSON.stringify({kb:%s,text:!!window.__moyText})" % (tag, FOCUSED)}
+    """What the page holds: whether #kbin has the focus, the console's text
+    mode as its last message said, and whether the tap's activation lasted
+    to that message (`act`)."""
+    return {"js": "'%s '+JSON.stringify({kb:%s,text:!!%s,act:!!window.__moyTextAct})"
+                  % (tag, FOCUSED, TEXT)}
+
+
+def _kb(probe):
+    """A probe without its `act`."""
+    return {k: v for k, v in probe.items() if k != "act"}
 
 
 def _run(tmp_path, base, name, query, steps, device=PHONE, ua=None):
-    out, js = web_e2e.run(tmp_path, name, query, [{"note": "the console up", "wait": 5000}]
-                          + steps, base, tmp_path / ("chrome_" + name), device=device,
-                          boot_ms=30000, ua=ua)
+    out, js = web_e2e.run(tmp_path, name, query, [web_e2e.DRAWN] + steps, base,
+                          tmp_path / ("chrome_" + name), device=device,
+                          boot_ms=30000, ua=ua, init=ACTIVATION)
     got = {}
     for j in js:
         if isinstance(j, str) and " " in j:
@@ -88,60 +104,69 @@ def _type(text):
 def test_a_field_opens_and_closes_the_phones_keyboard(tmp_path, base):
     tail, got = _run(tmp_path, base, "search", "?dev=1", [
         _probe("HOME"),
-        {"tap": LOGO}, {"wait": 800}, {"tap": SEARCH},
-        {"waitFor": FOCUSED, "timeout": 5000}, _probe("SEARCH"),
+        {"tap": LOGO}, {"waitFor": "window.__moyState().then(s => s.edit.sysmenu)"},
+        {"tap": SEARCH}, {"waitFor": TEXT}, _probe("SEARCH"),
         _type("b"), {"wait": 400}, {"key": "Enter"},
-        {"waitFor": "!window.__moyText", "timeout": 5000}, {"wait": 300}, _probe("ENTERED"),
+        {"waitFor": "!" + TEXT}, {"wait": 300}, _probe("ENTERED"),
     ])
-    assert got["HOME"] == {"kb": False, "text": False}, tail
-    assert got["SEARCH"] == {"kb": True, "text": True}, "Search typed with no keyboard: %s" % tail
-    assert got["ENTERED"] == {"kb": False, "text": False}, \
+    assert _kb(got["HOME"]) == {"kb": False, "text": False}, tail
+    assert _kb(got["SEARCH"]) == {"kb": got["SEARCH"]["act"], "text": True}, \
+        "Search typed with no keyboard: %s" % tail
+    assert _kb(got["ENTERED"]) == {"kb": False, "text": False}, \
         "the search closed and the keyboard stayed: %s" % got
 
 
 def test_a_typing_game_played_by_a_tap_opens_it(tmp_path, base):
     tail, got = _run(tmp_path, base, "blitz", BLITZ, [
         _probe("EDITOR"),
-        {"tap": PLAY, "hold": 10}, {"waitFor": FOCUSED, "timeout": 8000}, _probe("PLAYING"),
+        {"tap": PLAY, "hold": 0}, {"waitFor": TEXT}, _probe("PLAYING"),
         {"tap": GAME}, {"wait": 800}, _probe("TAPPED"),
-        {"tap": EXIT}, {"waitFor": "!window.__moyText", "timeout": 5000}, {"wait": 300},
+        {"tap": EXIT}, {"waitFor": "!" + TEXT}, {"wait": 300},
         _probe("LEFT"),
     ])
-    assert got["EDITOR"] == {"kb": False, "text": False}, tail
-    assert got["PLAYING"] == {"kb": True, "text": True}, tail
-    assert got["TAPPED"] == {"kb": True, "text": True}, "a tap in the game took the keyboard away"
-    assert got["LEFT"] == {"kb": False, "text": False}, "the game left and the keyboard stayed"
+    assert _kb(got["EDITOR"]) == {"kb": False, "text": False}, tail
+    # opened from the message while the tap's activation lasts, else by the next tap
+    assert _kb(got["PLAYING"]) == {"kb": got["PLAYING"]["act"], "text": True}, tail
+    assert _kb(got["TAPPED"]) == {"kb": True, "text": True}, \
+        "a tap in the game took the keyboard away"
+    assert _kb(got["LEFT"]) == {"kb": False, "text": False}, \
+        "the game left and the keyboard stayed"
 
 
 def test_a_physical_keyboard_is_not_fought(tmp_path, base):
     tail, got = _run(tmp_path, base, "keys", BLITZ, [
-        {"tap": PLAY}, {"waitFor": FOCUSED, "timeout": 8000},
+        # the game typing and the phone's keyboard open (a tap in the game
+        # opens it, whether or not the console answered Play in the tap's
+        # activation), then a key from a physical one
+        {"tap": PLAY}, {"waitFor": TEXT}, {"tap": GAME}, {"waitFor": FOCUSED},
         {"key": "Tab"}, {"wait": 800}, _probe("KEYED"),
         {"tap": GAME}, {"wait": 800}, _probe("TAPPED"),
     ])
-    assert got["KEYED"] == {"kb": False, "text": True}, \
+    assert _kb(got["KEYED"]) == {"kb": False, "text": True}, \
         "a key no soft keyboard sends left the phone's keyboard up: %s" % tail
-    assert got["TAPPED"] == {"kb": False, "text": True}, \
+    assert _kb(got["TAPPED"]) == {"kb": False, "text": True}, \
         "a physical keyboard is in use and the phone's opened anyway: %s" % tail
 
 
 def test_on_an_iphone_the_next_tap_opens_it(tmp_path, base):
     tail, got = _run(tmp_path, base, "iphone", BLITZ, [
-        {"tap": PLAY, "hold": 10}, {"waitFor": "window.__moyText", "timeout": 8000},
+        # the lift sent with the press: it is the page's before the console
+        # can answer Play, so the text mode comes on outside the gesture
+        {"tap": PLAY, "hold": 0}, {"waitFor": TEXT},
         {"wait": 1500}, _probe("PLAYING"),
         {"tap": GAME}, {"wait": 800}, _probe("TAPPED"),
-        {"tap": EXIT}, {"waitFor": "!window.__moyText", "timeout": 5000}, {"wait": 300},
+        {"tap": EXIT}, {"waitFor": "!" + TEXT}, {"wait": 300},
         _probe("LEFT"),
     ], ua=IPHONE_UA)
-    assert got["PLAYING"] == {"kb": False, "text": True}, \
+    assert _kb(got["PLAYING"]) == {"kb": False, "text": True}, \
         "iOS opens no keyboard outside a gesture, and the page tried: %s" % tail
-    assert got["TAPPED"] == {"kb": True, "text": True}, tail
-    assert got["LEFT"] == {"kb": False, "text": False}, tail
+    assert _kb(got["TAPPED"]) == {"kb": True, "text": True}, tail
+    assert _kb(got["LEFT"]) == {"kb": False, "text": False}, tail
 
 
 def test_a_mouse_page_never_focuses_it(tmp_path, base):
     tail, got = _run(tmp_path, base, "mouse", BLITZ + "&handheld=1", [
-        {"click": PLAY}, {"waitFor": "window.__moyText", "timeout": 8000}, {"wait": 1500},
+        {"click": PLAY}, {"waitFor": TEXT}, {"wait": 1500},
         _probe("PLAYING"),
     ], device=DESK)
-    assert got["PLAYING"] == {"kb": False, "text": True}, tail
+    assert _kb(got["PLAYING"]) == {"kb": False, "text": True}, tail

@@ -188,7 +188,7 @@ one lockstep world.
 |---|---|---|
 | a guest LEAVEs a lobby | back to Nearby | the slot reads "Ben left", then "waiting…" |
 | the host CANCELs | back to the Players sheet | "Ana closed the game", back to Nearby |
-| a lobby member goes silent (`MOY_MATCH_PEER_TTL_MS`) | — | guest: "Lost Ana's T-Deck", back to Nearby; host: the slot frees |
+| a lobby member goes silent (`MOY_MATCH_LOBBY_HOLD_MS`, `docs/netplay_v1.md` §2) | — | guest: "Lost Ana's T-Deck", back to Nearby; host: the slot frees |
 | Quit in a match (pause menu) | home | the end card: "Ana left the game" |
 | a console vanishes in a match (reboot, power, range) | it boots to its desk; nothing forms again, because nothing forms by itself | the give-up (`docs/netplay_v1.md` §3), then the end card: "Lost Ana's T-Deck" |
 | BACK TO LOBBY in a match (pause menu, either side) | both consoles return to the lobby with the same slots | the host can START again (a rematch), a guest can LEAVE |
@@ -357,8 +357,8 @@ relay's ring (`firmware/esp32c3_zero/README.md`).
 
 - **A page that closes ends its part.** Its socket's drop takes the radio
   down (§5 of netplay_v1); the page says CLOSE or LEAVE on `pagehide` where
-  the browser lets it, and otherwise its peers' `MOY_MATCH_PEER_TTL_MS` ends
-  it for them.
+  the browser lets it, and otherwise its silence ends it for its peers: a
+  lobby's after `MOY_MATCH_LOBBY_HOLD_MS`, a match's by its give-up.
 - **An invitation to a Zero** is asked on its page while one is connected.
   With none, its radio service, where it runs, declines it as it declines a
   beam (`docs/os_2026-11/between_apps.md` §6), so a Zero never joins on its

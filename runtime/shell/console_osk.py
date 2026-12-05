@@ -391,8 +391,13 @@ class Osk:
 
     def _type(self, byte):
         # merged at the next frame as any keyboard's key, which marks that
-        # frame dirty for the field (`InputRouter.handle_input`)
+        # frame dirty for the field (`InputRouter.handle_input`); the
+        # typing page's engine knows it for the glass's, so a secret field
+        # shows it a while (`ui_draw.app_glass_key`)
         self._source().key(byte)
+        ctx = self._typing_ctx()
+        if ctx is not None:
+            _ui_draw.app_glass_key(ctx, byte)
 
     def _keys(self):
         """What its face shows changed, and nothing beyond its rect: the
@@ -516,7 +521,10 @@ class Osk:
             self._let_go()
             return False
         if not self.shown:
-            if self.hidden and i.pressed("a") and self.ws.input_policy.typing():
+            ws = self.ws
+            if (self.hidden and i.pressed("a") and ws.input_policy.typing()
+                    and ws.bar_layer.focus is None and ws.modal_layer() is None):
+                # (the bar's A is its own, and a menu's over the field)
                 self.hidden = False
                 self.sync(True)
                 i.spend_edges()

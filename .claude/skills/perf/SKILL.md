@@ -43,8 +43,9 @@ fps and frame ms, Jet Teapot uncapped), the starts under a grown Lua heap
 suite's end to its start. A roster cart a removal record took off the board
 (an optional built-in, `moy_seed.note_removed`) is put back first, and the
 check says so (`CartManager.put_back`). The suite writes one record of the
-`pass` protocol, which the pass appends to the machine's history
-(`~/.cache/moybyte-perf/<board>.jsonl`).
+`pass` protocol; `--record` (the landing pass's) appends it to the
+machine's history (`~/.cache/moybyte-perf/<board>.jsonl`), and a pass
+without it only reads that history.
 
 **Perf is a gate** (owner, 2026-11-27). Each metric is held to the median of
 the board's last ten `pass` runs at other commits, within a band of the
@@ -52,8 +53,10 @@ largest of its unit's floor, four relative MADs of those runs and three of
 its own samples (`perf_pass.verdict`); internal SRAM has a band of its own, a
 few KiB, because its numbers repeat to within half a KiB. A reading past the
 band is taken once more in the same run, and the check fails only when both
-are past it. A board with fewer than five `pass` runs warms: it records and
-gates nothing. A change meant to move a number is accepted with
+are past it; a LOST metric (it measured nothing) fails too, and a failed
+metric never becomes a baseline (docs/testing_2026-12.md section 5). A
+board with fewer than five `pass` runs warms: it records and gates
+nothing. A change meant to move a number is accepted with
 `tools/perf_accept.py BOARD METRIC --why "#N"`, never by widening a band. The
 block under the pass's table sets each metric beside that baseline and names
 the internal SRAM parts that moved since the board's run before. Records of

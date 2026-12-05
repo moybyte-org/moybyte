@@ -189,7 +189,7 @@ def test_the_stop_text_names_the_signal_and_the_fault():
 
 def test_a_game_too_big_for_the_console_gets_the_fit_notice(ws, monkeypatch):
     rt = ws.runtimes["elf"]
-    monkeypatch.setattr(rt, "memory", lambda: (1024, 1024))
+    monkeypatch.setattr(rt, "memory", lambda cart=None: (1024, 1024))
     open_cart(ws, "Game Native")
     p = ws.run.player
     assert p.notice is not None and p.lua is None, p.cart_error

@@ -125,6 +125,14 @@ static int rot_bounce(void *ctx, int fb, int pw, int ph, int fx, int fy, int pai
     return (int)mp_obj_get_int(mp_call_function_n_kw(c->bounce, 14, 0, a));
 }
 
+static int rot_copy_scale(void *ctx, int fb, int pw, int ph, int px, int py, int sw, int sh,
+                          int scale, int angle) {
+    glass_rot_obj_t *c = ctx;
+    mp_obj_t a[11] = { c->bufs[fb], I(pw), I(ph), I(px), I(py), c->bufs[MOY_ROT_SCRATCH],
+                       c->bufs[MOY_ROT_GAME], I(sw), I(sh), I(scale), I(angle) };
+    return (int)mp_obj_get_int(mp_call_function_n_kw(c->copy_scale, 11, 0, a));
+}
+
 // The game into the paint buffer: the game composite of the game canvas or
 // of the kernel's front's compiled frame (its snapshot), or the console's
 // compiled frame through the callable present_frame registered.
@@ -223,6 +231,9 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     mp_load_method_maybe(ppa, MP_QSTR_rotate_bounce, dest);
     c->bounce = dest[0] == MP_OBJ_NULL ? mp_const_none
               : (dest[1] == MP_OBJ_NULL ? dest[0] : mp_obj_new_bound_meth(dest[0], dest[1]));
+    mp_load_method_maybe(ppa, MP_QSTR_copy_scale, dest);
+    c->copy_scale = dest[0] == MP_OBJ_NULL ? mp_const_none
+                  : (dest[1] == MP_OBJ_NULL ? dest[0] : mp_obj_new_bound_meth(dest[0], dest[1]));
     mp_load_method_maybe(dsi, MP_QSTR_refreshes, dest);
     c->refreshes = dest[0] == MP_OBJ_NULL ? mp_const_none
                  : (dest[1] == MP_OBJ_NULL ? dest[0] : mp_obj_new_bound_meth(dest[0], dest[1]));
@@ -237,6 +248,7 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     c->ops.rotate = rot_rotate;
     c->ops.rotate_scale = rot_rotate_scale;
     c->ops.bounce = c->bounce == mp_const_none ? NULL : rot_bounce;
+    c->ops.copy_scale = c->copy_scale == mp_const_none ? NULL : rot_copy_scale;
     c->ops.paint = rot_paint;
     c->ops.quiet = rot_quiet;
     c->ops.scratch = rot_scratch;
@@ -425,6 +437,15 @@ static mp_obj_t rot_note_damage(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(rot_note_damage_obj, 5, 5, rot_note_damage);
 
+// disarm_scale_fold(): the console paints over the game it composited
+// (console.py's overlay span): the marked game lands in the paint buffer
+// now, under what follows (moy_rot_paint_game).
+static mp_obj_t rot_disarm(mp_obj_t self_in) {
+    moy_rot_paint_game(&((glass_rot_obj_t *)MP_OBJ_TO_PTR(self_in))->r);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(rot_disarm_obj, rot_disarm);
+
 // set_strips([(x, y, w, h), ...]): the bar strips, set on relayout.
 static mp_obj_t rot_set_strips(mp_obj_t self_in, mp_obj_t rects_in) {
     glass_rot_obj_t *c = MP_OBJ_TO_PTR(self_in);
@@ -535,8 +556,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(rot_async_stats_obj, rot_async_stats);
 
 static mp_obj_t rot_rotate_stats(mp_obj_t self_in) {
     moy_rot_t *r = &((glass_rot_obj_t *)MP_OBJ_TO_PTR(self_in))->r;
-    const uint32_t *v[5] = { &r->full_n, &r->full_us, &r->rect_n, &r->rect_us, &r->copies };
-    return rot_tuple(v, 5);
+    const uint32_t *v[6] = { &r->full_n, &r->full_us, &r->rect_n, &r->rect_us, &r->copies,
+                             &r->copied };
+    return rot_tuple(v, 6);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(rot_rotate_stats_obj, rot_rotate_stats);
 
@@ -724,6 +746,7 @@ static const mp_rom_map_elem_t rot_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_angle), MP_ROM_PTR(&rot_set_angle_obj) },
     { MP_ROM_QSTR(MP_QSTR_mark_game), MP_ROM_PTR(&rot_mark_game_obj) },
     { MP_ROM_QSTR(MP_QSTR_note_damage), MP_ROM_PTR(&rot_note_damage_obj) },
+    { MP_ROM_QSTR(MP_QSTR_disarm_scale_fold), MP_ROM_PTR(&rot_disarm_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy_last), MP_ROM_PTR(&rot_copy_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_shift_last), MP_ROM_PTR(&rot_shift_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_shift_fence), MP_ROM_PTR(&rot_shift_fence_obj) },

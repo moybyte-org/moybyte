@@ -175,7 +175,8 @@ def test_port_0_is_the_wire_net_send_always_spoke():
     a.net.send({"x": 1})
     assert sent == [bytes([P.PROTO, P.T_MSG]) + b'{"x": 1}']
     assert a.open_port(3) == 0 and a.port_send(3, b"hey") == 0
-    assert sent[1] == bytes([P.PROTO, P.T_PORT, 3, 0]) + b"hey"
+    # THE PORT WIRE (moy_match.h): a port's frame says protocol 3
+    assert sent[1] == bytes([P.PROTO_OLD, P.T_PORT, 3, 0]) + b"hey"
     assert a.port_send(0, b"x") == P.PORT_BAD, "port 0 is net.send's"
 
 
@@ -389,3 +390,33 @@ def test_a_console_whose_port_hears_company_probes_no_channel(two):
     assert set(ticks(12, True)) == {1}, "company on a port holds the channel"
     quiet = ticks(hold // beacon + 8, False)
     assert set(quiet[:hold // beacon]) == {1} and set(quiet) != {1}
+
+
+def test_a_port_talks_with_a_console_a_protocol_apart(two):
+    """A port is a datagram socket between programs, not a match: its frames
+    say protocol 3, which a console a protocol older hears (a Zero's page
+    running the page an older image names), and a frame saying 3 or 4 is
+    heard, as Moy Party Pack between them needs (THE PORT WIRE,
+    moy_match.h)."""
+    air, clock, a, b = two
+    h = _open(41, "port=42")
+    assert b.start() and b.open_port(42) == 0
+    real, says = air.carry, []
+
+    def as_of(src, dst, payload):        # b's port frames say says[0]
+        if src == B_MAC and payload[1:2] == bytes([P.T_PORT]):
+            payload = bytes([says[0]]) + payload[1:]
+        real(src, dst, payload)
+    air.carry = as_of
+    for proto in (P.PROTO_OLD, P.PROTO):
+        says[:] = [proto]
+        assert b.port_send(42, b"MPJ\x04WEB") == 0
+        _hear(a)
+        got = _records(_as(41, lambda: H.read(41, h, 512)))
+        assert got == [(B_MAC, 42, b"MPJ\x04WEB")], "a port frame saying %d is heard" % proto
+    b.radio.inbox.clear()
+    assert _as(41, lambda: H.write(41, h, b"MPH\x00\x00HOST")) == 9
+    sent = [p for _m, p in b.radio.inbox if p[1:2] == bytes([P.T_PORT])]
+    assert [p[0] for p in sent] == [P.PROTO_OLD], "a port frame says 3"
+    _hear(b)
+    assert b.port_take(42) == (A_MAC, b"MPH\x00\x00HOST")

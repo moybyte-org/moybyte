@@ -9,7 +9,7 @@ import pytest
 
 import glass
 from glass import check, needs
-from on_glass import ROOT, _desk_back, _line_since, _said_since, _sh, push_fixture
+from on_glass import ROOT, cart_up, _desk_back, _line_since, _said_since, _sh, push_fixture
 
 
 def an_alarm_wakes_the_screen_and_at_logs(board):
@@ -281,7 +281,7 @@ def _lua_every_beside_python(board, title, seconds):
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.0)
+        assert cart_up(board, title).get("cart") == title
         board.pyexec("import scheduler as S, moy_evq\n"
                      "SRC = 'import moybyte\\nn = [0]\\ndef tick():\\n    n[0] += 1\\n"
                      "moybyte.every(30, tick)\\n'\n"
@@ -303,7 +303,6 @@ def _lua_every_beside_python(board, title, seconds):
                      "if p is not None and p.state != 'exited':\n"
                      "    S.SCHED.stop(ws._ep)")
         board.leave_cart()
-        board.drain(1.0)
     print("\nONE SCHEDULER %s: Lua every %d, Python every %d in %.0fs"
           % (title, n_lua, n_py, seconds))
     assert n_lua >= 10 * seconds and n_py >= 10 * seconds, (n_lua, n_py)

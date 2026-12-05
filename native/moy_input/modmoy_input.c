@@ -320,6 +320,12 @@ static mp_obj_t table_add_key_repeats(mp_obj_t self_in, mp_obj_t ev, mp_obj_t n)
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(table_add_key_repeats_obj, table_add_key_repeats);
 
+static mp_obj_t table_add_wheel(mp_obj_t self_in, mp_obj_t dx, mp_obj_t dy) {
+    moy_input_add_wheel(table_of(self_in)->t, (int32_t)mp_obj_get_int(dx), (int32_t)mp_obj_get_int(dy));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(table_add_wheel_obj, table_add_wheel);
+
 static mp_obj_t table_set_repeat(mp_obj_t self_in, mp_obj_t delay, mp_obj_t rate) {
     moy_input_set_repeat(table_of(self_in)->t, mp_obj_get_int(delay), mp_obj_get_int(rate));
     return mp_const_none;
@@ -739,6 +745,7 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     { MP_ROM_QSTR(MP_QSTR_steps), MP_ROM_PTR(&table_steps_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_add_steps), MP_ROM_PTR(&table_add_steps_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_add_key_repeats), MP_ROM_PTR(&table_add_key_repeats_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_add_wheel), MP_ROM_PTR(&table_add_wheel_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_set_repeat), MP_ROM_PTR(&table_set_repeat_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_any_held), MP_ROM_PTR(&table_any_held_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_any_pressed), MP_ROM_PTR(&table_any_pressed_obj) }, \
@@ -1777,11 +1784,13 @@ static mp_obj_t input_gamepad(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(input_gamepad_obj, input_gamepad);
 
-// ble() -> the BLE HID keyboard, or None where the board takes no BLE: the
-//   kernel's central (moy_ble_task.c over moy_hid.c), writing the kernel
-//   table's "ble" source. start() brings the radio up; poll() takes the
-//   reports since the last frame into the source (before begin_frame); the
-//   Settings panel's verbs are queued for NimBLE's host task.
+// ble() -> the BLE HID central, or None where the board takes no BLE: the
+//   kernel's central (moy_ble_task.c over moy_hid.c), its paired peripherals'
+//   links writing the kernel table's "ble" source. start() brings the radio
+//   up; poll() takes the reports since the last frame into the source (before
+//   begin_frame); the Settings panel's verbs are queued for NimBLE's host
+//   task. `budget` is (links at once, peripherals paired), NimBLE's
+//   configuration's on this board, and `links` how many are up.
 
 typedef struct {
     mp_obj_base_t base;
@@ -1798,7 +1807,12 @@ static mp_obj_t ble_addr(const moy_hid_addr_t *a) {
 }
 
 static mp_obj_t ble_state(const moy_hid_t *h) {
-    return mp_obj_new_str(MOY_HID_STATES[h->state], strlen(MOY_HID_STATES[h->state]));
+    const char *s = MOY_HID_STATES[moy_hid_state(h)];
+    return mp_obj_new_str(s, strlen(s));
+}
+
+static mp_obj_t ble_name(const moy_hid_t *h) {
+    return ble_str_or_none(moy_hid_text(h, 0));
 }
 
 static moy_hid_t *ble_of(mp_obj_t self_in) {
@@ -1825,23 +1839,26 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ble_poll_obj, ble_poll);
 
 static mp_obj_t ble_status(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
-    mp_obj_t t[3] = {ble_state(h), ble_str_or_none(h->name), mp_const_none};
+    mp_obj_t t[3] = {ble_state(h), ble_name(h), mp_const_none};
     return mp_obj_new_tuple(3, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_status_obj, ble_status);
 
 static mp_obj_t ble_settings_status(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
+    moy_hid_addr_t first;
+    bool paired = moy_hid_pref(h, &first);
     mp_obj_t t[5] = {
-        mp_obj_new_bool(h->enabled), ble_state(h), ble_str_or_none(h->name),
-        h->has_pref ? ble_addr(&h->pref) : mp_const_none, ble_str_or_none(h->error),
+        mp_obj_new_bool(h->enabled), ble_state(h), ble_name(h),
+        paired ? ble_addr(&first) : mp_const_none, ble_str_or_none(h->error),
     };
     return mp_obj_new_tuple(5, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_settings_status_obj, ble_settings_status);
 
-// ((address, name, rssi, preferred, connected), ...) in display order; the
-// address is opaque to the shell, which hands it back to connect_device.
+// ((address, name, rssi, paired, connected), ...) in display order, the
+// paired peripherals first; the address is opaque to the shell, which hands
+// it back to connect_device and forget_device.
 static mp_obj_t ble_settings_devices(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
     moy_hid_dev_t devs[MOY_HID_DEVICES];
@@ -1852,10 +1869,16 @@ static mp_obj_t ble_settings_devices(mp_obj_t self_in) {
     mp_obj_t rows[MOY_HID_DEVICES];
     for (uint8_t i = 0; i < n; i++) {
         moy_hid_dev_t *d = &devs[i];
-        bool pref = h->has_pref && d->addr.type == h->pref.type
-                    && memcmp(d->addr.a, h->pref.a, 6) == 0;
-        bool conn = h->conn >= 0 && h->has_cand && d->addr.type == h->cand.type
-                    && memcmp(d->addr.a, h->cand.a, 6) == 0;
+        bool pref = false, conn = false;
+        moy_hid_addr_t a;
+        char name[MOY_HID_NAME];
+        uint8_t link;
+        for (uint8_t k = 0; moy_hid_peer(h, k, &a, name, &link); k++) {
+            if (a.type == d->addr.type && memcmp(a.a, d->addr.a, 6) == 0) {
+                pref = true;
+                conn = link == MOY_HID_READY;
+            }
+        }
         mp_obj_t row[5] = {ble_addr(&d->addr), mp_obj_new_str(d->name, strlen(d->name)),
                            MP_OBJ_NEW_SMALL_INT(d->rssi), mp_obj_new_bool(pref),
                            mp_obj_new_bool(conn)};
@@ -1915,6 +1938,30 @@ static mp_obj_t ble_forget(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_forget_obj, ble_forget);
 
+// forget_device(address) -> whether it was paired: its link, its bond and
+// its row go, the other peripherals stay.
+static mp_obj_t ble_forget_device(mp_obj_t self_in, mp_obj_t address) {
+    moy_hid_t *h = ble_of(self_in);
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(address, &n, &items);
+    mp_buffer_info_t bi;
+    if (n != 2 || !mp_get_buffer(items[1], &bi, MP_BUFFER_READ) || bi.len != 6) {
+        return mp_const_false;
+    }
+    moy_hid_addr_t a = {.type = (uint8_t)mp_obj_get_int(items[0])};
+    memcpy(a.a, bi.buf, 6);
+    moy_hid_addr_t p;
+    char name[MOY_HID_NAME];
+    uint8_t link;
+    bool paired = false;
+    for (uint8_t k = 0; moy_hid_peer(h, k, &p, name, &link); k++) {
+        paired = paired || (p.type == a.type && memcmp(p.a, a.a, 6) == 0);
+    }
+    return mp_obj_new_bool(paired && moy_ble_verb(MOY_BLE_FORGET_ONE, &a));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ble_forget_device_obj, ble_forget_device);
+
 static mp_obj_t ble_scan(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
     return mp_obj_new_bool(h->available && h->enabled && moy_ble_verb(MOY_BLE_SCAN, NULL));
@@ -1926,6 +1973,19 @@ static mp_obj_t ble_set_player(mp_obj_t self_in, mp_obj_t slot) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_set_player_obj, ble_set_player);
+
+// pad() -> whether a ready link is a pad (moy_hid_is_pad).
+static mp_obj_t ble_pad(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_hid_is_pad(ble_of(self_in)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ble_pad_obj, ble_pad);
+
+// pads() -> the pads linked: bit k pad source k ("blepad", "blepad2"), bit 2
+// a pad read into "ble" (moy_hid_pads).
+static mp_obj_t ble_pads(mp_obj_t self_in) {
+    return mp_obj_new_int_from_uint(moy_hid_pads(ble_of(self_in)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ble_pads_obj, ble_pads);
 
 // apply_mouse(pointer) -> True while a mouse is connected: its frame on the
 // "ble" source (moy_hid_pointer). Before begin_frame, like poll().
@@ -1975,8 +2035,11 @@ static const mp_rom_map_elem_t ble_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_discover_devices), MP_ROM_PTR(&ble_discover_obj) },
     { MP_ROM_QSTR(MP_QSTR_connect_device), MP_ROM_PTR(&ble_connect_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget), MP_ROM_PTR(&ble_forget_obj) },
+    { MP_ROM_QSTR(MP_QSTR_forget_device), MP_ROM_PTR(&ble_forget_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_scan), MP_ROM_PTR(&ble_scan_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_player), MP_ROM_PTR(&ble_set_player_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pad), MP_ROM_PTR(&ble_pad_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pads), MP_ROM_PTR(&ble_pads_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_game_mode), MP_ROM_PTR(&ble_set_game_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_fast_status), MP_ROM_PTR(&ble_fast_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_trace), MP_ROM_PTR(&ble_trace_obj) },
@@ -1991,18 +2054,29 @@ static void ble_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     switch (attr) {
         case MP_QSTR_available: dest[0] = mp_obj_new_bool(h->available); break;
         case MP_QSTR_state: dest[0] = ble_state(h); break;
-        case MP_QSTR_name: dest[0] = ble_str_or_none(h->name); break;
+        case MP_QSTR_name: dest[0] = ble_name(h); break;
         case MP_QSTR_error: dest[0] = ble_str_or_none(h->error); break;
         case MP_QSTR_passkey: dest[0] = mp_const_none; break;
         case MP_QSTR_settings_capable: dest[0] = mp_const_true; break;
         case MP_QSTR_notify_count: dest[0] = mp_obj_new_int_from_uint(h->notify_count); break;
-        case MP_QSTR_protocol:
-            dest[0] = h->protocol == 1 ? MP_OBJ_NEW_QSTR(MP_QSTR_boot)
-                      : h->protocol == 2 ? MP_OBJ_NEW_QSTR(MP_QSTR_report) : mp_const_none;
+        case MP_QSTR_protocol: {
+            int32_t p = moy_hid_int(h, 1);
+            dest[0] = p == 1 ? MP_OBJ_NEW_QSTR(MP_QSTR_boot)
+                      : p == 2 ? MP_OBJ_NEW_QSTR(MP_QSTR_report) : mp_const_none;
             break;
-        case MP_QSTR_conn_interval_ms:
-            dest[0] = h->interval ? mp_obj_new_float((mp_float_t)h->interval * (mp_float_t)1.25) : mp_const_none;
+        }
+        case MP_QSTR_conn_interval_ms: {
+            int32_t itvl = moy_hid_int(h, 7);
+            dest[0] = itvl ? mp_obj_new_float((mp_float_t)itvl * (mp_float_t)1.25) : mp_const_none;
             break;
+        }
+        case MP_QSTR_links: dest[0] = MP_OBJ_NEW_SMALL_INT(moy_hid_int(h, 8)); break;
+        case MP_QSTR_budget: {
+            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(moy_hid_int(h, 9)),
+                             MP_OBJ_NEW_SMALL_INT(moy_hid_int(h, 11))};
+            dest[0] = mp_obj_new_tuple(2, t);
+            break;
+        }
         default: dest[1] = MP_OBJ_SENTINEL; break;
     }
 }
@@ -2152,7 +2226,9 @@ moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
 uint32_t moy_usb_hidin_mice(void);
 void moy_usb_hidin_taken(void);
+moy_hidin_t *moy_usb_pad(int k, uint32_t *src);
 #pragma weak moy_usb_hidin
+#pragma weak moy_usb_pad
 #pragma weak moy_usb_hidin_source
 #pragma weak moy_usb_hidin_mice
 #pragma weak moy_usb_hidin_taken
@@ -2236,6 +2312,11 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
         moy_hidin_frame(usb, t, src);
         moy_hidin_pointer(usb, moy_usb_hidin_mice() > 0, t, src, p, now);
         moy_usb_hidin_taken();
+        // and its pads, each its own source (moy_usb.h's A PAD)
+        moy_hidin_t *pad;
+        for (int k = 0; (pad = moy_usb_pad(k, &src)) != NULL; k++) {
+            moy_hidin_frame(pad, t, src);
+        }
     }
     if (o[LOOP_TOUCH] != MP_OBJ_NULL) {
         moy_touch_pt_t pt;

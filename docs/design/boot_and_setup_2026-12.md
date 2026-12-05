@@ -85,19 +85,25 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   return never play it.
 - **Portable C renderer:** `native/moy_kernel/moy_boot_anim.h` /
   `moy_boot_anim.c` (host tests in `tests/test_boot_anim.py`), no Python, no
-  heap and no Z-buffer: flat-shaded triangles in painter's order over libmoy's
-  integer rasterizers.
-- **Each panel's own path.** Every frame is drawn through a band of
-  internal SRAM, so its overdraw never reaches the PSRAM the VM boots in. On
-  an S3 the band is the flush engine's own bounce slot, idle while the
+  heap and no Z-buffer: flat-shaded triangles in painter's order, rastered
+  per band to libmoy's integer pixels (`moy_circ`'s discs, `moy_tri`'s
+  triangles) but walking only the band's rows of each shape.
+- **Each panel's own path.** Every frame is drawn through two bands of
+  internal SRAM, one drawn while the other goes out, so its overdraw never
+  reaches the PSRAM the VM boots in. Of a band only the columns where the
+  frame can differ from what its target holds are drawn and sent: what the
+  moving parts cover now and covered in the target's last frame
+  (`moy_boot_anim_frame_kept`).
+  On an S3 the bands are the flush engine's own bounce slots, idle while the
   engine is lent, and the task's stack is PSRAM, so the play takes no
   internal SRAM beside the booting VM; no frame is ever whole in memory:
-  each band goes to the panel as it
-  is drawn, only the run of it that changed since the frame before, under
-  the store's lock so the card the VM reads takes the shared bus between two
-  bands (`MOY_KERNEL_PANEL(band)`, `native/moy_lcd`), the flush engine lent
-  to the task meanwhile (`moy_flush.h`'s THE LEND); a P4's bands are copied
-  by DMA into its DSI scan buffers, switched zero-copy (`native/p4/moy_dsi`),
+  each band is queued to the
+  panel as it is drawn, under the store's lock until it has landed so the
+  card the VM reads takes the shared bus between two bands
+  (`MOY_KERNEL_PANEL(band)`, `native/moy_lcd`), the flush engine lent to the
+  task meanwhile (`moy_flush.h`'s THE LEND); a P4's bands are copied into its
+  DSI scan buffers, a whole one by DMA and a block of one by the PPA,
+  switched zero-copy (`native/p4/moy_dsi`) and paced by the glass's refresh,
   and the Guition P4's landscape bands turned onto its portrait glass by the
   PPA as they are copied.
 - **The boot goes on beside it.** The console draws no boot screen while
@@ -116,14 +122,18 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   the volume in NVS (`moy_kernel_boot_anim_kept`). The row is on every
   console, the host's drawn as a board's, which keeps it in its settings
   alone.
-- **The browser console plays it too**, when it turns on: its first frames
-  after the page's play button, the gesture that lets the page play sound,
-  with the same C (the module `moy_boot`, `native/moy_kernel/modmoy_boot.c`)
-  and the chime through the page's sink, the sink's count of played samples
-  its clock (`firmware/web_runner/web_boot.py`'s `_BootPlay`); the same
-  Settings row turns it off. The page says it turns the console on (the
-  worker's `init` message's `on`); a harness that drives the worker or
-  `web_boot.boot` itself plays none.
+- **The browser page plays it too, from its first paint** (owner,
+  2026-12-03, #86): while the console downloads and boots unseen, the page
+  plays the animation through a port of this C
+  (`firmware/web_runner/boot_anim.js`, held to the C's frames pixel for pixel
+  by `tests/test_web_boot_anim_js.py`), and hands the canvas to the console
+  once the animation has ended and the console has drawn a frame; a console
+  not ready by then leaves the splash with its progress bar filling under the
+  wordmark (`page_core.html`'s THE START, the loader's too). The port was the
+  smaller over the wire: the C compiled alone to a wasm was not. It plays
+  silent: a page has no gesture at its first paint to let it sound. The same
+  Settings row turns it off, kept in the page's storage with the console's
+  splash palette, as a board keeps both in NVS.
 
 ### 1.4 Per-tier rendering, performance budget & hardware reality
 

@@ -13,7 +13,7 @@ and the prompt is fed by whichever one the tier has.
 
 from pathlib import Path
 
-from ws_helpers import build_ws as _ws, select_on_home
+from ws_helpers import build_ws as _ws, hold_ticks, select_on_home
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -143,14 +143,10 @@ def test_the_windowed_log_coasts_on_frames_its_gate_paints(tmp_path, monkeypatch
     """On the desk tier the console is the player's window: a finger
     dragged down its log through the WM's pointer scrolls it back, and the
     release coasts on frames no input brings, each painted by the gate."""
-    import sys
     from runtime import host_app, ui_draw
     from ws_helpers import build_desktop_ws
     now = [100000]
-    for mod in list(sys.modules.values()):
-        f = (getattr(mod, "__file__", None) or "").replace("\\", "/")
-        if "/runtime/" in f and hasattr(mod, "_ticks_ms"):
-            monkeypatch.setattr(mod, "_ticks_ms", lambda: now[0])
+    hold_ticks(monkeypatch, now)
     ws = build_desktop_ws(tmp_path)
     con = _run(ws, "many.py", "for i in range(80):\n    print('row %d' % i)\n"
                               "def _update(dt):\n    input('> ')\n")
@@ -358,6 +354,8 @@ def test_the_router_sends_a_script_to_the_text_page_not_the_editor(tmp_path):
     app.open_place("documents")
     assert app.door("hi.py", "docs") == (text_modes.CODE, "hi.py")
     assert app.route("hi.py", kind="docs") == text_modes.CODE
+    ws.input.begin_frame()
+    ws.frame(1 / 30)                  # the open runs at the frame's start
     # OPEN edits the script: the Player is running Notes' editor skin over it
     # (a cart, since step 3), not the script itself.
     assert ws.wm.top_is_player()

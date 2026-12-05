@@ -616,4 +616,5 @@ class _Scr(ctypes.Structure):
                 ("out", ctypes.c_void_p), ("out_ctx", ctypes.c_void_p),
                 ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
                 ("px", ctypes.c_void_p), ("stride", ctypes.c_int), ("y0", ctypes.c_int),
-                ("y1", ctypes.c_int), ("fails", ctypes.c_int)]
+                ("y1", ctypes.c_int), ("dx0", ctypes.c_int), ("dx1", ctypes.c_int),
+                ("fails", ctypes.c_int)]

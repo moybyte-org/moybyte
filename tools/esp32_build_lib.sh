@@ -607,6 +607,16 @@ moybyte_patch_tinyusb_msc_psram() {
   MOYBYTE_TUSB_MSC_PSRAM=1
 }
 
+# ESP-Hosted's copy of each received network frame in PSRAM, not internal
+# SRAM: lwIP holds it until the socket is read, so a slowly read download
+# queued a TCP window of them in internal SRAM. tools/patch_hosted_rx_psram.py
+# is the patch and why; all-or-nothing, idempotent. Applied, like the mDNS
+# one, by moybyte_submodules after the component manager's fetch.
+moybyte_patch_hosted_rx_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  MOYBYTE_HOSTED_RX_PSRAM=1
+}
+
 # LittleFS's default program size and lookahead, 32 -> 256 each, so a P4's
 # flash store programs 1 KB of a file at a time instead of 128 bytes and walks
 # the filesystem for free blocks an eighth as often. tools/patch_lfs_sizes.py is
@@ -635,6 +645,27 @@ moybyte_patch_sdcard_runs() {
 moybyte_patch_gc_grow_step() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_grow_step.py" "${MPY_DIR}" || exit 1
+}
+
+# The mark's bounds check. A split heap finds the area of every word the mark
+# scans by walking the area list, and a word that points into none (a NULL, a
+# buffer's bytes) walks all of them, so each area a grown heap adds lengthens
+# every collection (#96). tools/patch_gc_ptr_bounds.py rejects a word outside
+# the lowest-to-highest area range before the walk. Every board takes it: it
+# costs one compare per block-aligned word, in a collection only.
+moybyte_patch_gc_ptr_bounds() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_ptr_bounds.py" "${MPY_DIR}" || exit 1
+}
+
+# The mark stack in PSRAM. MicroPython keeps the gc mark stack in the MP
+# state, internal SRAM at 8 bytes an entry, and a push past it costs a rescan
+# of the whole heap (#96). tools/patch_gc_stack_psram.py makes it one PSRAM
+# block on a build with PSRAM, 4096 entries deep; a board without PSRAM
+# declines it and keeps the stock arrays at its own depth.
+moybyte_patch_gc_stack_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_stack_psram.py" "${MPY_DIR}" || exit 1
 }
 
 # Split-heap growth reserve. MicroPython's esp32 port grows the Python heap
@@ -823,7 +854,9 @@ moybyte_patch_p4_usb_hcd_buffer_flash() {
 # (measured 2026-08-16). The patch relaxes the vendor gate to warn-and-run and
 # turns the task's other brick path -- an abort() when the scanned points share
 # no temperature range -- into "stop adjusting", degrading to the un-mitigated
-# build rather than a dead one. Inert, not wrong, at 80MHz.
+# build rather than a dead one. Inert, not wrong, at 80MHz. The retune task's
+# stack, internal SRAM for the power-on, is cut from upstream's 5 KB to 3 KB
+# (patches/esp_psram_retune_stack.patch has what it uses).
 #
 # ESP32-S3 only: the file it patches is the S3 port of the MSPI timing tuner.
 # Reads IDF_DIR, REPO_ROOT.
@@ -832,6 +865,26 @@ moybyte_patch_psram_retune() {
   if [ -f "${f}" ] && ! grep -q "Moybyte #169" "${f}"; then
     echo "== applying PSRAM temperature-retune vendor-gate patch (#169)"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_temp_retune_any_vendor.patch"
+  fi
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the retune task's stack" "${f}"; then
+    echo "== applying PSRAM retune task stack patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_retune_stack.patch" || exit 1
+  fi
+}
+
+# sdspi's command, token and CRC bytes through the slot's own DMA bounce when
+# its caller's stack is PSRAM (patches/sdspi_stack_bounce.patch): a card
+# transfer asked on a PSRAM stack (the saver's, a shell's) then takes no
+# internal DMA block per transaction, with no task of its own to run on.
+# native/moy_sd refuses to build an SPI card on a PSRAM board without it
+# (SDSPI_HOST_STACK_BOUNCE). The IDF tree is shared, so every board's build
+# sees it once one has applied it; only an SPI card's board takes it.
+# Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_sdspi_stack_bounce() {
+  local f="${IDF_DIR}/components/esp_driver_sdspi/src/sdspi_host.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a transaction's own small buffers" "${f}"; then
+    echo "== applying sdspi stack-bounce patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/sdspi_stack_bounce.patch" || exit 1
   fi
 }
 
@@ -1283,9 +1336,11 @@ moybyte_submodules() {
   local bout="$1"
   local mdns="managed_components/espressif__mdns/mdns.c"
   local msc="managed_components/espressif__tinyusb/src/class/msc/msc_device.c"
+  local hosted="managed_components/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c"
   if [ "$(cat "${bout}/.moybyte-submodules" 2>/dev/null)" != "$(moybyte_submodules_key)" ] \
      || { [ -n "${MOYBYTE_MDNS_PSRAM:-}" ] && [ ! -f "${mdns}" ]; } \
-     || { [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ] && [ ! -f "${msc}" ]; }; then
+     || { [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ] && [ ! -f "${msc}" ]; } \
+     || { [ -n "${MOYBYTE_HOSTED_RX_PSRAM:-}" ] && [ ! -f "${hosted}" ]; }; then
     make submodules BOARD_DIR="${BOARD_DIR}"
     mkdir -p "${bout}"
     moybyte_submodules_key > "${bout}/.moybyte-submodules"
@@ -1297,6 +1352,9 @@ moybyte_submodules() {
   fi
   if [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ]; then
     "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_tinyusb_msc_psram.py" "${MPY_DIR}" || exit 1
+  fi
+  if [ -n "${MOYBYTE_HOSTED_RX_PSRAM:-}" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_hosted_rx_psram.py" "${MPY_DIR}" || exit 1
   fi
 }
 
@@ -1348,6 +1406,10 @@ moybyte_build_and_collect() {
   moybyte_phase collect
   cp "${bout}/firmware.bin" "${DIST_DIR}/${stem}.bin"
   cp "${bout}/micropython.bin" "${DIST_DIR}/${stem}_app.bin"
+  # The table this image needs, into its OTA stamp: a board running another
+  # one is told the image installs by cable (tools/ota_layout.py).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/ota_layout.py" stamp \
+    "${bout}/partition_table/partition-table.bin" "${DIST_DIR}/ota_build.json"
   local floor board_id
   floor="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" \
            headroom-floor "${SCRIPT_DIR}")"

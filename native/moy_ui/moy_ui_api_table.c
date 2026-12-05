@@ -1228,19 +1228,37 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     if (at >= 0) {
         c->cur[at].open = (uint8_t)open;
     }
+    // where a click lands in the row, as the frame drawn last drew it: the
+    // field's box under its caption, its flags, its text (a secret's `*`s)
+    int f = mua_mark_flags(st, o) & ~MOY_UI_F_ON;
+    int fill = (o->flags2 & MOY_UI_O2_BARE) && !stacked && !c->grp_open && !caph ? MOY_UI_F_FILL : 0;
+    int fflags = f | fill | (disabled ? MOY_UI_F_DISABLED : 0);
+    moy_ui_box_t fb = b;
+    moy_ui_span_t lb = label;
+    if (caph) {
+        fb.y = (int16_t)(b.y + caph);
+        fb.h = (int16_t)(b.h - caph);
+        lb.n = 0;
+    }
+    int tapped = fk != NULL && focused && (st & MOY_UI_ST_ACTIVATED) && c->tap_y != INT16_MIN;
+    int drew = -1;                          // the caret the frame drawn last drew (-1: no edit)
     if (fk != NULL && !focused) {
-        fk->edit = fk->begun = fk->opened = 0;  // focus left it: its edit ends
+        fk->edit = fk->begun = fk->opened = fk->sel = 0;    // focus left it: its edit ends
         fk->cx = fk->cy = 0;
     } else if (fk != NULL) {
+        if (fk->edit && fk->begun) {
+            drew = (int)(fk->tail <= len ? len - fk->tail : len);
+        }
         if (open && !fk->opened) {
             fk->edit = fk->opened = 1;      // edit="open": focus coming onto it begins its edit
         }
-        if ((st & MOY_UI_ST_ACTIVATED) && c->tap_y != INT16_MIN) {
+        if (tapped) {
             fk->edit = 1;                   // a tap or a click begins it
         }
         if (fk->edit && !fk->begun) {
             fk->begun = 1;                  // an edit begins here: its caret at the end
             fk->tail = 0;
+            fk->sel = 0;
             if (e != NULL && len <= MOY_UI_API_UNDO) {
                 memcpy(e->buf, buf, len);
                 e->n = (uint16_t)len;
@@ -1259,27 +1277,103 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     int editing = focused && fk != NULL && fk->edit;
     // the caret, as the bytes after it (an edit the app's own text moved under keeps that many)
     size_t ca = fk != NULL && fk->tail <= len ? len - fk->tail : len;
+    if (editing && tapped) {
+        // a tap or a click places the caret where it lands, Shift held its selection's end
+        moy_ui_span_t shown = {buf, (uint16_t)len};
+        uint8_t dots[MOY_UI_SECRET_MAX];
+        if (hide) {
+            size_t n = 0, dn = 0;
+            for (size_t i = 0; i < len && n < sizeof dots; i++) {
+                if ((int)i == drew) {
+                    dn = n;
+                }
+                if ((buf[i] & 0xC0) != 0x80) {
+                    dots[n++] = '*';
+                }
+            }
+            drew = drew >= 0 && (size_t)drew >= len ? (int)n : drew >= 0 ? (int)dn : -1;
+            shown.p = dots;
+            shown.n = (uint16_t)n;
+        }
+        int hit = moy_ui_field_at(s, fb, lb, shown, o->hint, fflags, c->fs, c->cls, c->grp_open, drew,
+                                  c->tap_x);
+        if (hide) {
+            size_t i = 0;
+            for (int n = 0; n < hit && i < len; n++) {
+                do {
+                    i++;                    // the at-th character's start
+                } while (i < len && (buf[i] & 0xC0) == 0x80);
+            }
+            hit = (int)i;
+        }
+        if ((c->in[MOY_UI_IN_MODS] & MOY_UI_MOD_SHIFT) && drew >= 0) {
+            if (!fk->sel) {
+                fk->sel = 1;
+                fk->mark = (uint16_t)(len - ca);
+            }
+        } else {
+            fk->sel = 0;
+        }
+        ca = (size_t)hit;
+        c->peek_ms = 0;                     // the caret moved: the peeked character is a `*` again
+    }
     if (editing && (fk->cx || fk->cy)) {
-        for (int i = fk->cx; i < 0 && ca > 0; i++) {
-            do {
-                ca--;                       // left: a character back
-            } while (ca > 0 && (buf[ca] & 0xC0) == 0x80);
+        size_t was = ca;
+        size_t m = fk->mark <= len ? len - fk->mark : len;
+        if (!fk->ext && fk->sel && m != ca && fk->cy == 0 && fk->cx >= -1 && fk->cx <= 1) {
+            ca = fk->cx < 0 ? (m < ca ? m : ca) : (m > ca ? m : ca);  // an arrow: the selection's end that way
+        } else {
+            for (int i = fk->cx; i < 0 && ca > 0; i++) {
+                do {
+                    ca--;                   // left: a character back
+                } while (ca > 0 && (buf[ca] & 0xC0) == 0x80);
+            }
+            for (int i = fk->cx; i > 0 && ca < len; i--) {
+                do {
+                    ca++;                   // right: a character on
+                } while (ca < len && (buf[ca] & 0xC0) == 0x80);
+            }
+            ca = fk->cy < 0 ? 0 : fk->cy > 0 ? len : ca;    // up and down: a line's start and end
         }
-        for (int i = fk->cx; i > 0 && ca < len; i--) {
-            do {
-                ca++;                       // right: a character on
-            } while (ca < len && (buf[ca] & 0xC0) == 0x80);
+        if (fk->ext && !fk->sel) {
+            fk->sel = 1;                    // Shift: the selection from where the caret was
+            fk->mark = (uint16_t)(len - was);
+        } else if (!fk->ext) {
+            fk->sel = 0;
         }
-        ca = fk->cy < 0 ? 0 : fk->cy > 0 ? len : ca;    // up and down: a line's start and end
         fk->cx = fk->cy = 0;
+        fk->ext = 0;
+        c->peek_ms = 0;                 // the caret moved: the peeked character is a `*` again
     }
     int name = (o->flags2 & MOY_UI_O2_NAME) != 0;
+    if (editing && c->typed == 1) {
+        c->typed = 0;                       // Ctrl+A: the whole text selected, the caret at its end
+        fk->sel = 1;
+        fk->mark = (uint16_t)len;
+        ca = len;
+    }
     if (editing && c->typed) {
         int k = c->typed;
         c->typed = 0;
         for (int i = c->typed_n > 0 ? c->typed_n : 1; i > 0; i--) {
-            if (k == 8) {           // Delete: the character before the caret
+            size_t m = fk->mark <= len ? len - fk->mark : len;
+            int takes = k == 8 || k == 127 || (name ? name_char(k, m < ca ? m : ca) != 0
+                                                    : k >= 32 && k < 127);
+            if (takes && fk->sel && m != ca) {
+                // a key over a selection: the selection goes first (Delete's whole work)
+                size_t lo = m < ca ? m : ca, hi = m < ca ? ca : m;
+                memmove(buf + lo, buf + hi, len - hi);
+                len -= hi - lo;
+                ca = lo;
+                fk->sel = 0;
+                if (k == 8 || k == 127) {
+                    continue;
+                }
+            }
+            fk->sel = takes ? 0 : fk->sel;
+            if (k == 8) {           // Backspace: the character before the caret
                 size_t was = ca;
+                c->peek_ms = 0;
                 while (ca > 0) {
                     ca--;
                     if ((buf[ca] & 0xC0) != 0x80) {
@@ -1288,19 +1382,41 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
                 }
                 memmove(buf + ca, buf + was, len - was);
                 len -= was - ca;
+            } else if (k == 127) {  // Delete: the character after it
+                size_t to = ca;
+                if (to < len) {
+                    do {
+                        to++;
+                    } while (to < len && (buf[to] & 0xC0) == 0x80);
+                }
+                memmove(buf + ca, buf + to, len - to);
+                len -= to - ca;
             } else if (name) {
                 int t = name_char(k, ca);
                 if (t && len < cap) {
                     memmove(buf + ca + 1, buf + ca, len - ca);
                     buf[ca++] = (uint8_t)t;
                     len++;
+                    c->peek_at = (uint16_t)(ca - 1);
                 }
             } else if (k >= 32 && k < 127 && len < cap) {
                 memmove(buf + ca + 1, buf + ca, len - ca);
                 buf[ca++] = (uint8_t)k;
                 len++;
+                c->peek_at = (uint16_t)(ca - 1);
             }
         }
+    }
+    if (editing && c->paste_n) {
+        c->peek_ms = 0;                     // a paste shows none of its characters
+    }
+    if (editing && c->paste_n && fk->sel) {
+        // a paste over a selection takes its place
+        size_t m = fk->mark <= len ? len - fk->mark : len, lo = m < ca ? m : ca, hi = m < ca ? ca : m;
+        memmove(buf + lo, buf + hi, len - hi);
+        len -= hi - lo;
+        ca = lo;
+        fk->sel = 0;
     }
     if (editing && c->paste_n && name) {
         // a name's paste: its characters alone, each as a typed one lands
@@ -1339,6 +1455,12 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
             fk->edit = fk->begun = 0;       // Enter ends the edit; an open field's goes on
         }
     }
+    // the character typed last, drawn plain while its peek lasts (Enter ends it)
+    if (done || !editing) {
+        c->peek_ms = c->peek == id ? 0 : c->peek_ms;
+    }
+    int peek = hide && c->peek == id && c->peek_ms && c->peek_at < len && buf[c->peek_at] < 0x80
+                   ? c->peek_at + 1 : 0;
     if (fk != NULL) {
         if (e != NULL && done && len <= sizeof e->buf) {
             memcpy(e->buf, buf, len);       // Enter keeps what it confirmed
@@ -1353,7 +1475,7 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     if (at >= 0) {
         // a field's stop keeps its text's hash in its gen: text that changed
         // with no key typed into it (the app's own) draws its row again
-        int32_t h = (int32_t)mua_hash(buf, len, 0x51ed270bu);
+        int32_t h = (int32_t)mua_hash(buf, len, 0x51ed270bu + (uint32_t)peek);
         c->cur[at].gen = h;
         int j = at - c->fl.s0;
         const moy_ui_stop_t *q = mua_armed(c) && c->fl.stage == 1 && !c->fl.unlike && !c->fl.mute
@@ -1367,53 +1489,58 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
         }
     }
     clip_t k;
-    int f = mua_mark_flags(st, o) & ~MOY_UI_F_ON;
     mua_band_mark(c, b, stacked, f);
     if (!disabled) {
         mua_sig_mix(c, buf, len);
         if (hide) {
             mua_sig_mix(c, (const uint8_t *)"*", 1);
+            mua_sig_int(c, peek);
         }
     }
     // `secret`: a `*` a character in place of the text (at most a box's worth),
-    // but for the focused field while its Show is on (moy_ui_api_reveal)
+    // but for the focused field while its Show is on (moy_ui_api_reveal), and
+    // the character typed last while its peek lasts
     uint8_t dots[MOY_UI_SECRET_MAX];
     moy_ui_span_t t = {buf, (uint16_t)len};
     int caret = editing && fk->edit ? (int)ca : -1;
+    // the selection's other end, where one is open and holds a character
+    size_t m = fk != NULL && fk->mark <= len ? len - fk->mark : len;
+    int mark = caret >= 0 && fk->sel && m != ca ? (int)m : -1;
     if (hide) {
         size_t n = 0;
+        int dc = caret, dm = mark;
         for (size_t i = 0; i < len && n < sizeof dots; i++) {
             if (i == ca && caret >= 0) {
-                caret = (int)n;
+                dc = (int)n;
             }
-            if ((buf[i] & 0xC0) != 0x80) {
+            if (mark >= 0 && i == m) {
+                dm = (int)n;
+            }
+            if (peek && i + 1 == (size_t)peek) {
+                dots[n++] = buf[i];
+            } else if ((buf[i] & 0xC0) != 0x80) {
                 dots[n++] = '*';
             }
         }
-        caret = caret >= 0 && ca >= len ? (int)n : caret;
+        caret = caret >= 0 && ca >= len ? (int)n : dc;
+        mark = mark >= 0 && m >= len ? (int)n : dm;
         t.p = dots;
         t.n = (uint16_t)n;
     }
     EACH_ROW(c, k, s, b, stacked, c->page) {
         mua_band(c, s, b, stacked);
-        moy_ui_box_t fb = b;
-        moy_ui_span_t lb = label;
         if (caph) {
             // the caption's letters over the field's left edge
             int gp = mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_PAD) * c->fs;
             int fp = c->cls ? gp : mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * c->fs;
             moy_ui_caption(s, (moy_ui_box_t){(int16_t)(b.x + fp - gp), b.y, b.w, (int16_t)caph},
                            label, c->fs, c->cls);
-            fb.y = (int16_t)(b.y + caph);
-            fb.h = (int16_t)(b.h - caph);
-            lb.n = 0;
         }
         int edge = o->border >= MOY_UI_O_ROLE ? moy_ui_token(s->look, o->border - MOY_UI_O_ROLE)
                                               : -1;
-        // bare, placed in a rect outside a group, the box fills it as a button does
-        int fill = (o->flags2 & MOY_UI_O2_BARE) && !stacked && !c->grp_open && !caph ? MOY_UI_F_FILL : 0;
-        moy_ui_field(s, fb, lb, t, o->hint, f | fill | (disabled ? MOY_UI_F_DISABLED : 0), c->fs,
-                     c->cls, c->grp_open, c->grp_open && c->grp_first, edge, caret);
+        // bare, placed in a rect outside a group, the box fills it as a button does (`fill`)
+        moy_ui_field(s, fb, lb, t, o->hint, fflags, c->fs, c->cls, c->grp_open,
+                     c->grp_open && c->grp_first, edge, caret, mark);
         mua_clip_out(&k);
     }
     return (int32_t)len | (done ? MOY_UI_FIELD_DONE : 0);

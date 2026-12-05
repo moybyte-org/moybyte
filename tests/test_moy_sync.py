@@ -16,10 +16,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from runtime import moy_sync                                    # noqa: E402
-from runtime.moy_sync import (StoreWatcher, apply_ops, parse_batch,  # noqa: E402
+from runtime import moy_sync, moy_sync_watch                    # noqa: E402
+from runtime.moy_sync import (apply_ops, parse_batch,           # noqa: E402
                               PART_MAX, BATCH_BUDGET,
                               FILES_ROOT_ID)
+from runtime.moy_sync_watch import StoreWatcher                 # noqa: E402
 
 
 def _store(tmp_path, name="carts"):
@@ -118,14 +119,14 @@ def test_a_transient_card_read_is_retried_not_dropped(tmp_path):
 
     def flaky():
         calls[0] += 1
-        if calls[0] < moy_sync._IO_RETRIES:
+        if calls[0] < moy_sync_watch._IO_RETRIES:
             raise OSError(5, "EIO")
         return "recovered"
-    assert moy_sync._retry_io(flaky, "DEFAULT") == "recovered"
-    assert moy_sync._retry_io(
+    assert moy_sync_watch._retry_io(flaky, "DEFAULT") == "recovered"
+    assert moy_sync_watch._retry_io(
         lambda: (_ for _ in ()).throw(OSError(5, "EIO")), "DEFAULT") == "DEFAULT"
     with pytest.raises(ValueError):          # only I/O is transient
-        moy_sync._retry_io(lambda: (_ for _ in ()).throw(ValueError()), "D")
+        moy_sync_watch._retry_io(lambda: (_ for _ in ()).throw(ValueError()), "D")
 
     # _read_text retries a real flaky open and returns the bytes, not None.
     p = tmp_path / "hop.moy" / "boom.py"
@@ -141,7 +142,7 @@ def test_a_transient_card_read_is_retried_not_dropped(tmp_path):
         return orig(path, *a, **k)
     builtins.open = eio_once
     try:
-        assert moy_sync._read_text(str(p)).endswith("cls(3)\n")
+        assert moy_sync_watch._read_text(str(p)).endswith("cls(3)\n")
     finally:
         builtins.open = orig
 
@@ -966,13 +967,13 @@ def test_the_hot_set_cools_once_the_newest_second_is_past(tmp_path, monkeypatch)
 
     def read(path):
         reads.append(path)
-        return moy_sync._read_payload(path)
+        return moy_sync_watch._read_payload(path)
     clock = [1000]
-    monkeypatch.setattr(moy_sync, "_ticks_ms", lambda: clock[0])
+    monkeypatch.setattr(moy_sync_watch, "_ticks_ms", lambda: clock[0])
     w = StoreWatcher(str(root), read=read)
     w.sweep()
     assert w._hot, "the newest second is hot when first seen"
-    clock[0] += moy_sync.HOT_MS
+    clock[0] += moy_sync_watch.HOT_MS
     del reads[:]
     w.sweep()
     w.sweep()
@@ -1044,10 +1045,10 @@ def test_a_theme_packages_fonts_and_sheets_cross_as_their_bytes(tmp_path):
     assert [o for o in ops if o["p"] == "dusk.moy/theme.json"][0].get("t")
     for f in (root / "dusk.moy").iterdir():
         assert (dst / "dusk.moy" / f.name).read_bytes() == f.read_bytes(), f.name
-    assert moy_sync.is_binary("dusk.moy/ui.fnt") and moy_sync.is_binary("a.moygfx")
-    assert moy_sync.is_binary("hop.moy/clip_00.pcm") and not moy_sync.is_binary(".pcm")
-    assert not moy_sync.is_binary(".fnt") and not moy_sync.is_binary("fnt")
-    assert not moy_sync.is_binary("dusk.moy/theme.json")
+    assert moy_sync_watch.is_binary("dusk.moy/ui.fnt") and moy_sync_watch.is_binary("a.moygfx")
+    assert moy_sync_watch.is_binary("hop.moy/clip_00.pcm") and not moy_sync_watch.is_binary(".pcm")
+    assert not moy_sync_watch.is_binary(".fnt") and not moy_sync_watch.is_binary("fnt")
+    assert not moy_sync_watch.is_binary("dusk.moy/theme.json")
 
 
 def test_a_big_cover_crosses_in_parts_each_its_own_base64(tmp_path):
@@ -1113,7 +1114,7 @@ def test_a_file_the_wire_cannot_carry_is_read_once_not_every_sweep(tmp_path):
 
     def read(path):
         reads.append(path.rsplit("/", 1)[1])
-        return moy_sync._read_payload(path)
+        return moy_sync_watch._read_payload(path)
     w = StoreWatcher(str(root), read=read)
     assert reads.count("game.wad") == 1
     for _ in range(3):

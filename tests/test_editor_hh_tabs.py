@@ -407,6 +407,51 @@ def test_the_stamp_tool_places_and_the_pick_tool_does_not(hh):
     assert len(se.rows) == n + 1 and se.selected()["tile"] == se.n
 
 
+def _right_click(drv, x, y):
+    for down in (True, False):
+        drv.secondary(x, y, down)
+        drv.frame(DT)
+
+
+def test_a_right_click_on_an_actor_takes_its_sprite_and_tag_as_the_stamp(hh):
+    ws, drv, su, page = _scene(hh)
+    se = su.sceneedit
+    se.place(64, 64, "coin")
+    se.set_brush(se.n + 3)
+    se.select_at(0, 0)                  # nothing picked
+    rows = [dict(r) for r in se.rows]
+    ws.mark_dirty()
+    drv.frame(DT)
+    tile = rows[-1]["tile"]
+    assert se.n != tile
+    _right_click(drv, *_world_px(su, 64, 64))
+    assert (se.n, se.stamp_tag) == (tile, "coin"), "the actor's sprite and tag are the stamp"
+    assert se.selected() is None and se.rows == rows, "nothing picked, moved or placed"
+    _right_click(drv, *_world_px(su, 200, 8))     # empty world: the stamp stays
+    assert (se.n, se.stamp_tag) == (tile, "coin") and se.rows == rows
+
+
+def test_a_still_hold_on_an_actor_takes_it_as_the_stamp_and_moves_nothing(hh):
+    ws, drv, su, page = _scene(hh)
+    se = su.sceneedit
+    se.place(64, 64, "coin")
+    tile = se.rows[-1]["tile"]
+    se.set_brush(tile + 3)
+    rows = [dict(r) for r in se.rows]
+    ws.mark_dirty()
+    ui_draw.input_kind("touch")          # a finger's long press
+    drv.frame(DT)
+    drv.touch(*_world_px(su, 64, 64))
+    for _ in range(int(ui_draw.LONG_PRESS_MS / (DT * 1000)) + 4):   # the console's long press
+        drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert (se.n, se.stamp_tag) == (tile, "coin")
+    assert se.rows == rows, "the hold moved nothing"
+    se.undo()
+    assert se.rows == rows[:-1], "and recorded nothing: the last step is the place"
+
+
 def test_the_actors_verbs_flip_and_remove_the_picked_actor(hh):
     ws, drv, su, page = _scene(hh)
     se = su.sceneedit

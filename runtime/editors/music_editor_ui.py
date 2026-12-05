@@ -22,8 +22,10 @@ pane, the page of `runtime/editors/editor_sound.py`, which `SoundPane`
 hosts. Both draw with `music_view.MusicView`.
 
 One instance lives on Workstation (`ws.music_ui`), with a back-reference to
-it for the cart's audio session and `save_sounds`. Home.go_home() does
-not reset musicedit/music_preview. Ctrl+Z/Ctrl+Y walk the editor's undo."""
+it for the cart's audio session and `save_sounds`. Going home lets it go
+(`Workstation.release_editor`), its preview stopped and its microphone
+released; a windowed tier keeps it, musicedit and music_preview as they
+were. Ctrl+Z/Ctrl+Y walk the editor's undo."""
 
 from editors_music import MusicEditor
 from audio import MusicTrack, SFX, note_to_freq, CLIP_RATE
@@ -179,11 +181,17 @@ PIANO = {"z": 0, "s": 1, "x": 2, "d": 3, "c": 4, "v": 5, "g": 6, "b": 7, "h": 8,
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
 _NO_CHIPS = ("", [], "", 0, 0, 32, 0)
+
+
+def _page_unit(fs):
+    """The page's unit at font scale `fs`: 1 on the desk, else the font
+    scale (a canvas's h= and a button's w= are multiplied by it)."""
+    return 1 if _layout_base.metric_class() == _layout_base.DESK else fs
 HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
 _MENU_SONG = ("copy", "paste", "copies", "row", "tempo", "rate", "rename", "delete")
-_MENU_ALONE = ("into", "rate", "loop", "rename", "new", "record")
+_MENU_ALONE = ("into", "rate", "loop", "rename", "new", "record", "delsound")
 
 
 class _MenuPick:
@@ -408,9 +416,9 @@ class _Music(_ClipHost):
             s = me.cur_sfx()
             words = {"into": "Into a slot", "rate": "Rate %d" % int(s.speed) if s is not None else "Rate",
                      "loop": "Loop off" if s is not None and s.loop else "Loop", "rename": "Rename",
-                     "new": "New sound", "record": "Record"}
+                     "new": "New sound", "record": "Record", "delsound": "Delete sound"}
             icons = {"into": "plus", "rate": "sliders", "loop": "loop", "rename": "pencil",
-                     "new": "new", "record": "mic"}
+                     "new": "new", "record": "mic", "delsound": "trash"}
             keys = [k for k in _MENU_ALONE if (k != "record" or clip_record.can_record())
                     and (k not in ("rate", "loop") or not is_clip(s))]
         return [dict(k=k, label=words[k], icon=icons[k]) for k in keys]
@@ -533,6 +541,8 @@ class _Music(_ClipHost):
             self.edit(me.loop_sound)
         elif k == "new":
             self.new_sound()
+        elif k == "delsound":
+            self.delete_sound()
         elif k == "record":
             self.take(False)
             self.run("rec_open", self._pop_at(self._menu_at))
@@ -595,6 +605,22 @@ class _Music(_ClipHost):
         if me is not None:
             me.set_name(text)
         self.ws.mark_dirty()
+
+    def delete_sound(self, sure=False):
+        """Delete sound: the open sound emptied and its slots silent
+        (`MusicEditor.delete_sound`), asked first where a song plays it;
+        `sure`: that ask answered Delete."""
+        me = self.editor()
+        if me is None:
+            return
+        n = me.plays(me.sfx_idx)
+        if n and not sure:
+            self.run("del_open", ("Delete %s?" % sound_word(me, me.sfx_idx),
+                                  "Used in %d places" % n if n > 1 else "Used in 1 place",
+                                  self._pop_at(self._menu_at)))
+            return
+        me.delete_sound()
+        self.done()
 
     def new_sound(self):
         """A new sound at the end of the bank, alone."""
@@ -925,7 +951,8 @@ class _Music(_ClipHost):
 class MusicEditorUI(_Music):
     """The music editor's UI: the host of the handheld page, the keys and
     the preview. One instance lives on Workstation (`self.music_ui`), built
-    once in Workstation.__init__; `ws.music_ui.build()` is called lazily
+    at its first use and let go as the Editor is left
+    (`Workstation.release_editor`); `ws.music_ui.build()` is called lazily
     from `set_menu_view("music")` the first time a cart's music editor is
     opened."""
 
@@ -1074,8 +1101,10 @@ class MusicEditorUI(_Music):
         it moved."""
         me = self.musicedit
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
+        # the canvases' h= in the page's unit, which the engine multiplies by
+        pu = fs // _page_unit(fs)
         if me is None:
-            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * fs, "", 24 * fs, [], "", 12,
+            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * pu, "", 24 * pu, [], "", 12,
                     [], "", 0)
         else:
             th = self.ws.theme_colors
@@ -1095,8 +1124,8 @@ class MusicEditorUI(_Music):
                 grid, grid_at, rh = self._grid_rows(me)
             hints = self._hints(me)
             vals = (False, self._empty(me), clip, clip_record.can_record(), self.music_preview is not None,
-                    bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * fs,
-                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid)
+                    bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * pu,
+                    step, 24 * pu, grid, grid_at, rh, hints) + self._names(me, grid)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -1121,7 +1150,8 @@ class MusicEditorUI(_Music):
         n = me.slot_count() if song else len(me.bank.sfx)
         at = (me.slot if song else me.sfx_idx) // k
         # in the page's unit: a labelled button's natural width is its word's in the UI font and 28
-        hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui")) // fs) + 28
+        hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui"))
+               // _page_unit(fs)) + 28
         made = (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx, me.track_idx, n, flash, k, ph,
                 th.get("surface_light", False), hw)
         got = self._parts.get("chips")
@@ -1661,14 +1691,16 @@ class SoundPane(_Music):
 
     def head_vals(self, desk):
         """The Song pane's header tools (editor_head.py): whether there is a
-        song, whether it plays, its Tempo, whether the sounds menu stands in
-        for a Sounds list the desk does not show."""
+        song, whether the editor plays anything (its play then stops it,
+        `play_song`), its Tempo and whether slower and faster change it,
+        whether the sounds menu stands in for a Sounds list the desk does
+        not show."""
         me = self.editor()
         if me is None:
-            return (False, False, "", False, False, False)
-        mu = self.mu
-        return (True, mu.music_preview is not None and mu.music_preview[0] == "song",
-                tempo_word(me.cur_track().speed), False, not desk.shows("sounds"), False)
+            return (False, False, "", False, False, False, False, False)
+        word, slow, fast = self._tempo_vals(me)
+        return (True, self.mu.music_preview is not None, word, slow, fast, False, not desk.shows("sounds"),
+                False)
 
     def head_act(self, desk, op):
         """A Song pane header tool: play, faster, slower or the sounds menu."""

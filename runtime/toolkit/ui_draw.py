@@ -411,6 +411,9 @@ ALIGN_RIGHT = 2
 # what is under it (the home's card verbs, the Music editor's slot menu), in
 # frame milliseconds.
 LONG_PRESS_MS = 500
+# The console's double click: a second press this soon after the first, in
+# milliseconds.
+DOUBLE_MS = 400
 
 # --- metric slots -------------------------------------------------------------
 # One tuple per kind (`metrics(kind)`); the constants are its indices, and
@@ -1232,6 +1235,18 @@ def hint_kind(name=None):
     return INPUTS[_C.hint_input()]
 
 
+# The band's verbs only a pad's X and Y press, and the button's bit
+# (moy_uitree.h's UIT_PAD_X, UIT_PAD_Y): the page's menu and more roles.
+PAD_ROLES = (("options", 1), ("more", 2))
+
+
+def pad_roles(hints):
+    """The (words, bit) of each verb of band `hints` (verb, words, ...) that
+    only a pad's X or Y press (`PAD_ROLES`)."""
+    got = {hints[i]: hints[i + 1] for i in range(0, len(hints) - 1, 2)}
+    return tuple((got[v], bit) for v, bit in PAD_ROLES if got.get(v))
+
+
 def hints(cv, th, rect, items, desk=False, draw=True, answer=True):
     """Keycap hints in band `rect`, from its left (the public `ui.hints`'s
     part, for chrome that lays itself out): `items` alternate an action --
@@ -1882,6 +1897,12 @@ def moving_take():
     return got
 
 
+def moving_mark():
+    """A page drawn this frame moves on its own: `moving_take` answers True
+    next (a reader that took the answer to learn one page's puts it back)."""
+    _MOVING[0] = True
+
+
 def again_take():
     """Whether a pass drawn since the last call changed what it had drawn
     before the change and owes the next frame (`AppHost.again`): the console
@@ -1978,6 +1999,9 @@ POINTER = [None]
 # The host the console's pointer hovered last (`AppHost.point`), or None: its
 # page says the pointer's shape there (`AppHost.cursor`).
 UNDER = [None]
+# The pointer's press was taken this frame by a second finger
+# (runtime/shell/two_fingers.py): its release, this frame, activates nothing.
+TAKEN = [False]
 
 
 def paste_text():
@@ -2076,6 +2100,16 @@ def app_reveal(ctx, on):
         _C.api_run_reveal(bool(on))
     else:
         _C.api_reveal(ctx, bool(on))
+
+
+def app_glass_key(ctx, key):
+    """Key `key` the on-screen keyboard typed into `ctx`'s page, which its
+    input brings next: a secret field draws it plain a while, as a phone's
+    keyboard shows it. A keyboard's key or a paste never shows."""
+    if ctx is RUN_CTX:
+        _C.api_run_glass_key(int(key))
+    else:
+        _C.api_glass_key(ctx, int(key))
 
 
 def app_show_focus(ctx):

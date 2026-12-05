@@ -741,9 +741,13 @@ the shows, claims and copies hold, at the place the mice have moved the
 pointer to since the frame last took them, so the pointer moves at the
 mouse's rate however long a frame takes. It is an
 overlay outside this model, not a seventh invalidation mechanism: nothing
-the console paints ever holds it, so a move is no change to any surface,
-no frame and no damage, and a run in the kernel's front shows it too. The
-console only binds the plane and hands it the shape (`_plane_frame`).
+the console paints ever holds it, so a hover's move is no change to any
+surface, no frame and no damage, and a run in the kernel's front shows it
+too. A HELD pointer's move is still the pointer leg's (Class C above): a
+touch contact sets no mouse button, so its place while held
+(`Workstation.ptr_state`) is the only thing that asks for a window drag's
+or a stroke's frame. The console only binds the plane and hands it the
+shape (`_plane_frame`).
 Where the console draws the cursor itself (the S3s, the host), a visible
 cursor's move keeps the desk's quiet path: the cursor puts back what lay
 under its own stamp in each retained buffer (`pointers.Under`), so the
@@ -1078,7 +1082,11 @@ enough: where the last painted frame showed something moving on its own
 outside the windows (`desk_moves`: an unlock's banner, a notice, a live
 wallpaper) and it is still now, that frame does not hold this one -- the
 banner it showed has gone -- so this frame is a change (`_moved_f`): the
-desk renders whole and is cached again, and its repeats follow it. A
+desk renders whole and is cached again, and its repeats follow it. The
+banners' part of `desk_moves` is read off the frame's overlay signature,
+the one read of their deadlines the stack was built from, so a banner whose
+time runs out mid-frame is drawn and moves the desk in the same frame, or
+neither. A
 repeat counts as its frame painted once more for every per-buffer streak
 it stands in for, the desk's, each window's stamp and chrome, and the
 chips' (`_repeat_note`), so a tap after it draws no chrome and restores no

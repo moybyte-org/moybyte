@@ -154,6 +154,23 @@ _save_wait = _native.save_wait
 _pmem_tidy = _native.pmem_tidy
 
 
+# errno ENOSPC: what every store's filesystem (FAT on a card, littlefs on the
+# P4s' flash, the host's) raises for a write that does not fit.
+ENOSPC = 28
+
+
+def store_full(exc):
+    """True for an error that says the store has no room left. A copy or an
+    install that fails this way is a notice to the kid ("No room left on this console"), never
+    a silent half-cart: its writer removes what it had written."""
+    if not isinstance(exc, OSError):
+        return False
+    code = getattr(exc, "errno", None)
+    if code is None and exc.args:
+        code = exc.args[0]
+    return code == ENOSPC
+
+
 def _copy(src, dst):
     """Copy a file by read/write (no shutil on MicroPython). Overwrites the
     destination in place, so the previous good file is never deleted ahead of a

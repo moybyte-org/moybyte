@@ -663,6 +663,14 @@ static int u_check_134(const moy_u_space_t *u, const char *prefix, size_t n, uin
         && U_BUF0(dst, u_n((size_t)cap, 1), MOY_U_W);
 }
 
+// 136 moy_files_restore
+_Static_assert(U_REGS(const char *) + U_REGS(const char *) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_files_restore's registers");
+static int u_check_136(const moy_u_space_t *u, const char *kind, const char *name, void *restored, size_t restored_cap) {
+    return U_STR(kind)
+        && U_STR(name)
+        && U_BUF(restored, u_n((size_t)restored_cap, 1), MOY_U_W);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -761,6 +769,7 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 132: fn = (u_check_fn *)(void *)u_check_132; break;
     case 133: fn = (u_check_fn *)(void *)u_check_133; break;
     case 134: fn = (u_check_fn *)(void *)u_check_134; break;
+    case 136: fn = (u_check_fn *)(void *)u_check_136; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

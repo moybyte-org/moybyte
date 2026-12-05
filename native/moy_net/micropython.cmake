@@ -48,6 +48,17 @@ target_sources(usermod_moy_net INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_lora.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_net.c)
 
+# -Os after the build's own level (the consoles build -O2) for Monocypher: a
+# signature is checked or made at a connection's start or an update's check,
+# never on a frame's path. A usermod source is compiled where the image's
+# executable links it, the project's top directory, so the property is set
+# there as well as here.
+set_source_files_properties(
+    ${CMAKE_CURRENT_LIST_DIR}/monocypher/monocypher.c
+    ${CMAKE_CURRENT_LIST_DIR}/monocypher/monocypher-ed25519.c
+    DIRECTORY ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
+    PROPERTIES COMPILE_OPTIONS -Os)
+
 target_include_directories(usermod_moy_net INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/monocypher

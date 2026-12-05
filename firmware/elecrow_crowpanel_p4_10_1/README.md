@@ -175,7 +175,8 @@ the card in, the first boot after a flash installed the browser console
 add-on there (the pack is 2.2 MB, the internal store had 1.2 MB free) and the
 webhost's page state read READY; the following boots start no add-on step and
 raise no WiFi (`ws.wifi.driver_up` false at the desk). A fresh boot's
-internal SRAM there is the baseline of the suite's idle guard.
+internal SRAM there is what the suite's perf start probe holds to the
+board's history.
 
 ## First flash (2026-11-20)
 

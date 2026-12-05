@@ -433,9 +433,9 @@ background", with no names: one gate, `runtime/system/front.py`'s `take`,
 reads it for every way a process brings an app to the front
 (`between_apps.md` §1 lists them). The run on screen needs no permission,
 the shell is never gated, and a process in the background without `front`
-gets its request as a notification it can be opened from (§7). A process's
-request that goes through runs at the console's next frame start, never
-inside the process's own call (`front.py`'s `run_due`). A run is
+gets its request as a notification it can be opened from (§7). A request
+that goes through, the shell's own included, runs at the console's next
+frame start, never inside the asker's own call (`front.py`'s `run_due`). A run is
 named by its pid (`moybyte` verbs, the current process) or by its role
 grant (`Procs.pid_of`, the nav role's verbs: a system app's grant is the
 shell's, one no run holds is gated), never by the app id it claims.
@@ -610,7 +610,8 @@ console's first drawn frame, and the user can turn that off in Settings),
 the user's **on or off** from Settings' Services (owner, 2026-12-02;
 `runtime/system/console_services.py`, the settings row `service_run`),
 which outranks the manifest: on, it starts at boot; off, it does not and
-its app's own start is refused), its **restart
+its app's own start is refused; a Zero's are set from the page it serves,
+owner 2026-12-04, `device/zero_svc.py`), its **restart
 policy** and its log lines under its process id (§9): start, stop, kill,
 exit with its code, each rung, each restart and the cap. The policy says
 what follows an end nobody asked for (an exit, a crash, a start killed at

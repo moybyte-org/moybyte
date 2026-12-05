@@ -149,10 +149,10 @@
 #define MOY_KERNEL_PANEL_H                  (240)
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
-// The boot animation (native/moy_kernel/moy_boot.h): moy_lcd's kblit, klend
-// and kback, at up to this many frames a second.
+// The boot animation (native/moy_kernel/moy_boot.h): moy_lcd's kblit, klend,
+// kback, kband and kland, at up to this many frames a second.
 #define MOY_KERNEL_BOOT_PLAY                (1)
-#define MOY_BOOT_PLAY_FPS                   (30)
+#define MOY_BOOT_PLAY_FPS                   (60)
 
 // The VM stop (docs/history/kernel_cartpath_2026-10.md section 5): this board's lever.
 // The kernel stops the VM for a VM-free game whose fit check fails with the VM
@@ -202,6 +202,11 @@
 // PSRAM share (native/moy_play/moy_play.h). One 320x240 layer: a
 // scroll cart's 384,000-byte world is freed at exit and allocated again.
 #define MOY_GLASS_POOL_BYTES                (160 * 1024)
+
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, as many as the PSRAM has, from
+// the one 32 MB table the image's flash mappings and the PSRAM heap share.
+#define MOY_PAGES_WINDOW_KIB                (8 * 1024)
 
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).

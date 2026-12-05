@@ -183,19 +183,29 @@ void MOY_KERNEL_PANEL(lend)(void);
 const uint16_t *MOY_KERNEL_PANEL(back)(void);
 #if MOY_BOOT_PLAY_SCAN
 // A panel that scans its own buffers (the P4s' DSI): buffer n, which blit
-// makes the one scanned, waited out until it is.
+// makes the one scanned, waited out until it is; show does the same for one
+// only an engine wrote, nothing of it in the cache to push out.
 uint16_t *MOY_KERNEL_PANEL(fbn)(int n);
+int MOY_KERNEL_PANEL(show)(const uint16_t *fb);
 #else
 // A panel written over a bus (the S3s' SPI): the `w` x `rows` window at
-// (x, y), its rows packed in internal SRAM, shipped and waited out; where
-// the card shares the bus (the T-Deck) the store's lock is held across it.
-// Every edge on a multiple of 8: the Guition S3's panel takes no window
-// off its 8-pixel grid.
+// (x, y), its rows packed in internal SRAM, queued: band returns once it is
+// on its way, so the next band is drawn while it goes, and the next band,
+// land, blit or back waits it out. `px` is read until then where the glass
+// ships the rows as they are (the T-Deck), and only until band returns
+// where it turns them into a slot of its own first (the Guition S3). Where
+// the card shares the bus (the T-Deck) the bus's turn is held from its arm
+// until it has landed, and a card transfer waits one band at most
+// (modmoy_lcd.c, THE BUS'S TURN). Every edge on a multiple of 8: the Guition S3's
+// panel takes no window off its 8-pixel grid.
 int MOY_KERNEL_PANEL(band)(const uint16_t *px, int x, int y, int w, int rows);
-// Internal DMA memory the glass's own engine keeps and the lent task may
-// draw into: the engine's bounce slot `i` that band leaves alone, its bytes
-// into *n; NULL past the last. The animation's band and scratch live there,
-// so it takes no internal SRAM of its own beside the booting VM.
+int MOY_KERNEL_PANEL(land)(void);
+// The internal DMA memory the glass's own engine keeps that the lent task
+// may draw into: the engine's bounce slot `i` that band leaves alone, its
+// bytes into *n; NULL past the last. The animation's bands and scratch live
+// there, so it takes no internal SRAM of its own beside the booting VM. A
+// glass whose band copies the rows lends one slot, one band's worth; one
+// that ships them as they are, room for two.
 uint8_t *MOY_KERNEL_PANEL(slot)(int i, size_t *n);
 #endif
 #endif

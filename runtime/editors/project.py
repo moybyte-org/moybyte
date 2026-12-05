@@ -150,7 +150,7 @@ class Project(ProjectStore):
         paint/map there is only ever one live SceneEditor per open project (no
         theme-editor-style alias rides the same class on different data), so no
         identity guard beyond "an editor is actually open" is needed."""
-        se = getattr(self.ws.scene_ui, "sceneedit", None)
+        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
         return getattr(se, "_hist", None) if se is not None else None
 
     def _music_history(self):
@@ -158,7 +158,7 @@ class Project(ProjectStore):
         guarded on the live AudioBank identity like _paint_history (the bank a
         MusicEditor edits is `ws.run.audio.bank`; commit_sounds only wants
         the ops for THIS project's bank)."""
-        me = getattr(self.ws.music_ui, "musicedit", None)
+        me = getattr(self.ws.built("music_ui"), "musicedit", None)
         au = self.ws.run.audio
         if me is not None and au is not None and getattr(me, "bank", None) is au.bank:
             return getattr(me, "_hist", None)

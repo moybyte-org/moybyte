@@ -80,10 +80,14 @@ def test_the_ssh_switch_is_kept_and_a_password_set_while_off_serves_nothing(ws, 
     assert ws.system.get(ssh_service.SWITCH) is False
 
 
-def test_the_switch_never_crosses_to_a_browser():
+def test_the_switch_never_crosses_from_a_console_to_a_browser():
+    """A console's switches are its glass's; a Zero's services' are its
+    page's, its only screen (moy_sync.HEADLESS_KEYS)."""
     from runtime import moy_sync
     assert moy_sync.key_class(ssh_service.SWITCH) == moy_sync.BOARD
     assert moy_sync.key_class(S.RUN_KEY) == moy_sync.BOARD
+    assert moy_sync.key_class(S.RUN_KEY, headless=True) == moy_sync.PORTABLE
+    assert moy_sync.key_class(ssh_service.SWITCH, headless=True) == moy_sync.BOARD
 
 
 # -- an app's service -----------------------------------------------------------
@@ -115,6 +119,40 @@ def test_an_app_service_turned_off_is_refused_its_app_s_start(ws, mesh, monkeypa
     assert "moymesh" not in S.SCHED.asked
     ws.system.set(S.RUN_KEY, {})                  # no choice: as its manifest asks
     assert S.SCHED.own(5, "start") == 0 and S.SCHED.asked["moymesh"][1] == "start"
+
+
+@pytest.fixture
+def zero():
+    """This page served by a Zero that runs services (its live socket's 'H',
+    scheduler.on_board), none of them yet."""
+    S.on_board((), budget=(256, 200))
+    yield
+    S.on_board(())
+    S.BOARD_BUDGET = None
+
+
+def test_a_zeros_page_lists_its_services_and_leaves_their_start_to_it(ws, mesh, zero,
+                                                                      monkeypatch):
+    """The page a Zero serves lists that Zero's apps' services though it has
+    no radio of its own, as running on the board; a switch turned there is
+    kept (it crosses to the Zero, which starts or stops the service:
+    tests/test_zero_svc.py) and the page starts nothing of its own."""
+    from runtime.host import lora_sim
+    lora_sim.remove()
+    started = []
+    monkeypatch.setattr(S, "start_cart", lambda w, c, sched=None: started.append(c["id"]))
+    r = rows(ws)["app:moymesh"]
+    assert not r["on"] and r["line"] == CS.BOARD_LINE % "Moy Mesh" and r["need"] == ""
+    CS.turn(ws, "app:moymesh", True)
+    assert S.SCHED.choice("moymesh") is True and started == []
+    S.on_board(("moymesh",), budget=(256, 100))
+    ws.system.set(S.RUN_KEY, {})
+    assert rows(ws)["app:moymesh"]["on"], "with no choice kept, on while the Zero runs it"
+    S.on_board((), budget=(16, 16))
+    assert "app:moymesh" not in rows(ws), "one the Zero cannot hold needs what the page lacks"
+    lora_sim.install()                            # a page with the radio relayed
+    CS.turn(ws, "app:moymesh", True)
+    assert started == ["moymesh"], "one the Zero's budget cannot hold runs in the page"
 
 
 @pytest.mark.first_run

@@ -12,8 +12,8 @@
 // itself with a first edge.
 //
 // GSL3680: RAM-loaded -- after every reset the host streams the board's
-// firmware into it (5-byte records: a register, then four bytes, of which a
-// page select at 0xF0 sends one), the sequence of the vendor's driver and
+// firmware into it (MOY_GSL_PAGE-byte pages: the page's number to the page
+// select 0xF0, then 32 words to offsets 0x00..0x7C, four bytes each), the sequence of the vendor's driver and
 // Linux's silead.c: the shutdown line pulsed before the first write, as
 // silead.c's power toggle and the Android driver's init_chip do, so a chip a
 // warm restart left wedged is reset before it is spoken to, and a bring-up
@@ -192,12 +192,15 @@ static bool gsl_bring_up(moy_touchdev_t *d, const moy_i2c_t *bus,
     gsl_w8(d, bus, GSL_POWER, 0x00);
     bus->sleep_ms(bus->ctx, 20);
     gsl_reset_chip(d, bus, reset, reset_ctx);
-    size_t n = d->fw_len / 5;
+    size_t n = d->fw_len / MOY_GSL_PAGE;
     for (size_t i = 0; i < n; i++) {
-        const uint8_t *r = &d->fw[i * 5];
-        gsl_w(d, bus, r[0], &r[1], r[0] == GSL_PAGE ? 1 : 4);
+        const uint8_t *p = &d->fw[i * MOY_GSL_PAGE];
+        gsl_w(d, bus, GSL_PAGE, p, 1);
+        for (uint8_t k = 0; k < 32; k++) {
+            gsl_w(d, bus, (uint8_t)(k * 4), &p[1 + 4 * k], 4);
+        }
     }
-    d->loaded = (uint32_t)n;
+    d->loaded = (uint32_t)(n * 33);
     gsl_startup(d, bus);
     gsl_reset_chip(d, bus, reset, reset_ctx);
     gsl_startup(d, bus);

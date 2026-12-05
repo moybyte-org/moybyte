@@ -86,22 +86,27 @@ def _key(cc):
     return h.hexdigest()[:16]
 
 
-def build():
+def build(shared=False):
     """The harness binary, or (None, reason). Raises on a compile FAILURE --
-    an absent compiler and a broken tree are not the same absence."""
+    an absent compiler and a broken tree are not the same absence. `shared`
+    builds the engine and the stubs as a library instead, without main.c's
+    scenarios: a host compositor's fold verbs over the real moy_fold.c
+    (tests/fold_host.py)."""
     cc = _cc()
     if cc is None:
         return None, "no C compiler (tried $CC, cc, gcc)"
+    sources = ("harness.c",) if shared else SOURCES
+    stem = "moy_flush_lib-%s.so" if shared else "moy_flush_harness-%s"
     try:
-        exe = CACHE / ("moy_flush_harness-" + _key(cc))
+        exe = CACHE / (stem % _key(cc))
         if exe.exists():
             return str(exe), None
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = str(exe) + ".tmp%d" % os.getpid()
-        cmd = ([cc] + CFLAGS
+        cmd = ([cc] + CFLAGS + (["-shared", "-fPIC"] if shared else [])
                + ["-I", str(HARNESS / "stubs"), "-I", str(HARNESS),
                   "-I", str(ENGINE)]
-               + [str(HARNESS / name) for name in SOURCES]
+               + [str(HARNESS / name) for name in sources]
                + [str(ENGINE / name) for name in ENGINE_SOURCES]
                + ["-o", tmp])
         proc = subprocess.run(cmd, capture_output=True, text=True)

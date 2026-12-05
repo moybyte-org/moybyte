@@ -224,6 +224,13 @@ typedef struct {
     // the pipeline is not to be had. NULL: none.
     int (*bounce)(void *ctx, int fb, int pw, int ph, int fx, int fy, int paint,
                   int w, int h, int sx, int sy, int bw, int bh, int angle, bool nb);
+    // A quiet game frame's copy and scale in one queued job: MOY_ROT_GAME
+    // (sw x sh) copied into MOY_ROT_SCRATCH, then scaled and turned by
+    // `angle` into scan buffer `fb` at (px, py). Its transactions (2, the
+    // copy's first), 0 when this frame takes the engine's copy, <0 when it
+    // is not to be had. NULL: none.
+    int (*copy_scale)(void *ctx, int fb, int pw, int ph, int px, int py, int sw, int sh,
+                      int scale, int angle);
     void (*paint)(void *ctx);           // composite the game into the paint buffer
     bool (*quiet)(void *ctx);           // nothing but the game drew this frame
     void (*scratch)(void *ctx, size_t n);   // MOY_ROT_SCRATCH holds n bytes
@@ -257,7 +264,8 @@ typedef struct {
     int pw, ph, w, h, angle;
     int32_t seq[3], rseq[3], shows;
     int front, back, pi, pending, keep;
-    bool async, bounce, has_game, has_stamp;
+    bool async, bounce, copy_scale, has_game, has_stamp;
+    bool game_painted;          // the marked game is in the paint buffer already
     int32_t bounce_min_px;      // a block this big goes through the bounce
     bool stale_full[3];
     uint8_t nstale[3];
@@ -274,7 +282,7 @@ typedef struct {
     uint32_t vsync_waits, full_n, full_us, rect_n, rect_us, copies, grown;
     uint32_t dmg_n, dmg_rects, dmg_declined, bounced, stamp_n, refused;
     uint32_t def_n, pres_n, late_n, fences, fence_us, wait_n, wait_us;
-    uint32_t strip_n, strip_covered;
+    uint32_t strip_n, strip_covered, copied;
     bool flushed, flushed_stamp;    // a frame was flushed; its first op a stamp
 } moy_rot_t;
 
@@ -284,6 +292,12 @@ void moy_rot_init(moy_rot_t *r, const moy_rot_ops_t *ops, int pw, int ph, int an
                   bool async, bool bounce);
 void moy_rot_set_angle(moy_rot_t *r, int angle);
 void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h);
+// The game this frame marked, composited into the paint buffer NOW rather
+// than at the flush: the console paints over it (the pause card, a toast
+// over a fullscreen game; the S3 fold's `disarm_scale_fold`), and the
+// flush then rotates the paint buffer that holds both, never the game
+// alone and never the game composited over them. No-op with none marked.
+void moy_rot_paint_game(moy_rot_t *r);
 // A rect the frame wrote beside the game, inside the paint buffer (the
 // touch pad the kernel's front draws, native/moy_input/moy_tpad.h): clear
 // of the game they ride a quiet game frame, rotated from the paint buffer;

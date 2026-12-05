@@ -49,3 +49,12 @@ in) wipes and rewrites it, so a stale copy cannot survive; never hand-edit it.
   and why.
 - `glab` takes the project as `-R moybyte-group/moybyte`; GitLab answers an
   issue's address as `/-/work_items/N`.
+- **A new issue follows `.gitlab/issue_templates/`** (`Bug.md`, `Feedback.md`):
+  its `###` questions are the description's headings, its title is prefixed
+  `[Bug]` or `[Feedback]`, and its `/label` becomes `-l`, beside the
+  taxonomy's labels (`glab issue create -R … -t … -l … -d "$(cat body.md)"`).
+  GitLab offers a template, in the web form and to `--template`, only from the
+  default branch, `master`, so one that is only on `dev` is offered by neither;
+  write its headings by hand from `dev`'s file.
+- `make sync-issues` needs the main checkout's venv (`make setup` there; a
+  `tools/worktree.py` worktree links that one): `make` refuses without it.

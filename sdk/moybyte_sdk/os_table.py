@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 136
+VERSION = 137
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -21,6 +21,7 @@ WASM_APP = {
     'files_readable': ('files',),
     'files_ready': ('files',),
     'files_rename': ('files',),
+    'files_restore': ('files',),
     'files_save': ('files',),
     'moybyte_aes_ccm_open': (),
     'moybyte_aes_ccm_seal': (),
@@ -145,6 +146,7 @@ WASM_OS = {
     'files_readable': ('files',),
     'files_ready': ('files',),
     'files_rename': ('files',),
+    'files_restore': ('files',),
     'files_save': ('files',),
     'hmac_sha256': (),
     'item_read': (),
@@ -309,6 +311,7 @@ ELF = {
     133: ('moy_game_erase', ()),
     134: ('moy_game_list', ()),
     135: ('moy_lobby', ()),
+    136: ('moy_files_restore', ('files',)),
 }
 
 # the ordinals of the retired rows, which no module built now calls
@@ -330,6 +333,7 @@ PY = {
     'files.new_name': ('files',),
     'files.ready': ('files',),
     'files.rename': ('files',),
+    'files.restore': ('files',),
     'files.save': ('files',),
     'files.save_text': ('files',),
     'moybyte.aes_ccm_open': (),
@@ -405,6 +409,7 @@ LUA = {
     'files.new_name': ('files',),
     'files.ready': ('files',),
     'files.rename': ('files',),
+    'files.restore': ('files',),
     'files.save': ('files',),
     'files.save_text': ('files',),
     'moybyte.aes_ccm_open': (),

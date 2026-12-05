@@ -87,6 +87,7 @@ static const char *const ut_kind_names_[] = {
 
 // Each prop of the node made last, by its contract type: an int, a bool, else its
 // source (a list prop's items one call each). A prop a kind lacks is refused at its call.
+static inline int32_t ut_p_acts(const char *v) { return ut_prop_("acts", v); }
 static inline int32_t ut_p_align(const char *v) { return ut_prop_("align", v); }
 static inline int32_t ut_p_alone(int v) { return ut_prop_("alone", v ? "True" : "False"); }
 static inline int32_t ut_p_anchor(const char *v) { return ut_prop_("anchor", v); }

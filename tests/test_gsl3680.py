@@ -52,12 +52,15 @@ def _chip(i2c, fw=b"", **knobs):
     return t
 
 
-def fw_blob(entries):
-    return b"".join(struct.pack("<BI", o, v) for o, v in entries)
+def fw_pages(pages):
+    """The firmware as the driver takes it (tools/gen_gsl_fw.py's pages): each
+    page's number, then its 32 words, the ones not given 0."""
+    return b"".join(bytes([n]) + struct.pack("<32I", *(list(words) + [0] * (32 - len(words))))
+                    for n, words in pages)
 
 
 def test_the_firmware_upload_writes_page_selects_as_one_byte_and_data_as_four():
-    fw = fw_blob([(0xF0, 0x02), (0x00, 0x11223344), (0x04, 0xAABBCCDD), (0xF0, 0x03)])
+    fw = fw_pages([(0x02, [0x11223344, 0xAABBCCDD]), (0x03, [])])
     i2c = FakeI2C({0xB0: b"\x5a\x5a\x5a\x5a"})
     chip = _chip(i2c, fw)
     assert chip.gsl_init(FakePins()) is True and chip.available
@@ -66,13 +69,14 @@ def test_the_firmware_upload_writes_page_selects_as_one_byte_and_data_as_four():
     assert (0x00, b"\x44\x33\x22\x11") in data          # little-endian, four bytes
     assert (0x04, b"\xdd\xcc\xbb\xaa") in data
     assert (0xF0, b"\x03") in data
-    assert chip.loaded == 4
+    assert data[3:] == [(0xF0, b"\x03"), (0x00, bytes(4)), (0x04, bytes(4))]   # in page order
+    assert chip.loaded == 66
 
 
 def test_the_vendor_reset_dance_brackets_the_upload():
     i2c = FakeI2C({0xB0: b"\x5a\x5a\x5a\x5a"})
     pins = FakePins()
-    chip = _chip(i2c, fw_blob([(0x00, 1)]))
+    chip = _chip(i2c, fw_pages([(0x02, [1])]))
     chip.gsl_init(pins)
     regs = [w[0] for w in i2c.writes]
     # pulse, clear, reset, LOAD, startup, reset, startup: the 0xE0 power
@@ -104,7 +108,7 @@ def test_the_shutdown_pulse_comes_before_the_first_write():
     0xB0 read 0, until one pulsed first). The pulse is the first thing the
     chip sees, as silead.c's power toggle and the Android init_chip do."""
     i2c = FakeI2C({0xB0: b"\x5a\x5a\x5a\x5a"})
-    chip = _chip(i2c, fw_blob([(0x00, 1)]))
+    chip = _chip(i2c, fw_pages([(0x02, [1])]))
     chip.gsl_init(PinsOnTheWire(i2c))
     assert i2c.writes[0] == ("PIN", True)
 
@@ -114,7 +118,7 @@ def test_the_clear_writes_the_touch_count_register_not_0x88():
     0x80 (the touch count) = 1, the clock, 0xE0 run. 0x88 is no register of
     that sequence."""
     i2c = FakeI2C({0xB0: b"\x5a\x5a\x5a\x5a"})
-    chip = _chip(i2c, fw_blob([(0x00, 1)]))
+    chip = _chip(i2c, fw_pages([(0x02, [1])]))
     chip.gsl_init(FakePins())
     head = [w for w in i2c.writes[:4]]
     assert head == [(0xE0, b"\x88"), (0x80, b"\x01"), (0xE4, b"\x04"), (0xE0, b"\x00")]
@@ -123,7 +127,7 @@ def test_the_clear_writes_the_touch_count_register_not_0x88():
 
 def test_a_chip_that_never_signs_is_not_available():
     i2c = FakeI2C({0xB0: b"\x00\x00\x00\x00"})
-    chip = _chip(i2c, fw_blob([(0x00, 1)]))
+    chip = _chip(i2c, fw_pages([(0x02, [1])]))
     assert chip.gsl_init(FakePins()) is False and not chip.available
     assert chip.gsl_tries == 2 and chip.gsl_sig == 0         # MOY_GSL_TRIES
 
@@ -133,10 +137,10 @@ def test_a_bring_up_that_does_not_sign_runs_once_more():
     firmware uploaded again."""
     answers = iter([b"\x00\x00\x00\x00", b"\x5a\x5a\x5a\x5a"])
     i2c = FakeI2C({0xB0: lambda: next(answers)})
-    chip = _chip(i2c, fw_blob([(0x00, 1)]))
+    chip = _chip(i2c, fw_pages([(0x02, [1])]))
     assert chip.gsl_init(FakePins()) is True and chip.available
     assert chip.gsl_tries == 2
-    assert [w[0] for w in i2c.writes].count(0x00) == 2   # the record, twice
+    assert [w[0] for w in i2c.writes].count(0x00) == 2   # the page's first word, twice
 
 
 def test_a_board_sleep_lasts_at_least_what_was_asked():
@@ -284,14 +288,23 @@ def test_a_release_is_news_and_a_failed_read_is_not():
     assert _poll(t, 20) is None and t.fresh is True
 
 
-def test_the_boards_firmware_is_the_c_array_it_uploads():
-    """The Guition P4's firmware is its board's C array: 4587 five-byte
-    records, a page select first."""
+def test_the_boards_firmware_is_the_vendors_table():
+    """The Guition P4's firmware is its board's C array, deflated pages that
+    inflate to its count of them and are, as (offset, value) records, the
+    vendor's 4587 as first transcribed (their sha256, 2026-09-06)."""
+    import hashlib
     import re
+    import zlib
     from pathlib import Path
     src = (Path(__file__).resolve().parent.parent / "firmware" / "guition_jc8012p4a1c"
            / "boards" / "MOYBYTE_GUITION_P4" / "gsl_fw_jc8012.c").read_text()
     body = src[src.index("moy_gsl_fw[] = {"):src.index("};")]
-    data = [int(b, 16) for b in re.findall(r"0x([0-9a-f]{2}),", body)]
-    assert len(data) == 4587 * 5
-    assert data[0] == 0xF0
+    paged = zlib.decompress(bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2}),", body)), -15)
+    pages = int(re.search(r"moy_gsl_fw_PAGES = (\d+);", src).group(1))
+    assert len(paged) == pages * 129
+    records = b"".join(struct.pack("<BI", 0xF0, paged[i]) + b"".join(
+        bytes([k * 4]) + paged[i + 1 + 4 * k:i + 5 + 4 * k] for k in range(32))
+        for i in range(0, len(paged), 129))
+    assert len(records) == 4587 * 5
+    assert hashlib.sha256(records).hexdigest() == \
+        "d92ad5b6a2fbb2f76f20f3403a0f862bc48afa198cc7fa81d27e3b4049e8bf00"

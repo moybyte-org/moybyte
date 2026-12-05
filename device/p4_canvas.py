@@ -277,7 +277,7 @@ class P4SystemCanvas(SystemCanvas):
 
     # -- the native composite hooks (probed via getattr by the shared code) ----
 
-    def blit_game(self, gc, ox, oy, scale, defer=False, src=None):
+    def blit_game(self, gc, ox, oy, scale, defer=None, src=None):
         # A cart-declared VIEW (`view(w, h)`, e.g. celeste's 128x128 p8 screen):
         # crop the source rect into a scratch layer via one dest-clipped blit565
         # with a NEGATIVE dest offset (no crop kernel needed), then scale the
@@ -302,7 +302,7 @@ class P4SystemCanvas(SystemCanvas):
             gc = scr
         return self._blit_game_full(gc, ox, oy, scale, defer)
 
-    def _blit_game_full(self, gc, ox, oy, scale, defer=False):
+    def _blit_game_full(self, gc, ox, oy, scale, defer=None):
         """wm_paint._blit_game's device path (#58/#73): integer-scale the
         game canvas into this surface at (ox, oy) through the game composite
         (moy_glass.game_composite, native/moy_glass/moy_present_game.c): the
@@ -318,6 +318,9 @@ class P4SystemCanvas(SystemCanvas):
         to P4Compositor.flush -> present_pending, so the DMA overlaps the next
         frame's input poll (#58 composite-overlap budget lever). Full-paint
         frames pass defer=False so the following chrome never races the DMA.
+        defer=None is the console's full-screen composite (`composite_game`),
+        synchronous here, whose overlays tell the compositor when they paint
+        over it (`disarm_scale_fold`).
         NOTE the DOUBLE GAME CANVAS (copy-on-swap so the pending composite
         could go fence-free) was built and REVERTED 2026-07-28: windowed
         Brick Siege 56 -> 41fps; #58 has the numbers."""
@@ -334,10 +337,14 @@ class P4SystemCanvas(SystemCanvas):
         # synchronously -- there is no scan-out switch to defer -- and a quiet
         # frame (nothing else drew: the gates below) instead scales the game
         # straight to the scan buffer where the bilinear scale takes it. The
-        # compositor composites into the paint buffer itself (no callable).
+        # compositor composites into the paint buffer itself (no callable),
+        # at its flush -- or now, where chrome follows (defer=False: a window
+        # or the pause card over the game window), so it lands under it.
         if getattr(comp, "rotated", False):
             comp.mark_game(gc._buf, gc.w, gc.h, ox, oy, scale, None,
                            self._gates_unchanged, None)
+            if defer is False:
+                comp.disarm_scale_fold()
             return
         r = _glass_mod.game_composite(self._buf, self.w, self.h, ox, oy,
                                       gc._buf, gc.w, gc.h, scale, defer)
@@ -348,16 +355,17 @@ class P4SystemCanvas(SystemCanvas):
 
     def sync_back(self):
         SystemCanvas.sync_back(self)
-        # The frame's gate snapshot (rotated compositors): rect/rectb/print/
-        # pix are the native gates; a play frame that draws nothing but the
-        # game and the (ungated) bar strip leaves them untouched -- measured
-        # on the Guition P4, 34 frames, not one count moved.
-        if getattr(self._comp, "rotated", False):
-            st = self._gate_state
-            if st is not None:
-                self._q_fill = st[_ST_N_FILL]
-                self._q_text = st[_ST_N_TEXT]
-            self._q_clears = self._clears
+        # The frame's gate snapshot, which the rotated compositor's quiet
+        # frame reads (_gates_unchanged): rect/rectb/print/pix are the native
+        # gates; a play frame that draws nothing but the game and the
+        # (ungated) bar strip leaves them untouched -- measured on the
+        # Guition P4, 34 frames, not one count moved. Taken on every P4, so
+        # the one body runs wherever a P4 canvas does.
+        st = self._gate_state
+        if st is not None:
+            self._q_fill = st[_ST_N_FILL]
+            self._q_text = st[_ST_N_TEXT]
+        self._q_clears = self._clears
 
     def _gates_unchanged(self):
         st = self._gate_state

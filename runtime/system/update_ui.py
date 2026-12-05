@@ -57,12 +57,45 @@ from ui_draw import AppHost
 from bar_layer import mini_btn as _bar_mini_btn
 from widgets import rect_in as _in   # one hit-test
 
-from ticks import _ticks_ms, _ticks_diff
+from ticks import _ticks_ms, _ticks_diff, _dots
 
 
-def _dots():
-    """One to three dots, stepping: a wait that is still running."""
-    return "." * (1 + _ticks_ms() // 400 % 3)
+# Where a cable install is done: the website's installer (moy_ota.SITE, named
+# again here because this screen also runs in a browser, where moy_ota is
+# not), the beta's on the dev site beside it (site/build.py's CHANNELS). Both
+# sites bake every variant, and a card's picker names a build `<variant>` for
+# the install and `<variant>_update` for the update image (site/build.py's
+# `pick`), which site/flash.js picks from the address's `board` and `build`.
+# The recovery floor's `update` word names the same sites
+# (native/moy_kernel/moy_recovery_floor.c, K_INSTALL).
+SITE = "https://os.moybyte.com/"
+_VARIANTS = {"stable": "stable", "unstable": "beta"}
+
+
+def install_site(site, channel):
+    """`site`, or its dev site for the beta."""
+    return site.rstrip("/") + "/dev/" if channel == "unstable" else site
+
+
+def install_page(site, board, channel, fresh=False):
+    """The address of `site`'s install page for `channel` with `board`'s
+    image already picked: its update image, or the whole install where the
+    store starts fresh (another partition table, moy_ota.CABLE_FRESH)."""
+    return "%s?board=%s&build=%s%s#flash" % (
+        install_site(site, channel), board, _VARIANTS.get(channel, "stable"),
+        "" if fresh else "_update")
+
+
+def install_address(channel):
+    """The installer's address as a person types it on a computer."""
+    return install_site(SITE, channel).split("//")[-1].rstrip("/")
+
+
+def cable_site(u):
+    """The site a board with no OTA slot gets every next image from, by
+    cable (moy_ota's `site`), or None where it updates over the air."""
+    site = getattr(u, "site", None) if u is not None else None
+    return site() if site is not None else None
 
 
 class UpdateUI:
@@ -414,7 +447,10 @@ class UpdateUI:
                 return
             self._online_manifest = manifest
             self.offered = str(manifest.get("label") or manifest.get("version") or "")
-            self._upd_phase = "confirm_online"
+            # An image this board cannot take over the air (no OTA slot, or
+            # another partition table: moy_ota.CABLE_*) is a notice of where
+            # it installs, never a download.
+            self._upd_phase = "cable" if getattr(u, "cable", None) else "confirm_online"
         elif ph == "downloading":
             if u is None:
                 self._upd_phase = "error"
@@ -460,6 +496,34 @@ class UpdateUI:
                     self._upd_phase = "error"
                     self._upd_msg = "reset failed"
 
+    def _channel(self):
+        m = self._online_manifest or {}
+        return m.get("channel") or self.ws.toggles.ota_channel()
+
+    def open_install_page(self):
+        """The site's install page with this board's image of the channel
+        picked, opened in the browser around the console (its `page`);
+        where there is none the screen names the address instead."""
+        u = self.ws.updater
+        page = getattr(self.ws, "page", None)
+        if u is None or page is None:
+            return
+        board = (self._online_manifest or {}).get("board") or u.board()
+        page.open_link(install_page(cable_site(u) or SITE, board, self._channel(),
+                                    getattr(u, "cable", None) == "fresh"))
+
+    def _install_word(self, otherwise=""):
+        """A's word where an image goes on by cable: the install page where a
+        browser is around to open it, else `otherwise`."""
+        return INSTALL_PAGE if getattr(self.ws, "page", None) is not None else otherwise
+
+    def _cable_lines(self, say):
+        """What a board with no OTA slot is told after every check: its
+        next image goes on by cable, from the site's install page."""
+        say("This board updates by")
+        say("cable, from the install")
+        say("page at %s." % install_address(self._channel()))
+
     def _leave_every_surface(self):
         """A reboot is an exit path too (#154): every surface's edit is written
         before it (`Workstation.leave_every_surface`), an Editor window or an
@@ -496,6 +560,9 @@ class UpdateUI:
             say("no %s build for" % ("BETA" if beta else "STABLE"))
             say("this console yet.")
             say("running %s" % vlabel)
+            if cable_site(u):
+                self._cable_lines(say)
+                go = self._install_word()
             leave = "Back"
         elif phase == "handed":
             # The browser asked a console WITH GLASS to update. It gave the
@@ -510,6 +577,8 @@ class UpdateUI:
         elif phase == "uptodate":
             say("UP TO DATE")
             say("firmware %s" % vlabel)
+            if cable_site(u):
+                self._cable_lines(say)
             leave = "Back"
         elif phase == "confirm_online" and self._online_manifest:
             m = self._online_manifest
@@ -530,6 +599,17 @@ class UpdateUI:
             if kb:
                 say("%d KB download" % kb)
             go, leave = "Download", "Cancel"
+        elif phase == "cable" and self._online_manifest:
+            # Its own body on the page (`cable_body`): a heading, the words,
+            # the installer's address in a card of its own.
+            m = self._online_manifest
+            fresh = getattr(u, "cable", None) == "fresh"
+            say(CABLE)
+            say(str(m.get("label") or ("v%s" % m.get("version"))))
+            say(CABLE_WORDS[fresh])
+            say(install_address(m.get("channel")))
+            say(STORE_WORDS[fresh])
+            go, leave = self._install_word("Close"), "Back"
         elif phase == "downloading":
             done = u.dl_done if u is not None else 0
             total = u.dl_total if (u is not None and u.dl_total) else 0
@@ -619,23 +699,22 @@ class UpdateUI:
             say((self._upd_msg or "?")[:26])
             leave = "Back"
         elif phase == "rolledback":
-            # Voice: the machine did the right thing and should say so plainly.
-            # Nothing was lost, the kid did nothing wrong, and the old firmware
-            # is exactly the one they had -- so the tone is reassurance, not alarm.
-            say("The new one didn't")
-            say("start up.")
-            say("I put your old one")
-            say("back. Nothing lost.")
-            say((self._upd_msg or "?")[:26])
+            # The old firmware is exactly the one the kid had, and nothing
+            # was lost: the tone is reassurance, not alarm.
+            out.extend((MISHAP, "The new update didn't start",
+                        "Your old one is back. Nothing lost.",
+                        self._upd_msg or ""))
             leave = "Back"
         else:  # error
-            # Voice: the rollback design means a failed update truly leaves the
-            # running firmware untouched -- "Nothing changed." states that trust.
-            say("Update didn't finish.")
-            say("Nothing changed.")
-            say((self._upd_msg or "?")[:26])
+            # The rollback design leaves the running firmware untouched:
+            # "Nothing changed." states that trust.
+            out.extend((MISHAP, "Update didn't finish",
+                        "Nothing changed: your console is just as it was.",
+                        self._upd_msg or ""))
             leave = "Back"
         cap = "C6 radio" if phase and phase.startswith("c6_") else "Firmware update"
+        if phase == "cable":
+            cap = "Install by cable"
         return cap, tuple(out), go, leave
 
     def _draw_update(self, dt):
@@ -659,6 +738,18 @@ class UpdateUI:
             _bar_mini_btn("X", lay.set_back, th["danger"], cv, lay.tap_box(lay.set_back, 18, 14))
 
 
+# The `cable` phase's words, by whether the store starts fresh: the image
+# needs another partition table, or the board has no OTA slot.
+CABLE_WORDS = {
+    True: "This update changes how the board's memory is laid out, so it can't "
+          "install over Wi-Fi. Connect a cable and open this address on a computer:",
+    False: "This board can't install updates over Wi-Fi. Connect a cable and "
+           "open this address on a computer:",
+}
+STORE_WORDS = {True: "Your games and files will be erased.",
+               False: "Your games and files stay."}
+
+
 class _Damage:
     """The page's damage: the console's one dirty flag."""
 
@@ -672,13 +763,20 @@ class _Damage:
 # -- the page -------------------------------------------------------------------
 
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
+CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
+MISHAP = ("mishap",)            # a screen's first line: what happened, what it means, the cause exact
+INSTALL_PAGE = "Install page"   # A's verb where a browser opens the install page
+
 
 s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
-             tail=ui.model(key="n", n="", text=""), go_word="", leave_word="")
+             tail=ui.model(key="n", n="", text=""), go_word="", leave_word="",
+             view=ui.enum("steps", "cable", "mishap", init="steps"),
+             c_label="", c_words="", c_page="", c_store="", m_title="", m_line="", m_cause="")
 
 
-# B leaves these; A leaves the last seven too
-_LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate")
+# B leaves these; A leaves the last eight too (but where it opens the install page)
+_LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
+              "cable")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
            "c6_checking", "c6_downloading", "c6_flashing") + _LEAVE_ANY
 
@@ -686,6 +784,14 @@ _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", 
 def show(screen):
     cap, lines, go_, leave_ = screen
     s.cap, s.go_word, s.leave_word = cap, go_, leave_
+    first = lines[0] if lines else None
+    s.view = "cable" if first is CABLE else "mishap" if first is MISHAP else "steps"
+    if s.view == "cable":
+        s.c_label, s.c_words, s.c_page, s.c_store = lines[1:5]
+        lines = ()
+    elif s.view == "mishap":
+        s.m_title, s.m_line, s.m_cause = lines[1:4]
+        lines = ()
     at = lines.index(BAR) if BAR in lines else len(lines)
     s.bar = at < len(lines)
     s.frac = int(max(0.0, min(1.0, lines[at + 1])) * 1000) if s.bar else 0
@@ -710,6 +816,11 @@ def go():
         u._start_download()
     elif ph == "c6_confirm":
         u._start_c6_download()
+    elif ph == "cable" or (ph == "nopublish" and cable_site(u.ws.updater)):
+        if u._install_word():
+            u.open_install_page()
+        else:
+            u._exit_update()
     elif ph in _LEAVE_ANY:
         u._exit_update()
 
@@ -727,11 +838,37 @@ ui.action("go", "Go", go, keys=("role:confirm",), hint="{go_word}")
 ui.action("leave", "Back", leave, keys=("role:back",), hint="{leave_word}")
 
 
+def cable_body():
+    """An image this board installs by cable, as the setup's steps head
+    theirs: the heading and the version, what happens in dim plain words,
+    the installer's address marked on a card, and what becomes of the
+    store."""
+    with ui.group(""):
+        ui.label("{cap}", face="title")
+        ui.label("{c_label}", tone="dim")
+    ui.label("{c_words}", tone="dim", face="ui", wrap="word", lines=4)
+    with ui.group("", look="card"):
+        ui.info("Address", "{c_page}")
+    ui.label("{c_store}", face="ui", wrap="word", lines=2)
+    with ui.foot():
+        ui.button("go", label="{go_word}")
+
+
 def page():
     with ui.page(""):
-        with ui.group("{cap}"):
-            with ui.rows("head"):
-                ui.label("{.text}")
-            ui.progress("frac", max=1000, label="Done", shown="bar")
-            with ui.rows("tail"):
-                ui.label("{.text}")
+        ui.switch("view", {"steps": steps_body, "cable": cable_body, "mishap": mishap_body})
+
+
+def mishap_body():
+    """An update that did not take, as every dead end says one: Moy, what
+    happened, what it means, and the cause exact under it; B goes back."""
+    ui.empty("{m_title}", icon="moy", lines=["{m_line}", "{m_cause}"])
+
+
+def steps_body():
+    with ui.group("{cap}"):
+        with ui.rows("head"):
+            ui.label("{.text}")
+        ui.progress("frac", max=1000, label="Done", shown="bar")
+        with ui.rows("tail"):
+            ui.label("{.text}")

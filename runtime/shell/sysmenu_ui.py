@@ -3,9 +3,10 @@ hosts over the content it dims: a popover hung from the rect the host hands
 in (`at`: the bar's system button, a long press's point, the desk's
 PROJECTS cover), its rows the `sysmenu` Popup's, in its groups:
 
-- The first (`cap`, its caption): the open cart's Delete, or the selected
-  card's verbs, Delete set apart under them in a menu of its own -- or,
-  with no cart group, the System group.
+- The first (`cap`, its caption): what only a pad's X, Y or shoulders
+  reach on the surface under it (`Layer.pad_roles`), then the open cart's
+  Delete, or the selected card's verbs, Delete set apart under them in a
+  menu of its own -- or, with none of those, the System group.
 - The System group after a cart group (`more`): Home, Search, Tasks,
   beaming, Settings, About, Sleep, Restart.
 

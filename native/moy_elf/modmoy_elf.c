@@ -83,6 +83,10 @@
 #define CHIP "esp32p4"
 #define CHIP_QSTR MP_QSTR_esp32p4
 #define MACHINE MOY_ELF_EM_RISCV
+#elif CONFIG_IDF_TARGET_ESP32C3
+#define CHIP "esp32c3"
+#define CHIP_QSTR MP_QSTR_esp32c3
+#define MACHINE MOY_ELF_EM_RISCV
 #else
 #error "moy_elf: a chip the SDK does not build for"
 #endif
@@ -100,6 +104,20 @@ static uintptr_t resolve_none(const char *name) {
     (void)name;
     return 0;
 }
+
+#if CONFIG_IDF_TARGET_ESP32C3
+// The C3's segment is executable internal SRAM: the heap answers MALLOC_CAP_EXEC
+// with the block's instruction-bus address, through which the loader writes
+// it and the module reads its data, and heap_caps_free takes that address back.
+void *__real_esp_elf_malloc(uint32_t n, bool exec);
+
+void *__wrap_esp_elf_malloc(uint32_t n, bool exec) {
+    if (!exec) {
+        return __real_esp_elf_malloc(n, exec);
+    }
+    return heap_caps_malloc(n, MALLOC_CAP_EXEC);
+}
+#endif
 
 #ifdef MOY_OS_UMODE
 // The loader's executable allocation (a P4 has one: the segment) is a module's

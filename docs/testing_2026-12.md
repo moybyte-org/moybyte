@@ -147,8 +147,9 @@ after both boards' suites end. Solo runs of multiplayer carts arm no radio
   `boot`, `panel`, `input`, `memory`, `store`, `radio`, `ota`, `services`,
   `carts` (the Python and Lua runs, with their perf), `compiled`,
   `conformance`, `web` (the browser console, live socket and SSH: the
-  Zeros' tests and the consoles' web console), `perf` (the probes and the
-  drift test) and `pair`.
+  Zeros' tests and the consoles' web console), `journey` (the first-run
+  setup walked to a first make, #28), `perf` (the probes and the drift
+  test) and `pair`.
 - The bodies in `tests/on_glass.py` move into those modules. A check is
   written once, where it runs. There is no body file beside a call file.
 - The seven per-board files (`test_<board>_on_glass.py`) are gone (P2);
@@ -241,6 +242,10 @@ set.
   partial in the table and writes no ledger record.
 - `--no-perf` keeps the suite whole and writes no record, for a board
   driven by hand; a `-k` run writes none either.
+- **Only the landing pass adds to the history** (owner, 2026-12-05): a
+  pass appends its records to `~/.cache/moybyte-perf/<board>.jsonl` only
+  under `--record`, which the main session's landing pass passes. Any other
+  pass gates against the history and prints its verdict, and adds nothing.
 - `perf-baseline` is the perf phases by hand, on the board as it is, for an
   A/B: its `fresh` records enter no ledger and no gate.
 
@@ -277,6 +282,16 @@ set.
   bound is the history's mode, not a percentage.
 - **A metric worse than its band is measured once more, in the same run.**
   The test fails only when both readings are past the band.
+- **A metric that measured nothing is LOST, never a value** (owner,
+  2026-12-05): one with a baseline whose value is None, or whose phase
+  failed (a window drag that drew no frame is an error, never 0 fps), fails
+  as a reading past the band does, after its phase runs once more.
+- **A regression is never its own baseline.** The metrics a run's checks
+  failed on are its record's `worse`, which no later baseline takes, so a
+  regression fails every pass until it is fixed or accepted, and the pass's
+  table names it on its board's row. The Waveshare's and the Guition P4's
+  window drag read 0 fps in three warming runs from 2026-12-02 and became
+  their own baseline: the median of 46, 46, 0, 0, 0.
 
 The history justifies the re-measure (A5). With these bands, about one
 metric reading in 75 would have been past the band over 2026-11-15..27.
@@ -518,13 +533,8 @@ flash and boot.
 
 | board | target |
 |---|---|
-| T-Deck, Guition S3 | 9 min |
-| CoreS3 | 8 min (it grows: it gains the compiled tier and every shared check its board.toml admits) |
-| Guition P4, Waveshare P4 | 10–11 min |
-| Elecrow P4 | 12 min |
-| XIAO Zero | 8 min |
-| C3 Zero | 15 min |
-| **a pass of every board** | **25 min wall**: build, flash, boot, the longest suite (the C3), the pair stage |
+| every board, console or Zero | 15 min (owner, 2026-12-03: the budget a nightly pass of every board can afford; faster where a board can get there; #102) |
+| **a pass of every board** | **35 min wall**: build, flash, boot, the longest suite, the pair stage |
 
 Appendix A1 has today's numbers beside these. How the consoles get there:
 
@@ -1160,7 +1170,7 @@ the board's toml declares the absence.
 | a_folder_in_the_cart_reads_as_a_missing_file | TSWGE | 4 | – | 8/13 | KEEP |
 | a_compiled_carts_written_files_outlive_its_session | TSWGE | 4 | – | 13/24 | KEEP |
 | a_lua_cart_after_a_wasm_run_keeps_its_sram | TSWGE | 5 | – | 11/23 | KEEP |
-| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | KEEP |
+| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | FOLD → the perf start probe (its internal SRAM free and largest block, the same reading, against the board's history: #101) |
 | a_run_with_wifi_and_ble_up_costs_at_most_a_constant | TSWGE | 3, 5 | – | 4/4 | KEEP |
 | load_unload_loop_under_a_live_cart_and_wifi | TSWGE | 3, 5 | – | 10/9 | KEEP |
 | a_compiled_app_reaches_its_roles_through_imports | TWE | 1 | – | 19/- | KEEP, add S, G |

@@ -20,6 +20,8 @@ local HAS_DEBUG = type(debug) == "table" and type(debug.getinfo) == "function"
 local DECL, V, NAMES, LABELS, ACTIONS, PAGES, PAGE_ORDER = {}, {}, {}, {}, {}, {}, {}
 local ACTION_ORDER = {}     -- the actions' and hooks' names in the order they are declared
 local DERIVES, DERIVED, KEYMAP = {}, {}, {}
+local KEYS_ON = {}          -- a key -> { name, unit } of each action that answers it
+local WORKS = {}            -- the works in the order they are declared (ui.work)
 local SYS = { desk = false, handheld = true, tall = false, wide = false, focus = "" }
 local APP = nil
 local stack, queue, timers, posted = {}, {}, {}, {}
@@ -143,7 +145,9 @@ local function stamp()
   local ms = frame_no * 1000 // 30
   return string.format("%02d:%02d:%02d.%03d", ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
 end
+local TRACE_OFF = false     -- a work's step: its writes are counted in its run's line
 local function trace(kind, name, detail)
+  if TRACE_OFF and kind == "state" then return end
   local line = string.format("%s  %-6s  %-8s %s", stamp(), kind, name, detail or "")
   ring_at = ring_at % RING_N + 1
   RING[ring_at] = line
@@ -1203,7 +1207,11 @@ local function check_arity(name, fn, takes, at)
   end
 end
 
-local function check_keys(name, keys, at)
+-- an action, a hook or a work is live while its unit's case shows: R.live holds the units
+-- the engine says the last frame showed (uit_live), nil before a page binds one
+local function live(a) return a.unit == nil or R.live == nil or R.live[a.unit] == true end
+
+local function check_keys(name, keys, at, unit)
   if type(keys) ~= "table" or getmetatable(keys) then
     fail("A09", at, q(name) .. "'s keys are " .. describe(keys), "a list: { \"role:more\", \"ctrl+f\", \"s\" }", describe(keys))
   end
@@ -1224,15 +1232,30 @@ local function check_keys(name, keys, at)
     elseif not (v:match("^ctrl%+%l$") or v:match("^%l$")) then
       fail("K03", at, q(name) .. "'s key " .. q(v), "role:NAME, ctrl+LETTER or a single letter", q(v), "keys = { \"ctrl+f\", \"role:search\" }")
     end
-    if KEYMAP[v] then
-      fail("K02", at, "the key " .. q(v) .. " is on " .. q(KEYMAP[v]) .. " and on " .. q(name), "one key, one action",
-           "two actions", "give the key to one of them")
+    -- two units' actions may share a key: the engine raises U08 where both show
+    for _, other in ipairs(KEYS_ON[v] or {}) do
+      local ou = other.unit
+      if ou == unit or ou == nil or unit == nil then
+        fail("K02", at, "the key " .. q(v) .. " is on " .. q(other.name) .. " and on " .. q(name), "one key, one action",
+             "two actions", ou == unit and "give the key to one of them"
+             or "an app's key is live beside every unit: give the key to one of them")
+      end
     end
-    KEYMAP[v] = name
+    KEYMAP[v] = KEYMAP[v] or name
+    KEYS_ON[v] = KEYS_ON[v] or {}
+    KEYS_ON[v][#KEYS_ON[v] + 1] = { name = name, unit = unit }
   end
 end
 
-local ACTION_OPTS = { hint = 1, when = 1, off = 1, takes = 1, row = 1, chars = 1, keys = 1, icon = 1, push = 1 }
+local ACTION_OPTS = { hint = 1, when = 1, off = 1, takes = 1, row = 1, chars = 1, keys = 1, icon = 1, push = 1, unit = 1 }
+
+-- a unit= names the unit an action, a hook or a work belongs to: a switch case's (ui.switch)
+local function check_unit(what, name, unit, at)
+  if unit ~= nil and (type(unit) ~= "string" or not unit:match("^[%a_][%w_]*$")) then
+    fail("A09", at, what .. " " .. q(name) .. "'s unit is " .. describe(unit), "a unit's name, a word", describe(unit),
+         "unit = \"code\", the unit a switch case declares: { body, unit = \"code\" }")
+  end
+end
 local RETIRED_ACTION = { key = "keys = { \"role:NAME\" }", does = "hint = \"...\"", disabled = "when = \"...\" with off = \"grey\"" }
 
 function T.action(name, label, fn, o)
@@ -1306,17 +1329,18 @@ function T.action(name, label, fn, o)
          "a node's icon = \"{...}\" where it must change")
   end
   if o.hint ~= nil and type(o.hint) ~= "string" then fail("A09", at, "the action " .. q(name) .. "'s hint is " .. describe(o.hint), "a text", describe(o.hint)) end
+  check_unit("the action", name, o.unit, at)
   claim(name, "action", at)
-  if o.keys ~= nil then check_keys(name, o.keys, at) end
+  if o.keys ~= nil then check_keys(name, o.keys, at, o.unit) end
   check_arity(name, fn, takes, at)
   compile_tpl(label, false, at)
   if o.when ~= nil then compile_cond(o.when, false, at) end
   ACTION_ORDER[#ACTION_ORDER + 1] = name
   ACTIONS[name] = { name = name, label = label, fn = fn, takes = takes, when = o.when, off = o.off, row = o.row,
-                    keys = o.keys, icon = o.icon, hint = o.hint, push = o.push, chars = o.chars, at = at }
+                    keys = o.keys, icon = o.icon, hint = o.hint, push = o.push, chars = o.chars, unit = o.unit, at = at }
 end
 
-local HOOK_OPTS = { takes = 1 }
+local HOOK_OPTS = { takes = 1, unit = 1 }
 function T.hook(name, fn, o)
   local at = where()
   no_build("ui.hook", at)
@@ -1331,16 +1355,17 @@ function T.hook(name, fn, o)
   for k in pairs(o) do
     if k == "label" or k == "icon" or k == "keys" or k == "when" or k == "hint" then
       fail("H03", at, "the hook " .. q(name) .. " has " .. k, "takes alone", q(k), "an action, if a person sees it")
-    elseif not HOOK_OPTS[k] then fail("N01", at, "ui.hook takes no option " .. q(k), "takes", q(k)) end
+    elseif not HOOK_OPTS[k] then fail("N01", at, "ui.hook takes no option " .. q(k), "takes or unit", q(k)) end
   end
   local takes = o.takes or "none"
   if takes ~= "none" and takes ~= "row" and takes ~= "arg" and takes ~= "pointer" then
     fail("A09", at, "the hook " .. q(name) .. " takes " .. describe(takes), "\"none\", \"row\", \"arg\" or \"pointer\"", describe(takes))
   end
+  check_unit("the hook", name, o.unit, at)
   claim(name, "hook", at)
   check_arity(name, fn, takes, at)
   ACTION_ORDER[#ACTION_ORDER + 1] = name
-  ACTIONS[name] = { name = name, label = "", fn = fn, takes = takes, hook = true, at = at }
+  ACTIONS[name] = { name = name, label = "", fn = fn, takes = takes, hook = true, unit = o.unit, at = at }
 end
 
 -- the built-in `back`: label Back, the back role; pops the page
@@ -1373,6 +1398,11 @@ local function use_action(name, hands, at, what, person)
   if person and a.hook then
     fail("H01", at, what .. " names the hook " .. q(name) .. ", where a person sees an action", "an action", "a hook",
          "ui.action(\"" .. name .. "\", \"Label\", handler)")
+  end
+  if a.row and building and ROWCTX and DECL[a.row].model ~= ROWCTX.name then
+    fail("A07", at, q(name) .. " acts on a row of " .. q(DECL[a.row].model) .. "; " .. what .. " is in a list of "
+         .. q(ROWCTX.name), "rows of " .. q(DECL[a.row].model), "rows of " .. q(ROWCTX.name),
+         "a second action with row = a ui.row_of(\"" .. ROWCTX.name .. "\")")
   end
   local takes = a.takes
   local ok = hands == takes or (a.row and hands == "none")
@@ -1948,7 +1978,20 @@ function T.switch(name, cases, extra)
     if k ~= "_" and not set[k] then
       fail("T02", at, "ui.switch(" .. q(name) .. ") has a case " .. q(k) .. " it cannot be", "one of " .. table.concat(values, ", "), q(k))
     end
-    if type(f) ~= "function" then fail("N01", at, "the case " .. q(k) .. " is " .. describe(f), "a function", describe(f)) end
+    -- a case that is a unit: { body, unit = "NAME" }, its actions, hooks and works live while it shows
+    if type(f) == "table" and getmetatable(f) == nil then
+      for p, v in pairs(f) do
+        if p ~= 1 and p ~= "unit" then
+          fail("N01", at, "the case " .. q(k) .. " has " .. describe(p), "{ body, unit = \"NAME\" }", describe(p))
+        end
+        if p == "unit" and (type(v) ~= "string" or not v:match("^[%a_][%w_]*$")) then
+          fail("N01", at, "the case " .. q(k) .. "'s unit is " .. describe(v), "a word", describe(v))
+        end
+      end
+      if type(f[1]) ~= "function" then fail("N01", at, "the case " .. q(k) .. "'s body is " .. describe(f[1]), "a function", describe(f[1])) end
+    elseif type(f) ~= "function" then
+      fail("N01", at, "the case " .. q(k) .. " is " .. describe(f), "a function, or { body, unit = \"NAME\" }", describe(f))
+    end
   end
   local missing = {}
   for _, v in ipairs(values) do if cases[v] == nil and cases[v == "true" or (v ~= "false" and v)] == nil and not cases["_"] then missing[#missing + 1] = v end end
@@ -1961,6 +2004,7 @@ function T.switch(name, cases, extra)
   for _, v in ipairs(values) do
     local f = cases[v] or (v == "true" and cases[true]) or (v == "false" and cases[false]) or cases["_"]
     local c = setmetatable({ kind = "case", a = { v }, o = { key = v }, kids = {}, at = at }, NodeMT)
+    if type(f) == "table" then f, c.unit = f[1], f.unit end
     run_body(c, f)
     n.built[v] = c
   end
@@ -2542,6 +2586,84 @@ function T.cancel(key)
   end
 end
 
+-- a work: a step the engine runs once a frame while `due` holds, after the frame's input and
+-- paint; a step past its budget (ms) is counted in the trace's line for the run
+local WORK_OPTS = { budget = 1, unit = 1 }
+function T.work(name, fn, due, o)
+  local at = where()
+  no_build("ui.work", at)
+  if type(name) ~= "string" or not name:match("^[%a_][%w_]*$") then
+    fail("A09", at, "a work's name is " .. describe(name), "a word", describe(name), "ui.work(\"index\", step, \"busy\")")
+  end
+  if type(fn) ~= "function" then
+    fail("A09", at, "the work " .. q(name) .. "'s step is " .. describe(fn), "a function", describe(fn))
+  end
+  if HAS_DEBUG then
+    local info = debug.getinfo(fn, "u")
+    if info.isvararg or info.nparams ~= 0 then
+      fail("A02", at, "the work " .. q(name) .. "'s step takes " .. (info.isvararg and "..." or tostring(info.nparams)),
+           "a step that takes nothing", info.isvararg and "a vararg" or tostring(info.nparams), "function() ... end: a step reads state")
+    end
+  end
+  o = o or {}
+  if type(o) ~= "table" then fail("N01", at, "ui.work's options are " .. describe(o), "{ budget = 4 }", describe(o)) end
+  for k in pairs(o) do
+    if not WORK_OPTS[k] then fail("N01", at, "ui.work takes no option " .. q(k), "budget or unit", q(k)) end
+  end
+  local budget = o.budget == nil and 4 or o.budget
+  if math.type(budget) ~= "integer" or budget < 1 or budget > 16 then
+    fail("W02", at, "the work " .. q(name) .. "'s budget is " .. describe(budget), "an int of milliseconds, 1 to 16",
+         describe(budget), "budget = 4 (milliseconds, 1 to 16)")
+  end
+  check_unit("the work", name, o.unit, at)
+  claim(name, "work", at)
+  compile_cond(due, false, at)
+  WORKS[#WORKS + 1] = { name = name, fn = fn, due = due, budget = budget, unit = o.unit, at = at }
+end
+
+-- the clock a work's step is timed on, in ms
+local function clock_ms()
+  local t = type(time) == "function" and time() or nil
+  return type(t) == "number" and t * 1000 or 0
+end
+
+-- each live work whose due= holds: one step, as a handler; one trace line when a run of
+-- frames begins and one when it ends, not one a step
+local function run_works()
+  for _, w in ipairs(WORKS) do
+    if live(w) then
+      local run = w.run
+      if not cond(w.due) then
+        if run then
+          local wrote = sorted_keys(run.wrote)
+          trace("work", w.name, string.format("ended: %d steps over %d frames, %.1f ms, %d over budget; wrote %s",
+                                              run.steps, run.frames, run.ms, run.over,
+                                              #wrote > 0 and table.concat(wrote, ", ") or "nothing"))
+          w.run = nil
+        end
+      else
+        if not run then
+          run = { frames = 0, steps = 0, ms = 0.0, over = 0, wrote = {} }
+          w.run = run
+          trace("work", w.name, "due (" .. w.due .. "), budget " .. w.budget .. " ms a frame")
+        end
+        run.frames = run.frames + 1
+        local vers = {}
+        for k, v in pairs(VER) do vers[k] = v end
+        local t0 = clock_ms()
+        in_handler, TRACE_OFF = "work " .. w.name, true
+        local ok, e = pcall(w.fn)
+        in_handler, TRACE_OFF = nil, false
+        if not ok then error(e, 0) end
+        local ms = clock_ms() - t0
+        run.steps, run.ms = run.steps + 1, run.ms + ms
+        if ms > w.budget then run.over = run.over + 1 end
+        for k, v in pairs(VER) do if vers[k] ~= v then run.wrote[k] = true end end
+      end
+    end
+  end
+end
+
 -- a service reaches the app by posting a hook, run before the next frame
 function T.post(name, arg)
   local at = where()
@@ -2604,6 +2726,8 @@ local function run_queue()
           trace("skip", a.name, "from " .. h.from .. " (when " .. a.when .. " is false)")
         elseif a.row and h.args.n == 0 then
           trace("skip", a.name, "from " .. h.from .. " (" .. a.row .. " holds no row)")
+        elseif not live(a) then
+          trace("skip", a.name, "from " .. h.from .. " (its unit " .. a.unit .. " is not shown)")
         elseif a.push then
           trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)))
           in_handler = a.name
@@ -2677,6 +2801,7 @@ function _draw()
   run_queue()
   BACK.frame(stack[#stack])
   run_queue()
+  run_works()
   if pmem then pmem(60, T.stats.builds); pmem(61, T.stats.frames); pmem(62, T.stats.handlers) end
 end
 
@@ -2738,7 +2863,7 @@ end
 -- clears it before a cart's own scripts run
 T._in = {
   T = T, V = V, VER = VER, DECL = DECL, ACTIONS = ACTIONS, ACTION_ORDER = ACTION_ORDER, LABELS = LABELS,
-  KEYMAP = KEYMAP, SYS = SYS, STOPS = STOPS, DERIVED = DERIVED, stack = stack, R = R,
+  KEYMAP = KEYMAP, KEYS_ON = KEYS_ON, live = live, SYS = SYS, STOPS = STOPS, DERIVED = DERIVED, stack = stack, R = R,
   BACK = BACK, ModelMT = ModelMT,
   fail = fail, q = q, show = show, trace = trace, lookup = lookup, render = render, cond = cond, truthy = truthy,
   frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, page_title = page_title,

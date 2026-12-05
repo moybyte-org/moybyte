@@ -49,7 +49,8 @@ except ImportError:  # pragma: no cover - host: the ctypes binding
 # `paint_layer`, `theme_config_layer`) that imports its
 # module and builds the one
 # instance when something first reads it; `built(attr)` answers without
-# building. Each module stays the single source of its geometry constants; the
+# building. Going home lets the Editor's parts go (`release_editor`), and the
+# next visit builds them again. Each module stays the single source of its geometry constants; the
 # names tests reach as `console.X` resolve through the module's __getattr__
 # below. block_editor_ui.py's docstring says why the UIs take NAMES/_err_text/
 # _clamp_scroll as constructor args instead of importing them back from here.
@@ -103,10 +104,15 @@ def _build_theme_config_layer(ws):
     return _lazy_module("theme_editor").ConfigLayer(ws, NAMES)
 
 
+# Each `_first_use` part's slot by its name, so `Workstation.built` reads one
+# with no string made: a frame draw reads it.
+_SLOTS = {}
+
+
 def _first_use(attr, build):
     """A Workstation property over `_<attr>`: built by `build(ws)` when first
     read, assignable like the attribute it replaces."""
-    slot = "_" + attr
+    slot = _SLOTS[attr] = "_" + attr
 
     def get(self):
         obj = getattr(self, slot)
@@ -400,6 +406,7 @@ from console_home import Home
 from console_text import Text
 from console_osk import Osk
 from touch_pad import TouchPad
+from two_fingers import TwoFingers
 from console_canvas import CanvasBinding
 from console_frame import FrameState
 from console_perf import PerfMeters, _ema
@@ -514,17 +521,21 @@ def _kernel_splash():
     return get() if get is not None else None
 
 
-def keep_splash(th):
-    """Keep theme roles `th`'s splash palette for the kernel's next first
-    light, so the next boot lights the glass on the stored theme's ground;
-    whether it wrote (a board keeps it once, in NVS)."""
+def keep_splash(th, page=None):
+    """Keep theme roles `th`'s splash palette for the next start's first
+    light, so it lights the glass on the stored theme's ground: the kernel's
+    on a board (once, in NVS), else the browser page's (`page`, a PageLink:
+    its first paint plays the boot animation on it); whether it wrote."""
     try:
         import moy_kernel
+        keep = getattr(moy_kernel, "splash", None)
     except ImportError:
-        return False
-    keep = getattr(moy_kernel, "splash", None)
+        keep = None
     if keep is None:
-        return False
+        if page is None:
+            return False
+        page.splash(splash_pal(th))
+        return True
     try:
         return bool(keep(splash_pal(th)))
     except Exception:  # noqa: BLE001 -- a lost palette costs one boot's ground
@@ -595,10 +606,12 @@ class Workstation:
         self.binding = CanvasBinding(self)
         self.perf = PerfMeters(self)
         self.toggles = SettingsToggles(self)
+        self.kids_desk = False          # the kids desk's preset (`toggles.set_kids_desk`)
         self.saves = Saves(self)
         self.notices = Notices(self)
         self.osk = Osk(self)
         self.tpad = TouchPad(self)
+        self.fingers = TwoFingers(self)
         self.intents = Intents(self)
         self.spine = Spine(self)
         self._init_canvases(comp, canvas, sys_canvas, font_scale,
@@ -632,7 +645,7 @@ class Workstation:
         # The pointer's compositor plane (native/moy_glass/moy_cursor.h): a
         # compositor that stamps the pointer into the buffer it shows, over a
         # desk the glass's canvas covers, carries it for the console, which
-        # then draws no cursor and repaints nothing for a move.
+        # then draws no cursor and repaints nothing for a hover.
         _size = getattr(comp, "size", None) if hasattr(comp, "cursor_on") else None
         self._plane = comp if _size is not None and tuple(_size()) == self.panel_wh else None
         self._plane_ptr = None        # the Pointer the plane follows, or None: off
@@ -825,6 +838,10 @@ class Workstation:
         # the compositor a VM-free game's run is the loop's foreground on. None
         # on the host and the browser, which keep the console's frame.
         self.front_bind = None
+        # The pads that come and go on a board (device/wire_input.PadWatch),
+        # read once a frame; None on the host and the browser, whose pads
+        # join through the page's events.
+        self.pad_watch = None
         self.carts_store = None     # injected: cart store module (moy_carts API)
         # The cart-runtime seam (#67, native/moy_wasm/README.md): a
         # manifest's "runtime" name -> factory(ns, src) returning a running cart
@@ -1367,11 +1384,38 @@ class Workstation:
             desk = self.built_editor_desk = EditorDesk(self, _ui_draw.AppHost)
         return desk
 
+    # The Editor's parts `release_editor` lets go: built at their first use
+    # again on the next visit.
+    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer")
+
+    def release_editor(self):
+        """The Editor was left with its workspace (`Home.go_home`): its parts
+        are let go, and the heap they hold with them -- or reset where the WM
+        keeps them (`KEEPS_EDITOR_PARTS`). What a part held of the project
+        was written as it was left (`leave_surface`), so the next visit
+        builds it again over the store, as a reset part rebuilds its editor.
+        The Editor lets go of the workspace and its head row (`EditorApp.release`)."""
+        self.editor_app.release()
+        if self.wm.KEEPS_EDITOR_PARTS:
+            for attr in ("map_ui", "scene_ui", "block_ui"):
+                ui = self.built(attr)
+                if ui is not None:
+                    ui.reset()
+            return
+        mu = self._music_ui
+        if mu is not None:
+            if mu.music_preview is not None:
+                mu._stop_music_preview()
+            mu.release_mic()
+        self._content_layers.pop("paint", None)
+        for attr in self.EDITOR_PARTS:
+            setattr(self, _SLOTS[attr], None)
+
     def built(self, attr):
         """The editor surface `attr` names (`block_ui`, `map_ui`, ...) when it
         has been built, else None: what a reset or a check reads without
         building one."""
-        return getattr(self, "_" + attr, None)
+        return getattr(self, _SLOTS[attr])
 
     def layer_of(self, key):
         """The content layer for router key `key`, None for none. The paint and
@@ -2118,15 +2162,19 @@ class Workstation:
         self._news = getattr(self.input, "news", None)
         self.input_used(source)
 
-    def input_left(self, source):
-        """Source `source` left: it holds nothing and is no input any more.
-        Were its kind the input in use, the board's first input is in use
-        again (`use_inputs`), until another one is used."""
+    def input_left(self, source, back=None):
+        """Source `source` left: it holds nothing and is no input any more,
+        or (`back`) an input of that kind again -- the BLE source a pad held,
+        the keyboard's once the pad goes. Were its kind the input in use, the
+        board's first input is in use again (`use_inputs`), until another one
+        is used."""
         kinds = self.input_kinds
         if not kinds or source not in kinds:
             return
         self.input.source(source).release_all()
         kind = kinds.pop(source)
+        if back is not None:
+            kinds[source] = back
         if kind == _ui_draw.input_kind() and kinds:
             _ui_draw.input_kind(next(iter(kinds.values())))
             self.frame_state.dirty = True
@@ -3110,7 +3158,9 @@ class Workstation:
         that home, on the tab and the card it was opened from -- unless a
         window the desk did not have then is open on it now (a playtest
         included), which keeps the kid on the desk (owner, 2026-10-20)."""
-        self.music_ui.release_mic()
+        mu = self._music_ui
+        if mu is not None:
+            mu.release_mic()
         back, self._editor_from = self._editor_from, None
         wm = self.wm
         if back is None or not wm.desk_open():
@@ -3337,13 +3387,17 @@ class Workstation:
         """The pointer state that affects what's drawn: position, visibility, the
         held/click flags. A change here (cursor moved, auto-hid, tapped, drag) means
         the picture differs, so frame() must repaint. None when there's no pointer.
-        Where the compositor's plane carries the cursor, its place and whether
-        it shows are none of the picture's: the held/click flags alone."""
+        Where the compositor's plane carries the cursor, whether it shows is
+        none of the picture's, and its place is only while it is held: a held
+        pointer moves what it holds (a window's strip, a stroke, a scroll), a
+        hover moves the plane alone."""
         p = self.pointer
         if p is None:
             return None
         if self._plane is not None:
-            return (0, 0, False, bool(p.down), bool(p.click))
+            if not p.down:
+                return (0, 0, False, False, bool(p.click))
+            return (p.x, p.y, False, True, bool(p.click))
         return (p.x, p.y, bool(p.visible), bool(p.down), bool(p.click))
 
     def cursor_drawn(self):
@@ -3390,7 +3444,7 @@ class Workstation:
             return True
         # A music-editor preview must keep ticking the mixer + redrawing the PLAY/STOP
         # button (and clearing the flag when the effect ends) without input (#50).
-        if kind == "menu" and self.music_ui.music_preview is not None \
+        if kind == "menu" and getattr(self._music_ui, "music_preview", None) is not None \
                 and (self.menu_view == "music"
                      or (self.built_editor_desk is not None
                          and self.built_editor_desk.key == "sound")):
@@ -3489,7 +3543,9 @@ class Workstation:
         if last is None:
             return True
         if self._plane is not None:
-            return last[3] != bool(p.down) or last[4] != bool(p.click)
+            if last[3] != bool(p.down) or last[4] != bool(p.click):
+                return True
+            return bool(p.down) and (last[0] != p.x or last[1] != p.y)
         return (last[0] != p.x or last[1] != p.y
                 or last[2] != bool(p.visible) or last[3] != bool(p.down)
                 or last[4] != bool(p.click))

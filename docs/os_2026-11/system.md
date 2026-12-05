@@ -134,6 +134,11 @@ console: `hostname` (the console's name, Settings' Name, read from
 `/proc/console`), `settings reload` (it applies the file), the other `pkg` verbs,
 `perm`, `notify`, `service`, `lease`, `python`, `wifi`, the device faces, the
 installed commands, `df` and the console's /proc, /dev and /bin rows.
+`help` lists only what this host serves: a core command whose host entry is
+missing (`log` with no log, a text app with no face to show it) is left
+out, and so is a role command the door's `serves` leaves unnamed (the
+Zero's names `passwd`, `wifi`, `settings` and `pkg`, and `service` where
+the board runs apps' services) or whose driver C does not find.
 
 **The text apps** (`native/moy_sh/moy_sh_app.h`): `edit FILE` (#117), `vi`
 (and `vim`, and read-only `view`, `less` and `more`, over the editor's buffer),
@@ -177,13 +182,17 @@ Terminal system app (`runtime/apps/terminal_app.py` on its identity cart
 apps) launches it in the console, handing it the host's frame and the
 frame's keys; the recovery console (§2) opens the same face from the kernel.
 There is no new drawing path, and the shell holds no pixels. A typed line is
-echoed into the grid and run; Tab completes a command's name
+echoed into the grid and run, and output that ended without a newline gets
+the mark (a reversed `%`, `MOY_SH_NO_NEWLINE`) and one, as zsh's does, so
+the next line starts its own (SSH's and a page's face, `moy_tty.c`, do the
+same before the prompt); Tab completes a command's name
 (`moy_sh_complete`) or a path (`moy_sh_list`, the shell's own view of the
 files), left and right move the caret and up and down walk the history.
 Esc is a key of the shell's and its apps' (vi leaves INSERT on it), never
 the console's back (`ESC_LEAVES` False): the Terminal is left by its
 window's X, the bar's back or the system key. A mouse's drag over the log
-selects its cells (`moy_sh_face_select`); Ctrl+Shift+C, or Ctrl+C over a
+selects its cells (`moy_sh_face_select`), a double click the word under it
+and a triple click its line (`terminal_app.py`); Ctrl+Shift+C, or Ctrl+C over a
 selection, copies them to the console's clipboard, and Ctrl+C with none is
 the interrupt. A paste from outside the console (a browser page's,
 `InputPolicy.paste`) types its text whole, a line break as Enter, and a

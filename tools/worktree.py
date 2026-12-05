@@ -28,7 +28,7 @@
   * BUILT: the browser console (`firmware/web_runner/build.sh`, `--no-web`
     skips it), because every board image bakes the tree's own bundle.
 
-A branch NAME means, for starting and for landing, the furthest of the local
+A branch NAME means, for starting, the furthest of the local
 NAME and every remote's NAME/NAME: each remote's is fetched first (quietly;
 one that fails keeps its last fetch), and the one that contains all the
 others is it. No remote is trusted to be current (a worktree pushes dev
@@ -39,8 +39,8 @@ the tools that take a base from it: tools/preflight.sh diffs against it,
 tools/site_local.sh builds the site's /dev/ from it.
 
 `rm` refuses a worktree with uncommitted changes to tracked files, or with
-commits landed on neither `--into` (default dev) nor master, each read as
-above, unless `--force`: a tree at a release on master is landed. A commit
+commits landed on no copy, local or on a remote, of `--into` (default
+dev) or master, unless `--force`: a tree at a release on master is landed. A commit
 is landed when its patch is there (`git cherry`, so a cherry-picked landing
 counts) or a commit with its subject is (a landing rebased through a
 conflict). It unlinks the
@@ -287,12 +287,17 @@ def cmd_furthest(a, main):
 
 
 def landings(main, into):
-    """The refs a commit counts as landed on: `into` and master, each read
-    by `furthest`, fetched together."""
+    """The refs a commit counts as landed on: every copy, local and on each
+    remote, of `into` and of master, fetched together. A commit on any copy
+    has landed: a local dev that diverged from the remotes' (a commit kept
+    there that reached dev as a cherry-pick) must not hold back every tree
+    landed since."""
     names = [into] + (["master"] if into != "master" else [])
     fetch(main, names)
-    refs = [furthest(main, n, fetched=True) for n in names]
-    return [r for r in refs if r]
+    remotes = git("remote", cwd=main).split()
+    return [r for n in names
+            for r in [n] + ["%s/%s" % (remote, n) for remote in remotes]
+            if has(main, r)]
 
 
 def unmerged(wt, refs):

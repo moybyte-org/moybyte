@@ -14,9 +14,10 @@ enum {
     MOY_BLE_ENABLE = 0,
     MOY_BLE_DISABLE,
     MOY_BLE_DISCOVER,       // the picker's scan
-    MOY_BLE_PICK,           // connect the address and remember it
-    MOY_BLE_FORGET,         // the picked keyboard and every bond
+    MOY_BLE_PICK,           // pair the address and connect it
+    MOY_BLE_FORGET,         // every paired peripheral and every bond
     MOY_BLE_SCAN,           // a background scan now
+    MOY_BLE_FORGET_ONE,     // the address, its link and its bond
 };
 
 // The machine, made on first ask with its settings read from NVS; NULL where

@@ -119,7 +119,8 @@ class MapEditorUI(ViewHost):
     """The map/tilemap editor's UI: the Map page's host (editor_map.py) --
     the pan/zoom view and the brushes its canvases, their gestures and keys,
     and the page's actions over the MapEditor. One instance lives on
-    Workstation (`self.map_ui`), built once in Workstation.__init__;
+    Workstation (`self.map_ui`), built at its first use and let go as the
+    Editor is left (`Workstation.release_editor`);
     `ws.map_ui.build()` is called lazily from `set_menu_view("map")` the
     first time a cart's map editor is opened."""
 

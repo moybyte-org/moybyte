@@ -20,11 +20,12 @@
 // password never crosses the cable. Physical access is the proof; the new
 // password signs every browser out, and this one pairs with it.
 //
-//   moySetup.run(box, port, {lines, wait, done(c, secret), changed(c)})
+//   moySetup.run(box, port, {lines, wait, did, done(c, secret), changed(c)})
 //     wait: ms a board just flashed may take to answer (its first boot
-//     seeds its store); done: the console and the secret its window takes
-//     ({claim, password}, or null with none to set); changed: the list
-//     changed under a managed board
+//     seeds its store); did: what happened before it (the flash), the
+//     first lines of the list Done leaves; done: the console and the secret
+//     its window takes ({claim, password}, or null with none to set);
+//     changed: the list changed under a managed board
 //   moySetup.manage(box, port, {lines, c, done, changed})   the same panel
 //     whatever the board's state; `c` the card it was asked from
 self.moySetup = (() => {
@@ -117,9 +118,12 @@ self.moySetup = (() => {
         return c;
     }
 
-    // The managed board's panel: Wi-Fi, its name, its password, and Done,
-    // which ends it. One request at a time; each says how it went, and a
-    // refusal opens the board's log.
+    // The managed board's panel: one form of what it is now, its name, its
+    // Wi-Fi ("Same as before") and its password ("Same as before", or none
+    // yet), whose Save is off until one of them changes and applies what
+    // changed, one request at a time; a refusal opens the board's log. Done
+    // folds it into a list of what happened (opts.did first: the flash),
+    // under which Change settings opens it again on the same port.
     function panel(box, imp, log, info, where, opts) {
         return new Promise((resolve) => {
             let c = where && where.id ? keep(box, info, where, opts.c) : null;
@@ -134,64 +138,88 @@ self.moySetup = (() => {
                                               : ", on no network yet") + ".";
             };
             said();
-            let busy = false;
-            const act = (form, fn) => {
-                form.onsubmit = async (e) => {
-                    e.preventDefault();
-                    if (busy) return;
-                    busy = true;
-                    const b = form.querySelector("button");
-                    b.disabled = true;
-                    try { await fn(); }
-                    catch (err) {
-                        line(box, (err && err.message || String(err)), "bad");
-                        log.lines.flush();
-                        log.el.open = true;
-                        log.end();
-                    }
-                    b.disabled = false;
-                    busy = false;
-                };
+            const did = [];
+            const part = (key, legend, help) => {
+                const f = el("fieldset", { name: key });
+                f.append(el("legend", {}, legend));
+                const h = el("p", { class: "help" }, help);
+                return [f, h];
             };
-            // Wi-Fi: another network, or the same one again.
-            const wifi = el("form", { class: "setup", name: "wifi" });
+            const form = el("form", { class: "setup manage", name: "settings" });
+            // The name: the card's, and the board's mDNS label.
+            const [nameSet, nameHelp] = part("name", "Name", "");
+            const sayLocal = () => { nameHelp.textContent = "What My consoles calls it, and its address on your network ("
+                + (info.name || "name") + ".local)."; };
+            sayLocal();
+            const name = el("input", { class: "field", name: "name", placeholder: "Name (kitchen)", autocomplete: "off", maxlength: "24", required: "" });
+            let named = c ? c.name : info.name || "";
+            name.value = named;
+            nameSet.append(name, nameHelp);
+            // Wi-Fi: as it is, another network the board sees, or one typed.
+            const [wifiSet, wifiHelp] = part("wifi", "Wi-Fi",
+                where && where.id ? "It keeps the network it is on unless you pick another."
+                                  : "It is on no network yet: pick one.");
             const pick = el("select", { class: "field", name: "net" });
-            pick.append(el("option", { value: "" }, "Another network..."));
+            const same = el("option", { value: "" }, where && where.id ? "Same as before" : "Pick a network");
+            const another = el("option", { value: "*" }, "Another network...");
+            pick.append(same, another);
             const other = el("input", { class: "field", name: "ssid", placeholder: "Network name", autocomplete: "off", maxlength: "32" });
             const wpw = el("input", { class: "field", name: "wifi", type: "password", placeholder: "Wi-Fi password", autocomplete: "off" });
-            pick.onchange = () => { other.hidden = pick.value !== ""; };
-            wifi.append(el("p", { class: "note" }, "Wi-Fi"), pick, other, wpw, el("button", { class: "btn" }, "Join"));
+            wifiSet.append(pick, other, wpw, wifiHelp);
+            // The password: a fresh claim over the cable, set by the window.
+            const none = !!(where && where.claim);
+            const [passSet, passHelp] = part("password", "Console password",
+                (none ? "It has none yet. " : "") + PW_MIN + " to " + PW_MAX
+                + " characters; it opens the console and its terminal. A new one signs every browser out, and each pairs again with it.");
+            const a = el("input", { class: "field", type: "password", name: "pw", placeholder: none ? "None yet" : "Same as before", autocomplete: "new-password" });
+            const b = el("input", { class: "field", type: "password", name: "again", placeholder: "Again", autocomplete: "new-password" });
+            passSet.append(a, b, passHelp);
+            const save = el("button", { class: "btn pri", name: "save" }, "Save changes");
+            const done = el("button", { class: "btn", type: "button", name: "done" }, "Done");
+            const go = el("div", { class: "go" });
+            go.append(save, done);
+            form.append(nameSet, wifiSet, passSet, go);
+            const ssid = () => pick.value === "*" ? other.value.trim() : pick.value;
+            const changed = () => ({ name: name.value.trim() !== named, wifi: pick.value !== "", pw: !!(a.value || b.value) });
+            let busy = false;
+            const sync = () => {
+                other.hidden = pick.value !== "*";
+                wpw.hidden = pick.value === "";
+                const ch = changed();
+                save.disabled = busy || !(ch.name || ch.wifi || ch.pw);
+            };
+            for (const f of [name, other, wpw, a, b]) f.oninput = sync;
+            pick.onchange = sync;
             busy = true;
+            sync();
             line(box, "Looking for Wi-Fi networks...");
             imp.scan().then((nets) => {
-                for (const n of nets.slice().reverse()) pick.prepend(el("option", { value: n.ssid }, n.ssid + (n.locked ? "" : " (open)")));
-                pick.value = nets.length ? nets[0].ssid : "";
+                for (const n of nets) another.before(el("option", { value: n.ssid }, n.ssid + (n.locked ? "" : " (open)")));
             }).catch(() => { }).finally(() => {
-                pick.onchange();
                 busy = false;
+                sync();
                 line(box, "");
             });
-            act(wifi, async () => {
-                const ssid = pick.value || other.value.trim();
-                if (!ssid) throw new Error("It needs a network.");
+            const joinWifi = async () => {
+                const net = ssid();
+                if (!net) throw new Error("It needs a network.");
                 log.lines.hide(wpw.value);
-                line(box, "Joining " + ssid + "...");
-                const got = moyImprov.found(await imp.wifi(ssid, wpw.value));
+                line(box, "Joining " + net + "...");
+                const got = moyImprov.found(await imp.wifi(net, wpw.value));
                 if (!got || !got.id) throw new Error("the board answered no address");
                 c = keep(box, info, got, c || opts.c);
-                wpw.value = "";
+                pick.value = "";
+                same.textContent = "Same as before";
+                other.value = wpw.value = "";
                 said();
-                line(box, c.name + " joined " + ssid + ", at http://" + c.address + "/.", "ok");
+                did.push("Joined " + net + ", at http://" + c.address + "/");
+                line(box, c.name + " joined " + net + ", at http://" + c.address + "/.", "ok");
                 if (opts.changed) opts.changed(c);
-            });
-            // The name: the card's, and the board's mDNS label.
-            const naming = el("form", { class: "setup", name: "rename" });
-            const name = el("input", { class: "field", name: "name", placeholder: "Name (kitchen)", autocomplete: "off", maxlength: "24", required: "" });
-            name.value = c ? c.name : info.name || "";
-            naming.append(el("p", { class: "note" }, "Name"), name, el("button", { class: "btn" }, "Rename"));
-            act(naming, async () => {
+            };
+            const rename = async () => {
                 const label = name.value.trim().slice(0, 40);
                 if (!label) throw new Error("It needs a name.");
+                line(box, "Naming it " + label + "...");
                 const took = await imp.name(label.toLowerCase().replace(/[^a-z0-9-]/g, ""));
                 info.name = took;
                 const now = (await imp.state()).urls;
@@ -201,20 +229,16 @@ self.moySetup = (() => {
                     const list = moyKept.read(), k = list.find((x) => x.id === c.id);
                     if (k) { k.name = label; moyKept.write(list); c = k; }
                 }
+                named = name.value = label;
                 said();
+                sayLocal();
+                did.push("Named " + label + (took ? " (" + took + ".local)" : ""));
                 line(box, "Named " + label + (took ? " (" + took + ".local)" : "") + ".", "ok");
                 if (opts.changed && c) opts.changed(c);
-            });
-            // The password: a fresh claim over the cable, set by the window.
-            const pass = el("form", { class: "setup", name: "password" });
-            const a = el("input", { class: "field", type: "password", placeholder: "New password", autocomplete: "new-password" });
-            const b = el("input", { class: "field", type: "password", placeholder: "Again", autocomplete: "new-password" });
-            pass.append(el("p", { class: "note" }, "Console password, " + PW_MIN + " to " + PW_MAX
-                + " characters. Setting it signs every browser out; each pairs again with it."), a, b,
-                el("button", { class: "btn" }, "Set it"));
-            act(pass, async () => {
+            };
+            const password = async () => {
                 if (a.value.length < PW_MIN || a.value.length > PW_MAX) throw new Error("A password is " + PW_MIN + " to " + PW_MAX + " characters.");
-                if (a.value !== b.value) throw new Error("The two do not match.");
+                if (a.value !== b.value) throw new Error("The two passwords do not match.");
                 let got;
                 try { got = moyImprov.found(await imp.claim()); }
                 catch (err) {
@@ -226,16 +250,45 @@ self.moySetup = (() => {
                 const secret = { claim: got.claim, password: a.value };
                 log.lines.hide(secret.password);
                 a.value = b.value = "";
+                a.placeholder = "Same as before";
+                did.push("New password, which " + c.name + "'s window sets when you open it");
                 line(box, "Open " + c.name + " to set it: its window takes the password and pairs this browser.", "ok");
                 if (opts.done) opts.done(c, secret);
-            });
-            const done = el("button", { class: "btn", type: "button", name: "done" }, "Done");
+            };
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                if (busy) return;
+                const ch = changed();
+                busy = true;
+                sync();
+                try {
+                    if (ch.wifi) await joinWifi();
+                    if (ch.name) await rename();
+                    if (ch.pw) await password();
+                } catch (err) {
+                    line(box, (err && err.message || String(err)), "bad");
+                    log.lines.flush();
+                    log.el.open = true;
+                    log.end();
+                }
+                busy = false;
+                sync();
+            };
             done.onclick = () => {
-                box.textContent = "";
-                box.hidden = true;
+                const kept = [];
+                if (!did.some((d) => d.startsWith("Joined"))) kept.push(where && where.id ? "Wi-Fi as before" : "No Wi-Fi yet");
+                if (!did.some((d) => d.startsWith("Named"))) kept.push("Name as before, " + named);
+                if (!did.some((d) => d.startsWith("New password"))) kept.push(none ? "No password yet" : "Password as before");
+                const list = el("ul", { class: "did" });
+                for (const t of (opts.did || []).concat(did, kept)) list.append(el("li", {}, t));
+                const again = el("button", { class: "btn", type: "button", name: "again" }, "Change settings");
+                again.onclick = () => start(box, imp.port, Object.assign({}, opts, { did: undefined }), true).catch(() => { });
+                for (const n of [head, form]) n.remove();
+                box.querySelector(".setup-said") && box.querySelector(".setup-said").remove();
+                box.prepend(list, again);
                 resolve({ c, secret: null });
             };
-            box.prepend(head, wifi, naming, pass, done);
+            box.prepend(head, form);
         });
     }
 

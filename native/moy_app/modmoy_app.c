@@ -1326,6 +1326,22 @@ static mp_obj_t files_rename(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(files_rename_obj, 4, 4, files_rename);
 
+static mp_obj_t files_move(size_t n_args, const mp_obj_t *args) {
+    store_t st;
+    store_of(args[0], &st);
+    const char *k = cstr(args[1]), *nm = cstr(args[2]), *to = cstr(args[3]);
+    char out[MOY_UF_NAME_MAX + 1];
+    int rc = 0;
+    STORE_BEGIN(st)
+    rc = moy_app_files_move(st.a, st.g, k, nm, to, out);
+    STORE_END(st)
+    if (rc == MOY_APP_ABSENT) {
+        return pair(mp_const_none, mp_const_none);
+    }
+    return named_answer(&st, rc, out);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(files_move_obj, 4, 4, files_move);
+
 // new_name(kind, title=None)
 static mp_obj_t files_new_name(size_t n_args, const mp_obj_t *args) {
     store_t st;
@@ -1637,6 +1653,7 @@ static const mp_rom_map_elem_t files_locals_table[] = {
     ROW(files, new_name)
     ROW(files, trash_list)
     ROW(files, restore)
+    ROW(files, move)
     ROW(files, empty_trash)
     ROW(files, history)
     ROW(files, history_ops)

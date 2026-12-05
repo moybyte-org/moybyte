@@ -281,8 +281,10 @@ is its run grant's, `moy_app_grant_folder`).
   decodes), and lists any other device by its class.
   Every keyboard and mouse on the bus is also the console's own input
   (the kernel table's `usbhid` source, the BLE keyboard's key events, the
-  pointer with its buttons and wheel, media keys), the holder or not
-  (`moy_usb.h`, THE CONSOLE'S OWN INPUT). The bus runs at full speed at
+  pointer with its buttons and wheel, media keys), and every pad a
+  controller of its own (`usbpad`, `usbpad2`), the holder or not
+  (`moy_usb.h`, THE CONSOLE'S OWN INPUT and A PAD; which pads work is
+  `docs/controllers.md`). The bus runs at full speed at
   most, and what a hub's devices do is that header's THE BUS.
   The S3s have no OTG host port (their USB pads are the USB-Serial/JTAG)
   and no `usb`; neither has the Elecrow P4, whose high-speed port is not

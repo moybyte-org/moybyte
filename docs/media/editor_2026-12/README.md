@@ -179,7 +179,11 @@ notes are below, and every note is edited where it plays.
   chip row beside "row 5/12" on a handheld, as wide reading Pause as
   Hear. Space is its key on the desk, H on a handheld's keyboard and X on
   a pad. A clip's tools hold its own Hear, so the head shows none over a
-  clip. The bar's Play stays the game.
+  clip. The bar's Play stays the game. An edit, an undo or a redo while it
+  plays is heard in place, here and on Junior's Music page alike (owner,
+  2026-12-03): the song plays on from where it is, a changed step heard
+  when the song reaches it and a tempo change keeping its place in the
+  beat (`moy_aud_bank` carries the play onto the edited bank).
 - **A shared sound, on every board.**
   - The pane's head names the sound and how many slots play it, and offers
     **Make a copy**, which gives this slot a sound of its own.
@@ -195,7 +199,13 @@ notes are below, and every note is edited where it plays.
   head has the sound's **Rate** (a sound's steps a second; the song's pace is
   its **Tempo**, rows a second) and **Into a slot**. A game sound the
   song leaves no channel says where: "No channel at rows 4–7"
-  (`music_desk-sound`).
+  (`music_desk-sound`). Its menu ends with **Delete sound** under a rule:
+  the sound is emptied where it stands and every slot that plays it goes
+  silent, while every other sound keeps its number (a cart's code and its
+  songs name sounds by number); the bank's last sound goes instead, with
+  the empty sounds before it that no slot plays. Where a song plays it,
+  it asks first: "Delete Lead?", "Used in 7 places", **Cancel** or
+  **Delete**. One undo brings the sound and its slots back.
 - **Loops.** A looping sound carries its loop over its steps: an accent
   bar from the loop's start to its end, and a handle at the start that is
   a focus stop of its own (← → move it, Enter turns the loop off). After
@@ -440,7 +450,8 @@ ring on the step.
     C, F, G and Am (I, IV, V, vi), with Am picked. A touched chord
     sounds as the song plays it, two beats held.
   - **Hear** beside them plays the song; while it plays, the playhead's
-    mark and ring move along the beats.
+    mark and ring move along the beats, an edit is heard when the song
+    reaches its beat, and a touched chord is only picked.
   - An 8-beat strip, a chord a beat, and a drum row under it: none, boom
     (big dot) or tap (small dot).
   - Three instruments (piano, game, flute) and the drums' switch.

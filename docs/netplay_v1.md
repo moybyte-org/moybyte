@@ -188,9 +188,14 @@ serving SSH sat on 6 while the P4 sat on 1, and no match formed. Each beacon
 says its sender's channel, negative when pinned. A console whose station is
 free sits on `MOY_MATCH_HOME_CH`; while it hears no peer on its cart it spends
 one beacon tick in `MOY_MATCH_PROBE_EVERY` on the next channel of a probe list
-(6 and 11 first), and a pinned peer heard there is followed to its channel for
-as long as it is heard, so the match forms there with the station still
-associated. A console one of whose open ports heard a frame in the last
+(6 and 11 first), and a pinned peer heard there is followed to its channel
+until it has been silent `MOY_MATCH_FOLLOW_HOLD_MS`, so the match forms there
+with the station still associated, and then the console goes home. The hold
+is longer than a peer's lifetime (`MOY_MATCH_PEER_TTL_MS`) because a console
+that leaves the channel hears nothing more of the peer there (2026-12-03): a
+free T-Deck hosting heard 3 to 7 of ~33 frames in each 12 s of a page a Zero
+relayed, went home in the gaps and lost the page's channel, and the page
+never joined. A console one of whose open ports heard a frame in the last
 `MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
 host was deaf to the Zero buttons on its channel for a probe's tick, and
 every press sent then was lost; while its ports talk it finds no console
@@ -228,6 +233,18 @@ resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
 
+**A lobby holds a quiet member as long as a channel is followed**
+(2026-12-03). A host keeps its guest, and a guest its host, until no frame of
+it has been heard for `MOY_MATCH_LOBBY_HOLD_MS`, which is
+`MOY_MATCH_FOLLOW_HOLD_MS`. Across the lossy link that hold is sized from
+(§2, two consoles meet on one channel), a host that let its guest go at a
+peer's lifetime showed "Lost" and took the guest back a moment later; past
+the follow hold a free console has gone home and hears a pinned member no
+more, so a longer hold would keep a member it cannot hear. Through the hold
+the Multiplayer screen shows the roster as it was, and "Lost" only once the
+hold ends; a member that leaves says so (LEAVE, CLOSE) and goes at once. A
+live match keeps its own give-up (§3).
+
 **Ports: the link is a device any process opens** (owner, 2026-11-09,
 recorded on #246). Like a socket, the link belongs to no one game: the
 lockstep match stays the game in front's, and messages are delivered to each
@@ -238,7 +255,11 @@ by a `net` handle (`runtime/system/dev_handles.py`, under `multiplayer`;
 `T_PORT` (`MOY_MATCH_T_PORT`, 7): the port as two little-endian bytes after
 the type, then at most 240 bytes. A new frame type left `MOY_MATCH_PROTO` at
 3: a console without ports drops a `T_PORT` as an unknown type and still
-plays and talks on port 0. Each open port keeps its own queue
+plays and talks on port 0. Protocol 4 left the port's wire as it was, so a
+`T_PORT` says 3 (`MOY_MATCH_PORT_PROTO`) and one saying 3 or 4 is heard
+(2026-12-03): a Zero's page runs the page its image names, which can be a
+protocol older than the console beside it, and Moy Party Pack between a
+protocol-3 page and a protocol-4 T-Deck heard nothing either way. Each open port keeps its own queue
 (`MOY_MATCH_PORT_DEPTH` deep, the newest dropped and counted while it is
 full), a message for a port nobody opened is dropped, and a read takes whole
 records carrying the sender's MAC. Who a port hears is chosen per port: port
@@ -349,9 +370,12 @@ either field, and the kernel's loop writes both from its own match
   stalled together through them. `players.MATCH_RATE` names it, and
   `BEAM_RATE` the beam's 12M below. **A station whose join lowered its
   transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
-  `moy_link_rate`): a C3 Super Mini joined at 15 dBm, whose 24M and 12M
-  frames a T-Deck on its channel all but never heard while its 1M frames
-  arrived, so the page its relay serves could not be heard by a console.
+  `moy_link_rate`): a C3 Super Mini that had joined below full power sent
+  24M and 12M frames a T-Deck on its channel all but never heard while its
+  1M frames arrived, so the page its relay serves could not be heard by a
+  console. Its power garbles them too: at 15 dBm most of its 1M frames never
+  reached the T-Deck, at 11 dBm they all did, so a join's step below full is
+  11 dBm (2026-12-03, `moy_net.h`'s station's transmit power).
 - **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
   (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
   Waveshare P4 by content: a given full frame arrives nearly every time or

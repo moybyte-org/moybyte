@@ -12,6 +12,13 @@ MOYBYTE_GLASS_PEER_PORT), driven through tools/board.py.
   no desync, the page's live socket never drops and no notice of the link
   shows on its screen.
 
+  MOY PARTY PACK. The Zero's page and the console run Moy Party Pack (a
+  Lua cart talking on the radio link's port 42, not a match): one hosts, the
+  other joins as a guest, and the host sees its guest join -- the console's
+  host hears the page's MPJ, or the page's host answers the console's with
+  its MPC -- once the console off Wi-Fi has found the channel the Zero's
+  station pins the page to.
+
   MOY MESH OVER LORA. The Zero's service on the board takes the console's
   Moy Mesh setup, and a direct message goes each way between the two
   radios, the Zero's typed into its window on the page, each acknowledged
@@ -268,6 +275,128 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
     assert pm["desync"] is None and dm["desync"] is None, (pm, dm)
     assert live["drops"] == formed["live"]["drops"], "the live socket dropped in the match"
     assert not page["notice"], "a notice over the match: %s" % (page["notice"],)
+
+
+PARTY = ROOT / "tests" / "fixtures" / "partypack.moy"
+PARTY_TITLE = "Moy Party Pack"
+# The console's port 42 as its cart reads it: each record kept on `ws._party`
+# as (sender's MAC, the body's first 9 bytes), hex (the MP tag, and an MPC's
+# target), the reads going on as they did.
+PARTY_TAP = (
+    "ws._party = []\n"
+    "def _tap(port, cap=240, _take=ws.link.port_take):\n"
+    "    r = _take(port, cap)\n"
+    "    if r is not None and not isinstance(r, int) and port == 42:\n"
+    "        ws._party.append((bytes(r[0]).hex(), bytes(r[1][:9]).hex()))\n"
+    "    return r\n"
+    "setattr(ws.link, 'port_take', _tap)")
+PARTY_UNTAP = "delattr(ws.link, 'port_take') if 'port_take' in ws.link.__dict__ else None"
+PARTY_HEARD = "[tuple(x) for x in getattr(ws, '_party', ())]"
+# The page's consent card answered Open where it asks (a page that answered
+# before, its consent kept, asks nothing): Open is right of No, as a person
+# moves to it.
+PARTY_CARD = (
+    "window.__moyState().then(function (s) { if (!s.card) return 'asked nothing'; "
+    "function k(key) { cv.dispatchEvent(new KeyboardEvent('keydown', {key: key, code: key})); "
+    "cv.dispatchEvent(new KeyboardEvent('keyup', {key: key, code: key})); } "
+    "cv.focus(); k('ArrowRight'); return new Promise(function (ok) { "
+    "setTimeout(function () { k('Enter'); ok('opened'); }, 400); }); })")
+# The role screen's two cards on the console's glass: HOST A PARTY, JOIN AS GUEST.
+PARTY_HOST_AT, PARTY_JOIN_AT = ("160", "147"), ("160", "195")
+# How long the page plays its part: the console's probe visits a channel once
+# in its list's walk (MOY_MATCH_PROBE_EVERY beacon ticks a channel, twelve
+# channels: about 15 s), and may need a second walk.
+PARTY_HOLD_S = 45
+
+
+@pytest.fixture(scope="module")
+def party_cart(zero):
+    """Moy Party Pack on both sides, this tree's fixture where a side has
+    none: the console's copy taken back after, the Zero's by the module's
+    give-back."""
+    _needs_password(zero)
+    dst = CARTS + "/" + PARTY.name
+    if dst not in zero.before_tree:
+        with zero.repl() as r:
+            r.put_folder(str(PARTY), dst)
+    shelf = _partner_py("[c.get('title') for c in ws.carts.all]")
+    pushed = PARTY_TITLE not in shelf
+    if pushed:
+        _partner("push", str(PARTY))
+    try:
+        yield
+    finally:
+        _partner("desk")
+        if pushed:
+            _partner("remove", PARTY.name)
+
+
+@needs("headless")
+@peer_needs("console", "lua")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize("page_hosts", [False, True], ids=["console_hosts", "page_hosts"])
+def test_party_pack_on_the_page_and_on_a_console_meet(zero, mirror, party_cart, page_hosts,
+                                                       tmp_path):
+    """Moy Party Pack on the console and on the page the Zero serves, one
+    hosting and the other joining as a guest: the host sees the guest join.
+    Seen from the console both ways: its host hears the page's MPJ, or its
+    guest gets the page's host's MPC naming it, which the page's host sends
+    only to a player it listed. The console is off Wi-Fi or on its own
+    network, and finds the channel the Zero's station pins the page to."""
+    _needs_password(zero)
+    page_mac = bytes(zero.peek("__import__('network').WLAN(0).config('mac')")).hex()
+    _partner("desk")
+    _partner("run", PARTY_TITLE)
+    _partner("py", "--exec", PARTY_TAP)
+    heard, seen = [], {}
+    try:
+        _partner("tap", *(PARTY_JOIN_AT if page_hosts else PARTY_HOST_AT))
+        deck_mac = _partner_py("ws.link.stats()['mac']")
+        role = [{"key": "z"}] if page_hosts else [{"key": "ArrowDown"}, {"wait": 300},
+                                                  {"key": "z"}]
+        state = ("window.__moyState().then(function (s) { return 'PARTY ' + JSON.stringify("
+                 "{cart: s.cart, card: s.card, notice: s.notice_up, live: s.live && "
+                 "{opens: s.live.opens, drops: s.live.drops}}); })")
+        steps = sign_in(zero) + [
+            {"waitFor": "window.__moyState().then(function (s) { return !!s.card || "
+                        "s.cart == %r; })" % PARTY_TITLE, "timeout": 120000},
+            {"wait": 1000}, {"js": PARTY_CARD},
+            {"waitFor": "window.__moyState().then(function (s) { return s.cart == %r "
+                        "&& !s.card; })" % PARTY_TITLE, "timeout": 60000},
+            {"wait": 2000}, {"js": "cv.focus(), 'focused'"},
+        ] + role + [{"wait": 8000}, {"shot": "party"}, {"wait": PARTY_HOLD_S * 1000},
+                    {"js": state}]
+
+        def page():
+            seen["out"] = _browse(zero, zero.url, steps, tmp_path / "party",
+                                  query="?dev=1&desktop=1&cart=" + PARTY_TITLE.replace(
+                                      " ", "%20"), check=False)
+        t = threading.Thread(target=page, daemon=True)
+        t.start()
+
+        def met():
+            heard[:] = _partner_py(PARTY_HEARD)
+            mine = [b for mac, b in heard if mac == page_mac]
+            if page_hosts:
+                return [b for b in mine if b[:6] == "4d5043" and b[6:18] == deck_mac]
+            return [b for b in mine if b[:6] == "4d504a"]
+        try:
+            got = _until("the %s's host saw its guest join" % (
+                "page" if page_hosts else glass.PEER), met, 120 + PARTY_HOLD_S, every=4)
+        finally:
+            t.join(timeout=PARTY_HOLD_S + 240)
+            (tmp_path / "party.log").write_text(seen.get("out", ""))
+            with zero.quiet() as r:
+                # The relay's frames: sent for the page, heard for it, refused.
+                seen["air"] = r.eval("__import__('moy_net').live_stats()[4:7]")
+    finally:
+        print("party (%s): the %s heard %s; the page %s; the board's frames out, in and "
+              "refused %s" % ("page hosts" if page_hosts else "console hosts", glass.PEER,
+                              sorted(set((m, b[:6]) for m, b in heard)),
+                              _tagged(seen.get("out", ""), "PARTY"), seen.get("air")))
+        _partner("py", "--exec", PARTY_UNTAP)
+        _partner("desk")
+    print("party: the host saw its guest join: %s" % got[:2])
 
 
 # Last: it leaves Moy Mesh's service holding the Zero's radio (asked to

@@ -41,8 +41,6 @@
 #include "driver/spi_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/semphr.h"
-#include "moy_tasks.h"
 #include "sdmmc_cmd.h"
 #include "esp_private/sdmmc_common.h"
 #include "soc/soc_caps.h"
@@ -56,10 +54,11 @@
 
 #define MOY_SD_KHZ 20000
 
-// A card whose MISO is the panel's D/C pad (the CoreS3's) is reached only with
-// the panel's gate held: the feeder drained and the pad turned to the card
-// (native/moy_lcd's moy_lcd_card_gate, counted, so a volume op that holds it
-// already nests). Weak: a board whose card has a pad of its own calls nothing.
+// A card on the SPI panel's host is reached only with the panel's gate held:
+// the bus's turn, and where the card's MISO is the panel's D/C pad (the
+// CoreS3's), the feeder drained and the pad turned to the card
+// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak: a board without
+// that panel calls nothing.
 #if __has_include("moy_lcd.h")
 #include "moy_lcd.h"
 #else
@@ -110,35 +109,22 @@ static moy_sd_stats_t s_stats;
 static uint8_t *s_bounce = NULL;
 
 #if defined(SD_SPI_HOST) && defined(MOY_HAS_PSRAM)
-// THE HOP. sdspi keeps each command, token and CRC it clocks out in its
-// caller's stack frame; on a stack in PSRAM (the saver's, a shell's) the SPI
-// driver takes an internal DMA block for every one of them, per transaction,
-// and with internal DMA memory short the card op fails ESP_ERR_NO_MEM. A
-// transfer asked on a PSRAM stack therefore runs on this task, whose stack is
-// internal SRAM, made at bring-up, at its caller's priority while the caller
-// waits; one asked on an internal stack (the VM's, the USB disk's) runs where
-// it is. The hop's request lives here: callers are one at a time (above).
-#define MOY_SD_HOP 1
-typedef struct {
-    uint32_t start, count;
-    uint8_t *buf;
-    int write, err;
-} hop_req_t;
-static TaskHandle_t s_hop = NULL;
-static SemaphoreHandle_t s_hop_done = NULL;
-static StaticSemaphore_t s_hop_done_buf;
-static hop_req_t s_req;
+// sdspi keeps each command, token and CRC it clocks out in its caller's stack
+// frame; on a stack in PSRAM (the saver's, a shell's) the SPI driver took an
+// internal DMA block for every one of them, per transaction, and with internal
+// DMA memory short the card op failed ESP_ERR_NO_MEM. The patched sdspi moves
+// them through its slot's own DMA-capable bounce instead, so a transfer runs
+// on whichever stack asked for it and takes nothing.
+#if !defined(SDSPI_HOST_STACK_BOUNCE)
+#error "an SPI card on a PSRAM board needs sdspi's stack bounce: moybyte_patch_sdspi_stack_bounce"
+#endif
+#define MOY_SD_PSRAM_STACKS 1
 #endif
 
 const moy_sd_stats_t *moy_sd_stats(int reset) {
     if (reset) {
         memset(&s_stats, 0, sizeof(s_stats));
     }
-    #ifdef MOY_SD_HOP
-    if (s_hop != NULL) {
-        s_stats.hop_free = uxTaskGetStackHighWaterMark(s_hop) * sizeof(StackType_t);
-    }
-    #endif
     return &s_stats;
 }
 
@@ -213,33 +199,6 @@ static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     return err;
 }
 
-#ifdef MOY_SD_HOP
-static void hop_main(void *arg) {
-    (void)arg;
-    for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        s_req.err = spi_io(s_req.start, s_req.buf, s_req.count, s_req.write);
-        xSemaphoreGive(s_hop_done);
-    }
-}
-
-// The transfer on an internal stack: here when the caller's is one, else on
-// the hop.
-static int spi_io_internal(uint32_t start, uint8_t *buf, uint32_t count, int write) {
-    volatile uint8_t here = 0;
-    if (!esp_ptr_external_ram((const void *)&here)) {
-        return spi_io(start, buf, count, write);
-    }
-    s_req = (hop_req_t){.start = start, .count = count, .buf = buf, .write = write};
-    s_stats.hops++;
-    vTaskPrioritySet(s_hop, uxTaskPriorityGet(NULL));
-    xTaskNotifyGive(s_hop);
-    xSemaphoreTake(s_hop_done, portMAX_DELAY);
-    return s_req.err;
-}
-#else
-#define spi_io_internal spi_io
-#endif
 #endif
 
 #if defined(SD_SPI_HOST)
@@ -285,15 +244,6 @@ static int spi_up(const char **what) {
     if (err != ESP_OK) {
         return failed(err, "init_device", what);
     }
-#ifdef MOY_SD_HOP
-    if (s_hop == NULL) {
-        s_hop_done = xSemaphoreCreateBinaryStatic(&s_hop_done_buf);
-        if (!moy_task_spawn(MOY_TASK_SDHOP, hop_main, NULL, &s_hop) || s_hop == NULL) {
-            s_hop = NULL;
-            return failed(ESP_ERR_NO_MEM, "hop", what);
-        }
-    }
-#endif
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = s_dev;
     host.max_freq_khz = MOY_SD_KHZ;
@@ -379,7 +329,7 @@ int moy_sd_card_up(uint32_t *sectors, const char **what) {
 }
 
 // `count` sectors from or to `buf`, which may live anywhere (a PSRAM
-// bytearray, unaligned). On SPI through spi_io, on an internal stack. On
+// bytearray, unaligned). On SPI through spi_io, on the caller's stack. On
 // SDMMC as runs of up to MOY_SD_RUN sectors through the bounce, which the
 // host's DMA reaches (aligned PSRAM on the P4); each run is one multi-block
 // command.
@@ -394,8 +344,12 @@ int moy_sd_card_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     s_stats.sectors += count;
     esp_err_t err = ESP_OK;
 #if defined(SD_SPI_HOST)
+#ifdef MOY_SD_PSRAM_STACKS
+    volatile uint8_t here = 0;
+    s_stats.psram_stack += esp_ptr_external_ram((const void *)&here);
+#endif
     card_gate(1);
-    err = spi_io_internal(start, buf, count, write);
+    err = spi_io(start, buf, count, write);
     card_gate(0);
 #else
     for (uint32_t i = 0; i < count && err == ESP_OK; i += MOY_SD_RUN) {

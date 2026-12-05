@@ -12,12 +12,23 @@ WHAT RUNS. A Lua app's own service (`"moybyte": {"entries": {"service":
 "<file>.lua"}}`), as the console runs one (runtime/system/scheduler.py's
 `as_service`, `wants_autostart`): its shared scripts (its `sources` before
 its main) and then its entry, each a chunk, on moycore's service tier
-(native/moycore/moycore_svc.h), on a task of its own; no cart runs here. At boot the services whose app asks for
-`autostart` start. A service runs under the grant its manifest's
+(native/moycore/moycore_svc.h), on a task of its own; no cart runs here. A
+service runs under the grant its manifest's
 permissions make (native/moy_app: `prefs`, the device handles its `lora`
 reaches); this board keeps no consent record of its own (a page's are LOCAL,
 runtime/carts/moy_sync.py's SYSTEM_KEYS), so a cart it installed runs under
 its manifest as written, as a console's does where it holds none.
+
+ON AND OFF. The console's rule (runtime/system/scheduler.py's ON AND OFF):
+the settings' `service_run` {service name: on}, keyed by the app's cart id
+(scheduler.service_name), outranks the manifest: on, the service starts at
+boot whatever its manifest asks; off, it does not; with no choice kept it
+starts where its app asks for `autostart`. This board has no screen, so the
+switches are the Services page of the page it serves (owner, 2026-12-04):
+they cross to this store and back (runtime/carts/moy_sync.py's
+HEADLESS_KEYS), and a switch the page moves starts or stops the service at
+once, as a console's Services page does (`keys_changed`). A start by hand
+(the shell's `service start`) is a person's and is not refused.
 
 THE BUDGET. The board gives its services the RAM board.toml's [services]
 names (moycore.svc_budget(): every service's state summed, the allocator's
@@ -78,6 +89,7 @@ RESTART_CAP = 3
 RESTART_KEY = "service_restart"
 NEVER, ON_CRASH, ALWAYS = "never", "on-crash", "always"
 POLICIES = (NEVER, ON_CRASH, ALWAYS)
+RUN_KEY = "service_run"         # the console's ON AND OFF switches
 WARNING = 4
 
 
@@ -145,6 +157,12 @@ def chunks(folder, m, entry):
     return out
 
 
+def service_name(m):
+    """The name manifest `m`'s service is switched under: its cart's id
+    (scheduler.service_name)."""
+    return m.get("id") or m.get("title") or "service"
+
+
 def need(m):
     """The bytes manifest `m`'s service needs to run: its `service_kib`
     (docs/app_api_v1.md section 7), else a service's start (LUA_SVC_NEED)."""
@@ -188,11 +206,12 @@ class Services:
         self.running = {}       # app id -> Service
         self.down = {}          # app id -> its ends in a row (RESTARTS)
         self.pending = {}       # app id -> (ticks_ms due, folder, manifest)
+        self.seen = self._switches()    # the switches last acted on (ON AND OFF)
 
     def _save(self, text):
-        import moy_carts
+        import moy_docs
         try:
-            moy_carts.save_system(text, self.root)
+            moy_docs.save_system(text, self.root)
         except OSError as e:
             print("ZERO svc: the settings were not written:", e)
             return False
@@ -220,14 +239,62 @@ class Services:
         return out
 
     def boot(self):
-        """The services whose app asks for `autostart` started (the
-        console's rule, scheduler.wants_autostart). Answers the app ids
-        started."""
+        """The services switched on, and those with no choice kept whose
+        app asks for `autostart`, started (the console's rule,
+        scheduler.wants_autostart). Answers the app ids started."""
+        out = []
+        self.seen = self._switches()
+        for app_id, folder, m in self.installed():
+            if self.wants(m) and self.start(app_id, folder, m) is not None:
+                out.append(app_id)
+        return out
+
+    # -- on and off (ON AND OFF) ---------------------------------------------------
+
+    def _switches(self):
+        rows = self.rows.get(RUN_KEY, None)
+        return dict(rows) if isinstance(rows, dict) else {}
+
+    def choice(self, m):
+        """Whether manifest `m`'s service was switched on (True) or off
+        (False); None where nobody chose."""
+        got = self._switches().get(service_name(m))
+        return got if got is True or got is False else None
+
+    def wants(self, m):
+        """Whether manifest `m`'s service starts at boot: its switch, else
+        its app's `autostart`."""
+        chose = self.choice(m)
+        if chose is not None:
+            return chose
+        return "autostart" in ((m.get("moybyte") or {}).get("permissions") or ())
+
+    def keys_changed(self, keys):
+        """The settings keys a page's batch changed (moy_webhost.StoreSystem's
+        `on_keys`): the services whose switch moved started or stopped."""
+        if RUN_KEY in keys:
+            self.switched()
+
+    def switched(self):
+        """Each service whose switch moved since the last look, as a
+        console's Services page turns one (console_services.turn): its ends
+        in a row and pending restart forgotten, then on, started; off,
+        stopped. Answers [(app id, on)] of the ones moved."""
+        now = self._switches()
         out = []
         for app_id, folder, m in self.installed():
-            perms = (m.get("moybyte") or {}).get("permissions") or ()
-            if "autostart" in perms and self.start(app_id, folder, m) is not None:
-                out.append(app_id)
+            name = service_name(m)
+            on = now.get(name)
+            if on is self.seen.get(name) or (on is not True and on is not False):
+                continue
+            out.append((app_id, on))
+            self.down.pop(app_id, None)
+            self.pending.pop(app_id, None)
+            if on:
+                self.start(app_id, folder, m)
+            else:
+                self.stop(app_id)
+        self.seen = now
         return out
 
     # -- a service's life ----------------------------------------------------------

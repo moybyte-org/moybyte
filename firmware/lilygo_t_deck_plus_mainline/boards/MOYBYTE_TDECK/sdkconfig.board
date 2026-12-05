@@ -412,3 +412,36 @@ CONFIG_MDNS_TASK_STACK_SIZE=3072
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
+
+# --- TLS: what no peer of this image speaks ----------------------------------
+# The curves and the protocol features no peer uses go, as on the C3 Zero and
+# the P4s. Public certificates and key exchanges are P-256, P-384, P-521 and
+# X25519 (the CA/Browser Forum's curves, all kept), the secure door's own key
+# is P-256 (native/moy_net/moy_tls_srv.c), and nothing here speaks DTLS, which
+# MicroPython's base turns on for its ssl module, or renegotiates a session.
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+
+# --- what a console never dials -----------------------------------------------
+# No PPP and no wired Ethernet: the network is the S3's own Wi-Fi, the board
+# has no PHY or jack, and nothing dials a serial modem (lwIP's PPP,
+# MicroPython's network.PPP and network.LAN, the SPI Ethernet chips' drivers).
+# No WPA2/3-Enterprise (EAP-TLS/PEAP/TTLS) in the supplicant: a console joins a
+# network by passphrase. As on the Zeros and the P4s.
+CONFIG_LWIP_PPP_SUPPORT=n
+CONFIG_LWIP_PPP_PAP_SUPPORT=n
+CONFIG_LWIP_PPP_CHAP_SUPPORT=n
+CONFIG_ETH_USE_SPI_ETHERNET=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+
+# The log ceiling is the default level (ERROR, sdkconfig.base), as on the
+# Zeros and the P4s: nothing in this image raises a tag's level at run time,
+# so the INFO and WARN lines the base's INFO ceiling compiled in were never
+# printed.
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y

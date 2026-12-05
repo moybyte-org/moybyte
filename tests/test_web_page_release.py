@@ -48,7 +48,7 @@ def _pack(folder, seed):
 
 
 def _artifacts(root, board, seed=1, pack=True, named=True, channel="unstable",
-               as_hex=False):
+               as_hex=False, layout=None):
     """One board's artifacts folder as the build job uploads it: the app image
     carrying the pack's digest (its bytes, or `as_hex` their 64 hex), and the
     pack."""
@@ -61,9 +61,11 @@ def _artifacts(root, board, seed=1, pack=True, named=True, channel="unstable",
     image = publish.OTA_IMAGES.get(board) or publish.NO_OTA[board]
     (folder / image).write_bytes(
         b"\xe9APP:" + board.encode() + b"\0" * 64 + named_digest + b"\0" * 64)
-    (folder / publish.OTA_STAMP).write_text(json.dumps(
-        {"channel": channel, "version": 1754161200 + seed,
-         "label": "beta", "board": board}))
+    stamp = {"channel": channel, "version": 1754161200 + seed,
+             "label": "beta", "board": board}
+    if layout:
+        stamp["layout"] = layout
+    (folder / publish.OTA_STAMP).write_text(json.dumps(stamp))
     return digest
 
 
@@ -107,11 +109,16 @@ def _addon(folder, board, index_url, digest):
 
 
 def test_the_board_chips_are_the_aot_keys_and_the_native_tools_boards():
-    """web_pack's chips are moy_wasm_key.h's, and they are every chip
-    tools/elf_cart.py builds a module for but the host."""
-    from tools import elf_cart, wasm_module
+    """web_pack's chips are moy_wasm_key.h's, and they are the chips of the
+    boards that take moy_elf (board.toml): a chip tools/elf_cart.py builds
+    for only to measure (the C3, whose board denies the loader) carries no
+    module in a pack."""
+    from tools import board_config, elf_cart, wasm_module
     assert web_pack.BOARD_CHIPS == tuple(wasm_module.targets())
-    assert set(web_pack.BOARD_CHIPS) == set(elf_cart.CHIPS) - {"host"}
+    taking = {board_config.load(d)["board"]["chip"] for d in web_pack.boards().values()
+              if "moy_elf" in board_config.native_modules(d)}
+    assert set(web_pack.BOARD_CHIPS) == taking
+    assert taking <= set(elf_cart.CHIPS) - {"host"}
     assert "host" not in web_pack.BOARD_CHIPS
 
 
@@ -163,10 +170,11 @@ def test_a_release_its_manifests_its_images_and_its_carts_agree(tmp_path, channe
         assert fits == [digest]
 
 
-def test_a_board_with_no_ota_gets_its_add_on_and_no_manifest(tmp_path):
-    """A one-slot board (the C3 Zero) gets no manifest, which could name no
-    image for it; its console is online, and its index names the add-on
-    all the same, for an owner who asks for the console's own copy
+def test_a_board_with_no_ota_gets_its_manifest_and_add_on(tmp_path):
+    """A one-slot board (the C3 Zero) gets a manifest like every board: it
+    reads it, has no slot to write, and says the image installs by cable
+    (#86 step 6). Its console is online, and its index names the add-on all
+    the same, for an owner who asks for the console's own copy
     (zero_offline.Offline); the release carries its cart, and its index."""
     artifacts = tmp_path / "artifacts"
     board = sorted(publish.NO_OTA)[0]
@@ -175,8 +183,10 @@ def test_a_board_with_no_ota_gets_its_add_on_and_no_manifest(tmp_path):
     out.mkdir()
     tag = publish.CHANNELS["unstable"]["tag"]
     got = publish.stage_ota_all(tag, "unstable", str(artifacts), str(out))
-    assert board not in got
-    assert not (out / publish.manifest_name(board)).exists()
+    m = json.loads((out / publish.manifest_name(board)).read_text())
+    assert got[board] == m and m["board"] == board
+    assert m["url"] == publish.asset_url(tag, "%s-%s" % (board, publish.NO_OTA[board]))
+    assert (out / ("%s-%s" % (board, publish.NO_OTA[board]))).exists()
     assert web_pack.console_online(board)
     assert (out / (web_pack.CART_NAME % digest)).exists()
     doc = json.loads((out / (web_pack.INDEX_NAME % board)).read_text())
@@ -645,3 +655,18 @@ def test_the_mirror_refuses_an_image_without_its_page(tmp_path):
     with pytest.raises(SystemExit):
         gom.main([str(app), "--root", str(tmp_path / "ota"), "--base-url", "http://h"])
     assert not (tmp_path / "ota").exists()
+
+
+def test_the_manifest_carries_the_layout_its_build_stamped(tmp_path):
+    """The partition table the image needs (tools/ota_layout.py, stamped by
+    the build), so a board running another one says it installs by cable; a
+    stamp from before the field publishes none, which compares nothing."""
+    artifacts = tmp_path / "artifacts"
+    _artifacts(artifacts, "tdeck", seed=4, layout="0123456789abcdef")
+    _artifacts(artifacts, "p4", seed=5)
+    out = tmp_path / "release"
+    out.mkdir()
+    got = publish.stage_ota_all(publish.CHANNELS["unstable"]["tag"], "unstable",
+                                str(artifacts), str(out))
+    assert got["tdeck"]["layout"] == "0123456789abcdef"
+    assert "layout" not in got["p4"]

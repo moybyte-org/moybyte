@@ -8,7 +8,7 @@ import pytest
 
 from runtime import net_binding as moy_net
 
-FULL, MID, FLOOR = 80, 60, 34
+FULL, MID, FLOOR = 80, 44, 34
 AUTH_EXPIRE, HANDSHAKE_4WAY, BEACON, NO_AP, HANDSHAKE, CONN_FAIL = 2, 15, 200, 201, 204, 205
 AUTH_FAIL, ASSOC_LEAVE = 202, 8
 
@@ -107,3 +107,12 @@ def test_a_remembered_power_that_fails_walks_back_up_and_is_replaced(lib):
     _learn(lib, t, "home", FLOOR)
     assert _learn(lib, t, "home", MID)
     assert _recall(lib, t, "home") == MID
+
+
+def test_a_power_remembered_above_the_middle_step_starts_at_it(lib):
+    # 15 dBm, learned when it was the middle step: the bench SuperMini's
+    # relayed frames reached a console there one time in ten
+    assert lib.moy_net_host_txp_start(60) == MID
+    assert lib.moy_net_host_txp_start(MID) == MID
+    assert lib.moy_net_host_txp_start(FLOOR) == FLOOR
+    assert lib.moy_net_host_txp_start(FULL) == FULL

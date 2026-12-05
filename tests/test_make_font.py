@@ -197,10 +197,10 @@ def test_each_image_stages_the_font_set_of_its_tiers(board, monkeypatch):
         assert served[n] is not None and served[n] == fontset.icon_file(n), n
 
 
-def test_every_packed_icon_inflates_on_micropython(tmp_path):
-    """The boards and the browser inflate a packed icon file through
-    `deflate.DeflateIO` at the module's window: each comes out the host's
-    file, byte for byte."""
+def test_every_packed_icon_and_face_inflates_on_micropython(tmp_path):
+    """The boards and the browser inflate a packed icon file and every face
+    through `deflate.DeflateIO` at the module's window: each comes out the
+    host's file, byte for byte."""
     from unix_mp import require_unix_mp, runtime_tree
     from runtime import fontset
     exe = require_unix_mp(why="Without it no icon file is inflated the way a board does.")
@@ -209,14 +209,16 @@ def test_every_packed_icon_inflates_on_micropython(tmp_path):
     exec(compile(src, "fonts_data", "exec"), ns)
     (tmp_path / "fonts_data.py").write_text(src)
     want = {n: fontset.icon_file(n) for n in ns["ICONS_Z"]}
-    (tmp_path / "want_icons.py").write_text("W = %r\n" % (want,))
+    faces = {n + ".fnt": fontset.file(n + ".fnt") for n in ns["FACES"]}
+    (tmp_path / "want_icons.py").write_text("W = %r\nF = %r\n" % (want, faces))
     script = tmp_path / "inflate.py"
     script.write_text(
         "import sys\nsys.path.insert(0, %r)\nsys.path.insert(0, %r)\n"
         "import fontset, want_icons\n"
-        "print(sorted(n for n in want_icons.W if fontset.icon_file(n) != want_icons.W[n]))\n"
+        "print(sorted(n for n in want_icons.W if fontset.icon_file(n) != want_icons.W[n])\n"
+        "      + sorted(n for n in want_icons.F if fontset.file(n) != want_icons.F[n]))\n"
         % (runtime_tree(), str(tmp_path)))
     run = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr[-2000:] or run.stdout[-2000:]
-    assert run.stdout.strip() == "[]" and len(want) > 1
+    assert run.stdout.strip() == "[]" and len(want) > 1 and len(faces) > 1
 

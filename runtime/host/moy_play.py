@@ -35,9 +35,9 @@ so this is what it finds.
                    the kernel loop's half of a run in front (a board's loop
                    calls the C), over a buffer standing in for a compositor.
                    Host only.
-  panel(run, text), panel_up
-                   the panel a stopped run leaves (a board's moy_play_stop.c
-                   holds it), which front_end releases. Host only.
+  set_down(run), fail(run, say, text)
+                   a run the kernel stopped the VM for, refused or raised with
+                   its words on it (a board's moy_play_stop.c). Host only.
 """
 
 from __future__ import annotations
@@ -548,11 +548,12 @@ def lockstep(run):
 
 def info(run=None):
     """(runtime, vm_free, why, frames, ticks, upcalls, ended, error, stack_open,
-    stack_frame, end_why, stop, vm_down, fit, stuck), or None for a handle that names
-    no run. `stop` is the launch's stop verdict ("stops", or the clause that
+    stack_frame, end_why, stop, vm_down, fit, stuck, say), or None for a handle that
+    names no run. `stop` is the launch's stop verdict ("stops", or the clause that
     kept the VM: STOP_WHYS); `fit` the verdict's fit check with the VM up
     (need, need_block, free, largest, what a stop frees), None where it reached none;
-    `stuck` the runaway watch ended a tick."""
+    `stuck` the runaway watch ended a tick; `say` the panel words a stopped run
+    failed under (fail), -1 its error's own."""
     d, lb = _play()
     i = lb.PlayInfo()
     if d.hl_play_info(d.hl_play_last() if run is None else int(run), ctypes.byref(i)) != 0:
@@ -563,7 +564,8 @@ def info(run=None):
             i.frames, i.ticks, tuple(i.upcalls), bool(i.ended),
             i.error.decode("utf-8", "replace") if i.raised else None) + st + (
                 i.end_why, STOP_WHYS[i.stop_why] if i.stop_why < len(STOP_WHYS) else "?",
-                bool(i.vm_down), tuple(i.fit) if i.fit[0] else None, bool(i.stuck))
+                bool(i.vm_down), tuple(i.fit) if i.fit[0] else None, bool(i.stuck),
+                i.say)
 
 
 def watch(ms):
@@ -731,24 +733,27 @@ def front_end(why):
     return bool(d.moy_play_front_end(int(why)))
 
 
-def panel(run, text=None):
-    """moy_play_panel: a stopped run's panel up for `run` (ended) showing
-    `text`, as moy_play_stop.c holds it while the VM is down; 0 takes it down."""
+def set_down(run):
+    """moy_play_set_down: `run` runs with the VM stopped, as a board's stopped
+    run marks it."""
     d, _ = _play()
-    d.moy_play_panel.argtypes = [_U32, ctypes.c_char_p]
-    d.moy_play_panel.restype = None
-    d.moy_play_panel(int(run), None if text is None else text.encode())
+    d.moy_play_set_down.argtypes = [_U32]
+    d.moy_play_set_down.restype = None
+    d.moy_play_set_down(int(run))
 
 
-def panel_up():
+def fail(run, say, text):
+    """moy_play_fail: a run the kernel stopped the VM for that was refused or
+    raised, `text` its error under the panel words `say` (-1 the error's
+    own), as moy_play_stop.c ends it."""
     d, _ = _play()
-    d.moy_play_panel_up.restype = ctypes.c_bool
-    return bool(d.moy_play_panel_up())
+    d.moy_play_fail.argtypes = [_U32, ctypes.c_int, ctypes.c_char_p]
+    d.moy_play_fail.restype = ctypes.c_int
+    return d.moy_play_fail(int(run), int(say), text.encode())
 
 
 def state_json():
-    """The kernel's `state` answer while a run is in front or a stopped run's
-    panel is up, as text."""
+    """The kernel's `state` answer while a run is in front, as text."""
     d, _ = _play()
     out = ctypes.create_string_buffer(1024)
     d.moy_play_state_json.argtypes = [ctypes.c_char_p, ctypes.c_size_t]

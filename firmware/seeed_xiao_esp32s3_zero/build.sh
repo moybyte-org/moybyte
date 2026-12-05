@@ -124,6 +124,12 @@ moybyte_patch_usj_improv
 #    map above twelve slots. It is bought per frame and this board has no
 #    frame loop. Taken the day something here looks names up at a rate.
 #
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 # DECLINED moybyte_patch_gc_meters -- gc.pauses() feeds the PERF line and
 #    gc.areas() the dev channel's `heapcaps`; this board runs neither.
 #
@@ -178,6 +184,8 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. This board is an ESP32-S3.
 
+# DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
+
 # DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
 # speed. This board is an ESP32-S3, with no USB host.
 #
@@ -185,6 +193,9 @@ moybyte_patch_lwip_pcb_pool
 # driver's buffer fill from flash. This board is an ESP32-S3, with no USB
 # host.
 #
+# DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
+# P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 #    component is the P4's radio (a C6 slave over SDIO); this board's WiFi is
 #    on-die and its build pulls esp_hosted in nowhere.

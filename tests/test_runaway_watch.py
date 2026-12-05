@@ -83,7 +83,7 @@ def test_a_lua_loop_that_never_ends_is_ended_on_its_line(tmp_path, watch):
     assert BUDGET_MS / 1000.0 <= took < 5.0, took
     info = watch.info()
     assert info[14] is True and err.endswith(info[7]), info
-    assert chrome_ops.crash_title(err, 5) == "Your game got stuck on line 5."
+    assert chrome_ops.crash_title(err, 5) == "Got stuck on line 5."
 
 
 def test_pcall_does_not_keep_a_stuck_lua_frame_alive(tmp_path, watch):
@@ -122,8 +122,8 @@ def test_an_ordinary_raise_keeps_the_crash_title(tmp_path, watch):
     ws.frame(1 / 30)
     err = ws.run.player.cart_error
     assert "boom" in err and watch.info()[14] is False
-    assert chrome_ops.crash_title(err, 2) == "Your game stopped on line 2."
-    assert chrome_ops.crash_title(err, None) == "Your game stopped."
+    assert chrome_ops.crash_title(err, 2) == "Stopped on line 2."
+    assert chrome_ops.crash_title(err, None) == "Stopped."
 
 
 SPIN = """(module
@@ -189,7 +189,7 @@ def test_a_tick_begun_after_the_poll_read_its_clock_is_not_past_its_budget():
 
 def test_the_stuck_words_and_the_budget_rule_are_the_tables():
     from runtime import chrome_ops
-    assert chrome_ops.say_title(chrome_ops.SAY_STUCK) == "Your game got stuck."
+    assert chrome_ops.say_title(chrome_ops.SAY_STUCK) == "Got stuck."
     assert chrome_ops.say_title(chrome_ops.SAY_FIT) == "Too big for this console."
     assert chrome_ops.say_title(chrome_ops.SAY_NEWER) == "Needs a newer console."
     assert chrome_ops.newer_text(["a", "b"]) == (

@@ -37,7 +37,7 @@ _ROWS = ("damage.all", "damage.again",
          "files.readable", "files.ready", "files.begin", "files.end", "files.list",
          "files.count", "files.load", "files.save", "files.delete",
          "files.duplicate", "files.rename", "files.new_name", "files.trash_list",
-         "files.restore", "files.empty_trash", "files.history", "files.history_ops",
+         "files.restore", "files.move", "files.empty_trash", "files.history", "files.history_ops",
          "files.history_commit", "files.encode_image", "files.decode_image",
          "files.decode_cover", "files.encode_cover", "files.sig", "files.stamp",
          "files.encode_text", "files.decode_text", "files.provenance",
@@ -706,6 +706,15 @@ def _delete_or_none(kind, name, root):
         raise
 
 
+def _move_or_none(kind, name, to, root):
+    try:
+        return _layer().move_file(kind, name, to, root)
+    except OSError as e:
+        if e.args and e.args[0] == 2:       # ENOENT: nothing by that name
+            return None
+        raise
+
+
 class Files(_Role):
     def _row(self, row, kind=None, need="read"):
         """(True, None) when the row may run, else (False, its `err`)."""
@@ -786,6 +795,20 @@ class Files(_Role):
 
     def restore(self, kind, name):
         return self._op("restore", kind, "write", _layer().restore_file, kind, name)
+
+    def move(self, kind, name, to):
+        ok, why = self._row("move", kind, "write")
+        if not ok:
+            return (None, why)
+        g = self._app._grants[self._g]
+        if g[3] is not None and _KIND_FOLDER.get(to) != _KIND_FOLDER[g[3]]:
+            raise ValueError("a role the grant does not hold")
+        try:
+            return (_move_or_none(kind, name, to, self._app._store[0]), None)
+        except ValueError:
+            return (None, "a refused argument")
+        except OSError as e:
+            return (None, str(e))
 
     def empty_trash(self):
         return self._op("empty_trash", None, "write", _layer().empty_trash)

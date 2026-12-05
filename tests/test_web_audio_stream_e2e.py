@@ -243,7 +243,7 @@ def test_a_page_sink_starved_on_purpose_plays_silence_and_counts_the_underrun(tm
 # own frame keeps nothing of: the face's status is a tuple each pump, and the
 # key and pointer routing over the desk's windows answers in objects. The
 # worker's loop around the steps is the
-# store's sweep once a second (moy_sync.StoreWatcher.sweep: every file's name
+# store's sweep once a second (moy_sync_watch.StoreWatcher.sweep: every file's name
 # and stat, its bytes read only where they changed) and what its pumps hand
 # across. The bounds keep the VM's 4 MB collect threshold half a minute away.
 # The face's pump (dev_media._pump, about 150 B) wakes every PUMP_MS and at

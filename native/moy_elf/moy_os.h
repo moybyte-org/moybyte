@@ -74,7 +74,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// A process's app run is moy_app's (native/moy_app/moy_app_run.h). An image
+// without native/moy_app (the C3 Zero) serves no app calls (MOY_OS_APP 0: each
+// answers ENOSYS) and keeps the run's shape alone, a run that is never live.
+#if defined(__has_include)
+#if __has_include("moy_app_run.h")
 #include "moy_app_run.h"
+#define MOY_OS_APP 1
+#endif
+#endif
+#ifndef MOY_OS_APP
+#define MOY_OS_APP 0
+typedef struct moy_app_run {
+    void *a;
+    uint32_t sn;
+    uint32_t g;
+    uint32_t roles;
+} moy_app_run_t;
+#endif
 #include "moy_os_table.h"
 #include "moy_sh.h"
 

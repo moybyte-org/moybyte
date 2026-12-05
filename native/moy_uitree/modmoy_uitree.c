@@ -803,6 +803,12 @@ static mp_obj_t eng_letter(mp_obj_t self, mp_obj_t ch)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_letter_obj, eng_letter);
 
+static mp_obj_t eng_role_keys(mp_obj_t self, mp_obj_t pad, mp_obj_t key)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_role_keys(eng(self), mp_obj_get_int(pad), mp_obj_get_int(key)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_role_keys_obj, eng_role_keys);
+
 static mp_obj_t eng_back_dialog(mp_obj_t self)
 {
     char evbuf[EVBUF];
@@ -1034,6 +1040,7 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&eng_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_leave), MP_ROM_PTR(&eng_leave_obj) },
     { MP_ROM_QSTR(MP_QSTR_letter), MP_ROM_PTR(&eng_letter_obj) },
+    { MP_ROM_QSTR(MP_QSTR_role_keys), MP_ROM_PTR(&eng_role_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_dialog), MP_ROM_PTR(&eng_back_dialog_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_popover), MP_ROM_PTR(&eng_back_popover_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_int), MP_ROM_PTR(&eng_set_int_obj) },

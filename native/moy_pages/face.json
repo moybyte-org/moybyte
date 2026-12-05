@@ -1,0 +1,11 @@
+{
+  "moy_pages": {
+    "about": "big PSRAM blocks of scattered 64 KB pages mapped side by side: the window's reading",
+    "host": null,
+    "rows": [
+      {"py": "stats()", "hand": true},
+      {"py": "PAGE", "hand": true},
+      {"py": "MIN", "hand": true}
+    ]
+  }
+}

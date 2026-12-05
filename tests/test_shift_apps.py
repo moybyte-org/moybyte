@@ -19,7 +19,7 @@ import pytest
 
 from cart_store_fixtures import MemNet, Repo
 from runtime import host_app, moy_carts, ui_draw
-from ws_helpers import no_unlock_banner, quiesce, seed_stories, select_on_home, shelf_cart
+from ws_helpers import hold_ticks, no_unlock_banner, quiesce, seed_stories, select_on_home, shelf_cart
 
 _DT = 1 / 30
 _C = ui_draw._C
@@ -32,12 +32,7 @@ _NOW = [100000]
 def clock(monkeypatch):
     """One clock for both consoles, a frame's worth a frame: what an app
     times (a cover's budget, a toast) times the same on each."""
-    import sys
-    from runtime import getcarts_app, myart_app, storybook_app, ticks  # noqa: F401 -- loaded, then patched
-    for mod in list(sys.modules.values()):
-        f = getattr(mod, "__file__", None) or ""
-        if "/runtime/" in f.replace("\\", "/") and hasattr(mod, "_ticks_ms"):
-            monkeypatch.setattr(mod, "_ticks_ms", lambda: _NOW[0])
+    hold_ticks(monkeypatch, _NOW)
     yield
 
 

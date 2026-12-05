@@ -31,7 +31,7 @@ def c6_updater_class():
     """The companion C6's updater class, or None on a build without a C6."""
     try:
         import moy_c6              # the radio this updater talks to
-        from moy_ota import C6Updater
+        from moy_ota_c6 import C6Updater
     except ImportError:            # no C6 on this board: no Settings row
         return None
     del moy_c6
@@ -137,7 +137,7 @@ def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
     # the image, served from the board. Constructed, NOT started -- __init__
     # binds no socket, so injecting it only makes the Settings row appear.
     try:
-        from moy_webhost import make_webhost
+        from console_webhost import make_webhost
         ws.webhost = make_webhost(ws, carts_root,
                                   autoconnect=autoconnect_wifi,
                                   with_sd=with_sd)

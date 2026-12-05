@@ -1,0 +1,7 @@
+build build page (builds 1)
+action wider from link 'wider' on 'Spacing'
+state gap 2 -> 8 (in wider)
+drew info '{gap}' -> '8'
+action wider from link 'wider' on 'Spacing'
+state gap 8 -> 14 (in wider)
+drew info '{gap}' -> '14'

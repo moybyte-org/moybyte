@@ -85,6 +85,8 @@ ALLOWED = {
     ("moy_glass/modmoy_glass.c", "alloc"):
         "the canvas pixels: aligned DMA-capable blocks the PPA and the panel read",
     ("moy_kernel/moy_devbus.c", "alloc"): "a bus transfer's DMA bounce buffer",
+    ("moy_pages/moy_pages_esp.c", "alloc"):
+        "a block's runs, 64 KB-aligned PSRAM heap blocks, and the pads that place them",
     ("moy_net/moy_lora.c", "alloc"): "the radio's SPI transfer buffers, DMA-capable",
     ("moy_sd/moy_sd.c", "alloc"): "the card's bounce buffer, in the caps the host's DMA takes",
     ("moy_elf/modmoy_elf.c", "alloc"): "a program's memory: aligned to its sandbox's unit",
@@ -99,7 +101,6 @@ ALLOWED = {
     ("moy_net/moy_seal.c", "mutex"): "made in PSRAM: its control block spends no internal SRAM",
     ("moy_sh/moy_sh_board.c", "mutex"): "a runner's hand-off: binary semaphores and a condition",
     ("moy_usbdisk/moy_usbdisk.c", "mutex"): "a binary semaphore: the task's done signal",
-    ("moy_sd/moy_sd.c", "mutex"): "a binary semaphore: the SPI card's hop's done signal",
     ("moy_wasm/modmoy_wasm.c", "mutex"): "binary semaphores: a session's hand-offs",
     ("moy_kernel/moy_kernel.c", "task"):
         "mp_task: the esp32 port's own task, pinned as the port starts it",

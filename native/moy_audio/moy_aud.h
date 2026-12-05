@@ -24,7 +24,7 @@
 //
 // A bank is parsed OUTSIDE the lock into a fresh bank and swapped in under it,
 // so the feeder never waits on a parse: the lock is held for a pointer swap and
-// a voice reset, microseconds, whatever the bank's size.
+// the play's carry onto it, microseconds, whatever the bank's size.
 //
 // Every call returns MOY_AUD_OK or a code; a handle that names no live row is
 // MOY_AUD_STALE and changes nothing.
@@ -56,7 +56,11 @@ enum {
 // A session for `owner` (nonzero) over `bank_json` (`n` bytes, NULL for a
 // silent bank). OK and BANK both leave `*s` live; it is not focused.
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n);
-// Replace the session's bank. Its voices and music stop.
+// Replace the session's bank: an edit of it. What plays goes on where it is,
+// over the new bank's sounds and songs at the same indices (a step or a row
+// keeps its place as a fraction of its length, so a tempo change keeps the
+// beat); a lane of the playing row whose sound changed plays the new one from
+// where the row is, and a sound or song the new bank lacks stops.
 int moy_aud_bank(uint32_t s, const char *bank_json, size_t n);
 // A clip file of the session's cart (SPEC.md 8.4): `frames` signed 16-bit
 // frames at MOY_A_CLIP_RATE, copied, kept under `name` and attached to this

@@ -4764,6 +4764,36 @@ def test_a_banner_that_goes_takes_a_whole_frame_and_the_next_tap_no_desk(tmp_pat
     assert list(ring.bufs) == ring.full(drv)
 
 
+def test_a_banner_whose_time_runs_out_mid_frame_is_not_repeated(tmp_path, monkeypatch):
+    """The banner's time runs out after a frame's stack is built (it draws
+    the banner) and before the WM asks whether the desk moves: the frame's
+    one answer is the stack's, so the desk moved, the frame after it is a
+    change and every buffer ends without the banner -- never a frame that
+    drew it, repeated into the other buffers."""
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    now = [100000]
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None) or ""
+        if "/runtime/" in f.replace("\\", "/") and hasattr(mod, "_ticks_ms"):
+            monkeypatch.setattr(mod, "_ticks_ms", lambda: now[0])
+    ws.notices.achievement_unlocked(("You found a badge!", "First Steps", "trophy", False))
+    ws.toast_until = now[0] + 1000
+    ws.open_settings()
+    assert set(ring.settle(drv, 4)) == {"full"}
+    real = wm.desk_moves
+
+    def crossing(dt):
+        now[0] = ws.toast_until               # its time is up, mid-frame
+        return real(dt)
+    monkeypatch.setattr(wm, "desk_moves", crossing)
+    assert ring.frame(drv) == "full"
+    assert wm.cache_sig & 32                  # the frame drew the banner
+    monkeypatch.setattr(wm, "desk_moves", real)
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    assert list(ring.bufs) == ring.full(drv)
+
+
 def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path):
     """The desk's cache is a glass-sized buffer; where a board's memory
     refuses it, the desk renders live -- but only until a window opens or

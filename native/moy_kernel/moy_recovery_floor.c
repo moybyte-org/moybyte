@@ -181,9 +181,13 @@ static void k_state(const k_floor_t *k) {
 // into it. A URL after either names another manifest -- typed at the serial,
 // the owner's choice as a card's ota.json is, so a signature is checked when
 // present and required only of the baked channel. The network is the one the
-// WiFi driver keeps (moy_wifi_connect_kept).
+// WiFi driver keeps (moy_wifi_connect_kept). An image that installs by cable
+// (moy_ota.h's MOY_OTA_CABLE, MOY_OTA_FRESH) is named with the page that
+// installs it (runtime/system/update_ui.py's install_address) and never written.
 #define K_UPDATE_WAIT_MS 20000
 #define K_RELEASES "https://os.moybyte.com/releases/"
+#define K_INSTALL "os.moybyte.com"
+#define K_INSTALL_BETA "os.moybyte.com/dev"
 
 static void k_update(const char *args) {
     while (*args == ' ') {
@@ -231,7 +235,7 @@ static void k_update(const char *args) {
         moy_k_out("KERNEL update none published\r\n");
         return;
     }
-    if (rc != MOY_OTA_OK) {
+    if (rc != MOY_OTA_OK && rc != MOY_OTA_CABLE && rc != MOY_OTA_FRESH) {
         moy_k_printf("KERNEL update refused: %s\r\n", moy_ota_error());
         return;
     }
@@ -260,6 +264,12 @@ static void k_update(const char *args) {
     moy_net_free(text);
     moy_k_printf("KERNEL update offers version=%ld channel=%s size=%ld running=%s\r\n",
              (long)ver, chan, (long)size, MOY_FW_LABEL);
+    if (rc != MOY_OTA_OK) {
+        moy_k_printf("KERNEL update installs by cable at %s; the store %s\r\n",
+                     strcmp(chan, "unstable") == 0 ? K_INSTALL_BETA : K_INSTALL,
+                     rc == MOY_OTA_FRESH ? "starts fresh" : "is kept");
+        return;
+    }
     if (!install) {
         return;
     }

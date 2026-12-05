@@ -165,7 +165,10 @@ def goto_open():
     del _all_defs[:]
     for name, row in ed.def_symbols():
         _all_defs.append({"at": str(row + 1), "name": name, "line": row + 1})
-    s.goto_q = ""
+    # the selected word, or the one under the caret, where a definition has it
+    s.goto_q = ed.caret_word()
+    if not _goto_rows():
+        s.goto_q = ""
     s.defs = _goto_rows()
     s.finding = False
     s.def_at = ""

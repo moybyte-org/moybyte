@@ -69,6 +69,12 @@
 // and a port's frame never reaches the session or the game's inbox. A port
 // sends only while it is open and within its SEND BUDGET (below); port 0 has
 // none, its sends being the game's.
+//   THE PORT WIRE is protocol 3's, which protocol 4 left as it was: a port's
+// frame says PORT_PROTO (3), and one saying 3 or 4 is heard. A port is a
+// datagram socket between programs, not a match, so a console a protocol
+// apart still talks on it: a Zero's page runs the page its image names,
+// which can be a protocol older than the console beside it, and Moy Party
+// Pack between them heard nothing either way (2026-12-03).
 //
 // BEAMING A FILE. A console sends one stream of bytes -- a person's file, or
 // a cart's files behind a head that names them (runtime/run/link_beam.py) --
@@ -141,6 +147,7 @@
 
 #define MOY_MATCH_PROTO 4
 #define MOY_MATCH_PROTO_OLD 3           // beacons parsed to list "needs an update", never answered
+#define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
     MOY_MATCH_T_BEACON = 1, MOY_MATCH_T_JOIN = 2, MOY_MATCH_T_START = 3,
     MOY_MATCH_T_INPUT = 4, MOY_MATCH_T_MSG = 5, MOY_MATCH_T_BYE = 6,
@@ -216,7 +223,13 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // is free sits on HOME_CH; with no peer on its cart heard, no beam bound and
 // no guest joined to the lobby it hosts, every PROBE_EVERY-th beacon tick it visits the next channel of the probe
 // list for one tick, and a pinned peer heard there is followed to its
-// channel for as long as it is heard. A pinned console never moves; a live match never tunes.
+// channel until it has been silent FOLLOW_HOLD_MS, then the console goes
+// home. A pinned console never moves; a live match never tunes.
+// The hold is not the peer's lifetime (PEER_TTL_MS): a frame from a pinned
+// peer across a lossy link is a rare thing, and a console that went home
+// hears none of them, so it forgets the channel until a probe returns to it
+// (2026-12-03: a T-Deck heard 3 to 7 of ~33 frames of a Zero's page in each
+// 12 s and fell back home between them, and the page never joined).
 // A console one of whose open ports heard a frame in the last PORT_HOLD_MS
 // has company where it is and probes nothing: a probe's tick deafened a
 // Party Pack host to the Zero buttons pressed on its channel, and a press
@@ -235,6 +248,15 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_BEAM_PROBE_HOME 4
 #define MOY_MATCH_PEER_TTL_MS 2000
 #define MOY_MATCH_PORT_HOLD_MS 5000     // two of a Zero button's keepalives, and some
+#define MOY_MATCH_FOLLOW_HOLD_MS 12000  // three of the gaps between frames heard at 3 of 33
+// A lobby keeps its member (a host its guest, a guest its host) until a frame
+// of it has not been heard for LOBBY_HOLD_MS, the hold a free console follows
+// a pinned peer's channel by: across the lossy link that hold is sized from,
+// a lobby that let its member go at PEER_TTL_MS showed "Lost" and took it back
+// a moment later (2026-12-03), and past the follow hold a free console has
+// gone home and hears the member no more. A live match's give-up is its own
+// (docs/netplay_v1.md section 3).
+#define MOY_MATCH_LOBBY_HOLD_MS MOY_MATCH_FOLLOW_HOLD_MS
 #define MOY_MATCH_DRAIN_MAX 24
 #define MOY_MATCH_START_TRIES 12
 #define MOY_MATCH_BYE_SENDS 3
@@ -596,6 +618,9 @@ typedef struct {
     uint8_t probe_at;
     uint32_t tuned_at;                  // the last look at the channel
     bool away;                          // ...which left it on a probe channel
+    uint8_t follow_mac[6];              // the pinned peer it follows (THE CHANNEL)...
+    uint8_t follow_ch;                  // ...its channel, 0 none
+    uint32_t follow_at;                 // ...and when a frame of it was last heard
     moy_match_budget_t ports_budget;    // every port's sends together
     struct moy_beam *beam;              // the beam under way, NULL none (BEAMING A FILE)
     uint16_t frame_max;                 // the largest frame the link carries (moy_match_set_frame)

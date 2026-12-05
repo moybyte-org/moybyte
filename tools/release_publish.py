@@ -4,7 +4,8 @@ release (tools/publish_firmware_release.py, into tools/release_store.py's
 bucket, which os.moybyte.com serves under /releases/):
 
     tools/release_publish.py --channel stable      # what `make release` runs on master
-    tools/release_publish.py --channel unstable    # the nightly beta, off dev
+    tools/release_publish.py --channel unstable    # the beta, off dev (tools/deploy_dev.py)
+    tools/release_publish.py ... --commit SHA      # only if this tree is SHA, clean
     tools/release_publish.py ... --r2-local DIR    # into wrangler's local bucket
     tools/release_publish.py ... --base URL        # manifests naming the host at URL
     tools/release_publish.py ... --skip-build      # the images already in dist/
@@ -69,6 +70,23 @@ def collect(boards, out):
     return got
 
 
+def tree_at(root, commit):
+    """None when `root`'s checkout is `commit` with no tracked file changed,
+    else why not."""
+    def git(*args):
+        p = subprocess.run(("git", "-C", root) + args, capture_output=True, text=True)
+        return p.stdout.strip() if p.returncode == 0 else None
+    want = git("rev-parse", "--verify", "--quiet", commit + "^{commit}")
+    if not want:
+        return "%s is no commit here" % commit
+    head = git("rev-parse", "HEAD")
+    if head != want:
+        return "this tree is at %s, not %s" % ((head or "?")[:9], want[:9])
+    if git("status", "--porcelain", "--untracked-files=no"):
+        return "this tree has tracked changes on top of %s" % want[:9]
+    return None
+
+
 def run(cmd, env=None):
     said = " ".join(os.path.relpath(c, ROOT) if c.startswith(ROOT + os.sep) else c for c in cmd)
     print("== %s" % said, flush=True)
@@ -85,8 +103,17 @@ def main(argv=None):
     ap.add_argument("--base", metavar="URL",
                     help="the host the manifests name, serving the bucket's folders "
                          "(a local bucket's `wrangler pages dev`: http://<lan ip>:8788/releases/)")
+    ap.add_argument("--commit", metavar="SHA",
+                    help="refuse unless this tree is SHA with no tracked change, and "
+                         "publish only images whose build says so")
     args = ap.parse_args(argv)
 
+    if args.commit:
+        why = tree_at(ROOT, args.commit)
+        if why:
+            raise SystemExit("release_publish: %s -- nothing built or published" % why)
+        args.commit = subprocess.run(["git", "-C", ROOT, "rev-parse", args.commit],
+                                     capture_output=True, text=True).stdout.strip()
     py = sys.executable
     boards = board_caps.board_dirs()
     env = dict(os.environ, MOYBYTE_OTA_CHANNEL=args.channel, MOYBYTE_REQUIRE_WEB_BUNDLE="1")
@@ -98,8 +125,12 @@ def main(argv=None):
             run([py, os.path.join(ROOT, "tools", "store_image.py"), board_dir], env)
     work = tempfile.mkdtemp(prefix="moy-artifacts-")
     try:
-        if not collect(boards, work):
+        got = collect(boards, work)
+        if not got:
             raise SystemExit("release_publish: no board's images to publish")
+        if args.commit and set(got) != set(boards):
+            raise SystemExit("release_publish: no images of %s -- nothing published"
+                             % ", ".join(sorted(set(boards) - set(got))))
         for ota, board_dir in sorted(boards.items()):
             folder = os.path.join(work, "moybyte-firmware-%s" % ota)
             if os.path.isdir(folder):
@@ -112,6 +143,7 @@ def main(argv=None):
         cmd += ["--r2-local", args.r2_local] if args.r2_local else []
         cmd += ["--dry-run"] if args.dry_run else []
         cmd += ["--base", args.base] if args.base else []
+        cmd += ["--commit", args.commit] if args.commit else []
         run(cmd, env)
     finally:
         shutil.rmtree(work, ignore_errors=True)

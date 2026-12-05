@@ -119,11 +119,14 @@
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (0)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_dsi's kblit, klend,
-// kback and kfbn, played in the DSI's own scan buffers, at up to this many
-// frames a second.
+// kback, kfbn and kshow, played in the DSI's own scan buffers a frame a
+// refresh, its dropped frames counted against this many a second.
 #define MOY_KERNEL_BOOT_PLAY                (1)
 #define MOY_BOOT_PLAY_SCAN                  (1)
-#define MOY_BOOT_PLAY_FPS                   (30)
+#define MOY_BOOT_PLAY_FPS                   (60)
+// Its bands 12 rows, not 16: two 16-row bands beside the VM's boot took the
+// boot's internal low water below the one it reaches without them.
+#define MOY_BOOT_PLAY_BAND_ROWS             (12)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
 // board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the GT911 touch
@@ -150,6 +153,7 @@
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
+#define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
 
 // Input's touch (native/moy_input/moy_input_task.c): the GT911 at 0x5D,
 // self-configured for the 1024x600 panel (INT and RST not wired), its status
@@ -165,6 +169,21 @@
 // released layer buffers it keeps for the next run. A window's buffer is
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
+
+// One growth of the Python heap adds at most this much
+// (tools/patch_gc_grow_step.py); a bigger request still gets its own size.
+// The stock step is the whole heap, bounded only by PSRAM's largest block, so
+// at a 4 MB heap a small request added a 3 MB area. Each area lengthens every
+// collection (a candidate pointer is checked against the areas in turn): on
+// this board's soak (#96) a 1 MB or 512 KB cap ended at more areas and longer
+// pauses for no fewer refusals, where this one grows the heap in the stock
+// areas up to 4 MB and caps only the doubling past it.
+#define MOYBYTE_GC_GROW_MAX                 (2048 * 1024)
+
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM
+// MMU has left beside the heap's.
+#define MOY_PAGES_WINDOW_KIB                (16 * 1024)
 
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).

@@ -119,7 +119,7 @@ _SIGS = (
     ("moy_net_free", [ctypes.c_void_p], None),
     ("moy_net_host_stamp", [_P], None),
     ("moy_page_name", [ctypes.c_void_p, ctypes.c_void_p], None),
-    ("moy_net_host_loader", [ctypes.c_char_p, _Z, _I], None),
+    ("moy_net_host_loader", [ctypes.c_char_p, _Z, _I], _I),
     ("moy_page_forget", [], None),
     ("moy_net_host_use_stored", [_Z, _Z], _I),
     ("moy_net_host_remember", [_I, _P, _Z, _P, _Z], _I),
@@ -143,6 +143,7 @@ _SIGS = (
      _I),
     ("moy_ota_check", [_P, _P, _I, ctypes.POINTER(ctypes.c_void_p), _PZ], _I),
     ("moy_ota_trust", [ctypes.c_void_p, _I], None),
+    ("moy_ota_layout_of", [_P, _Z, ctypes.c_void_p], _I),
     ("moy_ota_error", [], _P),
     ("moy_ota_dl_begin", [_P, ctypes.c_uint32, _P, _I], _I),
     ("moy_ota_dl_step", [ctypes.c_uint32], _I),
@@ -708,14 +709,25 @@ def _ota_err():
 
 
 def ota_check(url, board, require_sig):
-    """(0, manifest text) | (1, None) when the channel has nothing | (-1, why)"""
+    """(0, manifest text) | (1, None) when the channel has nothing | (-1, why),
+    or (2, text) / (3, text) for an image that installs by cable (the board
+    has no OTA slot / the image needs another partition table)"""
     out = ctypes.c_void_p()
     n = ctypes.c_size_t()
     rc = _lib().moy_ota_check(_bytes(url), _bytes(board), 1 if require_sig else 0,
                               ctypes.byref(out), ctypes.byref(n))
-    if rc == 0:
-        return (0, _taken(out, n).decode("utf-8"))
+    if rc in (0, 2, 3):
+        return (rc, _taken(out, n).decode("utf-8"))
     return (rc, _ota_err() if rc < 0 else None)
+
+
+def _layout_of(table):
+    """moy_ota_layout_of: a partition table's layout id, or None."""
+    t = _bytes(table)
+    out = ctypes.create_string_buffer(17)
+    if _lib().moy_ota_layout_of(t, len(t), out) != 0:
+        return None
+    return out.value.decode("ascii")
 
 
 def ota_dl_begin(url, size, sha256, sink):
@@ -804,6 +816,14 @@ def _slot_reset(cap=4 << 20, room=0xFFFFFFFF):
         d, "moy_slot_host_booted")), 0, 16)
 
 
+def _table(data=b""):
+    """The host's running partition table: `data`, b"" for none."""
+    d = _lib()
+    buf = (ctypes.c_uint8 * 0xC00).in_dll(d, "moy_table_host")
+    ctypes.memmove(buf, data, min(len(data), 0xC00))
+    ctypes.c_uint32.in_dll(d, "moy_table_host_n").value = min(len(data), 0xC00)
+
+
 def _link(ip=None):
     """The host's stand-in for the kernel's link: its address, or None (down)."""
     ctypes.c_uint32.in_dll(_lib(), "moy_net_host_link_ip").value = _ip_of(ip) if ip else 0
@@ -886,8 +906,10 @@ def _bake(blobs, stamp="0 0 none", carts=None):
 
 def _serve_loader(gz, online):
     """Carry the loader `gz` (its gzipped bytes) the way an image does, its
-    console online or not (moy_page.h, THE LOADER)."""
-    _lib().moy_net_host_loader(gz, len(gz), 1 if online else 0)
+    console online or not (moy_page.h, THE LOADER). One larger than the
+    host's room for it raises."""
+    if _lib().moy_net_host_loader(gz, len(gz), 1 if online else 0) != 0:
+        raise ValueError("loader of %d B is larger than the host holds" % len(gz))
 
 
 def _drains():

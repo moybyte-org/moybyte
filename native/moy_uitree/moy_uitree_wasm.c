@@ -60,7 +60,6 @@ typedef struct {
     char refocus[DEPTH][48];    // the key focused on each page as the next was pushed
     int refocus_due;            // build_end puts the focus back on this depth's key (-1 none)
     int shown_due;              // the build is of a page pushed or shown again by Back: build_end owes its shown=
-    char pname[48];             // the page's name (its id after the depth), for a role key's trace
     char title[64];             // the page's title, for a trace's "on 'TITLE'"
     struct {                    // each canvas of the page a pointer is routed to: its pointer= action,
         int node, act;          // the rect the last frame drew it at and that frame
@@ -412,11 +411,6 @@ int32_t moy_uitree_wasm_build(void *x, const uint8_t *page, uint32_t page_n) {
         a->shown_due = 1;
     }
     a->depth = depth;
-    const char *nm = at(a, p);
-    while (*nm >= '0' && *nm <= '9') {
-        nm++;
-    }
-    snprintf(a->pname, sizeof a->pname, "%s", nm + (*nm == ' '));
     uit_build_begin(a->e, at(a, p));
     a->page = -1;
     a->title[0] = 0;
@@ -702,36 +696,6 @@ static void keys(app_t *a, const int32_t *snap) {
     }
 }
 
-// The more role's key (`m`), after the frame, where no field's edit is open: the
-// focused row's action when it is the role's, else the page's. An action that
-// hangs from a rows list's node takes a row and acts on no other.
-static void more(app_t *a, const int32_t *snap) {
-    int act = with_flag(a, UIT_A_ROLE_MORE);
-    if (act < 0 || snap[MOYCORE_UI_SNAP_KEY] != 'm') {
-        return;
-    }
-    const uit_id_t *F = &a->e->focused;
-    int has = a->e->has_focused && F->gen == a->e->gen;
-    char src[160], id[UIT_ID_MAX * 2 + 2];
-    if (has && F->kind == UIT_FIELD && a->e->editing) {
-        return;
-    }
-    int row = 0;
-    for (int k = 0; k < a->e->nnodes && !row; k++) {
-        row = a->e->nodes[k].act == act && uit_model_of(a->e, k) >= 0;
-    }
-    if (row) {
-        if (has && F->row >= 0 && F->act == act) {
-            uit_focused(a->e, id, sizeof id);
-            snprintf(src, sizeof src, "key more on '%s'", id);
-            owe(a, act, uit_model_of(a->e, F->node), F->row, NULL, src, 0);
-        }
-    } else if (uit_can(a->e, act, -1)) {
-        snprintf(src, sizeof src, "key more on '%s'", a->pname);
-        owe(a, act, -1, -1, NULL, src, 0);
-    }
-}
-
 // The tick's keys to the focused canvas's keys= first: the module's `_uitree_keys(node)`, its row
 // what uitree_draw_row answers inside it. Where it answers non-zero it took them: the frame and
 // the page's letters see none (uit_run_keys_taken), as the Lua layer's canvas_keys. 1 taken, 0
@@ -852,9 +816,6 @@ int32_t moy_uitree_wasm_frame(void *x, int32_t flags) {
                 owe_arg(a, o, arg + 1, strlen(arg + 1));
             }
         }                           // a control's write: the slot holds it
-    }
-    if (snap != NULL) {
-        more(a, snap);
     }
     return r;
 }

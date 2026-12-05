@@ -694,8 +694,12 @@ static inline int moy_wifi_remember(int ok, const char *password,
 // an address is remembered per network (moy_wifi_txp_learn) and a later join
 // starts there; a join that fails at a remembered lower power walks back up
 // to full first, so a remembered power is never a trap.
+//   The step below full is 11 dBm (2026-12-03): at 15 dBm the bench
+// SuperMini got an address, but most of the ESP-NOW frames it relayed for its
+// page never reached a console on its channel, which then never kept to the
+// page's channel, and no match formed; at 11 dBm they all arrived.
 #define MOY_WIFI_TXP_FULL 80u       // 20 dBm
-#define MOY_WIFI_TXP_MID 60u        // 15 dBm
+#define MOY_WIFI_TXP_MID 44u        // 11 dBm
 #define MOY_WIFI_TXP_FLOOR 34u      // 8.5 dBm
 
 // A refusal a garbled handshake gives: the access point never answered the
@@ -713,8 +717,13 @@ static inline int moy_wifi_txp_weak(int reason) {
 }
 
 // The power a join starts at: the one remembered for the network, else full.
+// A remembered power between the middle step and full is no step of this walk
+// (one learned when the middle step was higher) and starts at the middle step.
 static inline unsigned moy_wifi_txp_start(unsigned kept) {
-    return kept != 0u ? kept : MOY_WIFI_TXP_FULL;
+    if (kept == 0u) {
+        return MOY_WIFI_TXP_FULL;
+    }
+    return kept > MOY_WIFI_TXP_MID && kept < MOY_WIFI_TXP_FULL ? MOY_WIFI_TXP_MID : kept;
 }
 
 // The power the next attempt asks for, after one at `cur` was refused with

@@ -94,7 +94,7 @@ def detect_lan_ip():
 
 
 def build_manifest(bin_path, url, version, channel="stable", label=None,
-                   board="tdeck", addon=None):
+                   board="tdeck", addon=None, layout=None):
     """The manifest dict the device consumes: board/version/channel/label/url/size/
     sha256 (+ filename for humans). size + sha256 are computed from the actual bytes on
     disk. `channel` lets the device offer a cross-channel switch (stable<->beta);
@@ -103,7 +103,10 @@ def build_manifest(bin_path, url, version, channel="stable", label=None,
     the signature, and the device refuses a manifest naming a board it is not.
     `addon` is web_pack.publish_addon's names of the browser console add-on
     the image names, beside `url`: unsigned, because a console holds a page
-    to the digest its own image carries."""
+    to the digest its own image carries. `layout` is the partition table the
+    image needs (tools/ota_layout.py, the build's stamp): a board running
+    another one is told the image installs by cable. Unsigned too: it can
+    only refuse an install, and a manifest without it compares nothing."""
     data = Path(bin_path).read_bytes()
     manifest = {
         "board": board,
@@ -117,6 +120,8 @@ def build_manifest(bin_path, url, version, channel="stable", label=None,
     }
     if addon:
         manifest["cart"] = addon["cart"]
+    if layout:
+        manifest["layout"] = layout
     return manifest
 
 
@@ -190,7 +195,7 @@ def main(argv=None):
     addon = web_pack.publish_addon(page, str(dest_bin.parent), board, version,
                                    ota_sign.read_key())
     manifest = build_manifest(dest_bin, url, version, channel, label, board,
-                              addon)
+                              addon, bld.get("layout"))
     out.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     print("Wrote %s  (board=%s channel=%s label=%s)"

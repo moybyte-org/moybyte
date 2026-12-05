@@ -29,11 +29,11 @@ def booted(monkeypatch):
                         windowed=False, **kw: got.append((cart, width, height, windowed)))
     monkeypatch.setattr(moy_sync, "served_carts", lambda: ["a.moy", "b.moy"])
 
-    def page(query, on=False):
+    def page(query):
         del got[:]
         web_boot._S.setdefault("ws", None)
         web_boot._S.setdefault("canvas", None)
-        web_boot.page_boot("/carts", json.dumps(query), on=on)
+        web_boot.page_boot("/carts", json.dumps(query))
         web_boot._S.pop("page_start", None)
         return got[0]
     yield page
@@ -56,22 +56,3 @@ def booted(monkeypatch):
 ], ids=lambda v: json.dumps(v) if isinstance(v, dict) else "")
 def test_the_address_picks_the_tier_and_its_glass(booted, query, want):
     assert booted(query) == want
-
-
-@pytest.mark.parametrize("query,on,plays", [
-    ({}, True, True),
-    ({"start": "1"}, True, True),
-    ({}, False, False),
-    ({"dev": "1"}, True, False),
-    ({"cart": "a.moy"}, True, False),
-])
-def test_the_boot_animation_plays_where_the_page_turns_the_console_on(
-        booted, monkeypatch, query, on, plays):
-    """The boot animation (web_boot._BootPlay) plays where a page turns the
-    console on, and not for a harness that drives the worker itself, in the
-    moy CLI's reload loop or in the one-cart player."""
-    import web_boot
-    monkeypatch.setattr(web_boot, "_boot_made", lambda ws, cv: "made")
-    web_boot._S["boot"] = None
-    booted(query, on)
-    assert (web_boot._S["boot"] is not None) == plays

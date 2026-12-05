@@ -727,6 +727,52 @@ def test_the_gc_grow_step_call_and_the_board_define_agree():
             "MOYBYTE_GC_GROW_MAX = %r" % (build, called, defined))
 
 
+# The gc mark stack (#96). A board with PSRAM takes
+# tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
+# entries deep, and sets no depth of its own; a board without PSRAM declines
+# it and sets its depth in mpconfigboard.h, internal SRAM at 8 bytes an entry.
+# A board that set neither would fall back to MicroPython's 64 entries, whose
+# overflow rescans were most of every collection.
+GC_STACK = {
+    "esp32_p4_wifi6_touch_lcd_7b": "psram",
+    "guition_jc8012p4a1c": "psram",
+    "elecrow_crowpanel_p4_10_1": "psram",
+    "lilygo_t_deck_plus_mainline": "psram",
+    "guition_jc3248w535": "psram",
+    "m5stack_cores3_se": "psram",
+    "seeed_xiao_esp32s3_zero": "psram",
+    "esp32c3_zero": 256,
+}
+
+
+def _has_psram(build):
+    """CONFIG_SPIRAM comes from MicroPython's fragments: sdkconfig.spiram* on
+    the S3s, sdkconfig.p4 on the P4s; a board fragment may turn it off."""
+    board_dir = board_config.sdkconfig_path(build.parent).parent
+    cmake = (board_dir / "mpconfigboard.cmake").read_text(encoding="utf-8")
+    on = re.search(r"boards/sdkconfig\.(spiram\w*|p4)\b", cmake) is not None
+    off = any(s.option == "CONFIG_SPIRAM" and s.value in ("", "n")
+              for s in board_config.sdkconfig_settings(build.parent))
+    return on and not off
+
+
+def test_the_gc_mark_stack_is_in_psram_wherever_the_board_has_it():
+    got = {}
+    for build in _esp32_builds():
+        takes = _opts_in(build, "moybyte_patch_gc_stack_psram")
+        assert takes == _has_psram(build), (
+            "%s: takes the PSRAM mark stack = %r, has PSRAM = %r"
+            % (build, takes, _has_psram(build)))
+        hdr = board_config.sdkconfig_path(build.parent).parent / "mpconfigboard.h"
+        m = re.findall(r"^#define MICROPY_ALLOC_GC_STACK_SIZE\s+\((\d+)\)",
+                       hdr.read_text(encoding="utf-8"), re.M)
+        if takes:
+            got[build.parent.name] = "psram" if not m else m
+        else:
+            got[build.parent.name] = int(m[0]) if len(m) == 1 else m
+    assert got == GC_STACK
+
+
 def test_repr_c_unboxed_floats_wired():
     """REPR_C (unboxed 30-bit floats) is ONE body in the shared lib -- its sed
     and guard are executed in tests/test_esp32_build_lib.py -- and no board may

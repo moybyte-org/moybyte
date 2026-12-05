@@ -615,7 +615,7 @@ files = ["device_wifi.py"]
 why = "The WLAN service the console's Settings WIFI panel and the OTA check ride."
 
 [[modules.device.group]]
-files = ["moy_ota.py", "moy_ota_health.py"]
+files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_c6.py"]
 why = """
 The OTA updater (#53). Board-agnostic: its update directory is a constructor
 argument (run_desktop passes a path on the internal VFS: a card can be pulled
@@ -624,14 +624,15 @@ out, and the update directory holds the device's own image) and its board identi
 The updater itself is the kernel's (native/moy_net/moy_ota.c: the streaming
 HTTP(S) client the updater and Get Carts fetch through, the signature, the
 slot); moy_ota.py is its Settings face and the identity, moy_ota_health.py the
-boot verdict and the rollback confirm the frame loop drives."""
+boot verdict and the rollback confirm the frame loop drives, and moy_ota_c6.py
+the companion C6's updater, which a board without the radio does not stage."""
 
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers: PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""

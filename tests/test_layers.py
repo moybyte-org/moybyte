@@ -102,6 +102,8 @@ CROSSINGS = {
                ("theme_editor", "cart_api", "web_console", "setup_ui")),
     "appearance_app": ("Set up's look step draws each theme's card as Appearance's cards do",
                        ("setup_ui",)),
+    "cover_cache": ("Set up's last step shows Moy's Jump's cover as the home does (`image.cart`)",
+                    ("setup_ui",)),
     "chrome_ops": ("the kernel's chrome as the shell draws it, over a cart too, and its glyphs",
                    ("player", "player_fit", "cards_layer")),
     "system_api": ("the globals a user app cart gets, which the Player and the scheduler hand it",

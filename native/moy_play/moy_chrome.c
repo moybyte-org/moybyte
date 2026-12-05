@@ -139,8 +139,9 @@ static void panel_lines(moy_chrome_list_t *l, uint8_t src, const char *text, int
 
 // Each kind's title, with and without the line, and the stopped run's texts,
 // in docs/os_voice_v1.md's Spoken register (§5's failure doctrine: the fact,
-// then the next move; no "I", no exclamation, none of law 3's words); the
-// hint under them is ENGRAVED. A title fits the panel's 35 columns.
+// then the next move; no "I", no "your", no "game" for the cart, no
+// exclamation, none of law 3's words); the hint under them is ENGRAVED. A
+// title fits the panel's 35 columns.
 // Each say's string ids (native/moy_spine/strings/en.json), -1 for none.
 static const struct {
     int16_t title, title_at, text;
@@ -203,7 +204,7 @@ static void mb(char *out, size_t n, uint32_t v, bool up) {
 
 int moy_chrome_fit_text(char *out, size_t n, const char *title, uint32_t total,
                         uint32_t block, uint32_t free_, uint32_t largest) {
-    const char *t = title != NULL && *title ? title : moy_str(MOY_S_FIT_THIS_GAME);
+    const char *t = title != NULL && *title ? title : moy_str(MOY_S_FIT_THIS_CART);
     const char *again = moy_str(MOY_S_FIT_RESTART);
     char a[16], b[16];
     if (total == 0u) {

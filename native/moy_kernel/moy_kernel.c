@@ -1382,6 +1382,9 @@ static void moy_k_app_began(void) {
     }
 }
 
+void moy_pages_boot(void);
+#pragma weak moy_pages_boot
+
 void app_main(void) {
     moy_k_app_began();
     // Hook for a board to run code at start up.
@@ -1390,6 +1393,12 @@ void app_main(void) {
 
     // MOY: the C side's console locks, made with the boot's own blocks.
     moy_kernel_console_locks();
+
+    // MOY: the PSRAM page window, from this internal stack (moy_pages.h); an
+    // image without the module resolves to no call.
+    if (moy_pages_boot != NULL) {
+        moy_pages_boot();
+    }
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).

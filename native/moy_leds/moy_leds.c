@@ -5,17 +5,24 @@
 #include <errno.h>
 #include <string.h>
 
+#include "moy_kmem.h"
 #include "moy_lease.h"
 
 #pragma weak moy_board_leds
 #pragma weak moy_board_leds_show
 
+// The frames are a block made at the first open on a board that has LEDs,
+// in PSRAM: a board without them holds none.
+typedef struct {
+    uint8_t rgb[MOY_LEDS_MAX * 3];
+    uint8_t shown[MOY_LEDS_MAX * 3];    // GRB, as last handed to the board
+} frames_t;
+
 static struct {
     uint32_t owner;
     uint32_t sim;                       // the host's bar, 0 for none
     uint8_t level;
-    uint8_t rgb[MOY_LEDS_MAX * 3];
-    uint8_t shown[MOY_LEDS_MAX * 3];    // GRB, as last handed to the board
+    frames_t *f;
 } L = { .level = 255 };
 
 static uint32_t count(void) {
@@ -26,19 +33,19 @@ static uint32_t count(void) {
 static void show(void) {
     uint32_t n = count();
     for (uint32_t i = 0; i < n; i++) {
-        const uint8_t *c = L.rgb + 3 * i;
-        uint8_t *o = L.shown + 3 * i;
+        const uint8_t *c = L.f->rgb + 3 * i;
+        uint8_t *o = L.f->shown + 3 * i;
         o[0] = (uint8_t)(c[1] * L.level / 255u);
         o[1] = (uint8_t)(c[0] * L.level / 255u);
         o[2] = (uint8_t)(c[2] * L.level / 255u);
     }
     if (moy_board_leds_show != NULL) {
-        moy_board_leds_show(L.shown, n);
+        moy_board_leds_show(L.f->shown, n);
     }
 }
 
 static void dark(void) {
-    memset(L.rgb, 0, sizeof L.rgb);
+    memset(L.f->rgb, 0, sizeof L.f->rgb);
     L.level = 255;
     show();
 }
@@ -48,6 +55,14 @@ static void dark(void) {
 static int mine(uint32_t owner) {
     if (count() == 0) {
         return -ENODEV;
+    }
+    if (L.f == NULL) {
+        L.f = moy_kalloc(sizeof *L.f, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+        if (L.f == NULL) {
+            return -ENOMEM;
+        }
+        memset(L.f->rgb, 0, sizeof L.f->rgb);
+        memset(L.f->shown, 0xFF, sizeof L.f->shown);
     }
     if (L.owner == 0) {
         L.owner = owner;
@@ -93,9 +108,9 @@ int moy_leds_set(uint32_t owner, uint32_t i, uint32_t rgb) {
         rc = -EINVAL;
     }
     if (rc == 0) {
-        L.rgb[3 * i] = (uint8_t)(rgb >> 16);
-        L.rgb[3 * i + 1] = (uint8_t)(rgb >> 8);
-        L.rgb[3 * i + 2] = (uint8_t)rgb;
+        L.f->rgb[3 * i] = (uint8_t)(rgb >> 16);
+        L.f->rgb[3 * i + 1] = (uint8_t)(rgb >> 8);
+        L.f->rgb[3 * i + 2] = (uint8_t)rgb;
         show();
     }
     moy_lease_unlock();
@@ -107,9 +122,9 @@ int moy_leds_fill(uint32_t owner, uint32_t rgb) {
     int rc = mine(owner);
     if (rc == 0) {
         for (uint32_t i = 0; i < count(); i++) {
-            L.rgb[3 * i] = (uint8_t)(rgb >> 16);
-            L.rgb[3 * i + 1] = (uint8_t)(rgb >> 8);
-            L.rgb[3 * i + 2] = (uint8_t)rgb;
+            L.f->rgb[3 * i] = (uint8_t)(rgb >> 16);
+            L.f->rgb[3 * i + 1] = (uint8_t)(rgb >> 8);
+            L.f->rgb[3 * i + 2] = (uint8_t)rgb;
         }
         show();
     }
@@ -137,8 +152,8 @@ int moy_leds_write(uint32_t owner, const uint8_t *rgb, uint32_t n) {
     if (rc == 0) {
         uint32_t keep = count() * 3;
         keep = n < keep ? n : keep;
-        memset(L.rgb, 0, sizeof L.rgb);
-        memcpy(L.rgb, rgb, keep);
+        memset(L.f->rgb, 0, sizeof L.f->rgb);
+        memcpy(L.f->rgb, rgb, keep);
         show();
     }
     moy_lease_unlock();
@@ -148,7 +163,11 @@ int moy_leds_write(uint32_t owner, const uint8_t *rgb, uint32_t n) {
 int moy_leds_shown(uint8_t *out, uint32_t n) {
     uint32_t have = count() * 3;
     have = n < have ? n : have;
-    memcpy(out, L.shown, have);
+    if (L.f != NULL) {
+        memcpy(out, L.f->shown, have);
+    } else {
+        memset(out, 0xFF, have);                // never shown
+    }
     return (int)have;
 }
 
@@ -158,7 +177,7 @@ void moy_leds_sim(uint32_t n) {
 
 void moy_leds_reset(void) {
     L.owner = 0;
-    memset(L.rgb, 0, sizeof L.rgb);
-    memset(L.shown, 0xFF, sizeof L.shown);     // a test sees dark only once shown
+    moy_kfree(L.f);                             // a test sees dark only once shown
+    L.f = NULL;
     L.level = 255;
 }

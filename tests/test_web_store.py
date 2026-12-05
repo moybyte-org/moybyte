@@ -222,7 +222,7 @@ def test_the_mode_reaches_web_boot_before_the_watcher_is_built():
     # own predicate (None), so a mode that fails to arrive never starts shipping
     # journals at a board.
     sync = runtime_file("moy_sync.py").read_text(encoding="utf-8")
-    skip = sync[sync.index("def watch_skip("):sync.index("def watch_read(")]
+    skip = sync[sync.index("def watch_skip("):sync.index("def watch_top(")]
     assert "skip_keep_journal" in skip and "site_keep_journal" in skip, skip
     assert "else None" in skip, skip
 
@@ -339,11 +339,11 @@ def test_a_site_pages_shelves_are_its_sources(tmp_path):
 
 def test_the_export_picker_lists_the_folders_the_wire_carries(tmp_path):
     import json
-    from runtime import moy_sync
+    from runtime import moy_sync_watch
     for name in ("b.moy", "a.moy", "thumbs", "__pycache__"):
         (tmp_path / name).mkdir()
     (tmp_path / "wifi.json").write_text("{}")
-    assert json.loads(moy_sync.folders_json(str(tmp_path))) == ["a.moy", "b.moy"]
+    assert json.loads(moy_sync_watch.folders_json(str(tmp_path))) == ["a.moy", "b.moy"]
 
 
 def test_a_page_reloads_the_roots_of_files():

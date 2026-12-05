@@ -46,8 +46,19 @@ typedef struct {
     moy_hidin_t in;
     struct {
         uint8_t addr, iface, has;       // addr 0: free
+        int8_t pad;                     // its pad's slot, -1 none
+        uint8_t layout;                 // its pad's MOY_HIDPAD_*
+        int64_t held_us;                // the device's own reports unread until (moy_usb_inject)
         moy_hidrep_map_t map;
     } hid[MOY_USB_HIDS];
+    moy_hidin_t pad[MOY_USB_PADS];
+    uint32_t pad_src[MOY_USB_PADS];
+    struct {
+        uint8_t addr, iface;
+        uint16_t n;
+        uint8_t d[MOY_USB_MAP_KEEP];
+    } maps[MOY_USB_MAPS];               // the report maps read last, for moy_usb_hid_map
+    uint8_t maps_next;
     uint32_t src;
     volatile uint32_t mice;
     uint32_t stats[MOY_USB_STATS];
@@ -414,6 +425,9 @@ static int console_up(void) {
             return -MOY_USB_ENODEV;
         }
         moy_hidin_init(&C->in);
+        for (int k = 0; k < MOY_USB_PADS; k++) {
+            moy_hidin_init(&C->pad[k]);
+        }
     }
     char was[8];
     if (C->src != 0 && (moy_input_source_name(t, C->src, was, sizeof(was)) != MOY_INPUT_OK
@@ -427,9 +441,25 @@ static int console_up(void) {
         }
         moy_input_source_events(t, h, MOY_EV_FIFO, MOY_EV_DEPTH);
         C->src = h;
+        memset(C->pad_src, 0, sizeof(C->pad_src));  // made again as pads come
     }
     return 0;
 }
+
+// Pad `k`'s source, made with its first pad (the table holds MOY_INPUT_SOURCES
+// and a board without a pad spends none on it): false where the table is full.
+static bool pad_source(int k) {
+    uint32_t h;
+    moy_input_t *t = moy_input_kernel();
+    if (C->pad_src[k] == 0 && t != NULL
+        && moy_input_source(t, MOY_USB_PAD_NAMES[k], 0, &h) == MOY_INPUT_OK) {
+        moy_input_source_events(t, h, MOY_EV_FIFO, MOY_EV_DEPTH);
+        C->pad_src[k] = h;
+    }
+    return C->pad_src[k] != 0;
+}
+
+const char *const MOY_USB_PAD_NAMES[MOY_USB_PADS] = {"usbpad", "usbpad2"};
 
 int moy_usb_console(int on) {
     if (!moy_usb_present()) {
@@ -439,6 +469,11 @@ int moy_usb_console(int on) {
         s_console = 0;
         if (C != NULL && C->src != 0) {
             moy_hidin_clear(&C->in, moy_input_kernel(), C->src);
+            for (int k = 0; k < MOY_USB_PADS; k++) {
+                if (C->pad_src[k] != 0) {
+                    moy_hidin_clear(&C->pad[k], moy_input_kernel(), C->pad_src[k]);
+                }
+            }
         }
         return 0;
     }
@@ -464,6 +499,35 @@ uint32_t moy_usb_hidin_source(void) {
 
 uint32_t moy_usb_hidin_mice(void) {
     return C != NULL ? C->mice : 0;
+}
+
+moy_hidin_t *moy_usb_pad(int k, uint32_t *src) {
+    if (moy_usb_hidin() == NULL || k < 0 || k >= MOY_USB_PADS || C->pad_src[k] == 0) {
+        return NULL;
+    }
+    *src = C->pad_src[k];
+    return &C->pad[k];
+}
+
+uint32_t moy_usb_pads(void) {
+    uint32_t m = 0;
+    for (int i = 0; C != NULL && i < MOY_USB_HIDS; i++) {
+        if (C->hid[i].addr != 0 && C->hid[i].pad >= 0) {
+            m |= 1u << C->hid[i].pad;
+        }
+    }
+    return m;
+}
+
+int moy_usb_hid_map(int i, uint8_t *addr, uint8_t *iface, uint8_t *out, size_t cap) {
+    if (C == NULL || i < 0 || i >= MOY_USB_MAPS || C->maps[i].addr == 0) {
+        return -MOY_USB_ENOENT;
+    }
+    *addr = C->maps[i].addr;
+    *iface = C->maps[i].iface;
+    size_t n = C->maps[i].n < cap ? C->maps[i].n : cap;
+    memcpy(out, C->maps[i].d, n);
+    return (int)C->maps[i].n;
 }
 
 uint32_t moy_usb_hidin_stat(int which) {
@@ -572,6 +636,28 @@ static uint16_t tag_of(uint8_t addr, uint8_t iface) {
     return (uint16_t)((uint16_t)addr << 8 | iface);
 }
 
+// The device at `addr` in the API's table, NULL for none.
+static const moy_usb_dev_t *dev_at(uint8_t addr) {
+    int i = U != NULL ? find(addr) : -1;
+    return i >= 0 ? &U->dev[i] : NULL;
+}
+
+// A report map read: kept for moy_usb_hid_map as the newest, over the
+// oldest, the same interface's earlier one dropped.
+static void keep_map(uint8_t addr, uint8_t iface, const uint8_t *map, size_t n) {
+    for (int k = 0; k < MOY_USB_MAPS; k++) {
+        if (C->maps[k].addr == addr && C->maps[k].iface == iface) {
+            C->maps[k].addr = 0;
+        }
+    }
+    int at = C->maps_next;
+    C->maps_next = (uint8_t)((C->maps_next + 1) % MOY_USB_MAPS);
+    C->maps[at].addr = addr;
+    C->maps[at].iface = iface;
+    C->maps[at].n = (uint16_t)(n < MOY_USB_MAP_KEEP ? n : MOY_USB_MAP_KEEP);
+    memcpy(C->maps[at].d, map, C->maps[at].n);
+}
+
 static void count_mice(void) {
     uint32_t n = 0;
     for (int i = 0; i < MOY_USB_HIDS; i++) {
@@ -593,6 +679,7 @@ uint8_t moy_usb_on_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t 
     }
     moy_hidrep_map_t *m = &C->hid[i].map;
     if (n > 0) {
+        keep_map(addr, iface, map, n);
         if (moy_hidrep_parse(map, n, m) < 0) {
             m->has = 0;
         }
@@ -606,6 +693,18 @@ uint8_t moy_usb_on_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t 
         C->hid[i].iface = 0;
         return 0;
     }
+    C->hid[i].pad = -1;
+    C->hid[i].held_us = 0;
+    if (m->has & MOY_HIDREP_HAS_PAD) {
+        uint32_t taken = moy_usb_pads();
+        for (int k = 0; k < MOY_USB_PADS && C->hid[i].pad < 0; k++) {
+            if (!(taken & (1u << k)) && pad_source(k)) {
+                C->hid[i].pad = (int8_t)k;
+            }
+        }
+        const moy_usb_dev_t *d = dev_at(addr);
+        C->hid[i].layout = moy_hidpad_layout(d ? d->vid : 0, d ? d->pid : 0);
+    }
     C->hid[i].addr = addr;
     C->hid[i].iface = iface;
     C->hid[i].has = m->has;
@@ -614,23 +713,45 @@ uint8_t moy_usb_on_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t 
     return m->has;
 }
 
+// A report into the console's input, through interface `i`'s map.
+static void console_in(int i, uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) {
+    moy_hidrep_in_t in;
+    if (!moy_hidrep_decode(&C->hid[i].map, d, n, &in)) {
+        return;
+    }
+    int k = C->hid[i].pad;
+    if ((in.has & MOY_HIDREP_HAS_PAD) && k >= 0) {
+        moy_hidin_pad(&C->pad[k], tag_of(addr, iface), &in, C->hid[i].layout);
+        C->stats[10]++;
+    }
+    in.has &= (uint8_t)~MOY_HIDREP_HAS_PAD;
+    moy_hidin_apply(&C->in, tag_of(addr, iface), &in, 0);
+    arrived();
+    uint32_t *st = C->stats;
+    st[0] += (in.has & MOY_HIDREP_HAS_KEYS) != 0;
+    st[1] += (in.has & MOY_HIDREP_HAS_MOUSE) != 0;
+    st[2] += (in.has & MOY_HIDREP_HAS_CONSUMER) != 0;
+    st[3] |= in.buttons;
+    st[4] += (uint32_t)(in.wheel < 0 ? -in.wheel : in.wheel);
+    st[5] += in.nkeys;
+}
+
 void moy_usb_on_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) {
     int i = C != NULL && addr != 0 ? hid_at(addr, iface) : -1;
-    if (i >= 0 && s_console) {
-        moy_hidrep_in_t in;
-        if (moy_hidrep_decode(&C->hid[i].map, d, n, &in)) {
-            moy_hidin_apply(&C->in, tag_of(addr, iface), &in);
-            arrived();
-            uint32_t *st = C->stats;
-            st[0] += (in.has & MOY_HIDREP_HAS_KEYS) != 0;
-            st[1] += (in.has & MOY_HIDREP_HAS_MOUSE) != 0;
-            st[2] += (in.has & MOY_HIDREP_HAS_CONSUMER) != 0;
-            st[3] |= in.buttons;
-            st[4] += (uint32_t)(in.wheel < 0 ? -in.wheel : in.wheel);
-            st[5] += in.nkeys;
-        }
+    if (i >= 0 && s_console && moy_now_us() >= C->hid[i].held_us) {
+        console_in(i, addr, iface, d, n);
     }
     moy_usb_on_in(addr, d, n);
+}
+
+int moy_usb_inject(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n, uint32_t hold_ms) {
+    int i = C != NULL && addr != 0 ? hid_at(addr, iface) : -1;
+    if (i < 0 || !s_console) {
+        return -MOY_USB_ENOENT;
+    }
+    C->hid[i].held_us = moy_now_us() + (int64_t)hold_ms * 1000;
+    console_in(i, addr, iface, d, n);
+    return 0;
 }
 
 static void hid_drop(uint8_t addr) {
@@ -640,6 +761,10 @@ static void hid_drop(uint8_t addr) {
     for (int i = 0; i < MOY_USB_HIDS; i++) {
         if (C->hid[i].addr == addr && addr != 0) {
             moy_hidin_drop(&C->in, tag_of(addr, C->hid[i].iface));
+            if (C->hid[i].pad >= 0) {
+                moy_hidin_drop(&C->pad[C->hid[i].pad], tag_of(addr, C->hid[i].iface));
+                C->hid[i].pad = -1;
+            }
             C->hid[i].addr = 0;
             C->hid[i].iface = 0;
         }

@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   Layer            the protocol a surface answers: draw, keys, pointer, its menu, back
+#   Layer.context    a right click or a long press: the menu of what is under it
+#   AppLayer         a registered app's surface
+#   _PlayerLayer     the running cart, a game or an app's pages
+#   _MapLayer        the Editor's Map tab
+#   _SceneLayer      the Editor's Scene tab
+#   _SysMenuLayer    the one modal panel a bar widget or a context menu opens
 """The console's Layer protocol + the self-contained surface adapters, extracted
 from Workstation (runtime/shell/console.py) -- docs/history/shell_layers_refactor_v1.md.
 
@@ -197,6 +205,14 @@ class Layer:
         ending untapped where one opened: True where one opened."""
         return False
 
+    def pad_roles(self):
+        """What only a pad's X and Y (as its band names them) or its
+        shoulders reach on it now: ((words, run), ...), `run` doing what
+        the button does. The system menu offers each as a row, so the
+        minimum controller (the d-pad, A, B and Start) reaches them too
+        (#77)."""
+        return ()
+
     def moved(self):
         """Whether what it shows moved on its own since it drew (an async
         state it follows): the frame draws it again with nothing dirty."""
@@ -280,6 +296,9 @@ class _PlayerLayer(Layer):
         """An app's page takes the trackball as its W A S D (`AppFace.ball_steps`);
         a game's trackball is its pointer."""
         return self.ws.run.player.face.ball_steps()
+
+    def pad_roles(self):
+        return self.ws.run.player.face.pad_roles()
 
     def typing(self):
         return self.ws.run.player.face.typing()
@@ -522,6 +541,12 @@ class _SceneLayer(Layer):
             return True         # the Editor's lent zone (Stage 4) claimed the tap
         ws.scene_ui.handle_pointer(px, py, click)
         return True
+
+    def context(self, x, y):
+        """A secondary press: the world's under it (a long press or a right
+        click takes the actor's sprite as the stamp,
+        `SceneEditorUI.view_menu`), else the page's stop (`Layer.context`)."""
+        return self.ws.scene_ui.context(x, y) or Layer.context(self, x, y)
 
 
 class _MusicLayer(Layer):

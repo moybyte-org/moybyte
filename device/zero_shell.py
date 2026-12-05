@@ -123,6 +123,16 @@ class Door:
     def v_spawn(self, *argv):
         return ABSENT               # no installed commands
 
+    def v_serves(self):
+        """The role commands this board serves, a name a line, which `help`
+        lists: `passwd` and `wifi` here, `service` where it runs apps'
+        services, and the store's commands C serves in their place."""
+        names = ["passwd", "wifi", "settings", "pkg"]
+        import zero_host
+        if zero_host.SERVICES[0] is not None:
+            names.append("service")
+        return "\n".join(names)
+
     def service(self, a):
         """`service [status] | start|stop|restart APP | policy [APP [POLICY]]`
         over the board's apps' services (zero_svc), as the console's

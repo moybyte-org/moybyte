@@ -591,6 +591,7 @@ class DeviceCanvas:
         self._bg_fb = None
         self._snap_fn = None          # the comp's snap_scale_fold, probed once
         self._snap_probed = False
+        self._fold_bz = -1            # the bezel the fold was told last (bezel_wire)
         # DMA double-buffer (#40, DEFAULT ON -- moy_compositor.DOUBLE_BUFFER, device-
         # confirmed stable): the compositor's BACK buffer ping-pongs between two
         # physical buffers each flush, so this canvas must re-point its draw target
@@ -1431,6 +1432,19 @@ class DeviceCanvas:
     # The letterbox's colour, a palette index (the WM sets it: wm.bezel).
     bezel = 0
 
+    def bezel_wire(self):
+        """`bezel` as the glass holds it: RGB565 in the buffer's order. A
+        compositor with the game fold paints it outside the game too
+        (`fold_bezel`, moy_fold_bezel) and is told only when it moves -- a
+        look change -- so a play frame pays one compare."""
+        b = self._col(self.bezel)
+        if b != self._fold_bz:
+            self._fold_bz = b
+            fn = getattr(self._comp, "fold_bezel", None)
+            if fn is not None:
+                fn(b)
+        return b
+
     def front_scratch(self, gw, gh):
         """The fold's snapshot scratch for a run in the kernel's front on this
         panel (moy_glass.front): blit_game's own, sized for the whole `gw` x
@@ -1481,7 +1495,8 @@ class DeviceCanvas:
         frame because the root ping-pongs two physical buffers (the
         letterbox_inplace lesson: paint into the buffer being drawn into).
         `defer` is accepted for signature parity with the P4; there is no async
-        engine here, so it is ignored."""
+        engine here, so it is ignored. True when the fold took the frame
+        (`keep_glass`)."""
         if gc is not self._bg_gc:
             self._bg_gc = gc
             self._bg_fb = getattr(gc, "flush_batch", None)
@@ -1510,7 +1525,7 @@ class DeviceCanvas:
         # #190 flush-bounce scale fold: on the SRAM-bounce tier, skip this
         # whole root-fb composite -- snapshot the game frame's row range into
         # the flush-private scratch and let the bounce pump synthesize each
-        # band from it (black + the rect at scale). Anything that draws on the
+        # band from it (the bezel + the rect at scale). Anything that draws on the
         # root AFTER us (toast/notice/cursor) disarms, and the comp then
         # performs this composite itself -- so the fold is presentation-
         # invisible, purely a data-path change. The fence blocks (normally a
@@ -1532,6 +1547,7 @@ class DeviceCanvas:
         src_buf = gc._buf
         if snap is not None:
             comp.fold_fence()
+            self.bezel_wire()             # the fed bands are done with the last
             scr = self._snap_scratch
             if scr is None or scr._w != gw or scr._h != vh:
                 # A new geometry: give the old scratch back (off-heap, no
@@ -1545,7 +1561,7 @@ class DeviceCanvas:
                 if snap(src_buf, sy * gw * 2, scr.framebuffer(), vw, vh, sx, gw,
                         ox, oy, scale):
                     self._snap_live = True
-                return
+                return True
             except ValueError:
                 pass
         if sx or sy or vw != gw or vh != gh:
@@ -1563,7 +1579,7 @@ class DeviceCanvas:
         # composite below writes exactly the game rect either way, so this is
         # the ONLY difference between the two meanings of the verb.
         if self.letterbox_composite:
-            b = self._col(self.bezel)
+            b = self.bezel_wire()
             if oy > 0:
                 self._fill(0, 0, self.w, oy, b)
             if oy + rh < self.h:
@@ -1606,7 +1622,7 @@ class DeviceCanvas:
         game canvas `gc`'s size, of indices whose colours are `cf.lut` or of
         little-endian RGB565), `src` the cart's view rect as in blit_game.
         The compositor snapshots the whole frame by DMA into the run's
-        scratch and folds it -- black bezels, integer scale, the palette or
+        scratch and folds it -- the bezel, integer scale, the palette or
         byte order resolved band by band on the feeder -- so neither canvas is
         written; the opaque rects the console painted over it (`cf.rects`)
         come from `gc`. `sync_back` fences the snapshot before the cart's
@@ -1627,6 +1643,7 @@ class DeviceCanvas:
         fmt = 2 if n == gw * gh else 1
         nr = cf.nrects
         comp.fold_fence()
+        self.bezel_wire()
         scr = self.frame_scratch(cf, gw, gh, n)
         if scr is None:
             return False
@@ -1640,6 +1657,18 @@ class DeviceCanvas:
         self._snap_live = True
         cf.presented(scr, kept)
         return True
+
+    def keep_glass(self, changed):
+        """The frame blit_game (True) or present_frame just folded keeps the
+        glass around the game from the buffer this canvas draws into, where
+        the caller laid the bands (moy_fold.h's KEPT GLASS, the compositor's
+        keep_fold); `changed`, they changed since the panel last showed them.
+        The compositor's disarms since boot (an overlay painted a buffer the
+        fold had taken), or -1: no fold to keep, or a compositor that cannot."""
+        try:
+            return self._comp.keep_fold(changed)
+        except AttributeError:
+            return -1
 
     def fill_rects(self, arr, n=-1, ox=0, oy=0, c=-1):
         # #163 span-batch: n packed int16 quads (x, y, w, h, ci) in ONE call.

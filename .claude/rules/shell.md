@@ -175,7 +175,8 @@ to whoever called it.
   build lacks is an ABSENT KEY, and its carts open the runtime-missing panel.
   A compiled or native cart the console has no room for opens that same panel as a
   NOTICE, never an error: the Player compares the cart's load footprint with
-  what the runtime reports free before anything loads, and a load that runs
+  the free the runtime says that load can count on (the kernel's own answer)
+  before anything loads, and a load that runs
   out anyway maps to the same notice (`native/moy_wasm/README.md`). A cart
   with no module for this console, one built for another chip or format, or
   one whose module is unsigned while its cart is not granted `full_access` is

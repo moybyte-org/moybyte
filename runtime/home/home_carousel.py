@@ -418,20 +418,20 @@ class Carousel(Launcher):
             out.append((it, _COVER_BASE))
         return out
 
-    def draw(self, cv, sheet_for=None, key=_NO_KEYS, over=None, beside=None):
-        return self.band_pass(cv, sheet_for, None, key, True, over, beside)
+    def draw(self, cv, key=_NO_KEYS, over=None, beside=None):
+        return self.band_pass(cv, None, key, True, over, beside)
 
-    def repaint_band(self, cv, sheet_for, fill, key=_NO_KEYS, over=None, beside=None, need=False,
+    def repaint_band(self, cv, fill, key=_NO_KEYS, over=None, beside=None, need=False,
                      marks=False, whole=False):
         """A band frame: the row (`band_pass`) over the ground `fill` puts
         back around its cards, every card's corner rows with `marks` (the
         buffer may hold the focus mark on another card)."""
-        return self.band_pass(cv, sheet_for, fill, key, whole, over, beside, need, marks)
+        return self.band_pass(cv, fill, key, whole, over, beside, need, marks)
 
     def band_key(self):
         return self.paint_key()
 
-    def band_pass(self, cv, sheet_for, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
+    def band_pass(self, cv, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
                   need=False, marks=False, note=False):
         """The row, on the band's own app host: the band's page
         (`_band_page`, the engine's carousel: on the handheld its row, on
@@ -474,8 +474,8 @@ class Carousel(Launcher):
         whole = whole or not held
         if beside is not None:
             beside(cv, whole)
-        del self.floor[:]
-        del self.copied[:]
+        self.floor.clear()
+        self.copied.clear()
         pg = self._band_page()
         puts = not note and self._band_cards()
         w = self._dw() if desk else self._hh()
@@ -586,15 +586,15 @@ class Carousel(Launcher):
         star = r[8] & 8 and self.favorite_for is not None and it.get("path") and not pseudo
         broken = self.is_broken(it)
         if star or broken or not cr:
-            rect = (r[0], r[1], r[2], r[3])
+            # (`r` serves as the card's rect: each reads its first words by index)
             names = self._NAMES
             if star:
-                _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(rect),
+                _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(r),
                                  bool(self.favorite_for(it)))
             if broken:
-                _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(rect))
+                _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(r))
             if not cr:
-                self._card_frame(cv, rect)
+                self._card_frame(cv, r)
         cv.clip()
         return True
 

@@ -2402,6 +2402,8 @@ class _Engine:
         world.mod._moy_wasm.footprint = self._footprint
         world.mod._moy_wasm.interp_footprint = self._interp_footprint
         world.mod._moy_wasm.mem = lambda: (90_000, 50_000, 40_000) + self.free
+        world.mod._moy_wasm.usable = self._usable
+        self.usable_asked = []
 
     def _footprint(self, memory, module):
         self.asked.append((memory, module))
@@ -2410,6 +2412,10 @@ class _Engine:
     def _interp_footprint(self, memory, module):
         self.interp_asked.append((memory, module))
         return memory + module, memory
+
+    def _usable(self, memory, module, interp):
+        self.usable_asked.append((memory, module, interp))
+        return self.free[0] // 2, self.free[1]
 
 
 def test_the_runtime_reports_the_carts_footprint_by_the_engines_rule(tmp_path):
@@ -2429,6 +2435,9 @@ def test_the_runtime_reports_the_carts_footprint_by_the_engines_rule(tmp_path):
         assert engine.asked == [(3 * 65536, len(b"aot"))]
         assert len(gated) == 1
         assert rt.memory() == engine.free
+        # for the cart, the engine's answer to what its load can count on
+        assert rt.memory(cart) == (engine.free[0] // 2, engine.free[1])
+        assert engine.usable_asked == [(3 * 65536, len(b"aot"), False)]
         # and it is still the factory the Player calls to start the run
         assert isinstance(rt(make_ns(), None), world.mod.WasmRun)
     finally:

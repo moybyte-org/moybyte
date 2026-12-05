@@ -515,10 +515,10 @@ class HistoryRouter:
         # re-run so a running cart / a subsequent PLAY uses the restored source/art.
         ws.editor = None
         ws.paint = None
-        ws.map_ui.reset()
-        ws.scene_ui.reset()
-        ws.music_ui.reset()
-        ws.block_ui.reset()
+        for ui in ("map_ui", "scene_ui", "music_ui", "block_ui"):
+            ui = ws.built(ui)          # one never built is fresh already
+            if ui is not None:
+                ui.reset()
         view = ws.menu_view
         # the Editor holds the keys (a playtest beside it is the stack's top)
         if ws.wm.input_kind() == "menu" and view in ("code", "paint", "map", "scene",
