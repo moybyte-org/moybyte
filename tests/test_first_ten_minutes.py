@@ -762,6 +762,8 @@ def _saved_walk(text):
 def test_the_first_ten_minutes_on_a_handheld(tmp_path, capfd, hand):
     j = Journey(tmp_path, hand)
     _handheld(j)
+    e = j.ws.settings_layer.setup.engine
+    assert e.pics is None and e._x is None, "the setup, asked once, holds nothing once done"
     out = capfd.readouterr()
     with capfd.disabled():
         print("\nthe first ten minutes on a handheld, by %s:\n%s" % (hand, j.table()))
