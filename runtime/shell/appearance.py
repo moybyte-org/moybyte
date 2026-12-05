@@ -132,6 +132,11 @@ def font_file(name):
     X.txt beside a font X.fnt is its licence."""
     data = _ui_draw.font_file(name)
     return data if data is not None else _fontset.file(name)
+
+
+def has_font(name):
+    """Whether font_file(name) gives a file, without inflating a face."""
+    return _ui_draw.font_file(name) is not None or _fontset.carried(name)
 _THEME_BYTES = 16384    # style.json's theme.bytes: the largest theme.json
 _THEME_MAIN = "theme.json"
 _PICTURE_BYTES = 1048576  # a theme's picture: a 1024x600 moyimg, incompressible, fits
@@ -718,7 +723,7 @@ class Appearance:
     def code_fonts(self):
         """The CODE FONT presets this image can draw."""
         return tuple(k for k in self.CODE_FONTS
-                     if k == PETME128 or font_file(self._CODE_FONT_VALUES[k]) is not None)
+                     if k == PETME128 or has_font(self._CODE_FONT_VALUES[k]))
 
     def preset(self, kind, name):
         """change()'s value for preset `name` of the WINDOW STYLE (`frame`)
@@ -854,7 +859,7 @@ class Appearance:
             if _FONTS[key] == fid and key[0] is None and _fontset.face(key[1]):
                 parts = key[1][:-4].split("-")
                 f = "-".join((parts[0], "15", parts[2], "4")) + ".fnt"
-                return self._font_id((None, f)) if font_file(f) is not None else 0
+                return self._font_id((None, f)) if has_font(f) else 0
         return 0
 
     def _code_font_preset(self):
