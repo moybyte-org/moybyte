@@ -332,9 +332,9 @@
   },
   "p4_1024x600_cs2_fs1_desk_popovers": {
     "music_desk_menu": [55, 34],
-    "popover_battery": [50, 32],
     "popover_clock": [4, 43],
     "popover_clock_six": [26, 65],
+    "popover_control": [53, 35],
     "popover_wifi": [28, 39],
     "popover_wifi_many": [28, 51],
     "status_desk_panel": [11, 10],
@@ -432,7 +432,7 @@
     "launcher_apps": [0, 0],
     "launcher_make": [0, 0],
     "launcher_mine": [0, 0],
-    "settings": [37, 23]
+    "settings": [38, 25]
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [11, 6],
@@ -546,7 +546,7 @@
     "pad_desk_music": [17, 9],
     "pad_desk_notes": [0, 0],
     "pad_desk_paint": [2, 0],
-    "pad_desk_sysmenu": [3, 12]
+    "pad_desk_sysmenu": [3, 11]
   },
   "p4_1024x600_cs2_fs1_pages": {
     "editor_files": [0, 0],
@@ -567,14 +567,14 @@
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": [0, 0],
-    "popover_battery": [50, 32],
     "popover_clock": [27, 66],
-    "popover_menu": [3, 14],
+    "popover_control": [53, 35],
+    "popover_menu": [3, 13],
     "popover_wifi": [28, 39]
   },
   "p4_1024x600_cs2_fs1_procs": {
     "desk_close_refusal": [6, 4],
-    "desk_two_games": [3, 7]
+    "desk_two_games": [3, 6]
   },
   "p4_1024x600_cs2_fs1_setup": {
     "setup_hello": [9, 8],
@@ -592,7 +592,7 @@
   },
   "p4_1024x600_cs2_fs1_status": {
     "status_desk_bar": [0, 0],
-    "status_desk_menu": [9, 15],
+    "status_desk_menu": [9, 13],
     "status_desk_panel": [11, 10]
   },
   "p4_1024x600_cs2_fs1_tasks": {
@@ -609,7 +609,7 @@
     "touchpad_junior": [1, 0],
     "touchpad_pause_only": [0, 0],
     "touchpad_shelf_needs": [0, 0],
-    "touchpad_window": [8, 7]
+    "touchpad_window": [8, 6]
   },
   "p4_1024x600_cs2_fs1_twobars": {
     "about": [9, 6],
@@ -1181,7 +1181,7 @@
     "music_add": [12, 10],
     "music_add_https": [12, 11],
     "music_bar_paused": [0, 0],
-    "music_cc": [84, 31],
+    "music_cc": [84, 33],
     "music_files": [31, 34],
     "music_files_empty": [6, 11],
     "music_files_nosd": [6, 11],
@@ -1240,11 +1240,13 @@
     "status_bar_music": [0, 0],
     "status_battery_charging": [0, 0],
     "status_battery_low": [0, 0],
-    "status_cc": [48, 20],
+    "status_cc": [49, 22],
     "status_cc_panel": [49, 23],
-    "status_cc_scrolled": [40, 16],
+    "status_cc_scrolled": [41, 17],
     "status_paused_bar": [8, 13],
-    "status_vmstop": [4, 5]
+    "status_vmstop": [4, 5],
+    "status_wifi_failed": [0, 0],
+    "status_wifi_joining": [0, 0]
   },
   "tdeck_320x240_fs1_tasks": {
     "note_banner": [11, 14],
@@ -1255,8 +1257,8 @@
     "tasks_two_games": [9, 24]
   },
   "tdeck_320x240_fs1_widget_pages": {
-    "page_battery": [0, 0],
     "page_clock": [0, 0],
+    "page_control": [0, 0],
     "page_menu": [3, 12],
     "page_wifi": [0, 0]
   }

@@ -172,6 +172,13 @@ class FakeWifi:
         self.radio = False
         self.radio_offs += 1
 
+    def link(self):
+        """The link as the bar's Wi-Fi glyph shows it (DeviceWifi.link): down
+        with the radio off, linked once it joined, up with no link else."""
+        if not self.radio:
+            return 0
+        return 3 if self._connected else 1
+
     def status(self):
         """(connected, ssid, ip): the live link state other features read."""
         if self._connected:

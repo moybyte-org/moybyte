@@ -1,9 +1,9 @@
 """The bar widgets' popovers (runtime/system/popover.py,
 docs/theme_and_shell_2026-11.md §8.6) as a user drives them: the clock's
 month, paged by the arrows and, on the desk and under touch, by its
-chevrons, back on this month at each open; the desk's power rows and a
-handheld's control center, whose sliders move Settings' levels by keys and
-taps and whose Wi-Fi row opens the Wi-Fi popover; every one closed by B, a
+chevrons, back on this month at each open; the control center, on the desk
+and a handheld, whose sliders move Settings' levels by keys and taps and
+whose Wi-Fi row opens the Wi-Fi popover; every one closed by B, a
 tap outside it and a tap on its anchor. An app's status section in them is
 test_status_items.py's."""
 
@@ -165,11 +165,11 @@ def test_a_handheld_under_touch_pages_the_month_by_its_chevrons(tmp_path):
     assert _chevrons(ws, drv) == [1, -1]
 
 
-# -- the power rows (the desk) and the control center (a handheld) ------------
+# -- the control center ---------------------------------------------------------
 
-def test_the_desk_power_rows_move_the_levels_by_keys(tmp_path):
+def test_the_desk_control_center_moves_the_levels_by_keys(tmp_path):
     ws, drv = _desk(tmp_path)
-    _open_by_tap(ws, drv, "desk", "battery")
+    _open_by_tap(ws, drv, "desk", "control")
     sl = ws.settings_layer
     vol, bri = sl.level("volume")[0], sl.level("brightness")[0]
     _press(drv, "left")
@@ -194,7 +194,7 @@ def test_a_console_with_no_radio_and_no_light_offers_neither(tmp_path):
     assert "wifi" not in keys and "brightness" not in keys and "volume" in keys
     ws.toggle_popover("wifi")
     assert not ws.sysmenu.open
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     drv.frame(1 / 30)
     cc = ws.sysmenu.comp
     assert cc.rows() == 1
@@ -208,31 +208,32 @@ def test_a_console_with_no_radio_and_no_light_offers_neither(tmp_path):
     _press(drv, "a")
     assert sl.level("brightness")[0] == bri and ws.sysmenu.widget != "wifi"
     ws2, drv2 = _desk(tmp_path / "desk")
-    _open_by_tap(ws2, drv2, "desk", "battery")
+    _open_by_tap(ws2, drv2, "desk", "control")
     lit = ws2.sysmenu.comp.size()
     ws2.panel_light = False
-    assert ws2.sysmenu.comp.size()[1] < lit[1], "the desk's power rows lose a row"
+    assert ws2.sysmenu.comp.size()[1] < lit[1], "the desk's control center loses a row"
 
 
 def test_a_console_with_a_radio_after_one_without_lays_out_its_wifi(tmp_path):
     """The bar's page is one per process: a console laid out with no Wi-Fi
     widget leaves nothing for the next one, whose own widget gets its cell
-    and opens its popover."""
+    once its radio links and opens the control center."""
     ws, drv = _handheld(tmp_path / "none")
     ws.wifi = None
     ws.look.apply_layout()
     drv.frame(1 / 30)
     ws2, drv2 = _desk(tmp_path / "desk")
+    ws2.wifi.connect("Home WiFi", "pw")
     drv2.frame(1 / 30)
     x, y, w, h = ws2.wm.root_ctx.layout.wifi_btn
     assert w > 0 and h > 0
     _tap(drv2, x + w // 2, y + h // 2)
-    assert ws2.sysmenu.open and ws2.sysmenu.widget == "wifi"
+    assert ws2.sysmenu.open and ws2.sysmenu.widget == "control"
 
 
-def test_the_desk_power_rows_move_the_levels_by_taps(tmp_path):
+def test_the_desk_control_center_moves_the_levels_by_taps(tmp_path):
     ws, drv = _desk(tmp_path)
-    _open_by_tap(ws, drv, "desk", "battery")
+    _open_by_tap(ws, drv, "desk", "control")
     sl = ws.settings_layer
     lo, hi = sl.level("brightness")[1:]
     x, y, w, h = _box(ws, "brightness")
@@ -247,7 +248,7 @@ def test_the_desk_power_rows_move_the_levels_by_taps(tmp_path):
 
 def test_the_handheld_control_center_moves_the_levels_and_opens_wifi(tmp_path):
     ws, drv = _handheld(tmp_path)
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     drv.frame(1 / 30)
     assert type(ws.sysmenu.comp).__name__ == "ControlCenter"
     sl = ws.settings_layer
@@ -283,12 +284,12 @@ def test_the_handheld_control_center_heads_with_the_batterys_level(tmp_path):
     height follows it."""
     ws, drv = _handheld(tmp_path)
     ws.battery = _Gauge(None)
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     drv.frame(1 / 30)
     none_h = ws.sysmenu.size[1]
     ws.close_popover()
     ws.battery = _Gauge(97)
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     drv.frame(1 / 30)
     import cc_ui
     assert cc_ui.s.power and cc_ui.s.battery == "97%"
@@ -301,10 +302,10 @@ def test_the_handheld_control_center_heads_with_the_batterys_level(tmp_path):
 
 
 @pytest.mark.parametrize("where", ["desk", "handheld"])
-def test_the_power_popover_opens_from_the_bar_and_closes_on_b(tmp_path, where):
+def test_the_control_center_opens_from_the_bar_and_closes_on_b(tmp_path, where):
     if where == "desk":
         ws, drv = _desk(tmp_path)
-        _open_by_tap(ws, drv, "desk", "battery")
+        _open_by_tap(ws, drv, "desk", "control")
     else:
         ws, drv = _handheld(tmp_path)
         _press(drv, "up")
@@ -314,6 +315,6 @@ def test_the_power_popover_opens_from_the_bar_and_closes_on_b(tmp_path, where):
                 break
             _press(drv, "right")
         _press(drv, "a")
-        assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
     _press(drv, "b")
     assert not ws.sysmenu.open

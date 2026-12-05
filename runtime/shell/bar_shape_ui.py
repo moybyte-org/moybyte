@@ -16,9 +16,9 @@ import uitree as ui
 import bar_ui
 
 KINDS = ("menu", "chips", "status", "zone", "title", "text", "spacer", "separator", "wifi", "battery",
-         "clock", "close")
+         "control", "clock", "close")
 
-s = ui.state(sg=4, cw=40, sys_w=16, wicon="wifi", time="00:00", batt_icon=True, batt_glyph=False,
+s = ui.state(sg=4, cw=40, sys_w=16, wicon="wifi", wtone="", time="00:00", batt_icon=True, batt_glyph=False,
              title="", gaps=True, middle=False,
              wins=ui.model(key="k", k="", title="", icon="", on=False, tone=""),
              items=ui.model(key="k", k="", icon="", on=False, tone=""),
@@ -100,8 +100,10 @@ def _cases(side, middle=False):
         "text": lambda: ui.label("{.text}", tone="dim", size="text"),
         "spacer": lambda: ui.canvas("spacer", cell, w=0, grow=True),
         "separator": lambda: ui.rule(),
-        "wifi": lambda: ui.button("widget", icon="{wicon}", alone=True, kind="bar", w=16),
+        "wifi": lambda: ui.button("widget", icon="{wicon}", alone=True, kind="bar", w=16,
+                                  tone="{wtone}"),
         "battery": _battery_cells,
+        "control": lambda: ui.button("widget", icon="sliders", alone=True, kind="bar", w=16),
         "clock": clock,
         "close": lambda: ui.canvas("close_x", close_cell, w=16, h=16),
     }

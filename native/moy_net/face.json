@@ -122,6 +122,7 @@
       {"py": "wifi_ap_mac()", "hand": true, "absent": ["host"]},
       {"py": "wifi_mdns(host)", "hand": true, "absent": ["host"]},
       {"py": "wifi_status()", "hand": true, "absent": ["host"]},
+      {"py": "wifi_link()", "c": "moy_wifi_link", "when": "WIFI", "absent": ["host"]},
       {"py": "wifi_scan(a0=None)", "hand": true, "absent": ["host"]},
       {"py": "wifi_mac()", "hand": true, "absent": ["host"]},
       {"py": "wifi_ps()", "hand": true, "absent": ["host"]},

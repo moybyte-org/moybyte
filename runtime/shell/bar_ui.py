@@ -3,17 +3,20 @@ from its start, the status cluster and the clock from its end) laid out by
 the engine's rule along x in the bar's chrome scale, its unit, and drawn by
 it onto the bar's strip (`bar_engine.draw`). What it shows is its host's to
 write (`bar_engine`): which widgets the layout places, the system button's
-and the clock's widths in pixels, the tray's gap, the Wi-Fi icon, the time,
-whether the battery is drawn by hand, the windows and the status items.
+and the clock's widths in pixels, the tray's gap, the Wi-Fi glyph and its
+tone, the time, whether the battery is drawn by hand, the windows and the
+status items.
 
-Wi-Fi, the battery, the clock, the chips (a row from a model: a window
+Wi-Fi, the battery, the control center's icon (`control`, the sliders,
+which the console lays out where neither of the other two draws a glyph),
+the clock, the chips (a row from a model: a window
 each, `wins`, which the window manager writes, its focused one marked) and
 the apps' status items (a row from a model: an item each, `items`, its icon
 in its state's ink, the one whose menu is open marked) are bar items
 (`button kind="bar"`), and so is the system button (`menu`, Moy), whose
 plate, the theme's own part (`ui_draw.bar_part`, pressed while the system
 menu shows), the bar layer draws at its rect before the page paints. The
-items, Wi-Fi and the battery stand in one row, `cluster`: a handheld's
+items, Wi-Fi, the battery and the control icon stand in one row, `cluster`: a handheld's
 status cluster, one stop of the bar's keys, keeps its focus ring's room
 round it (`ring`) and before the clock (`cg`), and the bar layer draws that
 ring (`BarLayer._cluster_box`). The bar holds the zone, so the engine draws
@@ -25,11 +28,23 @@ the page."""
 
 import uitree as ui
 
-s = ui.state(sys_w=16, sg=4, cw=40, ring=0, cg=4, wicon="wifi", time="00:00",
+s = ui.state(sys_w=16, sg=4, cw=40, ring=0, cg=4, wicon="wifi", wtone="", time="00:00",
              menu_on=True, cluster=True, chips=True, zone=True, tray=True, wifi_on=True,
-             batt_icon=True, batt_glyph=False, clock_on=True,
+             batt_icon=True, batt_glyph=False, control_on=False, clock_on=True,
              wins=ui.model(key="k", k="", title="", icon="", on=False, tone=""),
              items=ui.model(key="k", k="", icon="", on=False, tone=""))
+
+# The Wi-Fi glyph's states (`Workstation.wifi_state`), the station's link as
+# its service reads it (`link()`: moy_net.h's MOY_WIFI_DOWN .. _REFUSED, in
+# that order) and a console with no radio. The glyph says what the network
+# is doing for a holder that needs it: none with the radio off (no lease
+# holds it), up with no network asked (a scan) or no radio, and the console
+# lays out no Wi-Fi cell then; dimmed while a join runs, the glyph once
+# linked, crossed while a network asked cannot be joined.
+WIFI_DOWN, WIFI_IDLE, WIFI_JOINING, WIFI_LINKED, WIFI_FAILED, WIFI_NONE = 0, 1, 2, 3, 4, 5
+WIFI_ICON = ("wifi", "wifi", "wifi", "wifi", "wifi_off", "wifi")
+WIFI_TONE = ("", "", "chrome_ink_dim", "", "", "")
+WIFI_SHOWN = (False, False, True, True, True, False)
 
 # The chips' look: their row's pad and the gap between chips, in units. The
 # ON mark round the focused chip (and an open status item) is the bar item's:
@@ -67,6 +82,11 @@ def _battery():
         TAP[0]("battery")
 
 
+def _control():
+    if TAP[0] is not None:
+        TAP[0]("control")
+
+
 def _clock():
     if TAP[0] is not None:
         TAP[0]("clock")
@@ -87,6 +107,7 @@ ui.action("wifi", "Wi-Fi", _wifi, hint="Wi-Fi")
 ui.action("chip", "Window", _chip, takes="row")
 ui.action("item", "Status", _item, takes="row")
 ui.action("battery", "Battery", _battery, hint="Battery")
+ui.action("control", "Control center", _control, hint="Control center")
 ui.action("clock", "Clock", _clock, hint="Clock")
 
 
@@ -104,7 +125,9 @@ def bar():
                     with ui.rows("items", dir="row"):
                         ui.button("item", icon="{.icon}", alone=True, kind="bar", marked=".on",
                                   tone="{.tone}")
-                    ui.button("wifi", icon="{wicon}", alone=True, kind="bar", shown="wifi_on")
+                    ui.button("wifi", icon="{wicon}", alone=True, kind="bar", tone="{wtone}",
+                              shown="wifi_on")
                     ui.button("battery", icon="battery", alone=True, kind="bar", shown="batt_icon")
                     ui.canvas("battery_st", battery_cell, w=16, shown="batt_glyph")
+                    ui.button("control", icon="sliders", alone=True, kind="bar", shown="control_on")
                 ui.button("clock", label="{time}", kind="bar", w="{cw}", shown="clock_on")

@@ -732,12 +732,12 @@ OLD_LOOK = {
     "handheld_perf-hud-detail": (HANDHELD, _perf(True)),
     "desktop_perf-hud": (CONSOLE, _perf(True)),
     "handheld_calendar": (HANDHELD, _popover("clock")),
-    "handheld_power": (HANDHELD, _popover("battery")),
+    "handheld_power": (HANDHELD, _popover("control")),
     "handheld_wifi": (HANDHELD, _popover("wifi")),
     "handheld_calendar-s3": (S3, _popover("clock", lambda g, ws: _settings(g, ws))),
-    "handheld_power-s3": (S3, _popover("battery")),
+    "handheld_power-s3": (S3, _popover("control")),
     "desktop_calendar": (DESK, _popover("clock", lambda g, ws: _desk(g, ws))),
-    "desktop_power": (DESK, _popover("battery", lambda g, ws: _desk(g, ws))),
+    "desktop_power": (DESK, _popover("control", lambda g, ws: _desk(g, ws))),
     "desktop_wifi": (DESK, _popover("wifi", lambda g, ws: _desk(g, ws))),
     "handheld_home-grid": (HANDHELD, _arranged("grid")),
     "handheld_home-grid-s3": (S3, _arranged("grid")),
@@ -1613,11 +1613,24 @@ class _HomeWifi:
     def status(self):
         return (True, "Home", "192.168.1.20")
 
+    def link(self):
+        return 3                        # moy_net.h's MOY_WIFI_JOINED: the glyph
+
     def scan(self):
         return [("Home", 80, True)]
 
     def known(self):
         return ["Home"]
+
+
+class _Battery:
+    """The targets' battery, in every scene: a cell at 82%."""
+
+    def level(self):
+        return 82
+
+    def charging(self):
+        return None
 
 
 def _settings(g, ws):
@@ -1846,7 +1859,7 @@ def render(g, config, theme, mode, setup, wallpaper, inputs=None):
             if wallpaper else None, persist=False)
         # Every target's status: Wi-Fi on Home, the battery at 82%.
         ws.wifi = _HomeWifi()
-        ws.battery_level = lambda: 82
+        ws.battery = _Battery()
         setup(g, ws)
         ws.bar_layer.invalidate()         # the probes see the bars drawn
         probe = Probe()

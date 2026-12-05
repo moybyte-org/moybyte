@@ -1522,12 +1522,13 @@ def test_settings_wifi_panel_connects_while_game_runs(tmp_path):
     assert ws.wm.stack.kinds()[2] == "desktop"   # above the desk (#105)
 
 
-def test_bar_wifi_icon_opens_the_wifi_panel_as_a_popover(tmp_path):
-    """On the desk the bar's wifi widget opens the Settings WIFI panel as a
-    popover over whatever runs (docs/theme_and_shell_2026-11.md §8.6): the game
-    keeps its slot, no Settings window opens. (A desk's: a handheld's
-    status cluster opens the control center, tests/test_top_bar.py.)"""
-    ws = _ws(tmp_path, panel_diagonal_in=7.0)
+def test_bar_wifi_icon_opens_the_control_center_as_a_popover(tmp_path):
+    """On the desk the bar's Wi-Fi glyph opens the control center as a
+    popover over whatever runs (docs/theme_and_shell_2026-11.md §8.6), as a
+    handheld's status cluster does (tests/test_top_bar.py): the game keeps
+    its slot, no Settings window opens."""
+    from ws_helpers import full_cluster
+    ws = full_cluster(_ws(tmp_path, panel_diagonal_in=7.0))
     drv = _drv(ws)
     ws.open()                                  # a game is running
     drv.frame(1 / 30)
@@ -1537,9 +1538,8 @@ def test_bar_wifi_icon_opens_the_wifi_panel_as_a_popover(tmp_path):
                                           lay.wifi_btn[1] + 1)
     drv.frame(1 / 30)
     assert handled
-    assert ws.sysmenu.open and ws.sysmenu.widget == "wifi"
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control"
     assert not ws.wm.stack.has("settings")
-    assert ws.settings_layer.wifi_nets         # the panel scanned
     assert ws.cart.get("title") == cart_title  # the game was NOT replaced
 
 
@@ -2631,8 +2631,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "19f48370e5adc53fd2e9c3ba0e41a7cb99bbd7b9000d7faa9e7306fd1c2701c3",
-    "2cd960717f38894c3e43dfc4e42e38434586a3d9e0adc1915ce6298c75f386b8",
+    "b83048a888c49f12964ded10243d03aa788e3b4050bd14304f52b87743e7d9b4",
+    "8e3af7902a6ad9010100fb85e444f1cadf78330daf08b589f77a3047c0df0bf0",
 )
 
 
@@ -3299,7 +3299,7 @@ def _tap_widget(ws, drv, name):
 
 def test_a_widget_tap_opens_its_popover_at_its_cell(tmp_path):
     ws, drv = _popover_desk(tmp_path)
-    for name in ("clock", "wifi", "battery", "menu"):
+    for name in ("clock", "control", "menu"):
         _tap_widget(ws, drv, name)
         drv.frame(1 / 30)
         m = ws.sysmenu
@@ -3329,11 +3329,11 @@ def test_a_tap_outside_closes_the_popover_and_reaches_nothing(tmp_path):
 def test_b_esc_and_home_close_the_popover(tmp_path):
     ws, drv = _popover_desk(tmp_path)
     for key in ("b", "stop", "home"):
-        ws.widget_tap("battery")
+        ws.widget_tap("control")
         assert ws.sysmenu.open
         ws.sysmenu_layer.handle_input(_Key(key))
         assert not ws.sysmenu.open, key
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     esc = _Key(None)
     esc.last_key = esc.typed = 27
     ws.sysmenu_layer.handle_input(esc)
@@ -3355,13 +3355,13 @@ def test_one_popover_at_a_time(tmp_path):
 def test_the_wifi_popover_releases_the_radio_on_every_close(tmp_path):
     ws, drv = _popover_desk(tmp_path)
     closes = (
-        lambda: _tap_widget(ws, drv, "wifi"),                         # the anchor
+        lambda: ws.widget_tap("wifi"),                                # its opener again
         lambda: drv.click(5, ws.sys_canvas.h - 5),                    # outside
         lambda: ws.sysmenu_layer.handle_input(_Key("b")),            # B
         lambda: ws.sysmenu_layer.handle_input(_Key("home")),         # HOME
     )
     for close in closes:
-        _tap_widget(ws, drv, "wifi")
+        ws.widget_tap("wifi")                   # the control center's Wi-Fi row's way
         drv.frame(1 / 30)
         assert ws.sysmenu.widget == "wifi"
         assert ws.leases.holders() == ["settings"] and ws.wifi.radio is True
@@ -3402,9 +3402,9 @@ def test_a_popover_change_paints_its_rect_alone(tmp_path):
     ring = _Ring(ws, 1)
     ring.settle(drv)
     win = ws.wm.windows["calc"].content_rect()
-    for step, marks in ((lambda: ws.widget_tap("battery"), [win]),
+    for step, marks in ((lambda: ws.widget_tap("control"), [win]),
                         (lambda: ws.sysmenu_layer.handle_input(_Key("down")), []),
-                        (lambda: ws.widget_tap("battery"), [win])):
+                        (lambda: ws.widget_tap("control"), [win])):
         rect = ws.wm._pop_rect() if ws.sysmenu.open else None    # the card's drop with it
         damage.clear()
         step()
@@ -3516,13 +3516,13 @@ def test_a_popover_swapped_back_within_its_debts_leaves_no_card(tmp_path, n, gap
     calendar card left under the battery's, no old battery card under its
     new snapshot."""
     ws, drv, ring = _ring_desk(tmp_path, n)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     ring.settle(drv)
     ws.close_popover()
     ws.widget_tap("clock")
     ring.settle(drv, gap)
     ws.close_popover()
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     ring.settle(drv)
     assert list(ring.bufs) == ring.full(drv)
     ws.close_popover()
@@ -3538,7 +3538,7 @@ def test_the_calendar_swapped_for_the_battery_in_one_step(tmp_path):
     ws.widget_tap("clock")
     ring.settle(drv)
     ws.close_popover()
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     assert ring.settle(drv) == ["pop"] * 3
     assert list(ring.bufs) == ring.full(drv)
 
@@ -3753,7 +3753,7 @@ def _game_only_moved(ws, drv, ring, over=None):
 
 def test_the_fit_check_releases_a_closed_popovers_snapshots(tmp_path):
     ws, drv = _popover_desk(tmp_path)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     for _ in range(3):
         drv.frame(1 / 30)
     wm = ws.wm
@@ -3762,7 +3762,7 @@ def test_the_fit_check_releases_a_closed_popovers_snapshots(tmp_path):
     while wm.release_cache():
         pass
     assert wm._pop_slots[wm._pop_cur][0] is snap         # live: kept
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     for _ in range(3):
         drv.frame(1 / 30)
     while wm.release_cache():
@@ -4841,9 +4841,9 @@ def test_a_calm_desk_pays_its_buffers_debt_and_then_rests(tmp_path):
     assert ring.settle(drv) == ["full", "repeat", "repeat"]
     assert ring.settle(drv) == []
     assert len(set(ring.bufs)) == 1
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     assert ring.settle(drv) == ["pop"] * 3
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     ring.settle(drv)
     ws.pointer.visible = True
     ws.mark_dirty()

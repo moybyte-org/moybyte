@@ -78,7 +78,7 @@ def test_the_homes_row_walks_onto_the_bar_and_opens_a_widget(tmp_path):
     assert bl.focus == k + 1, "right walks the bar's items"
     _press(drv, "left")
     _press(drv, "a")
-    assert ws.sysmenu.open and ws.sysmenu.widget == "battery", \
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control", \
         "confirm on the status cluster opens the control center"
     _press(drv, "b")
     assert not ws.sysmenu.open and bl.focus is not None, "the popover closes onto the bar"
@@ -455,7 +455,7 @@ def test_a_bandless_bar_keeps_its_status_while_the_keys_walk(tmp_path):
     for _ in range(3):
         drv.frame(1 / 30)
     bl = ws.bar_layer
-    bar, (x, y, w, h) = bl.cell("home", "battery")
+    bar, (x, y, w, h) = bl.cell("home", "control")
     x += bar[1][0]
     y += bar[1][1]
     stride = ws.sys_canvas.w * 2

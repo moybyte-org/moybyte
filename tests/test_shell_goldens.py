@@ -83,7 +83,10 @@ keeps the matrix a clean product instead of a pile of special cases.
                            its Day (light) and Night (dark) modes, the
                            T-Deck row and the P4 as shipped: RGB roles in the
                            block at indices 64..127 on every surface. One axis
-                           (theme) from each row in its variant.
+                           (theme) from each row in its variant. The T-Deck's
+                           Moy Day row is the browser's page besides
+                           (`radio=False`): no radio and no gauge, so its bar's
+                           cluster is the control center's icon.
   tdeck_320x240_fs1_blocks, p4_1024x600_cs2_fs1_blocks
                            the `blocks` seed (docs/history/look_2026-10.md step 26b),
                            one mode (light), the T-Deck row and the P4 as
@@ -486,7 +489,7 @@ CONFIGS = {
     "tdeck_320x240_fs1_widget_pages": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="widget_pages"),
-    "tdeck_320x240_fs1_moy_day": dict(
+    "tdeck_320x240_fs1_moy_day": dict(radio=False,
         sys_size=None, font_scale=1, windowed=False, variant="light",
         diagonal_in=None, theme="moy"),
     "tdeck_320x240_fs1_moy_night": dict(
@@ -605,7 +608,7 @@ CONFIGS = {
 # The bar widgets that open a component (docs/theme_and_shell_2026-11.md §8.6), in
 # the order the two `plan` configs render them: a popover each over the desk
 # (`popovers`), and console mode's fullscreen page each (`widget_pages`).
-WIDGETS = ("clock", "wifi", "battery", "menu")
+WIDGETS = ("clock", "wifi", "control", "menu")
 HOME_TAB_IDS = ("games", "mine", "apps", "make")
 _DATE = (2026, 10, 14)    # the pinned calendar day
 
@@ -739,6 +742,10 @@ def _build(cfg, carts_dir):
         font_scale=cfg["font_scale"], windowed=cfg["windowed"],
         panel_diagonal_in=cfg["diagonal_in"])
     _pin_clock(ws)
+    if cfg["sys_size"] in _GAUGED and cfg.get("radio", True):
+        ws.battery = _Gauge()
+    if not cfg.get("radio", True):
+        ws.wifi = None
     if cfg["sys_size"] is None:
         ws.use_inputs(TDECK_INPUTS)     # the T-Deck's canvas, its keyboard's keys
     pick_layout(ws, cfg)
@@ -760,6 +767,32 @@ def _build(cfg, carts_dir):
     if len(keep) != len(ws.carts.all):
         ws.carts.apply(keep)            # pin the roster -- see GOLDEN_EXCLUDE
     return ws
+
+
+class _Gauge:
+    """A battery gauge reading `lvl` percent and charging `chg` (None: its
+    board cannot tell): the T-Deck's and the Waveshare P4's."""
+
+    def __init__(self, lvl=80, chg=None):
+        self.lvl, self.chg = lvl, chg
+
+    def level(self):
+        return self.lvl
+
+    def charging(self):
+        return self.chg
+
+
+# The glasses whose board reads a cell: the T-Deck's and the Waveshare P4's.
+# The rest (the Guitions, the larger handheld) have no gauge and draw no
+# battery, and a config with `radio=False` is the browser's page, which has
+# no radio either: their bar's cluster is the control center's icon.
+_GAUGED = (None, (1024, 600))
+
+
+def _bar_ui():
+    from runtime import bar_ui
+    return bar_ui
 
 
 def pick_layout(ws, cfg):
@@ -1476,7 +1509,8 @@ def _procs_plan(ws):
 
 STATUS_HANDHELD = ("status_bar_music", "status_bar_focus", "status_cc", "status_cc_scrolled",
                    "status_vmstop", "status_paused_bar", "status_battery_low",
-                   "status_battery_charging", "status_cc_panel")
+                   "status_battery_charging", "status_wifi_joining", "status_wifi_failed",
+                   "status_cc_panel")
 STATUS_DESK = ("status_desk_bar", "status_desk_menu", "status_desk_panel")
 
 # A compiled program's described panel (status_items.Panel): every kind of row.
@@ -1744,8 +1778,8 @@ def _status_plan(ws, cfg):
     def cc():
         ws.bar_layer.focus_leave()
         ws._golden_popover = True
-        ws.widget_tap("battery")
-        assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+        ws.widget_tap("control")
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
 
     def scrolled():
         from runtime import moy_log
@@ -1772,25 +1806,38 @@ def _status_plan(ws, cfg):
     def low():
         ws.pause.close()
         ws.home.go_home()
-        ws.battery_level = lambda: 9
+        if ws.battery is None:
+            ws.battery = _Gauge()       # (a glass whose board reads no cell: one for the glyph)
+        ws.battery.lvl = 9
         ws.bar_layer.invalidate()
 
     def charging():
-        ws.battery_charging = lambda: True
+        ws.battery.chg = True
+        ws.bar_layer.invalidate()
+
+    def joining():
+        ws.battery.chg = None
+        ws.battery.lvl = 80
+        ws.wifi.link = lambda: _bar_ui().WIFI_JOINING
+        drv.frame(_DT)                  # the glyph comes: the bar lays it out
+
+    def failed():
+        ws.wifi.link = lambda: _bar_ui().WIFI_FAILED
         ws.bar_layer.invalidate()
 
     def cc_panel():
-        ws.battery_charging = lambda: False
-        ws.battery_level = lambda: 80
+        del ws.wifi.link
+        drv.frame(_DT)
         _panel_item(ws)
         ws._golden_popover = True
-        ws.widget_tap("battery")
-        assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+        ws.widget_tap("control")
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
 
     return [("status_bar_music", music), ("status_bar_focus", focus), ("status_cc", cc),
             ("status_cc_scrolled", scrolled), ("status_vmstop", vmstop),
             ("status_paused_bar", paused), ("status_battery_low", low),
-            ("status_battery_charging", charging), ("status_cc_panel", cc_panel)]
+            ("status_battery_charging", charging), ("status_wifi_joining", joining),
+            ("status_wifi_failed", failed), ("status_cc_panel", cc_panel)]
 
 
 MUSIC_HANDHELD = ("music_radio", "music_radio_connecting", "music_files", "music_files_empty",
@@ -1934,8 +1981,8 @@ def _music_plan(ws, cfg):
         _music(ws, _MUSIC_RADIO, groove)
         ws.home.go_home()
         ws._golden_popover = True
-        ws.widget_tap("battery")
-        assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+        ws.widget_tap("control")
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
 
     def paused():
         ws.close_popover()
@@ -2115,7 +2162,7 @@ def _popover_plan(ws):
 
 
 DESK_POPOVERS = ("popover_clock", "popover_clock_six", "popover_wifi", "popover_wifi_many",
-                 "popover_battery", "status_desk_panel", "status_desk_panel_full",
+                 "popover_control", "status_desk_panel", "status_desk_panel_full",
                  "music_desk_menu")
 
 # A compiled program's panel at its most rows (status_items.ROWS_MAX).
@@ -2783,7 +2830,7 @@ def _desk_popover_plan(ws):
     return [("popover_clock", popover("clock")), ("popover_clock_six",
                                                  popover("clock", six, _NOVEMBER)),
             ("popover_wifi", popover("wifi")), ("popover_wifi_many", popover("wifi", many)),
-            ("popover_battery", popover("battery")), ("status_desk_panel", panel(_PANEL)),
+            ("popover_control", popover("control")), ("status_desk_panel", panel(_PANEL)),
             ("status_desk_panel_full", panel(_PANEL_FULL)), ("music_desk_menu", music)]
 
 

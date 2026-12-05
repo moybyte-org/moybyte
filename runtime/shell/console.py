@@ -239,6 +239,7 @@ from layers import (_LegacyLayer, _PlayerLayer, _BlocksLayer, _UpdateLayer,
 # duplicated. NAMES is injected into the one BarLayer a Workstation builds
 # (circular-import dodge).
 from bar_layer import BarLayer, _BAR_ICON, _STATUS_H
+import bar_ui as _bar_ui
 from status_items import ITEMS as _ITEMS
 import chrome_ops as _ch_ops
 
@@ -2300,13 +2301,17 @@ class Workstation:
         of its bar: down from a top bar, up from a bottom one, inward from a
         side bar. Across a horizontal bar the panel right-aligns to the cell
         so it hangs toward the glass's middle; every anchor is clamped to the
-        canvas, a `ph`-tall panel kept on it; a component's card keeps the
+        canvas, a `ph`-tall panel kept on it (the control center's and the
+        Wi-Fi panel's at the status icon the bar lays out); a component's card keeps the
         popover's gap off its bar and the glass's edges, and on a handheld
         hangs at the bar's end. The popover draws on the SYSTEM canvas, so it
         anchors to the responsive Layout's packing."""
         m = self.sysmenu
         bars = self.layout.bars
         got = _shell_layout.cell_of(bars, widget)
+        if got is None and widget in _shell_layout.CLUSTER:
+            for name in _shell_layout.CLUSTER:     # the status icon the bar lays out
+                got = got or _shell_layout.cell_of(bars, name)
         i, (bx, by, bw, bh) = got if got is not None else (0, self.layout.zone_left)
         edge, (rx, ry, rw, rh) = bars[i][0], bars[i][1]
         cw, ch = self.sys_canvas.w, self.sys_canvas.h
@@ -2422,11 +2427,12 @@ class Workstation:
         return None if self.battery is None else self.battery.level()
 
     def battery_shown(self):
-        """Whether the bar lays out a battery: not where the board's gauge
-        reads no cell, a level nor a charge (`Appearance._status_bars`). A
-        console with no gauge (`battery` None) keeps its glyph."""
-        return (self.battery is None or self.battery_level() is not None
-                or self.battery_charging() is not None)
+        """Whether the bar lays out a battery: where the board's gauge reads
+        a cell, a level or a charge (`Appearance._status_bars`). A console
+        with no gauge (`battery` None: the Guition boards, the browser, the
+        simulator) draws no battery."""
+        return self.battery is not None and (self.battery_level() is not None
+                                             or self.battery_charging() is not None)
 
     def battery_charging(self):
         """Whether a charger feeds the board, or None where the board's
@@ -3656,8 +3662,8 @@ class Workstation:
         if self.play_sheet.open:
             self.play_sheet.tick()
         look = self.look
-        if look.battery_laid is not None and self.battery_shown() is not look.battery_laid:
-            look.apply_layout()       # a cell came or went: the bar's battery with it
+        if look.status_laid is not None and self.status_shown() != look.status_laid:
+            look.apply_layout()       # a glyph came or went: the bar's cluster with it
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()
@@ -4224,23 +4230,30 @@ class Workstation:
         fam, px = self.look.pointer_at(self.look.effective_chrome_scale())
         return _pointers.box(fam, self.pointer_shape() or "arrow", p.x, p.y, px)
 
-    def wifi_icon_kind(self):
-        """The right-zone wifi STATUS glyph (Part 3): "wifi" when the injected wifi
-        service reports a live link, "wifi_off" when there's no
-        connection, which the look's bar shows as its own glyph and the pixel
-        bar as no glyph (the crash strip as a slashed one). Reads the backend's status() -> (connected, ssid, ip); defaults to
-        disconnected on no backend / any status error, so the host + tests are
-        deterministic (FakeWifi boots disconnected -> "wifi_off"). Folded into the bar's
-        cache key so a real connect/disconnect repaints the strip. Only ever called on a
-        chrome/tool frame (the bar hides while a GAME plays), so it never touches the #66
-        game frame budget."""
+    def wifi_state(self):
+        """The bar's Wi-Fi glyph's state (`bar_ui.WIFI_*`): the wifi
+        service's `link()` -- off while no lease holds the radio, up with no
+        link yet (joining, or nothing asked), linked, or a network asked
+        whose last try failed -- and WIFI_NONE with no radio. The bar draws
+        no glyph off or with no radio, the glyph dimmed while up with no
+        link, crossed on a failed join (`docs/theme_and_shell_2026-11.md`
+        §1.5). A latched read that allocates nothing: every frame asks it
+        (`status_shown`) and the bar's cache key folds it. A service that
+        cannot say reads as off."""
         w = self.wifi
         if w is None:
-            return "wifi_off"
+            return _bar_ui.WIFI_NONE
         try:
-            return "wifi" if w.status()[0] else "wifi_off"
-        except Exception:  # noqa: BLE001 -- a status hiccup must not blank the bar
-            return "wifi_off"
+            return w.link()
+        except Exception:  # noqa: BLE001 -- a status hiccup must not break the bar
+            return _bar_ui.WIFI_DOWN
+
+    def status_shown(self):
+        """What the bar's status cluster draws, as bits: 1 a Wi-Fi glyph
+        (`wifi_state`), 2 a battery (`battery_shown`). With neither the bar
+        lays out the control center's icon (`Appearance._status_bars`)."""
+        return (_bar_ui.WIFI_SHOWN[self.wifi_state()]
+                | (2 if self.battery_shown() else 0))
 
     def bar_image(self, kind):
         """The cached 16x16 _SheetSprite for top-bar icon `kind`, or None when the
