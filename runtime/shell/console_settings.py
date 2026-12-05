@@ -140,7 +140,7 @@ class SettingsToggles:
         offered at the end of the setup and turned off by Settings' plain
         Grown-up desk row, with no lock: fewer apps on the home and the desk
         (`Home.shown_apps`, Make where Editor Junior is: `Home.makes`), a new
-        make started in Junior (`Home.new_make`), and Settings' harmless rows
+        make started in Junior (`Home.new_cart_and_edit`), and Settings' harmless rows
         alone (settings_rows.rows_page). It scales nothing (owner,
         2026-12-04: no larger text). Its row is `kids_desk`, true while on."""
         ws = self.ws

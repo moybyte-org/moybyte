@@ -282,11 +282,13 @@ class Home:
 
     def new_cart_and_edit(self, grid=None):
         """The "+ New" card: create a fresh GAME cart (`carts.new()` does the
-        create, the re-scan and the grids), then open it in the Editor. A no-op
-        on a read-only store (a device without SD writes) or a failed write --
+        create, the re-scan and the grids), then open it in the Editor. On the
+        kids desk where Editor Junior is, the game is empty and opens in
+        Junior (owner, 2026-12-04); else it is the template's. A no-op on a
+        read-only store (a device without SD writes) or a failed write --
         `carts.new()` returns None and the home simply stays up."""
         ws = self.ws
-        new = self.new_make()
+        new = ws.carts.new(junior=ws.kids_desk and self.junior_here())
         if new is None:
             return
         # Select the new cart on the home that made it, so backing out of the
@@ -297,13 +299,6 @@ class Home:
                 grid.sel = i
                 break
         ws.open_in_editor(new)
-
-    def new_make(self):
-        """A new make (`CartManager.new`): on the kids desk where Editor
-        Junior is, an empty game that opens in Junior (owner, 2026-12-04);
-        else the template's game. The cart as the shelf holds it, or None."""
-        ws = self.ws
-        return ws.carts.new(junior=ws.kids_desk and self.junior_here())
 
     def new_card(self):
         """The "+ New" card (`new_tile`): on the kids desk it says what it

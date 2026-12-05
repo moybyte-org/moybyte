@@ -92,8 +92,8 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
 
 def test_a_new_make_on_the_full_desk_is_a_fresh_game(tmp_path):
     ws, _drv = _ws(tmp_path, "p4")
-    made = ws.home.new_make()
-    assert made["title"] == "New Cart"
+    ws.home.new_cart_and_edit()
+    assert ws.cart["title"] == "New Cart"
 
 
 def test_the_tdeck_kids_desk_offers_no_make(tmp_path):
