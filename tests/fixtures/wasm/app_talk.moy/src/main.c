@@ -11,7 +11,7 @@
 // opens leases by handle
 // (a pin it drives high and keeps until its run ends, a UART it writes and
 // reads back through its peer and closes), the `pins` permission's pins by
-// handle (gpio20 driven high and read back, kept until its run ends, a
+// handle (gpio28 driven high and read back, kept until its run ends, a
 // second handle refused) and the LoRa radio by handle,
 // starting an OTAA join it keeps running (an uplink before it is accepted
 // refused, the radio busy while it runs), opens port 7 of the radio link by
@@ -176,12 +176,12 @@ EXPORT(_init) void init(void) {
     put(S("dev_close "));
     put_int(moybyte_dev_close(u));
     say();
-    int32_t pins = moybyte_dev_open(S("pins"), S("gpio20=1"));
+    int32_t pins = moybyte_dev_open(S("pins"), S("gpio28=1"));
     put(S("pins_open "));
     put_int(pins > 0 ? 1 : pins);
     say();
     put(S("pins_get "));
-    put_int(moybyte_dev_get(pins, S("gpio20")));
+    put_int(moybyte_dev_get(pins, S("gpio28")));
     say();
     put(S("pins_again "));
     put_int(moybyte_dev_open(S("pins"), S("")));
