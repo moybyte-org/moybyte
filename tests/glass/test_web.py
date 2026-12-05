@@ -2800,6 +2800,10 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
         kept = {p: r.read(p) for p, size in r.tree(calc).items() if size >= 0}
     print("idle: internal %d free, %d largest, %d low-water; Python heap %d free, "
           "%d largest run" % idle[:5])
+    assert idle[3] >= Z.IDLE_PY_FREE, (
+        "the idle Python heap has %d bytes free, under the %d the host's twin plays "
+        "an install in (tests/test_zero_heap.py): the host made more resident"
+        % (idle[3], Z.IDLE_PY_FREE))
     sessions = [        # (name, folder, keys, whether it lands)
         ("bullet_storm", "moybyte.bullet_storm.moy",
          _keys("Enter", "Enter", wait=1500), True),
