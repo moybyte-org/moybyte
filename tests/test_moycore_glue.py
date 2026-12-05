@@ -29,8 +29,9 @@ NOT reachable from a host, and named rather than faked into looking covered:
   fake module is by definition the wrong instrument. `tests/test_moycore_loop.py`
   owns those under the real VM; what is testable here is that the glue calls
   `run_begin` with the shape the C demands, and that is what is pinned.
-* the SRAM-floor knob, which is `run_desktop`'s (`moycore.set_sram_floor`), not
-  this file's -- pinned by `test_board_routing`'s boot-path check.
+* the desk's SRAM floor, which a board's `run_desktop` sets
+  (`moycore.set_sram_floor`; the T-Deck's alone, docs/chip_divergences_2026-12.md),
+  not this file's: a run here only raises it for the radio and puts it back.
 * the frame COST the docstrings quote (~1ms of per-frame `_refresh` on the S3).
   Timing is glass work; the structure that bought it -- one `button_masks`
   call instead of sixteen, slot numbers bound once, no per-frame import -- is
