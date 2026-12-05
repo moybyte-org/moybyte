@@ -216,6 +216,11 @@ class InputRouter:
                 back = policy.holder()
         if policy.typed_escape(i):
             return
+        # A menu holding the keys (the system menu, the pause menu, the
+        # delete confirm, About) spends what it takes: the run under it,
+        # which reads the frame's input on its own, never sees the A that
+        # chose a row and closed the menu.
+        menu = ws.modal_layer() is not None or ws.about
         for layer in ws.wm.visible_stack_rev():
             if back is not None and layer is ws.content_layer():
                 if (policy.takes_stop(policy.holder()) if back is True
@@ -223,6 +228,8 @@ class InputRouter:
                     policy.back()
                     return
             if layer.handle_input(i):
+                if menu:
+                    i.spend_edges()
                 if getattr(layer, "leave_asked", False):
                     layer.leave_asked = False         # the app's own way out (a page's button)
                     policy.back()
