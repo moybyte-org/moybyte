@@ -570,7 +570,7 @@ class SettingsLayer(Layer):
             self.bt_devices = list(svc.settings_devices())
         except Exception as exc:  # noqa: BLE001 -- Settings must stay usable
             self.bt_devices = []
-            self.bt_msg = ("Bluetooth error: " + str(exc))[:40]
+            self.bt_msg = ("Bluetooth stopped: " + str(exc))[:40]
             return (False, "error", None, None, self.bt_msg)
         if self.bt_sel >= len(self.bt_devices):
             self.bt_sel = max(0, len(self.bt_devices) - 1)
@@ -579,7 +579,7 @@ class SettingsLayer(Layer):
             if not status[0]:
                 self.bt_msg = "Bluetooth input is off."
             elif status[4]:
-                self.bt_msg = ("Error: " + str(status[4]))[:40]
+                self.bt_msg = ("Didn't connect: " + str(status[4]))[:40]
             elif state == "ready":
                 self.bt_msg = "Connected and saved."
             elif state == "scanning":
@@ -630,7 +630,7 @@ class SettingsLayer(Layer):
                 else:
                     self.bt_msg = "Couldn't pick it: forget one first."
         except Exception as exc:  # noqa: BLE001
-            self.bt_msg = ("Bluetooth error: " + str(exc))[:40]
+            self.bt_msg = ("Bluetooth stopped: " + str(exc))[:40]
         self._bt_state = None
         self.ws.mark_dirty()
 
@@ -716,7 +716,7 @@ class SettingsLayer(Layer):
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
             self.wifi_nets = []
-            self.wifi_msg = ("Scan failed: " + str(exc))[:34]
+            self.wifi_msg = ("Can't scan: " + str(exc))[:34]
         self.wifi_scanning = False
         if self.wifi_sel >= len(self.wifi_nets):
             self.wifi_sel = max(0, len(self.wifi_nets) - 1)
@@ -821,7 +821,7 @@ class SettingsLayer(Layer):
             self.wifi_known = list(w.known())
             self.wifi_msg = ("Saved " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
-            self.wifi_msg = ("Save failed: " + str(exc))[:34]
+            self.wifi_msg = ("Can't save: " + str(exc))[:34]
         self.ws.mark_dirty()
 
     def _wifi_join(self, ssid, pw, locked):
@@ -886,7 +886,7 @@ class SettingsLayer(Layer):
             self.wifi_known = list(w.known())
             self.wifi_msg = ("Forgot " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
-            self.wifi_msg = ("Forget failed: " + str(exc))[:34]
+            self.wifi_msg = ("Can't forget: " + str(exc))[:34]
         ws.mark_dirty()
 
     def _wifi_cancel(self):
