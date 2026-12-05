@@ -1,14 +1,23 @@
 """The battery's charge where a board has a gauge: a cell behind a resistor
-divider on an ADC pin (the T-Deck's GPIO4 behind 100k/100k). A board with no
-gauge constructs none, and the console's `battery_level` answers None.
+divider on an ADC pin (the T-Deck's GPIO4 behind 100k/100k, the Waveshare
+P4's GPIO20 behind 200k/100k). A board with no gauge constructs none, and the
+console's `battery_level` answers None. The pin, the divider and the hold
+below are the board's `battery` row in board.toml.
 
 `Battery(pin, ratio).level()` is the charge in percent, or None where no cell
 reads (no ADC, or a voltage no cell rests at). It reads at most every
 REFRESH_MS, since the bar and the popover ask every frame they draw, as the
 mean of SAMPLES calibrated reads through a LiPo's resting curve. A charger
 holds the cell above its resting voltage, so on USB the level reads high: the
-T-Deck has no charge-status line to tell the two apart. A read allocates
-nothing (tests/test_frame_alloc.py): the bar asks on every frame it paints.
+T-Deck has no charge-status line to tell the two apart.
+
+`hold_mv` is a charger's hold where the board's node reads it: at or above it
+the charger holds the node (the Waveshare's ETA6098 at its 4.2 V end of
+charge), so the board is on USB and no cell's level reads there, with a cell
+or without one. The gauge then answers level None and `charging()` True; a
+cell alone, under the board's load, reads below it. A gauge without one
+answers `charging()` None. A read allocates nothing (tests/test_frame_alloc.py):
+the bar asks on every frame it paints.
 
 `PmicBattery(read)` is a power manager's own gauge (the CoreS3's AXP2101),
 which also says whether the charger is charging.
@@ -53,15 +62,18 @@ def percent(mv):
 
 
 class Battery:
-    """The gauge on ADC `pin`, the cell at `ratio` times the pin's voltage.
-    `adc` stands in for the pin's ADC (anything with `read_uv()`)."""
+    """The gauge on ADC `pin`, the cell at `ratio` times the pin's voltage,
+    the charger's hold at `hold_mv` where the node reads it (None: it does
+    not). `adc` stands in for the pin's ADC (anything with `read_uv()`)."""
 
-    def __init__(self, pin, ratio, adc=None):
+    def __init__(self, pin, ratio, hold_mv=None, adc=None):
         self.pin = pin
         self.ratio = ratio
+        self.hold_mv = hold_mv
         self._adc = adc
         self._at = None
         self._level = None
+        self._held = False
 
     def _open(self):
         if self._adc is None:
@@ -77,17 +89,33 @@ class Battery:
             uv += adc.read_uv()
         return int(uv * self.ratio) // (SAMPLES * 1000)
 
-    def level(self):
-        """The charge in percent, or None where no cell reads."""
+    def _read(self):
         now = _ticks_ms()
         if self._at is not None and _ticks_diff(now, self._at) < REFRESH_MS:
-            return self._level
+            return
         self._at = now
         try:
-            self._level = percent(self.millivolts())
+            mv = self.millivolts()
         except Exception:  # noqa: BLE001 -- a gauge that will not read is no gauge
-            self._level = None
+            self._level, self._held = None, False
+            return
+        self._held = self.hold_mv is not None and mv >= self.hold_mv
+        self._level = None if self._held else percent(mv)
+
+    def level(self):
+        """The charge in percent, or None where no cell reads (the
+        charger's hold included)."""
+        self._read()
         return self._level
+
+    def charging(self):
+        """True where the charger holds the node (the board on USB), False
+        where a cell alone reads, None where the gauge has no hold to
+        read."""
+        if self.hold_mv is None:
+            return None
+        self._read()
+        return self._held
 
 
 class PmicBattery:

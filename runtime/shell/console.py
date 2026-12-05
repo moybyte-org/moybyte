@@ -2422,7 +2422,7 @@ class Workstation:
         return None if self.battery is None else self.battery.level()
 
     def battery_charging(self):
-        """Whether a charger feeds the battery, or None where the board's
+        """Whether a charger feeds the board, or None where the board's
         gauge cannot tell (the T-Deck's has no charge-status line)."""
         b = self.battery
         f = getattr(b, "charging", None) if b is not None else None

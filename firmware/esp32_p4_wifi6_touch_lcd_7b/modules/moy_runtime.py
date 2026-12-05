@@ -131,6 +131,12 @@ POWER_SAVE_MS = 300000          # 5 minutes
 # a scratch, for well under what its rows cost to draw; the CPU takes the few
 # the engine refuses.
 LAYER_SHIFT_COST = 500
+# The battery's gauge, board.toml's `battery` row (tests/test_board_toml.py
+# pins the two together): J4's BAT on GPIO20 behind R92 200K / R93 100K, and
+# the ETA6098's 4.2 V hold, which says the board is on USB.
+BATTERY_ADC = 20
+BATTERY_RATIO = 3
+BATTERY_HOLD_MV = 4150
 
 
 def run_desktop(fps_cap=60):
@@ -144,6 +150,7 @@ def run_desktop(fps_cap=60):
     tier had two copies of it, differing in fifty lines of which all but five
     were the board's own name in a print string. What is left here is what
     this glass decides -- its compositor, its touch, its constants."""
+    from battery import Battery
     from moy_glass import backlight as set_backlight
     from moy_input import touch as Touch
     from p4_desktop import run_desktop as _run_desktop
@@ -154,4 +161,5 @@ def run_desktop(fps_cap=60):
         font_scale=FONT_SCALE, panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS,
         store_root=CARTS_ROOT, ota_dir=OTA_UPDATE_DIR,
         power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H), fps_cap=fps_cap,
-        layer_shift_cost=LAYER_SHIFT_COST)
+        layer_shift_cost=LAYER_SHIFT_COST,
+        battery=Battery(BATTERY_ADC, BATTERY_RATIO, hold_mv=BATTERY_HOLD_MV))

@@ -273,6 +273,36 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
     assert "NO [panel] BLOCK, AND THAT IS A DECISION" in tdeck_toml
 
 
+def test_a_battery_divider_is_declared_once_and_reaches_the_gauge():
+    """A cell behind a divider (device/battery.py's `Battery`): the board's
+    `battery` row holds its pin, divider and charger's hold, and the board's
+    moy_runtime.py carries them as BATTERY_* into the one gauge. A board whose
+    row names no pin (the CoreS3's power manager) constructs none of it."""
+    dividers = {}
+    for name, board_dir in BOARDS.items():
+        hw = board_config.hardware(board_dir)
+        row = [r for r in (hw[2] if hw else []) if "battery" in r["api"]]
+        named = board_config.load(board_dir).get("hardware", {}).get("resource", [])
+        named = [r for r in named if r.get("name") == "battery"]
+        rt = board_dir / "modules" / "moy_runtime.py"
+        runtime_py = rt.read_text(encoding="utf-8") if rt.exists() else ""
+        if not row or not isinstance(named[0].get("pins"), dict):
+            assert "BATTERY_ADC" not in runtime_py, name
+            continue
+        r = named[0]
+        dividers[name] = (r["pins"]["adc"], r["ratio"], r.get("hold_mv"))
+        assert "BATTERY_ADC = %d\n" % r["pins"]["adc"] in runtime_py, name
+        assert "BATTERY_RATIO = %d\n" % r["ratio"] in runtime_py, name
+        if r.get("hold_mv") is None:
+            assert "BATTERY_HOLD_MV" not in runtime_py, name
+            assert "Battery(BATTERY_ADC, BATTERY_RATIO)" in runtime_py, name
+        else:
+            assert "BATTERY_HOLD_MV = %d\n" % r["hold_mv"] in runtime_py, name
+            assert ("Battery(BATTERY_ADC, BATTERY_RATIO, hold_mv=BATTERY_HOLD_MV)"
+                    in runtime_py), name
+    assert dividers == {"tdeck": (4, 2, None), "p4": (20, 3, 4150)}
+
+
 # -- the [board] header, and where a declared key has a reader ----------------
 #
 # Every board.toml in the tree, the web runner's included: these two are about

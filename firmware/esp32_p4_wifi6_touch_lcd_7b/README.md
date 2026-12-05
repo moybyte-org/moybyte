@@ -421,8 +421,14 @@ below, so re-check against those, not against it.
   360K/110K). A BSS138 (Q4) whose gate is `VCC'_5V` holds its EN low while
   either USB-C has 5 V, so it runs only on battery; `Boost_5V` joins
   `VCC_5V` through an ideal diode, and from there the USB-A's 5 V (above). BAT
-  also reaches GPIO20 through R92 200K / R93 100K, a divider the Free pins
-  list below does not account for.
+  also reaches GPIO20 through R92 200K / R93 100K, the battery's gauge
+  (board.toml's `battery` row, `device/battery.py`: the pin reads a third of
+  BAT). The ETA6098's STAT drives the LED beside it and no GPIO, and no pin
+  sees `VCC'_5V`, so BAT's voltage is all the console reads of the power
+  path: at the charger's 4.2 V hold (`hold_mv`) a USB-C feeds the board and
+  no cell's level reads, with a cell or without one, and the bar shows the
+  charging glyph with no level; a cell alone, under the board's load, reads
+  below it and gives its level.
 - **Battery connector J4 is 2-pin (GND/BAT)**; the wiki calls it MX1.25, rated
   ~1A per contact — **a mismatch with the fitted 2A charge setting**. Either bypass
   J4 (solder leads / JST-PH / XT30) or swap R89 to 150K for 1.2A. Meter the polarity
@@ -487,7 +493,7 @@ below, so re-check against those, not against it.
 
 `board.toml`'s `[hardware]` leases these, the pins the board map above gives
 nothing (`docs/os_2026-11/hardware.md` §1): GPIO0, GPIO1, GPIO2, GPIO3,
-GPIO4, GPIO5, GPIO6, GPIO20, GPIO21, GPIO22, GPIO23, GPIO28, GPIO29, GPIO30,
+GPIO4, GPIO5, GPIO6, GPIO21, GPIO22, GPIO23, GPIO28, GPIO29, GPIO30,
 GPIO31, GPIO45, GPIO46, GPIO47, GPIO48, GPIO49, GPIO50, GPIO51 and GPIO52.
 Every other pad has its own row there: the OS's buses, the strapping pins 34
 and 36, and both USB 1.1 PHYs (24–27).

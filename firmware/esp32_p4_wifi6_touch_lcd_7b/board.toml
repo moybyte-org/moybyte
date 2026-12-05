@@ -357,6 +357,15 @@ api = ["http", "ble"]
 pins = {clk = 18, cmd = 19, d0 = 14, d1 = 15, d2 = 16, d3 = 17, reset = 54}
 
 [[hardware.resource]]
+name = "battery"
+check = "battery"
+class = "class"
+api = "battery"
+pins = {adc = 20}
+ratio = 3
+hold_mv = 4150
+
+[[hardware.resource]]
 name = "camera"
 check = "none"
 check_why = "no camera is fitted on the bench"
@@ -376,7 +385,7 @@ pins = []
 name = "gpio"
 check = "lease"
 class = "lease"
-pins = [0, 1, 2, 3, 4, 5, 6, 20, 21, 22, 23, 28, 29, 30, 31, 45, 46, 47, 48, 49, 50, 51, 52]
+pins = [0, 1, 2, 3, 4, 5, 6, 21, 22, 23, 28, 29, 30, 31, 45, 46, 47, 48, 49, 50, 51, 52]
 
 [[hardware.resource]]
 name = "uart1"
@@ -660,6 +669,14 @@ when one mounts, the internal flash when not."""
 [[modules.device.group]]
 files = ["device_wifi.py"]
 why = "The WLAN service the console's Settings WIFI panel and the OTA check ride."
+
+[[modules.device.group]]
+files = ["battery.py"]
+why = """
+The battery's gauge (#130): J4's cell on GPIO20 behind R92 200K / R93 100K,
+read through the ADC into the console's `battery_level`. At the ETA6098's
+4.2 V hold (`hold_mv`) the charger holds the node, so the board is on USB and
+the gauge answers no level and `battery_charging` True."""
 
 [[modules.device.group]]
 files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_c6.py"]

@@ -56,13 +56,16 @@ def p4_card():
 
 def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
                 font_scale, panel_diagonal_in, seed_carts, store_root, ota_dir,
-                power_save_ms, game_wh=(320, 240), fps_cap=60, layer_shift_cost=None):
+                power_save_ms, game_wh=(320, 240), fps_cap=60, layer_shift_cost=None,
+                battery=None):
     """Boot the shared console on a P4 board: launcher-as-desktop under
     WindowedWM, this board's glass, its touch as the pointer, a BLE HID
     keyboard over the companion C6, and carts on the TF card when one mounts
     (`store_root`, on the board's internal flash, when not). Ctrl-C over the
     board's REPL interrupts the loop. `layer_shift_cost`: what this board's
-    in-place shift of a layer costs (DeviceCanvas.LAYER_SHIFT_COST)."""
+    in-place shift of a layer costs (DeviceCanvas.LAYER_SHIFT_COST);
+    `battery`: the board's gauge (device/battery.py), None where it has
+    none."""
     from wm_windowed import WindowedWM
 
     comp = compositor()
@@ -102,6 +105,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
                       extras={"bt": bt_command(keyboard, comp),
                               "union": _union_cmd, "cache": _cache_cmd},
                       fps_cap=fps_cap)
+    d.ws.battery = battery
     # The deferred present (#58 composite-overlap) is the kernel's stage
     # (moy_glass's present_pending, before the canvases re-point).
     return d.run()
