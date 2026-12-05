@@ -239,6 +239,14 @@ class CodeLayer(Layer):
         """The code editor types, always."""
         return True
 
+    def at_top(self):
+        """Up goes on to the bar from the code's first line, where the caret
+        has no line above, nothing over it (InputRouter._bar_keys): the
+        d-pad's way to the Editor's tabs."""
+        s = self.s
+        return (self.ws.editor is not None and self._docb.line == 1 and s.over == "none"
+                and not s.finding and self.ws.crash_popup is None)
+
     def __init__(self, ws, names):
         import code_ui
         import uitree_doc
