@@ -57,6 +57,9 @@ paths:
 - **The newer doc wins (owner, 2026-11-01).** When two docs disagree, the
   later-dated one is the authority, and the older one is corrected toward it in
   place (or archived under `docs/history/`), never left to contradict it.
+- **A design meant for later lives in `docs/future/`** (owner, 2026-12-05): not
+  what IS and not history; it names its issue in `docs/future/README.md` and
+  moves back under `docs/` when its work starts.
 
 - **Dated, not numbered.** Design docs, plans and shell generations are named by
   the month they describe (`docs/history/moybyte_console_plan_2026-07.md`, "the 2026-07

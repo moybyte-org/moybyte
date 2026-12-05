@@ -34,7 +34,8 @@ def test_archived_firmware_runtime_contract_names_the_lilygo_target():
     assert "lilygo_t_deck_plus" in text
 
 
-# The live documents under docs/ (not docs/history/, which is the archive, nor
+# The live documents under docs/ (not docs/history/, which is the archive,
+# docs/future/, the designs meant for later (owner, 2026-12-05), nor
 # docs/media/, which is pictures and the notes beside them) can only shrink
 # (owner, 2026-12-05: "there is probably too many of them"). Lower the number
 # when a file is archived or merged; a new document is a reason to fold or
@@ -47,6 +48,7 @@ def test_the_live_docs_only_shrink():
                          capture_output=True, text=True).stdout.split("\n")
     live = sorted(f for f in out
                   if f.endswith(".md") and not f.startswith(("docs/history/",
+                                                             "docs/future/",
                                                              "docs/media/"))
                   and (ROOT / f).is_file())
     assert len(live) <= LIVE_DOCS_CEILING, (
