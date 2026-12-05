@@ -165,17 +165,6 @@ radio go after a session's `passwd -d`, has nothing to let go here."""
 
 # What is DECLARED ABSENT rather than merely unlisted -----------------------
 
-[[modules.shared.lazy]]
-module = "ssh_service"
-why = """
-`moy_webhost.make_webhost()` reads a console's sign-in folder through
-`ssh_service.system_dir` (the one place that names it, beside the password
-`passwd` writes), in a ladder like the two above. Its only callers are the
-console boards' runtimes: this board builds its WebHost in `zero_host.serve`
-with its own folder and runs no SSH server, so the 10 KB module stays out."""
-
-# ---------------------------------------------------------------------------
-
 [modules.device]
 source   = "device"
 why = """

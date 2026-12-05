@@ -508,7 +508,7 @@ def stage_c6(manifest, folder, tag, workdir):
     """Stage the P4's C6 co-processor image beside its app image, and describe
     it in the manifest's `c6` block (#7/#58: the radio is a second processor
     with its own firmware, updated FROM the console over SDIO --
-    the kernel's updater, moy_ota.C6Updater on the P4s, is the consumer). A run whose artifacts carry no
+    the kernel's updater, moy_ota_c6.C6Updater on the P4s, is the consumer). A run whose artifacts carry no
     C6 image publishes a manifest without the block, and devices simply see
     nothing to offer; `version` comes from the artifact's stamp, which the
     slave build read out of the proto header the image itself was compiled

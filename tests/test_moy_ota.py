@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from ota_http import Server  # noqa: E402
 from test_ota_signing import TEST_KEYS, sign_with_test_key  # noqa: E402
 import moy_ota_health  # noqa: E402  (the health half: its thresholds and marker)
+import moy_ota_c6  # noqa: E402
 from ui_said import said  # noqa: E402
 from runtime import net_binding as nb  # noqa: E402
 
@@ -1340,7 +1341,7 @@ def test_the_checking_screen_gives_up_after_the_dial_budget(tmp_path, board, mon
 def test_the_c6_check_waits_on_the_link_without_holding_the_frame(
         tmp_path, board, monkeypatch):
     ws, uu, dialled, lease, fake = _dialling_screen(tmp_path, board, monkeypatch)
-    cu = board.mod.C6Updater(board.u)
+    cu = moy_ota_c6.C6Updater(board.u)
     assert cu.check("stable") == "pending" and cu.error is None
     board.u.cancel()
     ws.c6_updater = cu
@@ -1397,7 +1398,7 @@ def _c6_manifest(m, blob, url, version=3, **kw):
 
 def _c6_check(board, manifest, installed=-1):
     nb._c6(enabled=True, version=installed)
-    cu = board.mod.C6Updater(board.u)
+    cu = moy_ota_c6.C6Updater(board.u)
     board.u.poll_online = lambda: True
     srv = Server().__enter__()
     try:
@@ -1428,7 +1429,7 @@ def test_a_manifest_without_the_block_is_nothing_to_offer(board):
 def test_a_baked_manifest_needs_the_blocks_own_signature(board):
     m = _c6_manifest(board.mod, b"x", "http://x/c6.bin")
     nb._c6(enabled=True)
-    cu = board.mod.C6Updater(board.u)
+    cu = moy_ota_c6.C6Updater(board.u)
     board.u.poll_online = lambda: True
     board.mod.OTA_PUBLIC_KEYS = TEST_KEYS
     nb._trust(TEST_KEYS)

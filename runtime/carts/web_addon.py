@@ -694,7 +694,7 @@ WRONG_PASSWORD = "That isn't the console's password."
 
 class OfficialCarts:
     """`/official`'s backend on every board (a Zero's zero_host.make_official,
-    a console's moy_webhost.console_official): the carts of the indexes
+    a console's console_webhost.console_official): the carts of the indexes
     this board browses (cart_index.load_indexes: its
     `system/sources`, else moybyte-org/carts, and its own release's index,
     `index`, a url or a callable answering one), listed for the page it

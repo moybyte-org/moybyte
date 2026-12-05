@@ -488,7 +488,7 @@ def connect(wait_ms=15000, hostname=None):
 # where "update this board" belongs, and it POSTs the same /update this file
 # already gated -- now through moy_webhost, which serves the route on every
 # board. On a board WITH glass that POST hands the glass back instead
-# (moy_webhost.ConsoleUpdate); this board is the one that genuinely needs the
+# (console_webhost.ConsoleUpdate); this board is the one that genuinely needs the
 # browser to display the progress, because it has no other display.
 #
 # HOW A HUMAN LEARNS IT HAPPENED, all three ways, none of them a UI:

@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "device"))
 
 import moy_webhost as wh                                       # noqa: E402
+import console_webhost as cw                                   # noqa: E402
 from runtime import moy_sync, net_binding as nb               # noqa: E402
 from runtime.moy_spine import Settings                        # noqa: E402
 from runtime.moy_carts import parse_settings as _doc, settings_text as _text  # noqa: E402
@@ -337,7 +338,7 @@ def _host(tmp_path, ws=None, **kw):
     """A host with its sign-in on over `tmp_path`/system, and a page paired
     with it (`.page`, tests/seal_client.py)."""
     kw.setdefault("port", 0)
-    system = None if ws is False else wh.ConsoleSystem(ws or _Ws())
+    system = None if ws is False else cw.ConsoleSystem(ws or _Ws())
     folder = tmp_path / "system"
     folder.mkdir(exist_ok=True)
     h = wh.WebHost(str(_store(tmp_path)), auth=str(folder), system=system, **kw)
@@ -508,7 +509,7 @@ def test_a_theme_merged_from_the_page_is_the_consoles_at_once(tmp_path):
     from runtime.chrome import THEME_NAMES
     ws = build_ws(tmp_path)
     other = next(n for n in THEME_NAMES if n != ws.look.theme_name)
-    host = wh.ConsoleSystem(ws)
+    host = cw.ConsoleSystem(ws)
     page = _doc(host.pull()[SETTINGS])
     page["theme"] = other
     page["theme_variant"] = "dark"

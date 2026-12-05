@@ -87,10 +87,6 @@ does for it.
 rsa_check is the signature arithmetic where there is no kernel, which the
 board never runs (moy_net verifies) but cart_index and moy_ota name."""
 
-[[modules.shared.lazy]]
-module = "ssh_service"
-why = "moy_webhost.make_webhost() reads a console's sign-in folder through it, in a ladder; its callers are the consoles' (the XIAO's reason)."
-
 [modules.device]
 source   = "device"
 why = """

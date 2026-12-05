@@ -846,16 +846,16 @@ def test_a_licence_on_a_zero_s_page_is_the_board_s_fetch(page, zero):
 
 def test_a_console_with_glass_answers_official_and_installs_into_its_own_store(
         zero, tmp_path):
-    """A console's webhost (moy_webhost.make_webhost) answers /official as a
+    """A console's webhost (cw.make_webhost) answers /official as a
     Zero's does, over the install role its own Get Carts uses: the page it
     serves lists the shelves and asks it to install, and the console writes
     its own store and shelf."""
     from runtime import host_app
-    import moy_webhost
+    import console_webhost as cw
     ws = host_app.build_workstation(str(tmp_path / "console"))
     ws.cart_net = zero.net
     ws.cart_own = OWN
-    host = moy_webhost.make_webhost(ws, ws.carts_root)
+    host = cw.make_webhost(ws, ws.carts_root)
     o = host.official
     assert isinstance(o, web_addon.OfficialCarts) and "/official" in host._defer()
     assert o.request("check") == (True, "listed")
