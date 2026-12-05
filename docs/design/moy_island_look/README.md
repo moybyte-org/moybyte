@@ -166,37 +166,37 @@ Medium terrace close-up (`BG-TERRACE-MED`, reused in Shots 06, 13, 14, and 15) b
 
 ---
 
-## Shot 03 (Inside Machine CRT Looking Out: Slow Load — `9.0–11.75 s`)
+## Shot 03 (Inside Machine CRT Looking Out: the Bar Stops One Block Short — `9.0–12.25 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 03 Desk](screenshot_shot03_desk.png) | ![Shot 03 T-Deck](screenshot_shot03_tdeck.png) |
 
-Inside-screen POV (`BG-CRT-INSIDE`, reusable for Shots 04 and 05) selectable via the Shot picker (`#shot03`). Looks out through the dark rounded inner CRT housing (`s03_crt_bezel.png` with corner mounting bolts and power LED) past the mirrored mini-Moy boot icon and hollow cyan loading bar onto the muted sunrise sky (`01_sky.png`), distant sea (`03_distant_sea.png`), and exterior Castle Hill parapet (`s03_crt_backdrop.png`). The view from inside swaps the sides (the script's Decision 11): `renderInsideCRTFrame` draws the character layer in the terrace's order and flips it about the glass centre. The bottom of the view is Shot 02's control deck in its own material and trim, a single piece (`drawInsideDeck`: its far edge, the tan deck top, the sunlit bevel and the stone lip blocks with their grout, in Shot 02's palette indices), carrying at the lower left the unlabelled A button (`drawCRTLipButton`: Shot 02's cap and ring copied pixel for pixel at ×3 as `BTN_ART`, outlined in black, fading from Shot 02's tap glow) and at the lower right the joystick (`drawInsideJoystick`: a round base plate on the deck top, a stick rising to a navy ball with a white highlight, a black outline and a 1 px light rim). The characters stand on a hidden floor behind the deck (`INSIDE_FLOOR_Y`), so its far edge (`INSIDE_DECK_Y`) crosses them at the chest below the mouth and hides their lower bodies and feet; the A button's ring stands on that edge with its cap level with a ×3 Zip's shoulder, and a press sinks the cap into its ring by however deep the presser's contact corner lands. The bar is inset to x `92–292` (Shot 02's wake-screen margins), grows from its right end, and runs at y `75–92` (`INSIDE_BAR_Y`), in the sky above the characters' highest hop, so it never crosses a face. Moy is the library's 32 px sheet nearest-neighbour ×3, right of centre. The whole picture sits under the screen glass (`drawScreenGlass`, drawn under the bezel): a 1 px scanline every third row, a shade that dithers in toward the rounded corners and deepens there, and a soft diagonal glare streak with a thin second one across the upper right, each a `MOY64` palette map built by `build_assets.py` (`tints.glassLine`, `glassShade`, `glassGlare`); the terrace shots carry none of it. Plays the `2.75 s` beat: the glass switching on (frame 0 a bright line across black glass, frame 1 the line opened to a band of picture, frame 2 the whole picture flashing bright), the bar opens empty as Shot 02 left it and lights its first chunk on the cut, a happy bounce as it crawls to two chunks, a dead stall with a blink and a lean in, bar shudder and coughed stray pixel arcing left past Moy and dropping behind the deck, a start and the `track` row's wide eyes following it down, a blink, and a patient idle.
+Inside-screen POV (`BG-CRT-INSIDE`, reusable for Shots 04 and 05) selectable via the Shot picker (`#shot03`). Looks out through the dark rounded inner CRT housing (`s03_crt_bezel.png` with corner mounting bolts and power LED) past the mirrored mini-Moy boot icon and the loading bar's panel onto the muted sunrise sky (`01_sky.png`), distant sea (`03_distant_sea.png`), and exterior Castle Hill parapet (`s03_crt_backdrop.png`). The view from inside swaps the sides (the script's Decision 11): `renderInsideCRTFrame` draws the character layer in the terrace's order and flips it about the glass centre. The bottom of the view is Shot 02's control deck in its own material and trim, a single piece (`drawInsideDeck`: its far edge, the tan deck top, the sunlit bevel and the stone lip blocks with their grout, in Shot 02's palette indices), carrying at the lower left the unlabelled A button (`drawCRTLipButton`: Shot 02's cap and ring copied pixel for pixel at ×3 as `BTN_ART`, outlined in black, fading from Shot 02's tap glow) and at the lower right the joystick (`drawInsideJoystick`: a round base plate on the deck top, a stick rising to a navy ball with a white highlight, a black outline and a 1 px light rim). The characters stand on a hidden floor behind the deck (`INSIDE_FLOOR_Y`), so its far edge (`INSIDE_DECK_Y`) crosses them at the chest below the mouth and hides their lower bodies and feet; the A button's ring stands on that edge with its cap level with a ×3 Zip's shoulder, and a press sinks the cap into its ring by however deep the presser's contact corner lands. The loading bar is a dark framed panel of the screen's interface (x `88–296`, y `71–95`: `INSIDE_BAR_X`, `INSIDE_BAR_Y`), in the sky above the characters' highest hop, so it never crosses a face, holding nine `20×13` blocks (`BAR_N`) that light from its right end; an empty slot is a dim outline, the next empty slot's outline can blink white, its block can flicker on for one frame, and a lost block drops out of the panel over three frames (`renderInsideCRTFrame`'s `blocks`, `blink`, `flicker`, `drop`). Shots 02 and 06 show the same panel small on the terrace's screen (`drawMiniBar`). Moy is the library's 32 px sheet nearest-neighbour ×3, right of centre. The whole picture sits under the screen glass (`drawScreenGlass`, drawn under the bezel): a 1 px scanline every third row, a shade that dithers in toward the rounded corners and deepens there, and a soft diagonal glare streak with a thin second one across the upper right, each a `MOY64` palette map built by `build_assets.py` (`tints.glassLine`, `glassShade`, `glassGlare`); the terrace shots carry none of it. Plays the `3.25 s` beat: the glass switching on (frame 0 a bright line across black glass, frame 1 the line opened to a band of picture, frame 2 the whole picture flashing bright), the bar opening empty as Shot 02 left it and lighting one block every 3 frames from frame 3 (`S03_TICK0`, `S03_TICK`) while Moy nods to each tick (the `happy` row's squash on the tick frame, its grin between), eight blocks by frame 24; the ninth tick not coming, the empty last slot blinking on that beat (frames 27, 30, 33, 36) while Moy idles and blinks once.
 
 ---
 
-## Shot 04 (Inside Machine CRT Looking Out: Impatient Zip — `11.75–14.25 s`)
+## Shot 04 (Inside Machine CRT Looking Out: Impatient Zip and the Block That Won't Stick — `12.25–16.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 04 Desk](screenshot_shot04_desk.png) | ![Shot 04 T-Deck](screenshot_shot04_tdeck.png) |
 
-Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`) and `props_sheet.png` sneaker smoke, selectable via `#shot04`. Moy and Zip are the library's 32 px sheets nearest-neighbour ×3, Moy drawn over Zip; Zip stops facing the button across a gap its press lunge closes (`INSIDE_ZIP_X`), far enough from Moy (`INSIDE_MOY_X`) that its ties, trailing toward Moy once it turns to the button, stop short of Moy's body. Plays the `2.5 s` two-shot beat: serene Moy scoots right as Zip runs in from the left behind the deck (the `run` row) and skids to a stop crowding it over, billowing smoke up past the deck's edge (`2 px` camera recoil the way Zip travels), gives Moy a skeptical side-eye, hops whole-body faster and faster (`2 → 4 → 6 Hz`, the `impatient` row's faces escalating) to a sliding sweatdrop and sweatband steam, hits a wild eye twitch, and turns to lock its eyes down onto the button beside it (`lock_on`).
+Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`) and `props_sheet.png` sneaker smoke, selectable via `#shot04`. Moy and Zip are the library's 32 px sheets nearest-neighbour ×3, Moy drawn over Zip; Zip stops facing the button across a gap its press lunge closes (`INSIDE_ZIP_X`), far enough from Moy (`INSIDE_MOY_X`) that its ties, trailing toward Moy once it turns to the button, stop short of Moy's body. Plays the `3.75 s` two-shot beat, the empty slot blinking on Shot 03's beat (Shot 04's multiples of 3 frames): serene Moy scoots right as Zip runs in from the left behind the deck (the `run` row) and skids to a stop crowding it over, billowing smoke up past the deck's edge (`2 px` camera recoil the way Zip travels), and gives Moy a skeptical side-eye; on the beat at frames 12 and 24 (`S04_FLICKERS`) the last slot's block lights for a single frame and goes out again, and both lean in (`look_up`, two frames) and sag (`sad`, five); Zip hops between (`2 Hz`) and after the second whole-body faster and faster (`4 → 6 Hz` from frame 31, the `impatient` row's faces escalating) to a sliding sweatdrop and sweatband steam while Moy worries; on the beat at frame 39 (`S04_LOSS`) the bar loses a block, which drops out of the panel, Zip hits a wild eye twitch and turns to lock its eyes down onto the button beside it (`lock_on`), and Moy starts and glances at it (`track`).
 
 ---
 
-## Shot 05 (Inside Machine CRT Looking Out: Button Mash & Overload — `14.25–17.25 s`)
+## Shot 05 (Inside Machine CRT Looking Out: Button Mash & Overload — `16.00–19.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 05 Desk](screenshot_shot05_desk.png) | ![Shot 05 T-Deck](screenshot_shot05_tdeck.png) |
 
-Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`, muted `01_sky.png` and `03_distant_sea.png`) and `props_sheet.png` billowing steam, selectable via `#shot05`. Moy and Zip are the library's 32 px sheets nearest-neighbour ×3 where Shot 04 left them, mirrored as in Shot 03: Zip left, Moy right, both behind the deck with room between them, the unlabelled crimson **A button** on the deck at the left with a gap to Zip, the joystick on the deck at the right; Stage 3's slams wobble the stick. The shot is a list of 36 frames (`S05_FRAMES`, then the `feral_press` row looping), each a frame of Zip's `press` or `feral_press` row; a press is ready, rear back, strike, contact and rebound, and a contact frame (one that carries a `contact`) is the only frame the cap is down: sunk to where Zip's front corner lands, flashing pink, with an impact star on it, the loading bar's outline flashing white, and on Stages 2 and 3 a `1` / `2 px` screen nudge; the frame Zip lifts off, the cap springs a pixel past rest. Moy flinches a frame after each contact. Plays the `3.0 s` three-stage escalation: two deliberate taps with a squint at the bar between them (frames 0–11), four brisk rear-contact-rebound slams (12–22) with a wet brass burp on the third (frame 19) turning the loading bar lime with steam rising from behind the deck between the two and popping Moy's eyes, then the `feral_press` row's rear and contact alternating (23–35) with speed ticks, red-hot flashing bezel rim, glitching static bar, and yellow/white sparks off the cap beside Moy's terror without arms: the `worried` row (shiver, sweat, trembling mouth) with its eyes popping wide on every slam.
+Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`, muted `01_sky.png` and `03_distant_sea.png`) and `props_sheet.png` billowing steam, selectable via `#shot05`. Moy and Zip are the library's 32 px sheets nearest-neighbour ×3 where Shot 04 left them, mirrored as in Shot 03: Zip left, Moy right, both behind the deck with room between them, the unlabelled crimson **A button** on the deck at the left with a gap to Zip, the joystick on the deck at the right; Stage 3's slams wobble the stick. The shot is a list of 36 frames (`S05_FRAMES`, then the `feral_press` row looping), each a frame of Zip's `press` or `feral_press` row; a press is ready, rear back, strike, contact and rebound, and a contact frame (one that carries a `contact`) is the only frame the cap is down: sunk to where Zip's front corner lands, flashing pink, with an impact star on it, the loading bar's panel frame flashing white, and on Stages 2 and 3 a `1` / `2 px` screen nudge; the frame Zip lifts off, the cap springs a pixel past rest. Moy flinches a frame after each contact. Stage 1 and 2 presses each cost the bar a block, which falls out of the panel (`s05Knocks`: seven blocks down to one). Plays the `3.0 s` three-stage escalation: two deliberate taps with a squint at the bar between them (frames 0–11), four brisk rear-contact-rebound slams (12–22) with a wet brass burp on the third (frame 19) turning the loading bar lime with steam rising from behind the deck between the two and popping Moy's eyes, then the `feral_press` row's rear and contact alternating (23–35) with speed ticks, red-hot flashing bezel rim, glitching static bar, and yellow/white sparks off the cap beside Moy's terror without arms: the `worried` row (shiver, sweat, trembling mouth) with its eyes popping wide on every slam.
 
 ---
 
-## Shot 06 (Hard Cut Outside: The Beat & Staggered Burst — `17.25–20.75 s`)
+## Shot 06 (Hard Cut Outside: The Beat & Staggered Burst — `19.00–22.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -206,7 +206,7 @@ Reuses `BG-TERRACE-MED` (`s02_far_bay.png`, `s02_terrace_hill.png`, `s02_game_ma
 
 ---
 
-## Shot 07 (Wide Bay Panorama: Five Gem Trails — `20.75–21.75 s`)
+## Shot 07 (Wide Bay Panorama: Five Gem Trails — `22.50–23.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -216,7 +216,7 @@ Zero new art layers: reuses Shot 01's `BG-ISLAND-WIDE` (`01_sky.png`, `03_distan
 
 ---
 
-## Shot 08 (Brick Valley: Zip Overshoot, Spaghetti Brick Curl & Guilty Stare — `21.75–24.75 s`)
+## Shot 08 (Brick Valley: Zip Overshoot, Spaghetti Brick Curl & Guilty Stare — `23.50–26.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -226,7 +226,7 @@ Brick Valley medium vignette (`BG-VALLEY`, selectable via `#shot08`) under the c
 
 ---
 
-## Shot 09 (Chord Cove: Chill Unbothered, Tide Pull-Out & Backwards Fish — `24.75–27.25 s`)
+## Shot 09 (Chord Cove: Chill Unbothered, Tide Pull-Out & Backwards Fish — `26.50–29.00 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -236,7 +236,7 @@ Chord Cove medium vignette (`BG-COVE`, selectable via `#shot09`) under the cool-
 
 ---
 
-## Shot 10 (Paint Peak: Plughole Swirl-Drain, Grey Fury & Lens Splat — `27.25–30.75 s`)
+## Shot 10 (Paint Peak: Plughole Swirl-Drain, Grey Fury & Lens Splat — `29.00–32.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -246,7 +246,7 @@ Paint Peak vignette (`BG-PEAK`, selectable via `#shot10`) under the power-out ov
 
 ---
 
-## Shot 11 (Foley Theatre: Blackout Silence, Boom Bellow & Cloud Plop — `30.75–34.00 s`)
+## Shot 11 (Foley Theatre: Blackout Silence, Boom Bellow & Cloud Plop — `32.50–35.75 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -256,7 +256,7 @@ Foley Theatre medium vignette (`BG-THEATRE`, selectable via `#shot11`) under the
 
 ---
 
-## Shot 12 (Maze Meadow: Sliding Zigzag, Grim Bad-Guy Hold & Bunny Ears — `34.00–38.00 s`)
+## Shot 12 (Maze Meadow: Sliding Zigzag, Grim Bad-Guy Hold & Bunny Ears — `35.75–39.75 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -266,17 +266,17 @@ Maze Meadow medium vignette (`BG-MEADOW`, selectable via `#shot12`) under cool o
 
 ---
 
-## Shot 13 (Castle Hill Terrace: Moy Alone, the Endless Blueprint & Crown Freeze — `38.00–44.75 s`)
+## Shot 13 (Castle Hill Terrace: Moy Alone, the Endless Blueprint & Crown Freeze — `39.75–46.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 13 Desk](screenshot_shot13_desk.png) | ![Shot 13 T-Deck](screenshot_shot13_tdeck.png) |
 
-Reuses `BG-TERRACE-MED` under the `powerOut` `MOY64` ramp (five hollow crown sockets, dead CRT, lingering smoke wisp), selectable via `#shot13`, and for its wide Shot 07's power-out `BG-ISLAND-WIDE` (`renderIslandWideDim`, shared with Shot 07). Cog and Moy are the library's 32 px sheets on the terrace and 16 px in the wide (Cog with the wrench on its back; Moy sitting: `droop_breathe`, `sit_watch`, `sit_track`; Cog: `march`, `bump`, `happy`, `track`, `point`, `look_up`, `freeze`). The blueprint is one sheet lying on the grass in the terrace's 3/4 view (far edge y `190`, near edge y `212`, from x `109` on), the plan drawn on its first stretch (to x `216`) and the rest blank grid paper with one doodled smiling face; its roll is that paper wound up: a cylinder lying across the sheet's width, drawn as its rounded, foreshortened far end, the body with the paper's white top edge, and its near end facing us, a pale disc with the wound sheet's dark spiral turning as it rolls; while Cog pushes it, the sheet's loose edge trails and flaps on the grass behind it (`drawBlueprintRoll`, `drawBlueprintSheet`, `drawBlueprintPlan`). In the wide the sheet is a white-edged strip along `WIDE_ROUTE` (`drawWideStrip`): down the knoll path, over the Brick Valley bridge, hidden through the gatehouse arch and on along the valley path. Plays the `6.75 s` beat frame by frame: a quiet `0.75 s` with drooping Moy alone on the grass in front of the bench (where Shots 06 and 07 left it) looking up-left at the empty crown; Cog marching in pushing the roll ahead of its feet (frames 8–12), rearing back (13), leaning in (14) and bumping the roll (15, `1.25 s`, the `bump` row's contact with an impact star); the roll travelling right at one steady `10 px` a frame and its full size (`s13RollX`), the grid and the plan appearing as they are laid (the Game Machine in white line with five white-rimmed R-B-Y-G-K gem diamonds in its crown arch, then gears and wiring that end in a socket) while Cog beams; Moy seeing it come, lifting as it passes its feet, following it (`sit_watch`) and turning round to watch it go (23, `sit_track`); the roll going on past the plan's end, across the terrace in front of the steps and out of the frame (41), Cog's beam turning into a stare (30, `track`); both staring off right (42–47); the wide (48–62), where the roll comes out of the gatehouse arch, trundles along the valley path, runs out at the Foley Theatre's door, its last curl flipping over (58) and landing with a bounce (59); back on the terrace, Moy turning back to the plan and Cog leaning toward it (65, `point`) and beaming (69); Cog looking up at the real empty crown (73) and freezing (75, `6.25 s`) to the cut. Frames 13–26 and 63–72 are the ×1 frame cropped around Cog, the sheet and Moy and doubled (`CUT_INS`), the second holding the whole flat plan for `0.83 s`. The camera is static.
+Reuses `BG-TERRACE-MED` under the `powerOut` `MOY64` ramp (five hollow crown sockets, dead CRT, lingering smoke wisp), selectable via `#shot13`, and for its wide Shot 07's power-out `BG-ISLAND-WIDE` (`renderIslandWideDim`, shared with Shot 07). Cog and Moy are the library's 32 px sheets on the terrace and 16 px in the wide (Cog with the wrench on its back; Moy sitting: `droop_breathe`, `sit_watch`, `sit_track`; Cog: `march`, `bump`, `happy`, `track`, `point`, `look_up`, `freeze`). The blueprint is one sheet lying on the grass in the terrace's 3/4 view (far edge y `190`, near edge y `212`, from x `109` on), the plan drawn on its first stretch (to x `216`) and the rest blank grid paper with one doodled smiling face; its roll is that paper wound up: a cylinder lying across the sheet's width, drawn as its rounded, foreshortened far end, the body with the paper's white top edge, and its near end facing us, a pale disc with the wound sheet's dark spiral turning as it rolls; while Cog pushes it, the sheet's loose edge trails and flaps on the grass behind it (`drawBlueprintRoll`, `drawBlueprintSheet`, `drawBlueprintPlan`). In the wide the sheet is a white-edged strip along `WIDE_ROUTE` (`drawWideStrip`): down the knoll path, over the Brick Valley bridge, hidden through the gatehouse arch and on along the valley path. Plays the `6.75 s` beat frame by frame: a quiet `0.75 s` with drooping Moy alone on the grass in front of the bench (where Shots 06 and 07 left it) looking up-left at the empty crown; Cog marching in pushing the roll ahead of its feet (frames 8–12), rearing back (13), leaning in (14) and bumping the roll (15, `1.25 s`, the `bump` row's contact with an impact star); the roll travelling right at one steady `10 px` a frame and its full size (`s13RollX`), the grid and the plan appearing as they are laid (the Game Machine in white line with five white-rimmed R-B-Y-G-K gem diamonds in its crown arch, then gears and wiring that end in a socket) while Cog beams; Moy seeing it come, lifting as it passes its feet, following it (`sit_watch`) and turning round to watch it go (23, `sit_track`); the roll going on past the plan's end, over the grass before the steps until it leaves the frame (41), Cog's beam turning into a stare (30, `track`); both staring off right (42–47); the wide (48–62), where the roll comes out of the gatehouse arch, trundles along the valley path, runs out by the Foley Theatre's door, the final curl flipping over (58) and landing with a bounce (59); back on the terrace, Moy turning back to the plan and Cog leaning toward it (65, `point`) and beaming (69); Cog looking up at the real empty crown (73) and freezing (75, `6.25 s`) to the cut. Frames 13–26 and 63–72 are the ×1 frame cropped around Cog, the sheet and Moy and doubled (`CUT_INS`), the second holding the whole flat plan for `0.83 s`. The camera is static.
 
 ---
 
-## Shot 14 (Crown Close-Up: Five Hollow Sockets, Wrench Taps & Cog Shrug — `44.75–48.75 s`)
+## Shot 14 (Crown Close-Up: Five Hollow Sockets, Wrench Taps & Cog Shrug — `46.50–50.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -286,7 +286,7 @@ Crown close-up insert (`BG-CROWN-CU`, selectable via `#shot14`): `BG-TERRACE-MED
 
 ---
 
-## Shot 15 (Castle Hill Terrace: Crown Look, Eye Contact & Hero Resolve — `48.75–53.75 s`)
+## Shot 15 (Castle Hill Terrace: Crown Look, Eye Contact & Hero Resolve — `50.50–55.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -296,7 +296,7 @@ Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimm
 
 ---
 
-## Shot 16 (Dedicated Overhead Moy Island Hub Map — `53.75–56.50 s`, holds live)
+## Shot 16 (Dedicated Overhead Moy Island Hub Map — `55.50–58.25 s`, holds live)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
