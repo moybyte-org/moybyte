@@ -502,6 +502,8 @@ def baseline(records, rec, name, accepts=()):
         if name in (r.get("worse") or ()):
             continue
         m = (r.get("metrics") or {}).get(name)
+        if m is None and name.startswith("drift "):
+            m = _drift_reading(r, name)
         if m is None:
             continue
         seen += 1
@@ -510,6 +512,14 @@ def baseline(records, rec, name, accepts=()):
         if seen == BASE_N:
             break
     return (statistics.median(vals) if len(vals) >= WARM else None), vals
+
+
+def _drift_reading(r, name):
+    """A `drift ` metric's reading of a record from before the drift joined
+    the metrics (tools/perf_drift.py), from its `drift` block, or None."""
+    import perf_drift
+    v = perf_drift.of_block(r.get("drift") or {}).get(name[len("drift "):])
+    return None if v is None else {"value": v}
 
 
 def gate_band(m, values):
