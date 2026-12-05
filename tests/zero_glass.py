@@ -48,7 +48,7 @@ import zero_improv  # noqa: E402 -- the board's side of the protocol
 # install among it), and what the on-glass Get Carts test holds the board
 # to. A C3 has one heap of 64 KB, and what its host makes resident comes out
 # of this; below it the twin's session no longer covers the board.
-IDLE_PY_FREE = 16 * 1024
+IDLE_PY_FREE = 22 * 1024
 
 # -- Improv over the cable -----------------------------------------------------
 
