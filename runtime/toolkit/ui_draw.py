@@ -1243,7 +1243,7 @@ PAD_ROLES = (("options", 1), ("more", 2))
 def pad_roles(hints):
     """The (words, bit) of each verb of band `hints` (verb, words, ...) that
     only a pad's X or Y press (`PAD_ROLES`)."""
-    got = dict(zip(hints[0::2], hints[1::2]))
+    got = {hints[i]: hints[i + 1] for i in range(0, len(hints) - 1, 2)}
     return tuple((got[v], bit) for v, bit in PAD_ROLES if got.get(v))
 
 
