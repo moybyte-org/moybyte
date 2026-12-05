@@ -108,15 +108,23 @@ static host_t *H;
 static const char *TAG = "moy_usb";
 
 // The board's switch of the port's 5 V (moy_usb.h's moy_usb_vbus): 1 driven,
-// 0 not (the port has 5 V from outside, or `on` was 0), -1 no switch.
-__attribute__((weak)) int moy_board_usb_vbus(int on) {
+// 0 not (the port has 5 V from outside, or `on` was 0), -1 no switch. A
+// board with a switch defines moy_board_usb_vbus; the weak alias is the
+// absence, which moy_usb_vbus tells by its address.
+static int no_switch(int on) {
     (void)on;
     return -1;
 }
+int moy_board_usb_vbus(int on) __attribute__((weak, alias("no_switch")));
 
 static volatile int s_vbus = -1;
 
+// Before the host's first start: 0 where the board has a switch (off, as its
+// bring-up left it), -1 where it has none.
 int moy_usb_vbus(void) {
+    if (s_vbus < 0 && H == NULL && moy_board_usb_vbus != no_switch) {
+        return 0;
+    }
     return s_vbus;
 }
 
