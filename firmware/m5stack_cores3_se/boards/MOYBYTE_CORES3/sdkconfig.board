@@ -287,6 +287,17 @@ CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
 # that for a measured win, so that decline's reasoning does not reach it.
 CONFIG_SPI_MASTER_ISR_IN_IRAM=y
 
+# --- The speaker's I2S interrupt stays armed with the cache off --------------
+# An internal-flash write (a store on internal flash, NVS, an OTA slot) turns
+# the cache off on both cores and masks every interrupt that is not IRAM-safe.
+# IRAM-safe, the I2S driver's interrupt runs through the write, so the DMA ring
+# (native/moy_audio/moy_aud_out.c's DMA_DESC x DMA_FRAMES) is refilled across
+# a window longer than it holds; its callback, on_ovf, is IRAM_ATTR. The P4s
+# took it in bee9efd8f, where the windows outlasted the ring. Here the handlers
+# were in IRAM already (CONFIG_SPI_MASTER_ISR_IN_IRAM selects GDMA's), so it
+# moves the driver's objects into internal SRAM and nothing into IRAM.
+CONFIG_I2S_ISR_IRAM_SAFE=y
+
 # --- Power management: machinery with no user ------------------------------
 # IDF's default is n; MicroPython's sdkconfig.base turns it ON for every board.
 # Nothing in this repo touches the PM API -- no machine.freq() setter, no

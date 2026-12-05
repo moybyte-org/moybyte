@@ -25,7 +25,7 @@ not a gap; a row nobody chose is.
 | A Lua service's task | core 1, 12 KiB stack in PSRAM | core 0, 12 KiB stack in internal SRAM | none | S3 DECIDED (`5ca20087d`, `native/moy_kernel/moy_tasks.h`); P4 INHERITED from the first services build (a WASI service's stack is PSRAM on both) | internal SRAM per live Lua service on a P4 |
 | `malloc`'s internal/PSRAM split | `ALWAYSINTERNAL` 8 KB, `RESERVE_INTERNAL` 32 KB | 16 KB and 50 KB | no PSRAM | INHERITED: MicroPython's `sdkconfig.spiram_sx` (S3), ESP-IDF's default and MicroPython's `sdkconfig.p4` (P4) | more small blocks land internal on a P4; low |
 | Hot code in internal RAM | the Lua VM's loop and lookups in `.iram1` (`MOY_HOT`); FreeRTOS's and the ring buffer's non-ISR code in flash on the consoles | `MOY_HOT` is empty (it keys on `__XTENSA__`); FreeRTOS in IRAM (IDF default) | FreeRTOS, heap and ring buffer in flash | `MOY_HOT` DECIDED for the S3 (`600810c35`, A/B'd on the T-Deck: flash and PSRAM share one bus there), unmeasured on the P4; the IRAM diet DECIDED per board (GitHub issue 276) | an unmeasured lever on the P4 (its flash and PSRAM have separate controllers but share the L2 cache) |
-| The speaker's I2S interrupt with the cache off | not IRAM-safe: masked while internal flash is written | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on all three | no speaker | P4 DECIDED (`bee9efd8f`, measured on the Waveshare); S3 INHERITED (not taken) | the T-Deck and the CoreS3 lose speaker samples across an internal-flash write (a store on internal flash, NVS, an OTA slot) |
+| The speaker's I2S interrupt with the cache off | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on the T-Deck and the CoreS3 | the same on all three | no speaker | DECIDED: the P4s in `bee9efd8f` (measured on the Waveshare), the S3s in each `sdkconfig.board` (#105) | none |
 | PSRAM and caches | octal 120 MHz (T-Deck, Guition S3, with the GitHub issue 169 retune), quad 120 MHz (CoreS3), octal 80 MHz (XIAO); I/D cache 32/64 KB on the consoles, 16/32 KB on the XIAO | hex 200 MHz (the DSI scan-out's floor); L2 cache 256 KB (GitHub issue 159) | none | DECIDED in each `sdkconfig.board`; the XIAO's cache sizes are ESP-IDF's defaults | none on a console; the XIAO runs no frame |
 | PSRAM memtest at boot | off | off (`sdkconfig.p4`) | none | DECIDED in each `sdkconfig.board` ("closes an inherited asymmetry"; the XIAO's #105) | the boot's bad-PSRAM detector |
 | Optimisation level | `-O2`; the XIAO `-Os` | `-O2` | `-Os` | consoles and XIAO DECIDED (`sdkconfig.board`); C3 INHERITED from MicroPython's `sdkconfig.riscv`, which the P4 does not take; per-module `-Os` (shell, SSH, loaders) is chip-agnostic | none; the C3's matches the XIAO's reason |
@@ -103,10 +103,9 @@ internal SRAM to PSRAM (the natpsram branch).
    CoreS3's quad PSRAM makes internal SRAM worth more there), then move the
    one call into `device/desktop_spine.py` after `after_services`, with the
    floor a board knob where the measurements differ.
-4. **The S3s' speaker drops samples across an internal-flash write.** Take
-   `CONFIG_I2S_ISR_IRAM_SAFE` on the T-Deck and the CoreS3, as the P4s did,
-   priced in IRAM (it pulls GDMA's ISR into IRAM on the S3) and A/B'd with the
-   pmem-spam fixtures.
+4. **The S3s' speaker drops samples across an internal-flash write.**
+   DECIDED: the T-Deck and the CoreS3 take `CONFIG_I2S_ISR_IRAM_SAFE`, as the
+   P4s did; the A/B and its price are on #105.
 5. **A Zero's loop is never watched.** DECIDED: `device/zero_host.py`'s
    loop feeds the kernel's watchdog once a turn, and both Zeros take the
    consoles' panic and timeout, so a hung store host restarts and leaves a
