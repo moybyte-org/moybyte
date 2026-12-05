@@ -1,4 +1,4 @@
-"""The console's façade, as final rules (docs/refactor_2026-11.md, phase 9).
+"""The console's façade, as final rules (docs/history/refactor_2026-11.md, phase 9).
 
 `Workstation` is a compositor with services: each `console_*` module holds
 one object over the console that its `__init__` builds (`ws.router`,

@@ -335,7 +335,7 @@ PICO-8 fade and secret colour already has. `pal()` with no arguments resets both
 
 It costs nothing per pixel on any tier. The flush-time pass PICO-8 does instead was
 measured at roughly half a frame on every board
-(GitHub issue 218, `docs/history/github_issues_2026-11-28/`), which is why the spec
+(GitHub issue 218, `docs/history/github_issues_2026-11-28.md`), which is why the spec
 composes (SPEC.md §12.1). The one thing that buys you that this cannot: a fade over a
 frame you do *not* redraw. A pixel already drawn keeps its colour, and `pix(x, y)` reads
 back the index it landed as.

@@ -374,7 +374,7 @@ site-tiles:
 
 # Mirror GitLab issues into docs/issues/ (open/ + closed/ + INDEX.md) so issue
 # numbers referenced in commits/docs/chat resolve locally. Needs the `glab` CLI,
-# authed. The GitHub issues are frozen in docs/history/github_issues_2026-11-28/.
+# authed. The GitHub issues are frozen in docs/history/github_issues_2026-11-28.md.
 sync-issues:
 	$(PYTHON) tools/sync_issues.py
 

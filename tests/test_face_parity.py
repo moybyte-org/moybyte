@@ -1,5 +1,5 @@
 """Every native module with a face.json has one set of names and one set of
-answers on every face (docs/refactor_2026-11.md, phase 6).
+answers on every face (docs/history/refactor_2026-11.md, phase 6).
 
   * names: the MicroPython globals the hand file's table holds (its
     generated MOY_FACE_<M>_ROWS expanded), the host face's public names and

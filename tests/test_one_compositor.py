@@ -1,4 +1,4 @@
-"""The canvas leftovers' guard (docs/refactor_2026-11.md, phase 14).
+"""The canvas leftovers' guard (docs/history/refactor_2026-11.md, phase 14).
 
 One class is the one-buffer compositor: `runtime/toolkit/one_buffer.py`'s
 `OneBufferCompositor`, the browser's and the host's, its raster module handed

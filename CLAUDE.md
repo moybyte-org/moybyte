@@ -116,7 +116,7 @@ their `v0_N` names under `docs/history/`. Two format names stay on purpose: the
   the overview every agent reads (the principles, the trust ladder, the
   per-board table, the owner's answers and the six phases of work), with one
   area doc per phase group in `docs/os_2026-11/` (its §8 maps them). It carries
-  what stands of `moybyte_console_plan_2026-07.md` (positioning, the canvas
+  what stands of `docs/history/moybyte_console_plan_2026-07.md` (positioning, the canvas
   contract, safety); the rest of that plan is historical. `docs/history/` is
   history, not direction.
 
