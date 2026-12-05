@@ -276,6 +276,11 @@ each of these by copying, and a fourth would pay again):
   the suite — opening a SoC-USB board with both lines low chip-resets it, and
   every read afterwards returns nothing forever, which reads exactly like a
   dead board.
+- **A chip's platform mechanics** (where code and heaps live, how a cache is
+  synced, which core a task runs on, what a watchdog does) are the chip's
+  rows of `docs/chip_divergences_2026-12.md`: a port on a chip already in the
+  fleet takes them, and a new branch on the chip in `native/` is named there
+  (`tests/test_chip_divergences.py`).
 - **The flush engine** is `native/moy_flush`; its header is the authority, and
   `tests/moy_flush_harness/` compiles it on a host with no board attached, so a
   change to it is testable before it reaches glass.
