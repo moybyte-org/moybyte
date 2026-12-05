@@ -1199,3 +1199,16 @@ def test_a_remote_s_scroll_region_turns_inside_the_ssh_app(client, harness, web_
     cli_send(client, "webtype exit")
     cli_until(lambda: "a key closes this]" in web_out(client), "the session's end never showed")
     cli_send(client, "webkey 20")
+
+
+
+def test_a_board_that_builds_the_client_links_it():
+    """The shell reaches the client only weakly (moy_sh_ssh.c), and a weak
+    reference pulls no member out of a static archive: the T-Deck's first
+    image with the client compiled linked none of it. Where moy_ssh's cmake
+    builds moy_ssh_cli.c it pulls the object in with -u."""
+    with open(os.path.join(MOD, "micropython.cmake"), encoding="utf-8") as f:
+        cmake = f.read()
+    gate = cmake.split("if(MOY_SSH_CLIENT)")
+    assert "moy_ssh_cli.c" in gate[1].split("endif()")[0]
+    assert any('"-Wl,-u,moy_ssh_cli_start"' in g.split("endif()")[0] for g in gate[1:])

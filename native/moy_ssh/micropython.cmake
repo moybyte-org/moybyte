@@ -66,4 +66,10 @@ add_library(usermod_moy_ssh INTERFACE)
 target_sources(usermod_moy_ssh INTERFACE ${MOY_SSH}/modmoy_ssh.c)
 target_include_directories(usermod_moy_ssh INTERFACE ${MOY_SSH} ${MOY_SSH}/../moy_tty)
 target_link_libraries(usermod_moy_ssh INTERFACE moy_ssh_core moy_tty_core)
+# The client is reached only weakly (the shell's ssh app, moy_sh_ssh.c), and a
+# weak reference pulls no archive member: -u pulls its object in, or the
+# image links without it and `ssh` says the console has no client.
+if(MOY_SSH_CLIENT)
+    target_link_options(usermod_moy_ssh INTERFACE "-Wl,-u,moy_ssh_cli_start")
+endif()
 target_link_libraries(usermod INTERFACE usermod_moy_ssh)
