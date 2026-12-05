@@ -5364,84 +5364,76 @@
   }
 
   function renderShot16(fb, vpW, vpH, framing) {
-    // Shot 16 (56.25..59.00 s, holds live -> lt = 0.0..2.75 s): Dedicated Centred Overhead Moy Island Hub Map!
-    // Exact §1 canonical island geography shared with Shots 01 & 07:
-    // Castle Hill (West), Brick Valley (SW), Chord Cove (W-central bay), Maze Meadow (N-central plateau),
-    // Paint Peak (NE drained grey cone), Foley Theatre (SE unlit facade).
-    // Five crown-order blinking gem beacons (R-B-Y-G-K) -> Maze Meadow swells into bright golden-white PULSE
-    // with a hopping 8x8 Moy marker ready for the child's first press!
+    // Shot 16 (56.25..59.00 s, then held live -> lt = 0.0..2.75 s): the island's map, an illustrated world map of
+    // the island as the film leaves it (shots_builder.make_s16_island_map, drawn at its own colours). Over it:
+    // the sea's two-frame sparkle, each broken place still misbehaving (the road's loops boing, the cove's notes
+    // drift backwards, the maze's tiles slide), the five gems pinging in crown order R-B-Y-G-K where they lie,
+    // the maze picked out as the first place to go, and the Moy marker hopping on the bridge, setting out.
     const t = state.time;
     const lt = Math.min(2.75, Math.max(0, t));
     const ox = framing.ox;
     const oy = framing.oy;
+    const meta = (BUNDLE.shots && BUNDLE.shots.shot16) || {};
 
-    // The map is traced from Shot 01's view off Castle Hill (shots_builder.make_s16_island_map) and dimmed
-    // through the same power-out ramp as the terrace shots, so only the gem beacons keep full colour.
     const mapImg = assets["s16_island_map.png"];
-    const mapL = assets["s16_island_map_light.png"];
-    const po = (BUNDLE.shots && BUNDLE.shots.powerOut) || null;
-    const dimLit = state.lighting && po && mapL;
     if (mapImg) {
       const mdata = mapImg.data;
       for (let y = 0; y < vpH; y++) {
         const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
-        const dstRow = y * vpW;
-        const srcRow = wy * WORLD_W;
         for (let x = 0; x < vpW; x++) {
-          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
-          let c = mdata[srcRow + wx];
-          if (dimLit) {
-            const lv = mapL.data[srcRow + wx];
-            if (lv < 5) c = po.mid[c][lv];
-          }
-          fb[dstRow + x] = c;
+          fb[y * vpW + x] = mdata[wy * WORLD_W + Math.max(0, Math.min(WORLD_W - 1, x + ox))];
         }
       }
     } else {
-      fb.fill(59);
+      fb.fill(42);
     }
 
-    // 1) Gentle shimmering sea wave sparkles in open water
-    const wPhase = Math.floor(t * 3.5);
-    const waveSpots = [[46, 42], [116, 48], [72, 92], [130, 70], [58, 126], [140, 104], [120, 150]];
+    // 1) The sea's sparkle: each spot a dash on one frame and a small cross on the next
+    const wPhase = Math.floor(t * 3);
+    const waveSpots = [[46, 96], [70, 132], [118, 56], [150, 92], [128, 150], [96, 118], [158, 36], [250, 30],
+                       [340, 40], [352, 150], [356, 206], [200, 214], [140, 216], [44, 150]];
     for (let i = 0; i < waveSpots.length; i++) {
-      const wx = waveSpots[i][0] + ((wPhase + i * 3) % 7) - ox;
-      const wy = waveSpots[i][1] - oy;
-      fbRectFill(fb, vpW, vpH, wx, wy, 7, 1, 42);
-      fbRectFill(fb, vpW, vpH, wx + 2, wy, 3, 1, 21);
+      const wx = waveSpots[i][0] - ox, wy = waveSpots[i][1] - oy;
+      if ((wPhase + i) & 1) {
+        fbRectFill(fb, vpW, vpH, wx - 1, wy, 3, 1, 7);
+        fbRectFill(fb, vpW, vpH, wx, wy - 1, 1, 3, 7);
+      } else {
+        fbRectFill(fb, vpW, vpH, wx - 2, wy, 5, 1, 27);
+      }
     }
 
-    // 2) Live broken-zone ambient animations anchored at exact §1 canonical map positions!
-    // A) Brick Valley (SW): the road out of the gatehouse is curled up into three springy brick coils that boing.
+    // 2) The broken places, still misbehaving
+    // A) The brick road east of the gatehouse, curled into three loops that boing: brick rings in a dark line
     for (let c = 0; c < 3; c++) {
       const ccx = 204 + c * 12 - ox;
-      const ccy = 194 - c - Math.round(Math.abs(Math.sin(t * 5.0 + c * 0.9)) * 2) - oy;
+      const ccy = 190 - c - Math.round(Math.abs(Math.sin(t * 5.0 + c * 0.9)) * 2) - oy;
       fbCircle(fb, vpW, vpH, ccx, ccy, 6, 0);
       fbCircle(fb, vpW, vpH, ccx, ccy, 5, 4);
-      fbCircle(fb, vpW, vpH, ccx, ccy, 4, 0);
-      fbRectFill(fb, vpW, vpH, ccx - 2, ccy - 5, 4, 1, 36);
+      fbCircle(fb, vpW, vpH, ccx, ccy, 4, 36);
+      fbCircle(fb, vpW, vpH, ccx, ccy, 3, 0);
+      fbRectFill(fb, vpW, vpH, ccx - 1, ccy - 5, 2, 1, 56);
+      fbRectFill(fb, vpW, vpH, ccx + 4, ccy, 1, 2, 56);
+      fbRectFill(fb, vpW, vpH, ccx - 5, ccy - 1, 1, 2, 56);
     }
 
-    // B) Chord Cove (W-central): notes drift BACKWARDS (right to left) and are mirrored, flags on the left.
+    // B) The cove: notes drift backwards (right to left) over the bared sand, mirrored, flags on the left
     for (let n = 0; n < 3; n++) {
-      const nx = Math.round(204 - ((n * 14 + t * 14) % 40)) - ox;
-      const ny = 126 + (n % 2) * 6 - oy;
+      const nx = Math.round(206 - ((n * 14 + t * 14) % 40)) - ox;
+      const ny = 122 + (n % 2) * 5 - oy;
       fbRectFill(fb, vpW, vpH, nx, ny, 3, 3, 0);
       fbLine(fb, vpW, vpH, nx, ny, nx, ny - 6, 0);
       fbRectFill(fb, vpW, vpH, nx - 2, ny - 6, 2, 2, 0);
     }
 
-    // C) Maze Meadow (N-central): five pale paving stones in a zigzag, arrows turned every which way,
-    // one tile sliding at a time like a sliding puzzle.
+    // C) The maze's court: five pale paving stones in a zigzag, arrows turned every which way, one tile sliding
+    // at a time like a sliding puzzle
     const tiles = [[-22, 6, 0], [-14, 1, 1], [-6, 6, 2], [2, 1, 3], [10, 6, 0]];
     const slideI = Math.floor(t * 2.5) % 5;
     const slideU = (t * 2.5) % 1;
     for (let k = 0; k < 5; k++) {
       const [tdx, tdy, dir] = tiles[k];
       const shift = (k === slideI) ? Math.round(Math.sin(slideU * Math.PI) * 2) : 0;
-      const tx = 226 + tdx + shift - ox, ty = 94 + tdy - oy;
-      // A paving stone, not a glyph: lit top-left, shaded bottom-right edges, and a faint chevron in mid grey
-      // pointing right / up / left / down
+      const tx = 226 + tdx + shift - ox, ty = 96 + tdy - oy;
       fbRect(fb, vpW, vpH, tx - 1, ty - 1, 8, 8, 0);
       fbRectFill(fb, vpW, vpH, tx, ty, 6, 6, 52);
       fbRectFill(fb, vpW, vpH, tx, ty + 5, 6, 1, 53);
@@ -5451,43 +5443,43 @@
       for (const [cx, cy] of chev) fbRectFill(fb, vpW, vpH, tx + cx, ty + cy, 1, 1, 50);
     }
 
-    // 3) Five bright colour-coded gem beacons blinking in canonical CROWN ORDER (R-B-Y-G-K)!
-    const zones = [
-      { key: "VALLEY",  gemIdx: 0, x: 214, y: 180, pingT: 0.50 },
-      { key: "COVE",    gemIdx: 1, x: 188, y: 140, pingT: 0.67 },
-      { key: "PEAK",    gemIdx: 2, x: 286, y: 98,  pingT: 0.84 },
-      { key: "THEATRE", gemIdx: 3, x: 312, y: 118, pingT: 1.01 },
-      { key: "MEADOW",  gemIdx: 4, x: 226, y: 94,  pingT: 1.18 },
-    ];
-    const settleMaze = (lt >= 1.40);
-    for (const z of zones) {
-      if (lt < z.pingT) continue;
-      const gs = CANON_GEMS[z.gemIdx];
-      const isMaze = (z.key === "MEADOW");
-      const zx = z.x - ox, zy = z.y - oy;
-      const age = lt - z.pingT;
-      // Expanding coloured beacon ping ring right on each zone's crown-order arrival!
+    // 3) The five gems where they lie (shots_builder.S16_BEACONS), pinging in crown order R-B-Y-G-K: each an
+    //    11 px diamond floating over its shadow, a two-ring ping spreading from it as it arrives, then a glint
+    //    that comes and goes
+    const PING = [0.50, 0.67, 0.84, 1.01, 1.18];
+    const beacons = meta.beacons || [];
+    const settle = lt >= 1.40;
+    for (let g = 0; g < beacons.length; g++) {
+      if (lt < PING[g]) continue;
+      const gs = CANON_GEMS[g];
+      const zx = beacons[g].x - ox, zy = beacons[g].y - oy;
+      const age = lt - PING[g];
+      const bob = ((Math.floor(t * 3) + g) & 1);
+      fbRectFill(fb, vpW, vpH, zx - 3, zy + 2, 7, 1, 0);
+      fbRectFill(fb, vpW, vpH, zx - 2, zy + 3, 5, 1, 0);
       if (age < 0.45) {
-        fbCircle(fb, vpW, vpH, zx, zy, Math.round(6 + age * 36), gs.silverBezel ? 7 : gs.trail);
+        const rr = Math.round(7 + age * 34);
+        fbCircle(fb, vpW, vpH, zx, zy - 6, rr, gs.silverBezel ? 7 : gs.trail);
+        fbCircle(fb, vpW, vpH, zx, zy - 6, rr - 1, 7);
       }
-      const pulseOn = (Math.floor(t * 4 + z.gemIdx) & 1) === 0;
-      const rad = (isMaze && settleMaze) ? 8 : (settleMaze ? 6 : 7);
-      if (pulseOn) fbCircle(fb, vpW, vpH, zx, zy - 2, rad + 2, gs.silverBezel ? 7 : gs.hi);
-      drawDiamondGem(fb, vpW, vpH, zx, zy - 2, rad, z.gemIdx);
+      drawDiamondGem(fb, vpW, vpH, zx, zy - 6 - bob, 5, g);
+      if (bob) {
+        fbRectFill(fb, vpW, vpH, zx - 6, zy - 13, 3, 1, 7);
+        fbRectFill(fb, vpW, vpH, zx - 5, zy - 14, 1, 3, 7);
+      }
     }
 
-    // 4) Maze Meadow bright golden-white inviting pulse + hopping 8x8 Moy marker
-    if (settleMaze) {
-      const mzx = 226 - ox, mzy = 94 - oy;
-      const pr = 13 + Math.round(((t * 16) % 14));
-      fbCircle(fb, vpW, vpH, mzx, mzy, pr, pr < 20 ? 7 : 10);
-      fbCircle(fb, vpW, vpH, mzx, mzy, pr + 1, 10);
-      fbCircle(fb, vpW, vpH, mzx, mzy, 12, 7);
-
-      // The hopping Moy marker: the library's 8 px Moy (its far sheet, for dots on the map) on its hop row
-      const hy = mzy - 13;
-      fbRectFill(fb, vpW, vpH, mzx - 3, hy, 6, 1, 0);
-      drawChar(fb, vpW, vpH, "moy", "far", "hop", charFrameAt("moy", "far", "hop", lt), mzx, hy - 1);
+    // 4) The maze is picked out as the first place to go (a white ring round its gem, a gold one spreading from
+    //    it), and the Moy marker (the library's 16 px Moy on its hop row, over its shadow) hops on the bridge
+    if (settle && beacons.length === 5) {
+      const mzx = beacons[4].x - ox, mzy = beacons[4].y - 6 - oy;
+      const pr = 11 + Math.round(((t * 12) % 10));
+      fbCircle(fb, vpW, vpH, mzx, mzy, pr, 10);
+      fbCircle(fb, vpW, vpH, mzx, mzy, 10, 7);
+      const [mx, my] = meta.moy || [139, 187];
+      fbRectFill(fb, vpW, vpH, mx - 5 - ox, my - oy, 10, 1, 0);
+      fbRectFill(fb, vpW, vpH, mx - 3 - ox, my + 1 - oy, 6, 1, 0);
+      drawChar(fb, vpW, vpH, "moy", "wide", "hop", charFrameAt("moy", "wide", "hop", lt - 1.40), mx - ox, my - oy);
     }
 
     // 5) Brisk 0.40 s circular iris opening from a disc already half the frame wide, so no frame is all black

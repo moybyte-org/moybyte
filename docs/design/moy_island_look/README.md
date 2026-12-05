@@ -297,13 +297,13 @@ Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimm
 
 ---
 
-## Shot 16 (Dedicated Overhead Moy Island Hub Map — `56.25–59.00 s`, holds live)
+## Shot 16 (the island's map — `56.25–59.00 s`, holds live)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 16 Desk](screenshot_shot16_desk.png) | ![Shot 16 T-Deck](screenshot_shot16_tdeck.png) |
 
-Dedicated centred overhead broken-island hub map (`BG-ISLAND-MAP`, selectable via `#shot16`) following the §1 canonical island geography shared with Shots 01 and 07 cleanly inside both Desk and T-Deck viewports. Adds `s16_island_map.png`, traced from Shot 01's view off Castle Hill (what is near there is low on the map, what is far is high): the Castle Hill headland whole in the bottom-left with its watchtower and the Game Machine (stone dome with five hollow socket diamonds, dead screen, deck), the brick bridge over the channel to the Brick Valley gatehouse in the south-west lowlands, Chord Cove's bay just north of it with bared low-tide sand and Chill's rock, the Maze Meadow plateau across the middle, the drained grey Paint Peak cone with its bucket in the north-east, the unlit Foley Theatre with its roof cloud on the south-east coast, connecting trails and wooded dividers, the open sea running off north-west. `renderShot16` dims the whole map through the power-out ramp of the terrace shots, so only the gem beacons keep full colour. Plays the `0.40 s` circular iris opening from a disc half the frame wide into live broken-zone loops (Brick Valley's road curled into three boinging coils, mirrored backwards Chord Cove notes at low tide, sliding Maze Meadow paving stones, lit and shaded with faint turned chevrons), blinks all five colour-coded diamond beacons in canonical crown order (`R-B-Y-G-K`), and settles onto Maze Meadow's bright golden-white inviting pulse crowned by the library's 8 px `far` Moy hopping as the marker.
+The island's map (`BG-ISLAND-MAP`, selectable via `#shot16`): `s16_island_map.png` is an illustrated pixel world map painted by `shots_builder.make_s16_island_map` in its own daylight colours (the script's Shot 16 row describes the picture; the function's docstring lists the places), whole inside both the Desk and T-Deck viewports. `renderShot16` draws it as painted and adds what moves: the `0.40 s` circular iris opening from a disc half the frame wide, the sea's two-frame sparkle, the broken places' loops (the road's three brick loops boinging, the cove's mirrored notes drifting backwards over the bared sand, the maze court's five paving stones sliding), the five gems as `11 px` diamonds floating over their shadows where `S16_BEACONS` puts them, pinging in crown order (`R-B-Y-G-K`) with a two-ring ping and then glinting, Maze Meadow's selection rings, and the library's 16 px `wide` Moy on its `hop` row at `S16_MOY`, on the bridge, as the marker.
 
 ---
 

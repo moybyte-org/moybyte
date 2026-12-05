@@ -2351,239 +2351,503 @@ def make_s12_guard_bot_sheet() -> ba.PixelBuf:
 # (50.00..52.25 s, holds live!) — §1 canonical geography matching Shots 01 & 07
 # =============================================================================
 
+# The island map's zone anchors (world px), shared by the painter below and, through the bundle, by index.html's
+# beacons: where each gem lies on the map, in crown order.
+S16_BEACONS = (
+    ("VALLEY", 216, 181),      # on the curled road
+    ("COVE", 188, 142),        # in the pool the tide left
+    ("PEAK", 284, 103),        # in the grey puddle at the peak's foot
+    ("THEATRE", 312, 131),     # on the cloud slumped on the roof
+    ("MEADOW", 226, 99),       # in the maze's court
+)
+S16_MOY = (139, 187)           # where the Moy marker hops: on the bridge, setting out
+
+
+def _map_tree(b: ba.PixelBuf, cx: int, cy: int, r: int = 3) -> None:
+    """A round tree seen on the map: its shadow down-right, a dark crown lit from the upper left."""
+    b.ellipse(cx + 2, cy + r, r, max(1.0, r * 0.5), 58, 1)
+    b.circle(cx, cy, r, 0, 2)
+    b.circle(cx, cy, r - 1, 58, 2)
+    b.circle(cx - 1, cy - 1, r - 2, 3, 2)
+    b.set(cx - 1, cy - 2, 39, 2)
+    b.set(cx - 2, cy - 1, 39, 2)
+    if r >= 4:
+        b.set(cx - 2, cy - 2, 47, 3)
+        b.set(cx + 1, cy + 1, 32, 2)
+
+
+def _map_dots(b: ba.PixelBuf, pts: Sequence[Tuple[int, int]], on: int = 2, off: int = 3, col: int = 18) -> None:
+    """A dotted trail along a polyline: 2 px cream dots, each with its shadow under it."""
+    n = 0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        steps = max(abs(x1 - x0), abs(y1 - y0), 1)
+        for i in range(steps):
+            x, y = int(round(x0 + (x1 - x0) * i / steps)), int(round(y0 + (y1 - y0) * i / steps))
+            if n % (on + off) == 0:
+                b.rect(x, y, 2, 2, col, 2)
+                b.set(x, y + 2, 58, 2)
+                b.set(x + 1, y + 2, 58, 2)
+            n += 1
+
+
 def make_s16_island_map() -> ba.PixelBuf:
-    """Overhead broken-island hub map (384x240, 100% MOY64), traced from Shot 01's view off Castle Hill: what is
-    near in Shot 01 is low on the map, what is far is high, and left stays left.
-      - Castle Hill (82, 172): the headland in the bottom-left, whole in both framings, with its tower and the
-        dim Game Machine (dome with five empty hollow sockets, dead screen, deck), and the terrace's steps down
-        from the machine's right to the bridge's foot
-      - Brick Valley (180, 182): the gatehouse in the island's south-west lowlands at the far end of the brick
-        bridge over the channel from Castle Hill
-      - Chord Cove (184, 140): the bay cut into the west coast just north of the valley, its tide out (sand
-        flats, a shrunken pool, Chill's rock)
-      - Maze Meadow (226, 94): the hedge plateau across the middle of the island
-      - Paint Peak (300, 72): the drained cone in the north-east, bucket on the summit
-      - Foley Theatre (312, 160): the unlit theatre on the south-east coast, the cloud flat on its roof
-    The open sea runs off to the north-west, as Shot 01's horizon does, and both of the script's orderings hold
-    (west to east: valley, cove, meadow, peak, theatre; north to south: peak, meadow, cove, theatre, valley). The JS dims the whole map through the
-    power-out ramp, so only the gem beacons keep full colour.
+    """The island's map (384x240, MOY64): an illustrated world map of the island as the film leaves it, read off
+    Shot 01's view from Castle Hill (what is near there is low on the map, what is far is high, left stays left).
+
+    The land stands out of a bright sea as a raised slab: foam and pale shallows round it, sand on the south
+    and east shores and in the cove, a rock face under every southern edge, turf shaded as rolling ground with
+    the light from the upper left, round trees in clumps, cream dotted trails joining the places. Each place is
+    a small picture of what its shot left behind:
+      - Castle Hill (bottom-left): the watchtower, the Game Machine with a dead screen and an empty crown, its
+        bench, the terrace's steps down to the bridge, the blueprint's white strip trailing off over the bridge
+      - the brick bridge and the gatehouse (180, 182), the brick road east of it (index.html curls it into loops)
+      - the musical beach (184, 140): the tide pulled back off rippled sand, the staves stranded on it, a pool
+      - Maze Meadow (226, 94): the hedge maze and its dark arch round a court (index.html scrambles its tiles)
+      - Paint Peak (300, 72): the cone drained grey, its bucket tipped on the summit, a grey puddle at its foot
+      - the Foley Theatre (312, 160): dark, its marquee dead, the cloud slumped over its roof
+    Both of the script's orderings hold (west to east: valley, cove, meadow, peak, theatre; north to south: peak,
+    meadow, cove, theatre, valley). The gems, the Moy marker and everything that moves are index.html's.
     """
-    b = ba.PixelBuf(ba.W, ba.H, fill=59, with_light=True)
+    W, H = ba.W, ba.H
+    b = ba.PixelBuf(W, H, fill=42, with_light=True)
 
     def headland_sdf(x: float, y: float) -> float:
-        dx = (x - 82.0) / 44.0
-        dy = (y - 189.0) / 25.0
+        dx, dy = (x - 82.0) / 44.0, (y - 186.0) / 25.0
         ang = math.atan2(dy, dx)
-        wob = 0.05 * math.sin(ang * 4.0 + 0.6) + 0.03 * math.cos(ang * 7.0)
-        return math.hypot(dx, dy) - (1.0 + wob)
+        return math.hypot(dx, dy) - (1.0 + 0.05 * math.sin(ang * 4.0 + 0.6) + 0.03 * math.cos(ang * 7.0))
 
     def main_sdf(x: float, y: float) -> float:
-        dx = (x - 254.0) / 94.0
-        dy = (y - 132.0) / 86.0
+        dx, dy = (x - 254.0) / 94.0, (y - 130.0) / 84.0
         ang = math.atan2(dy, dx)
-        wob = 0.05 * math.sin(ang * 3.0 - 0.8) + 0.035 * math.cos(ang * 6.0 + 0.4)
-        base = math.hypot(dx, dy) - (1.0 + wob)
-        # The far green spur reaching north-west (Shot 01's headland beyond the meadow)
-        sdx = (x - 196.0) / 30.0
-        sdy = (y - 58.0) / 18.0
-        spur = math.hypot(sdx, sdy) - 1.0
-        # The valley lowlands reaching south-west toward the bridge
-        lowlands = math.hypot((x - 194.0) / 36.0, (y - 180.0) / 26.0) - 1.0
+        base = math.hypot(dx, dy) - (1.0 + 0.05 * math.sin(ang * 3.0 - 0.8) + 0.035 * math.cos(ang * 6.0 + 0.4))
+        spur = math.hypot((x - 196.0) / 30.0, (y - 58.0) / 18.0) - 1.0       # the far headland beyond the meadow
+        lowlands = math.hypot((x - 194.0) / 36.0, (y - 178.0) / 24.0) - 1.0  # the valley reaching for the bridge
         land = min(base, spur, lowlands)
-        # Chord Cove's bay cut into the west coast
-        bay = 1.0 - math.hypot((x - 176.0) / 28.0, (y - 140.0) / 17.0)
+        bay = 1.0 - math.hypot((x - 176.0) / 28.0, (y - 140.0) / 17.0)       # the cove cut into the west coast
         return max(land, bay * 0.5)
 
-    def in_cove(x: float, y: float) -> bool:
-        return math.hypot((x - 178.0) / 30.0, (y - 140.0) / 19.0) < 1.0
+    def cove(x: float, y: float) -> float:
+        return math.hypot((x - 178.0) / 31.0, (y - 140.0) / 20.0)
 
-    # 1. Sea, shallows, foam, the dark shore rim and the turf
-    for y in range(ba.H):
-        for x in range(ba.W):
-            d = min(headland_sdf(x, y), main_sdf(x, y))
-            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
-            n = ba.vnoise(x * 0.08, y * 0.08, seed=161)
-            if d > 0.14:
-                b.set(x, y, 59 if (n + by * 0.35 > -0.1) else 60, 1)
-            elif d > 0.05:
-                b.set(x, y, 42 if (d + by * 0.04 < 0.10) else 59, 2)
-            elif d > 0.0:
-                b.set(x, y, 48 if (d < 0.025 or by < 0.0) else 21, 3)
-            elif d > -0.03:
-                b.set(x, y, 0, 1)
-            elif d > -0.09 and y > 150:
-                b.set(x, y, 54 if by < 0.0 else 51, 1)          # cliff bevel on the southern edges
-            else:
-                v = n + by * 0.32
-                b.set(x, y, 32 if v > 0.18 else 3, 2 if v > 0.18 else 1)
+    land = bytearray(W * H)
+    hill = bytearray(W * H)
+    for y in range(H):
+        for x in range(W):
+            hd = headland_sdf(x, y)
+            if hd <= 0.0:
+                land[y * W + x] = hill[y * W + x] = 1
+            elif main_sdf(x, y) <= 0.0:
+                land[y * W + x] = 1
 
-    # 2. The cove with its tide out: rippled wet sand over the channel floor, a shrunken pool
-    for y in range(118, 162):
-        for x in range(144, 212):
-            if not in_cove(x, y) or b.get(x, y) not in (42, 59, 60):
+    def is_land(x: int, y: int) -> bool:
+        return 0 <= x < W and 0 <= y < H and land[y * W + x] == 1
+
+    def beach(x: int, y: int) -> bool:
+        """Where the shore is sand: the south and east coasts of the island and the cove."""
+        return (not hill[y * W + x]) and ((y > 172 and x > 206) or (x > 326 and 96 < y < 196) or cove(x, y) < 1.25)
+
+    # Distance to the coast in px, from both sides (two chamfer passes over the land mask)
+    INF = 99
+    dist = [INF] * (W * H)
+    for y in range(H):
+        for x in range(W):
+            me = land[y * W + x]
+            if any(0 <= x + dx < W and 0 <= y + dy < H and land[(y + dy) * W + x + dx] != me for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                dist[y * W + x] = 1
+    for rng_y, rng_x, nb in ((range(H), range(W), ((-1, 0), (0, -1), (-1, -1), (1, -1))), (range(H - 1, -1, -1), range(W - 1, -1, -1), ((1, 0), (0, 1), (1, 1), (-1, 1)))):
+        for y in rng_y:
+            for x in rng_x:
+                best = dist[y * W + x]
+                for dx, dy in nb:
+                    xx, yy = x + dx, y + dy
+                    if 0 <= xx < W and 0 <= yy < H and land[yy * W + xx] == land[y * W + x]:
+                        best = min(best, dist[yy * W + xx] + 1)
+                dist[y * W + x] = best
+
+    def height(x: float, y: float) -> float:
+        """Rolling ground for the turf's shading: the meadow's plateau, the peak's skirts, Castle Hill's dome."""
+        h = 0.9 * math.exp(-(((x - 226) / 44.0) ** 2 + ((y - 94) / 30.0) ** 2) ** 2)
+        h += 1.2 * math.exp(-(((x - 300) / 40.0) ** 2 + ((y - 84) / 34.0) ** 2))
+        h += 1.0 * math.exp(-(((x - 84) / 34.0) ** 2 + ((y - 180) / 20.0) ** 2))
+        h += 0.5 * math.exp(-(((x - 196) / 24.0) ** 2 + ((y - 58) / 14.0) ** 2))
+        h += 0.45 * math.exp(-(((x - 290) / 36.0) ** 2 + ((y - 186) / 18.0) ** 2))
+        return h + 0.22 * ba.vnoise(x * 0.07, y * 0.09, seed=161)
+
+    # 1. Sea: open water with wave ticks, pale shallows, foam at the shore
+    for y in range(H):
+        for x in range(W):
+            if land[y * W + x]:
                 continue
-            if math.hypot((x - 188.0) / 11.0, (y - 142.0) / 7.0) < 1.0:
-                b.set(x, y, 12 if (x + y) & 2 else 42, 2)       # the pool left behind
-                continue
-            ripple = (y + int(2 * math.sin(x * 0.4))) % 4
-            b.set(x, y, 28 if ripple == 0 else 35, 2)
-
-    # 3. Trails between the zones
-    def draw_trail(x0: int, y0: int, x1: int, y1: int, bend: float = 5.0) -> None:
-        steps = max(abs(x1 - x0), abs(y1 - y0))
-        for i in range(steps + 1):
-            u = i / max(1, steps)
-            tx = int(round(x0 + (x1 - x0) * u + math.sin(u * math.pi) * bend))
-            ty = int(round(y0 + (y1 - y0) * u))
-            b.ellipse(tx, ty, 3.0, 2.4, 4, 1)
-            b.ellipse(tx, ty, 2.0, 1.5, 29, 2)
-
-    draw_trail(196, 190, 286, 172)        # Brick Valley -> Foley Theatre
-    draw_trail(196, 164, 222, 114, 8.0)   # Brick Valley -> Maze Meadow, along the cove's rim
-    draw_trail(248, 92, 282, 90, -4.0)    # Maze Meadow -> Paint Peak
-    draw_trail(306, 100, 312, 136, 5.0)   # Paint Peak -> Foley Theatre
-
-    # 4. Shot 01's terracotta brick bridge across the cove, Castle Hill -> the gatehouse
-    bx0, by0, bx1, by1 = 118, 188, 166, 186
-    steps = max(abs(bx1 - bx0), abs(by1 - by0))
-    for pass_ in (0, 1):
-        for i in range(steps + 1):
-            u = i / steps
-            cx = bx0 + (bx1 - bx0) * u
-            cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 7
-            if pass_ == 0:
-                b.ellipse(cx, cy, 3.6, 3.2, 0, 1)
+            d = dist[y * W + x]
+            by = ba.BAYER4[y & 3][x & 3]
+            if d <= 1:
+                c = 7 if _hash01(x // 3, y // 2, 61) > 0.25 else 27
+            elif d <= 3:
+                c = 27 if (d == 2 and by < 8) else 12
+            elif d <= 10:
+                c = 12 if by < (11 - d) * 2 else 42
             else:
-                b.ellipse(cx, cy, 2.6, 2.2, 4, 2)
-                b.set(int(round(cx)), int(round(cy - 2)), 36, 3)
-                if i % 5 == 0:
-                    b.set(int(round(cx)), int(round(cy)), 33, 1)
-    for u in (0.3, 0.55, 0.8):
-        cx = bx0 + (bx1 - bx0) * u
-        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 7
-        b.ellipse(cx, cy + 4, 3.0, 2.0, 0, 0)
+                c = 42
+                if (y % 9 == (x // 23 * 4) % 9) and (x % 23) in (0, 1, 2, 3) and _hash01(x // 23, y // 9, 62) > 0.35:
+                    c = 12 if (x % 23) != 3 else 42
+                elif (y % 13 == 6) and (x + y // 13 * 9) % 31 in (0, 1, 2) and _hash01(x // 31, y // 13, 63) > 0.5:
+                    c = 60
+            b.set(x, y, c, 2)
 
-    # 5. Tree puffs spacing out the zones
-    forests = [
-        (186, 54, 8), (206, 60, 7), (262, 66, 8), (214, 132, 7),
-        (260, 122, 9), (282, 116, 8), (240, 140, 8), (330, 112, 8), (334, 140, 7),
-        (244, 198, 8), (266, 202, 7), (322, 194, 7), (112, 202, 5),
-    ]
-    for fx, fy, fr in forests:
-        b.ellipse(fx, fy + 2, fr, fr * 0.72, 1, 0)
-        b.ellipse(fx, fy, fr, fr * 0.72, 3, 1)
-        b.ellipse(fx - 1, fy - 2, fr * 0.75, fr * 0.52, 32, 2)
-        b.ellipse(fx - 2, fy - 3, fr * 0.42, fr * 0.28, 35, 2)
+    # 2. The rock face under every southern edge (the land stands out of the sea), none where the shore is sand
+    for x in range(W):
+        for y in range(H):
+            if not land[y * W + x] or is_land(x, y + 1):
+                continue
+            if beach(x, y):
+                continue
+            tall = 8 if hill[y * W + x] else 5
+            for k in range(1, 6):                                          # the face runs down into the sand
+                if (x + k < W and beach(x + k, y)) or beach(x - k, y):
+                    tall = min(tall, k)
+                    break
+            for k in range(1, tall + 1):
+                if y + k >= H or land[(y + k) * W + x]:
+                    break
+                streak = _hash01(x // 2, 0, 64 + (y // 40))
+                if hill[y * W + x]:
+                    c = 36 if (k <= 2 and streak > 0.7) else (28 if streak > 0.45 else (57 if streak > 0.2 else 33))
+                else:
+                    c = 29 if (k <= 1 and streak > 0.6) else (34 if streak > 0.4 else (53 if streak > 0.2 else 5))
+                if k == tall:
+                    c = 0
+                b.set(x, y + k, c, 2)
+            if y + tall + 1 < H and not land[(y + tall + 1) * W + x]:
+                b.set(x, y + tall + 1, 7 if _hash01(x // 2, y, 65) > 0.3 else 27, 2)
 
-    # 6. CASTLE HILL (82, 172): watchtower and the dim Game Machine, drawn like Shot 01's: the stone dome with
-    # its dark band and five empty hollow sockets, the dead screen, the deck with the A button and the stick
-    b.rect(46, 150, 14, 36, 0, 1)                      # tower
-    b.rect(47, 151, 12, 34, 50, 2)
-    for k in range(3):
-        b.rect(46 + k * 5, 146, 4, 5, 0, 1)
-        b.rect(47 + k * 5, 147, 2, 3, 51, 2)
-    b.rect(51, 160, 3, 6, 0, 0)
-    mcx = 84
-    b.ellipse(mcx, 158, 18, 11, 0, 1)                  # stone dome
-    b.ellipse(mcx, 158, 17, 10, 52, 2)
-    b.ellipse(mcx, 159, 14, 7, 0, 0)                   # dark crown band
-    for k, gx in enumerate((mcx - 10, mcx - 5, mcx, mcx + 5, mcx + 10)):
-        gy = 155 if k in (1, 2, 3) else 156
-        for (dx, dy) in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            b.set(gx + dx, gy + dy, 49, 2)              # five empty sockets: hollow 3 px diamonds
-        b.set(gx, gy, 0, 0)
-    b.rect(mcx - 17, 158, 35, 28, 0, 1)                # cabinet
-    b.rect(mcx - 16, 159, 33, 26, 52, 2)
-    b.rect(mcx - 16, 159, 3, 26, 50, 2)
-    b.rect(mcx - 12, 162, 25, 14, 0, 0)               # the dead screen
-    b.rect(mcx - 11, 163, 23, 12, 0, 0)
-    b.line(mcx - 9, 165, mcx - 6, 165, 54, 0)
-    b.rect(mcx - 16, 178, 33, 4, 51, 2)                # deck
-    b.set(mcx - 9, 177, 1, 1)                          # stick
-    b.set(mcx - 9, 178, 0, 1)
-    b.rect(mcx + 6, 178, 3, 2, 8, 1)                   # A button
+    # 3. Sand and turf
+    for y in range(H):
+        for x in range(W):
+            if not land[y * W + x]:
+                continue
+            d = dist[y * W + x]
+            by = ba.BAYER4[y & 3][x & 3] / 16.0
+            sand_w = 0
+            if beach(x, y):
+                sand_w = 5 + int(2.5 * ba.vnoise(x * 0.09, y * 0.09, seed=162) + 2)
+            in_cove = cove(x, y) < 1.18
+            if d <= 1 and not (sand_w or in_cove):
+                b.set(x, y, 0, 2)                                           # the land's outline over rock
+            elif in_cove and d <= 16:
+                # the tide's flats: pale rippled sand, darker where it is still wet near the water
+                rip = (y + int(2.2 * math.sin(x * 0.42))) % 4 == 0
+                c = 29 if (d <= 2 or (rip and d <= 9)) else (31 if (rip or d <= 4) else 18)
+                b.set(x, y, c, 2)
+            elif d <= sand_w:
+                c = 29 if d <= 1 else (31 if (d <= 2 or _hash01(x, y, 66) > 0.9) else 18)
+                b.set(x, y, c, 2)
+            else:
+                # turf, lit from the upper left over the rolling ground
+                gx = height(x + 2, y) - height(x - 2, y)
+                gy = height(x, y + 2) - height(x, y - 2)
+                v = 0.5 - 4.2 * gx - 5.5 * gy + (by - 0.5) * 0.3 + 0.16 * ba.vnoise(x * 0.16, y * 0.16, seed=163)
+                if d <= sand_w + 2 or (d <= 3 and not sand_w):
+                    v -= 0.35                                               # a darker lip where the turf ends
+                c = 47 if v > 1.4 else (39 if v > 0.92 else (3 if v > 0.1 else (32 if v > -0.4 else 58)))
+                b.set(x, y, c, 2)
 
-    # The terrace's flight of steps from the machine's right down to the bridge's foot, seen from above: a
-    # pale stone strip crossed by the treads' dark edges
-    b.rect(101, 185, 15, 6, 0, 1)
-    b.rect(102, 186, 13, 4, 31, 3)
-    for tx in (105, 108, 111, 114):
-        b.line(tx, 186, tx, 189, 34, 2)
+    # 4. The cove with its tide out: the bay's floor bared as wet rippled sand back to a far waterline, the pool
+    #    the tide left, the staves stranded on the sand, Chill's rock
+    for y in range(116, 164):
+        for x in range(140, 212):
+            if land[y * W + x] or cove(x, y) >= 1.0:
+                continue
+            edge = 157 + 3.0 * math.sin(y * 0.21)
+            if x < edge:
+                # the water that is left: foam along the far waterline, pale shallows behind it
+                c = 7 if x >= edge - 1.5 else (27 if (x >= edge - 4 or ba.BAYER4[y & 3][x & 3] < 6) else 12)
+                b.set(x, y, c, 2)
+                continue
+            rip = (y + int(2.2 * math.sin(x * 0.42))) % 4 == 0
+            b.set(x, y, 29 if (rip or x < edge + 3) else (35 if (x + y) % 7 == 0 else 31), 2)
+    for y in range(132, 152):
+        for x in range(174, 204):
+            q = math.hypot((x - 188.0) / 11.0, (y - 142.0) / 6.0)
+            if q < 1.0:
+                b.set(x, y, 0 if q > 0.86 else (27 if q > 0.66 else (12 if (x + y) % 5 else 7)), 2)
+    for k in range(5):
+        for x in range(160, 206):
+            y = 126 + k * 2 + int(round(3.0 * math.sin((x - 160) * 0.07 + 0.4)))
+            if b.get(x, y) in (18, 31, 29, 35) and (x + k * 3) % 11 < 9:
+                b.set(x, y, 54, 2)
+    for nx, ny in ((166, 131), (181, 127), (199, 133)):                    # notes lying where the water left them
+        b.rect(nx, ny, 3, 2, 0, 2)
+        b.line(nx + 3, ny, nx + 5, ny - 4, 0, 2)
+        b.set(nx + 6, ny - 3, 0, 2)
+    b.ellipse(170, 148, 5, 3, 0, 2)
+    b.ellipse(170, 147, 4, 2.4, 50, 2)
+    b.ellipse(169, 146, 2.4, 1.2, 49, 2)
 
-    # 7. BRICK VALLEY (180, 182): the gatehouse with its slate pyramid roof
-    vx, vy = 180, 182
-    b.rect(vx - 13, vy - 22, 26, 28, 0, 1)
-    b.rect(vx - 12, vy - 21, 24, 26, 4, 2)
-    b.rect(vx - 12, vy - 21, 24, 4, 33, 3)
-    for row in range(3):
-        for col in range(3):
-            b.rect(vx - 10 + col * 8 + (row & 1) * 3, vy - 15 + row * 5, 5, 1, 33, 1)
-    b.rect(vx - 6, vy - 8, 12, 14, 0, 0)
-    b.rect(vx - 5, vy - 7, 10, 13, 55, 0)
-    b.poly([(vx - 15, vy - 21), (vx, vy - 36), (vx + 15, vy - 21)], 0, 1)
-    b.poly([(vx - 12, vy - 22), (vx, vy - 33), (vx + 12, vy - 22)], 54, 1)
-    b.poly([(vx - 12, vy - 22), (vx, vy - 33), (vx, vy - 22)], 51, 2)
+    # 5. Trees in clumps, spacing out the places
+    for cx, cy, r in ((184, 52, 4), (193, 48, 3), (203, 53, 4), (212, 58, 3), (196, 60, 3), (176, 60, 3), (222, 62, 3),
+                      (258, 60, 3), (266, 66, 4), (262, 118, 4), (271, 124, 3), (254, 126, 3), (246, 150, 3),
+                      (336, 100, 3), (342, 112, 4), (334, 122, 3), (344, 138, 3),
+                      (236, 168, 3), (246, 200, 4), (258, 205, 3), (272, 202, 4), (286, 206, 3), (228, 204, 3),
+                      (330, 186, 3), (322, 196, 4), (300, 200, 3), (172, 168, 3), (166, 176, 2),
+                      (52, 196, 3), (60, 203, 4), (72, 205, 3), (112, 204, 3), (100, 208, 3), (46, 178, 3),
+                      (268, 136, 4), (276, 144, 3), (262, 146, 3), (232, 132, 3), (240, 140, 4), (284, 160, 3), (276, 168, 4),
+                      (330, 78, 3), (338, 86, 3), (168, 74, 3), (176, 82, 4), (186, 100, 3), (180, 108, 3), (238, 176, 3)):
+        if is_land(cx, cy) and dist[cy * W + cx] > r + 1:
+            _map_tree(b, cx, cy, r)
 
-    # 8. CHORD COVE (184, 140): Chill's rock on the bared sand
-    b.ellipse(166, 138, 10.0, 6.5, 0, 1)
-    b.ellipse(166, 138, 8.5, 5.2, 50, 2)
-    b.ellipse(164, 135, 6.0, 2.5, 31, 3)
+    # 6. Trails: cream dots from the gatehouse to the cove, up to the maze, on to the peak's foot and down to
+    #    the theatre; the brick road runs east from the gatehouse (index.html curls its first stretch into loops)
+    _map_dots(b, [(186, 176), (192, 166), (194, 156)])
+    _map_dots(b, [(196, 180), (206, 166), (212, 148), (218, 130), (226, 116)])
+    _map_dots(b, [(254, 98), (266, 102), (276, 106)])
+    _map_dots(b, [(292, 112), (300, 124), (304, 138), (304, 146)])
+    road = [(190, 188), (200, 190), (238, 190), (256, 186), (274, 182), (290, 178), (300, 172)]
+    for (xa, ya), (xb, yb) in zip(road, road[1:]):
+        steps = max(abs(xb - xa), abs(yb - ya), 1)
+        for i in range(steps + 1):
+            x, y = int(round(xa + (xb - xa) * i / steps)), int(round(ya + (yb - ya) * i / steps))
+            if x <= 262:                                                # the blueprint's strip beside it
+                b.set(x, y - 4, 7, 2)
+                b.set(x, y - 3, 42 if x % 4 else 7, 2)
+            b.set(x, y - 2, 0, 2)
+            b.set(x, y + 2, 0, 2)
+            for dy in (-1, 0, 1):
+                brick = (x + (3 if dy == 0 else 0)) % 6 == 0
+                b.set(x, y + dy, 56 if brick else (36 if dy == -1 else 4), 2)
 
-    # 9. PAINT PEAK (300, 72): the drained cone and its tilted bucket
-    px, py = 300, 72
-    b.poly([(px - 38, py + 24), (px, py - 32), (px + 38, py + 24)], 50, 2)
-    b.poly([(px - 38, py + 24), (px, py - 32), (px - 3, py + 24)], 49, 2)
-    b.poly([(px - 16, py - 8), (px, py - 32), (px + 16, py - 8), (px + 5, py - 1), (px - 8, py - 4)], 48, 3)
-    for k in range(4):                     # dry drip scallops where the paint ran
-        b.ellipse(px - 22 + k * 14, py + 6 + (k & 1) * 4, 4.0, 5.0, 49, 2)
-    b.line(px - 38, py + 24, px, py - 32, 0, 1)
-    b.line(px + 38, py + 24, px, py - 32, 0, 1)
-    b.line(px - 38, py + 24, px + 38, py + 24, 0, 1)
-    b.poly([(px - 6, py - 42), (px + 6, py - 44), (px + 8, py - 34), (px - 4, py - 32)], 0, 1)
-    b.poly([(px - 4, py - 41), (px + 5, py - 42), (px + 6, py - 35), (px - 3, py - 34)], 6, 3)
+    b.rect(262, 180, 4, 4, 0, 2)                                            # where the roll ran out
+    b.rect(263, 181, 2, 2, 7, 2)
 
-    # 10. FOLEY THEATRE (312, 160): unlit emerald facade, headphones crest, the cloud flat on the roof
-    tx, ty = 312, 160
-    b.rect(tx - 27, ty - 22, 54, 42, 0, 1)
-    b.rect(tx - 26, ty - 21, 52, 40, 3, 1)
-    for k in range(6):
-        b.rect(tx - 22 + k * 9, ty - 18, 2, 36, 58, 1)   # fluted pilasters
-    b.rect(tx - 26, ty - 21, 52, 3, 51, 2)
-    b.rect(tx - 21, ty - 14, 42, 8, 0, 0)               # dead unlit marquee bar
-    b.rect(tx - 20, ty - 13, 40, 6, 55, 0)
-    for k in range(8):
-        b.set(tx - 17 + k * 5, ty - 10, 53, 1)
-    b.rect(tx - 9, ty - 2, 18, 22, 0, 0)
-    b.rect(tx - 8, ty - 1, 7, 21, 2, 1)                 # muted crimson curtains
-    b.rect(tx + 1, ty - 1, 7, 21, 2, 1)
-    b.ellipse(tx, ty - 25, 13.0, 4.5, 0, 1)             # the cloud, pancaked on the roof
-    b.ellipse(tx, ty - 25, 11.5, 3.4, 7, 3)
-    b.line(tx - 15, ty - 26, tx - 11, ty - 34, 0, 1)    # headphones crest, cups drooped (dead)
-    b.line(tx - 11, ty - 34, tx + 11, ty - 34, 0, 1)
-    b.line(tx + 11, ty - 34, tx + 15, ty - 26, 0, 1)
-    b.rect(tx - 19, ty - 28, 7, 7, 0, 1)
-    b.rect(tx - 18, ty - 27, 5, 5, 3, 1)
-    b.rect(tx + 12, ty - 28, 7, 7, 0, 1)
-    b.rect(tx + 13, ty - 27, 5, 5, 3, 1)
+    # 7. The brick bridge from Castle Hill to the gatehouse: its deck, three arches standing in the channel
+    for x in range(118, 172):
+        t = (x - 118) / 53.0
+        y = 190 - int(round(4.0 * math.sin(t * math.pi)))
+        b.set(x, y - 3, 0, 2)
+        b.set(x, y - 2, 36, 2)
+        b.set(x, y - 1, 4 if x % 5 else 56, 2)
+        b.set(x, y, 4 if (x + 2) % 5 else 56, 2)
+        b.set(x, y + 1, 56, 2)
+        pier = (x - 118) % 18
+        for k in range(2, 9):
+            if is_land(x, y + k):
+                break
+            arch = 2 <= pier <= 15 and k >= 2 + (0 if 4 <= pier <= 13 else 2) and k < 8
+            b.set(x, y + k, 0 if (k == 8 or pier in (0, 17)) else (1 if arch else (56 if pier in (1, 16) else 4)), 2)
+    # the blueprint's strip trailing from the terrace over the bridge and through the gatehouse
+    for x in range(104, 172):
+        t = (x - 118) / 53.0
+        y = (188 if x < 118 else 190 - int(round(4.0 * math.sin(t * math.pi)))) - 2
+        if x >= 112:
+            b.set(x, y, 7, 2)
+            b.set(x, y + 1, 42 if x % 4 else 7, 2)
 
-    # 11. MAZE MEADOW (226, 94): the hedge plateau and the obsidian arch
-    mx, my = 226, 94
-    b.rect(mx - 33, my - 21, 66, 42, 0, 1)
-    b.rect(mx - 32, my - 20, 64, 40, 32, 1)
-    walls = [(mx - 29, my - 17, 26, 4), (mx - 29, my - 17, 4, 20), (mx - 17, my - 7, 20, 4),
-             (mx + 9, my + 3, 4, 14), (mx - 29, my + 13, 32, 4), (mx + 17, my - 4, 12, 4)]
-    for wx, wy, ww, wh in walls:
-        b.rect(wx - 1, wy - 1, ww + 2, wh + 2, 0, 1)
-    for wx, wy, ww, wh in walls:
-        b.rect(wx, wy, ww, wh, 3, 2)
-        b.rect(wx, wy, ww, 1, 11, 3)
-        if ww > 6:
-            b.set(wx + ww // 2, wy, 0, 1)
-    b.rect(mx + 14, my - 20, 16, 15, 0, 0)
-    b.rect(mx + 15, my - 19, 14, 14, 55, 0)
-    b.rect(mx + 15, my - 19, 14, 1, 49, 2)
-    b.rect(mx + 18, my - 15, 8, 10, 0, 0)
-    b.set(mx + 21, my - 19, 7, 3)
+    # 8. Castle Hill: the watchtower, the Game Machine (dead screen, empty crown), its bench, the terrace's steps
+    b.rect(50, 152, 14, 30, 0, 2)
+    b.rect(51, 153, 12, 28, 50, 2)
+    b.rect(59, 153, 4, 28, 51, 2)
+    for bx in (50, 55, 60):
+        b.rect(bx, 149, 4, 4, 0, 2)
+        b.rect(bx + 1, 150, 2, 3, 49, 2)
+    for yy in range(157, 180, 5):
+        b.line(51, yy, 62, yy, 54, 2)
+    b.rect(55, 162, 3, 6, 0, 2)
+    mx = 88
+    b.ellipse(mx, 160, 15, 10, 0, 2)
+    b.rect(mx - 15, 160, 31, 26, 0, 2)
+    b.ellipse(mx, 160, 14, 9, 31, 2)
+    b.rect(mx - 14, 160, 29, 25, 31, 2)
+    b.rect(mx + 9, 158, 5, 27, 29, 2)
+    for yy in range(164, 184, 6):
+        b.line(mx - 14, yy, mx - 11, yy, 29, 2)
+        b.line(mx + 9, yy + 3, mx + 13, yy + 3, 34, 2)
+    b.ellipse(mx, 158, 11, 5, 54, 2)                                        # the crown's band
+    b.rect(mx - 11, 158, 23, 3, 31, 2)
+    for g in range(5):                                                      # five empty sockets
+        sx, sy = mx - 8 + g * 4, (156, 155, 154, 155, 156)[g]
+        b.set(sx, sy, 0, 2)
+        b.set(sx, sy - 1, 51, 2)
+    b.rect(mx - 10, 162, 21, 13, 0, 2)                                      # the dead screen
+    b.rect(mx - 9, 163, 19, 11, 55, 2)
+    b.line(mx - 7, 165, mx - 4, 165, 54, 2)
+    b.line(mx - 7, 167, mx - 6, 167, 54, 2)
+    b.rect(mx - 17, 176, 35, 5, 0, 2)                                       # the deck
+    b.rect(mx - 16, 177, 33, 2, 18, 2)
+    b.rect(mx - 16, 179, 33, 1, 29, 2)
+    b.set(mx - 8, 176, 0, 2)
+    b.set(mx - 8, 175, 54, 2)
+    b.rect(mx + 5, 175, 4, 2, 8, 2)
+    b.rect(mx - 14, 181, 29, 4, 54, 2)
+    b.rect(mx - 9, 187, 19, 2, 28, 2)                                       # the bench
+    b.rect(mx - 9, 189, 19, 1, 0, 2)
+    b.set(mx - 8, 190, 33, 2)
+    b.set(mx + 8, 190, 33, 2)
+    for j in range(4):                                                      # the steps down to the bridge
+        x0, y0 = 106 + 3 * j, 184 + j
+        b.rect(x0, y0, 2, 5, 31, 2)
+        b.rect(x0 + 2, y0, 1, 5, 5, 2)
+        b.set(x0, y0 - 1, 34, 2)
+        b.set(x0 + 1, y0 - 1, 34, 2)
+    b.rect(103, 181, 2, 3, 31, 2)
+    b.set(103, 180, 18, 2)
+    b.set(104, 180, 18, 2)
+
+    # 9. The gatehouse: brick, an arch through it, a slate roof, one window
+    gx, gy = 180, 190
+    b.rect(gx - 9, gy - 20, 19, 22, 0, 2)
+    b.rect(gx - 8, gy - 19, 17, 20, 4, 2)
+    b.rect(gx + 4, gy - 19, 5, 20, 56, 2)
+    for yy in range(gy - 16, gy, 4):
+        b.line(gx - 8, yy, gx + 8, yy, 56, 2)
+    for yy, off in ((gy - 18, 0), (gy - 14, 3), (gy - 10, 0), (gy - 6, 3)):
+        for xx in range(gx - 8 + off, gx + 4, 6):
+            b.set(xx, yy, 36, 2)
+            b.set(xx + 1, yy, 36, 2)
+    b.rect(gx - 3, gy - 8, 7, 9, 0, 2)
+    b.rect(gx - 2, gy - 9, 5, 1, 0, 2)
+    b.rect(gx - 2, gy - 15, 4, 4, 0, 2)
+    b.rect(gx - 1, gy - 14, 2, 2, 9, 2)
+    b.poly([(gx - 11, gy - 20), (gx, gy - 31), (gx + 11, gy - 20)], 0, 2)
+    b.poly([(gx - 9, gy - 21), (gx, gy - 29), (gx + 8, gy - 21)], 51, 2)
+    b.poly([(gx, gy - 29), (gx + 8, gy - 21), (gx + 1, gy - 21)], 54, 2)
+    b.line(gx - 6, gy - 22, gx - 1, gy - 27, 50, 2)
+
+    # 10. Paint Peak: the cone drained grey, old runs down its flanks, the bucket tipped on the summit, the
+    #     grey puddle at its foot
+    px, py, base = 300, 40, 104
+    for y in range(py, base + 1):
+        p = (y - py) / float(base - py)
+        hw = 2.0 + p * 30.0 + 1.5 * math.sin(y * 0.5)
+        for x in range(int(px - hw) - 1, int(px + hw) + 2):
+            u = (x - px) / hw
+            if abs(u) > 1.0:
+                continue
+            edge = abs(abs(u) - 1.0) * hw < 1.0 or y == base
+            run = math.sin(x * 0.55) * 6 + math.cos(x * 0.21) * 5
+            band = y - py - run
+            if u < -0.15:
+                c = 48 if band < 24 else (6 if band < 44 else 49)
+            elif u < 0.3:
+                c = 6 if band < 22 else (49 if band < 42 else 50)
+            else:
+                c = 49 if band < 20 else (50 if band < 40 else 51)
+            if ba.BAYER4[y & 3][x & 3] < 3 and c in (6, 49, 50):
+                c = {6: 49, 49: 50, 50: 51}[c]
+            b.set(x, y, 0 if edge else c, 2)
+    for rx, r0, r1 in ((290, 62, 80), (297, 56, 88), (305, 60, 76), (312, 70, 92), (284, 78, 94)):
+        for y in range(r0, r1):
+            b.set(rx + int(round(math.sin(y * 0.4))), y, 51, 2)
+        b.set(rx, r1, 54, 2)
+    b.poly([(295, 34), (304, 31), (307, 40), (298, 43)], 0, 2)
+    b.poly([(297, 35), (303, 33), (305, 39), (299, 41)], 6, 2)
+    b.line(297, 35, 303, 33, 48, 2)
+    b.line(300, 41, 305, 39, 50, 2)
+    b.ellipse(284, 106, 9, 4, 0, 2)
+    b.ellipse(284, 106, 8, 3, 49, 2)
+    b.ellipse(282, 105, 4, 1.4, 6, 2)
+
+    # 11. The Foley Theatre: its green front dark, its marquee dead, the carpet dull, the cloud slumped over its
+    #     roof
+    tx, ty = 312, 168
+    b.rect(tx - 16, ty - 28, 33, 30, 0, 2)
+    b.rect(tx - 15, ty - 27, 31, 28, 58, 2)
+    b.rect(tx + 9, ty - 27, 7, 28, 1, 2)
+    b.rect(tx - 15, ty - 27, 31, 2, 30, 2)                                  # the cornice, its gold dull
+    b.rect(tx - 15, ty - 1, 31, 2, 54, 2)                                   # the step
+    for cx in (tx - 13, tx - 8, tx + 6, tx + 11):
+        b.rect(cx, ty - 16, 2, 15, 32, 2)
+        b.rect(cx + 1, ty - 16, 1, 15, 3, 2)
+        b.rect(cx - 1, ty - 17, 4, 1, 30, 2)
+    b.rect(tx - 12, ty - 24, 25, 7, 0, 2)                                   # the dead marquee
+    b.rect(tx - 11, ty - 23, 23, 5, 1, 2)
+    for xx in range(tx - 10, tx + 12, 3):
+        b.set(xx, ty - 23, 51, 2)
+        b.set(xx + 1, ty - 19, 51, 2)
+    b.line(tx - 8, ty - 21, tx + 8, ty - 21, 54, 2)
+    b.rect(tx - 4, ty - 12, 9, 13, 0, 2)                                    # the doors
+    b.rect(tx - 3, ty - 11, 3, 12, 56, 2)
+    b.rect(tx + 1, ty - 11, 3, 12, 63, 2)
+    b.set(tx - 1, ty - 6, 30, 2)
+    b.set(tx + 1, ty - 6, 30, 2)
+    b.rect(tx - 3, ty + 2, 7, 5, 63, 2)                                     # the carpet down to the road
+    b.rect(tx - 4, ty + 2, 1, 5, 0, 2)
+    b.rect(tx + 4, ty + 2, 1, 5, 0, 2)
+    # the cloud: a grey heap sagging over the roof's edge, eyes shut
+    for ex, ey, rx, ry in ((tx - 8, ty - 31, 8, 5), (tx + 2, ty - 33, 9, 6), (tx + 11, ty - 30, 7, 5), (tx + 15, ty - 25, 4, 5)):
+        b.ellipse(ex, ey, rx + 1, ry + 1, 0, 2)
+    for ex, ey, rx, ry in ((tx - 8, ty - 31, 8, 5), (tx + 2, ty - 33, 9, 6), (tx + 11, ty - 30, 7, 5), (tx + 15, ty - 25, 4, 5)):
+        b.ellipse(ex, ey, rx, ry, 49, 2)
+    for ex, ey, rx, ry in ((tx - 9, ty - 33, 5, 2.4), (tx + 1, ty - 35, 6, 3), (tx + 10, ty - 32, 4, 2)):
+        b.ellipse(ex, ey, rx, ry, 48, 2)
+    b.line(tx - 16, ty - 27, tx + 12, ty - 27, 50, 2)
+    b.line(tx - 3, ty - 30, tx - 1, ty - 30, 54, 2)
+    b.line(tx + 5, ty - 30, tx + 7, ty - 30, 54, 2)
+
+    # 12. Maze Meadow: a hedge maze on pale paving, the dark arch in its north wall, the court in its south half
+    #     (where index.html lays the scrambled tiles)
+    x0, y0, x1, y1 = 198, 64, 254, 112
+    b.rect(x0 - 1, y0 - 1, x1 - x0 + 3, y1 - y0 + 4, 0, 2)
+    b.rect(x0, y0, x1 - x0 + 1, y1 - y0 + 2, 31, 2)
+    for y in range(y0, y1 + 2):
+        for x in range(x0, x1 + 1):
+            if _hash01(x, y, 67) > 0.92:
+                b.set(x, y, 18, 2)
+            elif (x + y * 2) % 9 == 0:
+                b.set(x, y, 35, 2)
+
+    def hedge_h(hx: int, hy: int, hw: int) -> None:
+        """A hedge running across: its lit top, its face, its shadow on the paving."""
+        b.rect(hx, hy, hw, 1, 39, 2)
+        b.rect(hx, hy + 1, hw, 1, 3, 2)
+        b.rect(hx, hy + 2, hw, 1, 58, 2)
+        b.rect(hx, hy + 3, hw, 1, 0, 2)
+        for xx in range(hx + 1, hx + hw, 4):
+            b.set(xx, hy, 47, 3)
+
+    def hedge_v(hx: int, hy: int, hh: int) -> None:
+        """A hedge running away: lit on its left, dark on its right."""
+        b.rect(hx, hy, 1, hh, 3, 2)
+        b.rect(hx + 1, hy, 1, hh, 58, 2)
+        b.rect(hx + 2, hy + 1, 1, hh, 0, 2)
+        b.set(hx, hy, 39, 2)
+        b.set(hx + 1, hy, 39, 2)
+
+    gx = lambda i: x0 + 3 + 6 * i
+    gy = lambda j: y0 + 4 + 6 * j
+    for i, j0, j1 in ((1, 0, 1), (2, 2, 3), (3, 1, 2), (3, 3, 4), (5, 0, 1), (5, 2, 3), (6, 1, 2), (7, 2, 4), (8, 0, 1), (4, 1, 2)):
+        hedge_v(gx(i), gy(j0), gy(j1) - gy(j0) + 2)
+    for j, i0, i1 in ((1, 1, 3), (1, 6, 8), (2, 0, 2), (2, 4, 5), (2, 7, 8), (3, 3, 6), (3, 0, 1), (4, 0, 3), (4, 5, 8)):
+        hedge_h(gx(i0), gy(j), gx(i1) - gx(i0) + 2)
+    hedge_v(x0, y0, y1 - y0)                                                # outer walls
+    hedge_v(x1 - 1, y0, y1 - y0)
+    hedge_h(x0, y0, 24)
+    hedge_h(x0 + 33, y0, 24)
+    hedge_h(x0, y1 - 2, 22)
+    hedge_h(x0 + 34, y1 - 2, 23)
+    b.rect(221, y0 - 7, 11, 11, 0, 2)                                       # the dark arch
+    b.rect(222, y0 - 6, 9, 10, 55, 2)
+    b.rect(224, y0 - 2, 5, 6, 0, 2)
+    b.line(222, y0 - 6, 230, y0 - 6, 49, 2)
+    b.line(222, y0 - 5, 222, y0 - 1, 51, 2)
+
+    # 13. A compass star in the open sea, north up, and two rocks off the west shore
+    cx, cy = 52, 60
+    for k in range(1, 8):
+        b.set(cx, cy - k, 7 if k < 7 else 48, 2)
+        b.set(cx, cy + k, 21, 2)
+        if k < 6:
+            b.set(cx - k, cy, 21, 2)
+            b.set(cx + k, cy, 21, 2)
+        if k < 4:
+            for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+                b.set(cx + sx * k, cy + sy * k, 12, 2)
+    b.set(cx, cy, 7, 2)
+    b.set(cx - 1, cy - 5, 7, 2)
+    b.set(cx + 1, cy - 5, 7, 2)
+    for rx, ry in ((132, 112), (140, 118)):
+        b.rect(rx - 2, ry - 2, 5, 4, 54, 2)
+        b.rect(rx - 1, ry - 3, 3, 1, 54, 2)
+        b.rect(rx - 1, ry - 2, 2, 2, 49, 2)
+        b.line(rx - 3, ry + 2, rx + 3, ry + 2, 7, 2)
     return b
 
 
@@ -2686,6 +2950,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         },
         "shot16": {
             "duration": 2.75,
+            "beacons": [{"key": k, "x": x, "y": y} for k, x, y in S16_BEACONS],
+            "moy": list(S16_MOY),
         },
     }
 
