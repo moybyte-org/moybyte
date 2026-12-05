@@ -419,11 +419,10 @@ Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
 `lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
 never meets L03 either. `text_editor` needs what the Python front end holds
 beyond the C engine: the text editor's drawing and its document (`ui.doc`,
-`runtime/uitree/uitree_editor.py`, `uitree_doc.py`); it also decodes every
-picture named by an image value (`ui.image`, `ui.pictures`, a card's
-`image=`, `uitree_pics.py`). A Lua app's frame runs in moycore on the C
-engine alone, which holds none of those bodies;
-`tests/uitree_contract/known.json` lists each gap.
+`runtime/uitree/uitree_editor.py`, `uitree_doc.py`). A Lua app's frame runs
+in moycore on the C engine alone, which holds neither;
+`tests/uitree_contract/known.json` lists each gap. Pictures are the C
+engine's on both fronts (Pictures, below).
 
 Panes take their head, then their props and body:
 `ui.panes("row", "ws", { focused = "cur" }, function() ... end)` (the key
@@ -790,6 +789,59 @@ A canvas in a rows' body, or a table's child that draws the table's rows
 
 A foot of `look="band"` lies edge to edge under a rule, its rows as tall as
 their tallest canvas: `runtime/apps/music_app.py` draws what plays this way.
+
+### Pictures
+
+An image value names a picture the engine finds, decodes, keeps and draws,
+your app running no code for it: `image.store("KIND/NAME")` a drawing in the
+console's store (`"drawings/Cat"`), `image.own("KEY")` one your app puts,
+`image.cart(PATH)` a cart's cover. An image state or model field
+(`ui.IMAGE`) holds one or none, and a card's `image=` names it (`".pic"`),
+as `picture(image)`'s head does. Your own pictures are
+`ui.pictures.put(KEY, ...)`: its bytes (`data=`, a cover PNG or a
+`.moyimg`), an indexed drawing in the console's 64 colours (`w=`, `h=`,
+`pixels=`), or a drawer the engine calls at the card's size (`render=`, a
+function of `(w, h)` answering a layer that size, `None` where it cannot);
+`ui.pictures.drop(KEY)` takes one back, and `ui.pictures.changed("KIND/NAME")`
+says a store file was written. A put or a drop runs in a handler (S06).
+
+- **Python:** `ui.image.own("KEY")`, `pic=ui.IMAGE` in a model,
+  `ui.pictures.put("KEY", render=draw)`, `render(w, h)` answering a canvas
+  layer.
+- **Lua:** `ui.image.own("KEY")`, `pic = ui.IMAGE` in a model (nil, no
+  picture, until written), `ui.picture("cover", { side = 64 })`,
+  `ui.pictures.put("KEY", { render = function(w, h) local l = make_layer(w, h)
+  ... return l end })`, `{ data = BYTES }`, `{ w = 4, h = 2, pixels = TEXT }`.
+
+A card shows its icon tile until its picture lands, one decoded a frame
+before the frame paints, and keeps it while the page is in view; a picture
+that does not decode fails, traced once, until its source moves. A drawing
+stands whole in its tile at its own aspect; a cover PNG and a drawn picture
+fill it, and the engine copies a drawn picture's pixels and gives the layer
+back at once. The decisions, owner/main session 2026-12-05:
+
+1. **One picture body, in C, for every front**
+   (`native/moy_uitree/moy_uitree_pics.c`, moy_uitree.h's THE PICTURE BODY):
+   the owed pictures, the decoding (`native/moy_png` for a cover PNG,
+   native/moy_store's moy_img for a drawing), the budget (two glasses of
+   RGB565, the least recently drawn picture out of view let go first) and
+   the drawing into the card's tile. A front keeps only the sources:
+   `runtime/uitree/uitree_pics.py` on Python, `runtime/run/uitree_engine.lua`
+   on Lua.
+2. **Colour depth follows the canvas.** Every canvas a page draws into is
+   RGB565 (the RUN sink asserts it, `native/moy_ui/moy_ui_run.c`): a cover
+   draws as it is, in the canvas's wire order, and a drawing's MOY64 indices
+   resolve through the console palette. A canvas that holds indices takes a
+   cover's nearest palette entry, the mapping `native/moy_png`'s
+   `MOY_PNG_INDEX` makes, never a second quantiser.
+3. **A Lua app reads the pictures a Python app may, under the same
+   permissions.** Its own folder freely: read a file of its cart and put
+   its bytes. The console's store (`image.store`) only through the files it
+   holds, the kind of its granted folder alone (`files:pictures` reads
+   `drawings/`; Lua's `files.kind` names it). A cart's cover (`image.cart`)
+   is the shell's cover cache, which the shell's own `carts` role carries
+   and no Lua app holds: its card shows its icon. `render=` follows Python's
+   rule: a layer of exactly the size asked, else the picture fails.
 
 ### Documents and the text editor
 
@@ -1320,7 +1372,8 @@ verbs are `files.list`, `load_text`/`save_text`, `load`/`save`, `rename`,
 `(None, None)`, as `load`, where the name names nothing), `restore(name)`
 (that name back out of the trash: an undo of the delete), `duplicate`, `new_name(title)` (what a typed name
 may be stored as) and `badge(name)` (the row's short label, `MD`, `TXT`,
-`JSON`, `PY`, `LUA`). Storage answers `(value, err)` and never raises (Lua:
+`JSON`, `PY`, `LUA`); `files.kind` names the kind its folder holds
+(`files:pictures` holds `drawings`). Storage answers `(value, err)` and never raises (Lua:
 two results), `err` being `None` or why. In Lua the standard `io` and `os`
 libraries work in that one folder: `"notes.txt"` is a document there, a path
 that climbs, starts at `/` or names a folder is refused with

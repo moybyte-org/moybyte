@@ -102,6 +102,30 @@ local function describe(v)
   return "a table"
 end
 
+-- -- images: where the engine finds a picture --------------------------------------
+--
+-- An image value names a picture the engine finds, decodes, keeps and veils, the app running no
+-- code for it (the C picture body, native/moy_uitree/moy_uitree.h): image.store("KIND/NAME") a
+-- drawing in the console's store (read through the files the app holds, its own kind alone),
+-- image.own("KEY") one the app puts (ui.pictures), image.cart(PATH) a cart's cover (the shell's
+-- cover cache, which no Lua app holds: it shows its icon). A value is whole, one per picture, so
+-- == compares them; tostring is its text, "kind:key", the engine's.
+local ImageMT = {}
+ImageMT.__tostring = function(v) return v.kind .. ":" .. v.key end
+ImageMT.__newindex = function() error("an image value is whole; write a new one", 2) end
+local IMAGES = setmetatable({}, { __mode = "v" })
+local function image_of(kind, key)
+  local text = kind .. ":" .. key
+  local v = IMAGES[text]
+  if v == nil then
+    v = setmetatable({}, ImageMT)
+    rawset(v, "kind", kind)
+    rawset(v, "key", key)
+    IMAGES[text] = v
+  end
+  return v
+end
+
 local function sorted_keys(t, pre)
   local ks = {}
   for k in pairs(t) do ks[#ks + 1] = (pre or "") .. tostring(k) end
@@ -177,7 +201,7 @@ local function tname(ty)
   elseif ty.t == "rowof" then s = "a row of " .. q(ty.model)
   else
     s = ({ bool = "a bool", int = "an int", number = "a number", text = "a text", record = "a record",
-           model = "a model" })[ty.t]
+           model = "a model", image = "an image" })[ty.t]
   end
   return s .. (ty.opt and " (optional)" or "")
 end
@@ -277,6 +301,91 @@ function T.model(t)
   return setmetatable({ t = "model", key = key, fields = fields, order = order }, ModelDeclMT)
 end
 
+-- an image state or field: nil, no picture, until written (its zero); a value is ui.image.store/own/cart's
+T.IMAGE = setmetatable({ t = "image", opt = true }, TypeMT)
+
+T.image = {}
+function T.image.store(path)
+  if type(path) ~= "string" or select(2, path:gsub("/", "")) ~= 1 or path:find("^/") or path:find("/$") then
+    fail("S02", where(), "ui.image.store(" .. describe(path) .. "): a store path is KIND/NAME", "KIND/NAME", describe(path),
+         "ui.image.store(\"drawings/Cat\")")
+  end
+  return image_of("store", path)
+end
+local function image_key(verb, key)
+  if type(key) ~= "string" or key == "" then
+    fail("S02", where(), "ui.image." .. verb .. " takes a non-empty text", "a text", describe(key),
+         "ui.image.own(\"KEY\") for one the app puts, ui.image.cart(cart.path) for a cart's cover")
+  end
+  return key
+end
+function T.image.own(key) return image_of("own", image_key("own", key)) end
+function T.image.cart(path) return image_of("cart", image_key("cart", path)) end
+
+-- the app's own pictures, which image.own(KEY) names: bytes the engine decodes (a cover PNG or a
+-- .moyimg, e.g. read from the cart's own files), an indexed drawing in the console's 64 colours
+-- (w, h, pixels: a string of w * h indices), or one the app draws when the engine asks (render =
+-- function(w, h) answering a make_layer layer of that size, nil where it cannot; clear = true
+-- leaves out its corner's colour). A put or a drop runs in a handler (S06).
+local PICS = {}
+local BACK_PICS = { moved = nil }       -- the back end's: a picture's source moved
+local function pic_moved(text) if BACK_PICS.moved then BACK_PICS.moved(text) end end
+local function in_a_handler(verb, key)
+  if not in_handler then
+    fail("S06", where(), "ui.pictures." .. verb .. "(" .. describe(key) .. ") outside a handler", "a handler",
+         sealed and "a call from a service or a callback" or "a call at the module's top level",
+         "call it in a handler, or in the opened hook")
+  end
+end
+T.pictures = {}
+function T.pictures.put(key, o)
+  in_a_handler("put", key)
+  local at = where()
+  if type(key) ~= "string" or key == "" or type(o) ~= "table" then
+    fail("S02", at, "ui.pictures.put takes a key and a table", "(KEY, { data = ... })", describe(key))
+  end
+  local forms = (o.data ~= nil and 1 or 0) + (o.pixels ~= nil and 1 or 0) + (o.render ~= nil and 1 or 0)
+  if forms ~= 1 then
+    fail("S02", at, "ui.pictures.put(" .. q(key) .. "): bytes (data =), an indexed drawing (w =, h =, pixels =) or a drawer (render =)",
+         "one of them", forms .. " of them")
+  end
+  if o.clear ~= nil and (o.clear ~= true or o.render == nil) then
+    fail("S02", at, "ui.pictures.put(" .. q(key) .. "): clear = true is a drawn picture's (render =)", "clear = true beside render =",
+         describe(o.clear))
+  end
+  if o.pixels ~= nil then
+    if math.type(o.w) ~= "integer" or math.type(o.h) ~= "integer" or type(o.pixels) ~= "string" or #o.pixels ~= o.w * o.h then
+      fail("S02", at, "ui.pictures.put(" .. q(key) .. "): pixels are w * h palette indices", "a text of w * h bytes",
+           "w=" .. tostring(o.w) .. " h=" .. tostring(o.h))
+    end
+    PICS[key] = { w = o.w, h = o.h, pixels = o.pixels }
+  elseif o.render ~= nil then
+    if type(o.render) ~= "function" then
+      fail("S02", at, "ui.pictures.put(" .. q(key) .. "): render = is a function of (w, h)", "a function", describe(o.render))
+    end
+    PICS[key] = { render = o.render, clear = o.clear == true }
+  else
+    if type(o.data) ~= "string" then
+      fail("S02", at, "ui.pictures.put(" .. q(key) .. "): data = is the picture's bytes", "a text", describe(o.data))
+    end
+    PICS[key] = { data = o.data }
+  end
+  pic_moved("own:" .. key)
+end
+function T.pictures.drop(key)
+  in_a_handler("drop", key)
+  PICS[key] = nil
+  pic_moved("own:" .. tostring(key))
+end
+-- the store file image.store(path) names was written: its pictures go, and a card showing it reads
+-- the file again
+function T.pictures.changed(path)
+  if type(path) ~= "string" or select(2, path:gsub("/", "")) ~= 1 then
+    fail("S02", where(), "ui.pictures.changed(" .. describe(path) .. "): a store path is KIND/NAME", "KIND/NAME", describe(path))
+  end
+  pic_moved("store:" .. path)
+end
+
 function T.row_of(model)
   if type(model) ~= "string" then fail("S11", where(), "ui.row_of names " .. describe(model), "a model's name", describe(model)) end
   return setmetatable({ t = "rowof", model = model }, RowOfMT)
@@ -302,6 +411,7 @@ local function mismatch(ty, v)
   if t == "number" then return type(v) ~= "number" and describe(v) or nil end
   if t == "text" then return type(v) ~= "string" and describe(v) or nil end
   if t == "enum" then return (type(v) ~= "string" or not ty.set[v]) and describe(v) or nil end
+  if t == "image" then return v ~= nil and getmetatable(v) ~= ImageMT and describe(v) or nil end
   return describe(v)
 end
 
@@ -1506,7 +1616,7 @@ if CHECK == nil then
   fail("E00", "load", "the UI tree's checks are not in this build", "a build with native/moy_uitree", "none")
 end
 -- what the table has that this layer does not build yet
-local OWN = { ["card.image"] = false }
+local OWN = {}
 -- a parent's prop the table lets every child carry: the one kind the layer builds it on, beside
 -- the kinds whose own prop it is
 local CHILD = { span = "button", grow = "field" }
@@ -1694,15 +1804,19 @@ function T.month(o)
   return n
 end
 
--- a picture at its own place: its icon on a tinted tile; look="tile" a carousel's tile of its own,
--- its shadow round it; on= the action a tap on it or Enter fires, which makes it a stop
-function T.picture(o, extra)
+-- a picture at its own place: image state NAME's picture, its icon on a tinted tile while it has
+-- none (with no NAME the icon's tile alone); look="tile" a carousel's tile of its own, its shadow
+-- round it; on= the action a tap on it or Enter fires, which makes it a stop
+function T.picture(name, o, extra)
   local at = where()
   local n = node("picture", at)
-  if type(o) ~= "table" or extra ~= nil then
-    fail("N01", at, "ui.picture takes its props alone", "ui.picture({ icon = \"games\", side = 64 })", describe(o))
+  if type(name) == "table" and o == nil then name, o = nil, name end
+  if (name ~= nil and type(name) ~= "string") or type(o) ~= "table" or extra ~= nil then
+    fail("N01", at, "ui.picture takes an image state's name, then its props", "ui.picture(\"cover\", { icon = \"games\", side = 64 })",
+         describe(name))
   end
   n.o = check_opts("picture", o, at)
+  if name ~= nil then n.o.image = name end
   if n.o.on then use_action(n.o.on, "none", at, "ui.picture's on", true) end
   return n
 end
@@ -3054,7 +3168,7 @@ end
 T._in = {
   T = T, V = V, VER = VER, DECL = DECL, ACTIONS = ACTIONS, ACTION_ORDER = ACTION_ORDER, LABELS = LABELS,
   KEYMAP = KEYMAP, KEYS_ON = KEYS_ON, live = live, SYS = SYS, STOPS = STOPS, DERIVED = DERIVED, stack = stack, R = R,
-  BACK = BACK, ModelMT = ModelMT,
+  BACK = BACK, ModelMT = ModelMT, PICS = PICS, BACK_PICS = BACK_PICS,
   fail = fail, q = q, show = show, trace = trace, lookup = lookup, render = render, cond = cond, truthy = truthy,
   frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, page_title = page_title,
   model_of = model_of, touched = touched, bump = function() GEN = GEN + 1 end,

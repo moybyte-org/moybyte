@@ -1596,3 +1596,85 @@ ui.page("home", function() ui.label("Hi") end, { title = "Home", shown = "nothin
     err = ws.run.player.cart_error
     assert err and "error[A01]" in err and "nothing_here" in err, err
     ws.spine.exit_to_caller()
+
+
+PICS = ('ui.app("Pics", { icon = "calc" })\n'
+        'local s = ui.state { art = ui.model { key = "id", id = "", pic = ui.IMAGE }, cover = ui.IMAGE }\n'
+        'ui.action("open", "Open", function(row) end, { takes = "row" })\n'
+        'ui.hook("opened", function()\n'
+        '  ui.pictures.put("dots", { w = 4, h = 2, pixels = string.rep(string.char(8), 8) })\n'
+        '  ui.pictures.put("drawn", { render = function(w, h)\n'
+        '    local l = make_layer(w, h)\n'
+        '    l:rect(0, 0, w, h, 11)\n'
+        '    return l\n'
+        '  end })\n'
+        '  s.art:set({ { id = "a", pic = ui.image.own("dots") }, { id = "b", pic = ui.image.own("drawn") },\n'
+        '              { id = "c", pic = ui.image.store("drawings/cat") }, { id = "d" } })\n'
+        '  s.cover = ui.image.own("dots")\n'
+        'end)\n'
+        'ui.page("p", function()\n'
+        '  ui.picture("cover", { side = 40 })\n'
+        '  ui.cards("art", { w = 60, h = 48 }, function() ui.card("open", { label = "{.id}", image = ".pic" }) end)\n'
+        'end)\n')
+
+
+def test_a_lua_apps_pictures_are_the_c_bodys_one_a_frame_and_drawn_into_its_cards(tmp_path):
+    """A Lua app's cards and picture show image values through the C picture
+    body: its own indexed drawing and a picture it draws into a layer when
+    the body asks, each decoded on a frame of its own before the frame paints
+    and drawn in its tile; a store drawing with no files granted fails, traced
+    once, and its card keeps its icon."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Pics", PICS)
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Pics")
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    pics = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["image"]]
+    decoded = [p for p in pics if " decoded, " in p]
+    assert {p.split()[1] for p in decoded} == {"own:dots", "own:drawn"}, pics
+    assert any(p.startswith("image store:drawings/cat") and p.endswith("failed: no file drawings/cat")
+               for p in pics), pics
+    shot = bytes(drv.rgb888())
+    from device import device_canvas
+    seen = {shot[i:i + 3] for i in range(0, len(shot), 3)}
+    for c in (8, 11):           # MOY64's red and green: the drawing's and the layer's
+        assert device_canvas.MOY64_RGB[3 * c:3 * c + 3] in seen, c
+
+
+def test_a_lua_app_reads_a_store_drawing_through_the_files_it_holds(tmp_path):
+    """image.store reads the console's store through the files the app
+    holds, its folder's kind alone (files:pictures holds drawings): the
+    drawing decodes, letterboxed in its card, where the same page with no
+    files granted failed (the test above)."""
+    import json as _json
+    from runtime import host_app, moy_carts
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    d = _cart(carts, "Pics", PICS)
+    man_path = os.path.join(d, "manifest.json")
+    with open(man_path) as fh:
+        man = _json.load(fh)
+    man["moybyte"]["permissions"] = ["files:pictures"]
+    with open(man_path, "w") as fh:
+        _json.dump(man, fh)
+    moy_carts.save_file("drawings", "cat", moy_carts.encode_moyimg(32, 16, bytes([12]) * (32 * 16)), carts)
+    ws, drv, frame, open_cart = _console(carts)
+    from runtime import app_perms
+    (cart,) = [c for c in ws.carts.all if c.get("title") == "Pics"]
+    ws.consent.record(app_perms.app_id(cart), ["files:pictures"])      # the player said yes
+    seq = moy_log.next()
+    open_cart(ws, "Pics")
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    pics = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["image"]]
+    assert any(p.startswith("image store:drawings/cat ") and " decoded, " in p for p in pics), pics
