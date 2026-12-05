@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFont
 import build_assets as ba
 
 # ---------------------------------------------------------------------------
-# THE MEDIUM GRASSY TERRACE (BG-TERRACE-MED): Shot 06's and 13-15's stage, and the close view's machine
+# THE MEDIUM GRASSY TERRACE (BG-TERRACE-MED): Shot 06's and 13-15's stage, and the machine of Shot 01's close view
 # Reused by Shots 02, 06, 13, 15 (coords match moy_island_coldopen_animatic Round 4):
 #   - Game Machine body: x=74..198 (centre=136), arch top y=34, CRT x=90..182 y=68..132 (92x64)
 #   - 5 canonical gems L->R (R-B-Y-G-K): x=96, 116, 136, 156, 176
@@ -733,7 +733,7 @@ def make_s02_game_machine(
 #   1) Shot 01 01_sky + 03_distant_sea (far muted sunrise seen out through CRT glass)
 #   2) s03_crt_backdrop (exterior sunlit Castle Hill terrace parapet & bay rim, mid muted)
 #   3) The library's close sheets x3 at focus saturation, mirrored (index.html)
-#   4) What the glass shows from behind: the frozen picture's ghost and the buffering ring, glitch/coughed pixel
+#   4) What the glass shows from behind: the game's sprites and the buffering ring, glitch/coughed pixel
 #   5) s03_crt_bezel (dark rounded inner CRT tube housing, beveled frame, corner mounting bolts & power LED)
 # ---------------------------------------------------------------------------
 S03_AX, S03_AY, S03_AW, S03_AH = 46, 30, 292, 180
@@ -2943,10 +2943,10 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_tdeck.png",        ("tdeck", 5.20, "morning", "shot01"), 1),
         ("screenshot_shot02_desk.png",  ("desk",  1.70, "morning", "shot02"), 3),
         ("screenshot_shot02_tdeck.png", ("tdeck", 3.95, "morning", "shot02"), 1),
-        ("screenshot_shot03_desk.png",  ("desk",  1.45, "morning", "shot03"), 3),
-        ("screenshot_shot03_tdeck.png", ("tdeck", 0.90, "morning", "shot03"), 1),
-        ("screenshot_shot04_desk.png",  ("desk",  0.70, "morning", "shot04"), 3),
-        ("screenshot_shot04_tdeck.png", ("tdeck", 3.10, "morning", "shot04"), 1),
+        ("screenshot_shot03_desk.png",  ("desk",  0.90, "morning", "shot03"), 3),
+        ("screenshot_shot03_tdeck.png", ("tdeck", 1.30, "morning", "shot03"), 1),
+        ("screenshot_shot04_desk.png",  ("desk",  0.50, "morning", "shot04"), 3),
+        ("screenshot_shot04_tdeck.png", ("tdeck", 2.60, "morning", "shot04"), 1),
         ("screenshot_shot05_desk.png",  ("desk",  2.36, "morning", "shot05"), 3),
         ("screenshot_shot05_tdeck.png", ("tdeck", 1.62, "morning", "shot05"), 1),
         ("screenshot_shot06_desk.png",  ("desk",  2.04, "morning", "shot06"), 3),
@@ -3002,12 +3002,12 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
     samples = [
         ("Shot 01 — Desk (t=2.55s · Cartridge clunks in)",     "desk",  2.55, "morning", "shot01"),
         ("Shot 01 — T-Deck (t=5.20s · Boot animation)",        "tdeck", 5.20, "morning", "shot01"),
-        ("Shot 02 — Desk (lt=1.70s · Bump A, little Moy up)",  "desk",  1.70, "morning", "shot02"),
+        ("Shot 02 — Desk (lt=1.70s · Stick nudge, a jump)",    "desk",  1.70, "morning", "shot02"),
         ("Shot 02 — T-Deck (lt=3.95s · Frozen: the ring)",     "tdeck", 3.95, "morning", "shot02"),
-        ("Shot 03 — Desk (lt=1.45s · Fake-out: sharp again)",  "desk",  1.45, "morning", "shot03"),
-        ("Shot 03 — T-Deck (lt=0.90s · Waiting on the ring)",  "tdeck", 0.90, "morning", "shot03"),
-        ("Shot 04 — Desk (lt=0.70s · Second fake-out: hope)",  "desk",  0.70, "morning", "shot04"),
-        ("Shot 04 — T-Deck (lt=3.10s · Ring stops: twitch)",   "tdeck", 3.10, "morning", "shot04"),
+        ("Shot 03 — Desk (lt=0.90s · Fake-out: sharp again)",  "desk",  0.90, "morning", "shot03"),
+        ("Shot 03 — T-Deck (lt=1.30s · Frozen again: sag)",    "tdeck", 1.30, "morning", "shot03"),
+        ("Shot 04 — Desk (lt=0.50s · Second fake-out: hope)",  "desk",  0.50, "morning", "shot04"),
+        ("Shot 04 — T-Deck (lt=2.60s · Ring stops: twitch)",   "tdeck", 2.60, "morning", "shot04"),
         ("Shot 05 — Desk (lt=2.36s · Feral mash + terror)",    "desk",  2.36, "morning", "shot05"),
         ("Shot 05 — T-Deck (lt=1.62s · Wet burp + steam)",     "tdeck", 1.62, "morning", "shot05"),
         ("Shot 06 — Desk (lt=2.04s · 5 gems champagne pop)",   "desk",  2.04, "morning", "shot06"),

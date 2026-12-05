@@ -93,15 +93,17 @@ gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
    per zone (red, blue, yellow, green, black), with a two-seat wooden bench
    centred in front of it. Moy, tiny, slots the cartridge into the machine
    with a push of its body; the screen comes on and the console's boot
-   animation plays. Moy and Zip hop onto the bench and play: each time Moy
-   bonks the A button, the little Moy on the screen jumps.
+   animation plays. Moy and Zip hop onto the bench, Moy at the joystick and
+   Zip beside the A button, and Moy plays: each time it leans into the stick,
+   the little Moy on the screen jumps.
 3. Then the game buffers like a video: its picture turns to blocks,
    stutters and stops dead under a turning ring of dots. From inside the machine
    looking out through the screen, Moy's and Zip's big faces watch the ring:
    twice the picture comes back for a frame and freezes again. Zip, wanting
    to play, hops faster and faster as impatient faces build beside worried
    Moy, and the ring stops.
-4. Still behind the glass, Zip can't wait and mashes the A button right
+4. Still behind the glass, Zip can't wait and mashes the A button, which
+   nobody has touched, right
    below the glass with its side, faster and faster, while the machine burps, steams,
    and rattles and Moy's giant face grows worried. Cutting back outside,
    it holds a brief fake-out pause and bursts on Zip's one last body tap
