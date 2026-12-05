@@ -190,15 +190,15 @@ def test_a_uart_handle_writes_and_reads_what_waits():
     assert _kset(pid, h, "baudrate=115200 bits=7 parity=even stop=2 timeout=5") == 0
     assert _kset(pid, h, "speed=3") == H.BAD
     assert _kset(pid, h, "parity=0") == H.BAD
-    assert _kset(pid, h, "tx=20") == H.BAD                # a bus's pins are its open's
+    assert _kset(pid, h, "tx=28") == H.BAD                # a bus's pins are its open's
     assert _kxfer(pid, h, b"x", 1) == H.BAD and _kget(pid, h, "baudrate") == H.BAD
     assert _kclose(pid, h) == 0 and N.pin_state(47) == N.PIN_SAFE
 
 
 def test_a_uart_handle_takes_other_pins_of_the_gpio_row():
     pid = L.spawn("t.uart")
-    h = _kopen(pid, "uart1", "tx=20 rx=21 rxbuf=1024")
-    assert h > 0 and N.of_pin(20) and N.of_pin(21) and not N.of_pin(47)
+    h = _kopen(pid, "uart1", "tx=28 rx=21 rxbuf=1024")
+    assert h > 0 and N.of_pin(28) and N.of_pin(21) and not N.of_pin(47)
     assert _kopen(L.spawn("t.other"), "uart1") == H.BUSY  # one unit, one holder
     assert _kclose(pid, h) == 0
     assert _kopen(pid, "uart1", "tx=7") == H.BAD          # not a pin of the row
@@ -214,15 +214,15 @@ def test_an_spi_handle_writes_reads_and_transfers_full_duplex():
     assert _kread(pid, h, 2) == b"\xff\xff"
     assert bus_sim.spi_sent(2) == b"\x9f\x01\x02\x03\x00\x00"
     assert _kset(pid, h, "polarity=1 phase=1 firstbit=lsb baudrate=8000000") == 0
-    assert _kset(pid, h, "sck=20") == H.BAD and _kset(pid, h, "bits=16") == H.BAD
+    assert _kset(pid, h, "sck=28") == H.BAD and _kset(pid, h, "bits=16") == H.BAD
     assert _kset(pid, h, "firstbit=1") == H.BAD and _kget(pid, h, "any") == H.BAD
-    assert _kopen(pid, "spi2", "sck=20 mosi=20") == H.BAD
+    assert _kopen(pid, "spi2", "sck=28 mosi=28") == H.BAD
 
 
 def test_an_i2c_handle_reads_a_register_of_the_device_at_its_address():
     pid = L.spawn("t.i2c")
     bus_sim.i2c(0x48, b"\x10\x20\x30\x40")
-    h = _kopen(pid, "i2c", "scl=20 sda=21 freq=100000")
+    h = _kopen(pid, "i2c", "scl=28 sda=21 freq=100000")
     assert _kread(pid, h, 1) == H.BAD                  # no address yet
     assert _kget(pid, h, "addr") == -1
     assert _kset(pid, h, "addr=0x48") == 0 and _kget(pid, h, "addr") == 0x48
@@ -230,8 +230,8 @@ def test_an_i2c_handle_reads_a_register_of_the_device_at_its_address():
     assert _kwrite(pid, h, b"\x00\x99") == 2 and bus_sim.i2c_regs(0x48)[0] == 0x99
     assert _kset(pid, h, "addr=0x50") == 0 and _kread(pid, h, 1) == H.ABSENT   # no ACK
     assert _kset(pid, h, "addr=128") == H.BAD and _kget(pid, h, "addr") == 0x50
-    assert N.pin_state(20) & N.PIN_PERIPH and N.pin_state(21) & N.PIN_PERIPH
-    assert _kopen(pid, "i2c", "scl=20") == H.BAD
+    assert N.pin_state(28) & N.PIN_PERIPH and N.pin_state(21) & N.PIN_PERIPH
+    assert _kopen(pid, "i2c", "scl=28") == H.BAD
     assert _kopen(pid, "i2c", "scl=22 sda=22") == H.BAD
     assert _kopen(L.spawn("t.other"), "i2c", "scl=22 sda=23") == H.BUSY   # one unit
     assert _kclose(pid, h) == 0
@@ -246,10 +246,10 @@ def test_a_pwm_and_an_adc_handle():
     assert bus_sim.pwm(22) == (1000, 32768) and N.pin_state(22) & N.PIN_OUT
     assert _kset(pid, p, "duty=0") == 0 and _kget(pid, p, "duty") == 0
     assert _kset(pid, p, "duty=65536") == H.BAD and bus_sim.pwm(22) == (1000, 0)
-    q = _kopen(pid, "pwm20")
+    q = _kopen(pid, "pwm28")
     assert _kget(pid, q, "freq") == 5000 and _kget(pid, q, "duty") == 32768
     assert _kopen(pid, "pwm21") == H.FULL, "two PWM slots"
-    assert _kclose(pid, q) == 0 and bus_sim.pwm(20) == (0, 0)
+    assert _kclose(pid, q) == 0 and bus_sim.pwm(28) == (0, 0)
     bus_sim.adc(23, 1234)
     a = _kopen(pid, "adc23")
     assert _kget(pid, a, "value") == 1234
@@ -269,13 +269,13 @@ def test_a_pwm_handle_takes_its_channel_and_timer_from_the_ledc_book():
     assert vm == 0
     pid = L.spawn("t.pwm")
     p = _kopen(pid, "pwm22", "freq=1000")
-    q = _kopen(pid, "pwm20", "freq=1000")
+    q = _kopen(pid, "pwm28", "freq=1000")
     assert p > 0 and q > 0
     assert B.holders() == [B.VM, 0, 0, 0, 0, 0, pid, pid]
     t = book.moy_ledc_chan_timer(7)
     assert book.moy_ledc_chan_timer(6) == t and B.cfg(t)[0] == 1000
     assert book.moy_ledc_timer_users(t, -1) == 2
-    assert _kset(pid, q, "freq=50") == 0 and bus_sim.pwm(20)[0] == 50
+    assert _kset(pid, q, "freq=50") == 0 and bus_sim.pwm(28)[0] == 50
     u = book.moy_ledc_chan_timer(6)
     assert u != t and B.cfg(u)[0] == 50 and B.cfg(t)[0] == 1000
     assert _kclose(pid, q) == 0 and _kclose(pid, p) == 0
@@ -303,7 +303,7 @@ def test_a_lease_needs_its_row_granted():
     assert _kopen(pid, "spi2", perms=P_GPIO | _bit("lease:uart1")) == H.DENIED
     assert _kopen(pid, "uart1", perms=_bit("lease:uart1")) > 0
     assert _kopen(pid, "pwm22", perms=P_PINS) == H.DENIED
-    assert _kopen(pid, "i2c", "scl=20 sda=21", perms=0) == H.DENIED
+    assert _kopen(pid, "i2c", "scl=28 sda=21", perms=0) == H.DENIED
     assert _kopen(pid, "pwm22", perms=P_GPIO) > 0
     assert _kopen(pid, "gpio6", perms=P_PINS) == H.DENIED
     assert _kopen(pid, "gpio6", perms=P_GPIO) > 0
@@ -319,7 +319,7 @@ def test_one_holder_across_the_tiers_a_python_object_or_a_handle():
         _as(py, lambda: moybyte.lease("gpio6"))
     assert e.value.errno == errno.EBUSY
     with pytest.raises(OSError) as e:
-        _as(py, lambda: moybyte.lease("i2c", scl=6, sda=20))
+        _as(py, lambda: moybyte.lease("i2c", scl=6, sda=28))
     assert e.value.errno == errno.EBUSY
     leases.LEASES.drop(u)
     k = _kopen(native, "uart1")
@@ -327,7 +327,7 @@ def test_one_holder_across_the_tiers_a_python_object_or_a_handle():
     with pytest.raises(OSError) as e:
         _as(py, lambda: moybyte.lease("uart1"))
     assert e.value.errno == errno.EBUSY
-    assert _kopen(native, "i2c", "scl=20 sda=6") == H.BUSY
+    assert _kopen(native, "i2c", "scl=28 sda=6") == H.BUSY
     assert _kclose(native, h) == 0 and _kclose(native, k) == 0
     _as(py, lambda: moybyte.lease("gpio6"))
 
@@ -371,15 +371,15 @@ def test_the_process_s_end_closes_every_handle_and_leaves_the_pins_safe():
         h = _kopen(pid, "gpio6", "mode=out value=1")
         assert _kset(pid, h, "edges=both") == 0
         assert _kopen(pid, "uart1") > 0 and _kopen(pid, "spi2") > 0
-        assert _kopen(pid, "i2c", "scl=20 sda=21") > 0
+        assert _kopen(pid, "i2c", "scl=28 sda=21") > 0
         assert _kopen(pid, "pwm22") > 0 and _kopen(pid, "adc23") > 0
         assert N.held() == 7 and N.held(N.VM) == 0, "the kernel's hold no VM stop off"
         _end(pid)
         assert N.held() == 0 and _K().moy_dev_count() == 0
-        pins = (5, 6, 20, 21, 22, 23, 47, 48, 49, 50, 51)
+        pins = (5, 6, 28, 21, 22, 23, 47, 48, 49, 50, 51)
         assert [N.pin_state(p) for p in pins] == [N.PIN_SAFE] * len(pins)
         assert bus_sim.pwm(22) == (0, 0)
-        assert _kopen(L.spawn("t.next"), "i2c", "scl=20 sda=21") > 0, "the unit went back"
+        assert _kopen(L.spawn("t.next"), "i2c", "scl=28 sda=21") > 0, "the unit went back"
     finally:
         moybyte.WAKES.table = None
         if was is not None:
@@ -1196,8 +1196,8 @@ def test_a_pins_handle_drives_and_reads_the_pins_it_takes():
     pid, py = L.spawn("t.pins"), L.spawn("t.py")
     h = _kopen(pid, "pins", "gpio6=1")
     assert h > 0 and N.pin_state(6) & N.PIN_OUT and N.sim_get(6) == 1
-    assert _kset(pid, h, "gpio6=0 gpio20=1") == 0
-    assert N.sim_get(6) == 0 and N.sim_get(20) == 1
+    assert _kset(pid, h, "gpio6=0 gpio28=1") == 0
+    assert N.sim_get(6) == 0 and N.sim_get(28) == 1
     N.sim_level(5, 1)
     assert _kget(pid, h, "gpio5") == 1 and not N.pin_state(5) & N.PIN_OUT   # an input
     assert _kget(pid, h, "gpio6") == 0
@@ -1210,7 +1210,7 @@ def test_a_pins_handle_drives_and_reads_the_pins_it_takes():
     o = _kopen(other, "pins")
     assert _kset(other, o, "gpio6=1") == H.BUSY               # pid holds it
     assert _kclose(pid, h) == 0
-    assert [N.pin_state(p) for p in (5, 6, 20)] == [N.PIN_SAFE] * 3
+    assert [N.pin_state(p) for p in (5, 6, 28)] == [N.PIN_SAFE] * 3
     assert _kset(other, o, "gpio6=1") == 0 and N.sim_get(6) == 1
     _end(other)
     assert N.pin_state(6) == N.PIN_SAFE and N.held() == 0
