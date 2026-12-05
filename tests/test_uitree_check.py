@@ -63,6 +63,7 @@ PORTED = (
     "uitree_pictures",
     "editor_ui",
     "uitree_bar_row",
+    "uitree_bar_text_mark",
     "uitree_across",
     "uitree_across_bar",
     "uitree_bar_look",

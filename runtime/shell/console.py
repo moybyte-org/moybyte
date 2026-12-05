@@ -803,6 +803,7 @@ class Workstation:
         # and the last one out powers it down.
         self.wifi = None            # injected wifi backend (host FakeWifi / device WLAN)
         self.cc_at = "control"      # the status icon the control center opened from (`toggle_popover`)
+        self._charging_of = [None, False]   # a gauge, and whether it reads a charge (`battery_charging`)
         self.leases = Wifi()        # the radio's lease row (moy_lease.h, THE RADIO)
         if self.kernel_tables is None:
             wifi_reset()            # a console with no kernel starts with no holders
@@ -1138,6 +1139,7 @@ class Workstation:
         # The status items' generation the last painted frame showed: an item
         # that moved since (`status_items`) is the bar's and an open menu's.
         self._status_seen = _ITEMS.gen
+        self._icons_seen = None       # the bar's status icons as it last saw them (`status_stamp`)
         self._idle_warned = False     # the idle branch's backstop has spoken once
         # Unified top bar (Stage 1): bar_img_cache memoises tile_image(slot) per
         # kind so the SAME _SheetSprite is reused every frame -- on the device that
@@ -2450,10 +2452,16 @@ class Workstation:
 
     def battery_charging(self):
         """Whether a charger feeds the board, or None where the board's
-        gauge cannot tell (the T-Deck's has no charge-status line)."""
+        gauge cannot tell (the T-Deck's has no charge-status line). Every
+        frame asks it (`BarLayer.status_stamp`): whether the gauge can say is
+        looked up once a gauge, so the call allocates nothing."""
         b = self.battery
-        f = getattr(b, "charging", None) if b is not None else None
-        return None if f is None else f()
+        if b is None:
+            return None
+        has = self._charging_of
+        if has[0] is not b:
+            has[0], has[1] = b, hasattr(b, "charging")
+        return b.charging() if has[1] else None
 
     # -- firmware update screen (#53) -----------------------------------------
     #
@@ -3548,6 +3556,12 @@ class Workstation:
             # a compiled program's row from its own task -- with no input: the
             # bar's icon and an open menu's card show it.
             self._status_seen = g
+            self.frame_state.dirty = True
+        st = self.bar_layer.status_stamp()
+        if st != self._icons_seen:
+            # the battery went low or on its charger, or the Wi-Fi glyph's
+            # state moved, with no input: the bar shows it
+            self._icons_seen = st
             self.frame_state.dirty = True
         if self.frame_state.dirty:
             return True

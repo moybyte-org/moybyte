@@ -334,8 +334,8 @@
     "music_desk_menu": [55, 34],
     "popover_clock": [4, 43],
     "popover_clock_six": [26, 65],
-    "popover_control": [53, 35],
-    "popover_wifi": [7, 24],
+    "popover_control": [30, 12],
+    "popover_wifi": [5, 16],
     "popover_wifi_many": [28, 51],
     "status_desk_panel": [11, 10],
     "status_desk_panel_full": [15, 14]
@@ -567,10 +567,10 @@
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": [0, 0],
-    "popover_clock": [27, 66],
-    "popover_control": [53, 35],
-    "popover_menu": [3, 13],
-    "popover_wifi": [7, 24]
+    "popover_clock": [7, 55],
+    "popover_control": [30, 12],
+    "popover_menu": [5, 21],
+    "popover_wifi": [5, 16]
   },
   "p4_1024x600_cs2_fs1_procs": {
     "desk_close_refusal": [6, 4],

@@ -19,7 +19,7 @@ KINDS = ("menu", "chips", "status", "zone", "title", "text", "spacer", "separato
          "control", "clock", "close")
 
 s = ui.state(sg=4, cw=40, sys_w=16, wicon="wifi", wtone="", time="00:00", batt_icon=True, batt_glyph=False,
-             opened=ui.enum("none", "wifi", "battery", "control", init="none"),
+             opened=ui.enum("none", "wifi", "battery", "control", "clock", init="none"),
              title="", gaps=True, middle=False,
              wins=ui.model(key="k", k="", title="", icon="", on=False, tone=""),
              items=ui.model(key="k", k="", icon="", on=False, tone=""),
@@ -89,9 +89,9 @@ def _cases(side, middle=False):
     centred with it."""
     def clock():
         if side:
-            ui.button("widget", label="{time}", kind="bar", w=16)
+            ui.button("widget", label="{time}", kind="bar", w=16, marked="opened=clock")
         else:
-            ui.button("widget", label="{time}", kind="bar", w="{cw}")
+            ui.button("widget", label="{time}", kind="bar", w="{cw}", marked="opened=clock")
 
     return {
         "menu": lambda: ui.button("widget", icon="moy", alone=True, kind="bar", w="{sys_w}"),

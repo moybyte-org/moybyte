@@ -332,8 +332,8 @@
   },
   "p4_1024x600_cs2_fs1_desk_popovers": {
     "music_desk_menu": "60431ad0aea9c93476995b9dcc395abaf7c38ad0f650cc6cd06c7ff88f84a019",
-    "popover_clock": "b818db942eebc4ab01ae1d868db7cd89d9bdb043b316f5a2e55dfdc156d6ff38",
-    "popover_clock_six": "dced6daf936f7cda3a1f68da933c9823e9ff43b64d54f4d671e85117cc8f175a",
+    "popover_clock": "6052b79b0e1a2ef79af50b39d85a5b8ad86ac7b712d9028788812d945935edda",
+    "popover_clock_six": "efb13b584a8b90e5705397bfda376adc43bfdbfd3a1b17c0480b001f6fd09ffc",
     "popover_control": "4114db0058701121b500a64b47092a9a252dbbd3b1b8f8bbc364c63b2781a7c1",
     "popover_wifi": "5f1bf47ac0c33e3b6e71f07f84bd18cffcc7678207ea804e62de64381b494533",
     "popover_wifi_many": "e43d41d3562428a7411b3742f345c707436477881c91eff8f378a0b13f196189",
@@ -567,7 +567,7 @@
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": "4ee2dcdd4ba3c0179e66634311de9b9492d52c894cd0a1fba56e619c9b0c3a4d",
-    "popover_clock": "b818db942eebc4ab01ae1d868db7cd89d9bdb043b316f5a2e55dfdc156d6ff38",
+    "popover_clock": "6052b79b0e1a2ef79af50b39d85a5b8ad86ac7b712d9028788812d945935edda",
     "popover_control": "4114db0058701121b500a64b47092a9a252dbbd3b1b8f8bbc364c63b2781a7c1",
     "popover_menu": "81f3bd775b8d1e0a9365a8e26cd0fbc6c5534b7a7fcc88db3ae0cfe667c08814",
     "popover_wifi": "5f1bf47ac0c33e3b6e71f07f84bd18cffcc7678207ea804e62de64381b494533"
@@ -1238,8 +1238,8 @@
   "tdeck_320x240_fs1_status": {
     "status_bar_focus": "9aefcd83bcf68f3b641ac86bd683dd73dc59f2574b210dd3073aec31ae514aac",
     "status_bar_music": "c675988725a9e6b25f059f37e0b558be4855b8eb139bd9a91523f1b239440ba3",
-    "status_battery_charging": "644f96af2b3044646b74ca03f1466d9ec64e5c720ab42109fb701017c0d04a33",
-    "status_battery_low": "c046683ff773a92d9e15e3c99abb9f3aac6de1c6c5d7da7e5e9627bb0a646d19",
+    "status_battery_charging": "9d7c11616ba652c8e8a575e8c16315fa813b61c31dccc122cdfee35f242c9852",
+    "status_battery_low": "45100069e5fb6c5c9d8462707729817c1e202c65346799b7d85c1d5c61abbdfa",
     "status_cc": "e65e958494990ec43afd27fa301575017ec216e2e73ce2733fbdf090e8899043",
     "status_cc_panel": "4ecccb5801ae1bfc215ae70b035ed3a8b0797cf01f7fb2938f574c8f38d88731",
     "status_cc_scrolled": "a7b5c3f781186f39e8abfe3e75c88a27c68e1da2f6db2c0355b23bdffd2f36c6",

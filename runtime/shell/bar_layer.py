@@ -160,15 +160,19 @@ _TITLES = {"projects": "PROJECTS", "settings": "SETTINGS", "desk": "DESK",
 # _cart_bar_key's fields every bar folds, and the ones a widget adds (field 2:
 # whether focus marks draw, which the lent zone's current tab shows).
 _KEY_ALWAYS = (0, 3, 4, 10, 12)
-_KEY_OF = {"clock": (1,), "zone": (2, 5, 6, 8, 9), "title": (6, 8), "wifi": (7, 13),
+_KEY_OF = {"clock": (1, 13), "zone": (2, 5, 6, 8, 9), "title": (6, 8), "wifi": (7, 13),
            "menu": (11,), "status": (13,), "battery": (13,), "control": (13,), "chips": (14,)}
 _KEY_N = 15                 # 12: the item keys focus (`focus_item`); 13: the status
                             # items and the selected widget (`_status_key`); 14: the
                             # taskbar chips (the window manager's `chips_gen`)
 _KEY_ALL = (1 << _KEY_N) - 1
-# The bar widget a popover marks open on the desk (`BarLayer._opened`), as the
-# bar's key folds it.
-_OPENED = {"none": 0, "wifi": 1, "battery": 2, "control": 3}
+# The bar widget a popover marks open (`BarLayer._opened`), as the bar's key
+# folds it (in three bits: `_status_key`).
+_OPENED = {"none": 0, "wifi": 1, "battery": 2, "control": 3, "clock": 4}
+# The OS widgets a popover marks open (`BarLayer._opened`).
+_MARKED = _SL_CLUSTER + ("clock",)
+# The charging battery's bolt, cut out of its charge: cells off its middle.
+_BOLT = ((1, -2), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1))
 _KEY_UNDO = 1 << 9          # drawn only by the Editor's zone ("menu")
 _KEY_CHIPS = 1 << 14
 # the fields drawn in a part of the bar: the zone, the pill, the chips
@@ -1382,17 +1386,27 @@ class BarLayer:
                 sel = 1
             elif m.widget == "status":
                 sel = 2 + self.ws.status_open_k
-        return ((_ITEMS.gen * 8 + sel) * 4 + _OPENED[self._opened()]) * 4 + self._battery_state()
+        return ((_ITEMS.gen * 8 + sel) * 8 + _OPENED[self._opened()]) * 4 + self._battery_state()
 
     def _opened(self):
-        """The status icon the bar page marks open: on the desk, the one the
-        control center or the Wi-Fi panel hangs from (`Workstation.cc_at`)
-        while it shows; "none" else (a handheld's cluster is marked whole,
-        `_selected_box`)."""
+        """The OS widget the bar page marks open: the clock while its
+        calendar shows; on the desk, the status icon the control center or
+        the Wi-Fi panel hangs from (`Workstation.cc_at`) while it shows;
+        "none" else (a handheld's cluster is marked whole, `_selected_box`)."""
         m = getattr(self.ws, "sysmenu", None)
-        if m is None or not m.open or m.widget not in ("control", "wifi") or self._cluster():
+        if m is None or not m.open:
+            return "none"
+        if m.widget == "clock":
+            return "clock"
+        if m.widget not in ("control", "wifi") or self._cluster():
             return "none"
         return self.ws.cc_at
+
+    def status_stamp(self):
+        """The status icons' states as one small int, which moves when what
+        they draw does: the battery's (`_battery_state`) and the Wi-Fi
+        glyph's (`Workstation.wifi_state`). Allocates nothing."""
+        return self._battery_state() * 8 + self.ws.wifi_state()
 
     def _battery_state(self):
         """The battery glyph's state: 0 as drawn, 1 low (under LOW_BATTERY
@@ -1834,20 +1848,24 @@ class BarLayer:
                     self.ws.draw_icon("close", (x + (w - side) // 2, y - oy + (h - side) // 2, side, side),
                                       self.ws.theme_colors["chrome_ink"], cv)
             elif name == "battery":
-                u = self.ws.layout.cs              # the page's unit
-                side = 16 * u
-                gy = (box[3] - side) // 2 if w < box[3] else y - oy + (h - side) // 2
-                gx = x + (w - side) // 2
+                # the battery icon's size and place, as the page draws its item:
+                # its ink at the font scale's icon side, centred in the cell
+                fs = self.ws.layout.fs
+                side = 16 * fs
+                iw = _C.bar_item_w("battery", "", side, fs)
+                ih = (iw * 8 + 7) // 15
+                top = y - oy
+                if w < box[3] and h > box[3]:
+                    top, h = 0, box[3]
+                gx, gy = x + (w - iw) // 2, top + (h - ih) // 2
                 if _bar_engine.OPENED[0] == "battery":
-                    # the bar item's ON mark round the glyph's ink (moy_ui_bar_item's),
-                    # kept inside the canvas, which clips it
-                    fs = self.ws.layout.fs
-                    cx, top = gx + side // 2, y - oy
-                    mx0, mx1 = max(x, cx - 10 * u), min(x + w, cx + 11 * u)
-                    my0, my1 = max(top, gy - (3 * u) // 2), min(top + h, gy + side + (3 * u) // 2)
+                    # the bar item's ON mark round it (moy_ui_bar_item's), inside the canvas
+                    iy = top + (h - side) // 2
+                    mx0, mx1 = max(x, gx - 3 * fs), min(x + w, gx + iw + 3 * fs)
+                    my0, my1 = max(top, iy - (3 * fs) // 2), min(top + h, iy + side + (3 * fs) // 2)
                     _ui_draw.current(cv, self.ws.theme_colors, (mx0, my0, mx1 - mx0, my1 - my0),
                                      r=5 * fs, fs=fs, keep=True)
-                self._battery_glyph(cv, gx, gy, side, u, self._battery_state())
+                self._battery_glyph(cv, gx, gy, iw, self._battery_state())
         finally:
             if ox or oy:
                 cv.camera(0, 0)
@@ -2040,24 +2058,29 @@ class BarLayer:
                 r = (r[0] + (r[2] - tw) // 2, r[1], tw, r[3])
         _ch.replay(mp.chrome_strip_cell(name, r, cs, dy, s, across), cv, ws)
 
-    def _battery_glyph(self, cv, x, y, side, u, st):
+    def _battery_glyph(self, cv, x, y, iw, st):
         """The battery low (`st` 1: its body all in the danger ink, a sliver
         of charge) or charging (2: a charge in the accent with a bolt cut out
-        of it) in the `side`-square at (x, y), unit `u`."""
+        of it), its ink `iw` wide from (x, y): a 15-by-8 drawing (a 13-wide
+        body, its nub) scaled to `iw`."""
         th = self.ws.theme_colors
         ink = th["danger"] if st == 1 else th["chrome_ink"]
-        cx, cy = x + side // 2, y + side // 2
-        x0, x1 = cx - 7 * u, cx + 5 * u
-        for k in range(u):
-            cv.rectb(x0 + k, cy - 4 * u + k, x1 - x0 + u - 2 * k, 8 * u - 2 * k, ink)
-        cv.rect(x1 + u, cy - u, 2 * u, 2 * u, ink)
+
+        def p(v):
+            return (v * iw + 7) // 15
+        t, bw, bh = max(1, p(1)), p(13), p(8)
+        cv.rect(x, y, bw, t, ink)
+        cv.rect(x, y + bh - t, bw, t, ink)
+        cv.rect(x, y, t, bh, ink)
+        cv.rect(x + bw - t, y, t, bh, ink)
+        cv.rect(x + bw, y + p(3), p(15) - bw, p(5) - p(3), ink)
         if st == 1:
-            cv.rect(x0 + 2 * u, cy - 2 * u, 2 * u, 4 * u, ink)
+            cv.rect(x + p(2), y + p(2), p(4) - p(2), p(6) - p(2), ink)
             return
-        cv.rect(x0 + 2 * u, cy - 2 * u, x1 - x0 - 3 * u, 4 * u, th["accent"])
+        cv.rect(x + p(2), y + p(2), p(11) - p(2), p(6) - p(2), th["accent"])
         cut = th.get("bar", 0)
-        for k, (dx, dy) in enumerate(((1, -2), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1))):
-            cv.rect(cx + dx * u, cy + dy * u, u, u, cut)
+        for dx, dy in _BOLT:
+            cv.rect(x + p(7 + dx), y + p(4 + dy), p(8 + dx) - p(7 + dx), p(5 + dy) - p(4 + dy), cut)
 
     def _status_x(self, r, n, game=False):
         """(x of the first icon, icon side, stride) of the `n` icons of
@@ -2318,8 +2341,9 @@ class BarLayer:
     def tile_on(self):
         """What of the bar's pixels an open popover selects: 1 the system
         button's tile (its menu is up), 2 + k status item k's cell (its
-        menu), 8 + the status icon the control center or the Wi-Fi panel
-        hangs from (`_opened`), 0 none."""
+        menu), 8 + the OS widget marked open (`_opened`: the clock, the
+        status icon the control center or the Wi-Fi panel hangs from), 0
+        none."""
         m = self.ws.sysmenu
         if not m.open:
             return 0
@@ -2350,24 +2374,34 @@ class BarLayer:
         self._redraw_status(where)
 
     def redraw_icons(self, where):
-        """Repaint the status icons' cells of an already-drawn bar, the one
-        the control center hangs from marked open as it now stands."""
-        for name in _SL_CLUSTER:
+        """Repaint the status icons' and the clock's cells of an
+        already-drawn bar, the one marked open as it now stands (`_opened`)."""
+        for name in _MARKED:
             self._redraw_icon(where, name)
 
     def _redraw_icon(self, where, name):
-        """Repaint status icon `name`'s cell of an already-drawn bar, marked
-        open or not as the control center now stands (`_opened`)."""
-        got = self.repaint_cell(where, name, self._status_span)
+        """Repaint OS widget `name`'s cell (a status icon, the clock) of an
+        already-drawn bar, marked open or not as its popover now stands
+        (`_opened`)."""
+        got = self.repaint_cell(where, name, self._open_span)
         if got is None:
             return
         cv, bar, (x, y, w, h), looked = got
         edge, (bx, by, bw, bh), _dy, cells = bar
         if not looked or edge in ("left", "right"):
             return
-        span = self._status_span((x - bx, y - by, w, h), bar)
+        span = self._open_span((x - bx, y - by, w, h), bar)
         self._page_again(cv, where, bar, span)
         self.strip_moved(cv, span[0] + bx, span[1] + by, span[2], span[3])
+
+    def _open_span(self, r, bar):
+        """An OS widget's cell and its ON mark's reach past it (BAR_MARK_X
+        of the page's units out, `moy_ui_bar_item`), in its bar, on it."""
+        L = self.ws.layout
+        k = 4 * L.cs * L.fs
+        x0, x1 = max(0, r[0] - k), min(bar[1][2], r[0] + r[2] + k)
+        y0, y1 = max(0, r[1] - k // 2), min(bar[1][3], r[1] + r[3] + k // 2)
+        return (x0, y0, x1 - x0, y1 - y0)
 
     def _chips_span(self, cell, bar):
         """The chips' cell and the reach of their marks past it

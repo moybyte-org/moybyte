@@ -364,3 +364,48 @@ def test_the_desk_marks_the_status_icon_the_control_center_opened_from(tmp_path,
     _press(drv, "b")
     assert not ws.sysmenu.open
     assert _bar_px(ws, "desk", name) == shut, "the mark goes with the popover"
+
+
+@pytest.mark.parametrize("where", ["desk", "handheld", "large"])
+def test_the_clock_wears_the_open_mark_while_its_calendar_shows(tmp_path, where):
+    """The clock wears the bar's ON mark while its calendar is open, on the
+    desk and on a handheld (the T-Deck's, and the Waveshare's glass at font
+    scale 2, whose bar is cached), as a status icon does while its popover
+    is; the mark goes with the calendar, and the control center opened next
+    marks its opener, not the clock."""
+    from runtime import shell_layout
+    if where == "large":
+        ws = build_ws(tmp_path, sys_size=(1024, 600), font_scale=2, panel_diagonal_in=7.0)
+        ws.home.open_desk()
+        drv = make_drv(ws)
+    else:
+        ws, drv = _desk(tmp_path) if where == "desk" else _handheld(tmp_path)
+    from ws_helpers import full_cluster
+    full_cluster(ws)
+    cv = ws.sys_canvas
+
+    def clock():
+        _i, (x, y, w, h) = shell_layout.cell_of(ws.layout.bars, "clock")
+        buf = bytes(cv._buf)
+        return b"".join(buf[(r * cv.w + x) * 2:(r * cv.w + x + w) * 2] for r in range(y, y + h))
+    for _ in range(2):
+        drv.frame(1 / 30)
+    shut = clock()
+    ws.widget_tap("clock")
+    for _ in range(2):
+        drv.frame(1 / 30)
+    assert ws.sysmenu.open and ws.bar_layer._opened() == "clock"
+    assert clock() != shut, "the clock wears the ON mark"
+    _press(drv, "b")
+    assert not ws.sysmenu.open
+    assert clock() == shut, "the mark goes with the calendar"
+    ws.widget_tap("clock")
+    calendar = ws.bar_layer._status_key()
+    ws.close_popover()
+    ws.widget_tap("control")            # in one step, no frame between
+    assert ws.bar_layer._status_key() != calendar, "the bar's key tells the two apart"
+    for _ in range(4):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    assert ws.sysmenu.widget == "control"
+    assert clock() == shut, "the control center marks its opener, not the clock"
