@@ -517,7 +517,7 @@ def test_a_note_too_big_to_open_leaves_notes_on_its_list_with_a_notice(tmp_path,
     _tap(drv, _box(ws, "log/open"), finger=True)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert ns["ed"] is None and _s(ws)["view"] == "list"
-    assert ws.notice_up[:2] == ("Too big to open", "log is 75 KB; this console opens up to 40 KB")
+    assert ws.notice_up[:2] == ("Too big to open", "log is 75 KB; 40 KB fits here")
     _tap(drv, _box(ws, "story/open"), finger=True)
     assert ns["ed"].name() == "story", "a note that fits still opens"
 

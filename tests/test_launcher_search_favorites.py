@@ -53,6 +53,21 @@ def test_search_no_matches_empties_the_tab_but_keeps_the_new_card(tmp_path):
     assert ws.launcher.items[0].get("type") == "new"
 
 
+def test_a_search_that_matches_nothing_says_so_and_how_back(tmp_path):
+    """The band a search emptied is a dead end that answers (#41): what
+    happened, with the query, and the way back, under the search's own
+    picture -- never a blank band."""
+    ws = _ws(tmp_path)
+    ws.home.set_search_query("zebra")
+    assert ws.launcher.items == []
+    for _ in range(2):
+        ws.frame(1 / 30)
+    title, line, icon = ws.launcher._empty_says()
+    assert title == 'Nothing matches "zebra"' and "Close" in line and icon == "search"
+    ws.home.close_search(clear=True)
+    assert ws.launcher.items and ws.launcher._empty_says()[0] == ""
+
+
 def test_empty_query_restores_the_full_grid(tmp_path):
     ws = _ws(tmp_path)
     before = [it.get("path") for it in ws.launcher.items]

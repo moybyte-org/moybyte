@@ -52,6 +52,8 @@ _decl["tone"] = ""       # ...and its caption's ink ("" the theme's)
 _decl["side"] = 64       # ...its cards' side (the desk shelf's, in glass pixels)
 _decl["caption"] = ""    # ...and the desk shelf's caption
 _decl["empty"] = ""      # what a tab with no card says (`Launcher.band_put`), "" none
+_decl["empty_line"] = ""     # ...what to do about it
+_decl["empty_icon"] = "folder"   # ...and its picture
 _decl["hero"] = ui.IMAGE     # the desk hero's picture: the selected card's
 _decl["hero_side"] = 128     # ...and its side, in glass pixels
 s = ui.state(**_decl)
@@ -93,20 +95,28 @@ ui.action("open", "Open", _open, takes="row")
 ui.action("play", "Open", _hero)
 
 
+def _empty():
+    """What the band says where it holds no card (`Launcher.band_put`)."""
+    ui.empty("{empty}", icon="{empty_icon}", lines=["{empty_line}"], shown="empty")
+
+
 def band():
     with ui.page(""):
+        _empty()
         with ui.cards("cards", look="carousel", cur="sel", tone="{tone}", w="{side}", label="{caption}"):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 
 def shelf():
     with ui.page(""):
+        _empty()
         with ui.cards("cards", look="shelf", cur="sel", tone="{tone}"):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 
 def icons():
     with ui.page(""):
+        _empty()
         with ui.cards("cards", look="icons", cur="sel", tone="{tone}"):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
@@ -118,7 +128,7 @@ def tiles():
     """The kids desk's home: the icons as big as it holds KIDS_COLS of them,
     and what a tab with none says."""
     with ui.page(""):
-        ui.empty("{empty}", icon="folder", shown="empty")
+        _empty()
         with ui.cards("cards", look="icons", cur="sel", tone="{tone}", cols=KIDS_COLS):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 

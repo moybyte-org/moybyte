@@ -699,21 +699,18 @@ class UpdateUI:
             say((self._upd_msg or "?")[:26])
             leave = "Back"
         elif phase == "rolledback":
-            # Voice: the machine did the right thing and should say so plainly.
-            # Nothing was lost, the kid did nothing wrong, and the old firmware
-            # is exactly the one they had -- so the tone is reassurance, not alarm.
-            say("The new one didn't")
-            say("start up.")
-            say("I put your old one")
-            say("back. Nothing lost.")
-            say((self._upd_msg or "?")[:26])
+            # The old firmware is exactly the one the kid had, and nothing
+            # was lost: the tone is reassurance, not alarm.
+            out.extend((MISHAP, "The new update didn't start",
+                        "Your old one is back. Nothing lost.",
+                        self._upd_msg or ""))
             leave = "Back"
         else:  # error
-            # Voice: the rollback design means a failed update truly leaves the
-            # running firmware untouched -- "Nothing changed." states that trust.
-            say("Update didn't finish.")
-            say("Nothing changed.")
-            say((self._upd_msg or "?")[:26])
+            # The rollback design leaves the running firmware untouched:
+            # "Nothing changed." states that trust.
+            out.extend((MISHAP, "Update didn't finish",
+                        "Nothing changed: your console is just as it was.",
+                        self._upd_msg or ""))
             leave = "Back"
         cap = "C6 radio" if phase and phase.startswith("c6_") else "Firmware update"
         if phase == "cable":
@@ -767,12 +764,14 @@ class _Damage:
 
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
 CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
+MISHAP = ("mishap",)            # a screen's first line: what happened, what it means, the cause exact
 INSTALL_PAGE = "Install page"   # A's verb where a browser opens the install page
 
 
 s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
              tail=ui.model(key="n", n="", text=""), go_word="", leave_word="",
-             cable=False, c_label="", c_words="", c_page="", c_store="")
+             view=ui.enum("steps", "cable", "mishap", init="steps"),
+             c_label="", c_words="", c_page="", c_store="", m_title="", m_line="", m_cause="")
 
 
 # B leaves these; A leaves the last eight too (but where it opens the install page)
@@ -785,9 +784,13 @@ _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", 
 def show(screen):
     cap, lines, go_, leave_ = screen
     s.cap, s.go_word, s.leave_word = cap, go_, leave_
-    s.cable = bool(lines) and lines[0] is CABLE
-    if s.cable:
+    first = lines[0] if lines else None
+    s.view = "cable" if first is CABLE else "mishap" if first is MISHAP else "steps"
+    if s.view == "cable":
         s.c_label, s.c_words, s.c_page, s.c_store = lines[1:5]
+        lines = ()
+    elif s.view == "mishap":
+        s.m_title, s.m_line, s.m_cause = lines[1:4]
         lines = ()
     at = lines.index(BAR) if BAR in lines else len(lines)
     s.bar = at < len(lines)
@@ -853,7 +856,13 @@ def cable_body():
 
 def page():
     with ui.page(""):
-        ui.switch("cable", {True: cable_body, False: steps_body})
+        ui.switch("view", {"steps": steps_body, "cable": cable_body, "mishap": mishap_body})
+
+
+def mishap_body():
+    """An update that did not take, as every dead end says one: Moy, what
+    happened, what it means, and the cause exact under it; B goes back."""
+    ui.empty("{m_title}", icon="moy", lines=["{m_line}", "{m_cause}"])
 
 
 def steps_body():

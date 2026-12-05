@@ -656,7 +656,7 @@ def test_a_document_past_the_limit_is_refused_with_a_notice(tmp_path, monkeypatc
     assert _handle(ws, "log") is None
     title, line = ws.notice_up[:2]
     assert title == "Too big to open"
-    assert line == "log is 75 KB; this console opens up to 40 KB"
+    assert line == "log is 75 KB; 40 KB fits here"
     assert moy_carts.load_file("docs", "log", ws.carts_root) == body   # untouched
 
 

@@ -104,21 +104,21 @@ ROW = "Receive nearby"            # the system menu's row (shell_cards._BEAM_ROW
 # receiver, {t} the item's title and {p} the other console, each cut short
 # so a line fits the T-Deck's notice (tests/test_link_beam.py holds them).
 _SEND_WHY = {
-    NOBODY: ("CAN'T SEND", "No console took {t}"),
-    GONE: ("SEND FAILED", "{p} stopped answering"),
-    DECLINED: ("NOT SENT", "{p} said no"),
-    STOPPED: ("SEND FAILED", "{p} stopped receiving"),
-    DAMAGED: ("SEND FAILED", "It arrived damaged"),
-    MATCH: ("SEND STOPPED", "A match began"),
-    ROOM: ("NOT SENT", "{p} has no room for it"),
+    NOBODY: ("Can't send", "No console took {t}"),
+    GONE: ("Send stopped", "{p} stopped answering"),
+    DECLINED: ("Not sent", "{p} said no"),
+    STOPPED: ("Send stopped", "{p} stopped receiving"),
+    DAMAGED: ("Send stopped", "It arrived damaged"),
+    MATCH: ("Send stopped", "A match began"),
+    ROOM: ("Not sent", "{p} has no room for it"),
 }
 _RECEIVE_WHY = {
-    NOBODY: ("NOTHING CAME", "No console sent anything"),
-    GONE: ("RECEIVE FAILED", "{p} stopped answering"),
-    STOPPED: ("RECEIVE FAILED", "{p} stopped sending"),
-    DAMAGED: ("RECEIVE FAILED", "Arrived damaged: nothing kept"),
-    MATCH: ("RECEIVE STOPPED", "A match began"),
-    ROOM: ("RECEIVE FAILED", "Not enough memory free"),
+    NOBODY: ("Nothing came", "No console sent anything"),
+    GONE: ("Receive stopped", "{p} stopped answering"),
+    STOPPED: ("Receive stopped", "{p} stopped sending"),
+    DAMAGED: ("Receive stopped", "Arrived damaged: nothing kept"),
+    MATCH: ("Receive stopped", "A match began"),
+    ROOM: ("Receive stopped", "Not enough memory free"),
 }
 
 
@@ -403,7 +403,7 @@ class Beam:
         if why is None and not self._hold(ws):
             why = "This console has no radio link"
         if why is not None:
-            _say(ws, "CAN'T " + verb, why, "warn")
+            _say(ws, "Can't " + verb.lower(), why, "warn")
         return why
 
     def send(self, ws, cart):
@@ -413,7 +413,7 @@ class Beam:
         cart = cart or {}
         path = str(cart.get("path") or "").rstrip("/")
         if not path:
-            _say(ws, "CAN'T SEND", "Nothing to send", "warn")
+            _say(ws, "Can't send", "Nothing to send", "warn")
             return False
         if self._start(ws, "SEND") is not None:
             return False
@@ -422,7 +422,7 @@ class Beam:
         files = _op(ws, lambda: listing(path))
         if not files:
             self._let_go(ws)
-            _say(ws, "CAN'T SEND", "%s can't be read" % title, "warn")
+            _say(ws, "Can't send", "%s can't be read" % title, "warn")
             return False
         head = head_of(path[path.rfind("/") + 1:], files)
         size = len(head)
@@ -437,7 +437,7 @@ class Beam:
         name = str(path or "")
         name = name[name.rfind("/") + 1:]
         if not name:
-            _say(ws, "CAN'T SEND", "Nothing to send", "warn")
+            _say(ws, "Can't send", "Nothing to send", "warn")
             return False
         if self._start(ws, "SEND") is not None:
             return False
@@ -445,7 +445,7 @@ class Beam:
         size = _op(ws, lambda: os.stat(path)[6])
         if not size:
             self._let_go(ws)
-            _say(ws, "CAN'T SEND", "%s can't be read" % _short(name), "warn")
+            _say(ws, "Can't send", "%s can't be read" % _short(name), "warn")
             return False
         return self._offer(ws, FILE, name, size, b"", [(path, size)])
 
@@ -455,7 +455,7 @@ class Beam:
         if rc != 0:
             m.beam_end()
             self._let_go(ws)
-            _say(ws, "CAN'T SEND", "%s can't be sent" % _short(title), "warn")
+            _say(ws, "Can't send", "%s can't be sent" % _short(title), "warn")
             return False
         self.what, self.size, self.pos = what, size, 0
         self.head, self.files, self.k, self.off = head, files, 0, 0
@@ -469,7 +469,7 @@ class Beam:
         self._sweep(ws)
         if self.link._m.beam_listen(self.link._ticks_ms()) != 0:
             self._let_go(ws)
-            _say(ws, "CAN'T RECEIVE", "This console has no radio link", "warn")
+            _say(ws, "Can't receive", "This console has no radio link", "warn")
             return False
         _say(ws, "Receiving", "Waiting for a console to send", ms=WAIT_MS)
         return True
@@ -505,7 +505,7 @@ class Beam:
                 self._discard(ws)
                 self._let_go(ws, self.link._game)
                 if self.link._game:
-                    _say(ws, "BEAM STOPPED", "A game is using the radio", "warn")
+                    _say(ws, "Beam stopped", "A game is using the radio", "warn")
             elif self.parting is not None and (
                     self.link._game
                     or not 0 <= self.link._ticks_ms() - self.parting < self.part_ms):
@@ -523,7 +523,7 @@ class Beam:
                     m.beam_refuse(ROOM)
                     self.part_ms = KEEP_MS
                     self._end(ws)
-                    _say(ws, "NO ROOM", "%s needs %s" % (short, size_text(need)), "warn")
+                    _say(ws, "No room", "%s needs %s" % (short, size_text(need)), "warn")
                     return
             self._ask(ws, short, peer, size, what)
             return
@@ -532,8 +532,8 @@ class Beam:
             if not (self._feed(ws, m) if role == SEND else self._drain(ws, m, size)):
                 bad = self.bad
                 self._end(ws)
-                _say(ws, "SEND FAILED" if role == SEND else "RECEIVE FAILED",
-                     _RECEIVE_WHY[DAMAGED][1] if bad else "The store failed", "warn")
+                _say(ws, "Send stopped" if role == SEND else "Receive stopped",
+                     _RECEIVE_WHY[DAMAGED][1] if bad else "It couldn't be saved", "warn")
                 return
             self._progress(ws, role, short, size, done)
             return
@@ -738,7 +738,7 @@ class Beam:
                 return True
             if not _op(ws, _prep):
                 self._end(ws)
-                _say(ws, "RECEIVE FAILED", "The store failed", "warn")
+                _say(ws, "Receive stopped", "It couldn't be saved", "warn")
                 return
             if m.beam_accept(self.link._ticks_ms()) == 0:
                 self.tmp, self.pos, self.size, self.what = tmp, 0, size, what
@@ -812,7 +812,7 @@ class Beam:
                     _gone(tmp)
             got = _op(ws, _install)
             if got is None:
-                _say(ws, "RECEIVE FAILED", "%s wasn't added" % short, "warn")
+                _say(ws, "Receive stopped", "%s wasn't added" % short, "warn")
                 return
             ws.carts.rescan([got])
             _say(ws, "Got %s" % short, "From %s, on your shelf" % peer)
@@ -833,7 +833,7 @@ class Beam:
             name = _op(ws, _keep)
             if name is None:
                 _op(ws, lambda: _remove(tmp))
-                _say(ws, "RECEIVE FAILED", "%s wasn't kept" % short, "warn")
+                _say(ws, "Receive stopped", "%s wasn't kept" % short, "warn")
                 return
             _say(ws, "Got %s" % _short(want),
                  "In %s, from %s" % (ARRIVALS, peer) if name == want

@@ -471,7 +471,7 @@ class Pkg:
             yield
             up = ready()
         if not up:
-            raise _ci.InstallError(_ci.net_text(net, "WiFi isn't connected."))
+            raise _ci.InstallError(_ci.net_text(net, _ci.NO_WIFI))
 
     def release(self):
         if self.held:
