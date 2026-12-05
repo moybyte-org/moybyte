@@ -9,6 +9,27 @@ from on_glass import (cart_up, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_
                       _line_since, _said_since, _stopped_panel, push_fixture, rest_holders)
 
 
+# The quiet tests' fill (`ws._qg`): 512-byte objects to 7/8 of the heap, or
+# to where the heap stops giving them, less a margin. A heap that cannot
+# grow (the Guition S3's PSRAM at its split reserve, the Editor built) is cut
+# into runs too short for one before the 7/8, and a fill that raised there
+# would leave the console no room and its objects held. `ws._qr`: the heap's
+# size and what is allocated, with the fill in it.
+_FILL = """import gc
+gc.collect()
+ws._qg = []
+try:
+    for _ in range(8):
+        n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512
+        if n <= 0:
+            break
+        ws._qg.extend(bytearray(496) for _ in range(n))
+except MemoryError:
+    del ws._qg[-32:]
+ws._qr = (gc.areas()[1], gc.mem_alloc())
+"""
+
+
 def a_quiet_console_collects_its_garbage(board):
     """The quiet collect (native/moy_kernel/moy_loop_board.c): a heap left
     more than 3/4 allocated is collected in a frame that drew nothing, a
@@ -22,16 +43,10 @@ def a_quiet_console_collects_its_garbage(board):
     the suite's 19 MB heap 1000-byte pieces held the frame past the task
     watchdog."""
     import time
-    board.pyexec("import gc\n"
-                 "gc.collect()\n"
-                 "ws._qg = []\n"
-                 "for _ in range(8):\n"
-                 "    n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512\n"
-                 "    if n <= 0:\n"
-                 "        break\n"
-                 "    ws._qg.extend(bytearray(496) for _ in range(n))\n"
-                 "ws._qr = (gc.areas()[1], gc.mem_alloc())\n"
-                 "ws._qg = None", strict=True)
+    try:
+        board.pyexec(_FILL + "ws._qg = None", strict=True)
+    finally:
+        board.pyexec("ws._qg = None", strict=True)
     held, used = board.pyval("ws._qr", strict=True)
     assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
     c0 = board.pyval("__import__('gc').pauses()[0]", strict=True)
@@ -48,16 +63,8 @@ def a_quiet_console_leaves_a_live_heap_alone(board):
     keypress was followed by a whole-heap collect that freed nothing. The
     fill is kept live, in the 512-byte objects the garbage test uses."""
     import time
-    board.pyexec("import gc\n"
-                 "gc.collect()\n"
-                 "ws._qg = []\n"
-                 "for _ in range(8):\n"
-                 "    n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512\n"
-                 "    if n <= 0:\n"
-                 "        break\n"
-                 "    ws._qg.extend(bytearray(496) for _ in range(n))\n"
-                 "ws._qr = (gc.areas()[1], gc.mem_alloc())", strict=True)
     try:
+        board.pyexec(_FILL, strict=True)
         held, used = board.pyval("ws._qr", strict=True)
         assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
         time.sleep(3.0)
