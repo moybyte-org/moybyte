@@ -929,46 +929,59 @@ def _fx_ey(f: Frame) -> Tuple[int, int]:
     return f.face_layout()
 
 
-# ---- Moy: the polishing cloth ---------------------------------------------
+# ---- Moy: the game cartridge ------------------------------------------------
 
-def moy_cloth(f: Frame) -> None:
-    """The white-and-lavender checked cloth pinned between Moy's flank and what it polishes.
-
-    It stays where the neutral body puts it, so a body shimmy rubs against it.
-    """
-    if not f.p.get("x_cloth"):
-        return
-    S = f.S
-    fc = (S["foot_xl"] + S["foot_xr"] + S["foot_w"] - 1) // 2
-    nbx = S["ax"] - fc
-    nby = S["ground"] - S["foot_below"] - S["H"]
-    dy = sc(f.p.get("x_cloth_dy", 0), f.d)
-    keys = {"w": 7, "l": 23}
-    if f.size == "close":
-        f.stamp(nbx + S["W"] - 4, nby + 10 + dy, MOY_CLOTH_PROP["close"][0], keys)
-    elif f.size == "wide":
-        f.stamp(nbx + S["W"] - 2, nby + 5 + dy, ("kkkk", "kwlk", "klwk", ".kk."), keys)
-    else:
-        f.stamp(nbx + S["W"] - 1, nby + 3, ("w",), keys)
-    f.meta["prop_tip"] = [nbx + S["W"] + 1, nby + (14 if f.d == 1 else 6) + dy]
-
-
-# The cloth off Moy's flank: 0 hanging as it slides, 1 crumpling as it meets the grass, 2 the heap it lands in.
-MOY_CLOTH_PROP = {
-    "close": (("kkkkkkkk..", "kwwllwwlkk", "kwwllwwllk", "kllwwllwwk", "kllwwllwwk", "kwwllwwllk",
-               ".kwllwwlk.", "..kkkkkk.."),
-              ("..kkkkkkk...", ".kwwllwwlkk.", "kwwllwwllwwk", "kllwwllwwllk", ".kllwwllwwk.",
-               "..kkkkkkkk.."),
-              ("....kkkkk....", "..kkwwllwwkk.", ".kwwllwwllwwk", "kllwwllwwllwk", "kllwwllwwllwk",
-               ".kkkkkkkkkkk.")),
-    "wide": (("kkkk", "kwlk", "klwk", ".kk."), ("kkkk.", "kwlwk", "klwlk", ".kkk."), (".kkk.", "kwlwk", "kkkkk")),
-    "far": (("w",), ("ww",), ("ww",)),
+# The cartridge Moy carries on its head, lying on its side with its contacts toward the facing side (the end
+# that goes into the Game Machine's slot): a yellow shell, a picture label (sky, a lavender Moy, grass; no
+# letters), grey contacts. Close, wide and far.
+MOY_CART = {
+    "close": ("kkkkkkkkkkkkkk", "kyyyyyyyyyykck", "kybbbbbbbbykkk", "kybbbllbbbykck", "kybbbllbbbykkk",
+              "kybbbbbbbbykck", "kyggggggggykkk", "kyggggggggykck", "kyooooooooykkk", "kkkkkkkkkkkkkk"),
+    "wide": ("kkkkkk", "kybbck", "kylgkk", "kyggck", "kkkkkk"),
+    "far": ("kkk", "kyc", "kkk"),
 }
+MOY_CART_KEYS = {"y": 10, "o": 9, "b": 12, "l": 13, "g": 11, "c": 6}
 
 
-def moy_cloth_prop(f: Frame, frame: int) -> None:
-    rows = MOY_CLOTH_PROP[f.size][frame]
-    f.stamp(f.ax - len(rows[0]) // 2, f.ground - len(rows), rows, {"w": 7, "l": 23})
+def moy_cart(f: Frame) -> None:
+    """The cartridge riding on Moy's head (x_cart): it sits on the head's top row and moves only with the
+    body; x_cart_dx slides it toward the facing side (the push into the slot), x_cart_dy lifts it (a hop)."""
+    if not f.p.get("x_cart"):
+        return
+    rows = MOY_CART[f.size]
+    w, h = len(rows[0]), len(rows)
+    lx = (f.head_right() + 1 - w) // 2 + sc(f.p.get("x_cart_dx", 0), f.d)
+    ly = -h + (f.S["ol"] if f.size != "far" else 0) + sc(f.p.get("x_cart_dy", 0), f.d)
+    f.part(lx, ly, rows, MOY_CART_KEYS, rigid_row=0)
+    x0, y0 = f.at(lx, 0)
+    f.meta["prop_tip"] = [x0 + w - 1, f.by + ly + h // 2]
+
+
+def moy_cart_prop(f: Frame, frame: int) -> None:
+    """The cartridge alone, standing on the anchor with its contacts toward the facing side."""
+    rows = MOY_CART[f.size]
+    f.stamp(f.ax - len(rows[0]) // 2, f.ground - len(rows), rows, MOY_CART_KEYS)
+
+
+def back_rows(P) -> List[Tuple[str, List[dict]]]:
+    """The over-the-shoulder rows (cold-open Shot 02): the character seen from behind, no face. A watch with
+    a breath, the hop, a gentle body bump toward the facing side (rear back, strike, contact, release), the
+    full press, a hopeful stretch up, a sag, a flinch away."""
+    def B(**kw):
+        return P(view="back", **kw)
+    return [
+        ("back_idle", [B(hold=6), B(sq=-1, hold=6)]),
+        ("back_hop", [B(sq=-3, hold=2), B(sq=3, lift=3, feet="tuck", hold=1), B(lift=7, feet="tuck", hold=2),
+                      B(sq=-3, hold=1), B(sq=1, hold=2)]),
+        ("back_bump", [B(lean=-2, sq=1, hold=2), B(lean=3, hold=1),
+                       B(lean=6, sq=-1, x=1, hold=2, x_contact="corner"), B(lean=-1, sq=1, hold=1)]),
+        ("back_press", [B(hold=2), B(lean=-3, sq=2, x=-1, hold=2), B(lean=5, sq=-1, x=1, hold=1),
+                        B(lean=9, sq=-1, x=2, hold=2, x_contact="corner"), B(lean=-1, sq=2, hold=1),
+                        B(sq=-1, hold=2)]),
+        ("back_perk", [B(sq=2, lift=1, planted=True, hold=4)]),
+        ("back_sag", [B(sq=-3, hold=6)]),
+        ("back_flinch", [B(sq=3, lean=-3, x=-1, hold=1), B(sq=-2, lean=-2, x=-1, hold=3)]),
+    ]
 
 
 SAD = dict(eyes="half", brows="worried", mouth="frown")
@@ -977,19 +990,31 @@ SAD = dict(eyes="half", brows="worried", mouth="frown")
 def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
     P = pose
     return [
-        ("polish", [P(x_cloth=1, lean=1, hold=2),
-                    P(x_cloth=1, lean=2, sq=1, x_cloth_dy=1, hold=2),
-                    P(x_cloth=1, lean=1, sq=0, hold=2),
-                    P(x_cloth=1, lean=2, sq=-1, x_cloth_dy=-1, hold=2),
-                    P(x_cloth=1, lean=1, eyes="happy", hold=2),
-                    P(x_cloth=1, lean=2, sq=1, eyes="happy", x_cloth_dy=1, hold=2)]),
-        ("idle_cloth", [P(x_cloth=1, hold=6), P(x_cloth=1, sq=-1, hold=6)]),
-        ("cloth_glance", [P(x_cloth=1, look=(-1, 0), hold=4),
-                          P(x_cloth=1, look=(-1, 0), eyes="happy", mouth="grin", sq=-1, hold=3),
-                          P(x_cloth=1, look=(-1, 0), mouth="smile", hold=6),
-                          P(x_cloth=1, look=(-1, 0), mouth="smile", sq=-1, hold=6)]),
-        ("cloth", [P(x_only="cloth", x_frame=0, hold=2), P(x_only="cloth", x_frame=1, hold=1),
-                   P(x_only="cloth", x_frame=2, hold=6)]),
+        # Shot 01: the cartridge on its head (a breath, a proud hop, the walk to the machine), then the push
+        # that slots it: ready, rear back, the drive that slides the cartridge forward off the head, the
+        # contact with the cartridge gone into the slot, the recoil, the grin
+        ("carry", [P(x_cart=1, look=(0, -1), hold=6), P(x_cart=1, look=(0, -1), sq=-1, hold=6)]),
+        ("carry_hop", [P(x_cart=1, sq=-3, hold=2),
+                       P(x_cart=1, sq=3, lift=3, feet="tuck", eyes="happy", mouth="grin", hold=1),
+                       P(x_cart=1, x_cart_dy=-2, lift=6, feet="tuck", eyes="happy", mouth="grin", hold=2),
+                       P(x_cart=1, sq=-3, eyes="happy", mouth="grin", hold=1),
+                       P(x_cart=1, sq=1, hold=2)]),
+        ("carry_walk", [P(x_cart=1, feet="walk_a", hold=2),
+                        P(x_cart=1, feet="pass_l", lift=1, planted=True, hold=2),
+                        P(x_cart=1, feet="walk_b", hold=2),
+                        P(x_cart=1, feet="pass_r", lift=1, planted=True, hold=2)]),
+        ("slot", [P(x_cart=1, look=(1, 0), hold=2),
+                  P(x_cart=1, look=(1, 0), lean=-3, sq=2, x=-1, hold=3),
+                  P(x_cart=1, x_cart_dx=7, eyes="squint", mouth="flat", lean=5, sq=-1, x=1, hold=1),
+                  P(eyes="closed", mouth="flat", lean=7, sq=-2, x=2, hold=2, x_contact=True),
+                  P(eyes="wide", mouth="o", lean=-1, sq=2, hold=1),
+                  P(eyes="happy", mouth="grin", sq=-1, hold=3)]),
+        ("cart", [P(x_only="cart", hold=6)]),
+        # Shot 01: the look back over its shoulder at Zip's skid, the grin, then the smile kept, breathing
+        ("glance", [P(look=(-1, 0), hold=4),
+                    P(look=(-1, 0), eyes="happy", mouth="grin", sq=-1, hold=3),
+                    P(look=(-1, 0), mouth="smile", hold=6),
+                    P(look=(-1, 0), mouth="smile", sq=-1, hold=6)]),
         ("sleep", [P(eyes="closed", mouth="flat", sq=-2, hold=12), P(eyes="closed", mouth="flat", sq=-1, hold=12)]),
         ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=1),
                     P(eyes="wide", brows="raised", mouth="O", lean=-3, lift=3, feet="tuck", hold=1),
@@ -1031,10 +1056,7 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
                             P(eyes="angry", brows="angry", mouth="smile", sq=1, hold=2),
                             P(eyes="angry", brows="angry", mouth="smile", hold=4)]),
         ("curious", [P(mouth="o", look=(1, -1), brows="raised", lean=1, hold=4)]),
-        # Shot 03: watching the bar fill, eyes on it, shut only on each nod's dip
-        ("bar_nod", [P(look=(0, -1), mouth="grin", hold=2),
-                     P(eyes="happy", mouth="grin", sq=-2, hold=1)]),
-        # Shot 04: the hopeful lean-in at each flicker, wary still: brows up, a small mouth, no smile
+        # Shot 03-04: the hopeful lean-in at each fake-out, wary still: brows up, a small mouth, no smile
         ("hope_up", [P(look=(0, -1), brows="raised", mouth="o", lean=-1, x_face_dy=-1, hold=4)]),
         # Shot 05's first stage: still watching Zip after the first tap, wary and polite, one blink
         ("wary", [P(look=(1, 1), brows="worried", mouth="flat", hold=4),
@@ -1062,7 +1084,7 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("droop_breathe", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-4, hold=6),
                            P(eyes="blink", brows="worried", mouth="frown", feet="sit", sq=-3, hold=2),
                            P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-3, hold=8)]),
-    ]
+    ] + back_rows(P)
 
 
 # ---- Zip: sweatband, ties, sneakers, smoke puff --------------------------
@@ -1118,6 +1140,15 @@ ZIP_TAILS_WIDE = {
 }
 
 
+def _zip_tie_cells(f: Frame, pts, rigid_row: int):
+    """The ties' cell pixels. They stream off the trailing side in both views: the back view mirrors the
+    body, never the ties, so a lean toward the facing side cannot push them out of the cell."""
+    if not f.back:
+        return f.to_cell(pts, rigid_row)
+    sh = f.shift(rigid_row)
+    return {(f.bx + x + sh, f.by + y) for (x, y) in pts}
+
+
 def zip_band(f: Frame) -> None:
     fx, ey = _fx_ey(f)
     hr = f.head_right()
@@ -1132,12 +1163,12 @@ def zip_band(f: Frame) -> None:
         m = set()
         for (p0, p1, p2) in ZIP_TAILS[st]:
             m |= _tail_stroke(*((x, r0 + y) for x, y in (p0, p1, p2)))
-        f.ring_shape(f.to_cell(m, r0 + 2), 7)
+        f.ring_shape(_zip_tie_cells(f, m, r0 + 2), 7)
     elif f.size == "wide":
         r0 = ey - 3
         f.part(1, r0, ("w" * (hr - 1), "y" * (hr - 1)), {"y": 10})
         tails = {(x, r0 + y) for (x, y) in ZIP_TAILS_WIDE[_zip_ties_state(f)]}
-        f.ring_shape(f.to_cell(tails, r0 + 1), 7)
+        f.ring_shape(_zip_tie_cells(f, tails, r0 + 1), 7)
     else:
         f.part(1, ey - 2, ("w" + "y" * (hr - 2),), {"y": 10})
 
@@ -1260,7 +1291,7 @@ def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
                    P(eyes="happy", mouth="grin", lift=2, feet="tuck", sq=2, hold=2)]),
         ("puff", [pose(x_only="puff", x_frame=0, hold=1), pose(x_only="puff", x_frame=1, hold=2),
                   pose(x_only="puff", x_frame=2, hold=2)]),
-    ]
+    ] + back_rows(lambda **kw: P(**{"x_ties": "perk", **kw}))
 
 
 # ---- Chill: shades, tapping foot ---------------------------------------------
@@ -2007,8 +2038,8 @@ CHARS: Dict[str, dict] = {
         title="Moy",
         colors=dict(B=13, N=2, S=6, F=2, E=7),
         base={},
-        parts=dict(front=(moy_cloth,)),
-        props=dict(cloth=moy_cloth_prop),
+        parts=dict(front=(moy_cart,)),
+        props=dict(cart=moy_cart_prop),
         signature=moy_rows,
     ),
     "zip": dict(

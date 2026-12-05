@@ -57,7 +57,7 @@ a shared `160x160` coordinate space (10x the 16x16 pixel grid) from independent
 - `part-eyes` — `part-eye-left` (`part-pupil-left`) and `part-eye-right` (`part-pupil-right`)
 - `part-mouth` — swappable mouth shapes
 - `part-outfit` — `part-sweatband`, `part-sunglasses` (`part-sunglasses-mini`), `part-beret`, `part-headphones`, Grim's `part-hem` and `part-hat` (`part-hat-crown`, `part-hat-band`, `part-hat-brim`), or `part-goggles`
-- `part-front-prop` — foreground story props (Moy's cloth/button, Chill's notes/splash, Doodle's camera splat, Boom's sound waves, Cog's blueprint/gears)
+- `part-front-prop` — foreground story props (Moy's cartridge/button, Chill's notes/splash, Doodle's camera splat, Boom's sound waves, Cog's blueprint/gears)
 
 ## Pixel character library
 
@@ -84,7 +84,7 @@ frame: its `hold` in
 12 fps ticks, `anchor` (the feet's ground point; on the cell's ground line for a
 `grounded` frame, the feet's bottom for an airborne one), `body` (the body box),
 `prop_tip` for a frame that carries a prop (Cog's wrench head, Doodle's brush
-tip, Moy's cloth), and `contact` for a body tap: on a `press` row's contact
+tip, Moy's cartridge), and `contact` for a body tap: on a `press` row's contact
 frame, the front corner a button's cap top meets (the cell point just below the
 front-most body column). `<name>_review.png` is an RGB
 review sheet at x6: the vector front view cropped from `<name>.png` beside the
@@ -133,19 +133,24 @@ The rig's parameters, applied the same to every character:
   the eyes, `pop`: off the head, `lift`, `perch`: balanced on the bunny's ears)
   and `x_bunny` (1..3: the ears up through the crown; `reveal`: the whole plush
   bunny sitting on Grim's head); Cog's `x_goggles` (`up`, `down`) and `x_wrench`
-  (`back`, `tilt`, `reach`, `none`); Moy's `x_cloth` and `x_cloth_dy`. A row whose
-  frames set `x_only` draws a detached prop alone: Zip's `puff`, Moy's `cloth`, Cog's `wrench` (its
+  (`back`, `tilt`, `reach`, `none`); Moy's `x_cart` (the cartridge carried on its head) with `x_cart_dx` and
+  `x_cart_dy` (the cartridge slid along or lifted off the head). A row whose
+  frames set `x_only` draws a detached prop alone: Zip's `puff`, Moy's `cart`, Cog's `wrench` (its
   first frame the same pixels as the wrench on the idle Cog's back, then turning flat about its handle's end,
   `prop_base`).
 
 Every character has the common rows `idle`, `blink`, `hop` (5: anticipation
 squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
 `lean_left`, `lean_right`, `bump`, `sit`, `look_up`, `happy`, `surprised`,
-`worried`, `angry` and `sad`, then its own:
+`worried`, `angry` and `sad`, then its own. Moy and Zip also have the
+over-the-shoulder rows, the character seen from behind with no face:
+`back_idle` (a breath), `back_hop`, `back_bump` (rear back, strike, contact
+held 2, release), `back_press`, `back_perk` (a hopeful stretch up),
+`back_sag` and `back_flinch`.
 
 | Character | Signature rows |
 |---|---|
-| Moy | `polish`, `idle_cloth`, `cloth_glance` (a look round with the cloth pinned), `cloth` (the cloth alone: sliding, crumpling as it meets the grass, heaped), `sleep`, `tumble` (7: a backward roll in quarter turns onto the seat of its body), `dazed_sit`, `eye_contact` (no smile: a worried turn to the lens), `sad_rise`, `sad_walk`, `sad_look_up` (getting up, shuffling and a long look up with one sag, all sad), `idea_shrug` (a small brightening, then the body's shrug), `lens_smile`, `terror` (8: a pop of terror after each slam and a shiver between, the sweatdrop sliding), `determined_nod` (level brows over a flat mouth, then the determined smile), `curious`, `bar_nod` (watching something above with a grin, eyes shut only on the nod's dip), `hope_up` (a hopeful look up: brows up, a small mouth, no smile), `wary` (worried brows, flat mouth, one blink), `track` (wide eyes following something falling), `press` (a button press: ready, rear back, strike, contact held 2, rebound, beam), `sit_watch` (seated: sees something come, lifts as it passes, follows it, looks down at it), `sit_track` (seated: follows something going away to the right, then stares after it), `droop_sit`, `droop_breathe` |
+| Moy | `carry` (a cartridge balanced on its head, a breath), `carry_hop`, `carry_walk`, `slot` (ready, rear back, the drive that slides the cartridge forward off the head, the contact with the cartridge gone, the recoil, the grin), `cart` (the cartridge alone), `glance` (a look round and a grin), `sleep`, `tumble` (7: a backward roll in quarter turns onto the seat of its body), `dazed_sit`, `eye_contact` (no smile: a worried turn to the lens), `sad_rise`, `sad_walk`, `sad_look_up` (getting up, shuffling and a long look up with one sag, all sad), `idea_shrug` (a small brightening, then the body's shrug), `lens_smile`, `terror` (8: a pop of terror after each slam and a shiver between, the sweatdrop sliding), `determined_nod` (level brows over a flat mouth, then the determined smile), `curious`, `hope_up` (a hopeful look up: brows up, a small mouth, no smile), `wary` (worried brows, flat mouth, one blink), `track` (wide eyes following something falling), `press` (a button press: ready, rear back, strike, contact held 2, rebound, beam), `sit_watch` (seated: sees something come, lifts as it passes, follows it, looks down at it), `sit_track` (seated: follows something going away to the right, then stares after it), `droop_sit`, `droop_breathe` |
 | Zip | `skid`, `impatient` (three escalating faces), `press` (ready, rear back, strike, contact held 2, rebound, squint; the ties perked on the rear-back, flung up off the strike and contact), `feral_press` (rear and contact alternating, two crazed faces, the ties likewise), `tense` (a wide-eyed freeze leaning in, ties perked), `relief` (the exhale and sag, ties drooping), `twitch` (wide, squint, crossed), `panic_lean`, `run_panic` (the run with a panicked face), `recoil` (leaning back from a burst, ties flung up then perked), `shiver_watch` (ties perked), `hop_down` (a panicked hop off a seat: crouch, spring with a trembling mouth, tuck with a small *o*, land, settle), `gulp` (a stare, the swallow's stretch and squash), `wary_up` (a worried look up), `guilty`, `guilty_dart` (eyes darting, the sweatdrop sliding), `lock_on` (eyes locked down on the button, ties perked), `hyped`, `puff` |
 | Chill | `lounge`, `foot_tap`, `cool_nod`, `glint`, `moved` |
 | Doodle | `paint_dab`, `gasp`, `glare`, `spin` (front, edge-on with the brush hidden, back with the brush up its back, edge-on, front: nothing juts like an arm), `grey_idle`, `grey_check` (looking down at its grey self: pupils low, the face low on the body, leaning forward), `grey_gasp` (the beret popping up), `grey_glare` (two frames, a furious huff), `grey_spin`, `starry` |
@@ -157,9 +162,9 @@ No Moy has arms: a pose acts with the body, and a prop rides on the back and
 moves only with it. One vector signature pose draws an arm (Moy's "One-Hand
 Stop"); the pixel library has no counterpart for it.
 
-Moy's cloth is the white-and-lavender check of the cold-open script
-(`docs/design/moy_island_coldopen_script_2026-12.md`). The cold-open animatic
-(`docs/design/moy_island_look/`) draws every character from these sheets:
+The cold-open animatic (`docs/design/moy_island_look/`, script
+`docs/design/moy_island_coldopen_script_2026-12.md`) draws every character
+from these sheets:
 its `build_assets.py` copies `pixel/` into the look's `layers/` and its
 `index.html` picks frames by row name and places them by anchor.
 
