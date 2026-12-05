@@ -41,18 +41,25 @@ def a_quiet_console_collects_its_garbage(board):
     the allocator's run hints serve: a bigger one walks the table from the
     first long free run, every allocation over the ones before it, and after
     the suite's 19 MB heap 1000-byte pieces held the frame past the task
-    watchdog."""
+    watchdog.
+
+    The collector's count is read in the snippet that leaves the fill
+    garbage, so the pause is timed from there: a second's gap between the
+    harness's next lines (a host busy with every board's suite) is a quiet
+    pause too, and a count read after it already holds the collect."""
     import time
     try:
-        board.pyexec(_FILL + "ws._qg = None", strict=True)
+        board.pyexec(_FILL + "ws._qg = None\nws._qc = gc.pauses()[0]\n", strict=True)
     finally:
         board.pyexec("ws._qg = None", strict=True)
     held, used = board.pyval("ws._qr", strict=True)
     assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
-    c0 = board.pyval("__import__('gc').pauses()[0]", strict=True)
+    c0 = board.pyval("ws._qc", strict=True)
     time.sleep(3.0)
-    c1 = board.pyval("__import__('gc').pauses()[0]", strict=True)
-    assert c1 > c0, "no collection in a quiet pause over a heap %d of %d bytes" % (used, held)
+    c1, now = board.pyval("(__import__('gc').pauses()[0], __import__('gc').mem_alloc())",
+                          strict=True)
+    assert c1 > c0, "no collection in a quiet pause over a heap %d of %d bytes " \
+        "(%d allocated 3 s later)" % (used, held, now)
 
 
 def a_quiet_console_leaves_a_live_heap_alone(board):
