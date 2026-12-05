@@ -1069,6 +1069,15 @@ def test_a_connection_in_is_closed_while_the_client_s_session_runs(client, harne
     assert r.returncode == 0, r.stderr
 
 
+@pytest.fixture
+def web_closed(client):
+    """The client's web face closed at the test's end, passed or failed: the
+    harness answers a second `webshell` with nothing while one is open, so a
+    face left behind would fail every test after it."""
+    yield
+    cli_send(client, "noweb")
+
+
 def web_out(h):
     """What the `webshell` face sent so far, its escapes dropped."""
     hexes = [line[8:] for line in cli_log_of(h).split("\n") if line.startswith("WEB out ")]
@@ -1076,7 +1085,7 @@ def web_out(h):
     return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
 
 
-def test_the_ssh_command_signs_in_through_its_app_and_lets_the_radio_go(client, harness):
+def test_the_ssh_command_signs_in_through_its_app_and_lets_the_radio_go(client, harness, web_closed):
     """The shell's `ssh` (native/moy_sh/moy_sh_ssh.c) in a web face, typed as
     a terminal does: the password asked unseen, the remote's shell in front
     of the face as the ssh app, its end said until a key closes the app, and
@@ -1102,7 +1111,7 @@ def test_the_ssh_command_signs_in_through_its_app_and_lets_the_radio_go(client, 
     assert say(client, "noweb", "NOWEB") == "NOWEB"
 
 
-def test_the_ssh_command_s_wrong_password_is_said_on_the_app_s_screen(client, harness):
+def test_the_ssh_command_s_wrong_password_is_said_on_the_app_s_screen(client, harness, web_closed):
     assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
     cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
     seen = web_out(client).count("refused the password")
@@ -1115,7 +1124,7 @@ def test_the_ssh_command_s_wrong_password_is_said_on_the_app_s_screen(client, ha
     assert say(client, "noweb", "NOWEB") == "NOWEB"
 
 
-def test_the_ssh_app_s_tilde_dot_ends_its_session_here(client, harness):
+def test_the_ssh_app_s_tilde_dot_ends_its_session_here(client, harness, web_closed):
     """`~.` after an Enter, a key at a time, ends the session on the console's
     side (Dropbear's escape), whatever the remote is doing."""
     assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
@@ -1133,7 +1142,7 @@ def test_the_ssh_app_s_tilde_dot_ends_its_session_here(client, harness):
     assert say(client, "noweb", "NOWEB") == "NOWEB"
 
 
-def test_a_face_that_ends_mid_session_leaves_the_next_ssh_its_own(client, harness):
+def test_a_face_that_ends_mid_session_leaves_the_next_ssh_its_own(client, harness, web_closed):
     """The face ending closes the app with its session running (the client
     stopped); the next face's `ssh` gets a session of its own, not the last
     one's end, and the radio goes back to none at each app's close."""
