@@ -421,10 +421,16 @@ class CEngine(Engine):
     # -- state across the line --------------------------------------------------
 
     def _value(self, name):
+        """A state's value, a derive's computed as this app's (its size
+        class, @desk, is the app's): pushed from a commit, an open or a frame."""
         st = self.s
-        if name in st._derive:
+        if name not in st._derive:
+            return st._v[name]
+        was, S._NOW.app = S._NOW.app, self
+        try:
             return st._derive[name]()
-        return st._v[name]
+        finally:
+            S._NOW.app = was
 
     def _push(self, name):
         x, st = self._x, self.s
@@ -1055,12 +1061,8 @@ class CEngine(Engine):
         cb = (4 if desk else 0) | (2 if content[2] * 3 > content[3] * 4 else 0) | (1 if self.input == "touch" else 0)
         if cb != self._classes_b:
             self._classes_b, self.classes = cb, _CLASSES[cb]
-            was, S._NOW.app = S._NOW.app, self
-            try:
-                for name in self.s._derive:     # a derive over a system value (@desk) reads them
-                    self._push(name)
-            finally:
-                S._NOW.app = was
+            for name in self.s._derive:     # a derive over a system value (@desk) reads them
+                self._push(name)
         t = _D.UI_TARGET
         x.set_unit(self.unit)
         x.set_scale(self.scale or _lb.scale(fs))

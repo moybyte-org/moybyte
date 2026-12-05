@@ -423,7 +423,7 @@ class Procs:
             names.append(self.title_of(k)[:14])
         title = "Close %s?" % " and ".join(names)
         line = "%s doesn't fit beside %s." % (
-            str(cart.get("title") or "This game")[:14],
+            str(cart.get("title") or "This cart")[:14],
             "them" if len(names) > 1 else "it")
 
         def then():

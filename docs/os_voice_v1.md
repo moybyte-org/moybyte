@@ -98,7 +98,7 @@ serves both readers at once:
 - **ENGRAVED** reads to a kid as "big clear buttons" and to an enthusiast as
   "disciplined terminal minimalism" — the same pixels.
 - **Spoken** is plain enough that an adult parses it as clean design, not as a
-  children's menu. `Your game stopped.` embarrasses nobody; `Oopsie! Your game
+  children's menu. `Stopped on line 3.` embarrasses nobody; `Oopsie! Your game
   went sleepy-bye` would lose both audiences (the kid within a year, the adult
   instantly).
 - **Moy is wordless**, so the mascot can never talk down to anyone — the exact
@@ -153,9 +153,14 @@ Save drawings here and they show up in your games.
 ```
 
 Spoken text says **you/your** for the kid's things and never says "I" or "we" —
-the machine is a place, not a person. Contractions are normal ("didn't",
-"can't"). "Please" is not used (the two-tap confirm asks by requiring a second
-tap, not by pleading); "sorry" is reserved — see §5.
+the machine is a place, not a person. **A failure blames nobody (owner,
+2026-12-05: "not all are games and i dont want to put blame").** It states
+neutrally what stopped: no "you"/"your" on the thing that failed, no "I", and
+no "game" for the cart (an app is a cart too): `Stopped on line 3.`,
+`Got stuck.`, `This cart needs the console.`, the error exact under it.
+Contractions are normal ("didn't", "can't"). "Please" is not used (the two-tap
+confirm asks by requiring a second tap, not by pleading); "sorry" is reserved —
+see §5.
 
 ### 3.3 Named — titles of things
 
@@ -188,8 +193,9 @@ Mechanical rules any string can be checked against:
 3. **The banned words** in kid-project contexts: *error, failed, invalid, wrong,
    illegal, fatal, warning*. A kid's code is never "failed"; it *stopped*, or it
    *didn't run yet*. (Raw compiler/tracebacks may still appear *inside the code
-   editor*, where they are honest tool output — PICO-8 doctrine — but the shell's
-   own framing never uses these words.)
+   editor* and as the stop card's error exact (§5), where they are honest tool
+   output — PICO-8 doctrine — but the shell's own framing never uses these
+   words.)
 4. **The "yet" doctrine.** Empty states and first failures point forward:
    `Nothing here yet`, `No games yet`, `That didn't run yet.` The word "yet" is our house style for potential.
 5. **Exclamation budget: milestones only.** `Updated!`, `You leveled up to
@@ -224,10 +230,15 @@ and no alarm. The panel states the fact in Spoken register, Moy looks puzzled,
 and the one action is the door:
 
 ```text
-was:  OOPS! THIS CART CRASHED          is:  Your game stopped.
-      TAP CODE TO FIX IT                    [Moy, puzzled]
+was:  OOPS! THIS CART CRASHED          is:  Stopped on line 3.
+      TAP CODE TO FIX IT                    TypeError: unsupported operand ...
                                             See why
 ```
+
+The sentence names what stopped and where, never whose fault it is or what
+kind of cart it was (§3.2, owner, 2026-12-05); the error exact stands under
+it in the code face where the card has room (the desk), and under Details
+where it has not (the handheld's 320×240 card, whose rows fill it).
 
 "See why" beats "fix it": it frames the code tab as the place where the answer
 lives (intrigue-first, per shell_ux) rather than presuming the kid broke
@@ -262,8 +273,8 @@ kinds, never a new widget:
   to do, naming the button or key that does it; the last line is the cause
   as the machine gave it, in the small-print register, never cut short.
 - **A card** (the stop card, `runtime/shell/pause_ui.py`) is the same three
-  under the cart's title and Moy: the sentence, what to do, and Details for
-  the error exact.
+  under the cart's title and Moy: the sentence, what to do, and the error
+  exact, under the sentence on the desk and under Details on the handheld.
 - **A dialog** (`confirm.tell`, the SD card's trouble) carries the title and
   the lines; it has no picture.
 - **A notice** (the banner) is a title and one line that fits the T-Deck's
@@ -304,7 +315,7 @@ word — it's a deliberate mapping that mirrors the product journey:
 |---|---|---|
 | **cartridge / cart** | The object on the shelf — the thing you play and own. The universal noun; "everything is a cartridge" is the product | Library, Cart info, the system menu's Delete cart, the stop card |
 | **project** | The *same* cartridge while open in the Studio — yours, in progress | the home's Make tab (`N projects`), `Your projects`, Make captions |
-| **game** | Only cartridges that are actually games (attach-to-game flows, `No games yet`) | Files app verbs |
+| **game** | Only cartridges that are actually games (attach-to-game flows, `No games yet`); never a cart that stopped or was refused, which may be an app (owner, 2026-12-05) | Files app verbs |
 | **app** | System tools (Files, Paint, Settings) | Docs, taskbar |
 
 A cartridge *becomes* a project when you open it and goes back to being a
@@ -333,7 +344,7 @@ The audit's strings (2026-07-23) and what each is under the laws, in the
 
 | Where | Was | Voiced |
 |---|---|---|
-| Crash panel | `OOPS! THIS CART CRASHED` / `TAP CODE TO FIX IT` | `Your game stopped.` + `See why` (Moy's puzzled art is §11.2's question) |
+| Crash panel | `OOPS! THIS CART CRASHED` / `TAP CODE TO FIX IT` | `Stopped on line 3.` + the error exact + `See why` (Moy's puzzled art is §11.2's question) |
 | Code-editor crash popup | `OOPS! IT CRASHED` / `TAP TO CLOSE` | `Stopped on this line.` |
 | Calc ÷0 | `OOPS` | kept — this one is perfect |
 | Save failure | `SAVE FAILED` (+ variants) | `Can't save` (retry is automatic — the debounce autosave fires again, so no false `Try again` promise) |
@@ -366,7 +377,7 @@ draw their strings in capitals in code (`CAN'T MOVE THERE`, `B = BACK`,
 
 ## 11. Open questions
 
-1. Does `Your game stopped.` beat `That didn't run yet.` for the mid-play crash?
+1. Does `Stopped on line 3.` beat `That didn't run yet.` for the mid-play crash?
    ("Not yet" is strongest on the *first* run; a game that ran for two minutes
    did run.) Test both with kids alongside the visual-identity comprehension tasks.
 2. Moy's puzzled expression on the crash panel needs art and a restraint check on

@@ -863,14 +863,19 @@ def _derive(st, name, src, kind, where):
 
 def commit(app):
     """The end of a handler's commit: the engine's own moves (a list's cur
-    after its row went), then every derive."""
-    settle = getattr(type(app), "settle", None)     # the class's: a bound method is made at each getattr
-    if settle is not None:
-        settle(app)
-    derive_commit(app)
-    done = getattr(type(app), "committed", None)    # an engine holding state of its own takes the commit's writes
-    if done is not None:
-        done(app)
+    after its row went), then every derive, read as `app` (a size class,
+    @desk, is its)."""
+    was, _NOW.app = _NOW.app, app
+    try:
+        settle = getattr(type(app), "settle", None)     # the class's: a bound method is made at each getattr
+        if settle is not None:
+            settle(app)
+        derive_commit(app)
+        done = getattr(type(app), "committed", None)    # an engine holding state of its own takes the commit's writes
+        if done is not None:
+            done(app)
+    finally:
+        _NOW.app = was
 
 
 def derive_commit(app):
@@ -904,18 +909,14 @@ def _derive_seen(app, st):
 
 def _derive_moved(app, st, seen):
     moved = {k for k, v in st._ver.items() if seen["ver"].get(k) != v}
-    was, _NOW.app = _NOW.app, app
-    try:
-        for k, f in st._derive.items():
-            v = f()
-            if v != seen["val"][k]:
-                why = [d for d in st._dsrc[k][1] if d in moved]
-                _trace("derive", k, "%r -> %r   (from %s)" % (seen["val"][k], v, ", ".join(why) or "?"))
-                seen["val"][k] = v
-                st._ver[k] += 1
-                moved.add(k)
-    finally:
-        _NOW.app = was
+    for k, f in st._derive.items():
+        v = f()
+        if v != seen["val"][k]:
+            why = [d for d in st._dsrc[k][1] if d in moved]
+            _trace("derive", k, "%r -> %r   (from %s)" % (seen["val"][k], v, ", ".join(why) or "?"))
+            seen["val"][k] = v
+            st._ver[k] += 1
+            moved.add(k)
     seen["ver"] = dict(st._ver)
     total = 0
     for k in st._ver:

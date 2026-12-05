@@ -142,12 +142,13 @@ class PauseMenu:
     in the body face and Open Updates (a newer console's) or Home. Esc, B or
     Super leave for Home.
 
-    What a kid reads comes first, in the shell's strings: the sentence,
-    then what to do (`stop.yours` where See why opens the line, else
-    `stop.maker`, a compiled cart's, whose bug only its maker can fix). The
-    error exact, or a notice's cause, waits under Details, the card's last
-    row, for a parent or the cart's author: chosen, it stands where the
-    words were, and chosen again, the words come back. A compiled cart that ships
+    The sentence comes first, in the shell's strings: what stopped, neutral
+    (docs/os_voice_v1.md §5: no "your", no "game", no "I"), then what to do
+    (`stop.yours` where See why opens the line, else `stop.maker`, a cart
+    whose code cannot be changed here). On the desk a crash's error exact
+    stands under the sentence; on the handheld, and for a notice's cause,
+    it waits under Details, the card's last row: chosen, it stands where
+    the words were, and chosen again, the words come back. A compiled cart that ships
     `src/` has See the code, its `src/` to read (`Workstation.see_code`)."""
 
     ITEMS = ("Resume", "Restart", "Quit")
@@ -289,7 +290,7 @@ class PauseMenu:
         the keys go to where its rows were replaced, else None."""
         ws = self.ws
         cart = ws.cart
-        s.title = str((cart.get("title") if cart else "") or "Game")
+        s.title = str((cart.get("title") if cart else "") or "Cart")
         s.card = "stop" if self.stopped else ("options" if self.page else "menu")
         focus = None
         if self._fresh or self._new_rows:   # an open: its rows, the keys on the first
@@ -316,6 +317,7 @@ class PauseMenu:
             s.vicon = "mute" if cur == lo else "volume"
             return focus
         player = ws.run.player
+        s.crash = player.notice is None
         if player.notice is not None:
             s.state = ""
             s.sentence = str(player.notice_title or "")

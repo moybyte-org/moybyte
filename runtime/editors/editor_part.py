@@ -387,7 +387,7 @@ def _maps():
 
 
 def _log():
-    ui.empty("Nothing logged", icon="doc", lines=["Your game's errors show here, with their line"],
+    ui.empty("Nothing logged", icon="doc", lines=["Errors show here, with their line"],
              shown="!errs")
     with ui.scroll("errs_view", shown="errs"):
         with ui.rows("errs", cur="err"):

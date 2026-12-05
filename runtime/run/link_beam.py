@@ -340,7 +340,7 @@ class Beam:
 
     def _refusal(self, ws):
         if self.link._game or getattr(ws, "netplay", None) is not None:
-            return "A game is using the radio"
+            return "A match is using the radio"
         if getattr(ws, "carts_root", None) is None:
             return "This console has no store"
         return None
@@ -505,7 +505,7 @@ class Beam:
                 self._discard(ws)
                 self._let_go(ws, self.link._game)
                 if self.link._game:
-                    _say(ws, "Beam stopped", "A game is using the radio", "warn")
+                    _say(ws, "Beam stopped", "A match is using the radio", "warn")
             elif self.parting is not None and (
                     self.link._game
                     or not 0 <= self.link._ticks_ms() - self.parting < self.part_ms):

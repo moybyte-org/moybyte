@@ -90,7 +90,7 @@ def kernel():
 def test_a_pack_with_other_conversions_reads_english(chrome):
     en = _en()
     rcs = _set_pack(chrome, {
-        "say.crash_line": "Line %s stopped your game.",       # %d -> %s
+        "say.crash_line": "Stopped at line %s.",       # %d -> %s
         "recovery.pc": "PC %08x",                            # one conversion short
         "fit.needs": "%s %s %s %s %u",                       # one too many
         "say.stuck_line": "Stuck at %d.",                    # the same: taken
@@ -160,7 +160,7 @@ def test_under_a_pseudo_locale_the_chrome_draws_no_english(chrome):
     # each text the chrome forms is the pack's
     assert moy_play.chrome_say_title(0, 7) == pseudo(en["say.crash_line"]) % 7
     assert moy_play.chrome_fit_text("", 5 << 20, 0, 1 << 20, 0) == (
-        pseudo(en["fit.needs"]) % (pseudo(en["fit.this_game"]),
+        pseudo(en["fit.needs"]) % (pseudo(en["fit.this_cart"]),
                                    pseudo(en["fit.megabytes"]) % (5, 0),
                                    pseudo(en["fit.megabytes"]) % (1, 0),
                                    pseudo(en["fit.restart"])))

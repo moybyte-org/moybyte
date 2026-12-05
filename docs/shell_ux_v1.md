@@ -110,8 +110,9 @@ compiled (wasm or native) cart, whose trap has no source line behind
 it, the card offers no See why: Restart and Home, and a compiled cart that
 ships `src/` has See the code, its `src/` in the Code tab to read (it is
 rebuilt on a computer, so the tab takes no edit). Every stop card says a
-kid's sentence first and keeps the error exact under Details
-(`runtime/shell/shell_cards.py`). This is still the caller model: the crash path is just one more
+neutral sentence first (what stopped, never whose fault: docs/os_voice_v1.md
+§3.2) and the error exact under it on the desk, under Details on the
+handheld (`runtime/shell/shell_cards.py`). This is still the caller model: the crash path is just one more
 pop, into the one place the fix can happen.)*
 
 ---
