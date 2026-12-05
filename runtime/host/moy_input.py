@@ -179,6 +179,7 @@ _SIGS = (
     ("moy_input_ptr_live", [_P, _U32], _B),
     ("moy_input_ptr_tick", [_P, _U32], None),
     ("moy_input_point", [_P, _U32, _I32, _I32, _B, _B, _B], _I),
+    ("moy_input_point_cancel", [_P, _U32], _I),
     ("moy_input_ptr_apply", [_P, _P, _U32], _I),
     ("moy_input_contacts", [_P, _U32, ctypes.POINTER(_Contact), _U8], _I),
     ("moy_input_ptr_contacts", [_P, _P, ctypes.POINTER(_Contact), _U8], _U8),
@@ -349,6 +350,11 @@ class InputSource:
         """This source's pointer sample, standing until it writes another."""
         _check(_lib().moy_input_point(self.state._t, self.h, int(x), int(y), bool(down),
                                       bool(edge), bool(fresh)), "point")
+
+    def point_cancel(self):
+        """This source's pointer, up, let go by a cancel: the frame's lift
+        taps nothing (the pointer's `cancel`)."""
+        _check(_lib().moy_input_point_cancel(self.state._t, self.h), "point_cancel")
 
     def contacts(self, seq):
         """This source's contact set, each item (x, y, id, flags) in glass
@@ -1247,6 +1253,11 @@ class TouchDriver(_Fields):
     @property
     def fresh(self):
         return self._s.held.fresh
+
+    @property
+    def cancel(self):
+        """The last poll let the pointer go because its contact was rejected."""
+        return self._pt.cancel
 
     @property
     def raw(self):

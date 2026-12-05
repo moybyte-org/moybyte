@@ -49,13 +49,16 @@
 // (moy_touch_palm_t; 0 is none, and a chip that reports no size is never
 // classed): a contact is SMALL (a stylus) once its first MOY_TOUCH_SMALL_RUN
 // sizes are all under `small`, and LARGE (a palm) from its first size at or
-// over `large`, both for good. Drawing is a SMALL contact down, or one
-// lifted within MOY_TOUCH_DRAWING_MS. While drawing, a LARGE contact is
-// rejected, and so is every contact but the SMALL ones while the chip flags
-// a palm (the GT911's large detect). A rejected contact stays rejected to its
+// over `large`, both for good. A LARGE contact is rejected, stylus or none:
+// a flat hand never presses, taps or plays. Drawing is a SMALL contact down,
+// or one lifted within MOY_TOUCH_DRAWING_MS; while drawing, every contact
+// but the SMALL ones is rejected while the chip flags a palm (the GT911's
+// large detect). A rejected contact stays rejected to its
 // lift, and a new contact within `near` px of one, or of where one lifted in
 // the last MOY_TOUCH_NEAR_MS, is rejected with it. A rejected primary is
-// cancelled: the pointer lets go and binds the stylus at once, if one is down.
+// cancelled: the pointer lets go with `cancel` set (moy_touch_pt_t), which
+// the input table carries to the frame's pointer (moy_input_point_cancel),
+// so the lift taps nothing, and binds the stylus at once, if one is down.
 // A source that knows a contact is a stylus by its type (a browser's pen)
 // reports MOY_TOUCH_SIZE_STYLUS: SMALL from its press, never LARGE, never
 // rejected with a rejected contact near it.
@@ -114,10 +117,12 @@ typedef struct {
     float damp;
 } moy_touch_held_t;
 
-// What a poll answers: no pointer, or a point and whether it is the press edge.
+// What a poll answers: no pointer, or a point and whether it is the press
+// edge; `cancel` when the pointer let go because its contact was rejected.
 typedef struct {
     bool down;
     bool edge;
+    bool cancel;
     int32_t x, y;
 } moy_touch_pt_t;
 

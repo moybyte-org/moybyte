@@ -268,6 +268,22 @@ def test_one_finger_lifted_in_its_wait_still_taps(tmp_path):
     assert ws.settings_layer.showing("wifi"), "a quick tap was lost in the wait"
 
 
+@pytest.mark.parametrize("held", [1, 4])
+def test_a_press_the_driver_cancels_taps_nothing(tmp_path, held):
+    """A palm the touch driver rejects after its first contact pressed (the
+    pointer's `cancel`): in the press's wait (1 frame) it is never seen, and
+    a press the row already holds (4, past HOLD_MS) releases tapping nothing."""
+    ws, drv, (x, y), _band = _settings(tmp_path)
+    h = Hand(ws, drv)
+    h.first((x, y))
+    h.frames(held)
+    h.at = [None, None]
+    h._write()
+    drv.touch_cancel()
+    h.frames(3)
+    assert not _opened(ws), "the rejected press tapped the row"
+
+
 def test_two_fingers_scroll_the_rows(tmp_path):
     ws, drv, (x, y), band = _settings(tmp_path)
     lay = ws.layout

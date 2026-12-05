@@ -19,6 +19,11 @@ released where the finger is, and that release taps nothing
 drew under it stays). From then on to the first finger's lift the pointer
 reads up, so nothing draws, selects or drags under it.
 
+THE CANCEL. A press the touch driver lets go because it rejected its
+contact (a palm: moy_touch.h's PALM REJECTION, the pointer's `cancel`) is
+never seen while it still waits, and one the surfaces hold is released
+tapping nothing (`ui_draw.TAKEN`).
+
 WHAT THE FINGERS MAKE, each frame both are down, with the pointer resting
 at their middle (where a wheel acts and a zoom keeps its point):
   - the wheel: their middle's travel in notches added to the frame's
@@ -76,6 +81,12 @@ class TwoFingers:
         if self._lift:
             self._lift = False
             p.down = False
+        if getattr(p, "cancel", False):     # THE CANCEL
+            if self._held >= 0:
+                self._held = -1
+            else:
+                _ui_draw.TAKEN[0] = True
+            p.click = p.down = False
         inp = ws.input
         rows = self._rows
         n = inp.contacts(p, rows)

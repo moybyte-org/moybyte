@@ -247,22 +247,29 @@ def test_the_gt911s_palm_flag_ignores_every_contact_but_the_stylus():
     assert [c[0] for c in t.table_contacts()] == [200]
 
 
-def test_a_palm_that_landed_first_is_cancelled_when_the_stylus_draws():
+def test_a_palm_alone_is_never_the_pointer():
     t, fake = _gt911(palm=PALM)
-    assert _frame(t, fake, (600, 400, 1, 180)) == (600, 400, True)   # no stylus yet
-    _frame(t, fake, (600, 400, 1, 180), (200, 200, 0, 4))
-    _frame(t, fake, (600, 400, 1, 180), (200, 200, 0, 4))
-    # the third small size makes it a stylus: the palm goes, the pointer
-    # binds the stylus with a press of its own
-    assert _frame(t, fake, (600, 400, 1, 180), (200, 200, 0, 4)) == (200, 200, True)
+    assert _frame(t, fake, (600, 400, 1, 180)) is None
+    assert t.table_contacts() == []
+
+
+def test_a_finger_that_flattens_into_a_palm_is_cancelled_with_no_tap():
+    t, fake = _gt911(palm=PALM)
+    assert _frame(t, fake, (600, 400, 1, 60)) == (600, 400, True)
+    assert _frame(t, fake, (602, 400, 1, 180)) is None
+    assert t.cancel, "the lift taps nothing"
+    assert _frame(t, fake) is None and not t.cancel, "the hand's lift is a plain one"
+
+
+def test_a_palm_that_had_the_pointer_lets_it_go_to_the_stylus():
+    t, fake = _gt911(palm=PALM)
+    assert _frame(t, fake, (600, 400, 1, 60)) == (600, 400, True)
+    _frame(t, fake, (600, 400, 1, 60), (200, 200, 0, 4))
+    _frame(t, fake, (600, 400, 1, 60), (200, 200, 0, 4))
+    # the third small size makes it a stylus, and the palm the GT911 flags
+    # goes: the pointer binds the stylus with a press of its own
+    assert _frame(t, fake, (600, 400, 1, 60), (200, 200, 0, 4), large=True) == (200, 200, True)
     assert [c[0] for c in t.table_contacts()] == [200]
-
-
-def test_without_a_stylus_a_palm_sized_contact_is_a_finger():
-    t, fake = _gt911(palm=PALM)
-    _frame(t, fake, (100, 100, 0, 30))
-    _frame(t, fake, (100, 100, 0, 30), (600, 400, 1, 180))
-    assert len(t.table_contacts()) == 2
 
 
 def test_a_finger_beside_the_stylus_stays():
@@ -346,3 +353,24 @@ def test_a_source_that_lets_go_leaves_the_set(table):
     s.contacts([])
     table.begin_frame()
     assert table.contacts(mi.Pointer(100, 100), [[0, 0, 0, 0]]) == 0
+
+
+def test_a_cancelled_lift_reaches_the_pointer_for_one_frame(table):
+    src = table.source("touch")
+    p = mi.Pointer(1024, 600)
+    src.point(100, 100, True, edge=True)
+    table.begin_frame(16)
+    table.apply_pointer(p)
+    src.point(100, 100, False)
+    src.point_cancel()
+    table.begin_frame(32)
+    table.apply_pointer(p)
+    assert not p.down and p.cancel, "the lift is a cancel"
+    table.begin_frame(48)
+    table.apply_pointer(p)
+    assert not p.cancel, "for one frame"
+    src.point(100, 100, True, edge=True)
+    src.point_cancel()
+    table.begin_frame(64)
+    table.apply_pointer(p)
+    assert p.down and not p.cancel, "a pointer down is never cancelled"

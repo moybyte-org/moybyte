@@ -168,10 +168,10 @@ def test_a_finger_with_a_size_is_a_contact_and_the_pointer(page):
     assert page.heard(_ev("tup", 5)) is False
 
 
-def test_a_palm_is_a_contact_while_no_stylus_draws(page):
-    """With no stylus in the session nothing fires: a flat hand plays."""
-    assert page.heard(_ev("tdown", 1, 50, 50, PALM)) == (50, 50, True)
-    assert page._src.last == [(50, 50)]
+def test_a_palm_is_never_a_contact(page):
+    """A palm-sized pointer is rejected with no stylus in the session too."""
+    assert page.heard(_ev("tdown", 1, 50, 50, PALM)) is None
+    assert page._src.last == []
 
 
 def test_a_palm_beside_a_drawing_pen_is_no_contact_and_never_the_pointer(page):
@@ -192,20 +192,10 @@ def test_a_palm_that_spreads_under_a_pen_is_dropped_from_that_move(page):
     assert page._src.last == [(10, 10)]
 
 
-def test_the_drawing_lasts_past_the_pens_lift(page):
-    page.heard(_ev("tdown", 1, 10, 10, pen=True))
-    assert page.heard(_ev("tup", 1)) is False
-    page.clock[0] += 1000
-    assert page.heard(_ev("tdown", 2, 300, 200, PALM)) is None, "between two strokes"
-    page.heard(_ev("tup", 2))
-    page.clock[0] += 2000
-    assert page.heard(_ev("tdown", 3, 300, 200, PALM)) == (300, 200, True), "the drawing ended"
-
-
-def test_a_palm_that_had_the_pointer_lets_it_go_to_the_pen(page):
-    assert page.heard(_ev("tdown", 2, 300, 200, PALM)) == (300, 200, True)
-    assert page.heard(_ev("tdown", 1, 10, 10, pen=True)) == (10, 10, True), \
-        "the palm's pointer cancelled, the pen's at once"
+def test_a_finger_that_flattens_into_a_palm_lets_the_pointer_go_to_the_pen(page):
+    assert page.heard(_ev("tdown", 2, 300, 200, FINGER)) == (300, 200, True)
+    assert page.heard(_ev("tmove", 2, 302, 200, PALM)) is False, "the palm lets the pointer go"
+    assert page.heard(_ev("tdown", 1, 10, 10, pen=True)) == (10, 10, True)
     assert page._src.last == [(10, 10)]
     assert page.heard(_ev("tup", 1)) is False
 

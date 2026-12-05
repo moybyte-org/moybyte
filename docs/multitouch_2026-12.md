@@ -108,12 +108,16 @@ A passive stylus presses a small contact, a finger a middling one, a palm
 or the side of a hand a large one. The rules run in the driver's set,
 before the primary is chosen, so a rejected contact exists nowhere above
 it: not in the pointer, not in the pad, not in a cart. moy_touch.h's PALM
-REJECTION is the authority on them; in short, while a stylus draws (or
-drew in the last 1.5 s) a palm-sized contact is ignored, a rejected contact
-stays rejected to its lift and takes contacts split off it with it, a
-GT911's palm flag ignores every contact but the stylus, and a palm that had
-the pointer when the stylus came down is cancelled with no tap. With no
-stylus in the session nothing fires, so fingers play as they always did.
+REJECTION is the authority on them; in short, a palm-sized contact is
+ignored, stylus or none (owner, 2026-12-05: a flat palm on the desk never
+clicks), a rejected contact stays rejected to its lift and takes contacts
+split off it with it, while a stylus draws (or drew in the last 1.5 s) a
+GT911's palm flag ignores every contact but the stylus, and a contact that
+had the pointer when it was rejected is cancelled with no tap: the pointer
+lets go with `cancel` set, and the shell's press is never seen or releases
+tapping nothing (`runtime/shell/two_fingers.py`, THE CANCEL). A contact
+that lands finger-sized and flattens into a palm pressed before it grew,
+so a game sees that press and its lift.
 
 **The classes, and why there.** A passive stylus nib is a 4–6 mm disc or
 dome, an adult's fingertip contact about 8–10 mm and a child's less; a palm
@@ -217,9 +221,10 @@ page_core.html's (no overscroll, a canvas touchmove the console's).
 - Slot 0 is whoever pressed first while the pointer was free, and it keeps
   its linger after its lift; a two-player cart reads every slot, not just
   `touch()`.
-- Palm rules never fire without a stylus, so a flat thumb is a contact. In
-  a stylus game for two, rule 1 would ignore the other player's palm-sized
-  contact: accepted.
+- A palm-sized contact is ignored with no stylus too, so a flat thumb
+  past a board's LARGE is no contact: each board's bound sits over its
+  measured fingertips, and a board whose flat thumbs overlap its palms
+  keeps no LARGE.
 - A paced cart at a low tick rate still sees every tap (§5).
 - On the Guition S3 the cart is refused with the notice instead of running
   with one dead player. On a desktop browser, the same.
@@ -230,19 +235,20 @@ page_core.html's (no overscroll, a canvas touchmove the console's).
 
 **A stylus with a resting palm** (drawing on the 7" Waveshare).
 
-- Stylus down, palm lands: rule 1. Palm lands between strokes: rule 2.
-  Palm peels off and reads finger-sized: rule 3. GT911 flags a palm it
-  split into contacts: rule 4.
-- Palm lands first, before any stroke: it is a contact and binds the
-  pointer; when the stylus lands, rule 5 cancels the palm with no tap and
-  binds the stylus. What the palm drew before that stays drawn: the known
-  limit, as on every tablet without an active pen.
+- Palm lands, stylus down or not: it is ignored from its first
+  palm-sized report. Palm peels off and reads finger-sized: it stays
+  rejected to its lift. GT911 flags a palm it split into contacts while
+  the stylus draws: every contact but the stylus is ignored.
+- Palm lands finger-sized and flattens: it pressed and bound the pointer,
+  and its growth cancels it with no tap; the stylus binds at once. What it
+  drew before that stays drawn: the known limit, as on every tablet
+  without an active pen.
 - A knuckle or little finger (finger-sized) beside the stylus is a
   contact. It never takes the pointer (the stylus holds it), so the shell's
   Paint is safe; a cart sees it in slot 1. On the CoreS3 it takes the
   second contact.
-- A light child's fingertip read as SMALL would make rule 1 drop someone's
-  palm-sized contact. The three-sample rule and the per-board measurement
+- A light child's fingertip read as SMALL would make the palm flag drop
+  someone's finger beside it. The three-sample rule and the per-board measurement
   are the defence; a board whose stylus and fingertip overlap gets no SMALL
   class.
 - The GSL3680 and the AXS15231B report no size: no palm rejection there
