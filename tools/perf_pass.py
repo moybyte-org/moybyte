@@ -104,8 +104,12 @@ moves says which part took it (`sram_moves`).
 THE GATE (`verdict`) holds a `pass` record's metric to the median of the
 board's last runs rather than to one run; the suite's checks fail on it after
 a second reading (tests/glass/perf.py), and an intended move is accepted with
-tools/perf_accept.py. The block a pass prints sets each metric beside that
-baseline.
+tools/perf_accept.py. A metric the record names in its `worse` (the suite's
+checks failed on it) is no baseline's: a regression stays a failure on every
+pass until it is fixed or accepted, never the median the next runs are held
+to. A metric with a baseline that this run measured nothing for is LOST,
+which fails as WORSE does. The block a pass prints sets each metric beside
+that baseline.
 
 The committed numbers are `docs/perf/ledger.md`, which tools/perf_ledger.py
 writes from these records when someone chooses; this tool measures and
@@ -194,7 +198,8 @@ def tlsf_step_kib(kib):
 
 # THE GATE (`verdict`): the baseline is the median of the board's last
 # BASE_N records under the protocol at other commits, after the newest
-# accept of the metric (tools/perf_accept.py); with fewer than WARM of them
+# accept of the metric (tools/perf_accept.py), leaving out each record's
+# `worse` (the metrics its suite failed on); with fewer than WARM of them
 # the board is warming and nothing gates. The band is the largest of the
 # metric's own band, HIST_K relative MADs of those values and RUN_K of the
 # run's own samples (docs/testing_2026-12.md section 5, "The bound rule").
@@ -211,6 +216,11 @@ AFTER_SUITE = "after-suite"
 PASS = "pass"
 UNKNOWN = "unknown"
 ACCEPT = "accept"
+# The gate's flags: past the band the worse way, and a metric with a
+# baseline that the run measured nothing for. Both fail a check.
+WORSE = "WORSE"
+LOST = "LOST"
+FAILS = (WORSE, LOST)
 STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
@@ -473,8 +483,10 @@ def accept_record(board, name, why, date=None):
 def baseline(records, rec, name, accepts=()):
     """(median or None, values): `name` over the newest BASE_N records
     before `rec` under its protocol at other commits, none older than the
-    newest accept of `name` (or of "*"). The median is None while fewer than
-    WARM records hold a value: the board is warming."""
+    newest accept of `name` (or of "*"), and none whose suite failed on it
+    (the record's `worse`): a regression is never its own baseline. The
+    median is None while fewer than WARM records hold a value: the board is
+    warming."""
     since = max((a.get("date") or "" for a in accepts
                  if a.get("metric") in (name, "*")), default="")
     vals = []
@@ -484,6 +496,8 @@ def baseline(records, rec, name, accepts=()):
         if since and (r.get("date") or "") <= since:
             break
         if r.get("commit") == rec.get("commit") or not same_protocol(r, rec):
+            continue
+        if name in (r.get("worse") or ()):
             continue
         v = ((r.get("metrics") or {}).get(name) or {}).get("value")
         if isinstance(v, (int, float)):
@@ -505,9 +519,10 @@ def gate_band(m, values):
 
 def verdict(records, rec, name, m=None, accepts=()):
     """{"baseline", "n", "band", "change", "flag"} of metric `name` (`m`,
-    else the record's) against the board's history. `flag` is "WORSE" or
-    "better" past the band and the floor, "warming" with too few records,
-    else ""."""
+    else the record's) against the board's history. `flag` is WORSE or
+    "better" past the band and the floor, LOST where the metric has a
+    baseline and measured nothing (its value None), "warming" with too few
+    records, else ""."""
     m = m or rec["metrics"][name]
     base, vals = baseline(records, rec, name, accepts)
     out = {"baseline": base, "n": len(vals), "band": gate_band(m, vals),
@@ -517,24 +532,48 @@ def verdict(records, rec, name, m=None, accepts=()):
         out["flag"] = "warming"
         return out
     if v is None:
+        out["flag"] = LOST
         return out
     if base:
         out["change"] = 100.0 * (v - base) / abs(base)
     if abs(v - base) > min_move(m) and (out["change"] is None
                                          or abs(out["change"]) > out["band"]):
-        out["flag"] = "better" if (v > base) == (m.get("better") == HIGHER) else "WORSE"
+        out["flag"] = "better" if (v > base) == (m.get("better") == HIGHER) else WORSE
     return out
 
 
+def lost(records, rec, labels, accepts=()):
+    """The metrics a phase of `labels` measured in the board's history (a
+    baseline under the gate) that `rec` lacks: the phase failed (its error
+    is the record's) and measured nothing, which fails as a LOST metric."""
+    have = rec.get("metrics") or {}
+    seen = []
+    for r in records:
+        for name in (r.get("metrics") or {}):
+            if name not in have and name not in seen and any(
+                    name.startswith(lb + " ") for lb in labels):
+                seen.append(name)
+    return [n for n in seen if baseline(records, rec, n, accepts)[0] is not None]
+
+
 def gate(rec, records=None, accepts=None):
-    """{name: verdict} for every metric of `rec`, against the board's
-    history (read from its file when not given)."""
+    """{name: verdict} for every metric of `rec`, and a LOST verdict (with
+    its `unit`) for each one a phase that failed in `rec` (its `errors`)
+    measured before (`lost`), against the board's history (read from its
+    file when not given)."""
     if records is None:
         records = history(rec["board"])
     if accepts is None:
         accepts = history(rec["board"], accepts=True)
-    return {name: verdict(records, rec, name, m, accepts)
-            for name, m in rec["metrics"].items()}
+    out = {name: verdict(records, rec, name, m, accepts)
+           for name, m in rec["metrics"].items()}
+    for name in lost(records, rec, list(rec.get("errors") or ()), accepts):
+        base, vals = baseline(records, rec, name, accepts)
+        unit = next(((r.get("metrics") or {})[name]["unit"] for r in reversed(records)
+                     if name in (r.get("metrics") or {})), "")
+        out[name] = {"baseline": base, "n": len(vals), "band": 0.0,
+                     "change": None, "flag": LOST, "unit": unit}
+    return out
 
 
 def sram_moves(rec, prev):
@@ -601,21 +640,24 @@ def block(rec, prev, verdicts=None):
         head += "  vs %s (%s)" % (prev.get("commit", "?"), prev.get("date", "?"))
     rows = [("metric", "unit", "value", "n", "base" if verdicts is not None else "prev",
              "change", "band", "")]
-    flagged = 0
+    flagged = gone = 0
     if verdicts is not None:
-        table = [(k, m, verdicts[k]["baseline"], verdicts[k]["change"],
-                  verdicts[k]["band"], verdicts[k]["flag"])
-                 for k, m in rec["metrics"].items()]
+        table = [(k, rec["metrics"].get(k) or metric(None, v.get("unit", ""), None, n=0),
+                  v["baseline"], v["change"], v["band"], v["flag"])
+                 for k, v in verdicts.items()]
     else:
         table = compare(rec, prev)
     for mname, m, pv, change, bd, flag in table:
-        if flag == "WORSE":
+        if flag == WORSE:
             flagged += 1
+        elif flag == LOST:
+            gone += 1
         rows.append((mname, m["unit"], _num(m.get("value"), m["unit"]),
                      str(m.get("n", "")), _num(pv, m["unit"]),
                      "-" if change is None else "%+.1f%%" % change,
                      "%.0f%%" % bd,
-                     {"WORSE": "<<< WORSE", "better": "better"}.get(flag, "")))
+                     {WORSE: "<<< WORSE", LOST: "<<< LOST: measured nothing",
+                      "better": "better"}.get(flag, "")))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]) - 1)]
     lines = [head]
     for r in rows:
@@ -639,6 +681,9 @@ def block(rec, prev, verdicts=None):
         lines.append("  %d metric%s moved WORSE past %s band"
                      % (flagged, "" if flagged == 1 else "s",
                         "its" if flagged == 1 else "their"))
+    if gone:
+        lines.append("  %d metric%s with a baseline measured nothing"
+                     % (gone, "" if gone == 1 else "s"))
     return "\n".join(lines)
 
 
@@ -822,7 +867,10 @@ class Stage:
         self.conditions = {}
 
     def _phase(self, label, fn):
+        """`fn` run as phase `label`: its failure is the phase's error (one
+        taken again that measures clears it)."""
         t = time.monotonic()
+        self.errors.pop(label, None)
         try:
             fn()
         except Exception as exc:  # noqa: BLE001 -- one phase's failure is its row
@@ -918,7 +966,15 @@ class Stage:
                 raise RuntimeError("the drag never finished")
             done = len(b.lines)
             samples = self.perf_samples(None, since=n0, until=done)
-            self.metrics.update(perf_metrics(samples, "window drag"))
+            got = perf_metrics(samples, "window drag")
+            fps = got["window drag fps"]["value"]
+            if not fps:
+                # Every drag frame moves the window: a drag that drew nothing
+                # measured nothing, and 0 is no rate of it.
+                raise RuntimeError(
+                    "the drag drew no frame (drawn fps %s over %d PERF samples)"
+                    % (got["window drag fps"]["samples"], len(samples)))
+            self.metrics.update(got)
             b.drain(0.5)
         finally:
             self.diag(False)

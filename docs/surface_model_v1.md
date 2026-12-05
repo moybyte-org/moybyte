@@ -741,9 +741,13 @@ the shows, claims and copies hold, at the place the mice have moved the
 pointer to since the frame last took them, so the pointer moves at the
 mouse's rate however long a frame takes. It is an
 overlay outside this model, not a seventh invalidation mechanism: nothing
-the console paints ever holds it, so a move is no change to any surface,
-no frame and no damage, and a run in the kernel's front shows it too. The
-console only binds the plane and hands it the shape (`_plane_frame`).
+the console paints ever holds it, so a hover's move is no change to any
+surface, no frame and no damage, and a run in the kernel's front shows it
+too. A HELD pointer's move is still the pointer leg's (Class C above): a
+touch contact sets no mouse button, so its place while held
+(`Workstation.ptr_state`) is the only thing that asks for a window drag's
+or a stroke's frame. The console only binds the plane and hands it the
+shape (`_plane_frame`).
 Where the console draws the cursor itself (the S3s, the host), a visible
 cursor's move keeps the desk's quiet path: the cursor puts back what lay
 under its own stamp in each retained buffer (`pointers.Under`), so the

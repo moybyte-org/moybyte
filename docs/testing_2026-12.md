@@ -242,6 +242,10 @@ set.
   partial in the table and writes no ledger record.
 - `--no-perf` keeps the suite whole and writes no record, for a board
   driven by hand; a `-k` run writes none either.
+- **Only the landing pass adds to the history** (owner, 2026-12-05): a
+  pass appends its records to `~/.cache/moybyte-perf/<board>.jsonl` only
+  under `--record`, which the main session's landing pass passes. Any other
+  pass gates against the history and prints its verdict, and adds nothing.
 - `perf-baseline` is the perf phases by hand, on the board as it is, for an
   A/B: its `fresh` records enter no ledger and no gate.
 
@@ -278,6 +282,16 @@ set.
   bound is the history's mode, not a percentage.
 - **A metric worse than its band is measured once more, in the same run.**
   The test fails only when both readings are past the band.
+- **A metric that measured nothing is LOST, never a value** (owner,
+  2026-12-05): one with a baseline whose value is None, or whose phase
+  failed (a window drag that drew no frame is an error, never 0 fps), fails
+  as a reading past the band does, after its phase runs once more.
+- **A regression is never its own baseline.** The metrics a run's checks
+  failed on are its record's `worse`, which no later baseline takes, so a
+  regression fails every pass until it is fixed or accepted, and the pass's
+  table names it on its board's row. The Waveshare's and the Guition P4's
+  window drag read 0 fps in three warming runs from 2026-12-02 and became
+  their own baseline: the median of 46, 46, 0, 0, 0.
 
 The history justifies the re-measure (A5). With these bands, about one
 metric reading in 75 would have been past the band over 2026-11-15..27.

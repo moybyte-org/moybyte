@@ -645,7 +645,7 @@ class Workstation:
         # The pointer's compositor plane (native/moy_glass/moy_cursor.h): a
         # compositor that stamps the pointer into the buffer it shows, over a
         # desk the glass's canvas covers, carries it for the console, which
-        # then draws no cursor and repaints nothing for a move.
+        # then draws no cursor and repaints nothing for a hover.
         _size = getattr(comp, "size", None) if hasattr(comp, "cursor_on") else None
         self._plane = comp if _size is not None and tuple(_size()) == self.panel_wh else None
         self._plane_ptr = None        # the Pointer the plane follows, or None: off
@@ -3387,13 +3387,17 @@ class Workstation:
         """The pointer state that affects what's drawn: position, visibility, the
         held/click flags. A change here (cursor moved, auto-hid, tapped, drag) means
         the picture differs, so frame() must repaint. None when there's no pointer.
-        Where the compositor's plane carries the cursor, its place and whether
-        it shows are none of the picture's: the held/click flags alone."""
+        Where the compositor's plane carries the cursor, whether it shows is
+        none of the picture's, and its place is only while it is held: a held
+        pointer moves what it holds (a window's strip, a stroke, a scroll), a
+        hover moves the plane alone."""
         p = self.pointer
         if p is None:
             return None
         if self._plane is not None:
-            return (0, 0, False, bool(p.down), bool(p.click))
+            if not p.down:
+                return (0, 0, False, False, bool(p.click))
+            return (p.x, p.y, False, True, bool(p.click))
         return (p.x, p.y, bool(p.visible), bool(p.down), bool(p.click))
 
     def cursor_drawn(self):
@@ -3539,7 +3543,9 @@ class Workstation:
         if last is None:
             return True
         if self._plane is not None:
-            return last[3] != bool(p.down) or last[4] != bool(p.click)
+            if last[3] != bool(p.down) or last[4] != bool(p.click):
+                return True
+            return bool(p.down) and (last[0] != p.x or last[1] != p.y)
         return (last[0] != p.x or last[1] != p.y
                 or last[2] != bool(p.visible) or last[3] != bool(p.down)
                 or last[4] != bool(p.click))
