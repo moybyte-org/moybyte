@@ -483,25 +483,6 @@
     "small runtime.music_card page button stop @guition_p4_1280x800_fs1/desk_popovers",
     "small runtime.music_card page button stop @guition_p4_1280x800_fs1/music"
    ]
-  },
-  {
-   "why": "The control centre's now-playing value is the stream's track title (data of any length), cut with its ellipsis in the card's value column.",
-   "keys": [
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @cores3_320x240_fs1/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @elecrow_p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs2/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs3/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @guition_s3_480x320_fs1/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @tdeck_320x240_fs1/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @cores3_320x240_fs1/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @elecrow_p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs2/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs3/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @guition_s3_480x320_fs1/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @tdeck_320x240_fs1/status"
-   ]
   }
  ]
 }

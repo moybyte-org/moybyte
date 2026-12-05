@@ -1197,9 +1197,9 @@
     "status_bar_music": [0, 0],
     "status_battery_charging": [0, 0],
     "status_battery_low": [0, 0],
-    "status_cc": [48, 21],
-    "status_cc_panel": [54, 23],
-    "status_cc_scrolled": [37, 20],
+    "status_cc": [48, 20],
+    "status_cc_panel": [53, 23],
+    "status_cc_scrolled": [40, 16],
     "status_paused_bar": [8, 13],
     "status_vmstop": [4, 5]
   },
