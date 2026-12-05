@@ -952,14 +952,16 @@ def moy_cloth(f: Frame) -> None:
     f.meta["prop_tip"] = [nbx + S["W"] + 1, nby + (14 if f.d == 1 else 6) + dy]
 
 
-# The cloth off Moy's flank: 0 hanging as it slides, 1 the heap it lands in.
+# The cloth off Moy's flank: 0 hanging as it slides, 1 crumpling as it meets the grass, 2 the heap it lands in.
 MOY_CLOTH_PROP = {
     "close": (("kkkkkkkk..", "kwwllwwlkk", "kwwllwwllk", "kllwwllwwk", "kllwwllwwk", "kwwllwwllk",
                ".kwllwwlk.", "..kkkkkk.."),
+              ("..kkkkkkk...", ".kwwllwwlkk.", "kwwllwwllwwk", "kllwwllwwllk", ".kllwwllwwk.",
+               "..kkkkkkkk.."),
               ("....kkkkk....", "..kkwwllwwkk.", ".kwwllwwllwwk", "kllwwllwwllwk", "kllwwllwwllwk",
                ".kkkkkkkkkkk.")),
-    "wide": (("kkkk", "kwlk", "klwk", ".kk."), (".kkk.", "kwlwk", "kkkkk")),
-    "far": (("w",), ("ww",)),
+    "wide": (("kkkk", "kwlk", "klwk", ".kk."), ("kkkk.", "kwlwk", "klwlk", ".kkk."), (".kkk.", "kwlwk", "kkkkk")),
+    "far": (("w",), ("ww",), ("ww",)),
 }
 
 
@@ -985,7 +987,8 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
                           P(x_cloth=1, look=(-1, 0), eyes="happy", mouth="grin", sq=-1, hold=3),
                           P(x_cloth=1, look=(-1, 0), mouth="smile", hold=6),
                           P(x_cloth=1, look=(-1, 0), mouth="smile", sq=-1, hold=6)]),
-        ("cloth", [P(x_only="cloth", x_frame=0, hold=2), P(x_only="cloth", x_frame=1, hold=6)]),
+        ("cloth", [P(x_only="cloth", x_frame=0, hold=2), P(x_only="cloth", x_frame=1, hold=1),
+                   P(x_only="cloth", x_frame=2, hold=6)]),
         ("sleep", [P(eyes="closed", mouth="flat", sq=-2, hold=12), P(eyes="closed", mouth="flat", sq=-1, hold=12)]),
         ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=1),
                     P(eyes="wide", brows="raised", mouth="O", lean=-3, lift=3, feet="tuck", hold=1),
@@ -1022,11 +1025,17 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
                       x_sweat_dy=2 * i, hold=1) if i % 2 == 0 else
                     P(eyes="wide", brows="worried", mouth="tremble", sq=-2, x=(i // 2) % 2, sweat=True,
                       x_sweat_dy=2 * i, hold=1) for i in range(8)]),
-        ("determined_nod", [P(eyes="angry", brows="angry", mouth="flat", hold=3),
-                            P(eyes="angry", brows="angry", mouth="flat", sq=-2, lean=1, hold=1),
+        ("determined_nod", [P(brows="flat", mouth="flat", hold=3),
+                            P(eyes="half", brows="flat", mouth="flat", sq=-2, lean=1, hold=1),
                             P(eyes="angry", brows="angry", mouth="smile", sq=1, hold=2),
                             P(eyes="angry", brows="angry", mouth="smile", hold=4)]),
         ("curious", [P(mouth="o", look=(1, -1), brows="raised", lean=1, hold=4)]),
+        # Shot 05's first stage: still watching Zip after the first tap, wary and polite, one blink
+        ("wary", [P(look=(1, 1), brows="worried", mouth="flat", hold=4),
+                  P(eyes="half", brows="worried", mouth="flat", hold=1),
+                  P(eyes="blink", brows="worried", mouth="flat", hold=1),
+                  P(eyes="half", brows="worried", mouth="flat", hold=1),
+                  P(look=(1, 1), brows="worried", mouth="flat", sq=-1, hold=6)]),
         ("track", [P(eyes="wide", brows="raised", look=(1, -1), mouth="o", hold=3),
                    P(eyes="wide", brows="raised", look=(1, 0), mouth="o", hold=3),
                    P(eyes="wide", brows="raised", look=(1, 1), mouth="o", sq=-1, hold=6)]),
@@ -1195,6 +1204,26 @@ def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
                        P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **PANIC),
                        P(feet="run_b", lean=2, sq=-1, hold=1, **PANIC),
                        P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **PANIC)]),
+        # Shot 06 after the burst: the recoil on the bench away from A, the shiver watching Moy tumble, the
+        # panicked hop down off the bench (crouch, spring, tuck, land, settle), the stare at Moy and the gulp
+        ("recoil", [P(eyes="wide", brows="raised", mouth="O", sq=3, lean=-3, x=-1, hold=1),
+                    P(eyes="wide", brows="raised", mouth="o", sq=1, lean=-4, x=-2, hold=5)]),
+        ("shiver_watch", [P(eyes="wide", look=(1, 1), brows="worried", mouth="tremble", lean=-2, x=-2, sweat=True,
+                            hold=1),
+                          P(eyes="wide", look=(1, 1), brows="worried", mouth="tremble", lean=-2, x=-1, sweat=True,
+                            hold=1)]),
+        ("hop_down", [P(sq=-3, eyes="wide", brows="worried", mouth="tremble", sweat=True, hold=2),
+                      P(sq=3, lift=3, feet="tuck", **PANIC, hold=1),
+                      P(lift=7, feet="tuck", **PANIC, hold=2),
+                      P(sq=-3, eyes="wide", brows="worried", mouth="tremble", sweat=True, hold=1),
+                      P(sq=1, eyes="wide", brows="worried", mouth="tremble", sweat=True, hold=1)]),
+        ("gulp", [P(eyes="wide", look=(1, 0), brows="raised", mouth="flat", hold=3),
+                  P(eyes="wide", look=(1, 0), brows="raised", mouth="flat", sq=2, hold=1),
+                  P(eyes="wide", look=(1, 0), brows="worried", mouth="tremble", sq=-2, sweat=True, x_sweat_dy=2, hold=1),
+                  P(eyes="wide", look=(1, 0), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=4, hold=2)]),
+        # Shot 08: a wary look up at the streak coming in
+        ("wary_up", [P(eyes="wide", look=(0, -1), brows="worried", mouth="tremble", lean=-1, sweat=True, hold=4),
+                     P(eyes="wide", look=(0, -1), brows="worried", mouth="tremble", lean=-1, sq=1, sweat=True, hold=6)]),
         ("guilty_dart", [P(look=(-1, 0), brows="worried", mouth="tremble", sweat=True, hold=3),
                          P(look=(1, 0), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=3, hold=2),
                          P(eyes="half", look=(-1, 1), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=6,
@@ -1381,7 +1410,7 @@ def doodle_brush(f: Frame) -> None:
     if st == "none":
         return
     grey = bool(f.p.get("x_grey"))
-    angle = {"back": -66.0, "dab": -50.0, "whip": -52.0}[st]
+    angle = {"back": -66.0, "dab": -50.0}[st]
     a = math.radians(angle)
     u = (math.cos(a), math.sin(a))
     k = 1.0 / f.d
@@ -1427,9 +1456,10 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
         return P(x_grey=1, **kw)
     # The front frames of a spin take the row's face; the grey spin keeps the grey rows' scowl to its end.
     # The edge-on frames are the back view squeezed narrow (no face shows side-on), so the turn reads as one
-    # whip round: front, edge, back (the brush whipping), edge the other way, front.
-    spin = lambda mk, **face: [mk(hold=1, **face), mk(view="back", sq=8, x_brush="whip", hold=1),
-                               mk(view="back", x_brush="whip", hold=1),
+    # whip round: front, edge (the brush hidden behind the body), back (the brush riding up its back at
+    # rest), edge the other way, front. Nothing juts from the body's side, so nothing reads as an arm.
+    spin = lambda mk, **face: [mk(hold=1, **face), mk(view="back", sq=8, x_brush="none", hold=1),
+                               mk(view="back", hold=1),
                                mk(facing=-1, view="back", sq=8, hold=1),
                                mk(hold=2, **face)]
     return [
@@ -1448,7 +1478,8 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
                         G(look=(0, 1), brows="raised", mouth="o", sq=-2, hold=3)]),
         ("grey_gasp", [G(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, x_beret_up=2, hold=1),
                        G(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", x_beret_up=6, hold=4)]),
-        ("grey_glare", [G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=6)]),
+        ("grey_glare", [G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=3),
+                        G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-3, hold=3)]),
         ("grey_spin", spin(G, mouth="frown", eyes="angry", brows="angry")),
         ("starry", [P(eyes="wide", look=(0, -1), mouth="grin", brows="raised", hold=6)]),
     ]
@@ -1551,6 +1582,19 @@ def boom_rows(ch) -> List[Tuple[str, List[dict]]]:
                     P(eyes="happy", brows="angry", mouth="bellow", sq=-3, x_flap=1, hold=1),
                     P(eyes="happy", brows="angry", mouth="bellow", sq=-2, x_flap=2, x=-1, hold=1)]),
         ("look_up_hush", [P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=1, hold=6)]),
+        # Shot 11: out of the curtains puzzled at the silence, a frown up at the dead marquee, spent after the
+        # roar, and a blink up at the cloud that keeps the hushed face
+        ("walk_glum", [P(feet="walk_a", brows="skeptical", mouth="flat", hold=2),
+                       P(feet="pass_l", lift=1, planted=True, brows="skeptical", mouth="flat", hold=2),
+                       P(feet="walk_b", brows="skeptical", mouth="flat", hold=2),
+                       P(feet="pass_r", lift=1, planted=True, brows="skeptical", mouth="flat", hold=2)]),
+        ("frown_up", [P(look=(0, -1), brows="skeptical", mouth="flat", lean=-1, hold=2),
+                      P(look=(0, -1), brows="angry", mouth="frown", lean=-1, sq=-1, hold=6)]),
+        ("spent", [P(eyes="half", brows="flat", mouth="o", sq=-3, hold=1),
+                   P(eyes="half", brows="flat", mouth="O", sq=-1, hold=1)]),
+        ("hush_blink", [P(look=(0, -1), eyes="half", brows="raised", mouth="o", sq=1, hold=1),
+                        P(eyes="blink", brows="raised", mouth="o", sq=1, hold=1),
+                        P(look=(0, -1), eyes="half", brows="raised", mouth="o", sq=1, hold=1)]),
         ("whisper", [P(eyes="happy", mouth="o", sq=-1, hold=4)]),
     ]
 
@@ -1721,7 +1765,7 @@ def grim_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("glare", [P(eyes="angry", brows="angry", sq=-1, lean=1, hold=8)]),
         ("smirk", [P(eyes="squint", mouth="smirk", hold=4), P(eyes="squint", mouth="smirk", sq=-1, hold=3),
                    P(eyes="squint", mouth="smirk", sq=1, hold=6)]),
-        ("turn_away", [P(eyes="squint", hold=2), P(facing=-1, look=(-1, 0), hold=2),
+        ("turn_away", [P(eyes="squint", mouth="smirk", hold=2), P(facing=-1, eyes="squint", mouth="smirk", hold=2),
                        P(facing=-1, view="back", hold=2),
                        P(facing=-1, view="back", feet="walk_a", hold=2),
                        P(facing=-1, view="back", feet="pass_l", lift=1, planted=True, hold=2),
@@ -1907,6 +1951,10 @@ def cog_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("go_on", [P(x_wrench="none", look=(-1, 0), eyes="happy", mouth="smile", sq=-2, hold=2),
                    P(x_wrench="none", look=(-1, 0), eyes="happy", mouth="grin", sq=2, lift=4, feet="tuck", hold=2),
                    P(x_wrench="none", eyes="happy", mouth="smile", hold=4)]),
+        # Shot 14: the look up at each empty socket, sinking a little more after each
+        ("search_up", [P(look=(0, -1), brows="raised", mouth="flat", hold=4),
+                       P(look=(0, -1), brows="worried", mouth="flat", sq=-1, hold=4),
+                       P(look=(0, -1), brows="worried", mouth="frown", sq=-2, hold=4)]),
         ("stays_slump", [P(x_wrench="none", look=(0, -1), eyes="half", brows="worried", mouth="frown", sq=-3, hold=8)]),
         ("goggles_down", [P(x_goggles="down", mouth="grin", hold=6)]),
         ("thinking", [P(eyes="squint", brows="angry", mouth="flat", look=(1, -1), hold=6)]),
