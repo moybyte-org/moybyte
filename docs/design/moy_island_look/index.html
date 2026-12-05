@@ -4410,25 +4410,38 @@
 
   // Shot 13's blueprint is one sheet lying on the terrace in its 3/4 view: its far edge on the ground line
   // BP_FAR, its near edge on BP_NEAR, laid from BP_X0 to the right as its roll travels. The roll is the same
-  // paper wound on itself: a cylinder lying across the sheet's width, seen from above-front as its far and
-  // near ends (circles of radius r centred r above each edge) and the body between, the near end showing
-  // the spiral. Everything below is in world pixels; ox, oy place it in the viewport.
+  // paper wound on itself: a cylinder lying across the sheet's width, seen from above-front as its far end
+  // (the top of the body, rounded and foreshortened), the body, and its near end facing us, a pale paper
+  // disc with the dark spiral of the wound sheet. flap draws the sheet's loose edge peeling off the roll's
+  // back onto the grass (0 none, 1 lying, 2 lifted). Everything below is in world pixels; ox, oy place it.
   const BP_FAR = 190, BP_NEAR = 212, BP_X0 = 109;
-  function drawBlueprintRoll(fb, vpW, vpH, cx, r, phase, ox, oy) {
-    const X = cx - ox, yf = BP_FAR - r - oy, yn = BP_NEAR - r - oy;
+  function drawBlueprintRoll(fb, vpW, vpH, cx, r, phase, ox, oy, flap = 0) {
+    const X = cx - ox, ry = Math.max(1, r - 3);
+    const yf = BP_FAR + 3 - ry - oy, yn = BP_NEAR - r - oy;
     fbRectFill(fb, vpW, vpH, X - r, BP_NEAR + 1 - oy, 2 * r + 1, 1, 60);       // its shadow
-    fbCircleFill(fb, vpW, vpH, X, yf, r, 0);
-    fbRectFill(fb, vpW, vpH, X - r, yf, 2 * r + 1, yn - yf, 0);
-    fbCircleFill(fb, vpW, vpH, X, yf, r - 1, 42);
-    fbRectFill(fb, vpW, vpH, X - r + 1, yf, 2 * r - 1, yn - yf, 42);
-    if (r >= 3) fbRectFill(fb, vpW, vpH, X - r + 2, yf - 1, 1, yn - yf + 2, 59);  // lit side
-    fbCircleFill(fb, vpW, vpH, X, yn, r, 0);
-    fbCircleFill(fb, vpW, vpH, X, yn, r - 1, 21);
-    const turns = Math.max(1, r / 3), a0 = phase * Math.PI * 2;
-    for (let k = 0; k <= 12 * r; k++) {
-      const u = k / (12 * r), a = a0 + u * Math.PI * 2 * turns, rr = 0.5 + u * (r - 1.5);
-      fbRectFill(fb, vpW, vpH, Math.round(X + Math.cos(a) * rr), Math.round(yn + Math.sin(a) * rr), 1, 1, 7);
+    if (flap) {
+      // The loose edge: a tongue of the sheet trailing back along the grass from under the roll
+      const L = r - 1, y0 = BP_NEAR - 2 - (flap === 2 ? 1 : 0) - oy;
+      fbRectFill(fb, vpW, vpH, X - r - L, y0 - 1, L + 2, 4, 0);
+      fbRectFill(fb, vpW, vpH, X - r - L + 1, y0, L + 1, 2, 42);
+      fbRectFill(fb, vpW, vpH, X - r - L + 1, y0, L + 1, 1, 7);
+      if (flap === 2) fbRectFill(fb, vpW, vpH, X - r - L, y0 - 2, 2, 2, 0);
     }
+    fbEllipseFill(fb, vpW, vpH, X, yf, r, ry, 0);
+    fbRectFill(fb, vpW, vpH, X - r, yf, 2 * r + 1, yn - yf, 0);
+    fbEllipseFill(fb, vpW, vpH, X, yf, r - 1, Math.max(0, ry - 1), 42);
+    fbRectFill(fb, vpW, vpH, X - r + 1, yf, 2 * r - 1, yn - yf, 42);
+    if (r >= 3) fbRectFill(fb, vpW, vpH, X - r + 2, yf, 1, yn - yf, 59);       // lit side
+    fbRectFill(fb, vpW, vpH, X - r + 1, yf - ry + 1, 2 * r - 1, 1, 7);          // the paper's top edge
+    // Near end: the wound sheet's pale edge with its spiral in dark paper line, turning with phase
+    fbCircleFill(fb, vpW, vpH, X, yn, r, 0);
+    fbCircleFill(fb, vpW, vpH, X, yn, r - 1, 7);
+    const turns = Math.max(1, (r - 1) / 2.2), a0 = phase * Math.PI * 2, n = 24 * r;
+    for (let k = 0; k <= n; k++) {
+      const u = k / n, a = a0 + u * Math.PI * 2 * turns, rr = 0.6 + u * (r - 1.6);
+      fbRectFill(fb, vpW, vpH, Math.round(X + Math.cos(a) * rr), Math.round(yn + Math.sin(a) * rr), 1, 1, 42);
+    }
+    fbRectFill(fb, vpW, vpH, X, yn, 1, 1, 0);
   }
 
   // The laid sheet from BP_X0 to x1 (exclusive): its grid, then its drawing, revealed only where it lies.
@@ -4495,26 +4508,34 @@
       px(gx, gy2, 7);
     }
     hline(R + 1, 155, 200, 27); hline(165, 175, 202, 27); vline(165, 200, 202, 27); hline(185, 198, 204, 27); vline(198, 195, 204, 27);
+    // A third, smaller gear at the end of the wire, and a lead running on to a socket at the sheet's end
+    for (let a = 0; a < 12; a++) {
+      const an = a / 12 * Math.PI * 2, rr = a & 1 ? 2 : 3;
+      px(Math.round(203 + Math.cos(an) * rr), Math.round(195 + Math.sin(an) * rr * 0.8), 7);
+    }
+    px(203, 195, 7);
+    hline(199, 200, 195, 27); vline(207, 195, 207, 27); hline(207, 209, 207, 27);
+    hline(209, 212, 205, 7); hline(209, 212, 209, 7); vline(209, 205, 209, 7); vline(212, 205, 209, 7); px(210, 207, 8); px(211, 207, 8);
   }
 
-  // Shot 13 at 12 fps: frame -> what happens. Moy alone 0..7; Cog marches in pushing the roll 8..12, stops
-  // and rears back 13, leans in 14, bumps the roll at 15 (1.25 s); the roll travels 15..23, fast then
-  // easing, laying the sheet behind it and shrinking as it goes; its last curl flips over and lands 24, the
-  // end bounces with its near corner curled 25, settles 26..27. Cog beams at the plan 18..28, looks up at
-  // the crown 29..30 and freezes from 31 (40.58 s).
-  const S13_BUMP = 15, S13_ROLLED = 23, BP_X1 = 205, BP_R0 = 7, BP_R1 = 2;
+  // Shot 13 at 12 fps: frame -> what happens. Moy alone 0..7; Cog marches in pushing the roll 8..11, stops
+  // and rears back 12, leans in 13, bumps the roll at 14 (1.17 s); the roll travels 14..26 (1.0 s), fast
+  // then easing, laying the sheet behind it and shrinking as it goes; its last curl flips over 27 and lands
+  // 28, the end bouncing with its near corner curled, settles 29..30. Cog beams at the plan 17..35, looks up
+  // at the crown 36..37 and freezes from 38 (41.17 s) to the cut (41.50 s).
+  const S13_BUMP = 14, S13_ROLLED = 26, BP_X1 = 216, BP_R0 = 7, BP_R1 = 2;
   function s13RollX(f) {
     const k = Math.max(0, Math.min(1, (f - S13_BUMP) / (S13_ROLLED - S13_BUMP)));
     return Math.round(BP_X0 + (BP_X1 - BP_X0) * (1 - (1 - k) * (1 - k)));
   }
 
   function renderShot13(fb, vpW, vpH, framing) {
-    // Shot 13 (38.00..41.00 s -> lt = 0.0..3.00 s): Moy alone, Cog rolls in a blueprint and bumps it open,
+    // Shot 13 (38.00..41.50 s -> lt = 0.0..3.50 s): Moy alone, Cog rolls in a blueprint and bumps it open,
     // the plan needs all five gems, Cog looks up at the empty crown and freezes.
     // BG-TERRACE-MED under the power-out grade; no cloth; no arms.
     const t = state.time;
-    const lt = ((t % 3.00) + 3.00) % 3.00;
-    const f = Math.min(35, Math.floor(lt * 12 + 1e-6));
+    const lt = ((t % 3.50) + 3.50) % 3.50;
+    const f = Math.min(41, Math.floor(lt * 12 + 1e-6));
 
     const { ox, oy } = renderTerraceMedBG(fb, vpW, vpH, framing, {
       powerOut: true,
@@ -4533,8 +4554,8 @@
     const groundY = 199;
     const stopX = 86;
     let cogX = stopX;
-    if (f < 13) {
-      const k = Math.max(0, (f - 8) / 5);
+    if (f < 12) {
+      const k = Math.max(0, (f - 8) / 4);
       cogX = Math.round(-20 + (stopX + 20) * (1 - (1 - k) * (1 - k)));
     }
 
@@ -4542,8 +4563,8 @@
     const rollX = f < S13_BUMP ? cogX + 23 : s13RollX(f);
     if (f >= S13_BUMP) {
       if (f <= S13_ROLLED) drawBlueprintSheet(fb, vpW, vpH, rollX + 1, ox, oy, rollX - BP_R0 - 2);
-      else drawBlueprintSheet(fb, vpW, vpH, BP_X1 + 1, ox, oy, f === 25 ? BP_X1 - 7 : Infinity,
-                              f === 24 ? 0 : (f === 25 ? 3 : (f === 26 ? 1 : 0)));
+      else drawBlueprintSheet(fb, vpW, vpH, BP_X1 + 1, ox, oy, f === 28 ? BP_X1 - 7 : Infinity,
+                              f === 28 ? 3 : (f === 29 ? 1 : 0));
     }
 
     // Moy sits on the grass in front of the bench, where Shot 06 left it (160, 189), facing left: drooping and
@@ -4551,20 +4572,22 @@
     // it on, then looks down at the plan.
     {
       let pose = "droop_breathe", fi = charFrameAt("moy", "close", "droop_breathe", lt);
-      if (f >= 16) {
+      if (f >= 15) {
         pose = "sit_watch";
-        fi = f < 18 ? 0 : (f < 20 ? 1 : (f < 22 ? 2 : 3));
+        fi = f < 17 ? 0 : (f < 19 ? 1 : (f < 22 ? 2 : 3));
       }
       drawChar(fb, vpW, vpH, "moy", "close", pose, fi, 160 - ox, 189 - oy, { flip: true });
     }
 
     // The roll: pushed along at Cog's feet, still as Cog rears back, launched by the bump and shrinking as it
-    // lays the sheet; at 24 the last curl flips over past the sheet's end and lands
+    // lays the sheet (its loose edge flapping at its back while it is pushed); the frame after it stops, the
+    // last curl flips over past the sheet's end, and lands the next
     if (f >= 8 && f <= S13_ROLLED) {
       const laid = (rollX - BP_X0) / (BP_X1 - BP_X0);
       const r = f < S13_BUMP ? BP_R0 : Math.round(Math.sqrt(BP_R0 * BP_R0 - (BP_R0 * BP_R0 - BP_R1 * BP_R1) * laid));
-      drawBlueprintRoll(fb, vpW, vpH, rollX, r, (rollX / (2 * Math.PI * 5)) % 1, ox, oy);
-    } else if (f === 24) {
+      const flap = f < S13_BUMP ? (f < 12 ? 1 + (f & 1) : 1) : 0;
+      drawBlueprintRoll(fb, vpW, vpH, rollX, r, (rollX / (2 * Math.PI * 5)) % 1, ox, oy, flap);
+    } else if (f === S13_ROLLED + 1) {
       // The flipping curl: the sheet's last hand-width standing up off its end, its pale back to us
       const X = BP_X1 + 1 - ox;
       fbRectFill(fb, vpW, vpH, X, BP_FAR - 6 - oy, 4, BP_NEAR - BP_FAR + 2, 0);
@@ -4573,15 +4596,15 @@
     }
 
     // Cog (32 px, wrench on its back) marches in from the left pushing the roll, rears back, leans in and
-    // bumps it (the bump row's contact frame at 15), beams at the plan as it unrolls, looks up at the real
+    // bumps it (the bump row's contact frame at 14), beams at the plan as it unrolls, looks up at the real
     // empty crown and freezes (the freeze row, held to the cut).
     if (f >= 8) {
       let pose, fi;
-      if (f < 13) { pose = "march"; fi = charFrameAt("cog", "close", "march", lt - 8 / 12); }
-      else if (f < 18) { pose = "bump"; fi = f - 13; }
-      else if (f < 29) { pose = "happy"; fi = charFrameAt("cog", "close", "happy", lt - 18 / 12, false); }
-      else if (f < 31) { pose = "look_up"; fi = f - 29; }
-      else { pose = "freeze"; fi = charFrameAt("cog", "close", "freeze", lt - 31 / 12, false); }
+      if (f < 12) { pose = "march"; fi = charFrameAt("cog", "close", "march", lt - 8 / 12); }
+      else if (f < 17) { pose = "bump"; fi = f - 12; }
+      else if (f < 36) { pose = "happy"; fi = charFrameAt("cog", "close", "happy", lt - 17 / 12, false); }
+      else if (f < 38) { pose = "look_up"; fi = f - 36; }
+      else { pose = "freeze"; fi = charFrameAt("cog", "close", "freeze", lt - 38 / 12, false); }
       const c = drawChar(fb, vpW, vpH, "cog", "close", pose, fi, cogX - ox, groundY - oy);
       if (f === S13_BUMP && c.contact) drawImpactStar(fb, vpW, vpH, c.contact[0], c.contact[1], 1, 3);
     }
@@ -4590,7 +4613,7 @@
   let s14Native = null;
 
   function renderShot14(fb, vpW, vpH, framing) {
-    // Shot 14 (41.00..45.00 s -> lt = 0.0..4.00 s): crown close-up. The same terrace crown (BG-TERRACE-MED under
+    // Shot 14 (41.50..45.50 s -> lt = 0.0..4.00 s): crown close-up. The same terrace crown (BG-TERRACE-MED under
     // the power-out grade) and the same terrace Cog, both nearest-neighbour x3. Cog hop-tilts along under the band
     // so the wrench on its back clinks each empty socket R-B-Y-G-K, one hop every 0.45 s, each tap lighting a ghost
     // of the missing gem; a beat under the last socket, the wrench slides off Cog's back and drops out of frame,
@@ -4826,7 +4849,7 @@
   }
 
   function renderShot15(fb, vpW, vpH, framing) {
-    // Shot 15 (45.00..50.00 s -> lt = 0.0..5.00 s): Moy decides. Terrace reframed 18 px right with the empty crown
+    // Shot 15 (45.50..50.50 s -> lt = 0.0..5.00 s): Moy decides. Terrace reframed 18 px right with the empty crown
     // top-left. Cog stays under the crown without its wrench: Moy and Cog hold a long look up at the empty crown,
     // Cog turns to Moy, Moy turns to the lens (the film's one eye contact), a picture-only bubble (Moy -> five
     // gems), a body shrug and a nod, then Moy hops right toward the steps as the warm horizon breaks; Cog watches
@@ -4949,7 +4972,7 @@
   }
 
   function renderShot16(fb, vpW, vpH, framing) {
-    // Shot 16 (50.00..52.75 s, holds live -> lt = 0.0..2.75 s): Dedicated Centred Overhead Moy Island Hub Map!
+    // Shot 16 (50.50..53.25 s, holds live -> lt = 0.0..2.75 s): Dedicated Centred Overhead Moy Island Hub Map!
     // Exact §1 canonical island geography shared with Shots 01 & 07:
     // Castle Hill (West), Brick Valley (SW), Chord Cove (W-central bay), Maze Meadow (N-central plateau),
     // Paint Peak (NE drained grey cone), Foley Theatre (SE unlit facade).
@@ -5102,7 +5125,7 @@
     shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.30 ? { cx: 250, cy: 136, dx: 6, dy: 0 } : null) },
     // Cut on Cog's rear-back before the bump: Cog, the whole unroll, the five-gem plan and Moy watching it
     // pass; held on the flat plan, x1 again as Cog looks up at the real crown
-    shot13: { len: 3.00, at: (lt) => (lt >= 13 / 12 && lt < 29 / 12 ? { cx: 142, cy: 182, dx: 0, dy: 0 } : null) },
+    shot13: { len: 3.50, at: (lt) => (lt >= 12 / 12 && lt < 36 / 12 ? { cx: 146, cy: 182, dx: 0, dy: 0 } : null) },
     // Moy still looking up, face just below centre and the steps it is about to take on the right; it turns to
     // the lens inside the cut-in; x1 again as the bubble pops (it would not fit at x2)
     shot15: { len: 5.00, at: (lt) => (lt >= 1.45 && lt < 2.30 ? { cx: 212, cy: 170, dx: 18, dy: 0 } : null) },
@@ -5592,9 +5615,9 @@
     btn.classList.toggle("active-cool", state.playing);
   });
 
-  // Play all: each shot runs for its length in the script (52.75 s in all), then the next one
+  // Play all: each shot runs for its length in the script (53.25 s in all), then the next one
   // starts at its own 0; the sound is the stand-in animatic's, on the same script clock.
-  const TOTAL_DURATION = 52.75;
+  const TOTAL_DURATION = 53.25;
 class AnimaticAudio {
   constructor() {
     this.ctx = null;
@@ -5920,33 +5943,36 @@ class AnimaticAudio {
     add(36.72, () => this.tone(148, 0.20, { type: "triangle", endFreq: 115, vol: 0.22, bus: "sfx" })); // dry lingering "hmmph" on smirk
     add(37.57, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak as the ear pokes up behind Grim
 
-    // --- SHOT 13 (38.00..41.00 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Endless Blueprint (5-Gem Plan) -> 0.40 s Freeze ---
-    const cogNotes = [[38.75, 48], [39.01, 55], [39.27, 52], [39.53, 55], [39.79, 48], [40.05, 55], [40.31, 52]];
+    // --- SHOT 13 (38.00..41.50 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Blueprint Unroll (5-Gem Plan) -> 0.33 s Freeze ---
+    const cogNotes = [[38.67, 48], [38.93, 55], [39.19, 52], [39.45, 55], [39.71, 48], [39.97, 55], [40.23, 52],
+      [40.49, 55], [40.75, 48]];
     for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }));
-    add(39.42, () => this.noise(1.17, { vol: 0.18, filterFreq: 1800, endFreq: 1350, attack: 0.02 })); // endless paper FWIP-rrrrroll on the nudge
-    add(40.60, () => {
-      this.stopAll(); // abrupt march stop on 0.40 s freeze!
+    add(39.17, () => this.tone(220, 0.06, { type: "triangle", endFreq: 160, vol: 0.18, bus: "sfx" })); // soft paper bump
+    add(39.20, () => this.noise(1.0, { vol: 0.18, filterFreq: 1800, endFreq: 1350, attack: 0.02 })); // paper FWIP-rrrrroll easing out with the roll
+    add(40.33, () => this.noise(0.10, { vol: 0.12, filterFreq: 2400, endFreq: 1500, attack: 0.005 })); // papery flap as the last curl lands
+    add(41.17, () => {
+      this.stopAll(); // abrupt march stop on the freeze!
       this.noise(0.65, { vol: 0.11, filterFreq: 1350, endFreq: 1050, attack: 0.01 }); // paper rolls under cut into Shot 14!
     });
 
-    // --- SHOT 14 (41.00..45.00 s): Five Hollow Wrench Tinks L->R, one hop every 0.45 s (Colour Ghosts) -> Beat ->
+    // --- SHOT 14 (41.50..45.50 s): Five Hollow Wrench Tinks L->R, one hop every 0.45 s (Colour Ghosts) -> Beat ->
     // Slow Wrench Slide-Off & Off-Frame Clunk -> "Can't" Shrug ---
-    [41.40, 41.85, 42.30, 42.75, 43.20].forEach((tt, i) => add(tt, () => {
+    [41.90, 42.35, 42.80, 43.25, 43.70].forEach((tt, i) => add(tt, () => {
       const f = this.midi(gemMidi[i]);
       this.tone(f, 0.16, { type: "sine", vol: 0.24, bus: "sfx" });
       this.tone(f * 2.0, 0.08, { type: "triangle", vol: 0.12, bus: "sfx" });
     }));
-    add(43.55, () => this.tone(360, 0.55, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // wrench slides off Cog's back
-    add(43.85, () => this.tone(240, 0.50, { type: "sawtooth", endFreq: 98, vol: 0.14 })); // deflated slide as it tips
-    add(44.15, () => { this.tone(150, 0.08, { type: "square", endFreq: 90, vol: 0.16, bus: "sfx" }); this.noise(0.05, { vol: 0.10, filterFreq: 900 }); }); // off-frame clunk in the grass
-    add(44.35, () => this.tone(250, 0.34, { type: "triangle", endFreq: 175, vol: 0.16, bus: "sfx" })); // resigned "can't" Cog sigh on the shrug
+    add(44.05, () => this.tone(360, 0.55, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // wrench slides off Cog's back
+    add(44.35, () => this.tone(240, 0.50, { type: "sawtooth", endFreq: 98, vol: 0.14 })); // deflated slide as it tips
+    add(44.65, () => { this.tone(150, 0.08, { type: "square", endFreq: 90, vol: 0.16, bus: "sfx" }); this.noise(0.05, { vol: 0.10, filterFreq: 900 }); }); // off-frame clunk in the grass
+    add(44.85, () => this.tone(250, 0.34, { type: "triangle", endFreq: 175, vol: 0.16, bus: "sfx" })); // resigned "can't" Cog sigh on the shrug
 
-    // --- SHOT 15 (45.00..50.00 s): Moy & Cog's Long Crown Look -> Cog Turns to Moy -> Sole Eye Hold -> Moy-Face Bubble ->
+    // --- SHOT 15 (45.50..50.50 s): Moy & Cog's Long Crown Look -> Cog Turns to Moy -> Sole Eye Hold -> Moy-Face Bubble ->
     // Shrug & Nod -> Moy Hops Off Down the Steps; Cog Stays, Gives a Little Hop ---
-    add(45.60, () => this.tone(196, 0.36, { type: "triangle", endFreq: 165, vol: 0.10, bus: "sfx" })); // Cog's small sag under the crown
+    add(46.10, () => this.tone(196, 0.36, { type: "triangle", endFreq: 165, vol: 0.10, bus: "sfx" })); // Cog's small sag under the crown
     const heroNotes = [
-      [46.30, 67, 0.36], [46.80, 69, 0.34], [47.25, 72, 0.44],
-      [47.80, 74, 0.36], [48.40, 76, 0.48], [49.05, 79, 0.55],
+      [46.80, 67, 0.36], [47.30, 69, 0.34], [47.75, 72, 0.44],
+      [48.30, 74, 0.36], [48.90, 76, 0.48], [49.55, 79, 0.55],
     ];
     for (const [t, n, d] of heroNotes) {
       add(t, () => {
@@ -5954,16 +5980,16 @@ class AnimaticAudio {
         this.tone(this.midi(n + 12), d * 0.7, { type: "sine", vol: 0.10 });
       });
     }
-    add(47.30, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
-    add(47.95, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
-    [48.74, 48.98, 49.22, 49.46].forEach((tt, i) => add(tt, () => this.tone(310 + i * 20, 0.04, { type: "triangle", endFreq: 180 + i * 10, vol: 0.14, bus: "sfx" }))); // Moy's light hop-steps
-    add(49.30, () => this.tone(330, 0.10, { type: "triangle", endFreq: 520, vol: 0.12, bus: "sfx" })); // Cog's little hop: "go on"
+    add(47.80, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
+    add(48.45, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
+    [49.24, 49.48, 49.72, 49.96].forEach((tt, i) => add(tt, () => this.tone(310 + i * 20, 0.04, { type: "triangle", endFreq: 180 + i * 10, vol: 0.14, bus: "sfx" }))); // Moy's light hop-steps
+    add(49.80, () => this.tone(330, 0.10, { type: "triangle", endFreq: 520, vol: 0.12, bus: "sfx" })); // Cog's little hop: "go on"
 
-    // --- SHOT 16 (50.00..52.75 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
-    [50.50, 50.67, 50.84, 51.01, 51.18].forEach((tt, i) => add(tt, () => {
+    // --- SHOT 16 (50.50..53.25 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
+    [51.00, 51.17, 51.34, 51.51, 51.68].forEach((tt, i) => add(tt, () => {
       this.tone(this.midi(gemMidi[i]), 0.22, { type: "sine", vol: 0.22, bus: "sfx" });
     }));
-    add(51.45, () => { // inviting Maze Meadow chime!
+    add(51.95, () => { // inviting Maze Meadow chime!
       this.tone(this.midi(72), 0.55, { type: "triangle", vol: 0.22 });
       this.tone(this.midi(76), 0.55, { type: "sine", vol: 0.18, delay: 0.08 });
       this.tone(this.midi(79), 0.70, { type: "sine", vol: 0.18, delay: 0.16 });
@@ -5987,7 +6013,7 @@ class AnimaticAudio {
       const e = this.events[i];
       if (e.t >= lo && e.t < currT) e.fn();
     }
-    // Gentle looping hub-map bell motif when holding live after 52.75 s
+    // Gentle looping hub-map bell motif when holding live after 53.25 s
     if (currT >= TOTAL_DURATION) {
       const loopIdx = Math.floor((currT - TOTAL_DURATION) / 2.0);
       if (loopIdx !== this.lastMapLoopIdx) {
@@ -6004,7 +6030,7 @@ class AnimaticAudio {
 }
   const audio = new AnimaticAudio();
   const SHOT_LEN = { shot01: 5.5, shot02: 3.5, shot03: 2.75, shot04: 2.5, shot05: 3.0, shot06: 3.5,
-    shot07: 1.0, shot08: 3.0, shot09: 2.5, shot10: 3.5, shot11: 3.25, shot12: 4.0, shot13: 3.0,
+    shot07: 1.0, shot08: 3.0, shot09: 2.5, shot10: 3.5, shot11: 3.25, shot12: 4.0, shot13: 3.5,
     shot14: 4.0, shot15: 5.0, shot16: 2.75 };
   const SHOT_ORDER = Object.keys(SHOT_LEN);
   function showShot(id) {

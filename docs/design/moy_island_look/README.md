@@ -266,17 +266,17 @@ Maze Meadow medium vignette (`BG-MEADOW`, selectable via `#shot12`) under cool o
 
 ---
 
-## Shot 13 (Castle Hill Terrace: Moy Alone, Cog Blueprint & Crown Freeze — `38.00–41.00 s`)
+## Shot 13 (Castle Hill Terrace: Moy Alone, Cog Blueprint & Crown Freeze — `38.00–41.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
 | ![Shot 13 Desk](screenshot_shot13_desk.png) | ![Shot 13 T-Deck](screenshot_shot13_tdeck.png) |
 
-Reuses `BG-TERRACE-MED` under the `powerOut` `MOY64` ramp (five hollow crown sockets, dead CRT, lingering smoke wisp), selectable via `#shot13`. Cog and Moy are the library's 32 px sheets (Cog with the wrench on its back; Moy sitting, `droop_breathe` and `sit_watch`). The blueprint is one sheet lying on the grass in the terrace's 3/4 view (far edge y `190`, near edge y `212`, from x `109`), and its roll is that paper wound up: a cylinder lying across the sheet's width, drawn as its far and near ends and the body between, the near end a turning spiral (`drawBlueprintRoll`, `drawBlueprintSheet`, `drawBlueprintPlan`). Plays the `3.0 s` beat frame by frame: a quiet `0.75 s` with drooping Moy alone on the grass in front of the bench (where Shots 06 and 07 left it) looking up-left at the empty crown; Cog marching in pushing the roll ahead of its feet (frames 8–12), rearing back (13), leaning in (14) and bumping the roll (15, `1.25 s`, the `bump` row's contact with an impact star); the roll travelling right, fast then easing (`s13RollX`, frames 16–23), shrinking as it lays the sheet behind it, the grid and the plan appearing as they are laid (the Game Machine in white line with five white-rimmed R-B-Y-G-K gem diamonds in its crown arch, then gears and wiring); Moy seeing it come, lifting as it passes its feet, following it on and looking down at the plan (`sit_watch`); the roll running out right of Moy, its last curl flipping over (24), landing with a 1 px bounce and its near corner curled (25) and settling (26–27); Cog beaming at the plan, then looking up at the real empty crown (29) and freezing (31, `2.58 s`). From Cog's rear-back to the look up (frames 13–28) the shot is the ×1 frame cropped around Cog, the sheet and Moy and doubled (`CUT_INS`), holding the flat plan for `1.0 s`. The camera is static.
+Reuses `BG-TERRACE-MED` under the `powerOut` `MOY64` ramp (five hollow crown sockets, dead CRT, lingering smoke wisp), selectable via `#shot13`. Cog and Moy are the library's 32 px sheets (Cog with the wrench on its back; Moy sitting, `droop_breathe` and `sit_watch`). The blueprint is one sheet lying on the grass in the terrace's 3/4 view (far edge y `190`, near edge y `212`, from x `109` to `216`, the furthest the ×2 cut-in's safe box reaches), and its roll is that paper wound up: a cylinder lying across the sheet's width, drawn as its rounded, foreshortened far end, the body with the paper's white top edge, and its near end facing us, a pale disc with the wound sheet's dark spiral turning as it rolls; while Cog pushes it, the sheet's loose edge trails and flaps on the grass behind it (`drawBlueprintRoll`, `drawBlueprintSheet`, `drawBlueprintPlan`). Plays the `3.5 s` beat frame by frame: a quiet `0.75 s` with drooping Moy alone on the grass in front of the bench (where Shots 06 and 07 left it) looking up-left at the empty crown; Cog marching in pushing the roll ahead of its feet (frames 8–11), rearing back (12), leaning in (13) and bumping the roll (14, `1.17 s`, the `bump` row's contact with an impact star); the roll travelling right for `1.0 s`, fast then easing (`s13RollX`, frames 14–26), shrinking as it lays the sheet behind it, the grid and the plan appearing as they are laid (the Game Machine in white line with five white-rimmed R-B-Y-G-K gem diamonds in its crown arch, then gears and wiring that end in a socket); Moy seeing it come, lifting as it passes its feet, following it on and looking down at the plan (`sit_watch`); the roll running out well right of Moy, its last curl flipping over (27), landing with a 1 px bounce and its near corner curled (28) and settling (29–30); Cog beaming at the plan, then looking up at the real empty crown (36) and freezing (38, `3.17 s`). From Cog's rear-back to the look up (frames 12–35) the shot is the ×1 frame cropped around Cog, the sheet and Moy and doubled (`CUT_INS`), holding the whole flat plan for `0.83 s`. The camera is static.
 
 ---
 
-## Shot 14 (Crown Close-Up: Five Hollow Sockets, Wrench Taps & Cog Shrug — `41.00–45.00 s`)
+## Shot 14 (Crown Close-Up: Five Hollow Sockets, Wrench Taps & Cog Shrug — `41.50–45.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -286,7 +286,7 @@ Crown close-up insert (`BG-CROWN-CU`, selectable via `#shot14`): `BG-TERRACE-MED
 
 ---
 
-## Shot 15 (Castle Hill Terrace: Crown Look, Eye Contact & Hero Resolve — `45.00–50.00 s`)
+## Shot 15 (Castle Hill Terrace: Crown Look, Eye Contact & Hero Resolve — `45.50–50.50 s`)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
@@ -296,7 +296,7 @@ Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimm
 
 ---
 
-## Shot 16 (Dedicated Overhead Moy Island Hub Map — `50.00–52.75 s`, holds live)
+## Shot 16 (Dedicated Overhead Moy Island Hub Map — `50.50–53.25 s`, holds live)
 
 | Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
 |---|---|
