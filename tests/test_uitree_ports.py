@@ -516,6 +516,10 @@ PAGE_THUMB = ("the old flowing page drew no thumb where its rows ran past its ro
 RING_ROOM = ("a button across the page's whole width stood with its focus ring past the page's edges, "
              "cut there; a stacked button now stands its ring's reach in from them (moy_ui_api_button)")
 
+UPDATE_MISHAP = ("an update that did not take was three hand-split rows, its cause cut at 26 characters; "
+                 "it is the toolkit's empty page with Moy's picture: what happened, what it means, and "
+                 "the cause whole (update_ui.MISHAP)")
+
 # The steps of a run that a page's thumb moves (PAGE_THUMB), by run.
 PAGE_THUMB_STEPS = {
     "settings_log-tdeck": (6,),
@@ -583,7 +587,7 @@ RUNS = (
     ("update_sd-tdeck", "update_sd", "tdeck_320x240_fs1_dark", ["k:a", "f:3", "k:b"]),
     ("update_sd-desk", "update_sd", "p4_1024x600_cs2_fs1_windowed", ["k:a", "f:3", "k:b"]),
     # none on the card: the error, which A leaves as B does
-    ("update_sd_none-tdeck", "update_sd_none", "tdeck_320x240_fs1_dark", ["k:a"]),
+    ("update_sd_none-tdeck", "update_sd_none", "tdeck_320x240_fs1_dark", ["k:a"], {0: UPDATE_MISHAP}),
     # the check finds one: A downloads it, B cancels
     ("update_online-tdeck", "update_online", "tdeck_320x240_fs1_dark", ["k:a", "f:2", "k:b"]),
     ("update_online-big", "update_online", "big_960x720_fs3_dark", ["k:a", "k:b"]),
