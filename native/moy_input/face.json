@@ -33,13 +33,13 @@
   "moy_input": {
     "about": "the input sources and drivers, native/moy_input/moy_input.h",
     "host": "moy_input",
-    "headers": ["moy_input.h", "moy_hid.h", "moy_event.h", "moy_tpad.h"],
+    "headers": ["moy_input.h", "moy_hid.h", "moy_event.h", "moy_tpad.h", "moy_touch.h"],
     "structs": [
       "moy_input_ptr_t", "moy_event_t", "moy_input_ring_info_t", "moy_input_isr_t", "moy_i2c_t",
       "moy_input_contact_t", "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t",
       "moy_touch_raw_t", "moy_touch_contact_t", "moy_touch_palm_t", "moy_touch_set_t",
       "moy_kbd_t", "moy_touchdev_t",
-      "moy_hid_addr_t", "moy_hid_ops_t"
+      "moy_hid_addr_t", "moy_hid_ops_t", "moy_hid_peer_t"
     ],
     "consts": [
       "MOY_INPUT_SOURCES as SOURCES", "MOY_INPUT_RING_SOURCES as RING_SOURCES",
@@ -70,7 +70,9 @@
       "MOY_EV_ALL as EV_ALL", "MOY_EV_ISR as PROV_ISR", "MOY_EV_FIFO as PROV_FIFO",
       "MOY_EV_POLL as PROV_POLL", "MOY_EV_DEPTH as EV_DEPTH",
       "MOY_EV_ISR_DEPTH_MAX as EV_ISR_DEPTH_MAX",
-      "MOY_TPAD_GEO as TPAD_GEO", "MOY_TPAD_KEPT as TPAD_KEPT"
+      "MOY_TPAD_GEO as TPAD_GEO", "MOY_TPAD_KEPT as TPAD_KEPT",
+      "MOY_TOUCH_PAGE_BYTES as TOUCH_PAGE_BYTES", "MOY_TOUCH_PAGE_ROW as TOUCH_PAGE_ROW",
+      "MOY_TOUCH_PAGE_LARGE as TOUCH_PAGE_LARGE", "MOY_TOUCH_PAGE_NEAR as TOUCH_PAGE_NEAR"
     ],
     "rows": [
       {"py": "NAMES", "hand": true},
@@ -146,7 +148,9 @@
       {"py": "tpad_stick(dx, dy, out)", "c": "moy_tpad_stick", "wbuf": ["out"], "noalloc": true, "doc": "The knob dx, dy from its press: TPAD_STICK_OUT int16 words into out (kx, ky, dirs, mag, angle or -1).", "example": [3, 4, {"bytearray": 10}]},
       {"py": "tpad_face(face, op, buf, stride, dx, dy)", "c": "moy_tpad_face", "wbuf": ["buf"], "doc": "Face `face` and a canvas buffer: op 0/1 fill its square with 0x0000/0xffff, 2 takes the face (moy_tpad.h).", "example": [0, 2, {"bytearray": 8}, 2, 0, 0]},
       {"py": "tpad_hand(arm, kept)", "c": "moy_tpad_hand", "wbuf": ["kept"], "doc": "The holds handed between the console and the kernel's front, TPAD_KEPT int32 words: arm 1 arms the front with them, 0 takes the front's back (moy_tpad.h).", "example": [0, {"bytearray": 84}]},
-      {"py": "tpad_paint(fb, stride, rows, nbufs)", "hand": true, "absent": ["mp"]}
+      {"py": "tpad_paint(fb, stride, rows, nbufs)", "hand": true, "absent": ["mp"]},
+      {"py": "touch_page_init(st)", "c": "moy_touch_page_init", "wbuf": ["st"], "doc": "A browser page's contact set, empty, in st (TOUCH_PAGE_BYTES, moy_touch.h's THE PAGE): 0, or -1.", "example": [{"bytearray": 256}]},
+      {"py": "touch_page(st, rows, count, out, now)", "c": "moy_touch_page", "wbuf": ["st", "out"], "span": ["rows"], "doc": "The page's `count` pointers down now (TOUCH_PAGE_ROW int32 words each: id, x, y, CSS px size, pen) through the palm rules at `now` ms: the contacts a reader sees into out (CONTACTS rows of x, y, id, flags), how many, or -1.", "example": [{"bytearray": 256}, {"bytes": []}, 0, {"bytearray": 80}, 0]}
     ]
   },
   "moy_gatt": {

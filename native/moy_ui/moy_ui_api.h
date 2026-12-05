@@ -42,6 +42,8 @@
 #define MOY_UI_API_PASTE 240        // the bytes the console's paste brings a field at most
 #define MOY_UI_API_UNDO 256         // the bytes of a field's text a cancel gives back at most
 #define MOY_UI_API_EDITS 4          // the fields' edits an instance keeps the start of at once
+#define MOY_UI_PEEK_MS 1000         // how long a secret field's typed character draws plain
+#define MOY_UI_PEEK_NONE 0xFFFF     // a peek its field has not placed
 
 // The input a frame resolves over, the run snapshot's shape: the buttons held
 // and pressed this frame (bit i is MOY_INPUT_NAMES[i]: left, right, up, down,
@@ -351,10 +353,11 @@ typedef struct {
     // A field's edit mode: `edit` while its keys type, `begun` once its edit took the text it
     // began from, `opened` once an edit="open" field began one for this focus; `tail` its caret,
     // the bytes of its text after it; cx, cy the caret's steps the frame's keys owe it
-    // (characters across, lines down).
-    uint8_t edit, begun, opened;
+    // (characters across, lines down), `ext` whether they extend its selection (Shift held);
+    // `sel` a selection is open, its other end `mark` bytes from the text's end.
+    uint8_t edit, begun, opened, ext, sel;
     int8_t cx, cy;
-    uint16_t tail;
+    uint16_t tail, mark;
     // A carousel's page (moy_ui_api_carousel): the row its keys and taps carry to the centre,
     // the row it rests on as the app was told, and a fling that came to rest at this frame's
     // begin (its glide to the nearest row starts unticked, as the frame after a fling's). `car`
@@ -664,6 +667,13 @@ typedef struct {
     uint32_t mid_page;              // the page a middle-button drag scrolls
     int16_t mid_y;
     int16_t tap_x, tap_y;           // where the activating tap was released
+    // The taps in a run on one stop, each released within MOY_UI_DOUBLE_MS of
+    // the one before and near it (moy_ui_api_taps): the last one's stop, time
+    // on the context's clock (`clock`, its frames' dt summed) and place.
+    uint8_t taps;
+    uint32_t tap_id;
+    int32_t tap_ms, clock;
+    int16_t tap_lx, tap_ly;
     moy_ui_box_t pa_box;            // the part answered last, where it stands (w 0: none)...
     moy_ui_box_t sp_hit[MOY_UI_API_DIVS];   // the dividers this frame's splits drew: what a press takes
     uint8_t sp_n;
@@ -722,6 +732,7 @@ typedef struct {
     // rows stacked on it, its last row's box and that row's marks, and the
     // marks of the row before it.
     int16_t grp_top;
+    int16_t grp_end;                // where the last group's gap under it ended
     uint16_t grp_flags;
     uint8_t grp_open, grp_n, grp_any, grp_first;
     uint8_t grp_card;               // the open group is a desk's card (ui.group's `card`)
@@ -827,6 +838,17 @@ typedef struct {
     // (moy_ui_api_reveal: the on-screen keyboard's Show).
     uint32_t secret, number;
     uint8_t show_secret;
+    // The secret field whose character the on-screen keyboard typed last
+    // draws plain (0: none), as a phone's keyboard shows it: that
+    // character's byte (MOY_UI_PEEK_NONE until the field's pass places it)
+    // and the ms of the loop's clock it stays plain (MOY_UI_PEEK_MS from its
+    // frame; with no clock it never shows). A Delete, a paste, the caret
+    // moving or the focus leaving puts its `*` back. glass_key: the key the
+    // on-screen keyboard typed that the input brings next (0: none,
+    // moy_ui_api_glass_key); the next key typed takes it.
+    uint32_t peek;
+    uint16_t peek_at, peek_ms;
+    int32_t glass_key;
     // The page's hint band this frame (h 0: none), which a wash leaves clear.
     moy_ui_box_t hint_band;
     // ui.tool's tooltip: the tool a resting pointer is over (w 0: none) and
@@ -1260,6 +1282,10 @@ void moy_ui_api_group_rules(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 // draws placed: the page's cursor under it and its rule (on the handheld its
 // card's band) drawn. 0 where none is open, and nothing done.
 int moy_ui_api_group_row(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h);
+// A group's gap= between two of its children: the next row starts `h` pixels
+// under the last, the stack's own gap counted in; in an open group the gap
+// is its card's, with no rule.
+void moy_ui_api_gap(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h);
 // A card's plate at ui.at's rect, the rows it holds placed on it by the caller
 // (a split's cell of ui.group's `card`): rounded and filled, on the desk a ring.
 void moy_ui_api_card_at(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
@@ -1377,14 +1403,18 @@ void moy_ui_api_carousel(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
 // columns that scroll across, spaced so the last column on the glass stands cut by a third or
 // more, each card's title under it. Icons: tiles in as many columns as the band holds, in
 // rows that scroll down; on the desk each named under it, on the handheld the card the keys
-// are on named in a caption band along the band's foot. out[MOY_UI_CELLS_*].
+// are on named in a caption band along the band's foot. `cols` above 0 (cards' cols=): the
+// icons in the columns, `cols` at most, that lay `cols` tiles biggest in the band (fewer only
+// for an eighth more side: a tall band's), the tiles that big (a whole cover's clean multiple
+// where that keeps three quarters of it) and the band's whole rows centred down it; never
+// smaller than the class's own. out[MOY_UI_CELLS_*].
 enum { MOY_UI_CELLS_SIDE, MOY_UI_CELLS_R, MOY_UI_CELLS_X0, MOY_UI_CELLS_Y0, MOY_UI_CELLS_PX,
        MOY_UI_CELLS_PY, MOY_UI_CELLS_ROWS, MOY_UI_CELLS_COLS, MOY_UI_CELLS_TITLE_DY,
        MOY_UI_CELLS_TITLE_W, MOY_UI_CELLS_GROW, MOY_UI_CELLS_CAP_H, MOY_UI_CELLS_VIEW_H,
        MOY_UI_CELLS_ACROSS, MOY_UI_CELLS_DESK, MOY_UI_CELLS_LOOK };
 // (TITLE_DY 0: no title under a card; CAP_H the caption band's height, 0 none; VIEW_H the
 // band's height over the caption; ACROSS 1 where the cells scroll across.)
-void moy_ui_api_cells_geom(int look, int fs, int desk, int u, const int32_t b[4],
+void moy_ui_api_cells_geom(int look, int fs, int desk, int u, int cols, const int32_t b[4],
                            int32_t out[MOY_UI_CELLS_G]);
 // The column look's geometry (ui.cards look "column", MOY_UI_LOOK_COLUMN) in band `b` at font
 // scale `fs` for `n` cards whose widest title is `title_w` pixels: tiles `side` across on rows
@@ -1703,6 +1733,15 @@ int moy_ui_api_edit_cancel(moy_ui_ctx_t *c, int take);
 int moy_ui_api_owes(const moy_ui_ctx_t *c);
 // Whether this frame's begin moved the focus or a page's scroll.
 int moy_ui_api_moved(const moy_ui_ctx_t *c);
+// The console's double click: a second tap this soon after the first, in
+// milliseconds (runtime/toolkit/ui_draw.py's DOUBLE_MS), within
+// MOY_UI_DOUBLE_SLOP pixels at the scale of it.
+#define MOY_UI_DOUBLE_MS 400
+#define MOY_UI_DOUBLE_SLOP 4
+// How this frame's activation came: 0 by a key (Enter, A) or none, else the
+// tap's count in its run on that stop -- 1 a single tap, 2 a double click's
+// second.
+int moy_ui_api_taps(const moy_ui_ctx_t *c);
 // Whether a page of the context moves on its own -- a fling coasts or a
 // glide eases -- so the next frame is due though no input comes: the
 // declared animation (docs/surface_model_v1.md §3's Class B) a host's frame
@@ -1876,6 +1915,11 @@ int moy_ui_api_typing_drawing(const moy_ui_ctx_t *c);
 int moy_ui_api_typed(const moy_ui_ctx_t *c, int32_t out[2]);
 // The focused field's secret drawn as its text (`on`), or as `*`s again.
 void moy_ui_api_reveal(moy_ui_ctx_t *c, int on);
+// Key `key` the on-screen keyboard typed, which the context's input brings
+// next: where it types into the focused secret field, that field draws it
+// plain a while (the peek). A key from anything else -- a keyboard's, a
+// paste -- never peeks.
+void moy_ui_api_glass_key(moy_ui_ctx_t *c, int key);
 // The focused stop scrolled into view by the next frame, at once, as an
 // app's focus move shows it: the page under it moved (the on-screen
 // keyboard docked under it).

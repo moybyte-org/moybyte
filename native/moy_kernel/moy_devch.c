@@ -208,25 +208,20 @@ static bool parse_u32(const char *s, uint32_t *out) {
 #include "moy_play.h"
 #else
 bool moy_play_front_live(void);
-bool moy_play_panel_up(void);
 bool moy_play_front_end(int why);
 size_t moy_play_state_json(char *out, size_t n);
 #endif
 #pragma weak moy_play_front_live
-#pragma weak moy_play_panel_up
 #pragma weak moy_play_front_end
 #pragma weak moy_play_state_json
 
-// A run in front, or the panel a stopped run left: either holds the frame,
-// and the run's words are the kernel's.
+// A run in front holds the frame, and the run's words are the kernel's.
 static bool front(void) {
-    return (moy_play_front_live != NULL && moy_play_front_live())
-           || (moy_play_panel_up != NULL && moy_play_panel_up());
+    return moy_play_front_live != NULL && moy_play_front_live();
 }
 
 // `state` while a run is in front is the kernel's: the console's frame is not
 // running, and asking it would be a crossing in the very run being measured.
-// With a stopped run's panel up there is no VM to ask.
 static bool w_state(int argc, char **argv, const char *line) {
     (void)argc;
     (void)argv;
@@ -244,8 +239,7 @@ static bool w_state(int argc, char **argv, const char *line) {
     return true;
 }
 
-// `end`: the run in front ends (the console's next frame takes its route), or
-// a stopped run's panel is released and the VM starts again.
+// `end`: the run in front ends (the console's next frame takes its route).
 static bool w_end(int argc, char **argv, const char *line) {
     (void)argc;
     (void)argv;

@@ -1128,7 +1128,7 @@ ui.action("ahead", "Seek", ahead, keys=("role:right", "d"), when="seekable && vi
 ui.action("louder", "Volume", louder, keys=("role:up", "w"), when="playing && view=now", off="hide")
 ui.action("quieter", "Volume", quieter, keys=("role:down", "s"), when="playing && view=now",
           off="hide")
-ui.action("player", "{view=now?List:Player}", player, keys=("m",), when="playing",
+ui.action("player", "{view=now?List:Player}", player, keys=("m", "role:more"), when="playing",
           off="hide")
 ui.action("prev", "Previous", prev, keys=("q",), when="playing && view=now", off="hide",
           hint="{radio?Station:Song}")

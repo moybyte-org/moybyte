@@ -254,6 +254,74 @@ def test_consent_records_turns_and_forgets():
     assert c.get("a.b") is None and c.ids() == ["mine"]
 
 
+def test_a_row_written_beside_the_records_is_read_again_and_its_apps_regranted():
+    """The records live in RAM over the store's row: a row a tool wrote back
+    is not what the console reads until `reload`, which names (and regrants)
+    each app whose record it moved."""
+    store = _Store()
+    moved = []
+    c = P.Consent(store, changed=moved.append)
+    c.record("a.b", ["graphics", "prefs"])
+    c.record("c.d", ["clipboard"])
+    row = json.loads(json.dumps(store["consent"]))
+    c.turn("a.b", "prefs", False)
+    c.forget("c.d")
+    c.made("e.f")
+    del moved[:]
+    store["consent"] = row                               # the tool's write
+    assert not c.is_on("a.b", "prefs")                   # still the RAM's
+    assert c.reload() == ["a.b", "c.d", "e.f"] and moved == ["a.b", "c.d", "e.f"]
+    assert c.is_on("a.b", "prefs") and c.records() == {
+        "a.b": {"perms": ["graphics", "prefs"], "off": []},
+        "c.d": {"perms": ["clipboard"], "off": []}}
+    assert c.reload() == []
+
+
+class _WsBoard:
+    """A board whose `py` is evaluated against a host workstation, as the
+    dev channel evaluates it against the live console."""
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.g = {"ws": ws}
+        ws._g = self.g
+
+    def pyval(self, expr, timeout=30.0, strict=False):
+        return eval(expr, {"ws": self.ws})      # noqa: S307 (the tool's own)
+
+    def pyexec(self, code, timeout=30.0, strict=False):
+        exec(code, self.g)                      # noqa: S102
+        return True
+
+
+def test_a_switch_a_tool_turned_is_given_back_through_the_consoles_records(tmp_path):
+    """tools/tap_monkey.py tapped the App permissions page's switches and
+    wrote the consent row back beside the console, which still held each
+    switch off in RAM and wrote them all at its next write: a P4's first
+    six switches were left off. `push_cart.consent_give_back` puts the row
+    back AND has the console read it again, and names the app."""
+    import push_cart
+    _write_cart(str(tmp_path / "carts"), "Holder", ["graphics", "prefs", "pins"])
+    ws = build_ws(tmp_path)
+    aid = P.app_id(next(c for c in ws.carts.all if c["title"] == "Holder"))
+    ws.consent.record(aid, ["graphics", "prefs", "pins"])
+    b = _WsBoard(ws)
+    before = push_cart.consent_take(b)
+    assert before[1][aid] == {"perms": ["graphics", "prefs", "pins"], "off": []}
+    text = ws.system.text("consent")
+    ws.consent.turn(aid, "prefs", False)                 # the tap on its switch
+    ws.system.set_text("consent", text)                  # the row written back beside it
+    ws.consent.made("moybyte.pushed")                    # the console's next write
+    assert ws.system.get("consent")[aid]["off"] == ["prefs"]
+    assert push_cart.consent_give_back(b, before) == [aid]
+    assert ws.consent.is_on(aid, "prefs") and ws.consent.get("moybyte.pushed") is None
+    assert ws.system.text("consent") == text
+    assert push_cart.consent_give_back(b, before) == []
+    ws.consent.made("moybyte.pushed")                    # a record a push added
+    assert push_cart.consent_give_back(b, before) == []
+    assert ws.consent.records() == before[1]
+
+
 @pytest.mark.parametrize("bad", ["x", 3, {"perms": "prefs"}, {"perms": [1]},
                                  {"perms": [], "off": "prefs"}])
 def test_a_malformed_record_reads_as_none(bad):

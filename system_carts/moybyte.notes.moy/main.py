@@ -17,7 +17,7 @@
 #
 # The one that matters here is `files:documents`, which brings BOTH the storage verbs
 # (`files.list()`, `files.new_name()`, `files.rename()`, `files.duplicate()`,
-# `files.delete()`, `files.badge()`) and `open_editor(name)` -- a handle onto
+# `files.delete()`, `files.restore()`, `files.badge()`) and `open_editor(name)` -- a handle onto
 # one note, over the console's own editor. The editor is not in this file:
 # the text, the caret, wrap, undo, the clipboard, saving and running a program
 # (`ed.run()` on a `.py` or `.lua`, and back here when it ends) all live in the
@@ -31,7 +31,7 @@ MODES = {"md": "Markdown", "code": "Program", "json": "Data", "text": "Text"}
 NEW = "+new"           # the list's first row, New note: no note's name
 
 s = ui.state(
-    notes=ui.model(key="name", name="", shown="", icon=""),   # New note, then the vault
+    notes=ui.model(key="name", name="", shown="", icon="", new=False),   # New note, then the vault
     cur=ui.row_of("notes"),
     store=True,                     # a card to keep notes on
     editing=False,                  # a note is open
@@ -42,7 +42,7 @@ s = ui.state(
     md=False,                       # ...it is Markdown: Open link
     can_run=False,                  # ...it is a program: Run
     selecting=False,                # ...Select is on
-    view=ui.enum("nostore", "empty", "list", "note", init="list"),   # what a handheld shows
+    view=ui.enum("denied", "nostore", "empty", "list", "note", init="list"),   # what a handheld shows
     side=ui.opt(0),                 # the desk's vault column, as its divider left it
     asking=ui.enum("none", "new", "rename", init="none"),
     typed="",                       # the name the dialog holds
@@ -54,6 +54,7 @@ ui.app("Notes", icon="notes", back="close")
 
 ed = None              # the open note's editor handle (None: none open)
 names = []             # the vault, newest first
+trashed = []           # (name in the Trash, the open note, its edits) per Move to Trash
 
 
 def shown(name):
@@ -67,12 +68,15 @@ def shown(name):
 
 def _refresh(keep=None):
     global names
-    got, err = files.list()
+    # `files` is None where Settings turned "files:documents" off: no vault
+    got, err = files.list() if files is not None else (None, "denied")
     s.store = err is None
     names = list(got) if err is None else []
-    s.notes = [{"name": NEW, "shown": "New note", "icon": "new"}] + [
-        {"name": n, "shown": shown(n), "icon": ICON.get(files.badge(n), "doc")} for n in names]
-    s.view = "nostore" if err is not None else "note" if s.editing else "list" if names else "empty"
+    s.notes = [{"name": NEW, "shown": "New note", "icon": "new", "new": True}] + [
+        {"name": n, "shown": shown(n), "icon": ICON.get(files.badge(n), "doc"), "new": False}
+        for n in names]
+    s.view = ("denied" if files is None else "nostore" if err is not None
+              else "note" if s.editing else "list" if names else "empty")
     if keep is not None and keep in names:
         s.cur = keep
     elif s.cur not in names:
@@ -99,7 +103,8 @@ def _show(handle, routed=False):
     s.can_run = ed.can_run()
     s.selecting = False
     _status()
-    prefs.set("last", ed.name())
+    if prefs is not None:
+        prefs.set("last", ed.name())
     _refresh(ed.name())
 
 
@@ -116,7 +121,7 @@ def _shut():
 
 
 def _open_name(name):
-    got = open_editor(name)
+    got = open_editor(name) if open_editor is not None else None
     if got is not None:
         _show(got)
 
@@ -133,11 +138,11 @@ def opened():
     """A note the console was asked to open (Files routed a `.md`, a `.json`
     or a `.txt` here) is shown; else the last one opened, where it is kept."""
     _refresh()
-    asked = open_editor()
+    asked = open_editor() if open_editor is not None else None
     if asked is not None:
         _show(asked, True)
         return
-    last = prefs.get("last")
+    last = prefs.get("last") if prefs is not None else None
     if last in names:
         _open_name(last)
 
@@ -194,8 +199,19 @@ def trash(row):
         return
     if ed is not None and ed.name() == row.name:
         _shut()
-    files.delete(row.name)          # to the Trash, which restores: nothing to ask
+    got, err = files.delete(row.name)   # to the Trash, which restores: nothing to ask
+    if err is None and got:
+        trashed.append((got, ed, s.note.edits))
     _refresh()
+
+
+def del_key(c):
+    """Delete (a Mac's Backspace) on the list: the current note to the
+    Trash, as T does."""
+    for row in s.notes:
+        if row.name == s.cur:
+            trash(row)
+            return
 
 
 def make():
@@ -223,6 +239,16 @@ def cancel():
 
 
 def undo():
+    """Ctrl+Z: the last Move to Trash taken back while nothing was typed
+    since, else the note's own undo."""
+    while trashed and (trashed[-1][1] is not ed or trashed[-1][2] != s.note.edits):
+        trashed.pop()               # typed into, or another note opened, since
+    if trashed:
+        got, err = files.restore(trashed.pop()[0])
+        if err is None:
+            _refresh(got)
+            ui.focus(got + "/open")
+        return
     s.note.undo()
 
 
@@ -281,8 +307,10 @@ ui.action("rename", "Rename", rename, takes="row", row="cur", keys=("m",), when=
 ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("ctrl+d",), when="listed",
           off="hide")
 ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), when="listed", off="hide")
-ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
+ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\b\x7f",
           when="listed && asking=none && !menu", off="hide", hint="")
+ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
+          when="listed && asking=none && !menu && cur!=+new", off="hide")
 ui.action("close_menu", "Close", close_menu)
 ui.action("make", "Make", make)
 ui.action("rename_it", "Rename", make)
@@ -303,8 +331,9 @@ ui.action("follow", "Open link", follow, keys=("ctrl+o",), when="md", off="hide"
 
 def _vault():
     with ui.scroll("vault"):
-        with ui.rows("notes", cur="cur"):
-            ui.link("open", icon="{.icon}", label="{.shown}")
+        with ui.rows("notes", cur="cur", pick=True):
+            # New note is an action, not a note: one click makes it (acts=)
+            ui.link("open", icon="{.icon}", label="{.shown}", acts=".new")
 
 
 def _note():
@@ -323,6 +352,10 @@ def _note():
 
 def _no_store():
     ui.empty("No storage", icon="notes", lines=["Notes keep to a card;", "put one in to start."])
+
+
+def _denied():
+    ui.empty("Files are off", icon="notes", lines=["Notes may keep files again", "from Settings, App permissions."])
 
 
 NO_NOTES = ("No notes yet", ["A note can be a list, a story,", "a plan or a little program."])
@@ -349,7 +382,8 @@ def _blank():
 def _no_note():
     # the desk's note pane with none open: the desk's one empty, whose verbs
     # are the vault's rows beside it, New note the first
-    ui.switch("view", {"nostore": _no_store, "empty": _no_notes_words, "_": _pick})
+    ui.switch("view", {"denied": _denied, "nostore": _no_store, "empty": _no_notes_words,
+                       "_": _pick})
 
 
 def build():
@@ -357,11 +391,12 @@ def build():
         # the desk: the vault beside the note
         with ui.panes("row", "desk", shown="@desk"):
             with ui.pane("vault", size="side", start=280, head=False):
-                ui.switch("view", {"nostore": _blank, "_": _vault})
+                ui.switch("view", {"denied": _blank, "nostore": _blank, "_": _vault})
             with ui.pane("doc", grow=True, head=False):
                 ui.switch("editing", {True: _note, False: _no_note})
         # a handheld: one at a time
-        ui.switch("view", {"nostore": _no_store, "empty": _no_notes, "list": _vault, "note": _note},
+        ui.switch("view", {"denied": _denied, "nostore": _no_store, "empty": _no_notes,
+                           "list": _vault, "note": _note},
                   shown="!@desk")
         with ui.popover("row_menu", anchor="notes.cur", shown="menu", close="close_menu",
                         w="{@desk?260:186}", wash="page"):

@@ -655,6 +655,73 @@ int moy_ota_judge_c6(const char *text, size_t n, int require_sig,
     return judge(text, n, 1, NULL, require_sig, keys, nkeys, why, why_cap);
 }
 
+// -- the layout -------------------------------------------------------------------------------
+
+// A table's row into the id's hash: 1 when it was an entry, 0 where the
+// entries end (ESP_PARTITION_MAGIC, 0x50AA, little-endian).
+static int layout_row(moy_sha256_t *s, const uint8_t *row) {
+    if (row[0] != 0xAA || row[1] != 0x50) {
+        return 0;
+    }
+    moy_sha256_update(s, row, MOY_OTA_TABLE_ROW);
+    return 1;
+}
+
+static void layout_hex(moy_sha256_t *s, char *out) {
+    static const char hex[] = "0123456789abcdef";
+    uint8_t d[32];
+    moy_sha256_final(s, d);
+    for (int i = 0; i < MOY_OTA_LAYOUT_HEX / 2; i++) {
+        out[2 * i] = hex[d[i] >> 4];
+        out[2 * i + 1] = hex[d[i] & 15];
+    }
+    out[MOY_OTA_LAYOUT_HEX] = '\0';
+}
+
+int moy_ota_layout_of(const uint8_t *table, size_t n, char out[MOY_OTA_LAYOUT_HEX + 1]) {
+    moy_sha256_t s;
+    moy_sha256_init(&s);
+    size_t at = 0;
+    while (at + MOY_OTA_TABLE_ROW <= n && layout_row(&s, table + at)) {
+        at += MOY_OTA_TABLE_ROW;
+    }
+    if (at == 0) {
+        return -1;
+    }
+    layout_hex(&s, out);
+    return 0;
+}
+
+int moy_ota_layout(char out[MOY_OTA_LAYOUT_HEX + 1]) {
+    moy_sha256_t s;
+    moy_sha256_init(&s);
+    uint8_t row[MOY_OTA_TABLE_ROW];
+    uint32_t at = 0;
+    while (at < MOY_OTA_TABLE_MAX && moy_table_read(at, row, sizeof(row)) == 0
+           && layout_row(&s, row)) {
+        at += MOY_OTA_TABLE_ROW;
+    }
+    if (at == 0) {
+        return -1;
+    }
+    layout_hex(&s, out);
+    return 0;
+}
+
+int moy_ota_needs(const char *text, size_t n, const char *running, int has_slot) {
+    const char *te = text + n;
+    const char *o = moy_json_ws(text, te);
+    const char *end = moy_json_value(o, te, 0);
+    char f[FIELD_MAX];
+    size_t fn = 0;
+    if (running != NULL && end != NULL && moy_json_kind(o, end) == MOY_JSON_OBJ
+        && field_str(o, end, "layout", 1, f, sizeof(f), &fn) == 0 && fn > 0
+        && (fn != strlen(running) || memcmp(f, running, fn) != 0)) {
+        return MOY_OTA_FRESH;
+    }
+    return has_slot ? MOY_OTA_OK : MOY_OTA_CABLE;
+}
+
 // -- the client ---------------------------------------------------------------------------------
 
 #define URL_MAX 4096
@@ -1445,9 +1512,12 @@ int moy_ota_check(const char *url, const char *board, int require_sig,
         moy_net_free(body);
         return MOY_OTA_ERR;
     }
+    char running[MOY_OTA_LAYOUT_HEX + 1];
+    int needs = moy_ota_needs(body, got, moy_ota_layout(running) == 0 ? running : NULL,
+                              moy_slot_exists());
     *text = body;
     *n = got;
-    return MOY_OTA_OK;
+    return needs;
 }
 
 static int ensure_buf(void) {

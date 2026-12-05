@@ -294,7 +294,7 @@ static int s_rot = 0;
 
 // --- the #190-cousin GAME FOLD (armed by DeviceCanvas.blit_game through
 // guition_panel; see that module's prose). While armed, the flush SYNTHESIZES
-// every band -- black bezels + the game pixels read STRAIGHT from the
+// every band -- the bezels + the game pixels read STRAIGHT from the
 // (scratch-snapshotted) game buffer, at any integer scale -- and the root
 // framebuffer is neither written by a composite nor read by the pump.
 //
@@ -309,10 +309,10 @@ static uint32_t s_fold_win_frames;     // folded flushes that shipped game-windo
 // THE GAME WINDOW (owner's insight, 2026-08-19: "it doesn't move double the
 // pixels -- the banding around the game never changes"). The panel's GRAM
 // persists, so the bezels only need shipping when they might have changed:
-// the FIRST folded flush after anything else goes full-screen (bezels black
-// + game), and every folded flush after it, same geometry, arms CASET/RASET
-// to just the game's physical rectangle (8-aligned -- the AXS draw-rounding)
-// and ships game bytes alone. For the stock viewport that is 240x320 =
+// the FIRST folded flush after anything else goes full-screen (the bezels
+// + game), and every folded flush after it, same geometry and bezel colour,
+// arms CASET/RASET to just the game's physical rectangle (8-aligned -- the
+// AXS draw-rounding) and ships game bytes alone. For the stock viewport that is 240x320 =
 // 153,600 B, a ~7.7ms transfer against the full frame's ~15.4 -- the flush
 // ceiling for play frames roughly doubles, and the synthesis halves with it.
 // Every flush (windowed or not) runs through one window state, full-panel by
@@ -1325,7 +1325,7 @@ static mp_obj_t moy_axs_snap_stats(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_axs_snap_stats_obj, moy_axs_snap_stats);
 
 // disarm_fold(back_fb) -- an overlay is about to paint the root: perform the
-// SKIPPED composite (black bezels + the game rect at scale) into framebuffer
+// SKIPPED composite (the bezels + the game rect at scale) into framebuffer
 // `back_fb` so the overlay lands on a current picture, and clear the arm. The
 // frame then flushes through the ordinary rotate path.
 static mp_obj_t moy_axs_disarm_fold(mp_obj_t back_in) {

@@ -15,13 +15,22 @@ at a time:
   type): whether one is set, and Choose a password, which opens Settings'
   own page (`password_ui.py`) over this one; a save there brings the setup
   back on this step.
-- Make (where Moy's Jump is on the shelf): the hand-over, Moy's Jump opened
-  to change (`Workstation.open_in_editor`: Editor Junior where the glass
-  holds it, the Editor else).
+- Kids desk: the kids desk's switch (`SettingsToggles.set_kids_desk`),
+  applied at once, Settings' Grown-up desk its way back.
+- Make (where Moy's Jump is on the shelf, and not on a kids desk without
+  Editor Junior, which plays and does not make: `Home.makes`): the
+  hand-over, Moy's Jump's cover as the home shows it, and Make a game: the
+  kid's own copy of Moy's Jump made (`CartManager.dup`) and opened to
+  change (`Workstation.open_in_editor`: Editor Junior where the glass holds
+  it, the Editor else).
 
-Each step's foot is one button, Next, which reads Skip while the step holds
-nothing new (no network joined, no name typed, no password set); Back goes a step back, and
-on Hello leaves the setup. Every way out keeps what was given. A console
+Each step is set as the home's details pane sets a card: its title in the
+title face, one dim line of why under it, and what it asks on a card of
+Settings' rows. Its foot is the step's count and one button, Next, which
+reads Skip while the step holds nothing new (no network joined, no name
+typed, no password set); Hello's is Start with Skip setup beside it, and
+Make's is Make a game with Not now. Back goes a step back, and on Hello
+leaves the setup. Every way out keeps what was given. A console
 asks it once: the `setup` row a new store's boot writes ("due",
 `moy_docs.mark_setup`) goes when the setup opens, so a setup that never
 ends (a power cut, a crash in it) is never asked at every boot. Settings'
@@ -39,11 +48,11 @@ import ssh_service as _ssh
 from chrome import theme_modes
 from settings_layer import NAME_MAX
 
-STEPS = ("hello", "look", "wifi", "name", "password", "make")
-JUMP = "moybyte.moys_jump.moy"      # the first make's starter (system_carts/)
+STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
 MODES = ("light", "dark")
 MODE_WORDS = ("Day", "Night")
 MODE_ICONS = ("sun", "moon")
+_MOY_CLEAR = 11                     # the key round Moy's picture: a colour no Moy draws
 
 s = ui.state(
     step=ui.enum(*STEPS, init="hello"),
@@ -61,8 +70,9 @@ s = ui.state(
     named=False,
     pw_set=False,
     pw_says="",
-    jump=False,
+    kids=False,
     moy=ui.IMAGE,
+    jump_pic=ui.IMAGE,
 )
 
 
@@ -80,17 +90,10 @@ def _steps(sl):
         out.append("name")
         if sl.row_index("password") is not None:
             out.append("password")
-    if jump_cart(ws) is not None:
+    out.append("kids")
+    if ws.home.starter() is not None and ws.home.makes():
         out.append("make")
     return out
-
-
-def jump_cart(ws):
-    """Moy's Jump on the shelf, or None."""
-    for cart in ws.carts.all:
-        if str(cart.get("path") or "").rsplit("/", 1)[-1] == JUMP:
-            return cart
-    return None
 
 
 def _go(step):
@@ -106,6 +109,8 @@ def _go(step):
         s.name = str(sl.ws.system.get("name", "") or "")
         s.named = False
         ui.focus("name")
+    elif step == "make":
+        ui.focus("make")            # Enter, A or the trackball's click makes it
     else:
         ui.focus("next")            # Enter, A or the trackball's click goes on
 
@@ -150,7 +155,8 @@ def _pic(sl, name, variant, desk, fs):
 
 def _moy(sl):
     """Moy as the bar's system button draws it, at the largest whole scale
-    its picture holds, clear around it."""
+    its picture holds, clear around it: the picture's key is a colour no Moy
+    draws, so his black outline stays."""
     import iconsets
     look = sl.ws.look
     made = look.look_gen
@@ -160,7 +166,7 @@ def _moy(sl):
 
         def render(w, h):
             cv = cv0.new_layer(w, h)
-            cv.rect(0, 0, w, h, 0)
+            cv.rect(0, 0, w, h, _MOY_CLEAR)
             iconsets.moy(cv, (0, 0, w, h), spec)
             return cv
         ui.pictures.put("moy", render=render, clear=True)
@@ -174,7 +180,10 @@ def opened():
     s.name_hint = _ssh.default_name()
     import password_ui
     s.pw_says = password_ui.SAYS
-    s.jump = "make" in sl.setup.order
+    s.kids = sl.ws.kids_desk
+    cart = sl.ws.home.starter()
+    if cart is not None:
+        s.jump_pic = ui.image.cart(cart["path"])
     s.moy = _moy(sl)
     _go(sl.setup.order[0])
 
@@ -253,10 +262,23 @@ def name_kept():
 
 
 def make():
+    """Moy's Jump copied as the kid's own and the copy opened: the built-in
+    stays as it shipped, and a newer built-in's re-seed never replaces
+    what the kid made (moy_seed)."""
     sl = _sl()
     ws = sl.ws
-    cart = jump_cart(ws)
-    sl.setup_done(None if cart is None else lambda: ws.open_in_editor(cart))
+    cart = ws.home.starter()
+    own = None if cart is None else ws.carts.dup(cart)
+    sl.setup_done(None if own is None else lambda: ws.open_in_editor(own))
+
+
+def kids_set():
+    """The kids desk's switch: applied at once, and the steps after it
+    those the desk it chose takes (a kids desk without Junior has no Make)."""
+    sl = _sl()
+    sl.ws.toggles.set_kids_desk(s.kids)
+    sl.setup.order = _steps(sl)
+    _go("kids")
 
 
 ui.hook("opened", opened)
@@ -264,6 +286,7 @@ ui.hook("setup_poll", poll, takes="arg")
 ui.hook("mode_set", mode_set)
 ui.hook("name_typed", name_typed)
 ui.hook("name_kept", name_kept)
+ui.hook("kids_set", kids_set)
 ui.action("next", "Next", next_)
 ui.action("skip_all", "Skip setup", skip_all)
 ui.action("use_theme", "Use", use_theme, takes="row")
@@ -272,67 +295,88 @@ ui.action("password_open", "Choose a password", password_open)
 ui.action("make", "Make a game", make)
 
 
-def _foot(label):
+def _foot(label, kind="normal", skip=False):
     with ui.foot():
         ui.label("{where}", tone="dim")
-        ui.button("next", label=label)
+        if skip:
+            ui.button("skip_all")
+        ui.button("next", kind=kind, label=label)
+
+
+def _head(title, words):
+    """A step's heading, as the home's details pane sets a card's: its
+    title in the title face, its words dim under it."""
+    with ui.group("", gap="{@desk?6:4}"):
+        ui.label(title, face="title")
+        ui.label(words, tone="dim", face="ui", wrap="word")
 
 
 def hello():
-    with ui.group(""):
-        ui.picture(image="moy", side="{@desk?64:48}")
+    with ui.group("", gap="{@desk?8:6}"):
+        ui.picture(image="moy", side="{@desk?96:56}")
         ui.label("Hello!", face="title")
-        ui.label("Let's get this console ready. It takes about a minute.", wrap="word")
-        ui.link("skip_all")
-    _foot("Start")
+        ui.label("Let's get this console ready. It takes about a minute.", tone="dim", face="ui",
+                 wrap="word")
+    _foot("Start", "primary", skip=True)
 
 
 def look():
-    with ui.group("Pick a look"):
-        with ui.cards("themes", cur="card", current="theme", w="{@desk?112:66}",
-                      h="{@desk?70:50}", flow=True):
-            ui.card("use_theme", label="{.title}", image=".pic")
-        ui.seg("Mode", "mode", text="{.word}", icons="{.icon}", on="mode_set", shown="two_modes")
-        ui.label("More in Settings, Appearance.", tone="dim", wrap="word")
-    _foot("Next")
+    _head("Pick a look", "Colours for the whole console. Settings, Appearance has more.")
+    with ui.cards("themes", cur="card", current="theme", w="{@desk?112:66}",
+                  h="{@desk?70:50}", flow=True):
+        ui.card("use_theme", label="{.title}", image=".pic")
+    with ui.group("", look="card", shown="two_modes"):
+        ui.seg("Mode", "mode", text="{.word}", icons="{.icon}", on="mode_set")
+    _foot("Next", "primary")
 
 
 def wifi():
-    with ui.group("Wi-Fi"):
-        ui.label("For the time, updates, and making games on another computer.", wrap="word")
+    _head("Join Wi-Fi", "For the time, updates, and making games on another computer.")
+    with ui.group("", look="card"):
         ui.info("{connected?Connected:Not connected}", "{ssid}", icon="{connected?wifi:wifi_off}")
         ui.link("wifi_open")
     _foot("{connected?Next:Skip}")
 
 
 def name():
-    with ui.group("Name this console"):
-        ui.label("Other computers find it by this name.", wrap="word")
+    _head("Name this console", "Other computers find it by this name.")
+    with ui.group("", look="card"):
         ui.field("Name", "name", NAME_MAX, hint="{name_hint}", edit="open", on="name_kept",
                  changed="name_typed")
     _foot("{named?Next:Skip}")
 
 
 def password():
-    with ui.group("A password"):
-        ui.label("{pw_says}", wrap="word")
+    _head("A password", "{pw_says}")
+    with ui.group("", look="card"):
         ui.info("Password", "{pw_set?Set:Not set}", icon="lock")
         ui.link("password_open")
     _foot("{pw_set?Next:Skip}")
 
 
+def kids():
+    _head("A kids desk?", "Only the apps a kid needs. Grown-up desk, in Settings, turns it off.")
+    with ui.group("", look="card"):
+        ui.toggle("Kids desk", "kids", on="kids_set", hint="{kids?Turn off:Turn on}")
+    _foot("{kids?Next:Skip}")
+
+
 def make_step():
-    with ui.group("Make a game"):
-        ui.picture(image="moy", side="{@desk?64:48}")
-        ui.label("Moy's Jump is not finished. Change it, then play it.", wrap="word")
-        ui.button("make")
-    _foot("Not now")
+    with ui.group("", gap="{@desk?8:6}"):
+        ui.picture(image="jump_pic", side="{@desk?120:64}")
+        ui.label("Make a game", face="title")
+        ui.label("Moy's Jump is not finished. Change it, then play it.", tone="dim", face="ui",
+                 wrap="word")
+    with ui.foot():
+        ui.label("{where}", tone="dim")
+        ui.button("next", label="Not now")
+        ui.button("make", kind="primary")
 
 
 def setup_page():
     with ui.page(""):
         ui.switch("step", {"hello": hello, "look": look, "wifi": wifi, "name": name,
-                           "password": password, "make": make_step})
+                           "password": password, "kids": kids, "make": make_step})
 
 
 class SetupPage:
@@ -345,6 +389,8 @@ class SetupPage:
         self.order = ["hello"]
         self.pics = {}
         self.engine = uitree_app.hosted_page(setup_page, host, damage, env=sl)
+        from cover_cache import CoverPictures
+        self.engine.covers = CoverPictures(sl.ws.covers)    # Moy's Jump's cover (`image.cart`)
 
     def open(self):
         self.order = _steps(self.sl)

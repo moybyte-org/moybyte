@@ -74,7 +74,7 @@ class HomeZone:
         return z
 
     def head_sync(self):
-        """The open tab, written into the row's state (before each of its
+        """The open tab and whether Make is offered, written into the row's state (before each of its
         passes: a strip drawn, a tap, the bar's keys)."""
         self._zone.engine.run(self._head_write)
 
@@ -83,6 +83,9 @@ class HomeZone:
         tab = self.grid.tab
         if home_bar_ui.s.tab != tab:
             home_bar_ui.s.tab = tab
+        makes = self.ws.home.makes()
+        if home_bar_ui.s.has_make != makes:
+            home_bar_ui.s.has_make = makes
 
     def zone_open_tab(self, tab):
         """A tab the row took (a tap, confirm on the bar's keys): opened,

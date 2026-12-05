@@ -690,6 +690,42 @@ def test_the_desk_heads_hear_is_space_and_a_clip_keeps_its_own(desk):
     assert mu.music_preview is None
 
 
+def _song_head(ws, drv):
+    """The Song pane's header page's state (editor_head.py), as the last
+    frame handed it."""
+    import editor_head
+    drv.frame(DT)
+    d = ws.editor_desk
+    h = next(h for h in d._heads.values() if h.pane is not None and d.tab_of(h.pane) == "song")
+    h._page()._bind()
+    return editor_head.s
+
+
+def test_the_song_heads_tempo_arrows_grey_at_its_ends_and_play_turns_to_pause(desk):
+    """The Song pane head's slower and faster grey where they change
+    nothing, as the Tempo popover's do; its play shows Pause while
+    anything the editor plays sounds (a press then stops it)."""
+    ws, drv, mu, me = desk
+    snd = mu.sound
+    d = ws.editor_desk
+    s = _song_head(ws, drv)
+    assert s.sound and s.slow and s.fast and not s.sounding
+    while me.tempo_nudged(1) is not None:
+        snd.head_act(d, "faster")
+    s = _song_head(ws, drv)
+    assert s.slow and not s.fast
+    while me.tempo_nudged(-1) is not None:
+        snd.head_act(d, "slower")
+    s = _song_head(ws, drv)
+    assert not s.slow and s.fast
+    me.select_slot(1, 0)
+    snd.play_here()
+    assert mu.music_preview == ("from", 1)
+    assert _song_head(ws, drv).sounding
+    snd.head_act(d, "play")
+    assert mu.music_preview is None and not _song_head(ws, drv).sounding
+
+
 def test_the_desk_head_leaves_a_clips_hear_to_its_tools(desk):
     ws, drv, mu, me = desk
     d = ws.editor_desk

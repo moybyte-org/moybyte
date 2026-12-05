@@ -341,6 +341,21 @@ class CodeEditor:
         self.sel = (self.row, c0)
         self.col = c1
 
+    def caret_word(self):
+        """The selected text where it is one line, else the identifier the
+        caret is in or just after ('' where there is none): what Go to
+        definition looks for."""
+        if self.has_selection():
+            t = self.selected_text()
+            return t.strip() if "\n" not in t else ""
+        ln = self.lines[self.row]
+        c0 = c1 = max(0, min(len(ln), self.col))
+        while c0 > 0 and _is_word_char(ln[c0 - 1]):
+            c0 -= 1
+        while c1 < len(ln) and _is_word_char(ln[c1]):
+            c1 += 1
+        return ln[c0:c1]
+
     def select_line(self, row):
         """Select line `row` whole, through its end of line where one follows."""
         r = max(0, min(len(self.lines) - 1, int(row)))

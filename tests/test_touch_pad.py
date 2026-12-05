@@ -177,6 +177,81 @@ def test_a_handhelds_bands_hold_it_at_a_fingers_size(tmp_path):
     assert ws.pause.open
 
 
+def test_a_folded_frame_keeps_the_bands_it_laid_in_every_buffer(tmp_path):
+    """The Guition S3's console frame folds (moy_fold.h): the composite
+    draws no bands, so the glass around the game is kept from the buffer
+    drawn into (`keep_glass`). The bezel and the pad are laid into each of
+    the root's two buffers once; then a still pad costs a frame nothing and
+    ships the game's rect alone. An overlay that painted a buffer (a disarm)
+    and a moved knob lay again, and the front keeps that glass only once
+    every buffer holds it."""
+    ws = build_ws(tmp_path, sys_size=(480, 320), panel_diagonal_in=3.5)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    sc = ws.sys_canvas
+    keeps = []
+    disarms = [0]
+    lays = []
+
+    def keep_glass(changed):
+        keeps.append(changed)
+        return disarms[0]
+    sc.keep_glass = keep_glass
+    sc.RETAINED_FRAMES = 2
+    real_blit = sc.blit_game
+
+    def blit_game(*a, **k):
+        real_blit(*a, **k)
+        return True                     # the fold took the frame
+    sc.blit_game = blit_game
+    real_cls = sc.cls
+
+    def cls(c=0):
+        lays.append(c)
+        real_cls(c)
+    open_cart(ws, "Moy's Jump")
+    tp = ws.tpad
+    paints = []
+    real_paint = tp.paint
+
+    def paint(cv, ox=0, oy=0):
+        paints.append(1)
+        real_paint(cv, ox, oy)
+    tp.paint = paint
+    _frames(ws, drv, 1)
+    sc.cls = cls
+    del keeps[:], paints[:]
+
+    def frame():
+        del keeps[:], lays[:], paints[:]
+        ws.mark_dirty()
+        drv.frame(DT)
+        return list(keeps), len(lays), len(paints)
+    # a play's first kept frames lay each buffer
+    disarms[0] = 1
+    assert frame() == ([False, True], 1, 1)
+    assert ws.wm.play_viewport() is None, "one buffer holds the pad: the front waits"
+    assert frame() == ([False, True], 1, 1)
+    assert tp.still() and ws.wm.play_viewport() is not None
+    for _ in range(3):
+        assert frame() == ([False], 0, 0), "a still pad in kept glass costs nothing"
+    # an overlay painted a buffer the fold had taken
+    disarms[0] += 1
+    assert frame() == ([False, True], 1, 1)
+    assert frame() == ([False, True], 1, 1)
+    assert frame() == ([False], 0, 0)
+    # the knob moves: its changes ship, then a still pad again
+    drv.touch(tp.cx, tp.cy)
+    drv.frame(DT)
+    drv.touch_drag(tp.cx + tp.ring, tp.cy)
+    assert frame()[0] == [False, True]
+    drv.touch_up()
+    for _ in range(4):
+        frame()
+    assert frame() == ([False], 0, 0)
+    sc.cls = real_cls
+
+
 def test_a_game_that_fills_its_glass_leaves_no_room_and_keeps_the_front(tmp_path):
     """The T-Deck's and the CoreS3's 320x240: no bands, no pad."""
     ws = build_ws(tmp_path)

@@ -358,6 +358,8 @@ def test_the_router_sends_a_script_to_the_text_page_not_the_editor(tmp_path):
     app.open_place("documents")
     assert app.door("hi.py", "docs") == (text_modes.CODE, "hi.py")
     assert app.route("hi.py", kind="docs") == text_modes.CODE
+    ws.input.begin_frame()
+    ws.frame(1 / 30)                  # the open runs at the frame's start
     # OPEN edits the script: the Player is running Notes' editor skin over it
     # (a cart, since step 3), not the script itself.
     assert ws.wm.top_is_player()

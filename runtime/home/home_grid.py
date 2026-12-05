@@ -72,8 +72,9 @@ _FACES_BYTES = 192 << 10                # the faces' layer at most: the slots a 
 _NO_KEYS = array("i", [-1, -1])         # a band paint that keeps nothing (`band_pass`)
 
 
-def new_tile():
-    return {"type": NEW_TILE_TYPE, "title": "New", "path": None}
+def new_tile(title="New"):
+    """The "+ New" card, worded `title`."""
+    return {"type": NEW_TILE_TYPE, "title": title, "path": None}
 
 
 # The New tile's plus across the tile, in 32nds of its side: about the
@@ -814,11 +815,11 @@ class Launcher:
         if self.horizontal:
             return False
         c = self._sel
-        return c < len(p[1]) and p[1][c] != self.played(self.items[c])
+        return 0 <= c < len(p[1]) and p[1][c] != self.played(self.items[c])
 
     def band_put(self, s):
         """The band's cards as its page's rows (home_ui's `band_put`): each
-        card's title ("New" on the "+ New" card), its metadata (`_meta`),
+        card's title, its metadata (`_meta`),
         apart by tabs, and its picture, which the home draws
         (`_band_picture`); and what each card's face is keyed by beside its
         path (`_face_key`)."""
@@ -831,13 +832,14 @@ class Launcher:
         for i in range(len(items)):
             it = items[i]
             k = str(i)
-            name = "New" if it.get("type") == NEW_TILE_TYPE else str(it.get("title") or "")
+            name = str(it.get("title") or "")
             pic = home_ui.ui.image.own(k)
             ix[repr(pic)] = i
             recs.append(self.played(it))
             keys.append((hash(it.get("title")) ^ (hash(it.get("type")) << 15)) & _KEY_MASK)
             rows.append(dict(id=k, name=name, sub="\t".join(self._meta(it)), pic=pic))
         s.cards = rows
+        s.empty = "" if items else _EMPTY.get(self.tab, "")
         self._pic_ix = ix
         self._fkeys = keys
         self._covs = [None] * len(items)
@@ -1325,6 +1327,10 @@ def _cover_div_for(side):
 
 # The home's tabs (docs/theme_and_shell_2026-11.md §8.10), in tab-row order, and
 # the noun the bar's title counts each in.
+# What a tab with no card says (the kids desk's home, `home_ui.tiles`): Mine
+# where it holds no "+ New", a home that offers no Make (owner, 2026-12-04).
+_EMPTY = {"mine": "Games you make show up here"}
+
 HOME_TABS = (("games", "Games"), ("mine", "Mine"), ("apps", "Apps"),
              ("make", "Make"))
 _TAB_NAME = dict(HOME_TABS)

@@ -38,6 +38,7 @@ _SIGS = {
     "moy_fold_end": ([], None),
     "moy_fold_composite": ([_V, _I, _I], None),
     "moy_fold_band": ([_V, _I, _I, _I], None),
+    "moy_fold_bezel": ([ctypes.c_uint16], None),
     "h_harness_init": ([ctypes.c_char_p], None),
     "h_set_watchdog": ([ctypes.c_int64], None),
     "h_dma_installs": ([], _I),
@@ -107,6 +108,10 @@ class FoldCompositor(host_canvas.HostCompositor):
 
     def snap_fence(self):
         self.fold.moy_fold_snap_fence()
+
+    def fold_bezel(self, wire):
+        """modmoy_glass_banded.c's fold_bezel: the colour outside the game."""
+        self.fold.moy_fold_bezel(wire)
 
     def disarm_scale_fold(self):
         """modmoy_lcd.c's disarm_fold: an overlay is about to paint the root,

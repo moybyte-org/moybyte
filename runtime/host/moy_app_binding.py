@@ -155,6 +155,7 @@ _SIGS = (
     ("moy_app_files_duplicate", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_restore", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_rename", [_P, _U32, _PCHAR, _PCHAR, _PCHAR, _PCHAR], c.c_int),
+    ("moy_app_files_move", [_P, _U32, _PCHAR, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_new_name", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_trash_list", [_P, _U32, c.POINTER(_Buf), _PU32], c.c_int),
     ("moy_app_files_empty_trash", [_P, _U32], c.c_int),
@@ -842,6 +843,10 @@ def binding(sanitize=False):
         def rename(self, kind, name, new):
             return self._named(lib.moy_app_files_rename, _str(kind), _str(name),
                                _str(str(new)))
+
+        def move(self, kind, name, to):
+            return self._named(lib.moy_app_files_move, _str(kind), _str(name), _str(to),
+                               absent_none=True)
 
         def new_name(self, kind, title=None):
             return self._named(lib.moy_app_files_new_name, _str(kind),

@@ -75,6 +75,30 @@ static mp_obj_t face_moy_input_tpad_hand(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_input_tpad_hand_obj, face_moy_input_tpad_hand);
 
+static mp_obj_t face_moy_input_touch_page_init(mp_obj_t a0) {
+    mp_buffer_info_t st_b;
+    mp_get_buffer_raise(a0, &st_b, MP_BUFFER_WRITE);
+    size_t st_n = st_b.len;
+    return mp_obj_new_int(moy_touch_page_init((uint8_t *)st_b.buf, (size_t)st_n));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_input_touch_page_init_obj, face_moy_input_touch_page_init);
+
+static mp_obj_t face_moy_input_touch_page(size_t n_args, const mp_obj_t *argv) {
+    mp_buffer_info_t st_b;
+    mp_get_buffer_raise(argv[0], &st_b, MP_BUFFER_WRITE);
+    size_t st_n = st_b.len;
+    mp_buffer_info_t rows_b;
+    mp_get_buffer_raise(argv[1], &rows_b, MP_BUFFER_READ);
+    size_t rows_n = rows_b.len;
+    int count = (int)mp_obj_get_int(argv[2]);
+    mp_buffer_info_t out_b;
+    mp_get_buffer_raise(argv[3], &out_b, MP_BUFFER_WRITE);
+    size_t out_n = out_b.len;
+    int32_t now = (int32_t)mp_obj_get_int(argv[4]);
+    return mp_obj_new_int(moy_touch_page((uint8_t *)st_b.buf, (size_t)st_n, (const uint8_t *)rows_b.buf, (size_t)rows_n, count, (uint8_t *)out_b.buf, (size_t)out_n, now));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_touch_page_obj, 5, 5, face_moy_input_touch_page);
+
 #define MOY_FACE_MOY_INPUT_ROWS \
     { MP_ROM_QSTR(MP_QSTR_contact_id), MP_ROM_PTR(&face_moy_input_contact_id_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_typed), MP_ROM_PTR(&face_moy_input_typed_obj) }, \
@@ -85,6 +109,8 @@ static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_input_tpad_hand_obj, face_moy_input_tp
     { MP_ROM_QSTR(MP_QSTR_tpad_stick), MP_ROM_PTR(&face_moy_input_tpad_stick_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tpad_face), MP_ROM_PTR(&face_moy_input_tpad_face_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tpad_hand), MP_ROM_PTR(&face_moy_input_tpad_hand_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_touch_page_init), MP_ROM_PTR(&face_moy_input_touch_page_init_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_touch_page), MP_ROM_PTR(&face_moy_input_touch_page_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_SOURCES), MP_ROM_INT(MOY_INPUT_SOURCES) }, \
     { MP_ROM_QSTR(MP_QSTR_RING_SOURCES), MP_ROM_INT(MOY_INPUT_RING_SOURCES) }, \
     { MP_ROM_QSTR(MP_QSTR_PLAYERS), MP_ROM_INT(MOY_INPUT_PLAYERS) }, \
@@ -155,4 +181,8 @@ static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_input_tpad_hand_obj, face_moy_input_tp
     { MP_ROM_QSTR(MP_QSTR_EV_DEPTH), MP_ROM_INT(MOY_EV_DEPTH) }, \
     { MP_ROM_QSTR(MP_QSTR_EV_ISR_DEPTH_MAX), MP_ROM_INT(MOY_EV_ISR_DEPTH_MAX) }, \
     { MP_ROM_QSTR(MP_QSTR_TPAD_GEO), MP_ROM_INT(MOY_TPAD_GEO) }, \
-    { MP_ROM_QSTR(MP_QSTR_TPAD_KEPT), MP_ROM_INT(MOY_TPAD_KEPT) },
+    { MP_ROM_QSTR(MP_QSTR_TPAD_KEPT), MP_ROM_INT(MOY_TPAD_KEPT) }, \
+    { MP_ROM_QSTR(MP_QSTR_TOUCH_PAGE_BYTES), MP_ROM_INT(MOY_TOUCH_PAGE_BYTES) }, \
+    { MP_ROM_QSTR(MP_QSTR_TOUCH_PAGE_ROW), MP_ROM_INT(MOY_TOUCH_PAGE_ROW) }, \
+    { MP_ROM_QSTR(MP_QSTR_TOUCH_PAGE_LARGE), MP_ROM_INT(MOY_TOUCH_PAGE_LARGE) }, \
+    { MP_ROM_QSTR(MP_QSTR_TOUCH_PAGE_NEAR), MP_ROM_INT(MOY_TOUCH_PAGE_NEAR) },

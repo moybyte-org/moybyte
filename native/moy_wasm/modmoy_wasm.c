@@ -1420,8 +1420,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_result_obj, mod_result);
 // footprint(memory, module_bytes) -> (total, block): what loading a module
 // file of `module_bytes` for a cart declaring `memory` bytes of linear memory
 // takes from PSRAM at its peak, and the largest single free block it needs
-// (moy_wasm_footprint.h). mem()'s psram_free and psram_largest are what a
-// board can give it.
+// (moy_wasm_footprint.h). usable() is what a board can give it.
 static mp_obj_t mod_footprint(mp_obj_t memory_in, mp_obj_t module_in)
 {
     mp_int_t memory = mp_obj_get_int(memory_in);
@@ -1455,6 +1454,29 @@ static mp_obj_t mod_interp_footprint(mp_obj_t memory_in, mp_obj_t module_in)
     return mp_obj_new_tuple(2, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_interp_footprint_obj, mod_interp_footprint);
+
+// usable(memory, module_bytes, interp) -> (free, largest): what the load
+// footprint() or interp_footprint() sizes can count on, the PSRAM's free
+// total as the kernel's VM-stop verdict counts it (moy_wasm_footprint.h's
+// moy_wasm_usable_free: on a board whose big blocks are pages, what the
+// heap's pieces give as whole pages) and its largest free block. What the
+// Player's fit check compares a cart's footprint with.
+static mp_obj_t mod_usable(mp_obj_t memory_in, mp_obj_t module_in, mp_obj_t interp_in)
+{
+    mp_int_t memory = mp_obj_get_int(memory_in);
+    mp_int_t module = mp_obj_get_int(module_in);
+    if (memory < 0 || module < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("sizes must not be negative"));
+    }
+    uint64_t free_ = moy_wasm_usable_free((uint64_t)memory, (uint64_t)module,
+                                          mp_obj_is_true(interp_in), moy_pages_from(),
+                                          heap_caps_get_free_size(PSRAM_CAPS),
+                                          moy_pages_room());
+    mp_obj_t t[2] = { mp_obj_new_int_from_ull(free_),
+                      INT(heap_caps_get_largest_free_block(PSRAM_CAPS)) };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mod_usable_obj, mod_usable);
 
 // mem() -> (internal_free, internal_largest, internal_min_since_boot,
 //           psram_free, psram_largest)
@@ -2122,6 +2144,7 @@ static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_tlanes), MP_ROM_PTR(&mod_tlanes_obj) },
     { MP_ROM_QSTR(MP_QSTR_footprint), MP_ROM_PTR(&mod_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_interp_footprint), MP_ROM_PTR(&mod_interp_footprint_obj) },
+    { MP_ROM_QSTR(MP_QSTR_usable), MP_ROM_PTR(&mod_usable_obj) },
     { MP_ROM_QSTR(MP_QSTR_command_start), MP_ROM_PTR(&mod_command_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_command_step), MP_ROM_PTR(&mod_command_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_command_stop), MP_ROM_PTR(&mod_command_stop_obj) },

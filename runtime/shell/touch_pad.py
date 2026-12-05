@@ -429,6 +429,12 @@ class TouchPad:
         self._letgo(g, px, py, self._sec[g] != 0)
         return True
 
+    def at(self, px, py):
+        """Whether a press at (px, py) lands on one of its controls as it
+        stands, shown and uncovered: a press `take` would take."""
+        return (self.shows() and not self._covered(px, py)
+                and self._control_at(px, py) != G_NONE)
+
     def holds(self, cid):
         """Whether contact `cid` holds one of the pad's controls: it is the
         pad's, never a cart's touch slot."""

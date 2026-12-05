@@ -382,6 +382,20 @@ class Card {
 
 const cards = [...document.querySelectorAll(".board")].map((el) => new Card(el));
 
+// An address that names a board and a build (`?board=c3_zero&build=beta_update`,
+// a board's update screen sends its owner here) has that build's kind and
+// channel picked on its card; the page's own script picked the card.
+{
+  const q = new URLSearchParams(location.search);
+  const card = cards.find((c) => c.board && c.board.id === q.get("board"));
+  const b = card && card.builds.find((x) => x && x.pick === q.get("build"));
+  if (b) {
+    for (const i of card.kinds) i.checked = i.value === b.kind;
+    for (const i of card.chans) i.checked = i.value === b.variant;
+    card.showBuild();
+  }
+}
+
 if (!SUPPORTED) {
   for (const c of cards) {
     if (c.go) {

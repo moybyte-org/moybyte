@@ -277,6 +277,50 @@ def test_a_password_shows_dots_and_its_show_key_draws_it(tmp_path):
     assert not osk.show_secret
 
 
+def _under_bar(ws):
+    """The glass under the bar (whose clock moves on its own)."""
+    cv = ws.glass_canvas
+    return bytes(cv._buf[cv.w * 2 * 28:])
+
+
+def _idle(ws, drv, n):
+    """`n` frames with nothing marked: what draws comes of the frame gate alone."""
+    for _ in range(n):
+        drv.frame(DT)
+
+
+def test_a_passwords_typed_character_shows_a_second_then_its_dot(tmp_path):
+    """The character the on-screen keyboard typed last into a secret field
+    draws plain for about a second of the loop's clock (MOY_UI_PEEK_MS), as a phone's keyboard shows
+    it, the frames coming on their own until its `*` is back; a Delete puts
+    it back at once (a paste: tests/test_app_field_typing.py)."""
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    sl.wifi_pick = "Cafe"
+    _frames(ws, drv, 4)
+    for c in "pw":
+        _tap(ws, drv, K_CHAR, c)
+    assert sl.wifi_pw == "pw"
+    peek = _under_bar(ws)
+    assert ws.ui_moving, "the peek owes the frame that ends it"
+    _idle(ws, drv, 40)
+    assert not ws.ui_moving
+    dots = _under_bar(ws)
+    assert dots != peek, "the typed character is a dot again"
+    _idle(ws, drv, 3)
+    assert _under_bar(ws) == dots
+    _tap(ws, drv, K_CHAR, "x")
+    assert _under_bar(ws) != dots
+    _tap(ws, drv, K_BACK)
+    assert sl.wifi_pw == "pw" and _under_bar(ws) == dots
+    _idle(ws, drv, 1)
+    assert not ws.ui_moving
+
+
 def test_a_keyboard_in_hand_types_the_password_in_the_clear(tmp_path):
     ws = build_ws(tmp_path)
     drv = make_drv(ws)

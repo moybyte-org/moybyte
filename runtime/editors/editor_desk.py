@@ -177,7 +177,8 @@ class EditorDesk(Layer):
         self._seen = None               # the Editor's tab as the desk last left it
         self._zoomed = None             # the cart the desk zooms were set for
         self._flash = None              # (pane, why): a divider stopped at its minimum
-        self._sheet_page = 0
+        self._sheet_page = 0            # the first page the Sheet shows
+        self._sheet_zoom = 2            # its zoom (editor_parts.SHEET_ZOOMS)
         self._loupe = None              # (tile, x, y): a press held on the Sheet
         self._carry = None              # a sound dragged from Sounds: [sound, x0, y0, carrying, x, y]
         self._still = None
@@ -1524,7 +1525,7 @@ class EditorDesk(Layer):
         keys = _V.hint_kind() == "keys"
         if self._code_rows[0] != keys:
             self._code_rows = (keys, tuple((ic, _word(wd, keys), op) for ic, wd, op in _CODE_MORE))
-        snd = ws.music_ui.sound.head_vals(self) if c == "song" else (False, False, "", False, False, False)
+        snd = ws.music_ui.sound.head_vals(self) if c == "song" else (False, False, "", False, False, False, False, False)
         return (kind, form, icon, title, status, tabs, tab, shorts,
                 tuple((ic, _word(wd, keys), op, self._tool_on(op)) for ic, wd, op in reversed(tools)),
                 tuple((ic, _word(wd, keys), op) for ic, wd, op in folded),
@@ -1989,13 +1990,16 @@ class EditorDesk(Layer):
         """The wheel and the middle button over the Map and the Scene
         (EDITOR_LAYOUT.md's pointing table): the wheel zooms in whole steps
         about the pointer, Shift+wheel and the wheel across pan, a middle
-        drag pans. True where one acted."""
+        drag pans; two fingers (`inp.fingers`, runtime/shell/two_fingers.py)
+        pan by their travel and zoom by their spread, the Sprite's grid
+        too, and their wheel there is no zoom. True where one acted."""
         ws = self.ws
         wy = getattr(i, "wheel_y", 0) or 0
         wx = getattr(i, "wheel_x", 0) or 0
         mid = bool((getattr(i, "pointer_buttons", 0) or 0) & _PB_MIDDLE)
+        f = getattr(i, "fingers", None)
         p = ws.pointer
-        if not (wx or wy or mid or self._mid is not None):
+        if not (wx or wy or mid or self._mid is not None or f is not None):
             return False
         ox, oy = self._origin()
         px, py = p.x - ox, p.y - oy
@@ -2008,6 +2012,19 @@ class EditorDesk(Layer):
         if hit is None:
             return False
         tab = P.CONTENTS[self.tab_of(hit[0])][2]
+        if f is not None and tab in ("paint", "map", "scene"):
+            body = self._body(hit[1], self._unit(), hit[0] if tab == "paint" else None)
+            if tab == "paint":
+                zoom = ws.paint_layer.wheel_zoom
+            else:
+                view = ws.map_ui if tab == "map" else ws.scene_ui
+                zoom = view.wheel_zoom
+                if f.dx or f.dy:
+                    self._in_pane(tab, body, view.drag_pan, f.dx, f.dy)
+            for _ in range(abs(f.zoom)):
+                self._in_pane(tab, body, zoom, px - body[0], py - body[1], -1 if f.zoom > 0 else 1)
+            ws.mark_dirty()
+            return True
         if tab == "paint" and wy:
             body = self._body(hit[1], self._unit(), hit[0])
             got = self._in_pane(tab, body, ws.paint_layer.wheel_zoom, px - body[0], py - body[1],
@@ -2015,8 +2032,8 @@ class EditorDesk(Layer):
             return bool(got)
         if tab not in ("map", "scene"):
             if tab is None and self.tab_of(hit[0]) in ("sheet", "sprites", "stamps") and wy:
-                self._sheet_page = max(0, min(3, self._sheet_page + (1 if wy > 0 else -1)))
-                ws.mark_dirty()
+                if self.part(self.tab_of(hit[0])).sheet_wheel(1 if wy > 0 else -1):
+                    ws.mark_dirty()
                 return True
             if tab is None and wy and self.tab_of(hit[0]) == "song":
                 ws.music_ui.sound.turn("lanes", 1 if wy > 0 else -1)    # the lanes' page, the slot along

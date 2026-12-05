@@ -143,7 +143,7 @@ def _ota_board():
 
 
 def update_status(ota, state, screen, error=None, offer=None, progress=None,
-                  absent=False, staged=None):
+                  absent=False, staged=None, cable=None):
     """The ONE /update document, whichever backend answered.
 
       state      the backend's own state word, not normalised across the two:
@@ -157,6 +157,12 @@ def update_status(ota, state, screen, error=None, offer=None, progress=None,
                  frozen 0/0 is what a broken transfer looks like too.
       absent     the channel has published nothing for this board yet.
       staged     where a downloaded image waits for the second confirm.
+      cable      the offered image installs by cable, not over the air:
+                 "keep" (no OTA slot, the store kept) or "fresh" (another
+                 partition table, the store starts fresh); moy_ota.CABLE_*.
+      site       the site whose install page puts this board's every next
+                 image on by cable, where it has no OTA slot (moy_ota's
+                 `site`), whatever the check found.
       error      the last failure, in words a person can act on.
     """
     out = {
@@ -179,6 +185,12 @@ def update_status(ota, state, screen, error=None, offer=None, progress=None,
         out["absent"] = True
     if staged:
         out["staged"] = staged
+    if cable:
+        out["cable"] = cable
+    site = getattr(ota, "site", None)
+    site = site() if site is not None else None
+    if site:
+        out["site"] = site
     return out
 
 

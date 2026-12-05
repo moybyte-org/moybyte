@@ -44,6 +44,7 @@
     X(files_readable, "()i") \
     X(files_ready, "()i") \
     X(files_rename, "(*~*~*~*~)i") \
+    X(files_restore, "(*~*~*~)i") \
     X(files_save, "(*~*~*~*~)i") \
     X(hmac_sha256, "(*~*~*~)i") \
     X(item_read, "(i*~)i") \
@@ -113,6 +114,7 @@
     X(files_readable) \
     X(files_ready) \
     X(files_rename) \
+    X(files_restore) \
     X(files_save) \
     X(hmac_sha256) \
     X(item_read) \
@@ -203,6 +205,13 @@ static int32_t w_os_files_new_name(wasm_exec_env_t e, const char *kind, uint32_t
                                    uint32_t name_cap) {
     const os_arg_t a[2] = { OS_O(kind, kind_n), OS_O(title, title_n) };
     return os_role(e, MOY_T_FILES_NEW_NAME, OS_HERE, a, 2, name, name_cap);
+}
+
+static int32_t w_os_files_restore(wasm_exec_env_t e, const char *kind, uint32_t kind_n,
+                                  const char *name, uint32_t name_n, uint8_t *restored,
+                                  uint32_t restored_cap) {
+    const os_arg_t a[2] = { OS_O(kind, kind_n), OS_O(name, name_n) };
+    return os_role(e, MOY_T_FILES_RESTORE, OS_HERE, a, 2, restored, restored_cap);
 }
 
 static int32_t w_os_nav_open_app(wasm_exec_env_t e, const char *id, uint32_t id_n) {

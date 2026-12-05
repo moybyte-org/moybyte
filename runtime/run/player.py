@@ -201,7 +201,7 @@ import app_perms as _perms
 # The cart-facing text editor (docs/history/text_editing_2026-09.md step 3),
 # imported here rather than reached through the shell: it is a leaf over the
 # Files role and the cart's canvas.
-from editor_handle import EditorHandle
+from editor_handle import EditorHandle, TooLarge
 # What the Player decides about a cart (player_fit) and its diagnostics
 # (player_diag), imported by name so a call costs what it did in this file.
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, RUNTIME_NAMES, _compiled,
@@ -303,6 +303,10 @@ class Player(PlayerDiag):
         self.front = False           # the run is the kernel loop's foreground
         self._front_want = False      # ...not yet, and the console's frames ask again
         self._stopping = False        # the kernel stops the VM for the run
+        # (path, say, text): a run the kernel stopped the VM for that failed,
+        # which the next start of that cart shows instead of loading it
+        # (Pace.reopen_failed).
+        self._stopped = None
         self.paused_at = 0           # _ticks_ms the pause menu held the run at (0: not held)
         self._cart_palette_canvas = None  # the canvas _cart_palette came off
         self._cart_palette = None     # default table saved while a cart's own
@@ -418,9 +422,16 @@ class Player(PlayerDiag):
         """Build one editor handle and PIN it to this run.
 
         Handed to `make_system_api` as its `editor` factory, so a cart reaches
-        it only through the `open_editor` its manifest earned."""
-        ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
-                          clip=clip, host=self.ws, frame=self.face)
+        it only through the `open_editor` its manifest earned. A document
+        past what the heap can hold open is refused with a notice, and the
+        cart gets None, as for no document."""
+        try:
+            ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
+                              clip=clip, host=self.ws, frame=self.face)
+        except TooLarge as big:
+            title, line = big.words()
+            self.ws.notices.notice(title, line, "warn")
+            return None
         self.editors.append(ed)
         return ed
 
@@ -961,6 +972,20 @@ class Player(PlayerDiag):
         self._wasm = _rt == "wasm"
         run = 0
         self._run_handle = 0
+        make = (getattr(ws, "runtimes", None) or {}).get(_rt)
+        failed, self._stopped = self._stopped, None
+        if failed is not None and failed[0] == cart.get("path"):
+            return self._stopped_failed(make, _rt, failed[1], failed[2])
+        if _rt == "wasm":
+            # A compiled cart's imports against this console's table, before
+            # the kernel's launch: a cart the table refuses never stops the VM.
+            absent, retyped = _cart_missing(make, cart)
+            if absent:
+                return self._refuse_notice(newer_notice(absent),
+                                           _ch.say_title(_ch.SAY_NEWER))
+            if retyped:
+                return self._refuse_notice(_ui_draw.s("update.text"), _ui_draw.s("say.update"),
+                                           "imports %s at an older type" % ", ".join(retyped))
         if _rt != "python":
             # The kernel decides the stop from the catalogue entry before
             # anything of the run is built here (docs/history/kernel_cartpath_2026-10.md
@@ -1163,6 +1188,46 @@ class Player(PlayerDiag):
         self._notice = text
         self.notice_title = title
         self._detail = detail
+        return False
+
+    def _compiled_error(self, make, runtime, text, retyped, oom):
+        """A compiled or native cart whose load failed with `text`: no line
+        to drop on; the update notice when it imports a verb at an older type
+        (`retyped`), the fit notice when it ran out of memory (`oom`), else
+        the error panel with its words."""
+        self.crash_file, self.crash_line = None, None
+        self.cart_error = text
+        if retyped:
+            self._detail = text
+            self._notice = self.cart_error = _ui_draw.s("update.text")
+            self.notice_title = _ui_draw.s("say.update")
+        elif oom:
+            print("Moybyte cart load:", text)
+            self._detail = text
+            cart = self.ws.cart or {}
+            fit = _cart_fit(make, cart)
+            self._notice = self.cart_error = fit_notice(
+                cart.get("title"), fit[0] if fit else None, fit[1] if fit else None)
+            self.notice_title = _ch.say_title(_ch.SAY_FIT)
+
+    def _stopped_failed(self, make, runtime, say, text):
+        """The panel of a run the kernel stopped the VM for that was refused
+        or raised (`Pace.reopen_failed`): its words, under the panel words
+        `say` the kernel gave them (a notice), else read as a load that failed
+        with the VM up reads. Nothing of the cart loads; False."""
+        if say >= 0:
+            self._refuse_notice(text, _ch.say_title(say))
+        else:
+            exc = RuntimeError(text)
+            self._compiled_error(make, runtime, text,
+                                 runtime == "wasm" and _import_retyped(exc),
+                                 _out_of_memory(exc))
+            if self.notice:
+                _os_log.failed(self.pid, self._detail or self.cart_error)
+            else:
+                self._crashed(None, self.cart_error)
+        print("Moybyte cart %s (the VM was stopped for it):" % (
+            "notice" if self.notice else "error"), self.cart_error)
         return False
 
     def _close_tree(self):
@@ -1738,21 +1803,14 @@ class Player(PlayerDiag):
                                "needs the %s runtime (not in this build)"
                                % RUNTIME_NAMES[runtime])
             if runtime == "wasm" or runtime == "elf":
-                # A compiled cart's imports against this console's table, and
-                # a compiled or native cart's load footprint against what this
-                # console can give it, before anything loads.
+                # A compiled or native cart's load footprint against what this
+                # console can give it, before anything loads (its imports were
+                # held to the table before the launch, in start).
                 cart = ws.cart or {}
                 if runtime == "elf" and _cart_unbuilt(make, cart):
                     raise _Refused(_ui_draw.s("say.chip_text"), _ui_draw.s("say.chip"),
                                    "no main.%s.elf" % make.engine.CHIP
                                    if hasattr(make, "engine") else None)
-                absent, retyped = _cart_missing(make, cart)
-                if absent:
-                    raise _Refused(newer_notice(absent),
-                                   _ch.say_title(_ch.SAY_NEWER))
-                if retyped:
-                    raise _Refused(_ui_draw.s("update.text"), _ui_draw.s("say.update"),
-                                   "imports %s at an older type" % ", ".join(retyped))
                 fit = _cart_fit(make, cart)
                 # A failed fit gets back what the WM holds as caches -- parked
                 # window stamps oldest-first, then the home's retained frame
@@ -1837,19 +1895,9 @@ class Player(PlayerDiag):
                 self.notice_title = exc.args[1]
                 self._detail = exc.args[2] if len(exc.args) > 2 else None
             elif runtime == "wasm" or runtime == "elf":
-                self.crash_file, self.crash_line = None, None
-                title = (ws.cart or {}).get("title")
-                if runtime == "wasm" and _import_retyped(exc):
-                    self._detail = self.cart_error
-                    self._notice = self.cart_error = _ui_draw.s("update.text")
-                    self.notice_title = _ui_draw.s("say.update")
-                elif _out_of_memory(exc):
-                    print("Moybyte cart load:", self.cart_error)
-                    self._detail = self.cart_error
-                    fit = _cart_fit(make, ws.cart or {})
-                    self._notice = self.cart_error = fit_notice(
-                        title, fit[0] if fit else None, fit[1] if fit else None)
-                    self.notice_title = _ch.say_title(_ch.SAY_FIT)
+                self._compiled_error(make, runtime, self.cart_error,
+                                     runtime == "wasm" and _import_retyped(exc),
+                                     _out_of_memory(exc))
             else:
                 self.crash_file, self.crash_line = _lua_cart_where(
                     self.cart_error, self.ws.cart)
@@ -1963,6 +2011,8 @@ class Player(PlayerDiag):
                     s = _RUN_STEPS              # into the run face's frame begun next
                     _steps(ws.input, s, 0)
                     _ui_draw._C.api_run_steps(s[0], s[1])
+                    inp = ws.input              # the pad's X and Y, which no cart reads: the page's roles'
+                    _ui_draw._C.api_run_pad((1 if inp.pressed("x") else 0) | (2 if inp.pressed("y") else 0))
                 if self.ui is not None and lua is None:
                     self._ui_begin(ws, render)
                 elif (lua is not None and getattr(ws.input, "last_key", 0) == _ui_draw.KEY_PASTE

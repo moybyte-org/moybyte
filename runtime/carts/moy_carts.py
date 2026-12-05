@@ -1072,6 +1072,16 @@ def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
                   edit=NEW_TEMPLATE["edit"], type=NEW_TEMPLATE["type"], ns=ns)
 
 
+def new_junior(root=CARTS_DIR, title="New Game", ns=USER_NS):
+    """An empty game that opens in Editor Junior (the kids desk's "+ New"):
+    the blocks' empty program (blocks.json, and main.py compiled from it)
+    and the manifest's `"editor": "junior"`, nothing else -- no pictures,
+    no levels, no Junior field, so Junior offers no challenge."""
+    cart = create(title, root, src="", type="game", ns=ns, vendor_kept={"editor": "junior"})
+    save_blocks(cart, _import_blocks().empty_program())
+    return cart
+
+
 def _copy_cart_files(src, dst, main):
     """Copy a cart folder's asset files (one level of subfolders -- images/,
     scenes/, docs/) into a fresh copy, leaving out what the copy writes itself
@@ -1086,14 +1096,25 @@ def _copy_cart_files(src, dst, main):
 # What a copy's program does, which the copy's regenerated manifest keeps:
 # the permissions it asks for (its consent is its own, under its new id), the
 # MIME types its app opens, the messages it takes, its badges, its entry
-# points and whether it draws every frame. A seed cart's own fields (`system`,
-# `order`, `targets`, `app`) do not follow a copy: the copy is the kid's.
+# points and whether it draws every frame; and, read from its manifest, the
+# Editor it opens in and Junior's hero and challenges (`editor_of`,
+# `junior_of`), so a copy of a Junior starter opens in Junior with its hints.
+# A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
+# a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
               "entries", "animates")
 
 
 def _kept(cart):
-    return {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
+    kept = {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
+    path = cart.get("path")
+    if path:
+        editor, junior = editor_of(path), junior_of(path)
+        if editor:
+            kept["editor"] = editor
+        if junior:
+            kept["junior"] = junior
+    return kept
 
 
 def duplicate(cart, root=CARTS_DIR, new_title=None, ns=USER_NS):

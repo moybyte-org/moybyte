@@ -439,8 +439,10 @@ A cart above the tier's floor is allowed, and a board that cannot fit it says
 so before anything loads (2026-09-26, "Decisions" above). The Player asks the
 runtime what the cart's load takes -- `moycore_glue.WasmRuntime.footprint`:
 the manifest's `memory`, this chip's module file as it sits in the store,
-through `footprint()` above -- and compares it with `mem()`'s PSRAM free total
-and largest block. A cart that does not fit opens the fit NOTICE: the Player's
+through `footprint()` above -- and compares it with what that load can
+count on, `memory(cart)`: the engine's `usable()`, the free total the
+kernel's VM-stop verdict counts (`moy_wasm_usable_free`, below) and the
+largest free block. A cart that does not fit opens the fit NOTICE: the Player's
 panel under the title "Too big for this console." naming the cart, what it
 needs and what the board has free, with the same way out as every panel and
 no EDIT (`runtime/run/player_fit.py`'s `fit_notice`). The footprint is the file's
@@ -448,23 +450,28 @@ block (which the linear memory takes back), the pool, the module's own size
 for the text and data the loader maps, and the run stack. The largest block
 it needs is the text's on a board whose big blocks are pages (the file, the
 pool and the memory need none: `moy_wasm_footprint.h`'s `pages_from`), and
-the biggest of the four elsewhere. There the free total the kernel's VM-stop
-verdict counts (`native/moy_play/moy_play_stop.c`) is what the heap's pieces
-give as whole pages once the text has its block (`moy_wasm_usable`,
-`moy_pages_room`), so a heap cut too fine for pages stops the VM for the
-load, as it did when the memory needed one block. It over-counts the
-text by the module's relocations and symbols, so a cart it passes has the
-room. A `par` lane is not in it: a lane whose stack or instance cannot be
+the biggest of the four elsewhere. There the free total both checks count,
+the Player's and the kernel's VM-stop verdict
+(`native/moy_play/moy_play_stop.c`), is what the heap's pieces give as whole
+pages once the text has its block (`moy_wasm_usable_free` in
+`moy_wasm_footprint.h`, over `moy_pages_room`), so a heap cut too fine for
+pages stops the VM for the load, as it did when the memory needed one block,
+and where a stop cannot help it opens the notice before anything loads. The
+footprint over-counts the text by the module's relocations and symbols, so a
+cart it passes has the room. A `par` lane is not in it: a lane whose stack or instance cannot be
 made takes no items, and the session's core runs them all. That shape is
 AOT's; a cart with no module for this console sizes by "The interpreter
-tier"'s rule below instead, whose file is never reused.
+tier"'s rule below instead, whose file is never reused. Get Carts asks the
+same two questions before a download, from the index's numbers
+(`footprint_of`, `memory_of`).
 
 A load that runs out of memory anyway -- the heap in more pieces than the
 free total suggests -- gets the same notice: every allocation failure on the
 start path, the engine's and moycore's and WAMR's "allocate ... failed", reads
 `out of memory: ...`, and a MemoryError reads the same. The host twin refuses
 by the same header against `wasm_host.MEMORY_LIMIT`, the biggest board's
-PSRAM, so a cart the host refuses is one no board could run.
+PSRAM, so a cart the host refuses is one no board could run; it has no page
+window, and `wasm_host.PAGES_FROM` and `PAGES_ROOM` give it a board's.
 
 ## A cart built for a newer console
 

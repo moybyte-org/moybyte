@@ -229,6 +229,9 @@ def run(sp, ap, say, mi, root):
         f.history_ops("docs", "renamed"), f.history_commit("docs", "renamed", []))
     say("trash", f.delete("docs", "renamed"), f.trash_list(), f.restore("docs", "renamed"),
         f.empty_trash(), f.trash_list(), f.delete("docs", "nope"))
+    say("move", f.save("downloads", "Their Note.md", "x"),
+        f.move("downloads", "Their Note.md", "docs"), f.move("docs", "their_note", "drawings"),
+        f.move("docs", "nope", "downloads"), f.move("docs", "their_note", "downloads"))
     say("codecs", f.decode_image(f.encode_image(2, 1, b"\x01\x02")), f.sig("abc"),
         f.stamp('{"a": 1}', "docs", "n", 7), f.provenance(f.stamp("{}", "docs", "n", 9)),
         f.stamp("[1]", "docs", "n", 9), f.encode_text("t"), f.decode_text("a\nb"),
@@ -251,6 +254,11 @@ def run(sp, ap, say, mi, root):
         say("scoped allowed")
     except ValueError as e:
         say("scoped denied", str(e))
+    try:
+        scoped.move("docs", "note", "downloads")
+        say("scoped move allowed")
+    except ValueError as e:
+        say("scoped move denied", str(e))
     app.end(notes)
     wp = ap.Wallpaper(app, every)
     say("copy", app.copy_gen(), wp.load_copy(), wp.save_copy("pic"), wp.load_copy(),

@@ -243,7 +243,8 @@ hands the console to the kernel's loop (`native/moy_kernel/moy_loop.c`). Exit cr
 `make test` green; **the board's on-glass suite exists and passes**. To
 publish, the board's `[board] ota` id goes in three lists beside its CI
 matrix row: `tools/publish_firmware_release.py`'s `OTA_IMAGES` (its app
-image; `NO_OTA` where its partition table has one app slot),
+image; `NO_OTA` where its partition table has one app slot, whose manifest
+the board reads and judges a cable install),
 `tools/fetch_ci_firmware.py`'s `BOARDS` and `site/build.py`'s `BOARDS` (the
 flasher card). `tests/test_firmware_release.py` and `tests/test_site_flash.py`
 fail on a matrix row missing from any of them.

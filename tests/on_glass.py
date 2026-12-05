@@ -2,6 +2,7 @@
 #   session                           one console board, held open for a suite
 #   at_the_start                      what a session holds before its first test
 #   take_store                        the store as a session opens, given back as it closes
+#   take_consent                      the consent records, given back and checked as it closes
 #   store_room                        give the store back mid-suite on a small one
 #   -- the sprite lane                the corpora the host tests share: sprites, fonts
 #   perf_diag                         PERF DIAG on for a block, put back after
@@ -67,10 +68,15 @@ def session(port, board_dir):
         at_the_start(b)
         before = take_store(b)
         b.store_before = before
+        consent = take_consent(b)
         try:
             yield b
         finally:
             give_store_back(b, before)
+            turned = give_consent_back(b, consent)
+        assert not turned, (
+            "the suite turned App permissions switches of %r and left them "
+            "(given back)" % (turned,))
     finally:
         b.close()
 
@@ -111,7 +117,7 @@ def mark_pushed(board, dest):
     """Mark the folder `dest` (a path on the board), which a suite's push
     made, so a later session removes it if this one never gives it back."""
     import push_cart as pc
-    assert board.pyexec(pc.HELPERS + pc.STORE), "could not install the store helpers"
+    assert pc.install(board, pc.HELPERS + pc.STORE), "could not install the store helpers"
     board.pyval("ws._g['_mark'](%r)" % (dest.rstrip("/") + "/" + PUSHED), timeout=30,
                 strict=True)
 
@@ -156,6 +162,39 @@ def give_store_back(board, before):
         warnings.warn("could not give the store back: %r" % (exc,))
 
 
+# The consent records go back too (`push_cart.consent_take`): Settings' App
+# permissions switches are the owner's, and a check's tap or key on that page
+# turns one. A record a push added goes with the push; one that was there and
+# moved is put back, and the session then FAILS naming its app, because a
+# check that turns a switch owes it back itself.
+
+def take_consent(board):
+    """The consent records as the session opens (`push_cart.consent_take`),
+    None when the board did not answer. Never raises."""
+    import push_cart as pc
+    try:
+        return pc.consent_take(board)
+    except Exception as exc:  # noqa: BLE001
+        warnings.warn("could not read the consent records: %r" % (exc,))
+        return None
+
+
+def give_consent_back(board, before):
+    """Put the consent records back as they were (`push_cart.consent_give_back`)
+    and return the app ids whose record the suite moved. Never raises (it
+    runs while a failing suite unwinds): what it could not give back is a
+    warning, and so is every app it names."""
+    import push_cart as pc
+    try:
+        turned = pc.consent_give_back(board, before) or []
+    except Exception as exc:  # noqa: BLE001
+        warnings.warn("could not give the consent records back: %r" % (exc,))
+        return []
+    if turned:
+        warnings.warn("the suite moved the consent records of %r: given back" % (turned,))
+    return turned
+
+
 def store_room(board, blocks):
     """Give the store back mid-suite when fewer than `blocks` 4 KiB blocks of
     it are free: every folder the suite has pushed since it opened goes
@@ -183,6 +222,13 @@ RESCAN = ("len(ws.carts.synced() or ()) + len([ws.consent.made("
           "__import__('app_perms').app_id(c)) for c in ws.carts.all])")
 
 
+# The fields `cart_up` returns (`state`'s keys), what its callers read of a
+# run that just started: the run, its frames (the console's and the kernel
+# Player's), its verdict, the screen and the stack.
+UP_KEYS = ("screen", "frames", "cart", "notice", "cart_error", "front", "play", "run",
+           "tick", "uncap", "stack", "desk", "upcalls")
+
+
 def cart_up(board, title=None, frames=30, most=2.5):
     """`state` once the run `run` started has said how it went: its error or
     its notice, or `frames` frames drawn (its Player's where the kernel runs
@@ -194,7 +240,7 @@ def cart_up(board, title=None, frames=30, most=2.5):
     end = time.time() + most
     f0 = None
     while True:
-        st = board.state()
+        st = board.state(keys=UP_KEYS)
         if st.get("cart_error") or st.get("notice") or time.time() >= end:
             return st
         if st.get("cart") and (title is None or st["cart"] == title):
@@ -205,6 +251,52 @@ def cart_up(board, title=None, frames=30, most=2.5):
             if n >= frames:
                 return st
         board.drain(0.1)
+
+
+# The fields `run_gone` returns (`state`'s keys): the run, the front, where
+# the door left the console.
+GONE_KEYS = ("screen", "frames", "cart", "front", "stack", "desk", "order")
+
+
+def can_front(board):
+    """Whether this board's compositor gives the kernel a front
+    (`ws.front_bind`), asked once a session. Asked BEFORE a launch: a `py`
+    in a run's first frames is a console frame of the run, and the front
+    takes it a frame late."""
+    fronts = getattr(board, "_fronts", None)
+    if fronts is None:
+        fronts = board._fronts = bool(board.pyval(
+            "getattr(ws, 'front_bind', None) is not None", strict=True))
+    return fronts
+
+
+def launched(board, title, fronts, most=2.0):
+    """The wait after a launch whose next read decides whether the run took
+    the kernel's front: on a board whose compositor gives no front
+    (`fronts`, can_front's) the run's own frames (`cart_up`); where one may
+    take it, the whole `most` seconds, as a front comes once the glass
+    around the game is still, frames after the launch."""
+    if fronts:
+        board.drain(most)
+    else:
+        cart_up(board, title, most=most)
+
+
+def run_gone(board, most=1.5):
+    """`state` once the run a door ended has gone (no cart and no run in the
+    kernel's front, at `most` seconds as it then is) and the console has
+    stopped drawing, within 0.8 s more. A door's close lands over a few
+    frames, so this is the wait a fixed drain once stood in for, the
+    drain's seconds its ceiling."""
+    import time
+    end = time.time() + most
+    while True:
+        st = board.state(keys=GONE_KEYS)
+        if (not st.get("cart") and not st.get("front")) or time.time() >= end:
+            break
+        board.drain(0.1)
+    # and the console still, as a launch after it expects (P4Board._settle)
+    return _steady(board, GONE_KEYS, 0.8)
 
 
 def rest_holders(board):
@@ -231,10 +323,10 @@ def _home_desk(board):
     """Home, and on a windowed tier the desk again: there home is the
     fullscreen Library, and the next test expects the desk it booted to."""
     board.pyexec("ws.home.go_home()", strict=True)
-    board.drain(1.5)
-    if board.state().get("desk") is False:
+    st = board._settle(lambda s: True, 1.5)
+    if st.get("desk") is False:
         board.pyexec("ws.home.open_desk()", strict=True)
-        board.drain(1.0)
+        board._settle(lambda s: s.get("desk"), 1.0)
 
 
 # The painter (docs/theme_and_shell_2026-11.md §3.4): tests/test_ui_painter.py's
@@ -598,16 +690,40 @@ def web_console_add_on_fits_the_image(board):
 
 
 def _clear_to_console(board, clear):
-    """`clear` ws.spine.exit()s to shut what the tour left open, then -- on the
+    """Up to `clear` ws.spine.exit()s to shut what the tour left open, until
+    one shuts nothing (the state it moves reads as before), then -- on the
     windowed tier, the only one that clears -- the desk's PLAY: a launcher
     run goes fullscreen from console mode's home and exits back to it
     (docs/theme_and_shell_2026-11.md §8.1), whatever windows are left parked."""
     for _ in range(clear):
+        was = board.state(keys=CLEAR_KEYS)
         board.cmd("py ws.spine.exit()", wait_for="PY")
-        board.drain(0.5)
+        now = _steady(board, CLEAR_KEYS + ("frames",), 0.5)
+        if all(now.get(k) == was.get(k) for k in CLEAR_KEYS):
+            break                       # nothing left for an exit to shut
     if clear:
         board.cmd("py ws.home.open_library()", wait_for="PY")
-        board.drain(0.5)
+        _steady(board, CLEAR_KEYS + ("frames",), 0.5)
+
+
+# What an exit or the Library's open moves (`state`'s keys): the back-stack,
+# the windows, the desk, the run, the screen.
+CLEAR_KEYS = ("stack", "order", "desk", "cart", "front", "screen")
+
+
+def _steady(board, keys, most):
+    """`state`'s `keys` once two reads a beat apart agree, within `most`
+    seconds (then as it is): a close lands over a few frames, and with
+    `frames` among the keys the reads agree once the console stops drawing."""
+    import time
+    end = time.time() + most
+    st = board.state(keys=keys)
+    while True:
+        board.drain(0.15)
+        again = board.state(keys=keys)
+        if again == st or time.time() >= end:
+            return again
+        st = again
 
 
 def _door():
@@ -657,13 +773,14 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
     # Lua cart's _init reading its scene, a compiled cart's reading its own
     # files -- is in them too, and in the run's own books.
     def crossings():
-        t = board.state()["upcall_totals"]
+        t = board.state(keys=("upcall_totals",))["upcall_totals"]
         return [t[1]] + t[3:]
     before = crossings()
     launch = [0]
+    fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    board.drain(2.0)
+    launched(board, title, fronts)
     try:
         st = board.state()
         assert st.get("cart") == title, st.get("cart")
@@ -678,7 +795,7 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
                                and fit[1] <= fit[3]), st["run"]
         for _ in range(5):
             time.sleep(0.2)
-            ups = board.state()["upcalls"]
+            ups = board.state(keys=("upcalls",))["upcalls"]
             assert ups[1:] == [0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, ups)
         if st.get("front"):
@@ -706,13 +823,13 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
                 "%s's launch or load crossed into Python: APP, SERVICE, REFUSED %r -> %r" % (
                     title, before, after)
     finally:
-        if board.state().get("front"):
+        if board.state(keys=("front",)).get("front"):
             board.cmd("end", wait_for="REMOTE end")
         elif door == "quit":
             board.cmd("py ws.input.cart_quit = True", wait_for="PY")
         else:
             board.cmd("py ws.spine.exit()", wait_for="PY")
-        board.drain(1.5)
+        run_gone(board)
     if launch[0]:
         # the console's frames before the front: the touch pad's, where it stood
         assert board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
@@ -735,7 +852,7 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
     # a run lays the pad out; its place is read once the console has the frame
     board.cmd("run %s" % spec, wait_for="REMOTE run")
     board.drain(2.0)
-    if board.state().get("front"):
+    if board.state(keys=("front",)).get("front"):
         board.cmd("end", wait_for="REMOTE end")
     board.drain(1.5)
     pad = board.pyval("(ws.tpad.cx, ws.tpad.cy, ws.tpad.ring, ws.tpad.fronts())", strict=True)
@@ -753,7 +870,7 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
         f0 = st["play"]["frames"]
         for _ in range(4):
             time.sleep(0.5)
-            st = board.state()
+            st = board.state(keys=("front", "play", "cart", "cart_error"))
             assert st.get("front") and st["play"]["upcalls"] == books, st
         assert st["play"]["frames"] > f0 and st.get("cart_error") is None, st
     finally:
@@ -761,9 +878,9 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
         # the stick's directions on the pad's source into the next run
         if not any("swipe done" in ln for ln in board.lines[n0:]):
             board.wait_line("swipe done", timeout=20.0)
-        if board.state().get("front"):
+        if board.state(keys=("front",)).get("front"):
             board.cmd("end", wait_for="REMOTE end")
-        board.drain(1.5)
+        run_gone(board)
     held = board.pyval("ws.input.held_names()", strict=True)
     assert not held, "the stick's release left %r held" % (held,)
 
@@ -795,6 +912,22 @@ def _desk_back(board, timeout=120.0):
         except RuntimeError:
             pass
         assert time.time() < end, "the console never came back"
+
+
+def _stopped_panel(board, timeout=120.0):
+    """`state` once the console that came back after a run the VM was stopped
+    for answers with that cart's panel up: its error or its notice."""
+    import time
+    end = time.time() + timeout
+    while True:
+        try:
+            st = board.state()
+            if st.get("cart_error") or st.get("notice"):
+                return st
+        except RuntimeError:
+            pass
+        assert time.time() < end, "the console never showed the stopped run's panel"
+        board.drain(0.2)
 
 
 def _line_since(board, n0, needle, timeout):
@@ -927,7 +1060,7 @@ def wasm_push(board, board_dir):
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     dest = root.rstrip("/") + "/" + WASM_DIR
     link = pc.raw_link(board, ser)
-    assert board.pyexec(pc.HELPERS), "could not install the upload helpers"
+    assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
     fresh = not board.pyval("ws._g['_ls'](%r)" % dest, timeout=30, strict=True)
     board.pyval("ws._g['_mkdirs'](%r)" % [dest])
     for name, local in sorted(mods.items()):
@@ -986,7 +1119,7 @@ def _push_folder(board, board_dir, local, dest):
     ser = board_config.load(board_dir)["serial"]
     names = pc.cart_files(local)
     link = pc.raw_link(board, ser)
-    assert board.pyexec(pc.HELPERS), "could not install the upload helpers"
+    assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
     fresh = not board.pyval("ws._g['_ls'](%r)" % dest, timeout=30, strict=True)
     pc.push_files(board, {n: os.path.join(local, n) for n in names}, names,
                   dest, link)
@@ -1284,7 +1417,7 @@ def a_cart_error_names_its_line(board, title, words, line):
         assert words in (st.get("cart_error") or ""), st.get("cart_error")
         assert board.pyval("ws.run.player.crash_line", strict=True) == line
         board.drain(1.0)
-        assert board.state().get("cart_error") == st["cart_error"], "the console went"
+        assert board.state(keys=("cart_error",)).get("cart_error") == st["cart_error"], "the console went"
     finally:
         board.leave_cart()
 

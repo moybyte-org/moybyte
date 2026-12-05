@@ -533,13 +533,19 @@ class ZeroUpdate:
     answer lives -- which is also the only shape that can report a board that
     is about to reboot out from under the connection.
 
-    States: idle -> checking -> {offer | none | error}
+    States: idle -> checking -> {offer | cable | none | error}
                              -> downloading -> ready -> installing -> reboot
 
     `ready` is the pause between the two acts of consent (2026-08-29). The
     browser console this board serves runs the SHARED update screen, which asks
     once before the download and again before the flash -- so the board has to
     be able to stop in between, or the second confirm would gate nothing.
+
+    An offer that installs by cable (the kernel's verdict, `ota.cable`: the
+    C3's one app slot, or another partition table) stops at `cable`, and a
+    board with no OTA slot (`ota.site()`) refuses a download or an install
+    whatever is asked: its next image goes on by cable, from the install
+    page its status names (`site`).
     """
 
     def __init__(self, updater):
@@ -592,6 +598,10 @@ class ZeroUpdate:
             return True, "cancelled"
         if self.state in ("checking", "downloading", "installing", "reboot"):
             return False, "busy: " + self.state
+        if action in ("download", "install") and self._site():
+            # One app slot (the C3): its next image goes on by cable, from
+            # the install page the status names (`site`).
+            return False, "this board updates by cable"
         if action == "install":
             if self.state != "ready":
                 return False, "nothing downloaded yet -- ask for download first"
@@ -606,6 +616,10 @@ class ZeroUpdate:
         self._want = "check+download" if action == "download" else "check"
         self.state = "checking"
         return True, "queued"
+
+    def _site(self):
+        site = getattr(self.ota, "site", None)
+        return site() if site is not None else None
 
     def boot_check(self):
         """Read the previous install's verdict and say it out loud. Runs once,
@@ -703,6 +717,14 @@ class ZeroUpdate:
             print("ZERO ota: up to date (%s)" % self.ota.version_label())
             return False
         self.offered = True
+        cable = getattr(self.ota, "cable", None)
+        if cable:
+            # No slot to write, or another partition table: the page says it
+            # installs by cable, and nothing downloads.
+            self.state = "cable"
+            print("ZERO ota: %s installs by cable (store %s)"
+                  % (m.get("label", "?"), cable))
+            return False
         self.state = "offer"
         print("ZERO ota: %s available (%s, %d bytes)"
               % (m.get("label", "?"), m.get("channel", "?"),
@@ -856,7 +878,8 @@ class ZeroUpdate:
         return update_status(ota, self.state, False, error=self.error,
                              offer=offer, progress=progress,
                              absent=self.nothing_published,
-                             staged=self.staged)
+                             staged=self.staged,
+                             cable=getattr(ota, "cable", None) if self.state == "cable" else None)
 
 
 def _frozen_or_pushed(names=("zero_host", "zero_setup", "zero_shell",
@@ -1423,11 +1446,33 @@ def pump():
     the REPL (which is how provision.sh and mpremote get the board back),
     and `pump()` there takes the loop up again on the heap as it stood,
     which is how the on-glass suite reads a serving board's heap between
-    two rounds (tests/glass/test_web.py's `look`)."""
+    two rounds (tests/glass/test_web.py's `look`).
+
+    A turn that raises is said on the serial line and the loop goes on, so
+    one failed turn (a MemoryError on the C3's one heap) never leaves the
+    board at the REPL, neither serving nor resetting. The same error again
+    is said once a second, not every turn."""
     turn = _TURN[0]
+    said = [None, 0]
     while turn is not None:
-        turn()
+        try:
+            turn()
+        except Exception as exc:         # noqa: BLE001 -- the next turn retries
+            _turn_failed(exc, said)
         time.sleep_ms(10)
+
+
+def _turn_failed(exc, said):
+    """`exc` said, unless `said` (the last line and when) said it under a
+    second ago; a MemoryError collects first, so the next turn has the heap
+    back."""
+    if isinstance(exc, MemoryError):
+        gc.collect()
+    line = "ZERO turn ERR %s: %s" % (type(exc).__name__, exc)
+    now = time.ticks_ms()
+    if line != said[0] or time.ticks_diff(now, said[1]) >= 1000:
+        print(line)
+        said[0], said[1] = line, now
 
 
 def serve():

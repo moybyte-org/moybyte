@@ -61,6 +61,7 @@ import wire_links
 import moybyte
 import scheduler
 from mem_census import mark as _census
+from wm import bezel as _wm_bezel
 
 
 class Desktop:
@@ -104,6 +105,7 @@ class Desktop:
             ws.front_bind = _front_binder(ws, self.comp, game, sys_canvas, moy_glass,
                                           moy_loop)
         cursor = _cursor_delta
+        pads = getattr(ws, "pad_watch", None)
 
         def handle_input():
             if game is not sys_canvas:
@@ -115,6 +117,8 @@ class Desktop:
                     dx = (n >> 12 & 4095) - 2048 if n else 0
                     dy = (n & 4095) - 2048 if n else 0
                     ws.router.ball_frame(dx, dy, n >> 24, pointer, cursor)
+            if pads is not None:
+                pads()
             ws.router.handle_input()
 
         drawn = [0]
@@ -200,16 +204,19 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
                 return False
             r = getattr(ws, "render_scale", 1)
             ox, oy, scale = g[0] * r, g[1] * r, g[2] * r
+            # the letterbox the console paints around a game (wm.bezel)
+            sys_canvas.bezel = _wm_bezel(ws)
+            bz = sys_canvas.bezel_wire()
             if fold:
                 # the touch pad standing in the bands is the glass the fold keeps
                 scr = sys_canvas.front_scratch(game.w, game.h)
                 took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr,
-                                          ws.tpad.shows()), frames())
+                                          bz, ws.tpad.shows()), frames())
             else:
                 # the touch pad standing in the bands is the console's glass
-                bezel = getattr(ws.wm, "mode", None) != "desktop" and not ws.tpad.shows()
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bezel),
-                                   frames())
+                keep = getattr(ws.wm, "mode", None) == "desktop" or ws.tpad.shows()
+                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bz,
+                                          keep), frames())
         if took:
             ws.perf.perf_push(loop, front=True)
         return took
@@ -305,21 +312,23 @@ SVC_WEB, SVC_UPDATE, SVC_HEALTHY, SVC_SCHED, SVC_TASKS = 1, 4, 8, 32, 64
 
 
 def bt_command(keyboard, comp=None):
-    """The `bt status|scan|forget|trace [0|1]` dev-channel extra over a BLE HID
-    keyboard. `comp` adds the DSI underrun count where the compositor has one."""
+    """The `bt status|scan|forget|trace [0|1]` dev-channel extra over the BLE HID
+    central: status names its links up and its budget (links at once,
+    peripherals paired). `comp` adds the DSI underrun count where the
+    compositor has one."""
     def _bt_cmd(ws, parts, line):
         action = parts[1] if len(parts) > 1 else "status"
         if action == "scan":
             print("REMOTE bt scan ->", keyboard.scan())
         elif action == "forget":
             keyboard.forget()
-            print("REMOTE bt forgot keyboard + local bonds")
+            print("REMOTE bt forgot every peripheral + local bonds")
         elif action == "status":
             st = keyboard.status()
             underruns = getattr(comp, "underruns", None)
-            print("REMOTE bt status state=%s name=%s passkey=%s "
+            print("REMOTE bt status state=%s name=%s passkey=%s links=%s budget=%s "
                   "protocol=%s interval_ms=%s notify=%s fast=%s%s error=%s"
-                  % (st[0], st[1], st[2], keyboard.protocol,
+                  % (st[0], st[1], st[2], keyboard.links, keyboard.budget, keyboard.protocol,
                      keyboard.conn_interval_ms, keyboard.notify_count,
                      keyboard.fast_status(),
                      "" if underruns is None

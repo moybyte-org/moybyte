@@ -685,15 +685,17 @@ class WindowChrome:
             _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], win._btns, full)
         return win._btns
 
-    def _win_back(self, win):
+    def _win_back(self, win, offered=False):
         """The window's back -- its chevron, and Esc and B while it holds the
         focus: its surface steps out of the page it has open
-        (`InputPolicy.step`), under the window's layout context. False where
-        it has none open (no chevron shows; the keys stay its own)."""
+        (`InputPolicy.step`), under the window's layout context, and, where
+        `offered` (B), out of its app's declared back (`back_offered`: Notes'
+        open note, as `InputPolicy.takes_b`). False where it has none open
+        (no chevron shows; the keys stay its own)."""
         ws = self.ws
         policy = ws.input_policy
         s = ws.surface_of(win.kind)
-        if s is None or not policy.has_page(s):
+        if s is None or not (policy.has_page(s) or (offered and s.back_offered())):
             return False
         if win.ctx is not None:
             self.install_window(win.ctx, win, draws=False)

@@ -79,7 +79,8 @@ nor those docs will warn you about:
   and `front` (`MOY_GLASS_PRESENT=0`), `moy_net`'s webhost, web console,
   DNS, GPIO route, updater and HTTP client (`MOY_NET_SERVE=0`) and
   `moy_input`'s keyboard, touch, trackball and BLE drivers
-  (`MOY_INPUT_DRIVERS=0`; its event rings stay), all set in
+  (`MOY_INPUT_DRIVERS=0`; its event rings and the contact set, the page's
+  pointers', stay), all set in
   `variant/mpconfigvariant.mk`; Python probes for them (`getattr`).
 - **The browser draws what its boards draw: each arrangement on its board's
   metric class, in the theme's fonts and icon set** (owner, 2026-10-20: the

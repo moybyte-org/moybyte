@@ -165,6 +165,12 @@ int moy_uf_delete(const char *root, const char *kind, const char *name,
                   char *name_out);
 int moy_uf_restore(const char *root, const char *kind, const char *name,
                    char *name_out);
+// move: the file into kind `to` under the name that kind keeps it by (a
+// note's `.md` dropped, a download's whole name kept), slugged and made free
+// as a rename's, its history beside it. BAD where `to` keeps no file of
+// that type or either kind is a folder kind; NONE where `name` names nothing.
+int moy_uf_move(const char *root, const char *kind, const char *name,
+                const char *to, char *name_out);
 
 // -- the trash ---------------------------------------------------------------------------
 
@@ -266,6 +272,7 @@ typedef struct moy_uf_ops {
     void (*buf_free)(moy_buf_t *);
     int (*gate_enter)(const char *);
     void (*gate_leave)(int);
+    int (*move)(const char *, const char *, const char *, const char *, char *);
 } moy_uf_ops_t;
 
 extern const moy_uf_ops_t moy_uf_ops;

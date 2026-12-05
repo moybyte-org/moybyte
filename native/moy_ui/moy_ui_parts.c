@@ -3678,15 +3678,140 @@ int moy_ui_field_h(const moy_ui_sink_t *s, int fs, int desk) {
     return field_box_h(&d, &fl, tscale(s), NULL) + 4 * d.fs;
 }
 
-int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, moy_ui_span_t text_,
-                 moy_ui_span_t hint, int flags, int fs, int desk, int card, int first, int edge, int caret) {
-    pd_t d;
-    open_pd(s, &d, fs, desk);
+// Where a field row's parts stand (`field_lay`): its box, the line its
+// letters stand on, the text's left edge and the room it has, and the part
+// of the text it shows -- from byte `from`, led by an ellipsis `lead`
+// pixels wide where it shows from past the start -- for the caret at byte
+// `caret` (-1: its edit is not open).
+typedef struct {
+    moy_ui_box_t f;
+    int ty, tx, room, lead, editing, mi;
+    size_t from, cend;
+    moy_ui_span_t tt;
+} field_lay_t;
+
+static int field_lay(const moy_ui_sink_t *s, const pd_t *d, const pf_t *fl, moy_ui_box_t b,
+                     moy_ui_span_t label, moy_ui_span_t text_, moy_ui_span_t hint, int flags, int fs,
+                     int desk, int card, int caret, field_lay_t *L) {
     int sc = tscale(s);
     int pad = (flags & MOY_UI_F_FILL) ? 0
               : (card || desk ? gm(MOY_UI_M_GROUP_PAD, fs)
-                              : metric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * d.fs);
-    int gap = pm(&d, MOY_UI_M_VALUE_ROW_GAP, 1);
+                              : metric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * d->fs);
+    int gap = pm(d, MOY_UI_M_VALUE_ROW_GAP, 1);
+    int disabled = (flags & MOY_UI_F_DISABLED) != 0;
+    int focused = !disabled && (flags & MOY_UI_F_FOCUS) != 0;
+    // the box centred in the row, the label on the text's line
+    int line_dy = 0;
+    int fh = field_box_h(d, fl, sc, &line_dy);
+    int fy = b.y + moy_ui_fdiv(b.h - fh, 2);
+    if (card) {
+        // in a group the field fits the row as a value does: between the
+        // rule over the row and the next one's, a pixel at the scale clear
+        // of each, its letters centred in what is left (a handheld's 20
+        // pixel row holds the box with its letters 2 pixels inside its ring)
+        int room = b.h - d->fs, most = room - 2 * d->fs;
+        if (fh > most && most > 0) {
+            line_dy -= moy_ui_fdiv(fh - most, 2);
+            fh = most;
+        }
+        fy = b.y + d->fs + moy_ui_fdiv(room - fh, 2);
+    } else if (b.h - 4 * d->fs > fh) {
+        // elsewhere the box fills its rect, its focus ring's room kept
+        int grow = b.h - 4 * d->fs - fh;
+        line_dy += moy_ui_fdiv(grow, 2);
+        fh += grow;
+        fy = b.y + 2 * d->fs;
+    }
+    L->ty = fy + line_dy;
+    int x = b.x + pad, right = b.x + b.w - pad;
+    if (label.n) {
+        x += tw(fl, label.p, label.n, sc) + gap;
+    }
+    if (card) {
+        // in a group the field is the row's value at its right: as wide as
+        // a slider's track, or as its text (else its hint) where that is
+        // wider, the label keeping the room left of it
+        moy_ui_span_t shown = text_.n ? text_ : hint;
+        int need = shown.n ? tw(fl, shown.p, shown.n, sc) + 16 * d->fs + 2 * d->fs : 0;
+        int track = pm(d, MOY_UI_M_VALUE_ROW_TRACK, 1);
+        int col = right - (need > track ? need : track);
+        x = col > x ? col : x;
+    }
+    L->f = (moy_ui_box_t){(int16_t)x, (int16_t)fy, (int16_t)(right - x), (int16_t)fh};
+    if (L->f.w <= 0 || L->f.h <= 0) {
+        return 0;
+    }
+    // the text 8 pixels at the scale inside the box each side, the caret's
+    // room kept inside that on the right while its edit is open
+    L->editing = focused && caret >= 0;
+    L->cend = L->editing && (size_t)caret < text_.n ? (size_t)caret : text_.n;
+    int inner = 8 * d->fs;
+    L->tx = L->f.x + inner;
+    L->room = L->f.x + L->f.w - inner - L->tx - (L->editing ? 2 * d->fs : 0);
+    // where the text is wider than the field it shows from as far along as
+    // keeps the caret in view (the tail, the caret at its end), led by an
+    // ellipsis
+    L->from = 0;
+    L->lead = 0;
+    if (text_.n && tw(fl, text_.p, text_.n, sc) > L->room) {
+        moy_ui_span_t dots = moy_ui_dots(moy_text_covers(fl->id, (const uint8_t *)"\xe2\x80\xa6", 3) ? 1 : 2);
+        L->lead = tw(fl, dots.p, dots.n, sc);
+        while (L->from < L->cend && tw(fl, text_.p + L->from, L->cend - L->from, sc) > L->room - L->lead) {
+            L->from++;
+            while (L->from < L->cend && (text_.p[L->from] & 0xC0) == 0x80) {
+                L->from++;
+            }
+        }
+        if (!L->from) {
+            L->lead = 0;
+        }
+    }
+    L->tt = (moy_ui_span_t){text_.p + L->from, (uint16_t)(text_.n - L->from)};
+    if (L->tt.n && tw(fl, L->tt.p, L->tt.n, sc) > L->room - L->lead) {
+        L->tt.n = (uint16_t)moy_ui_fit(fl->id, L->tt, L->room - L->lead, sc, NULL);   // what lies past the caret
+    }
+    return 1;
+}
+
+// The x where byte `i` of the text stands in the shown part, clamped to it.
+static int field_x(const pf_t *fl, int sc, const field_lay_t *L, moy_ui_span_t text_, size_t i) {
+    i = i < L->from ? L->from : i > L->from + L->tt.n ? L->from + L->tt.n : i;
+    return L->tx + L->lead + tw(fl, text_.p + L->from, i - L->from, sc);
+}
+
+int moy_ui_field_at(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, moy_ui_span_t text_,
+                    moy_ui_span_t hint, int flags, int fs, int desk, int card, int caret, int px) {
+    pd_t d;
+    open_pd(s, &d, fs, desk);
+    pf_t fl = font_of(&d, MOY_UI_FONT_UI);
+    field_lay_t L;
+    if (!field_lay(s, &d, &fl, b, label, text_, hint, flags, fs, desk, card, caret, &L)) {
+        return (int)text_.n;
+    }
+    int sc = tscale(s);
+    // the character boundary nearest px, among those the field shows
+    size_t at = L.from, end = L.from + L.tt.n;
+    int best = -1;
+    for (size_t i = L.from; i <= end; i++) {
+        if (i < end && (text_.p[i] & 0xC0) == 0x80) {
+            continue;
+        }
+        int dx = field_x(&fl, sc, &L, text_, i) - px;
+        dx = dx < 0 ? -dx : dx;
+        if (best < 0 || dx < best) {
+            best = dx;
+            at = i;
+        }
+    }
+    return (int)at;
+}
+
+int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, moy_ui_span_t text_,
+                 moy_ui_span_t hint, int flags, int fs, int desk, int card, int first, int edge, int caret,
+                 int mark) {
+    pd_t d;
+    open_pd(s, &d, fs, desk);
+    int sc = tscale(s);
     pf_t fl = font_of(&d, MOY_UI_FONT_UI);
     int on_card = card && !desk;
     uint16_t ink = pal(&d, on_card ? tok(&d, MOY_UI_T_INK, MOY_UI_T_CHROME_INK)
@@ -3703,50 +3828,21 @@ int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, mo
         moy_ui_box_t mb = on_card ? on_card_mark(&d, b, first, 0, &mf, &mr) : b;
         moy_ui_focus_in(s, mb, MOY_UI_ITEM_ROW, mr, mf, d.fs, NULL, &mi, 0);
     }
-    // the box centred in the row, the label on the text's line
-    int line_dy = 0;
-    int fh = field_box_h(&d, &fl, sc, &line_dy);
-    int fy = b.y + moy_ui_fdiv(b.h - fh, 2);
-    if (card) {
-        // in a group the field fits the row as a value does: between the
-        // rule over the row and the next one's, a pixel at the scale clear
-        // of each, its letters centred in what is left (a handheld's 20
-        // pixel row holds the box with its letters 2 pixels inside its ring)
-        int room = b.h - d.fs, most = room - 2 * d.fs;
-        if (fh > most && most > 0) {
-            line_dy -= moy_ui_fdiv(fh - most, 2);
-            fh = most;
-        }
-        fy = b.y + d.fs + moy_ui_fdiv(room - fh, 2);
-    } else if (b.h - 4 * d.fs > fh) {
-        // elsewhere the box fills its rect, its focus ring's room kept
-        int grow = b.h - 4 * d.fs - fh;
-        line_dy += moy_ui_fdiv(grow, 2);
-        fh += grow;
-        fy = b.y + 2 * d.fs;
+    field_lay_t L;
+    int laid = field_lay(s, &d, &fl, b, label, text_, hint, flags, fs, desk, card, caret, &L);
+    if (label.n) {
+        int pad = (flags & MOY_UI_F_FILL) ? 0
+                  : (card || desk ? gm(MOY_UI_M_GROUP_PAD, fs)
+                                  : metric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * d.fs);
+        moy_ui_text_in(s, fl.id, 0, label, b.x + pad, L.ty, mi >= 0 ? pal(&d, mi) : ink);
     }
+    if (!laid) {
+        return MOY_UI_OK;
+    }
+    moy_ui_box_t f = L.f;
     // a field in a group wears the row's mark and its box its rest border;
     // standing alone, its ring is its focus
     int ringed = focused && !card;
-    int ty = fy + line_dy;
-    int x = b.x + pad, right = b.x + b.w - pad;
-    if (label.n) {
-        x += moy_ui_text_in(s, fl.id, 0, label, x, ty, mi >= 0 ? pal(&d, mi) : ink) + gap;
-    }
-    if (card) {
-        // in a group the field is the row's value at its right: as wide as
-        // a slider's track, or as its text (else its hint) where that is
-        // wider, the label keeping the room left of it
-        moy_ui_span_t shown = text_.n ? text_ : hint;
-        int need = shown.n ? tw(&fl, shown.p, shown.n, sc) + 16 * d.fs + 2 * d.fs : 0;
-        int track = pm(&d, MOY_UI_M_VALUE_ROW_TRACK, 1);
-        int col = right - (need > track ? need : track);
-        x = col > x ? col : x;
-    }
-    moy_ui_box_t f = {(int16_t)x, (int16_t)fy, (int16_t)(right - x), (int16_t)fh};
-    if (f.w <= 0 || f.h <= 0) {
-        return MOY_UI_OK;
-    }
     const moy_ui_depth_t *dp = moy_ui_depth();
     int r = (dp->key_r < (desk ? 8 : 6) ? dp->key_r : (desk ? 8 : 6)) * d.fs;
     // focused standing alone, the field is being typed in: its ring is two
@@ -3774,40 +3870,33 @@ int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, mo
         ring = pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE));
     }
     rrect(&d, f.x, f.y, f.w, f.h, r, 1, box, d.fs, edge >= 0 ? pal(&d, edge) : ring);
-    // the text 8 pixels at the scale inside the box each side, the caret's
-    // room kept inside that on the right while its edit is open
-    int editing = focused && caret >= 0;
-    size_t cend = editing && (size_t)caret < text_.n ? (size_t)caret : text_.n;
+    int editing = L.editing, tx = L.tx, room = L.room, lead = L.lead, ty = L.ty;
+    size_t from = L.from, cend = L.cend;
+    moy_ui_span_t tt = L.tt;
     int inner = 8 * d.fs;
-    int tx = f.x + inner;
-    int room = f.x + f.w - inner - tx - (editing ? 2 * d.fs : 0);
     uint16_t tink = pal(&d, disabled ? tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_CHROME_INK_DIM)
                                      : tok(&d, MOY_UI_T_INK, MOY_UI_T_CHROME_INK));
-    // where the text is wider than the field it shows from as far along as
-    // keeps the caret in view (the tail, the caret at its end), led by an
-    // ellipsis
-    size_t from = 0;
-    int lead = 0;
-    if (text_.n && tw(&fl, text_.p, text_.n, sc) > room) {
+    if (lead) {
         moy_ui_span_t dots = moy_ui_dots(moy_text_covers(fl.id, (const uint8_t *)"\xe2\x80\xa6", 3) ? 1 : 2);
-        lead = tw(&fl, dots.p, dots.n, sc);
-        while (from < cend && tw(&fl, text_.p + from, cend - from, sc) > room - lead) {
-            from++;
-            while (from < cend && (text_.p[from] & 0xC0) == 0x80) {
-                from++;
-            }
-        }
-        if (from) {
-            moy_ui_text_in(s, fl.id, 0, dots, tx, ty, tink);
-        } else {
-            lead = 0;
-        }
-    }
-    moy_ui_span_t tt = {text_.p + from, (uint16_t)(text_.n - from)};
-    if (tt.n && tw(&fl, tt.p, tt.n, sc) > room - lead) {
-        tt.n = (uint16_t)moy_ui_fit(fl.id, tt, room - lead, sc, NULL);   // what lies past the caret
+        moy_ui_text_in(s, fl.id, 0, dots, tx, ty, tink);
     }
     int w = tt.n ? moy_ui_text_in(s, fl.id, 0, tt, tx + lead, ty, tink) + lead : 0;
+    if (editing && mark >= 0 && (size_t)mark != cend) {
+        // the selection, between the caret and its other end: the
+        // selection's ground under its letters in the selection's ink
+        size_t lo = (size_t)mark < cend ? (size_t)mark : cend, hi = (size_t)mark < cend ? cend : (size_t)mark;
+        hi = hi > text_.n ? text_.n : hi;
+        int x0 = field_x(&fl, sc, &L, text_, lo), x1 = field_x(&fl, sc, &L, text_, hi);
+        if (x1 > x0) {
+            fill(&d, x0, f.y + 2 * d.fs, x1 - x0, f.h - 4 * d.fs,
+                 pal(&d, tok(&d, MOY_UI_T_SELECTION, MOY_UI_T_HILITE)));
+            size_t a0 = lo < from ? from : lo, a1 = hi > from + tt.n ? from + tt.n : hi;
+            if (a1 > a0) {
+                moy_ui_span_t st = {text_.p + a0, (uint16_t)(a1 - a0)};
+                moy_ui_text_in(s, fl.id, 0, st, x0, ty, pal(&d, tok(&d, MOY_UI_T_SELECTION_INK, MOY_UI_T_INK)));
+            }
+        }
+    }
     if (!tt.n && hint.n && room > 0) {
         // the placeholder, in the disabled ink (an off field's: the dim
         // ink), as far as it fits

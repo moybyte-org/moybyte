@@ -533,6 +533,31 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
+    # A gamepad the input in use (#60): the surfaces a first-time user
+    # meets, their bands in the pad's keys, on the T-Deck's canvas and the
+    # P4's desk
+    "tdeck_320x240_fs1_pad": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="pad"),
+    "p4_1024x600_cs2_fs1_pad": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="pad"),
+    # The first-run setup (runtime/system/setup_ui.py), one surface a step,
+    # over the T-Deck's home and the P4's desk
+    "tdeck_320x240_fs1_setup": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="setup"),
+    "p4_1024x600_cs2_fs1_setup": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="setup"),
+    # The kids desk (#86 step 3): its home's tabs, the desk's column and
+    # Projects (the P4's), and its Settings
+    "tdeck_320x240_fs1_kids": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="kids"),
+    "p4_1024x600_cs2_fs1_kids": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="kids"),
     "p4_1024x600_render2_moy_day": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
         diagonal_in=7.0, theme="moy", render=2),
@@ -738,12 +763,18 @@ def _surface_plan(ws, cfg):
         return _status_plan(ws, cfg)
     if cfg.get("plan") == "osk":
         return _osk_plan(ws, cfg)
+    if cfg.get("plan") == "pad":
+        return _pad_plan(ws, cfg)
     if cfg.get("plan") == "junior":
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
         return _junior_window_plan(ws)
     if cfg.get("plan") == "touchpad":
         return _touchpad_plan(ws, cfg)
+    if cfg.get("plan") == "setup":
+        return _setup_plan(ws, cfg)
+    if cfg.get("plan") == "kids":
+        return _kids_plan(ws, cfg)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -1537,6 +1568,89 @@ def _osk_plan(ws, cfg):
             ("osk_wifi_shown", shown), ("osk_notes_new", notes)]
 
 
+# A gamepad joined beside touch (#60): each surface a first-time user meets
+# with the pad the input in use, so its band names the pad's keys (A, B, X
+# Menu, Y More, L R) and no keyboard's letter.
+PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_files",
+                "pad_notes", "pad_paint", "pad_paint_more", "pad_music", "pad_editor_code",
+                "pad_play_sheet")
+PAD_DESK = ("pad_desk", "pad_desk_sysmenu", "pad_desk_paint", "pad_desk_files", "pad_desk_notes",
+            "pad_desk_music")
+PAD_INPUTS = (("gamepad", "pad"), ("touch", "touch"))
+
+
+def _pad_plan(ws, cfg):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(PAD_INPUTS))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def fresh():
+        ws._golden_popover = False
+        ws.close_popover()
+        if ws.sysmenu.open:
+            ws.sysmenu.close()
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        else:
+            ws.home.go_home()
+        frames(2)
+
+    def home():
+        fresh()
+
+    def sysmenu():
+        fresh()
+        ws._golden_popover = True
+        ws.system_key()
+        assert ws.sysmenu.open
+
+    def settings():
+        fresh()
+        ws.open_settings()
+
+    def app(kind):
+        def enter():
+            fresh()
+            ws.spine.open_app(ws.app(kind))
+            frames(4)
+        return enter
+
+    def notes():
+        fresh()
+        open_cart(ws, "Notes")
+        frames(4)
+
+    def paint_more():
+        ws.app("artwork")._verb("more")
+
+    def code():
+        fresh()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("code")
+        frames(4)
+
+    def play_sheet():
+        fresh()
+        ws.play_sheet.open_lobby(_cart_by_title(ws, _EDITOR_CART))
+        frames(2)
+
+    if cfg["windowed"]:
+        return [("pad_desk", home), ("pad_desk_sysmenu", sysmenu), ("pad_desk_paint", app("artwork")),
+                ("pad_desk_files", app("files")), ("pad_desk_notes", notes),
+                ("pad_desk_music", app("jukebox"))]
+    return [("pad_home", home), ("pad_sysmenu", sysmenu), ("pad_settings", settings),
+            ("pad_getcarts", app("getcarts")), ("pad_files", app("files")), ("pad_notes", notes),
+            ("pad_paint", app("artwork")), ("pad_paint_more", paint_more),
+            ("pad_music", app("jukebox")), ("pad_editor_code", code),
+            ("pad_play_sheet", play_sheet)]
+
+
 def _status_plan(ws, cfg):
     """The apps' status items (docs/theme_and_shell_2026-11.md §8.6): on the
     desk, Music's item in the bar's right zone and its menu open; on a
@@ -1973,6 +2087,65 @@ JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_key
                    "junior_map_keys", "junior_map_backdrop", "junior_map_things",
                    "junior_map_show", "junior_paint", "junior_music", "junior_sounds",
                    "junior_counters", "junior_grown")
+
+
+SETUP_STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
+KIDS_HANDHELD = ("launcher", "launcher_mine", "launcher_apps", "settings")
+KIDS_DESK = ("desk", "desk_window_projects", "launcher", "launcher_mine", "launcher_apps",
+             "launcher_make", "settings")
+
+
+def _setup_plan(ws, cfg):
+    """The setup a new store's boot makes due, opened by the console's
+    first-frame check, then each of its steps as `_go` shows it."""
+    from runtime import setup_ui
+    from runtime import uitree as ui
+
+    def opened():
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        ws.system.set("setup", "due")
+        ws.setup_if_due()
+
+    def step(name):
+        def enter():
+            sl = ws.settings_layer
+            eng = sl.setup.engine
+            eng.run(lambda: setup_ui._go(name))
+            ui.commit(eng)
+            sl._damage.all()
+        return enter
+
+    return [("setup_hello", opened)] + [("setup_" + s, step(s)) for s in SETUP_STEPS[1:]]
+
+
+def _kids_plan(ws, cfg):
+    """The kids desk on: the desk's column and its Projects (on the P4),
+    the home's tabs, and Settings' kids rows."""
+    plan = []
+    if cfg["windowed"]:
+        def desk():
+            ws.toggles.set_kids_desk(True)
+            ws.home.open_desk()
+        plan.append(("desk", desk))
+
+        def projects():
+            ws.home.open_desk()
+            ws.home.open_projects()
+        plan.append(("desk_window_projects", projects))
+
+    def tab(t):
+        def enter():
+            ws.toggles.set_kids_desk(True)
+            ws.home.go_home()
+            if cfg["windowed"]:
+                ws.home.open_library()
+            ws.home.set_home_tab(t)
+        return enter
+    tabs = ("games", "mine", "apps", "make") if cfg["windowed"] else ("games", "mine", "apps")
+    plan.extend(("launcher" if t == "games" else "launcher_" + t, tab(t)) for t in tabs)
+    plan.append(("settings", lambda: ws.open_settings()))
+    return plan
 
 
 def _junior_plan(ws):
@@ -2412,12 +2585,18 @@ def surface_names(config_name):
         return list(STATUS_DESK if cfg["windowed"] else STATUS_HANDHELD)
     if cfg.get("plan") == "osk":
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
+    if cfg.get("plan") == "pad":
+        return list(PAD_DESK if cfg["windowed"] else PAD_HANDHELD)
     if cfg.get("plan") == "junior":
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":
         return list(JUNIOR_WINDOW_SURFACES)
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
+    if cfg.get("plan") == "setup":
+        return ["setup_" + s for s in SETUP_STEPS]
+    if cfg.get("plan") == "kids":
+        return list(KIDS_DESK if cfg["windowed"] else KIDS_HANDHELD)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]

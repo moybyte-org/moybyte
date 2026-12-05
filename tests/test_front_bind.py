@@ -189,12 +189,16 @@ def test_a_vm_free_game_takes_the_front_through_the_boards_binder(tmp_path, mp, 
     gc = ws.run.canvas
     ox, oy, scale = ws.wm.viewport()
     assert g[:6] == (gc._buf, gc.w, gc.h, ox, oy, scale)
+    # the letterbox the console paints around the game, as the glass holds it
+    from wm import bezel
+    bz = sc._col(bezel(ws))
     if shape == "guition_s3":
         assert hasattr(comp, "snap_scale_fold")
-        assert len(g) == 8 and g[6] is not None and g[7] is True, \
-            "the fold keeps the glass the pad stands in"
+        assert len(g) == 9 and g[6] is not None and g[7:] == (bz, True), \
+            "the fold keeps the glass the pad stands in, the bezel its fallback"
     else:
-        assert len(g) == 7 and g[6] is False, "the bands hold the pad: no bezel cleared"
+        assert len(g) == 8 and g[6:] == (bz, True), \
+            "the bands hold the pad: no bezel cleared"
 
 
 @pytest.mark.parametrize("shape", ("guition_s3", "p4"))

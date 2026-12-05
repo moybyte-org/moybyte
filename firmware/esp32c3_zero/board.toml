@@ -20,9 +20,11 @@
 #  * ONE APP SLOT (owner, 2026-11-17: the C3 keeps the browser console and
 #    has no OTA). This board is the Zero "without OTA" that the XIAO's
 #    `[image]` names as a way out: a factory slot, no otadata, and
-#    `moy_ota.OtaUpdater.available()` False, which is how the shared update
-#    screen already reads a board it cannot update. A new image goes on by
-#    cable; its browser console comes from a mirror (`[web]`).
+#    `moy_ota.OtaUpdater.available()` False, its `site()` the site whose
+#    install page has the update image. A new image goes on by cable, and
+#    the update screen checks the channel's manifest, which the kernel
+#    judges a cable install, and says so (README.md); its browser console
+#    comes from a mirror (`[web]`).
 #  * SINGLE CORE, RISC-V. Every task the native tier starts is on core 0
 #    (native/moy_kernel/moy_tasks.h).
 
@@ -127,7 +129,8 @@ files = ["moy_ota.py", "moy_ota_health.py"]
 why = """
 The version ladder (moy_ota.FIRMWARE_VERSION, its label and board stamp) every
 board reports, and the updater zero_host constructs. With one app slot the
-updater's available() is False, and /update says so."""
+updater's available() is False and /update names the install page
+(`cable`), which the update screen opens."""
 
 # ---------------------------------------------------------------------------
 
@@ -325,7 +328,7 @@ why = "No compiled carts run here (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_elf"
-why = "No native programs run here (the XIAO's reason)."
+why = "No native programs run here yet: the loader builds for the C3, and its flash and a module's internal RAM are measured on #81; taking it needs a larger factory slot."
 
 [[native.shared.take]]
 module = "moy_kernel"

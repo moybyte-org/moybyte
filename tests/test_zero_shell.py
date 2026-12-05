@@ -292,3 +292,15 @@ def test_wifi_says_a_board_without_its_panel_has_none(zero):
     door, io, _, _ = zero
     assert cross(door, "role", "j1", "wifi") == 1
     assert io.out[2] == b"wifi: this board has none\n"
+
+
+def test_the_door_names_the_role_commands_this_board_serves(zero, monkeypatch):
+    """`help` lists the role commands the door names (moy_sh_board.c's
+    b_serves): passwd and wifi, the store's settings and pkg that C serves
+    in their place, and service only where the board runs apps' services."""
+    import zero_host
+    door, _io, _, _ = zero
+    monkeypatch.setattr(zero_host, "SERVICES", [None])
+    assert door.v_serves().split("\n") == ["passwd", "wifi", "settings", "pkg"]
+    monkeypatch.setattr(zero_host, "SERVICES", [object()])
+    assert door.v_serves().split("\n")[-1] == "service"

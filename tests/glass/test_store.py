@@ -29,7 +29,7 @@ def internal_flash_commits_under_a_cart(board, title="Star Catcher", n=10):
                 "(__import__('time').ticks_ms())", strict=True)
             longest = max(longest, t)
             board.drain(0.2)
-        assert board.state()["cart"] is not None, "the cart did not survive the commits"
+        assert board.state(keys=("cart",))["cart"] is not None, "the cart did not survive the commits"
         pump1 = board.state().get("pump")
         if pump0 is not None:
             # (pump, idle, idle_n, feed, bands, blocked, timeouts, errs, stopfails)

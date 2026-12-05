@@ -925,6 +925,51 @@ def test_the_actor_pane_by_keys_alone(desk):
     assert len(se.rows) == n - 1
 
 
+def test_the_sheet_wraps_its_pages_into_a_grid_its_stepper_zooms(desk):
+    """The Sheet's pages stand as many across as the pane takes and wrap
+    into the rows its height takes; Zoom out shows more of them, smaller,
+    and a press still picks the sprite under it; Zoom in makes them larger,
+    and the stepper stops at its ends."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("3"), 1)                       # Art
+    drv.frame(DT)
+    host = d.part("sheet")
+    assert d._sheet_zoom == 2
+    g = host._sheet_at
+    tw2, shown2 = g[8], g[6]
+    assert host.rect_of("zoom_row") is not None
+    host.act("zoom", -1)
+    drv.frame(DT)
+    drv.frame(DT)
+    g = host._sheet_at
+    assert d._sheet_zoom == 1 and g[8] == tw2 // 2 and g[6] >= shown2
+    host.act("zoom", -1)
+    assert d._sheet_zoom == 1
+    assert (g[5], g[6]) == (4, 4)                # the four pages in one row
+    # a narrower canvas wraps them: two across, two down, a press on the
+    # second row's first tile is page 3's first sprite
+    host.draw_sheet(ws.sys_canvas, 0, 0, 2 * (128 + 20), 2 * 64 + 6)
+    g = host._sheet_at
+    assert (g[5], g[6], g[7]) == (2, 4, 0), g
+    assert host._tile_at(g[0] + 1, g[1] + g[3] + g[9] + 1) == 2 * 128
+    assert host._tile_at(g[0] + g[2] + g[4] + 8 + 1, g[1] + 1) == 128 + 1
+    for _ in range(5):
+        host.act("zoom", 1)
+    drv.frame(DT)
+    assert d._sheet_zoom == 4 and host._sheet_at[8] == 2 * tw2
+
+
+def test_the_sprite_pane_says_what_the_flags_are_for(desk):
+    """Under the sprite's eight flags a line says they are the game's, read
+    with fget and set with fset."""
+    ws, drv = desk
+    _tap(drv, ord("3"), 1)                       # Art
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ws.paint_layer.page.rect_of("flags_help") is not None
+
+
 def test_the_sheet_by_keys_alone(desk):
     """The Sheet's arrows pick the next sprite, a row's step down the
     next row's; the Sprite pane and the map's brush follow."""
@@ -971,6 +1016,34 @@ def test_a_stamp_pick_sets_the_scenes_brush(desk):
     tw = w // 16
     _click(drv, x + 6 * tw + 1, y + 1)
     assert ws.scene_ui.sceneedit.n == 6
+
+
+def test_a_right_click_on_an_actor_in_the_scene_pane_takes_it_as_the_stamp(desk):
+    """The scene pane's right button, as the Map's and the sprite grid's:
+    the pane's context (`EditorDesk.context`) reaches the Scene layer's,
+    which hands its world a "menu" event (`SceneEditorUI.view_menu`)."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("4"), 1)                       # World
+    pane, r, _p = next(t for t in d.panes() if "scene" in t[0])
+    body = d._body(r, d._unit(), pane)
+    x, y = body[0] + body[2] // 2, body[1] + body[3] // 2
+    su = ws.scene_ui
+    se = su.sceneedit
+    wx, wy = d._in_pane("scene", body, su._world_at, x - body[0], y - body[1])
+    se.snap = False
+    se.place(wx, wy, "gem")
+    tile = se.n
+    se.set_brush(tile + 1)
+    se.select_at(-100, -100)                     # nothing picked
+    rows = [dict(a) for a in se.rows]
+    ws.mark_dirty()
+    drv.frame(DT)
+    for down in (True, False):
+        drv.secondary(x, y, down)
+        drv.frame(DT)
+    assert (se.n, se.stamp_tag) == (tile, "gem")
+    assert se.selected() is None and se.rows == rows
 
 
 def test_the_map_and_scene_panes_open_at_2x_and_their_header_tools_act(desk):
