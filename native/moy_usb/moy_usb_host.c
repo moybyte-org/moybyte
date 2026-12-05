@@ -686,7 +686,13 @@ static int op_send(uint8_t addr, const uint8_t *data, size_t n) {
     return 0;
 }
 
-static const moy_usb_ops_t s_ops = {op_start, op_stop, op_line, op_send};
+// The devices the library holds: usbh's count, a hub among them.
+static int op_bus(void) {
+    usb_host_lib_info_t info;
+    return usb_host_lib_info(&info) == ESP_OK ? info.num_devices : 0;
+}
+
+static const moy_usb_ops_t s_ops = {op_start, op_stop, op_line, op_send, op_bus};
 
 void moy_usb_trace(int level) {
     static const char *const tags[] = {"HUB", "USBH", "ENUM", "HCD DWC", "USB HOST", "EXT_PORT",

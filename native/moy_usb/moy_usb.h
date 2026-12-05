@@ -137,6 +137,7 @@ typedef struct {
     void (*stop)(void);                 // the host down, every device let go
     int (*line)(uint8_t addr, uint32_t baud);   // a serial device's line coding
     int (*send)(uint8_t addr, const uint8_t *d, size_t n);
+    int (*bus)(void);                   // the devices enumerated, hubs too (NULL: the table's)
 } moy_usb_ops_t;
 
 // The board's ops (moy_usb_host.c), NULL where it has no USB host.
@@ -148,6 +149,9 @@ int moy_usb_close(uint32_t owner);
 uint32_t moy_usb_sweep(uint32_t owner);
 uint32_t moy_usb_owner(void);
 uint32_t moy_usb_count(void);
+// The devices the bus holds while the host runs: the table's, and the hubs
+// ESP-IDF's hub driver keeps to itself (and a device no client opened).
+uint32_t moy_usb_bus(void);
 int moy_usb_device(uint32_t i, moy_usb_dev_t *out);    // 0, or -ENOENT past the table
 int moy_usb_class_of(uint8_t addr);     // the device at `addr`'s class, or -ENOENT
 // A HID device's latest report: its length (0: none yet).

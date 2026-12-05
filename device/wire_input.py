@@ -85,7 +85,8 @@ class PadWatch:
     the pad kind (Workstation.input_joined: its focus and its keys show, and
     the play sheet's SAME SCREEN counts it); one that goes is let go
     (input_left), the "ble" source back to the kind the board gave it. A
-    frame with no change reads two ints."""
+    frame with no change reads two ints, and while Settings' USB gamepad is
+    on, its port (`UsbGamepad.watch`, the status line) three more."""
 
     SOURCES = ((1, "usbpad"), (2, "usbpad2"), (4, "blepad"), (8, "blepad2"), (16, "ble"))
 
@@ -94,9 +95,13 @@ class PadWatch:
         self.usb_pads = usb.pads if usb is not None else None
         self.ble_pads = getattr(ble, "pads", None)
         self.ble_kind = (getattr(ws, "input_kinds", None) or {}).get("ble")
+        self.gamepad = getattr(ws, "usb_gamepad", None)
         self.was = 0
 
     def __call__(self):
+        gp = self.gamepad
+        if gp is not None and gp.on and gp.watch():
+            self.ws.request_frame()
         m = self.usb_pads() if self.usb_pads is not None else 0
         if self.ble_pads is not None:
             m |= self.ble_pads() << 2

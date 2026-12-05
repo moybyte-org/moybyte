@@ -44,6 +44,7 @@ NONE(owner, mp_obj_new_int_from_uint(moy_usb_owner()))
 NONE(present, mp_obj_new_bool(moy_usb_present()))
 NONE(source, mp_obj_new_int_from_uint(moy_usb_source()))
 NONE(count, mp_obj_new_int_from_uint(moy_usb_count()))
+NONE(bus, mp_obj_new_int_from_uint(moy_usb_bus()))
 // Off waits, on an S3, for the host's tasks to uninstall the library, which
 // take no lock of the VM's.
 static mp_obj_t usb_console(mp_obj_t a) {
@@ -240,6 +241,7 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_present), MP_ROM_PTR(&usb_present_obj) },
     { MP_ROM_QSTR(MP_QSTR_source), MP_ROM_PTR(&usb_source_obj) },
     { MP_ROM_QSTR(MP_QSTR_count), MP_ROM_PTR(&usb_count_obj) },
+    { MP_ROM_QSTR(MP_QSTR_bus), MP_ROM_PTR(&usb_bus_obj) },
     { MP_ROM_QSTR(MP_QSTR_console), MP_ROM_PTR(&usb_console_obj) },
     { MP_ROM_QSTR(MP_QSTR_console_on), MP_ROM_PTR(&usb_console_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_dev_port), MP_ROM_PTR(&usb_dev_port_obj) },
