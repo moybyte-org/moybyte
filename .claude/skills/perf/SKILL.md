@@ -43,8 +43,9 @@ fps and frame ms, Jet Teapot uncapped), the starts under a grown Lua heap
 suite's end to its start. A roster cart a removal record took off the board
 (an optional built-in, `moy_seed.note_removed`) is put back first, and the
 check says so (`CartManager.put_back`). The suite writes one record of the
-`pass` protocol, which the pass appends to the machine's history
-(`~/.cache/moybyte-perf/<board>.jsonl`).
+`pass` protocol; `--record` (the landing pass's) appends it to the
+machine's history (`~/.cache/moybyte-perf/<board>.jsonl`), and a pass
+without it only reads that history.
 
 **Perf is a gate** (owner, 2026-11-27). Each metric is held to the median of
 the board's last ten `pass` runs at other commits, within a band of the

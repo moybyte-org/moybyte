@@ -20,6 +20,8 @@ it, wait for the fresh boot, run its on-glass suite, print one table.
     tools/board.py pass tdeck --no-flash    the suite only, on the image the board has
     tools/board.py pass --all --shot        ...and a screenshot of each at the end
     tools/board.py pass tdeck --no-perf     the suite writes no perf record
+    tools/board.py pass --all --record      the landing pass: each record joins
+                                            the board's perf history
     tools/board.py pass --all --build-only  every board's image, the Zero's too;
                                             no board attached (preflight's lane)
 
@@ -65,12 +67,16 @@ starts under a grown Lua heap and the drift of the end from the start, gate
 each number against the board's history, and write one record of the `pass`
 protocol where the pass says (MOYBYTE_PERF_OUT, with MOYBYTE_PERF_IMAGE the
 stamp of the image it flashed: `<board>.perf.json` in the log directory).
-The pass appends it to the machine's history
-(`~/.cache/moybyte-perf/<board>.jsonl`) and prints its block under the table:
-each metric beside the median of the board's last runs, a move past its band
-marked, and the internal SRAM parts that moved since the board's run before.
-A move past its band fails the suite's check after a second reading
-(tools/perf_pass.py, THE GATE), so the pass's exit code carries it. The pass
+Only a pass run with `--record` (the main session's landing pass, owner
+2026-12-05) appends it to the machine's history
+(`~/.cache/moybyte-perf/<board>.jsonl`), which every gate reads; any other
+pass gates against that history and adds nothing to it. Every pass prints
+the block under the table: each metric beside the median of the board's
+last runs, a move past its band or a metric that measured nothing marked,
+and the internal SRAM parts that moved since the board's run before. A move
+past its band, or a lost metric, fails the suite's check after a second
+reading (tools/perf_pass.py, THE GATE), and the board's row names each
+metric the gate failed (`perf WORSE: ...`) and fails the pass. The pass
 then prints the command that writes the committed ledger
 (`docs/perf/ledger.md`, tools/perf_ledger.py) from these records, and after a
 build the one that writes the image ledger (`docs/perf/image.md`,
@@ -189,6 +195,9 @@ class Row:
         # The suite's perf record, or why there is none ("" when it did not run).
         self.perf = None
         self.perf_note = ""
+        # The gate's verdicts on the record, and the metrics it failed.
+        self.verdicts = None
+        self.perf_fails = []
         # Seconds per step, None for a step the board did not take.
         self.times = dict.fromkeys(STEPS)
         # The seconds pytest's whole run of the suite took, None for a -k one.
@@ -200,14 +209,16 @@ class Row:
 
     @property
     def ok(self):
-        return not self.note and self.failed in (0, None)
+        return not self.note and self.failed in (0, None) and not self.perf_fails
 
     def cells(self):
         def n(v):
             return "-" if v is None else str(v)
         def t(v):
             return "-" if v is None else timings.dur(v)
-        why = self.note or ", ".join(self.failing)
+        why = self.note or ", ".join(
+            self.failing + (["perf WORSE: " + ", ".join(self.perf_fails)]
+                            if self.perf_fails else []))
         over = SUITE_TARGET_S.get(self.name) and self.ran is not None \
             and self.ran > SUITE_TARGET_S[self.name]
         return ([self.name, self.image, self.headroom, n(self.passed),
@@ -239,6 +250,9 @@ def plan(a, dirs, main_checkout):
         raise PassError("name boards or pass --all, not both")
     if a.build_only and (a.skip_build or a.no_flash or a.shot or a.k):
         raise PassError("--build-only builds, and nothing else")
+    if a.record and (a.no_perf or a.k or a.build_only):
+        raise PassError("--record appends the whole suite's perf record: "
+                        "not with --no-perf, -k or --build-only")
     if a.build_only:
         consoles = sorted(dirs)
     names = consoles if a.all else a.boards
@@ -541,8 +555,8 @@ def glass_env(name, port, peer=None, peer_port=None):
 
 def suite_perf(row, a, ctx, cmd, path, env):
     """A board's suite, which writes its perf record where it is told
-    (MOYBYTE_PERF_OUT), appended to the board's history and read back into
-    the row."""
+    (MOYBYTE_PERF_OUT), read back into the row and, under `--record` alone,
+    appended to the board's history."""
     out = os.path.join(ctx["logdir"], "%s.perf.json" % row.name)
     if os.path.exists(out):
         os.remove(out)
@@ -561,7 +575,22 @@ def suite_perf(row, a, ctx, cmd, path, env):
         row.perf_note = "%s: the suite wrote no perf record (%s)" % (
             row.name, os.path.basename(path))
         return
-    perf_pass.append(row.perf)
+    if a.record:
+        perf_pass.append(row.perf)
+
+
+def perf_gate(rows):
+    """Each record's verdicts against its board's history, and the metrics
+    the gate failed into the row: those its suite failed (the record's
+    `worse`) and those the gate flags WORSE or LOST here."""
+    for r in rows:
+        if r.perf is None:
+            continue
+        r.verdicts = perf_pass.gate(r.perf, perf_pass.history(r.name))
+        bad = list(r.perf.get("worse") or ())
+        bad += [k for k, v in r.verdicts.items()
+                if v["flag"] in perf_pass.FAILS and k not in bad]
+        r.perf_fails = bad
 
 
 def pair_stage(a, ctx, rows, names):
@@ -662,7 +691,7 @@ def perf_blocks(rows):
             records = perf_pass.history(r.name)
             out.append(perf_pass.block(
                 rec, perf_pass.previous(records, rec),
-                perf_pass.gate(rec, records)))
+                r.verdicts if r.verdicts is not None else perf_pass.gate(rec, records)))
         elif r.perf_note:
             out.append(r.perf_note)
     return "\n".join(out)
@@ -703,6 +732,10 @@ def parser():
     ap.add_argument("-k", help="passed to pytest: only the tests it selects")
     ap.add_argument("--no-perf", action="store_true",
                     help="the suite writes no perf record")
+    ap.add_argument("--record", action="store_true",
+                    help="append each suite's perf record to its board's "
+                         "history (the landing pass); without it the pass "
+                         "gates against the history and adds nothing")
     ap.add_argument("--build-only", action="store_true",
                     help="build each image and stop: no port, no flash, no "
                          "suite; with --all, every board the tree builds")
@@ -810,6 +843,7 @@ def _run(a, names, dirs, run, sessions, t0):
                 for row in pool.map(lambda n: run_board(n, a, ctx), todo):
                     rows[row.name] = row
         ordered = [rows[n] for n in names] + pair_stage(a, ctx, rows, names)
+    perf_gate(ordered)
     ok = all(r.ok for r in ordered)
     wall = time.monotonic() - t0
     record(ordered, wall, web, ok)

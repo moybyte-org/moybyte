@@ -242,6 +242,10 @@ set.
   partial in the table and writes no ledger record.
 - `--no-perf` keeps the suite whole and writes no record, for a board
   driven by hand; a `-k` run writes none either.
+- **Only the landing pass adds to the history** (owner, 2026-12-05): a
+  pass appends its records to `~/.cache/moybyte-perf/<board>.jsonl` only
+  under `--record`, which the main session's landing pass passes. Any other
+  pass gates against the history and prints its verdict, and adds nothing.
 - `perf-baseline` is the perf phases by hand, on the board as it is, for an
   A/B: its `fresh` records enter no ledger and no gate.
 
