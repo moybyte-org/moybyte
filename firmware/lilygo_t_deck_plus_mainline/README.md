@@ -347,6 +347,25 @@ Xinyuan-LilyGO/T-Deck); the protocols are its examples'.
   with. Nothing in the console drives it yet; the module talks into U0RXD
   whenever the board's power rail (GPIO10) is up.
 
+## USB host
+
+Settings' USB gamepad (`docs/controllers.md`) runs the USB host on this
+port, its PHY taken from USB-Serial/JTAG while the mode is on
+(`native/moy_usb/moy_usb.h`, THE DEV CHANNEL'S PORT): the dev channel is
+gone as with the USB drive (below), and comes back when the mode is turned
+off or the board restarts.
+
+**The port cannot power a device.** The vendor's schematic
+(`schematic/schematic.pdf` in Xinyuan-LilyGO/T-Deck, Altium, 2023-06-01; the
+Plus is that board with a GPS module, whose own schematics in the same folder
+are the module alone) has no boost converter and no switch onto VBUS: the
+Type-C's VBUS feeds the TP4065B linear charger (the cell) and the SY8089
+buck (3.3 V), the cell reaches the rail through the SI2301/SI2307 power path,
+and CC1/CC2 carry 5.1 kΩ to ground, so the port is a sink only. A pad on it
+gets 5 V only from a powered OTG adapter (one with a charging input, which
+then powers the board too); the console has no switch to drive
+(`moy_usb.vbus()` answers None).
+
 ## The pins and the expansion header
 
 Every GPIO pad of this ESP32-S3 is wired, and `board.toml`'s `[hardware]`
@@ -400,7 +419,10 @@ was deleted on 2026-08-17 — a verdict, not a TODO.
 `303a:1001`, the USB-Serial/JTAG peripheral doing its job; `303a:4001` is
 TinyUSB CDC, the arrangement that does NOT take input here.
 
-**Settings' USB drive takes the channel while it is on.** It switches the
+**Settings' USB drive and USB gamepad take the channel while on.** USB
+gamepad's is the USB host's (USB host, above): the console turns it off from
+Settings or at a restart, and nothing else does.
+**The drive.** It switches the
 S3's one internal PHY from USB-Serial/JTAG to the OTG controller, and the
 card enumerates as a drive (`303a:4008`, native/moy_usbdisk): no dev channel,
 no console, no esptool reset until it is turned off on the glass, the

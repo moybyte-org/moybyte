@@ -61,7 +61,7 @@ SHOTS = os.environ.get("MOYBYTE_JOURNEY_SHOTS")
 # The P4 as its board wires it (device/p4_desktop.py, wire_input's
 # TOUCH_BLE_INPUTS): touch in use from boot, and a keyboard's keys, on the
 # source its USB and Bluetooth keyboards and mice share ("ble",
-# native/p4/moy_usb/moy_usb_host.c), which is the host driver's "local".
+# native/moy_usb/moy_usb_host.c), which is the host driver's "local".
 P4_INPUTS = (("touch", "touch"), ("local", "keys"))
 
 # The T-Deck Plus (firmware/lilygo_t_deck_plus_mainline): its keyboard and

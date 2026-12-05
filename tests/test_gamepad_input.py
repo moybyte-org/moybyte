@@ -4,7 +4,7 @@ through the one report-map parser (native/moy_input/moy_hidrep.c), their
 reports decoded, the decoded pad made the console's buttons by THE PAD
 (native/moy_input/moy_hid.h) -- the browser page's and the simulator's
 mapping -- and both transports' paths into the kernel table: the USB host's
-machine on the host's stand-in bus (native/p4/moy_usb, each pad its own
+machine on the host's stand-in bus (native/moy_usb, each pad its own
 source) and the BLE central's machine over a fake stack (moy_hid.c, the
 report map read on the encrypted link). The pads coming and going join the
 console's inputs (device/wire_input.PadWatch); a pad drives the desk and a

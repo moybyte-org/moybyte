@@ -107,7 +107,8 @@ NATIVE = {
     # every board, the Zero's too (its board.toml says why). moy_elf, the
     # native tier, stages on every console and not on the Zero. moy_usbdisk,
     # USB mass storage, is the T-Deck's and the Waveshare P4's alone (each
-    # other board.toml says why it denies it). moy_leds, the `leds` device API, stages on every
+    # other board.toml says why it denies it); moy_usb, the USB host and the
+    # OTG PHY's owner the drive stands on, is the P4s' and the T-Deck's. moy_leds, the `leds` device API, stages on every
     # board, the Zero's too; a board with no bar reports none (its hooks are weak).
     # moy_pages, big PSRAM blocks of scattered pages, stages on every board; one
     # with no window (no PSRAM, or no MOY_PAGES_WINDOW_KIB) reports None.
@@ -122,7 +123,7 @@ NATIVE = {
                        "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                        "moy_spine", "moy_kernel", "moy_play", "moy_glass", "moy_input",
                        "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
-                       "moy_usbdisk", "moy_pages"},
+                       "moy_usbdisk", "moy_usb", "moy_pages"},
     # The P4 has no banded flush to feed -- DPI scans PSRAM continuously -- so
     # it denies moy_flush; moy_audio drives its ES8311 (#82). moy_sd brings its TF card up on
     # SDMMC slot 0 under the store's card volume.

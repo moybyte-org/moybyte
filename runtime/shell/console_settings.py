@@ -74,6 +74,16 @@ class SettingsToggles:
         if keep is not None:
             keep(on)
 
+    def set_usb_pad(self, on, persist=True):
+        """Settings -> USB gamepad (runtime/system/usb_gamepad.py): the mode
+        on or off, the mirror its answer. Never kept (`persist` is the
+        registry's and writes nothing): a start is always off."""
+        ws = self.ws
+        mode = getattr(ws, "usb_gamepad", None)
+        on = mode.set(ws, bool(on)) if mode is not None else False
+        setattr(ws, "usb_pad", on)
+        ws.frame_state.dirty = True
+
     def set_diag_sd(self, on, persist=True):
         """Flip the periodic diag->SD write gate (Settings -> DIAG SD LOG) and
         persist it. Separate from PERF DIAG so a measurement session can stream

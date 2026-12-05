@@ -38,7 +38,7 @@ operations, the light), [M5Unified](https://github.com/m5stack/M5Unified)
 The power-on sequence (`moy_lcd_board_up`, before the panel's bus): the
 AXP2101's ADC and DCDC settings (0x23, 0x27, 0x69, 0x10, 0x30, the 4.2 V
 charge voltage, the TS pin off), its ALDO rails (0x92 1.8 V, 0x93..0x95 3.3 V)
-with DLDO1 off; the AW9523's outputs (P0 0x07, with BUS_OUT_EN 0x02: the M-Bus's 5 V, the LED bar's supply; P1 0x03 with the boost's bit
+with DLDO1 off; the AW9523's outputs (P0 0x07, with BUS_OUT_EN 0x02: the M-Bus's 5 V, the LED bar's supply, and USB_OTG_EN 0x20 cleared (USB host, below); P1 0x03 with the boost's bit
 0x80), directions (0x04 0x18, 0x05 0x0C), P0 push-pull (0x11 0x10) and every
 pin a GPIO (0x12/0x13 0xFF); then the panel's reset pulse and 120 ms. Each
 value is M5Unified's `Power_Class::begin` for the CoreS3 and M5GFX's
@@ -80,6 +80,33 @@ on, a hold of about 4 s powers off. Sleep is the shared idle ladder's (the
 system menu's Sleep and Settings' screen-off rung). The status bar's battery
 reads the AXP2101's gauge (`battery.PmicBattery` over `moy_cores3.pmic`): the
 SE carries no cell of its own, so without a battery base the bar shows none.
+
+## USB host
+
+What Settings' USB gamepad does to the dev channel is the T-Deck's
+(`firmware/lilygo_t_deck_plus_mainline/README.md`, USB host); the reset
+button held reaches the ROM loader either way. What differs is the port's
+power.
+
+**The port can power a device from the battery.** M5Stack's schematic
+(`Sch_M5_CoreS3_SE_v1.0.pdf`, linked from docs.m5stack.com's CoreS3 SE page,
+whose spec lists "USB OTG"), page 6: the SY7088 boost (BOOST_EN, AW9523 P1 7)
+feeds BUS_OUT through U14 (BUS_OUT_EN, P0 1); USB_OTG_EN (AW9523 P0 5) turns
+U17, an ME1502 current-limited switch, on from BUS_OUT to the connector's
+VUSB, and turns U18 off, which is what connects VUSB to the AXP2101's VBUS
+input. M5Unified's `setUsbOutput` for the CoreS3 and CoreS3 SE is the same
+bit, with BOOST_EN on (`Power_Class.inl`). So with USB_OTG_EN on the board
+runs from its battery and the port carries the boost's 5 V; it does not
+charge, and on no battery it would cut its own supply.
+
+`moy_board_usb_vbus` (`native/moy_cores3`) drives it only while the AXP2101
+reads no VBUS (reg 0x00 bit 5): a computer, a charger or a powered adapter
+on the port already powers the device, and the boost would push against it.
+It asks again each second while the mode is on (the charger pulled, the pad
+plugged in), lets it go when the mode goes off, and the bring-up clears it
+at every start, since the expander keeps its outputs through a reset.
+`moy_usb.vbus()` answers whether the board drives it. The SE carries no
+cell, so this needs a battery base.
 
 ## LED bar
 

@@ -861,6 +861,9 @@ class Workstation:
         # USB mass storage (runtime/system/usb_drive.py): a board whose card a
         # computer can take over USB; None where the image has no driver.
         self.usb_drive = None
+        # Settings' USB gamepad (runtime/system/usb_gamepad.py): a board whose
+        # USB host's port is its dev channel; None everywhere else.
+        self.usb_gamepad = None
         # The network Get Carts fetches carts through (#124, runtime/carts/cart_index.py):
         # `online()` and `open(url)`, injected by a board (device/cart_net.CartNet),
         # by the live simulator (host_app.HostCartNet) and by a browser page

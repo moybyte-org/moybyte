@@ -351,6 +351,15 @@ check. (native/p4/ has no micropython.cmake of its own, so this scan never
 sees it -- that tier is the second source, [native.p4] below.)"""
 
 [[native.shared.take]]
+module = "moy_usb"
+why = """
+The `usb` device API's host (native/moy_usb/moy_usb.h) on the high-speed OTG
+port, and the console's own USB keyboards, mice and pads (docs/controllers.md),
+on from the start: the dev channel is elsewhere, so the port is the host's.
+The drive (moy_usbdisk), where this board takes it, shares the port and its
+PHY (moy_usb_phy.h)."""
+
+[[native.shared.take]]
 module = "moy_usbdisk"
 why = """
 USB mass storage (docs/os_2026-11/between_apps.md section 2) on the

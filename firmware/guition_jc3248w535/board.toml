@@ -463,6 +463,14 @@ shared moy_flush engine; moy_lcd is the SPI-panel backend of the T-Deck and the
 CoreS3, whose pins it reads from a spi2 row this board does not have."""
 
 [[native.shared.deny]]
+module = "moy_usb"
+why = """
+The USB host (native/moy_usb), Settings' USB gamepad on the T-Deck and the
+CoreS3, is for a board with a battery (owner, 2026-12-05): this board's is
+not fitted yet, and its USB is its dev channel alone. Taking it is a take
+like the T-Deck's once the battery is."""
+
+[[native.shared.deny]]
 module = "moy_usbdisk"
 why = """
 USB mass storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md

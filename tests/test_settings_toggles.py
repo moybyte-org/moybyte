@@ -254,6 +254,7 @@ def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
     ws = build_ws(tmp_path)
     ws.sys_canvas.set_crisp_scale = lambda on: None
     ws.ble_keyboard = _FakeSecondKeyboard()
+    ws.usb_gamepad = object()
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1

@@ -645,9 +645,28 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     # card opens through moy_sd (the store's card volume). Update there first,
     # this pin second. The media service plays into that mix, and THE SHARES
     # give this board no MEDIA row, so it denies moy_media too. USB mass
-    # storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md §2).
+    # storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md §2),
+    # and the USB host the P4s' and the S3 handhelds' with a battery.
     assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_lcd",
-                                                             "moy_media", "moy_usbdisk"]
+                                                             "moy_media", "moy_usb",
+                                                             "moy_usbdisk"]
+
+
+@pytest.mark.parametrize("board", sorted(BOARDS))
+def test_every_board_decides_the_usb_host_and_the_drive_stands_on_it(board):
+    """The USB host (native/moy_usb) is decided in writing on every board:
+    on the P4s from the start, on the S3 handhelds with a battery for
+    Settings' USB gamepad (owner, 2026-12-05). The drive's PHY is the host
+    module's (moy_usb_phy.h), so a board with the drive takes the host."""
+    takes = board_config.native_takes(BOARDS[board])
+    denies = board_config.native_denials(BOARDS[board])
+    assert "moy_usb" in takes or "moy_usb" in denies, (
+        "%s/board.toml neither takes nor denies moy_usb" % board)
+    staged = set(board_config.native_modules(BOARDS[board], ROOT))
+    if "moy_usbdisk" in staged:
+        assert "moy_usb" in staged, board
+    if "moy_usb" in staged:
+        assert "moy_input" in staged, board
 
 
 # -- the [flash]/[monitor] declaration (#202 Phase A) -------------------------

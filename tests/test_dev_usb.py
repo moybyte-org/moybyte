@@ -1,5 +1,5 @@
 """The `usb` device API (runtime/system/dev_usb.py over
-native/p4/moy_usb/moy_usb.h; docs/os_2026-11/hardware.md section 1, #83) on
+native/moy_usb/moy_usb.h; docs/os_2026-11/hardware.md section 1, #83) on
 the host's stand-in bus (runtime/host/usb_sim.py): devices listed as they
 enumerate and go, a HID keyboard's reports, a CDC-ACM serial line both ways,
 every change an event on the process's wake; one holder and its end, the

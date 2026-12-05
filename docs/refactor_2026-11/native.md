@@ -401,7 +401,7 @@ independently.
   - `moy_mic.c:217` (3072/6/0);
   - `moy_usbdisk.c:431`, `moy_fetch.c:279` (6144/5/0);
   - `moy_lora.c:423` (4096/10/0), `moy_midi.c:509` (2560/12/0);
-  - `moy_tty_sys.c:49`, `moy_webauth.c:846`, `p4/moy_usb/moy_usb_host.c:352,361`,
+  - `moy_tty_sys.c:49`, `moy_webauth.c:846`, `moy_usb/moy_usb_host.c:352,361`,
     `p4/moy_ppa/modmoy_ppa.c:678`, `moy_media.c:2302`, ...
 
   Per-chip core choices are buried in `#if CONFIG_IDF_TARGET_ESP32P4`
