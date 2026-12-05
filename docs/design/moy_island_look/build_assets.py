@@ -422,6 +422,20 @@ def build_tint_lut(target_rgb: Tuple[int, int, int], strength: float) -> List[in
     return lut
 
 
+def build_glass_lut(scale: float, target_rgb: Tuple[int, int, int], strength: float) -> List[int]:
+    """A 64-entry MOY64->MOY64 LUT for the screen glass of the inside view: each colour scaled by `scale`
+    and pulled toward `target_rgb` by `strength`, snapped to the nearest MOY64 colour (black stays black)."""
+    tr, tg, tb = target_rgb
+    lut = []
+    for i, (r, g, b) in enumerate(MOY64_RGB):
+        if i == 0:
+            lut.append(0)
+            continue
+        mix = lambda v, t: max(0, min(255, int(v * scale * (1.0 - strength) + t * strength)))
+        lut.append(nearest_moy64(mix(r, tr), mix(g, tg), mix(b, tb)))
+    return lut
+
+
 def vnoise(x: float, y: float, seed: int = 0) -> float:
     """Smooth 2D value noise in [-1, 1] for organic pixel-art textures without stripe artifacts."""
     ix, iy = math.floor(x), math.floor(y)
@@ -2513,6 +2527,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         "gold": build_tint_lut((255, 224, 96), 0.44),
         "green": build_tint_lut((40, 235, 95), 0.48),
         "obsidian": build_tint_lut((175, 185, 225), 0.42),
+        # The inside view's screen glass (Shots 03-05): a scanline, a deeper corner shade, a glare streak
+        "glassLine": build_glass_lut(0.62, (20, 60, 80), 0.12),
+        "glassShade": build_glass_lut(0.40, (10, 30, 50), 0.15),
+        "glassGlare": build_glass_lut(1.0, (225, 250, 255), 0.42),
     }
 
     png_files = sorted(LAYERS_DIR.glob("*.png"))

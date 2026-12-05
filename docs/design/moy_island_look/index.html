@@ -1443,49 +1443,59 @@
       ay + (o.dy || 0) * (opts.scale || 1), { ...opts, flip: o.flip !== undefined ? o.flip : opts.flip });
   }
 
-  // The A button inside the glass (Shots 03, 04 and 05; wordless, no letter): an arcade button on a stone
-  // housing that stands on the deck lip and holds the red dome cap at a ×3 character's chest height, the
-  // height Shot 02's deck holds it beside the bench. Drawn in the terrace's left-right order at
-  // x LIP_BTN_X..+LIP_BTN_W (the inside pass mirrors it to the bottom-LEFT), its cap's near edge a few pixels
+  // The A button inside the glass (Shots 03, 04 and 05; wordless, no letter): Shot 02's deck A button
+  // pixel for pixel at ×3 (BTN_ART: the cap's red rows with their highlight and glint, the grey ring it sits
+  // in), outlined in black so it reads against the characters behind it, its ring standing on the far edge
+  // of the inside deck (drawInsideDeck). Drawn in the terrace's left-right order at x LIP_BTN_X..+LIP_BTN_W
+  // (the cap's ×3 width; the inside pass mirrors it to the bottom-LEFT), its cap's near edge a few pixels
   // short of where a ×3 press row's contact corner lands from Zip's spot, so the corner comes down on the
-  // cap's top. depth: px the cap is pushed down (a press: the contact corner's y minus LIP_BTN_TOP; -1 is
-  // the spring back past rest the frame after); hit flashes the cap; tapGlow is Shot 02's fading halo.
-  const LIP_BTN_X = 297, LIP_BTN_W = 30, LIP_BTN_TOP = 127, LIP_BTN_H = 18;
+  // cap's top. depth: px the cap is pushed down into its ring (a press: the contact corner's y minus
+  // LIP_BTN_TOP; -1 is the spring back past rest the frame after); hit flashes the cap; tapGlow is Shot 02's
+  // fading halo.
+  const BTN_ART = [                 // Shot 02's s02_game_machine.png x 161..179, y 140..148
+    ".....888888888.....",
+    "...88AAAAAA7AA88...",
+    "..888888888888888..",
+    "..888888888888888..",
+    "..888888888888888..",
+    "..888888888888888..",
+    ".O888888888888888O.",
+    "SSOOOOOOOOOOOOOOOSS",
+    ".SSSOOOOOOOOOOOSSS.",
+  ];
+  const BTN_RING_ROW = 6;           // from this art row down the ring stays put while the cap sinks
+  const LIP_BTN_X = 287, LIP_BTN_W = 45, LIP_BTN_TOP = 157, LIP_BTN_H = 18;
   function drawCRTLipButton(fb, vpW, vpH, ox, oy, depth = 0, hit = false, tapGlow = 0) {
-    const x0 = LIP_BTN_X - ox, w = LIP_BTN_W, lip = INSIDE_LIP_Y - oy;
-    const base = LIP_BTN_TOP + LIP_BTN_H - oy;              // the housing's collar top
-    const cT = LIP_BTN_TOP - oy + Math.max(-1, Math.min(LIP_BTN_H - 5, depth));
+    const sc = 3, x0 = LIP_BTN_X - 2 * sc - ox, top = LIP_BTN_TOP - oy;
+    const d = Math.max(-1, Math.min(LIP_BTN_H - 5, depth));
+    const ringY = top + BTN_RING_ROW * sc, bottom = top + BTN_ART.length * sc;
     if (tapGlow > 0.05) {
-      fbRect(fb, vpW, vpH, x0 - 6, cT - 5, w + 12, base - cT + 8, tapGlow > 0.5 ? 10 : 36);
-      if (tapGlow > 0.45) fbRect(fb, vpW, vpH, x0 - 7, cT - 6, w + 14, base - cT + 10, 7);
+      fbRect(fb, vpW, vpH, x0 - 6, top - 6, 19 * sc + 12, bottom - top + 10, tapGlow > 0.5 ? 10 : 36);
+      if (tapGlow > 0.45) fbRect(fb, vpW, vpH, x0 - 7, top - 7, 19 * sc + 14, bottom - top + 12, 7);
     }
-    // Housing column: black outline, dark stone, a lit left edge and a shaded right one
-    fbRectFill(fb, vpW, vpH, x0 - 5, base - 1, w + 10, lip - base + 1, 0);
-    fbRectFill(fb, vpW, vpH, x0 - 4, base + 3, w + 8, lip - base - 3, 5);
-    fbRectFill(fb, vpW, vpH, x0 - 4, base + 3, 2, lip - base - 3, 6);
-    fbRectFill(fb, vpW, vpH, x0 + w + 1, base + 3, 3, lip - base - 3, 1);
-    for (let k = 1; k * 13 < lip - base - 4; k++) {                        // stacked stone courses
-      const sy = base + 3 + k * 13;
-      fbRectFill(fb, vpW, vpH, x0 - 2, sy, w + 3, 1, 54);
-      fbRectFill(fb, vpW, vpH, x0 + (k & 1 ? 8 : w - 10), sy - 12, 1, 12, 54);
-    }
-    // Cap: a dome (rounded top corners) in a black outline, sunk into the collar by depth
-    fbRectFill(fb, vpW, vpH, x0 + 3, cT - 1, w - 6, 1, 0);
-    fbRectFill(fb, vpW, vpH, x0 + 1, cT, 2, 1, 0);
-    fbRectFill(fb, vpW, vpH, x0 + w - 3, cT, 2, 1, 0);
-    fbRectFill(fb, vpW, vpH, x0, cT + 1, 1, base - cT - 1, 0);
-    fbRectFill(fb, vpW, vpH, x0 + w - 1, cT + 1, 1, base - cT - 1, 0);
-    fbRectFill(fb, vpW, vpH, x0 + 3, cT, w - 6, 1, hit ? 7 : 8);
-    fbRectFill(fb, vpW, vpH, x0 + 1, cT + 1, w - 2, base - cT - 1, hit ? 14 : 8);
-    if (base - cT > 6) {
-      fbRectFill(fb, vpW, vpH, x0 + 4, cT + 2, w - 14, 2, hit ? 7 : 14);   // highlight
-      fbRectFill(fb, vpW, vpH, x0 + w - 8, cT + 2, 3, 2, 7);               // specular glint
-    }
-    fbRectFill(fb, vpW, vpH, x0 + 1, base - 3, w - 2, 3, 2);               // darker base band
-    // Collar: the housing's lit lip the cap sinks into, drawn over the cap's foot
-    fbRectFill(fb, vpW, vpH, x0 - 5, base - 1, w + 10, 1, 0);
-    fbRectFill(fb, vpW, vpH, x0 - 4, base, w + 8, 2, 6);
-    fbRectFill(fb, vpW, vpH, x0 - 4, base + 2, w + 8, 1, 0);
+    const cap = { "8": hit ? 14 : 8, "A": hit ? 7 : 36, "7": 7 };
+    const ring = { "O": 50, "S": 54 };
+    // One pass per part: a 2 px black outline under every cell, then the cells. The cap is clipped at the
+    // ring's top row so what sinks disappears into the ring.
+    const part = (keys, dy, clipY, outline) => {
+      for (let r = 0; r < BTN_ART.length; r++) {
+        const row = BTN_ART[r];
+        for (let c = 0; c < row.length; c++) {
+          const col = keys[row[c]];
+          if (col === undefined) continue;
+          const x = x0 + c * sc, y = top + r * sc + dy;
+          const h = Math.min(sc, clipY - y);
+          if (h <= 0) continue;
+          if (outline) fbRectFill(fb, vpW, vpH, x - 2, y - 2, sc + 4, Math.min(sc + 4, clipY - y + 2), 0);
+          else fbRectFill(fb, vpW, vpH, x, y, sc, h, col);
+        }
+      }
+    };
+    const capClip = ringY + sc;
+    part(cap, d, capClip, true); part(cap, d, capClip, false);
+    // The ring's shadow on the deck top, then the ring over the cap's foot
+    fbRectFill(fb, vpW, vpH, x0 + 2 * sc, bottom, 15 * sc, 3, 54);
+    part(ring, 0, bottom + 2, true); part(ring, 0, bottom, false);
   }
 
   // Shot 02's deck A button (baked into the terrace machine layers, cap rows 139..146 over its ring) pushed
@@ -1853,48 +1863,41 @@
     }
   }
 
-  // What the glass shows below the characters, near to far, all in the terrace's left-right order (the inside
-  // pass mirrors it): the far edge of the control deck as a continuous stone lip along the bottom (y 198..210,
-  // Shot 02's deck stone) with the A button and the joystick standing ON it, and behind it the bench seat, a
-  // wooden plank at the sprites' scale whose top (y 184) carries both characters' feet and whose front edge
-  // shows above the lip.
-  const INSIDE_LIP_Y = 198, INSIDE_PLANK_Y = 184;
+  // What the glass shows below the characters: Shot 02's control deck at ×3, one continuous piece along the
+  // bottom of the view between the camera and the characters, in the terrace deck's own material and trim:
+  // its far edge (a black line), the tan deck top, the sunlit bevel and the stone lip blocks with their
+  // grout, running on under the bezel. The A button's ring and the joystick's base plate stand on the deck
+  // top. The characters stand on a floor behind it (INSIDE_FLOOR_Y, hidden), so the deck's far edge
+  // (INSIDE_DECK_Y) crosses them at the chest, below the mouth, and hides their lower bodies and feet.
+  const INSIDE_DECK_Y = 185, INSIDE_FLOOR_Y = 214, INSIDE_BAR_Y = 76;
   // Where Moy and Zip stand from Shot 04's settle on (terrace order): Moy clear of the joystick, Zip facing
   // the A button across a gap its press row's lunge closes, its ties stopping short of Moy.
-  const INSIDE_MOY_X = 112, INSIDE_ZIP_X = 240;
-  function drawInsideBench(buf, vpW, vpH, ox, oy, sc) {
-    // Shot 02's seat plank (5 native rows: sunlit bevel, plank, grain, under-bevel shadow) at x sc, 70 native
-    // long so both characters' feet stand on it, centred between their terrace positions
-    const w = 70 * sc, x0 = 188 - Math.floor(w / 2) - ox, y0 = INSIDE_PLANK_Y - oy;
-    fbRectFill(buf, vpW, vpH, x0 - 1, y0 - 1, w + 2, 5 * sc + 2, 0);
-    fbRectFill(buf, vpW, vpH, x0, y0, w, sc, 37);
-    fbRectFill(buf, vpW, vpH, x0, y0 + sc, w, 3 * sc, 28);
-    fbRectFill(buf, vpW, vpH, x0, y0 + 2 * sc, w, 1, 30);
-    fbRectFill(buf, vpW, vpH, x0, y0 + 4 * sc, w, sc, 33);
-    for (let k = 1; k < 6; k++) fbRectFill(buf, vpW, vpH, x0 + Math.round(w * k / 6), y0 + sc + 2, 2 * sc, 1, 30);
-  }
-  function drawInsideDeckLip(buf, vpW, vpH, ox, oy) {
-    const x0 = 40 - ox, x1 = 344 - ox, y0 = INSIDE_LIP_Y - oy;
-    fbRectFill(buf, vpW, vpH, x0, y0, x1 - x0, 1, 0);
-    fbRectFill(buf, vpW, vpH, x0, y0 + 1, x1 - x0, 1, 31);           // sunlit edge
-    fbRectFill(buf, vpW, vpH, x0, y0 + 2, x1 - x0, 4, 29);           // deck top
-    fbRectFill(buf, vpW, vpH, x0, y0 + 6, x1 - x0, 8, 34);           // deck front
-    for (let sx = 52; sx < 344; sx += 36) fbRectFill(buf, vpW, vpH, sx - ox, y0 + 6, 1, 8, 54);
+  const INSIDE_MOY_X = 96, INSIDE_ZIP_X = 230;
+  function drawInsideDeck(buf, vpW, vpH, ox, oy) {
+    const x0 = 36 - ox, w = 312, y0 = INSIDE_DECK_Y - oy;
+    fbRectFill(buf, vpW, vpH, x0, y0, w, 2, 0);                     // far edge
+    fbRectFill(buf, vpW, vpH, x0, y0 + 2, w, 12, 29);               // deck top
+    fbRectFill(buf, vpW, vpH, x0, y0 + 14, w, 3, 31);               // sunlit bevel
+    fbRectFill(buf, vpW, vpH, x0, y0 + 17, w, 15, 34);              // stone lip
+    for (let gx = 45; gx < 348; gx += 54) fbRectFill(buf, vpW, vpH, gx - ox, y0 + 17, 3, 15, 54);
+    fbRectFill(buf, vpW, vpH, x0, y0 + 32, w, 3, 54);
   }
 
-  // The deck joystick, Shot 02's dark ball on a stick, the A button's partner: drawn in the terrace's
-  // left-right order at x 62 so the inside pass stands it on the deck lip at the bottom-RIGHT, seen from
-  // behind: a socket in the lip, a stick rising from it, the navy ball with a white highlight, a black outline
-  // and a 1 px light rim that lifts it off the dark bezel. tilt leans the stick (px at the ball).
+  // The deck joystick, Shot 02's navy ball on a dark stick standing in a round base plate, the A button's
+  // partner: drawn in the terrace's left-right order at x 56 so the inside pass stands it on the deck top at
+  // the bottom-RIGHT: the plate on the deck top, the stick rising from it, the navy ball with a white
+  // highlight, a black outline and a 1 px light rim. tilt leans the stick (px at the ball).
   let insideMirrorBuf = null;
   function drawInsideJoystick(buf, vpW, vpH, ox, oy, tilt = 0) {
-    const sx = 62 - ox, baseY = INSIDE_LIP_Y - oy;
-    fbRectFill(buf, vpW, vpH, sx - 6, baseY, 13, 3, 0);              // the stick's socket in the lip
-    fbRectFill(buf, vpW, vpH, sx - 5, baseY + 1, 11, 1, 54);
-    const ballY = 155 - oy, r = 10;
+    const sx = 56 - ox, plateY = INSIDE_DECK_Y + 8 - oy;
+    // Base plate: Shot 02's dark round plate at ×3, outlined
+    fbEllipseFill(buf, vpW, vpH, sx, plateY, 18, 8, 0);
+    fbEllipseFill(buf, vpW, vpH, sx, plateY, 16, 6, 54);
+    fbRectFill(buf, vpW, vpH, sx - 9, plateY - 4, 18, 1, 50);
+    const ballY = 158 - oy, r = 10;
     const bx = sx + tilt;
-    // Stick: outline, light core, shade, leaning from the socket to the ball
-    const top = ballY + r - 2, bot = baseY;
+    // Stick: outline, light core, shade, leaning from the plate to the ball
+    const top = ballY + r - 2, bot = plateY;
     for (let y = top; y <= bot; y++) {
       const u = (bot - y) / Math.max(1, bot - top);
       const cx = Math.round(sx + tilt * u);
@@ -1909,11 +1912,19 @@
     fbCircleFill(buf, vpW, vpH, bx - 3, ballY - 3, 3, 13);
     fbRectFill(buf, vpW, vpH, bx - 5, ballY - 6, 3, 2, 7);
   }
+  function fbEllipseFill(fb, vpW, vpH, cx, cy, rx, ry, col) {
+    for (let dy = -ry; dy <= ry; dy++) {
+      const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry))));
+      fbRectFill(fb, vpW, vpH, cx - half, cy + dy, 2 * half + 1, 1, col);
+    }
+  }
 
   // Shared "Inside the Game Machine CRT Looking Out" renderer (reused across Shots 03, 04, and 05!)
   // Depth order: 1) Muted sunrise sky + distant sea + exterior Castle Hill parapet (far/mid muted)
-  //              2) Full-saturation terrace sprites + the deck's A button and joystick, mirrored left-right
+  //              2) Full-saturation terrace sprites behind the control deck with its A button and joystick,
+  //                 mirrored left-right
   //              3) Foreground CRT glass UI (mirrored mini-Moy boot icon, hollow cyan loading bar, glass FX)
+  //                 under the screen glass (drawScreenGlass: scanlines, shaded corners, glare, switch-on)
   //              4) Dark rounded interior CRT housing bezel + corner mounting bolts + internal LED!
   function renderInsideCRTFrame(fb, vpW, vpH, framing, opts, drawChars, drawGlassFX) {
     const t = state.time;
@@ -2006,9 +2017,8 @@
       if (!insideMirrorBuf || insideMirrorBuf.length !== n) insideMirrorBuf = new Uint8Array(n);
       const mb = insideMirrorBuf;
       mb.fill(255);
-      drawInsideBench(mb, vpW, vpH, ox, oy, 3);
       drawChars(rampsFocus, ox, oy, mb);
-      drawInsideDeckLip(mb, vpW, vpH, ox, oy);
+      drawInsideDeck(mb, vpW, vpH, ox, oy);
       drawCRTLipButton(mb, vpW, vpH, ox, oy, opts.btnDepth || 0, !!opts.btnHit, opts.btnGlow || 0);
       drawInsideJoystick(mb, vpW, vpH, ox, oy, opts.stickTilt || 0);
       const k = 383 - 2 * ox;
@@ -2037,11 +2047,10 @@
     fbRectFill(fb, vpW, vpH, icx - 4, icy - 1, 3, 3, 7);
     fbRectFill(fb, vpW, vpH, icx + 2, icy - 1, 3, 3, 7);
 
-    // Hollow glowing cyan loading bar across lower-mid glass (unfilled right half stays transparent!)
-    // The bar spans x 92..292, leaving the right lip to the joystick (Shot 02's wake bar has the same margins),
-    // and y 154..171 including its outline: the band between a ×3 character's mouth and its feet standing on
-    // the plank, so it crosses their lower bodies and never a face or the feet.
-    const bx = 92 + shudderX - ox, by = INSIDE_PLANK_Y - 29 - oy, bw = 200, bh = 16;
+    // Hollow glowing cyan loading bar across the upper glass (unfilled right half stays transparent!)
+    // The bar spans x 92..292 (Shot 02's wake bar has the same margins) and y 75..92 including its outline:
+    // the sky between the boot icon and the top of a ×3 character's highest hop, so it never crosses a face.
+    const bx = 92 + shudderX - ox, by = INSIDE_BAR_Y - oy, bw = 200, bh = 16;
     fbRect(fb, vpW, vpH, bx - 1, by - 1, bw + 2, bh + 2, 0);
     fbRect(fb, vpW, vpH, bx, by, bw, bh, barCol);
     fbRect(fb, vpW, vpH, bx + 1, by + 1, bw - 2, bh - 2, barCol);
@@ -2060,15 +2069,8 @@
 
     if (drawGlassFX) drawGlassFX(bx, by, bw, bh, ox, oy);
 
-    // Subtle curved glass corner specular reflections + faint peripheral CRT scanlines (never covering faces!)
-    fbLine(fb, vpW, vpH, ax + 12 - ox, ay + 14 - oy, ax + 26 - ox, ay + 6 - oy, 27);
-    fbLine(fb, vpW, vpH, ax + 14 - ox, ay + 18 - oy, ax + 22 - ox, ay + 13 - oy, 7);
-    fbLine(fb, vpW, vpH, ax + aw - 12 - ox, ay + 14 - oy, ax + aw - 26 - ox, ay + 6 - oy, 27);
-    for (let y = ay + 8; y < ay + ah - 6; y += 6) {
-      const sy = y - oy;
-      fbLine(fb, vpW, vpH, ax + 3 - ox, sy, ax + 11 - ox, sy, overload >= 2 ? 8 : 59);
-      fbLine(fb, vpW, vpH, ax + aw - 12 - ox, sy, ax + aw - 4 - ox, sy, overload >= 2 ? 8 : 59);
-    }
+    // The screen glass over everything seen through it (scanlines, corner shade, glare; switching on)
+    drawScreenGlass(fb, vpW, vpH, ax - ox, ay - oy, aw, ah, opts.switchOn);
 
     // 4) Dark rounded interior CRT cabinet housing bezel + animated inner rim, mounting bolts & internal LED!
     const bezelImg = assets["s03_crt_bezel.png"];
@@ -2104,12 +2106,62 @@
     fbRectFill(fb, vpW, vpH, lx + 1, ly + 1, 2, 2, 7);
   }
 
+  // The inside view's screen glass (Shots 03, 04 and 05), laid over the whole picture under the bezel so
+  // the view reads as looking out through the console's screen; the terrace shots carry none of it. Every
+  // change is a MOY64 palette map (BUNDLE.tints glassLine / glassShade / glassGlare) placed per pixel by
+  // a fixed rule or the 4x4 ordered dither, so the picture stays in the palette:
+  //   - a 1 px scanline every third row of the glass (2 px of picture between lines);
+  //   - a shade that deepens toward the glass's rounded corners (dithered in from an ellipse, then deeper);
+  //   - a soft diagonal glare streak and a thin second one across the upper right, fading out above the
+  //     characters' heads.
+  // switchOn (Shot 03's local time) draws its first three frames as the glass switching on: a bright line
+  // across the black glass, the line opening to a band of picture, then the whole picture flashing bright.
+  function drawScreenGlass(fb, vpW, vpH, gx, gy, gw, gh, switchOn) {
+    const line = BUNDLE.tints.glassLine, shade = BUNDLE.tints.glassShade, glare = BUNDLE.tints.glassGlare;
+    const sf = switchOn !== undefined && switchOn < 3 / 12 ? Math.floor(switchOn * 12 + 1e-6) : -1;
+    const hw = gw / 2, hh = gh / 2;
+    const band = sf === 0 ? 0 : (sf === 1 ? Math.round(gh * 0.2) : gh);
+    for (let ly = 0; ly < gh; ly++) {
+      const y = gy + ly;
+      if (y < 0 || y >= vpH) continue;
+      const row = y * vpW, by = BAYER4[y & 3];
+      const v = (ly + 0.5 - hh) / hh;
+      const off = Math.abs(ly + 0.5 - hh);
+      for (let lx = 0; lx < gw; lx++) {
+        const x = gx + lx;
+        if (x < 0 || x >= vpW) continue;
+        const i = row + x;
+        if (sf >= 0 && sf < 2) {
+          // Switching on: black outside the open band, a white edge with a cyan glow along it
+          if (off > band + 1.5) { fb[i] = 0; continue; }
+          if (off > band - 0.5) { fb[i] = Math.abs(lx + 0.5 - hw) < hw * 0.92 ? 7 : 27; continue; }
+        }
+        const th = (by[x & 3] + 0.5) / 16;
+        const u = (lx + 0.5 - hw) / hw;
+        const d2 = u * u + v * v;
+        let c = fb[i];
+        // Glare: two diagonal streaks across the upper right, thinning out with depth
+        const g = lx + ly * 1.25 - gw * 0.80;
+        const fade = Math.max(0, 1 - ly / 72);
+        const gl = (Math.max(0, 1 - Math.abs(g) / 7) + (Math.abs(g - 17) < 1.5 ? 0.8 : 0)) * fade;
+        if (sf === 2 ? th < 0.75 : gl > th) { fb[i] = glare[c]; continue; }
+        let lvl = (d2 - 1.10) / 0.45 > th ? 1 : 0;
+        if ((d2 - 1.55) / 0.35 > th) lvl = 2;
+        if (ly % 3 === 2) lvl = Math.min(2, lvl + 1);
+        if (lvl === 1) c = line[c];
+        else if (lvl === 2) c = shade[c];
+        fb[i] = c;
+      }
+    }
+  }
+
   function renderShot03(fb, vpW, vpH, framing) {
     // Shot 03 (9.00..11.75 s -> lt = 0.0..2.75 s): Inside Machine Looking Out — Slow Load & Coughed Pixel!
     // Owner rules (2026-12-04): Moy is its library sheet x3 (no cloth!),
-    // loading bar opens EMPTY from Shot 02's wake -> chunk 1 -> chunk 2 -> dead stall -> cough,
-    // and the unlabelled button stands on its housing at the bottom left, fading from Shot 02's tap glow. drawChars places
-    // everything in the terrace's left-right order; renderInsideCRTFrame mirrors it (Moy ends up right).
+    // the glass switches on (a bright line opening to the picture, frames 0-2), the loading bar opens EMPTY
+    // from Shot 02's wake -> chunk 1 -> chunk 2 -> dead stall -> cough, and the unlabelled button stands on
+    // the deck at the bottom left, fading from Shot 02's tap glow. drawChars places everything in the
+    // terrace's left-right order; renderInsideCRTFrame mirrors it (Moy ends up right).
     const t = state.time;
     const lt = ((t % 2.75) + 2.75) % 2.75;
     const lit = state.lighting;
@@ -2122,9 +2174,9 @@
     const tapGlow = lt < 0.75 ? (1.0 - lt / 0.75) : 0;
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
-      shudderX, fillPx, coughDip, btnGlow: tapGlow,
+      shudderX, fillPx, coughDip, btnGlow: tapGlow, switchOn: lt,
     }, (rampsFocus, ox, oy, fb) => {
-      // Moy x3 on the bench plank (terrace order x 160, so the glass shows it right of centre, facing the
+      // Moy x3 behind the deck (terrace order x 160, so the glass shows it right of centre, facing the
       // bar): it bounces happily as the first chunk lights, waits and blinks through the stall, leans in,
       // jumps at the cough, tracks the stray pixel down, blinks and smiles.
       const B = charBeat("moy", "close", [
@@ -2132,7 +2184,7 @@
         ["idle", 0.08], ["lean_right", 0.30, { loop: false }], ["surprised", 0.30, { loop: false }],
         ["track", 0.70, { loop: false }], ["blink", 0.25, { loop: false }], ["idle", 1.0],
       ], lt);
-      drawBeat(fb, vpW, vpH, "moy", "close", B, 160 - ox, INSIDE_PLANK_Y - oy, { scale: 3 });
+      drawBeat(fb, vpW, vpH, "moy", "close", B, 160 - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
     }, (bx, by, bw, bh, ox, oy) => {
       // Glitch scanline flash + COUGHED STRAY PIXEL arcing off the 2nd loading chunk!
       if (lt >= 1.52 && lt <= 1.76) {
@@ -2140,9 +2192,9 @@
       }
       if (lt >= 1.62 && lt <= 2.45) {
         const u = (lt - 1.62) / 0.78;
-        const px = bx + bw - 51 - u * 44; // leaves the left end of the 2nd chunk, arcing left
-        const py = by + 10 - Math.sin(Math.min(u * 2.2, 1) * Math.PI) * 18 + u * u * 68;
-        if (py + oy < 206) {
+        const px = bx + bw - 51 - Math.sqrt(u) * 104; // leaves the left end of the 2nd chunk, arcing left past Moy
+        const py = by + 10 - Math.sin(Math.min(u * 2.2, 1) * Math.PI) * 18 + u * u * 100;
+        if (py + oy < INSIDE_DECK_Y - 8) {
           fbRect(fb, vpW, vpH, px - 1, py - 1, 9, 9, 0);
           fbRect(fb, vpW, vpH, px, py, 7, 7, 7);
           fbRectFill(fb, vpW, vpH, px + 1, py + 1, 5, 5, 27);
@@ -2153,9 +2205,9 @@
 
   function renderShot04(fb, vpW, vpH, framing) {
     // Shot 04 (11.75..14.25 s -> lt = 0.0..2.50 s): Inside Machine Looking Out — Impatient Zip!
-    // Moy and Zip are their library sheets x3 standing on the plank, whole-body hopping 2->4->6 Hz with sneakers
-    // visible. They stand far enough apart that Zip's ties, trailing toward Moy once Zip turns to the button,
-    // stop short of Moy's body.
+    // Moy and Zip are their library sheets x3 standing behind the deck, Zip whole-body hopping 2->4->6 Hz.
+    // They stand far enough apart that Zip's ties, trailing toward Moy once Zip turns to the button, stop
+    // short of Moy's body.
     const t = state.time;
     const lt = ((t % 2.50) + 2.50) % 2.50;
     const lit = state.lighting;
@@ -2177,18 +2229,17 @@
         ["idle", 0.37], ["worried", 0.80], ["track", 1.0, { loop: false }],
       ], lt);
 
-      // Zip x3 comes up from the grass beyond the bench's end, hops onto the plank and skids along it to Moy's
-      // side, side-eyes Moy, hops faster and faster (2 -> 4 -> 6 Hz, the impatient row's faces escalating),
-      // twitches and locks its eyes down onto the button, turning to face it.
+      // Zip x3 runs in from the side behind the deck and skids to a stop crowding Moy over, side-eyes Moy,
+      // hops faster and faster (2 -> 4 -> 6 Hz, the impatient row's faces escalating), twitches and locks its
+      // eyes down onto the button, turning to face it.
       if (lt >= 0.20) {
         const ZX = INSIDE_ZIP_X;
-        let zx = ZX, zy = INSIDE_PLANK_Y, pose = "skid", fi = 0, flip = true, sweatY = -1;
+        let zx = ZX, zy = INSIDE_FLOOR_Y, pose = "skid", fi = 0, flip = true, sweatY = -1;
         if (lt < 0.36) {
-          // The hop up onto the plank: an arc, the hop row's rise and apex
+          // The run in from under the bezel: the run row's strides
           const v = (lt - 0.20) / 0.16;
-          zx = Math.round(372 + (300 - 372) * v);
-          zy = Math.round(INSIDE_PLANK_Y + 14 * (1 - v) - Math.sin(v * Math.PI) * 18);
-          pose = "hop"; fi = v < 0.4 ? 1 : 2;
+          zx = Math.round(392 + (300 - 392) * v);
+          pose = "run"; fi = charFrameAt("zip", "close", "run", lt - 0.20, true);
         } else if (lt < 1.00) {
           const u = Math.min(1, (lt - 0.36) / 0.30);
           zx = Math.round(300 + (ZX - 300) * ease(u));
@@ -2196,7 +2247,7 @@
           else { pose = "impatient"; fi = 0; }  // the side-eye at Moy
           if (u < 1 && props) {
             for (let p = 0; p < 3; p++) {
-              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 30 + p * 12 - ox, 172 - p * 9 - oy);
+              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 30 + p * 12 - ox, INSIDE_DECK_Y - 12 - p * 9 - oy);
             }
           }
         } else if (lt < 2.02) {
@@ -2208,11 +2259,11 @@
           fi = p < 0.45 ? (up ? 1 : 2) : (up ? 3 : 4);
           if (up) zy -= 6;
           if (p >= 0.75) {
-            sweatY = Math.round(112 + (((p - 0.75) / 0.25) % 1) * 26);
+            sweatY = Math.round(142 + (((p - 0.75) / 0.25) % 1) * 26);
             if (props) {
               for (let s2 = 0; s2 < 2; s2++) {
                 const su = (((p - 0.75) * 3.6 + s2 * 0.5) % 1);
-                blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx - 18 + s2 * 34 - ox, Math.round(84 - su * 22) - oy);
+                blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx - 18 + s2 * 34 - ox, Math.round(114 - su * 22) - oy);
               }
             }
           }
@@ -2232,7 +2283,7 @@
         }
       }
       // Moy is drawn over Zip, so Zip's streaming ties pass behind it
-      drawBeat(fb, vpW, vpH, "moy", "close", MB, moyX - ox, INSIDE_PLANK_Y - oy, { scale: 3 });
+      drawBeat(fb, vpW, vpH, "moy", "close", MB, moyX - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
     });
   }
 
@@ -2275,7 +2326,7 @@
     const pressed = s05Contact(f);
     const released = !pressed && s05Contact(f - 1);
     // The cap's depth is where the contact corner lands; computed from the frame's metadata at x3.
-    const zipX = INSIDE_ZIP_X, zipY = INSIDE_PLANK_Y;
+    const zipX = INSIDE_ZIP_X, zipY = INSIDE_FLOOR_Y;
     let depth = released ? -1 : 0;
     if (pressed) {
       const ent = CHARS.zip.close, fr = charRow("zip", "close", zPose).frames[zFi];
@@ -2302,6 +2353,20 @@
       boltRattle: stage >= 2,
     }, (rampsFocus, ox, oy, fb) => {
       const props = assets["props_sheet.png"];
+      // The wet brass burp's steam billowing up from behind the deck in the gap between the two, behind both
+      if (f >= S05_BURP && props) {
+        const lb = lt - S05_BURP / 12;
+        const count = stage === 3 ? 5 : 3;
+        for (let i = 0; i < count; i++) {
+          const su = (lb * 1.55 + i * 0.21) % 1;
+          const px = Math.round(152 + (i % 2) * 14 + su * 12) - ox;
+          const py = Math.round(INSIDE_DECK_Y - 4 - su * 64) - oy;
+          const sz = su > 0.65 ? 0 : (su > 0.30 ? 1 : 2);
+          const rects = [[0, 12, 8, 8], [10, 11, 12, 10], [24, 10, 16, 12]];
+          const [rx, ry, rw, rh] = rects[sz];
+          blitSprite(fb, vpW, vpH, props, rx, ry, rw, rh, px, py);
+        }
+      }
       const z = drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, zipX - ox, zipY - oy, { scale: 3 });
       if (zPose === "press" && zFi === 2 || (stage >= 2 && pressed)) {
         // Speed ticks off Zip's back as it drives in
@@ -2336,34 +2401,20 @@
         mFi = flinch ? 1 : charFrameAt("moy", "close", "worried", lt);
         mdx = flinch ? -1 : 0;
       }
-      drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, INSIDE_MOY_X + mdx * 3 - ox, INSIDE_PLANK_Y - oy, { scale: 3 });
+      drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, INSIDE_MOY_X + mdx * 3 - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
 
       // Flying cyan exertion droplets bursting off Zip's sweatband in Stage 3
       if (stage === 3) {
         for (let d = 0; d < 2; d++) {
           const u = ((lt - S05_STAGE3 / 12) * 3.5 + d * 0.5) % 1;
           const dx = Math.round(zipX + 30 + u * 18) - ox;
-          const dy = Math.round(102 - Math.sin(u * Math.PI) * 12 + d * 9) - oy;
+          const dy = Math.round(132 - Math.sin(u * Math.PI) * 12 + d * 9) - oy;
           fbRect(fb, vpW, vpH, dx - 1, dy - 1, 6, 6, 0);
           fbRectFill(fb, vpW, vpH, dx, dy, 4, 4, 27);
           fbRectFill(fb, vpW, vpH, dx + 1, dy + 1, 1, 1, 7);
         }
       }
 
-      // The wet brass burp's steam billowing up from the bottom-right glass lip
-      if (f >= S05_BURP && props) {
-        const lb = lt - S05_BURP / 12;
-        const count = stage === 3 ? 5 : 3;
-        for (let i = 0; i < count; i++) {
-          const su = (lb * 1.55 + i * 0.21) % 1;
-          const px = Math.round(52 + (i % 2) * 16 + su * 22) - ox;
-          const py = Math.round(198 - su * 64) - oy;
-          const sz = su > 0.65 ? 0 : (su > 0.30 ? 1 : 2);
-          const rects = [[0, 12, 8, 8], [10, 11, 12, 10], [24, 10, 16, 12]];
-          const [rx, ry, rw, rh] = rects[sz];
-          blitSprite(fb, vpW, vpH, props, rx, ry, rw, rh, px, py);
-        }
-      }
     }, (bx, by, bw, bh, ox, oy) => {
       // Stage 3 foreground glass FX: glitch static along the loading bar, and on each slam sparks bursting
       // up off the (mirrored) cap
