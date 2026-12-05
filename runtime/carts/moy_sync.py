@@ -7,7 +7,6 @@
 #   system_pull         a board's /console.json document
 #   merge_system        a browser's system/settings into a board's Settings
 #   SystemReceiver      a board's apply of a system batch (the VM's)
-#   StoreWatcher        the browser half: moy_sync_watch.py
 """Commit-shaped store sync between the wasm head and a board (#197 mode 2,
 moycore plan 3.4 -- the PUSH half; the pull half is the webhost's
 GET /carts.json + GET /files.json, native/moy_net/moy_webhost.c, and the

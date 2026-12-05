@@ -6,7 +6,6 @@
 #   WebHost.poll       the C poll, its events, the parked request, the update
 #   WebHost.answer_vm  the routes the VM answers: /run, /update, /official, /wifi, the system root
 #   WebHost.browsers   the paired browsers (and WebHost.forget, one or all)
-#   make_webhost       the WebHost every console injects: console_webhost.py
 """Serve the moybyte web console FROM the console, over the device's own WiFi.
 
 The server is the kernel's (native/moy_net/moy_webhost.c, whose header is the
@@ -28,7 +27,7 @@ console behind it:
     GET  /console.json  the console's portable Settings and its badges  [sealed]
     POST /sync      a batch for the system root, merged into them       [sealed]
 
-The last two are a host built with `system`: `ConsoleSystem` on a console,
+The last two are a host built with `system`: `console_webhost.ConsoleSystem` on a console,
 which re-applies what changed, and `StoreSystem` on a Zero, which only keeps
 it. The board is of record either way, so a page's theme and Settings come
 back on its next load, and which keys a page may change is
@@ -49,8 +48,11 @@ keys file and the console's password) is read at START, never at
 construction: a board builds this before its store is up. A host built with
 no folder (a test, the dev server) is open end to end.
 
+A console builds its WebHost with `console_webhost.make_webhost`, a Zero in
+`zero_host.serve`.
+
 FIRMWARE UPDATES ARE TWO BACKENDS behind one route. A board WITH GLASS
-(`ConsoleUpdate`) hands the glass back: the request turns the web console off
+(`console_webhost.ConsoleUpdate`) hands the glass back: the request turns the web console off
 and opens the update screen (runtime/system/update_ui.py), whose confirms are taps on
 the board -- nothing installs unattended. A HEADLESS board
 (`zero_host.ZeroUpdate`) drives the install from its own poll. `screen` in the
