@@ -102,21 +102,6 @@ class SettingsToggles:
         if pl is not None:
             pl.pace.steady_mode(on)
 
-    def second_keyboard(self):
-        """The keyboard that can become player two, or None.
-
-        A board qualifies only when it has a SECOND keyboard: the T-Deck's
-        paired Bluetooth one, alongside the physical C3 keyboard it already
-        has (or the CoreS3's Gamepad face beside a BLE keyboard). On the
-        touch-only boards a BLE keyboard IS `ws.keyboard` -- the only one
-        there is -- so handing it to player two would leave player one with
-        nothing to press."""
-        ws = self.ws
-        ble = getattr(ws, "ble_keyboard", None)
-        if ble is None or ble is ws.keyboard:
-            return None
-        return ble if getattr(ble, "set_player", None) is not None else None
-
     def set_crisp_pixels(self, on, persist=True):
         """Flip the CRISP PIXELS composite (Settings row, capability-gated) and
         persist it. The mode lives on the SYSTEM canvas (set_crisp_scale --
