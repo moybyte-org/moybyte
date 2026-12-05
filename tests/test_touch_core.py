@@ -83,3 +83,25 @@ def test_map_point_scales_then_flips_then_clamps_both_ends():
     assert mi.map_point(10 + 1640, 21 + 865, 1280, 800, False, False, False,
                         1640, 865, 10, 21) == (1279, 799)
     assert mi.map_point(9, 20, 1280, 800, False, False, False, 1640, 865, 10, 21) == (0, 0)
+
+
+def test_an_edges_bands_stretch_its_last_counts_back_out():
+    """moy_touch.h's THE EDGES: inside the last band a point moves out by
+    each band it crosses, its width times the band's gain; past the bands
+    it is as read; each end of each axis is its own edge, in the
+    controller's axes, before the swap."""
+    bands = ((15, 179), (25, 173), (35, 166), (45, 160))
+    flat = ()
+    edges = (bands, flat, flat, ((10, 192),))
+
+    def at(x, y, swap=False):
+        return mi.map_point(x, y, 1664, 896, swap, False, False,
+                            edge_w=1664, edge_h=896, edges=edges)
+    assert at(45, 448) == (45, 448)                    # the last bound: as read
+    assert at(35, 448) == (32, 448)                    # 10 counts at 160/128: 12.5
+    assert at(15, 448) == (6, 448)                     # 45 - (1600 + 1660 + 1730) / 128
+    assert at(5, 448) == (0, 448)                      # past the glass: clamped
+    assert at(1650, 448) == (1650, 448)                # x's high end has no bands
+    assert at(800, 890) == (800, 892)                  # y's: 6 counts in at 1.5x
+    assert mi.map_point(800, 890, 896, 1664, True, False, False, edge_w=1664, edge_h=896,
+                        edges=edges) == (892, 800)     # the bands are the controller's

@@ -10,7 +10,7 @@
 //                                  IRQ the i2c0 row's MOY_HW_I2C0_PAD_INT
 //   MOY_INPUT_TOUCH_KIND           MOY_TOUCH_GT911, _GSL3680, _AXS or _FT6X36, and its
 //     _ADDR, _YX, _CLEAR_FIRST, _SWAP, _FLIP_X, _FLIP_Y, _RAW_W, _RAW_H,
-//     _RAW_X0, _RAW_Y0, _EXTRAPOLATE, _HOLD_MS, _FW and _FW_LEN (the GSL3680's
+//     _RAW_X0, _RAW_Y0, _EDGE_W, _EDGE_H, _EDGES, _EXTRAPOLATE, _HOLD_MS, _FW and _FW_LEN (the GSL3680's
 //     firmware), and the palm rejection's _SMALL, _LARGE (the chip's size
 //     unit) and _NEAR (px), measured per board, none where undefined
 //     (moy_touch.h); its pins are the i2c0 row's MOY_HW_I2C0_TOUCH_INT (the
@@ -358,6 +358,11 @@ static void gsl_reset(void *ctx, bool before) {
 #define MOY_INPUT_TOUCH_RAW_X0 0
 #define MOY_INPUT_TOUCH_RAW_Y0 0
 #endif
+#ifndef MOY_INPUT_TOUCH_EDGE_W
+#define MOY_INPUT_TOUCH_EDGE_W 0
+#define MOY_INPUT_TOUCH_EDGE_H 0
+#define MOY_INPUT_TOUCH_EDGES {{{0}}}
+#endif
 
 bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
     #ifdef MOY_INPUT_TOUCH_KIND
@@ -368,6 +373,8 @@ bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
             .raw_x0 = MOY_INPUT_TOUCH_RAW_X0, .raw_y0 = MOY_INPUT_TOUCH_RAW_Y0,
             .swap = MOY_INPUT_TOUCH_SWAP, .flip_x = MOY_INPUT_TOUCH_FLIP_X,
             .flip_y = MOY_INPUT_TOUCH_FLIP_Y,
+            .edge_w = MOY_INPUT_TOUCH_EDGE_W, .edge_h = MOY_INPUT_TOUCH_EDGE_H,
+            .edges = MOY_INPUT_TOUCH_EDGES,
         };
         moy_touchdev_init(&s_touch, MOY_INPUT_TOUCH_KIND, MOY_INPUT_TOUCH_ADDR, &m,
                           MOY_INPUT_TOUCH_EXTRAPOLATE, 0.5f, MOY_INPUT_TOUCH_HOLD_MS);
