@@ -68,20 +68,15 @@ def test_a_tap_takes_its_tile_and_the_picture_shows_the_plate_round_it(tmp_path)
 
 
 def test_a_page_let_go_whole_gives_its_pictures_back(tmp_path):
-    """`Engine.forget`: every layer a decoded picture held goes back, and
-    the next frame that draws a picture makes and fills the engine again."""
+    """`Engine.forget`: the engine, and the C picture body's pixels with it,
+    goes; the next frame that draws a picture makes and fills it again."""
     ws, drv, e = _live(tmp_path)
-    held = [got[1] for got in e.pics.cache.values()]
-    assert held and all(getattr(lay, "_comp", None) is not None for lay in held)
-    released = []
-    for lay in held:
-        real = lay.release
-        lay.release = lambda real=real, lay=lay: (released.append(lay), real())
+    assert e.pics.used > 0
     e.forget()
-    assert e.pics is None and len(released) == len(held)
+    assert e.pics is None
     e.open()
     _settle(ws, drv)
-    assert e.pics is not None and e.pics.cache, "drawn again from the puts"
+    assert e.pics is not None and e.pics.used > 0, "drawn again from the puts"
 
 
 LUA_PICS = '''ui.app("Pics", { icon = "image" })

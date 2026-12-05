@@ -131,15 +131,11 @@ class PicEngine:
         return self.x.pics_sizes()
 
     def release(self):
-        """Every decoded picture let go: its page let go whole
-        (`Engine.forget`)."""
-        for got in self.cache.values():
-            _let_go(got)
-        self.cache.clear()
-        self.used = 0
+        """Its page let go whole (`Engine.forget`): the covers it was lent
+        and the layers its drawers answered go; the decoded pixels are the C
+        body's and go with the engine it is part of (`uit_free`)."""
         self.carts.clear()
-        self.owed.clear()
-        self.seen.clear()
+        self._drawn = []
 
     def forget_own(self, key):
         """The app put or dropped own picture `key`: its pixels let go.
