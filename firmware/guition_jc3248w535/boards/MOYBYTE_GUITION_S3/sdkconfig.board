@@ -166,6 +166,17 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 # and the 2 KB it carries above IDF's default is internal SRAM.
 CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
 
+# NimBLE's host task on core 0, with the radios, input and the flush feeder,
+# so a connected pad's or keyboard's traffic never preempts the VM on core 1
+# (native/moy_kernel/moy_tasks.h has the split). sdkconfig.ble pins it to
+# core 1 so that MicroPython's `bluetooth` module's IRQ handlers share the
+# VM's core; this image builds without that module (MICROPY_PY_BLUETOOTH 0,
+# mpconfigboard.h), the host task runs the kernel's C callbacks under
+# spinlocks (native/moy_input/moy_ble_task.c), and the P4s run it on core 0.
+# Its priority is NimBLE's own (configMAX_PRIORITIES - 4, no Kconfig names
+# it), above the flush feeder's.
+CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y
+
 # NimBLE's host pools are static (.bss), not allocated by nimble_port_init:
 # the kernel's BLE task starts and stops the host (native/moy_input/
 # moy_ble_task.c), and the internal-SRAM budget was measured with the pools

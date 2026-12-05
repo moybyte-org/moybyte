@@ -4,7 +4,7 @@
 //   moy_kernel.boot_failed(text)   what the console's failed boot said
 //   moy_kernel.mode()              'start', 'safe' or 'repl'
 //   moy_kernel.test(kind)          DEV: 'vm_start' or 'heap' on the next boot; restarts
-//   moy_kernel.feed()              the console's frame: feeds the task watchdog (#160)
+//   moy_kernel.feed()              a console's frame or a Zero's turn: feeds the task watchdog (#160)
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
 //   moy_kernel.watchdog([reset])   (armed, timeout_ms, max_gap_ms, frames)
 //   moy_kernel.kstop(n)            DEV: n soft resets of the VM, heaps printed

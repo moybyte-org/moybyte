@@ -3235,6 +3235,39 @@ def _largest_band(figure):
     return SUITE_LARGEST_STEPS * (1 << (figure.bit_length() - 1)) // 16 if figure > 0 else 0
 
 
+STUCK_TURN = ("import zero_host\n"
+              "def _stuck():\n"
+              "    while True:\n"
+              "        pass\n"
+              "zero_host._TURN[0] = _stuck\n"
+              "zero_host.pump()\n")
+
+
+@needs("headless")
+def test_zx_a_turn_that_never_ends_restarts_the_board(zero):
+    """The serving loop feeds the kernel's task watchdog once a turn
+    (zero_host.pump, #105): the loop the suite ran this far was watched,
+    its longest gap under the timeout, and a turn that never ends panics the
+    board into a crash record naming the watchdog and a restart that serves
+    again."""
+    _armed, timeout_ms, gap_ms, turns = zero.peek("__import__('moy_kernel').watchdog()")
+    print("%s: %d turns watched, the longest gap %d ms of %d" % (
+        zero.name, turns, gap_ms, timeout_ms))
+    assert turns > 0, "the serving loop never fed the watchdog"
+    assert gap_ms < timeout_ms
+    r = Z.Repl(zero.b.ser)
+    r.enter(clean=False)
+    r.ser.write(STUCK_TURN.encode() + b"\x04")
+    r.ser.flush()
+    time.sleep(timeout_ms / 1000 + 10)
+    # the panic restarted the board under the open port: a reset through
+    # esptool attaches again and waits for the serving line
+    zero.restart()
+    rec = zero.peek("__import__('moy_crash').last()")
+    print("%s: the crash record %r" % (zero.name, rec))
+    assert rec is not None and rec["kind"] == "task_wdt", rec
+
+
 @needs("headless")
 def test_zy_the_suite_keeps_the_board_s_ram(zero):
     """The soak's question asked of the suite itself (owner, 2026-11-27,

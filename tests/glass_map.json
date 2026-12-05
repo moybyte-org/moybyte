@@ -653,6 +653,8 @@
   {"test": "tests/test_zero_on_glass.py::test_zy_a_session_soak_keeps_the_board_s_ram", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_zy_a_session_soak_keeps_the_board_s_ram"},
   {"test": "tests/test_zero_on_glass.py::test_works_offline_installs_the_console_and_remove_takes_it_back", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_works_offline_installs_the_console_and_remove_takes_it_back"},
   {"test": "tests/test_zero_on_glass.py::test_works_offline_installs_the_console_and_remove_takes_it_back", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_works_offline_installs_the_console_and_remove_takes_it_back"},
+  {"test": "tests/glass/test_web.py::test_zx_a_turn_that_never_ends_restarts_the_board", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_zx_a_turn_that_never_ends_restarts_the_board"},
+  {"test": "tests/glass/test_web.py::test_zx_a_turn_that_never_ends_restarts_the_board", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_zx_a_turn_that_never_ends_restarts_the_board"},
   {"test": "tests/test_zero_on_glass.py::test_zy_the_suite_keeps_the_board_s_ram", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_zy_the_suite_keeps_the_board_s_ram"},
   {"test": "tests/test_zero_on_glass.py::test_zy_the_suite_keeps_the_board_s_ram", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_zy_the_suite_keeps_the_board_s_ram"},
   {"test": "tests/test_zero_on_glass.py::test_zz_the_board_is_given_back", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_zz_the_board_is_given_back"},
