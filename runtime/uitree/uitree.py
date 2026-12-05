@@ -3085,7 +3085,8 @@ def row(key, **p):
     centres it on its parent, each side's fills sharing that side's room.
     wrap=True packs its children from its start at their natural widths
     (a group as wide as its widest child), gap= apart, one that does not
-    fit starting a line under them."""
+    fit starting a line under them; on a placed page each line is a row
+    tall, the stack giving the row its lines."""
     return _node("row", key, p, _caller())
 
 

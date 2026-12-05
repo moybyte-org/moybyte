@@ -494,7 +494,8 @@ path of its own (owner, 2026-10-29). A long document is a `text_view` or a
 - `wrap=True` packs its children from its start at their natural widths (a
   group as wide as its widest child), one that does not fit starting a line
   under them (the desk home's buttons); in a group's column the row stands
-  at its cell;
+  at its cell; on a placed page each line is a row tall and the stack gives
+  the row its lines (Notes' tools in a narrow window);
 - a row of buttons wider than its room closes its gaps, then stands its
   labelled icon buttons as their icons alone, from the end, until it fits;
   a row from a model's cells (`ui.rows(dir="row")`) keep their labels and

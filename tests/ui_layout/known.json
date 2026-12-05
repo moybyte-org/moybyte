@@ -508,27 +508,6 @@
    ]
   },
   {
-   "why": "Notes' tool row (eight icon buttons at their natural widths, ui.row(\"tools\")) in the desk window the docked keyboard narrows to 385 px: the vault pane keeps its 280 px (start=280) and the note's row runs past the window. Needs the vault to give way (a pane min=) or the row to wrap, which moves every Notes golden.",
-   "keys": [
-    "offside cart:moybyte.notes build button copy @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button copy @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button copy @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button cut @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button cut @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button cut @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button follow @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button follow @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button follow @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button paste @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button paste @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button paste @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button redo @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button redo @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button select @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button select @p4_1024x600_fs1/default"
-   ]
-  },
-  {
    "why": "The music editor's channel badge, drawn by its canvas (editor_music) at the font scale into a pill laid out for scale 1: 1 px of the number past its clip at fs2, all of it at fs3 (guition_p4 fs3 draws the pill with no number).",
    "keys": [
     "clipped runtime.editor_music music_page canvas badge \"1\" @elecrow_p4_1024x600_fs2/default",
