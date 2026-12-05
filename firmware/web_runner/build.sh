@@ -449,7 +449,7 @@ ROSTER="${MOYBYTE_WEB_CARTS:-$("${PY}" "${REPO_ROOT}/tools/gen_device_carts.py" 
 import base64, json, os, sys
 root, out = sys.argv[1], sys.argv[2]
 sys.path.insert(0, os.environ["REPO_ROOT"])
-from runtime.moy_sync import is_binary
+from runtime.moy_sync_watch import is_binary
 bundle = {}
 n = 0
 for cart in sys.argv[3:]:

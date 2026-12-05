@@ -241,12 +241,12 @@ def test_a_theme_packages_font_crosses_both_ways_as_its_bytes(tmp_path):
 def test_a_recorded_sound_crosses_from_the_browser_to_the_board_and_back(tmp_path):
     """A cart's recording (SPEC.md 8.4: `{"clip": "clip_00.pcm"}` in its
     sounds.json, 16-bit mono at 11,025 Hz) through the real wire both ways:
-    the browser's watcher (runtime/carts/moy_sync's StoreWatcher) ships it
+    the browser's watcher (runtime/carts/moy_sync_watch's StoreWatcher) ships it
     in BINARY_PART pieces to the board's POST /sync (moy_sync_apply.c), and
     the board's pull (moy_webhost.c) hands it back as its bytes. Two full
     seconds of samples are no UTF-8, so a text rule loses it on either side."""
     import base64
-    from runtime.carts import moy_sync
+    from runtime.carts import moy_sync_watch
     pcm = bytes((i * 151 + (i >> 8)) & 255 for i in range(44100))
     sounds = '{"sfx": [{"clip": "clip_00.pcm", "name": "Recording"}], "music": []}'
     web = tmp_path / "web"
@@ -256,7 +256,7 @@ def test_a_recorded_sound_crosses_from_the_browser_to_the_board_and_back(tmp_pat
     (web / "hop.moy" / "clip_00.pcm").write_bytes(pcm)
     board = _store(tmp_path)
     h = wh.WebHost(str(board))
-    w = moy_sync.StoreWatcher(str(web))
+    w = moy_sync_watch.StoreWatcher(str(web))
     w._snap = {}                          # a fresh page: everything is new
     w.sweep()
     sent = []

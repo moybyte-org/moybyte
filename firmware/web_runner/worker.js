@@ -1076,10 +1076,10 @@ function vfsExists(p) {
     try { mp.FS.stat(p); return true; } catch (e) { return false; }
 }
 
-// The shelf's cart folders (moy_sync.folders_json), from the moment the
+// The shelf's cart folders (moy_sync_watch.folders_json), from the moment the
 // store's rules are bound.
 function cartNames() {
-    return VFS ? JSON.parse(mp.pyimport("moy_sync").folders_json(VFS.carts)) : [];
+    return VFS ? JSON.parse(mp.pyimport("moy_sync_watch").folders_json(VFS.carts)) : [];
 }
 
 // A dropped `.moy` zip onto the shelf, unpacked, named and adopted by the
