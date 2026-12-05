@@ -316,13 +316,13 @@ renders the owner chose from):
    a Python item with no section) has no menu, and a tap on it opens its
    app, on a handheld its card's one Open row.
 7. **The handheld control center** grew from the battery's component
-   (`popover.ControlCenter`): `cc_ui`'s page, the console's group (Volume,
-   Brightness where there is a panel light, Wi-Fi where there is a radio:
-   the browser page has neither), then each app's rows in a group under its app's
+   (`popover.ControlCenter`): `cc_ui`'s page, the console's group (the
+   battery's level where the board reads one, Volume, Brightness where
+   there is a panel light, Wi-Fi where there is a radio: the browser page
+   has neither), then each app's rows in a group under its app's
    name, the page scrolling, its first view ending 6 px under the first
-   app's group, over a 50% scrim. The battery has no row: the bar's glyph
-   shows it low (the danger ink under 15%) and charging (a bolt), and
-   Settings keeps its exact level.
+   app's group, over a 50% scrim. The bar's glyph shows the battery low
+   (the danger ink under 15%) and charging (a bolt).
 8. **A paused game shows the bar** on a handheld, so the cluster and the
    control center are reachable from the pause card. A popover the bar
    opens there (the system menu, the control center) is the topmost
@@ -1986,8 +1986,8 @@ flat card: the wifi panel is Settings' Wi-Fi page
 networks as a menu) over the component's own UI context, the power rows are
 the control center's console group with the battery's line in place of
 Wi-Fi (`cc_ui`), the
-calendar is `month_ui`'s page (the engine's `ui.month`), and the battery's level reads None on every board
-today (no board measures one), its line then reading Battery. An app that
+calendar is `month_ui`'s page (the engine's `ui.month`), and the battery's line reads Battery where the
+board reads no level. An app that
 asks for the Wi-Fi page (`Workstation.open_wifi_panel`) still gets Settings'
 page in console mode. An app's status item's menu (`popover.StatusMenu`)
 and its group in the handheld's control center are one page of the rows its
@@ -2145,7 +2145,7 @@ consistent where the hardware allows):
 | difference | reason |
 |---|---|
 | the T-Deck and the Guition S3 have no desktop mode | §8.1's last paragraph: one canvas that is the game raster; a 3.5" glass at the tap floor; the S3's PSRAM reserve |
-| `battery` draws nothing on a board without a gauge | the board reports `None` (CLAUDE.md's rule) and the widget is dropped at resolve, noted once |
+| `battery` is not laid out where the board's gauge reads no cell | the gauge reports `None` for the level and the charge (CLAUDE.md's rule) and the bars resolve without the widget (`Appearance._status_bars`), again when a cell comes or goes; a console with no gauge at all still draws the glyph |
 | the carousel's motion may degrade on a board | measured frame cost (§8.10), recorded in #66, never theme data |
 | the Guition P4 rotates a bar strip when its pixels moved, side bars included since their on-glass check | its scan-out is portrait and the desk landscape (`native/moy_glass/moy_present_rot.c`); narrow rotated blocks have wedged the PPA (§8.11) |
 

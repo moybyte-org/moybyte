@@ -1201,7 +1201,7 @@
     "pad_notes": "b3a498ab99847caee7aa966eb15f3f9b43efc60d010eeeb4a16cc15ae4d05bb9",
     "pad_paint": "e91cb0a8582d4d8f0ba720bc00889c8a4f699e528230bca6791f6e79e77c1423",
     "pad_paint_more": "3fcc1889387914a55e2dd7727da142e685cc449e45000a1c70ec2419696c76c6",
-    "pad_play_sheet": "140bd05ceac173a310cb1f8c3cad82a4e4ebbc3c784a862cce0a51bd3e3eb73e",
+    "pad_play_sheet": "dc9f08af8e7a376406875ed9c7964fb9a216f840a1df5bd2e4d988d3728f18e9",
     "pad_settings": "8096634a9edf6cbe507f74a915806cef2e10c5648b8903c8ff94502952220ba7",
     "pad_sysmenu": "87a7ecb466e6e41a8874733fb8b3e9a74ac9b137bdaca901580592d1f94f4aad"
   },
@@ -1241,7 +1241,7 @@
     "status_battery_charging": "501b35b74e7f8f1135572e929db953425ac52892c89f53c80787dd5ac228c41b",
     "status_battery_low": "672ac69856640ef9e62902d2a422c408eb21ae48016d9d65c420597cf136d901",
     "status_cc": "5b1fca454e72423cca283832dd8c0c5e734babb7f3b2c7c305d9d99480914d5f",
-    "status_cc_panel": "5f99f04758e1b202798817557ea5bb1558d6f2731bac114f512e86faac3b98c9",
+    "status_cc_panel": "7e5801dc09ce022ab060f1efd92a7e0fba2e922bca449be9c7fcb763f88d92dd",
     "status_cc_scrolled": "343c2ba8b689af656c69d413ad5c97891b0cb9609d453574fff99d6f18db190e",
     "status_paused_bar": "77b19105d5e1e3e18bb51852672ffb2c0242a9b4e7c2ce50994f62fa984055f0",
     "status_vmstop": "c71187b24cebc9f52c45822c57a1e82e1dd7945604cc76d1391d9f967477480c"
