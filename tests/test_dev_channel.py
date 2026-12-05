@@ -619,7 +619,7 @@ def test_a_store_with_no_room_stops_the_upload_plainly_and_on_screen(
     ch.run(ws, "recv %d 512 %s" % (len(EVERY_BYTE), dst))
     said = _said(capsys)
     assert said[-1] == "RECV ERR store full after 512 of %d bytes" % len(EVERY_BYTE)
-    assert ws.noted == [("CAN'T ADD CART", "the store is full", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
     assert not (tmp_path / "main.aot.new").exists()
 
 
@@ -1053,7 +1053,7 @@ def test_a_failure_at_the_payload_rate_is_said_there_before_going_back(
             2000000) in host.said
     assert host.mod.rate == 115200
     assert host.raw.data == bytearray()
-    assert ws.noted == [("CAN'T ADD CART", "the store is full", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
     assert not (tmp_path / "main.aot.new").exists()
 
 
@@ -1555,7 +1555,7 @@ def test_a_full_store_is_said_plainly_to_moy_push_and_on_screen(tmp_path, capsys
     pump(ws, ch, stdin)
     said = _said(capsys, "moy-")
     assert said[0] == "moy-ok" and said[1].startswith("moy-err big.moy/main.wasm: store full")
-    assert ws.noted == [("CAN'T ADD CART", "the store is full", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
     assert not list(tmp_path.rglob("*.new"))
 
 
