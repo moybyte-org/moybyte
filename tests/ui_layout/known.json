@@ -2,13 +2,6 @@
  "about": "The layout check's findings of 2026-12-05 (tools/ui_layout.py, tests/test_ui_layout.py): each key a finding of one run (board glass and font scale / goldens plan), grouped by why it stands. A key no run finds any more fails its run until it leaves the list; a finding not listed fails too.",
  "groups": [
   {
-   "why": "The Music app's Add a station page under the docked keyboard: its room shrinks and the page's foot squeezes Cancel and Add to 12 px tall rather than scrolling (guition_s3, touch).",
-   "keys": [
-    "small runtime.music_app build button add @guition_s3_480x320_fs1/music",
-    "small runtime.music_app build button cancel @guition_s3_480x320_fs1/music"
-   ]
-  },
-  {
    "why": "The desk's rows and buttons (26-30 px) on the Waveshare P4's 7-inch glass: 3.9-4.4 mm against chrome.MIN_TAP_MM's 4.5 mm (31 px there). The desk metric class sizes its rows for the desk glasses (layout_base.CLASSES) and the tap floor (#203) grows the chrome only, not a page's rows.",
    "keys": [
     "small cart:moybyte.notes build link +new/open @p4_1024x600_fs1/console",
@@ -421,11 +414,14 @@
     "small runtime.files_app files_page button v_name @guition_s3_480x320_fs1/default",
     "small runtime.files_app files_page button v_open @guition_s3_480x320_fs1/default",
     "small runtime.files_app files_page button v_with @guition_s3_480x320_fs1/default",
+    "small runtime.music_app build button add @guition_s3_480x320_fs1/music",
+    "small runtime.music_app build button cancel @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button home @guition_s3_480x320_fs1/music_noaudio",
     "small runtime.music_app build button louder @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button main @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button quieter @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button wifi @guition_s3_480x320_fs1/music",
+    "small runtime.music_app build field name @guition_s3_480x320_fs1/music",
     "small runtime.music_app build field url @guition_s3_480x320_fs1/music",
     "small runtime.music_app build slider vol @guition_s3_480x320_fs1/music",
     "small runtime.music_app build tabs tab @guition_s3_480x320_fs1/default",

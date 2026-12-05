@@ -1156,8 +1156,8 @@
     "web_console": [294, 8]
   },
   "tdeck_320x240_fs1_music": {
-    "music_add": [10, 5],
-    "music_add_https": [10, 5],
+    "music_add": [12, 10],
+    "music_add_https": [12, 11],
     "music_bar_paused": [0, 0],
     "music_cc": [84, 31],
     "music_files": [31, 34],
