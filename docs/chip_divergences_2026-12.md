@@ -30,7 +30,7 @@ not a gap; a row nobody chose is.
 | PSRAM memtest at boot | off | off (`sdkconfig.p4`) | none | DECIDED in each `sdkconfig.board` ("closes an inherited asymmetry"; the XIAO's #105) | the boot's bad-PSRAM detector |
 | Optimisation level | `-O2`; the XIAO `-Os` | `-O2` | `-Os` | consoles and XIAO DECIDED (`sdkconfig.board`); C3 INHERITED from MicroPython's `sdkconfig.riscv`, which the P4 does not take; per-module `-Os` (shell, SSH, loaders) is chip-agnostic | none; the C3's matches the XIAO's reason |
 | Core pinning | the VM core 1; audio feeder core 1; a native module and a service core 1; input, flush, radio core 0 | the VM core 1; audio feeder core 0 (A/B'd 2026-11-05); modules and services core 0 | one core | DECIDED: `native/moy_kernel/moy_tasks.h`, each P4 `mpconfigboard.h`, `native/moy_elf/moy_os_proc.c` | none |
-| The BLE host task (NimBLE) | core 1, the VM's, at `configMAX_PRIORITIES - 4`, above the VM | core 0 | no BLE | INHERITED: MicroPython's `sdkconfig.ble` pins it to core 1 so MicroPython's `bluetooth` module shares the VM's core, and every S3 board builds with that module off (`MICROPY_PY_BLUETOOTH 0`); the P4s do not take `sdkconfig.ble` | a connected BLE pad's or keyboard's traffic preempts the VM on the S3s, the opposite of the core split `moy_tasks.h` describes |
+| The BLE host task (NimBLE) | core 0, at `configMAX_PRIORITIES - 4` | core 0 | no BLE | DECIDED (#105) in each S3 console's `sdkconfig.board`, over MicroPython's `sdkconfig.ble`, which pins it to core 1 for its `bluetooth` module (off on every board: `MICROPY_PY_BLUETOOTH 0`); the priority is NimBLE's own on both chips | none |
 | Task watchdog | 15 s, panics, armed by the console's frame feed (`native/moy_kernel/moy_wd.c`); the XIAO's by its serving loop's turn | the same | 15 s, panics, armed by the serving loop's turn | consoles DECIDED (GitHub issue 160); the Zeros DECIDED (#105): `device/zero_host.py`'s `pump` feeds it, each Zero's `sdkconfig.board` panics, `tests/glass/test_web.py` hangs a turn on glass | none |
 | Interrupt watchdog | 800 ms | 800 ms | 300 ms | INHERITED: ESP-IDF's default rises with PSRAM | none |
 | Stack overflow detection | canary at a context switch only | hardware stack guard (IDF default) | canary only | INHERITED: the C3's guard is off by MicroPython's `sdkconfig.c3usb` (ESP-IDF issue 14456) | an S3 overflow is caught later, or as corruption |
@@ -87,11 +87,10 @@ Handled elsewhere: the P4's native code runs without an I-cache invalidate
 (the p4icache branch), and the S3's native code moves from
 internal SRAM to PSRAM (the natpsram branch).
 
-1. **The S3s' BLE host shares the VM's core, above it.** Pin it to core 0 on
-   the three S3 consoles (`CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y` in each
-   `sdkconfig.board`, with a comment naming why `sdkconfig.ble`'s reason does
-   not hold here), and A/B a Lua cart's frame with a BLE pad connected on the
-   T-Deck.
+1. **The S3s' BLE host shares the VM's core, above it.** DECIDED: the three
+   S3 consoles pin it to core 0 (`CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y` in
+   each `sdkconfig.board`, which says why `sdkconfig.ble`'s reason does not
+   hold here); the A/B is on #105.
 2. **Float determinism across chips is guarded for libm alone.** Either
    compile the cart-visible C (the Lua VM, libmoy's binding, MicroPython's
    float ops) with `-ffp-contract=off` on every board, or prove with a
