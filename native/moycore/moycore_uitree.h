@@ -38,7 +38,13 @@
  *                               sets the desk unit and the pointer itself
  *   e:pane_ask(node, what, arg) -> uit_pane_ask's answer
  *   e:panes()                   -> the last pass's panes (uit_panes) as a list of ints
+ *   e:stop(i)                   -> the last frame's stop i's id (uit_stop), nil past the last
  *   e:error() e:error_code() e:free()
+ *
+ * Beside it the global `__moy_key()`, which the layer takes for ui.key and
+ * ui.mods: the run's frame key event, the same where it is a press (else 0)
+ * and the modifiers held now (moycore_run.h's SNAP_KEY_EVENT, SNAP_KEY_PRESS
+ * and SNAP_MODS), three 0s with no run.
  *
  * Included by native/moycore/moycore_lua.c and opened when the build has
  * native/moy_uitree (MOYCORE_UITREE), with the prop check's global beside it
@@ -53,6 +59,7 @@
 
 #include "moy_uitree.h"
 #include "moycore_lua.h"
+#include "moycore_run.h"
 #include "moycore_uitree_check.h"
 
 #define MOYCORE_UIT_MT "moy.uitree"
@@ -527,6 +534,25 @@ static int l_uit_focused(lua_State *L)
     return 1;
 }
 
+static int l_uit_stop(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    char buf[64];
+    if (uit_stop(e, moycore_uit_int(L, 2), buf, sizeof buf) < 0)
+        return 0;
+    lua_pushstring(L, buf);
+    return 1;
+}
+
+static int l_moy_key(lua_State *L)
+{
+    const int32_t *s = moycore_run_cur != NULL ? moycore_run_cur->snap : NULL;
+    lua_pushinteger(L, s ? s[SNAP_KEY_EVENT] : 0);
+    lua_pushinteger(L, s ? s[SNAP_KEY_PRESS] : 0);
+    lua_pushinteger(L, s ? s[SNAP_MODS] : 0);
+    return 3;
+}
+
 /* Where node KEY (ROWKEY/KEY: a list row's cell of it) was drawn by the last
  * frame: x, y, w, h, else nothing. */
 static int l_uit_rect(lua_State *L)
@@ -605,7 +631,7 @@ static void moycore_uitree_open(lua_State *L)
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},
-        {"back_popover", l_uit_back_popover}, {"focused", l_uit_focused},
+        {"back_popover", l_uit_back_popover}, {"focused", l_uit_focused}, {"stop", l_uit_stop},
         {"popover", l_uit_popover}, {"rect", l_uit_rect}, {"hints", l_uit_hints}, {"leave", l_uit_leave},
         {"dump", l_uit_dump}, {"error", l_uit_error}, {"error_code", l_uit_error_code},
         {"free", l_uit_free},
@@ -620,6 +646,8 @@ static void moycore_uitree_open(lua_State *L)
     lua_pop(L, 1);
     lua_pushcfunction(L, l_uit_new);
     lua_setglobal(L, "__moy_uitree");
+    lua_pushcfunction(L, l_moy_key);
+    lua_setglobal(L, "__moy_key");
     moycore_uitree_check_open(L);
 }
 

@@ -280,8 +280,10 @@ void uit_split_held(const uit_t *e, int32_t out[UIT_SP_N]);
 // whether it is shown (a pane with no tab on offer, a split with no child
 // shown, is not), its least size along axis `arg` (0 across, 1 down; pixels,
 // gutters in), its held size (pixels, -1 it grows), whether its tab value
-// `arg` (an index of its tabs= enum) is on offer. UIT_E_ARG for another node.
-enum { UIT_PQ_SHOWN, UIT_PQ_MIN, UIT_PQ_HELD, UIT_PQ_OFFERS };
+// `arg` (an index of its tabs= enum) is on offer, the desk unit the panes are
+// laid out by (pixels: uit_panes_set's, a run's frame its own). UIT_E_ARG for
+// another node.
+enum { UIT_PQ_SHOWN, UIT_PQ_MIN, UIT_PQ_HELD, UIT_PQ_OFFERS, UIT_PQ_UNIT };
 int uit_pane_ask(uit_t *e, int node, int what, int arg);
 // Whether optional state `slot` is absent.
 int uit_absent(const uit_t *e, int slot);
@@ -301,8 +303,8 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
 // as uit_frame, or below 0 where no run is open.
 int uit_run_frame(uit_t *e, void *target, int flags);
 // Whether the host took the way back the run's frame drawn last offered
-// (UIT_F_BACK: a page under the top one, a dialog, a popover, the back
-// role): 1 once, then 0. The front steps back before its next frame.
+// (UIT_F_BACK: a page under the top one, a dialog, a popover, a pane grown,
+// the back role): 1 once, then 0. The front steps back before its next frame.
 int uit_run_backed(void);
 // The front's canvas took this tick's keys (its keys= while it holds focus):
 // the run's next frame sees none of them (moy_ui_run_keys_taken).

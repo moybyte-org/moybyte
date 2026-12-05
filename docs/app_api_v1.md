@@ -433,10 +433,10 @@ function() ... end)`, a pane's `min=` `{ 224, 48 }` or by tab
 end)`. The engine lays them out and draws and drags their dividers; the
 front end keeps the pane the keys reach, which a press in a pane or a focus
 moved into one gives it, and writes its key to `focused=`. The workspace's
-keys (F6 and Shift+F6 step the pane, Ctrl+Shift+Enter grows it into
-`grown=`, Ctrl+0 puts every divider back, Ctrl+Alt+arrows move one) are
-Python's: a Lua run's keys reach it as typed characters, with no modifier
-and no function key.
+keys are the front end's on both tiers, traced alike: F6 and Shift+F6 step
+the pane, Ctrl+Shift+Enter grows it into `grown=` (Back or the chord again
+puts it back), Ctrl+0 puts every divider back, Ctrl+Alt+arrows move the
+pane's right or bottom divider 8 desk units.
 
 **The page and its regions**
 
@@ -784,7 +784,7 @@ A canvas in a rows' body, or a table's child that draws the table's rows
 |---|---|
 | `reads=` | the states its draw reads; the page's shift frames count them, and a read of another state is R01. A canvas that names none draws the frame after it whole |
 | `pointer=` | an action or hook `takes="pointer"`, handed a press and its drag and release in the canvas's own coordinates (`ev.kind` `"down"`, `"drag"`, `"up"`; `ev.x`, `ev.y`; `ev.row`), and on the system tier `"menu"` where a right click or a finger's long press asks for the menu of what is under it (a handler that has none ignores it); while a popover or a dialog is open only a canvas inside it takes a press. C reads `ut_point()` |
-| `keys=` | handed the frame's keys while the canvas holds focus, run as a handler, and answers true for keys it took, which the page then never sees; a canvas with no `keys=` is no stop. Python: `keys(i)` (`keys(i, row)` in a list's body), `i` the input; Lua: `keys = function() ... end` (`function(row)` in a list's body), reading `btnp()` and `keyp()`; C: `ut_canvas_keys(keys)` after `ut_canvas`, `keys()` answering non-zero (its row `ut_canvas_row()`), the module's export `_uitree_keys` |
+| `keys=` | handed the frame's keys while the canvas holds focus, run as a handler, and answers true for keys it took, which the page then never sees; a canvas with no `keys=` is no stop. Python: `keys(i)` (`keys(i, row)` in a list's body), `i` the input; Lua: `keys = function() ... end` (`function(row)` in a list's body), reading `btnp()`, `keyp()` and `ui.key()` (Keys, §4); C: `ut_canvas_keys(keys)` after `ut_canvas`, `keys()` answering non-zero (its row `ut_canvas_row()`), the module's export `_uitree_keys` |
 | `hint=` | the band's confirm word while it holds focus |
 | `h=`, `w=` | its size (a template); `ground=` the theme role painted under it |
 
@@ -1273,6 +1273,24 @@ permission for it, on every tier.
 `textmode(True)` for typing. A Python process reads raw input records,
 timestamped, with `moybyte.on("keys" | "touch" | "pad", fn)` and
 `moybyte.events(into)`.
+
+**Keys.** The frame's key event is the key and the modifiers held with it
+(`native/moy_input/moy_input.h`, A KEY EVENT): its code is the byte the key
+types with Shift applied and Ctrl not (`z` for Ctrl+Z, `!` for Shift+1), or
+a code above the bytes for a key that types none (F1 to F12, PgUp, PgDn,
+Home, End, and an arrow pressed with Ctrl, Alt or Super; an arrow alone is
+the d-pad's button). A Python app reads it off the input its `keys(i)` is
+handed: `i.key_event`, the code in the low 16 bits and the modifiers above
+(Ctrl 1, Shift 2, Alt 4, Super 8, shifted 16), a press where it differs
+from the frame before's, and `i.mods`, the modifiers held now. A Lua app
+reads the same from `ui.key()`, which answers the code (0 none), its
+modifiers and whether this frame is its press, and `ui.mods()`, with
+`ui.CTRL`, `ui.SHIFT`, `ui.ALT`, `ui.SUPER` and the codes `ui.F1` (F6 is
+`ui.F1 + 5`), `ui.LEFT`, `ui.RIGHT`, `ui.UP`, `ui.DOWN`, `ui.PGUP`,
+`ui.PGDN`, `ui.HOME` and `ui.END`. A page's build reads neither (B01).
+Every tier hands a Lua run the same three words (the run's snapshot,
+`native/moycore/moycore_run.h`'s `SNAP_KEY_EVENT`, `SNAP_KEY_PRESS`,
+`SNAP_MODS`), and none in a linked match.
 
 ## 5. Storage, files and other apps
 

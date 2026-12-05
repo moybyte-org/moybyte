@@ -2861,6 +2861,33 @@ T.sys = setmetatable({}, {
   __newindex = function(_, k) fail("S03", where(), "a write into ui.sys." .. tostring(k), "a read", "a write") end,
 })
 
+-- -- the keys ----------------------------------------------------------------------
+--
+-- ui.key(): the frame's key event, as a Python app's input carries it (its key_event): the
+-- code (the byte the key types with Shift applied and Ctrl not, else one of ui.F1 .. ui.END
+-- for a key that types none; 0 none), the modifiers held with it (ui.CTRL, ui.SHIFT, ui.ALT,
+-- ui.SUPER) and whether this tick is its press. ui.mods(): the modifiers held now. The run's
+-- moycore hands them (__moy_key); a build reads neither (B01).
+local KEYF = __moy_key
+__moy_key = nil
+T.CTRL, T.SHIFT, T.ALT, T.SUPER = 1, 2, 4, 8
+T.F1, T.LEFT, T.RIGHT, T.UP, T.DOWN, T.PGUP, T.PGDN, T.HOME, T.END =
+  0x101, 0x110, 0x111, 0x112, 0x113, 0x114, 0x115, 0x116, 0x117
+
+function T.key()
+  no_read_in_build("ui.key()", where())
+  if not KEYF then return 0, 0, false end
+  local ev, press = KEYF()
+  return ev & 0xFFFF, ev >> 16, press ~= 0
+end
+
+function T.mods()
+  no_read_in_build("ui.mods()", where())
+  if not KEYF then return 0 end
+  local _, _, mods = KEYF()
+  return mods
+end
+
 -- the page a site was on, by its title; an overlay's site names its overlay
 local function page_title(p)
   local t = p and p.root and render(p.root.a[1] or "") or ""

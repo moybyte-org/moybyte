@@ -44,7 +44,12 @@ enum {
     SNAP_ROOM_H,
     SNAP_SLOT,           // touch(1)..touch(4): x, y and SNAP_TOUCH_DOWN's flags, three
                          // words a slot (moy_input.h's CART SLOTS); 0 flags is nil
-    SNAP_LEN = SNAP_SLOT + 12,
+    SNAP_KEY_EVENT = SNAP_SLOT + 12,    // the frame's key event (moy_input.h's KEY EVENT:
+                                        // the code, the modifiers held with it above
+                                        // MOY_INPUT_MODS_AT), 0 none: an app's keys
+    SNAP_KEY_PRESS,      // the same where it is a press (it differs from the tick before's), else 0
+    SNAP_MODS,           // the modifiers held now, every source's (moy_input_mods)
+    SNAP_LEN,
 };
 
 // The audio queue: [n, (op, a, b, c) * n], int32, at most AQ_MAX a tick.
