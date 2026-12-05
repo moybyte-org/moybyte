@@ -53,10 +53,15 @@ _BEFORE = """
 import moy_docs as _jdocs
 import ssh_service as _jssh
 import setup_ui as _jsu
-def _jfile(p):
+def _jsum(p):
     try:
+        h = __import__('hashlib').sha256()
         with open(p, 'rb') as f:
-            return f.read()
+            b = f.read(512)
+            while b:
+                h.update(b)
+                b = f.read(512)
+        return __import__('binascii').hexlify(h.digest()).decode()
     except OSError:
         return None
 _jjump = ws.home.starter()
@@ -64,7 +69,7 @@ _jb = {
     'name': ws.system.get('name'), 'setup': ws.system.get('setup'),
     'theme': (ws.look.theme_name, ws.look.theme_variant),
     'pw': _jssh.is_set(ws), 'wifi': _jdocs.load_wifi(ws.carts_root),
-    'jump': None if _jjump is None else _jfile(_jjump['path'] + '/blocks.json'),
+    'jump': None if _jjump is None else _jsum(_jjump['path'] + '/blocks.json'),
     'windows': list(getattr(ws.wm, 'window_kinds', lambda: [])()),
 }
 def _jglass(r, ox=0, oy=0):
@@ -170,7 +175,7 @@ def _jtype(text):
         src.key(ord(c))
 def _jmade():
     p = ws.cart.get('path')
-    return None if p is None else (_jfile(p + '/blocks.json'), _jfile(_jjump['path'] + '/blocks.json'))
+    return None if p is None else (_jsum(p + '/blocks.json'), _jsum(_jjump['path'] + '/blocks.json'))
 """
 
 # What the walk changed, put back: each its own short command, since a
