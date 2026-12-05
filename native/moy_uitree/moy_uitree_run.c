@@ -11,6 +11,11 @@ typedef struct {
     int flags;
 } run_frame_t;
 
+static int run_hints(void *e, char *buf, size_t cap)
+{
+    return uit_hints((uit_t *)e, buf, cap);
+}
+
 static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t surf, int32_t face)
 {
     const run_frame_t *a = (const run_frame_t *)ud;
@@ -24,6 +29,7 @@ static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_u
     int32_t keys[2];
     moy_ui_run_role_keys(keys);
     uit_role_keys(a->e, keys[1], keys[0]);      // on the page the last frame drew, as a Python app's keys
+    moy_ui_run_hinter(run_hints, a->e);         // its band, for the console's system menu
     return uit_frame(a->e, c, s, surf.x, surf.y, surf.w, surf.h, flags, fs, input);
 }
 

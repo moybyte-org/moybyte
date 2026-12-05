@@ -423,6 +423,7 @@ SIGS = (
     ("moy_ui_run_cancel", [c.c_int], c.c_int),
     ("moy_ui_run_back", [c.c_int], c.c_int),
     ("moy_ui_run_page_title", [], c.c_char_p),
+    ("moy_ui_run_hints", [], c.c_char_p),
     ("moy_ui_api_paste", [c.c_void_p, c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_steps", [c.c_int32, c.c_int32], None),
@@ -853,6 +854,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         r_ = lib.moy_ui_run_page_title()
         return None if r_ is None else r_.decode("utf-8", "replace")
     m.api_run_page_title = api_run_page_title
+    def api_run_hints():
+        r_ = lib.moy_ui_run_hints()
+        return None if r_ is None else r_.decode("utf-8", "replace")
+    m.api_run_hints = api_run_hints
     def api_paste(ctx, text):
         p_, k_ = ctx_(ctx)
         text_b = bytes(text)

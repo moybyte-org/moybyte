@@ -517,6 +517,9 @@ class App(AppLayer):
         self.engine._ui.press_end()
         return True
 
+    def pad_roles(self):
+        return self.engine.pad_roles()
+
     def moved(self):
         """The page owes a frame (its band drawn before its focus landed): a
         window behind draws it again too."""
