@@ -160,8 +160,12 @@ code) and **host glue**.
 A screen written against it is a module: typed state (`ui.state`), actions
 and hooks with what they take (`ui.action`, `ui.hook`), and pages as
 functions that read no state. `tools/uitree_check.py` checks a module
-without drawing it; `tests/uitree_parity.py` holds a ported surface to the
-frames its old code drew.
+without drawing it; `tools/ui_layout.py` lays out every page the shell
+goldens' plans reach at every board's glass and text scale and ranks what
+the engine reports (texts cut or crowded, stops off their canvas, overlapping
+or under the board's tap floor), held by `tests/test_ui_layout.py` to
+`tests/ui_layout/known.json`; `tests/uitree_parity.py` holds a ported
+surface to the frames its old code drew.
 
 | file | what it is |
 |---|---|

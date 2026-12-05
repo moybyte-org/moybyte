@@ -448,8 +448,9 @@ int uit_dump(uit_t *e, char *buf, size_t cap);
 void uit_fits_on(uit_t *e, int on);
 // The last frame's records, each the id of the node the text drew for ("" the page's own: its
 // title, its band), that node's kind (0 the page's), how the toolkit fitted it
-// (MOY_UI_FIT_*), where it drew (x, y), its measured width, its room (-1: fitted to none) and
-// its text, in decimal and 0x1F-separated, each record ended by 0x1E. Answers the bytes; `buf`
+// (MOY_UI_FIT_*), where it drew (x, y), its measured width, the rows its ink may reach down
+// from y, the clip it drew under (x0, y0, x1, y1, ends excluded), its room (-1: fitted to
+// none) and its text, in decimal and 0x1F-separated, each record ended by 0x1E. Answers the bytes; `buf`
 // takes them where `cap` holds them all.
 int uit_fits(uit_t *e, char *buf, size_t cap);
 // Bytes the store holds: nodes, templates, ops, the pool, state.

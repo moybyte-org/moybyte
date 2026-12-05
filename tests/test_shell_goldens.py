@@ -587,9 +587,12 @@ def _axes(cfg):
 
 
 def _layout_name(cfg):
-    """The package a config's `layout` is installed as, or None."""
+    """The package a config's `layout` is installed as (its `layout_name`,
+    else its row's name's last word), or None."""
     if "layout" not in cfg:
         return None
+    if "layout_name" in cfg:
+        return cfg["layout_name"]
     return [k for k, v in CONFIGS.items() if v is cfg][0].rsplit("_", 1)[-1]
 
 
@@ -2652,6 +2655,32 @@ def capture(config_name, carts_dir, golden=None, moved=None):
         wallclock._now = now
 
 
+def _leave(ws, kind):
+    """Put back what a plan leaves process-wide: the console's run, its
+    services, the theme and the input `kind` it was built under."""
+    from runtime import ui_draw
+    ws.home.go_home()                   # the run in front ends: its canvas is the glass's
+    from runtime import scheduler
+    scheduler.SCHED.reset()        # a service a plan started is process-wide too
+    from runtime import notifications
+    notifications.NOTES.reset()    # ...and so is what it posted
+    from runtime import devices
+    devices.MIC[0] = 0             # ...and the microphone's holder
+    from runtime import moy_lora, moybyte
+    while moy_lora.owner():        # ...and the radio, Moy Mesh's service's
+        moybyte.end(moy_lora.owner())
+    from runtime.host import lora_sim
+    lora_sim.remove()
+    _ui().use_shape(None)          # the shape is process-wide: leave none behind
+    _ui().theme_uninstall()        # ...as is the installed package
+    ui_draw.input_kind(kind[0])    # ...and the input in use
+    ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
+    from runtime import layout_base
+    layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
+    ui_draw.keys_docked(False)
+    ws.app("terminal").close_session()   # ...and the shell's session
+
+
 def _capture(cfg, config_name, carts_dir, golden, moved):
     ws = _build(cfg, carts_dir)
     expect_bytes = ws.glass_canvas.w * ws.glass_canvas.h * 2  # RGB565
@@ -2672,26 +2701,7 @@ def _capture(cfg, config_name, carts_dir, golden, moved):
                     lambda: pixel_goldens.rgb565_rows(cv._buf, cv.w, cv.h),
                     cv.w, cv.h))
     finally:
-        ws.home.go_home()                   # the run in front ends: its canvas is the glass's
-        from runtime import scheduler
-        scheduler.SCHED.reset()        # a service a plan started is process-wide too
-        from runtime import notifications
-        notifications.NOTES.reset()    # ...and so is what it posted
-        from runtime import devices
-        devices.MIC[0] = 0             # ...and the microphone's holder
-        from runtime import moy_lora, moybyte
-        while moy_lora.owner():        # ...and the radio, Moy Mesh's service's
-            moybyte.end(moy_lora.owner())
-        from runtime.host import lora_sim
-        lora_sim.remove()
-        _ui().use_shape(None)          # the shape is process-wide: leave none behind
-        _ui().theme_uninstall()        # ...as is the installed package
-        ui_draw.input_kind(kind[0])    # ...and the input in use
-        ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
-        from runtime import layout_base
-        layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
-        ui_draw.keys_docked(False)
-        ws.app("terminal").close_session()   # ...and the shell's session
+        _leave(ws, kind)
     return out
 
 

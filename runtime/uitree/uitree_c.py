@@ -1426,16 +1426,19 @@ class CEngine(Engine):
     def fits(self):
         """The texts the last frame drew, as the toolkit measured and fitted
         them (`uit_fits`, armed by `_x.fits_on`): one (id, kind, how, x, y,
-        w, room, text) a text, `id` the node's ("" the page's own), `how`
-        moy_ui.h's MOY_UI_FIT_* (0 whole, 1 cut with an ellipsis, 2 cut bare)
-        and `room` -1 where the toolkit fitted it to none."""
+        w, h, clip, room, text) a text, `id` the node's ("" the page's own),
+        `how` moy_ui.h's MOY_UI_FIT_* (0 whole, 1 cut with an ellipsis, 2 cut
+        bare), `h` the rows its ink may reach down from `y`, `clip` (x0, y0,
+        x1, y1, ends excluded) what it drew under and `room` -1 where the
+        toolkit fitted it to none."""
         if not self._visiting():
             return []
         out = []
         for r in self._x.fits().split("\x1e")[:-1]:
-            f = r.split("\x1f", 7)
+            f = r.split("\x1f", 12)
             out.append((f[0], _KIND_NAMES[int(f[1])] if f[1] != "0" else "page", int(f[2]), int(f[3]),
-                        int(f[4]), int(f[5]), int(f[6]), f[7]))
+                        int(f[4]), int(f[5]), int(f[6]), (int(f[7]), int(f[8]), int(f[9]), int(f[10])),
+                        int(f[11]), f[12]))
         return out
 
     def dump(self):
