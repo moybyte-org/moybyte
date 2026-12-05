@@ -115,14 +115,37 @@ def _jtab(name):
             return _jglass((x + w // 2 - 4, y, 8, h))
         x += w
     return None
+def _jrows():
+    u = ws.block_ui
+    if getattr(u, '_jreal', None) is None:
+        real = u._jreal = u.draw_row
+        def rec(cv, k, x, y, w, h):
+            u._jy = y - k * h
+            real(cv, k, x, y, w, h)
+        u.draw_row = rec
+def _jrow_y(i):
+    u = ws.block_ui
+    return getattr(u, '_jy', u._host.box('lines')[1]) + i * int(u.s.row_h)
+def _jswipe(i):
+    u = ws.block_ui
+    if not u._host.still():
+        return 'moving'
+    x, y, w, h = u._host.box('lines')
+    top = _jrow_y(i)
+    if y <= top and top + int(u.s.row_h) <= y + h:
+        return None
+    a, b = y + h * 3 // 4, y + h // 4
+    if top < y:
+        a, b = b, a
+    k = getattr(ws, 'render_scale', 1)
+    return [(x + w // 2) * k, a * k, b * k]
 def _jnumber(i):
     u = ws.block_ui
     be = u.blocks_ed
     row = be.rows[i]
     b = row.block
     x0, x1 = u._slot_spans(b, be.slots(b), u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
-    rh = int(u.s.row_h)
-    return _jglass((x0, u._host.box('lines')[1] + i * rh, x1 - x0, rh))
+    return _jglass((x0, _jrow_y(i), x1 - x0, int(u.s.row_h)))
 def _jcell(v):
     u = ws.block_ui
     p = u.blk_pick
@@ -163,6 +186,8 @@ _AFTER = (
     " or ws._g['_jdocs'].save_wifi(ws._g['_jb']['wifi'], ws.carts_root)",
     "[ws.wm.close_window_kind(k) for k in list(getattr(ws.wm, 'window_kinds', lambda: [])())"
     " if k not in ws._g['_jb']['windows']]",
+    "getattr(ws.block_ui, '_jreal', None) is None or delattr(ws.block_ui, 'draw_row')"
+    " or delattr(ws.block_ui, '_jreal')",
 )
 
 
@@ -320,9 +345,18 @@ def _junior(w):
 def _faster(w):
     """Moy's page in the full Editor, his walk's 2 made a 4, and Play."""
     w.until("ws.block_ui._host.box('obj')", "the Blocks page")
+    w.b.pyexec("ws._g['_jrows']()", strict=True)     # where the outline's rows draw
     w.tap(w.val("ws._g['_jtab']('moy')"), "the moy tab")
     i, speed = w.until("ws._g['_jwalk']()", "Moy's rules")
     assert speed == 2, speed
+    for _ in range(8):                                # a short glass: the row swiped into view
+        sw = w.until("ws._g['_jswipe'](%d) != 'moving' and [ws._g['_jswipe'](%d)]" % (i, i),
+                     "the outline still")[0]
+        if sw is None:
+            break
+        w.b.swipe(sw[0], sw[1], sw[0], sw[2], frames=12)
+    else:
+        raise AssertionError("Moy's walk never came into view")
     w.tap(w.val("ws._g['_jnumber'](%d)" % i), "the walk's number")    # the row
     w.tap(w.val("ws._g['_jnumber'](%d)" % i), "the walk's number")    # its picker
     w.until("ws.block_ui.blk_pick is not None", "the number picker")
