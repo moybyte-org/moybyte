@@ -320,9 +320,9 @@ def sweep_carts(root=CARTS_DIR):
     except ImportError:
         CARTS_Z = None
     try:
-        import moy_carts
-        gone = moy_carts.sweep_store(root, CARTS_Z)
-        moy_carts.keep_record(root, os.listdir(root))
+        import moy_seed
+        gone = moy_seed.sweep_store(root, CARTS_Z)
+        moy_seed.keep_record(root, os.listdir(root))
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO sweep: the store was not swept:", exc)
         return 0
@@ -350,7 +350,8 @@ def seed_carts(root=CARTS_DIR):
         print("ZERO seed: no roster baked into this image")
         return 0
     try:
-        import moy_carts
+        import moy_seed
+        import moy_store_base
         # `ticks` and not `time.ticks_ms` directly: this module is import-only
         # on the host and the host suites drive this function, where
         # MicroPython's clock does not exist. One shim, the tree's own
@@ -358,17 +359,17 @@ def seed_carts(root=CARTS_DIR):
         # transport's blocking budgets.
         import ticks
 
-        moy_carts.ensure_dirs(root)
+        moy_store_base.ensure_dirs(root)
         stamp_path = _seeded_path(root)
         stamp = roster_stamp(CARTS_Z)
         same = _read_stamp(stamp_path) == stamp
-        seed = moy_carts.unremoved(CARTS_Z, root)
+        seed = moy_seed.unremoved(CARTS_Z, root)
         try:
             names = os.listdir(root)
         except OSError:
             names = []
         missing = [e for e in seed
-                   if moy_carts.cart_folder(e[0], moy_carts.BUILTIN_NS) not in names]
+                   if moy_store_base.cart_folder(e[0], moy_store_base.BUILTIN_NS) not in names]
         reserve = SEED_RESERVE + addon_room(root)
         if same:
             # Only the missing carts, and of them only one whose guessed room
@@ -391,8 +392,8 @@ def seed_carts(root=CARTS_DIR):
               % ("inflating %d carts" % len(missing) if missing
                  else "checking the seed carts' versions"))
         started = ticks._ticks_ms()
-        written = moy_carts.seed_packed(seed, root, only_new=same,
-                                        room=lambda: seed_room(root, reserve))
+        written = moy_seed.seed_packed(seed, root, only_new=same,
+                                       room=lambda: seed_room(root, reserve))
         elapsed = ticks._ticks_diff(ticks._ticks_ms(), started)
         _mkdir(stamp_path.rsplit("/", 1)[0])
         with open(stamp_path, "w") as f:
@@ -883,7 +884,7 @@ class ZeroUpdate:
 
 
 def _frozen_or_pushed(names=("zero_host", "zero_setup", "zero_shell",
-                             "moy_webhost", "moy_sync", "moy_carts")):
+                             "moy_webhost", "moy_sync", "moy_seed")):
     """Which of the image's own modules a PUSHED copy is shadowing.
 
     MicroPython searches the filesystem root before `.frozen`, so a stale
@@ -1263,7 +1264,7 @@ def way_back(addon):
 #   3. A REQUEST LEAVES WHAT IT FOUND. What a session caches is bounded and
 #      given back when the session's asks stop (zero_wifi's networks, the
 #      system receiver's parts, an install's buffers and listing).
-LASTING = ("moy_carts", "cart_index", "cart_unpack", "moy_seed", "moy_store_base",
+LASTING = ("cart_index", "cart_unpack", "moy_seed", "moy_store_base",
            "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "zero_wifi",
            "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
            "zero_svc", "app_keys", "zero_offline", "zero_button")

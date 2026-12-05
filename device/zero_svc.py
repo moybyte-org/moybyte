@@ -190,9 +190,9 @@ class Services:
         self.pending = {}       # app id -> (ticks_ms due, folder, manifest)
 
     def _save(self, text):
-        import moy_carts
+        import moy_docs
         try:
-            moy_carts.save_system(text, self.root)
+            moy_docs.save_system(text, self.root)
         except OSError as e:
             print("ZERO svc: the settings were not written:", e)
             return False

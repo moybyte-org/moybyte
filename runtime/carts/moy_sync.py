@@ -205,7 +205,9 @@ try:
 except ImportError:  # pragma: no cover - host package lane
     from runtime.net_binding import (encode_batch, sync_batch,
                                      sync_apply, sync_path, sync_song)
-from moy_store_base import apps_root, cart_path, store_path, USER_NS_KEY
+from moy_store_base import (apps_root, cart_path, store_path, files_root, USER_NS_KEY,
+                            SHARED_FOLDERS, FILE_KIND_DIRS)
+from moy_docs import parse_settings, settings_text
 
 try:
     import binascii as _binascii
@@ -296,19 +298,6 @@ def skip_keep_journal(name):
 # rather than importing moy_carts themselves.
 # ---------------------------------------------------------------------------
 
-_CARTS = []
-
-
-def _moy_carts():
-    if not _CARTS:
-        try:
-            import moy_carts as mc
-        except ImportError:              # pragma: no cover -- no store at all
-            return None
-        _CARTS.append(mc)
-    return _CARTS[0]
-
-
 def file_folders():
     """The names a files-root path may start with: the shared folders as the
     on-card layout names them (moy_store_base.SHARED_FOLDERS, which
@@ -319,30 +308,19 @@ def file_folders():
 
     This ONE allowlist is also what keeps `files/.history/` and `files/.Trash/`
     home in both directions: neither is a shared folder, so no walker descends
-    into them and no op naming one is ever applied. Returns None when there is
-    no store module to ask, which every caller reads as "refuse", never as
-    "allow".
+    into them and no op naming one is ever applied.
     """
-    mc = _moy_carts()
-    return None if mc is None else mc.SHARED_FOLDERS
+    return SHARED_FOLDERS
 
 
 def kind_dir_of(rel):
     """The folder of the user-files kind a files-root path `rel` lies in (the
     deepest of moy_store_base.FILE_KIND_DIRS it is under), or None."""
-    mc = _moy_carts()
     best = None
-    for d in (mc.FILE_KIND_DIRS.values() if mc is not None else ()):
+    for d in FILE_KIND_DIRS.values():
         if rel.startswith(d + "/") and (best is None or len(d) > len(best)):
             best = d
     return best
-
-
-def files_root(carts_root):
-    """The user-files root beside `carts_root` (the store's own sibling rule), or
-    None when the store module is missing."""
-    mc = _moy_carts()
-    return None if mc is None else mc.files_root(carts_root)
 
 
 # ---------------------------------------------------------------------------
@@ -941,18 +919,17 @@ def system_pull(rows):
     for key in rows.keys():
         if key_class(key) == PORTABLE:
             doc[key] = rebase_value(key, rows.get(key), None)
-    return {SYSTEM_SETTINGS: _moy_carts().settings_text(doc)}
+    return {SYSTEM_SETTINGS: settings_text(doc)}
 
 
 def rebase_system(text, carts_root):
     """A pulled settings file's text with its cart folders re-rooted under
     this console's `carts_root`."""
-    mc = _moy_carts()
-    doc = mc.parse_settings(text)
+    doc = parse_settings(text)
     for key in CART_PATH_KEYS:
         if key in doc:
             doc[key] = rebase_value(key, doc[key], carts_root)
-    return mc.settings_text(doc)
+    return settings_text(doc)
 
 
 def merge_system(rows, text, carts_root):
@@ -965,7 +942,7 @@ def merge_system(rows, text, carts_root):
     """
     if not isinstance(text, str):
         raise TypeError("not text")
-    doc = _moy_carts().parse_settings(text)
+    doc = parse_settings(text)
     changed = []
     for key in doc:
         if key_class(key) != PORTABLE or not _shape_ok(key, doc[key]):

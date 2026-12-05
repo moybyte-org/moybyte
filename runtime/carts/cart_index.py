@@ -184,8 +184,9 @@ from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_sibling_path, _is_dir, COVER_MAX_BYTES,
                             builtin_ns, cart_path, api_above, api_text,
                             needs_why)  # noqa: F401 -- Get Carts' line, beside newer_why
-from moy_fs import _exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps
-import moy_carts as _store
+from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
+                    store_full)
+from moy_store_base import _write_sibling
 import cart_files as _cart_files
 import cart_listing as _cl
 import app_imports as _app_imports
@@ -1080,7 +1081,7 @@ def record_text(rec):
 
 
 def save_record(root, rec):
-    _store._write_sibling(root, RECORD_NAME, record_text(rec))
+    _write_sibling(root, RECORD_NAME, record_text(rec))
 
 
 def _record_steps(root, text, again):
@@ -1182,11 +1183,6 @@ def listing(c, state=None, had=None):
         out["state"] = state
         out["had"] = had
     return out
-
-
-def _moy_carts():
-    import moy_carts
-    return moy_carts
 
 
 def stage_root(root):
@@ -2546,7 +2542,7 @@ class Install:
             self._fail(NO_MEMORY, "out of memory at %d of %d bytes, in %s"
                        % (self.done, self.total, where(exc)))
         elif isinstance(exc, OSError):
-            self._fail(FULL if _store.store_full(exc) else NO_WRITE,
+            self._fail(FULL if store_full(exc) else NO_WRITE,
                        "%s: %s" % (self.folder, exc))
         else:
             self._fail(STOPPED, "%s: %r" % (self.folder, exc))
@@ -2779,7 +2775,7 @@ class Install:
             self._carry_saves()           # with the move aside: a save between is never left behind
             os.rename(self.target, aside)
         yield
-        _moy_carts().adopt(self.stage, self.target)
+        _shelf.adopt(self.stage, self.target)
         yield
 
         def made():
@@ -2795,7 +2791,7 @@ class Install:
         """The keeper's build into the carts folder by one rename (the old
         copy aside first), and the record. Inside one store session."""
         rec = load_record(self.root)
-        _moy_carts().adopt(self.stage, self.target)
+        _shelf.adopt(self.stage, self.target)
         rec[self.folder] = entry
         save_record(self.root, rec)
 

@@ -830,12 +830,12 @@ class OfficialCarts:
         self._cancelled = False
         root = self.inst.root()
         if action == "remove":
-            import moy_carts
-            if moy_carts.is_core(folder):
+            import moy_seed
+            if moy_seed.is_core(folder):
                 return False, "%s stays on this console" % folder
             if not self.inst.op(lambda: _exists(_cart_path(root, folder))):
                 return False, "%s isn't on this console" % folder
-            if not moy_carts.removable(folder) \
+            if not moy_seed.removable(folder) \
                     and folder not in self.inst.op(lambda: _ci.load_record(root)):
                 return False, "%s wasn't installed from a shelf" % folder
             self.state = "removing"
@@ -1149,16 +1149,16 @@ class OfficialCarts:
         self._asked_at = None
         if not job.path:
             return self._end(None if self._cancelled else (job.error or _ci.STOPPED))
-        import moy_carts
+        import moy_seed
         root = self.inst.root()
         folder = self.folder
-        self.inst.op(lambda: moy_carts.unremove(root, [folder]))
+        self.inst.op(lambda: moy_seed.unremove(root, [folder]))
         self.inst.rescan(job.path)
         return self._end(None)
 
     def _removal(self, root, folder):
-        import moy_carts
-        self.inst.op(lambda: moy_carts.note_removed(root, folder))
+        import moy_seed
+        self.inst.op(lambda: moy_seed.note_removed(root, folder))
         yield
         yield from _ci.stepped(self.inst.op, _ci.remove_steps(root, folder))
         self.inst.rescan(folder)
