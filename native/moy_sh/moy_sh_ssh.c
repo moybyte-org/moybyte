@@ -105,6 +105,10 @@ static int ssh_open(moy_sh_app_t *a, void *v, int argc, char **argv) {
         return 1;
     }
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    // the remote's pty made each new line already: a bare line feed is a
+    // full-screen program's move down, its column kept (LNM off)
+    static const char raw_lf[] = "\x1b[20l";
+    moy_sh_app_writen(a, raw_lf, sizeof raw_lf - 1);
     st->fd = fd;
     st->held = want->held;
     want->took = 1;

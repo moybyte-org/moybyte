@@ -23,6 +23,11 @@ struct dropbear_progress_connection;
 #define MOY_SSH_CLI_IN 0                // what the console types, to the remote
 #define MOY_SSH_CLI_OUT 1               // what the remote prints, to the console
 
+// The terminal the session asks the remote for: the console's grid
+// (native/moy_sh/moy_term.h) reads what xterm-256color's terminfo writes but
+// its queries (u7) and the mouse.
+#define MOY_SSH_CLI_TERM "xterm-256color"
+
 void cli_session_begin(int sock_in, int sock_out, struct dropbear_progress_connection *progress,
                        pid_t proxy_cmd_pid);
 void cli_session_step(fd_set *readfd, fd_set *writefd);

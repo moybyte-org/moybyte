@@ -1105,9 +1105,10 @@ def test_the_ssh_command_signs_in_through_its_app_and_lets_the_radio_go(client, 
     cli_until(lambda: "a key closes this]" in web_out(client), "the session's end never showed")
     assert radio.read_text().strip() == "1"
     cli_send(client, "webkey 20")
+    # the app's close lets the radio go; a key typed before it reaches the app
+    cli_until(lambda: radio.read_text().strip() == "0", "the radio was never let go")
     cli_send(client, "webtype echo back-$((1+1))")
     cli_until(lambda: "back-2" in web_out(client), "the face's shell never came back")
-    assert radio.read_text().strip() == "0"
     assert say(client, "noweb", "NOWEB") == "NOWEB"
 
 
@@ -1160,3 +1161,41 @@ def test_a_face_that_ends_mid_session_leaves_the_next_ssh_its_own(client, harnes
         assert "a key closes this" not in web_out(client)[before:]
         assert say(client, "noweb", "NOWEB") == "NOWEB"
         cli_until(lambda: radio.read_text().strip() == "0", "the radio was never let go")
+
+
+
+def face_rows(h):
+    """The rows a full-screen app shows through the face, each its last
+    write (the face sends a changed row as `ESC [ ROW ;1H ... ESC [0m ESC [K`)."""
+    hexes = [line[8:] for line in cli_log_of(h).split("\n") if line.startswith("WEB out ")]
+    text = b"".join(bytes.fromhex(x) for x in hexes).decode(errors="replace")
+    text = text[text.rfind("\x1b[?1049h"):]
+    rows = {}
+    for row, body in re.findall(r"\x1b\[(\d+);1H(.*?)\x1b\[0m\x1b\[K", text, re.S):
+        rows[int(row)] = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", body)
+    return rows
+
+
+def test_a_remote_s_scroll_region_turns_inside_the_ssh_app(client, harness, web_closed):
+    """The remote's escapes reach the app's grid (native/moy_sh/moy_term.c):
+    a line feed at a scroll region's bottom turns the region's rows, the row
+    above it stays, and the prompt comes back at the region's last row."""
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+    cli_until(lambda: "password: " in web_out(client), "no password asked")
+    cli_send(client, "webtype " + PASSWORD)
+    cli_send(client, "webtype echo in-$((2*3))")
+    cli_until(lambda: "in-6" in web_out(client), "the remote's shell never answered")
+    cli_send(client, r"webtype printf '\033[2J\033[Htop\033[2;4r\033[2;1Hr2\033[3;1Hr3"
+                     r"\033[4;1Hr4\n'")
+    want = {1: "top", 2: "r3", 3: "r4"}
+
+    def turned():
+        rows = face_rows(client)
+        return all(rows.get(r) == v for r, v in want.items()) and \
+            rows.get(4, "").startswith("files$")
+    cli_until(turned, "the region never turned")
+    cli_send(client, "webtype exit")
+    cli_until(lambda: "a key closes this]" in web_out(client), "the session's end never showed")
+    cli_send(client, "webkey 20")

@@ -118,7 +118,9 @@ prompt gets no answer. The first key a host shows is kept in the system
 folder's `known_hosts` (`host port SHA256:...`, read and written on the
 console's task) and said on the session's screen; one that differs ends the
 session before a password is sent. The channel's ends are a socket pair
-whose other end is the console's.
+whose other end is the console's, and the terminal it asks the remote for is
+xterm-256color (`port/moy_ssh_cli.h`, `MOY_SSH_CLI_TERM`), what the console's
+grid reads (`native/moy_sh/moy_term.h`).
 
 The shell's `ssh [-p PORT] USER@HOST[:PORT]` is its face
 (`native/moy_sh/moy_sh_ssh.c`): it asks the password unseen, holds the radio

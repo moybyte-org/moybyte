@@ -13,6 +13,10 @@
 // its end however it ends; an end jumps back here from wherever Dropbear
 // was (moy_ssh_cli_exit_jump).
 
+// the libc's resolver before Dropbear's headers: its fake-rfc2553.h renames
+// getnameinfo where the port has none, and lwIP's netdb.h declares it
+#include <netdb.h>
+
 #include "includes.h"
 #include "dbutil.h"
 #include "session.h"
@@ -26,8 +30,6 @@
 #include "moy_ssh.h"
 #include "moy_ssh_cli.h"
 #include "moy_tty.h"
-
-#include <netdb.h>
 
 #define CLI_EPOCH 3u
 #define CLI_STACK (16 * 1024)

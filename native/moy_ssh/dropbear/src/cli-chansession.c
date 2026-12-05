@@ -249,21 +249,18 @@ static void put_termcodes() {
 
 static void put_winsize() {
 
+#if DROPBEAR_MOY
+	/* the console's screen; no struct winsize where the libc has none */
+	unsigned int cols = 80, rows = 25;
+	moy_ssh_cli_winsize(&cols, &rows);
+	buf_putint(ses.writepayload, cols); /* Cols */
+	buf_putint(ses.writepayload, rows); /* Rows */
+	buf_putint(ses.writepayload, 0); /* Width */
+	buf_putint(ses.writepayload, 0); /* Height */
+#else
 	struct winsize ws;
 
-#if DROPBEAR_MOY
-	{
-		unsigned int cols = 80, rows = 25;
-		moy_ssh_cli_winsize(&cols, &rows);
-		ws.ws_col = cols;
-		ws.ws_row = rows;
-		ws.ws_xpixel = 0;
-		ws.ws_ypixel = 0;
-	}
-	if (0) {
-#else
 	if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) < 0) {
-#endif
 		/* Some sane defaults */
 		ws.ws_row = 25;
 		ws.ws_col = 80;
@@ -275,6 +272,7 @@ static void put_winsize() {
 	buf_putint(ses.writepayload, ws.ws_row); /* Rows */
 	buf_putint(ses.writepayload, ws.ws_xpixel); /* Width */
 	buf_putint(ses.writepayload, ws.ws_ypixel); /* Height */
+#endif
 
 }
 
@@ -316,10 +314,14 @@ static void send_chansess_pty_req(const struct Channel *channel) {
 	buf_putbyte(ses.writepayload, 0);
 
 	/* Get the terminal */
+#ifdef DROPBEAR_MOY
+	term = MOY_SSH_CLI_TERM;
+#else
 	term = getenv("TERM");
 	if (term == NULL) {
 		term = "vt100"; /* Seems a safe default */
 	}
+#endif
 	buf_putstring(ses.writepayload, term, strlen(term));
 
 	/* Window size */

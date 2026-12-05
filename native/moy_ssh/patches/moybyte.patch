@@ -50,7 +50,8 @@ the server runs inside the kernel's process, one session served at a time.
   before the session (moy_ssh_cli_password) and an echoed prompt gets no
   answer; the host key is checked against the console's known hosts
   (moy_ssh_cli_hostkey), not ~/.ssh/known_hosts and a tty prompt; the
-  escapes are `~.` and `~R`, `~^Z` (suspend) being a process's.
+  escapes are `~.` and `~R`, `~^Z` (suspend) being a process's; the
+  terminal asked for is the console's (MOY_SSH_CLI_TERM), not $TERM.
 
 diff --git a/libtomcrypt/src/misc/crypt/crypt_cipher_descriptor.c b/libtomcrypt/src/misc/crypt/crypt_cipher_descriptor.c
 index ccc9890..1458331 100644
@@ -1224,27 +1225,46 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  	if (tcgetattr(STDIN_FILENO, &tio) == -1) {
  		dropbear_log(LOG_WARNING, "Failed reading termmodes");
  		buf_putint(ses.writepayload, 1); /* Just the terminator */
-@@ -229,7 +251,19 @@ static void put_winsize() {
+@@ -227,6 +249,15 @@ static void put_termcodes() {
  
- 	struct winsize ws;
+ static void put_winsize() {
  
 +#if DROPBEAR_MOY
-+	{
-+		unsigned int cols = 80, rows = 25;
-+		moy_ssh_cli_winsize(&cols, &rows);
-+		ws.ws_col = cols;
-+		ws.ws_row = rows;
-+		ws.ws_xpixel = 0;
-+		ws.ws_ypixel = 0;
-+	}
-+	if (0) {
++	/* the console's screen; no struct winsize where the libc has none */
++	unsigned int cols = 80, rows = 25;
++	moy_ssh_cli_winsize(&cols, &rows);
++	buf_putint(ses.writepayload, cols); /* Cols */
++	buf_putint(ses.writepayload, rows); /* Rows */
++	buf_putint(ses.writepayload, 0); /* Width */
++	buf_putint(ses.writepayload, 0); /* Height */
 +#else
+ 	struct winsize ws;
+ 
  	if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) < 0) {
+@@ -241,6 +272,7 @@ static void put_winsize() {
+ 	buf_putint(ses.writepayload, ws.ws_row); /* Rows */
+ 	buf_putint(ses.writepayload, ws.ws_xpixel); /* Width */
+ 	buf_putint(ses.writepayload, ws.ws_ypixel); /* Height */
 +#endif
- 		/* Some sane defaults */
- 		ws.ws_row = 25;
- 		ws.ws_col = 80;
-@@ -297,7 +331,13 @@ static void send_chansess_pty_req(const
+ 
+ }
+ 
+@@ -282,10 +314,14 @@ static void send_chansess_pty_req(const
+ 	buf_putbyte(ses.writepayload, 0);
+ 
+ 	/* Get the terminal */
++#ifdef DROPBEAR_MOY
++	term = MOY_SSH_CLI_TERM;
++#else
+ 	term = getenv("TERM");
+ 	if (term == NULL) {
+ 		term = "vt100"; /* Seems a safe default */
+ 	}
++#endif
+ 	buf_putstring(ses.writepayload, term, strlen(term));
+ 
+ 	/* Window size */
+@@ -297,7 +333,13 @@ static void send_chansess_pty_req(const
  	encrypt_packet();
  
  	/* Set up a window-change handler */
@@ -1258,7 +1278,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  		dropbear_exit("Signal error");
  	}
  	TRACE(("leave send_chansess_pty_req"))
-@@ -333,6 +373,17 @@ static void send_chansess_shell_req(cons
+@@ -333,6 +375,17 @@ static void send_chansess_shell_req(cons
  
  /* Shared for normal client channel and netcat-alike */
  static int cli_init_stdpipe_sess(struct Channel *channel) {
@@ -1276,7 +1296,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  	channel->writefd = STDOUT_FILENO;
  	setnonblocking(STDOUT_FILENO);
  
-@@ -435,6 +486,7 @@ do_escape(unsigned char c) {
+@@ -435,6 +488,7 @@ do_escape(unsigned char c) {
  		case '.':
  			dropbear_exit("Terminated");
  			return 1;
@@ -1284,7 +1304,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  		case 0x1a:
  			/* ctrl-z */
  			cli_tty_cleanup();
-@@ -443,6 +495,7 @@ do_escape(unsigned char c) {
+@@ -443,6 +497,7 @@ do_escape(unsigned char c) {
  			cli_tty_setup();
  			cli_ses.winchange = 1;
  			return 1;

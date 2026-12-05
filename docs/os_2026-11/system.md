@@ -46,8 +46,8 @@ cart's `main(argv)` in the shell's VM, a Lua cart's `main(argv)` in a Lua
 state of its own, a wasm command's WASI `_start`
 (`tiers.md` §3), an ELF's `main(argc, argv)` over the POSIX rows (`tiers.md`
 §1)) and **full-screen text apps** (`top`, an editor, a mesh chat) over the shell's
-**terminal emulation**: an ANSI/VT100 subset (below), so full-screen apps, a
-future SSH client and a laptop's `ssh` session all speak one standard. The
+**terminal emulation**: an ANSI/VT100 subset (below), so full-screen apps, the
+SSH client and a laptop's `ssh` session all speak one standard. The
 `python` REPL into the shell's VM is one command among many.
 
 As built, a Python line program is a command cart's `main(argv)` in the
@@ -235,7 +235,10 @@ serial face's output.
 writes an ANSI/VT100 subset to its stdout and reads keys from stdin, as on
 any Unix; the C shell's emulator keeps the cell grid (`moy_term.h` lists the
 subset it reads: cursor motion, erase, SGR inks, grounds and reverse video,
-scrolling and wrap), and the screen face draws that grid through
+scrolling and wrap, scroll regions, lines and characters in and out, the
+alternate screen and line drawing, what xterm-256color's terminfo writes,
+the terminal the SSH client asks a remote for), and the screen face draws
+that grid through
 `ui.text_view`, whose ANSI inks are the theme's tones and whose RGB inks and
 grounds are the nearest of the sixteen base colours, exactly, a reversed
 cell filled with its ink (vi's visual selection); the half and whole blocks
