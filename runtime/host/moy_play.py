@@ -832,6 +832,8 @@ _MSIGS = (
     ("moy_match_port_refused", [ctypes.c_void_p, _U16], _I32),
     ("moy_match_port_waiting", [ctypes.c_void_p, _U16], ctypes.c_int),
     ("moy_match_ports_open", [ctypes.c_void_p], ctypes.c_int),
+    ("moy_match_channel_note", [ctypes.c_void_p, _U32, ctypes.c_char_p, ctypes.c_size_t,
+                                ctypes.POINTER(ctypes.c_int)], ctypes.c_int),
     ("moy_match_dispatch", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
                             ctypes.c_size_t, _U32], None),
     ("moy_match_dispatch_rssi", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
@@ -1170,6 +1172,12 @@ class Match:
 
     def ports_open(self):
         return self._d.moy_match_ports_open(self._p)
+
+    def channel_note(self, now):
+        name, ch = ctypes.create_string_buffer(24), ctypes.c_int(0)
+        kind = self._d.moy_match_channel_note(self._p, int(now) & 0xFFFFFFFF, name, 24,
+                                              ctypes.byref(ch))
+        return None if kind == 0 else (kind, name.value.decode("utf-8", "replace"), ch.value)
 
     def action(self):
         buf = ctypes.create_string_buffer(_M_CART)

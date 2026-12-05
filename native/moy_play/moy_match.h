@@ -234,11 +234,30 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // has company where it is and probes nothing: a probe's tick deafened a
 // Party Pack host to the Zero buttons pressed on its channel, and a press
 // sent then was lost (2026-12-02, #85).
+// THE GATHER. A group larger than two meets where its pinned member is
+// (2026-12-05: a T-Deck and a CoreS3 at home heard each other's ports, so
+// neither probed, and a P4 pinned to its AP's 6 was never found). A port's
+// frame from a console heard beaconing, which moves with the group, does not
+// hold a console as a Zero button's does: such a console, resting at home or
+// following, glances every GLANCE_EVERY_MS plus up to a beacon tick (so a
+// cart's own period never falls in its glances for good) at the next channel
+// of the glance list (6, 11 and home in three of every four, the rest in turn
+// in the fourth), beacons there, and is back after GLANCE_MS. A pinned
+// console with a port open answers a free one that arrives at once, as it
+// does one on its cart. A free console's beacon names the pinned channel it
+// follows, heard itself (`g`), and one that found it says so where it rests
+// before it goes; a free console that hears it follows. Two pinned consoles
+// on two channels cannot meet: the lower channel gathers the free ones, and
+// a free console that heard both names the other in its beacon (`x`), so
+// every console of either group says which console another network's channel
+// holds (moy_match_channel_note). A pinned console that has heard nobody for
+// ALONE_MS with a port open or a cart says which channel holds it.
 // A pinned console answers a free one on its cart that arrives with its beacon
 // at once, so a probe's one tick hears it whatever its own tick's phase.
-// A beacon says the channel its sender rests on, home while it probes, and a
-// console holding a beam goes where its peer's beacons say: a frame is heard
-// a channel away at times, and an answer sent there reaches nobody.
+// A beacon says the channel its sender rests on, also while it probes or
+// glances, and a console holding a beam goes where its peer's beacons say: a
+// frame is heard a channel away at times, and an answer sent there reaches
+// nobody.
 // A console whose person opened the receive state (BEAMING A FILE) is being
 // watched: while it listens it walks the list a channel every BEAM_PROBE_MS,
 // home every BEAM_PROBE_HOME-th, each dwell longer than an offer's resend.
@@ -249,6 +268,9 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_PEER_TTL_MS 2000
 #define MOY_MATCH_PORT_HOLD_MS 5000     // two of a Zero button's keepalives, and some
 #define MOY_MATCH_FOLLOW_HOLD_MS 12000  // three of the gaps between frames heard at 3 of 33
+#define MOY_MATCH_GLANCE_EVERY_MS 1200  // three beacon ticks
+#define MOY_MATCH_GLANCE_MS 70          // a pinned console's answer: a frame of its loop, and the air
+#define MOY_MATCH_ALONE_MS 8000
 // A lobby keeps its member (a host its guest, a guest its host) until a frame
 // of it has not been heard for LOBBY_HOLD_MS, the hold a free console follows
 // a pinned peer's channel by: across the lossy link that hold is sized from,
@@ -446,6 +468,8 @@ typedef struct {
     uint32_t sent, refused;             // frames this port sent, sends its budget refused
     uint32_t heard;                     // when it last heard a frame (has_heard)
     bool has_heard;
+    uint32_t anchored;                  // ...one from a sender heard beaconing no console
+    bool has_anchor;                    // (a Zero button: THE GATHER)
     moy_match_budget_t budget;
     uint8_t mac[MOY_MATCH_PORT_DEPTH][6];
     uint8_t len[MOY_MATCH_PORT_DEPTH];
@@ -621,6 +645,15 @@ typedef struct {
     uint8_t follow_mac[6];              // the pinned peer it follows (THE CHANNEL)...
     uint8_t follow_ch;                  // ...its channel, 0 none
     uint32_t follow_at;                 // ...and when a frame of it was last heard
+    bool follow_heard;                  // ...heard itself, not told by a free console (THE GATHER)
+    bool glance;                        // away on a glance, back after GLANCE_MS
+    uint8_t rest;                       // the channel it rests on while away
+    uint32_t glance_due;                // when the next glance is due
+    uint8_t split_ch;                   // a pinned console on another channel than the group's...
+    char split_name[24];                // ...its name...
+    uint32_t split_at;                  // ...and when it was last heard of
+    uint32_t company_at;                // the last frame of a console or a port's sender
+    bool company_known;                 // ...counted from the first poll after a start
     moy_match_budget_t ports_budget;    // every port's sends together
     struct moy_beam *beam;              // the beam under way, NULL none (BEAMING A FILE)
     uint16_t frame_max;                 // the largest frame the link carries (moy_match_set_frame)
@@ -694,6 +727,10 @@ bool moy_match_broadcast(moy_match_t *m, const uint8_t *p, size_t n);
 int moy_match_send_msg(moy_match_t *m, const uint8_t *body, size_t n);
 // The oldest waiting net.* message into `out`: its length, or -1 with none.
 int moy_match_take_msg(moy_match_t *m, uint8_t *out, size_t cap);
+// THE GATHER's word for the lobby at `now`: 0 none; 1 the console `name` is
+// held on another network's channel `*ch`; 2 this console is held on
+// channel `*ch` and has heard nobody for ALONE_MS.
+int moy_match_channel_note(moy_match_t *m, uint32_t now, char *name, size_t cap, int *ch);
 // PORTS: `port` 1..65535 opened, its sender rule `from` (MOY_MATCH_FROM_*):
 // 0, or MOY_MATCH_PORT_BAD, _FULL (every slot taken), _BUSY (open already).
 // The port stays open across the link's stop and start; its close drops

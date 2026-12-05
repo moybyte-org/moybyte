@@ -580,6 +580,147 @@ def test_a_free_console_goes_home_once_its_pinned_peer_is_silent_past_the_hold()
     assert any(ch == home for t, ch in chans if t > hold), "home once it is past"
 
 
+class _Party:
+    """A console running Moy Party Pack's radio half: port 42 open, the
+    host's MPH every 350 ms or a guest's MPJ every 1.2 s, and every frame its
+    port takes logged as (now, sender)."""
+
+    def __init__(self, air, clock, mac, name, host=False, pinned=None, phase=0):
+        self.lk = _link(air, clock, mac, name=name)
+        self.mac, self.clock = mac, clock
+        if pinned is not None:
+            self.lk.wlan.ch, self.lk.wlan.assoc = pinned, True
+        assert self.lk.open_port(42) == 0
+        self.every = 350 if host else 1200
+        self.body = b"MPH\x00\x00" + name.encode() if host else b"MPJ\x03" + name.encode()
+        self.next = clock.t + phase
+        self.heard = []
+
+    def step(self):
+        if self.clock.t >= self.next:
+            self.next += self.every
+            self.lk.port_send(42, self.body)
+        self.lk.poll()
+        while True:
+            got = self.lk.port_take(42)
+            if not isinstance(got, tuple):
+                break
+            self.heard.append((self.clock.t, bytes(got[0])))
+
+    def heard_from(self, other, since):
+        return [t for t, mac in self.heard if mac == other.mac and t >= since]
+
+
+def _run_party(clock, consoles, ms, every=33):
+    end = clock.t + ms
+    while clock.t < end:
+        clock.advance(every)
+        for c in consoles:
+            c.step()
+
+
+@pytest.mark.parametrize("arrives", range(0, 5400, 600))
+def test_three_consoles_gather_on_the_channel_a_pinned_one_is_held_on(arrives):
+    """Moy Party Pack on three consoles (2026-12-05): a host and a guest whose
+    stations are free play at home and hear each other's ports, and a third
+    whose station is associated to its AP on 6 opens the game later, at any
+    phase of their glances. Both free consoles glance, one finds the pinned
+    console, says so at home and goes; the other follows, and within the
+    bound every console's port hears the other two, on 6, where they stay."""
+    air, clock = _Air(), _Clock()
+    a = _Party(air, clock, b"\x01" * 6, "Ada", host=True)
+    b = _Party(air, clock, b"\x02" * 6, "Bo", phase=500)
+    _run_party(clock, (a, b), 20000 + arrives)
+    assert a.heard_from(b, clock.t - 3000) and b.heard_from(a, clock.t - 3000)
+    c = _Party(air, clock, b"\x03" * 6, "Cy", pinned=6, phase=100)
+    t0, met = clock.t, None
+    while clock.t - t0 < 15000:
+        _run_party(clock, (a, b, c), 33)
+        if all(x.heard_from(y, t0) for x in (a, b, c) for y in (a, b, c) if x is not y):
+            met = clock.t - t0
+            break
+    assert met is not None, "the three never met"
+    assert met <= 6500, "met %d ms after the pinned console came" % met
+    since, on6 = clock.t, []
+    for _ in range(600):                     # 20 s more, sampled each frame
+        _run_party(clock, (a, b, c), 33)
+        on6.append(a.lk.wlan.ch == 6 and b.lk.wlan.ch == 6)
+    assert sum(on6) >= 0.85 * len(on6), "the free ones rest on 6 between glances"
+    assert c.lk.wlan.ch == 6 and c.lk.wlan.assoc, "the pinned station never moved"
+    assert len(a.heard_from(c, since)) >= 14, "the host hears the pinned guest's hellos"
+    assert len(c.heard_from(a, since)) >= 0.8 * 20000 / 350, "and the guest the host"
+
+
+def test_two_free_consoles_alone_glance_and_stay_home():
+    """Two free consoles playing Moy Party Pack with nobody pinned anywhere
+    rest at home: each is away only for its glances, and every hello each
+    sends is heard but for the few a glance takes."""
+    air, clock = _Air(), _Clock()
+    a = _Party(air, clock, b"\x01" * 6, "Ada", host=True)
+    b = _Party(air, clock, b"\x02" * 6, "Bo", phase=500)
+    _run_party(clock, (a, b), 3000)
+    since, home = clock.t, []
+    for _ in range(900):                     # 30 s
+        _run_party(clock, (a, b), 33)
+        home.append(a.lk.wlan.ch == 1 and b.lk.wlan.ch == 1)
+    assert sum(home) >= 0.85 * len(home)
+    assert len(a.heard_from(b, since)) >= 0.8 * 30000 / 1200
+
+
+class _Notices:
+    def __init__(self):
+        self.said = []
+
+    def notice(self, title, sub="", kind="ok", ms=6000):
+        self.said.append((title, sub))
+
+
+def test_two_consoles_pinned_to_two_channels_say_which_channel_holds_them():
+    """Two consoles whose stations are associated to APs on 6 and 11 never
+    hear each other, and neither can move: each, having heard nobody for
+    ALONE_MS with the game's port open, says which channel holds it."""
+    alone = _match_header("ALONE_MS")
+    air, clock = _Air(), _Clock()
+    p = _Party(air, clock, b"\x01" * 6, "Ada", host=True, pinned=6)
+    q = _Party(air, clock, b"\x02" * 6, "Bo", pinned=11)
+    _run_party(clock, (p, q), alone - 1000)
+    assert p.lk._m.channel_note(clock.t) is None
+    _run_party(clock, (p, q), 2000)
+    assert p.lk._m.channel_note(clock.t) == (2, "", 6)
+    assert q.lk._m.channel_note(clock.t) == (2, "", 11)
+    ws = _Ws()
+    ws.notices = _Notices()
+    p.lk.sync(ws)
+    p.lk.sync(ws)
+    assert ws.notices.said == [("Wi-Fi holds this console on channel 6",
+                                "Consoles held on other channels are not heard")]
+
+
+def test_a_free_console_that_hears_two_pinned_channels_names_the_other_on_each():
+    """A third console, free, finds the pinned host on 6 and the pinned guest
+    on 11 in its glances: the lower channel gathers it, and every console
+    says which console another network's channel holds, in words: the host
+    and the free one name the guest on 11, the guest names the host on 6."""
+    air, clock = _Air(), _Clock()
+    p = _Party(air, clock, b"\x01" * 6, "Ada", host=True, pinned=6)
+    q = _Party(air, clock, b"\x02" * 6, "Bo", pinned=11)
+    f = _Party(air, clock, b"\x03" * 6, "Cy", phase=300)
+    _run_party(clock, (p, q, f), 12000)
+    on6 = []
+    for _ in range(90):
+        _run_party(clock, (p, q, f), 33)
+        on6.append(f.lk.wlan.ch == 6)
+    assert sum(on6) >= 0.85 * len(on6), "the lower channel gathers the free one"
+    assert f.lk._m.channel_note(clock.t) == (1, "Bo", 11)
+    assert p.lk._m.channel_note(clock.t) == (1, "Bo", 11)
+    assert q.lk._m.channel_note(clock.t) == (1, "Ada", 6)
+    ws = _Ws()
+    ws.notices = _Notices()
+    q.lk.sync(ws)
+    assert ws.notices.said == [("Ada is on another Wi-Fi network's channel",
+                                "Its network holds it on channel 6")]
+
+
 def _lossy_lobby(every):
     """A lobby on one channel whose guest's frames reach the air one in
     `every`; returns the air, the clock, both links and their worlds, and the
