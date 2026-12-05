@@ -31,6 +31,13 @@
  *   e:can(a, row) e:letter(ch) e:dialog() e:unfocused() e:editing()
  *   e:back_dialog() e:back_popover() -> action (-1 none, -2 no popover), key
  *   e:focused() e:popover() e:hints() e:leave() e:dump()
+ *   e:set_placed(on)            the page lowered next is placed (uit_set_placed): one
+ *                               that holds panes, a pane or tools
+ *   e:panes_set(du, pane_cur, mouse, clock) uit_panes_set: the pane the keys reach (its
+ *                               key, nil none) and the app's clock in ms; a run's frame
+ *                               sets the desk unit and the pointer itself
+ *   e:pane_ask(node, what, arg) -> uit_pane_ask's answer
+ *   e:panes()                   -> the last pass's panes (uit_panes) as a list of ints
  *   e:error() e:error_code() e:free()
  *
  * Included by native/moycore/moycore_lua.c and opened when the build has
@@ -427,6 +434,44 @@ static int l_uit_live(lua_State *L)
     return 1;
 }
 
+static int l_uit_set_placed(lua_State *L)
+{
+    uit_set_placed(moycore_uit(L), lua_toboolean(L, 2));
+    return 0;
+}
+
+static int l_uit_panes_set(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    uit_panes_set(e, moycore_uit_int(L, 2), moycore_uit_opt(L, 3), lua_toboolean(L, 4),
+                  (uint32_t)luaL_checkinteger(L, 5));
+    return 0;
+}
+
+static int l_uit_pane_ask(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    lua_pushinteger(L, uit_pane_ask(e, moycore_uit_int(L, 2), moycore_uit_int(L, 3), moycore_uit_int(L, 4)));
+    return 1;
+}
+
+/* Room for the panes of a workspace: 8 head words, ten a pane (three lists) and eleven a
+ * divider, thirteen a split and four its child. */
+#define MOYCORE_UIT_PANE_WORDS 320
+
+static int l_uit_panes(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    int32_t w[MOYCORE_UIT_PANE_WORDS];
+    int n = uit_panes(e, w, MOYCORE_UIT_PANE_WORDS);
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_pushinteger(L, w[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
 static int l_uit_letter(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
@@ -557,7 +602,8 @@ static void moycore_uitree_open(lua_State *L)
         {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end},
         {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus},
         {"frame", l_uit_frame}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
-        {"can", l_uit_can}, {"live", l_uit_live}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
+        {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
+        {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},
         {"back_popover", l_uit_back_popover}, {"focused", l_uit_focused},
         {"popover", l_uit_popover}, {"rect", l_uit_rect}, {"hints", l_uit_hints}, {"leave", l_uit_leave},

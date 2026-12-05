@@ -33,7 +33,7 @@ local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, 
                 item = 18, split = 19, switch = 22, case = 23, table = 24, col = 25, foot = 26, popover = 30,
                 canvas = 20, tabs = 21, cards = 27, card = 28, picture = 29, row = 32, panel = 38, rule = 40, note = 41, grid = 42,
                 bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48,
-                status = 33 }
+                status = 33, tools = 31, panes = 35, pane = 36 }
 local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL }
 local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT }
 -- a prop whose value is a literal the dump prints as one (its Python repr)
@@ -57,6 +57,10 @@ local POINTERS = {}             -- each canvas of the lowered page a pointer is 
 local UNITS, UNIT_NAMES = {}, {}  -- the lowered page's switch cases that are units: their nodes, and their units' names
 local READS_OF = {}             -- a canvas's node -> the states its draw may read (reads=), a set
 local DRAWN = {}                -- a canvas's node -> { x, y, w, h, the frame that drew it there }
+local PANE_KEY = {}             -- a pane's node -> its key
+local PANE_ROOTS = {}           -- the outermost panes: { node, focused=, grown= }
+local PANE_CUR = nil            -- the key of the pane the keys reach
+local FOCUS_SEEN = nil          -- the focus the workspace last followed
 local FRAMES = 0                -- the frames run
 local HELD = nil                -- the canvas a press started on, held until its release
 
@@ -335,7 +339,11 @@ local SHAPE = {
            last = function(n) return { pair("labels", n.o.labels), pair("text", n.o.text) } end },
   cards = { model = true },
   hints = { model = true },
+  panes = { takes = { "dir" }, last = function(n) return { pair("dir", n.o.dir) } end },
+  pane = { takes = { "min", "offered" } },
 }
+-- the kinds that stand only on a placed page: a page that holds one is placed (uit_set_placed)
+local PLACED = { panes = true, pane = true, tools = true }
 -- a prop given as a list that is one prop: its values joined, as the Python layer joins a tuple
 local JOINED = { sizes = 1 }
 
@@ -385,6 +393,18 @@ local function lower_node(n, parent, path, model, modal)
   if shape.last then
     local h = shape.last(n)
     for i = 1, #h do prop(h[i][1], h[i][2]) end
+  end
+  if n.kind == "pane" and n.o.min then      -- one prop a pair: "w h", its tab the literal ("" the one pair)
+    local m = n.o.min
+    if m[1] ~= nil then
+      check(X:prop(me, "min", m[1] .. " " .. m[2], ""), "ui.pane min=", n.at)
+    else
+      for _, v in ipairs(sorted(m)) do check(X:prop(me, "min", m[v][1] .. " " .. m[v][2], v), "ui.pane min " .. q(v), n.at) end
+    end
+  end
+  if n.kind == "pane" then PANE_KEY[me] = key end
+  if n.kind == "panes" and n.up.kind ~= "pane" and n.up.kind ~= "panes" then
+    PANE_ROOTS[#PANE_ROOTS + 1] = { me, n.o.focused, n.o.grown }
   end
   if n.kind == "canvas" then
     DRAWS[me] = n.o.draw
@@ -438,9 +458,19 @@ local function anchors(n)
   for _, k in ipairs(n.kids) do anchors(k) end
 end
 
+local function holds_placed(n)
+  if PLACED[n.kind] then return true end
+  for _, k in ipairs(n.kids) do if holds_placed(k) then return true end end
+  for _, c in pairs(n.built or {}) do if holds_placed(c) then return true end end
+  if n.body and holds_placed(n.body) then return true end
+  for _, c in pairs(n.cases or {}) do if holds_placed(c) then return true end end
+  return false
+end
+
 local function lower(p)
   KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, false, {}, {}, nil, {}, {}
-  CANVAS_KEYS, UNITS, UNIT_NAMES = {}, {}, {}
+  CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, FOCUS_SEEN = {}, {}, {}, {}, {}, nil
+  X:set_placed(holds_placed(p.root))
   X:build_begin(string.format("%d %s", #stack, p.def.name):sub(1, 31))
   lower_node(p.root, -1, p.def.name)
   check(X:build_end(), "the page " .. q(p.def.name), p.def.at)
@@ -636,6 +666,73 @@ local function canvas_keys()
   return true
 end
 
+-- -- the panes a page's own frame draws ---------------------------------------------------
+--
+-- The engine lays them out, draws their dividers inline and writes the held sizes a let-go
+-- leaves (queued writes, pulled as any control's). The back end keeps the pane the keys reach:
+-- a press in a pane gives it them, focus moved into one follows, and the outermost panes'
+-- focused= state holds its key (uitree_c.py's CEditorEngine._workspace).
+
+-- the outermost panes the page shows, else nil
+local function panes_shown()
+  for _, r in ipairs(PANE_ROOTS) do
+    if X:pane_ask(r[1], 0, 0) == 1 then return r end
+  end
+end
+
+-- the panes the last pass drew, in reading order: { key, x, y, w, h } each
+local function pane_order()
+  local w = X:panes()
+  local out = {}
+  if #w < 8 then return out end
+  local at = 9 + w[5] * 10 + w[6] * 11
+  for _ = 1, w[7] do
+    out[#out + 1] = { PANE_KEY[w[at]], w[at + 1], w[at + 2], w[at + 3], w[at + 4] }
+    at = at + 10
+  end
+  return out
+end
+
+local function pane_at(order, x, y)
+  if x == nil then return nil end
+  for _, p in ipairs(order) do
+    if x >= p[2] and x < p[2] + p[4] and y >= p[3] and y < p[3] + p[5] then return p[1] end
+  end
+end
+
+-- before the frame: a press in a pane gives it the keys
+local function panes_point(root)
+  local tx, ty, tapped = touch()
+  if tapped and X:dialog() < 0 and X:popover() == nil then
+    local k = pane_at(pane_order(), tx, ty)
+    if k then PANE_CUR = k end
+  end
+  X:panes_set(1, PANE_CUR, false, FRAMES * 1000 // 30)     -- the run's frame sets the unit and the pointer
+end
+
+-- after the frame: the pane the keys reach follows focus, else stays, else is the first; the
+-- outermost panes' focused= state written with its key
+local function workspace(root)
+  local order = pane_order()
+  local fk = X:focused()
+  if fk ~= FOCUS_SEEN then
+    FOCUS_SEEN = fk
+    local x, y = nil, nil
+    if fk and fk ~= "" then x, y = X:rect(fk) end
+    PANE_CUR = pane_at(order, x, y) or PANE_CUR
+  end
+  local named = false
+  for _, p in ipairs(order) do if p[1] == PANE_CUR then named = true end end
+  if not named then PANE_CUR = order[1] and order[1][1] or nil end
+  local nm = root[2]
+  if nm and V[nm] ~= PANE_CUR then
+    local old = V[nm]
+    V[nm] = PANE_CUR
+    touched(nm)
+    trace("state", nm, I.show(old) .. " -> " .. I.show(PANE_CUR) .. "   (pane focus)")
+  end
+end
+
 I.BACK.frame = function(p)
   made()
   if LOWERED ~= p then
@@ -658,10 +755,13 @@ I.BACK.frame = function(p)
   end
   if X:backed() then back() end
   FRAMES = FRAMES + 1
+  local root = #PANE_ROOTS > 0 and panes_shown() or nil
+  if root then panes_point(root) end
   local r = X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES)
   if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
   live_units()
   drain()
+  if root then workspace(root) end
   R.focused = X:focused()
   I.SYS.focus = R.focused or ""
 end

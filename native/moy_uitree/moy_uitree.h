@@ -242,7 +242,10 @@ int uit_lent_place(int32_t *cells, int n, int32_t x0, int32_t w, int32_t h, int 
 // -- the panes (`ui.panes`, `ui.pane`) ----------------------------------------------
 // What a place, a frame or uit_splits lays the panes out by: the desk unit
 // `du` (pixels), the pane the keys reach (its key, "" none), whether the
-// pointer hovers and the host's clock in ms (a divider's double tap).
+// pointer hovers and the host's clock in ms (a divider's double tap). A
+// run's frame (uit_run_frame) sets the unit and the pointer itself: the
+// engine's own unit (1 on a desk, else the font scale), and a desk's pointer
+// where no finger drives it.
 void uit_panes_set(uit_t *e, int du, const char *pane_cur, int mouse, uint32_t clock);
 // A placed page's unit, which a row's literal gap=, pad= and a canvas's w= are in (0: the
 // engine's own, 1 on a desk and the font scale on a handheld).

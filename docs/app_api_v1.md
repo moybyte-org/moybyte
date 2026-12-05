@@ -417,14 +417,26 @@ it; Lua passes the props in a table after the head
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
 Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
 `lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
-never meets L03 either. `panes`, `pane`, `tools` and `text_editor` stand
-only on a placed page, and the Python front end holds what they need beyond
-the C engine: the text editor's drawing and its document (`ui.doc`,
-`runtime/uitree/uitree_editor.py`, `uitree_doc.py`) and the panes'
-stand-ins; it also decodes every picture named by an image value
-(`ui.image`, `ui.pictures`, a card's `image=`, `uitree_pics.py`). A Lua
-app's frame runs in moycore on the C engine alone, which holds none of
-those bodies; `tests/uitree_contract/known.json` lists each gap.
+never meets L03 either. `text_editor` needs what the Python front end holds
+beyond the C engine: the text editor's drawing and its document (`ui.doc`,
+`runtime/uitree/uitree_editor.py`, `uitree_doc.py`); it also decodes every
+picture named by an image value (`ui.image`, `ui.pictures`, a card's
+`image=`, `uitree_pics.py`). A Lua app's frame runs in moycore on the C
+engine alone, which holds none of those bodies;
+`tests/uitree_contract/known.json` lists each gap.
+
+Panes take their head, then their props and body:
+`ui.panes("row", "ws", { focused = "cur" }, function() ... end)` (the key
+optional), `ui.pane("side", { size = "side_w", start = 280, title = "Files" },
+function() ... end)`, a pane's `min=` `{ 224, 48 }` or by tab
+`{ code = { 224, 48 }, _ = { 64, 48 } }`, and `ui.tools("t", function() ...
+end)`. The engine lays them out and draws and drags their dividers; the
+front end keeps the pane the keys reach, which a press in a pane or a focus
+moved into one gives it, and writes its key to `focused=`. The workspace's
+keys (F6 and Shift+F6 step the pane, Ctrl+Shift+Enter grows it into
+`grown=`, Ctrl+0 puts every divider back, Ctrl+Alt+arrows move one) are
+Python's: a Lua run's keys reach it as typed characters, with no modifier
+and no function key.
 
 **The page and its regions**
 
@@ -439,9 +451,9 @@ those bodies; `tests/uitree_contract/known.json` lists each gap.
 | `grid(cols, rows)` | a fixed grid of cells | `gap=`, `pad=` (ints at 1x, 6 and 0 unless given), `w=`, `h=` |
 | `panel(key)` | a region of its own | |
 | `switch(name, cases)` | one of several bodies by an enum's or a bool's value (`"_"` the rest) | |
-| `panes(dir)`, `pane(key)` | panes a person resizes by their dividers; one grows (no Lua) | `size=`, `start=`, `min=`, `grow=`; a pane's `tabs=`, `title=` |
+| `panes(dir)`, `pane(key)` | panes a person resizes by their dividers; one grows | `size=`, `start=`, `min=`, `grow=`; a pane's `tabs=`, `title=` |
 | `slot(name)` | a hole another process's window docks in (no Lua) | `min=` |
-| `tools(key)`, `lent(key)` | buttons a shown tab lends, and where they draw (no Lua); `lend="bar"` lends them to the shell's bar, after its title | `lend=` |
+| `tools(key)`, `lent(key)` | buttons a shown tab lends, and where they draw (`lent` and `lend=` no Lua); `lend="bar"` lends them to the shell's bar, after its title | `lend=` |
 
 **Words and pictures** (no stop, but where noted)
 
@@ -585,7 +597,8 @@ stack instead, as `dir="row"` stands them along a placed row: a button its
 `w=` down the stack, else a square of the stack's width, and a labelled bar
 item its own width, centred across. A Python app whose
 state holds a `ui.doc` runs on the Editor's kinds (`text_editor`, `panes`),
-and its pages are placed; `split` and `grid` place their cells on any page.
+and its pages are placed; a Lua app's page that holds `panes`, a `pane` or
+`tools` is placed; `split` and `grid` place their cells on any page.
 
 **How the kinds look.** What the tables above leave out:
 

@@ -2,19 +2,12 @@
  "about": "Every way a layer differs from contract.json, one line each. tests/test_uitree_contract.py fails on a line missing here and on a line here that no longer holds: delete a line with the fix that closes it.",
  "python": [],
  "lua": [
-  "code never raised: N07",
   "code never raised: S12",
-  "kind missing: L2 pane",
-  "kind missing: L2 panes",
   "kind missing: L2 text_editor",
-  "kind missing: L2 tools",
   "prop missing: L2 card.image",
   "verb missing: L2 doc",
   "verb missing: L2 image",
-  "verb missing: L2 pane",
-  "verb missing: L2 panes",
   "verb missing: L2 pictures",
-  "verb missing: L2 text_editor",
-  "verb missing: L2 tools"
+  "verb missing: L2 text_editor"
  ]
 }
