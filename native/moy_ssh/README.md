@@ -15,7 +15,7 @@ is `runtime/system/ssh_service.py`.
 | `moy_ssh_run.c` | the run: the server's task, made at the first start and parked between a stop and the next, and its hold on the face task; the console's start and stop (`moy_ssh.h`'s THE RUN) |
 | `modmoy_ssh.c` | the module `moy_ssh`: `start`, `stop`, `stats`, `hash`, over the run |
 | `port/` | Dropbear's options (`localoptions.h`), its `config.h`, the names the port renames (`moy_ssh_port.h`, `moy_ssh_names.h`), and in `port/esp/` the headers ESP-IDF lacks |
-| `moy_ssh_cli.c`, `port/moy_ssh_cli.h` | the client (#21, `moy_ssh.h`'s THE CLIENT): a session on its own task over Dropbear's client half (`cli-*.c`), and the hooks that half calls; built by the host harness and no board yet (The client, below) |
+| `moy_ssh_cli.c`, `port/moy_ssh_cli.h` | the client (#21, `moy_ssh.h`'s THE CLIENT): a session on its own task over Dropbear's client half (`cli-*.c`), and the hooks that half calls; built where the board has PSRAM (The client, below) |
 | `dropbear/`, `patches/`, `dropbear_vendor.json` | the vendored Dropbear (`UPSTREAM.md`) |
 | `host/ssh_main.c` | the host harness `tests/test_moy_ssh.py` builds, the client compiled in: the run, the face (`native/moy_tty`) and the board's shell over a folder, the console's task a thread, the face's socket pair a board's loopback (its bytes cross a thread, a little late, its sends counted), and a VM that answers `passwd` and the console's rows |
 
@@ -119,6 +119,15 @@ folder's `known_hosts` (`host port SHA256:...`, read and written on the
 console's task) and said on the session's screen; one that differs ends the
 session before a password is sent. The channel's ends are a socket pair
 whose other end is the console's.
+
+The shell's `ssh [-p PORT] USER@HOST[:PORT]` is its face
+(`native/moy_sh/moy_sh_ssh.c`): it asks the password unseen, holds the radio
+and resolves the host as `ping` does, and opens the `ssh` app, which starts
+the session and shows it full screen until a key after its end. A board
+builds the client where it has PSRAM (`CONFIG_SPIRAM`, `micropython.cmake`);
+elsewhere `cli-*.c` and `moy_ssh_cli.c` stay out, and the command says the
+console has no SSH client. The harness's `webshell` drives the command
+through a web face, as a terminal types it.
 
 ## Boards
 

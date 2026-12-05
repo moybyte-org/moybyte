@@ -58,7 +58,7 @@ def _sources():
                                          "moy_sh_screen.c", "moy_sh_job.c", "moy_sh_store.c",
                                          "moy_term.c",
                                          "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c",
-                                         "moy_sh_face.c", "moy_sh_floor.c")]
+                                         "moy_sh_ssh.c", "moy_sh_face.c", "moy_sh_floor.c")]
     return [(s, shim) for s in dash] + [(s, plain) for s in own]
 
 

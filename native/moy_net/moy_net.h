@@ -557,7 +557,7 @@ int moy_net_online(void);
 // 1 online, 0 to poll again, -MOY_NET_ENET when no link came.
 int moy_net_await(uint32_t *since);
 
-// -- the shell's network commands (native/moy_sh: ifconfig, ping, nslookup) --------
+// -- the shell's network commands (native/moy_sh: ifconfig, ping, nslookup, ssh) ---
 //
 // What the shell's C commands read and ask of the network on a board. The
 // shell takes each weakly (moy_sh_cmds.c), so a build without them (the
@@ -580,8 +580,11 @@ int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]);
 // station that is the board's own (MOY_NET_WIFI_OWN, the Zero's) is up
 // whoever holds it, so there it takes no row: the lease table is made at its
 // first take, and one made in the middle of a session splits the C3's heap
-// for good. Called on the console's task (the session's hop): the book may
-// start the driver, which reads NVS, and a runner's stack may be PSRAM.
+// for good. The holds are counted, the bit let go with the last: a session's
+// `ssh` holds the radio for its whole length (moy_sh_ssh.c), and a `ping` on
+// another face ending meanwhile keeps it up. Called on the console's task
+// (the session's hop): the book may start the driver, which reads NVS, and a
+// runner's stack may be PSRAM.
 int moy_wifi_shell_hold(int on);
 
 // The resolver, polled (moy_net_port.c: lwIP's, on its own task, IPv4):

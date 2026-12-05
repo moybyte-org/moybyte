@@ -1065,3 +1065,49 @@ def test_a_connection_in_is_closed_while_the_client_s_session_runs(client, harne
     cli_ended(client, ends)
     r = ssh(client, PASSWORD, "moy@127.0.0.1", "true")
     assert r.returncode == 0, r.stderr
+
+
+def web_out(h):
+    """What the `webshell` face sent so far, its escapes dropped."""
+    hexes = [line[8:] for line in cli_log_of(h).split("\n") if line.startswith("WEB out ")]
+    text = b"".join(bytes.fromhex(x) for x in hexes).decode(errors="replace")
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+
+
+def test_the_ssh_command_signs_in_through_its_app_and_lets_the_radio_go(client, harness):
+    """The shell's `ssh` (native/moy_sh/moy_sh_ssh.c) in a web face, typed as
+    a terminal does: the password asked unseen, the remote's shell in front
+    of the face as the ssh app, its end said until a key closes the app, and
+    the radio held from the command to the app's close (the stand-in
+    network's /.radio, native/moy_sh/host/net_fake.c)."""
+    radio = client["out"] / "tree" / ".radio"
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+    cli_until(lambda: "moy@127.0.0.1's password: " in web_out(client), "no password asked")
+    cli_send(client, "webtype " + PASSWORD)
+    cli_send(client, "webtype echo remote-$((6*7))")
+    cli_until(lambda: "remote-42" in web_out(client), "the remote's shell never answered")
+    assert PASSWORD not in web_out(client)
+    assert radio.read_text().strip() == "1"
+    cli_send(client, "webtype exit")
+    cli_until(lambda: "a key closes this]" in web_out(client), "the session's end never showed")
+    assert radio.read_text().strip() == "1"
+    cli_send(client, "webkey 20")
+    cli_send(client, "webtype echo back-$((1+1))")
+    cli_until(lambda: "back-2" in web_out(client), "the face's shell never came back")
+    assert radio.read_text().strip() == "0"
+    assert say(client, "noweb", "NOWEB") == "NOWEB"
+
+
+def test_the_ssh_command_s_wrong_password_is_said_on_the_app_s_screen(client, harness):
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    seen = web_out(client).count("refused the password")
+    cli_send(client, "webtype ssh moy@127.0.0.1:%d" % harness["port"])
+    cli_until(lambda: web_out(client).count("password: ") > 0, "no password asked")
+    cli_send(client, "webtype not-" + PASSWORD)
+    cli_until(lambda: web_out(client).count("refused the password") > seen,
+              "the refusal never showed")
+    cli_send(client, "webkey 20")
+    assert say(client, "noweb", "NOWEB") == "NOWEB"

@@ -15,7 +15,14 @@
 // lwIP's close is. Standard input takes a line at a time: `web` opens a face
 // as the web terminal does (a `sleep 30`), so an SSH session finds the face
 // another transport's, and `noweb` ends it with a Ctrl-C; each answers a
-// line. Usage: ssh_main PORT SYSTEM_DIR
+// line. `webshell` opens it with the interactive shell at 80x24 instead (a
+// WEBSHELL line), what it sends printed as `WEB out <hex>` lines, `webtype
+// TEXT` typing TEXT and Enter into it and `webkey HEX` those bytes: the
+// shell's `ssh` command and its app (native/moy_sh/moy_sh_ssh.c) driven as a
+// terminal does. `cli PORT
+// PW` starts the client's session to moy@127.0.0.1 (moy_ssh.h, THE CLIENT),
+// `clisend`, `cliclose` and `clistop` drive it, its output `CLI out <hex>`.
+// Usage: ssh_main PORT SYSTEM_DIR
 
 #include <errno.h>
 #include <fcntl.h>
@@ -353,7 +360,7 @@ int main(int argc, char **argv) {
     fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
     char line[256];
     size_t ln = 0;
-    int web_fd = -1;
+    int web_fd = -1, web_read = 0;      // web_read: a `webshell`'s, whose output is printed
     pid_t web_pid = 0;
     uint32_t ended = UINT32_MAX;
     int listening = -1, parked = -1;
@@ -376,6 +383,27 @@ int main(int argc, char **argv) {
                 int r = moy_tty_open(MOY_TTY_WEB, "sleep 30", 0, 80, 24, NULL, &web_fd, &web_pid);
                 printf("WEB %d\n", r);
                 fflush(stdout);
+            } else if (strcmp(line, "webshell") == 0 && web_fd < 0) {
+                moy_tty_hold(MOY_TTY_WEB, 1);
+                int r = moy_tty_open(MOY_TTY_WEB, NULL, 1, 80, 24, NULL, &web_fd, &web_pid);
+                if (r == 0) {
+                    fcntl(web_fd, F_SETFL, fcntl(web_fd, F_GETFL, 0) | O_NONBLOCK);
+                    web_read = 1;
+                }
+                printf("WEBSHELL %d\n", r);
+                fflush(stdout);
+            } else if (strncmp(line, "webtype ", 8) == 0 && web_read) {
+                char out[260];
+                int k = snprintf(out, sizeof out, "%s\r", line + 8);
+                (void)!write(web_fd, out, k);
+            } else if (strncmp(line, "webkey ", 7) == 0 && web_read) {
+                unsigned char out[64];
+                size_t k = 0;
+                unsigned byte;
+                for (const char *p = line + 7; k < sizeof out && sscanf(p, "%2x", &byte) == 1; p += 2) {
+                    out[k++] = (unsigned char)byte;
+                }
+                (void)!write(web_fd, out, k);
             } else if (strncmp(line, "cli ", 4) == 0) {
                 char port[8] = {0}, pw[128] = {0};
                 sscanf(line + 4, "%7s %127s", port, pw);
@@ -401,11 +429,24 @@ int main(int argc, char **argv) {
                 moy_tty_signal(web_pid, SIGINT);
                 close(web_fd);
                 web_fd = -1;
+                web_read = 0;
                 moy_tty_reap_all(MOY_TTY_WEB, 5000);
                 moy_tty_hold(MOY_TTY_WEB, 0);
                 printf("NOWEB\n");
                 fflush(stdout);
             }
+        }
+        if (web_read) {
+            unsigned char b[512];
+            ssize_t k;
+            while ((k = read(web_fd, b, sizeof b)) > 0) {
+                printf("WEB out ");
+                for (ssize_t i = 0; i < k; i++) {
+                    printf("%02x", b[i]);
+                }
+                printf("\n");
+            }
+            fflush(stdout);
         }
         if (cli_fd >= 0) {
             unsigned char b[512];

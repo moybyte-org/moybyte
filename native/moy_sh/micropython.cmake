@@ -42,7 +42,8 @@ add_library(moy_sh_core STATIC ${MOY_SH_DASH_SRCS}
     ${MOY_SH}/moy_term.c
     ${MOY_SH}/moy_sh_app.c
     ${MOY_SH}/moy_sh_edit.c
-    ${MOY_SH}/moy_sh_top.c)
+    ${MOY_SH}/moy_sh_top.c
+    ${MOY_SH}/moy_sh_ssh.c)
 if(EXISTS ${MOY_SH}/../moy_ui/moy_ui_api.h)
     target_sources(moy_sh_core PRIVATE ${MOY_SH}/moy_sh_face.c ${MOY_SH}/moy_sh_floor.c)
 endif()
@@ -65,6 +66,11 @@ target_include_directories(moy_sh_core PRIVATE
     ${MOY_SH}/../moy_glass
     ${_moy_sh_cfg}
     "${_moy_sh_inc}")
+# the ssh app's client (moy_sh_ssh.c): moy_ssh's header where the board
+# stages it, its calls weak where the board builds no client
+if(EXISTS ${MOY_SH}/../moy_ssh/moy_ssh.h)
+    target_include_directories(moy_sh_core PRIVATE ${MOY_SH}/../moy_ssh)
+endif()
 target_compile_definitions(moy_sh_core PRIVATE "${_moy_sh_defs}")
 # -Os after the build's own level (the consoles build -O2): a shell is typed
 # at, never on a frame's path, and its image cost is what each board's

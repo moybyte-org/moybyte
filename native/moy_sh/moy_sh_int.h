@@ -70,7 +70,19 @@ struct moy_sh {
     int nroles;
 
     char home[MOY_SH_HOME_MAX];         // the session's home, whose .ssh is /etc's
+
+    void *app_arg;                      // what a command hands the app it opens, for
+                                        // the length of host.app (moy_sh_ssh_req_t)
 };
+
+// The ssh command's request to the ssh app (moy_sh_ssh.c), on the command's
+// stack while the app opens. The app takes the radio's hold (`held`: the
+// command has one) only when it opens (`took`); else it stays the command's,
+// let go at its end.
+typedef struct {
+    const char *user, *host, *port, *password;
+    int held, took;
+} moy_sh_ssh_req_t;
 
 // The session running now (set for the length of a call into the shell).
 #define moy_sh_cur (moy_sh_g->sess)

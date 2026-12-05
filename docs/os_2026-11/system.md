@@ -125,7 +125,7 @@ mostly C, one implementation moved down, Python calling it). With the VM
 stopped these answer, each over the C the console itself calls: the file
 commands, the text tools, `ps`, `kill` (the run in front), `free`,
 `log`/`dmesg`, `reboot`, `date`, `uptime`, `ifconfig`, `nslookup`, `ping`,
-`sleep`, `clear`, `help`, `neofetch` (the
+`ssh` (out, below), `sleep`, `clear`, `help`, `neofetch` (the
 rows only the console knows, its name, board, firmware, display, theme and
 WiFi, read from the door's `/proc/console`, left out), `edit` and `top` (below), `settings`
 `list`, `get`, `set` and `unset` (§5), and `pkg list` and `pkg remove` (§6),
@@ -333,7 +333,9 @@ it; the Guition P4's slots grew for it (its board.toml's `[image]`), and so
 did the Zero's (2026-11-07), whose faces are this and the web terminal: its
 station and name are up while it serves its webhost, so it holds no lease,
 and its password is the one its setup form sets.
-The serial terminal needs no sign-in, being the owner's cable.
+The serial terminal needs no sign-in, being the owner's cable. Out, the
+shell's `ssh USER@HOST` opens a session on another machine, on a board with
+PSRAM (`native/moy_ssh/README.md`, The client).
 
 **The web terminal** is the Terminal of the browser console, in both web
 modes, one face and one look (`docs/os_2026-11/web_terminal_spike.md`, the
