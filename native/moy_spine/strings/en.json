@@ -84,7 +84,7 @@
     "recovery.hint_serial": "Type retry, safe or repl on serial.",
     "recovery.serial": "Serial: retry, safe or repl",
     "recovery.safe_in": "Safe start in %d s, or type retry, safe or repl on serial.",
-    "recovery.hung": "console hung: no frame in %us",
+    "recovery.hung": "hung: no frame in %us",
     "web.title": "Web console",
     "web.open": "Open this in a browser:",
     "web.restarting": "The console is restarting...",
