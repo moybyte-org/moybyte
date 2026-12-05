@@ -491,3 +491,15 @@ def test_an_image_its_manifest_does_not_hash_is_refused(released, tmp_path):
     manifest.write_text(json.dumps({"filename": name, "sha256": "0" * 64}))
     sys.argv = ["fetch_ci_firmware.py", "--out", str(tmp_path / "bad"), "--board", "tdeck"]
     assert fetch.main() == 1
+
+
+def test_the_notes_name_a_cable_manifest_s_image(tmp_path, monkeypatch):
+    """A board with no OTA slot publishes a cable manifest, and the notes name
+    its app image rather than look for an OTA one it has none of."""
+    monkeypatch.setattr(publish, "existing_source", lambda *a: None)
+    boards = publish.boards_table()
+    manifests = {b: {"label": "x", "version": 1} for b in publish.NO_OTA}
+    body = publish.notes("firmware-beta", "unstable", boards, str(tmp_path),
+                         "https://example/", manifests)
+    for b, image in publish.NO_OTA.items():
+        assert "`%s-%s`" % (b, image) in body

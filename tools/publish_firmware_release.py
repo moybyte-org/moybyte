@@ -644,7 +644,7 @@ def notes(store, channel, boards, workdir, site, manifests=None):
             m = manifests[board]
             body += ("- **%s** — `%s` described by `%s`, running **%s** "
                      "(version `%s`)%s\n"
-                     % (board, "%s-%s" % (board, OTA_IMAGES[board]),
+                     % (board, "%s-%s" % (board, OTA_IMAGES.get(board) or NO_OTA[board]),
                         manifest_name(board), m.get("label", "?"),
                         m.get("version", "?"),
                         ", its browser console `%s`" % m["cart"] if m.get("cart") else ""))
