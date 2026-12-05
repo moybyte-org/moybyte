@@ -36,9 +36,14 @@ def knobs(board):
     d, b, _w, _h = BOARDS[board]
     src = (ROOT / "firmware" / d / "boards" / b / "mpconfigboard.h").read_text()
     out = {}
-    for name, val in re.findall(r"#define MOY_INPUT_TOUCH_(\w+)\s+\(?(0x[0-9A-Fa-f]+|\d+)\)?",
+    for name, val in re.findall(r"#define MOY_INPUT_TOUCH_(\w+)\s+\(?(0x[0-9A-Fa-f]+|-?\d+)\)?",
                                 src):
         out[name] = int(val, 0)
+    m = re.search(r"#define MOY_INPUT_TOUCH_EDGES\s+((?:.*\\\n)*.*)", src)
+    if m:
+        out["EDGES"] = tuple(
+            tuple(zip((int(v) for v in at.split(",")), (int(v) for v in gain.split(","))))
+            for at, gain in re.findall(r"\{\{([\d,\s]*)\},\s*\{([\d,\s]*)\}\}", m.group(1)))
     return out
 
 
@@ -85,7 +90,8 @@ def _point(board, raw_x, raw_y, **over):
                        swap_xy=bool(k["SWAP"]), flip_x=bool(k["FLIP_X"]),
                        flip_y=bool(k["FLIP_Y"]), raw_w=k.get("RAW_W", 0),
                        raw_h=k.get("RAW_H", 0), raw_x0=k.get("RAW_X0", 0),
-                       raw_y0=k.get("RAW_Y0", 0), yx=yx,
+                       raw_y0=k.get("RAW_Y0", 0), yx=yx, edge_w=k.get("EDGE_W", 0),
+                       edge_h=k.get("EDGE_H", 0), edges=k.get("EDGES"),
                        clear_first=bool(k.get("CLEAR_FIRST", 0)),
                        extrapolate=bool(k.get("EXTRAPOLATE", 0)))
     t.probe()
@@ -125,19 +131,52 @@ def test_axs_clamps_an_off_glass_press_at_both_ends(raw, glass):
 
 # -- the Guition P4's GSL3680: a firmware space scaled onto 1280x800 --------------
 
-@pytest.mark.parametrize("raw, glass", [
-    ((10, 21), (0, 0)),                    # the fitted origin
-    ((1649, 885), (1279, 799)),            # the fitted far corner
-    ((92, 86), (64, 60)),                  # the calibration's top-left target
-    ((835, 462), (643, 407)),              # its centre target
+# The held targets of 2026-12-05 (raw as the chip read each press, the
+# target it was aimed at) and the bezel's reach along each edge.
+@pytest.mark.parametrize("raw, aimed", [
+    ((56, 35), (40, 40)),
+    ((828, 38), (639, 40)),
+    ((828, 453), (639, 399)),
+    ((1610, 452), (1239, 399)),
+    ((55, 871), (40, 759)),
+    ((820, 876), (639, 759)),
+    ((1595, 877), (1239, 759)),
 ])
-def test_gsl_scales_the_firmware_space_onto_the_glass(raw, glass):
+def test_gsl_lands_a_held_target_where_it_was_aimed(raw, aimed):
+    x, y = _point("guition_p4", *raw)
+    assert abs(x - aimed[0]) <= 12 and abs(y - aimed[1]) <= 12, (raw, aimed, (x, y))
+
+
+@pytest.mark.parametrize("raw, edge", [
+    ((800, 17), (None, 0)),                # the top, against the bezel
+    ((1642, 400), (1279, None)),           # the right
+    ((800, 883), (None, 799)),             # the bottom
+    ((20, 400), (0, None)),                # the left
+    ((20, 17), (0, 0)),                    # and the corners
+    ((1642, 883), (1279, 799)),
+])
+def test_gsl_reaches_every_edge_of_the_glass(raw, edge):
+    x, y = _point("guition_p4", *raw)
+    assert edge[0] is None or abs(x - edge[0]) <= 2, (raw, (x, y))
+    assert edge[1] is None or abs(y - edge[1]) <= 2, (raw, (x, y))
+
+
+@pytest.mark.parametrize("raw, glass", [
+    ((25, 19), (5, 3)),                    # top-left
+    ((1639, 20), (1276, 6)),               # top-right
+    ((1641, 878), (1278, 775)),            # bottom-right
+    ((23, 879), (3, 780)),                 # bottom-left
+])
+def test_gsl_lands_a_corner_hold_in_its_corner(raw, glass):
+    """Each corner held as deep as the finger goes (2026-12-05, the median of
+    the hold's raw reads): it lands in the corner, the bottom two ~20 px up,
+    since a finger in a bottom corner reads as a press 40 px in does."""
     assert _point("guition_p4", *raw) == glass
 
 
 @pytest.mark.parametrize("raw, glass", [
-    ((0, 0), (0, 0)),                      # short of the origin -> negative -> 0
-    ((1700, 900), (1279, 799)),            # past the span -> clamped
+    ((0, 0), (0, 0)),                      # past the bezel's reach -> clamped
+    ((1700, 900), (1279, 799)),
 ])
 def test_gsl_clamps_past_the_fitted_span_at_both_ends(raw, glass):
     assert _point("guition_p4", *raw) == glass
@@ -148,11 +187,11 @@ def test_gsl_scales_BEFORE_it_flips():
     glass, flipping and then scaling rounds differently from scaling and then
     flipping. The driver scales first."""
     assert _point("guition_p4", 2, 0, W=5, H=5, RAW_W=7, RAW_H=7, RAW_X0=0, RAW_Y0=0,
-                  FLIP_X=1) == (3, 0)
+                  EDGE_W=0, EDGE_H=0, FLIP_X=1) == (3, 0)
 
 
 def test_gsl_swap_and_flips_apply_after_the_scale():
-    base = dict(RAW_W=1664, RAW_H=896, RAW_X0=0, RAW_Y0=0)
+    base = dict(RAW_W=1664, RAW_H=896, RAW_X0=0, RAW_Y0=0, EDGE_W=0, EDGE_H=0)
     assert _point("guition_p4", 1248, 17, FLIP_X=1, FLIP_Y=1, **base) \
         == (1279 - 960, 799 - 15)
     assert _point("guition_p4", 100, 700, SWAP=1, **base) \
