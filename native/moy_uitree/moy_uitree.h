@@ -342,8 +342,8 @@ typedef int (*uit_pic_fn)(void *ud, int node, const char *pic, size_t n, const i
 void uit_on_pic(uit_t *e, uit_pic_fn fn, void *ud);
 void uit_pics_moved(uit_t *e);
 
-// THE PICTURE BODY (moy_uitree_pics.c): an app's pictures on every front, Python's and Lua's
-// alike, the app running no code for them. uit_pics_on makes it the engine's uit_pic_fn. A picture
+// THE PICTURE BODY (moy_uitree_pics.c): an app's pictures on every front, Python's, Lua's and a
+// compiled app's alike, the app running no code for them. uit_pics_on makes it the engine's uit_pic_fn. A picture
 // is its image value's text, "kind:key": `store:KIND/NAME` (a drawing in the console's store),
 // `own:KEY` (one the app put) or `cart:PATH` (a cart's cover, the shell's cover cache's). A card
 // asks for it at its tile's size as it draws: the body draws the picture it holds there, else owes

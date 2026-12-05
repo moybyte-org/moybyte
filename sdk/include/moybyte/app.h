@@ -286,6 +286,16 @@ int32_t uitree_action_chars(int32_t a, const char *chars,
 int32_t uitree_arg(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(uitree_arg);
 // uitree.draw_row
 int32_t uitree_draw_row(void) MOYBYTE_APP_IMPORT(uitree_draw_row);
+// uitree.pictures_put
+int32_t uitree_pictures_put(const char *key, uint32_t key_n, int32_t w, int32_t h,
+                            const void *data,
+                            uint32_t data_n) MOYBYTE_APP_IMPORT(uitree_pictures_put);
+// uitree.pictures_drop
+int32_t uitree_pictures_drop(const char *key,
+                             uint32_t key_n) MOYBYTE_APP_IMPORT(uitree_pictures_drop);
+// uitree.pictures_changed
+int32_t uitree_pictures_changed(const char *path,
+                                uint32_t path_n) MOYBYTE_APP_IMPORT(uitree_pictures_changed);
 
 #ifdef __cplusplus
 }

@@ -422,7 +422,7 @@ beyond the C engine: the text editor's drawing and its document (`ui.doc`,
 `runtime/uitree/uitree_editor.py`, `uitree_doc.py`). A Lua app's frame runs
 in moycore on the C engine alone, which holds neither;
 `tests/uitree_contract/known.json` lists each gap. Pictures are the C
-engine's on both fronts (Pictures, below).
+engine's on every front, a compiled app's too (Pictures, below).
 
 Panes take their head, then their props and body:
 `ui.panes("row", "ws", { focused = "cur" }, function() ... end)` (the key
@@ -812,6 +812,13 @@ says a store file was written. A put or a drop runs in a handler (S06).
   picture, until written), `ui.picture("cover", { side = 64 })`,
   `ui.pictures.put("KEY", { render = function(w, h) local l = make_layer(w, h)
   ... return l end })`, `{ data = BYTES }`, `{ w = 4, h = 2, pixels = TEXT }`.
+- **C:** an image is a text state or field holding its text (`"own:KEY"`,
+  `"store:drawings/Cat"`), named by `ut_p_image(".pic")` on a card or a
+  picture; `ut_picture_put(KEY, data, n)` (bytes) or
+  `ut_picture_pixels(KEY, w, h, pixels)` (indices), each copied at the call,
+  `ut_picture_drop(KEY)`, `ut_picture_changed("KIND/NAME")`: the
+  `uitree.pictures_*` imports. A compiled app draws into its canvases, so
+  it has no `render=`.
 
 A card shows its icon tile until its picture lands, one decoded a frame
 before the frame paints, and keeps it while the page is in view; a picture
@@ -827,7 +834,7 @@ back at once. The decisions, owner/main session 2026-12-05:
    RGB565, the least recently drawn picture out of view let go first) and
    the drawing into the card's tile. A front keeps only the sources:
    `runtime/uitree/uitree_pics.py` on Python, `runtime/run/uitree_engine.lua`
-   on Lua.
+   on Lua, `native/moy_uitree/moy_uitree_wasm.c` for a compiled app.
 2. **Colour depth follows the canvas.** Every canvas a page draws into is
    RGB565 (the RUN sink asserts it, `native/moy_ui/moy_ui_run.c`): a cover
    draws as it is, in the canvas's wire order, and a drawing's MOY64 indices
@@ -842,6 +849,9 @@ back at once. The decisions, owner/main session 2026-12-05:
    is the shell's cover cache, which the shell's own `carts` role carries
    and no Lua app holds: its card shows its icon. `render=` follows Python's
    rule: a layer of exactly the size asked, else the picture fails.
+   A compiled app is held to the same: its own puts, and a store drawing
+   read by its run's `files.load` row under its run's grant
+   (`moy_app_wasm_files_load`), which reaches its folder's kinds alone.
 
 ### Documents and the text editor
 
