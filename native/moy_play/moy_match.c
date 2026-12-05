@@ -1351,8 +1351,8 @@ static void split_from_followed(moy_match_t *m, uint32_t now) {
 }
 
 // THE CHANNEL and THE GATHER (moy_match.h) from peer `p`'s beacon: a pinned
-// peer is followed, unless this console follows a pinned one it heard on
-// another channel, when the lower channel wins and the other is the split;
+// peer is followed, unless this console follows another channel, when the
+// lower channel wins and the other is the split;
 // a free peer that follows a pinned channel it heard (`g`) is followed there
 // by a free console that follows none fresh, or a higher one; and a pinned
 // console another names (`xch`, `xname`) on another channel than this one's
@@ -1360,13 +1360,15 @@ static void split_from_followed(moy_match_t *m, uint32_t now) {
 static void gather(moy_match_t *m, const moy_match_peer_t *p, unsigned g, unsigned xch,
                    const char *xname, uint32_t now) {
     bool fresh = follow_fresh(m, now);
-    bool same = memcmp(m->follow_mac, p->mac, 6) == 0;
+    bool same = m->follow_ch != 0 && memcmp(m->follow_mac, p->mac, 6) == 0;
     if (p->pinned) {
         if (m->pinned && m->ch != 0 && p->ch != m->ch) {
             note_split(m, p->name, p->ch, now);     // a frame heard a channel away
-        } else if (!m->pinned && fresh && m->follow_heard && !same && p->ch != m->follow_ch) {
+        } else if (!m->pinned && fresh && !same && p->ch != m->follow_ch) {
             if (p->ch < m->follow_ch) {
-                split_from_followed(m, now);
+                if (m->follow_heard) {
+                    split_from_followed(m, now);
+                }
                 follow(m, p->mac, p->ch, true, now);
             } else {
                 note_split(m, p->name, p->ch, now);
