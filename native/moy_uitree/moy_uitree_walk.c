@@ -3483,6 +3483,7 @@ static int foot_label(uit_t *e, int k)
 
 static int32_t fixed_h(uit_t *e, int k);
 static int placed_shown(uit_t *e, int k, int model, int row);
+static int row_lines(uit_t *e, int k, int model, int row, int32_t room, int32_t h);
 static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                   const int32_t r[4]);
 
@@ -5556,6 +5557,8 @@ static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int 
         }
         kids[n] = (int16_t)g, km[n] = (int16_t)model, kr[n] = (int16_t)row;
         hs[n] = fixed_h(e, g);
+        if (kind == UIT_ROW && (NODE(g)->lit & RW_WRAP) && hs[n] > 0)
+            hs[n] *= row_lines(e, g, model, row, r[2], hs[n]);     // a wrap= row: a line each
         if (hs[n] > 0)
             fixed += hs[n];
         else if (hs[n] < 0)
@@ -5930,18 +5933,77 @@ static int canvas_tall(uit_t *e, int k)
     return 0;
 }
 
+// A wrap= row's cells on lines `room` wide (its pad= in from each end), each cell's line in
+// `line`: a fixed cell at its natural width, gap= apart, one that does not fit starting the next
+// line; a fill there with two rows' height at least, the rest of its line where it draws.
+// Answers the lines.
+static int wrap_lines(uit_t *e, int k, int model, int row, const int16_t *kids, const int16_t *km,
+                      const int16_t *kr, int n, int32_t room, int32_t h, uint8_t *line)
+{
+    const uit_node_t *R = NODE(k);
+    int32_t gap = space_of(e, R->t_value, model, row, 2), used = 0;
+    int at = 0, empty = 1;
+    room -= 2 * space_of(e, R->t_aux, model, row, 0);
+    for (int i = 0; i < n; i++) {
+        int32_t v = natural(e, kids[i], km[i], kr[i], h);
+        if (v < 0)
+            v = 2 * h;
+        if (!empty && used + gap + v > room)
+            at++, used = 0, empty = 1;
+        used += (empty ? 0 : gap) + v;
+        empty = 0;
+        line[i] = (uint8_t)at;
+    }
+    return at + 1;
+}
+
+// How many lines wrap= row `k` takes `room` wide, each `h` tall.
+static int row_lines(uit_t *e, int k, int model, int row, int32_t room, int32_t h)
+{
+    int16_t kids[PLACE_KIDS], km[PLACE_KIDS], kr[PLACE_KIDS];
+    uint8_t line[PLACE_KIDS];
+    int st = 0, sts = 0, n = row_kids(e, k, model, row, kids, km, kr, &st, &sts);
+    return n ? wrap_lines(e, k, model, row, kids, km, kr, n, room, h, line) : 1;
+}
+
+static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
+                     const int32_t r[4], int16_t *kids, int16_t *km, int16_t *kr, int n);
+
 static void row_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                       const int32_t r[4])
 {
     int16_t kids[PLACE_KIDS], km[PLACE_KIDS], kr[PLACE_KIDS];
-    int32_t nat[PLACE_KIDS], ws[PLACE_KIDS], base[PLACE_KIDS];
-    int st = 0, st_shown = 0, mid = -1, grow = 0;
+    int st = 0, st_shown = 0;
     int n = row_kids(e, k, model, row, kids, km, kr, &st, &st_shown);
     const uit_node_t *R = NODE(k);
     if (st && !st_shown && !e->placing) {
         moy_ui_box_t b = {(int16_t)r[0], (int16_t)r[1], (int16_t)r[2], (int16_t)r[3]};
         moy_ui_api_status_band(c, s, b);        // a status row's band, its line hidden
     }
+    int32_t lh = R->kind == UIT_ROW && (R->lit & RW_WRAP) ? fixed_h(e, k) : 0;
+    uint8_t line[PLACE_KIDS];
+    int lines = lh > 0 && n > 1 ? wrap_lines(e, k, model, row, kids, km, kr, n, r[2], lh, line) : 1;
+    if (lines < 2) {
+        row_line(e, c, s, k, model, row, r, kids, km, kr, n);
+        return;
+    }
+    for (int a = 0, li = 0; a < n; li++) {      // a wrap= row's lines, `lh` apart down its rect
+        int b = a;
+        while (b < n && line[b] == li)
+            b++;
+        int32_t lr[4] = {r[0], r[1] + li * lh, r[2], lh};
+        row_line(e, c, s, k, model, row, lr, kids + a, km + a, kr + a, b - a);
+        a = b;
+    }
+}
+
+// One line of a row's cells across `r`.
+static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
+                     const int32_t r[4], int16_t *kids, int16_t *km, int16_t *kr, int n)
+{
+    int32_t nat[PLACE_KIDS], ws[PLACE_KIDS], base[PLACE_KIDS];
+    int mid = -1, grow = 0;
+    const uit_node_t *R = NODE(k);
     for (int i = 0; i < n; i++) {
         nat[i] = natural(e, kids[i], km[i], kr[i], r[3]);
         grow += nat[i] < 0;

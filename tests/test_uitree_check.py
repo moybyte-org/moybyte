@@ -98,6 +98,7 @@ PORTED = (
     "terminal_app",
     "text_console",
     "uitree_wrap_row",
+    "uitree_placed_wrap",
     "uitree_sizes",
     "home_ui",
     "home_bar_ui",

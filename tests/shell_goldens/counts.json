@@ -23,7 +23,7 @@
     "editor_cards": [7, 3],
     "editor_code": [6, 1],
     "editor_map": [26, 16],
-    "editor_music": [93, 17],
+    "editor_music": [110, 17],
     "editor_paint": [83, 23],
     "editor_scene": [10, 12],
     "launcher": [0, 0],
@@ -1156,8 +1156,8 @@
     "web_console": [294, 8]
   },
   "tdeck_320x240_fs1_music": {
-    "music_add": [10, 5],
-    "music_add_https": [10, 5],
+    "music_add": [12, 10],
+    "music_add_https": [12, 11],
     "music_bar_paused": [0, 0],
     "music_cc": [84, 31],
     "music_files": [31, 34],
@@ -1197,9 +1197,9 @@
     "status_bar_music": [0, 0],
     "status_battery_charging": [0, 0],
     "status_battery_low": [0, 0],
-    "status_cc": [48, 21],
-    "status_cc_panel": [54, 23],
-    "status_cc_scrolled": [37, 20],
+    "status_cc": [48, 20],
+    "status_cc_panel": [53, 23],
+    "status_cc_scrolled": [40, 16],
     "status_paused_bar": [8, 13],
     "status_vmstop": [4, 5]
   },

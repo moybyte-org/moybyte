@@ -2,13 +2,6 @@
  "about": "The layout check's findings of 2026-12-05 (tools/ui_layout.py, tests/test_ui_layout.py): each key a finding of one run (board glass and font scale / goldens plan), grouped by why it stands. A key no run finds any more fails its run until it leaves the list; a finding not listed fails too.",
  "groups": [
   {
-   "why": "The Music app's Add a station page under the docked keyboard: its room shrinks and the page's foot squeezes Cancel and Add to 12 px tall rather than scrolling (guition_s3, touch).",
-   "keys": [
-    "small runtime.music_app build button add @guition_s3_480x320_fs1/music",
-    "small runtime.music_app build button cancel @guition_s3_480x320_fs1/music"
-   ]
-  },
-  {
    "why": "The desk's rows and buttons (26-30 px) on the Waveshare P4's 7-inch glass: 3.9-4.4 mm against chrome.MIN_TAP_MM's 4.5 mm (31 px there). The desk metric class sizes its rows for the desk glasses (layout_base.CLASSES) and the tap floor (#203) grows the chrome only, not a page's rows.",
    "keys": [
     "small cart:moybyte.notes build link +new/open @p4_1024x600_fs1/console",
@@ -421,11 +414,14 @@
     "small runtime.files_app files_page button v_name @guition_s3_480x320_fs1/default",
     "small runtime.files_app files_page button v_open @guition_s3_480x320_fs1/default",
     "small runtime.files_app files_page button v_with @guition_s3_480x320_fs1/default",
+    "small runtime.music_app build button add @guition_s3_480x320_fs1/music",
+    "small runtime.music_app build button cancel @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button home @guition_s3_480x320_fs1/music_noaudio",
     "small runtime.music_app build button louder @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button main @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button quieter @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button wifi @guition_s3_480x320_fs1/music",
+    "small runtime.music_app build field name @guition_s3_480x320_fs1/music",
     "small runtime.music_app build field url @guition_s3_480x320_fs1/music",
     "small runtime.music_app build slider vol @guition_s3_480x320_fs1/music",
     "small runtime.music_app build tabs tab @guition_s3_480x320_fs1/default",
@@ -486,55 +482,6 @@
     "small runtime.music_card page button prev @guition_p4_1280x800_fs1/music",
     "small runtime.music_card page button stop @guition_p4_1280x800_fs1/desk_popovers",
     "small runtime.music_card page button stop @guition_p4_1280x800_fs1/music"
-   ]
-  },
-  {
-   "why": "The control centre's now-playing value is the stream's track title (data of any length), cut with its ellipsis in the card's value column.",
-   "keys": [
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @cores3_320x240_fs1/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @elecrow_p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs2/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs3/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @guition_s3_480x320_fs1/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 0.0/info#0 \"Dayvan Cowboy\" @tdeck_320x240_fs1/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @cores3_320x240_fs1/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @elecrow_p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs2/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @guition_p4_1280x800_fs3/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @guition_s3_480x320_fs1/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @p4_1024x600_fs2/status",
-    "ellipsis runtime.cc_ui page info 1.0/info#0 \"Dayvan Cowboy\" @tdeck_320x240_fs1/status"
-   ]
-  },
-  {
-   "why": "Notes' tool row (eight icon buttons at their natural widths, ui.row(\"tools\")) in the desk window the docked keyboard narrows to 385 px: the vault pane keeps its 280 px (start=280) and the note's row runs past the window. Needs the vault to give way (a pane min=) or the row to wrap, which moves every Notes golden.",
-   "keys": [
-    "offside cart:moybyte.notes build button copy @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button copy @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button copy @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button cut @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button cut @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button cut @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button follow @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button follow @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button follow @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button paste @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button paste @guition_p4_1280x800_fs1/default",
-    "offside cart:moybyte.notes build button paste @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button redo @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button redo @p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button select @elecrow_p4_1024x600_fs1/default",
-    "offside cart:moybyte.notes build button select @p4_1024x600_fs1/default"
-   ]
-  },
-  {
-   "why": "The music editor's channel badge, drawn by its canvas (editor_music) at the font scale into a pill laid out for scale 1: 1 px of the number past its clip at fs2, all of it at fs3 (guition_p4 fs3 draws the pill with no number).",
-   "keys": [
-    "clipped runtime.editor_music music_page canvas badge \"1\" @elecrow_p4_1024x600_fs2/default",
-    "clipped runtime.editor_music music_page canvas badge \"1\" @guition_p4_1280x800_fs2/default",
-    "clipped runtime.editor_music music_page canvas badge \"1\" @guition_p4_1280x800_fs3/default",
-    "clipped runtime.editor_music music_page canvas badge \"1\" @p4_1024x600_fs2/default"
    ]
   }
  ]

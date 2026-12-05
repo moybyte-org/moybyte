@@ -71,8 +71,17 @@ ui.action("brighter", "Brightness", _bri)
 ui.action("wifi", "Wi-Fi", _wifi)
 ui.action("press", "Choose", _press, takes="row")
 
+def _text():
+    """A text row: its label and value on a line on the desk; on a handheld,
+    where the card is narrow, a row of both its value on a line of its own
+    under its label (a track's title over its station)."""
+    ui.info("{.label}", "{.value}", shown="@desk || !.value")
+    ui.info("{.label}", shown="!@desk && .value")
+    ui.label("{.value}", tone="dim", shown="!@desk && .value")
+
+
 _CASES = {
-    "text": lambda: ui.info("{.label}", "{.value}"),
+    "text": _text,
     "button": lambda: ui.link("press", label="{.label}"),
     "toggle": lambda: ui.toggle("{.label}", ".flag", on="press"),
     "slider": lambda: ui.slider("{.label}", ".v", "{.lo}", "{.hi}", on="press"),
