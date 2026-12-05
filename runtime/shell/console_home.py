@@ -400,10 +400,7 @@ class Home:
             ws.paint = None
             if _editor_app is not None:
                 _editor_app._drop_theme()  # never carry the theme mode home
-            for _ui in ("map_ui", "scene_ui", "block_ui"):
-                _ui = ws.built(_ui)        # one never built is fresh already
-                if _ui is not None:
-                    _ui.reset()
+            ws.release_editor()
         ws.wm.goto(ws.wm.root_kind())   # this mode's root, everything above it gone
         if not keep:
             ws.run.project.cart = None

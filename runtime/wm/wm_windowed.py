@@ -137,6 +137,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
     game canvas."""
 
     has_desk = True
+    # Every window's layout context reads each Editor part's layout
+    # (`_LayoutCtx`), so a part let go would be built again by the next
+    # dispatch: the parts are kept.
+    KEEPS_EDITOR_PARTS = True
     # One voucher per region: the shown ring (`_shown`) speaks for a
     # window's content here, never the content's own ring.
     CONTENT_RING = False
