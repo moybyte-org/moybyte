@@ -25,11 +25,31 @@ import build_assets as ba
 S02_SCR_X, S02_SCR_Y, S02_SCR_W, S02_SCR_H = 90, 68, 92, 64
 S02_ABTN_X, S02_ABTN_Y = 170, 144
 S02_STOOL_CX, S02_STOOL_TOP_Y = 132, 162
-# The flight of steps cut into the terrace's right edge, descending right toward the bay: step k's tread
-# spans x STEP_X0 + k*STEP_DX .. + STEP_W, its walking line (where a character's feet stand) at
-# y STEP_Y0 + k*STEP_DY; the tread shows 5 rows (walking line -3..+1) and its riser the 7 below. index.html
-# mirrors these numbers (STEP_* there) for Moy's hops, Zip's run and the blueprint stepping down.
-STEP_X0, STEP_DX, STEP_W, STEP_Y0, STEP_DY = 276, 15, 26, 180, 12
+# The terrace's steps: a flight of long slab treads going down to the right off the lawn, cut into the turf
+# bank on the hill side and built up on the cliff side. Step k starts at STEP_XS[k] (hand-cut, so the runs
+# differ), the last STEP_RISER px of each run the riser down to the next; tread 0 is level with the lawn and
+# tread k lies STEP_DROP*k px lower. On the lawn's level a tread covers the rows STEP_FAR..STEP_NEAR-1; the
+# nosings lean (the flight is seen a little from its foot), so a row nearer the viewer meets each step
+# further left, by step_shear(row) px. step_index(x, row) is the step under the lawn-level point (x, row),
+# which the flight draws STEP_DROP*k px lower. index.html mirrors these (STEP_*, stepIndex) for the
+# characters and the blueprint that go down the flight.
+STEP_XS = (284, 298, 311, 326, 340, 353, 368, 382, 396)
+STEP_RISER, STEP_DROP, STEP_FAR, STEP_NEAR = 3, 5, 187, 213
+STEP_LEAN, STEP_ROW0 = 0.3, 199
+
+
+def step_shear(row: int) -> int:
+    return int(math.floor(STEP_LEAN * (row - STEP_ROW0) + 0.5))
+
+
+def step_index(x: int, row: int) -> int:
+    xs = x + step_shear(row)
+    k = 0
+    while k + 1 < len(STEP_XS) and xs >= STEP_XS[k + 1]:
+        k += 1
+    return k
+
+
 S02_GEMS = [
     {"x": 96,  "y": 54, "tint": "red",      "phase": 0.0, "guardian": "zip"},
     {"x": 116, "y": 49, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
@@ -102,8 +122,195 @@ def make_s02_far_bay() -> ba.PixelBuf:
     return b
 
 
+def _hash01(x: int, y: int, seed: int = 0) -> float:
+    """A fixed pseudo-random 0..1 for a pixel or a stone, for weathering that never changes between builds."""
+    v = ((x * 73856093) ^ (y * 19349663) ^ (seed * 83492791)) & 0xFFFFFFFF
+    v = ((v ^ (v >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((v ^ (v >> 16)) & 0xFFFF) / 65535.0
+
+
+def _stamp_turf_tuft(b: ba.PixelBuf, x: int, y: int, bright: bool) -> None:
+    """Three short blades of turf whose foot is (x, y), for the edges where grass creeps over stone."""
+    hi = 47 if bright else 39
+    b.set(x - 1, y, 3, 2)
+    b.set(x, y, 39, 2)
+    b.set(x + 1, y, 3, 2)
+    b.set(x - 2, y - 1, 39, 2)
+    b.set(x, y - 1, hi, 3 if bright else 2)
+    b.set(x + 2, y - 1, 39, 2)
+    b.set(x + 2, y - 2, hi, 3 if bright else 2)
+
+
+def _stamp_flag(b: ba.PixelBuf, pts: Sequence[Tuple[int, int]], seed: int) -> None:
+    """A flagstone bedded in the lawn: lit top edge, shaded near edge, its shadow on the turf below it."""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    stone = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=False)
+    stone.poly(pts, 31)
+    inside = lambda x, y: stone.get(x, y) != ba.TRANSP
+    for y in range(min(ys), max(ys) + 1):
+        for x in range(min(xs), max(xs) + 2):
+            if not inside(x, y):
+                continue
+            c = 31
+            if not inside(x, y - 1):
+                c = 18
+            elif not inside(x, y + 1):
+                c = 29
+                b.set(x, y + 1, 58, 1)
+            elif _hash01(x, y, seed) > 0.93:
+                c = 29
+            b.set(x, y, c, 2)
+
+
+def _paint_terrace_steps(b: ba.PixelBuf) -> None:
+    """The flight down off the lawn's right end (STEP_*), painted step by step in its own sheared rows.
+
+    Each step: three courses of flags across its depth with staggered joints, a worn bright nosing, the riser
+    below it in shadow; on the hill side a course of rough retaining stones under the overhanging turf, on the
+    cliff side the flight's built-up cheek and its shadow on the grass. The lower a step, the more moss and
+    grass in its joints. A worn post stands at the head, a boulder at the near corner, a shrub on the brow.
+    """
+    depth = STEP_NEAR - STEP_FAR
+    steps = len(STEP_XS) - 1
+    splits = (11, 16, 8, 14, 10, 18, 12, 9)                         # the row where each tread's two slabs meet
+    far_in = (0, 1, 0, 2, 0, 1, 1, 0)                                # how far the turf has crept over each end
+    near_in = (1, 0, 2, 0, 1, 0, 2, 1)
+
+    # Two flags in the lawn leading to the head of the flight
+    _stamp_flag(b, [(268, 198), (277, 196), (280, 202), (274, 207), (266, 205)], 1)
+    _stamp_flag(b, [(255, 205), (262, 203), (265, 208), (259, 212), (253, 210)], 2)
+
+    for k in range(steps):
+        run = STEP_XS[k + 1] - STEP_XS[k]
+        tread = run - STEP_RISER
+        wear = min(1.0, k / 5.0)                                   # how overgrown this step is
+        for d in range(-6, depth + STEP_DROP + 8):
+            row = STEP_FAR + d
+            y = row + k * STEP_DROP
+            for ui in range(run + 2):
+                x = STEP_XS[k] + ui - step_shear(row)
+                c, lv = None, 2
+                if ui >= run and not (0 <= d < depth + STEP_DROP):
+                    continue
+                if d < 0:
+                    # The hill side: the turf's shadow, rough retaining stones, the crease on the tread
+                    su = ui + (3 if k & 1 else 0)
+                    tall = 4 if _hash01(su // 7, k, 3) > 0.45 else 3   # each stone its own height
+                    if d < -tall - 1:
+                        c = None
+                    elif d == -tall - 1:
+                        c, lv = 58, 1
+                    elif d == -1:
+                        c = 5
+                    elif su % 7 == 6:
+                        c = 33 if _hash01(su // 7, k, 4) > 0.5 else 5  # earth or shadow between two stones
+                    else:
+                        c = 29 if d == -tall else (53 if _hash01(su // 7, k, 6) > 0.6 else 34)
+                elif ui >= tread:
+                    # The riser, down to the next tread's near edge: deep under the nosing, then the stone face
+                    c = 5 if ui == tread else (53 if (_hash01(k, d // 6, 9) > 0.6 and ui == tread + 2) else 34)
+                    if d == depth + STEP_DROP - 1:
+                        c = 54
+                elif d < depth:
+                    joint = d == splits[k]
+                    c = 31
+                    if k > 0 and ui == 0:
+                        c = 29                                     # the riser above casts onto the tread
+                    if joint:
+                        c = 32 if _hash01(x, y, 5) < 0.12 + 0.4 * wear else 29
+                    if ui == tread - 1:
+                        c = 18                                     # the worn nosing catches the light
+                    if d in (far_in[k] + 1, splits[k] + 1) and 0 < ui < 4:
+                        c = 18                                     # each slab's lit far corner
+                    if c == 31 and _hash01(x, y, 11) > 0.95:
+                        c = 29
+                    if joint and ui >= tread - 2:
+                        c = 34                                     # a chipped corner at the nosing
+                    if d < 2 + int(3 * wear) and c in (31, 29) and _hash01(x, y, 13) < 0.25 + 0.3 * wear:
+                        c = 35 if _hash01(x, y, 14) < 0.5 else 32  # moss under the bank
+                    if d < far_in[k] and _hash01(ui // 3, k, 15) < 0.7:
+                        c = 3 if (ui + d) & 1 else 32              # turf over the slab's far end
+                    if d >= depth - near_in[k] and _hash01(ui // 3, k, 16) < 0.7:
+                        c = 3 if (ui + d) & 1 else 32              # and over its near end
+                elif d < depth + 6:
+                    # The cliff side: the cheek under the tread's near edge
+                    dd = d - depth
+                    jx = (ui + k * 3) % 7 == 6
+                    c = 29 if dd == 0 else (5 if (jx or dd == 5) else (34 if dd < 4 else 53))
+                elif d == depth + 6 or (d == depth + 7 and (x + y) & 1):
+                    c, lv = 58, 1                                  # its shadow on the turf
+                if c is not None and b.get(x, y) != ba.TRANSP:
+                    b.set(x, y, c, lv)
+        # the riser's cheek, a step lower
+        for d in range(depth + STEP_DROP, depth + STEP_DROP + 6):
+            row = STEP_FAR + d
+            for ui in range(tread, run):
+                x = STEP_XS[k] + ui - step_shear(row)
+                if b.get(x, row + k * STEP_DROP) != ba.TRANSP:
+                    b.set(x, row + k * STEP_DROP, 5 if d == depth + STEP_DROP + 5 else 34, 2)
+
+    # Grass creeping over the head of the flight from the lawn
+    for d, w in ((2, 2), (3, 1), (9, 1), (10, 3), (11, 2), (17, 1), (18, 2), (23, 2), (24, 3)):
+        row = STEP_FAR + d
+        for ui in range(w):
+            b.set(STEP_XS[0] + ui - step_shear(row), row, 3 if (ui + d) & 1 else 39, 2)
+
+    # Turf over the cut: tufts hanging over the retaining stones and standing against the cheek
+    for k in range(steps):
+        xl = STEP_XS[k] - step_shear(STEP_FAR - 6)
+        yb = STEP_FAR - 6 + k * STEP_DROP
+        for dx, bright in ((2, k % 2 == 0), (9, k % 2 == 1)):
+            _stamp_turf_tuft(b, xl + dx, yb, bright)
+            b.set(xl + dx, yb + 1, 3, 2)
+        yn = STEP_NEAR + 6 + k * STEP_DROP
+        _stamp_turf_tuft(b, STEP_XS[k] + 5 - step_shear(STEP_NEAR + 6), yn, k % 2 == 0)
+
+    # The worn post at the head of the flight, on the hill side
+    px, py = STEP_XS[0] - 5, STEP_FAR + 1
+    b.rect(px, py - 10, 7, 11, 31, 2)
+    b.rect(px + 5, py - 10, 2, 11, 29, 2)
+    b.rect(px - 1, py - 12, 9, 2, 18, 2)
+    b.rect(px + 6, py - 12, 2, 2, 31, 2)
+    b.rect(px + 1, py - 13, 5, 1, 18, 2)
+    b.rect(px, py - 10, 7, 1, 34, 2)
+    for mx, my, c in ((px, py - 3, 29), (px + 1, py - 6, 29), (px + 3, py - 4, 29), (px + 1, py - 1, 35), (px + 2, py, 35), (px + 3, py, 32), (px, py, 32)):
+        b.set(mx, my, c, 2)
+    for xx in range(px - 1, px + 9):
+        b.set(xx, py + 1, 58, 1)
+
+    # A boulder in the turf at the flight's near corner
+    cx, cy = STEP_XS[0] - 10, STEP_NEAR + 5
+    for yy in range(cy - 3, cy + 4):
+        for xx in range(cx - 5, cx + 6):
+            nx, ny = (xx - cx) / 4.6, (yy - cy) / 2.9
+            dq = nx * nx + ny * ny + 0.18 * (_hash01(xx // 2, yy // 2, 2) - 0.5)
+            if dq > 1.0:
+                continue
+            lit = -nx * 0.6 - ny * 0.8
+            c = 18 if lit > 0.62 else (31 if lit > 0.15 else (29 if lit > -0.35 else 34))
+            b.set(xx, yy, 5 if (dq > 0.78 and lit < -0.2) else c, 2)
+    for xx in range(cx - 4, cx + 6):
+        b.set(xx, cy + 4, 58, 1)
+
+    # A round shrub on the brow behind the bank, its crown breaking the hill's line against the sea
+    sx, sy = 316, 184
+    b.ellipse(sx + 1, sy - 4, 8, 6, 58, 1)
+    b.ellipse(sx, sy - 5, 7, 5, 3, 2)
+    b.ellipse(sx - 2, sy - 6, 4.5, 3, 32, 2)
+    b.ellipse(sx + 7, sy - 2, 4, 3.4, 58, 1)
+    b.ellipse(sx + 6, sy - 3, 3, 2.4, 3, 2)
+    for mx, my, c, lv in ((sx - 4, sy - 8, 47, 3), (sx - 2, sy - 9, 47, 3), (sx - 1, sy - 7, 39, 3), (sx - 5, sy - 5, 39, 2),
+                          (sx + 2, sy - 4, 32, 2), (sx + 5, sy - 4, 32, 2), (sx + 3, sy - 7, 3, 2), (sx - 3, sy - 2, 58, 1),
+                          (sx + 1, sy - 1, 58, 1), (sx + 7, sy - 4, 39, 2)):
+        b.set(mx, my, c, lv)
+    # Tall grass on the brow either side of it
+    for gx, gy, bright in ((298, 176, True), (303, 178, False), (334, 190, True), (346, 197, False), (359, 200, True)):
+        _stamp_turf_tuft(b, gx, gy, bright)
+        b.set(gx, gy - 2, 47 if bright else 39, 3 if bright else 2)
+
+
 def make_s02_terrace_hill() -> ba.PixelBuf:
-    """Medium-close Castle Hill grassy terrace, left watchtower/walls, the flight of steps cut into its right edge.
+    """Medium-close Castle Hill grassy terrace, left watchtower/walls, the steps down off its right end.
     Depth plane: Castle Hill (parallax 0.88, 0.34) — shared with s02_game_machine and Moy!
     """
     b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
@@ -138,21 +345,26 @@ def make_s02_terrace_hill() -> ba.PixelBuf:
     def terrace_top(x: int) -> int:
         if x < 236:
             return int(round(154 + 2.5 * math.sin(x * 0.028) + 1.5 * ba.vnoise(x * 0.05, 0.4, seed=19)))
+        # The brow falls away to the right in a soft convex curve and stays a bank's height over the flight
         t = (x - 236) / 148.0
-        edge = 155 + t * 72 + 2.0 * ba.vnoise(x * 0.07, 1.2, seed=19)
-        # The hill's shoulder holds the flight of steps: its far edge stays above the back of every tread
-        # (a bank 4 px over the treads' back-right corners), so no step stands against the sea
-        bank = max(155.0, STEP_Y0 - 3 + (x - STEP_X0 - STEP_W) * STEP_DY / STEP_DX - 5
-                   + 1.5 * ba.vnoise(x * 0.09, 3.1, seed=19))
-        return int(round(min(edge, bank)))
+        brow = 155 + 50 * t ** 1.4 + 2.0 * math.sin(x * 0.23) * min(1.0, t * 4) + 1.5 * ba.vnoise(x * 0.11, 1.2, seed=19)
+        if x >= STEP_XS[0] - 4:
+            bank = STEP_FAR - 6 + STEP_DROP * step_index(x, STEP_FAR - 6)
+            brow = min(brow, bank - 8 + 2.0 * math.sin(x * 0.31) + 1.2 * math.sin(x * 0.83))
+        return int(round(brow))
 
     def terrace_cliff(x: int) -> int:
         if x < 210:
             return 246
         if x < 292:
             t = (x - 210) / 82.0
-            return int(round(234 - 20 * math.sin(t * math.pi * 0.65) + 3 * ba.vnoise(x * 0.08, 2.0, seed=23)))
-        return int(round(216 + (x - 292) * 0.35 + 3 * ba.vnoise(x * 0.08, 2.0, seed=23)))
+            edge = 234 - 20 * math.sin(t * math.pi * 0.65) + 3 * ba.vnoise(x * 0.08, 2.0, seed=23)
+        else:
+            edge = 216 + (x - 292) * 0.35 + 3 * ba.vnoise(x * 0.08, 2.0, seed=23)
+        if x >= STEP_XS[0] - 8:
+            # the cliff's lip keeps a strip of turf under the flight's built-up side
+            edge = max(edge, STEP_NEAR + 11 + STEP_DROP * step_index(x + 6, STEP_NEAR + 6) + 1.5 * math.sin(x * 0.37))
+        return int(round(edge))
 
     for x in range(0, ba.W):
         yt = terrace_top(x)
@@ -171,14 +383,18 @@ def make_s02_terrace_hill() -> ba.PixelBuf:
                     c, lv = 32, 1
                 else:
                     v = (1.0 - sun_d) + n * 0.24 + (bayer - 0.5) * 0.22
+                    # the shoulder falls away right of the flight's head: the turf darkens down the slope
+                    v -= max(0.0, min(0.7, (x - 268) / 60.0)) + (0.25 if (y > 206 and x > 250) else 0.0)
                     if v > 0.68:
                         c, lv = 47, 3
                     elif v > 0.34:
                         c, lv = 39, 3 if v > 0.52 else 2
                     elif v > 0.05:
                         c, lv = 39, 2
-                    else:
+                    elif v > -0.55:
                         c, lv = 3, 2 if y < 210 else 1
+                    else:
+                        c, lv = 58, 2
                 b.set(x, y, c, lv)
             else:
                 # Rugged warm earth & rock cliff drop-off on bottom-right
@@ -204,35 +420,8 @@ def make_s02_terrace_hill() -> ba.PixelBuf:
         b.set(gx + 2, gy, 32, 2)
         b.set(gx + 2, gy - 1, 39, 2)
 
-    # 3. The flight of steps cut into the terrace's edge, descending right out of frame toward the bay. Each
-    #    step: a lit tread with a bright front lip, a shaded riser in coursed stone with a dark crease at its
-    #    foot, a sunlit cheek on its left (the sun is up and left of the steps) and a shaded cheek on its right
-    #    where the hill's bank meets it; the treads join, each riser standing on the next tread, and the grass
-    #    beside each riser's foot is shadowed, so the flight sits in the hill.
-    for k in range(6):
-        x0, yw = STEP_X0 + k * STEP_DX, STEP_Y0 + k * STEP_DY
-        x1 = x0 + STEP_W
-        top, lip, rb = yw - 3, yw + 1, yw + 8
-        # The grass shadow at the foot of the riser, left of the next step
-        for x in range(x0 - 2, x0 + STEP_DX - 2):
-            for y in (rb + 1, rb + 2):
-                b.set(x, y, 32, 1)
-        for x in range(x0, x1):
-            b.set(x, top, 35, 2)                                   # the tread's back edge, recessed
-            for y in range(top + 1, lip):
-                b.set(x, y, 31, 3)                                 # the lit tread
-            b.set(x, lip, 52, 3)                                   # its bright front lip
-            for y in range(lip + 1, rb):
-                joint = (x - x0 + (3 if (y - lip) > 3 else 0)) % 9 == 8 or y == lip + 4
-                b.set(x, y, 53 if joint else 34, 2)                # the riser, coursed
-            b.set(x, rb, 54, 1)                                    # the crease at the riser's foot
-        for y in range(top - 1, rb + 1):
-            b.set(x0 - 2, y, 0, 1)                                 # left cheek: outline, then the lit face
-            b.set(x0 - 1, y, 35 if y < lip else 29, 3)
-            b.set(x1, y, 28, 1)                                    # right cheek in shade, then the outline
-            b.set(x1 + 1, y, 0, 1)
-        for x in range(x0 - 2, x1 + 2):
-            b.set(x, top - 1, 0, 1)                                # the outline along the back
+    # 3. The steps down to the right off the lawn
+    _paint_terrace_steps(b)
 
     # 4. Perspective stone courtyard parapet framing lower-left foreground (x=0..82, y=194..239)
     for y in range(194, ba.H):
@@ -250,7 +439,7 @@ def make_s02_terrace_hill() -> ba.PixelBuf:
     b.line(28, 194, 88, 231, 0, 1)
 
     b.outline(0, inside=False)
-    b.bake_sun_rim(ba.SUN_X, ba.SUN_Y, rim_depth=1, shadow_depth=1, preserve_cols=(0, 1, 31, 52))
+    b.bake_sun_rim(ba.SUN_X, ba.SUN_Y, rim_depth=1, shadow_depth=1, preserve_cols=(0, 1, 5, 18, 29, 31, 34, 52, 53, 54))
     return b
 
 

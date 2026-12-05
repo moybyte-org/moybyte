@@ -1717,18 +1717,30 @@ def make_castle_hill() -> PixelBuf:
             if (x - 173.5) ** 2 / 16.0 + (y - 161) ** 2 / 9.0 <= 1.0:
                 b.set(x, y, 29 if y < 160 else 50, 3 if y < 160 else 2)
 
-    # The top of the terrace path where it meets the terrace, right of Moy: a small flight of four steps coming
-    # down off the knoll's left foot, the same flight Shots 02, 06, 13 and 15 see close (each a lit tread over
-    # a shaded riser, joined, a lit cheek on the left and the outline round it)
+    # The head of the terrace path, right of Moy: the terrace's steps seen small (the flight Shots 02, 06, 13
+    # and 15 see close): four slab treads going down to the right with leaning nosings, each riser in shadow,
+    # a course of dark retaining stones under the turf on the hill side, the worn post at the head
     for j in range(4):
-        x0, ty = 133 + 5 * j, 183 + 3 * j
-        for x in range(x0, x0 + 9):
-            b.set(x, ty, 31, 3)
-            b.set(x, ty + 1, 52 if x < x0 + 8 else 31, 3)
-            b.set(x, ty + 2, 34, 2)
-        b.set(x0 - 1, ty, 0, 1); b.set(x0 - 1, ty + 1, 35, 3); b.set(x0 - 1, ty + 2, 0, 1)
-        b.set(x0 + 9, ty, 28, 1); b.set(x0 + 9, ty + 1, 28, 1); b.set(x0 + 9, ty + 2, 0, 1)
-    b.line(132, 182, 141, 182, 0, 1)
+        x0, y0 = 134 + 6 * j, 184 + 2 * j
+        for r in range(6):
+            xr = x0 - r // 3
+            b.set(xr - 1, y0 + r, 29, 2)                         # the riser above casts onto the tread
+            for x in range(xr, xr + 3):
+                b.set(x, y0 + r, 31, 3)
+            b.set(xr + 3, y0 + r, 52, 3)                         # the nosing
+            b.set(xr + 4, y0 + r, 5, 2)                          # the riser
+            if r == 2 + (j & 1):
+                b.set(xr + 1, y0 + r, 29, 2)                     # the joint between its two slabs
+        for x in range(x0, x0 + 6):
+            b.set(x, y0 - 1, 34 if (x + j) % 3 else 5, 2)        # retaining stones
+            b.set(x - 2, y0 + 6, 58, 1)                          # the flight's shadow on the turf below it
+        b.set(x0 + 2, y0 - 2, 47, 3)                             # turf over them
+    b.rect(130, 180, 3, 4, 31, 3)
+    b.rect(130, 179, 3, 1, 52, 3)
+    b.set(132, 181, 29, 2)
+    b.set(132, 182, 29, 2)
+    b.set(132, 183, 29, 2)
+    b.line(129, 184, 133, 184, 58, 1)
 
     # Continuous stone corner bastion joining back curtain wall & tower down into the left courtyard parapet
     for fy in range(128, 174):
