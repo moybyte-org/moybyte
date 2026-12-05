@@ -76,7 +76,7 @@ Each sheet is an indexed PNG over MOY64 (`MOY64_HEX`, the bytes of
 `device/device_canvas.py`'s `MOY64_RGB`), index 64 transparent, one row per
 named pose, frames left to right in uniform cells. A character that needs more
 room than its size's cell takes `headroom` rows on top (Grim, for the bunny
-under the lifted hat) or `margin` columns on both sides (Zip's streaming ties,
+under the lifted hat; Doodle at 32 px, for the popped beret) or `margin` columns on both sides (Zip's streaming ties,
 Doodle's brush at 16 px); the body sits where the size puts it, on the ground
 line moved down by the headroom. `pixel/sheets.json` gives, per character and
 size, the sheet's `cell` and `ground_y`, then each row's pose name and per
@@ -114,17 +114,24 @@ The rig's parameters, applied the same to every character:
   -1..1 per axis, in screen space); `brows`: `none`, `flat`, `raised`,
   `angry`, `worried`, `skeptical`; `mouth`: `smile`, `grin`, `flat`, `o`, `O`,
   `teeth`, `frown`, `tongue`, `tremble`, `smirk`, `yell`, `bellow`, `none`;
-  `sweat`, `blush`.
+  `sweat` (a drop, never a block: a point on top over a white belly with a blue
+  shade, beside the head; `x_sweat_dy` slides it down), `blush`.
+- `x_rot`: the drawn frame turned 1..3 quarter turns counter-clockwise on the
+  pixel grid (the rig's own pixels, never resampled), standing on the same bottom
+  row, for a tumble's sideways and upside-down frames.
 - Per character (`x_` parameters): Zip's `x_ties` (`rest`, `trail`,
   `flutter`; `trail` on its own when running or leaning hard); Chill's
   `x_glint` and `x_tap` (the tapping foot: 1 resting, 2 toe lifted); Doodle's `x_brush` (`back`, `dab`,
-  `whip`) and `x_grey` (the drained palette); Boom's `x_flap` (headphones
+  `whip`), `x_grey` (the drained palette) and `x_beret_up` (the beret popped up
+  off the head); Boom's `x_flap` (headphones
   lifted off the head); Grim's `x_hat` (`on`, `sink`, `down`: the brim over
   the eyes, `pop`: off the head, `lift`, `perch`: balanced on the bunny's ears)
   and `x_bunny` (1..3: the ears up through the crown; `reveal`: the whole plush
   bunny sitting on Grim's head); Cog's `x_goggles` (`up`, `down`) and `x_wrench`
   (`back`, `tilt`, `reach`, `none`); Moy's `x_cloth` and `x_cloth_dy`. A row whose
-  frames set `x_only` draws a detached prop alone: Zip's `puff`, Moy's `cloth`, Cog's `wrench`.
+  frames set `x_only` draws a detached prop alone: Zip's `puff`, Moy's `cloth`, Cog's `wrench` (its
+  first frame the same pixels as the wrench on the idle Cog's back, then turning flat about its handle's end,
+  `prop_base`).
 
 Every character has the common rows `idle`, `blink`, `hop` (5: anticipation
 squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
@@ -133,13 +140,13 @@ squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
 
 | Character | Signature rows |
 |---|---|
-| Moy | `polish`, `idle_cloth`, `cloth_glance` (a look round with the cloth pinned), `cloth` (the cloth alone, sliding and heaped), `sleep`, `tumble` (6), `dazed_sit`, `eye_contact`, `determined_nod`, `curious`, `track` (wide eyes following something falling), `press` (a button press: ready, rear back, strike, contact held 2, rebound, beam), `sit_watch` (seated: sees something come, lifts as it passes, follows it, looks down at it), `sit_track` (seated: follows something going away to the right, then stares after it), `droop_sit`, `droop_breathe` |
-| Zip | `skid`, `impatient` (three escalating faces), `press` (ready, rear back, strike, contact held 2, rebound, squint), `feral_press` (rear and contact alternating, two crazed faces), `guilty`, `lock_on` (eyes locked down on the button), `hyped`, `puff` |
+| Moy | `polish`, `idle_cloth`, `cloth_glance` (a look round with the cloth pinned), `cloth` (the cloth alone, sliding and heaped), `sleep`, `tumble` (7: a backward roll in quarter turns onto the seat of its body), `dazed_sit`, `eye_contact` (no smile: a worried turn to the lens), `sad_rise`, `sad_walk`, `sad_look_up` (getting up, shuffling and a long look up with one sag, all sad), `idea_shrug` (a small brightening, then the body's shrug), `lens_smile`, `terror` (8: a pop of terror after each slam and a shiver between, the sweatdrop sliding), `determined_nod`, `curious`, `track` (wide eyes following something falling), `press` (a button press: ready, rear back, strike, contact held 2, rebound, beam), `sit_watch` (seated: sees something come, lifts as it passes, follows it, looks down at it), `sit_track` (seated: follows something going away to the right, then stares after it), `droop_sit`, `droop_breathe` |
+| Zip | `skid`, `impatient` (three escalating faces), `press` (ready, rear back, strike, contact held 2, rebound, squint), `feral_press` (rear and contact alternating, two crazed faces), `tense` (a wide-eyed freeze leaning in), `relief` (the exhale and sag), `twitch` (wide, squint, crossed), `panic_lean`, `run_panic` (the run with a panicked face), `guilty`, `guilty_dart` (eyes darting, the sweatdrop sliding), `lock_on` (eyes locked down on the button), `hyped`, `puff` |
 | Chill | `lounge`, `foot_tap`, `cool_nod`, `glint`, `moved` |
-| Doodle | `paint_dab`, `gasp`, `glare`, `spin`, `grey_idle`, `grey_gasp`, `grey_glare`, `grey_spin`, `starry` |
+| Doodle | `paint_dab`, `gasp`, `glare`, `spin` (front, edge-on, back with the brush whipping, edge-on, front), `grey_idle`, `grey_check` (looking down at its grey self), `grey_gasp` (the beret popping up), `grey_glare`, `grey_spin`, `starry` |
 | Boom | `inhale`, `bellow`, `look_up_hush`, `whisper` |
 | Grim | `stare`, `glare`, `smirk`, `turn_away`, `away_ears` (walking away, back view, the bunny's ears rising through the crown), `bunny_peek` (ears up through the hat), `deep_sigh`, `sulk` (brim over the eyes), `hat_pop`, `bunny` (the hat pops up and perches on the ears of the bunny sitting on Grim's head) |
-| Cog | `march`, `freeze`, `tap_up` (three hop-tilts bringing the wrench up), `tap_back` (a crouch and a hop tilting back, the wrench head up behind it), `shrug`, `watch_fall` (looking down after the dropped wrench), `shrug_bare`, `bare_look_up`, `bare_watch` (the three without the wrench), `go_on`, `stays_slump`, `goggles_down`, `thinking`, `track` (wide eyes following something going away to the right, then a stare after it), `point` (a lean toward something on the ground at its front, beaming), `wrench` |
+| Cog | `march`, `freeze`, `tap_up` (three hop-tilts bringing the wrench up), `tap_back` (a crouch and a hop tilting back, the wrench head up behind it), `shrug`, `watch_fall` (looking down after the dropped wrench), `shrug_bare` (rise, drop, brows up, mouth flat), `bare_look_up`, `bare_watch` (the three without the wrench), `go_on`, `stays_slump`, `goggles_down`, `thinking`, `track` (wide eyes following something going away to the right, then a stare after it), `point` (a lean toward something on the ground at its front, beaming), `wrench` |
 
 No Moy has arms: a pose acts with the body, and a prop rides on the back and
 moves only with it. One vector signature pose draws an arm (Moy's "One-Hand

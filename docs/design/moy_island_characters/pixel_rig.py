@@ -318,6 +318,7 @@ MOUTHS = {
     },
 }
 FAR_MOUTH_DEFAULT = ("kkk",)
+SWEAT_DROP = ("..k..", ".kwk.", "kwwck", "kwcck", ".kkk.")
 
 
 def eye_pixels(size: str, state: str, look: Tuple[int, int], side: int):
@@ -754,12 +755,14 @@ class Frame:
                 for i in range(bw):
                     self.put(x0 + i, self.by + ey + S["eye_h"] + (1 if size == "close" else 0), 14)
         if p["sweat"] and size != "far":
+            # A drop, never a block: a point on top, a white round belly with a blue shade; x_sweat_dy
+            # slides it down the head (close px)
             lx = self.head_right() + (3 if size == "close" else 2)
+            dy = sc(p.get("x_sweat_dy", 0), self.d)
             if size == "close":
-                self.stamp_local(lx, 1, (".k.", "kck", "kck", ".k."), {"c": 12},
-                                 row_shift=False)
+                self.stamp_local(lx, 1 + dy, SWEAT_DROP, {"c": 12, "w": 7}, row_shift=False)
             else:
-                self.stamp_local(lx, 1, ("c", "c"), {"c": 12}, row_shift=False)
+                self.stamp_local(lx, 1 + dy, ("w", "c"), {"c": 12, "w": 7}, row_shift=False)
 
     # ---- assembly ------------------------------------------------------
     def render(self) -> Tuple[Grid, dict]:
@@ -805,8 +808,35 @@ class Frame:
             axis2 = 2 * self.ax
             g = g.mirrored(axis2)
             meta = _mirror_meta(meta, axis2)
+        if self.p.get("x_rot", 0) % 4:
+            g, meta = self.rotated(g, meta, self.p["x_rot"] % 4)
         return g, meta
 
+    @staticmethod
+    def rotated(g: Grid, meta: dict, quarters: int) -> Tuple[Grid, dict]:
+        """The drawn pixels turned a whole number of quarter turns counter-clockwise on the grid (a tumble's
+        sideways and upside-down frames: the rig's own pixels, never resampled), centred on the same column
+        and standing on the same bottom row, so a lift keeps its height."""
+        x0, y0, x1, y1 = g.bbox()
+        w, h = x1 - x0, y1 - y0
+        nw, nh = (h, w) if quarters % 2 else (w, h)
+        nx0, ny0 = (x0 + x1 - nw) // 2, y1 - nh
+        out = Grid(g.w, g.h)
+        for j in range(h):
+            for i in range(w):
+                c = g.px[(y0 + j) * g.w + x0 + i]
+                if c == TRANSPARENT:
+                    continue
+                if quarters == 1:
+                    ni, nj = j, w - 1 - i
+                elif quarters == 2:
+                    ni, nj = w - 1 - i, h - 1 - j
+                else:
+                    ni, nj = h - 1 - j, i
+                out.put(nx0 + ni, ny0 + nj, c)
+        meta = {k: v for k, v in meta.items() if k not in ("contact", "prop_tip")}
+        meta["body"] = [nx0, ny0, nw, nh]
+        return out, meta
 
     def render_prop(self) -> Tuple[Grid, dict]:
         """A detached prop alone in the cell, standing on the anchor."""
@@ -938,6 +968,9 @@ def moy_cloth_prop(f: Frame, frame: int) -> None:
     f.stamp(f.ax - len(rows[0]) // 2, f.ground - len(rows), rows, {"w": 7, "l": 23})
 
 
+SAD = dict(eyes="half", brows="worried", mouth="frown")
+
+
 def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
     P = pose
     return [
@@ -954,18 +987,41 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
                           P(x_cloth=1, look=(-1, 0), mouth="smile", sq=-1, hold=6)]),
         ("cloth", [P(x_only="cloth", x_frame=0, hold=2), P(x_only="cloth", x_frame=1, hold=6)]),
         ("sleep", [P(eyes="closed", mouth="flat", sq=-2, hold=12), P(eyes="closed", mouth="flat", sq=-1, hold=12)]),
-        ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=2),
+        ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=1),
                     P(eyes="wide", brows="raised", mouth="O", lean=-3, lift=3, feet="tuck", hold=1),
-                    P(eyes="closed", brows="worried", mouth="yell", lean=-6, lift=4, x=-2, feet="tuck", hold=1),
-                    P(eyes="closed", brows="worried", mouth="o", lean=-6, lift=1, x=-4, feet="tuck", sq=-2, hold=1),
+                    P(eyes="closed", brows="worried", mouth="yell", lift=6, x=-2, feet="tuck", x_rot=1, hold=1),
+                    P(eyes="closed", brows="worried", mouth="o", lift=4, x=-3, feet="tuck", x_rot=2, hold=1),
+                    P(eyes="closed", brows="worried", mouth="o", lift=1, x=-4, feet="tuck", x_rot=3, hold=1),
                     P(eyes="blink", mouth="tremble", sq=-4, x=-4, feet="sit", hold=2),
                     P(eyes="open", look=(-1, -1), look_r=(1, -1), mouth="tremble", sq=-2, x=-4, feet="sit", hold=4)]),
         ("dazed_sit", [P(eyes="open", look=(-1, -1), look_r=(1, -1), mouth="tremble", sq=-2, feet="sit", hold=4),
                        P(eyes="open", look=(1, 1), look_r=(-1, 1), mouth="tremble", sq=-2, x=1, feet="sit", hold=4),
                        P(eyes="half", mouth="flat", sq=-1, feet="sit", hold=6)]),
-        ("eye_contact", [P(look=(-1, 0), hold=3),
-                         P(look=(0, 0), eyes="wide", brows="raised", hold=2),
-                         P(look=(0, 0), mouth="flat", hold=6)]),
+        ("eye_contact", [P(look=(-1, -1), eyes="half", brows="worried", mouth="flat", hold=2),
+                         P(look=(0, 0), brows="worried", mouth="flat", hold=2),
+                         P(look=(0, 0), brows="flat", mouth="flat", hold=6)]),
+        # Shot 15's arc: the sag on the grass, getting up and shuffling over still sad, the long look up at the
+        # empty crown with one sag, the idea (a small brightening) and the body's shrug, the glance back
+        ("sad_rise", [P(feet="sit", sq=-4, look=(0, 1), **SAD, hold=2),
+                      P(sq=2, look=(0, 1), **SAD, hold=1),
+                      P(sq=-1, look=(0, 1), **SAD, hold=3)]),
+        ("sad_walk", [P(feet="walk_a", look=(0, 1), **SAD, hold=2),
+                      P(feet="pass_l", lift=1, planted=True, look=(0, 1), **SAD, hold=2),
+                      P(feet="walk_b", look=(0, 1), **SAD, hold=2),
+                      P(feet="pass_r", lift=1, planted=True, look=(0, 1), **SAD, hold=2)]),
+        ("sad_look_up", [P(look=(0, -1), brows="worried", mouth="flat", lean=-1, hold=4),
+                         P(look=(0, -1), brows="worried", mouth="flat", lean=-1, sq=1, hold=2),
+                         P(look=(0, -1), eyes="half", brows="worried", mouth="frown", lean=-1, sq=-2, hold=6)]),
+        ("idea_shrug", [P(look=(0, 0), eyes="wide", brows="raised", mouth="o", sq=1, hold=2),
+                        P(look=(0, 0), brows="raised", mouth="flat", sq=3, lift=1, planted=True, hold=3),
+                        P(look=(0, 0), brows="raised", mouth="flat", sq=-2, hold=2)]),
+        ("lens_smile", [P(look=(0, 0), mouth="smile", hold=4)]),
+        # Shot 05's feral stage: a pop of terror a frame after each slam (eyes wide, flinching away), a shiver
+        # between, the sweatdrop sliding down the head
+        ("terror", [P(eyes="wide", brows="raised", mouth="O", sq=3, x=-1 - (i // 2) % 2, sweat=True,
+                      x_sweat_dy=2 * i, hold=1) if i % 2 == 0 else
+                    P(eyes="wide", brows="worried", mouth="tremble", sq=-2, x=(i // 2) % 2, sweat=True,
+                      x_sweat_dy=2 * i, hold=1) for i in range(8)]),
         ("determined_nod", [P(eyes="angry", brows="angry", mouth="flat", hold=3),
                             P(eyes="angry", brows="angry", mouth="flat", sq=-2, lean=1, hold=1),
                             P(eyes="angry", brows="angry", mouth="smile", sq=1, hold=2),
@@ -1097,6 +1153,9 @@ def zip_puff(f: Frame, frame: int) -> None:
         f.put(ax - 1, gy - 2, (7, 6, 6)[frame])
 
 
+PANIC = dict(eyes="wide", brows="worried", mouth="yell", sweat=True)
+
+
 def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
     b = ch["base"]
 
@@ -1123,6 +1182,24 @@ def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
                          P(eyes="angry", mouth="yell", lean=9, sq=-3, x=2, hold=1, x_contact="corner"),
                          P(eyes="wide", look=(1, 1), look_r=(1, -1), mouth="yell", lean=-1, sq=2, sweat=True, hold=1),
                          P(eyes="closed", mouth="teeth", lean=10, sq=-4, x=2, sweat=True, hold=1, x_contact="corner")]),
+        ("tense", [P(eyes="wide", brows="raised", mouth="tremble", lean=4, look=(1, 0), sq=1, hold=6)]),
+        ("relief", [P(eyes="closed", brows="flat", mouth="o", sq=-3, hold=3),
+                    P(eyes="half", brows="flat", mouth="flat", sq=-3, hold=2)]),
+        ("twitch", [P(eyes="wide", brows="raised", mouth="teeth", sq=2, hold=1),
+                    P(eyes="squint", brows="angry", mouth="teeth", sq=-1, x=1, hold=1),
+                    P(eyes="wide", look=(1, -1), look_r=(-1, 1), brows="raised", mouth="teeth", x=-1, hold=1)]),
+        ("panic_lean", [P(lean=-2, eyes="wide", brows="raised", mouth="O", look=(-1, 0), sq=2, hold=1),
+                        P(lean=-4, eyes="wide", brows="worried", mouth="yell", look=(-1, 0), sq=-1, sweat=True,
+                          hold=4)]),
+        ("run_panic", [P(feet="run_a", lean=2, sq=-1, hold=1, **PANIC),
+                       P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **PANIC),
+                       P(feet="run_b", lean=2, sq=-1, hold=1, **PANIC),
+                       P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **PANIC)]),
+        ("guilty_dart", [P(look=(-1, 0), brows="worried", mouth="tremble", sweat=True, hold=3),
+                         P(look=(1, 0), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=3, hold=2),
+                         P(eyes="half", look=(-1, 1), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=6,
+                           hold=3),
+                         P(look=(1, 1), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=9, hold=2)]),
         ("guilty", [P(eyes="wide", brows="raised", mouth="flat", sq=-2, hold=2),
                     P(eyes="open", look=(-1, 0), brows="worried", mouth="tremble", hold=2),
                     P(eyes="open", look=(1, 0), brows="worried", mouth="tremble", hold=2),
@@ -1259,8 +1336,9 @@ DOODLE_DOTS = {
 def doodle_beret(f: Frame) -> None:
     fx, ey = _fx_ey(f)
     hr = f.head_right()
+    up = f.p.get("x_beret_up", 0)       # close px the beret pops up off the head (a gasp)
     if f.size == "close":
-        top = 2 - len(DOODLE_BERET_CLOSE)
+        top = 2 - len(DOODLE_BERET_CLOSE) - up
         m = set()
         for j, (li, ri) in enumerate(DOODLE_BERET_CLOSE):
             for x in range(-3 + li, hr + 4 - ri):
@@ -1276,9 +1354,9 @@ def doodle_beret(f: Frame) -> None:
         rows = DOODLE_BERET_WIDE
         if hr != 9:
             rows = [r[:6] + r[6] * (hr - 9) + r[6:] if hr > 9 else r[:6] + r[6 - hr + 9:] for r in rows]
-        f.part(-1, 3 - len(rows), rows, {"p": "P", "q": "Q"}, rigid_row=0)
+        f.part(-1, 3 - len(rows) - sc(up, f.d), rows, {"p": "P", "q": "Q"}, rigid_row=0)
     else:
-        f.part(-1, 1 - len(DOODLE_BERET_FAR), DOODLE_BERET_FAR, {"p": "P"}, rigid_row=0)
+        f.part(-1, 1 - len(DOODLE_BERET_FAR) - sc(up, f.d), DOODLE_BERET_FAR, {"p": "P"}, rigid_row=0)
 
 
 def doodle_splatters(f: Frame) -> None:
@@ -1348,8 +1426,11 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
     def G(**kw):
         return P(x_grey=1, **kw)
     # The front frames of a spin take the row's face; the grey spin keeps the grey rows' scowl to its end.
-    spin = lambda mk, **face: [mk(hold=1, **face), mk(view="back", x_brush="whip", hold=1),
-                               mk(facing=-1, x_brush="whip", hold=1, **face), mk(facing=-1, view="back", hold=1),
+    # The edge-on frames are the back view squeezed narrow (no face shows side-on), so the turn reads as one
+    # whip round: front, edge, back (the brush whipping), edge the other way, front.
+    spin = lambda mk, **face: [mk(hold=1, **face), mk(view="back", sq=8, x_brush="whip", hold=1),
+                               mk(view="back", x_brush="whip", hold=1),
+                               mk(facing=-1, view="back", sq=8, hold=1),
                                mk(hold=2, **face)]
     return [
         ("paint_dab", [P(eyes="happy", hold=2),
@@ -1363,8 +1444,10 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("spin", spin(P)),
         ("grey_idle", [G(mouth="frown", eyes="angry", brows="angry", hold=6),
                        G(mouth="frown", eyes="angry", brows="angry", sq=-1, hold=6)]),
-        ("grey_gasp", [G(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, hold=1),
-                       G(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", hold=4)]),
+        ("grey_check", [G(look=(0, 1), brows="raised", mouth="flat", sq=-1, hold=3),
+                        G(look=(0, 1), brows="raised", mouth="o", sq=-2, hold=3)]),
+        ("grey_gasp", [G(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, x_beret_up=2, hold=1),
+                       G(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", x_beret_up=6, hold=4)]),
         ("grey_glare", [G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=6)]),
         ("grey_spin", spin(G, mouth="frown", eyes="angry", brows="angry")),
         ("starry", [P(eyes="wide", look=(0, -1), mouth="grin", brows="raised", hold=6)]),
@@ -1766,19 +1849,20 @@ def cog_wrench(f: Frame) -> None:
 
 
 def cog_wrench_prop(f: Frame, frame: int) -> None:
-    """The wrench off Cog's back: 0 upright, 1 tipping, 2 falling, 3 flat."""
-    ang = (-90.0, -60.0, -25.0, 0.0)[frame]
+    """The wrench off Cog's back: 0 where it rides on the idle Cog's back (the same pixels, so a shot can swap
+    the worn wrench for this one), 1 tipping, 2 falling, 3 flat; it turns about the end of its handle
+    (prop_base, which moves left as it turns so the flat wrench stays in the cell)."""
+    ang = (COG_WRENCH_ANGLE["back"], -40.0, -15.0, 0.0)[frame]
     ax, gy = f.ax, f.ground
     if f.size == "close":
-        import math
-        a = math.radians(ang)
-        base = (ax - math.cos(a) * 11.0, gy - 2.0)
-        m, tip = _wrench_mask((base[0], gy - 1.5), ang, 1.0)
-        # stand the lowest pixel on the ground
-        low = max(y for _, y in m)
-        m = set((x, y + (gy - 2 - low)) for x, y in m)
+        S = f.S
+        nbx = ax - (S["foot_xl"] + S["foot_xr"] + S["foot_w"] - 1) // 2
+        nby = gy - S["foot_below"] - S["H"]
+        base = (nbx + 18.1 - 2 * frame, nby + 21.3)     # shifted left as it turns flat, to stay in the cell
+        m, tip = _wrench_mask(base, ang, 1.0)
         f.ring_shape(m, 6)
-        f.meta["prop_tip"] = [int(tip[0]), int(tip[1]) + (gy - 2 - low)]
+        f.meta["prop_tip"] = [int(tip[0]), int(tip[1])]
+        f.meta["prop_base"] = [int(base[0]), int(base[1])]
     elif f.size == "wide":
         rows = COG_WRENCH_PROP_WIDE[frame]
         f.ring_shape(_mask_of(rows, ax - 3, gy - 1 - len(rows)), 6)
@@ -1810,9 +1894,9 @@ def cog_rows(ch) -> List[Tuple[str, List[dict]]]:
                    P(eyes="closed", brows="worried", mouth="frown", sq=-2, hold=6)]),
         ("watch_fall", [P(x_wrench="none", look=(1, 0), eyes="wide", brows="raised", mouth="o", hold=3),
                         P(x_wrench="none", look=(1, 1), eyes="wide", brows="raised", mouth="o", sq=-1, hold=6)]),
-        ("shrug_bare", [P(x_wrench="none", eyes="half", brows="worried", mouth="tremble", sq=-2, hold=2),
-                        P(x_wrench="none", eyes="half", brows="raised", mouth="flat", sq=3, lift=1, planted=True, hold=3),
-                        P(x_wrench="none", eyes="half", brows="worried", mouth="flat", sq=-2, hold=6)]),
+        ("shrug_bare", [P(x_wrench="none", brows="raised", mouth="flat", sq=-2, hold=2),
+                        P(x_wrench="none", brows="raised", mouth="flat", sq=3, lift=1, planted=True, hold=3),
+                        P(x_wrench="none", eyes="half", brows="raised", mouth="flat", sq=-2, hold=6)]),
         ("bare_look_up", [P(x_wrench="none", look=(0, -1), brows="raised", mouth="flat", hold=6),
                           P(x_wrench="none", look=(0, -1), brows="worried", mouth="flat", sq=-1, hold=6),
                           P(x_wrench="none", eyes="blink", brows="worried", mouth="flat", sq=-1, hold=1)]),
@@ -1871,6 +1955,7 @@ CHARS: Dict[str, dict] = {
         title="Doodle",
         colors=dict(B=10, N=9, S=10, F=9, E=7, P=14, Q=2),
         grey=dict(B=6, N=5, S=6, F=5, P=6, Q=5),
+        headroom={"close": 4},
         margin={"wide": 1},
         base=dict(mouth="tongue"),
         mouths={"close": {"tongue": ("k........k", ".kk....kk.", "...kkkkkk.", "....kttttk",
