@@ -1235,6 +1235,18 @@ def hint_kind(name=None):
     return INPUTS[_C.hint_input()]
 
 
+# The band's verbs only a pad's X and Y press, and the button's bit
+# (moy_uitree.h's UIT_PAD_X, UIT_PAD_Y): the page's menu and more roles.
+PAD_ROLES = (("options", 1), ("more", 2))
+
+
+def pad_roles(hints):
+    """The (words, bit) of each verb of band `hints` (verb, words, ...) that
+    only a pad's X or Y press (`PAD_ROLES`)."""
+    got = dict(zip(hints[0::2], hints[1::2]))
+    return tuple((got[v], bit) for v, bit in PAD_ROLES if got.get(v))
+
+
 def hints(cv, th, rect, items, desk=False, draw=True, answer=True):
     """Keycap hints in band `rect`, from its left (the public `ui.hints`'s
     part, for chrome that lays itself out): `items` alternate an action --

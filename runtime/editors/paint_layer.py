@@ -566,6 +566,10 @@ class PaintLayer(Layer):
             pe._clamp_size()
             self.ws.mark_dirty()
 
+    def pad_roles(self):
+        """The band's Y, its more menu (`Layer.pad_roles`)."""
+        return () if self._pop or self.ws.paint is None else (("More", self._open_more),)
+
     def _open_more(self):
         """Open the more menu (the ⋯ button, M on a keyboard, Y on a
         gamepad), or close it when it is open."""

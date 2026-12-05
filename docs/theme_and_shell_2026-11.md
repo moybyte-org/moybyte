@@ -336,6 +336,44 @@ renders the owner chose from):
 10. The system menu has no Stop music row: the music app's status item is
     where a stream stops.
 
+### 1.6 Keyboards and controllers (owner, 2026-11-24)
+
+The input decisions of #77 (the input tracker is #18):
+
+1. **A field is edited only after Enter.** On the T-Deck W A S D move
+   focus, so a field that took the keys as focus came onto it would trap
+   the focus. A focused field is a stop whose hint is "↵ Edit"; Enter, a
+   tap, a click or a pad's A begins its edit, Enter commits it and Esc
+   gives it back. A page that exists for typing declares `edit="open"`
+   (`docs/app_api_v1.md` §4 has the field's keys).
+2. **While a field is edited the trackball moves its caret**, and so do
+   the arrows and a pad's d-pad: left and right a character, up and down a
+   line, or the start and the end in a one-line field; the trackball's
+   press is Enter.
+3. **The minimum controller is the d-pad, A, B and Start.** X, Y, L, R and
+   Select are shortcuts, never required, because a custom-built board's pad
+   may lack them. The tabs are reached by going up onto their row and
+   choosing there, and the system menu Start opens offers as rows what a
+   surface's X and Y do (its band's menu and more, `Layer.pad_roles`), the
+   home card's verbs and, under a pad, the desk Editor's other workspaces.
+   `tests/test_pad_minimum.py` walks every app and Editor tab with the four
+   alone and fails the first surface that needs a fifth.
+4. **L and R are the tab keys**: Q and E on the T-Deck and every keyboard,
+   which a pad's shoulders type (`native/moy_input/moy_hid.h`'s THE PAD;
+   Ctrl+PgUp and Ctrl+PgDn while a text field has the keys).
+5. **The on-screen keyboard (#58) turns its pages with a key of its own**
+   (123, #+=, ABC) and hides with its Hide key; a pad's X and Select are
+   their shortcuts.
+6. **The desk's window geometry is pointer and touch.** Moving, resizing
+   and snapping a window by keyboard or pad is not built: a P4 with a pad
+   is for playing, and playing is driven by the pad alone.
+7. **A P4 without a touch screen is unsupported** until someone asks for
+   one: every P4 product supported has touch.
+8. **Editing with a pad is the Editor's pad row**
+   (`docs/media/look_2026-10/EDITOR_LAYOUT.md`, its Input table): Sprite,
+   Map, Scene, Music and Blocks work with a pad, and Code falls back to the
+   on-screen keyboard. Nothing pad-first is built for the Editor.
+
 ## 2. The theme package
 
 **A theme is one small, data-only package that re-skins every layer of the
@@ -2018,8 +2056,8 @@ button, Games, Mine, Apps, Make, the status cluster and the clock -- and stop
 at the row's ends; up stays, the row being the top line, and down and back
 go to the cards from anywhere on it. The walk moves the bar's focus and
 opens nothing: confirm opens the tab the focus is on and takes the keys to
-its cards, or opens a bar item as a tap on it does; Q and E open the
-previous and the next tab at once, and a tap opens a tab at once. The
+its cards, or opens a bar item as a tap on it does; Q and E (a pad's L
+and R) open the previous and the next tab at once, and a tap opens a tab at once. The
 focused tab wears the bar's focus pill and the open one its current mark,
 so the two read apart; the hint strip names the bar's keys
 (`ui_draw.BAR_KEYS`). Where the zone holds every tab named (the desk) each
@@ -2279,7 +2317,9 @@ B comes back to the shelf. The hint strip names
 its keys: on a keyboard C, /, N, Y and X its verbs, and the tabs' action;
 on a gamepad, which has no letters, the verb its confirm does (Play,
 Open, New, or Change on Make), X for the card's list and the tabs'
-shoulders. Under touch there is no strip, and the home lays out in its
+shoulders, L and R, which type Q and E. Both are shortcuts (§1.6): the
+system menu Start opens carries the card's list too, and up reaches the
+tabs. Under touch there is no strip, and the home lays out in its
 height too; a long press opens the card's list.
 
 **Damage first.** The fullscreen home's band frame (`_band_frame`) hands

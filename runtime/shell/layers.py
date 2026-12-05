@@ -205,6 +205,14 @@ class Layer:
         ending untapped where one opened: True where one opened."""
         return False
 
+    def pad_roles(self):
+        """What only a pad's X and Y (as its band names them) or its
+        shoulders reach on it now: ((words, run), ...), `run` doing what
+        the button does. The system menu offers each as a row, so the
+        minimum controller (the d-pad, A, B and Start) reaches them too
+        (#77)."""
+        return ()
+
     def moved(self):
         """Whether what it shows moved on its own since it drew (an async
         state it follows): the frame draws it again with nothing dirty."""
@@ -288,6 +296,9 @@ class _PlayerLayer(Layer):
         """An app's page takes the trackball as its W A S D (`AppFace.ball_steps`);
         a game's trackball is its pointer."""
         return self.ws.run.player.face.ball_steps()
+
+    def pad_roles(self):
+        return self.ws.run.player.face.pad_roles()
 
     def typing(self):
         return self.ws.run.player.face.typing()

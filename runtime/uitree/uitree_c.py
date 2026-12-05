@@ -1284,6 +1284,26 @@ class CEngine(Engine):
         t = self._x.hints()
         return tuple(t.split("\0")[:-1]) if t else ()
 
+    def pad_roles(self):
+        """The band's X and Y as ((words, run), ...) (`Layer.pad_roles`)."""
+        return tuple((w, lambda b=bit: self.pad_press(b)) for w, bit in _D.pad_roles(self.hints()))
+
+    def pad_press(self, bits):
+        """A pad's X (PAD_X) or Y pressed on the page, as its keys take
+        them: the role's action runs now, as one commit (`role`'s way)."""
+        if not self._visiting():
+            return False
+        self._bind()
+        if not self._x.role_keys(bits, 0):
+            return False
+        self._drain()
+        q, self.q = self.q, []
+        for act, args, src in q:
+            self.run_action(act, args, src)
+        S.commit(self)
+        self._damage.all()
+        return True
+
     def _canvas_at(self, key, model, px, py):
         """(rect, row) of canvas `key` the last frame drew under (px, py),
         its row where it stands in a list of `model`, else (None, None)."""

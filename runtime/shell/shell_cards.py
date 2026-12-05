@@ -95,6 +95,19 @@ class _CardVerb:
         self.home._do_verb(self.verb)
 
 
+class _PadRole:
+    """A row for what only a pad's X, Y or shoulders reach on the surface
+    holding the keys (`Layer.pad_roles`): the button's work, at the frame's
+    tail, once the menu is gone."""
+
+    def __init__(self, ws, run):
+        self.ws = ws
+        self.run = run
+
+    def __call__(self):
+        self.ws.defer(self.run, toast=False)
+
+
 class PauseMenu:
     """The pause menu (docs/history/look_2026-10.md step 25a): over a fullscreen game
     Super holds the run (`Pace.pause`: no tick, no draw, its clock and its
@@ -1089,6 +1102,12 @@ class SystemMenuUI:
         rows = []
         cart = self.ws.cart
         page = self.ws.page
+        # What only a pad's X, Y or shoulders reach on the surface holding
+        # the keys (`Layer.pad_roles`), in the open cart's group or a group
+        # of the surface's own: the d-pad, A, B and Start reach them too.
+        held = self.ws.input_policy.holder()
+        pads = [("item", w.upper(), _PadRole(self.ws, run), "more", w)
+                for w, run in (held.pad_roles() if held is not None else ())]
         if cart is not None:
             # headed by the cart's own title over its verbs: in the browser
             # Download, and Play on the console where a console
@@ -1103,6 +1122,7 @@ class SystemMenuUI:
                     verbs.append(_page_row("pod", lambda: page.play_on_console(cart)))
             if self._deletable(cart):
                 verbs.append(_row("item", "menu.delete_cart", self._menu_delete_cart))
+            verbs[:0], pads = pads, []
             if verbs:
                 title = cart.get("title") or ""
                 head = _row("header", "menu.cart")
@@ -1120,6 +1140,12 @@ class SystemMenuUI:
             if card:
                 rows.extend(card)
                 rows.append(("sep",))
+        if pads:
+            title = getattr(held, "TITLE", "")
+            if title:
+                rows.append(("header", title.upper(), None, "", title))
+            rows.extend(pads)
+            rows.append(("sep",))
         rows.append(_row("header", "menu.system"))
         # Home, wherever the screen is not the home: the way out of a surface
         # with no back of its own (the Editor's bar draws none, and the

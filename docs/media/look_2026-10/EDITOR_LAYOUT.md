@@ -164,7 +164,7 @@ At 1280 × 800 the Run slot is 2× (660 × 512).
 |---|---|---|---|---|
 | touch | tap it | tap the pane | the grow button or a double tap on its header | the app's row |
 | keys | Ctrl+1 … 5, Ctrl+Tab | F6, Shift+F6, in reading order | Ctrl+Shift+Enter; Esc restores | Ctrl+Enter plays and restarts, Ctrl+. stops |
-| pad | L, R | Select and the d-pad, by direction | Select+A | Select+Start plays; Start is the console key |
+| pad | L, R (they type Q and E); with no shoulders, the system menu's workspace rows | Select and the d-pad, by direction | Select+A | Select+Start plays; Start is the console key |
 | pointer | click | click | grow, or a double click | click |
 
 A pane keeps its own keys while focused (the sprite tab's F, V, R, M, Q

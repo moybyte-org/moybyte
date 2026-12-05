@@ -216,6 +216,11 @@ class InputRouter:
                 back = policy.holder()
         if policy.typed_escape(i):
             return
+        # A menu holding the keys (the system menu, the pause menu, the
+        # delete confirm, About) spends what it takes: the run under it,
+        # which reads the frame's input on its own, never sees the A that
+        # chose a row and closed the menu.
+        menu = ws.modal_layer() is not None or ws.about
         for layer in ws.wm.visible_stack_rev():
             if back is not None and layer is ws.content_layer():
                 if (policy.takes_stop(policy.holder()) if back is True
@@ -223,6 +228,8 @@ class InputRouter:
                     policy.back()
                     return
             if layer.handle_input(i):
+                if menu:
+                    i.spend_edges()
                 if getattr(layer, "leave_asked", False):
                     layer.leave_asked = False         # the app's own way out (a page's button)
                     policy.back()
@@ -869,6 +876,10 @@ class InputRouter:
             return False
         if not (dx or dy) or self._caret() is None:
             return False
+        if dy < 0 and not dx:
+            top = getattr(self._keys_layer(), "at_top", None)
+            if top is not None and top():
+                return False            # up from the caret's top goes on to the bar
         self.nav(dx, dy)
         i.spend_edges()
         return True
@@ -890,12 +901,12 @@ class InputRouter:
         return -1 if code == _KEY_PGUP else 1 if code == _KEY_PGUP + 1 else 0
 
     def _caret(self):
-        """The caret that has the keys, with no menu or popover over it:
-        the Code tab's (or the theme's) editor, a cart's focused editor
-        handle; else None."""
+        """The caret that has the keys, with no menu or popover over it
+        and the bar not holding them: the Code tab's (or the theme's)
+        editor, a cart's focused editor handle; else None."""
         ws = self.ws
         if ws.pause.open or ws.confirm.open or ws.play_sheet.open \
-                or ws.sysmenu.open or ws.wm.popover_takes_keys():
+                or ws.sysmenu.open or ws.wm.popover_takes_keys() or ws.bar_layer.focus is not None:
             return None
         desk = ws.built_editor_desk
         if (ws.wm.input_kind() == "menu" and ws.editor_app.tab in ("code", "theme_config")

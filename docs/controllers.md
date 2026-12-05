@@ -31,8 +31,16 @@ keyboard's letter. Every shell surface is entered, used and left with the pad
 alone (`tests/test_pad_journeys.py`): B leaves a surface on its first page,
 a desk window too (Close, or Minimise where its back minimises it, as Music's
 does); a canvas that holds the d-pad (Paint's drawing) hands focus on past its
-edge; a field's on-screen keyboard hides on Select, after which B is back
-again.
+edge; a field's on-screen keyboard hides on Select or its own Hide key,
+after which B is back again.
+
+**The minimum controller is the d-pad, A, B and Start** (owner, 2026-11-24,
+`docs/theme_and_shell_2026-11.md` §1.6). X, Y, the shoulders and Select are
+shortcuts a pad may lack: a tab row is reached by going up onto it, the
+system menu Start opens offers what X and Y do on the surface under it (and
+the desk Editor's workspaces, which L and R step), and the on-screen
+keyboard's page and Hide keys are on the keyboard. `tests/test_pad_minimum.py`
+drives every surface with the four alone.
 
 ## By cable
 
