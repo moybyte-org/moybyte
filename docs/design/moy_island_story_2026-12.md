@@ -85,21 +85,23 @@ geography (shared by the opening wide, launch trails and hub map) and crown
 gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
 
 1. Sunrise over Moy Island. Birds. Peace. On Castle Hill's grassy terrace,
-   Moy polishes the Game Machine while tiny red Zip weaves out of Maze Meadow
-   through Brick Valley and over the bridge, slips behind the hill, and skids
-   in full-sized along the terrace path beside Moy in sneaker smoke.
+   Moy carries a cartridge to the Game Machine while tiny red Zip weaves out
+   of Maze Meadow through Brick Valley and over the bridge, slips behind the
+   hill, and skids in full-sized up the terrace's steps beside Moy in sneaker
+   smoke.
 2. The Game Machine on the castle hill: five gems glow in its crown, one
    per zone (red, blue, yellow, green, black), with a two-seat wooden bench
-   centred in front of it. Moy, tiny, polishes the machine from the side,
-   shimmying a white-and-lavender checkered cloth against the cabinet, steps
-   back to admire the shine (the cloth slides off into the grass, unnoticed),
-   walks over, hops onto the bench, and bonks the A button with its body to
-   play. The screen wakes on an empty loading bar.
-3. From inside the machine looking out through the screen behind the
-   struggling loading bar, Moy's big face watches it crawl, stall, and
-   cough a pixel. Zip skids in to Moy's right, wanting to play too,
-   hopping faster and faster as impatient faces build beside serene Moy.
-4. Still behind the bar, Zip can't wait and mashes the A button right
+   centred in front of it. Moy, tiny, slots the cartridge into the machine
+   with a push of its body; the screen comes on and the console's boot
+   animation plays. Moy and Zip hop onto the bench and play: each time Moy
+   bonks the A button, the little Moy on the screen jumps.
+3. Then the game buffers like a video: its picture turns to blocks,
+   stutters and stops dead under a turning ring of dots. From inside the machine
+   looking out through the screen, Moy's and Zip's big faces watch the ring:
+   twice the picture comes back for a frame and freezes again. Zip, wanting
+   to play, hops faster and faster as impatient faces build beside worried
+   Moy, and the ring stops.
+4. Still behind the glass, Zip can't wait and mashes the A button right
    below the glass with its side, faster and faster, while the machine burps, steams,
    and rattles and Moy's giant face grows worried. Cutting back outside,
    it holds a brief fake-out pause and bursts on Zip's one last body tap

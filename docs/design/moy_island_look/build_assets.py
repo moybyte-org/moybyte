@@ -14,6 +14,7 @@ import json
 import math
 import pathlib
 import random
+import re
 import subprocess
 from typing import Dict, List, Sequence, Tuple
 
@@ -59,14 +60,11 @@ BAYER4 = (
 SUN_X, SUN_Y = 168, 84
 HORIZON_Y = 86
 
-# Shot 01 CRT mode: dark standby glass with sunrise reflection (keeps Moy's Jump code intact, switched off for Shot 01)
-SHOT01_LIVE_CRT = False
-
-# Live Moy's Jump CRT screen rectangle on the smaller 3/4 Game Machine (exact 48x36 = 6x4.5 tiles, 4:3)
+# The CRT screen rectangle on the wide's smaller 3/4 Game Machine (48x36, 4:3)
 SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H = 58, 99, 48, 36
 
-# Moy's ground point (the library frame's anchor) on the sunlit grass terrace, its cloth against the
-# Game Machine's right flank
+# Moy's ground point (the library frame's anchor) on the sunlit grass terrace, facing the Game Machine's
+# right flank, where the cartridge slot is
 MOY_WORLD_X, MOY_WORLD_Y = 123, 180
 
 # Control-deck chunky A button centre (used for local red specular glint)
@@ -94,7 +92,7 @@ GEM_SPECS = [
 # Each node records t (seconds into the shot), world (x, y) foot anchor, facing dir (-1 left, +1 right), depth
 # plane ("island" = under 06_castle_hill, px=0.52; "hidden"; "behind_hill" = under 06_castle_hill on its own
 # plane, px=0.88; "terrace" = the Moy plane over it), and size tier ("far" = 16 px, "near" = 32 px).
-ZIP_RUN0, ZIP_POP, ZIP_LEAP, ZIP_SKID, ZIP_RUN1 = 0.40, 4.00, 4.0 + 2 / 12, 4.0 + 4 / 12, 4.50
+ZIP_RUN0, ZIP_POP, ZIP_LEAP, ZIP_SKID, ZIP_RUN1 = 0.40, 6.00, 6.0 + 2 / 12, 6.0 + 4 / 12, 6.50
 ZIP_ROUTE = [
     {"t": 0.400, "x": 266, "y": 110, "dir": -1, "plane": "island",      "size": "far"},
     {"t": 0.750, "x": 223, "y": 111, "dir": -1, "plane": "island",      "size": "far"},
@@ -109,7 +107,7 @@ ZIP_ROUTE = [
     {"t": 3.025, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
     {"t": 3.200, "x": 142, "y": 178, "dir": -1, "plane": "island",      "size": "far"},
     {"t": 3.210, "x": 142, "y": 178, "dir": -1, "plane": "hidden",      "size": "far"},
-    {"t": 3.950, "x": 161, "y": 203, "dir": -1, "plane": "hidden",      "size": "near"},
+    {"t": ZIP_POP - 0.05, "x": 161, "y": 203, "dir": -1, "plane": "hidden",      "size": "near"},
     {"t": ZIP_LEAP + 0.02, "x": 158, "y": 175, "dir": -1, "plane": "behind_hill", "size": "near"},
     {"t": ZIP_LEAP + 1 / 12, "x": 159, "y": 166, "dir": -1, "plane": "terrace", "size": "near"},
     {"t": ZIP_SKID, "x": 161, "y": 179, "dir": -1, "plane": "terrace",  "size": "near"},
@@ -229,7 +227,7 @@ def _make_lut(mapping: Dict[int, int]) -> List[int]:
 #   - MID planes (five zones, Castle Hill foliage/terrace grass, machine shell): drops only neon hues one step
 #     to their earthier neighbour (never pastel mint): 11->3 shade/base (47 sunlit 3-4), 39->3/32, 38->35,
 #     10->37, 12 stays 12 with 27 highlight, 36 stays 36 lit / 4 base, theatre curtains 8->2.
-#   - FOCUS (Moy, cloth, Zip, CRT, 5 crown gems, deck A button): full saturation.
+#   - FOCUS (Moy, the cartridge, Zip, CRT, 5 crown gems, deck A button): full saturation.
 FAR_MORNING_OVERRIDES: Dict[int, List[int]] = {
     # Far foliage: calm earthy sage/olive atmospheric depth (no chalky mint/seafoam)
     1:  [60, 60, 60, 59, 50],
@@ -2456,6 +2454,24 @@ def install_character_library() -> dict:
     return {"fps": doc["fps"], "characters": chars}
 
 
+def load_boot_animation() -> str:
+    """The console's boot animation, firmware/web_runner/boot_anim.js (the kernel's frames, to the pixel), as
+    the film plays it on the Game Machine's screen: its source, carried in the bundle after the data."""
+    return (REPO / "firmware" / "web_runner" / "boot_anim.js").read_text(encoding="utf-8")
+
+
+def load_boot_chime() -> dict:
+    """The boot chime as the kernel keeps it (native/moy_kernel/moy_chime_data.h: mono IMA-ADPCM, generated
+    from the recording), for the viewer to decode as moy_chime.c does."""
+    src = (REPO / "native" / "moy_kernel" / "moy_chime_data.h").read_text(encoding="utf-8")
+    rate = int(re.search(r"#define MOY_CHIME_RATE (\d+)", src).group(1))
+    frames = int(re.search(r"#define MOY_CHIME_FRAMES (\d+)u", src).group(1))
+    body = src[src.index("moy_chime_adpcm["):]
+    data = bytes(int(h, 16) for h in re.findall(r"0x([0-9a-fA-F]{2})", body[body.index("{"):body.index("}")]))
+    assert len(data) * 2 >= frames, (len(data), frames)
+    return {"rate": rate, "frames": frames, "adpcm": base64.b64encode(data).decode("ascii")}
+
+
 def build_standalone_html(bundle_js: str) -> None:
     """Inline layers_bundle.js into index.html to produce a self-contained single-file viewer."""
     index_path = HERE / "index.html"
@@ -2567,11 +2583,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         "rayTod": ray_tod,
         "tints": tints,
         "moysJump": moys_data,
+        "chime": load_boot_chime(),
         "pngs": {p.name: encode_png_b64(p) for p in png_files},
     }
     bundle_js = (
-        "// Auto-generated by build_assets.py from layers/*.png and system_carts/moybyte.moys_jump.moy.\n"
+        "// Auto-generated by build_assets.py from layers/*.png, system_carts/moybyte.moys_jump.moy,\n"
+        "// native/moy_kernel/moy_chime_data.h and (below the data) firmware/web_runner/boot_anim.js.\n"
         "window.MOY_ISLAND_BUNDLE = " + json.dumps(bundle, separators=(",", ":")) + ";\n"
+        + load_boot_animation()
     )
     (HERE / "layers_bundle.js").write_text(bundle_js, encoding="utf-8")
     build_standalone_html(bundle_js)

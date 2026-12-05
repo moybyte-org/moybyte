@@ -2,7 +2,7 @@
 """Cold-open multi-shot asset builders (Shots 02+) for Moy Island.
 
 Reuses build_assets.py's MOY64 palette, PixelBuf, depth-plane muted ramps,
-canonical Moy/Zip/cloth helpers, and Shot 01 sky/sun/sea/props layers.
+canonical Moy/Zip helpers, and Shot 01 sky/sun/sea/props layers.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFont
 import build_assets as ba
 
 # ---------------------------------------------------------------------------
-# SHOT 02 (3.5-7.0 s) — MEDIUM GRASSY TERRACE (BG-TERRACE-MED)
+# THE MEDIUM GRASSY TERRACE (BG-TERRACE-MED): Shot 06's and 13-15's stage, and the close view's machine
 # Reused by Shots 02, 06, 13, 15 (coords match moy_island_coldopen_animatic Round 4):
 #   - Game Machine body: x=74..198 (centre=136), arch top y=34, CRT x=90..182 y=68..132 (92x64)
 #   - 5 canonical gems L->R (R-B-Y-G-K): x=96, 116, 136, 156, 176
@@ -726,36 +726,14 @@ def make_s02_game_machine(
     return b
 
 
-def make_s02_fx_sheet() -> ba.PixelBuf:
-    """Shot 02 FX sheet (80x24): the bezel glint at (16, 0), (32, 0) and (48, 0), 16x16 each (small,
-    medium, the peak 4-point star). Moy's cloth is the pixel character library's."""
-    s = ba.PixelBuf(80, 24, fill=ba.TRANSP, with_light=True)
-    # 3-step crisp 4-point glass sparkle glint (FX-SPARKLE-GLINT)
-    for idx, r in enumerate((3, 5, 7)):
-        cx = 24 + idx * 16
-        cy = 8
-        s.line(cx - r, cy, cx + r, cy, 7, 3)
-        s.line(cx, cy - r, cx, cy + r, 7, 3)
-        if r >= 5:
-            s.rect(cx - 1, cy - 1, 3, 3, 10, 3)
-            s.set(cx, cy, 7, 3)
-            s.set(cx - 2, cy - 2, 18, 3)
-            s.set(cx + 2, cy - 2, 18, 3)
-            s.set(cx - 2, cy + 2, 18, 3)
-            s.set(cx + 2, cy + 2, 18, 3)
-        else:
-            s.set(cx, cy, 10, 3)
-    return s
-
-
 # ---------------------------------------------------------------------------
-# SHOT 03 (7.0-9.75 s) — INSIDE GAME MACHINE CRT LOOKING OUT: SLOW LOAD (BG-CRT-INSIDE)
+# INSIDE GAME MACHINE CRT LOOKING OUT (BG-CRT-INSIDE)
 # Reused by Shots 03, 04, and 05!
 # Depth order:
 #   1) Shot 01 01_sky + 03_distant_sea (far muted sunrise seen out through CRT glass)
 #   2) s03_crt_backdrop (exterior sunlit Castle Hill terrace parapet & bay rim, mid muted)
-#   3) Giant expressive inside-screen character busts (s03_moy_bust; plus Zip in Shots 04-05) at focus saturation!
-#   4) Foreground CRT glass layer: mirrored mini-Moy boot icon, hollow cyan loading bar, spinner, glitch/coughed pixel
+#   3) The library's close sheets x3 at focus saturation, mirrored (index.html)
+#   4) What the glass shows from behind: the frozen picture's ghost and the buffering ring, glitch/coughed pixel
 #   5) s03_crt_bezel (dark rounded inner CRT tube housing, beveled frame, corner mounting bolts & power LED)
 # ---------------------------------------------------------------------------
 S03_AX, S03_AY, S03_AW, S03_AH = 46, 30, 292, 180
@@ -873,7 +851,7 @@ def make_s03_crt_bezel() -> ba.PixelBuf:
 # CANONICAL TERRACE-GRID EXPRESSION SHEETS (ONE design for Moy & Zip across all sizes!)
 # Owner rule (2026-12-04): close-ups are whole-number nearest-neighbour upscales of the
 # terrace sprite (x4 in Shots 03-04, x5 in Shot 05, 1x in Shots 06/07/08/13/15), NEVER
-# separately designed tall busts. Zero arms, zero hands, zero cloth!
+# separately designed tall busts. Zero arms, zero hands!
 # ---------------------------------------------------------------------------
 
 # =============================================================================
@@ -2335,13 +2313,13 @@ def make_s12_guard_bot_sheet() -> ba.PixelBuf:
 # =============================================================================
 
 # =============================================================================
-# SHOT 14: CROWN CLOSE-UP (41.00..45.00 s, 4.00 s) — drawn entirely in index.html:
+# SHOT 14: CROWN CLOSE-UP (4.00 s) — drawn entirely in index.html:
 # BG-TERRACE-MED's crown and the library's 32 px Cog, both integer-upscaled x3.
 # =============================================================================
 
 
 # =============================================================================
-# SHOT 15: MOY DECIDES (45.00..50.00 s, 5.00 s) — drawn in index.html from BG-TERRACE-MED,
+# SHOT 15: MOY DECIDES (5.00 s) — drawn in index.html from BG-TERRACE-MED,
 # and the library's 32 px Moy and Cog.
 # =============================================================================
 
@@ -2856,7 +2834,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s02_far_bay = make_s02_far_bay()
     s02_terrace_hill = make_s02_terrace_hill()
     s02_machine = make_s02_game_machine(gems_mask=(1, 1, 1, 1, 1), btn_pressed=False)
-    s02_fx_sheet = make_s02_fx_sheet()
 
     s03_backdrop = make_s03_crt_backdrop()
     s03_bezel = make_s03_crt_bezel()
@@ -2875,7 +2852,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s02_far_bay", s02_far_bay),
         ("s02_terrace_hill", s02_terrace_hill),
         ("s02_game_machine", s02_machine),
-        ("s02_fx_sheet", s02_fx_sheet),
         ("s03_crt_backdrop", s03_backdrop),
         ("s03_crt_bezel", s03_bezel),
         ("s08_brick_valley", s08_valley),
@@ -2961,15 +2937,16 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
     extra shot directly from index.html's live JS viewer (0 non-MOY64 pixels guaranteed).
     """
     specs = [
-        # Shot 01 Desk: the 16 px Zip crossing the island toward the bridge; T-Deck: the 32 px Zip's skid beside Moy
-        ("screenshot_desk.png",         ("desk",  2.73, "morning", "shot01"), 3),
-        ("screenshot_tdeck.png",        ("tdeck", 3.83, "morning", "shot01"), 1),
-        ("screenshot_shot02_desk.png",  ("desk",  0.65, "morning", "shot02"), 3),
-        ("screenshot_shot02_tdeck.png", ("tdeck", 2.85, "morning", "shot02"), 1),
-        ("screenshot_shot03_desk.png",  ("desk",  2.25, "morning", "shot03"), 3),
-        ("screenshot_shot03_tdeck.png", ("tdeck", 1.25, "morning", "shot03"), 1),
-        ("screenshot_shot04_desk.png",  ("desk",  1.17, "morning", "shot04"), 3),
-        ("screenshot_shot04_tdeck.png", ("tdeck", 3.30, "morning", "shot04"), 1),
+        # Shot 01 Desk: the cartridge clunks into the slot as the 16 px Zip crosses the island; T-Deck: the
+        # boot animation in the close view
+        ("screenshot_desk.png",         ("desk",  2.55, "morning", "shot01"), 3),
+        ("screenshot_tdeck.png",        ("tdeck", 5.20, "morning", "shot01"), 1),
+        ("screenshot_shot02_desk.png",  ("desk",  1.70, "morning", "shot02"), 3),
+        ("screenshot_shot02_tdeck.png", ("tdeck", 3.95, "morning", "shot02"), 1),
+        ("screenshot_shot03_desk.png",  ("desk",  1.45, "morning", "shot03"), 3),
+        ("screenshot_shot03_tdeck.png", ("tdeck", 0.90, "morning", "shot03"), 1),
+        ("screenshot_shot04_desk.png",  ("desk",  0.70, "morning", "shot04"), 3),
+        ("screenshot_shot04_tdeck.png", ("tdeck", 3.10, "morning", "shot04"), 1),
         ("screenshot_shot05_desk.png",  ("desk",  2.36, "morning", "shot05"), 3),
         ("screenshot_shot05_tdeck.png", ("tdeck", 1.62, "morning", "shot05"), 1),
         ("screenshot_shot06_desk.png",  ("desk",  2.04, "morning", "shot06"), 3),
@@ -2992,9 +2969,9 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot14_tdeck.png", ("tdeck", 3.55, "morning", "shot14"), 1),
         ("screenshot_shot15_desk.png",  ("desk",  2.60, "morning", "shot15"), 3),
         ("screenshot_shot15_tdeck.png", ("tdeck", 1.00, "morning", "shot15"), 1),
-        # Shot 16 Desk: lt=1.95 s (51.95 s) — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
+        # Shot 16 Desk: lt=1.95 s — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
         ("screenshot_shot16_desk.png",  ("desk",  1.95, "morning", "shot16"), 3),
-        # Shot 16 T-Deck: lt=1.95 s (51.95 s) — Same settled live hub map cleanly inside 320x240 native!
+        # Shot 16 T-Deck: lt=1.95 s — Same settled live hub map cleanly inside 320x240 native!
         ("screenshot_shot16_tdeck.png", ("tdeck", 1.95, "morning", "shot16"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
@@ -3023,14 +3000,14 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
     f_body = load_font(11, bold=False)
 
     samples = [
-        ("Shot 01 — Desk (t=2.25s · Sunrise + Zip bridge)",    "desk",  2.25, "morning", "shot01"),
-        ("Shot 01 — T-Deck (t=2.96s · Zip terrace skid)",      "tdeck", 2.96, "morning", "shot01"),
-        ("Shot 02 — Desk (lt=0.65s · Body-shimmy polish)",     "desk",  0.65, "morning", "shot02"),
-        ("Shot 02 — T-Deck (lt=2.85s · Body tap + boot UI)",   "tdeck", 2.85, "morning", "shot02"),
-        ("Shot 03 — Desk (lt=2.25s · Ninth slot blinks)",      "desk",  2.25, "morning", "shot03"),
-        ("Shot 03 — T-Deck (lt=1.25s · Ticks on the beat)",    "tdeck", 1.25, "morning", "shot03"),
-        ("Shot 04 — Desk (lt=1.17s · Block won't stick: sag)", "desk",  1.17, "morning", "shot04"),
-        ("Shot 04 — T-Deck (lt=3.30s · Bar loses a block)",    "tdeck", 3.30, "morning", "shot04"),
+        ("Shot 01 — Desk (t=2.55s · Cartridge clunks in)",     "desk",  2.55, "morning", "shot01"),
+        ("Shot 01 — T-Deck (t=5.20s · Boot animation)",        "tdeck", 5.20, "morning", "shot01"),
+        ("Shot 02 — Desk (lt=1.70s · Bump A, little Moy up)",  "desk",  1.70, "morning", "shot02"),
+        ("Shot 02 — T-Deck (lt=3.95s · Frozen: the ring)",     "tdeck", 3.95, "morning", "shot02"),
+        ("Shot 03 — Desk (lt=1.45s · Fake-out: sharp again)",  "desk",  1.45, "morning", "shot03"),
+        ("Shot 03 — T-Deck (lt=0.90s · Waiting on the ring)",  "tdeck", 0.90, "morning", "shot03"),
+        ("Shot 04 — Desk (lt=0.70s · Second fake-out: hope)",  "desk",  0.70, "morning", "shot04"),
+        ("Shot 04 — T-Deck (lt=3.10s · Ring stops: twitch)",   "tdeck", 3.10, "morning", "shot04"),
         ("Shot 05 — Desk (lt=2.36s · Feral mash + terror)",    "desk",  2.36, "morning", "shot05"),
         ("Shot 05 — T-Deck (lt=1.62s · Wet burp + steam)",     "tdeck", 1.62, "morning", "shot05"),
         ("Shot 06 — Desk (lt=2.04s · 5 gems champagne pop)",   "desk",  2.04, "morning", "shot06"),

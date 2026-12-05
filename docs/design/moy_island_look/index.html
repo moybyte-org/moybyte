@@ -359,7 +359,7 @@
   <div class="header">
     <div class="title-block">
       <h1>Moy Island — Shot 01: Sunrise &amp; Zip's Island Route <span class="badge">100% MOY64 · Indexed Pipeline</span></h1>
-      <p class="subtitle">Cold open Shot 01 in the indexed pixel pipeline: five spacious zones, grassy terrace with smaller Game Machine &amp; centred stool, Moy polishing beside it, tiny 8×8 Zip racing through Maze Meadow, Brick Valley &amp; bridge before disappearing behind Castle Hill and entering the terrace at full size, and live <em>Moy's Jump</em>.</p>
+      <p class="subtitle">The cold open in the indexed pixel pipeline, shot by shot: Moy slots a cartridge into the Game Machine, the console's boot animation plays, the two play <em>Moy's Jump</em> in close-up until it drops to blocks and buffers, and Zip's button mashing blows the five crown gems across the island.</p>
     </div>
     <div class="meta-pill" id="statusPill">Loading indexed layers…</div>
   </div>
@@ -419,7 +419,7 @@
       <canvas id="glCanvas" width="340" height="200"></canvas>
       <div class="bezel-caption">
         <span id="bezelInfo"><strong>P4 Desk Framing</strong> — 340×200 native → 1020×600 at 3× integer on 1024×600 glass</span>
-        <span id="gameHudInfo">Moy's Jump: live</span>
+        <span id="gameHudInfo"></span>
       </div>
     </div>
   </div>
@@ -469,7 +469,6 @@
   const [SOUND_X, SOUND_Y] = BUNDLE.world.theatreSound || [321, 154];
   const ZIP_ROUTE = BUNDLE.world.zipRoute || [];
   const ZIP_SMOKE = BUNDLE.world.zipSmoke || [];
-  const SHOT01_LIVE_CRT = false; // Dark standby glass in Shot 01 (keeps Moy's Jump sim intact)
   const TRANSP = 64;
 
   const MOY64 = BUNDLE.moy64; // 64 x [r,g,b]
@@ -612,146 +611,68 @@
   }
 
   // -------------------------------------------------------------------------
-  // Real Moy's Jump Live Mini-Engine (80x60 native 1:1 tiles from system_carts/moybyte.moys_jump.moy!)
+  // Moy's Jump on the Game Machine's screen: the cart's own 8x8 tiles (system_carts/moybyte.moys_jump.moy,
+  // through BUNDLE.moysJump) and its jump (the cart's rise and fall rates), on a course laid out for the
+  // film and seen through the machine's GAME_W x GAME_H screen. The little Moy runs by itself and jumps on
+  // the ticks the film presses A (60 ticks a second, GAME_TPF a film frame), so the picture is a function
+  // of the tick: stateAt(tick) replays the course from its start (kept), render(tick) draws that tick into
+  // fb. Wordless: the score is a row of pips beside the coin, one per coin taken.
   // -------------------------------------------------------------------------
-  const MINI_DIGITS = {
-    "0": [0b111, 0b101, 0b101, 0b101, 0b111],
-    "1": [0b010, 0b110, 0b010, 0b010, 0b111],
-    "2": [0b111, 0b001, 0b111, 0b100, 0b111],
-    "3": [0b111, 0b001, 0b111, 0b001, 0b111],
-    "4": [0b101, 0b101, 0b111, 0b001, 0b001],
-    "5": [0b111, 0b100, 0b111, 0b001, 0b111],
-    "6": [0b111, 0b100, 0b111, 0b101, 0b111],
-    "7": [0b111, 0b001, 0b010, 0b010, 0b010],
-    "8": [0b111, 0b101, 0b111, 0b101, 0b111],
-    "9": [0b111, 0b101, 0b111, 0b001, 0b111],
-  };
-
+  const GAME_W = 92, GAME_H = 64, GAME_TPF = 5;
   class MoysJumpSim {
-    constructor(data) {
+    constructor(data, jumps) {
       this.tiles = data.tiles;
-      this.levels = data.levels;
-      this.fb = new Uint8Array(SCR_W * SCR_H);
-      this.lvlIdx = 0;
-      this.tick = 0;
-      this.score = 0;
-      this.resetLevel(0);
+      this.fb = new Uint8Array(GAME_W * GAME_H);
+      this.jumps = new Set(jumps);
+      // The course, in tile ids (-1 sky): grass over dirt with a gap to jump, a brick step, a higher one
+      const W = 40, H = 14, GR = 11;
+      this.mw = W; this.mh = H;
+      this.map = [];
+      for (let y = 0; y < H; y++) {
+        const row = new Array(W).fill(-1);
+        for (let x = 0; x < W; x++) {
+          const gap = x >= 6 && x <= 8;
+          if (y === GR && !gap) row[x] = 16;
+          else if (y > GR && !gap) row[x] = 17;
+          if (y === GR - 1 && x >= 14 && x <= 17) row[x] = 18;
+          if ((y === GR - 1 || y === GR - 2) && x >= 21 && x <= 28) row[x] = 18;
+        }
+        this.map.push(row);
+      }
+      const gy = GR * 8;
+      this.decor = [[22, 8, gy - 8], [23, 16, gy - 8], [21, 88, gy - 8], [21, 236, gy - 8], [22, 248, gy - 8], [23, 256, gy - 8]];
+      this.clouds = [[19, 30, 24], [20, 38, 24], [24, 96, 40], [19, 150, 14], [20, 158, 14], [24, 214, 30]];
+      this.coinAt = [[58, gy - 34], [104, gy - 34], [196, gy - 52]];
+      this.hist = [{ px: 8, py: gy - 8, vy: 0, ground: true, camY: gy - 8 - 38, taken: 0, score: 0, scoredAt: -99, lastCoin: -1 }];
     }
 
-    resetLevel(idx) {
-      this.lvlIdx = idx % this.levels.length;
-      const lv = this.levels[this.lvlIdx];
-      this.map = lv.map;
-      this.coins = [];
-      this.flag = null;
-      this.px = 8;
-      this.py = 96;
-      for (const a of lv.actors) {
-        if (a.tag === "moy") { this.px = a.x; this.py = a.y; }
-        else if (a.tag === "coin") this.coins.push({ x: a.x, y: a.y, taken: false });
-        else if (a.tag === "flag") this.flag = { x: a.x, y: a.y };
-      }
-      // For Level 2 (gap jump), place two playful bonus coins over the gap using exact tile 5
-      if (lv.id === 2 && this.coins.length === 0) {
-        this.coins.push({ x: 52, y: 80, taken: false }, { x: 64, y: 78, taken: false });
-        this.flag = { x: 136, y: 96 };
-      }
-      this.vx = 0;
-      this.vy = 0;
-      this.onGround = true;
-      this.jumpTrail = [];
-      this.winTimer = 0;
-      this.pauseTimer = 18;
-      this.justJumped = 0;
-      this.justScored = 0;
-    }
-
-    isSolid(wx, wy) {
+    solid(wx, wy) {
       const tx = Math.floor(wx / 8), ty = Math.floor(wy / 8);
-      if (tx < 0 || tx >= 20 || ty < 0 || ty >= 15) return false;
-      const cell = this.map[ty][tx];
-      return cell === 17 || cell === 18 || cell === 19; // grass, dirt, brick wall
+      if (tx < 0 || tx >= this.mw || ty < 0 || ty >= this.mh) return false;
+      return this.map[ty][tx] >= 16 && this.map[ty][tx] <= 18;
     }
 
-    step() {
-      this.tick++;
-      if (this.justJumped > 0) this.justJumped--;
-      if (this.justScored > 0) this.justScored--;
-
-      if (this.winTimer > 0) {
-        this.winTimer--;
-        this.vx = 0;
-        if (this.winTimer === 0) {
-          this.resetLevel(this.lvlIdx + 1);
-        }
-        return;
+    stateAt(tick) {
+      tick = Math.max(0, Math.floor(tick));
+      while (this.hist.length <= tick) {
+        const k = this.hist.length, s = { ...this.hist[k - 1] };
+        if (s.ground && this.jumps.has(k)) { s.vy = -2.85; s.ground = false; }
+        const nx = s.px + 0.85;
+        if (!this.solid(nx + 7, s.py + 2) && !this.solid(nx + 7, s.py + 6)) s.px = nx;
+        s.vy = Math.min(3.0, s.vy + (s.vy < 0 ? 0.14 : 0.21));
+        const ny = s.py + s.vy;
+        if (s.vy >= 0 && (this.solid(s.px + 1, ny + 8) || this.solid(s.px + 6, ny + 8))) {
+          s.py = Math.floor((ny + 8) / 8) * 8 - 8; s.vy = 0; s.ground = true;
+        } else { s.py = ny; s.ground = false; }
+        if (s.ground && (k & 1) === 0) s.camY += Math.sign(s.py - 38 - s.camY);
+        this.coinAt.forEach(([cx, cy], i) => {
+          if (!(s.taken & (1 << i)) && Math.abs(cx - s.px) < 7 && Math.abs(cy - s.py) < 8) {
+            s.taken |= 1 << i; s.score++; s.scoredAt = k; s.lastCoin = i;
+          }
+        });
+        this.hist.push(s);
       }
-
-      if (this.pauseTimer > 0) {
-        this.pauseTimer--;
-        this.vx = 0;
-        return;
-      }
-
-      // Autonomous playful player AI (so Moy visibly plays Moy's Jump!)
-      this.vx = 0.85;
-      // Check for gap ahead or coin overhead -> jump!
-      const aheadEmpty = !this.isSolid(this.px + 10, this.py + 10);
-      let coinJump = false;
-      for (const c of this.coins) {
-        if (!c.taken && c.x > this.px - 2 && c.x < this.px + 14) {
-          coinJump = true;
-          break;
-        }
-      }
-      const wallAhead = this.isSolid(this.px + 9, this.py + 4);
-      const periodicHop = (this.tick % 64 === 12) && this.px > 18 && this.px < 120;
-
-      if (this.onGround && (aheadEmpty || coinJump || periodicHop) && !wallAhead) {
-        this.vy = -2.85;
-        this.onGround = false;
-        this.justJumped = 12;
-        this.jumpTrail = [];
-      }
-
-      // Horizontal move + solid check
-      const nx = this.px + this.vx;
-      if (!this.isSolid(nx + 7, this.py + 2) && !this.isSolid(nx + 7, this.py + 6)) {
-        this.px = nx;
-      }
-
-      // Vertical physics (matching Moy's Jump main.py gravity curve)
-      this.vy = Math.min(3.0, this.vy + (this.vy < 0 ? 0.14 : 0.21));
-      const ny = this.py + this.vy;
-      if (this.vy >= 0 && (this.isSolid(this.px + 1, ny + 8) || this.isSolid(this.px + 6, ny + 8))) {
-        this.py = Math.floor((ny + 8) / 8) * 8 - 8;
-        this.vy = 0;
-        this.onGround = true;
-      } else {
-        this.py = ny;
-        this.onGround = false;
-        if ((this.tick & 3) === 0) {
-          this.jumpTrail.push({ x: Math.round(this.px + 3), y: Math.round(this.py + 6) });
-          if (this.jumpTrail.length > 7) this.jumpTrail.shift();
-        }
-      }
-
-      // Collect coins!
-      for (const c of this.coins) {
-        if (!c.taken && Math.abs(c.x - this.px) < 7 && Math.abs(c.y - this.py) < 8) {
-          c.taken = true;
-          this.score = (this.score + 1) % 10;
-          this.justScored = 26;
-        }
-      }
-
-      // Reach flag -> celebrate & advance!
-      if ((this.flag && Math.abs(this.flag.x - this.px) < 8) || this.px > 142) {
-        this.winTimer = 46;
-        this.justScored = 42;
-      }
-      // Safety reset if fallen
-      if (this.py > 120) this.resetLevel(this.lvlIdx);
+      return this.hist[tick];
     }
 
     drawTile(tid, dx, dy, transparent0 = true) {
@@ -759,99 +680,120 @@
       if (!grid) return;
       for (let r = 0; r < 8; r++) {
         const sy = dy + r;
-        if (sy < 0 || sy >= SCR_H) continue;
+        if (sy < 0 || sy >= GAME_H) continue;
         const row = grid[r];
         for (let c = 0; c < 8; c++) {
           const sx = dx + c;
-          if (sx < 0 || sx >= SCR_W) continue;
+          if (sx < 0 || sx >= GAME_W) continue;
           const v = row[c];
           if (transparent0 && v === 0) continue;
-          this.fb[sy * SCR_W + sx] = v;
+          this.fb[sy * GAME_W + sx] = v;
         }
       }
     }
 
-    drawDigit(ch, x, y, col) {
-      const g = MINI_DIGITS[ch];
-      if (!g) return;
-      for (let r = 0; r < 5; r++) {
-        for (let c = 0; c < 3; c++) {
-          if (g[r] & (1 << (2 - c))) {
-            const sx = x + c, sy = y + r;
-            if (sx >= 0 && sx < SCR_W && sy >= 0 && sy < SCR_H) {
-              this.fb[sy * SCR_W + sx] = col;
-            }
+    render(tick) {
+      const s = this.stateAt(tick);
+      this.fb.fill(12);                                   // the cart's cls(col("blue"))
+      const camX = Math.max(0, Math.round(s.px) - 22), camY = s.camY;
+      for (const [tid, x, y] of this.clouds) this.drawTile(tid, x - Math.round(camX / 2) - (Math.floor(tick / 30) % 8), y - Math.round(camY / 2));
+      for (let ty = 0; ty < this.mh; ty++) {
+        for (let tx = 0; tx < this.mw; tx++) {
+          const tid = this.map[ty][tx];
+          if (tid < 0) continue;
+          const sx = tx * 8 - camX, sy = ty * 8 - camY;
+          if (sx <= -8 || sx >= GAME_W || sy <= -8 || sy >= GAME_H) continue;
+          this.drawTile(tid, sx, sy, false);
+        }
+      }
+      for (const [tid, x, y] of this.decor) this.drawTile(tid, x - camX, y - camY);
+      const coinTile = 5 + (Math.floor(tick / 8) % 4);    // the cart's spin: a costume every 8 ticks
+      this.coinAt.forEach(([cx, cy], i) => {
+        if (!(s.taken & (1 << i))) this.drawTile(coinTile, cx - camX, cy - camY);
+        else if (tick - s.scoredAt < 10 && i === s.lastCoin) {
+          // the coin's pop as it is taken: four sparks flying out
+          const a = Math.floor((tick - s.scoredAt) / 2) + 2, x = cx + 3 - camX, y = cy + 3 - camY;
+          for (const [dx, dy] of [[-a, -a], [a, -a], [-a, a], [a, a]]) {
+            const X = x + dx, Y = y + dy;
+            if (X >= 0 && X < GAME_W - 1 && Y >= 0 && Y < GAME_H) { this.fb[Y * GAME_W + X] = 10; this.fb[Y * GAME_W + X + 1] = 7; }
           }
         }
-      }
-    }
-
-    render() {
-      // Sky fill: MOY64 12 (Moy's Jump exact cls(col("blue")))
-      this.fb.fill(12);
-
-      // Camera tracks Moy smoothly horizontally across the 160px wide level (48x36 = 6x4.5 tiles!)
-      const camX = Math.round(Math.max(0, Math.min(160 - SCR_W, this.px - 16)));
-      const camY = 80; // shows rows 10..14 (sky, clouds, coins, Moy, grass & ground!)
-
-      // Drifting sky clouds (real tiles 19 & 20 placed cleanly in the 48x36 window)
-      const cOff = Math.floor(this.tick / 14) % 96;
-      this.drawTile(19, ((14 - cOff + 96) % 96) - 8, 4);
-      this.drawTile(20, ((22 - cOff + 96) % 96) - 8, 4);
-
-      // Draw real Moy's Jump tilemap (1-based cell -> tile id = cell - 1)
-      for (let ty = 9; ty < 15; ty++) {
-        for (let tx = 0; tx < 20; tx++) {
-          const cell = this.map[ty][tx];
-          if (!cell) continue;
-          const tid = cell - 1;
-          const sx = tx * 8 - camX;
-          const sy = ty * 8 - camY;
-          if (sx <= -8 || sx >= SCR_W || sy <= -8 || sy >= SCR_H) continue;
-          const opaque = (tid === 16 || tid === 17 || tid === 18);
-          this.drawTile(tid, sx, sy, !opaque);
+      });
+      const moyTile = !s.ground ? 4 : 2 + (Math.floor(tick / 6) % 2);
+      this.drawTile(moyTile, Math.round(s.px) - camX, Math.round(s.py) - camY);
+      // HUD: the coin and a pip per coin taken, the newest flashing white as it lands
+      this.drawTile(5, 1, 1);
+      for (let i = 0; i < s.score; i++) {
+        const x = 11 + i * 6, fresh = i === s.score - 1 && tick - s.scoredAt < 15;
+        for (let j = 0; j < 5; j++) for (let q = 0; q < 5; q++) {
+          const edge = j === 0 || j === 4 || q === 0 || q === 4;
+          this.fb[(3 + j) * GAME_W + x + q] = edge ? 0 : (fresh ? 7 : 10);
         }
       }
-
-      // Dotted white pixel jump arc trail (matching style2!)
-      for (let i = 0; i < this.jumpTrail.length; i++) {
-        const pt = this.jumpTrail[i];
-        const sx = pt.x - camX, sy = pt.y - camY;
-        if (sx >= 0 && sx < SCR_W && sy >= 0 && sy < SCR_H) {
-          this.fb[sy * SCR_W + sx] = 7;
-        }
-      }
-
-      // Draw real spinning coins (tiles 5..8 cycling every 8 ticks!)
-      const coinTile = 5 + (Math.floor(this.tick / 8) % 4);
-      for (const c of this.coins) {
-        if (!c.taken) this.drawTile(coinTile, Math.round(c.x) - camX, Math.round(c.y) - camY, true);
-      }
-
-      // Draw real waving flag (tiles 10..11 cycling every 16 ticks!)
-      if (this.flag) {
-        const flagTile = 10 + (Math.floor(this.tick / 16) % 2);
-        this.drawTile(flagTile, Math.round(this.flag.x) - camX, Math.round(this.flag.y) - camY, true);
-      }
-
-      // Draw real 8x8 Moy (tile 1 idle, 2..3 walk, 4 jump!)
-      let moyTile = 1;
-      if (!this.onGround) moyTile = 4;
-      else if (this.vx !== 0) moyTile = 2 + (Math.floor(this.tick / 6) % 2);
-      this.drawTile(moyTile, Math.round(this.px) - camX, Math.round(this.py) - camY, true);
-
-      // Compact real Moy's Jump HUD: coin icon + score (top-left), flag icon + level (top-right)
-      this.drawTile(5, 1, 1, true);
-      const scStr = String(this.score);
-      this.drawDigit(scStr, 10, 3, 1);
-      this.drawDigit(scStr, 9, 2, 7);
-
-      const lvStr = this.levels[this.lvlIdx].label;
-      this.drawTile(10, SCR_W - 13, 1, true);
-      this.drawDigit(lvStr, SCR_W - 4, 3, 1);
-      this.drawDigit(lvStr, SCR_W - 5, 2, 7);
+      return s;
     }
   }
+
+  // Shot 01's frames (12 fps): Moy stands S01_WALK px right of the machine's flank with the cartridge on
+  // its head, hops, walks over (S01_WALKS) and slots it (the slot row from S01_SLOT; the cartridge is in the
+  // slot from S01_CLUNK); the screen comes on at S01_SCREEN; frames S01_INSERT are the close view of the
+  // screen, where the console's boot animation plays from its start while Zip is behind the hill.
+  const S01_LEN = 7.25, S01_WALK = 14, S01_WALKS = [12, 20], S01_SLOT = 24, S01_CLUNK = 30, S01_SCREEN = 33;
+  const S01_INSERT = [39, 72];
+  // The slotted cartridge in the wide: the machine's flank (the x the cartridge disappears at) and the line
+  // its lower edge rides, where Moy's head held it
+  const S01_FLANK_X = 109, S01_CART_Y = 152;
+
+  // Shot 02's frames (12 fps) and the stall that runs from its freeze through Shots 03, 04 and 05.
+  // Shot 02: Moy's body lands on A on S02_BUMPS and the little Moy jumps on each; the picture drops to 2 px
+  // blocks (S02_K2), repeats one frame (S02_STUTTER), drops to 4 px blocks (S02_K4) and freezes in the middle
+  // of the fourth jump (S02_FREEZE); S02_DEAD_BUMP is the press that does nothing.
+  const S02_LEN = 5.25, S03_LEN = 3.0, S04_LEN = 3.5;
+  const S02_BUMPS = [8, 19, 30, 40], S02_DEAD_BUMP = 49, S02_LEAP = 52;
+  const S02_K2 = 31, S02_STUTTER = [35, 36], S02_K4 = 37, S02_FREEZE = 42;
+  const FREEZE_TICK = S02_FREEZE * GAME_TPF;
+  function s02Screen(f) {
+    let g = Math.min(f, S02_FREEZE);
+    if (S02_STUTTER.includes(g)) g = S02_STUTTER[0] - 1;
+    return { tick: g * GAME_TPF, k: f >= S02_K4 ? 4 : (f >= S02_K2 ? 2 : 1) };
+  }
+  // The stall, counted in frames from the freeze (stallFrame). STALL_SPIN: the buffering ring appears and
+  // turns one dot a frame. STALL_FAKE1 (Shot 03) and STALL_FAKE2 (Shot 04): the picture snaps sharp with no
+  // ring, the little Moy moves on (one frame of the game, then two), and the blocks and the ring are back. STALL_SLOW: the ring slows
+  // (SLOW_STEPS: its head's step each frame) and stutters; STALL_STOP (Shot 04's S04_LOSS): the ring stops,
+  // every dot dim, and the picture drops to 8 px blocks, which sets Zip off.
+  const S03_CUT = [16, 22];           // Shot 03's frames in the close view: the first fake-out, seen on the screen
+  const S04_FAKE = 6, S04_LATE = 22, S04_SLOW = 27, S04_LOSS = 36;
+  const STALL_S03 = S02_LEN * 12 - S02_FREEZE, STALL_S04 = STALL_S03 + S03_LEN * 12, STALL_S05 = STALL_S04 + S04_LEN * 12;
+  const STALL_SPIN = 3, STALL_FAKE1 = STALL_S03 + S03_CUT[0], STALL_FAKE2 = STALL_S04 + S04_FAKE;
+  const STALL_SLOW = STALL_S04 + S04_SLOW, STALL_STOP = STALL_S04 + S04_LOSS;
+  const SLOW_STEPS = [0, 1, 0, 0, 1, 0, 0, -1, 1];
+  function stallFrame(shot, f) {
+    return (shot === "shot02" ? -S02_FREEZE : shot === "shot03" ? STALL_S03 : shot === "shot04" ? STALL_S04 : STALL_S05) + f;
+  }
+  function stallAt(B) {
+    let tick = FREEZE_TICK, k = 4, spin = B >= STALL_SPIN;
+    if (B >= STALL_FAKE1) {
+      if (B > STALL_FAKE1) tick += GAME_TPF;
+      if (B < STALL_FAKE1 + 3) { k = 1; spin = false; }
+    }
+    if (B >= STALL_FAKE2) {
+      tick = FREEZE_TICK + (B > STALL_FAKE2 ? 3 : 1) * GAME_TPF;
+      if (B < STALL_FAKE2 + 2) { k = 1; spin = false; }
+    }
+    let head = ((B - STALL_SPIN) % 8 + 8) % 8;
+    if (B >= STALL_SLOW) {
+      head = STALL_SLOW - 1 - STALL_SPIN;
+      for (let i = 0; i <= Math.min(B, STALL_STOP - 1) - STALL_SLOW; i++) head += SLOW_STEPS[i];
+      head = (head % 8 + 8) % 8;
+    }
+    if (B >= STALL_STOP) { head = -1; k = 8; }
+    return { tick, k, spinner: spin ? { head } : null };
+  }
+  // A press reaches the game GAME_LEAD ticks before its contact frame's tick, so on that frame the little Moy
+  // is already off the ground
+  const GAME_LEAD = 3;
+  const game = new MoysJumpSim(BUNDLE.moysJump, S02_BUMPS.map((f) => f * GAME_TPF - GAME_LEAD));
 
   // -------------------------------------------------------------------------
   // WebGL2 MOY64 Indexed Framebuffer Presenter (with automatic 2D Canvas fallback)
@@ -1024,7 +966,6 @@
   }
 
   const assets = {};
-  const game = new MoysJumpSim(BUNDLE.moysJump);
   const glCanvas = document.getElementById("glCanvas");
   const presenter = new Moy64Presenter(glCanvas);
   let mainFB = new Uint8Array(340 * 200);
@@ -1154,16 +1095,16 @@
     { x: 100, y: 89, tint: "obsidian", phase: 4.8 },
   ];
 
-  // Shot 01 Zip island-route cycle (5.5 s loop, the shot's length in the script), its times build_assets.py's:
+  // Shot 01 Zip island-route cycle (S01_LEN, the shot's length), its times build_assets.py's:
   // 0.00..0.40 s: sunrise peace -> the 16 px Zip across Maze Meadow, Brick Valley and the bridge, which
-  // passes behind Castle Hill: the hill's stepped shoulder wipes Zip off the deck (gone by 3.25 s) -> a beat
-  // with no Zip, its dust rising from behind the hill, where the size switch happens -> ZIP_POP: the 32 px
+  // passes behind Castle Hill: the hill's stepped shoulder wipes Zip off the deck (gone by 3.25 s) -> the
+  // boot animation's close view while Zip is behind the hill, where the size switch happens -> ZIP_POP: the 32 px
   // Zip comes up behind the steps head first -> ZIP_LEAP: over the top tread -> ZIP_SKID: lands on the lawn
   // and brake-skids -> hyped bounce beside Moy
   const ZIP_T = BUNDLE.world.zipTimes;
   const ZIP_RUN0 = ZIP_T.run0, ZIP_RUN1 = ZIP_T.run1, ZIP_POP = ZIP_T.pop, ZIP_LEAP = ZIP_T.leap, ZIP_SKID = ZIP_T.skid;
   function getZipCycleState(t) {
-    const loopT = ((t % 5.5) + 5.5) % 5.5;
+    const loopT = ((t % S01_LEN) + S01_LEN) % S01_LEN;
     if (loopT < ZIP_RUN0) return { active: false, t: -1, arrived: false, arriveAge: 0 };
     if (loopT < ZIP_RUN1) return { active: true, t: loopT, arrived: false, arriveAge: 0 };
     return { active: true, t: ZIP_RUN1, arrived: true, arriveAge: loopT - ZIP_RUN1 };
@@ -1290,7 +1231,7 @@
     // Zip from the library: the 16 px run across the island (distant in frame); the 32 px run up behind the
     // steps, the hop's rise and peak over the top tread, then skid and hyped bounce on the lawn. The hill
     // hides the size switch. Zip faces the way it runs.
-    const loopT = ((t % 5.5) + 5.5) % 5.5;
+    const loopT = ((t % S01_LEN) + S01_LEN) % S01_LEN;
     const flip = zp.dir < 0;
     const ax = Math.round(zp.x) - ox - dx, ay = Math.round(zp.y) + 1 - oy - dy;
     const map = lit ? (c) => ((c !== 0 && c !== 7 && c !== 8 && c !== 10) ? ramps[c][2] : c) : null;
@@ -1572,326 +1513,276 @@
     }
   }
 
-  function renderShot02(fb, vpW, vpH, framing, targetLayerIdx) {
-    const t = state.time;
-    const lt = ((t % 3.5) + 3.5) % 3.5;
-    const lit = state.lighting;
-    const tod = state.tod;
-    const planeRamps = BUNDLE.planeRamps || null;
-    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus[tod]) || BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
-    const rampsMid = (planeRamps && planeRamps.mid && planeRamps.mid[tod]) || rampsFocus;
-    const rampsFar = (planeRamps && planeRamps.far && planeRamps.far[tod]) || rampsFocus;
-    const skyTod = BUNDLE.skyTod[tod] || BUNDLE.skyTod.morning;
-    const seaTod = (BUNDLE.seaTod && BUNDLE.seaTod[tod]) || skyTod;
-    const rayTod = (BUNDLE.rayTod && BUNDLE.rayTod[tod]) || (tod === "night" ? NIGHT_RAY_UP : GOD_RAY_UP);
-    const cyanTint = BUNDLE.tints.cyan;
-    const redTint = BUNDLE.tints.red;
-    const tintMap = {
-      cyan: cyanTint, red: redTint, gold: BUNDLE.tints.gold,
-      green: BUNDLE.tints.green, obsidian: BUNDLE.tints.obsidian || cyanTint,
-    };
-    const isNight = (tod === "night");
-    const lightBoost = isNight ? 1.48 : 1.0;
+  // -------------------------------------------------------------------------
+  // The Game Machine's screen in close-up (Shot 01's boot insert, Shot 02, its cut-ins in Shots 03 and 05):
+  // the terrace machine (s02_game_machine) at x3 around its 92x64 screen, whose glass is the CLOSE rect of the
+  // shared world. The screen shows the console's boot animation or Moy's Jump at x3; the inside view (Shots
+  // 03-05) sees the same glass from behind, mirrored.
+  // -------------------------------------------------------------------------
+  const CLOSE_X = 54, CLOSE_Y = 24, CLOSE_W = GAME_W * 3, CLOSE_H = GAME_H * 3;
 
-    // 0.5 s gentle push-in settle then lock (plus optional subtle mouse parallax)
-    const camPush = lt < 0.5 ? Math.round(4 * (1 - lt / 0.5)) : 0;
-    const swayX = camPush + state.mouseX * 5.0;
-    const swayY = state.mouseY * 1.6;
-    const ox = framing.ox, oy = framing.oy;
-    const waterPhase = Math.floor(t * 4.5) & 3;
-    const sunCycle = SUN_CYCLE[Math.floor(t * 2.2) & 3];
-
-    const meta = (BUNDLE.shots && BUNDLE.shots.shot02) || {
-      screen: [90, 68, 92, 64], aButton: [170, 144], stool: [136, 154], gems: [],
-    };
-    const [msx, msy, msw, msh] = meta.screen;
-    const [abx, aby] = meta.aButton;
-    const benchTop = (meta.stool && meta.stool[1]) || 154;
-    const s02Gems = meta.gems || [];
-    // Moy's tap on A: the press row's rear-back from frame 34 once Moy has settled on the seat, its contact
-    // frames 38..39 (8.67 s); the cap is down on exactly those, the pulse runs up the seam on them and the CRT
-    // wakes the frame after.
-    const fr02 = Math.floor(lt * 12 + 1e-6);
-    const btnPressed = fr02 === 38 || fr02 === 39;
-    const pulseActive = btnPressed;
-    const crtWake = fr02 >= 40;
-    const crtFlash = fr02 === 40;
-
-    fb.fill(targetLayerIdx >= 0 ? TRANSP : 0);
-
-    const s02Layers = [
-      { id: "01_sky",          px: 0.05, py: 0.03, lit: false, tier: "far", kind: "sky" },
-      { id: "02_sun",          px: 0.05, py: 0.03, lit: false, tier: "far", kind: "sun" },
-      { id: "03_distant_sea",  px: 0.14, py: 0.06, lit: false, tier: "far", kind: "sea" },
-      { id: "s02_far_bay",     px: 0.28, py: 0.12, lit: true,  tier: "far", kind: "solid" },
-      { id: "s02_terrace_hill",px: 0.88, py: 0.34, lit: true,  tier: "mid", kind: "hill" },
-      { id: "s02_game_machine",px: 0.88, py: 0.34, lit: true,  tier: "mid", kind: "machine" },
-    ];
-
-    for (let li = 0; li < s02Layers.length; li++) {
-      if (targetLayerIdx >= 0 && li !== targetLayerIdx) continue;
-      const def = s02Layers[li];
-      const dx = Math.round(swayX * def.px);
-      const dy = Math.round(swayY * def.py);
-      const layerImg = assets[def.id + ".png"];
-      const lightImg = def.lit ? assets[def.id + "_light.png"] : null;
-      if (!layerImg) continue;
-      const ldata = layerImg.data;
-      const ltdata = lightImg ? lightImg.data : null;
-      const layerRamps = (def.tier === "far") ? rampsFar : rampsMid;
-
-      for (let y = 0; y < vpH; y++) {
-        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy + dy));
-        const srcRow = wy * WORLD_W;
-        const dstRow = y * vpW;
-        const byRow = BAYER4[y & 3];
-        for (let x = 0; x < vpW; x++) {
-          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox + dx));
-          let c = ldata[srcRow + wx];
-          if (c === TRANSP) continue;
-          if (lit) {
-            if (def.kind === "sky") {
-              c = skyTod[c];
-              if (isNight && wy < HORIZON_Y - 10) {
-                const sh = ((wx * 374761393 + wy * 668265263) ^ (wx >> 2)) & 1023;
-                if (sh === 7) c = (((Math.floor(t * 3 + wx) & 3) === 0) ? 7 : 48);
-              }
-            } else if (def.kind === "sun") {
-              if (isNight) {
-                const md = Math.hypot(wx - SUN_X, wy - (SUN_Y - 12));
-                const cd = Math.hypot(wx - (SUN_X + 7), wy - (SUN_Y - 16));
-                if (md < 14 && cd > 11) c = 48;
-                else continue;
-              } else {
-                const cyc = sunCycle[c];
-                if (cyc !== undefined) c = cyc;
-                c = skyTod[c];
-              }
-            } else if (def.kind === "sea") {
-              const rowOff = (waterPhase + (wy >> 2)) & 3;
-              const cyc = WATER_CYCLE[rowOff][c];
-              if (cyc !== undefined) c = cyc;
-              c = seaTod[c];
-            } else if (ltdata) {
-              const isABtn = (def.kind === "machine" && wx >= abx - 9 && wx <= abx + 9 && wy >= aby - 6 && wy <= aby + 5 && (c === 8 || c === 36 || c === 7));
-              const isGemCore = (def.kind === "machine" && wy >= 42 && wy <= 61 && wx >= 90 && wx <= 183 && c !== 0 && c !== 54 && c !== 55);
-              const isTowerWin = (def.kind === "hill" && isNight && wx >= 21 && wx <= 24 && wy >= 54 && wy <= 68 && c === 1);
-              const lv = ltdata[srcRow + wx];
-              if (isTowerWin) {
-                c = wy <= 61 ? 10 : 9;
-              } else if (!isABtn && !isGemCore && lv < 5) {
-                c = layerRamps[c][lv];
-              }
-              if (def.kind === "machine") {
-                const bayer = byRow[x & 3] / 16.0;
-                if (wy >= 42 && wy <= 66 && wx >= 84 && wx <= 190) {
-                  for (let gi = 0; gi < s02Gems.length; gi++) {
-                    const g = s02Gems[gi];
-                    const gd = Math.hypot(wx - g.x, wy - g.y);
-                    const gPulse = 0.78 + 0.35 * Math.sin(t * 3.4 + g.phase);
-                    if (gd <= 1.6 && gPulse > 0.90) {
-                      c = 7;
-                    } else if (c !== 0 && gd > 4.5 && gd < 10.5 * lightBoost) {
-                      const str = (1.0 - (gd - 4.5) / (6.2 * lightBoost)) * gPulse;
-                      if (str > 0.28 + bayer * 0.56) c = tintMap[g.tint][c];
-                    }
-                  }
-                }
-                if (crtWake) {
-                  const sdx = Math.max(0, Math.max(msx - wx, wx - (msx + msw)));
-                  const sdy = Math.max(0, Math.max(msy - wy, wy - (msy + msh)));
-                  const sDist = Math.hypot(sdx, sdy);
-                  if (c !== 0 && c !== 8 && c !== 36 && sDist > 0 && sDist < 12.0) {
-                    if ((1.0 - sDist / 12.0) > 0.28 + bayer * 0.56) c = cyanTint[c];
-                  }
-                }
-                if (c !== 0 && !isABtn) {
-                  const rDist = Math.hypot(wx - abx, wy - aby);
-                  if (rDist > 7.5 && rDist < 13.0) {
-                    if ((1.0 - rDist / 13.0) > 0.42 + bayer * 0.52) c = redTint[c];
-                  }
-                }
-              }
-            }
-          }
-          fb[dstRow + x] = c;
-        }
+  // The console's boot animation (firmware/web_runner/boot_anim.js, carried in the bundle: the kernel's own
+  // frames) at the screen's CLOSE_W x CLOSE_H, each RGB565 colour mapped to its nearest MOY64 index.
+  const BOOT_LEN_MS = window.MoyBoot ? window.MoyBoot.DURATION : 3800, BOOT_CHIME_MS = 800;
+  let boot565 = null, bootIdx = null, bootLut = null, bootMsDrawn = -1;
+  function nearestMoy64(p565) {
+    const r5 = p565 >> 11, g6 = (p565 >> 5) & 63, b5 = p565 & 31;
+    const r = (r5 << 3) | (r5 >> 2), g = (g6 << 2) | (g6 >> 4), b = (b5 << 3) | (b5 >> 2);
+    let best = 0, bd = 1e12;
+    for (let i = 0; i < 64; i++) {
+      const dr = MOY64[i][0] - r, dg = MOY64[i][1] - g, db = MOY64[i][2] - b;
+      const d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  function bootPicture(ms) {
+    if (!boot565) {
+      boot565 = new Uint16Array(CLOSE_W * CLOSE_H);
+      bootIdx = new Uint8Array(CLOSE_W * CLOSE_H);
+      bootLut = new Int16Array(65536).fill(-1);
+    }
+    ms = Math.max(0, Math.floor(ms));
+    if (ms !== bootMsDrawn && window.MoyBoot) {
+      window.MoyBoot.frame(boot565, CLOSE_W, CLOSE_H, ms, null);
+      for (let i = 0; i < boot565.length; i++) {
+        const p = boot565[i];
+        let c = bootLut[p];
+        if (c < 0) c = bootLut[p] = nearestMoy64(p);
+        bootIdx[i] = c;
       }
+      bootMsDrawn = ms;
+    }
+    return bootIdx;
+  }
 
-      const props = assets["props_sheet.png"];
-      if (def.kind === "sky" && props) {
-        for (const cl of clouds) {
-          const cx = Math.floor(((cl.x + t * cl.speed) % (WORLD_W + 32)) - 24) - ox - dx;
-          const cy = Math.floor(cl.y) - oy - dy;
-          blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+  // Moy's Jump's picture at a tick, its resolution dropped to k x k blocks (k = 1 sharp; 2, 4, 8). Never a
+  // blend: a block takes the commonest colour of what stands in it (a line colour, black, navy or maroon,
+  // counting half, so a sprite keeps its body colour and brickwork its red), the sky's only where the sky fills
+  // three fifths of it or more (four fifths at k = 8, so the little Moy is still a block of its own).
+  const gamePic = new Uint8Array(GAME_W * GAME_H), blockCount = new Uint16Array(64);
+  function gamePicture(tick, k) {
+    game.render(tick);
+    if (k <= 1) { gamePic.set(game.fb); return gamePic; }
+    for (let by = 0; by < GAME_H; by += k) {
+      for (let bx = 0; bx < GAME_W; bx += k) {
+        blockCount.fill(0);
+        let n = 0;
+        for (let y = by; y < Math.min(GAME_H, by + k); y++) {
+          for (let x = bx; x < Math.min(GAME_W, bx + k); x++) { blockCount[game.fb[y * GAME_W + x]]++; n++; }
         }
-      } else if (def.kind === "sun" && lit) {
-        const sx = SUN_X - ox - dx, sy = SUN_Y - oy - dy;
-        const maxY = Math.min(vpH, HORIZON_Y - oy - dy + 2);
-        const rayStrength = isNight ? 0.38 : (tod === "day" ? 0.36 : 0.65);
-        for (let y = 0; y < maxY; y++) {
-          const byRow = BAYER4[y & 3];
-          const dstRow = y * vpW;
-          for (let x = 0; x < vpW; x++) {
-            const rx = x - sx, ry = y - sy;
-            const dist = Math.hypot(rx, ry);
-            if (dist < 22) continue;
-            const wave = Math.sin(Math.atan2(ry, rx) * 11.0 + Math.sin(t * 0.55) * 0.22);
-            const inten = (wave * 0.5 + 0.5) * Math.max(0, 1.0 - dist / 210.0) * rayStrength;
-            if (wave > 0.22 && inten > (byRow[x & 3] / 16.0) * 0.88) {
-              const cur = fb[dstRow + x];
-              if (cur !== TRANSP) fb[dstRow + x] = rayTod[cur];
-            }
-          }
+        let best = 12, bn = 0;
+        for (let c = 0; c < 64; c++) {
+          const w = c <= 2 ? blockCount[c] : blockCount[c] * 2;
+          if (c !== 12 && w > bn) { bn = w; best = c; }
         }
-      } else if (def.kind === "solid" && props) {
-        for (const bd of birds) {
-          const bx = Math.floor(((bd.x - t * bd.speed) % (WORLD_W + 40) + WORLD_W + 40) % (WORLD_W + 40) - 20) - ox - dx;
-          const by = Math.floor(bd.y + Math.sin(t * 2.2 + bd.phase) * 2.5) - oy - dy;
-          const bf = (Math.floor(t * 5.0 + bd.phase) & 1) * 8;
-          blitSprite(fb, vpW, vpH, props, bf, 0, 8, 8, bx, by, lit ? (c => rampsFar[c][2]) : null);
-        }
-      } else if (def.kind === "hill" && props) {
-        for (const [gx, gy, ph] of [[96, 198, 0.0], [164, 206, 1.3], [224, 196, 2.4], [250, 184, 3.7]]) {
-          const gf = Math.sin(t * 2.6 + ph) > 0.1 ? 52 : 44;
-          blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx - ox - dx, gy - oy - dy, lit ? (c => rampsMid[c][3]) : null);
-        }
-      } else if (def.kind === "machine") {
-        if (btnPressed) {
-          drawTerraceBtnDown(fb, vpW, vpH, abx - ox - dx, aby - oy - dy, lit ? rampsMid[29][2] : 29, true);
-        }
-        // 2-3 frame cyan power pulse racing from A button up the deck seam to the CRT frame ("button caused this"!)
-        if (pulseActive) {
-          const pu = (fr02 - 31) / 2;
-          const sx = msx - ox - dx, sy = msy - oy - dy;
-          const bx = abx - ox - dx, by = aby - oy - dy;
-          const seamX = sx + msw - 2;
-          const pyCur = Math.round(by - 3 - pu * (by - 3 - (sy + msh)));
-          fbLine(fb, vpW, vpH, bx, by - 3, seamX, by - 3, 12);
-          fbLine(fb, vpW, vpH, seamX, by - 3, seamX, Math.max(sy + msh, pyCur), 41);
-          fbRectFill(fb, vpW, vpH, seamX - 1, Math.max(sy + msh - 1, pyCur - 2), 3, 5, 7);
-          if (pu > 0.6) {
-            fbRect(fb, vpW, vpH, sx - 1, sy - 1, msw + 2, msh + 2, 41);
-          }
-        }
-        if (crtWake) {
-          // CRT wakes showing Shot 03's EXACT loading UI seen from outside:
-          // mini-Moy boot icon and the EMPTY hollow cyan bar (0 filled chunks!)
-          const sx = msx - ox - dx, sy = msy - oy - dy;
-          const bgCol = crtFlash ? 42 : 1;
-          const barCol = crtFlash ? 7 : 27;
-          fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, bgCol);
-          // Mini-Moy boot icon (exact same relative position as Shot 03)
-          const icx = sx + Math.floor(msw / 2), icy = sy + 18;
-          fbRectFill(fb, vpW, vpH, icx - 6, icy - 6, 12, 11, 13);
-          fbRectFill(fb, vpW, vpH, icx + 2, icy - 6, 4, 4, bgCol);
-          fbRectFill(fb, vpW, vpH, icx - 6, icy + 3, 12, 2, 2);
-          fbRectFill(fb, vpW, vpH, icx - 4, icy - 2, 2, 2, 7);
-          fbRectFill(fb, vpW, vpH, icx,     icy - 2, 2, 2, 7);
-          fbLine(fb, vpW, vpH, icx - 3, icy + 1, icx + 1, icy + 1, 0);
-          // The loading bar's panel with its nine slots EMPTY (Shot 03 lights the first on the beat)
-          drawMiniBar(fb, vpW, vpH, sx + 14, sy + 35, msw - 28, 10, 0, barCol, 41);
-          fbRect(fb, vpW, vpH, sx, sy, msw, msh, barCol);
+        if (blockCount[12] * 5 >= n * (k >= 8 ? 4 : 3)) best = 12;
+        for (let y = by; y < Math.min(GAME_H, by + k); y++) {
+          for (let x = bx; x < Math.min(GAME_W, bx + k); x++) gamePic[y * GAME_W + x] = best;
         }
       }
     }
-
-    // Focus character layer: Moy (no arms!) + cloth sliding off cabinet into grass heap + sparkle glint
-    if (targetLayerIdx < 0 || targetLayerIdx === 6) {
-      const dx = Math.round(swayX * 0.88);
-      const dy = Math.round(swayY * 0.34);
-      const fxS = assets["s02_fx_sheet.png"];
-      const fxL = assets["s02_fx_sheet_light.png"];
-      const cmap = lit ? (c) => (c !== 7 ? rampsFocus[c][2] : c) : null;
-      // Ground lines: the grass in front of the machine, the bench seat; Moy's polish spot puts the cloth on
-      // the machine's right flank, its seat spot leaves a gap to A that its press row's lunge closes.
-      const GRASS = 185, SEAT = 163, FLANK_X = 221, SEAT_X = 143, MOUNT_X = 130;
-      const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
-      let mPose, mFi, mx, my, mFlip = true;
-      if (lt < 1.05) {
-        // Body-shimmy polish against the right flank, the cloth pinned between them
-        mPose = "polish"; mFi = charFrameAt("moy", "close", "polish", lt); mx = FLANK_X; my = GRASS;
-      } else if (fr02 < 17) {
-        // Steps back beaming at the glint; the unpinned cloth slides down the flank
-        const u = Math.min(1, (lt - 1.05) / 0.17);
-        mPose = "happy"; mFi = charFrameAt("moy", "close", "happy", lt - 1.05, false);
-        mx = FLANK_X + Math.round(6 * (1 - (1 - u) * (1 - u))); my = GRASS;
-      } else if (fr02 < 23) {
-        // Walks left along the grass in front of the bench (frames 17..22), easing in and out, to the middle of
-        // the bench, well left of A
-        const u = (lt - 17 / 12) / (6 / 12);
-        mPose = "walk"; mFi = charFrameAt("moy", "close", "walk", lt - 17 / 12);
-        mx = Math.round(FLANK_X + 6 + (MOUNT_X - FLANK_X - 6) * ease(u)); my = GRASS;
-      } else if (fr02 < 28) {
-        // Steps up onto the seat there, still facing left: crouch (frames 23..24), the hop row's rise frame
-        // halfway up with no apex (25), the landing squash on the seat (26) and its settle (27)
-        mx = MOUNT_X; mFlip = true; mPose = "hop";
-        if (fr02 < 25) { mFi = 0; my = GRASS; }
-        else if (fr02 === 25) { mFi = 1; my = Math.round((GRASS + SEAT) / 2) - 2; }
-        else { mFi = fr02 === 26 ? 3 : 4; my = SEAT; }
-      } else if (fr02 < 34) {
-        // On the seat: turns to face A (28), shuffles right along the seat to its spot in two small steps
-        // (29..30), and settles there facing A for a beat (31..33)
-        my = SEAT; mFlip = false;
-        if (fr02 === 28) { mPose = "idle"; mFi = 0; mx = MOUNT_X; }
-        else if (fr02 < 31) {
-          mPose = "walk"; mFi = fr02 === 29 ? 0 : 1;
-          mx = fr02 === 29 ? MOUNT_X + 6 : SEAT_X - 2;
-        } else { mPose = "idle"; mFi = 0; mx = SEAT_X; }
-      } else {
-        // At its spot, facing A across a gap: rears back (34..36), drives its front corner down onto the cap
-        // (strike 37, contact 38..39), springs back as the screen wakes (40) and beams (41)
-        mx = SEAT_X; my = SEAT; mFlip = false; mPose = "press";
-        mFi = [1, 1, 1, 2, 3, 3, 4, 5][Math.min(7, fr02 - 34)];
+    return gamePic;
+  }
+  // A game picture onto the glass at (x0, y0), sc film pixels a game pixel. o.mirror flips it left-right
+  // (the inside view); o.tear is [[row0, row1, dx], ...]: bands of game rows shoved dx game pixels sideways;
+  // o.ghost draws only what is not sky, above game row o.ghost (what the inside view sees of the picture
+  // from behind the glass), on every other film pixel unless o.solid; o.clip {x0, y0, x1, y1} in viewport pixels.
+  function blitGame(fb, vpW, vpH, x0, y0, pic, sc, o = {}) {
+    const cl = o.clip || { x0: 0, y0: 0, x1: vpW, y1: vpH };
+    const rows = o.ghost ? Math.min(GAME_H, o.ghost) : GAME_H;
+    for (let gy = 0; gy < rows; gy++) {
+      let shove = 0;
+      if (o.tear) for (const [r0, r1, dx] of o.tear) if (gy >= r0 && gy < r1) shove = dx;
+      for (let gx = 0; gx < GAME_W; gx++) {
+        const c = pic[gy * GAME_W + Math.max(0, Math.min(GAME_W - 1, gx - shove))];
+        if (o.ghost && c === 12) continue;
+        const X = x0 + (o.mirror ? GAME_W - 1 - gx : gx) * sc, Y = y0 + gy * sc;
+        for (let j = 0; j < sc; j++) {
+          const py = Y + j;
+          if (py < cl.y0 || py >= cl.y1 || py < 0 || py >= vpH) continue;
+          for (let i = 0; i < sc; i++) {
+            const px = X + i;
+            if (px < cl.x0 || px >= cl.x1 || px < 0 || px >= vpW) continue;
+            if (o.ghost && !o.solid && ((px + py) & 1)) continue;
+            fb[py * vpW + px] = c;
+          }
+        }
       }
+    }
+  }
 
-      // The cloth: pinned in Moy's polish frames, then the library's detached cloth slides down the flank
-      // (1.05..1.22), crumples as it meets the grass (one frame) and lies as a heap (1.34 on)
-      if (lt >= 1.05 && lt < 1.22) {
-        const cu = (lt - 1.05) / 0.29;
-        drawChar(fb, vpW, vpH, "moy", "close", "cloth", 0, 203 - ox - dx, Math.round(172 + cu * cu * 13) - oy - dy,
-                 { map: cmap });
-      } else if (lt >= 1.22 && lt < 1.34) {
-        drawChar(fb, vpW, vpH, "moy", "close", "cloth", 1, 203 - ox - dx, GRASS - oy - dy, { map: cmap });
-      } else if (lt >= 1.34) {
-        drawChar(fb, vpW, vpH, "moy", "close", "cloth", 2, 203 - ox - dx, GRASS - oy - dy, { map: cmap });
+  // The buffering ring: eight dots in a circle and a bright head chasing round it with a fading tail, on a
+  // dark see-through disc (every other pixel navy), the ring every video shows while it waits. sp.head is the head's dot (0 at the top, clockwise; -1: the ring
+  // has stopped, every dot dim), sp.mask the dots still on the ring (bit i; a press knocks one off), sp.col
+  // an override for every dot (the burp's green), sp.fall [{i, k}] dots knocked off (k frames into the arc
+  // each flies, out to its own side and down),
+  // sp.dir -1 chases the other way (seen from behind the glass). sc 3: the close view and the inside view;
+  // sc 2: the terrace machine's screen.
+  const RING_AT = [[0, -19], [13, -13], [19, 0], [13, 13], [0, 19], [-13, 13], [-19, 0], [-13, -13]];
+  const RING_TAIL = [7, 48, 49];
+  const RING_FLY = [[6, -5], [14, 3], [21, 24], [26, 58]];
+  const SPIN_GX = 46, SPIN_GY = 22;   // the ring's centre on the screen, game pixels
+  function drawSpinner(fb, vpW, vpH, cx, cy, sp, sc = 3) {
+    const dir = sp.dir || 1;
+    const dot = (x, y, c) => {
+      if (sc === 1) { fbRectFill(fb, vpW, vpH, x - 1, y - 1, 2, 2, c); return; }
+      if (sc === 2) { fbRectFill(fb, vpW, vpH, x - 3, y - 3, 6, 6, 0); fbRectFill(fb, vpW, vpH, x - 2, y - 2, 4, 4, c); return; }
+      fbRectFill(fb, vpW, vpH, x - 3, y - 4, 7, 9, 0); fbRectFill(fb, vpW, vpH, x - 4, y - 3, 9, 7, 0);
+      fbRectFill(fb, vpW, vpH, x - 2, y - 3, 5, 7, c); fbRectFill(fb, vpW, vpH, x - 3, y - 2, 7, 5, c);
+    };
+    const mask = sp.mask === undefined ? 255 : sp.mask;
+    if (sc >= 2) {
+      const R = sc === 3 ? 29 : 19;
+      for (let y = -R; y <= R; y++) {
+        const py = cy + y;
+        if (py < 0 || py >= vpH) continue;
+        const half = Math.floor(Math.sqrt(R * R - y * y));
+        for (let px = Math.max(0, cx - half); px <= Math.min(vpW - 1, cx + half); px++) if (((px + py) & 1) === 0) fb[py * vpW + px] = 1;
       }
-      if (lt < 1.05 && (mFi === 1 || mFi === 3)) {
-        // Squeak ticks off the cloth on the shimmy's push frames
-        const qx = 198 - ox - dx, qy = 160 - oy - dy;
-        fbLine(fb, vpW, vpH, qx, qy, qx - 4, qy - 3, 7);
-        fbLine(fb, vpW, vpH, qx, qy + 12, qx - 4, qy + 15, 7);
-      }
-      const mb = drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, mx - ox - dx, my - oy - dy, { flip: mFlip, map: cmap });
-      if (btnPressed && mb.contact) drawImpactStar(fb, vpW, vpH, mb.contact[0], mb.contact[1], 1, 3);
+    }
+    for (let i = 0; i < 8; i++) {
+      if (!(mask & (1 << i))) continue;
+      const [ax, ay] = RING_AT[i];
+      const back = sp.head < 0 ? 9 : ((sp.head - i) % 8 + 8) % 8;
+      const c = sp.col !== undefined ? sp.col : (back < RING_TAIL.length ? RING_TAIL[back] : 50);
+      dot(cx + dir * Math.round(ax * sc / 3), cy + Math.round(ay * sc / 3), c);
+    }
+    for (const d of sp.fall || []) {
+      const [ax, ay] = RING_AT[d.i];
+      const [fx, fy] = RING_FLY[Math.min(3, d.k)], side = ax < 0 ? -1 : 1;
+      dot(cx + dir * Math.round((ax + side * fx) * sc / 3), cy + Math.round((ay + fy) * sc / 3), 49);
+    }
+  }
 
-      // Zip, arrived in Shot 01, waits on the grass right of the machine where it stopped, facing Moy: it
-      // breathes and hops impatiently through the polish, starts at the glint, bounces while Moy walks and
-      // steps up, holds still while Moy settles and taps, and starts as the screen wakes. Shot 03's glass does
-      // not see it; Shot 04 has it rush over to look.
-      let zPose = "idle", zFi = 0;
-      if (lt < 0.55) { zPose = "idle"; zFi = charFrameAt("zip", "close", "idle", lt); }
-      else if (lt < 1.17) { zPose = "hop"; zFi = charFrameAt("zip", "close", "hop", lt - 0.55, false); }
-      else if (lt < 1.50) { zPose = "surprised"; zFi = charFrameAt("zip", "close", "surprised", lt - 1.17, false); }
-      else if (fr02 < 30) { zPose = "hyped"; zFi = charFrameAt("zip", "close", "hyped", lt - 1.50); }
-      else if (fr02 < 40) { zPose = "idle"; zFi = charFrameAt("zip", "close", "idle", lt - 30 / 12); }
-      else { zPose = "surprised"; zFi = charFrameAt("zip", "close", "surprised", lt - 40 / 12, false); }
-      drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, 262 - ox - dx, 186 - oy - dy, { flip: true, map: cmap });
-
-      if (lt >= 1.08 && lt <= 1.46 && fxS) {
-        const gAge = (lt - 1.08) / 0.38;
-        const gIdx = (gAge < 0.25 || gAge > 0.75) ? 0 : ((gAge < 0.40 || gAge > 0.60) ? 1 : 2);
-        const gx = 192 - 8 - ox - dx, gy = 112 - 8 - oy - dy;
-        blitLitSprite(fb, vpW, vpH, fxS, fxL, 16 + gIdx * 16, 0, 16, 16, gx, gy, rampsFocus, lit);
-        // The flash it throws: four long rays off the bezel, longest at the glint's peak, so Zip (who starts
-        // a frame later) has something to start at
-        const L = gIdx === 2 ? 14 : (gIdx === 1 ? 9 : 5), cx = 192 - ox - dx, cy = 112 - oy - dy;
-        fbLine(fb, vpW, vpH, cx - L, cy, cx + L, cy, 7);
-        fbLine(fb, vpW, vpH, cx, cy - L, cx, cy + L, 7);
-        const d = Math.round(L * 0.5);
-        fbLine(fb, vpW, vpH, cx - d, cy - d, cx + d, cy + d, 10);
-        fbLine(fb, vpW, vpH, cx - d, cy + d, cx + d, cy - d, 10);
+  // The close view. scr: { boot: ms } the boot animation, or { tick, k, tear, spinner, off } Moy's Jump (off:
+  // the glass dark). drawChars(ox, oy, map) draws the over-the-shoulder characters in front (x3 sheets,
+  // terrace left-right order).
+  function renderCloseView(fb, vpW, vpH, framing, scr, drawChars) {
+    const lit = state.lighting, tod = state.tod;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus[tod]) || BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
+    const rampsMid = (planeRamps && planeRamps.mid && planeRamps.mid[tod]) || rampsFocus;
+    const ox = framing.ox + (scr.camX || 0), oy = framing.oy + (scr.camY || 0);
+    const img = assets["s02_game_machine.png"], lightImg = assets["s02_game_machine_light.png"];
+    const meta = (BUNDLE.shots && BUNDLE.shots.shot02) || { screen: [90, 68, 92, 64] };
+    const [msx, msy] = meta.screen;
+    for (let y = 0; y < vpH; y++) {
+      const ty = Math.max(0, Math.min(WORLD_H - 1, msy + Math.floor((y + oy - CLOSE_Y) / 3)));
+      for (let x = 0; x < vpW; x++) {
+        const tx = Math.max(0, Math.min(WORLD_W - 1, msx + Math.floor((x + ox - CLOSE_X) / 3)));
+        let c = img ? img.data[ty * WORLD_W + tx] : 55;
+        if (c === TRANSP) c = 55;
+        else if (lit && lightImg) {
+          const lv = lightImg.data[ty * WORLD_W + tx];
+          if (lv < 5) c = rampsMid[c][lv];
+        }
+        fb[y * vpW + x] = c;
       }
+    }
+    const sx = CLOSE_X - ox, sy = CLOSE_Y - oy;
+    const clip = { x0: Math.max(0, sx), y0: Math.max(0, sy), x1: Math.min(vpW, sx + CLOSE_W), y1: Math.min(vpH, sy + CLOSE_H) };
+    fbRectFill(fb, vpW, vpH, sx - 3, sy - 3, CLOSE_W + 6, CLOSE_H + 6, 0);
+    if (scr.off) {
+      fbRectFill(fb, vpW, vpH, sx, sy, CLOSE_W, CLOSE_H, 55);
+    } else if (scr.boot !== undefined) {
+      const pic = bootPicture(scr.boot);
+      for (let y = clip.y0; y < clip.y1; y++) {
+        const src = (y - sy) * CLOSE_W - sx;
+        for (let x = clip.x0; x < clip.x1; x++) fb[y * vpW + x] = pic[src + x];
+      }
+    } else {
+      blitGame(fb, vpW, vpH, sx, sy, gamePicture(scr.tick, scr.k || 1), 3, { tear: scr.tear, clip });
+      if (scr.spinner) drawSpinner(fb, vpW, vpH, sx + SPIN_GX * 3, sy + SPIN_GY * 3, scr.spinner, 3);
+    }
+    // The glass's rounded corners, in the bezel's black
+    for (const [cx, cy, dx, dy] of [[sx, sy, 1, 1], [sx + CLOSE_W - 1, sy, -1, 1], [sx, sy + CLOSE_H - 1, 1, -1], [sx + CLOSE_W - 1, sy + CLOSE_H - 1, -1, -1]]) {
+      for (let j = 0; j < 4; j++) fbRectFill(fb, vpW, vpH, dx > 0 ? cx : cx - (3 - j), cy + dy * j, 4 - j, 1, 0);
+    }
+    if (drawChars) drawChars(ox, oy, lit ? (c) => (c !== 7 ? rampsFocus[c][2] : c) : null);
+  }
+
+  // The over-the-shoulder pair in the close view: x3 sheets on OTS_Y, seen from behind along the bottom of
+  // the frame (their heads and shoulders). Moy plays from OTS_MOY_A, beside the A button off the bottom
+  // right, with Zip on its left (OTS_ZIP_L); once Zip has hopped across to the button it stands at OTS_ZIP_A
+  // and Moy at OTS_MOY_L, the order Shots 03-06 keep.
+  const OTS_Y = 256, OTS_MOY_A = 216, OTS_ZIP_L = 126, OTS_MOY_L = 138, OTS_ZIP_A = 238;
+  const BUMP_FRAMES = [0, 0, 1, 2, 2, 3];   // back_bump from 3 frames before a contact: rear, rear, strike, contact x2, release
+
+  function renderShot02(fb, vpW, vpH, framing) {
+    // Shot 02: the game in close-up, over Moy's and Zip's shoulders. Both hop up onto the bench; Moy bumps A
+    // with its body and the little Moy jumps on each contact frame while Zip bounces; the picture drops to
+    // blocks, stutters and freezes mid-jump, the buffering ring turns; Moy's next bump does nothing; Zip hops
+    // across in front of Moy to the button's side, shoving Moy over, and the two turn to each other.
+    const lt = ((state.time % S02_LEN) + S02_LEN) % S02_LEN;
+    const f = Math.min(S02_LEN * 12 - 1, Math.floor(lt * 12 + 1e-6));
+    let scr = s02Screen(f);
+    if (f >= S02_FREEZE) scr = stallAt(f - S02_FREEZE);
+    renderCloseView(fb, vpW, vpH, framing, scr, (ox, oy, map) => {
+      const L = S02_LEAP;
+      // Moy
+      let mPose = "back_idle", mFi = charFrameAt("moy", "close", "back_idle", lt), mx = OTS_MOY_A, my = OTS_Y, mFlip = false;
+      if (f < 4) { mPose = "back_hop"; mFi = [1, 2, 3, 4][f]; my += [44, 8, 0, 0][f]; }
+      for (const c of [...S02_BUMPS, S02_DEAD_BUMP]) {
+        if (f >= c - 3 && f <= c + 2) { mPose = "back_bump"; mFi = BUMP_FRAMES[f - c + 3]; }
+      }
+      if (f >= S02_DEAD_BUMP + 3 && f < L + 2) { mPose = "back_sag"; mFi = 0; }
+      else if (f >= L + 2 && f < L + 6) {
+        // Leans away as Zip crosses in front, and is shoved along the seat
+        mPose = "back_flinch"; mFi = f === L + 2 ? 0 : 1;
+        mx = [OTS_MOY_A - 6, OTS_MOY_A - 34, OTS_MOY_L + 10, OTS_MOY_L][f - L - 2];
+        if (f === L + 5) { mPose = "back_sag"; mFi = 0; }
+      } else if (f >= L + 6) {
+        // Turns to Zip: its front, puzzled
+        mx = OTS_MOY_L; mPose = "wary"; mFi = f >= L + 9 ? 4 : 0;
+      }
+      // Zip
+      let zPose = "back_idle", zFi = charFrameAt("zip", "close", "back_idle", lt), zx = OTS_ZIP_L, zy = OTS_Y, zFlip = false, zDraw = f >= 2;
+      if (f < 6) { zPose = "back_hop"; zFi = [1, 1, 1, 2, 3, 4][f]; zy += [0, 0, 44, 8, 0, 0][f]; }
+      else if (f < S02_FREEZE) {
+        // Bounces at each jump, a frame after Moy's bump lands
+        for (const c of S02_BUMPS) {
+          const k = f - c - 1;
+          if (k >= 0 && k < 8) { zPose = "back_hop"; zFi = [0, 0, 1, 2, 2, 3, 4, 4][k]; }
+        }
+      } else if (f >= L && f < L + 2) { zPose = "back_hop"; zFi = 0; }
+      else if (f >= L + 2 && f < L + 5) {
+        // The hop across in front of Moy: rise, the top over Moy's back, down beside the button
+        zPose = "back_hop"; zFi = f === L + 2 ? 1 : 2;
+        zx = Math.round(OTS_ZIP_L + (OTS_ZIP_A - OTS_ZIP_L) * [0.18, 0.55, 0.88][f - L - 2]);
+        zy = OTS_Y - [14, 30, 12][f - L - 2];
+      } else if (f === L + 5) { zPose = "back_hop"; zFi = 3; zx = OTS_ZIP_A; }
+      else if (f >= L + 6) {
+        // Turns to Moy: its front, impatient
+        zx = OTS_ZIP_A; zPose = "impatient"; zFi = 0; zFlip = true;
+      }
+      const zipFirst = f < L + 2;
+      const drawZip = () => { if (zDraw) drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, zx - ox, zy - oy, { scale: 3, flip: zFlip, map }); };
+      if (zipFirst) drawZip();
+      drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, mx - ox, my - oy, { scale: 3, flip: mFlip, map });
+      if (!zipFirst) drawZip();
+    });
+  }
+
+  // The close view's pair once Zip is at the button (the cut-ins of Shots 03 and 05): both from behind
+  function drawOTSPair(fb, vpW, vpH, ox, oy, map, moy, zip) {
+    drawChar(fb, vpW, vpH, "moy", "close", moy[0], moy[1], OTS_MOY_L - ox, OTS_Y - oy, { scale: 3, map });
+    drawChar(fb, vpW, vpH, "zip", "close", zip[0], zip[1], OTS_ZIP_A - ox, OTS_Y - oy, { scale: 3, map });
+  }
+
+  // What the inside view (Shots 03-05) sees of the screen's picture, from behind the glass: Moy's Jump's
+  // frozen picture mirrored, a ghost (only what is not sky, above the faces; every other pixel while it is
+  // blocks, solid for the frames it snaps sharp), and the
+  // buffering ring chasing the other way. st is stallAt's; ring overrides the ring (Shot 05's knocked dots),
+  // tear shoves bands of the picture, dx shudders the lot.
+  const GLASS_GHOST_ROWS = 30;
+  function drawGlassStall(fb, vpW, vpH, ox, oy, st, ring = null, tear = null, dx = 0) {
+    const ax = 46, ay = 30, aw = 292, ah = 180;
+    const clip = { x0: Math.max(0, ax - ox), y0: Math.max(0, ay - oy), x1: Math.min(vpW, ax + aw - ox), y1: Math.min(vpH, ay + ah - oy) };
+    const x0 = CLOSE_X + dx - ox, y0 = CLOSE_Y - oy;
+    blitGame(fb, vpW, vpH, x0, y0, gamePicture(st.tick, st.k), 3, { mirror: true, ghost: GLASS_GHOST_ROWS, solid: st.k === 1, tear, clip });
+    if (st.spinner || ring) {
+      drawSpinner(fb, vpW, vpH, x0 + (GAME_W - SPIN_GX) * 3, y0 + SPIN_GY * 3, { ...(st.spinner || { head: -1 }), ...(ring || {}), dir: -1 }, 3);
     }
   }
 
@@ -1902,13 +1793,7 @@
   // top. The characters stand on a floor behind it (INSIDE_FLOOR_Y, hidden), so the deck's far edge
   // (INSIDE_DECK_Y) crosses them at the chest, below the mouth, and hides their lower bodies and feet.
   const INSIDE_DECK_Y = 185, INSIDE_FLOOR_Y = 214;
-  // The loading bar's panel (world x 88..296, y 71..95: the sky between the boot icon and the top of a x3
-  // character's highest hop) and its BAR_N blocks, BAR_BW x BAR_BH with 2 px between them. Seen from inside
-  // the bar fills right-to-left, so block 0 is the rightmost.
-  const INSIDE_BAR_X = 88, INSIDE_BAR_Y = 71, INSIDE_BAR_W = 209, INSIDE_BAR_H = 25;
-  const BAR_N = 9, BAR_BW = 20, BAR_BH = 13;
-  function barSlotX(i) { return 95 + (BAR_N - 1 - i) * (BAR_BW + 2); }
-  // Where Moy and Zip stand from Shot 04's settle on (terrace order): Moy clear of the joystick, Zip facing
+  // Where Moy and Zip stand in the inside view (terrace order): Moy clear of the joystick, Zip facing
   // the A button across a gap its press row's lunge closes, its perked ties clear of Moy.
   const INSIDE_MOY_X = 106, INSIDE_ZIP_X = 230;
   function drawInsideDeck(buf, vpW, vpH, ox, oy) {
@@ -1961,7 +1846,7 @@
   // Depth order: 1) Muted sunrise sky + distant sea + exterior Castle Hill parapet (far/mid muted)
   //              2) Full-saturation terrace sprites behind the control deck with its A button and joystick,
   //                 mirrored left-right
-  //              3) Foreground CRT glass UI (mirrored mini-Moy boot icon, hollow cyan loading bar, glass FX)
+  //              3) What the glass shows from behind (opts.glass: the frozen picture's ghost and the buffering ring, mirrored; glass FX)
   //                 under the screen glass (drawScreenGlass: scanlines, shaded corners, glare, scanline settle)
   //              4) Dark rounded interior CRT housing bezel + corner mounting bolts + internal LED!
   function renderInsideCRTFrame(fb, vpW, vpH, framing, opts, drawChars, drawGlassFX) {
@@ -1983,12 +1868,6 @@
     const ax = 46, ay = 30, aw = 292, ah = 180;
     const overload = opts.overload || 0; // 0 = cool cyan, 1 = warm overload, 2 = red-hot flicker
     const coughDip = !!opts.coughDip;
-    const shudderX = opts.shudderX || 0;
-    const blocks = opts.blocks || 0;
-    const blink = !!opts.blink, flicker = !!opts.flicker, drop = opts.drop || null;
-    const barStutter = !!opts.barStutter;
-    const barBurp = !!opts.barBurp;
-    const barSnow = !!opts.barSnow;
     const boltRattle = !!opts.boltRattle;
 
     fb.fill(55);
@@ -2073,49 +1952,13 @@
       }
     }
 
-    // 3) Foreground CRT glass UI drawn IN FRONT of the characters (looking OUT from inside the screen!)
-    const barCol = opts.barHit ? 7 : barBurp ? 11 : (barSnow ? (Math.floor(t * 24) % 2 === 0 ? 45 : 41) : (barStutter ? 59 : 27));
-    const fillCol = barBurp ? 11 : (barSnow ? 45 : (barStutter ? 27 : 41));
-    const shadeCol = barBurp ? 3 : (barSnow ? 44 : 42);
-
-    // Mirrored mini-Moy boot icon centered near top of glass (mirrored top-LEFT notch!)
-    const icx = 192 - ox, icy = 45 - oy;
-    fbRect(fb, vpW, vpH, icx - 10, icy - 8, 20, 16, 0);
-    fbRect(fb, vpW, vpH, icx - 9, icy - 7, 18, 14, barCol);
-    // Clear top-left mirrored notch corner with dark frame line
-    fbLine(fb, vpW, vpH, icx - 4, icy - 7, icx - 4, icy - 2, barCol);
-    fbLine(fb, vpW, vpH, icx - 9, icy - 2, icx - 4, icy - 2, barCol);
-    fbRectFill(fb, vpW, vpH, icx - 4, icy - 1, 3, 3, 7);
-    fbRectFill(fb, vpW, vpH, icx + 2, icy - 1, 3, 3, 7);
-
-    // The loading bar: a dark framed panel of the screen's interface holding BAR_N blocks, `blocks` of them
-    // lit. An empty slot is a dim outline; blink lights the next empty slot's outline (on the beat the ticks
-    // had), flicker lights that slot's block for this frame only, and drop is a block falling out of slot
-    // drop.i (drop.k = 0, 1, 2: its frames out of the panel, then gone).
-    const bx = INSIDE_BAR_X + shudderX - ox, by = INSIDE_BAR_Y - oy, bw = INSIDE_BAR_W, bh = INSIDE_BAR_H;
-    fbRectFill(fb, vpW, vpH, bx, by, bw, bh, 1);
-    fbRect(fb, vpW, vpH, bx - 1, by - 1, bw + 2, bh + 2, 0);
-    fbRect(fb, vpW, vpH, bx, by, bw, bh, barCol);
-    const drawBlock = (X, Y) => {
-      fbRectFill(fb, vpW, vpH, X, Y, BAR_BW, BAR_BH, fillCol);
-      fbRectFill(fb, vpW, vpH, X, Y, BAR_BW, 2, 7);
-      fbRectFill(fb, vpW, vpH, X, Y + BAR_BH - 2, BAR_BW, 2, shadeCol);
-    };
-    for (let i = 0; i < BAR_N; i++) {
-      const X = barSlotX(i) + shudderX - ox, Y = by + 6;
-      if (i < blocks || (i === blocks && flicker)) drawBlock(X, Y);
-      else fbRect(fb, vpW, vpH, X, Y, BAR_BW, BAR_BH, i === blocks && blink ? 7 : 42);
-    }
-    if (drop && drop.k < 3) {
-      const X = barSlotX(drop.i) + shudderX - ox, Y = by + 6 + [3, 12, 26][drop.k];
-      fbRect(fb, vpW, vpH, X - 1, Y - 1, BAR_BW + 2, BAR_BH + 2, 0);
-      drawBlock(X, Y);
-    }
-
-    if (drawGlassFX) drawGlassFX(bx, by, bw, bh, ox, oy);
+    // 3) What the glass itself shows, in front of the characters: opts.glass(fb, ox, oy) draws it (the
+    //    frozen picture's ghost and the buffering ring, drawGlassStall), then the shot's glass FX
+    if (opts.glass) opts.glass(fb, ox, oy);
+    if (drawGlassFX) drawGlassFX(ox, oy);
 
     // The screen glass over everything seen through it (scanlines, corner shade, glare; the opening scanline settle)
-    drawScreenGlass(fb, vpW, vpH, ax - ox, ay - oy, aw, ah, opts.switchOn);
+    drawScreenGlass(fb, vpW, vpH, ax - ox, ay - oy, aw, ah);
 
     // 4) Dark rounded interior CRT cabinet housing bezel + animated inner rim, mounting bolts & internal LED!
     const bezelImg = assets["s03_crt_bezel.png"];
@@ -2159,12 +2002,8 @@
   //   - a shade that deepens toward the glass's rounded corners (dithered in from an ellipse, then deeper);
   //   - a soft diagonal glare streak and a thin second one across the upper right, fading out above the
   //     characters' heads.
-  // switchOn (Shot 03's local time): Shot 02 has already woken the screen, so Shot 03 opens on the picture with
-  // a two-frame scanline settle: its first frame has a scanline every other row, its second the lines one row
-  // off their rest, then they rest every third row.
-  function drawScreenGlass(fb, vpW, vpH, gx, gy, gw, gh, switchOn) {
+  function drawScreenGlass(fb, vpW, vpH, gx, gy, gw, gh) {
     const line = BUNDLE.tints.glassLine, shade = BUNDLE.tints.glassShade, glare = BUNDLE.tints.glassGlare;
-    const sf = switchOn !== undefined && switchOn < 2 / 12 ? Math.floor(switchOn * 12 + 1e-6) : -1;
     const hw = gw / 2, hh = gh / 2;
     for (let ly = 0; ly < gh; ly++) {
       const y = gy + ly;
@@ -2186,7 +2025,7 @@
         if (gl > th) { fb[i] = glare[c]; continue; }
         let lvl = (d2 - 1.10) / 0.45 > th ? 1 : 0;
         if ((d2 - 1.55) / 0.35 > th) lvl = 2;
-        if (sf === 0 ? ly % 2 === 1 : ly % 3 === (sf === 1 ? 1 : 2)) lvl = Math.min(2, lvl + 1);
+        if (ly % 3 === 2) lvl = Math.min(2, lvl + 1);
         if (lvl === 1) c = line[c];
         else if (lvl === 2) c = shade[c];
         fb[i] = c;
@@ -2194,161 +2033,125 @@
     }
   }
 
-  // The loading bar's beat (Shots 03-05, 12 fps frames): from the cut, Shot 03 lights one block
-  // every S03_TICK frames from S03_TICK0 until BAR_N - 1 are lit (frame 24); the tick that should light the
-  // last block does not come, and the empty last slot blinks on that beat instead, to the cut and through
-  // Shot 04 (whose beat frames are its multiples of 3: Shot 03 is 39 frames). In Shot 04 the last block
-  // flickers on for one frame and drops out, twice (S04_FLICKERS), and on the beat after a pause the bar
-  // loses a block (S04_LOSS), which sets Zip off. In Shot 05 each press of Stages 1 and 2 knocks one more off.
-  const S03_TICK0 = 3, S03_TICK = 3, S03_LEN = 3.25, S04_LEN = 3.75;
-  const S04_FLICKERS = [12, 24], S04_LOSS = 39, S04_HOPS = [19, 31];
-  function s03Blocks(f) {
-    return f < S03_TICK0 ? 0 : Math.min(BAR_N - 1, Math.floor((f - S03_TICK0) / S03_TICK) + 1);
-  }
-
-  // The loading bar as the terrace sees it on the machine's small screen (Shots 02 and 06): its framed panel
-  // in frameCol with BAR_N slots, the first `lit` filled in litCol (from outside it fills left to right)
-  function drawMiniBar(fb, vpW, vpH, x, y, w, h, lit, frameCol, litCol) {
-    fbRectFill(fb, vpW, vpH, x, y, w, h, 1);
-    fbRect(fb, vpW, vpH, x, y, w, h, frameCol);
-    const sw = Math.floor((w - 4 - (BAR_N - 1)) / BAR_N), x0 = x + Math.floor((w - BAR_N * sw - (BAR_N - 1)) / 2);
-    for (let i = 0; i < BAR_N; i++) {
-      if (i < lit) fbRectFill(fb, vpW, vpH, x0 + i * (sw + 1), y + 2, sw, h - 4, litCol);
-      else fbRect(fb, vpW, vpH, x0 + i * (sw + 1), y + 2, sw, h - 4, 42);
-    }
-  }
-
   function renderShot03(fb, vpW, vpH, framing) {
-    // Shot 03 (9.00..12.25 s -> lt = 0.0..3.25 s): Inside Machine Looking Out — the bar fills on a beat and
-    // stops one block short. Moy is its library sheet x3 (no cloth), the picture already on from Shot 02's
-    // wake (a two-frame scanline settle), the bar opens EMPTY from Shot 02's wake and ticks a block in every
-    // 3 frames while Moy watches it and nods to each tick; the ninth tick never comes, the empty slot blinks on
-    // the beat and Moy waits, idle and blinking. The unlabelled button stands on the deck at the bottom left. drawChars places everything in the terrace's left-right order; renderInsideCRTFrame
-    // mirrors it (Moy ends up right).
+    // Shot 03: Inside Machine Looking Out — the two wait on the buffering ring. They stand where Shot 02
+    // left them (terrace order: Moy left, Zip right at the button; the glass mirrors it), still turned to each
+    // other on the cut, then look up at the ring, hopeful. The first fake-out plays in the close view
+    // (S03_CUT): the picture snaps sharp, the little Moy moves one frame, and the blocks and the ring are
+    // back while both stretch up; inside again they are still leaning in, then sag, and Zip starts to hop.
     const t = state.time;
     const lt = ((t % S03_LEN) + S03_LEN) % S03_LEN;
     const f = Math.min(S03_LEN * 12 - 1, Math.floor(lt * 12 + 1e-6));
-    const stalled = f >= S03_TICK0 + (BAR_N - 1) * S03_TICK;
-
+    const st = stallAt(stallFrame("shot03", f));
+    if (f >= S03_CUT[0] && f < S03_CUT[1]) {
+      renderCloseView(fb, vpW, vpH, framing, st, (ox, oy, map) => {
+        const up = f > S03_CUT[0];
+        drawOTSPair(fb, vpW, vpH, ox, oy, map, up ? ["back_perk", 0] : ["back_idle", 0], up ? ["back_perk", 0] : ["back_idle", 0]);
+      });
+      return;
+    }
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
-      blocks: s03Blocks(f), blink: stalled && f % 3 === 0, switchOn: lt,
+      glass: (fb, ox, oy) => drawGlassStall(fb, vpW, vpH, ox, oy, st),
     }, (rampsFocus, ox, oy, fb) => {
-      // Moy x3 behind the deck (terrace order x 160, so the glass shows it right of centre): watching the bar
-      // with a grin and nodding on every tick (the bar_nod row: eyes on the bar, shut only on the tick frame's
-      // dip), then idle through the stall with one blink
-      let pose = "idle", fi = charFrameAt("moy", "close", "idle", lt);
-      if (f >= S03_TICK0 && !stalled) { pose = "bar_nod"; fi = (f - S03_TICK0) % S03_TICK === 0 ? 1 : 0; }
-      else if (f >= 32 && f < 35) { pose = "blink"; fi = f - 32; }
-      drawChar(fb, vpW, vpH, "moy", "close", pose, fi, 160 - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
+      let zPose = "impatient", zFi = 0, zy = INSIDE_FLOOR_Y;
+      let mPose = "wary", mFi = 0;
+      if (f >= 4 && f < S03_CUT[0]) {
+        zPose = "look_up"; zFi = charFrameAt("zip", "close", "look_up", (f - 4) / 12);
+        mPose = "look_up"; mFi = charFrameAt("moy", "close", "look_up", (f - 4) / 12);
+      } else if (f >= S03_CUT[1] && f < S03_CUT[1] + 2) {
+        zPose = "look_up"; zFi = 1; mPose = "hope_up"; mFi = 0;
+      } else if (f >= S03_CUT[1] + 2 && f < 30) {
+        zPose = "sad"; mPose = "sad";
+      } else if (f >= 30) {
+        // Zip's first impatient hops, 2 Hz
+        const up = (f - 30) % 6 < 3;
+        zPose = "impatient"; zFi = up ? 1 : 2;
+        if (up) zy -= 6;
+        mPose = "wary"; mFi = charFrameAt("moy", "close", "wary", (f - 30) / 12, false);
+      }
+      drawChar(fb, vpW, vpH, "zip", "close", zPose, zFi, INSIDE_ZIP_X - ox, zy - oy, { scale: 3, flip: true });
+      drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, INSIDE_MOY_X - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
     });
   }
 
   function renderShot04(fb, vpW, vpH, framing) {
-    // Shot 04 (12.25..16.00 s -> lt = 0.0..3.75 s): Inside Machine Looking Out — Impatient Zip and the block
-    // that won't stick. Moy and Zip are their library sheets x3 standing behind the deck, far enough apart,
-    // and Zip's ties perked up short once it turns to the button (lock_on), that the ties never reach Moy. The empty
-    // slot blinks on the beat; twice the last block flickers on for a frame and drops out, and both lean in
-    // (look_up) and sag (sad); Zip hops faster and faster; the bar loses a block, Zip twitches and locks its
-    // eyes onto the button.
+    // Shot 04: Inside Machine Looking Out — impatient Zip and the picture that won't come back. Moy and Zip
+    // are their library sheets x3 behind the deck, far enough apart, and Zip's ties perked up short once it
+    // turns to the button (lock_on), that the ties never reach Moy. Zip hops; the second fake-out shows on the
+    // glass (S04_FAKE: sharp, one frame of movement, blocks again) and both lean in (look_up, hope_up) and
+    // sag (sad); Zip hops faster and faster, steaming; the ring slows, stutters and stops and the picture drops
+    // to bigger blocks (S04_LOSS): Zip twitches and locks its eyes onto the button.
     const t = state.time;
     const lt = ((t % S04_LEN) + S04_LEN) % S04_LEN;
     const f = Math.min(S04_LEN * 12 - 1, Math.floor(lt * 12 + 1e-6));
-    const camX = (lt >= 0.48 && lt <= 0.66) ? -2 : 0; // 2 px recoil the way Zip skids (rightward, seen from inside)
+    const st = stallAt(stallFrame("shot04", f));
     const lost = f >= S04_LOSS;
-    const blocks = BAR_N - 1 - (lost ? 1 : 0);
-    const flicker = S04_FLICKERS.includes(f);
-    // Each flicker: both lean in on the flicker frame and the next, then sag for five frames
-    const fl = S04_FLICKERS.find((k) => f >= k && f < k + 7);
-    const react = fl === undefined ? null : (f < fl + 2 ? "look_up" : "sad");
-    // Moy's lean-in is the hopeful hope_up (brows up, a small mouth): it stays wary, never smiling
+    // The fake-out: both lean in a frame after the picture snaps sharp, for three frames, then sag for six
+    const react = f > S04_FAKE && f < S04_FAKE + 10 ? (f < S04_FAKE + 4 ? "look_up" : "sad") : null;
+    const HOP2 = S04_FAKE + 10;
 
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
-      camX, blocks, flicker, blink: !flicker && f % 3 === 0 && !(lost && f < S04_LOSS + 3),
-      drop: lost ? { i: BAR_N - 2, k: f - S04_LOSS } : null,
+      glass: (fb, ox, oy) => drawGlassStall(fb, vpW, vpH, ox, oy, st),
     }, (rampsFocus, ox, oy, fb) => {
-      const props = assets["props_sheet.png"];
-      const ease = (u) => 1 - (1 - u) * (1 - u);
-      // Moy x3 (terrace order: left, facing Zip) scoots 160 -> 106 a few frames after Zip appears, startled,
-      // then waits; leans in and sags with Zip at each flicker, worries as the hops speed up, starts as the
-      // bar loses its block and glances at Zip. Once startled it no longer smiles: between the beats it waits
-      // wary (the wary row, its one blink on frames 13..15).
-      const scoot = lt < 0.28 ? 0 : Math.min(1, (lt - 0.28) / 0.30);
-      const moyX = Math.round(160 + (INSIDE_MOY_X - 160) * ease(scoot));
-      let mPose = "idle", mFi = charFrameAt("moy", "close", "idle", lt);
-      if (f >= 9) { mPose = "wary"; mFi = charFrameAt("moy", "close", "wary", lt - 9 / 12, false); }
+      // Moy x3 (terrace order: left, facing Zip): waits wary, never smiling; leans in and sags with Zip at
+      // the fake-out, worries as the hops speed up, starts as the ring stops and glances at Zip.
+      let mPose = "wary", mFi = charFrameAt("moy", "close", "wary", (f + 6) / 12, false);
       if (react) { mPose = react === "look_up" ? "hope_up" : react; mFi = 0; }
-      else if (f >= 3 && f < 9) { mPose = "surprised"; mFi = charFrameAt("moy", "close", "surprised", lt - 3 / 12, false); }
-      else if (f >= S04_HOPS[1] && f < S04_LOSS) { mPose = "worried"; mFi = charFrameAt("moy", "close", "worried", lt); }
+      else if (f >= HOP2 && f < S04_LATE) { mPose = "wary"; mFi = charFrameAt("moy", "close", "wary", (f - HOP2) / 12, false); }
+      else if (f >= S04_LATE && !lost) { mPose = "worried"; mFi = charFrameAt("moy", "close", "worried", lt); }
       else if (lost && f < S04_LOSS + 3) { mPose = "surprised"; mFi = f === S04_LOSS ? 0 : 1; }
       else if (f >= S04_LOSS + 3) { mPose = "track"; mFi = charFrameAt("moy", "close", "track", lt - (S04_LOSS + 3) / 12, false); }
 
-      // Zip x3 runs in from the side behind the deck and skids to a stop crowding Moy over, side-eyes Moy,
-      // leans in and sags at each flicker, hops between them, faster and faster after the second (2 -> 4 ->
-      // 6 Hz, the impatient row's faces escalating); the lost block sets off a wild eye twitch and Zip turns
-      // to face the button and locks its eyes down onto it.
-      if (lt >= 0.20) {
-        const ZX = INSIDE_ZIP_X;
-        let zx = ZX, zy = INSIDE_FLOOR_Y, pose = "skid", fi = 0, flip = true, sweatY = -1;
-        if (lt < 0.36) {
-          // The run in from under the bezel, past the button in two strides: the run row's strides
-          const v = (lt - 0.20) / 0.16;
-          zx = Math.round(392 + (262 - 392) * v);
-          pose = "run"; fi = charFrameAt("zip", "close", "run", lt - 0.20, true);
-        } else if (f < S04_FLICKERS[0]) {
-          const u = Math.min(1, (lt - 0.36) / 0.30);
-          // The skid starts clear of the button, so Zip's face never goes behind its red cap
-          zx = Math.round(262 + (ZX - 262) * ease(u));
-          if (lt < 0.36 + charRowSec("zip", "close", "skid")) { pose = "skid"; fi = charFrameAt("zip", "close", "skid", lt - 0.36, false); }
-          else { pose = "impatient"; fi = 0; }  // the side-eye at Moy
-          if (u < 1 && props) {
-            for (let p = 0; p < 3; p++) {
-              blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 30 + p * 12 - ox, INSIDE_DECK_Y - 12 - p * 9 - oy);
-            }
+      // Zip x3: hops between the beats (2 Hz, the impatient row's airborne and squash frames), leans in and
+      // sags at the fake-out, then hops at 4 and 6 Hz with the face escalating and the sweatband steaming;
+      // the stopped ring sets off a wild eye twitch and Zip turns to face the button and locks onto it.
+      const zx = INSIDE_ZIP_X;
+      let zy = INSIDE_FLOOR_Y, pose = "impatient", fi = 2, flip = true, sweatY = -1;
+      if (react) {
+        pose = react; fi = 0;
+      } else if (f <= S04_FAKE) {
+        const up = f % 6 < 3;
+        fi = up ? 1 : 2;
+        if (up) zy -= 6;
+      } else if (!lost) {
+        // Hops: 2 Hz, then 4 and 6 Hz with the face escalating and the sweatband steaming
+        const late = f >= S04_LATE;
+        const p = (f - S04_LATE) / 12;
+        const up = !late ? (f - HOP2) % 6 < 3 : (f < S04_LATE + 6 ? (f - S04_LATE) % 3 === 0 : (f - S04_LATE) % 2 === 1);
+        fi = late ? (up ? 3 : 4) : (up ? 1 : 2);
+        if (up) zy -= 6;
+        if (late) {
+          sweatY = Math.round(142 + ((p / 0.33) % 1) * 26);
+          // Steam off the sweatband: round white puffs swelling as they rise off both ends of the band
+          for (let s2 = 0; s2 < 2; s2++) {
+            const su = ((p * 3.6 + s2 * 0.5) % 1);
+            const r = Math.round(3 + su * 4), px = zx - 22 + s2 * 44 + (s2 ? 1 : -1) * Math.round(su * 6) - ox;
+            const py = Math.round(132 - su * 30) - oy;
+            fbCircleFill(fb, vpW, vpH, px, py, r + 1, 0);
+            fbCircleFill(fb, vpW, vpH, px, py, r, 7);
+            fbCircleFill(fb, vpW, vpH, px + 1, py + 1, Math.max(1, r - 2), 48);
+            fbCircleFill(fb, vpW, vpH, px - 1, py - 1, Math.max(1, r - 2), 7);
           }
-        } else if (react) {
-          pose = react; fi = 0;
-        } else if (f < S04_LOSS) {
-          // Hops: airborne and squash frames of the impatient row, 2 Hz between the flickers, then 4 and 6 Hz
-          // after the second with the face escalating and the sweatband steaming
-          const late = f >= S04_HOPS[1];
-          const p = (f - S04_HOPS[1]) / 12;
-          const up = !late ? (f - S04_HOPS[0]) % 6 < 3 : (f < S04_HOPS[1] + 4 ? (f - S04_HOPS[1]) % 3 === 0 : (f - S04_HOPS[1]) % 2 === 1);
-          pose = "impatient";
-          fi = late ? (up ? 3 : 4) : (up ? 1 : 2);
-          if (up) zy -= 6;
-          if (late) {
-            sweatY = Math.round(142 + ((p / 0.33) % 1) * 26);
-            // Steam off the sweatband: round white puffs swelling as they rise off both ends of the band
-            for (let s2 = 0; s2 < 2; s2++) {
-              const su = ((p * 3.6 + s2 * 0.5) % 1);
-              const r = Math.round(3 + su * 4), px = zx - 22 + s2 * 44 + (s2 ? 1 : -1) * Math.round(su * 6) - ox;
-              const py = Math.round(132 - su * 30) - oy;
-              fbCircleFill(fb, vpW, vpH, px, py, r + 1, 0);
-              fbCircleFill(fb, vpW, vpH, px, py, r, 7);
-              fbCircleFill(fb, vpW, vpH, px + 1, py + 1, Math.max(1, r - 2), 48);
-              fbCircleFill(fb, vpW, vpH, px - 1, py - 1, Math.max(1, r - 2), 7);
-            }
-          }
-        } else if (f < S04_LOSS + 3) {
-          // Wild eye twitch: the twitch row's wide, squint, crossed
-          pose = "twitch"; fi = f - S04_LOSS;
-        } else {
-          // Turns to the button and locks on
-          pose = "lock_on"; fi = charFrameAt("zip", "close", "lock_on", lt - (S04_LOSS + 3) / 12, false); flip = false;
         }
-        drawChar(fb, vpW, vpH, "zip", "close", pose, fi, zx - ox, zy - oy, { scale: 3, flip });
-        if (sweatY >= 0) drawSweatDrop(fb, vpW, vpH, zx + 24 - ox, sweatY - oy, 2);
+      } else if (f < S04_LOSS + 3) {
+        // Wild eye twitch: the twitch row's wide, squint, crossed
+        pose = "twitch"; fi = f - S04_LOSS;
+      } else {
+        // Turns to the button and locks on
+        pose = "lock_on"; fi = charFrameAt("zip", "close", "lock_on", lt - (S04_LOSS + 3) / 12, false); flip = false;
       }
+      drawChar(fb, vpW, vpH, "zip", "close", pose, fi, zx - ox, zy - oy, { scale: 3, flip });
+      if (sweatY >= 0) drawSweatDrop(fb, vpW, vpH, zx + 24 - ox, sweatY - oy, 2);
       // Moy is drawn over Zip, so any tie of Zip's that reached it would pass behind it
-      drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, moyX - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
+      drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, INSIDE_MOY_X - ox, INSIDE_FLOOR_Y - oy, { scale: 3 });
     });
   }
 
   // Shot 05's 36 frames at 12 fps, a press row frame each: [row, frame]. Frame 0 carries Shot 04's last face
   // (lock_on) across the cut, which is the press's ready. A press is the press row's ready,
   // rear-back, strike, contact and rebound; a contact frame (one that carries a contact) is the only frame the
-  // cap is down, the clack sounds and the bar flashes. Stage 1: two deliberate taps (contact held 2 frames,
-  // then 1), the squint at the bar between them. Stage 2: four brisk slams, rear / contact / rebound. Stage 3:
+  // cap is down, the clack sounds, the ring flashes and the frozen picture tears. Stage 1: two deliberate taps (contact held 2 frames,
+  // then 1), the squint at the ring between them. Stage 2: four brisk slams, rear / contact / rebound. Stage 3:
   // the feral_press row looping, rear and contact alternating (six slams).
   const S05_FRAMES = [
     ["lock_on", 1], ["press", 1], ["press", 1], ["press", 2], ["press", 3], ["press", 3], ["press", 4],
@@ -2357,6 +2160,8 @@
     ["press", 1], ["press", 3], ["press", 4], ["press", 1], ["press", 3],
   ];
   const S05_STAGE2 = 12, S05_STAGE3 = 23, S05_BURP = 19;
+  const S05_CUT = [12, 18];           // Shot 05's frames in the close view: Stage 2's first two slams, seen on the screen
+  const S05_KNOCK_ORDER = [0, 1, 7, 2, 6, 3];   // the ring's dots in the order the presses knock them off: from the top down, two left
   function s05Frame(f) {
     if (f < S05_FRAMES.length) return S05_FRAMES[f];
     return ["feral_press", (f - S05_STAGE3) % 4];
@@ -2367,8 +2172,8 @@
     return !!charRow("zip", "close", row).frames[fi].contact;
   }
 
-  // The presses of Stages 1 and 2 up to frame f, each knocking one more block off the bar: how many, and the
-  // frame of the last one's first contact
+  // The presses of Stages 1 and 2 up to frame f, each knocking one more dot off the stopped ring: how many,
+  // and the frame of the last one's first contact
   function s05Knocks(f) {
     let n = 0, last = -1;
     for (let k = 0; k <= f && k < S05_STAGE3; k++) {
@@ -2378,10 +2183,13 @@
   }
 
   function renderShot05(fb, vpW, vpH, framing) {
-    // Shot 05 (16.00..19.00 s -> lt = 0.0..3.00 s): Inside Machine Looking Out — Button Mash & Overload!
+    // Shot 05: Inside Machine Looking Out — Button Mash & Overload!
     // Moy and Zip are their library sheets x3 where Shot 04 left them; no arms anywhere: Zip presses A with
     // its body (the press rows' lunge brings its front corner down on the cap), Moy's terror is its body.
-    // Every press of Stages 1 and 2 knocks one more block off the bar (seven down to one).
+    // Every press jolts the frozen picture (a band of it torn sideways on the contact frame) and each press of
+    // Stages 1 and 2 knocks one more dot off the stopped ring (eight down to two); the burp turns the ring
+    // green, the feral stage shakes what is left under glitch snow. Stage 2's first two slams play in the
+    // close view (S05_CUT), where the tear and the flying dot are large.
     const t = state.time;
     const lt = ((t % 3.00) + 3.00) % 3.00;
     const hash1 = (v) => {
@@ -2407,20 +2215,38 @@
     const knocks = s05Knocks(f);
     const shudderX = stage === 3 ? (Math.floor(t * 24) % 2 === 0 ? -3 : 3)
       : (burpActive ? (Math.floor(t * 20) % 2 === 0 ? -2 : 2) : 0);
+    const st = stallAt(stallFrame("shot05", f));
+    // The ring: a dot knocked off per press (the last one still falling), white on a contact, green in the burp
+    const ring = { mask: 255, fall: [] };
+    for (let i = 0; i < knocks.n; i++) ring.mask &= ~(1 << S05_KNOCK_ORDER[i]);
+    if (knocks.last >= 0 && f - knocks.last < 4) ring.fall.push({ i: S05_KNOCK_ORDER[knocks.n - 1], k: f - knocks.last });
+    if (burpActive && f < S05_BURP + 4) ring.col = 11;
+    else if (pressed) ring.col = 7;
+    else if (stage === 3) ring.col = (f & 1) ? 45 : 41;
+    // The tear: on a contact frame a band of the picture jumps sideways, a different band each press
+    const tearRow = 4 + ((f * 7) % 20);
+    const tear = pressed ? [[tearRow, tearRow + 6, (f & 1) ? 5 : -5], [tearRow + 6, tearRow + 9, (f & 1) ? -2 : 2]] : null;
 
+    if (f >= S05_CUT[0] && f < S05_CUT[1]) {
+      // The close view: Zip's back driving down at the button off the bottom right (the press row's rear,
+      // contact and rebound on the inside view's own frames), the picture torn and a dot flying off the ring
+      // on each contact, Moy's back flinching a frame after
+      const big = tear ? tear.map(([a, b, d]) => [a + 14, b + 20, d * 2]) : null;
+      renderCloseView(fb, vpW, vpH, framing, { ...st, camY: -nudge * 2, tear: big, spinner: { head: -1, ...ring } }, (ox, oy, map) => {
+        const zf = { 1: 1, 3: 3, 4: 4 }[zFi];
+        drawOTSPair(fb, vpW, vpH, ox, oy, map,
+          s05Contact(f - 1) ? ["back_flinch", 0] : (s05Contact(f - 2) ? ["back_flinch", 1] : ["back_sag", 0]),
+          ["back_press", zf === undefined ? 0 : zf]);
+      });
+      return;
+    }
     renderInsideCRTFrame(fb, vpW, vpH, framing, {
       camX: 0, camY: -nudge,
       overload: stage === 3 ? 2 : (stage === 2 ? 1 : 0),
-      shudderX,
-      blocks: BAR_N - 2 - knocks.n,
-      drop: knocks.last >= 0 ? { i: BAR_N - 2 - knocks.n, k: f - knocks.last } : null,
+      glass: (fb, ox, oy) => drawGlassStall(fb, vpW, vpH, ox, oy, st, ring, tear, shudderX),
       stickTilt: (stage === 3 && pressed) ? ((f & 2) ? 2 : -2) : 0,
       btnDepth: depth,
       btnHit: pressed,
-      barHit: pressed,
-      barBurp: burpActive && f < S05_BURP + 4,
-      barSnow: stage === 3,
-      barStutter: stage === 1 && pressed,
       boltRattle: stage >= 2,
     }, (rampsFocus, ox, oy, fb) => {
       const props = assets["props_sheet.png"];
@@ -2487,10 +2313,11 @@
         }
       }
 
-    }, (bx, by, bw, bh, ox, oy) => {
-      // Stage 3 foreground glass FX: glitch static along the loading bar, and on each slam sparks bursting
-      // up off the (mirrored) cap
+    }, (ox, oy) => {
+      // Stage 3 foreground glass FX: glitch static across the frozen picture around the ring, and on each
+      // slam sparks bursting up off the (mirrored) cap
       if (stage === 3) {
+        const bx = 96 - ox, by = 44 - oy, bw = 192, bh = 66;
         const sp = Math.floor(t * 24);
         for (let i = 0; i < 14; i++) {
           const h = hash1(sp * 5.3 + i * 2.1);
@@ -2769,16 +2596,11 @@
         // crtFrozen: the screen holds dead still with the rest of the freeze (its flicker stops)
         const tc = opts.crtFrozen ? 0 : t;
         const flick = (Math.floor(tc * 24) & 1) === 0;
-        fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, msw - 2, msh - 2, 1);
-        // Mini-Moy boot icon matching Shots 02-05
-        const icx = sx + Math.floor(msw / 2), icy = sy + 18;
-        fbRectFill(fb, vpW, vpH, icx - 6, icy - 6, 12, 11, 13);
-        fbRectFill(fb, vpW, vpH, icx + 2, icy - 6, 4, 4, 1);
-        fbRectFill(fb, vpW, vpH, icx - 6, icy + 3, 12, 2, 2);
-        fbRectFill(fb, vpW, vpH, icx - 4, icy - 2, 2, 2, 7);
-        fbRectFill(fb, vpW, vpH, icx,     icy - 2, 2, 2, 7);
-        // The loading bar as Shot 05 left it: one glitching block of nine
-        drawMiniBar(fb, vpW, vpH, sx + 14, sy + 35, msw - 28, 10, 1, flick ? 45 : 27, flick ? 41 : 45);
+        // The frozen picture as Shot 05 left it, at the screen's own size: Moy's Jump in 8 px blocks and what is
+        // left of the buffering ring, two dots, flickering
+        blitGame(fb, vpW, vpH, sx, sy, gamePicture(FREEZE_TICK + 3 * GAME_TPF, 8), 1,
+                 { clip: { x0: Math.max(0, sx), y0: Math.max(0, sy), x1: Math.min(vpW, sx + msw), y1: Math.min(vpH, sy + msh) } });
+        drawSpinner(fb, vpW, vpH, sx + SPIN_GX, sy + SPIN_GY + 6, { head: -1, mask: 0x30, col: flick ? 7 : 49 }, 2);
         fbRect(fb, vpW, vpH, sx, sy, msw, msh, flick ? 8 : 10);
       } else {
         // Dead dark unlit glass with subtle cool diagonal reflection
@@ -2792,7 +2614,7 @@
   }
 
   function renderShot06(fb, vpW, vpH, framing) {
-    // Shot 06 (19.00..23.25 s -> lt = 0.0..4.25 s): Hard Cut Outside — The Beat & Staggered Burst!
+    // Shot 06 (lt = 0.0..4.25 s): Hard Cut Outside — The Beat & Staggered Burst!
     const t = state.time;
     const lt = ((t % 4.25) + 4.25) % 4.25;
     const lit = state.lighting;
@@ -3090,7 +2912,7 @@
   }
 
   function renderShot07(fb, vpW, vpH, framing) {
-    // Shot 07 (23.25..24.25 s -> lt = 0.0..1.0 s): Wide Bay Panorama — Five Gem Trails!
+    // Shot 07 (lt = 0.0..1.0 s): Wide Bay Panorama — Five Gem Trails!
     // Reuses Shot 01 BG-ISLAND-WIDE verbatim under cool power-out dim ramp (no sunrise rays/sun,
     // dead CRT, 5 hollow crown sockets) + 5 bright emissive fanning diamond gem trails (R-B-Y-G-K)
     // aimed straight at each zone's exact §1 canonical island position!
@@ -3102,7 +2924,7 @@
     const oy = framing.oy;
     renderIslandWideDim(fb, vpW, vpH, framing, pan, (ox, oy) => {
       // Soft ground shadow + the dazed sitting Moy (16 px, the wide's size) on the grass in front of the bench,
-      // where Shot 13's wide has it (Shot 06 continuity, NO cloth!)
+      // where Shot 13's wide has it (Shot 06 continuity)
       fbRectFill(fb, vpW, vpH, 96 - ox, 182 - oy, 16, 2, 58);
       drawChar(fb, vpW, vpH, "moy", "wide", "dazed_sit", charFrameAt("moy", "wide", "dazed_sit", lt + 0.6),
                104 - ox, 183 - oy, { flip: true });
@@ -3232,7 +3054,7 @@
   }
 
   function renderShot08(fb, vpW, vpH, framing) {
-    // Shot 08 (24.25..27.25 s -> lt = 0.0..3.00 s): Brick Valley —
+    // Shot 08 (lt = 0.0..3.00 s): Brick Valley —
     // Shot 01's terracotta gatehouse (slate pyramid roof, open dark arch), stepped brick terraces on land,
     // far bridge/Castle Hill & Paint Peak, wide perspective brick road peeling into ONE continuous coiled ribbon,
     // and the library's 32 px Zip (no arms)
@@ -3470,7 +3292,7 @@
   }
 
   function renderShot09(fb, vpW, vpH, framing) {
-    // Shot 09 (27.25..29.75 s -> lt = 0.0..2.50 s): Chord Cove —
+    // Shot 09 (lt = 0.0..2.50 s): Chord Cove —
     // Shot 01's sweeping sandy crescent cove, far green headlands crowned with Maze Meadow hedges & trees,
     // S-curved 5-line wave-crest staves clipped cleanly to turquoise water with MIRRORED backwards notes,
     // warm sandstone rock with tide pool/seaweed/shell, lounging terrace Chill, half-submerged surprised fish!
@@ -3779,7 +3601,7 @@
   }
 
   function renderShot10(fb, vpW, vpH, framing) {
-    // Shot 10 (29.75..33.25 s -> lt = 0.0..3.50 s): Paint Peak —
+    // Shot 10 (lt = 0.0..3.50 s): Paint Peak —
     // ONE single Paint Peak drawing (Shot 01 scalloped drips, bucket, splashed saddle trees, painter's palette puddle)
     // + ONE single terrace-scale Doodle sprite (back-mounted brush, NO arms!).
     // Drains live through powerOut.mono -> crisp INTEGER 2x cut on palette-swapped grey fury Doodle glaring at warm yellow gem!
@@ -4026,7 +3848,7 @@
   }
 
   function renderShot11(fb, vpW, vpH, framing) {
-    // Shot 11 (33.25..36.50 s -> lt = 0.0..3.25 s): Foley Theatre —
+    // Shot 11 (lt = 0.0..3.25 s): Foley Theatre —
     // Shot 01's EMERALD Art-Deco theatre crowned with giant headphones + EQ sound-bar crest & sound rings,
     // wooded hills rising to Paint Peak behind, round chasing bulbs, picture-only posters, perspective red-carpet
     // plaza & brass velvet ropes, terrace-scale Boom stepping onto carpet -> blackout + crest droop + silent bellow!
@@ -4296,7 +4118,7 @@
   }
 
   function renderShot12(fb, vpW, vpH, framing) {
-    // Shot 12 (36.50..40.50 s -> lt = 0.0..4.00 s): Maze Meadow —
+    // Shot 12 (lt = 0.0..4.00 s): Maze Meadow —
     // 1.0 s intact straight 5-tile stone path & guard-bot patrol -> obsidian gem lands bottom-left with
     // gleaming silver bezel star glint -> 5 tiles slide like a sliding puzzle into broken zigzag & bot spins dizzy
     // -> Grim steps out in front of lighter cool-grey wall for extended 1.8 s bad-guy stare & smirk ->
@@ -4902,9 +4724,9 @@
   }
 
   function renderShot13(fb, vpW, vpH, framing) {
-    // Shot 13 (40.50..47.25 s -> lt = 0.0..6.75 s): Moy alone, Cog rolls in a blueprint and bumps it open; it
+    // Shot 13 (lt = 0.0..6.75 s): Moy alone, Cog rolls in a blueprint and bumps it open; it
     // rolls on and on, off the terrace and across the island; the plan needs all five gems, Cog looks up at
-    // the empty crown and freezes. BG-TERRACE-MED under the power-out grade; no cloth; no arms.
+    // the empty crown and freezes. BG-TERRACE-MED under the power-out grade; no arms.
     const t = state.time;
     const lt = ((t % S13_LEN) + S13_LEN) % S13_LEN;
     const f = Math.min(S13_LEN * 12 - 1, Math.floor(lt * 12 + 1e-6));
@@ -4991,7 +4813,7 @@
   let s14Native = null;
 
   function renderShot14(fb, vpW, vpH, framing) {
-    // Shot 14 (47.25..51.25 s -> lt = 0.0..4.00 s): crown close-up. The same terrace crown (BG-TERRACE-MED under
+    // Shot 14 (lt = 0.0..4.00 s): crown close-up. The same terrace crown (BG-TERRACE-MED under
     // the power-out grade) and the same terrace Cog, both nearest-neighbour x3. Cog hop-tilts along under the band
     // so the wrench on its back clinks each empty socket R-B-Y-G-K, one hop every 0.45 s, each tap lighting a ghost
     // of the missing gem; a beat under the last socket, the wrench slides off Cog's back and drops out of frame,
@@ -5233,11 +5055,11 @@
   }
 
   function renderShot15(fb, vpW, vpH, framing) {
-    // Shot 15 (51.25..56.25 s -> lt = 0.0..5.00 s): Moy decides. Terrace reframed 18 px right with the empty crown
+    // Shot 15 (lt = 0.0..5.00 s): Moy decides. Terrace reframed 18 px right with the empty crown
     // top-left. Cog stays under the crown without its wrench: Moy and Cog hold a long look up at the empty crown,
     // Cog turns to Moy, Moy turns to the lens (the film's one eye contact), a picture-only bubble (Moy -> five
     // gems), a body shrug and a nod, then Moy hops right toward the steps as the warm horizon breaks; Cog watches
-    // it go and gives one little hop. No cloth, no arms.
+    // it go and gives one little hop. No arms.
     const t = state.time;
     const lt = ((t % 5.00) + 5.00) % 5.00;
     const lit = state.lighting;
@@ -5370,7 +5192,7 @@
   }
 
   function renderShot16(fb, vpW, vpH, framing) {
-    // Shot 16 (56.25..59.00 s, then held live -> lt = 0.0..2.75 s): the island's map, an illustrated world map of
+    // Shot 16 (lt = 0.0..2.75 s, then held live): the island's map, an illustrated world map of
     // the island as the film leaves it (shots_builder.make_s16_island_map, drawn at its own colours). Over it:
     // the sea's two-frame sparkle, each broken place still misbehaving (the road's loops boing, the cove's notes
     // drift backwards, the maze's tiles slide), the five gems pinging in crown order R-B-Y-G-K where they lie,
@@ -5562,7 +5384,7 @@
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrameX1(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
-      renderShot02(fb, vpW, vpH, framing, targetLayerIdx);
+      renderShot02(fb, vpW, vpH, framing);
       return;
     }
     if (state.shot === "shot03") {
@@ -5624,6 +5446,14 @@
     const t = state.time;
     const lit = state.lighting;
     const tod = state.tod;
+    // Shot 01's frame and its insert: the close view of the screen, the boot animation from its first frame
+    const loop01 = ((t % S01_LEN) + S01_LEN) % S01_LEN;
+    const f01 = Math.floor(loop01 * 12 + 1e-6);
+    if (targetLayerIdx < 0 && tod !== "night" && f01 >= S01_INSERT[0] && f01 < S01_INSERT[1]) {
+      renderCloseView(fb, vpW, vpH, framing, { boot: (loop01 - S01_INSERT[0] / 12) * 1000 }, null);
+      return;
+    }
+    const scrOn = tod !== "night" && f01 >= S01_SCREEN;
     const planeRamps = BUNDLE.planeRamps || null;
     const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus[tod]) || BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
     const rampsMid = (planeRamps && planeRamps.mid && planeRamps.mid[tod]) || rampsFocus;
@@ -5653,7 +5483,7 @@
     const waterPhase = Math.floor(t * 4.5) & 3;
     const waterCycle = WATER_CYCLE[waterPhase];
     const sunCycle = SUN_CYCLE[Math.floor(t * 2.2) & 3];
-    const screenPulse = 1.0 + (game.justJumped > 0 ? 0.16 : 0) + (game.justScored > 0 ? 0.22 : 0) + Math.sin(t * 7.0) * 0.04;
+    const screenPulse = 1.0 + Math.sin(t * 7.0) * 0.04;
     const aPulse = 0.85 + 0.22 * Math.sin(t * 2.6);
     const isNight = (tod === "night");
     const lightBoost = isNight ? 1.48 : 1.0;
@@ -5672,19 +5502,38 @@
 
       // Special dynamic layer 8: Moy & Zip (terrace arrival) on Castle Hill's shared depth plane (focus saturation)!
       if (li === 7) {
-        // Moy faces the cabinet's right flank and polishes it with the cloth pinned against it; it glances
-        // back over its shoulder at Zip a few frames after the skid starts, then keeps the smile, breathing.
-        const loopT = ((t % 5.5) + 5.5) % 5.5;
+        // Moy faces the cabinet's right flank with the cartridge on its head: a proud hop, the walk over, the
+        // push that slots it (rear back, drive, the contact that seats it, recoil, grin); it watches the screen
+        // come on, and glances back over its shoulder at Zip a few frames after the skid starts, then keeps
+        // the smile, breathing.
+        const loopT = loop01, f1 = f01;
         const tGlance = ZIP_SKID + 0.25 - 1e-6;
-        let mPose = "polish", mFi = charFrameAt("moy", "close", "polish", loopT);
+        let mPose = "idle", mFi = charFrameAt("moy", "close", "idle", loopT), mx = MOY_X;
         if (isNight) { mPose = "sleep"; mFi = charFrameAt("moy", "close", "sleep", t); }
+        else if (f1 < 4) { mPose = "carry"; mFi = 0; mx += S01_WALK; }
+        else if (f1 < S01_WALKS[0]) { mPose = "carry_hop"; mFi = charFrameAt("moy", "close", "carry_hop", (f1 - 4) / 12, false); mx += S01_WALK; }
+        else if (f1 < S01_WALKS[1]) {
+          const n = S01_WALKS[1] - S01_WALKS[0];
+          mPose = "carry_walk"; mFi = charFrameAt("moy", "close", "carry_walk", (f1 - S01_WALKS[0]) / 12);
+          mx += Math.round(S01_WALK * (1 - (f1 - S01_WALKS[0] + 1) / n));
+        }
+        else if (f1 < S01_SLOT) { mPose = "carry"; mFi = charFrameAt("moy", "close", "carry", (f1 - S01_WALKS[1]) / 12); }
+        else if (f1 < S01_SLOT + 12) { mPose = "slot"; mFi = charFrameAt("moy", "close", "slot", (f1 - S01_SLOT) / 12, false); }
         else if (zipState.active && loopT >= tGlance) {
-          mPose = "cloth_glance";
-          const g = loopT - tGlance, gl = charRowSec("moy", "close", "cloth_glance");
-          mFi = g < gl ? charFrameAt("moy", "close", "cloth_glance", g, false) : 2 + (Math.floor((g - gl) * 2) & 1);
+          mPose = "glance";
+          const g = loopT - tGlance, gl = charRowSec("moy", "close", "glance");
+          mFi = g < gl ? charFrameAt("moy", "close", "glance", g, false) : 2 + (Math.floor((g - gl) * 2) & 1);
         }
         const moyMap = lit ? (c) => (c !== 7 ? rampsFocus[c][2] : c) : null;
-        drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, MOY_X - ox - dx, MOY_Y - oy - dy, { flip: true, map: moyMap });
+        if (!isNight && f1 >= S01_CLUNK) {
+          // The cartridge in the slot, its picture end sticking out of the flank: a pixel proud on the contact's
+          // first frame, then seated
+          const out = f1 === S01_CLUNK ? 1 : 0;
+          drawChar(fb, vpW, vpH, "moy", "close", "cart", 0, S01_FLANK_X + out - ox - dx, S01_CART_Y - oy - dy,
+                   { flip: true, map: moyMap, clip: { x0: S01_FLANK_X - ox - dx, y0: 0, x1: vpW, y1: vpH } });
+          if (f1 < S01_CLUNK + 2) drawImpactStar(fb, vpW, vpH, S01_FLANK_X + 2 - ox - dx, S01_CART_Y - 9 - oy - dy, 1, 3);
+        }
+        drawChar(fb, vpW, vpH, "moy", "close", mPose, mFi, mx - ox - dx, MOY_Y - oy - dy, { flip: true, map: moyMap });
         if (isNight && targetLayerIdx < 0) {
           drawSleepZzz(fb, vpW, vpH, ox, oy, dx, dy, t);
         }
@@ -5774,7 +5623,7 @@
               if (li === 5 || li === 6) {
                 const bayer = byRow[x & 3] / 16.0;
                 // 1) Game Machine CRT screen cyan spill onto bezel, pipes, deck & terrace (only when live CRT is on)
-                const allowScreenSpill = SHOT01_LIVE_CRT && ((li === 6) || (wy >= 156 && wx >= 52 && wx <= 122));
+                const allowScreenSpill = scrOn && ((li === 6) || (wy >= 156 && wx >= 52 && wx <= 122));
                 if (allowScreenSpill) {
                   const sdx = Math.max(0, Math.max(SCR_X - wx, wx - (SCR_X + SCR_W)));
                   const sdy = Math.max(0, Math.max(SCR_Y - wy, wy - (SCR_Y + SCR_H)));
@@ -5889,7 +5738,9 @@
           blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx, gy, lit ? (c => rampsMid[c][3]) : null);
         }
       } else if (li === 6) {
-        // Shot 01 CRT: dark standby glass with sunrise reflection (Moy's Jump code stays intact behind SHOT01_LIVE_CRT)
+        // Shot 01's screen: dark standby glass with the sunrise reflected in it until the cartridge is in; then it
+        // comes on (a bright line, a white frame) and glows with the boot animation's light picture, too small
+        // to read here: a pale field, a lavender blob and a few specks of its colours flickering
         const dstX = SCR_X - ox - dx;
         const dstY = SCR_Y - oy - dy;
         const standbyPulse = 0.55 + 0.45 * Math.sin(t * 2.4);
@@ -5903,9 +5754,12 @@
             const px = dstX + sx;
             if (px < 0 || px >= vpW) continue;
             let c;
-            if (SHOT01_LIVE_CRT) {
-              c = game.fb[sRow + sx];
-              if (lit && sx + sy < 10 && (sx + sy) % 3 === 0 && c === 12) c = 21;
+            if (scrOn) {
+              const edgeD = Math.min(sx, SCR_W - 1 - sx, sy, SCR_H - 1 - sy);
+              if (edgeD === 0) c = 0;
+              else if (f01 === S01_SCREEN) c = Math.abs(sy - (SCR_H >> 1)) < 2 ? 7 : 55;
+              else if (f01 === S01_SCREEN + 1) c = 7;
+              else c = (((sx + (sy >> 1) * 2) & 3) === 0 && (sy & 1) === 0) ? 48 : 7;
             } else {
               const edgeD = Math.min(sx, SCR_W - 1 - sx, sy, SCR_H - 1 - sy);
               c = edgeD === 0 ? 0 : (edgeD === 1 ? 55 : ((sy & 3) === 0 ? 1 : 54));
@@ -5929,6 +5783,15 @@
               }
             }
             fb[dRow + px] = c;
+          }
+        }
+        if (scrOn && f01 > S01_SCREEN + 1) {
+          const cx = dstX + (SCR_W >> 1), cy = dstY + (SCR_H >> 1), ph = Math.floor(t * 4);
+          fbRectFill(fb, vpW, vpH, cx - 3, cy - 4, 7, 6, 13);
+          for (let i = 0; i < 5; i++) {
+            const h = Math.sin((ph * 5 + i) * 12.9898) * 43758.5453, r = h - Math.floor(h);
+            fbRectFill(fb, vpW, vpH, cx - 18 + i * 8 + Math.round(r * 3), cy + (i & 1 ? 5 : -9) + Math.round(r * 3),
+                       3, 2, [8, 9, 10, 11, 12][(i + ph) % 5]);
           }
         }
         // Subtle live A button specular glint on the control deck
@@ -6020,9 +5883,15 @@
     btn.classList.toggle("active-cool", state.playing);
   });
 
-  // Play all: each shot runs for its length in the script (59.00 s in all), then the next one
+  // Play all: each shot runs for its length (SHOT_LEN; TOTAL_DURATION in all), then the next one
   // starts at its own 0; the sound is the stand-in animatic's, on the same script clock.
-  const TOTAL_DURATION = 59.00;
+  const SHOT_LEN = { shot01: S01_LEN, shot02: S02_LEN, shot03: S03_LEN, shot04: S04_LEN, shot05: 3.0, shot06: 4.25,
+    shot07: 1.0, shot08: 3.0, shot09: 2.5, shot10: 3.5, shot11: 3.25, shot12: 4.0, shot13: 6.75,
+    shot14: 4.0, shot15: 5.0, shot16: 2.75 };
+  const SHOT_ORDER = Object.keys(SHOT_LEN);
+  const SHOT_START = {};
+  { let acc = 0; for (const id of SHOT_ORDER) { SHOT_START[id] = acc; acc += SHOT_LEN[id]; } }
+  const TOTAL_DURATION = SHOT_START.shot16 + SHOT_LEN.shot16;
 class AnimaticAudio {
   constructor() {
     this.ctx = null;
@@ -6101,6 +5970,42 @@ class AnimaticAudio {
 
   midi(n) { return 440 * Math.pow(2, (n - 69) / 12); }
 
+  // The console's boot chime (BUNDLE.chime: the kernel's IMA-ADPCM, decoded as native/moy_kernel/moy_chime.c
+  // decodes it: its first frame is the "da")
+  chime(vol = 0.85) {
+    if (!this.ctx || this.muted || !BUNDLE.chime) return;
+    if (!this.chimeBuf) {
+      const STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80,
+        88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724,
+        796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428,
+        4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385,
+        24623, 27086, 29794, 32767];
+      const INDEX = [-1, -1, -1, -1, 2, 4, 6, 8];
+      const data = b64ToBytes(BUNDLE.chime.adpcm), n = BUNDLE.chime.frames;
+      const buf = this.ctx.createBuffer(1, n, BUNDLE.chime.rate), out = buf.getChannelData(0);
+      let pred = 0, idx = 0;
+      for (let i = 0; i < n; i++) {
+        const nib = (data[i >> 1] >> (4 * (i & 1))) & 15, step = STEPS[idx];
+        let diff = step >> 3;
+        if (nib & 1) diff += step >> 2;
+        if (nib & 2) diff += step >> 1;
+        if (nib & 4) diff += step;
+        pred = Math.max(-32768, Math.min(32767, (nib & 8) ? pred - diff : pred + diff));
+        idx = Math.max(0, Math.min(88, idx + INDEX[nib & 7]));
+        out[i] = pred / 32768;
+      }
+      this.chimeBuf = buf;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.chimeBuf;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g);
+    g.connect(this.musicBus);
+    src.start();
+    this.track(src);
+  }
+
   tone(freq, dur, { type = "triangle", vol = 0.25, endFreq = null, bus = "music", attack = 0.008, delay = 0 } = {}) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime + delay;
@@ -6149,11 +6054,15 @@ class AnimaticAudio {
     const ev = [];
     const add = (t, fn) => ev.push({ t, fn });
 
-    // --- SHOT 01 (0.0..5.5 s): M1 Sunrise Theme + Surf + Birds + Zip Island Route (Maze -> Valley -> Bridge -> behind the hill -> up the steps) + Hyped Bounce ---
+    // --- SHOT 01 (0.00..7.25 s): M1 Sunrise Theme + Surf + Birds + Zip's Island Route + the Cartridge Slotted
+    // (clunk on S01_CLUNK) + the Screen Coming On + the Boot Chime under the close view (its "da" BOOT_CHIME_MS
+    // into the animation) + Zip up the Steps ---
+    const T1 = SHOT_START.shot01, T2 = SHOT_START.shot02, T3 = SHOT_START.shot03, T4 = SHOT_START.shot04;
+    const fr = (base, f) => base + f / 12;
     const m1Notes = [
       [0.02, 72, 0.30], [0.32, 76, 0.28], [0.64, 79, 0.32], [1.10, 81, 0.26],
-      [1.75, 79, 0.24], [3.08, 76, 0.28], [3.28, 79, 0.28],
-      [3.90, 81, 0.26], [4.30, 79, 0.24], [4.70, 76, 0.26], [5.10, 79, 0.30],
+      [1.75, 79, 0.24], [2.08, 76, 0.26],
+      [6.02, 81, 0.26], [6.40, 79, 0.24], [6.74, 76, 0.26], [7.02, 79, 0.22],
     ];
     for (const [t, n, d] of m1Notes) {
       add(t, () => this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 }));
@@ -6164,227 +6073,278 @@ class AnimaticAudio {
       this.noise(0.40, { vol: 0.14, filterFreq: 800, endFreq: 1800, q: 2.0 });
       this.tone(380, 0.36, { type: "sawtooth", endFreq: 240, vol: 0.08, bus: "sfx" });
     });
+    add(fr(T1, 6), () => this.tone(560, 0.07, { type: "sine", endFreq: 880, vol: 0.09, bus: "sfx" })); // Moy's proud hop with the cartridge
+    for (let k = 0; k < 4; k++) add(fr(T1, S01_WALKS[0] + 2 * k), () => this.tone(290 + k * 15, 0.04, { type: "triangle", endFreq: 170, vol: 0.09, bus: "sfx" })); // its steps to the machine
     add(1.70, () => { // Mid-distance rising doppler ZOOOM through Brick Valley
       this.noise(0.45, { vol: 0.20, filterFreq: 700, endFreq: 2200, q: 2.0 });
       this.tone(460, 0.40, { type: "sawtooth", endFreq: 280, vol: 0.11, bus: "sfx" });
     });
     add(1.95, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.14, bus: "sfx" })); // curious bird chirp overhead
-    add(2.50, () => { // Brisk rising ZOOOOM crossing the Brick Valley bridge
-      this.noise(0.38, { vol: 0.28, filterFreq: 950, endFreq: 3200, q: 2.2 });
-      this.tone(580, 0.34, { type: "sawtooth", endFreq: 310, vol: 0.15, bus: "sfx" });
+    add(fr(T1, S01_CLUNK - 1), () => this.noise(0.07, { vol: 0.12, filterFreq: 900, endFreq: 2600, q: 1.5 })); // the push: a short slide
+    add(fr(T1, S01_CLUNK), () => { // the cartridge seats: CLUNK
+      this.tone(190, 0.10, { type: "square", endFreq: 85, vol: 0.30, bus: "sfx" });
+      this.noise(0.04, { vol: 0.24, filterFreq: 1900 });
+      this.tone(1250, 0.03, { type: "square", vol: 0.12, bus: "sfx", delay: 0.07 }); // the latch
     });
-    // Zip out of sight behind Castle Hill: its feet patter up the steps, quickening
-    [3.30, 3.48, 3.64, 3.78, 3.90].forEach((tt, i) => add(tt, () => this.noise(0.04, { vol: 0.07 + i * 0.012, filterFreq: 1300 + i * 150, q: 1.6 })));
-    add(4.00, () => this.tone(420, 0.16, { type: "sine", endFreq: 1250, vol: 0.13, bus: "sfx" })); // Zip pops up over the top tread
-    add(4.36, () => { // Snappy terrace braking SKRRRT! beside Moy
+    add(2.50, () => { // Brisk rising ZOOOOM crossing the Brick Valley bridge
+      this.noise(0.38, { vol: 0.22, filterFreq: 950, endFreq: 3200, q: 2.2 });
+      this.tone(580, 0.34, { type: "sawtooth", endFreq: 310, vol: 0.12, bus: "sfx" });
+    });
+    add(fr(T1, S01_SCREEN), () => { // the screen comes on: a rising blip over a short hum
+      this.tone(220, 0.16, { type: "sine", endFreq: 990, vol: 0.14, bus: "sfx" });
+      this.tone(110, 0.30, { type: "triangle", vol: 0.07, bus: "sfx" });
+    });
+    add(fr(T1, S01_INSERT[0]) + BOOT_CHIME_MS / 1000, () => this.chime()); // the console's boot chime, on the landing
+    // Zip out of sight behind Castle Hill, under the chime: its feet patter up the steps, quickening
+    for (let i = 0, tt = 3.40; tt < 5.95; i++, tt += Math.max(0.10, 0.30 - i * 0.016)) {
+      const v = 0.04 + i * 0.006, ff = 1200 + i * 60;
+      add(tt, () => this.noise(0.04, { vol: v, filterFreq: ff, q: 1.6 }));
+    }
+    add(6.00, () => this.tone(420, 0.16, { type: "sine", endFreq: 1250, vol: 0.13, bus: "sfx" })); // Zip pops up over the top tread
+    add(6.36, () => { // Snappy terrace braking SKRRRT! beside Moy
       this.noise(0.24, { vol: 0.26, filterFreq: 2200, endFreq: 1100, q: 3.2 });
       this.tone(860, 0.20, { type: "sawtooth", endFreq: 380, vol: 0.11, bus: "sfx" });
     });
-    add(4.69, () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.14, bus: "sfx" })); // Moy's happy hello
-    [5.10, 5.36].forEach((tt) => add(tt, () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.10, bus: "sfx" }))); // Zip's hyped bounce boings
+    add(6.69, () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.14, bus: "sfx" })); // Moy's happy hello
+    add(7.10, () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.10, bus: "sfx" })); // Zip's hyped bounce boing
 
-    // --- SHOT 02 (5.50..9.00 s): M1 Pluck + Moy Side Polish + Walk to Middle Stool + Hop + Polite A Tap + Boot Sag ---
-    const m1b = [[5.52, 72], [5.82, 76], [6.14, 79], [6.50, 84], [7.20, 79], [7.55, 81]];
-    for (const [t, n] of m1b) add(t, () => this.tone(this.midi(n), 0.22, { type: "triangle", vol: 0.20 }));
-    add(5.80, () => this.tone(1100, 0.09, { type: "sine", endFreq: 1650, vol: 0.16, bus: "sfx" })); // squeak 1
-    add(6.25, () => this.tone(1200, 0.09, { type: "sine", endFreq: 1800, vol: 0.16, bus: "sfx" })); // squeak 2
-    add(6.62, () => { this.tone(1568, 0.18, { type: "sine", vol: 0.20, bus: "sfx" }); this.tone(2093, 0.24, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.05 }); }); // sparkle ding
-    add(6.92, () => this.tone(290, 0.04, { type: "triangle", endFreq: 170, vol: 0.11, bus: "sfx" })); // walk step 1
-    add(7.08, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.11, bus: "sfx" })); // walk step 2
-    add(7.25, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.11, bus: "sfx" })); // walk step 3
-    add(7.67, () => this.tone(265, 0.06, { type: "square", endFreq: 135, vol: 0.18, bus: "sfx" })); // single wooden bench clack (frame 26)
-    [7.92, 8.00].forEach((tt) => add(tt, () => this.tone(240, 0.03, { type: "triangle", endFreq: 160, vol: 0.07, bus: "sfx" }))); // the shuffle along the seat
-    add(8.67, () => { this.tone(920, 0.04, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.18, filterFreq: 2600 }); }); // crisp A click (contact frame 38)
-    add(8.83, () => { // hopeful ba-ding as the screen wakes (frame 40), sagging into a short low hum
-      this.tone(523, 0.12, { type: "triangle", vol: 0.24, bus: "sfx" });
-      this.tone(659, 0.22, { type: "triangle", endFreq: 145, vol: 0.24, bus: "sfx", delay: 0.11 });
+    // --- SHOT 02 (7.25..12.50 s): Moy's Jump in Close-Up: its tune, a jump blip on each of Moy's bumps, a coin
+    // chirp per pip; the sound crushes as the picture drops to blocks, one note sticks on the stutter, a buzz
+    // cuts dead on the freeze; then only the buffering ring's soft tick, the bump that does nothing, Zip's hop
+    // across ---
+    const crush = (f) => (f >= S02_K4 ? 2 : (f >= S02_K2 ? 1 : 0));
+    const gameNote = (tt, n, q, vol = 0.07) => add(tt, () => {
+      // q 0 clean, 1 crunchy, 2 crushed: the note sags flat, turns to a saw and picks up grit
+      this.tone(this.midi(n) * (1 - 0.04 * q), 0.07, { type: q ? "sawtooth" : "square", vol: vol * (1 + 0.3 * q), bus: "sfx" });
+      if (q) this.noise(0.035, { vol: 0.03 * q, filterFreq: 1500 - 400 * q, q: 0.8 });
     });
-
-    // --- SHOT 03 (9.00..12.25 s): M2 Slow Load: one tick per block on a 4 Hz beat, then the ninth never comes ---
-    for (let k = 0; k < 8; k++) {
-      add(9.25 + k * 0.25, () => this.tone(this.midi(64 + [0, 2, 4, 5, 7, 9, 11, 12][k]), 0.06, { type: "triangle", vol: 0.20, bus: "sfx" }));
+    add(fr(T2, 2), () => this.tone(250, 0.05, { type: "square", endFreq: 130, vol: 0.12, bus: "sfx" })); // Moy lands on the bench
+    add(fr(T2, 4), () => this.tone(280, 0.05, { type: "square", endFreq: 140, vol: 0.12, bus: "sfx" })); // Zip lands beside it
+    for (let f = 0; f < S02_FREEZE; f += 3) {
+      // The game's tune, a note every three frames; on the stutter the last note repeats
+      const g = S02_STUTTER.includes(f) || S02_STUTTER.includes(f - 1) ? S02_STUTTER[0] - 2 : f;
+      gameNote(fr(T2, f), [72, 76, 79, 76, 74, 77, 81, 77][Math.floor(g / 3) % 8], crush(f));
     }
-    // 11.25 s on: the beat goes on in silence while the empty slot blinks
+    for (const sf of S02_STUTTER) for (let j = 0; j < 2; j++) gameNote(fr(T2, sf) + j / 24, 79, 1, 0.09); // the stuck note
+    for (const c of S02_BUMPS) {
+      add(fr(T2, c), () => { this.tone(900, 0.03, { type: "square", endFreq: 420, vol: 0.16, bus: "sfx" }); this.noise(0.02, { vol: 0.10, filterFreq: 2600 }); }); // Moy's body on A
+      const q = crush(c);
+      add(fr(T2, c), () => { // the jump blip
+        this.tone(440 * (1 - 0.05 * q), 0.13, { type: q ? "sawtooth" : "square", endFreq: 990 * (1 - 0.08 * q), vol: 0.13, bus: "sfx" });
+        if (q) this.noise(0.06, { vol: 0.05 * q, filterFreq: 1100, q: 0.8 });
+      });
+    }
+    {
+      // A chirp as each coin is taken (the sim's own ticks)
+      let prev = 0;
+      for (let k = 0; k <= FREEZE_TICK; k++) {
+        const sc = game.stateAt(k).score;
+        if (sc > prev) {
+          const tt = fr(T2, Math.ceil(k / GAME_TPF));
+          add(tt, () => { this.tone(1319, 0.06, { type: "square", vol: 0.12, bus: "sfx" }); this.tone(1760, 0.12, { type: "square", vol: 0.12, bus: "sfx", delay: 0.06 }); });
+          prev = sc;
+        }
+      }
+    }
+    add(fr(T2, S02_K2), () => this.noise(0.10, { vol: 0.10, filterFreq: 2400, endFreq: 700, q: 1.0 })); // the picture drops
+    add(fr(T2, S02_K4), () => this.noise(0.12, { vol: 0.13, filterFreq: 1600, endFreq: 400, q: 1.0 })); // and drops again
+    add(fr(T2, S02_FREEZE), () => this.tone(this.midi(79) * 0.92, 0.20, { type: "sawtooth", vol: 0.12, bus: "sfx", attack: 0.002 })); // the buzz the freeze cuts off
+    // The buffering ring's tick, once a turn, from the frame it appears to the frame it slows
+    for (let b = STALL_SPIN; b < STALL_SLOW; b += 8) {
+      if ((b >= STALL_FAKE1 && b < STALL_FAKE1 + 3) || (b >= STALL_FAKE2 && b < STALL_FAKE2 + 2)) continue;
+      add(fr(T2, S02_FREEZE + b), () => this.tone(1500, 0.03, { type: "sine", vol: 0.07, bus: "sfx" }));
+    }
+    add(fr(T2, S02_DEAD_BUMP), () => { this.tone(900, 0.03, { type: "square", endFreq: 420, vol: 0.16, bus: "sfx" }); this.noise(0.02, { vol: 0.10, filterFreq: 2600 }); }); // the bump that does nothing
+    add(fr(T2, S02_DEAD_BUMP + 3), () => this.tone(440, 0.14, { type: "sine", endFreq: 520, vol: 0.10, bus: "sfx" })); // Moy's small "hm?"
+    add(fr(T2, S02_LEAP + 2), () => this.noise(0.16, { vol: 0.16, filterFreq: 900, endFreq: 2600, q: 1.6 })); // Zip's hop across
+    add(fr(T2, S02_LEAP + 5), () => { this.tone(260, 0.06, { type: "square", endFreq: 130, vol: 0.18, bus: "sfx" }); this.tone(620, 0.08, { type: "sine", endFreq: 420, vol: 0.10, bus: "sfx", delay: 0.02 }); }); // lands, Moy shoved: "oof"
 
-    // --- SHOT 04 (12.25..16.00 s): Zip Skids In, the Block That Won't Stick (twice), Accelerating Hops, the
-    // Bar Loses a Block ---
-    add(12.47, () => { // rubber SKRRRT!
-      this.noise(0.32, { vol: 0.28, filterFreq: 2200, endFreq: 1100, q: 3.5 });
-      this.tone(920, 0.28, { type: "sawtooth", endFreq: 360, vol: 0.12, bus: "sfx" });
+    // --- SHOT 03 (12.50..15.50 s): the Ring's Tick; the First Fake-Out in the Close View (the tune back for
+    // two notes and the coin's chirp, then a bzzt and the sag); Zip's First Hops ---
+    // --- SHOT 04 (15.50..19.00 s): Zip's Hops; the Second Fake-Out; the Hops Speed Up; the Ring Slows, Stutters
+    // and Stops ---
+    for (const [base, f0] of [[T3, S03_CUT[0]], [T4, S04_FAKE]]) {
+      gameNote(fr(base, f0), 72, 0, 0.09);
+      gameNote(fr(base, f0 + 1), 76, 0, 0.09);
+      const off = base === T3 ? 3 : 2;
+      add(fr(base, f0 + off), () => this.tone(150, 0.12, { type: "square", endFreq: 90, vol: 0.14, bus: "sfx" })); // ...frozen again: bzzt
+      add(fr(base, f0 + off + 4), () => this.tone(330, 0.30, { type: "triangle", endFreq: 220, vol: 0.12 })); // the sag
+    }
+    add(fr(T3, S03_CUT[0] + 1), () => { this.tone(1319, 0.06, { type: "square", vol: 0.12, bus: "sfx" }); this.tone(1760, 0.12, { type: "square", vol: 0.12, bus: "sfx", delay: 0.06 }); }); // the one frame takes the coin
+    // Sneaker taps on Zip's hops: 2 Hz, then 4 and 6 Hz
+    const tap = (tt, i) => add(tt, () => {
+      this.noise(0.03, { vol: 0.18, filterFreq: 2800 + i * 120, q: 2.5 });
+      this.tone(330 + i * 25, 0.05, { type: "triangle", vol: 0.18 });
     });
-    add(12.80, () => this.tone(520, 0.12, { type: "sine", endFreq: 860, vol: 0.18, bus: "sfx" })); // curious Zip chirp ("Ooh?")
-    [13.25, 14.25].forEach((tt) => {
-      add(tt, () => this.tone(this.midi(77), 0.05, { type: "triangle", vol: 0.20, bus: "sfx" })); // the ninth tick, at last...
-      add(tt + 0.083, () => this.tone(150, 0.12, { type: "square", endFreq: 90, vol: 0.14, bus: "sfx" })); // ...drops out: bzzt
-      add(tt + 0.25, () => this.tone(330, 0.30, { type: "triangle", endFreq: 220, vol: 0.12 })); // the sag
+    tap(fr(T3, 30), 0); tap(fr(T4, 0), 0); tap(fr(T4, S04_FAKE + 10), 1);
+    for (let f = S04_LATE, i = 2; f < S04_LOSS; f += (f < S04_LATE + 6 ? 3 : 2), i++) tap(fr(T4, f < S04_LATE + 6 ? f : f + 1), i);
+    // The ring slowing: a tick on each of its last steps, lower each time, then the stop
+    { let n = 0; SLOW_STEPS.forEach((d, i) => { if (d) { const k = n++; add(fr(T4, S04_SLOW + i), () => this.tone(1500 - k * 220, 0.04, { type: "sine", vol: 0.09, bus: "sfx" })); } }); }
+    add(fr(T4, S04_LOSS), () => { // the ring stops and the picture drops to bigger blocks: bwoop
+      this.tone(this.midi(76), 0.24, { type: "square", endFreq: this.midi(60), vol: 0.18, bus: "sfx" });
+      this.noise(0.14, { vol: 0.12, filterFreq: 1200, endFreq: 300, q: 1.0 });
     });
-    // Sneaker taps on Zip's hops: 2 Hz between the flickers, then 4 and 6 Hz
-    [13.83, 14.83, 15.08, 15.25, 15.42].forEach((tt, i) => add(tt, () => {
-      this.noise(0.03, { vol: 0.18, filterFreq: 2800 + i * 200, q: 2.5 });
-      this.tone(330 + i * 40, 0.05, { type: "triangle", vol: 0.18 });
-    }));
-    add(15.50, () => this.tone(this.midi(76), 0.22, { type: "square", endFreq: this.midi(64), vol: 0.18, bus: "sfx" })); // the bar loses a block: bwoop
 
-    // --- SHOT 05 (16.00..19.00 s): 3-Stage A-Button Mashing, a block knocked off on every press of Stages 1-2,
-    // M3 Overload Build -> HARD CUT AT 19.00 s ---
+    // --- SHOT 05 (19.00..22.00 s): 3-Stage A-Button Mashing, a dot knocked off the ring on every press of Stages 1-2,
+    // M3 Overload Build -> HARD CUT AT 22.00 s ---
     const clack = (tt, i) => add(tt, () => {
       this.tone(760 + i * 30, 0.05, { type: "square", endFreq: 360, vol: 0.26, bus: "sfx" });
       this.noise(0.03, { vol: 0.20, filterFreq: 2400 + i * 60 });
     });
-    // Stage 1 (two deliberate taps) and Stage 2 (four brisk slams), each knocking a block off
-    [16.33, 16.83, 17.08, 17.33, 17.58, 17.83].forEach((tt, i) => {
+    // Stage 1 (two deliberate taps) and Stage 2 (four brisk slams), each knocking a dot off the ring
+    [19.33, 19.83, 20.08, 20.33, 20.58, 20.83].forEach((tt, i) => {
       clack(tt, i);
       add(tt + 0.04, () => this.tone(this.midi(72 - i), 0.08, { type: "triangle", endFreq: this.midi(64 - i), vol: 0.14, bus: "sfx" }));
     });
-    add(17.58, () => { // wet metallic BURP!
+    add(20.58, () => { // wet metallic BURP!
       this.tone(160, 0.26, { type: "sawtooth", endFreq: 88, vol: 0.30, bus: "sfx" });
       this.noise(0.22, { vol: 0.20, filterFreq: 680, endFreq: 320, q: 4.0 });
     });
-    // Stage 3: TAKATAKA on every contact + rising chromatic M3 + rising steam kettle whistle (cuts HARD at 19.00 s!)
-    add(17.92, () => this.tone(680, 1.06, { type: "sine", endFreq: 2150, vol: 0.18, bus: "sfx", attack: 0.08 })); // rising kettle whistle
+    // Stage 3: TAKATAKA on every contact + rising chromatic M3 + rising steam kettle whistle (cuts HARD at 22.00 s!)
+    add(20.92, () => this.tone(680, 1.06, { type: "sine", endFreq: 2150, vol: 0.18, bus: "sfx", attack: 0.08 })); // rising kettle whistle
     for (let k = 0; k < 12; k++) {
-      const tt = 18.00 + k * 0.083;
+      const tt = 21.00 + k * 0.083;
       add(tt, () => {
         this.tone(this.midi(60 + k), 0.07, { type: "square", vol: 0.20 }); // M3 chromatic climb
         if (k % 2 === 0) this.noise(0.025, { vol: 0.22, filterFreq: 2600 + k * 80 }); // a clack on every contact
       });
     }
 
-    // --- SHOT 06 (19.00..23.25 s): 1.25 s BEAT (freeze + pffft/bolt + relief + dry A click 20.17 s!) -> STAGGERED BURST ---
-    add(19.00, () => this.stopAll()); // HARD CUTOFF — MUSIC TACET!
-    add(19.50, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 })); // tiny mouse-sized pffft!
-    add(19.70, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
-    add(19.58, () => this.noise(0.20, { vol: 0.06, filterFreq: 720, endFreq: 340, filterType: "lowpass" })); // quiet relief exhale
-    add(20.17, () => { // One tiny dry CLICK as Zip's finger lands on A -> 1-frame bulge -> burst!
+    // --- SHOT 06 (22.00..26.25 s): 1.25 s BEAT (freeze + pffft/bolt + relief + dry A click 23.17 s!) -> STAGGERED BURST ---
+    add(22.00, () => this.stopAll()); // HARD CUTOFF — MUSIC TACET!
+    add(22.50, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 })); // tiny mouse-sized pffft!
+    add(22.70, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
+    add(22.58, () => this.noise(0.20, { vol: 0.06, filterFreq: 720, endFreq: 340, filterType: "lowpass" })); // quiet relief exhale
+    add(23.17, () => { // One tiny dry CLICK as Zip's finger lands on A -> 1-frame bulge -> burst!
       this.tone(940, 0.035, { type: "square", endFreq: 440, vol: 0.24, bus: "sfx" });
       this.noise(0.025, { vol: 0.16, filterFreq: 2800 });
     });
-    add(20.25, () => { // KA-BOING-PFFWOOOSH!
+    add(23.25, () => { // KA-BOING-PFFWOOOSH!
       this.tone(140, 0.42, { type: "sawtooth", endFreq: 480, vol: 0.30, bus: "sfx" });
       this.noise(0.45, { vol: 0.34, filterFreq: 950, endFreq: 280, filterType: "lowpass" });
     });
     // 5 pitched champagne-cork pops L->R in canonical R-B-Y-G-K order (C5, D5, E5, G5, A5 — echoed in 07, 14 & 16!)
     const gemMidi = [72, 74, 76, 79, 81];
-    [20.42, 20.52, 20.62, 20.72, 20.82].forEach((tt, i) => add(tt, () => {
+    [23.42, 23.52, 23.62, 23.72, 23.82].forEach((tt, i) => add(tt, () => {
       this.tone(this.midi(gemMidi[i]) * 0.5, 0.09, { type: "sine", endFreq: this.midi(gemMidi[i]), vol: 0.30, bus: "sfx" });
       this.noise(0.03, { vol: 0.20, filterFreq: 1800 + i * 250 });
     }));
-    add(21.36, () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" })); // soft grass thud (Moy's staggered tumble)
-    add(22.33, () => this.tone(330, 0.07, { type: "sine", endFreq: 190, vol: 0.16, bus: "sfx" })); // Zip's tiny gulp
-    add(22.67, () => this.tone(680, 0.12, { type: "triangle", endFreq: 1220, vol: 0.24, bus: "sfx" })); // Zip panicked Eep!
-    add(22.92, () => { this.noise(0.32, { vol: 0.28, filterFreq: 800, endFreq: 3200 }); this.tone(520, 0.28, { type: "sawtooth", endFreq: 210, vol: 0.15, bus: "sfx" }); });
+    add(24.36, () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" })); // soft grass thud (Moy's staggered tumble)
+    add(25.33, () => this.tone(330, 0.07, { type: "sine", endFreq: 190, vol: 0.16, bus: "sfx" })); // Zip's tiny gulp
+    add(25.67, () => this.tone(680, 0.12, { type: "triangle", endFreq: 1220, vol: 0.24, bus: "sfx" })); // Zip panicked Eep!
+    add(25.92, () => { this.noise(0.32, { vol: 0.28, filterFreq: 800, endFreq: 3200 }); this.tone(520, 0.28, { type: "sawtooth", endFreq: 210, vol: 0.15, bus: "sfx" }); });
 
-    // --- SHOT 07 (23.25..24.25 s): M4 Five Fanned Bay Trails (canonical R-B-Y-G-K stagger) ---
-    [23.27, 23.35, 23.43, 23.51, 23.59].forEach((tt, i) => add(tt, () => {
+    // --- SHOT 07 (26.25..27.25 s): M4 Five Fanned Bay Trails (canonical R-B-Y-G-K stagger) ---
+    [26.27, 26.35, 26.43, 26.51, 26.59].forEach((tt, i) => add(tt, () => {
       const base = this.midi(gemMidi[i]);
       this.tone(base, 0.55, { type: "sine", endFreq: base * 1.45, vol: 0.15, bus: "sfx" });
       this.noise(0.28, { vol: 0.07, filterFreq: 1400 + i * 260, endFreq: 900 });
     }));
 
-    // --- SHOT 08 (24.25..27.25 s): Brick Valley — Overshoot -> Empty Quiet Beat (24.50..24.75) -> Skid-Back -> Hit 25.25 -> 1.67 s Guilty Stare ---
-    add(24.27, () => { // overshoot ZOOOM off right
+    // --- SHOT 08 (27.25..30.25 s): Brick Valley — Overshoot -> Empty Quiet Beat (27.50..27.75) -> Skid-Back -> Hit 28.25 -> 1.67 s Guilty Stare ---
+    add(27.27, () => { // overshoot ZOOOM off right
       this.noise(0.20, { vol: 0.22, filterFreq: 1000, endFreq: 2800, q: 2.0 });
       this.tone(560, 0.18, { type: "sawtooth", endFreq: 280, vol: 0.12, bus: "sfx" });
     });
-    // 24.50..24.75 s: intentional quiet empty road beat ("where's Zip?")
-    add(24.76, () => this.noise(0.23, { vol: 0.24, filterFreq: 2200, endFreq: 900, q: 3.2 })); // return braking skid
-    add(24.93, () => this.tone(1280, 0.31, { type: "sine", endFreq: 380, vol: 0.14, bus: "sfx" })); // incoming red gem whistle
-    add(25.25, () => { // Impact + rubber spaghetti BOIOIOING!
+    // 27.50..27.75 s: intentional quiet empty road beat ("where's Zip?")
+    add(27.76, () => this.noise(0.23, { vol: 0.24, filterFreq: 2200, endFreq: 900, q: 3.2 })); // return braking skid
+    add(27.93, () => this.tone(1280, 0.31, { type: "sine", endFreq: 380, vol: 0.14, bus: "sfx" })); // incoming red gem whistle
+    add(28.25, () => { // Impact + rubber spaghetti BOIOIOING!
       this.tone(170, 0.12, { type: "triangle", endFreq: 420, vol: 0.30, bus: "sfx" });
       this.tone(420, 0.14, { type: "triangle", endFreq: 220, vol: 0.25, bus: "sfx", delay: 0.11 });
       this.tone(220, 0.20, { type: "triangle", endFreq: 360, vol: 0.22, bus: "sfx", delay: 0.24 });
     });
-    for (let k = 0; k < 7; k++) add(25.40 + k * 0.16, () => this.noise(0.035, { vol: 0.12, filterFreq: 3200 })); // light M5 snare flutter
-    add(26.20, () => this.tone(720, 0.20, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" })); // guilty squeak
+    for (let k = 0; k < 7; k++) add(28.40 + k * 0.16, () => this.noise(0.035, { vol: 0.12, filterFreq: 3200 })); // light M5 snare flutter
+    add(29.20, () => this.tone(720, 0.20, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" })); // guilty squeak
 
-    // --- SHOT 09 (27.25..29.75 s): Chord Cove — 0.5 s Intact High Tide -> Tide Pulls Out, Reverses Notes/Fish & Chill Nods ---
-    add(27.27, () => this.tone(130, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 1
-    add(27.28, () => this.noise(0.42, { vol: 0.08, filterFreq: 900, endFreq: 480 })); // inward surf
-    add(27.50, () => this.tone(165, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 2
-    add(27.47, () => this.tone(1200, 0.27, { type: "sine", endFreq: 360, vol: 0.14, bus: "sfx" })); // incoming blue gem whistle
-    add(27.75, () => { // Splash + vinyl scratch -> reverse!
+    // --- SHOT 09 (30.25..32.75 s): Chord Cove — 0.5 s Intact High Tide -> Tide Pulls Out, Reverses Notes/Fish & Chill Nods ---
+    add(30.27, () => this.tone(130, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 1
+    add(30.28, () => this.noise(0.42, { vol: 0.08, filterFreq: 900, endFreq: 480 })); // inward surf
+    add(30.50, () => this.tone(165, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 2
+    add(30.47, () => this.tone(1200, 0.27, { type: "sine", endFreq: 360, vol: 0.14, bus: "sfx" })); // incoming blue gem whistle
+    add(30.75, () => { // Splash + vinyl scratch -> reverse!
       this.noise(0.14, { vol: 0.28, filterFreq: 2500, endFreq: 850, q: 4.0 });
       this.tone(440, 0.12, { type: "sawtooth", endFreq: 170, vol: 0.20, bus: "sfx" });
     });
-    add(27.93, () => this.noise(0.68, { vol: 0.13, filterFreq: 550, endFreq: 1550, attack: 0.38 })); // receding tide slosh!
-    add(27.97, () => this.tone(110, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 1
-    add(28.73, () => this.tone(165, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 2
-    add(28.87, () => this.tone(320, 0.12, { type: "sine", endFreq: 700, vol: 0.18, bus: "sfx" })); // reversed fish bloop
+    add(30.93, () => this.noise(0.68, { vol: 0.13, filterFreq: 550, endFreq: 1550, attack: 0.38 })); // receding tide slosh!
+    add(30.97, () => this.tone(110, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 1
+    add(31.73, () => this.tone(165, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 2
+    add(31.87, () => this.tone(320, 0.12, { type: "sine", endFreq: 700, vol: 0.18, bus: "sfx" })); // reversed fish bloop
 
-    // --- SHOT 10 (29.75..33.25 s): Paint Peak — Puddle Plop + Swirling Glug-Drain, Doodle Glare At Gem & Lens Splat ---
-    add(29.79, () => { this.tone(587, 0.14, { type: "triangle", vol: 0.20 }); this.tone(740, 0.16, { type: "triangle", vol: 0.20, delay: 0.14 }); }); // cheerful colour pluck
-    add(30.11, () => this.tone(1340, 0.28, { type: "sine", endFreq: 420, vol: 0.14, bus: "sfx" })); // incoming yellow gem whistle
-    add(30.40, () => { // Wet paint-puddle PLOP + swirling plughole glug-glug-slurp!
+    // --- SHOT 10 (32.75..36.25 s): Paint Peak — Puddle Plop + Swirling Glug-Drain, Doodle Glare At Gem & Lens Splat ---
+    add(32.79, () => { this.tone(587, 0.14, { type: "triangle", vol: 0.20 }); this.tone(740, 0.16, { type: "triangle", vol: 0.20, delay: 0.14 }); }); // cheerful colour pluck
+    add(33.11, () => this.tone(1340, 0.28, { type: "sine", endFreq: 420, vol: 0.14, bus: "sfx" })); // incoming yellow gem whistle
+    add(33.40, () => { // Wet paint-puddle PLOP + swirling plughole glug-glug-slurp!
       this.tone(340, 0.10, { type: "sine", endFreq: 140, vol: 0.28, bus: "sfx" });
       this.tone(520, 0.66, { type: "triangle", endFreq: 110, vol: 0.26, bus: "sfx", delay: 0.06 });
       this.tone(380, 0.12, { type: "sine", endFreq: 220, vol: 0.20, bus: "sfx", delay: 0.26 });
       this.tone(290, 0.14, { type: "sine", endFreq: 150, vol: 0.20, bus: "sfx", delay: 0.44 });
       this.noise(0.64, { vol: 0.18, filterFreq: 820, endFreq: 210, delay: 0.06 });
     });
-    for (let k = 0; k < 5; k++) add(31.20 + k * 0.11, () => this.tone(this.midi(k % 2 === 0 ? 74 : 77), 0.09, { type: "sawtooth", vol: 0.14 })); // M5 oboe trill
-    add(31.58, () => this.tone(540, 0.18, { type: "sine", endFreq: 1100, vol: 0.24, bus: "sfx" })); // scandalised gasp
-    add(31.98, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // angry brush SWISH
-    add(32.40, () => { this.noise(0.14, { vol: 0.30, filterFreq: 520, filterType: "lowpass" }); this.tone(190, 0.12, { type: "triangle", endFreq: 75, vol: 0.26, bus: "sfx" }); }); // wet SPLAT
-    add(32.80, () => this.tone(1320, 0.34, { type: "sine", endFreq: 580, vol: 0.18, bus: "sfx" })); // rubbery squeeeak wipe
+    for (let k = 0; k < 5; k++) add(34.20 + k * 0.11, () => this.tone(this.midi(k % 2 === 0 ? 74 : 77), 0.09, { type: "sawtooth", vol: 0.14 })); // M5 oboe trill
+    add(34.58, () => this.tone(540, 0.18, { type: "sine", endFreq: 1100, vol: 0.24, bus: "sfx" })); // scandalised gasp
+    add(34.98, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // angry brush SWISH
+    add(35.40, () => { this.noise(0.14, { vol: 0.30, filterFreq: 520, filterType: "lowpass" }); this.tone(190, 0.12, { type: "triangle", endFreq: 75, vol: 0.26, bus: "sfx" }); }); // wet SPLAT
+    add(35.80, () => this.tone(1320, 0.34, { type: "sine", endFreq: 580, vol: 0.18, bus: "sfx" })); // rubbery squeeeak wipe
 
-    // --- SHOT 11 (33.25..36.50 s): Foley Theatre — Blackout Into TOTAL SILENCE Through Boom's Bellow; Lone Cloud PLOP! ---
-    add(33.27, () => { // lively theatre chime
+    // --- SHOT 11 (36.25..39.50 s): Foley Theatre — Blackout Into TOTAL SILENCE Through Boom's Bellow; Lone Cloud PLOP! ---
+    add(36.27, () => { // lively theatre chime
       this.tone(this.midi(72), 0.16, { type: "triangle", vol: 0.22 });
       this.tone(this.midi(76), 0.16, { type: "triangle", vol: 0.22, delay: 0.15 });
       this.tone(this.midi(79), 0.22, { type: "triangle", vol: 0.22, delay: 0.30 });
     });
-    add(33.61, () => this.tone(1140, 0.28, { type: "sine", endFreq: 340, vol: 0.14, bus: "sfx" })); // incoming green gem whistle
-    add(33.90, () => this.tone(480, 0.26, { type: "sawtooth", endFreq: 55, vol: 0.28, bus: "sfx" })); // power-down bwooop!
-    add(34.20, () => this.stopAll()); // 1.70 s TOTAL SILENCE — Boom puffs, bellows, shakes frame & drops cloud with ZERO audio!
-    add(35.92, () => this.tone(180, 0.14, { type: "sine", endFreq: 72, vol: 0.26, bus: "sfx" })); // lone soft pillowy PLOP!
+    add(36.61, () => this.tone(1140, 0.28, { type: "sine", endFreq: 340, vol: 0.14, bus: "sfx" })); // incoming green gem whistle
+    add(36.90, () => this.tone(480, 0.26, { type: "sawtooth", endFreq: 55, vol: 0.28, bus: "sfx" })); // power-down bwooop!
+    add(37.20, () => this.stopAll()); // 1.70 s TOTAL SILENCE — Boom puffs, bellows, shakes frame & drops cloud with ZERO audio!
+    add(38.92, () => this.tone(180, 0.14, { type: "sine", endFreq: 72, vol: 0.26, bus: "sfx" })); // lone soft pillowy PLOP!
 
-    // --- SHOT 12 (36.50..40.50 s): 1.0 s Straight Path -> Zigzag -> Extended Grim Bad-Guy Hold (+1.0 s) -> Right Bunny Squeak ---
-    add(36.50, () => this.stopAll()); // quiet handoff from Boom's lone plop!
-    [36.63, 36.93, 37.20].forEach(tt => add(tt, () => this.tone(320, 0.03, { type: "triangle", vol: 0.06, bus: "sfx" }))); // quiet straight patrol ticks
-    add(37.20, () => this.tone(920, 0.27, { type: "sine", endFreq: 340, vol: 0.10, bus: "sfx" })); // soft obsidian whistle
-    add(37.50, () => { // dry stone tink + sliding-tile puzzle clack-clack!
+    // --- SHOT 12 (39.50..43.50 s): 1.0 s Straight Path -> Zigzag -> Extended Grim Bad-Guy Hold (+1.0 s) -> Right Bunny Squeak ---
+    add(39.50, () => this.stopAll()); // quiet handoff from Boom's lone plop!
+    [39.63, 39.93, 40.20].forEach(tt => add(tt, () => this.tone(320, 0.03, { type: "triangle", vol: 0.06, bus: "sfx" }))); // quiet straight patrol ticks
+    add(40.20, () => this.tone(920, 0.27, { type: "sine", endFreq: 340, vol: 0.10, bus: "sfx" })); // soft obsidian whistle
+    add(40.50, () => { // dry stone tink + sliding-tile puzzle clack-clack!
       this.tone(1420, 0.06, { type: "sine", vol: 0.16, bus: "sfx" });
       this.tone(420, 0.06, { type: "square", vol: 0.20, bus: "sfx", delay: 0.04 });
       this.tone(360, 0.06, { type: "square", vol: 0.20, bus: "sfx", delay: 0.22 });
     });
-    add(37.88, () => this.tone(98, 0.68, { type: "sawtooth", vol: 0.14 })); // M5: Grim low bassoon entrance (G2)
-    add(37.93, () => this.tone(360, 0.42, { type: "triangle", endFreq: 390, vol: 0.06, bus: "sfx" })); // soft spinning bot whirr
-    add(38.60, () => this.tone(92.5, 0.85, { type: "sawtooth", vol: 0.15 })); // ominous semitone drop (F#2) on narrowed bad-guy glare!
-    add(39.22, () => this.tone(148, 0.20, { type: "triangle", endFreq: 115, vol: 0.22, bus: "sfx" })); // dry lingering "hmmph" on smirk
-    add(40.07, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak as the ear pokes up behind Grim
+    add(40.88, () => this.tone(98, 0.68, { type: "sawtooth", vol: 0.14 })); // M5: Grim low bassoon entrance (G2)
+    add(40.93, () => this.tone(360, 0.42, { type: "triangle", endFreq: 390, vol: 0.06, bus: "sfx" })); // soft spinning bot whirr
+    add(41.60, () => this.tone(92.5, 0.85, { type: "sawtooth", vol: 0.15 })); // ominous semitone drop (F#2) on narrowed bad-guy glare!
+    add(42.22, () => this.tone(148, 0.20, { type: "triangle", endFreq: 115, vol: 0.22, bus: "sfx" })); // dry lingering "hmmph" on smirk
+    add(43.07, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak as the ear pokes up behind Grim
 
-    // --- SHOT 13 (40.50..47.25 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Blueprint Unroll (5-Gem Plan) rolling
+    // --- SHOT 13 (43.50..50.25 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Blueprint Unroll (5-Gem Plan) rolling
     // on and on -> a silent stare -> far off, the roll runs out -> march again -> 0.42 s Freeze ---
-    const cogNotes = [[41.17, 48], [41.43, 55], [41.69, 52], [41.95, 55], [42.21, 48], [42.47, 55], [42.73, 52],
-      [42.99, 55], [43.25, 48], [43.51, 55], [43.77, 52], [45.75, 48], [46.01, 55], [46.27, 52], [46.53, 55]];
+    const cogNotes = [[44.17, 48], [44.43, 55], [44.69, 52], [44.95, 55], [45.21, 48], [45.47, 55], [45.73, 52],
+      [45.99, 55], [46.25, 48], [46.51, 55], [46.77, 52], [48.75, 48], [49.01, 55], [49.27, 52], [49.53, 55]];
     for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }));
-    add(41.75, () => this.tone(220, 0.06, { type: "triangle", endFreq: 160, vol: 0.18, bus: "sfx" })); // soft paper bump
-    add(41.77, () => this.noise(2.17, { vol: 0.18, filterFreq: 1600, endFreq: 1600, attack: 0.02 })); // one steady paper rrrrroll until it leaves the frame
-    add(44.50, () => this.noise(0.83, { vol: 0.06, filterFreq: 1300, endFreq: 1300, attack: 0.02 })); // the same roll, far off along the valley path
-    add(45.42, () => this.tone(1320, 0.04, { type: "sine", endFreq: 990, vol: 0.10, bus: "sfx" })); // tiny far tick as the last curl lands
-    add(46.75, () => {
+    add(44.75, () => this.tone(220, 0.06, { type: "triangle", endFreq: 160, vol: 0.18, bus: "sfx" })); // soft paper bump
+    add(44.77, () => this.noise(2.17, { vol: 0.18, filterFreq: 1600, endFreq: 1600, attack: 0.02 })); // one steady paper rrrrroll until it leaves the frame
+    add(47.50, () => this.noise(0.83, { vol: 0.06, filterFreq: 1300, endFreq: 1300, attack: 0.02 })); // the same roll, far off along the valley path
+    add(48.42, () => this.tone(1320, 0.04, { type: "sine", endFreq: 990, vol: 0.10, bus: "sfx" })); // tiny far tick as the last curl lands
+    add(49.75, () => {
       this.stopAll(); // abrupt march stop on the freeze!
       this.noise(0.65, { vol: 0.11, filterFreq: 1350, endFreq: 1050, attack: 0.01 }); // paper rolls under cut into Shot 14!
     });
 
-    // --- SHOT 14 (47.25..51.25 s): Five Hollow Wrench Tinks L->R, one hop every 0.45 s (Colour Ghosts) -> Beat ->
+    // --- SHOT 14 (50.25..54.25 s): Five Hollow Wrench Tinks L->R, one hop every 0.45 s (Colour Ghosts) -> Beat ->
     // Slow Wrench Slide-Off & Off-Frame Clunk -> "Can't" Shrug ---
-    [47.65, 48.10, 48.55, 49.00, 49.45].forEach((tt, i) => add(tt, () => {
+    [50.65, 51.10, 51.55, 52.00, 52.45].forEach((tt, i) => add(tt, () => {
       const f = this.midi(gemMidi[i]);
       this.tone(f, 0.16, { type: "sine", vol: 0.24, bus: "sfx" });
       this.tone(f * 2.0, 0.08, { type: "triangle", vol: 0.12, bus: "sfx" });
     }));
-    add(49.80, () => this.tone(360, 0.55, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // wrench slides off Cog's back
-    add(50.10, () => this.tone(240, 0.50, { type: "sawtooth", endFreq: 98, vol: 0.14 })); // deflated slide as it tips
-    add(50.40, () => { this.tone(150, 0.08, { type: "square", endFreq: 90, vol: 0.16, bus: "sfx" }); this.noise(0.05, { vol: 0.10, filterFreq: 900 }); }); // off-frame clunk as it lands on the deck below
-    add(50.60, () => this.tone(250, 0.34, { type: "triangle", endFreq: 175, vol: 0.16, bus: "sfx" })); // resigned "can't" Cog sigh on the shrug
+    add(52.80, () => this.tone(360, 0.55, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // wrench slides off Cog's back
+    add(53.10, () => this.tone(240, 0.50, { type: "sawtooth", endFreq: 98, vol: 0.14 })); // deflated slide as it tips
+    add(53.40, () => { this.tone(150, 0.08, { type: "square", endFreq: 90, vol: 0.16, bus: "sfx" }); this.noise(0.05, { vol: 0.10, filterFreq: 900 }); }); // off-frame clunk as it lands on the deck below
+    add(53.60, () => this.tone(250, 0.34, { type: "triangle", endFreq: 175, vol: 0.16, bus: "sfx" })); // resigned "can't" Cog sigh on the shrug
 
-    // --- SHOT 15 (51.25..56.25 s): Moy & Cog's Long Crown Look -> Cog Turns to Moy -> Sole Eye Hold -> Moy-Face Bubble ->
+    // --- SHOT 15 (54.25..59.25 s): Moy & Cog's Long Crown Look -> Cog Turns to Moy -> Sole Eye Hold -> Moy-Face Bubble ->
     // Shrug & Nod -> Moy Hops Off Down the Steps; Cog Stays, Gives a Little Hop ---
-    add(51.85, () => this.tone(196, 0.36, { type: "triangle", endFreq: 165, vol: 0.10, bus: "sfx" })); // Cog's small sag under the crown
+    add(54.85, () => this.tone(196, 0.36, { type: "triangle", endFreq: 165, vol: 0.10, bus: "sfx" })); // Cog's small sag under the crown
     const heroNotes = [
-      [52.55, 67, 0.36], [53.05, 69, 0.34], [53.50, 72, 0.44],
-      [54.05, 74, 0.36], [54.65, 76, 0.48], [55.30, 79, 0.55],
+      [55.55, 67, 0.36], [56.05, 69, 0.34], [56.50, 72, 0.44],
+      [57.05, 74, 0.36], [57.65, 76, 0.48], [58.30, 79, 0.55],
     ];
     for (const [t, n, d] of heroNotes) {
       add(t, () => {
@@ -6392,16 +6352,16 @@ class AnimaticAudio {
         this.tone(this.midi(n + 12), d * 0.7, { type: "sine", vol: 0.10 });
       });
     }
-    add(53.55, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
-    add(54.38, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
-    [54.99, 55.23, 55.47, 55.71].forEach((tt, i) => add(tt, () => this.tone(310 + i * 20, 0.04, { type: "triangle", endFreq: 180 + i * 10, vol: 0.14, bus: "sfx" }))); // Moy's light hop-steps
-    add(55.55, () => this.tone(330, 0.10, { type: "triangle", endFreq: 520, vol: 0.12, bus: "sfx" })); // Cog's little hop: "go on"
+    add(56.55, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
+    add(57.38, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
+    [57.99, 58.23, 58.47, 58.71].forEach((tt, i) => add(tt, () => this.tone(310 + i * 20, 0.04, { type: "triangle", endFreq: 180 + i * 10, vol: 0.14, bus: "sfx" }))); // Moy's light hop-steps
+    add(58.55, () => this.tone(330, 0.10, { type: "triangle", endFreq: 520, vol: 0.12, bus: "sfx" })); // Cog's little hop: "go on"
 
-    // --- SHOT 16 (56.25..59.00 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
-    [56.75, 56.92, 57.09, 57.26, 57.43].forEach((tt, i) => add(tt, () => {
+    // --- SHOT 16 (59.25..62.00 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
+    [59.75, 59.92, 60.09, 60.26, 60.43].forEach((tt, i) => add(tt, () => {
       this.tone(this.midi(gemMidi[i]), 0.22, { type: "sine", vol: 0.22, bus: "sfx" });
     }));
-    add(57.70, () => { // inviting Maze Meadow chime!
+    add(60.70, () => { // inviting Maze Meadow chime!
       this.tone(this.midi(72), 0.55, { type: "triangle", vol: 0.22 });
       this.tone(this.midi(76), 0.55, { type: "sine", vol: 0.18, delay: 0.08 });
       this.tone(this.midi(79), 0.70, { type: "sine", vol: 0.18, delay: 0.16 });
@@ -6425,7 +6385,7 @@ class AnimaticAudio {
       const e = this.events[i];
       if (e.t >= lo && e.t < currT) e.fn();
     }
-    // Gentle looping hub-map bell motif when holding live after 59.00 s
+    // Gentle looping hub-map bell motif when holding live after the film's end
     if (currT >= TOTAL_DURATION) {
       const loopIdx = Math.floor((currT - TOTAL_DURATION) / 2.0);
       if (loopIdx !== this.lastMapLoopIdx) {
@@ -6441,10 +6401,6 @@ class AnimaticAudio {
   }
 }
   const audio = new AnimaticAudio();
-  const SHOT_LEN = { shot01: 5.5, shot02: 3.5, shot03: 3.25, shot04: 3.75, shot05: 3.0, shot06: 4.25,
-    shot07: 1.0, shot08: 3.0, shot09: 2.5, shot10: 3.5, shot11: 3.25, shot12: 4.0, shot13: 6.75,
-    shot14: 4.0, shot15: 5.0, shot16: 2.75 };
-  const SHOT_ORDER = Object.keys(SHOT_LEN);
   function showShot(id) {
     state.shot = id;
     state.time = 0;
@@ -6464,8 +6420,6 @@ class AnimaticAudio {
     showShot(SHOT_ORDER[0]);
     if (!state.playing) document.getElementById("btnPlay").click();
   });
-  const SHOT_START = {};
-  { let acc = 0; for (const id of SHOT_ORDER) { SHOT_START[id] = acc; acc += SHOT_LEN[id]; } }
   const MAP_HOLD = 4.0;   // the hub map holds live (its bell motif) before the loop starts again
   let globalT = 0;
   document.getElementById("btnSound").addEventListener("click", () => {
@@ -6572,8 +6526,6 @@ class AnimaticAudio {
     renderNow(tSec) {
       if (typeof tSec === "number") {
         state.time = tSec;
-        for (let k = 0; k < 48; k++) game.step();
-        game.render();
       }
       const fr = FRAMINGS[state.framing];
       renderFrame(mainFB, fr.w, fr.h, fr, -1);
@@ -6622,17 +6574,12 @@ class AnimaticAudio {
     initExplodedUI();
     applyLayout();
 
-    // Advance Moy's Jump slightly so Moy is mid-play immediately on first frame!
-    for (let k = 0; k < 38; k++) game.step();
-    game.render();
-
     const statusPill = document.getElementById("statusPill");
     const gameHudInfo = document.getElementById("gameHudInfo");
     const rendererKind = presenter.gl ? "WebGL2" : "Canvas2D";
     const srcKind = loadedFromHttp ? "layers/*.png" : "embedded PNGs";
 
     let lastTs = performance.now();
-    let gameAccum = 0;
     let fpsFrames = 0;
     let fpsLast = lastTs;
     let fpsVal = 60;
@@ -6645,12 +6592,6 @@ class AnimaticAudio {
       if (state.playing) {
         state.time += dt;
         if (state.advancePlayAll) state.advancePlayAll();
-        gameAccum += dt;
-        while (gameAccum >= 1 / 30) {
-          game.step();
-          gameAccum -= 1 / 30;
-        }
-        game.render();
       }
 
       const fr = FRAMINGS[state.framing];
@@ -6672,7 +6613,7 @@ class AnimaticAudio {
         fpsFrames = 0;
         fpsLast = now;
         statusPill.textContent = `${rendererKind} · ${srcKind} · ${fr.w}×${fr.h} · ${fpsVal} fps · MOY64 locked`;
-        gameHudInfo.textContent = `Moy's Jump Lv.${game.levels[game.lvlIdx].label} · Coins: ${game.score} · ${state.lighting ? state.tod : "unlit"}`;
+        gameHudInfo.textContent = `${state.shot} · ${state.lighting ? state.tod : "unlit"}`;
       }
       requestAnimationFrame(frame);
     }
