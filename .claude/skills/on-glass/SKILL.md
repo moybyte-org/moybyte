@@ -251,6 +251,12 @@ MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=... MOYBYTE_GLASS_PEER=tdeck \
   MOYBYTE_GLASS_PEER_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass/test_pair.py
 ```
 
+An online console (the Zeros) boots the pack its build names from this
+machine's port 8321: the `moybyte-packs` user unit serves every local
+build's pack there from `~/.cache/moybyte/console/` (`tools/packsrv/README.md`;
+`systemctl --user status moybyte-packs` when a Zero's page says the console
+could not be loaded), or a `serve.py` that took the port.
+
 The Zeros' checks (`tests/glass/test_web.py`) reaches its board over Improv and the raw REPL (Ctrl-C
 stops the store host; the soft reset after starts it again) and gives the
 store back at its end: what it made goes, what it changed (the networks,

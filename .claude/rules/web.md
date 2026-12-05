@@ -39,9 +39,10 @@ nor those docs will warn you about:
   every board's `/loader.html` is too. `docs/web_console_online_2026-11.md`
   §3 and §4 are how it picks a source; what bites is that it runs nothing
   whose sha256 is not the whole-file digest `GET /sync` names, a read from
-  its own cache included, and that a worktree image's mirror is this
-  machine's `serve.py`, which must be serving that tree's dist/ while a
-  browser opens the board. EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
+  its own cache included, and that a local image's mirror is this
+  machine's port 8321, where the `moybyte-packs` user unit serves every
+  local build's pack from the machine's console store, or a `serve.py` that
+  took the port does (`tools/packsrv/README.md`). EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
   (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off
