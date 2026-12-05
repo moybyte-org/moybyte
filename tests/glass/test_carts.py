@@ -473,6 +473,34 @@ def test_leaving_paint_saves_a_stroke(board):
     paint_saves_a_stroke_on_leaving(board)
 
 
+@needs("console")
+def test_files_opens_a_note_in_notes(board):
+    """Files' Open on a note starts Notes on that document. Run inside Files'
+    handler, the open went past the T-Deck's 16 KB VM stack and reset the
+    console; it runs at the frame's start (runtime/system/front.py)."""
+    _home_desk(board)
+    name = board.pyval("(lambda c: c.save('docs', 'glass note', c.encode_text('from glass'))[0])"
+                       "(ws.app_context('glass', ('files',)).files)", strict=True)
+    assert name, "the note was not saved"
+    try:
+        board.pyexec("ws._notes_probe = 1\n"
+                     "ws.spine.open_app(ws.app('files'))", strict=True)
+        board.drain(2.0)
+        board.pyexec("a = ws.app('files')\n"
+                     "a.open_place('documents')\n"
+                     "a._act('OPEN', %r)" % name, strict=True)
+        board.drain(3.0)
+        assert board.pyval("getattr(ws, '_notes_probe', 0)") == 1, "the console restarted"
+        st = board.state()
+        assert st.get("cart") == "Notes" and not st.get("cart_error"), st
+        assert board.pyval("ws.run.player.ns['ed'].name()", strict=True) == name
+    finally:
+        board.leave_cart()
+        board.pyval("ws.app_context('glass', ('files',)).files.delete('docs', %r) and None" % name)
+        board.pyexec("if hasattr(ws, '_notes_probe'):\n    del ws._notes_probe")
+        _home_desk(board)
+
+
 ATAN2_ARGS = [(y, x) for y in (-7.5, -1.0, -0.3, 0.0, 0.2, 1.0, 3.25, 100.0)
               for x in (-9.0, -1.0, -0.05, 0.0, 0.4, 1.0, 2.5, 1e-3)]
 ATAN2 = ("[__import__('binascii').hexlify(__import__('struct').pack('<f', "

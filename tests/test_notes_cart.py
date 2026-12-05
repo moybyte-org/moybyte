@@ -500,6 +500,48 @@ def test_the_request_is_taken_once_and_a_re_run_lands_on_the_list(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# a file past what the heap holds open is refused in words (#85)
+# ---------------------------------------------------------------------------
+
+def _small_heap(monkeypatch, most=40000):
+    from runtime import editor_handle
+    monkeypatch.setattr(editor_handle, "HOST_HEAP", most * editor_handle.HEAP_SHARE)
+
+
+def test_a_note_too_big_to_open_leaves_notes_on_its_list_with_a_notice(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "log", "line of a long log\n" * 4000, ws.carts_root)
+    _seed(ws, "story")
+    _small_heap(monkeypatch)
+    ns, drv = _open(ws)
+    _tap(drv, _box(ws, "log/open"), finger=True)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert ns["ed"] is None and _s(ws)["view"] == "list"
+    assert ws.notice_up[:2] == ("Too big to open", "log is 75 KB; this console opens up to 40 KB")
+    _tap(drv, _box(ws, "story/open"), finger=True)
+    assert ns["ed"].name() == "story", "a note that fits still opens"
+
+
+def test_a_download_too_big_to_open_lands_notes_on_its_list(tmp_path, monkeypatch):
+    """The multi-megabyte download Files routes to Notes: a notice, never a
+    MemoryError, and the file stays as it arrived."""
+    ws = build_ws(tmp_path)
+    d = Path(moy_carts.files_root(ws.carts_root)) / "Downloads"
+    d.mkdir(parents=True, exist_ok=True)
+    body = b"0123456789abcdef\n" * 200000                  # 3.4 MB
+    (d / "dump.txt").write_bytes(body)
+    _small_heap(monkeypatch, 64 << 10)
+    app = _open_files(ws)
+    app.open_place("downloads")
+    app._act("OPEN", "dump.txt")
+    _frames(host_app.ConsoleDriver(ws))
+    assert ws.cart.get("title") == "Notes" and ws.run.player.cart_error is None
+    assert ws.run.player.ns["ed"] is None
+    assert ws.notice_up[0] == "Too big to open"
+    assert (d / "dump.txt").read_bytes() == body
+
+
+# ---------------------------------------------------------------------------
 # a program runs from its note, and comes back to it
 # ---------------------------------------------------------------------------
 

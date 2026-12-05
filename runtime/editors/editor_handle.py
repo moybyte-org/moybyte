@@ -76,7 +76,7 @@ class TooLarge(Exception):
     `size` its bytes, None where the store ran out reading them."""
 
     def __init__(self, name, size, most):
-        Exception.__init__(self, name)
+        super().__init__(name)          # MicroPython has no Exception.__init__
         self.name = name
         self.size = size
         self.most = most

@@ -19,11 +19,17 @@ def _on_the_night_fixture(monkeypatch):
     boot_on_fixture(monkeypatch)
 
 
+def _frame(ws):
+    """One console frame: what Files asked of the front runs at its start
+    (runtime/system/front.py)."""
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+
+
 def _open_files(ws):
     select_on_home(ws, "Files")
     ws.open()
-    ws.input.begin_frame()
-    ws.frame(1 / 30)
+    _frame(ws)
     return ws.app("files")
 
 
@@ -74,6 +80,7 @@ def test_a_moy_folder_opens_the_project_editor_and_never_a_listing(tmp_path):
 
     assert app.door(app.rows[0][0], kind=files_app.PROJECTS) == ("editor", cart)
     app._open_row(0)
+    _frame(ws)
 
     assert ws.wm.top_kind() == "menu"          # the Editor, not a Files listing
     assert ws.cart is cart
@@ -88,6 +95,7 @@ def test_a_cart_main_lands_on_the_code_tab(tmp_path):
 
     assert app.door(main, cart=cart) == ("code", cart)
     assert app.route(main, cart=cart) == "code"
+    _frame(ws)
 
     assert ws.wm.top_kind() == "menu"
     assert ws.cart is cart
@@ -112,6 +120,7 @@ def test_an_image_lands_in_paint(tmp_path):
 
     assert app.door("dragon", kind="drawings") == ("paint", "dragon")
     app._act("OPEN", "dragon")
+    _frame(ws)
 
     assert ws.wm.top_kind() == "artwork"
     assert ws.artwork.doc_name() == "dragon"
@@ -260,6 +269,7 @@ def test_a_project_comes_back_from_the_editor_to_the_projects_root(tmp_path):
     app.level = "files"
     app.cur = 1
     app._open_row(1)
+    _frame(ws)
     assert ws.wm.top_kind() == "menu"
 
     _tap_x(ws)
@@ -408,6 +418,7 @@ def test_a_cart_image_opens_in_paint_from_the_projects_root(tmp_path):
 
     assert app.door(name, cart=cart) == ("paint", name)
     assert app.route(name, cart=cart) == "paint"
+    _frame(ws)
 
     assert ws.wm.top_kind() == "artwork"
     assert ws.artwork.doc_name() == name
@@ -422,6 +433,7 @@ def test_paint_writes_a_cart_image_back_into_the_cart(tmp_path):
     cart = _a_project(ws)
     name = _cart_image(cart)
     app.route(name, cart=cart)
+    _frame(ws)
 
     assert ws.artwork.save(bytes((3,)) * 16, 4, 4)
     kind = moy_carts.project_kind(cart["path"])
@@ -439,12 +451,14 @@ def test_a_gallery_drawing_still_opens_on_the_drawings_kind(tmp_path):
     app = _open_files(ws)
     cart = _a_project(ws)
     app.route(_cart_image(cart), cart=cart)
+    _frame(ws)
     assert ws.artwork.doc_kind() != "drawings"
 
     ws.artwork.new_doc(320, 240)
     assert ws.artwork.doc_kind() == "drawings"
     app.open_place(files_app.PICTURES)
     app._act("OPEN", "dragon")
+    _frame(ws)
     assert ws.artwork.doc_kind() == "drawings"
 
 
@@ -458,6 +472,7 @@ def test_a_picture_paint_cannot_read_opens_read_only_from_files(tmp_path):
         f.write("not a picture")
 
     assert app.route("images/odd.moyimg", cart=cart) == "paint"
+    _frame(ws)
     assert ws.wm.top_kind() == "artwork"        # opened, not refused
     assert not ws.artwork.editable()
     assert ws.artwork.why_read_only()
@@ -471,6 +486,7 @@ def test_the_deep_chain_still_finds_its_way_back_to_files(tmp_path):
     app = _open_files(ws)
     app.open_place(files_app.PROJECTS)
     app._open_row(0)
+    _frame(ws)
     cart = ws.run.project.cart
     assert ws.wm.top_kind() == "menu"
 
