@@ -131,7 +131,11 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   not ready by then leaves the splash with its progress bar filling under the
   wordmark (`page_core.html`'s THE START, the loader's too). The port was the
   smaller over the wire: the C compiled alone to a wasm was not. It plays
-  silent: a page has no gesture at its first paint to let it sound. The same
+  silent: a page has no gesture at its first paint to let it sound. Nothing
+  paints before it, no words either (owner, 2026-12-05): until a page's
+  script draws the first frame the page is the ground of the splash its
+  scheme picks, and the project site holds its still under no loader until
+  the player's first frame. The same
   Settings row turns it off, kept in the page's storage with the console's
   splash palette, as a board keeps both in NVS.
 
