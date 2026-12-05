@@ -96,10 +96,11 @@ def run_combo(combo, cfg, carts_dir, shots=None):
     import test_shell_goldens as tsg
     import ui_checks
     import uitree_c
+    import uitree_editor
     import wallclock
     from runtime import ui_draw
     floor = ui_layout.tap_floor(cfg)
-    seen, whole = {}, set()
+    seen, laid, whole = {}, {}, set()   # laid: the pages placed or lent, kept from the surface's entry on
     paint = uitree_c.CEngine.paint
 
     new = uitree_c._New
@@ -124,9 +125,24 @@ def run_combo(combo, cfg, carts_dir, shots=None):
         seen[page] = (found, fitted, tight)
         return r
 
+    place = uitree_c.CEditorEngine.place
+    zone_draw = uitree_editor.BarZone.draw_zone
+
+    def placed(self, area, desk=True):
+        place(self, area, desk)
+        page = ui_checks.name(self)
+        laid[page] = (ui_layout.placed(self, page, area), 0, 0)
+
+    def lent(self, cv, zone):
+        zone_draw(self, cv, zone)
+        page = ui_checks.name(self.engine)
+        laid[page] = (ui_layout.lent(self, page, zone), 0, 0)
+
     now = wallclock._now
     wallclock._now = lambda: tsg._NOW
     uitree_c.CEngine.paint = checked
+    uitree_c.CEditorEngine.place = placed
+    uitree_editor.BarZone.draw_zone = lent
     uitree_c._New = armed
     surfaces = []
     try:
@@ -136,14 +152,17 @@ def run_combo(combo, cfg, carts_dir, shots=None):
         kind = ui_draw.input_kind(), ui_draw.hint_kind()
         try:
             for name, enter in tsg._surface_plan(ws, cfg):
+                laid.clear()                # a placement the entry made stands while it is cached
                 enter()
                 seen.clear()
                 settled = _settle(ws, tsg)
-                found = [f for v in seen.values() for f in v[0]]
+                shown = dict(laid)
+                shown.update(seen)
+                found = [f for v in shown.values() for f in v[0]]
                 uniq = {ui_layout.key(f, combo): f for f in found}
-                surfaces.append({"surface": name, "settled": settled, "pages": sorted(seen),
-                                 "fitted": sum(v[1] for v in seen.values()),
-                                 "tight": sum(v[2] for v in seen.values()),
+                surfaces.append({"surface": name, "settled": settled, "pages": sorted(shown),
+                                 "fitted": sum(v[1] for v in shown.values()),
+                                 "tight": sum(v[2] for v in shown.values()),
                                  "findings": [uniq[k] for k in sorted(uniq)]})
                 if shots:
                     _shot(ws, os.path.join(shots, "%s__%s.png" % (combo.replace("/", "__"), name)))
@@ -151,6 +170,8 @@ def run_combo(combo, cfg, carts_dir, shots=None):
             tsg._leave(ws, kind)
     finally:
         uitree_c.CEngine.paint = paint
+        uitree_c.CEditorEngine.place = place
+        uitree_editor.BarZone.draw_zone = zone_draw
         uitree_c._New = new
         wallclock._now = now
     for sf in surfaces:                 # cut by a frame's damage: another frame drew it whole

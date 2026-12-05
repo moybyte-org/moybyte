@@ -2684,7 +2684,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
                                (int16_t)(r + reach)};
             EACH_ROW(c, k, s, in, 1, in) {
                 moy_ui_button(s, fb, c->foot.kind, c->foot.flags, c->foot.interact, &c->foot.bt,
-                              MOY_UI_PHASE_ALL);
+                              MOY_UI_PHASE_ALL | MOY_UI_PHASE_AGAIN);
                 mua_clip_out(&k);
             }
         }

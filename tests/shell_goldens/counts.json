@@ -548,6 +548,23 @@
     "pad_desk_paint": [2, 0],
     "pad_desk_sysmenu": [3, 12]
   },
+  "p4_1024x600_cs2_fs1_pages": {
+    "editor_files": [0, 0],
+    "loading": [1, 2],
+    "paint_game": [0, 0],
+    "paint_story": [1, 2],
+    "settings_bluetooth": [17, 22],
+    "settings_crash": [16, 15],
+    "settings_paired": [11, 13],
+    "settings_password": [0, 0],
+    "settings_services": [0, 0],
+    "settings_tz": [0, 0],
+    "settings_usb": [8, 7],
+    "theme_config": [0, 0],
+    "tip": [0, 0],
+    "update_cable": [0, 0],
+    "update_sd": [0, 0]
+  },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": [0, 0],
     "popover_battery": [50, 32],
@@ -567,6 +584,11 @@
     "setup_name": [8, 8],
     "setup_password": [11, 12],
     "setup_wifi": [11, 11]
+  },
+  "p4_1024x600_cs2_fs1_sidebar": {
+    "desk": [0, 0],
+    "desk_window_calc": [0, 0],
+    "launcher": [0, 0]
   },
   "p4_1024x600_cs2_fs1_status": {
     "status_desk_bar": [0, 0],
@@ -1183,6 +1205,23 @@
     "pad_settings": [10, 4],
     "pad_sysmenu": [3, 12]
   },
+  "tdeck_320x240_fs1_pages": {
+    "editor_files": [5, 3],
+    "loading": [2, 2],
+    "paint_game": [61, 18],
+    "paint_story": [2, 4],
+    "saver": [0, 0],
+    "settings_bluetooth": [35, 22],
+    "settings_crash": [32, 15],
+    "settings_paired": [27, 14],
+    "settings_password": [27, 14],
+    "settings_services": [15, 8],
+    "settings_tz": [40, 25],
+    "settings_usb": [18, 8],
+    "theme_config": [4, 2],
+    "update_cable": [13, 13],
+    "update_sd": [17, 9]
+  },
   "tdeck_320x240_fs1_setup": {
     "setup_hello": [10, 9],
     "setup_kids": [15, 10],
@@ -1191,6 +1230,10 @@
     "setup_name": [13, 8],
     "setup_password": [16, 12],
     "setup_wifi": [16, 11]
+  },
+  "tdeck_320x240_fs1_sidebar": {
+    "launcher": [0, 0],
+    "settings": [19, 6]
   },
   "tdeck_320x240_fs1_status": {
     "status_bar_focus": [0, 0],

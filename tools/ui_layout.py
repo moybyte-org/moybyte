@@ -15,7 +15,10 @@ user reaches them, on one console a run (a glass and scale, a plan).
 
 What a finding is comes from the engine, never re-measured here: the texts
 its walk drew as the toolkit fitted them (`CEngine.fits`), and its stops
-where the toolkit placed them (`ui_checks.stop_boxes`). The rules:
+where the toolkit placed them (`ui_checks.stop_boxes`). A page no walk
+draws is read where it is laid out: a desk Editor workspace's panes where
+the engine placed them (`placed`), a row lent to the bar's zone in the
+cells the bar's rule gives it (`lent`). The rules:
 
   cut       a text cut with no ellipsis
   dots      a text cut to its ellipsis alone
@@ -24,12 +27,13 @@ where the toolkit placed them (`ui_checks.stop_boxes`). The rules:
   clipped   a text drawn whole whose clip cuts it across: a container's edge
             cuts its words where no ellipsis says so
   past      a text fitted to no room drawn past the frame's columns
-  offside   a stop past the frame's columns
+  offside   a stop past the frame's columns (a pane past its area, a lent
+            cell past its zone)
   spill     a text fitted to no room that runs past its own stop's box
   crowd     two texts whose ink can meet (their boxes overlap)
   hidden    a stop drawn past its canvas's rows where no view cuts it: a
             control placed out of view, which no scroll brings back
-  overlap   two stops of one layer overlapping
+  overlap   two stops of one layer overlapping (two panes, two lent cells)
   small     a stop under the board's tap floor, under touch
   band      a stop under the hints band
 
@@ -267,7 +271,9 @@ def crowds(eng, page):
     """Two texts of one page whose ink can meet: what shows of their boxes
     (where each drew, its width and the rows its font inks at the scale,
     under the clip it drew in) overlaps. A frame with a dialog or a popover
-    over its page is not read: their texts lie over the page's on purpose."""
+    over its page is not read: their texts lie over the page's on purpose.
+    A text drawn again where it stands (a group's rounded foot drawing its
+    last button once more, under the foot's key) is one ink."""
     x = eng._x
     if x.dialog() >= 0 or x.popover() is not None:
         return []
@@ -282,7 +288,7 @@ def crowds(eng, page):
         for b in t[i + 1:]:
             if b[0] >= a[0] + a[2]:
                 break
-            if _meets(a, b) and a[4:6] != b[4:6]:
+            if _meets(a, b) and a[4:6] != b[4:6] and (a[6], a[0], a[2]) != (b[6], b[0], b[2]):
                 ov = min(min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]),
                          min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
                 out.append(finding("crowd", page, "%s|%s" % (a[4], b[4]), "%s|%s" % (a[5], b[5]),
@@ -299,6 +305,37 @@ def spills(eng, page, boxes):
             out.append(finding("spill", page, key, kind, text, max(b[0] - x, x + w - b[0] - b[2]),
                                "drawn at x %d..%d, its stop %d..%d" % (x, x + w, b[0], b[0] + b[2])))
     return out
+
+
+def _boxed(rule, page, boxes, x0, x1):
+    """`offside` for each (key, kind, box) past columns x0..x1, `overlap`
+    for each two that meet."""
+    out = []
+    for i, (key, kind, b) in enumerate(boxes):
+        if b[0] < x0 or b[0] + b[2] > x1:
+            out.append(finding("offside", page, key, kind, worst=max(x0 - b[0], b[0] + b[2] - x1),
+                               detail="at %r, the %s's columns %d..%d" % (b, rule, x0, x1)))
+        for key2, kind2, b2 in boxes[i + 1:]:
+            if _meets(b, b2):
+                out.append(finding("overlap", page, "%s|%s" % (key, key2), "%s|%s" % (kind, kind2),
+                                   detail="%r over %r" % (b, b2)))
+    return out
+
+
+def placed(eng, page, area):
+    """The findings of a page laid out and drawn by no walk of its own (a
+    desk Editor workspace, `CEngine.place`): its panes, whose bodies are
+    pages of their own, each checked where it draws."""
+    boxes = [(n.key, "pane", tuple(r)) for n, r, _p in eng.arranged[0]]
+    return _boxed("area", page, boxes, area[0], area[0] + area[2])
+
+
+def lent(zone, page, rect):
+    """The findings of a row lent to the bar (`uitree_editor.BarZone`),
+    whose cells the bar lays out and taps by its own rule: each cell in
+    the zone `rect`."""
+    boxes = [(c[2] or c[1], c[1], c[0]) for c in zone._layout(rect)[0]]
+    return _boxed("zone", page, boxes, rect[0], rect[0] + rect[2])
 
 
 # -- the known list and the report ------------------------------------------------
