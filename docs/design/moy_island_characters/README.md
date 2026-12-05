@@ -104,7 +104,11 @@ The rig's parameters, applied the same to every character:
   offset for a step or a shake. Smaller sizes take these amounts halved or
   quartered, rounded half away from zero.
 - `feet`: `stand`, `walk_a`, `walk_b`, `pass_l`, `pass_r`, `run_a`, `run_b`,
-  `skid`, `sit`, `dangle`, `tuck`.
+  `skid`, `sit`, `dangle`, `tuck`. `sit` rests the body a little above the
+  ground (`sit_proud`) with exactly two closed boots overlapping its bottom in
+  front, soles on the ground, and the bottom band whole between them; at `far`
+  it draws no feet and a flat bottom (owner, 2026-12-05: a seated Moy has two
+  feet, never four stubs).
 - `eyes`: `open`, `blink`, `half`, `wide`, `squint`, `happy` (closed, arched
   up), `closed`, `angry`, `worried`; `look` and `look_r` (each eye's gaze,
   -1..1 per axis, in screen space); `brows`: `none`, `flat`, `raised`,
