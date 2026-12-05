@@ -164,6 +164,13 @@
 #define MOY_INPUT_TOUCH_SWAP                (0)
 #define MOY_INPUT_TOUCH_FLIP_X              (1)
 #define MOY_INPUT_TOUCH_FLIP_Y              (1)
+// Palm rejection (moy_touch.h's PALM REJECTION), in the GT911's size unit
+// from the owner's presses (2026-12-05, `tools/board.py p4 touches`):
+// every sample of a fingertip read 26-67 and of a flat palm 86-221, so LARGE
+// sits between. No stylus was measured, so no SMALL.
+#define MOY_INPUT_TOUCH_SMALL               (0)
+#define MOY_INPUT_TOUCH_LARGE               (80)
+#define MOY_INPUT_TOUCH_NEAR                (60)    // px: about 9 mm of this glass
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is

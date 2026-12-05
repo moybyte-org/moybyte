@@ -372,6 +372,8 @@ def cmd_touches(b, a):
     (docs/multitouch_2026-12.md section 4)."""
     import time
     need_console(b, a.board)
+    if a.trace:
+        return touch_trace(b, a)
     print("max contacts %r, sampling %ds: press now" % (b.pyval("touch.max"), a.seconds))
     seen = {}
     end = time.time() + a.seconds
@@ -393,6 +395,57 @@ def cmd_touches(b, a):
                   % (cid, x, y, len(sizes), sizes[0], sizes[len(sizes) // 2], sizes[-1], flags))
         else:
             print("contact %d at (%d,%d): no size from this chip, flags %#x" % (cid, x, y, flags))
+    return 0
+
+
+# The trace rides the console's frame: a hook on the shell's two-finger
+# recogniser (which reads the contacts first every frame) keeps each change
+# of the set with its time, so the desk runs on while it records and the
+# trace is the set the shell reads. TRACE_CAP bounds it.
+TRACE_CAP = 6000
+TRACE_ON = """
+import time
+from two_fingers import TwoFingers
+_trace = []
+_t0 = time.ticks_ms()
+_last = [None]
+def _traced():
+    c = tuple(touch.contacts)
+    if c != _last[0] and len(_trace) < %d:
+        _trace.append((time.ticks_diff(time.ticks_ms(), _t0), c))
+        _last[0] = c
+    TwoFingers.frame(ws.fingers)
+ws.fingers.frame = _traced
+"""
+
+
+def touch_trace(b, a):
+    """The touch set's every change, timed by the console's frame, as JSON
+    lines in `a.trace`: when contacts land, lift and land again, which a
+    touch rule is checked against. The desk runs on while it records."""
+    import time
+    if not b.pyexec("_ = 1\n_ = 2") or b.pyval("ws._g.__setitem__('touch', touch) or 1") != 1:
+        print("ERR %s" % b.last_error)
+        return 1
+    if not b.pyexec(TRACE_ON % TRACE_CAP):
+        print("ERR %s" % b.last_error)
+        return 1
+    print("max contacts %r, tracing %ds: press now" % (b.pyval("touch.max"), a.seconds))
+    try:
+        time.sleep(a.seconds)
+    finally:
+        b.pyval("delattr(ws.fingers, 'frame') or 1")
+    n = b.pyval("len(ws._g['_trace'])") or 0
+    rows = []
+    for i in range(0, n, 40):
+        rows.extend(b.pyval("ws._g['_trace'][%d:%d]" % (i, i + 40), timeout=20.0) or ())
+    b.pyval("ws._g.pop('_trace') and 1")
+    with open(a.trace, "w") as f:
+        for ms, contacts in rows:
+            f.write(json.dumps({"ms": ms, "c": [list(c) for c in contacts]}) + "\n")
+    ids = {c[2] for _, cs in rows for c in cs}
+    print("%d changes, %d contacts%s -> %s"
+          % (len(rows), len(ids), ", CAPPED" if n >= TRACE_CAP else "", a.trace))
     return 0
 
 
@@ -1170,6 +1223,8 @@ def parser(dirs):
     p.add_argument("--timeout", type=float, default=30.0)
     p = verb("touches", help="sample the touch contacts' sizes while someone presses")
     p.add_argument("seconds", type=int, nargs="?", default=20)
+    p.add_argument("--trace", metavar="FILE",
+                   help="record every change of the set, timed by the frame, as JSON lines")
     p = verb("sh", help="run lines in the C shell's serial session (`sh` word)")
     p.add_argument("lines", nargs="+", metavar="LINE")
     p.add_argument("--timeout", type=float, default=60.0,

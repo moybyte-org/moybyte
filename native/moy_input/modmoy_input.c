@@ -1195,6 +1195,7 @@ static bool *pointer_flag(moy_input_ptr_t *p, qstr attr) {
     switch (attr) {
         case MP_QSTR_click: return &p->click;
         case MP_QSTR_down: return &p->down;
+        case MP_QSTR_cancel: return &p->cancel;
         case MP_QSTR_hovers: return &p->hovers;
         case MP_QSTR_fresh: return &p->fresh;
         case MP_QSTR_visible: return &p->visible;
@@ -1532,6 +1533,9 @@ typedef struct {
 static void touch_frame(input_touch_obj_t *o, moy_input_t *t, uint32_t now, moy_touch_pt_t *pt) {
     moy_touchdev_poll(o->d, now, pt);
     moy_input_point(t, o->src, pt->x, pt->y, pt->down, pt->edge, o->d->held.fresh);
+    if (pt->cancel) {
+        moy_input_point_cancel(t, o->src);
+    }
     moy_input_contact_t c[MOY_TOUCH_CONTACTS];
     moy_input_contacts(t, o->src, c, moy_touch_contacts(&o->d->set, c));
 }

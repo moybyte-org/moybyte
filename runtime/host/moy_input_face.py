@@ -110,6 +110,7 @@ class moy_input_ptr_t(_c.Structure):
         ("last_move", _c.c_uint32),
         ("click", _c.c_bool),
         ("down", _c.c_bool),
+        ("cancel", _c.c_bool),
         ("hovers", _c.c_bool),
         ("fresh", _c.c_bool),
         ("visible", _c.c_bool),
@@ -219,6 +220,7 @@ class moy_touch_pt_t(_c.Structure):
     _fields_ = [
         ("down", _c.c_bool),
         ("edge", _c.c_bool),
+        ("cancel", _c.c_bool),
         ("x", _c.c_int32),
         ("y", _c.c_int32),
     ]
