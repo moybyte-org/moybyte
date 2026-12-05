@@ -1542,9 +1542,10 @@ def boom_rows(ch) -> List[Tuple[str, List[dict]]]:
     def P(**kw):
         return pose(**{**b, **kw})
     return [
-        ("inhale", [P(eyes="closed", mouth="o", sq=-2, hold=2),
-                    P(eyes="closed", mouth="o", sq=2, lift=1, planted=True, hold=3),
-                    P(eyes="closed", brows="raised", mouth="flat", sq=4, lift=2, planted=True, blush=True, hold=6)]),
+        # The breath in (a stretch), then the cheeks puffed huge: the body swollen wide and short, blushing, the headphones
+        # lifted off the head by the swell
+        ("inhale", [P(eyes="closed", mouth="o", sq=2, lift=1, planted=True, hold=1),
+                    P(eyes="closed", brows="raised", mouth="flat", sq=-5, blush=True, x_flap=1, hold=6)]),
         ("bellow", [P(eyes="happy", brows="angry", mouth="bellow", sq=-3, x_flap=1, hold=1),
                     P(eyes="happy", brows="angry", mouth="bellow", sq=-2, x_flap=2, x=1, hold=1),
                     P(eyes="happy", brows="angry", mouth="bellow", sq=-3, x_flap=1, hold=1),
