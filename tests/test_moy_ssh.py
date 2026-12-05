@@ -65,7 +65,7 @@ def _cflags():
             "-I" + TTY, "-I" + os.path.join(native, "moy_net"),
             "-I" + os.path.join(native, "moy_sh"), "-I" + os.path.join(native, "moy_store"),
             "-I" + os.path.join(native, "moy_kernel"),
-            "-DDROPBEAR_SERVER", "-DLOCALOPTIONS_H_EXISTS", "-DLTC_SOURCE",
+            "-DDROPBEAR_SERVER", "-DDROPBEAR_CLIENT", "-DLOCALOPTIONS_H_EXISTS", "-DLTC_SOURCE",
             "-D_GNU_SOURCE", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0"]
 
 
@@ -80,8 +80,9 @@ def _build(out, face=()):
              if os.path.basename(o) not in ("sh_main.o", "board_main.o")]
     srcs = [os.path.join(d, f) for top in ("src", "libtommath", "libtomcrypt")
             for d, _dirs, files in os.walk(os.path.join(DB, top))
-            for f in files if f.endswith(".c") and not f.startswith("cli-")]
-    srcs += [os.path.join(MOD, f) for f in ("moy_ssh.c", "moy_ssh_run.c", "host/ssh_main.c")]
+            for f in files if f.endswith(".c")]
+    srcs += [os.path.join(MOD, f)
+             for f in ("moy_ssh.c", "moy_ssh_run.c", "moy_ssh_cli.c", "host/ssh_main.c")]
     srcs += [os.path.join(TTY, f) for f in TTY_SOURCES]
     flags = _cflags()
     objs, procs = [], []
@@ -960,3 +961,107 @@ def test_the_consoles_fingerprint_is_the_one_ssh_sees(harness, monkeypatch):
     seen = subprocess.run(["ssh-keygen", "-lf", "-"], input=scan.stdout,
                           capture_output=True, timeout=30).stdout.decode()
     assert mine and mine.startswith("SHA256:") and mine in seen, (mine, seen)
+
+
+# -- the client (moy_ssh.h, THE CLIENT; #21) --------------------------------------
+#
+# A second harness is the client: its `cli` line starts a session to the
+# module's server, `clisend` types a line into it, and the log carries what
+# the remote printed ("CLI out", hex) and the session's end ("CLI end").
+
+@pytest.fixture(scope="module")
+def client(built):
+    out, exe = built
+    h = serve(exe, out / "client")
+    yield h
+    end(h)
+
+
+def cli_send(h, line):
+    h["server"].stdin.write(line.encode() + b"\n")
+    h["server"].stdin.flush()
+
+
+def cli_log_of(h):
+    with open(h["log"].name) as f:
+        return f.read()
+
+
+def cli_out(h):
+    """What the client's sessions printed so far, decoded."""
+    hexes = [line[8:] for line in cli_log_of(h).split("\n") if line.startswith("CLI out ")]
+    return b"".join(bytes.fromhex(x) for x in hexes).decode(errors="replace")
+
+
+def cli_until(fn, what, wait=20.0):
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.05)
+    raise AssertionError(what)
+
+
+def cli_session(h, server, password):
+    """A client session to `server` started; the count of ends before it."""
+    ends = cli_log_of(h).count("CLI end ")
+    assert say(h, "cli %d %s" % (server["port"], password), "CLI start") == "CLI start 0"
+    return ends
+
+
+def cli_ended(h, ends):
+    """The line of the session's end after `ends` earlier ones."""
+    cli_until(lambda: cli_log_of(h).count("CLI end ") > ends, "the client's session never ended")
+    text = cli_log_of(h)
+    return text[text.rindex("CLI end "):].split("\n", 1)[0]
+
+
+def test_the_client_signs_in_runs_a_shell_and_keeps_the_host_s_key(client, harness):
+    known = client["system"] / "known_hosts"
+    if known.exists():
+        known.unlink()
+    seen = cli_out(client).count("kept in known_hosts")
+    ends = cli_session(client, harness, PASSWORD)
+    cli_until(lambda: cli_out(client).count("kept in known_hosts") > seen, "no host key note")
+    cli_send(client, "clisend echo moy$((40+2))moy")
+    cli_until(lambda: "moy42moy" in cli_out(client), "the remote shell's output never came")
+    cli_send(client, "clisend exit")
+    assert "status=0" in cli_ended(client, ends)
+    line = known.read_text().strip()
+    assert line.startswith("127.0.0.1 %d SHA256:" % harness["port"]), line
+    # a second session finds the key it kept, and says nothing of it
+    ends = cli_session(client, harness, PASSWORD)
+    cli_send(client, "clisend echo again$((1+1))")
+    cli_until(lambda: "again2" in cli_out(client), "the second session's output never came")
+    cli_send(client, "clisend exit")
+    cli_ended(client, ends)
+    assert cli_out(client).count("kept in known_hosts") == seen + 1
+    assert known.read_text().strip() == line
+
+
+def test_a_host_whose_key_changed_is_refused_before_the_password(client, harness):
+    known = client["system"] / "known_hosts"
+    known.write_text("127.0.0.1 %d SHA256:%s\n" % (harness["port"], "A" * 43))
+    ends = cli_session(client, harness, PASSWORD)
+    line = cli_ended(client, ends)
+    assert "changed" in line, line
+    known.unlink()
+
+
+def test_a_wrong_password_ends_the_client_s_session_saying_so(client, harness):
+    ends = cli_session(client, harness, "not-" + PASSWORD)
+    line = cli_ended(client, ends)
+    assert "refused the password" in line, line
+
+
+def test_a_connection_in_is_closed_while_the_client_s_session_runs(client, harness):
+    ends = cli_session(client, harness, PASSWORD)
+    cli_send(client, "clisend echo up$((2+2))")
+    cli_until(lambda: "up4" in cli_out(client), "the session never came up")
+    r = ssh(client, PASSWORD, "moy@127.0.0.1", "true")
+    assert r.returncode != 0
+    cli_send(client, "clisend exit")
+    cli_ended(client, ends)
+    r = ssh(client, PASSWORD, "moy@127.0.0.1", "true")
+    assert r.returncode == 0, r.stderr

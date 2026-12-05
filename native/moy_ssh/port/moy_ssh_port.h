@@ -69,6 +69,9 @@ void moy_ssh_free(void *p);
 #define svr_ses (*moy_ssh_g_svr_ses)
 #define opts (*moy_ssh_g_opts)
 #define svr_opts (*moy_ssh_g_svr_opts)
+// the client's (moy_ssh_cli.c), where a board builds one
+#define cli_ses (*moy_ssh_g_cli_ses)
+#define cli_opts (*moy_ssh_g_cli_opts)
 #define cipher_descriptor (*moy_ssh_g_ciphers)
 #define hash_descriptor (*moy_ssh_g_hashes)
 int moy_ssh_globals(void);

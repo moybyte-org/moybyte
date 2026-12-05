@@ -89,11 +89,10 @@ index 6e1103f..6b36014 100644
  
  LTC_MUTEX_GLOBAL(ltc_hash_mutex)
  
-diff --git a/src/algo.h b/src/algo.h
-index 3572844..9fe6112 100644
+diff -ru a/src/algo.h b/src/algo.h
 --- a/src/algo.h
 +++ b/src/algo.h
-@@ -46,6 +46,20 @@ struct Algo_Type {
+@@ -46,6 +46,21 @@ struct Algo_Type {
  typedef struct Algo_Type algo_type;
  
  /* lists mapping ssh types of algorithms to internal values */
@@ -110,11 +109,12 @@ index 3572844..9fe6112 100644
 +#define ssh_delaycompress moy_ssh_g_ssh_delaycompress
 +#define ssh_nocompress moy_ssh_g_ssh_nocompress
 +int moy_ssh_algos(void);
++void moy_ssh_algos_reset(void);
 +#else
  extern algo_type sshkex[];
  extern algo_type sigalgs[];
  extern algo_type sshciphers[];
-@@ -53,6 +67,7 @@ extern algo_type sshhashes[];
+@@ -53,6 +68,7 @@ extern algo_type sshhashes[];
  extern algo_type ssh_compress[];
  extern algo_type ssh_delaycompress[];
  extern algo_type ssh_nocompress[];
@@ -151,11 +151,10 @@ index 306af94..a283174 100644
  
  	/* exit details */
  	struct exitinfo exit;
-diff --git a/src/common-algo.c b/src/common-algo.c
-index c68eafb..4e38bdb 100644
+diff -ru a/src/common-algo.c b/src/common-algo.c
 --- a/src/common-algo.c
 +++ b/src/common-algo.c
-@@ -125,7 +125,11 @@ const struct dropbear_hash dropbear_nohash =
+@@ -125,7 +125,11 @@ const struct dropbear_hash dropbear_noha
   * The ordering here is important for the client - the first mode
   * that is also supported by the server will get used. */
  
@@ -222,7 +221,7 @@ index c68eafb..4e38bdb 100644
  #if DROPBEAR_ED25519
  	{"ssh-ed25519", DROPBEAR_SIGNATURE_ED25519, NULL, 1, NULL},
  #if DROPBEAR_SK_ED25519
-@@ -304,7 +328,11 @@ volatile int64_t crypto_int64_optblocker = 0;
+@@ -304,7 +328,11 @@ volatile int64_t crypto_int64_optblocker
  
  
  /* data == NULL for non-kex algorithm identifiers */
@@ -234,7 +233,7 @@ index c68eafb..4e38bdb 100644
  #if DROPBEAR_SNTRUP761
  	{"sntrup761x25519-sha512", 0, &kex_sntrup761, 1, NULL},
  	{"sntrup761x25519-sha512@openssh.com", 0, &kex_sntrup761, 1, NULL},
-@@ -623,3 +651,36 @@ check_user_algos(const char* user_algo_list, algo_type * algos,
+@@ -623,3 +651,54 @@ check_user_algos(const char* user_algo_l
  	return n;
  }
  #endif /* DROPBEAR_USER_ALGO_LIST */
@@ -269,6 +268,24 @@ index c68eafb..4e38bdb 100644
 +		| moy_algos_copy(&moy_ssh_g_ssh_nocompress, moy_ssh_nocompress, sizeof moy_ssh_nocompress)
 +		| moy_algos_copy(&moy_ssh_g_sigalgs, moy_sigalgs, sizeof moy_sigalgs)
 +		| moy_algos_copy(&moy_ssh_g_sshkex, moy_sshkex, sizeof moy_sshkex);
++}
++
++/* Every list back to the build's tables: a client's session starts and ends
++ * so (moy_ssh_cli.c), so neither role's marks (the strict-kex markers each
++ * role's algos_initialise turns off) reach the other's next session. */
++void moy_ssh_algos_reset(void) {
++	if (moy_ssh_algos() != 0) {
++		return;
++	}
++	memcpy(moy_ssh_g_sshciphers, moy_sshciphers, sizeof moy_sshciphers);
++	memcpy(moy_ssh_g_sshhashes, moy_sshhashes, sizeof moy_sshhashes);
++#ifndef DISABLE_ZLIB
++	memcpy(moy_ssh_g_ssh_compress, moy_ssh_compress, sizeof moy_ssh_compress);
++	memcpy(moy_ssh_g_ssh_delaycompress, moy_ssh_delaycompress, sizeof moy_ssh_delaycompress);
++#endif
++	memcpy(moy_ssh_g_ssh_nocompress, moy_ssh_nocompress, sizeof moy_ssh_nocompress);
++	memcpy(moy_ssh_g_sigalgs, moy_sigalgs, sizeof moy_sigalgs);
++	memcpy(moy_ssh_g_sshkex, moy_sshkex, sizeof moy_sshkex);
 +}
 +#endif
 diff --git a/src/common-channel.c b/src/common-channel.c
@@ -1113,7 +1130,7 @@ diff -ru a/src/cli-auth.c b/src/cli-auth.c
  
  /* Send a "none" auth request to get available methods */
  void cli_auth_getmethods() {
-@@ -360,7 +363,12 @@
+@@ -360,7 +363,12 @@ char* getpass_or_cancel(const char* prom
  	}
  
  	if (!cli_opts.batch_mode) {
@@ -1139,7 +1156,7 @@ diff -ru a/src/cli-authinteract.c b/src/cli-authinteract.c
  
  #if DROPBEAR_CLI_INTERACT_AUTH
  
-@@ -39,6 +42,13 @@
+@@ -39,6 +42,13 @@ static char* get_response(char* prompt)
  	char buf[DROPBEAR_MAX_CLI_PASS];
  	char* ret = NULL;
  
@@ -1166,7 +1183,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  
  static void cli_closechansess(const struct Channel *channel);
  static int cli_initchansess(struct Channel *channel);
-@@ -95,6 +98,12 @@
+@@ -95,6 +98,12 @@ static void cli_closechansess(const stru
  /* Taken from OpenSSH's sshtty.c:
   * RCSID("OpenBSD: sshtty.c,v 1.5 2003/09/19 17:43:35 markus Exp "); */
  static void cli_tty_setup() {
@@ -1179,7 +1196,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  
  	struct termios tio;
  
-@@ -133,6 +142,10 @@
+@@ -133,6 +142,10 @@ static void cli_tty_setup() {
  }
  
  void cli_tty_cleanup() {
@@ -1190,7 +1207,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  
  	TRACE(("enter cli_tty_cleanup"))
  
-@@ -162,6 +175,15 @@
+@@ -162,6 +175,15 @@ static void put_termcodes() {
  
  	TRACE(("enter put_termcodes"))
  
@@ -1206,7 +1223,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  	if (tcgetattr(STDIN_FILENO, &tio) == -1) {
  		dropbear_log(LOG_WARNING, "Failed reading termmodes");
  		buf_putint(ses.writepayload, 1); /* Just the terminator */
-@@ -229,7 +251,19 @@
+@@ -229,7 +251,19 @@ static void put_winsize() {
  
  	struct winsize ws;
  
@@ -1226,7 +1243,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  		/* Some sane defaults */
  		ws.ws_row = 25;
  		ws.ws_col = 80;
-@@ -297,7 +331,13 @@
+@@ -297,7 +331,13 @@ static void send_chansess_pty_req(const
  	encrypt_packet();
  
  	/* Set up a window-change handler */
@@ -1240,7 +1257,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  		dropbear_exit("Signal error");
  	}
  	TRACE(("leave send_chansess_pty_req"))
-@@ -333,6 +373,17 @@
+@@ -333,6 +373,17 @@ static void send_chansess_shell_req(cons
  
  /* Shared for normal client channel and netcat-alike */
  static int cli_init_stdpipe_sess(struct Channel *channel) {
@@ -1271,7 +1288,7 @@ diff -ru a/src/cli-kex.c b/src/cli-kex.c
  
  
  static void checkhostkey(const unsigned char* keyblob, unsigned int keybloblen);
-@@ -324,6 +327,16 @@
+@@ -324,6 +327,16 @@ out:
  }
  
  static void checkhostkey(const unsigned char* keyblob, unsigned int keybloblen) {
@@ -1306,7 +1323,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  static void cli_finished(void) ATTRIB_NORETURN;
  static void recv_msg_service_accept(void);
  static void cli_session_cleanup(void);
-@@ -110,6 +114,23 @@
+@@ -110,6 +114,23 @@ void cli_connected(int result, int sock,
  }
  
  void cli_session(int sock_in, int sock_out, struct dropbear_progress_connection *progress, pid_t proxy_cmd_pid) {
@@ -1330,7 +1347,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  
  	common_session_init(sock_in, sock_out);
  
-@@ -132,11 +153,6 @@
+@@ -132,11 +153,6 @@ void cli_session(int sock_in, int sock_o
  	kexfirstinitialise(); /* initialise the kex state */
  
  	send_msg_kexinit();
@@ -1342,7 +1359,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  }
  
  #if DROPBEAR_KEX_FIRST_FOLLOWS
-@@ -155,12 +171,14 @@
+@@ -155,12 +171,14 @@ static void cli_session_init(pid_t proxy
  
  	/* We store std{in,out,err}'s flags, so we can set them back on exit
  	 * (otherwise busybox's ash isn't happy */
@@ -1357,7 +1374,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  
  	cli_ses.retval = EXIT_SUCCESS; /* Assume it's clean if we don't get a
  									  specific exit status */
-@@ -278,6 +296,7 @@
+@@ -278,6 +296,7 @@ static void cli_sessionloop() {
  			}
  #endif
  
@@ -1365,7 +1382,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  			if (cli_opts.backgrounded) {
  				int devnull;
  				/* keeping stdin open steals input from the terminal and
-@@ -293,6 +312,7 @@
+@@ -293,6 +312,7 @@ static void cli_sessionloop() {
  							errno, strerror(errno));
  				}
  			}
@@ -1373,7 +1390,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  			
  #if DROPBEAR_CLI_NETCAT
  			if (cli_opts.netcat_host) {
-@@ -347,6 +367,7 @@
+@@ -347,6 +367,7 @@ void kill_proxy_command(void) {
  }
  
  static void cli_session_cleanup(void) {
@@ -1381,7 +1398,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  
  	if (!ses.init_done) {
  		return;
-@@ -370,6 +391,7 @@
+@@ -370,12 +391,17 @@ static void cli_session_cleanup(void) {
  	if (cli_ses.server_sig_algs) {
  		buf_free(cli_ses.server_sig_algs);
  	}
@@ -1389,7 +1406,17 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  }
  
  static void cli_finished() {
-@@ -435,7 +457,12 @@
+ 	TRACE(("cli_finished()"))
+ 
+ 	session_cleanup();
++#if DROPBEAR_MOY
++	/* the console lives on: the session's end, the remote's status with it */
++	moy_ssh_cli_exit_jump(cli_ses.retval, "the connection closed");
++#endif
+ 	exit(cli_ses.retval);
+ }
+ 
+@@ -435,7 +461,12 @@ void cli_dropbear_exit(int exitcode, con
  
  	/* Do the cleanup first, since then the terminal will be reset */
  	session_cleanup();
@@ -1403,7 +1430,7 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  #if DROPBEAR_FUZZ
      if (fuzz.do_jmp) {
          longjmp(fuzz.jmp, 1);
-@@ -462,6 +489,12 @@
+@@ -462,6 +493,12 @@ void cli_dropbear_log(int priority, cons
  
  	vsnprintf(printbuf, sizeof(printbuf), format, param);
  

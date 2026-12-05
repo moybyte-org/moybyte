@@ -398,6 +398,10 @@ static void cli_finished() {
 	TRACE(("cli_finished()"))
 
 	session_cleanup();
+#if DROPBEAR_MOY
+	/* the console lives on: the session's end, the remote's status with it */
+	moy_ssh_cli_exit_jump(cli_ses.retval, "the connection closed");
+#endif
 	exit(cli_ses.retval);
 }
 

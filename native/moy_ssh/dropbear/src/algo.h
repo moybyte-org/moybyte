@@ -59,6 +59,7 @@ extern algo_type *moy_ssh_g_sshkex, *moy_ssh_g_sigalgs, *moy_ssh_g_sshciphers,
 #define ssh_delaycompress moy_ssh_g_ssh_delaycompress
 #define ssh_nocompress moy_ssh_g_ssh_nocompress
 int moy_ssh_algos(void);
+void moy_ssh_algos_reset(void);
 #else
 extern algo_type sshkex[];
 extern algo_type sigalgs[];

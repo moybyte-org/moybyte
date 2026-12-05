@@ -351,12 +351,15 @@ int main(int argc, char **argv) {
     pthread_t t;
     pthread_create(&t, NULL, console, NULL);
     fcntl(0, F_SETFL, fcntl(0, F_GETFL, 0) | O_NONBLOCK);
-    char line[16];
+    char line[256];
     size_t ln = 0;
     int web_fd = -1;
     pid_t web_pid = 0;
     uint32_t ended = UINT32_MAX;
     int listening = -1, parked = -1;
+    // the client (moy_ssh.h, THE CLIENT): the console's end, and whether its
+    // session's end was said
+    int cli_fd = -1, cli_said = 1;
     for (;;) {
         char c;
         while (read(0, &c, 1) == 1) {
@@ -373,6 +376,27 @@ int main(int argc, char **argv) {
                 int r = moy_tty_open(MOY_TTY_WEB, "sleep 30", 0, 80, 24, NULL, &web_fd, &web_pid);
                 printf("WEB %d\n", r);
                 fflush(stdout);
+            } else if (strncmp(line, "cli ", 4) == 0) {
+                char port[8] = {0}, pw[128] = {0};
+                sscanf(line + 4, "%7s %127s", port, pw);
+                moy_ssh_cli_req_t req = {"moy", "127.0.0.1", port, pw, s_system, 80, 24};
+                int r = moy_ssh_cli_start(&req);
+                if (r >= 0) {
+                    cli_fd = r;
+                    fcntl(cli_fd, F_SETFL, fcntl(cli_fd, F_GETFL, 0) | O_NONBLOCK);
+                    cli_said = 0;
+                }
+                printf("CLI start %d\n", r < 0 ? r : 0);
+                fflush(stdout);
+            } else if (strncmp(line, "clisend ", 8) == 0 && cli_fd >= 0) {
+                char out[260];
+                int k = snprintf(out, sizeof out, "%s\n", line + 8);
+                (void)!write(cli_fd, out, k);
+            } else if (strcmp(line, "cliclose") == 0 && cli_fd >= 0) {
+                close(cli_fd);
+                cli_fd = -1;
+            } else if (strcmp(line, "clistop") == 0) {
+                moy_ssh_cli_stop();
             } else if (strcmp(line, "noweb") == 0 && web_fd >= 0) {
                 moy_tty_signal(web_pid, SIGINT);
                 close(web_fd);
@@ -380,6 +404,31 @@ int main(int argc, char **argv) {
                 moy_tty_reap_all(MOY_TTY_WEB, 5000);
                 moy_tty_hold(MOY_TTY_WEB, 0);
                 printf("NOWEB\n");
+                fflush(stdout);
+            }
+        }
+        if (cli_fd >= 0) {
+            unsigned char b[512];
+            ssize_t k;
+            while ((k = read(cli_fd, b, sizeof b)) > 0) {
+                printf("CLI out ");
+                for (ssize_t i = 0; i < k; i++) {
+                    printf("%02x", b[i]);
+                }
+                printf("\n");
+            }
+            fflush(stdout);
+        }
+        if (!cli_said) {
+            char why[160];
+            int status;
+            if (moy_ssh_cli_ended(why, sizeof why, &status)) {
+                cli_said = 1;
+                if (cli_fd >= 0) {
+                    close(cli_fd);
+                    cli_fd = -1;
+                }
+                printf("CLI end status=%d why=%s\n", status, why);
                 fflush(stdout);
             }
         }
