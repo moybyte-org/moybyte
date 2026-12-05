@@ -569,8 +569,9 @@ enum {
 };
 // A widget whose caller draws an icon image (or its own glyph) between the
 // frame and the content draws in two calls, FRAME then CONTENT; every other
-// call is ALL.
-enum { MOY_UI_PHASE_FRAME = 1, MOY_UI_PHASE_CONTENT = 2, MOY_UI_PHASE_ALL = 3 };
+// call is ALL. AGAIN beside them: the part drawn once more under a clip (a
+// group's rounded foot over its last row), its focus mark counted no more.
+enum { MOY_UI_PHASE_FRAME = 1, MOY_UI_PHASE_CONTENT = 2, MOY_UI_PHASE_ALL = 3, MOY_UI_PHASE_AGAIN = 4 };
 
 // The six-state ladder: flags' on/hot/disabled, and `interact` (PRESSED,
 // HOVER or -1) from the pointer pump.
@@ -654,7 +655,8 @@ typedef struct {
 int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
                   const moy_ui_button_t *k, int phase);
 // Button b's focus ring alone, where its theme's focus mark is a ring (0 where
-// it is not): its foot drawn again over the row drawn flush under it.
+// it is not): its foot drawn again over the row drawn flush under it, a mark
+// counted no more.
 int moy_ui_button_ring(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
                        const moy_ui_button_t *k);
 int moy_ui_button_x(moy_ui_box_t b, int flags, moy_ui_span_t label, int fs);

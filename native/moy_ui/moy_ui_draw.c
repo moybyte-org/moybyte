@@ -573,14 +573,17 @@ static int clears(int a, int b) {
 }
 
 // The marks of a part of item kind `kind` with `flags` on box b: drawn where
-// `draw`, and *ink and *on (the field under the text, none over a mark)
-// follow them; `r` is the part's corner radius, which its marks follow, and
-// `danger` says its ink is a danger ink, which a focus fill keeps (L5).
+// `draw` (MOY_UI_PHASE_FRAME; with MOY_UI_PHASE_AGAIN, a focus mark drawn once
+// more, counted no more), and *ink and *on (the field under the text, none
+// over a mark) follow them; `r` is the part's corner radius, which its marks
+// follow, and `danger` says its ink is a danger ink, which a focus fill keeps (L5).
 static void part_marks(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, int fs, int draw,
                        int kind, int r, int danger, int *ink, int *on) {
     const moy_ui_marks_t *m = moy_ui_marks();
     int field = *on;
-    int mi, how = draw ? 0 : MOY_UI_MARK_INK;
+    int again = draw & MOY_UI_PHASE_AGAIN;
+    int mi, how = (draw & MOY_UI_PHASE_FRAME ? 0 : MOY_UI_MARK_INK) | (again ? MOY_UI_MARK_AGAIN : 0);
+    draw &= MOY_UI_PHASE_FRAME;
     if (flags & MOY_UI_F_ON) {
         moy_ui_current_in(s, b, kind, r, how | (s->shown ? 0 : MOY_UI_MARK_BACK), fs,
                           &mi, 0);
@@ -595,8 +598,8 @@ static void part_marks(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, int fs
         if (field >= 0 && fc >= 0 && k->mark != MOY_UI_MK_RING && k->mark != MOY_UI_MK_FILL
             && !clears(fc, field)) {
             if (draw) {
-                moy_ui_focus_in(s, b, kind, r, MOY_UI_MARK_RING | MOY_UI_MARK_COUNT, fs, NULL,
-                                &mi, 0);
+                moy_ui_focus_in(s, b, kind, r, MOY_UI_MARK_RING | (again ? 0 : MOY_UI_MARK_COUNT), fs,
+                                NULL, &mi, 0);
             }
             return;
         }
@@ -1131,7 +1134,8 @@ int moy_ui_button_ring(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int fla
     int danger = kind == MOY_UI_K_BUTTON_DANGER;
     int mi = !danger ? -1 : k->colors[1] != MOY_UI_FROM_STYLE ? k->colors[1] : bs.c[1];
     moy_ui_focus_in(s, b, MOY_UI_ITEM_CELL, br,
-                    ((flags & MOY_UI_F_ON) ? MOY_UI_MARK_BOTH : 0) | (danger ? MOY_UI_MARK_DANGER : 0),
+                    MOY_UI_MARK_AGAIN | ((flags & MOY_UI_F_ON) ? MOY_UI_MARK_BOTH : 0)
+                        | (danger ? MOY_UI_MARK_DANGER : 0),
                     k->fs, NULL, &mi, 0);
     return 1;
 }
@@ -1186,7 +1190,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
         }
     }
     int br = !shaped ? 0 : bs.shape == BTN_CIRCLE ? (w < h ? w : h) / 2 : bs.r;
-    part_marks(s, b, flags, fs, phase & MOY_UI_PHASE_FRAME, MOY_UI_ITEM_CELL, br,
+    part_marks(s, b, flags, fs, phase & (MOY_UI_PHASE_FRAME | MOY_UI_PHASE_AGAIN), MOY_UI_ITEM_CELL, br,
                kind == MOY_UI_K_BUTTON_DANGER, &ink, &on);
     if (!(phase & MOY_UI_PHASE_CONTENT)) {
         return MOY_UI_OK;
