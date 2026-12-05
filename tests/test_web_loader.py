@@ -60,6 +60,19 @@ def test_the_loader_stays_under_its_budget():
         "the loader is %d B gzipped, over its %d B budget" % (len(gz), gen_web_blob.LOADER_BUDGET)
 
 
+def test_the_loader_paints_nothing_but_the_animation_first():
+    """THE START: before its script runs the loader's page is the splash's
+    ground alone (the card hidden and empty), and its script paints the
+    first frame before it says anything; only no-JS shows words."""
+    page = gen_web_blob.loader_page([gen_web_blob.SITE_MIRROR])
+    body = page.split("<body>", 1)[1].split("<script>", 1)[0]
+    shown = re.sub(r"<noscript>.*?</noscript>", "", body, flags=re.S)
+    assert re.sub(r"<[^>]*>|\s", "", shown) == "", body
+    assert "<div id=s hidden></div>" in shown and "<canvas id=cv>" in shown
+    script = page.split("<script>", 1)[1]
+    assert script.index("tick();") < script.index("say(")
+
+
 def _c_bytes(text, name):
     m = re.search(r"const unsigned char %s\[\d*\] = \{([^}]*)\};" % name, text)
     return bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", m.group(1)))

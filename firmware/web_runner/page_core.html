@@ -28,14 +28,16 @@
 /* The page's colour scheme, data-scheme on <html> (the script's first lines
    set it): Night's ground under the gamepad's PICO-8 colours, and Day's, the
    project site's Moy Day (native/moy_ui/themes/moy.json), with its accent on
-   A. Until the script runs, the browser's own scheme picks. */
-:root{--pg:#0b0f1a;--pg-ink:#c2c3c7;--joy-bg:#1d2b53;--joy-line:#29366f;--th-bg:#5f6f9f;
+   A. Until the script runs, the browser's own scheme picks. --cv is the
+   ground of the splash the scheme picks (MoyBoot.NIGHT's or DAY's first
+   word): the canvas wears it until the start's first frame (THE START). */
+:root{--pg:#0b0f1a;--cv:#081021;--pg-ink:#c2c3c7;--joy-bg:#1d2b53;--joy-line:#29366f;--th-bg:#5f6f9f;
 --edge:#c2c3c7;--a-bg:#7e2553;--a-ink:#fff1e8;--b-bg:#29366f;--b-ink:#fff1e8;
 --s-bg:#5f574f;--s-ink:#fff1e8}
-@media (prefers-color-scheme:light){html:not([data-scheme]){--pg:#eceef3;--pg-ink:#5f6478;
+@media (prefers-color-scheme:light){html:not([data-scheme]){--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478;
 --joy-bg:#ffffff;--joy-line:#cfd3dc;--th-bg:#f4f5f8;--edge:#8f94a3;--a-bg:#4c3fd6;
 --a-ink:#ffffff;--b-bg:#ffffff;--b-ink:#4c3fd6;--s-bg:#ffffff;--s-ink:#15161d}}
-html[data-scheme=light]{--pg:#eceef3;--pg-ink:#5f6478;--joy-bg:#ffffff;--joy-line:#cfd3dc;
+html[data-scheme=light]{--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478;--joy-bg:#ffffff;--joy-line:#cfd3dc;
 --th-bg:#f4f5f8;--edge:#8f94a3;--a-bg:#4c3fd6;--a-ink:#ffffff;--b-bg:#ffffff;--b-ink:#4c3fd6;
 --s-bg:#ffffff;--s-ink:#15161d}
 html,body{margin:0;height:100%;background:var(--pg);color:var(--pg-ink);
@@ -79,7 +81,7 @@ canvas,#ctl,#ctl *{touch-action:none;-webkit-user-select:none;user-select:none;
    The canvas takes the keyboard (tabindex, focused at boot) and is the whole
    console, so it wears no focus ring: Chrome's is a 1px #101010 line around
    it, which a frame the canvas fills shows along its edges. */
-canvas{image-rendering:pixelated;background:#000;border:0;outline:0;
+canvas{image-rendering:pixelated;background:var(--cv);border:0;outline:0;
 width:min(96vw,112vh);height:auto;max-width:100%;touch-action:none;cursor:default}
 /* Control sizes scale with the viewport (min(px, vw)): full desktop-tablet size when the
    width allows, proportionally smaller on narrow phones -- adding the ⌨ button made the

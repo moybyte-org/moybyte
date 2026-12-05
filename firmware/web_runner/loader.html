@@ -1,15 +1,16 @@
 <!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Moybyte</title>
 <style>
-:root{color-scheme:light dark;--g:#eceef3;--c:#fff;--t:#15161d;--d:#5f6478;--a:#4c3fd6;--e:#cfd3dc}
-@media(prefers-color-scheme:dark){:root{--g:#0b0f1a;--c:#181b38;--t:#eef0fb;--d:#a1a6cc;--a:#b6a8f7;--e:#33385f}}
-body{font:16px/1.4 system-ui,sans-serif;margin:16px;background:var(--g);color:var(--t)}
+:root{color-scheme:light dark;--b:#efeff7;--g:#eceef3;--c:#fff;--t:#15161d;--d:#5f6478;--a:#4c3fd6;--e:#cfd3dc}
+@media(prefers-color-scheme:dark){:root{--b:#081021;--g:#0b0f1a;--c:#181b38;--t:#eef0fb;--d:#a1a6cc;--a:#b6a8f7;--e:#33385f}}
+body{font:16px/1.4 system-ui,sans-serif;margin:16px;background:var(--b);color:var(--t)}
 #cv{position:fixed;inset:0;margin:auto;image-rendering:pixelated}
-#s{position:relative;max-width:440px;margin:0 auto;padding:20px;border-radius:8px;background:var(--c);border:1px solid var(--e);accent-color:var(--a)}
+#s,#n{position:relative;max-width:440px;margin:0 auto;padding:20px;border-radius:8px;background:var(--c);border:1px solid var(--e);accent-color:var(--a)}
 #s p{margin:.8em 0}#s p+p{color:var(--d)}
 #s button{font:inherit;padding:.7em 1.2em;margin:1em .6em 0 0;border-radius:4px;border:1px solid var(--e);background:var(--g);color:var(--t)}
 #s .p{background:var(--a);border-color:var(--a);color:var(--c);font-weight:600}
 </style>
-<body><canvas id=cv></canvas><div id=s>Loading the console...</div>
+<body><canvas id=cv></canvas><div id=s hidden></div>
+<noscript><div id=n>The console runs on JavaScript, which this browser has turned off.</div></noscript>
 <script>
 @BOOT_ANIM@
 // The loader (docs/web_console_online_2026-11.md §3): the page a board's root
@@ -30,14 +31,18 @@ const say = (t) => { S.textContent = t; }, wait = (ms) => new Promise((ok) => se
 // (boot_anim.js, MoyBoot) while the pack downloads, then holds its last
 // picture, the splash, with the splash's bar filling under the wordmark (the
 // pack's bytes to 750 of 1000). The console page this writes goes on from
-// this clock and this bar (self.moyStart). The card shows only a question
-// or a failure while it plays; its lines are kept in it.
+// this clock and this bar (self.moyStart). Nothing but the animation paints
+// first: until the script runs, the page is the ground of the splash this
+// browser's scheme picks (--b, MoyBoot.DAY's or NIGHT's first word), and the
+// script paints the ground MoyBoot.kept picks and the first frame before
+// anything else. The card, hidden and empty in the page, shows only a
+// question or a failure; the boot's lines are kept in it.
 const ST = self.moyStart = { t0: T0, pm: 0, stop: false, n: 0 };
 const at = (pm) => { if (pm > ST.pm) ST.pm = Math.min(1000, pm); };
 const show = (on) => { S.hidden = !on; };
 (() => {
 const B = self.MoyBoot, cv = document.getElementById("cv"), g = cv && cv.getContext && cv.getContext("2d");
-if (!B || !g || typeof requestAnimationFrame != "function") return;
+if (!B || !g || typeof requestAnimationFrame != "function") { show(true); return; }
 // The console page's glass (page_core.html's glassPlan): the desk's at the
 // largest whole scale that holds 1024x600, else a phone's 240 rows (320x240
 // held upright) or a window's largest that holds 320x240.
@@ -47,7 +52,9 @@ const [W, H] = iw >= 1024 && ih >= 600 ? most(1024, 600)
 : matchMedia("(pointer: coarse)").matches ? (iw * 3 >= ih * 4 ? [Math.round(240 * iw / ih), 240] : [320, 240]) : most(320, 240);
 const q = new URLSearchParams(location.search).get("scheme");
 const k = B.kept(q ? q != "light" : !matchMedia("(prefers-color-scheme: light)").matches);
-const anim = k.anim && !/[?&]dev=1/.test(location.search);
+const anim = k.anim && !/[?&]dev=1/.test(location.search), c = new Uint32Array(1);
+B.rgba([k.pal[0]], c);
+document.body.style.background = "rgb(" + (c[0] & 255) + "," + (c[0] >> 8 & 255) + "," + (c[0] >> 16 & 255) + ")";
 cv.width = W; cv.height = H;
 const s = Math.min(iw / W, ih / H);
 cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
@@ -62,7 +69,6 @@ else if (anim && t < B.DURATION) { if (drawn == -1) return; B.frame(fb, W, H, B.
 else { if (drawn == ST.pm) return; B.frame(fb, W, H, B.STILL, k.pal); B.bar(fb, W, H, k.pal, ST.pm); drawn = ST.pm; }
 B.rgba(fb, px); g.putImageData(img, 0, 0); ST.n++;
 };
-show(false);
 tick();
 })();
 const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, "0")).join("");
