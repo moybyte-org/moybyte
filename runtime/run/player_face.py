@@ -484,6 +484,13 @@ class AppFace:
         self.pad |= bit
         self._owe = max(self._owe, 1)
 
+    def take_pad(self):
+        """The X and Y the system menu pressed since the run's last frame,
+        handed to its next one once."""
+        pad = self.pad
+        self.pad = 0
+        return pad
+
     def back_offered(self):
         """Whether a UI tree app's declared back is on offer, a page of its
         own or not (Notes' open note, which its back closes)."""

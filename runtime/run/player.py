@@ -408,6 +408,7 @@ class Player(PlayerDiag):
         self._ui_close = face.close
         self._ui_still = face.still
         self._ui_unchanged = face.unchanged
+        self._take_pad = face.take_pad
         self._resume_from_front = pace.resume_from_front
         self._front_again = pace.front_again
 
@@ -2012,10 +2013,8 @@ class Player(PlayerDiag):
                     _steps(ws.input, s, 0)
                     _ui_draw._C.api_run_steps(s[0], s[1])
                     inp = ws.input              # the pad's X and Y, which no cart reads: the page's roles'
-                    face = self.face            # (and the ones the system menu pressed)
                     _ui_draw._C.api_run_pad((1 if inp.pressed("x") else 0) | (2 if inp.pressed("y") else 0)
-                                            | face.pad)
-                    face.pad = 0
+                                            | self._take_pad())     # (and the ones the system menu pressed)
                 if self.ui is not None and lua is None:
                     self._ui_begin(ws, render)
                 elif (lua is not None and getattr(ws.input, "last_key", 0) == _ui_draw.KEY_PASTE
