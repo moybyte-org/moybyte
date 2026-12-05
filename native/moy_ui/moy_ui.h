@@ -1377,12 +1377,15 @@ size_t moy_ui_fit(uint32_t font, moy_ui_span_t t, int maxw, int scale, int *ell)
 // text's whole), their width in the font and at the scale that draw it, the
 // room the primitive fitted it to (-1: it fitted it to none), where it drew
 // (x, y, the line's top left; 0, 0 for a text cut to nothing, which draws
-// none) and how (MOY_UI_FIT_*). Text from the string table and each copy a
+// none), the rows its ink may reach down from there (the font's `h` at the
+// scale), the clip it drew under (x0, y0, x1, y1, ends excluded, in the
+// coordinates x and y are in; NULL for a text cut to nothing) and how
+// (MOY_UI_FIT_*). Text from the string table and each copy a
 // text effect draws under its text report nothing. NULL, the default and a
 // board's only value, taps nothing; a host's checks set it around a frame.
 enum { MOY_UI_FIT_WHOLE = 0, MOY_UI_FIT_ELLIPSIS = 1, MOY_UI_FIT_CUT = 2 };
-typedef void (*moy_ui_fit_fn)(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int room,
-                              int how);
+typedef void (*moy_ui_fit_fn)(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int h,
+                              const int32_t clip[4], int room, int how);
 void moy_ui_fit_tap(moy_ui_fit_fn fn, void *ud);
 // The look's `keycap` fields (moy_ui_depth_use reads them): look colours,
 // MOY_THEME_NONE where silent; alpha 0..255.

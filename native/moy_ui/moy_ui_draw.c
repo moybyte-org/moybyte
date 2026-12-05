@@ -212,6 +212,12 @@ moy_ui_span_t moy_ui_dots(int ell) {
     return r;
 }
 
+// The rows a line of `font` at `scale` may ink, down from its top.
+static int fit_h(uint32_t font, int scale) {
+    moy_font_info_t i;
+    return moy_font_info(font, &i) ? i.h * scale : 0;
+}
+
 size_t moy_ui_fit(uint32_t font, moy_ui_span_t t, int maxw, int scale, int *ell) {
     size_t k = ell != NULL ? moy_ui_cut_text(font, t.p, t.n, maxw, scale, ell)
                            : moy_text_fit_px(font, t.p, t.n, maxw, scale);
@@ -220,7 +226,7 @@ size_t moy_ui_fit(uint32_t font, moy_ui_span_t t, int maxw, int scale, int *ell)
         int w = moy_text_width(font, t.p, t.n, scale);
         if (k == 0) {
             fit.p = NULL;   // nothing of it draws: told now
-            fit.fn(fit.ud, t.p, t.n, 0, 0, w, maxw, how);
+            fit.fn(fit.ud, t.p, t.n, 0, 0, w, 0, NULL, maxw, how);
         } else {
             fit.p = t.p, fit.n = t.n, fit.kept = k, fit.w = w, fit.room = maxw, fit.how = how;
         }
@@ -228,15 +234,18 @@ size_t moy_ui_fit(uint32_t font, moy_ui_span_t t, int maxw, int scale, int *ell)
     return k;
 }
 
-static void fit_told(const uint8_t *s, size_t n, uint32_t font, int scale, int x, int y) {
+static void fit_told(const moy_text_target_t *t, const uint8_t *s, size_t n, uint32_t font, int scale,
+                     int x, int y) {
     if (fit.mute || n == 0) {
         return;
     }
+    int32_t clip[4] = {t->cx0 + t->cam_x, t->cy0 + t->cam_y, t->cx1 + t->cam_x, t->cy1 + t->cam_y};
     if (fit.p == s && fit.kept == n) {
         fit.p = NULL;
-        fit.fn(fit.ud, s, fit.n, x, y, fit.w, fit.room, fit.how);
+        fit.fn(fit.ud, s, fit.n, x, y, fit.w, fit_h(font, scale), clip, fit.room, fit.how);
     } else {
-        fit.fn(fit.ud, s, n, x, y, moy_text_width(font, s, n, scale), -1, MOY_UI_FIT_WHOLE);
+        fit.fn(fit.ud, s, n, x, y, moy_text_width(font, s, n, scale), fit_h(font, scale), clip, -1,
+               MOY_UI_FIT_WHOLE);
     }
 }
 
@@ -246,7 +255,7 @@ static void text_col(draw_t *d, int table, const uint8_t *s, size_t n, int x, in
                    p);
     d->row->st[MOY_ST_N_TEXT]++;
     if (fit.fn != NULL && !table) {
-        fit_told(s, n, d->f.id, d->tfs, x, y);
+        fit_told(&d->t, s, n, d->f.id, d->tfs, x, y);
     }
 }
 

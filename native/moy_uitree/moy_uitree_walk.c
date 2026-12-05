@@ -4394,7 +4394,8 @@ static void canvas_draw(uit_t *e, int k, int model, int row, int x, int y, int w
 // -- the fit report (`uit_fits`) ---------------------------------------------------------
 
 // A text the toolkit drew, for the node being drawn (moy_ui_fit_fn).
-static void fit_told(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int room, int how)
+static void fit_told(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int h, const int32_t clip[4],
+                     int room, int how)
 {
     uit_t *e = ud;
     char id[UIT_ID_MAX + 1] = "";
@@ -4403,8 +4404,11 @@ static void fit_told(void *ud, const uint8_t *p, size_t n, int x, int y, int w, 
         node_id(e, e->fit_k, e->fit_model, e->fit_row, id);
         kind = NODE(e->fit_k)->kind;
     }
-    uit_buf_printf(&e->fits, "%s\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%.*s\x1e", id, kind, how, x, y, w, room,
-                   (int)n, (const char *)p);
+    int32_t c[4] = {x, y, x + w, y + h};
+    if (clip != NULL)
+        memcpy(c, clip, sizeof c);
+    uit_buf_printf(&e->fits, "%s\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%d\x1f%.*s\x1e", id,
+                   kind, how, x, y, w, h, (int)c[0], (int)c[1], (int)c[2], (int)c[3], room, (int)n, (const char *)p);
 }
 
 void uit_fits_on(uit_t *e, int on)

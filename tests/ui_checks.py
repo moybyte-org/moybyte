@@ -85,7 +85,7 @@ def fits(eng, content):
     lies inside the frame's columns, past which the window cuts it."""
     out = []
     x0, x1 = content[0], content[0] + content[2]
-    for key, kind, how, x, y, w, room, text in set(eng.fits()):
+    for key, kind, how, x, y, w, _h, _clip, room, text in set(eng.fits()):
         if how == CUT:
             out.append("%s %r: %r is %d px in a room of %d, cut with no ellipsis"
                        % (kind, key, text, w, room))
