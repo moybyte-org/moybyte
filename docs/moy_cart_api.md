@@ -1031,6 +1031,13 @@ however it ends. A colour is `0xRRGGBB`:
 them by handle, `dev_open("leds")` (`docs/app_api_v1.md` §10;
 `native/moy_kernel/moy_dev.h` has its keys). Pin Light (`system_carts/moybyte.pin_light.moy`) lights the bar.
 
+**A radio port** (`dev_open("net", "port=N")`, the `multiplayer`
+permission) is a socket between programs on consoles in range, the way Moy
+Party Pack talks to its guests. Its owner says whether its game still takes
+players: `dev_set(h, "gather=0")` as a game starts, `"gather=1"` back in its
+lobby, which is all that lets consoles on two Wi-Fi channels meet without
+deafening a game under way (`docs/app_api_v1.md` §10 has the port).
+
 ## A compiled cart's Moybyte verbs
 
 A `"runtime": "wasm"` cart imports moy-spec's verbs from module `"moy"`

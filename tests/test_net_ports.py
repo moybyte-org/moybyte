@@ -422,23 +422,21 @@ def test_a_port_talks_with_a_console_a_protocol_apart(two):
     assert b.port_take(42) == (A_MAC, b"MPH\x00\x00HOST")
 
 
-def test_party_pack_s_host_mode_says_whether_the_port_still_takes_players(two):
-    """Moy Party Pack's host says its mode in every MPH (0 the lobby, 1-3 a
-    game under way): a port that sends or hears one tells the link whether
-    its game still takes players (moy_match.h, THE GATHER), once a change,
-    and any other frame tells it nothing."""
-    _air, clock, a, b = two
+def test_a_port_s_owner_says_whether_its_game_still_takes_players(two):
+    """`dev_set(h, "gather=0")` once the port's game is under way, `gather=1`
+    back in its lobby: the link hears it (moy_match_port_gather, THE
+    GATHER), `dev_get(h, "gather")` reads it, a port opens taking players,
+    and a word the port does not take is BAD."""
+    _air, _clock, a, _b = two
     said = []
     real = a.port_gather
     a.port_gather = lambda port, on: said.append((port, on)) or real(port, on)
     h = _open(41, "port=42")
-    for body in (b"MPH\x00\x00HOST", b"MPH\x01\x01HOST", b"MPH\x01\x02HOST", b"MPJ\x03GUEST",
-                 b"MPH\x00\x00HOST"):
-        assert _as(41, lambda: H.write(41, h, body)) == len(body)
-        clock.advance(400)
+    assert _as(41, lambda: H.get(41, h, "gather")) == 1
+    assert _as(41, lambda: H.set(41, h, "gather=0")) in (None, 0)
+    assert _as(41, lambda: H.get(41, h, "gather")) == 0
+    assert _as(41, lambda: H.set(41, h, "gather=1")) in (None, 0)
     assert said == [(42, False), (42, True)]
-    assert b.start() and b.open_port(42) == 0
-    assert b.port_send(42, b"MPH\x02\x00OTHER") == 0
-    _hear(a)
-    _as(41, lambda: H.read(41, h, 512))
-    assert said[-1] == (42, False), "a heard host's game under way"
+    assert _as(41, lambda: H.set(41, h, "gather=2")) == H.BAD
+    assert _as(41, lambda: H.set(41, h, "rate=3")) == H.BAD
+    assert said == [(42, False), (42, True)]

@@ -2187,7 +2187,13 @@ the console eight, FULL past either. A port's sends are budgeted so they
 cannot crowd a match's inputs off the air (`docs/netplay_v1.md`, Ports): a
 write past the budget is BUSY and sends nothing, and `"sent"` and
 `"refused"` count both. The radio stays up while any port is
-open, and a match's inputs never reach a port.
+open, and a match's inputs never reach a port. A port opens taking players:
+`dev_set(h, "gather=0")` says its game takes no more (a game under way) and
+`"gather=1"` that it takes them again (its lobby), and `dev_get(h, "gather")`
+reads it. While a port takes players its console looks, in short glances
+off its channel, for consoles another Wi-Fi network holds on another
+channel (`docs/netplay_v1.md`, Three consoles or more); a game under way
+glances no more, so a port says `gather=0` the moment its game starts.
 
 Each name needs what Python's needs: `lease:<row>` (`lease:gpio` for
 anything on the pins: a pin, a PWM, an ADC, an I²C bus), `http`, `lora`,
