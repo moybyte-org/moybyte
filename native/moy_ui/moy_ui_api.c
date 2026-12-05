@@ -3798,6 +3798,31 @@ void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t tex
     }
 }
 
+size_t moy_ui_api_label_fit(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t text,
+                            const moy_ui_over_t *o) {
+    o = mua_over(o);
+    int icon = c->icon_slot >= 0 || c->icon_glyph >= 0;
+    moy_ui_txt_t keep = c->txt;
+    txt_plan_t p;
+    if (txt_take(c, s, &p)) {
+        // the planned text's room (moy_ui_text_block's, its icon beside it)
+        c->txt = keep;
+        int w = p.m.w - (icon ? (16 + (c->cls ? 6 : 4)) * c->fs : 0);
+        return moy_ui_role_fit(&p.ts, p.role, text, w);
+    }
+    moy_ui_box_t b = c->has_at ? c->at : stack_row(c);
+    if ((!c->has_at && c->grp_open) || o->ink == MOY_UI_O_NONE) {
+        moy_ui_vrow_t r;
+        mua_vrow_init(c, &r, text);
+        r.icon_slot = c->icon_slot;     // the label's icon, the row's once it is placed
+        r.icon_glyph = c->icon_glyph;
+        return moy_ui_role_fit(s, MOY_UI_FONT_UI, text, moy_ui_vrow_label_w(s, b, &r));
+    }
+    int pad = mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * c->fs;
+    int w = b.w - 2 * pad - (icon ? (16 + 4) * c->fs : 0);
+    return moy_ui_role_fit(s, MOY_UI_FONT_UI, text, w);
+}
+
 // A button's natural width: its label and a pad each side, a minimum (a
 // dialog's, a popover's, a `fit` button's).
 static int button_w(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label) {

@@ -589,14 +589,6 @@
     "crowd runtime.settings_ui usb_page label|label label#1|label#2 \"here.|The serial port comes back when it is off.\" @cores3_320x240_fs1/pages",
     "crowd runtime.settings_ui usb_page label|label label#1|label#2 \"here.|The serial port comes back when it is off.\" @tdeck_320x240_fs1/pages"
    ]
-  },
-  {
-   "why": "The SSH host key's fingerprint (`settings_ui.paired_page`, the only `wrap=\"char\"` label) where wrap=\"char\" breaks too late: the C walk cuts a line every (page width - 32) / the UI face's nominal cell width characters (`moy_uitree_walk.c`), so a line of glyphs wider than the cell runs past its room and its ellipsis drops characters (\"...uvTX\" loses \"Ao\" on the T-Deck), and at fs 3 the 32 px allowance is not scaled.",
-   "keys": [
-    "ellipsis runtime.settings_ui paired_page label label#1 \"SHA256:LVC7PY6ur9Dk+WVIYQsgEU2uvTXAo\" @cores3_320x240_fs1/pages",
-    "ellipsis runtime.settings_ui paired_page label label#1 \"SHA256:LVC7PY6ur9Dk+WVIYQsgEU2uvTXAo\" @tdeck_320x240_fs1/pages",
-    "ellipsis runtime.settings_ui paired_page label label#1 \"SHA256:LVC7PY6ur9Dk+WVIYQsgEU2uvTXAor8XoYLl+ZmNyRo\" @guition_p4_1280x800_fs3/pages"
-   ]
   }
  ]
 }

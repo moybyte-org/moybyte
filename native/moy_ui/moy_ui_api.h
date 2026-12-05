@@ -1091,6 +1091,12 @@ typedef void (*moy_ui_said_fn)(int verb, const uint8_t *a, size_t an, const uint
 void moy_ui_api_said(moy_ui_said_fn fn);
 void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t text,
                       const moy_ui_over_t *o);
+// The bytes of `text`, from its start, that the next moy_ui_api_label given
+// the text options set now and `o` draws whole on its first line: the width
+// that label's text takes, measured in its face at its scale. The options
+// stay set for that label.
+size_t moy_ui_api_label_fit(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t text,
+                            const moy_ui_over_t *o);
 // `kind` a button kind's index (moy_ui_button_kinds: normal, primary, tonal,
 // danger, toggle), or MOY_UI_BUTTON_BAR, the shell's bar item
 // (moy_ui_bar_item: no kind of the style's, no theme leaves); an unknown one

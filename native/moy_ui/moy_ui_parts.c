@@ -1312,6 +1312,14 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
     return MOY_UI_OK;
 }
 
+int moy_ui_vrow_label_w(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r) {
+    pd_t d;
+    open_pd(s, &d, r->fs, r->desk);
+    int gap = pm(&d, MOY_UI_M_VALUE_ROW_GAP, 1);
+    int icon = r->icon_slot >= 0 || r->icon_glyph >= 0 ? 16 * d.fs + gap : 0;
+    return b.w - 2 * pad_of(&d, r) - gap - icon;
+}
+
 int moy_ui_vrow_w(const moy_ui_sink_t *s, int kind, const moy_ui_vrow_t *r) {
     pd_t d;
     open_pd(s, &d, r->fs, r->desk);
@@ -3982,6 +3990,13 @@ int moy_ui_role_w(const moy_ui_sink_t *s, int role, moy_ui_span_t t) {
     open_pd(s, &d, s->fs, 0);
     pf_t f = font_of(&d, role);
     return tw(&f, t.p, t.n, tscale(s));
+}
+
+size_t moy_ui_role_fit(const moy_ui_sink_t *s, int role, moy_ui_span_t t, int maxw) {
+    pd_t d;
+    open_pd(s, &d, s->fs, 0);
+    pf_t f = font_of(&d, role);
+    return moy_text_fit_px(f.id, t.p, t.n, maxw, tscale(s));
 }
 
 // -- an empty page, a tool, a tooltip ------------------------------------------------

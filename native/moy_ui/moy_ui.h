@@ -951,6 +951,9 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
 // `n` of them), a link's chevron, the gaps between them. A row narrower cuts
 // its label with an ellipsis.
 int moy_ui_vrow_w(const moy_ui_sink_t *s, int kind, const moy_ui_vrow_t *r);
+// The width a label row (MOY_UI_V_LABEL) in box b cuts its label to: the row
+// less its pads, the gap after the label and its icon's room where it has one.
+int moy_ui_vrow_label_w(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r);
 // The height a progress row given it draws tall at: its label and percent
 // on a line, its bar under them.
 int moy_ui_vrow_tall_h(int desk, int fs);
@@ -1240,6 +1243,9 @@ int moy_ui_modal_drop(int fs);
 int moy_ui_modal_round(int fs, int desk);
 // The width of text `t` in type role `role`'s font on the sink.
 int moy_ui_role_w(const moy_ui_sink_t *s, int role, moy_ui_span_t t);
+// The longest prefix of `t` that draws whole in `maxw` pixels in type role
+// `role`'s font on the sink, ending on a codepoint boundary (moy_text_fit_px).
+size_t moy_ui_role_fit(const moy_ui_sink_t *s, int role, moy_ui_span_t t, int maxw);
 // A tool's part (ui.tool) in box b: flat but for its marks (`flags`
 // MOY_UI_F_ON, _FOCUS, _DISABLED; `interact` the pointer's state, -1 none),
 // its icon, and on the handheld its `word` under it in the caption face.
