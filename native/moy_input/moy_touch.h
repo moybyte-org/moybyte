@@ -63,6 +63,18 @@
 // reports MOY_TOUCH_SIZE_STYLUS: SMALL from its press, never LARGE, never
 // rejected with a rejected contact near it.
 //
+// THE HAND, where a board gives it (moy_touch_hand_t; bounce_ms 0 is
+// none): palm rejection for a chip that reports no size, by how a hand
+// arrives. A contact the reports drop BOUNCES (MOY_TOUCH_C_LOST, still down
+// to every reader, the pointer included) for `bounce_ms` before it lifts,
+// and a press within `near` px of a bouncing contact is that contact again,
+// so a contact the chip drops and finds again is one press, never a run of
+// taps. A touch -- from a press on bare glass to `quiet_ms` of bare glass --
+// is a hand once `bounces` presses came back onto bouncing contacts, or
+// once `crowd` contacts are down at once: every contact of it is rejected
+// to the touch's end, new ones included, and the primary is cancelled as
+// above, so a hand taps nothing.
+//
 // THE PAGE: a browser page's touch and pen pointers on its canvas are a set
 // of their own, its reports the pointers down at each of the page's pointer
 // events (moy_touch_page, for runtime/shell/web_input.py's PageContacts), so
@@ -146,6 +158,7 @@ enum {
     MOY_TOUCH_C_SMALL = 2,
     MOY_TOUCH_C_LARGE = 4,
     MOY_TOUCH_C_REJECT = 8,
+    MOY_TOUCH_C_LOST = 16,      // gone from the reports since `lost_ms` (THE HAND)
 };
 
 typedef struct {
@@ -155,12 +168,21 @@ typedef struct {
     uint8_t chip_id;
     uint8_t flags;              // MOY_TOUCH_C_*
     uint8_t samples, smalls;    // sizes seen, and how many were small
+    uint32_t lost_ms;
 } moy_touch_contact_t;
 
 typedef struct {
     uint16_t small, large;      // the size classes' bounds, in the chip's unit; 0 none
     int32_t near;               // px: a new contact this close to a rejected one is one
 } moy_touch_palm_t;
+
+typedef struct {
+    uint16_t bounce_ms;         // a contact gone this long has lifted; 0: THE HAND is off
+    uint16_t quiet_ms;          // a hand ends once the glass has been bare this long
+    int32_t near;               // px: a press this close to a contact still bouncing is it
+    uint8_t bounces;            // this many presses back onto a bouncing contact is a hand
+    uint8_t crowd;              // this many contacts down at once is a hand; 0: none
+} moy_touch_hand_t;
 
 typedef struct {
     uint8_t n;                  // contacts down, rejected ones included
@@ -175,6 +197,11 @@ typedef struct {
     bool gone;
     int32_t reach;              // px: the farthest an id-less contact moves between reports
     moy_touch_palm_t palm;
+    moy_touch_hand_t hand;
+    bool is_hand;               // THE HAND: this touch is a hand, every contact rejected
+    uint8_t bounced;            // presses back onto a bouncing contact this touch
+    bool bare;                  // no contact down since `bare_ms`
+    uint32_t bare_ms;
     moy_touch_contact_t c[MOY_TOUCH_CONTACTS];      // earliest press first
 } moy_touch_set_t;
 

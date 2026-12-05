@@ -61,7 +61,7 @@ from moy_input_face import (
     moy_i2c_t as _Ops, moy_input_isr_t as _Isr, moy_input_ring_info_t as _Ring,
     moy_kbd_t as _Kbd, moy_touch_held_t as _Held, moy_touch_map_t as _Map,
     moy_touch_pt_t as _Pt, moy_touchdev_t as _Touch, moy_input_contact_t as _Contact,
-    moy_touch_palm_t as _Palm)
+    moy_touch_palm_t as _Palm, moy_touch_hand_t as _Hand)
 
 _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
@@ -1222,6 +1222,11 @@ class TouchDriver(_Fields):
         """The palm rejection's bounds (moy_touch.h), as a board's
         MOY_INPUT_TOUCH_SMALL, _LARGE and _NEAR set them."""
         self._s.set.palm = _Palm(small, large, near)
+
+    def hand(self, bounce_ms, quiet_ms, near, bounces, crowd=0):
+        """THE HAND's knobs (moy_touch.h), as a board's MOY_INPUT_TOUCH_HAND_*
+        set them."""
+        self._s.set.hand = _Hand(bounce_ms, quiet_ms, near, bounces, crowd)
 
     @property
     def max(self):
