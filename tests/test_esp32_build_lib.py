@@ -1121,6 +1121,56 @@ def test_the_import_cache_patch_is_idempotent_and_refuses_a_changed_fallback(tmp
     assert pic.MARKER not in g.read_text(encoding="utf-8")
 
 
+# -- a cart's machine code in PSRAM, run through the I-bus ---------------------------
+
+def _native_psram():
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_native_code_psram
+    finally:
+        sys.path.pop(0)
+    return patch_native_code_psram
+
+
+def _main_c(tmp_path, text):
+    p = tmp_path / "ports" / "esp32"
+    p.mkdir(parents=True, exist_ok=True)
+    f = p / "main.c"
+    f.write_text(text, encoding="utf-8")
+    return f, sh("moybyte_patch_native_code_psram", MPY_DIR=str(tmp_path),
+                 REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+
+
+def test_the_native_code_psram_patch_matches_both_pinned_releases_and_is_idempotent(tmp_path):
+    """The stock commit is v1.28.0's and v1.29.0's verbatim (the mp_task
+    fixtures); patched, it allocates from PSRAM only, writes through the D-bus
+    and returns the I-bus address after both cache operations, and a warm tree
+    is left as it is."""
+    np = _native_psram()
+    for tag in ("v1.28.0", "v1.29.0"):
+        stock = (ROOT / "tests" / "fixtures" / "mp_task" / ("main_%s.c" % tag)).read_text(
+            encoding="utf-8")
+        f, r = _main_c(tmp_path / tag, stock)
+        assert r.returncode == 0, r.stderr
+        once = f.read_text(encoding="utf-8")
+        assert np.MARKER in once and np.STOCK not in once
+        assert "MALLOC_CAP_EXEC" not in once
+        body = once[once.index("void *esp_native_code_commit"):]
+        assert (body.index("memcpy(node->data") < body.index("DIR_C2M")
+                < body.index("DIR_M2C") < body.index("return p;"))
+        r = sh("moybyte_patch_native_code_psram", MPY_DIR=str(tmp_path / tag),
+               REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+        assert r.returncode == 0 and f.read_text(encoding="utf-8") == once
+
+
+def test_a_native_commit_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    np = _native_psram()
+    changed = np.STOCK.replace("MALLOC_CAP_EXEC", "MALLOC_CAP_EXEC | MALLOC_CAP_32BIT")
+    f, r = _main_c(tmp_path, changed)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    assert f.read_text(encoding="utf-8") == changed
+
+
 # -- the VM's thread state in a __thread variable ---------------------------------
 
 def test_the_thread_state_patch_is_idempotent_and_refuses_a_changed_pair(tmp_path):

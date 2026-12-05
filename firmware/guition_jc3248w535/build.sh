@@ -92,6 +92,8 @@ moybyte_patch_gc_grow_step
 
 # 2b) Un-static esp_native_code_free_all (#66) -- shared with both siblings.
 moybyte_patch_native_code_free
+# Its machine code in PSRAM, run through the I-bus: no internal SRAM.
+moybyte_patch_native_code_psram
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 

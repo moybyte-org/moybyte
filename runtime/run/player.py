@@ -908,10 +908,10 @@ class Player(PlayerDiag):
 
     def _release_native_code(self):
         """The esp32 port's exec arena given back as the front run ends with
-        no running set (#91): its blobs are internal SRAM (MALLOC_CAP_EXEC),
-        the dead run's machine code is all they hold, and kept to the next
-        compile miss they were held at the desk, where a radio's start needs
-        that SRAM, and read as the session's internal SRAM drift. The cache
+        no running set (#91): its blobs are PSRAM on an ESP32-S3 that has it
+        (tools/patch_native_code_psram.py) and internal SRAM on a board
+        without, the dead run's machine code is all they hold, and kept to the
+        next compile miss they were held at the desk. The cache
         goes with them (its code objects run those blobs), so playing the same
         cart again compiles it again. With a running set beside the front, or
         for a run that is not the front, other worlds' code is in the arena and
@@ -1608,8 +1608,8 @@ class Player(PlayerDiag):
         code = None
         t3 = _ticks_ms()
         # #66 THE repeat-run cliff fix (glass-fingerprinted 2026-07-11): the esp32
-        # port's exec arena (esp_native_code_commit, MALLOC_CAP_EXEC internal
-        # IRAM) is a GROW-ONLY list -- every @micropython.native compile leaks its
+        # port's exec arena (esp_native_code_commit: PSRAM on an S3 with it,
+        # internal SRAM without) is a GROW-ONLY list -- every @micropython.native compile leaks its
         # machine-code blobs until soft reset. Recompiling the SAME source on
         # every PLAY (the kid's edit->PLAY->edit loop!) exhausted it in ~5 runs of
         # a heavy cart; the emitter then died on a ~300-byte MemoryError and the
