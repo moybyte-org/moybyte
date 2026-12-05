@@ -662,3 +662,150 @@ def test_the_suite_runs_a_failed_phase_again_and_fails_it_where_it_measured_befo
         assert perf.record()["worse"] == worse
         assert "Hop Quest" in st.errors
     assert "measured nothing" in perf.worse_text(got)
+
+
+# -- the boot animation ----------------------------------------------------------
+
+
+# The Guition P4's boots of one image, 2026-12-05 (BOOT_ANIM_SPEC's comment).
+GP4_BOOTS = [(35.7, 11, 76, 59076, 20131), (35.4, 10, 57, 56460, 20451),
+             (35.2, 12, 76, 58983, 20296), (36.0, 10, 57, 56491, 20316),
+             (36.0, 10, 57, 56705, 20356), (36.0, 10, 57, 56848, 20305)]
+
+
+def _anim(fps, dropped, gap, draw_max, draw_avg, done=True):
+    return {"frames": 127, "fps": fps, "dropped": dropped, "gap_ms_max": gap,
+            "draw_us_max": draw_max, "draw_us_avg": draw_avg, "played_ms": 3857,
+            "gap_at_ms": 601, "owed": 1, "chime": 0, "fails": 0, "lit_ms": 357,
+            "done": done}
+
+
+def _boot_rec(commit, date, anim):
+    return pp.record("guition_p4", pp.boot_anim_metrics(anim), commit, date=date,
+                     protocol=pp.protocol(pp.PASS))
+
+
+def _boot_history():
+    return [_boot_rec("c%07d" % i, "2026-11-%02dT10:00:00" % (i + 1), _anim(*b))
+            for i, b in enumerate(GP4_BOOTS)]
+
+
+def test_the_boot_animation_is_five_metrics_each_with_its_direction():
+    got = pp.boot_anim_metrics(_anim(35.7, 11, 76, 59076, 20131))
+    assert {n: (m["value"], m["unit"], m["better"]) for n, m in got.items()} == {
+        "boot anim fps": (35.7, "fps", pp.HIGHER),
+        "boot anim dropped": (11.0, "frames", pp.LOWER),
+        "boot anim gap": (76.0, "ms", pp.LOWER),
+        "boot anim draw max": (59076.0, "us", pp.LOWER),
+        "boot anim draw avg": (20131.0, "us", pp.LOWER)}
+    assert all(m["n"] == 1 for m in got.values())
+
+
+def test_a_boot_that_played_no_animation_reads_none_never_zero():
+    got = pp.boot_anim_metrics(None)
+    assert len(got) == len(pp.BOOT_ANIM_SPEC)
+    assert all(m["value"] is None and m["samples"] == [] for m in got.values())
+
+
+def test_each_of_the_boards_own_boots_sits_inside_the_band():
+    """Every boot of the spread, held to the others' median, flags nothing:
+    the gap flipping by one frame slot (57 or 76 ms) included."""
+    recs = _boot_history()
+    for i, b in enumerate(GP4_BOOTS):
+        now = _boot_rec("ffffffff", "2026-12-01T10:00:00", _anim(*b))
+        others = recs[:i] + recs[i + 1:]
+        assert {n: pp.verdict(others, now, n)["flag"] for n in now["metrics"]} == \
+            dict.fromkeys(now["metrics"], ""), b
+
+
+@pytest.mark.parametrize("name, anim", [
+    ("boot anim fps", (31.0, 10, 57, 56700, 20300)),
+    ("boot anim dropped", (36.0, 16, 57, 56700, 20300)),
+    ("boot anim gap", (36.0, 10, 110, 56700, 20300)),
+    ("boot anim draw max", (36.0, 10, 57, 75000, 20300)),
+    ("boot anim draw avg", (36.0, 10, 57, 56700, 23000)),
+])
+def test_a_slower_boot_animation_is_worse_by_each_metric(name, anim):
+    now = _boot_rec("ffffffff", "2026-12-01T10:00:00", _anim(*anim))
+    flags = {n: pp.verdict(_boot_history(), now, n)["flag"] for n in now["metrics"]}
+    assert flags == dict(dict.fromkeys(now["metrics"], ""), **{name: pp.WORSE})
+
+
+def test_a_boot_that_played_none_where_the_board_played_one_is_lost():
+    now = _boot_rec("ffffffff", "2026-12-01T10:00:00", None)
+    assert {pp.verdict(_boot_history(), now, n)["flag"] for n in now["metrics"]} == {pp.LOST}
+
+
+class _BootBoard:
+    def __init__(self, start, kept=True):
+        self.start, self.kept = start, kept
+
+    def state(self, keys=None):
+        assert keys == ["start"]
+        return {"start": self.start}
+
+    def pyval(self, expr, timeout=None):
+        assert "boot_anim" in expr
+        return self.kept
+
+
+@pytest.mark.parametrize("start, error", [
+    ({"kind": "boot", "anim": _anim(35.7, 11, 76, 59076, 20131)}, None),
+    ({"kind": "return", "anim": _anim(35.7, 11, 76, 59076, 20131)}, "not at a boot"),
+    ({"kind": "boot", "anim": _anim(35.7, 11, 76, 59076, 20131, done=False)},
+     "has not handed back"),
+    (None, "no kernel start"),
+])
+def test_the_boot_animation_is_read_only_at_the_boot(start, error):
+    """A VM started again since the boot (a soft reset) is no boot to read:
+    the phase fails and records nothing."""
+    st = pp.Stage(_BootBoard(start), "guition_p4", "/nonexistent", log=lambda s: None)
+    st._phase(pp.BOOT_ANIM, st.boot_anim)
+    if error is None:
+        assert st.metrics["boot anim fps"]["value"] == 35.7
+        assert st.conditions["boot_anim"]["played_ms"] == 3857
+        assert pp.BOOT_ANIM not in st.errors
+    else:
+        assert st.metrics == {} and error in st.errors[pp.BOOT_ANIM]
+
+
+@pytest.mark.parametrize("kept, why", [(False, "Settings' Boot animation is off"),
+                                       (None, "an image without it")])
+def test_a_boot_that_played_none_says_why(kept, why):
+    st = pp.Stage(_BootBoard({"kind": "boot", "anim": None}, kept), "guition_p4",
+                  "/nonexistent", log=lambda s: None)
+    st._phase(pp.BOOT_ANIM, st.boot_anim)
+    assert {m["value"] for m in st.metrics.values()} == {None}
+    assert why in st.conditions["boot_anim"] and pp.BOOT_ANIM not in st.errors
+
+
+def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypatch):
+    """tests/glass/perf.py's boot reading: a first reading inside its band
+    boots nothing; one past it is taken again after a reboot, and fails only
+    when the second boot's is past it too."""
+    monkeypatch.setenv("MOYBYTE_PERF_DIR", str(tmp_path))
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    import on_glass
+    monkeypatch.setattr(perf.glass, "BOARD", "guition_p4")
+    monkeypatch.setattr(perf.glass, "arm", lambda b: None)
+    for r in _boot_history():
+        pp.append(r)
+    slow = _anim(30.0, 10, 57, 56700, 20300)
+    for boots, worse, n in (([GP4_BOOTS[0]], [], 0), ([slow, GP4_BOOTS[1]], [], 1),
+                            ([slow, slow], ["boot anim fps"], 1)):
+        boots = [b if isinstance(b, dict) else _anim(*b) for b in boots]
+        board = _BootBoard({"kind": "boot", "anim": boots.pop(0)})
+        reboots = []
+
+        def reboot(b, board_dir, board=board, boots=boots):
+            reboots.append(1)
+            board.start = {"kind": "boot", "anim": boots.pop(0)}
+        monkeypatch.setattr(on_glass, "reboot", reboot)
+        monkeypatch.setattr(perf, "RUN", perf.Run())
+        st = pp.Stage(board, "guition_p4", "/nonexistent", log=lambda s: None)
+        taken = perf.Taken(st)
+        taken.phase(pp.BOOT_ANIM, perf.boot_reading(st))
+        got = perf.gate(st, taken)
+        assert [n for n, *_ in got] == worse and boots == []
+        assert len(reboots) == n

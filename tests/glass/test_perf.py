@@ -1,10 +1,11 @@
-"""Performance as checks (docs/testing_2026-12.md section 5): the start
-probe, the roster, the drift of the end from the start, and the PERF line
-every board emits in its one format. tests/glass/perf.py has the probe, the
-gate and the record.
+"""Performance as checks (docs/testing_2026-12.md section 5): the boot
+animation, the start probe, the roster, the drift of the end from the
+start, and the PERF line every board emits in its one format.
+tests/glass/perf.py has the boot reading, the probe, the gate and the record.
 
-The start probe runs first in the session and the drift checks last
-(conftest's ORDER puts them there); the roster runs in this module's place.
+The boot animation runs first in the session, the start probe next and the
+drift checks last (conftest's FIRST and LAST put them there); the roster
+runs in this module's place.
 The drift checks hold the end probe to the start's: the rates each within
 its band of the start; the memory a session loses within the board's
 allowance (tools/perf_drift.py: the worst of 2026-12-03, owner 2026-12-05)
@@ -75,6 +76,23 @@ def test_perf_line_is_the_one_format(board):
     if not glass.has("esp32p4"):
         for name in ("fence_ms", "gfence_ms"):
             assert got[name] is None, (name, got[name])
+
+
+@needs("console")
+def test_perf_boot_animation(board):
+    """The boot animation of the boot the pass gave the board, first thing
+    in the session: its frame rate, dropped slots, longest gap and longest
+    and mean draw (perf_pass.BOOT_ANIM_SPEC), each within its history band;
+    one past it is taken again on a boot of its own. A board whose boot
+    played none reads None, which fails only where its history played
+    one."""
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    taken.phase(perf_pass.BOOT_ANIM, perf.boot_reading(st))
+    worse = perf.gate(st, taken)
+    assert not st.errors.get(perf_pass.BOOT_ANIM), st.errors[perf_pass.BOOT_ANIM]
+    assert not worse, "%s (%s)" % (perf.worse_text(worse),
+                                   st.conditions.get("boot_anim"))
 
 
 @needs("console")

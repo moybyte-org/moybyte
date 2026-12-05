@@ -35,7 +35,10 @@ python3 tools/perf_accept.py tdeck "Brick Siege fps" --why "#66: ..."   # an int
 
 Every `tools/board.py pass` measures inside each board's suite
 (`tests/glass/perf.py`, `tests/glass/test_perf.py`; the phases are
-`tools/perf_pass.py`'s): a start probe first thing after the boot (the desk
+`tools/perf_pass.py`'s): the boot animation of the boot the pass gave the
+board first (its fps, dropped frame slots, longest gap and longest and mean
+draw, from the kernel's `boot_play`; a second reading is a reboot of its
+own), a start probe next (the desk
 idle, the heaps, internal SRAM by part, Star Catcher), the rest of the roster
 late in the suite (a window drag where there are windows, the carts' drawn
 fps and frame ms, Jet Teapot uncapped), the starts under a grown Lua heap

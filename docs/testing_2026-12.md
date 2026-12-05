@@ -256,6 +256,7 @@ set.
 
 | metric | boards | bound | where it is measured |
 |---|---|---|---|
+| boot animation fps, dropped frame slots, longest gap, longest and mean draw | consoles that play it (None where none played) | history band, each with its own floor (`perf_pass.BOOT_ANIM_SPEC`); one past it is read again on a boot of its own | first in the session, of the boot the pass gave the board: a resettable board's session reset, an attach-only one's reboot after the add-on push (`tools/board_pass.py`) |
 | desk idle drawn fps | consoles | exactly 0: an idle desk draws nothing, and every record on every board reads 0 (A4) | start probe, end probe |
 | desk idle gc collections, longest pause | consoles | 0 collections at idle (every record reads 0); the pause is reported | start and end probes |
 | desk idle loop ms | consoles | history band | start and end probes |
@@ -428,7 +429,8 @@ the first as no move at all.
 
 ### The ledger, one protocol
 
-- **Records.** They carry `protocol: {"start": "pass"}`. The start probe's
+- **Records.** They carry `protocol: {"start": "pass"}`. The boot
+  animation's numbers, the start probe's
   heap and desk numbers, the in-suite cart numbers, and a `drift` block
   (end minus start for each probe metric) make one record a pass.
 - **The old records.** The `after-suite` and `fresh` records stay in the

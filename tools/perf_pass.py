@@ -4,7 +4,7 @@
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
 #   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
-#   -- the measurement      measure (desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
+#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
 """A board's perf measurement: its phases, the record, the band and the gate.
@@ -16,12 +16,23 @@
 
 The board pass measures inside each board's suite: tests/glass/perf.py runs
 these phases as checks (the start probe first thing after the boot, the
-roster, the drift of the end from the start) and writes their record under
+roster, the drift of the end from the start) and the boot animation of the
+boot the pass gave it (tests/glass/test_perf.py), and writes their record under
 the `pass` protocol. `perf-baseline` is the same phases by hand, on a board
 as it is; its `fresh` records enter no ledger and no gate.
 
 WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
 
+    boot animation  the figures the kernel kept of the boot animation the
+                    board's boot played (moy_kernel.boot_play, the dev
+                    channel's start `anim`; the `KERNEL boot play` line):
+                    its frame rate over the moving part (frames over
+                    MOY_BOOT_ANIM_STILL_MS), the frame slots it dropped, the
+                    longest gap between two frames and the longest and mean
+                    draw of a frame (BOOT_ANIM_SPEC). Read only at a boot (the
+                    kernel's start `boot`: no VM start since), each None
+                    where no animation played (no panel, Settings' switch
+                    off)
     desk idle       drawn fps off the kernel loop's drawn-frame counter
                     (`pump.drawn`, PERF DIAG off) and the collector's stops
                     from `gc.pauses()` over the same windows, which start
@@ -225,6 +236,21 @@ STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
 PASS_GAP = 120.0
+
+# The boot animation's metrics (`boot anim <name>`): (name, the dev channel's
+# start `anim` field, unit, direction, band %, floor). One boot is one reading,
+# and the Guition P4 over six reboots of one image (2026-12-05) read fps
+# 35.2-36.0, dropped 10-12 of its 30 fps slots, the gap 57 or 76 ms (one slot
+# flips it), the draw max 56.5-59.1 ms and the mean 20.1-20.5 ms. The bands
+# are floors: the gate widens each by the board's own history (HIST_K).
+BOOT_ANIM = "boot anim"
+BOOT_ANIM_SPEC = (
+    ("fps", "fps", "fps", HIGHER, 5.0, 1.0),
+    ("dropped", "dropped", "frames", LOWER, 25.0, 4.0),
+    ("gap", "gap_ms_max", "ms", LOWER, 35.0, 34.0),
+    ("draw max", "draw_us_max", "us", LOWER, 25.0, 500.0),
+    ("draw avg", "draw_us_avg", "us", LOWER, 10.0, 500.0),
+)
 
 
 # -- the record ----------------------------------------------------------------
@@ -624,7 +650,7 @@ def radio_change(rec, prev):
 def _num(v, unit):
     if v is None:
         return "-"
-    if unit in ("us", "KiB"):
+    if unit in ("us", "KiB", "frames"):
         return "%d" % round(v)
     return "%.1f" % v
 
@@ -757,6 +783,19 @@ def heap_metrics(line):
         m = kib("gc", i)
         m["better"] = LOWER
         out[name] = m
+    return out
+
+
+def boot_anim_metrics(anim):
+    """{"boot anim <name>": metric} of the dev channel's start `anim` (its
+    own band and floor, BOOT_ANIM_SPEC), each None where none played
+    (`anim` None)."""
+    out = {}
+    for name, key, unit, better, bd, floor in BOOT_ANIM_SPEC:
+        v = None if anim is None else anim.get(key)
+        m = metric(v, unit, better, [] if v is None else [v])
+        m["band"], m["min_move"] = bd, floor
+        out["%s %s" % (BOOT_ANIM, name)] = m
     return out
 
 
@@ -923,6 +962,33 @@ class Stage:
         return got()[1:]
 
     # -- phases ----------------------------------------------------------
+
+    def boot_anim(self):
+        """The boot animation the board's boot played (boot_anim_metrics),
+        read only while the VM is the boot's: a VM started again since (a
+        soft reset) is no boot to read, and fails the phase. Where none
+        played, why is the condition `boot_anim`."""
+        b = self.b
+        start = b.state(keys=["start"]).get("start")
+        if start is None:
+            raise RuntimeError("no kernel start: a tier without the kernel")
+        if start.get("kind") != "boot":
+            raise RuntimeError("not at a boot: the VM started again since it "
+                               "(start %r)" % start.get("kind"))
+        anim = start.get("anim")
+        if anim is not None and not anim.get("done"):
+            raise RuntimeError("the boot animation has not handed back: %r" % (anim,))
+        self.metrics.update(boot_anim_metrics(anim))
+        if anim is None:
+            kept = b.pyval("getattr(__import__('moy_kernel'), 'boot_anim', "
+                           "lambda: None)()", timeout=10)
+            self.conditions["boot_anim"] = (
+                "none played: Settings' Boot animation is off" if kept is False
+                else "none played: an image without it, or no memory for its band")
+        else:
+            self.conditions["boot_anim"] = {k: anim.get(k) for k in (
+                "frames", "played_ms", "gap_at_ms", "owed", "chime", "fails",
+                "lit_ms")}
 
     def desk_idle(self):
         b = self.b
@@ -1137,6 +1203,7 @@ class Stage:
         self.begin()
         pushed = []
         try:
+            self._phase(BOOT_ANIM, self.boot_anim)
             self._phase("desk idle", self.desk_idle)
             self._phase("heap", self.heap)
             self._phase("sram", self.sram)
