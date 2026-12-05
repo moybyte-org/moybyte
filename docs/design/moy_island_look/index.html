@@ -1154,27 +1154,29 @@
     { x: 100, y: 89, tint: "obsidian", phase: 4.8 },
   ];
 
-  // Shot 01 Zip island-route cycle (5.5 s loop, the shot's length in the script):
-  // 0.00..0.40 s: sunrise peace -> 0.40..3.90 s: tiny 8x8 Zip across Maze Meadow, Brick Valley & bridge ->
-  // gone behind the knoll at the top of the terrace path, where the size switch happens -> full-size Zip
-  // steps out from behind it onto the terrace path & brake-skids -> 3.90..5.50 s: hyped bounce beside Moy
-  const ZIP_RUN0 = 0.40, ZIP_RUN1 = 3.90;
+  // Shot 01 Zip island-route cycle (5.5 s loop, the shot's length in the script), its times build_assets.py's:
+  // 0.00..0.40 s: sunrise peace -> the 16 px Zip across Maze Meadow, Brick Valley and the bridge, which
+  // passes behind Castle Hill: the hill's stepped shoulder wipes Zip off the deck (gone by 3.25 s) -> a beat
+  // with no Zip, its dust rising from behind the hill, where the size switch happens -> ZIP_POP: the 32 px
+  // Zip comes up behind the steps head first -> ZIP_LEAP: over the top tread -> ZIP_SKID: lands on the lawn
+  // and brake-skids -> hyped bounce beside Moy
+  const ZIP_T = BUNDLE.world.zipTimes;
+  const ZIP_RUN0 = ZIP_T.run0, ZIP_RUN1 = ZIP_T.run1, ZIP_POP = ZIP_T.pop, ZIP_LEAP = ZIP_T.leap, ZIP_SKID = ZIP_T.skid;
   function getZipCycleState(t) {
     const loopT = ((t % 5.5) + 5.5) % 5.5;
-    if (loopT < ZIP_RUN0) return { active: false, u: -1, arrived: false, arriveAge: 0 };
-    if (loopT < ZIP_RUN1) {
-      return { active: true, u: (loopT - ZIP_RUN0) / (ZIP_RUN1 - ZIP_RUN0), arrived: false, arriveAge: 0 };
-    }
-    return { active: true, u: 1.0, arrived: true, arriveAge: loopT - ZIP_RUN1 };
+    if (loopT < ZIP_RUN0) return { active: false, t: -1, arrived: false, arriveAge: 0 };
+    if (loopT < ZIP_RUN1) return { active: true, t: loopT, arrived: false, arriveAge: 0 };
+    return { active: true, t: ZIP_RUN1, arrived: true, arriveAge: loopT - ZIP_RUN1 };
   }
 
-  function evalZipRoute(u) {
-    const cu = Math.max(0, Math.min(1, u));
+  // Zip's place on its route t seconds into the shot
+  function evalZipRoute(t) {
+    const cu = Math.max(ZIP_RUN0, Math.min(ZIP_RUN1, t));
     for (let i = 0; i < ZIP_ROUTE.length - 1; i++) {
       const a = ZIP_ROUTE[i], b = ZIP_ROUTE[i + 1];
-      if (cu <= b.u || i === ZIP_ROUTE.length - 2) {
-        const span = Math.max(1e-6, b.u - a.u);
-        const f = Math.max(0, Math.min(1, (cu - a.u) / span));
+      if (cu <= b.t || i === ZIP_ROUTE.length - 2) {
+        const span = Math.max(1e-6, b.t - a.t);
+        const f = Math.max(0, Math.min(1, (cu - a.t) / span));
         return {
           x: a.x + (b.x - a.x) * f,
           y: a.y + (b.y - a.y) * f,
@@ -1238,18 +1240,19 @@
       [10, 11, 12, 10],
       [24, 10, 16, 12],
     ];
-    // Persistent fading sneaker smoke puffs along Zip's route on this depth plane
-    const effectiveU = zipState.arrived ? (1.0 + zipState.arriveAge * 0.45) : zipState.u;
+    // Fading sneaker smoke puffs along Zip's route on this depth plane, each rising and thinning over 2.4 s
+    // (faster once Zip has arrived)
+    const smokeT = zipState.arrived ? (ZIP_RUN1 + zipState.arriveAge * 1.6) : zipState.t;
     for (let i = 0; i < ZIP_SMOKE.length; i++) {
       const pf = ZIP_SMOKE[i];
       if (pf.plane !== plane) continue;
-      const age = effectiveU - pf.u;
-      if (age < 0 || age > 0.68) continue;
+      const age = smokeT - pf.t;
+      if (age < 0 || age > 2.4) continue;
       let sz = pf.sz;
-      if (age > 0.42) sz = 0;
-      else if (age > 0.20 && sz === 2) sz = 1;
+      if (age > 1.45) sz = 0;
+      else if (age > 0.7 && sz === 2) sz = 1;
       const [rx, ry, rw, rh] = puffRects[sz];
-      const rise = Math.round(age * 11.0);
+      const rise = Math.round(age * 3.1);
       const px = Math.round(pf.x - rw / 2) - ox - dx;
       const py = Math.round(pf.y - rh / 2) - rise - oy - dy;
       blitSprite(dst, dw, dh, props, rx, ry, rw, rh, px, py);
@@ -1266,15 +1269,15 @@
     }
 
     // Draw Zip sprite if on this depth plane (never drawn while plane === "hidden")
-    const zp = evalZipRoute(zipState.u);
+    const zp = evalZipRoute(zipState.t);
     const drawOnExplodedTerrace = (targetLayerIdx === 7 && plane === "terrace" && zp.plane === "behind_hill");
     if (zp.plane !== plane && !drawOnExplodedTerrace) return;
-    // Speed trail behind the tiny far Zip so the 8 px runner reads over the busy island: a fading line of
+    // Speed trail behind the tiny far Zip so the 16 px runner reads over the busy island: a fading line of
     // white then pale-gold dashes along the last stretch of its route, each with a dark under-pixel
     if (zp.size === "far" && !zipState.arrived) {
       for (let k = 1; k <= 7; k++) {
-        const tu = zipState.u - k * 0.0045;
-        if (tu < 0) break;
+        const tu = zipState.t - k * 0.016;
+        if (tu < ZIP_RUN0) break;
         const tp = evalZipRoute(tu);
         if (tp.plane !== plane || tp.size !== "far") continue;
         const px = Math.round(tp.x) - ox - dx, py = Math.round(tp.y) - 4 - oy - dy;
@@ -1284,8 +1287,9 @@
         fbRectFill(dst, dw, dh, px - 1, py, len, 1, col);
       }
     }
-    // Zip from the library: the 16 px run across the island (distant in frame), the 32 px run, skid and
-    // hyped bounce on the terrace; the knoll hides the size switch. Zip faces the way it runs.
+    // Zip from the library: the 16 px run across the island (distant in frame); the 32 px run up behind the
+    // steps, the hop's rise and peak over the top tread, then skid and hyped bounce on the lawn. The hill
+    // hides the size switch. Zip faces the way it runs.
     const loopT = ((t % 5.5) + 5.5) % 5.5;
     const flip = zp.dir < 0;
     const ax = Math.round(zp.x) - ox - dx, ay = Math.round(zp.y) + 1 - oy - dy;
@@ -1294,10 +1298,12 @@
       drawChar(dst, dw, dh, "zip", "wide", "run", charFrameAt("zip", "wide", "run", loopT), ax, ay, { flip, map });
       return;
     }
-    const tSkid = ZIP_RUN0 + (ZIP_RUN1 - ZIP_RUN0) * 0.94;
+    const tSkid = ZIP_SKID - 1e-6;
     const skidLen = charRowSec("zip", "close", "skid");
     let pose = "run", fi = charFrameAt("zip", "close", "run", loopT);
-    if (loopT >= tSkid + skidLen) {
+    if (loopT >= ZIP_LEAP - 1e-6 && loopT < tSkid) {
+      pose = "hop"; fi = loopT < ZIP_LEAP + 1 / 12 - 1e-6 ? 1 : 2;
+    } else if (loopT >= tSkid + skidLen) {
       // Settled beside Moy: hyped bounces, then an idle with a blink
       const a = loopT - tSkid - skidLen;
       if (a < 0.9) { pose = "hyped"; fi = charFrameAt("zip", "close", "hyped", a); }
@@ -5651,7 +5657,7 @@
     const aPulse = 0.85 + 0.22 * Math.sin(t * 2.6);
     const isNight = (tod === "night");
     const lightBoost = isNight ? 1.48 : 1.0;
-    const zipState = isNight ? { active: false, u: -1, arrived: false, arriveAge: 0 } : getZipCycleState(t);
+    const zipState = isNight ? { active: false, t: -1, arrived: false, arriveAge: 0 } : getZipCycleState(t);
 
     for (let li = 0; li < LAYER_DEFS.length; li++) {
       if (targetLayerIdx >= 0 && li !== targetLayerIdx) continue;
@@ -5659,7 +5665,7 @@
       const dx = Math.round(swayX * def.px);
       const dy = Math.round(swayY * def.py);
 
-      // Full-size Zip emerging from behind Castle Hill crest on Castle Hill's exact depth plane (focus saturation)
+      // The 32 px Zip coming up behind the steps, under Castle Hill's layer on its depth plane (focus saturation)
       if (li === 5 && targetLayerIdx < 0) {
         blitZipAndSmoke(fb, vpW, vpH, "behind_hill", ox, oy, dx, dy, zipState, rampsFocus, lit, isNight, targetLayerIdx, t);
       }
@@ -5669,7 +5675,7 @@
         // Moy faces the cabinet's right flank and polishes it with the cloth pinned against it; it glances
         // back over its shoulder at Zip a few frames after the skid starts, then keeps the smile, breathing.
         const loopT = ((t % 5.5) + 5.5) % 5.5;
-        const tGlance = ZIP_RUN0 + (ZIP_RUN1 - ZIP_RUN0) * 0.94 + 0.25;
+        const tGlance = ZIP_SKID + 0.25 - 1e-6;
         let mPose = "polish", mFi = charFrameAt("moy", "close", "polish", loopT);
         if (isNight) { mPose = "sleep"; mFi = charFrameAt("moy", "close", "sleep", t); }
         else if (zipState.active && loopT >= tGlance) {
@@ -6143,7 +6149,7 @@ class AnimaticAudio {
     const ev = [];
     const add = (t, fn) => ev.push({ t, fn });
 
-    // --- SHOT 01 (0.0..5.5 s): M1 Sunrise Theme + Surf + Birds + Zip Island Route (Maze -> Valley -> Bridge -> Terrace) + Hyped Bounce ---
+    // --- SHOT 01 (0.0..5.5 s): M1 Sunrise Theme + Surf + Birds + Zip Island Route (Maze -> Valley -> Bridge -> behind the hill -> up the steps) + Hyped Bounce ---
     const m1Notes = [
       [0.02, 72, 0.30], [0.32, 76, 0.28], [0.64, 79, 0.32], [1.10, 81, 0.26],
       [1.75, 79, 0.24], [3.08, 76, 0.28], [3.28, 79, 0.28],
@@ -6167,12 +6173,15 @@ class AnimaticAudio {
       this.noise(0.38, { vol: 0.28, filterFreq: 950, endFreq: 3200, q: 2.2 });
       this.tone(580, 0.34, { type: "sawtooth", endFreq: 310, vol: 0.15, bus: "sfx" });
     });
-    add(3.72, () => { // Snappy terrace braking SKRRRT! beside Moy
+    // Zip out of sight behind Castle Hill: its feet patter up the steps, quickening
+    [3.30, 3.48, 3.64, 3.78, 3.90].forEach((tt, i) => add(tt, () => this.noise(0.04, { vol: 0.07 + i * 0.012, filterFreq: 1300 + i * 150, q: 1.6 })));
+    add(4.00, () => this.tone(420, 0.16, { type: "sine", endFreq: 1250, vol: 0.13, bus: "sfx" })); // Zip pops up over the top tread
+    add(4.36, () => { // Snappy terrace braking SKRRRT! beside Moy
       this.noise(0.24, { vol: 0.26, filterFreq: 2200, endFreq: 1100, q: 3.2 });
       this.tone(860, 0.20, { type: "sawtooth", endFreq: 380, vol: 0.11, bus: "sfx" });
     });
-    add(4.05, () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.14, bus: "sfx" })); // Moy's happy hello
-    [4.30, 4.75, 5.20].forEach((tt) => add(tt, () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.10, bus: "sfx" }))); // Zip's hyped bounce boings
+    add(4.69, () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.14, bus: "sfx" })); // Moy's happy hello
+    [5.10, 5.36].forEach((tt) => add(tt, () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.10, bus: "sfx" }))); // Zip's hyped bounce boings
 
     // --- SHOT 02 (5.50..9.00 s): M1 Pluck + Moy Side Polish + Walk to Middle Stool + Hop + Polite A Tap + Boot Sag ---
     const m1b = [[5.52, 72], [5.82, 76], [6.14, 79], [6.50, 84], [7.20, 79], [7.55, 81]];

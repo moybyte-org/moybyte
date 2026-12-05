@@ -85,51 +85,55 @@ GEM_SPECS = [
     {"x": 100, "y": 89, "tint": "obsidian", "phase": 4.8, "guardian": "grim"},
 ]
 
-# Zip's Shot 01 route across the island (owner, 2026-12-03):
-#   1) Far (~8x8) runner across Maze Meadow -> Brick Valley -> terracotta bridge -> passes behind the grassy
-#      knoll at the top of the terrace path (06_castle_hill, x=148..178, top y=148), which hides it whole.
-#   2) A hidden beat behind the knoll covers the size switch (no intermediate sizes).
-#   3) Near (full cold-open size) steps out from behind the knoll's left flank onto the terrace path ->
+# Zip's Shot 01 route (owner, 2026-12-03; the arrival: owner, 2026-12-05), one character in exactly two sizes:
+#   1) Far (16 px) runner across Maze Meadow -> Brick Valley -> the terracotta bridge, which passes behind Castle
+#      Hill: the hill's stepped shoulder (06_castle_hill) wipes Zip off the deck.
+#   2) A beat with no Zip covers the size switch (no intermediate sizes); its dust rises from behind the hill.
+#   3) Near (32 px) Zip comes up behind the wide's steps head first, leaps over the top tread onto the lawn ->
 #      brake-skid -> bounce beside Moy.
-# Each leg records normalized progress u (0..1, over 0.40..3.90 s of the shot), world (x, y) foot anchor, facing
-# dir (-1 left, +1 right), depth plane ("island" = layer 5 px=0.52, "hidden", "behind_hill" = behind layer 6
-# px=0.88, "terrace" = layer 8 px=0.88), and exact size tier ("far" = ~8x8, "near" = full terrace scale).
+# Each node records t (seconds into the shot), world (x, y) foot anchor, facing dir (-1 left, +1 right), depth
+# plane ("island" = under 06_castle_hill, px=0.52; "hidden"; "behind_hill" = under 06_castle_hill on its own
+# plane, px=0.88; "terrace" = the Moy plane over it), and size tier ("far" = 16 px, "near" = 32 px).
+ZIP_RUN0, ZIP_POP, ZIP_LEAP, ZIP_SKID, ZIP_RUN1 = 0.40, 4.00, 4.0 + 2 / 12, 4.0 + 4 / 12, 4.50
 ZIP_ROUTE = [
-    {"u": 0.00, "x": 266, "y": 110, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.10, "x": 223, "y": 111, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.16, "x": 225, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
-    {"u": 0.23, "x": 255, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
-    {"u": 0.28, "x": 243, "y": 128, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.37, "x": 255, "y": 148, "dir":  1, "plane": "island",      "size": "far"},
-    {"u": 0.47, "x": 244, "y": 170, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.55, "x": 223, "y": 184, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.59, "x": 212, "y": 176, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.71, "x": 180, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.75, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
-    {"u": 0.76, "x": 166, "y": 176, "dir": -1, "plane": "hidden",      "size": "far"},
-    {"u": 0.83, "x": 166, "y": 177, "dir": -1, "plane": "hidden",      "size": "near"},
-    {"u": 0.84, "x": 176, "y": 178, "dir": -1, "plane": "behind_hill", "size": "near"},
-    {"u": 0.90, "x": 168, "y": 179, "dir": -1, "plane": "behind_hill", "size": "near"},
-    {"u": 0.91, "x": 167, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
-    {"u": 0.96, "x": 161, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
-    {"u": 1.00, "x": 158, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"t": 0.400, "x": 266, "y": 110, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 0.750, "x": 223, "y": 111, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 0.960, "x": 225, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
+    {"t": 1.205, "x": 255, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
+    {"t": 1.380, "x": 243, "y": 128, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 1.695, "x": 255, "y": 148, "dir":  1, "plane": "island",      "size": "far"},
+    {"t": 2.045, "x": 244, "y": 170, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 2.325, "x": 223, "y": 184, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 2.465, "x": 212, "y": 176, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 2.885, "x": 180, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.025, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.200, "x": 142, "y": 178, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.210, "x": 142, "y": 178, "dir": -1, "plane": "hidden",      "size": "far"},
+    {"t": 3.950, "x": 161, "y": 203, "dir": -1, "plane": "hidden",      "size": "near"},
+    {"t": ZIP_LEAP + 0.02, "x": 158, "y": 175, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"t": ZIP_LEAP + 1 / 12, "x": 159, "y": 166, "dir": -1, "plane": "terrace", "size": "near"},
+    {"t": ZIP_SKID, "x": 161, "y": 179, "dir": -1, "plane": "terrace",  "size": "near"},
+    {"t": ZIP_RUN1, "x": 158, "y": 179, "dir": -1, "plane": "terrace",  "size": "near"},
 ]
 
-# Persistent sneaker smoke bursts spawned along Zip's route (small 8x8 wisps on far island; full skid clouds on terrace)
+# Sneaker smoke along Zip's route, each puff born at t (small wisps on the island, the dust behind the hill while
+# Zip is out of sight, skid clouds on the terrace)
 ZIP_SMOKE_PUFFS = [
-    {"u": 0.05, "x": 250, "y": 108, "plane": "island",  "sz": 0},
-    {"u": 0.12, "x": 224, "y": 110, "plane": "island",  "sz": 0},
-    {"u": 0.20, "x": 242, "y": 118, "plane": "island",  "sz": 0},
-    {"u": 0.29, "x": 244, "y": 127, "plane": "island",  "sz": 0},
-    {"u": 0.38, "x": 255, "y": 147, "plane": "island",  "sz": 0},
-    {"u": 0.48, "x": 245, "y": 168, "plane": "island",  "sz": 0},
-    {"u": 0.56, "x": 225, "y": 182, "plane": "island",  "sz": 0},
-    {"u": 0.63, "x": 200, "y": 173, "plane": "island",  "sz": 0},
-    {"u": 0.68, "x": 188, "y": 172, "plane": "island",  "sz": 0},
-    {"u": 0.73, "x": 176, "y": 172, "plane": "island",  "sz": 0},
-    {"u": 0.91, "x": 174, "y": 180, "plane": "terrace", "sz": 1},
-    {"u": 0.95, "x": 170, "y": 179, "plane": "terrace", "sz": 2},
-    {"u": 0.98, "x": 167, "y": 177, "plane": "terrace", "sz": 2},
+    {"t": 0.575, "x": 250, "y": 108, "plane": "island",  "sz": 0},
+    {"t": 0.820, "x": 224, "y": 110, "plane": "island",  "sz": 0},
+    {"t": 1.100, "x": 242, "y": 118, "plane": "island",  "sz": 0},
+    {"t": 1.415, "x": 244, "y": 127, "plane": "island",  "sz": 0},
+    {"t": 1.730, "x": 255, "y": 147, "plane": "island",  "sz": 0},
+    {"t": 2.080, "x": 245, "y": 168, "plane": "island",  "sz": 0},
+    {"t": 2.360, "x": 225, "y": 182, "plane": "island",  "sz": 0},
+    {"t": 2.605, "x": 200, "y": 173, "plane": "island",  "sz": 0},
+    {"t": 2.780, "x": 188, "y": 172, "plane": "island",  "sz": 0},
+    {"t": 2.955, "x": 176, "y": 172, "plane": "island",  "sz": 0},
+    {"t": 3.120, "x": 168, "y": 172, "plane": "island",  "sz": 1},
+    {"t": 3.300, "x": 152, "y": 168, "plane": "island",  "sz": 1},
+    {"t": ZIP_SKID, "x": 172, "y": 180, "plane": "terrace", "sz": 1},
+    {"t": ZIP_SKID + 0.05, "x": 169, "y": 179, "plane": "terrace", "sz": 2},
+    {"t": ZIP_SKID + 0.12, "x": 166, "y": 177, "plane": "terrace", "sz": 2},
 ]
 
 
@@ -2551,6 +2555,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "gems": GEM_SPECS,
             "zipRoute": ZIP_ROUTE,
             "zipSmoke": ZIP_SMOKE_PUFFS,
+            "zipTimes": {"run0": ZIP_RUN0, "pop": ZIP_POP, "leap": ZIP_LEAP, "skid": ZIP_SKID, "run1": ZIP_RUN1},
         },
         "shots": extra_shots_meta,
         "chars": char_library,
