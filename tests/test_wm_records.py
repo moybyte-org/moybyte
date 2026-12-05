@@ -20,7 +20,7 @@ import pytest
 
 from cart_store_fixtures import MemNet, Repo
 from runtime import ui_draw
-from ws_helpers import build_desktop_ws, make_drv, no_unlock_banner, seed_stories, settle_badges
+from ws_helpers import build_desktop_ws, hold_ticks, make_drv, no_unlock_banner, seed_stories, settle_badges
 
 _DT = 1 / 30
 _C = ui_draw._C
@@ -30,12 +30,7 @@ _NOW = [100000]
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
     """One clock for both desks, a frame's worth a frame."""
-    import sys
-    from runtime import getcarts_app, myart_app, storybook_app, ticks  # noqa: F401 -- loaded, then patched
-    for mod in list(sys.modules.values()):
-        f = getattr(mod, "__file__", None) or ""
-        if "/runtime/" in f.replace("\\", "/") and hasattr(mod, "_ticks_ms"):
-            monkeypatch.setattr(mod, "_ticks_ms", lambda: _NOW[0])
+    hold_ticks(monkeypatch, _NOW)
     yield
 
 

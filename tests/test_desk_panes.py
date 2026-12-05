@@ -15,7 +15,7 @@ import pytest
 
 from runtime import host_app
 from runtime import moy_input as mi
-from ws_helpers import no_unlock_banner, quiesce, settle_badges, shelf_cart
+from ws_helpers import hold_ticks, no_unlock_banner, quiesce, settle_badges, shelf_cart
 
 DT = 1 / 30
 _NOW = [100000]
@@ -24,12 +24,7 @@ _NOW = [100000]
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
     """One clock for both desks, a frame's worth a frame."""
-    import sys
-    from runtime import ticks  # noqa: F401 -- loaded, then patched
-    for mod in list(sys.modules.values()):
-        f = getattr(mod, "__file__", None) or ""
-        if "/runtime/" in f.replace("\\", "/") and hasattr(mod, "_ticks_ms"):
-            monkeypatch.setattr(mod, "_ticks_ms", lambda: _NOW[0])
+    hold_ticks(monkeypatch, _NOW)
     yield
 
 

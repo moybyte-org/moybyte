@@ -9,9 +9,10 @@ variant (a clock-pinning quiesce, a frame-first driver) keeps its local
 wrapper, ideally calling these.
 """
 
+import time
 from pathlib import Path
 
-from runtime import host_app
+from runtime import host_app, ticks
 
 
 # The fixture theme packages (tests/fixtures/themes/<name>.moy): the seeds
@@ -30,6 +31,29 @@ FIXTURE_THEMES = Path(__file__).resolve().parent / "fixtures" / "themes"
 #   night_glass   a static wallpaper drawn per glass (`"glass": true`): W/H,
 #                 QUIET and the SUBJECT a window keeps clear of
 SHAPE_CARTS = Path(__file__).resolve().parent / "fixtures" / "shape_carts"
+
+
+class _HeldTime:
+    """`time` as `runtime/toolkit/ticks.py` reads it, its `ticks_ms` held at
+    `now[0]`; every other name is the real module's."""
+
+    def __init__(self, now):
+        self._now = now
+
+    def ticks_ms(self):
+        return self._now[0]
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def hold_ticks(monkeypatch, now):
+    """The console's tick clock held at `now[0]` for this test, in every
+    module, loaded now or later: each `_ticks_ms` in the runtime is
+    `ticks._ticks_ms` (the host face's reads it on every call), which looks
+    `time` up in its own module at each tick. `_ticks_us` stays the real
+    clock."""
+    monkeypatch.setattr(ticks, "time", _HeldTime(now))
 
 
 def fresh_icon_caches(monkeypatch):
