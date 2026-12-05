@@ -108,15 +108,23 @@ static host_t *H;
 static const char *TAG = "moy_usb";
 
 // The board's switch of the port's 5 V (moy_usb.h's moy_usb_vbus): 1 driven,
-// 0 not (the port has 5 V from outside, or `on` was 0), -1 no switch.
-__attribute__((weak)) int moy_board_usb_vbus(int on) {
+// 0 not (the port has 5 V from outside, or `on` was 0), -1 no switch. A
+// board with a switch defines moy_board_usb_vbus; the weak alias is the
+// absence, which moy_usb_vbus tells by its address.
+static int no_switch(int on) {
     (void)on;
     return -1;
 }
+int moy_board_usb_vbus(int on) __attribute__((weak, alias("no_switch")));
 
 static volatile int s_vbus = -1;
 
+// Before the host's first start: 0 where the board has a switch (off, as its
+// bring-up left it), -1 where it has none.
 int moy_usb_vbus(void) {
+    if (s_vbus < 0 && H == NULL && moy_board_usb_vbus != no_switch) {
+        return 0;
+    }
     return s_vbus;
 }
 
@@ -686,7 +694,13 @@ static int op_send(uint8_t addr, const uint8_t *data, size_t n) {
     return 0;
 }
 
-static const moy_usb_ops_t s_ops = {op_start, op_stop, op_line, op_send};
+// The devices the library holds: usbh's count, a hub among them.
+static int op_bus(void) {
+    usb_host_lib_info_t info;
+    return usb_host_lib_info(&info) == ESP_OK ? info.num_devices : 0;
+}
+
+static const moy_usb_ops_t s_ops = {op_start, op_stop, op_line, op_send, op_bus};
 
 void moy_usb_trace(int level) {
     static const char *const tags[] = {"HUB", "USBH", "ENUM", "HCD DWC", "USB HOST", "EXT_PORT",

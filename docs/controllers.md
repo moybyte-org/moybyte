@@ -57,7 +57,10 @@ That port is also their serial console, which is gone while it is on and
 comes back when it is turned off or the board restarts; the mode is always off
 after a start. The CoreS3 powers the pad from its battery, but not while
 something else powers the port; the T-Deck's port cannot power a device, so a
-pad there needs a powered OTG adapter (each board's README, USB host). The
+pad there needs a powered OTG adapter or a powered USB hub (each board's
+README, USB host). Under the switch, Settings says what the port holds: a pad,
+a device that is not one (a pad in its Xbox mode among them), a hub with no
+pad on it, or nothing. The
 Guition S3 has no USB gamepad until its battery is fitted.
 
 ## Over Bluetooth

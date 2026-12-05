@@ -248,6 +248,14 @@ uint32_t moy_usb_count(void) {
     return U != NULL ? U->ndev : 0;
 }
 
+uint32_t moy_usb_bus(void) {
+    if (U == NULL || !U->started) {
+        return 0;
+    }
+    const moy_usb_ops_t *o = ops();
+    return o->bus != NULL ? (uint32_t)o->bus() : U->ndev;
+}
+
 int moy_usb_device(uint32_t i, moy_usb_dev_t *out) {
     if (U == NULL) {
         return -MOY_USB_ENOENT;

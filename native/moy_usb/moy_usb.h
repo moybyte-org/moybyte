@@ -59,7 +59,8 @@
 // moy_board_usb_vbus (moy_usb_host.c's THE PORT'S 5 V).
 //
 // THE BUS runs full speed at most (the P4's patched host,
-// patches/p4_usb_host_fsls_only.patch): its OTG controller has no split
+// patches/p4_usb_host_fsls_only.patch and p4_usb_host_fsls_reset.patch, at
+// power-on and at each port reset): its OTG controller has no split
 // transactions, so a full-speed keyboard behind a high-speed hub would never
 // be reached. ESP-IDF's external hub driver takes a hub itself (no client
 // sees it), and its devices come to this driver as any device does. On the
@@ -68,7 +69,10 @@
 // them too, reports a low-speed device connected (wPortStatus 0x0301), and
 // no reset ever enables one (2026-12-01, the hub driver's DEBUG trace): the
 // hub reports no real port at a full-speed upstream. What works there is
-// one device on the port, a composite receiver's interfaces all read.
+// one device on the port, a composite receiver's interfaces all read. On the
+// Waveshare a USB 2.0 hub comes up at full speed and its
+// Logitech receiver (046d:c53f) is read behind it (2026-12-05). An S3's OTG
+// controller is full speed alone, so a hub on it is at full speed unpatched.
 //
 // The machine and the host's stand-in are this file's moy_usb.c; the board's
 // class drivers over ESP-IDF's USB Host Library are moy_usb_host.c, started at
@@ -137,6 +141,7 @@ typedef struct {
     void (*stop)(void);                 // the host down, every device let go
     int (*line)(uint8_t addr, uint32_t baud);   // a serial device's line coding
     int (*send)(uint8_t addr, const uint8_t *d, size_t n);
+    int (*bus)(void);                   // the devices enumerated, hubs too (NULL: the table's)
 } moy_usb_ops_t;
 
 // The board's ops (moy_usb_host.c), NULL where it has no USB host.
@@ -148,6 +153,9 @@ int moy_usb_close(uint32_t owner);
 uint32_t moy_usb_sweep(uint32_t owner);
 uint32_t moy_usb_owner(void);
 uint32_t moy_usb_count(void);
+// The devices the bus holds while the host runs: the table's, and the hubs
+// ESP-IDF's hub driver keeps to itself (and a device no client opened).
+uint32_t moy_usb_bus(void);
 int moy_usb_device(uint32_t i, moy_usb_dev_t *out);    // 0, or -ENOENT past the table
 int moy_usb_class_of(uint8_t addr);     // the device at `addr`'s class, or -ENOENT
 // A HID device's latest report: its length (0: none yet).

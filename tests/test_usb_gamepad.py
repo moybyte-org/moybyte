@@ -102,9 +102,13 @@ def test_a_host_that_does_not_start_leaves_the_mode_off():
             calls.append(on)
             return -19 if on else 0
 
+        def vbus(self):
+            return False
+
     ws = _Ws(Lever())
     assert ws.usb_gamepad.turn_on(ws) is False
     assert not ws.usb_gamepad.on and ws.usb_gamepad.why == usb_gamepad.FAILED
+    assert ws.usb_gamepad.word == usb_gamepad.FAILED  # the status line says so
     assert calls == [True, False]                   # the half-start taken down
 
 
@@ -186,3 +190,99 @@ def test_the_cores3_never_drives_the_port_while_it_has_power():
     assert body.index("st & 0x20") < body.index("AW_P0_USB_OTG, 0)")
     up = src[src.index("esp_err_t moy_lcd_board_up(void)"):]
     assert "AW_P0_AMP, AW_P0_USB_OTG);" in up[:up.index("\n}\n")]
+
+
+# -- the status line under the switch ------------------------------------------
+
+def _log_tail(n=4):
+    import moy_log
+    return [r[4] for r in moy_log.read(0, 4096)][-n:]
+
+
+def test_the_status_line_says_what_the_port_holds(dev_port):
+    ws = _Ws(N)
+    mode = ws.usb_gamepad
+    assert mode.word == usb_gamepad.NO_POWER        # the stand-in has no switch, as the T-Deck
+    mode.set(ws, True)
+    assert mode.word == usb_gamepad.NOTHING_UNPOWERED
+    assert mode.watch() is False                    # nothing moved, nothing read twice
+    usb_sim.plug(3, HID, 0, 0x2DC8, 0x9020, "8BitDo Micro")
+    assert mode.watch() and mode.word == "Not a pad (2DC8:9020)"   # its map not read yet
+    N.sim_hid(3, 0, 0, (FIX / "8bitdo_micro_dinput_usb.bin").read_bytes())
+    assert mode.watch() and mode.word == usb_gamepad.PAD
+    assert "usb gamepad: Pad ready (pads 1, devices 1, bus 1, 2dc8:9020" in _log_tail(1)[0]
+    usb_sim.unplug(3)
+    assert mode.watch() and mode.word == usb_gamepad.NOTHING_UNPOWERED
+    mode.set(ws, False)
+    assert mode.word == usb_gamepad.NO_POWER
+
+
+class _Port:
+    """A port as the board's driver answers it: `devs` the table's rows
+    (addr, cls, kind, iface_class, vid, pid, name), `hubs` what the bus
+    holds beyond them, `power` its 5 V."""
+
+    def __init__(self, devs=(), hubs=0, pads=0, power=True):
+        self.devs, self.hubs, self._pads, self.power = list(devs), hubs, pads, power
+
+    def console(self, on):
+        return 0
+
+    def vbus(self):
+        return self.power
+
+    def pads(self):
+        return self._pads
+
+    def count(self):
+        return len(self.devs)
+
+    def bus(self):
+        return len(self.devs) + self.hubs
+
+    def device(self, i):
+        return self.devs[i] if i < len(self.devs) else None
+
+
+def _word(port):
+    ws = _Ws(port)
+    ws.usb_gamepad.set(ws, True)
+    return ws.usb_gamepad.word
+
+
+def test_the_status_line_tells_a_hub_an_xbox_mode_pad_and_a_keyboard_apart():
+    assert _word(_Port()) == usb_gamepad.NOTHING
+    assert _word(_Port(hubs=1)) == usb_gamepad.HUB
+    xinput = (2, 0, 0, 0xFF, 0x2DC8, 0x3106, "8BitDo")
+    assert _word(_Port([xinput], hubs=1)) == usb_gamepad.XINPUT
+    assert _word(_Port([(2, HID, 1, 3, 1, 2, "Keys")])) == usb_gamepad.KEYBOARD
+    assert _word(_Port([(2, HID, 0, 3, 1, 2, "")] * 2, pads=3)) == "2 pads ready"
+    board = _Ws(_Port(power=False))
+    assert board.usb_gamepad.word == ""             # a board with a switch says nothing while off
+
+
+def test_settings_shows_the_status_line_under_the_switch(dev_port, tmp_path):
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ws.usb_gamepad = usb_gamepad.UsbGamepad(N)
+    ws.open_settings()
+    import settings_rows
+    assert settings_rows.s.has_usb_pad and settings_rows.s.usb_pad_said
+    assert settings_rows.s.usb_pad_word == usb_gamepad.NO_POWER
+
+
+# The boards whose USB host has a port a user plugs into: the two P4s with a
+# host socket and the S3 handhelds' USB-C (the Elecrow P4's host is not routed).
+HOST_PORTS = ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c",
+              "lilygo_t_deck_plus_mainline", "m5stack_cores3_se")
+
+
+def test_every_board_with_a_usb_host_port_takes_a_hub():
+    """CONFIG_USB_HOST_HUBS_SUPPORTED where a user plugs in: a powered hub
+    is how a pad is powered where the port gives none (the T-Deck)."""
+    import tools.board_config as bc
+    for name in HOST_PORTS:
+        fw = ROOT / "firmware" / name
+        assert "moy_usb" in bc.native_takes(fw), name
+        cfg = "".join(p.read_text() for p in fw.glob("boards/*/sdkconfig.board"))
+        assert "CONFIG_USB_HOST_HUBS_SUPPORTED=y" in cfg, name

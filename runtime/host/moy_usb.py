@@ -35,6 +35,7 @@ _SIGS = (
     ("moy_usb_sweep", [_U32], _U32),
     ("moy_usb_owner", [], _U32),
     ("moy_usb_count", [], _U32),
+    ("moy_usb_bus", [], _U32),
     ("moy_usb_device", [_U32, ctypes.POINTER(_Dev)], _I),
     ("moy_usb_report", [_U32, _U8, _P, ctypes.c_size_t], _I),
     ("moy_usb_serial", [_U32, _U8, _U32], _I),
@@ -121,6 +122,10 @@ def source():
 
 def count():
     return _lib().moy_usb_count()
+
+
+def bus():
+    return _lib().moy_usb_bus()
 
 
 def console(on):

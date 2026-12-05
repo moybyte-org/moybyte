@@ -655,7 +655,8 @@ own menu: its Multiplayer row calls `moybyte.lobby()` (a Moybyte call,
 game (`docs/netplay_lobby_2026-12.md`):
 
 - **One console, two kids.** Same screen, where a second controller is connected
-  (a Bluetooth keyboard beside a T-Deck's own, two gamepads): whoever chose it is
+  (a Bluetooth keyboard beside a T-Deck's own, a USB pad beside a CoreS3's Gamepad
+  face, two gamepads): whoever chose it is
   player one and the other controller player two, for that run. Nothing else
   changes — `players()` just becomes `2`.
 - **Two consoles, one game.** Both consoles need the game and its

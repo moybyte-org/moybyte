@@ -841,15 +841,20 @@ moybyte_patch_p4_clk_switch() {
 # full- or low-speed keyboard or mouse receiver behind a high-speed hub is
 # never reached. The patch has the controller enumerate at full speed at most
 # (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
-# soft reset in a port's recovery): a hub then comes up at full speed, where
-# no split transaction is needed. No device the console drives (HID, CDC-ACM,
-# USB-MIDI) needs more; what a hub's devices do on glass is
-# native/moy_usb/moy_usb.h's THE BUS.
+# soft reset in a port's recovery, and again as each port reset starts:
+# p4_usb_host_fsls_reset.patch, as the power-on's write did not hold through
+# a replug): a hub then comes up at full speed, where no split transaction is
+# needed. No device the console drives (HID, CDC-ACM, USB-MIDI) needs more;
+# what a hub's devices do on glass is native/moy_usb/moy_usb.h's THE BUS.
 moybyte_patch_p4_usb_fsls_only() {
   local f="${IDF_DIR}/components/hal/include/hal/usb_dwc_hal.h"
   if [ -f "${f}" ] && ! grep -q "Moybyte P4: a high-speed controller enumerates at full speed" "${f}"; then
     echo "== applying P4 USB host full-speed-at-most patch"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_only.patch"
+  fi
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: full speed at most, set again as each reset starts" "${f}"; then
+    echo "== applying P4 USB host full-speed-at-every-reset patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_reset.patch"
   fi
 }
 

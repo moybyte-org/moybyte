@@ -363,8 +363,11 @@ Type-C's VBUS feeds the TP4065B linear charger (the cell) and the SY8089
 buck (3.3 V), the cell reaches the rail through the SI2301/SI2307 power path,
 and CC1/CC2 carry 5.1 kΩ to ground, so the port is a sink only. A pad on it
 gets 5 V only from a powered OTG adapter (one with a charging input, which
-then powers the board too); the console has no switch to drive
-(`moy_usb.vbus()` answers None).
+then powers the board too) or a powered USB hub (the host takes one:
+`CONFIG_USB_HOST_HUBS_SUPPORTED`); the console has no switch to drive
+(`moy_usb.vbus()` answers None). Settings says so under the switch, and
+while the mode is on what the port holds (`runtime/system/usb_gamepad.py`,
+THE STATUS LINE), each change a line of the System log.
 
 ## The pins and the expansion header
 

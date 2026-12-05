@@ -445,3 +445,9 @@ CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 # printed.
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+
+# The USB host (native/moy_usb, Settings' USB gamepad) takes an external hub
+# on its port, as the P4s' does: a powered hub is one way to power a pad
+# here. What a hub's devices do at a full-speed upstream is moy_usb.h's THE
+# BUS.
+CONFIG_USB_HOST_HUBS_SUPPORTED=y

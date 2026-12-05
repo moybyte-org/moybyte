@@ -470,12 +470,12 @@ verb, so the cart indexed its own roster where it meant to count pads. Touch and
 mouse are refused for a match's duration: only buttons cross the air.
 
 **LOCAL 2P (Same Screen) is that same API with no radio** (#65 Phase 1; #350).
-Picking Same screen on the Multiplayer screen assigns player 0 to whichever button source chose it and
-player 1 to the other connected button source (e.g. a paired Bluetooth keyboard
-on a T-Deck, or two controllers on a host/browser) for that run only, and
+Picking Same screen on the Multiplayer screen assigns player 0 to whichever controller chose it and
+player 1 to another connected controller (`play_sheet.controllers`: a board's
+own buttons, every pad, a connected Bluetooth keyboard) for that run only, and
 returns every source to player 0 on exit. There is no console-wide setting
 (owner, 2026-11-29): the screen asks per run and greys Same screen with a
-reason when fewer than two button sources are connected. **Dividing the T-Deck's built-in keyboard between two kids shipped
+reason when fewer than two controllers are connected. **Dividing the T-Deck's built-in keyboard between two kids shipped
 and was pulled inside a day** (owner, 2026-08-22): it worked, and that thumb
 keyboard is five centimetres wide.
 

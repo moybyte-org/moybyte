@@ -1,15 +1,16 @@
 # Map (grep -n a name to jump there):
-#   same_screen_sources   the two connected button sources for SAME SCREEN, or None + reason
-#   apply_same_screen     assign player 0 to the chooser and player 1 to the other source
+#   controllers           the connected button controllers, one source each, in seat order
+#   same_screen_sources   the two controllers SAME SCREEN seats, or None + reason
+#   apply_same_screen     seat player 0 on the chooser and player 1 on another controller
 #   clear_same_screen     return every source assigned for a run back to player 0
 #   PlaySheet             the Multiplayer screen over the paused run (`moybyte.lobby()`)
 """The Multiplayer screen (#350, docs/netplay_lobby_2026-12.md §1): a
 two-player cart's own menu opens it over its paused run (`moybyte.lobby()`),
 and it offers what the console can do for a second player.
 
-  Same screen        live when a second button source is connected; the
-                     source that chose it is player 1 and the other player 2,
-                     for that run only
+  Same screen        live when two controllers are connected; the one
+                     that chose it is player 1 and another player 2, for
+                     that run only
   Host a game        absent without the cart's `multiplayer` permission;
   games nearby       grey when the link cannot come up; else the lobby
 """
@@ -37,108 +38,106 @@ def _ble_connected(ble):
     return st == "ready"
 
 
-def _primary_source(ws):
-    """The primary built-in controller/keyboard source name on `ws`."""
-    kb = getattr(ws, "keyboard", None)
-    for attr in ("src", "source"):
-        s = getattr(kb, attr, None)
-        if s is not None:
-            return getattr(s, "name", None) or "kbd"
+def _ble_central(ws):
+    """The BLE central behind the "ble" source (its keyboard), or None."""
+    for b in (getattr(ws, "ble_keyboard", None), getattr(ws, "keyboard", None)):
+        if b is not None and getattr(b, "set_player", None) is not None:
+            return b
+    return None
+
+
+def controllers(ws):
+    """The button controllers connected to `ws`, one input source name each,
+    in seat order: the board's own keyboard, then its declared inputs
+    (`ws.input_kinds`) less the pointers, every pad that joined (a USB or
+    Bluetooth pad, the browser's gamepad), and the Bluetooth keyboard while
+    it is connected. Every pad is a controller of its own; the other
+    sources of one kind are one device (the T-Deck's keyboard and its
+    trackball)."""
     kinds = getattr(ws, "input_kinds", None) or {}
+    ble = _ble_central(ws)
+    out = []
+    seen = set()
+    kb = getattr(ws, "keyboard", None)
+    if kb is not None and kb is not ble:
+        name = getattr(getattr(kb, "src", None), "name", None)
+        if name:
+            out.append(name)
+            seen.add(kinds.get(name))
     for name, kind in kinds.items():
-        if kind not in _POINTER_KINDS and name != "ble":
-            return name
-    return "kbd"
+        if name in out or name == "dev" or kind in _POINTER_KINDS:
+            continue
+        if kind != "pad":
+            if name == "ble" and not _ble_connected(ble):
+                continue
+            if kind in seen:
+                continue
+            seen.add(kind)
+        out.append(name)
+    if "ble" not in kinds and "ble" not in out and _ble_connected(ble):
+        out.append(getattr(getattr(ble, "src", None), "name", None) or "ble")
+    return out
 
 
 def same_screen_sources(ws):
     """Describe SAME SCREEN availability on `ws`: `(live, reason, pair)`.
 
-    `pair` is `(primary_src_name, second_obj_or_name)` when live, else None:
-    - On a board with a built-in keyboard/gamepad + a second BLE keyboard
-      (`ws.toggles.second_keyboard()`), live iff that BLE keyboard is connected.
-    - On a console/page whose `input_kinds` lists two non-pointer sources
-      (e.g. a keyboard and a gamepad, or two gamepads), live with those two.
-    - Otherwise grey, naming why."""
-    toggles = getattr(ws, "toggles", None)
-    ble = toggles.second_keyboard() if toggles is not None else None
-    if ble is not None:
-        if _ble_connected(ble):
-            return True, "", (_primary_source(ws), ble)
-        return False, "Connect a 2nd controller", None
+    Live when two controllers are connected (`controllers`), `pair` the
+    first two of them; else grey, naming why, and `pair` None."""
+    seats = controllers(ws)
+    if len(seats) >= 2:
+        return True, "", (seats[0], seats[1])
+    if seats:
+        return False, "Needs two controllers: connect another", None
+    return False, "Connect two controllers", None
+
+
+def _seat(ws, name, slot):
+    """Source `name` on player slot `slot`. The Bluetooth keyboard's goes
+    through its central, which gives the slot back while it is away."""
+    ble = _ble_central(ws)
     kinds = getattr(ws, "input_kinds", None) or {}
-    btn_srcs = [name for name, kind in kinds.items()
-                if kind not in _POINTER_KINDS and name != "dev"]
-    if len(btn_srcs) >= 2:
-        return True, "", (btn_srcs[0], btn_srcs[1])
-    if getattr(ws, "ble_keyboard", None) is getattr(ws, "keyboard", None) and getattr(ws, "keyboard", None) is not None:
-        return False, "Needs two controllers", None
-    return False, "Connect a 2nd controller", None
+    if ble is not None and name == getattr(getattr(ble, "src", None), "name", "ble") \
+            and kinds.get(name) != "pad":
+        ble.set_player(slot)
+    else:
+        ws.input.source(name).player = slot
 
 
 def apply_same_screen(ws, chooser=None):
-    """Assign player 0 to the source that chose SAME SCREEN (`chooser`) and
-    player 1 to the other connected button source, for this run only (§5).
+    """Seat player 0 on the controller that chose SAME SCREEN (`chooser`) and
+    player 1 on the first other one (`controllers`), for this run only (§5).
 
-    Returns True if two distinct player sources were armed, else False."""
+    Returns True if two distinct controllers were seated, else False."""
     clear_same_screen(ws)
-    live, _why, pair = same_screen_sources(ws)
-    if not live or pair is None:
+    if getattr(ws, "input", None) is None:
         return False
-    a, b = pair
-    inp = getattr(ws, "input", None)
-    if inp is None:
+    seats = controllers(ws)
+    if len(seats) < 2:
         return False
-    if not isinstance(b, str):
-        # Built-in primary source `a` + BLE keyboard object `b`.
-        b_name = getattr(getattr(b, "src", None), "name", "ble")
-        chooser_is_b = (chooser == b_name)
-        src_a = inp.source(a)
-        if chooser_is_b:
-            b.set_player(0)
-            src_a.player = 1
-        else:
-            src_a.player = 0
-            b.set_player(1)
-        ws.same_screen_armed = (a, b)
-        return True
-    # Two named InputTable sources (e.g. keyboard + gamepad on browser/host).
-    src_a = inp.source(a)
-    src_b = inp.source(b)
-    if chooser == b:
-        src_b.player = 0
-        src_a.player = 1
-    else:
-        src_a.player = 0
-        src_b.player = 1
+    a = chooser if chooser in seats else seats[0]
+    b = next(s for s in seats if s != a)
+    _seat(ws, a, 0)
+    _seat(ws, b, 1)
     ws.same_screen_armed = (a, b)
     return True
 
 
 def clear_same_screen(ws):
-    """Return every source assigned by `apply_same_screen` back to player 0."""
+    """Return the sources `apply_same_screen` seated to player 0, and the
+    Bluetooth central to leaving its sources' slots alone."""
     armed = getattr(ws, "same_screen_armed", None)
     if not armed:
         return
     ws.same_screen_armed = None
-    a, b = armed
-    inp = getattr(ws, "input", None)
-    if inp is not None and isinstance(a, str):
+    ble = _ble_central(ws)
+    for name in armed:
         try:
-            inp.source(a).player = 0
-        except Exception:  # noqa: BLE001
+            _seat(ws, name, 0)
+        except Exception:  # noqa: BLE001 -- a source gone is on no slot
             pass
-    if isinstance(b, str):
-        if inp is not None:
-            try:
-                inp.source(b).player = 0
-            except Exception:  # noqa: BLE001
-                pass
-    elif b is not None:
-        try:
-            b.set_player(0)
-        except Exception:  # noqa: BLE001
-            pass
+    if ble is not None:
+        ble.set_player(-1)
 
 
 def nearby_info(ws, cart):
