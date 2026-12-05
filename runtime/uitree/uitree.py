@@ -3648,6 +3648,9 @@ class Pictures:
         src, gen = self._held("drop", key)
         src.pop(key, None)
         gen[key] = gen.get(key, 0) + 1
+        a = _NOW.app
+        if getattr(a, "pics", None) is not None and a.pics.forget_own(key):
+            a.pics_let_go()
 
     def changed(self, path):
         """The store file `image.store(path)` names was written since the

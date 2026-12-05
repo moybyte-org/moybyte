@@ -48,8 +48,8 @@ def test_a_cards_page_draws_its_pictures(compiled):
 
 def test_a_picture_the_app_draws_is_drawn_at_the_cards_size_and_let_go_with_it():
     """`ui.pictures.put(KEY, render=FN)`: the engine asks the app for the
-    picture at the card's size on its idle step, keeps the layer it answers
-    and releases it when it lets the picture go."""
+    picture at the card's size on its idle step, copies the layer it answers
+    and gives the layer back at once; a put again lets the copy go."""
     import uitree_c
     import uitree_cards_drawn as F
     seen = {}
@@ -61,10 +61,10 @@ def test_a_picture_the_app_draws_is_drawn_at_the_cards_size_and_let_go_with_it()
     app = seen["app"].engine
     assert app.pics.stats["decoded"] == 3, app.pics.stats
     assert len({(w, h) for _ink, w, h in F.DRAWN}) == 1, F.DRAWN    # every card's one size
-    lay = F.LAYERS[0]
-    n = len(lay._buf)
-    app.pics.forget_own("d0")
-    assert len(lay._buf) < n, "the layer goes back with its picture"
+    _ink, w, h = F.DRAWN[0]
+    assert len(F.LAYERS[0]._buf) < w * h * 2, "the layer went back once copied"
+    assert app.pics.held("own:d0", w, h)[:3] == (w, h, w * h * 2)
+    assert app.pics.forget_own("d0") and app.pics.held("own:d0", w, h) is None
 
 
 def test_a_flowing_pages_pictures_end_over_its_hints_band():
@@ -121,9 +121,12 @@ def test_a_drawing_stands_whole_in_its_tile_letterboxed():
         S.pictures.put("t_square", data=blob.encode() if isinstance(blob, str) else blob)
     finally:
         S._NOW.app = was
-    eng = uitree_pics.PicEngine(app, None, False, 1 << 20)
-    kind, bmp, _n = eng._decode(S.image.own("t_square"), 152, 112)
-    assert kind == "bmp" and (bmp.w, bmp.h) == (112, 112), (kind, bmp.w, bmp.h)
+    import uitree_c
+    eng = uitree_pics.PicEngine(app, uitree_c._New(), None)
+    eng.budget = 1 << 20
+    assert not eng.peek(S.image.own("t_square"), 152, 112)
+    assert eng.idle_step()
+    assert eng.held(S.image.own("t_square"), 152, 112)[:3] == (112, 112, 112 * 112 * 2)
 
 
 def test_a_picture_key_is_its_apps_alone():

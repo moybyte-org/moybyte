@@ -185,7 +185,7 @@ class Pair:
             a = ws.app("myart")
             e = a.engine
             e.pics.budget = 1 << 30
-            for w, h in set(e._pic_wh.values()):
+            for w, h in e.pics.sizes():
                 for name in a.drawings:
                     e.pics.peek(S.Pic("store", "drawings/" + name), w, h)
             while e.pics.idle_step():
@@ -204,7 +204,7 @@ class Pair:
         for ws in (self.a, self.b):
             e = _inst(ws, "StorybookAppLayer").engine
             e.pics.budget = 1 << 30
-            for w, h in set(e._pic_wh.values()):
+            for w, h in e.pics.sizes():
                 for name in _inst(ws, "StorybookAppLayer").covers:
                     e.pics.peek(S.Pic("own", "story:" + name), w, h)
             while e.pics.idle_step():
@@ -542,7 +542,7 @@ def _theme_cards_made(a):
     S.commit(a.engine)
     e = a.engine
     e.pics.budget = 1 << 30
-    for w, h in set(e._pic_wh.values()):
+    for w, h in e.pics.sizes():
         for key in a._pics:
             e.pics.peek(S.Pic("own", key), w, h)
     while e.pics.idle_step():

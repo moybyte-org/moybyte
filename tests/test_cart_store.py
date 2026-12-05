@@ -1939,9 +1939,10 @@ def test_a_cart_on_the_console_shows_its_copy_s_cover_with_no_fetch(tmp_path):
     pics = {r["name"]: r["pic"] for r in app2.models["carts"]}
     assert pics["Jet Pot"] == ui.image.cart(cart["path"])
     _frames(ws2, app2)
-    held = [got[1] for k, got in app2.engine.pics.carts.items() if k[0] == pics["Jet Pot"]]
-    assert held and all(img is ws2.covers.cover_for(cart, 1 if img.w > 64 else 2) for img in held)
-    assert not any(k[0] == pics["Jet Pot"] for k in app2.engine.pics.cache)
+    lent = {k: img for k, img in app2.engine.pics.carts.items() if k[0] == str(pics["Jet Pot"])}
+    assert lent and all(img is ws2.covers.cover_for(cart, 1 if img.w > 64 else 2) for img in lent.values())
+    # lent, never copied: the engine holds the cache's picture and counts none of it
+    assert all(app2.engine.pics.held(*k)[2] == 0 for k in lent)
 
 
 def test_an_installed_cart_brings_its_cover_to_the_shelf(tmp_path):

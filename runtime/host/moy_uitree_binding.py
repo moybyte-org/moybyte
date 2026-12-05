@@ -14,8 +14,10 @@ _DIR = os.path.join(native_build.ROOT, "native", "moy_uitree")
 PART = native_build.Part("uitree", ("moy_uitree.h", "moy_uitree_int.h", "moy_uitree.c",
                                     "moy_uitree_lang.c", "moy_uitree_walk.c", "moy_uitree_aot.c", "moy_uitree_run.c",
                                     "moy_uitree_check.c", "moy_uitree_check.h", "moy_uitree_schema.h",
-                                    "moy_uitree_wasm.h", "moy_uitree_wasm_rows.h", "moy_uitree_wasm.c"),
-                          (_DIR,))
+                                    "moy_uitree_wasm.h", "moy_uitree_wasm_rows.h", "moy_uitree_wasm.c",
+                                    "moy_uitree_pics.c", "moy_png.h", "moy_png.c", "moy_img.h"),
+                          (_DIR, os.path.join(native_build.ROOT, "native", "moy_png"),
+                           os.path.join(native_build.ROOT, "native", "moy_store")))
 
 _P, _I, _S, _Z = c.c_void_p, c.c_int, c.c_char_p, c.c_size_t
 _I32 = c.POINTER(c.c_int32)
@@ -61,6 +63,17 @@ _SIGS = (
     ("uit_on_draw", [_P, _P, _P], None),
     ("uit_on_pic", [_P, _P, _P], None),
     ("uit_pics_moved", [_P], None),
+    ("uit_pics_on", [_P, _P, _P, c.c_uint32], _I),
+    ("uit_pics_card", [_P, _I, c.POINTER(c.c_char), _Z, _I32], _I),
+    ("uit_pics_budget", [_P, c.c_uint32], None),
+    ("uit_pics_lender", [_P, c.c_uint32], None),
+    ("uit_pics_owed", [_P], _I),
+    ("uit_pics_step", [_P], _I),
+    ("uit_pics_changed", [_P, _S, _Z], _I),
+    ("uit_pics_ask", [_P, _S, _Z, _I, _I], _I),
+    ("uit_pics_held", [_P, _S, _Z, _I, _I, _I32], _I),
+    ("uit_pics_stats", [_P, _I32], None),
+    ("uit_pics_sizes", [_P, _I32, _I], _I),
     ("uit_carousel", [_P, _P], _I),
     ("uit_draw_clip", [_P, _P], _I),
     ("uit_carousel_tile", [_P, _I, _P], _I),
@@ -191,6 +204,17 @@ def peak_reset():
 
 _DRAW = c.CFUNCTYPE(None, c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int, c.c_int, c.c_int, c.c_int)
 _PIC = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_int, c.POINTER(c.c_char), c.c_size_t, c.POINTER(c.c_int32))
+
+
+class _PicSrc(c.Structure):
+    """moy_uitree.h's uit_pic_src_t."""
+    _fields_ = [("p", c.c_void_p), ("n", c.c_size_t), ("w", c.c_int32), ("h", c.c_int32),
+                ("form", c.c_uint8), ("clear", c.c_uint8), ("why", c.c_char * 62)]
+
+
+_SRC = c.CFUNCTYPE(None, c.c_void_p, c.POINTER(c.c_char), c.c_size_t, c.c_int, c.c_int, c.c_int,
+                   c.POINTER(_PicSrc))
+PICS_N = 7      # uit_pics_stats' counts
 
 
 class Engine:
@@ -445,6 +469,95 @@ class Engine:
 
     def pics_moved(self):
         self._L.uit_pics_moved(self._e)
+
+    def pics_on(self, fn, budget):
+        """The picture body as the store's pictures (uit_pics_on), `budget` bytes: `fn(pic, w, h,
+        lend)` finds picture `pic`'s source and answers (form, data, w, h, clear) -- data a buffer,
+        or for UIT_PIC_NONE why -- or None (none). What it raises is raised by the call that asked."""
+        self._src = fn
+        self._scb = _SRC(self._src_tramp)
+        self._src_keep = None
+        return self._L.uit_pics_on(self._e, self._scb, None, int(budget))
+
+    def _src_tramp(self, _ud, pic, n, w, h, lend, out):
+        if self._raised is not None:
+            return
+        try:
+            got = self._src(c.string_at(pic, n).decode("utf-8"), w, h, lend)
+        except BaseException as e:      # noqa: B036 -- ctypes would print and drop it
+            self._raised = e
+            return
+        o = out.contents
+        if not got:
+            o.form = 0
+            return
+        form, data, gw, gh, clear = got
+        o.form, o.w, o.h, o.clear = form, gw, gh, 1 if clear else 0
+        if form == 0 or data is None:
+            o.why = (data or "none").encode()[:61]
+            return
+        if isinstance(data, str):
+            data = data.encode()
+        n = len(data) * getattr(data, "itemsize", 1)
+        try:
+            buf = (c.c_char * n).from_buffer(data)
+        except TypeError:
+            buf = (c.c_char * n).from_buffer_copy(data)
+        self._src_keep = (data, buf)        # alive while the body copies it
+        o.p, o.n = c.addressof(buf), n
+
+    def _raise(self):
+        if self._raised is not None:
+            x, self._raised = self._raised, None
+            raise x
+
+    def pics_card(self, node, pic, r):
+        """What the body does for a card's picture (uit_pics_card), for an on_pic function that
+        hands it on: `r` as the on_pic function was handed it."""
+        p = b(pic)
+        got = self._L.uit_pics_card(self._e, int(node), p, len(p), r)
+        return got
+
+    def pics_budget(self, budget):
+        self._L.uit_pics_budget(self._e, int(budget))
+
+    def pics_lender(self, gen):
+        self._L.uit_pics_lender(self._e, int(gen) & 0xffffffff)
+
+    def pics_owed(self):
+        return bool(self._L.uit_pics_owed(self._e))
+
+    def pics_step(self):
+        r = self._L.uit_pics_step(self._e)
+        self._src_keep = None
+        self._raise()
+        return bool(r)
+
+    def pics_changed(self, pic):
+        p = b(pic)
+        return bool(self._L.uit_pics_changed(self._e, p, len(p)))
+
+    def pics_ask(self, pic, w, h):
+        p = b(pic)
+        r = self._L.uit_pics_ask(self._e, p, len(p), int(w), int(h))
+        self._raise()
+        return bool(r)
+
+    def pics_held(self, pic, w, h):
+        """(its pixels' w, h, the bytes it counts, its first pixel) where the body holds `pic` at
+        w x h, else None."""
+        p, out = b(pic), (c.c_int32 * 4)()
+        return tuple(out) if self._L.uit_pics_held(self._e, p, len(p), int(w), int(h), out) else None
+
+    def pics_sizes(self):
+        out = (c.c_int32 * 128)()
+        n = self._L.uit_pics_sizes(self._e, out, 64)
+        return [(out[2 * i], out[2 * i + 1]) for i in range(n)]
+
+    def pics_stats(self):
+        out = (c.c_int32 * PICS_N)()
+        self._L.uit_pics_stats(self._e, out)
+        return tuple(out)
 
     def draw_clip(self, out):
         """Inside a canvas's draw, what shows of its rect into `out`, an
