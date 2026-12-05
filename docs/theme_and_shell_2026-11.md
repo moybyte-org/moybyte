@@ -1549,7 +1549,10 @@ the layers a modal keeps what lies under it in, kept across modals: a
 dialog's held page and the frame under the pause card (`ui_host.Hold`),
 and last the drag backdrop (`WindowedWM.release_cache`). A window's buffer
 takes the same caches back, one at a time, where the glass has no room
-for it (`WindowedWM._mint`); a maximise or a resize that still does not
+for it (`WindowedWM._mint`), and so does a console frame that raised
+MemoryError (`desktop_spine.console_frame`): on an S3 the Python heap
+grows into PSRAM only above the C side's reserve, which these caches hold
+too, so the heap grows into the room each gives back; a maximise or a resize that still does not
 fit puts the window back at the rect and size it had and says "Not enough
 memory", and a new window that does not fit is refused (#96). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
