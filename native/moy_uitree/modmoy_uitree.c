@@ -432,6 +432,11 @@ static mp_obj_t eng_lent_place(size_t na, const mp_obj_t *a)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_lent_place_obj, 7, 7, eng_lent_place);
 
+// What the walk keeps of the C stack over the line where MicroPython refuses a call (its
+// stack limit): a node's own drawing under the walk's last check, and the engine's entry
+// (`placed_walk`) before its first, run within it and MicroPython's own margin under it.
+#define UIT_STACK_RESERVE 2048
+
 // frame(ctx, cv, look, x, y, w, h, flags, fs, input) -> events | owe << 30
 static mp_obj_t eng_frame(size_t n, const mp_obj_t *a)
 {
@@ -440,6 +445,17 @@ static mp_obj_t eng_frame(size_t n, const mp_obj_t *a)
     moy_ui_ctx_t *c = moy_ui_mp_ctx(a[1]);
     moy_ui_sink_t s;
     moy_ui_mp_sink(&s, a[2], a[3]);
+    #if MICROPY_STACK_CHECK
+    // The walk stops UIT_STACK_RESERVE over where a Python call would be refused: a page
+    // nested past the stack it has is a RecursionError, at the frame's end or here, never a
+    // C stack run past its end.
+    const char *floor = MP_STATE_THREAD(stack_top) - MP_STATE_THREAD(stack_limit) + UIT_STACK_RESERVE;
+    char here;
+    if (&here < floor) {
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("maximum recursion depth exceeded"));
+    }
+    uit_stack_floor(e, floor);
+    #endif
     int r = uit_frame(e, c, &s, mp_obj_get_int(a[4]), mp_obj_get_int(a[5]), mp_obj_get_int(a[6]),
                       mp_obj_get_int(a[7]), mp_obj_get_int(a[8]), mp_obj_get_int(a[9]), mp_obj_get_int(a[10]));
     eng_obj_t *o = MP_OBJ_TO_PTR(a[0]);
@@ -447,6 +463,9 @@ static mp_obj_t eng_frame(size_t n, const mp_obj_t *a)
         mp_obj_t x = o->raised;
         o->raised = MP_OBJ_NULL;
         nlr_raise(x);
+    }
+    if (uit_deep(e)) {
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("maximum recursion depth exceeded"));
     }
     return mp_obj_new_int(r);
 }

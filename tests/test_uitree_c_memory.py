@@ -28,9 +28,9 @@ import test_frame_alloc as FA  # noqa: E402
 # store's focus ids grown from four, every other page the console makes at boot
 # (Settings' rows, Wi-Fi, the log) holding no store yet. A store holds no block
 # for what its page does not draw (a carousel's or a shelf's words, the
-# anchors, a pass's row cells, a failure's words) until it draws one (18,024 B
-# with the bar; the bar's page 6,048 B of it).
-DESK_MAX = 18 * 1024
+# anchors, a pass's row cells, a failure's words) until it draws one (18,446 B
+# with the bar).
+DESK_MAX = 18 * 1024 + 64
 # The lowered trees and state values of the pages below, kept after each is
 # left (52,333 B when this was written, 9.7 KB of it values; the rows page is
 # 17 KB of it).
