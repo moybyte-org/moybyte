@@ -80,6 +80,9 @@ on, a hold of about 4 s powers off. Sleep is the shared idle ladder's (the
 system menu's Sleep and Settings' screen-off rung). The status bar's battery
 reads the AXP2101's gauge (`battery.PmicBattery` over `moy_cores3.pmic`): the
 SE carries no cell of its own, so without a battery base the bar shows none.
+On USB with no cell the charger holds BAT at 4.1 V and the gauge reads a full
+cell charging, but the charger stopped (reg 0x01's status 101): that reading
+is no cell too. With a cell, the control center's first line is its level.
 
 ## USB host
 

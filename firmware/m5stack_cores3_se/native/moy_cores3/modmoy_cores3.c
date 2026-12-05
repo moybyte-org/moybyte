@@ -33,6 +33,7 @@
 
 #include "driver/gpio.h"
 #include "esp_err.h"
+#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -268,10 +269,33 @@ void moy_board_rtc_set(int64_t unix_s) {
 
 // -- the module ----------------------------------------------------------------
 
-// pmic() -> (level, charging, vbus, mv): the fuel gauge's percent (None with
-// no cell), whether the charger is charging the cell, whether USB powers the
-// board, and the cell's voltage in mV (None with no cell). None when the
-// AXP2101 does not answer.
+// Whether the charger runs with no cell on BAT. On USB with the socket empty
+// it holds BAT at its own 4.1 V, and the gauge reads a cell present at 100 %
+// and charging, while the charge state (0x01 bits 2:0) steps constant
+// current, constant voltage, stopped (101) and round again, each state held
+// 5 to 20 ms; a cell's holds. `first` is one read of 0x01: a stop, or another
+// state within CYCLE_READS reads CYCLE_US apart, is no cell. The wait spins:
+// the tick is 10 ms.
+#define CYCLE_READS 10
+#define CYCLE_US 3000
+static bool charger_cycles(uint8_t first) {
+    uint8_t now = first;
+    for (int i = 0; (now & 0x07) != 5 && (now & 0x07) == (first & 0x07); i++) {
+        if (i == CYCLE_READS - 1) {
+            return false;
+        }
+        esp_rom_delay_us(CYCLE_US);
+        if (rd(AXP_ADDR, &s_axp, 0x01, &now, 1) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// pmic() -> (level, charging, vbus, mv): the fuel gauge's percent, whether
+// the charger is charging the cell, whether USB powers the board, and the
+// cell's voltage in mV; the level, charging and voltage None with no cell.
+// None when the AXP2101 does not answer.
 static mp_obj_t cores3_pmic(void) {
     uint8_t st[2], pct, v[2];
     if (rd(AXP_ADDR, &s_axp, 0x00, st, 2) != 0 || rd(AXP_ADDR, &s_axp, 0xA4, &pct, 1) != 0
@@ -281,11 +305,12 @@ static mp_obj_t cores3_pmic(void) {
     // The SE has no cell of its own; one reads through the M-Bus where a base
     // carries it. A present bit over a voltage no cell rests at is no cell.
     int mv = ((v[0] & 0x3F) << 8) | v[1];
-    bool cell = (st[0] & 0x08) && mv >= 2500;
+    bool vbus = st[0] & 0x20;
+    bool cell = (st[0] & 0x08) && mv >= 2500 && !(vbus && charger_cycles(st[1]));
     mp_obj_t out[4] = {
         cell ? MP_OBJ_NEW_SMALL_INT(pct > 100 ? 100 : pct) : mp_const_none,
-        mp_obj_new_bool(cell && ((st[1] >> 5) & 3) == 1),
-        mp_obj_new_bool(st[0] & 0x20),
+        cell ? mp_obj_new_bool(((st[1] >> 5) & 3) == 1) : mp_const_none,
+        mp_obj_new_bool(vbus),
         cell ? MP_OBJ_NEW_SMALL_INT(mv) : mp_const_none,
     };
     return mp_obj_new_tuple(4, out);

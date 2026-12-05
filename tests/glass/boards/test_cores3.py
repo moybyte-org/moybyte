@@ -95,12 +95,13 @@ def test_the_ft6336u_answers(board):
 
 
 def test_the_battery_reads_the_axp2101(board):
-    """pmic() is (level, charging, vbus, mv): no cell reads None for both the
-    level and the voltage, never 0; the bar's battery follows it."""
+    """pmic() is (level, charging, vbus, mv): no cell reads None for the
+    level, the charging and the voltage, never 0; the bar's battery follows
+    it."""
     lvl, charging, vbus, mv = board.pyval(C3 + ".pmic()", strict=True)
     assert vbus is True, "the board is on its USB cable"
     if lvl is None:
-        assert mv is None and charging is False
+        assert mv is None and charging is None
     else:
         assert 0 <= lvl <= 100 and 2500 <= mv <= 4400, (lvl, mv)
     # The bar's reading is cached for battery.REFRESH_MS: a charging cell can
