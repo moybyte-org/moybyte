@@ -13,6 +13,8 @@ import re
 import pytest
 from PIL import Image
 
+from tools.board_config import runtime_file
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHAR_DIR = ROOT / "docs" / "design" / "moy_island_characters"
 PIXEL_DIR = CHAR_DIR / "pixel"
@@ -93,7 +95,7 @@ def test_grounded_frames_stand_on_the_ground_line(rig, built):
 
 def test_wide_moy_is_the_shell_mascot(rig):
     """The 16 px Moy idle is chrome.py's "moy" icon, pixel for pixel."""
-    src = (ROOT / "runtime" / "shell" / "chrome.py").read_text()
+    src = runtime_file("chrome.py").read_text()
     block = re.search(r"\"moy\": \(((?:\s*\"[0-9a-f.]{16}\",?)+)\s*\)", src).group(1)
     ref = re.findall(r"\"([0-9a-f.]{16})\"", block)
     assert len(ref) == 16
