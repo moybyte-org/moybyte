@@ -59,7 +59,8 @@
 // moy_board_usb_vbus (moy_usb_host.c's THE PORT'S 5 V).
 //
 // THE BUS runs full speed at most (the P4's patched host,
-// patches/p4_usb_host_fsls_only.patch): its OTG controller has no split
+// patches/p4_usb_host_fsls_only.patch and p4_usb_host_fsls_reset.patch, at
+// power-on and at each port reset): its OTG controller has no split
 // transactions, so a full-speed keyboard behind a high-speed hub would never
 // be reached. ESP-IDF's external hub driver takes a hub itself (no client
 // sees it), and its devices come to this driver as any device does. On the
@@ -68,7 +69,10 @@
 // them too, reports a low-speed device connected (wPortStatus 0x0301), and
 // no reset ever enables one (2026-12-01, the hub driver's DEBUG trace): the
 // hub reports no real port at a full-speed upstream. What works there is
-// one device on the port, a composite receiver's interfaces all read.
+// one device on the port, a composite receiver's interfaces all read. On the
+// Waveshare a USB 2.0 hub comes up at full speed and its
+// Logitech receiver (046d:c53f) is read behind it (2026-12-05). An S3's OTG
+// controller is full speed alone, so a hub on it is at full speed unpatched.
 //
 // The machine and the host's stand-in are this file's moy_usb.c; the board's
 // class drivers over ESP-IDF's USB Host Library are moy_usb_host.c, started at

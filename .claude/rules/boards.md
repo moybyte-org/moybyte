@@ -356,9 +356,11 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   inlined into flash-resident `esp_clk_init` it cache-faulted at the first
   boot step of a Guition P4 image, silently, every boot (2026-11-17), and the
   build refuses an image where it is inlined again.
-  `p4_usb_host_fsls_only.patch` (`moybyte_patch_p4_usb_fsls_only`, the two
-  boards with a USB host) runs the high-speed OTG host at full speed at most:
-  the controller has no split transactions, so a keyboard behind a
+  `p4_usb_host_fsls_only.patch` and `p4_usb_host_fsls_reset.patch`
+  (`moybyte_patch_p4_usb_fsls_only`, the two boards with a USB host) run the
+  high-speed OTG host at full speed at most, set at power-on and again as
+  each port reset starts (the power-on's write did not hold through a
+  replug): the controller has no split transactions, so a keyboard behind a
   high-speed hub is never reached. `p4_usb_hcd_buffer_flash.patch`
   (`moybyte_patch_p4_usb_hcd_buffer_flash`, the same two boards) moves the
   host controller's buffer fill and exec out of IRAM: their callers are flash
