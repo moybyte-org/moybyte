@@ -729,14 +729,14 @@ def test_a_beam_never_starts_beside_a_game_and_a_game_ends_one(tmp_path):
     air, clock, a, b, wsa, wsb = _setup(tmp_path)
     a.start()                          # a multiplayer cart holds the radio
     assert not a.beam_send(wsa, _cart(wsa))
-    assert wsa.notices.said[-1][:2] == ("Can't send", "A game is using the radio")
+    assert wsa.notices.said[-1][:2] == ("Can't send", "A match is using the radio")
     a.stop()
     b.beam_receive(wsb)
     assert b.beam_role() == link_beam.RECEIVE
     b.start()                          # a game takes the radio: the beam ends
     b.poll(wsb)
     assert b.beam_role() is None
-    assert wsb.notices.said[-1][:2] == ("Beam stopped", "A game is using the radio")
+    assert wsb.notices.said[-1][:2] == ("Beam stopped", "A match is using the radio")
     assert b.active and "link" in wsb.spine.held   # the game's hold stands
 
 
@@ -1207,7 +1207,7 @@ def test_every_beam_notice_fits_the_t_decks_notice():
             ("Can't receive", "This console has no radio link"),
             ("Receive stopped", "%s wasn't added" % s16),
             ("Receive stopped", "%s wasn't kept" % s16),
-            ("Beam stopped", "A game is using the radio"),
+            ("Beam stopped", "A match is using the radio"),
             ("Receiving " + s16, "%s of %s, %s" % (link_beam.size_text(1023 << 10),
                                                    link_beam.size_text(1023 << 10),
                                                    link_beam.about(89 * 60000))),
