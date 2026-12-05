@@ -178,7 +178,7 @@ SIZES = {
         open_bottom=False, band_h=3,
         shine=((4, 4), (5, 4), (6, 4), (7, 4), (4, 5), (5, 5), (6, 5), (7, 5)),
         foot_w=9, foot_xl=2, foot_xr=14, foot_style="boot", feet_front=False,
-        foot_below=4, foot_overlap=2,
+        foot_below=4, foot_overlap=2, sit_proud=2, sit_foot_h=6, sit_out=2,
         eye_w=4, eye_h=4, eye_xl=6, eye_xr=12, eye_y=10,
         mouth_cx=10, mouth_y=16, brow_dy=2,
     ),
@@ -189,7 +189,7 @@ SIZES = {
         open_bottom=False, band_h=1,
         shine=((2, 2), (3, 2)),
         foot_w=5, foot_xl=1, foot_xr=7, foot_style="boot", feet_front=True,
-        foot_below=1, foot_overlap=0,
+        foot_below=1, foot_overlap=0, sit_proud=1, sit_foot_h=3, sit_out=1,
         eye_w=2, eye_h=2, eye_xl=3, eye_xr=6, eye_y=5,
         mouth_cx=5, mouth_y=8, brow_dy=1,
     ),
@@ -200,7 +200,7 @@ SIZES = {
         open_bottom=True, band_h=1,
         shine=(),
         foot_w=2, foot_xl=1, foot_xr=5, foot_style="nub", feet_front=True,
-        foot_below=1, foot_overlap=0,
+        foot_below=1, foot_overlap=0, sit_proud=0, sit_foot_h=0, sit_out=0,
         eye_w=1, eye_h=1, eye_xl=2, eye_xr=4, eye_y=3,
         mouth_cx=3, mouth_y=5, brow_dy=1,
     ),
@@ -461,7 +461,9 @@ class Frame:
         self.nbx = ax - fc                       # the neutral body's left column
         self.bx = self.nbx + (S["W"] - self.W) // 2
         ground = S["ground"]
-        if p["feet"] in ("sit", "dangle"):
+        if p["feet"] == "sit":
+            self.by = ground - S["sit_proud"] - self.H - self.lift
+        elif p["feet"] == "dangle":
             self.by = ground - self.H - self.lift
         else:
             self.by = ground - S["foot_below"] - self.H - self.lift
@@ -631,8 +633,9 @@ class Frame:
             fx = S["foot_xl"] if i == 0 else S["foot_xr"]
             x0 = self.nbx + fx + dx
             if p["feet"] == "sit":
-                bot = base_bottom
-                top = bot - (3 if self.d == 1 else 1)
+                x0 = self.nbx + fx + (-S["sit_out"] if i == 0 else S["sit_out"])
+                bot = base_bottom + S["sit_proud"]
+                top = bot - S["sit_foot_h"] + 1
             elif p["feet"] == "dangle":
                 top = base_bottom - S["foot_overlap"]
                 bot = base_bottom + S["foot_below"] + (2 if self.d == 1 else 1) + dy
@@ -650,10 +653,16 @@ class Frame:
     def draw_feet(self) -> None:
         draw_hook = self.ch.get("foot_draw")
         deco = self.ch.get("foot_deco")
+        sit = self.p["feet"] == "sit"
+        if sit and not self.S["sit_foot_h"]:
+            return
         for i, (x0, top, bot) in enumerate(self.feet_boxes()):
             if draw_hook and draw_hook(self, i, x0, top, bot):
                 continue
-            self._plain_foot(x0, top, bot)
+            if sit:
+                self._sit_foot(x0, top, bot)
+            else:
+                self._plain_foot(x0, top, bot)
             if deco:
                 deco(self, i, x0, top, bot)
 
@@ -670,6 +679,17 @@ class Frame:
             for x in range(x0 + inset, x0 + w - inset):
                 mask.add((x, y))
         self.fill_shape(mask, "F", open_row=top - 1)
+
+    def _sit_foot(self, x0, top, bot) -> None:
+        """A seated foot: a closed, rounded boot poking out in front of the body's
+        bottom corner, its sole on the ground."""
+        w = self.S["foot_w"]
+        mask = set()
+        for y in range(top, bot + 1):
+            inset = 1 if y in (top, bot) and self.d == 1 else 0
+            for x in range(x0 + inset, x0 + w - inset):
+                mask.add((x, y))
+        self.fill_shape(mask, "F")
 
     def fill_shape(self, mask, role, open_row=None, ol=None, seeds=()) -> None:
         """A filled shape with the size's outline width around it."""
