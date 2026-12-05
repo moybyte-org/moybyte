@@ -45,6 +45,8 @@ moybyte_setup_idf esp32c3 \
 # ---------------------------------------------------------------------------
 # The kernel's entry (MICROPY_ESP_IDF_ENTRY) and the VM service it runs.
 moybyte_patch_native_code_free
+# DECLINED moybyte_patch_native_code_psram -- no PSRAM: native code stays in
+# internal SRAM, the only executable memory this chip has.
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 # An equal-length slice store moves no tail: every board takes it.

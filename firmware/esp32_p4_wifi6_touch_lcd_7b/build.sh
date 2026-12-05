@@ -99,12 +99,12 @@ moybyte_patch_esp_hosted_bump esp32p4
 # lib and tools/patch_hosted_rx_psram.py say why).
 moybyte_patch_hosted_rx_psram
 
-# 2d) Un-static esp_native_code_free_all (#66) -- shared with the T-Deck.
-#     Mainline's ports/esp32/main.c has the identical grow-only
-#     esp_native_code_commit list, and the P4's RV32 native emitter feeds it
-#     (MICROPY_EMIT_RV32=1), so edit->PLAY sessions would hit the same cliff,
-#     just later (bigger internal pool).
+# 2d) Un-static esp_native_code_free_all (#66) -- shared with every board.
+#     The kernel's teardown links against it; on a P4 the list it frees stays
+#     empty (the port defines no commit: native code lives in the gc heap).
 moybyte_patch_native_code_free
+# DECLINED moybyte_patch_native_code_psram -- the P4's port commits no native
+# code: it runs where the emitter assembled it, in the gc heap (PSRAM).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 

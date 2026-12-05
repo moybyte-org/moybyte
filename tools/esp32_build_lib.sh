@@ -375,14 +375,26 @@ moybyte_idf_component() {
 
 # Un-static esp_native_code_free_all (#66) so a cart-compile miss can reclaim
 # the @micropython.native exec arena (otherwise grow-only until soft reset).
-# moy_gfx binds it as a weak symbol, so builds work either way -- but the
-# repeat-run cliff is real on BOTH boards (the P4's RV32 emitter feeds the same
-# grow-only list, just from a bigger pool). Reads MPY_DIR, REPO_ROOT.
+# moy_gfx binds it as a weak symbol, so builds work either way; the kernel's
+# teardown links against it on every board. A P4's port defines no commit (its
+# native code stays in the gc heap), so there the list stays empty. Reads
+# MPY_DIR, REPO_ROOT.
 moybyte_patch_native_code_free() {
   if ! grep -q "moybyte_native_code_free" "${MPY_DIR}/ports/esp32/mpconfigport.h"; then
     echo "== applying native-code-free patch (#66)"
     patch -d "${MPY_DIR}" -p1 < "${REPO_ROOT}/patches/esp32_native_code_free.patch"
   fi
+}
+
+# A Python cart's machine code in PSRAM, run through the ESP32-S3's I-bus alias
+# of the page, so the auto-native compile takes no internal SRAM (the radio's).
+# tools/patch_native_code_psram.py is the patch and why; all-or-nothing,
+# idempotent. An ESP32-S3 with PSRAM takes it; a P4 declines it (its port
+# commits nothing: the code stays in the gc heap, PSRAM there) and a board
+# without PSRAM declines it.
+moybyte_patch_native_code_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
 # REPR_C unboxed floats (#66). REPR_A boxes every float RESULT in 16 bytes of

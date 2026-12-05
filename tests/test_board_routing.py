@@ -773,6 +773,26 @@ def test_the_gc_mark_stack_is_in_psram_wherever_the_board_has_it():
     assert got == GC_STACK
 
 
+def _chip(build):
+    m = re.search(r'^chip\s*=\s*"([^"]+)"', (build.parent / "board.toml").read_text(
+        encoding="utf-8"), re.M)
+    return m.group(1)
+
+
+def test_native_code_runs_from_psram_on_every_s3_that_has_it():
+    """tools/patch_native_code_psram.py runs a cart's machine code through the
+    ESP32-S3's I-bus alias of a PSRAM page, so an S3 with PSRAM takes it and
+    keeps none of that code in internal SRAM. A P4's port commits no code (it
+    stays in the gc heap) and a board without PSRAM has only internal SRAM to
+    run it from: both decline, and the patch's #error refuses any other."""
+    for build in _esp32_builds():
+        takes = _opts_in(build, "moybyte_patch_native_code_psram")
+        want = _chip(build) == "esp32s3" and _has_psram(build)
+        assert takes == want, (
+            "%s (%s): takes the PSRAM native code = %r, should = %r"
+            % (build, _chip(build), takes, want))
+
+
 def test_repr_c_unboxed_floats_wired():
     """REPR_C (unboxed 30-bit floats) is ONE body in the shared lib -- its sed
     and guard are executed in tests/test_esp32_build_lib.py -- and no board may

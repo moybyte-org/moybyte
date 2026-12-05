@@ -88,6 +88,8 @@ moybyte_patch_hosted_rx_psram
 
 # 2d) Un-static esp_native_code_free_all (#66) -- shared with every board.
 moybyte_patch_native_code_free
+# DECLINED moybyte_patch_native_code_psram -- the P4's port commits no native
+# code: it runs where the emitter assembled it, in the gc heap (PSRAM).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 
