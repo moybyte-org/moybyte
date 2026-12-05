@@ -198,8 +198,41 @@ relayed, went home in the gaps and lost the page's channel, and the page
 never joined. A console one of whose open ports heard a frame in the last
 `MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
 host was deaf to the Zero buttons on its channel for a probe's tick, and
-every press sent then was lost; while its ports talk it finds no console
-pinned to another channel. A pinned console answers a free one on its cart that arrives
+every press sent then was lost. Only a sender that beacons no console holds
+it so (a Zero button); consoles move with their group.
+
+**Three consoles or more gather on the pinned one's channel** (2026-12-05):
+a T-Deck and a CoreS3 at home heard each other's Party Pack ports, so neither
+probed, and a Waveshare P4 associated to its AP on 6 was never found. A free
+console whose ports hear only consoles, resting at home or following,
+glances instead of probing while one of its ports' games still takes
+players: every `MOY_MATCH_GLANCE_EVERY_MS`, plus up to a beacon tick so a
+cart's own period never meets its glances for good, it spends
+`MOY_MATCH_GLANCE_MS` on the next channel of a glance list (every channel,
+6 and 11 first, shared out among the free consoles heard by their MACs'
+order) and beacons there. What its own ports and game send meanwhile is held
+and sent on its channel when it is back. A glance deafens the console to its
+own channel for its dwell, so a game under way glances no more, as a live
+match never tunes: a port opens taking players, and its owner says when its
+game takes no more and when it takes them again (`dev_set(h, "gather=0")`,
+`"gather=1"`: `docs/app_api_v1.md` §10, `moy_match_port_gather`); Moy Party
+Pack says so as each game starts and ends. The console never reads a
+cart's own frames for it. A page a Zero serves is found the same way: its
+link is always pinned to the board's channel and beacons as a console's
+does. A pinned console with a port open answers a free
+one that arrives at once, as it answers one on its cart. A free console's
+beacon names the pinned channel it follows, heard itself; the one whose
+glance found it says so where it rests before it goes, and a free console
+that hears that follows. Two consoles pinned to two channels cannot meet:
+the lower channel gathers the free ones, a free console that heard both
+names the other in its beacon, and each console then says, as a notice,
+which console another Wi-Fi network's channel holds; a pinned console that
+has heard nobody for `MOY_MATCH_ALONE_MS` with a port open or a cart says
+which channel holds it (`moy_match_channel_note`, `players.EspNowLink`).
+`moy_match.h`'s THE GATHER is the mechanism and
+`tests/test_espnow_link.py` its net, with the gather's bound.
+
+A pinned console answers a free one on its cart that arrives
 with its beacon at once (2026-12-01): its own tick can fall outside the
 probe's one tick or be lost. A pinned console never moves, and a live match never tunes
 (`moy_link_channel`, the io's `channel`). A console in a beam's receive
@@ -424,11 +457,11 @@ parsers: a T-Deck read Lua numerals near a float's halfway point a bit away
 from the wasm (2026-11-25), so the Lua VM reads every numeral with
 one parser of its own (`native/moy_lua/moy_strtof.c`).
 
-**Board scope is three consoles and the browser a Zero serves**: the
-T-Deck, the Guition S3, the Waveshare P4, and the page either Zero serves,
+**Board scope is four consoles and the browser a Zero serves**: the
+T-Deck, the Guition S3, the CoreS3 SE, the Waveshare P4, and the page either Zero serves,
 which plays on its board's radio (below). The Guition P4's C6 runs Guition's
 factory slave with no ESP-NOW shim, so its link comes up inactive (its
-README). The S3 pair talks to its own silicon. The Waveshare P4 has none of its
+README). The three S3s talk to their own silicon. The Waveshare P4 has none of its
 own and reaches the C6 over ESP-Hosted 2.12.12's custom RPC through
 `native/p4/moy_c6` — seventeen
 `esp_now_*` wrappers plus the rate lever, under the same link protocol the S3s
