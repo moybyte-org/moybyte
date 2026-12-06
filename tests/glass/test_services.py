@@ -334,6 +334,9 @@ def burst(depth, n, period):
     a0 = gc.mem_alloc()
     while e.driving():
         pass
+    # the drive counts its last change before it makes it, and that edge's
+    # interrupt may run on the other core: its record lands within the wait
+    time.sleep_ms(2)
     a1 = gc.mem_alloc()
     k = t.events(b, r)
     recs = [tuple(b[i * I.EV_FIELDS:(i + 1) * I.EV_FIELDS]) for i in range(k)]
