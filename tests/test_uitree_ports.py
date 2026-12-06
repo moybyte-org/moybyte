@@ -240,6 +240,9 @@ class _Station:
     def status(self):
         return (True, self.on, "192.168.1.155") if self.on else (False, None, None)
 
+    def link(self):
+        return 3 if self.on else 1
+
     def known(self):
         return list(self.saved)
 
@@ -267,6 +270,7 @@ def _open_wifi(nets=True):
 
 def _open_wifi_popover(ws):
     ws.wifi = _Station()
+    ws.look.apply_layout()              # the bar lays out the glyph the frame would
     ws._golden_popover = True           # the goldens' settle leaves it open
     ws.widget_tap("wifi")
 
