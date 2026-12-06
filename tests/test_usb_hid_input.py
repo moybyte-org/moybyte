@@ -265,6 +265,26 @@ def test_a_usb_mouses_frame_is_the_pointers_with_its_right_middle_and_wheel(con)
     assert table.pointer_buttons == mi.PB_MIDDLE and table.wheel_y == 1
 
 
+def test_a_mouse_gone_with_its_button_down_lets_the_press_go(con):
+    """The last mouse leaves (an unplug, a bench's end) between a report that
+    pressed and the frame that would read its release: the press lets go
+    where the pointer stands, and the pointer reads up from then on."""
+    table = con
+    _plug(2, (0, MOUSE_KIND, MOUSE))
+    p = mi.Pointer(320, 240)
+    p.place(50, 50)
+    N.sim_hid_in(2, 0, bytes((0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert p.down
+    usb_sim.unplug(2)
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert not p.down and table.pointer_buttons == 0
+
+
 def test_a_composite_receivers_keyboard_and_mouse_are_two_streams(con):
     table = con
     has = _plug(3, (0, KBD, KEYBOARD), (1, MOUSE_KIND, RECEIVER_MOUSE), (2, 0, RECEIVER_VENDOR),
