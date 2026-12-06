@@ -429,8 +429,9 @@
       <div class="seg" id="sceneSeg">
         <button data-scene="desk" class="active">1. Desk Entry</button>
         <button data-scene="chapter">2. First Game (Ch. 3)</button>
-        <button data-scene="reference">3. Reference</button>
-        <button data-scene="editor">4. In-Editor ?</button>
+        <button data-scene="tricks">3. Tricks Library</button>
+        <button data-scene="reference">4. Reference</button>
+        <button data-scene="editor">5. In-Editor ?</button>
       </div>
       <div class="seg" id="vpSeg">
         <button data-vp="p4" class="active">1024×600 P4</button>
@@ -476,6 +477,14 @@ const QUESTS = [
   { id: 6, ico: "🏷️", title: "Save & Name", sub: "Config · 1 min" }
 ];
 
+const TRICKS = [
+  { id: "aabb", ico: "📦", title: "AABB Collision", tag: "Physics", lead: "Two boxes overlap when neither is left, right, above, or below the other.", code: `<span class="kw">def</span> hit(ax, ay, aw, ah, bx, by, bw, bh):\n    <span class="kw">return</span> (ax &lt; bx + bw <span class="kw">and</span> ax + aw &gt; bx\n        <span class="kw">and</span> ay &lt; by + bh <span class="kw">and</span> ay + ah &gt; by)\n<span class="kw">if</span> hit(px, py, <span class="nm">8</span>, <span class="nm">8</span>, cx, cy, <span class="nm">8</span>, <span class="nm">8</span>):\n    <span class="bi">sfx</span>(<span class="nm">0</span>); score += <span class="nm">1</span>` },
+  { id: "damage", ico: "❤️", title: "Damage & i-Frames", tag: "Combat", lead: "A short invulnerability countdown stops one bump from draining every heart.", code: `<span class="kw">if</span> inv &gt; <span class="nm">0</span>: inv -= <span class="nm">1</span>\n<span class="kw">if</span> hit_enemy <span class="kw">and</span> inv == <span class="nm">0</span>:\n    hp -= <span class="nm">1</span>; inv = <span class="nm">45</span>; <span class="bi">sfx</span>(<span class="nm">2</span>)\n<span class="kw">if</span> (inv // <span class="nm">4</span>) % <span class="nm">2</span> == <span class="nm">0</span>:\n    <span class="bi">spr</span>(<span class="nm">1</span>, px, py, <span class="nm">0</span>)` },
+  { id: "particles", ico: "✨", title: "Particles", tag: "FX", lead: "Store tiny sparks as [x, y, vx, vy, life], step them each frame, drop expired ones.", code: `<span class="kw">for</span> p <span class="kw">in</span> parts:\n    p[<span class="nm">0</span>] += p[<span class="nm">2</span>]; p[<span class="nm">1</span>] += p[<span class="nm">3</span>]; p[<span class="nm">4</span>] -= <span class="nm">1</span>\n    <span class="bi">rect</span>(p[<span class="nm">0</span>], p[<span class="nm">1</span>], <span class="nm">2</span>, <span class="nm">2</span>, <span class="nm">10</span>)\nparts = [p <span class="kw">for</span> p <span class="kw">in</span> parts <span class="kw">if</span> p[<span class="nm">4</span>] &gt; <span class="nm">0</span>]` },
+  { id: "juice", ico: "💥", title: "Juice & Dynamism", tag: "Feel", lead: "Camera shake, smooth easing, and squash-and-stretch bring simple sprites to life.", code: `<span class="kw">if</span> shake &gt; <span class="nm">0</span>:\n    <span class="bi">camera</span>(rnd(<span class="nm">-3</span>,<span class="nm">3</span>), rnd(<span class="nm">-3</span>,<span class="nm">3</span>)); shake -= <span class="nm">1</span>\n<span class="kw">else</span>: <span class="bi">camera</span>()\ny += (target_y - y) * <span class="nm">0.2</span>` },
+  { id: "music", ico: "🎵", title: "Music & Sounds", tag: "Audio", lead: "Keep music to 1–2 channels so sfx() jumps and coins always play cleanly.", code: `<span class="bi">music</span>(<span class="nm">0</span>, loop=<span class="kw">True</span>)\n<span class="bi">sfx</span>(<span class="nm">1</span>)  <span class="cm"># bank sound</span>\n<span class="bi">beep</span>(<span class="nm">330</span> + combo * <span class="nm">60</span>, <span class="nm">0.08</span>)` }
+];
+
 const HERO_PIXELS = ["00BBBB00","0BBBBBB0","BB70B70B","BB77B77B","BBBBBBBB","0B3333B0","00B00B00","0B0000B0"];
 const MOY = { "0":"#000","1":"#1d2b53","3":"#008751","4":"#ab5236","7":"#fff1e8","8":"#ff004d","9":"#ffa300","A":"#ffec27","B":"#00e436","C":"#29adff" };
 
@@ -488,7 +497,10 @@ const state = {
   refVerb: "spr",
   caretVerb: "spr",
   tdeckZoom: 2,
-  heroX: 46
+  heroX: 46,
+  trickId: "aabb",
+  boxAX: 32,
+  boxAY: 24
 };
 
 function drawHero(ctx, x, y, s) {
@@ -511,10 +523,46 @@ function drawVerbSfx(ctx, w, h) { ctx.fillStyle="#1d2b53"; ctx.fillRect(0,0,w,h)
 function drawVerbCirc(ctx, w, h) { ctx.fillStyle="#1d2b53"; ctx.fillRect(0,0,w,h); ctx.beginPath(); ctx.arc(64,40,22,0,Math.PI*2); ctx.fillStyle="#ffec27"; ctx.fill(); }
 function drawVerbCls(ctx, w, h) { ctx.fillStyle="#29adff"; ctx.fillRect(0,0,w,h); ctx.fillStyle="#00e436"; ctx.fillRect(0,56,w,24); }
 
+function drawTrickCanvas(ctx, w, h, id) {
+  ctx.fillStyle = "#1d2b53"; ctx.fillRect(0, 0, w, h);
+  if (id === "aabb") {
+    const ax = state.boxAX, ay = state.boxAY, aw = 24, ah = 24;
+    const bx = 66, by = 28, bw = 28, bh = 24;
+    const hit = ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    ctx.fillStyle = "rgba(255,236,39,0.22)"; ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#ffec27"; ctx.lineWidth = 2; ctx.strokeRect(bx, by, bw, bh);
+    ctx.fillStyle = hit ? "rgba(255,0,77,0.35)" : "rgba(0,228,54,0.28)"; ctx.fillRect(ax, ay, aw, ah);
+    ctx.strokeStyle = hit ? "#ff004d" : "#00e436"; ctx.lineWidth = 2; ctx.strokeRect(ax, ay, aw, ah);
+    if (hit) {
+      const ox = Math.max(ax, bx), oy = Math.max(ay, by);
+      ctx.fillStyle = "rgba(255,0,77,0.7)";
+      ctx.fillRect(ox, oy, Math.min(ax + aw, bx + bw) - ox, Math.min(ay + ah, by + bh) - oy);
+    }
+    ctx.fillStyle = "#fff1e8"; ctx.font = "bold 9px monospace";
+    ctx.fillText(hit ? "hit() = True!" : "hit() = False", 8, 12);
+    ctx.fillStyle = "#00e436"; ctx.fillText("A", ax + 8, ay + 15);
+    ctx.fillStyle = "#ffec27"; ctx.fillText("B", bx + 11, by + 15);
+  } else if (id === "damage") {
+    drawRoom(ctx, w, h); ctx.globalAlpha = 0.45; drawHero(ctx, 44, 34, 2); ctx.globalAlpha = 1;
+    ctx.fillStyle = "#ff004d"; ctx.fillRect(14, 14, 8, 8); ctx.fillRect(25, 14, 8, 8);
+    ctx.fillStyle = "#fff1e8"; ctx.font = "bold 8px monospace"; ctx.fillText("INV: 32f", 72, 20);
+  } else if (id === "particles") {
+    drawRoom(ctx, w, h); drawHero(ctx, 54, 34, 2);
+    [[42,26,"#ffec27"],[78,24,"#ffa300"],[36,48,"#29adff"],[84,46,"#ffec27"],[62,18,"#fff1e8"]].forEach(([x,y,c])=>{ ctx.fillStyle=c; ctx.fillRect(x,y,4,4); });
+  } else if (id === "juice") {
+    ctx.strokeStyle = "#ff004d"; ctx.lineWidth = 2; ctx.strokeRect(4, 3, w - 8, h - 6);
+    ctx.fillStyle = "#00e436"; ctx.fillRect(46, 44, 36, 14);
+    ctx.fillStyle = "#fff1e8"; ctx.font = "bold 8px monospace"; ctx.fillText("SQUASH + SHAKE", 24, 18);
+  } else {
+    drawVerbSfx(ctx, w, h);
+  }
+}
+
 function updateNote() {
   const notes = {
-    desk: "<strong>Desk Entry:</strong> Handbook opens a playful 6-step <strong>First-Game Quest Map</strong> right on the desk. Click step 3 (<strong>Make It Move</strong>) to jump straight into the live Editor guide.",
-    chapter: "<strong>Guided Overlay (Ch. 3):</strong> No separate book window—Moy spotlights the <strong>real Editor control</strong> you need next. Click the glowing block or <strong>Next step</strong> (1 → 2 → 3) to walk through it.",
+    desk: "<strong>Desk Entry:</strong> Handbook opens a 6-step <strong>First-Game Quest Map</strong> plus a quick jump to the <strong>Tricks Library</strong> and Picture Reference.",
+    chapter: "<strong>Guided Overlay (Ch. 3):</strong> No separate book window—Moy spotlights the <strong>real Editor control</strong> you need next. Click the glowing block or <strong>Next step</strong> (1 → 2 → 3).",
+    tricks: "<strong>Tricks Library:</strong> Offline game-making recipes (AABB collision, damage/i-frames, particles, juice, music &amp; sounds). Pick a picture tile and nudge <strong>Box A</strong> to test <code>hit()</code> live!",
     reference: "<strong>Visual Reference:</strong> Picture-first thumbnail grid generated from <code>docs/moy_cart_api.md</code> so pre-literate makers can spot a verb by what it draws.",
     editor: "<strong>In-Editor ?:</strong> Clicking a verb under the caret pops an <strong>anchored popover</strong> right below the line (no scrim, no layout shift). On T-Deck it becomes a half-height peek drawer."
   };
@@ -580,7 +628,10 @@ function renderP4() {
               <span class="pill">🧭 Make Your First Game · 2 / 6 Done</span>
               <div style="font-size:19px;font-weight:700;margin-top:6px">Pick the next stepping stone</div>
             </div>
-            <button class="btn" onclick="go('reference')">Picture Reference</button>
+            <div style="display:flex;gap:8px">
+              <button class="btn" onclick="go('tricks')">⚡ Tricks Library</button>
+              <button class="btn" onclick="go('reference')">Picture Reference</button>
+            </div>
           </div>
           <div class="quest-path">
             ${QUESTS.map(q => `
@@ -697,6 +748,49 @@ function renderP4() {
               <span style="font-size:11px;color:var(--ink-dim)">Step ${step} of 3</span>
               <button class="btn primary sm" onclick="stepQuest()">${stepData.btn}</button>
             </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (state.scene === "tricks") {
+    const t = TRICKS.find(x => x.id === state.trickId) || TRICKS[0];
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("🧭 Tricks Library")}
+      <div class="window">
+        <div class="win-head">
+          <strong style="font-size:13px">⚡ Offline Tricks Library · Pick a recipe to drop into your game</strong>
+          <div style="display:flex;gap:6px">
+            <button class="btn sm" onclick="go('chapter')">Back to Quest</button>
+            <button class="btn sm" onclick="go('reference')">Verb Reference</button>
+            <button class="btn sm" onclick="go('desk')">✕</button>
+          </div>
+        </div>
+        <div class="ref-split">
+          <div class="vis-grid">
+            ${TRICKS.map(item => `
+              <div class="vis-card ${item.id===t.id?'active':''}" onclick="setTrick('${item.id}')">
+                <canvas data-trick="${item.id}" class="pixel" width="128" height="80" style="width:144px;height:90px"></canvas>
+                <div style="font-size:12px;font-weight:700">${item.ico} ${item.title}</div>
+                <span style="font-size:10px;color:var(--ink-dim)">${item.tag}</span>
+              </div>`).join("")}
+          </div>
+          <div class="ref-detail">
+            <span class="pill">Trick · ${t.tag}</span>
+            <div style="font-size:17px;font-weight:700">${t.ico} ${t.title}</div>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+              <canvas id="trickBigCanvas" class="pixel" width="128" height="80" style="width:240px;height:150px"></canvas>
+              ${t.id === "aabb" ? `
+                <div style="display:flex;gap:6px">
+                  <button class="btn sm" onclick="moveBox(-8,0)">◀ A</button>
+                  <button class="btn sm" onclick="moveBox(0,-6)">▲</button>
+                  <button class="btn sm" onclick="moveBox(0,6)">▼</button>
+                  <button class="btn sm primary" onclick="moveBox(8,0)">A ▶</button>
+                </div>` : ""}
+            </div>
+            <div class="code-pre">${t.code}</div>
+            <div style="font-size:12px;line-height:1.45;color:var(--ink-dim)">${t.lead}</div>
           </div>
         </div>
       </div>`;
@@ -825,6 +919,22 @@ function renderTDeck() {
         </div>
       </div>`;
   }
+  if (state.scene === "tricks") {
+    const t = TRICKS.find(x => x.id === state.trickId) || TRICKS[0];
+    const next = TRICKS[(TRICKS.findIndex(x => x.id === t.id) + 1) % TRICKS.length].id;
+    return `
+      <div class="td-bar"><button class="td-btn" onclick="go('desk')">← Quests</button><span>⚡ ${t.title}</span><button class="td-btn" onclick="setTrick('${next}')">Next →</button></div>
+      <div class="td-body">
+        <div style="display:flex;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px;flex:1;align-items:center">
+          <canvas id="trickBigCanvas" class="pixel" width="128" height="80" style="width:104px;height:65px;flex-shrink:0"></canvas>
+          <div class="code-pre" style="font-size:7.8px;line-height:1.3;padding:4px 5px;flex:1">${t.code}</div>
+        </div>
+        <div class="td-banner">
+          ${t.id === "aabb" ? `<span>Nudge Box A: <button class="td-btn" onclick="moveBox(-8,0)">◀</button> <button class="td-btn" onclick="moveBox(8,0)">▶</button></span>` : `<span>${t.tag} Trick</span>`}
+          <button class="td-btn" onclick="go('editor')">Drop in Code</button>
+        </div>
+      </div>`;
+  }
   if (state.scene === "reference") {
     const v = VERBS.find(x => x.name === state.refVerb) || VERBS[0];
     const next = VERBS[(VERBS.findIndex(x => x.name === v.name) + 1) % VERBS.length].name;
@@ -867,6 +977,11 @@ function wireCanvases() {
     const v = VERBS.find(x => x.name === el.dataset.verb);
     if (v) v.draw(el.getContext("2d"), el.width, el.height);
   });
+  document.querySelectorAll("canvas[data-trick]").forEach(el => {
+    drawTrickCanvas(el.getContext("2d"), el.width, el.height, el.dataset.trick);
+  });
+  const tb = document.getElementById("trickBigCanvas");
+  if (tb) drawTrickCanvas(tb.getContext("2d"), tb.width, tb.height, state.trickId);
   const rb = document.getElementById("refBigCanvas");
   if (rb) { const v = VERBS.find(x => x.name === state.refVerb) || VERBS[0]; v.draw(rb.getContext("2d"), rb.width, rb.height); }
   const pc = document.getElementById("popCanvas");
@@ -879,6 +994,12 @@ function stepQuest() { state.questStep = state.questStep >= 3 ? 1 : state.questS
 function setQMode(m) { state.questMode = m; render(); }
 function setRefVerb(n) { state.refVerb = n; render(); }
 function setCaret(n) { state.caretVerb = n; render(); }
+function setTrick(id) { state.trickId = id; render(); }
+function moveBox(dx, dy) {
+  state.boxAX = Math.max(4, Math.min(98, state.boxAX + dx));
+  state.boxAY = Math.max(14, Math.min(52, state.boxAY + dy));
+  wireCanvases();
+}
 function moveHero(dx) { state.heroX = Math.max(14, Math.min(96, state.heroX + dx)); wireCanvases(); }
 
 document.querySelectorAll("#sceneSeg button").forEach(b => b.addEventListener("click", () => go(b.dataset.scene)));

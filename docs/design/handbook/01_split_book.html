@@ -410,7 +410,7 @@
   }
   .mode-pills button.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
 
-  /* Scratch-style Moybyte blocks */
+  /* Moybyte visual blocks */
   .block-stack { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
   .blk {
     display: inline-flex; align-items: center; gap: 6px;
@@ -592,8 +592,9 @@
       <div class="seg" id="sceneSeg">
         <button data-scene="desk" class="active">1. Desk Entry</button>
         <button data-scene="chapter">2. First Game (Ch. 3)</button>
-        <button data-scene="reference">3. Reference</button>
-        <button data-scene="editor">4. In-Editor ?</button>
+        <button data-scene="tricks">3. Tricks Library</button>
+        <button data-scene="reference">4. Reference</button>
+        <button data-scene="editor">5. In-Editor ?</button>
       </div>
       <div class="seg" id="vpSeg">
         <button data-vp="p4" class="active">1024×600 P4</button>
@@ -682,6 +683,62 @@ const CHAPTERS = [
   { id: 6, title: "Save & Name", tab: "Config", mins: "1 min", done: false }
 ];
 
+const TRICKS = [
+  {
+    id: "aabb", title: "AABB Collision", tag: "Physics", mins: "2 min",
+    lead: "Two boxes overlap when neither is completely left, right, above, or below the other.",
+    code: `<span class="kw">def</span> hit(ax, ay, aw, ah, bx, by, bw, bh):
+    <span class="kw">return</span> (ax &lt; bx + bw <span class="kw">and</span> ax + aw &gt; bx
+        <span class="kw">and</span> ay &lt; by + bh <span class="kw">and</span> ay + ah &gt; by)
+
+<span class="kw">if</span> hit(px, py, <span class="nm">8</span>, <span class="nm">8</span>, cx, cy, <span class="nm">8</span>, <span class="nm">8</span>):
+    <span class="bi">sfx</span>(<span class="nm">0</span>); score += <span class="nm">1</span>`,
+    tip: "Use a slightly smaller box (e.g. 6×6 inside an 8×8 sprite) so near-misses feel fair."
+  },
+  {
+    id: "damage", title: "Damage & i-Frames", tag: "Combat", mins: "2 min",
+    lead: "Count down an invulnerability timer so one bump doesn't drain every heart at once.",
+    code: `<span class="kw">if</span> inv &gt; <span class="nm">0</span>: inv -= <span class="nm">1</span>
+<span class="kw">if</span> hit_enemy <span class="kw">and</span> inv == <span class="nm">0</span>:
+    hp -= <span class="nm">1</span>; inv = <span class="nm">45</span>; <span class="bi">sfx</span>(<span class="nm">2</span>)
+<span class="kw">if</span> (inv // <span class="nm">4</span>) % <span class="nm">2</span> == <span class="nm">0</span>:
+    <span class="bi">spr</span>(<span class="nm">1</span>, px, py, <span class="nm">0</span>)  <span class="cm"># blink while safe</span>`,
+    tip: "Blinking every 4 frames tells the player they are briefly safe without a single word."
+  },
+  {
+    id: "particles", title: "Particles", tag: "FX", mins: "2 min",
+    lead: "Spawn a tiny list of sparks on every jump or coin pickup, move them, and drop expired ones.",
+    code: `<span class="cm"># spawn: parts.append([x, y, vx, vy, 16])</span>
+<span class="kw">for</span> p <span class="kw">in</span> parts:
+    p[<span class="nm">0</span>] += p[<span class="nm">2</span>]; p[<span class="nm">1</span>] += p[<span class="nm">3</span>]; p[<span class="nm">4</span>] -= <span class="nm">1</span>
+    <span class="bi">rect</span>(p[<span class="nm">0</span>], p[<span class="nm">1</span>], <span class="nm">2</span>, <span class="nm">2</span>, <span class="nm">10</span>)
+parts = [p <span class="kw">for</span> p <span class="kw">in</span> parts <span class="kw">if</span> p[<span class="nm">4</span>] &gt; <span class="nm">0</span>]`,
+    tip: "Cap the list at ~24 sparks so even a busy explosion stays locked at 60 fps."
+  },
+  {
+    id: "juice", title: "Juice & Dynamism", tag: "Feel", mins: "3 min",
+    lead: "Screen shake, easing, and squash-and-stretch make simple 8×8 shapes feel alive.",
+    code: `<span class="kw">if</span> shake &gt; <span class="nm">0</span>:
+    <span class="bi">camera</span>(rnd(<span class="nm">-3</span>,<span class="nm">3</span>), rnd(<span class="nm">-3</span>,<span class="nm">3</span>))
+    shake -= <span class="nm">1</span>
+<span class="kw">else</span>:
+    <span class="bi">camera</span>()
+y += (target_y - y) * <span class="nm">0.2</span>  <span class="cm"># smooth ease</span>`,
+    tip: "On landing, draw the hero 10×6 for 4 frames with sspr() for instant squash-and-stretch."
+  },
+  {
+    id: "music", title: "Music & Sounds", tag: "Audio", mins: "2 min",
+    lead: "Layer a looping background track with punchy SFX—music takes top channels, sfx() uses the rest.",
+    code: `<span class="kw">def</span> _init():
+    <span class="bi">music</span>(<span class="nm">0</span>, loop=<span class="kw">True</span>)
+<span class="kw">def</span> on_jump():
+    <span class="bi">sfx</span>(<span class="nm">1</span>)             <span class="cm"># bank sound</span>
+<span class="kw">def</span> on_combo(n):
+    <span class="bi">beep</span>(<span class="nm">330</span> + n * <span class="nm">60</span>, <span class="nm">0.08</span>)`,
+    tip: "Keep your background track to 1–2 channels so jumps, coins, and hits never cut out."
+  }
+];
+
 const state = {
   scene: "desk",
   vp: "p4",
@@ -696,7 +753,10 @@ const state = {
   tdeckZoom: 2,
   heroX: 48,
   heroY: 36,
-  tdeckStep: 0
+  tdeckStep: 0,
+  trickId: "aabb",
+  boxAX: 32,
+  boxAY: 24
 };
 
 const HERO_PIXELS = [
@@ -791,10 +851,55 @@ function drawVerbFget(ctx, w, h) {
   ctx.fillText("FLAG 0: SOLID", 22, 62);
 }
 
+function drawTrickCanvas(ctx, w, h, id) {
+  ctx.fillStyle = "#1d2b53"; ctx.fillRect(0, 0, w, h);
+  if (id === "aabb") {
+    const ax = state.boxAX, ay = state.boxAY, aw = 24, ah = 24;
+    const bx = 66, by = 28, bw = 28, bh = 24;
+    const hit = ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += 16) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 0; y < h; y += 16) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    ctx.fillStyle = "rgba(255,236,39,0.22)"; ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#ffec27"; ctx.lineWidth = 2; ctx.strokeRect(bx, by, bw, bh);
+    ctx.fillStyle = hit ? "rgba(255,0,77,0.35)" : "rgba(0,228,54,0.28)"; ctx.fillRect(ax, ay, aw, ah);
+    ctx.strokeStyle = hit ? "#ff004d" : "#00e436"; ctx.lineWidth = 2; ctx.strokeRect(ax, ay, aw, ah);
+    if (hit) {
+      const ox = Math.max(ax, bx), oy = Math.max(ay, by);
+      const ow = Math.min(ax + aw, bx + bw) - ox, oh = Math.min(ay + ah, by + bh) - oy;
+      ctx.fillStyle = "rgba(255,0,77,0.7)"; ctx.fillRect(ox, oy, ow, oh);
+    }
+    ctx.fillStyle = "#fff1e8"; ctx.font = "bold 9px monospace";
+    ctx.fillText(hit ? "hit() = True!" : "hit() = False", 8, 12);
+    ctx.fillStyle = "#00e436"; ctx.fillText("A", ax + 8, ay + 15);
+    ctx.fillStyle = "#ffec27"; ctx.fillText("B", bx + 11, by + 15);
+  } else if (id === "damage") {
+    drawRoom(ctx, w, h);
+    ctx.globalAlpha = 0.45; drawHero(ctx, 44, 34, 2); ctx.globalAlpha = 1;
+    ctx.fillStyle = "#ff004d"; ctx.fillRect(14, 14, 8, 8); ctx.fillRect(25, 14, 8, 8);
+    ctx.strokeStyle = "#ff004d"; ctx.strokeRect(36, 14, 8, 8);
+    ctx.fillStyle = "#fff1e8"; ctx.font = "bold 8px monospace"; ctx.fillText("INV: 32f", 72, 20);
+  } else if (id === "particles") {
+    drawRoom(ctx, w, h); drawHero(ctx, 54, 34, 2);
+    [[42,26,"#ffec27"],[78,24,"#ffa300"],[36,48,"#29adff"],[84,46,"#ffec27"],[62,18,"#fff1e8"],[50,52,"#ffa300"]].forEach(([x,y,c])=>{
+      ctx.fillStyle = c; ctx.fillRect(x, y, 4, 4);
+    });
+  } else if (id === "juice") {
+    ctx.fillStyle = "#1d2b53"; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#ff004d"; ctx.lineWidth = 2; ctx.strokeRect(4, 3, w - 8, h - 6);
+    ctx.fillStyle = "#00e436"; ctx.fillRect(46, 44, 36, 14);
+    ctx.fillStyle = "#fff1e8"; ctx.fillRect(54, 48, 5, 4); ctx.fillRect(68, 48, 5, 4);
+    ctx.font = "bold 8px monospace"; ctx.fillText("SQUASH + SHAKE", 24, 18);
+  } else {
+    drawVerbSfx(ctx, w, h);
+  }
+}
+
 function updateNote() {
   const notes = {
-    desk: "<strong>Desk Entry:</strong> Handbook sits as a first-class app on both the grown-up desk and Kids Desk. Click the <strong>Handbook</strong> tile to jump into your first game.",
+    desk: "<strong>Desk Entry:</strong> Handbook sits as a first-class app on both the grown-up desk and Kids Desk. Click <strong>Handbook</strong> or <strong>Tricks</strong> to jump in.",
     chapter: "<strong>First-Game Path (Chapter 3):</strong> Picture-led steps come first, with a <strong>Blocks ↔ Code</strong> switch and a live MOY64 preview you can steer right on the page.",
+    tricks: "<strong>Tricks Library:</strong> Offline game-making recipes (AABB collision, damage/i-frames, particles, juice, music &amp; sounds). Nudge <strong>Box A</strong> into <strong>Box B</strong> to test <code>hit()</code> live!",
     reference: "<strong>Reference:</strong> Generated from <code>docs/moy_cart_api.md</code>. Every verb leads with its 3–6 line example and rendered MOY64 output picture; prose comes second.",
     editor: "<strong>In-Editor ?:</strong> On 1024×600 the book docks beside the Editor (344px). Switch between <strong>Code</strong> and <strong>Sprites</strong> tabs, or click any underlined verb in Code to look up the word under the caret."
   };
@@ -882,9 +987,10 @@ function renderP4() {
             <div style="font-size:12px;color:var(--ink-dim);line-height:1.45">
               Six tiny chapters that end in a playable cart—plus every verb with a live example picture.
             </div>
-            <div style="display:flex;gap:8px;margin-top:4px">
-              <button class="btn primary" onclick="go('chapter')">Open Handbook</button>
-              <button class="btn" onclick="go('reference')">Verb Reference</button>
+            <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap">
+              <button class="btn primary" onclick="go('chapter')">First Game</button>
+              <button class="btn" onclick="go('tricks')">Tricks Library</button>
+              <button class="btn" onclick="go('reference')">Verbs</button>
             </div>
             <div style="border-top:1px solid var(--line);padding-top:10px;display:flex;justify-content:space-between;align-items:center">
               <span style="font-size:11px;color:var(--ink-dim)">Preview Kids Desk layout</span>
@@ -904,6 +1010,7 @@ function renderP4() {
           <div class="win-title">📖 Moybyte Handbook</div>
           <div class="win-tabs">
             <button class="win-tab active" onclick="go('chapter')">Make Your First Game</button>
+            <button class="win-tab" onclick="go('tricks')">Tricks Library</button>
             <button class="win-tab" onclick="go('reference')">Verb Reference</button>
           </div>
           <div class="win-ctrls">
@@ -995,6 +1102,68 @@ function renderP4() {
       </div>`;
   }
 
+  if (state.scene === "tricks") {
+    const t = TRICKS.find(x => x.id === state.trickId) || TRICKS[0];
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("📖 Handbook · Tricks")}
+      <div class="window">
+        <div class="win-head">
+          <div class="win-title">📖 Moybyte Handbook</div>
+          <div class="win-tabs">
+            <button class="win-tab" onclick="go('chapter')">Make Your First Game</button>
+            <button class="win-tab active" onclick="go('tricks')">Tricks Library</button>
+            <button class="win-tab" onclick="go('reference')">Verb Reference</button>
+          </div>
+          <div class="win-ctrls">
+            <button class="btn sm primary" onclick="go('editor')">Dock beside Editor</button>
+            <button class="win-ctrl" onclick="go('desk')">✕</button>
+          </div>
+        </div>
+        <div class="book-body">
+          <div class="book-rail">
+            <div class="rail-head">Offline Tricks · 5 Recipes</div>
+            ${TRICKS.map((tr, i) => `
+              <button class="chap-item ${tr.id === t.id ? "active" : ""}" onclick="setTrick('${tr.id}')">
+                <span class="chap-num">${i + 1}</span>
+                <span class="chap-txt">${tr.title}<span class="chap-meta">${tr.tag} · ${tr.mins}</span></span>
+              </button>`).join("")}
+          </div>
+          <div class="book-page">
+            <div class="page-top">
+              <div>
+                <span class="pill">Trick · ${t.tag}</span>
+                <div class="page-title" style="margin-top:6px">${t.title}</div>
+                <div class="page-sub">${t.lead}</div>
+              </div>
+              <button class="btn primary" onclick="go('editor')">Copy into Code →</button>
+            </div>
+            <div class="try-box">
+              <div>
+                <div style="font-size:11px;font-weight:700;color:var(--ink-dim);text-transform:uppercase;letter-spacing:0.05em">Runnable Snippet</div>
+                <div class="code-pre" style="margin-top:6px">${t.code}</div>
+              </div>
+              <div class="canvas-card">
+                <div style="font-size:10px;font-weight:700;color:var(--ink-dim)">${t.id === "aabb" ? "INTERACTIVE RESULT" : "RESULT PICTURE"}</div>
+                <canvas id="trickCanvas" class="pixel" width="128" height="80" style="width:192px;height:120px"></canvas>
+                ${t.id === "aabb" ? `
+                  <div class="dpad-row">
+                    <button class="dpad-btn" onclick="moveBox(-8,0)">◀</button>
+                    <button class="dpad-btn" onclick="moveBox(0,-6)">▲</button>
+                    <button class="dpad-btn" onclick="moveBox(0,6)">▼</button>
+                    <button class="dpad-btn" onclick="moveBox(8,0)">▶</button>
+                  </div>
+                ` : `<span style="font-size:10.5px;color:var(--ink-dim)">Runs offline in any cart</span>`}
+              </div>
+            </div>
+            <div class="step-card" style="background:var(--accent-tint-soft);border-color:var(--accent)">
+              <div style="font-size:12px"><strong>Maker tip:</strong> ${t.tip}</div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   if (state.scene === "reference") {
     const cats = ["All", "Draw", "Sprites", "Input", "Audio"];
     const list = state.refCat === "All" ? VERBS : VERBS.filter(v => v.cat === state.refCat);
@@ -1007,6 +1176,7 @@ function renderP4() {
           <div class="win-title">📖 Moybyte Handbook</div>
           <div class="win-tabs">
             <button class="win-tab" onclick="go('chapter')">Make Your First Game</button>
+            <button class="win-tab" onclick="go('tricks')">Tricks Library</button>
             <button class="win-tab active" onclick="go('reference')">Verb Reference</button>
           </div>
           <div class="win-ctrls">
@@ -1195,6 +1365,30 @@ function renderTDeck() {
         </div>
       </div>`;
   }
+  if (state.scene === "tricks") {
+    const t = TRICKS.find(x => x.id === state.trickId) || TRICKS[0];
+    const idx = TRICKS.findIndex(x => x.id === t.id);
+    const next = TRICKS[(idx + 1) % TRICKS.length].id;
+    return `
+      <div class="td-bar">
+        <button class="td-btn" onclick="go('chapter')">← Book</button>
+        <span>Trick · ${t.title}</span>
+        <button class="td-btn" onclick="setTrick('${next}')">Next →</button>
+      </div>
+      <div class="td-body">
+        <div class="td-card">
+          <div style="display:flex;gap:7px;align-items:center">
+            <canvas id="trickCanvas" class="pixel" width="128" height="80" style="width:104px;height:65px;flex-shrink:0"></canvas>
+            <div class="code-pre" style="margin:0;padding:4px 5px;font-size:7.8px;line-height:1.3;flex:1">${t.code}</div>
+          </div>
+          <div style="font-size:9px;color:var(--ink-dim);line-height:1.3">${t.lead}</div>
+        </div>
+        <div class="td-foot">
+          ${t.id === "aabb" ? `<span><button class="td-btn" onclick="moveBox(-8,0)">◀</button> <button class="td-btn" onclick="moveBox(8,0)">▶</button> Nudge A</span>` : `<span>${idx + 1}/${TRICKS.length}</span>`}
+          <button class="td-btn primary" onclick="go('editor')">Copy →</button>
+        </div>
+      </div>`;
+  }
   if (state.scene === "reference") {
     const v = VERBS.find(x => x.name === state.refVerb) || VERBS[0];
     const idx = VERBS.findIndex(x => x.name === v.name);
@@ -1255,6 +1449,10 @@ function wireCanvases() {
     const v = VERBS.find(x => x.name === state.refVerb) || VERBS[0];
     v.draw(rc.getContext("2d"), rc.width, rc.height);
   }
+  const tc = document.getElementById("trickCanvas");
+  if (tc) {
+    drawTrickCanvas(tc.getContext("2d"), tc.width, tc.height, state.trickId);
+  }
   const dc = document.getElementById("dockCanvas");
   if (dc) {
     const cv = VERBS.find(x => x.name === state.caretVerb) || VERBS[0];
@@ -1274,6 +1472,12 @@ function setRefCat(c) { state.refCat = c; render(); }
 function setRefVerb(n) { state.refVerb = n; render(); }
 function setEditorTab(t) { state.editorTab = t; render(); }
 function setCaret(n) { state.caretVerb = n; render(); }
+function setTrick(id) { state.trickId = id; render(); }
+function moveBox(dx, dy) {
+  state.boxAX = Math.max(4, Math.min(98, state.boxAX + dx));
+  state.boxAY = Math.max(14, Math.min(52, state.boxAY + dy));
+  wireCanvases();
+}
 function moveHero(dx, dy) {
   state.heroX = Math.max(12, Math.min(98, state.heroX + dx));
   state.heroY = Math.max(12, Math.min(50, state.heroY + dy));

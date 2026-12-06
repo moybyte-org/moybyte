@@ -8,24 +8,32 @@ Open `docs/design/handbook/index.html` in any browser (works directly from disk
 or via `python3 -m http.server` inside `docs/design/handbook/`). Every prototype
 uses Moybyte's actual theme tokens (`native/moy_ui/themes/moy.json`, with live
 **Moy Day**, **Moy Night**, and **Blocks** switches), toggles between
-**1024×600 P4 Desk** and **320×240 T-Deck**, and demonstrates all four required
+**1024×600 P4 Desk** and **320×240 T-Deck**, and demonstrates all five required
 entry points:
 
 1. **Desk entry** (including Kids Desk parity on the desk)
 2. **First-game chapter mid-way** (Chapter 3, *Make Your Hero Move*, showing
    Blocks first and the same logic in Code with an interactive MOY64 preview)
-3. **Verb reference** (generated from `docs/moy_cart_api.md`, example and
+3. **Tricks library** (#87) — short offline game-making recipes a maker would
+   otherwise look up online: **AABB collision** (with an interactive live box
+   overlap test), **damage & invincibility frames**, **particles**, **juice &
+   dynamism** (screen shake, easing, squash and stretch), and **music &
+   sounds**, each with a runnable snippet and result picture
+4. **Verb reference** (generated from `docs/moy_cart_api.md`, example and
    rendered output picture first, prose second)
-4. **In-editor `?` and Code caret lookup** (contextual help for the active
+5. **In-editor `?` and Code caret lookup** (contextual help for the active
    Editor tab and for the verb under the caret in `main.py`)
+
+All handbook prose, examples, and trick recipes are written from scratch for
+Moybyte.
 
 ## The Three Directions
 
-| Prototype | Direction | Desk (1024×600) | T-Deck (320×240) |
-|---|---|---|---|
-| `docs/design/handbook/01_split_book.html` | **01 · Companion Book** | Chaptered window from the desk; docks as a 344 px companion pane beside the Editor (`docs/media/look_2026-10/EDITOR_LAYOUT.md`) | Full-screen sheet on the `wm` back stack (`← Back to Editor`) |
-| `docs/design/handbook/02_quest_guide.html` | **02 · Guided Overlay** | Stepping-stone Quest Map on the desk that jumps into the real Editor with a live spotlight ring and Moy callout bubble; caret lookup opens an anchored inline popover | 34 px pinned quest banner + pulsing highlight ring; `?` opens a half-height peek drawer |
-| `docs/design/handbook/03_recipe_deck.html` | **03 · Recipe Cards** | Two-sided flippable cards (Front: picture & goal; Back: 3 steps or 4-line code); `?` deals a pinned Pocket Card in the Editor corner | One card fills the 320×240 screen with zero scrolling; left/right switches cards and tap/A flips Front ↔ Back |
+| Prototype | Direction | Desk (1024×600) | T-Deck (320×240) | Where Tricks Sit |
+|---|---|---|---|---|
+| `docs/design/handbook/01_split_book.html` | **01 · Companion Book** | Chaptered window from the desk; docks as a 344 px companion pane beside the Editor (`docs/media/look_2026-10/EDITOR_LAYOUT.md`) | Full-screen sheet on the `wm` back stack (`← Back to Editor`) | Dedicated **Tricks Library** tab beside *Make Your First Game* and *Verb Reference* |
+| `docs/design/handbook/02_quest_guide.html` | **02 · Guided Overlay** | Stepping-stone Quest Map on the desk that jumps into the real Editor with a live spotlight ring and Moy callout bubble; caret lookup opens an anchored inline popover | 34 px pinned quest banner + pulsing highlight ring; `?` opens a half-height peek drawer | Picture-first **Tricks Library** shelf linked from the Quest Board, with live preview and *Drop into Code* |
+| `docs/design/handbook/03_recipe_deck.html` | **03 · Recipe Cards** | Two-sided flippable cards (Front: picture & goal; Back: 3 steps or 4-line code); `?` deals a pinned Pocket Card in the Editor corner | One card fills the 320×240 screen with zero scrolling; left/right switches cards and tap/A flips Front ↔ Back | Third physical deck on the desk: **Tricks Deck** (5 flippable recipe cards) |
 
 ## Trade-Offs
 
