@@ -375,6 +375,7 @@ NO_PENDING = {
     "getcarts": "an install is no edit: its close lands one in flight",
     "jukebox": "a station is written as it is added; Add's draft is a dialog's",
     "terminal": "a shell session, not an edit: a command runs as it is entered",
+    "handbook": "a reader: its pages are built from their sources, never edited on it",
 }
 
 
