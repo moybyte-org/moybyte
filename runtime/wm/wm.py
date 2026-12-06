@@ -117,7 +117,7 @@ class FullscreenStackWM:
         # a fold's kept bands (`_pad`): frames in a row that laid or kept
         # them, -1 while the composite fills them every frame; the
         # compositor's disarms then; its keep_glass probe
-        self._laid = -1
+        self._bands_laid = -1
         self._disarms = 0
         self._kg_for = None
         self._kg_fn = None
@@ -254,7 +254,7 @@ class FullscreenStackWM:
         """Every buffer is drawn whole again (a slide between screens wrote
         them all, `Slide`): the bands the composite keeps."""
         self._bands_at = -2
-        self._laid = -1
+        self._bands_laid = -1
 
     def layout_catalogue(self):
         """The widgets a bar places in the current mode."""
@@ -642,7 +642,7 @@ class FullscreenStackWM:
         where the fold keeps the bands, every buffer holds them (`_pad`)."""
         return (self.ws.frame_state.frames_drawn - self._bands_at <= 1
                 and self._bands_vp == FullscreenStackWM.viewport(self)
-                and (self._laid < 0 or self._laid >= self.retained_n()))
+                and (self._bands_laid < 0 or self._bands_laid >= self.retained_n()))
 
     def _pad_takes(self, vp):
         """Whether the touch pad stands beside the full-screen game at
@@ -840,7 +840,7 @@ class FullscreenStackWM:
         self._bands_at = drawn
         tp = ws.tpad
         if not tp.on:
-            self._laid = -1
+            self._bands_laid = -1
             return
         view = self._view_src()
         if view is not None:
@@ -858,7 +858,7 @@ class FullscreenStackWM:
             if kg is not None:
                 d = kg(False)
         if d < 0:
-            self._laid = -1
+            self._bands_laid = -1
             tp.under_painted()
             if tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
                         gw * scale, gh * scale):
@@ -866,14 +866,14 @@ class FullscreenStackWM:
             return
         # The fold keeps this buffer's bands: laid in the last retained_n
         # frames in a row at this rect, and no overlay painted one since.
-        if not same or d != self._disarms or self._laid < 0:
+        if not same or d != self._disarms or self._bands_laid < 0:
             self._disarms = d
-            self._laid = 0
-        changed = self._laid < self.retained_n()
+            self._bands_laid = 0
+        changed = self._bands_laid < self.retained_n()
         if changed:
-            if self._laid == 0:
+            if self._bands_laid == 0:
                 tp.under_painted()
-            self._laid += 1
+            self._bands_laid += 1
             sc.cls(bezel(ws))
         if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
                      gw * scale, gh * scale) and tp.owed()):

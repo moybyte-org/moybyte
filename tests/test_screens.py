@@ -353,6 +353,54 @@ def test_after_a_slide_every_buffer_is_what_a_cut_leaves(tmp_path, bufs, to):
         assert rs.glass() == rt.glass()
 
 
+def _calc_and_full(tmp_path, slide, whole):
+    """A desk holding Calc's window and Settings full screen, Settings
+    showing; `whole`: its desk renders whole every frame, never restored
+    from the drag's backdrop cache."""
+    ws, drv = _desk(tmp_path, slide, panel_diagonal_in=7.0)
+    ws.wm.backdrop_disabled = whole
+    ws.spine.open_app(ws.app("calc"))
+    _frames(ws, drv)
+    _full(ws, drv, "settings")
+    return ws, drv
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_a_window_dragged_after_a_slide_shows_a_whole_repaint(tmp_path, bufs):
+    """The slide's end voids what every buffer held (`glass_void`), and the
+    drag that follows restores the desk under the window's trail from the
+    cache in each buffer: every frame of it, held, released and at rest, is
+    the glass a desk drawn whole every frame shows."""
+    ws, drv = _calc_and_full(tmp_path / "slide", 200, False)
+    tw, tdrv = _calc_and_full(tmp_path / "whole", None, True)
+    rs, rt = _Ring(ws, bufs), _Ring(tw, bufs)
+    ws.screens.go(0)
+    tw.screens.go(0)
+    while ws.screens.slide.phase:
+        _ringed(ws, drv, rs)
+    _ringed(tw, tdrv, rt)
+    for _ in range(6):
+        _ringed(ws, drv, rs)
+        _ringed(tw, tdrv, rt)
+    assert rs.glass() == rt.glass()
+    win = ws.wm.windows["calc"]
+    x0, y0 = win.x, win.y
+    gx, gy = win.x + win.w // 2, win.y + win.title_h // 2
+    for d in (drv, tdrv):
+        d.touch(gx, gy)
+    steps = [(gx - 60 * i // 8, gy + 40 * i // 8) for i in range(1, 9)]
+    for at in steps + [None] * 6:
+        for d in (drv, tdrv):
+            if at is None:
+                d.touch_up()
+            else:
+                d.touch_drag(at[0], at[1])
+        _ringed(ws, drv, rs)
+        _ringed(tw, tdrv, rt)
+        assert rs.glass() == rt.glass()
+    assert win.x < x0 and win.y > y0             # the drag moved it
+
+
 def test_the_slide_moves_the_two_frames_across(tmp_path):
     ws, drv, a, b = _two(tmp_path, slide=200)
     root = ws.wm.root_canvas
