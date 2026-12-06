@@ -152,6 +152,7 @@ moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
 moybyte_stage_uitree_pages
 moybyte_stage_uitree_lua
+moybyte_stage_handbook
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/gen_device_carts.py" --packed "${MODULES_DIR}/carts_data.py"
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/make_font.py" module "${SCRIPT_DIR}" "${MODULES_DIR}/fonts_data.py"
 moybyte_ota_identity cores3 "${REPO_ROOT}/device/moy_ota.py"

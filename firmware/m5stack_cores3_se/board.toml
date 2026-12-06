@@ -41,6 +41,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]

@@ -13,6 +13,12 @@ it through `runtime/host/host_canvas.py`); the palette in
 libmoy's `native/moy_gfx/libmoy/moy_data.c`; buttons in `runtime/shell/input.py`. A cart runs **identically** on the
 PC simulator and on the device — same names, same pixels.
 
+**This doc is also the console's verb reference**: the Handbook's page for
+each verb (`runtime/apps/handbook_app.py`) is built from its row in the
+tables below, its call and its words as they stand here, by
+`tools/handbook_build.py` at build time; `docs/handbook/verbs.md` adds each
+verb's example and its Python and Lua notes.
+
 **moy-spec is the game console spec** (owner, 2026-10-21): Moybyte's app
 features (a story document, a wallpaper's sizes, an app's permissions) go in
 Moybyte-side fields, such as the manifest's `moybyte` object, never in

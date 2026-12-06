@@ -1021,6 +1021,20 @@ moybyte_stage_uitree_lua() {
   fi
 }
 
+# The Handbook's pages (runtime/apps/handbook_app.py), generated from
+# docs/moy_cart_api.md and docs/handbook/ into MODULES_DIR/handbook_data.py
+# (tools/handbook_build.py), each page deflated on its own. An image that
+# stages the Handbook's reader (handbook_book.py) carries them; any other
+# carries none. Called after `board_config.py stage`.
+# Reads BUILD_PYTHON REPO_ROOT MODULES_DIR.
+moybyte_stage_handbook() {
+  if [ -f "${MODULES_DIR}/handbook_book.py" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/handbook_build.py" module "${MODULES_DIR}/handbook_data.py"
+  else
+    rm -f "${MODULES_DIR}/handbook_data.py"
+  fi
+}
+
 # The OTA build identity (#53): $1 is the board id inside the signed manifest
 # ("tdeck"/"p4"), $2 the path to the moy_ota.py this image freezes (the SHARED
 # device/moy_ota.py -- both boards freeze a staged copy of the same file, so
