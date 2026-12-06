@@ -1341,10 +1341,13 @@ class EditorDesk(Layer):
     def _slot_live(self):
         """Whether the Run slot draws the playtest's live frame itself: a
         game runs, not held, with no window of its own docked over the slot
-        (`_dock`), so the slot's pixels change on their own."""
+        (`_dock`) nor hidden with its run held (a workspace with no game on
+        show), so the slot's pixels change on their own."""
         ws = self.ws
-        return (ws.editor_app.playing() and not self.paused
-                and not ws.wm.docked("desktop"))
+        if not ws.editor_app.playing() or self.paused:
+            return False
+        win = ws.wm.windows.get("desktop")
+        return win is not None and win.docked is None and not win.minimized
 
     def _dock(self):
         """The playtest stands in the Run slot or the Game tab, at the

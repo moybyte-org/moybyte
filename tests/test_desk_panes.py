@@ -335,3 +335,18 @@ def test_a_stroke_in_the_sprite_pane_draws_that_pane_alone_until_its_release(
     for _ in range(4):
         p.frame()
     assert not a.paint_layer.stroking()
+
+
+@pytest.mark.parametrize("bufs", (1, 2))
+def test_a_step_in_the_sound_pane_beside_a_held_playtest_draws_that_pane_alone(tmp_path, bufs):
+    """The Sound workspace shows no game: the playtest's window hides with
+    its run held, the slot draws nothing live, and a step in the Music pane
+    draws that pane alone."""
+    p = Pair(tmp_path, "music", bufs, play=True)
+    a = p.a
+    assert a.editor_app.playing() and a.wm.windows["desktop"].minimized
+    del p.own[:]
+    p.key(mi.KEY_RIGHT)
+    p.key(mi.KEY_LEFT)
+    p.key(mi.KEY_RIGHT)
+    assert sum(p.own) >= len(p.own) // 2, p.own
