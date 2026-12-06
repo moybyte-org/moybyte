@@ -1147,7 +1147,10 @@ still owes -- its box, while one out of view draws nothing). What a stop outside
 into R -- a box reaching in, a mark's reach -- is floor where R moved or
 its marks changed, and a stop drawn before R opens makes the floor the
 pass's from its start, so its part of R draws through it (Get Carts' Check
-on the desk reaches four rows into its shelf). A key typed into a field joins
+on the desk reaches four rows into its shelf). A stop or a view drawn
+before R opens where the last frame drew none of its id at its box (the
+layout moved one into R, or showed one again there) takes all of R into
+the floor, its ground first, before it draws (`mua_floor_late`). A key typed into a field joins
 the floor as the field's row, and a field whose text changed with no key
 typed (the app's own) takes its row during the pass: its stop keeps its
 text's hash. A dialog over a held page (`wash` false) whose app gives it a
