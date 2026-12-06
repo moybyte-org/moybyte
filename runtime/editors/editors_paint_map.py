@@ -434,6 +434,11 @@ class PaintEditor(OpHistoryMixin):
         if self._stroke_pre is None:
             self._stroke_pre = self._capture()
 
+    def stroking(self):
+        """Whether a brush stroke is open (`begin_stroke`, until its
+        `end_stroke`)."""
+        return self._stroke_pre is not None
+
     def end_stroke(self):
         """Close a brush stroke: record its pre/post diff as ONE undo op iff the
         stroke actually changed pixels. Idempotent (safe to call every idle frame)."""

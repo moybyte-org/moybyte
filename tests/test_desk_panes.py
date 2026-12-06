@@ -307,3 +307,31 @@ def test_a_step_along_the_music_grid_draws_the_rows_it_left_and_reached(tmp_path
             assert 0 < len(rows) <= 2, rows
     finally:
         note_grid.NoteGrid.draw_row = draw
+
+
+@pytest.mark.parametrize("bufs", (1, 2))
+def test_a_stroke_in_the_sprite_pane_draws_that_pane_alone_until_its_release(
+        tmp_path, bufs, monkeypatch):
+    """A brush stroke's frames draw the Sprite pane alone; the panes that
+    show the sheet beside it (the sheet, the Map's tiles) show it from the
+    frame after the release, which is a whole draw's from then on."""
+    monkeypatch.setitem(SURFACES, "paint", ("Star Catcher", "art", "paint"))
+    p = Pair(tmp_path, "paint", bufs)
+    a = p.a
+    gx, gy, gw, gh = a.paint_layer.rect_of("grid")
+    lay = a.editor_desk._drew_in
+    ox, oy = a.wm.windows["menu"].content_rect()[:2]
+    x0, y0 = ox + lay.cx + gx + gw // 4, oy + lay.cy + gy + gh // 4
+    gen = a.paint.sheet.gen
+    del p.own[:]
+    p.both("touch", x0, y0)
+    p.frame(check=False)
+    for i in range(1, 9):
+        p.both("touch_drag", x0 + i * gw // 20, y0 + i * gh // 20)
+        p.frame(check=False)
+    assert a.paint_layer.stroking() and a.paint.sheet.gen != gen
+    assert sum(p.own) >= len(p.own) - 2, p.own
+    p.both("touch_up")
+    for _ in range(4):
+        p.frame()
+    assert not a.paint_layer.stroking()

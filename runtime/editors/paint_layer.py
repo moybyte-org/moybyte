@@ -411,6 +411,12 @@ class PaintLayer(Layer):
         pane: an up goes on to the bar (InputRouter._bar_keys)."""
         return not self._pop and not self.layout.pane and _went_up(self.page)
 
+    def stroking(self):
+        """Whether a press draws in the grid: a brush stroke open, or a
+        shape or a selection dragged."""
+        pe = self.ws.paint
+        return pe is not None and (pe.stroking() or self._shape_start is not None)
+
     def has_page(self):
         """A popover is open (the more menu, a picker): back shuts it."""
         return bool(self._pop)

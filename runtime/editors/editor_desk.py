@@ -62,7 +62,7 @@ _OWNERS_OR_CODE = tuple(_OWNERS) + ("code",)
 
 # The panes whose frames may be their own: a frame the engine plans as the
 # pane's split frame draws it alone (`_split_frame`); the Sprite pane's while
-# its pickers are up.
+# its pickers are up or a press draws in its grid.
 _OWN_FRAMES = ("blocks", "cards", "code", "theme_config", "map", "music", "paint")
 
 # The panes whose text view moves its rows on a frame that draws the desk
@@ -1044,8 +1044,10 @@ class EditorDesk(Layer):
         c, tab = got[0], got[1]
         if self._surface(tab) is None:
             return None
-        if c == "paint" and self.ws.layer_of(tab)._pop != "pickers":
-            return None
+        if c == "paint":
+            layer = self.ws.layer_of(tab)
+            if layer._pop != "pickers" and not layer.stroking():
+                return None
         return got
 
     def _own_geom(self):
@@ -1118,7 +1120,11 @@ class EditorDesk(Layer):
             pe = ws.paint
             if pe is None:
                 return False
-            return (pe.n, pe.size, pe.sheet, pe.sheet.gen)
+            # the sheet a stroke draws into shows in the panes beside it
+            # (the Map's tiles, the sheet's sprites) as its release leaves
+            # it: the frame after the release draws whole
+            return (pe.n, pe.size, pe.sheet,
+                    None if ws.paint_layer.stroking() else pe.sheet.gen)
         return None
 
     def _split_frame(self, dt, own):
