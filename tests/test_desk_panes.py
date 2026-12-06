@@ -350,3 +350,32 @@ def test_a_step_in_the_sound_pane_beside_a_held_playtest_draws_that_pane_alone(t
     p.key(mi.KEY_LEFT)
     p.key(mi.KEY_RIGHT)
     assert sum(p.own) >= len(p.own) // 2, p.own
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_a_workspace_switch_draws_straight_into_the_glass(tmp_path, bufs):
+    """A switch draws the desk whole and says so: where the buffer the frame
+    paints lags nothing, the frame renders straight into the root with no
+    stamp of the window after it, whichever pane the keys land in (the
+    Scene's and the Game's have no frames of their own)."""
+    p = Pair(tmp_path, "cards values", bufs)
+    wm = p.a.wm
+    real = wm._direct_render
+    went = []
+
+    def direct(win, dt):
+        got = real(win, dt)
+        went.append(got)
+        return got
+    wm._direct_render = direct
+    firsts = []
+    for key in ("world", "sound", "settings", "art", "code", "world", "settings"):
+        for ws in (p.a, p.b):
+            ws.editor_desk.switch(key)
+            ws.mark_dirty()
+        del went[:]
+        p.frame()
+        firsts.append((key, bool(went) and went[0]))
+        for _ in range(4):
+            p.frame()
+    assert all(got for _k, got in firsts), firsts

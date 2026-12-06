@@ -962,14 +962,12 @@ class EditorDesk(Layer):
 
     @property
     def HELD(self):
-        ws = self.ws
-        was = ws.layout
-        if self._drew_in is not None:
-            ws.layout = self._drew_in
-        try:
-            return self._own_pane() is not None
-        finally:
-            ws.layout = was
+        """The desk speaks the shown protocol on every frame of its
+        workspaces (Junior's draws its own way): a frame that is not a
+        pane's own draws whole and says so (`changed`), so a whole frame
+        whose target lags nothing renders straight into the glass, as a
+        pane's own frame does, with no stamp of the window after it."""
+        return self.key != P.JUNIOR
 
     def retained(self, known, x0, y0, x1, y1):
         r = self._ret
@@ -1244,7 +1242,7 @@ class EditorDesk(Layer):
             own = self._own_pane()
             if not self._split_frame(dt, own):
                 self._draw(dt)
-                if own is not None and self._changed is None:
+                if self._changed is None:
                     cv = ws.sys_canvas
                     self._changed = [0, 0, cv.w, cv.h]
         finally:
