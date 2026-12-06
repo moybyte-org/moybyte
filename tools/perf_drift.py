@@ -73,10 +73,14 @@ ALLOWANCE = {
                "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.34,
                "sram system": 0.0, "sram unnamed": 31.29},
     # 9a0df269 to f223ab96, all but a159c90d's descendants; from a159c90d's
-    # range on the same ~46 KiB lands internal at the session's end.
+    # range on the same ~46 KiB lands internal at the session's end. PSRAM and
+    # the largest block from dca295cd on (owner, 2026-12-06): the journey's
+    # password starts the SSH server, which keeps its globals parked
+    # (native/moy_ssh/README.md, Memory) -- 45 KiB PSRAM, the largest block
+    # 60 -> 31 KiB, once; the cover cache swings the end 49 KiB (f07a0551, 679795b2).
     "guition_s3": {"before": "a159c90d",
-                   "heap sram free": -16.15, "heap sram largest": -19.0,
-                   PSRAM: -651.39, "heap gc held": 0.25,
+                   "heap sram free": -16.15, "heap sram largest": -33.0,
+                   PSRAM: -756.77, "heap gc held": 0.25,
                    "sram radio": 3.35, "sram display": 0.0, "sram vm": 0.0,
                    "sram kernel": 0.68, "sram system": 0.0, "sram unnamed": 12.18},
     # 9a0df269 to 0732ac1c
@@ -86,10 +90,11 @@ ALLOWANCE = {
            "sram radio": 8.67, "sram usb": 0.0, "sram audio": 6.2,
            "sram vm": -0.13, "sram kernel": 0.68, "sram system": 0.0,
            "sram unnamed": 60.2},
-    # 9a0df269 to 1256099c
+    # 9a0df269 to 1256099c; PSRAM from a4e45005 on (owner, 2026-12-06): the
+    # SSH server's first start, 46 KiB kept parked, as guition_s3 (f07a0551, 679795b2).
     "guition_p4": {"before": None,
                    "heap sram free": -65.99, "heap sram largest": -44.0,
-                   PSRAM: -1070.27, "heap gc held": 0.01,
+                   PSRAM: -1108.9, "heap gc held": 0.01,
                    "sram radio": 3.34, "sram usb": 0.0, "sram audio": 6.21,
                    "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.68,
                    "sram system": 0.0, "sram unnamed": 55.78},
