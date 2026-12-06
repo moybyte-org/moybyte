@@ -33,11 +33,12 @@ enum { LOG_ERR = 3, LOG_INFO = 6 };
 #if __has_include("moy_app_wasm.h")
 #include "moy_app_wasm.h"
 #else
-int32_t moy_app_wasm_files_load(void *e, const char *kind, const char *name, uint8_t *data,
-                                uint32_t data_cap);
-#define MOY_APP_FULL 2          // moy_app_err.h's: the answer does not fit its buffer
+int32_t moy_app_wasm_files_load(void *e, const char *kind, const char *name, uint8_t *data, uint32_t data_cap);
 #endif
 #pragma weak moy_app_wasm_files_load
+#if !__has_include("moy_app_wasm.h")
+#define MOY_APP_FULL 2          // moy_app_err.h's: the answer does not fit its buffer
+#endif
 
 #define DEPTH 8                 // the pages a stack remembers a focus for
 #define CANVASES 8              // the canvases of a page a pointer is routed to
