@@ -447,25 +447,29 @@ do the same thing, and on an app's first page they leave it
 (`InputPolicy.back`, one cascade; docs/history/look_2026-10.md step 27a). On the desk the X
 lives only in a window's title strip and closes the window.
 
-| App | Presentation | Exit affordance | BACKSPACE is… |
+| App | Presentation | Exit affordance | BACKSPACE (outside text) is… |
 |---|---|---|---|
-| Launcher (back-stack root) | taskbar | **no back** where it is its mode's floor (nothing beneath it); on the windowed tier's console mode, back → the desk beneath | a plain key |
-| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | a plain key |
-| Editor | taskbar | back → pop back, to where it was opened from | a plain key |
-| Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | a plain key — **delete in the password field just works** |
+| Launcher (back-stack root) | taskbar | **no back** where it is its mode's floor (nothing beneath it); on the windowed tier's console mode, back → the desk beneath | back |
+| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | the focused window's back, which never closes it |
+| Editor | taskbar | back → pop back, to where it was opened from | back; the Code tab types |
+| Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | back — **delete in the password field just works** |
 | Running game | fullscreen, on the desk too (§3's 2026-10-31 paragraph) | the console's key (§9a) → the pause menu's Quit → return to caller (§2); a game moved to a desk window also closes by its X | a plain key the game reads |
-| Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | a plain key — delete in text fields |
-| Running tool/app cart | minimal bar (back + title + status) | back → return to caller | a plain key — delete in text fields |
+| Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
+| Running tool/app cart | minimal bar (back + title + status) | back → return to caller | back — delete in text fields |
 
-Why this kills the keyboard special cases: because taskbar apps exit via a **tap**,
-BACKSPACE is never reserved in them — it stays an ordinary key everywhere a taskbar
-exists. The wifi password field gets BACKSPACE=delete **for free**, with zero
-special-casing. This retires the #71 "text-mode TOOL keeps backspace as delete" hack,
-and the whole BACKSPACE pause-screen / double-tap-to-exit lineage that #71 iterated through —
-the interlock that made BACKSPACE precious was the bar being one global mode-machine;
-zone the bar (§5) and the preciousness dissolves.
+**Backspace is back wherever no text is typed** (owner, 2026-12-06), on
+every keyboard, the T-Deck's and a desk's USB or BLE one: the chevron's,
+Esc's and B's step (`InputPolicy.back`, reached from
+`InputRouter._backspace`). Where text is typed (the console's text mode: a
+field's edit, the Code tab, a `textmode(True)` run) it deletes, so the wifi
+password field gets BACKSPACE=delete with no carve-out. The T-Deck, which has
+no Esc, goes back there by Mic+Backspace (`InputRouter._start_step`); a desk
+keyboard keeps Esc. No surface binds Backspace: Files, Notes and My Art move
+to the Trash by Del, and on the T-Deck, which has no Del, by the row menu (M)
+and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
+Mic ⌫ inside (`moy_ui_hint_text`).
 
-For a fullscreen game BACKSPACE reaches the game like any other key, in every input
+For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —
 launcher or Editor.
@@ -530,8 +534,7 @@ too. From it the running games and apps are switched to or closed, and on a
 handheld Home goes home with the game that played kept minimised. Held with a
 pad's L or R it steps the screens instead (THE SCREENS, above).
 
-Nothing reads a hold of BACKSPACE, an ordinary key on every device and in every
-mode. A **`textmode(True)` game** reaches its pause menu through the console key
+Nothing reads a hold of BACKSPACE. A **`textmode(True)` game** reaches its pause menu through the console key
 like any other, so it builds no way out for itself; `quit()` stays a cart verb
 (`docs/moy_cart_api.md`), for a cart that ends itself.
 

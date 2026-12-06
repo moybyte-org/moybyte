@@ -402,13 +402,18 @@ def test_nothing_under_a_dialog_takes_input(tmp_path):
     assert app.cur == 0 and app.dialog == "rename", "the list under it took the tap"
 
 
-def test_backspace_on_the_list_moves_the_current_file_to_the_trash(tmp_path):
+def test_del_on_the_list_moves_the_current_file_to_the_trash_and_backspace_is_back(tmp_path):
     carts = str(tmp_path / "carts")
     ws = _ws(tmp_path)
     _seed_drawing(carts, "dragon")
     app, drv = _files(ws)
     _art(ws, drv)
     _type(drv, "\b")
+    assert not app.trash, "Backspace outside text is back, never Delete"
+    assert app.level != "files", "it stepped back out of the place"
+    _press(drv, "a")
+    assert (app.place, app.level) == (files_app.PICTURES, "files")
+    _type(drv, "\x7f")
     assert app.names_shown() == []
     assert ("drawings", "dragon") in app.trash
     assert app.status == "Moved to the Trash"

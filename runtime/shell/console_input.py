@@ -105,7 +105,8 @@ class InputRouter:
         # chord), as the host's Super does. On a T-Deck a tap inside a field
         # is its cancel (`InputPolicy.cancel`). Held with a tab key (a pad's
         # L or R types one) it steps the screens (`Screens.step`), and each
-        # tab key after, while it stays held, steps again.
+        # tab key after, while it stays held, steps again; held with
+        # Backspace it is back (`_start_step`).
         # The on-screen keyboard's grid takes a gamepad's buttons while it
         # shows, Start (its Enter) and Select (its Hide) included.
         if ws.osk.handle_keys(i):
@@ -138,7 +139,7 @@ class InputRouter:
                 if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
                     ws.system_key()
                 return
-        if self._alt_tab(i) or self._window_key(i):
+        if self._alt_tab(i) or self._window_key(i) or self._backspace(i):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -861,12 +862,29 @@ class InputRouter:
 
     def _start_step(self, i):
         """The console's key held with a tab key (`_tab_key`: a pad's L or
-        R, Q or E): the screen before or after (`Screens.step`). True where
-        it took the frame's keys."""
+        R, Q or E): the screen before or after (`Screens.step`); held with
+        Backspace, back (`InputPolicy.back`), inside text too, where
+        Backspace types (the T-Deck's Mic+Backspace). True where it took the
+        frame's keys."""
+        if i.typed == 0x08 and not i.cart_keys:
+            self.ws.input_policy.back()
+            i.spend_edges()
+            return True
         d = self._tab_key(i)
         if not d:
             return False
         self.ws.screens.step(d)
+        i.spend_edges()
+        return True
+
+    def _backspace(self, i):
+        """Backspace is back wherever no text is typed, on every keyboard
+        (owner, 2026-12-06): `InputPolicy.back`, the bar's chevron's, Esc's
+        and a pad's B's step; a game holding the keys keeps it, as it keeps
+        B. True where it took the frame's keys."""
+        if i.typed != 0x08 or i.text_mode or i.cart_keys:
+            return False
+        self.ws.input_policy.back()
         i.spend_edges()
         return True
 

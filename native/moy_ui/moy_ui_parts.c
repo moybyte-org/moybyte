@@ -346,6 +346,31 @@ static void enter_sign(pd_t *d, int x, int y, int w, int h, uint16_t c) {
     d->row->st[MOY_ST_N_FILL]++;
 }
 
+// The backspace sign in the cap box: a key pointing left, an x in its body.
+static void bksp_sign(pd_t *d, int x, int y, int w, int h, uint16_t c) {
+    int k = d->fs, len, head;
+    sign_size(d, h, &len, &head);
+    if (head < 2) {
+        head = 2;
+    }
+    int bh = (2 * head + 1) * k, bw = (len + 1 - head) * k;
+    int x0 = x + (w - (head * k + bw)) / 2, top = y + (h - bh) / 2;
+    int bx = x0 + head * k;
+    for (int i = 0; i < head; i++) {
+        moy_target_fill(&d->t, x0 + i * k, top + (head - i) * k, k, k, c);
+        moy_target_fill(&d->t, x0 + i * k, top + (head + i) * k, k, k, c);
+    }
+    moy_target_fill(&d->t, bx, top, bw, k, c);
+    moy_target_fill(&d->t, bx, top + bh - k, bw, k, c);
+    moy_target_fill(&d->t, bx + bw - k, top, k, bh, c);
+    int m = 2 * head - 1, ox = bx + (bw - k - m * k) / 2, oy = top + k;
+    for (int i = 0; i < m; i++) {
+        moy_target_fill(&d->t, ox + i * k, oy + i * k, k, k, c);
+        moy_target_fill(&d->t, ox + (m - 1 - i) * k, oy + i * k, k, k, c);
+    }
+    d->row->st[MOY_ST_N_FILL]++;
+}
+
 // A tall arrow's strokes in a box `rows` strokes tall (a letter's
 // capitals, where no keycap holds it): its length and its head's strokes a
 // side. The head spans the box's odd rows; up or down the shaft does too,
@@ -818,7 +843,8 @@ static moy_ui_box_t on_card_mark(const pd_t *d, moy_ui_box_t b, int first, int l
                                  int *r);
 // The keys a cap draws as a sign: the arrows, enter, the trackball rolled,
 // the d-pad pressed left or right, and the trackball itself.
-enum { SIGN_ENTER = 4, SIGN_BALL_LR = 5, SIGN_DPAD_LR = 6, SIGN_BALL = 7, SIGNS = 8 };
+enum { SIGN_ENTER = 4, SIGN_BALL_LR = 5, SIGN_DPAD_LR = 6, SIGN_BALL = 7, SIGN_BKSP = 8,
+       SIGNS = 9 };
 static int key_sign(moy_ui_span_t k);
 
 static void text_cut(pd_t *d, const pf_t *f, moy_ui_span_t t, int x, int y, int h, int room,
@@ -3101,6 +3127,20 @@ int moy_ui_hint_input(void) {
     return s_keys;
 }
 
+static int s_text = 0;
+
+void moy_ui_set_hint_text(int on) {
+    s_text = on ? 1 : 0;
+}
+
+int moy_ui_hint_text(void) {
+    return s_text;
+}
+
+int moy_ui_hint_word(void) {
+    return s_keys | (s_keys == MOY_UI_INPUT_TDECK ? s_text << 4 : 0);
+}
+
 // Each action's name.
 static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", "tabs", "menu",
                                                    "cancel", "flip", "rotate", "shift", "clear",
@@ -3109,9 +3149,12 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
                                                    "game_right", "game_up", "game_down"};
 
 // The keys each input does each action with. The T-Deck's are its keyboard's
-// (native/moy_input/moy_kbd.c): Enter is `run`, K is `b` (back, as the bar's
-// chevron is), W A S D are the directions, and so is a roll of the trackball
-// on every surface but a running cart, a canvas and a caret, its click Enter
+// (native/moy_input/moy_kbd.c): Enter is `run`, Backspace is back (as the
+// bar's chevron is; owner call, 2026-12-06), Mic+Backspace inside text,
+// where Backspace types (`moy_ui_hint_text`), so the sprite tab's clear has
+// no key there (its more menu clears), W A S D are the directions, and so
+// is a roll of the trackball on every surface but a running cart, a canvas
+// and a caret, its click Enter
 // (`ball_lr`, its sign; owner calls 2026-10-23 and 2026-10-26,
 // Workstation.ball_steps), Q and E are the
 // home's tab keys and Mic is `start`. A gamepad's are its face buttons, its
@@ -3155,7 +3198,7 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 static const char *const ACT_KEYS[MOY_UI_INPUTS][MOY_UI_ACTS] = {
     {"enter", "Esc", "left right", "Q E", KEYS_START, "Esc", "F V", "R", "left right up down",
      "Del", "Ctrl C", "M", "/", "up down left right", "up down", "", "Z", "X", "left", "right", "up", "down"},
-    {"enter", "K", "A D ball_lr", "Q E", "Mic", "Mic", "F V", "R", "", "Del", "", "M", "Sym G",
+    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic", "F V", "R", "", "", "", "M", "Sym G",
      "WASD", "W S", "", "L", "K", "A", "D", "W", "S"},
     {"A", "B", "dpad_lr", MOY_UI_PAD_TABS, "Start", "B", "", "", "", "", "", MOY_UI_PAD_MORE, "",
      "up down left right", "up down", MOY_UI_PAD_OPTIONS, "A", "B", "left", "right", "up",
@@ -3180,6 +3223,9 @@ const char *moy_ui_hint_keys(int input, int act) {
     if (input < 0 || input >= MOY_UI_INPUTS || act < 0 || act >= MOY_UI_ACTS) {
         return "";
     }
+    if (input == MOY_UI_INPUT_TDECK && act == MOY_UI_ACT_BACK && s_text) {
+        return "Mic backspace";
+    }
     return ACT_KEYS[input][act];
 }
 
@@ -3190,7 +3236,7 @@ int moy_ui_key_moves(int input, moy_ui_span_t k) {
 
 static int key_sign(moy_ui_span_t k) {
     static const char *const names[SIGNS] = {"left", "right", "up", "down", "enter",
-                                             "ball_lr", "dpad_lr", "ball"};
+                                             "ball_lr", "dpad_lr", "ball", "backspace"};
     for (int i = 0; i < SIGNS; i++) {
         if (span_is(k, names[i])) {
             return i;
@@ -3387,6 +3433,8 @@ static int hints_in(const moy_ui_sink_t *s, moy_ui_box_t b, const uint8_t *items
                         dpad_sign(&d, sx, y, sw, kh, capi);
                     } else if (sign == SIGN_BALL) {
                         ball_only_sign(&d, sx, y, sw, kh, capi);
+                    } else if (sign == SIGN_BKSP) {
+                        bksp_sign(&d, sx, y, sw, kh, capi);
                     } else if (sign >= 0) {
                         arrow_sign(&d, sx, y, sw, kh, sign, 0, capi);
                     } else {

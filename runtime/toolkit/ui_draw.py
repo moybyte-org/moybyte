@@ -1235,6 +1235,16 @@ def hint_kind(name=None):
     return INPUTS[_C.hint_input()]
 
 
+def hint_text(on=None):
+    """Whether the surface holding the keys types text, as the hints draw
+    an action's keys (the T-Deck's back: Backspace, Mic+Backspace inside
+    text); `on` sets it first. The input policy sets it with the keyboard's
+    text mode."""
+    if on is not None:
+        _C.hint_text(bool(on))
+    return _C.hint_text()
+
+
 # The band's verbs only a pad's X and Y press, and the button's bit
 # (moy_uitree.h's UIT_PAD_X, UIT_PAD_Y): the page's menu and more roles.
 PAD_ROLES = (("options", 1), ("more", 2))

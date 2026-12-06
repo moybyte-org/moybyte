@@ -418,7 +418,7 @@ class NoteGrid:
             pk[0] < 0 or pk[0] == me.slot)
 
     def drop(self, me):
-        """The cursor's note taken off (a rest): Delete's, Backspace's. True
+        """The cursor's note taken off (a rest): Del's. True
         where there was one."""
         st = me.cur_step()
         if st is None or st[0] < 0:

@@ -886,8 +886,9 @@ Every one of these was learned by hanging or bricking a board.
   the way out of a surface where K types (the Editor's Code tab) — and
   never reaches a cart;
   inside a text field being typed into it is the field's Cancel, because K
-  types a letter there. BACKSPACE is a plain key (a typed 0x08 at a text
-  surface, `key()` 0x08 in a game), with no hold gesture. What the C3 says
+  types a letter there. BACKSPACE is back wherever no text is typed
+  (`docs/shell_ux_v1.md` §9), a typed 0x08 at a text surface, where
+  Mic+Backspace is back, and `key()` 0x08 in a game, with no hold gesture. What the C3 says
   for Mic, from the vendor firmware (`keyboard[0][6] = NULL`,
   `keyboard_symbol[0][6] = '0'`):
   - **raw matrix (every surface):** d0 bit 6, level state: `start` while

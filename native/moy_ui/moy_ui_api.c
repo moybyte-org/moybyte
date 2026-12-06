@@ -929,7 +929,7 @@ static void shift_plan(moy_ui_ctx_t *c, int owed, int over, int flags) {
     int p = c->in[MOY_UI_IN_PTR];
     int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
     int same = c->was_flags == (uint16_t)(flags & ~MOY_UI_KEY_EDGE) && c->was_fs == c->fs
-               && c->was_hint == (uint8_t)moy_ui_hint_input()
+               && c->was_hint == (uint8_t)moy_ui_hint_word()
                && mua_same_box(c->was_surface, c->surface);
     if (c->modal) {
         dialog_plan(c, owed, same);
@@ -2044,7 +2044,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     shift_plan(c, owed_last, over_last, flags);
     c->was_flags = (uint16_t)(flags & ~MOY_UI_KEY_EDGE);
     c->was_fs = c->fs;
-    c->was_hint = (uint8_t)moy_ui_hint_input();
+    c->was_hint = (uint8_t)moy_ui_hint_word();
     c->was_surface = surface;
     return settled;
 }

@@ -1314,6 +1314,15 @@ int moy_ui_input(void);
 // The input whose keys the hints draw; moy_ui_set_input sets it too.
 void moy_ui_set_hint_input(int input);
 int moy_ui_hint_input(void);
+// Whether the surface holding the keys types text (the console's text mode):
+// a key that types there is no action, so an action a keyboard does with
+// one is the chord it does it with inside text (the T-Deck's back:
+// Backspace, Mic+Backspace in text). The hint input's word, the input and,
+// on the T-Deck, the only input whose keys it moves, this, is what a page's
+// hints were drawn under (moy_ui_hint_word).
+void moy_ui_set_hint_text(int on);
+int moy_ui_hint_text(void);
+int moy_ui_hint_word(void);
 // The hints' actions, which a pair names in place of its keys: confirm, back,
 // change (left and right), tabs (the previous and the next), menu (the
 // console's key), cancel (a field being edited: its text put back), the

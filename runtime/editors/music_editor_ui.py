@@ -1729,8 +1729,8 @@ class SoundPane(_Music):
         then Space plays the song from the slot's row (a sound alone: hears
         it), Shift+F10 the slot menu, PgUp and PgDn the slot before and
         after, Ctrl+Up and Ctrl+Down the lane, `,` and `.` the wave, + and
-        - the volume, F the next effect, Backspace takes the step's note
-        off, L the loop, F2 renames. In the Music pane the keyboard's piano
+        - the volume, F the next effect, Del takes the step's note off
+        (Shift+Del the step), L the loop, F2 renames. In the Music pane the keyboard's piano
         rows type notes (`PIANO`: Z to M an octave from the cursor's, Q to
         U the one over it) at the cursor's step, Shift+Enter inserts a
         step, Shift+Delete deletes the marked run of steps, Ctrl+C and
@@ -1776,7 +1776,7 @@ class SoundPane(_Music):
             self.type_note(me, PIANO[ch])
         elif notes and shift and code in _ENTERS:
             self.edit(me.insert_step)
-        elif notes and shift and code in (0x7F, 0x08):
+        elif notes and shift and code == 0x7F:
             self.edit(me.delete_steps)
         elif code in (_PGUP, _PGDN):
             d = -1 if code == _PGUP else 1
@@ -1812,7 +1812,7 @@ class SoundPane(_Music):
             self.edit(lambda: me.set_fx((f + 1) % 8))
         elif ch == "r" and not notes:
             self.edit(me.toggle_rest)
-        elif code == 0x08:
+        elif code == 0x7F:
             st = me.cur_step()
             if st is None or st[0] < 0:
                 return False

@@ -206,8 +206,8 @@ def trash(row):
 
 
 def del_key(c):
-    """Delete (a Mac's Backspace) on the list: the current note to the
-    Trash, as T does."""
+    """Del on the list: the current note to the Trash, as T does
+    (Backspace there is back, `InputPolicy.back`)."""
     for row in s.notes:
         if row.name == s.cur:
             trash(row)
@@ -307,7 +307,7 @@ ui.action("rename", "Rename", rename, takes="row", row="cur", keys=("m",), when=
 ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("ctrl+d",), when="listed",
           off="hide")
 ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), when="listed", off="hide")
-ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\b\x7f",
+ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\x7f",
           when="listed && asking=none && !menu", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
           when="listed && asking=none && !menu && cur!=+new", off="hide")

@@ -1735,6 +1735,16 @@ static mp_obj_t ui_hint_input(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_input_obj, 0, 1, ui_hint_input);
 
+// hint_text([on]) -> on: whether the hints draw the keys an action has
+// inside text (moy_ui_hint_text); set when `on` is given.
+static mp_obj_t ui_hint_text(size_t n_args, const mp_obj_t *a) {
+    if (n_args > 0) {
+        moy_ui_set_hint_text(mp_obj_is_true(a[0]));
+    }
+    return mp_obj_new_bool(moy_ui_hint_text());
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_text_obj, 0, 1, ui_hint_text);
+
 // hint_keys(input, action) -> str: the keys input `input` does hint action
 // `action` with (moy_ui_hint_keys), "" where it has none or names no action.
 static mp_obj_t ui_hint_keys(mp_obj_t input, mp_obj_t action) {
@@ -3146,6 +3156,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_hints), MP_ROM_PTR(&ui_hints_obj) },
     { MP_ROM_QSTR(MP_QSTR_input), MP_ROM_PTR(&ui_input_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_input), MP_ROM_PTR(&ui_hint_input_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hint_text), MP_ROM_PTR(&ui_hint_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_keys), MP_ROM_PTR(&ui_hint_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_status), MP_ROM_PTR(&ui_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_btn), MP_ROM_PTR(&ui_game_btn_obj) },

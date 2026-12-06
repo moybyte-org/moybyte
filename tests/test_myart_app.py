@@ -170,6 +170,11 @@ def test_del_moves_a_drawing_to_the_trash_without_asking(tmp_path):
     app.focus_card("rocket")
     _frames(ws)
     assert app.cur == "rocket"
+    _key(ws, 0x08)
+    assert app.drawings, "Backspace outside text is back, never Delete (owner, 2026-12-06)"
+    app = _open(ws)
+    app.focus_card("rocket")
+    _frames(ws)
     _key(ws, 0x7F)
     assert app.drawings == []
     assert app.renaming is None and not app.menu, "no question"

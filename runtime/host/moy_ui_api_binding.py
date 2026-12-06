@@ -728,6 +728,12 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
 
     m.hint_input = hint_input
 
+    def hint_text(*on):
+        if on:
+            lib.moy_ui_set_hint_text(1 if on[0] else 0)
+        return bool(lib.moy_ui_hint_text())
+    m.hint_text = hint_text
+
     def hint_keys(input_, action):
         t, _keep = _span0(action)
         act = lib.moy_ui_hint_action(t)

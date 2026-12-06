@@ -71,14 +71,14 @@ _OP_KEYS = {
     "keys": {"copy": "Ctrl C", "fliph": "F", "flipv": "V", "rot": "R",
              "sleft": "left", "sright": "right", "sup": "up", "sdown": "down",
              "clear": "Del"},
-    "tdeck": {"fliph": "F", "flipv": "V", "rot": "R", "clear": "Del"},
+    "tdeck": {"fliph": "F", "flipv": "V", "rot": "R"},
 }
 # The first rows' words (editor_sprite.OPS).
 _OP_WORDS = {"copy": "Copy", "sleft": "Shift left"}
 _KEYED = ("copy", "fliph", "flipv", "rot", "sleft", "sright", "sup", "sdown", "clear")
 # The typed bytes the tab answers to, on a keyboard: PICO-8's sprite keys.
 _KEY_OPS = {
-    0x03: "copy", 0x18: "cut", 0x16: "paste", 0x08: "clear", 0x7F: "clear",
+    0x03: "copy", 0x18: "cut", 0x16: "paste", 0x7F: "clear",
     ord("f"): "fliph", ord("F"): "fliph", ord("v"): "flipv", ord("V"): "flipv",
     ord("r"): "rot", ord("R"): "rot", ord("m"): "more", ord("M"): "more",
 }
@@ -462,7 +462,7 @@ class PaintLayer(Layer):
 
     def handle_key(self, i):
         """The typed keys, a press each (the input table's `typed`, so a held
-        key fires once): PICO-8's sprite keys (`_KEY_OPS`): F and V flip, R rotates, Del and Backspace clear,
+        key fires once): PICO-8's sprite keys (`_KEY_OPS`): F and V flip, R rotates, Del clears,
         Ctrl-C copies, Ctrl-X cuts, Ctrl-V stamps, M opens the more menu, and
         Q and W (PICO-8's) or E step to the sprite before and after -- Q and
         E on the T-Deck, where W moves the cursor (moy_kbd.c, THE MOVE KEYS).
