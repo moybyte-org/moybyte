@@ -131,6 +131,8 @@ POWER_SAVE_MS = 300000          # 5 minutes
 # a scratch, for well under what its rows cost to draw; the CPU takes the few
 # the engine refuses.
 LAYER_SHIFT_COST = 500
+# The slide between two screens (DeviceCanvas.SLIDE_MS, runtime/shell/screens.py), ms.
+SLIDE_MS = 180
 # The battery's gauge, board.toml's `battery` row (tests/test_board_toml.py
 # pins the two together): J4's BAT on GPIO20 behind R92 200K / R93 100K, and
 # the ETA6098's 4.2 V hold, which says the board is on USB.
@@ -162,4 +164,5 @@ def run_desktop(fps_cap=60):
         store_root=CARTS_ROOT, ota_dir=OTA_UPDATE_DIR,
         power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H), fps_cap=fps_cap,
         layer_shift_cost=LAYER_SHIFT_COST,
+        slide_ms=SLIDE_MS,
         battery=Battery(BATTERY_ADC, BATTERY_RATIO, hold_mv=BATTERY_HOLD_MV))

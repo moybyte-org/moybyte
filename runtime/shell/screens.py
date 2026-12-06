@@ -24,7 +24,7 @@ indicator (`bar_ui`'s `scr` row, the full-screen row's in `wm_strip_ui`).
 The ends do not wrap.
 
 THE SLIDE. Where the glass canvas names a slide's length (`SLIDE_MS`, which
-the P4 tier sets: absent, a cut) and has the last frame's buffer to copy
+a P4 board names: absent, a cut) and has the last frame's buffer to copy
 from (`copy_last_into`), the outgoing frame and the first frame of the
 incoming screen are held in two layers of the glass's size and slid across
 (`Slide`): the outgoing frame copied out of the buffer the glass showed, the

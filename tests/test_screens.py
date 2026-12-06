@@ -341,7 +341,31 @@ def test_a_board_with_no_slide_cuts(tmp_path):
     assert ws.screens.slide.phase == 0 and ws.screens.current() == 1
 
 
-def test_the_p4s_slide_and_the_handhelds_cut():
+def _board_slide(board):
+    """A P4 board's SLIDE_MS (its moy_runtime.py), None where it names none,
+    and whether it hands it to p4_desktop.run_desktop."""
+    import ast
+    from pathlib import Path
+    path = Path(__file__).resolve().parent.parent / "firmware" / board / "modules" / "moy_runtime.py"
+    tree = ast.parse(path.read_text())
+    ms = None
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and getattr(node.targets[0], "id", None) == "SLIDE_MS"):
+            ms = node.value.value
+    passed = any(isinstance(n, ast.keyword) and n.arg == "slide_ms"
+                 and getattr(n.value, "id", None) == "SLIDE_MS" for n in ast.walk(tree))
+    return ms, passed
+
+
+def test_the_wide_p4s_slide_and_the_rest_cut():
+    """The slide is a board's: the Waveshare and the Elecrow name one; the
+    Guition, whose slide is rotated onto portrait glass, and the handhelds
+    cut. The P4 canvas names none of its own."""
     from device import device_canvas, p4_canvas
     assert device_canvas.DeviceCanvas.SLIDE_MS is None
-    assert p4_canvas.P4SystemCanvas.SLIDE_MS > 0
+    assert "SLIDE_MS" not in vars(p4_canvas.P4SystemCanvas)
+    for board in ("esp32_p4_wifi6_touch_lcd_7b", "elecrow_crowpanel_p4_10_1"):
+        ms, passed = _board_slide(board)
+        assert ms and ms > 0 and passed, board
+    assert _board_slide("guition_jc8012p4a1c") == (None, False)

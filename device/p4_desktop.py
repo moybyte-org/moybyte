@@ -57,7 +57,7 @@ def p4_card():
 def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
                 font_scale, panel_diagonal_in, seed_carts, store_root, ota_dir,
                 power_save_ms, game_wh=(320, 240), fps_cap=60, layer_shift_cost=None,
-                battery=None):
+                battery=None, slide_ms=None):
     """Boot the shared console on a P4 board: launcher-as-desktop under
     WindowedWM, this board's glass, its touch as the pointer, a BLE HID
     keyboard over the companion C6, and carts on the TF card when one mounts
@@ -65,7 +65,9 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
     board's REPL interrupts the loop. `layer_shift_cost`: what this board's
     in-place shift of a layer costs (DeviceCanvas.LAYER_SHIFT_COST);
     `battery`: the board's gauge (device/battery.py), None where it has
-    none."""
+    none; `slide_ms`: the slide between two screens on this glass
+    (DeviceCanvas.SLIDE_MS, its two frames layers of the glass's size in
+    PSRAM), None where the switch cuts."""
     from wm_windowed import WindowedWM
 
     comp = compositor()
@@ -74,6 +76,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
           % (name, comp.size()[0], comp.size()[1], "native" if gfx else "NONE"))
     sys_canvas = P4SystemCanvas(comp, font_scale=font_scale)
     sys_canvas.shift_costs(None, layer_shift_cost)
+    sys_canvas.SLIDE_MS = slide_ms
     # Hardware compositing (#58): the PPA offloads the game->window scale blit
     # + the drag backdrop-cache copy from the CPU. CPU kernel if it fails to
     # register.
