@@ -38,9 +38,19 @@ def compiled():
     return c.pages, set(c.pages) - keep
 
 
+# The compiled pages a device still builds from their function: each is
+# pushed over another or is a page of a module that pushes one.
+BUILT_ON_DEVICE = {
+    "about_ui.card_page", "about_ui.desk_page", "about_ui.list_page", "about_ui.text_page",
+    "appearance_app.build", "appearance_app.walls",
+    "editor_settings.cards_page", "editor_settings.files_page",
+    "handbook_app.book_page", "handbook_app.step_page",
+}
+
+
 def test_most_compiled_pages_leave_their_function_to_the_host(compiled):
     pages, cut = compiled
-    assert len(cut) >= len(pages) - 8, sorted(set(pages) - cut)
+    assert set(pages) - cut == BUILT_ON_DEVICE
 
 
 def test_strip_stubs_exactly_the_pages_no_device_builds(compiled, tmp_path):
