@@ -360,6 +360,22 @@ def test_the_shoulders_type_the_tab_keys_and_in_a_field_press_ctrl_pgup_and_pgdn
     table.text_mode = False
 
 
+def test_in_a_game_start_held_with_a_shoulder_still_types_its_tab_key(con):
+    # Start with L or R steps the screens (runtime/shell/screens.py), a game
+    # playing or not
+    table = con
+    _plug_pad(5, _fix("dualshock4_usb.bin"))
+    table.cart_keys = True
+    N.sim_hid_in(5, 0, ds4(buttons=1 << 9))                     # Options: start
+    _frame(table)
+    N.sim_hid_in(5, 0, ds4(buttons=(1 << 9) | (1 << 5)))        # ... and R1
+    _frame(table)
+    assert table.held("start") and table.last_key == ord("e")
+    N.sim_hid_in(5, 0, ds4())
+    _frame(table)
+    table.cart_keys = False
+
+
 def test_a_pad_beside_a_keyboard_on_one_receiver_drives_both(con):
     """An interface whose map is a keyboard's and a pad's (the Steam
     Controller's lizard mode is a keyboard and a mouse): the pad's report to

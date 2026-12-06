@@ -1775,9 +1775,10 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     moy_input_set_mask(table, src, buttons & ((1u << moy_input_nbuttons(table)) - 1u));
     moy_input_set_key(table, src, key);
     moy_input_set_typing(table, src, key);  // the held key repeats as typing
-    if (sh && !cart) {
+    if (sh && (!cart || (pad & B_START))) {
         // the shoulders press the tab keys (THE PAD), after the level they
-        // would otherwise clear
+        // would otherwise clear; in a game too while Start is held, where
+        // they step the screens (runtime/shell/screens.py)
         if (sh & MOY_HIDPAD_L) {
             moy_input_key(table, src, MOY_INPUT_TAB_KEY(-1, text));
         }
