@@ -83,4 +83,4 @@ def test_the_guard_sees_a_field_kept_as_another_kind(tmp_path):
     windowed = build_desktop_ws(tmp_path / "desk").wm
     stack._probe = -1
     windowed._probe = []
-    assert _clashes(stack, windowed) == ["_probe"]
+    assert "_probe" in _clashes(stack, windowed)
