@@ -1,3 +1,15 @@
+# Map (grep -n a name to jump there):
+#   lib                          the library, its functions bound (_SIGS)
+#   check_prop                   a node prop's value checked by the C's own table
+#   layout                       the C's layout constants
+#   mem                          the engine's bytes, as the board module's mem()
+#   Engine                       one uit_t: the MicroPython face's Engine, name for name
+#   Engine.build_begin           a page's tree, node by node
+#   Engine.frame                 one frame drawn into a canvas
+#   Engine.pics_on               the picture body over a front's source
+#   Engine.carousel_desk         the desk's carousel laid out by the C
+#   Engine.next                  the next event the engine answers
+#   Engine.save                  a page's record, saved and loaded
 """The UI engine (native/moy_uitree/moy_uitree.h) on the host: its share of
 the host's one library (runtime/host/host_native.py), compiled beside the
 toolkit whose verbs its walk calls, and its functions bound by ctypes.
@@ -8,6 +20,7 @@ import os
 
 import face_ctypes
 import native_build
+from moy_uitree_face import uit_pic_src_t as _PicSrc
 
 _DIR = os.path.join(native_build.ROOT, "native", "moy_uitree")
 
@@ -204,12 +217,6 @@ def peak_reset():
 
 _DRAW = c.CFUNCTYPE(None, c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int, c.c_int, c.c_int, c.c_int)
 _PIC = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_int, c.POINTER(c.c_char), c.c_size_t, c.POINTER(c.c_int32))
-
-
-class _PicSrc(c.Structure):
-    """moy_uitree.h's uit_pic_src_t."""
-    _fields_ = [("p", c.c_void_p), ("n", c.c_size_t), ("w", c.c_int32), ("h", c.c_int32),
-                ("form", c.c_uint8), ("clear", c.c_uint8), ("why", c.c_char * 62)]
 
 
 _SRC = c.CFUNCTYPE(None, c.c_void_p, c.POINTER(c.c_char), c.c_size_t, c.c_int, c.c_int, c.c_int,
