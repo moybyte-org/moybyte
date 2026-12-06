@@ -191,20 +191,29 @@ def test_the_system_menu_over_a_handhelds_editor_opens_it_on_the_tab(tmp_path):
     assert ws.screen == "handbook" and H.s.title == "Build a room"
 
 
+@pytest.mark.parametrize("gen", (True, False))
 @pytest.mark.parametrize("bufs", (1, 2, 3))
-def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs):
+def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs, gen):
     """The rail giving way to a page (a push), its steps and Back, on a
     console presenting one, two or three buffers in turn (the T-Deck two):
-    every presented frame is a whole repaint's bytes."""
+    every presented frame is a whole repaint's bytes, the book's shift
+    frames on. The frame after the push plans its rows over the rail's
+    region and the next over the page's, whose rows the buffer two back
+    lacks outside the rail's (moy_ui_api_lag). With the page's gen off (a
+    placed page's), the words' view is a shift frame's region by itself,
+    and the third step's code shown again draws where it stood."""
     from test_shift_apps import Pair, clock, audit  # noqa: F401 -- the pair's clock
     import handbook_app as H
     p = Pair(tmp_path, "handbook", bufs)
+    for ws in (p.a, p.b):
+        ws.app("handbook").engine._gen_on = gen
     p.keys("down", 1)
     p.keys("a", 1)
     for _ in range(3):
         p.frame()
     assert H.s.title == "Build a room"
     p.keys("right", 2)
+    assert H.s.has_code and H.s.step_i == 2
     p.keys("b", 1)
     for _ in range(3):
         p.frame()
