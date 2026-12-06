@@ -8,11 +8,11 @@
 
 #include "moy_drivers.h"
 #include "moy_input.h"
+#include "moy_kmem.h"
 #include "moy_midi.h"
 #include "moy_usb_phy.h"
 
 #if defined(MOY_ON_BOARD)
-#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -123,11 +123,7 @@ static int find(uint8_t addr) {
 }
 
 static void *zalloc(size_t n) {
-    #if defined(MOY_ON_BOARD)
-    return heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM);
-    #else
-    return calloc(1, n);
-    #endif
+    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 static int alloc(void) {

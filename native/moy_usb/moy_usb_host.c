@@ -42,25 +42,26 @@
 #define LOG_LOCAL_LEVEL 4                   // DEBUG, the bench build's (micropython.cmake)
 #endif
 
+#include "moy_platform.h"
 #include "moy_usb.h"
 
 #include <string.h>
 
-#if defined(__has_include)
-#if __has_include("esp_heap_caps.h") && __has_include("usb/usb_host.h")
+#if defined(MOY_ON_BOARD) && defined(__has_include)
+#if __has_include("usb/usb_host.h")
 #define USB_ON_BOARD 1
 #endif
 #endif
 
 #if defined(USB_ON_BOARD)
 
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
-#include "moy_tasks.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "moy_kmem.h"
+#include "moy_tasks.h"
 #include "usb/usb_host.h"
 
 #include "moy_usb_phy.h"
@@ -428,11 +429,11 @@ static void take(uint8_t addr) {
     usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + MAP_BYTES, 0, &d->ctl);
     moy_usb_on_attach(&info);
     if (d->cls == MOY_USB_HID) {
-        uint8_t *buf = heap_caps_malloc(MAP_BYTES, MALLOC_CAP_SPIRAM);
+        uint8_t *buf = moy_kalloc(MAP_BYTES, MOY_KMEM_PSRAM);
         for (int i = 0; i < d->nhid && buf != NULL; i++) {
             hid_up(d, &d->hid[i], buf);
         }
-        heap_caps_free(buf);
+        moy_kfree(buf);
     } else if (d->ep_in != 0 && d->mps_in != 0) {
         submit_in(d, &d->in, d->ep_in, IN_BYTES - IN_BYTES % d->mps_in, in_cb, d);
     }
@@ -602,7 +603,7 @@ static int op_start(void) {
     if (moy_usbdisk_on != NULL && moy_usbdisk_on()) {
         return -MOY_USB_EBUSY;
     }
-    host_t *h = heap_caps_calloc(1, sizeof(*h), MALLOC_CAP_SPIRAM);
+    host_t *h = moy_kalloc(sizeof(*h), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (h == NULL) {
         return -MOY_USB_ENODEV;
     }
@@ -618,7 +619,7 @@ static int op_start(void) {
         if (h->done != NULL) {
             vSemaphoreDelete(h->done);
         }
-        heap_caps_free(h);
+        moy_kfree(h);
         return -MOY_USB_ENODEV;
     }
     H = h;
@@ -645,7 +646,7 @@ static void op_stop(void) {
         return;                         // the library would not let go: it stays
     }
     vSemaphoreDelete(H->done);
-    heap_caps_free(H);
+    moy_kfree(H);
     H = NULL;
     if (s_vbus >= 0) {
         moy_board_usb_vbus(0);
