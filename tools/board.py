@@ -1054,7 +1054,8 @@ def cmd_flash(name, dirs, a):
         refuse_if_held(port)
     t0 = time.monotonic()
     if subprocess.call([sys.executable, os.path.join(HERE, "board_flash.py"),
-                        "flash", d, "--port", port], cwd=ROOT) != 0:
+                        "flash", d, "--port", port]
+                       + (["--wipe-nvs"] if a.wipe_nvs else []), cwd=ROOT) != 0:
         raise BoardError("the flash of %s failed" % name)
     # `tools/board.py pass` reads these two lines for its flash and boot columns.
     print("board flash: written in %.1fs" % (time.monotonic() - t0), flush=True)
@@ -1297,6 +1298,8 @@ def parser(dirs):
     p.add_argument("--grep", help="only lines containing this")
     p = verb("flash", help="cable-flash the built image, then wait")
     p.add_argument("--build", action="store_true", help="build it first")
+    p.add_argument("--wipe-nvs", action="store_true",
+                   help="reset NVS too (Bluetooth pairings, Wi-Fi); a flash keeps it")
     p.add_argument("--timeout", type=float, default=WAIT_S)
     p = verb("reboot", help="reset the way this board allows, wait")
     p.add_argument("--soft", action="store_true",

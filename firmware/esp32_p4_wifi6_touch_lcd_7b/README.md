@@ -253,7 +253,8 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   - the BLE HID keyboard is the kernel's central (`moy_input.ble()`, above),
     here over the hosted C6. Settings can enable/disable, scan/pick, and
     connect or forget each paired peripheral; the paired list and the enable
-    gate persist in NVS beside NimBLE's bonds. Radio or protocol failures degrade to touch-only.
+    gate persist in NVS beside NimBLE's bonds, which a cable flash keeps
+    (`tools/board_flash.py`, `--wipe-nvs` to reset it). Radio or protocol failures degrade to touch-only.
   - `moy_runtime.py` — the P4 backend: `P4SystemCanvas` (`device/p4_canvas.py`
     since 2026-09-06, shared with the Guition P4; a `DeviceCanvas` over
     the DSI framebuffer + the system-surface contract: `font_scale` text via

@@ -41,6 +41,20 @@ until a panic writes one; and so is the pmem log's partition (`pmem`,
 native/moy_store/moy_plog.h), erased whole where the image's table places it
 anew, so no record of an old store's carts outlives the store.
 
+NVS IS KEPT. The merged image spans the NVS partition, and its bytes there
+are all 0xFF: written whole, every cable flash reset NVS, and with it the
+paired Bluetooth keyboard (NimBLE's bonds and the `moy_ble` peer list,
+native/moy_input/moy_ble_task.c), the Wi-Fi the console keeps and the
+kernel's crash record and boot settings (`moy_kernel`). So when the board's
+table places NVS (the `nvs` data partition) where the image's does, the image
+is written around it: the part before it (bootloader, table) and the part
+after it (otadata, phy, the apps, the rest), two files of one esptool run.
+When the tables place it differently (a blank board, a vendor table, a moved
+NVS) the image is written whole and the flash says NVS was reset, since
+records at another offset are not NVS's to read; `--wipe-nvs` does the same
+on purpose. An NVS of an older format is the console's to handle:
+MicroPython's startup erases and re-inits one `nvs_flash_init` refuses.
+
 `--before` and `--after` come from the toml, because how a board enters and
 leaves the ROM loader is a hardware fact and not a preference. The T-Deck
 declares `before = usb_reset` (measured: default_reset write-times-out against
@@ -180,6 +194,46 @@ def moved_coredump(board_table, image_table):
     return new if new and new != coredump_of(parse_table(board_table)) else None
 
 
+_SUBTYPE_NVS = 2
+_NVS_LABEL = "nvs"     # ESP-IDF's NVS_DEFAULT_PART_NAME, what nvs_flash_init opens
+SECTOR = 0x1000        # the erase unit: esptool erases every sector a write touches
+
+
+def nvs_of(entries):
+    """(offset, size) of a table's default NVS partition, or None."""
+    for label, typ, sub, off, size in entries:
+        if typ == _TYPE_DATA and sub == _SUBTYPE_NVS and label == _NVS_LABEL:
+            return (off, size)
+    return None
+
+
+def kept_nvs(board_table, image_table):
+    """The NVS partition a flash writes around, as (offset, size): the image's,
+    when the board's table places NVS at the same offset and size, on whole
+    sectors. None when the tables disagree, and the image's bytes (0xFF) land
+    on it."""
+    new = nvs_of(parse_table(image_table))
+    if not new or new != nvs_of(parse_table(board_table)):
+        return None
+    return new if new[0] % SECTOR == 0 and new[1] % SECTOR == 0 else None
+
+
+def image_pieces(image, offset, hole, out_dir):
+    """The merged image at `offset` as [(flash offset, file)] with the flash
+    range `hole` = (offset, size) left out: the part before it and the part
+    after it, each written to `out_dir`, an empty part dropped."""
+    data = Path(image).read_bytes()
+    start, end = hole[0] - offset, hole[0] + hole[1] - offset
+    pieces = []
+    for at, blob in ((offset, data[:max(start, 0)]),
+                     (offset + end, data[max(end, 0):])):
+        if blob:
+            path = Path(out_dir) / ("at_%#x.bin" % at)
+            path.write_bytes(blob)
+            pieces.append((at, path))
+    return pieces
+
+
 _PMEM_LABEL = "pmem"   # native/moy_store/moy_plog.h's MOY_PLOG_PART
 
 
@@ -196,6 +250,10 @@ def moved_pmem(board_table, image_table):
     place, else None."""
     new = pmem_of(parse_table(image_table))
     return new if new and new != pmem_of(parse_table(board_table)) else None
+
+
+def _describe_part(part):
+    return "none" if part is None else "%#x+%#x" % part
 
 
 def _describe_store(store):
@@ -269,7 +327,7 @@ def _verify_identity(board_dir, port):
         print("board on %s confirmed: %s" % (port, got))
 
 
-def flash(board_dir, port, verify=True):
+def flash(board_dir, port, verify=True, wipe_nvs=False):
     if verify:
         _verify_identity(board_dir, port)
     cfg = board_config.load(board_dir)
@@ -284,8 +342,9 @@ def flash(board_dir, port, verify=True):
     baud = fl.get("baud")
     stub = fl.get("stub")
     # 0) where the image puts the store, against where the board has it.
-    new_store = new_core = new_pmem = None
-    image_table = _image_table(image, int(str(fl["offset"]), 0))
+    new_store = new_core = new_pmem = nvs = None
+    offset = int(str(fl["offset"]), 0)
+    image_table = _image_table(image, offset)
     if image_table:
         rc, board_table = _read_board_table(chip, port, baud, fl.get("before"),
                                            stub)
@@ -306,6 +365,16 @@ def flash(board_dir, port, verify=True):
         if new_pmem:
             print("!! this image's partition table places the pmem log at "
                   "%#x+%#x: it is erased" % new_pmem)
+        nvs = None if wipe_nvs else kept_nvs(board_table, image_table)
+        if nvs:
+            print("NVS at %#x+%#x is kept: the image is written around it" % nvs)
+        elif nvs_of(parse_table(image_table)):
+            print("!! NVS is reset (%s): Bluetooth pairings, Wi-Fi and the "
+                  "kernel's settings start empty"
+                  % ("--wipe-nvs" if wipe_nvs else
+                     "the board's partition table places it elsewhere: board %s, "
+                     "image %s" % (_describe_part(nvs_of(parse_table(board_table))),
+                                   _describe_part(nvs_of(parse_table(image_table))))))
     # 1) otadata erase, FIRST and with no reset after -- see the module
     #    docstring for why the order is load-bearing.
     if fl.get("otadata_offset"):
@@ -326,13 +395,19 @@ def flash(board_dir, port, verify=True):
                       hex(part[0]), hex(part[1]), stub=stub)
         if rc:
             return rc
-    # 2) the merged image at the board's offset.
+    # 2) the merged image at the board's offset, in one esptool run: whole,
+    #    or around a kept NVS.
     args = []
     if fl.get("before"):
         args += ["--before", str(fl["before"])]
-    args += ["--after", str(fl.get("after", "hard_reset")), "write_flash",
-             str(fl["offset"]), str(image)]
-    rc = _esptool(chip, port, baud, *args, stub=stub)
+    args += ["--after", str(fl.get("after", "hard_reset")), "write_flash"]
+    with tempfile.TemporaryDirectory() as tmp:
+        if nvs:
+            for at, path in image_pieces(image, offset, nvs, tmp):
+                args += [hex(at), str(path)]
+        else:
+            args += [str(fl["offset"]), str(image)]
+        rc = _esptool(chip, port, baud, *args, stub=stub)
     if rc == 0 and fl.get("addon"):
         _let_boot(port)
         if board_config.web_console(board_dir) == "online":
@@ -650,9 +725,12 @@ def main(argv):
                     help="skip the pre-flash identity check")
     ap.add_argument("--no-reset", action="store_true",
                     help="addon/carts: leave the board at its REPL after the install")
+    ap.add_argument("--wipe-nvs", action="store_true",
+                    help="flash: write the image over NVS too, so it starts empty")
     a = ap.parse_args(argv[1:])
     if a.verb == "flash":
-        return flash(a.board_dir, a.port, verify=not a.no_verify)
+        return flash(a.board_dir, a.port, verify=not a.no_verify,
+                     wipe_nvs=a.wipe_nvs)
     if a.verb == "addon":
         return install_addon(a.board_dir, a.port, reset=not a.no_reset)
     if a.verb == "carts":
