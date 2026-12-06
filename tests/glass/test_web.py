@@ -89,9 +89,10 @@ its own. Python drives a page in steps and reads the board between them,
 so nothing waits on a guess of how long the board's side takes.
 
 THE PASSWORD. A board with one is signed into with MOYBYTE_XIAO_ZERO_PASSWORD
-or MOYBYTE_C3_ZERO_PASSWORD (without it the signed-in tests skip); a board
-with none gets a bench one for the suite, which goes with the browsers it
-paired when the suite ends.
+or MOYBYTE_C3_ZERO_PASSWORD where it is set; otherwise the board gets a bench
+one for the suite, and its own password file (or none) comes back with the
+browsers it paired when the suite ends, so a password nobody here knows (a
+person's, or a killed run's bench one) skips no test.
 
 THE BOARD IS GIVEN BACK. Every file of the store but the carts' is read at
 the start; at the end what is new goes, what changed is written back (the
@@ -359,7 +360,7 @@ def zero(tmp_path_factory):
             r.clean()
             z.before_tree, z.before_files = _snapshot(r)
             had = z.before_files.get(STORE + "/system/password")
-            if had and had.startswith(b"$moy2$"):
+            if had and had.startswith(b"$moy2$") and z.env_password:
                 z.password = z.env_password
             else:
                 from runtime.system import ssh_service
