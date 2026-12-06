@@ -924,23 +924,60 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 
 # --- cart management (create / duplicate / delete) --------------------------
 
-# A friendly starter cartridge: an editable colored dot, as a GAME project. The
-# home's Make "+ New" card creates one of these and opens it in the Editor
-# (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new creation is a real
-# game project with "Make it mine" cards, not a wallpaper.
+# A friendly starter cartridge, as a GAME project: a dot the arrows steer onto a
+# star, and a score. The home's Make "+ New" card creates one of these and opens
+# it in the Editor (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new
+# creation is a real game project with "Make it mine" cards, not a wallpaper.
+# Its state is module-level names, and each function that changes them says
+# `global` with the reason beside it (#87, owner 2026-12-06).
 NEW_TEMPLATE = {
     "type": "game",
     "src": (
+        "# My new game: steer the dot onto the star.\n"
+        "x = 0\n"
+        "y = 0\n"
+        "star_x = 0\n"
+        "star_y = 0\n"
+        "score = 0\n"
+        "\n"
+        "\n"
+        "def _init():\n"
+        "    # global: these names live outside _init, and _init changes them\n"
+        "    global x, y, star_x, star_y, score\n"
+        "    x, y = W // 2, H // 2\n"
+        "    star_x, star_y = 60, 60\n"
+        "    score = 0\n"
+        "\n"
+        "\n"
+        "def _update(dt):\n"
+        "    # global: these names live outside _update, and _update changes them\n"
+        "    global x, y, star_x, star_y, score\n"
+        "    speed = 120 * dt\n"
+        "    if btn('left'):\n"
+        "        x -= speed\n"
+        "    if btn('right'):\n"
+        "        x += speed\n"
+        "    if btn('up'):\n"
+        "        y -= speed\n"
+        "    if btn('down'):\n"
+        "        y += speed\n"
+        "    if abs(x - star_x) < 10 and abs(y - star_y) < 10:\n"
+        "        score += 1\n"
+        "        star_x = 16 + flr(rnd(W - 32))\n"
+        "        star_y = 24 + flr(rnd(H - 40))\n"
+        "\n"
+        "\n"
         "def _draw():\n"
         "    cls(col(cfg('bg', 'dark_blue')))\n"
-        "    circ(W // 2, H // 2, cfg('size', 24), col(cfg('color', 'yellow')))\n"
-        "    print('MY NEW CART', 20, 20, col('white'), 2)\n"
+        "    circ(star_x, star_y, 4, col('white'))\n"
+        "    circ(int(x), int(y), cfg('size', 8), col(cfg('color', 'yellow')))\n"
+        "    print('SCORE ' + str(score), 8, 8, col('white'))\n"
     ),
-    "cfg": {"bg": "dark_blue", "color": "yellow", "size": 24},
+    "cfg": {"bg": "dark_blue", "color": "yellow", "size": 8},
     "edit": [
         {"key": "bg", "type": "choice", "choices": ["dark_blue", "black", "dark_purple", "indigo"], "card": "SKY IS {value}"},
         {"key": "color", "type": "choice", "choices": ["yellow", "red", "green", "blue", "pink"], "card": "DOT IS {value}"},
-        {"key": "size", "type": "int", "min": 4, "max": 80, "step": 4, "card": "DOT SIZE {value}"},
+        {"key": "size", "type": "int", "min": 4, "max": 24, "step": 2, "card": "DOT SIZE {value}"},
     ],
 }
 

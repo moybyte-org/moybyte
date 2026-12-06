@@ -204,7 +204,7 @@ import app_perms as _perms
 from editor_handle import EditorHandle, TooLarge
 # What the Player decides about a cart (player_fit) and its diagnostics
 # (player_diag), imported by name so a call costs what it did in this file.
-from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, RUNTIME_NAMES, _compiled,
+from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbound_hint, RUNTIME_NAMES, _compiled,
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
                         _cart_missing, _import_retyped, _out_of_memory, _lua_err_text,
@@ -647,6 +647,7 @@ class Player(PlayerDiag):
         line = self._map_crash_line(_exc_cart_line(exc))
         if line is None and hook is not None:
             line, self.cart_error = _hook_where(self.cart_error, hook, src)
+        self.cart_error = _unbound_hint(self.cart_error, src, line)
         return line
 
     def _map_crash_line(self, line):

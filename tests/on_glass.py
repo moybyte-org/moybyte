@@ -1399,7 +1399,7 @@ def tree_form_push(board, board_dir):
 # stops in its first frames, and the error it stops with, and the line the
 # Editor jumps to, are what the host gives for the same source.
 CART_ERRORS = (
-    ("unbound.moy", "Err Unbound", "local variable referenced before assignment", 7),
+    ("unbound.moy", "Err Unbound", "add `global ballx` at the top of `step`", 7),
     ("no_dt.moy", "Err No Dt", "_update(dt)", 6),
 )
 
