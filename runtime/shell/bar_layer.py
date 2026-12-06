@@ -581,7 +581,7 @@ class BarLayer:
         self.held = False
         self._app_zones = {}            # app id -> the row its page lends (`_app_zone`)
         self._row_k = [None, -1, 0, 0]  # row_need's last: its zone, zone_gen, font scale, need
-        self._k8 = [None, 0]            # key[8]'s title, and the times it moved
+        self._k8 = {}                   # where -> [key[8]'s title, the times it moved]
         self._cr_last = None            # content_rect's last (x, y, w, h)
         self._cr_game = [0, 0, None, None]   # ...and a game zone's: w, h, bars, rect
         # Cached top bar (#43, generalized in Stage 4 to every `where`): rendered
@@ -1333,6 +1333,9 @@ class BarLayer:
         (`_block_set`), which knows the fields that moved since a strip
         drew them; None sets none (a key asked for alone)."""
         ws = self.ws
+        k8 = self._k8.get(where)
+        if k8 is None:
+            k8 = self._k8[where] = [None, 0]
         key[0] = where
         if need & 2:
             key[1] = self.clock_text()
@@ -1350,7 +1353,6 @@ class BarLayer:
         if need & 256:
             # the tool bar's title (a registered app's: its top page's)
             t = self._title(where) if ws.cart else self.page_named(key[0])
-            k8 = self._k8
             if k8[0] != t:
                 k8[0] = t
                 k8[1] = (k8[1] + 1) & 0x3fffffff   # (the block's field: made again)
@@ -1372,7 +1374,7 @@ class BarLayer:
         if blk is not None:
             for i in range(_KEY_N):
                 # (the title by the count of times it moved)
-                _block_set(blk, i, self._k8[1] if i == 8 else key[i])
+                _block_set(blk, i, k8[1] if i == 8 else key[i])
 
     def _status_key(self):
         """Key field 13: the status items' generation, and which bar item is

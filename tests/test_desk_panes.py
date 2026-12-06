@@ -469,3 +469,21 @@ def test_an_editor_opened_on_top_draws_its_page_once_before_it_shows(tmp_path, b
     finally:
         editor_desk.EditorDesk._draw = real_draw
 
+
+def test_the_editors_bar_key_holds_while_the_desks_bar_shows_another_title(tmp_path):
+    """Each bar keys its title's moves apart (`BarLayer._fill_key`): a
+    frame that fills the desk's bar ("DESK") between two of the Editor's
+    leaves the Editor's `shown_gen` where it was. One count shared by both
+    moved on every frame either drew, and the desk Editor's split frames,
+    whose surround folds that gen, drew whole on every frame on a board."""
+    ws, drv = _desk(tmp_path, "Star Catcher", "settings", "cards", True)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(DT)
+    bar = ws.bar_layer
+    g = bar.shown_gen("menu")
+    bar.shown_gen("desk")
+    assert bar._title("desk") != bar._title("menu")
+    assert bar.shown_gen("menu") == g
+    bar.shown_gen("desk")
+    assert bar.shown_gen("menu") == g
