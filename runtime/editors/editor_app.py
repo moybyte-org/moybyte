@@ -171,6 +171,7 @@ class EditorApp:
         # interaction and on every hard exit -- and the same exposure: one
         # frame, since `ws.defer` drains at that frame's own tail.
         self._pending = []
+        self._code_seen = None          # `_code_is_src`'s last: (editor, edits, source, same)
         # E-02: a map, scene or code edit waits for the next Play (the run
         # reads its own map and scenes, `ProjectStore.play_world`); Restart
         # wears a dot while one made during the playtest waits. A scene or
@@ -1157,7 +1158,8 @@ class EditorApp:
         buffer through it, so an undo/redo leaves a changed document flagged
         clean. Code therefore compares content against the last persisted source
         (moy_carts.save_code keeps cart["src"] in step) -- an O(n) compare of a
-        few KB, nothing next to the flash write it guards (#154)."""
+        few KB, nothing next to the flash write it guards (#154), made again
+        only once the lines or the source changed (`_code_is_src`)."""
         if tab in THEME_TABS:
             return self.theme is None or self.theme.clean()
         ws = self.ws
@@ -1171,7 +1173,7 @@ class EditorApp:
             cart = ws.cart
             if ed is None or not cart:
                 return False
-            return (ed.text() == cart.get("src")
+            return (self._code_is_src(ed, cart.get("src"))
                     and _quiet(proj._code_history() if proj is not None else None))
         if tab == "paint":
             sh = ws.sheet
@@ -1204,6 +1206,18 @@ class EditorApp:
             return (dict(proj.config) == dict(proj.cart.get("cfg") or {})
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
+
+    def _code_is_src(self, ed, src):
+        """Whether the Code tab's lines are `src`, the persisted source: the
+        compare a switch and every commit path ask, kept while the editor's
+        lines (its `edits`, which every change to them counts) and the
+        source object are the ones it was made for."""
+        k = self._code_seen
+        if k is not None and k[0] is ed and k[1] == ed.edits and k[2] is src:
+            return k[3]
+        same = ed.text() == src
+        self._code_seen = (ed, ed.edits, src, same)
+        return same
 
     def commit_later(self, tab):
         """Owe `tab` a commit instead of taking it now (#154).

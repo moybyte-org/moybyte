@@ -325,6 +325,29 @@ def test_code_undo_is_not_mistaken_for_clean(tmp_path):
     assert "save_code" in hits, hits
 
 
+def test_the_code_tabs_clean_check_reads_its_lines_again_only_once_they_change(tmp_path, monkeypatch):
+    """A switch and every commit path ask whether the Code tab is clean: the
+    lines are joined and compared once, and again only after a change to
+    them (`edits`) or a new persisted source."""
+    ws = _ws(tmp_path)
+    title = next(c["title"] for c in ws.launcher.items if c.get("path"))
+    _open_in_editor_by_title(ws, title)
+    ws.editor_app.set_tab("code")
+    ed = ws.editor
+    joins = []
+    real = ed.text
+    monkeypatch.setattr(ed, "text", lambda: joins.append(1) or real())
+    app = ws.editor_app
+    assert app._tab_is_clean("code") and app._tab_is_clean("code")
+    assert len(joins) == 1
+    ed.insert("x")
+    assert not app._tab_is_clean("code") and len(joins) == 2
+    ed.backspace()
+    assert app._tab_is_clean("code") and len(joins) == 3
+    ws.cart["src"] = real() + "\n"
+    assert not app._tab_is_clean("code") and len(joins) == 4
+
+
 # -- a HALF-TYPED line survives a fast quit (#154, owner 2026-09-06) ---------
 #
 # "save isn't persisted if I quit too fast". The compile gate refused the hard
