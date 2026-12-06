@@ -1092,7 +1092,10 @@ rows the move uncovered drawn, and rows beside them.
 out of the buffer frame n-1 drew, licensed only when frame n-1 painted R
 whole with nothing over it, whatever the ring's depth: translations never
 compose. Outside R, what a buffer lacks is every frame's rows since that
-buffer last took a paint, and those are drawn. Where a canvas has a single
+buffer last took a paint, and those are drawn. A rows frame's rows are its
+floor inside its R and all that lies outside R, so a rows frame whose R
+reaches past an earlier one's (a page pushed or switched between) moves R
+whole out of the last frame's buffer (`moy_ui_api_lag`). Where a canvas has a single
 persistent buffer (the host's and the browser's root, window buffers,
 layers), that buffer held the frame before, and the move happens in place.
 

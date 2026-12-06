@@ -109,14 +109,14 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
 
     def api_lag_note(ctx, hist, bands, f, kind):
         p, _k = _ctx(ctx)
-        slots = len(hist) // (2 + 2 * bands)
+        slots = len(hist) // (6 + 2 * bands)        # MOY_UI_LAG_SLOT
         lib.moy_ui_api_lag_note(p, (c.c_int32 * len(hist)).from_buffer(hist), slots,
                                 int(bands), int(f), int(kind))
 
-    def api_lag(hist, bands, f, n, out):
-        slots = len(hist) // (2 + 2 * bands)
+    def api_lag(hist, bands, f, n, r, out):
+        slots = len(hist) // (6 + 2 * bands)
         return int(lib.moy_ui_api_lag((c.c_int32 * len(hist)).from_buffer(hist), slots,
-                                      int(bands), int(f), int(n),
+                                      int(bands), int(f), int(n), (c.c_int32 * 4)(*r),
                                       (c.c_int32 * len(out)).from_buffer(out), len(out) // 2))
 
     def api_host_begin(ctx, inp, rect, flags, fs, pf, hp):
