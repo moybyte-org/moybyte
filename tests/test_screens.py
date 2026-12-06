@@ -124,6 +124,48 @@ def test_the_bar_and_the_row_show_the_indicator_and_a_tap_jumps(tmp_path):
     assert ws.screens.current() == 2
 
 
+def _ink(cv, r):
+    """The box the ink in rect `r` of `cv` takes: every pixel not its
+    top-left corner's ground."""
+    rgb = bytes(cv.to_rgb888())
+
+    def at(x, y):
+        i = (y * cv.w + x) * 3
+        return rgb[i:i + 3]
+    ground = at(r[0], r[1])
+    xs, ys = [], []
+    for y in range(r[1], r[1] + r[3]):
+        for x in range(r[0], r[0] + r[2]):
+            if at(x, y) != ground:
+                xs.append(x)
+                ys.append(y)
+    return (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
+
+
+def test_a_full_screen_row_is_the_desks_bar_in_size(tmp_path):
+    """The owner, 2026-12-06: the bar kept no one size between the desk and
+    a full-screen app. The row stands where the bar does, as tall, and its
+    icons are the bar's (`wm_strip`'s page is a bar there), the indicator's
+    the same on both."""
+    ws, drv = _desk(tmp_path, panel_diagonal_in=7.0)
+    a = _full(ws, drv, "settings")
+    _full(ws, drv, "files")
+    _full(ws, drv, "calc")
+    ws.screens.go(0)
+    _frames(ws, drv)
+    bar, cell = ws.bar_layer.cell("desk", "screens")
+    import bar_engine
+    r = bar_engine._PAGE[0].rect_of("3/screen")     # Calc's: no neighbour of it marked
+    on_bar = _ink(ws.wm.root_canvas, (r[0], bar[1][1] + cell[1], r[2], cell[3]))
+    ws.screens.go(1)
+    _frames(ws, drv)
+    assert ws.wm._row_h() == bar[1][3] and a.row == bar[1][3]
+    r = dict((n, r) for n, r, _s in ws.wm.frame_buttons(a))["screen3"]
+    assert _ink(ws.wm.root_canvas, (r[0], r[1] + cell[1], r[2], cell[3])) == on_bar
+    close = dict((n, r) for n, r, _s in ws.wm.frame_buttons(a))["close"]
+    assert max(_ink(ws.wm.root_canvas, (close[0], close[1] + cell[1], close[2], cell[3]))) <= 16
+
+
 def test_one_screen_shows_no_indicator(tmp_path):
     ws, drv = _desk(tmp_path)
     assert ws.screens.rows() == ()
@@ -369,3 +411,4 @@ def test_the_wide_p4s_slide_and_the_rest_cut():
         ms, passed = _board_slide(board)
         assert ms and ms > 0 and passed, board
     assert _board_slide("guition_jc8012p4a1c") == (None, False)
+

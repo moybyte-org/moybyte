@@ -95,6 +95,7 @@ def _states(title, icon, tone, back, unit, inset, full=False):
 def _place(rect, unit, title, icon, tone, back, inset, full=False):
     page = _states(title, icon, tone, back, unit, inset, full)
     page.unit = page.scale = unit
+    page.bar = full
     _AT[2] = rect[2]
     _AT[3] = rect[3]
     page.place(_AT, desk=True)
@@ -262,6 +263,7 @@ def draw(cv, th, rect, unit, title, icon, tone, back, inset, full=False):
     try:
         D.passive_frame(cv, th, rect, True)
         page.unit = page.scale = unit
+        page.bar = full         # a full-screen row stands where the bar does: its icons the bar's
         page.bare = True
         page.band = False
         page.paint(0, cv, th, rect, True)
