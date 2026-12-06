@@ -2,9 +2,10 @@
 (`tools lend="bar"`, replayed into the bar's zone by
 `uitree_editor.BarZone`), one lender shown at a time. On a handheld: the
 cart's tabs, undo, redo and Play, Restart and Stop in Play's place while a
-playtest runs; in theme mode, Done, the theme's name, undo and redo. On
-the desk: the cart's workspaces in their place, Restart marked while an
-edit waits for it; in theme mode, undo and redo (the desk's Done is its
+playtest runs (its Help, the Handbook on the tab's page, is the system
+menu's HANDBOOK row: the bar has no room for it); in theme mode, Done, the
+theme's name, undo and redo. On the desk: the cart's workspaces in their
+place, Help, Restart marked while an edit waits for it; in theme mode, undo and redo (the desk's Done is its
 window's).
 
 `EditorApp` (editor_app.py) is the host: it writes the console's values
@@ -93,6 +94,11 @@ def stop():
     _host[0].open_zone_tab("stop")
 
 
+def help_():
+    """The Handbook on the page for the tab in front (`EditorApp.help`)."""
+    _host[0].open_zone_tab("help")
+
+
 def theme_done():
     h = _host[0]
     h.ws.defer(h.close_theme)
@@ -105,6 +111,7 @@ ui.action("redo", "Redo", redo, when="can_redo", off="grey")
 ui.action("play", "Play", play)
 ui.action("restart", "Restart", restart)
 ui.action("stop", "Stop", stop)
+ui.action("help", "Help", help_, hint="")
 ui.action("theme_done", "Done", theme_done)
 
 
@@ -140,6 +147,7 @@ def head():
         with ui.tools("desk_head", lend="bar", shown="desk && !theme && !junior"):
             ui.tabs("space", "SPACES", icons="SPACE_ICONS", on="open_space",
                     offered={k: "has_space_" + k for k in KEYS})
+            ui.button("help", icon="doc", alone=True)
             ui.button("undo", icon="undo", alone=True)
             ui.button("redo", icon="redo", alone=True)
             ui.button("play", icon="run", kind="primary", shown="!playing")

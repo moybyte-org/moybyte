@@ -2495,6 +2495,17 @@ mode)` and `nav.open_image(name, kind, cart)`, each "open that, pointed
 here". `projects()` is on `nav`, not `ctx.carts`: a list of places to go is
 navigation, not the right to author carts.
 
+**Opened on a page by the console.** The Handbook
+(`runtime/apps/handbook_app.py`, `system_carts/moybyte.handbook.moy`) is
+opened by the Editor rather than by another app: its Layer's `show(page,
+deep, back)` and `lookup(word)` are what the Editor's Help and F1 call
+(`EditorApp.help`). Opened so on a handheld, Back past the page runs the
+`back` the Editor handed it (`Layer.leave`), landing on the tab it left; on
+the desk the Editor docks the app's window beside its panes
+(`EditorDesk.open_book`, over `WindowedWM.dock`), a window docked so drawing
+no frame and no strip. Its pages are generated at build time
+(`tools/handbook_build.py`) from `docs/moy_cart_api.md` and `docs/handbook/`.
+
 ## Non-goals
 
 - Several instances of one app.

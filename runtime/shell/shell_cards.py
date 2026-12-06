@@ -1124,6 +1124,11 @@ class SystemMenuUI:
                     verbs.append(_page_row("pod", lambda: page.play_on_console(cart)))
             if self._deletable(cart):
                 verbs.append(_row("item", "menu.delete_cart", self._menu_delete_cart))
+            # over the Editor, the Handbook on the page for its tab in front
+            # (`EditorApp.help`): a handheld's bar has no room for a "?"
+            ed = self.ws.editor_app
+            if ed is not None and self.ws.wm.input_kind() == "menu":
+                verbs.insert(0, ("item", "HANDBOOK", ed.help, "doc", "Handbook"))
             verbs[:0], pads = pads, []
             if verbs:
                 title = cart.get("title") or ""

@@ -118,7 +118,10 @@ class WindowChrome:
         redraws only the grip. The streak counts CONSECUTIVE quiet paints, so any
         disturbance -- desk repaint, drag, cursor, animation, a changed title or
         theme -- restarts it and all buffers are refreshed before skipping
-        resumes. A full-screen window's is its row (`_full_chrome`)."""
+        resumes. A full-screen window's is its row (`_full_chrome`); a docked
+        one has none (`dock`)."""
+        if win.docked is not None:
+            return
         if win.saved is not None:
             self._full_chrome(win, focused, quiet)
             return

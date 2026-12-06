@@ -951,6 +951,8 @@ class EditorApp:
         if tab == "grow":
             self.grow_junior()
             return True
+        if tab == "help":
+            return self.help()
         self.zone_opened = tab in _OPENS
         if tab == "cards":
             ws.text.open_menu()
@@ -1024,6 +1026,45 @@ class EditorApp:
             elif c[1] == "button":
                 out.append((self._HEAD_TAB.get(c[2], c[2]), c[5], c[0]))
         return out
+
+    def help(self):
+        """The Handbook (runtime/apps/handbook_app.py) on the page for the tab
+        in front: the desk head row's "?", the system menu's HANDBOOK row
+        (`SystemMenuUI._sysmenu_items`) and F1. In Code the verb under the caret
+        where it has a page, else the tab's chapter. On the desk it docks
+        beside the panes (`EditorDesk.open_book`); on a handheld it opens over
+        the Editor, its Back coming back to it."""
+        ws = self.ws
+        app = ws.app("handbook")
+        if app is None:
+            return False
+        tab = self.tab
+        desk = self._desk()
+        if desk is not None:
+            import editor_panes
+            row = editor_panes.CONTENTS.get(desk.tab_of(desk.focused()[0]))
+            if row is not None and row[2] is not None:
+                tab = row[2]
+        pid = None
+        ed = ws.editor
+        if tab == "code" and ed is not None:
+            pid = app.book_verb(app.word_at(ed.lines[ed.row], ed.col))
+        if pid is None:
+            pid = app.page_for_tab(tab)
+        if desk is not None:
+            return desk.open_book(pid)
+        if not ws.spine.open_app(app):
+            return False
+        app.show(pid, back=self._from_book)
+        return True
+
+    def _from_book(self):
+        """Back past the Handbook's page a "?" opened: the Editor, on the tab
+        it left."""
+        ws = self.ws
+        ws.leave_surface("handbook")
+        ws.frame_state.dirty = True
+        ws.wm.goto("menu")
 
     def open_zone_tab(self, name):
         """What the head row's actions ask: a tab, a desk workspace

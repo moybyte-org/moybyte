@@ -1,0 +1,214 @@
+"""The Handbook's pages and their pictures (runtime/apps/handbook_app.py
+shows them).
+
+The pages are `handbook_data`, which a board build generates and freezes
+(tools/handbook_build.py, from docs/moy_cart_api.md and docs/handbook/);
+where none is frozen -- the host, the tests -- the same tool builds them
+from the checkout in memory. Each page's body is inflated when it is read,
+and only then.
+
+A step's picture is its code run through the cart API (`cart_api.make_api`)
+on a STAGE_W x STAGE_H layer of the canvas it is drawn on, with the
+Handbook's sample sprites and room, no button held and `rnd` seeded, for the
+frames the step names: the picture is what the code draws, never a stored
+image of it.
+"""
+
+import json
+
+try:
+    import handbook_data as _data
+except ImportError:
+    _data = None
+
+STAGE_W = 160
+STAGE_H = 120
+# The sample sprites' solid tile (the brick), flag 0 set as a cart sets it.
+SOLID_TILE = 3
+
+
+def _host_data():
+    """The book built from the checkout, where no `handbook_data` is frozen:
+    the nearest parent of this file holding tools/handbook_build.py."""
+    try:
+        import os.path as _p
+        import sys
+        d = _p.dirname(_p.abspath(__file__))
+        while d and d != _p.dirname(d):
+            d = _p.dirname(d)
+            if _p.isfile(_p.join(d, "tools", "handbook_build.py")):
+                sys.path.insert(0, _p.join(d, "tools"))
+                try:
+                    import handbook_build
+                finally:
+                    sys.path.pop(0)
+                return handbook_build.build(d)
+    except (ImportError, NameError, AttributeError, OSError):
+        pass
+    return None
+
+
+class Book:
+    """The index of every page, its bodies read on demand."""
+
+    def __init__(self, data=None):
+        if data is None:
+            data = _data
+        if data is not None and not isinstance(data, dict):
+            data = {"INDEX": data.INDEX, "BOOK": data.BOOK, "WBITS": data.WBITS,
+                    "SHEET": data.SHEET, "MAP": data.MAP}
+        if data is None:
+            data = _host_data()
+        self.ok = data is not None
+        self._blob = data["BOOK"] if data else b""
+        self._wbits = data["WBITS"] if data else 10
+        self.sheet_hex = data["SHEET"] if data else ""
+        self.map_text = data["MAP"] if data else ""
+        self.ids = []
+        self._rows = {}
+        self._names = {}
+        for ln in (data["INDEX"].split("\n") if data else ()):
+            f = ln.split("\t")
+            pid = f[0]
+            self.ids.append(pid)
+            self._rows[pid] = (f[1], f[2], f[3], f[4], int(f[6]), int(f[7]))
+            if f[1] == "verbs":
+                for name in [f[3]] + f[5].split():
+                    if name:
+                        self._names[name] = pid
+
+    def kind(self, pid):
+        return self._rows[pid][0]
+
+    def group(self, pid):
+        return self._rows[pid][1]
+
+    def title(self, pid):
+        return self._rows[pid][2]
+
+    def has(self, pid):
+        return pid in self._rows
+
+    def pages(self, kind):
+        """The ids of one part's pages, in the book's order."""
+        return [p for p in self.ids if self._rows[p][0] == kind]
+
+    def for_tab(self, tab):
+        """The page an Editor tab's "?" opens, or None."""
+        for p in self.ids:
+            if self._rows[p][3] == tab:
+                return p
+        return None
+
+    def verb(self, word):
+        """The verb page `word` names (a verb, or a name its row also
+        answers to), or None."""
+        return self._names.get(word)
+
+    def body(self, pid):
+        """A page's body: {"t": title, "s": [step, ...]}, each step
+        {"h", "p", "c", "pic", "f", "py", "lua"} as the sources give it."""
+        _k, _g, _t, _tab, off, n = self._rows[pid]
+        return json.load(_inflate(self._blob[off:off + n], self._wbits))
+
+
+def _inflate(blob, wbits):
+    import io as _io
+    try:
+        import deflate
+    except ImportError:                  # CPython: zlib's raw mode, the same bytes
+        import zlib
+        return _io.BytesIO(zlib.decompress(blob, -wbits))
+    return deflate.DeflateIO(_io.BytesIO(blob), deflate.RAW, wbits)
+
+
+def word_at(line, col):
+    """The name under column `col` of `line` (a verb a page answers to, such
+    as `spr` or `prefs.get`), or ""."""
+    n = len(line)
+    col = min(max(0, col), n)
+
+    def part(ch):
+        return ch.isalpha() or ch.isdigit() or ch in "_."
+
+    a = col
+    while a > 0 and part(line[a - 1]):
+        a -= 1
+    b = col
+    while b < n and part(line[b]):
+        b += 1
+    return line[a:b].strip(".")
+
+
+class _NoInput:
+    """No button held, no key and no pointer: the input a picture runs
+    with. Its clock (`time()` reads a match clock where an input has one)
+    counts the picture's frames, so a picture is the same every time."""
+    h = 0
+    cart_quit = False
+    frame = 0
+
+    def __init__(self):
+        self.match_clock = self
+
+    def ms(self, frame):
+        return frame * 1000 // 30
+
+    def held(self, name):
+        return False
+
+    def pressed(self, name):
+        return False
+
+    def released(self, name):
+        return False
+
+    def pointer_state(self, *a):
+        return None
+
+
+def run(cv, code, frames=1, book=None):
+    """`code` run on a fresh STAGE_W x STAGE_H layer of `cv` (a step's
+    picture): its top level, then `_init`, then `frames` rounds of
+    `_update(1/30)` and `_draw`. Answers the layer; raises what the code
+    raises."""
+    import cart_api
+    from editors_sheet import SpriteSheet, TileMap
+    if book is None:
+        book = Book()
+    lay = cv.new_layer(STAGE_W, STAGE_H)
+    sheet = SpriteSheet.from_hex(book.sheet_hex)
+    tmap = _map(TileMap, book.map_text)
+    flags = bytearray(512)
+    flags[SOLID_TILE] = 1
+    inp = _NoInput()
+    api = cart_api.make_api(lay, inp, {}, sheet=sheet, tilemap=tmap,
+                            flags=flags, owner="handbook")
+    ns = dict(api)
+    api["srand"](7)
+    exec(compile(code, "<handbook>", "exec"), ns)
+    init = ns.get("_init")
+    if init is not None:
+        init()
+    upd = ns.get("_update")
+    draw = ns.get("_draw")
+    for _ in range(max(1, int(frames))):
+        if upd is not None:
+            upd(1 / 30)
+        if draw is not None:
+            draw()
+        inp.frame += 1
+    if hasattr(lay, "flush_batch"):
+        lay.flush_batch()
+    return lay
+
+
+def _map(TileMap, text):
+    lines = text.split("\n")
+    w, h = (int(v) for v in lines[0].split())
+    cells = bytearray(w * h)
+    for y in range(h):
+        row = lines[1 + y] if 1 + y < len(lines) else ""
+        for x in range(min(w, len(row) // 2)):
+            cells[y * w + x] = int(row[2 * x:2 * x + 2], 16)
+    return TileMap(w, h, cells)

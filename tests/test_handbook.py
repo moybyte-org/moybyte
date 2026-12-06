@@ -1,0 +1,217 @@
+"""The Handbook (runtime/apps/handbook_app.py, #27 and #87): its pages are
+built from their sources (tools/handbook_build.py), every snippet and every
+chapter's game runs through the cart runtime, and the Editor opens it on the
+page for the tab in front -- over the Editor on a handheld, Back coming back
+to it, and docked beside the panes on the desk."""
+
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from runtime import host_app, host_canvas
+from runtime import handbook_book as hb
+from ws_helpers import build_ws_with_cart, no_unlock_banner
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import handbook_build  # noqa: E402
+
+DT = 1 / 30
+BOOK = hb.Book()
+
+
+def _steps():
+    for pid in BOOK.ids:
+        for i, st in enumerate(BOOK.body(pid)["s"]):
+            yield pid, i, st
+
+
+CODE = [(pid, i, st) for pid, i, st in _steps() if st.get("c")]
+CARTS = [(pid, i, st) for pid, i, st in CODE if st.get("cart")]
+
+
+# -- the pages ------------------------------------------------------------------
+
+def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
+    api = (ROOT / "docs" / "moy_cart_api.md").read_text()
+    names = [v["name"] for v in handbook_build.verbs(api)]
+    assert BOOK.pages("verbs") == ["v." + n for n in names]
+    for name in ("cls", "spr", "btn", "sfx", "pmem", "_update"):
+        assert name in names
+    assert [BOOK.title(p) for p in BOOK.pages("first")] == [
+        "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play, save and name it"]
+    assert [BOOK.title(p) for p in BOOK.pages("tricks")] == [
+        "Boxes that touch", "Damage and safe time", "Sparks", "Juice", "Music and sounds"]
+
+
+def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():
+    st = BOOK.body("v.circ")["s"][0]
+    assert st["h"] == "circ(cx, cy, r, c)"
+    assert st["c"].startswith("cls(1)") and st["pic"] == 1
+    assert st["p"] == "filled circle"
+    assert BOOK.verb("mset") == "v.mget" and BOOK.verb("list_files") == "v.list"
+    assert BOOK.verb("prefs") == "v.prefs.get" and BOOK.verb("x") is None
+
+
+def test_an_example_naming_no_verb_of_the_doc_fails_the_build():
+    with pytest.raises(SystemExit, match="no row for"):
+        handbook_build.verb_pages("## Drawing\n\n| call | does |\n|---|---|\n| `cls(c=0)` | clear |\n",
+                                  "## clss\n```python\ncls(1)\n```\n")
+
+
+def test_the_editor_tabs_have_their_pages():
+    assert [BOOK.for_tab(t) for t in ("paint", "map", "blocks", "music", "cards")] == [
+        "hero", "room", "move", "sound", "play"]
+
+
+def test_the_frozen_module_is_the_book():
+    data = handbook_build.build()
+    ns = {}
+    exec(handbook_build.render_module(data), ns)
+    book = hb.Book(type("M", (), {k: ns[k] for k in ("INDEX", "BOOK", "WBITS", "SHEET", "MAP")}))
+    assert book.ids == BOOK.ids and book.body("v.spr") == BOOK.body("v.spr")
+
+
+def test_the_chapters_keep_their_state_in_module_names_with_global():
+    """The starter's pattern (moy_carts.NEW_TEMPLATE): a function that
+    changes a module-level name says `global` with a comment why."""
+    for pid in BOOK.pages("first"):
+        for st in BOOK.body(pid)["s"]:
+            lines = st.get("c", "").split("\n")
+            for k, ln in enumerate(lines):
+                if ln.strip().startswith("global "):
+                    assert lines[k - 1].strip().startswith("# global:"), (pid, ln)
+            assert "class " not in st.get("c", "") and "state" not in st.get("c", "")
+
+
+# -- every snippet runs ------------------------------------------------------------
+
+@pytest.mark.parametrize("pid,i,st", CODE, ids=["%s.%d" % (p, i) for p, i, _s in CODE])
+def test_every_snippet_runs_and_draws_its_picture(pid, i, st):
+    cv = host_canvas.make_canvas(320, 240)
+    lay = hb.run(cv, st["c"], st.get("f", 1), BOOK)
+    px = host_canvas.indices_of(lay)
+    assert len(px) == hb.STAGE_W * hb.STAGE_H
+    if st.get("pic") and pid != "v.cls":
+        assert len(set(px)) > 1, "%s draws one colour" % pid
+
+
+def test_a_picture_is_the_same_every_time():
+    cv = host_canvas.make_canvas(320, 240)
+    st = BOOK.body("particles")["s"][0]
+    a = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))
+    b = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))
+    assert a == b
+
+
+@pytest.mark.parametrize("pid,i,st", CARTS, ids=["%s.%d" % (p, i) for p, i, _s in CARTS])
+def test_every_chapters_game_plays_as_a_cart(tmp_path, pid, i, st):
+    ws = build_ws_with_cart(tmp_path, st["c"], title="Chapter", type="game")
+    for _ in range(10):
+        ws.frame(DT)
+    assert ws.cart_error is None, ws.cart_error
+
+
+def test_word_at_reads_the_name_under_the_caret():
+    line = "    spr(1, x, y) + prefs.get('a')"
+    assert hb.word_at(line, 5) == "spr" and hb.word_at(line, 4) == "spr"
+    assert hb.word_at(line, 22) == "prefs.get" and hb.word_at(line, 0) == ""
+
+
+# -- the Editor opens it -------------------------------------------------------------
+
+def _editor(tmp_path, desk=False):
+    if desk:
+        ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                        panel_diagonal_in=7.0, font_scale=1, windowed=True)
+        ws.home.open_desk()
+    else:
+        ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    ws.open_in_editor(ws.carts.new())
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        drv.frame(DT)
+    if desk:
+        ws.editor_desk.switch("code")
+    else:
+        ws.editor_app.open_zone_tab("code")
+    for _ in range(3):
+        drv.frame(DT)
+    return ws, drv
+
+
+def _caret_on(ws, word):
+    ed = ws.editor
+    r = next(k for k, ln in enumerate(ed.lines) if re.search(r"\b%s\(" % word, ln))
+    ed.row, ed.col = r, ed.lines[r].index(word + "(") + 1
+    ws.mark_dirty()                                    # as a key that moves it does
+
+
+def _tap(drv, code):
+    drv.key_down(code, 0)
+    drv.frame(DT)
+    drv.key_up(code, 0)
+    drv.frame(DT)
+
+
+def test_f1_on_a_handheld_opens_the_verb_under_the_caret_and_back_returns(tmp_path):
+    import handbook_app as H
+    ws, drv = _editor(tmp_path)
+    _caret_on(ws, "circ")
+    _tap(drv, 0x101)                                   # F1
+    assert ws.screen == "handbook" and H.s.title == "circ" and H.s.view == "page"
+    ws.input_policy.back()
+    drv.frame(DT)
+    assert ws.screen == "menu" and ws.editor_app.tab == "code"
+
+
+def test_help_on_a_tab_opens_its_chapter(tmp_path):
+    import handbook_app as H
+    ws, drv = _editor(tmp_path)
+    ws.editor_app.open_zone_tab("paint")
+    drv.frame(DT)
+    ws.editor_app.open_zone_tab("help")
+    drv.frame(DT)
+    assert ws.screen == "handbook" and H.s.title == "Draw a hero"
+
+
+def test_the_system_menu_over_a_handhelds_editor_opens_it_on_the_tab(tmp_path):
+    """A handheld's bar has no room for a "?": the system menu's HANDBOOK
+    row is the Editor's Help there."""
+    import handbook_app as H
+    ws, drv = _editor(tmp_path)
+    ws.editor_app.open_zone_tab("map")
+    drv.frame(DT)
+    row = next(r for r in ws.menu_ui._sysmenu_items() if r[1] == "HANDBOOK")
+    row[2]()
+    drv.frame(DT)
+    assert ws.screen == "handbook" and H.s.title == "Build a room"
+
+
+def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
+    import handbook_app as H
+    from runtime import editor_desk
+    ws, drv = _editor(tmp_path, desk=True)
+    d = ws.editor_desk
+    area = d._area()
+    _caret_on(ws, "circ")
+    _tap(drv, 0x101)                                   # F1: the desk's chord
+    for _ in range(3):
+        drv.frame(DT)
+    assert d.book == "v.circ" and ws.wm.docked("handbook") and H.s.title == "circ"
+    win = ws.wm.windows["handbook"]
+    u = d._unit()
+    assert win.w == editor_desk.BOOK_W * u
+    assert d._area()[2] == area[2] - editor_desk.BOOK_W * u - editor_desk.P.GUTTER * u
+    assert ws.wm.input_kind() == "menu"                # the keys stay with the code
+    _caret_on(ws, "print")
+    for _ in range(2):
+        drv.frame(DT)
+    assert d.book == "v.print" and H.s.title == "print"
+    ws.editor_app.help()                               # its page again: it closes
+    for _ in range(2):
+        drv.frame(DT)
+    assert d.book is None and "handbook" not in ws.wm.windows and d._area() == area

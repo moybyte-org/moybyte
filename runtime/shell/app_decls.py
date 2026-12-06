@@ -37,6 +37,7 @@ APPS = [
     {'id': 'storybook', 'entry': 'storybook_app:StorybookAppLayer', 'order': 40, 'folder': 'moybyte.storybook', 'title': 'Storybook', 'needs': ('surface', 'theme', 'damage', 'files', 'nav'), 'marker': 'storybook'},
     {'id': 'files', 'entry': 'files_app:FilesAppLayer', 'order': 60, 'folder': 'moybyte.files', 'title': 'Files', 'needs': ('surface', 'theme', 'damage', 'files', 'nav', 'artwork', 'carts', 'wallpaper'), 'marker': 'files'},
     {'id': 'calc', 'entry': 'calc_app:CalcAppLayer', 'order': 70, 'folder': 'moybyte.calc', 'title': 'Calc', 'needs': ('surface', 'theme', 'damage'), 'marker': 'calc', 'min_size': (170, 190)},
+    {'id': 'handbook', 'entry': 'handbook_app:HandbookAppLayer', 'order': 75, 'folder': 'moybyte.handbook', 'title': 'Handbook', 'needs': ('surface', 'theme', 'damage'), 'min_size': (300, 220)},
     {'id': 'getcarts', 'entry': 'getcarts_app:GetCartsAppLayer', 'order': 80, 'folder': 'moybyte.get_carts', 'title': 'Get Carts', 'needs': ('surface', 'theme', 'damage', 'install', 'nav', 'carts'), 'name': 'Get carts', 'marker': 'getcarts'},
     {'id': 'jukebox', 'entry': 'music_app:MusicAppLayer', 'order': 85, 'folder': 'moybyte.music', 'title': 'Music', 'needs': ('surface', 'theme', 'damage', 'prefs', 'install', 'nav'), 'prefs_ns': 'music', 'marker': 'music', 'min_size': (300, 220)},
     {'id': 'terminal', 'entry': 'terminal_app:TerminalAppLayer', 'order': 90, 'folder': 'moybyte.terminal', 'title': 'Terminal', 'needs': ('surface', 'theme', 'damage', 'install', 'clipboard'), 'marker': 'terminal', 'min_size': (200, 120)},

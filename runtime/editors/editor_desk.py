@@ -6,6 +6,7 @@
 #   EditorDesk.draw         ground, cards, each pane's content, headers, dividers
 #   EditorDesk._tab_pane    an Editor tab drawn in a pane through a viewport
 #   EditorDesk._game        the Run slot: the game's frame at a whole scale
+#   EditorDesk.open_book    the Handbook docked beside the panes, on a page
 #   EditorDesk.part         a pane of the desk's own as a page (editor_parts.PartHost)
 #   EditorDesk.handle_input  the workspace chords, then the focused pane's keys
 #   EditorDesk.handle_pointer  the row, the dividers, a pane's header and its content
@@ -123,12 +124,16 @@ _FULL_MS = 1000
 # the modifiers above.
 _MODS_AT = 16
 _CTRL, _SHIFT, _ALT = 1, 2, 4
+_F1 = 0x101                      # moy_input.KEY_F1
 _F6 = 0x101 + 5
 _LEFT, _RIGHT, _UP, _DOWN = 0x110, 0x111, 0x112, 0x113
 _ENTERS = (10, 13)
 _PAD_DIRS = (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1))
 _NO_LAG = (0, 0, 0, 0)           # a split frame's target lagging nothing
 _PB_MIDDLE = 2
+# The Handbook docked beside the panes (docs/design/handbook/, concept 01's
+# companion pane): its width in desk units.
+BOOK_W = 344
 
 
 class _Damage:
@@ -154,6 +159,9 @@ class EditorDesk(Layer):
         self._focus = {}                # workspace -> the focused pane's index
         self._tabs = {}                 # pane -> its open tab's index
         self.grown = None               # the pane grown over the workspace
+        self.book = None                # the Handbook page docked beside the panes (`open_book`)
+        self._book_word = ""            # the caret's word it last looked up
+        self._book_stood = False        # its window has stood docked
         self._pages = {}                # workspace -> its page (editor_ui.SPACES)
         self._placed = None             # the one on show placed: (panes, dividers)
         self._placed_for = (None,) * 11   # ...for (the layout's content rect, the font scale,
@@ -280,7 +288,8 @@ class EditorDesk(Layer):
         u = self._unit()
         g = P.GUTTER * u
         b = BAND_H * u if self._band_shown() else 0
-        return (lay.cx + g, lay.cy + g + b, lay.cw - 2 * g, lay.ch - 2 * g - b)
+        bw = (BOOK_W * u + g) if self.book is not None else 0
+        return (lay.cx + g, lay.cy + g + b, lay.cw - 2 * g - bw, lay.ch - 2 * g - b)
 
     # -- the band of a cart Junior was left for ------------------------------------
 
@@ -1235,6 +1244,7 @@ class EditorDesk(Layer):
             self.junior_view().draw(ws.sys_canvas, ws.theme_colors, ws.layout, dt)
             ws.bar_layer.draw_status_strip("menu")
             self._dock()
+            self._dock_book()
             return
         if not self._warm_due and self.key in P.KEYS \
                 and self._warm_for != self._warm_mark(self._area(), self._unit()):
@@ -1280,6 +1290,7 @@ class EditorDesk(Layer):
             self._draw_carry(cv, th, u)
         ws.bar_layer.draw_status_strip("menu")
         self._dock()
+        self._dock_book()
 
     def pane_body(self, n, pane, r, dt):
         """Pane `n` in its rect `r`: its card, its header (where no More
@@ -1389,10 +1400,83 @@ class EditorDesk(Layer):
 
     def undock(self):
         """The playtest back in a window of its own (the Editor left the
-        desk's workspaces)."""
+        desk's workspaces), and the Handbook too."""
         dock = getattr(self.ws.wm, "dock", None)
         if dock is not None:
             dock("desktop", None)
+            if self.book is not None:
+                dock("handbook", None)
+        self._book_gone()
+
+    # -- the Handbook beside the panes ------------------------------------------
+
+    def open_book(self, pid):
+        """The Handbook on page `pid`, docked at the right of the panes, which
+        give it its room (`_area`): the companion pane of the Handbook's
+        concept 01 (docs/design/handbook/). Its "?" on the page already
+        docked closes it (`close_book`)."""
+        ws = self.ws
+        if self.book == pid:
+            return self.close_book()
+        app = ws.app("handbook")
+        if self.book is None and not ws.spine.open_app(app):
+            return False
+        self.book = pid
+        self._book_word = ""
+        self._placed = None
+        app.show(pid, deep=False)
+        self._dock_book()
+        ws.mark_dirty()
+        return True
+
+    def close_book(self):
+        """The docked Handbook closed, the panes taking its room back."""
+        if self.book is None:
+            return False
+        wm = self.ws.wm
+        wm.dock("handbook", None)
+        wm.close_window_kind("handbook")
+        self._book_gone()
+        return True
+
+    def _book_gone(self):
+        self._book_stood = False
+        if self.book is not None:
+            self.book = None
+            self._placed = None
+            self.ws.mark_dirty()
+
+    def _dock_book(self):
+        """The docked Handbook kept at the panes' right, the height of their
+        area; a window closed some other way gives the room back. While the
+        Code pane has the keys, the verb under its caret is the page it
+        shows."""
+        if self.book is None:
+            return
+        ws = self.ws
+        wm = ws.wm
+        if getattr(wm, "windows", {}).get("handbook") is None:
+            if self._book_stood:        # closed: before its first frame there is none yet
+                self._book_gone()
+            return
+        if not self._book_stood:
+            self._book_stood = True
+            wm.move_focus("menu")       # the keys stay with the code it follows
+        u = self._unit()
+        ax, ay, aw, ah = self._area()
+        ox, oy = self._origin()
+        wm.dock("handbook", (ox + ax + aw + P.GUTTER * u, oy + ay, BOOK_W * u, ah))
+        ed = ws.editor
+        if ed is not None and self.tab_of(self.focused()[0]) == "code":
+            line, col = ed.lines[ed.row], ed.col
+            app = ws.app("handbook")
+            word = app.word_at(line, col)
+            if word and word != self._book_word:
+                self._book_word = word
+                pid = app.book_verb(word)
+                if pid is not None and pid != self.book:
+                    self.book = pid
+                    app.show(pid, deep=False)
 
     def _body(self, r, u, pane=None):
         h = 0 if pane is not None and self._headless(pane) else self._head_h(u)
@@ -2145,6 +2229,8 @@ class EditorDesk(Layer):
         if ctrl and code in (ord("]"), ord("[")):       # the browser's Ctrl+Tab
             self.step(1 if code == ord("]") else -1)
             return True
+        if code == _F1 and not ctrl:
+            return app.help()
         if code == _F6 and not ctrl:
             self.focus_pane(self._focus.get(self.key, 0) + (-1 if mods & _SHIFT else 1))
             return True

@@ -87,6 +87,7 @@ PORTED = (
     "uitree_canvas_reads",
     "uitree_derive_sys",
     "calc_app",
+    "handbook_app",
     "getcarts_app",
     "music_app",
     "music_card",
