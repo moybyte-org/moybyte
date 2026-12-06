@@ -201,6 +201,34 @@ def test_can_both_answers_the_two_checks_of_one_journal_read(tmp_path, monkeypat
             ws.history.undo()
 
 
+def test_can_both_reads_the_journal_again_only_once_a_journal_moved(tmp_path, monkeypatch):
+    """The bar asks can_both at every pass of its row, a tab or workspace
+    switch some passes, and each read parses the journal: its answer holds
+    while the cart, the tab's files and the journals' generation do, and a
+    commit, an undo or a tab with other files reads it again."""
+    ws = _cart_ws(tmp_path)
+    ed = _open_code(ws, SRC + "# c1\n")
+    assert ws.saves.save_code() is True
+    ed.set_text(SRC + "# c2\n"); ed.dirty = True
+    assert ws.saves.save_code() is True
+    reads = []
+    real = history_router.moy_catalogue.journal_can_both
+    monkeypatch.setattr(history_router.moy_catalogue, "journal_can_both",
+                        lambda *a, **k: (reads.append(1), real(*a, **k))[1])
+    want = ws.history._journal_both()
+    assert len(reads) == 1
+    for _ in range(3):
+        assert ws.history._journal_both() == want
+    assert len(reads) == 1, "an unchanged journal read again"
+    ed.set_text(SRC + "# c3\n"); ed.dirty = True
+    assert ws.saves.save_code() is True             # a commit: the journal moved
+    assert ws.history._journal_both() == real(ws.cart["h"], ws.history.active_tab_files())
+    assert len(reads) == 2
+    assert ws.history.undo()
+    assert ws.history._journal_both() == real(ws.cart["h"], ws.history.active_tab_files())
+    assert len(reads) == 3
+
+
 def test_bar_undo_bits_reports_an_unrecorded_typing_burst(tmp_path):
     """A burst holds a net change that is on no History yet; without it the bar
     UNDO icon stays dim until the debounce closes the burst ~1.5s later."""
