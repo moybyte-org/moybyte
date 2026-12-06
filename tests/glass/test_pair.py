@@ -39,8 +39,8 @@ import pytest
 import glass
 from glass import check, needs, peer_needs
 from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_SVC, Z,
-                            _browse, _dm, _folder_of, _needs_password, _svc_look, _tagged,
-                            _until, card_up, mirror, sign_in, zero)
+                            _bench_over, _browse, _dm, _folder_of, _needs_password,
+                            _svc_look, _tagged, _until, card_up, mirror, sign_in, zero)
 from on_glass import ROOT
 
 # Moy Mesh's setup, the prefs both nodes must share to hear each other
@@ -70,6 +70,7 @@ def _mesh_on_zero(zero, prefs):
     `prefs`; the board reset, until its service holds the radio."""
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
+        _bench_over(zero, r, dst)
         r.mkdirs(dst)
         for f in sorted(os.listdir(MESH_CART)):
             data = (MESH_CART / f).read_bytes()

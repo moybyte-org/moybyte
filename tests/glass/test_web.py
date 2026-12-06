@@ -97,7 +97,9 @@ person's, or a killed run's bench one) skips no test.
 THE BOARD IS GIVEN BACK. Every file of the store but the carts' is read at
 the start; at the end what is new goes, what changed is written back (the
 networks, the password, the paired browsers), the board restarts on the
-network it served on, and the store's tree is compared with the start's.
+network it served on, and the store's tree is compared with the start's,
+but a cart the suite updated to a newer version of itself (owner,
+2026-12-06: the board pass may update each app).
 
 THE NUMBERS. Internal RAM idle and with the socket open, the Improv join, the
 loader's and /sync's serving time, the page's boot and the claim's submit to
@@ -180,6 +182,8 @@ class Zero:
         self.password = None
         self.before_tree = {}
         self.before_files = {}
+        self.before_carts = {}
+        self.kept, self.benched = {}, set()
         self.taken, self.errors = {}, {}
         self.t0 = time.monotonic()
         self.out = None
@@ -327,18 +331,68 @@ def _snapshot(r):
     return tree, files
 
 
+def _manifests(r, tree):
+    """{cart folder: its manifest's (id, version)} of the carts in `tree`."""
+    got = {}
+    for p in tree:
+        folder, _, name = p.rpartition("/")
+        if name == "manifest.json" and folder.rpartition("/")[0] == CARTS:
+            try:
+                m = json.loads(r.read(p))
+                got[folder] = (m.get("id"), m.get("version"))
+            except (TypeError, ValueError):
+                pass
+    return got
+
+
+def _updated(z, r, now):
+    """The cart folders the suite left at a newer version of the same cart
+    than at the start: same id, a higher manifest version."""
+    was = z.before_carts
+    out = []
+    for folder, (cid, ver) in _manifests(r, {p: s for p, s in now.items()
+                                              if p.rpartition("/")[0] in was}).items():
+        cid0, ver0 = was[folder]
+        if cid == cid0 and isinstance(ver, int) and isinstance(ver0, int) and ver > ver0:
+            out.append(folder)
+    return out
+
+
+def _bench_over(z, r, dst):
+    """Before a check writes a bench copy over cart folder `dst`: what the
+    folder held at the start, which the give-back writes back (a bench copy
+    is no update of the cart, whatever its version)."""
+    if dst not in z.kept:
+        z.kept[dst] = {p: r.read(p) for p, size in r.tree(dst).items()
+                       if size >= 0} if dst in z.before_tree else None
+    z.benched.add(dst)
+
+
 def _give_back(z, r):
-    """Remove what is new, write back what changed: what differs after."""
+    """Put back the cart folders a bench copy holds (`_bench_over`), remove
+    what is new, write back what changed, but a cart the suite updated
+    (`_updated`): what differs after."""
+    for dst in sorted(z.benched):
+        r.remove(dst)
+        for p, data in sorted((z.kept[dst] or {}).items()):
+            r.mkdirs(p.rsplit("/", 1)[0])
+            r.write(p, data)
+    z.benched.clear()
     now = r.tree(STORE)
+    newer = tuple(f + "/" for f in _updated(z, r, now))
     for p in sorted((p for p in now if p not in z.before_tree), key=len):
-        if any(p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
+        if p.startswith(newer) or any(
+                p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
         r.remove(p)
     for p, data in z.before_files.items():
         if r.read(p) != data:
             r.write(p, data)
     after = r.tree(STORE)
-    return sorted(set(after.items()) ^ set(z.before_tree.items()))
+    if newer:
+        print("%s: the suite updated %s" % (z.name, ", ".join(f[:-1] for f in newer)))
+    return sorted(i for i in set(after.items()) ^ set(z.before_tree.items())
+                  if not i[0].startswith(newer))
 
 
 def _bench_password():
@@ -359,6 +413,7 @@ def zero(tmp_path_factory):
             z.take("zero internal largest idle", big / 1024.0)
             r.clean()
             z.before_tree, z.before_files = _snapshot(r)
+            z.before_carts = _manifests(r, z.before_tree)
             had = z.before_files.get(STORE + "/system/password")
             if had and had.startswith(b"$moy2$") and z.env_password:
                 z.password = z.env_password
@@ -1154,6 +1209,7 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
     _needs_password(zero)
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
+        _bench_over(zero, r, dst)
         r.mkdirs(dst)
         for f in sorted(os.listdir(MESH_CART)):
             data = (MESH_CART / f).read_bytes()
@@ -2895,6 +2951,7 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
                     "%s: the board did not install it: %s" % (name, lines[-8:])
                 assert heap[5], "%s: the board said done but its store has no %s" % (
                     name, folder)
+                zero.benched.discard(CARTS + "/" + folder)
             else:
                 assert refused, \
                     "%s: the board did not stop it at the prompt: %s" % (name, lines[-8:])
@@ -3341,7 +3398,11 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
 @needs("headless")
 def test_zz_the_board_is_given_back(zero):
     """What the suite made goes, what it changed is written back, and the
-    board serves where it served."""
+    board serves where it served. A cart the suite left at a newer version
+    of the same cart than at the start (same id, a higher manifest version:
+    Get Carts installing the release's) stays as it is: the board pass may
+    update each app (owner, 2026-12-06). Anything else the suite left
+    behind fails here, an older version of a cart included."""
     with zero.repl() as r:
         left = _give_back(zero, r)
     zero.given_back = not left
