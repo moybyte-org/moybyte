@@ -435,24 +435,23 @@ _HOST_ONLY_KEYS = ("__dict__", "__weakref__", "__qualname__", "__firstlineno__",
                    "__static_attributes__", "__doc__")
 
 
-def _map_len(obj):
-    return len([k for k in obj.__dict__ if k not in _HOST_ONLY_KEYS])
-
-
 def _room(obj):
     """Leave `obj`'s attribute map at most four-fifths full: past that, add
     spare attributes until the map grows to its next size. An instance store
     looks its name up through every class first, so a class's map counts as
     much as the instance's. Counted as MicroPython counts it: CPython's own
-    class entries are not in a board's map."""
-    n = _map_len(obj)
+    class entries are not in a board's map. `obj.__dict__` is read once: on
+    a board it is a copy of the instance's map (py/objtype.c), a third of a
+    millisecond for a canvas's, and every layer pads its map here."""
+    have = obj.__dict__
+    n = len([k for k in have if k not in _HOST_ONLY_KEYS])
     for s in _MAP_SIZES:
         if s >= n:
             if n * 5 > s * 4:
                 need, i = s + 1 - n, 0
                 while need:             # a spare an earlier call left counts already
                     k = "_room%d" % i
-                    if k not in obj.__dict__:
+                    if k not in have:
                         setattr(obj, k, None)
                         need -= 1
                     i += 1
