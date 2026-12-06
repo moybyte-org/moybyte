@@ -172,7 +172,7 @@ class EditorDesk(Layer):
         self._lay = {}                  # (tab, w, h, fs, cs) -> the pane's layout
         self._drag = None               # a divider held: (path, i, axis, at, stop, live)
         self._on_div = False            # the pointer went down on a divider: the frame's
-        self._heads = {}                # pane index -> its header's page host (`head`)
+        self._heads = {}                # (workspace, pane index) -> its header's page host (`head`)
         self._head_down = None          # the pane whose header a press went down in
         self._head_due = False          # a header took input its next whole frame answers
         self._code_rows = (None, ())    # the Code more menu's rows, for the hints' kind
@@ -207,6 +207,10 @@ class EditorDesk(Layer):
         self._warm = {}                 # sig -> placed, built ahead
         self._warm_for = None           # what the workspaces were warmed for
         self._warm_left = []            # ...and those still to warm
+        self._warm_heads = []           # ...and their panes still to build, each header handed
+                                        # its state: (key, pane index, pane, rect, unit, the
+                                        # workspace's panes)
+        self._warming = None            # the panes of the workspace a header is warmed in
         self._warm_due = False          # a quiet frame has warming to do
         self.dt = 0
         # The shown protocol (docs/surface_model_v1.md §14.3): what the
@@ -534,12 +538,13 @@ class EditorDesk(Layer):
     def warm_step(self):
         """On a quiet frame, one workspace not on show made ready as its first
         switch would make it -- its page synced, its sizes restored and
-        placed, each of its tab panes' layouts built at the pane's size -- so
-        the switch only draws. One a call, in the Editor window's layout
-        context; nothing once every workspace is ready for this cart and
-        size, and nothing while a pane stands alone or a divider is held.
-        Each is taken by `placed` once, as a fresh placement would have
-        been made."""
+        placed, each of its tab panes' layouts built at the pane's size --
+        and once every workspace is, one of their panes a call (its editors
+        built, its header handed its state: `_warm_head`), so the switch
+        only draws. In the Editor window's layout context; nothing once every
+        workspace is ready for this cart and size, and nothing while a pane
+        stands alone or a divider is held. Each placement is taken by
+        `placed` once, as a fresh placement would have been made."""
         if not self._warm_due or self._drag is not None:
             return
         if not self.active() or self.key not in P.KEYS:
@@ -560,8 +565,15 @@ class EditorDesk(Layer):
             self._warm_for = mark
             self._warm.clear()
             self._warm_left = [k for k in self.keys() if k != self.key]
+            del self._warm_heads[:]
+        heads = self._warm_heads
         left = self._warm_left
-        self._warm_due = len(left) > 1
+        if heads and not left:
+            # the workspaces first, then their panes' editors and headers
+            self._warm_head(*heads.pop(0))
+            self._warm_due = bool(heads)
+            return
+        self._warm_due = len(left) > 1 or bool(heads)
         while left:
             key = left.pop(0)
             sig = self._warm_sig(key, area, u)
@@ -572,12 +584,47 @@ class EditorDesk(Layer):
             if page.alone_pane is not None:
                 continue                      # one pane at a time here
             self._warm[sig] = placed
-            for pane, r, _path in placed[0]:
+            shown = tuple(pane for pane, _r, _path in placed[0])
+            for n, (pane, r, _path) in enumerate(placed[0]):
                 for c in pane:
                     tab = P.CONTENTS[c][2]
                     if tab is not None and tab in _OWNERS_OR_CODE:
                         self._pane_layout(tab, self._body(r, u, pane))
+                heads.append((key, n, pane, r, u, shown))
+            self._warm_due = bool(left or heads)
             return
+
+    def _warm_head(self, key, n, pane, r, u, shown):
+        """Pane `n` of workspace `key` made ready on a quiet frame of its
+        own: its tabs' editors built (`EditorApp.build_tab`, what the
+        switch's `_land` builds), then its header made and handed the state
+        it would draw with there (`_head_vals`), so the switch builds
+        nothing and the header's page syncs nothing."""
+        app = self.ws.editor_app
+        for c in pane:
+            tab = P.CONTENTS[c][2]
+            if tab is not None:
+                app.build_tab(tab)
+        if self._headless(pane, key):
+            return
+        k = (key, n)
+        h = self._heads.get(k)
+        if h is None:
+            h = self._heads[k] = Heads.HeadHost(self, n)
+        was = self._tools_x.get(n)
+        self._warming = shown               # what `shows` answers for meanwhile
+        try:
+            vals = self._head_vals(n, pane, r, u)
+        finally:
+            self._warming = None
+        if was is None:
+            self._tools_x.pop(n, None)
+        else:
+            self._tools_x[n] = was          # the header on show keeps its tools' edge
+        h.pane = pane
+        h.vals = vals
+        h._page()
+        h.push(vals)
 
     def placed(self):
         """The workspace on show at the surface's size, as its page placed
@@ -971,14 +1018,12 @@ class EditorDesk(Layer):
 
     @property
     def HELD(self):
-        ws = self.ws
-        was = ws.layout
-        if self._drew_in is not None:
-            ws.layout = self._drew_in
-        try:
-            return self._own_pane() is not None
-        finally:
-            ws.layout = was
+        """The desk speaks the shown protocol on every frame of its
+        workspaces (Junior's draws its own way): a frame that is not a
+        pane's own draws whole and says so (`changed`), so a whole frame
+        whose target lags nothing renders straight into the glass, as a
+        pane's own frame does, with no stamp of the window after it."""
+        return self.key != P.JUNIOR
 
     def retained(self, known, x0, y0, x1, y1):
         r = self._ret
@@ -1254,7 +1299,7 @@ class EditorDesk(Layer):
             own = self._own_pane()
             if not self._split_frame(dt, own):
                 self._draw(dt)
-                if own is not None and self._changed is None:
+                if self._changed is None:
                     cv = ws.sys_canvas
                     self._changed = [0, 0, cv.w, cv.h]
         finally:
@@ -1342,12 +1387,14 @@ class EditorDesk(Layer):
         cv.rect(x, y + h - rad, rad, rad, col)
         cv.rect(x + w - rad, y + h - rad, rad, rad, col)
 
-    def _headless(self, pane):
+    def _headless(self, pane, key=None):
         """The Settings workspace's game has no header: the game at 2x
         where the pane holds it (EDITOR_LAYOUT.md); nor has the Sound
         workspace's Music pane, whose page heads itself with the slot's
-        lane and sound (docs/media/editor_2026-12)."""
-        return (self.key == "settings" and pane == ("game",)) or (self.key == "sound" and pane == ("music",))
+        lane and sound (docs/media/editor_2026-12). `key`: that
+        workspace's, else the one on show."""
+        key = key or self.key
+        return (key == "settings" and pane == ("game",)) or (key == "sound" and pane == ("music",))
 
     def _slot_live(self):
         """Whether the Run slot draws the playtest's live frame itself: a
@@ -1524,10 +1571,11 @@ class EditorDesk(Layer):
                 if self._head_over_panes(n):
                     self._draw_head(n, pane, r, u, dt)      # its menu or tooltip over the panes
                 drawn |= 1 << n
-                due |= not self._heads[n]._host.still()
+                due |= not self.head(n)._host.still()
         self._head_due = due
-        for n, h in self._heads.items():
-            if h.pop and not drawn >> n & 1:
+        key = self.key
+        for k, h in self._heads.items():
+            if h.pop and (k[0] != key or not drawn >> k[1] & 1):
                 h.close_pop()           # its pane left the workspace on show
         flash = self._flash
         if flash is not None and self._drag is not None:
@@ -1540,10 +1588,14 @@ class EditorDesk(Layer):
                              why, th["value"])
 
     def head(self, n):
-        """The host of pane `n`'s header page, made at its first use."""
-        h = self._heads.get(n)
+        """The host of pane `n`'s header page in the workspace on show, made
+        at its first use. Each workspace keeps its own, so a switch back
+        hands each header the state it drew last, which its page takes as
+        no change (`PageHost.push`)."""
+        k = (self.key, n)
+        h = self._heads.get(k)
         if h is None:
-            h = self._heads[n] = Heads.HeadHost(self, n)
+            h = self._heads[k] = Heads.HeadHost(self, n)
         return h
 
     def _head_over_panes(self, n):
@@ -1699,9 +1751,11 @@ class EditorDesk(Layer):
         return tools[:k], tools[k:]
 
     def _head_open(self):
-        """The header whose more menu is open, or None."""
-        for h in self._heads.values():
-            if h.pop:
+        """The header of the workspace on show whose more menu is open, or
+        None."""
+        key = self.key
+        for k, h in self._heads.items():
+            if h.pop and k[0] == key:
                 return h
         return None
 
@@ -2183,7 +2237,11 @@ class EditorDesk(Layer):
         return not self.active() or self.tab_of(self.focused()[0]) in _TEXT_PANES
 
     def shows(self, content):
-        """Whether a pane on show holds `content` as its open tab."""
+        """Whether a pane on show holds `content` as its open tab (on a
+        header's warm step, a pane of the workspace it warms)."""
+        w = self._warming
+        if w is not None:
+            return any(self.tab_of(p) == content for p in w)
         return any(self.tab_of(p) == content for _n, p, _r in self._shown_panes())
 
     def _owe_restart(self, tab):

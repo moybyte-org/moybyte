@@ -828,7 +828,9 @@ False the frame is not rendered straight into the root (the desk Editor's
 prompts copy a lag inside their pane from the buffer the last frame drew
 into before they draw their rows, and its Code, Blocks, Settings, Map and
 Sound panes repaint a lag inside the focused pane alone: a lag beyond the
-pane would draw the desk whole and leave the next buffer as far behind). The WM asks `HELD` and `takes_lag` before it installs the
+pane would draw the desk whole and leave the next buffer as far behind; a
+whole frame of the desk, a workspace switch's, renders straight into the
+root where its target lags nothing). The WM asks `HELD` and `takes_lag` before it installs the
 window's layout; a content whose answer depends on its layout answers in
 the one it drew in last (`EditorDesk._drew_in`). A content counts the
 WM's word only when its previous draw was one the WM spoke of too. A
@@ -976,9 +978,10 @@ licenses one and every buffer holds the page as the frames before left
 it -- each of the RETAINED_FRAMES painted frames before drew the same
 dialog over the hold, alone on the glass (`Hold.note`, `rows`) -- the
 dialog draws its changed rows and the page stays as it is. On the desk the
-window's buffer is the hold: while a pane's tab has a prompt up the desk
-Editor speaks §14.3's protocol (`EditorDesk.HELD`, `retained`, `changed`),
-and a frame whose buffer holds the desk as its last draw left it, with no
+window's buffer is the hold: the desk Editor speaks §14.3's protocol on
+every frame of its workspaces (`EditorDesk.HELD`, `retained`, `changed`;
+a frame that is no pane's own changed the desk whole), and while a pane's
+tab has a prompt up a frame whose buffer holds the desk as its last draw left it, with no
 input the desk took itself (a press, a chord) and no look, size, layout or
 bar key moved, is the prompt pane's split frame
 (`docs/history/ui_api_2026-10.md` §5a) and draws the prompt's rows alone; the
