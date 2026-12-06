@@ -63,7 +63,7 @@ SYSTEM = ("settings_rows", "settings_ui", "wifi_ui", "setup_ui", "update_ui", "l
 # ...of which the placed ones: laid out by the engine's layout rule (`uitree_c.CEditorEngine`)
 PLACED = ("editor_ui", "code_ui", "bar_ui", "bar_shape_ui", "wm_strip_ui", "editor_music", "editor_sound", "editor_blocks",
           "editor_sprite", "editor_map", "editor_scene", "editor_part", "editor_head",
-          "home_bar_ui", "banner_ui", "overlay_ui")
+          "home_bar_ui", "banner_ui", "overlay_ui", "handbook_app")
 
 CANNOT_RUN = 3
 

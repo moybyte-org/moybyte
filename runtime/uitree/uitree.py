@@ -2313,11 +2313,14 @@ def _prop(pt, k, v, ctx, where, kind):
         if isinstance(v, tuple) and all(type(x) is int or _isweight(x) for x in v):
             return lambda row: v        # ints; with a weight ("2*"), the ints are desk units
         t = tmpl(v, ctx, where)
+        if t.t is TEXT and "?" not in v:
+            # "{name}" of a text state: its ints and weights, as the app measured them
+            return lambda row: tuple(int(x) if _isint(x) else x for x in str(t.g(row)).split())
         for s in _branches(v):
-            if not all(_isint(x) for x in s.split()):
+            if not all(_isint(x) or _isweight(x) for x in s.split()):
                 raise UIError("T03", "ui.%s %s=%r: %r is not ints" % (kind, k, v, s), where=where,
-                              fix='a tuple (1, 3), or "{@wide?112 184:1 3}"')
-        return lambda row: tuple(int(x) for x in str(t.g(row)).split())
+                              fix='a tuple (1, 3), "{@wide?112 184:1 3}", or "{name}" of a text of them')
+        return lambda row: tuple(int(x) if _isint(x) else x for x in str(t.g(row)).split())
     if pt == "choice":
         tmpl(v, ctx, where)
         words = _prop_words(kind, k).split(",") if _prop_words else None
