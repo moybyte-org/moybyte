@@ -244,3 +244,95 @@ def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
     for _ in range(2):
         drv.frame(DT)
     assert d.book is None and "handbook" not in ws.wm.windows and d._area() == area
+
+
+# -- copying from a step's code --------------------------------------------------------
+
+def _book(tmp_path, pid):
+    import handbook_app as H
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    no_unlock_banner(ws)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("handbook")
+    ws.spine.open_app(app)
+    for _ in range(3):
+        drv.frame(DT)
+    app.show(pid, deep=False)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.has_code
+    return ws, drv, app
+
+
+def _code_xy(ws, app, line, col):
+    """The glass point over column `col` of the code's line `line`, as its
+    view drew last."""
+    rect, top, cell, lh, x0 = app.engine.views["code"][:5]
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    return cx + x0 + col * cell + cell // 2, cy + rect[1] + (line - top) * lh + lh // 2
+
+
+def _clip(ws):
+    return ws.app_context("probe", ("clipboard",)).clipboard.text()
+
+
+def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "aabb")
+    app.engine.run_action(app.engine.actions["copy_code"], (), "host")
+    drv.frame(DT)
+    assert _clip(ws) == app.engine.s._v["code"].text() and H.s.copied
+    app.engine.run_action(app.engine.actions["next"], (), "host")
+    drv.frame(DT)
+    assert not H.s.copied
+
+
+def test_a_mouse_drag_selects_in_the_code_and_ctrl_c_copies_it(tmp_path):
+    import handbook_app as H
+    import moy_input as mi
+    ws, drv, app = _book(tmp_path, "v.circ")
+    assert app.engine.s._v["code"].ed.lines[1].startswith("circ(")
+    x, y = _code_xy(ws, app, 1, 0)
+    x2, y2 = _code_xy(ws, app, 1, 4)
+    drv.hover(x, y)
+    drv.frame(DT)
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_drag(x2, y2)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert app.engine.s._v["code"].ed.selected_text() == "circ"
+    drv.key_down(ord("c"), mi.CTRL)
+    drv.frame(DT)
+    drv.key_up(ord("c"), mi.CTRL)
+    drv.frame(DT)
+    assert _clip(ws) == "circ"
+
+
+def test_a_right_click_on_the_code_takes_the_word_and_offers_copy(tmp_path):
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "v.circ")
+    x, y = _code_xy(ws, app, 1, 1)
+    drv.secondary(x, y, True)
+    drv.frame(DT)
+    drv.secondary(x, y, False)
+    drv.frame(DT)
+    assert H.s.menu and app.engine.s._v["code"].ed.selected_text() == "circ"
+    app.engine.run_action(app.engine.actions["copy"], (), "host")
+    drv.frame(DT)
+    assert _clip(ws) == "circ" and not H.s.menu
+
+
+def test_a_finger_drag_on_the_code_scrolls_it_and_selects_nothing(tmp_path):
+    ws, drv, app = _book(tmp_path, "particles")
+    x, y = _code_xy(ws, app, 2, 0)
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_drag(x, y - 40)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert not app.engine.s._v["code"].ed.has_selection()

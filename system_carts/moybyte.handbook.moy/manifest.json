@@ -22,7 +22,8 @@
       "needs": [
         "surface",
         "theme",
-        "damage"
+        "damage",
+        "clipboard"
       ]
     },
     "permissions": [
