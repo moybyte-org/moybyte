@@ -1,7 +1,7 @@
 {
  "surface": "tasks",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "fe33deaea",
+ "commit": "34e0daa16",
  "script": [
   "k:down",
   "k:up",
@@ -11,23 +11,23 @@
  "frames": [
   [
    "(open)",
-   "126421626264070aa7a8ed3670b05ad44bc018e2d42b888844ef7a3f46527691"
+   "d94d31694d8ef5065b5c19df7fc18e37010fef4f63d0369746619fa00f43e2a6"
   ],
   [
    "k:down",
-   "35be38b16c53faec00312d945271eb8ba5301f42bc4c1a09e5d4c314f9ac591b"
+   "de31a8512c3462d2e59cab6a77071a4f6bc85ac14f4e7b169b23ac4fce6b72f9"
   ],
   [
    "k:up",
-   "126421626264070aa7a8ed3670b05ad44bc018e2d42b888844ef7a3f46527691"
+   "d94d31694d8ef5065b5c19df7fc18e37010fef4f63d0369746619fa00f43e2a6"
   ],
   [
    "k:up",
-   "8e87c9ce6d8569c318e54e50f3efda75780aa87be7bf5d1f1b841344048ddd47"
+   "374a0291bb9e81812a43af9e4f8983da36d0244225152900216ab1f64d8fd449"
   ],
   [
    "k:right",
-   "6d92443926a05558ce20c9585e0ec8b451edea7f6f49735d8991b63223829c57"
+   "493c0ffb94472ff0d08fed4bee76578aaf8b395f1b2a8c676d76ad09ed4718cf"
   ]
  ]
 }

@@ -1,7 +1,7 @@
 {
  "surface": "update_sd",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "fe33deaea",
+ "commit": "34e0daa16",
  "script": [
   "k:a",
   "f:3"
@@ -9,15 +9,15 @@
  "frames": [
   [
    "(open)",
-   "2d8d9682ea8b285fb660bbfa3a5b45550e87f26678cc3f20e4bd4e0c476fb2d8"
+   "07da955070fb772c7665a00eb3ea2b55340895d0377bb1e7c9b3e21516314c30"
   ],
   [
    "k:a",
-   "dc5101d0e5d67739ff4a3b111f516e486145e181e805e66b2fe1a72a99e3adbf"
+   "637fee3c9290f02e1c5ff3ac08321ea3cafa64b4d6e56634cc19b0b29957bcb5"
   ],
   [
    "f:3",
-   "da558382c9e7fdebf876b1cb1d54090d8aed60a5912ba144fa9300edca823390"
+   "baafa0d03a8be82fbb73e94ccc92438b102510ea14dab0013af2be7fc221e4f5"
   ]
  ]
 }
