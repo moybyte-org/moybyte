@@ -102,6 +102,7 @@ class InputPolicy:
 
     def __init__(self, ws):
         self.ws = ws
+        self._bksp_own = None       # what the hints were last told (`sync`)
         self._sound = None          # (heard, the run's session) as last applied
 
     # -- who holds the keys ------------------------------------------------------
@@ -111,6 +112,16 @@ class InputPolicy:
         WM's `input_kind`), or None (a minimised window's)."""
         ws = self.ws
         return ws.surface_of(ws.wm.input_kind())
+
+    def takes_backspace(self):
+        """Whether the holder's page takes Backspace outside text, where it
+        is back elsewhere (`Layer.takes_char`: an action's `chars="\\b"`,
+        Calc's digit delete), no menu over it."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open:
+            return False
+        s = self.holder()
+        return s is not None and s.takes_char(0x08)
 
     def _modal(self):
         """A menu holds a handheld's keys over the surface: the pause menu,
@@ -148,6 +159,10 @@ class InputPolicy:
         on = self.typing()
         if on != bool(self.ws.input.text_mode):
             self.apply(on)
+        own = on or self.takes_backspace()
+        if own != self._bksp_own:
+            self._bksp_own = own
+            _ui_draw.hint_text(own)     # the T-Deck's back hint: Mic+Backspace where Backspace is the surface's
         self.ws.osk.sync(on)
         self.sound()
 
@@ -210,7 +225,6 @@ class InputPolicy:
         if on:
             i.spend_key()
         i.text_mode = on
-        _ui_draw.hint_text(on)          # the hints' back: Mic+Backspace inside text
         kb = ws.keyboard
         if kb is not None:
             kb.set_game_mode(not on)

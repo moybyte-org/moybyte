@@ -1177,6 +1177,13 @@ class CEngine(Engine):
     def dialog_shown(self):
         return self._visiting() and self._x.dialog() >= 0
 
+    def takes_char(self, ch):
+        """Whether typed byte `ch` runs an action of the page now: one whose
+        `chars=` holds it, offered, no dialog up (the engine's `letter`).
+        A page's `chars="\\b"` is how it takes Backspace, which is back
+        elsewhere (`InputRouter._backspace`)."""
+        return self._visiting() and self._x.letter(ch) >= 0
+
     def _focus_key(self):
         """The id focus is on after the last frame ("" none): the engine's."""
         return self._x.focused() if self._visiting() else ""

@@ -123,3 +123,41 @@ def test_the_tdecks_hints_show_backspace_outside_text_and_mic_backspace_inside()
     assert action_keys("tdeck", "back") == "Mic backspace"
     assert action_keys("keys", "back") == "Esc", "a desk keyboard keeps Esc"
     assert action_keys("tdeck", "clear") == "", "Backspace clears nothing on the T-Deck"
+
+
+def test_calc_takes_backspace_and_its_back_stays_esc(tmp_path):
+    """Calc is the exception (owner, 2026-12-06): its page takes Backspace
+    (an action's `chars="\\b"`, `Layer.takes_char`), so Backspace and Del
+    drop the entry's last digit, on every keyboard; Esc and the T-Deck's
+    Mic+Backspace are its back."""
+    from runtime import calc_app
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.spine.open_app(ws.app("calc"))
+    _frames(drv)
+    for ch in "123\b":
+        drv.type_char(ord(ch))
+        _frames(drv, 2)
+    assert calc_app.s.entry == "12" and ws.screen == "calc"
+    assert ui_draw.hint_text(), "the T-Deck's back hint there is Mic+Backspace"
+    drv.type_char(0x7F)
+    _frames(drv, 2)
+    assert calc_app.s.entry == "1"
+    ui_draw.input_kind("tdeck")
+    key = _tdeck(ws)
+    key(d4=BSP)                               # the T-Deck's Backspace: a digit too
+    key()
+    _frames(drv, 2)
+    assert calc_app.s.entry == "0" and ws.screen == "calc"
+    key(d0=MIC)
+    key(d0=MIC, d4=BSP)                       # Mic held, Backspace: back
+    key(d0=MIC)
+    key()
+    _frames(drv, 2)
+    assert ws.screen != "calc" and not ws.sysmenu.open
+    assert not ui_draw.hint_text()
+    ws.spine.open_app(ws.app("calc"))
+    _frames(drv)
+    drv.escape()
+    _frames(drv)
+    assert ws.screen != "calc"

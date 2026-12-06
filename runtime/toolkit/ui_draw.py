@@ -1236,10 +1236,10 @@ def hint_kind(name=None):
 
 
 def hint_text(on=None):
-    """Whether the surface holding the keys types text, as the hints draw
-    an action's keys (the T-Deck's back: Backspace, Mic+Backspace inside
-    text); `on` sets it first. The input policy sets it with the keyboard's
-    text mode."""
+    """Whether Backspace is the surface's own, as the hints draw an
+    action's keys (the T-Deck's back: Backspace, Mic+Backspace where text is
+    typed or the page takes Backspace); `on` sets it first. The input policy
+    sets it (`InputPolicy.sync`)."""
     if on is not None:
         _C.hint_text(bool(on))
     return _C.hint_text()
@@ -2237,8 +2237,9 @@ def console_reset():
     """The toolkit's per-console state as a fresh process has it: no frame
     painted, repeated or drawn over (`paint_frame`, `repeat_frame`,
     `overdrew`), no window's word, no change spoken, no host holding the
-    keys, no press past a page's top, the keys off the bar and no
-    on-screen keyboard docked (`keys_docked`). A board
+    keys, no press past a page's top, the keys off the bar, no
+    on-screen keyboard docked (`keys_docked`) and the keys typing no text
+    (`hint_text`, which the input policy sets with the text mode). A board
     runs one console; a process that runs one after another (the host's
     tests, a workstation each) calls this between them, or the next one's
     frame numbers, counted from 0 again, meet the last one's marks: an FPS
@@ -2257,6 +2258,7 @@ def console_reset():
     _ON_BAR[0] = False
     _KEYS_DOCKED[0] = False
     _TAP_FLOOR[0] = False
+    _C.hint_text(False)
 
 
 console_reset()

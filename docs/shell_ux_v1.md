@@ -464,8 +464,11 @@ Esc's and B's step (`InputPolicy.back`, reached from
 field's edit, the Code tab, a `textmode(True)` run) it deletes, so the wifi
 password field gets BACKSPACE=delete with no carve-out. The T-Deck, which has
 no Esc, goes back there by Mic+Backspace (`InputRouter._start_step`); a desk
-keyboard keeps Esc. No surface binds Backspace: Files, Notes and My Art move
-to the Trash by Del, and on the T-Deck, which has no Del, by the row menu (M)
+keyboard keeps Esc. The one exception is a page that takes Backspace itself,
+an action's `chars="\b"` (`Layer.takes_char`): Calc's, where it drops a digit
+on every keyboard and back stays Esc, the chevron, B and the T-Deck's
+Mic+Backspace (owner, 2026-12-06). Files, Notes and My Art move to the Trash
+by Del, and on the T-Deck, which has no Del, by the row menu (M)
 and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
 Mic ⌫ inside (`moy_ui_hint_text`).
 

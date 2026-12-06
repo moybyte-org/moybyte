@@ -131,6 +131,13 @@ class Layer:
         h = self.page_host()
         return None if h is None else h.ctx
 
+    def takes_char(self, ch):
+        """Whether a key typing byte `ch` is the surface's own outside text:
+        an action of its page names it (`chars=`). Backspace is back
+        wherever no text is typed but on a surface that takes it
+        (`InputRouter._backspace`): Calc's digit delete."""
+        return False
+
     def typing(self):
         """Whether the surface takes typed bytes: by default, a field focused
         on its page (`ui_draw.app_typing`)."""
@@ -302,6 +309,10 @@ class _PlayerLayer(Layer):
 
     def typing(self):
         return self.ws.run.player.face.typing()
+
+    def takes_char(self, ch):
+        tree = self.ws.run.player.tree
+        return tree is not None and tree.engine.takes_char(ch)
 
     def typing_ctx(self):
         """The context of the page the run's field types on (the on-screen

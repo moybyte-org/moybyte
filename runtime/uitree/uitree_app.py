@@ -503,6 +503,9 @@ class App(AppLayer):
     def page_host(self):
         return self.engine._ui
 
+    def takes_char(self, ch):
+        return self.engine.takes_char(ch)
+
     _on_canvas = False          # the last secondary press was a canvas's "menu" event
 
     def context(self, x, y):
