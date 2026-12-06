@@ -55,6 +55,10 @@ class P4SystemCanvas(SystemCanvas):
     # PPA error demotes to the CPU kernel globally. None = CPU-only (blit565).
     _ppa = None
 
+    # The slide between two screens (DeviceCanvas.SLIDE_MS): its two frames
+    # are layers of the glass's size in PSRAM.
+    SLIDE_MS = 180
+
     # The PSRAM (L2) cache line every snapshot span is aligned to: the build's
     # CONFIG_CACHE_L2_CACHE_LINE_SIZE, which enable_ppa reads from
     # moy_ppa.CACHE_LINE. 64 is the P4 boards' line, the host's stand-in, and

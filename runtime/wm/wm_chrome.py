@@ -224,7 +224,9 @@ class WindowChrome:
             self._strip_do(at[0], name, at[1])
 
     def _strip_do(self, win, name, focused):
-        if name == "close":
+        if name in _strip.SCREEN_NAMES:
+            self.ws.screens.go(_strip.SCREEN_NAMES.index(name))
+        elif name == "close":
             self._close_window(win.kind)
         elif name == "back":
             self._win_back(win)
@@ -331,7 +333,7 @@ class WindowChrome:
             k[6] = a[3]
             k[7] = a[5]
             k[8] = g
-            win._head = _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+            win._head = _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6], True)
         return win._head
 
     def _full_title(self, win):
@@ -933,14 +935,18 @@ class WindowChrome:
             return self._wins_rows
         rows = []
         for j in range(0, i, 4):
-            win = self.windows[k[j]]
-            icon = self._icon_slot(win)
-            if icon not in _iconsets.SLOT:
-                icon = _ICON_GLYPHS.get(win.kind, "app")
+            icon = self.chip_icon(self.windows[k[j]])
             rows.append({"k": k[j], "title": k[j + 1], "icon": icon, "on": k[j + 2],
                          "tone": "" if k[j + 2] else "chrome_ink" if k[j + 3] else "chrome_ink_dim"})
         self._wins_rows = rows
         return rows
+
+    def chip_icon(self, win):
+        """The icon `win`'s chip shows: its app's slot, else its kind's glyph."""
+        icon = self._icon_slot(win)
+        if icon not in _iconsets.SLOT:
+            icon = _ICON_GLYPHS.get(win.kind, "app")
+        return icon
 
     def _chips_made(self, got, lay, fs):
         """`chip_rects`' answer made again (its comprehensions' cells are

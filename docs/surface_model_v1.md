@@ -1106,7 +1106,8 @@ layers), that buffer held the frame before, and the move happens in place.
 the buffer this frame draws into, and answers False where it cannot (the
 caller draws); `shift_fence()` makes the rows it wrote the CPU's to draw
 over. `copy_last_into(layer, ...)` copies a rect of that buffer into a
-layer. Per canvas: the P4s' 2D-DMA, the S3s' row copy beside the feeder, in
+layer, and `copy_into(layer)` the whole buffer this frame drew, once every
+engine write into it landed. Per canvas: the P4s' 2D-DMA, the S3s' row copy beside the feeder, in
 place on one buffer (`device/device_canvas.py`, the compositors in
 `native/moy_glass`). A canvas whose copy costs about what the raster it
 saves does declares it (`SHIFT_COST`, per mille of a row's raster a row it
@@ -1184,6 +1185,19 @@ presented frame, with up to three buffers taking
 turns, byte-equal to whole repaints, the share of shift frames held above a floor,
 and the engine's record audit failing any shift frame whose stops moved
 outside its floor or reached into R outside it.
+
+**A frame no surface painted: the slide between two screens (2026-12-06).**
+The slide (`runtime/shell/screens.py`) holds the outgoing frame
+(`copy_last_into`) and the incoming screen's first frame (`copy_into`) in two
+layers and presents frames of its own made of the two, which no surface
+draws. They count as painted frames, so every ring sees frames that are not
+its paints (a gap: `PaintRing.held`, the shown ring, the WM's `follows`), and
+the streaks that count consecutive paints restart (`glass_void`: the desk's,
+the chrome's, the chips', the composite's bands), as a system modal's scrim
+restarts them: the frame after the slide draws every buffer whole. It is a
+frame owner, like the saver, not an invalidation mechanism; pinned by
+`tests/test_screens.py` (each buffer after a slide, one to three of them,
+byte-equal to a cut's).
 
 ## 15. Amendment: the Surface's home is the kernel (2026-10-07)
 

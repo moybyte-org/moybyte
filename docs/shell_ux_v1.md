@@ -168,6 +168,24 @@ keyboard's Cmd is its Super), the host's where its own desktop leaves the
 chord, and a browser page only in its own fullscreen, whose keyboard lock
 takes Super from the OS but on a Mac. The T-Deck has no desk.)*
 
+*(Status 2026-12-06 — THE SCREENS (owner, 2026-12-06): each full-screen app
+is a screen of its own. The desk is screen one, then each full-screen window
+in the order it became one; on a handheld, where every app runs full screen,
+the home and then each running game and app cart (the task manager's runs).
+Super+Left and Super+Right go to the screen before or after, the console's
+key held with a pad's L or R does too (each L or R while it stays held steps
+again, and the key then opens neither the task manager nor the system menu),
+a sideways swipe along the top bar does (never on a game playing full
+screen, which shows no bar), and so does a tap on the bar's indicator, an
+icon a screen with the one that shows marked, which the bar shows with two
+screens or more ahead of its status cluster (a full-screen window's row
+before its buttons) and which is the first to give its room to a zone that
+needs it. The ends do not wrap. On a desk a screen shows by hiding every
+other full-screen window to its chip; on a handheld by switching the running
+set. A P4 slides the two screens across; a handheld, with no room for the
+slide's two frames, cuts. A P4 in console mode has no screens
+(`runtime/shell/screens.py`).)*
+
 *(Status 2026-07-31 — PLAY INTENT, #178: `run(cart)` stays one verb, but the
 windowed tier reads WHY it was called to pick the playtest window's default
 size. A **PLAY from the Editor is a dev action** — the window opens at **2× of
@@ -509,7 +527,8 @@ any board it opens the **task manager** instead (owner, 2026-11-03;
 `docs/os_2026-11/processes.md` §6), from every surface, a text field
 included, whose text it leaves as it was; the system menu's Tasks opens it
 too. From it the running games and apps are switched to or closed, and on a
-handheld Home goes home with the game that played kept minimised.
+handheld Home goes home with the game that played kept minimised. Held with a
+pad's L or R it steps the screens instead (THE SCREENS, above).
 
 Nothing reads a hold of BACKSPACE, an ordinary key on every device and in every
 mode. A **`textmode(True)` game** reaches its pause menu through the console key

@@ -37,6 +37,7 @@ manager). Where the layers find no room it cuts.
 
 from ticks import _ticks_ms, _ticks_diff
 import ui_draw as _ui_draw
+import shell_layout as _SL
 
 # A swipe along the bar: this many px of the font scale sideways, at least
 # twice its travel across, takes the press.
@@ -216,15 +217,18 @@ class Screens:
 
     def tick(self):
         """Once a frame, before the draw: the bar's indicator follows the
-        screens (`BarLayer.screens_moved`) where their count or the one that
-        shows moved. Allocates nothing while nothing that names them moved
-        (`screen_moved`)."""
-        if not self._src().screen_moved():
-            return
-        rows = self.rows()
-        if rows != self.shown:
-            self.shown = rows
-            self.ws.bar_layer.screens_moved(rows)
+        screens (`BarLayer.screens_moved`) where the rows it shows moved, or
+        where the bars' rows (`shell_layout.SCREENS`, one for every console
+        in the process) are another console's. Allocates nothing while
+        nothing that names the screens moved (`screen_moved`)."""
+        if self._src().screen_moved():
+            rows = self.rows()
+            if rows != self.shown:
+                self.shown = rows
+                self.ws.bar_layer.screens_moved(rows)
+                return
+        if _SL.SCREENS[0] != self.shown:
+            self.ws.bar_layer.screens_moved(self.shown)
 
     def rows(self):
         """The indicator's rows: (icon, shown) a screen, in order; none

@@ -551,6 +551,10 @@ class DeviceCanvas:
     # whose shift is an in-place copy (`new_layer`).
     SHIFT_COST = None
     LAYER_SHIFT_COST = None
+    # How long the slide between two screens runs on this glass, ms
+    # (runtime/shell/screens.py): None where the board holds no room for its
+    # two frames, and the switch cuts.
+    SLIDE_MS = None
     # The clears this canvas took (`cls`): an editor handle's rows read it
     # beside the gate counters, since a clear is no gated verb.
     clears = 0
@@ -2978,6 +2982,21 @@ class SystemCanvas(DeviceCanvas):
     def _copy_last_into(self, layer, x, y, w, h, lx=0, ly=0):
         layer.flush_batch()
         return self._comp.copy_last_into(layer._buf, layer._stride, x, y, w, h, lx, ly)
+
+    def copy_into(self, layer):
+        """The buffer this frame drew into, whole, into `layer` (a layer of
+        this canvas's size): every engine write into it landed first (the
+        compositor's `frame_fence`, a queued shift's fence), so the copy reads
+        the frame as it will be presented (the slide between two screens'
+        incoming frame, runtime/shell/screens.py)."""
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        self.shift_fence()
+        ff = getattr(self._comp, "frame_fence", None)
+        if ff is not None:
+            ff()
+        self._gfx.copy_block(layer._buf, layer._stride, self._buf, self._stride,
+                             0, 0, self._ox, self._oy, self.w, self.h)
 
     def set_font_scale(self, scale):
         # Called UNGUARDED from console.py (the settings row and the font-scale

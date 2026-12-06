@@ -397,6 +397,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._shape_gen = 0               # moves with the shape, focus included
         self._place_gen = 0               # moves with the windows' order and places
         self._scrim_was = False           # a modal's scrim was up last frame
+        self._screen_g = None             # the shape `screen_moved` last saw
         self._sig_stable = False          # ...was it unchanged THIS frame?
         # Chrome freeze (#155): a window strip/border is disjoint from every
         # content stamp, so a quiet frame can leave it alone once every
@@ -1658,7 +1659,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if not self._row_tight(win):
             return self._full_slot(win)
         a = self._row_args(win)
-        r = _strip.head(a[0], a[1], "", a[3], a[4], a[5], a[6])
+        r = _strip.head(a[0], a[1], "", a[3], a[4], a[5], a[6], True)
         return r[0] + r[2] + _strip.GAP * a[1]
 
     def band_span(self):
@@ -2063,6 +2064,94 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def cycle_end(self):
         self.walk = None
+
+    # -- the screens (runtime/shell/screens.py) ------------------------------
+
+    def screen_list(self):
+        """The desk's screens after the desk itself: its full-screen
+        windows (docked ones aside), as records; None in console mode."""
+        if self.mode != "desktop":
+            return None
+        return [w for w in self.windows.values() if w.saved is not None and w.docked is None]
+
+    def screen_now(self):
+        """The full-screen window that shows (the topmost not minimised);
+        None for the desk."""
+        i = self.full_cover()
+        return None if i < 0 else self.windows.get(self.z_order[i])
+
+    def screen_go(self, win):
+        """Show screen `win` (None: the desk): every other full-screen
+        window hidden to its chip, `win` shown, focused and in front."""
+        if self.mode != "desktop":
+            return False
+        key = None
+        for k, w in self.windows.items():
+            if w is win:
+                key = k
+            elif w.saved is not None and w.docked is None and not w.minimized:
+                self.minimize(w, True)
+                if self.focus_key == k:
+                    self.focus_key = None
+        if win is None:
+            self.move_focus(None)
+        elif key is not None:
+            self.bring_to_front(key)
+        self.ws.mark_dirty()
+        return True
+
+    def screen_moved(self):
+        """Whether the screens or the one that shows may have moved since
+        the last ask (`_shape_sig`, which allocates nothing)."""
+        g = self._shape_sig() if self.mode == "desktop" else -1
+        if g == self._screen_g:
+            return False
+        self._screen_g = g
+        return True
+
+    def screen_icon(self, win):
+        """A full-screen window's icon in the bar's indicator: its chip's."""
+        return self.chip_icon(win)
+
+    def bar_band(self):
+        """The top bar of the screen that shows, on the glass: a
+        full-screen app window's row, or the desk's top bar; None over a
+        game playing full screen and in console mode."""
+        if self.mode != "desktop":
+            return None
+        win = self.screen_now()
+        if win is None:
+            return FullscreenStackWM.bar_band(self)
+        if self._is_game(win):
+            return None
+        return (win.x, win.y, win.w, self._row_h())
+
+    def screens_moved(self):
+        """The screens' indicator moved (`BarLayer.screens_moved`): every
+        full-screen row places its buttons again, the indicator's among
+        them, and its corner with them, and draws again."""
+        for win in self.windows.values():
+            win._head_keys[0] = win._btn_keys[0] = None
+            win._chrome_sig = None
+            win._chrome_streak = 0
+            if win.saved is not None:
+                right = [r[0] for _n, r, side in self._frame_buttons(win) if side]
+                win.corner = (min(right) if right else win.x + win.w) - 8 * self._fs()
+                win._row_sig[0] = None
+                win._buf_stale = True
+        self._win_sig = None
+
+    def glass_void(self):
+        """Every buffer is drawn whole again (a slide wrote them all): the
+        desk's streak, every window's stamp and chrome, and the chips."""
+        FullscreenStackWM.glass_void(self)
+        self._desk_whole()
+        self._chip_sig = None
+        self._chip_streak = 0
+        self.chrome_quiet = False
+        for w in self.windows.values():
+            w._chrome_streak = 0
+            w._chrome_sig = None
 
     def player_has_pointer(self):
         """Console hook: whether the game-space pointer publication should carry

@@ -237,6 +237,25 @@ class FullscreenStackWM:
         (`Workstation.status_shown` moved): the bars resolve again."""
         self.ws.look.apply_layout()
 
+    def bar_band(self):
+        """The top bar on the glass (the one a sideways swipe along steps
+        the screens, `Screens.swipe`): the first bar the layout places on
+        the top edge; None where none is, or while a game plays full
+        screen, which hides it."""
+        ws = self.ws
+        if self.top_is_player() and not ws.run.player.is_app():
+            return None
+        for b in ws.layout.bars:
+            if b[0] == "top":
+                return b[1]
+        return None
+
+    def glass_void(self):
+        """Every buffer is drawn whole again (a slide between screens wrote
+        them all, `Slide`): the bands the composite keeps."""
+        self._bands_at = -2
+        self._laid = -1
+
     def layout_catalogue(self):
         """The widgets a bar places in the current mode."""
         return self.LAYOUT_CATALOGUE[self.mode]

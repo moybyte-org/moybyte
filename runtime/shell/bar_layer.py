@@ -110,9 +110,10 @@ _ZONE_CLOCK = (_ZONE_CONTEXT_X[0] - 2 - 5 * 8, 0, 5 * 8, 18)
 _ZONE_LEFT_GAME = (2, _BAR_Y, _ZONE_CLOCK[0] - 4, _BAR_ICON)     # the app-lent rect
 
 # The status widgets that give their room to a zone too narrow for what its
-# owner draws (`BarLayer._make_room`), in the order they give it: the battery
-# first, then the Wi-Fi, then the control center's icon. The clock never does.
-_YIELD = ("battery", "wifi", "control")
+# owner draws (`BarLayer._make_room`), in the order they give it: the
+# screens' indicator first, then the battery, then the Wi-Fi, then the control
+# center's icon. The clock never does.
+_YIELD = ("screens", "battery", "wifi", "control")
 # Under this charge the bar's battery is drawn low, all in the danger ink;
 # its exact level is Settings' (owner, 2026-11-05).
 LOW_BATTERY = 15
@@ -127,7 +128,7 @@ import layout_base as _layout_base
 import iconsets as _iconsets
 import bar_engine as _bar_engine
 import bar_ui as _bar_ui
-from shell_layout import ITEMS as _SL_ITEMS, RING_ROOM as _RING_ROOM, CLUSTER as _SL_CLUSTER
+from shell_layout import ITEMS as _SL_ITEMS, SCREENS as _SL_SCREENS, RING_ROOM as _RING_ROOM, CLUSTER as _SL_CLUSTER
 from status_items import ITEMS as _ITEMS, PAUSED as _PAUSED, ERROR as _ERROR
 
 
@@ -145,7 +146,7 @@ _PAINTED = ("menu", "close", "wifi", "battery", "control", "clock", "title", "te
             "separator", "status")
 # The widgets whose tap is the OS's (§4): the system menu, the X, and the
 # ones that open a component (§8).
-_TAPPED = ("clock", "menu", "wifi", "battery", "control", "close", "status")
+_TAPPED = ("clock", "menu", "wifi", "battery", "control", "close", "status", "screens")
 # The status icons: a tap on any opens the control center (the `control`
 # popover's component), on every tier.
 _TO_CC = _SL_CLUSTER
@@ -197,7 +198,7 @@ def _paged(edge, cells):
             if slot != 0 or side:
                 return False
             zone = zone or name == "zone"
-        elif name in _bar_engine.RIGHT or name == "status":
+        elif name in _bar_engine.RIGHT or name == "status" or name == "screens":
             if slot != 2:
                 return False
             side = 1
@@ -641,12 +642,15 @@ class BarLayer:
         self._plate_at = [None, 0, 0, 0, None]  # the system plate's box: the cells, the bar's x, y, h
         self.focus_item = None
         self._items_lgen = -1         # the status items' count the packing holds
+        self._screens_n = 0           # the screens' count the packing holds
         self._hooks = None            # the bar page's actions' ways out (`_page_draw`)
         self._stop_rects = []         # the page's status item rects (`_page_stop`)
         self._chip_stops = []         # the page's chip rects on the desk (`focus_items`, `_page_stop`)
         _ui_draw.on_bar(False)
         _bar_engine.forget()          # (what another console's bar handed the page)
         _bar_ui.PAINT[0] = _bar_ui.TAP[0] = _bar_ui.CHIP[0] = _bar_ui.ITEM[0] = None
+        _bar_ui.SCREEN[0] = None
+        _SL_SCREENS[0] = ()           # (what another console's screens showed)
 
     def invalidate(self):
         """Repaint every cached bar strip on the next frame: something its key
@@ -870,6 +874,24 @@ class BarLayer:
     # window's layout packs its band); a strip on the fixed game canvas packs
     # the bars in force once per placement, at that canvas's 320x240 and
     # scale 1.
+
+    def screens_moved(self, rows):
+        """The screens' indicator shows `rows` now (`Screens.tick`): the
+        bars packed again where its count moved (`shell_layout.SCREENS`),
+        every strip drawn again, and a full-screen window's row with them
+        (`screens_moved` on a window manager that draws rows)."""
+        _SL_SCREENS[0] = rows
+        if len(rows) != self._screens_n:
+            self._screens_n = len(rows)
+            self._game_of = None
+            repack = getattr(self.ws.layout, "repack", None)
+            if repack is not None:
+                repack()
+        self.invalidate()
+        moved = getattr(self.ws.wm, "screens_moved", None)
+        if moved is not None:
+            moved()
+        self.ws.mark_dirty()
 
     def _sync_items(self):
         """Pack the bars again where the apps' status items came or went
@@ -1625,8 +1647,9 @@ class BarLayer:
         _bar_ui.PAINT[0] = paint
         hooks = self._hooks
         if hooks is None:
-            hooks = self._hooks = (self.page_tap, self._chip_tap, self._item_tap)
-        _bar_ui.TAP[0], _bar_ui.CHIP[0], _bar_ui.ITEM[0] = hooks
+            hooks = self._hooks = (self.page_tap, self._chip_tap, self._item_tap,
+                                   self.ws.screens.go)
+        _bar_ui.TAP[0], _bar_ui.CHIP[0], _bar_ui.ITEM[0], _bar_ui.SCREEN[0] = hooks
         self._page_items(where)
         if "menu" in names:
             self._sys_plate(cv, bar, cells, clip, edge in ("left", "right"))
@@ -1640,7 +1663,8 @@ class BarLayer:
         focus = self._page_stop(where, f) if f is not None and self.focus_where == where else None
         _bar_engine.draw(cv, ws.theme_colors, bar, names, L.cs, L.fs, cw or L.clock_w, sys_w,
                          n_items, ws.wifi_state(), self.clock_text(), self._battery_state() != 0,
-                         clip, self._wins(), focus)
+                         clip, self._wins(), focus,
+                         _SL_SCREENS[0] if "screens" in names else ())
 
     def _sys_plate(self, cv, bar, cells, clip, across=False):
         """The system button's plate under the page's `menu` item: the
@@ -2742,6 +2766,10 @@ class BarLayer:
         if name in _TO_CC or (name in _CLUSTER and self._cluster(self.zone_is_game(where))
                               and bar[0] in ("top", "bottom")):
             ws.widget_tap("control", name if name in _TO_CC else None)    # the control center
+            return True
+        if name == "screens":
+            r, n = hit[1], hit[2] or 1
+            ws.screens.go(min(n - 1, max(0, (px - r[0]) * n // max(1, r[2]))))
             return True
         if name == "status":
             k = self.status_hit(hit[1], hit[2] or 0, px, bar)

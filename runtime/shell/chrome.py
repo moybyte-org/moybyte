@@ -417,7 +417,8 @@ class Layout(LayoutBase):
 
     def repack(self):
         """Pack the bars again where what they hold moved but the glass did
-        not (an app's status item came or went, `shell_layout.ITEMS`): the
+        not (an app's status item came or went, `shell_layout.ITEMS`, or the
+        screens' count moved, `shell_layout.SCREENS`): the
         cells, the surfaces' rooms and the named rects."""
         of, cs, fs, sys_len = self._pack_of
         self.bars = _bar_pack()(self.w, self.h, self.status_h, cs, fs, self.clock_w,
@@ -429,13 +430,14 @@ class Layout(LayoutBase):
         self.zone_left = self._cell("zone") or self.zone_left
 
     def bars_without(self, names):
-        """`bars` packed again with the widgets `names` left out, their room
+        """`bars` packed again with the widgets `names` left out (`screens`
+        the screens' indicator), their room
         the flex widgets' (`BarLayer._make_room`): the same bars in force,
         glass and scales, so every other cell is where `bars` has it."""
         of, cs, fs, sys_len = self._pack_of
         return _bar_pack()(self.w, self.h, self.status_h, cs, fs, self.clock_w,
                                   _bar_text_w, of=_shell_layout.without(of, names),
-                                  sys_len=sys_len)
+                                  sys_len=sys_len, screens=() if "screens" in names else None)
 
     def clock_hit(self):
         # The clock's cell (Time Traveler egg #21), in its bar's coordinates

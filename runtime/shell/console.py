@@ -408,6 +408,7 @@ from console_text import Text
 from console_osk import Osk
 from touch_pad import TouchPad
 from two_fingers import TwoFingers
+from screens import Screens
 from console_canvas import CanvasBinding
 from console_frame import FrameState
 from console_perf import PerfMeters, _ema
@@ -613,6 +614,7 @@ class Workstation:
         self.osk = Osk(self)
         self.tpad = TouchPad(self)
         self.fingers = TwoFingers(self)
+        self.screens = Screens(self)
         self.intents = Intents(self)
         self.spine = Spine(self)
         self._init_canvases(comp, canvas, sys_canvas, font_scale,
@@ -3638,6 +3640,11 @@ class Workstation:
     def frame(self, dt):
         if self._plane is not None:
             self._plane_frame()
+        # A slide between two screens owns the glass until it ends
+        # (`screens.Slide`); the frame after it draws whole.
+        sl = self.screens.slide
+        if sl.phase == 2 and sl.frame():
+            return
         # DEEP meters (the per-op canvas timers, the batch counters, the DRAWBRK
         # EMA tail) run ONLY under perf_capture -- the measurement-session mode,
         # which follows Settings -> PERF DIAG on device. perf_hud alone keeps
@@ -3686,6 +3693,7 @@ class Workstation:
         look = self.look
         if look.status_laid is not None and self.status_shown() != look.status_laid:
             self.wm.status_relayout()   # a glyph came or went: the bar's cluster with it
+        self.screens.tick()             # the bar's indicator with the screens
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()
@@ -4064,6 +4072,8 @@ class Workstation:
         self._flush_batches()
         if self._half is not None:
             self._present_half()
+        if sl.phase == 1:
+            sl.capture()                # the incoming screen's first frame: the slide's
         # Perf HUD (#43/#44): time the panel DMA flush in isolation, then back out
         # the draw span (everything before it this frame). On the host _NullComp the
         # flush is a near-zero no-op (no real panel), so flush reads ~0 and draw ~=

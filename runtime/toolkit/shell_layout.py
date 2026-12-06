@@ -167,6 +167,10 @@ CLUSTER = ("wifi", "battery", "control")
 # first icon wherever a bar places one. The console sets it where the count
 # moves, then packs again.
 ITEMS = [0]
+# The screens' indicator (runtime/shell/screens.py): (icon, shown) a screen,
+# empty under two screens. The bar page places it ahead of a bar's tray
+# (`bar_engine.pack`); the console sets it where the screens move.
+SCREENS = [()]
 # A handheld's status cluster -- the items and the CLUSTER, one focus stop
 # -- keeps its focus ring's room on every side whether or not the keys are on
 # it (docs/theme_and_shell_2026-11.md §8.6): RING_ROOM of clearance and
