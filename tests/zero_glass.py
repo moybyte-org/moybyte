@@ -45,9 +45,11 @@ import zero_improv  # noqa: E402 -- the board's side of the protocol
 
 # The Python heap a Zero's store host leaves free once it is up, at the
 # least: what tests/test_zero_heap.py's twin plays a page's session in (an
-# install among it), and what the on-glass Get Carts test holds the board
-# to. A C3 has one heap of 64 KB, and what its host makes resident comes out
-# of this; below it the twin's session no longer covers the board.
+# install among it), and what the on-glass Get Carts test holds a board
+# whose heap cannot grow to. A C3 has one heap of 64 KB, and what its host
+# makes resident comes out of this; below it the twin's session no longer
+# covers the board. The XIAO's heap starts at the same 64 KB and grows into
+# PSRAM, so a session never runs short in it.
 IDLE_PY_FREE = 22 * 1024
 
 # -- Improv over the cable -----------------------------------------------------

@@ -2821,6 +2821,16 @@ def _carts_heap(r, folder=None):
     return free, big, sum(h[3] for h in regions), py, run, there
 
 
+def _py_grows(r):
+    """The bytes the Python heap can still take in a new area (mem_info's
+    `max new split`): the XIAO's grows into PSRAM, the C3's is one block
+    that never grows (its README), and only a heap that cannot grow is held
+    to the twin's floor (zero_glass.IDLE_PY_FREE)."""
+    said = r.run("import micropython\nmicropython.mem_info()")
+    m = re.search(r"max new split: (\d+)", said)
+    return int(m.group(1)) if m else 0
+
+
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
@@ -2838,10 +2848,11 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
     calc = CARTS + "/moybyte.calc.moy"
     with zero.quiet() as r:
         idle = _carts_heap(r)
+        grows = _py_grows(r)
         kept = {p: r.read(p) for p, size in r.tree(calc).items() if size >= 0}
     print("idle: internal %d free, %d largest, %d low-water; Python heap %d free, "
-          "%d largest run" % idle[:5])
-    assert idle[3] >= Z.IDLE_PY_FREE, (
+          "%d largest run; it grows by %d" % (idle[:5] + (grows,)))
+    assert grows >= Z.IDLE_PY_FREE or idle[3] >= Z.IDLE_PY_FREE, (
         "the idle Python heap has %d bytes free, under the %d the host's twin plays "
         "an install in (tests/test_zero_heap.py): the host made more resident"
         % (idle[3], Z.IDLE_PY_FREE))
