@@ -591,7 +591,8 @@ class Spine:
         service's view of the interface at once -- every holder scans or
         connects next, and the ESP-NOW link must find the service owning the
         interface it activates.
-        Idempotent per tag and holder. The console's own holders: "web" (wasm
+        Idempotent per tag and holder, but "sh", which is counted: each
+        hold is let go by its own release. The console's own holders: "web" (wasm
         mode, released when its socket actually closes), "update" (the online
         update screen), "settings" (the WIFI panel, through its wifi role),
         "link" (a match), "carts" (the Get Carts app while it fetches), "ssh"

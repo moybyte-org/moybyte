@@ -758,25 +758,14 @@ void moy_wifi_book(uint32_t mask) {
     }
 }
 
-// The shell's holds, counted (moy_net.h): one row bit for every face's.
-static int s_shell_holds;
-
 int moy_wifi_shell_hold(int on) {
     #if defined(MOY_NET_WIFI_OWN) && MOY_NET_WIFI_OWN
     (void)on;
-    (void)s_shell_holds;
     return MOY_LEASE_OK;
     #else
     uint32_t mask;
-    if (on) {
-        int r = moy_lease_wifi_hold(MOY_LEASE_SHELL, "sh", 2, &mask);
-        s_shell_holds += r == MOY_LEASE_OK;
-        return r;
-    }
-    if (s_shell_holds > 0 && --s_shell_holds > 0) {
-        return MOY_LEASE_OK;            // another command's hold stays
-    }
-    return moy_lease_wifi_release(MOY_LEASE_SHELL, "sh", 2, &mask);
+    return on ? moy_lease_wifi_hold(MOY_LEASE_SHELL, "sh", 2, &mask)
+              : moy_lease_wifi_release(MOY_LEASE_SHELL, "sh", 2, &mask);
     #endif
 }
 

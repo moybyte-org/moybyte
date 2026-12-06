@@ -580,9 +580,10 @@ int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]);
 // station that is the board's own (MOY_NET_WIFI_OWN, the Zero's) is up
 // whoever holds it, so there it takes no row: the lease table is made at its
 // first take, and one made in the middle of a session splits the C3's heap
-// for good. The holds are counted, the bit let go with the last: a session's
-// `ssh` holds the radio for its whole length (moy_sh_ssh.c), and a `ping` on
-// another face ending meanwhile keeps it up. Called on the console's task
+// for good. The tag's holds are counted, the shell's Python commands' with
+// these (moy_lease.h's THE RADIO): a session's `ssh` holds the radio for its
+// whole length (moy_sh_ssh.c), and a `ping` or a `wifi scan` ending meanwhile
+// keeps it up. Called on the console's task
 // (the session's hop): the book may start the driver, which reads NVS, and a
 // runner's stack may be PSRAM.
 int moy_wifi_shell_hold(int on);
