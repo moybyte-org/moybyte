@@ -1387,10 +1387,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def _refit(self, win):
         """`win`'s rect set from outside a drag or a resize: its content
-        made again at that size, every retained stamp void."""
+        made again at that size, every retained stamp void. The desk's
+        backdrop cache holds the desk with no window on it, so it stands:
+        the shape change restores it whole (`_BackdropLayer.draw`)."""
         self._build_content(win)
         self._win_sig = None
-        self._backdrop_valid = False
         self.content_gen += 1
         self.ws.mark_dirty()
 
