@@ -879,13 +879,15 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
     import time
     import pytest
     _clear_to_console(board, clear)
-    # a run lays the pad out; its place is read once the console has the frame
+    # a run lays the pad out; its place is read while the run stands beside
+    # it (a `py` in front is a console crossing, in a run nobody measures):
+    # the run's end gives the pad back (TouchPad.release)
     board.cmd("run %s" % spec, wait_for="REMOTE run")
     board.drain(2.0)
+    pad = board.pyval("(ws.tpad.cx, ws.tpad.cy, ws.tpad.ring, ws.tpad.fronts())", strict=True)
     if board.state(keys=("front",)).get("front"):
         board.cmd("end", wait_for="REMOTE end")
     board.drain(1.5)
-    pad = board.pyval("(ws.tpad.cx, ws.tpad.cy, ws.tpad.ring, ws.tpad.fronts())", strict=True)
     if not pad[3]:
         pytest.skip("no touch pad beside a full-screen game here")
     cx, cy, ring = pad[0], pad[1], pad[2]

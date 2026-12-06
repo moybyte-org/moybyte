@@ -345,11 +345,15 @@ def test_a_drag_touches_no_storage_and_rebuilds_no_cache(board):
 
 
 # Calc opens as a window whatever this board remembers of it (`win_full`,
-# `_places`): a full-screen one covers the desk, which then draws nothing
-# and holds no cache in any buffer (`WindowedWM.full_cover`).
+# `_places`), over a desk no window covers: a full-screen one covers the
+# desk, which then draws nothing and holds no cache in any buffer
+# (`WindowedWM.full_cover`). An earlier test leaves its window open (the
+# drag's projects window, full screen where this board remembers it so).
 _BANNER_OPEN = """
 import time
 _wm = ws.wm
+for _k in [k for k in _wm.z_order if _wm.windows[k].saved is not None]:
+    _wm.close_window_kind(_k)
 _wm._places.pop('calc', None)
 _wm._opens_full = lambda kind, f=_wm._opens_full: kind != 'calc' and f(kind)
 ws.ach.toast = ('You found a badge!', 'First Steps', 'trophy', False)
