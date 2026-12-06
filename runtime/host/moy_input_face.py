@@ -253,6 +253,7 @@ class moy_touch_palm_t(_c.Structure):
         ("small", _c.c_uint16),
         ("large", _c.c_uint16),
         ("near", _c.c_int32),
+        ("always", _c.c_bool),
     ]
 
 

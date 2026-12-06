@@ -113,8 +113,9 @@ or the side of a hand a large one. The rules run in the driver's set,
 before the primary is chosen, so a rejected contact exists nowhere above
 it: not in the pointer, not in the pad, not in a cart. moy_touch.h's PALM
 REJECTION is the authority on them; in short, a palm-sized contact is
-ignored, stylus or none (owner, 2026-12-05: a flat palm on the desk never
-clicks), a rejected contact stays rejected to its lift and takes contacts
+ignored while a stylus draws (or drew in the last 1.5 s), and on a board
+with bounds stylus or none (its `always`; owner, 2026-12-05: a flat palm on
+the desk never clicks), a rejected contact stays rejected to its lift and takes contacts
 split off it with it, while a stylus draws (or drew in the last 1.5 s) a
 GT911's palm flag ignores every contact but the stylus, and a contact that
 had the pointer when it was rejected is cancelled with no tap: the pointer
@@ -205,7 +206,9 @@ pause alone for a cart whose `input` hint omits `"buttons"`
 Built: every touch or pen pointer on the canvas is a contact of the page's
 source, with its size (`firmware/web_runner/page_core.html`, THE CONTACTS,
 and `runtime/shell/web_input.py`'s `PageContacts`), run through §4's rules
-in moy_touch.c (moy_touch.h, THE PAGE), whose primary is the page's
+in moy_touch.c (moy_touch.h, THE PAGE) without `always`: a palm-sized
+pointer is ignored only while a pen draws, so with no pen a palm plays as
+a finger. Its primary is the page's
 pointer in both web modes; the page's `navigator.maxTouchPoints` is its
 count (`web_boot.boot`'s `touches`), and the iPhone's page rules are
 page_core.html's (no overscroll, a canvas touchmove the console's).
@@ -227,8 +230,8 @@ page_core.html's (no overscroll, a canvas touchmove the console's).
 - Slot 0 is whoever pressed first while the pointer was free, and it keeps
   its linger after its lift; a two-player cart reads every slot, not just
   `touch()`.
-- A palm-sized contact is ignored with no stylus too, so a flat thumb
-  past a board's LARGE is no contact: each board's bound sits over its
+- On a board with bounds a palm-sized contact is ignored with no stylus
+  too, so a flat thumb past its LARGE is no contact: each board's bound sits over its
   measured fingertips, and a board whose flat thumbs overlap its palms
   keeps no LARGE.
 - A paced cart at a low tick rate still sees every tap (§5).

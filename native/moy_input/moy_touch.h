@@ -49,9 +49,10 @@
 // (moy_touch_palm_t; 0 is none, and a chip that reports no size is never
 // classed): a contact is SMALL (a stylus) once its first MOY_TOUCH_SMALL_RUN
 // sizes are all under `small`, and LARGE (a palm) from its first size at or
-// over `large`, both for good. A LARGE contact is rejected, stylus or none:
-// a flat hand never presses, taps or plays. Drawing is a SMALL contact down,
-// or one lifted within MOY_TOUCH_DRAWING_MS; while drawing, every contact
+// over `large`, both for good. Drawing is a SMALL contact down, or one
+// lifted within MOY_TOUCH_DRAWING_MS. A LARGE contact is rejected while
+// drawing, and with `always` set (a board's bounds: a flat hand on its desk
+// never presses, taps or plays) stylus or none; while drawing, every contact
 // but the SMALL ones is rejected while the chip flags a palm (the GT911's
 // large detect). A rejected contact stays rejected to its
 // lift, and a new contact within `near` px of one, or of where one lifted in
@@ -66,7 +67,8 @@
 // THE PAGE: a browser page's touch and pen pointers on its canvas are a set
 // of their own, its reports the pointers down at each of the page's pointer
 // events (moy_touch_page, for runtime/shell/web_input.py's PageContacts), so
-// a page rejects palms by the rules above. A pointer's size is its
+// a page rejects palms by the rules above, without `always`: a palm-sized
+// pointer is rejected only while a pen draws. A pointer's size is its
 // PointerEvent width or height, the larger, in CSS px, and none at 1 or less
 // (the browser's default, a device that measures nothing); a pen is a
 // stylus. The page's bounds are MOY_TOUCH_PAGE_*: no SMALL by size, since a
@@ -160,6 +162,7 @@ typedef struct {
 typedef struct {
     uint16_t small, large;      // the size classes' bounds, in the chip's unit; 0 none
     int32_t near;               // px: a new contact this close to a rejected one is one
+    bool always;                // a LARGE contact is rejected with no stylus drawing too
 } moy_touch_palm_t;
 
 typedef struct {

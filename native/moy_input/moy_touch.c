@@ -358,7 +358,7 @@ int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, b
         if (c->flags & MOY_TOUCH_C_REJECT) {
             continue;
         }
-        bool palm = (c->flags & MOY_TOUCH_C_LARGE)
+        bool palm = ((c->flags & MOY_TOUCH_C_LARGE) && (drawing || s->palm.always))
                     || (drawing && large && !(c->flags & MOY_TOUCH_C_SMALL));
         if (palm || ((c->flags & (MOY_TOUCH_C_NEW | MOY_TOUCH_C_SMALL)) == MOY_TOUCH_C_NEW
                      && near_rejected(s, c, now))) {
