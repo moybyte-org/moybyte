@@ -279,3 +279,31 @@ def test_an_edit_in_the_blocks_pane_reaches_the_made_code(tmp_path, bufs):
     p.frame()
     p.frame()
     p.key(mi.KEY_UP, 2)
+
+
+@pytest.mark.parametrize("bufs", (1, 2))
+def test_a_step_along_the_music_grid_draws_the_rows_it_left_and_reached(tmp_path, bufs):
+    """The cursor's ring is its row's alone, so a step along the grid
+    repaints the rows the cursor left and reached and no other, and the
+    glass is a whole draw's."""
+    import note_grid
+    p = Pair(tmp_path, "music", bufs)
+    rows = []
+    draw = note_grid.NoteGrid.draw_row
+
+    def counted(self, cv, th, me, i, *rest, **kw):
+        if self is p.a.music_ui.view.grid:      # the whole-draw desk beside it draws them all
+            rows.append(i)
+        return draw(self, cv, th, me, i, *rest, **kw)
+
+    note_grid.NoteGrid.draw_row = counted
+    me = p.a.music_ui.musicedit
+    try:
+        for code in (mi.KEY_RIGHT, mi.KEY_LEFT, mi.KEY_RIGHT, mi.KEY_LEFT):
+            was = me.step
+            del rows[:]
+            p.key(code)
+            assert me.step != was
+            assert 0 < len(rows) <= 2, rows
+    finally:
+        note_grid.NoteGrid.draw_row = draw
