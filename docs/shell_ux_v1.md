@@ -184,7 +184,14 @@ needs it. The ends do not wrap. On a desk a screen shows by hiding every
 other full-screen window to its chip; on a handheld by switching the running
 set. A P4 slides the two screens across; a handheld, with no room for the
 slide's two frames, cuts. A P4 in console mode has no screens
-(`runtime/shell/screens.py`).)*
+(`runtime/shell/screens.py`). The row of a full-screen window stands where
+the bar does: as tall, its icons the bar's (`wm_strip` draws its page as a
+bar there), so the indicator is one size on the desk and in an app. An app
+that opens another from full screen can hand it its screen
+(`WindowedWM.hand_screen`): Projects does so to the Editor it opens, which
+takes Projects' place among the screens, and the Editor's back on its first
+page and its X give the screen back to Projects, on the card it opened
+(owner, 2026-12-06).)*
 
 *(Status 2026-07-31 — PLAY INTENT, #178: `run(cart)` stays one verb, but the
 windowed tier reads WHY it was called to pick the playtest window's default
@@ -450,7 +457,7 @@ lives only in a window's title strip and closes the window.
 | App | Presentation | Exit affordance | BACKSPACE (outside text) is… |
 |---|---|---|---|
 | Launcher (back-stack root) | taskbar | **no back** where it is its mode's floor (nothing beneath it); on the windowed tier's console mode, back → the desk beneath | back |
-| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | the focused window's back, which never closes it |
+| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | the focused window's back, which never closes it but where the window was handed a screen (the Editor a full-screen Projects opened: back to Projects) |
 | Editor | taskbar | back → pop back, to where it was opened from | back; the Code tab types |
 | Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | back — **delete in the password field just works** |
 | Running game | fullscreen, on the desk too (§3's 2026-10-31 paragraph) | the console's key (§9a) → the pause menu's Quit → return to caller (§2); a game moved to a desk window also closes by its X | a plain key the game reads |

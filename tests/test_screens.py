@@ -412,3 +412,70 @@ def test_the_wide_p4s_slide_and_the_rest_cut():
         assert ms and ms > 0 and passed, board
     assert _board_slide("guition_jc8012p4a1c") == (None, False)
 
+
+def _projects_full(tmp_path):
+    """The desk with Settings full screen, then Projects full screen on a
+    project's card."""
+    ws, drv = _desk(tmp_path, panel_diagonal_in=7.0)
+    s = _full(ws, drv, "settings")
+    ws.home.open_projects()
+    _frames(ws, drv)
+    p = ws.wm.windows["projects"]
+    if p.saved is None:
+        ws.wm.toggle_max(p)
+    _frames(ws, drv)
+    g = ws.projects_grid
+    g.sel = next(i for i, it in enumerate(g.items) if it.get("path"))
+    return ws, drv, s, g.selected()
+
+
+def test_projects_hands_its_screen_to_the_editor_it_opens(tmp_path):
+    """The owner, 2026-12-06: a full-screen Projects opening a project
+    leaves one screen, the Editor's, where Projects' was."""
+    ws, drv, s, card = _projects_full(tmp_path)
+    assert [w.kind for w in ws.screens.order()] == ["settings", "projects"]
+    ws.home.change_selected(ws.projects_grid)
+    _frames(ws, drv)
+    e = ws.wm.windows["menu"]
+    assert "projects" not in ws.wm.windows
+    assert ws.screens.order() == [s, e] and e.saved is not None
+    assert ws.wm.focus_key == "menu" and ws.screens.current() == 2
+    assert [n for n, _r, _s in ws.wm.frame_buttons(e)][0] == "back"   # the way back shows
+
+
+@pytest.mark.parametrize("how", ["backspace", "esc", "b", "chevron", "close"])
+def test_the_editors_back_gives_the_screen_to_projects_again(tmp_path, how):
+    ws, drv, s, card = _projects_full(tmp_path)
+    ws.home.change_selected(ws.projects_grid)
+    _frames(ws, drv)
+    e = ws.wm.windows["menu"]
+    if how == "backspace":
+        drv.type_char(0x08)
+    elif how == "esc":
+        drv.escape()
+    elif how == "b":
+        drv.press("b")
+    else:
+        r = dict((n, r) for n, r, _s in ws.wm.frame_buttons(e))["back" if how == "chevron" else "close"]
+        drv.click(r[0] + r[2] // 2, r[1] + r[3] // 2)
+    _frames(ws, drv)
+    p = ws.wm.windows.get("projects")
+    assert "menu" not in ws.wm.windows and p is not None and p.saved is not None
+    assert ws.screens.order() == [s, p] and ws.wm.focus_key == "projects"
+    assert ws.projects_grid.tab == "make" and ws.projects_grid.selected() is card
+
+
+def test_a_windowed_projects_keeps_its_window_beside_the_editor(tmp_path):
+    ws, drv = _desk(tmp_path, panel_diagonal_in=7.0)
+    ws.home.open_projects()
+    _frames(ws, drv)
+    p = ws.wm.windows["projects"]
+    if p.saved is not None:
+        ws.wm.toggle_max(p)
+        _frames(ws, drv)
+    g = ws.projects_grid
+    g.sel = next(i for i, it in enumerate(g.items) if it.get("path"))
+    ws.home.change_selected(g)
+    _frames(ws, drv)
+    assert "projects" in ws.wm.windows and "menu" in ws.wm.windows
+    assert "back" not in [n for n, _r, _s in ws.wm.frame_buttons(ws.wm.windows["menu"])]

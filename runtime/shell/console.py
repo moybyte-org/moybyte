@@ -3163,7 +3163,9 @@ class Workstation:
         Fullscreen where the board has no desk; in a window of its own where
         it has one -- opened from the console-mode home, console mode gives
         way to the desk first (owner, 2026-10-20), and closing that window
-        gives the glass back to the home (`editor_closed`, R5-05). A cart
+        gives the glass back to the home (`editor_closed`, R5-05); opened
+        from the desk's Projects full screen, the Editor takes its screen
+        and its back gives it back (`WindowedWM.hand_screen`). A cart
         that arrived as files is asked first (`Notices.ask_first`), as its
         launch is: the Editor starts it."""
         if cart is None:
@@ -3172,6 +3174,7 @@ class Workstation:
             return
         wm = self.wm
         back = None
+        projects = wm.desk_open() and getattr(wm, "focus_key", None) == "projects"
         if wm.has_desk and wm.mode == "console" and self.screen == "launcher":
             sel = self.launcher.selected()
             back = (self.launcher.tab, sel.get("path") if sel else None)
@@ -3183,6 +3186,10 @@ class Workstation:
             self.spine.play(self.launcher_layer)
             return
         self.editor_app.open(self.run.project)
+        if projects:
+            # A full-screen Projects hands its screen to the Editor (owner,
+            # 2026-12-06): one screen, and the Editor's back brings it again.
+            wm.hand_screen("projects", "menu", self.home.open_projects)
         if back is not None:
             self._editor_from = back + (frozenset(wm.window_kinds()),)
 

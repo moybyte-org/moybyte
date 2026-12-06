@@ -398,6 +398,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._place_gen = 0               # moves with the windows' order and places
         self._scrim_was = False           # a modal's scrim was up last frame
         self._screen_g = None             # the shape `screen_moved` last saw
+        # A window standing in the screen of the one that opened it
+        # (`hand_screen`): (its kind, its record, the opener's kind, the
+        # opener's reopen), or None.
+        self._handed = None
         self._sig_stable = False          # ...was it unchanged THIS frame?
         # Chrome freeze (#155): a window strip/border is disjoint from every
         # content stamp, so a quiet frame can leave it alone once every
@@ -2100,6 +2104,52 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.ws.mark_dirty()
         return True
 
+    def hand_screen(self, old, new, reopen):
+        """Window `new` takes full-screen window `old`'s screen: `new`
+        full screen in its place among the screens, `old` closed. One
+        screen stays where an app opened another (owner, 2026-12-06:
+        Projects hands its screen to the Editor it opens). `new`'s back
+        on its first page, and its close, give the screen back
+        (`hand_back`): `reopen()` opens `old` again, full screen in
+        `new`'s place. False, changing nothing, where `old` is no
+        full-screen window or `new` is none."""
+        self.sync_windows()                 # (`new` pushed this frame has its record)
+        ow, nw = self.windows.get(old), self.windows.get(new)
+        if ow is None or nw is None or ow is nw or ow.saved is None or self.mode != "desktop":
+            return False
+        self._full_in(nw, ow)
+        self._handed = (new, nw, old, reopen)
+        self.close_window_kind(old)
+        self.move_focus(new)
+        return True
+
+    def hands_back(self, kind):
+        """Whether window `kind` stands in the screen of the window that
+        opened it (`hand_screen`): its row shows the back chevron on its
+        first page."""
+        h = self._handed
+        return h is not None and h[0] == kind and self.windows.get(kind) is h[1]
+
+    def hand_back(self, kind):
+        """Window `kind`'s back past its first page where it was handed a
+        screen: it closes, as its X does, and its opener comes back in
+        its place (`close_window_kind`). False where it was handed none."""
+        if not self.hands_back(kind):
+            return False
+        self.close_window_kind(kind)
+        return True
+
+    def _full_in(self, win, was):
+        """`win` full screen, in the screens' place of window record
+        `was` (`Screens.hand`); its full screen is not remembered
+        (`_remember_full`): the hand-off put it there."""
+        if win.saved is None:
+            win.saved = (win.x, win.y, win.w, win.h)
+            self._set_full(win)
+            self._build_content(win)
+        self.ws.screens.hand(was, win)
+        self.ws.mark_dirty()
+
     def screen_moved(self):
         """Whether the screens or the one that shows may have moved since
         the last ask (`_shape_sig`, which allocates nothing)."""
@@ -2644,6 +2694,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         edit."""
         ws = self.ws
         ws.mark_dirty()
+        handed = self._handed if self.hands_back(kind) else None
+        if handed is not None:
+            self._handed = None
         ws.leave_surface(kind)
         if kind == "menu" and not ws.text.editing_theme:
             self._end_playtest()              # its playtest goes with it
@@ -2659,6 +2712,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self.remove_kind(kind)
         if kind == "menu" and not ws.text.editing_theme:
             ws.editor_closed()                # back where it was opened from
+        if handed is not None:
+            handed[3]()                       # the opener again, in this one's screen
+            ow = self.windows.get(handed[2])
+            if ow is not None and handed[1].saved is not None:
+                self._full_in(ow, handed[1])
+                self.move_focus(handed[2])
 
     def _close_window(self, kind):
         self.close_window_kind(kind)

@@ -654,8 +654,9 @@ class WindowChrome:
         minimises its run while it is hidden), so every frame has one control set; and
         the back chevron while its app has a page of it open
         (docs/history/look_2026-10.md step 27a), which the chrome's freeze signature
-        carries."""
-        if self.ws.app_has_page(win.kind):
+        carries, and on a window handed a screen, whose back gives it back
+        (`hands_back`)."""
+        if self.ws.app_has_page(win.kind) or self.hands_back(win.kind):
             return _ui_draw.FRAME_MIN | _ui_draw.FRAME_BACK
         return _ui_draw.FRAME_MIN
 
@@ -696,12 +697,15 @@ class WindowChrome:
         (`InputPolicy.step`), under the window's layout context, and, where
         `offered` (B), out of its app's declared back (`back_offered`: Notes'
         open note, as `InputPolicy.takes_b`). False where it has none open
-        (no chevron shows; the keys stay its own)."""
+        (no chevron shows; the keys stay its own). On its first page a
+        window handed a screen gives it back (`hand_back`)."""
         ws = self.ws
         policy = ws.input_policy
         s = ws.surface_of(win.kind)
-        if s is None or not (policy.has_page(s) or (offered and s.back_offered())):
+        if s is None:
             return False
+        if not (policy.has_page(s) or (offered and s.back_offered())):
+            return self.hand_back(win.kind)
         if win.ctx is not None:
             self.install_window(win.ctx, win, draws=False)
         try:

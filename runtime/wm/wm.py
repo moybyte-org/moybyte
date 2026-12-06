@@ -275,6 +275,21 @@ class FullscreenStackWM:
         (`WindowedWM.window_key`); this WM has no windows."""
         return False
 
+    def hand_screen(self, old, new, reopen):
+        """One window handing its full screen to the next
+        (`WindowedWM.hand_screen`); this WM has no windows."""
+        return False
+
+    def hands_back(self, kind):
+        """Whether a window stands in the screen of the one that opened
+        it (`WindowedWM.hands_back`); this WM has no windows."""
+        return False
+
+    def hand_back(self, kind):
+        """A window handed a screen giving it back (`WindowedWM.hand_back`);
+        this WM has no windows."""
+        return False
+
     def band_span(self):
         """Where a full-screen window's band lends its zone; this WM has no
         windows (`WindowedWM.band_span`)."""

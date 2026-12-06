@@ -178,6 +178,18 @@ class Screens:
                 order.append(t)
         return order
 
+    def hand(self, old, new):
+        """Token `new` takes `old`'s place among the screens, one app's
+        screen handed to the next (`WindowedWM.hand_screen`); after the
+        last where `old` is none of them."""
+        order = self._order
+        if new in order:
+            order.remove(new)
+        if old in order:
+            order[order.index(old)] = new
+        else:
+            order.append(new)
+
     def current(self, order=None):
         """The index of the screen that shows (0: the desk or the home)."""
         if order is None:

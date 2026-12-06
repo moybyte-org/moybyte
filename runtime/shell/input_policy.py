@@ -263,7 +263,9 @@ class InputPolicy:
         """Back one level: a menu closes (the pause menu steps back), a
         fullscreen game pauses, else the holder steps (`step`) and, on its
         first page, is left (`leave`) -- on the desk only where `leave` says
-        (a desk window is left by its X; B on Settings' rows leaves it)."""
+        (a desk window is left by its X; B on Settings' rows leaves it), or
+        where it stands in the screen of the window that opened it
+        (`WindowedWM.hand_back`: the Editor a full-screen Projects opened)."""
         ws = self.ws
         if leave is None:
             leave = not ws.windowed_chrome
@@ -288,8 +290,11 @@ class InputPolicy:
         else:
             kind = ws.wm.input_kind()
             s = ws.surface_of(kind)
-            if s is not None and not self.step(s) and leave:
-                self.leave(kind)
+            if s is not None and not self.step(s):
+                if leave:
+                    self.leave(kind)
+                else:
+                    ws.wm.hand_back(kind)   # a desk window handed a screen gives it back
 
     def typed_escape(self, i):
         """Esc on a text surface arrives as the byte 27, not `stop` (a board
@@ -323,10 +328,13 @@ class InputPolicy:
         """Whether Esc (`stop`) is the host's back over surface `s`: a
         fullscreen game's (its pause), one with a page open, and every
         surface whose Esc leaves it (`ESC_LEAVES`; a running app's stays its
-        own on its first page, which its bar's chevron leaves)."""
+        own on its first page, which its bar's chevron leaves), and a desk
+        window handed a screen, whose back gives it back
+        (`WindowedWM.hands_back`)."""
         ws = self.ws
         return (s is None or s.ESC_LEAVES or self.has_page(s)
-                or ws.plays_fullscreen() or ws.game_pauses())
+                or ws.plays_fullscreen() or ws.game_pauses()
+                or ws.wm.hands_back(ws.wm.input_kind()))
 
     def step(self, s):
         """One step back inside surface `s`, never out of it: the toolkit's

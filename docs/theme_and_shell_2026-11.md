@@ -2316,7 +2316,13 @@ one drops the details' facts, then their metadata
 wallpaper, so an idle window draws nothing, and its drag rides
 the band frame (`_band_frame`) and the WM's content-gesture path. Every pick opens what it opens as a window above it: a Make project
 the Editor, a Games cart the player, an Apps entry its app; the Editor's
-window X closes back to it. SEARCH is the fullscreen home's verb alone.
+window X closes back to it. A full-screen Projects hands its screen to
+the Editor it opens instead (owner, 2026-12-06): its window closes and the
+Editor takes its place among the screens, full screen, with a back chevron
+on its first page; that back (the chevron, Esc, B, Backspace outside
+text) and the Editor's X close the Editor and bring Projects back, full
+screen in its place, on the card it opened (`WindowedWM.hand_screen`), as
+a handheld's Make tab comes back from its Editor. SEARCH is the fullscreen home's verb alone.
 While search is open the handheld's hint strip reads "Search: " and the
 query, a bar caret after it while it is typed, then the key that closes it
 (a field's cancel while typing, where the T-Deck's K types a letter, else
