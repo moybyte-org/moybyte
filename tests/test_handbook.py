@@ -162,7 +162,7 @@ def test_f1_on_a_handheld_opens_the_verb_under_the_caret_and_back_returns(tmp_pa
     ws, drv = _editor(tmp_path)
     _caret_on(ws, "circ")
     _tap(drv, 0x101)                                   # F1
-    assert ws.screen == "handbook" and H.s.title == "circ" and H.s.view == "page"
+    assert ws.screen == "handbook" and H.s.title == "circ" and len(ws.app("handbook").engine.pages) == 2
     ws.input_policy.back()
     drv.frame(DT)
     assert ws.screen == "menu" and ws.editor_app.tab == "code"
@@ -189,6 +189,25 @@ def test_the_system_menu_over_a_handhelds_editor_opens_it_on_the_tab(tmp_path):
     row[2]()
     drv.frame(DT)
     assert ws.screen == "handbook" and H.s.title == "Build a room"
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs):
+    """The rail giving way to a page (a push), its steps and Back, on a
+    console presenting one, two or three buffers in turn (the T-Deck two):
+    every presented frame is a whole repaint's bytes."""
+    from test_shift_apps import Pair, clock, audit  # noqa: F401 -- the pair's clock
+    import handbook_app as H
+    p = Pair(tmp_path, "handbook", bufs)
+    p.keys("down", 1)
+    p.keys("a", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.title == "Build a room"
+    p.keys("right", 2)
+    p.keys("b", 1)
+    for _ in range(3):
+        p.frame()
 
 
 def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
