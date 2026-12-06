@@ -234,3 +234,11 @@
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).
 #define MICROPY_ENABLE_VM_ABORT             (1)
+
+// The VM's task stack, made at boot and kept: 20 KB where the port's is 16, as
+// on the S3 consoles. The control center's popover over the bar's battery
+// glyph left 3,452 bytes of 16 KB free on the Waveshare P4 and 2,576 on the
+// Guition P4 (2026-12-06), under tests/glass/test_memory.py's 4 KB margin; the
+// UI tree's walk stops 2 KB over MicroPython's stack limit
+// (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
+#define MICROPY_TASK_STACK_SIZE             (20 * 1024)
