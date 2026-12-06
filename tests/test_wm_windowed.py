@@ -2980,6 +2980,24 @@ def test_branch_the_mode_switch_relayouts_and_never_drops_a_window(tmp_path, mon
     assert ws.wm.root_ctx.layout is ws.layout
 
 
+def test_a_wifi_glyph_coming_and_going_moves_and_rebuilds_no_window(tmp_path):
+    """The status cluster laying out other icons (`WindowedWM.status_relayout`)
+    resolves the bars again with every window kept: a Wi-Fi link that comes
+    or goes beside an open Editor rebuilds none of the desk's windows."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    wins = _desk_with_three(ws, drv)
+    shown = ws.status_shown()
+    ws.wifi.connect("Home WiFi", "pw")
+    drv.frame(1 / 30)
+    assert ws.status_shown() != shown and ws.look.status_laid == ws.status_shown()
+    ws.wifi.radio_off()
+    drv.frame(1 / 30)
+    assert ws.look.status_laid == ws.status_shown() == shown
+    assert {k: ws.wm.windows[k] for k in ws.wm.z_order} == wins
+    assert ws.wm.root_ctx.layout is ws.layout
+
+
 def test_branch_focus_and_sync_windows_come_back_as_parked(tmp_path):
     ws = _ws(tmp_path)
     drv = _drv(ws)

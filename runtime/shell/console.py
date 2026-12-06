@@ -3685,7 +3685,7 @@ class Workstation:
             self.play_sheet.tick()
         look = self.look
         if look.status_laid is not None and self.status_shown() != look.status_laid:
-            look.apply_layout()       # a glyph came or went: the bar's cluster with it
+            self.wm.status_relayout()   # a glyph came or went: the bar's cluster with it
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()

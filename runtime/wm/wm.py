@@ -232,6 +232,11 @@ class FullscreenStackWM:
         windowed WM in desktop mode); never here."""
         return False
 
+    def status_relayout(self):
+        """The bar's status cluster lays out other icons
+        (`Workstation.status_shown` moved): the bars resolve again."""
+        self.ws.look.apply_layout()
+
     def layout_catalogue(self):
         """The widgets a bar places in the current mode."""
         return self.LAYOUT_CATALOGUE[self.mode]

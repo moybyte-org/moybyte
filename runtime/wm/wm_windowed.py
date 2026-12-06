@@ -177,7 +177,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._app_src = None          # a window-bound app's view of its canvas (_view_src)
         self._app_wc = None           # app_window_content's last (rect, desk w, h, answer)
         self._mode_was = "console"    # mode-switch edge detector (_on_nav)
-        self._mode_switch = False     # on_relayout: this relayout is a switch
+        self._keep_windows = False    # on_relayout: this relayout keeps every window (a mode switch, the status cluster)
         # The desk's window records while console mode runs: outside the
         # back-stack, so the kernel route can truncate to its root, and put
         # back by its restore op on the way out (None in desktop mode).
@@ -468,8 +468,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         """Hook called by ws.relayout() (a font-scale change / future resize,
         or a mode switch). Re-anchors the relayout to the ROOT canvas if it ran
         while a window context was ambient and recaptures the root context. A
-        mode switch stops there: it relayouts the bars and the root context and
-        never drops a window. Anything else drops every window so it rebuilds
+        mode switch, and the status cluster laying out other icons
+        (`status_relayout`), stop there: they relayout the bars and the root
+        context and never drop a window. Anything else drops every window so it rebuilds
         at the new scale on the next frame, and releases the parked stamps,
         which re-render at it on the way back to the desk. A window rebuilt
         at the same scale stands where it stood (`_places`): a theme switch
@@ -487,7 +488,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self._ctx_switching = False
         self.root_ctx = _LayoutCtx.capture(ws)
         self._pop_reset()             # a relayout repaints what a popover covered
-        if self._mode_switch or self.ws.glass_moving:
+        if self._keep_windows or self.ws.glass_moving:
             # A glass resize keeps the windows (`fit_glass` clamps them).
             # The desk's cache stays good: its signature carries the layout's
             # content rect, so a switch that moves the desk's bars renders it
@@ -512,6 +513,18 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # size; _ensure_backdrop re-makes it if one ever does) -- re-minting
         # it here cost a 2MB layer per PLAY/CHANGE round. Its pixels are stale.
         self._backdrop_valid = False
+
+    def status_relayout(self):
+        """The bar's status cluster lays out other icons (`Workstation.status_shown`
+        moved: a Wi-Fi glyph or a battery came or went): the bars resolve again
+        and the shell relayouts around them with every window kept where it
+        stands, as at a mode switch. A Wi-Fi link coming or going rebuilds no
+        window."""
+        self._keep_windows = True
+        try:
+            self.ws.look.apply_layout()
+        finally:
+            self._keep_windows = False
 
     def on_app_registered(self, app):
         """Extend the root layout snapshot for an app registered after the
@@ -647,13 +660,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             # font-scale change on the desk would strip console mode's
             # fullscreen app bars). on_relayout keeps every window record.
             self._mode_was = self.mode
-            self._mode_switch = True
+            self._keep_windows = True
             try:
                 # The catalogue is the mode's: bars that move relayout there.
                 if not self.ws.look.apply_layout():
                     self.ws.relayout()
             finally:
-                self._mode_switch = False
+                self._keep_windows = False
             self.ws.bar_layer.invalidate()      # the home's X follows the floor
 
     # -- the two modes (docs/theme_and_shell_2026-11.md §8.1) ----------------------
