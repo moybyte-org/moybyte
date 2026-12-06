@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Concept 3: Recipe Cards — Moybyte Handbook Prototype</title>
+<style>
+  :root {
+    --studio-bg: #141622;
+    --studio-bar: #1b1e2e;
+    --studio-border: #2e334d;
+    --studio-ink: #eef0fb;
+    --studio-dim: #9aa0bd;
+
+    /* Moy Day */
+    --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --bg: #eceef3;
+    --surface: #ffffff;
+    --surface-alt: #f4f5f8;
+    --sunk: #e3e6ed;
+    --ink: #15161d;
+    --ink-dim: #5f6478;
+    --disabled: #9a9eb0;
+    --accent: #4c3fd6;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(76, 63, 214, 0.14);
+    --accent-tint-soft: rgba(76, 63, 214, 0.08);
+    --line: #e2e5ec;
+    --border: #cfd3dc;
+    --bar-bg: rgba(255, 255, 255, 0.94);
+    --ok: #1b6e34;
+    --code-bg: #ffffff;
+    --code-text: #15161d;
+    --code-kw: #6a35c4;
+    --code-str: #1b6e34;
+    --code-num: #9a4a09;
+    --code-com: #5b6074;
+    --code-bi: #1662a8;
+    --shadow: 0 14px 32px rgba(27, 32, 64, 0.16), 0 3px 8px rgba(27, 32, 64, 0.07);
+    --shadow-sm: 0 3px 10px rgba(27, 32, 64, 0.09);
+    --radius-card: 12px;
+    --radius-btn: 7px;
+    --circle-a: #e5e3f1;
+    --circle-b: #e2e5ee;
+  }
+
+  [data-theme="moy-dark"] {
+    --bg: #0f1127;
+    --surface: #181b38;
+    --surface-alt: #23274b;
+    --sunk: #0b0d1e;
+    --ink: #eef0fb;
+    --ink-dim: #a1a6cc;
+    --disabled: #686c92;
+    --accent: #b6a8f7;
+    --accent-ink: #15123a;
+    --accent-tint: rgba(182, 168, 247, 0.22);
+    --accent-tint-soft: rgba(182, 168, 247, 0.12);
+    --line: #2b2f57;
+    --border: #33385f;
+    --bar-bg: rgba(11, 13, 30, 0.9);
+    --ok: #9be3a5;
+    --code-bg: #181b38;
+    --code-text: #eef0fb;
+    --code-kw: #c9a2ff;
+    --code-str: #9be3a5;
+    --code-num: #ffb070;
+    --code-com: #abb0da;
+    --code-bi: #7fd0ff;
+    --shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
+    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.35);
+    --circle-a: #191c3e;
+    --circle-b: #141736;
+  }
+
+  [data-theme="blocks"] {
+    --bg: #fff3dc;
+    --surface: #ffffff;
+    --surface-alt: #fff8ec;
+    --sunk: #f5e6c8;
+    --ink: #1a1530;
+    --ink-dim: #5b5167;
+    --disabled: #8f859b;
+    --accent: #6a2cff;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(106, 44, 255, 0.14);
+    --accent-tint-soft: rgba(106, 44, 255, 0.08);
+    --line: #ddcfb8;
+    --border: #1a1530;
+    --bar-bg: #ffffff;
+    --ok: #1b6e34;
+    --code-bg: #fffdf7;
+    --code-text: #1a1530;
+    --code-kw: #6a2cff;
+    --code-str: #1b6e34;
+    --code-num: #b84a00;
+    --code-com: #6d637a;
+    --code-bi: #1458a6;
+    --shadow: 4px 4px 0 #1a1530;
+    --shadow-sm: 2px 2px 0 #1a1530;
+    --radius-card: 14px;
+    --radius-btn: 10px;
+    --circle-a: #ffe48a;
+    --circle-b: #f7e4bc;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--studio-bg); color: var(--studio-ink); font-family: var(--font-ui);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+  }
+
+  .studio-bar {
+    width: 100%; background: var(--studio-bar); border-bottom: 1px solid var(--studio-border);
+    padding: 10px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between;
+  }
+  .studio-left { display: flex; align-items: center; gap: 12px; }
+  .studio-back {
+    color: var(--studio-dim); text-decoration: none; font-size: 13px;
+    padding: 5px 9px; border: 1px solid var(--studio-border); border-radius: 6px;
+  }
+  .studio-back:hover { color: var(--studio-ink); border-color: #6b72a3; }
+  .studio-title { font-size: 14px; font-weight: 600; }
+  .studio-badge {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+    background: rgba(0, 184, 148, 0.2); color: #8af0d6; border: 1px solid rgba(138, 240, 214, 0.3);
+  }
+  .studio-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg {
+    display: inline-flex; background: #121420; border: 1px solid var(--studio-border);
+    border-radius: 7px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    background: transparent; color: var(--studio-dim); border: none;
+    padding: 5px 10px; font-size: 12px; font-weight: 500; border-radius: 5px;
+    cursor: pointer; font-family: inherit;
+  }
+  .seg button:hover { color: var(--studio-ink); }
+  .seg button.active { background: #31375a; color: #ffffff; }
+
+  .stage-wrap { padding: 20px 16px 32px; display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+  .stage-note { font-size: 12px; color: var(--studio-dim); max-width: 1024px; text-align: center; }
+  .stage-note strong { color: var(--studio-ink); }
+
+  .bezel {
+    background: #0b0d14; border: 2px solid #2a2f47; border-radius: 18px; padding: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+  .bezel.tdeck-bezel {
+    border-radius: 22px; padding: 16px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .tdeck-label {
+    font-size: 11px; color: #7c83a6; letter-spacing: 0.08em; text-transform: uppercase;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .tdeck-zoom-btn {
+    background: #1d2136; color: #c7cde8; border: 1px solid #353c5e;
+    border-radius: 4px; font-size: 10px; padding: 2px 6px; cursor: pointer;
+  }
+  .tdeck-scaler { display: flex; justify-content: center; align-items: flex-start; }
+
+  .viewport {
+    position: relative; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: var(--font-ui); user-select: none;
+  }
+  .viewport.p4 { width: 1024px; height: 600px; border-radius: 6px; }
+  .viewport.tdeck { width: 320px; height: 240px; border-radius: 4px; transform-origin: top center; }
+
+  .bg-circles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .bg-circles .c1 { position: absolute; width: 500px; height: 500px; border-radius: 50%; background: var(--circle-b); right: -120px; bottom: -220px; }
+  .bg-circles .c2 { position: absolute; width: 350px; height: 350px; border-radius: 50%; background: var(--circle-a); left: -80px; bottom: -180px; }
+
+  .moy-bar {
+    position: relative; z-index: 10; height: 36px; background: var(--bar-bg); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 10px; font-size: 13px;
+  }
+  .bar-left, .bar-right { display: flex; align-items: center; gap: 8px; }
+  .moy-btn {
+    display: inline-flex; align-items: center; gap: 6px; background: var(--surface-alt);
+    border: 1px solid var(--border); color: var(--ink); border-radius: 6px; padding: 3px 9px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .moy-btn .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+  .bar-chip { padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 500; background: var(--accent-tint); color: var(--accent); }
+  .bar-status { font-size: 12px; color: var(--ink-dim); display: flex; gap: 10px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 13px; border-radius: var(--radius-btn); font-size: 12px; font-weight: 600;
+    cursor: pointer; border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink);
+    font-family: inherit;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+
+  /* Desk Deck Rack */
+  .desk-wrap {
+    position: relative; z-index: 2; height: 564px; padding: 24px 28px;
+    display: grid; grid-template-columns: 240px 1fr; gap: 26px; align-items: start;
+  }
+  .desk-grid { display: grid; grid-template-columns: repeat(2, 108px); gap: 14px; }
+  .desk-icon {
+    display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px;
+    border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+    cursor: pointer; text-align: center;
+  }
+  .desk-icon.hl { border: 2px solid var(--accent); box-shadow: 0 0 0 4px var(--accent-tint-soft); }
+  .desk-glyph { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font-size: 22px; }
+  .desk-label { font-size: 12px; font-weight: 600; }
+
+  .deck-shelf { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 10px; }
+  .deck-stack {
+    position: relative; background: var(--surface); border: 1.5px solid var(--border);
+    border-radius: var(--radius-card); padding: 18px; box-shadow: var(--shadow);
+    cursor: pointer; display: flex; flex-direction: column; gap: 10px;
+    transition: transform 0.14s;
+  }
+  .deck-stack:hover { transform: translateY(-4px); border-color: var(--accent); }
+  .deck-stripe { height: 8px; border-radius: 99px; width: 64px; }
+  .deck-count { font-size: 11px; font-weight: 700; color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+  .deck-title { font-size: 18px; font-weight: 700; }
+  .deck-desc { font-size: 12px; color: var(--ink-dim); line-height: 1.45; }
+
+  /* Card Table (Chapter 3 Flippable Card) */
+  .table-stage {
+    position: relative; z-index: 5; height: 564px; padding: 18px 28px;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  .table-head {
+    width: 100%; max-width: 880px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .card-carousel {
+    flex: 1; width: 100%; max-width: 900px; display: flex; align-items: center; justify-content: center; gap: 16px;
+  }
+  .ghost-card {
+    width: 150px; height: 340px; background: var(--surface-alt); border: 1px solid var(--border);
+    border-radius: var(--radius-card); padding: 14px; opacity: 0.72; cursor: pointer;
+    display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.12s;
+  }
+  .ghost-card:hover { opacity: 1; border-color: var(--accent); }
+  .hero-card {
+    width: 540px; height: 416px; background: var(--surface); border: 2px solid var(--border);
+    border-radius: 16px; box-shadow: var(--shadow); overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .card-banner {
+    padding: 12px 18px; color: #ffffff; display: flex; justify-content: space-between; align-items: center;
+  }
+  .card-body { flex: 1; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .card-foot {
+    padding: 10px 18px; border-top: 1px solid var(--line); background: var(--surface-alt);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  .blk {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px;
+    font-size: 12px; font-weight: 600; color: #fff; width: fit-content;
+  }
+  .blk.ev { background: #d48c00; }
+  .blk.in { background: #5a4fcf; margin-left: 14px; }
+  .blk.ac { background: #1e78c8; margin-left: 28px; }
+  .blk-slot { background: rgba(255,255,255,0.24); padding: 1px 6px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px; }
+
+  .code-pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 9px 11px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55;
+    color: var(--code-text); white-space: pre;
+  }
+  .kw { color: var(--code-kw); font-weight: 600; }
+  .bi { color: var(--code-bi); font-weight: 600; }
+  .st { color: var(--code-str); }
+  .nm { color: var(--code-num); }
+  .cm { color: var(--code-com); }
+  canvas.pixel { image-rendering: pixelated; border-radius: 6px; background: #1d2b53; }
+
+  /* Reference Deck Grid */
+  .ref-stage {
+    position: relative; z-index: 5; height: 564px; padding: 16px 24px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .ref-cards {
+    flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; overflow-y: auto; align-content: start;
+  }
+  .verb-card {
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 12px;
+    overflow: hidden; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; cursor: pointer;
+  }
+  .verb-card.flipped { border-color: var(--accent); }
+  .vc-top {
+    padding: 7px 11px; color: #fff; font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .vc-body { padding: 10px 11px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+
+  /* In-Editor ? (Pinned Pocket Card) */
+  .editor-shell { position: relative; z-index: 5; width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--bg); }
+  .ed-bar {
+    height: 40px; background: var(--surface); border-bottom: 1px solid var(--line);
+    padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .ed-left { display: flex; align-items: center; gap: 8px; }
+  .ed-cart { font-size: 13px; font-weight: 700; padding-right: 10px; border-right: 1px solid var(--line); }
+  .ed-tabs { display: flex; gap: 2px; }
+  .ed-tab {
+    padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    border: none; background: transparent; color: var(--ink-dim); cursor: pointer; font-family: inherit;
+  }
+  .ed-tab.active { background: var(--accent-tint); color: var(--accent); }
+  .ed-actions { display: flex; align-items: center; gap: 6px; }
+  .help-btn {
+    width: 28px; height: 28px; border-radius: 6px; font-weight: 800; font-size: 13px;
+    border: 2px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer;
+  }
+  .play-btn { padding: 5px 12px; border-radius: 6px; border: none; background: var(--ok); color: #fff; font-size: 12px; font-weight: 700; }
+
+  .ed-canvas { flex: 1; padding: 6px; display: grid; grid-template-columns: 1fr 310px; gap: 6px; position: relative; min-height: 0; }
+  .pane { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; overflow: hidden; }
+  .pane-head {
+    height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 700; background: var(--surface-alt);
+  }
+  .code-ed { flex: 1; padding: 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.8; background: var(--code-bg); }
+  .code-line { display: flex; gap: 12px; }
+  .ln { width: 20px; text-align: right; color: var(--disabled); }
+  .tok { cursor: pointer; border-bottom: 1.5px dashed var(--accent); padding: 0 2px; border-radius: 3px; }
+  .tok.caret { background: var(--accent-tint); outline: 1.5px solid var(--accent); }
+
+  /* Pinned Pocket Card over Editor */
+  .pocket-card {
+    position: absolute; right: 20px; bottom: 18px; z-index: 30; width: 326px;
+    background: var(--surface); border: 2px solid var(--border); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column;
+  }
+
+  /* T-Deck 320x240: 1 Card = 1 Full Screen */
+  .td-card-full {
+    width: 320px; height: 240px; background: var(--surface); display: flex; flex-direction: column;
+  }
+  .td-card-top {
+    height: 24px; padding: 0 8px; color: #fff; display: flex; align-items: center; justify-content: space-between;
+    font-size: 10px; font-weight: 700;
+  }
+  .td-card-body { flex: 1; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+  .td-card-foot {
+    height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--surface-alt);
+    display: flex; align-items: center; justify-content: space-between; font-size: 9.5px; color: var(--ink-dim);
+  }
+  .td-btn {
+    background: var(--surface); border: 1px solid var(--border); color: var(--ink);
+    border-radius: 4px; padding: 1px 6px; font-size: 9.5px; font-weight: 700; cursor: pointer;
+  }
+  .td-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+</style>
+</head>
+<body>
+  <div class="studio-bar">
+    <div class="studio-left">
+      <a class="studio-back" href="index.html">← All Concepts</a>
+      <span class="studio-title">Concept 3 — Recipe Cards</span>
+      <span class="studio-badge">Flippable Deck + Pocket Card</span>
+    </div>
+    <div class="studio-controls">
+      <div class="seg" id="sceneSeg">
+        <button data-scene="desk" class="active">1. Desk Entry</button>
+        <button data-scene="chapter">2. First Game (Ch. 3)</button>
+        <button data-scene="reference">3. Reference</button>
+        <button data-scene="editor">4. In-Editor ?</button>
+      </div>
+      <div class="seg" id="vpSeg">
+        <button data-vp="p4" class="active">1024×600 P4</button>
+        <button data-vp="tdeck">320×240 T-Deck</button>
+      </div>
+      <div class="seg" id="themeSeg">
+        <button data-theme="moy-light" class="active">Moy Day</button>
+        <button data-theme="moy-dark">Moy Night</button>
+        <button data-theme="blocks">Blocks</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="stage-note" id="stageNote"></div>
+    <div class="bezel" id="bezel">
+      <div class="tdeck-label" id="tdeckLabel" style="display:none">
+        <span>LILYGO T-DECK · 320×240 NATIVE (1 CARD = 1 SCREEN)</span>
+        <button class="tdeck-zoom-btn" id="zoomBtn">2× Preview</button>
+      </div>
+      <div class="tdeck-scaler" id="scaler">
+        <div class="viewport p4" id="viewport"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const VERBS = [
+  { name: "spr", cat: "Sprites", color: "#1e78c8", sig: "spr(n, x, y, colorkey=-1, scale=1)", prose: "Draws 8×8 sprite tile n at (x, y). Pass colorkey=0 for transparent black.", code: `<span class="bi">cls</span>(<span class="nm">1</span>)\n<span class="bi">spr</span>(<span class="nm">1</span>, <span class="nm">44</span>, <span class="nm">30</span>, <span class="nm">0</span>, scale=<span class="nm">2</span>)`, draw: drawVerbSpr },
+  { name: "map", cat: "Sprites", color: "#1e78c8", sig: "map(mx=0, my=0, w=None, h=None)", prose: "Draws your Map tab room onto the screen.", code: `<span class="bi">cls</span>(<span class="nm">1</span>)\n<span class="bi">map</span>(<span class="nm">0</span>, <span class="nm">0</span>, <span class="nm">16</span>, <span class="nm">10</span>)`, draw: drawVerbMap },
+  { name: "btn", cat: "Input", color: "#5a4fcf", sig: "btn(name, player=None)", prose: "True while 'left', 'right', 'up', 'down', 'a', or 'b' is held.", code: `<span class="kw">if</span> <span class="bi">btn</span>(<span class="st">"right"</span>):\n    x += <span class="nm">2</span>`, draw: drawVerbBtn },
+  { name: "sfx", cat: "Audio", color: "#c23b7a", sig: "sfx(n, chan=None)", prose: "Plays sound effect n from your Music tab bank.", code: `<span class="kw">if</span> got_coin:\n    <span class="bi">sfx</span>(<span class="nm">0</span>)`, draw: drawVerbSfx },
+  { name: "circ", cat: "Draw", color: "#1f8a4c", sig: "circ(cx, cy, r, c)", prose: "Draws a filled circle at (cx, cy) with radius r and MOY64 color c.", code: `<span class="bi">cls</span>(<span class="nm">1</span>)\n<span class="bi">circ</span>(<span class="nm">64</span>, <span class="nm">40</span>, <span class="nm">22</span>, <span class="nm">10</span>)`, draw: drawVerbCirc },
+  { name: "cls", cat: "Draw", color: "#1f8a4c", sig: "cls(c=0)", prose: "Clears the screen to color c at the start of _draw().", code: `<span class="bi">cls</span>(<span class="nm">12</span>)\n<span class="bi">rect</span>(<span class="nm">0</span>, <span class="nm">58</span>, <span class="nm">128</span>, <span class="nm">22</span>, <span class="nm">11</span>)`, draw: drawVerbCls }
+];
+
+const STARTER_CARDS = [
+  { id: 1, color: "#1f8a4c", title: "Draw a Hero", tab: "Sprites", ico: "🐸", frontSub: "Paint an 8×8 character on Tile #1." },
+  { id: 2, color: "#ab5236", title: "Build a Room", tab: "Map", ico: "🧱", frontSub: "Stamp brick walls and a yellow coin." },
+  { id: 3, color: "#5a4fcf", title: "Make It Move", tab: "Blocks / Code", ico: "🕹️", frontSub: "Hold Right to slide your hero across the room." },
+  { id: 4, color: "#c23b7a", title: "Add a Sound", tab: "Music", ico: "🔊", frontSub: "Make a coin chime in Music and call sfx(0)." },
+  { id: 5, color: "#1b6e34", title: "Play It!", tab: "Play", ico: "▶️", frontSub: "Run your game at 2× and test every button." },
+  { id: 6, color: "#d48c00", title: "Save & Name", tab: "Config", ico: "🏷️", frontSub: "Give your cart a title and cover icon." }
+];
+
+const HERO_PIXELS = ["00BBBB00","0BBBBBB0","BB70B70B","BB77B77B","BBBBBBBB","0B3333B0","00B00B00","0B0000B0"];
+const MOY = { "0":"#000","1":"#1d2b53","3":"#008751","4":"#ab5236","7":"#fff1e8","8":"#ff004d","9":"#ffa300","A":"#ffec27","B":"#00e436","C":"#29adff" };
+
+const state = {
+  scene: "desk",
+  vp: "p4",
+  theme: "moy-light",
+  cardIdx: 2, // Card 3 (0-based)
+  cardFlipped: false,
+  codeMode: "blocks",
+  flippedVerbs: {},
+  refIdx: 0,
+  caretVerb: "spr",
+  pocketFlipped: false,
+  tdeckZoom: 2,
+  heroX: 48
+};
+
+function drawHero(ctx, x, y, s) {
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const ch = HERO_PIXELS[r][c]; if (ch === "0") continue;
+    ctx.fillStyle = MOY[ch] || "#00e436"; ctx.fillRect(x + c * s, y + r * s, s, s);
+  }
+}
+function drawRoom(ctx, w, h) {
+  ctx.fillStyle = "#1d2b53"; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#ab5236";
+  for (let x = 0; x < w; x += 16) { ctx.fillRect(x, 0, 15, 10); ctx.fillRect(x, h - 12, 15, 12); }
+  for (let y = 10; y < h - 12; y += 12) { ctx.fillRect(0, y, 10, 11); ctx.fillRect(w - 10, y, 10, 11); }
+  ctx.fillStyle = "#ffec27"; ctx.fillRect(w - 30, 24, 8, 8);
+}
+function drawVerbSpr(ctx, w, h) { ctx.fillStyle = "#1d2b53"; ctx.fillRect(0,0,w,h); drawHero(ctx, 28, 22, 3); ctx.fillStyle="#ffec27"; ctx.fillRect(86,36,12,12); }
+function drawVerbMap(ctx, w, h) { drawRoom(ctx,w,h); drawHero(ctx, 48, 34, 2); }
+function drawVerbBtn(ctx, w, h) { drawRoom(ctx,w,h); drawHero(ctx, 56, 34, 2); ctx.fillStyle="#fff1e8"; ctx.font="bold 9px monospace"; ctx.fillText("RIGHT ->", 40, 22); }
+function drawVerbSfx(ctx, w, h) { ctx.fillStyle="#1d2b53"; ctx.fillRect(0,0,w,h); [14,24,34,20,38,28,16].forEach((b,i)=>{ctx.fillStyle=i%2?"#ffec27":"#29adff";ctx.fillRect(18+i*13,56-b,8,b);}); }
+function drawVerbCirc(ctx, w, h) { ctx.fillStyle="#1d2b53"; ctx.fillRect(0,0,w,h); ctx.beginPath(); ctx.arc(64,40,22,0,Math.PI*2); ctx.fillStyle="#ffec27"; ctx.fill(); }
+function drawVerbCls(ctx, w, h) { ctx.fillStyle="#29adff"; ctx.fillRect(0,0,w,h); ctx.fillStyle="#00e436"; ctx.fillRect(0,56,w,24); }
+
+function updateNote() {
+  const notes = {
+    desk: "<strong>Desk Entry:</strong> Two tactile card decks on the desk—the <strong>Starter Deck</strong> (6 cards to make your first game) and the color-coded <strong>Verb Deck</strong>. Click a deck to deal it.",
+    chapter: "<strong>Recipe Card (Ch. 3):</strong> Click <strong>Flip Card ↻</strong> to switch between the picture-first Front (what you'll build) and the 3-step Back (Blocks or Code). On T-Deck, one card fills 320×240 with zero scrolling.",
+    reference: "<strong>Verb Deck:</strong> Color-coded by category (Draw, Sprites, Input, Audio). Click any card to flip between its <strong>Output Picture + Example</strong> front and its prose/signature back.",
+    editor: "<strong>In-Editor ?:</strong> Pressing ? or placing the caret on a verb deals a <strong>Pinned Pocket Card</strong> in the bottom-right corner. Click any underlined verb in Code to deal its card!"
+  };
+  document.getElementById("stageNote").innerHTML = notes[state.scene];
+}
+
+function render() {
+  const vp = document.getElementById("viewport");
+  const bezel = document.getElementById("bezel");
+  const tdLabel = document.getElementById("tdeckLabel");
+  const scaler = document.getElementById("scaler");
+
+  document.documentElement.setAttribute("data-theme", state.theme);
+  vp.className = "viewport " + state.vp;
+  bezel.className = state.vp === "tdeck" ? "bezel tdeck-bezel" : "bezel";
+  tdLabel.style.display = state.vp === "tdeck" ? "flex" : "none";
+
+  if (state.vp === "tdeck") {
+    const z = state.tdeckZoom;
+    vp.style.transform = `scale(${z})`;
+    scaler.style.width = (320 * z) + "px";
+    scaler.style.height = (240 * z) + "px";
+    document.getElementById("zoomBtn").textContent = z === 2 ? "1× Native" : "2× Preview";
+    vp.innerHTML = renderTDeck();
+  } else {
+    vp.style.transform = "none";
+    scaler.style.width = "auto";
+    scaler.style.height = "auto";
+    vp.innerHTML = renderP4();
+  }
+  updateNote();
+  wireCanvases();
+}
+
+function topBarP4(chip) {
+  return `
+    <div class="moy-bar">
+      <div class="bar-left">
+        <button class="moy-btn" onclick="go('desk')"><span class="dot"></span> moy</button>
+        ${chip ? `<span class="bar-chip">${chip}</span>` : ""}
+      </div>
+      <div class="bar-right"><div class="bar-status"><span>Wi-Fi</span><span>94%</span><span>15:42</span></div></div>
+    </div>`;
+}
+
+function renderP4() {
+  if (state.scene === "desk") {
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("🃏 Recipe Cards")}
+      <div class="desk-wrap">
+        <div class="desk-grid">
+          <div class="desk-icon"><div class="desk-glyph" style="background:#29adff;color:#fff">🎮</div><div class="desk-label">Games</div></div>
+          <div class="desk-icon" onclick="go('editor')"><div class="desk-glyph" style="background:#6a35c4;color:#fff">🛠️</div><div class="desk-label">Editor</div></div>
+          <div class="desk-icon hl" onclick="go('chapter')"><div class="desk-glyph" style="background:#4c3fd6;color:#fff">🃏</div><div class="desk-label">Handbook</div></div>
+          <div class="desk-icon" onclick="go('chapter')"><div class="desk-glyph" style="background:#ffa300;color:#1a1530">🧩</div><div class="desk-label">Editor Jr</div></div>
+          <div class="desk-icon"><div class="desk-glyph" style="background:#ff77a8;color:#fff">🎨</div><div class="desk-label">Paint</div></div>
+          <div class="desk-icon"><div class="desk-glyph" style="background:#00b894;color:#fff">🎵</div><div class="desk-label">Music</div></div>
+        </div>
+        <div>
+          <div style="font-size:20px;font-weight:700">Pick a deck from the Handbook</div>
+          <div style="font-size:12.5px;color:var(--ink-dim);margin-top:4px">Every card fits on one screen—picture on the front, steps or code on the back.</div>
+          <div class="deck-shelf">
+            <div class="deck-stack" onclick="go('chapter')">
+              <div class="deck-stripe" style="background:#5a4fcf"></div>
+              <div class="deck-count">Starter Deck · 6 Cards</div>
+              <div class="deck-title">Make Your First Game</div>
+              <div class="deck-desc">Draw a hero, build a room, make it move, add a sound, play &amp; name it.</div>
+              <div style="margin-top:8px"><span class="btn primary sm">Deal Card #3 →</span></div>
+            </div>
+            <div class="deck-stack" onclick="go('reference')">
+              <div class="deck-stripe" style="background:#1f8a4c"></div>
+              <div class="deck-count">Reference Deck · Color-Coded</div>
+              <div class="deck-title">Cart Verb Cards</div>
+              <div class="deck-desc">Every verb from <code>docs/moy_cart_api.md</code> with an output picture &amp; 4-line example.</div>
+              <div style="margin-top:8px"><span class="btn sm">Browse Verbs →</span></div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (state.scene === "chapter") {
+    const c = STARTER_CARDS[state.cardIdx];
+    const prev = STARTER_CARDS[(state.cardIdx + 5) % 6];
+    const next = STARTER_CARDS[(state.cardIdx + 1) % 6];
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("🃏 Starter Deck")}
+      <div class="table-stage">
+        <div class="table-head">
+          <strong style="font-size:15px">Starter Deck · Card ${c.id} of 6</strong>
+          <div style="display:flex;gap:8px">
+            <button class="btn sm" onclick="go('reference')">Verb Deck</button>
+            <button class="btn sm primary" onclick="go('editor')">Pin in Editor</button>
+          </div>
+        </div>
+        <div class="card-carousel">
+          <div class="ghost-card" onclick="stepCard(-1)">
+            <div style="font-size:11px;font-weight:700;color:var(--ink-dim)">← CARD ${prev.id}</div>
+            <div style="font-size:32px;text-align:center">${prev.ico}</div>
+            <div style="font-size:13px;font-weight:700">${prev.title}</div>
+          </div>
+
+          <div class="hero-card">
+            <div class="card-banner" style="background:${c.color}">
+              <span style="font-size:13px;font-weight:700">CARD ${c.id} · ${c.title.toUpperCase()}</span>
+              <span style="font-size:11px;opacity:0.9">${state.cardFlipped ? "BACK · STEPS" : "FRONT · GOAL"}</span>
+            </div>
+            <div class="card-body">
+              ${!state.cardFlipped ? `
+                <div style="display:flex;gap:16px;align-items:center;flex:1">
+                  <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+                    <canvas id="cardCanvas" class="pixel" width="128" height="80" style="width:240px;height:150px"></canvas>
+                    <div style="display:flex;gap:6px">
+                      <button class="btn sm" onclick="moveHero(-10)">◀</button>
+                      <button class="btn sm primary" onclick="moveHero(10)">▶</button>
+                    </div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:10px;flex:1">
+                    <div style="font-size:28px">${c.ico} ➔ 💨</div>
+                    <div style="font-size:17px;font-weight:700">${c.title}</div>
+                    <div style="font-size:13px;color:var(--ink-dim);line-height:1.45">${c.frontSub}</div>
+                    <div style="font-size:11px;font-weight:700;color:var(--accent)">TAB: ${c.tab}</div>
+                  </div>
+                </div>
+              ` : `
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <strong style="font-size:13px">Do these 3 steps in ${c.tab}:</strong>
+                  <div style="display:flex;gap:4px">
+                    <button class="btn sm ${state.codeMode==='blocks'?'primary':''}" onclick="setCodeMode('blocks')">Blocks</button>
+                    <button class="btn sm ${state.codeMode==='code'?'primary':''}" onclick="setCodeMode('code')">Code</button>
+                  </div>
+                </div>
+                ${state.codeMode === "blocks" ? `
+                  <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+                    <div class="blk ev">1. every frame (_update)</div>
+                    <div class="blk in">2. if button <span class="blk-slot">right</span> held</div>
+                    <div class="blk ac">3. change <span class="blk-slot">x</span> by <span class="blk-slot">+2</span></div>
+                  </div>
+                ` : `
+                  <div class="code-pre"><span class="kw">def</span> _update():
+    <span class="kw">if</span> <span class="bi">btn</span>(<span class="st">"right"</span>): x += <span class="nm">2</span>
+
+<span class="kw">def</span> _draw():
+    <span class="bi">cls</span>(<span class="nm">1</span>); <span class="bi">map</span>(); <span class="bi">spr</span>(<span class="nm">1</span>, x, y, <span class="nm">0</span>)</div>
+                `}
+                <div style="font-size:12px;color:var(--ink-dim);margin-top:auto">Press <strong>▶ Play</strong> and hold Right (or D on T-Deck) to watch your hero move!</div>
+              `}
+            </div>
+            <div class="card-foot">
+              <button class="btn sm" onclick="stepCard(-1)">← Prev</button>
+              <button class="btn primary" onclick="flipCard()">↻ Flip Card (${state.cardFlipped ? "See Front" : "See Steps"})</button>
+              <button class="btn sm" onclick="stepCard(1)">Next →</button>
+            </div>
+          </div>
+
+          <div class="ghost-card" onclick="stepCard(1)">
+            <div style="font-size:11px;font-weight:700;color:var(--ink-dim)">CARD ${next.id} →</div>
+            <div style="font-size:32px;text-align:center">${next.ico}</div>
+            <div style="font-size:13px;font-weight:700">${next.title}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (state.scene === "reference") {
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("🃏 Verb Deck")}
+      <div class="ref-stage">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <strong style="font-size:16px">Verb Deck · Click any card to flip Front ↔ Back</strong>
+            <span style="font-size:11.5px;color:var(--ink-dim);margin-left:8px">Generated from docs/moy_cart_api.md</span>
+          </div>
+          <button class="btn sm" onclick="go('chapter')">Back to Starter Deck</button>
+        </div>
+        <div class="ref-cards">
+          ${VERBS.map(v => {
+            const flipped = !!state.flippedVerbs[v.name];
+            return `
+              <div class="verb-card ${flipped?'flipped':''}" onclick="toggleVerbFlip('${v.name}')">
+                <div class="vc-top" style="background:${v.color}">
+                  <span>${v.name}()</span>
+                  <span style="font-family:var(--font-ui);font-size:10px;opacity:0.9">${flipped ? "BACK ↻" : v.cat + " ↻"}</span>
+                </div>
+                <div class="vc-body">
+                  ${!flipped ? `
+                    <canvas data-verb="${v.name}" class="pixel" width="128" height="80" style="width:100%;height:94px"></canvas>
+                    <div class="code-pre" style="font-size:10.5px;padding:6px 8px">${v.code}</div>
+                  ` : `
+                    <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--accent)">${v.sig}</div>
+                    <div style="font-size:12px;line-height:1.45;color:var(--ink)">${v.prose}</div>
+                    <div style="margin-top:auto;font-size:10.5px;color:var(--ink-dim)">Tap card to flip back to output picture</div>
+                  `}
+                </div>
+              </div>`;
+          }).join("")}
+        </div>
+      </div>`;
+  }
+
+  // Scene 4: In-Editor ? (Pinned Pocket Card)
+  const cv = VERBS.find(x => x.name === state.caretVerb) || VERBS[0];
+  return `
+    <div class="editor-shell">
+      <div class="ed-bar">
+        <div class="ed-left">
+          <span class="ed-cart">⭐ Star Hop</span>
+          <div class="ed-tabs">
+            <button class="ed-tab">Config</button>
+            <button class="ed-tab">Blocks</button>
+            <button class="ed-tab active">Code</button>
+            <button class="ed-tab">Sprites</button>
+            <button class="ed-tab">Map</button>
+            <button class="ed-tab">Music</button>
+          </div>
+        </div>
+        <div class="ed-actions">
+          <button class="help-btn" title="Pocket card pinned">?</button>
+          <button class="play-btn">▶ Play</button>
+        </div>
+      </div>
+      <div class="ed-canvas">
+        <div class="pane" style="border-top:3px solid var(--accent)">
+          <div class="pane-head"><span>main.py · Click any underlined verb to deal its Pocket Card</span><span>Ln 7</span></div>
+          <div class="code-ed">
+            <div class="code-line"><span class="ln">1</span><span>x, y = <span class="nm">48</span>, <span class="nm">34</span></span></div>
+            <div class="code-line"><span class="ln">2</span><span><span class="kw">def</span> _update():</span></div>
+            <div class="code-line"><span class="ln">3</span><span>    <span class="kw">if</span> <span class="bi tok ${state.caretVerb==='btn'?'caret':''}" onclick="setCaret('btn')">btn</span>(<span class="st">"right"</span>): x += <span class="nm">2</span></span></div>
+            <div class="code-line"><span class="ln">4</span><span>    <span class="kw">if</span> <span class="bi tok ${state.caretVerb==='btn'?'caret':''}" onclick="setCaret('btn')">btn</span>(<span class="st">"a"</span>):     <span class="bi tok ${state.caretVerb==='sfx'?'caret':''}" onclick="setCaret('sfx')">sfx</span>(<span class="nm">0</span>)</span></div>
+            <div class="code-line"><span class="ln">5</span><span><span class="kw">def</span> _draw():</span></div>
+            <div class="code-line"><span class="ln">6</span><span>    <span class="bi tok ${state.caretVerb==='cls'?'caret':''}" onclick="setCaret('cls')">cls</span>(<span class="nm">1</span>); <span class="bi tok ${state.caretVerb==='map'?'caret':''}" onclick="setCaret('map')">map</span>(<span class="nm">0</span>, <span class="nm">0</span>, <span class="nm">16</span>, <span class="nm">10</span>)</span></div>
+            <div class="code-line"><span class="ln">7</span><span>    <span class="bi tok ${state.caretVerb==='spr'?'caret':''}" onclick="setCaret('spr')">spr</span>(<span class="nm">1</span>, x, y, <span class="nm">0</span>)</span></div>
+          </div>
+        </div>
+        <div class="pane">
+          <div class="pane-head"><span>Game · 1×</span><span>Auto-reload</span></div>
+          <div style="padding:10px;display:flex;justify-content:center">
+            <canvas id="edGameCanvas" class="pixel" width="128" height="80" style="width:256px;height:160px"></canvas>
+          </div>
+        </div>
+
+        <div class="pocket-card">
+          <div class="vc-top" style="background:${cv.color}">
+            <span>🃏 Pocket Card · ${cv.name}()</span>
+            <button class="btn sm" style="padding:2px 6px;font-size:10px" onclick="flipPocket()">↻ Flip</button>
+          </div>
+          <div class="vc-body">
+            ${!state.pocketFlipped ? `
+              <div style="display:flex;gap:8px;align-items:center">
+                <canvas id="pocketCanvas" class="pixel" width="128" height="80" style="width:116px;height:72px;flex-shrink:0"></canvas>
+                <div class="code-pre" style="flex:1;font-size:10px;padding:6px">${cv.code}</div>
+              </div>
+              <div style="font-size:11px;color:var(--ink-dim)">${cv.prose}</div>
+            ` : `
+              <div style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:var(--accent)">${cv.sig}</div>
+              <div style="font-size:12px;line-height:1.45">${cv.prose}</div>
+              <div style="display:flex;gap:6px;margin-top:4px">
+                <button class="btn primary sm" style="flex:1">Insert at caret</button>
+                <button class="btn sm" onclick="go('reference')">Deck</button>
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderTDeck() {
+  if (state.scene === "desk") {
+    return `
+      <div class="td-card-full">
+        <div class="td-card-top" style="background:var(--accent)"><span>🃏 Moybyte Card Decks</span><span>2 Decks</span></div>
+        <div class="td-card-body" style="justify-content:center;gap:10px">
+          <div onclick="go('chapter')" style="background:var(--surface-alt);border:2px solid #5a4fcf;border-radius:8px;padding:10px;cursor:pointer">
+            <div style="font-size:11px;font-weight:800;color:#5a4fcf">STARTER DECK · 6 CARDS</div>
+            <div style="font-size:12px;font-weight:700;margin-top:2px">Make Your First Game →</div>
+          </div>
+          <div onclick="go('reference')" style="background:var(--surface-alt);border:2px solid #1f8a4c;border-radius:8px;padding:10px;cursor:pointer">
+            <div style="font-size:11px;font-weight:800;color:#1f8a4c">VERB DECK · REFERENCE</div>
+            <div style="font-size:12px;font-weight:700;margin-top:2px">Picture + Example Cards →</div>
+          </div>
+        </div>
+        <div class="td-card-foot"><span>No scrolling: 1 card = 1 screen</span><span>Enter to deal</span></div>
+      </div>`;
+  }
+  if (state.scene === "chapter") {
+    const c = STARTER_CARDS[state.cardIdx];
+    return `
+      <div class="td-card-full">
+        <div class="td-card-top" style="background:${c.color}">
+          <span>CARD ${c.id}/6 · ${c.title}</span>
+          <span>${state.cardFlipped ? "BACK" : "FRONT"}</span>
+        </div>
+        <div class="td-card-body">
+          ${!state.cardFlipped ? `
+            <div style="display:flex;gap:10px;align-items:center;flex:1">
+              <canvas id="cardCanvas" class="pixel" width="128" height="80" style="width:128px;height:80px;flex-shrink:0"></canvas>
+              <div style="font-size:10.5px;line-height:1.35">
+                <div style="font-size:18px;margin-bottom:4px">${c.ico} ➔ 💨</div>
+                <strong>${c.title}</strong><br>
+                <span style="color:var(--ink-dim)">${c.frontSub}</span>
+              </div>
+            </div>
+          ` : `
+            <div class="blk ev" style="font-size:9.5px;padding:3px 7px;margin:0">1. every frame</div>
+            <div class="blk in" style="font-size:9.5px;padding:3px 7px;margin:0 0 0 10px">2. if button right</div>
+            <div class="blk ac" style="font-size:9.5px;padding:3px 7px;margin:0 0 0 20px">3. change x by +2</div>
+            <div style="font-size:9.5px;color:var(--ink-dim);margin-top:auto">Press Play &amp; hold D to move!</div>
+          `}
+        </div>
+        <div class="td-card-foot">
+          <button class="td-btn" onclick="stepCard(-1)">◀</button>
+          <button class="td-btn primary" onclick="flipCard()">↻ Flip Card</button>
+          <button class="td-btn" onclick="stepCard(1)">▶</button>
+        </div>
+      </div>`;
+  }
+  if (state.scene === "reference") {
+    const v = VERBS[state.refIdx];
+    return `
+      <div class="td-card-full">
+        <div class="td-card-top" style="background:${v.color}">
+          <span>VERB · ${v.name}()</span>
+          <span>${state.refIdx + 1}/${VERBS.length}</span>
+        </div>
+        <div class="td-card-body">
+          <div style="display:flex;gap:8px;align-items:center">
+            <canvas id="tdRefCanvas" class="pixel" width="128" height="80" style="width:112px;height:70px;flex-shrink:0"></canvas>
+            <div class="code-pre" style="font-size:8.5px;padding:4px 5px;flex:1">${v.code}</div>
+          </div>
+          <div style="font-size:9.5px;color:var(--ink-dim)">${v.prose}</div>
+        </div>
+        <div class="td-card-foot">
+          <button class="td-btn" onclick="stepRef(-1)">◀ Prev</button>
+          <button class="td-btn" onclick="go('desk')">Decks</button>
+          <button class="td-btn" onclick="stepRef(1)">Next ▶</button>
+        </div>
+      </div>`;
+  }
+  // T-Deck In-Editor ? (Single dealt pocket card)
+  const cv = VERBS.find(x => x.name === state.caretVerb) || VERBS[0];
+  return `
+    <div class="td-card-full">
+      <div class="td-card-top" style="background:${cv.color}">
+        <button class="td-btn" onclick="go('desk')">← Editor</button>
+        <span>? Pocket Card · ${cv.name}()</span>
+      </div>
+      <div class="td-card-body">
+        <div style="font-family:var(--font-mono);font-size:9.5px;font-weight:700;color:var(--accent)">${cv.sig}</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <canvas id="pocketCanvas" class="pixel" width="128" height="80" style="width:104px;height:65px;flex-shrink:0"></canvas>
+          <div class="code-pre" style="font-size:8.5px;padding:4px 5px;flex:1">${cv.code}</div>
+        </div>
+        <div style="font-size:9.5px;color:var(--ink-dim)">${cv.prose}</div>
+      </div>
+      <div class="td-card-foot">
+        <span>Dealt from Code caret</span>
+        <button class="td-btn primary" onclick="go('desk')">Insert &amp; Back</button>
+      </div>
+    </div>`;
+}
+
+function wireCanvases() {
+  const cc = document.getElementById("cardCanvas");
+  if (cc) { const ctx = cc.getContext("2d"); drawRoom(ctx, cc.width, cc.height); drawHero(ctx, state.heroX, 34, 2); }
+  document.querySelectorAll("canvas[data-verb]").forEach(el => {
+    const v = VERBS.find(x => x.name === el.dataset.verb);
+    if (v) v.draw(el.getContext("2d"), el.width, el.height);
+  });
+  const tdrc = document.getElementById("tdRefCanvas");
+  if (tdrc) VERBS[state.refIdx].draw(tdrc.getContext("2d"), tdrc.width, tdrc.height);
+  const egc = document.getElementById("edGameCanvas");
+  if (egc) { const ctx = egc.getContext("2d"); drawRoom(ctx, egc.width, egc.height); drawHero(ctx, state.heroX, 34, 2); }
+  const pc = document.getElementById("pocketCanvas");
+  if (pc) { const cv = VERBS.find(x => x.name === state.caretVerb) || VERBS[0]; cv.draw(pc.getContext("2d"), pc.width, pc.height); }
+}
+
+function go(s) { state.scene = s; document.querySelectorAll("#sceneSeg button").forEach(b => b.classList.toggle("active", b.dataset.scene === s)); render(); }
+function flipCard() { state.cardFlipped = !state.cardFlipped; render(); }
+function stepCard(d) { state.cardIdx = (state.cardIdx + d + 6) % 6; state.cardFlipped = false; render(); }
+function setCodeMode(m) { state.codeMode = m; render(); }
+function toggleVerbFlip(n) { state.flippedVerbs[n] = !state.flippedVerbs[n]; render(); }
+function stepRef(d) { state.refIdx = (state.refIdx + d + VERBS.length) % VERBS.length; render(); }
+function setCaret(n) { state.caretVerb = n; state.pocketFlipped = false; render(); }
+function flipPocket() { state.pocketFlipped = !state.pocketFlipped; render(); }
+function moveHero(dx) { state.heroX = Math.max(14, Math.min(96, state.heroX + dx)); wireCanvases(); }
+
+document.querySelectorAll("#sceneSeg button").forEach(b => b.addEventListener("click", () => go(b.dataset.scene)));
+document.querySelectorAll("#vpSeg button").forEach(b => b.addEventListener("click", () => {
+  state.vp = b.dataset.vp; document.querySelectorAll("#vpSeg button").forEach(x => x.classList.toggle("active", x === b)); render();
+}));
+document.querySelectorAll("#themeSeg button").forEach(b => b.addEventListener("click", () => {
+  state.theme = b.dataset.theme; document.querySelectorAll("#themeSeg button").forEach(x => x.classList.toggle("active", x === b)); render();
+}));
+document.getElementById("zoomBtn").addEventListener("click", () => { state.tdeckZoom = state.tdeckZoom === 2 ? 1 : 2; render(); });
+
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Concept 1: Companion Book — Moybyte Handbook Prototype</title>
+<style>
+  :root {
+    --studio-bg: #141622;
+    --studio-bar: #1b1e2e;
+    --studio-border: #2e334d;
+    --studio-ink: #eef0fb;
+    --studio-dim: #9aa0bd;
+
+    /* Moy Day — tokens from native/moy_ui/themes/moy.json */
+    --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --bg: #eceef3;
+    --surface: #ffffff;
+    --surface-alt: #f4f5f8;
+    --sunk: #e3e6ed;
+    --ink: #15161d;
+    --ink-dim: #5f6478;
+    --disabled: #9a9eb0;
+    --accent: #4c3fd6;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(76, 63, 214, 0.14);
+    --accent-tint-soft: rgba(76, 63, 214, 0.08);
+    --line: #e2e5ec;
+    --border: #cfd3dc;
+    --bar-bg: rgba(255, 255, 255, 0.94);
+    --ok: #1b6e34;
+    --ok-tint: rgba(27, 110, 52, 0.13);
+    --warn: #9a4a09;
+    --warn-tint: rgba(154, 74, 9, 0.12);
+    --code-bg: #ffffff;
+    --code-text: #15161d;
+    --code-kw: #6a35c4;
+    --code-str: #1b6e34;
+    --code-num: #9a4a09;
+    --code-com: #5b6074;
+    --code-bi: #1662a8;
+    --shadow: 0 10px 26px rgba(27, 32, 64, 0.14), 0 2px 6px rgba(27, 32, 64, 0.06);
+    --shadow-sm: 0 2px 8px rgba(27, 32, 64, 0.08);
+    --radius-win: 10px;
+    --radius-card: 8px;
+    --radius-btn: 7px;
+    --circle-a: #e5e3f1;
+    --circle-b: #e2e5ee;
+  }
+
+  [data-theme="moy-dark"] {
+    --bg: #0f1127;
+    --surface: #181b38;
+    --surface-alt: #23274b;
+    --sunk: #0b0d1e;
+    --ink: #eef0fb;
+    --ink-dim: #a1a6cc;
+    --disabled: #686c92;
+    --accent: #b6a8f7;
+    --accent-ink: #15123a;
+    --accent-tint: rgba(182, 168, 247, 0.22);
+    --accent-tint-soft: rgba(182, 168, 247, 0.12);
+    --line: #2b2f57;
+    --border: #33385f;
+    --bar-bg: rgba(11, 13, 30, 0.9);
+    --ok: #9be3a5;
+    --ok-tint: rgba(155, 227, 165, 0.16);
+    --warn: #ffb070;
+    --warn-tint: rgba(255, 176, 112, 0.16);
+    --code-bg: #181b38;
+    --code-text: #eef0fb;
+    --code-kw: #c9a2ff;
+    --code-str: #9be3a5;
+    --code-num: #ffb070;
+    --code-com: #abb0da;
+    --code-bi: #7fd0ff;
+    --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.35);
+    --circle-a: #191c3e;
+    --circle-b: #141736;
+  }
+
+  [data-theme="blocks"] {
+    --bg: #fff3dc;
+    --surface: #ffffff;
+    --surface-alt: #fff8ec;
+    --sunk: #f5e6c8;
+    --ink: #1a1530;
+    --ink-dim: #5b5167;
+    --disabled: #8f859b;
+    --accent: #6a2cff;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(106, 44, 255, 0.14);
+    --accent-tint-soft: rgba(106, 44, 255, 0.08);
+    --line: #ddcfb8;
+    --border: #1a1530;
+    --bar-bg: #ffffff;
+    --ok: #1b6e34;
+    --ok-tint: rgba(27, 110, 52, 0.12);
+    --warn: #9a4a09;
+    --warn-tint: rgba(154, 74, 9, 0.12);
+    --code-bg: #fffdf7;
+    --code-text: #1a1530;
+    --code-kw: #6a2cff;
+    --code-str: #1b6e34;
+    --code-num: #b84a00;
+    --code-com: #6d637a;
+    --code-bi: #1458a6;
+    --shadow: none;
+    --shadow-sm: none;
+    --radius-win: 14px;
+    --radius-card: 12px;
+    --radius-btn: 10px;
+    --circle-a: #ffe48a;
+    --circle-b: #f7e4bc;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--studio-bg);
+    color: var(--studio-ink);
+    font-family: var(--font-ui);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* Studio control bar */
+  .studio-bar {
+    width: 100%;
+    background: var(--studio-bar);
+    border-bottom: 1px solid var(--studio-border);
+    padding: 10px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    justify-content: space-between;
+  }
+  .studio-left { display: flex; align-items: center; gap: 12px; }
+  .studio-back {
+    color: var(--studio-dim);
+    text-decoration: none;
+    font-size: 13px;
+    padding: 5px 9px;
+    border: 1px solid var(--studio-border);
+    border-radius: 6px;
+  }
+  .studio-back:hover { color: var(--studio-ink); border-color: #6b72a3; }
+  .studio-title { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+  .studio-badge {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+    background: rgba(76, 63, 214, 0.25); color: #c7bfff; border: 1px solid rgba(182, 168, 247, 0.3);
+  }
+  .studio-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg {
+    display: inline-flex; background: #121420; border: 1px solid var(--studio-border);
+    border-radius: 7px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    background: transparent; color: var(--studio-dim); border: none;
+    padding: 5px 10px; font-size: 12px; font-weight: 500; border-radius: 5px;
+    cursor: pointer; font-family: inherit;
+  }
+  .seg button:hover { color: var(--studio-ink); }
+  .seg button.active { background: #31375a; color: #ffffff; }
+
+  .stage-wrap {
+    padding: 20px 16px 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+  .stage-note {
+    font-size: 12px; color: var(--studio-dim); max-width: 1024px; text-align: center;
+  }
+  .stage-note strong { color: var(--studio-ink); }
+
+  /* Bezel */
+  .bezel {
+    background: #0b0d14;
+    border: 2px solid #2a2f47;
+    border-radius: 18px;
+    padding: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    transition: all 0.2s ease;
+  }
+  .bezel.tdeck-bezel {
+    border-radius: 22px;
+    padding: 16px 20px 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .tdeck-label {
+    font-size: 11px; color: #7c83a6; letter-spacing: 0.08em; text-transform: uppercase;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .tdeck-zoom-btn {
+    background: #1d2136; color: #c7cde8; border: 1px solid #353c5e;
+    border-radius: 4px; font-size: 10px; padding: 2px 6px; cursor: pointer;
+  }
+
+  /* Viewport */
+  .viewport {
+    position: relative;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    user-select: none;
+  }
+  .viewport.p4 { width: 1024px; height: 600px; border-radius: 6px; }
+  .viewport.tdeck {
+    width: 320px; height: 240px; border-radius: 4px;
+    transform-origin: top center;
+  }
+  .tdeck-scaler {
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+
+  /* Backdrop circles */
+  .bg-circles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .bg-circles .c1 {
+    position: absolute; width: 500px; height: 500px; border-radius: 50%;
+    background: var(--circle-b); right: -120px; bottom: -220px;
+  }
+  .bg-circles .c2 {
+    position: absolute; width: 350px; height: 350px; border-radius: 50%;
+    background: var(--circle-a); left: -80px; bottom: -180px;
+  }
+
+  /* Moy top bar (P4) */
+  .moy-bar {
+    position: relative; z-index: 10;
+    height: 36px; background: var(--bar-bg); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; font-size: 13px;
+  }
+  .bar-left, .bar-right { display: flex; align-items: center; gap: 8px; }
+  .moy-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--surface-alt); border: 1px solid var(--border);
+    color: var(--ink); border-radius: 6px; padding: 3px 9px; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+  }
+  .moy-btn .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+  .bar-chip {
+    padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 500;
+    background: var(--accent-tint); color: var(--accent); border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .bar-chip.inactive { background: transparent; color: var(--ink-dim); }
+  .bar-status { font-size: 12px; color: var(--ink-dim); display: flex; gap: 10px; align-items: center; }
+
+  /* Desk icons */
+  .desk-area {
+    position: relative; z-index: 2; height: 564px; padding: 24px 28px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  .desk-col { display: grid; grid-template-columns: repeat(2, 108px); gap: 16px; }
+  .desk-col.kids { grid-template-columns: repeat(3, 152px); gap: 22px; margin: 26px auto; }
+  .desk-icon {
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    padding: 12px 8px; border-radius: var(--radius-card);
+    background: var(--surface); border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm); cursor: pointer; text-align: center;
+    transition: transform 0.12s, border-color 0.12s;
+  }
+  .desk-icon:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .desk-icon.highlight {
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-tint-soft), var(--shadow-sm);
+  }
+  .desk-glyph {
+    width: 44px; height: 44px; border-radius: 10px;
+    display: grid; place-items: center; font-size: 22px; font-weight: 700;
+  }
+  .desk-col.kids .desk-glyph { width: 64px; height: 64px; font-size: 32px; border-radius: 14px; }
+  .desk-label { font-size: 12px; font-weight: 600; color: var(--ink); }
+  .desk-col.kids .desk-label { font-size: 14px; }
+  .desk-sub { font-size: 10px; color: var(--ink-dim); }
+
+  .desk-promo {
+    width: 360px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-win); box-shadow: var(--shadow); padding: 18px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px;
+    background: var(--accent-tint); color: var(--accent); width: fit-content;
+  }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 13px; border-radius: var(--radius-btn); font-size: 12px; font-weight: 600;
+    cursor: pointer; border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink);
+    font-family: inherit;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+
+  /* Handbook Window (Desk) */
+  .window {
+    position: relative; z-index: 5;
+    margin: 12px 18px;
+    height: 540px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-win);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .win-head {
+    height: 40px; padding: 0 12px;
+    background: var(--surface); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .win-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+  .win-tabs { display: flex; gap: 4px; }
+  .win-tab {
+    padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    border: none; background: transparent; color: var(--ink-dim); cursor: pointer; font-family: inherit;
+  }
+  .win-tab.active { background: var(--accent-tint); color: var(--accent); }
+  .win-ctrls { display: flex; gap: 6px; }
+  .win-ctrl {
+    width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--line);
+    background: var(--surface-alt); color: var(--ink-dim); font-size: 12px;
+    display: grid; place-items: center; cursor: pointer;
+  }
+
+  /* Book body: chapter rail + page */
+  .book-body { flex: 1; display: flex; min-height: 0; }
+  .book-rail {
+    width: 224px; background: var(--surface-alt); border-right: 1px solid var(--line);
+    padding: 12px 10px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
+  }
+  .rail-head {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--ink-dim); padding: 4px 8px 6px;
+  }
+  .chap-item {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 9px; border-radius: 7px; cursor: pointer; border: none;
+    background: transparent; color: var(--ink); text-align: left; font-family: inherit;
+    position: relative;
+  }
+  .chap-item:hover { background: var(--accent-tint-soft); }
+  .chap-item.active { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
+  .chap-item.active::before {
+    content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 4px;
+    background: var(--accent); border-radius: 2px;
+  }
+  .chap-num {
+    width: 22px; height: 22px; border-radius: 6px; font-size: 11px; font-weight: 700;
+    display: grid; place-items: center; background: var(--sunk); color: var(--ink-dim); flex-shrink: 0;
+  }
+  .chap-item.done .chap-num { background: var(--ok-tint); color: var(--ok); }
+  .chap-item.active .chap-num { background: var(--accent); color: var(--accent-ink); }
+  .chap-txt { font-size: 12px; line-height: 1.25; }
+  .chap-meta { font-size: 10px; color: var(--ink-dim); display: block; font-weight: 400; }
+
+  .book-page {
+    flex: 1; padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
+  }
+  .page-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .page-title { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  .page-sub { font-size: 12px; color: var(--ink-dim); margin-top: 2px; }
+
+  /* Visual step cards (pre-literate friendly) */
+  .step-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .step-card {
+    background: var(--surface-alt); border: 1px solid var(--line); border-radius: var(--radius-card);
+    padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .step-badge {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
+    color: var(--accent);
+  }
+  .step-badge span {
+    width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center; font-size: 10px;
+  }
+  .step-pic {
+    height: 76px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+    display: flex; align-items: center; justify-content: center; padding: 6px;
+  }
+  .step-cap { font-size: 12px; font-weight: 600; line-height: 1.3; }
+
+  /* Interactive Split Box: Blocks/Code + Live Canvas */
+  .try-box {
+    display: grid; grid-template-columns: 1fr 228px; gap: 14px;
+    background: var(--surface-alt); border: 1px solid var(--line);
+    border-radius: var(--radius-card); padding: 12px;
+  }
+  .mode-pills { display: inline-flex; background: var(--sunk); border-radius: 6px; padding: 2px; gap: 2px; }
+  .mode-pills button {
+    border: none; background: transparent; color: var(--ink-dim);
+    padding: 4px 10px; font-size: 11px; font-weight: 600; border-radius: 5px; cursor: pointer;
+    font-family: inherit;
+  }
+  .mode-pills button.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+
+  /* Scratch-style Moybyte blocks */
+  .block-stack { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .blk {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    color: #ffffff; width: fit-content;
+  }
+  .blk.ev { background: #d48c00; }
+  .blk.in { background: #5a4fcf; margin-left: 14px; }
+  .blk.ac { background: #1e78c8; margin-left: 28px; }
+  .blk.dr { background: #1f8a4c; margin-left: 14px; }
+  .blk-slot {
+    background: rgba(255, 255, 255, 0.24); padding: 1px 6px; border-radius: 4px; font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  /* Code block */
+  .code-pre {
+    margin-top: 8px; background: var(--code-bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 9px 11px; font-family: var(--font-mono); font-size: 11.5px;
+    line-height: 1.55; color: var(--code-text); white-space: pre; overflow-x: auto;
+  }
+  .kw { color: var(--code-kw); font-weight: 600; }
+  .bi { color: var(--code-bi); font-weight: 600; }
+  .st { color: var(--code-str); }
+  .nm { color: var(--code-num); }
+  .cm { color: var(--code-com); }
+
+  .canvas-card {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px;
+  }
+  canvas.pixel { image-rendering: pixelated; border-radius: 4px; background: #1d2b53; }
+  .dpad-row { display: flex; gap: 4px; align-items: center; }
+  .dpad-btn {
+    width: 30px; height: 26px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface-alt); color: var(--ink); font-weight: 700; font-size: 12px; cursor: pointer;
+  }
+  .dpad-btn:active { background: var(--accent); color: var(--accent-ink); }
+
+  /* Reference View */
+  .ref-layout { flex: 1; display: flex; min-height: 0; }
+  .ref-list {
+    width: 210px; background: var(--surface-alt); border-right: 1px solid var(--line);
+    padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto;
+  }
+  .ref-cats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+  .cat-chip {
+    font-size: 10.5px; font-weight: 600; padding: 3px 7px; border-radius: 5px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink-dim); cursor: pointer;
+  }
+  .cat-chip.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .verb-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 9px; border-radius: 6px; border: none; background: transparent;
+    color: var(--ink); cursor: pointer; font-family: var(--font-mono); font-size: 12px;
+    text-align: left;
+  }
+  .verb-row:hover { background: var(--accent-tint-soft); }
+  .verb-row.active { background: var(--accent-tint); color: var(--accent); font-weight: 700; }
+  .verb-tag { font-family: var(--font-ui); font-size: 10px; color: var(--ink-dim); font-weight: 500; }
+
+  .ref-main { flex: 1; padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .ref-hero {
+    display: grid; grid-template-columns: 1fr 196px; gap: 14px;
+    background: var(--surface-alt); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 14px;
+  }
+  .ref-sig { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--accent); }
+  .ref-prose { font-size: 13px; line-height: 1.5; color: var(--ink); }
+  .param-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .param-pill {
+    font-size: 11px; padding: 4px 8px; border-radius: 6px;
+    background: var(--surface-alt); border: 1px solid var(--line);
+  }
+  .param-pill code { font-family: var(--font-mono); font-weight: 700; color: var(--accent); }
+
+  /* In-Editor Split View (Maximised Editor + Docked Companion Book) */
+  .editor-shell {
+    position: relative; z-index: 5; width: 100%; height: 100%;
+    display: flex; flex-direction: column; background: var(--bg);
+  }
+  .ed-bar {
+    height: 40px; background: var(--surface); border-bottom: 1px solid var(--line);
+    padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .ed-left { display: flex; align-items: center; gap: 8px; }
+  .ed-cart { font-size: 13px; font-weight: 700; padding-right: 10px; border-right: 1px solid var(--line); }
+  .ed-tabs { display: flex; gap: 2px; }
+  .ed-tab {
+    padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    border: none; background: transparent; color: var(--ink-dim); cursor: pointer; font-family: inherit;
+  }
+  .ed-tab.active { background: var(--accent-tint); color: var(--accent); }
+  .ed-actions { display: flex; align-items: center; gap: 6px; }
+  .help-btn {
+    width: 28px; height: 28px; border-radius: 6px; font-weight: 800; font-size: 13px;
+    border: 2px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer;
+  }
+  .play-btn {
+    padding: 5px 12px; border-radius: 6px; border: none;
+    background: var(--ok); color: #ffffff; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+
+  .ed-split { flex: 1; display: flex; gap: 6px; padding: 6px; min-height: 0; }
+  .ed-pane {
+    flex: 1; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;
+    border-top: 3px solid var(--accent);
+  }
+  .dock-book {
+    width: 344px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  .pane-head {
+    height: 32px; padding: 0 10px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 700; background: var(--surface-alt);
+  }
+  .code-ed-body {
+    flex: 1; padding: 10px 12px; font-family: var(--font-mono); font-size: 12px;
+    line-height: 1.75; overflow-y: auto; background: var(--code-bg); color: var(--code-text);
+  }
+  .code-line { display: flex; gap: 12px; }
+  .ln { width: 20px; text-align: right; color: var(--disabled); user-select: none; }
+  .tok-link {
+    cursor: pointer; border-radius: 3px; padding: 0 2px;
+    border-bottom: 1.5px dashed var(--accent);
+  }
+  .tok-link.caret {
+    background: var(--accent-tint); outline: 1.5px solid var(--accent);
+  }
+  .sprite-grid-wrap {
+    flex: 1; padding: 14px; display: flex; gap: 16px; align-items: flex-start;
+  }
+  .sp-grid {
+    display: grid; grid-template-columns: repeat(8, 28px); grid-template-rows: repeat(8, 28px);
+    gap: 1px; background: var(--border); border: 2px solid var(--border);
+  }
+  .sp-cell { cursor: pointer; }
+  .dock-content { flex: 1; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+
+  /* T-Deck 320x240 compact styles */
+  .td-bar {
+    height: 20px; background: var(--surface); border-bottom: 1px solid var(--line);
+    padding: 0 6px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 10px; font-weight: 700;
+  }
+  .td-body { height: 220px; padding: 6px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+  .td-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex: 1; }
+  .td-tile {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    cursor: pointer; font-size: 10px; font-weight: 700;
+  }
+  .td-tile.hl { border: 2px solid var(--accent); background: var(--accent-tint-soft); }
+  .td-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+    padding: 7px 8px; flex: 1; display: flex; flex-direction: column; gap: 5px; overflow: hidden;
+  }
+  .td-foot {
+    height: 20px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 9.5px; color: var(--ink-dim); border-top: 1px solid var(--line); padding-top: 3px;
+  }
+  .td-btn {
+    background: var(--surface-alt); border: 1px solid var(--border); color: var(--ink);
+    border-radius: 4px; padding: 1px 6px; font-size: 9.5px; font-weight: 700; cursor: pointer;
+  }
+  .td-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+</style>
+</head>
+<body>
+  <div class="studio-bar">
+    <div class="studio-left">
+      <a class="studio-back" href="index.html">← All Concepts</a>
+      <span class="studio-title">Concept 1 — Companion Book</span>
+      <span class="studio-badge">Split Pane + Back-Stack Sheet</span>
+    </div>
+    <div class="studio-controls">
+      <div class="seg" id="sceneSeg">
+        <button data-scene="desk" class="active">1. Desk Entry</button>
+        <button data-scene="chapter">2. First Game (Ch. 3)</button>
+        <button data-scene="reference">3. Reference</button>
+        <button data-scene="editor">4. In-Editor ?</button>
+      </div>
+      <div class="seg" id="vpSeg">
+        <button data-vp="p4" class="active">1024×600 P4</button>
+        <button data-vp="tdeck">320×240 T-Deck</button>
+      </div>
+      <div class="seg" id="themeSeg">
+        <button data-theme="moy-light" class="active">Moy Day</button>
+        <button data-theme="moy-dark">Moy Night</button>
+        <button data-theme="blocks">Blocks</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="stage-note" id="stageNote"></div>
+    <div class="bezel" id="bezel">
+      <div class="tdeck-label" id="tdeckLabel" style="display:none">
+        <span>LILYGO T-DECK · 320×240 NATIVE</span>
+        <button class="tdeck-zoom-btn" id="zoomBtn">2× Preview</button>
+      </div>
+      <div class="tdeck-scaler" id="scaler">
+        <div class="viewport p4" id="viewport"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const VERBS = [
+  {
+    name: "spr", cat: "Sprites", sig: "spr(n, x, y, colorkey=-1, scale=1, flip=0)",
+    prose: "Draws 8×8 sprite tile n from your sheet at (x, y). Pass colorkey=0 to make black transparent.",
+    code: `<span class="bi">cls</span>(<span class="nm">1</span>)\n<span class="bi">spr</span>(<span class="nm">1</span>, <span class="nm">44</span>, <span class="nm">30</span>, <span class="nm">0</span>, scale=<span class="nm">2</span>)\n<span class="bi">spr</span>(<span class="nm">2</span>, <span class="nm">84</span>, <span class="nm">38</span>, <span class="nm">0</span>)`,
+    params: [["n", "tile id"], ["x, y", "screen pos"], ["colorkey", "transparent"], ["scale", "1, 2, 3..."]],
+    draw: drawVerbSpr
+  },
+  {
+    name: "map", cat: "Sprites", sig: "map(mx=0, my=0, w=None, h=None, sx=0, sy=0)",
+    prose: "Draws a room from your Map tab onto the screen. Use layers=1 to draw only solid tiles.",
+    code: `<span class="bi">cls</span>(<span class="nm">1</span>)\n<span class="bi">map</span>(<span class="nm">0</span>, <span class="nm">0</span>, <span class="nm">16</span>, <span class="nm">10</span>, <span class="nm">0</span>, <span class="nm">0</span>)\n<span class="bi">spr</span>(<span class="nm">1</span>, <span class="nm">56</span>, <span class="nm">44</span>, <span class="nm">0</span>)`,
+    params: [["mx, my", "start cell"], ["w, h", "size in tiles"], ["sx, sy", "screen pos"], ["layers", "flag mask"]],
+    draw: drawVerbMap
+  },
+  {
+    name: "btn", cat: "Input", sig: "btn(name, player=None)",
+    prose: "True while a button is held: 'left', 'right', 'up', 'down', 'a', 'b', or 'run'.",
+    code: `<span class="kw">if</span> <span class="bi">btn</span>(<span class="st">"right"</span>):\n    x += <span class="nm">2</span>\n<span class="kw">if</span> <span class="bi">btnp</span>(<span class="st">"a"</span>):\n    <span class="bi">sfx</span>(<span class="nm">0</span>)`,
+    params: [["name", "button name"], ["btnp()", "press edge only"], ["player", "0, 1, or None"]],
+    draw: drawVerbBtn
+  },
+  {
+    name: "sfx", cat: "Audio", sig: "sfx(n, chan=None)",
+    prose: "Plays sound effect n from your Music tab bank. Use beep(440, 0.1) for a quick tone with no bank.",
+    code: `<span class="kw">if</span> got_coin:\n    score += <span class="nm">1</span>\n    <span class="bi">sfx</span>(<span class="nm">0</span>)  <span class="cm"># coin chime</span>`,
+    params: [["n", "sound id 0.."], ["chan", "0..3 or auto"]],
+    draw: drawVerbSfx
+  },
+  {
+    name: "circ", cat: "Draw", sig: "circ(cx, cy, r, c)",
+    prose: "Draws a filled circle centered at (cx, cy) with radius r and MOY64 color c (0–63).",
+    code: `<span class="bi">cls</span>(<span class="nm">1</span>)\n<span class="bi">circ</span>(<span class="nm">64</span>, <span class="nm">40</span>, <span class="nm">22</span>, <span class="nm">10</span>)\n<span class="bi">circb</span>(<span class="nm">64</span>, <span class="nm">40</span>, <span class="nm">22</span>, <span class="nm">9</span>)`,
+    params: [["cx, cy", "center"], ["r", "radius px"], ["c", "MOY64 0..63"]],
+    draw: drawVerbCirc
+  },
+  {
+    name: "cls", cat: "Draw", sig: "cls(c=0)",
+    prose: "Clears the 320×240 canvas to color c at the start of _draw(). Default 0 is black.",
+    code: `<span class="kw">def</span> _draw():\n    <span class="bi">cls</span>(<span class="nm">12</span>)  <span class="cm"># sky blue</span>\n    <span class="bi">rect</span>(<span class="nm">0</span>, <span class="nm">60</span>, <span class="nm">128</span>, <span class="nm">20</span>, <span class="nm">11</span>)`,
+    params: [["c", "MOY64 color (0=black)"]],
+    draw: drawVerbCls
+  },
+  {
+    name: "fget", cat: "Sprites", sig: "fget(n, b)",
+    prose: "Checks flag bit b (0–7) on tile n. Combine with mget() to test if a tile is solid.",
+    code: `tile = <span class="bi">mget</span>(x // <span class="nm">8</span>, y // <span class="nm">8</span>)\n<span class="kw">if</span> <span class="kw">not</span> <span class="bi">fget</span>(tile, <span class="nm">0</span>):\n    hero_x = x`,
+    params: [["n", "tile id"], ["b", "flag 0..7"]],
+    draw: drawVerbFget
+  }
+];
+
+const CHAPTERS = [
+  { id: 1, title: "Draw a Hero", tab: "Sprites", mins: "2 min", done: true },
+  { id: 2, title: "Build a Room", tab: "Map", mins: "3 min", done: true },
+  { id: 3, title: "Make It Move", tab: "Blocks / Code", mins: "3 min", done: false },
+  { id: 4, title: "Add a Sound", tab: "Music", mins: "2 min", done: false },
+  { id: 5, title: "Play It!", tab: "Play", mins: "1 min", done: false },
+  { id: 6, title: "Save & Name", tab: "Config", mins: "1 min", done: false }
+];
+
+const state = {
+  scene: "desk",
+  vp: "p4",
+  theme: "moy-light",
+  kidsDesk: false,
+  chapter: 3,
+  codeMode: "blocks",
+  refCat: "All",
+  refVerb: "spr",
+  editorTab: "code",
+  caretVerb: "spr",
+  tdeckZoom: 2,
+  heroX: 48,
+  heroY: 36,
+  tdeckStep: 0
+};
+
+const HERO_PIXELS = [
+  "00BBBB00",
+  "0BBBBBB0",
+  "BB70B70B",
+  "BB77B77B",
+  "BBBBBBBB",
+  "0B3333B0",
+  "00B00B00",
+  "0B0000B0"
+];
+const MOY = {
+  "0": "#000000", "1": "#1d2b53", "3": "#008751", "4": "#ab5236",
+  "7": "#fff1e8", "8": "#ff004d", "9": "#ffa300", "A": "#ffec27",
+  "B": "#00e436", "C": "#29adff", "D": "#83769c", "F": "#ffccaa"
+};
+
+function drawHero(ctx, x, y, scale) {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const ch = HERO_PIXELS[r][c];
+      if (ch === "0") continue;
+      ctx.fillStyle = MOY[ch] || "#00e436";
+      ctx.fillRect(x + c * scale, y + r * scale, scale, scale);
+    }
+  }
+}
+
+function drawRoom(ctx, w, h) {
+  ctx.fillStyle = "#1d2b53";
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#ab5236";
+  for (let x = 0; x < w; x += 16) {
+    ctx.fillRect(x, 0, 15, 10);
+    ctx.fillRect(x, h - 12, 15, 12);
+  }
+  for (let y = 10; y < h - 12; y += 12) {
+    ctx.fillRect(0, y, 10, 11);
+    ctx.fillRect(w - 10, y, 10, 11);
+  }
+  ctx.fillStyle = "#ffec27";
+  ctx.fillRect(w - 34, 24, 8, 8);
+  ctx.fillStyle = "#ffa300";
+  ctx.fillRect(w - 32, 26, 4, 4);
+}
+
+function drawVerbSpr(ctx, w, h) {
+  ctx.fillStyle = "#1d2b53"; ctx.fillRect(0, 0, w, h);
+  drawHero(ctx, 28, 22, 3);
+  ctx.fillStyle = "#ffec27"; ctx.fillRect(86, 36, 12, 12);
+  ctx.fillStyle = "#ffa300"; ctx.fillRect(89, 39, 6, 6);
+}
+function drawVerbMap(ctx, w, h) {
+  drawRoom(ctx, w, h);
+  drawHero(ctx, 48, 34, 2);
+}
+function drawVerbBtn(ctx, w, h) {
+  drawRoom(ctx, w, h);
+  ctx.fillStyle = "rgba(41,173,255,0.35)";
+  ctx.fillRect(26, 38, 26, 10);
+  drawHero(ctx, 56, 34, 2);
+  ctx.fillStyle = "#fff1e8"; ctx.font = "bold 9px monospace";
+  ctx.fillText("RIGHT ->", 42, 22);
+}
+function drawVerbSfx(ctx, w, h) {
+  ctx.fillStyle = "#1d2b53"; ctx.fillRect(0, 0, w, h);
+  const bars = [14, 24, 34, 20, 38, 28, 16, 10];
+  bars.forEach((bh, i) => {
+    ctx.fillStyle = i % 2 ? "#ffec27" : "#29adff";
+    ctx.fillRect(16 + i * 12, 56 - bh, 8, bh);
+  });
+  ctx.fillStyle = "#fff1e8"; ctx.font = "bold 9px monospace";
+  ctx.fillText("sfx(0) COIN", 24, 16);
+}
+function drawVerbCirc(ctx, w, h) {
+  ctx.fillStyle = "#1d2b53"; ctx.fillRect(0, 0, w, h);
+  ctx.beginPath(); ctx.arc(64, 40, 22, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffec27"; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = "#ffa300"; ctx.stroke();
+}
+function drawVerbCls(ctx, w, h) {
+  ctx.fillStyle = "#29adff"; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#00e436"; ctx.fillRect(0, 56, w, 24);
+}
+function drawVerbFget(ctx, w, h) {
+  drawRoom(ctx, w, h);
+  ctx.strokeStyle = "#ff004d"; ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, 14, 9);
+  drawHero(ctx, 18, 28, 2);
+  ctx.fillStyle = "#ffec27"; ctx.font = "bold 8px monospace";
+  ctx.fillText("FLAG 0: SOLID", 22, 62);
+}
+
+function updateNote() {
+  const notes = {
+    desk: "<strong>Desk Entry:</strong> Handbook sits as a first-class app on both the grown-up desk and Kids Desk. Click the <strong>Handbook</strong> tile to jump into your first game.",
+    chapter: "<strong>First-Game Path (Chapter 3):</strong> Picture-led steps come first, with a <strong>Blocks ↔ Code</strong> switch and a live MOY64 preview you can steer right on the page.",
+    reference: "<strong>Reference:</strong> Generated from <code>docs/moy_cart_api.md</code>. Every verb leads with its 3–6 line example and rendered MOY64 output picture; prose comes second.",
+    editor: "<strong>In-Editor ?:</strong> On 1024×600 the book docks beside the Editor (344px). Switch between <strong>Code</strong> and <strong>Sprites</strong> tabs, or click any underlined verb in Code to look up the word under the caret."
+  };
+  document.getElementById("stageNote").innerHTML = notes[state.scene];
+}
+
+function render() {
+  const vp = document.getElementById("viewport");
+  const bezel = document.getElementById("bezel");
+  const tdLabel = document.getElementById("tdeckLabel");
+  const scaler = document.getElementById("scaler");
+
+  document.documentElement.setAttribute("data-theme", state.theme);
+  vp.className = "viewport " + state.vp;
+  bezel.className = state.vp === "tdeck" ? "bezel tdeck-bezel" : "bezel";
+  tdLabel.style.display = state.vp === "tdeck" ? "flex" : "none";
+
+  if (state.vp === "tdeck") {
+    const z = state.tdeckZoom;
+    vp.style.transform = `scale(${z})`;
+    scaler.style.width = (320 * z) + "px";
+    scaler.style.height = (240 * z) + "px";
+    document.getElementById("zoomBtn").textContent = z === 2 ? "1× Native" : "2× Preview";
+    vp.innerHTML = renderTDeck();
+  } else {
+    vp.style.transform = "none";
+    scaler.style.width = "auto";
+    scaler.style.height = "auto";
+    vp.innerHTML = renderP4();
+  }
+
+  updateNote();
+  wireCanvases();
+}
+
+function topBarP4(activeChip) {
+  return `
+    <div class="moy-bar">
+      <div class="bar-left">
+        <button class="moy-btn" onclick="go('desk')"><span class="dot"></span> moy</button>
+        ${activeChip ? `<span class="bar-chip">${activeChip}</span>` : `<span class="bar-chip inactive">Desk</span>`}
+      </div>
+      <div class="bar-right">
+        <div class="bar-status"><span>Wi-Fi</span><span>94%</span><span>15:42</span></div>
+      </div>
+    </div>`;
+}
+
+function renderP4() {
+  if (state.scene === "desk") {
+    const icons = state.kidsDesk ? [
+      { ico: "🎨", name: "Paint", bg: "#ffd23f", fg: "#1a1530", click: "" },
+      { ico: "🎵", name: "Music", bg: "#ff77a8", fg: "#ffffff", click: "" },
+      { ico: "📖", name: "Handbook", bg: "#4c3fd6", fg: "#ffffff", hl: true, click: "go('chapter')" },
+      { ico: "🖼️", name: "My Art", bg: "#29adff", fg: "#ffffff", click: "" },
+      { ico: "✨", name: "New Game", bg: "#00c853", fg: "#ffffff", click: "go('editor')" }
+    ] : [
+      { ico: "🎮", name: "Games", bg: "#29adff", fg: "#ffffff", click: "" },
+      { ico: "🛠️", name: "Editor", bg: "#6a35c4", fg: "#ffffff", click: "go('editor')" },
+      { ico: "📖", name: "Handbook", bg: "#4c3fd6", fg: "#ffffff", hl: true, click: "go('chapter')" },
+      { ico: "🧩", name: "Editor Jr", bg: "#ffa300", fg: "#1a1530", click: "go('chapter')" },
+      { ico: "🎨", name: "Paint", bg: "#ff77a8", fg: "#ffffff", click: "" },
+      { ico: "🎵", name: "Music", bg: "#00b894", fg: "#ffffff", click: "" }
+    ];
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("")}
+      <div class="desk-area">
+        <div class="desk-col ${state.kidsDesk ? "kids" : ""}">
+          ${icons.map(ic => `
+            <div class="desk-icon ${ic.hl ? "highlight" : ""}" onclick="${ic.click}">
+              <div class="desk-glyph" style="background:${ic.bg};color:${ic.fg}">${ic.ico}</div>
+              <div class="desk-label">${ic.name}</div>
+              ${ic.hl ? `<div class="desk-sub">Make a game</div>` : ""}
+            </div>`).join("")}
+        </div>
+        ${state.kidsDesk ? `
+          <div style="position:absolute;right:24px;bottom:20px">
+            <button class="btn" onclick="toggleKids()">Switch to Grown-up Desk</button>
+          </div>
+        ` : `
+          <div class="desk-promo">
+            <span class="pill">📖 Handbook</span>
+            <div style="font-size:16px;font-weight:700">Make your first game in 12 minutes</div>
+            <div style="font-size:12px;color:var(--ink-dim);line-height:1.45">
+              Six tiny chapters that end in a playable cart—plus every verb with a live example picture.
+            </div>
+            <div style="display:flex;gap:8px;margin-top:4px">
+              <button class="btn primary" onclick="go('chapter')">Open Handbook</button>
+              <button class="btn" onclick="go('reference')">Verb Reference</button>
+            </div>
+            <div style="border-top:1px solid var(--line);padding-top:10px;display:flex;justify-content:space-between;align-items:center">
+              <span style="font-size:11px;color:var(--ink-dim)">Preview Kids Desk layout</span>
+              <button class="btn sm" onclick="toggleKids()">Kids Desk</button>
+            </div>
+          </div>
+        `}
+      </div>`;
+  }
+
+  if (state.scene === "chapter") {
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("📖 Handbook")}
+      <div class="window">
+        <div class="win-head">
+          <div class="win-title">📖 Moybyte Handbook</div>
+          <div class="win-tabs">
+            <button class="win-tab active" onclick="go('chapter')">Make Your First Game</button>
+            <button class="win-tab" onclick="go('reference')">Verb Reference</button>
+          </div>
+          <div class="win-ctrls">
+            <button class="btn sm primary" onclick="go('editor')">Dock beside Editor</button>
+            <button class="win-ctrl" onclick="go('desk')">✕</button>
+          </div>
+        </div>
+        <div class="book-body">
+          <div class="book-rail">
+            <div class="rail-head">First Game · 6 Chapters</div>
+            ${CHAPTERS.map(ch => `
+              <button class="chap-item ${ch.id === state.chapter ? "active" : ""} ${ch.done ? "done" : ""}" onclick="setChapter(${ch.id})">
+                <span class="chap-num">${ch.done ? "✓" : ch.id}</span>
+                <span class="chap-txt">${ch.title}<span class="chap-meta">${ch.tab} · ${ch.mins}</span></span>
+              </button>`).join("")}
+          </div>
+          <div class="book-page">
+            <div class="page-top">
+              <div>
+                <span class="pill">Chapter ${state.chapter} of 6 · 3 min</span>
+                <div class="page-title" style="margin-top:6px">Make Your Hero Move</div>
+                <div class="page-sub">Press a direction → your hero hops across the room.</div>
+              </div>
+              <button class="btn primary" onclick="go('editor')">Open in Editor →</button>
+            </div>
+
+            <div class="step-strip">
+              <div class="step-card">
+                <div class="step-badge"><span>1</span> Pick Input</div>
+                <div class="step-pic">
+                  <div class="blk in" style="margin:0">if <span class="blk-slot">➡ right</span></div>
+                </div>
+                <div class="step-cap">Watch for the Right key</div>
+              </div>
+              <div class="step-card">
+                <div class="step-badge"><span>2</span> Move X</div>
+                <div class="step-pic">
+                  <div class="blk ac" style="margin:0">change x by <span class="blk-slot">+2</span></div>
+                </div>
+                <div class="step-cap">Slide hero 2 pixels right</div>
+              </div>
+              <div class="step-card">
+                <div class="step-badge"><span>3</span> Press Play</div>
+                <div class="step-pic">
+                  <span style="padding:6px 14px;border-radius:7px;background:var(--ok);color:#fff;font-weight:700;font-size:13px">▶ Play</span>
+                </div>
+                <div class="step-cap">Steer your hero live!</div>
+              </div>
+            </div>
+
+            <div class="try-box">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <strong style="font-size:12px">Blocks first — or see the same in Code</strong>
+                  <div class="mode-pills">
+                    <button class="${state.codeMode === "blocks" ? "active" : ""}" onclick="setCodeMode('blocks')">Blocks</button>
+                    <button class="${state.codeMode === "code" ? "active" : ""}" onclick="setCodeMode('code')">Code</button>
+                  </div>
+                </div>
+                ${state.codeMode === "blocks" ? `
+                  <div class="block-stack">
+                    <div class="blk ev">every frame (_update)</div>
+                    <div class="blk in">if button <span class="blk-slot">right</span> held</div>
+                    <div class="blk ac">change <span class="blk-slot">x</span> by <span class="blk-slot">2</span></div>
+                    <div class="blk dr">draw sprite <span class="blk-slot">#1</span> at <span class="blk-slot">x</span> <span class="blk-slot">y</span></div>
+                  </div>
+                ` : `
+                  <div class="code-pre"><span class="kw">def</span> _update():
+    <span class="kw">if</span> <span class="bi">btn</span>(<span class="st">"right"</span>): x += <span class="nm">2</span>
+    <span class="kw">if</span> <span class="bi">btn</span>(<span class="st">"left"</span>):  x -= <span class="nm">2</span>
+
+<span class="kw">def</span> _draw():
+    <span class="bi">cls</span>(<span class="nm">1</span>); <span class="bi">map</span>()
+    <span class="bi">spr</span>(<span class="nm">1</span>, x, y, <span class="nm">0</span>)</div>
+                `}
+              </div>
+              <div class="canvas-card">
+                <canvas id="chapterCanvas" class="pixel" width="128" height="80" style="width:192px;height:120px"></canvas>
+                <div class="dpad-row">
+                  <button class="dpad-btn" onclick="moveHero(-8,0)">◀</button>
+                  <button class="dpad-btn" onclick="moveHero(0,-8)">▲</button>
+                  <button class="dpad-btn" onclick="moveHero(0,8)">▼</button>
+                  <button class="dpad-btn" onclick="moveHero(8,0)">▶</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (state.scene === "reference") {
+    const cats = ["All", "Draw", "Sprites", "Input", "Audio"];
+    const list = state.refCat === "All" ? VERBS : VERBS.filter(v => v.cat === state.refCat);
+    const v = VERBS.find(x => x.name === state.refVerb) || VERBS[0];
+    return `
+      <div class="bg-circles"><div class="c1"></div><div class="c2"></div></div>
+      ${topBarP4("📖 Handbook")}
+      <div class="window">
+        <div class="win-head">
+          <div class="win-title">📖 Moybyte Handbook</div>
+          <div class="win-tabs">
+            <button class="win-tab" onclick="go('chapter')">Make Your First Game</button>
+            <button class="win-tab active" onclick="go('reference')">Verb Reference</button>
+          </div>
+          <div class="win-ctrls">
+            <span style="font-size:11px;color:var(--ink-dim);margin-right:6px">Generated from docs/moy_cart_api.md</span>
+            <button class="win-ctrl" onclick="go('desk')">✕</button>
+          </div>
+        </div>
+        <div class="ref-layout">
+          <div class="ref-list">
+            <div class="ref-cats">
+              ${cats.map(c => `<button class="cat-chip ${state.refCat === c ? "active" : ""}" onclick="setRefCat('${c}')">${c}</button>`).join("")}
+            </div>
+            ${list.map(item => `
+              <button class="verb-row ${item.name === v.name ? "active" : ""}" onclick="setRefVerb('${item.name}')">
+                <span>${item.name}()</span>
+                <span class="verb-tag">${item.cat}</span>
+              </button>`).join("")}
+          </div>
+          <div class="ref-main">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div class="ref-sig">${v.sig}</div>
+              <span class="pill">${v.cat}</span>
+            </div>
+            <div class="ref-hero">
+              <div>
+                <div style="font-size:11px;font-weight:700;color:var(--ink-dim);text-transform:uppercase;letter-spacing:0.05em">Example</div>
+                <div class="code-pre" style="margin-top:6px">${v.code}</div>
+              </div>
+              <div class="canvas-card">
+                <div style="font-size:10px;font-weight:700;color:var(--ink-dim)">OUTPUT PICTURE</div>
+                <canvas id="refCanvas" class="pixel" width="128" height="80" style="width:176px;height:110px"></canvas>
+              </div>
+            </div>
+            <div class="ref-prose">${v.prose}</div>
+            <div class="param-grid">
+              ${v.params.map(([p, d]) => `<div class="param-pill"><code>${p}</code> — ${d}</div>`).join("")}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // Scene 4: In-Editor ? (Docked Split View)
+  const cv = VERBS.find(x => x.name === state.caretVerb) || VERBS[0];
+  return `
+    <div class="editor-shell">
+      <div class="ed-bar">
+        <div class="ed-left">
+          <span class="ed-cart">⭐ Star Hop</span>
+          <div class="ed-tabs">
+            <button class="ed-tab">Config</button>
+            <button class="ed-tab">Blocks</button>
+            <button class="ed-tab ${state.editorTab === "code" ? "active" : ""}" onclick="setEditorTab('code')">Code</button>
+            <button class="ed-tab ${state.editorTab === "sprites" ? "active" : ""}" onclick="setEditorTab('sprites')">Sprites</button>
+            <button class="ed-tab">Map</button>
+            <button class="ed-tab">Music</button>
+          </div>
+        </div>
+        <div class="ed-actions">
+          <button class="btn sm">↶</button>
+          <button class="btn sm">↷</button>
+          <button class="help-btn" title="Handbook docked">?</button>
+          <button class="play-btn">▶ Play</button>
+        </div>
+      </div>
+      <div class="ed-split">
+        <div class="ed-pane">
+          <div class="pane-head">
+            <span>${state.editorTab === "code" ? "main.py · Click any underlined verb to move caret" : "Sprites · Tile #1 (8×8)"}</span>
+            <span style="font-size:11px;color:var(--ink-dim)">${state.editorTab === "code" ? "Ln 8, Col 5" : "Hero"}</span>
+          </div>
+          ${state.editorTab === "code" ? `
+            <div class="code-ed-body">
+              <div class="code-line"><span class="ln">1</span><span>x, y = <span class="nm">48</span>, <span class="nm">36</span></span></div>
+              <div class="code-line"><span class="ln">2</span><span></span></div>
+              <div class="code-line"><span class="ln">3</span><span><span class="kw">def</span> _update():</span></div>
+              <div class="code-line"><span class="ln">4</span><span>    <span class="kw">if</span> <span class="bi tok-link ${state.caretVerb==='btn'?'caret':''}" onclick="setCaret('btn')">btn</span>(<span class="st">"right"</span>): x += <span class="nm">2</span></span></div>
+              <div class="code-line"><span class="ln">5</span><span>    <span class="kw">if</span> <span class="bi tok-link ${state.caretVerb==='btn'?'caret':''}" onclick="setCaret('btn')">btn</span>(<span class="st">"a"</span>):     <span class="bi tok-link ${state.caretVerb==='sfx'?'caret':''}" onclick="setCaret('sfx')">sfx</span>(<span class="nm">0</span>)</span></div>
+              <div class="code-line"><span class="ln">6</span><span></span></div>
+              <div class="code-line"><span class="ln">7</span><span><span class="kw">def</span> _draw():</span></div>
+              <div class="code-line"><span class="ln">8</span><span>    <span class="bi tok-link ${state.caretVerb==='cls'?'caret':''}" onclick="setCaret('cls')">cls</span>(<span class="nm">1</span>)</span></div>
+              <div class="code-line"><span class="ln">9</span><span>    <span class="bi tok-link ${state.caretVerb==='map'?'caret':''}" onclick="setCaret('map')">map</span>(<span class="nm">0</span>, <span class="nm">0</span>, <span class="nm">16</span>, <span class="nm">10</span>)</span></div>
+              <div class="code-line"><span class="ln">10</span><span>    <span class="bi tok-link ${state.caretVerb==='spr'?'caret':''}" onclick="setCaret('spr')">spr</span>(<span class="nm">1</span>, x, y, <span class="nm">0</span>)</span></div>
+            </div>
+          ` : `
+            <div class="sprite-grid-wrap">
+              <div class="sp-grid">
+                ${HERO_PIXELS.join("").split("").map(ch => `<div class="sp-cell" style="background:${MOY[ch] || '#1d2b53'}"></div>`).join("")}
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;font-size:12px">
+                <strong>Tools</strong>
+                <div style="display:flex;gap:4px">
+                  <span class="btn sm primary">✏️ Pen</span>
+                  <span class="btn sm">🪣 Fill</span>
+                  <span class="btn sm">⬜ Box</span>
+                </div>
+                <strong style="margin-top:6px">Flags (fget)</strong>
+                <div style="display:flex;gap:4px">
+                  <span class="pill">0: Solid</span>
+                  <span class="btn sm">1</span><span class="btn sm">2</span>
+                </div>
+              </div>
+            </div>
+          `}
+        </div>
+        <div class="dock-book">
+          <div class="pane-head">
+            <span>📖 ${state.editorTab === "code" ? `Word under caret: ${cv.name}()` : "Chapter 1: Draw a Hero"}</span>
+            <button class="btn sm" onclick="go('reference')">Full Book</button>
+          </div>
+          <div class="dock-content">
+            ${state.editorTab === "code" ? `
+              <div class="ref-sig" style="font-size:13px">${cv.sig}</div>
+              <div class="canvas-card">
+                <canvas id="dockCanvas" class="pixel" width="128" height="80" style="width:192px;height:120px"></canvas>
+              </div>
+              <div class="code-pre" style="margin-top:0">${cv.code}</div>
+              <div style="font-size:12px;line-height:1.45;color:var(--ink)">${cv.prose}</div>
+              <div style="display:flex;gap:6px;margin-top:auto">
+                <button class="btn primary sm" style="flex:1">Insert snippet</button>
+                <button class="btn sm" onclick="go('reference')">More verbs</button>
+              </div>
+            ` : `
+              <span class="pill">Sprites Tab Help</span>
+              <div style="font-size:15px;font-weight:700">Draw your 8×8 Hero</div>
+              <div class="step-card">
+                <div class="step-badge"><span>1</span> Pick bright green</div>
+                <div class="step-cap">Tap a color swatch, then paint on the 8×8 grid.</div>
+              </div>
+              <div class="step-card">
+                <div class="step-badge"><span>2</span> Leave black for clear</div>
+                <div class="step-cap">Color 0 (black) turns invisible with <code>spr(1, x, y, 0)</code>.</div>
+              </div>
+              <button class="btn primary" onclick="setEditorTab('code')">Next: Move Hero in Code →</button>
+            `}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderTDeck() {
+  if (state.scene === "desk") {
+    return `
+      <div class="td-bar"><span>moy · Home</span><span>Wi-Fi · 94%</span></div>
+      <div class="td-body">
+        <div class="td-grid">
+          <div class="td-tile">🎮<span>Games</span></div>
+          <div class="td-tile" onclick="go('editor')">🛠️<span>Editor</span></div>
+          <div class="td-tile hl" onclick="go('chapter')">📖<span>Handbook</span></div>
+          <div class="td-tile">🎨<span>Paint</span></div>
+          <div class="td-tile">🎵<span>Music</span></div>
+          <div class="td-tile">⚙️<span>Settings</span></div>
+        </div>
+        <div class="td-foot"><span>WASD move · Enter open</span><span>Handbook selected</span></div>
+      </div>`;
+  }
+  if (state.scene === "chapter") {
+    return `
+      <div class="td-bar">
+        <button class="td-btn" onclick="go('desk')">← Home</button>
+        <span>Ch 3/6 · Make It Move</span>
+        <button class="td-btn" onclick="setCodeMode(state.codeMode==='blocks'?'code':'blocks')">${state.codeMode==='blocks'?'Code':'Blocks'}</button>
+      </div>
+      <div class="td-body">
+        <div class="td-card">
+          <div style="display:flex;gap:8px;align-items:center">
+            <canvas id="chapterCanvas" class="pixel" width="128" height="80" style="width:112px;height:70px;flex-shrink:0"></canvas>
+            <div style="font-size:10px;line-height:1.35">
+              <strong>Move right when held:</strong><br>
+              ${state.codeMode === "blocks"
+                ? `<span style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#5a4fcf;color:#fff">if right held</span><br><span style="display:inline-block;margin-top:2px;padding:2px 5px;border-radius:4px;background:#1e78c8;color:#fff">x + 2</span>`
+                : `<code style="font-family:var(--font-mono);font-size:9px">if btn("right"):<br>&nbsp;&nbsp;x += 2</code>`}
+            </div>
+          </div>
+          <div style="display:flex;gap:4px;margin-top:auto">
+            <button class="td-btn" onclick="moveHero(-8,0)">◀</button>
+            <button class="td-btn" onclick="moveHero(8,0)">▶</button>
+            <span style="font-size:9px;color:var(--ink-dim);margin-left:auto">Try steering hero</span>
+          </div>
+        </div>
+        <div class="td-foot">
+          <button class="td-btn" onclick="go('reference')">Verbs</button>
+          <span>Step 2 of 3</span>
+          <button class="td-btn primary" onclick="go('editor')">Open Editor →</button>
+        </div>
+      </div>`;
+  }
+  if (state.scene === "reference") {
+    const v = VERBS.find(x => x.name === state.refVerb) || VERBS[0];
+    const idx = VERBS.findIndex(x => x.name === v.name);
+    const next = VERBS[(idx + 1) % VERBS.length].name;
+    return `
+      <div class="td-bar">
+        <button class="td-btn" onclick="go('chapter')">← Book</button>
+        <span>Ref · ${v.name}()</span>
+        <button class="td-btn" onclick="setRefVerb('${next}')">Next →</button>
+      </div>
+      <div class="td-body">
+        <div class="td-card">
+          <div style="display:flex;gap:7px">
+            <canvas id="refCanvas" class="pixel" width="128" height="80" style="width:104px;height:65px;flex-shrink:0"></canvas>
+            <div class="code-pre" style="margin:0;padding:4px 6px;font-size:8.5px;line-height:1.35;flex:1">${v.code}</div>
+          </div>
+          <div style="font-size:9.5px;line-height:1.35;color:var(--ink)">${v.prose}</div>
+        </div>
+        <div class="td-foot">
+          <span>A/D: switch verb</span>
+          <span>${idx + 1} / ${VERBS.length}</span>
+        </div>
+      </div>`;
+  }
+  // T-Deck In-Editor ? (full-screen sheet pushed on back stack)
+  const cv = VERBS.find(x => x.name === state.caretVerb) || VERBS[0];
+  return `
+    <div class="td-bar" style="background:var(--accent);color:var(--accent-ink)">
+      <button class="td-btn" onclick="go('chapter')">← Back to Editor</button>
+      <span>? ${cv.name}()</span>
+      <span>Sheet</span>
+    </div>
+    <div class="td-body">
+      <div class="td-card">
+        <div style="font-family:var(--font-mono);font-size:9.5px;font-weight:700;color:var(--accent)">${cv.sig}</div>
+        <div style="display:flex;gap:7px;align-items:center">
+          <canvas id="dockCanvas" class="pixel" width="128" height="80" style="width:96px;height:60px;flex-shrink:0"></canvas>
+          <div class="code-pre" style="margin:0;padding:4px 6px;font-size:8.5px;line-height:1.35;flex:1">${cv.code}</div>
+        </div>
+        <div style="font-size:9.5px;color:var(--ink-dim)">${cv.prose}</div>
+      </div>
+      <div class="td-foot">
+        <span>Opened from Code caret</span>
+        <button class="td-btn primary" onclick="go('desk')">Insert &amp; Back</button>
+      </div>
+    </div>`;
+}
+
+function wireCanvases() {
+  const ch = document.getElementById("chapterCanvas");
+  if (ch) {
+    const ctx = ch.getContext("2d");
+    drawRoom(ctx, ch.width, ch.height);
+    drawHero(ctx, state.heroX, state.heroY, 2);
+  }
+  const rc = document.getElementById("refCanvas");
+  if (rc) {
+    const v = VERBS.find(x => x.name === state.refVerb) || VERBS[0];
+    v.draw(rc.getContext("2d"), rc.width, rc.height);
+  }
+  const dc = document.getElementById("dockCanvas");
+  if (dc) {
+    const cv = VERBS.find(x => x.name === state.caretVerb) || VERBS[0];
+    cv.draw(dc.getContext("2d"), dc.width, dc.height);
+  }
+}
+
+function go(s) {
+  state.scene = s;
+  document.querySelectorAll("#sceneSeg button").forEach(b => b.classList.toggle("active", b.dataset.scene === s));
+  render();
+}
+function toggleKids() { state.kidsDesk = !state.kidsDesk; render(); }
+function setChapter(id) { state.chapter = id; render(); }
+function setCodeMode(m) { state.codeMode = m; render(); }
+function setRefCat(c) { state.refCat = c; render(); }
+function setRefVerb(n) { state.refVerb = n; render(); }
+function setEditorTab(t) { state.editorTab = t; render(); }
+function setCaret(n) { state.caretVerb = n; render(); }
+function moveHero(dx, dy) {
+  state.heroX = Math.max(12, Math.min(98, state.heroX + dx));
+  state.heroY = Math.max(12, Math.min(50, state.heroY + dy));
+  wireCanvases();
+}
+
+document.querySelectorAll("#sceneSeg button").forEach(b => b.addEventListener("click", () => go(b.dataset.scene)));
+document.querySelectorAll("#vpSeg button").forEach(b => b.addEventListener("click", () => {
+  state.vp = b.dataset.vp;
+  document.querySelectorAll("#vpSeg button").forEach(x => x.classList.toggle("active", x === b));
+  render();
+}));
+document.querySelectorAll("#themeSeg button").forEach(b => b.addEventListener("click", () => {
+  state.theme = b.dataset.theme;
+  document.querySelectorAll("#themeSeg button").forEach(x => x.classList.toggle("active", x === b));
+  render();
+}));
+document.getElementById("zoomBtn").addEventListener("click", () => {
+  state.tdeckZoom = state.tdeckZoom === 2 ? 1 : 2;
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
