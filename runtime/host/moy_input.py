@@ -1220,8 +1220,9 @@ class TouchDriver(_Fields):
 
     def palm(self, small=0, large=0, near=0):
         """The palm rejection's bounds (moy_touch.h), as a board's
-        MOY_INPUT_TOUCH_SMALL, _LARGE and _NEAR set them."""
-        self._s.set.palm = _Palm(small, large, near)
+        MOY_INPUT_TOUCH_SMALL, _LARGE and _NEAR set them, with `always` as
+        the board task sets it beside them."""
+        self._s.set.palm = _Palm(small, large, near, True)
 
     @property
     def max(self):

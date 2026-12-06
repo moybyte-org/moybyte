@@ -137,7 +137,7 @@ def test_the_toggle_is_the_registrys_and_never_kept(dev_port):
 def test_the_toggle_sits_in_general_under_the_usb_drive():
     from runtime import settings_rows
     assert settings_rows.GENERAL[0] == "usb_pad"
-    src = (ROOT / "runtime" / "system" / "settings_rows.py").read_text()
+    src = Path(settings_rows.__file__).read_text()
     body = src[src.index('ui.link("usb_drive"'):]
     assert body.index("in GENERAL") < body.index('with ui.group(NAME_NO_KEYBOARD')
 
@@ -152,7 +152,7 @@ def test_the_drive_refuses_while_the_gamepad_has_the_port():
 
 def _wire_input(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "device"))
-    monkeypatch.syspath_prepend(str(ROOT / "runtime" / "system"))
+    monkeypatch.syspath_prepend(str(Path(usb_gamepad.__file__).parent))
     monkeypatch.setitem(sys.modules, "console", types.SimpleNamespace(Pointer=None))
     monkeypatch.delitem(sys.modules, "wire_input", raising=False)
     import wire_input

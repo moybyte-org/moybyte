@@ -11,6 +11,7 @@
 #include "moy_dev.h"
 #include "moy_dev_kinds.h"
 #include "moy_input.h"
+#include "moy_kmem.h"
 #include "moy_usb.h"
 
 #define HEAD 12u                // a record's head: event, n (u16), a, b (i32)
@@ -126,7 +127,7 @@ static void usb_close(uint32_t slot, uint32_t pid) {
     if (u->reader >= 0 && t != NULL) {
         moy_input_reader_free(t, u->reader);
     }
-    free(u->pend);
+    moy_kfree(u->pend);
     *u = (usb_t){ .reader = -1, .target = -1 };
     moy_usb_close(pid);
 }
@@ -147,7 +148,7 @@ static int32_t usb_open(uint32_t slot, uint32_t pid, uint32_t perms, const char 
     if (r < 0) {
         return r;
     }
-    u->pend = malloc(REC_MAX);
+    u->pend = moy_kalloc(REC_MAX, MOY_KMEM_LIBC);
     if (u->pend == NULL) {
         r = MOY_DEV_ENOMEM;
     } else if (moy_input_reader_kept(t, MOY_EV_BIT(MOY_EV_USB), &u->reader) != 0) {

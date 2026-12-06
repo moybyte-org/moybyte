@@ -640,6 +640,7 @@ SYSTEM_KEYS = {
     "crisp_pixels": (LOCAL, None),
     "diag_live": (LOCAL, None),
     "diag_sd": (LOCAL, None),
+    "usb_pad": (LOCAL, None),       # this console's USB port; never kept, every start OFF
     "boot_anim": (LOCAL, None),     # this console's own start, kept where it reads it
     "app_guard": (LOCAL, None),
     "wallpaper_guard": (LOCAL, None),
