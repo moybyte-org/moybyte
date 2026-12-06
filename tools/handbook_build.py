@@ -1,310 +1,22 @@
 #!/usr/bin/env python3
-"""Build the Handbook's pages (runtime/apps/handbook_app.py) from their
-sources, so the console's copy cannot drift from them:
-
-  * the verb reference from `docs/moy_cart_api.md`: a page per verb of its
-    `| call | does |` tables (and the lifecycle hooks'), its signatures and
-    its paragraph as the doc writes them, with the example, the picture
-    and the Python and Lua notes `docs/handbook/verbs.md` gives it;
-  * the first-game chapters (`docs/handbook/first_game.md`) and the tricks
-    (`docs/handbook/tricks.md`);
-  * the sample sprites and room the pictures draw with, the Handbook's
-    identity cart's (`system_carts/moybyte.handbook.moy`).
+"""Write the Handbook's pages (runtime/apps/handbook_app.py) as the module a
+board freezes, built from their sources by runtime/host/handbook_source.py
+so the console's copy cannot drift from them.
 
     tools/handbook_build.py module OUT     the frozen handbook_data.py
     tools/handbook_build.py check          parse every source, print the counts
 
 A board build writes the module into its staged modules (board.toml's
-`keep`); the host and the tests build the same data in memory (`build`),
-which `handbook_book` reaches when no `handbook_data` is frozen. Each page
-is raw-deflated JSON on its own, so a page read inflates that page alone.
-
-The sources' shape:
-
-    ## Page title                  a page (verbs.md: `## name`, a verb)
-    <!-- id=hero tab=paint -->      its id and the Editor tab its "?" opens
-    ### Step title                 a step; the words under it its paragraph
-    ```python picture frames=30    its code: `picture` draws it on the
-    ...                             160x120 stage after that many frames
-    ```                             (a verb's example always, but `text`),
-                                    `cart` runs it in tests as a whole cart
-    Python: ... / Lua: ...         a note for one language (verbs.md)
+`keep`); the host and the tests build the same data in memory
+(`handbook_source.build`), which `handbook_book` reaches when no
+`handbook_data` is frozen.
 """
 
-import json
 import os
-import re
 import sys
-import zlib
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-API = os.path.join("docs", "moy_cart_api.md")
-BOOK = os.path.join("docs", "handbook")
-CART = os.path.join("system_carts", "moybyte.handbook.moy")
-PARTS = (("first", "first_game.md"), ("tricks", "tricks.md"))
-
-# The window each page is deflated with: a page is a few hundred bytes, and
-# the inflater's window is RAM on a board.
-WBITS = 10
-
-# The API doc's sections whose verbs a cart calls by name (the rest -- the
-# moybyte module, a compiled cart's imports -- are the app guide's).
-SECTIONS = ("The shape of a cart", "Drawing", "Sprites, sheets & tilemaps",
-            "Scroll layers", "Scenes", "Input", "Multiplayer", "Pins",
-            "Audio", "State & utility")
-SKIP_SUBS = ("Moybyte-side verbs",)
-GROUP = {"The shape of a cart": "Lifecycle", "Sprites, sheets & tilemaps": "Sprites and maps",
-         "State & utility": "State and utility", "Files": "Files"}
-
-_CODE = re.compile(r"`([^`]+)`")
-_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
-
-
-def _read(*parts):
-    with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
-        return f.read()
-
-
-def plain(md):
-    """A table cell's Markdown as the words a page shows."""
-    md = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", md)
-    md = md.replace("**", "").replace("`", "").replace("\\|", "|")
-    md = re.sub(r"(?<![A-Za-z0-9])\*([^*]+)\*", r"\1", md)
-    md = re.sub(r"\s*(—\s*)?(moy core's, )?[Ss]ee below\.?", "", md)
-    return md.replace("<br>", " ").strip()
-
-
-def _section(title):
-    t = re.sub(r"\s*\(.*$", "", title).strip()
-    for s in SECTIONS:
-        if t == s or t.startswith(s):
-            return s
-    return None
-
-
-def verbs(text):
-    """The verbs of the API doc's tables, in its order: [{name, group,
-    sigs, words, also}], a name's rows (`scene()`, `scene(name)`) one verb."""
-    out = []
-    by = {}
-    sec = sub = None
-    cols = None
-    for ln in text.split("\n"):
-        if ln.startswith("## "):
-            sec, sub, cols = _section(ln[3:]), None, None
-            continue
-        if ln.startswith("### "):
-            sub, cols = ln[4:].strip(), None
-            continue
-        if not ln.startswith("|") or sec is None or sub in SKIP_SUBS:
-            cols = None if not ln.startswith("|") else cols
-            continue
-        cells = [c.strip() for c in re.split(r"(?<!\\)\|", ln.strip())[1:-1]]
-        if cols is None:
-            cols = cells if cells and cells[0] in ("call", "hook") else False
-            continue
-        if not cols or set(cells[0]) <= set("-: "):
-            continue
-        codes = _CODE.findall(cells[0])
-        if not codes:
-            continue
-        names = []
-        for c in codes:
-            m = _NAME.match(c.strip())
-            if m and m.group(0) not in names:
-                names.append(m.group(0))
-        if not names:
-            continue
-        words = plain(" ".join(cells[1:])) if cols[0] == "hook" else plain(cells[1])
-        if cols[0] == "hook" and len(cells) > 2:
-            words = plain(cells[1]).capitalize() + ". " + plain(cells[2]).capitalize() + "."
-        name = names[0]
-        v = by.get(name)
-        if v is None:
-            grp = GROUP.get(sub.split(" (")[0] if sub else "", None) or GROUP.get(sec, sec)
-            v = by[name] = {"name": name, "group": grp, "sigs": [],
-                            "words": [], "also": []}
-            out.append(v)
-        v["sigs"].extend(c for c in codes if _NAME.match(c.strip()))
-        v["words"].append(words)
-        for n in names[1:]:
-            if n not in v["also"] and n != name:
-                v["also"].append(n)
-    # A dotted name (`prefs.get`) answers to its head too, where no verb
-    # has that name.
-    for v in out:
-        head = v["name"].split(".")[0]
-        if head != v["name"] and head not in by and head not in v["also"]:
-            v["also"].append(head)
-            by[head] = v
-    return out
-
-
-def _meta(ln):
-    m = re.match(r"<!--(.*)-->", ln.strip())
-    if not m:
-        return None
-    out = {}
-    for part in m.group(1).split():
-        k, _, v = part.partition("=")
-        out[k] = v
-    return out
-
-
-def _flags(info):
-    out = {}
-    for w in info.split()[1:]:
-        k, _, v = w.partition("=")
-        out[k] = int(v) if v else True
-    return out
-
-
-def _paras(lines):
-    """Lines of prose as paragraphs, a blank line between two."""
-    out, cur = [], []
-    for ln in lines + [""]:
-        if ln.strip():
-            cur.append(ln.strip())
-        elif cur:
-            out.append(" ".join(cur))
-            cur = []
-    return out
-
-
-def pages(text, where):
-    """The pages of one source: [{id, title, tab, steps: [{h, p, c, pic, f,
-    cart, py, lua}]}]."""
-    out = []
-    page = step = None
-    prose = []
-    code = None
-
-    def close_step():
-        if step is not None:
-            notes = []
-            for p in _paras(prose):
-                if p.startswith("Lua: "):
-                    step["lua"] = p[5:]
-                elif p.startswith("Python: "):
-                    step["py"] = p[8:]
-                else:
-                    notes.append(p)
-            step["p"] = "\n\n".join(notes)
-        prose[:] = []
-
-    for ln in text.split("\n"):
-        if code is not None:
-            if ln.startswith("```"):
-                step["c"] = "\n".join(code) + "\n"
-                code = None
-            else:
-                code.append(ln)
-            continue
-        if ln.startswith("## "):
-            close_step()
-            page = {"title": ln[3:].strip(), "steps": []}
-            out.append(page)
-            step = None
-            continue
-        if page is None:
-            continue
-        meta = _meta(ln)
-        if meta is not None:
-            page.update(meta)
-            continue
-        if ln.startswith("### "):
-            close_step()
-            step = {"h": ln[4:].strip()}
-            page["steps"].append(step)
-            continue
-        if step is None:
-            if not ln.strip():
-                continue
-            step = {"h": ""}
-            page["steps"].append(step)
-        if ln.startswith("```"):
-            fl = _flags(ln[3:])
-            step["pic"] = 1 if fl.get("picture") or (where == "verbs" and not fl.get("text")) else 0
-            step["f"] = int(fl.get("frames", 1))
-            if fl.get("cart"):
-                step["cart"] = 1
-            code = []
-            continue
-        prose.append(ln)
-    close_step()
-    for p in out:
-        if "id" not in p and where != "verbs":
-            raise SystemExit("%s: page %r has no <!-- id=... -->" % (where, p["title"]))
-    return out
-
-
-def verb_pages(api_text, ex_text):
-    """The verb reference: a page per verb of the API doc, the examples'
-    file adding each its example, picture and notes. A verb the examples
-    name that the doc has not is an error: the doc is the source."""
-    vs = verbs(api_text)
-    known = dict((v["name"], v) for v in vs)
-    ex = dict((p["title"], p) for p in pages(ex_text, "verbs"))
-    for name in ex:
-        if name not in known:
-            raise SystemExit("%s names %r, which %s has no row for"
-                             % (os.path.join(BOOK, "verbs.md"), name, API))
-    out = []
-    for v in vs:
-        step = {"h": "\n".join(v["sigs"]), "p": " ".join(v["words"])}
-        e = ex.get(v["name"])
-        also = list(v["also"])
-        if e is not None:
-            also.extend(a for a in e.get("also", "").split(",") if a and a not in also)
-            for s in e["steps"]:
-                for k in ("c", "pic", "f", "py", "lua"):
-                    if k in s:
-                        step[k] = s[k]
-                if s.get("p"):
-                    step["p"] += "\n\n" + s["p"]
-        out.append({"id": "v." + v["name"], "title": v["name"], "group": v["group"],
-                    "also": also, "steps": [step]})
-    return out
-
-
-def collect(root=ROOT):
-    """Every page, in the book's order: (kind, page)."""
-    global ROOT
-    ROOT = root
-    out = []
-    for kind, fname in PARTS:
-        for p in pages(_read(BOOK, fname), fname):
-            out.append((kind, p))
-    for p in verb_pages(_read(API), _read(BOOK, "verbs.md")):
-        out.append(("verbs", p))
-    return out
-
-
-def _deflate(body):
-    comp = zlib.compressobj(9, zlib.DEFLATED, -WBITS)
-    return comp.compress(body) + comp.flush()
-
-
-def build(root=ROOT):
-    """The book as the frozen module holds it: {INDEX, BOOK, WBITS, SHEET,
-    MAP}. INDEX is a line a page, tab-separated: id, kind, group, title, the
-    Editor tab, the other names it answers to (space-separated), the
-    offset and the length of its body in BOOK."""
-    lines = []
-    blob = bytearray()
-    seen = set()
-    for kind, p in collect(root):
-        pid = p["id"]
-        if pid in seen:
-            raise SystemExit("two pages are %r" % pid)
-        seen.add(pid)
-        body = _deflate(json.dumps({"t": p["title"], "s": p["steps"]},
-                                   separators=(",", ":")).encode("utf-8"))
-        lines.append("\t".join((pid, kind, p.get("group", ""), p["title"], p.get("tab", ""),
-                                " ".join(p.get("also", ())), str(len(blob)), str(len(body)))))
-        blob += body
-    return {"INDEX": "\n".join(lines), "BOOK": bytes(blob), "WBITS": WBITS,
-            "SHEET": _read(CART, "sprites.moygfx"), "MAP": _read(CART, "map.moymap")}
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from runtime.handbook_source import build, collect  # noqa: E402
 
 
 def render_module(data):
@@ -318,6 +30,9 @@ def render_module(data):
 
 
 def main(argv):
+    if len(argv) == 2 and argv[1] in ("-h", "--help"):
+        sys.stdout.write(__doc__)
+        return 0
     if len(argv) >= 3 and argv[1] == "module":
         text = render_module(build())
         old = None

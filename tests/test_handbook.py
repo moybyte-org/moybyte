@@ -1,6 +1,6 @@
 """The Handbook (runtime/apps/handbook_app.py, #27 and #87): its pages are
-built from their sources (tools/handbook_build.py), every snippet and every
-chapter's game runs through the cart runtime, and the Editor opens it on the
+built from their sources (runtime/host/handbook_source.py), every snippet
+and every chapter's game runs through the cart runtime, and the Editor opens it on the
 page for the tab in front -- over the Editor on a handheld, Back coming back
 to it, and docked beside the panes on the desk."""
 
@@ -12,6 +12,7 @@ import pytest
 
 from runtime import host_app, host_canvas
 from runtime import handbook_book as hb
+from runtime import handbook_source
 from ws_helpers import build_ws_with_cart, no_unlock_banner
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +37,7 @@ CARTS = [(pid, i, st) for pid, i, st in CODE if st.get("cart")]
 
 def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
     api = (ROOT / "docs" / "moy_cart_api.md").read_text()
-    names = [v["name"] for v in handbook_build.verbs(api)]
+    names = [v["name"] for v in handbook_source.verbs(api)]
     assert BOOK.pages("verbs") == ["v." + n for n in names]
     for name in ("cls", "spr", "btn", "sfx", "pmem", "_update"):
         assert name in names
@@ -57,7 +58,7 @@ def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():
 
 def test_an_example_naming_no_verb_of_the_doc_fails_the_build():
     with pytest.raises(SystemExit, match="no row for"):
-        handbook_build.verb_pages("## Drawing\n\n| call | does |\n|---|---|\n| `cls(c=0)` | clear |\n",
+        handbook_source.verb_pages("## Drawing\n\n| call | does |\n|---|---|\n| `cls(c=0)` | clear |\n",
                                   "## clss\n```python\ncls(1)\n```\n")
 
 
@@ -67,7 +68,7 @@ def test_the_editor_tabs_have_their_pages():
 
 
 def test_the_frozen_module_is_the_book():
-    data = handbook_build.build()
+    data = handbook_source.build()
     ns = {}
     exec(handbook_build.render_module(data), ns)
     book = hb.Book(type("M", (), {k: ns[k] for k in ("INDEX", "BOOK", "WBITS", "SHEET", "MAP")}))

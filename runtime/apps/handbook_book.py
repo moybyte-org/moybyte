@@ -3,9 +3,9 @@ shows them).
 
 The pages are `handbook_data`, which a board build generates and freezes
 (tools/handbook_build.py, from docs/moy_cart_api.md and docs/handbook/);
-where none is frozen -- the host, the tests -- the same tool builds them
-from the checkout in memory. Each page's body is inflated when it is read,
-and only then.
+where none is frozen -- the host, the tests -- the host's
+runtime/host/handbook_source.py builds them from the checkout in memory.
+Each page's body is inflated when it is read, and only then.
 
 A step's picture is its code run through the cart API (`cart_api.make_api`)
 on a STAGE_W x STAGE_H layer of the canvas it is drawn on, with the
@@ -28,24 +28,16 @@ SOLID_TILE = 3
 
 
 def _host_data():
-    """The book built from the checkout, where no `handbook_data` is frozen:
-    the nearest parent of this file holding tools/handbook_build.py."""
+    """The book built from the checkout, where no `handbook_data` is frozen
+    (the host's `handbook_source`, which no board stages)."""
     try:
-        import os.path as _p
-        import sys
-        d = _p.dirname(_p.abspath(__file__))
-        while d and d != _p.dirname(d):
-            d = _p.dirname(d)
-            if _p.isfile(_p.join(d, "tools", "handbook_build.py")):
-                sys.path.insert(0, _p.join(d, "tools"))
-                try:
-                    import handbook_build
-                finally:
-                    sys.path.pop(0)
-                return handbook_build.build(d)
-    except (ImportError, NameError, AttributeError, OSError):
-        pass
-    return None
+        import handbook_source
+    except ImportError:
+        return None
+    try:
+        return handbook_source.build()
+    except OSError:
+        return None
 
 
 class Book:
