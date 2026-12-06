@@ -1,6 +1,7 @@
 """The Zero's serve loop (`zero_host.pump`): a turn that raises is said and
 the loop goes on, Ctrl-C still drops it to the REPL, and every turn feeds the
-kernel's task watchdog, which the loop's end stops feeding."""
+kernel's task watchdog, which the loop's end stops feeding; a join's wait
+inside a turn feeds it too, while it is armed."""
 
 import sys
 from pathlib import Path
@@ -34,6 +35,10 @@ class _Kernel:
 
     def __init__(self):
         self.log = []
+        self.armed = False
+
+    def watchdog(self):
+        return (self.armed, 15000, 0, 0)
 
     def feed(self):
         self.log.append("feed")
@@ -108,3 +113,38 @@ def test_every_turn_is_fed_and_ctrl_c_stops_the_feed(loop):
 def test_no_turn_neither_feeds_nor_arms(loop):
     loop.pump()
     assert loop.moy_kernel.log == ["rest"]
+
+
+class _Radio:
+    """moy_net's station half, joined to nothing: every network is silent."""
+
+    def __init__(self):
+        self.joins = []
+
+    def wifi_on(self):
+        pass
+
+    def wifi_connect(self, ssid, password):
+        self.joins.append(ssid)
+
+    def wifi_status(self):
+        return (True, False, False, 0, None, 201)
+
+    def wifi_disconnect(self):
+        pass
+
+
+@pytest.mark.parametrize("armed", [True, False])
+def test_an_improv_join_that_never_answers_feeds_the_watchdog_while_armed(
+        loop, monkeypatch, armed):
+    """Improv's join to a network that is not there waits its 15 s and then
+    walks back onto the saved networks (connect), all inside one turn: longer
+    than the watchdog's timeout, so the wait feeds it every poll while the
+    loop has it armed, and not at all before the loop (setup's join)."""
+    radio = _Radio()
+    monkeypatch.setattr(zero_host, "moy_net", radio)
+    monkeypatch.setattr(zero_host, "_networks", lambda: [{"ssid": "bench", "password": "x"}])
+    loop.moy_kernel.armed = armed
+    assert loop.ImprovBoard().join("nowhere", "pw") is None
+    assert radio.joins == ["nowhere", "bench", "bench"]
+    assert loop.moy_kernel.log == ["feed"] * (3 * 15000 // 250 if armed else 0)
