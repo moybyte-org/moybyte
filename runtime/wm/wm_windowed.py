@@ -914,7 +914,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     self.ws.procs.dropped(g)    # a running set's game ends with it
             # The z-order keeps its windows where they were; a new one opens
             # on top. The gone ones leave it before a new window is made,
-            # whose first draw (`prewarm`) walks it.
+            # whose first draw walks it.
             # A loop, not a comprehension: one would close over `alive`,
             # and a closed-over local is a cell made at every call.
             order = []
@@ -923,10 +923,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     order.append(g)
             self.z_order = order
             pushed = keys[-1] if keys and keys[-1] not in self.windows else None
+            lead = front if front in alive else pushed
             refused = None
             for depth, g in enumerate(keys):
                 if g not in self.windows:
-                    win = self._make_or_refuse(g, depth)
+                    win = self._make_or_refuse(g, depth, g != lead)
                     if win is None:
                         refused = [g] if refused is None else refused + [g]
                     else:
@@ -1031,16 +1032,16 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         _dx, _dy, dw, dh = self.desk_rect()
         return min(w, dw - 4 * fs), min(h, dh - 8 * fs)
 
-    def _make_or_refuse(self, kind, depth):
+    def _make_or_refuse(self, kind, depth, warm=True):
         """A window for `kind`, or None where its content buffer finds no
         memory even with the WM's caches given back and a collection
         (`_mint`): the window is refused, its kind closed at the frame's end
         and the person told, once, so a full PSRAM never fails every frame
-        after it."""
+        after it. `warm`: `_make_window`'s."""
         if kind in self._refused:
             return None
         try:
-            return self._make_window(kind, kind, depth)
+            return self._make_window(kind, kind, depth, warm)
         except MemoryError as exc:
             print("Moybyte window refused:", kind, _err_text(exc))
         self._refused.append(kind)
@@ -1049,7 +1050,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         ws.notices.notice("Not enough memory", "Close a window, then try again", "warn")
         return None
 
-    def _make_window(self, key, kind, depth):
+    def _make_window(self, key, kind, depth, warm=True):
+        """A window record for `kind` with its content buffer. `warm`: its
+        content drawn into the buffer now (`prewarm`), so a window opened
+        BEHIND another (the home window when it and the Editor spawn in one
+        navigation) shows its app, not a blank buffer. The window the stack
+        change focuses is made cold: the frame draws it live, its buffer
+        stale until then, and a reader before that draws it (`_fresh`)."""
         fs = self._fs()
         w, h = self._open_size(key, fs)
         title_h = _layout_base.metric("title", fs)
@@ -1062,7 +1069,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 win.saved = place[5]
                 self._set_full(win)
             self._build_content(win)
-            self.prewarm(win)
+            if warm:
+                self.prewarm(win)
             return win
         if key == "desktop" and self.play_intent == "dev":
             x, y = self._dev_place(w, h, fs)
@@ -1075,11 +1083,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             win.saved = (x, y, w, h)
             self._set_full(win)
         self._build_content(win)
-        # Prewarm: render the content ONCE into the fresh buffer, so a window
-        # created BEHIND another (e.g. the home window when it and the Editor
-        # spawn in one navigation) shows its app instead of a black retained
-        # buffer.
-        self.prewarm(win)
+        if warm:
+            self.prewarm(win)
         return win
 
     def _cascade(self, kind, w, h, title_h, depth, fs):
@@ -1382,10 +1387,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def _refit(self, win):
         """`win`'s rect set from outside a drag or a resize: its content
-        made again at that size, every retained stamp void."""
+        made again at that size, every retained stamp void. The desk's
+        backdrop cache holds the desk with no window on it, so it stands:
+        the shape change restores it whole (`_BackdropLayer.draw`)."""
         self._build_content(win)
         self._win_sig = None
-        self._backdrop_valid = False
         self.content_gen += 1
         self.ws.mark_dirty()
 

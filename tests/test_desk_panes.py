@@ -416,3 +416,74 @@ def test_a_page_beside_the_keys_owes_no_frame_for_a_focus_it_does_not_show(tmp_p
     finally:
         uitree_c.CEngine.paint = real
     assert owed == [], owed
+
+
+@pytest.mark.parametrize("bufs", (1, 3))
+def test_an_editor_opened_on_top_draws_its_page_once_before_it_shows(tmp_path, bufs):
+    """The window an open focuses is made cold: its first frame draws it
+    live, so its page is drawn once before the glass shows it (a prewarm
+    into its buffer drew it a second time, a whole desk Editor of input
+    phase on a board). The pickers' pictures, which a page asks for as it
+    draws and which land one a frame, each land a frame later than the
+    prewarm's ask had them; once they have, the glass is the warmed
+    window's."""
+    import editor_desk
+    desks = []
+    for name, warm in (("cold", False), ("warm", True)):
+        ws = host_app.build_workstation(str(tmp_path / name / "carts"), sys_size=(1024, 600),
+                                        panel_diagonal_in=7.0, font_scale=1, windowed=True)
+        ws.bar_layer.clock_text = lambda: "10:30"
+        no_unlock_banner(ws)
+        quiesce(ws)
+        ws.osk.keys_used()
+        ws.home.open_desk()
+        ws.wm.root_canvas.RETAINED_FRAMES = bufs
+        ws.pointer.visible = False
+        if warm:
+            real = ws.wm._make_or_refuse
+            ws.wm._make_or_refuse = lambda kind, depth, w=True, real=real: real(kind, depth)
+        drv = host_app.ConsoleDriver(ws)
+        for _ in range(3):
+            _NOW[0] += 33
+            drv.frame(DT)
+        desks.append((ws, drv))
+    whole = []
+    real_draw = editor_desk.EditorDesk._draw
+
+    def draw(self, dt):
+        whole.append(self.ws)
+        return real_draw(self, dt)
+    editor_desk.EditorDesk._draw = draw
+    try:
+        for ws, _drv in desks:
+            ws.open_in_editor(shelf_cart(ws, "Star Catcher"))
+        for i in range(6):
+            _NOW[0] += 33
+            for ws, drv in desks:
+                drv.frame(DT)
+            if i == 0:
+                assert whole.count(desks[0][0]) == 1, whole
+                assert whole.count(desks[1][0]) == 2      # the prewarm's and the frame's
+        a, b = (bytes(ws.wm.root_canvas._buf) for ws, _d in desks)
+        assert a == b, "the desks differ once their pictures landed"
+    finally:
+        editor_desk.EditorDesk._draw = real_draw
+
+
+def test_the_editors_bar_key_holds_while_the_desks_bar_shows_another_title(tmp_path):
+    """Each bar keys its title's moves apart (`BarLayer._fill_key`): a
+    frame that fills the desk's bar ("DESK") between two of the Editor's
+    leaves the Editor's `shown_gen` where it was. One count shared by both
+    moved on every frame either drew, and the desk Editor's split frames,
+    whose surround folds that gen, drew whole on every frame on a board."""
+    ws, drv = _desk(tmp_path, "Star Catcher", "settings", "cards", True)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(DT)
+    bar = ws.bar_layer
+    g = bar.shown_gen("menu")
+    bar.shown_gen("desk")
+    assert bar._title("desk") != bar._title("menu")
+    assert bar.shown_gen("menu") == g
+    bar.shown_gen("desk")
+    assert bar.shown_gen("menu") == g

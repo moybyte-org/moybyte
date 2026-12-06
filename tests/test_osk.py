@@ -9,7 +9,7 @@ import pytest
 from runtime import layout_base, ui_draw
 from runtime.console_osk import (ABC, K_BACK, K_CARET, K_CHAR, K_ENTER, K_HIDE, K_PAGE,
                                  K_SHIFT, K_SHOW, NUM, SYM)
-from ws_helpers import build_desktop_ws, build_ws, make_drv, open_cart, quiesce
+from ws_helpers import build_desktop_ws, build_ws, hold_ticks, make_drv, open_cart, quiesce
 
 DT = 1 / 30
 TOUCH = (("touch", "touch"), ("ble", "keys"))
@@ -343,6 +343,51 @@ def test_the_desk_moves_the_focused_window_above_it_and_back(tmp_path):
     assert win.y + win.h <= osk.rect[1]
     _tap(ws, drv, K_HIDE)
     assert (win.x, win.y, win.w, win.h) == before
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_the_window_it_moves_puts_the_desk_back_from_the_desks_cache(tmp_path, bufs):
+    """The window the keyboard moves above it is a shape change over a desk
+    that did not change: the frame puts the desk back from its cache (a
+    copy) rather than rendering it again, rising and going, and the glass
+    it leaves is the one the desk rendered again shows."""
+    import wm_desk
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.system.set("name", "")
+    wm = ws.wm
+    wm.root_canvas.RETAINED_FRAMES = bufs
+    ws.home.open_desk()
+    _frames(ws, drv)
+    ws.open_settings()
+    ws.settings_layer.show_row("name")
+    _frames(ws, drv, 4)
+    live = []
+    real_draw = wm_desk._BackdropLayer._draw_desktop
+
+    def draw_desktop(self, dt):
+        live.append(1)
+        return real_draw(self, dt)
+    wm_desk._BackdropLayer._draw_desktop = draw_desktop
+    try:
+        for step in ("rise", "go"):
+            if step == "rise":
+                drv.press("a")              # the Name field's edit opens
+            else:
+                _tap(ws, drv, K_HIDE)
+            _frames(ws, drv, 4)
+            assert ws.osk.shown == (step == "rise")
+            assert not live, "the desk rendered again under the moved window: " + step
+            got = bytes(wm.root_canvas._buf)
+            wm._backdrop_valid = False          # the desk rendered again, every buffer
+            wm._win_sig = None
+            wm.content_gen += 1
+            _frames(ws, drv, bufs + 1)
+            assert bytes(wm.root_canvas._buf) == got, step
+            del live[:]
+    finally:
+        wm_desk._BackdropLayer._draw_desktop = real_draw
 
 
 def _wifi_dialog(tmp_path, inputs):
