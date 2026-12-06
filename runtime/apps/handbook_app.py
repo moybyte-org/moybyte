@@ -46,6 +46,7 @@ ui.derive("two", cond="@desk && @wide")          # the rail beside the page
 ui.derive("one", cond="!two")
 ui.derive("paged", cond="two || view=page")
 ui.derive("stepping", cond="paged && step_word")
+ui.derive("stack", cond="@tall")                # the picture under the code
 
 # The page a "?" opens for an Editor tab no chapter names (a chapter's
 # `tab=` names the rest).
@@ -234,13 +235,15 @@ def _rows():
 
 
 def _step_body():
-    """A step, placed: its heading, its code beside its picture, its words
-    under them; the code and the words each scroll in their own room."""
-    with ui.split("col", sizes=(18, "3*", "2*"), gap=4):
+    """A step, placed: its heading, its code beside its picture (under it
+    where the room is taller than wide: the docked pane), its words under
+    them; the code and the words each scroll in their own room."""
+    with ui.split("col", sizes=(18, "3*", "2*", "2*"), gap=4):
         ui.label("{step_h}", face="title")
         with ui.split("row", sizes=("1*", "1*"), gap=6, shown="has_code"):
             ui.text_view("code", syntax="python", look="well")
-            ui.canvas("pic", draw_pic, reads=["pic_gen"], mark=False, shown="has_pic")
+            ui.canvas("pic", draw_pic, reads=["pic_gen"], mark=False, shown="has_pic && !stack")
+        ui.canvas("pic_under", draw_pic, reads=["pic_gen"], mark=False, shown="has_pic && stack")
         ui.text_view("words", face="ui", wrap="word")
 
 
