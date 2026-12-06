@@ -2919,35 +2919,38 @@ static mp_obj_t ui_api_view(mp_obj_t ctx) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_view_obj, ui_api_view);
 
+static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what);
+
 // api_lag_note(ctx, hist, bands, f, kind): frame f's slot of the lag history
-// `hist`, writable int32 words in slots of 2 + 2 * bands, from the pass begun
-// last (moy_ui_api_lag_note)
+// `hist`, writable int32 words in slots of MOY_UI_LAG_SLOT(bands), from the
+// pass begun last (moy_ui_api_lag_note)
 static mp_obj_t ui_api_lag_note(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t b;
     mp_get_buffer_raise(args[1], &b, MP_BUFFER_WRITE);
     int bands = mp_obj_get_int(args[2]);
-    int slots = (int)(b.len / (sizeof(int32_t) * (size_t)(2 + 2 * bands)));
+    int slots = (int)(b.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
     moy_ui_api_lag_note(ctx_of(args[0]), (int32_t *)b.buf, slots, bands,
                         mp_obj_get_int(args[3]), mp_obj_get_int(args[4]));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_note_obj, 5, 5, ui_api_lag_note);
 
-// api_lag(hist, bands, f, n, out) -> the bands the buffer frame f paints lags
-// by into `out` (writable int32 pairs), their count, -1 where it lags
-// otherwise (moy_ui_api_lag)
+// api_lag(hist, bands, f, n, r, out) -> the bands the buffer frame f paints
+// lags by inside R `r` (int32 x, y, w, h) into `out` (writable int32 pairs),
+// their count, -1 where it lags otherwise (moy_ui_api_lag)
 static mp_obj_t ui_api_lag(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t h, o;
     mp_get_buffer_raise(args[0], &h, MP_BUFFER_READ);
-    mp_get_buffer_raise(args[4], &o, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(args[5], &o, MP_BUFFER_WRITE);
     int bands = mp_obj_get_int(args[1]);
-    int slots = (int)(h.len / (sizeof(int32_t) * (size_t)(2 + 2 * bands)));
+    int slots = (int)(h.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
+    const int32_t *r = words_of(args[4], 4, 0, MP_ERROR_TEXT("r: 4 words"));
     return MP_OBJ_NEW_SMALL_INT(moy_ui_api_lag((const int32_t *)h.buf, slots, bands,
                                                mp_obj_get_int(args[2]), mp_obj_get_int(args[3]),
-                                               (int32_t *)o.buf,
+                                               r, (int32_t *)o.buf,
                                                (int)(o.len / (2 * sizeof(int32_t)))));
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_obj, 5, 5, ui_api_lag);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_obj, 6, 6, ui_api_lag);
 
 // int32 words of `o`, at least `n` of them, writable where `w`
 static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what) {

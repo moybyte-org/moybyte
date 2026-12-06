@@ -230,12 +230,10 @@ def _rows():
 def _step_body():
     """A step, placed: its heading, its code beside its picture (under it
     where the room is taller than wide: the docked pane), its words under
-    them; the code and the words each scroll in their own room. The code's
-    view stands on a step with none too, empty: a text view shown again
-    over new text draws the rows it drew before it hid."""
+    them; the code and the words each scroll in their own room."""
     with ui.split("col", sizes=(18, "3*", "2*", "2*"), gap=4):
         ui.label("{step_h}", face="title")
-        with ui.split("row", sizes=("1*", "1*"), gap=6):
+        with ui.split("row", sizes=("1*", "1*"), gap=6, shown="has_code"):
             ui.text_view("code", syntax="python", look="well")
             ui.canvas("pic", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && !stack")
         ui.canvas("pic_under", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && stack")
@@ -272,14 +270,6 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page)):
 
     _back_to = None             # how Back past the page goes back to who opened it
     _two = False                # the rail beside the page, as its last relayout found
-
-    def __init__(self, ctx, names=None):
-        uitree_app.App.__init__(self, ctx, names)
-        # No shift frames: a frame after the rail gives way to a page (a
-        # push) leaves the page's ground and its placed cells undrawn on a
-        # console presenting two buffers in turn (the T-Deck), so every frame
-        # of the book draws whole.
-        self.engine._gen_on = False
 
     def show(self, pid, deep=True, back=None):
         """Open on page `pid` (an Editor tab's "?"): the page alone where one
