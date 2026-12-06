@@ -145,8 +145,11 @@ _BAND_SIDE = {"top": _ui_draw.BAND_BOTTOM, "bottom": _ui_draw.BAND_TOP,
 _PAINTED = ("menu", "close", "wifi", "battery", "control", "clock", "title", "text",
             "separator", "status")
 # The widgets whose tap is the OS's (§4): the system menu, the X, and the
-# ones that open a component (§8).
+# ones that open a component (§8), and the screens' indicator. The keys walk
+# all of them but the indicator, which is touch's: a pad steps the screens by
+# start with L or R, a keyboard by Super with the arrows (owner, 2026-12-06).
 _TAPPED = ("clock", "menu", "wifi", "battery", "control", "close", "status", "screens")
+_WALKED = _TAPPED[:-1]
 # The status icons: a tap on any opens the control center (the `control`
 # popover's component), on every tier.
 _TO_CC = _SL_CLUSTER
@@ -2591,7 +2594,7 @@ class BarLayer:
                     if n:
                         for b in self._status_boxes(bar, c[1], n):
                             rects.append(((b[0], c[1][1], b[2], c[1][3]), "status"))
-                elif c[0] in _TAPPED and (show_x or c[0] != "close"):
+                elif c[0] in _WALKED and (show_x or c[0] != "close"):
                     rects.append((c[1], c[0]))
             if cluster is not None:
                 rects.append((cluster, "cluster"))
