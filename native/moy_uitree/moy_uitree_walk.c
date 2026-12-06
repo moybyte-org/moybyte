@@ -7796,8 +7796,12 @@ ids:;
         snprintf(e->lost, sizeof e->lost, "%s", e->focus_key);
     } else
         e->lost[0] = 0;
-    if (had != e->has_focused || was_editing != e->editing ||
-        (had && (was.node != e->focused.node || was.gen != e->focused.gen))) {
+    // the hints a moved focus names, which its band shows: a page with no band, drawn while
+    // the keys are another surface's (no stop holds focus there and no strip shows its hints),
+    // owes no frame for them
+    if ((!c->elsewhere || (flags & UIT_F_BAND)) &&
+        (had != e->has_focused || was_editing != e->editing ||
+         (had && (was.node != e->focused.node || was.gen != e->focused.gen)))) {
         uit_buf_t hb2 = {0};
         if (e->placed)
             placed_hints(e, &hb2, pages ? pages : 1);

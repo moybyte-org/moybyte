@@ -292,7 +292,9 @@ int uit_absent(const uit_t *e, int slot);
 // One frame of the page into `content` of a frame the host began: answers
 // the events queued (UIT_F_* flags; `input` an UIT_IN_*). Bit 16 set in the
 // answer: the hints band names another node's verbs, so the frame owes a
-// redraw of the whole page.
+// redraw of the whole page (none for a page drawn with no band while the keys
+// are another surface's, MOY_UI_ELSEWHERE: no stop of it holds focus and
+// nothing shows its hints).
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
               int flags, int fs, int input);
 // The lowest address the frame's walk takes the C stack to (NULL, the default: unchecked):

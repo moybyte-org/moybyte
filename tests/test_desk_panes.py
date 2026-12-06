@@ -379,3 +379,40 @@ def test_a_workspace_switch_draws_straight_into_the_glass(tmp_path, bufs):
         for _ in range(4):
             p.frame()
     assert all(got for _k, got in firsts), firsts
+
+
+def test_a_page_beside_the_keys_owes_no_frame_for_a_focus_it_does_not_show(tmp_path):
+    """A pane's page drawn while the keys are in another pane shows no focus,
+    and with no band of its own no hints: the first frame of a page beside
+    the keys places its focus and owes no frame for it (each owed frame was
+    a whole desk drawn again, a stamp after it where the switch had rendered
+    straight into the glass)."""
+    import ui_draw
+    import uitree_c
+    ws, drv = _desk(tmp_path, "Star Catcher", "settings", "cards", True)
+    ws.osk.keys_used()
+    ui_draw.input_kind("touch")
+    for _ in range(4):
+        ws.mark_dirty()
+        drv.frame(DT)
+    owed = []
+    real = uitree_c.CEngine.paint
+
+    d = ws.editor_desk
+
+    def paint(self, *a):
+        got = real(self, *a)
+        env = getattr(self, "env", None)
+        tab = getattr(env, "tab", None)
+        if self.owes and tab is not None and tab != d.tab_of(d._focused_pane()):
+            owed.append((d.key, tab))
+        return got
+    uitree_c.CEngine.paint = paint
+    try:
+        for key in ("code", "art", "world", "sound"):
+            ws.editor_desk.switch(key)
+            ws.mark_dirty()
+            drv.frame(DT)
+    finally:
+        uitree_c.CEngine.paint = real
+    assert owed == [], owed
