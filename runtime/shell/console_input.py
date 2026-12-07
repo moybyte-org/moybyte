@@ -26,6 +26,10 @@ from chrome import _ticks_ms, _ticks_us, _ticks_diff
 from input_policy import LONG_PRESS_MS
 import ui_draw as _ui_draw
 
+# the letters whose Ctrl chord the T-Deck's Mic makes inside text, and a board's Super anywhere
+_MIC_CTRL = tuple(ord(c) for c in "zyxcva")
+_SUPER_CTRL = tuple(ord(c) for c in "cvxzaf")
+
 
 # How long the console's key is held to open the task manager, ms.
 START_HOLD_MS = 500
@@ -127,12 +131,17 @@ class InputRouter:
             return
         if self._start_chord:
             if i.held("start"):
-                self._start_step(i)
-                return
-            self._start_chord = False
+                if not self._mic_ctrl(i):
+                    self._start_step(i)
+                    return
+            else:
+                self._start_chord = False
         if self._start_down:
             if i.held("start"):
-                if self._start_step(i):
+                if self._mic_ctrl(i):
+                    self._start_down = 0
+                    self._start_chord = True
+                elif self._start_step(i):
                     self._start_down = 0
                     self._start_chord = True
                     return
@@ -147,7 +156,8 @@ class InputRouter:
                 if not ws.osk.start_enter():
                     ws.system_key()
                 return
-        if (self._esc_hold(i) or self._alt_tab(i) or self._window_key(i) or self._task_key(i)
+        if (self._esc_hold(i) or self._alt_tab(i) or self._window_key(i) or self._super_ctrl(i)
+                or self._task_key(i)
                 or (i.typed == 0x08 and self._backspace(i))):
             return
         policy = ws.input_policy
@@ -930,6 +940,31 @@ class InputRouter:
             return False
         i.spend_edges()
         return True
+
+    def _mic_ctrl(self, i):
+        """The T-Deck's Mic held with Z, Y, X, C, V or A inside text: that
+        letter's Ctrl chord (undo, redo, cut, copy, paste, select all), the
+        frame's key event made the chord for every layer after. True where
+        it made one."""
+        k = i.typed | 0x20
+        if i.cart_keys or not i.text_mode or k not in _MIC_CTRL:
+            return False
+        i.key_event = k | (_CTRL << _MODS_AT)
+        return True
+
+    def _super_ctrl(self, i):
+        """Super+C, V, X, Z, A and F, a desk keyboard's on a board (a
+        Mac's Cmd as a P4's keyboards send it): the Ctrl chord, the frame's
+        key event made it for every layer after; a game holding the keys
+        reads Super raw. Never takes the frame's keys: False."""
+        ev = self._press_ev
+        if not ev or i.cart_keys or (ev >> _MODS_AT) & ~_SHIFT & 0xFF != _SUPER:
+            return False
+        k = (ev & 0xFFFF) | 0x20
+        if k in _SUPER_CTRL:
+            i.key_event = k | ((_CTRL | ((ev >> _MODS_AT) & _SHIFT)) << _MODS_AT)
+            self._press_ev = self._ev = i.key_event
+        return False
 
     def _esc_hold(self, i):
         """Esc held START_HOLD_MS over a game holding the keys pauses it,

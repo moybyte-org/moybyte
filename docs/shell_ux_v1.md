@@ -491,6 +491,13 @@ of an app's page drops its selection, then its focus (`Layer.dismiss`,
 the text, Enter or a typed character gives it the keys again. Only with
 nothing focused is Esc back.
 
+**The text chords of a keyboard without Ctrl.** Inside text the T-Deck's
+Mic held with Z, Y, X, C, V or A is that letter's Ctrl chord (undo, redo,
+cut, copy, paste, select all), and its Shift held with the trackball
+extends the selection (`InputRouter._mic_ctrl`, `moy_kbd.c`'s raw pass).
+A board's Super with C, V, X, Z, A or F is the Ctrl chord on every surface
+but a game, as a Mac's Cmd is in the browser page (`_super_ctrl`).
+
 For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —

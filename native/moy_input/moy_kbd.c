@@ -307,6 +307,10 @@ void moy_kbd_pass(moy_kbd_t *k, const moy_i2c_t *bus) {
             moy_input_set_key(k->table, k->src, slot_key(k, k->raw_key));
         }
         typing_level(k, k->raw_bytes, text && k->raw_valid);
+        // a Shift held is the frame's modifier: with the trackball it selects (`nav`)
+        bool shift = k->raw_valid && ((k->raw_bytes[KBD_LSHIFT_BYTE] & KBD_LSHIFT_BIT)
+                                      || (k->raw_bytes[KBD_RSHIFT_BYTE] & KBD_RSHIFT_BIT));
+        moy_input_set_mods(k->table, k->src, shift ? MOY_INPUT_MOD_SHIFT : 0);
         moy_input_set_mask(k->table, k->src, text_mask(k, k->raw_held));
         return;
     }
