@@ -3,14 +3,14 @@
 # Copyright (c) 2026 Nikola Jovicic
 """Build Moybyte Island, the cold-open film as a cart a console plays.
 
-    python3 tools/island_film.py /tmp/moybyte.island.moy                 # the cart, with its film
-    python3 tools/island_film.py /tmp/moybyte.island.moy --chip esp32s3  # ...and a board's module
+    python3 tools/island_film.py /tmp/moybyte.moybyte_island.moy                 # the cart, with its film
+    python3 tools/island_film.py /tmp/moybyte.moybyte_island.moy --chip esp32s3  # ...and a board's module
     python3 tools/island_film.py /tmp/film --stream                      # film.idx and film.mfs alone
 
 The film is the viewer's (docs/design/moy_island_look/index.html): its script
 draws every frame into a palette-index framebuffer, and this runs that script
 in node behind a stub document, at the viewer's 320x240 framing, and writes
-the frames as a stream the cart (system_carts/moybyte.island.moy, C) decodes
+the frames as a stream the cart (system_carts/moybyte.moybyte_island.moy, C) decodes
 and blits. Nothing of the viewer is written twice, and the stream is never
 committed: the cart in the tree carries its source alone.
 
@@ -58,7 +58,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 VIEWER = os.path.join(ROOT, "docs", "design", "moy_island_look")
-CART = os.path.join(ROOT, "system_carts", "moybyte.island.moy")
+CART = os.path.join(ROOT, "system_carts", "moybyte.moybyte_island.moy")
 IDX, MFS = "film.idx", "film.mfs"
 
 FRAMING = "tdeck"               # the viewer's 320x240 framing

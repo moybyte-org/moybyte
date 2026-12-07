@@ -1,5 +1,5 @@
 """Moybyte Island, the film as a cart (tools/island_film.py,
-system_carts/moybyte.island.moy): the frames a console shows are the film
+system_carts/moybyte.moybyte_island.moy): the frames a console shows are the film
 viewer's own (docs/design/moy_island_look/index.html, run in node).
 
   * the stream's reference decoder replays every frame of the film exactly as

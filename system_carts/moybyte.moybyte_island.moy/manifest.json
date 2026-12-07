@@ -1,8 +1,8 @@
 {
   "format": "moy-1",
   "version": 1,
-  "title": "Island",
-  "id": "moybyte.island",
+  "title": "Moybyte Island",
+  "id": "moybyte.moybyte_island",
   "runtime": "wasm",
   "main": "main.wasm",
   "memory": 4,
