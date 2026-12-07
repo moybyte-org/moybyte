@@ -470,10 +470,10 @@ When a change lands, its commit corrects in place `docs/shell_ux_v1.md` §9
    sits under Fn or a layer on many keyboards), so there it is the screens
    indicator by click or a swipe on the top bar, and Super+Left/Right once the
    console is full screen under Keyboard Lock. No alias key.
-8. **The Code tab's raw keys and the Editor's chords.** While Code edits,
-   does a Ctrl chord Code does not bind (Ctrl+Enter, Ctrl+., Ctrl+1–5) fall
-   through to the Editor? *Recommend yes for Code, so Run stays one chord
-   away while typing; the Terminal passes none.*
+8. **The Code tab's raw keys and the Editor's chords (owner, 2026-12-07).**
+   While Code edits, a Ctrl chord Code does not bind (Ctrl+Enter, Ctrl+.,
+   Ctrl+1–5) falls through to the Editor, so Run stays one chord away while
+   typing, as in VS Code and PICO-8; the Terminal passes none.
 
 ## 7. Later
 
