@@ -371,7 +371,10 @@ def test_a_branch_checked_out_elsewhere_does_not_move(repo, cmd):
     before = git(repo, "rev-parse", "dev")
     p = subprocess.run(["git"] + cmd, cwd=other, capture_output=True, text=True)
     assert p.returncode != 0
-    assert "dev is checked out in" in p.stderr and "merge --ff-only" in p.stderr
+    # The hook refuses it; a newer git refuses `branch -f` and `fetch` itself
+    # first (2.42 on CI's ubuntu), and either refusal leaves dev where it was.
+    assert ("dev is checked out in" in p.stderr and "merge --ff-only" in p.stderr) \
+        or "used by worktree" in p.stderr or "checked out at" in p.stderr
     assert git(repo, "rev-parse", "dev") == before
     assert git(repo, "status", "--porcelain", "--untracked-files=no") == ""
 
@@ -390,6 +393,7 @@ def test_a_branch_moves_where_it_is_checked_out_and_free_ones_anywhere(repo):
 def test_the_override_moves_it_anyway(repo):
     other = _hooked(repo)
     env = dict(os.environ, MOYBYTE_MOVE_CHECKED_OUT="1")
-    subprocess.run(["git", "branch", "-f", "dev", "HEAD"], cwd=other, env=env,
+    # update-ref: the one move no git refuses on its own, so only the hook stands in it
+    subprocess.run(["git", "update-ref", "refs/heads/dev", "HEAD"], cwd=other, env=env,
                    check=True, capture_output=True)
     assert git(repo, "rev-parse", "dev") == git(other, "rev-parse", "HEAD")

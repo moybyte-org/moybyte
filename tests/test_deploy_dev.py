@@ -141,6 +141,9 @@ def _args(repo, tmp_path, **kw):
 def test_a_refused_deploy_runs_nothing(repo, tmp_path, monkeypatch, capsys, spoil, why):
     ran = []
     monkeypatch.setattr(deploy_dev, "run", lambda cmd, cwd, env=None: ran.append(cmd))
+    which = deploy_dev.shutil.which   # the site's tools, absent from CI's container
+    monkeypatch.setattr(deploy_dev.shutil, "which",
+                        lambda t: "/bin/true" if t in deploy_dev.SITE_TOOLS else which(t))
     key = tmp_path / "k.pem"
     key.write_text("-")
     monkeypatch.setenv(deploy_dev.KEY_ENV, str(key))
