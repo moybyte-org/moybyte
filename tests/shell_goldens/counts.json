@@ -152,7 +152,7 @@
     "settings_licences": [38, 68],
     "settings_log": [4, 13],
     "settings_permissions": [22, 21],
-    "unlock_banner": [78, 27],
+    "unlock_banner": [79, 28],
     "web_console": [297, 8]
   },
   "guition_tapfloor_dark": {
@@ -246,7 +246,7 @@
     "settings_licences": [45, 59],
     "settings_log": [5, 13],
     "settings_permissions": [24, 21],
-    "unlock_banner": [85, 27],
+    "unlock_banner": [87, 28],
     "web_console": [299, 8]
   },
   "p4_1024x600_cs2_fs1_console": {
@@ -288,7 +288,7 @@
     "settings_licences": [41, 60],
     "settings_log": [4, 13],
     "settings_permissions": [22, 21],
-    "unlock_banner": [78, 27],
+    "unlock_banner": [79, 28],
     "web_console": [297, 8]
   },
   "p4_1024x600_cs2_fs1_contrast_light": {
@@ -334,7 +334,7 @@
     "settings_licences": [45, 59],
     "settings_log": [5, 13],
     "settings_permissions": [24, 21],
-    "unlock_banner": [84, 27],
+    "unlock_banner": [86, 28],
     "web_console": [299, 8]
   },
   "p4_1024x600_cs2_fs1_desk_popovers": {
@@ -390,7 +390,7 @@
     "settings_licences": [41, 60],
     "settings_log": [4, 13],
     "settings_permissions": [22, 21],
-    "unlock_banner": [78, 27],
+    "unlock_banner": [79, 28],
     "web_console": [297, 8]
   },
   "p4_1024x600_cs2_fs1_homegrid": {
@@ -485,7 +485,7 @@
     "settings_licences": [44, 58],
     "settings_log": [5, 13],
     "settings_permissions": [24, 21],
-    "unlock_banner": [85, 27],
+    "unlock_banner": [87, 28],
     "web_console": [299, 8]
   },
   "p4_1024x600_cs2_fs1_moy_menus": {
@@ -536,7 +536,7 @@
     "settings_licences": [41, 60],
     "settings_log": [4, 13],
     "settings_permissions": [22, 21],
-    "unlock_banner": [78, 27],
+    "unlock_banner": [79, 28],
     "web_console": [297, 8]
   },
   "p4_1024x600_cs2_fs1_music": {
@@ -664,7 +664,7 @@
     "settings_licences": [39, 56],
     "settings_log": [5, 13],
     "settings_permissions": [23, 21],
-    "unlock_banner": [78, 25],
+    "unlock_banner": [79, 26],
     "web_console": [297, 8]
   },
   "p4_1024x600_cs2_fs1_win95bar": {
@@ -710,7 +710,7 @@
     "settings_licences": [40, 60],
     "settings_log": [4, 13],
     "settings_permissions": [22, 21],
-    "unlock_banner": [78, 27],
+    "unlock_banner": [79, 28],
     "web_console": [297, 8]
   },
   "p4_1024x600_cs2_fs1_windowed": {
@@ -768,7 +768,7 @@
     "settings_licences": [41, 60],
     "settings_log": [4, 13],
     "settings_permissions": [22, 21],
-    "unlock_banner": [78, 27],
+    "unlock_banner": [79, 28],
     "web_console": [297, 8]
   },
   "p4_1024x600_fs2_dark": {
@@ -898,7 +898,7 @@
     "settings_licences": [24, 31],
     "settings_log": [5, 13],
     "settings_permissions": [22, 17],
-    "unlock_banner": [72, 22],
+    "unlock_banner": [74, 23],
     "web_console": [299, 10]
   },
   "tdeck_320x240_fs1_blocks": {

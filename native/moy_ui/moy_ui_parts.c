@@ -3130,7 +3130,9 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 // has them -- the T-Deck's trackball moves the grid's cursor -- and a
 // gamepad reaches them through its more menu, on Y (2026-10-19). Search is
 // the slash a keyboard types: on the T-Deck the Sym+G chord (moy_kbd.c's
-// symbol layer). A game's buttons are the keys a running cart reads as them:
+// symbol layer). The menu of what has focus (`options`, a row's or a card's
+// verbs) is M on every keyboard, as More is where nothing focused has one
+// (owner, 2026-12-07), and a pad's X. A game's buttons are the keys a running cart reads as them:
 // A and B are Z and X on a keyboard and L and K on the T-Deck's, its
 // directions a keyboard's arrows and the T-Deck's W A S D, and a gamepad's
 // own A, B and d-pad.
@@ -3162,9 +3164,9 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 #endif
 static const char *const ACT_KEYS[MOY_UI_INPUTS][MOY_UI_ACTS] = {
     {"enter", "Esc", "left right", "Q E", KEYS_START, "Esc", "F V", "R", "left right up down",
-     "Del", "Ctrl C", "M", "/", "up down left right", "up down", "", "Z", "X", "left", "right", "up", "down"},
+     "Del", "Ctrl C", "M", "/", "up down left right", "up down", "M", "Z", "X", "left", "right", "up", "down"},
     {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic backspace", "F V", "R", "", "backspace", "", "M", "Sym G",
-     "WASD", "W S", "", "L", "K", "A", "D", "W", "S"},
+     "WASD", "W S", "M", "L", "K", "A", "D", "W", "S"},
     {"A", "B", "dpad_lr", MOY_UI_PAD_TABS, "Start", "B", "", "", "", "", "", MOY_UI_PAD_MORE, "",
      "up down left right", "up down", MOY_UI_PAD_OPTIONS, "A", "B", "left", "right", "up",
      "down"},

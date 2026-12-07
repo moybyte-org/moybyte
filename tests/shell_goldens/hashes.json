@@ -28,7 +28,7 @@
     "editor_paint": "5a126b4669df461f090c07047f89627b50953b70c52af6c0805f512d68ea73f9",
     "editor_scene": "43c5581fc61eea1f6eaeef8d79d44bd4ae710eb6d75a57fad2b4e863fe60fd05",
     "launcher": "d3a810c8b3f5a407772c35499d7e54280a273d2620fe8a32e8319743fe2f845a",
-    "launcher_make_broken": "1c0396e4d529ca59039605eb55e61a742e3053b6941461f828f3f7761550c52a",
+    "launcher_make_broken": "d9dd8d57b9b215aaf97cb45eba7e47834de6ee76d25b2f46103203f1381e5841",
     "open_with": "923819d51f5e9a12ae54834e63b9b944bdef1b5cc52ded2b41b9500153a7955f",
     "pick": "f3b5fcef27a1a4d50b1b8273eb355ad02247c6e477f752beb669c7f77966eaca",
     "script_console": "2db6627395008fbdd83de9ac37ff3bfbe35670737b4949dfd3043a169cb7a984",
@@ -77,7 +77,7 @@
     "editor_paint": "544e9f547d5e5335b4ebb2605a6b26fa0a1cc80a0437f16c87873ee148b14513",
     "editor_scene": "dcab52623ff5c8c276f75899c20eaa6ecaf259506ae0d8d7c8fb3b21bf812718",
     "launcher": "218e810c24b044999f2520abbd4acca7eae47ed68a4ccf4fadd90b76f4163eea",
-    "launcher_make_broken": "5231df88b9e44847d0d88f022b78e3f9a8dcf8724be137addc8bbd0301955fdb",
+    "launcher_make_broken": "81a13c5047bbac52e45879f89e6e4f8d534b06c083a4a614192f8e8dffccd630",
     "open_with": "2fee63004df3e2816e33857e527aed1db0ab1dc885b11ec530d67663a618ce14",
     "pick": "8d217fbb49e0ddbd7c83a7e95a1b460c47b5712992db5da2a48b2a3825a705ef",
     "script_console": "13da995d7887fe8f7f3012e8b1c9b2d3e9603689a498bc9b1c42b9bccada6f3c",
@@ -110,7 +110,7 @@
     "tasks_two_games": "3f90917c826058470f8ce92cbf26311387dbb1a8360217e3a0f6f62583f9e2eb"
   },
   "guition_p4_1280x800_windowed": {
-    "about": "8f4f6d14ead8210129b02758d3cf3ce976634df4314311d13eddc253059a017c",
+    "about": "8a7cb175d7980f3606efffc7fa51f1673227fad357894f73110b2be466f8208b",
     "app_appearance": "16efc72d5464ebd0b4deb4405099758c7e1b5311b869ddcee458b2a48a6df764",
     "app_artwork": "9209c6fd3cb4e02f2aa0414f66cce8634dcb7af393ad2185709572d8257369cb",
     "app_calc": "72dcab52d0a2d33cba8de48987ed7a0c8f16058c9b07de3f7e0709225ed3762c",
@@ -141,8 +141,8 @@
     "editor_music": "dd6efe3ebb26805f0977cddcc92df2ffc3b8842fbc4ce373c153810e1301406f",
     "editor_paint": "71586f80c14008d21fdf7bd513d256a1fb67a97710d796f93875623bb9a31626",
     "editor_scene": "41bf414b2904740b75f8f9ecf2aaf82c7f6979e926004d6343233c82b81d840b",
-    "launcher": "4b900471e8dcc8fe746b2799551b36462aa0b5907f075417d938d2a93ef932dc",
-    "launcher_make_broken": "11727e080db8ee1a7eb77e1920d4c49d6013090a614f0236f5b909d5c1818de7",
+    "launcher": "d8157d5cb770217124ec0bce971b86061853ed54cee97bdc4ab4d5af38dc772f",
+    "launcher_make_broken": "abad022c18a60555c846ac930bd461f32fd494471ac5c18326905fce75980d14",
     "open_with": "e3182ac47816dd7ad2c93aa4eeeecc35b4ef36688d6740b634148aefa8abc71e",
     "pick": "9be58fcf55c70907c390ef6d7890dba805667b622079cd575916d04a51350290",
     "script_console": "a912f7eea6a7e3b69e60465721eae160c7649bf7b9af72c8612ffa88fb4b2f96",
@@ -152,7 +152,7 @@
     "settings_licences": "ba10f5594343eae63114970bca1a4bdeecc6e058d4f8096d0453db8104aee207",
     "settings_log": "c077f8f9ea95a3876e2b78839930174134387d53ae861f9591559f931b31ba54",
     "settings_permissions": "ba84cff502949e4f327f3444b69181f8f0cd822462048a552a13a9ca65288fe4",
-    "unlock_banner": "6d7964671d22c212f1a0aa1f04e82650f7bff4b27bd54ed431f667f03b425c3c",
+    "unlock_banner": "d82f57c6ab1fb56df92ce7fd6579539e130b4cf44121e1ed094193ef7a8475b1",
     "web_console": "bd31cf88c5a2b1814147e80fbd4b068c33576ae9b6a3555a1561bf9179b14943"
   },
   "guition_tapfloor_dark": {
@@ -184,7 +184,7 @@
     "editor_paint": "f7fcfce1d8ad09f091e8f6b4cef758114c3d2d9dcec891ced6287b512093265d",
     "editor_scene": "602e8a4e10c587fc3d9cf55b7a759cef5fd65f2e0aa7308ea5de6d2c498454ff",
     "launcher": "c0e10e7e40d906c4dc8c52f278eb95281b3ceb139100c3a8724f64141f9f7f92",
-    "launcher_make_broken": "043408b58969d07132617373abc41b9011323188eab9eedc2eac9dd8a52b6c3a",
+    "launcher_make_broken": "f8d27a37ae331b0c26f14500a232fc8fd2d32ebb5f5b83a30c3adcfa2b32a256",
     "open_with": "91636dcd4da139367a1f6631b403b8b8cf8d5bbd9eeedffc727062a437285cbf",
     "pick": "4a4c252a15b11a518817829b0f4a7a97dc16418bc670d3e5bc951dfb79b0f366",
     "script_console": "306d591f6f1447fe0c77795decd69fe5442dbb5f041103cf5aef8b6a4c15e6a9",
@@ -204,7 +204,7 @@
     "touchpad_handheld_stick": "5272110b2485673fe8b8828ac234c54bcbb475c3cfdcd82585c04f5b8484178f"
   },
   "p4_1024x600_cs2_fs1_blocks": {
-    "about": "bde523f64f5203c4f9e0c068bc951abbe16a26f73093095524620fd81934b2bf",
+    "about": "7fd8b74cd8f530a51f0090f80bf88e8b2b94813dd3490e0c60fa394cf54d97ef",
     "app_appearance": "c4a39de10c4e3e7590702019948cc9e2780f1db3882431c55614f0491d6b2430",
     "app_artwork": "3e3b537bead3a647ea15c6e9f37898660612df4fb4efc9610d11918f7f229aa9",
     "app_calc": "7f0f1adaea08e7c34d11f147438eb8bca95a4f19e4403f326ff1033b6f38ab8d",
@@ -235,8 +235,8 @@
     "editor_music": "0c22c78ea0fdb4f93fbdf3df6ee412d7b03ff719cbd2cdb3a8ab4055499938ee",
     "editor_paint": "39a3e15d0568cd881315dace6457bd581140ac232a23b8a8316e28488555d07f",
     "editor_scene": "01077c2fb73f2575c19e4ac15a5b2b9614004461b90cb946296543ca2565761b",
-    "launcher": "f739e9458e55befa266e1c7dd3dd94cca1b814f2782ecceb75163ea60ff1c2b2",
-    "launcher_make_broken": "e3d1d70cc0d2c6f7da8658f9b56be5da42cf1b3a80b54dd16aeeb786135e12e9",
+    "launcher": "e5f7cfb2f86a6f16f9189772613e6953041abf3298ace5abbc6180d92e597a3a",
+    "launcher_make_broken": "23c6a4a9872f4f1120366b1e28dfcece7720ca67df46c8223cd86975541104aa",
     "open_with": "8562d5352ed7cc96bde627e3d2fcb4c979faa71a0e959aed4a5d58eada6f2fb7",
     "pick": "54194e9775bea28e7d215a3e2e6bb03bb6b9eb464a5d345dacc8558db48df2c7",
     "script_console": "7c7feb4296a5e7355f77a852676a2b4af9199a54a4a508dd15bdb800b71beba0",
@@ -246,11 +246,11 @@
     "settings_licences": "34299dcd34f5daf91bbfd9b77d3f3ea3f4c8473f9c832aea2ac2aa30e7440279",
     "settings_log": "05d5174a945b30a9c8a8e0656e1427b92afd605f0915f66af3ace8db2bf04dad",
     "settings_permissions": "e3a3540a9a72ecd186dc531cc7424ccda846c2779c44ac372daff4675eaf288c",
-    "unlock_banner": "8c03ccb62e5dfa075a29936cfa60439421380a994f8d48e58c160755f0565325",
+    "unlock_banner": "2ddef8d7bfb386b6320d25e142ed8a366a10052963f0eaf750b356cad0539f43",
     "web_console": "3807738760feca10d7931db233b07849ad13ea117bdcb427ffe1b3245a31a224"
   },
   "p4_1024x600_cs2_fs1_console": {
-    "about": "5413f6467216d82bd673dc89a5c8b4de958dc7b9b9b4acf7821bc1d02bd19713",
+    "about": "391a655bcc668014c8d1a1da028ea842c6ceeb4a870f2cfef8faeabab5613390",
     "app_appearance": "2818ee07a14740252534fa9725c3a5d89e4fd6b1ef35f750b220f3a253d0a763",
     "app_artwork": "db0bd0c1349ddc76176a6cc977ebc5d2696a36581499cc87d99e05da5d391834",
     "app_calc": "1816ef34a10e23f62280a5cece78f92aceec49f9118674e7fe016f2335ba97b2",
@@ -277,8 +277,8 @@
     "editor_music": "ddd87e3d0447a66c1a3ef5f45687c1322672108807363f3c3ea60338c32d6083",
     "editor_paint": "81659d7bf3fb29500ffd4f1f84e9fd1f6162e885c8fdbad24c3df09e28e487ff",
     "editor_scene": "e0bdb178051dfab9fa5168b8d5b135d9220c1ad6ddcfe4b97681734b1703d105",
-    "launcher": "12ee46e3e43e22709dd0dc5ef9bb9c3a794fde5404c723e9efbf356cb2a0c8a3",
-    "launcher_make_broken": "cf65bd09e678a94481cdd55c489674faf752e813ebca681da1d7ec0c29a7b061",
+    "launcher": "2302e21f1496bc09ca90e682a0daffe62839b4c53980bfda26b526fb6a8b997d",
+    "launcher_make_broken": "632937bbb328b6325c0eaf18477dc0173e1824a09081618ec0dcb4bd93a3e1cd",
     "open_with": "bf7c255ed60d2a954ef1d75ae16db5fd7e0c00a9a8beeb0b25d1507af135f538",
     "pick": "e0cc0a934f5a0ab4fff5475285ed400ceff9accd8c112dc0fb29a1b8e5307eb1",
     "script_console": "86d8bf51508504c289bc53ac128f0f272e187ad902dee18f4bda0e11fc51daff",
@@ -288,11 +288,11 @@
     "settings_licences": "a629ed9fccff8219ed42720c5a4c0e079cea6f5dd94c023664a91dc46c1b20f4",
     "settings_log": "f4196a5bf793402cf297e44b65e462c5e69129e15813a7928dd8b0be59d18b73",
     "settings_permissions": "6821fcd900ddf47a7a5da37173c760cab6a6e1ae3f56487fca2ddc70e9489170",
-    "unlock_banner": "6583fb4fbbe3e3f83f1f3cd17853d73d533dea4945901e03f9f8083cf50d0152",
+    "unlock_banner": "8a8191a7cdbfba7c7effe0b53ca93652419cde0e7194fa89f5b0126a9856f364",
     "web_console": "3e0d023c3218d839a393fa51b4a6cb5631a2162aeccd1e7a5d0809f462eebc25"
   },
   "p4_1024x600_cs2_fs1_contrast_light": {
-    "about": "5d82a3bed7531a261c210e18b4a97b77f0e0deb9a243d7a680729754e0c8f778",
+    "about": "893a2f8023939ad1d2023b1e183f8a8eeb9ca3efe9ac8f832e574ee50f798b79",
     "app_appearance": "cd228c72120d4db09d990a1dba4279e788dedf6fed3edc89dc2f3a7c7ea3c12f",
     "app_artwork": "dbacee895b27ec14fa81904f59d2fe2a90166b73dd7ce16b20eabceeb1204e23",
     "app_calc": "71cc9cde11744a4726cf8eac9015047469384e343e77b07c68d134c10e498bd9",
@@ -323,8 +323,8 @@
     "editor_music": "270ffbc12d6797388c9e6f10e348b08d36533af37a819ff6673a2525fb7f7891",
     "editor_paint": "492f7753d747e6ebfae78abf6ceb798c7e395b0fa8c2aff1520b8c0d3dc3a266",
     "editor_scene": "39b3e556461867e6d3361d4c3673fe681f7919943e26de445a61a8bcdbefbb70",
-    "launcher": "e816e034d387f0f800bb1f79faebffd00b992cc8c806b8b39a7e734a88e58552",
-    "launcher_make_broken": "d7d6c68506265068a9a1f0725d16c4b3857c20be486edd9d8d3f533ac8ecc58c",
+    "launcher": "5cda494e43cff856e6a3bb95802d370f0e97adf52501bcfa96d398a0b5c60ef5",
+    "launcher_make_broken": "90b9b5e4aa7027a382c87c7977d8b2121112291783eab4d8d4cb4d2e3d071661",
     "open_with": "325ceae45962858852f6b600d537fb35201dbfe2f254532bc7a7d9711d13fd0c",
     "pick": "0521980217b242b689e3c3300b771bc5fdec8a543c2e82c645fa64fe59f34161",
     "script_console": "6f45c6f839b52a3c0cce08db846cb84101c6ccc0a796793998cd2573e2006920",
@@ -334,7 +334,7 @@
     "settings_licences": "4031daad4cd29fbfb7652077cef99b0ef8bfc350d2f3be3d43efbea59b219e2b",
     "settings_log": "2803333064f90203a74cf95f8d086a365d945cf52052c896aa3ff304657ef2c8",
     "settings_permissions": "6b9a3e1866e0f6daca585d3b00ff73e8f39dea01b4e9ee1ec9045972ec4024aa",
-    "unlock_banner": "1a2219d5aef2316c5a46ffd9ecea984cbc201b67749d87c5a0eaf600ee443725",
+    "unlock_banner": "1b678c5f5d49d1a1bb49864ad6075fe366d45ef3b8a18180ba2c6959d070cb27",
     "web_console": "ca0b85f06287e96e1b018944753817af9dac33dc238c4c41868da0a0989fe7e5"
   },
   "p4_1024x600_cs2_fs1_desk_popovers": {
@@ -348,7 +348,7 @@
     "status_desk_panel_full": "057bb6a4576d1f1b129d8636b1d920d046a7a22ae169e9ac0950f11325ca607d"
   },
   "p4_1024x600_cs2_fs1_gnomebar": {
-    "about": "11cdc3faef46a49bc4cb36b6d4fa8e8a6c7f5c69d22e6034485cbeb886791611",
+    "about": "8ed6ca7ac119ed39dc4f92aefd389da403a59a180d03b44839ed47c88c626ddc",
     "app_appearance": "2818ee07a14740252534fa9725c3a5d89e4fd6b1ef35f750b220f3a253d0a763",
     "app_artwork": "db0bd0c1349ddc76176a6cc977ebc5d2696a36581499cc87d99e05da5d391834",
     "app_calc": "1816ef34a10e23f62280a5cece78f92aceec49f9118674e7fe016f2335ba97b2",
@@ -379,8 +379,8 @@
     "editor_music": "ddd87e3d0447a66c1a3ef5f45687c1322672108807363f3c3ea60338c32d6083",
     "editor_paint": "81659d7bf3fb29500ffd4f1f84e9fd1f6162e885c8fdbad24c3df09e28e487ff",
     "editor_scene": "e0bdb178051dfab9fa5168b8d5b135d9220c1ad6ddcfe4b97681734b1703d105",
-    "launcher": "c65b844a0ed6c99c3169a87d10db401755bb7208d2333add32b4b622b151cd6d",
-    "launcher_make_broken": "21d7c70fc933a8a451efc3c5cfcaa3ff4f093c92aed6e388b8ddcd475ed35e68",
+    "launcher": "f9fcccf4294d5c02f1c92925b875620c7e22e16187c439dfe7f7665ed6a8f07b",
+    "launcher_make_broken": "29b41d850715c6ee97271eb29d6087d175360b56f18c1e1dbb48b82eaf57a1a1",
     "open_with": "b932c3757695cc5eac4d89cb3a8dec1c162e013d53ec403984acd9aeb362d82e",
     "pick": "6a7ed623ff58c5adf79d93fc7f98a72cc896bf84a56621f2a3fb9676b953f47b",
     "script_console": "cb5961922a338fc2904d34b5ef3ff5dfde431a8eca54bf1f5eb918755981c74a",
@@ -390,7 +390,7 @@
     "settings_licences": "e15acbdeaa9f43cebddb0d8b6820c3f44f247c233b2977f6a2f69f0918b8dbf5",
     "settings_log": "e63ab840d4548592d2f0a93dce76602d730f5372874548dc840e8c89940ee0eb",
     "settings_permissions": "960ce913db595ba8ad15c0962874d68735b99388ccfda46b19e28410b6df246b",
-    "unlock_banner": "238888bc39b0157f57d7497ec7bfd36178e5e7aa51eba0360c0e5d39532d68ab",
+    "unlock_banner": "7f1d58f341dfe9aea8249794f7a6a7358727b0936f6281549710fb60a1023158",
     "web_console": "d0e0d2fdfcdde5b3f1faf2006930a289436d4d7e3937ad8a60fef4a23791d5bf"
   },
   "p4_1024x600_cs2_fs1_homegrid": {
@@ -443,7 +443,7 @@
     "settings": "b7e18bd7fb0052da999adef175fcc6b59a33bf60bc53c9e0032a3eb0624ea5c9"
   },
   "p4_1024x600_cs2_fs1_moy_day": {
-    "about": "40fb4804aa7da5ad6fa031f07cf7059277b37e8953ccb229eab71541473954ac",
+    "about": "4b6d6927a6bbfa2c8ff4256acc8c59c376d59860673885f6dfaea283284229f8",
     "app_appearance": "904c3aed0ee2223a30c949acb30a9adbcd9282b86b1447abbd42d30a5815b450",
     "app_artwork": "7212a834ae4cec733302df4b6ee4ac585773d8ff03c2edb89a2fa55c33e846b9",
     "app_calc": "f084779a430fb93cee96182a0a64e6401621fe7daef7fc6f5aff62cbfe4250e5",
@@ -474,8 +474,8 @@
     "editor_music": "b009adad3ff6db18db09ce2df0c5fefa6039d01a3e20732c0dc2ef3a02a5ddcd",
     "editor_paint": "c8202ffbeab447d8785b0f90d6c33df66a1246e427eca1e1c330360b52f5e922",
     "editor_scene": "4f57bbd004adedadf76ce0e96f28eed31ca53e182c41cbf80451850af33b30ec",
-    "launcher": "4d31fea66de12b5938c085d563543c118ed81d980102d6bb4cb324ddc8984318",
-    "launcher_make_broken": "e8654762cca044325730aa24b7c5aa4910a8653097a36e65ffc660aa4758006f",
+    "launcher": "f755d4690ec5acf3685d62288c416b10b7012a9b5571e884bffdf2defd260e7a",
+    "launcher_make_broken": "e3f8ae7487f05ccc5ed1cfcd2d1ab5123b640d6b61aab38de182a7c394a3391d",
     "open_with": "5144b118fbd0d0192d1c4d01f9d82643ebe16b96bc6d27a3d134ba69e0538615",
     "pick": "ef7051c69d97eaa5d7426029bdb90c5457b8866849ab7d0882299586351ffd74",
     "script_console": "b027bfb35fabaf5653d739550374f02e491abe94f164783e983870c6a05fccf0",
@@ -485,7 +485,7 @@
     "settings_licences": "7ecd8acdfd34b22daa467d6e57f6239f729e8f0104f59d7709a86ddc927f93ff",
     "settings_log": "bd7ba545ca160091131794e4ee1e0516744852f0813e410a3c14121909d65596",
     "settings_permissions": "7268f447acc81e5ee1626fee4c422fbdb992b19bed6fbadb11c42a01067b5a3b",
-    "unlock_banner": "ed5f10529dc69bae804942fd2bdfaee0db1cd4cee0b10b5d1979b23cab24292e",
+    "unlock_banner": "812666a64337a0bfe9ecbc1bfe0398361d47124cdbc05f64b8417c7d8cbc0542",
     "web_console": "4a59a0318aefb2c91b5a5e1f5b93d53930169f3fed18f736a3eedc9622f4c138"
   },
   "p4_1024x600_cs2_fs1_moy_menus": {
@@ -494,7 +494,7 @@
     "sysmenu": "057190fde3e32cb8ca669f34e573a891f3d47f750ebd1ec08852a07a90b9951c"
   },
   "p4_1024x600_cs2_fs1_moy_night": {
-    "about": "5413f6467216d82bd673dc89a5c8b4de958dc7b9b9b4acf7821bc1d02bd19713",
+    "about": "391a655bcc668014c8d1a1da028ea842c6ceeb4a870f2cfef8faeabab5613390",
     "app_appearance": "2818ee07a14740252534fa9725c3a5d89e4fd6b1ef35f750b220f3a253d0a763",
     "app_artwork": "db0bd0c1349ddc76176a6cc977ebc5d2696a36581499cc87d99e05da5d391834",
     "app_calc": "1816ef34a10e23f62280a5cece78f92aceec49f9118674e7fe016f2335ba97b2",
@@ -525,8 +525,8 @@
     "editor_music": "ddd87e3d0447a66c1a3ef5f45687c1322672108807363f3c3ea60338c32d6083",
     "editor_paint": "81659d7bf3fb29500ffd4f1f84e9fd1f6162e885c8fdbad24c3df09e28e487ff",
     "editor_scene": "e0bdb178051dfab9fa5168b8d5b135d9220c1ad6ddcfe4b97681734b1703d105",
-    "launcher": "12ee46e3e43e22709dd0dc5ef9bb9c3a794fde5404c723e9efbf356cb2a0c8a3",
-    "launcher_make_broken": "cf65bd09e678a94481cdd55c489674faf752e813ebca681da1d7ec0c29a7b061",
+    "launcher": "2302e21f1496bc09ca90e682a0daffe62839b4c53980bfda26b526fb6a8b997d",
+    "launcher_make_broken": "632937bbb328b6325c0eaf18477dc0173e1824a09081618ec0dcb4bd93a3e1cd",
     "open_with": "bf7c255ed60d2a954ef1d75ae16db5fd7e0c00a9a8beeb0b25d1507af135f538",
     "pick": "e0cc0a934f5a0ab4fff5475285ed400ceff9accd8c112dc0fb29a1b8e5307eb1",
     "script_console": "86d8bf51508504c289bc53ac128f0f272e187ad902dee18f4bda0e11fc51daff",
@@ -536,7 +536,7 @@
     "settings_licences": "a629ed9fccff8219ed42720c5a4c0e079cea6f5dd94c023664a91dc46c1b20f4",
     "settings_log": "f4196a5bf793402cf297e44b65e462c5e69129e15813a7928dd8b0be59d18b73",
     "settings_permissions": "6821fcd900ddf47a7a5da37173c760cab6a6e1ae3f56487fca2ddc70e9489170",
-    "unlock_banner": "6583fb4fbbe3e3f83f1f3cd17853d73d533dea4945901e03f9f8083cf50d0152",
+    "unlock_banner": "8a8191a7cdbfba7c7effe0b53ca93652419cde0e7194fa89f5b0126a9856f364",
     "web_console": "3e0d023c3218d839a393fa51b4a6cb5631a2162aeccd1e7a5d0809f462eebc25"
   },
   "p4_1024x600_cs2_fs1_music": {
@@ -560,7 +560,7 @@
   },
   "p4_1024x600_cs2_fs1_pages": {
     "editor_files": "2c12ca341659e3e9105a01dd45aa103a34c7e686831f494bb9d401bd59e97232",
-    "loading": "98508ecca2386787c8f5c209fbf0c1420129556e8b4bb390182647d6d5ab0aac",
+    "loading": "e2b9a6721747432c0467c21bc5cf867946183839bfe64d6756f56864ca56b328",
     "paint_game": "bb6c05fea20674ced69a0276a126058d855fe35ba072d170da908a4e8953a8a4",
     "paint_story": "0556d7648dde9b8c6978c105c344bb7418a397efa8507e3a3ffcf95f096e56f3",
     "settings_bluetooth": "7acf1be5f71835ba6aa401f340be32f827b5a54747ba6daf5e7d255d839e26ba",
@@ -571,7 +571,7 @@
     "settings_tz": "962a54125e2a5054d99e59e1c2e3d3b87530173935475bebc8ee29c3f821b353",
     "settings_usb": "5924e7e3a7d89dab3d23955a45b3486e41d3795586210760bdf9b087b23ea94a",
     "theme_config": "99ead16d84e90d395192d21b908ff64facc4e1ef69da59794c31f824b406adae",
-    "tip": "3160c57e89a2faffbafbf2667065ca756c1654fb45c212bea4071c0b230047bd",
+    "tip": "f7d4b6d05cc7c29f61a4f9fa8fbce7dc6a4bfcb06a5c5537802a7623db63ee58",
     "update_cable": "9ae12436334f16c44e0d3521bcefbaf400e63de1736f161b09deb21b931c5a8a",
     "update_sd": "5adf48c5f1e9084203673e582098a896c389a4d9067e8fe750f395a6a20d93ab"
   },
@@ -598,7 +598,7 @@
   "p4_1024x600_cs2_fs1_sidebar": {
     "desk": "218e0fc1a7111ab409913b694cd9d4d88fd81ba2b6dd13203afc257401116689",
     "desk_window_calc": "fb415fe7c431196e908c5bf97984fdbda190ccd1bf41199a8b87e438bf980633",
-    "launcher": "1a1ff9d5babdeb79deebd15588e19c7b4860b759984bf052081a4d2015dab13c"
+    "launcher": "e013703faaf89e53782fc178fd365c1c3734f42b961897602c51cf167862a26f"
   },
   "p4_1024x600_cs2_fs1_status": {
     "status_desk_bar": "82d369db26530b8ac99fed3ffd97149f12cc88cfac9f9d127486306f4d74b609",
@@ -622,7 +622,7 @@
     "touchpad_window": "472885b4386d58836ed71c0654d8f6827deb3440feaf3f2c5ca7fe63bf75dca2"
   },
   "p4_1024x600_cs2_fs1_twobars": {
-    "about": "ba6373be3f42fb5012ea7e151f6f1ccc234aeed3c3d88f97648cde00833fef3f",
+    "about": "012cec7d7d5faa5f389e682e63f010b01d7382e951569c4e46e4e1a186fdff11",
     "app_appearance": "a4835da066feadda5ecc3f6cc758992882ffefc2cf57bb3dff3354293f421882",
     "app_artwork": "e09c97f933d08560a247535524a6dd74705e5a6185a7aa2bb0013b592f258a16",
     "app_calc": "b08dddf47691d521bd54f3162b29abf9a3a1dc40b385a53b27b085fd314eacd1",
@@ -653,8 +653,8 @@
     "editor_music": "ddd87e3d0447a66c1a3ef5f45687c1322672108807363f3c3ea60338c32d6083",
     "editor_paint": "81659d7bf3fb29500ffd4f1f84e9fd1f6162e885c8fdbad24c3df09e28e487ff",
     "editor_scene": "e0bdb178051dfab9fa5168b8d5b135d9220c1ad6ddcfe4b97681734b1703d105",
-    "launcher": "97a701ef9670c00f74e263c7b86675eb628ddc50e8989152db1f047e9dd0d572",
-    "launcher_make_broken": "61be44aefb3ca3852193754796710f50d92e247de8da8d2f5711b63f743b086b",
+    "launcher": "cf6569a2beefbc950cfc4aba9b16efc9a79a75240dd38737633ea1818b5cd0b0",
+    "launcher_make_broken": "7ddc5a3afeadaf6b74018a3a0ac9a91e197fbd59693bc209b53fd17cc42dc7f6",
     "open_with": "6d073808d522be09c4bcd1a4d285e563b64a3c59ff9ed355d8920f23d22f2298",
     "pick": "a096f3e421dad02022fc66c56a1a8a066dd4ca2b068172c3738d0723fdfe21c0",
     "script_console": "2966305446aaef0952351f7a9de2c06f1b88d5fe1f51cebd45b060ba37a0c176",
@@ -664,11 +664,11 @@
     "settings_licences": "d19d3fd58ace163019d5145b03bef7df99362444b36ce34ea01818d2f54dde0e",
     "settings_log": "48dc60727b2a3a7df3ab6bd703f170d565da504cde4850cb8339c869600e2279",
     "settings_permissions": "a47c1001fcd31c48d4cfa822f611b17ebaaf80df1fc40c66759a9c9f822694e1",
-    "unlock_banner": "860f3e41a957be4eb939d5bc6ab080979a2646521bd10c9a339300859757aae7",
+    "unlock_banner": "96689200ad28bf3bdabf2086944187003a1bed5167583e02f7a618ceab7e7eba",
     "web_console": "6b1a495beaccdce67160825ef0b82b45d82f19c0e8ab428309fb2a0fa6c3a798"
   },
   "p4_1024x600_cs2_fs1_win95bar": {
-    "about": "0f1f8e5a3af09c78d8c6f7e952c2399f3a28beaefc8ac81ed9b8db494b630d3b",
+    "about": "7432451cb63eb1daf3ca913d883534250b4be472c5162b928aa8e3deb0d695db",
     "app_appearance": "afdf153dcd485e3b39cb0d962ed4f584453845202635be0d1d84955d9a58e09d",
     "app_artwork": "4b8a2aa177b71a5fda7cabe6fe95196b37d712cc5d9e3c764b1f6628d4fe2de6",
     "app_calc": "f0cc88bd661151e5af5b7103ef9dfa3eac284d61c9d99ebb7a0f272d1e5d1403",
@@ -699,8 +699,8 @@
     "editor_music": "ddd87e3d0447a66c1a3ef5f45687c1322672108807363f3c3ea60338c32d6083",
     "editor_paint": "81659d7bf3fb29500ffd4f1f84e9fd1f6162e885c8fdbad24c3df09e28e487ff",
     "editor_scene": "e0bdb178051dfab9fa5168b8d5b135d9220c1ad6ddcfe4b97681734b1703d105",
-    "launcher": "e5e89a44e48e35df4a2959a0f3977fc9eef9329327543b5330887e9c5c3d375d",
-    "launcher_make_broken": "a536827004d4a79dd2fff994002035815ce890fd79a204ad2d1c8bbc5e716c42",
+    "launcher": "4ef8763707cb38095bcb279a528f77cc4500647c5a58b66e8493ab83b556f8ab",
+    "launcher_make_broken": "90f2086f2ff9a5c426d755a07d771b86bd5531c94376e08263b6750a674db7d6",
     "open_with": "b310583bb46a3fd855417d8db3176f355ff23680ade52b1e255b5bbebbabaf00",
     "pick": "bf377bd9017d431312e8de3f7dc88e42df1a3922d9691abe223e419549740119",
     "script_console": "a6d4ef4afca37249ab46fa13b02ca6546fca2e207d50dab2d7b523fd217a3ceb",
@@ -710,11 +710,11 @@
     "settings_licences": "c0f7052e50031a7d8f6fb0c3cbc5141eb0432d7f8d75f4bc68ef8255b7477695",
     "settings_log": "306be999169cd5a795f82f0e3370cf76d89df0914304077236e42bc8bc181f4c",
     "settings_permissions": "848aa8e4bd195ecb7f0be8f1d44b25e4d2800a2263aa2a4f31cb56f4579c936c",
-    "unlock_banner": "99b2b596943a4d02dec00c458c07bd9b9a2ab57a340a7cac063c376d62b12c1c",
+    "unlock_banner": "2d6c04077ddd7f60ea2ce5b5d547421d266c2e0fa3388d5385edd0926960c109",
     "web_console": "0d5df32e492de7fd226fe25bba5a8f74d4f1be87efe190d612e38770f80cc8ce"
   },
   "p4_1024x600_cs2_fs1_windowed": {
-    "about": "5413f6467216d82bd673dc89a5c8b4de958dc7b9b9b4acf7821bc1d02bd19713",
+    "about": "391a655bcc668014c8d1a1da028ea842c6ceeb4a870f2cfef8faeabab5613390",
     "app_appearance": "2818ee07a14740252534fa9725c3a5d89e4fd6b1ef35f750b220f3a253d0a763",
     "app_appearance_name": "687854e277ce5508dc4625d34ae2f9fe97d98daec80329046753aaf4fb1957e3",
     "app_appearance_walls": "5c987f9c26243997d57f9a81fe4246b2b3f07ceb19b92226e5a4ec45fe2cf16c",
@@ -757,8 +757,8 @@
     "editor_music": "ddd87e3d0447a66c1a3ef5f45687c1322672108807363f3c3ea60338c32d6083",
     "editor_paint": "81659d7bf3fb29500ffd4f1f84e9fd1f6162e885c8fdbad24c3df09e28e487ff",
     "editor_scene": "e0bdb178051dfab9fa5168b8d5b135d9220c1ad6ddcfe4b97681734b1703d105",
-    "launcher": "12ee46e3e43e22709dd0dc5ef9bb9c3a794fde5404c723e9efbf356cb2a0c8a3",
-    "launcher_make_broken": "cf65bd09e678a94481cdd55c489674faf752e813ebca681da1d7ec0c29a7b061",
+    "launcher": "2302e21f1496bc09ca90e682a0daffe62839b4c53980bfda26b526fb6a8b997d",
+    "launcher_make_broken": "632937bbb328b6325c0eaf18477dc0173e1824a09081618ec0dcb4bd93a3e1cd",
     "open_with": "bf7c255ed60d2a954ef1d75ae16db5fd7e0c00a9a8beeb0b25d1507af135f538",
     "pick": "e0cc0a934f5a0ab4fff5475285ed400ceff9accd8c112dc0fb29a1b8e5307eb1",
     "script_console": "86d8bf51508504c289bc53ac128f0f272e187ad902dee18f4bda0e11fc51daff",
@@ -768,7 +768,7 @@
     "settings_licences": "a629ed9fccff8219ed42720c5a4c0e079cea6f5dd94c023664a91dc46c1b20f4",
     "settings_log": "f4196a5bf793402cf297e44b65e462c5e69129e15813a7928dd8b0be59d18b73",
     "settings_permissions": "6821fcd900ddf47a7a5da37173c760cab6a6e1ae3f56487fca2ddc70e9489170",
-    "unlock_banner": "6583fb4fbbe3e3f83f1f3cd17853d73d533dea4945901e03f9f8083cf50d0152",
+    "unlock_banner": "8a8191a7cdbfba7c7effe0b53ca93652419cde0e7194fa89f5b0126a9856f364",
     "web_console": "3e0d023c3218d839a393fa51b4a6cb5631a2162aeccd1e7a5d0809f462eebc25"
   },
   "p4_1024x600_fs2_dark": {
@@ -800,7 +800,7 @@
     "editor_paint": "2973da737bcd780ed4ff19badaa8d0ed2abe10e8b9acd5b0505e5630330501c7",
     "editor_scene": "a590d61d8eaed1537605a70a7cc050bff5622059c112a7140ca0354e1e02235f",
     "launcher": "6f90649369e0057635a5236fe089f6b24bbe47bc3c3727a5707beaa520be2728",
-    "launcher_make_broken": "2415134ce9f564f05149c027ca4b8fa8c31d56e1b1ded1df1c6f6434fdeee920",
+    "launcher_make_broken": "10205a483e26484b9772fb96d80580a3102b6860614255fce6559e26228fe401",
     "open_with": "456505f252d2426f615cac736facabc3a318941d1ca14f0e22fbe75422bf25a1",
     "pick": "ebe6dc7ccbe75e8525643446a628e53755d95aa7e5d09b06d7de18c6e9ff7a8b",
     "script_console": "b5353c6ebea6a4460be87a4393d77d28fd11970df694615209c196131116803d",
@@ -842,7 +842,7 @@
     "editor_paint": "3f394a5e953d583cc018bbdb2073eeca10943f451cfa579f761e94ce15a50a54",
     "editor_scene": "ba3f4c6f1cde3edfcd3eebb2c931f665a8d9a6c26d90987a2472ad1c87534e41",
     "launcher": "bbc0609564cf4db86349cec4523e526cc1b5ec03f1d18955a485c14f071d5fb4",
-    "launcher_make_broken": "5dd9d58b67071e0d0ba56aae0338b498926fe9ece06d86c27fa3592949b5e9ef",
+    "launcher_make_broken": "62921eabfa15e3a3a1663719ec404d9241f1e5a9cf1cc483c7ad3bd60baa9f23",
     "open_with": "991d4b2d65b285fceeb1f9fe031d03af0936840f03c8c66e35e2944a98455c8c",
     "pick": "f607fa257a1da16d7e6bdba9c973a9ca63f6986d6821ce59006a423a7df8fe5e",
     "script_console": "386f1160042a68dbf89171cd8adc5565c0365b388cbbff72b50d4875676cbbea",
@@ -856,7 +856,7 @@
     "web_console": "d228b1f99abffd3f2a6a9225a208ddf806e452d37866854b58ae7dd8473b9432"
   },
   "p4_1024x600_render2_moy_day": {
-    "about": "c72039cd1b0f11573bdf222af6d6d6a6cc97d564a23a070adf3eb96b12237001",
+    "about": "79b0650c8f6f8efd93de8a61c40774e538e75b8a00e8d869aacf8adf6cbb1488",
     "app_appearance": "a45c44fe2032ce0f8d38e990e2d95c636985cc8e12522fb7f20b291c40644107",
     "app_artwork": "e4438a1581043dc0a6eea1f85c0aa810bcfb921cec298d7b1f3aa6eec4d62bf8",
     "app_calc": "1c4d9379751bf761cc0149781e1e8ac3c4efdb36f3e6caa6d61e577402952705",
@@ -887,8 +887,8 @@
     "editor_music": "6ca1a2372a473e5718e4608348a4e1706620ff25f2919282ddd4650ab1729630",
     "editor_paint": "8596d5d4d268fef7e7c21751ad3b85a98b2c2cb40a547f58afa8ad8592aa4cfa",
     "editor_scene": "cdb17ccabfa1a6246a6947f3b2fd7a99240c15e90009f9d25841d2b35756908f",
-    "launcher": "83f8c626502d2f2c2939a5125bfadd196f7ac3b83d422d5a180a517d0b9fb1de",
-    "launcher_make_broken": "7cc4a93015401e42419c78299a7270806ed8e69541ac31152dda23c2b361a623",
+    "launcher": "480c7a2f20bd337242c4175b02406eac2175a3b1f91e5d200756e62c46e29292",
+    "launcher_make_broken": "d2bcd988c77c1b612f463d1dd0ca1601d5624877309c26cc94e50b5f8cdb830d",
     "open_with": "f36a8e0dd5a8dedf368a0a7540bcaaba53858e608113177b0ba6077eba827b0a",
     "pick": "4fb62293ddc78da93ca6aa6dfb1817b058c5acb148e25849d910fc352ee1970d",
     "script_console": "914724e8b2ce664ed473381ba4509143a0948101bdcd0f2c0833dcd0b4c45c86",
@@ -898,7 +898,7 @@
     "settings_licences": "54100d491d4086cb42ffcd1caf658c2a844cc9b1d3c121c0a7af1c1294340b5e",
     "settings_log": "4811c35d630e282229e2212f42dede8af346654c56bcf6ebffc925982e701e33",
     "settings_permissions": "55057fcaa99fea152ca7ef7ce2f8be8678be8cd174386eafd0450350f4d44596",
-    "unlock_banner": "663805ef03a0264f338f29cc68fa322ab9acb7d335b90bb85c33650e142bc2a5",
+    "unlock_banner": "02b3c9c761e60af3eafab2e481560200fe0e1f3b7514ea2b48df2ede9494d0b1",
     "web_console": "5986df4763fd72edad37b4d371474827a6a028659d0360993ce9a70f5078be0f"
   },
   "tdeck_320x240_fs1_blocks": {
@@ -930,7 +930,7 @@
     "editor_paint": "42b4563e64b90479dd95d1aa66898949059730f50f6507f54583d0de372272c1",
     "editor_scene": "d66430f1cfa8073707128314822b401f2198e62aa968a69f30e6433c1e8f4ae7",
     "launcher": "34d96f6a4944de4eabfc702c551aad7d8e9c32703f7a8028b65872cfecfc76d5",
-    "launcher_make_broken": "5294aececc8c9da3ea553e66dc3ee58be570f356fadedc7b170a920827ca47d4",
+    "launcher_make_broken": "3d448501da528dbb60cb193cd7d739560ec147eb9630f46104e6386740c49e53",
     "open_with": "be016493ba71bce951681f6c33e08592aab613111cda3d6d5ae4d02978db4565",
     "pick": "4df344f4d7100c602eaba65d1a370fc6a9996c94b1f8e45b1658790c5c4de400",
     "script_console": "9647090c6f3fb02c3c6c0bd9859bf5f1382b71bd2a27221520838e8e17d79477",
@@ -972,7 +972,7 @@
     "editor_paint": "c32e8f7985e454e3c351595d2a25f893247b19c0fe2ca28aa72933b03ad4cac0",
     "editor_scene": "98869cf111c2f111a5fb42c613162200fc01b7354c4af59f90d29c30787ed461",
     "launcher": "f86598fe4798ace6e8bdf07068105a2b47cc8b5f42b9ecffc845cb7df4d5614a",
-    "launcher_make_broken": "247dbcfdc1f8fae25d7ae24b411f14b90e7b9955a7b92215eaccc02f9ee764fd",
+    "launcher_make_broken": "531f42226a14481a4b6380c604e75e7570a719a979957f34a38e681a7cc3a7fd",
     "open_with": "cc765355b6fbf477f5222f4dcb2d82cfb0ec0beea7fcad63cf592321fcbd31c3",
     "pick": "14a94aefe4a88d059d77c11b77f4c837dcd7720def88c83bb92fe4329c7617ab",
     "script_console": "2eada1863ede697f0a76a4b3402a170b8670055b46d1c54985f9a58d8cb960a9",
@@ -1027,7 +1027,7 @@
     "editor_paint": "187cdf05355a2dfd911c2f2e9617c96e32ed4a38e618443bf9aeb0567f3f0e1d",
     "editor_scene": "3690616401af5bec053c3401801a32514c3db6b7b292ffaf615fbb096d854bb6",
     "launcher": "bda7432a0afcba539e7f732cbc62961e05cb4cdcb9094a876e7318d0f46e83ec",
-    "launcher_make_broken": "2219f70fec3717bb6d1d63c21fd93da1def394fada533190a3ec6a1711eaa202",
+    "launcher_make_broken": "674685be135c3d88a7af7d4aba260057eb2aaa2e43abed7a19a4d60fc62bc01d",
     "open_with": "d4c78309c52396488ff9d341c569dd704dc5f2413fe194f02e0d46cc7c09dc9f",
     "pick": "9d4724c9f3a401aee7278a2e84fb83b8897a801aedab4e541cfd8cb34bfd47dc",
     "script_console": "995c25cdbf32a47b459febc9ff3d5be86fb679feef8a9f07a6a23ac5d192f281",
@@ -1098,7 +1098,7 @@
     "editor_paint": "cc7b4e088f68f5b960d677ffd91a63ffbb3237eab47d48775c89de87d9bd4a58",
     "editor_scene": "95e09f83d3e754d7473315515c5305321432d12d3235237e15934291eefcc8fa",
     "launcher": "9070fe93cbddb1529a0b298cc37a7b1d5f3fd8d3f1f9d0b7bf6fcf5264255e39",
-    "launcher_make_broken": "603c4e52be733aa0249b843f310155fa03df00a4656e775e7f7f3da4b5fe67e7",
+    "launcher_make_broken": "0d4f02180495a399a0256f15a03ac43e8c58321953101933c85bc15bcfad3840",
     "open_with": "2314e6557af36a6e7632994df1885b4888bd5a3aee60b8b38a3da2e5f4aa9b9a",
     "pick": "01e2c927d589b1aaa2083468b17817cc64a332f52f30296715b28194f1f01bbb",
     "script_console": "9342a158bd6d2f84f002129af40829a671c27d0990189df64069523d628c88fa",
@@ -1140,7 +1140,7 @@
     "editor_paint": "890e1533f5cd6ecd2937abdac923a3177f36cff8b151085e6c4058f135f76db8",
     "editor_scene": "d870be29c054e9fa4895f26585c273cc3cc1c99e53654caa05771f16a9199bfc",
     "launcher": "fd7adef1ed358d524f970986574d7568ede6262658f2d5c1806a954032f40d9e",
-    "launcher_make_broken": "0f3cff54329a94b51d6a7b12b5435d44c1f188533753b856be07bb65162ceb6f",
+    "launcher_make_broken": "ae16304089eacc0c03f85741f9fa6a17a39a4ff824736a4f3af103e9034b0459",
     "open_with": "b5afab1bf8ce601a176b02f8b27b9bf10447a782316efa62156dd5c07509587b",
     "pick": "fbd2b1c4816571d9a65d13a7a0f5255fa8d7a900829477bdc03ae96d6239a5d7",
     "script_console": "2fd8c4edc6286c2b7f7e4b765c0fef2104aa3c513a0961cefedc9a8a1e866eea",
@@ -1186,7 +1186,7 @@
     "editor_paint": "187cdf05355a2dfd911c2f2e9617c96e32ed4a38e618443bf9aeb0567f3f0e1d",
     "editor_scene": "3690616401af5bec053c3401801a32514c3db6b7b292ffaf615fbb096d854bb6",
     "launcher": "bda7432a0afcba539e7f732cbc62961e05cb4cdcb9094a876e7318d0f46e83ec",
-    "launcher_make_broken": "2219f70fec3717bb6d1d63c21fd93da1def394fada533190a3ec6a1711eaa202",
+    "launcher_make_broken": "674685be135c3d88a7af7d4aba260057eb2aaa2e43abed7a19a4d60fc62bc01d",
     "open_with": "d4c78309c52396488ff9d341c569dd704dc5f2413fe194f02e0d46cc7c09dc9f",
     "pick": "9d4724c9f3a401aee7278a2e84fb83b8897a801aedab4e541cfd8cb34bfd47dc",
     "script_console": "995c25cdbf32a47b459febc9ff3d5be86fb679feef8a9f07a6a23ac5d192f281",
