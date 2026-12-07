@@ -208,7 +208,7 @@ void moy_ball_take(moy_ball_t *b, uint32_t out[4]);
 // answer only while its IRQ line is low: it goes low when a debounced state
 // changes and high again on the read, and with nothing new the face answers
 // whatever its transmit buffer last held (the model, a UID byte; measured on
-// glass 2026-11-26). So a board that wires the line (MOY_HW_I2C0_PAD_INT)
+// glass 2026-11-26). So a board that wires the line (the i2c0 row's pad_int)
 // reads only while it is low (`int_low`, the board's each pass, M5Faces'
 // polling mode); one that does not reads every pass, and a read of 0x00 is
 // that stale buffer (V03/V04, M5Faces' Gamepad3::update), never taken. The

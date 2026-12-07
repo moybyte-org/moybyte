@@ -368,7 +368,7 @@ def cmd_touches(b, a):
     """Sample the touch controller's contacts for `seconds` while someone
     presses the glass (a stylus, a fingertip, a flat thumb, a palm), then
     print each contact's sizes in the chip's unit: the numbers a board's
-    palm bounds (MOY_INPUT_TOUCH_SMALL, _LARGE) are set from
+    palm bounds (board.toml [profile.touch] palm_small, palm_large) are set from
     (docs/multitouch_2026-12.md section 4)."""
     import time
     need_console(b, a.board)

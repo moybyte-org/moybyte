@@ -341,7 +341,7 @@ bool moy_sh_board_line(const char *text);
 #pragma weak moy_sh_board_line
 
 static void k_card(k_floor_t *k) {
-    #if defined(MOY_HW_SPI2_SD_CS)
+    #if defined(MOY_HAS_SPI2_SD_CS)
     bool bus = k->fb != NULL;
     #else
     bool bus = true;

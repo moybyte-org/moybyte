@@ -372,6 +372,30 @@ baud = 115200
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the AXS15231 touch.
+[profile.bus]
+port = 0
+hz = 400000
+
+# The AXS15231B bridge at 0x3B (native/moy_input/moy_input_task.c),
+# portrait-native, mapped onto the landscape console (moy_axs rot 0: swap,
+# then flip x), extrapolated through its lift window with a 90 ms hold.
+[profile.touch]
+kind = "axs15231"
+addr = 0x3B
+swap = true
+flip_x = true
+flip_y = false
+extrapolate = true
+hold_ms = 90
+
+# ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
 # in exactly one row -- `os`, `class` (with the device API it names), `lease`,
 # `never` -- or in `unused`. The pins are README.md's "Hardware facts". The

@@ -1,21 +1,28 @@
 // moy_input's board half: the bus adapter, the pins and ISRs, and the input
 // task. moy_drivers.h has the drivers; this file is what a board selects them
-// with, its pins from board.toml's rows (board_config.hw_defines) and the rest
-// from its mpconfigboard.h:
+// with. Which are compiled in is its board.toml's rows (MOY_HAS_<ROW>_<PIN>,
+// board_config.hw_defines) and its mpconfigboard.h; their pins and the touch
+// controller are its profile (native/moy_kernel/moy_board.h), read at each
+// driver's bring-up:
 //
 //   MOY_INPUT_KBD_TDECK            the T-Deck's C3 keyboard on the kernel's bus
-//   MOY_HW_TRACKBALL_UP/_DOWN/_LEFT/_RIGHT, MOY_HW_TRACKBALL_CLICK
+//   trackball {up, down, left, right, click}
 //                                  the trackball's pulse pins and its click
 //   MOY_INPUT_PAD3                 the Faces Gamepad3 on the kernel's bus, its
-//                                  IRQ the i2c0 row's MOY_HW_I2C0_PAD_INT
-//   MOY_INPUT_TOUCH_KIND           MOY_TOUCH_GT911, _GSL3680, _AXS or _FT6X36, and its
-//     _ADDR, _YX, _CLEAR_FIRST, _SWAP, _FLIP_X, _FLIP_Y, _RAW_W, _RAW_H,
-//     _RAW_X0, _RAW_Y0, _EDGE_W, _EDGE_H, _EDGES, _EXTRAPOLATE, _HOLD_MS, _FW and _FW_LEN (the GSL3680's
-//     firmware), and the palm rejection's _SMALL, _LARGE (the chip's size
-//     unit) and _NEAR (px), measured per board, none where undefined, a
-//     palm rejected with no stylus too where they are (moy_touch.h,
-//     `always`); its pins are the i2c0 row's MOY_HW_I2C0_TOUCH_INT (the
-//     GT911's gate, or the GSL's address strap) and _TOUCH_RST
+//                                  IRQ the i2c0 row's pad_int
+//   [profile.touch]                the touch controller on the kernel's bus
+//                                  (an i2c0 row compiles it): its kind
+//                                  (MOY_TOUCH_GT911, _GSL3680, _AXS or
+//                                  _FT6X36), address and mapping, and the palm
+//                                  rejection's palm_small, palm_large (the
+//                                  chip's size unit) and palm_near (px),
+//                                  measured per board, none where left out, a
+//                                  palm rejected with no stylus too where they
+//                                  are (moy_touch.h, `always`); its pins are
+//                                  the i2c0 row's touch_int (the GT911's gate,
+//                                  or the GSL's address strap) and touch_rst
+//   MOY_INPUT_TOUCH_FW, _FW_LEN, _FW_PAGES
+//                                  the GSL3680's firmware, compiled in
 //   MOY_INPUT_TASK                 the drivers' passes run on a core-0 task of
 //                                  MOY_INPUT_TASK_STACK bytes, one per kick;
 //                                  without it a kick runs the pass inline
@@ -36,8 +43,13 @@
 
 #include "moy_drivers.h"
 
-#if defined(MOY_ON_BOARD) && (defined(MOY_INPUT_KBD_TDECK) || defined(MOY_INPUT_TOUCH_KIND) \
-    || defined(MOY_HW_TRACKBALL_UP) || defined(MOY_INPUT_PAD3))
+// The touch controller is compiled in where the kernel's bus can be.
+#if defined(MOY_HAS_I2C0_SDA)
+#define TOUCH_BUILT 1
+#endif
+
+#if defined(MOY_ON_BOARD) && (defined(MOY_INPUT_KBD_TDECK) || defined(TOUCH_BUILT) \
+    || defined(MOY_HAS_TRACKBALL_UP) || defined(MOY_INPUT_PAD3))
 
 #include <string.h>
 
@@ -50,6 +62,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
 
+#include "moy_board.h"
 #include "moy_bus.h"
 
 // -- the bus -----------------------------------------------------------------------
@@ -108,11 +121,14 @@ static bool s_kbd_up;
 #ifdef MOY_INPUT_PAD3
 static moy_pad3_t s_pad;
 static bool s_pad_up;
+static int s_pad_int = -1;          // the i2c0 row's pad_int, at the bring-up
 #endif
 
-#ifdef MOY_INPUT_TOUCH_KIND
+#ifdef TOUCH_BUILT
 static moy_touchdev_t s_touch;
 static bool s_touch_up;
+static int s_touch_int = -1;        // the i2c0 row's touch_int and touch_rst, at the bring-up
+static int s_touch_rst = -1;
 #ifdef MOY_INPUT_TOUCH_FW
 #include "lib/uzlib/uzlib.h"
 #include "moy_kmem.h"
@@ -152,12 +168,12 @@ static uint8_t *touch_fw(size_t *n) {
 #endif
 #endif
 
-#ifdef MOY_HW_TRACKBALL_UP
+#ifdef MOY_HAS_TRACKBALL_UP
 static moy_ball_t s_ball;
 static bool s_ball_up;
-static const int8_t BALL_PINS[4] = {
-    MOY_HW_TRACKBALL_UP, MOY_HW_TRACKBALL_DOWN, MOY_HW_TRACKBALL_LEFT, MOY_HW_TRACKBALL_RIGHT,
-};
+static const char *const BALL_PIN_NAMES[4] = {"up", "down", "left", "right"};
+static int8_t BALL_PINS[4];         // the trackball row's, at the bring-up
+static int s_ball_click = -1;
 
 static void IRAM_ATTR ball_isr(void *arg) {
     s_ball.counts[(uintptr_t)arg]++;
@@ -166,7 +182,7 @@ static void IRAM_ATTR ball_isr(void *arg) {
 
 // The GT911's INT gates its reads; the GSL3680 takes INT as its address strap,
 // and the AXS15231B's is not read.
-#if defined(MOY_INPUT_TOUCH_KIND) && MOY_INPUT_TOUCH_KIND == 1 && defined(MOY_HW_I2C0_TOUCH_INT)
+#if defined(TOUCH_BUILT) && defined(MOY_HAS_I2C0_TOUCH_INT)
 static void IRAM_ATTR touch_int_isr(void *arg) {
     (void)arg;
     s_touch.int_count++;
@@ -185,7 +201,7 @@ static bool isr_service(void) {
 }
 
 bool moy_input_board_owns_pin(int gpio) {
-    #ifdef MOY_HW_TRACKBALL_UP
+    #ifdef MOY_HAS_TRACKBALL_UP
     if (s_ball_up) {
         for (int i = 0; i < 4; i++) {
             if (BALL_PINS[i] == gpio) {
@@ -195,12 +211,12 @@ bool moy_input_board_owns_pin(int gpio) {
     }
     #endif
     #ifdef TOUCH_INT_GATE
-    if (s_touch.gate && gpio == MOY_HW_I2C0_TOUCH_INT) {
+    if (s_touch.gate && gpio == s_touch_int) {
         return true;
     }
     #endif
-    #if defined(MOY_INPUT_PAD3) && defined(MOY_HW_I2C0_PAD_INT)
-    if (s_pad.gate && gpio == MOY_HW_I2C0_PAD_INT) {
+    #if defined(MOY_INPUT_PAD3)
+    if (s_pad.gate && gpio == s_pad_int) {
         return true;
     }
     #endif
@@ -216,16 +232,16 @@ static void one_pass(void) {
         moy_kbd_pass(&s_kbd, &s_bus);
     }
     #endif
-    #ifdef MOY_INPUT_TOUCH_KIND
+    #ifdef TOUCH_BUILT
     if (s_touch_up) {
         moy_touchdev_pass(&s_touch, &s_bus);
     }
     #endif
     #ifdef MOY_INPUT_PAD3
     if (s_pad_up) {
-        #ifdef MOY_HW_I2C0_PAD_INT
-        s_pad.int_low = gpio_get_level(MOY_HW_I2C0_PAD_INT) == 0;
-        #endif
+        if (s_pad_int >= 0) {
+            s_pad.int_low = gpio_get_level(s_pad_int) == 0;
+        }
         moy_pad3_pass(&s_pad, &s_bus);
     }
     #endif
@@ -302,15 +318,16 @@ bool moy_input_board_pad3(moy_pad3_t **p) {
         }
         moy_pad3_init(&s_pad, t, h);
         moy_pad3_probe(&s_pad, &s_bus);
-        #ifdef MOY_HW_I2C0_PAD_INT
-        gpio_config_t io = {
-            .pin_bit_mask = 1ULL << MOY_HW_I2C0_PAD_INT,
-            .mode = GPIO_MODE_INPUT,
-            .pull_up_en = GPIO_PULLUP_ENABLE,
-            .intr_type = GPIO_INTR_DISABLE,
-        };
-        s_pad.gate = gpio_config(&io) == ESP_OK;
-        #endif
+        s_pad_int = moy_board_pin("i2c0", "pad_int");
+        if (s_pad_int >= 0) {
+            gpio_config_t io = {
+                .pin_bit_mask = 1ULL << s_pad_int,
+                .mode = GPIO_MODE_INPUT,
+                .pull_up_en = GPIO_PULLUP_ENABLE,
+                .intr_type = GPIO_INTR_DISABLE,
+            };
+            s_pad.gate = gpio_config(&io) == ESP_OK;
+        }
         s_pad_up = true;
         task_up();
     }
@@ -322,81 +339,64 @@ bool moy_input_board_pad3(moy_pad3_t **p) {
     #endif
 }
 
-#if defined(MOY_INPUT_TOUCH_KIND) && defined(MOY_INPUT_TOUCH_FW)
+#if defined(TOUCH_BUILT) && defined(MOY_INPUT_TOUCH_FW)
 // The GSL3680's reset: INT low across the pulse picks address 0x40, and INT is
 // released to an input with its pull-up once the firmware runs.
 static void gsl_reset(void *ctx, bool before) {
     (void)ctx;
     if (before) {
-        gpio_reset_pin(MOY_HW_I2C0_TOUCH_INT);
-        gpio_set_direction(MOY_HW_I2C0_TOUCH_INT, GPIO_MODE_OUTPUT);
-        gpio_set_level(MOY_HW_I2C0_TOUCH_INT, 0);
-        gpio_set_level(MOY_HW_I2C0_TOUCH_RST, 0);
+        gpio_reset_pin(s_touch_int);
+        gpio_set_direction(s_touch_int, GPIO_MODE_OUTPUT);
+        gpio_set_level(s_touch_int, 0);
+        gpio_set_level(s_touch_rst, 0);
         bus_sleep(NULL, 20);
-        gpio_set_level(MOY_HW_I2C0_TOUCH_RST, 1);
+        gpio_set_level(s_touch_rst, 1);
         bus_sleep(NULL, 20);
     } else {
-        gpio_set_direction(MOY_HW_I2C0_TOUCH_INT, GPIO_MODE_INPUT);
-        gpio_set_pull_mode(MOY_HW_I2C0_TOUCH_INT, GPIO_PULLUP_ONLY);
+        gpio_set_direction(s_touch_int, GPIO_MODE_INPUT);
+        gpio_set_pull_mode(s_touch_int, GPIO_PULLUP_ONLY);
     }
 }
 #endif
 
-#ifndef MOY_INPUT_TOUCH_ADDR
-#define MOY_INPUT_TOUCH_ADDR 0
-#endif
-#ifndef MOY_INPUT_TOUCH_HOLD_MS
-#define MOY_INPUT_TOUCH_HOLD_MS MOY_TOUCH_HOLD_MS
-#endif
-#ifndef MOY_INPUT_TOUCH_EXTRAPOLATE
-#define MOY_INPUT_TOUCH_EXTRAPOLATE 0
-#endif
-#ifndef MOY_INPUT_TOUCH_RAW_W
-#define MOY_INPUT_TOUCH_RAW_W 0
-#define MOY_INPUT_TOUCH_RAW_H 0
-#endif
-#ifndef MOY_INPUT_TOUCH_RAW_X0
-#define MOY_INPUT_TOUCH_RAW_X0 0
-#define MOY_INPUT_TOUCH_RAW_Y0 0
-#endif
-#ifndef MOY_INPUT_TOUCH_EDGE_W
-#define MOY_INPUT_TOUCH_EDGE_W 0
-#define MOY_INPUT_TOUCH_EDGE_H 0
-#define MOY_INPUT_TOUCH_EDGES {{{0}}}
-#endif
+_Static_assert(sizeof(((moy_board_t *)0)->touch.edges) == sizeof(((moy_touch_map_t *)0)->edges),
+               "the profile's edges are moy_touch.h's, band for band");
 
 bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
-    #ifdef MOY_INPUT_TOUCH_KIND
+    #ifdef TOUCH_BUILT
     if (!s_touch_up) {
+        const moy_board_t *b = moy_board();
+        if (b->touch.kind == MOY_BOARD_NONE) {
+            return false;
+        }
         moy_touch_map_t m = {
             .w = w, .h = h,
-            .raw_w = MOY_INPUT_TOUCH_RAW_W, .raw_h = MOY_INPUT_TOUCH_RAW_H,
-            .raw_x0 = MOY_INPUT_TOUCH_RAW_X0, .raw_y0 = MOY_INPUT_TOUCH_RAW_Y0,
-            .swap = MOY_INPUT_TOUCH_SWAP, .flip_x = MOY_INPUT_TOUCH_FLIP_X,
-            .flip_y = MOY_INPUT_TOUCH_FLIP_Y,
-            .edge_w = MOY_INPUT_TOUCH_EDGE_W, .edge_h = MOY_INPUT_TOUCH_EDGE_H,
-            .edges = MOY_INPUT_TOUCH_EDGES,
+            .raw_w = b->touch.raw_w, .raw_h = b->touch.raw_h,
+            .raw_x0 = b->touch.raw_x0, .raw_y0 = b->touch.raw_y0,
+            .swap = b->touch.swap, .flip_x = b->touch.flip_x,
+            .flip_y = b->touch.flip_y,
+            .edge_w = b->touch.edge_w, .edge_h = b->touch.edge_h,
         };
-        moy_touchdev_init(&s_touch, MOY_INPUT_TOUCH_KIND, MOY_INPUT_TOUCH_ADDR, &m,
-                          MOY_INPUT_TOUCH_EXTRAPOLATE, 0.5f, MOY_INPUT_TOUCH_HOLD_MS);
-        #ifdef MOY_INPUT_TOUCH_YX
-        s_touch.yx = true;
-        #endif
-        #ifdef MOY_INPUT_TOUCH_LARGE
-        s_touch.set.palm.small = MOY_INPUT_TOUCH_SMALL;
-        s_touch.set.palm.large = MOY_INPUT_TOUCH_LARGE;
-        s_touch.set.palm.near = MOY_INPUT_TOUCH_NEAR;
-        s_touch.set.palm.always = true;
-        #endif
-        #ifdef MOY_INPUT_TOUCH_CLEAR_FIRST
-        s_touch.clear_first = true;
-        #endif
+        memcpy(m.edges, b->touch.edges, sizeof m.edges);
+        moy_touchdev_init(&s_touch, b->touch.kind, b->touch.addr, &m,
+                          b->touch.extrapolate, 0.5f,
+                          b->touch.hold_ms != 0 ? b->touch.hold_ms : MOY_TOUCH_HOLD_MS);
+        s_touch.yx = b->touch.yx;
+        if (b->touch.palm_large != 0) {
+            s_touch.set.palm.small = b->touch.palm_small;
+            s_touch.set.palm.large = b->touch.palm_large;
+            s_touch.set.palm.near = b->touch.palm_near;
+            s_touch.set.palm.always = true;
+        }
+        s_touch.clear_first = b->touch.clear_first;
+        s_touch_int = moy_board_pin("i2c0", "touch_int");
+        s_touch_rst = moy_board_pin("i2c0", "touch_rst");
         #ifdef MOY_INPUT_TOUCH_FW
         uint8_t *fw = touch_fw(&s_touch.fw_len);
         s_touch.fw = fw;
-        gpio_reset_pin(MOY_HW_I2C0_TOUCH_RST);
-        gpio_set_direction(MOY_HW_I2C0_TOUCH_RST, GPIO_MODE_OUTPUT);
-        gpio_set_level(MOY_HW_I2C0_TOUCH_RST, 1);
+        gpio_reset_pin(s_touch_rst);
+        gpio_set_direction(s_touch_rst, GPIO_MODE_OUTPUT);
+        gpio_set_level(s_touch_rst, 1);
         #endif
         moy_touchdev_probe(&s_touch, &s_bus);
         #ifdef MOY_INPUT_TOUCH_FW
@@ -408,14 +408,15 @@ bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
         moy_kfree(fw);
         #endif
         #ifdef TOUCH_INT_GATE
-        if (s_touch.available && isr_service()) {
+        if (b->touch.kind == MOY_TOUCH_GT911 && s_touch_int >= 0 && s_touch.available
+            && isr_service()) {
             gpio_config_t io = {
-                .pin_bit_mask = 1ULL << MOY_HW_I2C0_TOUCH_INT,
+                .pin_bit_mask = 1ULL << s_touch_int,
                 .mode = GPIO_MODE_INPUT,
                 .intr_type = GPIO_INTR_ANYEDGE,
             };
             if (gpio_config(&io) == ESP_OK
-                && gpio_isr_handler_add(MOY_HW_I2C0_TOUCH_INT, touch_int_isr, NULL) == ESP_OK) {
+                && gpio_isr_handler_add(s_touch_int, touch_int_isr, NULL) == ESP_OK) {
                 s_touch.gate = true;
             }
         }
@@ -434,11 +435,15 @@ bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
 }
 
 bool moy_input_board_ball(moy_ball_t **b, bool *click) {
-    #ifdef MOY_HW_TRACKBALL_UP
+    #ifdef MOY_HAS_TRACKBALL_UP
     if (!s_ball_up) {
         if (!isr_service()) {
             return false;
         }
+        for (int i = 0; i < 4; i++) {
+            BALL_PINS[i] = (int8_t)moy_board_pin("trackball", BALL_PIN_NAMES[i]);
+        }
+        s_ball_click = moy_board_pin("trackball", "click");
         for (uintptr_t i = 0; i < 4; i++) {
             gpio_config_t io = {
                 .pin_bit_mask = 1ULL << BALL_PINS[i],
@@ -450,7 +455,7 @@ bool moy_input_board_ball(moy_ball_t **b, bool *click) {
             gpio_isr_handler_add(BALL_PINS[i], ball_isr, (void *)i);
         }
         gpio_config_t io = {
-            .pin_bit_mask = 1ULL << MOY_HW_TRACKBALL_CLICK,
+            .pin_bit_mask = 1ULL << s_ball_click,
             .mode = GPIO_MODE_INPUT,
             .pull_up_en = GPIO_PULLUP_ENABLE,
         };
@@ -458,7 +463,7 @@ bool moy_input_board_ball(moy_ball_t **b, bool *click) {
         s_ball_up = true;
     }
     *b = &s_ball;
-    *click = gpio_get_level(MOY_HW_TRACKBALL_CLICK) == 0;
+    *click = gpio_get_level(s_ball_click) == 0;
     return true;
     #else
     (void)b;

@@ -1,15 +1,17 @@
 // moy_sd: the board's card, in C with no VM (docs/os_2026-11/system.md §2).
 //
-// The board names its card in its board.toml [hardware] table, whose pins
-// reach the C as MOY_HW_<ROW>_<PIN> (tools/board_config.py's hw_defines), and
-// moy_sd_card_up brings it up from those alone, so the kernel can reach the
+// The board names its card in its board.toml [hardware] table: which rows it
+// has picks the card's driver at build time (MOY_HAS_<ROW>_<PIN>,
+// tools/board_config.py's hw_defines), and their pins are the board's profile
+// (native/moy_kernel/moy_board.h), read at the bring-up. moy_sd_card_up
+// brings the card up from those alone, so the kernel can reach the
 // card on a boot no VM has run in (the recovery floor's shell) and the
 // console's Python (`moy_sd.up()`) calls the same C:
 //
 //   sdmmc0 {clk, cmd, d0[, d1..d3]}  an SDMMC card on slot 0 (the P4s; a row
 //                               with no d1 is a 1-bit bus), its LDO
-//                               switched on first where mpconfigboard.h names
-//                               the register (MOY_SD_MMC_LDO_REG, the P4s' LDO4)
+//                               switched on first where the profile names
+//                               the register ([profile.card] ldo_reg, the P4s' LDO4)
 //   spi2 {sd_cs, radio_cs}      an sdspi card ATTACHED to the panel's SPI2 (the
 //                               T-Deck): the bus is esp_lcd's and is never
 //                               initialised here, so the card comes up only

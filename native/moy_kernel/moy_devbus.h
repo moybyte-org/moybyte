@@ -10,7 +10,7 @@
 // T-Deck's panel and card share SPI2) and an ADC unit MicroPython made are
 // BUSY, and a close ends only what its open began.
 //   - The I2C unit is MOY_DEVBUS_I2C_PORT, never the kernel's bus
-//     (MOY_BUS_I2C_PORT, the input task's on every board): one holder at a time.
+//     (the profile's bus port, the input task's on every board): one holder at a time.
 //   - A PWM's LEDC channel and timer are the LEDC book's (moy_ledc.h), which
 //     machine.PWM and the backlight take theirs from too: a channel from the
 //     top, held by the opening process, on a timer shared with any channel at

@@ -244,6 +244,63 @@ baud = 115200
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The TF card's power (native/moy_sd/moy_sd.h; its SDMMC slot 0 pins are the
+# `sdmmc0` row): LDO channel 4's register, which PMU_EXT_LDO_P1_0P2A owns.
+[profile.card]
+ldo_reg = 0x501151D8
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the GSL3680 touch and the ES8311/ES7210 codecs.
+[profile.bus]
+port = 0
+hz = 400000
+
+# The speaker (native/moy_audio/moy_aud_out.c, #82): the ES8311 codec on the
+# bus, clocked from MCLK, and its power amplifier's enable, on I2S0 and the
+# `speaker` row's pins, at 44.1 kHz (the mix's layout, stereo to a mono DAC,
+# is the board's mpconfigboard.h).
+[profile.speaker]
+codec = "es8311"
+i2s = 0
+rate = 44100
+
+# The GSL3680 at 0x40 (native/moy_input/moy_input_task.c), RST and INT on the
+# `i2c0` row (INT held low across a reset to pick the address), RAM-loaded with
+# this glass's firmware (the board's mpconfigboard.h names it). It reports
+# LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no flips), in its
+# sensor's space: 26 x 14 electrodes of 64 counts, 1664 x 896 (the panel
+# configuration's, gsl_config_data_id in Guition's demo), whose edge bands
+# (moy_touch.h's THE EDGES) are stretched back out first; then the space the
+# owner's held targets measured (2026-12-05, eighteen of them) maps onto the
+# 1280x800 glass. At ROTATION 90 both flips go true.
+[profile.touch]
+kind = "gsl3680"
+addr = 0x40
+swap = false
+flip_x = false
+flip_y = false
+raw_x0 = 3
+raw_y0 = -12
+raw_w = 1651
+raw_h = 933
+edge_w = 1664
+edge_h = 896
+# Each edge's bands, x's low and high end then y's: [bounds, gains in 1/128].
+# Two measurements anchor each edge (2026-12-05): a finger slid along the
+# bezel lands on the glass's last pixel (raw top ~17, right ~1642, bottom
+# ~883, left ~20), and a press 40 px in lands where it was aimed. The bottom
+# is the sensor's weak edge: its last 40 px are ~8 counts.
+edges = [[[45], [218]],
+         [[45], [191]],
+         [[36, 45], [320, 142]],
+         [[20, 45], [735, 150]]]
+
+# ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
 # in exactly one row -- `os`, `class` (with the device API it names), `lease`,
 # `never` -- or in `unused`. The pins are README.md's board map; the flash,
