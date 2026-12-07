@@ -344,7 +344,7 @@ Eight rules hold the layer together:
 | help | F1, on every surface: the Handbook at the page for what is in front |
 | tabs | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp/PgDn (Q/E too) |
 | windows | Alt+Tab; F11; Super+Up/Down; Super+W |
-| screens | Super+Left/Right; Alt+PgUp/PgDn, which every host passes |
+| screens | Super+Left/Right; in a browser, Super+Left/Right once the console is full screen (Keyboard Lock), else the screens indicator by click or a swipe on the top bar |
 | the task manager | Ctrl+Shift+Esc, beside the held console key |
 | the Editor | Ctrl+1–5, F6, Ctrl+Enter, Ctrl+., Ctrl+0, Ctrl+Alt+arrows (the panes) |
 
@@ -353,7 +353,7 @@ never reaches the console, so the key table is per host:
 
 | host | keeps from the page | instead |
 |---|---|---|
-| any browser | Alt+Tab and every Super chord (the OS's); F1, F6 and F11 (the browser's) | windows by the taskbar; screens by Alt+PgUp/PgDn; help, the Editor's pane step and full screen by an alias the table names |
+| any browser | Alt+Tab and every Super chord (the OS's); F1, F6 and F11 (the browser's) | windows by the taskbar; screens by the indicator (click, or a swipe on the top bar) and, full screen, Super+Left/Right; help, the Editor's pane step and full screen by an alias the table names |
 | Chrome | Ctrl+N, Ctrl+W, Ctrl+T, Ctrl+Tab, Ctrl+PgUp/PgDn | new by N; tabs by Q/E and Ctrl+[ ]; a window closes by its X |
 | Firefox | a lone Alt, which opens its menu bar | the system menu by ☰ |
 | Windows | Ctrl+Shift+Esc (its Task Manager) | the held console key |
@@ -432,7 +432,7 @@ M: a few days or several hosts).
 | 11 | Raw keys: the Terminal always and the Code tab while it edits take every Ctrl chord and Esc, the console key and Super chords pass, and the Terminal copies and pastes with Ctrl+Shift+C/V (§5.2) | the console taking a shell's Ctrl+C or an editor's chords | M |
 | 12 | The T-Deck's text keys: Mic+Z/Y/X/C/V/A inside text, Shift with the trackball selects (P12) | no undo, copy or paste key on the T-Deck | S |
 | 13 | Roles for rename, new, duplicate, delete and search, bound per input by the engine; the apps declare roles instead of letters (P7, P10) | per-app shortcut drift | M |
-| 14 | The per-host key table: Alt+PgUp/PgDn for the screens and an alias for each key a browser keeps, the unsaved-work guard, the Keyboard Lock API in fullscreen, Cmd as Ctrl in a Mac's browser and Super+C/V/X/Z/A/F on a P4 (§5.2) | chords a host eats; work lost to a closed tab; a Mac keyboard's copy and paste | M |
+| 14 | The per-host key table: the screens by the indicator in a browser and Super+Left/Right under Keyboard Lock, an alias for each key a browser keeps, the unsaved-work guard, the Keyboard Lock API in fullscreen, Cmd as Ctrl in a Mac's browser and Super+C/V/X/Z/A/F on a P4 (§5.2) | chords a host eats; work lost to a closed tab; a Mac keyboard's copy and paste | M |
 | 15 | A generated Shortcuts page in the Handbook, per input and per host, whose test fails a verb with no reachable key on a host; F1 (or its host alias) opens the Handbook from every surface (P9) | shortcuts nobody can find; a verb a host leaves keyless | M |
 | 16 | A console-wide key check beside K02: an app's letter on a console-kept key is refused (P10) | future collisions | S |
 
@@ -463,10 +463,13 @@ When a change lands, its commit corrects in place `docs/shell_ux_v1.md` §9
 6. **Which T-Deck back stands inside text**: Mic+Backspace (the 2026-12-06
    decision and the code) or the Sym tap #60 records? *Recommend
    Mic+Backspace, and a comment on #60 saying so.*
-7. **The screens' keys.** Super+Left/Right as decided, Alt+PgUp/PgDn the
-   alias on every host (a browser never sees Super, and Ctrl+Alt+arrows is
-   the Editor's panes), and no Ctrl+Super+Left/Right? *Recommend yes, both
-   on the Shortcuts page.*
+7. **The screens' keys (owner, 2026-12-07).** Super+Left/Right, start+L/R
+   and the swipe, as decided. A browser has no free key for them (the OS keeps
+   Super, the browser Ctrl+Tab and Ctrl+PgUp/PgDn, Alt+Left/Right is its Back,
+   Ctrl+Alt+arrows is GNOME's workspaces and the Editor's panes, and PgUp/PgDn
+   sits under Fn or a layer on many keyboards), so there it is the screens
+   indicator by click or a swipe on the top bar, and Super+Left/Right once the
+   console is full screen under Keyboard Lock. No alias key.
 8. **The Code tab's raw keys and the Editor's chords.** While Code edits,
    does a Ctrl chord Code does not bind (Ctrl+Enter, Ctrl+., Ctrl+1–5) fall
    through to the Editor? *Recommend yes for Code, so Run stays one chord
