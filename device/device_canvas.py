@@ -435,6 +435,12 @@ _HOST_ONLY_KEYS = ("__dict__", "__weakref__", "__qualname__", "__firstlineno__",
                    "__static_attributes__", "__doc__")
 
 
+def _map_len(m):
+    """How many entries map `m` (an object's `__dict__`) holds as a board's
+    MicroPython counts them: CPython's own class entries left out."""
+    return len([k for k in m if k not in _HOST_ONLY_KEYS])
+
+
 def _room(obj):
     """Leave `obj`'s attribute map at most four-fifths full: past that, add
     spare attributes until the map grows to its next size. An instance store
@@ -444,7 +450,7 @@ def _room(obj):
     a board it is a copy of the instance's map (py/objtype.c), a third of a
     millisecond for a canvas's, and every layer pads its map here."""
     have = obj.__dict__
-    n = len([k for k in have if k not in _HOST_ONLY_KEYS])
+    n = _map_len(have)
     for s in _MAP_SIZES:
         if s >= n:
             if n * 5 > s * 4:
