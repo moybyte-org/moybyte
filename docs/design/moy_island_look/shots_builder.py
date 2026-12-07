@@ -625,11 +625,12 @@ def make_s02_game_machine(
     b.line(64, 155, 204, 155, 0, 1)
     b.line(75, 148, 75, 155, 0, 1)
 
-    # Mini speaker grille on far-left of deck (x=78..94, y=140..146)
+    # Mini speaker grille on far-left of deck (x=78..94, y=140..146): a perforated plate, its holes staggered
     b.rect(78, 140, 16, 6, 54, 1)
-    b.rect(79, 141, 14, 4, 1, 0)
-    b.line(80, 142, 91, 142, 55, 1)
-    b.line(80, 144, 91, 144, 55, 1)
+    b.rect(79, 141, 14, 4, 51, 1)
+    for gy in range(141, 145):
+        for gx in range(80 + (gy & 1), 92, 2):
+            b.set(gx, gy, 1, 0)
 
     # Crisp Arcade Joystick left-of-centre (x=108; dark ball top so crimson A owns red!)
     b.ellipse(108, 145, 5.2, 2.2, 54, 1)
@@ -647,11 +648,15 @@ def make_s02_game_machine(
     b.line(S02_ABTN_X - 4, ay - 3, S02_ABTN_X + 4, ay - 3, 36, 2)
     b.set(S02_ABTN_X + 2, ay - 3, 7, 3)
 
-    # Recessed dark lower front bay below deck + far-left cartridge slot (clear of centred bench)
+    # Recessed dark lower front bay below deck + a louvred service vent far-left (clear of centred bench; the
+    # cartridge slot is in the right flank, where index.html draws the cartridge's top end)
     b.rect(78, 156, 118, 19, 54, 1)
-    b.rect(80, 159, 17, 9, 28, 2)
-    b.rect(82, 161, 13, 5, 1, 0)
-    b.line(80, 159, 96, 159, 37, 2)
+    b.rect(80, 159, 17, 9, 50, 1)
+    for vy in (161, 163, 165):
+        b.line(82, vy, 94, vy, 1, 0)
+    for vy in (162, 164):
+        b.line(82, vy, 94, vy, 51, 1)
+    b.line(80, 159, 96, 159, 49, 2)
 
     # Two-seat wooden bench in front of the dark lower bay (x=101..163, seat top y=162), long enough for
     # two 32 px Moys side by side (Shot 06): the seat sits 7 px below the deck's front lip so a Moy standing
@@ -2937,10 +2942,10 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
     extra shot directly from index.html's live JS viewer (0 non-MOY64 pixels guaranteed).
     """
     specs = [
-        # Shot 01 Desk: the cartridge clunks into the slot as the 16 px Zip crosses the island; T-Deck: the
+        # Shot 01 Desk: the cartridge clunks into the slot in the x2 cut-in on Moy and the flank; T-Deck: the
         # boot animation in the close view
-        ("screenshot_desk.png",         ("desk",  2.55, "morning", "shot01"), 3),
-        ("screenshot_tdeck.png",        ("tdeck", 5.20, "morning", "shot01"), 1),
+        ("screenshot_desk.png",         ("desk",  2.60, "morning", "shot01"), 3),
+        ("screenshot_tdeck.png",        ("tdeck", 5.95, "morning", "shot01"), 1),
         ("screenshot_shot02_desk.png",  ("desk",  1.70, "morning", "shot02"), 3),
         ("screenshot_shot02_tdeck.png", ("tdeck", 3.95, "morning", "shot02"), 1),
         ("screenshot_shot03_desk.png",  ("desk",  0.90, "morning", "shot03"), 3),
@@ -3000,8 +3005,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
     f_body = load_font(11, bold=False)
 
     samples = [
-        ("Shot 01 — Desk (t=2.55s · Cartridge clunks in)",     "desk",  2.55, "morning", "shot01"),
-        ("Shot 01 — T-Deck (t=5.20s · Boot animation)",        "tdeck", 5.20, "morning", "shot01"),
+        ("Shot 01 — Desk (t=2.60s · Cartridge clunks in)",     "desk",  2.60, "morning", "shot01"),
+        ("Shot 01 — T-Deck (t=5.95s · Boot animation)",        "tdeck", 5.95, "morning", "shot01"),
         ("Shot 02 — Desk (lt=1.70s · Stick nudge, a jump)",    "desk",  1.70, "morning", "shot02"),
         ("Shot 02 — T-Deck (lt=3.95s · Frozen: the ring)",     "tdeck", 3.95, "morning", "shot02"),
         ("Shot 03 — Desk (lt=0.90s · Fake-out: sharp again)",  "desk",  0.90, "morning", "shot03"),
