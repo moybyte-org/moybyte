@@ -15,6 +15,7 @@
 // fails leaves the form served at its address, and a datagram that does not
 // parse is dropped.
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "moy_net.h"

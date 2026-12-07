@@ -333,6 +333,40 @@ def test_a_window_bound_app_cart_full_screen_is_an_app_window(tmp_path):
     assert not win.full() and win.row == 0
 
 
+def test_a_full_screen_rows_head_is_placed_again_where_what_places_it_moves(tmp_path,
+                                                                           monkeypatch):
+    """The row's head cell is kept between frames (`_row_head`): asked
+    again with nothing moved it is not placed again, and a title or a look
+    that moved places it again -- the cell a fresh placement gives."""
+    from runtime import wm_chrome
+    ws = _desk(tmp_path)
+    open_cart(ws, "Notes")
+    _frames(ws)
+    wm = ws.wm
+    win = wm.windows["desktop"]
+    wm.toggle_max(win)
+    _frames(ws)
+    head = wm_chrome._strip.head
+    placed = []
+
+    def counted(*a):
+        placed.append(a[2])
+        return head(*a)
+    monkeypatch.setattr(wm_chrome._strip, "head", counted)
+
+    def fresh():
+        a = wm._row_args(win)
+        return head(a[0], a[1], a[2], a[3], a[4], a[5], a[6], True)
+
+    first = wm._row_head(win)
+    assert wm._row_head(win) == first == fresh() and len(placed) <= 1
+    n = len(placed)
+    win._row_t = "Another title"
+    assert wm._row_head(win) == fresh() and placed[n:] == ["Another title"]
+    ws.look.look_gen += 1
+    assert wm._row_head(win) == fresh() and len(placed) == n + 2
+
+
 def test_a_window_bound_app_cart_shown_again_goes_on_with_no_pause_menu(tmp_path):
     """Minimised, an app cart's run is minimised as a game's is -- not
     held -- and shown again it goes on, with no pause menu
@@ -369,7 +403,16 @@ def test_a_page_whose_strip_is_its_title_starts_under_the_full_screen_row(tmp_pa
     _x, cy, _w, _h = win.content_rect()
     assert win.full() and cy + layer._content()[1] >= row, (win.content_rect(), row)
     sc = ws.wm.root_canvas
-    under = {_px(sc, x, y) for y in range(row - 8, row - 2) for x in range(0, sc.w, 4)}
+    # (the screens' indicator, the desk and this window, draws in the row:
+    # its cells and the room up to the window's buttons, a marked one's face
+    # wider than its cell)
+    btns = ws.wm._frame_buttons(win)
+    scr = [r for name, r, _right in btns if name.startswith("screen")]
+    assert scr, "two screens: the row shows the indicator"
+    x1 = next(r[0] for name, r, _right in btns if name == "min")
+    x0 = scr[0][0] - (x1 - scr[-1][0] - scr[-1][2])
+    under = {_px(sc, x, y) for y in range(row - 8, row - 2) for x in range(0, sc.w, 4)
+             if not x0 <= x < x1}
     assert len(under) == 1, "the page's pixels reach into the row"
     ws.wm.toggle_max(win)
     _frames(ws)

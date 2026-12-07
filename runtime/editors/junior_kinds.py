@@ -1,0 +1,719 @@
+# Map (grep -n a name to jump there):
+#   Kinds             the cart's pictures as Ground, Backdrop and Things, and the drawers
+#   Kinds.drawer      a drawer's stamps: tiles by number (the sky first in Backdrop), tags
+#   Kinds.move        a picture to another drawer, everywhere it is used: the undo entry
+#   Kinds.step        Undo or Redo of a move: the drawer and the stamp it landed on
+#   Kinds.new         "+ new": an empty picture of a kind, the stamp that wears it
+#   Kinds.sky_block   the drawing code's `cls`, whose colour is the game's sky
+#   Kinds.look        a stamp in its kind's look: Ground's edge, Backdrop faded, a thing's dot
+#   Kinds.tray        the drawers' tray: the three tabs, the open drawer's stamps, its + new
+#   Kinds.overlay     "show me" over the Map's page: Ground hatched, Backdrop dotted, things ringed
+"""Editor Junior's kinds of tile (docs/junior_learning_2026-12.md §2.1 and
+§6): what the cart's pictures are in the game, named.
+
+- **Ground**: a map tile whose picture has flag 0 set; Moy stands on it.
+- **Backdrop**: a map tile whose picture has flag 0 clear; Moy passes.
+- **Things**: the actors of the levels' scenes, a kind a tag.
+
+A picture's kind is where it is used: worn by a thing it is in Things, on
+map cells in Ground or Backdrop by its flag, and both where it is both.
+Ground also holds every other drawn picture with its flag set, so a
+picture moved there with no cell keeps its drawer; Backdrop the pictures
+moved there this session with no cell, and the child's new pictures
+(`NEW_TILES`) no thing wears. A thing kind with no thing placed is known by
+its page in Rules: its program object keeps the picture (`"tile"`, which
+the compile ignores), and a new kind made here is `t<tile>` until one is
+placed.
+
+A move between drawers changes the picture's kind everywhere it is used,
+as one undo step of Junior's (`move`, `step`): Ground and Backdrop swap by
+the flag; a tile to Things turns every cell of it, on every level, into a
+thing there; a kind to Ground or Backdrop turns each of its things into a
+cell and sets the flag. The flag, the map's cells and the scenes are
+snapshotted around the move, and Undo puts them back in place, so the
+MapEditor's and the SceneEditors' own steps before it stay true. The
+picture a kind leaves on its object is a Blocks step taken with it.
+
+**The sky** is the colour of the drawing code's `cls` (the level page's
+`on_draw`), stepped through `SKIES` by the Backdrop drawer's first stamp.
+On Paint the stamp after it is **the backdrop picture** (`PICTURE`), the
+game-sized paint image the game draws over the sky (junior_paint.py); it
+stays in its drawer, as the sky does."""
+
+import ui_draw as _ui
+import junior_rules as R
+from blocks_catalog import COLORS
+from editors_scene import parse_rows
+
+GROUND, BACKDROP, THINGS = "ground", "backdrop", "things"
+DRAWERS = (GROUND, BACKDROP, THINGS)
+SKY = -2                        # the Backdrop drawer's first stamp: the game's sky
+PICTURE = -3                    # Paint's Backdrop drawer's second: the backdrop picture
+FIXED = (SKY, PICTURE)          # Backdrop's stamps that are no sheet tile
+ERASE = -1                      # the Map's eraser: an empty cell
+STAYS = (SKY, PICTURE, ERASE)   # the stamps no drag carries to another drawer
+SOLID = 1                       # flag 0: Ground, and a solid thing's picture
+NEW_TILES = range(32, 36)       # the sheet's tiles new pictures are made in
+SKIES = ("blue", "orange", "dark_blue", "pink", "green", "light_grey")
+WORD = {GROUND: "ground", BACKDROP: "backdrop", THINGS: "things"}
+TAB_W, TAB_H = 120, 48           # a drawer's tab, in desk units
+
+# fillp patterns (SPEC.md 6: a set bit is a hole): half the pixels, and a
+# diagonal line every four.
+HALF = 0x5A5A
+HATCH = 0x7BDE
+EDGE = 0                        # Ground's firm edge, MOY64 black
+
+
+def thing_tag(tile):
+    """The tag a picture turned into a new kind of thing takes."""
+    return "t" + str(tile)
+
+
+class Kinds:
+    """The kinds of the cart Junior `j` (runtime/editors/junior.py) edits."""
+
+    def __init__(self, j):
+        self.j = j
+        self.ws = j.ws
+        self.made = {}              # tag -> tile: a kind made here with no thing yet
+        self.kept = set()           # tiles moved to Backdrop with no cell this session
+        self.fresh = set()          # tiles "+ new" made, listed while still blank
+
+    # -- the cart --------------------------------------------------------------------
+
+    def _project(self):
+        return self.ws.run.project
+
+    def flag(self, t):
+        fl = self._project().flags
+        return fl is not None and 0 <= t < len(fl) and fl[t] & SOLID
+
+    def blank(self, t):
+        sh = self._project().sheet
+        if sh is None:
+            return True
+        ox, oy = sh.tile_origin(t)
+        for ly in range(8):
+            for lx in range(8):
+                if sh.pget(ox + lx, oy + ly):
+                    return False
+        return True
+
+    def _levels(self):
+        m = self.j.mapview()
+        return [m.scene(n) for n in range(m.count())]
+
+    def actors(self):
+        """Every level's actors, level by level."""
+        out = []
+        for se in self._levels():
+            out.extend(se.rows)
+        return out
+
+    def _object(self, tag):
+        for o in self.j.program().get("objects") or ():
+            if o.get("tag") == tag:
+                return o
+        return None
+
+    def tags(self):
+        """The kinds of thing: the program's objects', the levels' actors',
+        then those made here."""
+        out = R.tags_of(self.j.program(), self.actors())
+        for tag in self.made:
+            if tag not in out:
+                out.append(tag)
+        return out
+
+    def tile_of(self, tag):
+        """The picture kind `tag` wears: its things', else its object's,
+        else the one it was made with; None where it has none."""
+        for a in self.actors():
+            if a.get("tag") == tag:
+                return a.get("tile", 0)
+        o = self._object(tag)
+        if o is not None and isinstance(o.get("tile"), int):
+            return o["tile"]
+        if tag in self.made:
+            return self.made[tag]
+        if tag[:1] == "t" and tag[1:].isdigit():
+            return int(tag[1:])
+        return None
+
+    def placed(self, tag):
+        """Whether a thing of kind `tag` stands on any level."""
+        for a in self.actors():
+            if a.get("tag") == tag:
+                return True
+        return False
+
+    def has_rules(self, tag):
+        return bool(R.strips(self.j.program(), tag))
+
+    def _on_map(self):
+        """The tiles map cells use (TileMap stores a tile + 1, 0 empty)."""
+        tm = self._project().tilemap
+        if tm is None:
+            return set()
+        return set(c - 1 for c in set(tm.cells) if c)
+
+    def drawer(self, kind, picture=False):
+        """Drawer `kind`'s stamps, in order: map tiles by number (the sky
+        first in Backdrop, then the backdrop picture where `picture`, as on
+        Paint), kinds of thing by tag (but a kind whose things were all made
+        cells, `_to_tiles`)."""
+        if kind == THINGS:
+            # a kind whose things all became cells is its picture's tile
+            # drawer's now; its page in Rules keeps it. A kind with no
+            # thing placed whose picture no cell wears waits here (the
+            # starter's critter).
+            out = []
+            on_map = self._on_map()
+            for tag in self.tags():
+                o = self._object(tag)
+                if o is None or "tile" not in o or tag in self.made or self.placed(tag) \
+                        or o["tile"] not in on_map:
+                    out.append(tag)
+            return out
+        fl = self._project().flags
+        used = self._on_map()
+        worn = set(t for t in (self.tile_of(tag) for tag in self.tags()) if t is not None)
+        out = []
+        n = len(fl) if fl is not None else 0
+        for t in range(n):
+            solid = fl[t] & SOLID
+            if kind == GROUND:
+                if solid and (t in used or (t not in worn and (t in self.fresh
+                                                               or not self.blank(t)))):
+                    out.append(t)
+            elif not solid and (t in used or (t not in worn and (
+                    t in self.kept or t in self.fresh
+                    or (t in NEW_TILES and not self.blank(t))))):
+                out.append(t)
+        if kind == GROUND:
+            return out
+        return [SKY, PICTURE] + out if picture else [SKY] + out
+
+    def kind_of(self, key):
+        """The drawer stamp `key` is in: a tag's Things, a tile's by its flag."""
+        if isinstance(key, str):
+            return THINGS
+        if key in FIXED:
+            return BACKDROP
+        return GROUND if self.flag(key) else BACKDROP
+
+    def picture(self, key):
+        """The sheet tile stamp `key` shows, or None (the sky, the backdrop
+        picture, the eraser)."""
+        if isinstance(key, str):
+            return self.tile_of(key)
+        return key if key >= 0 else None
+
+    def tab_look(self, cv, th, kind, r):
+        """Drawer `kind`'s tab picture centred in `r`, of the cart's own
+        tiles: Ground, the hero standing on a slab of its tiles (what you
+        stand on); Backdrop, a framed picture of the sky with its tiles in
+        it (what is behind); Things, the first three side by side. Nothing
+        where the drawer is empty."""
+        x, y, w, h = r
+        sh = self._project().sheet
+        if sh is None:
+            return
+        u = self.j.u
+        s = 3 * u if kind == THINGS and w >= 80 * u else 2 * u
+        z = 8 * s
+        keys = self.drawer(kind)
+        n = 0
+        cx, cy = x + w // 2, y + h // 2
+        if kind == THINGS:
+            fit = min(3, w // (z + 2 * u))
+            pitch = z + 2 * u
+            left = cx - (min(fit, len(keys)) * pitch - 2 * u) // 2
+            for k in keys:
+                t = self.tile_of(k)
+                if t is None:
+                    continue
+                if n == fit:
+                    break
+                ox, oy = sh.tile_origin(t)
+                cv.sspr(sh, ox, oy, 8, 8, left + n * pitch, cy - z // 2, z, z, 0)
+                n += 1
+            return
+        tiles = [k for k in keys if k != SKY and k >= 0]
+        if not tiles and kind == GROUND:
+            return
+        fit = min(3, (w - 4 * u) // z)
+        if kind == GROUND:
+            left = cx - fit * z // 2
+            for i in range(fit):
+                t = tiles[i % len(tiles)]
+                ox, oy = sh.tile_origin(t)
+                cv.sspr(sh, ox, oy, 8, 8, left + i * z, cy, z, z, 0)
+            hero = self.j.hero()
+            hero = self.tile_of(hero) if hero is not None else None
+            if hero is not None:
+                ox, oy = sh.tile_origin(hero)
+                cv.sspr(sh, ox, oy, 8, 8, cx - z // 2, cy - z, z, z, 0)
+            return
+        fw, fh = fit * z + 6 * u, z + 6 * u + 2 * u
+        fx, fy = cx - fw // 2, cy - fh // 2
+        cv.rect(fx - u, fy - u, fw + 2 * u, fh + 2 * u, 0)
+        cv.rect(fx, fy, fw, fh, 4)
+        cv.rect(fx, fy, fw, u, 9)
+        cv.rect(fx + 3 * u, fy + 3 * u, fw - 6 * u, fh - 6 * u, self.sky_ink())
+        for i, t in enumerate(tiles[:fit]):
+            ox, oy = sh.tile_origin(t)
+            cv.sspr(sh, ox, oy, 8, 8, fx + 3 * u + i * z, fy + 4 * u, z, z, 0)
+
+    # -- the sky ---------------------------------------------------------------------
+
+    def sky_block(self, prog=None):
+        """The level's drawing code's first `cls` block, or None."""
+        prog = self.j.program() if prog is None else prog
+        for s in prog.get("scripts") or ():
+            if isinstance(s, dict) and s.get("t") == "on_draw":
+                for b in s.get("c") or ():
+                    if isinstance(b, dict) and b.get("t") == "cls":
+                        return b
+        return None
+
+    def sky(self):
+        """The sky's colour name (the starter's blue where the cart has no cls)."""
+        b = self.sky_block()
+        c = (b.get("p") or {}).get("color") if b is not None else None
+        return c if c in COLORS else SKIES[0]
+
+    def sky_ink(self):
+        return COLORS.index(self.sky())     # the cls slot's names, in palette order
+
+    def next_sky(self, prog):
+        """The sky in `prog` stepped to the next of `SKIES` (a Blocks edit,
+        `Junior.edit`'s fn); False where the cart has no cls."""
+        b = self.sky_block(prog)
+        if b is None:
+            return False
+        p = b.setdefault("p", {})
+        c = p.get("color")
+        p["color"] = SKIES[(SKIES.index(c) + 1) % len(SKIES)] if c in SKIES else SKIES[0]
+        return True
+
+    # -- a move ----------------------------------------------------------------------
+
+    def _snap(self):
+        # bytes, never a list: a board's bytearray takes a slice of bytes only
+        p = self._project()
+        fl = p.flags
+        tm = p.tilemap
+        m = self.j.mapview()
+        return (bytes(fl) if fl is not None else None,
+                bytes(tm.cells) if tm is not None else None,
+                [m.scene(n).serialize() for n in range(m.count())],
+                dict(self.made), set(self.kept))
+
+    def _restore(self, snap):
+        fl, cells, scenes, made, kept = snap
+        self.made = dict(made)
+        self.kept = set(kept)
+        p = self._project()
+        if fl is not None and p.flags is not None and len(fl) == len(p.flags):
+            p.flags[:] = fl
+            self._save_flags()
+        tm = p.tilemap
+        if cells is not None and tm is not None and len(cells) == len(tm.cells):
+            tm.cells[:] = cells
+            tm.dirty = True
+            tm.gen += 1
+        m = self.j.mapview()
+        for n in range(min(len(scenes), m.count())):
+            se = m.scene(n)
+            if se.serialize() != scenes[n]:
+                se.rows[:] = parse_rows(scenes[n])
+                se.sel = None
+                m._wrote(n)
+
+    def _save_flags(self):
+        p = self._project()
+        cart = p.cart
+        ws = self.ws
+        if cart is not None and cart.get("path"):
+            fl = p.flags
+            ws.with_sd(lambda: ws.carts_store.save_flags(cart, fl))
+
+    def _set_flag(self, t, on):
+        fl = self._project().flags
+        if fl is None or not 0 <= t < len(fl) or bool(fl[t] & SOLID) == bool(on):
+            return False
+        fl[t] = (fl[t] | SOLID) if on else (fl[t] & ~SOLID & 0xFF)
+        self._save_flags()
+        return True
+
+    def tag_for(self, tile):
+        """The kind a picture moved to Things becomes: a kind whose object
+        keeps it and has no thing placed, else a new one."""
+        for o in self.j.program().get("objects") or ():
+            tag = o.get("tag")
+            if o.get("tile") == tile and isinstance(tag, str) and not self.placed(tag):
+                return tag
+        return thing_tag(tile)
+
+    def move(self, key, to):
+        """Stamp `key` moved to drawer `to`, everywhere its picture is used:
+        the undo entry ("kinds", before, after, rules, (key, kind), (key',
+        kind')) the move made, or None where it changes nothing (the hero
+        stays a thing, the sky stays the sky)."""
+        was = self.kind_of(key)
+        if key == SKY or key == ERASE or to == was or to not in DRAWERS:
+            return None
+        if isinstance(key, str) and key == self.j.hero():
+            return None
+        before = self._snap()
+        rules = False
+        if isinstance(key, str):
+            got, rules = self._to_tiles(key, to)
+        elif to == THINGS:
+            got = self._to_things(key)
+        else:
+            self._set_flag(key, to == GROUND)
+            if to == BACKDROP and key not in self._on_map():
+                self.kept.add(key)
+            got = key
+        if got is None:
+            return None
+        return ("kinds", before, self._snap(), rules, (key, was), (got, to))
+
+    def solid(self, tag):
+        """Whether kind `tag` is solid: its picture's flag 0, Ground's."""
+        t = self.tile_of(tag)
+        return t is not None and bool(self.flag(t))
+
+    def set_solid(self, tag):
+        """Kind `tag`'s solid switch flipped (§2.1): its picture's flag 0,
+        so every use of the picture turns with it. The undo entry, as a
+        move's, or None (the hero has no switch; a kind with no picture)."""
+        t = self.tile_of(tag)
+        if t is None or tag == self.j.hero():
+            return None
+        before = self._snap()
+        if not self._set_flag(t, not self.flag(t)):
+            return None
+        return ("kinds", before, self._snap(), False, (tag, THINGS), (tag, THINGS))
+
+    def _to_things(self, tile):
+        """Every cell of picture `tile`, on every level, a thing of one kind
+        there: that kind's tag."""
+        tag = self.tag_for(tile)
+        tm = self._project().tilemap
+        m = self.j.mapview()
+        h = m.size()[1]
+        any_ = False
+        for n in range(m.count()):
+            w = m.cols(n)
+            se = m.scene(n)
+            moved = False
+            lx0, ly0 = m.origin(n)
+            for cy in range(ly0, ly0 + h):
+                for cx in range(w):
+                    mx = lx0 + cx
+                    if tm is not None and tm.mget(mx, cy) == tile:
+                        tm.mset(mx, cy, -1)
+                        se.rows.append({"tag": tag, "tile": tile, "x": mx * 8, "y": cy * 8,
+                                        "flip": 0})
+                        moved = True
+            if moved:
+                tm.dirty = True
+                tm.gen += 1
+                se.sel = None
+                m._wrote(n)
+                any_ = True
+        if not any_:
+            self.made[tag] = tile
+        self.kept.discard(tile)
+        return tag
+
+    def _to_tiles(self, tag, to):
+        """Every thing of kind `tag` a map cell of its picture where it
+        stood, the picture's flag set for Ground and cleared for Backdrop:
+        (the picture, whether its object took it as a Blocks step)."""
+        tile = self.tile_of(tag)
+        if tile is None:
+            return None, False
+        tm = self._project().tilemap
+        m = self.j.mapview()
+        for n in range(m.count()):
+            se = m.scene(n)
+            keep = [a for a in se.rows if a.get("tag") != tag]
+            if len(keep) == len(se.rows):
+                continue
+            for a in se.rows:
+                if a.get("tag") == tag and tm is not None:
+                    tm.mset(a["x"] // 8, a["y"] // 8, tile)
+            se.rows[:] = keep
+            se.sel = None
+            m._wrote(n)
+        if tm is not None:
+            tm.dirty = True
+            tm.gen += 1
+        self._set_flag(tile, to == GROUND)
+        self.made.pop(tag, None)
+        rules = False
+        o = self._object(tag)
+        if o is not None and o.get("tile") != tile:
+            self.j.edit_quietly(_keep_tile, tag, tile)
+            rules = True
+        if to == BACKDROP and tile not in self._on_map():
+            self.kept.add(tile)
+        return tile, rules
+
+    def step(self, entry, redo=False):
+        """Undo (or Redo) move `entry` (`move`'s, the tab it was made on
+        after): the (stamp, drawer) it landed on."""
+        before, after, rules, was, now = entry[1:6]
+        self._restore(after if redo else before)
+        if rules:
+            h = self.ws.history
+            if redo:
+                h.redo()
+            else:
+                h.undo()
+        return now if redo else was
+
+    # -- + new -----------------------------------------------------------------------
+
+    def new(self, kind):
+        """An empty picture of drawer `kind`: the first blank tile of
+        `NEW_TILES` that no cell or thing uses, its flag the kind's (set
+        for Ground). Its stamp, or None where every one is drawn."""
+        used = self._on_map()
+        worn = set(t for t in (self.tile_of(tag) for tag in self.tags()) if t is not None)
+        for t in NEW_TILES:
+            if t in used or t in worn or not self.blank(t):
+                continue
+            self._set_flag(t, kind == GROUND)
+            self.fresh.add(t)
+            if kind != THINGS:
+                return t
+            tag = thing_tag(t)
+            self.made[tag] = t
+            return tag
+        return None
+
+    # -- the looks -------------------------------------------------------------------
+
+    def look(self, cv, th, key, r, ground):
+        """Stamp `key`'s picture in its kind's look, centred in `r` on
+        `ground`: Ground with its firm edge, Backdrop on the sky faded into
+        it, a thing with its rule dot (a solid thing Ground's edge too); the
+        sky a tile of its colour."""
+        x, y, w, h = r
+        u = self.j.u
+        s = min(w, h) * 2 // 3 // 8 * 8 or 8
+        px, py = x + (w - s) // 2, y + (h - s) // 2
+        if key == SKY:
+            cv.rrect(px, py, s, s, 6 * u, self.sky_ink(), th["border"], u)
+            return
+        if key == PICTURE:
+            self.j.paintview().backdrop_look(cv, th, x + w // 2, y + h // 2, s)
+            return
+        t = self.picture(key)
+        sh = self._project().sheet
+        if t is None or sh is None:
+            return
+        kind = self.kind_of(key)
+        if kind == BACKDROP:
+            ground = self.sky_ink()             # a backdrop picture fades into the sky
+            cv.rect(px, py, s, s, ground)
+        ox, oy = sh.tile_origin(t)
+        cv.sspr(sh, ox, oy, 8, 8, px, py, s, s, 0)
+        if kind == GROUND or (kind == THINGS and self.flag(t)):     # a solid thing too
+            e = max(2, s // 16)
+            for k in range(e):
+                cv.rectb(px - e + k, py - e + k, s + 2 * (e - k), s + 2 * (e - k), EDGE)
+        if kind == BACKDROP:
+            cv.fillp(HALF)
+            cv.rect(px, py, s, s, ground)
+            cv.fillp()
+        elif kind == THINGS:
+            self.dot(cv, th, key, px + s, py, max(4, s // 8))
+
+    def dot(self, cv, th, tag, x, y, rad):
+        """Kind `tag`'s rule dot centred at (x, y): filled where its kind
+        has rules, a ring where it has none."""
+        ink = th["value"]
+        cv.circ(x, y, rad + 2, th["panel"])
+        if self.has_rules(tag):
+            cv.circ(x, y, rad, ink)
+        else:
+            cv.circb(x, y, rad, ink)
+
+    # -- the tray --------------------------------------------------------------------
+
+    def tray(self, cv, th, page, target, r, S, gap, tail=0):
+        """The drawers in tray `r`: the three tabs along its top (the open
+        one joined to the strip under it), and in the strip the open
+        drawer's stamps from `page.first` (the picked one lit), ‹ and › where
+        they are more than fit, and the dashed + new, `tail` pixels left free
+        at its end; `S` a stamp and `gap` between. Each a target, the stamps
+        `target` ("stamp", "pic"): (the tabs' row of focus stops, the
+        stamps', the strip's rect)."""
+        j = self.j
+        u = j.u
+        x, y, w, h = r
+        th_ = TAB_H * u
+        tw = TAB_W * u
+        bg, fill = th["surface_alt"], th["surface"]
+        strip = (x, y + th_, w, h - th_)
+        cv.rrect(strip[0], strip[1], strip[2], strip[3], 14 * u, fill, th["border"], 2 * u)
+        tabs = []
+        for i, kind in enumerate(DRAWERS):
+            t = (x + 16 * u + i * (tw + gap), y, tw, th_ + 2 * u)
+            on = kind == page.drawer
+            cv.rrect(t[0], t[1], t[2], t[3], 12 * u, fill if on else bg,
+                     th["value"] if on else th["border"], 2 * u)
+            if on:
+                cv.rect(t[0] + 2 * u, y + th_ - 2 * u, tw - 4 * u, 6 * u, fill)
+            else:
+                cv.rect(t[0], y + th_, tw, 2 * u, th["border"])
+            pr = (t[0] + 4 * u, y, th_, th_) if j.words else (t[0], y, tw, th_)
+            self.tab_look(cv, th, kind, pr)
+            if j.words:
+                _ui.label(cv, (t[0] + th_, y, tw - th_ - 4 * u, th_), WORD[kind],
+                          th["ink"] if on else th["ink_dim"], 1)
+            j._target((t[0], y, tw, th_), ("drawer", kind), tabs)
+        pad = (strip[3] - S - (16 * u if j.words else 0)) // 2
+        sx, sy = x + pad, strip[1] + pad
+        row = []
+        keys = self.drawer(page.drawer, page.TAB == "paint")
+        room = x + w - pad - tail - sx
+        fit = max(1, (room + gap) // (S + gap) - 1)        # less the + new
+        more = len(keys) > fit
+        if more:
+            fit = max(1, (room - 2 * (S // 2 + gap) + gap) // (S + gap) - 1)
+        first = max(0, min(page.first, len(keys) - fit))
+        page.first = first
+        if more:
+            a = (sx, sy, S // 2, S)
+            live = first > 0
+            j.small(cv, "arrow_left", a, th["ink"] if live else th["ink_dim"])
+            if live:
+                j._target(a, ("tray", -1), row)
+            sx += S // 2 + gap
+        for i in range(first, min(len(keys), first + fit)):
+            key = keys[i]
+            k = (sx, sy, S, S)
+            on = key == page.picked()
+            f = th["selection"] if on else bg
+            cv.rrect(k[0], k[1], S, S, 12 * u, f, th["value"] if on else th["border"], 2 * u)
+            self.look(cv, th, key, k, f)
+            j._word(cv, th, k, self.word(key), u)
+            j._target(k, (target, key), row)
+            sx += S + gap
+        k = (sx, sy, S, S)
+        j._dashed(cv, k, th["border"], u)
+        j.mark(cv, "plus", k, th["ink_dim"])
+        j._word(cv, th, k, "new", u)
+        j._target(k, ("new", page.drawer), row)
+        sx += S + gap
+        if more:
+            a = (sx, sy, S // 2, S)
+            live = first + fit < len(keys)
+            j.small(cv, "arrow_right", a, th["ink"] if live else th["ink_dim"])
+            if live:
+                j._target(a, ("tray", 1), row)
+        return tabs, row, (strip[0], sy, strip[2] - pad, S)
+
+    def word(self, key):
+        """Stamp `key`'s word: its kind's tag, a picture's kind, the sky."""
+        if isinstance(key, str):
+            return key
+        if key == SKY:
+            return "sky"
+        if key == PICTURE:
+            return "picture"
+        if key == ERASE:
+            return "erase"
+        return WORD[self.kind_of(key)]
+
+    # -- "show me" -------------------------------------------------------------------
+
+    def overlay(self, cv, th, n, x, y, cols, rows, cell, cam, sky, show):
+        """The kinds over level `n`'s page as drawn (its first cell `cam`):
+        Backdrop faded to `sky` (drawn under the lattice and the things);
+        with `show` (drawn over them), Ground hatched inside its firm edges,
+        Backdrop's dotted outline, and every thing ringed with its rule
+        dot, a solid one hatched inside its ring."""
+        p = self._project()
+        tm, fl = p.tilemap, p.flags
+        if tm is None or fl is None:
+            return
+        lx0, ly0 = self.j.mapview().origin(n)
+        u = self.j.u
+        cx0, cy0 = cam
+        x0 = lx0 + cx0
+        cy0 = ly0 + cy0
+        e = max(2, cell // 12)
+        for cy in range(rows):
+            for cx in range(cols):
+                t = tm.mget(x0 + cx, cy0 + cy)
+                if t < 0:
+                    continue
+                gx, gy = x + cx * cell, y + cy * cell
+                if not fl[t] & SOLID:
+                    if show:
+                        self._edges(cv, tm, fl, x0 + cx, cy0 + cy, gx, gy, cell, 2 * u,
+                                    False, th["ink"])
+                    else:
+                        cv.fillp(HALF)
+                        cv.rect(gx, gy, cell, cell, sky)
+                        cv.fillp()
+                elif show:
+                    cv.fillp(HATCH)
+                    cv.rect(gx, gy, cell, cell, EDGE)
+                    cv.fillp()
+                    self._edges(cv, tm, fl, x0 + cx, cy0 + cy, gx, gy, cell, e, True, EDGE)
+        if not show:
+            return
+        sh = p.sheet
+        for a in self.j.mapview().scene(n).rows:
+            ax = (a["x"] - x0 * 8) * cell // 8
+            ay = (a["y"] - cy0 * 8) * cell // 8
+            if not (0 <= ax <= (cols - 1) * cell and 0 <= ay <= (rows - 1) * cell):
+                continue
+            mx, my = x + ax + cell // 2, y + ay + cell // 2
+            rad = cell * 3 // 4
+            t = a.get("tile", 0)
+            if 0 <= t < len(fl) and fl[t] & SOLID:
+                cv.fillp(HATCH)
+                cv.circ(mx, my, rad, EDGE)
+                cv.fillp()
+            for k in range(3 * u):
+                cv.circb(mx, my, rad + k, th["value"])
+            cv.circb(mx, my, rad + 3 * u, EDGE)
+            if sh is not None:
+                self.dot(cv, th, a.get("tag", ""), mx + rad * 7 // 10, my - rad * 7 // 10,
+                         max(3 * u, cell // 7))
+
+    def _edges(self, cv, tm, fl, mx, my, gx, gy, cell, e, solid, ink):
+        """The sides of cell (mx, my) where its neighbour is not of its
+        kind: firm (`e` thick) for Ground, dotted for Backdrop."""
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            t = tm.mget(mx + dx, my + dy)
+            if t >= 0 and bool(fl[t] & SOLID) == solid:
+                continue
+            if dx:
+                r = (gx + (cell - e if dx > 0 else 0), gy, e, cell)
+            else:
+                r = (gx, gy + (cell - e if dy > 0 else 0), cell, e)
+            if not solid:
+                cv.fillp(HALF)
+            cv.rect(r[0], r[1], r[2], r[3], ink)
+            if not solid:
+                cv.fillp()
+
+
+def _keep_tile(prog, tag, tile):
+    """Kind `tag`'s object keeps picture `tile` (a Blocks edit)."""
+    for o in prog.get("objects") or ():
+        if o.get("tag") == tag:
+            o["tile"] = tile
+            return

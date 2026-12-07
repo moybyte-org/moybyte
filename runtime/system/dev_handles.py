@@ -221,6 +221,7 @@ class _Net(_Handle):
             raise OSError(ENOSPC, "a process holds %d ports" % NET_PORTS)
         ws, self.link = _link()
         self.port = port
+        self.gathers = 1
         hold = getattr(getattr(ws, "spine", None), "wifi_hold", None)
         if hold is not None:
             hold("net", pid)
@@ -235,6 +236,17 @@ class _Net(_Handle):
             raise OSError(EINVAL, "a message is at most 240 bytes")
         _net_rc(self.link.port_send(self.port, data))
         return len(data)
+
+    def set(self, cfg):
+        """`gather=0` once the port's game takes no more players (a game
+        under way), `gather=1` when it takes them again (its lobby): a port
+        opens taking them, and only then does the console glance for a
+        console held on another channel (moy_match.h, THE GATHER)."""
+        _only(cfg, ("gather",))
+        if "gather" in cfg:
+            on = _int(cfg["gather"], 0, 1, "gather")
+            _net_rc(self.link.port_gather(self.port, bool(on)))
+            self.gathers = on
 
     def read(self, cap):
         out = bytearray()
@@ -263,6 +275,8 @@ class _Net(_Handle):
             return _net_rc(self.link.port_refused(self.port))
         if what == "peers":
             return len(self.link.peers)
+        if what == "gather":
+            return self.gathers
         raise OSError(EINVAL, "no %s" % what)
 
     def _let_go(self, ws, pid):

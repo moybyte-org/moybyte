@@ -82,9 +82,10 @@ enum { UIT_IN_KEYS = 0, UIT_IN_TDECK, UIT_IN_PAD, UIT_IN_TOUCH };
 
 // Action flags.
 enum { UIT_A_HOOK = 1, UIT_A_ROLE_CONFIRM = 2, UIT_A_ROLE_BACK = 4, UIT_A_ROW = 8, UIT_A_SHIFT_ENTER = 16,
-       UIT_A_ROLE_MORE = 32,     // the more role: a front end owes it the `m` key
+       UIT_A_ROLE_MORE = 32,     // the more role: a front end owes it the `m` key (a pad's Y)
        UIT_A_ARROWS_V = 64, UIT_A_ARROWS_H = 128,   // it answers role:up or down / left or right
-       UIT_A_APP_BACK = 256 };   // the app's back= (Back on its first page, the band's way back)
+       UIT_A_APP_BACK = 256,     // the app's back= (Back on its first page, the band's way back)
+       UIT_A_ROLE_MENU = 512 };  // the menu role: the menu of the focused row (a right click's, a pad's X)
 
 typedef struct uit uit_t;
 
@@ -241,7 +242,10 @@ int uit_lent_place(int32_t *cells, int n, int32_t x0, int32_t w, int32_t h, int 
 // -- the panes (`ui.panes`, `ui.pane`) ----------------------------------------------
 // What a place, a frame or uit_splits lays the panes out by: the desk unit
 // `du` (pixels), the pane the keys reach (its key, "" none), whether the
-// pointer hovers and the host's clock in ms (a divider's double tap).
+// pointer hovers and the host's clock in ms (a divider's double tap). A
+// run's frame (uit_run_frame) sets the unit and the pointer itself: the
+// engine's own unit (1 on a desk, else the font scale), and a desk's pointer
+// where no finger drives it.
 void uit_panes_set(uit_t *e, int du, const char *pane_cur, int mouse, uint32_t clock);
 // A placed page's unit, which a row's literal gap=, pad= and a canvas's w= are in (0: the
 // engine's own, 1 on a desk and the font scale on a handheld).
@@ -276,8 +280,10 @@ void uit_split_held(const uit_t *e, int32_t out[UIT_SP_N]);
 // whether it is shown (a pane with no tab on offer, a split with no child
 // shown, is not), its least size along axis `arg` (0 across, 1 down; pixels,
 // gutters in), its held size (pixels, -1 it grows), whether its tab value
-// `arg` (an index of its tabs= enum) is on offer. UIT_E_ARG for another node.
-enum { UIT_PQ_SHOWN, UIT_PQ_MIN, UIT_PQ_HELD, UIT_PQ_OFFERS };
+// `arg` (an index of its tabs= enum) is on offer, the desk unit the panes are
+// laid out by (pixels: uit_panes_set's, a run's frame its own). UIT_E_ARG for
+// another node.
+enum { UIT_PQ_SHOWN, UIT_PQ_MIN, UIT_PQ_HELD, UIT_PQ_OFFERS, UIT_PQ_UNIT };
 int uit_pane_ask(uit_t *e, int node, int what, int arg);
 // Whether optional state `slot` is absent.
 int uit_absent(const uit_t *e, int slot);
@@ -286,18 +292,27 @@ int uit_absent(const uit_t *e, int slot);
 // One frame of the page into `content` of a frame the host began: answers
 // the events queued (UIT_F_* flags; `input` an UIT_IN_*). Bit 16 set in the
 // answer: the hints band names another node's verbs, so the frame owes a
-// redraw of the whole page.
+// redraw of the whole page (none for a page drawn with no band while the keys
+// are another surface's, MOY_UI_ELSEWHERE: no stop of it holds focus and
+// nothing shows its hints).
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
               int flags, int fs, int input);
+// The lowest address the frame's walk takes the C stack to (NULL, the default: unchecked):
+// a node that would draw under it is not drawn, and uit_deep then answers 1 until the next
+// frame. The walk recurses a level a container, so a page nested past the stack it has stops
+// there, for the host to raise, instead of running the stack past its end.
+void uit_stack_floor(uit_t *e, const char *floor);
+int uit_deep(const uit_t *e);
 // One frame of the page on a run (a Lua or compiled app's, moy_uitree_run.c):
 // uit_frame over the RUN face's context and sink into `target` (the run's
 // canvas), in the run's content rect, at its font scale and input, the desk
-// bit the run's face word's (`flags`' own UIT_F_DESK is ignored). Answers as
-// uit_frame, or below 0 where no run is open.
+// bit the run's face word's (`flags`' own UIT_F_DESK is ignored), the run's
+// role keys owed before it (moy_ui_run_role_keys into uit_role_keys). Answers
+// as uit_frame, or below 0 where no run is open.
 int uit_run_frame(uit_t *e, void *target, int flags);
 // Whether the host took the way back the run's frame drawn last offered
-// (UIT_F_BACK: a page under the top one, a dialog, a popover, the back
-// role): 1 once, then 0. The front steps back before its next frame.
+// (UIT_F_BACK: a page under the top one, a dialog, a popover, a pane grown,
+// the back role): 1 once, then 0. The front steps back before its next frame.
 int uit_run_backed(void);
 // The front's canvas took this tick's keys (its keys= while it holds focus):
 // the run's next frame sees none of them (moy_ui_run_keys_taken).
@@ -334,6 +349,69 @@ int uit_draw_clip(const uit_t *e, int32_t out[4]);
 typedef int (*uit_pic_fn)(void *ud, int node, const char *pic, size_t n, const int32_t *r);
 void uit_on_pic(uit_t *e, uit_pic_fn fn, void *ud);
 void uit_pics_moved(uit_t *e);
+
+// THE PICTURE BODY (moy_uitree_pics.c): an app's pictures on every front, Python's, Lua's and a
+// compiled app's alike, the app running no code for them. uit_pics_on makes it the engine's uit_pic_fn. A picture
+// is its image value's text, "kind:key": `store:KIND/NAME` (a drawing in the console's store),
+// `own:KEY` (one the app put) or `cart:PATH` (a cart's cover, the shell's cover cache's). A card
+// asks for it at its tile's size as it draws: the body draws the picture it holds there, else owes
+// it; uit_pics_step finds and decodes the first owed (one a frame, before the frame paints) and
+// keeps its pixels under `budget` bytes, the least recently drawn out of view let go first (a
+// picture in view is never let go: one the view overfills is refused, veiled, until the view
+// moves). A picture that does not decode fails until its source moves (uit_pics_changed), traced
+// once. A drawing stands whole in its tile at its own aspect; a cover PNG and a picture the app
+// draws fill it. Pixels follow the canvas: RGB565 in its wire order (moy_gfx_base.h), a drawing's
+// MOY64 indices resolved through the console palette. An image without the decoders
+// (native/moy_png, native/moy_store's moy_img) draws no picture of that kind.
+//
+// The front finds the picture's source, under the app's permissions (uit_pic_src_fn): with lend 0,
+// the idle step asks for picture `pic` at w x h and the front answers BYTES (a cover PNG or a
+// .moyimg), IDX (w*h MOY64 indices), RGB (the app's drawing of exactly the size asked, w*h
+// RGB565 words in the canvas's order, `clear` where its corner's colour is left out), LENT (pixels
+// the front's lender keeps, side x side RGB565: a cart's cover, which the body neither copies nor
+// counts), WAIT (in flight: owed again) or NONE (with `why`). The body copies what it keeps before
+// the next call. With lend 1 the body draws or asks after a LENT picture: its pixels now, else
+// NONE (the lender let them go, and it is owed again).
+enum { UIT_PIC_NONE = 0, UIT_PIC_BYTES = 1, UIT_PIC_IDX = 2, UIT_PIC_RGB = 3, UIT_PIC_LENT = 4, UIT_PIC_WAIT = 5 };
+typedef struct {
+    const void *p;
+    size_t n;                   // BYTES: its bytes
+    int32_t w, h;               // IDX, RGB, LENT: its size
+    uint8_t form;               // UIT_PIC_*
+    uint8_t clear;
+    char why[62];               // NONE: why there is none
+} uit_pic_src_t;
+typedef void (*uit_pic_src_fn)(void *ud, const char *pic, size_t n, int w, int h, int lend, uit_pic_src_t *out);
+// The body as the engine's pictures, `budget` bytes of pixels: 0 (its blocks are made at the first
+// picture a card asks for).
+int uit_pics_on(uit_t *e, uit_pic_src_fn src, void *ud, uint32_t budget);
+// What the body does for a card's picture, as uit_pic_fn: for a front's own uit_pic_fn that hands
+// the body on (a recorder of the tiles).
+int uit_pics_card(uit_t *e, int node, const char *pic, size_t n, const int32_t *r);
+void uit_pics_budget(uit_t *e, uint32_t budget);
+// The lender's gen (the cover cache's): a lent picture it had none of is asked again once it moves.
+void uit_pics_lender(uit_t *e, uint32_t gen);
+// Whether a picture the last frame showed is owed (the page is not quiet until it shows them).
+int uit_pics_owed(const uit_t *e);
+// The idle step: the first owed picture found and decoded, or failed. 1 where one landed (every
+// gen moves, uit_pics_moved), else 0.
+int uit_pics_step(uit_t *e);
+// Picture `pic`'s source moved (a put, a drop, a store file written): its pixels and its failure
+// go and its gen moves. Whether it held any (every gen then moves).
+int uit_pics_changed(uit_t *e, const char *pic, size_t n);
+// What a frame does for picture `pic` at w x h outside one: 1 where the body holds it, else 0 and
+// it is owed (a test's, a recorder's).
+int uit_pics_ask(uit_t *e, const char *pic, size_t n, int w, int h);
+// Whether the body holds `pic` at w x h: out[0..3] its pixels' size, the bytes it counts and its
+// first pixel (0 where it is lent).
+int uit_pics_held(const uit_t *e, const char *pic, size_t n, int w, int h, int32_t out[4]);
+// The sizes the cards ask their pictures at (each node's unfocused tile as it last drew), distinct,
+// as w, h pairs into out (cap pairs at most): how many.
+int uit_pics_sizes(const uit_t *e, int32_t *out, int cap);
+// The counts: out[UIT_PICS_*].
+enum { UIT_PICS_DECODED, UIT_PICS_FAILED, UIT_PICS_REFUSED, UIT_PICS_EVICTED, UIT_PICS_USED,
+       UIT_PICS_BUDGET, UIT_PICS_HELD, UIT_PICS_N };
+void uit_pics_stats(const uit_t *e, int32_t out[UIT_PICS_N]);
 // The page's carousel (ui.cards look="carousel") as the last frame drew it: out[0..3] its band,
 // [4..13] its geometry (moy_ui_api_carousel_geom's), [14] its scroll, [15] its motion
 // (MOY_UI_SCROLL_DRAG, _FLING, _GLIDE), [16] the row nearest the centre, [17] the row it rests
@@ -385,6 +463,14 @@ int uit_can(uit_t *e, int a, int row);
 // letters hold it lower-cased, and it is on; none while a dialog is shown),
 // -1 none.
 int uit_letter(uit_t *e, int ch);
+// The role keys: a pad's X (`pad` bit UIT_PAD_X) the menu role's action, its Y
+// (UIT_PAD_Y) and the typed `m` (`key`) the more role's, each owed as an action
+// event (uit_next) where no dialog shows and no field's edit is open: on the
+// focused row where the action hangs from a rows list's node, else on the page,
+// and only while it is on. The band names them by the same flags (UIT_A_ROLE_*).
+// How many it owed.
+enum { UIT_PAD_X = 1, UIT_PAD_Y = 2 };
+int uit_role_keys(uit_t *e, int pad, int key);
 // The shown dialog's node, -1 none.
 int uit_dialog(uit_t *e);
 // Back on a shown dialog: its first button's action (-1: no dialog shown),
@@ -438,8 +524,9 @@ int uit_dump(uit_t *e, char *buf, size_t cap);
 void uit_fits_on(uit_t *e, int on);
 // The last frame's records, each the id of the node the text drew for ("" the page's own: its
 // title, its band), that node's kind (0 the page's), how the toolkit fitted it
-// (MOY_UI_FIT_*), where it drew (x, y), its measured width, its room (-1: fitted to none) and
-// its text, in decimal and 0x1F-separated, each record ended by 0x1E. Answers the bytes; `buf`
+// (MOY_UI_FIT_*), where it drew (x, y), its measured width, the rows its ink may reach down
+// from y, the clip it drew under (x0, y0, x1, y1, ends excluded), its room (-1: fitted to
+// none) and its text, in decimal and 0x1F-separated, each record ended by 0x1E. Answers the bytes; `buf`
 // takes them where `cap` holds them all.
 int uit_fits(uit_t *e, char *buf, size_t cap);
 // Bytes the store holds: nodes, templates, ops, the pool, state.

@@ -344,6 +344,7 @@ class Layout(LayoutBase):
         self.room = {}
         self.batt_btn = self._cell("battery")
         self.wifi_btn = self._cell("wifi")
+        self.ctrl_btn = self._cell("control")
         self.sysmenu_btn = self._cell("menu")
         self.context_x_btn = self._cell("close")
         zone = self._cell("zone") or (edge, _BAR_Y, 0, ic)
@@ -416,7 +417,8 @@ class Layout(LayoutBase):
 
     def repack(self):
         """Pack the bars again where what they hold moved but the glass did
-        not (an app's status item came or went, `shell_layout.ITEMS`): the
+        not (an app's status item came or went, `shell_layout.ITEMS`, or the
+        screens' count moved, `shell_layout.SCREENS`): the
         cells, the surfaces' rooms and the named rects."""
         of, cs, fs, sys_len = self._pack_of
         self.bars = _bar_pack()(self.w, self.h, self.status_h, cs, fs, self.clock_w,
@@ -424,16 +426,18 @@ class Layout(LayoutBase):
         self.room = {}
         self.batt_btn = self._cell("battery")
         self.wifi_btn = self._cell("wifi")
+        self.ctrl_btn = self._cell("control")
         self.zone_left = self._cell("zone") or self.zone_left
 
     def bars_without(self, names):
-        """`bars` packed again with the widgets `names` left out, their room
+        """`bars` packed again with the widgets `names` left out (`screens`
+        the screens' indicator), their room
         the flex widgets' (`BarLayer._make_room`): the same bars in force,
         glass and scales, so every other cell is where `bars` has it."""
         of, cs, fs, sys_len = self._pack_of
         return _bar_pack()(self.w, self.h, self.status_h, cs, fs, self.clock_w,
                                   _bar_text_w, of=_shell_layout.without(of, names),
-                                  sys_len=sys_len)
+                                  sys_len=sys_len, screens=() if "screens" in names else None)
 
     def clock_hit(self):
         # The clock's cell (Time Traveler egg #21), in its bar's coordinates
@@ -579,8 +583,8 @@ _ICON = {
     "gear": 6, "wifi": 7, "batt": 8, "new": 9, "dup": 10, "del": 11,
     "close": 12, "run": 13, "save": 14, "music": 15,
     "moy": 16,          # the moybyte mascot (boot logo); not a bar control
-    "wifi_off": 17,     # wifi-with-a-red-slash: the right-zone status glyph when
-                        # there's NO connection (ws.wifi_icon_kind picks it, #Part3)
+    "wifi_off": 17,     # wifi-with-a-red-slash: the right-zone status glyph while a
+                        # network asked cannot be joined (bar_ui.WIFI_ICON)
     "scene": 18,        # the scene placement editor tab (#85 Stage 2)
     "undo": 19, "redo": 20,   # the shared Editor bar's undo/redo icons (#88)
     # the media transport, the volume's steps, a list and what plays (#110)
@@ -643,7 +647,7 @@ _ICON_ART = {
         ".......77.......", "................", "................", "................",
     ),
     # "wifi_off": the wifi signal with a bold red (8) diagonal slash through it -- the
-    # right-zone STATUS glyph shown when there is NO connection (ws.wifi_icon_kind).
+    # right-zone STATUS glyph while a network asked cannot be joined (bar_ui.WIFI_ICON).
     "wifi_off": (
         "................", "....77777777....", ".887........77..", ".788..7777....7.",
         "...887....77....", "...788......7...", ".....88777......", ".....788..7.....",
@@ -1184,24 +1188,30 @@ def _nibble(ch):
         return -1
 
 
+# An _ICON_ART char -> its palette index; '.' (transparent) and anything
+# else read 0, a fresh sheet's own pixel.
+_NIB = {c: int(c, 16) & 15 for c in "0123456789abcdefABCDEF"}
+
+
 def _default_icon_sheet():
     """Bake `_ICON_ART` into a fresh IconSheet at the `_ICON` slots -- the bar's
-    icons under a theme that names no icon set. Each art entry is painted into its 16x16 tile
-    via tset, so the result serializes/loads through the same .moygfx hex as any sheet.
-    Unmapped/short rows just leave that tile blank (transparent)."""
+    icons under a theme that names no icon set. Each art row is written into
+    its tile's row whole, so the result serializes/loads through the same
+    .moygfx hex as any sheet. Unmapped/short rows just leave that tile blank
+    (transparent)."""
     sheet = IconSheet()
     t = sheet.TILE
+    pix, w, nib = sheet.pix, sheet.w, _NIB
     for kind, rows in _ICON_ART.items():
         n = _ICON.get(kind)
         if n is None or n >= sheet.count:
             continue
-        for ly in range(t):
-            row = rows[ly] if ly < len(rows) else ""
-            for lx in range(t):
-                ch = row[lx] if lx < len(row) else "."
-                c = _nibble(ch)
-                if c >= 0:
-                    sheet.tset(n, lx, ly, c)
+        ox, oy = sheet.tile_origin(n)
+        for ly in range(min(t, len(rows))):
+            row = rows[ly][:t]
+            at = (oy + ly) * w + ox
+            pix[at:at + len(row)] = bytes([nib.get(ch, 0) for ch in row])
+    sheet.gen += 1
     sheet.dirty = False
     return sheet
 

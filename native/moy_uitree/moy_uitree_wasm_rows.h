@@ -9,7 +9,7 @@
 
 #include <stdint.h>
 
-#define MOY_UITREE_WASM_ROWS 28
+#define MOY_UITREE_WASM_ROWS 31
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t);
@@ -45,5 +45,9 @@ int32_t moy_uitree_wasm_dump(void *, uint8_t *, uint32_t);
 int32_t moy_uitree_wasm_action_chars(void *, int32_t, const uint8_t *, uint32_t);
 int32_t moy_uitree_wasm_arg(void *, uint8_t *, uint32_t);
 int32_t moy_uitree_wasm_draw_row(void *);
+int32_t moy_uitree_wasm_pictures_put(void *, const uint8_t *, uint32_t, int32_t, int32_t,
+                                     const uint8_t *, uint32_t);
+int32_t moy_uitree_wasm_pictures_drop(void *, const uint8_t *, uint32_t);
+int32_t moy_uitree_wasm_pictures_changed(void *, const uint8_t *, uint32_t);
 
 #endif // MOY_UITREE_WASM_ROWS_H

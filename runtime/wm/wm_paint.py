@@ -34,6 +34,7 @@ from wm_chrome import _SHADOW
 from widgets import _Blit, _ticks_ms
 import layout_base as _layout_base
 import ui_draw as _ui_draw
+import touch_pad as _tpad
 import wm_strip as _strip
 
 
@@ -114,20 +115,31 @@ class WindowPaint:
         # every GC collect then scans a bigger heap, collect cost climbed
         # 13ms -> 380ms over one browsing session -- the owner's "the more the
         # kinetic scroll activates the slower it gets".
-        if self._backdrop_unsupported or self.backdrop_disabled:
+        if (self._backdrop_unsupported or self.backdrop_disabled
+                or self._backdrop_short == len(self.windows)):
             return
         try:
             cache = self._ensure_backdrop()
             self.ws.perf.note_cost("desk.backdrop")
             cache.blit_strip(self.root_canvas, 0, 0)
             self._backdrop_valid = True
+            self._backdrop_short = -1
             self._desk_tile = self.ws.bar_layer.tile_on()
-        except Exception:  # noqa: BLE001 -- a failed capture (OOM, or a
-            self._backdrop_valid = False   # recording root with no pixels to
-            self.drop_backdrop()          # snapshot) forfeits the cache; the
-            # drag re-renders live. Mark the mechanism unsupported so the next
-            # frames don't retry (#113: each retry allocated a fresh layer --
-            # on the web root that leaked one RecordingLayer per drag frame).
+        except MemoryError:
+            # The glass's worth of memory was not there (a board's PSRAM in
+            # pieces): the desk renders live until a window opens or closes,
+            # which moves what is free, and the capture is tried once more
+            # then -- never every frame, since a refused buffer has evicted
+            # the pool and compacted the heap first.
+            self._backdrop_valid = False
+            self.drop_backdrop()
+            self._backdrop_short = len(self.windows)
+        except Exception:  # noqa: BLE001 -- a recording root with no pixels
+            self._backdrop_valid = False   # to snapshot forfeits the cache;
+            self.drop_backdrop()          # the drag re-renders live. Mark the
+            # mechanism unsupported so the next frames don't retry (#113:
+            # each retry allocated a fresh layer -- on the web root that
+            # leaked one RecordingLayer per drag frame).
             self._backdrop_unsupported = True
 
     def _gesture_extent(self, out=None):
@@ -366,10 +378,10 @@ class WindowPaint:
         """Close this frame's damage description: hand the backdrop's rects and
         the touched windows' extents to a root canvas that takes them. Nothing
         is handed when the frame cannot be described -- the backdrop painted
-        live, an overlay other than the popover (toast/notice/About/splash) is
-        in the stack, or the cursor sprite is visible (it moves every frame and
-        is drawn by a layer above this one) -- and the compositor then presents
-        the whole frame. The popover's rects, open or closing, ride along."""
+        live, or an overlay other than the popover (toast/notice/About/splash)
+        is in the stack -- and the compositor then presents the whole frame.
+        The popover's rects, open or closing, ride along, and the cursor's
+        boxes (`note_pointer`: drawn by a layer above this one)."""
         rects = self._damage_rects
         self._damage_rects = None
         if rects is None:
@@ -379,13 +391,14 @@ class WindowPaint:
             return
         if (self.cache_sig & ~66) != 0:
             return                        # the popover (64) is described below
-        if getattr(self.ws.pointer, "visible", False):
+        if self.ws.cursor_drawn() and self.ws.pointer_box() is None:
             return
+        cursor = self.ws.pointer_owes()
         pops = False
         for s in self._pop_slots:
             if s[1] is not None:
                 pops = True
-        if not rects and not touched and not pops:
+        if not rects and not touched and not pops and not cursor:
             return                        # nothing to say: the safe full frame
         for r in rects:
             nd(*r)
@@ -394,6 +407,8 @@ class WindowPaint:
         for s in self._pop_slots:
             if s[1] is not None:
                 nd(*s[1])
+        if cursor:
+            self.ws.note_pointer(nd)
 
     # -- game viewport == the player window (#39 mapping) ----------------------
 
@@ -548,16 +563,17 @@ class WindowPaint:
 
     def play_viewport(self):
         """The game rect, (ox, oy, scale), a run the kernel drives in front
-        composes (native/moy_play's front): console mode's fullscreen game,
-        or on the desk a game full screen at the top of the windows, once
+        composes (native/moy_play's front): console mode's fullscreen game
+        (FullscreenStackWM's one body, this tier's z-order empty), or on the desk a game full screen at the top of the windows, once
         the console has drawn the glass around it into every buffer it
-        scans (the front keeps that glass and draws only the game). None
-        otherwise, and for a cart-declared view, which the console
-        composes."""
+        scans (the front keeps that glass and draws only the game), the
+        touch pad standing in it included once it stands still
+        (`TouchPad.still`). None otherwise, and for a cart-declared view,
+        which the console composes."""
         if self._view_src() is not None:
             return None
         if self.mode != "desktop":
-            return None if self.z_order else FullscreenStackWM.viewport(self)
+            return None if self.z_order else FullscreenStackWM.play_viewport(self)
         win = self.windows.get("desktop")
         order = self.z_order
         if (win is None or self.ws.run.app_window_canvas or not self.game_full()
@@ -575,7 +591,25 @@ class WindowPaint:
             return None
         if drawn - self._pv_since <= self.retained_n():
             return None
-        return self._player_view(win)
+        vp = self._player_view(win)
+        tp = self.ws.tpad
+        if tp.on:
+            cx, cy, cw, ch = win.content_rect()
+            ox, oy, scale = vp
+            gc = self.ws.run.canvas
+            if tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
+                        gc.w * scale, gc.h * scale) and not tp.still():
+                return None
+        return vp
+
+    def _bezel_held(self):
+        """Whether every buffer holds this play's bezel and what stands in
+        it: painted in each of the frames drawn up to the last, as many as
+        there are buffers. A bezel of an earlier play, with the launcher's
+        frames drawn since, holds nothing."""
+        drawn = self.ws.frame_state.frames_drawn
+        return (drawn - getattr(self, "_bezel_frame", -2) <= 1
+                and getattr(self, "_bezel_paints", 0) >= self.retained_n())
 
     def _play_bezel(self, sc, ox, oy, scale, src):
         """Console mode's letterbox bezel, at most once a frame.
@@ -599,7 +633,7 @@ class WindowPaint:
             self._bezel_paints = 0
         self._bezel_frame = drawn
         ws = self.ws
-        if ws.sysmenu.open or ws.pause.open or ws.confirm.open or ws.about \
+        if ws.sysmenu.open or ws.pause.open or ws.confirm.open or ws.play_sheet.open or ws.about \
                 or self.popover_takes_keys():
             # A card over the game washes the frame each frame: the bezel is
             # painted under it each frame, or the wash compounds on it.
@@ -607,6 +641,21 @@ class WindowPaint:
         if self._bezel_paints < self.retained_n():
             self._bezel_paints += 1
             sc.cls(bezel(self.ws))    # letterbox fill
+            ws.tpad.under_painted()
+        # the touch pad in the bands beside the game, before the composite
+        # (the frame's last write)
+        tp = ws.tpad
+        if tp.on:
+            if src is not None:
+                gw = src[2]
+                gh = src[3]
+            else:
+                gc = ws.run.canvas
+                gw = gc.w
+                gh = gc.h
+            if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                         gw * scale, gh * scale) and tp.owed()):
+                tp.paint(sc)
 
     # -- what a frame keys its retained pixels on ------------------------------
 
@@ -729,21 +778,58 @@ class WindowPaint:
                     return True
         return False
 
+    def _dock_host(self):
+        """The focused window, where the top of the z-order is a window
+        docked in it (`dock`, the desk Editor's playtest over its Run
+        slot) and stands right above it; else None. The docked window
+        draws whole on every frame, inside that host's content rect and
+        after it, so the frame takes the pair as one window: the host as
+        the top (`_top_win`), the docked window's frames its content's."""
+        order = self.z_order
+        n = len(order)
+        if (n > 1 and order[-2] == self.focus_key
+                and self.windows[order[-1]].docked is not None):
+            return self.windows[order[-2]]
+        return None
+
+    def _dock_quiet(self):
+        """A quiet frame's shown ring entry (`_PlayerWindowLayer`, which
+        draws the game alone): where that game is docked in the focused
+        window, the buffer the frame paints holds that window's page as the
+        frame before left it, changed nowhere, so the ring vouches for it
+        where it vouched for the frame before."""
+        host = self._dock_host()
+        if host is None:
+            return
+        f = self.ws.frame_state.frames_drawn
+        e = self._shown[(f - 1) % (_SHOWN + 1)]
+        own = self._own
+        own[0] = own[1] = own[2] = own[3] = 0
+        own[4] = 1
+        self._shown_note(host, f, e[0] == f - 1 and e[1] is host, False)
+
+    def _top_win(self):
+        """The window this frame treats as on top: the focused host of a
+        docked window (`_dock_host`), else the top of the z-order."""
+        h = self._dock_host()
+        if h is not None:
+            return h
+        order = self.z_order
+        return self.windows[order[-1]] if order else None
+
     def _frame_is_quiet(self, dt):
         """True when nothing GLOBAL invalidated the retained ping-pong pixels
         this frame: the desk backdrop did not repaint under the windows, no
-        window is being dragged or resized, nothing is animating but a verbs
-        page moving on its own (`ws.ui_moving`, which changes its window's
-        content alone), and no cursor stamp needs erasing. Shared by the
-        window-skip and the chrome freeze."""
-        if (self._desk_painted or self._drag is not None
-                or self._resize is not None or self.ws.animating(dt, False)
-                or self._scrim_up()):
-            return False
-        p = self.ws.pointer
-        if p is not None and getattr(p, "visible", False):
-            return False
-        return True
+        window is being dragged or resized, and nothing is animating but a
+        verbs page moving on its own (`ws.ui_moving`, which changes its
+        window's content alone) or a game docked in the focused window
+        (`_dock_host`). A moving cursor is none of these: it puts back what
+        lay under its last stamp in each buffer itself (`pointers.Under`).
+        Shared by the window-skip and the chrome freeze."""
+        return not (self._desk_painted or self._drag is not None
+                    or self._resize is not None
+                    or self.ws.animating(dt, False, self._dock_host() is None)
+                    or self._scrim_up())
 
     def _draw_windows(self, dt):
         self.sync_windows()
@@ -767,6 +853,7 @@ class WindowPaint:
         below = self._below
         below[0] = below[1] = below[2] = below[3] = 0
         top = self.windows[self.z_order[-1]] if n else None
+        over = self._top_win()            # None from it up: a docked window over it
         for i in range(n):
             key = self.z_order[i]
             win = self.windows[key]
@@ -780,9 +867,11 @@ class WindowPaint:
             self._chrome_drew = False
             self._part[4] = 0
             ext = None
-            if win is not top and not self._under_hit:
+            if win is over:
+                over = None
+            elif over is not None and not self._under_hit:
                 ext = self._win_extent(win)
-                if _overlap(ext, top.content_rect()):
+                if _overlap(ext, over.content_rect()):
                     self._under_hit = True    # the top window's retained pixels are hit
             # A window drawn under this one this frame may have drawn over its
             # strip and border, which a quiet frame's chrome would leave: its
@@ -793,7 +882,7 @@ class WindowPaint:
                 self.chrome_quiet = not (
                     ext[0] < below[2] and below[0] < ext[0] + ext[2]
                     and ext[1] < below[3] and below[1] < ext[1] + ext[3])
-            if win is not top:
+            if over is not None:
                 if ext is None:
                     ext = self._win_extent(win)
                 if below[2] > below[0]:
@@ -1061,15 +1150,15 @@ class WindowPaint:
 
     def _shown_ok(self, win):
         """Whether, this frame, `win`'s content rect on the root is written by
-        that window alone: it is on top and focused, nothing under it drew
-        into it, and nothing above it draws -- no overlay, popover, scrim or
-        cursor, the chrome quiet (no drag, resize or desk repaint)."""
+        that window alone: it is on top (`_top_win`) and focused, nothing under it drew
+        into it, and nothing above it draws -- no overlay, popover or scrim
+        (a cursor puts back its own stamp), the chrome quiet (no drag,
+        resize or desk repaint)."""
         if not self.chrome_quiet or self._under_hit:
             return False
         if (self.cache_sig & ~2) != 0 or self._pop_live() or self.popover_owed():
             return False
-        order = self.z_order
-        return bool(order) and order[-1] == self.focus_key and self.windows.get(order[-1]) is win
+        return win is self._top_win() and self.windows.get(self.focus_key) is win
 
     def _shown_chain(self, win, f, c):
         """Whether the root buffer frame `f` paints holds `win`'s page but
@@ -1169,15 +1258,17 @@ class WindowPaint:
     def _repeat_note(self):
         """A repeated frame's buffer holds what the last frame's held, so it
         counts as that frame painted once more: the streaks of buffers that
-        hold the desk's cache, each window's stamp and the chips advance as
-        an unchanged whole frame advances them, and its shown ring entry is
-        the last frame's, the page unchanged."""
+        hold the desk's cache, each window's stamp and chrome and the chips
+        advance as an unchanged whole frame advances them, and its shown ring
+        entry is the last frame's, the page unchanged."""
         n = self.retained_n()
         if self._backdrop_valid and self._desk_streak < n:
             self._desk_streak += 1
         for win in self.windows.values():
             if not win.minimized:
                 win._stamp_streak = getattr(win, "_stamp_streak", 0) + 1
+                if win._chrome_streak < n:
+                    win._chrome_streak += 1
         if self._chip_streak < n:
             self._chip_streak += 1
         f = self.ws.frame_state.frames_drawn
@@ -1349,6 +1440,13 @@ class WindowPaint:
         c[0] = c[1] = c[2] = c[3] = 0
         return self._shown_chain(win, f, c) and (c[2] <= c[0] or c[3] <= c[1])
 
+    def _buf_holds_page(self, win):
+        """Whether `win.buf` holds its page as the last frame left it, under
+        the look in force: `_content_static`'s buffer legs, read without
+        moving `win._look_gen`."""
+        return (win.buf is not None and not win._buf_stale
+                and win._look_gen == self.ws.look.look_gen)
+
     def _content_static(self, win, buf=True):
         """True when this PAINTED frame provably did not change WIN's content,
         so the focused window's draw may be skipped and the stamp reuse the
@@ -1472,14 +1570,22 @@ class WindowPaint:
             self._win_touched = True
             self._fresh(win)              # the move stamps its page
         elif not focused and (win._look_gen != self.ws.look.look_gen or win._marked
-                              or landed or self._behind_moved(win)):
+                              or landed or win._owed or self._behind_moved(win)):
             # A background window's retained buffer under an older look,
             # drawn while it had the focus mark, before a picture its page
-            # waited for landed, or behind what its content shows now
-            # (`Layer.moved`).
+            # waited for landed, before a hover or the wheel changed its page
+            # (`WindowRoute._into_behind`), or behind what its content shows
+            # now (`Layer.moved`).
             win._look_gen = self.ws.look.look_gen
             self._win_touched = True
+            was = _ui_draw.moving_take()
             self.prewarm(win)
+            # a page the wheel set gliding is drawn again until it rests
+            win._owed = _ui_draw.moving_take()
+            if win._owed:
+                win._stamp_streak = 0
+            if was or win._owed:
+                _ui_draw.moving_mark()
         elif not focused:
             self._fresh(win)
         if focused and not moving:
@@ -1498,7 +1604,7 @@ class WindowPaint:
             if (self.chrome_quiet
                     and (speaks or self._content_gesture or self._content_flinging()
                          or held and self._held_direct(win, content))
-                    and self.z_order and self.windows.get(self.z_order[-1]) is win):
+                    and self._top_win() is win):
                 if speaks and self._still_shown(win):
                     # Nothing changed the page and this buffer holds it.
                     own = self._own
@@ -1507,7 +1613,12 @@ class WindowPaint:
                     self._shown_note(win, self.ws.frame_state.frames_drawn, True, False)
                     self._win_chrome(win, focused, quiet=self.chrome_quiet)
                     return
-                if self._direct_render(win, dt):
+                # A page nothing changed whose buffer holds it is the
+                # freeze's below: the stamp presents it, drawing nothing,
+                # and the buffer stays up with the glass.
+                if not (speaks and self._buf_holds_page(win)
+                        and self._content_static(win, False)) \
+                        and self._direct_render(win, dt):
                     self._win_touched = True
                     if speaks or held:
                         ok = self._shown_ok(win)
@@ -1666,6 +1777,26 @@ class WindowPaint:
         use_view = _view is not None and getattr(gc, "buf", None) is None
         if full and not ws.run.app_window_canvas:
             self.root_canvas.rect(cx, cy, cw, ch, _SHADOW)   # letterbox bezel
+            ws.tpad.under_painted()
+        tp = ws.tpad
+        if (tp.on and not ws.run.app_window_canvas and win.docked is None
+                and win is self.windows.get("desktop")):
+            # the touch pad beside the game, before the composite (on a quiet
+            # frame the last write)
+            gv = self._view_src()
+            if gv:
+                gw = gv[2]
+                gh = gv[3]
+            else:
+                gw = gc.w
+                gh = gc.h
+            if (tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
+                         gw * scale, gh * scale) and tp.owed()):
+                tp.paint(self.root_canvas)
+        elif tp.on and win.docked is not None and ws.editor_app.junior:
+            # Junior's frame draws its row (Junior._game); the docked game's
+            # own frames between keep it standing
+            tp.keep(_tpad.ROW)
         if running:
             # The Player ticks while it's the STACK top (the running process),
             # focused or not -- editing beside a live playtest keeps it alive.

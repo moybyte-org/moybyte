@@ -22,7 +22,9 @@ PATHS = ("host", "browser", "ble")
 
 # HID usages for the codes these tests type, and the modifier byte's bits.
 _USAGE = {mi.KEY_LEFT: 0x50, mi.KEY_RIGHT: 0x4F, mi.KEY_DOWN: 0x51, mi.KEY_UP: 0x52,
-          0x0D: 0x28, 0x1B: 0x29, 0x08: 0x2A, 0x09: 0x2B, 0x7F: 0x4C, ord("."): 0x37}
+          mi.KEY_HOME: 0x4A, mi.KEY_END: 0x4D, mi.KEY_PGUP: 0x4B, mi.KEY_PGDN: 0x4E,
+          0x0D: 0x28, 0x1B: 0x29, 0x08: 0x2A, 0x09: 0x2B, 0x7F: 0x4C, ord("."): 0x37,
+          ord(" "): 0x2C}
 _USAGE.update({ord("a") + i: 0x04 + i for i in range(26)})
 _USAGE.update({ord(c): 0x1E + i for i, c in enumerate("1234567890")})
 _USAGE.update({mi.KEY_F1 + i: 0x3A + i for i in range(12)})
@@ -204,6 +206,81 @@ def test_ctrl_a_selects_all_and_a_chord_types_nothing(tmp_path, path):
     assert ed.has_selection()
 
 
+def _glass(ws):
+    return bytes(ws.glass_canvas.to_rgb888())
+
+
+def _code_pane(tmp_path, path, text):
+    """The desk Editor's Code pane over `text`: (ws, kb, ed)."""
+    from ws_helpers import install_shape
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    ws.home.open_desk()
+    ws.open_in_editor(install_shape(ws, "sky_run"))
+    kb = Keyboard(ws, path)
+    kb.frame(2)
+    kb.tap(ord("2"), mi.CTRL)                   # the Code workspace
+    d = ws.editor_desk
+    d.focus_pane([pane for pane, _r, _p in d.panes()].index(("code",)))
+    ed = ws.editor
+    ed.set_text(text)
+    kb.frame(2)
+    return ws, kb, ed
+
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(tmp_path, path, desk):
+    """GitLab #1: Ctrl+A, Ctrl+X and Ctrl+V are the page's actions, which
+    run after the frame their key reached drew; on a console with nothing
+    moving (no badge's toast) nothing else asked for the frame after, so
+    the glass showed each chord only at the next key. Each shows with no key
+    after it: the glass is what a frame drawn afresh draws."""
+    from ws_helpers import no_unlock_banner, quiesce
+    ws, kb, ed = (_code_pane if desk else _code)(tmp_path, path, "abc def\nghi jkl")
+    ed.row, ed.col = 0, 0
+    ed.sel = None
+    no_unlock_banner(ws)
+    quiesce(ws)
+    ws.mark_dirty()
+    kb.frame(10)
+    for letter, lines in (("a", ["abc def", "ghi jkl"]), ("x", [""]), ("v", ["abc def", "ghi jkl"])):
+        kb.tap(ord(letter), mi.CTRL)
+        assert ed.lines == lines and ed.has_selection() == (letter == "a"), letter
+        shown = _glass(ws)
+        ws.mark_dirty()
+        kb.frame()
+        assert _glass(ws) == shown, "Ctrl+%s waited for the next key to show" % letter.upper()
+
+
+def test_notes_selects_all_on_ctrl_a_and_undoes_on_ctrl_z(tmp_path, path):
+    """GitLab #1: Notes' Ctrl+C and Ctrl+X take a selection, which no key
+    made but Shift and the arrows (a mouse's drag selects in Select mode
+    alone): Ctrl+A selects the note, as in the Code tab, and Undo and Redo
+    answer Ctrl+Z and Ctrl+Y, the keys every app gives them."""
+    from runtime import moy_carts
+    from ws_helpers import select_on_home
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "clip", "abc", ws.carts_root)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    ws.run.player.tree.act("open_name", "clip")
+    kb.frame(3)
+    ed = ws.run.player.ns["ed"]
+    kb.tap(ord("a"), mi.CTRL)
+    kb.tap(ord("c"), mi.CTRL)
+    assert ws.clipboard.text() == "abc", "Ctrl+A selected the note"
+    kb.tap(ord("x"), mi.CTRL)
+    assert ed.text() == ""
+    kb.tap(ord("v"), mi.CTRL)
+    kb.tap(ord("v"), mi.CTRL)
+    assert ed.text() == "abcabc"
+    kb.tap(ord("z"), mi.CTRL)
+    assert ed.text() == "abc", "Ctrl+Z undid the edit"
+    kb.tap(ord("y"), mi.CTRL)
+    assert ed.text() == "abcabc", "Ctrl+Y redid it"
+
+
 def test_super_tapped_opens_the_system_menu_and_a_super_chord_does_not(tmp_path, path):
     ws = build_ws(tmp_path)
     kb = Keyboard(ws, path)
@@ -260,6 +337,94 @@ def test_the_arrows_step_the_codes_caret_and_shift_selects(tmp_path, path):
     assert ed.selected_text() == "bc"
     kb.tap(mi.KEY_DOWN)
     assert ed.row == 1 and not ed.has_selection()
+
+
+def test_ctrl_left_and_right_step_a_word_and_ctrl_shift_selects_one(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "spr(0, x_pos)\nnext")
+    ed.row, ed.col = 0, 0
+    ed.sel = None
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert ed.col == 3 and not ed.has_selection()    # past "spr"
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert ed.col == 4                               # past "("
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL | mi.SHIFT)
+    assert ed.selected_text() == " x_pos"
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert (ed.row, ed.col) == (1, 0)                # a line's end steps onto the next
+    kb.tap(mi.KEY_LEFT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 13)
+    kb.tap(mi.KEY_LEFT, mi.CTRL | mi.SHIFT)
+    assert ed.selected_text() == ")"
+    assert ed.lines == ["spr(0, x_pos)", "next"]
+
+
+def test_ctrl_x_with_nothing_selected_cuts_the_line_and_ctrl_v_puts_it_back(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "a = 1\nb = 2\nc = 3")
+    ed.row, ed.col = 1, 2
+    ed.sel = None
+    kb.tap(ord("x"), mi.CTRL)
+    assert ed.lines == ["a = 1", "c = 3"] and ed.row == 1
+    ed.row, ed.col = 0, 3
+    kb.tap(ord("v"), mi.CTRL)
+    assert ed.lines == ["b = 2", "a = 1", "c = 3"] and (ed.row, ed.col) == (1, 3)
+
+
+def test_ctrl_d_duplicates_the_line(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "x = 1\ny = 2")
+    ed.row, ed.col = 0, 2
+    ed.sel = None
+    kb.tap(ord("d"), mi.CTRL)
+    assert ed.lines == ["x = 1", "x = 1", "y = 2"] and (ed.row, ed.col) == (1, 2)
+
+
+def test_ctrl_space_completes_and_enter_tab_or_esc_end_it(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "zorbix = 1\nzo")
+    s = ws.code_layer.s
+    for key, want in ((0x0D, "zorbix"), (0x09, "zorbix"), (0x1B, "zo")):
+        ed.lines[1] = "zo"
+        ed.row, ed.col = 1, 2
+        ed.sel = None
+        kb.tap(ord(" "), mi.CTRL)
+        assert s.over == "complete" and ed.lines[1] == "zo", key
+        kb.frame()
+        kb.tap(key)
+        assert s.over == "none" and ed.lines[1] == want, key
+
+
+def _undo_steps(kb, ed, n):
+    seen = [ed.text()]
+    for _ in range(n):
+        kb.tap(ord("z"), mi.CTRL)
+        seen.append(ed.text())
+    return seen
+
+
+def test_undo_takes_back_a_word_a_paste_or_a_cut_at_a_time(tmp_path, path):
+    """An undo step is what an editor's user expects: a typed word with
+    the space after it, a paste, a cut and a run typed after the caret
+    moved each go back alone."""
+    ws, kb, ed = _code(tmp_path, path, "")
+    for ch in "ab cd":
+        kb.tap(ord(ch))
+    ed.clipboard = "XY"
+    if ed.clip is not None:
+        ed.clip.put_text("XY")
+    kb.tap(ord("v"), mi.CTRL)
+    kb.tap(ord("e"))
+    kb.tap(mi.KEY_LEFT)
+    kb.tap(mi.KEY_LEFT)
+    kb.tap(ord("q"))
+    assert ed.text() == "ab cdXqYe"
+    assert _undo_steps(kb, ed, 5) == ["ab cdXqYe", "ab cdXYe", "ab cdXY", "ab cd", "ab ", ""]
+    ed.set_text("one\ntwo")
+    ed.row, ed.col = 0, 3
+    kb.tap(ord("k"))
+    kb.tap(ord("x"), mi.CTRL)                        # the line, nothing selected
+    assert ed.text() == "two"
+    assert _undo_steps(kb, ed, 2) == ["two", "onek\ntwo", "one\ntwo"]
 
 
 def test_delete_takes_the_character_after_the_caret_and_backspace_the_one_before(

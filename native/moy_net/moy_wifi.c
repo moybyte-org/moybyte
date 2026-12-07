@@ -2,12 +2,14 @@
 // the port compiles a usermod into the elf and into main, and a file whose
 // content is a board define must define nothing else.
 
+#include "moy_cold.h"
 #include "moy_kmem.h"
 
 #include <string.h>
 
 #include "moy_net.h"
 #include "moy_lease.h"
+#include "moy_fetch.h"
 #include "moy_link.h"
 #include "moy_ota.h"
 
@@ -20,6 +22,7 @@
 #include "esp_crypto_lock.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
@@ -55,6 +58,7 @@ static volatile uint8_t s_keep;         // an address came: keep the network
 static volatile uint8_t s_scan;         // SCAN_IDLE, _ASKING, _RUNNING or _DONE
 static uint32_t s_scan_ms;              // since when it is asked for, or runs
 static uint32_t s_ask_ms;               // the last ask of the driver
+static volatile uint8_t s_scan_again;   // scans the driver ended unfinished, asked again
 static volatile uint8_t s_txp = MOY_WIFI_TXP_FULL;  // the max TX power the next attempt asks for
 static uint8_t s_txp_set = MOY_WIFI_TXP_FULL;      // the power the started driver holds, 0 unknown
 static uint8_t s_txp_lowered;           // a power below full was asked for this boot
@@ -63,9 +67,14 @@ static volatile uint8_t s_txp_ok;       // the power the last address came at
 static volatile uint8_t s_txp_search;   // a lower power is searched for (moy_wifi_txp_next)
 
 // A scan the driver refused (a station still starting or associating) is
-// asked again every SCAN_ASK_MS until MOY_WIFI_SCAN_MS has passed.
+// asked again every SCAN_ASK_MS until MOY_WIFI_SCAN_MS has passed. One the
+// driver ends unfinished (SCAN_DONE's status: a connect of its own took the
+// radio, as a P4's C6 slave rejoining its stored network does at its start,
+// ending the first scan at once with no records) is asked again, up to
+// SCAN_AGAIN times.
 enum { SCAN_IDLE, SCAN_ASKING, SCAN_RUNNING, SCAN_DONE };
 #define SCAN_ASK_MS 250u
+#define SCAN_AGAIN 3u
 
 // A lost or failed association is retried after a backoff (0.5 s doubling to
 // 8 s), never from the event itself: an immediate esp_wifi_connect() lands on
@@ -268,8 +277,14 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         s_scan = SCAN_IDLE;
         radio(false, 0);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
+        const wifi_event_sta_scan_done_t *d = data;
         if (s_scan == SCAN_RUNNING) {
-            s_scan = SCAN_DONE;
+            if (d != NULL && d->status != 0 && s_scan_again < SCAN_AGAIN) {
+                s_scan_again++;
+                s_scan = SCAN_ASKING;
+            } else {
+                s_scan = SCAN_DONE;
+            }
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
@@ -375,10 +390,22 @@ static int driver(void) {
 // about 40 KB of internal SRAM, which the desk has back from here. A link
 // riding the radio, or the access point beside it, keeps it. Through a
 // companion radio (the P4s' C6) that memory is the companion's, and the
-// driver stays initialised.
+// driver stays initialised. So does it while the fetch worker lives: a
+// connection it still holds (a request closed mid-flight, one kept in the
+// pool) frees its receive buffers into the driver when it closes, and a
+// driver ended under it panics the board (LoadProhibited in wifi_free, the
+// CoreS3 on Get Carts' Cancel, #84). The end is then owed, and the first
+// moy_wifi_state after the worker ended pays it while the station is off.
+static uint8_t s_end_owed;
+
 static void driver_end(void) {
     #if SOC_WIFI_SUPPORTED
+    s_end_owed = 0;
     if (!s_st.driver || s_ap != NULL) {
+        return;
+    }
+    if (moy_fetch_worker_live()) {
+        s_end_owed = 1;
         return;
     }
     #if defined(MOY_NET_LINK) && MOY_NET_LINK
@@ -724,10 +751,62 @@ void moy_wifi_book(uint32_t mask) {
         }
         return;
     }
-    uint32_t dial = moy_lease_wifi_bit("http", 4) | moy_lease_wifi_bit("media", 5);
+    uint32_t dial = moy_lease_wifi_bit("http", 4) | moy_lease_wifi_bit("media", 5)
+                    | moy_lease_wifi_bit("sh", 2);
     if ((mask & dial) && !(was & dial) && s_st.on && !s_want && !s_st.connected) {
         moy_wifi_connect_kept();
     }
+}
+
+int moy_wifi_shell_hold(int on) {
+    #if defined(MOY_NET_WIFI_OWN) && MOY_NET_WIFI_OWN
+    (void)on;
+    return MOY_LEASE_OK;
+    #else
+    uint32_t mask;
+    return on ? moy_lease_wifi_hold(MOY_LEASE_SHELL, "sh", 2, &mask)
+              : moy_lease_wifi_release(MOY_LEASE_SHELL, "sh", 2, &mask);
+    #endif
+}
+
+int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]) {
+    moy_wifi_state_t st;
+    moy_wifi_state(&st);
+    memcpy(ssid, st.ssid, sizeof st.ssid);
+    memset(addr, 0, 4 * sizeof addr[0]);
+    memset(mac, 0, 6);
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    if (st.connected && s_netif != NULL) {
+        esp_netif_ip_info_t ip;
+        esp_netif_dns_info_t dns;
+        addr[0] = st.ip;
+        if (esp_netif_get_ip_info(s_netif, &ip) == ESP_OK) {
+            addr[1] = ip.netmask.addr;
+            addr[2] = ip.gw.addr;
+        }
+        if (esp_netif_get_dns_info(s_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK
+            && dns.ip.type == ESP_IPADDR_TYPE_V4) {
+            addr[3] = dns.ip.u_addr.ip4.addr;
+        }
+    }
+    return !st.on ? MOY_WIFI_DOWN : st.connected ? MOY_WIFI_JOINED
+           : s_want ? MOY_WIFI_JOINING : MOY_WIFI_IDLE;
+}
+
+int moy_wifi_link(void) {
+    portENTER_CRITICAL(&s_latch);
+    int on = s_st.on, up = s_st.connected, why = s_st.reason;
+    portEXIT_CRITICAL(&s_latch);
+    if (!on) {
+        return MOY_WIFI_DOWN;
+    }
+    if (up) {
+        return MOY_WIFI_JOINED;
+    }
+    if (!s_want) {
+        return MOY_WIFI_IDLE;
+    }
+    return why ? MOY_WIFI_REFUSED : MOY_WIFI_JOINING;
 }
 
 int moy_wifi_connect_kept(void) {
@@ -769,6 +848,9 @@ void moy_wifi_state(moy_wifi_state_t *out) {
     if (s_keep) {
         keep_now();
     }
+    if (s_end_owed && !s_st.on) {
+        driver_end();
+    }
     portENTER_CRITICAL(&s_latch);
     *out = s_st;
     portEXIT_CRITICAL(&s_latch);
@@ -785,6 +867,7 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
     uint32_t ms = (uint32_t)(moy_now_us() / 1000);
     if (s_scan == SCAN_IDLE) {
         s_scan = SCAN_ASKING;
+        s_scan_again = 0;
         s_scan_ms = ms;
         s_ask_ms = ms - SCAN_ASK_MS;
     }
@@ -842,6 +925,10 @@ int moy_wifi_scan(moy_wifi_ap_t *out, int max) {
 int moy_wifi_mac(uint8_t mac[6]) {
     int e = driver();
     return e != ESP_OK ? e : esp_wifi_get_mac(WIFI_IF_STA, mac);
+}
+
+bool moy_wifi_txp_lowered(void) {
+    return s_txp_lowered != 0;
 }
 
 int moy_wifi_ps(void) {

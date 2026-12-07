@@ -49,6 +49,16 @@ def _where(kind, tmp_path):
     return _serve_board(web_e2e.free_port(), ("--carts", str(store)))
 
 
+def _full(on):
+    """A step that waits until the browser's full screen and the console's
+    word for it (`page.fs`) are both `on`: the menu's row asks, the page
+    asks the browser, and the browser answers when it has."""
+    want = "true" if on else "false"
+    return {"waitFor": "window.__moyState().then(s => !!(document.fullscreenElement || "
+                       "document.webkitFullscreenElement) === %s && !!s.page.fs === %s)"
+                       % (want, want)}
+
+
 def _run(tmp_path, name, base, query, steps):
     return web_e2e.run(tmp_path, name, query, steps, base, tmp_path / "chrome",
                        device=LAPTOP, boot_ms=30000)
@@ -59,12 +69,12 @@ def test_full_screen_is_the_system_menu_s(tmp_path):
     screen, and that takes it out."""
     p, base = _where("site", tmp_path)
     try:
-        def fs(tag):
-            return {"js": "new Promise(ok => setTimeout(ok, 800)).then(() => window.__moyState())"
-                          ".then(s => '%s ' + JSON.stringify([!!document.fullscreenElement, "
-                          "s.page.fs]))" % tag}
-        steps = ([{"wait": 2500}] + web_e2e.menu_pick("Full screen") + [fs("FS1")]
-                 + web_e2e.menu_pick("Leave full screen") + [fs("FS2")])
+        def fs(tag, on):
+            return [_full(on), {"js": "window.__moyState()"
+                                ".then(s => '%s ' + JSON.stringify([!!document.fullscreenElement, "
+                                "s.page.fs]))" % tag}]
+        steps = ([{"wait": 2500}] + web_e2e.menu_pick("Full screen") + fs("FS1", True)
+                 + web_e2e.menu_pick("Leave full screen") + fs("FS2", False))
         _out, js = _run(tmp_path, "full", base, "?dev=1", steps)
         assert _tagged(js, "FS1") == [True, True], js
         assert _tagged(js, "FS2") == [False, False], js
@@ -79,7 +89,8 @@ def test_add_from_this_computer_imports_the_file_chosen(tmp_path, kind):
     p, base = _where(kind, tmp_path)
     try:
         steps = ([{"wait": 2500}] + web_e2e.menu_pick("Add a file")
-                 + [{"wait": 500}, {"choose": str(P8)}, {"wait": 6000},
+                 + [{"choose": str(P8)},
+                    {"waitFor": "window.__moyImported && window.__moyCard"},
                     {"js": "'IMPORTED ' + JSON.stringify(window.__moyImported || null)"},
                     {"js": "'CARD ' + JSON.stringify(window.__moyCard || null)"},
                     {"page": "imported"}])
@@ -99,11 +110,12 @@ def test_a_cart_s_menu_saves_it_and_a_served_page_plays_it_on_the_console(tmp_pa
     p, base = _where(kind, tmp_path)
     try:
         steps = ([{"wait": 3000}, {"js": _SAVES}, {"js": _PODS}, _PAGE]
-                 + web_e2e.menu_pick("Download") + [{"wait": 1500},
+                 + web_e2e.menu_pick("Download") + [{"waitFor": "window.__saved.length"},
                  {"js": "'SAVED ' + JSON.stringify(window.__saved)"}])
         if kind == "board":
             steps += web_e2e.menu_pick("Play on the console") + [
-                {"wait": 1500}, {"js": "'PODS ' + JSON.stringify(window.__pods)"}]
+                {"waitFor": "window.__pods.length"},
+                {"js": "'PODS ' + JSON.stringify(window.__pods)"}]
         steps += [{"js": "'CARTS ' + JSON.stringify(window.__moyCarts || [])"}]
         _out, js = _run(tmp_path, "cart_" + kind, base, "?handheld=1&dev=1", steps)
         page = _tagged(js, "PAGE")
@@ -301,8 +313,9 @@ def test_an_iphone_s_full_screen_keeps_clear_of_its_strip(tmp_path, init):
     back."""
     p, base = _where("site", tmp_path)
     try:
-        steps = ([{"wait": 2500}] + web_e2e.menu_pick("Full screen") + [{"js": _FS_RECTS % "IN"}]
-                 + web_e2e.menu_pick("Leave full screen") + [{"js": _FS_RECTS % "OUT"}])
+        steps = ([{"wait": 2500}] + web_e2e.menu_pick("Full screen") + [_full(True), {"js": _FS_RECTS % "IN"}]
+                 + web_e2e.menu_pick("Leave full screen")
+                 + [_full(False), {"js": _FS_RECTS % "OUT"}])
         _out, js = _iphone(tmp_path, "fs", base, "?dev=1", steps, init=init or None,
                            device=IPHONE_L)
         menu = _tagged(js, "MENU")

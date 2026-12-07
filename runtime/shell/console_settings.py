@@ -1,7 +1,8 @@
 """The Workstation's SETTINGS verbs: the `SETTINGS_TOGGLES` setters
-(`set_diag_live`/`set_diag_sd`/`set_steady`/`set_two_player`/`set_crisp_pixels`/
-`set_show_fps`) over the one `_set_toggle` tail, the
-second-keyboard probe local 2P rides on, the time zone and the OTA channel
+(`set_diag_live`/`set_diag_sd`/`set_steady`/`set_crisp_pixels`/
+`set_show_fps`/`set_boot_anim`) over the one `_set_toggle` tail, the kids
+desk (`set_kids_desk`), the
+second-keyboard probe same-screen 2P rides on, the time zone and the OTA channel
 choice. The
 console's `ws.toggles`: each verb writes the flat mirror, marks the repaint and
 persists through `prefs`. What the settings MEAN at boot (`load_system`'s
@@ -12,6 +13,10 @@ try:                        # a VM: the kernel's frame loop (native/moy_kernel)
     import moy_loop as _loop
 except ImportError:         # host CPython: the host drives its own frames
     _loop = None
+try:                        # a board's kernel, with or without a boot animation
+    import moy_kernel as _kernel
+except ImportError:
+    _kernel = None
 
 import wallclock as _wc
 
@@ -47,6 +52,38 @@ class SettingsToggles:
             ws.perf_capture = bool(on)
             _loop.capture(bool(on))
 
+    def boot_anim_keep(self):
+        """Where the next start reads the Boot animation switch before any
+        VM, as a verb taking the switch: the kernel's NVS on a board whose
+        image plays one (moy_kernel.boot_anim, native/moy_kernel/moy_boot.h),
+        the page's own storage in a browser (`Workstation.page`'s
+        `boot_anim`); None on the host, which plays none and keeps the
+        switch in its settings alone, drawn as every console draws it."""
+        keep = getattr(_kernel, "boot_anim", None)
+        if keep is None:
+            keep = getattr(getattr(self.ws, "page", None), "boot_anim", None)
+        return keep
+
+    def set_boot_anim(self, on, persist=True):
+        """Settings -> Boot animation: whether the next start plays the boot
+        animation and its chime (off: the still logo), kept where that start
+        reads it (`boot_anim_keep`, written only when it changes)."""
+        on = bool(on)
+        self._set_toggle("boot_anim", on, persist)
+        keep = self.boot_anim_keep()
+        if keep is not None:
+            keep(on)
+
+    def set_usb_pad(self, on, persist=True):
+        """Settings -> USB gamepad (runtime/system/usb_gamepad.py): the mode
+        on or off, the mirror its answer. Never kept (`persist` is the
+        registry's and writes nothing): a start is always off."""
+        ws = self.ws
+        mode = getattr(ws, "usb_gamepad", None)
+        on = mode.set(ws, bool(on)) if mode is not None else False
+        setattr(ws, "usb_pad", on)
+        ws.frame_state.dirty = True
+
     def set_diag_sd(self, on, persist=True):
         """Flip the periodic diag->SD write gate (Settings -> DIAG SD LOG) and
         persist it. Separate from PERF DIAG so a measurement session can stream
@@ -64,47 +101,6 @@ class SettingsToggles:
         pl = ws.run.player
         if pl is not None:
             pl.pace.steady_mode(on)
-
-    def second_keyboard(self):
-        """The keyboard that can become player two, or None.
-
-        A board qualifies only when it has a SECOND keyboard: the T-Deck's
-        paired Bluetooth one, alongside the physical C3 keyboard it already
-        has. On the touch-only boards a BLE keyboard IS `ws.keyboard` -- the
-        only one there is -- so handing it to player two would leave player one
-        with nothing to press."""
-        ws = self.ws
-        ble = getattr(ws, "ble_keyboard", None)
-        if ble is None or ble is ws.keyboard:
-            return None
-        return ble if getattr(ble, "set_player", None) is not None else None
-
-    def set_two_player(self, on, persist=True):
-        """Flip LOCAL 2P (Settings -> 2 PLAYERS) and persist it.
-
-        Two kids, two real keyboards, one screen, and no radio between consoles.
-        The whole mechanism is that the second keyboard's input SOURCE carries a
-        player: a source with a player IS a player (#26), so `players()` reports
-        2 and every cart that offers a 2P mode finds it -- no transport, no
-        session, no netcode.
-
-        A board with no second keyboard reports OFF whatever it is told. Saying
-        otherwise would be the frozen-meter bug in another costume: the console
-        would claim two players while nothing on it could produce the second
-        one's buttons. (The keyboard slot stays honest at the other end too --
-        an UNCONNECTED Bluetooth keyboard does not hold the slot, or the cart
-        would field a character nobody could move.)"""
-        on = bool(on)
-        kb = self.second_keyboard()
-        if kb is None:
-            on = False
-        else:
-            try:
-                kb.set_player(1 if on else 0)
-            except Exception as exc:  # noqa: BLE001 -- a keyboard hiccup is not a crash
-                print("Moybyte 2 players failed:", exc)
-                on = False
-        self._set_toggle("two_player", on, persist)
 
     def set_crisp_pixels(self, on, persist=True):
         """Flip the CRISP PIXELS composite (Settings row, capability-gated) and
@@ -133,6 +129,25 @@ class SettingsToggles:
         if not on:
             ws.perf_hud = False
         self._set_toggle("show_fps", on, persist)
+
+    def set_kids_desk(self, on):
+        """The kids desk (#86, owner 2026-11-30: "a preset, not a policy"),
+        offered at the end of the setup and turned off by Settings' plain
+        Grown-up desk row, with no lock: fewer apps on the home and the desk
+        (`Home.shown_apps`, Make where Editor Junior is: `Home.makes`), a new
+        make started in Junior (`Home.new_cart_and_edit`), and Settings' harmless rows
+        alone (settings_rows.rows_page). It scales nothing (owner,
+        2026-12-04: no larger text). Its row is `kids_desk`, true while on."""
+        ws = self.ws
+        on = bool(on)
+        if on == ws.kids_desk:
+            return
+        if on:
+            ws.system.set("kids_desk", True)
+        else:
+            ws.system.delete("kids_desk")
+        ws.kids_desk = on
+        ws.home.preset_moved()
 
     def set_time_zone(self, tz, persist=True):
         """The console's time zone, a POSIX TZ string (Settings -> Time zone,

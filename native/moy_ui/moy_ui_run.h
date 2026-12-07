@@ -79,6 +79,16 @@ enum {
 // Whether the run open now drew a page whose focus is a field
 // (moy_ui_api_typing): 0 where it drew none. Begins no frame.
 int moy_ui_run_typing(void);
+// The field whose edit is open in the run's frame drawn last
+// (moy_ui_api_typed): 0 where none is or no run is open.
+int moy_ui_run_typed(int32_t out[2]);
+// The on-screen keyboard's Show over the run's focused field, and the run's
+// focused stop scrolled into view by its next frame (moy_ui_api_reveal,
+// moy_ui_api_show_focus).
+void moy_ui_run_reveal(int on);
+// The on-screen keyboard's key over the run's context (moy_ui_api_glass_key).
+void moy_ui_run_glass_key(int key);
+void moy_ui_run_show_focus(void);
 // The host's back over the run's frame drawn last (moy_ui_api_back): 1 where
 // the app takes it, 0 where the host leaves the app; `take` 0 only asks.
 int moy_ui_run_back(int take);
@@ -91,6 +101,15 @@ int moy_ui_run_cancel(int take);
 // The title of the top page of the run's frame drawn last
 // (moy_ui_api_page_title), NULL with no run open.
 const char *moy_ui_run_page_title(void);
+// The engine whose page the run's frame drew, and how it answers its band's
+// hints (uit_hints' shape): the UI tree's run frame names it each frame
+// (moy_uitree_run.c), and moy_ui_run_hints asks it only when called.
+void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e);
+// The band's hints of the run's frame drawn last, each verb then its words,
+// every one ended by a newline ("more\nPlayer\n"): what the console's
+// system menu offers for the pad's X and Y. NULL with no run open, "" with
+// no page or more hints than its buffer holds.
+const char *moy_ui_run_hints(void);
 // The console's Paste fired: the run's frame begun next takes `text`
 // (moy_ui_api_paste), its focused field inserting it. The console's host
 // calls it for a Lua or compiled run.
@@ -100,6 +119,15 @@ void moy_ui_run_paste(const uint8_t *text, size_t n);
 // the trackball's steps, a held key's typing): the console's host calls it
 // each frame of a Lua or compiled app, as an app's own host fills them.
 void moy_ui_run_steps(int32_t rep, int32_t keyrep);
+// The pad buttons no cart reads pressed this tick, for the run's frame begun
+// next: bit 1 its X, bit 2 its Y (moy_uitree.h's UIT_PAD_X and UIT_PAD_Y), which
+// a page's menu and more roles answer. The console's host calls it each frame
+// of a Lua or compiled app, beside moy_ui_run_steps.
+void moy_ui_run_pad(int32_t pressed);
+// The role keys of the run's frame begun this tick into out: its typed key (0
+// where the app took the tick's keys) and its pad presses (moy_ui_run_pad).
+// Each is handed out once: a second frame in the tick reads 0s.
+void moy_ui_run_role_keys(int32_t out[2]);
 // The app took this tick's keys (a canvas's keys= while it holds focus): the
 // run's frame begun next sees no press, typed key or step, its pointer as it is.
 void moy_ui_run_keys_taken(void);

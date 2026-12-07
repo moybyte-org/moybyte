@@ -1,6 +1,6 @@
 {
-  "format": "moy-1",
-  "version": 1,
+  "format": "moy-2",
+  "version": 2,
   "title": "Sakura C",
   "id": "moybyte.sakura_c",
   "runtime": "wasm",

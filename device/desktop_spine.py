@@ -61,6 +61,7 @@ import wire_links
 import moybyte
 import scheduler
 from mem_census import mark as _census
+from wm import bezel as _wm_bezel
 
 
 class Desktop:
@@ -104,6 +105,7 @@ class Desktop:
             ws.front_bind = _front_binder(ws, self.comp, game, sys_canvas, moy_glass,
                                           moy_loop)
         cursor = _cursor_delta
+        pads = getattr(ws, "pad_watch", None)
 
         def handle_input():
             if game is not sys_canvas:
@@ -115,6 +117,8 @@ class Desktop:
                     dx = (n >> 12 & 4095) - 2048 if n else 0
                     dy = (n & 4095) - 2048 if n else 0
                     ws.router.ball_frame(dx, dy, n >> 24, pointer, cursor)
+            if pads is not None:
+                pads()
             ws.router.handle_input()
 
         drawn = [0]
@@ -127,7 +131,7 @@ class Desktop:
             if st != rung[0]:
                 rung[0] = st
                 ws.saver_state(st == moy_loop.SAVER)
-            ws.frame(dt)
+            console_frame(ws, dt)
             n = fs.frames_drawn
             if not boot.done:
                 boot.first_frame(ws)
@@ -163,19 +167,36 @@ class Desktop:
         return self
 
 
+def console_frame(ws, dt):
+    """The console's frame, where the Python heap may be short: a frame it
+    could not hold gets back what the WM keeps as caches in PSRAM (the fit
+    check's release: the home's retained frame, a dialog's held page, parked
+    stamps), one a frame, so the heap can grow into the room they leave
+    above the C side's reserve (`MOYBYTE_GC_SPLIT_RESERVE`); the next frame
+    draws again. With nothing left to give back the error is the frame's."""
+    try:
+        ws.frame(dt)
+    except MemoryError:
+        if not ws.wm.release_cache():
+            raise
+        print("Moybyte frame: the heap was short, a cache given back")
+
+
 def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     """`ws.front_bind`: give the kernel's Player this compositor as the ends
     of a run in the loop's foreground (moy_glass.front), answering whether it
     took. A banded board whose game canvas IS the panel presents it as is; a
     banded panel larger than the game canvas folds it into console mode's
     rect through the flush (the scratch is the system canvas's fold
-    snapshot, blit_game's); a DSI board scales the game canvas into that
+    snapshot, blit_game's), keeping the glass around it while the touch pad
+    stands there; a DSI board scales the game canvas into that
     rect. A compiled run's frame goes from the cart's memory where the run
     has a CartFrame and the system canvas a `frame_scratch` (the scratch its
     present_frame snapshots into, which the front's snapshot shares). The
     rect is the WM's `play_viewport`: console mode's fullscreen game, or a
     game full screen on the desk once the glass around it is still, whose
-    surround the bind keeps (no bezel cleared). A window's run and a
+    surround the bind keeps (no bezel cleared), as it keeps console mode's
+    bands while the touch pad stands in them. A window's run and a
     cart-declared view leave the run to the console. A bind that took pushes
     the console's half of the PERF line once for the run: the console's
     frame does not run while it is in front."""
@@ -198,14 +219,19 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
                 return False
             r = getattr(ws, "render_scale", 1)
             ox, oy, scale = g[0] * r, g[1] * r, g[2] * r
+            # the letterbox the console paints around a game (wm.bezel)
+            sys_canvas.bezel = _wm_bezel(ws)
+            bz = sys_canvas.bezel_wire()
             if fold:
+                # the touch pad standing in the bands is the glass the fold keeps
                 scr = sys_canvas.front_scratch(game.w, game.h)
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr),
-                                   frames())
+                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr,
+                                          bz, ws.tpad.shows()), frames())
             else:
-                bezel = getattr(ws.wm, "mode", None) != "desktop"
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bezel),
-                                   frames())
+                # the touch pad standing in the bands is the console's glass
+                keep = getattr(ws.wm, "mode", None) == "desktop" or ws.tpad.shows()
+                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bz,
+                                          keep), frames())
         if took:
             ws.perf.perf_push(loop, front=True)
         return took
@@ -301,21 +327,23 @@ SVC_WEB, SVC_UPDATE, SVC_HEALTHY, SVC_SCHED, SVC_TASKS = 1, 4, 8, 32, 64
 
 
 def bt_command(keyboard, comp=None):
-    """The `bt status|scan|forget|trace [0|1]` dev-channel extra over a BLE HID
-    keyboard. `comp` adds the DSI underrun count where the compositor has one."""
+    """The `bt status|scan|forget|trace [0|1]` dev-channel extra over the BLE HID
+    central: status names its links up and its budget (links at once,
+    peripherals paired). `comp` adds the DSI underrun count where the
+    compositor has one."""
     def _bt_cmd(ws, parts, line):
         action = parts[1] if len(parts) > 1 else "status"
         if action == "scan":
             print("REMOTE bt scan ->", keyboard.scan())
         elif action == "forget":
             keyboard.forget()
-            print("REMOTE bt forgot keyboard + local bonds")
+            print("REMOTE bt forgot every peripheral + local bonds")
         elif action == "status":
             st = keyboard.status()
             underruns = getattr(comp, "underruns", None)
-            print("REMOTE bt status state=%s name=%s passkey=%s "
+            print("REMOTE bt status state=%s name=%s passkey=%s links=%s budget=%s "
                   "protocol=%s interval_ms=%s notify=%s fast=%s%s error=%s"
-                  % (st[0], st[1], st[2], keyboard.protocol,
+                  % (st[0], st[1], st[2], keyboard.links, keyboard.budget, keyboard.protocol,
                      keyboard.conn_interval_ms, keyboard.notify_count,
                      keyboard.fast_status(),
                      "" if underruns is None
@@ -437,6 +465,10 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                      sys_canvas=sys_canvas, font_scale=font_scale,
                      panel_diagonal_in=panel_diagonal_in)
     ws.use_inputs(input_kinds)
+    # The panel whose touches at once (its driver's `max`, read when asked:
+    # the probe that sets it may come later) a cart's `needs` is held to
+    # (player_fit.touches).
+    ws.touch_panel = touch
     _census("workstation")
     _stamp(kernel, 3)               # MOY_STAMP_WS
     # The bar strips a rotated compositor presents as rects of their own,

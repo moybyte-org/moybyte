@@ -1,9 +1,13 @@
 # Netplay v1 — the two-console lockstep contract
 
-**Status: SHIPPED and BINDING (last amended 2026-11-24).** Two kids open the
-same cart on their own consoles; the boards hear each other over ESP-NOW inside
-a second and simulate one game on two screens from a shared 30 or 60 Hz tape of button
-masks. Being in the same room is the pairing ceremony.
+**Status: SHIPPED and BINDING (last amended 2026-11-29).** A two-player cart
+starts as a one-player run with no radio, and its own menu opens the console's
+Multiplayer screen (`moybyte.lobby()`, `runtime/shell/play_sheet.py`): Same
+Screen shares one console across two controllers, and Nearby opens a lobby over
+ESP-NOW where one console hosts, another joins, and the host starts the match
+from frame zero (`docs/netplay_lobby_2026-12.md`, **#350**).
+Once started, the two boards simulate one game on two screens from a shared 30
+or 60 Hz tape of button masks.
 
 **The campaigns are archived.** `docs/history/espnow_multiplayer_2026-08.md` is
 the S3 transport ledger (the 26× that sat in a rate default, the RTT floor, the
@@ -11,12 +15,7 @@ four bugs the desk found that host tests could not, the input-latency hunt);
 `docs/history/espnow_p4_2026-08.md` is the C6-shim track (phases A–G, the BLE
 regression, the stall-rate hunt, the slave-image pipeline). Those are the
 RECORD; this file BINDS — the rules a change must not break, each with its date
-and the measurement that settled it. Trackers **#65**, **#7**, **#99**.
-
-**Pairing by sitting on the same cart is to be replaced by a choice**
-(owner, 2026-11-27): a two-player cart opens on a Players sheet, and a match
-forms only from a host's lobby that a guest joins. The design and its
-phases are `docs/netplay_lobby_2026-12.md`; the order of work is **#350**.
+and the measurement that settled it. Trackers **#65**, **#7**, **#99**, **#350**.
 
 ## 1. The bodies
 
@@ -189,9 +188,53 @@ serving SSH sat on 6 while the P4 sat on 1, and no match formed. Each beacon
 says its sender's channel, negative when pinned. A console whose station is
 free sits on `MOY_MATCH_HOME_CH`; while it hears no peer on its cart it spends
 one beacon tick in `MOY_MATCH_PROBE_EVERY` on the next channel of a probe list
-(6 and 11 first), and a pinned peer heard there is followed to its channel for
-as long as it is heard, so the match forms there with the station still
-associated. A pinned console never moves, and a live match never tunes
+(6 and 11 first), and a pinned peer heard there is followed to its channel
+until it has been silent `MOY_MATCH_FOLLOW_HOLD_MS`, so the match forms there
+with the station still associated, and then the console goes home. The hold
+is longer than a peer's lifetime (`MOY_MATCH_PEER_TTL_MS`) because a console
+that leaves the channel hears nothing more of the peer there (2026-12-03): a
+free T-Deck hosting heard 3 to 7 of ~33 frames in each 12 s of a page a Zero
+relayed, went home in the gaps and lost the page's channel, and the page
+never joined. A console one of whose open ports heard a frame in the last
+`MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
+host was deaf to the Zero buttons on its channel for a probe's tick, and
+every press sent then was lost. Only a sender that beacons no console holds
+it so (a Zero button); consoles move with their group.
+
+**Three consoles or more gather on the pinned one's channel** (2026-12-05):
+a T-Deck and a CoreS3 at home heard each other's Party Pack ports, so neither
+probed, and a Waveshare P4 associated to its AP on 6 was never found. A free
+console whose ports hear only consoles, resting at home or following,
+glances instead of probing while one of its ports' games still takes
+players: every `MOY_MATCH_GLANCE_EVERY_MS`, plus up to a beacon tick so a
+cart's own period never meets its glances for good, it spends
+`MOY_MATCH_GLANCE_MS` on the next channel of a glance list (every channel,
+6 and 11 first, shared out among the free consoles heard by their MACs'
+order) and beacons there. What its own ports and game send meanwhile is held
+and sent on its channel when it is back. A glance deafens the console to its
+own channel for its dwell, so a game under way glances no more, as a live
+match never tunes: a port opens taking players, and its owner says when its
+game takes no more and when it takes them again (`dev_set(h, "gather=0")`,
+`"gather=1"`: `docs/app_api_v1.md` §10, `moy_match_port_gather`); Moy Party
+Pack says so as each game starts and ends. The console never reads a
+cart's own frames for it. A page a Zero serves is found the same way: its
+link is always pinned to the board's channel and beacons as a console's
+does. A pinned console with a port open answers a free
+one that arrives at once, as it answers one on its cart. A free console's
+beacon names the pinned channel it follows, heard itself; the one whose
+glance found it says so where it rests before it goes, and a free console
+that hears that follows. Two consoles pinned to two channels cannot meet:
+the lower channel gathers the free ones, a free console that heard both
+names the other in its beacon, and each console then says, as a notice,
+which console another Wi-Fi network's channel holds; a pinned console that
+has heard nobody for `MOY_MATCH_ALONE_MS` with a port open or a cart says
+which channel holds it (`moy_match_channel_note`, `players.EspNowLink`).
+`moy_match.h`'s THE GATHER is the mechanism and
+`tests/test_espnow_link.py` its net, with the gather's bound.
+
+A pinned console answers a free one on its cart that arrives
+with its beacon at once (2026-12-01): its own tick can fall outside the
+probe's one tick or be lost. A pinned console never moves, and a live match never tunes
 (`moy_link_channel`, the io's `channel`). A console in a beam's receive
 state (§7) has a person watching it, so while it listens it walks the list
 a channel every `MOY_MATCH_BEAM_PROBE_MS`, home each
@@ -209,15 +252,31 @@ invites, while a hand-sent unicast to the same MAC in that session was fine
 back. The invite re-sends until the guest's first input frame lands; one dropped
 START used to deadlock both consoles for good.
 
-**A match hears only its peer** (2026-11-09). Frames are neither signed nor
-encrypted, so the sender's MAC is the one check (`moy_match.h`, WHO IS HEARD):
+**A match hears only its peer, and forms only from a lobby** (2026-11-09,
+protocol 4 lobby 2026-11-29). Frames are neither signed nor encrypted, so the
+sender's MAC and the lobby id are the check (`moy_match.h`, WHO IS HEARD):
 a live match is bound to its peer's address, and an input frame, a BYE or a
 `net` message from any other console is dropped; outside a match a `net`
-message is taken from a console heard beaconing this cart. A START is taken
-only from a console heard beaconing and only for the cart this console sits
-on, so it re-runs that cart and opens nothing else. A console that takes the
-peer's address can still do all of it: the check narrows who, it does not
-authenticate.
+message is taken from a console heard beaconing this cart. A START or ROSTER is
+taken only from the host whose lobby this console joined and only with that
+lobby's id (`MOY_MATCH_PROTO = 4`); sitting on the same cart never auto-pairs,
+and protocol-3 beacons are listed in Nearby as `"needs an update"` and never
+answered. A paused console sets `MOY_MATCH_IN_PAUSED` on its input packets (and
+resends every beacon tick while paused): the peer stalls without counting toward
+`MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
+paused flag and triggers give-up normally.
+
+**A lobby holds a quiet member as long as a channel is followed**
+(2026-12-03). A host keeps its guest, and a guest its host, until no frame of
+it has been heard for `MOY_MATCH_LOBBY_HOLD_MS`, which is
+`MOY_MATCH_FOLLOW_HOLD_MS`. Across the lossy link that hold is sized from
+(§2, two consoles meet on one channel), a host that let its guest go at a
+peer's lifetime showed "Lost" and took the guest back a moment later; past
+the follow hold a free console has gone home and hears a pinned member no
+more, so a longer hold would keep a member it cannot hear. Through the hold
+the Multiplayer screen shows the roster as it was, and "Lost" only once the
+hold ends; a member that leaves says so (LEAVE, CLOSE) and goes at once. A
+live match keeps its own give-up (§3).
 
 **Ports: the link is a device any process opens** (owner, 2026-11-09,
 recorded on #246). Like a socket, the link belongs to no one game: the
@@ -229,7 +288,11 @@ by a `net` handle (`runtime/system/dev_handles.py`, under `multiplayer`;
 `T_PORT` (`MOY_MATCH_T_PORT`, 7): the port as two little-endian bytes after
 the type, then at most 240 bytes. A new frame type left `MOY_MATCH_PROTO` at
 3: a console without ports drops a `T_PORT` as an unknown type and still
-plays and talks on port 0. Each open port keeps its own queue
+plays and talks on port 0. Protocol 4 left the port's wire as it was, so a
+`T_PORT` says 3 (`MOY_MATCH_PORT_PROTO`) and one saying 3 or 4 is heard
+(2026-12-03): a Zero's page runs the page its image names, which can be a
+protocol older than the console beside it, and Moy Party Pack between a
+protocol-3 page and a protocol-4 T-Deck heard nothing either way. Each open port keeps its own queue
 (`MOY_MATCH_PORT_DEPTH` deep, the newest dropped and counted while it is
 full), a message for a port nobody opened is dropped, and a read takes whole
 records carrying the sender's MAC. Who a port hears is chosen per port: port
@@ -257,58 +320,46 @@ down. A process holds
 four ports and the console `MOY_MATCH_PORTS` (8); the process's end closes
 what it left open.
 
-## 3. Nothing waits forever — every death has one exit
+## 3. Nothing waits forever — every exit is explicit
 
-A frozen screen with no explanation is what this removes. Every way a match can
-end funnels through **one exit in `native/moy_play/moy_match.c`** (`lost`) —
-print, end the session (the console's `ws.netplay` is a view of it and goes
-with it), and ask the console to re-run the cart solo. Its callers are the fall-behind death, a host whose invite is never
-answered, and an inbound T_BYE. Clearing only the link's reference left
-`ws.netplay` pointing at a corpse, and the re-run re-entered `Player.start`,
-whose adoption of `ws.netplay` is how a match forms at all — so the "solo" game
-picked the dead session back up and never simulated again (on glass: a survivor
-stuck at frame 2874, stalls past 6856, the link reporting no match; 2026-08-27,
-`387a68c`). **`Player.start` refuses to adopt a session that has declared itself
-dead**, for the re-runs the link never hears about (Editor PLAY, the dev `run`,
-a shelf tap) — which frees that run to form a NEW match. **Nor does it adopt a
-live session its own run already plays** (2026-11-27): a restart in place
-(the pause menu's or the stop card's Restart, the dev `run`) ends the match,
-since the peer's world cannot go back to frame zero with it, and the peer
-hears BYE (below) and re-runs solo. A match forming re-runs with a session
-the run never held, so it is adopted as before.
+A frozen screen with no explanation is what this removes. Every match end
+funnels through explicit actions in `native/moy_play/moy_match.c`:
+
+- **`MOY_MATCH_ACT_END` (BYE or GIVE_UP):** ends the session, clears
+  `ws.netplay` and releases its player slots, and opens the End card
+  (`Play solo`, `Back to lobby`, `Quit`) naming who left or went silent.
+- **`MOY_MATCH_ACT_LOBBY` (`Back to Lobby` or unanswered START):** ends the
+  lockstep session without sending `BYE` and returns both consoles to their
+  lobby with slots intact (or returns the host to an open lobby if START went
+  unanswered after `MOY_MATCH_START_TRIES`).
+- **`MOY_MATCH_ACT_LAUNCH` (START or Host `Restart Match`):** opens or restarts
+  the cart from frame zero with the new session id and seed inside the same
+  lobby; guests have no restart row in `PauseMenu` (owner, 2026-11-29).
+
+**`Player.start` refuses to adopt a session that has declared itself dead** or
+a live session its own run already plays, while preserving a freshly created
+session on `ws.netplay` (a host `Restart Match` or guest `START`) across
+`release_world`.
 
 **A console that leaves says so** (2026-11-27). Closing a live, bound session
-(the run's teardown: the pause menu's Quit, a `leave`, a stopped link) sends
-T_BYE naming the session, `MOY_MATCH_BYE_SENDS` times since the air has no
-ack, and the peer runs the exit above at its next poll instead of freezing
-for `MOY_MATCH_GIVE_UP` stalled retries, seconds of a held screen. A
-BYE naming another session is dropped; a sender older than the field sends
-none and is taken. The give-up stays the exit for a console that vanishes
-without a word: a reboot, a dropped socket, a paused run.
+(the pause menu's Quit, a `leave`, a stopped link) sends T_BYE naming the
+session, `MOY_MATCH_BYE_SENDS` times since the air has no ack, and the peer
+opens the End card on its next poll instead of waiting for `MOY_MATCH_GIVE_UP`
+stalled retries. A BYE naming another session is dropped.
 
 **The match's player slots go with it** (2026-11-27). A session registers
 both of its players' slots on the console's router, and a registered slot
 wins at its index, the local kid's slot 0 included. The link drops its view
 of a session the C side ended and gives those slots back
-(`LockstepSession.release`) before the solo re-run starts. Dropping the
-view alone left a "solo" Brick Siege fielding two frozen tanks, in that
-cart and every cart after it until the console restarted, which is how a
-match that had ended looked like one that never did (owner, T-Deck and
-CoreS3).
+(`LockstepSession.release`) before any End card or lobby return runs.
 
-**A stopped link asks nothing of the next run** (2026-11-06). The kernel's tail
-polls the link in C and the console syncs the cart it asks for in the Python
-frame's tail, which a front run never reaches: a START or a give-up landing in
-that gap leaves the request pending, and a run ended there stops the link with
-it. `moy_match_stop` drops it. Kept, the next multiplayer start's `offer()`
-synced it and re-ran the cart from inside `Player.start`, whose runtime then
-found the nested run's open ("moycore: a run is already open").
+**A stopped link asks nothing of the next run** (2026-11-06). `moy_match_stop`
+clears any pending action and lobby state so a request that landed in the
+kernel tail before stop never fires into the next run.
 
-**Two consoles on one bench pair the same way two kids do.** A board pass runs
-every suite at once, so the on-glass checks of a multiplayer seed take one
-machine-wide room (`tests/on_glass.py`'s `radio_room`): two boards in Brick
-Siege Lua together formed a match, whose guest re-run reads stop `place` and
-whose lockstep stalls on the peer.
+**Solo runs arm no radio** (2026-11-29). A bench running two-player seed carts
+in solo mode meets nobody, so a board pass needs no lock between boards; a hosted match on a bench is driven explicitly through the
+`link host|look|join|start|back|leave` dev verbs (`runtime/boot/devch_links.py`).
 
 **The PERF line names a match eating frames** (`13c3d9e`, 2026-08-27):
 `net=<ticks/s>` on both emitters, right after `fps=`, because for a linked game
@@ -350,7 +401,14 @@ either field, and the kernel's loop writes both from its own match
   other way every rate delivered all but a frame or two. In a Brick Siege
   match at 54M the T-Deck's losses came in bursts, and both consoles
   stalled together through them. `players.MATCH_RATE` names it, and
-  `BEAM_RATE` the beam's 12M below.
+  `BEAM_RATE` the beam's 12M below. **A station whose join lowered its
+  transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
+  `moy_link_rate`): a C3 Super Mini that had joined below full power sent
+  24M and 12M frames a T-Deck on its channel all but never heard while its
+  1M frames arrived, so the page its relay serves could not be heard by a
+  console. Its power garbles them too: at 15 dBm most of its 1M frames never
+  reached the T-Deck, at 11 dBm they all did, so a join's step below full is
+  11 dBm (2026-12-03, `moy_net.h`'s station's transmit power).
 - **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
   (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
   Waveshare P4 by content: a given full frame arrives nearly every time or
@@ -399,11 +457,11 @@ parsers: a T-Deck read Lua numerals near a float's halfway point a bit away
 from the wasm (2026-11-25), so the Lua VM reads every numeral with
 one parser of its own (`native/moy_lua/moy_strtof.c`).
 
-**Board scope is three consoles and the browser a Zero serves**: the
-T-Deck, the Guition S3, the Waveshare P4, and the page either Zero serves,
+**Board scope is four consoles and the browser a Zero serves**: the
+T-Deck, the Guition S3, the CoreS3 SE, the Waveshare P4, and the page either Zero serves,
 which plays on its board's radio (below). The Guition P4's C6 runs Guition's
 factory slave with no ESP-NOW shim, so its link comes up inactive (its
-README). The S3 pair talks to its own silicon. The Waveshare P4 has none of its
+README). The three S3s talk to their own silicon. The Waveshare P4 has none of its
 own and reaches the C6 over ESP-Hosted 2.12.12's custom RPC through
 `native/p4/moy_c6` — seventeen
 `esp_now_*` wrappers plus the rate lever, under the same link protocol the S3s
@@ -444,19 +502,14 @@ global had to be renamed `players` → `tanks`: a list under that name shadows t
 verb, so the cart indexed its own roster where it meant to count pads. Touch and
 mouse are refused for a match's duration: only buttons cross the air.
 
-**LOCAL 2P is that same API with no radio** (#65 Phase 1). Settings → **2
-PLAYERS** hands a paired Bluetooth keyboard the second slot, so two kids share
-one screen on two real keyboards. The mechanism is #26's source model — a source
-carries a player, two of them disagreeing IS multiplayer — so `players()`
-answers 2 with no transport, session or netcode. Capability-gated on
-`ws.toggles.second_keyboard()`, non-None only where the board owns a keyboard already
-(the T-Deck); on a touch-only board the Bluetooth keyboard IS `ws.keyboard`, so
-handing it to player two leaves player one with nothing. Two honesty rules, both
-pinned: the setting **refuses** where it cannot work rather than reporting ON,
-and a **disconnected** keyboard gives its slot back, the slot being an intent
-re-resolved every poll — a latched one leaves a cart fielding a character nobody
-can move. **Dividing the T-Deck's built-in keyboard between two kids shipped and
-was pulled inside a day** (owner, 2026-08-22): it worked, and that thumb
+**LOCAL 2P (Same Screen) is that same API with no radio** (#65 Phase 1; #350).
+Picking Same screen on the Multiplayer screen assigns player 0 to whichever controller chose it and
+player 1 to another connected controller (`play_sheet.controllers`: a board's
+own buttons, every pad, a connected Bluetooth keyboard) for that run only, and
+returns every source to player 0 on exit. There is no console-wide setting
+(owner, 2026-11-29): the screen asks per run and greys Same screen with a
+reason when fewer than two controllers are connected. **Dividing the T-Deck's built-in keyboard between two kids shipped
+and was pulled inside a day** (owner, 2026-08-22): it worked, and that thumb
 keyboard is five centimetres wide.
 
 ## 7. Beaming a file (2026-11-18, #7; streamed 2026-11-19)

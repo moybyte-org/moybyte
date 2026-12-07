@@ -13,7 +13,9 @@
 # status items (moy_status.c), the queue in front of the notifications and
 # the achievements process (moy_notes.c), the items handed to processes
 # (moy_items.c), and the
-# VM-side stages a staged console's frames run through (moy_loop_board.c). The entry,
+# VM-side stages a staged console's frames run through (moy_loop_board.c). The
+# boot animation is the board kernel's and, in a browser, the page's
+# (firmware/web_runner/boot_anim.js). The entry,
 # the crash record, the floor and the bus are the esp32 port's
 # (micropython.cmake).
 

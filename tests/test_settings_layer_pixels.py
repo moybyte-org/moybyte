@@ -49,7 +49,9 @@ import pixel_goldens
 # The matrix lives in ONE place. pytest puts tests/ on sys.path, so this is a
 # plain module import; an ImportError here is a loud lockstep failure rather
 # than the silent divergence a copied dict would give.
-from test_shell_goldens import CONFIGS as _ALL, REBASELINE_CMD, UPDATE_ENV, _axes, pick_layout
+import shutil
+
+from test_shell_goldens import CONFIGS as _ALL, MESH_APP, REBASELINE_CMD, UPDATE_ENV, _axes, pick_layout
 from tools.board_config import runtime_file
 from ws_helpers import settle_badges  # noqa: E402
 
@@ -123,6 +125,7 @@ class _Updater(object):
     done = 900 * 1024
     total = 3000 * 1024
     boot_verdict = None
+    cable = "fresh"                 # the `cable` phase's image needs another table
 
     def slot(self):
         return "ota_0"
@@ -143,6 +146,84 @@ class _Updater(object):
         return True
 
 
+class _SshServer(object):
+    """The SSH server's face (native/moy_ssh), which the host's image lacks:
+    a board's Services list SSH where its image carries the server."""
+
+    def __init__(self):
+        self.on = False
+
+    def start(self, path):
+        self.on = True
+
+    def stop(self):
+        self.on = False
+
+    def parked(self):
+        return True
+
+    def stats(self):
+        return (0, 0, 0, 0, 0, 0, 0, self.on)
+
+
+def _access(ws, sl, page, out):
+    """Access's pages: the Console password unset, typed with the two
+    differing, set, and its removal asked; Services with SSH (a stand-in
+    server) and an app's service (Moy Mesh on the stand-in radio), with no
+    password and then with one."""
+    import password_ui as pw
+    import ssh_service
+    import uitree as ui
+    from runtime.host import lora_sim
+    real = ssh_service._N
+    ssh_service._N = _SshServer()
+    folder = os.path.join(str(ws.carts_root), "moymesh.moy")
+    shutil.copytree(MESH_APP, folder)
+    ws.carts.rescan()
+    lora_sim.install()
+    eng = sl.password.page
+
+    def put(**v):
+        def fn():
+            for k, x in v.items():
+                setattr(pw.s, k, x)
+        eng.run(fn, action=None)
+        ui.commit(eng)
+    try:
+        sl.open_page("services")
+        out["services_no_password"] = page(sl._sub)
+        sl.close_page()
+        sl.open_page("password")
+        out["password_unset"] = page(sl._sub, "pw")
+        put(pw="hunter22", again="hunter2")
+        eng.run(pw.save, action="save")
+        ui.commit(eng)
+        out["password_differ"] = page(sl._sub, "again")
+        put(again="hunter22")
+        eng.run(pw.save, action="save")
+        ui.commit(eng)
+        out["password_saved"] = page(sl._sub, "save")
+        sl.close_page()
+        sl.open_page("password")
+        out["password_set"] = page(sl._sub, "remove")
+        eng.run(pw.remove, action="remove")
+        ui.commit(eng)
+        out["password_remove"] = page(sl._sub)
+        sl.back()
+        sl.close_page()
+        sl.open_page("services")
+        out["services"] = page(sl._sub)
+        sl.close_page()
+    finally:
+        ssh_service.set_password(ws, None)
+        ssh_service._N = real
+        lora_sim.remove()
+        shutil.rmtree(folder)
+        ws.carts.rescan()
+    sl._read_access()
+    sl._draw_page()
+
+
 class _UsbLever(object):
     st = 0
 
@@ -158,7 +239,7 @@ class _UsbLever(object):
 
 _UPDATE_PHASES = ("checking", "nopublish", "uptodate", "confirm_online",
                   "downloading", "confirm", "install", "done", "updated",
-                  "rolledback", "error")
+                  "rolledback", "error", "cable")
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +361,9 @@ def capture(cfg, carts_dir):
 
     sl.open_page("bt")
     for sel in range(2):
-        out["bt_%d" % sel] = page(sl._sub, "bt%d/bt_use" % sel)
+        out["bt_%d" % sel] = page(sl._sub, ("bp%d/bt_device", "bt%d/bt_use")[sel] % sel)
+    sl.bt_chosen = "AA:BB:CC:DD:EE:FF"             # the paired row chosen: its Forget
+    out["bt_chosen"] = page(sl._sub, "bt_forget")
     sl.close_page()
 
     ws.toggles.set_time_zone("CET-1CEST,M3.5.0,M10.5.0/3", persist=False)
@@ -311,6 +394,7 @@ def capture(cfg, carts_dir):
     sl.close_page()
     ws.usb_drive = None
     sl._draw_page()
+    _access(ws, sl, page, out)
 
     ws.home.go_home()
     if cfg["windowed"]:
@@ -550,7 +634,8 @@ def test_a_settled_settings_page_paints_nothing(tmp_path):
 
 @pytest.mark.parametrize("variant", ["dark", "light"])
 def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path, variant):
-    """Where nothing types (touch alone) the Name row is read-only: with no
+    """Where nothing types (a console that declares no inputs, touch in use:
+    no keyboard and no on-screen keyboard) the Name row is read-only: with no
     name saved its value is the console's default name (`moybyte-XXXX`, the
     host's stand-in MAC), and the note that a keyboard
     changes it stands under the General group's card on the page's ground,
@@ -562,7 +647,9 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
     ws.system.set("name", "")
     drv = host_app.ConsoleDriver(ws)
     ws.open_settings()
-    ws.use_inputs([("local", "touch")])
+    ws.use_inputs(None)
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")
     # the next group's first row in view puts the note and the Name row
     # above it on the screen too
     ws.settings_layer.show_row("steady")

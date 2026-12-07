@@ -64,6 +64,7 @@ import web_vfs
 from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
 from audio_session import PcmPump
+from chrome import _ticks_ms, _ticks_diff
 
 _S = {}          # the runner singletons: ws / canvas / driver / sink
 # The output's rate: the page's AudioContext's (audio_rate), so the page plays
@@ -140,7 +141,11 @@ class _RunnerPump(PcmPump):
             return
         if self.played >= 0:
             lead = self._media if _media_open() else self._target
-            n = lead - (self.sent + self.n - self.played)
+            # a sink plays no more than it was sent: a count past that (the
+            # worker's, moved on through a wait the sink ran dry in) tops up
+            # one depth, which the decoder's ring holds
+            played = self.played if self.played < self.sent else self.sent
+            n = lead - (self.sent + self.n - played)
             if n > self._cap:
                 n = self._cap
         else:
@@ -265,14 +270,17 @@ WEB_TOUCH_INPUTS = (("touch", "touch"), ("local", "keys"), ("pad", "pad"))
 
 def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
          windowed=False, font_scale=0, hud=True, coarse=False, scheme=None,
-         zoom=None, zooms=(0, 1)):
+         zoom=None, zooms=(0, 1), touches=0):
     """Build the shared Workstation over the RGB565 canvas + the VFS store.
     The page/harness wrote the cart bundle into `carts_root` before calling.
 
     `hud=False` suppresses the perf HUD -- see the note at the ws.show_fps
     assignment below for why a bundle would want that. `coarse` is the
     page's `(pointer: coarse)`: touch is then its input in use until a key
-    is pressed (WEB_TOUCH_INPUTS). `scheme` is the page's colour scheme ("dark"
+    is pressed (WEB_TOUCH_INPUTS). `touches` is how many the page reads at
+    once (its `navigator.maxTouchPoints`, at most moy_input.CONTACTS; 0 for
+    none), the count a cart's `needs` is held to: its touch and pen pointers
+    are the contacts of the "touch" source (web_input.PageContacts). `scheme` is the page's colour scheme ("dark"
     or "light"): the theme variant of a first run, before the visitor has saved
     one (`console.wire_workstation_core`'s `first_variant`).
 
@@ -456,11 +464,17 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         ws.perf_hud = False
     driver = host_api.ConsoleDriver(ws, own_repeat=True)   # the browser repeats its keys
     ws.use_inputs(WEB_TOUCH_INPUTS if coarse else WEB_INPUTS)
-    ws.soft_keyboard = True     # the page's ⌨ summons the browser's keyboard
+    ws.touch_panel = web_input.PageContacts(ws.input.source("touch"), touches)
+    ws.soft_keyboard = True     # the page opens the browser's keyboard for text mode
     ws.panel_light = False      # no light to set: Brightness is not offered
     # The page around the console: its asks and its word (page_link.py). A
     # page a console serves plays a cart on that console's glass too.
     ws.page = page_link.PageLink(served=_S.get("store_mode") == "board", play=open_cart)
+    # What the page's next start plays (page_core.html's THE START): this
+    # console's splash and its Boot animation switch, which the boot's
+    # settings applied before the page was here to keep them.
+    console.keep_splash(ws.theme_colors, ws.page)
+    ws.page.boot_anim(getattr(ws, "boot_anim", True))
     _S["ws"] = ws
     # The pin backend, if the worker's probe found one. Stashed by gpio_enable
     # (which runs BEFORE this, since the probe is answered while the console is
@@ -655,6 +669,7 @@ def _build_watchers(carts_root, site, seeded=None):
     out = {}
     try:
         import moy_sync
+        import moy_sync_watch
         for root in moy_sync.SYNC_ROOTS:
             if site and not root.site:
                 continue                 # another keeper writes it here
@@ -670,9 +685,9 @@ def _build_watchers(carts_root, site, seeded=None):
                 os.stat(path)            # present in the VFS?
             except OSError:
                 continue                 # not seeded -> not watched
-            out[root.id] = moy_sync.StoreWatcher(
+            out[root.id] = moy_sync_watch.StoreWatcher(
                 path, root_id=root.id, skip=root.watch_skip(site),
-                top=root.watch_top(site), read=root.watch_read())
+                top=root.watch_top(site), read=moy_sync_watch.watch_read(root))
     except Exception as exc:  # noqa: BLE001 -- sync must never block a boot
         print("sync watcher unavailable:", exc)
         return {}
@@ -689,11 +704,14 @@ def _watchers():
     return [ws[r.id] for r in moy_sync.SYNC_ROOTS if r.id in ws]
 
 
-def page_boot(carts_root, query_json, coarse=False, scheme=""):
+def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
     """`boot` the console a page's address asks for (`query_json`: its query
-    string's pairs), on the page's `(pointer: coarse)` and its colour scheme
-    ("dark" or "light"; anything else is the default). Call `page_start`
-    after anything else that needs the live console (`update_enable`).
+    string's pairs), on the page's `(pointer: coarse)`, its colour scheme
+    ("dark" or "light"; anything else is the default) and the touches it
+    reads at once (`boot`'s `touches`). The boot animation is the page's,
+    played from its first paint while this boots (page_core.html's THE
+    START), never the console's. Call `page_start` after anything else that
+    needs the live console (`update_enable`).
 
     TIER SELECT (#73/#175). The DESKTOP desk is the default everywhere (owner
     call 2026-08-14) -- on moybyte.com and on a board serving its own console
@@ -713,18 +731,21 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
       ?linkcheck=1 the match's world check armed on the board's radio link
                    (`live_pump`), as the dev channel's `link check on` arms
                    a console's
+      ?dev=1       the moy CLI's reload loop: the page's start shows the
+                   splash, never the boot animation
     A single ?cart=<name> still implies handheld: that url is the one-cart
     player (moy export / the gallery), where a desk around one game is chrome
     nobody asked for. The served carts are the bundle's
     (`moy_sync.served_carts`), else the shelf's."""
     import moy_sync
+    import moy_sync_watch
     q = json.loads(query_json)
     if q.get("meter"):
         _METER[0] = 1
     _S["linkcheck"] = bool(q.get("linkcheck"))
     names = moy_sync.served_carts()
     if names is None:
-        names = json.loads(moy_sync.folders_json(carts_root))
+        names = json.loads(moy_sync_watch.folders_json(carts_root))
     cart = q.get("cart") or (names[0] if len(names) == 1 else None)
     desktop = not q.get("handheld") and bool(q.get("desktop") or not cart)
     scheme = scheme if scheme in ("dark", "light") else None
@@ -737,10 +758,11 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
         zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit())
         boot(carts_root, None, w, h, True, coarse=coarse, scheme=scheme,
              zoom=int(zoom) if zoom is not None and zoom.isdigit() else None,
-             zooms=zooms or (0, 1))
+             zooms=zooms or (0, 1), touches=touches)
     else:
         w, h = size if q.get("handheld") and size else (320, 240)
-        boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme)
+        boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme,
+             touches=touches)
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
                         desktop, cart, len(names), bool(q.get("console")),
                         q.get("only") == "desk")
@@ -1090,12 +1112,17 @@ def fb_addr():
     this module has no business tracking.
     """
     import uctypes
-    return uctypes.addressof(_S["canvas"]._buf)
+    return uctypes.addressof(_fb())
 
 
 def fb_len():
     """The framebuffer's length in BYTES (w * h * 2)."""
-    return len(_S["canvas"]._buf)
+    return len(_fb())
+
+
+def _fb():
+    """The frame the page is shown."""
+    return _S["canvas"]._buf
 
 
 # The VM heap's allocation, counted on a page that asks (?meter=1) for a
@@ -1127,6 +1154,11 @@ def step_frame_json(dt, played=-1):
     return r
 
 
+# The frames stepped (`state`'s `steps`): a harness that sent input waits
+# for a step past the state it read behind it, with no input left queued.
+_STEPS = [0]
+
+
 def _step(dt, played):
     """Advance the console one frame.
 
@@ -1134,8 +1166,10 @@ def _step(dt, played):
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
     whether it painted, the cart title and the input hint, and where a copy
-    changed the console's clipboard its text (`clip`), which a frame that
-    did not paint carries too (its `paint` 0). `played` is the
+    changed the console's clipboard its text (`clip`), and where text mode
+    turned its new state (`text`: the page opens and closes the phone's
+    keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
+    that did not paint carries too (its `paint` 0). `played` is the
     page's sink's count of samples played (-1 = no sink): _RunnerPump tops
     its depth up from it.
 
@@ -1150,8 +1184,8 @@ def _step(dt, played):
     au = _S.get("pump")
     if au is not None:
         au.played = int(played)
-        pulled = au.rendered
     painted_before = ws.frame_state.frames_drawn
+    _STEPS[0] += 1
     _feed_events()
     _S["driver"].frame(dt)
     painted = ws.frame_state.frames_drawn != painted_before
@@ -1159,11 +1193,6 @@ def _step(dt, played):
     pcm = _PCM
     pcm[0] = 0
     if au is not None:
-        if au.rendered == pulled and _media_open():
-            # The media stream sounds with no Player pulling the mix (the
-            # shell, an app): a board's feeder task pulls it, the page's
-            # frame here.
-            au.tick(dt)
         n = au.take()
         if n:
             pcm[0] = n
@@ -1181,7 +1210,11 @@ def _step(dt, played):
     turned = (shape != _SHAPE[0] or fam != _SHAPE[1] or large != _SHAPE[2]
               or fill != _SHAPE[3])
     _SHAPE[0], _SHAPE[1], _SHAPE[2], _SHAPE[3] = shape, fam, large, fill
-    if clip is None and asks is None and not moved and not painted and not turned:
+    text = 1 if ws.input.text_mode else 0
+    typed = text != _TEXT[0]
+    _TEXT[0] = text
+    if (clip is None and asks is None and not moved and not painted and not turned
+            and not typed):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(),
@@ -1192,6 +1225,8 @@ def _step(dt, played):
         out["ask"] = asks
     if zoom is not None:
         out["zoom"] = zoom
+    if typed:
+        out["text"] = text
     if turned:
         out["cursor"] = shape or "arrow"
         out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
@@ -1248,6 +1283,10 @@ def _pointer_shape(ws):
 # and divides its viewport by. A frame where it moved is sent painted or not;
 # every frame names it, since the page keeps only the newest frame.
 _ZOOM = [None]
+
+# Whether the console was in text mode at the last frame (`text` in the JSON
+# of a frame where it turned).
+_TEXT = [0]
 
 
 def glass(w, h, zoom, zooms):
@@ -1357,16 +1396,56 @@ def _edit_state(ws):
     return out
 
 
+def _junior_state(ws):
+    """Editor Junior as the last draw left it, for a harness that taps it,
+    or None where it is not shown: its tap `targets`, [kind, x, y, w, h] on
+    the glass each (a strip's tile named by its action, `tile:sfx`, a
+    Rules page's tab by its thing, `page:coin`, and a picker's cell by its
+    key, `pick:sfx`), its
+    recorder's values (`rec`: taking, a take to hear, the time used 0..100,
+    hearing; its `rec_error`) and the cart's recordings (`clips`: [file,
+    bytes] each)."""
+    app = getattr(ws, "editor_app", None)
+    desk = getattr(ws, "editor_desk", None)
+    if app is None or desk is None or not getattr(app, "junior", False):
+        return None
+    j = desk.junior_view()
+    if j is None:
+        return None
+    import junior_rules as R
+    ox, oy = desk._origin()
+    strips = j.strips()
+    out = []
+    for (x, y, w, h), t in j._targets:
+        kind = t[0]
+        if kind == "tile" and 0 <= t[1] < len(strips) and 0 <= t[2] < len(strips[t[1]].acts):
+            kind = "tile:%s" % R.action_of(j.program(), strips[t[1]].acts[t[2]])
+        elif kind in ("page", "pick") and len(t) > 1:
+            kind = "%s:%s" % (kind, t[1])
+        out.append([kind, ox + x, oy + y, w, h])
+    m = j.musicview()
+    me = m.editor()
+    clips = [[s.clip, len(s.pcm or b"")] for s in me.bank.sfx
+             if s.clip is not None] if me is not None else []
+    return {"targets": out, "rec": list(m.rec_vals()), "rec_error": m.rec_error,
+            "recording": m.recorder is not None, "clips": clips}
+
+
 def _input_state(ws):
     """Which input the console follows, for a harness that drives it with a
     gamepad: the input in use and the one the hints draw the keys of
     (`ui_draw.INPUTS`), the sources declared, the desk's focused tile, the
-    home's tab and selected card, and the pause card's rows and the one
-    focused while it is up."""
+    home's tab and selected card, the stop the focus rests on in the
+    focused window's page (`stop`: its key, "" none; None where that window
+    is not a page), and the pause card's rows and the one focused while it
+    is up."""
     import ui_draw
     p = ws.pause
-    desk = getattr(ws.wm, "desk_focus", None)
+    wm = ws.wm
+    desk = getattr(wm, "desk_focus", None)
+    page = getattr(ws.layer_of(getattr(wm, "focus_key", None) or wm.stack.top()), "engine", None)
     return {"desk_focus": desk() if desk is not None else None,
+            "stop": getattr(page, "focus_key", None),
             "kind": ui_draw.input_kind(), "hints": ui_draw.hint_kind(),
             "sources": sorted(ws.input_kinds or ()),
             "home_sel": getattr(ws.launcher, "sel", None),
@@ -1385,7 +1464,11 @@ def state_json():
     Settings rows as the console holds them, whether the FPS chip shows and
     the store's sync (`sync`: the batches its far end has taken, and whether
     one is on its way), the Terminal's grid as lines (`term`, None before
-    it first opens), the media stream's `now()` (`media`, None with no run)
+    it first opens), whether a run of its session is parked (`term_busy`:
+    a command still going) and the line typed at its prompt (`term_line`),
+    the update screen's lines and A's verb while it shows (`update`),
+    the frames stepped (`steps`) and the input events queued for the
+    next (`queued`), the media stream's `now()` (`media`, None with no run)
     and how its last run ended (`media_last`, dev_media.last), the heap's
     allocation where the page meters it (`alloc`, step_frame_json's), the
     buttons held (`held`), the page's word (`page`: full screen, where it
@@ -1411,10 +1494,21 @@ def state_json():
     st["sync"] = {"acked": _S.get("sync_acked", 0),
                   "busy": any(w.busy() for w in _watchers())}
     st["edit"] = _edit_state(_S["ws"])
+    st["junior"] = _junior_state(_S["ws"])
     pg = _S["ws"].page
     st["page"] = None if pg is None else {"fs": pg.fullscreen, "kept": pg.kept,
                                           "served": pg.served, "canfs": pg.can_fullscreen,
                                           "app": pg.app, "host": pg.host}
+    mic = getattr(pg, "mic", None)
+    if mic is not None:
+        import devices
+        face = devices.api("mic")
+        st["mic"] = {"can": mic.can, "streaming": mic.streaming,
+                     "present": face is not None,
+                     "rate": face.rate() if face is not None else None,
+                     "holder": face.holder() if face is not None else 0}
+    else:
+        st["mic"] = None
     cf = _S["ws"].confirm
     st["card"] = {"verb": cf.verb, "title": cf.title,
                   "lines": [t for t, _tone in cf.line_rows()]} if cf.open else None
@@ -1428,6 +1522,14 @@ def state_json():
                    "floor": ws.wm.floor(), "depth": ws.wm.stack.depth()}
     term = getattr(_S["ws"].app("terminal"), "face", None)
     st["term"] = term.lines() if term is not None else None
+    st["term_busy"] = term.busy() if term is not None else None
+    st["term_line"] = term.line() if term is not None else None
+    up = getattr(ws, "update_ui", None)
+    shown = getattr(up, "_shown", None) if getattr(ws, "screen", None) == "update" else None
+    st["update"] = {"lines": [t for t in shown[1] if isinstance(t, str)],
+                    "go": shown[2]} if shown else None
+    st["steps"] = _STEPS[0]
+    st["queued"] = len(_S.get("evq") or ())
     try:
         import moy_audio
         sc = moy_audio.snd_counts()
@@ -1494,14 +1596,17 @@ def _live_devs():
 
 def _apply(events):
     d = _S["driver"]
+    tp = _S["ws"].touch_panel
     web_input.apply_events(
         events, d.input, _S["sink"],
         on_press=d.press, on_pan=d.pan, on_key=d.type_char,
         on_esc=d.escape, on_hold=d.hold, on_key_hold=d.key_hold,
         on_super=d.system_key, on_full=d.full_key, on_key_down=d.key_down,
         on_key_up=d.key_up, on_mods=d.set_mods, on_wheel=d.wheel, on_middle=d.middle,
+        on_secondary=d.secondary,
         on_gamepad=_gamepad, on_paste=_paste, on_glass=glass,
-        on_page=lambda ev: _S["ws"].page.heard(_S["ws"], ev))
+        on_page=lambda ev: _S["ws"].page.heard(_S["ws"], ev),
+        on_touch=tp.heard if tp is not None else None)
 
 
 # The console's clipboard as the page last heard of it: its seq (moy_app.h's

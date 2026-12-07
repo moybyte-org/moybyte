@@ -149,6 +149,21 @@ def _place_text_offset(doc, off):
     doc.goto_row(row, col)
 
 
+def _replace_text(doc, pos, cut, put):
+    """`cut` at flat offset `pos` of a text-buffer doc's text replaced by
+    `put`, the caret after it. set_text() takes a doc's view (its top/left,
+    the CodeEditor's) to the first line; it goes back where it was and moves
+    only as far as the caret needs to be in it, so an undo or a redo leaves
+    the lines in view where they were."""
+    text = doc.text()
+    top = getattr(doc, "top", None)
+    left = getattr(doc, "left", 0)
+    doc.set_text(text[:pos] + put + text[pos + len(cut):])
+    if top is not None:
+        doc.top, doc.left = top, left
+    _place_text_offset(doc, pos + len(put))
+
+
 class TextEditCodec(OpCodec):
     """OpCodec over any text-buffer doc exposing text()/set_text()/goto_row()
     (the shared CodeEditor) -- one op is a whole typing/delete BURST's net effect
@@ -162,15 +177,11 @@ class TextEditCodec(OpCodec):
 
     def apply(self, doc, op):
         _, pos, deleted, inserted = op
-        text = doc.text()
-        doc.set_text(text[:pos] + inserted + text[pos + len(deleted):])
-        _place_text_offset(doc, pos + len(inserted))
+        _replace_text(doc, pos, deleted, inserted)
 
     def invert(self, doc, op):
         _, pos, deleted, inserted = op
-        text = doc.text()
-        doc.set_text(text[:pos] + deleted + text[pos + len(inserted):])
-        _place_text_offset(doc, pos + len(deleted))
+        _replace_text(doc, pos, inserted, deleted)
 
     def snapshot(self, doc):
         return doc.text()

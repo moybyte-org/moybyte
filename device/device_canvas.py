@@ -435,8 +435,10 @@ _HOST_ONLY_KEYS = ("__dict__", "__weakref__", "__qualname__", "__firstlineno__",
                    "__static_attributes__", "__doc__")
 
 
-def _map_len(obj):
-    return len([k for k in obj.__dict__ if k not in _HOST_ONLY_KEYS])
+def _map_len(m):
+    """How many entries map `m` (an object's `__dict__`) holds as a board's
+    MicroPython counts them: CPython's own class entries left out."""
+    return len([k for k in m if k not in _HOST_ONLY_KEYS])
 
 
 def _room(obj):
@@ -444,15 +446,18 @@ def _room(obj):
     spare attributes until the map grows to its next size. An instance store
     looks its name up through every class first, so a class's map counts as
     much as the instance's. Counted as MicroPython counts it: CPython's own
-    class entries are not in a board's map."""
-    n = _map_len(obj)
+    class entries are not in a board's map. `obj.__dict__` is read once: on
+    a board it is a copy of the instance's map (py/objtype.c), a third of a
+    millisecond for a canvas's, and every layer pads its map here."""
+    have = obj.__dict__
+    n = _map_len(have)
     for s in _MAP_SIZES:
         if s >= n:
             if n * 5 > s * 4:
                 need, i = s + 1 - n, 0
                 while need:             # a spare an earlier call left counts already
                     k = "_room%d" % i
-                    if k not in obj.__dict__:
+                    if k not in have:
                         setattr(obj, k, None)
                         need -= 1
                     i += 1
@@ -552,6 +557,11 @@ class DeviceCanvas:
     # whose shift is an in-place copy (`new_layer`).
     SHIFT_COST = None
     LAYER_SHIFT_COST = None
+    # How long the slide between two screens runs on this glass, ms
+    # (runtime/shell/screens.py): the board's `SLIDE_MS` (a P4 board's
+    # moy_runtime.py, through p4_desktop.run_desktop); None where the board
+    # names none, and the switch cuts.
+    SLIDE_MS = None
     # The clears this canvas took (`cls`): an editor handle's rows read it
     # beside the gate counters, since a clear is no gated verb.
     clears = 0
@@ -591,6 +601,7 @@ class DeviceCanvas:
         self._bg_fb = None
         self._snap_fn = None          # the comp's snap_scale_fold, probed once
         self._snap_probed = False
+        self._fold_bz = -1            # the bezel the fold was told last (bezel_wire)
         # DMA double-buffer (#40, DEFAULT ON -- moy_compositor.DOUBLE_BUFFER, device-
         # confirmed stable): the compositor's BACK buffer ping-pongs between two
         # physical buffers each flush, so this canvas must re-point its draw target
@@ -717,6 +728,8 @@ class DeviceCanvas:
         self._pal_epoch = 0
         self._wire_pal_arr = None      # #167 fill_spans palette cache (see _wire_pal)
         self._wire_pal_gen = -1
+        self._inks = None              # blit_indices_scale's table under inks:
+                                       # [table, its views, the pal gen it holds]
         # The row's draw state and colour table, kept in step on EVERY canvas,
         # gated or not: native/moy_ui's primitives draw into the row through
         # them, so a host canvas (no draw gates) carries the same clip,
@@ -1429,6 +1442,19 @@ class DeviceCanvas:
     # The letterbox's colour, a palette index (the WM sets it: wm.bezel).
     bezel = 0
 
+    def bezel_wire(self):
+        """`bezel` as the glass holds it: RGB565 in the buffer's order. A
+        compositor with the game fold paints it outside the game too
+        (`fold_bezel`, moy_fold_bezel) and is told only when it moves -- a
+        look change -- so a play frame pays one compare."""
+        b = self._col(self.bezel)
+        if b != self._fold_bz:
+            self._fold_bz = b
+            fn = getattr(self._comp, "fold_bezel", None)
+            if fn is not None:
+                fn(b)
+        return b
+
     def front_scratch(self, gw, gh):
         """The fold's snapshot scratch for a run in the kernel's front on this
         panel (moy_glass.front): blit_game's own, sized for the whole `gw` x
@@ -1479,7 +1505,8 @@ class DeviceCanvas:
         frame because the root ping-pongs two physical buffers (the
         letterbox_inplace lesson: paint into the buffer being drawn into).
         `defer` is accepted for signature parity with the P4; there is no async
-        engine here, so it is ignored."""
+        engine here, so it is ignored. True when the fold took the frame
+        (`keep_glass`)."""
         if gc is not self._bg_gc:
             self._bg_gc = gc
             self._bg_fb = getattr(gc, "flush_batch", None)
@@ -1508,7 +1535,7 @@ class DeviceCanvas:
         # #190 flush-bounce scale fold: on the SRAM-bounce tier, skip this
         # whole root-fb composite -- snapshot the game frame's row range into
         # the flush-private scratch and let the bounce pump synthesize each
-        # band from it (black + the rect at scale). Anything that draws on the
+        # band from it (the bezel + the rect at scale). Anything that draws on the
         # root AFTER us (toast/notice/cursor) disarms, and the comp then
         # performs this composite itself -- so the fold is presentation-
         # invisible, purely a data-path change. The fence blocks (normally a
@@ -1530,6 +1557,7 @@ class DeviceCanvas:
         src_buf = gc._buf
         if snap is not None:
             comp.fold_fence()
+            self.bezel_wire()             # the fed bands are done with the last
             scr = self._snap_scratch
             if scr is None or scr._w != gw or scr._h != vh:
                 # A new geometry: give the old scratch back (off-heap, no
@@ -1543,7 +1571,7 @@ class DeviceCanvas:
                 if snap(src_buf, sy * gw * 2, scr.framebuffer(), vw, vh, sx, gw,
                         ox, oy, scale):
                     self._snap_live = True
-                return
+                return True
             except ValueError:
                 pass
         if sx or sy or vw != gw or vh != gh:
@@ -1561,7 +1589,7 @@ class DeviceCanvas:
         # composite below writes exactly the game rect either way, so this is
         # the ONLY difference between the two meanings of the verb.
         if self.letterbox_composite:
-            b = self._col(self.bezel)
+            b = self.bezel_wire()
             if oy > 0:
                 self._fill(0, 0, self.w, oy, b)
             if oy + rh < self.h:
@@ -1604,7 +1632,7 @@ class DeviceCanvas:
         game canvas `gc`'s size, of indices whose colours are `cf.lut` or of
         little-endian RGB565), `src` the cart's view rect as in blit_game.
         The compositor snapshots the whole frame by DMA into the run's
-        scratch and folds it -- black bezels, integer scale, the palette or
+        scratch and folds it -- the bezel, integer scale, the palette or
         byte order resolved band by band on the feeder -- so neither canvas is
         written; the opaque rects the console painted over it (`cf.rects`)
         come from `gc`. `sync_back` fences the snapshot before the cart's
@@ -1625,6 +1653,7 @@ class DeviceCanvas:
         fmt = 2 if n == gw * gh else 1
         nr = cf.nrects
         comp.fold_fence()
+        self.bezel_wire()
         scr = self.frame_scratch(cf, gw, gh, n)
         if scr is None:
             return False
@@ -1638,6 +1667,18 @@ class DeviceCanvas:
         self._snap_live = True
         cf.presented(scr, kept)
         return True
+
+    def keep_glass(self, changed):
+        """The frame blit_game (True) or present_frame just folded keeps the
+        glass around the game from the buffer this canvas draws into, where
+        the caller laid the bands (moy_fold.h's KEPT GLASS, the compositor's
+        keep_fold); `changed`, they changed since the panel last showed them.
+        The compositor's disarms since boot (an overlay painted a buffer the
+        fold had taken), or -1: no fold to keep, or a compositor that cannot."""
+        try:
+            return self._comp.keep_fold(changed)
+        except AttributeError:
+            return -1
 
     def fill_rects(self, arr, n=-1, ox=0, oy=0, c=-1):
         # #163 span-batch: n packed int16 quads (x, y, w, h, ci) in ONE call.
@@ -1949,27 +1990,62 @@ class DeviceCanvas:
                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def blit_indices_scale(self, sheet, sx, sy, sw, sh, dx, dy, scale=1,
-                           colorkey=-1):
+                           colorkey=-1, inks=None):
         # The sw x sh rect at (sx, sy) of an index bitmap (sheet.pix, sheet.w x
         # sheet.h), each pixel a scale x scale block at (dx, dy): the pixels of
         # sspr(sheet, sx, sy, sw, sh, dx, dy, sw * scale, sh * scale, colorkey)
         # for a source rect inside the bitmap, resolved once per source pixel
         # rather than per destination pixel. Camera, clip, pal and palt apply as
         # they do to sspr; a source rect past the bitmap draws nothing there.
+        # `inks` (bytes, up to INKS long): a source byte 64 + k is colour index
+        # inks[k], any index this canvas draws, the shell's block (64..127)
+        # too -- a picture whose cells name theme roles, resolved here at each
+        # draw (Editor Junior's, runtime/editors/junior_pics.py); a byte past
+        # 64 + len(inks) draws nothing, and palt does not apply.
         if self._batch_arr[0] > 4:
             self.flush_batch()
         scale = int(scale)
         sw = int(sw); sh = int(sh)
         if sw <= 0 or sh <= 0 or scale <= 0:
             return
+        if inks is None:
+            pal = self._wire_pal()
+            palt = self._palt
+        else:
+            pal = self._inks_pal(inks)
+            palt = None
         self._gfx.blit_indices_scale(self._buf, self._stride, self._bh,
                                      sheet.pix, sheet.w, sheet.h,
                                      int(sx), int(sy), sw, sh,
                                      int(dx) - self._cam_x, int(dy) - self._cam_y,
-                                     scale, self._wire_pal(), self._palt,
+                                     scale, pal, palt,
                                      int(colorkey),
                                      self._clip_x0, self._clip_y0,
                                      self._clip_x1, self._clip_y1)
+
+    INKS = 16
+
+    def _inks_pal(self, inks):
+        """blit_indices_scale's table under `inks`: MOY64 through pal() (the
+        rows kept while the pal state holds), then inks[k] at 64 + k, a view
+        as long as `inks` reaches (made once: a draw allocates nothing)."""
+        st = self._inks
+        if st is None:
+            t = array("H", bytes(2 * (64 + self.INKS)))
+            mv = memoryview(t)
+            st = self._inks = [t, [mv[:64 + k] for k in range(self.INKS + 1)], -1]
+        t = st[0]
+        if st[2] != self._palgen:
+            wp = self._wire_pal()
+            for i in range(64):
+                t[i] = wp[i]
+            st[2] = self._palgen
+        n = len(inks)
+        if n > self.INKS:
+            n = self.INKS
+        for k in range(n):
+            t[64 + k] = self._col(inks[k])
+        return st[1][n]
 
     def tline(self, tilemap, sheet, x0, y0, x1, y1, u, v, du, dv, colorkey=-1):
         # SPEC.md 6.1 tline (#167 shape B): exactly line()'s Bresenham pixels,
@@ -2913,6 +2989,21 @@ class SystemCanvas(DeviceCanvas):
     def _copy_last_into(self, layer, x, y, w, h, lx=0, ly=0):
         layer.flush_batch()
         return self._comp.copy_last_into(layer._buf, layer._stride, x, y, w, h, lx, ly)
+
+    def copy_into(self, layer):
+        """The buffer this frame drew into, whole, into `layer` (a layer of
+        this canvas's size): every engine write into it landed first (the
+        compositor's `frame_fence`, a queued shift's fence), so the copy reads
+        the frame as it will be presented (the slide between two screens'
+        incoming frame, runtime/shell/screens.py)."""
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        self.shift_fence()
+        ff = getattr(self._comp, "frame_fence", None)
+        if ff is not None:
+            ff()
+        self._gfx.copy_block(layer._buf, layer._stride, self._buf, self._stride,
+                             0, 0, self._ox, self._oy, self.w, self.h)
 
     def set_font_scale(self, scale):
         # Called UNGUARDED from console.py (the settings row and the font-scale

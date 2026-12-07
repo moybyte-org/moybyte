@@ -83,7 +83,10 @@ keeps the matrix a clean product instead of a pile of special cases.
                            its Day (light) and Night (dark) modes, the
                            T-Deck row and the P4 as shipped: RGB roles in the
                            block at indices 64..127 on every surface. One axis
-                           (theme) from each row in its variant.
+                           (theme) from each row in its variant. The T-Deck's
+                           Moy Day row is the browser's page besides
+                           (`radio=False`): no radio and no gauge, so its bar's
+                           cluster is the control center's icon.
   tdeck_320x240_fs1_blocks, p4_1024x600_cs2_fs1_blocks
                            the `blocks` seed (docs/history/look_2026-10.md step 26b),
                            one mode (light), the T-Deck row and the P4 as
@@ -137,6 +140,23 @@ keeps the matrix a clean product instead of a pile of special cases.
                            (the host's networks, then ten), the battery's
                            rows, a compiled program's status menu (four
                            rows, then eight) and Music's.
+  tdeck_320x240_fs1_pages, p4_1024x600_cs2_fs1_pages
+                           the pages a console shows only with a device, a
+                           record or a moment the other plans have none of
+                           (a config's `plan`, PAGES_HANDHELD and PAGES_DESK):
+                           Settings' Time zone, Paired browsers, Bluetooth,
+                           Last crash, USB drive, Console password and
+                           Services over stand-ins, the update screen,
+                           Paint's Put in a game and Put in a story, the
+                           Editor's Files, the theme mode's Config, the
+                           loading pill, and the screen saver (the T-Deck)
+                           or the chevron's tooltip under a mouse (the P4).
+  tdeck_320x240_fs1_sidebar, p4_1024x600_cs2_fs1_sidebar
+                           §8.4's fifth example, a thin left bar beside the
+                           top bar, over the home and Settings on the T-Deck
+                           and the desk, a window and the home on the P4. One
+                           axis (the layout) from the T-Deck row and the
+                           as-shipped P4 row.
   tdeck_320x240_fs1_homegrid, p4_1024x600_cs2_fs1_homegrid
                            the home in its GRID arrangement (the layout's
                            `home`, docs/theme_and_shell_2026-11.md §8.10), one
@@ -186,9 +206,10 @@ Deliberately NOT covered
   * A RUNNING cart. That is the game domain -- pinned by
     `tests/test_spec_conformance.py` against the spec's own goldens -- and
     seed carts are free to use `rnd()`, so it is not deterministic here.
-  * The OTA update screen: it is not in the Phase 0 list, and its content
-    is a live network state machine. (The Editor's theme mode is
-    tests/test_theme_mode.py's.)
+  * The OTA update screen's live phases (checking, downloading, flashing):
+    a network state machine. The `pages` plan draws its two still ones, an
+    image on the card and one that goes on by cable, over a stand-in
+    updater.
 
 The draw budgets
 ----------------
@@ -239,10 +260,11 @@ import pytest
 
 import pixel_goldens
 from cart_store_fixtures import INDEX_URL, MemNet, snapshot
-from ws_helpers import open_cart, settle_badges, ship_shelf
+from ws_helpers import open_cart, select_on_home, settle_badges, ship_shelf
 from runtime import crash_guard
 
 ROOT = Path(__file__).resolve().parent.parent
+_CRASH_NATIVE = crash_guard._native     # the kernel's crash record as the host has it
 GOLDEN_DIR = Path(__file__).resolve().parent / "shell_goldens"
 GOLDEN_FILE = GOLDEN_DIR / "hashes.json"
 # The draw budgets: each settled surface's (fills, texts) through the system
@@ -298,7 +320,7 @@ GOLDEN_EXCLUDE = {}
 # test_every_registered_app_is_covered), so adding a tab or an app without
 # adding its golden is a red test rather than a silent coverage hole.
 TABS = ("cards", "blocks", "code", "paint", "map", "scene", "music")
-APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "getcarts", "jukebox",
+APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "handbook", "getcarts", "jukebox",
         "terminal")
 
 # Apps that are CARTS, not registered layers (#181): rendered by RUNNING them,
@@ -370,6 +392,12 @@ class _GoldenWebHost:
 # arrangement (a layout is set whole, its bars with it).
 _DEFAULT_BARS = [{"edge": "top", "size": 18, "left": ["menu", "chips", "zone"],
                   "right": ["close", "wifi", "battery", "clock"]}]
+
+# docs/theme_and_shell_2026-11.md §8.4's fifth example: a thin left bar beside
+# a top bar that keeps the zone.
+_SIDE_BARS = [{"edge": "top", "size": 18, "left": ["zone"], "right": ["close", "wifi"]},
+              {"edge": "left", "size": 24, "left": ["menu", "separator"],
+               "right": ["clock", "battery"]}]
 
 # The inputs a T-Deck config's console declares (Workstation.use_inputs), as
 # its board does: the hints draw its keyboard's keys.
@@ -446,10 +474,22 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_desk_popovers": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="desk_popovers"),
+    # Editor Junior on the P4's desk (docs/media/editor_2026-12/README.md):
+    # its frame, the pickers, the keys' ring, the words, a bump rule and the
+    # full Editor's band after Grow
+    "p4_1024x600_cs2_fs1_junior": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="junior"),
+    # Editor Junior in a desk window, not maximised: the game beside the
+    # work area, the Play column in its place, and each page at the window's
+    # least size
+    "p4_1024x600_cs2_fs1_junior_window": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="junior_window"),
     "tdeck_320x240_fs1_widget_pages": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="widget_pages"),
-    "tdeck_320x240_fs1_moy_day": dict(
+    "tdeck_320x240_fs1_moy_day": dict(radio=False,
         sys_size=None, font_scale=1, windowed=False, variant="light",
         diagonal_in=None, theme="moy"),
     "tdeck_320x240_fs1_moy_night": dict(
@@ -506,6 +546,60 @@ CONFIGS = {
     "guition_p4_1280x800_windowed": dict(
         sys_size=(1280, 800), font_scale=1, windowed=True, variant="dark",
         diagonal_in=10.1),
+    # The touch pad beside a game (runtime/shell/touch_pad.py) on a console
+    # played by touch: the P4's full-screen play, its stick held, a desk
+    # game window and Junior's row; the Guition's bands at its tap floor
+    "p4_1024x600_cs2_fs1_touchpad": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="touchpad"),
+    "guition_tapfloor_touchpad": dict(
+        sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="touchpad"),
+    "cores3_320x240_fs1_osk": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="osk"),
+    "p4_1024x600_cs2_fs1_osk": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="osk"),
+    # A gamepad the input in use (#60): the surfaces a first-time user
+    # meets, their bands in the pad's keys, on the T-Deck's canvas and the
+    # P4's desk
+    "tdeck_320x240_fs1_pad": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="pad"),
+    "p4_1024x600_cs2_fs1_pad": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="pad"),
+    # The first-run setup (runtime/system/setup_ui.py), one surface a step,
+    # over the T-Deck's home and the P4's desk
+    "tdeck_320x240_fs1_setup": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="setup"),
+    "p4_1024x600_cs2_fs1_setup": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="setup"),
+    # The kids desk (#86 step 3): its home's tabs, the desk's column and
+    # Projects (the P4's), and its Settings
+    "tdeck_320x240_fs1_kids": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="kids"),
+    "p4_1024x600_cs2_fs1_kids": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="kids"),
+    # The pages only a device, a record or a moment shows (`PAGES_*`)
+    "tdeck_320x240_fs1_pages": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="pages"),
+    "p4_1024x600_cs2_fs1_pages": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="pages"),
+    # A side bar beside the top bar (`SIDEBAR_*`)
+    "tdeck_320x240_fs1_sidebar": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, layout=_SIDE_BARS, plan="sidebar"),
+    "p4_1024x600_cs2_fs1_sidebar": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, layout=_SIDE_BARS, plan="sidebar"),
     "p4_1024x600_render2_moy_day": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
         diagonal_in=7.0, theme="moy", render=2),
@@ -514,7 +608,7 @@ CONFIGS = {
 # The bar widgets that open a component (docs/theme_and_shell_2026-11.md §8.6), in
 # the order the two `plan` configs render them: a popover each over the desk
 # (`popovers`), and console mode's fullscreen page each (`widget_pages`).
-WIDGETS = ("clock", "wifi", "battery", "menu")
+WIDGETS = ("clock", "wifi", "control", "menu")
 HOME_TAB_IDS = ("games", "mine", "apps", "make")
 _DATE = (2026, 10, 14)    # the pinned calendar day
 
@@ -535,9 +629,12 @@ def _axes(cfg):
 
 
 def _layout_name(cfg):
-    """The package a config's `layout` is installed as, or None."""
+    """The package a config's `layout` is installed as (its `layout_name`,
+    else its row's name's last word), or None."""
     if "layout" not in cfg:
         return None
+    if "layout_name" in cfg:
+        return cfg["layout_name"]
     return [k for k, v in CONFIGS.items() if v is cfg][0].rsplit("_", 1)[-1]
 
 
@@ -645,6 +742,10 @@ def _build(cfg, carts_dir):
         font_scale=cfg["font_scale"], windowed=cfg["windowed"],
         panel_diagonal_in=cfg["diagonal_in"])
     _pin_clock(ws)
+    if cfg["sys_size"] in _GAUGED and cfg.get("radio", True):
+        ws.battery = _Gauge()
+    if not cfg.get("radio", True):
+        ws.wifi = None
     if cfg["sys_size"] is None:
         ws.use_inputs(TDECK_INPUTS)     # the T-Deck's canvas, its keyboard's keys
     pick_layout(ws, cfg)
@@ -666,6 +767,32 @@ def _build(cfg, carts_dir):
     if len(keep) != len(ws.carts.all):
         ws.carts.apply(keep)            # pin the roster -- see GOLDEN_EXCLUDE
     return ws
+
+
+class _Gauge:
+    """A battery gauge reading `lvl` percent and charging `chg` (None: its
+    board cannot tell): the T-Deck's and the Waveshare P4's."""
+
+    def __init__(self, lvl=80, chg=None):
+        self.lvl, self.chg = lvl, chg
+
+    def level(self):
+        return self.lvl
+
+    def charging(self):
+        return self.chg
+
+
+# The glasses whose board reads a cell: the T-Deck's and the Waveshare P4's.
+# The rest (the Guitions, the larger handheld) have no gauge and draw no
+# battery, and a config with `radio=False` is the browser's page, which has
+# no radio either: their bar's cluster is the control center's icon.
+_GAUGED = (None, (1024, 600))
+
+
+def _bar_ui():
+    from runtime import bar_ui
+    return bar_ui
 
 
 def pick_layout(ws, cfg):
@@ -709,6 +836,24 @@ def _surface_plan(ws, cfg):
         return _music_plan(ws, cfg)
     if cfg.get("plan") == "status":
         return _status_plan(ws, cfg)
+    if cfg.get("plan") == "osk":
+        return _osk_plan(ws, cfg)
+    if cfg.get("plan") == "pad":
+        return _pad_plan(ws, cfg)
+    if cfg.get("plan") == "junior":
+        return _junior_plan(ws)
+    if cfg.get("plan") == "junior_window":
+        return _junior_window_plan(ws)
+    if cfg.get("plan") == "touchpad":
+        return _touchpad_plan(ws, cfg)
+    if cfg.get("plan") == "setup":
+        return _setup_plan(ws, cfg)
+    if cfg.get("plan") == "kids":
+        return _kids_plan(ws, cfg)
+    if cfg.get("plan") == "pages":
+        return _pages_plan(ws, cfg)
+    if cfg.get("plan") == "sidebar":
+        return _sidebar_plan(ws, cfg)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -1261,6 +1406,8 @@ def _after_appearance(ws, enter):
 # The game the pause menu holds, and the frames it plays first.
 _PAUSE_CART, _PAUSE_FRAMES = "Star Catcher", 30
 MENU_SURFACES = ("sysmenu", "pause", "pause_options")
+# Options is the desk's card's alone: a handheld's bar shows over its game.
+HAND_MENU_SURFACES = ("sysmenu", "pause")
 # The badges the About surfaces show found, with the targets' two days.
 # The System log page's ring: (t_us, level, process, text), levels syslog's.
 GOLDEN_LOG = (
@@ -1316,7 +1463,8 @@ def _menus_plan(ws, cfg):
                 ws.pause.choose(ws.pause.rows.index("Options"))
         return enter
 
-    return [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_options", pause(True))]
+    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_options", pause(True))]
+    return plan if cfg["windowed"] else plan[:2]
 
 
 PROCS_SURFACES = ("desk_two_games", "desk_close_refusal")
@@ -1361,7 +1509,8 @@ def _procs_plan(ws):
 
 STATUS_HANDHELD = ("status_bar_music", "status_bar_focus", "status_cc", "status_cc_scrolled",
                    "status_vmstop", "status_paused_bar", "status_battery_low",
-                   "status_battery_charging", "status_cc_panel")
+                   "status_battery_charging", "status_wifi_joining", "status_wifi_failed",
+                   "status_cc_panel")
 STATUS_DESK = ("status_desk_bar", "status_desk_menu", "status_desk_panel")
 
 # A compiled program's described panel (status_items.Panel): every kind of row.
@@ -1416,6 +1565,172 @@ def _panel_item(ws):
     return it
 
 
+# The on-screen keyboard (#58, runtime/shell/console_osk.py): on a handheld
+# with a pad and touch (the CoreS3's inputs), the letters under Settings'
+# Name with the pad's key ringed, the 123 page, the Wi-Fi password as dots
+# and shown, and Notes' New note; on the desk under touch, the Settings
+# window moved above it, the Wi-Fi password, and the Editor's Code pane.
+OSK_HANDHELD = ("osk_name", "osk_numbers", "osk_wifi", "osk_wifi_shown", "osk_notes_new")
+OSK_DESK = ("osk_desk_name", "osk_desk_wifi", "osk_desk_code")
+OSK_PAD = (("pad", "pad"), ("touch", "touch"), ("ble", "keys"))
+OSK_TOUCH = (("touch", "touch"), ("ble", "keys"))
+
+
+def _osk_plan(ws, cfg):
+    from runtime import host_app
+    from runtime.console_osk import ABC, K_CHAR, K_SHOW, NUM
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] else OSK_PAD))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def typed(text):
+        osk = ws.osk
+        assert osk.shown
+        for c in text:
+            osk.press([i for i, k in enumerate(osk.keys) if k[4] == K_CHAR and k[5] == c][0])
+            frames(2)
+
+    def name():
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        ws.system.set("name", "")
+        ws.open_settings()
+        ws.settings_layer.show_row("name")
+        frames()
+        drv.press("a")
+        frames(4)
+        typed("moy")
+
+    def wifi():
+        ws.open_settings()
+        sl = ws.settings_layer
+        sl.open_page("wifi")
+        sl.wifi_pick = "Cafe"
+        frames(4)
+        ws.osk.turn(ABC)
+        typed("secret")
+
+    def shown():
+        osk = ws.osk
+        osk.press([i for i, k in enumerate(osk.keys) if k[4] == K_SHOW][0])
+        frames(2)
+
+    def numbers():
+        ws.osk.turn(NUM)
+
+    def notes():
+        ws.settings_layer.wifi_pick = None
+        frames(2)
+        ws.home.go_home()
+        open_cart(ws, "Notes")
+        frames(4)
+        ws.run.player.tree.act("new")
+        frames(4)
+        typed("idea")
+
+    def code():
+        ws.settings_layer.wifi_pick = None
+        frames(2)
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("code")
+        frames(4)
+        assert ws.osk.shown
+
+    if cfg["windowed"]:
+        return [("osk_desk_name", name), ("osk_desk_wifi", wifi), ("osk_desk_code", code)]
+    return [("osk_name", name), ("osk_numbers", numbers), ("osk_wifi", wifi),
+            ("osk_wifi_shown", shown), ("osk_notes_new", notes)]
+
+
+# A gamepad joined beside touch (#60): each surface a first-time user meets
+# with the pad the input in use, so its band names the pad's keys (A, B, X
+# Menu, Y More, L R) and no keyboard's letter.
+PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_files",
+                "pad_notes", "pad_paint", "pad_paint_more", "pad_music", "pad_editor_code",
+                "pad_play_sheet")
+PAD_DESK = ("pad_desk", "pad_desk_sysmenu", "pad_desk_paint", "pad_desk_files", "pad_desk_notes",
+            "pad_desk_music")
+PAD_INPUTS = (("gamepad", "pad"), ("touch", "touch"))
+
+
+def _pad_plan(ws, cfg):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(PAD_INPUTS))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def fresh():
+        ws._golden_popover = False
+        ws.close_popover()
+        if ws.sysmenu.open:
+            ws.sysmenu.close()
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        else:
+            ws.home.go_home()
+        frames(2)
+
+    def home():
+        fresh()
+
+    def sysmenu():
+        fresh()
+        ws._golden_popover = True
+        ws.system_key()
+        assert ws.sysmenu.open
+
+    def settings():
+        fresh()
+        ws.open_settings()
+
+    def app(kind):
+        def enter():
+            fresh()
+            ws.spine.open_app(ws.app(kind))
+            frames(4)
+        return enter
+
+    def notes():
+        fresh()
+        open_cart(ws, "Notes")
+        frames(4)
+
+    def paint_more():
+        ws.app("artwork")._verb("more")
+
+    def code():
+        fresh()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("code")
+        frames(4)
+
+    def play_sheet():
+        fresh()
+        ws.play_sheet.open_lobby(_cart_by_title(ws, _EDITOR_CART))
+        frames(2)
+
+    if cfg["windowed"]:
+        return [("pad_desk", home), ("pad_desk_sysmenu", sysmenu), ("pad_desk_paint", app("artwork")),
+                ("pad_desk_files", app("files")), ("pad_desk_notes", notes),
+                ("pad_desk_music", app("jukebox"))]
+    return [("pad_home", home), ("pad_sysmenu", sysmenu), ("pad_settings", settings),
+            ("pad_getcarts", app("getcarts")), ("pad_files", app("files")), ("pad_notes", notes),
+            ("pad_paint", app("artwork")), ("pad_paint_more", paint_more),
+            ("pad_music", app("jukebox")), ("pad_editor_code", code),
+            ("pad_play_sheet", play_sheet)]
+
+
 def _status_plan(ws, cfg):
     """The apps' status items (docs/theme_and_shell_2026-11.md §8.6): on the
     desk, Music's item in the bar's right zone and its menu open; on a
@@ -1463,8 +1778,8 @@ def _status_plan(ws, cfg):
     def cc():
         ws.bar_layer.focus_leave()
         ws._golden_popover = True
-        ws.widget_tap("battery")
-        assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+        ws.widget_tap("control")
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
 
     def scrolled():
         from runtime import moy_log
@@ -1491,25 +1806,38 @@ def _status_plan(ws, cfg):
     def low():
         ws.pause.close()
         ws.home.go_home()
-        ws.battery_level = lambda: 9
+        if ws.battery is None:
+            ws.battery = _Gauge()       # (a glass whose board reads no cell: one for the glyph)
+        ws.battery.lvl = 9
         ws.bar_layer.invalidate()
 
     def charging():
-        ws.battery_charging = lambda: True
+        ws.battery.chg = True
+        ws.bar_layer.invalidate()
+
+    def joining():
+        ws.battery.chg = None
+        ws.battery.lvl = 80
+        ws.wifi.link = lambda: _bar_ui().WIFI_JOINING
+        drv.frame(_DT)                  # the glyph comes: the bar lays it out
+
+    def failed():
+        ws.wifi.link = lambda: _bar_ui().WIFI_FAILED
         ws.bar_layer.invalidate()
 
     def cc_panel():
-        ws.battery_charging = lambda: False
-        ws.battery_level = lambda: 80
+        del ws.wifi.link
+        drv.frame(_DT)
         _panel_item(ws)
         ws._golden_popover = True
-        ws.widget_tap("battery")
-        assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+        ws.widget_tap("control")
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
 
     return [("status_bar_music", music), ("status_bar_focus", focus), ("status_cc", cc),
             ("status_cc_scrolled", scrolled), ("status_vmstop", vmstop),
             ("status_paused_bar", paused), ("status_battery_low", low),
-            ("status_battery_charging", charging), ("status_cc_panel", cc_panel)]
+            ("status_battery_charging", charging), ("status_wifi_joining", joining),
+            ("status_wifi_failed", failed), ("status_cc_panel", cc_panel)]
 
 
 MUSIC_HANDHELD = ("music_radio", "music_radio_connecting", "music_files", "music_files_empty",
@@ -1653,8 +1981,8 @@ def _music_plan(ws, cfg):
         _music(ws, _MUSIC_RADIO, groove)
         ws.home.go_home()
         ws._golden_popover = True
-        ws.widget_tap("battery")
-        assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+        ws.widget_tap("control")
+        assert ws.sysmenu.open and ws.sysmenu.widget == "control"
 
     def paused():
         ws.close_popover()
@@ -1834,7 +2162,7 @@ def _popover_plan(ws):
 
 
 DESK_POPOVERS = ("popover_clock", "popover_clock_six", "popover_wifi", "popover_wifi_many",
-                 "popover_battery", "status_desk_panel", "status_desk_panel_full",
+                 "popover_control", "status_desk_panel", "status_desk_panel_full",
                  "music_desk_menu")
 
 # A compiled program's panel at its most rows (status_items.ROWS_MAX).
@@ -1845,6 +2173,608 @@ _NOVEMBER = (_DATE[0], _DATE[1] + 1, _DATE[2])
 
 # More networks than a card holds on the P4's glass.
 _NETS_MANY = [("Network %d" % k, -40 - k, k % 2 == 0) for k in range(1, 11)]
+
+
+JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_keys",
+                   "junior_words", "junior_bumps", "junior_map", "junior_map_undo",
+                   "junior_map_keys", "junior_map_backdrop", "junior_map_things",
+                   "junior_map_show", "junior_paint", "junior_music", "junior_sounds",
+                   "junior_counters", "junior_grown")
+
+
+SETUP_STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
+KIDS_HANDHELD = ("launcher", "launcher_mine", "launcher_apps", "settings")
+KIDS_DESK = ("desk", "desk_window_projects", "launcher", "launcher_mine", "launcher_apps",
+             "launcher_make", "settings")
+
+
+def _setup_plan(ws, cfg):
+    """The setup a new store's boot makes due, opened by the console's
+    first-frame check, then each of its steps as `_go` shows it."""
+    from runtime import setup_ui
+    from runtime import uitree as ui
+
+    def opened():
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        ws.system.set("setup", "due")
+        ws.setup_if_due()
+
+    def step(name):
+        def enter():
+            sl = ws.settings_layer
+            eng = sl.setup.engine
+            eng.run(lambda: setup_ui._go(name))
+            ui.commit(eng)
+            sl._damage.all()
+        return enter
+
+    return [("setup_hello", opened)] + [("setup_" + s, step(s)) for s in SETUP_STEPS[1:]]
+
+
+def _kids_plan(ws, cfg):
+    """The kids desk on: the desk's column and its Projects (on the P4),
+    the home's tabs, and Settings' kids rows."""
+    plan = []
+    if cfg["windowed"]:
+        def desk():
+            ws.toggles.set_kids_desk(True)
+            ws.home.open_desk()
+        plan.append(("desk", desk))
+
+        def projects():
+            ws.home.open_desk()
+            ws.home.open_projects()
+        plan.append(("desk_window_projects", projects))
+
+    def tab(t):
+        def enter():
+            ws.toggles.set_kids_desk(True)
+            ws.home.go_home()
+            if cfg["windowed"]:
+                ws.home.open_library()
+            ws.home.set_home_tab(t)
+        return enter
+    tabs = ("games", "mine", "apps", "make") if cfg["windowed"] else ("games", "mine", "apps")
+    plan.extend(("launcher" if t == "games" else "launcher_" + t, tab(t)) for t in tabs)
+    plan.append(("settings", lambda: ws.open_settings()))
+    return plan
+
+
+# The pages a console shows only with a device, a record or a moment the
+# other plans have none of (the `pages` plan): Settings' pages over a
+# stand-in Bluetooth keyboard service, two paired browsers and an SSH host
+# key, a crash record with its core dump and a USB drive a computer holds;
+# the console password and Moy Mesh's service; the update screen over an image on
+# the card and over one that goes on by cable; Paint's two ways to send a
+# drawing; the Editor's Files and the theme mode's Config; the loading pill
+# a transition holds; and the screen saver on a handheld, the chevron's
+# tooltip under a mouse on the desk.
+PAGES_COMMON = ("settings_tz", "settings_paired", "settings_bluetooth", "settings_crash",
+                "settings_usb", "settings_password", "settings_services", "update_sd",
+                "update_cable", "paint_game", "paint_story", "editor_files", "theme_config",
+                "loading")
+PAGES_HANDHELD = PAGES_COMMON + ("saver",)
+PAGES_DESK = PAGES_COMMON + ("tip",)
+
+GOLDEN_BROWSERS = (("k1", "School laptop"), ("k2", ""))
+# A host key in Dropbear's file shape (ssh_service.fingerprint): fixed bytes,
+# so its fingerprint is.
+GOLDEN_HOST_KEY = (len(b"ssh-ed25519").to_bytes(4, "big") + b"ssh-ed25519"
+                   + (64).to_bytes(4, "big") + bytes(range(64)))
+GOLDEN_BT = (("a1", "Keys-To-Go", -48, True, True), ("a2", "Pad Zero", -63, True, False),
+             ("a3", "Mini Keyboard", -71, False, False), ("a4", "", -90, False, False))
+GOLDEN_CRASH = {"kind": "panic", "task": "moy_app", "id": "moybyte.star_catcher", "role": "game",
+                "pc": 0x4200A1C4, "cause": 28, "addr": 0x0000001C, "reset": "panic", "boot": 7,
+                "uptime_ms": 81234, "what": "LoadProhibited"}
+
+
+class _PairedWebHost(_GoldenWebHost):
+    """The golden web host with two browsers paired a day before `_NOW`."""
+
+    def browsers(self):
+        return [(kid, _NOW - 172800, _NOW - 86400, name) for kid, name in GOLDEN_BROWSERS]
+
+
+class _GoldenBt:
+    """The Bluetooth role's keyboard service (`settings_status`,
+    `settings_devices`): input on, a keyboard linked, a pad saved, two found."""
+
+    def keyboard(self):
+        return self
+
+    def start(self):
+        pass
+
+    def settings_status(self):
+        return (True, "ready", "Keys-To-Go", "a1", None)
+
+    def settings_devices(self):
+        return list(GOLDEN_BT)
+
+
+class _GoldenCrash:
+    """The kernel's crash record (`crash_guard._native`): one panic, a dump."""
+
+    def last(self):
+        return dict(GOLDEN_CRASH)
+
+    def dump(self):
+        return 262144
+
+
+class _GoldenLever:
+    """A USB drive's lever with a computer holding the card."""
+
+    def state(self):
+        from runtime import usb_drive
+        return usb_drive.MOUNTED
+
+
+class _GoldenUpdater:
+    """The updater the update screen asks: an image on the card, a board
+    whose next image goes on by cable."""
+
+    cable = "fresh"
+    error = None
+
+    def available(self):
+        return True
+
+    def slot(self):
+        return "ota_0"
+
+    def version_label(self):
+        return "v0.16"
+
+    def find_bin(self):
+        return ("/sd/update/moybyte-p4-v0.17.bin", 1835008)
+
+    def cancel(self):
+        pass
+
+    def download_cancel(self):
+        pass
+
+
+def _pages_plan(ws, cfg):
+    """The `pages` plan's surfaces (PAGES_HANDHELD, PAGES_DESK), each from
+    the console's own door."""
+    from runtime import crash_guard as cg
+    from runtime import ssh_service, usb_drive
+    desktop = cfg["windowed"]
+    sl = ws.settings_layer
+
+    def page(name, before=None):
+        def enter():
+            if before is not None:
+                before()
+            ws.open_settings()
+            sl.open_page(name)
+        return enter
+
+    def paired():
+        ws.webhost = _PairedWebHost()
+        path = ssh_service._path(ws, ssh_service.HOST_KEY)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(GOLDEN_HOST_KEY)
+
+    def bt():
+        sl._bt = _GoldenBt()
+
+    def crash():
+        cg._native = _GoldenCrash()
+        del cg._dump[:]
+
+    def usb():
+        cg._native = _CRASH_NATIVE
+        del cg._dump[:]
+        d = ws.usb_drive = usb_drive.UsbDrive(_GoldenLever(), lambda: None, lambda: None,
+                                              lambda: True, dev_channel=True)
+        d.on = d._had = True
+
+    def password():
+        d = ws.usb_drive
+        d.on = False
+
+    def services():
+        # Moy Mesh's service, on the stand-in radio it requires (the host
+        # carries no SSH server, whose row stands above it on a board)
+        from runtime.host import lora_sim
+        shutil.copytree(MESH_APP, os.path.join(str(ws.carts_root), "moymesh.moy"))
+        ws.carts.rescan()
+        lora_sim.install()
+
+    def update_sd():
+        ws.home.go_home()
+        ws.updater = _GoldenUpdater()
+        ws.open_settings()
+        ws.update_ui.open_update()
+
+    def update_cable():
+        u = ws.update_ui
+        u._online_manifest = {"label": "v0.17", "version": "0.17", "channel": "stable"}
+        u._upd_phase = "cable"
+
+    def paint(verb):
+        def enter():
+            if verb == "game":
+                ws.update_ui._exit_update()
+                ws.home.go_home()
+                if desktop:
+                    ws.home.open_desk()
+                app = ws.app("artwork")
+                ws.spine.open_app(app)
+                app._verb("new_game")
+            else:
+                app = ws.app("artwork")
+                app.game.close()
+                app.game, app.page = None, None
+            app._verb(verb)
+        return enter
+
+    def files():
+        ws.home.go_home()
+        if desktop:
+            ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("cards")
+        ws.cards_layer.run("files")
+
+    def theme():
+        ws.home.go_home()
+        if desktop:
+            ws.home.open_desk()
+        ws.spine.open_app(ws.app("appearance"))
+        assert ws.look.edit_file()
+
+    def loading():
+        ws.editor_app.close_theme()
+        ws.home.go_home()
+        if desktop:
+            ws.home.open_library()
+        select_on_home(ws, _EDITOR_CART)
+
+        def held():                       # a transition that never lands: the pill held
+            ws.defer(held)
+        ws.defer(held)
+
+    plan = [("settings_tz", page("tz")),
+            ("settings_paired", page("paired", paired)),
+            ("settings_bluetooth", page("bt", bt)),
+            ("settings_crash", page("crash", crash)),
+            ("settings_usb", page("usb", usb)),
+            ("settings_password", page("password", password)),
+            ("settings_services", page("services", services)),
+            ("update_sd", update_sd),
+            ("update_cable", update_cable),
+            ("paint_game", paint("game")),
+            ("paint_story", paint("story")),
+            ("editor_files", files),
+            ("theme_config", theme),
+            ("loading", loading)]
+    if desktop:
+        def tip():
+            from runtime import ui_draw
+            del ws.deferred[:]
+            ui_draw.input_kind("keys")
+            r = ws.bar_layer.back_rect("home")
+            ws.launcher_layer.handle_pointer(r[0] + r[2] // 2, r[1] + r[3] // 2, False)
+        plan.append(("tip", tip))
+    else:
+        def saver():
+            del ws.deferred[:]
+            ws.saver_state(True)
+        plan.append(("saver", saver))
+    return plan
+
+
+# The side bar of docs/theme_and_shell_2026-11.md §8.4's fifth example, beside a
+# top bar (the `sidebar` plan): over the desk and a window on the desk's
+# tier, the home and Settings on a handheld's.
+SIDEBAR_DESK = ("desk", "desk_window_calc", "launcher")
+SIDEBAR_HANDHELD = ("launcher", "settings")
+
+
+def _sidebar_plan(ws, cfg):
+    def home():
+        ws.home.go_home()
+        if cfg["windowed"]:
+            ws.home.open_library()
+    if cfg["windowed"]:
+        return [("desk", lambda: ws.home.open_desk()),
+                ("desk_window_calc", lambda: ws.spine.open_app(ws.app("calc"))),
+                ("launcher", home)]
+    return [("launcher", home), ("settings", lambda: ws.open_settings())]
+
+
+def _junior_plan(ws):
+    """Editor Junior over Moy's Jump, its game held on one frame (a running
+    cart never settles): the Rules page, a strip's picker, the number picker,
+    the focus ring after a key, Words on the level's page and on the
+    spikes' (their bump rule), the Map with the keys' cell, its Backdrop and
+    Things drawers and "show me", the Paint and Music pages, a sound tile's
+    picker, the level's page with a second counter and its "reaches" rule,
+    and the full Editor's band once a block Junior has no tile for
+    is in the cart."""
+    from runtime import host_app
+    from runtime import junior_rules as R
+    drv = host_app.ConsoleDriver(ws)
+
+    def j():
+        return ws.editor_desk.junior_view()
+
+    def rules():
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        for _ in range(3):
+            drv.frame(_DT)
+        pl = ws.run.player
+        pl.update = None                 # the frame's game held where it is
+        assert ws.editor_app.junior
+
+    def picker():
+        j().pick = {"kind": "add", "strip": 0, "tile": -1}
+
+    def number():
+        jr = j()
+        jr.pick = None
+        jr.tap(("tile", 1, 0))
+        assert jr.pick["kind"] == "num"
+
+    def keys():
+        jr = j()
+        jr.pick = None
+        jr.keys = True
+        jr.focus = (3, 1)
+
+    def words():
+        jr = j()
+        jr.keys = False
+        ws.editor_app.open_zone_tab("words")
+        jr.page = R.LEVEL
+
+    def bumps():
+        j().page = "spikes"
+
+    def held():
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.run.player.update = None
+        j().restarted = 0
+
+    def map_page():
+        jr = j()
+        ws.editor_app.open_zone_tab("words")
+        jr.tab = "map"
+        jr.play_level(1)
+        held()
+
+    def map_undo():
+        from runtime.ticks import _ticks_ms
+        jr = j()
+        m = jr.mapview()
+        m.stamp = "coin"
+        jr.stamp_at((2, 3))
+        jr.tab = "rules"
+        jr.undo()
+        held()
+        f = m.flash
+        m.flash = (f[0], f[1], f[2], _ticks_ms() + 3600 * 1000)   # lit while it is drawn
+
+    def map_keys():
+        jr = j()
+        jr.mapview().flash = None
+        jr.keys = True
+        jr.focus = (2, 0)
+        held()
+
+    def map_drawer(kind):
+        jr = j()
+        jr.keys = False
+        jr.mapview().drawer = kind
+        held()
+
+    def map_show():
+        j().mapview().show_me = True
+        held()
+
+    def paint():
+        jr = j()
+        jr.keys = False
+        jr.tab = "paint"
+        held()
+
+    def music():
+        j().tab = "music"
+        held()
+
+    def sounds():
+        import junior_rules as R
+        jr = j()
+        jr.tab = "rules"
+        jr.page = "coin"
+        jr.edit(lambda p: R.strips(p, "coin")[0].acts.insert(1, R.make_action(p, "sfx")))
+        jr.tap(("tile", 0, 1))      # Level 4's fix: a sound on the coin's bump
+        assert jr.pick["kind"] == "snd"
+        held()
+
+    def counters():
+        jr = j()
+        jr.pick = None
+        jr.page = R.LEVEL
+        var = jr.edit(R.add_counter, jr.kinds().tile_of("moy"))
+        jr.edit(R.set_counter, var, 3, R.EACH)
+        jr.edit(R.add_rule, R.LEVEL, "reach:" + var, [R.make_action(jr.program(), "again")])
+        held()
+
+    def grown():
+        j().pick = None
+        ws.editor_app.grow_junior()
+        be = ws.block_ui.blocks_ed
+        be._record()
+        R.strips(be.program, "coin")[0].where.append({"t": "repeat", "p": {"times": 3},
+                                                       "c": []})
+        be.reflow()
+
+    return [("junior_rules", rules), ("junior_picker", picker), ("junior_number", number),
+            ("junior_keys", keys), ("junior_words", words), ("junior_bumps", bumps),
+            ("junior_map", map_page), ("junior_map_undo", map_undo), ("junior_map_keys", map_keys),
+            ("junior_map_backdrop", lambda: map_drawer("backdrop")),
+            ("junior_map_things", lambda: map_drawer("things")), ("junior_map_show", map_show),
+            ("junior_paint", paint), ("junior_music", music), ("junior_sounds", sounds),
+            ("junior_counters", counters), ("junior_grown", grown)]
+
+
+JUNIOR_WINDOW_SURFACES = ("junior_win_wide", "junior_win_narrow", "junior_win_min_rules",
+                          "junior_win_min_picker", "junior_win_min_paint", "junior_win_min_map",
+                          "junior_win_min_music")
+
+
+def _junior_window_plan(ws):
+    """Editor Junior over Moy's Jump in a desk window, its game held on one
+    frame: wide enough for the game beside the work area, narrower (the
+    Play column in the game's place), and at the window's least size with
+    each page and a picker."""
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+
+    def j():
+        return ws.editor_desk.junior_view()
+
+    def size(w, h):
+        win = ws.wm.windows["menu"]
+        if win.saved is not None:
+            ws.wm.toggle_max(win)
+        ws.wm.resize_window(win, w, h)
+        ws.wm._move_window(win, 0, ws.wm.desk_rect()[1])
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.run.player.update = None      # the frame's game held where it is
+
+    def wide():
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        for _ in range(3):
+            drv.frame(_DT)
+        assert ws.editor_app.junior
+        size(1010, 540)
+        assert j().full
+
+    def narrow():
+        size(860, 500)
+        assert not j().full
+
+    def least():
+        size(1, 1)
+
+    def picker():
+        j().pick = {"kind": "add", "strip": 0, "tile": -1}
+
+    def paint():
+        j().pick = None
+        j().tab = "paint"
+
+    def map_page():
+        j().tab = "map"
+
+    def music():
+        j().tab = "music"
+
+    return [("junior_win_wide", wide), ("junior_win_narrow", narrow),
+            ("junior_win_min_rules", least), ("junior_win_min_picker", picker),
+            ("junior_win_min_paint", paint), ("junior_win_min_map", map_page),
+            ("junior_win_min_music", music)]
+
+
+TOUCHPAD_DESK = ("touchpad_console", "touchpad_console_stick", "touchpad_window",
+                 "touchpad_junior", "touchpad_shelf_needs", "touchpad_pause_only")
+TOUCHPAD_HANDHELD = ("touchpad_handheld", "touchpad_handheld_stick",
+                     "touchpad_handheld_shelf_needs", "touchpad_handheld_pause_only")
+TWO_PADDLES = ROOT / "system_carts" / "moybyte.two_paddles.moy"
+
+
+def _touchpad_plan(ws, cfg):
+    """Moy's Jump on a console played by touch, its game held on one
+    frame: the touch pad beside it full screen, then with the stick held up
+    and right, and on the desk in a game window and in Junior's row. Then
+    Two Paddles (needs two fingers, input touch alone) on the shelf of this
+    console, which reads one, its card saying so; and played on one that
+    reads five, the pad its pause alone."""
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    desk = cfg["windowed"]
+
+    def held():
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.run.player.update = None
+
+    def console():
+        if desk:
+            ws.wm.enter_console()
+        open_cart(ws, "Moy's Jump")
+        held()
+        assert ws.tpad.shows()
+
+    def stick():
+        tp = ws.tpad
+        drv.touch(tp.cx, tp.cy)
+        drv.frame(_DT)
+        drv.touch_drag(tp.cx + tp.ring, tp.cy - tp.ring)
+        drv.frame(_DT)
+        assert tp.dirs == 6
+
+    def window():
+        drv.touch_up()
+        drv.frame(_DT)
+        ws.spine.exit()
+        ws.wm.leave_console()
+        ws.home.open_desk()
+        drv.frame(_DT)
+        open_cart(ws, "Moy's Jump")
+        drv.frame(_DT)
+        win = ws.wm.windows["desktop"]
+        if win.saved is not None:
+            ws.wm.toggle_max(win)
+        held()
+        assert ws.tpad.shows()
+
+    def junior():
+        ws.spine.exit()
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        held()
+        assert ws.editor_app.junior and ws.tpad.shows()
+
+    def shelf_needs():
+        drv.touch_up()
+        drv.frame(_DT)
+        ws.spine.exit()
+        if desk:
+            ws.wm.enter_console()
+        ws.home.go_home()
+        shutil.copytree(str(TWO_PADDLES), os.path.join(str(ws.carts_root),
+                                                       TWO_PADDLES.name))
+        ws.carts.rescan()
+        assert select_on_home(ws, "Two Paddles") is not None
+        assert ws.launcher._meta(ws.launcher.selected())[-1] == "Needs a multi-touch screen"
+
+    def pause_only():
+        ws.touch_panel = type("Panel", (), {"max": 5})()
+        open_cart(ws, "Two Paddles")
+        held()
+        assert ws.tpad.shows() and not ws.tpad.full
+
+    if desk:
+        return [("touchpad_console", console), ("touchpad_console_stick", stick),
+                ("touchpad_window", window), ("touchpad_junior", junior),
+                ("touchpad_shelf_needs", shelf_needs), ("touchpad_pause_only", pause_only)]
+    return [("touchpad_handheld", console), ("touchpad_handheld_stick", stick),
+            ("touchpad_handheld_shelf_needs", shelf_needs),
+            ("touchpad_handheld_pause_only", pause_only)]
 
 
 def _desk_popover_plan(ws):
@@ -1900,7 +2830,7 @@ def _desk_popover_plan(ws):
     return [("popover_clock", popover("clock")), ("popover_clock_six",
                                                  popover("clock", six, _NOVEMBER)),
             ("popover_wifi", popover("wifi")), ("popover_wifi_many", popover("wifi", many)),
-            ("popover_battery", popover("battery")), ("status_desk_panel", panel(_PANEL)),
+            ("popover_control", popover("control")), ("status_desk_panel", panel(_PANEL)),
             ("status_desk_panel_full", panel(_PANEL_FULL)), ("music_desk_menu", music)]
 
 
@@ -1983,7 +2913,7 @@ def surface_names(config_name):
     if cfg.get("plan") == "home":
         return ["launcher" if t == "games" else "launcher_" + t for t in HOME_TAB_IDS]
     if cfg.get("plan") == "menus":
-        return list(MENU_SURFACES)
+        return list(MENU_SURFACES if cfg["windowed"] else HAND_MENU_SURFACES)
     if cfg.get("plan") == "procs":
         return list(PROCS_SURFACES)
     if cfg.get("plan") == "tasks":
@@ -1994,6 +2924,24 @@ def surface_names(config_name):
         return ["music_noaudio"]
     if cfg.get("plan") == "status":
         return list(STATUS_DESK if cfg["windowed"] else STATUS_HANDHELD)
+    if cfg.get("plan") == "osk":
+        return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
+    if cfg.get("plan") == "pad":
+        return list(PAD_DESK if cfg["windowed"] else PAD_HANDHELD)
+    if cfg.get("plan") == "junior":
+        return list(JUNIOR_SURFACES)
+    if cfg.get("plan") == "junior_window":
+        return list(JUNIOR_WINDOW_SURFACES)
+    if cfg.get("plan") == "touchpad":
+        return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
+    if cfg.get("plan") == "setup":
+        return ["setup_" + s for s in SETUP_STEPS]
+    if cfg.get("plan") == "kids":
+        return list(KIDS_DESK if cfg["windowed"] else KIDS_HANDHELD)
+    if cfg.get("plan") == "pages":
+        return list(PAGES_DESK if cfg["windowed"] else PAGES_HANDHELD)
+    if cfg.get("plan") == "sidebar":
+        return list(SIDEBAR_DESK if cfg["windowed"] else SIDEBAR_HANDHELD)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]
@@ -2049,6 +2997,34 @@ def capture(config_name, carts_dir, golden=None, moved=None):
         wallclock._now = now
 
 
+def _leave(ws, kind):
+    """Put back what a plan leaves process-wide: the console's run, its
+    services, the theme and the input `kind` it was built under."""
+    from runtime import ui_draw
+    ws.home.go_home()                   # the run in front ends: its canvas is the glass's
+    from runtime import scheduler
+    scheduler.SCHED.reset()        # a service a plan started is process-wide too
+    from runtime import notifications
+    notifications.NOTES.reset()    # ...and so is what it posted
+    from runtime import devices
+    devices.MIC[0] = 0             # ...and the microphone's holder
+    from runtime import moy_lora, moybyte
+    while moy_lora.owner():        # ...and the radio, Moy Mesh's service's
+        moybyte.end(moy_lora.owner())
+    from runtime.host import lora_sim
+    lora_sim.remove()
+    _ui().use_shape(None)          # the shape is process-wide: leave none behind
+    _ui().theme_uninstall()        # ...as is the installed package
+    ui_draw.input_kind(kind[0])    # ...and the input in use
+    ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
+    from runtime import layout_base
+    layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
+    ui_draw.keys_docked(False)
+    ws.app("terminal").close_session()   # ...and the shell's session
+    crash_guard._native = _CRASH_NATIVE  # ...and the kernel's crash record
+    del crash_guard._dump[:]
+
+
 def _capture(cfg, config_name, carts_dir, golden, moved):
     ws = _build(cfg, carts_dir)
     expect_bytes = ws.glass_canvas.w * ws.glass_canvas.h * 2  # RGB565
@@ -2069,23 +3045,7 @@ def _capture(cfg, config_name, carts_dir, golden, moved):
                     lambda: pixel_goldens.rgb565_rows(cv._buf, cv.w, cv.h),
                     cv.w, cv.h))
     finally:
-        ws.home.go_home()                   # the run in front ends: its canvas is the glass's
-        from runtime import scheduler
-        scheduler.SCHED.reset()        # a service a plan started is process-wide too
-        from runtime import notifications
-        notifications.NOTES.reset()    # ...and so is what it posted
-        from runtime import devices
-        devices.MIC[0] = 0             # ...and the microphone's holder
-        from runtime import moy_lora, moybyte
-        while moy_lora.owner():        # ...and the radio, Moy Mesh's service's
-            moybyte.end(moy_lora.owner())
-        from runtime.host import lora_sim
-        lora_sim.remove()
-        _ui().use_shape(None)          # the shape is process-wide: leave none behind
-        _ui().theme_uninstall()        # ...as is the installed package
-        ui_draw.input_kind(kind[0])    # ...and the input in use
-        ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
-        ws.app("terminal").close_session()   # ...and the shell's session
+        _leave(ws, kind)
     return out
 
 

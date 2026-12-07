@@ -7,20 +7,14 @@
 // card the store has let go of (native/moy_store/moy_card.c's hold) and the
 // store cannot mount the card again until it stops: never both at once.
 //
-// WHICH PORT, by chip:
-//   ESP32-S3 (the T-Deck)  the OTG controller on the one internal PHY, switched
-//                          from USB-Serial/JTAG while it runs: the dev channel
-//                          and the console are gone until it stops, which
-//                          switches the PHY back (the USJ device enumerates
-//                          again). A reset never comes up on the OTG side: a
-//                          restart switches back first (a shutdown handler),
-//                          and the image's start puts the PHY back on
-//                          USB-Serial/JTAG before anything prints. The BOOT
-//                          button reaches the ROM loader either way.
-//   ESP32-P4 (the Waveshare) the high-speed OTG port (the UTMI PHY), which the
-//                          `usb` device API's host also drives
-//                          (native/p4/moy_usb): each refuses while the other
-//                          holds the port. The dev channel (the CH343) stays.
+// THE PORT is the OTG controller's, which the `usb` host also drives
+// (native/moy_usb): the drive refuses while a process holds the `usb` API,
+// and otherwise stops the host (the console's USB keyboards, mice and pads
+// pause) until it stops itself; the API refuses while the drive is on. Its
+// PHY is native/moy_usb/moy_usb_phy.h's: on an ESP32-S3 (the T-Deck, the
+// CoreS3) the one internal PHY, switched from USB-Serial/JTAG while the drive
+// runs, so the dev channel and the console are gone until it stops; on an
+// ESP32-P4 the high-speed port's, and the dev channel stays.
 //
 // The driver's own task gives the port back with no VM: WAIT_US with no
 // computer configuring it (never, or unplugged before it was), or EJECTED_US
@@ -45,8 +39,8 @@ enum {
     MOY_USBDISK_EJECTED,            // the computer ejected it
 };
 
-// Start: 0, or an errno (EBUSY: the card is not held, or the port's host is
-// up; ENODEV: no card; EIO: the stack did not start).
+// Start: 0, or an errno (EBUSY: the card is not held, or a process holds the
+// port's `usb` host; ENODEV: no card; EIO: the stack did not start).
 int moy_usbdisk_start(void);
 void moy_usbdisk_stop(void);
 int moy_usbdisk_state(void);

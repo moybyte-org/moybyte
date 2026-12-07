@@ -64,6 +64,7 @@ the confirm dialog naming what to close.
 
 from ticks import _ticks_ms, _ticks_diff
 import player_fit as _fit
+import iconsets as _iconsets
 import audio_session as _aud
 from player import BAR_TYPES
 try:
@@ -100,12 +101,8 @@ def _nobtn(name, player=None):
     return False
 
 
-def _notouch():
+def _notouch(i=0):
     return None
-
-
-def _nomouse():
-    return (0, 0, False, False, False, 0, 0)
 
 
 def _nomode(on=True):
@@ -114,7 +111,7 @@ def _nomode(on=True):
 
 # A detached run's input verbs: a background game reads nothing.
 MUTED = {"btn": _nobtn, "btnp": _nobtn, "key": _nokey, "keyp": _nokey,
-         "touch": _notouch, "mouse": _nomouse, "textmode": _nomode}
+         "touch": _notouch, "textmode": _nomode}
 
 
 class Run:
@@ -159,6 +156,10 @@ class Run:
         # (`Workstation.game_view` turns it into the source rect).
         self.view = None
         self.cart_start_ms = None   # the Player's start stamp, the cart's time() counts from; None before one
+        # A cart's touch(1)..touch(4): moy_input.SLOT_WORDS int32 (moy_input.h,
+        # CART SLOTS), made zeroed by the Player's start, fed each frame and
+        # ticked by its Python ticks; None before a start.
+        self.slots = None
 
 
 def _is_app(cart):
@@ -246,6 +247,7 @@ class Procs:
         self.gen = 0                # moves with every sample and every change
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
+        self._scr = [None, -1, -1]      # the front Run, the set's size and the stack's gen (`screen_moved`)
 
     # -- the running set ----------------------------------------------------
 
@@ -423,7 +425,7 @@ class Procs:
             names.append(self.title_of(k)[:14])
         title = "Close %s?" % " and ".join(names)
         line = "%s doesn't fit beside %s." % (
-            str(cart.get("title") or "This game")[:14],
+            str(cart.get("title") or "This cart")[:14],
             "them" if len(names) > 1 else "it")
 
         def then():
@@ -617,6 +619,63 @@ class Procs:
             return False
         ws.home.go_home()
         return True
+
+    # -- a handheld's screens (runtime/shell/screens.py) ---------------------
+
+    def screen_list(self):
+        """A handheld's screens after the home: every run, each full
+        screen (Runs, the running set's and a live front's)."""
+        out = [p.run for p in self.list]
+        if self._front_live():
+            out.append(self.ws.run)
+        return out
+
+    def screen_now(self):
+        """The Run that shows: the front one while it is on top; None the
+        home's."""
+        ws = self.ws
+        return ws.run if ws.wm.top_is(FRONT) and self._front_live() else None
+
+    def screen_go(self, run):
+        """Show screen `run` (None: the home): the front run minimised to
+        the running set (`minimise`), or Proc `run`'s brought to the front
+        (`switch`). False where the front run cannot join the set."""
+        ws = self.ws
+        if run is None:
+            return self.minimise()
+        if run is ws.run:
+            ws.wm.goto(FRONT)
+            return True
+        for p in self.list:
+            if p.run is run:
+                self.switch(p)
+                return True
+        return False
+
+    def screen_moved(self):
+        """Whether the screens or the one that shows may have moved since
+        the last ask: the front Run, the set's size or the stack's top (the
+        window manager's `content_gen`, which every change of it moves).
+        Allocates nothing."""
+        m = self._scr
+        run = self.ws.run
+        n = len(self.list)
+        top = self.ws.wm.content_gen
+        if m[0] is run and m[1] == n and m[2] == top:
+            return False
+        m[0], m[1], m[2] = run, n, top
+        return True
+
+    def screen_icon(self, run):
+        """The bar indicator's icon of a run: an app cart's own slot where
+        the icon set has one (Notes' `notes`), else an app's or a game's."""
+        cart = run.project.cart if run.project is not None else None
+        name = str((cart or {}).get("id") or "")
+        name = name[name.rfind(".") + 1:]
+        if name in _iconsets.SLOT:
+            return name
+        pl = run.player
+        return "app" if pl is not None and pl.is_app() else "game"
 
     def switch(self, p):
         """A handheld brings Proc `p` to the front: a front run that plays

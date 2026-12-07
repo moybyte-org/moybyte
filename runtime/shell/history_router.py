@@ -55,8 +55,9 @@ serves is unreachable outside the Editor. Nothing here should grow an app case
 ## The typing burst lives here, not on `CodeEditor`
 
 A code burst opens on the first edit and closes -- recording ONE net-diff op --
-on the three edges the spec names: the autosave debounce, an Enter, and an undo
-press. It is state about KEYBOARD INPUT rather than about the document, which is
+on the autosave debounce, an undo press, and the edges the document draws
+(`uitree_doc.DocBuf._open`: a word's end, Enter, a caret moved between edits,
+and each paste, cut or line verb whole). It is state about KEYBOARD INPUT rather than about the document, which is
 why it never went onto the editor core; it sat on the kernel beside the input
 handler until this landing, and now it sits with the router that consumes it.
 
@@ -115,6 +116,7 @@ class HistoryRouter:
         # bar's per-frame dim read compares lists instead of joining the text.
         self._code_hist = None
         self._code_burst_before = None
+        self._jb = [None, None, -1, None]   # _journal_both's: cart, files, journal_gen, answer
         # The idle-typing debounce (Stage 7 of
         # docs/history/shell_ux_technical_plan_v1.md). `edit_ms` is the ticks of
         # the last keystroke in the code editor (None = no pending edit) and is
@@ -203,8 +205,8 @@ class HistoryRouter:
         """Close the live code burst into ONE op = the net text diff since it
         began. A no-op when nothing is pending or the burst net-cancelled back to
         its start (typed then fully backspaced). Called on the burst edges: the
-        autosave debounce (commit_code), an Enter (code_layer), and an undo press
-        (below)."""
+        autosave debounce (commit_code), the document's (`DocBuf._open`), and
+        an undo press (below)."""
         before = self._code_burst_before
         self._code_burst_before = None
         hist = self.code_op_history()
@@ -442,11 +444,19 @@ class HistoryRouter:
         if not h:
             return (False, False)
         files = self.active_tab_files()
+        # the answer while the cart, its files and the journals hold: the bar
+        # asks it at every pass of its row, and each read parses the journal
+        jb = self._jb
+        g = moy_catalogue.journal_gen()
+        if jb[0] == h and jb[1] == files and jb[2] == g:
+            return jb[3]
         try:
-            return self.store.call(lambda: moy_catalogue.journal_can_both(h, files))
+            got = self.store.call(lambda: moy_catalogue.journal_can_both(h, files))
         except Exception as exc:  # noqa: BLE001 -- a check failure must never crash the shell
             print("Moybyte journal check failed:", _err_text(exc))
             return (False, False)
+        jb[0], jb[1], jb[2], jb[3] = h, files, g, got
+        return got
 
     def _journal_walk(self, redo):
         ws = self.ws
@@ -499,27 +509,34 @@ class HistoryRouter:
         ws.cart_error = None
         ws.run.player.crash_line = None
         ws.crash_popup = None        # the popup is transient -- any walk ends it
-        # Keep the kid's place in the code: the rebuild below resets the fresh
-        # CodeEditor's caret to the top, which read as "undo threw me to the
-        # start of the file" (owner report 2026-07-23). goto_row clamps, so a
-        # shrunken restore lands on the nearest surviving line.
+        # Keep the kid's place in the code, the caret and the lines in view:
+        # the rebuild below resets the fresh CodeEditor's caret and view to
+        # the top, which read as "undo threw me to the start of the file"
+        # (owner report 2026-07-23). The view is the old one's, not one
+        # scrolled afresh to the caret: the fresh editor's window is the
+        # tab's layout, not the desk pane's. goto_row clamps, so a shrunken
+        # restore lands on the nearest surviving line.
         caret = None
         if ws.menu_view == "code" and ws.editor is not None:
-            caret = (ws.editor.row, ws.editor.col)
+            ed = ws.editor
+            caret = (ed.row, ed.col, ed.top, ed.left)
         # Drop the editor cores + rebuild the ACTIVE tab's over the fresh data, then
         # re-run so a running cart / a subsequent PLAY uses the restored source/art.
         ws.editor = None
         ws.paint = None
-        ws.map_ui.reset()
-        ws.scene_ui.reset()
-        ws.music_ui.reset()
-        ws.block_ui.reset()
+        for ui in ("map_ui", "scene_ui", "music_ui", "block_ui"):
+            ui = ws.built(ui)          # one never built is fresh already
+            if ui is not None:
+                ui.reset()
         view = ws.menu_view
-        if ws.wm.top_is("menu") and view in ("code", "paint", "map", "scene",
-                                             "blocks", "music"):
+        # the Editor holds the keys (a playtest beside it is the stack's top)
+        if ws.wm.input_kind() == "menu" and view in ("code", "paint", "map", "scene",
+                                                     "blocks", "music"):
             ws.text.set_menu_view(view)     # rebuild the active editor from fresh data
             if caret is not None and ws.editor is not None:
-                ws.editor.goto_row(caret[0], caret[1])
+                ed = ws.editor
+                ed.top, ed.left = caret[2], caret[3]
+                ed.goto_row(caret[0], caret[1])
             if view == "code":
                 # Re-check the restored text (owner 2026-07-23): a marker only
                 # retires when the code actually parses again.
@@ -552,7 +569,8 @@ class HistoryRouter:
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
         # the "Code Wizard" achievement toast. A failed store write still
         # surfaces via cart_error, as it must.
-        ws.run.project.commit_code(src, quiet=True)   # persists + journals; clears ed.dirty
+        if ws.run.project.commit_code(src, quiet=True):   # persists + journals; clears ed.dirty
+            ws.editor_app.code_committed()
 
     def _autosave_tab(self):
         """The idle commit for a tab that is not code: hand it to the Editor's own
@@ -591,8 +609,8 @@ class HistoryRouter:
         if self.pointer_down:
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
-        if not self.ws.wm.top_is("menu"):
-            return                        # the Editor is no longer the surface
+        if self.ws.wm.input_kind() != "menu":
+            return                        # the Editor no longer holds the keys
         doc = self._theme()
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses

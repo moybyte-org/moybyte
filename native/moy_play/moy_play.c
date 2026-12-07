@@ -15,6 +15,12 @@
 #include "moy_cat.h"
 #include "moy_crash.h"
 #include "moy_input.h"
+#if __has_include("moy_tpad.h")
+#include "moy_tpad.h"
+#else
+int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contact_t *c, uint8_t nc);
+#endif
+#pragma weak moy_tpad_front
 #include "moy_json.h"
 #include "moy_match.h"
 #include "moy_chrome.h"
@@ -280,6 +286,7 @@ typedef struct {
     uint32_t start_ms;
     int32_t ptr[3];                 // x, y, the touch() flags; the press edge
                                     // (4) kept until a tick reads it
+    int32_t slots[MOY_INPUT_SLOT_WORDS];    // touch(1)..touch(4) (moy_input.h, CART SLOTS)
     int32_t face;                   // the console's: how its ui frame draws
     int32_t room[4];                // the console's: an app's ui frame (w 0: the canvas)
     uint32_t upc0[MOY_UPC_CLASSES];
@@ -446,6 +453,7 @@ int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32
     }
     g_runs->cur = (uint8_t)slot;
     memset(&R.info, 0, sizeof(R.info));
+    R.info.say = -1;
     R.mc = NULL;
     launch_ctx_t c = { &R.info, false, cart, flags };
     if (moy_cat_entry(cart, entry_seen, NULL, &c) != 0 || !c.seen) {
@@ -466,6 +474,7 @@ int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32
     snprintf(R.path, sizeof(R.path), "%s", cart);
     R.start_ms = moycore_run_now_ms();
     R.ptr[0] = R.ptr[1] = R.ptr[2] = 0;
+    memset(R.slots, 0, sizeof(R.slots));
     R.view = 0;
     R.reseed = false;
     R.muted = false;
@@ -548,11 +557,42 @@ int moy_play_input(uint32_t run, const moy_play_in_t *in) {
     return MOY_PLAY_OK;
 }
 
+int moy_play_contacts(uint32_t run, const moy_input_contact_t *c, uint8_t n) {
+    run_t *r = live(run);
+    if (r == NULL) {
+        return MOY_PLAY_STALE;
+    }
+    if (r->mc != NULL) {
+        moy_input_slots_frame(r->slots, c, n, r->mc->c.canvas.w, r->mc->c.canvas.h);
+    }
+    return MOY_PLAY_OK;
+}
+
+// touch(1)..touch(4) into the snapshot: x, y and the flags of each slot, nil
+// while the run is held aside.
+static void refresh_slots(const run_t *r, int32_t *s) {
+    for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
+        const int32_t *w = r->slots + k * 4u;
+        s[SNAP_SLOT + k * 3u] = w[1];
+        s[SNAP_SLOT + k * 3u + 1u] = w[2];
+        s[SNAP_SLOT + k * 3u + 2u] = r->muted ? 0 : w[3];
+    }
+}
+
+// An app's keys into the snapshot: the frame's key event, the same where it
+// differs from the tick before's (its press), and the modifiers held now
+// (lua_ext.snap_shared's THE KEYS).
+static void refresh_keys(int32_t *s, int32_t ev, int32_t mods) {
+    s[SNAP_KEY_PRESS] = ev != s[SNAP_KEY_EVENT] ? ev : 0;
+    s[SNAP_KEY_EVENT] = ev;
+    s[SNAP_MODS] = mods;
+}
+
 // The snapshot the tick reads (moycore_run.h's slots), from the run's input
 // table: the union of every source as player one (libmoy's seven buttons are
 // the table's first seven bits), player two's own when more than one slot is
-// in play, the last typed key, the pointer the console published and the
-// cart's clock, how its ui frame draws and the rect an
+// in play, the last typed key and an app's keys, the pointer the console
+// published and the cart's clock, how its ui frame draws and the rect an
 // app's ui frame lies in.
 static void refresh(run_t *r, int32_t *s) {
     s[SNAP_FACE] = r->face;
@@ -570,7 +610,11 @@ static void refresh(run_t *r, int32_t *s) {
         s[SNAP_BTNP_P1] = m->s.pressed[1] & MOY_PLAY_BUTTON_MASK;
         s[SNAP_PLAYERS] = 2;
         s[SNAP_KEY] = 0;
+        refresh_keys(s, 0, 0);
         s[SNAP_TOUCH_X] = s[SNAP_TOUCH_Y] = s[SNAP_TOUCH_DOWN] = s[SNAP_TOUCH_MS] = 0;
+        for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
+            s[SNAP_SLOT + k * 3u + 2u] = 0;     // nor contacts: only buttons cross
+        }
         // time() is the match's clock: two consoles' wall clocks are two worlds.
         s[SNAP_TIME_MS] = moy_lockstep_ms(m, m->s.frame);
         return;
@@ -579,6 +623,7 @@ static void refresh(run_t *r, int32_t *s) {
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
     s[SNAP_KEY] = 0;
+    int32_t ev = 0, mods = 0;
     if (r->in != NULL && !r->muted) {
         moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         n = moy_input_players(r->in, slots);
@@ -589,7 +634,10 @@ static void refresh(run_t *r, int32_t *s) {
             s[SNAP_BTNP_P1] = (int32_t)(p1 & MOY_PLAY_BUTTON_MASK);
         }
         s[SNAP_KEY] = moy_input_last_key(r->in);
+        ev = moy_input_key_event(r->in);
+        mods = moy_input_mods(r->in);
     }
+    refresh_keys(s, ev, mods);
     s[SNAP_BTN] = (int32_t)(held & MOY_PLAY_BUTTON_MASK);
     s[SNAP_BTNP] = (int32_t)(pressed & MOY_PLAY_BUTTON_MASK);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;
@@ -597,6 +645,7 @@ static void refresh(run_t *r, int32_t *s) {
     s[SNAP_TOUCH_Y] = r->muted ? 0 : r->ptr[1];
     s[SNAP_TOUCH_DOWN] = r->muted ? 0 : r->ptr[2];
     s[SNAP_TOUCH_MS] = 0;
+    refresh_slots(r, s);
     s[SNAP_TIME_MS] = (int32_t)(moycore_run_now_ms() - r->start_ms);
 }
 
@@ -697,6 +746,7 @@ int moy_play_frame(uint32_t run, uint8_t ticks, float dt, bool render, uint32_t 
             refresh(r, snap);
         }
         r->ptr[2] &= ~4;                // one tick reads one press edge
+        moy_input_slots_tick(r->slots);
         if (r->reseed) {
             moy_match_t *mm = moy_match_kernel();
             if (mm != NULL && mm->s.live) {
@@ -759,6 +809,19 @@ int moy_play_hold(uint32_t run, uint32_t ms) {
         return MOY_PLAY_STALE;
     }
     r->start_ms += ms;
+    return MOY_PLAY_OK;
+}
+
+int moy_play_fail(uint32_t run, int say, const char *text) {
+    run_t *r = live(run);
+    if (r == NULL) {
+        return MOY_PLAY_STALE;
+    }
+    if (text != NULL && text != r->info.error) {
+        snprintf(r->info.error, sizeof(r->info.error), "%s", text);
+    }
+    r->info.raised = true;
+    r->info.say = (int8_t)say;
     return MOY_PLAY_OK;
 }
 
@@ -993,27 +1056,9 @@ static int front_ended(int why) {
     return -1;
 }
 
-// The panel a run the kernel stopped the VM for leaves (moy_play_stop.c): the
-// run has ended, and the panel holds the VM down until it is released.
-static uint32_t s_panel;
-static char s_panel_text[96];
-
-void moy_play_panel(uint32_t run, const char *text) {
-    s_panel = run;
-    snprintf(s_panel_text, sizeof(s_panel_text), "%s", run != 0u && text != NULL ? text : "");
-}
-
-bool moy_play_panel_up(void) {
-    return s_panel != 0u;
-}
-
 bool moy_play_front_end(int why) {
     if (!moy_play_front_live()) {
-        if (s_panel == 0u) {
-            return false;
-        }
-        s_panel = 0;                    // its run ended before the panel went up
-        return true;
+        return false;
     }
     front_ended(why);
     return true;
@@ -1048,15 +1093,53 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (pressed & (1u << MOY_PLAY_START_BIT)) {
         return front_back();
     }
-    // The pointer, in the run's canvas.
+    // The fingers: the pointer and the other contacts, in glass pixels. The
+    // console's touch pad beside the game (moy_tpad.h, armed by the console
+    // where it stands still beside this run) takes its own first: a press on
+    // its stick, A or B is the pad's to its release, one on pause the
+    // console's. Every other press outside the game, in the glass around it,
+    // is the console's too: its frame -- this same loop frame -- takes it.
     moy_input_sample_t smp;
     moy_input_sample(r->in, &smp);
+    moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    uint8_t nc = F.ops->map != NULL ? moy_input_sample_contacts(r->in, c, MOY_INPUT_CONTACTS) : 0;
+    // its answer by sign (moy_tpad.h): BACK negative, MINE positive
+    int pad = 0;
+    if (F.ops->map != NULL && moy_tpad_front != NULL) {
+        pad = moy_tpad_front(r->in, &smp, c, nc);
+        if (pad < 0) {
+            return front_back();
+        }
+    }
+    // The pointer, in the run's canvas: none while the pad holds it.
     if (smp.any && F.ops->map != NULL) {
         int32_t x = smp.x, y = smp.y;
-        bool in = F.ops->map(F.ops->ctx, &x, &y);
+        bool in = F.ops->map(F.ops->ctx, &x, &y) && pad <= 0;
+        if (smp.edge && !in && pad <= 0) {
+            return front_back();
+        }
         r->ptr[0] = x;
         r->ptr[1] = y;
         r->ptr[2] = (in && smp.down ? 3 : 0) | (in && smp.edge ? 4 : 0) | (r->ptr[2] & 4);
+    }
+    // The other contacts, into the run's touch(1)..touch(4), each mapped as
+    // the pointer is; one the pad holds is not the game's (C_OUT).
+    for (uint8_t i = 0; i < nc; i++) {
+        if (c[i].flags & MOY_INPUT_C_PRIMARY) {
+            continue;
+        }
+        int32_t x = c[i].x, y = c[i].y;
+        if (!F.ops->map(F.ops->ctx, &x, &y) || (c[i].flags & MOY_INPUT_C_OUT)) {
+            if (c[i].flags & MOY_INPUT_C_EDGE) {
+                return front_back();
+            }
+            c[i].flags |= MOY_INPUT_C_OUT;
+        }
+        c[i].x = x;
+        c[i].y = y;
+    }
+    if (r->mc != NULL) {
+        moy_input_slots_frame(r->slots, c, nc, r->mc->c.canvas.w, r->mc->c.canvas.h);
     }
     // The ticks: the match's clock, the tick model's plan, or the loop's.
     float dt = (float)dt_us / 1000000.0f;
@@ -1161,33 +1244,9 @@ static void ups(char *o, size_t n, size_t *pat, const uint32_t *u) {
     *pat = at;
 }
 
-// `state` while a stopped run's panel waits: the run's title and the panel's
-// words, with the VM as it is.
-static size_t panel_json(char *o, size_t n) {
-    size_t at = 0;
-    moy_play_info_t i;
-    if (moy_play_info(s_panel, &i) != MOY_PLAY_OK) {
-        PUT("null");
-        return at;
-    }
-    PUT("{\"screen\": \"panel\", \"front\": false, \"vm\": %s, \"cart\": ",
-        moy_loop_vm == NULL || moy_loop_vm() ? "true" : "false");
-    PUTS(i.title);
-    PUT(", \"cart_error\": ");
-    PUTS(s_panel_text);
-    PUT(", \"run\": {\"runtime\": ");
-    PUTS(i.runtime);
-    PUT(", \"stop\": \"%s\", \"vm_down\": %s, \"end_why\": %u}}",
-        moy_play_stop_name(i.stop_why), i.vm_down ? "true" : "false", (unsigned)i.end_why);
-    return at;
-}
-
 size_t moy_play_state_json(char *o, size_t n) {
     size_t at = 0;
     if (!moy_play_front_live()) {
-        if (s_panel != 0u) {
-            return panel_json(o, n);
-        }
         PUT("null");
         return at;
     }

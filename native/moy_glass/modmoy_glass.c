@@ -29,7 +29,12 @@
 
 #include "moy_glass_loop.h"
 
+#include <string.h>
+
 #include "moy_kmem.h"
+#ifdef MOY_ON_BOARD
+#include "moy_pages.h"
+#endif
 
 #include "modmoy_glass_int.h"
 
@@ -54,13 +59,23 @@ static void tab_release(void *p, size_t n) {
 }
 
 #ifdef MOY_ON_BOARD
+// A big buffer is PSRAM pages mapped side by side (moy_pages.h), which a
+// heap cut into pieces still gives while it has the pages free; the heap's
+// own block where the window has no room or the buffer is small.
 static void *px_alloc(size_t n) {
+    void *p = moy_pages_alloc(n);
+    if (p != NULL) {
+        memset(p, 0, n);
+        return p;
+    }
     return heap_caps_aligned_calloc(64, 1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
 }
 
 static void px_release(void *p, size_t n) {
     (void)n;
-    heap_caps_free(p);
+    if (!moy_pages_free(p)) {
+        heap_caps_free(p);
+    }
 }
 
 static size_t px_free_total(void) {
@@ -674,9 +689,10 @@ bool glass_shift(mp_obj_t ppa, mp_obj_t dst, mp_obj_t src, mp_int_t W, mp_int_t 
     return true;
 }
 
-// copy_last_into's body: the rect of `src` (W x H) into the picture a[0].
-void glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
-                     size_t n_args, const mp_obj_t *a) {
+// copy_last_into's body: the rect of `src` (W x H) into the picture a[0],
+// the block it moved in `b` (x, y, sx, sy, w, h); false when nothing moves.
+bool glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
+                     size_t n_args, const mp_obj_t *a, int *b) {
     mp_buffer_info_t db, sb;
     mp_get_buffer_raise(a[0], &db, MP_BUFFER_WRITE);
     mp_get_buffer_raise(src, &sb, MP_BUFFER_READ);
@@ -685,18 +701,21 @@ void glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
         mp_raise_ValueError(MP_ERROR_TEXT("copy_last_into buffers"));
     }
     mp_int_t rows = (mp_int_t)(db.len / 2u / (size_t)stride);
-    int b[6] = { n_args > 6 ? (int)mp_obj_get_int(a[6]) : 0,
-                 n_args > 7 ? (int)mp_obj_get_int(a[7]) : 0,
-                 (int)mp_obj_get_int(a[2]), (int)mp_obj_get_int(a[3]),
-                 (int)mp_obj_get_int(a[4]), (int)mp_obj_get_int(a[5]) };
+    b[0] = n_args > 6 ? (int)mp_obj_get_int(a[6]) : 0;
+    b[1] = n_args > 7 ? (int)mp_obj_get_int(a[7]) : 0;
+    b[2] = (int)mp_obj_get_int(a[2]);
+    b[3] = (int)mp_obj_get_int(a[3]);
+    b[4] = (int)mp_obj_get_int(a[4]);
+    b[5] = (int)mp_obj_get_int(a[5]);
     if (!mg_block_clip((int)stride, (int)rows, (int)W, (int)H, b)) {
-        return;
+        return false;
     }
     if (db.buf != sb.buf && glass_fbcpy(ppa, a[0], stride, rows, src, W, H, b, false)) {
-        return;
+        return true;
     }
     mg_copy_block(db.buf, db.len / 2u, (int)stride, sb.buf, sb.len / 2u, (int)W,
                   b[0], b[1], b[2], b[3], b[4], b[5]);
+    return true;
 }
 
 // The game composite (moy_present_game.c) of the RGB565 picture `src`, sw x
@@ -859,6 +878,22 @@ void moy_glass_loop_fence(void) {
     #endif
 }
 
+// Every loop, after the frame: the pointer's plane follows the pointer into
+// the scanned buffer where nothing was shown since it moved (moy_cursor.h).
+void moy_glass_loop_cursor(void) {
+    #if MOY_GLASS_PRESENT
+    mp_obj_t c = loop_comp();
+    if (c == MP_OBJ_NULL) {
+        return;
+    }
+    if (mp_obj_is_type(c, &glass_dsi_type)) {
+        glass_dsi_cursor_tick(MP_OBJ_TO_PTR(c));
+    } else if (mp_obj_is_type(c, &glass_rot_type)) {
+        glass_rot_cursor_tick(MP_OBJ_TO_PTR(c));
+    }
+    #endif
+}
+
 // A frame that drew nothing: a banded panel's queued bands drained.
 void moy_glass_loop_idle(void) {
     mp_obj_t c = loop_comp();
@@ -937,17 +972,22 @@ bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has) {
 // drawn and how it reaches the glass. A banded compositor's game canvas IS the
 // panel, drawn straight into the back buffer and presented as the console
 // presents it (`game` None). A DSI compositor's run draws into the game canvas
-// `game` -- (buf, w, h, ox, oy, scale[, bezel]) -- which each present
+// `game` -- (buf, w, h, ox, oy, scale, bezel, keep) -- which each present
 // composites into the back buffer (the game composite, moy_present_game.c:
 // CRISP PIXELS or the PPA's bilinear scale, the CPU kernel where the PPA does
 // not take it), then the switch; the rotated compositor takes the same tuple.
-// Every scan buffer is cleared black once, unless `bezel` is false: the glass
-// around the game is the console's to keep (a full-screen window on the desk,
-// every scan buffer already holding it). A banded panel larger than
-// its game canvas (the Guition S3's) takes `game` and the fold's `scratch` --
-// (buf, w, h, ox, oy, scale, scratch) -- and each present snapshots
-// the canvas into the scratch, which the flush resolves band by band with the
-// bezel around it (moy_fold.h), as the console's blit_game does.
+// `bezel` is the console's letterbox colour as the glass holds it (the
+// theme's desktop, wm.bezel), which every scan buffer is cleared to once,
+// unless `keep`: the glass around the game is the console's to keep (a
+// full-screen window on the desk, every scan buffer already holding it). A
+// banded panel larger than its game canvas (the Guition S3's) takes `game`
+// and the fold's `scratch` -- (buf, w, h, ox, oy, scale, scratch, bezel,
+// keep) -- and each present snapshots the canvas into the scratch, which the
+// flush resolves band by band with `bezel` around it (moy_fold.h,
+// moy_fold_bezel), as the console's blit_game does; with `keep` the glass
+// around the game is the frame the console last presented (its touch pad
+// standing in it), which the fold keeps (moy_fold_keep), the pad's changes
+// drawn into it (moy_tpad_paint).
 //
 // `frames`, a 64-aligned PSRAM buffer (the run's CartFrame scratch), lets a
 // compiled run's frame go to the glass from the cart's memory, as the
@@ -986,9 +1026,18 @@ void moy_ppa_k_sync(void);
 #pragma weak moy_ppa_k_scale_nb
 #pragma weak moy_ppa_k_snap
 #pragma weak moy_ppa_k_sync
+// The console's touch pad beside the game (native/moy_input's moy_tpad.h):
+// what changed of it, drawn into the buffer a present is about to show.
+#if __has_include("moy_tpad.h")
+#include "moy_tpad.h"
+#else
+int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out);
+#endif
+#pragma weak moy_tpad_paint
 // moy_gfx_kernels.h's nearest-neighbour upscale (moy_gfx is in every console).
 void mg_blit565_scale(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int dy,
                       const uint16_t *src, size_t scap, int sw, int sh, int scale);
+void mg_fill(uint16_t *px, size_t cap, int npix, int color);
 
 static struct {
     moy_front_ops_t ops;
@@ -997,12 +1046,15 @@ static struct {
     uint16_t *game;
     int gw, gh, ox, oy, scale;
     uint8_t *scr;                       // the fold's scratch (a banded game canvas)
+    uint16_t *kept;                     // the glass around it the fold keeps, or NULL
     size_t scr_len;
     uint8_t *fr;                        // `frames`: a compiled frame's copy
     size_t fr_len;
     uint32_t shown;                     // frames shown from the cart's memory
     size_t kept_off;                    // where the last one's copy sits in `frames`
     uint8_t kept_fmt;                   // ...and its layout: moy_fold's LE565 1, IDX8 2
+    bool padded;                        // this present's buffer has the pad drawn
+    uint16_t bezel;                     // the letterbox, as the glass holds it
 } G;
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_frames);
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_scr);
@@ -1038,6 +1090,14 @@ static bool front_identity(void *ctx, int32_t *x, int32_t *y) {
 }
 
 #if MOY_GLASS_BANDED
+// The touch pad's changes into the kept glass (the one frame the fold keeps,
+// with the last flush done reading it): whether it changed.
+static bool front_kept_pad(glass_banded_obj_t *c) {
+    int16_t out[4 * 3];                 // moy_tpad.h's MOY_TPAD_RECTS
+    return G.kept != NULL && moy_tpad_paint != NULL
+           && moy_tpad_paint(G.kept, (int)c->w, (int)c->h, 1, out) > 0;
+}
+
 // The run draws once the last snapshot has read the canvas.
 static uint16_t *front_fold_canvas(void *ctx, int *w, int *h) {
     (void)ctx;
@@ -1053,14 +1113,22 @@ static void front_fold_present(void *ctx, bool drew) {
         return;
     }
     moy_fold_fence();                   // the last flush has read the scratch
+    bool pad = front_kept_pad(c);
     bool async_copy = false;
-    if (!moy_fold_arm_snap((const uint8_t *)G.game, (size_t)G.gw * (size_t)G.gh * 2u, 0,
-                           G.scr, G.scr_len, G.gw, G.gh, 0, G.gw, G.ox, G.oy, G.scale,
-                           (int)c->w, (int)c->h, &async_copy)) {
-        // Geometry the fold cannot express: the bezel and the scale on the CPU.
+    if (moy_fold_arm_snap((const uint8_t *)G.game, (size_t)G.gw * (size_t)G.gh * 2u, 0,
+                          G.scr, G.scr_len, G.gw, G.gh, 0, G.gw, G.ox, G.oy, G.scale,
+                          (int)c->w, (int)c->h, &async_copy)) {
+        moy_fold_keep(G.kept, (int)c->w, pad);
+    } else {
+        // Geometry the fold cannot express: the bezel (or the kept glass)
+        // and the scale on the CPU.
         size_t n;
         uint16_t *dst = view_px(c->fbs[c->b.back], &n);
-        memset(dst, 0, n * 2u);
+        if (G.kept == NULL) {
+            mg_fill(dst, n, (int)n, G.bezel);
+        } else if (G.kept != dst) {
+            memcpy(dst, G.kept, n * 2u);
+        }
         mg_blit565_scale(dst, n, (int)c->w, (int)c->h, G.ox, G.oy, G.game,
                          (size_t)G.gw * (size_t)G.gh, G.gw, G.gh, G.scale);
     }
@@ -1082,12 +1150,14 @@ static bool front_banded_frame(void *ctx, const uint8_t *px, const uint16_t *lut
     size_t off = 0;
     bool async_copy = false;
     moy_fold_fence();                   // the last flush has read the copy
+    bool pad = front_kept_pad(c);
     if (!moy_fold_arm_frame(px, n, lut != NULL ? MOY_FOLD_IDX8 : MOY_FOLD_LE565, lut,
                             G.fr, G.fr_len, G.gw, G.gh, 0, 0, G.gw, G.gh, G.ox, G.oy,
                             G.scale, (int)c->w, (int)c->h, NULL, 0, NULL, 0, &off,
                             &async_copy)) {
         return false;
     }
+    moy_fold_keep(G.kept, (int)c->w, pad);
     moy_banded_present(&c->b);
     G.shown++;
     G.kept_off = off;
@@ -1110,13 +1180,34 @@ static uint16_t *front_dsi_canvas(void *ctx, int *w, int *h) {
     return G.game;
 }
 
+// The touch pad's changes into buffer `fb` (w x h) of a compositor keeping
+// `nbufs`: the rects written into `out`, their count.
+static int front_pad(mp_obj_t fb, int w, int h, int nbufs, int16_t *out) {
+    size_t n;
+    uint16_t *px = view_px(fb, &n);
+    return moy_tpad_paint != NULL && n >= (size_t)w * (size_t)h
+           ? moy_tpad_paint(px, w, h, nbufs, out) : 0;
+}
+
+// ...into DSI buffer `fb`, once a present: before the game's composite,
+// whose PPA submit writes back the rows it lands on.
+static void front_dsi_pad(glass_dsi_obj_t *c, mp_obj_t fb) {
+    int16_t out[4 * 3];                 // moy_tpad.h's MOY_TPAD_RECTS
+    if (!G.padded) {
+        G.padded = true;
+        front_pad(fb, (int)c->w, (int)c->h, c->d.nfbs, out);
+    }
+}
+
 static void front_dsi_present(void *ctx, bool drew) {
     glass_dsi_obj_t *c = ctx;
     if (!drew) {
         return;
     }
-    glass_game(mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL),
-               (int)c->w, (int)c->h, G.ox, G.oy, MP_STATE_VM(moy_glass_front_game), G.gw,
+    mp_obj_t fb = mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL);
+    front_dsi_pad(c, fb);
+    G.padded = false;
+    glass_game(fb, (int)c->w, (int)c->h, G.ox, G.oy, MP_STATE_VM(moy_glass_front_game), G.gw,
                G.gh, G.scale, false, false);
     moy_dsi_present(&c->d, false);
 }
@@ -1134,12 +1225,14 @@ static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
         return false;                   // a palette frame: ESP-IDF has no palette scale
     }
     size_t n;
-    uint16_t *dst = view_px(mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back),
-                                          MP_OBJ_SENTINEL), &n);
+    mp_obj_t fb = mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL);
+    uint16_t *dst = view_px(fb, &n);
+    front_dsi_pad(c, fb);               // a scale the PPA refuses: the present's, kept
     if (moy_ppa_k_scale_nb(dst, (int)c->w, (int)c->h, G.ox, G.oy, px, G.gw, G.gh,
                            G.scale) != 0) {
         return false;
     }
+    G.padded = false;
     c->d.composite_pending = true;
     long off = moy_ppa_k_snap(G.fr, G.fr_len, px, (size_t)G.gw * (size_t)G.gh * 2u);
     moy_dsi_present(&c->d, false);
@@ -1182,6 +1275,14 @@ static mp_obj_t front_rot_quiet(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(front_rot_quiet_obj, front_rot_quiet);
 
 static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame) {
+    // The touch pad's changes into the paint buffer this flush rotates from,
+    // each a rect beside the game's quiet one (two paint buffers in turn).
+    int16_t out[4 * 3];                 // moy_tpad.h's MOY_TPAD_RECTS
+    int np = front_pad(c->bufs[MOY_ROT_PAINT0 + c->r.pi], c->r.w, c->r.h, 2, out);
+    for (int i = 0; i < np; i++) {
+        const int16_t *o = out + 4 * i;
+        moy_rot_note_beside(&c->r, o[0], o[1], o[2], o[3]);
+    }
     moy_rot_game_t *g = &c->r.game;
     g->sw = G.gw;
     g->sh = G.gh;
@@ -1292,7 +1393,11 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
     } else if (mp_obj_is_type(a[0], &glass_banded_type) && n_args > 1
                && a[1] != mp_const_none) {
         mp_obj_t *g;
-        mp_obj_get_array_fixed_n(a[1], 7, &g);
+        size_t ng;
+        mp_obj_get_array(a[1], &ng, &g);
+        if (ng != 9) {
+            mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
+        }
         size_t n;
         G.game = view_px(g[0], &n);
         G.gw = (int)mp_obj_get_int(g[1]);
@@ -1308,6 +1413,17 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh || G.ox < 0 || G.oy < 0
                 || G.ox + G.gw * G.scale > c->w || G.oy + G.gh * G.scale > c->h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
+        }
+        // `keep`: the glass around the game is the frame on the panel now
+        // (the console's last present, its touch pad standing in it), which
+        // the fold keeps instead of drawing the bezel (moy_fold_keep).
+        G.bezel = (uint16_t)mp_obj_get_int(g[7]);
+        moy_fold_bezel(G.bezel);
+        int last = moy_banded_last(&c->b);
+        if (mp_obj_is_true(g[8]) && last >= 0) {
+            size_t kn;
+            uint16_t *k = view_px(c->fbs[last], &kn);
+            G.kept = kn >= (size_t)c->w * (size_t)c->h ? k : NULL;
         }
         G.ops.canvas = front_fold_canvas;
         G.ops.present = front_fold_present;
@@ -1341,7 +1457,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         mp_obj_t *g;
         size_t ng;
         mp_obj_get_array(a[1], &ng, &g);
-        if (ng < 6 || ng > 7) {
+        if (ng != 8) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         size_t n;
@@ -1351,6 +1467,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
         G.scale = (int)mp_obj_get_int(g[5]);
+        G.bezel = (uint16_t)mp_obj_get_int(g[6]);
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
@@ -1364,18 +1481,18 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
             G.ops.frame = front_dsi_frame;
             G.ops.frame_fence = front_dsi_frame_fence;
         }
-        // The bezel: every scan buffer black once, so none shows what the
-        // screen before the run left around the game -- unless the console
-        // keeps it.
+        // The bezel: every scan buffer in its colour once, so none shows
+        // what the screen before the run left around the game -- unless the
+        // console keeps it.
         moy_dsi_fence(&c->d);
-        if (ng < 7 || mp_obj_is_true(g[6])) {
+        if (!mp_obj_is_true(g[7])) {
             size_t nf;
             mp_obj_t *fv;
             mp_obj_get_array(c->fbs, &nf, &fv);
             for (size_t i = 0; i < nf; i++) {
                 size_t k;
                 uint16_t *p = view_px(fv[i], &k);
-                memset(p, 0, k * 2u);
+                mg_fill(p, k, (int)k, G.bezel);
             }
         }
         G.ops.canvas = front_dsi_canvas;
@@ -1386,7 +1503,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         mp_obj_t *g;
         size_t ng;
         mp_obj_get_array(a[1], &ng, &g);
-        if (ng < 6 || ng > 7) {
+        if (ng != 8) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         size_t n;
@@ -1396,6 +1513,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
         G.scale = (int)mp_obj_get_int(g[5]);
+        G.bezel = (uint16_t)mp_obj_get_int(g[6]);
         glass_rot_obj_t *c = MP_OBJ_TO_PTR(a[0]);
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh || G.ox < 0 || G.oy < 0
                 || G.ox + G.gw * G.scale > c->r.w || G.oy + G.gh * G.scale > c->r.h) {
@@ -1405,18 +1523,18 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
             G.ops.frame = front_rot_frame;
             G.ops.frame_fence = front_rot_frame_fence;
         }
-        // The bezel: every scan and paint buffer black once, every scan
-        // buffer then current -- unless the console keeps the glass.
+        // The bezel: every scan and paint buffer in its colour once, every
+        // scan buffer then current -- unless the console keeps the glass.
         glass_shift_fence(c->ppa, &c->shift_fly);
         moy_rot_fence(&c->r);
         if (moy_ppa_k_sync != NULL) {
             moy_ppa_k_sync();
         }
-        if (ng < 7 || mp_obj_is_true(g[6])) {
+        if (!mp_obj_is_true(g[7])) {
             for (int i = 0; i < MOY_ROT_PAINT0 + 2; i++) {
                 size_t k;
                 uint16_t *p = view_px(c->bufs[i], &k);
-                memset(p, 0, k * 2u);
+                mg_fill(p, k, (int)k, G.bezel);
             }
             for (int i = 0; i < 3; i++) {
                 c->r.stale_full[i] = false;

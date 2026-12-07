@@ -37,6 +37,8 @@ function files.duplicate(...) end
 function files.rename(...) end
 --- files.new_name(kind: str, title: str?): the row files.new_name; needs files
 function files.new_name(...) end
+--- files.restore(kind: str, name: str): the row files.restore; needs files
+function files.restore(...) end
 --- open_app(id: str): the row nav.open_app; needs launch or front
 function open_app(...) end
 prefs = {}
@@ -152,3 +154,5 @@ function moybyte.key_public(...) end
 function moybyte.key_shared(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
+--- moybyte.lobby(): the row moybyte.lobby
+function moybyte.lobby(...) end

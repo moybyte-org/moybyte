@@ -51,6 +51,15 @@ typedef struct {
     uint32_t clip;              // the clip's handle, for free to find it
 } aud_voice_t;
 
+// A clip file of the session's cart (SPEC.md 8.4), by name: its frames in
+// PSRAM, attached to every bank the session parses until it is replaced or
+// the session closes.
+typedef struct {
+    char name[MOY_A_CLIP_NAME + 1];     // "": a free slot
+    int16_t *pcm;
+    uint32_t frames;
+} aud_bclip_t;
+
 typedef struct {
     uint32_t owner;
     bool vm;                    // a VM opened it (moy_aud_vm_owned): it ends with the VM
@@ -58,6 +67,7 @@ typedef struct {
     moy_bank *bank;
     moy_audio *a;
     aud_voice_t sv[MOY_AUD_SAMPLE_VOICES];
+    aud_bclip_t bc[MOY_A_CLIP_FILES];
 } aud_sess_t;
 
 typedef struct {
@@ -205,6 +215,138 @@ static moy_bank *bank_new(const char *json, size_t n, int *rc) {
     return b;
 }
 
+// -- the play across a bank swap ---------------------------------------------------
+//
+// A swap is an edit of the bank the session plays (the Music editor's, Editor
+// Junior's), so what plays goes on where it is over the new definitions: the
+// voices, the sequencer and the filters' state are libmoy's own fields, kept,
+// with the three pointers into the old bank (the state's bank, its track, a
+// voice's sound) moved to the same index in the new one.
+
+// A length of `secs` in samples as libmoy's sequencers count it: a step or a
+// row ends at the first sample at or past it.
+static int carry_len(float secs, int rate) {
+    float len = secs * (float)rate;
+    int n = (int)len;
+    if ((float)n < len) {
+        n++;
+    }
+    return n > 0 ? n : 1;
+}
+
+// `at` samples into a length of `from`, as far into one of `to`: a tempo
+// change keeps the place in the beat.
+static int carry_scale(int at, int from, int to) {
+    int n = (int)((float)at * (float)to / (float)from);
+    return n < to ? n : to - 1;
+}
+
+static void carry_quiet(moy_voice *v) {
+    v->owner = 0;
+    v->s = NULL;
+}
+
+// The track's lane on channel `chan` taking sound `id` `pos` samples into its
+// row, where it would be had the row begun with it.
+static void carry_start(moy_audio *a, int chan, int id, int pos) {
+    moy_audio_sfx(a, id, chan);
+    moy_voice *v = &a->v[chan];
+    const moy_sfx_def *s = v->s;
+    v->owner = 2;
+    if (s->is_clip) {
+        float at = (float)pos * (float)MOY_A_CLIP_RATE / (float)a->rate;
+        v->cpos = (at < 65535.0f ? (uint32_t)at : 65535u) << 16;
+        return;
+    }
+    if (!s->nsteps || s->speed <= 0.0f) {
+        return;
+    }
+    int n = carry_len(1.0f / s->speed, a->rate);
+    int step = pos / n;
+    if (step >= s->nsteps) {
+        if (!s->loop || s->loop_start >= s->nsteps) {
+            carry_quiet(v);
+            return;
+        }
+        step = s->loop_start + (step - s->loop_start) % (s->nsteps - s->loop_start);
+    }
+    v->step = step;
+    v->samp = pos % n;
+}
+
+// `a`, playing over `old`, carried onto `b`. A sound or a song `b` lacks stops;
+// a step past a shortened sound's end goes on at its loop or stops; a lane of
+// the playing row whose sound changed plays the new one from where the row is.
+static void carry_play(moy_audio *a, const moy_bank *old, const moy_bank *b) {
+    int rate = a->rate;
+    a->bank = b;
+    for (int i = 0; i < MOY_A_CHANNELS; i++) {
+        moy_voice *v = &a->v[i];
+        if (!v->owner || v->s == NULL) {
+            continue;
+        }
+        int k = (int)(v->s - old->sfx);
+        if (k < 0 || k >= b->nsfx) {
+            carry_quiet(v);
+            continue;
+        }
+        const moy_sfx_def *s = &b->sfx[k];
+        if (!s->is_clip && !v->s->is_clip && s->speed != v->s->speed
+                && s->speed > 0.0f && v->s->speed > 0.0f) {
+            v->samp = carry_scale(v->samp, carry_len(1.0f / v->s->speed, rate),
+                                  carry_len(1.0f / s->speed, rate));
+        }
+        v->s = s;
+        if (!s->is_clip && v->step >= s->nsteps) {
+            if (s->loop && s->loop_start < s->nsteps) {
+                v->step = s->loop_start;
+            } else {
+                carry_quiet(v);
+            }
+        }
+    }
+    const moy_music_def *om = a->track;
+    if (om == NULL) {
+        return;
+    }
+    int t = (int)(om - old->music);
+    const moy_music_def *m = t >= 0 && t < b->nmusic ? &b->music[t] : NULL;
+    if (m == NULL || !m->nrows) {
+        moy_audio_music_stop(a);
+        return;
+    }
+    int row = a->mrow;
+    if (row >= m->nrows) {
+        if (a->mloop) {
+            moy_audio_music(a, t, 1);
+        } else {
+            moy_audio_music_stop(a);
+        }
+        return;
+    }
+    float od = om->has_row_secs ? om->row_secs[row] : 1.0f / om->speed;
+    float nd = m->has_row_secs ? m->row_secs[row] : 1.0f / m->speed;
+    if (od > 0.0f && nd > 0.0f && od != nd) {
+        a->msamp = carry_scale(a->msamp, carry_len(od, rate), carry_len(nd, rate));
+    }
+    a->track = m;
+    for (int j = 0; j < MOY_A_CHANNELS; j++) {
+        int was = j < om->width ? om->rows[row][j] : -1;
+        int now = j < m->width ? m->rows[row][j] : -1;
+        was = was < old->nsfx ? was : -1;
+        now = now < b->nsfx ? now : -1;
+        if (was == now) {
+            continue;
+        }
+        int chan = MOY_A_CHANNELS - 1 - j;
+        if (now >= 0) {
+            carry_start(a, chan, now, a->msamp);
+        } else if (a->v[chan].owner == 2) {
+            carry_quiet(&a->v[chan]);
+        }
+    }
+}
+
 // -- sessions ---------------------------------------------------------------------
 
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n) {
@@ -261,15 +403,82 @@ int moy_aud_bank(uint32_t s, const char *bank_json, size_t n) {
     if (b == NULL) {
         return rc;
     }
+    for (int i = 0; i < (int)MOY_A_CLIP_FILES; i++) {
+        if (r->bc[i].name[0]) {
+            moy_bank_clip(b, r->bc[i].name, r->bc[i].pcm, r->bc[i].frames);
+        }
+    }
     uint64_t t0 = lock_timed();
     moy_bank *old = r->bank;
     r->bank = b;
-    moy_audio_init(r->a, b, A.rate);
+    carry_play(r->a, old, b);
     r->a->master = effective(r);
     unlock_timed(t0);
     aud_release(old, sizeof(moy_bank));
     trace(s, MOY_AUD_T_BANK, rc, 0);
     return rc;
+}
+
+int moy_aud_clip(uint32_t s, const char *name, const int16_t *pcm, size_t frames) {
+    aud_sess_t *r = sess_of(s);
+    if (r == NULL) {
+        return MOY_AUD_STALE;
+    }
+    size_t len = name ? strlen(name) : 0;
+    if (len == 0 || len > MOY_A_CLIP_NAME) {
+        return MOY_AUD_BAD;
+    }
+    if (frames > MOY_A_CLIP_FRAMES) {
+        frames = MOY_A_CLIP_FRAMES;
+    }
+    // Its slot: the one holding the name, else a free one, else one the
+    // bank no longer names.
+    int at = -1;
+    for (int i = 0; i < (int)MOY_A_CLIP_FILES && at < 0; i++) {
+        if (!strcmp(r->bc[i].name, name)) {
+            at = i;
+        }
+    }
+    for (int i = 0; i < (int)MOY_A_CLIP_FILES && at < 0; i++) {
+        if (!r->bc[i].name[0]) {
+            at = i;
+        }
+    }
+    for (int i = 0; i < (int)MOY_A_CLIP_FILES && at < 0; i++) {
+        int named = 0;
+        for (int k = 0; k < r->bank->nsfx && !named; k++) {
+            named = r->bank->sfx[k].is_clip && !strcmp(r->bank->sfx[k].clip, r->bc[i].name);
+        }
+        if (!named) {
+            at = i;
+        }
+    }
+    if (at < 0) {
+        return MOY_AUD_FULL;
+    }
+    int16_t *copy = NULL;
+    if (frames > 0) {
+        copy = aud_alloc(frames * sizeof(int16_t));
+        if (copy == NULL) {
+            return MOY_AUD_NOMEM;
+        }
+        memcpy(copy, pcm, frames * sizeof(int16_t));
+    }
+    aud_bclip_t *c = &r->bc[at];
+    aud_bclip_t old = *c;
+    uint64_t t0 = lock_timed();
+    if (old.name[0] && strcmp(old.name, name)) {
+        moy_bank_clip(r->bank, old.name, NULL, 0);
+    }
+    memcpy(c->name, name, len + 1);
+    c->pcm = copy;
+    c->frames = (uint32_t)frames;
+    moy_bank_clip(r->bank, name, copy, (uint32_t)frames);
+    unlock_timed(t0);
+    if (old.pcm != NULL) {
+        aud_release(old.pcm, old.frames * sizeof(int16_t));
+    }
+    return MOY_AUD_OK;
 }
 
 int moy_aud_focus(uint32_t s) {
@@ -309,6 +518,11 @@ int moy_aud_close(uint32_t s) {
     unlock_timed(t0);
     aud_release(r->a, sizeof(moy_audio));
     aud_release(r->bank, sizeof(moy_bank));
+    for (int i = 0; i < (int)MOY_A_CLIP_FILES; i++) {
+        if (r->bc[i].pcm != NULL) {
+            aud_release(r->bc[i].pcm, r->bc[i].frames * sizeof(int16_t));
+        }
+    }
     moy_htab_release(A.sess, s);
     return MOY_AUD_OK;
 }
@@ -634,6 +848,14 @@ void moy_aud_bg(moy_aud_bg_fn fn) {
     moy_aud_unlock();
 }
 
+void moy_aud_bg_end(moy_aud_bg_fn fn) {
+    moy_aud_lock();
+    if (A.bg == fn) {
+        A.bg = NULL;
+    }
+    moy_aud_unlock();
+}
+
 // The lock for a render, the longest wait for it counted.
 static void render_lock(void) {
     if (!moy_aud_trylock()) {           // held: time how long for
@@ -831,6 +1053,10 @@ int moy_aud_dump(uint32_t s, int16_t *out, int n) {
     moy_audio_render(r->a, out, n);
     moy_aud_unlock();
     return MOY_AUD_OK;
+}
+
+uint32_t moy_aud_rendered(void) {
+    return A.st.rendered;
 }
 
 void moy_aud_count_out(uint32_t written, uint32_t underruns) {

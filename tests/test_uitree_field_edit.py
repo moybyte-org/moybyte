@@ -1,8 +1,8 @@
 """A field's edit and its two words (docs/app_api_v1.md §4, owner
 2026-11-24): a focused field is a stop until Enter, A, a tap or a click
 opens its edit; `edit="open"` opens it as focus comes onto the field and keeps
-it open past Enter (a page that exists for typing), and `keys="number"` names the on-screen
-keyboard's layout for it (#239), which draws nothing. Each front takes,
+it open past Enter (a page that exists for typing), and `keys="number"` opens the on-screen
+keyboard on its numbers (tests/test_osk.py), which draws nothing. Each front takes,
 checks and stores both: Python, Lua and a compiled app's (the one C store
 under all three). The keys every input sends a field are
 tests/test_input_matrix.py's; the T-Deck's W A S D across a field are

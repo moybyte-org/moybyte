@@ -58,6 +58,8 @@ HAND_WRITTEN = {
     # -- memory and buffers the generator has no kind for ---------------------
     "moy_alloc": "answers memoryviews over heap_caps memory and frees by view; "
                  "board only; every name is a `hand` row of its face",
+    "moy_pages": "answers None or a tuple of the PSRAM page window's counts; "
+                 "board only; every name is a `hand` row of its face",
     "moy_ppa": "the P4's PPA: rows take canvases and framebuffers by the buffer "
                "protocol and run asynchronous transfers; board only",
     "moy_dsi": "the P4's panel: answers its framebuffers as memoryviews; board "

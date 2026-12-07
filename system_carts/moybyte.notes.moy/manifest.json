@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 17,
+  "version": 21,
   "title": "Notes",
   "id": "moybyte.notes",
   "runtime": "python",

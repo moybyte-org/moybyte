@@ -17,6 +17,18 @@
 //   {"drag":[x0,y0,x1,y1,steps]} {"key":"a"} {"key":"z","mods":["ctrl"]}
 //   {"key":"v","mods":["ctrl"],"commands":["paste"]} (the browser's paste)
 //   {"key":"Meta"} (a modifier alone) {"click":[x,y],"mods":["shift"]}
+//   {"tap":[x,y]} a finger's tap (touch events: a touch device's pointer),
+//                  held `hold` ms (80); `hold` 0 sends the lift with the
+//                  press, so it reaches the page before anything the console
+//                  answers to the press, however starved the machine
+//   {"touch":"touchStart"|"touchMove"|"touchEnd"|"touchCancel","points":[[x,y,id,r],..]}
+//                  fingers on the glass at once (Input.dispatchTouchEvent):
+//                  `points` the fingers the event presses, moves or lifts,
+//                  each by its id, `r` its radius in CSS px where given (a
+//                  pointer's width and height are twice it); the others
+//                  stay as they are
+//   {"pen":"mousePressed"|"mouseMoved"|"mouseReleased","at":[x,y]}
+//                  a pen on the glass (Input.dispatchMouseEvent's pen)
 //   {"dblclick":[x,y]} (two clicks back to back, the second with Chrome's
 //                       clickCount 2, as a person's double click arrives)
 //   {"wheel":[x,y,dx,dy]} {"middle":[x0,y0,x1,y1,steps]} {"js":"..."} {"note":"..."}
@@ -29,7 +41,11 @@
 //   {"waitFor":"<js expression>","timeout":ms}   poll the expression (as
 //                                           truthy) instead of guessing how
 //                                           long it takes; `timeout` is the
-//                                           ceiling, not the wait
+//                                           ceiling, not the wait. In a
+//                                           scenario with "strict": true a
+//                                           ceiling that runs out fails the
+//                                           step: what the steps after it
+//                                           assume never happened
 //   {"press":"<css selector>"}              a real click on that element's
 //                                           centre: a user gesture, as a tap
 //   {"open":"<url>"}                        a new tab there, which the steps
@@ -238,6 +254,8 @@ const argv = process.argv.slice(2);
 // shots go. stdin's end closes Chrome.
 const SERVE = argv[0] === "--serve";
 const scenario = SERVE ? null : JSON.parse(readFileSync(argv[0], "utf-8"));
+// {"strict": true}: a waitFor whose ceiling runs out fails its step (a batch's own).
+let STRICT = !!(scenario && scenario.strict);
 let outdir = resolve(argv[1] || join(HERE, "shots-browser"));
 mkdirSync(outdir, { recursive: true });
 
@@ -256,8 +274,9 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // A desktop shape ("mobile": false) keeps the mouse.
 // A device's input: a phone's touch, which the page's controls take
 // (pointer:coarse), or none, as on a desk with no touch screen.
+let TOUCH = false;
 async function viewport(d) {
-    const touch = d.mobile !== false;
+    const touch = TOUCH = d.mobile !== false;
     await cdp("Emulation.setDeviceMetricsOverride", {
         width: d.width, height: d.height, deviceScaleFactor: d.dpr || 2, mobile: touch,
     });
@@ -384,8 +403,9 @@ async function runSteps(steps, env = {}) {
             if (step.note != null) console.log("--", step.note);
             if (step.wait != null) await sleep(step.wait);
             if (step.waitFor != null) {
-                const got = await waitForExpr(step.waitFor, step.timeout || 10000);
+                const ms = step.timeout || 10000, got = await waitForExpr(step.waitFor, ms);
                 console.log("   waitFor ->", JSON.stringify(got));
+                if (!got && STRICT) throw new Error("waitFor ran out after " + ms + " ms");
             }
             if (step.viewport) await viewport(step.viewport);
             if (step.grant) await send("Browser.grantPermissions", { permissions: step.grant, origin: ORIGIN });
@@ -405,6 +425,37 @@ async function runSteps(steps, env = {}) {
                                                             clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 });
                 }
                 await sleep(step.settle ?? 200);
+            }
+            if (step.tap) {
+                const p = await toPage(step.tap[0], step.tap[1]);
+                const press = cdp("Input.dispatchTouchEvent", { type: "touchStart",
+                                                                touchPoints: [{ x: p.x, y: p.y }] });
+                if (step.hold !== 0) { await press; await sleep(step.hold ?? 80); }
+                await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+                await press;
+                await sleep(step.settle ?? 400);
+            }
+            if (step.touch) {
+                const pts = [];
+                for (const [x, y, id, r] of step.points || []) {
+                    const p = await toPage(x, y);
+                    pts.push(r == null ? { x: p.x, y: p.y, id } : { x: p.x, y: p.y, id, radiusX: r, radiusY: r });
+                }
+                await cdp("Input.dispatchTouchEvent", { type: step.touch, touchPoints: pts });
+                await sleep(step.settle ?? 120);
+            }
+            if (step.pen) {
+                // A phone's emulation makes the mouse's events touches; a pen's are its own.
+                const p = await toPage(step.at[0], step.at[1]);
+                if (step.pen === "mousePressed" && TOUCH) {
+                    await cdp("Emulation.setEmitTouchEventsForMouse", { enabled: false });
+                }
+                await cdp("Input.dispatchMouseEvent", { type: step.pen, x: p.x, y: p.y, button: "left",
+                    buttons: step.pen === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen" });
+                if (step.pen === "mouseReleased" && TOUCH) {
+                    await cdp("Emulation.setEmitTouchEventsForMouse", { enabled: true, configuration: "mobile" });
+                }
+                await sleep(step.settle ?? 120);
             }
             if (step.move) { await mouse("mouseMoved", step.move[0], step.move[1]); await sleep(60); }
             if (step.click) {
@@ -513,6 +564,10 @@ async function runSteps(steps, env = {}) {
             if (step.choose !== undefined) {
                 const p = step.choose.startsWith("$") ? named(step.choose.slice(1), env)
                     : step.choose ? resolve(HERE, step.choose) : "";
+                // a chooser to answer is waited for (`timeout` the ceiling): the
+                // page opens it when the console's ask reaches it
+                const until = Date.now() + (step.timeout || 10000);
+                while (p && !CHOOSERS.length && Date.now() < until) await sleep(100);
                 const c = CHOOSERS.shift();
                 if (p && c) await cdp("DOM.setFileInputFiles", { files: [p], backendNodeId: c.backendNodeId });
                 console.log("   js ->", JSON.stringify("CHOOSER " + (c ? "opened" : "none")));
@@ -563,6 +618,7 @@ if (!SERVE) {
         try {
             const batch = JSON.parse(line);
             if (batch.out) { outdir = resolve(batch.out); mkdirSync(outdir, { recursive: true }); }
+            STRICT = !!batch.strict;
             if (batch.base != null || batch.query != null) await load(batch);
             n = await runSteps(batch.steps || [], batch.env || {});
         } catch (e) {

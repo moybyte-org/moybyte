@@ -3,7 +3,7 @@
 #ifndef MOY_STR_TABLE_H
 #define MOY_STR_TABLE_H
 
-#define MOY_STRINGS 97
+#define MOY_STRINGS 99
 
 // The string ids.
 enum {
@@ -62,7 +62,7 @@ enum {
     MOY_S_SLOW_UNSIGNED = 52,
     MOY_S_SLOW_FIRMWARE = 53,
     MOY_S_STUCK_TEXT = 54,
-    MOY_S_FIT_THIS_GAME = 55,
+    MOY_S_FIT_THIS_CART = 55,
     MOY_S_FIT_MEGABYTES = 56,
     MOY_S_FIT_RESTART = 57,
     MOY_S_FIT_UNKNOWN = 58,
@@ -104,6 +104,8 @@ enum {
     MOY_S_NOTICE_LINK_LOST_WHY = 94,
     MOY_S_NOTICE_LINK_BACK = 95,
     MOY_S_NOTICE_LINK_BACK_WHY = 96,
+    MOY_S_SAY_UPDATE = 97,
+    MOY_S_UPDATE_TEXT = 98,
 };
 
 extern const char *const moy_str_ids[MOY_STRINGS];

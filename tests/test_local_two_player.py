@@ -5,10 +5,9 @@ whole mechanism is the #26 source model doing exactly what it was built for: a
 source carries a player, two sources disagreeing IS multiplayer, so `players()`
 reports 2 with no transport, no session and no netcode anywhere in this file.
 
-It is capability-gated to a board with a SECOND keyboard -- the T-Deck's paired
-Bluetooth one alongside the physical C3 it already has. On the touch-only boards
-a BLE keyboard IS `ws.keyboard`, the only one there is, so handing it to player
-two would leave player one with nothing to press.
+SAME SCREEN seats two controllers (`play_sheet.controllers`). On the touch-only
+boards a BLE keyboard IS `ws.keyboard`, the only one there is, so it alone
+never seats two players.
 """
 
 import types
@@ -38,7 +37,7 @@ class _FakeBle:
     ADDR = (0, b"\x01\x02\x03\x04\x05\x06")
 
     def __init__(self, table, connected=True):
-        self.m = _mi.HidMachine(table, _Stack(), preferred=self.ADDR)
+        self.m = _mi.HidMachine(table, _Stack(), paired=[(self.ADDR, "Keys")])
         self.src = self.m.src
         self.m.started(True)
         if connected:
@@ -185,60 +184,62 @@ def test_the_real_driver_carries_the_verbs_the_console_calls():
     assert "MP_QSTR_set_player" in binding and "moy_hid_frame(" in binding
 
 
-# -- the capability gate ----------------------------------------------------
+# -- the play sheet's SAME SCREEN ----------------------------------------------
 
-def test_only_a_board_with_a_second_keyboard_can_do_this():
+def test_same_screen_chooser_is_player_one_and_clears_after_run():
+    """#350 §5: the source that chose SAME SCREEN is player 1 (slot 0) and the
+    other connected button source is player 2 (slot 1), for that run only."""
+    from runtime import play_sheet as ps
     inp = _mi.InputTable()
+    kbd = inp.source("kbd")
     ble = _FakeBle(inp)
+    router = players_mod.PlayerRouter(inp)
+    ws = _ws(keyboard=types.SimpleNamespace(src=kbd), ble=ble)
+    ws.input = inp
 
-    # The T-Deck: a physical keyboard, and a BLE one beside it.
-    tdeck = _ws(keyboard=object(), ble=ble)
-    assert tdeck.toggles.second_keyboard() is ble
+    # Built-in keyboard chose SAME SCREEN -> kbd is P0, BLE is P1.
+    assert ps.apply_same_screen(ws, chooser="kbd") is True
+    inp.begin_frame()
+    assert router.count() == 2
+    assert kbd.player == 0 and ble.src.player == 1
 
-    # A touch-only board: the BLE keyboard IS the only keyboard.
-    guition = _ws(keyboard=ble, ble=ble)
-    assert guition.toggles.second_keyboard() is None, (
-        "handing the only keyboard to player two leaves player one with nothing")
+    # BLE keyboard chose SAME SCREEN -> BLE is P0, kbd is P1.
+    assert ps.apply_same_screen(ws, chooser="ble") is True
+    inp.begin_frame()
+    assert router.count() == 2
+    assert ble.src.player == 0 and kbd.player == 1
 
-    # No BLE at all.
-    assert _ws(keyboard=object(), ble=None).toggles.second_keyboard() is None
+    # Clearing at run end returns both sources to player 0.
+    ps.clear_same_screen(ws)
+    inp.begin_frame()
+    assert router.count() == 1
+    assert ble.src.player == 0 and kbd.player == 0
 
 
-def test_the_setting_refuses_where_it_cannot_work():
-    """Reporting ON with nothing able to produce a second player's buttons is
-    the frozen-meter bug in another costume."""
+def test_same_screen_refuses_when_second_keyboard_disconnected_or_absent():
+    from runtime import play_sheet as ps
     inp = _mi.InputTable()
-    ble = _FakeBle(inp)
-    guition = _ws(keyboard=ble, ble=ble)
-    guition.toggles.set_two_player(True, persist=False)
-    assert guition.two_player is False
-    assert ble.src.player == 0
-
-
-def test_the_setting_drives_the_keyboard_and_persists():
-    inp = _mi.InputTable()
-    ble = _FakeBle(inp)
+    ble = _FakeBle(inp, connected=False)
     ws = _ws(keyboard=object(), ble=ble)
+    ws.input = inp
+    live, why, pair = ps.same_screen_sources(ws)
+    assert live is False and pair is None and why
+    assert ps.apply_same_screen(ws) is False
 
-    ws.toggles.set_two_player(True)
-    assert ws.two_player is True and ble.src.player == 1
-    assert ws.system.get("two_player") is True
+    # Touch-only board: BLE IS the only keyboard.
+    ble_on = _FakeBle(inp, connected=True)
+    guition = _ws(keyboard=ble_on, ble=ble_on)
+    guition.input = inp
+    live, why, pair = ps.same_screen_sources(guition)
+    assert live is False and pair is None and "two" in why.lower()
 
-    ws.toggles.set_two_player(False)
-    assert ws.two_player is False and ble.src.player == 0
-    assert ws.system.get("two_player") is False
 
-
-def test_the_settings_row_appears_only_where_the_option_works(tmp_path):
+def test_settings_has_no_two_player_row(tmp_path):
+    """Settings -> 2 PLAYERS is gone (#350 §7 decision 3): even with a second
+    keyboard attached, Settings carries no 2 PLAYERS row."""
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
-    rows = ws.settings_layer._settings_rows()
-    assert not any(r[0] == "two_player" for r in rows), "no second keyboard, no row"
-
     ws.keyboard = object()
     ws.ble_keyboard = _FakeBle(_mi.InputTable())
     rows = ws.settings_layer._settings_rows()
-    keys = [r[0] for r in rows]
-    assert "two_player" in keys
-    # It sits with STEADY -- both are play-time trades.
-    assert keys.index("two_player") == keys.index("steady") - 1
+    assert not any(r[0] == "two_player" for r in rows)

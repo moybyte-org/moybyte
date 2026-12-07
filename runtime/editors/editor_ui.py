@@ -2,9 +2,10 @@
 (`tools lend="bar"`, replayed into the bar's zone by
 `uitree_editor.BarZone`), one lender shown at a time. On a handheld: the
 cart's tabs, undo, redo and Play, Restart and Stop in Play's place while a
-playtest runs; in theme mode, Done, the theme's name, undo and redo. On
-the desk: the cart's workspaces in their place, Restart marked while an
-edit waits for it; in theme mode, undo and redo (the desk's Done is its
+playtest runs (its Help, the Handbook on the tab's page, is the system
+menu's HANDBOOK row: the bar has no room for it); in theme mode, Done, the
+theme's name, undo and redo. On the desk: the cart's workspaces in their
+place, Help, Restart marked while an edit waits for it; in theme mode, undo and redo (the desk's Done is its
 window's).
 
 `EditorApp` (editor_app.py) is the host: it writes the console's values
@@ -17,10 +18,10 @@ content's own page (`EditorDesk.pane_body`). Its shape and starting sizes follow
 the cart through state its host writes (`EditorDesk._sync`): `big` (the
 1024 arrangement, a Run slot over a context pane; else one tabbed pane at
 the right), the start sizes in desk units (`col_w`, `run_h`, `art_w`,
-`set_w`), the cart's tabs (`has_*`), `by_blocks` and `game`;
+`set_w`, `song_h`), the cart's tabs (`has_*`), `by_blocks` and `game`;
 the held sizes (`z_*`) are the dividers' and the board remembers them."""
 import uitree as ui
-from editor_panes import WORKSPACES, KEYS, THEME, CONTENTS
+from editor_panes import WORKSPACES, KEYS, THEME, JUNIOR, CONTENTS
 
 # The host (an EditorApp), set by it once.
 _host = [None]
@@ -34,8 +35,7 @@ TAB_SETS = {"t_side": ("sprites", "sounds", "maps", "log"),
             "t_blocks_n": ("scene", "game", "palette", "made"),
             "t_map": ("map", "game"),
             "t_actors": ("actor", "stamps"),
-            "t_actors_n": ("actor", "stamps", "game"),
-            "t_song_n": ("game", "song")}
+            "t_actors_n": ("actor", "stamps", "game")}
 
 s = ui.state(
     tab=ui.enum(*TABS, init="cards"),
@@ -44,13 +44,14 @@ s = ui.state(
     has_music=True,
     can_undo=False, can_redo=False, playing=False,
     desk=False, space=ui.enum(*KEYS, init="settings"),
+    junior=False, words_on=False,
     has_space_settings=True, has_space_code=True, has_space_art=True, has_space_world=True,
     has_space_sound=True, restart_owed=False,
     # the desk's workspaces (`SPACES`): what the area and the cart make them
     big=True, by_blocks=False, game=True, has_cards=True, grown=ui.opt(""),
-    col_w=340, run_h=282, art_w=400, set_w=360,
+    col_w=340, run_h=282, art_w=400, set_w=360, song_h=214,
     z_cards=ui.opt(0), z_right=ui.opt(0), z_run=ui.opt(0), z_palette=ui.opt(0),
-    z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0),
+    z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0), z_song=ui.opt(0),
     **dict((k, ui.enum(*v, init=v[0])) for k, v in TAB_SETS.items())
 )
 ui.labels("TABS", {"cards": "Config", "blocks": "Blocks", "code": "Code", "paint": "Sprites",
@@ -93,6 +94,11 @@ def stop():
     _host[0].open_zone_tab("stop")
 
 
+def help_():
+    """The Handbook on the page for the tab in front (`EditorApp.help`)."""
+    _host[0].open_zone_tab("help")
+
+
 def theme_done():
     h = _host[0]
     h.ws.defer(h.close_theme)
@@ -105,7 +111,21 @@ ui.action("redo", "Redo", redo, when="can_redo", off="grey")
 ui.action("play", "Play", play)
 ui.action("restart", "Restart", restart)
 ui.action("stop", "Stop", stop)
+ui.action("help", "Help", help_, hint="")
 ui.action("theme_done", "Done", theme_done)
+
+
+def words():
+    _host[0].open_zone_tab("words")
+
+
+def grow():
+    _host[0].open_zone_tab("grow")
+
+
+ui.action("words", "Aa", words)
+ui.action("words_off", "Aa", words)
+ui.action("grow", "Grow", grow)
 
 
 def head():
@@ -124,9 +144,10 @@ def head():
             ui.label("{theme_name}")
             ui.button("undo", icon="undo", alone=True)
             ui.button("redo", icon="redo", alone=True)
-        with ui.tools("desk_head", lend="bar", shown="desk && !theme"):
+        with ui.tools("desk_head", lend="bar", shown="desk && !theme && !junior"):
             ui.tabs("space", "SPACES", icons="SPACE_ICONS", on="open_space",
                     offered={k: "has_space_" + k for k in KEYS})
+            ui.button("help", icon="doc", alone=True)
             ui.button("undo", icon="undo", alone=True)
             ui.button("redo", icon="redo", alone=True)
             ui.button("play", icon="run", kind="primary", shown="!playing")
@@ -136,6 +157,11 @@ def head():
         with ui.tools("desk_theme", lend="bar", shown="desk && theme"):
             ui.button("undo", icon="undo", alone=True)
             ui.button("redo", icon="redo", alone=True)
+        # Editor Junior's: the grown-ups' two, Words and Grow (the full Editor)
+        with ui.tools("desk_junior", lend="bar", shown="desk && junior && !theme"):
+            ui.button("words", icon="edit", shown="!words_on")
+            ui.button("words_off", icon="edit", kind="tonal", shown="words_on")
+            ui.button("grow", icon="code")
 
 
 # -- the desk's workspaces --------------------------------------------------
@@ -214,11 +240,9 @@ def sound_space():
     with ui.page("Editor"):
         with ui.panes("row", "root", grown="grown"):
             _one("sounds", size="z_sounds", start=200, also="big")
-            _one("music", grow=True)
-            with ui.panes("col", "right", size="z_right", start="col_w", shown="big"):
-                _one("game", size="z_run", start="run_h")
-                _one("song", grow=True)
-            _tabbed("song_n", "t_song_n", size="z_right", start="col_w", shown="!big")
+            with ui.panes("col", "right", grow=True):
+                _one("song", size="z_song", start="song_h")
+                _one("music", grow=True, head=False)
 
 
 def theme_space():
@@ -227,8 +251,15 @@ def theme_space():
             _one("theme_config", grow=True)
 
 
-SIZES = ("z_cards", "z_right", "z_run", "z_palette", "z_paint", "z_sheet", "z_sounds")
+SIZES = ("z_cards", "z_right", "z_run", "z_palette", "z_paint", "z_sheet", "z_sounds", "z_song")
+def junior_space():
+    with ui.page("Editor"):
+        with ui.panes("row", "root", grown="grown"):
+            _one("junior", grow=True, head=False)
+
+
 SPACES = {"settings": settings_space, "code": code_space, "art": art_space,
-          "world": world_space, "sound": sound_space, THEME: theme_space}
+          "world": world_space, "sound": sound_space, THEME: theme_space,
+          JUNIOR: junior_space}
 # The pages only a desk opens: a board with no desk carries none compiled (tools/uitree_compile.py).
 DESK_PAGES = tuple(SPACES.values())

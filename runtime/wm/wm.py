@@ -38,6 +38,7 @@ from moy_spine import BackStack, STAYED
 from shell_layout import WIDGETS as _LAYOUT_WIDGETS
 from notifications import NOTES as _NOTES
 from devices import MIC as _MIC
+import touch_pad as _tpad
 
 
 # The letterbox around a scaled game viewport: the theme's desktop colour
@@ -100,6 +101,7 @@ class FullscreenStackWM:
         self._cache_visible_rev = None  # visible reversed (top->bottom, input routing)
         self._cache_draw = None       # [splash-or-content] + overlays (draw order)
         self._cache_overlay = None    # the transient overlays + cursor
+        self._keys_stack = [_KeysLayer(ws)]   # a frame of the keyboard's face alone
         # #75: composite_game's per-frame flush_batch probe, cached by canvas identity
         # (the canvas only changes on a web-view Tee swap, never mid-play).
         self._fb_for = None
@@ -108,6 +110,17 @@ class FullscreenStackWM:
         self._pf_for = None           # ...and its present_frame probe
         self._pf_fn = None
         self._bg_fn = None
+        # the frame whose composite last drew the bands, and at what rect
+        # (`_bezel_held`)
+        self._bands_at = -2
+        self._bands_vp = None
+        # a fold's kept bands (`_pad`): frames in a row that laid or kept
+        # them, -1 while the composite fills them every frame; the
+        # compositor's disarms then; its keep_glass probe
+        self._bands_laid = -1
+        self._disarms = 0
+        self._kg_for = None
+        self._kg_fn = None
         # The view/viewport GEOMETRY is memoized (#66 lever 1, 2026-09-08). A play
         # frame asked for it five times -- letterbox, composite, blit source, and
         # twice for the tap mapping -- and every answer was a fresh tuple. That
@@ -164,6 +177,9 @@ class FullscreenStackWM:
     # -- the two modes (docs/theme_and_shell_2026-11.md §8.1) ----------------------
 
     has_desk = False                   # capability probe: only WindowedWM has a desk
+    # Whether the Editor's parts outlive a visit (`Workstation.release_editor`):
+    # here nothing holds them once the Editor is left.
+    KEEPS_EDITOR_PARTS = False
     mode = "console"                   # this WM has console mode alone
 
     # What a theme's bars may place here (docs/theme_and_shell_2026-11.md §8.8):
@@ -191,9 +207,14 @@ class FullscreenStackWM:
         frame now would pay it; never here."""
         return False
 
-    def keeps_animating(self, dt, pages=True):
+    def keeps_animating(self, dt, pages=True, docked=True):
         """True while a window keeps frames flowing that the stack top would
         not; no windows here."""
+        return False
+
+    def docked(self, kind):
+        """Whether window `kind` stands docked in a window's slot
+        (`WindowedWM.dock`); no windows here."""
         return False
 
     def gesture_live(self):
@@ -211,6 +232,30 @@ class FullscreenStackWM:
         windowed WM in desktop mode); never here."""
         return False
 
+    def status_relayout(self):
+        """The bar's status cluster lays out other icons
+        (`Workstation.status_shown` moved): the bars resolve again."""
+        self.ws.look.apply_layout()
+
+    def bar_band(self):
+        """The top bar on the glass (the one a sideways swipe along steps
+        the screens, `Screens.swipe`): the first bar the layout places on
+        the top edge; None where none is, or while a game plays full
+        screen, which hides it."""
+        ws = self.ws
+        if self.top_is_player() and not ws.run.player.is_app():
+            return None
+        for b in ws.layout.bars:
+            if b[0] == "top":
+                return b[1]
+        return None
+
+    def glass_void(self):
+        """Every buffer is drawn whole again (a slide between screens wrote
+        them all, `Slide`): the bands the composite keeps."""
+        self._bands_at = -2
+        self._bands_laid = -1
+
     def layout_catalogue(self):
         """The widgets a bar places in the current mode."""
         return self.LAYOUT_CATALOGUE[self.mode]
@@ -223,6 +268,26 @@ class FullscreenStackWM:
     def full_key(self):
         """F11: a desk window full screen (`WindowedWM.full_key`); this WM
         presents everything full screen already."""
+        return False
+
+    def window_key(self, verb):
+        """Super+Up, Super+Down and Super+W: the focused desk window's
+        (`WindowedWM.window_key`); this WM has no windows."""
+        return False
+
+    def hand_screen(self, old, new, reopen):
+        """One window handing its full screen to the next
+        (`WindowedWM.hand_screen`); this WM has no windows."""
+        return False
+
+    def hands_back(self, kind):
+        """Whether a window stands in the screen of the one that opened
+        it (`WindowedWM.hands_back`); this WM has no windows."""
+        return False
+
+    def hand_back(self, kind):
+        """A window handed a screen giving it back (`WindowedWM.hand_back`);
+        this WM has no windows."""
         return False
 
     def band_span(self):
@@ -286,7 +351,7 @@ class FullscreenStackWM:
         if self.cache_sig & ~besides:
             return False
         ws = self.ws
-        return not (getattr(ws.pointer, "visible", False)
+        return not (ws.cursor_drawn()
                     or (ws.deferred and ws.toast_owed()))
 
     def keys_to_cart(self):
@@ -330,8 +395,10 @@ class FullscreenStackWM:
 
     def on_nav(self):
         """A real top-of-stack change happened: bump the content generation so the
-        memoized layer stack (Stage 6c) rebuilds on the next access."""
+        memoized layer stack (Stage 6c) rebuilds on the next access, and give
+        back the bar strips of the kinds that left the stack."""
         self.content_gen += 1
+        self.ws.bar_layer.drop_left(self.stack)
 
     def note_content_change(self):
         """Signal that the ACTIVE content layer changed WITHOUT a stack push/pop -- the
@@ -372,10 +439,14 @@ class FullscreenStackWM:
             sig |= 512
         if ws.confirm.open:
             sig |= 1024
+        if ws.play_sheet.open:
+            sig |= 8192
         if ws.about:
             sig |= 128
         if _MIC[0]:
             sig |= 4096                 # the recording indicator, while the mic is held
+        if ws.osk.shown:
+            sig |= 16384                # the on-screen keyboard
         # The banners up for a span of the clock: the unlock's is a flat
         # kernel deadline the unlock pushes at event time (#209 landing B) --
         # a plain int read, no call into ach from the hot path.
@@ -430,12 +501,16 @@ class FullscreenStackWM:
             overlays.append(ws.about_layer)
         if sig & 1024:
             overlays.append(ws.confirm_layer)
+        if sig & 8192:
+            overlays.append(ws.play_sheet_layer)
         if sig & 256:
             overlays.append(ws.notice_layer)
         if sig & 2048:
             overlays.append(ws.note_layer)
         if sig & 4096:
             overlays.append(ws.rec_layer)
+        if sig & 16384:
+            overlays.append(ws.osk_layer)
         overlays.append(ws.cursor_layer)
         return overlays
 
@@ -484,9 +559,31 @@ class FullscreenStackWM:
 
     def draw_stack(self):
         """The draw-order stack: same as visible_stack() except the boot logo, when armed,
-        takes the content slot. Memoized."""
+        takes the content slot. Memoized. A frame whose one change is the
+        on-screen keyboard's face draws that alone (`_keys_alone`)."""
+        self._ensure_stack()
+        if self.ws.osk.keys_only() and self._keys_alone():
+            return self._keys_stack
+        return self._cache_draw
+
+    def full_stack(self):
+        """The whole draw stack as the last rebuild made it: a frame that
+        `draw_stack` answers with this one draws every layer (each other
+        answer is a part of it). What a measurement tells a full frame by
+        (tools/wm_split.py)."""
         self._ensure_stack()
         return self._cache_draw
+
+    def _keys_alone(self):
+        """Whether this frame's one change is the docked keyboard's face
+        (`Osk.keys_frame`): nothing dirty, animating or drawn over the
+        glass but the keyboard, and no game on the stack, whose frame is
+        its tick."""
+        ws = self.ws
+        return (not ws.frame_state.dirty and (self.cache_sig & ~16384) == 0
+                and not ws.cursor_drawn()
+                and not (ws.deferred and ws.toast_owed())
+                and not self.top_is_player() and not ws.animating(1 / 60))
 
     # -- two-domain composite + viewport coords (#39) ------------------------
 
@@ -522,11 +619,43 @@ class FullscreenStackWM:
 
     def play_viewport(self):
         """Console mode's fullscreen game rect, (ox, oy, scale): what a run
-        the kernel drives in front composes (native/moy_play's front). None
-        for a cart-declared view, which the console composes."""
+        the kernel drives in front composes (native/moy_play's front), on
+        both tiers (the windowed tier's console mode asks here). None for a
+        cart-declared view, which the console composes, and while the touch
+        pad standing in the bands is not yet glass the front can keep: a pad
+        that is not still (`TouchPad.still`), whose changes the console's
+        frame draws, or a glass that does not hold this play's bands and pad
+        yet (`_bezel_held`), whose launcher a front would keep beside the
+        game. A still pad in this play's bands is kept (the S3 fold's
+        moy_fold_keep, the DSI board's bands), the front drawing the pad's
+        changes into it."""
         if self._view_src() is not None:
             return None
-        return FullscreenStackWM.viewport(self)
+        vp = FullscreenStackWM.viewport(self)
+        if self._pad_takes(vp) and not (self.ws.tpad.still() and self._bezel_held()):
+            return None
+        return vp
+
+    def _bezel_held(self):
+        """Whether the glass holds this play's bands and what stands in
+        them: the last frame drawn composited the game at this rect, and
+        where the fold keeps the bands, every buffer holds them (`_pad`)."""
+        return (self.ws.frame_state.frames_drawn - self._bands_at <= 1
+                and self._bands_vp == FullscreenStackWM.viewport(self)
+                and (self._bands_laid < 0 or self._bands_laid >= self.retained_n()))
+
+    def _pad_takes(self, vp):
+        """Whether the touch pad stands beside the full-screen game at
+        viewport `vp` (touch_pad.py)."""
+        ws = self.ws
+        tp = ws.tpad
+        if not tp.on:
+            return False
+        gc = ws.run.canvas
+        sc = ws.sys_canvas
+        ox, oy, scale = vp
+        return tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                        gc.w * scale, gc.h * scale)
 
     def game_xy(self, px, py):
         """Map a SYSTEM-canvas point (where the pointer lives) into GAME-canvas
@@ -547,6 +676,21 @@ class FullscreenStackWM:
         else:
             sx = sy = 0
         return (sx + (px - ox) // scale, sy + (py - oy) // scale)
+
+    def game_has(self, px, py):
+        """Whether a SYSTEM-canvas point lies on the game as composited --
+        the viewport's picture (game_xy's), not the letterbox around it."""
+        vp = self.viewport()
+        ox, oy, scale = vp
+        view = self._vp_view if vp is self._vp_val else self._view_src()
+        if view:
+            gw = view[2]
+            gh = view[3]
+        else:
+            gc = self.ws.run.canvas
+            gw = gc.w
+            gh = gc.h
+        return 0 <= (px - ox) // scale < gw and 0 <= (py - oy) // scale < gh
 
     def _view_src(self):
         """The cart view rect the COMPOSITE honors, or None. One source of
@@ -657,7 +801,7 @@ class FullscreenStackWM:
     def present_frame(self, cf, view):
         """Show a compiled cart's frame from its own memory (`view`, the
         CartFrame `cf` owes) where composite_game would have read the game
-        canvas: the system canvas snapshots it for its flush, black bezels and
+        canvas: the system canvas snapshots it for its flush, the bezel and
         integer scale included, and the canvas is never written. True when it
         took the frame; False leaves the caller to settle it and composite."""
         gc = self.ws.run.canvas
@@ -672,8 +816,76 @@ class FullscreenStackWM:
             return pf(cf, view, gc, 0, 0, 1, None)
         vp = self.viewport()
         ox, oy, scale = vp
-        return pf(cf, view, gc, ox, oy, scale,
+        sc.bezel = bezel(self.ws)
+        took = pf(cf, view, gc, ox, oy, scale,
                   self._vp_view if vp is self._vp_val else self._view_src())
+        if took:
+            self._pad(sc, gc, ox, oy, scale, True)
+        return took
+
+    def _pad(self, sc, gc, ox, oy, scale, folded):
+        """The touch pad in the bands beside the full-screen game
+        (touch_pad.py). A frame the composite drew has its bands filled, so
+        the pad paints after it. A frame the fold took (moy_fold.h) draws
+        neither (`folded`): the glass around the game is kept from the buffer
+        drawn into (`keep_glass`), where the bezel and the pad are laid in each buffer
+        once anything else drew there, and the pad again where it changed."""
+        ws = self.ws
+        drawn = ws.frame_state.frames_drawn
+        bv = self._bands_vp
+        same = (drawn - self._bands_at == 1 and bv is not None
+                and bv[0] == ox and bv[1] == oy and bv[2] == scale)
+        if not same:
+            self._bands_vp = (ox, oy, scale)
+        self._bands_at = drawn
+        tp = ws.tpad
+        if not tp.on:
+            self._bands_laid = -1
+            return
+        view = self._view_src()
+        if view is not None:
+            gw = view[2]
+            gh = view[3]
+        else:
+            gw = gc.w
+            gh = gc.h
+        d = -1
+        if folded:
+            if sc is not self._kg_for:
+                self._kg_for = sc
+                self._kg_fn = getattr(sc, "keep_glass", None)
+            kg = self._kg_fn
+            if kg is not None:
+                d = kg(False)
+        if d < 0:
+            self._bands_laid = -1
+            tp.under_painted()
+            if tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                        gw * scale, gh * scale):
+                tp.paint(sc)
+            return
+        # The fold keeps this buffer's bands: laid in the last retained_n
+        # frames in a row at this rect, and no overlay painted one since.
+        if not same or d != self._disarms or self._bands_laid < 0:
+            self._disarms = d
+            self._bands_laid = 0
+        changed = self._bands_laid < self.retained_n()
+        if changed:
+            if self._bands_laid == 0:
+                tp.under_painted()
+            self._bands_laid += 1
+            sc.cls(bezel(ws))
+        if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                     gw * scale, gh * scale) and tp.owed()):
+            tp.paint(sc)
+            changed = True
+        if changed:
+            kg(True)
+
+    def retained_n(self):
+        """How many buffers the glass's canvas rotates through: what is laid
+        into each of that many frames in a row is in all of them."""
+        return getattr(self.ws.sys_canvas, "RETAINED_FRAMES", 1)
 
     def composite_game(self):
         """Blit the fixed 320x240 GAME canvas into the SYSTEM canvas as a
@@ -710,10 +922,12 @@ class FullscreenStackWM:
         bg = self._bg_fn
         if bg is not None:
             sc.bezel = bezel(self.ws)
-            bg(gc, ox, oy, scale,
-               src=self._vp_view if vp is self._vp_val else self._view_src())
+            folded = bg(gc, ox, oy, scale,
+                        src=self._vp_view if vp is self._vp_val else self._view_src())
+            self._pad(sc, gc, ox, oy, scale, folded is True)
             return
         sc.cls(bezel(self.ws))                      # letterbox fill
+        self._pad(sc, gc, ox, oy, scale, False)
         gbuf = getattr(gc, "buf", None)
         sbuf = getattr(sc, "buf", None)
         if gbuf is None or sbuf is None:
@@ -785,3 +999,23 @@ class FullscreenStackWM:
             img = _Blit(gc.w, gc.h, bytes(gbuf), -1)  # opaque (no transparency)
         img._paint = True                           # -> the compact b64 wire form
         sc.spr(img, ox, oy, scale)
+
+
+class _KeysLayer:
+    """A frame whose one change is the docked keyboard's face
+    (`FullscreenStackWM._keys_alone`): the last frame copied and the face's
+    change over it (`Osk.keys_frame`), else the whole stack drawn."""
+
+    id = "osk_keys"
+    domain = "system"
+
+    def __init__(self, ws):
+        self.ws = ws
+
+    def draw(self, dt):
+        ws = self.ws
+        if ws.osk.keys_frame():
+            return
+        bar = ws.bar_layer
+        for layer in ws.wm._cache_draw:
+            bar.draw_surface(layer, dt, True)

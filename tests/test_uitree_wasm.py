@@ -36,6 +36,9 @@ _SIGS = (
     ("moy_uitree_wasm_get_text", [_P, _I, _P, _U], _I),
     ("moy_uitree_wasm_set_model", [_P, _I, _I, _B, _U], _I),
     ("moy_uitree_wasm_error", [_P, _P, _U], _I),
+    ("moy_uitree_wasm_pictures_put", [_P, _B, _U, _I, _I, _B, _U], _I),
+    ("moy_uitree_wasm_pictures_drop", [_P, _B, _U], _I),
+    ("moy_uitree_wasm_pictures_changed", [_P, _B, _U], _I),
 )
 NUM, TEXT, MODEL = 3, 4, 7
 PAGE, GROUP, LABEL = 1, 2, 3
@@ -311,6 +314,18 @@ def test_more_role_runs_on_the_m_key():
         "action open from key more on 'b/open' on 'Shelf'"]
 
 
+def test_a_secret_field_is_typed_unseen():
+    """A compiled app's field with the contract's `secret` prop
+    (ut_p_secret) is the engine's secret field, as a Python or Lua app's:
+    what is typed into it is traced as `*`s."""
+    import uitree_conf as C
+    cart = os.path.join(ROOT, "tests", "fixtures", "uitree_secret_wasm.moy")
+    trace, _ = C.run_wasm(None, C.CONFIGS[0], ["f:2", "k:a", "t:a", "t:b"], cart=cart)
+    assert [l for l in trace if l.startswith("state pw")] == [
+        "state pw '' -> '*' (typed in field 'pw')",
+        "state pw '*' -> '**' (typed in field 'pw')"]
+
+
 def test_a_buttons_arg_and_a_typed_char_reach_their_handlers():
     """A button's arg= reaches its action's handler (ut_arg), each button of
     one action keyed by its arg; a typed key an action's chars= holds owes
@@ -400,3 +415,107 @@ def test_the_on_glass_page_crc_is_the_same_in_either_byte_order(monkeypatch):
         return eval(on_glass._RUN_CRC, {"ws": ws})
 
     assert crc(lo, False) == crc(hi, True) not in (0, crc(lo, True))
+
+
+def _pics_console(tmp_path, permissions=()):
+    """A console whose store holds the compiled Pics app
+    (tests/fixtures/uitree_pics_wasm.moy) granted `permissions`, opened:
+    (the console, its driver, a frame)."""
+    import json
+    import pytest
+    import uitree_lua_shots as shots
+    from runtime import app_perms, host_app, wasm_host
+    from tools import wasm_cart
+    from ws_helpers import open_cart, quiesce
+    if not wasm_host.available():
+        pytest.skip("no host wasm binding")
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    src = tmp_path / "pics_wasm.moy"
+    import shutil
+    shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "uitree_pics_wasm.moy"), str(src))
+    man = json.loads((src / "manifest.json").read_text())
+    man["moybyte"]["permissions"] = list(permissions)
+    (src / "manifest.json").write_text(json.dumps(man))
+    wasm_cart.build(str(src), os.path.join(carts, "pics_wasm.moy"))
+    if permissions:
+        host_app.moy_carts.save_file("drawings", "cat", host_app.moy_carts.encode_moyimg(
+            32, 16, bytes([12]) * (32 * 16)), carts)
+    ws = host_app.build_workstation(carts, **shots.SIZES["320"])
+    ws.look.set_theme("moy", persist=False, variant="dark")
+    drv = host_app.ConsoleDriver(ws)
+    if permissions:
+        (cart,) = [c for c in ws.carts.all if c.get("title") == "Pics"]
+        ws.consent.record(app_perms.app_id(cart), list(permissions))      # the player said yes
+
+    def frame():
+        quiesce(ws)
+        ws.mark_dirty()
+        drv.frame(shots.DT)
+    open_cart(ws, "Pics")
+    return ws, drv, frame
+
+
+def _pic_lines(seq):
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    return [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["image"]]
+
+
+def test_a_compiled_apps_pictures_are_the_c_bodys_and_drawn_into_its_cards(tmp_path):
+    """A compiled app's cards and picture show image values through the C
+    picture body, as a Lua app's do (tests/test_uitree_lua.py): its own
+    indexed drawing, put in its `opened` hook, decoded on a frame before the
+    frame paints and drawn in its tiles; a store drawing with no files
+    granted fails, traced once, and its card keeps its icon."""
+    seq = moy_log.next()
+    ws, drv, frame = _pics_console(tmp_path)
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    pics = _pic_lines(seq)
+    assert {p.split()[1] for p in pics if " decoded, " in p} == {"own:dots"}, pics
+    failed = [p for p in pics if p.startswith("image store:drawings/cat")]
+    assert len(failed) == 1 and failed[0].endswith("failed: no file drawings/cat"), pics
+    shot = bytes(drv.rgb888())
+    from device import device_canvas
+    seen = {shot[i:i + 3] for i in range(0, len(shot), 3)}
+    assert device_canvas.MOY64_RGB[3 * 8:3 * 8 + 3] in seen        # MOY64's red: the drawing's
+    seq = moy_log.next()
+    drv.type_char(ord("x"))                 # its drop: the drawing's pixels go, and it is owed again
+    for _ in range(4):
+        frame()
+    gone = [p for p in _pic_lines(seq) if p.startswith("image own:dots ")]
+    assert gone and all(p.endswith(" failed: no picture 'dots' put") for p in gone), gone
+
+
+def test_a_compiled_app_reads_a_store_drawing_through_the_files_its_grant_holds(tmp_path):
+    """image.store reads the console's store through the files the app's
+    run holds (files:pictures holds drawings), as the module's own
+    files.load would: the drawing decodes, where the same page with no
+    files granted failed (the test above)."""
+    seq = moy_log.next()
+    ws, drv, frame = _pics_console(tmp_path, ["files:pictures"])
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    pics = _pic_lines(seq)
+    assert any(p.startswith("image store:drawings/cat ") and " decoded, " in p for p in pics), pics
+    shot = bytes(drv.rgb888())
+    from device import device_canvas
+    seen = {shot[i:i + 3] for i in range(0, len(shot), 3)}
+    assert device_canvas.MOY64_RGB[3 * 12:3 * 12 + 3] in seen       # the drawing's colour 12
+
+
+def test_a_put_runs_in_a_handler_and_holds_its_shape():
+    """A put or a drop outside a handler is S06, a put's pixels not w * h
+    indices S02: each refused at its row, latched for the run, named."""
+    for call, code in ((lambda r: r.pictures_put("k", 0, 0, b"\x89PNG"), "S06"),
+                       (lambda r: r.pictures_drop("k"), "S06"),
+                       (lambda r: r.pictures_changed("drawings"), "S02")):
+        r = Rows()
+        try:
+            assert call(r) == E_CHECK
+            line = r.read("error", cap=400)[1]
+            assert line.startswith(code + " uitree_pictures_"), line
+        finally:
+            r.close()

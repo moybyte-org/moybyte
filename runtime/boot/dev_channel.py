@@ -3,6 +3,7 @@
 #   perfcnt_line       the PERFCNT line: instructions per cycle
 #   luaprof_line       the LUAPROF line: the interpreter's split
 #   heapcaps_line      the HEAPCAPS line: what each heap holds
+#   sram_parts         the SRAM line: which part holds internal SRAM
 #   DevChannel         the serial line commands: one class, every board
 #   DevChannel.run     the command table, after the registered words
 #   DevChannel.report  the per-tick diag line
@@ -105,6 +106,13 @@ except ImportError:        # host, and a board without the kernel
 # being written here.
 from settings_layer import SETTINGS_TOGGLES
 from crash_guard import core_dump, last_crash
+
+
+def _store_full():
+    """What a notice says of a store with no room left."""
+    import ui_draw
+    return ui_draw.s("notice.store_full")
+
 
 # A partial line longer than this is noise; drop it. NOT sized for a human:
 # the on-glass harness's `pyexec` uploads code in 768-char chunks wrapped in a
@@ -410,6 +418,122 @@ def _num(v):
     return "-" if v is None else "%d" % v
 
 
+
+# The parts of internal SRAM the SRAM line names, each a FreeRTOS task's
+# name prefixes. A task named by none is the kernel's (`moy_` and the kernel
+# table's other rows, native/moy_kernel/moy_tasks.h) or the system's (IDF's
+# own: idle, timers, ipc, events). The radio's are WiFi's and lwIP's, BLE's,
+# and on a P4 the C6 host's transport; the VM's is MicroPython's.
+SRAM_TASKS = (
+    ("radio", ("wifi", "tiT", "sys_evt", "btController", "BTC", "BTU",
+               "nimble", "hci", "hosted", "sdio", "spi_", "rpc", "moyc6",
+               "moy_lora")),
+    ("usb", ("usb_lib", "usb_cli", "usbdisk", "TinyUSB")),
+    ("audio", ("moy_audio", "moy_mic", "midi", "moy_media")),
+    ("display", ("moy_lcd_feed", "moy_rb")),
+    ("vm", ("mp_task",)),
+    ("kernel", ("moy_",)),
+)
+SRAM_PARTS = ("radio", "usb", "audio", "display", "vm", "kernel", "system")
+# The modules whose presence says a board has the part at all: a part a
+# board lacks reads `-`, one it has and that holds nothing now reads 0.
+SRAM_HAS = {"usb": ("moy_usb", "moy_usbdisk"), "audio": ("moy_audio",)}
+
+
+def _sram_part(name):
+    for part, prefixes in SRAM_TASKS:
+        for p in prefixes:
+            if name.startswith(p):
+                return part
+    return "system"
+
+
+def _importable(names):
+    for n in names:
+        try:
+            __import__(n)
+            return True
+        except ImportError:
+            pass
+    return False
+
+
+def sram_parts(esp32=None, kernel=None, moycore=None):
+    """What holds internal SRAM, in bytes: {"total", "free", "largest",
+    "low", "parts": {part: bytes or None}, "unnamed", "tasks": [(name,
+    part, bytes)]}, or None off a board (no `esp32` or no
+    `moy_kernel.tasks`).
+
+    Each part is its tasks' stacks and control blocks where they are
+    internal (`moy_kernel.tasks`), the panel flush's bounce slots for the
+    display (`moy_kernel.bands`), and the Lua heap's internal bytes for the
+    VM while a Lua run is up (`alloc_stats`). `unnamed` is the heap's used
+    bytes less the parts' heap blocks: IDF's drivers (the radio's buffers
+    once it is up, USB's records, the I2S DMA), libc and every block no part
+    names. A static stack (IDF's idle tasks) is internal SRAM outside the
+    heap: its part counts it and `unnamed` does not. Read once at a probe:
+    a heap walk per task."""
+    tasks = getattr(kernel, "tasks", None)
+    if esp32 is None or tasks is None:
+        return None
+    total = free = big = low = 0
+    for r in esp32.idf_heap_info(HEAP_CAPS[1][1]):
+        total += r[0]
+        free += r[1]
+        low += r[3]
+        big = max(big, r[2])
+    parts = {p: 0 for p in SRAM_PARTS}
+    for part, names in SRAM_HAS.items():
+        if not _importable(names):
+            parts[part] = None
+    rows = []
+    heap_held = 0
+    for row in tasks():
+        name, internal, in_heap = row[0], row[2], row[3]
+        part = _sram_part(name)
+        rows.append((name, part, internal))
+        if parts[part] is not None:
+            parts[part] += internal
+        if in_heap:
+            heap_held += internal
+    bands = kernel.bands() if hasattr(kernel, "bands") else None
+    if bands is None:
+        if not any(r[1] == "display" for r in rows):
+            parts["display"] = None
+    else:
+        parts["display"] += bands
+        heap_held += bands
+    stats = getattr(moycore, "alloc_stats", None)
+    if stats is not None:
+        lua = stats()[0]
+        parts["vm"] += lua
+        heap_held += lua
+    return {"total": total, "free": free, "largest": big, "low": low,
+            "parts": parts, "unnamed": total - free - heap_held, "tasks": rows}
+
+
+def sram_line(esp32=None, kernel=None, moycore=None):
+    """The `SRAM` line, sram_parts in bytes on one line:
+
+        SRAM total=T free=F largest=L low=W unnamed=U radio=N usb=- ...
+            tasks=name:part:bytes,...
+
+    the tasks those holding internal SRAM, or `SRAM -` off a board."""
+    got = sram_parts(esp32, kernel, moycore)
+    if got is None:
+        return "SRAM -"
+    out = ["SRAM"]
+    for k in ("total", "free", "largest", "low", "unnamed"):
+        out.append(" %s=%d" % (k, got[k]))
+    for p in SRAM_PARTS:
+        out.append(" %s=%s" % (p, _num(got["parts"][p])))
+    out.append(" tasks=" + ",".join(
+        "%s:%s:%d" % (name.replace(" ", "_").replace(",", "_").replace(":", "_"), part, n)
+        for name, part, n in got["tasks"] if n))
+    return "".join(out)
+
+
+
 def stale_handle_probe(ws):
     """The `kstale` line: the spine's handle gate, probed (#224 sprint 2).
 
@@ -691,10 +815,19 @@ def _stage_report():
     return out
 
 
-def _remote_state(ws):
+def _remote_state(ws, keys=None):
     """One-line JSON snapshot for the `state` command -- the assertion source an
     on-glass harness reads instead of pixels. Every field best-effort: a broken
     subsystem reads as an error string, never a crash that kills the loop.
+
+    `keys` (`state cart,stack,...`): only those fields, and a part of the
+    snapshot none of them is in is not read at all -- a harness that polls
+    for a run to start or end asks for the few fields it waits on. The
+    whole snapshot is a line of kilobytes, and writing it out through a
+    board's console is most of a `state`'s round trip, where a `py` of a
+    small value is a fraction of it. The first part (screen, frames, cart, notice, error,
+    diag, the idle ladder, costs) is read for any request. An error key
+    (`*_err`) comes with the fields it stands for.
 
     ONE snapshot for every tier: the windowed fields (desk/order/focus/wins)
     appear when the WM has windows (`_wins`), the fullscreen back-stack when it
@@ -731,7 +864,12 @@ def _remote_state(ws):
         st["prune_fails"] = fails() if fails is not None else None
     except Exception as exc:  # noqa: BLE001
         st["ws_err"] = str(exc)
+    def want(*names):
+        return keys is None or any(n in keys for n in names)
+
     try:
+        if not want("stack", "desk", "order", "focus", "parked", "wins", "win_retained"):
+            raise _Skip
         wm = ws.wm
         if hasattr(wm, "stack"):
             # The process back-stack, which on the fullscreen tier IS the whole
@@ -759,18 +897,26 @@ def _remote_state(ws):
                 (k, getattr(wm.windows[k].buf, "RETAINED_FRAMES", None))
                 for k in st["order"]
                 if wm.windows.get(k) is not None and wm.windows[k].buf is not None)
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["wm_err"] = str(exc)
     try:
+        if not want("theme"):
+            raise _Skip
         # The theme in force and the store's theme packages as the loader
         # resolves them (`Appearance.package_rows`): what a theme carried
         # from another console is compared by.
         look = ws.look
         st["theme"] = {"name": look.theme_name, "variant": look.theme_variant,
                        "packages": look.package_rows()}
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["theme_err"] = str(exc)
     try:
+        if not want("settings"):
+            raise _Skip
         sl = ws.settings_layer
         f = sl._focused
         box = sl._host.box(f) if f else None
@@ -778,6 +924,8 @@ def _remote_state(ws):
             "sel": sl.set_msel, "rows": len(sl._settings_rows()),
             # the focused row and where it drew (the page's scroll moves it)
             "focus": f, "focus_box": None if box is None else list(box),
+            # the open panel page's focused id (Services: "<row id>/on")
+            "sub_focus": sl._sub_focused if sl.page is not None else None,
             "wifi_view": sl.showing("wifi"),
             "bt_view": sl.showing("bt"),
             # the kernel's last-crash panel is up (Settings -> LAST CRASH)
@@ -787,39 +935,59 @@ def _remote_state(ws):
         if win is not None and win.ctx is not None:
             lay = win.ctx.layout
             st["settings"]["content"] = [lay.cx, lay.cy, lay.cw, lay.ch]
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["settings_err"] = str(exc)
     try:
+        if not want("wifi", "wifi_held"):
+            raise _Skip
         st["wifi"] = list(ws.wifi.status()) if ws.wifi is not None else None
         st["wifi_held"] = sorted(ws.leases.holders())  # the radio lease's holders
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["wifi_err"] = str(exc)
     try:
+        if not want("crash", "dump"):
+            raise _Skip
         # The last crash the kernel recorded (native/moy_kernel): what was
         # OPEN in the strike ledger, why it stopped, where. None on a board
         # with no record and on every tier without the kernel. `dump`: the
         # size of the core dump the panic wrote to flash, or None.
         st["crash"] = last_crash()
         st["dump"] = core_dump()
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["crash_err"] = str(exc)
     try:
+        if not want("start"):
+            raise _Skip
         # How this VM started and what each part of it took, from the
         # kernel's stamps (docs/history/kernel_cartpath_2026-10.md section 5.5).
         # None on a tier without them.
         st["start"] = kernel_start()
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["start_err"] = str(exc)
     try:
+        if not want("link"):
+            raise _Skip
         # The #7 radio. A board with no link reports None -- never a zeroed
         # tuple, because a board that HAS one and is simply not paired must be
         # distinguishable from a board that can never pair. (The scale-fold
         # meter printed a frozen 0 for a month for exactly the other reason.)
         _lk = getattr(ws, "link", None)
         st["link"] = list(_lk.status()) if _lk is not None else None
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["link_err"] = str(exc)
     try:
+        if not want("pump", "fold", "ffold", "ppa"):
+            raise _Skip
         # The banded flush's meters, for the boards that have one (absent on the
         # P4, whose DSI panel scans and does not push). `pump` is the whole
         # moy_flush tuple:
@@ -850,9 +1018,13 @@ def _remote_state(ws):
         # loop, so it shows up here or nowhere.
         ov = getattr(comp, "overlap_stats", None)
         st["ppa"] = list(ov()) if ov is not None else None
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["pump_err"] = str(exc)
     try:
+        if not want("stages", "upcalls", "upcall_totals"):
+            raise _Skip
         # #210's per-stage deadline meters: {stage: {budget_us, last_us, max_us,
         # misses, n}} in the loop's invariant order. `state` is the route
         # because it is the one every board serves -- the Guition stages no
@@ -867,9 +1039,13 @@ def _remote_state(ws):
         ups = None if _loop is None else _loop.upcalls()
         st["upcalls"] = None if ups is None else list(ups[0])
         st["upcall_totals"] = None if ups is None else list(ups[1])
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["stages_err"] = str(exc)
     try:
+        if not want("appearance_cart", "app_claims"):
+            raise _Skip
         app = ws.registered_app("appearance")     # its claim, nothing built
         cart = None
         for c in ws.carts.all:
@@ -889,9 +1065,13 @@ def _remote_state(ws):
         for _app in getattr(ws, "app_layers", ()):
             claims[_app.id] = sum(1 for c in ws.carts.all if _app.is_app(c))
         st["app_claims"] = claims
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["app_err"] = str(exc)
     try:
+        if not want("tick", "uncap", "run", "play"):
+            raise _Skip
         # The tick model (#217): [rate, divisor, misses, steady] while a game
         # is paced, else None -- the on-glass suites read "did the cart hold
         # its tick" from here rather than from pixels.
@@ -930,9 +1110,13 @@ def _remote_state(ws):
                        # runtime opened, after the Player's open, after the
                        # last frame (None off a board)
                        "stack": [pl.stack_pre, info[8], info[9]]})
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["tick_err"] = str(exc)
     try:
+        if not want("sram"):
+            raise _Skip
         # #211: the internal-SRAM headroom the cart run actually had --
         # {sram_free_min, psram_fallback, floor} -- live while a Lua cart is
         # open, the ended run's at the launcher. None (never zeros) for a Python
@@ -940,9 +1124,17 @@ def _remote_state(ws):
         # tips into the ~2x-slower PSRAM regime has to be distinguishable from
         # the board that cannot tip at all.
         st["sram"] = ws.run.player.sram_report()
+    except _Skip:
+        pass
     except Exception as exc:  # noqa: BLE001
         st["sram_err"] = str(exc)
+    if keys is not None:
+        st = dict((k, v) for k, v in st.items() if k in keys or k.endswith("_err"))
     return st
+
+
+class _Skip(Exception):
+    """A part of `_remote_state` no asked key is in."""
 
 
 
@@ -950,10 +1142,11 @@ START_PARTS = ("vm", "imports", "workstation", "wiring", "first_frame")
 
 
 def start_parts(kind, stamps):
-    """The start's parts from the kernel's six stamps (ms after power-on:
+    """The start's parts from the kernel's six stamps (ms after the app's start:
     exit, vm, imports, ws, wired, frame; None where not reached): {"kind",
     "total", and each of START_PARTS} in ms, a part None when either of its
-    ends is missing. `exit` is 0 at power-on, so a boot's total is from it."""
+    ends is missing. `exit` is 0 at a boot, so a boot's total is from the
+    app's start; `kernel_start` adds `app`, the boot before it."""
     out = {"kind": kind}
     for k, name in enumerate(START_PARTS):
         a, b = stamps[k], stamps[k + 1]
@@ -972,7 +1165,32 @@ def kernel_start():
     stamps = getattr(moy_kernel, "stamps", None)
     if stamps is None:
         return None
-    return start_parts(moy_kernel.start(), stamps())
+    out = start_parts(moy_kernel.start(), stamps())
+    # Before the VM: `app`, when app_main began, ms after a power-on (the
+    # ROM, the bootloader and the IDF's start; None after another reset),
+    # and `lit`, first light on the stamps' clock, which starts with the app.
+    for name in ("app", "lit"):
+        fn = getattr(moy_kernel, name, None)
+        out[name] = fn() if fn is not None else None
+    play = getattr(moy_kernel, "boot_play", None)
+    out["anim"] = boot_play_parts(play() if play is not None else None)
+    return out
+
+
+BOOT_PLAY_PARTS = ("frames", "dropped", "played_ms", "gap_ms_max", "draw_us_max",
+                   "owed", "chime", "lit_ms", "done", "fps", "draw_us_avg",
+                   "beats", "beats_own", "fails", "gap_at_ms")
+
+
+def boot_play_parts(t):
+    """The boot animation's figures (moy_kernel.boot_play's tuple, named by
+    BOOT_PLAY_PARTS; `fps` its frame rate over the moving part, in tenths),
+    or None where none played this boot."""
+    if t is None:
+        return None
+    out = dict(zip(BOOT_PLAY_PARTS, t))
+    out["fps"] = out["fps"] / 10
+    return out
 
 class DevChannel:
     """Line commands over USB-CDC stdin, read one byte at a time.
@@ -989,7 +1207,8 @@ class DevChannel:
     `tools/p4_autotest.py`'s approach -- drive the console over serial, assert
     against `state` -- points at this directly.
 
-      state           one-line JSON snapshot (_remote_state above)
+      state [k,k,...] one-line JSON snapshot (_remote_state above), or only
+                      the fields named
       tap <x> <y>     a synthetic tap at canvas coords
       tap <name>      tap a named bar button (any ws.layout.<name>_btn rect)
       run [name]      select the first cart whose title matches, and run it
@@ -1413,7 +1632,7 @@ class DevChannel:
             print("RECV ERR %s" % err)
         say = getattr(getattr(ws, "notices", None), "notice", None)
         if err.startswith("store full") and say is not None:
-            say("CAN'T ADD CART", "the store is full", "warn")
+            say("Can't add cart", _store_full(), "warn")
 
     def _recv_file(self, ws, total, window, tmp, fast, console):
         """The body of `recv`: (None, _) once it has printed `RECV done`,
@@ -1784,7 +2003,7 @@ class DevChannel:
             print("moy-err %s: %s" % (rel, err))
             say = getattr(getattr(ws, "notices", None), "notice", None)
             if err.startswith("store full") and say is not None:
-                say("CAN'T ADD CART", "the store is full", "warn")
+                say("Can't add cart", _store_full(), "warn")
             return
         try:
             os.remove(dst)
@@ -1827,7 +2046,8 @@ class DevChannel:
             return
         if cmd == "state":
             import json
-            print("STATE %s" % json.dumps(_remote_state(ws)))
+            keys = parts[1].split(",") if len(parts) > 1 else None
+            print("STATE %s" % json.dumps(_remote_state(ws, keys)))
             return
         if cmd == "run":
             # The lookup is ws.home.launch_named -- the SAME body the browser's PLAY
@@ -1966,6 +2186,18 @@ class DevChannel:
             except ImportError:
                 esp32 = None
             print(heapcaps_line(esp32, gc))
+            return
+        if cmd == "sram":
+            try:
+                import esp32
+                import moy_kernel
+            except ImportError:
+                esp32 = moy_kernel = None
+            try:
+                import moycore
+            except ImportError:
+                moycore = None
+            print(sram_line(esp32, moy_kernel, moycore))
             return
         if cmd == "mem":
             import gc

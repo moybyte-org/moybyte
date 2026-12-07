@@ -70,7 +70,8 @@ class Decision(ctypes.Structure):
 class Geom(ctypes.Structure):
     _fields_ = [(n, ctypes.c_int) for n in ("w", "h", "fb_w", "fb_h", "rot", "swap", "touch")] \
         + [("band", ctypes.c_void_p), ("band_rows", ctypes.c_int),
-           ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t)]
+           ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
+           ("band_out", ctypes.c_void_p), ("band_ctx", ctypes.c_void_p)]
 
 
 COLS = 64
@@ -612,6 +613,21 @@ class _Scr(ctypes.Structure):
     _fields_ = [("fb", ctypes.c_void_p), ("fb_w", ctypes.c_int), ("w", ctypes.c_int),
                 ("h", ctypes.c_int), ("rot", ctypes.c_int), ("swap", ctypes.c_int),
                 ("band", ctypes.c_void_p), ("band_rows", ctypes.c_int),
+                ("out", ctypes.c_void_p), ("out_ctx", ctypes.c_void_p),
                 ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
                 ("px", ctypes.c_void_p), ("stride", ctypes.c_int), ("y0", ctypes.c_int),
-                ("y1", ctypes.c_int), ("fails", ctypes.c_int)]
+                ("y1", ctypes.c_int), ("dx0", ctypes.c_int), ("dx1", ctypes.c_int),
+                ("fails", ctypes.c_int)]
+
+
+def test_the_watchdog_s_reason_fits_the_record_whole():
+    """moy_wd.c formats the task watchdog's reason into the record's `what`
+    with the board's timeout: every timeout a board can set (ESP-IDF's
+    range ends at 60 s) reads whole, never cut to "no frame in 1"."""
+    import json
+    with open(os.path.join(KERNEL, "moy_crash.h"), encoding="utf-8") as f:
+        cap = int(next(ln.split()[2] for ln in f if ln.startswith("#define MOY_CRASH_WHAT_LEN")))
+    with open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json"),
+              encoding="utf-8") as f:
+        hung = json.load(f)["strings"]["recovery.hung"]
+    assert len(hung.replace("%u", "60")) < cap, (hung, cap)

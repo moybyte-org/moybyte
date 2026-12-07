@@ -20,12 +20,12 @@ WHOLE, ELLIPSIS, CUT = 0, 1, 2          # moy_ui.h's MOY_UI_FIT_*
 
 # The keys an input has, spelled as a hint spells a key out (moy_ui.h's
 # moy_ui_hints): any key of the desk keyboard; the T-Deck's keyboard (its
-# letters, Shift, Sym, Alt, Mic, Del, Space, enter and the trackball); the
+# letters, Shift, Sym, Alt, Mic, backspace, Space, enter and the trackball); the
 # browser's on-screen gamepad (the stick, A, B and its menu key, Start;
 # docs/history/ui_api_2026-10.md, "Hints"). A hint that spells another out names a
 # key the board does not have.
 _TDECK = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") | {
-    "Shift", "Sym", "Alt", "Mic", "Del", "Space", "space", "enter", "left", "right", "up", "down",
+    "Shift", "Sym", "Alt", "Mic", "backspace", "Space", "space", "enter", "left", "right", "up", "down",
     "ball", "ball_lr", "WASD"}
 _PAD = {"A", "B", "Start", "left", "right", "up", "down", "dpad_lr"}
 KEYS = {"tdeck": _TDECK, "pad": _PAD}
@@ -34,14 +34,15 @@ KEYS = {"tdeck": _TDECK, "pad": _PAD}
 # the input in use does it with (moy_ui_hint_keys), which the check reads
 # as the band spells them.
 ACTIONS = ("confirm", "back", "change", "tabs", "menu", "cancel", "flip", "rotate", "shift", "clear",
-           "copy", "more", "search", "move", "scroll")
+           "copy", "more", "search", "move", "scroll", "options")
 INPUTS = ("keys", "tdeck", "pad", "touch")     # moy_ui.h's MOY_UI_INPUT_*
 
 # The keys an action's row names that its input lacks, each with why: the
-# gamepad column is a physical pad's, whose shoulders (tabs) and Y (more)
-# the browser's on-screen pad has none of (docs/history/ui_api_2026-10.md, "Hints";
-# no board declares a physical pad, #98).
-ACT_BEYOND = {"pad": {"L", "R", "Y"}}
+# gamepad column is a physical pad's (a USB or BLE pad, THE PAD in
+# native/moy_input/moy_hid.h, the simulator's and the browser's Gamepad
+# API's), whose shoulders (tabs), X (options) and Y (more) the browser's
+# on-screen pad has none of (docs/history/ui_api_2026-10.md, "Hints").
+ACT_BEYOND = {"pad": {"L", "R", "X", "Y"}}
 
 # Stops that hold other stops: one's box over another's is nesting, not
 # overlap.
@@ -84,7 +85,7 @@ def fits(eng, content):
     lies inside the frame's columns, past which the window cuts it."""
     out = []
     x0, x1 = content[0], content[0] + content[2]
-    for key, kind, how, x, y, w, room, text in set(eng.fits()):
+    for key, kind, how, x, y, w, _h, _clip, room, text in set(eng.fits()):
         if how == CUT:
             out.append("%s %r: %r is %d px in a room of %d, cut with no ellipsis"
                        % (kind, key, text, w, room))

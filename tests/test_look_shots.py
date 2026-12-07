@@ -114,9 +114,16 @@ def test_the_checks_fail_what_round_2_found():
     assert not L._clean(138) and not L._clean(96)
     assert round(L.contrast((255, 255, 255), (0, 0, 0)), 2) == 21.0
     assert round(L.contrast((255, 255, 255), (255, 230, 0)), 2) == 1.27
-    assert L.bar_parity([("moy", "c", "dark", (35, 1)), ("moy", "c", "light", (32, 1))]) \
+    def bars(clock_x, screens=0):
+        cells = (("clock", (clock_x, 0, 35, 28), None, 2),)
+        if screens:
+            cells = (("screens", (200, 6, 30, 16), screens, 2),) + cells
+        return (35, (("top", (0, 0, 320, 28), 5, cells),))
+    assert L.bar_parity([("moy", "c", "dark", bars(283)), ("moy", "c", "light", bars(280))]) \
         == [("bar parity", False, "moy on c, modes dark/light")]
-    assert L.bar_parity([("moy", "c", "dark", (35, 1)), ("moy", "c", "light", (35, 1))])[0][1]
+    assert L.bar_parity([("moy", "c", "dark", bars(283)), ("moy", "c", "light", bars(283))])[0][1]
+    # a scene showing two screens bears the indicator: no mode's bar to match
+    assert L.bar_parity([("moy", "c", "dark", bars(283, 2)), ("moy", "c", "light", bars(283))]) == []
 
 
 def test_pads_measures_a_pills_ink():
@@ -194,8 +201,8 @@ def test_a_long_press_opens_the_card_menu_and_the_check_says_so(tmp_path):
 
 
 def test_a_long_press_that_opens_nothing_fails_the_run(tmp_path, monkeypatch):
-    from runtime import launcher_layer
-    assert L.PRESS_MS > launcher_layer.LONG_PRESS_MS
+    from runtime import ui_draw
+    assert L.PRESS_MS > ui_draw.LONG_PRESS_MS
     monkeypatch.setattr(L, "PRESS_MS", 200)              # a tap, not a long press
     failed = []
     L.run(str(tmp_path), ["moy-dark_handheld_home_long-press"], quiet=True, kit=True,

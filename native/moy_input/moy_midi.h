@@ -6,7 +6,7 @@
 //
 //   UART  a leased UART's bytes, read by a task of the driver's own off the
 //         UART's FIFO (31250 baud on the wire, any rate a converter speaks)
-//   USB   a USB-MIDI device's 4-byte event packets (native/p4/moy_usb)
+//   USB   a USB-MIDI device's 4-byte event packets (native/moy_usb)
 //   BLE   a BLE-MIDI peripheral's notifications (the `ble` API's), each a
 //         header, timestamps and messages
 //

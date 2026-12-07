@@ -240,6 +240,9 @@ class _Station:
     def status(self):
         return (True, self.on, "192.168.1.155") if self.on else (False, None, None)
 
+    def link(self):
+        return 3 if self.on else 1
+
     def known(self):
         return list(self.saved)
 
@@ -267,6 +270,7 @@ def _open_wifi(nets=True):
 
 def _open_wifi_popover(ws):
     ws.wifi = _Station()
+    ws.look.apply_layout()              # the bar lays out the glyph the frame would
     ws._golden_popover = True           # the goldens' settle leaves it open
     ws.widget_tap("wifi")
 
@@ -481,8 +485,9 @@ STALE_TOGGLE_HINT = ("the old rows page drew its hints before its rows, so the f
                      "turned still offered the turn it had just made (Turn off on a toggle now off); "
                      "the port's hints are the toggle's as it now is")
 
-CUT_ENDS_IN_ELLIPSIS = ("a value row's label wider than its room ends in an ellipsis (the toolkit's "
-                        "row), where the old row cut it hard: the SSH host key's line")
+CHAR_WRAP_FILLS = ("the SSH host key's fingerprint (wrap=\"char\") breaks where its glyphs fill the "
+                   "label's line (moy_ui_api_label_fit), whole on every line, where the old page broke "
+                   "it elsewhere")
 
 LICENCES_K5 = ("Licences is a uitree page that takes the engine's layout (owner ruling K5): its "
                "frames are the port's, reviewed as side-by-sides and re-baked in its goldens")
@@ -514,6 +519,10 @@ PAGE_THUMB = ("the old flowing page drew no thumb where its rows ran past its ro
 
 RING_ROOM = ("a button across the page's whole width stood with its focus ring past the page's edges, "
              "cut there; a stacked button now stands its ring's reach in from them (moy_ui_api_button)")
+
+UPDATE_MISHAP = ("an update that did not take was three hand-split rows, its cause cut at 26 characters; "
+                 "it is the toolkit's empty page with Moy's picture: what happened, what it means, and "
+                 "the cause whole (update_ui.MISHAP)")
 
 # The steps of a run that a page's thumb moves (PAGE_THUMB), by run.
 PAGE_THUMB_STEPS = {
@@ -568,12 +577,13 @@ RUNS = (
     ("settings_tz-desk", "settings_tz", "p4_1024x600_cs2_fs1_windowed",
      ["k:down", "k:down", "k:down", "k:a", "f:2", "k:a", "back"]),
     # each browser by name and day, one forgotten, then Remove all; the host
-    # key's fingerprint cut to the page's width
+    # key's fingerprint broken to the label's width
     ("settings_paired-tdeck", "settings_paired", "tdeck_320x240_fs1_dark",
      ["k:down", "k:a", "f:2", "k:down", "k:a", "f:2", "back"],
-     {i: (NO_FALSE_HINT + "; " if i >= 5 else "") + CUT_ENDS_IN_ELLIPSIS for i in range(7)}),
+     {i: (NO_FALSE_HINT + "; " if i >= 5 else "") + CHAR_WRAP_FILLS for i in range(7)}),
     ("settings_paired-desk", "settings_paired", "p4_1024x600_cs2_fs1_windowed",
-     ["k:down", "k:down", "k:a", "f:2", "k:down", "k:a", "f:2"], dict.fromkeys(range(6), RING_ROOM)),
+     ["k:down", "k:down", "k:a", "f:2", "k:down", "k:a", "f:2"],
+     {**dict.fromkeys(range(6), RING_ROOM + "; " + CHAR_WRAP_FILLS), **dict.fromkeys((6, 7), CHAR_WRAP_FILLS)}),
     ("settings_paired_none-big", "settings_paired_none", "big_960x720_fs3_dark", ["k:down", "back"],
      {0: NO_FALSE_HINT, 1: NO_FALSE_HINT}),
     # the image on the card: A installs it a chunk a frame, B stops the
@@ -581,7 +591,7 @@ RUNS = (
     ("update_sd-tdeck", "update_sd", "tdeck_320x240_fs1_dark", ["k:a", "f:3", "k:b"]),
     ("update_sd-desk", "update_sd", "p4_1024x600_cs2_fs1_windowed", ["k:a", "f:3", "k:b"]),
     # none on the card: the error, which A leaves as B does
-    ("update_sd_none-tdeck", "update_sd_none", "tdeck_320x240_fs1_dark", ["k:a"]),
+    ("update_sd_none-tdeck", "update_sd_none", "tdeck_320x240_fs1_dark", ["k:a"], {0: UPDATE_MISHAP}),
     # the check finds one: A downloads it, B cancels
     ("update_online-tdeck", "update_online", "tdeck_320x240_fs1_dark", ["k:a", "f:2", "k:b"]),
     ("update_online-big", "update_online", "big_960x720_fs3_dark", ["k:a", "k:b"]),

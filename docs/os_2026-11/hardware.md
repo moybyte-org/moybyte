@@ -143,7 +143,7 @@ whose driver has a C face safe on any task are the kernel's handle table's
 `http`, `usb`, `ble` and `media`, over their drivers' verbs in
 `native/moy_net/moy_lora_dev.c`, `native/moy_audio/moy_mic_dev.c`,
 `native/moy_input/moy_midi_dev.c`, `native/moy_net/moy_fetch_dev.c`,
-`native/p4/moy_usb/moy_usb_dev.c`, `native/moy_input/moy_gatt_dev.c` and
+`native/moy_usb/moy_usb_dev.c`, `native/moy_input/moy_gatt_dev.c` and
 `native/moy_media/moy_media_dev.c`, an
 `http` handle holding the radio's book
 under its process's pid), served on the calling
@@ -244,7 +244,10 @@ is its run grant's, `moy_app_grant_folder`).
   overlay, drawn over everything but the cursor and turned off by nothing
   (`devices.MIC`, read by the WM's overlay signature), and the kernel's
   copy over a run it drives (`moy_chrome_overlay_draw`, which reads
-  `moy_mic_owner`).
+  `moy_mic_owner`). In the browser the page's microphone is the producer
+  (`firmware/web_runner/page_link.py`, MicLink): 11,025 Hz, the clips' rate,
+  while the page says it can record (getUserMedia, an input, the permission
+  not denied), streamed only while a process holds it.
 - **`lora`** (`native/moy_net/moy_lora.h`, the T-Deck and the Zero): the
   SX1262, raw packets with RSSI and SNR, and LoRaWAN 1.0.x class A OTAA on
   EU868 over the OS's MAC (`moy_lorawan.h`, `moy_aes.h`), its receive
@@ -266,18 +269,28 @@ is its run grant's, `moy_app_grant_folder`).
   An app's own GATT server is not offered: NimBLE takes its services before
   the host starts.
 
-- **`usb`** (`native/p4/moy_usb/moy_usb.h`, #83, the P4 boards: their
-  `usb_host` row): the USB Host Library on the high-speed OTG port, which
+- **`usb`** (`native/moy_usb/moy_usb.h`, #83, the P4 boards: their
+  `usb_host` row; on the T-Deck and the CoreS3 the host is Settings' USB
+  gamepad's alone, its port being the dev channel's, and an open answers
+  `-EBUSY`): the USB Host Library on the high-speed OTG port, which
   MicroPython's TinyUSB device no longer takes (`MICROPY_HW_ENABLE_USBDEV`
-  0), started at the first open with its two tasks. Each device enumerates
-  into a table (address, class, VID, PID, product name); the OS drives the
-  first HID interface (a boot keyboard or mouse put in its boot protocol;
+  0), started at boot for the console's own input (`moy_usb_console`) or
+  at the first open, with its two tasks. Each device enumerates into a
+  table (address, class, VID, PID, product name); the OS drives every HID
+  interface of a device (its report map read, `native/moy_input/moy_hidrep.h`;
   each report kept and announced), CDC-ACM serial (line coding, DTR and
   RTS, bytes both ways) and USB-MIDI (its event packets, which `midi`
-  decodes), and lists any other device by its class. The console's own
-  keyboard and mouse over USB (#83's routing into the input table) are not
-  built: a report reaches only the API's holder. The S3s have no OTG host
-  port (their USB pads are the USB-Serial/JTAG) and no `usb`.
+  decodes), and lists any other device by its class.
+  Every keyboard and mouse on the bus is also the console's own input
+  (the kernel table's `usbhid` source, the BLE keyboard's key events, the
+  pointer with its buttons and wheel, media keys), and every pad a
+  controller of its own (`usbpad`, `usbpad2`), the holder or not
+  (`moy_usb.h`, THE CONSOLE'S OWN INPUT and A PAD; which pads work is
+  `docs/controllers.md`). The bus runs at full speed at
+  most, and what a hub's devices do is that header's THE BUS.
+  The S3s have no OTG host port (their USB pads are the USB-Serial/JTAG)
+  and no `usb`; neither has the Elecrow P4, whose high-speed port is not
+  routed to a host connector.
 - **`midi`** (`native/moy_input/moy_midi.h`): ports on three transports,
   each message a MIDI record (status, two data bytes, the port). A UART
   port is a leased UART row (the P4s' `uart1`; `lease:uart1` beside
@@ -319,8 +332,9 @@ exists, and offer no leases (refused at install, as on the wrong board); a
 host test offers a named board's rows over the stand-in
 (`leases.stand_in`, `runtime/host/lease_sim.py`), whose pins live in the C
 table's own stand-in. The
-browser's exception is pins over the Zero's sync RPC, which is the lease
-model with the board at the end of a cable.
+browser's exceptions are pins over the Zero's sync RPC, which is the lease
+model with the board at the end of a cable, and `mic`, whose producer is the
+page's microphone (the `mic` row above).
 
 **The rows' shape.** `[hardware]` holds `chip_gpio` (the chip's list) and
 `unused`; each `[[hardware.resource]]` row a `name`, a `class`, its `pins`
@@ -588,8 +602,9 @@ included: Play/Pause, Play and Pause, Scan Next and Previous while the list
 plays, Volume Increment and Decrement by 10; with no run a key does nothing and starts
 none. A BLE keyboard's two-byte
 Consumer Control report posts them (`native/moy_input/moy_hid.h`), and so do
-the host simulator's media keys; the T-Deck's keyboard, the P4s' USB host
-(a process's `usb` device, not console input) and the browser post none.
+the host simulator's media keys, and so does a USB keyboard's or
+receiver's consumer report on the P4s' USB host; the T-Deck's keyboard and
+the browser post none.
 **Permissions:** `media` for a file or the console's own library;
 `media:url` and `http` for a URL (a `play(url)` without `http` would be a
 fetch of any URL by an app that never asked for the network). **Through an
@@ -634,7 +649,7 @@ moybyte.brightness(level=None) -> level   needs "brightness"
 moybyte.mic.read(buf) -> n             PCM16 mono at the board's rate; needs "mic"
 moybyte.gps() -> (lat, lon, alt, t_us) | None
 moybyte.http.get(url, cap, on_done) -> Request: state() / body() / readinto(buf) / close()
-moybyte.http.stream(url, window) -> Stream: state() / available() / ended() / readinto(buf) / close()   a body of any length through a window
+moybyte.http.stream(url, window, start=0) -> Stream: state() / available() / ended() / readinto(buf) / close()   a body of any length through a window, from byte `start` on
 moybyte.lora.config(...) / listen() / send(bytes) / recv(into) -> (n, rssi, snr) | None   raw packets (§1)
 moybyte.lora.join(dev_eui, join_eui, app_key) / uplink(port, bytes) / downlink(into) -> (n, port) | None / busy()
 moybyte.ble.scan() / connect(addr) / find(uuid) / read(h) / write(h, bytes) / subscribe(h) / advertise(name, data)

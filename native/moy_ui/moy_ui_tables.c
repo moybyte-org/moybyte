@@ -1551,6 +1551,7 @@ const moy_theme_leaf_t moy_theme_leaves[MOY_THEME_LEAVES] = {
     {MOY_THEME_LK_BITS, 0, 0, INT32_MIN},  // icons.pixel_slots.1
     {MOY_THEME_LK_BITS, 0, 0, INT32_MIN},  // icons.pixel_slots.2
     {MOY_THEME_LK_BITS, 0, 0, INT32_MIN},  // icons.pixel_slots.3
+    {MOY_THEME_LK_BITS, 0, 0, INT32_MIN},  // icons.pixel_slots.4
     {MOY_THEME_LK_TEXT, 0, 0, INT32_MIN},  // pointer
     {MOY_THEME_LK_TEXT, 0, 0, INT32_MIN},  // fam
     {MOY_THEME_LK_INT, 100, 900, INT32_MIN},  // w_med
@@ -1820,6 +1821,7 @@ const char *const moy_theme_leaf_names[MOY_THEME_LEAVES] = {
     "icons.pixel_slots.1",
     "icons.pixel_slots.2",
     "icons.pixel_slots.3",
+    "icons.pixel_slots.4",
     "pointer",
     "fam",
     "w_med",
@@ -2045,20 +2047,20 @@ const moy_theme_field_t moy_theme_fields[MOY_THEME_LOOK_FIELDS] = {
     {"icons.kind", MOY_THEME_FT_ENUM, 1, 246},
     {"icons.set", MOY_THEME_FT_TEXT, 1, 247},
     {"icons.swap", MOY_THEME_FT_TEXT, 1, 248},
-    {"icons.pixel_slots", MOY_THEME_FT_SLOTS, 4, 249},
-    {"pointer", MOY_THEME_FT_TEXT, 1, 253},
-    {"fam", MOY_THEME_FT_TEXT, 1, 254},
-    {"w_med", MOY_THEME_FT_INT, 1, 255},
-    {"w_semi", MOY_THEME_FT_INT, 1, 256},
-    {"w_bold", MOY_THEME_FT_INT, 1, 257},
-    {"sizes.hh.title", MOY_THEME_FT_INT, 1, 258},
-    {"sizes.hh.key", MOY_THEME_FT_INT, 1, 259},
-    {"sizes.hh.op", MOY_THEME_FT_INT, 1, 260},
-    {"sizes.hh.result", MOY_THEME_FT_INT, 1, 261},
-    {"sizes.dk.title", MOY_THEME_FT_INT, 1, 262},
-    {"sizes.dk.key", MOY_THEME_FT_INT, 1, 263},
-    {"sizes.dk.op", MOY_THEME_FT_INT, 1, 264},
-    {"sizes.dk.result", MOY_THEME_FT_INT, 1, 265},
+    {"icons.pixel_slots", MOY_THEME_FT_SLOTS, 5, 249},
+    {"pointer", MOY_THEME_FT_TEXT, 1, 254},
+    {"fam", MOY_THEME_FT_TEXT, 1, 255},
+    {"w_med", MOY_THEME_FT_INT, 1, 256},
+    {"w_semi", MOY_THEME_FT_INT, 1, 257},
+    {"w_bold", MOY_THEME_FT_INT, 1, 258},
+    {"sizes.hh.title", MOY_THEME_FT_INT, 1, 259},
+    {"sizes.hh.key", MOY_THEME_FT_INT, 1, 260},
+    {"sizes.hh.op", MOY_THEME_FT_INT, 1, 261},
+    {"sizes.hh.result", MOY_THEME_FT_INT, 1, 262},
+    {"sizes.dk.title", MOY_THEME_FT_INT, 1, 263},
+    {"sizes.dk.key", MOY_THEME_FT_INT, 1, 264},
+    {"sizes.dk.op", MOY_THEME_FT_INT, 1, 265},
+    {"sizes.dk.result", MOY_THEME_FT_INT, 1, 266},
 };
 
 const uint16_t moy_theme_field_order[MOY_THEME_LOOK_FIELDS] = {

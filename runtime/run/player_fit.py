@@ -2,6 +2,7 @@
 #   _nativize             a cart's source with @micropython.native over every top-level def
 #   _verdict              a run's cart by the kernel's VM-free rule
 #   _exc_cart_line        the cart line a Python exception was raised at
+#   _unbound_hint         what to do when a function changed a module name without `global`
 #   _compiled             a compiled ("runtime": "wasm") cart
 #   newer_notice          the notice for a cart built for a newer console
 #   _format_newer         a cart whose format level is above this console's
@@ -30,7 +31,7 @@ import sys
 import chrome_ops as _ch
 from widgets import _err_text
 import moy_carts as _carts
-from moy_store_base import api_above as _api_above
+from moy_store_base import api_above as _api_above, needs_why as _needs_why, needs_text as _needs_text
 import moy_play as _moy_play
 
 
@@ -106,6 +107,127 @@ def _exc_cart_line(exc, fname="<cart>"):
     return getattr(exc, "lineno", None)            # SyntaxError caught at compile
 
 
+# How the console calls each hook: what a hook's own TypeError is told, which
+# MicroPython words without the hook's name ("function takes 0 positional
+# arguments but 1 were given").
+HOOK_CALLS = {"_update": "_update(dt)", "_draw": "_draw()", "_init": "_init()",
+              "_layout": "_layout(w, h, fs)"}
+
+
+def _hook_where(text, hook, src):
+    """An error raised calling `hook` itself, before any of its body ran (a
+    `_update` defined without `dt`, a hook that is not a function): the
+    1-based line that defines it in `src` (a top-level `def hook` or
+    `hook =`), or None, and the error text naming how the console calls it
+    when the error is the call's TypeError."""
+    if text.startswith("TypeError") and hook in HOOK_CALLS:
+        text = text + "; the console calls " + HOOK_CALLS[hook]
+    n = 0
+    for ln in (src or "").split("\n"):
+        n += 1
+        if ln.startswith("def " + hook):
+            rest = ln[4 + len(hook):].lstrip()
+            if rest.startswith("("):
+                return n, text
+        elif ln.startswith(hook):
+            rest = ln[len(hook):].lstrip()
+            if rest.startswith("=") and not rest.startswith("=="):
+                return n, text
+    return None, text
+
+
+def _indent(ln):
+    return len(ln) - len(ln.lstrip())
+
+
+def _words(text):
+    """The identifiers in `text`, in order."""
+    out = []
+    w = ""
+    for ch in text + " ":
+        if ch.isalpha() or ch == "_" or (w and ch.isdigit()):
+            w += ch
+        else:
+            if w:
+                out.append(w)
+            w = ""
+    return out
+
+
+def _assigned(ln):
+    """The names a line of source binds: the left of its `=` or augmented
+    `+=`-style assignment, or a `for` loop's names."""
+    st = ln.strip()
+    if st.startswith("for ") and " in " in st:
+        return _words(st[4:st.index(" in ")])
+    i = 0
+    n = len(st)
+    while i < n:
+        ch = st[i]
+        if ch in "\"'#(":
+            return ()
+        if ch == "=":
+            if i + 1 < n and st[i + 1] == "=":
+                return ()
+            if i and st[i - 1] in "<>!=":
+                return ()
+            return _words(st[:i])
+        i += 1
+    return ()
+
+
+def _unbound_hint(text, src, line):
+    """The error text a cart dies with when a function changes a module-level
+    name it did not declare `global` (#87): CPython's `UnboundLocalError`,
+    MicroPython's `NameError: local variable referenced before assignment`,
+    which names no variable. It says what to do -- "`score` is changed inside
+    `_update`: add `global score` at the top of `_update`" -- when `line`
+    (1-based, in `src`) is in a function that assigns a name the module
+    assigns too; any other text comes back as it was."""
+    if not (text.startswith("UnboundLocalError")
+            or (text.startswith("NameError") and "before assignment" in text)):
+        return text
+    lines = (src or "").split("\n")
+    if line is None or not 1 <= line <= len(lines):
+        return text
+    at = _indent(lines[line - 1])
+    fn = None
+    i = line - 1
+    while i >= 0:
+        ln = lines[i]
+        st = ln.lstrip()
+        if st.startswith("def ") and _indent(ln) < at:
+            fn = _words(st[4:])[0] if _words(st[4:]) else None
+            break
+        i -= 1
+    if fn is None:
+        return text
+    top = _indent(lines[i])
+    body = []
+    for ln in lines[i + 1:]:
+        if ln.strip() and _indent(ln) <= top:
+            break
+        body.append(ln)
+    module = set()
+    for ln in lines:
+        if ln.strip() and not _indent(ln) and ln[0] not in "#@" \
+                and not ln.startswith("def ") and not ln.startswith("class "):
+            module.update(_assigned(ln))
+    q = text.find("'")
+    if q >= 0 and text.find("'", q + 1) > q:
+        cands = [text[q + 1:text.find("'", q + 1)]]
+    else:
+        mine = set()
+        for ln in body:
+            mine.update(_assigned(ln))
+        cands = [w for w in _words(lines[line - 1]) if w in mine]
+    for name in cands:
+        if name in module:
+            return "`%s` is changed inside `%s`: add `global %s` at the top of `%s`" % (
+                name, fn, name, fn)
+    return text
+
+
 # The cart runtimes a manifest may name besides the console's own Python, and
 # how the runtime-missing panel says each. A build carries a runtime when
 # `ws.runtimes` maps its name to a factory; an absent key is the panel.
@@ -133,10 +255,20 @@ def _compiled(cart):
 # tier's runtime answers `missing(cart)` through one comparison,
 # device/moycore_glue.missing_imports.
 #
-# Both notices' words, and the error panel's, are the kernel's one table
+# A module that imports a name the table has at another type was built
+# against an older type of that verb (`touch(out)` before level 2's
+# `touch(i, out)`), and is refused before it loads on UPDATE_NOTICE: the cart
+# needs its update, which nothing on the console can stand in for. A load the
+# engine refuses for an import at another type (one `missing` cannot see, an
+# extension's) gets the same notice, and no interpreter retries it
+# (device/moycore_glue.WasmRun): it links against the same table.
+#
+# The notices' words, and the error panel's, are the kernel's one table
 # (native/moy_play/moy_chrome.h's THE PANELS' WORDS, #143): chrome_ops's
-# say_title, crash_title, fit_text and newer_text.
+# say_title, crash_title, fit_text and newer_text, and the strings
+# `say.update` and `update.text`.
 _OUT_OF_MEMORY = "out of memory"
+_IMPORT_TYPE = "at that type"
 
 # A compiled cart whose module does not run natively on this console -- none
 # for this chip and compiled-code format, one with no signature whose cart's
@@ -182,7 +314,7 @@ class _Refused(Exception):
 # before any of its code runs, whatever its runtime, on the notice a compiled
 # cart missing an import gets. A `format` that names no level -- Moybyte's own
 # "moybyte-cart-v1", or none -- is a Moybyte cart and runs.
-FORMAT_LEVEL = 1
+FORMAT_LEVEL = 2
 
 
 def _format_newer(cart):
@@ -211,6 +343,25 @@ def newer_notice(missing):
     return _ch.newer_text(missing)
 
 
+def touches(ws):
+    """How many touches at once this console reads (docs/multitouch_2026-12.md
+    5.4): its touch panel's (`ws.touch_panel`, the driver's `max`), 1 for a
+    pointer that is no panel (a mouse), None with no pointer."""
+    n = getattr(getattr(ws, "touch_panel", None), "max", 0)
+    if n:
+        return n
+    return 1 if getattr(ws, "pointer", None) is not None else None
+
+
+def needs_notice(cart, have):
+    """(text, title) of the notice for a cart whose `needs` (moy-spec SPEC.md
+    7.3) a console reading `have` touches at once cannot meet, else None."""
+    title = _needs_why(cart or {}, have)
+    if title is None:
+        return None
+    return _needs_text(cart, have), title + "."
+
+
 def fit_notice(title, need, have):
     """The notice for a cart whose load needs `need` -- (total, largest
     block) -- where the console has `have` -- (free, largest free block):
@@ -223,7 +374,9 @@ def fit_notice(title, need, have):
 
 def _cart_fit(make, cart):
     """(need, have) from a runtime that can say what a cart's load takes
-    (`footprint`) and what it can give (`memory`), or None when it cannot:
+    (`footprint`) and what it can give that load (`memory(cart)`: for a
+    compiled cart, the free its load can count on as the kernel counts it,
+    moy_wasm_footprint.h's moy_wasm_usable_free), or None when it cannot:
     a runtime with no such report, a cart with nothing to measure, or a
     report that failed -- the load then answers for itself."""
     fp = getattr(make, "footprint", None)
@@ -234,7 +387,7 @@ def _cart_fit(make, cart):
         need = fp(cart)
         if need is None:
             return None
-        return need, mem()
+        return need, mem(cart)
     except Exception:  # noqa: BLE001 -- a report is advisory; the load decides
         return None
 
@@ -246,17 +399,24 @@ def _fits(fit):
 
 
 def _cart_missing(make, cart):
-    """What the cart imports that the runtime's table lacks, from a runtime
-    that can say (`missing`), or None: a runtime with no such report, a cart
-    that imports nothing missing, or a report that failed -- the load then
-    answers for itself."""
+    """`(absent, retyped)`: what the cart imports that the runtime's table
+    lacks, and what it has at another type, from a runtime that can say
+    (`missing`); both empty for a runtime with no such report or a report
+    that failed -- the load then answers for itself."""
     fn = getattr(make, "missing", None)
     if fn is None:
-        return None
+        return [], []
     try:
-        return fn(cart) or None
+        return fn(cart)
     except Exception:  # noqa: BLE001 -- a report is advisory; the load decides
-        return None
+        return [], []
+
+
+def _import_retyped(exc):
+    """True for a load refused for an import its table holds at another type
+    (libmoy's moy_wasm_check: "..., which is not in the import table at that
+    type"): the cart's update notice, never the error panel."""
+    return _IMPORT_TYPE in _err_text(exc)
 
 
 def _cart_unbuilt(make, cart):

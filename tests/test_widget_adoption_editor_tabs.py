@@ -151,6 +151,32 @@ def test_code_popups_are_menus_of_the_verbs(tmp_path, monkeypatch):
     assert cl.row_box("def_at", "1") is not None and cl.row_box("def_at", "3") is not None
 
 
+def test_go_to_opens_on_the_word_under_the_caret_or_the_selection(tmp_path):
+    """Go to definition fills its field with the selected word, else the
+    word the caret is in, where a definition has it; else it opens empty."""
+    ws = _editor(tmp_path, "code", sys_size=(480, 320))
+    cl = ws.code_layer
+    ed = ws.editor
+    ed.set_text("def update():\n    draw()\ndef draw():\n    pass")
+    ed.row, ed.col = 1, 6                       # in `draw`
+    cl.run("goto_open")
+    _frame(ws)
+    assert cl.s.goto_q == "draw" and [r.name for r in cl.s.defs] == ["draw"]
+    cl.run("overlay_close")
+    ed.row, ed.col = 0, 4
+    ed.begin_select()
+    ed.col = 10                                 # `update` selected
+    cl.run("goto_open")
+    _frame(ws)
+    assert cl.s.goto_q == "update" and [r.name for r in cl.s.defs] == ["update"]
+    cl.run("overlay_close")
+    ed.sel = None
+    ed.row, ed.col = 3, 6                       # in `pass`, which nothing defines
+    cl.run("goto_open")
+    _frame(ws)
+    assert cl.s.goto_q == "" and [r.name for r in cl.s.defs] == ["update", "draw"]
+
+
 def test_the_crash_popup_is_a_popover_of_the_verbs(tmp_path, monkeypatch):
     """See why's popover (docs/history/look_2026-10.md step 33): a popover of the
     page, hung under the stopped line, never the old dialog shell."""

@@ -1,5 +1,6 @@
 // A cart's pmem record (moy_pmem.h has the format and the contract).
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "moy_fs.h"

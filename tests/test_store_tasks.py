@@ -197,3 +197,52 @@ def test_a_long_walk_lets_another_program_in_between_its_entries(tmp_path, board
     out = done.stdout.splitlines()
     assert out[0] == "tasks True 0 (%d, -1, 0, 0)" % rounds, out
     assert int(out[1].split()[1]) < ms * 1000 // 4, out
+
+
+CATALOGUE = """
+import time, vfs, moy_store
+vfs.mount(moy_store.card_ram(131072), "/v")
+moy_store.mkdir("/v/c")
+moy_store.mkdir("/v/t")
+for i in range(@CARTS@):
+    moy_store.mkdir("/v/c/c%03d.moy" % i)
+    moy_store.publish("/v/c/c%03d.moy/manifest.json" % i, '{"title": "c%d"}' % i)
+    moy_store.publish("/v/c/c%03d.moy/main.py" % i, "x = %d" % i)
+t = time.ticks_us()
+n = len(moy_store.catalogue("/v/c"))
+alone = time.ticks_diff(time.ticks_us(), t)
+moy_store.lock_stats(True)
+moy_store.task("/v/t", @ROUNDS@)
+time.sleep_ms(5)
+for i in range(@SCANS@):
+    moy_store.catalogue("/v/c")
+ok, at, rc, refused = moy_store.task_join()
+holds, hold_us, wait_us, vm_wait_us, waits = moy_store.lock_stats()
+print("scanned", n, ok, at, rc, refused)
+print("alone", alone, wait_us)
+"""
+
+
+@pytest.mark.parametrize("board_model", [False, True])
+def test_the_vms_catalogue_lets_a_program_in_between_its_cart_folders(tmp_path, board_model):
+    """The catalogue (moy_store.catalogue, the VM's scan of a store's cart
+    folders at boot) holds the lock the whole scan and yields between folders
+    (moy_store_yield): a program's op, or the boot animation's band, waits
+    for one folder, never for the scan."""
+    exe = (find_unix_mp("moy_store", board_model=True) if board_model
+           else require_unix_mp("moy_store", why="the store from a task that is not the VM's"))
+    if exe is None:
+        pytest.skip("no 32-bit desktop MicroPython (gcc-multilib)")
+    # A scan of tens of ms, so a waiter's longest wait (one folder, and the
+    # scheduler's jitter on a loaded machine: a few ms) stays far under it.
+    carts, rounds, scans = 1500, 1000, 20
+    script = tmp_path / "catalogue.py"
+    script.write_text(CATALOGUE.replace("@CARTS@", str(carts)).replace("@ROUNDS@", str(rounds))
+                      .replace("@SCANS@", str(scans)))
+    done = subprocess.run([str(exe), "-X", "heapsize=32M", str(script)], capture_output=True,
+                          text=True, timeout=120)
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = done.stdout.splitlines()
+    assert out[0] == "scanned %d %d -1 0 0" % (carts, rounds), out
+    alone, wait = (int(x) for x in out[1].split()[1:])
+    assert wait < alone // 4, out

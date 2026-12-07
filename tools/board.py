@@ -38,12 +38,12 @@
     tools/board.py tdeck wait                   until the desk answers
     tools/board.py guition_p4 c6 URL            flash the C6 radio's slave image
                                                 over ESP-Hosted, reboot onto it
-    tools/board.py pass tdeck p4 [-k EXPR]      build, flash, suite, perf, one table
+    tools/board.py pass tdeck p4 [-k EXPR]      build, flash, suite (its perf checks), one table
                                                 (tools/board_pass.py; --all,
                                                 --skip-build, --no-flash, --shot,
                                                 --no-perf)
-    tools/board.py perf-baseline tdeck --image COMMIT  the pass's perf stage
-                                                alone, on the image a just-booted
+    tools/board.py perf-baseline tdeck --image COMMIT  the perf phases by
+                                                hand, on the image a just-booted
                                                 board has (built from COMMIT):
                                                 recorded `fresh` and set beside
                                                 the last fresh run
@@ -364,6 +364,91 @@ def cmd_py(b, a):
     return status
 
 
+def cmd_touches(b, a):
+    """Sample the touch controller's contacts for `seconds` while someone
+    presses the glass (a stylus, a fingertip, a flat thumb, a palm), then
+    print each contact's sizes in the chip's unit: the numbers a board's
+    palm bounds (MOY_INPUT_TOUCH_SMALL, _LARGE) are set from
+    (docs/multitouch_2026-12.md section 4)."""
+    import time
+    need_console(b, a.board)
+    if a.trace:
+        return touch_trace(b, a)
+    print("max contacts %r, sampling %ds: press now" % (b.pyval("touch.max"), a.seconds))
+    seen = {}
+    end = time.time() + a.seconds
+    while time.time() < end:
+        got = b.pyval("touch.contacts")
+        if b.last_error:
+            print("ERR %s" % b.last_error)
+            return 1
+        for x, y, cid, size, flags in got or ():
+            row = seen.setdefault(cid, [x, y, [], flags])
+            row[3] |= flags
+            if size is not None:
+                row[2].append(size)
+    for cid in sorted(seen):
+        x, y, sizes, flags = seen[cid]
+        if sizes:
+            sizes.sort()
+            print("contact %d at (%d,%d): %d samples, size min %d median %d max %d, flags %#x"
+                  % (cid, x, y, len(sizes), sizes[0], sizes[len(sizes) // 2], sizes[-1], flags))
+        else:
+            print("contact %d at (%d,%d): no size from this chip, flags %#x" % (cid, x, y, flags))
+    return 0
+
+
+# The trace rides the console's frame: a hook on the shell's two-finger
+# recogniser (which reads the contacts first every frame) keeps each change
+# of the set with its time, so the desk runs on while it records and the
+# trace is the set the shell reads. TRACE_CAP bounds it.
+TRACE_CAP = 6000
+TRACE_ON = """
+import time
+from two_fingers import TwoFingers
+_trace = []
+_t0 = time.ticks_ms()
+_last = [None]
+def _traced():
+    c = tuple(touch.contacts)
+    if c != _last[0] and len(_trace) < %d:
+        _trace.append((time.ticks_diff(time.ticks_ms(), _t0), c))
+        _last[0] = c
+    TwoFingers.frame(ws.fingers)
+ws.fingers.frame = _traced
+"""
+
+
+def touch_trace(b, a):
+    """The touch set's every change, timed by the console's frame, as JSON
+    lines in `a.trace`: when contacts land, lift and land again, which a
+    touch rule is checked against. The desk runs on while it records."""
+    import time
+    if not b.pyexec("_ = 1\n_ = 2") or b.pyval("ws._g.__setitem__('touch', touch) or 1") != 1:
+        print("ERR %s" % b.last_error)
+        return 1
+    if not b.pyexec(TRACE_ON % TRACE_CAP):
+        print("ERR %s" % b.last_error)
+        return 1
+    print("max contacts %r, tracing %ds: press now" % (b.pyval("touch.max"), a.seconds))
+    try:
+        time.sleep(a.seconds)
+    finally:
+        b.pyval("delattr(ws.fingers, 'frame') or 1")
+    n = b.pyval("len(ws._g['_trace'])") or 0
+    rows = []
+    for i in range(0, n, 40):
+        rows.extend(b.pyval("ws._g['_trace'][%d:%d]" % (i, i + 40), timeout=20.0) or ())
+    b.pyval("ws._g.pop('_trace') and 1")
+    with open(a.trace, "w") as f:
+        for ms, contacts in rows:
+            f.write(json.dumps({"ms": ms, "c": [list(c) for c in contacts]}) + "\n")
+    ids = {c[2] for _, cs in rows for c in cs}
+    print("%d changes, %d contacts%s -> %s"
+          % (len(rows), len(ids), ", CAPPED" if n >= TRACE_CAP else "", a.trace))
+    return 0
+
+
 def cmd_remove(b, a):
     """Each folder off the store as the console removes a cart
     (push_cart.remove_folders); exit 1 when one is still there."""
@@ -427,7 +512,10 @@ def cmd_sh(b, a):
 def cmd_run(b, a):
     need_desk(b, a.board)
     line = b.cmd("run %s" % a.title, wait_for="REMOTE run", timeout=20.0)
-    if line is None or "no cart match" in line:
+    if line is None:
+        print("no answer to `run %s` in 20 s: `state` says whether it opened" % a.title)
+        return 1
+    if "no cart match" in line:
         print("no cart matches %r -- `py \"[c['title'] for c in ws.carts.all]\"` "
               "lists the shelf; a cart pushed without a rescan is not on it"
               % a.title)
@@ -969,7 +1057,8 @@ def cmd_flash(name, dirs, a):
         refuse_if_held(port)
     t0 = time.monotonic()
     if subprocess.call([sys.executable, os.path.join(HERE, "board_flash.py"),
-                        "flash", d, "--port", port], cwd=ROOT) != 0:
+                        "flash", d, "--port", port]
+                       + (["--wipe-nvs"] if a.wipe_nvs else []), cwd=ROOT) != 0:
         raise BoardError("the flash of %s failed" % name)
     # `tools/board.py pass` reads these two lines for its flash and boot columns.
     print("board flash: written in %.1fs" % (time.monotonic() - t0), flush=True)
@@ -1086,7 +1175,8 @@ ON_THE_CONSOLE = {"state": cmd_state, "py": cmd_py, "run": cmd_run,
                   "leave": cmd_leave, "desk": cmd_desk, "perf": cmd_perf,
                   "pmem": cmd_pmem, "mem": cmd_mem, "tap": cmd_tap,
                   "swipe": cmd_swipe, "open": cmd_open, "tail": cmd_tail,
-                  "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove}
+                  "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove,
+                  "touches": cmd_touches}
 
 
 def _common(ap, default):
@@ -1135,6 +1225,10 @@ def parser(dirs):
                    help="run each as statements (the shared ws._g namespace)")
     p.add_argument("--file", help="a snippet to run first, as statements")
     p.add_argument("--timeout", type=float, default=30.0)
+    p = verb("touches", help="sample the touch contacts' sizes while someone presses")
+    p.add_argument("seconds", type=int, nargs="?", default=20)
+    p.add_argument("--trace", metavar="FILE",
+                   help="record every change of the set, timed by the frame, as JSON lines")
     p = verb("sh", help="run lines in the C shell's serial session (`sh` word)")
     p.add_argument("lines", nargs="+", metavar="LINE")
     p.add_argument("--timeout", type=float, default=60.0,
@@ -1207,6 +1301,8 @@ def parser(dirs):
     p.add_argument("--grep", help="only lines containing this")
     p = verb("flash", help="cable-flash the built image, then wait")
     p.add_argument("--build", action="store_true", help="build it first")
+    p.add_argument("--wipe-nvs", action="store_true",
+                   help="reset NVS too (Bluetooth pairings, Wi-Fi); a flash keeps it")
     p.add_argument("--timeout", type=float, default=WAIT_S)
     p = verb("reboot", help="reset the way this board allows, wait")
     p.add_argument("--soft", action="store_true",

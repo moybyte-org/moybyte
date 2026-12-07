@@ -8,6 +8,7 @@ add_library(usermod_moy_input INTERFACE)
 
 target_sources(usermod_moy_input INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_input.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_tpad.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_touch.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kbd.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_touchdev.c
@@ -15,6 +16,7 @@ target_sources(usermod_moy_input INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_input_task.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_edge.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_hid.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_hidrep.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_ble_task.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_gatt.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_gatt_dev.c

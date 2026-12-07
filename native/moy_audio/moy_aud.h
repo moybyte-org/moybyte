@@ -24,7 +24,7 @@
 //
 // A bank is parsed OUTSIDE the lock into a fresh bank and swapped in under it,
 // so the feeder never waits on a parse: the lock is held for a pointer swap and
-// a voice reset, microseconds, whatever the bank's size.
+// the play's carry onto it, microseconds, whatever the bank's size.
 //
 // Every call returns MOY_AUD_OK or a code; a handle that names no live row is
 // MOY_AUD_STALE and changes nothing.
@@ -56,8 +56,19 @@ enum {
 // A session for `owner` (nonzero) over `bank_json` (`n` bytes, NULL for a
 // silent bank). OK and BANK both leave `*s` live; it is not focused.
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n);
-// Replace the session's bank. Its voices and music stop.
+// Replace the session's bank: an edit of it. What plays goes on where it is,
+// over the new bank's sounds and songs at the same indices (a step or a row
+// keeps its place as a fraction of its length, so a tempo change keeps the
+// beat); a lane of the playing row whose sound changed plays the new one from
+// where the row is, and a sound or song the new bank lacks stops.
 int moy_aud_bank(uint32_t s, const char *bank_json, size_t n);
+// A clip file of the session's cart (SPEC.md 8.4): `frames` signed 16-bit
+// frames at MOY_A_CLIP_RATE, copied, kept under `name` and attached to this
+// bank and every one the session parses after, until the same name comes
+// again or the session closes. Past MOY_A_CLIP_FRAMES only 2 s are kept. At
+// most MOY_A_CLIP_FILES names: past that FULL, unless one is no longer in the
+// bank, whose slot it takes.
+int moy_aud_clip(uint32_t s, const char *name, const int16_t *pcm, size_t frames);
 // Make `s` the audible session; 0 focuses none. The first focus of a live
 // session starts the board's output (moy_aud_out_start), never earlier.
 int moy_aud_focus(uint32_t s);
@@ -113,6 +124,12 @@ void moy_aud_render(int16_t *out, int n);
 // The media service sets it.
 typedef void (*moy_aud_bg_fn)(int16_t *out, int n, int console, int duck);
 void moy_aud_bg(moy_aud_bg_fn fn);
+// The stream let go if it is still `fn` (another may have taken its place).
+void moy_aud_bg_end(moy_aud_bg_fn fn);
+// The output frames the mix has rendered: inside a background stream's call,
+// the place in the output of the call's first frame (moy_aud_out_clock's
+// count).
+uint32_t moy_aud_rendered(void);
 // THE STEREO OUTPUT (a board's MOY_AUDIO_STEREO: the P4s'). The sessions mix
 // at the mix's rate, mono, as on every board; the feeder takes `n` frames (n
 // even) of 16-bit stereo, interleaved, at twice that rate: the sessions'
@@ -203,6 +220,14 @@ int moy_aud_out_start(void);    // idempotent; the state it leaves
 int moy_aud_out_rate(void);
 int moy_aud_out_channels(void);
 int moy_aud_out_state(const char **why);
+// How far ahead of the speaker the mix renders once the output runs, ms: its
+// DMA ring and one block (0 where there is no output).
+int moy_aud_out_lead_ms(void);
+// THE SPEAKER'S CLOCK: output frame `*frame` (moy_aud_rendered's count) is
+// heard at `*heard_us` (moy_now_us's clock), as of the feeder's last write:
+// that write's end plus the DMA ring, which a frame written into a buffer
+// the DMA has just sent waits out whole. False while no output runs.
+bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us);
 // The AUDIORATE line (the speaker's rate against the mix's, the seam, the
 // ring's misses, the lock and the trigger latency, and the render-ahead stream
 // as queued/played/starved/room), written into `buf`, once

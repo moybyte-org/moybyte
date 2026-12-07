@@ -18,7 +18,7 @@ from runtime import bar_layer as BL
 from runtime import bar_ui, layout_base, shell_layout
 from runtime.layout_base import DEFAULT_BARS, LayoutBase
 from test_content_rect import _inside, _layouts, _open_every_surface, _rect_map, _settle, _tap
-from ws_helpers import build_desktop_ws, build_ws
+from ws_helpers import build_desktop_ws, build_ws, full_cluster
 from ws_helpers import boot_on_fixture, fixture_theme, use_theme
 
 @pytest.fixture(autouse=True)
@@ -250,6 +250,8 @@ def test_the_desk_keeps_icons_windows_and_chips_off_a_side_bar(tmp_path):
     assert label == "Calc"                                # (its icon alone draws; its title is whole)
     wm.focus_key = None
     _tap(ws, r[0] + 2, r[1] + 2)
+    ws.pointer.down = False                               # a chip taps as it comes up
+    ws.router.handle_pointer()
     assert wm.focus_key == key
 
 
@@ -299,7 +301,7 @@ def test_moys_bar_is_the_moy_button_then_status(tmp_path, desk):
     (docs/history/look_2026-10.md step 27a);
     the handheld bar 28 rows (`hhbar.h`), the desk's 40, and the same on a
     theme with no look, which takes Moy's flat."""
-    ws = _looked_ws(tmp_path, desk=desk)
+    ws = full_cluster(_looked_ws(tmp_path, desk=desk))
     L = ws.layout
     assert L.status_h == (40 if desk else 28)
     names = _names_of(L.bars)[0]
@@ -403,8 +405,8 @@ def test_the_status_clusters_ink_is_one_gap_apart(tmp_path, config, lo, hi, mode
     import test_shell_goldens as g
     moy_ui.theme_uninstall()
     try:
-        ws = g._build(dict(g.CONFIGS[config], variant=mode, theme="moy"),
-                      str(tmp_path / "carts"))
+        ws = full_cluster(g._build(dict(g.CONFIGS[config], variant=mode, theme="moy"),
+                                   str(tmp_path / "carts")))
         ws.home.go_home()
         ws.frame(1 / 30)
         bl = ws.bar_layer

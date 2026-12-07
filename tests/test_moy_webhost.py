@@ -35,6 +35,7 @@ MODULES = ROOT / "device"
 sys.path.insert(0, str(MODULES))
 
 import moy_webhost as wh                                       # noqa: E402
+import console_webhost as cw                                   # noqa: E402
 from runtime import net_binding as nb                           # noqa: E402
 from tools.board_config import runtime_file
 from ws_helpers import settle_badges  # noqa: E402
@@ -236,6 +237,46 @@ def test_a_theme_packages_font_crosses_both_ways_as_its_bytes(tmp_path):
     assert _json(resp) == {"ok": 2, "err": []}, resp
     assert (root / "dusk.moy" / "ui.fnt").read_bytes() == font
     assert (root / "dusk.moy" / "parts.moygfx").read_bytes() == sheet
+
+
+def test_a_recorded_sound_crosses_from_the_browser_to_the_board_and_back(tmp_path):
+    """A cart's recording (SPEC.md 8.4: `{"clip": "clip_00.pcm"}` in its
+    sounds.json, 16-bit mono at 11,025 Hz) through the real wire both ways:
+    the browser's watcher (runtime/carts/moy_sync_watch's StoreWatcher) ships it
+    in BINARY_PART pieces to the board's POST /sync (moy_sync_apply.c), and
+    the board's pull (moy_webhost.c) hands it back as its bytes. Two full
+    seconds of samples are no UTF-8, so a text rule loses it on either side."""
+    import base64
+    from runtime.carts import moy_sync_watch
+    pcm = bytes((i * 151 + (i >> 8)) & 255 for i in range(44100))
+    sounds = '{"sfx": [{"clip": "clip_00.pcm", "name": "Recording"}], "music": []}'
+    web = tmp_path / "web"
+    (web / "hop.moy").mkdir(parents=True)
+    (web / "hop.moy" / "manifest.json").write_text('{"title": "Hop"}')
+    (web / "hop.moy" / "sounds.json").write_text(sounds)
+    (web / "hop.moy" / "clip_00.pcm").write_bytes(pcm)
+    board = _store(tmp_path)
+    h = wh.WebHost(str(board))
+    w = moy_sync_watch.StoreWatcher(str(web))
+    w._snap = {}                          # a fresh page: everything is new
+    w.sweep()
+    sent = []
+    while True:
+        body = w.take_json()
+        if not body:
+            break
+        doc = json.loads(body)
+        sent.extend(doc["ops"])
+        got = _json(h.handle_http("POST", "/sync", body.encode()))
+        assert got == {"ok": len(doc["ops"]), "err": []}, got
+        w.ack(True)
+    clip = [o for o in sent if o["p"] == "hop.moy/clip_00.pcm"]
+    assert len(clip) > 2 and all("b" in o for o in clip[:-1]) and clip[-1].get("pub"), clip
+    assert (board / "hop.moy" / "clip_00.pcm").read_bytes() == pcm
+    assert (board / "hop.moy" / "sounds.json").read_text() == sounds
+    b = _pull(board)
+    assert base64.b64decode(b["hop.moy/clip_00.pcm"]["b"]) == pcm
+    assert b["hop.moy/sounds.json"] == sounds
 
 
 def test_a_loose_file_beside_the_carts_is_not_a_cart(tmp_path):
@@ -988,6 +1029,8 @@ def test_a_sync_names_each_folder_once_and_every_one_past_the_list(tmp_path):
     root = _store(tmp_path)
     hits = []
     h = wh.WebHost(str(root), on_sync=hits.append)
+    h.poll()            # the kernel's list is the process's: drain an earlier test's
+    hits.clear()
     h.handle_http("POST", "/sync", _batch(
         {"p": "a.moy/manifest.json", "t": "{}"},
         {"p": "a.moy/cover.png", "t": "x"}))
@@ -1323,7 +1366,7 @@ def test_make_webhost_reads_the_wifi_service_lazily():
         wifi = None
 
     ws = _WS()
-    host = wh.make_webhost(ws, "/moy/carts", "/moy/web")
+    host = cw.make_webhost(ws, "/moy/carts", "/moy/web")
     ws.wifi = _Wifi2()                    # attached AFTER construction
     assert host._dial() is True and dialled == ["home"]
 
@@ -1415,17 +1458,17 @@ def test_the_sign_in_folder_is_read_at_START_not_at_construction(tmp_path):
             return None
 
     w = _WS()
-    real = wh._system_dir
-    wh._system_dir = lambda ws: (seen.append(1), real(ws))[1]
+    real = cw._system_dir
+    cw._system_dir = lambda ws: (seen.append(1), real(ws))[1]
     try:
-        host = wh.make_webhost(w, str(carts), port=0)
+        host = cw.make_webhost(w, str(carts), port=0)
         assert not seen and host.auth is None, "make_webhost read the folder at construction"
         w.carts_root = str(carts)
         host.start(ip="10.0.0.7")
         assert seen and host.auth == str(tmp_path / "sd" / "moybyte" / "system")
         assert len(nb.web_auth(host.auth)) == 32, "the sign-in has no board id"
     finally:
-        wh._system_dir = real
+        cw._system_dir = real
         host.stop()
 
 
@@ -1566,7 +1609,7 @@ def test_every_board_wires_the_release_to_the_socket(tmp_path):
     """make_webhost is the ONE injection every board takes, so the lease's
     release lives there and not in four board files."""
     ws = _ws(tmp_path)
-    h = wh.make_webhost(ws, str(_store(tmp_path)), port=free_port())
+    h = cw.make_webhost(ws, str(_store(tmp_path)), port=free_port())
     ws.spine.wifi_hold("web")
     h.start(ip="127.0.0.1")
     assert h.serving
@@ -1899,6 +1942,31 @@ def test_the_loader_is_the_root_of_a_board_whose_console_is_online(tmp_path, bak
         nb._serve_loader(b"", False)
 
 
+def test_the_real_loader_is_served_whole(tmp_path, baked):
+    """The loader an image carries (gen_web_blob.loader_gz, the build's own
+    bytes) comes back from /loader.html byte for byte: the host stand-in
+    holds it whole, never a short or empty copy."""
+    from tools import gen_web_blob
+    baked({"index.html.gz": b"\x1f\x8bpage"})
+    gz = gen_web_blob.loader_gz(["https://mirror.example/console/"])
+    assert len(gz) > 8192, len(gz)
+    nb._serve_loader(gz, True)
+    try:
+        r = _host(tmp_path).handle_http("GET", "/loader.html", b"")
+        assert b"200" in h_status(r)
+        body = r.split(b"\r\n\r\n", 1)[1]
+        assert body == gz
+        assert gzip.decompress(body).startswith(b"<!doctype html>")
+    finally:
+        nb._serve_loader(b"", False)
+
+
+def test_a_loader_larger_than_the_host_holds_is_refused():
+    """Too large a loader raises rather than serving a cut or empty one."""
+    with pytest.raises(ValueError):
+        nb._serve_loader(b"\0" * (1 << 20), True)
+
+
 def test_the_405_still_names_where_writes_go(tmp_path):
     """Both write endpoints, so a wrong method reads as a wrong verb rather
     than a wrong url."""
@@ -2184,7 +2252,7 @@ def test_turning_a_join_off_ends_it_and_lets_the_radio_go(tmp_path):
 def test_the_console_parks_when_the_join_arrives_and_not_before(tmp_path):
     ws = _ws(tmp_path)
     nb._link(None)
-    ws.webhost = wh.make_webhost(ws, str(_store(tmp_path)), port=free_port())
+    ws.webhost = cw.make_webhost(ws, str(_store(tmp_path)), port=free_port())
     ws.web.toggle()
     assert ws.webhost.joining and not ws.web.parked
     assert ws.web.label() == "JOINING..."

@@ -6,11 +6,13 @@
 //
 //   open(owner, url, cap) -> h | -errno   tls() -> 1 where https verifies, else 0
 //   stream(owner, url, window) -> h | -errno   take(h, buf) -> n | -errno
+//   stream_from(owner, url, window, start) -> h | -errno
 //   state(h) -> (state, status, n, err) | -errno
 //   read(h, off, buf) -> n | -errno     close(h)   sweep(owner) -> n
 //   count(owner) -> n   source() -> src   run()   present()   reset()
 //   QUEUED RUNNING DONE FAILED STREAM, CAP_MAX, ETLS, ECERT
 
+#include "moy_cold.h"
 #include "py/runtime.h"
 
 #include "moy_fetch.h"

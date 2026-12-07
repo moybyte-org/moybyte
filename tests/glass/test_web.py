@@ -89,19 +89,22 @@ its own. Python drives a page in steps and reads the board between them,
 so nothing waits on a guess of how long the board's side takes.
 
 THE PASSWORD. A board with one is signed into with MOYBYTE_XIAO_ZERO_PASSWORD
-or MOYBYTE_C3_ZERO_PASSWORD (without it the signed-in tests skip); a board
-with none gets a bench one for the suite, which goes with the browsers it
-paired when the suite ends.
+or MOYBYTE_C3_ZERO_PASSWORD where it is set; otherwise the board gets a bench
+one for the suite, and its own password file (or none) comes back with the
+browsers it paired when the suite ends, so a password nobody here knows (a
+person's, or a killed run's bench one) skips no test.
 
 THE BOARD IS GIVEN BACK. Every file of the store but the carts' is read at
 the start; at the end what is new goes, what changed is written back (the
 networks, the password, the paired browsers), the board restarts on the
-network it served on, and the store's tree is compared with the start's.
+network it served on, and the store's tree is compared with the start's,
+but a cart the suite updated to a newer version of itself (owner,
+2026-12-06: the board pass may update each app).
 
 THE NUMBERS. Internal RAM idle and with the socket open, the Improv join, the
 loader's and /sync's serving time, the page's boot and the claim's submit to
 a live console. Where the pass names
-a file (MOYBYTE_ZERO_PERF_OUT, with MOYBYTE_ZERO_IMAGE the image's stamp)
+a file (MOYBYTE_PERF_OUT, with MOYBYTE_PERF_IMAGE the image's stamp)
 they are written there as one perf record (tools/perf_pass.py), which the
 pass appends to the board's history for tools/perf_ledger.py.
 """
@@ -179,6 +182,8 @@ class Zero:
         self.password = None
         self.before_tree = {}
         self.before_files = {}
+        self.before_carts = {}
+        self.kept, self.benched = {}, set()
         self.taken, self.errors = {}, {}
         self.t0 = time.monotonic()
         self.out = None
@@ -326,18 +331,68 @@ def _snapshot(r):
     return tree, files
 
 
+def _manifests(r, tree):
+    """{cart folder: its manifest's (id, version)} of the carts in `tree`."""
+    got = {}
+    for p in tree:
+        folder, _, name = p.rpartition("/")
+        if name == "manifest.json" and folder.rpartition("/")[0] == CARTS:
+            try:
+                m = json.loads(r.read(p))
+                got[folder] = (m.get("id"), m.get("version"))
+            except (TypeError, ValueError):
+                pass
+    return got
+
+
+def _updated(z, r, now):
+    """The cart folders the suite left at a newer version of the same cart
+    than at the start: same id, a higher manifest version."""
+    was = z.before_carts
+    out = []
+    for folder, (cid, ver) in _manifests(r, {p: s for p, s in now.items()
+                                              if p.rpartition("/")[0] in was}).items():
+        cid0, ver0 = was[folder]
+        if cid == cid0 and isinstance(ver, int) and isinstance(ver0, int) and ver > ver0:
+            out.append(folder)
+    return out
+
+
+def _bench_over(z, r, dst):
+    """Before a check writes a bench copy over cart folder `dst`: what the
+    folder held at the start, which the give-back writes back (a bench copy
+    is no update of the cart, whatever its version)."""
+    if dst not in z.kept:
+        z.kept[dst] = {p: r.read(p) for p, size in r.tree(dst).items()
+                       if size >= 0} if dst in z.before_tree else None
+    z.benched.add(dst)
+
+
 def _give_back(z, r):
-    """Remove what is new, write back what changed: what differs after."""
+    """Put back the cart folders a bench copy holds (`_bench_over`), remove
+    what is new, write back what changed, but a cart the suite updated
+    (`_updated`): what differs after."""
+    for dst in sorted(z.benched):
+        r.remove(dst)
+        for p, data in sorted((z.kept[dst] or {}).items()):
+            r.mkdirs(p.rsplit("/", 1)[0])
+            r.write(p, data)
+    z.benched.clear()
     now = r.tree(STORE)
+    newer = tuple(f + "/" for f in _updated(z, r, now))
     for p in sorted((p for p in now if p not in z.before_tree), key=len):
-        if any(p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
+        if p.startswith(newer) or any(
+                p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
         r.remove(p)
     for p, data in z.before_files.items():
         if r.read(p) != data:
             r.write(p, data)
     after = r.tree(STORE)
-    return sorted(set(after.items()) ^ set(z.before_tree.items()))
+    if newer:
+        print("%s: the suite updated %s" % (z.name, ", ".join(f[:-1] for f in newer)))
+    return sorted(i for i in set(after.items()) ^ set(z.before_tree.items())
+                  if not i[0].startswith(newer))
 
 
 def _bench_password():
@@ -358,8 +413,9 @@ def zero(tmp_path_factory):
             z.take("zero internal largest idle", big / 1024.0)
             r.clean()
             z.before_tree, z.before_files = _snapshot(r)
+            z.before_carts = _manifests(r, z.before_tree)
             had = z.before_files.get(STORE + "/system/password")
-            if had and had.startswith(b"$moy2$"):
+            if had and had.startswith(b"$moy2$") and z.env_password:
                 z.password = z.env_password
             else:
                 from runtime.system import ssh_service
@@ -392,11 +448,11 @@ def _heap_trace(request):
 
 
 def _record(z):
-    out = os.environ.get("MOYBYTE_ZERO_PERF_OUT")
+    out = os.environ.get("MOYBYTE_PERF_OUT")
     if not out:
         return
-    stamp = os.environ.get("MOYBYTE_ZERO_IMAGE") or "?"
-    image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_ZERO_IMAGE"))}
+    stamp = os.environ.get("MOYBYTE_PERF_IMAGE") or "?"
+    image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
     rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
@@ -617,6 +673,22 @@ def sign_in(z):
                "f.value = %s; b.click(); return 'typed'; })()" % pw},
         {"waitFor": "(function () { var s = document.getElementById('s'); "
                     "return !!(s && s.textContent == 'live'); })()", "timeout": 120000},
+    ]
+
+
+def card_up(pattern, timeout=60000):
+    """The steps that wait for the console's card whose lines match the JS
+    regex `pattern` to be on the glass: open in the console's state, then a
+    frame drawn after that (`frames`). A key the console takes before the
+    card's first frame leaves the card with no focus, and the next Enter
+    answers No: the page's open runs between frames, so a key sent the
+    moment the state shows the card can be taken first."""
+    return [
+        {"js": "window.__cardAt = null, 1"},
+        {"waitFor": "window.__moyState().then(function (s) { "
+                    "if (!(s.card && %s.test(s.card.lines.join(' ')))) return false; "
+                    "if (window.__cardAt == null) window.__cardAt = s.frames; "
+                    "return s.frames > window.__cardAt; })" % pattern, "timeout": timeout},
     ]
 
 
@@ -848,7 +920,7 @@ def test_a_claim_sets_the_password_and_ssh_answers_at_once(zero, mirror, tmp_pat
     ] + _get_carts_steps()
     log = []
     with _fresh_browser(zero, tmp_path / "claim") as b:
-        out = b.run(steps, query="?handheld=1&start=1#" + frag, boot_ms=1000,
+        out = b.run(steps, query="?handheld=1#" + frag, boot_ms=1000,
                     on_line=lambda _l: log.extend(_board_lines(zero)))
     took = [float(v) for v in re.findall(r"waitFor -> (\d+)", out)]
     times = _tagged(out, "TIMES")
@@ -1043,7 +1115,7 @@ def test_a_pin_write_reaches_the_pin_and_comes_back(zero, mirror, tmp_path):
              "timeout": 120000},
             {"wait": 3000}] + _keys(*("z",) * PIN_PRESSES, wait=400) + [{"js": PINS_STATE}]
         out = _browse(zero, zero.url, steps, tmp_path / arm,
-                      query="?handheld=1&dev=1&start=1&cart=%s%s" % (PIN_LIGHT, extra))
+                      query="?handheld=1&dev=1&cart=%s%s" % (PIN_LIGHT, extra))
         got = _tagged(out, "PINS")
         assert got and got["gpio"], out[-2000:]
         rt = got["gpio"]["rt"]
@@ -1087,6 +1159,40 @@ def _svc_look(zero):
     return zero.peek(SVC_LOOK)
 
 
+# The lease owner the radio check opens the radio as: no process's pid.
+RADIO_PROBE_OWNER = 0x7FFE
+# A pin's level read with each pull: two answers when nothing drives it.
+PIN_PULLS = ("(lambda P: [P(%d, P.IN, P.PULL_DOWN).value(), P(%d, P.IN, P.PULL_UP).value()])"
+             "(__import__('machine').Pin)")
+
+
+@needs("headless")
+@check("lora")
+def test_the_board_s_lora_radio_answers(zero):
+    """The board's LoRa radio (its `lora` row) opens: the driver resets the
+    chip and reads its version over SPI (native/moy_net/moy_lora.c's
+    radio_up), and closes it again. Every check of Moy Mesh after this one
+    stands on it, so a radio that does not answer fails here by name rather
+    than as a service that never holds it. A BUSY line that follows the
+    pull it is read with is a chip nobody powers: the module is off its
+    connector."""
+    row = next(r for r in board_config.load(str(zero.dir))["hardware"]["resource"]
+               if r.get("name") == "lora")
+    with zero.quiet() as r:
+        held = r.eval("__import__('moy_lora').owner()")
+        if held:
+            pytest.skip("the radio is held by %d" % held)
+        rc = r.eval("__import__('moy_lora').open(%d)" % RADIO_PROBE_OWNER)
+        if rc == 0:
+            r.eval("__import__('moy_lora').close(%d)" % RADIO_PROBE_OWNER)
+            return
+        busy = r.eval(PIN_PULLS % (row["pins"]["busy"], row["pins"]["busy"]))
+    assert rc == 0, "the radio does not open: %d%s" % (rc, (
+        "; its BUSY line (GPIO %d) floats (%r with each pull): no chip drives it, so "
+        "the radio module is not seated or not powered" % (row["pins"]["busy"], busy))
+        if busy[0] != busy[1] else "; its BUSY line reads %r" % busy)
+
+
 @needs("headless", "lua")
 @check("lora")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -1103,6 +1209,7 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
     _needs_password(zero)
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
+        _bench_over(zero, r, dst)
         r.mkdirs(dst)
         for f in sorted(os.listdir(MESH_CART)):
             data = (MESH_CART / f).read_bytes()
@@ -1119,7 +1226,8 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
         if owner:
             break
     assert [i[0] for i in info] == ["moymesh"] and info[0][2] != 4, info
-    assert owner == info[0][1], "the service holds the radio: owner %r" % owner
+    assert owner == info[0][1], "the service holds the radio: owner %r; %r, the budget %r, " \
+        "the OS log %r" % (owner, info, budget, _said)
     pid = info[0][1]
     idle = _mem(zero)
     print("moymesh on %s: %s, the budget %s; internal free %d largest %d, PSRAM free %d"
@@ -1129,8 +1237,7 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
                     "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
         {"js": "WORKER.postMessage({t: 'open', cart: 'moymesh.moy'}), 1"},
         # its first run on the page asks (the card names the radio): Open
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
-                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
+    ] + card_up("/LoRa/") + [
         {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
@@ -1208,6 +1315,13 @@ def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
         {"waitFor": "window.__moyState().then(function (s) { return s.term.some("
                     "function (ln) { return ln.indexOf('zero-42') >= 0; }); })",
          "timeout": 30000},
+    ] + [{"key": c} for c in "printf zz"] + [{"key": "Enter"}] + [
+        {"key": c} for c in "help"] + [
+        {"key": "Enter"},
+        {"waitFor": "window.__moyState().then(function (s) { return s.term.some("
+                    "function (ln) { return ln.indexOf('passwd') >= 0; }); })",
+         "timeout": 30000},
+        {"shot": "term"},
         {"js": TERM % "TERM"},
     ]
     out = _browse(zero, zero.url, steps, tmp_path / "term", query="?dev=1&desktop=1&cart=Terminal",
@@ -1220,6 +1334,14 @@ def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
             heap = Z.internal_heap(info) + (sum(x[3] for x in info if x),)
     got = _tagged(out, "TERM")
     assert got and any("zero-42" in ln for ln in got["term"]), out[-3000:]
+    lines = [re.sub("\x1b\\[[0-9;?]*[a-zA-Z]", "", ln).rstrip() for ln in got["term"]]
+    # printf's line without its newline ends with the mark, and the prompt is a line of its own
+    assert "zz%" in lines, lines
+    # help lists what this board serves: its role commands passwd and wifi,
+    # never the console's it answers "not served here"
+    listed = " ".join(lines[lines.index("The shell's commands (installed commands are in /bin):"):]).split()
+    assert "passwd" in listed and "wifi" in listed, lines
+    assert not {"cron", "python", "perm", "notify", "at"} & set(listed), lines
     assert heap is not None, "the board's RAM was not read with the Terminal open"
     zero.take("zero internal free terminal", heap[0] / 1024.0)
     zero.take("zero internal largest terminal", heap[1] / 1024.0)
@@ -1428,6 +1550,40 @@ def _forget_only(ssid):
     return _focus(ssid=ssid) + _focus("forget") + [{"wait": 400}, {"js": press}, {"wait": 400}]
 
 
+def _when(cond, then, tag):
+    """A js step that runs `then` (js) only while the Wi-Fi panel's state
+    `p` makes `cond` true: "<tag> sent", or "<tag> withheld" and the
+    panel's focus, pick and card."""
+    return {"js": "(function () { return window.__moyState().then(function (s) { "
+                  "var p = s.wifi_panel || {}; p.nets = p.nets || []; "
+                  "if (!(%s)) return '%s withheld ' + JSON.stringify([p.focus, p.pick, p.card]); "
+                  "%s; return '%s sent'; }); })()" % (cond, tag, then, tag)}
+
+
+def _press(code):
+    return ("send({type: 'kd', code: %d, mods: 0}); setTimeout(function () { "
+            "send({type: 'ku', code: %d, mods: 0}); }, 120)" % (code, code))
+
+
+def _save_only(ssid, password):
+    """Steps that save network `ssid` under `password` from the panel by
+    keys, without a join, or press nothing more once the panel stops
+    showing it: each key goes only while its row, its password field or
+    its question is up. A neighbour's network comes and goes from a scan,
+    and a key sent after it went lands on the row that took its place."""
+    from test_web_zero_wifi_e2e import _focus, _panel
+    row = "p.nets.indexOf(%s) >= 0 && p.focus == 'net' + p.nets.indexOf(%s) + '/join'" % (
+        json.dumps(ssid), json.dumps(ssid))
+    pick = "p.pick == %s" % json.dumps(ssid)
+    card = "p.card && p.card[0] == 'switch_save'"
+    return (_focus(ssid=ssid)
+            + [_when(row, _press(13), "SAVE"), {"wait": 400}, _panel(pick, 5000),
+               _when(pick, "send({type: 'paste', text: %s})" % json.dumps(password), "SAVE"),
+               {"wait": 400}, _when(pick, _press(13), "SAVE"), {"wait": 400},
+               _panel(card, 5000), _when(card, _press(273), "SAVE"), {"wait": 400},
+               _when(card, _press(13), "SAVE"), {"wait": 400}])
+
+
 @needs("headless")
 def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     """From the console's own Wi-Fi panel on the board's page: a network
@@ -1473,7 +1629,7 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
                         % zero.name)
         secrets.append(BENCH_WIFI_PASSWORD)
         rest = []
-        steps = (_move(x, BENCH_WIFI_PASSWORD, 1)
+        steps = (_save_only(x, BENCH_WIFI_PASSWORD)
                  + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("SAVED")]
                  + _forget_only(x)
                  + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")])
@@ -1481,6 +1637,11 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     if rest and "FORGET withheld" not in out:
         out += _wifi_browse(zero, None, rest, tmp_path / "manage", secrets)
     forgot, saved_again = _tagged(out, "FORGOT"), _tagged(out, "SAVED")
+    if "SAVE withheld" in out:
+        assert x not in saved_again["p"]["known"], saved_again["p"]["known"]
+        assert forgot["w"][:2] == [True, on], forgot["w"]
+        pytest.skip("%s: the scan lost %s before the keys saved it: nothing more pressed"
+                    % (zero.name, x))
     if "FORGET withheld" in out:
         if not others:
             assert x in saved_again["p"]["known"], saved_again["p"]["known"]
@@ -1787,8 +1948,19 @@ def test_a_second_ssh_session_ends_the_first(zero, ssh, tmp_path):
         wrong = Z.Ssh(_host(zero), "not-" + zero.password, str(tmp_path / "wrong"))
         rc, _o, _e = wrong.run("echo in", timeout=60)
         assert rc != 0, "a wrong password signed in"
-        with socket.create_connection((_host(zero), 22), timeout=10):
-            time.sleep(35)
+        with socket.create_connection((_host(zero), 22), timeout=10) as idle:
+            # held until the server's sign-in timeout ends it (its banner,
+            # then the end of the stream), within 35 s
+            idle.settimeout(1.0)
+            end = time.monotonic() + 35
+            while time.monotonic() < end:
+                try:
+                    if not idle.recv(256):
+                        break
+                except socket.timeout:
+                    pass
+                except OSError:
+                    break
         said = a.command("echo still-one")
         assert a.alive() and said is not None and b"still-one" in said, \
             "a session that did not sign in ended the one signed in: %r" % a.since(0)[-300:]
@@ -1847,20 +2019,25 @@ def _png(w, h):
         chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b"")
 
 
-def _bench_cart(tmp, stem, title, main=PLAIN_MAIN, files=None, lua=False):
-    """A cart `zbench.<stem>.moy` (a Python one, or `lua`), packed as the
-    archive the page imports under that name: (the archive's path, the
-    folder it lands in, {file: bytes})."""
+def _bench_cart(tmp, stem, title, main=PLAIN_MAIN, files=None, lua=False, service=None):
+    """A cart `zbench.<stem>.moy` (a Python one, or `lua`; an app with its
+    own Lua service of source `service`), packed as the archive the page
+    imports under that name: (the archive's path, the folder it lands in,
+    {file: bytes})."""
     from runtime.carts import moy_pack
     folder = "zbench.%s.moy" % stem
     src = tmp / "src" / folder
     src.mkdir(parents=True)
+    ven = {"type": "game", "permissions": ["graphics", "input"]}
+    if service is not None:
+        ven = {"type": "app", "permissions": [], "entries": {"service": "service.lua"}}
     content = {"manifest.json": json.dumps({
         "format": "moy-1", "version": 1, "title": title, "id": folder[:-4],
         "runtime": "lua" if lua else "python", "main": "main.lua" if lua else "main.py",
         "canvas": "128x128", "input": ["keyboard", "touch"],
-        "moybyte": {"type": "game", "permissions": ["graphics", "input"]}},
-        indent=1).encode(), "main.lua" if lua else "main.py": main.encode()}
+        "moybyte": ven}, indent=1).encode(), "main.lua" if lua else "main.py": main.encode()}
+    if service is not None:
+        content["service.lua"] = service.encode()
     content.update(files or {})
     for name, data in content.items():
         (src / name).write_bytes(data)
@@ -2046,6 +2223,91 @@ FULL_WORDS = re.compile(r"storage is full|no room|no space|out of space|not enou
 FULL_JS = "/storage is full|no room|no space|out of space|not enough/i"
 
 
+def _presses(*codes):
+    """A step that presses each key code in turn, each taken by the console
+    before the next (web_e2e.PRESS_JS)."""
+    return {"js": "(function () { %s; return %s.reduce(function (p, k) { return p.then("
+                  "function () { return press(k); }); }, Promise.resolve()).then(function () "
+                  "{ return 1; }); })()" % (web_e2e.PRESS_JS, json.dumps(list(codes)))}
+
+
+DOWN, LEFT, RIGHT = 275, 272, 273
+# A change the store has taken: a batch acked since ACK0, none on its way,
+# and none for longer than the custom theme's write throttle (2.5 s).
+APPEARANCE_SYNCED = [{"waitFor": "(async () => { const a = await window.__moyState(); "
+                                 "await new Promise(r => setTimeout(r, 4000)); "
+                                 "const s = await window.__moyState(); return "
+                                 "a.sync.acked > window.__ack0 && !s.sync.busy && "
+                                 "s.sync.acked === a.sync.acked; })()", "timeout": 120000}]
+THEME = "window.__moyState().then(function (s) { return '%s ' + JSON.stringify(s.theme); })"
+
+
+def _appearance_change(tag, *codes):
+    return [ACK0, _presses(*codes)] + APPEARANCE_SYNCED + [{"js": THEME % tag}]
+
+
+@needs("headless")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, ssh, tmp_path):
+    """Appearance on the board's page, the changes a person makes in a row
+    (issue 269's crash): Tint makes the custom theme, then Window style,
+    Font and Code font change it, then Keep as a theme renames it. Every
+    change reaches the store, no write is refused, the page never says the
+    board went away, the board answers after, and the kept theme is a whole
+    cart on the board."""
+    _needs_password(zero)
+    had = _setting(ssh, "theme")
+    _rc, ls0, _err = ssh.run("ls %s" % CARTS)
+    log = []
+    steps = sign_in(zero) + web_e2e.menu_pick("Settings") + web_e2e.settings_row("appearance") + [
+        {"waitFor": "window.__moyState().then(s => s.stack.includes('appearance'))",
+         "timeout": 30000}, {"wait": 1000},
+        # From the theme cards: Mode, Accent, Tint.
+        ] + _appearance_change("TINT", DOWN, DOWN, DOWN, RIGHT) + \
+        _appearance_change("FRAME", DOWN, DOWN, RIGHT) + \
+        _appearance_change("FONT", DOWN, RIGHT) + \
+        _appearance_change("CODE", DOWN, LEFT) + [
+        # Chrome size, Pointer, Pointer size, then Keep as a theme.
+        _presses(DOWN, DOWN, DOWN, DOWN), {"key": "Enter"}, {"wait": 1000},
+        {"js": "(function(){var k=document.getElementById('kbin');k.focus();"
+               "k.value='zbench';k.dispatchEvent(new Event('input'));return 1;})()"},
+        {"wait": 1000}, ACK0,
+        {"js": "(function(){var k=document.getElementById('kbin');k.dispatchEvent(new "
+               "KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));"
+               "return 1;})()"}] + APPEARANCE_SYNCED + [
+        {"js": THEME % "KEPT"},
+        {"js": "'PAGE ' + JSON.stringify({s: document.getElementById('s').textContent, "
+               "link: window.__moyLink || ''})"},
+    ]
+    made = []
+    try:
+        out = _browse(zero, zero.url, steps, tmp_path / "appearance", query="?dev=1&desktop=1",
+                      timeout=900,
+                      on_line=lambda _l: log.extend(_board_lines(zero)))
+        log.extend(_board_lines(zero, 2.0))
+        _rc, ls1, _err = ssh.run("ls %s" % CARTS)
+        made = sorted(set(ls1.decode().replace("/", "").split())
+                      - set(ls0.decode().replace("/", "").split()))
+        themes = [_tagged(out, t) for t in ("TINT", "FRAME", "FONT", "CODE", "KEPT")]
+        page = _tagged(out, "PAGE")
+        trouble = [ln for ln in log if BOARD_TROUBLE.search(ln)]
+        print("%s: themes %s; page %s; new on the board %s; the board's lines: %s"
+              % (zero.name, themes, page, made, log[-20:]))
+        assert themes[0]["name"] == "custom", themes
+        assert themes[-1]["name"] != "custom", "Keep as a theme kept nothing: %s" % themes
+        assert page == {"s": "live", "link": ""}, "the page says the board went: %s" % page
+        assert not trouble, "the board's log: %s" % trouble
+        _get(zero.url + "/sync", timeout=10)
+        assert len(made) == 1 and made[0].endswith(".moy"), "the store's new folders: %s" % made
+        rc, files, _err = ssh.run("ls %s/%s" % (CARTS, made[0]))
+        assert rc == 0 and b"manifest.json" in files.split(), files
+    finally:
+        for f in made:
+            _remove(ssh, f)
+        ssh.run("settings unset theme" if had is None
+                else "settings set theme %s" % json.dumps(had))
+
+
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, tmp_path):
@@ -2117,6 +2379,8 @@ def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, 
 # with the board, its carts and its radio).
 TO_UPDATE = web_e2e.menu_pick("Settings") + web_e2e.settings_row("update_online")
 OTA_VERDICT = re.compile(r"ZERO ota: (up to date|.* available|no build published|check failed)")
+UPDATE_SAYS = ("window.__moyState().then(function (s) { return '%s ' + "
+               "JSON.stringify({update: s.update}); })")
 OTA_INSTALLS = re.compile(r"ZERO ota: (downloading|writing|installed|rebooting|image already)")
 
 
@@ -2125,9 +2389,10 @@ OTA_INSTALLS = re.compile(r"ZERO ota: (downloading|writing|installed|rebooting|i
 def test_the_update_screen_shows_what_the_channel_offers_without_installing(
         zero, mirror, tmp_path):
     """Settings' Update online on the page asks the board, which looks at
-    its channel and answers what it offers (on the C3, with one app slot,
-    nothing to install); the screen shows it, and leaving it installs
-    nothing: the board neither downloads nor resets."""
+    its channel and answers what it offers; the screen shows it, and
+    leaving it installs nothing: the board neither downloads nor resets. On
+    the C3, with one app slot, the screen says whatever the check found
+    that the image goes on by cable, its A opening the install page."""
     _needs_password(zero)
     log = []
 
@@ -2144,6 +2409,7 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
     while not any(OTA_VERDICT.search(ln) for ln in log) and time.monotonic() < end:
         keep(0.5)
     out += page.run([{"wait": 2000}, {"shot": "update"}, {"js": STATE % "UPDATE"},
+                     {"js": UPDATE_SAYS % "SAYS"},
                      {"key": "Escape"}, {"wait": 1500}, {"key": "Escape"}, {"wait": 1500},
                      {"js": STATE % "LEFT"}], on_line=lambda _l: keep())
     keep(10.0)
@@ -2156,12 +2422,22 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
         "the board did not say what its channel offers: %s" % log[-20:]
     assert not any(OTA_INSTALLS.search(ln) for ln in ota), "it installed: %s" % ota
     assert not any("ZERO serving" in ln for ln in log), "the board reset"
+    says = (_tagged(out, "SAYS") or {}).get("update") or {}
+    print("%s: the update screen says %s" % (zero.name, says))
+    if zero.name == "c3_zero":
+        assert "This board updates by" in says.get("lines", ()), says
+        assert says.get("go") == "Install page", says
+    else:
+        assert "This board updates by" not in says.get("lines", ()), says
 
 
 # -- across a reboot ----------------------------------------------------------------------------
 
 
 SETTING = ("show_fps", True)     # a row of the board's system/settings
+RUN_KEY = "service_run"          # its Services switches (device/zero_svc.py, ON AND OFF)
+KEEP_MAIN = "function _draw()\n  cls(1)\nend\n"
+KEEP_SERVICE = "-- the bench app's service: it ends at once\n"
 
 
 def _setting(ssh, key):
@@ -2169,35 +2445,68 @@ def _setting(ssh, key):
     return json.loads(out) if rc == 0 and out.strip() else None
 
 
+def _switch_on(app_id):
+    """The steps that turn app `app_id`'s service on in the page's Settings >
+    Services, as a hand does (the system menu, the Services row, the arrow
+    keys to its switch, Enter), and wait for the board to take the change."""
+    want = json.dumps("app:%s/on" % app_id)
+    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
+            "window.__moyState().then(function (s) { var f = (s.settings || {}).sub_focus; "
+            "if (f == %s || k > 20) return ok('SVCROW ' + JSON.stringify(f)); "
+            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (web_e2e.PRESS_JS, want))
+    return (web_e2e.menu_pick("Settings") + web_e2e.settings_row("services")
+            + [{"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
+                "timeout": 10000}, {"js": walk}, ACK0, {"key": "Enter"},
+               {"waitFor": "window.__moyState().then(s => ((s.system || {}).%s || {})[%s] "
+                           "=== true)" % (RUN_KEY, json.dumps(app_id)), "timeout": 10000}]
+            + SYNCED)
+
+
+RUN_NOW = {"js": "window.__moyState().then(s => 'RUN ' + JSON.stringify((s.system || {}).%s "
+                 "|| null))" % RUN_KEY}
+
+
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_path):
-    """A cart imported on the page and a setting changed (over SSH, the
-    store's own `settings`) are both there after a reset: on the board, and
-    the cart on the shelf of a page opened after it. A Zero's page keeps its
-    own Settings in the browser: the board has no VM to serve them
-    (/console.json, moy_webhost.c's SYSTEM_PULL)."""
+    """A cart imported on the page, a setting changed (over SSH, the store's
+    own `settings`) and the imported app's service switched on in the page's
+    Settings > Services (owner, 2026-12-04: the page is the Zero's only
+    screen) are all there after a reset: on the board, and the cart and the
+    switch in a page opened after it (/console.json, moy_webhost.StoreSystem)."""
     key, value = SETTING
-    archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep")
-    had = _setting(ssh, key)
+    archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep", main=KEEP_MAIN,
+                                      lua=True, service=KEEP_SERVICE)
+    app_id = folder[:-4]
+    had, had_run = _setting(ssh, key), _setting(ssh, RUN_KEY)
     try:
-        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED"),
-                      tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
+        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED")
+                      + _switch_on(app_id), tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
         assert folder in (_tagged(out, "IMPORTED") or ""), out[-1500:]
+        run = _setting(ssh, RUN_KEY)
+        assert (run or {}).get(app_id) is True, "the board took the switch: %r" % run
         rc, _o, err = ssh.run("settings set %s %s" % (key, json.dumps(value)))
         assert rc == 0, err
         zero.restart()
         rc, ls, _err = ssh.run("ls %s" % CARTS)
         assert folder.encode() in ls, "the cart is gone after the reset: %r" % ls
         assert _setting(ssh, key) == value, "the setting after the reset: %r" % _setting(ssh, key)
+        assert _setting(ssh, RUN_KEY) == run, "the switch after the reset: %r" % (
+            _setting(ssh, RUN_KEY),)
         with _fresh_browser(zero, tmp_path / "after") as other:
-            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF], query="?handheld=1&dev=1")
+            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF, RUN_NOW],
+                            query="?handheld=1&dev=1")
         shelf = _tagged(out, "SHELF")
         assert shelf and folder in shelf, "the page's shelf after the reset: %s" % shelf
+        assert (_tagged(out, "RUN") or {}).get(app_id) is True, \
+            "the page's switch after the reset: %s" % _tagged(out, "RUN")
     finally:
         _remove(ssh, folder)
         ssh.run("settings unset %s" % key if had is None
                 else "settings set %s %s" % (key, json.dumps(had)))
+        ssh.run("settings unset %s" % RUN_KEY if had_run is None
+                else "settings set %s '%s'" % (RUN_KEY, json.dumps(had_run)))
 
 
 # What the page did while its board went away: `#s` as it changed, and an
@@ -2436,14 +2745,26 @@ def _browse_logged(z, steps, out, query, peek, wait_ms):
     board's serial is read: (the page's output, scrubbed; the board's lines
     CARTS_LOG keeps; `_carts_heap` read over the REPL with the page still
     open once a board line matches the regex `peek`, within `wait_ms` of
-    the steps' end, else None). The page is left after it."""
+    the steps' end, else None). A step that is a function (`_to_stop`'s) is
+    called with the page and the serial's reader between the batches of
+    the others. The page is left after it."""
     lines = []
 
-    def keep():
+    def keep(_line=None):
         lines.extend(ln for ln in _board_lines(z, 0.2) if CARTS_LOG.search(ln))
 
     page = z.browser()
-    text = page.run(steps, query=query, out=out, check=False, on_line=lambda _l: keep())
+    text, batch, first = "", [], True
+    for step in list(steps) + [None]:
+        if isinstance(step, dict):
+            batch.append(step)
+            continue
+        if batch or first:
+            text += page.run(batch, query=query if first else None, out=out, check=False,
+                             on_line=keep)
+            batch, first = [], False
+        if step is not None:
+            step(page, keep)
     heap, end = None, time.monotonic() + wait_ms / 1000.0
     while not any(re.search(peek, ln) for ln in lines) and time.monotonic() < end:
         keep()
@@ -2456,19 +2777,55 @@ def _browse_logged(z, steps, out, query, peek, wait_ms):
     return text, lines, heap
 
 
-# The page as a person opens it: `start` skips the play button, where `dev`
-# would also poll the board's /stamp (the moy CLI's hot reload) twice a
+# The page as a person opens it: not `dev`, which would also poll the board's /stamp (the moy CLI's hot reload) twice a
 # second, a load no page a person opens puts on it.
-GET_CARTS = "?handheld=1&start=1&cart=moybyte.get_carts.moy"
-# Get Carts' shelf on the handheld page, three cards a row in the order of
-# their names (the release's carts and moybyte-org/carts'), the focus on the
-# first: Achievements, Appearance, Brick Siege; Bullet Storm (an official
-# cart no store is seeded with), Calc (an app the flash installs, which
-# Remove may take off), Coin Quest; Doom, ESP 88, Files; Get Carts, Harpoon
-# Pop, Jet Teapot; Letter Blitz, Moy Mesh (moybyte-org/carts' Lua cart).
-BULLET_STORM = ["ArrowDown"]
-CALC = ["ArrowDown", "ArrowRight"]
-MOY_MESH = ["ArrowDown"] * 4 + ["ArrowRight"]
+GET_CARTS = "?handheld=1&cart=moybyte.get_carts.moy"
+# Get Carts' shelf on the handheld page is a grid of the carts of the
+# board's indexes (its release's and moybyte-org/carts'), whose order is
+# theirs to change: a cart is reached by its card's stop, its folder's
+# `/open`, which `__moyState`'s `input.stop` names wherever the focus rests.
+STOP = "window.__moyState().then(function (s) { return 'STOP ' + JSON.stringify(s.input.stop); })"
+ON_SHELF = ("window.__moyState().then(function (s) { return /\\/open$/.test(s.input.stop "
+            "|| ''); })")
+# The arrows a walk presses before it gives up: a shelf of forty carts.
+WALK_MOST = 60
+
+
+def _to_stop(want, most=WALK_MOST):
+    """A step of `_browse_logged`'s: the page's focus walked by the arrows
+    until it rests on stop `want`, a key at a time as a hand presses them,
+    the page asked after each where its focus is: along a row one way and
+    then the other, then down to the next row, the way back first. Fails
+    naming the stops it passed, so a cart the shelf lacks says what it
+    shows."""
+    def walk(page, keep):
+        def at(keys):
+            text = page.run(keys + [{"js": STOP}], check=False, on_line=keep, quiet=True)
+            return _tagged(text, "STOP")
+
+        here, seen, n = at([]), [], 0
+        ways = ["ArrowRight", "ArrowLeft"]
+        while n < most:
+            seen.append(here)
+            for way in ways:
+                went = {here}
+                while here != want and n < most:
+                    there, n = at(_keys(way)), n + 1
+                    if there in went:
+                        break
+                    here = there
+                    went.add(here)
+                    seen.append(here)
+            if here == want:
+                print("at %s after %d arrows" % (want, n))
+                return
+            there, n = at(_keys("ArrowDown")), n + 1
+            if there == here:
+                break
+            here = there
+            ways.reverse()
+        pytest.fail("the focus never rested on %s; it passed %s" % (want, seen))
+    return walk
 # An install's wait: the page asks, and the board streams the index and
 # fetches the cart over TLS at a few KB/s.
 INSTALL_WAIT_MS = 75000
@@ -2498,37 +2855,37 @@ def _keys(*keys, wait=700):
     return out
 
 
-# The largest block the Python heap gives (#319): a bytearray's size,
-# halved until one is taken.
-PY_RUN = """
-def _py_run():
-    import gc
-    gc.collect()
-    lo, hi = 0, gc.mem_free()
-    while lo < hi:
-        m = (lo + hi + 1) // 2
-        try:
-            b = bytearray(m)
-            del b
-            lo = m
-        except MemoryError:
-            hi = m - 1
-    return lo
-"""
+# What `_carts_heap` runs at the REPL (GitHub issue 319): a collect, the
+# Python heap's own account, whose largest free run (`max free sz`, in
+# blocks) the C counts from the allocation table, and the C side's heap by
+# region. A probe that finds the run by allocating it can pin it: its word
+# stays on the C stack the loop `quiet` resumes on, and the next read finds
+# the heap full.
+CARTS_HEAP = ("import gc, micropython, esp32\ngc.collect()\nmicropython.mem_info()\n"
+              "print('IDF', esp32.idf_heap_info(%d))" % Z.INTERNAL_HEAP)
 
 
 def _carts_heap(r, folder=None):
     """(internal free, internal largest, internal low-water since the boot,
     Python heap free, its largest run) bytes after a collect, and whether
     `folder` is in the store, over the raw REPL `r`."""
-    r.run("import gc\ngc.collect()")
-    regions = [h for h in r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP) if h]
+    said = r.run(CARTS_HEAP)
+    regions = [h for h in ast.literal_eval(re.search(r"^IDF (.*)$", said, re.M).group(1)) if h]
     free, big = Z.internal_heap(regions)
-    py = r.eval("__import__('gc').mem_free()")
-    r.run(PY_RUN)
-    run = r.eval("_py_run()")
+    py = int(re.search(r"GC: total: \d+, used: \d+, free: (\d+)", said).group(1))
+    run = int(re.search(r"max free sz: (\d+)", said).group(1)) * 16
     there = folder is None or folder in r.eval("__import__('os').listdir(%r)" % CARTS)
     return free, big, sum(h[3] for h in regions), py, run, there
+
+
+def _py_grows(r):
+    """The bytes the Python heap can still take in a new area (mem_info's
+    `max new split`): the XIAO's grows into PSRAM, the C3's is one block
+    that never grows (its README), and only a heap that cannot grow is held
+    to the twin's floor (zero_glass.IDLE_PY_FREE)."""
+    said = r.run("import micropython\nmicropython.mem_info()")
+    m = re.search(r"max new split: (\d+)", said)
+    return int(m.group(1)) if m else 0
 
 
 @needs("headless")
@@ -2540,31 +2897,38 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
     the two land, and Moy Mesh lands on a board with a `lora` row and is
     refused, nothing written, on one without; the board's internal heap
     after each is the idle one's, give or take HEAP_SPREAD (no install keeps
-    RAM). Calc's own files are written back at the end, as the
+    RAM), the three on one boot and each heap read with the host's loop
+    paused (`quiet`). Calc's own files are written back at the end, as the
     release's copy the page got may differ from the one the flash put
     there."""
     _needs_password(zero)
     calc = CARTS + "/moybyte.calc.moy"
-    with zero.repl(clean=False) as r:
+    with zero.quiet() as r:
         idle = _carts_heap(r)
+        grows = _py_grows(r)
         kept = {p: r.read(p) for p, size in r.tree(calc).items() if size >= 0}
     print("idle: internal %d free, %d largest, %d low-water; Python heap %d free, "
-          "%d largest run" % idle[:5])
+          "%d largest run; it grows by %d" % (idle[:5] + (grows,)))
+    assert grows >= Z.IDLE_PY_FREE or idle[3] >= Z.IDLE_PY_FREE, (
+        "the idle Python heap has %d bytes free, under the %d the host's twin plays "
+        "an install in (tests/test_zero_heap.py): the host made more resident"
+        % (idle[3], Z.IDLE_PY_FREE))
     sessions = [        # (name, folder, keys, whether it lands)
         ("bullet_storm", "moybyte.bullet_storm.moy",
-         _keys(*BULLET_STORM) + _keys("Enter", "Enter", wait=1500), True),
+         _keys("Enter", "Enter", wait=1500), True),
         ("calc", "moybyte.calc.moy",
-         _keys(*CALC) + _keys("Enter", wait=1500) + _keys("ArrowLeft", "Enter", "ArrowRight")
+         _keys("Enter", wait=1500) + _keys("ArrowLeft", "Enter", "ArrowRight")
          + _keys("Enter", wait=8000) + [{"shot": "calc_removed"}]
          + _keys("Enter", "Enter", wait=1500), True),
         ("moy_mesh", "moymesh.moy",
-         _keys(*MOY_MESH) + _keys("Enter", "Enter", wait=1500)
+         _keys("Enter", "Enter", wait=1500)
          + ([{"wait": CONSENT_WAIT_MS}] + _keys("ArrowRight", "Enter", wait=1500)
             if _lora(zero) else []), _lora(zero)),
     ]
     try:
         for name, folder, keys, lands in sessions:
-            steps = sign_in(zero) + [{"wait": 15000}] + keys
+            steps = sign_in(zero) + [{"waitFor": ON_SHELF, "timeout": 90000}, {"wait": 2000},
+                                     _to_stop(folder + "/open")] + keys
             _out, lines, page = _browse_logged(zero, steps, tmp_path / name, GET_CARTS,
                                                r"official: install %s " % re.escape(folder),
                                                INSTALL_WAIT_MS)
@@ -2574,7 +2938,7 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
                       "Python heap %d free, %d largest run" % ((name,) + page[:5]))
                 zero.take("zero python largest run, %s just installed" % name, page[4] / 1024.0)
             done = [ln for ln in lines if "official: install %s " % folder in ln]
-            with zero.repl(clean=False) as r:
+            with zero.quiet() as r:
                 heap = _carts_heap(r, folder)
             print("%s: internal %d free, %d largest, %d low-water; Python heap %d free, "
                   "%d largest run; landed %s" % ((name,) + heap))
@@ -2587,6 +2951,7 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
                     "%s: the board did not install it: %s" % (name, lines[-8:])
                 assert heap[5], "%s: the board said done but its store has no %s" % (
                     name, folder)
+                zero.benched.discard(CARTS + "/" + folder)
             else:
                 assert refused, \
                     "%s: the board did not stop it at the prompt: %s" % (name, lines[-8:])
@@ -2654,9 +3019,9 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
     holds while its socket is open (`gpio.live`). The device channel
     call's round trip is the page's echo's (the same socket and task). This
     is the page's own service, on a board that runs none for the app: the
-    release's Moy Mesh asks `autostart`, which has the board run it (the
-    window test above), so its copy here asks no `autostart` and the board
-    starts again without it."""
+    copy Get Carts installed is the release's, which asks no `autostart`
+    (the window test's bench copy adds it), and a copy that asks it loses
+    it here and the board starts again without it."""
     if not _lora(zero):
         pytest.skip("%s has no LoRa radio (no `lora` row)" % zero.name)
     _needs_password(zero)
@@ -2677,8 +3042,7 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
         {"js": "WORKER.postMessage({t: 'open', cart: %s}), 1" % json.dumps(MESH)},
         # its first run asks: the card names the radio, No focused; Open
         # records the consent and runs it
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
-                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
+    ] + card_up("/LoRa/") + [
         {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.devs && "
@@ -2940,6 +3304,39 @@ def _largest_band(figure):
     return SUITE_LARGEST_STEPS * (1 << (figure.bit_length() - 1)) // 16 if figure > 0 else 0
 
 
+STUCK_TURN = ("import zero_host\n"
+              "def _stuck():\n"
+              "    while True:\n"
+              "        pass\n"
+              "zero_host._TURN[0] = _stuck\n"
+              "zero_host.pump()\n")
+
+
+@needs("headless")
+def test_zx_a_turn_that_never_ends_restarts_the_board(zero):
+    """The serving loop feeds the kernel's task watchdog once a turn
+    (zero_host.pump, #105): the loop the suite ran this far was watched,
+    its longest gap under the timeout, and a turn that never ends panics the
+    board into a crash record naming the watchdog and a restart that serves
+    again."""
+    _armed, timeout_ms, gap_ms, turns = zero.peek("__import__('moy_kernel').watchdog()")
+    print("%s: %d turns watched, the longest gap %d ms of %d" % (
+        zero.name, turns, gap_ms, timeout_ms))
+    assert turns > 0, "the serving loop never fed the watchdog"
+    assert gap_ms < timeout_ms
+    r = Z.Repl(zero.b.ser)
+    r.enter(clean=False)
+    r.ser.write(STUCK_TURN.encode() + b"\x04")
+    r.ser.flush()
+    time.sleep(timeout_ms / 1000 + 10)
+    # the panic restarted the board under the open port: a reset through
+    # esptool attaches again and waits for the serving line
+    zero.restart()
+    rec = zero.peek("__import__('moy_crash').last()")
+    print("%s: the crash record %r" % (zero.name, rec))
+    assert rec is not None and rec["kind"] == "task_wdt", rec
+
+
 @needs("headless")
 def test_zy_the_suite_keeps_the_board_s_ram(zero):
     """The soak's question asked of the suite itself (owner, 2026-11-27,
@@ -3001,7 +3398,11 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
 @needs("headless")
 def test_zz_the_board_is_given_back(zero):
     """What the suite made goes, what it changed is written back, and the
-    board serves where it served."""
+    board serves where it served. A cart the suite left at a newer version
+    of the same cart than at the start (same id, a higher manifest version:
+    Get Carts installing the release's) stays as it is: the board pass may
+    update each app (owner, 2026-12-06). Anything else the suite left
+    behind fails here, an older version of a cart included."""
     with zero.repl() as r:
         left = _give_back(zero, r)
     zero.given_back = not left

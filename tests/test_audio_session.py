@@ -10,7 +10,7 @@ import json
 import pytest
 
 from runtime import moy_spine
-from runtime.audio import AudioBank, SFX
+from runtime.audio import AudioBank, SFX, MusicTrack
 import audio_synth
 
 na = None
@@ -22,6 +22,8 @@ def _module():
     if not audio_synth.available():
         pytest.skip("no C compiler: the host has no audio module")
     na = audio_synth.audio_session.native()
+    for s in list(audio_synth.audio_session._LIVE):
+        s.close()           # an earlier test's runs on this worker: the table is these tests'
     na.set_rate(8000)
     yield
     for h in list(_OPEN):
@@ -105,8 +107,8 @@ def test_a_refused_bank_leaves_a_live_silent_session():
 
 
 def test_a_bank_swap_holds_the_lock_for_microseconds_whatever_its_size():
-    """The parse runs outside the lock; the lock covers a pointer swap and a
-    voice reset. A board's feeder never waits on a big bank.
+    """The parse runs outside the lock; the lock covers a pointer swap and
+    the play's carry onto it. A board's feeder never waits on a big bank.
 
     Each swap is read alone and the FASTEST of each kind compared: the stats
     are maxima, and on a loaded host one preempted hold of a few microseconds
@@ -124,6 +126,89 @@ def test_a_bank_swap_holds_the_lock_for_microseconds_whatever_its_size():
         parse.append(st[9])
         hold.append(st[8])
     assert min(parse) > min(hold) * 4, (parse, hold)
+
+
+# -- an edit of the bank under a playing song -------------------------------------
+#
+# A bank swap is an edit of the bank the session plays (the Music editor's,
+# Editor Junior's Hear): what plays goes on where it is, over the new sounds.
+
+TUNE = [60, 62, 64, 65, 67, 69, 71, 72] * 2     # 16 steps at 8 a second: a 2 s row
+
+
+def _tune(pitches, speed=8):
+    return SFX([[p, 1, 5] if p >= 0 else [-1, 1, 0] for p in pitches], speed=speed)
+
+
+def _song(*sfx, row=(0,), speed=0.5):
+    return json.dumps(AudioBank(list(sfx), [MusicTrack([list(row)], speed, True)]).to_dict())
+
+
+def _dump(h, n):
+    buf = bytearray(2 * n)
+    na.dump(h, buf, n)
+    return bytes(buf)
+
+
+def test_a_bank_edit_plays_the_song_on_from_where_it_is():
+    """The same bank again sounds as if nothing was swapped; a step changed
+    ahead of the song is heard when the song reaches it, and not before."""
+    edited = list(TUNE)
+    edited[12] = 48
+    same, new = _song(_tune(TUNE)), _song(_tune(edited))
+    a, b, c = _open(), _open(), _open()
+    for h, text in ((a, same), (b, same), (c, new)):
+        na.bank(h, text)
+        na.music(h, 0)
+        _dump(h, 4000)                              # 0.5 s in: step 4
+    na.bank(a, same)
+    assert _dump(a, 2000) == _dump(b, 2000)         # 0.75 s in: step 6
+    _dump(c, 2000)
+    na.bank(a, new)
+    heard, was, edit = _dump(a, 8000), _dump(b, 8000), _dump(c, 8000)
+    assert heard == edit                            # the song as edited, from step 6
+    assert heard[:12000] == was[:12000] and heard != was    # step 12 is 1.5 s in
+
+
+def test_a_tempo_change_keeps_the_song_s_place_in_its_beats():
+    """Twice the tempo at step 4 of 8 sounding steps: the four left sound for
+    a quarter second (the place kept in beats, not in milliseconds, which
+    would be past them, and not restarted, which would sound half a second)."""
+    tune = [60] * 8 + [-1] * 8
+    a = _open()
+    na.bank(a, _song(_tune(tune, 8), speed=0.5))
+    na.music(a, 0)
+    _dump(a, 4000)
+    na.bank(a, _song(_tune(tune, 16), speed=1))
+    assert any(_dump(a, 1900))
+    assert not any(_dump(a, 1600)[400:])           # its slew done by 0.26 s
+
+
+def test_a_lane_turned_off_or_on_mid_row_plays_from_where_the_row_is():
+    """A lane of the playing row emptied stops at once; given a sound again,
+    the sound starts where the row is (here in its silent half, so nothing
+    sounds), not from its first step."""
+    bed = _tune([-1] * 16)
+    drum = _tune([60] * 4 + [-1] * 12)
+    a = _open()
+    na.bank(a, _song(bed, drum, row=(0, 1)))
+    na.music(a, 0)
+    assert na.active(a) & 0xF == 0xC
+    _dump(a, 1000)
+    na.bank(a, _song(bed, drum, row=(0, -1)))
+    assert na.active(a) & 0xF == 0x8
+    _dump(a, 3000)                                  # 0.5 s in: step 4
+    na.bank(a, _song(bed, drum, row=(0, 1)))
+    assert na.active(a) & 0xF == 0xC and not any(_dump(a, 4000))
+
+
+def test_a_song_the_new_bank_lacks_stops():
+    a = _open()
+    na.bank(a, _song(_tune(TUNE)))
+    na.music(a, 0)
+    _dump(a, 1000)
+    na.bank(a, json.dumps(AudioBank([_tune(TUNE)], []).to_dict()))
+    assert na.active(a) == 0
 
 
 def test_hush_silences_every_session_and_closes_none():
@@ -193,6 +278,23 @@ def test_a_run_holds_the_focused_cart_session(tmp_path):
         na.sfx(first, 0)
 
 
+def test_a_run_s_end_takes_its_session_from_the_mix_and_keeps_it(tmp_path):
+    """A cart left gives the mix back: the speaker's feeder would render a
+    focused session on the VM's core at every idle frame. The session stays
+    open for the Music editor's bank, and the next run is heard."""
+    from ws_helpers import build_ws, open_cart
+    ws = build_ws(tmp_path)
+    open_cart(ws, "Coin Quest")
+    au = ws.run.audio
+    assert au.h and na.focused() == au.h
+    ws.home.go_home()
+    for _ in range(3):
+        ws.frame(1 / 30)
+    assert ws.run.audio is au and au.h and na.focused() == 0
+    open_cart(ws, "Brick Siege")
+    assert ws.run.audio.h and na.focused() == ws.run.audio.h
+
+
 def test_the_self_dump_renders_an_unfocused_session_alone():
     """The board's digital self-dump: a session's synth rendered straight from
     its state, no speaker, no mix -- equal to what the mix makes of it."""
@@ -217,3 +319,102 @@ def test_a_hush_is_measured_by_where_the_last_loud_chunk_ended():
     st = na.stats()
     hush_at, loud_at = st[10], st[11]
     assert loud_at <= hush_at              # nothing audible after the hush
+
+
+# -- clips (SPEC.md 8.4): an SFX that is a recording the cart carries --------
+
+def _square(frames, amp=20000):
+    return b"".join(int(amp if (i // 4) % 2 else -amp).to_bytes(2, "little", signed=True)
+                    for i in range(frames))
+
+
+def _clip_bank(loop=False):
+    return AudioBank.from_dict({"sfx": [{"clip": "clip_00.pcm", "loop": loop},
+                                        {"steps": [[57, 0, 7]]}],
+                                "music": [{"pattern": [0]}]})
+
+
+def test_a_clip_plays_from_sfx_once_its_file_is_given():
+    a = _open(_clip_bank())
+    na.focus(a)
+    na.sfx(a, 0)
+    assert not any(_render(200))                    # no file yet: silence
+    na.clip(a, "clip_00.pcm", _square(1100))        # 0.1 s at 11,025 Hz
+    na.sfx(a, 0)
+    assert any(_render(400))                        # 0.05 s at 8000 Hz
+    _render(600)
+    assert not any(_render(100))                    # it ended with its frames
+    assert na.active(a) == 0
+
+
+def test_a_clip_survives_a_bank_swap_and_a_music_row_plays_it():
+    a = _open(_clip_bank())
+    na.focus(a)
+    na.clip(a, "clip_00.pcm", _square(1100))
+    na.bank(a, json.dumps(_clip_bank(loop=True).to_dict()))
+    na.music(a, 0)
+    _render(2000)
+    assert any(_render(400))                        # looping, past its 0.1 s
+    na.music_stop(a)
+
+
+def test_a_session_holds_eight_clip_files():
+    names = ["c%d.pcm" % i for i in range(9)]
+    bank = AudioBank.from_dict({"sfx": [{"clip": n} for n in names[:8]]})
+    a = _open(bank)
+    for n in names[:8]:
+        na.clip(a, n, _square(10))
+    with pytest.raises(MemoryError):
+        na.clip(a, names[8], _square(10))
+    na.bank(a, json.dumps(AudioBank.from_dict({"sfx": [{"clip": names[8]}]}).to_dict()))
+    na.clip(a, names[8], _square(10))               # a file the bank dropped gives way
+
+
+def test_the_session_pushes_a_clip_once_and_again_when_it_changes():
+    from audio_session import AudioSession
+    bank = _clip_bank()
+    pcm = _square(1100)
+    bank.sfx[0].pcm = pcm
+    s = AudioSession(bank, "cart4")
+    try:
+        assert s._clips == {"clip_00.pcm": pcm}
+        s.sfx(0)
+        assert any(_render(400))
+        new = _square(1100, 1000)
+        bank.sfx[0].pcm = new
+        bank.touch()
+        assert s._clips["clip_00.pcm"] is new
+    finally:
+        s.close()
+
+
+def test_the_session_pushes_a_clip_again_once_the_bank_names_it_again():
+    """A file the bank stopped naming may give way in the kernel (a full
+    session's slot), so an undo that names it again pushes it again."""
+    from audio_session import AudioSession
+    bank = _clip_bank()
+    pcm = _square(1100)
+    bank.sfx[0].pcm = pcm
+    s = AudioSession(bank, "cart4")
+    try:
+        bank.sfx[0].clip, bank.sfx[0].pcm = "clip_01.pcm", _square(1100, 1000)
+        bank.touch()
+        assert set(s._clips) == {"clip_01.pcm"}
+        bank.sfx[0].clip, bank.sfx[0].pcm = "clip_00.pcm", pcm
+        bank.touch()
+        assert s._clips == {"clip_00.pcm": pcm}
+    finally:
+        s.close()
+
+
+def test_the_model_reads_writes_and_names_clips():
+    bank = AudioBank.from_dict({"sfx": [{"clip": "clip_00.pcm", "name": "roar"},
+                                        {"clip": "Bad.pcm"}, {"clip": 3},
+                                        {"steps": [[57, 0, 7]]}]})
+    assert [s.clip for s in bank.sfx] == ["clip_00.pcm", "", "", None]
+    assert bank.to_dict()["sfx"][0] == {"clip": "clip_00.pcm", "loop": False, "name": "roar"}
+    assert "steps" in bank.to_dict()["sfx"][3]
+    assert bank.clip_files() == ["clip_00.pcm"]
+    assert bank.free_clip() == "clip_01.pcm"
+    bank.read_clips(lambda n: b"\x01\x00")
+    assert bank.clips() == {"clip_00.pcm": b"\x01\x00"}

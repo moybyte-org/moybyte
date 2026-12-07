@@ -39,31 +39,28 @@ uint32_t moy_pad3_buttons(uint8_t raw) {
 #define PAD3_B 0x20u
 #define PAD3_SELECT 0x40u
 
-uint32_t moy_pad3_held(uint8_t raw, bool game) {
+uint32_t moy_pad3_held(uint8_t raw, bool game, uint8_t *chorded) {
     uint8_t down = (uint8_t)~raw;
-    if (!(down & PAD3_SELECT)) {
-        return moy_pad3_buttons(raw);
-    }
+    *chorded &= down;
     uint32_t chord = 0;
-    if (down & PAD3_A) {
-        chord |= bit_of("x");
+    if (down & PAD3_SELECT) {
+        *chorded |= down & (uint8_t)(PAD3_A | PAD3_B | (game ? 0 : PAD3_LEFT | PAD3_RIGHT));
+        if (down & PAD3_A) {
+            chord |= bit_of("x");
+        }
+        if (down & PAD3_B) {
+            chord |= bit_of("y");
+        }
     }
-    if (down & PAD3_B) {
-        chord |= bit_of("y");
-    }
-    down &= (uint8_t)~(PAD3_A | PAD3_B);
-    if (!game) {
-        down &= (uint8_t)~(PAD3_LEFT | PAD3_RIGHT);
-    }
-    return moy_pad3_buttons((uint8_t)~down) | chord;
+    return moy_pad3_buttons((uint8_t)~(down & ~*chorded)) | chord;
 }
 
-int moy_pad3_typed(uint8_t was, uint8_t raw, bool quiet) {
+int moy_pad3_typed(uint8_t was, uint8_t raw, bool game, bool text) {
     uint8_t down = (uint8_t)~raw, edge = (uint8_t)(was & ~raw);
-    if (quiet || !(down & PAD3_SELECT)) {
+    if (game || !(down & PAD3_SELECT)) {
         return 0;
     }
-    return edge & PAD3_LEFT ? 'q' : edge & PAD3_RIGHT ? 'e' : 0;
+    return edge & PAD3_LEFT ? MOY_INPUT_TAB_KEY(-1, text) : edge & PAD3_RIGHT ? MOY_INPUT_TAB_KEY(1, text) : 0;
 }
 
 void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src) {
@@ -73,6 +70,7 @@ void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src) {
     p->int_low = false;
     p->last_read_ms = 0;
     p->raw = 0xFF;
+    p->chorded = 0;
     p->reprobe = 0;
     p->table = table;
     p->src = src;
@@ -112,8 +110,8 @@ void moy_pad3_pass(moy_pad3_t *p, const moy_i2c_t *bus) {
         uint8_t was = p->raw;
         p->raw = raw;
         moy_input_t *t = (moy_input_t *)p->table;
-        moy_input_set_mask(t, p->src, moy_pad3_held(raw, moy_input_cart_keys(t)));
-        int key = moy_pad3_typed(was, raw, moy_input_cart_keys(t) || moy_input_text_mode(t));
+        moy_input_set_mask(t, p->src, moy_pad3_held(raw, moy_input_cart_keys(t), &p->chorded));
+        int key = moy_pad3_typed(was, raw, moy_input_cart_keys(t), moy_input_text_mode(t));
         if (key) {
             moy_input_key(t, p->src, key);
         }

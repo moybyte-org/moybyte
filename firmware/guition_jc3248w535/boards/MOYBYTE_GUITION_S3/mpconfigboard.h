@@ -115,6 +115,10 @@
 #define MOY_KERNEL_PANEL_H                  (320)
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
+// The boot animation (native/moy_kernel/moy_boot.h): moy_axs's kblit, klend,
+// kback, kband and kland, at up to this many frames a second.
+#define MOY_KERNEL_BOOT_PLAY                (1)
+#define MOY_BOOT_PLAY_FPS                   (60)
 
 // The VM stop (docs/history/kernel_cartpath_2026-10.md section 5): this board's lever.
 // The kernel stops the VM for a VM-free game whose fit check fails with the VM
@@ -152,6 +156,11 @@
 // scroll cart's 384,000-byte world is freed at exit and allocated again.
 #define MOY_GLASS_POOL_BYTES                (160 * 1024)
 
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, as many as the PSRAM has, from
+// the one 32 MB table the image's flash mappings and the PSRAM heap share.
+#define MOY_PAGES_WINDOW_KIB                (8 * 1024)
+
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).
 #define MOY_SHARES_BOARD                    "guition_s3"
@@ -177,3 +186,10 @@
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).
 #define MICROPY_ENABLE_VM_ABORT             (1)
+
+// The VM's task stack, made at boot and kept: 20 KB where the port's is 16. A
+// handheld's shell draws deepest here: the bar's battery glyph, a canvas its
+// page calls back into Python for, under the control center. 16 KB ran out on
+// a CoreS3 (2026-12-05), and the UI tree's walk stops 2 KB over MicroPython's
+// stack limit (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
+#define MICROPY_TASK_STACK_SIZE             (20 * 1024)

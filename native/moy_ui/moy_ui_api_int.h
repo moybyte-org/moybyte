@@ -140,6 +140,10 @@ moy_ui_box_t mua_floor_of(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_outside_floor(const moy_ui_ctx_t *c, moy_ui_box_t b);
 void mua_floor_add(moy_ui_ctx_t *c, rc_t b, int ground);
 void mua_floor_rows(moy_ui_ctx_t *c, int y0, int y1, int ground);
+// What a stop or a page draws before R opens on a shift frame, where the
+// last frame drew no stop of its id at its box (moy_ui_api.c's comment).
+void mua_floor_late(moy_ui_ctx_t *c, uint32_t id, int flags, int st, moy_ui_box_t b,
+                    moy_ui_box_t in);
 void mua_dlg_widen(moy_ui_ctx_t *c, int y0, int y1);
 void mua_ground_fill(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b);
 void mua_ground_due(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
@@ -157,6 +161,7 @@ int mua_in_dialog(const moy_ui_ctx_t *c);
 void mua_sig_mix(moy_ui_ctx_t *c, const void *p, size_t n);
 void mua_sig_int(moy_ui_ctx_t *c, int32_t v);
 int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_span_t name);
+int mua_grey_hover(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_pic_note(moy_ui_ctx_t *c, const moy_ui_over_t *o, int pic);
 void mua_pic_redraw(moy_ui_ctx_t *c, moy_ui_box_t r);
 int mua_interact(int st);
@@ -178,6 +183,10 @@ void mua_table_floor(moy_ui_ctx_t *c, int base, int rh, int was, int was_mark, i
 void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 int mua_rule_h(const moy_ui_ctx_t *c);
 void mua_rows_note(moy_ui_ctx_t *c, uint32_t id, int row, int top);
+void mua_rows_pitch(moy_ui_ctx_t *c, int i, int kind, int across, int org, int from, int rh, int n);
+void mua_grey_note(moy_ui_ctx_t *c, moy_ui_box_t b);
+int mua_cards_at(int look, const int32_t *g, const int32_t *b, int32_t off, int n, int x, int y);
+void mua_deck_note(moy_ui_ctx_t *c, int i, int32_t off, int n);
 int mua_pmetric(const moy_ui_ctx_t *c, int slot);
 void mua_nest_open(moy_ui_ctx_t *c, int kind, uint32_t id, moy_ui_box_t b, int used,
                    int flags, const moy_ui_over_t *o);

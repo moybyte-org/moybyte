@@ -13,6 +13,12 @@ it through `runtime/host/host_canvas.py`); the palette in
 libmoy's `native/moy_gfx/libmoy/moy_data.c`; buttons in `runtime/shell/input.py`. A cart runs **identically** on the
 PC simulator and on the device — same names, same pixels.
 
+**This doc is also the console's verb reference**: the Handbook's page for
+each verb (`runtime/apps/handbook_app.py`) is built from its row in the
+tables below, its call and its words as they stand here, by
+`tools/handbook_build.py` at build time; `docs/handbook/verbs.md` adds each
+verb's example and its Python and Lua notes.
+
 **moy-spec is the game console spec** (owner, 2026-10-21): Moybyte's app
 features (a story document, a wallpaper's sizes, an app's permissions) go in
 Moybyte-side fields, such as the manifest's `moybyte` object, never in
@@ -45,7 +51,7 @@ a cart without one shows its icon instead, and a file outside the profile is
 ignored, never refused.
 
 A manifest's `format` says the console a cart needs (SPEC.md §13): `"moy-"` and a
-level. This console runs level 1 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
+level. This console runs level 2 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
 cart above it, in any language, is refused before any of its code runs, on the
 "Needs a newer console." notice a compiled cart missing an import gets. A `format`
 that names no level, such as the `"moybyte-cart-v1"` a cart made here carries, is a
@@ -142,8 +148,9 @@ logic at a flat 3–4ms where the Python twin spikes to 19–24ms).
 
 The few Lua-specific notes:
 
-- `touch()` returns **multiple values**, not a tuple:
-  `local tx, ty, tapped, held = touch()` (all `nil` when no pointer).
+- `touch(i)` returns **multiple values**, not a tuple:
+  `local tx, ty, tapped, held = touch()` (all `nil` when no pointer, or
+  nothing in slot `i`).
 - `print(...)` is the **draw-text verb** (as in this doc), not Lua's console print.
 - Layer methods are **colon calls**: `lay = make_layer(w, h)`, then `lay:cls(0)`,
   `lay:map(...)`, `lay:rect(...)`; stamp with `draw_layer(lay, cam_x, cam_y)`.
@@ -224,7 +231,9 @@ cart always carries its own 30 or 60.
   launched the cart (the launcher, or the editor's PLAY). A keyboard's media keys
   (play/pause, next, previous, volume) are the console's too: they reach the music
   playing beside your cart, never your cart. BACKSPACE is an ordinary key. A `"tool"`/`"app"` cart runs WITH a minimal console bar (the back chevron, its
-  title and the status) instead, and exits via that back.
+  title and the status) instead, and exits via that back, which Backspace takes too
+  wherever the cart types no text and its page takes no Backspace of its own
+  (`docs/shell_ux_v1.md` §9).
 - **Typing games: call `textmode(True)`** (e.g. in `_init`). In game mode the device
   keyboard types every key to `key()`, but a held key reads every frame it is down
   and `w a s d l k` also move and fire; text mode delivers each typed key once, with
@@ -334,7 +343,7 @@ PICO-8 fade and secret colour already has. `pal()` with no arguments resets both
 
 It costs nothing per pixel on any tier. The flush-time pass PICO-8 does instead was
 measured at roughly half a frame on every board
-([#218](https://github.com/moybyte-org/moybyte/issues/218)), which is why the spec
+(GitHub issue 218, `docs/history/github_issues_2026-11-28.md`), which is why the spec
 composes (SPEC.md §12.1). The one thing that buys you that this cannot: a fade over a
 frame you do *not* redraw. A pixel already drawn keeps its colour, and `pix(x, y)` reads
 back the index it landed as.
@@ -391,7 +400,7 @@ A compiled cart reads them through `moybyte.scenes`
 |---|---|
 | `scene()` | the ACTIVE scene's actors — a list of read-only rows with `.tag` (the kind your code branches on), `.tile` (sheet index), `.x`/`.y` (world-space), `.flip`, `.flags` (a dict of extras). Missing/empty scene → `[]` (Lua: an empty table) |
 | `scene(name)` | a named scene's actors, WITHOUT switching the active one |
-| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors. Resets to the default on the next run. Unknown name → `[]`, active unchanged |
+| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors; the actor world starts afresh from it, so loading the same scene again brings back what the run removed (a level's coins on a restart). Resets to the default on the next run. Unknown name → `[]`, the active scene and the world unchanged |
 
 ```python
 def _init():
@@ -426,7 +435,7 @@ variables (and `pmem` for what should survive), not written back into the scene.
 playable projection** is the *actor world* — the same actors, but you can move and
 remove them and the changes stick from frame to frame. It's built for you from the
 active scene the first time you touch it, and starts fresh from the scene on every
-run. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
+run and at every `load_scene`. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
 ~8 blocks) — a kid who graduates to code calls exactly what they used to click.
 
 | call | does |
@@ -494,6 +503,13 @@ The **Actors** block category gives you the no-loop version of the same thing:
 actor touching `player`? → remove actor, change score by 1*, then *clear*, *draw
 scene*, *write score*. Inside a *for each … actor* block, "actor" always means the
 one it's currently looping over. (`system_carts/moybyte.coin_quest.moy` is the built-in demo.)
+
+A platformer adds the map: *draw the map* under *camera to x y*, so each level is
+a region of the one tilemap the camera looks at, and *map at x y has flag 0?* to
+find the solid tiles. *make black see-through* lets the sky show around sprites
+and tiles, and *play music* starts a song from the bank.
+`system_carts/moybyte.moys_jump.moy` is the built-in demo: its walls, gravity and
+jump are custom blocks (`fall`, `jump`, `walk`), and its rules call them.
 
 ## Make it fast (five habits)
 
@@ -582,8 +598,7 @@ The console's key still works there.
 | `players()` | how many players are connected right now (**1** = just this console). Offer a 2-player mode when it's `>= 2` |
 | `key(code=None)` | with a code (`key(ord("a"))`): is that ASCII key down this frame. No arg: the last key code (`0` if none). *One key at a time* (T-Deck reports 1 byte/frame) |
 | `keyp(code=None)` | same, but only the press edge this frame |
-| `touch()` | `(x, y, tapped, held)` in canvas space, or `None` if no pointer. `tapped` = press edge (one hit per tap); `held` = the finger/button is still down this frame, position following the drag (drawing, sliders). **A touch panel's pointer behaves like a mouse:** hold and drag, and on release it stays where you left it for ~1.5s before `touch()` reads `None` — a pointer that vanished on the release frame is not a mouse, and a cart's cursor or drag handle is written against one. A hovering source (desktop, browser) never expires |
-| `mouse()` | TIC-80 7-tuple `(x, y, left, middle, right, scrollx, scrolly)`; a tap = left. middle/right/scroll are always 0 on hardware. A compiled cart imports it from `moybyte.mouse` ([A compiled cart's Moybyte verbs](#a-compiled-carts-moybyte-verbs)) |
+| `touch(i=0)` | `touch()` is `touch(0)`, the pointer: `(x, y, tapped, held)` in canvas space, or `None` if no pointer. `tapped` = press edge (one hit per tap); `held` = the finger/button is still down this frame, position following the drag (drawing, sliders). **A touch panel's pointer behaves like a mouse:** hold and drag, and on release it stays where you left it for ~1.5s before `touch()` reads `None` — a pointer that vanished on the release frame is not a mouse, and a cart's cursor or drag handle is written against one. A hovering source (desktop, browser) never expires. `touch(1)` .. `touch(4)` are the other fingers on a touch screen, each in its slot from press to lift (SPEC.md §7.3): no linger, the place clamped to the canvas, `None` where nothing holds the slot and on a one-pointer console (a mouse) |
 | `textmode(on=True)` | opt a running cart into clean text-keyboard input (for typing a name/password) so `key()/keyp()` return typeable ASCII; `textmode(False)` restores game mode (held WASD/arrows drive `btn()`). Auto-resets to game mode on exit |
 | `view(w, h)` | declare the cart's LOGICAL viewport: the console composites the centered `w`x`h` region of the 320x240 canvas at the biggest integer scale that fits the screen (a 128x128 PICO-8 port fills the P4 glass at 4x instead of the full canvas's 2x); touch coords stay in full canvas space. `view()` restores the full canvas; auto-resets each run |
 
@@ -601,11 +616,29 @@ also the single biggest speed lever a port has.
 `"input"` list naming the input groups a cart actually reads — any of `"buttons"`
 (`btn`/`btnp`), `"touch"` (`touch()`), `"keyboard"` (`key`/`keyp`/`textmode`), e.g.
 `"input": ["touch"]` for a touch-only game. It's purely a hint for surfaces that draw
-optional controls (today: the web view's virtual gamepad + soft-keyboard summon —
+optional controls (the web view's virtual gamepad + soft-keyboard summon —
 `"buttons"` shows the d-pad + A/B, `"keyboard"` shows the ⌨ toggle; the ☰ console-key
-button always shows, so even a `["touch"]` cart can reach the pause menu); it changes nothing about
+button always shows, so even a `["touch"]` cart can reach the pause menu — and the
+console's own touch pad beside a game, `runtime/shell/touch_pad.py`, which without
+`"buttons"` is its pause control alone); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
+
+**Declaring what a cart cannot be played without (SPEC.md §7.3):**
+`"needs": {"touch": 2}` beside `"input": ["touch"]` says the cart takes two
+fingers at once (1 to 5), as a two-player game on one screen does, and makes it
+a `"format": "moy-2"` cart. A console that reads fewer (a mouse is one; the
+host simulator and the browser with a mouse are one) refuses it on its notice
+before any of its code runs (`Player.start`, `player_fit.needs_notice`), but
+for the author's own Play in the Editor, which runs it with the notice said
+over its first frames; Get Carts lists it with the reason and no Get
+(`moy_store_base.needs_why`, the one place the words live), its card on the
+home says the same words in its metadata line (`Home.cannot_play`), and it is never
+offered for nearby play, where only buttons cross. What a console reads is its
+touch panel's (`player_fit.touches`); a browser's page reads its
+`navigator.maxTouchPoints`, at most 5, and one with a mouse alone
+(`web_input.PageContacts`). `system_carts/moybyte.two_paddles.moy`
+is the example.
 
 ## Multiplayer (`#65`)
 
@@ -623,17 +656,21 @@ There is **one** multiplayer API and the way the extra players arrive (a second 
 gamepad, a phone over the web view, another Moybyte over the radio) is just a backend —
 your cart never knows the difference.
 
-**Two ways to get a second player today**, and your cart is written the same for both:
+**Two ways to get a second player today**, and your cart is written the same for both.
+A two-player game starts as a one-player game and offers the second player from its
+own menu: its Multiplayer row calls `moybyte.lobby()` (a Moybyte call,
+`docs/app_api_v1.md`), which opens the console's Multiplayer screen over the paused
+game (`docs/netplay_lobby_2026-12.md`):
 
-- **One console, two kids.** Pair a Bluetooth keyboard to a console that already
-  has its own (a T-Deck), then Settings → **2 PLAYERS**: the built-in keyboard is
-  player one and the Bluetooth one is player two, on one screen. Nothing else
+- **One console, two kids.** Same screen, where a second controller is connected
+  (a Bluetooth keyboard beside a T-Deck's own, a USB pad beside a CoreS3's Gamepad
+  face, two gamepads): whoever chose it is
+  player one and the other controller player two, for that run. Nothing else
   changes — `players()` just becomes `2`.
-- **Two consoles, one game.** Both kids open the *same* game with the
-  `"multiplayer"` permission, and the consoles find each other over the radio and
-  play together, each on their own screen. There is nothing to set up: being in
-  the same room is the whole handshake. The game restarts when your friend joins,
-  because both consoles have to start from the same first frame.
+- **Two consoles, one game.** Both consoles need the game and its
+  `"multiplayer"` permission. One kid hosts from the Multiplayer screen, the
+  other joins from the list of consoles nearby, and the host starts: both
+  consoles run the game from the same first frame, each on its own screen.
 
 > **Writing a game that works two-console:** always read `btn(name, 0)` and
 > `btn(name, 1)` with an explicit player number, never bare `btn(name)`, for
@@ -876,6 +913,11 @@ Since #170 the model is PICO-8-parity:
 - **Effects** (optional 4th field, PICO-8 numbering): `1` slide (glide from the
   channel's previous note), `2` vibrato, `3` drop, `4` fade in, `5` fade out,
   `6`/`7` arpeggio fast/slow over the note's group of four.
+- A **chord step** `[pitch, wave, vol, effect, lo, hi]` adds up to two voices
+  at `lo` and `hi` semitones (0–15, `0` none) above `pitch`, on the same
+  channel and as loud as one note; effects bend the whole chord, and an
+  arpeggio on one is ignored (SPEC.md 8.1). Editor Junior's chords are chord
+  steps, so its song takes two channels and leaves the game two.
 - A music track's pattern **row** is one SFX id — or a **list of up to 4 ids**
   (one per channel, `-1` = silent), so a track can play real multi-part music.
   Music claims voices from the top (a 1-channel track uses only channel 3);
@@ -888,6 +930,27 @@ Since #170 the model is PICO-8-parity:
   It labels the sound for a person and never changes how it plays. The bank
   (`runtime/run/audio.py`) keeps it through a load and a save, so the Music tab
   writes back the name it read, though it has no field to edit one yet.
+
+- An SFX may be a **clip**, a recorded sound the cart carries (SPEC.md §8.4):
+  `{"clip": "clip_00.pcm"}` names a file beside `sounds.json`, raw signed
+  16-bit little-endian mono PCM at 11,025 Hz, at most 2 seconds, at most 8
+  files a cart. `sfx(n)` plays it on one of the four channels like any other
+  sound, so a music row and the Rules "sound" tile reach it with no new verb;
+  `loop` repeats it, and `reverb`/`dampen` apply. A host that cannot play one,
+  or a missing file, is silence. The desk Editor's Sounds list records one
+  from the microphone where the console has one (`runtime/editors/clip_record.py`; the
+  browser console's is the page's, `firmware/web_runner/page_link.py`), and
+  a clip's Record again, on the desk and the handheld Music tab, records over
+  it in its place, so `sfx(n)` and the songs still reach it. A clip crosses
+  the sync wire as its bytes (`runtime/carts/moy_sync.py`'s BINARY_SUFFIXES),
+  so it travels with its cart between a board and a browser. The choices, and whose they are (#8,
+  2026-12-01): that a recording travels inside its cart, with no consent rule,
+  is the owner's; the rest is the implementer's — a clip is a bank entry
+  rather than a pack or a verb, one fixed format with no header, 11,025 Hz
+  (half the synth's rate, a whole fraction of the boards' 44,100 and 22,050 Hz
+  microphones), the 2-second and 8-file caps, no pitch, the four synth
+  channels rather than the kernel's separate sample voice (so every libmoy
+  host plays clips, with music's channel rules), and no format level raised.
 
 - A note with `vol` `0` but a real pitch is a **keyed rest**: silent, but still
   the note a following slide glides *from*. Only pitch `−1` leaves that origin
@@ -921,7 +984,7 @@ same here as on any other console that implements the spec.
 | `quit()` | END this cart and return to the launcher (or the editor it was run from). Bind it to a key or an on-screen ✕/back button. Optional: the console's key opens a pause menu with Quit in every mode. (It was a no-op for **Lua** carts until 2026-09-12: libmoy set a snapshot flag that nothing on either tier read back) |
 | `pmem(index, value=None)` | persistent memory: `pmem(i)` reads an int, `pmem(i, v)` writes+persists (high scores, saves) |
 | `prefs.get(key)`, `prefs.set(key, value)`, `prefs.clear(key)` | a game's settings: any value JSON carries, under its own key, kept across runs; `None` (Lua `nil`) for a key never set. Every game holds them without asking; an app asks for them with the `prefs` permission. They are Moybyte's, not moy-spec's, and `docs/app_api_v1.md` §5 is their guide |
-| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) |
+| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) — or one the console hands a single run over it (Editor Junior's frame names the `level` to start on) |
 | `col(name_or_index)` | resolve a color **name** (0–15) or int to a `0–63` palette index |
 | `rnd(n=1.0)` | random float in `[0, n)` |
 | `srand(seed=0)` | seed `rnd`: the same seed replays the same sequence on the same tier |
@@ -976,6 +1039,13 @@ however it ends. A colour is `0xRRGGBB`:
 them by handle, `dev_open("leds")` (`docs/app_api_v1.md` §10;
 `native/moy_kernel/moy_dev.h` has its keys). Pin Light (`system_carts/moybyte.pin_light.moy`) lights the bar.
 
+**A radio port** (`dev_open("net", "port=N")`, the `multiplayer`
+permission) is a socket between programs on consoles in range, the way Moy
+Party Pack talks to its guests. Its owner says whether its game still takes
+players: `dev_set(h, "gather=0")` as a game starts, `"gather=1"` back in its
+lobby, which is all that lets consoles on two Wi-Fi channels meet without
+deafening a game under way (`docs/app_api_v1.md` §10 has the port).
+
 ## A compiled cart's Moybyte verbs
 
 A `"runtime": "wasm"` cart imports moy-spec's verbs from module `"moy"`
@@ -991,7 +1061,6 @@ the boards, the host and the browser run.
 |---|---|---|
 | `moybyte.scenes` | `scene(name, name_n, out, cap)`, `load_scene(name, name_n)`, `scene_name(i, dst, cap)`, `scene_flags(name, name_n, i, dst, cap)` | `scene()`, `scene(name)` and `load_scene(name)` above: the actors as 32-byte records (tile, x, y, flip as `int32`, then the tag cut at 15 bytes), the count answered, -1 for no such scene; an empty name is the active scene, the first at each run. A scene's names and an actor's `flags` object (as JSON text) have their own rows. The live actor world is the cart's own arrays |
 | `moybyte.images` | `image(name, name_n)`, `image_size(h)`, `image_spr(h, x, y)` | `image(name)`: a handle, 0 for none; its size as `w << 16 \| h`; placed on the draw target (the screen, or the layer `target` chose) under its camera, clip, `pal` and `palt` |
-| `moybyte.mouse` | `mouse(out, cap)` | `mouse()`: the seven numbers as `int32` at `out`, 1 while a pointer is down |
 | `moybyte.prefs` | `get(key, key_n, json, cap)`, `set(key, key_n, json, json_n)`, `clear(key, key_n)` | `prefs.get`, `prefs.set` and `prefs.clear` (State & utility): a value as its JSON text, its length answered, -8 for a key never set, -7 for text that is no JSON value. `sdk/include/moybyte/cart.h` names them `game_prefs_get`, `game_prefs_set` and `game_prefs_clear` (an app's `prefs_get` is `moybyte.app`'s). The game's run holds a grant with the prefs role, and these are its app-extension rows `prefs_get`, `prefs_set` and `prefs_clear` |
 | `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, ... | a game's achievements and device handles (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
 

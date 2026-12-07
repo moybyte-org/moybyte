@@ -61,6 +61,12 @@ moybyte_setup_idf esp32s3 \
 # moy_kernel, the entry here as on every board) frees the native-code arena in
 # its teardown, which links against the port's function.
 moybyte_patch_native_code_free
+# Its machine code in PSRAM, run through the I-bus: no internal SRAM.
+moybyte_patch_native_code_psram
+# DECLINED moybyte_patch_native_code_icache -- its commit does the cache work
+# (moybyte_patch_native_code_psram above).
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 #
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
@@ -122,6 +128,12 @@ moybyte_patch_usj_improv
 #    map above twelve slots. It is bought per frame and this board has no
 #    frame loop. Taken the day something here looks names up at a rate.
 #
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 # DECLINED moybyte_patch_gc_meters -- gc.pauses() feeds the PERF line and
 #    gc.areas() the dev channel's `heapcaps`; this board runs neither.
 #
@@ -175,7 +187,19 @@ moybyte_patch_lwip_pcb_pool
 #    PPA's transaction elements. This board has no PPA.
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. This board is an ESP32-S3.
+
+# DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
+
+# DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
+# speed. This board is an ESP32-S3, with no USB host.
 #
+# DECLINED moybyte_patch_p4_usb_hcd_buffer_flash -- the ESP32-P4 USB host
+# driver's buffer fill from flash. This board is an ESP32-S3, with no USB
+# host.
+#
+# DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
+# P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 #    component is the P4's radio (a C6 slave over SDIO); this board's WiFi is
 #    on-die and its build pulls esp_hosted in nowhere.

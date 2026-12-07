@@ -29,7 +29,12 @@
 # a few KB (same pinned IDF and MicroPython), so the floor reads the same; a
 # warm build is a minute or two a board, and it needs a worktree.
 #
-# A branch whose changes against origin/dev are ALL documents (`*.md`, anything
+# The change base is dev as tools/worktree.py reads it: the furthest of the
+# local dev and every remote's (`tools/worktree.py furthest dev`, which fetches
+# them first), so a remote nobody pushes any more cannot widen the change to
+# everything landed since; PREFLIGHT_BASE names another.
+#
+# A branch whose changes against that base are ALL documents (`*.md`, anything
 # under `docs/`) runs the docs check, the look-shot tests and every test file
 # that names a changed file, and nothing else: no source moved, so no derived
 # artifact can have gone stale. The main suite runs across cores as `make test`
@@ -145,8 +150,9 @@ if [ "${NATIVE}" = "0" ]; then
 fi
 PYTEST=("${IN[@]}" env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "${PY}" -m pytest)
 
-changed() {                     # every path changed against origin/dev (or $PREFLIGHT_BASE)
-  { git diff --name-only "${PREFLIGHT_BASE:-origin/dev}"...HEAD 2>/dev/null
+BASE="${PREFLIGHT_BASE:-$("${PY}" tools/worktree.py furthest dev)}" || exit 2
+changed() {                     # every path changed against BASE
+  { git diff --name-only "${BASE}"...HEAD 2>/dev/null
     git diff --name-only HEAD
     git ls-files --others --exclude-standard; } | sort -u
 }

@@ -52,6 +52,17 @@ except ImportError:  # pragma: no cover - host fallback when not yet aliased
     from runtime.net_binding import wifi_password, wifi_remember
 
 
+def _link_fn():
+    try:
+        import moy_net
+        return getattr(moy_net, "wifi_link", None)
+    except ImportError:
+        return None
+
+
+_LINK = [_link_fn()]        # the kernel driver's link read, where the board has one
+
+
 def _rest_after_vm_start():
     """A new VM starts with no lease held, but the kernel's station outlives a
     soft reset: put it down unless the kernel's ESP-NOW link or its webhost,
@@ -333,6 +344,26 @@ class DeviceWifi:
         self._joined = ok
         return ok
 
+    def link(self):
+        """The link as the bar's Wi-Fi glyph shows it, moy_net.h's
+        MOY_WIFI_DOWN .. MOY_WIFI_REFUSED (0 .. 4): the kernel driver's state
+        (`moy_net.wifi_link`, a latched read), else the port's station and
+        this service's join. Allocates nothing: the frame asks it."""
+        k = _LINK[0]
+        if k is not None:
+            return k()
+        w = self.wlan
+        if w is None:
+            return 0
+        try:
+            if w.isconnected():
+                return 3
+        except Exception:  # noqa: BLE001 -- a station that cannot say has no link
+            pass
+        if self._join is not None:
+            return 2
+        return 4 if self._joined is False else 1
+
     def connect(self, ssid, password=""):
         """join(), waited out for about 4 s (a cart's `wifi.connect`): whether
         the link came up. A network that associates later is moy_ota's
@@ -430,12 +461,10 @@ class DeviceWifi:
                 self._store.forget_wifi(ssid, self._root)
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte wifi forget failed:", exc)
-        # If we're on that network, drop it.
-        try:
-            if self.wlan is not None and self.wlan.isconnected():
-                self.disconnect()
-        except Exception:  # noqa: BLE001
-            pass
+        # If we're on that network, drop it; any other link stays up.
+        connected, on, _ip = self.status()
+        if connected and on == ssid:
+            self.disconnect()
         return True
 
     def known(self):

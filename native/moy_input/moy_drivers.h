@@ -110,7 +110,7 @@ enum {
     MOY_TOUCH_GT911 = 1,        // status 0x814E, point 0x8150, 16-bit registers
     MOY_TOUCH_GSL3680 = 2,      // RAM-loaded; 8 bytes at 0x80, every read current
     MOY_TOUCH_AXS = 3,          // the AXS15231B bridge: a command, 8 bytes back
-    MOY_TOUCH_FT6X36 = 4,       // FocalTech FT6336U and kin: 5 bytes at 0x02, every read current
+    MOY_TOUCH_FT6X36 = 4,       // FocalTech FT6336U and kin: 0x02 on, every read current
 };
 
 enum {
@@ -120,6 +120,7 @@ enum {
 };
 
 #define MOY_TOUCH_SAFETY_MS 250  // a gated GT911 still reads at ~4 Hz
+#define MOY_GSL_PAGE 129         // a GSL3680 firmware page: its number, then its 32 words
 #define MOY_GSL_TRIES 2          // a GSL3680 bring-up whose signature is wrong runs once more
 #define MOY_TOUCH_REPROBE 120    // passes between probes of a controller that was not there
 
@@ -136,10 +137,10 @@ typedef struct {
     bool int_seen;
     bool touching;
     uint32_t last_read_ms;
-    // the GSL3680's firmware, uploaded by the first passes
+    // the GSL3680's firmware, uploaded by moy_gsl_init: MOY_GSL_PAGE-byte pages
     const uint8_t *fw;
     size_t fw_len;
-    uint32_t loaded;
+    uint32_t loaded;            // the writes of the last upload, page selects among them
     int8_t init_state;          // 0 idle, 1 upload wanted, 2 running, -1 failed
     uint32_t gsl_werr;          // the last bring-up's failed writes
     uint32_t gsl_sig;           // what 0xB0 answered (0x5A5A5A5A: running)
@@ -147,15 +148,21 @@ typedef struct {
     uint32_t gsl_ms;            // the last bring-up's time, reset to the 0xB0 read
     uint8_t gsl_tries;          // the bring-ups moy_gsl_init ran
     uint16_t reprobe;
-    // staged by the passes, taken by the frame
+    // staged by the passes, taken by the frame: the report's contacts in the
+    // controller's own space, and its palm flag
     moy_drv_lock_t lock;
     bool st_point;
     bool st_up;
-    int32_t st_x, st_y;
+    bool st_large;
+    uint8_t st_n;
+    moy_touch_raw_t st_raw[MOY_TOUCH_CONTACTS];
     uint8_t st_fingers;
     // the frame side
     moy_touch_map_t map;
-    moy_touch_held_t held;
+    moy_touch_held_t held;          // the primary's: the pointer
+    moy_touch_set_t set;            // every contact
+    uint32_t ptr_id;                // the contact the held point follows, 0 none
+    uint32_t set_ms;                // the last fresh report
     int32_t raw_x, raw_y;
     bool has_raw;
     uint8_t fingers;
@@ -221,6 +228,7 @@ typedef struct {
     bool int_low;                       // the line's level this pass, the board's
     uint32_t last_read_ms;
     uint8_t raw;                        // the last byte read
+    uint8_t chorded;                    // raw bits a Select chord consumed, still down
     uint16_t reprobe;
     void *table;                        // the moy_input_t it writes
     uint32_t src;
@@ -230,16 +238,19 @@ typedef struct {
 // The byte as the table's held mask (MOY_INPUT_NAMES bits).
 uint32_t moy_pad3_buttons(uint8_t raw);
 // SELECT IS THE SHIFT of a pad with two face buttons and no shoulders: held,
-// A is `x` and B is `y`, and left and right type the tab keys Q and E (the
+// A is `x` and B is `y`, and left and right press the tab keys (the
 // browser gamepad's shoulders) instead of moving, except in a game, which
 // keeps its directions (`game`, moy_input_cart_keys); `select` itself stays
-// held, so Select+Start is still the Editor's Play. moy_pad3_held is the held
+// held, so Select+Start is still the Editor's Play. A button Select shifted
+// stays consumed until it is let go (`chorded`, the driver's): Select let go
+// first leaves B held as nothing, never a fresh `b`. moy_pad3_held is the held
 // mask of `raw` under that; moy_pad3_typed the key a change from `was` to
-// `raw` types, 0 for none or while `quiet` (a game or a text field, as the
-// browser's shoulders are). The hints show the chords (moy_ui_parts.c's
+// `raw` presses (MOY_INPUT_TAB_KEY, its Ctrl+PgUp and Ctrl+PgDn while `text`,
+// a text field having the keys), 0 for none or while a `game` owns the keys,
+// as the browser's shoulders are. The hints show the chords (moy_ui_parts.c's
 // MOY_UI_PAD_TABS and MOY_UI_PAD_MORE, this board's mpconfigboard.h).
-uint32_t moy_pad3_held(uint8_t raw, bool game);
-int moy_pad3_typed(uint8_t was, uint8_t raw, bool quiet);
+uint32_t moy_pad3_held(uint8_t raw, bool game, uint8_t *chorded);
+int moy_pad3_typed(uint8_t was, uint8_t raw, bool game, bool text);
 void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src);
 // Whether a Gamepad3 answers its model at p->addr.
 void moy_pad3_probe(moy_pad3_t *p, const moy_i2c_t *bus);

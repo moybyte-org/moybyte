@@ -51,6 +51,9 @@ class _files:
     def new_name(self, *args: Any, **kwargs: Any) -> Any:
         """files.new_name(kind: str, title: str?): the row files.new_name; needs files"""
 
+    def restore(self, *args: Any, **kwargs: Any) -> Any:
+        """files.restore(kind: str, name: str): the row files.restore; needs files"""
+
 files: _files
 
 class _prefs:

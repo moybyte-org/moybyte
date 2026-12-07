@@ -39,8 +39,8 @@ def board(twin_exe, tmp_path, monkeypatch, air):
     h.end()
 
 
-def _page(board, page_so, tmp_path, name="p"):
-    return L.Page(board, L._page_lib(page_so, name, str(tmp_path)), True)
+def _page(board, page_so, name="p"):
+    return L.Page(board, L._page_lib(page_so, name), True)
 
 
 class Term:
@@ -82,8 +82,8 @@ def test_the_probe_says_the_shell_is_on_the_socket_and_term_is_not(board):
     assert seal_client.split(board.send("GET", "/term"))[0] == 404
 
 
-def test_a_face_opens_takes_keys_and_says_its_exit(board, page_so, tmp_path):
-    t = Term(_page(board, page_so, tmp_path).open())
+def test_a_face_opens_takes_keys_and_says_its_exit(board, page_so):
+    t = Term(_page(board, page_so).open())
     assert t.open(100, 30) == b"tA"
     assert b"$ " in t.until(b"$ ")
     t.say(b"k", b"echo live-$((40+2))\r")
@@ -104,13 +104,12 @@ def test_a_face_opens_takes_keys_and_says_its_exit(board, page_so, tmp_path):
     assert D._live(board).get("devs", "0") == "0"
 
 
-def test_behind_the_secure_door_a_short_heap_refuses_the_face_and_says_so(board, page_so,
-                                                                         tmp_path):
+def test_behind_the_secure_door_a_short_heap_refuses_the_face_and_says_so(board, page_so):
     """Behind the secure door (a socket from 127.0.0.1, as the twin's all
     are) a face opens only while the heap has room for it (moy_net.h,
     MOY_TLS_TERM_FREE): short, the open answers 'B' 2 at once, and the face
     opens once the room is back."""
-    page = _page(board, page_so, tmp_path)
+    page = _page(board, page_so)
     page.open()
     t = Term(page)
     at = len(board.log())
@@ -126,11 +125,11 @@ def test_behind_the_secure_door_a_short_heap_refuses_the_face_and_says_so(board,
     assert b"$" in t.until(b"$")
 
 
-def test_another_page_takes_the_session_and_its_face(board, page_so, tmp_path):
-    a = Term(_page(board, page_so, tmp_path, "a").open())
+def test_another_page_takes_the_session_and_its_face(board, page_so):
+    a = Term(_page(board, page_so, "a").open())
     assert a.open() == b"tA"
     a.until(b"$ ")
-    b = _page(board, page_so, tmp_path, "b").open(
+    b = _page(board, page_so, "b").open(
         signin=lambda br: br.pair_token(board.token()))
     # (the seal client keeps one slot's keys, b's now: a's bytes are read raw)
     D._until([], lambda: D._ended(a.p))
@@ -139,12 +138,11 @@ def test_another_page_takes_the_session_and_its_face(board, page_so, tmp_path):
     assert b"$ " in tb.until(b"$ ")
 
 
-def test_a_closed_face_leaves_the_shell_to_ssh_and_ssh_s_end_to_the_page(board, page_so,
-                                                                         tmp_path):
+def test_a_closed_face_leaves_the_shell_to_ssh_and_ssh_s_end_to_the_page(board, page_so):
     """One face at a time (native/moy_tty/moy_tty.h): while the page's runs
     SSH's open is refused; the page's 'C' ends it, so SSH's opens on the
     same socket's watch, and once SSH's ends the page opens one again."""
-    t = Term(_page(board, page_so, tmp_path).open())
+    t = Term(_page(board, page_so).open())
     assert t.open() == b"tA"
     assert b"$ " in t.until(b"$ ")
     at = len(board.log())

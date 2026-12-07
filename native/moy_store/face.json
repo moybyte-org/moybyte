@@ -35,6 +35,7 @@
       {"py": "new_file_name(kind, root='/sd/moybyte/carts', base=None)", "hand": true},
       {"py": "free_file_name(kind, title, root='/sd/moybyte/carts')", "hand": true},
       {"py": "rename_file(kind, name, new_title, root='/sd/moybyte/carts')", "hand": true},
+      {"py": "move_file(kind, name, to, root='/sd/moybyte/carts')", "hand": true},
       {"py": "duplicate_file(kind, name, root='/sd/moybyte/carts')", "hand": true},
       {"py": "delete_file(kind, name, root='/sd/moybyte/carts')", "hand": true},
       {"py": "restore_file(kind, name, root='/sd/moybyte/carts')", "hand": true},

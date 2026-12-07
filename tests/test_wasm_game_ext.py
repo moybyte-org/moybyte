@@ -8,8 +8,9 @@ WAMR, through the same C a board runs (native/moycore/moycore_wasm_ext.h):
   * scene, load_scene, scene_name and scene_flags read its scenes as
     Python's Scenes reads them;
   * image, image_size and image_spr reach its paint image;
-  * mouse answers Python's mouse(), and a press on a console frame that
-    runs no tick reaches the next tick (the kernel Player's pointer latch);
+  * moy's touch(0) answers Python's touch(), and a press on a console frame
+    that runs no tick reaches the next tick (the kernel Player's pointer latch);
+    touch(1) reads a second finger in its slot;
   * game_prefs_get, game_prefs_set and game_prefs_clear keep the game's prefs
     across a restart of its run, from the grant its run holds;
   * a module importing from an extension its manifest does not declare is
@@ -160,18 +161,38 @@ def test_a_compiled_game_places_its_paint_image(game):
             assert struct.unpack_from("<H", c._buf, at)[0] == c._wire[i], (x, y, i)
 
 
-def test_a_compiled_games_mouse_is_pythons(game):
+def test_a_compiled_games_touch_is_pythons(game):
     ws, drv = game
     want = []
     for x, y in ((60, 70), (61, 72)):
         drv.touch(x, y)
         drv.frame(_DT)
-        want.append(ws.run.player.ns["mouse"]())
+        want.append(ws.run.player.ns["touch"]())
     drv.touch_up()
     drv.frame(_DT)
     p = _pmem(ws)
     assert p[19] >= 2 and p[20] == sum(1 for w in want if w[2]), (p[19:23], want)
     assert (p[21], p[22]) == tuple(want[-1][:2]), (p[21:23], want)
+
+
+def test_a_compiled_game_reads_a_second_finger_in_its_slot(game):
+    """moy's touch(1) (SPEC.md 7.3): a finger beside the pointer, through the
+    run's slots in the snapshot (native/moy_play's contacts on the kernel's
+    run, the glue's otherwise), nil once it lifts."""
+    from runtime import moy_input as mi
+    ws, drv = game
+    ox, oy, s = ws.wm.viewport()
+    cid = mi.contact_id()
+    src = ws.input.source("fingers")
+    src.contacts([(ox + 50 * s, oy + 60 * s, cid, mi.C_EDGE)])
+    drv.frame(_DT)
+    src.contacts([(ox + 50 * s, oy + 60 * s, cid, 0)])
+    drv.frame(_DT)
+    assert _pmem(ws)[29:32] == [50, 60, 2]
+    src.contacts([])
+    drv.frame(_DT)
+    drv.frame(_DT)
+    assert _pmem(ws)[29:32] == [-1, -1, 0]
 
 
 def test_a_press_on_a_frame_with_no_tick_reaches_the_next_tick(game, monkeypatch):
@@ -201,11 +222,11 @@ def test_a_press_on_a_frame_with_no_tick_reaches_the_next_tick(game, monkeypatch
 
 def test_an_undeclared_extension_is_refused_naming_the_import(tmp_path):
     def drop(man):
-        man["extensions"] = [e for e in man["extensions"] if e != "moybyte.mouse"]
+        man["extensions"] = [e for e in man["extensions"] if e != "moybyte.images"]
     ws = _ws(tmp_path, drop)
     try:
         open_cart(ws, "Game Ext Wasm")
-        assert "moybyte.mouse" in (ws.run.player.cart_error or ""), ws.run.player.cart_error
+        assert "moybyte.images" in (ws.run.player.cart_error or ""), ws.run.player.cart_error
     finally:
         ws.spine.exit()
 
@@ -226,8 +247,8 @@ def test_a_game_that_declares_no_app_extension_imports_none_of_it(tmp_path):
 
 def test_the_vm_free_rule_keeps_the_vm_for_scenes_and_images(tmp_path):
     """The census (native/moy_play/moy_play_rule.c): the scenes and paint
-    images keep the VM, the extension named; the mouse and a game's app
-    extension with C-served rows alone do not."""
+    images keep the VM, the extension named; a game's app extension with
+    C-served rows alone does not."""
     from runtime import moy_play
     built = str(tmp_path / "game_ext.moy")
     try:
@@ -245,7 +266,7 @@ def test_the_vm_free_rule_keeps_the_vm_for_scenes_and_images(tmp_path):
             json.dump(man, f)
         return moy_play.census(built)
 
-    full = ["moybyte.app", "moybyte.scenes", "moybyte.images", "moybyte.mouse"]
+    full = ["moybyte.app", "moybyte.scenes", "moybyte.images"]
     assert census(full) == ("wasm", False, "import moybyte.scenes")
     assert census(["moybyte.app", "moybyte.images"]) == ("wasm", False, "import moybyte.images")
-    assert census(["moybyte.mouse"]) == ("wasm", True, "free")
+    assert census([]) == ("wasm", True, "free")

@@ -4,6 +4,7 @@
 #   Home.go_home             land on this mode's root
 #   Home.launcher_items      the home's tab over the roster
 #   Home._home_grid          the card model for an arrangement
+#   Home.cannot_play         why this console cannot play a cart, the words its card says
 #   -- the resume record          where a reboot puts the home back
 #   -- the desk                   desktop mode's root, and PLAY into console mode
 #   -- the home in a window       the desk's PROJECTS
@@ -18,7 +19,7 @@ model, the tab and search state and the title the bar shows. The console's
 console.py.
 """
 
-from home_icons import IconHome
+from home_icons import IconHome, KidsHome
 from home_carousel import Carousel
 from home_grid import (Launcher, new_tile, NEW_TILE_TYPE, PSEUDO_TILE_TYPES,
                        HOME_TABS, tab_count_title, PROJECTS_BUTTON_SETS)
@@ -27,6 +28,9 @@ from chrome import NAMES
 import scheduler as _scheduler
 import cron as _cron
 from achievements import is_proc as _is_ach_proc
+from moy_store_base import needs_why as _needs_why
+from player_fit import touches as _touches
+import layout_base as _lb
 
 RESUME_MAX = 512        # the kernel's resume record's bytes (MOY_KERNEL_RESUME_MAX)
 
@@ -52,9 +56,18 @@ def _with_cron(rec, json):
     return text
 
 
+# The kids desk (#86, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
+# apps it shows, in this order -- Paint, Music, and My Art, the console's
+# pictures (the spec's "Photos").
+KIDS_APPS = ("artwork", "jukebox", "myart")
+# The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
+STARTER = "moybyte.moys_jump.moy"
+HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
+
+
 # The home's arrangements by the layout's `home` value
 # (docs/theme_and_shell_2026-11.md §8.10); an unknown one is the carousel.
-_HOME_CLASSES = {"carousel": Carousel, "grid": Launcher, "icons": IconHome}
+_HOME_CLASSES = {"carousel": Carousel, "grid": Launcher, "icons": IconHome, "kids": KidsHome}
 
 
 class Home:
@@ -133,7 +146,7 @@ class Home:
         if pick is None:
             return None
         self.select_cart(items[pick])
-        ws.open()
+        ws.open(plan="solo")
         # Return something TRUTHY whenever a launch actually happened, so a
         # caller (moy_webhost's /run) can tell "nothing matched" (None, above)
         # from "launched a cart whose title is empty" -- a titleless cart used to
@@ -143,10 +156,11 @@ class Home:
 
     # -- the resume record (docs/history/kernel_cartpath_2026-10.md 5.4) --------------
 
-    def resume_record(self):
+    def resume_record(self, run=None):
         """The launcher's place as the resume record's text: the selection,
         the shelf's scroll, the search and the selected cart's folder (the
-        selection is found by it again, in case the shelf moved), the paths
+        selection is found by it again, in case the shelf moved), the folder
+        of the cart `run` the VM stops for (Pace.reopen_failed), the paths
         of the Python services running, which the console after the stop
         starts again (scheduler.pause), and the services on tasks of their
         own, which run on through it and that console takes back
@@ -156,20 +170,21 @@ class Home:
         lw = ws.launcher
         sel = lw.selected() or {}
         rec = {"tab": lw.tab, "sel": int(lw.sel),
-               "search": ws.search_query, "path": sel.get("path"),
+               "search": ws.search_query, "path": sel.get("path"), "run": run,
                "svc": _scheduler.SCHED.running_paths(),
                "keep": _scheduler.SCHED.kept_rows()}
         return _with_cron(rec, json)
 
     def resume_launcher(self, text):
-        """Land the launcher where the resume record left it. A record that
-        will not read changes nothing."""
+        """Land the launcher where the resume record left it, and open the
+        cart the VM was stopped for on its panel when its run failed
+        (Pace.reopen_failed). A record that will not read changes nothing."""
         ws = self.ws
         import json
         try:
             rec = json.loads(text)
             tab = rec.get("tab")
-            if tab in [t for t, _l in HOME_TABS]:
+            if tab in self.home_tabs():
                 self.set_home_tab(tab)
             q = rec.get("search") or ""
             if q:
@@ -191,6 +206,8 @@ class Home:
             _cron.CRON.carry(rec.get("cron"))
         except (ValueError, TypeError, AttributeError) as exc:
             print("Moybyte resume: %s" % exc)
+            return
+        ws.run.player.pace.reopen_failed(rec.get("run"))
 
     # -- the desk (the windowed tier's DESKTOP mode, and the way to console) --
 
@@ -256,7 +273,7 @@ class Home:
         g = ws.projects_grid
         if g is None:
             g = ws.projects_grid = self._home_grid(
-                "carousel", self.launcher_items(ws.carts.all, "make"))
+                "carousel", self.launcher_items(ws.carts.all, "make"), search=False)
             g.tab = "make"
             g.button_sets = PROJECTS_BUTTON_SETS   # Make's Play, its pane's rows
         else:
@@ -265,11 +282,13 @@ class Home:
 
     def new_cart_and_edit(self, grid=None):
         """The "+ New" card: create a fresh GAME cart (`carts.new()` does the
-        create, the re-scan and the grids), then open it in the Editor. A no-op
-        on a read-only store (a device without SD writes) or a failed write --
+        create, the re-scan and the grids), then open it in the Editor. On the
+        kids desk where Editor Junior is, the game is empty and opens in
+        Junior (owner, 2026-12-04); else it is the template's. A no-op on a
+        read-only store (a device without SD writes) or a failed write --
         `carts.new()` returns None and the home simply stays up."""
         ws = self.ws
-        new = ws.carts.new()
+        new = ws.carts.new(junior=ws.kids_desk and self.junior_here())
         if new is None:
             return
         # Select the new cart on the home that made it, so backing out of the
@@ -280,6 +299,56 @@ class Home:
                 grid.sel = i
                 break
         ws.open_in_editor(new)
+
+    def new_card(self):
+        """The "+ New" card (`new_tile`): on the kids desk it says what it
+        makes, "New game"."""
+        return new_tile("New game" if self.ws.kids_desk else "New")
+
+    def starter(self):
+        """Moy's Jump on the shelf (`STARTER`), or None."""
+        for cart in self.ws.carts.all:
+            if str(cart.get("path") or "").rsplit("/", 1)[-1] == STARTER:
+                return cart
+        return None
+
+    def junior_here(self):
+        """Whether the Editor opens a cart in Editor Junior here: on the
+        desk's metrics (`EditorApp._junior_takes`)."""
+        return _lb.metric_class() == _lb.DESK
+
+    def makes(self):
+        """Whether the home offers making (the Make tab, an empty Mine's
+        "+ New"): everywhere but the kids desk without Editor Junior, where a
+        kid plays and makes in the browser (owner, 2026-12-01: "Kids are
+        supposed to just play on a player style console, they use browser
+        to make")."""
+        return not self.ws.kids_desk or self.junior_here()
+
+    def home_tabs(self):
+        """The home's tab ids in order: Make only where it `makes`."""
+        return HOME_TAB_IDS if self.makes() else HOME_TAB_IDS[:-1]
+
+    def shown_apps(self, carts):
+        """[(app, cart)]: the registered apps the home's Apps tab and the
+        desk's column show, each with the cart of `carts` it rides on (an
+        app no cart carries is none: open_app could not open it). The kids
+        desk's are KIDS_APPS; else every app but the WM's HIDDEN_APPS."""
+        ws = self.ws
+        apps = getattr(ws, "app_layers", ())
+        if ws.kids_desk:
+            by = dict((a.id, a) for a in apps)
+            apps = [by[k] for k in KIDS_APPS if k in by]
+        else:
+            hidden = getattr(ws.wm, "HIDDEN_APPS", ())
+            apps = [a for a in apps if a.id not in hidden]
+        out = []
+        for app in apps:
+            for c in carts:
+                if app.is_app(c):
+                    out.append((app, c))
+                    break
+        return out
 
     def home_key(self):
         """The HOME key (owner, 2026-10-13: back out one level, everywhere).
@@ -306,6 +375,8 @@ class Home:
         ws = self.ws
         ws.frame_state.dirty = True             # screen change repaints (#44)
         ws.close_popover()
+        if ws.play_sheet.open:
+            ws.play_sheet.cancel()
         # The launcher root ends every return path: an app-to-app return that
         # outlived its journey here would drag an unrelated later exit into
         # Files. `_go_home_or_back` pops the slot BEFORE calling this.
@@ -329,10 +400,7 @@ class Home:
             ws.paint = None
             if _editor_app is not None:
                 _editor_app._drop_theme()  # never carry the theme mode home
-            for _ui in ("map_ui", "scene_ui", "block_ui"):
-                _ui = ws.built(_ui)        # one never built is fresh already
-                if _ui is not None:
-                    _ui.reset()
+            ws.release_editor()
         ws.wm.goto(ws.wm.root_kind())   # this mode's root, everything above it gone
         if not keep:
             ws.run.project.cart = None
@@ -354,6 +422,7 @@ class Home:
                 ws.run.fat_cart = None
             ws.run.project = Project(ws)
         ws.run.player.cart_error = None
+        ws.pause.dismiss()                 # ...and the stop card it left up
         ws.ach_ui._konami_pos = 0          # fresh Konami run on the home desktop (#21)
         ws.ach_ui._clock_taps = 0
         # #197: while WASM MODE is on, HOME is the connection screen. Here and
@@ -375,8 +444,9 @@ class Home:
                  that are not the kid's own (`CartManager.is_own`), not a
                  registered app's and not app- or tool-typed;
           mine   the kid's own carts (made, or taken to make their own);
-          apps   the registered apps' carts (minus the WM's HIDDEN_APPS),
-                 then the installed app- and tool-typed carts no app claims;
+          apps   the registered apps' carts (`shown_apps`), then, but on the
+                 kids desk, the installed app- and tool-typed carts no app
+                 claims;
           make   "+ New" first, then every editable cart (`_make_items`).
 
         The first three hold only what runs here (`runs_here`): a cart
@@ -398,16 +468,9 @@ class Home:
         carts = self.runs_here(carts)
         own = ws.carts.is_own
         if tab == "apps":
-            hidden = getattr(ws.wm, "HIDDEN_APPS", ())
-            out = []
-            for app in getattr(ws, "app_layers", ()):
-                if app.id in hidden:
-                    continue
-                for c in carts:
-                    if app.is_app(c):
-                        out.append(c)
-                        break
-            out.extend(self.unclaimed_apps(carts))
+            out = [c for _app, c in self.shown_apps(carts)]
+            if not ws.kids_desk:
+                out.extend(self.unclaimed_apps(carts))
             return out
         out = []
         for c in carts:
@@ -418,8 +481,8 @@ class Home:
                     out.append(c)
             elif not own(c) and c.get("type") not in ("app", "tool"):
                 out.append(c)
-        if tab == "mine" and not out and manage:
-            out.append(new_tile())
+        if tab == "mine" and not out and manage and self.makes():
+            out.append(self.new_card())
         return out
 
     def runs_here(self, carts):
@@ -470,13 +533,17 @@ class Home:
                 if it.get("type") in PSEUDO_TILE_TYPES
                 or q in it.get("title", "").lower()]
 
-    def _home_grid(self, arrangement, items):
+    def _home_grid(self, arrangement, items, search=True):
         """The home's card model for `arrangement` (docs/theme_and_shell_2026-11.md
         §8.10): the Carousel (the home window's, always), the shelf grid or
-        the icon grid."""
+        the icon grid; `search`, the fullscreen home's, whose search lays
+        it out above its line."""
         ws = self.ws
         cls = _HOME_CLASSES.get(arrangement, Carousel)
         g = cls(items, ws.layout, NAMES)
+        if search:
+            g.searching = self.search_open
+            g.query_for = self.search_text
         # The "+ New" card draws the live icon set's plus (iconsets.plus).
         g.icon_spec = ws.icon_spec
         g.cover_for = ws.covers.cover_for
@@ -489,16 +556,28 @@ class Home:
         g.broken_for = ws.spine.cart_broken
         g.broken_ids = ws.spine.broken_cart_ids
         g.own_for = ws.carts.is_own
+        # Why this console cannot play a card's cart, its words' last.
+        g.needs_for = self.cannot_play
         g.plays_for = ws.carts.plays
         g.today_for = ws.notices.today_ymd
         g.theme = getattr(ws, "theme_colors", None)
         return g
 
+    def cannot_play(self, cart):
+        """Why this console cannot play `cart`: a `needs` its touches cannot
+        meet, in the words Get Carts lists it with and the refusal's title
+        (moy_store_base.needs_why); None when it can. A tap still opens it,
+        onto that refusal (`Player.start`)."""
+        return _needs_why(cart, _touches(self.ws))
+
     def set_home_arrangement(self, arrangement):
         """Show the home as `arrangement` -- "carousel", "grid" or "icons",
         the layout's `home` key (look.apply_layout) -- on the same tab and
-        card."""
+        card; on the kids desk as its own, "kids" (`KidsHome`), whatever
+        the layout says."""
         ws = self.ws
+        if ws.kids_desk:
+            arrangement = "kids"
         old = ws.launcher
         if type(old) is _HOME_CLASSES.get(arrangement, Carousel):
             return
@@ -516,6 +595,8 @@ class Home:
         the card it last had."""
         ws = self.ws
         lw = grid or ws.launcher
+        if tab not in self.home_tabs():
+            tab = HOME_TAB_IDS[0]
         if tab == lw.tab:
             return
         sel = lw.selected()
@@ -532,12 +613,27 @@ class Home:
         lw._scroll_to_sel()
         ws.frame_state.dirty = True
 
+    def preset_moved(self):
+        """The kids desk turned on or off (or found on at boot): the home in
+        its arrangement (`set_home_arrangement`), off a tab it no longer
+        offers, and every card list read again (the Apps tab's apps, an
+        empty Mine's "+ New")."""
+        ws = self.ws
+        self.set_home_arrangement(ws.look.home)
+        lw = ws.launcher
+        if lw.tab not in self.home_tabs():
+            self.set_home_tab(HOME_TAB_IDS[0])
+        lw.set_items(self.launcher_view_items())
+        if ws.projects_grid is not None:
+            ws.projects_grid.set_items(self.launcher_view_items(ws.projects_grid))
+        ws.mark_dirty()
+
     def step_home_tab(self, d, grid=None):
         """The tab `d` steps from the active one, clamped (the keys' tab row)."""
         ws = self.ws
         grid = grid or ws.launcher
-        ids = [t for t, _l in HOME_TABS]
-        i = ids.index(grid.tab) + d
+        ids = self.home_tabs()
+        i = ids.index(grid.tab) + d if grid.tab in ids else 0
         self.set_home_tab(ids[max(0, min(len(ids) - 1, i))], grid)
 
     def select_cart(self, cart):
@@ -572,6 +668,16 @@ class Home:
             if it.get("path"):
                 n += 1
         return tab_count_title(grid.tab, n)
+
+    def search_open(self):
+        """Whether the fullscreen home's search is open: a query held or
+        being typed."""
+        ws = self.ws
+        return bool(ws.search_query or ws.search_typing)
+
+    def search_text(self):
+        """The home's search query, "" none."""
+        return self.ws.search_query
 
     def open_search(self):
         """Enter the launcher search box (≡ -> SEARCH, #105): capture ASCII
@@ -651,7 +757,7 @@ class Home:
                 if not claimed:
                     keep.append(c)
             carts = keep
-        return [new_tile()] + list(carts)
+        return [self.new_card()] + list(carts)
 
     def leave_or_home(self, leave):
         """The B-leaves-the-sub-view / HOME-backs-out (`home_key`) shape shared by

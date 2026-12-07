@@ -23,6 +23,8 @@ typedef struct {
     mp_obj_t draw;              // on_draw's function: (node, x, y, w, h)
     mp_obj_t pic;               // on_pic's function: (node, pic, rect or None)
     mp_obj_t raised;            // what it raised inside a frame, raised again after it
+    mp_obj_t src;               // pics_on's function: (pic, w, h, lend) -> its source
+    mp_obj_t src_got;           // what it answered last, kept while the body copies it
     // what on_pic is handed, made once: the tile's tuple, written in place each call, and
     // the picture names handed last, most recent first (a name again is the same str), so
     // a frame of pictures allocates nothing
@@ -68,7 +70,7 @@ static mp_obj_t eng_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     (void)args;
     eng_obj_t *o = mp_obj_malloc_with_finaliser(eng_obj_t, type);
     o->e = uit_new();
-    o->draw = o->pic = o->raised = o->pic_r = MP_OBJ_NULL;
+    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
     if (o->e == NULL)
@@ -81,7 +83,7 @@ static mp_obj_t eng_del(mp_obj_t self)
     eng_obj_t *o = MP_OBJ_TO_PTR(self);
     uit_free(o->e);
     o->e = NULL;
-    o->draw = o->pic = o->raised = o->pic_r = MP_OBJ_NULL;
+    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
     return mp_const_none;
@@ -430,6 +432,11 @@ static mp_obj_t eng_lent_place(size_t na, const mp_obj_t *a)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_lent_place_obj, 7, 7, eng_lent_place);
 
+// What the walk keeps of the C stack over the line where MicroPython refuses a call (its
+// stack limit): a node's own drawing under the walk's last check, and the engine's entry
+// (`placed_walk`) before its first, run within it and MicroPython's own margin under it.
+#define UIT_STACK_RESERVE 2048
+
 // frame(ctx, cv, look, x, y, w, h, flags, fs, input) -> events | owe << 30
 static mp_obj_t eng_frame(size_t n, const mp_obj_t *a)
 {
@@ -438,6 +445,17 @@ static mp_obj_t eng_frame(size_t n, const mp_obj_t *a)
     moy_ui_ctx_t *c = moy_ui_mp_ctx(a[1]);
     moy_ui_sink_t s;
     moy_ui_mp_sink(&s, a[2], a[3]);
+    #if MICROPY_STACK_CHECK
+    // The walk stops UIT_STACK_RESERVE over where a Python call would be refused: a page
+    // nested past the stack it has is a RecursionError, at the frame's end or here, never a
+    // C stack run past its end.
+    const char *floor = MP_STATE_THREAD(stack_top) - MP_STATE_THREAD(stack_limit) + UIT_STACK_RESERVE;
+    char here;
+    if (&here < floor) {
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("maximum recursion depth exceeded"));
+    }
+    uit_stack_floor(e, floor);
+    #endif
     int r = uit_frame(e, c, &s, mp_obj_get_int(a[4]), mp_obj_get_int(a[5]), mp_obj_get_int(a[6]),
                       mp_obj_get_int(a[7]), mp_obj_get_int(a[8]), mp_obj_get_int(a[9]), mp_obj_get_int(a[10]));
     eng_obj_t *o = MP_OBJ_TO_PTR(a[0]);
@@ -445,6 +463,9 @@ static mp_obj_t eng_frame(size_t n, const mp_obj_t *a)
         mp_obj_t x = o->raised;
         o->raised = MP_OBJ_NULL;
         nlr_raise(x);
+    }
+    if (uit_deep(e)) {
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("maximum recursion depth exceeded"));
     }
     return mp_obj_new_int(r);
 }
@@ -638,6 +659,174 @@ static mp_obj_t eng_pics_moved(mp_obj_t self)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(eng_pics_moved_obj, eng_pics_moved);
 
+// The picture body's source (uit_pic_src_fn): fn(pic, w, h, lend) answers (form, data, w, h, clear),
+// data a buffer or, for UIT_PIC_NONE, why; None none. What it raises is raised by the call that asked.
+static void src_tramp(void *ud, const char *pic, size_t n, int w, int h, int lend, uit_pic_src_t *out)
+{
+    eng_obj_t *o = ud;
+    if (o->src == MP_OBJ_NULL || o->raised != MP_OBJ_NULL)
+        return;
+    mp_obj_t args[4] = {pic_name(o, pic, n), MP_OBJ_NEW_SMALL_INT(w), MP_OBJ_NEW_SMALL_INT(h),
+                        MP_OBJ_NEW_SMALL_INT(lend)};
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t got = mp_call_function_n_kw(o->src, 4, 0, args);
+        o->src_got = got;
+        if (got != mp_const_none) {
+            mp_obj_t *it;
+            mp_obj_get_array_fixed_n(got, 5, &it);
+            out->form = (uint8_t)mp_obj_get_int(it[0]);
+            out->w = mp_obj_get_int(it[2]);
+            out->h = mp_obj_get_int(it[3]);
+            out->clear = mp_obj_is_true(it[4]);
+            if (out->form == UIT_PIC_NONE || it[1] == mp_const_none) {
+                size_t wn = 0;
+                const char *why = it[1] == mp_const_none ? "none" : mp_obj_str_get_data(it[1], &wn);
+                if (it[1] == mp_const_none)
+                    wn = 4;
+                if (wn > sizeof out->why - 1)
+                    wn = sizeof out->why - 1;
+                memcpy(out->why, why, wn);
+                out->why[wn] = 0;
+            } else {
+                mp_buffer_info_t bi;
+                mp_get_buffer_raise(it[1], &bi, MP_BUFFER_READ);
+                out->p = bi.buf;
+                out->n = bi.len;
+            }
+        }
+        nlr_pop();
+    } else {
+        o->raised = MP_OBJ_FROM_PTR(nlr.ret_val);
+        out->form = UIT_PIC_NONE;
+    }
+}
+
+static void raise_kept(eng_obj_t *o)
+{
+    o->src_got = MP_OBJ_NULL;
+    if (o->raised != MP_OBJ_NULL) {
+        mp_obj_t x = o->raised;
+        o->raised = MP_OBJ_NULL;
+        nlr_raise(x);
+    }
+}
+
+// pics_on(fn, budget)
+static mp_obj_t eng_pics_on(mp_obj_t self, mp_obj_t fn, mp_obj_t budget)
+{
+    eng_obj_t *o = MP_OBJ_TO_PTR(self);
+    o->src = fn;
+    if (uit_pics_on(eng(self), src_tramp, o, (uint32_t)mp_obj_get_int(budget)) < 0)
+        mp_raise_type(&mp_type_MemoryError);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_pics_on_obj, eng_pics_on);
+
+// pics_card(node, pic, r): what the body does for a card's picture, r as on_pic was handed it
+static mp_obj_t eng_pics_card(size_t n_args, const mp_obj_t *a)
+{
+    (void)n_args;
+    size_t n;
+    const char *p = mp_obj_str_get_data(a[2], &n);
+    int32_t r[PIC_R];
+    if (a[3] != mp_const_none) {
+        mp_obj_t *it;
+        mp_obj_get_array_fixed_n(a[3], PIC_R, &it);
+        for (int i = 0; i < PIC_R; i++)
+            r[i] = mp_obj_get_int(it[i]);
+    }
+    return MP_OBJ_NEW_SMALL_INT(uit_pics_card(eng(a[0]), mp_obj_get_int(a[1]), p, n, a[3] == mp_const_none ? NULL : r));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_pics_card_obj, 4, 4, eng_pics_card);
+
+static mp_obj_t eng_pics_budget(mp_obj_t self, mp_obj_t budget)
+{
+    uit_pics_budget(eng(self), (uint32_t)mp_obj_get_int(budget));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_pics_budget_obj, eng_pics_budget);
+
+static mp_obj_t eng_pics_lender(mp_obj_t self, mp_obj_t gen)
+{
+    uit_pics_lender(eng(self), (uint32_t)mp_obj_get_int_truncated(gen));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_pics_lender_obj, eng_pics_lender);
+
+static mp_obj_t eng_pics_owed(mp_obj_t self)
+{
+    return mp_obj_new_bool(uit_pics_owed(eng(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_pics_owed_obj, eng_pics_owed);
+
+static mp_obj_t eng_pics_step(mp_obj_t self)
+{
+    int r = uit_pics_step(eng(self));
+    raise_kept(MP_OBJ_TO_PTR(self));
+    return mp_obj_new_bool(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_pics_step_obj, eng_pics_step);
+
+static mp_obj_t eng_pics_changed(mp_obj_t self, mp_obj_t pic)
+{
+    size_t n;
+    const char *p = mp_obj_str_get_data(pic, &n);
+    return mp_obj_new_bool(uit_pics_changed(eng(self), p, n));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_pics_changed_obj, eng_pics_changed);
+
+// pics_ask(pic, w, h) / pics_held(pic, w, h) -> (w, h, bytes, first pixel) or None
+static mp_obj_t eng_pics_ask(size_t n_args, const mp_obj_t *a)
+{
+    (void)n_args;
+    size_t n;
+    const char *p = mp_obj_str_get_data(a[1], &n);
+    int r = uit_pics_ask(eng(a[0]), p, n, mp_obj_get_int(a[2]), mp_obj_get_int(a[3]));
+    raise_kept(MP_OBJ_TO_PTR(a[0]));
+    return mp_obj_new_bool(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_pics_ask_obj, 4, 4, eng_pics_ask);
+
+static mp_obj_t eng_pics_held(size_t n_args, const mp_obj_t *a)
+{
+    (void)n_args;
+    size_t n;
+    const char *p = mp_obj_str_get_data(a[1], &n);
+    int32_t out[4];
+    if (!uit_pics_held(eng(a[0]), p, n, mp_obj_get_int(a[2]), mp_obj_get_int(a[3]), out))
+        return mp_const_none;
+    mp_obj_t t[4] = {MP_OBJ_NEW_SMALL_INT(out[0]), MP_OBJ_NEW_SMALL_INT(out[1]), mp_obj_new_int(out[2]),
+                     MP_OBJ_NEW_SMALL_INT(out[3])};
+    return mp_obj_new_tuple(4, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_pics_held_obj, 4, 4, eng_pics_held);
+
+static mp_obj_t eng_pics_stats(mp_obj_t self)
+{
+    int32_t out[UIT_PICS_N];
+    uit_pics_stats(eng(self), out);
+    mp_obj_t t[UIT_PICS_N];
+    for (int i = 0; i < UIT_PICS_N; i++)
+        t[i] = mp_obj_new_int(out[i]);
+    return mp_obj_new_tuple(UIT_PICS_N, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_pics_stats_obj, eng_pics_stats);
+
+// pics_sizes() -> [(w, h), ...]
+static mp_obj_t eng_pics_sizes(mp_obj_t self)
+{
+    int32_t out[32];
+    int n = uit_pics_sizes(eng(self), out, 16);
+    mp_obj_t l = mp_obj_new_list(0, NULL);
+    for (int i = 0; i < n; i++) {
+        mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(out[2 * i]), MP_OBJ_NEW_SMALL_INT(out[2 * i + 1])};
+        mp_obj_list_append(l, mp_obj_new_tuple(2, t));
+    }
+    return l;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_pics_sizes_obj, eng_pics_sizes);
+
 // The int32 words of array `a` (typecode i or l), at least `n` of them.
 static int32_t *words_of(mp_obj_t a, size_t n)
 {
@@ -802,6 +991,12 @@ static mp_obj_t eng_letter(mp_obj_t self, mp_obj_t ch)
     return MP_OBJ_NEW_SMALL_INT(uit_letter(eng(self), mp_obj_get_int(ch)));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_letter_obj, eng_letter);
+
+static mp_obj_t eng_role_keys(mp_obj_t self, mp_obj_t pad, mp_obj_t key)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_role_keys(eng(self), mp_obj_get_int(pad), mp_obj_get_int(key)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_role_keys_obj, eng_role_keys);
 
 static mp_obj_t eng_back_dialog(mp_obj_t self)
 {
@@ -1034,6 +1229,7 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&eng_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_leave), MP_ROM_PTR(&eng_leave_obj) },
     { MP_ROM_QSTR(MP_QSTR_letter), MP_ROM_PTR(&eng_letter_obj) },
+    { MP_ROM_QSTR(MP_QSTR_role_keys), MP_ROM_PTR(&eng_role_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_dialog), MP_ROM_PTR(&eng_back_dialog_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_popover), MP_ROM_PTR(&eng_back_popover_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_int), MP_ROM_PTR(&eng_set_int_obj) },
@@ -1050,6 +1246,17 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_on_draw), MP_ROM_PTR(&eng_on_draw_obj) },
     { MP_ROM_QSTR(MP_QSTR_on_pic), MP_ROM_PTR(&eng_on_pic_obj) },
     { MP_ROM_QSTR(MP_QSTR_pics_moved), MP_ROM_PTR(&eng_pics_moved_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_on), MP_ROM_PTR(&eng_pics_on_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_card), MP_ROM_PTR(&eng_pics_card_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_budget), MP_ROM_PTR(&eng_pics_budget_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_lender), MP_ROM_PTR(&eng_pics_lender_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_owed), MP_ROM_PTR(&eng_pics_owed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_step), MP_ROM_PTR(&eng_pics_step_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_changed), MP_ROM_PTR(&eng_pics_changed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_ask), MP_ROM_PTR(&eng_pics_ask_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_held), MP_ROM_PTR(&eng_pics_held_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_stats), MP_ROM_PTR(&eng_pics_stats_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pics_sizes), MP_ROM_PTR(&eng_pics_sizes_obj) },
     { MP_ROM_QSTR(MP_QSTR_carousel), MP_ROM_PTR(&eng_carousel_obj) },
     { MP_ROM_QSTR(MP_QSTR_draw_clip), MP_ROM_PTR(&eng_draw_clip_obj) },
     { MP_ROM_QSTR(MP_QSTR_carousel_tile), MP_ROM_PTR(&eng_carousel_tile_obj) },

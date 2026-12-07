@@ -45,6 +45,12 @@ moybyte_setup_idf esp32c3 \
 # ---------------------------------------------------------------------------
 # The kernel's entry (MICROPY_ESP_IDF_ENTRY) and the VM service it runs.
 moybyte_patch_native_code_free
+# DECLINED moybyte_patch_native_code_psram -- no PSRAM: native code stays in
+# internal SRAM, the only executable memory this chip has.
+# DECLINED moybyte_patch_native_code_icache -- its commit copies the code into
+# internal SRAM, which no cache stands in front of.
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 # An equal-length slice store moves no tail: every board takes it.
 moybyte_patch_slice_store
 # DECLINED moybyte_patch_fatfs_lfn -- the Zero runs no program on a task of its
@@ -80,6 +86,11 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_map_load -- heap on every map above twelve slots, out
 #    of a 32 KB Python heap, for a frame loop this board has not got (the
 #    XIAO's reason).
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# DECLINED moybyte_patch_gc_stack_psram -- no PSRAM: the mark stack stays in
+#    the MP state, at mpconfigboard.h's depth.
 # DECLINED moybyte_patch_gc_meters -- the PERF line and `heapcaps` it feeds run
 #    on neither Zero (the XIAO's reason).
 # DECLINED moybyte_patch_mdns_psram -- there is no PSRAM to move the responder's
@@ -102,12 +113,24 @@ moybyte_patch_lwip_pcb_pool
 #    PPA's transaction elements. No PPA.
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. Not this chip.
+# DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
+# P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
+
+# DECLINED moybyte_patch_sdspi_stack_bounce -- no card, and no PSRAM stack to bounce from.
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the P4's radio; this one is on-die.
 # DECLINED moybyte_patch_lfs_sizes -- measured on the P4s' flash only (the
 #    XIAO's reason).
 # DECLINED moybyte_patch_sdcard_runs -- no card.
 # DECLINED moybyte_patch_stdin_ring -- USB-Serial/JTAG backpressures (the XIAO's
 #    reason).
+
+# DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
+# speed. This board is an ESP32-C3, with no USB host.
+
+# DECLINED moybyte_patch_p4_usb_hcd_buffer_flash -- the ESP32-P4 USB host
+# driver's buffer fill from flash. This board is an ESP32-C3, with no USB
+# host.
 
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared]) with the web

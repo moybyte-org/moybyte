@@ -49,6 +49,15 @@ tab's first build, so the shell's start does not load the paint/map cores.
 
 from editors_code import CodeEditor
 from bar_layer import ZoneLook
+import ui_draw as _ui_draw
+
+# The hint Junior's Play shows over the game full screen, by the input in use
+# (`ui_draw.input_kind`), for JUNIOR_BACK_HINT_MS. A pad's way out is the
+# console's key and its pause card; touch alone has none during play
+# (docs/shell_ux_v1.md section 9), so it gets no hint.
+JUNIOR_BACK_HINT = {"keys": "Esc to go back", "tdeck": "Esc to go back",
+                    "pad": "Start for the menu"}
+JUNIOR_BACK_HINT_MS = 4000
 
 
 # The Editor's head row -- the tabs (on the desk, the workspaces), UNDO, REDO
@@ -125,6 +134,7 @@ def _te():
 
 from editor_panes import WORKSPACES as _WORKSPACES, HOME_TAB as _HOME_TAB
 import moy_carts as _carts
+import layout_base as _lb
 import ui_draw as _ui_draw
 
 
@@ -161,6 +171,7 @@ class EditorApp:
         # interaction and on every hard exit -- and the same exposure: one
         # frame, since `ws.defer` drains at that frame's own tail.
         self._pending = []
+        self._code_seen = None          # `_code_is_src`'s last: (editor, edits, source, same)
         # E-02: a map, scene or code edit waits for the next Play (the run
         # reads its own map and scenes, `ProjectStore.play_world`); Restart
         # wears a dot while one made during the playtest waits. A scene or
@@ -177,6 +188,15 @@ class EditorApp:
         # A tab the last zone tap opened (the ladder's or the theme mode's):
         # the bar's keys then go down into it (`BarLayer.focus_keys`).
         self.zone_opened = False
+        # Editor Junior (runtime/editors/junior.py): whether it is open; the
+        # carts this session left it for the full Editor through a tab or a
+        # grey tile, by path (`_full`: their manifests still ask for Junior);
+        # and the open cart's manifest `editor` field as (path, field), read
+        # as the cart opens and kept as Grow and Back to Junior write it.
+        self.junior = False
+        self._full = set()
+        self._editor = (None, None)
+        self._junior_full = None    # the game window Junior's Play put full screen
         self.tab = "cards"            # active view -- ws.menu_view projects onto this:
                                       # "cards" | "code" | "paint" | "map" | "blocks"
                                       # | "music" | "theme_config"
@@ -209,11 +229,12 @@ class EditorApp:
     # -- open the editor on a project (spec Section 4/Section 6: Config-first) -----
 
     def open(self, project):
-        """Open the Editor on `project`, landing on the Config tab (spec Section 6):
-        the "Make it mine" cards when the cart exposes an edit schema, else the code
-        editor (there are no cards to show). A cart whose MANIFEST is broken lands
-        on Config whatever its (unreadable) schema says: that tab is where the
-        break is reported and where the file that caused it is offered."""
+        """Open the Editor on `project` at the gentlest rung it has (spec
+        Section 6): Config's "Make it mine" cards when the cart exposes an edit
+        schema, else Blocks for a program made of blocks and not graduated,
+        else the code editor. A cart whose MANIFEST is broken lands on Config
+        whatever its (unreadable) schema says: that tab is where the break is
+        reported and where the file that caused it is offered."""
         self.project = project
         ws = self.ws
         self._drop_theme()
@@ -221,8 +242,15 @@ class EditorApp:
         # Another cart may ladder differently (a compiled cart without `src/`
         # has no Code tab), so the lent zone repaints whatever tab it lands on.
         self.zone_gen += 1
-        ws.text.set_menu_view("cards" if (ws.cart.get("edit")
-                                     or ws.cart.get("broken")) else "code")
+        c = ws.cart
+        ws.text.set_menu_view("cards" if (c.get("edit") or c.get("broken")) else
+                              "blocks" if (c.get("blocks") and not c.get("graduated")
+                                           and self._offers("blocks")) else
+                              "code")
+        if self.junior_for():
+            self.enter_junior()
+        elif self.junior:
+            self._junior_off()
 
     def open_paint(self):
         ws = self.ws
@@ -265,12 +293,256 @@ class EditorApp:
 
     def open_music(self):
         """Open the music/sound editor (#50): a tracker-style step grid over the
-        cart's AudioBank. Mirrors open_map -- reset preview state, then build the
-        editor via set_menu_view("music")."""
+        cart's AudioBank. Mirrors open_map -- a preview still playing stops (the
+        run's own music, held behind the Editor, is left to it), then the
+        editor is built via set_menu_view("music")."""
         ws = self.ws
         ws.wm.activate("menu")   # Stage 6e: spawn/return the Editor on the back-stack
-        ws.music_ui._stop_music_preview()
+        if ws.music_ui.music_preview is not None:
+            ws.music_ui._stop_music_preview()
         ws.text.set_menu_view("music")
+
+    # -- Editor Junior (runtime/editors/junior.py) ---------------------------------------
+
+    def _path(self):
+        cart = self.ws.cart
+        return cart.get("path") if cart is not None else None
+
+    def junior_for(self):
+        """Whether the open cart opens in Editor Junior: its manifest asks
+        (`"moybyte": {"editor": "junior"}`), Junior can take it
+        (`_junior_takes`), and this session has not left Junior for the full
+        Editor on it."""
+        path = self._path()
+        if path is None or self.theme is not None or not self._junior_takes():
+            return False
+        return self._editor_field(path, fresh=True) == "junior" and path not in self._full
+
+    def _junior_takes(self):
+        """Whether Junior can take the open cart: the Editor is on a desk (a
+        P4, the browser console; a 320x240 board opens the full Editor), and
+        the cart's blocks are Python and have not graduated."""
+        ws = self.ws
+        return (_lb.metric_class() == _lb.DESK and not ws.cart.get("graduated")
+                and ws.text.takes_blocks())
+
+    def _editor_field(self, path, fresh=False):
+        """The manifest's `editor` field of the cart at `path` ("junior",
+        "grown" or None): read from the store as the cart opens (`fresh`) or
+        when the path is not the one read last."""
+        if fresh or self._editor[0] != path:
+            self._editor = (path, self.ws.with_sd(lambda: _carts.editor_of(path)))
+        return self._editor[1]
+
+    def _set_editor(self, path, field):
+        self.ws.with_sd(lambda: _carts.set_editor(path, field))
+        self._editor = (path, field)
+
+    def enter_junior(self):
+        """Editor Junior shown: its workspace in the Editor's window, the
+        window maximised, the Blocks tab the Editor's (its undo, its save),
+        and the playtest running in its frame with the keys left here."""
+        ws = self.ws
+        desk = ws.editor_desk
+        if desk is None:
+            return
+        self.junior = True
+        self._full.discard(self._path())
+        desk.junior_shown(True)
+        self.set_tab("blocks")
+        wm = ws.wm
+        win = getattr(wm, "windows", {}).get("menu")
+        if win is not None and win.saved is None and hasattr(wm, "toggle_max"):
+            wm.toggle_max(win)
+        self.zone_gen += 1
+        ws.bar_layer.invalidate()
+        self.junior_run()
+
+    def junior_run(self):
+        """The playtest in Junior's frame, where none runs (the cart as
+        edited, the keys left in the Editor)."""
+        ws = self.ws
+        if not self.junior or self.playing() or ws.cart_error is not None:
+            return
+        if "desktop" in getattr(ws.wm, "windows", {}):
+            return                      # a game of its own still plays (Play's)
+        self.leave(keys=False)
+        wm = ws.wm
+        if hasattr(wm, "sync_windows"):
+            wm.sync_windows()               # the run's window made, the keys left here
+            wm.move_focus("menu")
+
+    def _junior_off(self):
+        ws = self.ws
+        self.junior = False
+        desk = ws.built_editor_desk
+        if desk is not None:
+            desk.junior_shown(False)
+        self.zone_gen += 1
+        ws.bar_layer.invalidate()
+
+    def leave_junior(self, tab="blocks", block=None):
+        """The full Editor on the open cart, from Junior: on tab `tab`, or
+        on the Blocks tab at `block` (a grey tile's). Its manifest is left
+        asking for Junior; the full Editor's band offers the way back."""
+        self._full.add(self._path())
+        self._junior_off()
+        self.set_tab(tab)
+        if block is not None:
+            self.select_block(block)
+
+    def select_block(self, block):
+        """The Blocks tab's cursor on `block`, its thing's scripts shown."""
+        be = self.ws.block_ui.blocks_ed
+        if be is None:
+            return
+        import junior_rules
+        key = junior_rules.page_of(be.program, block)
+        be.set_target(None if key in (None, junior_rules.LEVEL) else key)
+        be._select_block(block)
+
+    def grow_junior(self):
+        """Grow: the manifest's `editor` field "grown", the cart open in the
+        full Editor where Junior was (`Junior.grown_at`): on Blocks at the
+        rule last touched, or from Music on the Music tab with the song."""
+        ws = self.ws
+        path = self._path()
+        desk = ws.editor_desk
+        if path is None or desk is None or not self.junior:
+            return
+        tab, at = desk.junior_view().grown_at()
+        self.save_current()
+        self._set_editor(path, "grown")
+        if tab == "music":
+            self.leave_junior(tab="music")
+            self.select_song(at)
+        else:
+            self.leave_junior(block=at)
+        self._full.discard(path)
+
+    def select_song(self, t):
+        """The Music tab's song view on track `t`."""
+        me = self.ws.music_ui.musicedit
+        if me is None:
+            return
+        me.view = me.SONG_VIEW
+        me.track_idx = t
+        me.slot = 0
+        me._clamp()
+
+    def junior_band_shown(self):
+        """Whether the full Editor shows Junior's band (`junior_band`), the
+        cheap half: no program read. A cart left this session for the full
+        Editor shows it, and a grown cart (its manifest's `editor` field
+        "grown") in any session Junior can take it."""
+        path = self._path()
+        return (path is not None and not self.junior and self.theme is None
+                and (path in self._full or (self._junior_takes()
+                                            and self._editor_field(path) == "grown")))
+
+    def junior_band(self):
+        """The full Editor's band on a cart Junior was left for (this
+        session, or by Grow in any): (Back to Junior offered, the block
+        Junior has no tile for or None); None where there is no band."""
+        if not self.junior_band_shown():
+            return None
+        if self._path() in self._full:
+            return (True, None)
+        be = self.ws.block_ui.blocks_ed
+        if be is None:
+            return (True, None)
+        import junior_rules
+        bad = junior_rules.unreadable(be.program)
+        return (bad is None, bad)
+
+    def back_to_junior(self):
+        """Back to Junior: the manifest asks for it again and Junior opens,
+        while Junior can read every line."""
+        band = self.junior_band()
+        if band is None or not band[0]:
+            return False
+        path = self._path()
+        self.save_current()
+        if self._editor_field(path) == "grown":
+            self._set_editor(path, "junior")
+        self._full.discard(path)
+        self.enter_junior()
+        return True
+
+    def junior_keys_back(self):
+        """Esc or B while Junior's game holds the keys in its frame: the keys
+        back to the editor (README "The make-and-test loop"). True where so."""
+        if not self.junior:
+            return False
+        wm = self.ws.wm
+        if not (getattr(wm, "docked", None) and wm.docked("desktop")
+                and wm.input_holder() == "desktop"):
+            return False
+        wm.move_focus("menu")
+        self.ws.mark_dirty()
+        return True
+
+    def junior_play(self):
+        """Junior's Play: the game full screen from the level it is on, in
+        a window of its own, the keys its own."""
+        ws = self.ws
+        wm = ws.wm
+        win = getattr(wm, "windows", {}).get("desktop")
+        if win is None or not hasattr(wm, "dock"):
+            self.leave()
+            return
+        wm.dock("desktop", None)
+        if win.saved is None:
+            wm.toggle_max(win)
+        win.own = True
+        self._junior_full = win
+        ws.run.player.watch = self._junior_watch
+        wm.bring_to_front("desktop")
+        wm.move_focus("desktop")
+        hint = JUNIOR_BACK_HINT.get(_ui_draw.input_kind())
+        if hint is not None:
+            ws.notices.notice(hint, "", "back", JUNIOR_BACK_HINT_MS)
+        ws.mark_dirty()
+
+    def junior_runs(self):
+        """Whether Junior's game runs: the playtest in its frame, or its
+        Play full screen."""
+        if self.playing():
+            return True
+        win = getattr(self.ws.wm, "windows", {}).get("desktop")
+        return win is not None and win is self._junior_full and win.own
+
+    def _junior_watch(self, dt):
+        """Each tick of the game Junior's Play holds full screen: Junior's
+        hints read the run as its frame does (docs/junior_learning_2026-12.md
+        §4.1), so play there counts and a level beaten there earns its star."""
+        desk = self.ws.built_editor_desk
+        if not self.junior or desk is None or not self.junior_runs():
+            self.ws.run.player.watch = None
+            return
+        desk.junior_view().hints.watch(dt)
+
+    def junior_full_back(self):
+        """Esc over the game Junior's Play put full screen: the game back in
+        Junior's frame and the keys the Editor's, with no pause card (owner,
+        2026-12-01: "Esc should quit immediately"). Every other full-screen
+        game keeps the console's exit model: Esc and the console's key
+        pause it. True where so."""
+        wm = self.ws.wm
+        win = getattr(wm, "windows", {}).get("desktop")
+        if win is None or win is not self._junior_full:
+            self._junior_full = None
+            return False
+        if not (self.junior and win.own and wm.input_holder() == "desktop"):
+            return False
+        self._junior_full = None
+        self.ws.run.player.watch = None
+        win.own = False
+        if win.saved is not None:
+            wm.toggle_max(win)
+        wm.move_focus("menu")           # the desk docks the playtest in its frame again
+        self.ws.mark_dirty()
+        return True
 
     # -- the theme mode (runtime/editors/theme_editor.py) ----------------------------------
 
@@ -498,19 +770,21 @@ class EditorApp:
 
     # -- PLAY: commit the tab, then run the cart (spec Section 2/Section 6) ---------
 
-    def leave(self, restart=False):
+    def leave(self, restart=False, keys=True):
         """PLAY (spec Section 6): leave the current tab by RUNNING the cart. Commits/
         applies the tab's freshest edit, (re)starts the cart, and hands it to the
         Player -- recording SELF (the Editor) as the run caller (Stage 3b), so the
         cart's exit (the pause menu's Quit, quit()) returns to the
         Editor on THIS tab (spec Section 2's launch-and-return), not to the home root.
         This is the deliberate navigation-semantics change: today's implicit run-on-
-        close returned to the launcher; PLAY returns to the Editor."""
+        close returned to the launcher; PLAY returns to the Editor. `keys`
+        False: a playtest already running beside the Editor runs again with
+        the keys left where they are (`reload`)."""
         if self.theme is not None:
             return                   # the theme mode runs nothing
         ws = self.ws
         ws.mark_dirty()             # back to the desktop repaints (#44)
-        if self.tab == "music":
+        if self.tab == "music" and ws.music_ui.music_preview is not None:
             ws.music_ui._stop_music_preview()   # don't let a preview leak into the cart resume
         # (#111) PLAY is a hard-commit trigger too -- autosave is the only model now
         # (no SAVE tap exists to rely on), so persist whatever the active tab holds
@@ -539,6 +813,10 @@ class EditorApp:
             # code editor does. (A refused save -- protected/graduated -- leaves src at
             # its last good state, so this re-runs THAT.)
             if ws.cart is not None:
+                desk = ws.built_editor_desk
+                if self.junior and desk is not None and desk.junior is not None:
+                    # Junior's frame starts on its level (junior.py, "The level")
+                    ws.run.player.config_over = {"level": desk.junior.start_level()}
                 ws.start()
         elif self.tab == "scene":
             # Scenes are consumed ONCE at _init (#85 Variant A) -- a resumed cart
@@ -565,7 +843,14 @@ class EditorApp:
         if self.restart_owed:
             self.restart_owed = False
             self.zone_gen += 1
-        ws.spine.play(self)     # PLAY: run the cart, caller = the Editor (Stage 3b)
+        ws.spine.play(self, keys)   # PLAY: run the cart, caller = the Editor (Stage 3b)
+
+    def step_tab(self, d):
+        """The next (`d` 1) or the previous (-1) tab the cart offers, as
+        the handheld ladder orders them: a tab's Q and E."""
+        tabs = [t for t, _g in ZONE_ITEMS if t in _OPENS and self._offers(t)]
+        if self.tab in tabs:
+            self.set_tab(tabs[(tabs.index(self.tab) + d) % len(tabs)])
 
     def _offers(self, tab):
         """Whether the open cart has `tab`: the one rule for what the Editor
@@ -657,6 +942,18 @@ class EditorApp:
                 desk.switch(tab[3:])
                 self.zone_gen += 1
             return True
+        if tab == "words":
+            desk = self._desk()
+            if desk is not None and self.junior:
+                j = desk.junior_view()
+                j.words = not j.words
+                ws.mark_dirty()
+            return True
+        if tab == "grow":
+            self.grow_junior()
+            return True
+        if tab == "help":
+            return self.help()
         self.zone_opened = tab in _OPENS
         if tab == "cards":
             ws.text.open_menu()
@@ -731,6 +1028,45 @@ class EditorApp:
                 out.append((self._HEAD_TAB.get(c[2], c[2]), c[5], c[0]))
         return out
 
+    def help(self):
+        """The Handbook (runtime/apps/handbook_app.py) on the page for the tab
+        in front: the desk head row's "?", the system menu's HANDBOOK row
+        (`SystemMenuUI._sysmenu_items`) and F1. In Code the verb under the caret
+        where it has a page, else the tab's chapter. On the desk it docks
+        beside the panes (`EditorDesk.open_book`); on a handheld it opens over
+        the Editor, its Back coming back to it."""
+        ws = self.ws
+        app = ws.app("handbook")
+        if app is None:
+            return False
+        tab = self.tab
+        desk = self._desk()
+        if desk is not None:
+            import editor_panes
+            row = editor_panes.CONTENTS.get(desk.tab_of(desk.focused()[0]))
+            if row is not None and row[2] is not None:
+                tab = row[2]
+        pid = None
+        ed = ws.editor
+        if tab == "code" and ed is not None:
+            pid = app.book_verb(app.word_at(ed.lines[ed.row], ed.col))
+        if pid is None:
+            pid = app.page_for_tab(tab)
+        if desk is not None:
+            return desk.open_book(pid)
+        if not ws.spine.open_app(app):
+            return False
+        app.show(pid, back=self._from_book)
+        return True
+
+    def _from_book(self):
+        """Back past the Handbook's page a "?" opened: the Editor, on the tab
+        it left."""
+        ws = self.ws
+        ws.leave_surface("handbook")
+        ws.frame_state.dirty = True
+        ws.wm.goto("menu")
+
     def open_zone_tab(self, name):
         """What the head row's actions ask: a tab, a desk workspace
         ("ws:KEY"), undo, redo, play, restart or stop."""
@@ -739,7 +1075,7 @@ class EditorApp:
     def head_sync(self):
         """The console's values the head row shows, written into its state
         (before each of its passes: a strip drawn, a tap, the bar's keys)."""
-        self._head_zone.engine.run(self._head_write)
+        self._head().engine.run(self._head_write)
 
     def _head_write(self):
         import editor_ui
@@ -773,6 +1109,11 @@ class EditorApp:
             hs.desk = desk is not None
         if desk is None:
             return
+        junior = self.junior and desk.junior is not None
+        if hs.junior != self.junior:
+            hs.junior = self.junior
+        if hs.words_on != (junior and desk.junior.words):
+            hs.words_on = junior and desk.junior.words
         if desk.key in editor_ui.KEYS and hs.space != desk.key:
             hs.space = desk.key
         have = [k for k, _l, _i in self.workspaces()]
@@ -810,6 +1151,25 @@ class EditorApp:
             desk.pause(False)
         self.leave(restart=True)
 
+    def code_committed(self):
+        """A code commit that passed the compile check (the idle autosave):
+        with the Run slot's auto-reload on, the playtest beside the Editor
+        runs again on it (`reload`)."""
+        desk = self._desk()
+        if desk is not None and desk.reloads and self.playing():
+            self.ws.defer(self.reload)
+
+    def reload(self):
+        """Auto-reload: the playtest runs again from its start on the code
+        just committed, a paused Run slot going on with it, and the keys
+        stay in the Editor."""
+        if not self.playing():
+            return
+        desk = self.ws.built_editor_desk
+        if desk is not None and desk.paused:
+            desk.pause(False, keys=False)
+        self.leave(restart=True, keys=False)
+
     def _tab_is_clean(self, tab):
         """True when `tab` PROVABLY has nothing to persist, so save_tab can
         skip the whole commit.
@@ -839,7 +1199,8 @@ class EditorApp:
         buffer through it, so an undo/redo leaves a changed document flagged
         clean. Code therefore compares content against the last persisted source
         (moy_carts.save_code keeps cart["src"] in step) -- an O(n) compare of a
-        few KB, nothing next to the flash write it guards (#154)."""
+        few KB, nothing next to the flash write it guards (#154), made again
+        only once the lines or the source changed (`_code_is_src`)."""
         if tab in THEME_TABS:
             return self.theme is None or self.theme.clean()
         ws = self.ws
@@ -853,7 +1214,7 @@ class EditorApp:
             cart = ws.cart
             if ed is None or not cart:
                 return False
-            return (ed.text() == cart.get("src")
+            return (self._code_is_src(ed, cart.get("src"))
                     and _quiet(proj._code_history() if proj is not None else None))
         if tab == "paint":
             sh = ws.sheet
@@ -864,14 +1225,17 @@ class EditorApp:
             return (tm is not None and not getattr(tm, "dirty", True)
                     and _quiet(proj._map_history() if proj is not None else None))
         if tab == "blocks":
-            blk = getattr(getattr(ws, "block_ui", None), "editor", None)
-            return blk is not None and not getattr(blk, "dirty", True)
+            # ...and the scene its workspace edits beside it, which its commit saves
+            blk = getattr(ws.built("block_ui"), "blocks_ed", None)
+            se = getattr(ws.built("scene_ui"), "sceneedit", None)
+            return (blk is not None and not getattr(blk, "dirty", True)
+                    and not getattr(se, "dirty", False))
         if tab == "scene":
-            se = getattr(getattr(ws, "scene_ui", None), "sceneedit", None)
+            se = getattr(ws.built("scene_ui"), "sceneedit", None)
             return (se is not None and not getattr(se, "dirty", True)
                     and _quiet(proj._scene_history() if proj is not None else None))
         if tab == "music":
-            me = getattr(getattr(ws, "music_ui", None), "musicedit", None)
+            me = getattr(ws.built("music_ui"), "musicedit", None)
             return (me is not None and not getattr(me, "dirty", True)
                     and _quiet(proj._music_history() if proj is not None else None))
         if tab == "cards":
@@ -883,6 +1247,18 @@ class EditorApp:
             return (dict(proj.config) == dict(proj.cart.get("cfg") or {})
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
+
+    def _code_is_src(self, ed, src):
+        """Whether the Code tab's lines are `src`, the persisted source: the
+        compare a switch and every commit path ask, kept while the editor's
+        lines (its `edits`, which every change to them counts) and the
+        source object are the ones it was made for."""
+        k = self._code_seen
+        if k is not None and k[0] is ed and k[1] == ed.edits and k[2] is src:
+            return k[3]
+        same = ed.text() == src
+        self._code_seen = (ed, ed.edits, src, same)
+        return same
 
     def commit_later(self, tab):
         """Owe `tab` a commit instead of taking it now (#154).
@@ -926,6 +1302,13 @@ class EditorApp:
         if wrote:
             self.ws.mark_dirty()      # a commit may move what the Editor shows
 
+    def release(self):
+        """The Editor was left with its workspace (`Workstation.release_editor`):
+        it lets go of the project and of its head row's page, which the next
+        visit makes again (`bar_zone`)."""
+        self.project = None
+        self._head_zone = None
+
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the
         theme mode's text, else the open tab, written."""
@@ -953,6 +1336,9 @@ class EditorApp:
         if self.theme is not None:
             self.theme.commit()
             return
+        desk = self.ws.built_editor_desk
+        if self.junior and desk is not None and desk.junior is not None:
+            desk.junior.commit()        # the Map page's map and scenes
         self.save_tab(self.tab)
 
     def save_tab(self, tab):

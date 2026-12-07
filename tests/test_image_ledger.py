@@ -96,6 +96,71 @@ def test_parts_are_the_loaded_sections_by_object(build):
     assert sum(v for k, v in p.items() if k != "image format") == got["loaded"]
 
 
+FROZEN_MAP = """\
+Linker script and memory map
+
+.flash.rodata   0x3c000000      0x100
+ .rodata.fun_data_ui_draw__lt_module_gt_
+                0x3c000000       0x20 esp-idf/main/libmain.a(frozen_content.c.obj)
+ .rodata.fun_data_ui_draw_pages_build
+                0x3c000020       0x10 esp-idf/main/libmain.a(frozen_content.c.obj)
+ .rodata.fun_data_ui__lt_module_gt_
+                0x3c000030       0x08 esp-idf/main/libmain.a(frozen_content.c.obj)
+ .srodata.const_obj_ui_draw_0
+                0x3c000038       0x08 esp-idf/main/libmain.a(frozen_content.c.obj)
+ .rodata.mp_qstr_frozen_const_pool
+                0x3c000040       0x30 esp-idf/main/libmain.a(frozen_content.c.obj)
+ .rodata        0x3c000070       0x10 esp-idf/main/libmain.a(frozen_content.c.obj)
+ .rodata.x.str1.4
+                0x3c000080       0x80 esp-idf/main/libmain.a(frozen_content.c.obj)
+"""
+
+FROZEN_C = """\
+// frozen module ui
+// frozen bytecode for file ui.py, scope ui__lt_module_gt_
+static const byte fun_data_ui__lt_module_gt_[8] = {
+// frozen module ui_draw
+static const mp_obj_str_t const_obj_ui_draw_0 = {{&mp_type_str}, 1, 5, (const byte*)"\\x68\\x65\\x6c\\x6c\\x6f"};
+static const mp_obj_str_t const_obj_ui_draw_1 = {{&mp_type_bytes}, 2, 14, (const byte*)"\\x00"};
+"""
+
+
+def test_the_frozen_console_is_read_by_module(tmp_path):
+    (tmp_path / "micropython.map").write_text(FROZEN_MAP)
+    (tmp_path / "frozen_content.c").write_text(FROZEN_C)
+    _elf(str(tmp_path / "micropython.elf"), [(".flash.rodata", 1, 2, 0x100)])
+    got = il.breakdown(str(tmp_path / "micropython.map"),
+                       str(tmp_path / "micropython.elf"), 0x100,
+                       str(tmp_path / "frozen_content.c"))
+    # The longer name wins its scopes; each payload counts its NUL; the bare
+    # .rodata (a payload with a NUL) and the merged strings are not counted twice.
+    assert got["frozen"] == {"ui_draw": 0x20 + 0x10 + 0x08 + 6 + 15, "ui": 0x08,
+                             il.FROZEN_SHARED: 0x30}
+    assert got["parts"]["frozen Python console"] == 0x80
+    assert "frozen" not in il.breakdown(str(tmp_path / "micropython.map"),
+                                        str(tmp_path / "micropython.elf"), 0x100)
+
+
+def test_a_diff_names_what_moved(tmp_path):
+    d = tmp_path / "records"
+    a = _record("2026-11-17T10:00:00")
+    a["frozen"] = {"junior": 100, "ui": 50}
+    b = dict(_record("2026-11-17T11:00:00", image=7_000_400), commit="beef0000",
+             native={"moy_ui": 300_100}, frozen={"junior": 400, "ui": 50, "pad": 30})
+    c = dict(b, date="2026-11-17T12:00:00", commit="beef0000+")
+    for r in (a, b, c):
+        il.append(r, str(d))
+    recs = il.records("tdeck", str(d))
+    assert il.previous(recs, recs[-1])["commit"] == "abcd1234"
+    text = "\n".join(il.diff_lines(a, b))
+    assert "+400 B" in text
+    assert "moy_ui" in text and "+100" in text
+    assert "junior" in text and "+300" in text and "pad" in text
+    assert "  frozen  ui " not in text                # unchanged: not a mover
+    assert il.main(["diff", "tdeck", "abcd", "beef", "--dir", str(d)]) == 0
+    assert il.main(["diff", "tdeck", "--dir", str(d)]) == 0
+
+
 def test_the_tdeck_table_reads_its_slot_and_flash():
     rows = il.partitions(TDECK)
     assert il.flash_bytes(TDECK) == 16 << 20

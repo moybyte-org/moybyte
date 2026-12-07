@@ -1,7 +1,7 @@
 """Every ctypes structure a host face mirrors is the C's: its size and each
 field's offset, read from a probe the host's C compiler builds over the
 host library's own sources and flags, equal the generated mirror's
-(docs/refactor_2026-11.md, phase 6: T9, N9).
+(docs/history/refactor_2026-11.md, phase 6: T9, N9).
 
 The mirrors are generated from the native headers by tools/gen_os_table.py
 (tools/gen_os/structs.py) into runtime/host/<m>_face.py, one class per C

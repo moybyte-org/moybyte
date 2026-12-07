@@ -13,7 +13,7 @@ paths:
   session redoing dead work. A status claim ("still needs on-hardware
   verification", "pending next flash") is true for a week and then lies, and a
   doc that lies is worse than a silent one because the reader acts on it. Status
-  goes in a GitHub issue, which has state. On 2026-08-15 CLAUDE.md said OTA
+  goes in an issue, which has state. On 2026-08-15 CLAUDE.md said OTA
   "Still NEEDS ON-HARDWARE VERIFICATION" directly above the paragraph recording
   the chain passing on glass on both boards, and an agent told the owner their
   T-Deck might need a migration flash it had taken two weeks earlier.
@@ -57,9 +57,12 @@ paths:
 - **The newer doc wins (owner, 2026-11-01).** When two docs disagree, the
   later-dated one is the authority, and the older one is corrected toward it in
   place (or archived under `docs/history/`), never left to contradict it.
+- **A design meant for later lives in `docs/future/`** (owner, 2026-12-05): not
+  what IS and not history; it names its issue in `docs/future/README.md` and
+  moves back under `docs/` when its work starts.
 
 - **Dated, not numbered.** Design docs, plans and shell generations are named by
-  the month they describe (`moybyte_console_plan_2026-07.md`, "the 2026-07
+  the month they describe (`docs/history/moybyte_console_plan_2026-07.md`, "the 2026-07
   shell"), because a `v0.5` beside a firmware `0.6` reads as an older release.
   The two format generations keep their names: the `.moy` format and the
   indexed-canvas contract (`v04` in `tests/test_v04_userland.py`,

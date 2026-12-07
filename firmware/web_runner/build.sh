@@ -397,6 +397,10 @@ cp "${SCRIPT_DIR}/shims/zlib.py" "${STAGE_DIR}/modules/zlib.py"
 # compressed micropython.wasm and no page fetch carries them.
 "${PY}" "${REPO_ROOT}/tools/make_font.py" module "${SCRIPT_DIR}" "${STAGE_DIR}/modules/fonts_data.py"
 
+# handbook_data.py: the Handbook's pages (tools/handbook_build.py), generated
+# from docs/moy_cart_api.md and docs/handbook/ as every console board's are.
+"${PY}" "${REPO_ROOT}/tools/handbook_build.py" module "${STAGE_DIR}/modules/handbook_data.py"
+
 # uitree_pages.py: the console's pages compiled ahead of time for the C engine
 # (tools/uitree_compile.py --staged, the step every console board's build
 # takes, moybyte_stage_uitree_pages). The browser shows the desk as well as the
@@ -449,7 +453,7 @@ ROSTER="${MOYBYTE_WEB_CARTS:-$("${PY}" "${REPO_ROOT}/tools/gen_device_carts.py" 
 import base64, json, os, sys
 root, out = sys.argv[1], sys.argv[2]
 sys.path.insert(0, os.environ["REPO_ROOT"])
-from runtime.moy_sync import is_binary
+from runtime.moy_sync_watch import is_binary
 bundle = {}
 n = 0
 for cart in sys.argv[3:]:
@@ -490,9 +494,9 @@ print("  %d modules, %.1f KB" % (len(mods), sum(len(v) for v in mods.values()) /
 PYEOF
 
 # ---------------------------------------------------------------------------
-# 4. The driver page: page_core.html (present + input + audio) + page_tail.js
-#    (the worker transport + the module-script loader) -- plain files in this
-#    directory.
+# 4. The driver page: page_core.html (present + input + audio + the start),
+#    boot_anim.js (the start's boot animation) + page_tail.js (the worker
+#    transport + the module-script loader) -- plain files in this directory.
 # ---------------------------------------------------------------------------
 echo "== generating index.html"
 # @MOY_BUILD@ becomes worker.js's CONTENT HASH, which the page appends to the
@@ -506,7 +510,7 @@ echo "== generating index.html"
 # browser pair a new worker with a cached store module.
 MOY_BUILD="$(cat "${SCRIPT_DIR}/worker.js" "${SCRIPT_DIR}/moy_store.mjs" \
   | sha1sum | cut -c1-12)"
-cat "${SCRIPT_DIR}/page_core.html" "${SCRIPT_DIR}/page_tail.js" \
+cat "${SCRIPT_DIR}/page_core.html" "${SCRIPT_DIR}/boot_anim.js" "${SCRIPT_DIR}/page_tail.js" \
   | sed "s/@MOY_BUILD@/${MOY_BUILD}/" > "${STAGE_DIR}/index.html"
 
 # ---------------------------------------------------------------------------
@@ -637,6 +641,9 @@ else
   "${JS_NODE}" "${TERSER}" "${PORT_DIR}/${WASM_BUILD}/micropython.mjs" --module \
     --format comments=false -o "${DIST_DIR}/micropython.mjs"
   cp "${PORT_DIR}/${WASM_BUILD}/micropython.wasm" "${DIST_DIR}/"
+  # The start's bar counts the wasm's bytes against its size, which a host
+  # that compresses it does not send (page_core.html's THE START).
+  sed -i "s/@MOY_WASM_BYTES@/$(stat -c %s "${DIST_DIR}/micropython.wasm")/" "${DIST_DIR}/index.html"
   rm -f "${DIST_DIR}/modules.json"
 fi
 # A PRE-GZIPPED copy beside each asset, for the BOARDS. They serve `<name>.gz`

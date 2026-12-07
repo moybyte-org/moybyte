@@ -10,7 +10,7 @@ from ws_helpers import build_ws
 
 DT = 1 / 30
 REC = {"kind": "task_wdt", "task": "mp_task", "id": "kernel-test", "role": "app",
-       "what": "console hung: no frame in 15s", "reset": "task_wdt",
+       "what": "hung: no frame in 15s", "reset": "task_wdt",
        "pc": 0x4200ABCD, "cause": 0, "addr": 0, "boot": 12, "uptime_ms": 3456}
 
 
@@ -72,7 +72,7 @@ def test_the_panel_lines_name_what_stopped_and_what_ran():
     assert lines[0] == "TASK_WDT IN MP_TASK"
     assert lines[1] == "APP kernel-test"
     assert "PC 4200ABCD  CAUSE 0" in lines
-    assert lines[-1] == "CONSOLE HUNG: NO FRAME IN 15S"
+    assert lines[-1] == "HUNG: NO FRAME IN 15S"
     assert crash_lines(dict(REC, id=None))[1] == "NO APP OPEN"
 
 

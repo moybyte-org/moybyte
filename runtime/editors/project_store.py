@@ -258,7 +258,8 @@ class ProjectStore:
         return True
 
     def _build_audio(self):
-        """Open the run's audio session (#16, owner "cart", focused) over the
+        """Open the run's audio session (#16, owner "cart"; focused where the
+        run is heard, `InputPolicy.heard`) over the
         cart's sound bank (sounds.json), closing the run before it. A cart with
         no bank gets the friendly default so beep() and the Music editor still
         work. On a console without `moy_audio` the session holds no handle and
@@ -266,9 +267,14 @@ class ProjectStore:
         ws = self.ws
         data = self.cart.get("sounds") if self.cart else None
         bank = AudioBank.from_dict(data) if data else AudioBank.default()
+        if data and self.cart.get("path"):
+            store = ws.carts_store
+            bank.read_clips(lambda name: store.read_clip(self.cart, name))
         if ws.run.audio is not None:
             ws.run.audio.close()
-        ws.run.audio = AudioSession(bank, ws.run.player.owner)
+        pol = getattr(ws, "input_policy", None)
+        ws.run.audio = AudioSession(bank, ws.run.player.owner,
+                                    focus=pol is None or pol.heard())
 
     # -- the undo journal (Stage 7 of docs/history/shell_ux_technical_plan_v1.md) -------
     #
@@ -481,7 +487,7 @@ class ProjectStore:
                 lambda: ws.carts_store.save_code(self.cart, src, force, name))
             _t_write = _ticks_diff(_ticks_ms(), _t0)
             if status == ws.carts_store.SAVE_BAD_SYNTAX:
-                ws.cart_error = "Could not save -- " + str(smsg)
+                ws.cart_error = "Can't save: " + str(smsg)
                 return False
             parsed = status == ws.carts_store.SAVE_OK
             if ws.editor is not None:
@@ -533,7 +539,7 @@ class ProjectStore:
             return True
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
-            ws.cart_error = "Could not save -- " + txt
+            ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
             return False
 
@@ -563,7 +569,7 @@ class ProjectStore:
             return True
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
-            ws.cart_error = "Could not save " + what + " -- " + txt
+            ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)
             return False
 
@@ -613,15 +619,35 @@ class ProjectStore:
             lambda: ws.carts_store.save_scene(self.cart, name, text),
             self._scene_history())
 
-    def commit_sounds(self):
+    def commit_image(self, name, text):
+        """Persist one paint image to images/<name>.moyimg, the run's
+        `image(name)` reading it from `images` (Editor Junior's backdrop).
+        `text` is the .moyimg blob. Returns True on a persisted commit."""
+        ws = self.ws
+        if not (self.cart and self.cart.get("path") and ws.can_manage):
+            return False
+        store = ws.carts_store
+        return self._commit_asset(
+            "picture", store.IMAGES_DIR + "/" + name + store.IMAGE_EXT, text,
+            lambda: store.save_image(self.cart, name, text), None)
+
+    def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
         edits the LIVE bank (ws.run.audio.bank), so a save just serializes
-        what the cart already plays through."""
+        what the cart already plays through. `me` is an editor of the bank
+        other than the Music tab's (Editor Junior's), whose undo stays its own."""
         ws = self.ws
-        me = ws.music_ui.musicedit
+        hist = None if me is not None else self._music_history()
+        me = me or ws.music_ui.musicedit
         if not (me and self.cart and self.cart.get("path") and ws.can_manage):
             return
-        bank_dict = me.bank.to_dict()
+        bank = me.bank
+        bank_dict = bank.to_dict()
+        held = bank.clips()
+        clips = dict((n, held[n]) for n in bank.unsaved if n in held)
+
+        def save():
+            ws.carts_store.save_sounds(self.cart, bank_dict, clips)
+            bank.unsaved.clear()
         self._commit_asset("sounds", "sounds.json", json.dumps(bank_dict),
-                           lambda: ws.carts_store.save_sounds(self.cart, bank_dict),
-                           self._music_history(), clean=me)
+                           save, hist, clean=me)

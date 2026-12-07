@@ -77,7 +77,8 @@ class Carousel(Launcher):
     def __init__(self, items, layout=None, names=None):
         self._g_lay = None            # the layout _g was computed for
         self._g_reach = 0
-        self._g_keys = True
+        self._g_keys = None           # the keycaps and the strip _g was computed for
+        self._g_strip = None
         self._g = None
         self.layout = None
         # the handheld row's offset before its band's first frame (`scroll`)
@@ -101,26 +102,29 @@ class Carousel(Launcher):
             return _G_PASS[1]
         lay = self.layout
         reach = _ui_draw.mark_reach("card")    # the centre card's focus mark
-        keys = _ui_draw.hint_kind() != "touch"    # touch alone shows no hint strip
-        if self._g_lay is lay and self._g_reach == reach and self._g_keys == keys:
+        keys = _ui_draw.hint_kind() != "touch"    # touch alone shows no keycaps
+        strip = self.strip_shown()
+        if (self._g_lay is lay and self._g_reach == reach and self._g_keys is keys
+                and self._g_strip is strip):
             return self._g
-        self._g = (self._geom_hh(lay, keys) if _lb.metric_class() == _lb.HANDHELD
-                   else self._geom_desk(lay, keys))
+        self._g = (self._geom_hh(lay, strip) if _lb.metric_class() == _lb.HANDHELD
+                   else self._geom_desk(lay, keys, strip))
         self._g_lay = lay
         self._g_reach = reach
         self._g_keys = keys
+        self._g_strip = strip
         return self._g
 
-    def _geom_hh(self, lay, keys=True):
+    def _geom_hh(self, lay, strip=True):
         """The handheld home's geometry (docs/history/look_2026-10.md step 17),
         the same tuple with its foot: no tab row (the tabs are the bar's),
         the band from the content's top to the hint strip along its foot
-        (none with no `keys`: touch shows no keycaps, and the cards take its
-        height), and in it the band page's carousel's geometry, the
+        (none with no `strip`: touch shows no keycaps, and the cards take
+        its height but for the open search's line), and in it the band page's carousel's geometry, the
         engine's (moy_uitree.h's uit_carousel_geom): a neighbour's side, the
         pitch, the hero twice the side, its title and its metadata under
         it."""
-        hints = _hint_strip(lay, keys, False)
+        hints = _hint_strip(lay, strip, False)
         band = (lay.cx, lay.cy, lay.cw, hints[1] - lay.cy)
         q = self._cq
         q[0], q[1], q[2], q[3] = band
@@ -130,7 +134,7 @@ class Carousel(Launcher):
         return (None, band, card, pitch, g[9], pitch - card, 0, g[2],
                 (g[3], g[4], g[5], g[6], g[7], hints), None)
 
-    def _geom_desk(self, lay, keys=True):
+    def _geom_desk(self, lay, keys=True, strip=True):
         """The desk home's geometry, the engine's (the carousel look on the
         desk class, moy_ui_api_carousel_desk): the hero at the top left, the
         details pane beside it (or under it in a narrow window), keeping
@@ -143,7 +147,7 @@ class Carousel(Launcher):
         scales, a button's height, the pane's height, the render scale),
         the pane's y, (facts, metadata) shown, the pixels of its buttons'
         rows under their first)."""
-        hints = _hint_strip(lay, keys, True)
+        hints = _hint_strip(lay, strip, True)
         q = self._cq
         q[0], q[1], q[2], q[3] = lay.cx, lay.cy, lay.cw, hints[1] - lay.cy
         d = self._dg
@@ -414,20 +418,20 @@ class Carousel(Launcher):
             out.append((it, _COVER_BASE))
         return out
 
-    def draw(self, cv, sheet_for=None, key=_NO_KEYS, over=None, beside=None):
-        return self.band_pass(cv, sheet_for, None, key, True, over, beside)
+    def draw(self, cv, key=_NO_KEYS, over=None, beside=None):
+        return self.band_pass(cv, None, key, True, over, beside)
 
-    def repaint_band(self, cv, sheet_for, fill, key=_NO_KEYS, over=None, beside=None, need=False,
+    def repaint_band(self, cv, fill, key=_NO_KEYS, over=None, beside=None, need=False,
                      marks=False, whole=False):
         """A band frame: the row (`band_pass`) over the ground `fill` puts
         back around its cards, every card's corner rows with `marks` (the
         buffer may hold the focus mark on another card)."""
-        return self.band_pass(cv, sheet_for, fill, key, whole, over, beside, need, marks)
+        return self.band_pass(cv, fill, key, whole, over, beside, need, marks)
 
     def band_key(self):
         return self.paint_key()
 
-    def band_pass(self, cv, sheet_for, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
+    def band_pass(self, cv, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
                   need=False, marks=False, note=False):
         """The row, on the band's own app host: the band's page
         (`_band_page`, the engine's carousel: on the handheld its row, on
@@ -470,8 +474,8 @@ class Carousel(Launcher):
         whole = whole or not held
         if beside is not None:
             beside(cv, whole)
-        del self.floor[:]
-        del self.copied[:]
+        self.floor.clear()
+        self.copied.clear()
         pg = self._band_page()
         puts = not note and self._band_cards()
         w = self._dw() if desk else self._hh()
@@ -582,15 +586,15 @@ class Carousel(Launcher):
         star = r[8] & 8 and self.favorite_for is not None and it.get("path") and not pseudo
         broken = self.is_broken(it)
         if star or broken or not cr:
-            rect = (r[0], r[1], r[2], r[3])
+            # (`r` serves as the card's rect: each reads its first words by index)
             names = self._NAMES
             if star:
-                _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(rect),
+                _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(r),
                                  bool(self.favorite_for(it)))
             if broken:
-                _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(rect))
+                _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(r))
             if not cr:
-                self._card_frame(cv, rect)
+                self._card_frame(cv, r)
         cv.clip()
         return True
 

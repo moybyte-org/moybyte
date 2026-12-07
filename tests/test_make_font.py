@@ -14,6 +14,7 @@ TrueType at a fixed size into a font file, version 2.
 import json
 import os
 import re
+import subprocess
 import sys
 
 import pytest
@@ -151,7 +152,8 @@ def test_the_browser_module_carries_both_classes_faces_and_icon_sets():
     exec(compile(make_font.render_module(make_font.board_fonts(web)), "fonts_data", "exec"), ns)
     _faces, tiers = make_font.faces()
     assert sorted(ns["FACES"]) == sorted(set(tiers["handheld"]) | set(tiers["desktop"]))
-    assert ns["TIER"] == ("handheld", "desktop") and "system_icons.moygfx" in ns["ICONS"]
+    assert ns["TIER"] == ("handheld", "desktop")
+    assert "system_icons.moygfx" in set(ns["ICONS"]) | set(ns["ICONS_Z"])
 
 
 def _staged_font_boards():
@@ -186,3 +188,37 @@ def test_each_image_stages_the_font_set_of_its_tiers(board, monkeypatch):
             assert fontset.file(n + ".fnt") == f.read(), n
         with open(os.path.join(fonts, n.split("-")[0] + ".txt"), "rb") as f:
             assert fontset.file(n + ".txt") == f.read(), n
+    # its icon files, the packed ones inflated, are the host's byte for byte
+    icons = sorted(set(data.ICONS) | set(data.ICONS_Z))
+    assert data.ICONS_Z and not set(data.ICONS) & set(data.ICONS_Z)
+    served = {n: fontset.icon_file(n) for n in icons}
+    monkeypatch.setattr(fontset, "_data", None)
+    for n in icons:
+        assert served[n] is not None and served[n] == fontset.icon_file(n), n
+
+
+def test_every_packed_icon_and_face_inflates_on_micropython(tmp_path):
+    """The boards and the browser inflate a packed icon file and every face
+    through `deflate.DeflateIO` at the module's window: each comes out the
+    host's file, byte for byte."""
+    from unix_mp import require_unix_mp, runtime_tree
+    from runtime import fontset
+    exe = require_unix_mp(why="Without it no icon file is inflated the way a board does.")
+    ns = {}
+    src = make_font.render_module(("handheld", "desktop"))
+    exec(compile(src, "fonts_data", "exec"), ns)
+    (tmp_path / "fonts_data.py").write_text(src)
+    want = {n: fontset.icon_file(n) for n in ns["ICONS_Z"]}
+    faces = {n + ".fnt": fontset.file(n + ".fnt") for n in ns["FACES"]}
+    (tmp_path / "want_icons.py").write_text("W = %r\nF = %r\n" % (want, faces))
+    script = tmp_path / "inflate.py"
+    script.write_text(
+        "import sys\nsys.path.insert(0, %r)\nsys.path.insert(0, %r)\n"
+        "import fontset, want_icons\n"
+        "print(sorted(n for n in want_icons.W if fontset.icon_file(n) != want_icons.W[n])\n"
+        "      + sorted(n for n in want_icons.F if fontset.file(n) != want_icons.F[n]))\n"
+        % (runtime_tree(), str(tmp_path)))
+    run = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr[-2000:] or run.stdout[-2000:]
+    assert run.stdout.strip() == "[]" and len(want) > 1 and len(faces) > 1
+

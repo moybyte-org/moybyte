@@ -7,8 +7,9 @@ its size, which opens the pickers; the grid, the palette's two columns and
 the sprite map; the tool row (pen, fill, shape, select, stamp, more) with
 load, save and to-Files and the status at the foot. The desk pane's (its
 header the desk's): the tool row at its head, the grid and the palette,
-‹ n › with the size and "64" (MOY64), the sprite's eight flags and the
-sprite as the game draws it. Under an input with keys the band names the
+‹ n › with the size and "64" (MOY64), the sprite's eight flags with (on a
+tall pane) a line saying what they are for (the bits a cart reads with `fget` and sets with
+`fset`) and the sprite as the game draws it. Under an input with keys the band names the
 operations' keys. The more menu (the operations, Clear a danger row apart;
 a handheld folds the four shifts into a page of their own) and the pickers
 (the size, and the sheet, whose tapped sprite becomes the sprite) are
@@ -179,7 +180,9 @@ def _tools():
     ui.button("fill", kind="bar", alone=True, w="{pitch}", marked="tool=fill")
     ui.button("shape", icon="{shape_icon}", kind="bar", alone=True, w="{pitch}", marked="tool=shape")
     ui.button("select", kind="bar", alone=True, w="{pitch}", marked="tool=select")
-    ui.button("stamp", icon="stamp", kind="bar", alone=True, w="{pitch}", marked="tool=stamp")
+    # greyed until a Copy fills the clip, its tooltip says so
+    ui.button("stamp", icon="stamp", label="{clip?Stamp:Stamp (copy first)}", kind="bar", alone=True,
+              w="{pitch}", marked="tool=stamp")
     ui.button("more", kind="bar", alone=True, w="{pitch}", marked="pop=more")
 
 
@@ -214,6 +217,11 @@ def sprite_page():
             ui.label("64", align="end")
         ui.canvas("flags", _draw_flags, h="{flags_h}", keys=flags_keys, pointer="flags_tap",
                   mark=False, shown="!none && pane")
+        # what the flags are for: the eight bits a cart reads with fget and sets with
+        # fset (a tall pane's, as the preview)
+        with ui.row("flags_help", pad="{pad}", shown="!none && pane && tall"):
+            ui.label("Flags 0-7 mean what your game says: fget(n, f) reads one, "
+                     "fset(n, f, on) sets it.", tone="dim", wrap="word", lines=2)
         ui.canvas("preview", _draw_preview, h="{preview_h}", shown="!none && pane && tall")
         with ui.row("rest", grow=True, shown="!none && !pane"):
             pass

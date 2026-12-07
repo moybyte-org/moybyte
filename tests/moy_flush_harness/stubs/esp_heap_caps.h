@@ -14,5 +14,6 @@
 void *heap_caps_malloc(size_t size, uint32_t caps);
 void *heap_caps_calloc(size_t n, size_t size, uint32_t caps);
 void heap_caps_free(void *ptr);
+size_t heap_caps_get_allocated_size(void *ptr);
 
 #endif // H_STUB_ESP_HEAP_CAPS_H

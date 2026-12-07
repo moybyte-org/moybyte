@@ -57,7 +57,9 @@ top and idle again swiped to its end: it allocates nothing either way.
 
 Then, on a console booted under the windowed tier (a run of its own), a
 window dragged across the desk by its title strip: a drag frame allocates
-only the answers the drag moved (DESK_DRAG_FRAME).
+only the answers the drag moved (DESK_DRAG_FRAME). On the same console, played
+by touch, a game full screen with the touch pad beside it allocates nothing,
+still or with the pad's stick held over.
 
 Then the home, idle: the launcher's input and frame path with nothing pressed
 paints nothing and allocates nothing. Then its carousel gliding a card and
@@ -1047,7 +1049,7 @@ def status_page(loop, info):
                          "volume": 60}, ("radio", "Groove Salad", "http://x/"))
     it = ITEMS.add(78, "music", M.MusicSection(st), 0)
     it.show()
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     for _ in range(10):
         loop.step()
     drawn = []
@@ -1082,7 +1084,7 @@ def status_panel(loop, info):
     it.section.set(parse("text Now playing\tGroove Salad\nbutton skip Skip\n"
                          "toggle shuffle Shuffle 1\nslider vol Volume 0 10 6"))
     it.changed()
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     for _ in range(10):
         loop.step()
     drawn = []
@@ -1121,7 +1123,7 @@ def popovers(loop, info):
     from gc import mem_alloc
     ws = loop.ws
     sl = ws.settings_layer
-    for widget in ("clock", "battery"):
+    for widget in ("clock", "control"):
         for _ in range(30):
             loop.step()
         gc.collect()
@@ -1884,8 +1886,9 @@ def test_the_home_idle_paints_nothing_and_allocates_nothing(result):
 # frame is a full paint -- the wallpaper, its blit, the hint strip's page
 # over the rows put last (`HomeHints._hint_moved`) and the band's table pass. What is
 # left is the band pass's cards and caption, the path HOME_BAND_FRAME holds
-# a ceiling over (2026-11-18: 576 B, down from 3 KB; 240 B 2026-11-23).
-HOME_LIVE_FRAME = 384
+# a ceiling over (2026-11-18: 576 B, down from 3 KB; 240 B 2026-11-23; 144
+# B 2026-12-05).
+HOME_LIVE_FRAME = 192
 
 
 def test_a_live_wallpaper_home_frame_allocates_under_its_ceiling(result):
@@ -1904,14 +1907,15 @@ def test_a_live_wallpaper_home_frame_allocates_under_its_ceiling(result):
     assert max(drag) <= HOME_SWIPE_FRAME, drag
 
 
-# What one moving frame of the T-Deck home's carousel may allocate: a
-# ceiling, not zero. The band's pass (the engine's carousel, which moves
-# itself, and the home's picture calls) and the frame around it allocate 0.2-0.5 KB
-# a moving frame (2026-11-22; the band's table of parts before it 0.5-1.1
-# KB, and the private band path before that 0.5-2.8 KB on the same driver;
-# 368 at most 2026-11-23, each card's cover kept for it), and no frame of
-# the home's is pinned at zero until what allocates is found by line.
-HOME_BAND_FRAME = 1024
+# What one frame of the T-Deck home's carousel may allocate: a ceiling, not
+# zero. A gliding frame allocates nothing (2026-12-05: the band pass's slice
+# deletions, its bound methods and the dead sheet argument's gone; 96 B
+# before, 0.2-0.5 KB 2026-11-22, 0.5-2.8 KB on the private band path before
+# that); what is left is the frames round the rest: the key's release (its
+# input path, 64 B), the settle's (the statics key a new selection makes, the
+# centre card's star badge, the settle itself: 272 B at most) and the
+# retained frame's capture after it.
+HOME_BAND_FRAME = 320
 
 
 def test_a_home_band_frame_allocates_under_its_ceiling(result):
@@ -1950,10 +1954,15 @@ def test_a_home_band_frame_allocates_under_its_ceiling(result):
 # engine held a grid's picture names, 736 and 784 on the Python cells
 # before it). The fling's largest frames are the first ones, which decode
 # the covers the band brings in (the decode's output, kept): 352 a frame
-# once the covers are in.
-HOME_SWIPE_FRAME = 3 * 1024
-HOME_SWIPE_MEAN = 1536
-ICONS_SWIPE_MEDIAN = 512
+# once the covers are in, and 1472 where a coverless card's title tile met a
+# new size (2026-11-23). Since 2026-12-05 a title tile keeps its letter's
+# rects per title, put again in place at a new size, and a moving frame
+# allocates 0-32 B; the first frames that meet a title make its entry (kept),
+# the retained frame's capture after the rest takes 912 B, and the frame a
+# live wallpaper's drag lets go of the most, 1712 B: the ceiling.
+HOME_SWIPE_FRAME = 2048
+HOME_SWIPE_MEAN = 256
+ICONS_SWIPE_MEDIAN = 256
 
 
 def _moved(info, key, least):
@@ -2293,6 +2302,50 @@ def main():
         gc.enable()
         info["live"] = live
         info["live_drawn"] = ws.frame_state.frames_drawn - d0
+        # A compiled game full screen in console mode (the console drives
+        # its frame: the kernel's front is not this desk's), then on a
+        # console played by touch with the touch pad in the bands beside it
+        # (touch_pad.py): still, and its stick held over.
+        ws.panel_diagonal_in = 7.0
+        wm.enter_console()
+        for _ in range(30):
+            step()
+        info["pad_title"] = ws.home.launch_named("Frame Probe")
+        for _ in range(60):
+            step()
+
+        def _window():
+            gc.collect()
+            gc.disable()
+            out = []
+            for _ in range(@N@):
+                a = gc.mem_alloc()
+                step()
+                out.append(gc.mem_alloc() - a)
+            gc.enable()
+            return out
+        info["pad_none"] = _window()
+        ws.use_inputs((("touch", "touch"),))
+        for _ in range(30):
+            step()
+        tp = ws.tpad
+        info["pad_shows"] = tp.shows()
+        info["pad_idle"] = _window()
+        # a finger of its own: down on the stick, moved right past its
+        # travel, and held there still
+        finger = ws.input.source("finger")
+        finger.point(tp.cx, tp.cy, True, True)
+        step()
+        finger.point(tp.cx + 2 * tp.ring, tp.cy, True, False)
+        for _ in range(30):
+            step()
+        info["pad_dirs"] = tp.dirs
+        info["pad_held"] = _window()
+        info["pad_grab"] = tp.grab
+        finger.point(tp.cx + 2 * tp.ring, tp.cy, False, False)
+        for _ in range(10):
+            step()
+        info["pad_let_go"] = tp.dirs
         print("RESULT " + json.dumps(info))
     except BaseException as exc:             # noqa -- say it, then end the run
         sys.print_exception(exc)
@@ -2325,6 +2378,19 @@ def desk(tmp_path_factory):
         if line.startswith("RESULT "):
             return json.loads(line[7:]), text
     raise AssertionError("the desk driver reported nothing:\n" + text[-4000:])
+
+
+def test_the_touch_pad_beside_a_game_allocates_nothing_of_its_own(desk):
+    """The touch pad stands beside a full-screen game on a touch console
+    (runtime/shell/touch_pad.py): a frame with it still, and one with its
+    stick held over, allocates no more than the same play without it."""
+    info, text = desk
+    assert info["pad_title"] == "Frame Probe" and info["pad_shows"], text[-3000:]
+    assert info["pad_dirs"] == 2 and info["pad_grab"] == 1, "the stick holds right"
+    assert info["pad_let_go"] == 0, "and springs back"
+    base = max(info["pad_none"])
+    assert max(info["pad_idle"]) <= base, (info["pad_none"], info["pad_idle"])
+    assert max(info["pad_held"]) <= base, (info["pad_none"], info["pad_held"])
 
 
 def test_the_desk_drag_moves_a_window_and_paints_every_frame(desk):
@@ -2434,7 +2500,7 @@ def test_a_match_tick_allocates_nothing_around_the_c(tmp_path):
     assert spent == 0, "200 match ticks allocated %d bytes" % spent
 
 
-@pytest.mark.parametrize("widget,kind", (("clock", "MonthView"), ("battery", "ControlCenter")))
+@pytest.mark.parametrize("widget,kind", (("clock", "MonthView"), ("control", "ControlCenter")))
 def test_an_open_bar_popover_idles_allocating_nothing(result, widget, kind):
     """A handheld's bar popover open and idle: its frames allocate nothing
     (a modal layer's pointer once made a tuple a frame, its component's
@@ -2450,11 +2516,11 @@ def test_an_open_bar_popover_idles_allocating_nothing(result, widget, kind):
 # frame, whose repaint of the home under it differs by a block from run to
 # run) and 160 the frame after. A port of the popover must not cost more
 # than these, POPOVER_STEP_SLACK a step aside.
-POPOVER_STEPS = {"clock": 6240, "battery": 53280}
+POPOVER_STEPS = {"clock": 6240, "control": 53280}
 POPOVER_STEP_SLACK = 32
 
 
-@pytest.mark.parametrize("widget", ("clock", "battery"))
+@pytest.mark.parametrize("widget", ("clock", "control"))
 def test_an_open_bar_popover_steps_allocating_no_more_than_on_todays_verbs(result, widget):
     """The popover stepped as its keys step it (the month paged, the
     control center's Volume moved), each step's frames together."""

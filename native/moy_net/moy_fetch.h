@@ -56,6 +56,11 @@ int moy_fetch_open(uint32_t owner, const char *url, uint32_t cap, uint32_t *h);
 // its body has all come, taken as it comes with moy_fetch_take. The worker
 // fills the window and waits while it is full. As moy_fetch_open's errors.
 int moy_fetch_stream(uint32_t owner, const char *url, uint32_t window, uint32_t *h);
+// The same stream from byte `start` of the body on (moy_httpc_open_from): a
+// server that honours it answers 206 and sends the rest, one that does not
+// 200 and the whole body. How a download that broke off goes on.
+int moy_fetch_stream_from(uint32_t owner, const char *url, uint32_t window, uint32_t start,
+                          uint32_t *h);
 // Up to `n` of a stream's bytes, the window's oldest, taken: their count (0:
 // none in now, or, once DONE, none left), or -EBADF.
 int moy_fetch_take(uint32_t h, void *buf, uint32_t n);
@@ -82,5 +87,10 @@ void moy_fetch_run(void);
 int moy_fetch_present(void);
 // Every slot freed and the source forgotten (a test).
 void moy_fetch_reset(void);
+// 1 while the worker's task lives: it may hold a connection, a request's in
+// flight (one closed while it is served is served to its end) or one kept
+// in THE POOL until the worker ends (moy_ota.h), whose receive buffers are
+// the radio driver's; 0 where there is no task (the host).
+int moy_fetch_worker_live(void);
 
 #endif // MOY_FETCH_H

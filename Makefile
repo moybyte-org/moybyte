@@ -293,6 +293,9 @@ unix-micropython:
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
+# A native function raises where bytecode raises and names its line, as on
+# every board (tools/patch_native_lines.py).
+	@$(PYTHON) tools/patch_native_lines.py $(UNIX_MP_SRC)
 # Separate from the clone on purpose (the web runner's build.sh learned the
 # same lesson): a checkout can exist WITHOUT its submodules if a previous run
 # died between the two, and a guarded init could never repair that. It is also
@@ -369,8 +372,9 @@ readme-shots:
 site-tiles:
 	$(PYTHON) tools/make_feature_tiles.py
 
-# Mirror GitHub issues into docs/issues/ (open/ + closed/ + INDEX.md) so issue
-# numbers referenced in commits/docs/chat resolve locally. Needs the `gh` CLI, authed.
+# Mirror GitLab issues into docs/issues/ (open/ + closed/ + INDEX.md) so issue
+# numbers referenced in commits/docs/chat resolve locally. Needs the `glab` CLI,
+# authed. The GitHub issues are frozen in docs/history/github_issues_2026-11-28.md.
 sync-issues:
 	$(PYTHON) tools/sync_issues.py
 
@@ -497,7 +501,8 @@ ota-serve:
 
 # The two OTA channels are the two BRANCHES, each published as a release that
 # os.moybyte.com serves (tools/release_store.py): `make release` publishes master's to
-# `firmware-latest`, `make publish-beta` dev's to `firmware-beta` (nightly); moy_ota's
+# `firmware-latest`, `make publish-beta` dev's to `firmware-beta` (each /dev/ deploy,
+# tools/deploy_dev.py); moy_ota's
 # DEFAULT_CHANNEL_RELEASES point at them, so a device needs no ota.json and no host of
 # its owner's. The ota-* targets below are the LAN path: publishing from an uncommitted
 # tree, or serving a channel on a LAN with no internet. An /sd/update/ota.json still
@@ -545,7 +550,7 @@ ota-keygen:
 
 # Cut a release: merge dev into master, bump moy_ota.FIRMWARE_VERSION, tag, build every
 # board's image and publish them to `firmware-latest` (tools/release.py explains the whole
-# sequence). Work lands on `dev`, published nightly as the beta; `master` is what users
+# sequence). Work lands on `dev`, published as the beta with each /dev/ deploy; `master` is what users
 # get, so the merge is the release and the bump rides it. Pushing to GitHub waits for PUSH=1.
 #   make release NAME=0.7
 #   make release NAME=0.7 NOTES="what changed for a device owner"
@@ -555,10 +560,13 @@ release:
 	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push) $(if $(NO_PUBLISH),--no-publish)
 
 # The beta: every board's image built from this tree (a worktree at dev) and published
-# to `firmware-beta`, what the nightly runs. R2_LOCAL=DIR publishes into wrangler's local
+# to `firmware-beta`, the first step of tools/deploy_dev.py. COMMIT=SHA refuses unless
+# the tree is SHA with no tracked change and every board's image says it was built from
+# it; DRY_RUN=1 stages and says, publishing nothing; SKIP_BUILD=1 publishes the images
+# already in the boards' dist/. R2_LOCAL=DIR publishes into wrangler's local
 # bucket instead (tools/release_store.py).
 publish-beta:
-	$(PYTHON) tools/release_publish.py --channel unstable $(if $(R2_LOCAL),--r2-local $(R2_LOCAL))
+	$(PYTHON) tools/release_publish.py --channel unstable $(if $(R2_LOCAL),--r2-local $(R2_LOCAL)) $(if $(COMMIT),--commit $(COMMIT)) $(if $(DRY_RUN),--dry-run) $(if $(SKIP_BUILD),--skip-build)
 
 # The answer the PORT hint points at: every serial port, which board each one
 # is and which process holds it, from facts that need no port opened

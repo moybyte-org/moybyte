@@ -211,3 +211,30 @@ def test_the_p4_root_binds_the_compositors_strip_verbs():
     plain = mod.P4SystemCanvas(host_canvas.HostCompositor(320, 200), font_scale=1)
     assert getattr(plain, "set_strips", None) is None
     assert getattr(plain, "strip_moved", None) is None
+
+
+def test_a_cursor_moving_over_the_still_desk_is_described_by_its_boxes(tmp_path):
+    """A visible cursor over a desk that changed nowhere hands the compositor
+    its own boxes -- where it draws now and where the last frames drew it,
+    which each buffer puts back -- not the undescribed whole frame."""
+    from runtime import host_app
+    ws = build_desktop_ws(tmp_path)
+    root = _Root(ws.sys_canvas)
+    d = host_app.ConsoleDriver(ws)
+    w, h = ws.sys_canvas.w, ws.sys_canvas.h
+    d.hover(w // 2, h // 2)
+    for _ in range(4):                             # its first hover paints the column
+        ws.pointer.visible = True
+        d.frame(1 / 30)
+    for i in range(1, 4):                          # every buffer takes the desk
+        d.hover(w // 2 + 9 * i, h // 2)
+        ws.pointer.visible = True
+        d.frame(1 / 30)
+    before = ws.pointer_box()
+    del root.damage[:]
+    d.hover(w // 2 + 60, h // 2)
+    ws.pointer.visible = True
+    d.frame(1 / 30)
+    now = ws.pointer_box()
+    assert root.damage and now in root.damage and before in root.damage
+    assert all(r[2] <= now[2] and r[3] <= now[3] for r in root.damage), root.damage

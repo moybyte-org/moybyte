@@ -630,3 +630,57 @@ def test_the_clipboard_state_the_toolbar_dims_on(tmp_path):
     assert ed.has_selection() is True
     ed.copy()
     assert ed.can_paste() is True
+
+
+# ---------------------------------------------------------------------------
+# size: what the heap holds open, refused past it in words
+# ---------------------------------------------------------------------------
+
+def test_the_limit_is_a_share_of_the_heap_free(monkeypatch):
+    """A board with less heap opens less: the limit is read off the heap free
+    when the document opens, never a constant one board was tuned to."""
+    import gc
+    monkeypatch.setattr(gc, "mem_free", lambda: 8 << 20, raising=False)
+    big = editor_handle.limit()
+    monkeypatch.setattr(gc, "mem_free", lambda: 2 << 20, raising=False)
+    small = editor_handle.limit()
+    assert big == (8 << 20) // editor_handle.HEAP_SHARE
+    assert small == big // 4
+
+
+def test_a_document_past_the_limit_is_refused_with_a_notice(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    body = "line of a long log\n" * 4000                  # 76 000 bytes
+    moy_carts.save_file("docs", "log", body, ws.carts_root)
+    monkeypatch.setattr(editor_handle, "HOST_HEAP", 40000 * editor_handle.HEAP_SHARE)
+    assert _handle(ws, "log") is None
+    title, line = ws.notice_up[:2]
+    assert title == "Too big to open"
+    assert line == "log is 75 KB; 40 KB fits here"
+    assert moy_carts.load_file("docs", "log", ws.carts_root) == body   # untouched
+
+
+def test_running_out_reading_a_document_is_refused_not_raised(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "huge", "x", ws.carts_root)
+    ctx = ws.app_context("probe", ("files", "clipboard"))
+
+    def _out(kind, name):
+        raise MemoryError
+    monkeypatch.setattr(ctx.files, "load", _out)
+    got = ws.run.player._open_cart_editor(ctx.files, "docs", "huge", None,
+                                          ws.run.canvas, ctx.clipboard)
+    assert got is None
+    assert ws.notice_up[:2] == ("Too big to open", "Not enough memory for huge")
+
+
+def test_a_document_under_the_limit_saves_whole(tmp_path):
+    """The cap is the limit the document opened under, so a long note an edit
+    saves keeps every line it had."""
+    ws = build_ws(tmp_path)
+    body = "".join("line %d\n" % i for i in range(3000))   # past 8000 characters
+    moy_carts.save_file("docs", "long", body, ws.carts_root)
+    ed = _handle(ws, "long")
+    ed.set_text(ed.text() + "end")
+    assert ed.save()[0] is True
+    assert moy_carts.load_file("docs", "long", ws.carts_root) == body + "end"

@@ -67,6 +67,18 @@ def test_a_tap_takes_its_tile_and_the_picture_shows_the_plate_round_it(tmp_path)
     assert plates[0] == plates[1] != plates[2], "the current tile is on the selection plate"
 
 
+def test_a_page_let_go_whole_gives_its_pictures_back(tmp_path):
+    """`Engine.forget`: the engine, and the C picture body's pixels with it,
+    goes; the next frame that draws a picture makes and fills it again."""
+    ws, drv, e = _live(tmp_path)
+    assert e.pics.used > 0
+    e.forget()
+    assert e.pics is None
+    e.open()
+    _settle(ws, drv)
+    assert e.pics is not None and e.pics.used > 0, "drawn again from the puts"
+
+
 LUA_PICS = '''ui.app("Pics", { icon = "image" })
 local s = ui.state { face = ui.enum("x", "y", "z", { init = "x" }), log = "" }
 ui.labels("FACES", { x = "own:face:x", y = "own:face:y", z = "own:face:z" })

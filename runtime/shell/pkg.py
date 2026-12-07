@@ -117,14 +117,14 @@ SHELL_NAMES = (
     ".", ":", "[", "alias", "basename", "bg", "break", "cat", "cd", "chdir", "clear", "command",
     "continue", "cp", "cut", "date", "df", "dirname", "dmesg", "du", "echo", "edit", "eval",
     "exec", "exit", "export", "false", "fg", "find", "free", "getopts", "grep", "hash", "head",
-    "help", "jobs", "kill", "less", "local", "log", "ls", "md5sum", "mkdir", "more", "mv",
-    "neofetch", "printf", "ps", "pwd", "read", "readonly", "reboot", "return", "rm", "rmdir",
-    "set", "sh", "sha256sum", "shift", "sleep", "sort", "tail", "tee", "test", "top", "touch",
-    "tr", "trap", "true", "type", "umask", "unalias", "uname", "uniq", "unset", "vi", "view",
-    "vim", "wait", "wc", "xxd",
+    "help", "hostname", "ifconfig", "jobs", "kill", "less", "local", "log", "ls", "md5sum",
+    "mkdir", "more", "mv", "neofetch", "nslookup", "ping", "printf", "ps", "pwd", "read",
+    "readonly", "reboot", "return", "rm", "rmdir", "set", "sh", "sha256sum", "shift", "sleep",
+    "sort", "tail", "tee", "test", "top", "touch", "tr", "trap", "true", "type", "umask",
+    "unalias", "uname", "uniq", "unset", "uptime", "vi", "view", "vim", "wait", "wc", "xxd",
     # the role commands (runtime/shell/sh_roles.py)
     "at", "ble", "cron", "http", "lease", "lora", "media", "mic", "midi", "notify",
-    "passwd", "perm", "pkg", "python", "service", "settings", "snd", "usb",
+    "passwd", "perm", "pkg", "python", "service", "settings", "snd", "usb", "wifi",
 )
 
 
@@ -180,6 +180,9 @@ def blocker(inst, cart, plan, free, runs, fit=None):
     newer = _ci.newer_why(cart)
     if newer is not None:
         return newer
+    need = _ci.needs_why(cart, inst.touches())
+    if need is not None:
+        return need + "."
     if not runs:
         return "This console can't play this kind of cart."
     if _ci.is_revoked(cart):
@@ -291,27 +294,46 @@ def through(steps):
                 pass
 
 
-def removed(inst, folder):
-    """`yield from` it, a step a frame: the cart in `folder` taken off the
-    shelf with what it wrote (cart_index.remove_steps, a store op a step),
-    the consent it was installed with forgotten, its keys deleted
-    (app_keys.forget), and the shelf re-read
+def _stop_service(cart):
+    """App `cart`'s own service, where one runs, told to stop (asked: no
+    restart follows): left running, a removed app's service would hold its
+    device and answer with the keys its removal deletes."""
+    import scheduler
+    p = scheduler.SCHED.find(scheduler.service_name(cart))
+    if p is not None:
+        scheduler.SCHED.stop(p.pid)
+
+
+def removed(inst, *folders):
+    """`yield from` it, a step a frame: the cart in each of `folders` taken
+    off the shelf, its own service stopped first, with what it wrote
+    (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
+    the records, their keys deleted (app_keys.forget), and the shelf re-read
     there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
     again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
-    shelf's Delete all step it, through `through`."""
-    had = inst.find(folder)
-    if _store.recorded(folder):
-        inst.op(lambda: _store.note_removed(inst.root(), folder))
-    yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
-    if had is not None:
+    shelf's Delete all step it for one folder, through `through`; the
+    on-glass suites' give-back for several, whose consent records are one
+    document a card rewrites crash-safe once, not once a cart."""
+    had = []
+    for folder in folders:
+        cart = inst.find(folder)
+        if cart is not None:
+            _stop_service(cart)
+        if _store.recorded(folder):
+            inst.op(lambda: _store.note_removed(inst.root(), folder))
+        yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
+        had.append(None if cart is None else _perms.app_id(cart))
+    aids = [aid for aid in had if aid is not None]
+    if aids:
         yield
-        aid = _perms.app_id(had)
-        yield from inst.consent().forget_steps(aid)
+        yield from inst.consent().forget_steps(*aids)
+    for folder, aid in zip(folders, had):
+        if aid is not None:
+            yield
+            inst.op(lambda: _keys.forget(inst.root(), aid))
         yield
-        inst.op(lambda: _keys.forget(inst.root(), aid))
-    yield
-    inst.rescan(folder)
+        inst.rescan(folder)
 
 
 def land_now(inst, job, consented):
@@ -461,7 +483,7 @@ class Pkg:
             yield
             up = ready()
         if not up:
-            raise _ci.InstallError(_ci.net_text(net, "WiFi isn't connected."))
+            raise _ci.InstallError(_ci.net_text(net, _ci.NO_WIFI))
 
     def release(self):
         if self.held:

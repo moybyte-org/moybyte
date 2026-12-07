@@ -27,7 +27,7 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # key (moy_sync.SYSTEM_KEYS). So
                                             # are the apps' folders beside D:
                                             # GET /apps.json, an apps batch.
-    python serve.py ... --carts D --update glass|headless
+    python serve.py ... --carts D --update glass|headless|cable
                                             # ...and a board's FIRMWARE routes
                                             # (GET/POST /update) on top, faked.
                                             # `headless` is a Zero -- the page
@@ -37,6 +37,9 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # there. `glass` is a console: the
                                             # trigger hands its own screen back
                                             # and this page stops being it.
+                                            # `cable` is the C3: headless with
+                                            # one app slot, its newer image
+                                            # offered by cable.
     python serve.py ... --carts D --official R
                                             # ...and a Zero's /official on top:
                                             # the board's own backend
@@ -92,7 +95,10 @@ the one a board build of this tree names) at /console/<body digest>.pack with
 `Access-Control-Allow-Origin: *`, as os.moybyte.com serves the published ones
 (docs/web_console_online_2026-11.md §4): a board built here names this server
 on its LAN address (gen_web_blob.default_mirrors), so its loader reaches a
-pack no site publishes.
+pack no site publishes. Any other digest it answers from the machine's
+console store (tools/packsrv/README.md), whose always-on server holds the
+port while no serve.py does: serve.py asks it to yield the port, and it takes
+the port back once serve.py is gone.
 
     python serve.py [port] [dir] --board HOST:PORT  # ...the bundle from
                                             # here and every other request,
@@ -118,6 +124,7 @@ open, and every request then dies in os.getcwd() with FileNotFoundError. Binding
 by path re-resolves per request, so a rebuild mid-session is invisible.
 """
 
+import errno
 import functools
 import hashlib
 import http.server
@@ -139,8 +146,8 @@ if "--update" in args:
     i = args.index("--update")
     update_mode = args[i + 1]
     del args[i:i + 2]
-    if update_mode not in ("glass", "headless"):
-        raise SystemExit("--update takes glass or headless")
+    if update_mode not in ("glass", "headless", "cable"):
+        raise SystemExit("--update takes glass, headless or cable")
     if "--carts" not in sys.argv:
         # The firmware routes ride the BOARD-TWIN handler; without --carts this
         # is a plain static server and the flag would be accepted and ignored,
@@ -157,6 +164,15 @@ _started = time.time()
 if "--close-after" in args:
     i = args.index("--close-after")
     close_after = float(args[i + 1])
+    del args[i:i + 2]
+# A BUSY BOARD, on a timer: `--busy-after N` answers /sync 503 {"error":"busy"}
+# for BUSY_S seconds from N seconds in, as a Zero does a request its one heap
+# has no room for (moy_webhost.py's poll). Not a goodbye: the page asks again.
+BUSY_S = 10.0
+busy_after = None
+if "--busy-after" in args:
+    i = args.index("--busy-after")
+    busy_after = float(args[i + 1])
     del args[i:i + 2]
 official_dir = None
 if "--official" in args:
@@ -221,6 +237,7 @@ http.server.SimpleHTTPRequestHandler.extensions_map[".wasm"] = "application/wasm
 
 sys.path.insert(0, os.path.join(_here, "..", "..", "tools"))
 import gen_web_blob                                     # noqa: E402
+import packsrv              # noqa: E402  (tools/packsrv, on the path gen_web_blob puts it)
 
 _pack = {"key": None}
 
@@ -242,18 +259,21 @@ def dist_pack():
 
 def serve_pack(h, path):
     """Answer GET /console/<body digest>.pack on handler `h`: True when the
-    path is one, answered."""
+    path is one, answered. A digest not the bundle's here is answered from
+    the machine's console store (tools/packsrv), whose server this one took
+    the port from."""
     if not (path.startswith("/console/") and path.endswith(".pack")):
         return False
     got = dist_pack()
     hit = got is not None and path == "/console/%s.pack" % got[1]
-    body = got[0] if hit else b"not found"
-    h.send_response(200 if hit else 404)
-    h.send_header("Content-Type", "application/octet-stream" if hit else "text/plain")
+    if not hit:
+        return packsrv.answer(h, path)
+    body = got[0]
+    h.send_response(200)
+    h.send_header("Content-Type", "application/octet-stream")
     h.send_header("Content-Length", str(len(body)))
     h.send_header("Access-Control-Allow-Origin", "*")
-    h.send_header("Cache-Control", "public, max-age=31536000, immutable" if hit
-                  else "no-store")
+    h.send_header("Cache-Control", "public, max-age=31536000, immutable")
     h.end_headers()
     h.wfile.write(body)
     return True
@@ -329,11 +349,12 @@ else:
         """The board's Settings, the badges among them, as a board keeps them
         beside its carts (D/../system/settings), merged through the Zero's
         own body (moy_webhost.StoreSystem): what a page served by this twin
-        may change is moy_sync.SYSTEM_KEYS'. One request at a time."""
+        may change is moy_sync.SYSTEM_KEYS', and HEADLESS_KEYS' but under
+        `--update glass` (a console's twin). One request at a time."""
 
         def __init__(self, carts):
             import threading
-            super().__init__(carts)
+            super().__init__(carts, headless=update_mode != "glass")
             self.lock = threading.Lock()
 
         def pull(self):
@@ -349,8 +370,14 @@ else:
     class _TwinOta:
         """The handful of things `moy_webhost.update_status` asks an updater."""
 
-        def __init__(self):
+        def __init__(self, cable=False):
             self.boot_verdict = None
+            self._cable = cable
+            # the C3's verdict on every image: no slot, the store kept
+            self.cable = "keep" if cable else None
+
+        def site(self):
+            return "https://os.moybyte.com/" if self._cable else None
 
         def version(self):
             return 5
@@ -385,9 +412,9 @@ else:
         DL_TOTAL = 2100000
         SLICES = 3
 
-        def __init__(self, screen):
+        def __init__(self, screen, cable=False):
             self.screen = screen
-            self.ota = _TwinOta()
+            self.ota = _TwinOta(cable)
             self.state = "idle"
             self.error = None
             self._want = None
@@ -407,6 +434,8 @@ else:
                 return True, "the console took this onto its own screen"
             if self.state in ("downloading", "installing", "reboot"):
                 return False, "busy: " + self.state
+            if action == "install" and self.ota.site():
+                return False, "this board updates by cable"
             self._want = "install" if action == "install" else "check"
             return True, "queued"
 
@@ -418,7 +447,7 @@ else:
                 self.state = "glass"
                 return
             if want == "check":
-                self.state = "offer"
+                self.state = "cable" if self.ota.cable else "offer"
                 return
             if want == "install":
                 self.state = "downloading"
@@ -438,7 +467,7 @@ else:
             if advance:
                 self._advance()
             offer = progress = None
-            if self.state in ("offer", "downloading", "installing"):
+            if self.state in ("offer", "cable", "downloading", "installing"):
                 offer = {"version": 6, "label": "0.9", "channel": "stable",
                          "size": self.DL_TOTAL}
             if self.state == "downloading":
@@ -449,9 +478,11 @@ else:
                             "total": self.DL_TOTAL}
             return moy_webhost.update_status(
                 self.ota, self.state, self.screen, error=self.error,
-                offer=offer, progress=progress)
+                offer=offer, progress=progress,
+                cable=self.ota.cable if self.state == "cable" else None)
 
-    update = TwinUpdate(update_mode == "glass") if update_mode else None
+    update = (TwinUpdate(update_mode == "glass", cable=update_mode == "cable")
+              if update_mode else None)
 
     def twin_official(release, carts):
         """`--official`: the board's own /official backend over this twin's
@@ -649,6 +680,15 @@ else:
             self._send(503, b'{"error":"closing","why":"off"}')
             return True
 
+        def _busy(self):
+            """True (and the 503 already sent) inside the busy window."""
+            t = time.time() - _started
+            if busy_after is None or not busy_after <= t < busy_after + BUSY_S:
+                return False
+            print("BUSY %s %s" % (self.command, self.path), flush=True)
+            self._send(503, b'{"error":"busy"}')
+            return True
+
         def _away(self):
             """Dropped unanswered while the radio is elsewhere (`--wifi`)."""
             if not wifi_away():
@@ -661,6 +701,8 @@ else:
                 return
             path = self.path.split("?", 1)[0]
             if serve_pack(self, path):
+                return
+            if path == "/sync" and self._busy():
                 return
             if path == "/sync":
                 # The MODE MARKER (#193): a host that answers this owns the
@@ -775,7 +817,10 @@ else:
                 self._send(404, b'{"error":"not found"}')
                 return
             n = int(self.headers.get("Content-Length") or 0)
-            ops, root_id = moy_sync.parse_batch(self.rfile.read(n))
+            batch = self.rfile.read(n)
+            if self._busy():
+                return
+            ops, root_id = moy_sync.parse_batch(batch)
             if ops is None:
                 self._send(400, b'{"error":"bad batch"}')
                 return
@@ -884,7 +929,28 @@ if board_to is not None:
     handler = BoardHandler
 
 server_class = http.server.HTTPServer if one_link else http.server.ThreadingHTTPServer
-with server_class(("0.0.0.0", port), handler) as srv:
+
+
+def bind():
+    """The server on `port`, taken from the console store's server
+    (tools/packsrv) when that one holds it: it yields and binds again once
+    this one is gone."""
+    try:
+        return server_class(("0.0.0.0", port), handler)
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE or not packsrv.ask_yield(port):
+            raise
+    end = time.monotonic() + 5
+    while True:
+        try:
+            return server_class(("0.0.0.0", port), handler)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE or time.monotonic() > end:
+                raise
+            time.sleep(0.1)
+
+
+with bind() as srv:
     note = (" + carts/sync over %s" % carts_dir) if carts_dir else ""
     if update_mode:
         note += " + a faked /update (%s)" % update_mode

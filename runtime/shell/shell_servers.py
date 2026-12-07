@@ -467,8 +467,8 @@ class _AsShell:
     def get(self, url, cap):
         return self._as_shell(self._face.get, url, cap)
 
-    def stream(self, url, window):
-        return self._as_shell(self._face.stream, url, window)
+    def stream(self, url, window, start=0):
+        return self._as_shell(self._face.stream, url, window, start)
 
 
 def _http_worker():
@@ -640,18 +640,25 @@ class InstallServer:
         """The cart runtimes this build carries ("lua", "wasm")."""
         return tuple(self.__ws.runtimes)
 
+    def touches(self, g):
+        """How many touches at once this console reads, None with no
+        pointer (player_fit.touches): what a cart's `needs` is held to."""
+        from player_fit import touches
+        return touches(self.__ws)
+
     def fit(self, g, runtime, pages, module_len, interp):
         """`(need, have)` for a cart of `runtime` declaring `pages` of memory
-        whose module is `module_len` bytes, by the engine's own sizing, or
-        None when the runtime cannot say."""
+        whose module is `module_len` bytes, by the engine's own sizing and
+        its own answer to what that load can count on, or None when the
+        runtime cannot say."""
         rt = self.__ws.runtimes.get(runtime)
         of = getattr(rt, "footprint_of", None)
-        mem = getattr(rt, "memory", None)
+        mem = getattr(rt, "memory_of", None)
         if of is None or mem is None or not pages:
             return None
         try:
             need = of(pages, module_len, interp)
-            return None if need is None else (need, mem())
+            return None if need is None else (need, mem(pages, module_len, interp))
         except Exception:  # noqa: BLE001 -- a report is advisory
             return None
 
@@ -829,6 +836,9 @@ class ConsoleCalls:
         t = _moybyte.clock(bool(local))
         return _DOOR_ABSENT if t is None else t
 
+    def lobby(self, g):
+        return int(bool(self._as(g, _moybyte.lobby)))
+
     def item_read(self, g, h, cap):
         it = _moybyte._ITEMS.get(self.__ws.procs.pid_of(g), {}).get(h)
         if it is None:
@@ -943,6 +953,7 @@ DOOR_ARGS = {
     "moybyte.status_panel": "io",
     "moybyte.name": "i",
     "moybyte.clock": "i",
+    "moybyte.lobby": "",
 }
 # END GENERATED
 

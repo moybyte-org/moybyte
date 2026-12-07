@@ -95,9 +95,12 @@ def test_the_pull_tops_the_sinks_depth_up_to_its_target(web_boot):
     p.played = 1000
     p.tick(1 / 60)
     assert _take(p) == (1000, target, False)     # what it played, after what it had
-    p.played = target + 1000 + 10 * p.rate       # a long stall: one frame's cap
+    p.played = p.sent                            # a stall the sink ran dry in: one depth
     p.tick(1 / 60)
-    assert _take(p)[0] == int(p.rate * web_boot._AUDIO_MAX_STEP)
+    assert _take(p)[0] == target
+    p.played = p.sent + 10 * p.rate              # a count moved on past what was sent
+    p.tick(1 / 60)
+    assert _take(p)[0] == target, "a sink plays no more than it was sent: one depth"
 
 
 def test_a_station_or_a_song_is_kept_deeper_than_a_games_sounds(web_boot, monkeypatch):

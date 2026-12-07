@@ -34,6 +34,44 @@ def test_archived_firmware_runtime_contract_names_the_lilygo_target():
     assert "lilygo_t_deck_plus" in text
 
 
+# The live documents under docs/ (not docs/history/, which is the archive,
+# docs/future/, the designs meant for later (owner, 2026-12-05),
+# docs/media/, which is pictures and the notes beside them, nor
+# docs/handbook/, the Handbook app's own pages, which tools/handbook_build.py
+# compiles into every image: what the console shows, not a doc of it) can only shrink
+# (owner, 2026-12-05: "there is probably too many of them"). Lower the number
+# when a file is archived or merged; a new document is a reason to fold or
+# archive another, not to raise it.
+LIVE_DOCS_CEILING = 45
+
+
+def test_the_live_docs_only_shrink():
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "docs"],
+                         capture_output=True, text=True).stdout.split("\n")
+    live = sorted(f for f in out
+                  if f.endswith(".md") and not f.startswith(("docs/history/",
+                                                             "docs/future/",
+                                                             "docs/media/",
+                                                             "docs/handbook/"))
+                  and (ROOT / f).is_file())
+    assert len(live) <= LIVE_DOCS_CEILING, (
+        "%d live docs under docs/, the ceiling is %d: archive or merge one "
+        "(git mv to docs/history/) before adding another" % (len(live),
+                                                         LIVE_DOCS_CEILING))
+    assert len(live) >= LIVE_DOCS_CEILING, (
+        "%d live docs under docs/ and the ceiling is %d: lower "
+        "LIVE_DOCS_CEILING to %d" % (len(live), LIVE_DOCS_CEILING, len(live)))
+
+
+def test_the_github_issue_archive_is_one_file():
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "docs/history"],
+                         capture_output=True, text=True).stdout.split("\n")
+    assert not [f for f in out if "github_issues_2026-11-28/" in f]
+    text = (ROOT / "docs/history/github_issues_2026-11-28.md").read_text(
+        encoding="utf-8")
+    assert text.count("\n## GitHub issue ") == 273
+
+
 def _problems_for(monkeypatch, text, doc="docs/fixture.md"):
     sys.path.insert(0, str(ROOT / "tools"))
     try:

@@ -71,6 +71,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]
@@ -236,6 +237,67 @@ The desk Editor: the maximised Editor's workspaces and panes on a DESK metric
 class (`layout_base.DESK`, a declared glass of 5" or more). This board is a
 handheld, so `Workstation.editor_desk` never imports it and its bytes would
 freeze unused."""
+
+[[modules.shared.deny]]
+file = "junior.py"
+kind = "tier"
+why  = """
+Editor Junior, a workspace of the desk Editor (`editor_desk.py` above): it
+opens only on a DESK metric class, so this handheld never imports it."""
+
+[[modules.shared.deny]]
+file = "junior_rules.py"
+kind = "tier"
+why  = """
+Editor Junior's rule strips over a block program, imported only by
+`junior.py` and the Editor's desk paths (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_map.py"
+kind = "tier"
+why  = """
+Editor Junior's Map page, imported only by `junior.py` (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_paint.py"
+kind = "tier"
+why  = """
+Editor Junior's Paint page, imported only by `junior.py` (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_kinds.py"
+kind = "tier"
+why  = """
+Editor Junior's kinds of tile and its drawers, imported only by `junior.py`
+and its Map and Paint pages (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_pics.py"
+kind = "tier"
+why  = """
+Editor Junior's pictures in colour, imported only by `junior.py` (see
+above); the desk's tier alone carries the sheet they draw from."""
+
+[[modules.shared.deny]]
+file = "junior_music.py"
+kind = "tier"
+why  = """
+Editor Junior's Music page and Sounds picker, imported only by `junior.py`
+(see above)."""
+
+[[modules.shared.deny]]
+file = "junior_hints.py"
+kind = "tier"
+why  = """
+Moy's hints and the stars of Editor Junior, imported only by `junior.py`
+(see above)."""
+
+[[modules.shared.lazy]]
+module = "junior_rules"
+why = """
+`EditorApp`'s Junior verbs (`select_block`, `junior_band`) import it where
+they run, and they run only while Junior is or was open, which is a desk's
+(`EditorApp.junior_for`); this handheld opens the full Editor."""
 
 # -- no consumer here yet ----------------------------------------------------
 
@@ -420,6 +482,7 @@ check = "battery"
 class = "class"
 api = "battery"
 pins = {adc = 4}
+ratio = 2
 
 [[hardware.resource]]
 name = "lora"
@@ -455,7 +518,7 @@ pins = []
 name = "usb"
 class = "never"
 pins = [19, 20]
-why = "the USB-Serial/JTAG the console, its dev channel and the flasher are reached through"
+why = "the USB-Serial/JTAG the console, its dev channel and the flasher are reached through, and the OTG controller's while Settings' USB drive or USB gamepad has the PHY"
 
 [[hardware.resource]]
 name = "flash"
@@ -490,13 +553,28 @@ module = "moy_usbdisk"
 why = """
 USB mass storage (docs/os_2026-11/between_apps.md section 2): Settings' USB
 drive switches the S3's one internal PHY from USB-Serial/JTAG to the OTG
-controller, so the card is a drive on a computer and the dev channel is gone
+controller (the PHY's owner is moy_usb's moy_usb_phy.h, taken below),
+so the card is a drive on a computer and the dev channel is gone
 until it is turned off, which switches back. A restart switches back first and
 the image's start puts the PHY on USB-Serial/JTAG before anything prints;
 BOOT reaches the ROM loader either way. Its transfers wait for the panel's
 band gaps (moy_flush's gate), the card being on the panel's SPI2. It brings
 the TinyUSB device stack (moy_tusb_config.h); the internal RAM it adds is
 the build's .dram0.bss to read."""
+
+[[native.shared.take]]
+module = "moy_usb"
+why = """
+The USB host on the S3's OTG port, for Settings' USB gamepad (owner,
+2026-12-05: the handhelds with a battery): a pad on the USB-C port read as
+the P4s read theirs (native/moy_usb/moy_usb.h, docs/controllers.md). The
+port's PHY is USB-Serial/JTAG's, so the host is the console's alone and runs
+only while the mode is on (moy_usb.h's THE DEV CHANNEL'S PORT): the dev
+channel is gone until it is turned off or the board restarts, and holding the
+trackball in while powering on reaches the ROM loader either way. The port
+cannot power a device (README, USB host): a pad needs a powered OTG adapter.
+The drive (moy_usbdisk) shares the PHY's one owner, moy_usb_phy.h. The host's
+DMA buffers are internal SRAM, held only while the mode is on."""
 
 [[native.shared.take]]
 module = "moy_wasm"
@@ -650,8 +728,9 @@ takes the spine takes it."""
 files = ["battery.py"]
 why = """
 The battery's gauge (#130): the cell on GPIO4 behind the board's 100k/100k
-divider, read through the ADC into the console's `battery_level`. This board
-is the one with a gauge; the others read none and answer None."""
+divider, read through the ADC into the console's `battery_level`. The
+Waveshare P4 reads its cell the same way; the CoreS3 reads its power
+manager's gauge."""
 
 [[modules.device.group]]
 files = ["device_util.py", "device_canvas.py"]
@@ -715,10 +794,10 @@ boot verdict and the rollback confirm the frame loop drives."""
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers: PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""
 

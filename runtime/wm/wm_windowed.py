@@ -80,8 +80,10 @@ keys and the pointer). The draw stack's choice of what a frame paints stays
 here, with the window table, the modes and the window verbs.
 """
 
+import gc
+
 from wm import FullscreenStackWM
-from widgets import _ticks_ms, _ticks_diff, _err_text
+from widgets import _err_text
 from wm_desk import _BackdropLayer
 from wm_parts import (_LayoutCtx, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
                       _PlayerWindowLayer, _PopoverUnderLayer, _PopoverOverLayer,
@@ -92,7 +94,6 @@ from wm_paint import WindowPaint
 from wm_route import WindowRoute
 from moy_spine import EDITOR
 from shell_layout import WIDGETS as _LAYOUT_WIDGETS
-from notifications import NOTES as _NOTES
 import layout_base as _layout_base
 import ui_draw as _ui_draw
 import wm_strip as _strip
@@ -103,7 +104,8 @@ import wm_strip as _strip
 # at chrome size 1 and font scale 1 (`_desk_size`). Every other window takes `_win_size`'s formulas.
 DESK_SIZES = {"files": (548, 534), "calc": (344, 488), "getcarts": (900, 536),
               "notes": (900, 536), "artwork": (900, 536), "myart": (900, 536),
-              "storybook": (900, 536), "jukebox": (820, 490), "terminal": (720, 480)}
+              "storybook": (900, 536), "jukebox": (820, 490), "terminal": (720, 480),
+              "handbook": (900, 536)}
 
 
 def _desk_size(key, fs):
@@ -136,6 +138,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
     game canvas."""
 
     has_desk = True
+    # Every window's layout context reads each Editor part's layout
+    # (`_LayoutCtx`), so a part let go would be built again by the next
+    # dispatch: the parts are kept.
+    KEEPS_EDITOR_PARTS = True
     # One voucher per region: the shown ring (`_shown`) speaks for a
     # window's content here, never the content's own ring.
     CONTENT_RING = False
@@ -172,7 +178,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._app_src = None          # a window-bound app's view of its canvas (_view_src)
         self._app_wc = None           # app_window_content's last (rect, desk w, h, answer)
         self._mode_was = "console"    # mode-switch edge detector (_on_nav)
-        self._mode_switch = False     # on_relayout: this relayout is a switch
+        self._keep_windows = False    # on_relayout: this relayout keeps every window (a mode switch, the status cluster)
         # The desk's window records while console mode runs: outside the
         # back-stack, so the kernel route can truncate to its root, and put
         # back by its restore op on the way out (None in desktop mode).
@@ -194,6 +200,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # through: every draw and hit-test walks `z_order`.
         self._kinds = []
         self.z_order = []
+        self._refused = []            # kinds refused a window, until their close takes them off the stack
         self._front = None            # the kind a goto() asked to bring forward
         self._player_under = False    # a window above the game window overlaps it
         # INPUT FOCUS -- decoupled from the back-stack (the owner call that fixed
@@ -220,6 +227,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                                       # is held, 2 once released; no content
                                       # has had it (_content_static)
         self._held_in = None          # the window a held press went down in
+        self._behind = None           # the unfocused window a mouse hovers in
+                                      # (`_hover_behind`)
         self._restored = False        # what the last cache restore covered: a
                                       # rect, None (all of it) or False (nothing)
         self._restored_f = -1         # ...and the frame it was this frame's in
@@ -246,6 +255,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._installed = None        # the window whose layouts are installed
         self._drawn = None            # ...when its content draws under them
         self._drag_armed = None       # (kind, ox, oy, wx, wy) press-in-strip origin
+        self._strip_press = None      # (kind, ms) the last press on a strip: a double click's first
+        self._chip = None             # the taskbar chip a held press went down on
         self._resize = None           # in flight: (kind, press x, press y, start w,
                                       # start h, rubber w, rubber h, edges (RZ_*),
                                       # start x, start y, rubber x, rubber y)
@@ -272,6 +283,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # the frame the last draw_stack routed.
         self._repeat_stack = [_RepeatLayer(self)]
         self._painted_f = -2
+        self._moved_f = -2                # the last painted frame the desk moved on
         self._repeats_n = 0
         # A quiet frame still owing a buffer the last change (a full frame
         # came before it) copies the last painted frame whole, which holds
@@ -326,6 +338,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # as the popover found it.
         self._mark_owed = 0
         self._mark_kept = False
+        # The bar's status icons, one marked open while the control center or
+        # the Wi-Fi panel hangs from it (`BarLayer.tile_on` 8 and up): owed to
+        # every buffer as they now draw when the mark comes, goes or moves
+        # (`_pop_icons`), and the tile the buffers took last.
+        self._icon_owed = 0
+        self._icon_tile = 0
         # The pause menu's card over its riding scrim: the frames still owed
         # its paint, and the rect its paints have covered since it opened.
         self._pause_owed = 0
@@ -350,6 +368,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._desk_tile = 0               # the system button's state the cache holds
         self._tile_shown = 0              # ...and the one the buffers last took
         self.backdrop_disabled = False   # A/B measurement knob (P4 remote `cache`)
+        self._backdrop_short = -1         # the window count a capture lacked the memory at
         self._backdrop_unsupported = False  # the root canvas can't snapshot pixels
                                             # (the web CommandCanvas, #113): stop
                                             # re-trying the capture every drag frame
@@ -371,12 +390,18 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._desk_win_sig = None         # shape sig as the DESK pass last saw it
                                           # (its own holder: it advances a pass
                                           # earlier in the frame than _win_sig)
+        self._keys_fit = None             # (window, its rect) the on-screen keyboard moved
         self._win_sig = None              # window-shape signature; a change voids
                                           # every retained window stamp
         self._shape_keys = [None]         # _shape_sig's values, compared in place
         self._shape_gen = 0               # moves with the shape, focus included
         self._place_gen = 0               # moves with the windows' order and places
         self._scrim_was = False           # a modal's scrim was up last frame
+        self._screen_keys = [None]        # what `screen_moved` last saw, compared in place
+        # A window standing in the screen of the one that opened it
+        # (`hand_screen`): (its kind, its record, the opener's kind, the
+        # opener's reopen), or None.
+        self._handed = None
         self._sig_stable = False          # ...was it unchanged THIS frame?
         # Chrome freeze (#155): a window strip/border is disjoint from every
         # content stamp, so a quiet frame can leave it alone once every
@@ -449,8 +474,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         """Hook called by ws.relayout() (a font-scale change / future resize,
         or a mode switch). Re-anchors the relayout to the ROOT canvas if it ran
         while a window context was ambient and recaptures the root context. A
-        mode switch stops there: it relayouts the bars and the root context and
-        never drops a window. Anything else drops every window so it rebuilds
+        mode switch, and the status cluster laying out other icons
+        (`status_relayout`), stop there: they relayout the bars and the root
+        context and never drop a window. Anything else drops every window so it rebuilds
         at the new scale on the next frame, and releases the parked stamps,
         which re-render at it on the way back to the desk. A window rebuilt
         at the same scale stands where it stood (`_places`): a theme switch
@@ -468,7 +494,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self._ctx_switching = False
         self.root_ctx = _LayoutCtx.capture(ws)
         self._pop_reset()             # a relayout repaints what a popover covered
-        if self._mode_switch or self.ws.glass_moving:
+        if self._keep_windows or self.ws.glass_moving:
             # A glass resize keeps the windows (`fit_glass` clamps them).
             # The desk's cache stays good: its signature carries the layout's
             # content rect, so a switch that moves the desk's bars renders it
@@ -493,6 +519,18 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # size; _ensure_backdrop re-makes it if one ever does) -- re-minting
         # it here cost a 2MB layer per PLAY/CHANGE round. Its pixels are stale.
         self._backdrop_valid = False
+
+    def status_relayout(self):
+        """The bar's status cluster lays out other icons (`Workstation.status_shown`
+        moved: a Wi-Fi glyph or a battery came or went): the bars resolve again
+        and the shell relayouts around them with every window kept where it
+        stands, as at a mode switch. A Wi-Fi link coming or going rebuilds no
+        window."""
+        self._keep_windows = True
+        try:
+            self.ws.look.apply_layout()
+        finally:
+            self._keep_windows = False
 
     def on_app_registered(self, app):
         """Extend the root layout snapshot for an app registered after the
@@ -544,7 +582,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         window's, while no menu or confirm holds the keys (one a screen)."""
         return (self.windows.get(self.focus_key) is win
                 and not self.popover_takes_keys()
-                and not self.ws.confirm.open)
+                and not self.ws.confirm.open
+                and not self.ws.play_sheet.open)
 
     def _marks_for(self, win):
         """Whether `win`'s content shows its focus mark now: the shell's
@@ -627,13 +666,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             # font-scale change on the desk would strip console mode's
             # fullscreen app bars). on_relayout keeps every window record.
             self._mode_was = self.mode
-            self._mode_switch = True
+            self._keep_windows = True
             try:
                 # The catalogue is the mode's: bars that move relayout there.
                 if not self.ws.look.apply_layout():
                     self.ws.relayout()
             finally:
-                self._mode_switch = False
+                self._keep_windows = False
             self.ws.bar_layer.invalidate()      # the home's X follows the floor
 
     # -- the two modes (docs/theme_and_shell_2026-11.md §8.1) ----------------------
@@ -684,6 +723,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._rest = None
         self._grab = 0
         self._held_in = None
+        self._behind = None
         self._content_gesture = False
         self._gesture_hist = []
         self.mode = "console"
@@ -777,9 +817,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self.move_focus("desktop" if "desktop" in self.windows else None)
 
     def release_cache(self):
-        """The fit check's release: the parked stamps oldest-first, one per
-        call, then the popover's snapshots when none is live, then the home's
-        retained frame and the layer a dialog's page is held in."""
+        """The fit check's and a window buffer's release (`_mint`): the
+        parked stamps oldest-first, one per call, then the popover's
+        snapshots when none is live, then the home's retained frame and the
+        layer a dialog's page is held in, then the drag backdrop while no
+        drag or resize reads it."""
         p = self.parked
         if p is not None:
             for g in p.order:
@@ -808,7 +850,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 held = True
             if held:
                 return True
-        return FullscreenStackWM.release_cache(self)
+        if FullscreenStackWM.release_cache(self):
+            return True
+        if self._backdrop is not None and self._drag is None and self._resize is None:
+            self.drop_backdrop()
+            self._backdrop_valid = False
+            return True
+        return False
 
     def _slots(self):
         """The back-stack's kinds ABOVE THE DESK, one window each, bottom ->
@@ -852,6 +900,14 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         was popped, create records (buffer + layout context + cascade
         position) for newly-pushed ones."""
         keys = self._kinds if self._slots_same() else self._slots()
+        if self._refused:
+            # a refused kind is forgotten once its close took it off the stack
+            gone = []
+            for g in self._refused:
+                if g not in keys:
+                    gone.append(g)
+            for g in gone:
+                self._refused.remove(g)
         front, self._front = self._front, None
         if keys != self._kinds:
             alive = set(keys)
@@ -861,18 +917,36 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     self._drop_win(self.windows.pop(g))
                     _strip.release()    # the layers the gone window's strip kept go back
                     self.ws.procs.dropped(g)    # a running set's game ends with it
-            pushed = keys[-1] if keys and keys[-1] not in self.windows else None
-            for depth, g in enumerate(keys):
-                if g not in self.windows:
-                    self.windows[g] = self._make_window(g, g, depth)
             # The z-order keeps its windows where they were; a new one opens
-            # on top.
+            # on top. The gone ones leave it before a new window is made,
+            # whose first draw walks it.
             # A loop, not a comprehension: one would close over `alive`,
             # and a closed-over local is a cell made at every call.
             order = []
             for g in self.z_order:
                 if g in alive:
                     order.append(g)
+            self.z_order = order
+            pushed = keys[-1] if keys and keys[-1] not in self.windows else None
+            lead = front if front in alive else pushed
+            refused = None
+            for depth, g in enumerate(keys):
+                if g not in self.windows:
+                    win = self._make_or_refuse(g, depth, g != lead)
+                    if win is None:
+                        refused = [g] if refused is None else refused + [g]
+                    else:
+                        self.windows[g] = win
+            if refused is not None:
+                kept = []
+                for g in keys:
+                    if g not in refused:
+                        kept.append(g)
+                keys = kept
+                alive = set(keys)
+                if pushed in refused:
+                    pushed = None
+            order = list(order)
             for g in keys:
                 if g not in order:
                     order.append(g)
@@ -934,11 +1008,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             foot = (_ui_draw.frame_geom(full.w, full.h, th)[1]
                     if _ui_draw.depth()[12] else 0)
             e = max(foot, self._frame_edge())
-            fit = max(1, min((full.w - 24 - 2 * e) // self.ws.run.canvas.w,
+            # while the touch pad shows, a band at each side of the game
+            # holds it (touch_pad.py)
+            tp = self.ws.tpad
+            pad = 2 * tp.band_w() if tp.on else 0
+            fit = max(1, min((full.w - 24 - 2 * e - pad) // self.ws.run.canvas.w,
                              (self.desk_rect()[3] - 24 - th - e)
                              // self.ws.run.canvas.h))
             s = min(fit, _DEV_SCALE) if self.play_intent == "dev" else fit
-            return (self.ws.run.canvas.w * s + 2 + 2 * e,
+            return (self.ws.run.canvas.w * s + 2 + 2 * e + pad,
                     self.ws.run.canvas.h * s + 2 + th + e)
         if key in ("menu", "projects"):
             return (full.w - full.w // 8, full.h - full.h // 10)
@@ -959,7 +1037,31 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         _dx, _dy, dw, dh = self.desk_rect()
         return min(w, dw - 4 * fs), min(h, dh - 8 * fs)
 
-    def _make_window(self, key, kind, depth):
+    def _make_or_refuse(self, kind, depth, warm=True):
+        """A window for `kind`, or None where its content buffer finds no
+        memory even with the WM's caches given back and a collection
+        (`_mint`): the window is refused, its kind closed at the frame's end
+        and the person told, once, so a full PSRAM never fails every frame
+        after it. `warm`: `_make_window`'s."""
+        if kind in self._refused:
+            return None
+        try:
+            return self._make_window(kind, kind, depth, warm)
+        except MemoryError as exc:
+            print("Moybyte window refused:", kind, _err_text(exc))
+        self._refused.append(kind)
+        ws = self.ws
+        ws.defer(lambda: self.close_window_kind(kind))
+        ws.notices.notice("Not enough memory", "Close a window, then try again", "warn")
+        return None
+
+    def _make_window(self, key, kind, depth, warm=True):
+        """A window record for `kind` with its content buffer. `warm`: its
+        content drawn into the buffer now (`prewarm`), so a window opened
+        BEHIND another (the home window when it and the Editor spawn in one
+        navigation) shows its app, not a blank buffer. The window the stack
+        change focuses is made cold: the frame draws it live, its buffer
+        stale until then, and a reader before that draws it (`_fresh`)."""
         fs = self._fs()
         w, h = self._open_size(key, fs)
         title_h = _layout_base.metric("title", fs)
@@ -972,7 +1074,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 win.saved = place[5]
                 self._set_full(win)
             self._build_content(win)
-            self.prewarm(win)
+            if warm:
+                self.prewarm(win)
             return win
         if key == "desktop" and self.play_intent == "dev":
             x, y = self._dev_place(w, h, fs)
@@ -985,11 +1088,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             win.saved = (x, y, w, h)
             self._set_full(win)
         self._build_content(win)
-        # Prewarm: render the content ONCE into the fresh buffer, so a window
-        # created BEHIND another (e.g. the home window when it and the Editor
-        # spawn in one navigation) shows its app instead of a black retained
-        # buffer.
-        self.prewarm(win)
+        if warm:
+            self.prewarm(win)
         return win
 
     def _cascade(self, kind, w, h, title_h, depth, fs):
@@ -1174,7 +1274,38 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         then ships the window to the browser as a cached off-screen layer (the
         #54/#43 deflayer mechanism: a retained background window blits by
         reference, only a live window re-ships) -- and the P4's device system
-        canvas (#58) returns an RGB565 layer sharing its native moy_gfx kernel."""
+        canvas (#58) returns an RGB565 layer sharing its native moy_gfx kernel.
+
+        A buffer the glass has no room for, even with the WM's caches given
+        back (`_mint`), puts the window back at the rect its last buffer was
+        made for, at that buffer's size, and tells the person: a maximise or
+        a resize that does not fit leaves the window as it was, never empty.
+        False then. A window that never had a buffer raises MemoryError, and
+        is refused (`_make_or_refuse`); one whose old size finds no room
+        either is closed at the frame's end, hidden until then."""
+        try:
+            self._content_at(win)
+            return True
+        except MemoryError as exc:
+            was = win.built
+            if was is None:
+                raise
+            print("Moybyte window resize refused:", win.kind, _err_text(exc))
+        win.x, win.y, win.w, win.h, win.saved, win.row, win.docked = was
+        try:
+            self._content_at(win)
+        except MemoryError:
+            self._drop_win(win)
+            win.minimized = True
+            kind = win.kind
+            self.ws.defer(lambda: self.close_window_kind(kind))
+        self.ws.notices.notice("Not enough memory", "Close a window, then try again", "warn")
+        self.ws.mark_dirty()
+        return False
+
+    def _content_at(self, win):
+        """`_build_content`'s buffer and layout context for `win`'s rect as
+        it stands; MemoryError where the buffer finds no room."""
         win.foot = self._win_foot(win)
         win.edge = self._win_edge(win)
         if win.saved is not None:
@@ -1187,14 +1318,31 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             if self.ws.run.app_window_canvas:
                 self.ws.surface_write()  # the app's content rect is its window's
             return
-        full = self.root_canvas
         _x, _y, cw, ch = win.content_rect()
         cw, ch = max(64, cw), max(40, ch)
         self._drop_win(win)             # a resize's old buffer, freed first
-        win.buf = full.new_layer(cw, ch)
+        win.buf = self._mint(cw, ch)
         win.ctx = self._make_ctx(win.buf, win.inner_foot())
         win._buf_stale = True         # blank until a live render/_prewarm fills it
         win._lag[4] = 0
+        win.built = (win.x, win.y, win.w, win.h, win.saved, win.row, win.docked)
+
+    def _mint(self, w, h):
+        """A window buffer of `w` by `h` from the root canvas. Where the
+        glass has no room, the caches the WM holds go back one at a time
+        (`release_cache`: parked stamps, the overlays' snapshots, the home's
+        retained frame, a dialog's held page, the drag backdrop) and it is
+        asked again, then once more after a collection; MemoryError where
+        nothing was enough."""
+        new_layer = self.root_canvas.new_layer
+        while True:
+            try:
+                return new_layer(w, h)
+            except MemoryError:
+                if not self.release_cache():
+                    break
+        gc.collect()
+        return new_layer(w, h)
 
     def resize_window(self, win, w, h):
         """Apply a new OUTER size (a resize's release / a restore): clamp to a
@@ -1211,6 +1359,45 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         win.w = max(min_w, min(w, max_w))
         win.h = max(min_h, min(h, max_h))
         self._build_content(win)
+        self.ws.mark_dirty()
+
+    def dock_keys(self, top):
+        """The on-screen keyboard docked under the desk, its top at `top`
+        (runtime/shell/console_osk.py): the focused window, where it reaches
+        below that, stands above it -- a full-screen one shortened, any
+        other moved up into the desk first -- until `undock_keys` puts it
+        back where it stood."""
+        win = self._focus_win()
+        if win is None or win.minimized or win.y + win.h <= top:
+            return
+        self._keys_fit = (win, (win.x, win.y, win.w, win.h))
+        y = win.y if win.full() else max(self.desk_rect()[1], top - win.h)
+        win.y = y
+        if y + win.h > top:
+            win.h = top - y
+        self._refit(win)
+
+    def undock_keys(self):
+        """The keyboard went: the window `dock_keys` moved where it stood,
+        unless it closed meanwhile."""
+        fit = self._keys_fit
+        if fit is None:
+            return
+        self._keys_fit = None
+        win, (x, y, w, h) = fit
+        if self.windows.get(win.kind) is not win:
+            return
+        win.x, win.y, win.w, win.h = x, y, w, h
+        self._refit(win)
+
+    def _refit(self, win):
+        """`win`'s rect set from outside a drag or a resize: its content
+        made again at that size, every retained stamp void. The desk's
+        backdrop cache holds the desk with no window on it, so it stands:
+        the shape change restores it whole (`_BackdropLayer.draw`)."""
+        self._build_content(win)
+        self._win_sig = None
+        self.content_gen += 1
         self.ws.mark_dirty()
 
     def _min_size(self, win, max_w, max_h):
@@ -1379,6 +1566,33 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.toggle_max(win)
         return True
 
+    def window_key(self, verb):
+        """Super+Up (`verb` "up"), Super+Down ("down") and Super+W
+        ("close") on the desk, for the focused window (a docked game's:
+        its Editor's): Up full screen; Down back from full screen, else
+        minimised; Close what its strip's close does. A key does what a
+        button the window carries does, so a full-screen game, which
+        carries none, only comes back from full screen. False where no
+        window holds the focus."""
+        win = self._focus_win()
+        if self.mode != "desktop" or win is None or win.minimized:
+            return False
+        if win.docked is not None:
+            win = self.windows.get("menu")
+            if win is None:
+                return False
+        full = win.saved is not None
+        if verb == "up":
+            if not full:
+                self.toggle_max(win)
+        elif verb == "down" and full:
+            self.toggle_max(win)
+        elif any(n == ("min" if verb == "down" else "close")
+                 for n, _r, _side in self._frame_buttons(win)):
+            self._strip_do(win, "min" if verb == "down" else "close", True)
+        self.ws.mark_dirty()
+        return True
+
     def _remember_full(self, win):
         """An app window's full screen, per board (`win_full`, the owner's
         E-04): the next time it opens it opens so."""
@@ -1415,14 +1629,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 return i
         return -1
 
-    def _full_slot(self, win):
+    def _full_slot(self, win, head=None):
         """Where a full-screen row's title slot ends (EDITOR_LAYOUT.md's
         frame: 144 pixels from the icon at 1024 wide, 112 narrower), past a
-        back chevron the row shows."""
+        back chevron the row shows; `head` the row's head where the caller
+        has it (`_row_head`)."""
         r = _layout_base.render_scale()
         n = _layout_base.chrome_size(self._fs())
         slot = (144 if win.w * r >= 1024 else 112) * n // r
-        return self._row_head(win)[0] + slot
+        return (self._row_head(win) if head is None else head)[0] + slot
 
     def _row_rect(self, win):
         """The band a full-screen row's strip page is drawn on: the row's
@@ -1434,13 +1649,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         controls."""
         return win.corner - _layout_base.chrome_size(self._fs()) * 16 // _layout_base.render_scale()
 
-    def _row_tight(self, win):
+    def _row_tight(self, win, head=None):
         """Whether the row `win`'s app lends its band, as icons, needs more
         than the room from the title slot to the corner's controls: the
         title then gives way, the head its icon alone, and the zone starts
         after it (`_row_start`)."""
         need = self.ws.bar_layer.row_need(win.kind)
-        return need > 0 and need > self._row_end(win) - self._full_slot(win)
+        return need > 0 and need > self._row_end(win) - self._full_slot(win, head)
 
     def _row_start(self, win):
         """Where a full-screen row's band zone starts: the title slot's end,
@@ -1448,7 +1663,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if not self._row_tight(win):
             return self._full_slot(win)
         a = self._row_args(win)
-        r = _strip.head(a[0], a[1], "", a[3], a[4], a[5], a[6])
+        r = _strip.head(a[0], a[1], "", a[3], a[4], a[5], a[6], True)
         return r[0] + r[2] + _strip.GAP * a[1]
 
     def band_span(self):
@@ -1460,6 +1675,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if win is None or win.saved is None or win.row:
             return None
         return (self._row_start(win), self._row_end(win))
+
+    def docked(self, kind):
+        """Whether window `kind` stands docked in a window's slot (`dock`)."""
+        win = self.windows.get(kind)
+        return win is not None and win.docked is not None
 
     def dock(self, kind, rect):
         """Stand window `kind` in `rect` (glass coordinates) with no frame and
@@ -1849,6 +2069,159 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
     def cycle_end(self):
         self.walk = None
 
+    # -- the screens (runtime/shell/screens.py) ------------------------------
+
+    def screen_list(self):
+        """The desk's screens after the desk itself: its full-screen
+        windows (docked ones aside), as records; None in console mode."""
+        if self.mode != "desktop":
+            return None
+        return [w for w in self.windows.values() if w.saved is not None and w.docked is None]
+
+    def screen_now(self):
+        """The full-screen window that shows (the topmost not minimised);
+        None for the desk."""
+        i = self.full_cover()
+        return None if i < 0 else self.windows.get(self.z_order[i])
+
+    def screen_go(self, win):
+        """Show screen `win` (None: the desk): every other full-screen
+        window hidden to its chip, `win` shown, focused and in front."""
+        if self.mode != "desktop":
+            return False
+        key = None
+        for k, w in self.windows.items():
+            if w is win:
+                key = k
+            elif w.saved is not None and w.docked is None and not w.minimized:
+                self.minimize(w, True)
+                if self.focus_key == k:
+                    self.focus_key = None
+        if win is None:
+            self.move_focus(None)
+        elif key is not None:
+            self.bring_to_front(key)
+        self.ws.mark_dirty()
+        return True
+
+    def hand_screen(self, old, new, reopen):
+        """Window `new` takes full-screen window `old`'s screen: `new`
+        full screen in its place among the screens, `old` closed. One
+        screen stays where an app opened another (owner, 2026-12-06:
+        Projects hands its screen to the Editor it opens). `new`'s back
+        on its first page, and its close, give the screen back
+        (`hand_back`): `reopen()` opens `old` again, full screen in
+        `new`'s place. False, changing nothing, where `old` is no
+        full-screen window or `new` is none."""
+        self.sync_windows()                 # (`new` pushed this frame has its record)
+        ow, nw = self.windows.get(old), self.windows.get(new)
+        if ow is None or nw is None or ow is nw or ow.saved is None or self.mode != "desktop":
+            return False
+        self._full_in(nw, ow)
+        self._handed = (new, nw, old, reopen)
+        self.close_window_kind(old)
+        self.move_focus(new)
+        return True
+
+    def hands_back(self, kind):
+        """Whether window `kind` stands in the screen of the window that
+        opened it (`hand_screen`): its row shows the back chevron on its
+        first page."""
+        h = self._handed
+        return h is not None and h[0] == kind and self.windows.get(kind) is h[1]
+
+    def hand_back(self, kind):
+        """Window `kind`'s back past its first page where it was handed a
+        screen: it closes, as its X does, and its opener comes back in
+        its place (`close_window_kind`). False where it was handed none."""
+        if not self.hands_back(kind):
+            return False
+        self.close_window_kind(kind)
+        return True
+
+    def _full_in(self, win, was):
+        """`win` full screen, in the screens' place of window record
+        `was` (`Screens.hand`); its full screen is not remembered
+        (`_remember_full`): the hand-off put it there."""
+        if win.saved is None:
+            win.saved = (win.x, win.y, win.w, win.h)
+            self._set_full(win)
+            self._build_content(win)
+        self.ws.screens.hand(was, win)
+        self.ws.mark_dirty()
+
+    def screen_moved(self):
+        """Whether the screens or the one that shows may have moved since
+        the last ask: the mode, and each full-screen window in z-order (its
+        record, kind and minimised state), compared in place in one kept
+        list. A window's place is none of it: a drag allocates nothing here."""
+        k = self._screen_keys
+        moved = k[0] != self.mode
+        k[0] = self.mode
+        n = 1
+        if self.mode == "desktop":
+            windows = self.windows
+            for key in self.z_order:
+                w = windows.get(key)
+                if w is None or w.saved is None or w.docked is not None:
+                    continue
+                if len(k) < n + 3:
+                    k.extend((None, None, None))
+                if k[n] is not w or k[n + 1] != w.kind or k[n + 2] != w.minimized:
+                    k[n] = w
+                    k[n + 1] = w.kind
+                    k[n + 2] = w.minimized
+                    moved = True
+                n += 3
+        if len(k) != n:
+            del k[n:]
+            moved = True
+        return moved
+
+    def screen_icon(self, win):
+        """A full-screen window's icon in the bar's indicator: its chip's."""
+        return self.chip_icon(win)
+
+    def bar_band(self):
+        """The top bar of the screen that shows, on the glass: a
+        full-screen app window's row, or the desk's top bar; None over a
+        game playing full screen and in console mode."""
+        if self.mode != "desktop":
+            return None
+        win = self.screen_now()
+        if win is None:
+            return FullscreenStackWM.bar_band(self)
+        if self._is_game(win):
+            return None
+        return (win.x, win.y, win.w, self._row_h())
+
+    def screens_moved(self):
+        """The screens' indicator moved (`BarLayer.screens_moved`): every
+        full-screen row places its buttons again, the indicator's among
+        them, and its corner with them, and draws again."""
+        for win in self.windows.values():
+            win._head_keys[0] = win._btn_keys[0] = None
+            win._chrome_sig = None
+            win._chrome_streak = 0
+            if win.saved is not None:
+                right = [r[0] for _n, r, side in self._frame_buttons(win) if side]
+                win.corner = (min(right) if right else win.x + win.w) - 8 * self._fs()
+                win._row_sig[0] = None
+                win._buf_stale = True
+        self._win_sig = None
+
+    def glass_void(self):
+        """Every buffer is drawn whole again (a slide wrote them all): the
+        desk's streak, every window's stamp and chrome, and the chips."""
+        FullscreenStackWM.glass_void(self)
+        self._desk_whole()
+        self._chip_sig = None
+        self._chip_streak = 0
+        self.chrome_quiet = False
+        for w in self.windows.values():
+            w._chrome_streak = 0
+            w._chrome_sig = None
+
     def player_has_pointer(self):
         """Console hook: whether the game-space pointer publication should carry
         live click/down state. False while a window OTHER than the playtest holds
@@ -1892,15 +2265,14 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         """Whether the desk's own pixels change this frame with nothing
         marking them: a live wallpaper, the boot logo, the unlock banner, a
         notice or a notification over it. A running game, a music preview or any other
-        content animates inside its window, over the desk's cache."""
-        ws = self.ws
-        if ws.splash_until is not None or ws.wallpaper.is_animating(dt):
-            return True
-        if ws.toast_until and _ticks_diff(ws.toast_until, _ticks_ms()) > 0:
-            return True
-        if _NOTES.banner is not None and _NOTES.up() is not None:
-            return True
-        return ws.notices.notice_active()
+        content animates inside its window, over the desk's cache.
+
+        The logo (1), the unlock banner (32), a notice (256) and a
+        notification (2048) are read off the stack's own signature
+        (`cache_sig`), the frame's one read of their deadlines: a banner
+        whose time runs out mid-frame is drawn and moves the desk in that
+        frame, or neither."""
+        return bool(self.cache_sig & 2337) or self.ws.wallpaper.is_animating(dt)
 
     def gesture_live(self):
         """True while a window is dragged, moved or resized, or, on the desk,
@@ -1912,7 +2284,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         return self.mode == "desktop" and (self._content_gesture
                                            or self._content_flinging())
 
-    def keeps_animating(self, dt, pages=True):
+    def keeps_animating(self, dt, pages=True, docked=True):
         """Console hook (the #44 redraw gate): keep frames flowing while a RUNNING
         cart's window is open anywhere on the desktop -- not just while it's the
         stack top -- so a game visibly keeps playing under Settings / beside a
@@ -1937,23 +2309,31 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         top. Unlike the gesture leg, re-rendering here is CORRECT: a live
         wallpaper's desk pixels really do change every frame, which is exactly
         the case the backdrop cache is not for. `pages` False: an app on the
-        verbs (drawn on change) changes its own window's content alone."""
+        verbs (drawn on change) changes its own window's content alone.
+        `docked` False: a window docked in another's slot (the desk Editor's
+        playtest) is left out, as it draws in its own window over that slot."""
         ws = self.ws
         if self.mode == "desktop" and ws.wallpaper.is_animating(dt):
             return True                 # a parked desk's wallpaper is not drawn
         if ws.procs.list:
             return True                 # a running set's game steps every frame
         for k in self.windows:
+            if not docked and self.windows[k].docked is not None:
+                continue
             lyr = ws.layer_of(k)
             if lyr is not None and lyr.moved():
                 return True             # a window's surface moved on its own
         order = self.z_order
         for i in range(max(self.full_cover(), 0), len(order)):
             win = self.windows[order[i]]
+            if not docked and win.docked is not None:
+                continue
             lyr = ws.layer_of(order[i])
             if (lyr is not None and not win.minimized
                     and getattr(lyr, "landed", 0) != win._landed):
                 return True             # a picture landed in a window the glass shows
+        if not docked and self.docked("desktop"):
+            return False
         return (self.stack.has("desktop") and ws.cart_error is None
                 and not ws.run.player.pace.paused
                 and (ws.run.player.update is not None or ws.run.player.draw is not None)
@@ -2029,6 +2409,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         m = ws.sysmenu
         return (m.open and m.comp is None and self._pop_cur is not None
                 and not ws.about and not ws.pause.open and not ws.confirm.open
+                and not ws.play_sheet.open
                 and self._pop_rides())
 
     def _pop_n(self):
@@ -2050,7 +2431,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         renders it again over the snapshot (`_wash_focus`)."""
         ws = self.ws
         m = ws.sysmenu
-        if ws.about or ws.confirm.open:
+        if ws.about or ws.confirm.open or ws.play_sheet.open:
             return False
         win = self.windows.get(self.focus_key) if self.focus_key is not None else None
         if ws.pause.open:
@@ -2108,7 +2489,16 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         retained buffer carries the change before partial frames resume."""
         ws = self.ws
         self._ensure_stack()
-        follows = self._painted_f == ws.frame_state.frames_drawn - 1
+        f = ws.frame_state.frames_drawn
+        # Something that moved on its own outside the windows on the last
+        # painted frame (a live wallpaper, an unlock's banner, a notice) and
+        # is still now has left it: this frame is a change, never a copy of
+        # that one, and the desk renders whole and is cached again.
+        moved = self.desk_moves(1 / 60)
+        ended = self._moved_f == f - 1 and not moved
+        if moved:
+            self._moved_f = f
+        follows = self._painted_f == f - 1 and not ended
         same_pop = self._pop_seq == self._pop_seq_f
         same_wash = self._wash_seq == self._wash_seq_f
         self._painted_f = ws.frame_state.frames_drawn
@@ -2148,7 +2538,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # The popover (bit 64) rides the quiet stack too: its rect is the
         # frame's damage, never a reason to repaint the desk.
         pop = self._pop_live()
-        still = self._still()
+        still = self._still() and not ended
         # A window over the game's casts its shadow on it and must stay over
         # it: the quiet stack repaints the game window alone, so not then.
         quiet = (still and "desktop" in self.windows and not self._player_under
@@ -2208,15 +2598,32 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
     def _still(self):
         """No input, overlay, gesture or cursor asks this frame to change
         anything but a running game and the popover (the riding pause menu
-        one, or a stopped run's riding card)."""
+        one, or a stopped run's riding card). The docked on-screen keyboard
+        asks nothing while it is still and no game window reaches it: its
+        pixels stay in every buffer (`Osk.still`)."""
         ws = self.ws
+        rides = 578 if self._pause_rides() else 66
+        if self.cache_sig & 16384 and ws.osk.still() and not self._keys_over_game():
+            rides |= 16384
         return (not ws.frame_state.dirty
-                and (self.cache_sig & ~(578 if self._pause_rides() else 66)) == 0
-                # FPS chip (bit 2), popover (64), the riding pause menu (512)
+                and (self.cache_sig & ~rides) == 0
+                # FPS chip (bit 2), popover (64), the riding pause menu (512),
+                # the still keyboard (16384)
                 and (ws.cart_error is None or self._pause_rides())
                 and self._drag is None and self._drag_armed is None
                 and self._resize is None
-                and not getattr(ws.pointer, "visible", False))
+                and not ws.cursor_drawn())
+
+    def _keys_over_game(self):
+        """Whether a shown game window reaches the docked on-screen
+        keyboard's rows, which a quiet frame's repaint of it would cover."""
+        top = self.ws.osk.rect[1]
+        order = self.z_order
+        for i in range(len(order)):
+            win = self.windows[order[i]]
+            if not win.minimized and win.kind == "desktop" and win.y + win.h > top:
+                return True
+        return False
 
     def _settled(self, still):
         """A still frame on the desk with nothing animating: what changes
@@ -2293,6 +2700,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         hook (_exit_to_caller / _exit_settings route here) and the title-strip
         X's dispatch: that window alone closes.
 
+        A game's window closing is its run's exit, as the pause card's Quit
+        is: the world released and its sound with it (`exit_to_caller`),
+        back where it was launched from. The Editor's own playtest is the
+        one run its window's X leaves running, as the Editor's Stop does:
+        held behind the Editor, unheard, for its next Play.
+
         (#111) autosave-only: the strip X is an exit path like any other, so
         every persistent surface hard-commits here BEFORE its window/level pops
         -- otherwise a kid mid-idle-debounce who drags-closes the window (rather
@@ -2300,17 +2713,30 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         edit."""
         ws = self.ws
         ws.mark_dirty()
+        handed = self._handed if self.hands_back(kind) else None
+        if handed is not None:
+            self._handed = None
         ws.leave_surface(kind)
         if kind == "menu" and not ws.text.editing_theme:
             self._end_playtest()              # its playtest goes with it
         if kind == "desktop":
-            self.close_player()
+            win = self.windows.get("desktop")
+            if win is not None and not win.own and ws.returns.caller() == EDITOR:
+                self.close_player()
+            else:
+                ws.spine.exit_to_caller()
         elif kind in ws.procs.by_key:
             ws.procs.close(ws.procs.by_key[kind])
         else:
             self.remove_kind(kind)
         if kind == "menu" and not ws.text.editing_theme:
             ws.editor_closed()                # back where it was opened from
+        if handed is not None:
+            handed[3]()                       # the opener again, in this one's screen
+            ow = self.windows.get(handed[2])
+            if ow is not None and handed[1].saved is not None:
+                self._full_in(ow, handed[1])
+                self.move_focus(handed[2])
 
     def _close_window(self, kind):
         self.close_window_kind(kind)

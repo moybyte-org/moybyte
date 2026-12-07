@@ -9,8 +9,7 @@ import pytest
 
 import glass
 from glass import check, needs
-from on_glass import (ROOT, _desk_back, _line_since, _said_since, _sh, push_fixture,
-                      radio_room)
+from on_glass import ROOT, cart_up, _desk_back, _line_since, _said_since, _sh, push_fixture
 
 
 def an_alarm_wakes_the_screen_and_at_logs(board):
@@ -275,15 +274,14 @@ def a_lua_app_s_every_runs_beside_a_python_app_s(board, title="Brick Siege Lua",
     while the run plays. Brick Siege Lua is a test fixture, pushed for the
     check (`push_fixture`)."""
     push_fixture(board, title)
-    with radio_room(title):
-        _lua_every_beside_python(board, title, seconds)
+    _lua_every_beside_python(board, title, seconds)
 
 
 def _lua_every_beside_python(board, title, seconds):
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.0)
+        assert cart_up(board, title).get("cart") == title
         board.pyexec("import scheduler as S, moy_evq\n"
                      "SRC = 'import moybyte\\nn = [0]\\ndef tick():\\n    n[0] += 1\\n"
                      "moybyte.every(30, tick)\\n'\n"
@@ -305,7 +303,6 @@ def _lua_every_beside_python(board, title, seconds):
                      "if p is not None and p.state != 'exited':\n"
                      "    S.SCHED.stop(ws._ep)")
         board.leave_cart()
-        board.drain(1.0)
     print("\nONE SCHEDULER %s: Lua every %d, Python every %d in %.0fs"
           % (title, n_lua, n_py, seconds))
     assert n_lua >= 10 * seconds and n_py >= 10 * seconds, (n_lua, n_py)
@@ -337,6 +334,10 @@ def burst(depth, n, period):
     a0 = gc.mem_alloc()
     while e.driving():
         pass
+    # the drive counts its last change before it makes it, and that edge's
+    # interrupt may run on the other core, deferred while a flash write
+    # holds the cache off: its record lands within the wait
+    time.sleep_ms(20)
     a1 = gc.mem_alloc()
     k = t.events(b, r)
     recs = [tuple(b[i * I.EV_FIELDS:(i + 1) * I.EV_FIELDS]) for i in range(k)]
@@ -376,16 +377,18 @@ def a_gpio_lease_loses_no_tap(board, board_dir):
                  timeout=60.0, strict=True)
     whole, shallow = board.pyval("ws._lt", strict=True)
     n, lost, drops, prov, internal, name, after, gc_us, lo, hi, alt, pins, alloc = whole
-    assert (n, lost, drops) == (edges, 0, 0), whole
+    assert (n, lost, drops) == (edges, 0, 0), "%r" % (whole,)
     assert (prov, internal, name, after) == (0, True, "gpio%d" % pin, None), whole
     assert alt and pins, whole
     # Stamped when the pin moved, through the collection: no gap past 1500 us.
-    # The drive is an esp_timer task, so a late tick is followed by a
-    # catch-up tick; the shortest gap measures that task, not the ISR.
+    # The drive is an esp_timer task whose ticks are a period apart at least,
+    # so the shortest gap measures the ISR's latency against that task's.
     assert 0 < lo and hi <= 1500, whole
     assert alloc == 0, whole
     n, lost, drops = shallow[:3]
-    assert (n, lost, drops) == (32, edges - 32, edges - 32), shallow
+    # the whole reply, untruncated: its gaps and levels tell an edge that came
+    # late from two changes one latched interrupt read
+    assert (n, lost, drops) == (32, edges - 32, edges - 32), "%r" % (shallow,)
 
 
 def lease_driver_pins(board_dir):

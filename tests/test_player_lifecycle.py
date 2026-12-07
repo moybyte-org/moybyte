@@ -175,3 +175,29 @@ def test_the_exit_probe_dies_in_the_exits_own_collect(tmp_path, capsys, monkeypa
     assert "free" in events[collects[0]:], "MEMX's free was read before the collect"
     line = [l for l in capsys.readouterr().out.splitlines() if " MEMX " in l]
     assert len(line) == 1 and "big=8192k" in line[0], line
+
+
+def test_a_front_run_ends_with_its_machine_code_given_back(tmp_path, monkeypatch):
+    """#91: the esp32 port's exec arena (the native emitter's blobs, internal
+    SRAM) goes back as the front run ends with no running set, its code cache
+    with it; on the Guition S3 the last roster cart's blobs were held at the
+    desk to the next compile and read as the session's internal SRAM drift.
+    With a running set beside the front its worlds' code stays."""
+    from runtime import host_app
+    from runtime import player as player_mod
+    freed = []
+    monkeypatch.setattr(player_mod, "_free_native_code", lambda: freed.append(1) or True)
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _open_game(ws)
+    for _ in range(5):
+        ws.frame(1 / 60)
+    assert player_mod._CODE_CACHE
+    ws.home.go_home()
+    assert freed == [1] and not player_mod._CODE_CACHE
+
+    _open_game(ws)
+    for _ in range(5):
+        ws.frame(1 / 60)
+    monkeypatch.setattr(ws.procs, "list", [object()])
+    ws.spine.exit_to_caller()
+    assert freed == [1] and player_mod._CODE_CACHE

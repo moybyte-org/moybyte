@@ -25,9 +25,14 @@ Usage (every board's build.sh, through tools/esp32_build_lib.sh):
 THE MIRRORS (§4, §8): where the loader fetches `<mirror><body digest>.pack`
 after this origin's cache and the board's own copy, in order. `--mirror`
 names them; with none, `MOYBYTE_WEB_MIRRORS` (space-separated) does, else a
-CI build names os.moybyte.com alone and any other build names this machine's
-`firmware/web_runner/serve.py` first (DEV_PORT on its LAN address), because a
-worktree's digest is published nowhere else.
+CI build names os.moybyte.com alone and any other build names this machine
+first (DEV_PORT on its LAN address), because a worktree's digest is published
+nowhere else. What answers there is the machine's console store
+(tools/packsrv/README.md): every build but CI's puts its pack in
+`~/.cache/moybyte/console/<body digest>.pack`, and the always-on server
+(the `moybyte-packs` user unit) serves that store on DEV_PORT, or
+`firmware/web_runner/serve.py` does when it holds the port, so a board keeps
+its console after the tree that built it is gone.
 
 With no usable bundle it names no page and says so loudly, and `--require`
 (set by CI and by `MOYBYTE_REQUIRE_WEB_BUNDLE=1`) makes that a failure.
@@ -56,6 +61,9 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board_config                                              # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "packsrv"))
+import packsrv                                                   # noqa: E402
+import zopfli_gz                                                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB_RUNNER = os.path.join(ROOT, "firmware", "web_runner")
@@ -66,9 +74,10 @@ PACK_HEAD = 4096
 PACK_MAX = 12
 PACK_NAME = 40
 LOADER = os.path.join(WEB_RUNNER, "loader.html")
-LOADER_BUDGET = 4096               # gzipped (docs/web_console_online_2026-11.md §3)
+BOOT_ANIM = os.path.join(WEB_RUNNER, "boot_anim.js")
+LOADER_BUDGET = 20480              # gzipped (docs/web_console_online_2026-11.md §3)
 SITE_MIRROR = "https://os.moybyte.com/console/"
-DEV_PORT = 8321                    # serve.py's default port
+DEV_PORT = 8321                    # serve.py's default port and packsrv's
 DEFAULT_OUT = os.path.join(
     ROOT, "native", "moy_web",
     "moy_web_blob.gen.c")
@@ -221,20 +230,30 @@ def default_mirrors():
     return (["http://%s:%d/console/" % (ip, DEV_PORT)] if ip else []) + [SITE_MIRROR]
 
 
-def loader_page(mirrors):
-    """The loader as the image serves it: loader.html with its mirrors
-    substituted and without its comment lines and indentation."""
-    with open(LOADER, encoding="utf-8") as f:
+def _bare(path):
+    """`path`'s text without its comment lines and indentation."""
+    with open(path, encoding="utf-8") as f:
         lines = [ln.strip() for ln in f.read().splitlines()]
-    text = "\n".join(ln for ln in lines if ln and not ln.startswith("//")) + "\n"
-    if text.count("@MIRRORS@") != 1:
-        raise SystemExit("gen_web_blob: loader.html must name @MIRRORS@ once")
-    return text.replace("@MIRRORS@", json.dumps(list(mirrors)))
+    return "\n".join(ln for ln in lines if ln and not ln.startswith("//")) + "\n"
+
+
+def loader_page(mirrors):
+    """The loader as the image serves it: loader.html with its mirrors and
+    the start's boot animation (boot_anim.js) substituted, both without their
+    comment lines and indentation."""
+    text = _bare(LOADER)
+    for mark in ("@MIRRORS@", "@BOOT_ANIM@"):
+        if text.count(mark) != 1:
+            raise SystemExit("gen_web_blob: loader.html must name %s once" % mark)
+    return (text.replace("@BOOT_ANIM@\n", _bare(BOOT_ANIM))
+            .replace("@MIRRORS@", json.dumps(list(mirrors))))
 
 
 def loader_gz(mirrors):
-    """loader_page gzipped, byte for byte the same for the same mirrors."""
-    return gzip.compress(loader_page(mirrors).encode(), 9, mtime=0)
+    """loader_page gzipped under zopfli (tools/zopfli_gz.py, the console's
+    assets' compressor: every byte is image headroom), byte for byte the same
+    for the same mirrors."""
+    return zopfli_gz.gz(loader_page(mirrors).encode())
 
 
 def _bytes_c(name, data):
@@ -414,6 +433,11 @@ def main(argv=None):
                 f.write(data)
             print("browser console packed: %s, %d B, digest %s"
                   % (args.pack, len(data), want.hex()[:12]))
+            if not os.environ.get("CI"):
+                try:
+                    print("  and stored: %s" % packsrv.put(data, want))
+                except OSError as e:
+                    sys.stderr.write("!! the console store refused the pack: %s\n" % e)
         stale = [] if args.quiet else stale_sources(assets)
         if stale:
             sys.stderr.write(

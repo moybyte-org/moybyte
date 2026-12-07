@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from ota_http import Server  # noqa: E402
 from test_ota_signing import TEST_KEYS, sign_with_test_key  # noqa: E402
 import moy_ota_health  # noqa: E402  (the health half: its thresholds and marker)
+import moy_ota_c6  # noqa: E402
 from ui_said import said  # noqa: E402
 from runtime import net_binding as nb  # noqa: E402
 
@@ -541,6 +542,42 @@ def test_a_card_that_cannot_be_read_at_all_falls_back(board):
 def test_a_board_with_no_channel_of_that_name_has_no_url(board):
     assert board.mod.default_manifest_url("nonesuch") is None
     assert board.u.manifest_url("nonesuch") is None
+
+
+# == the console's own index ===================================================
+
+
+def test_a_release_s_own_index_is_beside_its_manifest(board):
+    """A published image lists its release's official carts and the add-on
+    its page fits, from the index its release published beside the manifest."""
+    for ch in ("stable", "unstable"):
+        board.mod.FIRMWARE_CHANNEL = ch
+        assert board.u.own_index() == (board.mod.default_manifest_url(ch)
+                                       .rsplit("/", 1)[0] + "/carts-tdeck.json")
+
+
+def test_a_dev_build_reads_the_dev_channel_s_index(board):
+    """A build no release published (no channel chosen at build) reads the
+    index the dev site publishes from dev's tree: its release's would list
+    the official carts of an older tree (#85: Get Carts on a dev CoreS3 never
+    listed a cart added after the last release). The card still wins, so a
+    LAN mirror serves a dev build as it serves any."""
+    board.mod.FIRMWARE_DEV = True
+    assert board.u.own_index() == "https://os.moybyte.com/dev/official/carts-tdeck.json"
+    assert board.u.own_index() == board.mod.DEV_INDEX % "tdeck"
+    _card_cfg(board, {"channels": {"stable": "http://h/s/latest-tdeck.json"}})
+    assert board.u.own_index() == "http://h/s/carts-tdeck.json"
+
+
+def test_only_a_true_dev_stamp_makes_a_dev_build(monkeypatch):
+    stamp = types.ModuleType("_ota_build")
+    stamp.CHANNEL, stamp.VERSION, stamp.LABEL, stamp.BOARD = "stable", 5, "0.8", "cores3"
+    monkeypatch.setitem(sys.modules, "_ota_build", stamp)
+    assert _fresh().FIRMWARE_DEV is False, "a stamp from before DEV is a release's"
+    stamp.DEV = True
+    m = _fresh()
+    assert m.FIRMWARE_DEV is True
+    assert m.OtaUpdater(lambda fn: fn()).own_index() == m.DEV_INDEX % "cores3"
 
 
 # == getting online ============================================================
@@ -1304,7 +1341,7 @@ def test_the_checking_screen_gives_up_after_the_dial_budget(tmp_path, board, mon
 def test_the_c6_check_waits_on_the_link_without_holding_the_frame(
         tmp_path, board, monkeypatch):
     ws, uu, dialled, lease, fake = _dialling_screen(tmp_path, board, monkeypatch)
-    cu = board.mod.C6Updater(board.u)
+    cu = moy_ota_c6.C6Updater(board.u)
     assert cu.check("stable") == "pending" and cu.error is None
     board.u.cancel()
     ws.c6_updater = cu
@@ -1361,7 +1398,7 @@ def _c6_manifest(m, blob, url, version=3, **kw):
 
 def _c6_check(board, manifest, installed=-1):
     nb._c6(enabled=True, version=installed)
-    cu = board.mod.C6Updater(board.u)
+    cu = moy_ota_c6.C6Updater(board.u)
     board.u.poll_online = lambda: True
     srv = Server().__enter__()
     try:
@@ -1392,7 +1429,7 @@ def test_a_manifest_without_the_block_is_nothing_to_offer(board):
 def test_a_baked_manifest_needs_the_blocks_own_signature(board):
     m = _c6_manifest(board.mod, b"x", "http://x/c6.bin")
     nb._c6(enabled=True)
-    cu = board.mod.C6Updater(board.u)
+    cu = moy_ota_c6.C6Updater(board.u)
     board.u.poll_online = lambda: True
     board.mod.OTA_PUBLIC_KEYS = TEST_KEYS
     nb._trust(TEST_KEYS)
@@ -1520,3 +1557,92 @@ def test_a_vm_stop_leaves_the_worker_s_and_the_media_service_s_clients():
         finally:
             nb.http_close(worker)
             nb.http_close(media)
+
+
+# == the layout: an image that installs by cable (#86 step 6) ===================
+
+def _table(*rows):
+    """A partition table's bytes as gen_esp32part writes them: the entries,
+    the MD5 row, 0xFF to the end."""
+    import struct
+    body = b"".join(struct.pack("<2sBBII16sI", b"\xaa\x50", t, st, off, size,
+                                label.encode(), 0) for t, st, off, size, label in rows)
+    md5 = b"\xeb\xeb" + b"\xff" * 14 + hashlib.md5(body).digest()
+    return (body + md5).ljust(0xC00, b"\xff")
+
+
+TABLE = _table((1, 2, 0x9000, 0x6000, "nvs"), (0, 0, 0x10000, 0x200000, "factory"))
+TABLE_GROWN = _table((1, 2, 0x9000, 0x6000, "nvs"), (0, 0, 0x10000, 0x210000, "factory"))
+
+
+@pytest.fixture
+def layout_board(board):
+    nb._table(TABLE)
+    yield board
+    nb._table(b"")
+    nb._slot_reset()
+
+
+def _cable_check(b, **kw):
+    b.u.poll_online = lambda: True
+    blob = app_image(64)
+    with Server() as srv:
+        m = _manifest(b.mod, blob, srv.url("/fw.bin"), **kw)
+        _route_manifest(srv, "/l.json", m)
+        b.u._manifest_source = lambda channel=None: (srv.url("/l.json"), True)
+        got = b.u.check_online()
+    assert got == m and b.u.error is None
+    return b.u.cable
+
+
+def test_the_kernel_and_the_tool_agree_on_a_layout():
+    import ota_layout
+    for t in (TABLE, TABLE_GROWN, TABLE[:64]):
+        assert nb._layout_of(t) == ota_layout.layout_of(t)
+    assert ota_layout.layout_of(TABLE) != ota_layout.layout_of(TABLE_GROWN)
+    assert nb._layout_of(b"\xff" * 64) is None and ota_layout.layout_of(b"") is None
+
+
+def test_the_same_layout_installs_over_the_air(layout_board):
+    import ota_layout
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE)) is None
+
+
+def test_another_layout_installs_by_cable_onto_a_fresh_store(layout_board):
+    import ota_layout
+    got = _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN))
+    assert got == layout_board.mod.CABLE_FRESH == "fresh"
+
+
+def test_a_board_with_no_slot_installs_by_cable_and_keeps_its_store(layout_board):
+    """The C3 Zero: one factory slot. The same table keeps the store."""
+    import ota_layout
+    nb._slot_reset(cap=0)
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE)) == "keep"
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN)) == "fresh"
+
+
+def test_a_layout_either_side_lacks_compares_nothing(layout_board):
+    """Absence, never a mismatch: a manifest published before the field, and
+    a board that cannot read its table, both install over the air."""
+    assert _cable_check(layout_board) is None
+    nb._table(b"")
+    assert _cable_check(layout_board, layout="0123456789abcdef") is None
+
+
+def test_the_layout_is_outside_the_signature(layout_board):
+    """Unsigned like `url`: the field can only refuse an install, and every
+    deployed verifier's canonical form stays what it is."""
+    import ota_layout
+    blob = app_image(64)
+    m = _manifest(layout_board.mod, blob, "http://x/fw.bin")
+    m["sig"] = sign_with_test_key(m)
+    with_layout = dict(m, layout=ota_layout.layout_of(TABLE_GROWN))
+    assert nb.ota_canonical(json.dumps(with_layout)) == nb.ota_canonical(json.dumps(m))
+    assert nb.ota_judge(json.dumps(with_layout), m["board"], True, TEST_KEYS) is None
+
+
+def test_a_cable_check_resets_with_the_next(layout_board):
+    import ota_layout
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN)) == "fresh"
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE)) is None

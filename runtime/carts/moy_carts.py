@@ -12,7 +12,7 @@
 #   -- block source            load_blocks, save_blocks
 #   -- persistent cart memory  load_pmem, save_pmem, save_pmem_later
 #   -- shared sprite sheet     load_shared_sheet, save_shared_sheet
-#   -- cart management         store_full, create, new_from_template, duplicate
+#   -- cart management         create, new_from_template, duplicate
 #   -- the modules split off this file  moy_seed; moy_docs (wifi, system, achievements); moy_pack
 # Moybyte SD cartridge store.
 #
@@ -115,7 +115,8 @@ from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
-                    _pmem_save, _save_wait, _pmem_tidy)
+                    _pmem_save, _save_wait, _pmem_tidy, ENOSPC, store_full)
+from moy_store_base import _write_sibling
 
 
 def load_cover(path):
@@ -281,13 +282,6 @@ def _read_sibling(root, name):
         return None
 
 
-def _write_sibling(root, name, text):
-    """Persist a sibling store atomically (an interrupted write must never
-    truncate system state). Ensures the parent dir exists."""
-    ensure_dirs(root)
-    _write_atomic(_sibling_path(root, name), text)
-
-
 def load_artwork(root=CARTS_DIR):
     return _read_sibling(root, ARTWORK_NAME)
 
@@ -427,6 +421,62 @@ def set_graduated(cart_or_path, value=True):
     if isinstance(cart_or_path, dict):
         cart_or_path["graduated"] = bool(value)
     return changed
+
+
+# --- the Editor a cart opens in (docs/media/editor_2026-12/README.md) ---------
+#
+# `"moybyte": {"editor": "junior"}` opens the cart in Editor Junior on a
+# big screen. Grow writes "grown", which opens the full Editor and keeps
+# its way back to Junior across reboots; Back to Junior writes "junior"
+# again. The same read-modify-write as save_manifest_meta: every other
+# field kept, atomic.
+
+def editor_of(cart_dir):
+    """The manifest's `moybyte.editor` ("junior", "grown"), else None."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return None
+    ven = vendor(man)
+    got = ven.get("editor")
+    return got if isinstance(got, str) else None
+
+
+def junior_of(cart_dir):
+    """The manifest's Editor Junior field `moybyte.junior`
+    (docs/junior_learning_2026-12.md §8.3: the hero and the challenges),
+    else {}."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return {}
+    got = vendor(man).get("junior")
+    return got if isinstance(got, dict) else {}
+
+
+def set_editor(cart_dir, editor):
+    """Write the manifest's `moybyte.editor` (None removes it). True iff
+    the manifest was rewritten."""
+    path = cart_dir + "/manifest.json"
+    try:
+        man = json.loads(_read_recover(path))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(man, dict):
+        return False
+    v = man.get("moybyte")
+    if not isinstance(v, dict):
+        if editor is None:
+            return False
+        v = man["moybyte"] = {}
+    if v.get("editor") == editor:
+        return False
+    if editor is None:
+        v.pop("editor", None)
+    else:
+        v["editor"] = editor
+    _write_atomic(path, json.dumps(man))
+    return True
 
 
 # --- manifest metadata (title/author) editing (#94) --------------------------
@@ -687,11 +737,35 @@ def save_flags(cart, flags):
     cart["flags"] = text
 
 
-def save_sounds(cart, bank_dict):
+# SPEC.md 8.4: a clip file beside sounds.json, read whole up to this (2 s of
+# 16-bit frames at 11,025 Hz, and a byte over so a longer file still reads).
+CLIP_MAX_BYTES = 2 * 22050 + 2
+
+
+def read_clip(cart, name):
+    """A clip file of the cart (SPEC.md 8.4): its bytes, cut to 2 seconds, or
+    None when the cart lacks it."""
+    if not name or "/" in name:
+        return None
+    try:
+        data = _read_bytes(cart["path"] + "/" + name, 1 << 20)
+    except OSError:
+        return None
+    return None if data is None else bytes(data[:CLIP_MAX_BYTES - 2])
+
+
+def save_sounds(cart, bank_dict, clips=None):
     """Persist a cart's sound bank (AudioBank.to_dict()) to sounds.json (#16),
     atomically so an interrupted write can't truncate the real file. `bank_dict` is
-    plain JSON-able data ({"sfx": [...], "music": [...]})."""
-    _write_atomic(cart["path"] + "/sounds.json", json.dumps(bank_dict))
+    plain JSON-able data ({"sfx": [...], "music": [...]}). `clips` is {file: pcm}
+    of the clip files to write first (SPEC.md 8.4). A clip file the bank no
+    longer names stays, so an undo that brings its entry back plays it, and
+    the next recording reuses its name (AudioBank.free_clip)."""
+    path = cart["path"]
+    for name, pcm in (clips or {}).items():
+        if name and "/" not in name:
+            _write_bytes(path + "/" + name, pcm)
+    _write_atomic(path + "/sounds.json", json.dumps(bank_dict))
     cart["sounds"] = bank_dict
 
 
@@ -850,42 +924,62 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 
 # --- cart management (create / duplicate / delete) --------------------------
 
-# A friendly starter cartridge: an editable colored dot, as a GAME project. The
-# home's Make "+ New" card creates one of these and opens it in the Editor
-# (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new creation is a real
-# game project with "Make it mine" cards, not a wallpaper.
+# A friendly starter cartridge, as a GAME project: a dot the arrows steer onto a
+# star, and a score. The home's Make "+ New" card creates one of these and opens
+# it in the Editor (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new
+# creation is a real game project with "Make it mine" cards, not a wallpaper.
+# Its state is module-level names, and each function that changes them says
+# `global` with the reason beside it (#87, owner 2026-12-06).
 NEW_TEMPLATE = {
     "type": "game",
     "src": (
+        "# My new game: steer the dot onto the star.\n"
+        "x = 0\n"
+        "y = 0\n"
+        "star_x = 0\n"
+        "star_y = 0\n"
+        "score = 0\n"
+        "\n"
+        "\n"
+        "def _init():\n"
+        "    # global: these names live outside _init, and _init changes them\n"
+        "    global x, y, star_x, star_y, score\n"
+        "    x, y = W // 2, H // 2\n"
+        "    star_x, star_y = 60, 60\n"
+        "    score = 0\n"
+        "\n"
+        "\n"
+        "def _update(dt):\n"
+        "    # global: these names live outside _update, and _update changes them\n"
+        "    global x, y, star_x, star_y, score\n"
+        "    speed = 120 * dt\n"
+        "    if btn('left'):\n"
+        "        x -= speed\n"
+        "    if btn('right'):\n"
+        "        x += speed\n"
+        "    if btn('up'):\n"
+        "        y -= speed\n"
+        "    if btn('down'):\n"
+        "        y += speed\n"
+        "    if abs(x - star_x) < 10 and abs(y - star_y) < 10:\n"
+        "        score += 1\n"
+        "        star_x = 16 + flr(rnd(W - 32))\n"
+        "        star_y = 24 + flr(rnd(H - 40))\n"
+        "\n"
+        "\n"
         "def _draw():\n"
         "    cls(col(cfg('bg', 'dark_blue')))\n"
-        "    circ(W // 2, H // 2, cfg('size', 24), col(cfg('color', 'yellow')))\n"
-        "    print('MY NEW CART', 20, 20, col('white'), 2)\n"
+        "    circ(star_x, star_y, 4, col('white'))\n"
+        "    circ(int(x), int(y), cfg('size', 8), col(cfg('color', 'yellow')))\n"
+        "    print('SCORE ' + str(score), 8, 8, col('white'))\n"
     ),
-    "cfg": {"bg": "dark_blue", "color": "yellow", "size": 24},
+    "cfg": {"bg": "dark_blue", "color": "yellow", "size": 8},
     "edit": [
         {"key": "bg", "type": "choice", "choices": ["dark_blue", "black", "dark_purple", "indigo"], "card": "SKY IS {value}"},
         {"key": "color", "type": "choice", "choices": ["yellow", "red", "green", "blue", "pink"], "card": "DOT IS {value}"},
-        {"key": "size", "type": "int", "min": 4, "max": 80, "step": 4, "card": "DOT SIZE {value}"},
+        {"key": "size", "type": "int", "min": 4, "max": 24, "step": 2, "card": "DOT SIZE {value}"},
     ],
 }
-
-
-# errno ENOSPC: what every store's filesystem (FAT on a card, littlefs on the
-# P4s' flash, the host's) raises for a write that does not fit.
-ENOSPC = 28
-
-
-def store_full(exc):
-    """True for an error that says the store has no room left. A copy or an
-    install that fails this way is a notice to the kid ("the store is full"), never
-    a silent half-cart: the writers below remove what they had written."""
-    if not isinstance(exc, OSError):
-        return False
-    code = getattr(exc, "errno", None)
-    if code is None and exc.args:
-        code = exc.args[0]
-    return code == ENOSPC
 
 
 def _whole_or_none(d, fn):
@@ -1006,14 +1100,25 @@ def _copy_cart_files(src, dst, main):
 # What a copy's program does, which the copy's regenerated manifest keeps:
 # the permissions it asks for (its consent is its own, under its new id), the
 # MIME types its app opens, the messages it takes, its badges, its entry
-# points and whether it draws every frame. A seed cart's own fields (`system`,
-# `order`, `targets`, `app`) do not follow a copy: the copy is the kid's.
+# points and whether it draws every frame; and, read from its manifest, the
+# Editor it opens in and Junior's hero and challenges (`editor_of`,
+# `junior_of`), so a copy of a Junior starter opens in Junior with its hints.
+# A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
+# a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
               "entries", "animates")
 
 
 def _kept(cart):
-    return {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
+    kept = {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
+    path = cart.get("path")
+    if path:
+        editor, junior = editor_of(path), junior_of(path)
+        if editor:
+            kept["editor"] = editor
+        if junior:
+            kept["junior"] = junior
+    return kept
 
 
 def duplicate(cart, root=CARTS_DIR, new_title=None, ns=USER_NS):
@@ -1111,7 +1216,7 @@ def delete(cart):
 from moy_docs import (_load_store_json, WIFI_STORE_NAME, wifi_store_path,
                       _wifi_networks, load_wifi, save_wifi, remember_wifi, forget_wifi,
                       SYSTEM_DIR, SETTINGS_NAME, system_store_path, parse_settings,
-                      settings_text, load_system, save_system, save_system_steps)
+                      settings_text, load_system, save_system, save_system_steps, mark_setup)
 from moy_pack import (save_package, rename_package, pack_skip, pack, unpack, adopt,
                       import_archive, import_base, import_target, install_staged)
 from moy_seed import (

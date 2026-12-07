@@ -505,3 +505,30 @@ def test_the_matrix_carries_every_key_and_symbol_the_ascii_mode_types():
         if (idx, row) == (0, 6):
             continue                    # Sym+Mic: Mic is the console's button
         assert mod.RAW_SYMS.get((idx, 1 << row)) == ord(ch), ((idx, row), ch)
+
+
+def test_the_game_buttons_keys_are_the_keymaps_inverted():
+    """The keys the hints and Editor Junior's button faces name for a game's
+    A, B and directions (moy_ui_parts.c's ACT_KEYS, `game_a` ... `game_down`,
+    read through `ui_draw.game_key`) are each keymap inverted: the one letter
+    that presses the button (Space also presses A, and is not named), and a
+    desk keyboard's arrows, which press the directions on every surface."""
+    from runtime import host_api, moy_input as mi, ui_draw
+
+    def letters(buttons_for_key, button):
+        return {chr(c).upper() for c in range(ord("a"), ord("z") + 1)
+                if button in buttons_for_key(c)}
+
+    for button in ("a", "b", "left", "right", "up", "down"):
+        tdeck = ui_draw.game_key(button, "tdeck")
+        assert {tdeck} == letters(mi.buttons_for_key, button), button
+        keys = ui_draw.game_key(button, "keys")
+        if button in ("a", "b"):
+            assert {keys} == letters(mi.hid_buttons_for_key, button), button
+            assert {keys} == {chr(k).upper() for k, b in host_api.CART_KEYS.items()
+                              if b == button and chr(k).isalpha()}, button
+        else:
+            assert keys == button and button in host_api.DESK_KEYS.values(), button
+        assert ui_draw.game_key(button, "pad") == (button.upper() if len(button) == 1
+                                                    else button), button
+        assert ui_draw.game_key(button, "touch") == "", button

@@ -141,6 +141,12 @@ static uint8_t s_paste[MOY_UI_API_PASTE];  // moy_ui_run_paste's, for the frame 
 static size_t s_paste_n;
 static int32_t s_rep, s_keyrep;            // moy_ui_run_steps', likewise
 static int s_taken;                        // moy_ui_run_keys_taken's, likewise
+static int32_t s_pad;                      // moy_ui_run_pad's, likewise
+static int32_t s_role[2];                  // the frame's role keys (moy_ui_run_role_keys)
+static int (*s_hint_fn)(void *, char *, size_t);  // moy_ui_run_hinter's
+static void *s_hint_e;
+static uint32_t s_hint_serial;
+static char s_hints[256];                  // moy_ui_run_hints' answer
 
 static moy_ui_ctx_t *run_ctx(const void *target) {
     const moy_canvas *c = (const moy_canvas *)target;
@@ -178,6 +184,9 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
             in[MOY_UI_IN_BTNP] = in[MOY_UI_IN_KEY] = in[MOY_UI_IN_REP] = in[MOY_UI_IN_KEYREP] = 0;
         }
         s_taken = 0;
+        s_role[0] = in[MOY_UI_IN_KEY];
+        s_role[1] = s_pad;
+        s_pad = 0;
         in[MOY_UI_IN_DT] = moycore_ui_dt_take();   // the ticks' clock since the last frame
         // an app's frame is its content_rect() (the snapshot's room), a
         // game's the whole canvas
@@ -221,6 +230,16 @@ void moy_ui_run_steps(int32_t rep, int32_t keyrep) {
     s_keyrep = keyrep;
 }
 
+void moy_ui_run_pad(int32_t pressed) {
+    s_pad = pressed;
+}
+
+void moy_ui_run_role_keys(int32_t out[2]) {
+    out[0] = s_role[0];
+    out[1] = s_role[1];
+    s_role[0] = s_role[1] = 0;
+}
+
 void moy_ui_run_paste(const uint8_t *text, size_t n) {
     if (n > sizeof s_paste) {
         n = sizeof s_paste;         // moy_ui_api_paste keeps whole characters
@@ -259,10 +278,62 @@ const char *moy_ui_run_page_title(void) {
     return c == NULL ? NULL : moy_ui_api_page_title(c);
 }
 
+void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e) {
+    s_hint_fn = fn;
+    s_hint_e = e;
+    s_hint_serial = s_serial;
+}
+
+const char *moy_ui_run_hints(void) {
+    if (run_ctx_now() == NULL) {
+        return NULL;
+    }
+    s_hints[0] = 0;
+    if (s_hint_fn == NULL || s_hint_e == NULL || s_hint_serial != s_serial) {
+        return s_hints;
+    }
+    int n = s_hint_fn(s_hint_e, s_hints, sizeof s_hints - 1);
+    if (n <= 0 || (size_t)n >= sizeof s_hints) {
+        s_hints[0] = 0;
+        return s_hints;
+    }
+    for (int i = 0; i < n; i++) {
+        if (s_hints[i] == 0) {
+            s_hints[i] = '\n';
+        }
+    }
+    s_hints[n] = 0;
+    return s_hints;
+}
+
 int moy_ui_run_typing(void) {
     uint32_t tick = 0, serial = 0;
     (void)moycore_ui_snap(&tick, &serial);
     return s_ctx != NULL && s_live && serial == s_serial ? moy_ui_api_typing(s_ctx) : 0;
+}
+
+int moy_ui_run_typed(int32_t out[2]) {
+    uint32_t tick = 0, serial = 0;
+    (void)moycore_ui_snap(&tick, &serial);
+    return s_ctx != NULL && s_live && serial == s_serial ? moy_ui_api_typed(s_ctx, out) : 0;
+}
+
+void moy_ui_run_reveal(int on) {
+    if (s_ctx != NULL) {
+        moy_ui_api_reveal(s_ctx, on);
+    }
+}
+
+void moy_ui_run_glass_key(int key) {
+    if (s_ctx != NULL) {
+        moy_ui_api_glass_key(s_ctx, key);
+    }
+}
+
+void moy_ui_run_show_focus(void) {
+    if (s_ctx != NULL) {
+        moy_ui_api_show_focus(s_ctx);
+    }
 }
 
 // A drawing over the run's frame: the RUN sink over `target` and the run's context.

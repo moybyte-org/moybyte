@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   wamr             fetch and build the fork at the boards' pin, once
+#   build            the binding's shim into the host's one library
+#   footprint        what a module's run needs, as the kernel counts it
+#   usable_free      the free a paged load can use (the Player's fit check)
+#   run_command      a command cart: run, start, step, stop
+#   start_service    a service cart: start, stop, reap, keep
+#   HostWasmRun      one game cart's run: init, tick, audio, pmem, close
 """Build + load the host's libmoy WASM binding (native/moy_wasm/README.md).
 
 The host runs a `"runtime": "wasm"` cart through the same C the boards run:
@@ -47,7 +55,7 @@ _BINDING_DIR = os.path.join(_ROOT, "native", "moycore", "libmoy")   # moy_wasm.c
 _ENGINE_DIR = os.path.join(_ROOT, "native", "moy_wasm")   # moy_wasm_footprint.h
 _PIN_H = os.path.join(_ENGINE_DIR, "wamr_pin.h")
 WAMR_DIR = os.path.join(_ROOT, ".build", "host_wamr")
-WAMR_REPO = "https://github.com/moybyte-org/wasm-micro-runtime.git"
+WAMR_REPO = "https://gitlab.com/moybyte-group/wasm-micro-runtime.git"
 
 # The interpreter with nothing a cart may not import: no libc-wasi, no builtin libc
 # (moy-spec's wasm-test build); software bounds checks, so no SIGSEGV handler
@@ -266,10 +274,13 @@ def _lib():
             d.hw_snd_counts.argtypes = [_P, _P]
             d.hw_snd_counts.restype = None
             _U64P = ctypes.POINTER(ctypes.c_uint64)
-            d.hw_footprint.argtypes = [ctypes.c_uint64, ctypes.c_uint64, _U64P, _U64P]
+            _U64 = ctypes.c_uint64
+            d.hw_footprint.argtypes = [_U64, _U64, _U64, _U64P, _U64P]
             d.hw_footprint.restype = None
-            d.hw_interp_footprint.argtypes = [ctypes.c_uint64, ctypes.c_uint64, _U64P, _U64P]
+            d.hw_interp_footprint.argtypes = [_U64, _U64, _U64, _U64P, _U64P]
             d.hw_interp_footprint.restype = None
+            d.hw_usable_free.argtypes = [_U64, _U64, _I, _U64, _U64, _U64]
+            d.hw_usable_free.restype = _U64
             d.hw_wasi_start.argtypes = [_C, _I, ctypes.POINTER(_C), _C, ctypes.c_uint32,
                                         ctypes.c_uint32, _C, _P, _I]
             d.hw_wasi_start.restype = _I
@@ -305,21 +316,22 @@ def _lib():
     return _LIB[0] or None
 
 
-def footprint(memory, module_len):
+def footprint(memory, module_len, pages_from=0):
     """(total, block): what a load of a `module_len`-byte module for a cart
     declaring `memory` bytes of linear memory takes at its peak, and the
     largest single block it asks for -- the boards' own sizing
-    (native/moy_wasm/moy_wasm_footprint.h), compiled into this binding."""
+    (native/moy_wasm/moy_wasm_footprint.h), compiled into this binding, on a
+    board whose blocks from `pages_from` bytes are pages (0: none)."""
     d = _lib()
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
     total, block = ctypes.c_uint64(0), ctypes.c_uint64(0)
-    d.hw_footprint(int(memory), int(module_len), ctypes.byref(total),
+    d.hw_footprint(int(memory), int(module_len), int(pages_from), ctypes.byref(total),
                    ctypes.byref(block))
     return total.value, block.value
 
 
-def interp_footprint(memory, module_len):
+def interp_footprint(memory, module_len, pages_from=0):
     """`footprint`'s twin for a session with no AOT module -- the one the
     host always runs by (`wasm_host.WasmHostRuntime`): the module file is
     never freed back to the linear memory, so the two are separate,
@@ -328,21 +340,36 @@ def interp_footprint(memory, module_len):
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
     total, block = ctypes.c_uint64(0), ctypes.c_uint64(0)
-    d.hw_interp_footprint(int(memory), int(module_len), ctypes.byref(total),
-                          ctypes.byref(block))
+    d.hw_interp_footprint(int(memory), int(module_len), int(pages_from),
+                          ctypes.byref(total), ctypes.byref(block))
     return total.value, block.value
 
 
+def usable_free(memory, module_len, interp, pages_from, free, room):
+    """The free a load of `footprint`'s numbers can count on where the heap
+    has `free` bytes free and its pieces hold `room` bytes of whole pages: a
+    board's own answer (moy_wasm_footprint.h's moy_wasm_usable_free, which the
+    kernel's VM-stop verdict and the boards' moy_wasm.usable read)."""
+    d = _lib()
+    if d is None:
+        raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
+    return d.hw_usable_free(int(memory), int(module_len), 1 if interp else 0,
+                            int(pages_from), int(free), int(room))
+
+
 def table():
-    """The names in the import table this binding registers -- libmoy's
-    moy_wasm.c, the boards' own (moy_wasm_natives) -- which the host holds a
-    module's imports to before it loads one (moycore_glue.missing_imports)."""
+    """The import table this binding registers -- libmoy's moy_wasm.c, the
+    boards' own (moy_wasm_natives) -- as each name's WAMR signature by its
+    name, which the host holds a module's imports to before it loads one
+    (moycore_glue.missing_imports)."""
     d = _lib()
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
     n = ctypes.c_uint32(0)
     rows = d.moy_wasm_natives(ctypes.byref(n))
-    return tuple(rows[i].symbol.decode("utf-8") for i in range(n.value))
+    return {rows[i].symbol.decode("utf-8"):
+            rows[i].signature.decode("utf-8") if rows[i].signature else None
+            for i in range(n.value)}
 
 
 def run_command(path, argv, roots=(), bg_pid=0, budget_ms=0, run=None):
@@ -483,13 +510,15 @@ TRAPPED, REFUSED = -1, -3                # run_command's: moy_wasi.h's MOY_WASI_
 RUNNING = -100                           # moy_wasi.h's MOY_WASI_RUNNING
 
 
-SNAP_LEN = 19
+SNAP_LEN = 34
 SNAP_BTN, SNAP_BTNP, SNAP_BTN_P1, SNAP_BTNP_P1 = 0, 1, 2, 3
 SNAP_PLAYERS, SNAP_TIME_MS = 4, 5
 SNAP_TOUCH_X, SNAP_TOUCH_Y, SNAP_TOUCH_DOWN, SNAP_TOUCH_MS = 6, 7, 8, 9
 SNAP_KEY, SNAP_KEY_DOWN, SNAP_TEXTMODE, SNAP_QUIT = 10, 11, 12, 13
 SNAP_FACE = 14
 SNAP_ROOM_X, SNAP_ROOM_Y, SNAP_ROOM_W, SNAP_ROOM_H = 15, 16, 17, 18
+SNAP_SLOT = 19          # touch(1)..touch(4): x, y, flags each
+SNAP_KEY_EVENT, SNAP_KEY_PRESS, SNAP_MODS = 31, 32, 33   # an app's keys (moycore_run.h)
 AQ_SLOTS = 4
 AQ_SFX, AQ_MUSIC, AQ_BEEP, AQ_MUSIC_STOP, AQ_SOUND_STOP, AQ_VOLUME = range(6)
 

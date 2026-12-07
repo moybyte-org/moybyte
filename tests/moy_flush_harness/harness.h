@@ -113,6 +113,8 @@ bool h_tuple_is_unsigned(const struct h_mp_obj *t, int i);
 
 void h_harness_init(const char *scenario);
 int h_task_creates(void);
+// The task the scenario's next calls run as (xTaskGetCurrentTaskHandle).
+void h_be_task(void *task);
 
 // -- the snapshot DMA engine (stubs/esp_async_memcpy.h) ---------------------
 //

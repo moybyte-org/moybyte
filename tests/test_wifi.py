@@ -880,6 +880,38 @@ def _device_wifi(tmp_path, station):
     return dev, carts
 
 
+def test_forgetting_a_network_leaves_the_link_on_another_up(tmp_path):
+    """forget drops the link only when it is on the network forgotten (as the
+    host's FakeWifi does): forgetting a saved network the console is not on,
+    from Settings or the shell's `wifi forget`, leaves its link alone."""
+    from runtime import moy_carts
+
+    class _On(_Station):
+        def __init__(self, essid):
+            super().__init__()
+            self.up, self.essid, self.dropped = True, essid, 0
+
+        def ifconfig(self):
+            return ("10.0.0.20", "255.255.255.0", "10.0.0.1", "10.0.0.1")
+
+        def config(self, key=None, **kw):
+            return self.essid
+
+        def disconnect(self):
+            self.dropped += 1
+            self.up = False
+
+    st = _On("Home")
+    dev, carts = _device_wifi(tmp_path, st)
+    for ssid in ("Home", "Work"):
+        moy_carts.remember_wifi(ssid, "pw", carts)
+    assert dev.forget("Work") is True
+    assert st.dropped == 0 and dev.status()[:2] == (True, "Home")
+    assert [n["ssid"] for n in moy_carts.load_wifi(carts)] == ["Home"]
+    assert dev.forget("Home") is True
+    assert st.dropped == 1 and moy_carts.load_wifi(carts) == []
+
+
 def test_a_join_returns_at_once_and_settles_when_the_link_comes(tmp_path, monkeypatch):
     from runtime import moy_carts
     clock = _Clock()
@@ -919,6 +951,27 @@ def test_a_join_that_never_associates_fails_after_its_budget(tmp_path, monkeypat
     assert dev.joined() is None
     clock.ms = join_ms
     assert dev.joined() is False
+
+
+def test_the_link_is_the_bars_glyph_state_through_the_ports_station(tmp_path, monkeypatch):
+    """`link()` where the board has no kernel driver: down with no station,
+    up with nothing asked, joining while a join runs, linked, and refused
+    once a join failed (moy_net.h's MOY_WIFI_DOWN .. MOY_WIFI_REFUSED)."""
+    clock = _Clock()
+    clock.install(monkeypatch)
+    st = _Station()
+    dev, _carts = _device_wifi(tmp_path, st)
+    assert type(dev).link.__globals__["_LINK"][0] is None     # the host: no kernel driver
+    dev.wlan = None
+    assert dev.link() == 0
+    dev.wlan = st
+    assert dev.link() == 1
+    assert dev.join("Home", "wrong") is None
+    assert dev.link() == 2
+    st.why = 15
+    assert dev.joined() is False and dev.link() == 4
+    st.up = True
+    assert dev.link() == 3
 
 
 def test_a_carts_connect_still_waits_its_four_seconds(tmp_path, monkeypatch):

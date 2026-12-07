@@ -86,9 +86,9 @@ the manifest's pages before its memory exists, binds the instance to the
 console and calls the three hooks, each on the engine's thread through its
 session callbacks
 (`native/moy_wasm/moy_wasm_session.h`). `tick` then runs `_update` and `_draw`
-there and times the halves for `tick_split`. `wasm_table()` is the table's
-names, which the Player holds a module's imports to before it opens one
-(`device/moycore_glue.missing_imports`).
+there and times the halves for `tick_split`. `wasm_table()` is the table,
+each name's signature by its name, which the Player holds a module's imports
+to, by name and type, before it opens one (`device/moycore_glue.missing_imports`).
 
 Every host callback the table reaches from that thread is C, and none calls
 Python. The cart's files -- `read` on its own folder and its written files
@@ -467,17 +467,17 @@ hosts (`moycore_scene.h`): the cart's `.moyscene` texts go to the run before
 the load (`scene_put`), are parsed there into Lua row tables, and
 `draw_scene` draws the live rows, so no scene verb crosses.
 
-A compiled cart reaches the same tables, and `mouse`'s snapshot, through
-four import modules named for the extensions its manifest declares
+A compiled cart reaches the same tables through
+three import modules named for the extensions its manifest declares
 (`moycore_wasm_ext.h`: `moybyte.scenes`, `moybyte.images`,
-`moybyte.mouse`, and `moybyte.prefs`, the game's prefs from its run's
+and `moybyte.prefs`, the game's prefs from its run's
 grant, native/moy_app/moy_app_wasm.h), one body `moycore_wasm.c` and the host's
 `runtime/host/moyhost_wasm.c` both include; the glue hands a declaring run
 its texts with `image_put` and `scene_put` before `wasm_open`
 (`lua_ext.put_wasm_media`), and the run's close frees them as a Lua run's.
 
 What a frame calls is C (native/moy_play/moy_play.h), so a frame makes
-no crossing: `col` and `mouse` (`moycore_superset.h`, which the registration
+no crossing: `col` (`moycore_superset.h`, which the registration
 loops skip by `lua_ext.NATIVE_NAMES`), and `draw_layer`, the prelude's wrapper
 over `__layer_blit`, which copies through the screen canvas's layer restore
 (`moycore.layer_restore`, moy_gfx's `mg_lr_*`, whose predicted copy rides the
@@ -522,7 +522,7 @@ It clones a pinned micropython, symlinks every native module that ships a
 Makefile fragment (`moy_gfx`, `moy_lua`, `moycore`, `moy_audio`) into one
 usermods tree, and builds `ports/unix` — about fifteen seconds cold, under a
 second warm, into `.build/unix_micropython/…/build-moybyte/micropython`. Every
-CI run builds it.
+preflight builds it.
 
 The target exists because the recipe used to live HERE, as prose, and prose is
 not a build: the compiled-vs-compiled parity check

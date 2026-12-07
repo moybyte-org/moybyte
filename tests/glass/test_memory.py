@@ -1,12 +1,37 @@
-"""The real allocator, late in the session: the heap report, a quiet
-console's collector, a Ctrl-C out of a run in front, the VM's stops and
-what a run with it down does, and the soft resets, last."""
+"""The real allocator, late in the session: the heap report, the VM
+task's stack under the deepest page, a quiet console's collector, a Ctrl-C
+out of a run in front, the VM's stops and what a run with it down does, and
+the soft resets, last."""
+
+import time
 
 import pytest
 
+import glass
 from glass import needs
 from on_glass import (cart_up, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
-                      _line_since, _said_since, push_fixture, rest_holders)
+                      _line_since, _said_since, _stopped_panel, push_fixture, rest_holders)
+
+
+# The quiet tests' fill (`ws._qg`): 512-byte objects to 7/8 of the heap, or
+# to where the heap stops giving them, less a margin. A heap that cannot
+# grow (the Guition S3's PSRAM at its split reserve, the Editor built) is cut
+# into runs too short for one before the 7/8, and a fill that raised there
+# would leave the console no room and its objects held. `ws._qr`: the heap's
+# size and what is allocated, with the fill in it.
+_FILL = """import gc
+gc.collect()
+ws._qg = []
+try:
+    for _ in range(8):
+        n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512
+        if n <= 0:
+            break
+        ws._qg.extend(bytearray(496) for _ in range(n))
+except MemoryError:
+    del ws._qg[-32:]
+ws._qr = (gc.areas()[1], gc.mem_alloc())
+"""
 
 
 def a_quiet_console_collects_its_garbage(board):
@@ -20,24 +45,25 @@ def a_quiet_console_collects_its_garbage(board):
     the allocator's run hints serve: a bigger one walks the table from the
     first long free run, every allocation over the ones before it, and after
     the suite's 19 MB heap 1000-byte pieces held the frame past the task
-    watchdog."""
+    watchdog.
+
+    The collector's count is read in the snippet that leaves the fill
+    garbage, so the pause is timed from there: a second's gap between the
+    harness's next lines (a host busy with every board's suite) is a quiet
+    pause too, and a count read after it already holds the collect."""
     import time
-    board.pyexec("import gc\n"
-                 "gc.collect()\n"
-                 "ws._qg = []\n"
-                 "for _ in range(8):\n"
-                 "    n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512\n"
-                 "    if n <= 0:\n"
-                 "        break\n"
-                 "    ws._qg.extend(bytearray(496) for _ in range(n))\n"
-                 "ws._qr = (gc.areas()[1], gc.mem_alloc())\n"
-                 "ws._qg = None", strict=True)
+    try:
+        board.pyexec(_FILL + "ws._qg = None\nws._qc = gc.pauses()[0]\n", strict=True)
+    finally:
+        board.pyexec("ws._qg = None", strict=True)
     held, used = board.pyval("ws._qr", strict=True)
     assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
-    c0 = board.pyval("__import__('gc').pauses()[0]", strict=True)
+    c0 = board.pyval("ws._qc", strict=True)
     time.sleep(3.0)
-    c1 = board.pyval("__import__('gc').pauses()[0]", strict=True)
-    assert c1 > c0, "no collection in a quiet pause over a heap %d of %d bytes" % (used, held)
+    c1, now = board.pyval("(__import__('gc').pauses()[0], __import__('gc').mem_alloc())",
+                          strict=True)
+    assert c1 > c0, "no collection in a quiet pause over a heap %d of %d bytes " \
+        "(%d allocated 3 s later)" % (used, held, now)
 
 
 def a_quiet_console_leaves_a_live_heap_alone(board):
@@ -48,16 +74,8 @@ def a_quiet_console_leaves_a_live_heap_alone(board):
     keypress was followed by a whole-heap collect that freed nothing. The
     fill is kept live, in the 512-byte objects the garbage test uses."""
     import time
-    board.pyexec("import gc\n"
-                 "gc.collect()\n"
-                 "ws._qg = []\n"
-                 "for _ in range(8):\n"
-                 "    n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512\n"
-                 "    if n <= 0:\n"
-                 "        break\n"
-                 "    ws._qg.extend(bytearray(496) for _ in range(n))\n"
-                 "ws._qr = (gc.areas()[1], gc.mem_alloc())", strict=True)
     try:
+        board.pyexec(_FILL, strict=True)
         held, used = board.pyval("ws._qr", strict=True)
         assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
         time.sleep(3.0)
@@ -100,7 +118,7 @@ def a_ctrl_c_ends_a_front_run(board, spec="bullet", title="Bullet Storm", clear=
     end = time.time() + 120.0
     while True:                            # the soft reset's VM up to its desk
         try:
-            if board.state()["stack"]:
+            if board.state(keys=("stack",))["stack"]:
                 break
         except RuntimeError:
             pass
@@ -163,7 +181,7 @@ def soft_resets_leave_psram_flat(board, n=6, per_cycle=60.0):
     end = time.time() + 120.0
     while True:                            # the last VM up to its desk
         try:
-            if board.state()["stack"]:
+            if board.state(keys=("stack",))["stack"]:
                 break
         except RuntimeError:
             pass
@@ -327,14 +345,14 @@ def a_run_off_the_shelf_keeps_the_vm_for_its_place(board, title="Doom"):
 def a_stuck_run_with_the_vm_down_is_ended(board):
     """The stuck compiled fixture with the VM stopped (`vmstop force`): the
     runaway watch ends its frame on the VM service task's run, the board says
-    so, the panel waits, and a Ctrl-C reaches a VM whose Player reads the run
-    as stuck with the VM down. Returns the board's stuck line."""
+    so, and the VM comes back by itself, with nothing pressed: its Player
+    reads the run as stuck with the VM down and opens the cart on the panel
+    with the stuck words. Returns the board's stuck line."""
     title = STUCK["wasm"][0]
     line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
     assert line is not None and "force" in line, line
     board.pyval("__import__('moy_play').watch(%d)" % STUCK_BUDGET_MS, strict=True)
     n0 = len(board.lines)
-    ended = False
     try:
         line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=30)
         assert line is not None and title in line, line
@@ -344,25 +362,82 @@ def a_stuck_run_with_the_vm_down_is_ended(board):
         assert said is not None and "stuck: one frame ran over 2 s" in said, said
         # (the stop's line can share the stuck line's burst: read from it)
         assert _said_since(board, n0, "STOP refused or raised", 10), "the stop never said it raised"
-        board.ser.write(b"\x03")
-        board.ser.flush()
-        ended = _said_since(board, n0, "STOP 1/1 ended", 30)
-        assert ended, "the run never ended"
-        _desk_back(board)
+        assert _said_since(board, n0, "STOP 1/1 ended", 30), "the VM never came back"
+        st = _stopped_panel(board)
+        assert st.get("cart") == title, st
+        assert "stuck: one frame ran over 2 s" in (st.get("cart_error") or ""), st
         info = board.pyval("__import__('moy_play').info()", strict=True)
         assert info[12] is True and info[14] is True, info
+        board.leave_cart()
         print("\nSTUCK down: %s" % said.strip())
         return said
     finally:
-        if not ended and not _said_since(board, n0, "STOP 1/1 ended", 0):
-            # a failure above left the run stopped with no VM: a Ctrl-C
-            # ends it and brings one back, or nothing after answers
-            board.ser.write(b"\x03")
-            board.ser.flush()
-            _said_since(board, n0, "STOP 1/1 ended", 30)
-            _desk_back(board)
         board.pyval("__import__('moy_play').watch(0)", strict=True)
         board.cmd("vmstop need", wait_for="REMOTE vmstop")
+
+
+# The PSRAM heap's largest block (esp32.idf_heap_info: the PSRAM region is the
+# one over 4 MB).
+_PS_LARGEST = ("max(r[2] for r in __import__('esp32').idf_heap_info(__import__('esp32').HEAP_DATA)"
+               " if r[0] > (4 << 20))")
+
+_CUT_AND_ASK = """
+import moy_alloc, moy_pages
+fill = []
+out = None
+ink = b'\\xa5' * 4096
+zero = bytes(4096)
+try:
+    while %(lg)s >= 480 * 1024 and len(fill) < 200:
+        fill.append(moy_alloc.alloc(400 * 1024))
+    big = len(fill)
+    while %(lg)s >= 128 * 1024 and len(fill) < big + 400:
+        fill.append(moy_alloc.alloc(64 * 1024))
+    for v in fill[:big:2]:
+        for i in range(0, len(v) - 4095, 4096):
+            v[i:i + 4096] = ink
+        moy_alloc.free(v)
+    fill = fill[1:big:2] + fill[big:]
+    lg = %(lg)s
+    st = (moy_pages.stats(), [r for r in __import__('esp32').idf_heap_info(
+        __import__('esp32').HEAP_DATA) if r[0] > (4 << 20)])
+    used = st[0][1]
+    try:
+        v = moy_alloc.alloc(600 * 1024)
+    except MemoryError:
+        v = None
+    took = moy_pages.stats()[1] - used
+    clean = v is not None and all(bytes(v[i:i + 4096]) == zero for i in range(0, len(v), 4096))
+    if v is not None:
+        moy_alloc.free(v)
+    out = (lg, v is not None, took, clean, moy_pages.stats()[1] - used, st)
+finally:
+    for v in fill:
+        moy_alloc.free(v)
+ws._pg_cut = out
+"""
+
+
+def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
+    """moy_alloc.alloc (moybuf's payloads: Paint's drawing, 614,400 B) takes
+    PSRAM pages where the heap has no block that size
+    (native/moy_alloc/modmoy_alloc.c). PSRAM is filled with 400 KB buffers,
+    its rest with 64 KB ones, and every other 400 KB buffer is inked and
+    freed: holes no free neighbour can join, so the heap's largest block is
+    under the 600 KB asked while it holds megabytes of whole pages. The
+    buffer comes out of the page window, zeroed over the ink, and its pages
+    go back with it. The cut, the buffer and the fill's free are one exec, so
+    no frame allocates between them."""
+    if not board.pyval("__import__('moy_pages').stats()[0]", strict=True):
+        pytest.skip("this board has no page window")
+    board.pyexec(_CUT_AND_ASK % {"lg": _PS_LARGEST}, strict=True, timeout=60)
+    lg, got, took, zero, kept, st = board.pyval("ws._pg_cut", strict=True)
+    board.pyexec("del ws._pg_cut", strict=True)
+    assert lg < 600 * 1024, "the cut left a %d-byte block" % lg
+    assert got, "600 KB refused with the heap's largest block %d bytes: pages, heap %r" % (lg, st)
+    assert took >= 600 * 1024, "the buffer took %d bytes of the window" % took
+    assert zero, "a buffer of pages came back unzeroed"
+    assert kept == 0, "%d bytes of the window stayed mapped after its free" % kept
 
 
 def mem_reports_the_heap(board):
@@ -373,6 +448,54 @@ def mem_reports_the_heap(board):
 @needs("console")
 def test_mem_reports_the_heap(board):
     mem_reports_the_heap(board)
+
+
+# What the VM task's stack keeps free under the control center (an app's
+# section a page drawn inside its page) over the bar, its battery drawn as a
+# level, low and
+# charging (the hand-drawn glyph is a canvas the bar's page calls back into
+# Python for). A CoreS3 ran its 16 KB out there on 2026-12-05. The margin is
+# the UI tree walk's floor (MicroPython's 1 KB under its limit, the engine's
+# UIT_STACK_RESERVE over it) and a KB more: under it, a page a little deeper
+# is a frame error.
+STACK_MARGIN = glass.floor("STACK_MARGIN", 4096)
+
+_GAUGE = """
+class _Gauge:
+    def __init__(self, lvl, chg):
+        self.lvl, self.chg = lvl, chg
+    def level(self):
+        return self.lvl
+    def charging(self):
+        return self.chg
+ws._sg = (ws.battery, _Gauge)
+ws.close_popover()
+"""
+
+
+@needs("console")
+def test_the_control_center_leaves_the_vm_stack_room(board):
+    board.pyexec(_GAUGE, strict=True)
+    lows = []
+    try:
+        for lvl, chg in ((97, False), (9, False), (55, True)):
+            board.pyexec("ws.battery = ws._sg[1](%r, %r)" % (lvl, chg), strict=True)
+            time.sleep(0.5)
+            assert board.pyval("__import__('moy_kernel').stack_watch(True)", strict=True) is True
+            board.pyexec("ws.widget_tap('control')", strict=True)
+            time.sleep(1.0)
+            assert board.pyval("ws.sysmenu.open and ws.sysmenu.widget", strict=True) == "control"
+            board.pyexec("ws.close_popover()", strict=True)
+            time.sleep(0.5)
+            lows.append(board.pyval("__import__('moy_kernel').stack_watch(False)", strict=True))
+    finally:
+        board.pyexec("ws.close_popover()\nws.battery = ws._sg[0]\nws._sg = None", strict=True)
+    assert min(lows) >= STACK_MARGIN, "the VM task's stack kept %s bytes free" % lows
+
+
+@needs("console")
+def test_a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
+    a_big_buffer_the_heap_cannot_give_whole_is_pages(board)
 
 
 @needs("console")

@@ -1,9 +1,10 @@
 """A live station plays in real headless Chrome for a minute with no
-underrun, no gap, no repeat and no starved decode, on both of the page's
-sinks (page_core.html, THE SINK): the AudioWorklet a secure page has, and
-the page's own AudioBufferSource schedule a board serves over plain HTTP
-(the page served from a name that is not localhost stands in for one). And starved
-on purpose, it plays silence and says so.
+underrun and no starved decode but the machine's (_underruns), no gap and
+no repeat, on both of the page's sinks (page_core.html, THE SINK): the
+AudioWorklet a secure page has, and the page's own AudioBufferSource
+schedule a board serves over plain HTTP (the page served from a name that
+is not localhost stands in for one). And starved on purpose, it plays
+silence and says so.
 
 The station is `web_station.LiveStation`: the 1 kHz fixture (44.1 kHz stereo
 128 kbps, SomaFM's shape) looped with no Content-Length at its own byte rate
@@ -99,8 +100,9 @@ def _show(snaps):
 
 
 def _music_station(url):
-    """Music from the desk, its Add a station by keys: the address, a name."""
-    return ([{"click": [143, 80]}, {"wait": 2500}, {"key": "Enter"}, {"wait": 800}]
+    """Music from the desk (its tile: the desk column's second column, second
+    row, under Get carts), its Add a station by keys: the address, a name."""
+    return ([{"click": [143, 154]}, {"wait": 2500}, {"key": "Enter"}, {"wait": 800}]
             + [{"key": c} for c in url] + [{"wait": 300}, {"key": "Enter"}, {"wait": 300}]
             + [{"key": c} for c in "Test FM"] + [{"wait": 300}, {"key": "Enter"}]
             + [{"waitFor": "__moyState().then(s => s.media && s.media.state === 'playing'"
@@ -133,10 +135,35 @@ def _delta(a, b, key):
     return b[key] - a[key]
 
 
+# A page whose threads the machine holds past the sink's depth underruns
+# whatever the player does, and a machine that runs other browsers and suites
+# beside this one holds them that long now and then. The worker's meter counts
+# those holds (`__moyState().loop`'s `holds` and `held`, worker.js HOLD_MS):
+# an underrun, and a decoder starved of bytes the station's thread was late
+# with, is the machine's while the holds cover it, one hold an underrun and
+# the silence no longer than the holds were (and the page's sink's own 20 ms
+# restart each). Any other is the player's: the depth ran out while every
+# thread ran, which is how a pull that read the sink's count late (worker.js,
+# playedNow) or drained the decoder faster than real time sounded.
+def _underruns(a, b, starves=False):
+    """The silence (samples) the sink's underruns from snapshot `a` to `b`
+    played, asserted to be the machine's holds'; the decoder's starving too
+    unless the test `starves` it."""
+    rate = b["pcm"]["rate"]
+    under = _delta(a["sink"], b["sink"], "under")
+    dry = _delta(a["sink"], b["sink"], "dry")
+    starved = 0 if starves else _delta(a["media"], b["media"], "starved")
+    holds = _delta(a["loop"], b["loop"], "holds")
+    held = _delta(a["loop"], b["loop"], "held") * rate // 1000
+    assert under <= holds and dry <= held + under * rate // 50 and starved <= held, \
+        ("not the machine's holds", under, dry, starved, holds, held, b["loop"], b["sink"])
+    return dry
+
+
 @pytest.mark.parametrize("page_sink", [False, True], ids=["worklet", "page"])
 def test_a_live_station_plays_a_minute_at_the_sinks_rate_with_no_underrun(tmp_path, page_sink):
     steps = lambda station: (                                   # noqa: E731
-        [{"wait": 3000}, {"js": SNAP}]
+        [{"wait": 3000}, {"js": SNAP}, {"js": "(window.__out.longest = 0, 'from here')"}]
         + [s for _ in range(PLAY_S // 10) for s in ({"wait": 10000}, {"js": SNAP})])
     out, snaps = _run(tmp_path, "minute", steps, page_sink)
     _show(snaps)
@@ -146,23 +173,26 @@ def test_a_live_station_plays_a_minute_at_the_sinks_rate_with_no_underrun(tmp_pa
     rate = pcm["rate"]
     assert rate == tap["rate"], "the console mixes at the context's rate: %r" % b
     assert media["rate"] == 44100 and media["state"] == "playing", media
-    # nothing lost, skipped, repeated or refused between the pull and the speaker
-    assert sink["under"] == 0 and sink["dry"] == 0, (sink, b["loop"])
+    # Everything is counted from the first snapshot on: the frames that start a
+    # stream are the console's heaviest (web_boot._AUDIO_MEDIA_TARGET), and a
+    # loaded machine stalls a page over them past the depth.
+    # nothing lost, skipped, repeated or refused between the pull and the speaker,
+    # and the decoder never ran dry, but for the machine's holds
+    dry = _underruns(a, b)
     # the worker's own collect waits for the stream to end (worker.js,
     # STREAM_FRAMES): its pause would come out of the sink's lead
     assert b["loop"]["gc"] == 0, b["loop"]
     assert sink["gap"] == 0 and sink["dup"] == 0 and sink["over"] == 0, sink
     assert sink["got"] == pcm["sent"] or pcm["sent"] - sink["got"] < rate // 10, (sink, pcm)
-    # the decoder never ran dry, and its samples are the sink's, one for one
-    assert media["starved"] == 0, media
     # taken at the sink's own rate: a minute of wall clock is a minute of samples
     wall = b["t"] - a["t"]
     took = _delta(a["sink"], b["sink"], "played") / rate
     assert abs(took - wall) < 0.02 * wall, (took, wall)
     pulled = _delta(a["media"], b["media"], "pulled") / rate
     assert abs(pulled - wall) < 0.02 * wall, (pulled, wall)
-    # what came out is the tone, unbroken
-    assert tap["silences"] == 0 and tap["longest"] <= SEAM * tap["rate"] // 44100 + 8, tap
+    # what came out is the tone, unbroken but for the machine's underruns
+    assert _delta(a["out"], tap, "silences") == 0 or dry >= SILENCE, (dry, a["out"], tap)
+    assert tap["longest"] <= max(SEAM * tap["rate"] // 44100, dry) + 8, (dry, tap)
     hz = _delta(a["out"], b["out"], "cross") / 2 / wall
     assert abs(hz - 1000) < 60, (hz, tap)
     assert tap["peak"] > 1000, tap
@@ -182,10 +212,11 @@ def test_a_station_that_stalls_plays_silence_and_counts_it(tmp_path):
     a, b = snaps[0], snaps[-1]
     assert b["media"]["starved"] > 0, "the stall never reached the decoder: %r" % b["media"]
     assert b["out"]["silences"] >= 1 and b["out"]["silent"] > 0, b["out"]
-    # the sink itself never ran dry through the stall: the silence is what the mix
-    # sent (counted from the first snapshot, so a page that started slow under a
+    # the sink itself never ran dry through the stall but for the machine's holds:
+    # the silence is what the mix sent (counted from the first snapshot, so a page that started slow under a
     # loaded machine's other browsers is not the stall's)
-    assert all(b["sink"][k] == a["sink"][k] for k in ("under", "dup", "gap")), (a["sink"], b["sink"])
+    _underruns(a, b, starves=True)
+    assert all(b["sink"][k] == a["sink"][k] for k in ("dup", "gap")), (a["sink"], b["sink"])
     assert b["out"]["sound"] > snaps[-2]["out"]["sound"], "the tone did not come back: %r" % b
 
 
@@ -199,8 +230,9 @@ def test_a_page_sink_starved_on_purpose_plays_silence_and_counts_the_underrun(tm
     out, snaps = _run(tmp_path, "starve", steps, True)
     _show(snaps)
     a, b = snaps[0], snaps[-1]
-    assert a["sink"]["under"] == 0, a["sink"]
-    assert b["sink"]["under"] >= 1 and b["sink"]["dry"] > 0.2 * b["pcm"]["rate"], b["sink"]
+    # counted from the first snapshot, as the minute's are: the stream's start is not the hold's
+    assert _delta(a["sink"], b["sink"], "under") >= 1, (a["sink"], b["sink"])
+    assert _delta(a["sink"], b["sink"], "dry") > 0.2 * b["pcm"]["rate"], (a["sink"], b["sink"])
     assert b["sink"]["dup"] == 0 and b["sink"]["gap"] == 0, b["sink"]
     # and the wait it starved through is its longest
     assert b["sink"]["lull"] >= 500 and a["sink"]["lull"] < 500, (a["sink"], b["sink"])
@@ -212,25 +244,45 @@ def test_a_page_sink_starved_on_purpose_plays_silence_and_counts_the_underrun(tm
 # own frame keeps nothing of: the face's status is a tuple each pump, and the
 # key and pointer routing over the desk's windows answers in objects. The
 # worker's loop around the steps is the
-# store's sweep once a second (moy_sync.StoreWatcher.sweep: every file's name
+# store's sweep once a second (moy_sync_watch.StoreWatcher.sweep: every file's name
 # and stat, its bytes read only where they changed) and what its pumps hand
 # across. The bounds keep the VM's 4 MB collect threshold half a minute away.
+# The face's pump (dev_media._pump, about 150 B) wakes every PUMP_MS and at
+# most once a frame, so below 20 fps every frame carries one: the step bound
+# holds down to the 5 fps the test asks for.
 STEP_ALLOC_MAX = 768            # bytes a frame
 LOOP_ALLOC_MAX = 160 * 1024     # bytes a second
 
+# The metered window opens once the console's start-up work is over, which
+# lasts a number of frames, not of seconds: the desk's quiet frames warm one
+# cover each (CoverCache.prefetch_tick, a cover's base about 33 KB) and mint
+# the retained buffers (Workstation.frame's idle branch). At 40 fps that is
+# done within a second of the station playing; at 5 fps it ran on into a
+# window opened three seconds in, and a few of its frames among a hundred of
+# half a kilobyte lifted the mean past the bound. Settled: two seconds of at
+# least ten frames whose steps allocated STEP_ALLOC_MAX a frame or less.
+SETTLED = r"""__moyState().then(s => {
+  const w = window.__settled || (window.__settled = []), a = s.alloc, t = performance.now();
+  w.push([t, a.frames, a.step]);
+  while (w.length > 1 && t - w[1][0] >= 2000) w.shift();
+  const frames = a.frames - w[0][1];
+  return t - w[0][0] >= 2000 && frames >= 10 && a.step - w[0][2] <= frames * %d;
+})""" % STEP_ALLOC_MAX
+
 
 def test_a_station_playing_on_behind_the_desk_allocates_within_its_bounds(tmp_path):
-    """Twenty seconds of the station playing behind a still desk, metered:
-    the frames' steps allocate at most STEP_ALLOC_MAX each and the loop
-    around them LOOP_ALLOC_MAX a second."""
+    """Twenty seconds of the station playing behind a still desk, metered
+    once the console has SETTLED: the frames' steps allocate at most
+    STEP_ALLOC_MAX each and the loop around them LOOP_ALLOC_MAX a second."""
     snap = ("__moyState().then(s => 'SNAP ' + JSON.stringify({t: performance.now() / 1000,"
-            " alloc: s.alloc, media: s.media, sink: s.sink}))")
+            " alloc: s.alloc, media: s.media, media_last: s.media_last, sink: s.sink}))")
     steps = lambda station: [                                   # noqa: E731
-        {"wait": 3000}, {"js": snap}, {"wait": 20000}, {"js": snap}]
+        {"waitFor": SETTLED, "timeout": 60000}, {"js": snap}, {"wait": 20000}, {"js": snap}]
     out, snaps = _run(tmp_path, "alloc", steps, False, "?dev=1&desktop=1&meter=1")
     assert len(snaps) == 2, out[-3000:]
     a, b = snaps[0]["alloc"], snaps[1]["alloc"]
-    assert snaps[1]["media"]["state"] == "playing", snaps[1]["media"]
+    assert (snaps[1]["media"] or {}).get("state") == "playing", \
+        (snaps[1]["media"], snaps[1]["media_last"], snaps[1]["sink"])
     wall = snaps[1]["t"] - snaps[0]["t"]
     frames = b["frames"] - a["frames"]
     step = (b["step"] - a["step"]) / max(frames, 1)

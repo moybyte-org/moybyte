@@ -163,7 +163,7 @@ def test_motion_depth_compiles_and_runs():
     world = scenes.world()
     ns = {"actors": world.actors, "move_actor": world.move, "remove_actor": world.remove,
           "move_actor_to": world.move_to, "touching": world.touching,
-          "draw_scene": lambda: None}
+          "draw_scene": lambda: None, "W": 320, "H": 240}
     exec(compile(src, "<t>", "exec"), ns)
     ns["_init"](); ns["_update"](0.016)
     ball = world.actors("ball")[0]

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# os.moybyte.com assembled on this machine, step for step as
-# .github/workflows/pages.yml assembles it, into one folder that any static
+# os.moybyte.com assembled on this machine into one folder that any static
 # host serves (tools/site_deploy_cf.sh sends it to Cloudflare Pages):
 #
 #   tools/site_local.sh [--dev DIR] [--out DIR] [--pull] [--carts DIR] [--r2-local STATE]
 #
 #   /          this checkout's tree, the stable site (run it from master's)
 #   /dev/      the dev tree's, DIR (default: _dev in this checkout, made with
-#              `git worktree add` at origin/dev when absent; --pull moves it
-#              to origin/dev first); its flasher names the images under
-#              /firmware/, which holds each release image once
+#              `git worktree add` at dev when absent; --pull moves it to dev
+#              first); its flasher names the images under /firmware/, which
+#              holds each release image once
+#   /dev/official/  the dev channel's index: the dev tree's official carts
+#              and every board's carts-<board>.json of them, signed with
+#              $MOYBYTE_OTA_SIGNING_KEY (tools/web_pack.py dev-index), which
+#              a dev build (moy_ota.DEV_INDEX) and the dev player read as
+#              their own
 #   /console/  My consoles and the packs, by this tree's tools/os_site.py
 #              when it has one, else the dev tree's
 #   /carts/    moybyte-org/carts' shelf, Get Carts' default index
@@ -23,6 +27,10 @@
 #   /404.html  site/404.html: Cloudflare Pages answers a missing path with it
 #              and a 404, as GitHub Pages does (without one, Pages serves
 #              index.html with a 200 for every missing path)
+#
+# dev and master are each the furthest of the local branch and every
+# remote's (`tools/worktree.py furthest`, which fetches them first): no
+# remote is trusted to be current.
 #
 # The firmware images and the packs come from the rolling releases
 # (firmware-latest, firmware-beta) in the R2 bucket, each folder listed by
@@ -52,7 +60,7 @@ while [ $# -gt 0 ]; do
     --pull) PULL=1; shift ;;
     --carts) CARTS="$2"; shift 2 ;;
     --r2-local) R2=(--r2-local "$(realpath -m "$2")"); shift 2 ;;
-    -h|--help) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "!! unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -70,19 +78,20 @@ command -v node >/dev/null || die "node (22) is not on PATH: the hero's stills n
 command -v google-chrome >/dev/null || die "google-chrome is not on PATH: the hero's stills need it"
 
 # The dev tree: one this script made (or was pointed at), never this checkout.
+furthest() { python3 "${STABLE}/tools/worktree.py" furthest "$1"; }
 if [ ! -e "${DEV}/.git" ]; then
-  note "dev tree: git worktree add ${DEV} at origin/dev"
-  git -C "${STABLE}" fetch -q origin dev || die "cannot fetch origin/dev"
-  git -C "${STABLE}" worktree add -q --detach "${DEV}" origin/dev || die "cannot make ${DEV}"
+  REF="$(furthest dev)" || die "cannot read dev"
+  note "dev tree: git worktree add ${DEV} at ${REF}"
+  git -C "${STABLE}" worktree add -q --detach "${DEV}" "${REF}" || die "cannot make ${DEV}"
 elif [ "${PULL}" = 1 ]; then
   [ -z "$(git -C "${DEV}" status --porcelain --untracked-files=no)" ] \
     || die "${DEV} has local changes: --pull would drop them"
-  git -C "${DEV}" fetch -q origin dev && git -C "${DEV}" checkout -q --detach origin/dev \
-    || die "cannot move ${DEV} to origin/dev"
+  REF="$(furthest dev)" && git -C "${DEV}" checkout -q --detach "${REF}" \
+    || die "cannot move ${DEV} to dev"
 fi
-git -C "${STABLE}" fetch -q origin master 2>/dev/null
-[ "$(git -C "${STABLE}" rev-parse HEAD)" = "$(git -C "${STABLE}" rev-parse origin/master 2>/dev/null)" ] \
-  || echo "!! ${STABLE} is not at origin/master: the stable site is its tree as it stands"
+MASTER="$(furthest master 2>/dev/null)"
+[ -n "${MASTER}" ] && [ "$(git -C "${STABLE}" rev-parse HEAD)" = "$(git -C "${STABLE}" rev-parse "${MASTER}")" ] \
+  || echo "!! ${STABLE} is not at master (${MASTER:-none}): the stable site is its tree as it stands"
 note "stable: $(git -C "${STABLE}" log -1 --format='%h %cs %s' | cut -c1-90)"
 note "dev:    $(git -C "${DEV}" log -1 --format='%h %cs %s' | cut -c1-90)"
 
@@ -136,6 +145,17 @@ share=(); grep -q -- --share-firmware "${DEV}/site/build.py" && share=(--share-f
 (cd "${STABLE}" && "${PY}" "${DEV}/site/build.py" --channel dev --out "${OUT}/dev" \
    --firmware "${DEV}/dist/ci-firmware" "${share[@]}") \
   || { rm -rf "${OUT:?}/dev"; MISSING+=("/dev/ (the dev tree's site/build.py failed)"); }
+
+step "the dev channel's index"
+if [ -d "${OUT}/dev" ]; then
+  rm -rf "${OUT:?}/dev/official"
+  if grep -q dev-index "${DEV}/tools/web_pack.py"; then
+    (cd "${DEV}" && "${PY}" tools/web_pack.py dev-index "${OUT}/dev/official") \
+      || { rm -rf "${OUT:?}/dev/official"; MISSING+=("/dev/official/ (the dev channel's index; it is signed with MOYBYTE_OTA_SIGNING_KEY)"); }
+  else
+    echo "!! the dev tree's tools/web_pack.py has no dev-index: no /dev/official/"
+  fi
+fi
 
 step "My consoles and the packs"
 tree="${STABLE}"; [ -f "${tree}/tools/os_site.py" ] || tree="${DEV}"

@@ -29,6 +29,7 @@
 #include "moy_edge.h"
 #include "moy_hid.h"
 #include "moy_input.h"
+#include "moy_tpad.h"
 
 #include "modmoy_input_face.h"
 
@@ -319,6 +320,12 @@ static mp_obj_t table_add_key_repeats(mp_obj_t self_in, mp_obj_t ev, mp_obj_t n)
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(table_add_key_repeats_obj, table_add_key_repeats);
 
+static mp_obj_t table_add_wheel(mp_obj_t self_in, mp_obj_t dx, mp_obj_t dy) {
+    moy_input_add_wheel(table_of(self_in)->t, (int32_t)mp_obj_get_int(dx), (int32_t)mp_obj_get_int(dy));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(table_add_wheel_obj, table_add_wheel);
+
 static mp_obj_t table_set_repeat(mp_obj_t self_in, mp_obj_t delay, mp_obj_t rate) {
     moy_input_set_repeat(table_of(self_in)->t, mp_obj_get_int(delay), mp_obj_get_int(rate));
     return mp_const_none;
@@ -476,6 +483,8 @@ static MP_DEFINE_CONST_FUN_OBJ_3(table_set_button_obj, table_set_button);
 
 static mp_obj_t table_apply_pointer(mp_obj_t self_in, mp_obj_t ptr);
 static MP_DEFINE_CONST_FUN_OBJ_2(table_apply_pointer_obj, table_apply_pointer);
+static mp_obj_t table_contacts(mp_obj_t self_in, mp_obj_t ptr, mp_obj_t buf);
+static MP_DEFINE_CONST_FUN_OBJ_3(table_contacts_obj, table_contacts);
 
 // -- the event rings: readers (moy_input.h) -------------------------------------------
 
@@ -736,6 +745,7 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     { MP_ROM_QSTR(MP_QSTR_steps), MP_ROM_PTR(&table_steps_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_add_steps), MP_ROM_PTR(&table_add_steps_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_add_key_repeats), MP_ROM_PTR(&table_add_key_repeats_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_add_wheel), MP_ROM_PTR(&table_add_wheel_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_set_repeat), MP_ROM_PTR(&table_set_repeat_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_any_held), MP_ROM_PTR(&table_any_held_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_any_pressed), MP_ROM_PTR(&table_any_pressed_obj) }, \
@@ -747,6 +757,7 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     { MP_ROM_QSTR(MP_QSTR_multi), MP_ROM_PTR(&table_multi_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_news), MP_ROM_PTR(&table_news_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_apply_pointer), MP_ROM_PTR(&table_apply_pointer_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_contacts), MP_ROM_PTR(&table_contacts_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_set_button), MP_ROM_PTR(&table_set_button_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_set_held), MP_ROM_PTR(&table_set_button_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_reader), MP_ROM_PTR(&table_reader_obj) }, \
@@ -964,6 +975,30 @@ static mp_obj_t source_point(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(source_point_obj, 4, 6, source_point);
 
+// contacts(seq): this source's contact set, each item (x, y, id, flags) in
+// glass coordinates, ids from contact_id().
+static mp_obj_t source_contacts(mp_obj_t self_in, mp_obj_t seq) {
+    input_source_obj_t *o = MP_OBJ_TO_PTR(self_in);
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(seq, &n, &items);
+    moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    if (n > MOY_INPUT_CONTACTS) {
+        n = MOY_INPUT_CONTACTS;
+    }
+    for (size_t i = 0; i < n; i++) {
+        mp_obj_t *f;
+        mp_obj_get_array_fixed_n(items[i], 4, &f);
+        c[i].x = coord(f[0]);
+        c[i].y = coord(f[1]);
+        c[i].id = (uint32_t)mp_obj_get_int_truncated(f[2]);
+        c[i].flags = (uint8_t)mp_obj_get_int(f[3]);
+    }
+    check(moy_input_contacts(table_of(MP_OBJ_FROM_PTR(o->table))->t, o->h, c, (uint8_t)n));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(source_contacts_obj, source_contacts);
+
 static mp_obj_t source_held_names(mp_obj_t self_in) {
     input_source_obj_t *o = MP_OBJ_TO_PTR(self_in);
     return names_set(moy_input_source_held(table_of(MP_OBJ_FROM_PTR(o->table))->t, o->h));
@@ -1017,6 +1052,7 @@ static const mp_rom_map_elem_t source_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_scroll), MP_ROM_PTR(&source_scroll_obj) },
     { MP_ROM_QSTR(MP_QSTR_held_names), MP_ROM_PTR(&source_held_names_obj) },
     { MP_ROM_QSTR(MP_QSTR_point), MP_ROM_PTR(&source_point_obj) },
+    { MP_ROM_QSTR(MP_QSTR_contacts), MP_ROM_PTR(&source_contacts_obj) },
 };
 static MP_DEFINE_CONST_DICT(source_locals, source_locals_table);
 
@@ -1159,6 +1195,7 @@ static bool *pointer_flag(moy_input_ptr_t *p, qstr attr) {
     switch (attr) {
         case MP_QSTR_click: return &p->click;
         case MP_QSTR_down: return &p->down;
+        case MP_QSTR_cancel: return &p->cancel;
         case MP_QSTR_hovers: return &p->hovers;
         case MP_QSTR_fresh: return &p->fresh;
         case MP_QSTR_visible: return &p->visible;
@@ -1212,6 +1249,17 @@ moy_input_ptr_t *moy_input_pointer_ptr(mp_obj_t o) {
     return &((input_pointer_obj_t *)MP_OBJ_TO_PTR(o))->p;
 }
 
+bool moy_input_pointer_at(mp_obj_t o, int32_t *x, int32_t *y, bool *shown) {
+    const moy_input_ptr_t *p = moy_input_pointer_ptr(o);
+    if (p == NULL) {
+        return false;
+    }
+    *x = p->x;
+    *y = p->y;
+    *shown = p->visible && p->touched;
+    return true;
+}
+
 // apply_pointer(pointer) -> P_HELD | P_CLICK: the frame's sample into it.
 static mp_obj_t table_apply_pointer(mp_obj_t self_in, mp_obj_t ptr) {
     if (!mp_obj_is_type(ptr, &input_pointer_type)) {
@@ -1219,6 +1267,35 @@ static mp_obj_t table_apply_pointer(mp_obj_t self_in, mp_obj_t ptr) {
     }
     input_pointer_obj_t *po = MP_OBJ_TO_PTR(ptr);
     return MP_OBJ_NEW_SMALL_INT(moy_input_ptr_apply(table_of(self_in)->t, &po->p, now_ms()));
+}
+
+// contacts(pointer, buf) -> n: the frame's contacts in the pointer's surface,
+// each written into buf[i], a list of four kept by the caller: x, y, id,
+// flags (C_EDGE, C_PRIMARY). Nothing is allocated.
+static mp_obj_t table_contacts(mp_obj_t self_in, mp_obj_t ptr, mp_obj_t buf) {
+    if (!mp_obj_is_type(ptr, &input_pointer_type)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("contacts: not a Pointer"));
+    }
+    size_t cap;
+    mp_obj_t *rows;
+    mp_obj_get_array(buf, &cap, &rows);
+    moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    uint8_t n = moy_input_ptr_contacts(table_of(self_in)->t,
+                                       &((input_pointer_obj_t *)MP_OBJ_TO_PTR(ptr))->p, c,
+                                       cap < MOY_INPUT_CONTACTS ? (uint8_t)cap : MOY_INPUT_CONTACTS);
+    for (uint8_t i = 0; i < n; i++) {
+        size_t k;
+        mp_obj_t *row;
+        mp_obj_get_array(rows[i], &k, &row);
+        if (k < 4) {
+            mp_raise_ValueError(MP_ERROR_TEXT("contacts: a row of four"));
+        }
+        row[0] = MP_OBJ_NEW_SMALL_INT(c[i].x);
+        row[1] = MP_OBJ_NEW_SMALL_INT(c[i].y);
+        row[2] = mp_obj_new_int_from_uint(c[i].id);
+        row[3] = MP_OBJ_NEW_SMALL_INT(c[i].flags);
+    }
+    return MP_OBJ_NEW_SMALL_INT(n);
 }
 
 // -- the pointer a cart sees ---------------------------------------------------------
@@ -1289,6 +1366,55 @@ static mp_obj_t input_pointer_state(mp_obj_t inp, mp_obj_t out) {
     return out;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(input_pointer_state_obj, input_pointer_state);
+
+// slots_frame(state, rows, n, w, h): the frame's contacts into a cart's
+// slots (moy_input.h, CART SLOTS). `state` is the reader's SLOT_WORDS int32
+// (an array('i')); rows[i] is [x, y, id, flags] in the cart's canvas, as
+// table.contacts writes them, the reader's C_OUT marked. Nothing is allocated.
+static mp_obj_t input_slots_frame(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t st;
+    mp_get_buffer_raise(a[0], &st, MP_BUFFER_RW);
+    if (st.len < MOY_INPUT_SLOT_WORDS * sizeof(int32_t)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("slots_frame: state of SLOT_WORDS"));
+    }
+    size_t cap;
+    mp_obj_t *rows;
+    mp_obj_get_array(a[1], &cap, &rows);
+    mp_int_t n = mp_obj_get_int(a[2]);
+    if (n < 0 || (size_t)n > cap || n > (mp_int_t)MOY_INPUT_CONTACTS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("slots_frame: n"));
+    }
+    moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    for (mp_int_t i = 0; i < n; i++) {
+        size_t k;
+        mp_obj_t *row;
+        mp_obj_get_array(rows[i], &k, &row);
+        if (k < 4) {
+            mp_raise_ValueError(MP_ERROR_TEXT("slots_frame: a row of four"));
+        }
+        c[i].x = (int32_t)mp_obj_get_int(row[0]);
+        c[i].y = (int32_t)mp_obj_get_int(row[1]);
+        c[i].id = (uint32_t)mp_obj_get_int_truncated(row[2]);
+        c[i].flags = (uint8_t)mp_obj_get_int(row[3]);
+    }
+    moy_input_slots_frame((int32_t *)st.buf, c, (uint8_t)n, (int32_t)mp_obj_get_int(a[3]),
+                          (int32_t)mp_obj_get_int(a[4]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(input_slots_frame_obj, 5, 5, input_slots_frame);
+
+// slots_tick(state): a tick read the slots (moy_input.h, CART SLOTS).
+static mp_obj_t input_slots_tick(mp_obj_t state) {
+    mp_buffer_info_t st;
+    mp_get_buffer_raise(state, &st, MP_BUFFER_RW);
+    if (st.len < MOY_INPUT_SLOT_WORDS * sizeof(int32_t)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("slots_tick: state of SLOT_WORDS"));
+    }
+    moy_input_slots_tick((int32_t *)st.buf);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(input_slots_tick_obj, input_slots_tick);
 
 // -- the board's drivers (moy_input_task.c) ------------------------------------------
 //
@@ -1402,11 +1528,22 @@ typedef struct {
     mp_obj_t out;                   // [x, y, edge], rewritten by every poll
 } input_touch_obj_t;
 
+// The frame's touch into the kernel table's "touch" source: the pointer's
+// sample and the contact set.
+static void touch_frame(input_touch_obj_t *o, moy_input_t *t, uint32_t now, moy_touch_pt_t *pt) {
+    moy_touchdev_poll(o->d, now, pt);
+    moy_input_point(t, o->src, pt->x, pt->y, pt->down, pt->edge, o->d->held.fresh);
+    if (pt->cancel) {
+        moy_input_point_cancel(t, o->src);
+    }
+    moy_input_contact_t c[MOY_TOUCH_CONTACTS];
+    moy_input_contacts(t, o->src, c, moy_touch_contacts(&o->d->set, c));
+}
+
 static mp_obj_t touch_poll(mp_obj_t self_in) {
     input_touch_obj_t *o = MP_OBJ_TO_PTR(self_in);
     moy_touch_pt_t pt;
-    moy_touchdev_poll(o->d, now_ms(), &pt);
-    moy_input_point(moy_input_kernel(), o->src, pt.x, pt.y, pt.down, pt.edge, o->d->held.fresh);
+    touch_frame(o, moy_input_kernel(), now_ms(), &pt);
     if (!pt.down) {
         return mp_const_none;
     }
@@ -1431,6 +1568,8 @@ static int32_t *touch_knob(moy_touchdev_t *d, qstr attr) {
         case MP_QSTR_raw_h: return &d->map.raw_h;
         case MP_QSTR_raw_x0: return &d->map.raw_x0;
         case MP_QSTR_raw_y0: return &d->map.raw_y0;
+        case MP_QSTR_edge_w: return &d->map.edge_w;
+        case MP_QSTR_edge_h: return &d->map.edge_h;
         default: return NULL;
     }
 }
@@ -1444,11 +1583,53 @@ static bool *touch_flag(moy_touchdev_t *d, qstr attr) {
     }
 }
 
+// `edges`, THE EDGES' bands (moy_touch.h): four edges, each a tuple of
+// (bound, gain) pairs, x's low and high end then y's.
+static mp_obj_t touch_edges_get(const moy_touch_map_t *m) {
+    mp_obj_t e[4];
+    for (int k = 0; k < 4; k++) {
+        mp_obj_t b[MOY_TOUCH_EDGE_BANDS];
+        size_t n = 0;
+        while (n < MOY_TOUCH_EDGE_BANDS && m->edges[k].at[n]) {
+            mp_obj_t pr[2] = {MP_OBJ_NEW_SMALL_INT(m->edges[k].at[n]),
+                              MP_OBJ_NEW_SMALL_INT(m->edges[k].gain[n])};
+            b[n++] = mp_obj_new_tuple(2, pr);
+        }
+        e[k] = mp_obj_new_tuple(n, b);
+    }
+    return mp_obj_new_tuple(4, e);
+}
+
+static void touch_edges_set(moy_touch_map_t *m, mp_obj_t v) {
+    moy_touch_edge_t edges[4];
+    memset(edges, 0, sizeof(edges));
+    mp_obj_t *e, *b, *pr;
+    mp_obj_get_array_fixed_n(v, 4, &e);
+    for (int k = 0; k < 4; k++) {
+        size_t n;
+        mp_obj_get_array(e[k], &n, &b);
+        if (n > MOY_TOUCH_EDGE_BANDS) {
+            mp_raise_ValueError(MP_ERROR_TEXT("too many bands"));
+        }
+        for (size_t i = 0; i < n; i++) {
+            mp_obj_get_array_fixed_n(b[i], 2, &pr);
+            edges[k].at[i] = (uint16_t)mp_obj_get_int(pr[0]);
+            edges[k].gain[i] = (uint16_t)mp_obj_get_int(pr[1]);
+        }
+    }
+    memcpy(m->edges, edges, sizeof(edges));
+}
+
 static void touch_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     moy_touchdev_t *d = ((input_touch_obj_t *)MP_OBJ_TO_PTR(self_in))->d;
     int32_t *knob = touch_knob(d, attr);
     bool *flag = knob ? NULL : touch_flag(d, attr);
     if (dest[0] == MP_OBJ_SENTINEL) {
+        if (dest[1] != MP_OBJ_NULL && attr == MP_QSTR_edges) {
+            touch_edges_set(&d->map, dest[1]);
+            dest[0] = MP_OBJ_NULL;
+            return;
+        }
         if (dest[1] != MP_OBJ_NULL && (knob || flag)) {
             if (knob) {
                 *knob = mp_obj_get_int(dest[1]);
@@ -1471,9 +1652,29 @@ static void touch_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         return;
     }
     switch (attr) {
+        case MP_QSTR_edges: dest[0] = touch_edges_get(&d->map); break;
         case MP_QSTR_available: dest[0] = mp_obj_new_bool(d->available); break;
         case MP_QSTR_fresh: dest[0] = mp_obj_new_bool(d->held.fresh); break;
         case MP_QSTR_fingers: dest[0] = MP_OBJ_NEW_SMALL_INT(d->fingers); break;
+        case MP_QSTR_max: dest[0] = MP_OBJ_NEW_SMALL_INT(d->set.max); break;
+        case MP_QSTR_large: dest[0] = mp_obj_new_bool(d->set.large); break;
+        case MP_QSTR_contacts: {
+            // every contact, rejected ones too: (x, y, id, size, flags), the
+            // size None where the chip reports none
+            mp_obj_t l = mp_obj_new_list(0, NULL);
+            for (uint8_t i = 0; i < d->set.n; i++) {
+                const moy_touch_contact_t *c = &d->set.c[i];
+                mp_obj_t t[5] = {
+                    MP_OBJ_NEW_SMALL_INT(c->x), MP_OBJ_NEW_SMALL_INT(c->y),
+                    mp_obj_new_int_from_uint(c->id),
+                    c->size == MOY_TOUCH_SIZE_NONE ? mp_const_none : MP_OBJ_NEW_SMALL_INT(c->size),
+                    MP_OBJ_NEW_SMALL_INT(c->flags),
+                };
+                mp_obj_list_append(l, mp_obj_new_tuple(5, t));
+            }
+            dest[0] = l;
+            break;
+        }
         case MP_QSTR_loaded: dest[0] = mp_obj_new_int_from_uint(d->loaded); break;
         case MP_QSTR_gsl_ms: dest[0] = mp_obj_new_int_from_uint(d->gsl_ms); break;
         case MP_QSTR_gsl_tries: dest[0] = MP_OBJ_NEW_SMALL_INT(d->gsl_tries); break;
@@ -1632,16 +1833,17 @@ static mp_obj_t input_gamepad(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(input_gamepad_obj, input_gamepad);
 
-// ble() -> the BLE HID keyboard, or None where the board takes no BLE: the
-//   kernel's central (moy_ble_task.c over moy_hid.c), writing the kernel
-//   table's "ble" source. start() brings the radio up; poll() takes the
-//   reports since the last frame into the source (before begin_frame); the
-//   Settings panel's verbs are queued for NimBLE's host task.
+// ble() -> the BLE HID central, or None where the board takes no BLE: the
+//   kernel's central (moy_ble_task.c over moy_hid.c), its paired peripherals'
+//   links writing the kernel table's "ble" source. start() brings the radio
+//   up; poll() takes the reports since the last frame into the source (before
+//   begin_frame); the Settings panel's verbs are queued for NimBLE's host
+//   task. `budget` is (links at once, peripherals paired), NimBLE's
+//   configuration's on this board, and `links` how many are up.
 
 typedef struct {
     mp_obj_base_t base;
     moy_hid_t *h;
-    bool left;                      // the mouse's left button at the last apply
 } input_ble_obj_t;
 
 static mp_obj_t ble_str_or_none(const char *s) {
@@ -1654,7 +1856,12 @@ static mp_obj_t ble_addr(const moy_hid_addr_t *a) {
 }
 
 static mp_obj_t ble_state(const moy_hid_t *h) {
-    return mp_obj_new_str(MOY_HID_STATES[h->state], strlen(MOY_HID_STATES[h->state]));
+    const char *s = MOY_HID_STATES[moy_hid_state(h)];
+    return mp_obj_new_str(s, strlen(s));
+}
+
+static mp_obj_t ble_name(const moy_hid_t *h) {
+    return ble_str_or_none(moy_hid_text(h, 0));
 }
 
 static moy_hid_t *ble_of(mp_obj_t self_in) {
@@ -1681,23 +1888,26 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ble_poll_obj, ble_poll);
 
 static mp_obj_t ble_status(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
-    mp_obj_t t[3] = {ble_state(h), ble_str_or_none(h->name), mp_const_none};
+    mp_obj_t t[3] = {ble_state(h), ble_name(h), mp_const_none};
     return mp_obj_new_tuple(3, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_status_obj, ble_status);
 
 static mp_obj_t ble_settings_status(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
+    moy_hid_addr_t first;
+    bool paired = moy_hid_pref(h, &first);
     mp_obj_t t[5] = {
-        mp_obj_new_bool(h->enabled), ble_state(h), ble_str_or_none(h->name),
-        h->has_pref ? ble_addr(&h->pref) : mp_const_none, ble_str_or_none(h->error),
+        mp_obj_new_bool(h->enabled), ble_state(h), ble_name(h),
+        paired ? ble_addr(&first) : mp_const_none, ble_str_or_none(h->error),
     };
     return mp_obj_new_tuple(5, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_settings_status_obj, ble_settings_status);
 
-// ((address, name, rssi, preferred, connected), ...) in display order; the
-// address is opaque to the shell, which hands it back to connect_device.
+// ((address, name, rssi, paired, connected), ...) in display order, the
+// paired peripherals first; the address is opaque to the shell, which hands
+// it back to connect_device and forget_device.
 static mp_obj_t ble_settings_devices(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
     moy_hid_dev_t devs[MOY_HID_DEVICES];
@@ -1708,10 +1918,16 @@ static mp_obj_t ble_settings_devices(mp_obj_t self_in) {
     mp_obj_t rows[MOY_HID_DEVICES];
     for (uint8_t i = 0; i < n; i++) {
         moy_hid_dev_t *d = &devs[i];
-        bool pref = h->has_pref && d->addr.type == h->pref.type
-                    && memcmp(d->addr.a, h->pref.a, 6) == 0;
-        bool conn = h->conn >= 0 && h->has_cand && d->addr.type == h->cand.type
-                    && memcmp(d->addr.a, h->cand.a, 6) == 0;
+        bool pref = false, conn = false;
+        moy_hid_addr_t a;
+        char name[MOY_HID_NAME];
+        uint8_t link;
+        for (uint8_t k = 0; moy_hid_peer(h, k, &a, name, &link); k++) {
+            if (a.type == d->addr.type && memcmp(a.a, d->addr.a, 6) == 0) {
+                pref = true;
+                conn = link == MOY_HID_READY;
+            }
+        }
         mp_obj_t row[5] = {ble_addr(&d->addr), mp_obj_new_str(d->name, strlen(d->name)),
                            MP_OBJ_NEW_SMALL_INT(d->rssi), mp_obj_new_bool(pref),
                            mp_obj_new_bool(conn)};
@@ -1771,6 +1987,30 @@ static mp_obj_t ble_forget(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_forget_obj, ble_forget);
 
+// forget_device(address) -> whether it was paired: its link, its bond and
+// its row go, the other peripherals stay.
+static mp_obj_t ble_forget_device(mp_obj_t self_in, mp_obj_t address) {
+    moy_hid_t *h = ble_of(self_in);
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(address, &n, &items);
+    mp_buffer_info_t bi;
+    if (n != 2 || !mp_get_buffer(items[1], &bi, MP_BUFFER_READ) || bi.len != 6) {
+        return mp_const_false;
+    }
+    moy_hid_addr_t a = {.type = (uint8_t)mp_obj_get_int(items[0])};
+    memcpy(a.a, bi.buf, 6);
+    moy_hid_addr_t p;
+    char name[MOY_HID_NAME];
+    uint8_t link;
+    bool paired = false;
+    for (uint8_t k = 0; moy_hid_peer(h, k, &p, name, &link); k++) {
+        paired = paired || (p.type == a.type && memcmp(p.a, a.a, 6) == 0);
+    }
+    return mp_obj_new_bool(paired && moy_ble_verb(MOY_BLE_FORGET_ONE, &a));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ble_forget_device_obj, ble_forget_device);
+
 static mp_obj_t ble_scan(mp_obj_t self_in) {
     moy_hid_t *h = ble_of(self_in);
     return mp_obj_new_bool(h->available && h->enabled && moy_ble_verb(MOY_BLE_SCAN, NULL));
@@ -1783,28 +2023,29 @@ static mp_obj_t ble_set_player(mp_obj_t self_in, mp_obj_t slot) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_set_player_obj, ble_set_player);
 
-// apply_mouse(pointer) -> True while a mouse is connected: its motion since the
-// last frame moves the pointer, which a mouse never lets expire (hovers), and
-// its left button is the "ble" source's pointer sample -- down, and the press
-// edge -- for the merge. Before begin_frame, like poll().
+// pad() -> whether a ready link is a pad (moy_hid_is_pad).
+static mp_obj_t ble_pad(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_hid_is_pad(ble_of(self_in)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ble_pad_obj, ble_pad);
+
+// pads() -> the pads linked: bit k pad source k ("blepad", "blepad2"), bit 2
+// a pad read into "ble" (moy_hid_pads).
+static mp_obj_t ble_pads(mp_obj_t self_in) {
+    return mp_obj_new_int_from_uint(moy_hid_pads(ble_of(self_in)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ble_pads_obj, ble_pads);
+
+// apply_mouse(pointer) -> True while a mouse is connected: its frame on the
+// "ble" source (moy_hid_pointer). Before begin_frame, like poll().
 static mp_obj_t ble_apply_mouse(mp_obj_t self_in, mp_obj_t ptr) {
-    input_ble_obj_t *o = MP_OBJ_TO_PTR(self_in);
-    int32_t dx, dy;
-    uint8_t buttons;
-    if (!moy_hid_take_mouse(o->h, &dx, &dy, &buttons) || !mp_obj_is_type(ptr, &input_pointer_type)) {
-        o->left = false;
+    moy_hid_t *h = ble_of(self_in);
+    if (!mp_obj_is_type(ptr, &input_pointer_type)) {
+        moy_hidin_pointer(&h->in, false, h->table, h->src, NULL, now_ms());
         return mp_const_false;
     }
-    moy_input_ptr_t *p = &((input_pointer_obj_t *)MP_OBJ_TO_PTR(ptr))->p;
-    uint32_t now = now_ms();
-    if (dx || dy) {
-        moy_input_ptr_move(p, dx, dy, now);
-    }
-    p->hovers = true;
-    bool left = (buttons & 1) != 0;
-    moy_input_point(o->h->table, o->h->src, p->x, p->y, left, left && !o->left, true);
-    o->left = left;
-    return mp_const_true;
+    return mp_obj_new_bool(moy_hid_pointer(h, &((input_pointer_obj_t *)MP_OBJ_TO_PTR(ptr))->p,
+                                           now_ms()));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_apply_mouse_obj, ble_apply_mouse);
 
@@ -1843,8 +2084,11 @@ static const mp_rom_map_elem_t ble_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_discover_devices), MP_ROM_PTR(&ble_discover_obj) },
     { MP_ROM_QSTR(MP_QSTR_connect_device), MP_ROM_PTR(&ble_connect_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget), MP_ROM_PTR(&ble_forget_obj) },
+    { MP_ROM_QSTR(MP_QSTR_forget_device), MP_ROM_PTR(&ble_forget_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_scan), MP_ROM_PTR(&ble_scan_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_player), MP_ROM_PTR(&ble_set_player_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pad), MP_ROM_PTR(&ble_pad_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pads), MP_ROM_PTR(&ble_pads_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_game_mode), MP_ROM_PTR(&ble_set_game_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_fast_status), MP_ROM_PTR(&ble_fast_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_trace), MP_ROM_PTR(&ble_trace_obj) },
@@ -1859,18 +2103,29 @@ static void ble_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     switch (attr) {
         case MP_QSTR_available: dest[0] = mp_obj_new_bool(h->available); break;
         case MP_QSTR_state: dest[0] = ble_state(h); break;
-        case MP_QSTR_name: dest[0] = ble_str_or_none(h->name); break;
+        case MP_QSTR_name: dest[0] = ble_name(h); break;
         case MP_QSTR_error: dest[0] = ble_str_or_none(h->error); break;
         case MP_QSTR_passkey: dest[0] = mp_const_none; break;
         case MP_QSTR_settings_capable: dest[0] = mp_const_true; break;
         case MP_QSTR_notify_count: dest[0] = mp_obj_new_int_from_uint(h->notify_count); break;
-        case MP_QSTR_protocol:
-            dest[0] = h->protocol == 1 ? MP_OBJ_NEW_QSTR(MP_QSTR_boot)
-                      : h->protocol == 2 ? MP_OBJ_NEW_QSTR(MP_QSTR_report) : mp_const_none;
+        case MP_QSTR_protocol: {
+            int32_t p = moy_hid_int(h, 1);
+            dest[0] = p == 1 ? MP_OBJ_NEW_QSTR(MP_QSTR_boot)
+                      : p == 2 ? MP_OBJ_NEW_QSTR(MP_QSTR_report) : mp_const_none;
             break;
-        case MP_QSTR_conn_interval_ms:
-            dest[0] = h->interval ? mp_obj_new_float((mp_float_t)h->interval * (mp_float_t)1.25) : mp_const_none;
+        }
+        case MP_QSTR_conn_interval_ms: {
+            int32_t itvl = moy_hid_int(h, 7);
+            dest[0] = itvl ? mp_obj_new_float((mp_float_t)itvl * (mp_float_t)1.25) : mp_const_none;
             break;
+        }
+        case MP_QSTR_links: dest[0] = MP_OBJ_NEW_SMALL_INT(moy_hid_int(h, 8)); break;
+        case MP_QSTR_budget: {
+            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(moy_hid_int(h, 9)),
+                             MP_OBJ_NEW_SMALL_INT(moy_hid_int(h, 11))};
+            dest[0] = mp_obj_new_tuple(2, t);
+            break;
+        }
         default: dest[1] = MP_OBJ_SENTINEL; break;
     }
 }
@@ -2014,6 +2269,49 @@ static MP_DEFINE_CONST_FUN_OBJ_0(input_ball_coast_obj, input_ball_coast);
 #include "moy_loop.h"
 #pragma weak moy_loop_vm
 
+// The USB host's console input (native/moy_usb/moy_usb.h), weak: an image
+// without the USB host has none.
+moy_hidin_t *moy_usb_hidin(void);
+uint32_t moy_usb_hidin_source(void);
+uint32_t moy_usb_hidin_mice(void);
+void moy_usb_hidin_taken(void);
+moy_hidin_t *moy_usb_pad(int k, uint32_t *src);
+#pragma weak moy_usb_hidin
+#pragma weak moy_usb_pad
+#pragma weak moy_usb_hidin_source
+#pragma weak moy_usb_hidin_mice
+#pragma weak moy_usb_hidin_taken
+
+// THE POINTER AHEAD (moy_input.h): moy_hidin_ahead over the mice the loop
+// takes from -- the USB host's (moy_usb_hidin, the kernel's) and the BLE
+// mouse's (`s_ahead_ble`, the kernel's moy_hid, named while the loop binds
+// it) -- against the loop's pointer stage, which takes their motion and
+// moves the pointer between two steps of `s_ahead_seq` (odd while it runs).
+static uint32_t s_ahead_seq;
+#if MOY_INPUT_DRIVERS
+static moy_hidin_t *s_ahead_ble;
+#endif
+
+bool moy_input_pointer_ahead(mp_obj_t o, int32_t *x, int32_t *y, bool *shown) {
+    const moy_input_ptr_t *p = moy_input_pointer_ptr(o);
+    if (p == NULL) {
+        return false;
+    }
+    uint32_t seq = __atomic_load_n(&s_ahead_seq, __ATOMIC_ACQUIRE);
+    if (seq & 1u) {
+        return false;
+    }
+    #if MOY_INPUT_DRIVERS
+    moy_hidin_t *in[2] = { moy_usb_hidin != NULL ? moy_usb_hidin() : NULL,
+                           __atomic_load_n(&s_ahead_ble, __ATOMIC_ACQUIRE) };
+    moy_hidin_ahead(in, 2, p, x, y, shown);
+    #else
+    moy_hidin_ahead(NULL, 0, p, x, y, shown);
+    #endif
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    return __atomic_load_n(&s_ahead_seq, __ATOMIC_RELAXED) == seq;
+}
+
 static void loop_inputs_down(uint32_t now, bool *active) {
     moy_input_t *t = moy_input_kernel();
     if (t == NULL) {
@@ -2045,29 +2343,33 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     if (!s_kick_tail) {
         moy_input_board_kick();
     }
+    __atomic_add_fetch(&s_ahead_seq, 1u, __ATOMIC_ACQ_REL);
     #if MOY_INPUT_DRIVERS
+    moy_hidin_t *ble = NULL;
     if (o[LOOP_BLE] != MP_OBJ_NULL) {
-        input_ble_obj_t *b = MP_OBJ_TO_PTR(o[LOOP_BLE]);
-        moy_hid_frame(b->h);
-        int32_t dx, dy;
-        uint8_t buttons;
-        if (moy_hid_take_mouse(b->h, &dx, &dy, &buttons)) {
-            if (dx || dy) {
-                moy_input_ptr_move(p, dx, dy, now);
-            }
-            p->hovers = true;
-            bool left = (buttons & 1) != 0;
-            moy_input_point(b->h->table, b->h->src, p->x, p->y, left, left && !b->left, true);
-            b->left = left;
-        } else {
-            b->left = false;
+        moy_hid_t *h = ((input_ble_obj_t *)MP_OBJ_TO_PTR(o[LOOP_BLE]))->h;
+        moy_hid_frame(h);
+        moy_hid_pointer(h, p, now);
+        ble = &h->in;
+    }
+    __atomic_store_n(&s_ahead_ble, ble, __ATOMIC_RELEASE);
+    // The USB host's keyboards and mice (native/moy_usb), where the image
+    // has it and the console's input over it is on.
+    moy_hidin_t *usb = moy_usb_hidin != NULL ? moy_usb_hidin() : NULL;
+    if (usb != NULL) {
+        uint32_t src = moy_usb_hidin_source();
+        moy_hidin_frame(usb, t, src);
+        moy_hidin_pointer(usb, moy_usb_hidin_mice() > 0, t, src, p, now);
+        moy_usb_hidin_taken();
+        // and its pads, each its own source (moy_usb.h's A PAD)
+        moy_hidin_t *pad;
+        for (int k = 0; (pad = moy_usb_pad(k, &src)) != NULL; k++) {
+            moy_hidin_frame(pad, t, src);
         }
     }
     if (o[LOOP_TOUCH] != MP_OBJ_NULL) {
-        input_touch_obj_t *tc = MP_OBJ_TO_PTR(o[LOOP_TOUCH]);
         moy_touch_pt_t pt;
-        moy_touchdev_poll(tc->d, now, &pt);
-        moy_input_point(t, tc->src, pt.x, pt.y, pt.down, pt.edge, tc->d->held.fresh);
+        touch_frame(MP_OBJ_TO_PTR(o[LOOP_TOUCH]), t, now, &pt);
     }
     #endif
     moy_input_begin_frame(t, now);
@@ -2088,6 +2390,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     }
     #endif
     int f = moy_input_ptr_apply(t, p, now);
+    __atomic_add_fetch(&s_ahead_seq, 1u, __ATOMIC_ACQ_REL);
     uint32_t h, pr;
     moy_input_masks(t, MOY_INPUT_UNION, &h, &pr);
     *click = ball_click || (f & MOY_INPUT_P_CLICK) != 0;
@@ -2154,6 +2457,8 @@ static const mp_rom_map_elem_t moy_input_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_edge), MP_ROM_PTR(&input_edge_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_pointer_state), MP_ROM_PTR(&input_pointer_state_obj) },
+    { MP_ROM_QSTR(MP_QSTR_slots_frame), MP_ROM_PTR(&input_slots_frame_obj) },
+    { MP_ROM_QSTR(MP_QSTR_slots_tick), MP_ROM_PTR(&input_slots_tick_obj) },
     #if MOY_INPUT_DRIVERS
     { MP_ROM_QSTR(MP_QSTR_keyboard), MP_ROM_PTR(&input_keyboard_obj) },
     { MP_ROM_QSTR(MP_QSTR_touch), MP_ROM_PTR(&input_touch_obj) },

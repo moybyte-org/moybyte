@@ -74,16 +74,21 @@ name: Web console E2E
 #                                  and a successful one.
 #   tests/test_web_live_dev_e2e.py  a board's devices relayed to its page over
 #                                  the live socket (a cart's LoRa on the twin).
-#   tests/test_web_load_progress_e2e.py  the page says how its boot goes, on a
-#                                       throttled link, on the console's screen.
+#   tests/test_web_load_progress_e2e.py  the page's start on a throttled
+#                                       link: the boot animation from its
+#                                       first paint, the splash's bar, the
+#                                       hand-over, the page's and a loader's.
 #   tests/test_web_site_embed_e2e.py  the project site's one embedded
 #                                  console at a phone's width and a desk's,
 #                                  and its compact Expand.
 #   tests/test_web_first_run_e2e.py  what an embedding page asks of a
-#                                  first run (its scheme, ?start, ?edit,
+#                                  first run (its scheme, ?edit,
 #                                  ?demo, a sized handheld), a saved theme
 #                                  winning over it, and Esc over a handheld
 #                                  playtest.
+#   tests/test_web_boot_anim_e2e.py  the boot animation through the site
+#                                  hero's frame resize, desk and phone, two
+#                                  visits, and the stills shot after it.
 #   tests/test_web_desk_input_e2e.py  the desk's keys and mouse in Chrome: the
 #                                  Sprite tab's keys, Shift+Tab, Super and
 #                                  F11, the wheel, and the Code tab's drag,
@@ -110,6 +115,20 @@ name: Web console E2E
 #                                  with the shape's keyword behind it.
 #   tests/test_web_wake_lock_e2e.py  the page holds a screen wake lock while
 #                                  the board's idle ladder keeps its light.
+#   tests/test_web_clip_e2e.py     a cart's recorded sound (a clip file
+#                                  beside it) plays through the page's audio.
+#   tests/test_web_mic_e2e.py      Junior's Record tile records from the
+#                                  browser's microphone (Chrome's fake media
+#                                  stream) and keeps a clip; no microphone,
+#                                  or a refused prompt, disables it.
+#   tests/test_web_soft_keyboard_e2e.py  the phone's keyboard follows the
+#                                  console's text mode: a field and a typing
+#                                  game played by a tap focus the page's
+#                                  hidden input, leaving blurs it; iOS waits
+#                                  for the next tap, a mouse never focuses it.
+#   tests/test_web_touch_e2e.py    two fingers on a phone's page are a cart's
+#                                  touch(0) and touch(1); a mouse's page
+#                                  refuses a cart that needs two.
 #
 # Every suite gated on MOYBYTE_WEB_E2E is named in the drive step below
 # (tests/test_preflight_web_filter.py), which is how first_run and
@@ -325,6 +344,7 @@ jobs:
             tests/test_web_p8_e2e.py tests/test_web_update_e2e.py \
             tests/test_web_store_e2e.py tests/test_web_wasm_e2e.py \
             tests/test_web_music_e2e.py tests/test_web_first_run_e2e.py \
+            tests/test_web_boot_anim_e2e.py \
             tests/test_web_audio_stream_e2e.py \
             tests/test_web_desk_input_e2e.py tests/test_web_gamepad_e2e.py \
             tests/test_web_loader.py \
@@ -333,9 +353,11 @@ jobs:
             tests/test_web_live_dev_e2e.py \
             tests/test_web_load_progress_e2e.py \
             tests/test_web_site_embed_e2e.py tests/test_web_pointer_e2e.py \
-            tests/test_web_wake_lock_e2e.py \
+            tests/test_web_wake_lock_e2e.py tests/test_web_clip_e2e.py \
+            tests/test_web_mic_e2e.py tests/test_web_soft_keyboard_e2e.py \
+            tests/test_web_touch_e2e.py \
             tests/test_web_fonts.py tests/test_web_look_parity.py \
-            tests/test_editor_ladder_icons.py
+            tests/test_editor_ladder_icons.py tests/test_site_flash.py
 
       # pytest was green -- but was it green over anything? The prerequisite
       # skips fail hard above, so this catches the other way of proving nothing:

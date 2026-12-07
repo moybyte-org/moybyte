@@ -540,6 +540,12 @@ void heap_caps_free(void *ptr) {
     b->freed = true;
 }
 
+size_t heap_caps_get_allocated_size(void *ptr) {
+    h_block_t *b = h_find(ptr);
+    if (b == NULL || b->freed) { h_fail("the size of a block this harness does not hold"); }
+    return b->size;
+}
+
 bool h_is_freed(const void *p) {
     h_block_t *b = h_find(p);
     if (b == NULL) { h_fail("h_is_freed on an unknown pointer"); }
@@ -659,6 +665,10 @@ void h_harness_init(const char *scenario) {
 }
 
 int h_task_creates(void) { return g_task_creates; }
+
+static void *g_self;
+void h_be_task(void *task) { g_self = task; }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return g_self; }
 
 // ---------------------------------------------------------------------------
 // The snapshot DMA engine (stubs/esp_async_memcpy.h)

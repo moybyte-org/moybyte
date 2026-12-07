@@ -17,6 +17,9 @@ gallery. No device needed. Drive it live (pygame) or headlessly via a script.
   #            (Quit leaves it). Esc is a board keyboard's: back (a menu
   #            closes, a game pauses), and in a field the byte 27. The
   #            window's close quits the sim.
+  #   A GAMEPAD (SDL's game controller mapping) is the boards' pad, as the
+  #            browser page's: A B X Y, Back = select, Start = the console's
+  #            key, Guide = home, d-pad and left stick; L and R type Q and E.
   #   The T-Deck's own keys differ ON PURPOSE (it has no arrows, and its Z/X sit
   #   under the WASD thumb): there it is WASD + L/K. Same buttons, two keyboards.
   #   The code editor is FULL-SCREEN: letters type, the bottom symbol palette
@@ -179,6 +182,101 @@ def _open_named_cart(ws, cart_path, carts_dir):
     ws.open()
 
 
+# A gamepad held at the simulator, as the browser page's (page_tail.js's
+# GP_BTN, GP_KEY and GP_DZ): SDL's game controller mapping, bottom A, right B,
+# left X, top Y, Back `select`, Start `start` (the console's key), Guide
+# `home`, the d-pad and the left stick past PAD_DZ the directions; the
+# shoulders type Q and E, the tab keys (#254).
+PAD_BUTTONS = (("A", "a"), ("B", "b"), ("X", "x"), ("Y", "y"), ("BACK", "select"),
+               ("START", "start"), ("GUIDE", "home"), ("DPAD_UP", "up"),
+               ("DPAD_DOWN", "down"), ("DPAD_LEFT", "left"), ("DPAD_RIGHT", "right"))
+PAD_KEYS = (("LEFTSHOULDER", ord("q")), ("RIGHTSHOULDER", ord("e")))
+PAD_DZ = 0.5
+
+
+class Pads:
+    """The game controllers SDL holds, read once a frame into the browser
+    page's events (`web_input.apply_events`): a button's hold and let-go
+    from the "gamepad" source, Q and E typed for the shoulders, and
+    `gamepad` on while one is attached and off when the last one leaves.
+    With no `pygame` it reads none (`events` alone)."""
+
+    def __init__(self, pygame=None):
+        self.pg = pygame
+        self.pads = []
+        self.on = False
+        self.held = set()
+        self.keys = set()
+        if pygame is not None:
+            from pygame._sdl2 import controller
+            controller.init()
+            self.ctl = controller
+            self.scan()
+
+    def scan(self):
+        """The controllers attached now (at start, and as one comes or goes)."""
+        c = self.ctl
+        self.pads = [c.Controller(i) for i in range(c.get_count()) if c.is_controller(i)]
+
+    def poll(self):
+        pg = self.pg
+        held, keys = set(), set()
+        any_on = False
+        for p in self.pads:
+            if not p.attached():
+                continue
+            any_on = True
+            for name, button in PAD_BUTTONS:
+                if p.get_button(getattr(pg, "CONTROLLER_BUTTON_" + name)):
+                    held.add(button)
+            for name, code in PAD_KEYS:
+                if p.get_button(getattr(pg, "CONTROLLER_BUTTON_" + name)):
+                    keys.add(code)
+            x = p.get_axis(pg.CONTROLLER_AXIS_LEFTX) / 32768
+            y = p.get_axis(pg.CONTROLLER_AXIS_LEFTY) / 32768
+            for on, button in ((x < -PAD_DZ, "left"), (x > PAD_DZ, "right"),
+                               (y < -PAD_DZ, "up"), (y > PAD_DZ, "down")):
+                if on:
+                    held.add(button)
+        return self.events(any_on, held, keys)
+
+    def events(self, any_on, held, keys):
+        """The events from what the last read held to what this one holds:
+        page_tail.js's gpPoll, step for step."""
+        out = []
+        if not any_on and not self.on:
+            return out
+        if any_on and not self.on:
+            self.on = True
+            out.append({"type": "gamepad", "on": True})
+        for n in sorted(self.held - held):
+            out.append({"type": "hold", "name": n, "down": False, "src": "gamepad"})
+        for n in sorted(held - self.held):
+            out.append({"type": "hold", "name": n, "down": True, "src": "gamepad"})
+        for k in sorted(keys - self.keys):
+            out.append({"type": "key", "code": k, "src": "gamepad"})
+        self.held, self.keys = held, keys
+        if not any_on:
+            self.on = False
+            out.append({"type": "gamepad", "on": False})
+        return out
+
+
+def pad_apply(driver, events):
+    """A pad's events into the console, as the browser page's go
+    (web_boot's `apply_events` and `_gamepad`)."""
+    from runtime import web_input
+    ws = driver.ws
+
+    def joined(on):
+        if on:
+            ws.input_joined(web_input.GAMEPAD_SOURCE, "pad")
+        else:
+            ws.input_left(web_input.GAMEPAD_SOURCE)
+    web_input.apply_events(events, driver.input, driver.pointer, on_hold=driver.hold,
+                           on_gamepad=joined)
+
+
 def run_live(driver, dt, scale):
     pygame = _require("pygame", "pygame", "the live simulator window", "sim",
                       "\n  or run it headless:  %s %s --demo"
@@ -187,6 +285,9 @@ def run_live(driver, dt, scale):
     cv = driver.current_canvas()
     w, h = cv.w, cv.h
     pygame.init()
+    pads = Pads(pygame)
+    pad_moved = tuple(getattr(pygame, n) for n in ("CONTROLLERDEVICEADDED", "CONTROLLERDEVICEREMOVED")
+                      if hasattr(pygame, n))
     screen = pygame.display.set_mode((w * scale, h * scale))
     pygame.display.set_caption("Moybyte workstation")
     clock = pygame.time.Clock()
@@ -212,7 +313,8 @@ def run_live(driver, dt, scale):
     named = {pygame.K_RETURN: 0x0D, pygame.K_KP_ENTER: 0x0D, pygame.K_BACKSPACE: 0x08,
              pygame.K_TAB: 0x09, pygame.K_DELETE: 0x7F, pygame.K_LEFT: mi.KEY_LEFT,
              pygame.K_RIGHT: mi.KEY_RIGHT, pygame.K_UP: mi.KEY_UP, pygame.K_DOWN: mi.KEY_DOWN,
-             pygame.K_PAGEUP: mi.KEY_PGUP, pygame.K_PAGEDOWN: mi.KEY_PGDN}
+             pygame.K_PAGEUP: mi.KEY_PGUP, pygame.K_PAGEDOWN: mi.KEY_PGDN,
+             pygame.K_HOME: mi.KEY_HOME, pygame.K_END: mi.KEY_END}
     for n in range(12):
         named[getattr(pygame, "K_F%d" % (n + 1))] = mi.KEY_F1 + n
     # A keyboard's media keys, as their consumer-page usages (moy_media.h).
@@ -251,6 +353,8 @@ def run_live(driver, dt, scale):
                 running = False
             elif ev.type in (pygame.VIDEOEXPOSE, getattr(pygame, "WINDOWEXPOSED", -1)):
                 exposed = True
+            elif ev.type in pad_moved:
+                pads.scan()
             elif ev.type in (pygame.KEYDOWN, pygame.KEYUP) and ev.key in mod_keys:
                 (held_mods.add if ev.type == pygame.KEYDOWN else held_mods.discard)(ev.key)
                 driver.set_mods(mods_now())
@@ -264,6 +368,9 @@ def run_live(driver, dt, scale):
             elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and ev.button == 2:
                 driver.middle(ev.pos[0] // scale, ev.pos[1] // scale,
                               ev.type == pygame.MOUSEBUTTONDOWN)
+            elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and ev.button == 3:
+                driver.secondary(ev.pos[0] // scale, ev.pos[1] // scale,
+                                 ev.type == pygame.MOUSEBUTTONDOWN)
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                 mouse_down = True
                 driver.set_mods(mods_now())   # Shift+click extends a selection
@@ -284,6 +391,7 @@ def run_live(driver, dt, scale):
                 code = code_of(ev, mods)
                 if code is not None:
                     (driver.key_down if ev.type == pygame.KEYDOWN else driver.key_up)(code, mods)
+        pad_apply(driver, pads.poll())
         # (No trackball nudge: this tier's cursor IS the mouse. ConsoleDriver.pan
         # stays for backends that really have a trackball -- the T-Deck's own.)
         driver.frame(dt)
@@ -379,7 +487,8 @@ def build_workstation(args):
     (`layout_base.class_of`): one that declares none lays out as the handheld
     at any size. The windowed tier is the P4's arrangement, so it declares
     the P4's glass at the P4's density, as the browser's desk does
-    (`layout_base.desk_diagonal_in`); `--diagonal` declares another."""
+    (`layout_base.desk_diagonal_in`); `--diagonal` declares another. A new
+    save dir opens on the first-run setup, as a new board does."""
     sys_size = parse_size(args.size)
     diagonal = args.diagonal
     if diagonal is None and args.windowed:
@@ -387,7 +496,7 @@ def build_workstation(args):
     return host_app.build_workstation(args.save_dir, sys_size=sys_size,
                                       font_scale=args.font_scale,
                                       windowed=args.windowed, kernel_input=True,
-                                      panel_diagonal_in=diagonal)
+                                      panel_diagonal_in=diagonal, pad=True, setup=True)
 
 
 def main():

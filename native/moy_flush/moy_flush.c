@@ -19,6 +19,63 @@ moy_flush_state_t moy_flush = { .frame_clean = true, .feed_us = -1,
 
 static const moy_flush_ops_t *s_ops;
 
+// THE LEND (moy_flush.h): the task the engine is lent to (NULL: the VM's),
+// and the frame another task kicked meanwhile.
+static TaskHandle_t volatile s_lend_to;
+static const uint8_t *s_lend_src;
+static int s_lend_rows;
+static portMUX_TYPE s_lend_mux = portMUX_INITIALIZER_UNLOCKED;
+
+// Whether the engine is lent to a task other than the caller.
+static inline bool lent_away(void) {
+    TaskHandle_t t = s_lend_to;
+    return t != NULL && t != xTaskGetCurrentTaskHandle();
+}
+
+void moy_flush_lend(void) {
+    portENTER_CRITICAL(&s_lend_mux);
+    s_lend_src = NULL;
+    s_lend_rows = 0;
+    s_lend_to = xTaskGetCurrentTaskHandle();
+    portEXIT_CRITICAL(&s_lend_mux);
+}
+
+const uint8_t *moy_flush_lend_back(int *rows) {
+    portENTER_CRITICAL(&s_lend_mux);
+    const uint8_t *src = s_lend_src;
+    *rows = s_lend_rows;
+    s_lend_src = NULL;
+    if (src == NULL) {
+        s_lend_to = NULL;
+    }
+    portEXIT_CRITICAL(&s_lend_mux);
+    return src;
+}
+
+uint8_t *moy_flush_slot(int i, size_t *n) {
+    if (s_ops == NULL || i < 0 || i >= s_ops->bounce_slots) {
+        return NULL;
+    }
+    *n = s_ops->band_bytes;
+    return moy_flush.bounce[i];
+}
+
+// A kick while the engine is lent away: the frame owed to the glass.
+static bool lend_keep(const uint8_t *src, int frame_rows) {
+    if (s_lend_to == NULL) {
+        return false;
+    }
+    bool kept = false;
+    portENTER_CRITICAL(&s_lend_mux);
+    if (lent_away()) {
+        s_lend_src = src;
+        s_lend_rows = frame_rows;
+        kept = true;
+    }
+    portEXIT_CRITICAL(&s_lend_mux);
+    return kept;
+}
+
 // THE BAND-GAP GATE (moy_flush.h): a mutex the feeder holds for its frame
 // and steps out of between bands while another device's transaction waits,
 // made when a device first opens it.
@@ -298,6 +355,16 @@ static void moy_flush_free_bounce(void) {
     }
 }
 
+size_t moy_flush_sram(void) {
+    size_t n = 0;
+    for (int i = 0; i < MOY_FLUSH_MAX_SLOTS; i++) {
+        if (moy_flush.bounce[i]) {
+            n += heap_caps_get_allocated_size(moy_flush.bounce[i]);
+        }
+    }
+    return n;
+}
+
 bool moy_flush_start(const moy_flush_ops_t *ops) {
     if (ops == NULL || ops->bounce_slots < 1
             || ops->bounce_slots > MOY_FLUSH_MAX_SLOTS) {
@@ -346,6 +413,9 @@ bool moy_flush_start(const moy_flush_ops_t *ops) {
 }
 
 bool moy_flush_stop(void) {
+    if (lent_away()) {
+        return false;
+    }
     if (moy_flush.task != NULL) {
         moy_flush.task_exit = true;
         xSemaphoreGive(moy_flush.kick_sem);
@@ -370,6 +440,9 @@ bool moy_flush_stop(void) {
 }
 
 void moy_flush_reset(void) {
+    if (lent_away()) {
+        return;
+    }
     moy_flush.bnc_total = 0;
     moy_flush.bnc_next = 0;
     moy_flush.bnc_src = NULL;
@@ -385,6 +458,9 @@ void moy_flush_reset(void) {
 // ---------------------------------------------------------------------------
 
 void moy_flush_kick(const uint8_t *src, int frame_rows) {
+    if (lend_keep(src, frame_rows)) {
+        return;
+    }
     // Latch the pacing of the frame that just finished (drain ran before this).
     moy_flush.pump_last_us = moy_flush.pump_us;
     moy_flush.idle_last_us = moy_flush.idle_us;
@@ -423,6 +499,9 @@ static void moy_flush_wait(void) {
 }
 
 bool moy_flush_drain(void) {
+    if (lent_away()) {
+        return true;
+    }
     if (!moy_flush.frame_busy) {
         MOY_FLUSH_HANDOFF_BARRIER();
         return moy_flush.frame_clean;
@@ -437,12 +516,18 @@ bool moy_flush_drain(void) {
 }
 
 bool moy_flush_kdrain(void) {
+    if (lent_away()) {
+        return true;
+    }
     moy_flush_wait();
     MOY_FLUSH_HANDOFF_BARRIER();
     return moy_flush.frame_clean && !moy_flush.frame_busy;
 }
 
 esp_err_t moy_flush_take_err(void) {
+    if (lent_away()) {
+        return ESP_OK;
+    }
     esp_err_t e = moy_flush.tx_err;
     moy_flush.tx_err = ESP_OK;
     return e;

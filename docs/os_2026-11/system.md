@@ -89,14 +89,17 @@ over the kernel's own tables and the store's C (`native/moy_store/moy_fs.h`,
 does), the text tools (`head`, `tail`, `grep`, `wc`, `sort`, `uniq`, `cut`,
 `tr`, `tee`, `xxd`, and `md5sum` and `sha256sum` over the mbedTLS the image
 carries), `ps`, `kill`, `free`, `df`, `log`/`dmesg` (`processes.md` §9),
-`reboot`, `date`. A text tool streams its input a line or a block at a
+`reboot`, `date`, `uptime`, `hostname`, and the network's `ifconfig`,
+`nslookup` and `ping` over the kernel's station and lwIP
+(`native/moy_net/moy_net.h`), which hold the radio under the `sh` tag while
+they run and wait for the link a bounded time. A text tool streams its input a line or a block at a
 time; `sort`, which must hold its input whole, takes it from the session's
 heap, at most its arena's size, and says `sort: out of memory` past that.
 Commands for **Python-side services** call them through the C-owned role
 table (`native/moy_app`, the ROLE door): `pkg` (§6), `perm`, `settings`,
 `notify`, `service` (`processes.md` §5), `cron`/`at` (`between_apps.md` §3), `open`/`pick`
 (`between_apps.md` §1–§2), and the network and hardware
-commands as their services land (`wifi`, `ifconfig`, `ping`, `http`, `ble`,
+commands as their services land (`http`, `ble`,
 `ntp`, `pins`, `i2c`, `uart`, `lora`, `battery`, `brightness`). **While the
 VM is stopped** a command that needs a shell-served row is refused with
 "needs the console", the answer the ROLE door already gives
@@ -108,7 +111,9 @@ everything the console knows (its processes, /proc and /dev through
 `runtime/system/devfs.py`, the installed and role commands, `df`) crosses the
 ROLE door on the shell's own row to `runtime/shell/sh_door.py`, so with the VM
 stopped `ps` shows the console stopped and the run in front. The role commands
-served today are `perm`, `notify`, `service`, `lease`, `python`, `cron`, `at` and the device
+served today are `perm`, `notify`, `service`, `lease`, `python`, `cron`, `at`, `wifi`
+(the WiFi service Settings' panel uses, one store of saved networks; on a
+Zero the page's Wi-Fi panel's backend, `device/zero_shell.py`'s door) and the device
 faces `http`, `usb`, `midi`, `media` and `snd`, each a face of its service's
 one implementation run as the shell (pid 1), giving back what it took before
 it ends, a media stream excepted; `runtime/shell/sh_roles.py` lists their
@@ -119,14 +124,21 @@ forms. `mic`, `lora` and `ble` are served in C over their drivers and leases
 mostly C, one implementation moved down, Python calling it). With the VM
 stopped these answer, each over the C the console itself calls: the file
 commands, the text tools, `ps`, `kill` (the run in front), `free`,
-`log`/`dmesg`, `reboot`, `date`, `sleep`, `clear`, `help`, `neofetch` (the
+`log`/`dmesg`, `reboot`, `date`, `uptime`, `ifconfig`, `nslookup`, `ping`,
+`sleep`, `clear`, `help`, `neofetch` (the
 rows only the console knows, its name, board, firmware, display, theme and
 WiFi, read from the door's `/proc/console`, left out), `edit` and `top` (below), `settings`
 `list`, `get`, `set` and `unset` (§5), and `pkg list` and `pkg remove` (§6),
 the last two in `native/moy_sh/moy_sh_store.c`. Everything else needs the
-console: `settings reload` (it applies the file), the other `pkg` verbs,
-`perm`, `notify`, `service`, `lease`, `python`, the device faces, the
+console: `hostname` (the console's name, Settings' Name, read from
+`/proc/console`), `settings reload` (it applies the file), the other `pkg` verbs,
+`perm`, `notify`, `service`, `lease`, `python`, `wifi`, the device faces, the
 installed commands, `df` and the console's /proc, /dev and /bin rows.
+`help` lists only what this host serves: a core command whose host entry is
+missing (`log` with no log, a text app with no face to show it) is left
+out, and so is a role command the door's `serves` leaves unnamed (the
+Zero's names `passwd`, `wifi`, `settings` and `pkg`, and `service` where
+the board runs apps' services) or whose driver C does not find.
 
 **The text apps** (`native/moy_sh/moy_sh_app.h`): `edit FILE` (#117), `vi`
 (and `vim`, and read-only `view`, `less` and `more`, over the editor's buffer),
@@ -170,13 +182,17 @@ Terminal system app (`runtime/apps/terminal_app.py` on its identity cart
 apps) launches it in the console, handing it the host's frame and the
 frame's keys; the recovery console (§2) opens the same face from the kernel.
 There is no new drawing path, and the shell holds no pixels. A typed line is
-echoed into the grid and run; Tab completes a command's name
+echoed into the grid and run, and output that ended without a newline gets
+the mark (a reversed `%`, `MOY_SH_NO_NEWLINE`) and one, as zsh's does, so
+the next line starts its own (SSH's and a page's face, `moy_tty.c`, do the
+same before the prompt); Tab completes a command's name
 (`moy_sh_complete`) or a path (`moy_sh_list`, the shell's own view of the
 files), left and right move the caret and up and down walk the history.
 Esc is a key of the shell's and its apps' (vi leaves INSERT on it), never
 the console's back (`ESC_LEAVES` False): the Terminal is left by its
 window's X, the bar's back or the system key. A mouse's drag over the log
-selects its cells (`moy_sh_face_select`); Ctrl+Shift+C, or Ctrl+C over a
+selects its cells (`moy_sh_face_select`), a double click the word under it
+and a triple click its line (`terminal_app.py`); Ctrl+Shift+C, or Ctrl+C over a
 selection, copies them to the console's clipboard, and Ctrl+C with none is
 the interrupt. A paste from outside the console (a browser page's,
 `InputPolicy.paste`) types its text whole, a line break as Enter, and a
@@ -316,10 +332,12 @@ with one line in the sshd_config-like `system/ssh` (`password_auth = no`).
 With no password set there is no SSH. The password's record is
 `system/password` (`native/moy_net/moy_seal.h`, THE PASSWORD: PBKDF2-HMAC-SHA256
 at 32768 rounds, then SPAKE2+'s w0 and L = w1·G; a record of another form
-reads as no password), set with the shell's `passwd`; the shell's `/etc` is
+reads as no password), set with the shell's `passwd` (asked twice, typed
+unseen) or Settings' Console password (`runtime/system/password_ui.py`); the shell's `/etc` is
 `system/`, and `/etc/dropbear` names it too, where ssh-copy-id puts a key
 for a Dropbear server. The server holds the radio (the `ssh` lease) while a
-password is set (`runtime/system/ssh_service.py`). Every console serves
+password is set and Settings' Services has it on (its switch, the settings
+row `ssh`; `runtime/system/ssh_service.py`). Every console serves
 it; the Guition P4's slots grew for it (its board.toml's `[image]`), and so
 did the Zero's (2026-11-07), whose faces are this and the web terminal: its
 station and name are up while it serves its webhost, so it holds no lease,
@@ -622,7 +640,9 @@ installed from it.
 comments); absent or empty, the console reads moybyte-org/carts. A legacy
 `indexes.json` reads as absent. A page served from a static host writes the
 host's `indexes.json` there at boot. A board reads its own release's index
-last (`carts-<board>.json` beside its update manifest, which os.moybyte.com
+last (`carts-<board>.json` beside its update manifest; a dev build, one no
+release published, reads the dev channel's, `moy_ota.DEV_INDEX`, which the
+dev site's deploy publishes from dev's tree; which os.moybyte.com
 mirrors for a page to read, with the official carts' files beside it:
 `cart_index.index_mirror`, `tools/pack_store.py`): the browser console
 add-on and every seed cart of that build but a test fixture as an OFFICIAL
@@ -630,9 +650,9 @@ cart (`"moybyte": {"fixture": true}`, `docs/app_api_v1.md` §2), those no
 store is seeded with (`"seed": false`) among them, the one place
 an entry in the built-ins' namespace installs from, with
 the signature verified (`.claude/rules/carts.md`). The site's player reads
-its channel's release the same way, the one its `indexes.json` names as
-`own` (site/build.py: firmware-latest on `/`, firmware-beta on `/dev/`), from
-that mirror, and checks its signature under the release keys its bundle
+its channel's index the same way, the one its `indexes.json` names as
+`own` (site/build.py: firmware-latest's from that mirror on `/`, the dev
+channel's on `/dev/`), and checks its signature under the release keys its bundle
 bakes in (`tools/ota_sign.py keys-module`), the keys every board trusts.
 
 **The verbs** (the shell's `pkg`, `runtime/shell/sh_roles.py`):

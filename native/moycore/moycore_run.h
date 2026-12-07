@@ -42,6 +42,13 @@ enum {
     SNAP_ROOM_Y,         // (the surface less the host's bars); a W of 0, a game's,
     SNAP_ROOM_W,         // is the whole canvas
     SNAP_ROOM_H,
+    SNAP_SLOT,           // touch(1)..touch(4): x, y and SNAP_TOUCH_DOWN's flags, three
+                         // words a slot (moy_input.h's CART SLOTS); 0 flags is nil
+    SNAP_KEY_EVENT = SNAP_SLOT + 12,    // the frame's key event (moy_input.h's KEY EVENT:
+                                        // the code, the modifiers held with it above
+                                        // MOY_INPUT_MODS_AT), 0 none: an app's keys
+    SNAP_KEY_PRESS,      // the same where it is a press (it differs from the tick before's), else 0
+    SNAP_MODS,           // the modifiers held now, every source's (moy_input_mods)
     SNAP_LEN,
 };
 
@@ -156,7 +163,7 @@ int moycore_wasm_open_c(const moycore_open_c_t *o, char *err, size_t n);
 // Moybyte's extensions a compiled cart may import from, bit i the i-th
 // (moycore_wasm_ext.h has their tables, runtime/run/lua_ext.py's WASM_EXTS the
 // same names), and the bits of those a manifest's "extensions" JSON list names.
-#define MOYCORE_EXT_NAMES "moybyte.scenes", "moybyte.images", "moybyte.mouse", "moybyte.prefs"
+#define MOYCORE_EXT_NAMES "moybyte.scenes", "moybyte.images", "moybyte.prefs"
 uint32_t moycore_exts_of(const char *v, const char *v_end);
 int moycore_wasm_ran(void);
 void moycore_close_c(void);

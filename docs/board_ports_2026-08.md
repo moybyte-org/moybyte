@@ -243,7 +243,8 @@ hands the console to the kernel's loop (`native/moy_kernel/moy_loop.c`). Exit cr
 `make test` green; **the board's on-glass suite exists and passes**. To
 publish, the board's `[board] ota` id goes in three lists beside its CI
 matrix row: `tools/publish_firmware_release.py`'s `OTA_IMAGES` (its app
-image; `NO_OTA` where its partition table has one app slot),
+image; `NO_OTA` where its partition table has one app slot, whose manifest
+the board reads and judges a cable install),
 `tools/fetch_ci_firmware.py`'s `BOARDS` and `site/build.py`'s `BOARDS` (the
 flasher card). `tests/test_firmware_release.py` and `tests/test_site_flash.py`
 fail on a matrix row missing from any of them.
@@ -275,6 +276,9 @@ each of these by copying, and a fourth would pay again):
   the suite — opening a SoC-USB board with both lines low chip-resets it, and
   every read afterwards returns nothing forever, which reads exactly like a
   dead board.
+- **A chip's platform mechanics** are the chip's rows of `docs/chip_divergences_2026-12.md`: a port on a chip already in the
+  fleet takes them, and a new branch on the chip in `native/` is named there
+  (`tests/test_chip_divergences.py`).
 - **The flush engine** is `native/moy_flush`; its header is the authority, and
   `tests/moy_flush_harness/` compiles it on a host with no board attached, so a
   change to it is testable before it reaches glass.

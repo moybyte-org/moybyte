@@ -28,14 +28,16 @@
 /* The page's colour scheme, data-scheme on <html> (the script's first lines
    set it): Night's ground under the gamepad's PICO-8 colours, and Day's, the
    project site's Moy Day (native/moy_ui/themes/moy.json), with its accent on
-   A. Until the script runs, the browser's own scheme picks. */
-:root{--pg:#0b0f1a;--pg-ink:#c2c3c7;--joy-bg:#1d2b53;--joy-line:#29366f;--th-bg:#5f6f9f;
+   A. Until the script runs, the browser's own scheme picks. --cv is the
+   ground of the splash the scheme picks (MoyBoot.NIGHT's or DAY's first
+   word): the canvas wears it until the start's first frame (THE START). */
+:root{--pg:#0b0f1a;--cv:#081021;--pg-ink:#c2c3c7;--joy-bg:#1d2b53;--joy-line:#29366f;--th-bg:#5f6f9f;
 --edge:#c2c3c7;--a-bg:#7e2553;--a-ink:#fff1e8;--b-bg:#29366f;--b-ink:#fff1e8;
 --s-bg:#5f574f;--s-ink:#fff1e8}
-@media (prefers-color-scheme:light){html:not([data-scheme]){--pg:#eceef3;--pg-ink:#5f6478;
+@media (prefers-color-scheme:light){html:not([data-scheme]){--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478;
 --joy-bg:#ffffff;--joy-line:#cfd3dc;--th-bg:#f4f5f8;--edge:#8f94a3;--a-bg:#4c3fd6;
 --a-ink:#ffffff;--b-bg:#ffffff;--b-ink:#4c3fd6;--s-bg:#ffffff;--s-ink:#15161d}}
-html[data-scheme=light]{--pg:#eceef3;--pg-ink:#5f6478;--joy-bg:#ffffff;--joy-line:#cfd3dc;
+html[data-scheme=light]{--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478;--joy-bg:#ffffff;--joy-line:#cfd3dc;
 --th-bg:#f4f5f8;--edge:#8f94a3;--a-bg:#4c3fd6;--a-ink:#ffffff;--b-bg:#ffffff;--b-ink:#4c3fd6;
 --s-bg:#ffffff;--s-ink:#15161d}
 html,body{margin:0;height:100%;background:var(--pg);color:var(--pg-ink);
@@ -67,8 +69,9 @@ html.iosfs{--sa-t:max(env(safe-area-inset-top,0px),50px)}
 /* The page never zooms: no pinch, no double tap (iOS Safari zooms on a
    double tap of A or B); the play surfaces -- the canvas, the controls and
    everything in them -- take every touch as the console's, with no
-   selection, callout or tap flash on any pointer. */
-html{touch-action:pan-x pan-y}
+   selection, callout or tap flash on any pointer; and the page never
+   rubber-bands or pulls to refresh. */
+html{touch-action:pan-x pan-y;overscroll-behavior:none}
 canvas,#ctl,#ctl *{touch-action:none;-webkit-user-select:none;user-select:none;
 -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 /* Presentation scale: the OS renders at its DESIGN resolution (320x240 /
@@ -78,7 +81,7 @@ canvas,#ctl,#ctl *{touch-action:none;-webkit-user-select:none;user-select:none;
    The canvas takes the keyboard (tabindex, focused at boot) and is the whole
    console, so it wears no focus ring: Chrome's is a 1px #101010 line around
    it, which a frame the canvas fills shows along its edges. */
-canvas{image-rendering:pixelated;background:#000;border:0;outline:0;
+canvas{image-rendering:pixelated;background:var(--cv);border:0;outline:0;
 width:min(96vw,112vh);height:auto;max-width:100%;touch-action:none;cursor:default}
 /* Control sizes scale with the viewport (min(px, vw)): full desktop-tablet size when the
    width allows, proportionally smaller on narrow phones -- adding the ⌨ button made the
@@ -170,20 +173,11 @@ border:1px solid #c2c3c7}
 margin-right:7px;vertical-align:-1px;border:2px solid #ffa300;border-right-color:transparent;
 border-radius:50%;animation:pinspin .8s linear infinite}
 @keyframes pinspin{to{transform:rotate(360deg)}}
-/* The loading card: what the boot is doing until the console's first frame
-   (ldSay, ldDone), on the console's screen (ldPlace: the canvas's middle in
-   every layout), under the play splash (20), which stands until a tap. */
-#ld{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:19;display:flex;
-align-items:center;gap:10px;font:14px ui-monospace,Menlo,Consolas,monospace;color:#c2c3c7;
-pointer-events:none;white-space:nowrap;overflow:hidden}
-#ld i{width:12px;height:12px;border:2px solid #ffa300;border-right-color:transparent;
-border-radius:50%;animation:pinspin .8s linear infinite}
 /* Debug HUD (#41): toggled with the ` key, or on from the load with ?hud=1. */
 #hud{position:fixed;top:6px;left:6px;z-index:9;display:none;padding:6px 8px;border-radius:5px;
 background:rgba(11,15,26,.82);border:1px solid #1d2b53;color:#00e436;font:12px ui-monospace;
 white-space:pre;pointer-events:none}</style></head><body>
 <div id=hud></div>
-<div id=ld><i></i><span id=ldt>Loading the console</span></div>
 <span id=s hidden>starting...</span>
 <pre id=crash></pre>
 <input id=pick type=file hidden>
@@ -431,10 +425,6 @@ console at its full width. */
 if(window.parent!==window&&used!==fitSent){fitSent=used;
 try{window.parent.postMessage({moyChrome:used+1},"*");}catch(e){}}
 var rw=rm[0],rh=rm[1];
-// While the soft keyboard is up (#42) the viewport HEIGHT collapses (and the
-// gamepad block still counts against it), which used to shrink the canvas to a
-// stamp -- so size by width alone then; a phone is width-limited anyway.
-var ae=document.activeElement;if(ae&&ae.id==="kbin")rh=1e9;
 var s=GLASS.live&&GLASS.n?GLASS.n/(window.devicePixelRatio||1):Math.min(rw/W,rh/H);
 cv.style.width=Math.round(W*s)+"px";cv.style.height=Math.round(H*s)+"px";
 // Below one device pixel a canvas pixel, nearest-neighbour sampling DROPS
@@ -449,7 +439,7 @@ if(window.ResizeObserver){var fitRO=new ResizeObserver(fit);
 for(var fk=document.body.firstElementChild;fk;fk=fk.nextElementSibling)
 if(fk!==cv&&fk.tagName!=="SCRIPT"&&fk.tagName!=="INPUT")fitRO.observe(fk);}
 // The visual viewport is what actually changes when the soft keyboard opens/
-// closes -- listen permanently (kbScroll's focus-scoped listener is separate).
+// closes -- listen permanently (kbVv's focus-scoped listener is separate).
 if(window.visualViewport)window.visualViewport.addEventListener("resize",fit);
 function alloc(){/* Re-allocate ONLY on a real size change. */
 var fresh=cv.width!==W||cv.height!==H||!rgba32;
@@ -486,35 +476,101 @@ var r=(p>>11)&31,g=(p>>5)&63,b=p&31;
 L[v]=(255<<24)|(((b<<3)|(b>>2))<<16)|(((g<<2)|(g>>4))<<8)|((r<<3)|(r>>2));}
 LUT565=L;LUT_SWAP=swap;}
 /* Framed, the host page is told when the first frame is on the canvas (the
-project site swaps its still for the live console on it). */
+project site swaps its still for the live player on it): the start's. */
 var firstBlit=true;
+function shown(){if(firstBlit){firstBlit=false;if(window.parent!==window)
+try{window.parent.postMessage({moyLive:true},"*");}catch(e){}}}
 function blit(fb){if(!fb||!rgba32||!LUT565)return;var t0=PT();
 var src=new Uint16Array(fb),n=rgba32.length,L=LUT565;
 if(src.length<n)n=src.length;
 for(var i=0;i<n;i++)rgba32[i]=L[src[i]];
 var t1=PT();cx.putImageData(img,0,0);var t2=PT();
 if(t1-t0>PERF.mb)PERF.mb=t1-t0;if(t2-t1>PERF.mu)PERF.mu=t2-t1;
-PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;
-if(firstBlit){firstBlit=false;ldDone();if(window.parent!==window)
-try{window.parent.postMessage({moyLive:true},"*");}catch(e){}}}
-// The loading card's words, and its end: the console live, its first frame
-// or a crash.
-function ldSay(s){var t=document.getElementById("ldt");if(t)t.textContent=s;window.__moyLoading=s;}
-function ldDone(){var l=document.getElementById("ld");if(l)l.remove();}
-function ldPlace(){var l=document.getElementById("ld");if(!l)return;var r=cv.getBoundingClientRect();
-l.style.left=(r.left+r.width/2)+"px";l.style.top=(r.top+r.height/2)+"px";
-l.style.maxWidth=Math.max(120,r.width-16)+"px";requestAnimationFrame(ldPlace);}
-requestAnimationFrame(ldPlace);
+PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
+// THE START (owner, 2026-12-03, #86): a board's turn-on, the page's from its
+// first paint. The page plays the kernel's boot animation (boot_anim.js,
+// MoyBoot) while the console downloads and boots unseen; the console's frames
+// take the canvas once the animation has played to its end and the console
+// has drawn one (startHold keeps its newest), so nobody sees the console
+// start and the animation never plays twice. A console not ready by then
+// leaves the animation's last picture, the splash, with the splash's
+// progress bar filling under the wordmark (startAt: the wasm's bytes to 750
+// of 1000, then the console starting, reading its carts, its first frame).
+// Settings' Boot animation off, the moy CLI's reload loop (?dev=1) and the
+// one-cart player (?cart=) show the splash and its bar from the first paint.
+// A loader that played the start first (loader.html, self.moyStart) hands
+// over its clock and its bar, and the animation goes on where it was.
+// Its palette and its switch are the console's, kept in this origin's storage
+// when the console says them (page_link.py's keep, as a board keeps them in
+// NVS for its next first light); before any console has, the page's scheme
+// picks Moy Day's splash or Moy Night's (MoyBoot.kept).
+var WASM_BYTES=+"@MOY_WASM_BYTES@"||0,
+START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0};
+// The glass the console boots on (web_boot.page_boot reads the same query).
+function startGlass(){var q=new URLSearchParams(glassSearch()),z=(q.get("size")||"").split("x"),
+hh=q.get("handheld"),desk=!hh&&(q.get("desktop")||!q.get("cart"));
+if(z.length===2&&+z[0]>0&&+z[1]>0&&(desk||hh))return [+z[0],+z[1]];return desk?[1024,600]:[320,240];}
+function startAt(pm){if(pm>START.pm)START.pm=Math.min(1000,pm);}
+function startLoad(got,n){var all=n||WASM_BYTES;
+startAt(50+Math.floor(700*(all?Math.min(1,got/all):got/(got+4194304))));}
+function startSay(s){window.__moyLoading=s;
+if(/^Starting/.test(s))startAt(800);else if(/^Loading your carts/.test(s))startAt(900);}
+function startBegin(){var q=new URLSearchParams(location.search),h=window.moyStart||null,
+k=MoyBoot.kept(document.documentElement.dataset.scheme!=="light"),g=startGlass();
+W=g[0];H=g[1];alloc();START.pal=k.pal;
+START.anim=k.anim&&!q.get("dev")&&!(q.get("cart")&&!q.get("desktop"));
+START.t0=h&&h.t0>=0?h.t0:PT();if(h&&h.pm)startAt(h.pm);
+startTick();}
+function startShow(){MoyBoot.rgba(START.fb,rgba32);cx.putImageData(img,0,0);
+var sh=window.__moyShown;sh.boot++;sh.last="boot";shown();}
+function startTick(){if(START.stop)return;START.raf=requestAnimationFrame(startTick);
+var B=window.MoyBoot,t=PT()-START.t0;
+if(!START.fb||START.fb.length!==W*H){START.fb=new Uint16Array(W*H);START.drawn=-2;}
+if(START.anim&&t<B.STILL){B.frame(START.fb,W,H,Math.floor(t),START.pal);startShow();return;}
+if(START.anim&&t<B.DURATION){if(START.drawn!==-1){B.frame(START.fb,W,H,B.STILL,START.pal);
+START.drawn=-1;startShow();}return;}
+if(START.last){startEnd();return;}
+if(START.drawn!==START.pm){B.frame(START.fb,W,H,B.STILL,START.pal);B.bar(START.fb,W,H,START.pal,START.pm);
+START.drawn=START.pm;startShow();}}
+// A console frame while the start holds the canvas: kept, the newest, for
+// the hand-over.
+function startHold(fb){var a=new Uint16Array(fb);
+if(!START.last||START.last.length!==a.length)START.last=new Uint16Array(a.length);
+START.last.set(a);startAt(1000);}
+function startEnd(){START.holds=false;START.stop=true;cancelAnimationFrame(START.raf);
+var l=START.last;START.last=START.fb=null;
+if(l){blit(l.buffer);var sh=window.__moyShown;sh.console++;sh.last="console";}}
 var q=[];function send(e){q.push(e);}
 function xy(cX,cY){var r=cv.getBoundingClientRect();var x=Math.floor((cX-r.left)/r.width*W),
 y=Math.floor((cY-r.top)/r.height*H);return{x:Math.max(0,Math.min(W-1,x)),y:Math.max(0,Math.min(H-1,y))};}
 var drag=false,mid=false;
-// The middle button is its own (mdown/mup; moving it is a hover), the
-// others the finger, with the modifiers held as it went down (Shift+click).
-cv.addEventListener("pointerdown",function(e){cv.focus();var p=xy(e.clientX,e.clientY);
+// The middle button is its own (mdown/mup; moving it is a hover), and so is
+// the right (rdown/rup: the menu of what is under it, never the finger);
+// the primary is the finger, with the modifiers held as it went down
+// (Shift+click).
+// THE CONTACTS: every touch or pen pointer on the canvas is a contact by its
+// pointerId (tdown/tmove/tup), never a down/move/up of its own: its size
+// ("s", the larger of its width and height in CSS px, 0 where the browser
+// measures none) and whether it is a pen go with it, web_input.PageContacts
+// runs the set through a board's palm rules (moy_touch.h, THE PAGE), and the
+// set's primary is the pointer, the others the fingers a cart's touch(1)..
+// touch(4) read. Each is captured, so a finger that slides off the canvas is
+// still reported, and a cancel (the OS taking a gesture) lifts it. Moves
+// queued back to back are one, at the largest size among them.
+var rgt=false,tHeld={};
+function tSend(t,e,p){var v={type:t,id:e.pointerId};if(p){v.x=p.x;v.y=p.y;
+var s=Math.round(Math.max(e.width||0,e.height||0));v.s=s>1?s:0;}
+if(t==="tdown"){v.mods=kmods(e);if(e.pointerType==="pen")v.pen=1;}
+var l=q.length&&q[q.length-1];
+if(t==="tmove"&&l&&l.type==="tmove"&&l.id===v.id){v.s=Math.max(v.s,l.s);q[q.length-1]=v;}else send(v);}
+cv.addEventListener("pointerdown",function(e){if(e.pointerType==="mouse"||document.activeElement!==kbInp)cv.focus();
+var p=xy(e.clientX,e.clientY);
 if(e.button===1){mid=true;cv.setPointerCapture(e.pointerId);send({type:"mdown",x:p.x,y:p.y});e.preventDefault();return;}
-cv.setPointerCapture(e.pointerId);drag=true;
-send({type:"down",x:p.x,y:p.y,mods:kmods(e)});e.preventDefault();});
+if(e.button===2){rgt=true;send({type:"rdown",x:p.x,y:p.y});e.preventDefault();return;}
+if(e.button>2){e.preventDefault();return;}
+cv.setPointerCapture(e.pointerId);
+if(e.pointerType==="touch"||e.pointerType==="pen"){tHeld[e.pointerId]=1;tSend("tdown",e,p);e.preventDefault();return;}
+drag=true;send({type:"down",x:p.x,y:p.y,mods:kmods(e)});e.preventDefault();});
 // The wheel, in notches (a line-mode notch is three lines, a pixel-mode one
 // 100 px, a trackpad's fractions carried to the next event), on the canvas
 // only, with the modifiers held as it turned.
@@ -524,6 +580,8 @@ wA[0]+=e.deltaX/u;wA[1]+=e.deltaY/u;var dx=Math.trunc(wA[0]),dy=Math.trunc(wA[1]
 wA[0]-=dx;wA[1]-=dy;if(dx||dy)send({type:"wheel",dx:dx,dy:dy,mods:kmods(e)});
 e.preventDefault();},{passive:false});
 cv.addEventListener("pointermove",function(e){var p=xy(e.clientX,e.clientY);
+if(tHeld[e.pointerId]){tSend("tmove",e,p);e.preventDefault();return;}
+if(e.pointerType==="touch")return;
 if(!drag){
 // HOVER (2026-07-31): report the idle pointer too, or the shell's hover
 // feedback (desk icons, cards) never sees the mouse -- it looked dead on the
@@ -536,8 +594,12 @@ else send({type:"hover",x:p.x,y:p.y});
 return;}
 send({type:"move",x:p.x,y:p.y});e.preventDefault();});
 cv.addEventListener("mousedown",function(e){if(e.button===1)e.preventDefault();});
-function up(e){if(mid&&e&&(e.button===1||e.type==="pointercancel")){mid=false;var p=xy(e.clientX,e.clientY);
+function up(e){if(e&&tHeld[e.pointerId]){delete tHeld[e.pointerId];tSend("tup",e);e.preventDefault();return;}
+if(mid&&e&&(e.button===1||e.type==="pointercancel")){mid=false;var p=xy(e.clientX,e.clientY);
 send({type:"mup",x:p.x,y:p.y});e.preventDefault();return;}
+if(rgt&&e&&(e.button===2||e.type==="pointercancel")){rgt=false;var q2=xy(e.clientX,e.clientY);
+send({type:"rup",x:q2.x,y:q2.y});e.preventDefault();return;}
+if(e&&e.pointerType==="touch")return;
 if(!drag)return;drag=false;send({type:"up"});if(e)e.preventDefault();}
 cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
 var jE=document.getElementById("joy"),tE=document.getElementById("th"),jA=false,jP=null,
@@ -577,6 +639,9 @@ document.addEventListener("selectstart",function(e){if(onPlay(e.target))e.preven
 // The keyboard summon (#kb) answers a click, which a refused touchend would
 // swallow, so it keeps its own.
 document.addEventListener("gesturestart",function(e){e.preventDefault();});
+// Safari versions where touch-action does not stop a multi-finger pan from
+// the canvas: its touchmove is the console's.
+cv.addEventListener("touchmove",function(e){if(e.cancelable)e.preventDefault();},{passive:false});
 var lastTouch=0;
 document.addEventListener("touchend",function(e){var t=e.target,now=Date.now();
 if(onPlay(t)&&!(t.closest&&t.closest("#kb"))&&now-lastTouch<350&&e.cancelable)e.preventDefault();
@@ -640,14 +705,56 @@ function asApp(){return navigator.standalone===true||!!(window.matchMedia&&
 send({type:"page",fs:false,canfs:fsCan(),ios:IOS,app:asApp(),
 host:location.hostname,fast:window.moyFast?(location.protocol==="https:"?2:1):0});
 // THE ASKS (page_link.py): what the console's rows ask of the browser. A
-// download, Play on the console and going to where the console moved go at once. A browser grants full screen
-// and its file chooser only inside a user's gesture, so those are done at
+// download, Play on the console, going to where the console moved and what
+// the next start keeps (THE START) go at once. A browser grants full screen,
+// its file chooser and a new tab (a link) only inside a user's gesture, so those are done at
 // once while the gesture that chose the row is still active
 // (navigator.userActivation), else armed: the console says to tap, and the
 // next pointerup or keydown's handler does it; Esc drops it. An iPhone's or
 // an iPad's Safari opens a file chooser only from inside a tap's own handler,
 // whatever userActivation says, and a touch's pointerup is not one there: it
 // arms every file ask and does it in the next touchend.
+// THE MICROPHONE (page_link.py, MicLink): the console's driver has one while
+// the page says it can record -- getUserMedia in a secure context, an audio
+// input listed, the permission not denied -- said at load and again when the
+// devices or the permission turn. While a process holds it the console asks
+// (`mic`, on) and the page streams: mono, brought down to MIC_RATE by a box
+// filter over its own context's rate (the boards' recorder's decimation),
+// 16-bit, at most MIC_MAX samples a take, each block's samples a `page`
+// event's `pcm` in base64. Asked off, or past MIC_MAX, every track stops (the
+// browser's own recording sign goes); a refusal at the prompt says it cannot.
+var MIC_RATE=11025,MIC_MAX=2*MIC_RATE,MIC=null;
+function micSay(can){send({type:"page",mic:can?1:0});}
+function micProbe(){var md=navigator.mediaDevices;
+if(!window.isSecureContext||!md||!md.getUserMedia||!md.enumerateDevices){micSay(false);return;}
+md.enumerateDevices().then(function(ds){
+var any=ds.some(function(d){return d.kind==="audioinput";});
+if(!any||!navigator.permissions||!navigator.permissions.query){micSay(any);return;}
+navigator.permissions.query({name:"microphone"}).then(function(p){micSay(p.state!=="denied");
+p.onchange=micProbe;},function(){micSay(true);});},function(){micSay(false);});}
+function micOn(){if(MIC)return;var me=MIC={n:0,acc:0,cnt:0,ph:0};
+navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,
+noiseSuppression:false,autoGainControl:false}}).then(function(st){me.st=st;
+if(MIC!==me){micStop(me);return;}
+var AC=window.AudioContext||window.webkitAudioContext,c=me.ctx=new AC(),rate=c.sampleRate;
+var src=c.createMediaStreamSource(st),sp=c.createScriptProcessor(2048,1,1),mute=c.createGain();
+mute.gain.value=0;src.connect(sp);sp.connect(mute);mute.connect(c.destination);
+sp.onaudioprocess=function(e){if(MIC!==me)return;
+var d=e.inputBuffer.getChannelData(0),out=new Int16Array(d.length),k=0;
+for(var i=0;i<d.length&&me.n+k<MIC_MAX;i++){me.acc+=d[i];me.cnt++;me.ph+=MIC_RATE;
+if(me.ph>=rate){me.ph-=rate;var v=Math.round(me.acc/me.cnt*32767);
+out[k++]=v>32767?32767:v<-32768?-32768:v;me.acc=0;me.cnt=0;}}
+if(k){me.n+=k;var b=new Uint8Array(out.buffer,0,2*k),t="";
+for(i=0;i<b.length;i++)t+=String.fromCharCode(b[i]);send({type:"page",pcm:btoa(t)});}
+if(me.n>=MIC_MAX)micOff();};
+if(c.state!=="running")c.resume().catch(function(){});
+},function(){if(MIC===me)MIC=null;micSay(false);});}
+function micStop(me){if(me.st)me.st.getTracks().forEach(function(t){t.stop();});
+if(me.ctx)me.ctx.close().catch(function(){});}
+function micOff(){var me=MIC;MIC=null;if(me)micStop(me);}
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
+navigator.mediaDevices.addEventListener("devicechange",micProbe);
+micProbe();
 var ASKED=null,PICK=document.getElementById("pick"),PICKED=null;
 function askLive(a){if(IOS&&a.do!=="fullscreen")return false;
 var u=navigator.userActivation;return !u||u.isActive;}
@@ -655,9 +762,11 @@ function asks(list){for(var i=0;i<list.length;i++){var a=list[i];
 if(a.do==="save"){if(WORKER)WORKER.postMessage({t:"export",cart:a.cart});}
 else if(a.do==="pod"){if(WORKER)WORKER.postMessage({t:"pod",cart:a.cart});}
 else if(a.do==="go"){if(/^https?:\/\//.test(a.url||"")){window.__moyWent=a.url;location.assign(a.url);}}
+else if(a.do==="mic"){if(a.on)micOn();else micOff();}
+else if(a.do==="keep")MoyBoot.keep(a.key,a.v);
 else if(askLive(a))askDo(a);else askArm(a);}}
 function askArm(a){ASKED=a;window.__moyAsked=a.do;
-send({type:"page",say:[a.do==="fullscreen"?"Tap to go full screen":"Tap to choose a file",
+send({type:"page",say:[a.do==="fullscreen"?"Tap to go full screen":a.do==="link"?"Tap to open the page":"Tap to choose a file",
 "Esc: never mind","ok"]});}
 function askDo(a){window.__moyAsked=null;var d=document;
 if(a.do==="fullscreen"){var e=d.documentElement,r;
@@ -666,7 +775,8 @@ if(fsOn()&&x){r=x.call(d);if(r&&r.catch)r.catch(function(){});}return;}
 var rq=e.requestFullscreen||e.webkitRequestFullscreen;if(!rq)return;r=rq.call(e);
 if(r&&r.then)r.then(function(){cv.focus();},function(){askArm(a);});else cv.focus();}
 else if(a.do==="open")pickFile(".moy,.zip,.p8,.png,.mp3",pzImport,null);
-else if(a.do==="pick")pickFile("",pkSend,pkCancel);}
+else if(a.do==="pick")pickFile("",pkSend,pkCancel);
+else if(a.do==="link"&&/^https?:\/\//.test(a.url||"")){window.__moyLinked=a.url;window.open(a.url,"_blank","noopener");}}
 function pickFile(accept,got,none){PICK.accept=accept;PICK.value="";PICKED=[got,none];PICK.click();}
 PICK.addEventListener("change",function(){var p=PICKED;PICKED=null;
 if(p&&PICK.files&&PICK.files[0])p[0](PICK.files[0]);else if(p&&p[1])p[1]();PICK.value="";});
@@ -680,7 +790,8 @@ window.addEventListener("pointerup",askFire,true);window.addEventListener("keydo
 window.addEventListener("touchend",askFire,true);
 cv.addEventListener("pointerdown",function(){altTap=false;});
 var MAC=/Mac|iP(hone|ad|od)/.test(navigator.platform||""),MODK={Control:1,Shift:2,Alt:4,Meta:8,OS:8};
-var KC={Enter:13,Backspace:8,Tab:9,Delete:127,ArrowLeft:272,ArrowRight:273,ArrowUp:274,ArrowDown:275};
+var KC={Enter:13,Backspace:8,Tab:9,Delete:127,ArrowLeft:272,ArrowRight:273,ArrowUp:274,ArrowDown:275,
+PageUp:276,PageDown:277,Home:278,End:279};
 // AltGr (a layout's third level: @ on a German Q) is Ctrl+Alt to a browser,
 // and what it types is the key, not a chord.
 function kmods(e){if(e.getModifierState&&e.getModifierState("AltGraph"))return e.shiftKey?2:0;
@@ -689,7 +800,7 @@ function kcode(e){var k=e.key;if(k.length==1){var c=k.charCodeAt(0);return c>=32
 if(k in KC)return KC[k];var f=/^F([1-9]|1[0-2])$/.exec(k);return f?256+(+f[1]):null;}
 function kept(e,c){var l=e.key.toLowerCase();if(c==261||c==268)return true;
 return (e.ctrlKey||e.metaKey)&&(l=="r"||l=="l"||(e.shiftKey&&(l=="i"||l=="j")));}
-cv.addEventListener("keydown",function(e){
+function kDown(e){kbPhys=true;
 if(e.key=="Alt"){if(!e.repeat)altTap=!(e.ctrlKey||e.shiftKey||e.metaKey);
 send({type:"mods",mods:kmods(e)});e.preventDefault();return;}
 altTap=false;
@@ -707,7 +818,8 @@ if((c==118||c==86)&&(kmods(e)&1)&&!e.altKey){if(!e.repeat){pasteOwed=true;
 setTimeout(function(){if(pasteOwed){pasteOwed=false;send({type:"paste"});}},0);}return;}
 if(e.repeat)send({type:"kd",code:c,mods:kmods(e),rep:1});
 else{kHeld[e.code||e.key]=c;send({type:"kd",code:c,mods:kmods(e)});}
-e.preventDefault();});
+e.preventDefault();}
+cv.addEventListener("keydown",kDown);
 // THE CLIPBOARD. A paste over the canvas goes to the console whole (the
 // surface with the keys types it: the Terminal, a field, an editor), the
 // console's clipboard holding it; a copy in the console comes back as the
@@ -730,10 +842,11 @@ function kLost(){for(var p in kHeld)send({type:"ku",code:kHeld[p],mods:0});
 kHeld={};altTap=false;send({type:"mods",mods:0,lost:1});}
 window.addEventListener("blur",kLost);cv.addEventListener("blur",kLost);
 document.addEventListener("visibilitychange",function(){if(document.hidden)kLost();});
-// Soft keyboard (#42 Thread 2): #kb (in the bottom bar's middle cluster, beside the burger)
-// focuses the hidden #kbin so a touch device's on-screen keyboard opens; it never appears on
-// desktop (#ctl is media-query hidden there) and #kbin's events are entirely separate from
-// cv's keydown above, so a physical keyboard is never double-counted. Typed characters are read by DIFFING #kbin's value against a single-space
+// Soft keyboard (#42 Thread 2): the hidden #kbin, focused, is what opens a touch device's
+// on-screen keyboard; #kb (in the bottom bar's middle cluster, beside the burger) focuses or
+// blurs it by hand, and THE PHONE'S KEYBOARD below does it by itself. #ctl is media-query
+// hidden on desktop, and #kbin's events are entirely separate from cv's keydown above, so a
+// physical keyboard is never double-counted. Typed characters are read by DIFFING #kbin's value against a single-space
 // SENTINEL kept at all times -- soft keyboards routinely fire keydown with no usable key (IME
 // composition reports keyCode 229/"Unidentified"), so the value delta is the only reliable
 // signal; the sentinel exists so Backspace on an otherwise-empty field still fires an `input`
@@ -741,7 +854,6 @@ document.addEventListener("visibilitychange",function(){if(document.hidden)kLost
 var kbBtn=document.getElementById("kb"),kbInp=document.getElementById("kbin");
 function kbReset(){kbInp.value=" ";try{kbInp.setSelectionRange(1,1);}catch(e){}}
 kbReset();
-function kbScroll(){cv.scrollIntoView({block:"center",inline:"center"});}
 kbInp.addEventListener("input",function(){var v=kbInp.value;
   if(v.length<1){send({type:"key",code:8});kbReset();return;}      // sentinel gone -> Backspace
   var add=v.charAt(0)===" "?v.slice(1):v;                          // typed text lands after the sentinel
@@ -751,7 +863,19 @@ kbInp.addEventListener("input",function(){var v=kbInp.value;
   kbReset();});
 // A single-line <input> never inserts a newline, so Enter needs its own listener (still
 // reliable on soft keyboards -- unlike printable keys, the Enter key name is widely reported).
-kbInp.addEventListener("keydown",function(e){if(e.key==="Enter"){send({type:"key",code:13});e.preventDefault();}});
+// A key no soft keyboard types into a field -- Esc, Tab, an F key, a chord with Ctrl, Alt
+// or Cmd -- is a physical keyboard's (a tablet's): the canvas takes the keys from it on,
+// as a desk's (kDown), and the phone's keyboard opens no more by itself. The caret keys
+// some soft keyboards carry go to the console as the desk's do, held until they come up.
+var kbHeld={};
+kbInp.addEventListener("keydown",function(e){var k=e.key;
+  if(k==="Enter"){send({type:"key",code:13});e.preventDefault();return;}
+  if(k==="Escape"||k==="Tab"||/^F([1-9]|1[0-2])$/.test(k)||((e.ctrlKey||e.altKey||e.metaKey)&&!(k in MODK))){
+    kbClose();kDown(e);return;}
+  if(k in KC&&k!=="Backspace"){if(!e.repeat)kbHeld[k]=KC[k];
+    send(e.repeat?{type:"kd",code:KC[k],mods:kmods(e),rep:1}:{type:"kd",code:KC[k],mods:kmods(e)});e.preventDefault();}});
+kbInp.addEventListener("keyup",function(e){var c=kbHeld[e.key];
+  if(c!==undefined){delete kbHeld[e.key];send({type:"ku",code:c,mods:kmods(e)});}});
 // While typing, the joystick + A/B are dead weight that eat the (already
 // keyboard-shrunken) viewport -- hide them so the canvas keeps the room; blur
 // restores them. The middle cluster (#kb + burger) STAYS so the toggle and
@@ -767,18 +891,65 @@ function syncCtl(){var pad=(padWanted&&document.activeElement!==kbInp)?"":"none"
   jE.style.display=pad;abEl.style.display=pad;kbBtn.style.display=kbWanted?"":"none";}
 function applyInputHint(){padWanted=!INPUT||INPUT.indexOf("buttons")>=0;
   kbWanted=!INPUT||INPUT.indexOf("keyboard")>=0;syncCtl();}
+// THE CONSOLE STAYS IN VIEW above the keyboard. The keyboard shrinks the visual viewport,
+// which fit() sizes the canvas to (and the console's glass follows it, glassCheck), so the
+// whole console fits above it; the browser may still pan to the input, so while it is up
+// the page scrolls the canvas back inside the visual viewport whenever that moves.
+function kbKeep(){var vv=window.visualViewport;if(!vv||document.activeElement!==kbInp)return;
+  var r=cv.getBoundingClientRect(),top=r.top-vv.offsetTop,bot=r.bottom-vv.offsetTop;
+  if(top<0||r.height>vv.height)window.scrollBy(0,top);
+  else if(bot>vv.height)window.scrollBy(0,bot-vv.height);}
+function kbVv(){fit();kbKeep();}
 kbInp.addEventListener("focus",function(){kbBtn.classList.add("pr");
   syncCtl();fit();
-  if(window.visualViewport)window.visualViewport.addEventListener("resize",kbScroll);kbScroll();});
+  if(window.visualViewport){window.visualViewport.addEventListener("resize",kbVv);
+    window.visualViewport.addEventListener("scroll",kbKeep);}kbKeep();});
 kbInp.addEventListener("blur",function(){kbBtn.classList.remove("pr");
+  // A blur the page did not make (iOS's Done, the ⌨ toggle) while the console types, the
+  // page still in front, is the user's: the keyboard opens no more by itself until text
+  // mode ends.
+  if(!kbOurs&&TXT&&document.hasFocus())kbShut=true;
   syncCtl();fit();
   // The keyboard-close animation outlives the blur: re-fit after it settles,
   // even on browsers that fire no resize event at all for it.
   setTimeout(fit,300);setTimeout(fit,700);
-  if(window.visualViewport)window.visualViewport.removeEventListener("resize",kbScroll);});
+  if(window.visualViewport){window.visualViewport.removeEventListener("resize",kbVv);
+    window.visualViewport.removeEventListener("scroll",kbKeep);}});
 kbBtn.addEventListener("click",function(e){
-  if(document.activeElement===kbInp)kbInp.blur();else{kbReset();kbInp.focus();}
+  if(document.activeElement===kbInp)kbInp.blur();else{kbShut=false;kbOpen();}
   e.preventDefault();});
+// THE PHONE'S KEYBOARD opens and closes with the console's text mode (a frame's `text`,
+// web_boot._step, the worker's "text" message): a field taking focus, a prompt, a cart's
+// textmode(True). The board consoles dock their own keyboard for it (console_osk.py);
+// this page's console never shows that one (ws.soft_keyboard), so the page opens the
+// phone's. Only where a finger or a pen drives the page (kbTouch, the last pointer's):
+// a mouse's page is unchanged, and a physical keyboard used (kbPhys: a key the canvas
+// took, or one no soft keyboard types into #kbin) is never fought.
+// A browser opens its keyboard only from a focus() inside the user's gesture, and the
+// console answers in a worker, frames later. So:
+// - Text mode turning on after a tap (a page whose field opens with it, a field tapped, a
+//   typing game the tap launched) opens it from the message, outside the gesture: Chrome
+//   allows that while the tap's user activation lasts (navigator.userActivation, 5 s).
+//   iOS Safari opens its keyboard from nothing but a focus() inside the gesture's own
+//   handler, so there it does not open by itself; the next tap does (below).
+// - A TAP's touchend opens it when the console types already: iOS's next tap, a typing
+//   game started with no tap (an address that names it). The tap goes to the console
+//   too, as every tap does.
+// - Text mode ending closes it: a blur needs no gesture anywhere.
+// A keyboard the user closed while the console types (kbShut) stays closed until text
+// mode ends; the ⌨ button opens it again.
+var TXT=false,kbShut=false,kbOurs=false,kbTouch=0,kbPhys=false;
+function kbAuto(){return kbTouch>0&&!kbPhys&&!kbShut;}
+function kbOpen(){kbReset();kbInp.focus({preventScroll:true});}
+function kbClose(){kbOurs=true;kbInp.blur();kbOurs=false;cv.focus({preventScroll:true});}
+function kbText(on){if(on===TXT)return;TXT=on;window.__moyText=on;
+  if(!on){kbShut=false;if(document.activeElement===kbInp)kbClose();return;}
+  var u=navigator.userActivation;
+  if(kbAuto()&&!IOS&&document.activeElement!==kbInp&&(!u||u.isActive))kbOpen();}
+document.addEventListener("pointerdown",function(e){
+  kbTouch=e.pointerType==="touch"||e.pointerType==="pen"?Date.now():0;},true);
+cv.addEventListener("touchend",function(){
+  if(kbAuto()&&TXT&&document.activeElement!==kbInp)kbOpen();});
 var ok=false;
 function pv(){return[(pH.ArrowRight?1:0)-(pH.ArrowLeft?1:0),(pH.ArrowDown?1:0)-(pH.ArrowUp?1:0)];}
 // df(): present ONE frame. `f` is the small metadata object; `fb` is the
@@ -807,6 +978,10 @@ return v;}
 function setCursor(c,ci){var fb=CURSORS[c]||"default";
 if(ci){var cs=curCss(ci,fb);cv.style.cursor=cs[1];cv.style.cursor=cs[0];}
 else cv.style.cursor=fb;}
+// What the canvas shows: the start's frames (THE START) or the console's,
+// how many of each it has drawn and which came last, for a harness that
+// waits for the desk (site/build.py's stills).
+window.__moyShown={boot:0,console:0,last:""};
 function df(f,fb){
 if(f.cart!==assCart){assCart=f.cart;getA().catch(function(){});}
 if(f.w&&(f.w!==W||f.h!==H)){W=f.w;H=f.h;alloc();}
@@ -816,7 +991,7 @@ glassFrame(f);
 // back the moment PLAY exits to the Editor.
 var fi=f.input||null;
 if(JSON.stringify(fi)!==JSON.stringify(INPUT)){INPUT=fi;applyInputHint();}
-if(fb)blit(fb);
+if(fb){if(START.holds)startHold(fb);else{blit(fb);var sh=window.__moyShown;sh.console++;sh.last="console";}}
 if(f.pcm)audioWanted();
 var t=(window.performance&&performance.now)?performance.now():Date.now();if(HUD.last){var inst=1000/Math.max(1,t-HUD.last);
 HUD.fps=HUD.fps?HUD.fps+(inst-HUD.fps)*0.2:inst;}HUD.last=t;if(HUD.on&&t-HUD.drawn>=500){HUD.drawn=t;drawHud();}

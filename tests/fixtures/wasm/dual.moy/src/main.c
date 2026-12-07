@@ -173,7 +173,7 @@ void update(float dt) {
         moy_quit();
     }
     int32_t t[4];
-    pressed = moy_touch(t) ? t[0] << 16 | t[1] : -1;
+    pressed = moy_touch(0, t) ? t[0] << 16 | t[1] : -1;
 }
 
 // Mode 2's frame once and drawn over after, 3's and 4's each frame.

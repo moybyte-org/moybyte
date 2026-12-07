@@ -77,6 +77,7 @@ class AudioSession:
         self._na = na = native()
         self._pushed = None
         self._rev = -1
+        self._clips = {}    # {file: pcm} the kernel holds for this session
         if na is not None:
             for s in _LIVE:
                 if s.owner == owner:
@@ -100,6 +101,20 @@ class AudioSession:
         self.ok = self._na.bank(self.h, json.dumps(b.to_dict()))
         self._pushed = b
         self._rev = b.rev
+        # SPEC.md 8.4: the kernel keeps each clip file by name across banks,
+        # so only a file it lacks, or whose PCM changed, crosses again; a
+        # file the bank no longer names may give way to another's, so it
+        # crosses again if the bank names it once more.
+        held = b.clips()
+        for name in [n for n in self._clips if n not in held]:
+            del self._clips[name]
+        for name, pcm in held.items():
+            if self._clips.get(name) is not pcm:
+                try:
+                    self._na.clip(self.h, name, pcm)
+                except MemoryError:     # no room: that clip stays silent
+                    continue
+                self._clips[name] = pcm
 
     def _sync(self):
         b = self.bank
@@ -108,6 +123,21 @@ class AudioSession:
                 self._push()
             except ValueError:
                 self._gone()
+
+    def follow(self, bank):
+        """The session over `bank` from now on, pushed now where it moved:
+        what plays goes on where it is, over `bank`'s sounds (`moy_aud_bank`
+        carries the play). `bank` is the one this session played, as edited,
+        or a copy of it."""
+        if bank is not self.bank:
+            old = getattr(self.bank, "sessions", None)
+            if old is not None and self in old:
+                old.remove(self)
+            new = getattr(bank, "sessions", None)
+            if new is not None and self.h and self not in new:
+                new.append(self)
+            self.bank = bank
+        self._sync()
 
     def _gone(self):
         """A newer open for this owner closed this session (on a host, another

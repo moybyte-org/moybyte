@@ -34,6 +34,7 @@ import time
 import pytest
 
 import test_moy_sh as SH
+from net_ports import free_port
 from runtime.host import seal_binding
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -133,11 +134,13 @@ def serve(exe, out, store="sd/moybyte"):
     system.mkdir(parents=True)
     for sub in ("carts", "files"):
         (tree / store / sub).mkdir(parents=True)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     out.mkdir(parents=True, exist_ok=True)
-    log = open(out / "server.log", "w+")
+    # Appended to: the server writes through this handle's open file, whose
+    # offset the test's seek(0) moves, so a line it wrote between a seek and
+    # the read after it would land over the log's start and be lost.
+    (out / "server.log").write_text("")
+    log = open(out / "server.log", "a+")
     env = dict(os.environ, MOY_SH_ROOT=str(tree), ASAN_OPTIONS="detect_leaks=0")
     server = subprocess.Popen([exe, str(port), str(system)], stdin=subprocess.PIPE, stdout=log,
                               stderr=subprocess.STDOUT, env=env)
@@ -168,8 +171,7 @@ def end(h):
 
 def say(h, line, answer, wait=10.0):
     """`line` to the harness's standard input; its `answer` line, once the
-    log has it. The log is read through a handle of its own: the server
-    writes at the offset of the one it was given."""
+    log has it."""
     def log():
         with open(h["log"].name) as f:
             return f.read()
@@ -629,6 +631,8 @@ def test_a_straight_face_shows_its_apps_as_they_write_and_they_save(straight):
     assert begun == ended_ and begun >= 6, out
     assert b"Xhello" in out and b"PID" in out, out
     assert memo.read_text() == "Xhello!\n"
+    # what an app wrote last is on its own screen: the prompt after takes no mark
+    assert b"\x1b[0;7m%" not in out, out
 
 
 def ended(h, n, wait=10.0):

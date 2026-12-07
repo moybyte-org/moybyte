@@ -38,6 +38,12 @@ and the desk's (tools/make_font.py's `module`).
   pixel_sheet_of(src) -> IconSheet | None     a theme's tiles, read in the pixel shape
   weight(spec) -> float | None                a smooth set's line weight
   plus(cv, rect, ink, spec, stepped)          the set's `new` at any size
+  junior(cv, name, x, y, ink) -> bool         Editor Junior's picture, JUNIOR_PX square
+
+EDITOR JUNIOR'S ONE-INK MARKS are the default set's line art at the size its
+tiles draw (tools/make_icons.py's JUNIOR, `junior-48.fnt`), picture n the
+glyph at FIRST + n; the desk's tier carries them. Its pictures in colour are
+runtime/editors/junior_pics.py's.
 """
 
 import fontset as _fontset
@@ -60,7 +66,7 @@ SLOTS = (
     "trans_none", "trans_fade", "trans_swipe", "brush", "resize", "pointer", "grid",
     "volume", "loop", "trophy", "lock", "heart", "spark", "smile", "key", "secret",
     "pause", "prev", "next", "stop", "retry", "minus", "plus", "playlist",
-    "equalizer", "pulse", "moymesh", "sun",
+    "equalizer", "pulse", "moymesh", "sun", "mic",
 )
 SLOT = {n: i for i, n in enumerate(SLOTS)}
 # The shell's own icon kinds (chrome._ICON's) by the slot they draw.
@@ -68,7 +74,7 @@ SLOT = {n: i for i, n in enumerate(SLOTS)}
 # tiles, a window's line icon and its chip draw an app by its id).
 ALIASES = {"edit": "pencil", "gear": "settings", "batt": "battery", "moon": "sleep", "artwork": "paint",
            "appearance": "palette", "myart": "art", "jukebox": "music",
-           "terminal": "code"}
+           "terminal": "code", "handbook": "doc"}
 FIRST = 0x21                  # slot n's byte in a mask file is FIRST + n (tools/make_icons.py)
 SIZES = (24, 20, 16)          # the mask sizes, largest first
 KINDS = ("smooth", "pixel")
@@ -77,6 +83,14 @@ FILL_DEFAULT = "#7da7ea"
 PIXEL_COLS = 8
 PIXEL_ROWS = -(-len(SLOTS) // PIXEL_COLS)   # pixel_icons.moygfx's tile rows
 _NONE = -2147483648
+# Editor Junior's one-ink marks, in tools/make_icons.py's order (tests/test_icon_sets.py
+# holds the two equal), and their one size.
+JUNIOR = ("pencil", "bucket", "eraser", "mirror", "arrow_left", "arrow_right", "arrow_up",
+          "arrow_down", "run", "retry", "play_full", "mic", "star", "hand")
+JUNIOR_AT = {n: i for i, n in enumerate(JUNIOR)}
+JUNIOR_PX = 48
+_JUNIOR_FILE = "junior-48.fnt"
+_JUNIOR = [-1]                # its font id once looked up, 0 where the image carries none
 
 _FONTS = {}                   # mask file -> font id, 0 where it does not load
 _PIXEL = []                   # [IconSheet or None], loaded once
@@ -130,24 +144,44 @@ def _swap(text):
         return None
 
 
+def _pixel_read(trow=None):
+    """The pixel set's IconSheet, redo drawn as undo's mirror, or None where
+    the image carries none: the whole set, or (`trow`) its tile row `trow`
+    alone, PIXEL_COLS tiles of one row, its sixteen lines read by the parse
+    the whole takes."""
+    src = _fontset.icon_file("system_icons.moygfx")
+    if src is None:
+        return None
+    rows = PIXEL_ROWS
+    try:
+        text = src.decode("ascii")
+        if trow is not None:
+            head = ""
+            if text.startswith("clear "):
+                end = text.find("\n")
+                head = text[:end] + "\n" if end >= 0 else text + "\n"
+                text = text[end + 1:] if end >= 0 else ""
+            lines = [ln for ln in [ln.strip() for ln in text.split("\n")] if ln]
+            text = head + "\n".join(lines[trow * 16:(trow + 1) * 16])
+            rows = 1
+        sheet = IconSheet.from_hex(text, PIXEL_COLS, rows)
+    except (ValueError, UnicodeError):
+        return None
+    u, r = SLOT["undo"], SLOT["redo"]
+    first = 0 if trow is None else trow * PIXEL_COLS
+    if first <= u < first + sheet.count and first <= r < first + sheet.count:
+        for y in range(16):
+            for x in range(16):
+                sheet.tset(r - first, 15 - x, y, sheet.tget(u - first, x, y))
+    sheet.dirty = False
+    return sheet
+
+
 def pixel_sheet():
     """The pixel set's IconSheet, redo drawn as undo's mirror, or None where
     the image carries none."""
     if not _PIXEL:
-        sheet = None
-        src = _fontset.icon_file("system_icons.moygfx")
-        if src is not None:
-            try:
-                sheet = IconSheet.from_hex(src.decode("ascii"), PIXEL_COLS, PIXEL_ROWS)
-            except (ValueError, UnicodeError):
-                sheet = None
-        if sheet is not None:
-            u, r = SLOT["undo"], SLOT["redo"]
-            for y in range(16):
-                for x in range(16):
-                    sheet.tset(r, 15 - x, y, sheet.tget(u, x, y))
-            sheet.dirty = False
-        _PIXEL.append(sheet)
+        _PIXEL.append(_pixel_read())
     return _PIXEL[0]
 
 
@@ -193,15 +227,25 @@ def pixel_sheet_of(src):
 
 def pixel_image(kind, swap=None):
     """Pixel-set tile `kind`, its clear pixel keyed and its indices swapped
-    by `swap` (16 bytes), or None."""
+    by `swap` (16 bytes), or None. The first tile asked is read from its
+    tile row alone (`_pixel_read`): a console's boot asks for Moy's (the
+    engine's, `use_parts`) and draws no other, and the whole set's parse is
+    the slowest step of an S3's boot. A second reads the whole set."""
     slot = slot_of(kind)
-    sheet = pixel_sheet() if slot is not None else None
-    if sheet is None:
+    if slot is None:
         return None
     key = (slot, swap)
     img = _IMAGES.get(key)
     if img is None:
-        base = sheet.tile_image(slot, sheet.clear)
+        if not _PIXEL and not _IMAGES and slot != SLOT["redo"]:
+            sheet = _pixel_read(slot // PIXEL_COLS)
+            n = slot % PIXEL_COLS
+        else:
+            sheet = pixel_sheet()
+            n = slot
+        if sheet is None:
+            return None
+        base = sheet.tile_image(n, sheet.clear)
         if swap is not None:
             clear = sheet.clear
             pix = [p if p == clear else swap[p & 15] for p in base.pix]
@@ -305,17 +349,40 @@ def draw(cv, kind, rect, ink, spec_, fill_index=None):
     x, y, w, h = rect
     box = min(w, h)
     kind_, set_name, swap = spec_
-    if kind_ == "pixel" or SLOTS[slot] == "moy":
-        img = pixel_image(SLOTS[slot], swap if kind_ == "pixel" else None)
-        if img is None:
-            return False
-        s = max(1, box // 16)
-        cv.spr(img, x + (w - 16 * s) // 2, y + (h - 16 * s) // 2, s)
-        return True
+    if SLOTS[slot] == "moy":
+        return moy(cv, rect, spec_)
+    if kind_ == "pixel":
+        return _tile(cv, pixel_image(SLOTS[slot], swap), rect)
     if _mask_draw(cv, set_name, slot, x, y, w, h, box, ink, fill_index):
         return True
     return set_name != DEFAULT_SET and _mask_draw(cv, DEFAULT_SET, slot, x, y, w, h, box,
                                                   ink, fill_index)
+
+
+def _tile(cv, img, rect):
+    """Pixel tile `img` centred in `rect` at the largest whole scale it
+    holds, as the engine draws Moy (`moy_ui_parts.c`'s `icon_d`); False
+    where there is none."""
+    if img is None:
+        return False
+    x, y, w, h = rect
+    s = max(1, min(w, h) // 16)
+    cv.spr(img, x + (w - 16 * s) // 2, y + (h - 16 * s) // 2, s)
+    return True
+
+
+def moy_image(spec_):
+    """Moy's tile with icon set `spec_`, the one the engine draws wherever a
+    part names Moy (the bar's system button, the pause card's title;
+    `use_parts`): a pixel set's with its indices swapped, else the plain
+    pixel set's; None where the image carries no pixel set."""
+    return pixel_image("moy", spec_[2] if spec_ is not None and spec_[0] == "pixel" else None)
+
+
+def moy(cv, rect, spec_):
+    """Moy as the system button draws it with icon set `spec_`, centred in
+    `rect` at the largest whole scale it holds; False where there is none."""
+    return _tile(cv, moy_image(spec_), rect)
 
 
 _SPANS = {}                   # (set, size, slot) -> (first column, width) of its ink
@@ -451,11 +518,35 @@ def use_parts(spec_):
             f24 = f24 or (got[0] if got[1] == 24 else 0)
     _ui_draw._C.icons_use(f16, f24)
     # Moy, pixel art in every set: its tile, so `ui.icon("moy")` draws it
-    img = pixel_image("moy", spec_[2] if spec_ is not None and spec_[0] == "pixel" else None)
+    img = moy_image(spec_)
     if img is None:
         _ui_draw._C.moy_use(None, 0)
     else:
         _ui_draw._C.moy_use(bytes(p & 255 for p in img.pix), img.transparent & 255)
+
+
+def junior(cv, name, x, y, ink):
+    """Editor Junior's picture `name` in colour index `ink`, its JUNIOR_PX
+    square at (x, y); False where it is no picture of JUNIOR or the image
+    carries none (the caller draws its own). A font the loader refuses
+    (its slot freed under it: `ui_draw.font_reset`) is loaded again."""
+    n = JUNIOR_AT.get(name)
+    if n is None:
+        return False
+    fid = _JUNIOR[0]
+    if fid < 0:
+        fid = _JUNIOR[0] = _font(_JUNIOR_FILE)
+    if not fid:
+        return False
+    try:
+        _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)
+    except ValueError:
+        _FONTS.pop(_JUNIOR_FILE, None)
+        fid = _JUNIOR[0] = _font(_JUNIOR_FILE)
+        if not fid:
+            return False
+        _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)
+    return True
 
 
 def reset():
@@ -466,6 +557,7 @@ def reset():
         if fid:
             _ui_draw.font_free(fid)
     _FONTS.clear()
+    _JUNIOR[0] = -1
     _WEIGHTS.clear()
     _PICK.clear()
     _INKED.clear()

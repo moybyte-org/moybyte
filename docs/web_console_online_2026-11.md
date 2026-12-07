@@ -187,9 +187,12 @@ changing it (§5, §10).
 
 ## 3. The loader
 
-**Every board's root serves a loader**, a page of a few KB that lives in the
-image, gzipped and served `no-cache`. A test holds it to 4 KiB gzipped, and
-its cost shows in the image ledger (`docs/perf/image.md`) like any part's.
+**Every board's root serves a loader**, a page that lives in the image,
+gzipped and served `no-cache`. Its first paint plays the boot animation while
+the pack downloads (the console page's start, owner 2026-12-03: the renderer
+`firmware/web_runner/boot_anim.js` is most of its bytes). A test holds it to
+20 KiB gzipped, and its cost shows in the image ledger (`docs/perf/image.md`)
+like any part's.
 The console's own page is inside the pack.
 
 **What it asks the board.** `GET /sync` is already the unsealed mode
@@ -285,15 +288,19 @@ The loader tries these in order and runs only bytes whose digest matches:
    as the add-on cart holds it. An `http://` page may fetch `https://`;
    mixed content only blocks the other way. Chrome's Local Network Access
    only gates a request from a less private address to a more private one,
-   never a LAN page reaching the internet. A worktree build's list names the
-   developer's own `firmware/web_runner/serve.py`, served with CORS, so
-   `tools/board.py` and `tools/web.py shot` reach a C3 whose digest no site
-   publishes. The list is the build's (`tools/gen_web_blob.py`, THE
-   MIRRORS): a CI build names os.moybyte.com alone; any other build names
-   `http://<its LAN address>:8321/console/` (serve.py's port) and then the
-   site; `MOYBYTE_WEB_MIRRORS` or `--mirror` overrides both. serve.py serves
-   the pack of the bundle it serves at `/console/<body digest>.pack` in every
-   mode, and its `--loader` twin is a board whose console is online.
+   never a LAN page reaching the internet. A local build's list names the
+   developer's own machine, served with CORS, so `tools/board.py` and
+   `tools/web.py shot` reach a C3 whose digest no site publishes. The list
+   is the build's (`tools/gen_web_blob.py`, THE MIRRORS): a CI build names
+   os.moybyte.com alone; any other build names
+   `http://<its LAN address>:8321/console/` and then the site;
+   `MOYBYTE_WEB_MIRRORS` or `--mirror` overrides both. On that port the
+   machine's console store answers (`tools/packsrv/README.md`): every local
+   build puts its pack there, and the always-on `moybyte-packs` user unit
+   serves it, or `firmware/web_runner/serve.py` when it takes the port, which
+   serves the pack of the bundle it serves at `/console/<body digest>.pack`
+   in every mode and the store's for any other digest; its `--loader` twin
+   is a board whose console is online.
 
 What a pack passed through decides nothing: the digest does. A LAN mirror
 can be added without touching the trust model.
@@ -308,7 +315,7 @@ the pack of every add-on cart on the two rolling releases, the assets the
 boards install from, read by their names, not only the ones an index names:
 a C3 Zero's image (an online console's) published before
 2026-11-26, when its index began naming its add-on (ad20c1112), is named by
-none (`pages.yml`, "Assemble My consoles and the console's packs").
+none (`tools/site_local.sh` assembles My consoles and the console's packs).
 `tools/pack_store.py` is the store: `fetch` takes a release's indexes and
 add-on carts, `build` writes `console/<body digest>.pack`, keeping every
 pack of the stable release's and the beta's of the last 30 days (§12), each
@@ -426,8 +433,8 @@ the console's.
 board's origin, so its WebSocket to its board is `ws://` from an http page,
 as today. An https page cannot open `ws://`, so the site's window never
 carries the socket; the link carries what the site
-needs. The loader also takes the pack off the board's serving: a C3 sends a
-few KB at a page load, not the pack. #256's in-frame serving still applies to
+needs. The loader also takes the pack off the board's serving: a C3 sends
+the loader at a page load (under 20 KB), not the pack. #256's in-frame serving still applies to
 the loader and `/sync`, so phase 1 measures a page load's frame stall on
 the C3 and writes it to #256.
 
@@ -521,7 +528,12 @@ step.
 **Manage by cable** (owner, 2026-11-24: "we should be able to set its
 wifi/password anytime using my console serial"). Each card in My consoles
 has "Manage by cable", and "Set up a board by cable" opens the same panel
-for a board already on a network (`site/os/setup.js`, `manage`). Over the
+for a board already on a network (`site/os/setup.js`, `manage`); so does
+the flasher after a write to a board that comes back on a network (an
+update keeps it). The panel is one form of what the board is now, each
+part "as before" until it is changed, and its one Save applies what
+changed; Done folds it into a list of what happened (the flash first,
+on the flasher) under a Change settings that opens it again. Over the
 port it offers:
 
 - **Wi-Fi**: Improv's join, which a board on a network takes too; the card
@@ -597,7 +609,7 @@ Settings, and join My consoles when you type that address.
   loader image's digest.
 - **The C3 has no OTA.** Its users run a stable image for a long time, so
   os.moybyte.com keeps every pack a stable release's image names. Beta's packs,
-  one per web build a nightly beta publishes (at most one a day), are kept
+  one per web build a beta publishes (each deploy of /dev/), are kept
   for 30 days (§12).
 - **A worktree build** names a digest no site publishes, so its mirror is
   the developer's own (§4).
@@ -732,7 +744,8 @@ and its loader goes online. The add-on machinery stays (§12).
   digests and `local`.
 - The page and the worker take the asset map (§3).
 - os.moybyte.com's pack store, with its headers.
-- The mirror list per build; `serve.py` serves a worktree's pack with CORS.
+- The mirror list per build; the machine's console store (`tools/packsrv`) and
+  `serve.py` serve a local build's pack with CORS.
 - Docs corrected in place:
   - `.claude/rules/web.md`: the add-on bullet, the static import, and the
     modes' wording

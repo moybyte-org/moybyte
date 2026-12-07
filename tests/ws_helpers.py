@@ -9,9 +9,10 @@ variant (a clock-pinning quiesce, a frame-first driver) keeps its local
 wrapper, ideally calling these.
 """
 
+import time
 from pathlib import Path
 
-from runtime import host_app
+from runtime import host_app, ticks
 
 
 # The fixture theme packages (tests/fixtures/themes/<name>.moy): the seeds
@@ -30,6 +31,29 @@ FIXTURE_THEMES = Path(__file__).resolve().parent / "fixtures" / "themes"
 #   night_glass   a static wallpaper drawn per glass (`"glass": true`): W/H,
 #                 QUIET and the SUBJECT a window keeps clear of
 SHAPE_CARTS = Path(__file__).resolve().parent / "fixtures" / "shape_carts"
+
+
+class _HeldTime:
+    """`time` as `runtime/toolkit/ticks.py` reads it, its `ticks_ms` held at
+    `now[0]`; every other name is the real module's."""
+
+    def __init__(self, now):
+        self._now = now
+
+    def ticks_ms(self):
+        return self._now[0]
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def hold_ticks(monkeypatch, now):
+    """The console's tick clock held at `now[0]` for this test, in every
+    module, loaded now or later: each `_ticks_ms` in the runtime is
+    `ticks._ticks_ms` (the host face's reads it on every call), which looks
+    `time` up in its own module at each tick. `_ticks_us` stays the real
+    clock."""
+    monkeypatch.setattr(ticks, "time", _HeldTime(now))
 
 
 def fresh_icon_caches(monkeypatch):
@@ -132,6 +156,34 @@ def build_desktop_ws(tmp_path, **kw):
     return host_app.build_workstation(str(tmp_path / "carts"), **kw)
 
 
+class Gauge:
+    """A battery gauge reading `lvl` percent and charging `chg` (None: the
+    board cannot tell)."""
+
+    def __init__(self, lvl=80, chg=None):
+        self.lvl, self.chg = lvl, chg
+
+    def level(self):
+        return self.lvl
+
+    def charging(self):
+        return self.chg
+
+
+def full_cluster(ws):
+    """The bar's status cluster as a board with a cell and a link shows it:
+    the battery and the Wi-Fi glyph laid out (a gauge, the radio held and
+    linked),
+    the layout resolved again. The host alone draws neither, and the
+    control center's icon in their place (`Appearance._status_bars`)."""
+    ws.battery = Gauge()
+    if ws.wifi is not None:
+        ws.spine.wifi_hold("link")          # a holder keeps the radio, and its link, up
+        ws.wifi.connect("Home WiFi", "pw")
+    ws.look.apply_layout()
+    return ws
+
+
 def select_on_home(ws, title):
     """Bring the cart titled `title` up on the home -- the tab that holds it
     (Games, Mine or Apps, docs/theme_and_shell_2026-11.md §8.10), then its card --
@@ -200,18 +252,18 @@ def editor_row(ws):
     return [t for t, _g, _r in ws.editor_app.zone_cells(zone)]
 
 
-def open_cart(ws, title):
+def open_cart(ws, title, plan="solo"):
     """Open a seeded cart by TITLE. Games, the kid's carts and apps live in
     the home's tabs; a WALLPAPER leaves them (spec shell_ux_v1.md) but stays
     a real editable cart in the store, so fall back to opening it by
     reference (as ws.open() does). A missing title is an AssertionError,
     never a silent open of whatever the launcher had selected."""
     if select_on_home(ws, title) is not None:
-        ws.open()
+        ws.open(plan=plan)
         return
     cart = next((c for c in ws.carts.all if c["title"] == title), None)
     assert cart is not None, "seed cart not found: " + title
-    ws.open_workspace(cart)
+    ws.open_workspace(cart, plan=plan)
     ws.spine.play(ws.launcher_layer)
 
 

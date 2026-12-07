@@ -1,8 +1,8 @@
 // Game Ext Wasm: a compiled GAME in C reaching what a Python or Lua game
 // holds by name (docs/moy_cart_api.md, "A compiled cart's Moybyte verbs"):
 // its badges and a device handle through moybyte.app, under the grant its
-// run holds as an app's does, and its scenes, its paint image, the mouse
-// and its prefs through Moybyte's own extensions. Built by
+// run holds as an app's does, its scenes, its paint image and its prefs
+// through Moybyte's own extensions, and the pointer through moy's touch(0). Built by
 // tools/wasm_cart.py.
 //
 // Its findings are its pmem slots, which every tier's `state` reads:
@@ -15,12 +15,14 @@
 //   13  main's first actor's flags' length, 14 its second's (0: none)
 //   15  1 when image("dot") is a handle  16  its image_size
 //   17  image("nope")'s answer          18  dev_open("pins")'s answer (1 a handle)
-//   19  frames a pointer was down       20  presses (mouse's left edge)
+//   19  frames a pointer was there      20  presses (touch's tapped)
 //   21  the last x down                 22  the last y down
 //   23  frames run
 //   24  game_prefs_get("runs")'s answer       25  the runs it read (0 for none)
 //   26  game_prefs_set("runs", runs + 1)'s   27  game_prefs_set of text no JSON is
 //   28  game_prefs_clear("never")'s answer
+//   29  touch(1)'s x, -1 when slot 1 is empty   30  its y
+//   31  its tapped + 2 * held
 // It draws main's actors as 8x8 squares (colour 8), the paint image at
 // (100, 100) and, while a pointer is down, a square at it (colour 11).
 // tests/test_wasm_game_ext.py and tests/test_web_wasm_e2e.py drive it.
@@ -46,7 +48,7 @@ int32_t pmem(int32_t slot, int32_t v, int32_t write) MOY(pmem);
 static moy_actor_t main_rows[8];
 static int32_t main_n;
 static int32_t dot;
-static int32_t ptr[7];
+static int32_t ptr[4];
 static int32_t down_frames, presses, frames;
 
 static void put(int32_t slot, int32_t v) {
@@ -85,7 +87,7 @@ EXPORT(_init) void init(void) {
     put(15, dot > 0);
     put(16, image_size(dot));
     put(17, image(S("nope")));
-    int32_t pins = moybyte_dev_open(S("pins"), S("gpio20=1"));
+    int32_t pins = moybyte_dev_open(S("pins"), S("gpio28=1"));
     put(18, pins > 0 ? 1 : pins);
     int32_t n = game_prefs_get(S("runs"), buf, sizeof buf), runs = 0;
     for (int32_t i = 0; i < n && i < (int32_t)sizeof buf; i++) {
@@ -102,12 +104,24 @@ EXPORT(_init) void init(void) {
 EXPORT(_update) void update(float dt) {
     (void)dt;
     frames++;
-    if (mouse(ptr, sizeof ptr)) {
+    if (moy_touch(0, ptr)) {
         down_frames++;
         put(21, ptr[0]);
         put(22, ptr[1]);
+        presses += ptr[2];
+    } else {
+        ptr[0] = ptr[1] = 0;
     }
-    presses += ptr[2];
+    int32_t s1[4];
+    if (moy_touch(1, s1)) {
+        put(29, s1[0]);
+        put(30, s1[1]);
+        put(31, s1[2] + 2 * s1[3]);
+    } else {
+        put(29, -1);
+        put(30, -1);
+        put(31, 0);
+    }
     put(19, down_frames);
     put(20, presses);
     put(23, frames);

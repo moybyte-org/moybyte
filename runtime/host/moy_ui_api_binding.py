@@ -109,14 +109,14 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
 
     def api_lag_note(ctx, hist, bands, f, kind):
         p, _k = _ctx(ctx)
-        slots = len(hist) // (2 + 2 * bands)
+        slots = len(hist) // (6 + 2 * bands)        # MOY_UI_LAG_SLOT
         lib.moy_ui_api_lag_note(p, (c.c_int32 * len(hist)).from_buffer(hist), slots,
                                 int(bands), int(f), int(kind))
 
-    def api_lag(hist, bands, f, n, out):
-        slots = len(hist) // (2 + 2 * bands)
+    def api_lag(hist, bands, f, n, r, out):
+        slots = len(hist) // (6 + 2 * bands)
         return int(lib.moy_ui_api_lag((c.c_int32 * len(hist)).from_buffer(hist), slots,
-                                      int(bands), int(f), int(n),
+                                      int(bands), int(f), int(n), (c.c_int32 * 4)(*r),
                                       (c.c_int32 * len(out)).from_buffer(out), len(out) // 2))
 
     def api_host_begin(ctx, inp, rect, flags, fs, pf, hp):
@@ -727,6 +727,19 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         return lib.moy_ui_hint_input()
 
     m.hint_input = hint_input
+
+    def hint_text(*on):
+        if on:
+            lib.moy_ui_set_hint_text(1 if on[0] else 0)
+        return bool(lib.moy_ui_hint_text())
+    m.hint_text = hint_text
+
+    def hint_keys(input_, action):
+        t, _keep = _span0(action)
+        act = lib.moy_ui_hint_action(t)
+        return lib.moy_ui_hint_keys(int(input_), act).decode()
+
+    m.hint_keys = hint_keys
     m.print_font = print_font
     m.cart_text = cart_text
     m.font_free = font_free

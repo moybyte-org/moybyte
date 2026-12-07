@@ -1,0 +1,20 @@
+--- a/components/hal/include/hal/usb_dwc_hal.h
++++ b/components/hal/include/hal/usb_dwc_hal.h
+@@ -331,6 +331,17 @@
+ static inline void usb_dwc_hal_port_toggle_power(usb_dwc_hal_context_t *hal, bool power_on)
+ {
+     if (power_on) {
++#if CONFIG_IDF_TARGET_ESP32P4
++        /* Moybyte P4: a high-speed controller enumerates at full speed at
++         * most (HCFG.FSLSSupp, set again at every power-on because a port's
++         * recovery soft-resets the core). Its DWC_OTG has no split
++         * transactions, so a full- or low-speed device behind a high-speed
++         * hub is never reached; a hub that comes up at full speed serves
++         * them. */
++        if (hal->constant_config.hsphy_type != 0) {
++            usb_dwc_ll_hcfg_set_fsls_supp_only(hal->dev);
++        }
++#endif
+         usb_dwc_ll_hprt_en_pwr(hal->dev);
+     } else {
+         usb_dwc_ll_hprt_dis_pwr(hal->dev);

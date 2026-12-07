@@ -63,6 +63,12 @@ moybyte_patch_gc_run_hints
 # The gc meters (gc.pauses, gc.areas): every console board takes them, for
 # the PERF line's gc= field and the dev channel's `heapcaps` word.
 moybyte_patch_gc_meters
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
@@ -86,6 +92,12 @@ moybyte_patch_gc_grow_step
 
 # 2b) Un-static esp_native_code_free_all (#66) -- shared with both siblings.
 moybyte_patch_native_code_free
+# Its machine code in PSRAM, run through the I-bus: no internal SRAM.
+moybyte_patch_native_code_psram
+# DECLINED moybyte_patch_native_code_icache -- its commit does the cache work
+# (moybyte_patch_native_code_psram above).
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
 # host sent during the bootloader, instead of leaving it in the FIFO for a
@@ -103,6 +115,10 @@ moybyte_patch_pwm_ledc_book
 # 2c) PSRAM temperature retune (#169) -- REQUIRED by the 120MHz MSPI profile in
 #     sdkconfig.board (adopted 2026-08-19).
 moybyte_patch_psram_retune
+
+# A card transfer asked on a PSRAM stack takes no internal DMA block: sdspi's
+# command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
+moybyte_patch_sdspi_stack_bounce
 
 # The mDNS responder's scratch and its task's stack are PSRAM while it runs
 # (the SSH server's `<name>.local`), not internal SRAM
@@ -132,6 +148,17 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 # P4's CPU clock switch. This board is an ESP32-S3.
 
+# DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
+# speed. This board is an ESP32-S3, with no USB host.
+
+# DECLINED moybyte_patch_p4_usb_hcd_buffer_flash -- the ESP32-P4 USB host
+# driver's buffer fill from flash. This board is an ESP32-S3, with no USB
+# host.
+
+# DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
+# P4s' C6 link; this board's radio is on-die and its lwIP buffers already PSRAM
+# where it has PSRAM (CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP).
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 # component is the P4's radio: a C6 slave over SDIO. This board's WiFi and BLE
 # are on-die, and nothing in its build pulls esp_hosted in at all.
@@ -159,6 +186,7 @@ moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
 moybyte_stage_uitree_pages
 moybyte_stage_uitree_lua
+moybyte_stage_handbook
 
 #    carts_data.py is built from system_carts/ so the seed + embedded-fallback
 #    carts can never drift from the host source of truth. PACKED (2026-08-30):

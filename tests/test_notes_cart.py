@@ -76,11 +76,21 @@ def _box(ws, id):
     return got
 
 
-def _tap(drv, box):
+def _tap(drv, box, finger=False):
+    """A click on `box`; `finger`: a finger's tap, under touch, where a vault
+    row's tap opens it (a mouse's click only makes it current:
+    `ui.rows(pick=True)`)."""
+    from runtime import ui_draw
     x, y, w, h = box
     gx, gy = drv.ws.wm.viewport()[:2] if drv.ws.run.app_window_canvas else (0, 0)
-    drv.click(gx + x + w // 2, gy + y + h // 2)
-    _frames(drv)
+    was = ui_draw.input_kind()
+    if finger:
+        ui_draw.input_kind("touch")
+    try:
+        drv.click(gx + x + w // 2, gy + y + h // 2)
+        _frames(drv)
+    finally:
+        ui_draw.input_kind(was)
 
 
 def _seed(ws, *names):
@@ -134,7 +144,7 @@ def test_the_page_holds_only_a_handle_and_names_no_engine(tmp_path):
     assert callable(ns["open_editor"])
     for name in ("carts", "shell", "ui_draw", "uitree_app"):
         assert name not in ns
-    _tap(drv, _box(ws, "one/open"))
+    _tap(drv, _box(ws, "one/open"), finger=True)
     assert isinstance(ns["ed"], EditorHandle)
     assert ns["ed"] in ws.run.player.editors, "the run PINS what it opened"
 
@@ -218,7 +228,7 @@ def test_a_row_opens_its_note_by_a_tap_and_by_its_key(tmp_path):
     ws = build_ws(tmp_path)
     _seed(ws, "story")
     ns, drv = _open(ws)
-    _tap(drv, _box(ws, "story/open"))
+    _tap(drv, _box(ws, "story/open"), finger=True)
     assert ns["ed"].name() == "story"
     assert ns["ed"].text() == "body of story"
     assert _s(ws)["view"] == "note"
@@ -258,6 +268,20 @@ def test_the_vaults_verbs_answer_their_keys(tmp_path):
     assert len(ns["names"]) == 1
 
 
+def test_del_trashes_the_current_note_and_backspace_leaves_notes(tmp_path):
+    """Backspace outside text is back (owner, 2026-12-06), never Delete:
+    Del moves the row to the Trash."""
+    ws = build_ws(tmp_path)
+    _seed(ws, "one", "two")
+    ns, drv = _open(ws)
+    _type(drv, [0x7F])
+    assert len(ns["names"]) == 1
+    trashed = len(moy_carts.trash_list(ws.carts_root))
+    _type(drv, [0x08])
+    assert len(moy_carts.trash_list(ws.carts_root)) == trashed, "Backspace trashes nothing"
+    assert ws.wm.top_kind() == "launcher", "it left Notes"
+
+
 def test_an_empty_vault_is_an_empty_page_whose_verb_makes_a_note(tmp_path):
     ws = build_ws(tmp_path)
     ns, drv = _open(ws)
@@ -267,6 +291,44 @@ def test_an_empty_vault_is_an_empty_page_whose_verb_makes_a_note(tmp_path):
     assert _s(ws)["view"] == "empty"
     _tap(drv, _box(ws, "new"))
     assert _s(ws)["asking"] == "new"
+
+
+class _NoCard:
+    """A `files` handle over a console with no card: every call an error."""
+
+    def list(self):
+        return None, "no storage"
+
+
+@pytest.mark.parametrize("desk", (False, True))
+@pytest.mark.parametrize("why", ("off", "no card"))
+def test_notes_without_its_files_says_so_and_never_crashes(tmp_path, desk, why):
+    """Notes with no vault draws its empty, on a handheld and in a desk
+    window: a console with no card answers `files.list()` an error, and
+    Settings' App permissions switches turned off leave `files`,
+    `open_editor` and `prefs` None (2026-12-04: the Waveshare's Notes died
+    on its first `files.list()` with "files:documents" turned off)."""
+    ws = (build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0) if desk
+          else build_ws(tmp_path))
+    _seed(ws, "kept")
+    cart = next(c for c in ws.carts.all if c.get("title") == "Notes")
+    if why == "off":
+        from runtime import app_perms
+        for perm in ("files:documents", "clipboard", "prefs"):
+            ws.consent.turn(app_perms.app_id(cart), perm, False)
+        ns, drv = _open(ws)
+        assert ns["files"] is None and ns["open_editor"] is None and ns["prefs"] is None
+        want = "denied"
+    else:
+        ns, drv = _open(ws)
+        ns["files"] = _NoCard()
+        _act(ws, drv, "opened")
+        want = "nostore"
+    assert _s(ws)["view"] == want and not _s(ws)["store"]
+    assert ns["names"] == [] and ns["ed"] is None
+    _type(drv, "n")                             # New note's key: not on offer
+    assert _s(ws)["asking"] == "none"
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
 
 
 # ---------------------------------------------------------------------------
@@ -391,7 +453,7 @@ def test_the_last_note_reopens_on_the_next_launch(tmp_path):
     ws = build_ws(tmp_path)
     moy_carts.save_file("docs", "kept", "still here", ws.carts_root)
     ns, drv = _open(ws)
-    _tap(drv, _box(ws, "kept/open"))
+    _tap(drv, _box(ws, "kept/open"), finger=True)
     assert ws.system.get("moybyte.notes_last") == "kept"
     ws.spine.exit_to_caller()
     ns, _drv = _open(ws)
@@ -406,7 +468,7 @@ def test_the_carts_files_see_no_drawing(tmp_path):
     moy_carts.save_file("drawings", "dragon", blob, ws.carts_root)
     moy_carts.save_file("docs", "art", "look\n![[dragon]]", ws.carts_root)
     ns, drv = _open(ws)
-    _tap(drv, _box(ws, "art/open"))
+    _tap(drv, _box(ws, "art/open"), finger=True)
     assert ns["ed"] is not None
     assert not ns["files"].load("dragon")[0], \
         "the CART's own files handle is scoped to docs and sees no drawing"
@@ -449,6 +511,48 @@ def test_the_request_is_taken_once_and_a_re_run_lands_on_the_list(tmp_path):
     ws.run.player.start(ws.run.project)
     _frames(host_app.ConsoleDriver(ws))
     assert ws.run.player.ns["ed"] is None
+
+
+# ---------------------------------------------------------------------------
+# a file past what the heap holds open is refused in words (#85)
+# ---------------------------------------------------------------------------
+
+def _small_heap(monkeypatch, most=40000):
+    from runtime import editor_handle
+    monkeypatch.setattr(editor_handle, "HOST_HEAP", most * editor_handle.HEAP_SHARE)
+
+
+def test_a_note_too_big_to_open_leaves_notes_on_its_list_with_a_notice(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "log", "line of a long log\n" * 4000, ws.carts_root)
+    _seed(ws, "story")
+    _small_heap(monkeypatch)
+    ns, drv = _open(ws)
+    _tap(drv, _box(ws, "log/open"), finger=True)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert ns["ed"] is None and _s(ws)["view"] == "list"
+    assert ws.notice_up[:2] == ("Too big to open", "log is 75 KB; 40 KB fits here")
+    _tap(drv, _box(ws, "story/open"), finger=True)
+    assert ns["ed"].name() == "story", "a note that fits still opens"
+
+
+def test_a_download_too_big_to_open_lands_notes_on_its_list(tmp_path, monkeypatch):
+    """The multi-megabyte download Files routes to Notes: a notice, never a
+    MemoryError, and the file stays as it arrived."""
+    ws = build_ws(tmp_path)
+    d = Path(moy_carts.files_root(ws.carts_root)) / "Downloads"
+    d.mkdir(parents=True, exist_ok=True)
+    body = b"0123456789abcdef\n" * 200000                  # 3.4 MB
+    (d / "dump.txt").write_bytes(body)
+    _small_heap(monkeypatch, 64 << 10)
+    app = _open_files(ws)
+    app.open_place("downloads")
+    app._act("OPEN", "dump.txt")
+    _frames(host_app.ConsoleDriver(ws))
+    assert ws.cart.get("title") == "Notes" and ws.run.player.cart_error is None
+    assert ws.run.player.ns["ed"] is None
+    assert ws.notice_up[0] == "Too big to open"
+    assert (d / "dump.txt").read_bytes() == body
 
 
 # ---------------------------------------------------------------------------
@@ -601,11 +705,55 @@ def test_on_the_desk_the_window_is_the_page_with_no_bar_inside_it(tmp_path):
 def test_the_desk_shows_the_vault_beside_the_note(tmp_path):
     ws, ns, drv = _desk(tmp_path)
     row = _box(ws, "story/open")
-    _tap(drv, row)
+    _tap(drv, row, finger=True)
     assert ns["ed"].name() == "story"
     sel = _box(ws, "select")
     assert sel[0] > row[0] + row[2], "the note's tools stand beside the vault"
     assert ws.run.player.face.host().box("story/open") is not None, "the vault stays"
+
+
+def _ink_runs(drv, x0, x1, y0, y1):
+    """The runs of rows y0..y1 of the glass holding a pixel off the ground
+    (the most common colour) between x0 and x1, top first: (first, last)."""
+    from collections import Counter
+    rgb, w = bytes(drv.rgb888()), drv.ws.glass_canvas.w
+    rows = [[rgb[(y * w + x) * 3:(y * w + x) * 3 + 3] for x in range(x0, x1)] for y in range(y0, y1)]
+    ground = Counter(p for row in rows for p in row).most_common(1)[0][0]
+    runs = []
+    for y, row in zip(range(y0, y1), rows):
+        if any(p != ground for p in row):
+            if runs and runs[-1][1] == y - 1:
+                runs[-1][1] = y
+            else:
+                runs.append([y, y])
+    return [tuple(r) for r in runs]
+
+
+def test_on_the_desk_an_empty_vault_is_the_one_empty_and_new_note_its_first_row(tmp_path):
+    """Issue #1: on the desk an empty vault's "No notes yet" and the note
+    pane's "Pick a note" did not line up; each empty now stands centred down
+    its own pane (#93), so two side by side line up only by luck. The desk
+    shows one: the vault keeps its rows, New note the first and current, as
+    it does with notes, and the note pane says "No notes yet", centred down
+    the pane, where it says "Pick a note" when there are notes."""
+    ws = build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0)
+    ns, drv = _open(ws)
+    for n in list(ns["names"]):
+        moy_carts.delete_file("docs", n, ws.carts_root)
+    _act(ws, drv, "opened")
+    assert _s(ws)["view"] == "empty"
+    cx, cy, cw, ch = ws.wm.windows["desktop"].content_rect()
+    row = _box(ws, ns["NEW"] + "/open")
+    assert row[1] < ch // 6, "the vault's rows, New note at their top"
+    vault = _ink_runs(drv, cx + 16, cx + 260, cy + row[1] + row[3] + 4, cy + ch)
+    assert len(vault) == 1, ("nothing under the vault's one row but the foot's hints", vault)
+    foot = vault[0][0]
+    note = _ink_runs(drv, cx + cw - 400, cx + cw - 200, cy, foot)
+    assert len(note) >= 3, note                                  # the disc, the title, its lines
+    above, below = note[0][0] - cy, foot - 1 - note[-1][1]
+    assert abs(above - below) <= ch // 10, ("centred down the pane", note, cy, foot)
+    _tap(drv, row)
+    assert _s(ws)["asking"] == "new"
 
 
 def test_new_note_over_an_open_note_takes_the_keys_and_its_buttons_work(tmp_path):
@@ -613,7 +761,7 @@ def test_new_note_over_an_open_note_takes_the_keys_and_its_buttons_work(tmp_path
     keyboard on the note, so the name was typed into the note."""
     ws, ns, drv = _desk(tmp_path)
     _act(ws, drv, "open_name", "story")
-    _tap(drv, _box(ws, ns["NEW"] + "/open"))
+    _tap(drv, _box(ws, ns["NEW"] + "/open"), finger=True)
     assert _s(ws)["asking"] == "new"
     _type(drv, "plan")
     assert _s(ws)["typed"] == "plan"

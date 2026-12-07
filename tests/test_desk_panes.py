@@ -9,11 +9,13 @@ frame whole on one buffer; every presented picture of the first is held to
 the second's bytes, and the share of its key frames that were the pane's
 alone is held above a floor (a mechanism that quietly never engages fails)."""
 
+import random
+
 import pytest
 
 from runtime import host_app
 from runtime import moy_input as mi
-from ws_helpers import no_unlock_banner, quiesce, settle_badges, shelf_cart
+from ws_helpers import hold_ticks, no_unlock_banner, quiesce, settle_badges, shelf_cart
 
 DT = 1 / 30
 _NOW = [100000]
@@ -22,12 +24,7 @@ _NOW = [100000]
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
     """One clock for both desks, a frame's worth a frame."""
-    import sys
-    from runtime import ticks  # noqa: F401 -- loaded, then patched
-    for mod in list(sys.modules.values()):
-        f = getattr(mod, "__file__", None) or ""
-        if "/runtime/" in f.replace("\\", "/") and hasattr(mod, "_ticks_ms"):
-            monkeypatch.setattr(mod, "_ticks_ms", lambda: _NOW[0])
+    hold_ticks(monkeypatch, _NOW)
     yield
 
 
@@ -37,7 +34,8 @@ SURFACES = {"blocks": ("Coin Quest", "code", "blocks"),
             "cards pictures": ("Space Desktop", "settings", "cards"),
             "cards values": ("Star Catcher", "settings", "cards"),
             "music": ("Sky Run", "sound", "music"),
-            "map": ("Sky Run", "art", "map")}
+            "map": ("Sky Run", "art", "map"),
+            "code": ("Star Catcher", "code", "code")}
 
 
 def _desk(path, cart, key, tab, ships, window=False):
@@ -73,16 +71,35 @@ def _desk(path, cart, key, tab, ships, window=False):
 
 
 class Pair:
-    def __init__(self, tmp_path, surface, bufs, window=False):
+    def __init__(self, tmp_path, surface, bufs, window=False, play=False):
         cart, key, tab = SURFACES[surface]
         self.a, self.da = _desk(tmp_path / "a", cart, key, tab, True, window)
         self.b, self.db = _desk(tmp_path / "b", cart, key, tab, False, window)
         self.d = self.a.editor_desk
         self.bufs = bufs
+        self.n = 0
         root = self.a.wm.root_canvas
         root.RETAINED_FRAMES = bufs
         self.held = [bytes(root._buf)]
         self.own = []                   # each painted frame: the pane's alone
+        if play:
+            # the playtest docked in the Run slot, the keys back on the pane
+            self.both("set_mods", 1)
+            self.frame(check=False)
+            self.both("key_down", 13, 1)    # Ctrl+Enter: Play
+            self.frame(check=False)
+            self.both("key_up", 13, 1)
+            self.both("set_mods", 0)
+            for _ in range(4):
+                self.frame(check=False)
+            for ws in (self.a, self.b):
+                ws.wm.move_focus("menu")
+                d = ws.editor_desk
+                was, ws.layout = ws.layout, d._drew_in
+                for n, pane, _r in d._shown_panes():
+                    if tab in pane:
+                        d.focus_pane(n)
+                ws.layout = was
         for _ in range(6):
             self.frame(check=False)
         for ws in (self.a, self.b):
@@ -97,7 +114,10 @@ class Pair:
         _NOW[0] += 33
         a, b = self.a, self.b
         n = a.frame_state.frames_drawn
+        self.n += 1
+        random.seed(self.n)             # a playtest's frame: the same on both
         self.da.frame(DT)
+        random.seed(self.n)
         self.db.frame(DT)
         if a.frame_state.frames_drawn == n:
             return
@@ -205,6 +225,37 @@ def test_a_cards_value_shows_its_undo_step_in_the_frame_that_sets_it(tmp_path, b
     assert sum(p.own) >= len(p.own) // 2, p.own
 
 
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_typing_beside_a_docked_playtest_draws_the_code_pane_alone(tmp_path, bufs):
+    """The playtest docked in the Run slot is a window of its own over the
+    slot, so a key typed in the Code pane beside it draws that pane alone,
+    and the glass, the game's window and its edges among it, is a whole
+    draw's."""
+    p = Pair(tmp_path, "code", bufs, play=True)
+    a = p.a
+    assert a.editor_app.playing() and a.wm.windows["desktop"].docked is not None
+    assert a.wm.input_kind() == "menu"
+    root = a.wm.root_canvas
+    host = a.wm.windows["menu"]
+    stamps = []
+    blit = root.blit_strip
+
+    def counted(src, x, y, *rest):
+        stamps.append(src is host.buf)
+        return blit(src, x, y, *rest)
+
+    root.blit_strip = counted
+    del p.own[:]
+    for ch in "score":
+        p.key(ord(ch))
+    p.key(mi.KEY_DOWN, 3)
+    assert "score" in a.editor.text()
+    assert sum(p.own) >= len(p.own) // 2, p.own
+    # the Editor, focused under the game docked in it, draws on the glass
+    # itself: no frame copies its whole window (`WindowPaint._dock_host`)
+    assert sum(stamps) <= 1, stamps
+
+
 @pytest.mark.parametrize("bufs", (1, 2))
 def test_an_edit_in_the_sound_pane_reaches_the_sounds_list(tmp_path, bufs):
     """A note moved is an undo step: the Sounds list's sketch of the sound
@@ -228,3 +279,211 @@ def test_an_edit_in_the_blocks_pane_reaches_the_made_code(tmp_path, bufs):
     p.frame()
     p.frame()
     p.key(mi.KEY_UP, 2)
+
+
+@pytest.mark.parametrize("bufs", (1, 2))
+def test_a_step_along_the_music_grid_draws_the_rows_it_left_and_reached(tmp_path, bufs):
+    """The cursor's ring is its row's alone, so a step along the grid
+    repaints the rows the cursor left and reached and no other, and the
+    glass is a whole draw's."""
+    import note_grid
+    p = Pair(tmp_path, "music", bufs)
+    rows = []
+    draw = note_grid.NoteGrid.draw_row
+
+    def counted(self, cv, th, me, i, *rest, **kw):
+        if self is p.a.music_ui.view.grid:      # the whole-draw desk beside it draws them all
+            rows.append(i)
+        return draw(self, cv, th, me, i, *rest, **kw)
+
+    note_grid.NoteGrid.draw_row = counted
+    me = p.a.music_ui.musicedit
+    try:
+        for code in (mi.KEY_RIGHT, mi.KEY_LEFT, mi.KEY_RIGHT, mi.KEY_LEFT):
+            was = me.step
+            del rows[:]
+            p.key(code)
+            assert me.step != was
+            assert 0 < len(rows) <= 2, rows
+    finally:
+        note_grid.NoteGrid.draw_row = draw
+
+
+@pytest.mark.parametrize("bufs", (1, 2))
+def test_a_stroke_in_the_sprite_pane_draws_that_pane_alone_until_its_release(
+        tmp_path, bufs, monkeypatch):
+    """A brush stroke's frames draw the Sprite pane alone; the panes that
+    show the sheet beside it (the sheet, the Map's tiles) show it from the
+    frame after the release, which is a whole draw's from then on."""
+    monkeypatch.setitem(SURFACES, "paint", ("Star Catcher", "art", "paint"))
+    p = Pair(tmp_path, "paint", bufs)
+    a = p.a
+    gx, gy, gw, gh = a.paint_layer.rect_of("grid")
+    lay = a.editor_desk._drew_in
+    ox, oy = a.wm.windows["menu"].content_rect()[:2]
+    x0, y0 = ox + lay.cx + gx + gw // 4, oy + lay.cy + gy + gh // 4
+    gen = a.paint.sheet.gen
+    del p.own[:]
+    p.both("touch", x0, y0)
+    p.frame(check=False)
+    for i in range(1, 9):
+        p.both("touch_drag", x0 + i * gw // 20, y0 + i * gh // 20)
+        p.frame(check=False)
+    assert a.paint_layer.stroking() and a.paint.sheet.gen != gen
+    assert sum(p.own) >= len(p.own) - 2, p.own
+    p.both("touch_up")
+    for _ in range(4):
+        p.frame()
+    assert not a.paint_layer.stroking()
+
+
+@pytest.mark.parametrize("bufs", (1, 2))
+def test_a_step_in_the_sound_pane_beside_a_held_playtest_draws_that_pane_alone(tmp_path, bufs):
+    """The Sound workspace shows no game: the playtest's window hides with
+    its run held, the slot draws nothing live, and a step in the Music pane
+    draws that pane alone."""
+    p = Pair(tmp_path, "music", bufs, play=True)
+    a = p.a
+    assert a.editor_app.playing() and a.wm.windows["desktop"].minimized
+    del p.own[:]
+    p.key(mi.KEY_RIGHT)
+    p.key(mi.KEY_LEFT)
+    p.key(mi.KEY_RIGHT)
+    assert sum(p.own) >= len(p.own) // 2, p.own
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_a_workspace_switch_draws_straight_into_the_glass(tmp_path, bufs):
+    """A switch draws the desk whole and says so: where the buffer the frame
+    paints lags nothing, the frame renders straight into the root with no
+    stamp of the window after it, whichever pane the keys land in (the
+    Scene's and the Game's have no frames of their own)."""
+    p = Pair(tmp_path, "cards values", bufs)
+    wm = p.a.wm
+    real = wm._direct_render
+    went = []
+
+    def direct(win, dt):
+        got = real(win, dt)
+        went.append(got)
+        return got
+    wm._direct_render = direct
+    firsts = []
+    for key in ("world", "sound", "settings", "art", "code", "world", "settings"):
+        for ws in (p.a, p.b):
+            ws.editor_desk.switch(key)
+            ws.mark_dirty()
+        del went[:]
+        p.frame()
+        firsts.append((key, bool(went) and went[0]))
+        for _ in range(4):
+            p.frame()
+    assert all(got for _k, got in firsts), firsts
+
+
+def test_a_page_beside_the_keys_owes_no_frame_for_a_focus_it_does_not_show(tmp_path):
+    """A pane's page drawn while the keys are in another pane shows no focus,
+    and with no band of its own no hints: the first frame of a page beside
+    the keys places its focus and owes no frame for it (each owed frame was
+    a whole desk drawn again, a stamp after it where the switch had rendered
+    straight into the glass)."""
+    import ui_draw
+    import uitree_c
+    ws, drv = _desk(tmp_path, "Star Catcher", "settings", "cards", True)
+    ws.osk.keys_used()
+    ui_draw.input_kind("touch")
+    for _ in range(4):
+        ws.mark_dirty()
+        drv.frame(DT)
+    owed = []
+    real = uitree_c.CEngine.paint
+
+    d = ws.editor_desk
+
+    def paint(self, *a):
+        got = real(self, *a)
+        env = getattr(self, "env", None)
+        tab = getattr(env, "tab", None)
+        if self.owes and tab is not None and tab != d.tab_of(d._focused_pane()):
+            owed.append((d.key, tab))
+        return got
+    uitree_c.CEngine.paint = paint
+    try:
+        for key in ("code", "art", "world", "sound"):
+            ws.editor_desk.switch(key)
+            ws.mark_dirty()
+            drv.frame(DT)
+    finally:
+        uitree_c.CEngine.paint = real
+    assert owed == [], owed
+
+
+@pytest.mark.parametrize("bufs", (1, 3))
+def test_an_editor_opened_on_top_draws_its_page_once_before_it_shows(tmp_path, bufs):
+    """The window an open focuses is made cold: its first frame draws it
+    live, so its page is drawn once before the glass shows it (a prewarm
+    into its buffer drew it a second time, a whole desk Editor of input
+    phase on a board). The pickers' pictures, which a page asks for as it
+    draws and which land one a frame, each land a frame later than the
+    prewarm's ask had them; once they have, the glass is the warmed
+    window's."""
+    import editor_desk
+    desks = []
+    for name, warm in (("cold", False), ("warm", True)):
+        ws = host_app.build_workstation(str(tmp_path / name / "carts"), sys_size=(1024, 600),
+                                        panel_diagonal_in=7.0, font_scale=1, windowed=True)
+        ws.bar_layer.clock_text = lambda: "10:30"
+        no_unlock_banner(ws)
+        quiesce(ws)
+        ws.osk.keys_used()
+        ws.home.open_desk()
+        ws.wm.root_canvas.RETAINED_FRAMES = bufs
+        ws.pointer.visible = False
+        if warm:
+            real = ws.wm._make_or_refuse
+            ws.wm._make_or_refuse = lambda kind, depth, w=True, real=real: real(kind, depth)
+        drv = host_app.ConsoleDriver(ws)
+        for _ in range(3):
+            _NOW[0] += 33
+            drv.frame(DT)
+        desks.append((ws, drv))
+    whole = []
+    real_draw = editor_desk.EditorDesk._draw
+
+    def draw(self, dt):
+        whole.append(self.ws)
+        return real_draw(self, dt)
+    editor_desk.EditorDesk._draw = draw
+    try:
+        for ws, _drv in desks:
+            ws.open_in_editor(shelf_cart(ws, "Star Catcher"))
+        for i in range(6):
+            _NOW[0] += 33
+            for ws, drv in desks:
+                drv.frame(DT)
+            if i == 0:
+                assert whole.count(desks[0][0]) == 1, whole
+                assert whole.count(desks[1][0]) == 2      # the prewarm's and the frame's
+        a, b = (bytes(ws.wm.root_canvas._buf) for ws, _d in desks)
+        assert a == b, "the desks differ once their pictures landed"
+    finally:
+        editor_desk.EditorDesk._draw = real_draw
+
+
+def test_the_editors_bar_key_holds_while_the_desks_bar_shows_another_title(tmp_path):
+    """Each bar keys its title's moves apart (`BarLayer._fill_key`): a
+    frame that fills the desk's bar ("DESK") between two of the Editor's
+    leaves the Editor's `shown_gen` where it was. One count shared by both
+    moved on every frame either drew, and the desk Editor's split frames,
+    whose surround folds that gen, drew whole on every frame on a board."""
+    ws, drv = _desk(tmp_path, "Star Catcher", "settings", "cards", True)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(DT)
+    bar = ws.bar_layer
+    g = bar.shown_gen("menu")
+    bar.shown_gen("desk")
+    assert bar._title("desk") != bar._title("menu")
+    assert bar.shown_gen("menu") == g
+    bar.shown_gen("desk")
+    assert bar.shown_gen("menu") == g

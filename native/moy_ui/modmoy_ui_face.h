@@ -147,6 +147,18 @@ static mp_obj_t ui_api_hit_box(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_hit_box_obj, ui_api_hit_box);
 
+static mp_obj_t ui_api_stop_box(mp_obj_t a0, mp_obj_t a1) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    int32_t out[5];
+    if (!moy_ui_api_stop_box(c, num(a1), out)) {
+        return mp_const_none;
+    }
+    mp_obj_t t_[5] = {mp_obj_new_int(out[0]), mp_obj_new_int(out[1]), mp_obj_new_int(out[2]),
+                      mp_obj_new_int(out[3]), mp_obj_new_int(out[4])};
+    return ret_tuple(5, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_stop_box_obj, ui_api_stop_box);
+
 static mp_obj_t ui_api_over_band(mp_obj_t a0) {
     moy_ui_ctx_t *c = ctx_of(a0);
     int32_t out[4];
@@ -253,6 +265,13 @@ static mp_obj_t ui_api_cursor(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
     return mp_obj_new_int(moy_ui_api_cursor(c, num(a1), num(a2)));
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(ui_api_cursor_obj, ui_api_cursor);
+
+static mp_obj_t ui_api_hover_same(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    moy_ui_ctx_t *c = ctx_of(a[0]);
+    return mp_obj_new_bool(moy_ui_api_hover_same(c, num(a[1]), num(a[2]), num(a[3])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_hover_same_obj, 4, 4, ui_api_hover_same);
 
 static mp_obj_t ui_api_split_toward(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
@@ -587,6 +606,12 @@ static mp_obj_t ui_api_run_page_title(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_page_title_obj, ui_api_run_page_title);
 
+static mp_obj_t ui_api_run_hints(void) {
+    const char *r_ = moy_ui_run_hints();
+    return r_ == NULL ? mp_const_none : ret_str(r_, strlen(r_));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_hints_obj, ui_api_run_hints);
+
 static mp_obj_t ui_api_paste(mp_obj_t a0, mp_obj_t a1) {
     moy_ui_ctx_t *c = ctx_of(a0);
     mp_buffer_info_t text_b;
@@ -610,10 +635,44 @@ static mp_obj_t ui_api_run_steps(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_run_steps_obj, ui_api_run_steps);
 
+static mp_obj_t ui_api_run_pad(mp_obj_t a0) {
+    moy_ui_run_pad(num(a0));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_run_pad_obj, ui_api_run_pad);
+
 static mp_obj_t ui_api_run_typing(void) {
     return mp_obj_new_bool(moy_ui_run_typing());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_typing_obj, ui_api_run_typing);
+
+static mp_obj_t ui_api_run_typed(void) {
+    int32_t out[2];
+    if (!moy_ui_run_typed(out)) {
+        return mp_const_none;
+    }
+    mp_obj_t t_[2] = {mp_obj_new_int(out[0]), mp_obj_new_int(out[1])};
+    return ret_tuple(2, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_typed_obj, ui_api_run_typed);
+
+static mp_obj_t ui_api_run_reveal(mp_obj_t a0) {
+    moy_ui_run_reveal(mp_obj_is_true(a0));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_run_reveal_obj, ui_api_run_reveal);
+
+static mp_obj_t ui_api_run_glass_key(mp_obj_t a0) {
+    moy_ui_run_glass_key(num(a0));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_run_glass_key_obj, ui_api_run_glass_key);
+
+static mp_obj_t ui_api_run_show_focus(void) {
+    moy_ui_run_show_focus();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_show_focus_obj, ui_api_run_show_focus);
 
 static mp_obj_t ui_api_rule(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
     moy_ui_ctx_t *c = ctx_of(a0);
@@ -819,6 +878,12 @@ static mp_obj_t ui_api_text_aim(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_text_aim_obj, 4, 4, ui_api_text_aim);
 
+static mp_obj_t ui_api_text_left(mp_obj_t a0, mp_obj_t a1) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    return mp_obj_new_int(moy_ui_api_text_left(c, span0_of(a1)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_text_left_obj, ui_api_text_left);
+
 static mp_obj_t ui_api_keep(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     moy_ui_ctx_t *c = ctx_of(a[0]);
@@ -845,6 +910,38 @@ static mp_obj_t ui_api_typing(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_typing_obj, ui_api_typing);
 
+static mp_obj_t ui_api_typed(mp_obj_t a0) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    int32_t out[2];
+    if (!moy_ui_api_typed(c, out)) {
+        return mp_const_none;
+    }
+    mp_obj_t t_[2] = {mp_obj_new_int(out[0]), mp_obj_new_int(out[1])};
+    return ret_tuple(2, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_typed_obj, ui_api_typed);
+
+static mp_obj_t ui_api_reveal(mp_obj_t a0, mp_obj_t a1) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    moy_ui_api_reveal(c, mp_obj_is_true(a1));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_reveal_obj, ui_api_reveal);
+
+static mp_obj_t ui_api_glass_key(mp_obj_t a0, mp_obj_t a1) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    moy_ui_api_glass_key(c, num(a1));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_glass_key_obj, ui_api_glass_key);
+
+static mp_obj_t ui_api_show_focus(mp_obj_t a0) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    moy_ui_api_show_focus(c);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_show_focus_obj, ui_api_show_focus);
+
 static mp_obj_t ui_api_edge(mp_obj_t a0) {
     moy_ui_ctx_t *c = ctx_of(a0);
     return mp_obj_new_int(moy_ui_api_edge(c));
@@ -863,6 +960,19 @@ static mp_obj_t ui_api_tap_armed(mp_obj_t a0) {
     return mp_obj_new_bool(moy_ui_api_tap_armed(c));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_tap_armed_obj, ui_api_tap_armed);
+
+static mp_obj_t ui_api_focus_at(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    return mp_obj_new_bool(moy_ui_api_focus_at(c, num(a1), num(a2)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(ui_api_focus_at_obj, ui_api_focus_at);
+
+static mp_obj_t ui_api_press_end(mp_obj_t a0) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    moy_ui_api_press_end(c);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_press_end_obj, ui_api_press_end);
 
 static mp_obj_t ui_api_at(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
@@ -899,6 +1009,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_icon), MP_ROM_PTR(&ui_api_icon_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_box), MP_ROM_PTR(&ui_api_box_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_hit_box), MP_ROM_PTR(&ui_api_hit_box_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_stop_box), MP_ROM_PTR(&ui_api_stop_box_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_over_band), MP_ROM_PTR(&ui_api_over_band_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_progress), MP_ROM_PTR(&ui_api_progress_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_list), MP_ROM_PTR(&ui_api_list_obj) }, \
@@ -909,6 +1020,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_part_at), MP_ROM_PTR(&ui_api_part_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_split_at), MP_ROM_PTR(&ui_api_split_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_cursor), MP_ROM_PTR(&ui_api_cursor_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_hover_same), MP_ROM_PTR(&ui_api_hover_same_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_split_toward), MP_ROM_PTR(&ui_api_split_toward_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_grid), MP_ROM_PTR(&ui_api_grid_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_card), MP_ROM_PTR(&ui_api_card_obj) }, \
@@ -952,10 +1064,16 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_run_cancel), MP_ROM_PTR(&ui_api_run_cancel_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_back), MP_ROM_PTR(&ui_api_run_back_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_page_title), MP_ROM_PTR(&ui_api_run_page_title_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_hints), MP_ROM_PTR(&ui_api_run_hints_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_paste), MP_ROM_PTR(&ui_api_paste_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_paste), MP_ROM_PTR(&ui_api_run_paste_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_steps), MP_ROM_PTR(&ui_api_run_steps_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_pad), MP_ROM_PTR(&ui_api_run_pad_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_typing), MP_ROM_PTR(&ui_api_run_typing_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_typed), MP_ROM_PTR(&ui_api_run_typed_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_reveal), MP_ROM_PTR(&ui_api_run_reveal_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_glass_key), MP_ROM_PTR(&ui_api_run_glass_key_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_show_focus), MP_ROM_PTR(&ui_api_run_show_focus_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_rule), MP_ROM_PTR(&ui_api_rule_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_text), MP_ROM_PTR(&ui_api_text_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_card_mark), MP_ROM_PTR(&ui_api_card_mark_obj) }, \
@@ -979,13 +1097,20 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_text_at), MP_ROM_PTR(&ui_api_text_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_text_cover), MP_ROM_PTR(&ui_api_text_cover_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_text_aim), MP_ROM_PTR(&ui_api_text_aim_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_text_left), MP_ROM_PTR(&ui_api_text_left_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_keep), MP_ROM_PTR(&ui_api_keep_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_audit), MP_ROM_PTR(&ui_api_audit_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_keys_taken), MP_ROM_PTR(&ui_api_keys_taken_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_typing), MP_ROM_PTR(&ui_api_typing_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_typed), MP_ROM_PTR(&ui_api_typed_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_reveal), MP_ROM_PTR(&ui_api_reveal_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_glass_key), MP_ROM_PTR(&ui_api_glass_key_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_show_focus), MP_ROM_PTR(&ui_api_show_focus_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_edge), MP_ROM_PTR(&ui_api_edge_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_enter), MP_ROM_PTR(&ui_api_enter_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_tap_armed), MP_ROM_PTR(&ui_api_tap_armed_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_focus_at), MP_ROM_PTR(&ui_api_focus_at_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_press_end), MP_ROM_PTR(&ui_api_press_end_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_at), MP_ROM_PTR(&ui_api_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_dup), MP_ROM_PTR(&ui_api_dup_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_lost), MP_ROM_PTR(&ui_api_lost_obj) },

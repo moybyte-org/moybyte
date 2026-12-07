@@ -3,7 +3,7 @@
 // module's driver (moy_midi.h), whose holder it shares with the face on the
 // VM's task: a UART row's port (the row leased and its driver up through the
 // kernel's buses, moy_dev_kinds.h), a USB-MIDI device's (the USB host's,
-// native/p4/moy_usb, weak) and a BLE-MIDI peripheral's (the BLE driver's,
+// native/moy_usb, weak) and a BLE-MIDI peripheral's (the BLE driver's,
 // moy_gatt.h, the port's machine the driver's own, moy_midi_ble).
 
 #include <string.h>
@@ -16,7 +16,7 @@
 #include "moy_lease.h"
 #include "moy_midi.h"
 
-// The USB host (native/p4/moy_usb/moy_usb.h), where the image has one.
+// The USB host (native/moy_usb/moy_usb.h), where the image has one.
 #if __has_include("moy_usb.h")
 #include "moy_usb.h"
 #else

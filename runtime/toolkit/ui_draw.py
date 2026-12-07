@@ -407,6 +407,14 @@ ALIGN_LEFT = 0
 ALIGN_CENTER = 1
 ALIGN_RIGHT = 2
 
+# The console's one long press: a press held this long without travel opens
+# what is under it (the home's card verbs, the Music editor's slot menu), in
+# frame milliseconds.
+LONG_PRESS_MS = 500
+# The console's double click: a second press this soon after the first, in
+# milliseconds.
+DOUBLE_MS = 400
+
 # --- metric slots -------------------------------------------------------------
 # One tuple per kind (`metrics(kind)`); the constants are its indices, and
 # style.json names the slots in this order. Numbers are in UNSCALED units and
@@ -799,6 +807,15 @@ def button_ink(th, kind="normal"):
     if ink is not None and _C.theme_reads(th["surface"], ink):
         return ink
     return th.get(kind, th["ink"])
+
+
+def button_label_ink(th, kind="normal", on=False, state=None):
+    """The colour index a `kind` button's label draws in, `on` or in
+    `state` (PRESSED, HOVER), as `button` draws it: what an icon a caller
+    draws over a button with no label takes."""
+    look = _LOOK if th is _TH else _look(th)
+    st = widget_state(on, False, False, state)
+    return _C.button_style(look, _kind_id(_button_kind(kind)), _STATE_ID.get(st, _REST_ID), -1)[1]
 
 
 def button_unreadable(th, apps=()):
@@ -1200,6 +1217,14 @@ def input_kind(name=None):
     return INPUTS[_C.input()]
 
 
+def game_key(button, kind=None):
+    """The key input `kind` (the input in use where None) presses a game's
+    `button` with ("a", "b", "left", "right", "up" or "down"), as the hints
+    spell it (the action `game_<button>`): "Z", "L", "left"..., "" under
+    touch. A new str each call: a caller that draws it every frame keeps it."""
+    return _C.hint_keys(_C.input() if kind is None else INPUTS.index(kind), "game_" + button)
+
+
 def hint_kind(name=None):
     """The input whose keys every hint strip draws, one of INPUTS: the input
     in use, but where a touch follows keys the strips keep those keys, so
@@ -1208,6 +1233,28 @@ def hint_kind(name=None):
     if name is not None:
         _C.hint_input(INPUTS.index(name))
     return INPUTS[_C.hint_input()]
+
+
+def hint_text(on=None):
+    """Whether Backspace is the surface's own, as the hints draw an
+    action's keys (the T-Deck's back: Backspace, Mic+Backspace where text is
+    typed or the page takes Backspace); `on` sets it first. The input policy
+    sets it before a frame draws (`InputPolicy.hints`)."""
+    if on is not None:
+        _C.hint_text(bool(on))
+    return _C.hint_text()
+
+
+# The band's verbs only a pad's X and Y press, and the button's bit
+# (moy_uitree.h's UIT_PAD_X, UIT_PAD_Y): the page's menu and more roles.
+PAD_ROLES = (("options", 1), ("more", 2))
+
+
+def pad_roles(hints):
+    """The (words, bit) of each verb of band `hints` (verb, words, ...) that
+    only a pad's X or Y press (`PAD_ROLES`)."""
+    got = {hints[i]: hints[i + 1] for i in range(0, len(hints) - 1, 2)}
+    return tuple((got[v], bit) for v, bit in PAD_ROLES if got.get(v))
 
 
 def hints(cv, th, rect, items, desk=False, draw=True, answer=True):
@@ -1860,6 +1907,12 @@ def moving_take():
     return got
 
 
+def moving_mark():
+    """A page drawn this frame moves on its own: `moving_take` answers True
+    next (a reader that took the answer to learn one page's puts it back)."""
+    _MOVING[0] = True
+
+
 def again_take():
     """Whether a pass drawn since the last call changed what it had drawn
     before the change and owes the next frame (`AppHost.again`): the console
@@ -1956,6 +2009,9 @@ POINTER = [None]
 # The host the console's pointer hovered last (`AppHost.point`), or None: its
 # page says the pointer's shape there (`AppHost.cursor`).
 UNDER = [None]
+# The pointer's press was taken this frame by a second finger
+# (runtime/shell/two_fingers.py): its release, this frame, activates nothing.
+TAKEN = [False]
 
 
 def paste_text():
@@ -2029,6 +2085,52 @@ def run_typing():
     return bool(_C.api_run_typing())
 
 
+# The keys' bits `app_typed` answers (moy_ui_api.h's MOY_UI_TYPED_*).
+TYPED_SECRET, TYPED_NUMBER = 1, 2
+
+# The context the three verbs below take for a Lua or compiled run's own
+# frame, which it draws through the run face (moy_ui_run.c), not a context
+# of the console's.
+RUN_CTX = "run"
+
+
+def app_typed(ctx):
+    """The field whose edit is open in the frame `ctx` drew last, as (its
+    id, its keys' bits), or None: TYPED_SECRET a secret
+    (`ui.field(secret=True)`, the on-screen keyboard offers Show),
+    TYPED_NUMBER a number's (`keys="number"`, the keyboard opens on its
+    numbers)."""
+    return _C.api_run_typed() if ctx is RUN_CTX else _C.api_typed(ctx)
+
+
+def app_reveal(ctx, on):
+    """The focused field's secret on `ctx`'s page drawn as its text (`on`),
+    or as `*`s again: the on-screen keyboard's Show."""
+    if ctx is RUN_CTX:
+        _C.api_run_reveal(bool(on))
+    else:
+        _C.api_reveal(ctx, bool(on))
+
+
+def app_glass_key(ctx, key):
+    """Key `key` the on-screen keyboard typed into `ctx`'s page, which its
+    input brings next: a secret field draws it plain a while, as a phone's
+    keyboard shows it. A keyboard's key or a paste never shows."""
+    if ctx is RUN_CTX:
+        _C.api_run_glass_key(int(key))
+    else:
+        _C.api_glass_key(ctx, int(key))
+
+
+def app_show_focus(ctx):
+    """`ctx`'s focused stop scrolled into view by its next frame, at once:
+    the page under it moved (the on-screen keyboard docked)."""
+    if ctx is RUN_CTX:
+        _C.api_run_show_focus()
+    else:
+        _C.api_show_focus(ctx)
+
+
 _HOST_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
 _UP = 1 << 2                            # "up"'s bit in a frame's buttons
 _DIRS = 15                              # the four directions' bits
@@ -2075,6 +2177,19 @@ BAR_KEYS = ("change", "Move", "confirm", "Open", "back", "Back")
 _ON_BAR = [False]
 
 
+# The on-screen keyboard is docked (runtime/shell/console_osk.py): its own
+# strip names its keys, so a page draws no hint band (`keys_docked`).
+_KEYS_DOCKED = [False]
+
+
+def keys_docked(on=None):
+    """Whether the on-screen keyboard is docked, so a UI tree page draws no
+    hint band of its own; `on` sets it first."""
+    if on is not None:
+        _KEYS_DOCKED[0] = bool(on)
+    return _KEYS_DOCKED[0]
+
+
 def on_bar(on=None):
     """Whether the keys are on the shell's bar, so a hint strip names
     `BAR_KEYS` in its own keys' place; `on` sets it first."""
@@ -2088,6 +2203,13 @@ def focus_on(ctx, id):
     page whose keys its host walks (the shell's bar) shows its focus mark
     there."""
     _C.api_focus(ctx, id)
+
+
+def focus_at(ctx, x, y):
+    """Context `ctx`'s focus on the stop at (x, y) of those its last frame
+    drew, activating nothing (a secondary press: its menu is asked next).
+    Whether a stop was there."""
+    return bool(_C.api_focus_at(ctx, x, y))
 
 
 # The board's tap floor (#203): its chrome stands over its font scale on the
@@ -2115,7 +2237,9 @@ def console_reset():
     """The toolkit's per-console state as a fresh process has it: no frame
     painted, repeated or drawn over (`paint_frame`, `repeat_frame`,
     `overdrew`), no window's word, no change spoken, no host holding the
-    keys, no press past a page's top and the keys off the bar. A board
+    keys, no press past a page's top, the keys off the bar, no
+    on-screen keyboard docked (`keys_docked`) and the keys typing no text
+    (`hint_text`, which the input policy sets with the text mode). A board
     runs one console; a process that runs one after another (the host's
     tests, a workstation each) calls this between them, or the next one's
     frame numbers, counted from 0 again, meet the last one's marks: an FPS
@@ -2132,7 +2256,9 @@ def console_reset():
     _KEYS_HOST[0] = None
     _EDGE[0] = False
     _ON_BAR[0] = False
+    _KEYS_DOCKED[0] = False
     _TAP_FLOOR[0] = False
+    _C.hint_text(False)
 
 
 console_reset()
@@ -2148,6 +2274,7 @@ _IN_REP = 10
 _IN_KEYREP = 11
 _P_MIDDLE = 8                           # MOY_UI_P_MIDDLE: the middle button held
 _PB_MIDDLE = 2                          # moy_input's PB_MIDDLE
+_KEY_PGUP, _KEY_END = 0x114, 0x117      # moy_input's KEY_PGUP .. KEY_END: PgUp, PgDn, Home, End
 
 
 # -- text areas (native/moy_ui/moy_ui_text.h, `ui.text_view`) ----------------------------

@@ -30,6 +30,9 @@ thing the store holds across them, so its rows are what take handles.
                                    seed wrote read again; the shelf's record
                                    (installed.json) is held to the shelf
                                    first (moy_seed.keep_record)
+  mark_setup(root)                 a new store's first-run setup due, which
+                                   a boot that seeded a store with no cart
+                                   runs (moy_docs.mark_setup)
   embedded_floor(seed)             the read-only built-ins, for a board with no
                                    writable store: carts with no path and no "h"
   catalogue(root) -> [entry]       the shelf: one entry per cart folder, in
@@ -92,12 +95,13 @@ import moy_carts
 import moy_journal
 from moy_index import Index, ROOTS, StaleHandle  # noqa: F401 (re-exported)
 from moy_store_base import cart_path, USER_NS, USER_NS_KEY  # noqa: F401
-from moy_store_base import BUILTIN_NS, cart_folder, seeded
+from moy_store_base import BUILTIN_NS, cart_folder, seeded, rewrote
 
 CARTS_DIR = moy_carts.CARTS_DIR
 ensure_dirs = moy_carts.ensure_dirs
 sweep_store = moy_carts.sweep_store
 bring_addon = moy_carts.bring_addon
+mark_setup = moy_carts.mark_setup
 embedded_floor = moy_carts.embedded_floor
 
 _index = Index()
@@ -152,6 +156,7 @@ def seed(seed, root, shelf, progress=None):
     wrote = moy_carts.seed_any(seed, root, present, progress)
     if not wrote:
         return shelf
+    rewrote(name for name in wrote if name in present)
     known = set(f.lower() for f in present)
     for name in wrote:
         if name not in present and name.lower() in known:
@@ -231,8 +236,19 @@ def create(title, root=CARTS_DIR, **fields):
     return _stamp(moy_carts.create(title, root, **fields), root)
 
 
-def new(root=CARTS_DIR, title="New Cart", ns=USER_NS):
-    return _stamp(moy_carts.new_from_template(root, title, ns), root)
+def new(root=CARTS_DIR, ns=USER_NS, junior=False):
+    """A new game: the template's, or with `junior` (the kids desk's "+ New")
+    one that opens in Editor Junior: the blocks' empty program (blocks.json,
+    and main.py compiled from it) and the manifest's `"editor": "junior"`,
+    nothing else -- no pictures, no levels, no Junior field, so Junior offers
+    no challenge. Made here, not in moy_carts, which a Zero keeps resident."""
+    if junior:
+        made = moy_carts.create("New Game", root, src="", type="game", ns=ns,
+                                vendor_kept={"editor": "junior"})
+        moy_carts.save_blocks(made, moy_carts._import_blocks().empty_program())
+    else:
+        made = moy_carts.new_from_template(root, ns=ns)
+    return _stamp(made, root)
 
 
 def duplicate(h, root=CARTS_DIR, new_title=None, ns=USER_NS):
@@ -245,6 +261,7 @@ def duplicate(h, root=CARTS_DIR, new_title=None, ns=USER_NS):
 def delete(h):
     moy_carts.delete({"path": path(h)})
     _index.release(h)
+    moy_journal.journal_moved()         # its journal went with it, and `h` may come back
 
 
 def journal_append(h, file, data, grad=None, ops=None):
@@ -275,6 +292,10 @@ def journal_can_redo(h, files=None):
 def journal_can_both(h, files=None):
     p = path(h)
     return moy_journal.journal_can_both(p, files)
+
+
+def journal_gen():
+    return moy_journal.journal_gen()
 
 
 def journal_compact(h):

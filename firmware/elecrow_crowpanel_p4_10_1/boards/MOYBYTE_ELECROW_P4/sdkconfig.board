@@ -5,6 +5,14 @@
 # bootloader refuse it on this chip. MicroPython's sdkconfig.p4 supplies
 # CONFIG_ESP32P4_REV_MIN_0, which this makes selectable.
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+# Built for v1.0 and later, not upstream's v0.0: every board here is v1.x
+# (esptool reads v1.3), and ESP-IDF clocks the flash at 40 MHz on a v0.0
+# build. At 80 MHz the bootloader loads the image, and the app runs and reads
+# its frozen modules from flash, at twice the rate.
+CONFIG_ESP32P4_REV_MIN_0=
+CONFIG_ESP32P4_REV_MIN_100=y
+CONFIG_ESPTOOLPY_FLASHFREQ_40M=
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 
 # PSRAM at 200MHz: the 1024x600@60Hz DPI scan-out streams ~104MB/s from the
 # PSRAM framebuffer; at the default speed the DSI fetcher underruns
@@ -84,6 +92,16 @@ CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
 # to the previous slot automatically. moy_runtime.run_desktop makes that call
 # once the desktop is up, which is what makes a healthy boot mean "healthy".
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# No image check at a power-on: the bootloader reads and hashes the whole app
+# image (megabytes, at the flash's boot-time clock) before every boot, and a
+# power-on boot skips that and loads only the segments the app runs from RAM.
+# Every other reset -- a crash, a watchdog, the restart after an OTA write --
+# still checks it, so an image the flash corrupted is still caught there and
+# rollback still falls back; the OTA write is checked as it is written
+# (esp_ota_end). It is the bootloader's, so a board running an OTA keeps its
+# old one until a cable flash.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
 
 # --- WiFi: the S3 boards' set, spelled in THIS board's knob namespace -------
 # The two S3 boards took Espressif's "Iperf rank" set on 2026-08-21 (0890249)
@@ -168,6 +186,13 @@ CONFIG_WIFI_RMT_TX_BA_WIN=32
 # issue before ever moving the line size.
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 
+# The C6's start: hosted resets it at the console's first Bluetooth (or WiFi)
+# start, sleeps this long, then retries the SDIO card's init every 100 ms for
+# up to 1.5 s (sdio_drv.c's ensure_slave_bus_ready). Its default sleep, 1500
+# ms, was most of the keyboard's start in the boot, on the VM's task; the
+# retries are what wait for the C6 now.
+CONFIG_ESP_HOSTED_SDIO_RESET_DELAY_MS=300
+
 # HCI debug logging OFF (upstream's sdkconfig.p4_wifi_common ships it ON).
 # Ruled out as the BT-on-2.12-slave breaker during the 2026-08-24 bisect, and
 # kept off anyway: it is a debug ring buffer in the HCI hot path of a kid's
@@ -242,9 +267,50 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 # without this line the row answers ABSENT.
 CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
 
+# --- TLS: what no peer of this image speaks ----------------------------------
+# The curves and the protocol features no peer uses go, as on the C3 Zero.
+# Public certificates and key exchanges are P-256, P-384, P-521 and X25519 (the
+# CA/Browser Forum's curves, all kept), the secure door's own key is P-256
+# (native/moy_net/moy_tls_srv.c), and nothing here speaks DTLS, which
+# MicroPython's base turns on for its ssl module, or renegotiates a session.
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+
 # NTP (native/moy_net/moy_wifi.c) asks the moment the station has an address:
 # a handshake waits for that answer, so lwIP's random first delay is off.
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
+
+# No PPP: the board's network is the C6's WiFi over ESP-Hosted SDIO, and
+# nothing dials a serial modem (lwIP's PPP and MicroPython's network.PPP,
+# about 43 KB of the app image).
+CONFIG_LWIP_PPP_SUPPORT=n
+CONFIG_LWIP_PPP_PAP_SUPPORT=n
+CONFIG_LWIP_PPP_CHAP_SUPPORT=n
+
+# No wired Ethernet: the board has no PHY or jack, and nothing here dials
+# one (the P4's EMAC, the SPI Ethernet chips' drivers and MicroPython's
+# network.LAN, about 120 KB of the app image).
+CONFIG_ETH_USE_ESP32_EMAC=n
+CONFIG_ETH_USE_SPI_ETHERNET=n
+
+# No WPA2/3-Enterprise (EAP-TLS/PEAP/TTLS) in the supplicant, here or in the
+# C6's remote one: the console joins a network by passphrase (the Zeros'
+# reason, which they left it out for first).
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_WIFI_RMT_ENTERPRISE_SUPPORT=n
+
+# The log ceiling is the default level (ERROR, sdkconfig.base), as on the
+# Zeros: the INFO and WARN lines the base's INFO ceiling compiled in were never
+# printed, since the one thing that raises a tag's level at run time,
+# moy_usb.trace, shows what it raises in the USB bench build alone
+# (MOYBYTE_USB_DEBUG=1, native/p4/moy_usb/micropython.cmake).
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
 
 # --- the PMP is the kernel's -------------------------------------------------
 # A native module runs in U-mode under the PMP layout moy_umode.c writes on

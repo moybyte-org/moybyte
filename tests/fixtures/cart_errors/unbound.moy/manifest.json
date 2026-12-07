@@ -1,0 +1,7 @@
+{
+  "format": "moy-1",
+  "title": "Err Unbound",
+  "runtime": "python",
+  "main": "main.py",
+  "moybyte": {"type": "game"}
+}

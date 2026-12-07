@@ -51,7 +51,7 @@ CART_VERBS = (
     # (SPEC.md 3.5 / 7.1 / 7.2)
     "map", "mget", "mset", "sget", "sset", "fget", "fset",
     # Input
-    "btn", "btnp", "players", "key", "keyp", "touch", "mouse", "textmode",
+    "btn", "btnp", "players", "key", "keyp", "touch", "textmode",
     # Audio
     "sfx", "beep", "music", "music_stop", "sound_stop", "volume",
     # Misc / lifecycle

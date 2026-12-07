@@ -76,6 +76,7 @@ class AppFace:
         self._cls = None
         self._bg = None
         self._bg_on = False
+        self.pad = 0                  # X and Y the system menu pressed, for the run's next frame
 
     def reset(self):
         """The run's frame of `ui` verbs ends: a start, an exit."""
@@ -97,8 +98,7 @@ class AppFace:
         # An app on the verbs is drawn on change, as a shipped app is
         # (docs/history/ui_api_2026-10.md, "Drawn on change"), unless its
         # manifest says it animates. One that plays sound keeps every
-        # frame too: the frame is where the host and the browser pull
-        # its mix (`audio_out.tick`), and a still frame pulls none.
+        # frame too, so what it sounds keeps its time.
         self.on_change = (pl._app_id is not None and not pl.script
                           and cart.get("animates") is not True
                           and "audio" not in (cart.get("permissions") or ()))
@@ -207,6 +207,17 @@ class AppFace:
             return True
         ui = pl.ui
         return ui is not None and _ui_draw.app_typing(ui[0])
+
+    def typing_ctx(self):
+        """The context of the run's page a field types on, for the
+        on-screen keyboard: a Lua or compiled app's run face
+        (`ui_draw.RUN_CTX`), else the Python verbs' context; None with no
+        page drawn."""
+        pl = self.pl
+        if pl.lua is not None:
+            return _ui_draw.RUN_CTX
+        ui = pl.ui
+        return ui[0] if ui is not None else None
 
     def begin(self, ws, render=True):
         """Begin a Python app's frame of `ui` verbs (runtime/toolkit/ui.py) over the
@@ -335,7 +346,8 @@ class AppFace:
         pass drew it, without a pass: a Python app drawn on change whose
         canvas only the run draws (`holds`), with no frame of its own to draw
         (`animates`), nothing marked dirty, no key, step or modifier it
-        reads, the pointer up and where the last pass saw it, its focus,
+        reads, the pointer up and marking what the last pass marked (where
+        it saw it, or a hover that moved along one mark), its focus,
         look and layout as they were, and nothing drawn over its page since
         (the FPS chip, `overdrew`). The frames a desk paints for another
         part of it -- a live wallpaper, a game's window -- then cost the app
@@ -356,9 +368,12 @@ class AppFace:
             return False
         st = _pointer_state(i, _UI_POINTER)
         saw = self._saw
-        if (st[2] & _P_DOWN or st[0] != saw[0] or st[1] != saw[1] or st[2] != saw[2]
+        if (st[2] & _P_DOWN or st[2] != saw[2]
                 or saw[3] != (1 if deaf else 0) or saw[4] != ws.look.look_gen):
             return False
+        if ((st[0] != saw[0] or st[1] != saw[1])
+                and not _ui_draw._C.api_hover_same(ui[0], st[0], st[1], st[2] & _P_LIVE)):
+            return False                # a hover that moved what it marks
         return not (pl._app_layout is not None and pl._layout_moved(False))
 
     def unchanged(self):
@@ -429,6 +444,58 @@ class AppFace:
         before every pass, so the run draws whole."""
         self._bg_on = True
         return self._bg(*a)
+
+    def context(self, x, y):
+        """A secondary press at (x, y) on a UI tree app's page, in its
+        coordinates: on a text editor's line its text menu
+        (`CartTree.text_context`), else the stop there focused, then the
+        action answering its `role:menu`, at the frame's tail
+        (`Layer.context`), a press held there ending untapped where it
+        opened. True where a stop was there."""
+        tree, h = self.pl.tree, self._uh
+        if tree is not None and h is not None and tree.text_context(x, y):
+            if getattr(self.pl.ws.pointer, "down", False):
+                h.press_end()       # a long press's: its release places nothing
+            return True
+        if tree is None or h is None or not _ui_draw.focus_at(h.ctx, x, y):
+            return False
+        self._owe = max(self._owe, 1)
+        self.pl.ws.defer(lambda: tree.engine.role("menu") and h.press_end(), toast=False)
+        return True
+
+    def pad_roles(self):
+        """The running app's band's X and Y as ((words, run), ...)
+        (`Layer.pad_roles`): a Python app's page presses them on its engine,
+        a Lua or compiled app's on its run's next frame (`pad`)."""
+        pl = self.pl
+        if not pl._tool:
+            return ()
+        tree = pl.tree
+        if tree is not None:
+            return tree.engine.pad_roles()
+        if getattr(pl, "lua", None) is None:
+            return ()
+        got = _ui_draw._C.api_run_hints()
+        if not got:
+            return ()
+        return tuple((w, lambda b=bit: self._press(b)) for w, bit in _ui_draw.pad_roles(got.split("\n")[:-1]))
+
+    def _press(self, bit):
+        self.pad |= bit
+        self._owe = max(self._owe, 1)
+
+    def take_pad(self):
+        """The X and Y the system menu pressed since the run's last frame,
+        handed to its next one once."""
+        pad = self.pad
+        self.pad = 0
+        return pad
+
+    def back_offered(self):
+        """Whether a UI tree app's declared back is on offer, a page of its
+        own or not (Notes' open note, which its back closes)."""
+        tree = self.pl.tree
+        return tree is not None and self.pl._tool and tree.engine.back_offered()
 
     def has_page(self):
         """Whether the running app has a view of its own open, which the

@@ -31,6 +31,21 @@ TODAY_C = TODAY[:3] + ((),) + TODAY[4:]
 MOY = ("top", 18, ("menu", "chips", "zone"), (), ("wifi", "battery", "clock"), ())
 MOY_C = ("top", 18, ("menu", "zone"), (), ("wifi", "battery", "clock"), ())
 ALL = shell_layout.WIDGETS
+
+
+def _laid(bar):
+    """`bar` as the host's console lays it out (`Appearance._status_bars`):
+    no gauge and its radio off draw neither a battery nor a Wi-Fi glyph, so
+    the control center's icon stands where the Wi-Fi did."""
+    def part(p):
+        out = []
+        for w in p:
+            if w == "wifi":
+                out.append("control")
+            elif w != "battery":
+                out.append(w)
+        return tuple(out)
+    return bar[:2] + tuple(part(p) for p in bar[2:5]) + bar[5:]
 DESKTOP = WindowedWM.LAYOUT_CATALOGUE["desktop"]
 CONSOLE = FullscreenStackWM.LAYOUT_CATALOGUE["console"]
 EDGES = shell_layout.EDGES
@@ -182,10 +197,10 @@ def _rows(ws):
 
 def test_the_default_layout_is_todays_bar_on_every_tier(tmp_path):
     ws = build_ws(tmp_path / "a")
-    assert ws.look.bars == (MOY_C,)
+    assert ws.look.bars == (_laid(MOY_C),)
     assert ws.look.layout_notes == ("chips: not in this mode",)
     ws2 = build_desktop_ws(tmp_path / "b")
-    assert ws2.look.bars == (MOY,) and ws2.look.layout_notes == ()
+    assert ws2.look.bars == (_laid(MOY),) and ws2.look.layout_notes == ()
     for ws in (ws, ws2):
         assert layout_base.bar_edge() == "top"
         assert ws.look.layout_theme() is None
@@ -202,8 +217,8 @@ def test_a_picked_layout_survives_two_theme_switches(tmp_path):
     ws.look.cycle_layout_theme(1)
     assert ws.system.get("layout_theme") == "dock"
     assert layout_base.bar_edge() == "bottom"
-    assert ws.look.bars == (_bar("bottom", 22, ["menu", "separator", "zone"], [],
-                                 ["close", "wifi", "battery", "clock"]),)
+    assert ws.look.bars == (_laid(_bar("bottom", 22, ["menu", "separator", "zone"], [],
+                                       ["close", "wifi", "battery", "clock"])),)
     assert ws.look.layout_notes == ("chips: not in this mode",)
     for name in ("blocks", "contrast"):
         ws.look.set_theme(name)
@@ -212,7 +227,7 @@ def test_a_picked_layout_survives_two_theme_switches(tmp_path):
     # THEME deletes the row and the active theme's bars come back
     ws.look.cycle_layout_theme(-1)
     assert ws.system.get("layout_theme") is None
-    assert layout_base.bar_edge() == "top" and ws.look.bars == (MOY_C,)
+    assert layout_base.bar_edge() == "top" and ws.look.bars == (_laid(MOY_C),)
 
 
 @pytest.mark.parametrize("value", ["nowhere", 7, "", None, ["dock"], "NIGHT"])
@@ -221,7 +236,7 @@ def test_the_reader_is_strict(tmp_path, value):
     ws.system.set("layout_theme", value)
     assert ws.look.layout_theme() is None
     ws.look.apply_layout()
-    assert ws.look.bars == (MOY_C,) and layout_base.bar_edge() == "top"
+    assert ws.look.bars == (_laid(MOY_C),) and layout_base.bar_edge() == "top"
 
 
 def test_an_uninstalled_pick_reads_as_absent_at_boot(tmp_path):
@@ -301,7 +316,7 @@ def test_the_fixture_layouts_drop_as_specified_on_every_config(tmp_path, config_
     ws.look.apply_layout()
     bars, notes = ws.look.bars, ws.look.layout_notes
     want_left = ("zone", "chips") if desktop else ("zone",)
-    assert bars == (TODAY[:2] + (want_left, ()) + TODAY[4:],
+    assert bars == (_laid(TODAY[:2] + (want_left, ()) + TODAY[4:]),
                     _bar("left", 16)), config_name
     want = [] if desktop else ["chips: not in this mode"]
     want += ["title: not on a left bar",
@@ -311,7 +326,7 @@ def test_the_fixture_layouts_drop_as_specified_on_every_config(tmp_path, config_
     ws.look.set_theme(ws.look.theme_name, persist=False)
     ws.system.set("layout_theme", "vzone")
     ws.look.apply_layout()
-    assert ws.look.bars == ((MOY if desktop else MOY_C),)
+    assert ws.look.bars == (_laid(MOY if desktop else MOY_C),)
     want = ("zone: not on a left bar", "no zone after the drops", "replaced by the default")
     assert ws.look.layout_notes == want + (() if desktop else ("chips: not in this mode",))
     assert layout_base.bar_edge() == "top"

@@ -53,6 +53,8 @@ def test_every_board_toml_is_a_pass_target_with_a_capability_set():
     ((), "which boards"),
     (("tdeck", "--all"), "not both"),
     (("nope",), "no board 'nope'"),
+    (("tdeck", "--record", "-k", "wasm"), "--record appends the whole"),
+    (("tdeck", "--record", "--no-perf"), "--record appends the whole"),
 ])
 def test_a_pass_that_cannot_start_says_why(argv, says):
     with pytest.raises(board_pass.PassError, match=says):
@@ -115,13 +117,10 @@ class FakeSteps:
         self.build_rc = build_rc or {}
         self.build_barrier = build_barrier
         self.web_rc = 0
-        self.perf = {}                  # board -> the record its perf stage writes
-        self.zero_perf = {}             # board -> the record its suite writes
+        self.perf = {}                  # board -> the record its suite writes
         self.suite_at = {}              # board -> (start, end) of its suite
-        self.perf_s = 0.0
         self.suite_s = 0.0
         self.ran = {}                   # board -> the seconds its junit says its suite took
-        self.perf_live = self.perf_peak = 0
         self.live = {}
         self.peak = {}
         self.lock = threading.Lock()
@@ -144,18 +143,6 @@ class FakeSteps:
         if cmd[1:2] == [board_pass.BOARD_PY] and cmd[3] == "flash":
             with open(log, "a") as f:
                 f.write("board flash: written in 0.0s\n")
-            return 0
-        if cmd[1:2] == [board_pass.PERF_PY]:
-            with self.lock:
-                self.perf_live += 1
-                self.perf_peak = max(self.perf_peak, self.perf_live)
-            time.sleep(self.perf_s)
-            with self.lock:
-                self.perf_live -= 1
-            rec = self.perf.get(cmd[2])
-            if rec is not None:
-                with open(cmd[cmd.index("--out") + 1], "w") as f:
-                    json.dump(rec, f)
             return 0
         if cmd[0] == "bash":
             name, chip = self.chip_of(cmd[1])
@@ -184,9 +171,9 @@ class FakeSteps:
             t0 = time.monotonic()
             time.sleep(self.suite_s)
             self.suite_at[name] = (t0, time.monotonic())
-            rec = self.zero_perf.get(name)
-            if rec is not None and "MOYBYTE_ZERO_PERF_OUT" in env:
-                with open(env["MOYBYTE_ZERO_PERF_OUT"], "w") as f:
+            rec = self.perf.get(name)
+            if rec is not None and "MOYBYTE_PERF_OUT" in env:
+                with open(env["MOYBYTE_PERF_OUT"], "w") as f:
                     json.dump(rec, f)
             failing = self.fail.get(name, ())
             cases = ['<testcase classname="t" name="test_ok_%d"/>' % i
@@ -258,7 +245,7 @@ def test_each_step_gets_the_resolved_port_and_the_suite_its_variable(bench):
     steps = FakeSteps()
     assert run_pass(bench, steps, "tdeck", "-k", "wasm") == 0
     verbs = [c[3] for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY]]
-    assert verbs[0] == "flash" and "desk" in verbs
+    assert verbs[:2] == ["tail", "flash"] and "desk" in verbs
     for c, _e in steps.cmds:
         if c[1:2] == [board_pass.BOARD_PY]:
             assert c[-2:] == ["--port", "/dev/fake-tdeck"]
@@ -272,29 +259,28 @@ def test_each_step_gets_the_resolved_port_and_the_suite_its_variable(bench):
 
 
 def test_a_headless_board_is_flashed_reset_and_its_suite_run_and_nothing_else(bench):
-    """A Zero answers no dev channel: no desk, add-on, perf stage or shot,
+    """A Zero answers no dev channel: no desk, add-on or shot,
     only the flash, the reset to its boot line and its suite on the port it
     was given, told where to write its record and which image it holds."""
     steps = FakeSteps()
     assert run_pass(bench, steps, "c3_zero", "--shot") == 0
     verbs = [c[3] for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY]]
     assert verbs == ["flash", "reboot"]
-    assert not [c for c, _e in steps.cmds if c[1:2] == [board_pass.PERF_PY]]
     suite = [(c, e) for c, e in steps.cmds if "pytest" in c]
     assert len(suite) == 1 and board_pass.SUITE in suite[0][0]
     env = suite[0][1]
     assert env["MOYBYTE_GLASS_BOARD"] == "c3_zero"
     assert env["MOYBYTE_GLASS_PORT"] == "/dev/fake-c3_zero"
-    assert env["MOYBYTE_ZERO_PERF_OUT"] == str(bench / "logs" / "c3_zero.perf.json")
-    assert env["MOYBYTE_ZERO_IMAGE"] == "c2d35a0c"
+    assert env["MOYBYTE_PERF_OUT"] == str(bench / "logs" / "c3_zero.perf.json")
+    assert env["MOYBYTE_PERF_IMAGE"] == "c2d35a0c"
 
 
 def test_a_zero_s_record_is_its_suite_s_appended_and_printed(bench, capsys):
     steps = FakeSteps()
-    steps.zero_perf["xiao_zero"] = perf_pass.record(
+    steps.perf["xiao_zero"] = perf_pass.record(
         "xiao_zero", {"zero live rtt median": perf_pass.metric(6.0, "ms", "lower", [5, 6, 7])},
-        "c2d35a0c", protocol=perf_pass.protocol(perf_pass.AFTER_SUITE))
-    assert run_pass(bench, steps, "xiao_zero", "c3_zero") == 0
+        "c2d35a0c", protocol=perf_pass.protocol(perf_pass.PASS))
+    assert run_pass(bench, steps, "xiao_zero", "c3_zero", "--record") == 0
     hist = perf_pass.history("xiao_zero")
     assert [r["metrics"]["zero live rtt median"]["value"] for r in hist] == [6.0]
     out = capsys.readouterr().out
@@ -307,7 +293,7 @@ def test_no_perf_tells_a_zero_s_suite_to_write_no_record(bench):
     steps = FakeSteps()
     assert run_pass(bench, steps, "c3_zero", "--no-perf") == 0
     env = [e for c, e in steps.cmds if "pytest" in c][0]
-    assert "MOYBYTE_ZERO_PERF_OUT" not in env
+    assert "MOYBYTE_PERF_OUT" not in env
 
 
 def test_every_suite_runs_at_once_the_zeros_with_the_consoles(bench):
@@ -376,11 +362,17 @@ def test_zeros_without_the_tdeck_take_no_pair_stage(bench, monkeypatch):
             assert board_pass.PAIR not in c and "MOYBYTE_GLASS_PEER" not in e
 
 
-def test_the_tdeck_is_put_at_volume_0_around_its_suite(bench):
+def test_every_console_is_put_at_volume_0_before_its_flash_and_around_its_suite(bench):
+    """Before the flash, so no reset of the pass plays the boot chime (the
+    console keeps its volume for the kernel's next boot); and before and
+    after the suite."""
     steps = FakeSteps()
     run_pass(bench, steps, "tdeck", "guition_s3")
-    vols = [c[2] for c, _e in steps.cmds if "vol 0" in c]
-    assert vols == ["tdeck", "tdeck"]
+    for name in ("tdeck", "guition_s3"):
+        mine = [c for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY] and c[2] == name]
+        verbs = [c[3] for c in mine]
+        assert verbs.index("tail") < verbs.index("flash")
+        assert sum("vol 0" in c for c in mine) == 3
 
 
 def test_the_browser_console_is_built_once_before_any_image(bench):
@@ -478,11 +470,10 @@ def test_the_table_says_where_each_boards_time_went_and_the_log_keeps_it(
     run_pass(bench, steps, "tdeck", "p4")
     out = capsys.readouterr().out.splitlines()
     head = next(ln for ln in out if ln.startswith("board  ")).split()
-    assert head[6:13] == ["wait", "build", "flash", "boot", "suite", "perf",
-                          "total"]
+    assert head[6:12] == ["wait", "build", "flash", "boot", "suite", "total"]
     rows = {ln.split()[0]: ln.split() for ln in out
             if ln.split()[:1] in (["tdeck"], ["p4"])}
-    assert rows["tdeck"][8:14] != ["-"] * 6      # build..total all timed
+    assert rows["tdeck"][8:13] != ["-"] * 5      # build..total all timed
     assert out[-1].startswith("board pass: wall ")
     assert "browser console build" in out[-1]
     import timings
@@ -491,7 +482,7 @@ def test_the_table_says_where_each_boards_time_went_and_the_log_keeps_it(
     assert {("pass", "pass", "fail"), ("pass", "pass/web", "fail"),
             ("pass", "tdeck", "ok"), ("pass", "tdeck/build", "ok"),
             ("pass", "tdeck/flash", "ok"), ("pass", "tdeck/boot", "ok"),
-            ("pass", "tdeck/suite", "ok"), ("pass", "tdeck/perf", "ok"),
+            ("pass", "tdeck/suite", "ok"),
             ("pass", "p4", "fail"),
             ("pass", "p4/wait", "fail")} <= got
 
@@ -570,7 +561,7 @@ def test_a_suite_past_its_target_is_flagged_and_one_within_it_is_not(bench, caps
     out = capsys.readouterr().out
     rows = {ln.split()[0]: ln for ln in out.splitlines() if ln.split()[:1] in (["tdeck"], ["p4"])}
     assert "!" in rows["tdeck"] and "!" not in rows["p4"], out
-    assert "tdeck: its suite ran 16m09s, past its target 9m" in out, out
+    assert "tdeck: its suite ran 16m09s, past its target 15m" in out, out
     assert "p4: its suite ran" not in out
 
 
@@ -654,75 +645,59 @@ def test_a_build_that_failed_for_itself_is_not_run_again(bench, monkeypatch):
     assert steps.builds == 1
 
 
-# -- the perf stage ------------------------------------------------------------
+# -- the suite's perf record -------------------------------------------------
 
 
-def perf_cmds(steps):
-    return [c for c, _e in steps.cmds if c[1:2] == [board_pass.PERF_PY]]
-
-
-def test_the_perf_stage_runs_after_each_suite_on_the_resolved_port(bench):
+def test_every_suite_is_told_where_to_write_its_record(bench):
+    """A console's suite writes its record as a Zero's does, where the pass
+    says, with the stamp of the image it flashed; there is no stage after
+    it."""
     steps = FakeSteps()
     run_pass(bench, steps, "tdeck", "p4")
-    got = {c[2]: c for c in perf_cmds(steps)}
-    assert sorted(got) == ["p4", "tdeck"]
-    for name, c in got.items():
-        assert c[c.index("--port") + 1] == "/dev/fake-" + name
-        assert c[c.index("--out") + 1] == str(bench / "logs" / ("%s.perf.json" % name))
-        assert c[c.index("--image") + 1] == "c2d35a0c" and "--flashed" in c
-        assert c[c.index("--protocol") + 1] == perf_pass.AFTER_SUITE
     for name in ("tdeck", "p4"):
-        mine = [i for i, (c, e) in enumerate(steps.cmds)
-                if ("pytest" in c and e and "/dev/fake-" + name in e.values())
-                or (c[1:2] == [board_pass.PERF_PY] and c[2] == name)]
-        assert "pytest" in steps.cmds[mine[0]][0] and len(mine) == 2
+        env = next(e for c, e in steps.cmds
+                   if "pytest" in c and e["MOYBYTE_GLASS_BOARD"] == name)
+        assert env["MOYBYTE_PERF_OUT"] == str(bench / "logs" / ("%s.perf.json" % name))
+        assert env["MOYBYTE_PERF_IMAGE"] == "c2d35a0c"
+    assert not [c for c, _e in steps.cmds if any("perf_pass" in w for w in c)]
 
 
-def test_no_perf_skips_the_stage_and_its_column(bench, capsys):
+def test_no_perf_tells_every_suite_to_write_no_record(bench, capsys):
     steps = FakeSteps()
     run_pass(bench, steps, "tdeck", "--no-perf")
-    assert perf_cmds(steps) == []
-    out = capsys.readouterr().out
-    row = next(ln for ln in out.splitlines() if ln.startswith("tdeck ")).split()
-    assert row[12] == "-"                    # the perf column
-    assert " perf  (" not in out
+    env = [e for c, e in steps.cmds if "pytest" in c][0]
+    assert "MOYBYTE_PERF_OUT" not in env
+    assert " perf  (" not in capsys.readouterr().out
 
 
-def test_a_suite_that_never_ran_takes_no_perf_stage(bench):
-    steps = FakeSteps()
-    orig = steps.__call__
-
-    def no_xml(cmd, log, env=None):
-        if "pytest" in cmd:
-            return 1
-        return orig(cmd, log, env)
-    run_pass(bench, no_xml, "tdeck")
-    assert perf_cmds(steps) == []
-
-
-def _rec(board, commit, fps, frame, start=perf_pass.AFTER_SUITE):
+def _rec(board, commit, fps, frame, start=perf_pass.PASS, date="2026-11-15T10:00:00"):
     return perf_pass.record(board, {
         "Brick Siege fps": perf_pass.metric(fps, "fps", perf_pass.HIGHER,
                                             [fps, fps, fps]),
         "Brick Siege frame": perf_pass.metric(frame, "ms", perf_pass.LOWER,
                                               [frame, frame]),
-    }, commit, tree="t", date="2026-11-15T10:00:00", secs=150.0,
+    }, commit, tree="t", date=date, secs=150.0,
         protocol=perf_pass.protocol(start))
 
 
-def test_the_perf_block_prints_under_the_table_and_the_exit_stays_the_suites(
+def test_the_perf_block_prints_under_the_table_against_the_gates_baseline(
         bench, capsys):
-    perf_pass.append(_rec("tdeck", "aaaaaaaa", 60.0, 8.0))
+    """Under --record the suite's record is appended, and its block set
+    beside the median of the board's last runs; a metric past its band
+    fails the pass and is named on its board's row."""
+    for i, c in enumerate(("a1", "a2", "a3", "a4", "a5")):
+        perf_pass.append(_rec("tdeck", c * 4, 60.0, 8.0, date="2026-11-1%dT10:00:00" % i))
     steps = FakeSteps()
-    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 45.0, 12.0)
-    # The stage's own process appends its record; the fake does it here.
-    perf_pass.append(steps.perf["tdeck"])
-    assert run_pass(bench, steps, "tdeck") == 0
+    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 45.0, 12.0, date="2026-11-20T10:00:00")
+    assert run_pass(bench, steps, "tdeck", "--record") == 1
+    assert [r["commit"] for r in perf_pass.history("tdeck")][-1] == "c2d35a0c"
     out = capsys.readouterr().out.splitlines()
+    row = next(ln for ln in out if ln.startswith("tdeck "))
+    assert row.endswith("perf WORSE: Brick Siege fps, Brick Siege frame"), row
     assert out.index(next(ln for ln in out if ln.startswith("board  "))) < \
         out.index(next(ln for ln in out if ln.startswith("tdeck perf  (")))
     head = next(ln for ln in out if ln.startswith("tdeck perf  ("))
-    assert "vs aaaaaaaa" in head
+    assert "vs the median of its last 5 pass runs" in head
     fps = next(ln for ln in out if ln.lstrip().startswith("Brick Siege fps"))
     assert "-25.0%" in fps and fps.endswith("<<< WORSE")
     frame = next(ln for ln in out if ln.lstrip().startswith("Brick Siege frame"))
@@ -730,23 +705,22 @@ def test_the_perf_block_prints_under_the_table_and_the_exit_stays_the_suites(
     assert out[-1].startswith("board pass: wall ")
 
 
-def test_the_perf_block_never_compares_with_a_fresh_boot_run(bench, capsys):
+def test_a_warming_board_says_so_and_flags_nothing(bench, capsys):
     perf_pass.append(_rec("tdeck", "aaaaaaaa", 60.0, 8.0))
-    perf_pass.append(_rec("tdeck", "bbbbbbbb", 90.0, 4.0, start=perf_pass.FRESH))
+    perf_pass.append(_rec("tdeck", "bbbbbbbb", 90.0, 4.0, start=perf_pass.AFTER_SUITE))
     steps = FakeSteps()
-    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 60.0, 8.0)
-    perf_pass.append(steps.perf["tdeck"])
+    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 30.0, 16.0, date="2026-11-20T10:00:00")
     run_pass(bench, steps, "tdeck")
     out = capsys.readouterr().out
     head = next(ln for ln in out.splitlines() if ln.startswith("tdeck perf  ("))
-    assert "after-suite" in head and "vs aaaaaaaa" in head
+    assert "warming: 1 earlier pass run at other commits" in head
     assert "WORSE" not in out
 
 
-def test_a_stage_that_wrote_no_record_says_so(bench, capsys):
+def test_a_suite_that_wrote_no_record_says_so(bench, capsys):
     run_pass(bench, FakeSteps(), "tdeck")
     out = capsys.readouterr().out
-    assert "tdeck: the perf stage wrote no record (tdeck.perf.log)" in out
+    assert "tdeck: the suite wrote no perf record (tdeck.suite.log)" in out
 
 
 def test_a_failing_suites_log_is_still_the_one_named(bench, capsys):
@@ -757,15 +731,41 @@ def test_a_failing_suites_log_is_still_the_one_named(bench, capsys):
                for ln in out)
 
 
-def test_board_py_hands_perf_baseline_to_the_perf_stage(monkeypatch):
+def test_board_py_hands_perf_baseline_to_the_perf_tool(monkeypatch):
     got = []
     monkeypatch.setattr(perf_pass, "main", lambda argv: got.append(argv) or 3)
     assert board.main(["perf-baseline", "tdeck"]) == 3
     assert got == [["tdeck"]]
 
 
-def test_the_boards_take_the_perf_stage_one_at_a_time(bench):
-    steps = FakeSteps(build_s=0.0)
-    steps.perf_s = 0.1
-    run_pass(bench, steps, "tdeck", "p4", "guition_s3")
-    assert len(perf_cmds(steps)) == 3 and steps.perf_peak == 1
+def test_only_a_record_pass_appends_and_every_pass_prints_its_gate(bench, capsys):
+    """Only the landing pass (`--record`) adds to a board's history (owner,
+    2026-12-05): a worker's pass gates against it and prints the verdict,
+    and adds nothing."""
+    for i, c in enumerate(("a1", "a2", "a3", "a4", "a5")):
+        perf_pass.append(_rec("tdeck", c * 4, 60.0, 8.0, date="2026-11-1%dT10:00:00" % i))
+    steps = FakeSteps()
+    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 60.0, 8.0, date="2026-11-20T10:00:00")
+    assert run_pass(bench, steps, "tdeck") == 0
+    assert len(perf_pass.history("tdeck")) == 5
+    out = capsys.readouterr().out
+    assert "vs the median of its last 5 pass runs" in out
+    assert run_pass(bench, steps, "tdeck", "--record") == 0
+    assert len(perf_pass.history("tdeck")) == 6
+
+
+def test_a_metric_the_suite_failed_and_one_lost_are_named_on_the_row(bench, capsys):
+    for i, c in enumerate(("a1", "a2", "a3", "a4", "a5")):
+        perf_pass.append(_rec("tdeck", c * 4, 60.0, 8.0, date="2026-11-1%dT10:00:00" % i))
+    rec = _rec("tdeck", "c2d35a0c", 60.0, 8.0, date="2026-11-20T10:00:00")
+    del rec["metrics"]["Brick Siege frame"]
+    rec["errors"] = {"Brick Siege": "the cart never drew"}
+    rec["worse"] = ["window drag fps"]
+    steps = FakeSteps()
+    steps.perf["tdeck"] = rec
+    assert run_pass(bench, steps, "tdeck") == 1
+    out = capsys.readouterr().out.splitlines()
+    row = next(ln for ln in out if ln.startswith("tdeck "))
+    assert row.endswith("perf WORSE: window drag fps, Brick Siege frame"), row
+    lost = next(ln for ln in out if ln.lstrip().startswith("Brick Siege frame"))
+    assert lost.endswith("<<< LOST: measured nothing")

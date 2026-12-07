@@ -61,6 +61,24 @@ _ICON_SLOTS = {"menu": "code", "projects": "projects", "settings": "settings",
 # `win.header`'s `fill` (style.json's theme.look enum: plain, fill, bar, grad),
 # whose focused header is the `value` colour and its title and icon `value_ink`.
 _HEAD_FILL = 1
+# A window's menu rows (`WindowChrome.window_menu`): its strip buttons' words
+# and icons.
+_WINDOW_ROW = {"min": ("Minimise", "minimize"), "max": ("Full screen", "maximize"),
+               "restore": ("Restore", "minimize"), "close": ("Close", "close")}
+
+
+class _StripVerb:
+    """A window menu's row: strip button `name` of `win`, as its tap runs it."""
+
+    def __init__(self, wm, win, name):
+        self.wm = wm
+        self.win = win
+        self.name = name
+
+    def __call__(self):
+        wm = self.wm
+        if wm.windows.get(self.win.kind) is self.win:
+            wm._strip_do(self.win, self.name, self.win.kind == wm.focus_key)
 
 
 def _title_sep():
@@ -100,7 +118,10 @@ class WindowChrome:
         redraws only the grip. The streak counts CONSECUTIVE quiet paints, so any
         disturbance -- desk repaint, drag, cursor, animation, a changed title or
         theme -- restarts it and all buffers are refreshed before skipping
-        resumes. A full-screen window's is its row (`_full_chrome`)."""
+        resumes. A full-screen window's is its row (`_full_chrome`); a docked
+        one has none (`dock`)."""
+        if win.docked is not None:
+            return
         if win.saved is not None:
             self._full_chrome(win, focused, quiet)
             return
@@ -203,7 +224,9 @@ class WindowChrome:
             self._strip_do(at[0], name, at[1])
 
     def _strip_do(self, win, name, focused):
-        if name == "close":
+        if name in _strip.SCREEN_NAMES:
+            self.ws.screens.go(_strip.SCREEN_NAMES.index(name))
+        elif name == "close":
             self._close_window(win.kind)
         elif name == "back":
             self._win_back(win)
@@ -213,6 +236,27 @@ class WindowChrome:
             self.minimize(win, True)
             if focused:
                 self.move_focus(None)
+
+    def window_menu(self, win, at):
+        """`win`'s title-strip buttons as a menu hung at `at` (x, y) on the
+        glass -- a right click or a long press on its strip or its taskbar
+        chip (`context_at`): Minimise, Full screen or Restore, and Close,
+        those its strip carries. False where it carries none."""
+        names = [n for n, _r, _side in self._frame_buttons(win)]
+        rows = []
+        for name in ("min", "max", "close"):
+            if name not in names:
+                continue
+            if name == "close":
+                rows.append(("sep",))
+            word, icon = _WINDOW_ROW[name] if name != "max" or win.saved is None \
+                else _WINDOW_ROW["restore"]
+            rows.append(("item", word.upper(), _StripVerb(self, win, name), icon, word))
+        if not rows:
+            return False
+        title = self._chip_title(win)
+        self.ws.menu_ui.open_at([("header", title.upper(), None, "", title)] + rows, at)
+        return True
 
     def _is_game(self, win):
         """Whether `win` is a game's window: the player's, running a game.
@@ -270,9 +314,27 @@ class WindowChrome:
                 bool(self._win_btns(win) & _ui_draw.FRAME_BACK), 0)
 
     def _row_head(self, win):
-        """A full-screen row's icon and title cell (the strip page's head)."""
+        """A full-screen row's icon and title cell (the strip page's head),
+        placed again only where what places it moved: a placement is a
+        layout pass, and a full-screen row asks for it several times a
+        frame (`_full_title`)."""
         a = self._row_args(win)
-        return _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+        r = a[0]
+        k = win._head_keys
+        g = self.ws.look.look_gen
+        if (k[0] != r[0] or k[1] != r[1] or k[2] != r[2] or k[3] != r[3] or k[4] != a[1]
+                or k[5] != a[2] or k[6] != a[3] or k[7] != a[5] or k[8] != g):
+            k[0] = r[0]
+            k[1] = r[1]
+            k[2] = r[2]
+            k[3] = r[3]
+            k[4] = a[1]
+            k[5] = a[2]
+            k[6] = a[3]
+            k[7] = a[5]
+            k[8] = g
+            win._head = _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6], True)
+        return win._head
 
     def _full_title(self, win):
         """A full-screen row's title: the Editor's names its cart alone
@@ -280,21 +342,22 @@ class WindowChrome:
         title shows whole in the title slot or not at all, the head its icon
         alone, as it is where the band's row needs the slot
         (`WindowedWM._row_tight`)."""
-        t = self._win_title(win)
         doc = self._theme_doc(win)
+        cart = self.ws.cart.get("title") if win.kind == "menu" and self.ws.cart else None
         if doc is not None:
             t = doc.name                        # the theme mode names its theme alone
-        elif win.kind == "menu":
-            cart = self.ws.cart.get("title") if self.ws.cart else None
-            if cart:
-                t = str(cart)
+        elif cart:
+            t = str(cart)
+        else:
+            t = self._win_title(win)
         if win.kind == "desktop" or win.row:
             return t
-        if self._row_tight(win):
+        head = self._row_head(win)              # placed once: a placement is a layout pass
+        if self._row_tight(win, head):
             return ""
         n = _layout_base.chrome_size(self._fs()) * 8 // _layout_base.render_scale()
-        x = self._row_head(win)[0] + win.title_h // 2 + n + 2   # past the head's icon
-        room = self._full_slot(win) - n - x
+        x = head[0] + win.title_h // 2 + n + 2   # past the head's icon
+        room = self._full_slot(win, head) - n - x
         fid = _ui_draw.font("title")[0]
         return t if _ui_draw._C.text_cut(t, max(0, room), self._fs(), fid) == t else ""
 
@@ -460,7 +523,8 @@ class WindowChrome:
         """The windows above z-slot `i` cast their shadows and outline
         fringes over what window `i` has just painted -- its whole frame when
         its chrome drew this frame, else its content rect, and of that only
-        rect `within` where given -- bottom to top. Window `i` painted those
+        rect `within` where given -- bottom to top; a full-screen window and
+        one docked in a slot (`dock`, part of its host) cast none. Window `i` painted those
         pixels afresh, so each blend lands once; what it left alone keeps the
         casts it took when it was painted."""
         order = self.z_order
@@ -493,7 +557,8 @@ class WindowChrome:
             for j in range(i + 1, n):
                 k = order[j]
                 up = self.windows.get(k)
-                if up is None or up.minimized or up.saved is not None:
+                if (up is None or up.minimized or up.saved is not None
+                        or up.docked is not None):
                     continue
                 rect = self._shown_rect(up)
                 ex = self._pad_extent(up, rect[0], rect[1], rect[2], rect[3])
@@ -589,34 +654,58 @@ class WindowChrome:
         minimises its run while it is hidden), so every frame has one control set; and
         the back chevron while its app has a page of it open
         (docs/history/look_2026-10.md step 27a), which the chrome's freeze signature
-        carries."""
-        if self.ws.app_has_page(win.kind):
+        carries, and on a window handed a screen, whose back gives it back
+        (`hands_back`)."""
+        if self.ws.app_has_page(win.kind) or self.hands_back(win.kind):
             return _ui_draw.FRAME_MIN | _ui_draw.FRAME_BACK
         return _ui_draw.FRAME_MIN
+
+    def frame_buttons(self, win):
+        """Window `win`'s title-strip buttons as the glass shows them, left
+        to right: [(name, rect, right)] (what a tool that taps them asks)."""
+        return self._frame_buttons(win)
 
     def _frame_buttons(self, win):
         """The title-strip buttons as the frame style lays them, left to right:
         [(name, rect, right)]. Close, maximize, and `_win_btns`' minimize and
         back; a full-screen window's on its row (`_row_rect`), and none on a
-        full-screen game's."""
-        if win.saved is not None:
+        full-screen game's. Placed again only where what places them moved:
+        a placement is a layout pass, and the pointer's shape asks for them
+        wherever it stands over a strip."""
+        full = win.saved is not None
+        if full:
             if self._is_game(win):
                 return []
             a = self._row_args(win)
-            return _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], [], True)
-        a = self._strip_args(win)
-        return _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], [])
+        else:
+            a = self._strip_args(win)
+        r = a[0]
+        k = win._btn_keys
+        g = self.ws.look.look_gen
+        if (k[0] != r[0] or k[1] != r[1] or k[2] != r[2] or k[3] != r[3] or k[4] != a[1]
+                or k[5] != a[2] or k[6] != a[3] or k[7] != a[4] or k[8] != a[5]
+                or k[9] != a[6] or k[10] != full or k[11] != g):
+            k[0], k[1], k[2], k[3] = r[0], r[1], r[2], r[3]
+            k[4], k[5], k[6], k[7], k[8], k[9], k[10], k[11] = (a[1], a[2], a[3], a[4], a[5],
+                                                                a[6], full, g)
+            _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], win._btns, full)
+        return win._btns
 
-    def _win_back(self, win):
+    def _win_back(self, win, offered=False):
         """The window's back -- its chevron, and Esc and B while it holds the
         focus: its surface steps out of the page it has open
-        (`InputPolicy.step`), under the window's layout context. False where
-        it has none open (no chevron shows; the keys stay its own)."""
+        (`InputPolicy.step`), under the window's layout context, and, where
+        `offered` (B), out of its app's declared back (`back_offered`: Notes'
+        open note, as `InputPolicy.takes_b`). False where it has none open
+        (no chevron shows; the keys stay its own). On its first page a
+        window handed a screen gives it back (`hand_back`)."""
         ws = self.ws
         policy = ws.input_policy
         s = ws.surface_of(win.kind)
-        if s is None or not policy.has_page(s):
+        if s is None:
             return False
+        if not (policy.has_page(s) or (offered and s.back_offered())):
+            return self.hand_back(win.kind)
         if win.ctx is not None:
             self.install_window(win.ctx, win, draws=False)
         try:
@@ -641,13 +730,13 @@ class WindowChrome:
         plus a small overhang below the strip) resolves to the group's NEAREST
         button center. Per-button padding can't work at this pitch; same fix
         class as _grip_hit_rect."""
-        btns = self._frame_buttons(win)
-        if not btns:
-            return None
         fs = self._fs()
         pad = 6 * fs
         strip = self._row_h() if win.saved is not None else 1 + win.title_h
         if not (win.y <= py < win.y + strip + pad):
+            return None
+        btns = self._frame_buttons(win)
+        if not btns:
             return None
         best = None
         bd = None
@@ -850,14 +939,18 @@ class WindowChrome:
             return self._wins_rows
         rows = []
         for j in range(0, i, 4):
-            win = self.windows[k[j]]
-            icon = self._icon_slot(win)
-            if icon not in _iconsets.SLOT:
-                icon = _ICON_GLYPHS.get(win.kind, "app")
+            icon = self.chip_icon(self.windows[k[j]])
             rows.append({"k": k[j], "title": k[j + 1], "icon": icon, "on": k[j + 2],
                          "tone": "" if k[j + 2] else "chrome_ink" if k[j + 3] else "chrome_ink_dim"})
         self._wins_rows = rows
         return rows
+
+    def chip_icon(self, win):
+        """The icon `win`'s chip shows: its app's slot, else its kind's glyph."""
+        icon = self._icon_slot(win)
+        if icon not in _iconsets.SLOT:
+            icon = _ICON_GLYPHS.get(win.kind, "app")
+        return icon
 
     def _chips_made(self, got, lay, fs):
         """`chip_rects`' answer made again (its comprehensions' cells are

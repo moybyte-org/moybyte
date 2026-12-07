@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   Layer            the protocol a surface answers: draw, keys, pointer, its menu, back
+#   Layer.context    a right click or a long press: the menu of what is under it
+#   AppLayer         a registered app's surface
+#   _PlayerLayer     the running cart, a game or an app's pages
+#   _MapLayer        the Editor's Map tab
+#   _SceneLayer      the Editor's Scene tab
+#   _SysMenuLayer    the one modal panel a bar widget or a context menu opens
 """The console's Layer protocol + the self-contained surface adapters, extracted
 from Workstation (runtime/shell/console.py) -- docs/history/shell_layers_refactor_v1.md.
 
@@ -60,11 +68,16 @@ class Layer:
     dismisses a popover), `typing`, `cancel`, `back` and `has_page` (its own
     page step, after the toolkit's), `paste` (a paste from outside the
     console taken whole), `close` (leaving it, by any route),
-    `page_title` and `ball_steps`. `B_BACK`: its B is the host's back, as
+    `page_title`, `ball_steps`, `step_tab` (Q and E: its tabs) and `context`
+    and `context_menu` (a right click's menu of what is under it).
+    `OWN_QE`:
+    Q and E are keys of its own (the sprite tab's sprites), so they step no
+    Editor tab there. `B_BACK`: its B is the host's back, as
     every app's is; a surface whose B is a button of its own leaves it
     False. `ESC_LEAVES`: Esc on its first page leaves it. `KEYS_IDLE`: a
-    frame of no input after another does nothing in its `handle_input`
-    (which answers True to it), so a window's route hands it none
+    frame of no key input after another (a finger's drag is its
+    `handle_pointer`'s) does nothing in its `handle_input` (which answers
+    True to it), so a window's route hands it none
     (`WindowRoute._keys_idle`); a surface whose `handle_input` also asks
     whether its page is still moving leaves it False.
 
@@ -83,6 +96,7 @@ class Layer:
     ESC_LEAVES = True
     KEYS_IDLE = False
     ON_WALLPAPER = False
+    OWN_QE = False
     BAR = "app"
 
     def __init__(self, ws):
@@ -117,6 +131,13 @@ class Layer:
         h = self.page_host()
         return None if h is None else h.ctx
 
+    def takes_char(self, ch):
+        """Whether a key typing byte `ch` is the surface's own outside text:
+        an action of its page names it (`chars=`). Backspace is back
+        wherever no text is typed but on a surface that takes it
+        (`InputRouter._backspace`): Calc's digit delete."""
+        return False
+
     def typing(self):
         """Whether the surface takes typed bytes: by default, a field focused
         on its page (`ui_draw.app_typing`)."""
@@ -142,6 +163,12 @@ class Layer:
         """Whether a page of its own is open, which `back` steps out of."""
         return False
 
+    def back_offered(self):
+        """Whether its `back` has a step to take though no page of its own
+        shows (an app's declared back: Notes' open note): Esc on a text
+        surface takes it (`InputPolicy.typed_escape`)."""
+        return False
+
     def paste(self, text):
         """A paste from outside the console (a browser page's clipboard),
         taken whole: True where the surface typed it. By default False, and
@@ -160,6 +187,38 @@ class Layer:
     def ball_steps(self):
         """Whether the trackball steps the surface as W A S D do."""
         return True
+
+    def step_tab(self, d):
+        """The next (`d` 1) or the previous (-1) of its own tabs, for Q and
+        E (`InputPolicy.tab_step`): True where it has tabs of its own."""
+        return False
+
+    def context(self, x, y):
+        """A secondary press at (x, y), in the coordinates its pointer
+        takes (a mouse's right button or a finger's long press,
+        `InputPolicy.context`): the menu of
+        what is there. By default its page's stop there takes focus (a
+        list's row or a grid's card under it current), activating nothing,
+        and the host opens its `context_menu` at the frame's tail, once the frame
+        made that row current. True where it took the press."""
+        h = self.page_host()
+        if h is None or not _ui_draw.focus_at(h.ctx, x, y):
+            return False
+        h.owed = True
+        return True
+
+    def context_menu(self):
+        """The menu of what has focus, a press held on it (a long press's)
+        ending untapped where one opened: True where one opened."""
+        return False
+
+    def pad_roles(self):
+        """What only a pad's X and Y (as its band names them) or its
+        shoulders reach on it now: ((words, run), ...), `run` doing what
+        the button does. The system menu offers each as a row, so the
+        minimum controller (the d-pad, A, B and Start) reaches them too
+        (#77)."""
+        return ()
 
     def moved(self):
         """Whether what it shows moved on its own since it drew (an async
@@ -245,8 +304,20 @@ class _PlayerLayer(Layer):
         a game's trackball is its pointer."""
         return self.ws.run.player.face.ball_steps()
 
+    def pad_roles(self):
+        return self.ws.run.player.face.pad_roles()
+
     def typing(self):
         return self.ws.run.player.face.typing()
+
+    def takes_char(self, ch):
+        tree = self.ws.run.player.tree
+        return tree is not None and tree.engine.takes_char(ch)
+
+    def typing_ctx(self):
+        """The context of the page the run's field types on (the on-screen
+        keyboard's: `AppFace.typing_ctx`)."""
+        return self.ws.run.player.face.typing_ctx()
 
     def cancel(self):
         """Mic in a script's prompt is its Stop; in an app's field, the
@@ -264,6 +335,9 @@ class _PlayerLayer(Layer):
     def has_page(self):
         return self.ws.run.player.face.has_page()
 
+    def back_offered(self):
+        return self.ws.run.player.face.back_offered()
+
     def close(self):
         """Leaving the run: what a cart app's editor handles hold is written."""
         pl = self.ws.run.player
@@ -278,6 +352,11 @@ class _PlayerLayer(Layer):
 
     def handle_pointer(self, px, py, click):
         return self.ws.run.player.handle_pointer(px, py, click)
+
+    def context(self, x, y):
+        """A running app's page: in its own coordinates (`AppFace.context`)."""
+        gx, gy = self.ws.game_xy(x, y)
+        return self.ws.run.player.face.context(gx, gy)
 
 
 class _BlocksLayer(Layer):
@@ -412,6 +491,12 @@ class _MapLayer(Layer):
         ws.map_ui.handle_pointer(px, py, click)
         return True
 
+    def context(self, x, y):
+        """A secondary press: the view's under it (a long press or a right
+        click picks the cell's tile, `MapEditorUI.view_menu`), else the
+        page's stop (`Layer.context`)."""
+        return self.ws.map_ui.context(x, y) or Layer.context(self, x, y)
+
 
 class _SceneLayer(Layer):
     """The scene placement editor (#85 Stage 2), SYSTEM-domain responsive (#39):
@@ -468,6 +553,12 @@ class _SceneLayer(Layer):
         ws.scene_ui.handle_pointer(px, py, click)
         return True
 
+    def context(self, x, y):
+        """A secondary press: the world's under it (a long press or a right
+        click takes the actor's sprite as the stamp,
+        `SceneEditorUI.view_menu`), else the page's stop (`Layer.context`)."""
+        return self.ws.scene_ui.context(x, y) or Layer.context(self, x, y)
+
 
 class _MusicLayer(Layer):
     """The music/sound editor (#50), SYSTEM-domain responsive (#39 step 3): the
@@ -490,6 +581,7 @@ class _MusicLayer(Layer):
         mu = ws.music_ui
         if mu.music_preview is not None and not mu._music_preview_active():
             mu.music_preview = None
+            ws.input_policy.sound(again=True)
         mu._draw_music()
 
     def at_top(self):
@@ -511,6 +603,10 @@ class _MusicLayer(Layer):
         ws.music_ui.pointer(px, py, click)   # the page's verbs
         return True
 
+    def context(self, x, y):
+        """A secondary press: the page's canvas under it (a slot's menu)."""
+        return self.ws.music_ui.context(x, y)
+
 
 class _PerfLayer(Layer):
     """The perf HUD (#43/#44): the bottom-right FPS chip + optional frame-time
@@ -528,7 +624,9 @@ class _PauseLayer(Layer):
     """The pause menu's layer (docs/history/look_2026-10.md step 25a): its card over
     the frozen game, drawn on the system canvas; it takes every key and tap
     while it shows, and clears the game pointer's tap so the held cart never
-    sees one. A popover the bar opened over it (the system menu, the control
+    sees one, but for a press off the game's window on the windowed desk,
+    which leaves the card (`PauseMenu.step_aside`) and reaches the window
+    under it. A popover the bar opened over it (the system menu, the control
     center) is the topmost surface: it draws above the card (`PauseMenu._draw`)
     and its layer, under this one, takes the keys and taps while it is open,
     so B closes it and the card stays."""
@@ -554,6 +652,9 @@ class _PauseLayer(Layer):
         ws = self.ws
         if ws.sysmenu.open:
             return False
+        if click and ws.pause.off_game(px, py):
+            ws.pause.step_aside()
+            return False              # the press is the window's under it
         ws.pause.handle_pointer(px, py, click)
         _strip_tap(ws)
         return True
@@ -578,6 +679,27 @@ class _ConfirmLayer(Layer):
     def handle_pointer(self, px, py, click):
         ws = self.ws
         ws.confirm.handle_pointer(px, py, click)
+        _strip_tap(ws)
+        return True
+
+
+class _PlaySheetLayer(Layer):
+    """The Players sheet / lobby overlay (`play_sheet.PlaySheet`): its card
+    over the dimmed screen, taking every key and tap while open."""
+
+    id = "play_sheet"
+    domain = "system"
+
+    def draw(self, dt):
+        self.ws.play_sheet.draw()
+
+    def handle_input(self, i):
+        self.ws.play_sheet.handle_input(i)
+        return True
+
+    def handle_pointer(self, px, py, click):
+        ws = self.ws
+        ws.play_sheet.handle_pointer(px, py, click)
         _strip_tap(ws)
         return True
 

@@ -77,6 +77,7 @@ void moy_glass_loop_present(void);
 void moy_glass_loop_landed(void);
 void moy_glass_loop_fence(void);
 void moy_glass_loop_idle(void);
+void moy_glass_loop_cursor(void);
 bool moy_glass_loop_light(int level);
 bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has);
 #endif
@@ -84,6 +85,7 @@ bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has);
 #pragma weak moy_glass_loop_landed
 #pragma weak moy_glass_loop_fence
 #pragma weak moy_glass_loop_idle
+#pragma weak moy_glass_loop_cursor
 #pragma weak moy_glass_loop_light
 #pragma weak moy_glass_loop_overlap
 #if __has_include("moy_buf.h")
@@ -266,6 +268,12 @@ static void b_tail(uint32_t now, bool drew) {
     // alone: a DSI one scans, and its fence would wait out the PPA.
     if (!drew && moy_glass_loop_idle != NULL) {
         moy_glass_loop_idle();
+    }
+    // The pointer's plane, every loop: the scanned buffer catches up with the
+    // pointer the frame took, over a run in the kernel's front too (its
+    // follower moves it between loops, moy_cursor.h's FOLLOW).
+    if (moy_glass_loop_cursor != NULL) {
+        moy_glass_loop_cursor();
     }
     quiet_collect(now, drew);
 }

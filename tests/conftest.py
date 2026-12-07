@@ -35,6 +35,7 @@ import importlib.abc
 import importlib.machinery
 import os
 import sys
+import tempfile
 
 import pytest
 
@@ -45,8 +46,10 @@ os.environ["MOYBYTE_TIMINGS"] = os.devnull
 # A host run holds no board: the sessions its tools take (tools/board_session.py)
 # lock files of their own, never a board a pass on this machine is holding.
 if not os.environ.get("MOYBYTE_GLASS_BOARD"):
-    import tempfile
     os.environ["MOYBYTE_SESSION_DIR"] = tempfile.mkdtemp(prefix="moy-sessions-")
+# A pack a test builds goes to a store of its own, never the machine's
+# console store (tools/packsrv) that answers the boards' mirrors.
+os.environ["MOYBYTE_CONSOLE_STORE"] = tempfile.mkdtemp(prefix="moy-console-")
 # ONE repo-root sys.path insert for the whole suite (2026-08-18). 83 test
 # files each carried the same four-line header for this; pytest imports
 # conftest before collecting any of them, so this is the only copy now. Test
@@ -180,20 +183,40 @@ def pytest_addoption(parser):
                           "run (shell pixel goldens; run with -p no:xdist)")
 
 
+def _audio_sessions():
+    """The sessions holding a row of the kernel's table now."""
+    au = sys.modules.get("runtime.audio_session")
+    return list(au._LIVE) if au is not None else []
+
+
+def _audio_reset(before=()):
+    """Every session opened since `before` was taken closed, and the console's
+    level full."""
+    au = sys.modules.get("runtime.audio_session")
+    if au is None:
+        return
+    for s in list(au._LIVE):
+        if s not in before:
+            s.close()
+    na = au._NA[0]
+    if na:
+        na.volume(7)
+
+
 @pytest.fixture(autouse=True)
-def _audio_console_level_back():
+def _audio_back():
     """The kernel's audio is one per process (native/moy_audio's session table,
     the console's level, the mix's rate), as it is one per board. A test that
     turns the console down would silence every later test on the worker, so
-    the level goes back to full after each."""
+    the level goes back to full after each. A session a test opened and
+    dropped unclosed (a Junior page's audition cut off with its console) keeps
+    its row of the table, which is SESSIONS long: the running set admits a run
+    only to a row the other owners leave (`procs._rows`), so a later test on
+    the worker was refused its fourth game. Each session a test opened is
+    closed after it; those a wider fixture opened before it stay."""
+    before = _audio_sessions()
     yield
-    try:
-        from runtime import audio_session
-    except ImportError:
-        return
-    na = audio_session._NA[0]
-    if na:
-        na.volume(7)
+    _audio_reset(before)
 
 
 def _theme_reset():
@@ -218,6 +241,7 @@ def _theme_reset():
     layout_base.place_class(layout_base.HANDHELD)
     layout_base.in_window(False)
     layout_base.in_pane(False)
+    layout_base.dock_keys(0)
     ui_draw.input_kind("keys")
     ui_draw.marks(True, True)
     # the frames' clock is the console's, set each loop pass: a test that
@@ -444,6 +468,9 @@ def _processes_reset():
         if m is not None:
             gate = getattr(m, "LEASES", m)
             gate.grants = None
+    D = sys.modules.get("runtime.devices")
+    if D is not None:
+        D.MIC[0] = D.MEDIA[0] = 0   # the microphone's and the media stream's holders
     F = sys.modules.get("runtime.front")
     if F is not None:
         F.FRONT.bind(None, None)
@@ -501,7 +528,11 @@ def _processes_fresh():
     the next console's first layout placed the bar's cells around a status
     item it did not have; a badge the shell sent as a test ended was served
     in the next test's console, whose banner took a tap meant for the page. Each test starts, and leaves, the shell current,
-    the gates unbound (the front's among them, `front.FRONT`), no
+    the gates unbound (the front's among them, `front.FRONT`), no holder of the
+    microphone or the media stream (`devices.MIC`, `devices.MEDIA`, which the
+    recording indicator and the media service read: a test whose process
+    still held the microphone when its VM stopped drew the indicator into
+    every later golden on the worker), no
     notification, no status item, no event queue and no achievements process, as a fresh VM has them before its
     console boots. The scheduler is one per VM too: a `Scheduler` built over
     the shared wakes takes their hooks (a badge's goal read from ITS rows, so

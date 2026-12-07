@@ -39,7 +39,8 @@ holds and the picture shows the parts.
 - **E-06, Settings.** The first workspace and the handheld tab are called
   Settings everywhere (the pictures say Make it mine and Config).
 - **Q-03, flags.** A sprite's eight flags are toggles: a row in the desk's
-  Sprite pane, a Flags row in the handheld sprite tab's more menu.
+  Sprite pane, with (on a tall pane) a line under it saying what they are for (`fget` reads
+  one, `fset` sets it), a Flags row in the handheld sprite tab's more menu.
 - **Q-04, keys first.** The build starts with the keyboard it needs: a key
   event carries its key and its modifiers on the host, the web build and
   BLE keyboards, and Super acts on its release, so it can lead chords.
@@ -63,8 +64,8 @@ holds and the picture shows the parts.
   strip of a restored window. Left to right: the icon and the cart's name
   alone ("Sky Run") in a fixed title slot (144 px at 1024, 112 at 800, an
   ellipsis past it); the five workspaces, labelled, or icons with the
-  current one labelled where the row is short (800); undo and redo at a
-  fixed place; a hairline; the 170 px Play slot (Play, or Restart and
+  current one labelled where the row is short (800); Help (the Handbook,
+  `EditorDesk.open_book`), undo and redo at a fixed place; a hairline; the 170 px Play slot (Play, or Restart and
   Stop); then minimise, restore and close, which the WM draws and answers
   as on every window. The slot never changes width, so undo and redo
   never move. No top accent on a maximised window: the focused pane wears
@@ -91,13 +92,21 @@ holds and the picture shows the parts.
 - **Focus on a row or card** is Moy's: the 4 px `accent` edge over a
   0.12 (Day) or 0.14 (Night) `accent` plate.
 - **The Run slot** shows the game at a whole scale under a "Game" header
-  reading the scale, with pause and grow (grow takes it to 2× over the
-  workspace). No game ticks while none runs: the slot holds a still
-  frame, dimmed under a Play glyph. Its keys reach the game while it is
+  reading the scale, with auto-reload, pause and grow (grow takes it to
+  2× over the workspace). Auto-reload, kept on the board for every
+  project, runs the playtest again from its start on each code commit
+  that passes the compile check, the keys staying in the Editor. No game
+  ticks while none runs: the slot holds a still frame, dimmed under a
+  Play glyph. Its keys reach the game while it is
   focused; the console key there opens the pause menu in the slot.
 - **Every touch target is 32 px or more on the desk, and its hit area is
   the control as drawn** (a field, a chip, a button, the add-block pill),
   never a larger invisible box. Every zoom is a whole number.
+- **The Handbook docks as a companion pane** (`docs/history/handbook_concepts_2026-12/`,
+  concept 01, the owner's pick 2026-12-06): Help or F1 puts it, 344 px
+  wide, at the right of the panes, which give it its room and keep the
+  keys; in the Code pane it follows the verb under the caret, and Help on
+  the page it shows takes it away (`EditorDesk.open_book`).
 - **The game wears a screen glyph** wherever it is a pane or a tab, and
   its tab is always named "Game", never a bare ▷.
 
@@ -118,9 +127,9 @@ Panes from x 6–1018, y 90–594 (1012 × 504). Each workspace's picture is
 | | Scene · Game | 678, 90, 340, 282 | the scene at 1×; picking an actor opens its script; Play switches to Game |
 | | Code | 678, 378, 340, 216 | the code the blocks make, read only |
 | **Art** (`art`) | Sprite | 6, 90, 400, 504 | flip, rotate; a 44 px tool row of 36 px cells: pen, fill, shape, select, stamp, picker, more; the canvas box 288 × 288 (8 × 8 at 36, 16 × 16 at 18, 24 × 24 at 12); the palette 2 × 8 at 36 at its right; ‹ n ›, the size, "64" for MOY64; the 8 flags at 36; hints |
-| | Map · Game | 412, 90, 606, 336 | pen, box, fill, select, erase; brush 1×1; zoom ‹ 2× ›; the view 592 × 288 at 2× (37 × 18 tiles) with the one-screen frame; a status line; holding a cell picks its tile |
-| | Sheet | 412, 432, 606, 162 | both pages at 2× side by side, captioned 1 and 2; one pick sets the sprite and the map's brush; a press on a 16 px tile shows a 3× loupe |
-| **World** (`world`, `world-stamp`) | Scene | 6, 90, 666, 504 | pick, stamp, flip, front, back, delete, snap, zoom; the selection's status; the view 640 × 464 at 2× (40 × 29 tiles), the actors over the real map |
+| | Map · Game | 412, 90, 606, 336 | pen, box, fill, select, erase, rotate, flip (the last two the selection's, folded first into the header's more menu); brush 1×1; zoom ‹ 2× ›; the view 592 × 288 at 2× (37 × 18 tiles) with the one-screen frame; a status line; holding a cell picks its tile |
+| | Sheet | 412, 432, 606, 162 | its pages as a grid, as many across as the pane takes and wrapping into the rows its height takes, each captioned with its number, at the zoom its stepper under them sets (1× to 4×, 2× at first: both pages side by side here); one pick sets the sprite and the map's brush; a press on a tile shows a 3× loupe |
+| **World** (`world`, `world-stamp`) | Scene | 6, 90, 666, 504 | pick, stamp, flip, front, back, delete, snap, zoom; the selection's status; the view 640 × 464 at 2× (40 × 29 tiles), the actors over the real map; holding an actor, or a right click on it, takes its sprite and tag as the stamp |
 | | Run slot | 678, 90, 340, 282 | |
 | | Actor · Stamps | 678, 378, 340, 216 | two tabs in that order; the tool selects one and never moves them. Actor: Tag (a 32 px field, and 32 px chips of the tags the scene and the code use), Flip, Front and Back, the tile and place, Remove (32 px each), and Edit map (Art, on this place). Stamps: a sheet page at 2× and the tag the stamp gives its actors |
 | **Sound** (`sound`) | Sounds | 6, 90, 200, 504 | Song, then a 40 px row a sound: number, name, sketch, ▶; ＋ |
@@ -160,7 +169,7 @@ At 1280 × 800 the Run slot is 2× (660 × 512).
 |---|---|---|---|---|
 | touch | tap it | tap the pane | the grow button or a double tap on its header | the app's row |
 | keys | Ctrl+1 … 5, Ctrl+Tab | F6, Shift+F6, in reading order | Ctrl+Shift+Enter; Esc restores | Ctrl+Enter plays and restarts, Ctrl+. stops |
-| pad | L, R | Select and the d-pad, by direction | Select+A | Select+Start plays; Start is the console key |
+| pad | L, R (they type Q and E); with no shoulders, the system menu's workspace rows | Select and the d-pad, by direction | Select+A | Select+Start plays; Start is the console key |
 | pointer | click | click | grow, or a double click | click |
 
 A pane keeps its own keys while focused (the sprite tab's F, V, R, M, Q
@@ -172,7 +181,7 @@ Pointing, panning and previewing (owner, 2026-10-21):
 | | the sheet | the map and the scene | lists and code |
 |---|---|---|---|
 | touch | press and hold, then slide across the sheet: each sprite under the finger shows in the Sprite pane as it passes, so sliding across a row plays it like an animation; lifting picks the last one | drag pans | drag scrolls |
-| wheel | scrolls the sheet's pages | zooms in whole steps about the pointer; Shift+wheel pans across | scrolls |
+| wheel | scrolls the sheet's pages a row of the grid at a time | zooms in whole steps about the pointer; Shift+wheel pans across | scrolls |
 | middle button | drag pans the sheet | drag pans | lists: drag scrolls; Code: autoscroll, its speed set by how far the pointer moves above or below where it was pressed (a click latches it until the next click or key) |
 | T-Deck trackball | rolls across the sheet (the cursor, with the same live preview) | rolls pan the view | moves the cursor |
 | trackball press | | steps the zoom (1×, 2×, Fit) | |
@@ -186,7 +195,8 @@ One tab at a time under one bar for all seven: the Moy tile, the seven
 tabs in 18 px cells with the open one on the current plate and named
 (11 px); then a hairline, undo, redo and Play anchored to the battery
 and the clock, so the open tab's name never moves them. No ‹
-(Esc and B step back) and no Wi-Fi in the Editor. Settings' glyph is
+(Esc and B step back) and no Wi-Fi in the Editor, and no Help: the
+system menu's HANDBOOK row is the Editor's Help on a handheld. Settings' glyph is
 `sliders` on both sizes (E-06). Pictures, Day and Night at 1× and 3×:
 `moy-{light,dark}_handheld_<tab>-editor.png`, and:
 
@@ -197,13 +207,16 @@ and the clock, so the open tab's name never moves them. No ‹
 - **Sprites:** step 24's arrangement under the one bar; `_more` opens the
   more menu, which gains a Flags row (the sprite's 8 flags).
 - **Map:** the map, the brush palette (‹ 1 / 4 ›), the tile and cell, hold
-  to pick; pen, box, fill, select, erase, the brush (a square glyph) and
+  to pick, or while Select is the tool Copy, Cut, Paste, Flip, Flip over
+  and Rotate; pen, box, fill, select, erase, the brush (a square glyph) and
   the zoom (a magnifier), resize.
 - **Scene:** a coin selected, its name, its place on a second line, its
   props (Tag, Flip, Front, Back, Remove); `_stamp` shows the stamp tool's
   palette and the stamp's tag.
-- **Music:** Sound and Song, ‹ 2 tune ›, the steps, the pad; the foot's
-  Hear (a `normal` button, so the bar's Play stays the one Play) and Loop.
+- **Music:** Sound and Song, ‹ 2 tune ›, a sound's steps as a piano roll
+  (a song's slots as a table), the pad; the foot's Hear (a `normal`
+  button, so the bar's Play stays the one Play; Pause while it sounds) and
+  Loop.
 
 ## New parts and glyphs
 

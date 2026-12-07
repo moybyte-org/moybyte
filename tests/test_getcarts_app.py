@@ -113,6 +113,24 @@ def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
     assert app._caption()[0].endswith(gc.NO_ADDON)
 
 
+def test_a_cart_this_console_cannot_play_is_listed_with_the_reason_and_no_get(tmp_path):
+    """A `needs` above this console's touches (install.touches, the host's
+    mouse reads one): on the shelf, "Can't play", its reason the refusal's."""
+    from runtime import cart_index as ci
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    rows = {r["cart"]["name"]: r for r in app.rows}
+    zap = rows["Zap"]
+    zap["cart"]["needs"] = {"touch": 2}
+    assert app._touches == 1
+    assert app._shown(zap) == "noplay"
+    why = ci.needs_why(zap["cart"], 1) + "."
+    assert app.blocker(zap) == why and app._state_line(zap) == (why, "warn", "danger")
+    app._touches = 5
+    assert app._shown(zap) == "get"
+
+
 def test_a_card_opens_its_page_and_back_lands_on_it(tmp_path):
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
@@ -137,7 +155,7 @@ def test_wifi_off_offers_the_wifi_page_and_looks_again_on_the_way_back(tmp_path)
     assert app.phase == "nowifi"
     assert app._current_verbs() == ("TRY AGAIN", "WIFI")
     assert _focus(app) == gc.vid("WIFI"), "Wi-Fi is the verb that goes on"
-    assert ws.wifi_icon_kind() == "wifi_off"
+    assert ws.wifi_state() != 3               # bar_ui.WIFI_LINKED: no link
     _press(ws, app, "a")
     assert app._away and app._inst.wifi_open()
     assert ws.settings_layer.showing("wifi")
@@ -152,8 +170,9 @@ def test_wifi_off_offers_the_wifi_page_and_looks_again_on_the_way_back(tmp_path)
     assert app.phase == "list", app.phase
 
 
-@pytest.mark.parametrize("phase,title", [("unreached", "Shelf away"), ("nomemory", "Memory full"),
-                                         ("nonet", "No internet")])
+@pytest.mark.parametrize("phase,title", [("unreached", "Can't reach the shelf"),
+                                         ("nomemory", "Can't download now"),
+                                         ("nonet", "No internet here")])
 def test_a_shelf_out_of_reach_offers_try_again_alone(tmp_path, phase, title):
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
@@ -161,7 +180,7 @@ def test_a_shelf_out_of_reach_offers_try_again_alone(tmp_path, phase, title):
     app._go(phase)
     _frames(ws)
     icon, got, _lines = app._empty_words()
-    assert (icon, got) == ("warn", title)
+    assert (icon, got) == ("moy", title)
     assert app._current_verbs() == ("TRY AGAIN",)
     assert _focus(app) == gc.vid("TRY AGAIN")
 
@@ -370,3 +389,42 @@ def test_play_on_an_installed_app_opens_the_app_not_its_stub(tmp_path):
     app._press("PLAY")
     _frames(ws)
     assert ws.wm.top_kind() == "calc", "the stub ran: " + str(ws.wm.top_kind())
+
+
+def test_a_first_check_is_the_first_page_and_a_recheck_cancels_to_the_shelf(tmp_path):
+    """The first check of a session has no shelf under it: no Cancel, and
+    back is the host's (the app is left), never an empty shelf. A check from
+    the shelf's Check cancels back to the shelf it had."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    app._pump_check = lambda: None                # the indexes never answer
+    ws.spine.open_app(app)
+    _frames(ws, 2)
+    assert app.phase == "checking" and not app.rows
+    assert not app.has_page() and app._current_verbs() == ()
+    assert gc.s.v_cancel is False
+    assert app.back() is False and app.phase == "checking"
+    del app._pump_check
+    _open(ws, app)
+    assert app.phase == "list" and app.rows
+    app._check()
+    app._pump_check = lambda: None
+    _frames(ws, 2)
+    assert app.has_page() and app._current_verbs() == ("CANCEL",)
+    assert app.back() is True and app.phase == "list" and len(app.rows) == 3
+
+
+def test_the_busy_line_steps_its_dots(tmp_path, monkeypatch):
+    """A wait says it is still running: the busy page's line ends in one to
+    three dots, a step each 400 ms."""
+    import ticks
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    app._pump_check = lambda: None
+    ws.spine.open_app(app)
+    lines = []
+    for ms in (0, 400, 800, 1200):
+        monkeypatch.setattr(ticks, "_ticks_ms", lambda ms=ms: ms)
+        _frames(ws, 1)
+        lines.append(gc.s.line)
+    assert lines == ["Looking for carts" + "." * n for n in (1, 2, 3, 1)]

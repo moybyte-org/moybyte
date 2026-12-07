@@ -5,9 +5,10 @@ labelled: the current one labelled, the others their icons); where the
 name and the tools do not fit, the status gives way, then the icon, then
 the words, the pane's icon naming it (`form`); the tools its
 content carries and the more menu of those that did not fit; the Game's
-Pause; the Code pane's file tabs, Find, Go to definition and its more
-menu; the Sound pane's play, speed, loop, rename and, where no Sounds list
-shows, its sounds menu; the Sounds list's new sound; and Grow.
+auto-reload and Pause; the Code pane's file tabs, Find, Go to definition and its more
+menu; the Song pane's Tempo (slower, its rows a second, faster, each greyed where it changes
+nothing), its play (Pause while anything the editor plays sounds) and, where no
+Sounds list shows, the sounds' menu; and Grow.
 
 The page stands on the whole pane, the header its top row and the body's
 room left to the pane's own page under it (`below`), so a more menu hangs
@@ -24,10 +25,10 @@ s = ui.state(
     shorts=ui.model(key="k", k="", label="", icon="", cur=False),
     tools=ui.model(key="k", k="", icon="", label="", on=False),
     folded=ui.model(key="k", k="", icon="", label=""), folds=False,
-    game=False, paused=False, playing=False,
+    game=False, paused=False, playing=False, reloading=False,
     files=ui.model(key="k", k=""), file=ui.row_of("files"), finding=False,
     code_rows=ui.model(key="k", k="", icon="", label=""),
-    sound=False, sounding=False, speed="", looping=False, sounds_menu=False, adds=False,
+    sound=False, clip=False, sounding=False, speed="", slow=False, fast=False, looping=False, sounds_menu=False, adds=False, recs=False,
     pop=ui.enum("none", "more", "code", init="none"),
     cell=32, pad=2, lead=20, below=0, more_w=160, code_w=200,
 )
@@ -47,13 +48,13 @@ def sync(vals):
     s.tools = [dict(k=op, icon=ic, label=label, on=on) for ic, label, op, on in tools]
     s.folded = [dict(k=op, icon=ic, label=label) for ic, label, op in folded]
     s.folds = bool(folded)
-    s.game, s.paused, s.playing = game
+    s.game, s.paused, s.playing, s.reloading = game
     s.files = [dict(k=f) for f in files]
     if s.file != file:
         s.file = file
     s.finding = find
-    s.sound, s.sounding, s.speed, s.looping, s.sounds_menu = sound
-    s.adds = new_sound
+    s.sound, s.sounding, s.speed, s.slow, s.fast, s.looping, s.sounds_menu, s.clip = sound
+    s.adds, s.recs = new_sound
     s.cell, s.pad, s.lead, s.below, s.more_w, s.code_w, code_rows = measures
     s.code_rows = [dict(k=op, icon=ic, label=label) for ic, label, op in code_rows]
 
@@ -108,18 +109,18 @@ ui.action("fold", "Use", _fold, takes="row")
 ui.action("tool", "Use", lambda row: _act("tool", row.k), takes="row")
 ui.action("short", "Show", lambda row: _act("tab", int(row.k)), takes="row")
 ui.action("short_on", "Shown", lambda row: _act("tab", int(row.k)), takes="row")
-ui.action("pause", "Pause", lambda: _act("pause"), when="playing", off="grey")
+ui.action("pause", "{paused?Resume:Pause}", lambda: _act("pause"), when="playing", off="grey")
+ui.action("reload", "{reloading?Auto-reload is on:Auto-reload}", lambda: _act("reload"))
 ui.action("find", "Find", lambda: _act("code", "find"))
 ui.action("goto", "Go to definition", lambda: _act("code", "goto"))
 ui.action("code_more", "More", _code_more)
 ui.action("code_row", "Use", _code_row, takes="row")
 ui.action("new_sound", "New sound", lambda: _act("new_sound"))
+ui.action("record", "Record a sound", lambda: _act("record"))
 ui.action("sounds", "Sounds", lambda: _act("sound", "menu"))
-ui.action("rename", "Rename", lambda: _act("sound", "rename"))
-ui.action("loop", "Loop", lambda: _act("sound", "loop"))
-ui.action("slower", "Slower", lambda: _act("sound", "slower"))
-ui.action("faster", "Faster", lambda: _act("sound", "faster"))
-ui.action("play", "Play", lambda: _act("sound", "play"))
+ui.action("slower", "Slower tempo", lambda: _act("sound", "slower"), when="slow", off="grey")
+ui.action("faster", "Faster tempo", lambda: _act("sound", "faster"), when="fast", off="grey")
+ui.action("play", "{sounding?Pause:Play}", lambda: _act("sound", "play"))
 
 
 def _nothing(cv, x, y, w, h):
@@ -142,12 +143,12 @@ def head_page():
             ui.label("", shown="kind=short")
             ui.tabs("file", text="{.k}", on="chose_file", shown="kind=code")
             ui.button("sounds", icon="down", kind="bar", alone=True, w="{cell}", shown="sound && sounds_menu")
-            ui.button("rename", icon="pencil", kind="bar", alone=True, w="{cell}", shown="sound")
-            ui.button("loop", icon="rotate", kind="bar", alone=True, w="{cell}", marked="looping", shown="sound")
-            ui.button("slower", icon="back", kind="bar", alone=True, w="{cell}", shown="sound")
-            ui.label("{speed}", size="text", shown="sound")
-            ui.button("faster", icon="forward", kind="bar", alone=True, w="{cell}", shown="sound")
-            ui.button("play", icon="run", kind="bar", alone=True, w="{cell}", marked="sounding", shown="sound")
+            ui.button("slower", icon="back", kind="bar", alone=True, w="{cell}", shown="sound && !clip")
+            ui.label("{speed}", size="text", shown="sound && !clip")
+            ui.button("faster", icon="forward", kind="bar", alone=True, w="{cell}", shown="sound && !clip")
+            ui.button("play", icon="{sounding?pause:run}", kind="bar", alone=True, w="{cell}", marked="sounding",
+                      shown="sound")
+            ui.button("record", icon="mic", kind="bar", alone=True, w="{cell}", shown="recs")
             ui.button("new_sound", icon="new", kind="bar", alone=True, w="{cell}", shown="adds")
             with ui.rows("tools", dir="row"):
                 ui.button("tool", label="{.label}", icon="{.icon}", kind="bar", alone=True, w="{cell}",
@@ -157,7 +158,9 @@ def head_page():
             ui.button("goto", icon="arrow_right", kind="bar", alone=True, w="{cell}", shown="kind=code")
             ui.button("code_more", icon="more", kind="bar", alone=True, w="{cell}", marked="pop=code",
                       shown="kind=code")
-            ui.button("pause", icon="sleep", kind="bar", alone=True, w="{cell}", marked="paused", shown="game")
+            ui.button("reload", icon="retry", kind="bar", alone=True, w="{cell}", marked="reloading",
+                      shown="game")
+            ui.button("pause", icon="{paused?run:pause}", kind="bar", alone=True, w="{cell}", shown="game")
             ui.button("more", icon="more", kind="bar", alone=True, w="{cell}", marked="pop=more", shown="folds")
             ui.button("grow", icon="maximize", kind="bar", alone=True, w="{cell}")
         ui.canvas("below", _nothing, h="{below}")

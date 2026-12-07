@@ -1,0 +1,555 @@
+# Moy Island Cold Open: Script & Shot List (2026-12)
+
+Studio script, shot list, comedy timing notes, and derived asset list for the
+Moy Island cold open — the first sequence a new child sees on launch.
+
+- **Story authority:** `docs/design/moy_island_story_2026-12.md` (cold open
+  revision, 2026-12-03).
+- **Cast rigs, silhouettes, and `MOY64` colour assignments:**
+  `docs/design/moy_island_characters/README.md`.
+- **Visual pipeline, dual framing, indexed layers, colour cycling, and
+  lighting policy:** `docs/design/moy_island_look/README.md` (prototype render
+  in `docs/design/moy_island_look/screenshot_desk.png`).
+- **Storyboard & stand-in animatic:** `docs/design/moy_island_coldopen_animatic/README.md`
+  (live player in `docs/design/moy_island_coldopen_animatic/index.html`, contact
+  sheet in `docs/design/moy_island_coldopen_animatic/boards.png`).
+
+## Settled direction (owner, 2026-12-03)
+
+- **Format & framing:** All-pixel-art diorama authored on the shared `384×240`
+  indexed `MOY64` canvas (`340×200` desk cropped and 3× upscaled; `320×240`
+  T-Deck native). Every primary action, face, button, and reaction stays
+  inside the shared safe box (`x=38..348, y=26..214`).
+- **Lighting:** Authored lighting per story beat via `MOY64` palette ramps,
+  sky LUTs, and local tint halos — never the real-time clock.
+- **Terrace & controls:** The opening wide uses a **grassy Castle Hill terrace**
+  with carved stone steps overlooking the bay and five well-spaced zones; the
+  Game Machine stays compact in Shot 01 because the camera moves onto the
+  terrace for the shots after. The standalone red button pedestal is gone; the
+  Game Machine's control-deck **A button** is the button Zip mashes.
+- **Close-up on the slow screen:** Shots 03–05 are framed **from inside the
+  machine looking out through the CRT screen**, behind the hollow loading bar,
+  so Moy's and Zip's faces read huge while foreshadowing Grim's later reveal
+  that the machine was already sick before Zip touched it.
+- **No villain:** Trouble comes from character flaws; Grim only looks menacing.
+- **Wordless for ages 4–8 (funny for adults too):** Zero on-screen text, zero
+  spoken dialogue. Storytelling relies on pantomime, silhouette, non-verbal
+  vocalisations, sound effects, music, and Moy's picture-only bubble.
+- **Cadence:** **52.75 s** total runtime (**633 frames** on a 12 fps character
+  grid; camera pans, shakes, particles, and palette cycling update at native
+  display cadence). The look viewer's Play all
+  (`docs/design/moy_island_look/index.html`) runs this timeline with its
+  sound; the stand-in animatic keeps the earlier `46.75 s` cut (Decision 16).
+
+## Owner's notes on the built shots (owner, 2026-12-04)
+
+The pixel shots in `docs/design/moy_island_look/` follow these; the pixel
+detail of each is in `docs/design/moy_island_look/refine_brief_2026-12-04.md`
+§0–§1.
+
+- **Moys have no arms.** Every character in the film is a Moy, and a Moy acts
+  with its body: a hop, a lean, a bump with its side or front (a *body tap*),
+  a foot nudge, a squash-and-stretch shrug. A prop rides where the model sheet
+  puts it (`part-back-prop`) and moves only with the body.
+- **Close-ups are the same design, only bigger:** Shots 03–05 and 14 are
+  whole-number nearest-neighbour upscales of the terrace sprites, never
+  separately drawn busts (Decision 4).
+- **Shot 02's body tap starts the loading:** the CRT wakes on Shot 03's loading
+  UI with an empty bar, and Shot 03 lights the first chunk on the cut.
+- **The checkered cloth is gone after Shot 02:** it slides off the cabinet into
+  the grass while Moy admires the glint, and no later shot shows it.
+- **Colour sits between the original strong colours and the 2026-12-04 mute**
+  (brief §3), and Zones 08–12 match Shot 01's richness.
+- **Shot 14:** Cog taps the sockets with the wrench on its back.
+- **Shot 15:** a long look at the empty crown; Moy does not shake itself off.
+- **Shot 01 runs Zip's whole route:** `5.5 s`, so Zip crosses the island and
+  bounces beside Moy to the cut; every later shot and cue moves `2.0 s` later.
+- **Shot 14 was too fast:** `4.0 s`, one tap every `0.45 s` so each tap and
+  its gem ghost reads, with room for the wrench slide-off and the shrug.
+- **Shot 15: Cog stays, Moy leaves.** Cog stays under the crown (looking at
+  it, then at Moy) and Moy's hop down the steps is the exit; `5.0 s`.
+- **Shot 16 runs `2.75 s`, the length the viewer plays** ("it's fine to be
+  longer"), so the film is `52.75 s`.
+
+---
+
+## 1. Logline, Beats & Island Geography
+
+**Logline:** On a golden sunrise overlooking Moy Island, tiny caretaker Moy
+polishes the Game Machine from its side on Castle Hill's grassy terrace,
+shimmying a white-and-lavender checkered cloth against the cabinet, while
+impatient Zip zips across the island through Maze Meadow, Brick Valley, and the
+bridge right up to Moy; moving onto the terrace, Moy steps back to admire the
+glint (the cloth slides off into the grass unnoticed), walks over to the bench
+centred in front of the machine while Zip fidgets on the grass and watches,
+hops up, and politely bumps A with its side,
+and the screen wakes on an empty loading bar; seen from inside the machine
+behind the glowing loading bar, the loader crawls, stalls, and coughs a pixel
+while impatient Zip skids in beside Moy, builds through hilarious impatient
+faces, and body-bumps A into a manic blur beside wide-eyed worried Moy, until a
+cut back outside catches one final body tap after a fake-out pause that pops
+the five crown gems across the island —
+breaking every zone in its guardian's own silly way while the guardians look
+guilty, shrug, fume, roar silently, or hold a lingering bad-guy smirk (Grim) —
+leaving lonely Moy by the dim machine as Cog arrives with a five-gem repair
+plan, hops along under the crown so the wrench on its back taps the five empty
+sockets and flashes each missing gem colour, and shrugs *"can't"* as the wrench
+slides off its back, until tiny Moy takes a long look at the empty crown and
+steps out to bring the gems home.
+
+| Beat | Time | Length | Shots | Story turn |
+|---|---|---|---|---|
+| **1. Setup** | `0.0–9.0 s` | `9.0 s` | 01–02 | Sunrise peace over the five spaced canonical zones and grassy Castle Hill terrace (smaller wide-shot machine, centred two-seat bench, Moy polishing the right side); tiny ~8×8 red Zip zips through Maze Meadow, Brick Valley, and over the bridge, disappears behind the grassy knoll at the top of Castle Hill's terrace path, and steps out from behind it at full size along the path to Moy with sneaker smoke; cutting closer onto the terrace, Moy finishes polishing while Zip fidgets on the grass to the right, leaves the cloth where it slid into the grass, walks to the bench, hops up, and body-taps A, waking the screen on an empty loading bar. |
+| **2. Escalation** | `9.0–17.25 s` | `8.25 s` | 03–05 | Framed from inside the machine looking out behind the hollow loading bar: the loader crawls, stalls, and coughs a pixel before Moy's big face; Zip skids in to Moy's right, builds impatient faces, and mashes A right below the glass beside giant worried Moy. |
+| **3. The Burst** | `17.25–21.75 s` | `4.5 s` | 06–07 | Hard cut back outside: a `1.25 s` fake-out hold ends when Zip (on the bench at Moy's right, A at its side) lands one dry body tap (`18.42 s`, 1-frame bulge) triggering a staggered burst (gems pop first, then Moy tumbles off the bench onto the grass, then bright-red Zip gulps and bolts); five gem trails fan across the bay to each zone's canonical position. |
+| **4. Consequence** | `21.75–45.00 s` | `23.25 s` | 08–14 | Five cause-and-effect zone shots — each gem streaks in, breaks its zone live on impact, and triggers its guardian's reaction (Zip's empty-road overshoot + guilty stare, Chill's crisp tide pull-out & nod, Doodle's puddle plughole swirl-drain + gem glare, silent Boom, Grim's sliding-tile zigzag + silver-bezel gem + extended bad-guy stare and smirk); Moy sits alone until Cog arrives with a 5-gem blueprint, taps all five hollow sockets with the wrench on its back (a 2-frame coloured ghost on each), and shrugs *"can't"* with its body as the wrench slides off. |
+| **5. Call to Action** | `45.00–52.75 s` | `7.75 s` | 15–16 | Under the dimmed empty crown, Moy and Cog hold a long look up at it; Moy makes sole direct eye contact, pops the picture-only *"Moy → 5 gems"* bubble, and hops off down the steps while Cog stays and watches it go; the island hub map opens with crown-order pings and Maze Meadow pulsing. |
+
+### Island Geography & Canonical Gem Order
+
+Single layout authority for **Shots 01, 07, and 16** (other docs point here
+rather than repeating it):
+
+- **Castle Hill (west headland):** grassy hilltop terrace with castle walls,
+  carved stone steps descending to the bridge, and the Game Machine facing east
+  across a wide open bay channel (compact in the wide Shot 01 so the five zones
+  have room to breathe).
+- **Brick Valley (southwest — nearest Castle Hill and lowest):** terracotta
+  bridge, open-arch gatehouse, and stepped brick terraces linking Castle Hill
+  to the main island, with a sunlit meadow and winding road east to Foley
+  Theatre.
+- **Chord Cove (west-central bay — just north of Brick Valley):** wide crescent
+  beach and musical-staff bay indentation opening straight off the western sea
+  channel.
+- **Maze Meadow (north-central plateau — between Chord Cove and Paint Peak):**
+  hedged stone-path maze and obsidian front arch opening onto a sunlit trail
+  curving south-east along Chord Cove's rim into Brick Valley.
+- **Paint Peak (northeast — highest summit):** painted mountain peak with
+  summit bucket rising behind the wooded saddle east of Maze Meadow.
+- **Foley Theatre (southeast coast — below Paint Peak):** emerald Art-Deco
+  theatre facade on its own coastal plaza, separated by open meadow from Brick
+  Valley and wooded hills from Paint Peak.
+
+Left-to-right (west → east) order across the main island is **Brick Valley,
+Chord Cove, Maze Meadow, Paint Peak, Foley Theatre**; top-to-bottom (north/high
+→ south/low) order is **Paint Peak, Maze Meadow, Chord Cove, Foley Theatre,
+Brick Valley**. Every shot showing the island preserves both orderings so Shot
+07's trails fly directly to the exact places that blink on Shot 16's hub map.
+
+**Canonical crown gem order (left to right in the crown):** **red** (Zip / Brick
+Valley), **blue** (Chill / Chord Cove), **yellow** (Doodle / Paint Peak),
+**green** (Boom / Foley Theatre), and **obsidian-black in a gleaming silver
+bezel** (Grim / Maze Meadow). That single crown order drives Shot 06's five cork
+pops, Shot 07's trail stagger, Shots 08–12, Shot 14's five wrench taps and
+coloured socket ghosts, Shot 15's bubble dots, and Shot 16's five beacon pings
+(**in crown order** across the map, not left-to-right).
+
+**Staging rule (180° screen direction & terrace geometry):** Castle Hill sits
+left; Moy Island stretches across the bay to the right. The two-seat wooden
+bench sits squarely in the **middle, in front of the Game Machine**, never off
+to the side; its seat sits below the deck's front lip, and the control deck's
+chunky **A button** sits right-of-centre beside the upper body on the right of
+a Moy standing on the seat. Moy polishes from
+the right side of the machine facing left, then walks over and hops onto the
+bench; Zip arrives from the right (Brick Valley bridge), stands on the bench
+directly to **Moy's right** with A at its right side, so every press is a body
+tap (never a reach over Moy), and later bolts back right.
+Shots 03–05 look **out from inside the machine through the CRT screen behind
+the hollow loading bar**, so left and right are mirrored against the terrace
+shots: Zip and the A button on the left, Moy and the joystick on the right, every
+sprite facing the other way and the bar filling right-to-left; Shot 06's cut back
+outside restores the terrace's sides. Gems launch
+left-to-right. Cog arrives from the left past the bench so the blueprint
+unrolls left-to-right across the terrace floor past Moy's feet and off the right
+frame edge. Characters are exempt from the power-out and overcast sky dim ramps
+(except Doodle during Shot 10's colour drain) so Zip stays bright red and Moy
+stays lavender in every dim shot.
+
+---
+
+## 2. Shot List
+
+Every duration is an exact multiple of 3 frames at 12 fps (`0.25 s`). Shots
+total **52.75 s** (`633 frames`; Shot 16 holds live on the interactive map after
+`52.75 s`).
+
+| # | Time (len) | Location | Framing & Camera | Action & Staging (L–R, eye-lines) | Sound & Music (no dialogue) | Lighting Beat | Art Needed (BG / Chars / FX) |
+|---|---|---|---|---|---|---|---|
+| **01** | `0.0–5.5 s` (`5.5 s`) | Castle Hill grassy terrace & Moy Island bay | **Wide establishing.** Grassy Castle Hill terrace foreground-left with compact Game Machine (dark standby CRT, deck A button, centred two-seat wooden bench, Moy polishing right side), sun centred in the open bay channel, and five well-spaced zones across the island in §1 canonical geography. Gentle `4 px` parallax settle R→L (`0.0–1.8 s`), then lock. | Golden sunrise (`0.0–0.40 s`): birds glide, sea shimmers, Paint Peak drips, Chord Cove note-waves roll in, Foley marquee chases; tiny **Moy** stands on the sunny grass right of the machine polishing with the white-and-lavender checkered cloth pinned between its side and the cabinet, bobbing so the cloth rubs. At `0.40 s`, **tiny (`~8×8`) red Zip** runs through **Maze Meadow** (`0.40–1.38 s`), bursts out the obsidian arch down the cove-rim trail into **Brick Valley** and through its gatehouse (`1.38–2.47 s`), crosses R→L over the terracotta **bridge** (`2.47–3.03 s`), and **disappears behind the grassy knoll** at the top of the terrace path, a hill tall enough to hide a full-size Zip (`3.03–3.31 s`, gone for three frames); then Zip steps out from behind the knoll onto the terrace path at **full cold-open size** (`3.31–3.90 s`, same single character design — no intermediate sizes) to brake-skid beside **Moy**, trailing sneaker smoke readable at `320×240`; on the island a fading line of white speed dashes trails the tiny runner. Zip bounces eagerly beside smiling Moy (`3.90–5.50 s`) while an overhead bird halts mid-flap (`1.65–2.55 s`) to peer down. | `M1: Sunrise Theme` (warm marimba + flute), soft surf, birds. Rising doppler *ZOOOM!* across Maze Meadow (`0.42 s`), Brick Valley (`1.70 s`), and bridge (`2.50 s`), curious bird chirp (`1.95 s`), snappy terrace braking *SKRRRT!* (`3.72 s`), Moy's happy hello (`4.05 s`) and three hyped bounce *boings* (`4.30–5.20 s`) under the sunrise theme's closing phrase (`3.90–5.10 s`). | **Morning Sunrise:** warm `morning` ramp, Bayer god rays, a steady sun disc (no pulsing ring), cycling water shimmer & 5 glowing canonical crown gems (R-B-Y-G-K). | **BG:** `BG-ISLAND-WIDE` (`docs/design/moy_island_look/layers/`). **Chars:** `moy_polish`, `zip_island_route` (`zip_sheet.png`). **FX:** `FX-AMBIENT-ISLAND`, `FX-SNEAKER-SMOKE`. |
+| **02** | `5.5–9.0 s` (`3.5 s`) | Castle Hill grassy terrace | **Medium.** Grassy terrace foreground, Game Machine left-of-centre (5 crown gems gleaming R-B-Y-G-K, waist-height deck with joystick left + chunky **A button** right-of-centre, **two-seat wooden bench centred in front of the machine**), stone steps & bay right. `0.5 s` gentle push-in, then static. | **Zip** waits on the grass right of the machine where Shot 01 left it, clear of the cloth heap and Moy's path, fidgeting with small impatient hops and watching Moy the whole shot. Tiny **Moy** stands on the **right side** of the machine facing left, a **white-and-lavender checkered cloth** pinned between its side and the cabinet, and shimmies its body up and down so the cloth rubs (no gem colour; `≥ 6×4 px` at `320×240`; *squeak-squeak*, `5.5–6.55 s`), steps back beaming at a fresh glint (`6.55–6.98 s`) while the cloth, no longer pinned, slips down the cabinet into a heap at the machine's foot, unnoticed, **walks left across the terrace toward the bench** (`6.98–7.52 s`), **hops onto the right half of the bench seat** (`7.52–7.92 s`), looks up at the screen, slides into a lean right, and gives the **A button** one polite **body tap** with its right side (`8.15 s`), then eases back upright (`8.36–8.68 s`): the button dips and glows, a cyan pulse runs up the deck seam, and the CRT wakes on Shot 03's loading UI (mini-Moy boot icon, **empty** hollow bar, `8.30 s`). | `M1` playful pluck. Two cheerful cloth squeaks, sparkle *ding*, light walk steps (`7.08–7.48 s`), one wooden bench clack (`7.90 s`), crisp single *click* on A (`8.15 s`), hopeful boot *ba-ding!* (`8.30 s`) sagging into a low sluggish hum. | **Morning Sunrise** + soft cyan CRT wake glow on screen; crown gems cycle calmly. | **BG:** `BG-TERRACE-MED`. **Chars:** `moy_polish`, `moy_bench_climb`, `moy_tap_a`. **FX:** `FX-SPARKLE-GLINT`, **REUSE** `FX-AMBIENT-ISLAND` (distant birds/shimmer). |
+| **03** | `9.0–11.75 s` (`2.75 s`) | Inside Game Machine CRT looking out | **Inside-screen POV.** Dark rounded inner CRT housing framing sunny Castle Hill terrace seen out through the glass; hollow glowing cyan loading bar and mirrored mini-Moy boot icon float in the foreground glass **in front of** Moy's giant face. Seen from inside, left and right are mirrored against the terrace shots: the characters stand on the wooden bench's plank (its front edge and legs showing), and nearest the glass the deck's stone lip runs along the bottom carrying the **A button** at the left and the deck **joystick** (Shot 02's dark ball on its stick, seen from behind, socketed in the lip) at the right as the button's partner, the loading bar inset (x `92–292`, the same margins as Shot 02's wake screen) so neither the bar nor Moy touches it, every sprite faces the other way, and the bar fills right-to-left. Camera static. | Moy (the terrace sprite ×4) stands right of centre behind the translucent loading bar (zero text), leaving the left for Zip in 04. The bar opens empty as Shot 02 left it, lights its first chunk on the cut and crawls to `2` chunks (`9.0–9.75 s`) as Moy bounces beaming; bar **stalls dead** (`9.75–10.45 s`) while Moy blinks twice and leans closer squinting down at it; bar shudders and **coughs a stray pixel** that arcs off to the left and plops down (`10.45–11.75 s`) as Moy's giant eyes pop wide tracking it all the way down, then smile patiently. | `M2: Slow Load` sparse ticking pizzicato. Slow drive *chug… chug…* (`0.7 s` dead pause `9.75–10.45 s`), dry glitch cough (*khh-bep!*) + tiny *bloop* drop. | **CRT Cyan Focus:** cool cyan glass tint over exterior morning terrace while protected Moy reads bright lavender; 1-frame dim dip on the pixel cough. | **BG:** `BG-CRT-INSIDE`. **Chars:** `moy_inside_wait`. **FX:** `FX-LOAD-BAR`. |
+| **04** | `11.75–14.25 s` (`2.5 s`) | Inside Game Machine CRT looking out | **Inside-screen two-shot.** Same looking-out CRT framing behind the stuck stuttering loading bar; Moy and Zip are their terrace sprites ×4, mirrored as in 03; Moy scoots right, Zip enters from the left (Moy's right on the terrace is screen-left here). Brief `2 px` recoil rightward on Zip's skid. | Moy beams happily behind the bar. At `11.95 s`, **Zip** skids in from the left, hops up onto the bench in billowing sneaker smoke off the plank and stops on **Moy's left**, crowding in beside Moy. Zip peers down at the stuck bar (`12.35 s`), snaps a skeptical side-eye right at serene smiling Moy (`12.50–12.67 s`), then hops faster and faster, whole body and sneakers (`12.75–13.75 s`, `2→4→6 Hz`), with curling sneaker smoke as Zip's big face escalates from flat squint → angry furrowed brows & gritted teeth → sweatband steam. Wild eye twitch (`13.77–13.99 s`); Zip snaps eyes fiercely down onto the **A button** on the deck lip while Moy glances left curiously. | Loud rubber *SKRRRT!* skid + curious chirp (*"Ooh?"*). Accelerating sneaker taps sync with `M2` adding a tight nervous rimshot. | **CRT Cyan Focus (Stutter):** cool cyan glass view with brief dim stutter flashes foreshadowing sick hardware; protected Moy and bright-red Zip pop sharply. | **BG:** **REUSE** `BG-CRT-INSIDE`. **Chars:** `moy_inside_wait`, `zip_inside_impatient`. **FX:** **REUSE** `FX-LOAD-BAR`, **REUSE** `FX-SNEAKER-SMOKE`. |
+| **05** | `14.25–17.25 s` (`3.0 s`) | Inside Game Machine CRT looking out | **Tighter inside-screen POV.** Pushed closer onto Zip (left) and Moy (right), their terrace sprites ×5 mirrored as in 03, behind the hollow loading bar, both standing on the ×5 bench plank, the deck's stone lip along the bottom carrying the top of the chunky **A button** just left of Zip's lower body and the joystick at the right, Moy far enough left of it that the stick never crosses its body; on Stage 3's slams the stick wobbles. Static Stage 1, then escalating shake `1 px → 2 px → 3 px`. | Every press is a **body bump**: Zip lurches down-left off the plank so the lower-left corner of its body lands on the cap's edge: on that frame the cap dips and flashes pink-white and Zip's body squashes against it (one plain body row drops out at ×5), its sneakers off the cap. **Stage 1** (`14.25–14.85 s`): two deliberate taps (*clack… clack*); Zip squints closely at the stuck bar after each while Moy watches politely. **Stage 2** (`14.85–15.65 s`): four brisk slams with gritted teeth — machine lets out a wet brass *burp!* (`15.3 s`) wobbling the bar green and billowing steam up from below, popping Moy's giant eyes wide in alarm. **Stage 3** (`15.65–17.25 s`): peak comedy contrast — **Zip's wild feral mashing face** (asymmetric crazed bug-eye/slit under a slammed-down brow, gritted or yelling bared teeth, flying sweat) & `12 Hz` lurches with speed ticks as Zip bumps A with its lower-left side right below the glass as sparks fly up and the bar glitches snow, while **Moy's giant terrified worried face** (huge darting bug-eyes, steep worried brows, trembling mouth, a `1 px` shiver, sliding sweatdrop) shrinks right, away from Zip! | *Clack… clack… clack-clack-clack-clack-TAKATAKATAKATAKA!* Wet metallic *BURP!*, rising steam-kettle whistle, rattling inner bezel bolts, frantic rising chromatic synth (`M3: Overload Build`). | **CRT Cyan → Overload Flicker:** cool glass shifts warm (`OVERLOAD_1`), then strobes red-hot inner bezel rim (`OVERLOAD_1`/`2`) against cyan/magenta bar glitch snow while both faces stay crystal clear. | **BG:** **REUSE** `BG-CRT-INSIDE` (tighter framing + red-hot inner rim). **Chars:** `zip_inside_mash`, `moy_inside_worry`. **FX:** `FX-OVERLOAD`, **REUSE** `FX-LOAD-BAR`. |
+| **06** | `17.25–20.75 s` (`3.5 s`) | Castle Hill grassy terrace | **Hard cut back OUTSIDE (Medium-wide).** Same terrace plane as Shot 02 framed higher so crown & launch sky fit safe box. The `1.25 s` Beat opens on a dead-still whole-number **×2 cut-in** (the same drawing at ×2) on the bench, both Moys and the A button (`17.25–18.50 s`), so the freeze, the relief sag, the re-lean and the tap read; hard cut back to ×1 exactly on the flash (`18.50 s`), so the gem pop and Moy's tumble play wide; `4 px` decaying shake on burst. | `17.25–18.50 s` **(The Beat, `1.25 s`):** Total freeze (`17.25–17.75 s`: machine bulged, Moy frozen wide-eyed on the left half of the **bench**, Zip on its right half directly to **Moy's right**, leaning toward A). Tiny *"...pffft"* (`17.75 s`) and loose bolt drop (*tink*, `17.95 s`). Genuine relief (`17.80–18.25 s`: Zip sags back upright, Moy exhales), then Zip leans right again (`18.25–18.42 s`) and **body-taps A at `18.42 s`** — one tiny dry *click* and a **1-frame overpressure bulge** (`18.42–18.50 s`)! **Staggered Burst (`18.50–20.75 s`):** 2-fr white-gold flash (`18.50–18.67 s`); **gems pop first** (`18.67–19.17 s`: 5 gems pop cleanly L→R R-B-Y-G-K against darkened sky); **then Moy tumbles** softly off the bench and sits dazed on the grass before it (`19.17–19.75 s`); **then bright-red Zip stares, gulps, and bolts right** (`19.75–20.75 s`). | **Music tacet.** `0.5 s` hard dead silence → mouse *pffft* + bolt *tink* → quiet relief exhale → **tiny dry A *click* (`18.42 s`)** → comic *KA-BOING-PFFWOOOSH!* (`18.50 s`) + 5 pitched cork-pops L→R (C5, D5, E5, G5, A5, `18.67–19.07 s`) → soft grass thud as Moy lands (`19.61 s`) → panicked *"Eep!"* + *ZOOOM!* | **Overheat → Flash → Power-Out Dim:** hot tint (`1.25 s`) → 2-frame `MOY64` index `7` flash → sudden drop to cool muted **power-out dim**; **Zip and Moy are exempt from the dim ramp** so Zip stays bright red and Moy stays lavender. | **BG:** **REUSE** `BG-TERRACE-MED` (power-out dim ramp + dead CRT overlay). **Chars:** `moy_freeze_tumble`, `zip_freeze_bolt`, **REUSE** `zip_streak` (exit bolt). **FX:** `FX-BURST-POP`, **REUSE** `FX-OVERLOAD` (bolt/steam), **REUSE** `FX-SNEAKER-SMOKE`. |
+| **07** | `20.75–21.75 s` (`1.0 s`) | Moy Island bay panorama | **Wide connecting beat.** Exact Shot 01 framing; the camera drifts `6 px` right after the fanning trails over the shot, each Shot 01 plane at its own parallax rate. | Five bright colour-coded gem trails launch out of Castle Hill's empty crown in §1 canonical crown stagger order (**red** Valley, **blue** Cove, **yellow** Peak, **green** Theatre, **black/silver** Meadow) and **fan straight toward each zone's §1 canonical position** across the muted bay, cutting at peak five-way separation before any gem lands; tiny Moy sits dazed on the grass in front of the bench. | `M4: Five Trails` — five staggered, bright arching whistles pitched to Shot 06's five cork-pop notes (C5, D5, E5, G5, A5), sweeping outward across the bay. | **Power-Out Dim:** sunrise rays gone, cool slate-lavender sky; five bright emissive comet trails pop cleanly over the dimmed bay. | **BG:** **REUSE** `BG-ISLAND-WIDE` (power-out dim ramp, all 5 zones still intact). **Chars:** **REUSE** `moy_freeze_tumble` (dazed sit). **FX:** `FX-GEM-TRAILS`. |
+| **08** | `21.75–24.75 s` (`3.0 s`) | Brick Valley (gatehouse & bridge) | **Medium.** Intact straight terracotta brick road stretching across frame, gatehouse left, stone shoulder foreground. Static, then `2 px` impact shake (`22.75–22.97 s`); as the curl settles the camera creeps `8 px` right toward Zip (`23.08–23.50 s`; the hills and terraces behind at `0.4` of the ground's travel, the sky at `0.1`), then a hard whole-number **×2 cut-in** on Zip and the nearest coil holds the guilty stare (`23.50–24.75 s`), Zip centred under the last two coils. | **Zip** streaks right along the brick road and off-frame (`21.75–22.00 s`), leaving an **empty, still road beat (`22.00–22.25 s`: *"where's Zip?"*)**, then skids back R→L along the road and slides down onto the right shoulder (`22.25–22.50 s`, keeping Zip's running gag cleanly readable with zero screen-direction break) and catches breath (`22.50–22.57 s`). At `22.45–22.75 s`, the **red gem** streaks down from upper-left — Zip snaps eyes up-left — and slams into the road (`22.75 s`): straight bricks ripple L→R into bouncy **spaghetti coils** (`22.75–23.35 s`), lodging the pulsing red gem left. Bright-red Zip flinches (`22.75–23.08 s`), then holds the full **`1.67 s` wide-eyed guilty stare** darting left at the coiled bricks and red gem with a sliding sweatdrop (`23.08–24.75 s`). | Overshoot *ZOOOM!* (`21.77 s`), **quiet empty beat (`22.00–22.25 s`)**, return *SKRRRT!* (`22.26 s`), descending whistle (`22.43 s`), impact thud + rubbery brick-curl *BOIOIOING!* (`22.75 s`), `M5: Zip` light snare flutter, tiny guilty descending squeak (`23.70 s`). | **Dim Overcast:** cool muted Brick Valley ramp; **Zip exempt from dim ramp** so bright-red Zip pops; bright 2-frame impact core on strike, pulsing red gem in coils. | **BG:** `BG-VALLEY` (intact road state). **Chars:** **REUSE** `zip_streak`, `zip_skid`, `zip_guilty_stare`. **FX:** `FX-GEM-TRAILS`, `FX-ZONE-BREAKS` (live brick spaghetti ripple), **REUSE** `FX-SNEAKER-SMOKE`. |
+| **09** | `24.75–27.25 s` (`2.5 s`) | Chord Cove (crescent beach & rock) | **Medium.** Sandy rock centre-left, musical-staff turquoise bay sweeping right, crescent beach bottom. Static, with crisp `2 px` micro-shake on splash (`25.25–25.42 s`); as the tide pulls out the camera drifts `6 px` right with the backwards groove (`25.37–27.25 s`), the far headlands at `0.4`, the sky at `0.1`. | Crisp **`0.5 s` intact high-tide pre-roll** (`24.75–25.25 s`): high tide laps near the rock, notes and waves glide **forwards** R→L, and a **2×-sized fish** swims calmly nose-first left; **Chill** lounges on the rock in giant shades facing down-right, tapping one foot. At `24.97–25.25 s`, the **blue gem** streaks down from upper-left and splashes into the open water bottom-right (`25.25 s`, a white spout, flung droplets and two ripple rings): **the tide visibly pulls out baring the golden sand** + starfish & shell (`25.37–26.10 s`), notes jerk dead and **reverse** L→R out to sea, and the 2× fish gets a wide-eyed **surprised face** as it drifts **tail-first backwards** right past Chill (`25.37–27.13 s`). Chill **never looks up or back** — pauses one tap on the scratch, locks onto the backwards groove, and gives one unfazed cool nod, a whole-body dip forward and back (`26.25–26.65 s`). | Two mellow forwards bass notes + inward wave wash (`24.77–25.00 s`), descending whistle (`24.97 s`), splash + vinyl scratch (`25.25 s`), `M5: Chill` backwards bass groove + receding water slosh (`25.43 s`) + tiny reversed fish *bloop* (`26.37 s`). | **Dim Overcast:** cool muted cove ramp; blue impact flash ring, newly bared pale-sand tide contrast, cyan highlight glint across Chill's dark shades. | **BG:** `BG-COVE`. **Chars:** `chill_unbothered`. **FX:** `FX-GEM-TRAILS`, `FX-ZONE-BREAKS` (tide pull-out + forwards→backwards staff & 2× surprised fish flip). |
+| **10** | `27.25–30.75 s` (`3.5 s`) | Paint Peak (foothill & paint slope) | **Medium → ×2 cut.** Paint Peak mountain behind, vivid paint puddle spanning foreground under Doodle and right. `2 px` plop shake (`27.90–28.10 s`), then a **hard cut to the same drawing at whole-number ×2 onto Doodle at `28.65 s`** so Doodle fills the reaction. | Opens in **full vivid colour** (`27.25–27.90 s`) under the same overcast power-out sky as Shots 06–09: bright yellow **Doodle** (pink beret, paint brush) beams happily at the colourful mountain. At `27.63–27.90 s`, the **yellow gem** streaks down from upper-left and **lands directly in the paint puddle right (`27.90 s`) as the plughole**: vivid paint ribbons and a spinning whirlpool **swirl every colour off the mountain and straight down Doodle into the yellow gem** (`27.90–28.65 s`), leaving only the yellow gem warm. At `28.65 s`, the ×2 cut lands on **high-contrast dark-outlined grey Doodle** (bold dark outline & eyes against pale stone mountain and dark slate puddle): Doodle checks own grey belly (`28.65–29.10 s`), gasps in horror as beret pops (`29.10–29.30 s`), **glares furiously down-right at the yellow gem** (`29.30–29.45 s`, and again from `29.68 s`, preserving Shot 15's sole direct-to-camera look for Moy!), and spins angrily so the grey brush on its back whips toward the upper-right lens (`29.45–29.68 s`) — a blob of grey paint leaves the brush tip as the whip comes round and grows as it flies at the lens over five 12 fps frames (`29.53–29.90 s`), landing as a **grey paint splat** that sticks `0.4 s` (`29.90–30.30 s`) and squeaks cleanly off-frame (`30.30–30.70 s`). | Bright playful pluck (`27.29 s`), descending whistle (`27.61 s`), wet paint-puddle *PLOP!* + swirling plughole *glug-glug-slurp!* (`27.90–28.62 s`), `M5: Doodle` squeaky indignant oboe trill (`28.70 s`), scandalised gasp (`29.10 s`), angry brush *SWISH!* (`29.48 s`), wet *SPLAT!* (`29.90 s`), rubbery window-wiper *squeeeak* slide (`30.30 s`). | **Overcast sky; Full Colour → Live Swirl-Drain → High-Contrast Monochrome:** colours swirl inward into the yellow gem; after `28.65 s`, pale stone peak and dark slate puddle separate medium-grey Doodle's bold dark outline and eyes while the yellow gem holds its warm emissive glow. | **BG:** `BG-PEAK` (colour → swirl-drain → pale grey + dark slate puddle). **Chars:** `doodle_grey_fury` (colour → dark-outlined grey). **FX:** `FX-GEM-TRAILS`, `FX-ZONE-BREAKS` (converging paint ribbons + whirlpool drain), `FX-GREY-SPLAT`. |
+| **11** | `30.75–34.00 s` (`3.25 s`) | Foley Theatre (front entrance) | **Medium.** Emerald-green Art-Deco theatre facade, marquee bar, red stage curtains centre. The camera settles `6 px` left into place before the bellow and, on the desk, tilts `10 px` down from the sky to rest `10 px` above the desk's usual origin with the dozing cloud whole in frame (`30.75–32.45 s`; the wooded hills behind at `0.4`, the sky at `0.1`) under the `2 px` impact shake (`31.40–31.60 s`), static through quiet, then hard `4 px` vertical/horizontal shake on silent bellow (`32.50–33.10 s`). | Opens **brightly lit and lively** (`30.75–31.40 s`) under the overcast power-out sky: chasing yellow marquee bulbs, rooftop sound rings pulsing, and a small white **cloud dozing** in the sky over the right half of the roof. At `31.13–31.40 s`, the **green gem** streaks down from upper-left and slams beside the doorway left (`31.40 s`): marquee bulbs pop dark L→R, sound rings collapse dead, and the theatre drops into **total dead silence** (`31.70–33.40 s`). Red curtains part (`31.87 s`); **Boom** pops out (`31.93 s`), looks up at the unlit marquee, puffs cheeks huge (`32.20–32.50 s`), and bellows forward-outward (`32.50–33.10 s`) — mouth wide, headphones flapping off ears, concentric pixel shockwaves blasting outward, `4 px` screen shake — **all in total audio silence**. The roar makes no sound but still has force: each time the outermost ring reaches the cloud it **jolts awake** with a wobble and a startled face (`32.64`, `32.84`, `33.04 s`), whole in frame on the desk too; the last ring flings it up off its rest, and it drops over three 12 fps frames (`33.10–33.40 s`) and *PLOPS!* flat onto the theatre roof (`33.40 s`). Boom blinks straight upward at it (`33.40–34.00 s`). | Lively theatre chime (`30.77 s`), descending whistle (`31.11 s`), impact + power-down *bwooop!* (`31.40 s`) snapping to `1.7 s` **total vacuum silence** (`31.70–33.40 s` — **zero audio on Boom's inhale, roar, or cloud drop!**), broken only by one soft pillowy *PLOP!* (`33.40 s`, the sole sound). | **Overcast sky; Lit Warm Marquee → Dim Overcast + Rim Flash:** warm lit theatre snaps dark on impact into cool overcast; brief bright rim-flash pulses on the silent shockwave rings. | **BG:** `BG-THEATRE` (lit → unlit marquee state). **Chars:** `boom_bellow`. **FX:** `FX-GEM-TRAILS`, `FX-ZONE-BREAKS` (marquee off-sweep & collapsing rings), `FX-SHOCKWAVE-CLOUD`. |
+| **12** | `34.00–38.00 s` (`4.0 s`) | Maze Meadow (light grey hedge wall & obsidian arch) | **Medium.** Straight 5-tile light-stone path foreground, lighter cool-grey notched hedge wall centre-right beside dark obsidian-keystoned arch far-right. The camera creeps `6 px` right toward the wall and the arch through the patrol pre-roll (`34.20–35.60 s`; the hedge rows and far peak at `0.4`, the sky at `0.1`) under a crisp `1 px` micro-shake on impact (`35.00–35.17 s`); a hard whole-number **×2 cut-in** on Grim holds the stare and smirk (`35.65–37.45 s`), and the cut back to ×1 on the turn lets the walk into the arch and the bunny ear read wide. | Instant quiet (`34.00 s`). Full **`1.0 s` intact pre-roll** (`34.00–35.00 s`): a clear **straight 5-tile light-stone path** runs across the meadow with the calm guard-bot walking straight along it L→R. At `34.72–35.00 s`, the **obsidian gem** streaks down from upper-left and lands bottom-left (`35.00 s`) with a **gleaming silver bezel star glint — the brightest focal point in frame**. On impact (`35.00–35.36 s`), the **5 tiles clack-slide like a sliding puzzle into a broken zigzag** and the guard-bot spins with **orbiting dizzy marks**. **Grim** steps all the way out **in front of the lighter cool-grey hedge wall** (never inside the dark arch mouth!) with a **cool silver hood rim and bright yellow eyes** (`35.35–35.65 s`), holds a **`1.0 s` menacing stare** (`35.65–36.65 s`: `0.45 s` cold deadpan → `0.55 s` narrowed yellow-eye glare), lingers **`0.8 s` on a slow bad-guy smirk & deliberate nod** (`36.65–37.45 s`, `+1.0 s` total hold so a child reads Grim as the opening's bad guy), turns right (`37.45 s`) and walks into the obsidian arch (`37.50–37.84 s`); as it goes, a tiny **pink plush bunny** pokes its head and ear up from behind **Grim's own back** (`37.56 s`) and rides along into the dark arch mouth, where Grim sinks down the interior steps as a silhouette and the ear, last to show, ducks in after it (`37.84–38.00 s`). | Instant quiet handoff from Boom's lone plop! Soft patrol ticks (`34.13–34.70 s`), quiet obsidian whistle (`34.70 s`), dry stone *tink* + tile-puzzle *clack-clack!* (`35.00–35.22 s`), `M5: Grim` low bassoon entrance (`35.38 s`) + ominous semitone drop (`36.10 s`) on narrowed glare, soft spinning-bot whirr, dry lingering vocal grunt (*"hmmph"*, `36.72 s`), tiny muffled bunny squeak (`37.57 s`). | **Dim Overcast:** dark meadow turf makes the 5 pale-stone tiles and gleaming silver-bezel gem pop brightest in frame; lighter cool-grey hedge wall and silver hood rim make Grim's silhouette, narrowed yellow eyes, and lingering smirk razor-clear. | **BG:** `BG-MEADOW` (light grey hedge wall beside arch + shiftable upper hedges). **Chars:** `grim_approve_exit`, `grim_bunny_peek`. **FX:** `FX-GEM-TRAILS`, `FX-ZONE-BREAKS` (5 sliding light-stone tiles → broken zigzag + patrolling → spinning guard-bot with dizzy marks). |
+| **13** | `38.00–41.00 s` (`3.0 s`) | Castle Hill grassy terrace | **Medium.** Same terrace plane as Shot 02/06 (two-seat bench centred in front of machine); Game Machine left (dim, empty crown sockets visible, faint smoke wisp), Moy seated on the grass before the bench (exactly where Shot 06 left it). Static, then the camera pans `10 px` right with the blueprint as it unrolls (`39.42–41.00 s`; the far bay at `0.4`, the sea `0.2`, the sky `0.1`). | **`0.75 s` Moy alone beat (`38.00–38.75 s`):** protected-lavender **Moy** sits alone on the grass in front of the bench, drooping and looking sadly up-left at the dim empty crown. At `38.75 s`, **Cog** strides briskly in from screen left facing right, the wrench riding in its back notch, rolling a paper **blueprint** ahead of its feet (`38.75–39.35 s`), and **nudges it open with a foot** (`39.42 s`) — it unrolls L→R across the terrace floor past Moy's feet (unobstructing Moy, who glances down blinking) and unrolls endlessly off screen right (`39.42–40.35 s`, continuing under the cut). Inside that `1.0 s` unroll (`39.75–40.03 s`), **the final panel that rolls into frame beside Cog (the still-curled start of the sheet, standing up out of the left-over roll on its roller) shows the Game Machine drawn with five coloured gems** — the repair plan needs the gems! At `40.35 s`, Cog turns up to the real empty crown and **freezes rigid for `0.4 s`** (`40.60–41.00 s`). | Quiet lonely `0.75 s` opening. `38.75 s`: `M6: Cog March` quirky ticking pizzicato enters. Confident paper *FWIP-rrrrrrroll!* on the nudge (`39.42 s`) continuing **under the cut** into Shot 14; march stops abruptly as Cog freezes (`40.60 s`)! | **Power-Out Dim:** cool muted terrace lighting; dead CRT; **Moy and Cog exempt from dim ramp** so lavender Moy and orange Cog read cleanly. | **BG:** **REUSE** `BG-TERRACE-MED` (dim ramp). **Chars:** `moy_alone_droop`, `cog_march_blueprint`, `cog_crown_freeze`, **REUSE** `moy_wait_happy`. **FX:** `FX-BLUEPRINT-ROLL` (final 5-gem schematic panel). |
+| **14** | `41.00–45.00 s` (`4.0 s`) | Game Machine crown arch | **Close-up / Insert.** The terrace crown (Shot 02's dark band under the stone dome) fills the frame at whole-number ×3, showing **five dark, hollow, sooty diamond sockets** (L–R matching R-B-Y-G-K; the fifth keeps its silver bezel). Below the band the machine goes on as in the terrace shots, dim: the CRT's upper bezel (a dark metal face with a lit bevel, two screw heads and a faint reflection streak), its lip as the ledge Cog stands on, the dead glass with faint reflections below it, and dust motes drifting in the air. Cog stays whole in frame at every tap in both framings. Static camera. | Blueprint paper roll trails softly under the cut (`41.00–41.25 s`); **Cog** (the terrace sprite ×3) comes up from below the frame in two hops while the paper tails (`41.00–41.20 s`), lands on the top lip of the CRT bezel under the first socket and stares up. Cog then hops along the lip under the band, one hop every `0.45 s`, tipping its body at the top of each hop so the silver wrench on its back **taps all five sockets one by one, left to right** (`41.40, 41.85, 42.30, 42.75, 43.20 s`): **each tap burns a bright coloured ghost of that socket's gem (R, B, Y, G, K) for `0.14 s`, fading in its trail colour over `0.16 s` back to hollow**, tying every empty hole directly to its missing gem colour while Cog's cyan goggles track L→R. A beat under the last socket (`43.40–43.55 s`), then the wrench **slides slowly off Cog's back** and falls out of frame while Cog watches it go (`43.55–44.15 s`), Cog keeps looking down where it went, and gives a clear **"can't" body shrug**: rise, drop, brows up, mouth flat (`44.30–44.62 s`), held to the cut. | Blueprint paper tail fading (`41.00 s`), five hollow metallic *tinks* L→R pitched identically to Shot 06's five cork pops (`C5, D5, E5, G5, A5`), wrench slide (`43.55 s`) and deflated tip (`43.85 s`), soft off-frame clunk in the grass (`44.15 s`), resigned Cog sigh on the shrug (`44.35 s`). | **Deep Shadow Insert:** dim stone bezel; crisp rim highlights inside the five hollow sockets + vivid emissive coloured gem ghosts on each tap so all five missing gems read cleanly at `320×240`. | **BG:** `BG-CROWN-CU`. **Chars:** `cog_wrench_slump_cu`. **FX:** `FX-EMPTY-SOCKETS` (coloured gem ghosts). |
+| **15** | `45.00–50.00 s` (`5.0 s`) | Castle Hill grassy terrace | **Medium-close.** Reframed terrace keeping the **dimmed, empty crown (5 hollow sockets) in the top-left of the frame** (with the dimmed bench centred below), Cog under it left of the bench, Moy centre, stone steps descending toward the broken bay right. Static; a hard whole-number **×2 cut-in** on Moy, its face just below the centre of the frame and the steps it is about to take on the right, holds its look up and then the turn to the lens and the `0.5 s` eye contact (`46.45–47.30 s`) and cuts back to ×1 as the bubble pops (at ×2 it would not fit the safe box); then a gentle `4 px` drift right toward the steps as Moy leaves (`48.30–50.00 s`; far planes slower). | `45.00–46.60 s`: Moy gets up off the grass where Shot 13 left it (`45.15–45.42 s`) and shuffles right to the centre (`45.42–45.95 s`) while it and slumped **Cog** (still under the crown, left of the bench, without its wrench) hold a **long look up** at the empty crown, each with one small sag of the body (Cog `45.55 s`, Moy `45.95 s`). `46.60 s`: Cog turns to Moy and watches it from here on. `46.80–47.30 s`: Moy turns **straight to the camera and holds `0.5 s` sole direct eye contact** before the bubble. `47.30–48.50 s`: **picture-only speech bubble** pops up leading with **Moy's own terrace face → arrow → five coloured gems (R-B-Y-G-K)** (*"I'll go get them"*, Junior's picture grammar!), paired with Moy's **body shrug** (`47.42–47.82 s`) and determined nod (`47.90–48.12 s`). `48.50–49.70 s`: Moy hops briskly right and down the castle steps, glancing back once at the lens (`48.95–49.25 s`); Cog stays, gives one little *"go on"* hop with happy eyes (`49.15–49.45 s`), and is left alone under the crown looking after Moy (`49.70–50.00 s`). | Quiet head under the long crown look, a soft low Cog sag (`45.60 s`). Warm, brave melody enters as Moy turns (`46.30 s`, `M6: Hero Resolve` — clear bell + warm square lead), its last note on the hop-off (`49.05 s`). Bright bubble *pop!* (`47.30 s`), cheerful Moy hum (*"mm-hm!"*, `47.95 s`), light stone hop steps (`48.74–49.46 s`), Cog's little rising *hup* (`49.30 s`). | **Hopeful Clearing:** subtle authored shift — clouds thin slightly along the horizon, putting a gentle warm highlight on Moy's lavender face and the steps ahead while the empty crown stays dimmed top-left. | **BG:** **REUSE** `BG-TERRACE-MED` (reframe keeping empty crown top-left & steps right). **Chars:** `moy_crown_look_shrug`, `moy_step_off`, `cog_stays` (no wrench: look up, turned to Moy, *"go on"* hop). **FX:** `FX-MOY-BUBBLE`. |
+| **16** | `50.00–52.75 s` (`2.75 s`, then holds live) | Moy Island map | **Wide / Overhead Hub Map.** Brisk `0.4 s` iris opening from a disc half the frame wide (no all-black frame) onto a dedicated Moy Island hub map traced from Shot 01's view off Castle Hill (near is low, far is high: Castle Hill's headland whole in the bottom-left with a recognisable Game Machine (dome, five empty socket dots, dead screen), the open sea to the north-west), following §1 canonical island geography cleanly inside safe box, its landmark icons large enough to read at `320×240`. Static live hold after `52.75 s`. | All five broken zones sit in their §1 canonical positions (matching Shots 01 and 07). Five bright colour-coded gem beacons blink rhythmically where each gem landed **in crown order** (red Valley, blue Cove, yellow Peak, green Theatre, black/silver Meadow). Four beacons soften slightly as **Maze Meadow** (landing last) swells into a bright golden-white **pulse** with a tiny hopping Moy marker — ready for the child's first press. | `M6` blooms seamlessly into the looping island-map theme; five soft pitched **beacon pings in crown order** matching Shot 06's cork pops & Shot 14's wrench taps (`C5, D5, E5, G5, A5`, `50.50–51.18 s`), settling straight from Grim last onto Maze Meadow's gentle inviting chime (`51.45 s`). | **Broken Island Hub:** the whole map dimmed through the same power-out ramp as the terrace shots, making the five blinking gem beacons and pulsing Maze Meadow beacon pop with unmistakable contrast. | **BG:** `BG-ISLAND-MAP` (reuses §1 zone layout, landmarks & broken `MOY64` ramps from `BG-ISLAND-WIDE`). **Chars:** none (`8×8` Moy marker in `FX-MAP-PINS`). **FX:** `FX-MAP-PINS`, **REUSE** `FX-ZONE-BREAKS` (ambient loops). |
+
+---
+
+## 3. Comedy Timing Notes
+
+Every joke in a wordless cartoon lives in its **rhythm and contrast**, not in
+extra frames. Preserve these exact timings when cutting the animatic:
+
+### 1. The Holds (why stillness creates the laugh)
+- **Shot 01 (`0.0–0.40 s` peace & `3.9–5.5 s` arrival beat):** Hold `0.4 s` of
+  serene morning light across all five spaced zones before bright-red Zip
+  erupts inside Maze Meadow, so the eye absorbs the island geography first and
+  then naturally tracks Zip's rising sneaker-smoke ribbon through Brick Valley,
+  over the bridge, and up to Moy; the `1.6 s` arrival bounce beside smiling Moy
+  lands the entrance cleanly before cutting closer to the terrace in Shot 02.
+- **Shot 03 (`9.75–10.45 s`, `0.7 s` stall on the loading bar):** Freeze the
+  hollow progress bar completely dead right in front of Moy's big face. Every
+  adult instantly recognizes a stuck loader; holding `0.7 s` turns the tiny
+  coughed pixel (`10.58 s`) — and Moy's giant eyes tracking it all the way down
+  — into an unexpected physical sneeze without dragging past the 10-second hook.
+- **Shot 08 (`22.00–22.25 s`, `0.25 s` empty road beat):** After Zip streaks
+  right off-frame (`21.75–22.00 s`), leave the intact brick road completely
+  empty and still for three frames so the child asks *"where's Zip?"* right
+  before Zip skids back in from the wrong side (`22.25–22.50 s`).
+- **Shot 11 (`31.70–33.40 s`, `1.7 s` total blackout silence through Boom's
+  visual bellow):** Cutting Foley Theatre's lively marquee chase to total dead
+  silence — and keeping **complete audio silence** right through Boom's puffed
+  cheeks, wide mouth, shockwaves, and `4 px` screen shake — obeys the zone's
+  own rule ("the theatre goes silent") and turns Boom's roar into a stronger
+  visual joke, broken only by the cloud's tiny pillowy *PLOP!* (`33.40 s`).
+- **Shot 12 (`35.65–37.45 s`, `1.8 s` extended bad-guy stare & smirk on Grim):**
+  Continuing the hushed contrast after Boom's silent roar and lone *plop*,
+  holding a full second longer on Grim in front of the lighter grey hedge —
+  `1.0 s` cold stare narrowing his yellow eyes (`35.65–36.65 s`) under a
+  sinister semitone bassoon drop, then `0.8 s` lingering smirk and slow nod
+  (`36.65–37.45 s`) with the dry *"hmmph"* — lets a child read Grim as the
+  opening's bad guy before the bunny ear pokes up behind Grim's back as it
+  walks off into the arch (`37.56 s`).
+- **Shot 14 (`41.40–45.00 s`, five socket ghosts + body shrug):** Flashing a
+  coloured gem ghost on each pitched metallic *tink* (R, B, Y, G, K), one hop
+  every `0.45 s` so each tap and its ghost reads on its own, then a beat
+  before the wrench slides off Cog's back and Cog shrugs with its whole body
+  tells a four-year-old *"I can fix it, but not without the five coloured
+  gems"* with zero text.
+- **Shot 15 (`45.00–47.30 s`, long crown look, then the sole `0.5 s` direct
+  eye-contact hold):** A `1.6 s` look up at the empty crown with Cog beside
+  the bench gives Moy's decision room to form, so the half-second of pure
+  camera eye contact *before* the *"Moy → 5 gems"* bubble pops feels earned
+  and unhurried. Cog staying is the point of the exit: Moy is the one who
+  goes, and the shot ends on Cog alone under the empty crown.
+
+### 2. The Build in Zip's Mashing (Shots 04–05, Inside the Screen)
+Framed from inside the machine behind the hollow loading bar, build through an
+unmistakable **rule-of-three acceleration** where big facial comedy drives every
+step:
+1. **Impatient bounce primer (Shot 04, `12.75–13.75 s`):** Zip stands on Moy's
+   left (seen from inside) bouncing on double-speed sneaker taps (`2 Hz → 4 Hz → 6 Hz`: *tap…
+   tap… tap-tap-tap!*), escalating from flat squint to furrowed brows, gritted
+   teeth, sweatband steam, and a wild eye twitch right beside serene beaming Moy.
+2. **Test taps (Shot 05, `14.25–14.85 s`):** Two deliberate, spaced presses on
+   the A button on the deck lip (`0.35 s` apart: *CLACK… CLACK*). Zip squints
+   closely at the stuck bar after each — relatably reasonable, which makes what
+   follows funnier.
+3. **Warning stage (Shot 05, `14.85–15.65 s`):** Four brisk slams (`~0.18 s`
+   apart: *clack-clack-clack-clack!*) with gritted teeth. The machine answers
+   with its comic warning — a wet metallic *burp!* (`15.3 s`), green bar wobble,
+   and rising steam that pop Moy's giant eyes wide in alarm.
+4. **Full cartoon blur (Shot 05, `15.65–17.25 s`):** Alternating 1-frame
+   lower-body smears at `12 Hz` as Zip bumps A with its side
+   (*TAKATAKATAKATAKA!*), camera shake `1 px → 2 px → 3 px`, red-hot inner
+   bezel flicker, Zip's feral bug-eye/squint mashing face, and Moy's giant
+   terrified face shivering and shrinking with a sliding sweatdrop.
+   Hold peak frenzy for `1.6 s` so the hard cut back outside hits like a wall.
+
+### 3. The Beat Before the Burst (Shot 06, `17.25–18.50 s`, Cut Back Outside)
+The most important **15 frames (`1.25 s`)** in the cold open:
+- Hard cut back outside and drop music, rattle, steam roar, and shake to
+  **total silence** on frame 1 of Shot 06 (`17.25 s`).
+- Hold frozen for `0.5 s` (`17.25–17.75 s`): machine swollen wide, Moy frozen
+  wide-eyed on the left half of the **bench**, and Zip on its right half
+  directly to **Moy's right**, leaning toward A.
+- At `17.75 s`, drop the fake-out: a mouse-sized *"...pffft"* squeak and a
+  single loose bolt falling (*tink*, `17.95 s`).
+- Hold `0.45 s` of genuine relief (`17.80–18.25 s`: Zip sags back upright, Moy
+  exhales — *"oh, it's fine"*), let Zip lean right again (`18.25–18.42 s`), and
+  **body-tap A at `18.42 s`** with one tiny dry *click* and a **1-frame overpressure bulge** (`18.42–18.50 s`) right
+  before the flash (`18.50 s`), so the child sees that Zip's "just one more
+  press" directly causes the burst.
+- Stagger the burst (`18.50–20.75 s`) so the child's eye tracks each event in
+  order: **five gems pop first** (`18.67–19.17 s`, clean against darkened sky,
+  unobscured by smoke) → **Moy tumbles off the bench** onto the grass
+  (`19.17–19.75 s`) → **bright-red Zip stares,
+  gulps, and bolts right** (`19.75–20.75 s`).
+
+### 4. Dual-Audience Payoffs (ages 4–8 + adults)
+- **Cause and effect in one shot (Shots 07–12):** Shot 07 (`1.0 s`) sends five
+  colour-coded trails straight to each zone's canonical §1 island position
+  without spoiling any breakage at tiny distance. Each guardian shot (`08–12`)
+  then opens intact (a brisk `0.5 s` pre-roll in Cove once the pattern is
+  established; a full `1.0 s` pre-roll in Meadow so the straight 5-tile stone
+  path and patrolling bot establish clearly), lands its gem live in frame,
+  breaks the environment on impact, and delivers the guardian's reaction
+  immediately — so a four-year-old connects *gem + zone + guardian* in one
+  breath, while adults catch the empty-road Zip overshoot, pulled-out tide and
+  2× surprised backwards fish, puddle plughole swirl-drain into the yellow gem,
+  silent screen-shaking Boom roar, and the bunny ear behind Grim's back as it leaves.
+- **Montage energy pendulum (Shots 08–12):** Alternate high and low energy so
+  no two adjacent shots repeat a rhythm: empty-road overshoot + bouncy spaghetti
+  road + guilty stare (**Zip**) → brisk tide pull-out + unfazed cool nod
+  (**Chill**) → puddle plughole swirl-drain + ×2 grey fury glaring at the
+  gem + grey lens splat (**Doodle**) → blackout vacuum + silent screen-shaking
+  bellow + lone cloud *plop!* (**Boom**) → quiet 5-tile straight patrol →
+  sliding-puzzle zigzag + gleaming bezel gem + extended bad-guy glare & slow
+  *"hmmph"* smirk in front of light grey hedge + pink bunny ear poking up
+  behind Grim as it walks into the arch (**Grim**).
+- **Emotional button (Shots 13–15):** Opening Shot 13 on `0.75 s` of lonely,
+  drooping Moy under the empty crown gives Moy a feeling to answer in Shot 15.
+  Cog's endless blueprint pays off with a final panel showing the machine drawn
+  with five coloured gems before Cog freezes (`0.4 s`), taps all five empty
+  sockets L→R with the wrench on its back (flashing 2-frame coloured gem
+  ghosts), and shrugs with its whole body as the wrench slides off. Under that
+  same dimmed empty crown in Shot 15, Moy holds a long look up at it, then sole
+  camera eye contact before popping the *"Moy → 5 gems"* bubble, and hops off — landing the whole story's heart without a single word.
+
+---
+
+## 4. Asset List
+
+Derived strictly from the 16 shots above. All visual assets are authored in
+indexed `MOY64` (`device/device_canvas.py`) for the `384×240` world canvas
+unless noted. Frame counts are on the **12 fps** character grid.
+
+### Backgrounds (10 total)
+
+| Asset ID | Used in | Canvas | Status & Reference |
+|---|---|---|---|
+| `BG-ISLAND-WIDE` | Shots 01, 07 | `384×240` (9 layers + light maps) | **Exists** in `docs/design/moy_island_look/layers/` (Pass 2: compact Game Machine with dark standby CRT and deck A button, canonical R-B-Y-G-K crown gems, and centred two-seat bench on the grassy Castle Hill terrace; five well-spaced canonical zones across the bay). Shot 07 reuses the dim ramp with all 5 zones still intact. |
+| `BG-TERRACE-MED` | Shots 02, 06, 13, 15 | `384×240` (layered + dead-CRT overlay) | **New** (adapts reworked `06_castle_hill` + `07_game_machine` at medium terrace framing with a two-seat wooden bench centred in front of the machine and the deck A button beside the upper body of a Moy standing on its seat; reused across 4 shots, reframed in 15 to keep empty crown top-left). |
+| `BG-CRT-INSIDE` | Shots 03, 04, 05 | `384×240` (interior CRT housing + exterior terrace backdrop) | **New** (dark rounded interior CRT frame with corner mounting bolts & red-hot overload rim variant, looking out through the glass onto sunny Castle Hill terrace behind the hollow foreground loading bar; seen from inside, so left and right are mirrored: the top of the deck A button at the bottom-left lip and the joystick, ball and stick, in a matching housing at the bottom-right). |
+| `BG-CROWN-CU` | Shot 14 | crop of `BG-TERRACE-MED` at ×3 | **Reuse** (the terrace crown, a dark band under the stone dome with 5 hollow diamond sockets and the fifth's silver bezel, cropped under the power-out grade and upscaled ×3; no layer of its own). |
+| `BG-VALLEY` | Shot 08 | `384×240` | **New** (Brick Valley gatehouse & road bed authored intact so `FX-ZONE-BREAKS` curls the bricks live; reusable for Brick Valley intro & ending). |
+| `BG-COVE` | Shot 09 | `384×240` | **New** (Chord Cove rock outcrop & musical-staff bay strip supporting forward and reversed wave/note scroll; reusable for Chord Cove intro & ending). |
+| `BG-PEAK` | Shot 10 | `384×240` | **New** (full-colour mountain + foreground paint puddle where the yellow gem lands as plughole, draining into high-contrast pale stone peak & dark slate puddle, cut to ×2 for the reaction; reusable for Paint Peak intro & ending). |
+| `BG-THEATRE` | Shot 11 | `384×240` | **New** (Foley Theatre exterior with lit→unlit marquee overlay & curtains; reusable for Foley Theatre intro & ending). |
+| `BG-MEADOW` | Shot 12 | `384×240` | **New** (Maze Meadow obsidian arch far-right, lighter cool-grey notched hedge wall centre-right behind Grim, dark turf lawn & 5 shiftable light-stone path tiles; reusable for Maze Meadow intro & ending). |
+| `BG-ISLAND-MAP` | Shot 16 (hub) | `384×240` | **New** (centred 5-zone hub map matching §1 canonical island geography and reusing landmark motifs and `MOY64` ramps from `BG-ISLAND-WIDE`). |
+
+### Character Animation Sets (12 fps)
+
+Vector model sheets, `MOY64` palettes, `16×16` game strips (`idle`, `walk1`,
+`walk2`, `happy`, `sad`), and `8×8` micro-icons already exist for all seven
+characters in `docs/design/moy_island_characters/`. The story-scale pixel
+sheets are built in `docs/design/moy_island_look/layers/` (`moy_sheet.png`,
+`s02_moy_sheet.png`, `terrace_moy_expr.png`, `zip_sheet.png`,
+`terrace_zip_expr.png`, and one sheet per guardian shot). Every move is drawn on
+the terrace grid; a close-up is that sprite upscaled by a whole number, so each
+expression exists at every size.
+
+| Character | Move ID | Shots | Scale | Frames (12 fps) | Status & Reference |
+|---|---|---|---|---|---|
+| **Moy** | `moy_polish` | 02 | `32×32` | 6 fr | **Partially exists:** extends `polish_bob` in `docs/design/moy_island_look/layers/moy_sheet.png` (body shimmy against the right flank with the cloth pinned between Moy's side and the cabinet; white-and-lavender check, `≥ 6×4 px`). |
+| **Moy** | `moy_bench_climb` | 02 | `32×32` | 8 fr | **New** (step back from the flank as the cloth slides off into the grass, walk left across terrace to the bench, hop up, settle). |
+| **Moy** | `moy_tap_a` | 02 | `32×32` | 5 fr | **New** (from the bench: anticipation squash, then a polite lean right that bumps A with Moy's right side). |
+| **Moy** | `moy_inside_wait` | 03, 04 | terrace ×4 | 10 fr | **New** (terrace sprite ×4: eager bounce, curious squint, wide-eyed pixel-cough track, calm smiling nods while Zip builds impatience). |
+| **Moy** | `moy_inside_worry` | 05 | terrace ×5 | 8 fr | **New** (terrace sprite ×5: polite watch → startled burp pop → giant terrified worry with darting bug-eyes, steep brows, trembling mouth, `1 px` shiver, squash, and sweatdrop). |
+| **Moy** | `moy_wait_happy` | 13 | `32×32` | 4 fr | **Exists:** reuses `idle` + `blink` from `docs/design/moy_island_look/layers/moy_sheet.png`. |
+| **Moy** | `moy_alone_droop` | 13 | `32×32` | 4 fr | **New** (sitting on terrace grass in front of the bench, drooping posture looking up at empty crown). |
+| **Moy** | `moy_freeze_tumble` | 06 | `32×32` | 12 fr | **New** (wide-eyed freeze on the bench, relief exhale, soft tumble onto the grass in front of the bench, dazed sit held through 07 and 13). |
+| **Moy** | `moy_crown_look_shrug` | 15 | `32×32` | 14 fr | **New** (long look up at the empty crown with one body sag, sole camera hold, body shrug + nod). |
+| **Moy** | `moy_step_off` | 15 | `32×32` | 6 fr | **New** (story-scale walk/hop cycle + glance back; ref `moy_sprites_1x.png`). |
+| **Zip** | `zip_island_route` | 01 | `32×32` (far `~8×8` & near full, 1 design) | 6 fr | **Exists** in `docs/design/moy_island_look/layers/zip_sheet.png` (one definition: 2-fr far `~8×8` run cycle for Maze Meadow, Brick Valley & bridge + 2-fr near full run cycle, braking skid, and arrived bounce on the terrace; mirrored horizontally when running right). |
+| **Zip** | `zip_streak` | 06, 08 | `32×32` | 4 fr | **New** (pixel adaptation of sprint pose in `docs/design/moy_island_characters/zip.svg`). |
+| **Zip** | `zip_skid` | 08 | `32×32` | 6 fr | **New** (pixel adaptation of skid pose in `docs/design/moy_island_characters/zip.svg`; Shot 08 overshoots right, leaves `0.25 s` empty road, then skids back onto shoulder). |
+| **Zip** | `zip_inside_impatient` | 04 | terrace ×4 | 12 fr | **New** (terrace sprite ×4: braking skid in from screen-left to Moy's side, skeptical side-eye at Moy, `2→4→6 Hz` accelerating impatient bounce from flat squint to gritted teeth + sweatband steam, wild eye twitch, fierce look down onto A). |
+| **Zip** | `zip_inside_mash` | 05 | terrace ×5 | 12 fr | **New** (terrace sprite ×5, mirrored, bumping the A button on the deck lip with its side: 3 fr squinting test taps, 3 fr gritted brisk slams, 6 fr wild feral mashing face with asymmetric bug-eye/squint, open teeth-and-tongue yell, and `12 Hz` lower-body smear). |
+| **Zip** | `zip_freeze_bolt` | 06 | `32×32` | 12 fr | **New** (on the bench's right half beside A: leaning freeze, relief sag, re-lean & final body tap on A at `18.42 s`, shock recoil, gulp, ignite bolt). |
+| **Zip** | `zip_guilty_stare` | 08 | `32×32` | 6 fr | **New** (impact flinch, darting guilty eyes, side-glance + sweatdrop; exempt from overcast dim). |
+| **Chill** | `chill_unbothered` | 09 | `32×32` | 6 fr | **New** (lounging rock groove — brief tap pause on scratch, resumes backwards + cool nod; ref `docs/design/moy_island_characters/chill.svg`). |
+| **Doodle** | `doodle_grey_fury` | 10 | `32×32` | 15 fr | **New** (happy paint dab in colour, startle during puddle swirl-drain, bold dark-outlined grey reaction in the ×2 cut: check belly, horror gasp, glare down-right at gem, body spin whipping the brush on its back toward the lens; ref `docs/design/moy_island_characters/doodle.svg`). |
+| **Boom** | `boom_bellow` | 11 | `32×32` | 12 fr | **New** (curtain pop, huge silent inhale, wide-mouth silent roar + flapping headphones, look up; ref `docs/design/moy_island_characters/boom.svg`). |
+| **Grim** | `grim_approve_exit` | 12 | `32×32` | 14 fr | **New** (step out in front of lighter grey hedge with cool silver hood rim & bright yellow eyes, `1.0 s` menacing stare narrowing yellow eyes, `0.8 s` lingering bad-guy smirk & slow nod, turn-back exit; ref `docs/design/moy_island_characters/grim.svg`). |
+| **Grim (prop)** | `grim_bunny_peek` | 12 | `12×12` | 4 fr | **New** (pink plush bunny head and ear poking up behind Grim's back as it walks into the arch, ducking in after it; ref `grim.svg`). |
+| **Cog** | `cog_march_blueprint` | 13 | `32×32` | 10 fr | **New** (stride with the wrench in its back notch, rolling the blueprint ahead and nudging it open with a foot; ref `docs/design/moy_island_characters/cog.svg`). |
+| **Cog** | `cog_crown_freeze` | 13 | `32×32` | 6 fr | **New** (look up at empty crown + `0.4 s` rigid halt). |
+| **Cog** | `cog_stays` | 15 | `32×32` | 3 fr | **New** (without the wrench: slumped look up at the empty crown, turned to Moy, happy *"go on"* hop). |
+| **Cog** | `cog_wrench_slump_cu` | 14 | terrace ×3 | 12 fr | **New** (terrace sprite ×3: five hop-tilts that bring the wrench on its back to each empty socket L→R, the wrench sliding off its back, and a *"can't"* body shrug). |
+
+### Effects & Props (14 sets)
+
+| Effect ID | Shots | Contents & Rough Frames | Status & Reference |
+|---|---|---|---|
+| `FX-AMBIENT-ISLAND` | 01, 02 | Birds (`2 fr`), clouds, grass tufts (`2 fr`), water shimmer cycle, god rays, crown gem cycle | **Exists** in `docs/design/moy_island_look/layers/props_sheet.png` and `docs/design/moy_island_look/build_assets.py`. |
+| `FX-SNEAKER-SMOKE` | 01, 04, 06, 08 | Multi-size white/grey skid puffs, route trail wisps & speed lines (`4` sprites) | **Partially exists** in `docs/design/moy_island_look/layers/props_sheet.png` (3 smoke sizes + speed lines for Shot 01). |
+| `FX-SPARKLE-GLINT` | 02 | 4-point glass shine star (`4 fr`) | **New.** |
+| `FX-LOAD-BAR` | 03, 04, 05 | Mirrored mini Moy silhouette (`16×16`, ref `docs/design/moy_island_characters/pixel_sprites.png`), hollow foreground cyan loading bar filling right-to-left, falling coughed pixel, glitch scanline (`2 fr`), burp green wobble & Stage 3 static bursts | **Partially exists** (mini Moy icon exists; hollow foreground bar & glitch sprites new). |
+| `FX-OVERLOAD` | 05, 06 | Rising steam puffs (`4 fr`), A-button sparks (`3 fr`), red-hot inner bezel & pipe halo, rattling corner bolts (`2 fr`), tumbling loose bolt (`3 fr`) | **New.** |
+| `FX-BURST-POP` | 06 | 2-frame index-`7` flash, comic soot/sparkle cloud (`6 fr`), 5 spinning diamond gems (`3 fr`), tiny soot smudge | **New.** |
+| `FX-GEM-TRAILS` | 07–12 | 5 wide bay fanning comet arcs in §1 canonical R-B-Y-G-K order (`MOY64` indices `8`, `12`, `10`, `11`, `55`/`6`) aimed at §1 zone positions + medium-scale incoming streaks, impact cores & rings (`4 fr`) + Meadow gleaming silver-bezel 4-point star glint (`4 fr`) | **New.** |
+| `FX-ZONE-BREAKS` | 08–12, 16 | Valley live flat→spaghetti brick curl ripple (`6 fr`); Cove tide pull-out baring sand + forwards→backwards staff & 2× surprised fish flip (`5 fr`); Peak converging paint ribbons & whirlpool vortex swirling colour off mountain & Doodle into the yellow gem plughole (`6 fr`); Theatre marquee bulbs off-sweep & collapsing rooftop rings (`4 fr`); Meadow 5 light-stone path tiles clack-sliding into a broken zigzag (`4 fr`) + patrolling→spinning guard-bot (`12×12`, `4 fr`) with orbiting dizzy stars; ambient broken loops for Shot 16 | **New.** |
+| `FX-GREY-SPLAT` | 10 | Grey paint blob leaving the brush tip and growing toward the lens (`2 fr` at 12 fps), then the camera-corner splat sticking & sliding down (`6 fr`) | **New.** |
+| `FX-SHOCKWAVE-CLOUD` | 11 | Concentric sound-wave rings (`4 fr`) + the cloud: dozing, jolted by the outermost ring, flung up and squash-plopped (dozing, startled and plopped frames) | **New.** |
+| `FX-BLUEPRINT-ROLL` | 13 | Paper blueprint unrolling from a rolled end, curled leading edge and white grid (`4 fr`) + final schematic panel showing the Game Machine drawn with five coloured gems | **New.** |
+| `FX-EMPTY-SOCKETS` | 14 | Drifting socket dust motes (`3 fr`), hollow bezel glint (`2 fr`), and 2-frame coloured gem ghosts (R, B, Y, G, K) fading back to hollow on each wrench tap | **New.** |
+| `FX-MOY-BUBBLE` | 15 | Pop-in rounded pixel speech bubble (`4 fr`) leading with tiny Moy face → arrow → 5 coloured gem dots (R-B-Y-G-K; zero text) | **New.** |
+| `FX-MAP-PINS` | 16 | 5 blinking gem beacons (`4 fr`), Maze Meadow pulse ring (`6 fr`), hopping `8×8` Moy marker (**exists** in `docs/design/moy_island_characters/pixel_sprites.png`) | **Partially exists** (`8×8` Moy icon exists; beacons & pulse ring new). |
+
+### Sounds (all **New** — zero spoken words)
+
+| Group | Cue IDs & Descriptions | Shots |
+|---|---|---|
+| **Ambient** | `SFX-SURF` (soft morning sea wash), `SFX-BIRDS` (morning chirps + confused single chirp) | 01, 02 |
+| **Terrace** | `SFX-SQUEAK` (2× glass polish squeaks), `SFX-GLINT` (sparkle chime), `SFX-BENCH` (single wood hop), `SFX-STEPS` (light terrace walk & castle-step hops) | 02, 15 |
+| **Game Machine** | `SFX-BTN-CLICK` (crisp arcade A press, pitch-escalating variants + Shot 06 final dry click at `18.42 s`), `SFX-BOOT-SAG` (cheerful *ba-ding* drooping to sluggish hum), `SFX-DRIVE-CHUG` (slow load chug), `SFX-PIXEL-COUGH` (dry *khh-bep* + tiny *bloop* drop), `SFX-BURP` (wet brass burp), `SFX-STEAM-WHISTLE` (rising kettle whine + bolt rattle), `SFX-PFFFT-TINK` (tiny steam squeak + loose bolt drop), `SFX-BURST` (*KA-BOING-PFFWOOOSH* + 5 L→R zone-timbre cork pops), `SFX-WRENCH-TINK` (5× hollow socket taps L→R pitched to Shot 06's cork pops + gentle wrench drop) | 02–06, 14 |
+| **Zone Breaks & Gags** | `SFX-ZOOOM` (progressively closer island-route doppler across Maze Meadow, Brick Valley & bridge + exit + Valley overshoot), `SFX-SKID` (terrace arrival & rubber *SKRRRT!*), `SFX-GEM-WHISTLE` (bay split fan + 5 incoming zone whistles), `SFX-BOING-BRICK` (springy brick curl), `SFX-REV-CHORD` (splash + vinyl scratch → receding tide slosh + backwards wave + fish bloop), `SFX-DRAIN` (wet paint-puddle *PLOP!* + swirling plughole *glug-glug-slurp!*), `SFX-POWER-DOWN` (*bwooop* into `1.7 s` total silence), `SFX-SHUFFLE` (dry stone *tink* + sliding-tile puzzle *clack-clack!*), `SFX-SPLAT-SQUEAK` (brush swish, wet splat, rubbery slide), `SFX-CLOUD-PLOP` (lone soft roof *plop* breaking Boom's silent bellow), `SFX-BLUEPRINT` (endless paper *FWIP-rrrrroll!* continuing under cut into Shot 14), `SFX-BUBBLE-POP` (warm UI pop), `SFX-BEACON-PING` (5 pitched map pings in crown order R-B-Y-G-K + Maze pulse chime) | 01, 04, 06–16 |
+| **Non-verbal Vocalisations** | `VOX-ZIP-CHIRP` (curious *"Ooh?"*), `VOX-ZIP-EEP` (panicked *"Eep!"* + guilty squeak), `VOX-DOODLE-GASP` (scandalised gasp), `VOX-GRIM-GRUNT` (dry *"hmmph"*), `VOX-COG-SIGH` (resigned *"can't"* sigh), `VOX-MOY-HUM` (determined *"mm-hm!"*) | 04, 06, 08, 10, 12, 14–15 |
+
+### Music Cues (all **New**)
+
+| Cue ID | Shots | Time | Musical Shape |
+|---|---|---|---|
+| `M1: Sunrise Theme` | 01–02 | `0.0–9.0 s` | Warm major marimba/kalimba & flute sunrise motif; swells briskly under Zip's island route, bounces under Moy's polish, sags flat on sluggish boot. |
+| `M2: Slow Load` | 03–04 | `9.0–14.25 s` | Dry ticking pizzicato that freezes dead during the `0.7 s` loading-bar stall, then adds a tight nervous rimshot synced to Zip's accelerating foot-tap. |
+| `M3: Overload Build` | 05 | `14.25–17.25 s` | Rising chromatic xylophone & synth flutter climbing in speed and pitch — **hard cutoff to total silence** at `17.25 s` (Shot 06 is intentionally tacet so the `1.25 s` fake-out hold, dry A click, and five pitched cork-pops carry the rhythm). |
+| `M4: Five Trails` | 07 | `20.75–21.75 s` | Five fanned, pitched arching gem whistles (R-B-Y-G-K) sweeping across the bay into the first zone arrival. |
+| `M5: Five Breaks & Guardians` | 08–12 | `21.75–38.00 s` | Five cause-and-effect zone beds — each opens on intact ambient (with a quiet `0.25 s` empty-road beat in 08), snaps on gem impact + zone-break stinger, and rides its guardian micro-leitmotif (snare flutter, backwards bass, angry oboe trill, blackout vacuum silence broken only by cloud *plop!*, low Grim bassoon + ominous semitone drop under the extended bad-guy hold). |
+| `M6: Hero Resolve & Map` | 13–16 | `38.75–52.75 s+` | Quiet lonely `0.75 s` opening on Moy alone (`38.00–38.75 s`), quirky march for Cog (`38.75–40.60 s`), five pitched wrench taps + deflated slide (`41.40–44.35 s`), warm brave bell-and-lead motif entering as Moy turns to the lens (`46.30 s`), blooming into the looping island hub-map theme (`50.00 s+`). |
+
+---
+
+## 5. Decisions (owner, 2026-12-03)
+
+1. **Dedicated centred island map for Shot 16:** Shot 16 transitions into a
+   dedicated centred `BG-ISLAND-MAP` (reusing zone landmarks and `MOY64` ramps
+   from `BG-ISLAND-WIDE`) rather than panning the wide terrace scene, giving
+   all five zones generous target room on the 2.8″ T-Deck.
+2. **Doodle's grey splat stays in Shot 10:** Doodle flings a grey paint splat
+   onto the lens in Shot 10; the triumphant yellow camera splat in Paint Peak
+   plays as its callback.
+3. **Grim's bunny ear peeks in Shot 12:** One tiny `12×12` pink plush bunny
+   ear peeks *after* Grim's stare, from behind Grim's own back as it walks into
+   the arch (`37.56 s`), and ducks in after it, so the secret plainly belongs
+   to Grim while its stare and smirk stay uncluttered.
+4. **Close-ups are the terrace sprites, upscaled (owner, 2026-12-04; it
+   replaced 2026-12-03's dedicated `48×48` close-up sprites):** Shots 03–05
+   (inside-screen big Moy and Zip) and 14 (Cog and the crown) show the terrace
+   sprites nearest-neighbour upscaled by a whole number (×4 in 03–04, ×5 in 05,
+   ×3 in 14) with nothing added, so each character has one design at every
+   size and the close-ups are scaled pixels on purpose.
+5. **Skip behaviour (hold any button for 1 s, no dead time):** Holding any
+   button for `1.0 s` fills a short on-screen hold ring and skips straight to
+   the Shot 16 island map. There is no lockout or dead time at the start of
+   the cold open (earlier owner decision, recorded 2026-12-03).
+6. **Cause-and-effect consequence shots (Round 1 restructure, owner 2026-12-03):**
+   The old `4.0 s` wide panorama of all five gems landing is replaced by a brief
+   `1.0 s` bay split beat (Shot 07: five trails leaving Castle Hill in five
+   directions), and each guardian shot (`08–12`) opens intact, lands its gem in
+   frame, breaks the zone on impact, and plays the guardian's in-character
+   reaction in one shot.
+7. **Round 2 animatic revision (`46.75 s` / `561 frames`, 2026-12-03):**
+   Acts on every finding in `docs/history/moy_island_reviews_2026-12/animatic_review_round1.md`:
+   - Trimmed setup drag in Shots 02–03 (`-1.75 s` combined; bezel reflection,
+     cloth set-down, second stool bounce, and bar slip-back dropped) so Zip
+     arrives before `10 s`.
+   - Stretched Shot 06's fake-out Beat to `1.25 s` (relief exhale + Zip leaning
+     back toward A on the burst) and staggered the burst (`gems first →
+     Moy tumble → Zip gulp & bolt`).
+   - Unified crown, Shot 06 pops, Shot 07 stagger, Shots 08–12, Shot 14 taps,
+     Shot 15 bubble dots, and Shot 16 map pings onto one canonical L→R order:
+     **red, blue, yellow, green, black**.
+   - Made Boom's bellow in Shot 11 **completely silent** (obeying Foley
+     Theatre's rule; cloud *plop!* is the sole sound).
+   - Extended intact pre-rolls to `1.0 s` in Shots 09 (visibly pulling out the
+     tide + 2× surprised backwards fish) and 12 (one full straight guard-bot
+     patrol leg + right-side bunny ear only after Grim turns).
+   - Dropped the crown hatch in Shot 13 (adding `0.75 s` of lonely drooping Moy
+     up front and running Cog's endless blueprint a full `1.0 s` with paper
+     sound continuing under the cut) and turned Shot 14 into Cog tapping all
+     five empty sockets L→R before slumping.
+   - Expanded Shot 15 to `4.5 s` with the dimmed empty crown kept top-left,
+     Cog exiting left, and a `0.5 s` direct eye-contact hold before the
+     bubble.
+   - Recorded Zip's guilty stare (with a quick overshoot skid-back micro-gag)
+     in `docs/design/moy_island_story_2026-12.md` so script and story agree.
+   - Defaulted on-frame debug labels **OFF** in the player and contact sheet so
+     every shot is judged strictly wordless.
+8. **Round 3 animatic lock (`45.75 s` / `549 frames`, 2026-12-03):**
+   Locked the cold open cut after acting on all 10 findings and retimes in
+   `docs/history/moy_island_reviews_2026-12/animatic_review_round2.md` — fixing Zip's
+   final trigger press on A (`16.42 s`), Maze Meadow's sliding-tile path,
+   lighter grey hedge backing, and gleaming obsidian gem, Cog's 5-gem blueprint
+   payoff, 2-frame coloured socket ghosts, and *"can't"* shrug,
+   §1's unified island geography across Shots 01, 07, and 16 with crown-order
+   map pings, the white-and-lavender checkered cloth, Paint Peak's puddle
+   plughole swirl-drain and reaction close-up (aiming Doodle's glare at the
+   gem), dim-scene character colour protection, Shot 08's `0.25 s` empty-road
+   overshoot beat, the `-1.0 s` pacing retimes, and Moy's face-led *"I'll go"*
+   bubble.
+9. **Grim portrayed as the bad guy in the opening (owner, 2026-12-03, Round 4):**
+   Hold on Grim one second longer in Shot 12 (`3.00 s → 4.00 s`, bringing the
+   cut to **`46.75 s` / `561 frames`**) — `1.0 s` menacing stare with narrowed
+   yellow eyes (`33.65–34.65 s`) under a low semitone bassoon drop plus `0.8 s`
+   lingering smirk and slow nod (`34.65–35.45 s`) before he turns inside — so a
+   child reads Grim as the bad guy in the cold open. Grim is still not a
+   villain in the story (`docs/design/moy_island_story_2026-12.md` stays
+   unchanged on Grim's subversion); this is solely how the cold open frames him.
+10. **Plausible opening terrace staging (owner, 2026-12-03, Round 4):** In Shots
+    01–06 (and carried through Shots 13 and 15), the seat sits in the
+    **middle, in front of the Game Machine**, never off to the side. Moy
+    polishes the machine from the right side, then walks over and hops onto
+    the seat; Zip arrives and stands to **Moy's right** beside the
+    right-of-centre deck A button, never stretching or reaching over Moy. With
+    no arms (owner, 2026-12-04), the seat is a two-seat wooden bench whose seat,
+    below the deck's front lip, puts A beside the upper body on the right of a
+    Moy standing on it, so both presses are body taps (refinement brief, 2026-12-04).
+11. **Inside-the-machine framing for the wait and mash (owner, 2026-12-03,
+    Round 4):** Shots 03–05 are framed **from inside the Game Machine looking
+    out through the CRT screen behind the hollow loading bar**, so Moy's and
+    Zip's huge funny faces (patient waiting, escalating impatience, Zip's feral
+    mashing face, and Moy's giant worry) fill the frame; Shot 06 cuts back
+    outside for the silent freeze, bulge, final body tap, and burst.
+    Seen from inside, left and right are mirrored against the terrace
+    (owner, 2026-12-04): A bottom-left, joystick bottom-right, Zip left, Moy
+    right.
+    The Round 4 change log and retime table live in
+    `docs/design/moy_island_coldopen_animatic/README.md`.
+12. **Grassy terrace & wide-shot scale (owner, 2026-12-03):** Keep Castle Hill's
+    grassy hilltop terrace from `docs/design/moy_island_look/` (the pixel style
+    reference). Shrink the Game Machine relative to the island in Shot 01 so
+    all five zones read as five distinct, uncrowded places in §1's canonical
+    geography; later shots move onto the terrace, so the establishing wide does
+    not need the machine oversized.
+13. **Shot 01 updated to Round 4 story staging (owner, 2026-12-03):** Drop the
+    standalone Big Red Button pedestal from the opening pixel scene (the
+    machine's own deck A button replaced it), centre the seat (the two-seat
+    bench of Decision 10) in front of the machine, set the five crown gems in canonical R-B-Y-G-K order,
+    and stage Moy polishing the right side with the white-and-lavender
+    checkered cloth.
+14. **Zip's island-route entrance in Shot 01 (owner, 2026-12-03):** Replace the
+    old left-right-left foreground dash with a readable route across the island
+    — Zip zips through Maze Meadow, then Brick Valley, across the terracotta
+    bridge, behind Castle Hill, and onto the grassy terrace to Moy, trailing
+    sneaker smoke legible at console resolution.
+15. **One Zip design in two sizes on Shot 01's route (owner, 2026-12-03):** Zip
+    stays one single character design drawn from one definition in
+    `docs/design/moy_island_look/build_assets.py` the entire way (same notched
+    body, crimson/plum/pink palette, yellow-white sweatband and fluttering
+    tails, red-white sneakers, eyes, and 1 px black outline — only pose,
+    horizontal facing, and the size step change). Across Maze Meadow, Brick
+    Valley, and over the bridge Zip is tiny (`~8×8` pixels, a simplified 2-frame
+    run cycle of that same design); after the bridge Zip disappears behind the
+    castle hill the machine stands on; then Zip enters the terrace along the
+    path at full cold-open size beside Moy. Exactly two sizes (far `8×8` and
+    near full), with Castle Hill hiding the switch and no intermediate sizes.
+16. **Longer Shots 01, 14 and 15; Cog stays in Shot 15 (owner, 2026-12-04):**
+    Shot 01 grows from `3.5 s` to `5.5 s` so it runs Zip's whole island route
+    and arrival bounce; Shot 14 from `1.5 s` to `4.0 s` because its five taps
+    were too fast; Shot 15 from `4.0 s` to `5.0 s` because Cog no longer
+    trudges off: Cog stays under the crown and Moy is the one who leaves. The
+    film runs `52.25 s` (`627 frames`); the stand-in animatic keeps the
+    earlier `46.75 s` cut. Later the same day the owner kept Shot 16 at the
+    `2.75 s` the viewer plays rather than `2.25 s` (owner, 2026-12-04: "it's
+    fine to be longer"), so the film runs `52.75 s` (`633 frames`).

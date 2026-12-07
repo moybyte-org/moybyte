@@ -1,5 +1,6 @@
 // The volume seam's three backends (moy_vol.h has the contract).
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 
 #include <stdbool.h>
@@ -700,9 +701,8 @@ enum { GATE_BUS = 1, GATE_LOCK = 2 };
 static int s_bus;
 
 void moy_store_yield(void) {
-    if ((__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) == 0u
-         && __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) == 0u)
-        || (moy_store_on_vm != NULL && moy_store_on_vm())) {
+    if (__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) == 0u
+        && __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) == 0u) {
         return;
     }
     int depth = moy_store_lock_depth();

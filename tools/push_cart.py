@@ -256,6 +256,22 @@ def _drop(p):
     return _gated(lambda: _rm(p))
 """
 
+def install(b, src):
+    """`src` (HELPERS, or HELPERS + STORE) exec'd on the board, once while
+    its console runs: the board keeps the digest of each source it ran
+    (`ws._g['_pc_ran']`), so a later push in the same session sends a
+    question instead of the source, and a console started again has none.
+    True when the functions are there."""
+    import hashlib
+    key = hashlib.sha256(src.encode()).hexdigest()[:12]
+    if b.pyval("%r in ws._g.get('_pc_ran', ())" % key) is True:
+        return True
+    if not b.pyexec(src):
+        return False
+    b.pyval("ws._g.setdefault('_pc_ran', []).append(%r) or 1" % key)
+    return True
+
+
 # A pushed folder taken back off the store, the way the console removes a
 # cart: `pkg.removed` (runtime/shell/pkg.py) over the install role, the steps
 # Get Carts' Remove and `pkg remove` take -- the shelf record's entry, the
@@ -287,22 +303,26 @@ def _remove(folders):
     r = str(ws.carts_root).rstrip('/')
     rec = getattr(moy_carts, 'load_removed', None)
     had = _gated(lambda: rec(r)) if rec else []
-    for f in folders:
-        for _ in pkg.through(pkg.removed(inst, f)):
-            pass
+    for _ in pkg.through(pkg.removed(inst, *folders)):
+        pass
     if rec:
         _gated(lambda: moy_carts.unremove(r, [f for f in folders if f not in had]))
     return 1
 """
 
-REMOVE_BATCH = 4        # a removal is store work: ~1 s a cart on the T-Deck's card
+# One call removes a batch and pays the console's settings write once (the
+# consents it forgets) and the removed record's read and write once: on the
+# Guition S3's card about 1.3 s a call, 0.4 s on the T-Deck's. A session gives
+# back about 28 folders, so one batch carries them all; the cap bounds one
+# reply, at about 0.4 s a small cart.
+REMOVE_BATCH = 32
 REMOVE_S = 180.0        # one batch's reply, a large cart's files included
 
 
 def store_folders(b, mark=None):
     """`[[folder, marked], ...]` of the board's carts folder, `marked` whether
     the folder holds the file `mark`; None when the board did not answer."""
-    if not b.pyexec(HELPERS + STORE):
+    if not install(b, HELPERS + STORE):
         return None
     got = b.pyval("ws._g['_folders'](%r)" % (mark,), timeout=60)
     return got if isinstance(got, list) else None
@@ -315,7 +335,7 @@ def remove_folders(b, folders, batch=REMOVE_BATCH):
     folders = list(folders)
     if not folders:
         return []
-    if not b.pyexec(HELPERS + STORE):
+    if not install(b, HELPERS + STORE):
         return None
     for i in range(0, len(folders), batch):
         b.pyval("ws._g['_remove'](%r)" % (folders[i:i + batch],), timeout=REMOVE_S)
@@ -324,6 +344,68 @@ def remove_folders(b, folders, batch=REMOVE_BATCH):
         return None
     there = {f for f, _m in now}
     return [f for f in folders if f in there]
+
+
+# The consent records (runtime/shell/app_perms.py, `Consent`) as a tool that
+# drives the console takes them and gives them back: Settings' App
+# permissions page writes them, so a tap or a key there is a switch turned.
+# The console keeps its records in RAM over the store's row, so a row
+# written beside it is read again (`Consent.reload`); one left alone is
+# overwritten by whatever the console held at its next write.
+CONSENT_READ = ("(lambda P: (ws.system.text(P.KEY), ws.consent.records(), "
+                "P.Consent(ws.system).records()))(__import__('app_perms'))")
+
+
+def _moved(a, b):
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def consent_take(b):
+    """The consent records now, as `consent_give_back` takes them: (the
+    store row's text, the records it holds); None when the board did not
+    answer. Warns when the console's own records are not its row's."""
+    import warnings
+    got = b.pyval(CONSENT_READ, timeout=20)
+    if not isinstance(got, tuple):
+        warnings.warn("could not read the consent records")
+        return None
+    text, ram, row = got
+    if ram != row:
+        warnings.warn("the console's consent records are not its store's: %r"
+                      % (_moved(row, ram),))
+    return text, row
+
+
+def consent_give_back(b, before):
+    """Put the consent records back as `consent_take` took them `before`:
+    where the console's records or its row moved, the row is written as it
+    was and the console reads it again. Returns the app ids whose record was
+    there then and has moved or gone since (a switch turned); a record added
+    since (a push's) goes unnamed. None when there is nothing to give back
+    to or the board did not answer; RuntimeError when the records did not
+    come back."""
+    if before is None:
+        return None
+    got = b.pyval(CONSENT_READ, timeout=20)
+    if not isinstance(got, tuple):
+        return None
+    text, ram, row = got
+    old = before[1]
+    if ram == old and row == old:
+        return []
+    named = sorted(set(_moved(old, ram) + _moved(old, row)) & set(old))
+    if before[0] is None:
+        put = ("(lambda K: ws.system.text(K) is not None and ws.system.delete(K))"
+               "(__import__('app_perms').KEY)")
+    else:
+        b.pyexec("_consent_back = %r" % (before[0],), strict=True)
+        put = "ws.system.set_text(__import__('app_perms').KEY, ws._g['_consent_back'])"
+    b.pyval("(%s, ws.consent.reload())[1]" % put, timeout=20, strict=True)
+    got = b.pyval(CONSENT_READ, timeout=20, strict=True)
+    if got[1] != old or got[2] != old:
+        raise RuntimeError("the consent records did not come back: %r"
+                           % (_moved(old, got[1]) or _moved(old, got[2]),))
+    return named
 
 
 class StoreFull(RuntimeError):
@@ -505,7 +587,9 @@ def push_file_raw(b, src, dst, link, verbose=False):
     # has to drop that stamp -- or the board's next read "recovers" the kid's
     # own last save over what was just pushed. `_put` does the rename and the
     # drop in one round trip.
-    b.pyval("ws._g['_put'](%r, %r)" % (tmp, dst))
+    if b.pyval("ws._g['_put'](%r, %r)" % (tmp, dst)) != 1:
+        raise RuntimeError("%s: arrived whole, but %s was not put at %s: %s"
+                           % (name, tmp, dst, getattr(b, "last_error", None)))
     print("  > %-16s %d B in %.1fs  sha %s%s"
           % (name, len(raw), time.time() - t0, want,
              "  (%d baud)" % fast if fast and link.rate else ""))
@@ -832,7 +916,7 @@ def push_folder(b, board_dir, local, folder):
     dest = root.rstrip("/") + "/" + folder
     names = cart_files(local)
     link = raw_link(b, board_config.load(board_dir)["serial"])
-    if not b.pyexec(HELPERS):
+    if not install(b, HELPERS):
         raise RuntimeError("could not install the upload helpers")
     with contextlib.redirect_stdout(io.StringIO()):
         push_files(b, {n: os.path.join(local, n) for n in names}, names, dest, link)
@@ -949,7 +1033,7 @@ def _push(a, cart, names, local, work):
               % (cart, dest, len(names), "" if len(names) == 1 else "s",
                  a.board, link.window,
                  ", %d baud" % link.rate if link.rate else ""))
-        if not b.pyexec(HELPERS):
+        if not install(b, HELPERS):
             sys.exit("could not install the upload helpers")
         if (module is not None and not module[2] and module[0] in names
                 and not asks_full_access(cart)):
@@ -986,9 +1070,16 @@ def _push(a, cart, names, local, work):
         n = b.pyval(CONSENT % dest, timeout=60)
         if n:
             print("recorded as made on the console (no first-run prompt)")
-        else:
+        elif a.no_rescan:
             print("not on the shelf yet, so not recorded as made: its first "
-                  "run asks%s" % (" (--no-rescan)" if a.no_rescan else ""))
+                  "run asks (--no-rescan)")
+        else:
+            # The files landed and the rescan left the cart off the shelf (a
+            # read that fails keeps the shelf as it was, and says why on the
+            # console), so a `run` of it finds no cart.
+            print("PUSHED, NOT ON THE SHELF: %s did not read as a cart after "
+                  "the rescan" % dest)
+            return 1
     finally:
         b.close()
     return 0

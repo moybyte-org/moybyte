@@ -274,7 +274,7 @@ They lived here alone until then, which made "the browser can update the board
 that serves it" true on exactly one board of four. What stays this board's own
 is the BACKEND behind them: `ZeroUpdate` drives the install slice by slice in
 the poll loop, where a board with a screen instead hands its glass back
-(`moy_webhost.ConsoleUpdate`) and lets its own update screen do the work. The
+(`console_webhost.ConsoleUpdate`) and lets its own update screen do the work. The
 two are not one class behind a flag, for the reason `confirm_when_serving` is
 not one with `confirm_when_healthy`: the backend is where the claim about this
 hardware lives.
@@ -485,7 +485,7 @@ answer is its URL.
 
 - **The password is the board's one** (`/moy/system/password`): the one a
   browser pairs with, set by the setup form or `provision.sh --password`, and
-  changed with `passwd NEW` in the shell. With none set no browser pairs, so
+  changed with `passwd` in the shell (asked twice, unseen). With none set no browser pairs, so
   there is no Terminal, and there is no SSH.
   `ssh-copy-id` keys go to `/etc` (`/moy/system/authorized_keys`).
 - **The C built-ins only**: a WASI command needs the wasm engine, which
@@ -498,6 +498,12 @@ answer is its URL.
 - **No WiFi lease**: the station and the board's `.local` name are up
   while the board serves, so the server rides them
   (`runtime/system/ssh_service.py`).
+- **`wifi` is the page's Wi-Fi panel over SSH**: the door serves it over
+  the panel's backend (`device/zero_wifi.py`): the station, a scan and the
+  saved networks; `join` moves the board as the panel does, its way back
+  included, and asks first (`-y` says yes), since the session ends with the
+  move; `forget` refuses the network in use, which the next boot would not
+  find.
 - **No frame**: what a session must do on the VM's task (the store's files,
   the door) is served by the serve loop's `zero_shell.tail()` each turn
   (`moy_tty.tail()`), about every 10 ms.
@@ -538,6 +544,17 @@ webhost in its poll, so an open page is one connection to this board.
   the web terminal are one page's.
 - What a match costs this board (internal RAM, the largest block, the
   round trip with power save and without) is on #256.
+
+## Button Mode (`device/zero_button.py`)
+
+Three taps of `BOOT` (GPIO0) within 1.5 s turn the board into a one-button
+wireless controller, as on the C3 Zero: the store host stops, which ends the
+page's socket and drops the pin leases it held, and the radio speaks the
+console link's port 42 (the module's header has the frames), the user LED
+(GPIO21) showing what the host asks. GPIO21 is on the pin allowlist below,
+so a service that leased it holds a pin Button Mode drives; Button Mode runs
+until a 5 s hold of `BOOT` or `RST`, and its end is a reset, which returns
+every lease.
 
 ## Pins (`native/moy_net/moy_gpio.c`, #9)
 

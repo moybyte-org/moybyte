@@ -241,6 +241,26 @@ def test_embedded_carry_canvas_and_permissions_for_seed_builtins():
         assert "permissions" in cart, cart["title"] + " missing permissions"
 
 
+def test_a_device_seeded_cart_loads_as_its_folder_does(tmp_path):
+    """host == device for the CART: a seed the device writes from its
+    embedded entry loads to the cart its system_carts/ folder loads to, every
+    field but where it lives. A field the entry or the writer drops is a cart
+    that runs on the host and fails on every board: Notes lost its
+    `extensions`, so a board ran it with no `ui`."""
+    from runtime import moy_carts
+
+    carts = _carts_by_title()
+    root = str(tmp_path / "carts")
+    moy_carts.ensure_dirs(root)
+    moy_carts.seed_builtins(list(carts.values()), root)
+    for title in carts:
+        folder = moy_carts.load(str(SYSTEM_CARTS / (TITLE_TO_FOLDER[title] + ".moy")))
+        seeded = moy_carts.load(root + "/moybyte." + moy_carts.slug(title) + ".moy")
+        apart = sorted(k for k in set(folder) | set(seeded)
+                       if k not in ("path", "h") and folder.get(k) != seeded.get(k))
+        assert not apart, "%s seeds differently: %s" % (title, apart)
+
+
 # -- the refactor invariants: codegen, no inline duplication ----------------
 
 def test_moy_runtime_imports_generated_carts_with_no_inline_duplication():
@@ -700,3 +720,33 @@ def test_a_cart_id_is_two_lowercase_parts(tmp_path):
     assert made["id"] == "local.caf_racer" and is_cart_id(made["id"])
     man = json.loads((Path(made["path"]) / "manifest.json").read_text())
     assert man["id"] == "local.caf_racer" and man["moybyte"]["type"] == "app"
+
+
+# The Moybyte fields a seeded manifest does not carry, each for its reason.
+# Every other field of a seed's manifest reaches the device's copy, which the
+# console reads: `editor` and `junior` were dropped by the regenerated
+# manifest once, and every board opened Moy's Jump in the full Editor.
+SEED_DROPS = {
+    "system": "the build's roster mark: the seed IS the system set",
+    "order": "the build's roster order: CARTS is already in it",
+    "config": "written as the cart's config.json, not into the manifest",
+    "targets": "the build's per-board choice of what an image carries",
+    "app": "frozen into app_decls by the build, read from there",
+    "seed": "an unseeded cart is in no roster at all",
+    "fixture": "a fixture is in no roster at all",
+    "native": "the release builds a native cart's module from it",
+}
+
+
+def test_a_seeded_manifest_keeps_every_field_the_console_reads(tmp_path):
+    import runtime.carts.moy_carts as moy_carts
+    for title, cart in _carts_by_title().items():
+        src = _manifest(TITLE_TO_FOLDER[title])["moybyte"]
+        root = str(tmp_path / TITLE_TO_FOLDER[title])
+        moy_carts.ensure_dirs(root)
+        moy_carts.seed_builtins([cart], root)
+        seeded = moy_carts.scan(root)[0]
+        got = json.loads(Path(seeded["path"], "manifest.json").read_text())["moybyte"]
+        for key, value in src.items():
+            if key not in SEED_DROPS:
+                assert got.get(key) == value, title + " lost moybyte." + key + " in the seed"

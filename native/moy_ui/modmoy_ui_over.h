@@ -46,6 +46,7 @@ static int over_slot(qstr q) {
         case MP_QSTR_bare: return MOY_UI_OV_BARE;
         case MP_QSTR_typing: return MOY_UI_OV_TYPING;
         case MP_QSTR_name: return MOY_UI_OV_NAME;
+        case MP_QSTR_number: return MOY_UI_OV_NUMBER;
         default: return -1;
     }
 }

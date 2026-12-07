@@ -94,6 +94,10 @@ try:
     import moy_net
 except ImportError:                  # host: this module is import-only there
     moy_net = None
+try:
+    import moy_kernel
+except ImportError:                  # host
+    moy_kernel = None
 
 ROOT = "/moy"
 CARTS_DIR = ROOT + "/carts"
@@ -320,9 +324,9 @@ def sweep_carts(root=CARTS_DIR):
     except ImportError:
         CARTS_Z = None
     try:
-        import moy_carts
-        gone = moy_carts.sweep_store(root, CARTS_Z)
-        moy_carts.keep_record(root, os.listdir(root))
+        import moy_seed
+        gone = moy_seed.sweep_store(root, CARTS_Z)
+        moy_seed.keep_record(root, os.listdir(root))
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO sweep: the store was not swept:", exc)
         return 0
@@ -350,7 +354,8 @@ def seed_carts(root=CARTS_DIR):
         print("ZERO seed: no roster baked into this image")
         return 0
     try:
-        import moy_carts
+        import moy_seed
+        import moy_store_base
         # `ticks` and not `time.ticks_ms` directly: this module is import-only
         # on the host and the host suites drive this function, where
         # MicroPython's clock does not exist. One shim, the tree's own
@@ -358,17 +363,17 @@ def seed_carts(root=CARTS_DIR):
         # transport's blocking budgets.
         import ticks
 
-        moy_carts.ensure_dirs(root)
+        moy_store_base.ensure_dirs(root)
         stamp_path = _seeded_path(root)
         stamp = roster_stamp(CARTS_Z)
         same = _read_stamp(stamp_path) == stamp
-        seed = moy_carts.unremoved(CARTS_Z, root)
+        seed = moy_seed.unremoved(CARTS_Z, root)
         try:
             names = os.listdir(root)
         except OSError:
             names = []
         missing = [e for e in seed
-                   if moy_carts.cart_folder(e[0], moy_carts.BUILTIN_NS) not in names]
+                   if moy_store_base.cart_folder(e[0], moy_store_base.BUILTIN_NS) not in names]
         reserve = SEED_RESERVE + addon_room(root)
         if same:
             # Only the missing carts, and of them only one whose guessed room
@@ -391,8 +396,8 @@ def seed_carts(root=CARTS_DIR):
               % ("inflating %d carts" % len(missing) if missing
                  else "checking the seed carts' versions"))
         started = ticks._ticks_ms()
-        written = moy_carts.seed_packed(seed, root, only_new=same,
-                                        room=lambda: seed_room(root, reserve))
+        written = moy_seed.seed_packed(seed, root, only_new=same,
+                                       room=lambda: seed_room(root, reserve))
         elapsed = ticks._ticks_diff(ticks._ticks_ms(), started)
         _mkdir(stamp_path.rsplit("/", 1)[0])
         with open(stamp_path, "w") as f:
@@ -426,6 +431,18 @@ def recover_installs(root=CARTS_DIR):
     return n
 
 
+def _wait_ms(ms):
+    """A wait a turn makes on purpose (a join's poll), which feeds the
+    kernel's task watchdog while the serving loop has it armed (pump), as
+    moy_net_port.c's and modmoy_store.c's ticks do: a join to a network that
+    never answers, then the walk back onto a saved one, outlasts the
+    watchdog's timeout. Before the loop (setup, the boot's own join) nothing
+    is armed and nothing is fed."""
+    if moy_kernel is not None and moy_kernel.watchdog()[0]:
+        moy_kernel.feed()
+    time.sleep_ms(ms)
+
+
 def connect(wait_ms=15000, hostname=None):
     """Join the first known network that answers, over the kernel's WiFi
     driver, and answer to `hostname`.local. Returns the STA IP or None. The
@@ -454,7 +471,7 @@ def connect(wait_ms=15000, hostname=None):
                 if not moy_net.wifi_mdns(hostname or board_name()):
                     print("ZERO mDNS unavailable")
                 return st[4]
-            time.sleep_ms(250)
+            _wait_ms(250)
         print("ZERO wifi: no answer from", net["ssid"])
     moy_net.wifi_disconnect()
     return None
@@ -487,7 +504,7 @@ def connect(wait_ms=15000, hostname=None):
 # where "update this board" belongs, and it POSTs the same /update this file
 # already gated -- now through moy_webhost, which serves the route on every
 # board. On a board WITH glass that POST hands the glass back instead
-# (moy_webhost.ConsoleUpdate); this board is the one that genuinely needs the
+# (console_webhost.ConsoleUpdate); this board is the one that genuinely needs the
 # browser to display the progress, because it has no other display.
 #
 # HOW A HUMAN LEARNS IT HAPPENED, all three ways, none of them a UI:
@@ -533,13 +550,19 @@ class ZeroUpdate:
     answer lives -- which is also the only shape that can report a board that
     is about to reboot out from under the connection.
 
-    States: idle -> checking -> {offer | none | error}
+    States: idle -> checking -> {offer | cable | none | error}
                              -> downloading -> ready -> installing -> reboot
 
     `ready` is the pause between the two acts of consent (2026-08-29). The
     browser console this board serves runs the SHARED update screen, which asks
     once before the download and again before the flash -- so the board has to
     be able to stop in between, or the second confirm would gate nothing.
+
+    An offer that installs by cable (the kernel's verdict, `ota.cable`: the
+    C3's one app slot, or another partition table) stops at `cable`, and a
+    board with no OTA slot (`ota.site()`) refuses a download or an install
+    whatever is asked: its next image goes on by cable, from the install
+    page its status names (`site`).
     """
 
     def __init__(self, updater):
@@ -592,6 +615,10 @@ class ZeroUpdate:
             return True, "cancelled"
         if self.state in ("checking", "downloading", "installing", "reboot"):
             return False, "busy: " + self.state
+        if action in ("download", "install") and self._site():
+            # One app slot (the C3): its next image goes on by cable, from
+            # the install page the status names (`site`).
+            return False, "this board updates by cable"
         if action == "install":
             if self.state != "ready":
                 return False, "nothing downloaded yet -- ask for download first"
@@ -606,6 +633,10 @@ class ZeroUpdate:
         self._want = "check+download" if action == "download" else "check"
         self.state = "checking"
         return True, "queued"
+
+    def _site(self):
+        site = getattr(self.ota, "site", None)
+        return site() if site is not None else None
 
     def boot_check(self):
         """Read the previous install's verdict and say it out loud. Runs once,
@@ -703,6 +734,14 @@ class ZeroUpdate:
             print("ZERO ota: up to date (%s)" % self.ota.version_label())
             return False
         self.offered = True
+        cable = getattr(self.ota, "cable", None)
+        if cable:
+            # No slot to write, or another partition table: the page says it
+            # installs by cable, and nothing downloads.
+            self.state = "cable"
+            print("ZERO ota: %s installs by cable (store %s)"
+                  % (m.get("label", "?"), cable))
+            return False
         self.state = "offer"
         print("ZERO ota: %s available (%s, %d bytes)"
               % (m.get("label", "?"), m.get("channel", "?"),
@@ -856,11 +895,12 @@ class ZeroUpdate:
         return update_status(ota, self.state, False, error=self.error,
                              offer=offer, progress=progress,
                              absent=self.nothing_published,
-                             staged=self.staged)
+                             staged=self.staged,
+                             cable=getattr(ota, "cable", None) if self.state == "cable" else None)
 
 
 def _frozen_or_pushed(names=("zero_host", "zero_setup", "zero_shell",
-                             "moy_webhost", "moy_sync", "moy_carts")):
+                             "moy_webhost", "moy_sync", "moy_seed")):
     """Which of the image's own modules a PUSHED copy is shadowing.
 
     MicroPython searches the filesystem root before `.frozen`, so a stale
@@ -909,11 +949,14 @@ def host_class():
 def make_system(services=None):
     """The system root a page keeps its Settings and badges in
     (`moy_webhost.StoreSystem`), over the services' rows where this board
-    runs app services, or None where the store cannot be read: the page
-    then keeps them in the tab, and the carts still sync."""
+    runs app services, which hear the services switched there, or None
+    where the store cannot be read: the page then keeps them in the tab,
+    and the carts still sync."""
     try:
         from moy_webhost import StoreSystem
-        return StoreSystem(CARTS_DIR, services.rows if services is not None else None)
+        if services is None:
+            return StoreSystem(CARTS_DIR)
+        return StoreSystem(CARTS_DIR, services.rows, services.keys_changed)
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO settings: unavailable:", exc)
         return None
@@ -979,7 +1022,7 @@ class ImprovBoard:
                       time.ticks_diff(time.ticks_ms(), t0), "ms")
                 moy_net.wifi_mdns(self.name())
                 return st[4]
-            time.sleep_ms(250)
+            _wait_ms(250)
         print("ZERO improv: no answer from", ssid, "reason", moy_net.wifi_status()[5])
         connect(hostname=self.name())    # back onto a saved network, if one answers
         return None
@@ -1240,10 +1283,10 @@ def way_back(addon):
 #   3. A REQUEST LEAVES WHAT IT FOUND. What a session caches is bounded and
 #      given back when the session's asks stop (zero_wifi's networks, the
 #      system receiver's parts, an install's buffers and listing).
-LASTING = ("moy_carts", "cart_index", "cart_unpack", "moy_seed", "moy_store_base",
+LASTING = ("cart_index", "cart_unpack", "moy_seed", "moy_store_base",
            "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "zero_wifi",
            "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
-           "zero_svc", "app_keys", "zero_offline")
+           "zero_svc", "app_keys", "zero_offline", "zero_button")
 # The built-in modules those import inside a function. One costs no code,
 # but its first import takes a slot of sys.modules, and that table grows by
 # a block made wherever the heap then stands.
@@ -1294,6 +1337,8 @@ def start():
     # station's, and a base station keeps listening while nobody has set the
     # network up.
     services = SERVICES[0] = make_services()
+    import zero_button
+    button = zero_button.make_trigger()
     ip = connect(hostname=name)
     if ip is None:
         # NO WAY IN: host the setup AP instead of printing and giving up. A
@@ -1304,8 +1349,13 @@ def start():
         import zero_setup
         if services is not None:
             services.boot()
+        def _setup_turn():
+            if services is not None:
+                services.turn()
+            if button is not None and button.poll():
+                zero_button.enter(None)
         ip = zero_setup.run(WIFI_STORE, ZERO_STORE, SYSTEM_DIR, improv=improv,
-                            turn=services.turn if services is not None else None)
+                            turn=_setup_turn)
         if ip is None:
             return None
         me = identity()
@@ -1366,6 +1416,8 @@ def start():
     def turn():
         # The console boards poll between frames; this board HAS no frames, so
         # its loop is this and a short sleep.
+        if button is not None and button.poll():
+            zero_button.enter(host)
         host.poll()
         if services is not None:
             services.turn()
@@ -1411,11 +1463,46 @@ def pump():
     the REPL (which is how provision.sh and mpremote get the board back),
     and `pump()` there takes the loop up again on the heap as it stood,
     which is how the on-glass suite reads a serving board's heap between
-    two rounds (tests/glass/test_web.py's `look`)."""
+    two rounds (tests/glass/test_web.py's `look`).
+
+    A turn that raises is said on the serial line and the loop goes on, so
+    one failed turn (a MemoryError on the C3's one heap) never leaves the
+    board at the REPL, neither serving nor resetting. The same error again
+    is said once a second, not every turn.
+
+    Each turn feeds the kernel's task watchdog (native/moy_kernel/moy_wd.c),
+    as a console's frame does: a turn that never ends panics the board into
+    a crash record and a restart (the timeout is the board's sdkconfig.board).
+    The loop's end, Ctrl-C included, stops the feed, so the REPL is never
+    watched."""
     turn = _TURN[0]
-    while turn is not None:
-        turn()
-        time.sleep_ms(10)
+    said = [None, 0]
+    kernel = moy_kernel
+    try:
+        while turn is not None:
+            if kernel is not None:
+                kernel.feed()
+            try:
+                turn()
+            except Exception as exc:     # noqa: BLE001 -- the next turn retries
+                _turn_failed(exc, said)
+            time.sleep_ms(10)
+    finally:
+        if kernel is not None:
+            kernel.rest()
+
+
+def _turn_failed(exc, said):
+    """`exc` said, unless `said` (the last line and when) said it under a
+    second ago; a MemoryError collects first, so the next turn has the heap
+    back."""
+    if isinstance(exc, MemoryError):
+        gc.collect()
+    line = "ZERO turn ERR %s: %s" % (type(exc).__name__, exc)
+    now = time.ticks_ms()
+    if line != said[0] or time.ticks_diff(now, said[1]) >= 1000:
+        print(line)
+        said[0], said[1] = line, now
 
 
 def serve():

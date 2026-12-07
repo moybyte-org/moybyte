@@ -189,7 +189,8 @@ def test_the_driver_takes_the_port_exclusively():
     import inspect
     src = inspect.getsource(p4_autotest.P4Board.__init__)
     assert "self.ser.exclusive = True" in src
-    assert src.index("exclusive") < src.index("self.ser.open()")
+    assert src.index("exclusive") < src.index("self._open()")
+    assert "self.ser.open()" in inspect.getsource(p4_autotest.P4Board._open)
 
 
 # -- a console on the far end -------------------------------------------------
@@ -285,6 +286,9 @@ class WS:
                                          project=types.SimpleNamespace(pmem=None))
         self.homes = 0
         self.net_tps = None           # a lockstep rate, when a test sets one
+        self.presses = []             # (source, button, held), as set
+        self.input = types.SimpleNamespace(source=lambda name: types.SimpleNamespace(
+            set_button=lambda button, held: self.presses.append((name, button, held))))
 
     def perf_net(self):
         return self.net_tps
@@ -538,6 +542,33 @@ def test_the_counter_reads_what_the_PERF_line_reads(clock, rate):
     assert abs(got[False]["fps"] - rate) < 1.0, got
     assert got[False]["n"] == 4 and got[False]["phases"]["render"] is None
     assert got[True]["phases"]["render"] == 9.0
+
+
+def test_a_title_menu_is_pressed_past_before_the_measure(clock):
+    """A roster cart that opens on a title menu is measured in play: the
+    perf run presses A on its title and on its first row, as a player does,
+    and a cart with no menu is pressed nothing."""
+    import p4_perf
+    ws, wire, b = console(clock, fps=(30,))
+    p4_perf.measure(b, "Brick Siege", 4.0, lambda *x: None)
+    assert ws.presses == [("perf", "a", True), ("perf", "a", False)] * 2
+    ws, wire, b = console(clock, fps=(30,), titles=("Star Catcher",))
+    p4_perf.measure(b, "Star Catcher", 4.0, lambda *x: None)
+    assert ws.presses == []
+
+
+def test_every_seed_cart_with_a_title_menu_is_pressed_past():
+    """A seed cart that opens the lobby from its title has its start
+    presses in p4_perf.TITLE_START, or a perf run would measure its menu."""
+    import p4_perf
+    from pathlib import Path
+    menus = set()
+    for folder in sorted(Path("system_carts").glob("*.moy")):
+        src = "".join(p.read_text(encoding="utf-8")
+                      for p in folder.glob("main.*"))
+        if "moybyte.lobby()" in src:
+            menus.add(json.loads((folder / "manifest.json").read_text())["title"])
+    assert menus and menus == set(p4_perf.TITLE_START), menus
 
 
 def test_the_counter_names_a_lockstep_match(clock):

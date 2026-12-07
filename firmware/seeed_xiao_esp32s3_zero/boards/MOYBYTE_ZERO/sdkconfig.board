@@ -47,6 +47,16 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=y
 # replaces "something reached the glass".
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
+# No image check at a power-on: the bootloader reads and hashes the whole app
+# image (megabytes, at the flash's boot-time clock) before every boot, and a
+# power-on boot skips that and loads only the segments the app runs from RAM.
+# Every other reset -- a crash, a watchdog, the restart after an OTA write --
+# still checks it, so an image the flash corrupted is still caught there and
+# rollback still falls back; the OTA write is checked as it is written
+# (esp_ota_end). It is the bootloader's, so a board running an OTA keeps its
+# old one until a cable flash.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
+
 # --- TCP throughput: Espressif's "Iperf rank" set, which is ATOMIC ---------
 # Adopted verbatim from the Guition/T-Deck fragments, and this is the board
 # with the strongest claim on it: serving the wasm bundle IS its job. Measured
@@ -121,6 +131,24 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 # starts raising ValueError; the getter is unaffected.
 CONFIG_PM_ENABLE=
 
+# --- No PSRAM memtest at every boot -----------------------------------------
+# IDF's default writes and reads all 8 MB of the octal PSRAM before the app
+# starts ("Disable this for slightly faster startup"); the consoles and the P4s
+# boot without it, and this board's restart is its store going dark. The cost
+# is the boot's automatic bad-PSRAM detector.
+CONFIG_SPIRAM_MEMTEST=
+
+# --- The task watchdog: the serving loop's ----------------------------------
+# The store host's loop feeds it once a turn (device/zero_host.py's pump, over
+# native/moy_kernel/moy_wd.c, the consoles' #160 mechanism) and a timeout
+# PANICS, so a turn that never ends is a crash record and a restart into a
+# serving board, not a board hung until a power cycle; IDF's default only logs,
+# after 5 s. The timeout is the consoles': the waits a turn makes on purpose
+# (a dial, a socket's, a store write) feed it while it is armed, so it bounds
+# one stuck turn, and the loop's end (Ctrl-C to the REPL) stops watching.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
+
 # --- TLS in PSRAM -----------------------------------------------------------
 # mbedtls allocates through the IDF's own hook: with the default, every block
 # under SPIRAM_MALLOC_ALWAYSINTERNAL is internal SRAM. External puts all of
@@ -190,3 +218,18 @@ CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
 # without this line the row answers ABSENT. An app's service on this board
 # needs it (#256: Moy Mesh's node key), as the consoles' apps do.
 CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
+
+# --- TLS: what no peer of this image speaks ----------------------------------
+# The curves and the protocol features no peer uses go, as on the C3 Zero and
+# the consoles. Public certificates and key exchanges are P-256, P-384, P-521
+# and X25519 (the CA/Browser Forum's curves, all kept), the secure door's own
+# key is P-256 (native/moy_net/moy_tls_srv.c), and nothing here speaks DTLS,
+# which MicroPython's base turns on for its ssl module, or renegotiates a
+# session.
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n

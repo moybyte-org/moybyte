@@ -348,12 +348,14 @@ static mp_obj_t mod_open(mp_obj_t run_obj) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_open_obj, mod_open);
 
-// frame(run, ticks, dt, render, x, y, touch[, face[, room]]) -> QUIT | VIEW bits.
+// frame(run, ticks, dt, render, x, y, touch[, face[, room[, rows, n]]]) -> QUIT | VIEW bits.
 // With no ticks it only takes the pointer, whose press edge then waits for
 // the next tick (a paced run's frame that runs none).
 // The pointer is the console's, in the cart's coordinates; `face`, how the
 // run's ui frame draws (moy_play_in_t's); `room`, an app's ui frame (x, y, w,
-// h: its content_rect()), None for a game's whole canvas. A cart that raised
+// h: its content_rect()), None for a game's whole canvas; `rows`, the
+// frame's contacts besides the pointer in the cart's canvas, [x, y, id, flags]
+// each, `n` of them (moy_play_contacts). A cart that raised
 // raises RuntimeError with its own text, which is how the Player has always
 // captured a Lua cart's crash.
 static mp_obj_t mod_frame(size_t n_args, const mp_obj_t *a) {
@@ -371,6 +373,29 @@ static mp_obj_t mod_frame(size_t n_args, const mp_obj_t *a) {
         }
     }
     moy_play_input(run, &in);
+    if (n_args > 10) {
+        size_t cap;
+        mp_obj_t *rows;
+        mp_obj_get_array(a[9], &cap, &rows);
+        mp_int_t nc = mp_obj_get_int(a[10]);
+        if (nc < 0 || (size_t)nc > cap || nc > (mp_int_t)MOY_INPUT_CONTACTS) {
+            mp_raise_ValueError(MP_ERROR_TEXT("frame: n"));
+        }
+        moy_input_contact_t c[MOY_INPUT_CONTACTS];
+        for (mp_int_t i = 0; i < nc; i++) {
+            size_t k;
+            mp_obj_t *row;
+            mp_obj_get_array(rows[i], &k, &row);
+            if (k < 4) {
+                mp_raise_ValueError(MP_ERROR_TEXT("frame: a row of four"));
+            }
+            c[i].x = (int32_t)mp_obj_get_int(row[0]);
+            c[i].y = (int32_t)mp_obj_get_int(row[1]);
+            c[i].id = (uint32_t)mp_obj_get_int_truncated(row[2]);
+            c[i].flags = (uint8_t)mp_obj_get_int(row[3]);
+        }
+        moy_play_contacts(run, c, (uint8_t)nc);
+    }
     uint32_t out = 0;
     if (mp_obj_get_int(a[1]) <= 0) {
         return MP_OBJ_NEW_SMALL_INT(0);
@@ -388,7 +413,7 @@ static mp_obj_t mod_frame(size_t n_args, const mp_obj_t *a) {
     }
     return MP_OBJ_NEW_SMALL_INT(out);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_frame_obj, 7, 9, mod_frame);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_frame_obj, 7, 11, mod_frame);
 
 // end(run[, why]) -- the run's books closed; a stale handle is a no-op.
 static mp_obj_t mod_end(size_t n_args, const mp_obj_t *a) {
@@ -411,12 +436,13 @@ static mp_obj_t stack_obj(uint32_t v) {
 }
 
 // info([run]) -> (runtime, vm_free, why, frames, ticks, upcalls, ended,
-// error, stack_open, stack_frame, end_why, stop, vm_down, fit, stuck), the live run's
+// error, stack_open, stack_frame, end_why, stop, vm_down, fit, stuck, say), the live run's
 // or the last one's (`stop`: the launch's stop verdict, "stops" or the clause
 // that kept the VM; `vm_down`: it ran with the VM stopped; `fit`: the
 // verdict's fit check with the VM up -- (need, need_block, free, largest,
 // freed) bytes, `freed` what the stop would give back -- or None when it did not reach one; `stuck`: the runaway
-// watch ended a tick); None when
+// watch ended a tick; `say`: the panel words a stopped run failed under,
+// moy_play_fail's, -1 its error's own); None when
 // there is none. `upcalls` is a tuple by class: CONSOLE, APP, DRIVER,
 // SERVICE, REFUSED; the two stack readings are moy_play.stack()'s, taken
 // after the open and after the last frame, None off a board.
@@ -440,7 +466,7 @@ static mp_obj_t mod_info(size_t n_args, const mp_obj_t *a) {
         }
         fit = mp_obj_new_tuple(5, f);
     }
-    mp_obj_t t[15] = {
+    mp_obj_t t[16] = {
         mp_obj_new_str(i.runtime, strlen(i.runtime)),
         mp_obj_new_bool(i.vm_free),
         mp_obj_new_str(why, strlen(why)),
@@ -456,8 +482,9 @@ static mp_obj_t mod_info(size_t n_args, const mp_obj_t *a) {
         mp_obj_new_bool(i.vm_down),
         fit,
         mp_obj_new_bool(i.stuck),
+        MP_OBJ_NEW_SMALL_INT(i.say),
     };
-    return mp_obj_new_tuple(15, t);
+    return mp_obj_new_tuple(16, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_info_obj, 0, 1, mod_info);
 

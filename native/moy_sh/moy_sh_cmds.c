@@ -1,12 +1,14 @@
 // moy_sh_cmds: the shell's C core built-ins (docs/os_2026-11/system.md
 // section 1): the file commands over the store (find and du among them), the
 // text tools (head, tail, wc, grep, sort, uniq, cut, tr, tee, xxd, md5sum and
-// sha256sum), and ps, free, df, log/dmesg, reboot, date, sleep, clear and
-// help over the host's tables. Each is one function taking dash's (argc,
-// argv), its options read with dash's nextopt, writing through dash's output
-// to the process's descriptors, so redirection and pipes reach it as they
-// reach any built-in. They keep working while the VM is stopped: nothing here
-// calls into Python.
+// sha256sum), ps, free, df, log/dmesg, reboot, date, sleep, clear and help
+// over the host's tables, and uptime, hostname, ifconfig, nslookup and ping
+// over the kernel's clock, its station and lwIP. Each is one function taking
+// dash's (argc, argv), its options read with dash's nextopt, writing through
+// dash's output to the process's descriptors, so redirection and pipes reach
+// it as they reach any built-in. They keep working while the VM is stopped:
+// what only the console knows (neofetch's rows, hostname's name) is read from
+// its /proc/console, and nothing else calls into Python.
 
 #include <ctype.h>
 #include <errno.h>
@@ -25,6 +27,7 @@
 #include "system.h"
 
 #include "moy_sh_int.h"
+#include "moy_sh_app.h"
 #include "../moy_kernel/moy_proc_exit.h"
 #include "moy_fs.h"
 #include "moy_vol.h"
@@ -36,6 +39,9 @@
 #include "mbedtls/sha256.h"
 
 #define CMD_BUF 4096
+
+// The text apps (moy_sh_app.c), which a harness without them leaves out.
+#pragma weak moy_sh_app_find
 
 // --- helpers ----------------------------------------------------------------
 
@@ -2417,26 +2423,57 @@ static int datecmd(int argc, char **argv) {
     return 0;
 }
 
-static int sleepcmd(int argc, char **argv) {
+// `a` as a count or as seconds to the millisecond (a figure past the third
+// dropped), in thousandths into *v (THOUSANDTHS_PAST past 4,000,000): 0,
+// else 1 when it is no number.
+#define THOUSANDTHS_PAST 4100000000u
+
+static int thousandths(const char *a, uint32_t *v) {
+    uint32_t n = 0, unit = 0;           // a figure's weight once past the point
+    const char *p = a;
+    for (; *p != '\0'; p++) {
+        unsigned d = (unsigned)(*p - '0');
+        if (*p == '.' && unit == 0) {
+            unit = 1000u;
+        } else if (d > 9u) {
+            return 1;
+        } else if (unit == 0) {
+            n = n > 400000000u ? THOUSANDTHS_PAST : n * 10u + d * 1000u;
+        } else {
+            n += d * (unit /= 10u);
+        }
+    }
+    *v = n;
+    return p == a;
+}
+
+// A nap of `ms`, the host's sleep (which parks a runner's run): 0, or
+// MOY_PROC_INTERRUPTED at Ctrl-C.
+static int nap(int ms) {
     moy_sh_t *s = moy_sh_cur;
+    if (s->host.sleep_ms != NULL) {
+        s->host.sleep_ms(s->host.ctx, ms);
+    }
+    if (moy_sh_poll()) {
+        s->interrupt = 1;
+        return MOY_PROC_INTERRUPTED;
+    }
+    return 0;
+}
+
+static int sleepcmd(int argc, char **argv) {
     if (argc != 2) {
         return moy_sh_fail("usage: sleep SECONDS");
     }
-    char *end;
-    double secs = strtod(argv[1], &end);
-    if (end == argv[1] || *end || secs < 0) {
+    uint32_t ms;
+    if (thousandths(argv[1], &ms)) {
         return moy_sh_fail("sleep: %s: not a number", argv[1]);
     }
-    long ms = (long)(secs * 1000.0);
     flushall();
     while (ms > 0) {
         int step = ms > 50 ? 50 : (int)ms;
-        if (s->host.sleep_ms != NULL) {
-            s->host.sleep_ms(s->host.ctx, step);
-        }
-        ms -= step;
-        if (moy_sh_poll()) {
-            moy_sh_cur->interrupt = 1;
+        ms -= (uint32_t)step;
+        if (nap(step) != 0) {
             return MOY_PROC_INTERRUPTED;
         }
     }
@@ -2479,6 +2516,42 @@ extern const uint32_t moy_theme_moy64[64];
 #define FETCH_LOGO_ROWS 8
 #define FETCH_GAP 3                     // between the logo and the rows
 #define FETCH_ACCENT 14                 // the title's and the labels' base colour
+
+// The kernel's clock, microseconds since boot: esp_timer's on a board, else a
+// harness's stand-in (moy_sh_now_us), else the machine's monotonic clock.
+#ifndef MOY_SH_FETCH_CHIP
+#pragma weak moy_sh_now_us
+#endif
+
+static uint64_t now_us(void) {
+#ifdef MOY_SH_FETCH_CHIP
+    return (uint64_t)esp_timer_get_time();
+#else
+    if (moy_sh_now_us != NULL) {
+        return (uint64_t)moy_sh_now_us();
+    }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+#endif
+}
+
+// The time since boot as neofetch's Uptime row and uptime say it.
+static void up_text(char *v) {
+    unsigned long up = (unsigned long)(now_us() / 60000000u);
+    if (up >= 24u * 60u) {
+        snprintf(v, FETCH_VALUE, "%lud %luh %lum", up / 1440u, up / 60u % 24u, up % 60u);
+    } else if (up >= 60u) {
+        snprintf(v, FETCH_VALUE, "%luh %lum", up / 60u, up % 60u);
+    } else {
+        snprintf(v, FETCH_VALUE, "%lum", up);
+    }
+}
+
+static void quad(char *out, uint32_t a) {        // network order: the first octet lowest
+    snprintf(out, 16, "%u.%u.%u.%u", (unsigned)(a & 0xFFu), (unsigned)((a >> 8) & 0xFFu),
+             (unsigned)((a >> 16) & 0xFFu), (unsigned)(a >> 24));
+}
 
 // Moy, the mascot: chrome.py's "moy" sprite ('.' clear, a hex digit a base
 // colour), drawn two pixels a cell with half blocks, its clear last column
@@ -2749,15 +2822,7 @@ static int neofetchcmd(int argc, char **argv) {
     esp_chip_info_t chip;
     esp_chip_info(&chip);
     snprintf(v, FETCH_VALUE, "%s, %d cores", CONFIG_IDF_TARGET, chip.cores);
-    v = fetch_add(f, "Uptime", 7);
-    unsigned long up = (unsigned long)(esp_timer_get_time() / 60000000);
-    if (up >= 24u * 60u) {
-        snprintf(v, FETCH_VALUE, "%lud %luh %lum", up / 1440u, up / 60u % 24u, up % 60u);
-    } else if (up >= 60u) {
-        snprintf(v, FETCH_VALUE, "%luh %lum", up / 60u, up % 60u);
-    } else {
-        snprintf(v, FETCH_VALUE, "%lum", up);
-    }
+    up_text(fetch_add(f, "Uptime", 7));
 #else
     snprintf(v, FETCH_VALUE, "%s", MOY_SH_MACHINE);
 #endif
@@ -2776,9 +2841,7 @@ static int neofetchcmd(int argc, char **argv) {
     if (moy_net_link != NULL && moy_net_link(&ip) && ip != 0) {
         v = fetch_add(f, "IP", 2);
         if (v != NULL) {
-            snprintf(v, FETCH_VALUE, "%u.%u.%u.%u", (unsigned)(ip & 0xFF),
-                     (unsigned)((ip >> 8) & 0xFF), (unsigned)((ip >> 16) & 0xFF),
-                     (unsigned)(ip >> 24));
+            quad(v, ip);
         }
     }
     fetch_console(f, text, tn, "wifi", "WiFi", 8);
@@ -2836,6 +2899,334 @@ static int neofetchcmd(int argc, char **argv) {
     return 0;
 }
 
+// -- the kernel's clock, its name and the network -------------------------------------
+//
+// uptime and hostname, and ifconfig, nslookup and ping over the kernel's
+// station and lwIP (native/moy_net/moy_net.h, the shell's network commands),
+// each taken weakly: a build with no network (the browser's shell, the
+// simulator) links, and its commands say so; the suite's harness gives a
+// stand-in (host/net_fake.c). A command that needs the link holds the radio
+// for its run (moy_wifi_shell_hold, on the console's task through the
+// session's hop) and waits for an address while the station dials, at most
+// MOY_NET_DIAL_MS. Every wait is a nap, which parks a runner's run, never a
+// blocking call, so the frame goes on and Ctrl-C ends it at the next look.
+// What it holds outside the session (the hold, the echo socket) is its
+// process block's END (moy_sh_pend), so it goes on every way out, a writer
+// ended mid-line included.
+
+// The same in milliseconds, for waits: a difference of two is right across
+// the 49 days it wraps in.
+static uint32_t now_ms(void) {
+    return (uint32_t)(now_us() / 1000u);
+}
+
+// moy_net.h's, declared here as moy_net_link is (dash's shim reaches this file)
+enum { NET_DOWN, NET_IDLE, NET_JOINING, NET_JOINED };   // its MOY_WIFI_*
+int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]);
+int moy_wifi_shell_hold(int on);
+int moy_net_resolve(const char *name);
+int moy_net_resolved(int q, uint32_t *ip);
+int moy_net_echo_open(void);
+int moy_net_echo_send(int fd, uint32_t ip, uint16_t id, uint16_t seq);
+int moy_net_echo_recv(int fd, uint32_t ip, uint16_t id, uint16_t *seq, uint8_t *ttl);
+void moy_net_echo_close(int fd);
+#pragma weak moy_wifi_info
+#pragma weak moy_wifi_shell_hold
+#pragma weak moy_net_resolve
+#pragma weak moy_net_resolved
+#pragma weak moy_net_echo_open
+#pragma weak moy_net_echo_send
+#pragma weak moy_net_echo_recv
+#pragma weak moy_net_echo_close
+
+#define NET_POLL_MS 10                  // the wait between two looks
+#define NET_DIAL_MS 16000u              // moy_net.h's MOY_NET_DIAL_MS
+#define NET_ANSWER_MS 15000u            // a name's answer, at most
+#define NET_NONE 101                    // moy_net.h's MOY_NET_ENET
+#define PING_EVERY_MIN_MS 200u          // -i, at least (each other above 0)
+#define PING_SECS_MAX 3600u             // -i and -W, at most
+#define PING_COUNT_MAX 4000000u         // -c, at most
+
+// The time since boot, as neofetch's Uptime row says it.
+static int uptimecmd(int argc, char **argv) {
+    if (argc != 1) {
+        return moy_sh_fail("usage: %s", argv[0]);
+    }
+    char v[FETCH_VALUE];
+    up_text(v);
+    out1fmt("up %s\n", v);
+    return 0;
+}
+
+// The console's network name, the one its SSH server and mDNS announce
+// (runtime/system/ssh_service.py's hostname: Settings' Name, else
+// moybyte-XXXX), read from /proc/console as neofetch's title is. The
+// console's VM keeps it, so with the VM stopped there is none to say; it is
+// set as Settings' Name.
+static int hostnamecmd(int argc, char **argv) {
+    moy_sh_t *s = moy_sh_cur;
+    if (argc != 1) {
+        return moy_sh_fail("usage: %s", argv[0]);
+    }
+    char *text = NULL, name[FETCH_VALUE];
+    size_t n = 0;
+    if (s->host.vread == NULL || s->host.vread(s->host.ctx, "/proc/console", &text, &n) != 0) {
+        text = NULL;
+    }
+    int got = text != NULL && console_row(text, n, "name", name, sizeof name);
+    moy_sh_hfree(text);
+    if (!got) {
+        return moy_sh_fail("hostname: needs the console");
+    }
+    out1fmt("%s\n", name);
+    return 0;
+}
+
+static int ifconfigcmd(int argc, char **argv) {
+    if (argc > 2 || (argc == 2 && strcmp(argv[1], "wlan0") != 0)) {
+        return argc == 2 ? moy_sh_fail("ifconfig: %s: no such interface", argv[1])
+                         : moy_sh_fail("usage: ifconfig [wlan0]");
+    }
+    if (moy_wifi_info == NULL) {
+        return moy_sh_fail("%s: this console has no network", argv[0]);
+    }
+    static const char *const state[] = {
+        "down", "up, not connected", "up, connecting to ", "up, connected to ",
+    };
+    char ssid[33], a[4][16];
+    uint32_t addr[4];
+    uint8_t m[6];
+    int st = moy_wifi_info(ssid, addr, m) & 3;
+    out1fmt("wlan0: %s%s\n", state[st], st >= NET_JOINING ? ssid : "");
+    if (st == NET_JOINED) {
+        for (int i = 0; i < 4; i++) {
+            quad(a[i], addr[i]);
+        }
+        out1fmt("  inet %s  netmask %s  gateway %s\n", a[0], a[1], a[2]);
+        if (addr[3] != 0) {
+            out1fmt("  dns %s\n", a[3]);
+        }
+    }
+    if (m[0] | m[1] | m[2] | m[3] | m[4] | m[5]) {
+        out1fmt("  ether %02x:%02x:%02x:%02x:%02x:%02x\n", m[0], m[1], m[2], m[3], m[4], m[5]);
+    }
+    return 0;
+}
+
+// A network command's run: the radio's hold and the echo socket, which its
+// END gives back.
+typedef struct {
+    int held;
+    int fd;                             // -1 none
+} net_run_t;
+
+static void hold_here(void *arg) {
+    int *on = arg;
+    *on = moy_wifi_shell_hold(*on) == 0;
+}
+
+static void net_end(void *p) {
+    net_run_t *n = p;
+    if (n->fd >= 0) {
+        moy_net_echo_close(n->fd);
+    }
+    if (n->held) {
+        int off = 0;
+        moy_sh_hop(moy_sh_cur, hold_here, &off);
+    }
+}
+
+// The run of `cmd` with the link up and `name`'s address in *ip: the radio
+// held, its address waited for while the station dials, then the name asked
+// (NET_ANSWER_MS at most). NULL when there is none, *r then the command's
+// exit (`bad`, said) or MOY_PROC_INTERRUPTED.
+static net_run_t *net_up(const char *cmd, const char *name, uint32_t *ip, int bad, int *r) {
+    *r = bad;
+    if (moy_wifi_info == NULL || moy_net_echo_close == NULL) {
+        moy_sh_fail("%s: this console has no network", cmd);
+        return NULL;
+    }
+    net_run_t *n = moy_sh_palloc(sizeof *n);
+    if (n == NULL) {
+        moy_sh_fail("%s: out of memory", cmd);
+        return NULL;
+    }
+    n->fd = -1;
+    n->held = 1;
+    moy_sh_pend(n, net_end);
+    moy_sh_hop(moy_sh_cur, hold_here, &n->held);
+    int q = 0;                          // the name's query once the link is up
+    uint32_t t0 = now_ms();
+    for (;;) {
+        if (q == 0) {
+            char ssid[33];
+            uint32_t addr[4];
+            uint8_t mac[6];
+            int st = moy_wifi_info(ssid, addr, mac);
+            if (st == NET_JOINED) {
+                q = moy_net_resolve(name);
+                t0 = now_ms();
+            } else if (st != NET_JOINING || now_ms() - t0 >= NET_DIAL_MS) {
+                q = -NET_NONE;
+            }
+        }
+        if (q > 0) {
+            int k = moy_net_resolved(q, ip);
+            if (k > 0) {
+                *r = 0;
+                return n;
+            }
+            q = k < 0 ? k : now_ms() - t0 >= NET_ANSWER_MS ? -ETIMEDOUT : q;
+        }
+        if (q < 0) {
+            if (q == -NET_NONE) {
+                moy_sh_fail("%s: no network", cmd);
+            } else {
+                moy_sh_fail("%s: %s: %s", cmd, name, q == -EBUSY ? "busy"
+                            : q == -ETIMEDOUT ? "timed out" : "not found");
+            }
+            break;
+        }
+        int k = nap(NET_POLL_MS);
+        if (k != 0) {
+            *r = k;
+            break;
+        }
+    }
+    moy_sh_pfree(n);
+    return NULL;
+}
+
+static int nslookupcmd(int argc, char **argv) {
+    if (argc != 2 || argv[1][0] == '-') {
+        return moy_sh_fail("usage: nslookup NAME");
+    }
+    int r;
+    uint32_t ip, addr[4];
+    net_run_t *n = net_up(argv[0], argv[1], &ip, 1, &r);
+    if (n == NULL) {
+        return r;
+    }
+    char ssid[33], a[16];
+    uint8_t mac[6];
+    moy_wifi_info(ssid, addr, mac);
+    if (addr[3] != 0) {
+        quad(a, addr[3]);
+        out1fmt("Server:\t\t%s\nAddress:\t%s#53\n\n", a, a);
+    }
+    quad(a, ip);
+    out1fmt("Name:\t%s\nAddress: %s\n", argv[1], a);
+    moy_sh_pfree(n);
+    return 0;
+}
+
+// ping's figures, which it ends with in iputils' lines (min, avg and max:
+// no mdev).
+typedef struct {
+    uint32_t sent, got, lo, hi, start;
+    uint64_t sum;
+} ping_t;
+
+static void ping_end(const ping_t *p, const char *host) {
+    out1fmt("\n--- %s ping statistics ---\n%u packets transmitted, %u received, "
+            "%u%% packet loss, time %ums\n", host, (unsigned)p->sent, (unsigned)p->got,
+            (unsigned)((p->sent - p->got) * 100u / p->sent), (unsigned)(now_ms() - p->start));
+    if (p->got != 0) {
+        uint32_t avg = (uint32_t)(p->sum / p->got);
+        out1fmt("rtt min/avg/max = %u.%03u/%u.%03u/%u.%03u ms\n", (unsigned)(p->lo / 1000u),
+                (unsigned)(p->lo % 1000u), (unsigned)(avg / 1000u), (unsigned)(avg % 1000u),
+                (unsigned)(p->hi / 1000u), (unsigned)(p->hi % 1000u));
+    }
+}
+
+// ping [-c COUNT] [-i INTERVAL] [-W TIMEOUT] HOST: an ICMP echo every
+// INTERVAL seconds (1, at least 0.2), each reply waited for TIMEOUT seconds
+// (1), until COUNT (at most PING_COUNT_MAX) or Ctrl-C, printed in iputils'
+// lines (numeric, as its -n; each time to the microsecond). One echo is out
+// at a time: the next goes at its interval or, when its reply is later, once
+// that reply is in or its TIMEOUT is up. It exits 0 with a reply, 1 with none
+// and 2 for an error.
+static int pingcmd(int argc, char **argv) {
+    (void)argc;
+    uint32_t count = UINT32_MAX, every = 1000u, wait = 1000u;
+    int c;
+    while ((c = nextopt("c:i:W:")) != '\0') {
+        uint32_t v;                     // thousandths: of a count, or milliseconds
+        int bad = thousandths(optionarg, &v);
+        if (bad || v < (c == 'i' ? PING_EVERY_MIN_MS : 1u)
+            || v > (c == 'c' ? PING_COUNT_MAX * 1000u : PING_SECS_MAX * 1000u)
+            || (c == 'c' && v % 1000u != 0)) {
+            moy_sh_fail("ping: -%c %s: %s", c, optionarg, bad ? "not a number" : "out of range");
+            return 2;
+        }
+        *(c == 'c' ? &count : c == 'i' ? &every : &wait) = c == 'c' ? v / 1000u : v;
+    }
+    const char *host = argptr[0];
+    if (host == NULL || argptr[1] != NULL) {
+        moy_sh_fail("usage: ping [-c COUNT] [-i INTERVAL] [-W TIMEOUT] HOST");
+        return 2;
+    }
+    int r;
+    uint32_t ip;
+    net_run_t *n = net_up(argv[0], host, &ip, 2, &r);
+    if (n == NULL) {
+        return r;
+    }
+    n->fd = moy_net_echo_open();
+    if (n->fd < 0) {
+        moy_sh_fail("ping: no socket");
+        moy_sh_pfree(n);
+        return 2;
+    }
+    char at[16];
+    quad(at, ip);
+    out1fmt("PING %s (%s) 56(84) bytes of data.\n", host, at);
+    flushall();
+    ping_t p = { 0, 0, UINT32_MAX, 0, now_ms(), 0 };
+    uint16_t id = (uint16_t)((uintptr_t)n >> 2), seq = 0;     // this run's echoes
+    uint32_t next = p.start, out = 0;   // the awaited echo's send time (us)
+    int open = 0;
+    while (r == 0) {
+        if (!open && p.sent < count && (int32_t)(now_ms() - next) >= 0) {
+            seq = (uint16_t)++p.sent;
+            out = (uint32_t)now_us();
+            open = 1;
+            next = now_ms() + every;
+            if (moy_net_echo_send(n->fd, ip, id, seq) < 0) {
+                moy_sh_fail("ping: %s: no route", at);
+                r = 2;
+                break;
+            }
+        }
+        uint16_t got;
+        uint8_t ttl;
+        int k;
+        while ((k = moy_net_echo_recv(n->fd, ip, id, &got, &ttl)) > 0) {
+            if (!open || got != seq) {
+                continue;                   // late, or a duplicate
+            }
+            uint32_t us = (uint32_t)now_us() - out;
+            open = 0;
+            p.got++;
+            p.sum += us;
+            p.lo = us < p.lo ? us : p.lo;
+            p.hi = us > p.hi ? us : p.hi;
+            out1fmt("%d bytes from %s: icmp_seq=%u ttl=%u time=%u.%03u ms\n", k, at,
+                    (unsigned)got, (unsigned)ttl, (unsigned)(us / 1000u), (unsigned)(us % 1000u));
+            flushall();
+        }
+        if (open && (uint32_t)now_us() - out >= wait * 1000u) {
+            open = 0;                       // lost
+        }
+        if ((p.sent >= count && !open) || (r = nap(NET_POLL_MS)) != 0) {
+            break;
+        }
+    }
+    ping_end(&p, host);
+    moy_sh_pfree(n);
+    return r != 0 ? r : p.got != 0 ? 0 : 1;
+}
+
 static int helpcmd(int argc, char **argv);
 
 // Sorted by name (moy_sh_core_builtin searches it).
@@ -2856,6 +3247,8 @@ static const struct builtincmd core[] = {
     { "grep", grepcmd, BUILTIN_REGULAR },
     { "head", headcmd, BUILTIN_REGULAR },
     { "help", helpcmd, BUILTIN_REGULAR },
+    { "hostname", hostnamecmd, BUILTIN_REGULAR },
+    { "ifconfig", ifconfigcmd, BUILTIN_REGULAR },
     { "less", appcmd, BUILTIN_REGULAR },
     { "log", logcmd, BUILTIN_REGULAR },
     { "ls", lscmd, BUILTIN_REGULAR },
@@ -2864,6 +3257,8 @@ static const struct builtincmd core[] = {
     { "more", appcmd, BUILTIN_REGULAR },
     { "mv", mvcmd, BUILTIN_REGULAR },
     { "neofetch", neofetchcmd, BUILTIN_REGULAR },
+    { "nslookup", nslookupcmd, BUILTIN_REGULAR },
+    { "ping", pingcmd, BUILTIN_REGULAR },
     { "ps", pscmd, BUILTIN_REGULAR },
     { "reboot", rebootcmd, BUILTIN_REGULAR },
     { "rm", rmcmd, BUILTIN_REGULAR },
@@ -2879,6 +3274,7 @@ static const struct builtincmd core[] = {
     { "tr", trcmd, BUILTIN_REGULAR },
     { "uname", unamecmd, BUILTIN_REGULAR },
     { "uniq", uniqcmd, BUILTIN_REGULAR },
+    { "uptime", uptimecmd, BUILTIN_REGULAR },
     { "vi", appcmd, BUILTIN_REGULAR },
     { "view", appcmd, BUILTIN_REGULAR },
     { "vim", appcmd, BUILTIN_REGULAR },
@@ -2918,26 +3314,79 @@ int moy_sh_core_names(moy_sh_ent_fn fn, void *arg, const char *prefix) {
     return 0;
 }
 
+#define HELP_ROLES 64                   // the service commands `help` asks the host about
+
+typedef struct {
+    moy_sh_t *s;
+    int col;
+    int nroles;
+    unsigned char served[HELP_ROLES];   // per host.roles entry: does this host serve it?
+} help_t;
+
+// Does this host serve `name`? A core command over a host entry the host
+// left NULL answers that it is not here, as a service command the host
+// says it does not serve (host.serves) answers "not served here".
+static int help_served(help_t *h, const char *name) {
+    const moy_sh_host_t *host = &h->s->host;
+    const struct builtincmd *c = moy_sh_core_builtin(name);
+    if (c != NULL) {
+        if (c->builtin == appcmd) {
+            return host->app != NULL && moy_sh_app_find != NULL && moy_sh_app_find(name) != NULL;
+        }
+        if (c->builtin == logcmd) {
+            return host->log != NULL;
+        }
+        if (c->builtin == rebootcmd) {
+            return host->reboot != NULL;
+        }
+        if (c->builtin == freecmd) {
+            return host->mem != NULL;
+        }
+        return 1;
+    }
+    for (int i = 0; i < h->nroles; i++) {
+        if (strcmp(host->roles[i], name) == 0) {
+            return h->served[i];
+        }
+    }
+    return 1;
+}
+
 static int help_name(void *arg, const char *name, int is_dir, uint32_t size) {
-    int *col = arg;
+    help_t *h = arg;
     (void)is_dir;
     (void)size;
-    out1fmt("%s%s", *col ? " " : "", name);
-    *col += (int)strlen(name) + 1;
-    if (*col > 60) {
+    if (!help_served(h, name)) {
+        return 0;
+    }
+    out1fmt("%s%s", h->col ? " " : "", name);
+    h->col += (int)strlen(name) + 1;
+    if (h->col > 60) {
         out1c('\n');
-        *col = 0;
+        h->col = 0;
     }
     return 0;
 }
 
+// The commands this host serves: the shell's, the C core's it has the
+// entries for, and the service commands it says it serves.
 static int helpcmd(int argc, char **argv) {
-    int col = 0;
+    moy_sh_t *s = moy_sh_cur;
+    help_t h;
     (void)argc;
     (void)argv;
+    memset(&h, 0, sizeof h);
+    h.s = s;
+    while (s->host.roles != NULL && h.nroles < HELP_ROLES && s->host.roles[h.nroles] != NULL) {
+        h.nroles++;
+    }
+    memset(h.served, 1, sizeof h.served);
+    if (s->host.serves != NULL && h.nroles > 0) {
+        s->host.serves(s->host.ctx, h.nroles, s->host.roles, h.served);
+    }
     out1str("The shell's commands (installed commands are in /bin):\n");
-    moy_sh_complete(moy_sh_cur, "", help_name, &col);
-    if (col) {
+    moy_sh_complete(s, "", help_name, &h);
+    if (h.col) {
         out1c('\n');
     }
     return 0;

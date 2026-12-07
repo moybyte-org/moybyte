@@ -244,6 +244,10 @@ extern moy_flush_state_t moy_flush;
 // task simply waits on kick_sem until the board's first kick.
 bool moy_flush_start(const moy_flush_ops_t *ops);
 
+// The internal SRAM the bounce slots hold now, in bytes (the heap's
+// allocated sizes): the memory meter's display bands (moy_kernel.bands).
+size_t moy_flush_sram(void);
+
 // Stop the feeder and free the bounce slots before the transport goes away
 // under them (deinit). The caller drains first. The semaphores are kept, as
 // they are across a soft reset.
@@ -303,6 +307,26 @@ bool moy_flush_gate_open(void);
 void moy_flush_gate_take(void);
 void moy_flush_gate_give(void);
 void moy_flush_gate_stats(uint32_t *n, uint32_t *us);
+
+// THE LEND: the kernel's boot animation (native/moy_kernel/moy_boot_play.c)
+// borrows the engine from first light until it hands the glass over, while
+// the VM boots beside it. lend() gives the engine to the CALLING task: its
+// kick, drain, kdrain, reset and take_err run as ever, and every other task's
+// are answered without touching the engine -- a kick keeps its framebuffer
+// as the frame owed to the glass and returns, a drain or kdrain answers a
+// clean frame, reset does nothing, take_err answers ESP_OK, stop answers
+// false. The console therefore boots, draws and "ships" at its own pace and
+// never waits on the animation. lend_back() takes the owed frame (its rows
+// into *rows) and clears it, which the owner ships and asks again; with none
+// owed it ends the lend, in the same critical section a kick records in, so
+// no frame falls between the two. Never call either from a panel's VM-facing
+// verb.
+void moy_flush_lend(void);
+const uint8_t *moy_flush_lend_back(int *rows);
+// Bounce slot `i` (NULL: none) and its bytes into *n. The task the engine is
+// lent to may draw into the slots its own band verb does not write: the
+// feeder, the only other writer, is idle the whole lend.
+uint8_t *moy_flush_slot(int i, size_t *n);
 
 // The (flushes, last_flush_us) and (pump, idle, gaps, feed, bands, blocked,
 // timeouts, errs, stopfails) tuples both boards export verbatim. `bands` is

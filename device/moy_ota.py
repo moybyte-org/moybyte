@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   poll_online                      report the link, dialling saved credentials first; never waits
 #   OtaUpdater                       the Settings screens' updater, over the kernel's
-#   C6Updater                        the companion radio's updater (the P4s)
+#   C6Updater                        the companion radio's updater: moy_ota_c6.py (the P4s)
 #   verify_sig                       does a signature sign the payload (the reference)
 """The firmware's identity and the updater's Python face.
 
@@ -95,7 +95,7 @@ BOARD_NAMES = {"tdeck": "T-Deck Plus", "p4": "Waveshare P4 7″", "guition_s3": 
 #   FIRMWARE_VERSION -- monotonic build number, bumped per stable release. `make release`
 #       (tools/release.py) owns it: the merge of dev into master IS the release, so the
 #       bump rides that merge rather than whichever commit happened to land last.
-#       Unstable (beta) builds ignore it and stamp a build epoch, so every nightly beta
+#       Unstable (beta) builds ignore it and stamp a build epoch, so every beta
 #       reads as newer than the last for anyone on the beta channel.
 #   FIRMWARE_CHANNEL -- "stable" (master) or "unstable" (dev/beta). The build STAMPS this
 #       (and the version) via a generated `_ota_build` module from MOYBYTE_OTA_CHANNEL, so
@@ -111,16 +111,30 @@ FIRMWARE_VERSION = 22            # v22: the browser player fits a page that embe
 FIRMWARE_NAME = "0.21.1"
 FIRMWARE_CHANNEL = "stable"
 FIRMWARE_LABEL = None
+#   FIRMWARE_DEV -- a DEV BUILD: one built with no channel chosen
+#       (MOYBYTE_OTA_CHANNEL unset: a worktree's, a board pass's), which no
+#       release publishes. Its OTA follows its channel stamp as any image's
+#       does; its own index is the dev channel's (DEV_INDEX), never a
+#       release's, whose official carts are that release's tree's.
+FIRMWARE_DEV = False
 try:
     import _ota_build                                    # written by build.sh (gitignored)
     FIRMWARE_CHANNEL = getattr(_ota_build, "CHANNEL", FIRMWARE_CHANNEL) or FIRMWARE_CHANNEL
     FIRMWARE_VERSION = int(getattr(_ota_build, "VERSION", FIRMWARE_VERSION))
     FIRMWARE_LABEL = getattr(_ota_build, "LABEL", None) or FIRMWARE_LABEL
     BOARD = getattr(_ota_build, "BOARD", BOARD) or BOARD
+    FIRMWARE_DEV = getattr(_ota_build, "DEV", False) is True
 except Exception:
     pass
 
 OWN_INDEX = "carts-%s.json"      # tools/web_pack.py's INDEX_NAME, beside the manifest
+# The dev channel's index: dev's official carts, signed with the release key,
+# which the dev site's deploy publishes (tools/site_local.sh, web_pack.dev_index)
+# and a dev build and the dev site's player read as their own.
+DEV_INDEX = "https://os.moybyte.com/dev/official/" + OWN_INDEX
+# The site whose install page puts an image on by cable: a board with no OTA
+# slot (the C3 Zero) is sent there for every next one (OtaUpdater.site).
+SITE = "https://os.moybyte.com/"
 OTA_CFG_NAME = "ota.json"        # <update_dir>/ota.json -> {"channels": {"stable": url, ...}}
 
 # Where each channel lives when the card says nothing. The two branches publish
@@ -180,6 +194,12 @@ INSTALL_CHUNK = 32768            # a copied image's bytes per painted frame
 IMAGE_MAGIC = 0xE9               # an ESP32 app image's first byte
 
 # moy_net's sinks and phases (native/moy_net/moy_ota.h).
+# A manifest's image that installs by cable (check_online's `cable`): the
+# board has no OTA slot and its store is kept, or the image needs another
+# partition table (its `layout`, tools/ota_layout.py) and the store starts
+# fresh (owner, 2026-12-04). moy_ota.h's MOY_OTA_CABLE and MOY_OTA_FRESH.
+CABLE_KEEP = "keep"
+CABLE_FRESH = "fresh"
 SINK_SLOT = 1
 SINK_C6 = 2
 _VERIFIED = 2
@@ -206,6 +226,7 @@ class OtaUpdater(SlotHealth):
         self.path = None          # the image being installed, or a *_STAGED marker
         self.error = None         # the last failure (what the screen shows)
         self.absent = False       # the channel has nothing for this board yet
+        self.cable = None         # CABLE_KEEP / CABLE_FRESH: the last manifest installs by cable
         self.from_card = False    # where the last manifest url came from
         self._manifest_text = None
         self.joining = False      # the link is being dialled; check_online asks again
@@ -231,8 +252,18 @@ class OtaUpdater(SlotHealth):
         except Exception:
             return False
 
+    def site(self):
+        """Where a board with no OTA slot gets every next image, by cable:
+        the site (`SITE`), whose install page has the board's update image;
+        None where an update goes on over the air. A fact of the board, where
+        `cable` is the verdict on the last manifest checked."""
+        return None if self.available() else SITE
+
     def version(self):
         return FIRMWARE_VERSION
+
+    def board(self):
+        return BOARD
 
     def channel(self):
         return FIRMWARE_CHANNEL
@@ -437,11 +468,15 @@ class OtaUpdater(SlotHealth):
 
     def own_index(self):
         """The index this console's release publishes beside its manifest,
-        `carts-<board>.json`, which lists the browser console add-on for each
-        page this board's images name (runtime/carts/web_addon.py;
-        tools/web_pack.py writes it). Beside the card's manifest when the card
-        names one, so a LAN mirror serves it as it serves the payload."""
-        url = self.manifest_url()
+        `carts-<board>.json`, which lists the release's official carts and
+        the browser console add-on for each page this board's images name
+        (runtime/carts/web_addon.py; tools/web_pack.py writes it). Beside the
+        card's manifest when the card names one, so a LAN mirror serves it as
+        it serves the payload; on a dev build (FIRMWARE_DEV) the dev
+        channel's, DEV_INDEX."""
+        url, from_card = self._manifest_source()
+        if FIRMWARE_DEV and not from_card:
+            return DEV_INDEX % BOARD
         if not url or "/" not in url:
             return None
         return url.rsplit("/", 1)[0] + "/" + OWN_INDEX % BOARD
@@ -502,10 +537,14 @@ class OtaUpdater(SlotHealth):
         with `absent` when the channel has nothing for this board yet, or
         with `joining` (`pending`) while the link is dialled -- the screen
         asks again next frame, so the wait holds no frame. The manifest's
-        fetch blocks, once, behind CHECKING..."""
+        fetch blocks, once, behind CHECKING... A manifest whose image installs
+        by cable comes back with `cable` set (CABLE_KEEP, CABLE_FRESH):
+        whether it is an offer is still offers()' call, and an offer is then
+        a notice that says so, never a download."""
         if not self.joining:
             self.error = None
             self.absent = False
+            self.cable = None
             self._manifest_text = None
             url, from_card = self._manifest_source(channel)
             self.from_card = from_card
@@ -529,10 +568,12 @@ class OtaUpdater(SlotHealth):
             _log("no manifest published on this channel for", BOARD)
             self.absent = True
             return None
-        if rc != 0:
+        cable = CABLE_KEEP if rc == 2 else CABLE_FRESH if rc == 3 else None
+        if rc != 0 and cable is None:
             self.error = text or "no manifest"
             _log("manifest refused:", self.error)
             return None
+        self.cable = cable
         import json
 
         try:
@@ -541,8 +582,9 @@ class OtaUpdater(SlotHealth):
             self.error = _short(exc)
             return None
         self._manifest_text = text
-        _log("manifest: version=%r channel=%r size=%r" % (
-            m.get("version"), m.get("channel"), m.get("size")))
+        _log("manifest: version=%r channel=%r size=%r%s" % (
+            m.get("version"), m.get("channel"), m.get("size"),
+            " (installs by cable, store %s)" % self.cable if self.cable else ""))
         return m
 
     def begin_download(self, manifest, sink=SINK_SLOT):
@@ -583,109 +625,6 @@ class OtaUpdater(SlotHealth):
 
     def download_cancel(self):
         moy_net.ota_cancel()
-
-
-class C6Updater:
-    """The companion C6's firmware (the P4s), pumped by the same screen:
-    check -> download, streamed into the radio's own inactive slot as it
-    arrives -> commit, which ends the radio's OTA and restarts it. The
-    manifest is the board's own (OtaUpdater.check_online fetched and judged
-    it); the `c6` block carries its own signature (`c6_sig`, tools/ota_sign.py's
-    canonical_c6), required exactly when the manifest's was. After the commit
-    the console reboots: its WiFi and BLE hold state against the old radio."""
-
-    def __init__(self, updater):
-        self.updater = updater
-        self.error = None
-        self.offer = None               # the manifest's c6 block, when newer
-        self.installed = None           # what the radio said it runs at the check
-        self.fl_done = 0
-        self.fl_total = 0
-
-    def shim_version(self):
-        """What the radio says it runs, or None (a stock slave, an old shim,
-        a transport that is down)."""
-        return moy_net.ota_c6_version()
-
-    def check(self, channel=None):
-        """"offer" (self.offer set), "uptodate", "nopublish", "error", or
-        "pending" while the link is dialled (the screen asks again next frame)."""
-        self.error = None
-        self.offer = None
-        u = self.updater
-        if u is None:
-            self.error = "no updater"
-            return "error"
-        m = u.check_online(channel)
-        if m is None and getattr(u, "pending", False):
-            return "pending"
-        if m is None:
-            if getattr(u, "absent", False):
-                return "nopublish"
-            self.error = u.error or "no manifest"
-            return "error"
-        c6 = m.get("c6")
-        if not c6:
-            return "nopublish"
-        why = moy_net.ota_judge_c6(u._manifest_text,
-                                   u._require_signature(u.from_card))
-        if why:
-            self.error = why
-            return "error"
-        try:
-            want = int(c6.get("version") or 0)
-        except (TypeError, ValueError):
-            self.error = "bad c6 version"
-            return "error"
-        self.installed = self.shim_version()
-        if self.installed is not None and self.installed >= want:
-            return "uptodate"
-        self.offer = c6
-        return "offer"
-
-    def begin_download(self):
-        self.updater.begin_download(self.offer, sink=SINK_C6)
-
-    def download_step(self):
-        return self.updater.download_step()
-
-    def download_finish(self):
-        path = self.updater.download_finish()
-        if path is None:
-            self.error = self.updater.error or "verify failed"
-        return path
-
-    def download_cancel(self):
-        self.updater.download_cancel()
-
-    @property
-    def dl_done(self):
-        return self.updater.dl_done if self.updater else 0
-
-    @property
-    def dl_total(self):
-        return self.updater.dl_total if self.updater else 0
-
-    # The image went into the radio as it arrived: "flashing" is the commit.
-    def begin_flash(self, path):
-        self.error = None
-        self.fl_total = self.fl_done = self.updater.dl_done
-
-    def flash_step(self):
-        return False
-
-    def finish_flash(self):
-        return True
-
-    def activate(self):
-        """End the radio's OTA and restart it into the verified image."""
-        if moy_net.ota_c6_commit():
-            return True
-        self.error = moy_net.ota_state()[6] or "c6 activate failed"
-        return False
-
-    def cancel(self):
-        self.download_cancel()
 
 
 def _short(exc):
@@ -735,29 +674,3 @@ def verify_sig(payload, sig, keys=None):
     from rsa_check import verify_digest
 
     return verify_digest(hashlib.sha256(payload).digest(), sig, keys)
-    try:
-        s = int(sig, 16)
-    except (TypeError, ValueError):
-        return False
-
-    import hashlib
-
-    digest = hashlib.sha256(payload).digest()
-    for mod_hex, exp in keys:
-        try:
-            n = int(mod_hex, 16)
-        except (TypeError, ValueError):
-            continue
-        # From the hex, not n.bit_length(): MicroPython has no bit_length.
-        k = (len(mod_hex) + 1) // 2
-        if not 0 < s < n:
-            continue
-        tail = _SHA256_DER + digest
-        want = b"\x00\x01" + b"\xff" * (k - len(tail) - 3) + b"\x00" + tail
-        try:
-            got = pow(s, exp, n).to_bytes(k, "big")
-        except (OverflowError, ValueError):
-            continue
-        if got == want:
-            return True
-    return False

@@ -64,6 +64,18 @@ def test_a_line_is_echoed_and_run_in_the_session(term):
                                    "echo hello; mkdir /made; cd /made; pwd\x1b[0m")
 
 
+def test_output_without_a_final_newline_ends_with_the_mark(term):
+    """A command whose output has no final newline: the next line starts
+    on a line of its own, the mark (a reversed %) ending the output's, as
+    zsh's does; output that ends its line gets none."""
+    _ws, app = term
+    run(app, "printf no-newline")
+    run(app, "echo next")
+    assert plain(app) == ["$ printf no-newline", "no-newline%", "$ echo next", "next"]
+    assert "\x1b[7m%" in app.face.lines()[1]
+    assert "%" not in "".join(plain(app)[2:])
+
+
 def test_a_command_that_goes_on_takes_the_continuation_prompt(term):
     _ws, app = term
     run(app, "for i in 1 2")
@@ -1142,6 +1154,40 @@ def test_a_mouse_drag_selects_and_ctrl_c_copies_it(tmp_path):
         app.close_session()
 
 
+def test_a_double_click_selects_a_word_and_a_triple_click_its_line(tmp_path):
+    """Two presses of a mouse on one cell select the word there (a path
+    whole, stopping at blanks and the shell's quotes), a third the line;
+    a fourth starts again with a single press, which selects nothing."""
+    from runtime import ui_draw
+    ws, app, drv = _desk_or_console(tmp_path / "ws", True)
+    try:
+        drv.paste("echo 'see /sd/moybyte/carts now'\n")
+        drv.frame(1 / 30)
+        r = plain(app).index("see /sd/moybyte/carts now")
+        ws.pointer.hovers = True
+        cx, cy, _w, _h = ws.wm.windows["terminal"].content_rect()
+        x, y = _cells(app, ui_draw)[(r, 8)]
+
+        def press():
+            drv.touch(cx + x, cy + y)
+            drv.frame(1 / 30)
+            drv.touch_up()
+            drv.frame(1 / 30)
+
+        press()
+        assert app.face.selection() is None
+        press()
+        assert app.face.selection() == (r, 4, r, 21)
+        press()
+        assert app.face.selection() == (r, 0, r, 25)
+        app.copy()
+        assert ws.clipboard.text() == "see /sd/moybyte/carts now"
+        press()
+        assert app.face.selection() is None
+    finally:
+        app.close_session()
+
+
 def test_a_finger_s_drag_scrolls_and_selects_nothing(tmp_path):
     from runtime import ui_draw
     ws, app, drv = _desk_or_console(tmp_path / "ws", False)
@@ -1160,3 +1206,32 @@ def test_a_finger_s_drag_scrolls_and_selects_nothing(tmp_path):
         assert app.face.selection() is None
     finally:
         app.close_session()
+
+
+def test_passwd_asks_the_password_twice_unseen_and_the_terminal_never_holds_it(term):
+    """`passwd` alone asks for the password and again, each a secret
+    question, and sets it; neither the grid, its scrollback nor the history
+    holds it. A password on the line is refused and sets nothing."""
+    from runtime import ssh_service
+    ws, app = term
+    f = app.face
+    run(app, "passwd moonbeam42")
+    assert not ssh_service.is_set(ws)
+    assert any("unseen" in ln for ln in plain(app)), plain(app)
+    run(app, "passwd")
+    assert f.prompt() == "New password: ", plain(app)
+    run(app, "moonbeam42")
+    assert f.prompt() == "Again: ", plain(app)
+    run(app, "moonbeam43")
+    assert f.prompt() == "$ " and not ssh_service.is_set(ws)
+    assert any("the two differ" in ln for ln in plain(app)), plain(app)
+    run(app, "passwd")
+    run(app, "moonbeam42")
+    run(app, "moonbeam42")
+    assert ssh_service.is_password(ws, "moonbeam42")
+    got = plain(app)
+    assert "password set" in [ln.rstrip() for ln in got], got
+    assert not any("moonbeam4" in ln and "passwd " not in ln for ln in got), got
+    assert not any("moonbeam4" in ln and "passwd " not in ln for ln in f.history()), f.history()
+    run(app, "passwd -S")
+    assert "password set" in [ln.rstrip() for ln in plain(app)][-3:], plain(app)

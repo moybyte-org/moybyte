@@ -9,6 +9,7 @@ lives in runtime.editors_paint_map and runtime.editors_sheet, shared with the fr
 """
 
 from pathlib import Path
+from runtime import ui_draw
 
 from ws_helpers import StubInput, select_on_home, paint_grid_at
 import pytest
@@ -427,9 +428,12 @@ def test_map_empty_sky_tile_is_selectable_and_clears_a_cell(tmp_path):
 
     # Hold an empty cell to pick the empty brush, then tap the filled cell.
     ws.run.project.tilemap.mset(1, 1, -1)
+    ui_draw.input_kind("touch")          # a finger's long press
+    drv.frame(1 / 30)
+    fx, fy = _map_cell_center(ws, 0, 0)
     sx, sy = _map_cell_center(ws, 1, 1)
     drv.touch(sx, sy)
-    for _ in range(ws.map_ui.HOLD_FRAMES + 2):
+    for _ in range(int(ui_draw.LONG_PRESS_MS * 30 / 1000) + 4):   # the console's long press
         drv.frame(1 / 30)
     drv.touch_up()
     drv.frame(1 / 30)

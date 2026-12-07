@@ -29,8 +29,9 @@ NOT reachable from a host, and named rather than faked into looking covered:
   fake module is by definition the wrong instrument. `tests/test_moycore_loop.py`
   owns those under the real VM; what is testable here is that the glue calls
   `run_begin` with the shape the C demands, and that is what is pinned.
-* the SRAM-floor knob, which is `run_desktop`'s (`moycore.set_sram_floor`), not
-  this file's -- pinned by `test_board_routing`'s boot-path check.
+* the desk's SRAM floor, which a board's `run_desktop` sets
+  (`moycore.set_sram_floor`; the T-Deck's alone, docs/chip_divergences_2026-12.md),
+  not this file's: a run here only raises it for the radio and puts it back.
 * the frame COST the docstrings quote (~1ms of per-frame `_refresh` on the S3).
   Timing is glass work; the structure that bought it -- one `button_masks`
   call instead of sixteen, slot numbers bound once, no per-frame import -- is
@@ -89,7 +90,8 @@ def _c_enum(first, path=None):
                 continue
             if "=" in item:
                 name, val = item.split("=", 1)
-                nxt = int(val.strip(), 0)
+                m = re.fullmatch(r"\s*(\w+)\s*\+\s*(\d+)\s*", val)
+                nxt = out[m.group(1)] + int(m.group(2)) if m else int(val.strip(), 0)
                 item = name.strip()
             out[item] = nxt
             nxt += 1
@@ -167,6 +169,7 @@ class FakeMoycore(types.ModuleType):
         self.pmem_image_result = True
         self.pmem_image_fill = None
         self.closes = 0
+        self.floor = 24 * 1024            # the T-Deck's, after its boot
         self.wasm_open_err = None
         # A retry (native/moy_wasm/README.md, "A cart survives its
         # firmware") calls wasm_open a second time; set this to a list to
@@ -182,7 +185,7 @@ class FakeMoycore(types.ModuleType):
         self.kept = False
         for verb in ("run_begin", "register", "exec", "load", "layout", "tick",
                      "tick_split", "pmem_image", "retarget", "close",
-                     "active", "view", "set_sram_floor", "alloc_stats",
+                     "active", "view", "set_sram_floor", "sram_report", "alloc_stats",
                      "get_global", "wasm_open", "wasm_ran", "take_frames", "frame",
                      "frame_settle", "frame_presented", "frame_kept",
                      "layer_bind", "scene_put", "image_put", "use", "heap"):
@@ -280,6 +283,10 @@ class FakeMoycore(types.ModuleType):
 
     def _set_sram_floor(self, kb):
         self._log("set_sram_floor", kb)
+        self.floor = kb * 1024
+
+    def _sram_report(self):
+        return (self.floor, True, self.floor)
 
     def _alloc_stats(self):
         return ()
@@ -940,13 +947,13 @@ def test_the_object_valued_verbs_are_never_registry_entries(w):
 
 
 def test_the_native_superset_names_are_never_trampolines(w):
-    """col and mouse are the run's C (moycore_superset.h): a trampoline
-    registered over them would put a crossing back into every frame that
-    calls them, which is what the cart path's zero-upcall gate counts."""
+    """col is the run's C (moycore_superset.h): a trampoline registered
+    over it would put a crossing back into every frame that calls it, which
+    is what the cart path's zero-upcall gate counts."""
     from runtime.lua_ext import NATIVE_NAMES
 
     w.run()
-    assert NATIVE_NAMES >= {"col", "mouse"}
+    assert NATIVE_NAMES >= {"col"}
     assert not (set(w.core.registered) & NATIVE_NAMES)
 
 
@@ -1114,6 +1121,60 @@ def test_a_cart_that_fails_to_load_closes_the_vm_and_names_the_error(w):
     with pytest.raises(RuntimeError, match="cart:12"):
         w.run()
     assert w.core.closes == 1
+
+
+class RadioWs(FakeWs):
+    """A console whose open cart holds `perms` and whose radio link is up
+    or not."""
+
+    def __init__(self, perms=("multiplayer",), link_up=False):
+        super().__init__()
+        self.perms = perms
+        self.link = types.SimpleNamespace(active=link_up)
+
+    def cart_has_perm(self, name):
+        return name in self.perms
+
+
+def lua_run(w, ws):
+    w.ws = ws
+    w.ns = make_ns()
+    ws.run.audio = NsSession(w.ns)
+    return w.mod.LuaRuntime(ws)(w.ns, LUA_SRC)
+
+
+def test_a_multiplayer_cart_runs_with_room_for_the_radio_and_gives_it_back(w):
+    """A `net` port opened mid-run starts the radio, whose buffers are
+    internal SRAM; on the T-Deck's 24 KB floor the Lua heap had taken them
+    and Moy Party Pack's host lobby never heard a Zero (ESP_ERR_NO_MEM)."""
+    run = lua_run(w, RadioWs())
+    verbs = w.core.verbs()
+    assert verbs.index("set_sram_floor") < verbs.index("run_begin")
+    assert ("set_sram_floor", w.mod.RADIO_FLOOR_KB) in w.core.calls
+    run.close()
+    assert w.core.calls[-1] == ("set_sram_floor", 24)
+    assert w.core.floor == 24 * 1024
+
+
+def test_a_run_that_cannot_start_the_radio_keeps_the_boards_floor(w):
+    """No "multiplayer", or a radio a match already brought up: no room is
+    kept, and the run keeps the SRAM-first speed of the board's floor."""
+    for ws in (RadioWs(perms=()), RadioWs(link_up=True)):
+        lua_run(w, ws).close()
+    assert "set_sram_floor" not in w.core.verbs()
+
+
+def test_a_floor_at_or_above_the_radios_is_left_alone(w):
+    w.core.floor = 64 * 1024
+    lua_run(w, RadioWs()).close()
+    assert "set_sram_floor" not in w.core.verbs()
+
+
+def test_a_run_that_fails_to_start_puts_the_floor_back(w):
+    w.core.load_err = "cart:1: unexpected symbol"
+    with pytest.raises(RuntimeError):
+        lua_run(w, RadioWs())
+    assert w.core.calls[-1] == ("set_sram_floor", 24)
 
 
 def test_the_cart_chunk_is_named_for_the_crash_to_code_panel(w):
@@ -1390,6 +1451,27 @@ def test_the_ui_face_crosses_whole(w):
     ws.run.player.face.word = 0
     run._refresh()
     assert run.snap[C_CONSTS["SNAP_FACE"]] == 0
+
+
+def test_an_apps_keys_cross_as_the_event_its_press_and_the_held_modifiers(w):
+    """The frame's key event (code | mods << 16), the same again on the tick
+    it differs from the one before (its press), and the modifiers held now:
+    what a Lua app's ui.key() and ui.mods() read (lua_ext.snap_shared's THE
+    KEYS); none in a linked match."""
+    ev = 0x106 | 2 << 16                 # Shift+F6
+    inp = FakeInput(key_event=ev, mods=2)
+    run = w.run(ws=FakeWs(inp=inp))
+    s, c = run.snap, C_CONSTS
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (ev, ev, 2)
+    run._refresh()                       # held: the event stays, its press does not
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]]) == (ev, 0)
+    inp.key_event, inp.mods = 0, 1
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (0, 0, 1)
+    inp.key_event, inp.netplay_live = ev, True
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (0, 0, 0)
 
 
 def test_the_slot_numbers_are_bound_once_at_construction(w):
@@ -1962,8 +2044,8 @@ def test_a_compiled_cart_declaring_scenes_and_images_is_handed_their_texts(tmp_p
     their imports read go to the run before it (native/moycore/
     moycore_wasm_ext.h); a cart declaring neither is handed none."""
     from runtime.widgets import Scenes
-    for i, (exts, want) in enumerate(((["moybyte.scenes", "moybyte.images", "moybyte.mouse"], 7),
-                                      (["moybyte.mouse"], 4))):
+    for i, (exts, want) in enumerate(((["moybyte.scenes", "moybyte.images", "moybyte.prefs"], 7),
+                                      (["moybyte.prefs"], 4))):
         (tmp_path / str(i)).mkdir()
         cart, _main = _compiled(tmp_path / str(i))
         cart["extensions"] = exts
@@ -2237,6 +2319,26 @@ def test_a_key_mismatch_retries_then_a_trap_still_closes_the_console(tmp_path):
         world.close()
 
 
+def test_an_import_at_another_type_is_never_retried_on_the_interpreter(tmp_path):
+    """A module refused for an import its table holds at another type (Doom's
+    level-1 `touch(out)` on a level-2 console) is main.wasm's import too, so
+    the interpreter cannot link it either: WasmRun raises the refusal after
+    ONE open, never a second (on a T-Deck that retry ran out of memory with
+    the VM down), and closes the console once."""
+    cart, _main = _compiled(tmp_path)
+    world = _wasm_world()
+    err = "imports moy.touch, which is not in the import table at that type"
+    world.core.wasm_open_errs = [err, None]
+    try:
+        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        with pytest.raises(RuntimeError, match="at that type"):
+            world.mod.WasmRun(ws, make_ns(), None)
+        assert [c[8] for c in world.core.calls if c[0] == "wasm_open"] == [False]
+        assert world.core.closes == 1
+    finally:
+        world.close()
+
+
 def test_a_trap_in_init_is_the_carts_own_error_and_never_retries(tmp_path):
     """A module that loaded and ran its _init is past every reason to retry
     on the interpreter: a trap there is the cart's own error (here the
@@ -2322,6 +2424,8 @@ class _Engine:
         world.mod._moy_wasm.footprint = self._footprint
         world.mod._moy_wasm.interp_footprint = self._interp_footprint
         world.mod._moy_wasm.mem = lambda: (90_000, 50_000, 40_000) + self.free
+        world.mod._moy_wasm.usable = self._usable
+        self.usable_asked = []
 
     def _footprint(self, memory, module):
         self.asked.append((memory, module))
@@ -2330,6 +2434,10 @@ class _Engine:
     def _interp_footprint(self, memory, module):
         self.interp_asked.append((memory, module))
         return memory + module, memory
+
+    def _usable(self, memory, module, interp):
+        self.usable_asked.append((memory, module, interp))
+        return self.free[0] // 2, self.free[1]
 
 
 def test_the_runtime_reports_the_carts_footprint_by_the_engines_rule(tmp_path):
@@ -2349,6 +2457,9 @@ def test_the_runtime_reports_the_carts_footprint_by_the_engines_rule(tmp_path):
         assert engine.asked == [(3 * 65536, len(b"aot"))]
         assert len(gated) == 1
         assert rt.memory() == engine.free
+        # for the cart, the engine's answer to what its load can count on
+        assert rt.memory(cart) == (engine.free[0] // 2, engine.free[1])
+        assert engine.usable_asked == [(3 * 65536, len(b"aot"), False)]
         # and it is still the factory the Player calls to start the run
         assert isinstance(rt(make_ns(), None), world.mod.WasmRun)
     finally:

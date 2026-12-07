@@ -69,6 +69,12 @@
 // and a port's frame never reaches the session or the game's inbox. A port
 // sends only while it is open and within its SEND BUDGET (below); port 0 has
 // none, its sends being the game's.
+//   THE PORT WIRE is protocol 3's, which protocol 4 left as it was: a port's
+// frame says PORT_PROTO (3), and one saying 3 or 4 is heard. A port is a
+// datagram socket between programs, not a match, so a console a protocol
+// apart still talks on it: a Zero's page runs the page its image names,
+// which can be a protocol older than the console beside it, and Moy Party
+// Pack between them heard nothing either way (2026-12-03).
 //
 // BEAMING A FILE. A console sends one stream of bytes -- a person's file, or
 // a cart's files behind a head that names them (runtime/run/link_beam.py) --
@@ -139,13 +145,26 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOY_MATCH_PROTO 3
+#define MOY_MATCH_PROTO 4
+#define MOY_MATCH_PROTO_OLD 3           // beacons parsed to list "needs an update", never answered
+#define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
     MOY_MATCH_T_BEACON = 1, MOY_MATCH_T_JOIN = 2, MOY_MATCH_T_START = 3,
     MOY_MATCH_T_INPUT = 4, MOY_MATCH_T_MSG = 5, MOY_MATCH_T_BYE = 6,
     MOY_MATCH_T_PORT = 7,               // [proto, 7, port lo, port hi, body]
     MOY_MATCH_T_BEAM = 8,               // [proto, 8, kind, id (4), ...] BEAMING A FILE
+    MOY_MATCH_T_LOBBY = 9,              // [proto, 9, kind, lobby_id (4), ...] (#350)
+    MOY_MATCH_T_INVITE = 10,            // reserved for Phase D invitations
 };
+enum {
+    MOY_LOBBY_ROSTER = 1,
+    MOY_LOBBY_FULL   = 2,
+    MOY_LOBBY_READY  = 3,
+    MOY_LOBBY_LEAVE  = 4,
+    MOY_LOBBY_CLOSE  = 5,
+    MOY_LOBBY_BACK   = 6,
+};
+enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 
 // The lockstep clock and its levers (configuration; docs/netplay_v1.md has
 // the measurements behind each).
@@ -180,7 +199,8 @@ enum {
 // it), and every input packet carries the sender's newest one.
 #define MOY_MATCH_CHECK_EVERY 32
 #define MOY_MATCH_CHECKS 4
-#define MOY_MATCH_IN_HDR 22             // an input packet's header
+#define MOY_MATCH_IN_HDR 23             // an input packet's header (22 + flags byte)
+#define MOY_MATCH_IN_PAUSED 1u          // flags bit 0: sender is paused (§3.5)
 // A 60 Hz match that cannot keep its rate steps down to 30 for the rest of
 // the match: the host decides after a settled window ticked under STEP_BAR
 // percent of the rate and names the frame the step takes, STEP_LEAD frames
@@ -200,13 +220,50 @@ enum {
 #define MOY_MATCH_BEACON_MS 400
 // THE CHANNEL: ESP-NOW is heard only on the channel it is sent on, and a
 // station associated to an AP is pinned to the AP's. A console whose station
-// is free sits on HOME_CH; with no peer on its cart heard and no beam bound,
-// every PROBE_EVERY-th beacon tick it visits the next channel of the probe
+// is free sits on HOME_CH; with no peer on its cart heard, no beam bound and
+// no guest joined to the lobby it hosts, every PROBE_EVERY-th beacon tick it visits the next channel of the probe
 // list for one tick, and a pinned peer heard there is followed to its
-// channel for as long as it is heard. A pinned console never moves; a live match never tunes.
-// A beacon says the channel its sender rests on, home while it probes, and a
-// console holding a beam goes where its peer's beacons say: a frame is heard
-// a channel away at times, and an answer sent there reaches nobody.
+// channel until it has been silent FOLLOW_HOLD_MS, then the console goes
+// home. A pinned console never moves; a live match never tunes.
+// The hold is not the peer's lifetime (PEER_TTL_MS): a frame from a pinned
+// peer across a lossy link is a rare thing, and a console that went home
+// hears none of them, so it forgets the channel until a probe returns to it
+// (2026-12-03: a T-Deck heard 3 to 7 of ~33 frames of a Zero's page in each
+// 12 s and fell back home between them, and the page never joined).
+// A console one of whose open ports heard a frame in the last PORT_HOLD_MS
+// has company where it is and probes nothing: a probe's tick deafened a
+// Party Pack host to the Zero buttons pressed on its channel, and a press
+// sent then was lost (2026-12-02, #85).
+// THE GATHER. A group larger than two meets where its pinned member is
+// (2026-12-05: a T-Deck and a CoreS3 at home heard each other's ports, so
+// neither probed, and a P4 pinned to its AP's 6 was never found). A port's
+// frame from a console heard beaconing, which moves with the group, does not
+// hold a console as a Zero button's does (one whose first beacon comes after
+// its first frame takes the hold back): such a console, resting at home or
+// following, while one of its ports' games still takes players (a Party
+// Pack lobby, not a game under way: moy_match_port_gather), glances every
+// GLANCE_EVERY_MS plus up to a beacon tick (so a
+// cart's own period never falls in its glances for good) at the next channel
+// of the glance list (every channel, 6 and 11 first; the free consoles heard
+// share it out by their MACs' order), beacons where it rests and there, and is
+// back after GLANCE_MS; what its own ports and game send meanwhile is held
+// (GLANCE_HELD frames, past which the glance ends) and sent where it rests
+// when it is back. A pinned
+// console with a port open answers a free one that arrives at once, as it
+// does one on its cart. A free console's beacon names the pinned channel it
+// follows, heard itself (`g`), and one that found it says so where it rests
+// before it goes; a free console that hears it follows. Two pinned consoles
+// on two channels cannot meet: the lower channel gathers the free ones, and
+// a free console that heard both names the other in its beacon (`x`), so
+// every console of either group says which console another network's channel
+// holds (moy_match_channel_note). A pinned console that has heard nobody for
+// ALONE_MS with a port open or a cart says which channel holds it.
+// A pinned console answers a free one on its cart that arrives with its beacon
+// at once, so a probe's one tick hears it whatever its own tick's phase.
+// A beacon says the channel its sender rests on, also while it probes or
+// glances, and a console holding a beam goes where its peer's beacons say: a
+// frame is heard a channel away at times, and an answer sent there reaches
+// nobody.
 // A console whose person opened the receive state (BEAMING A FILE) is being
 // watched: while it listens it walks the list a channel every BEAM_PROBE_MS,
 // home every BEAM_PROBE_HOME-th, each dwell longer than an offer's resend.
@@ -215,6 +272,21 @@ enum {
 #define MOY_MATCH_BEAM_PROBE_MS 150
 #define MOY_MATCH_BEAM_PROBE_HOME 4
 #define MOY_MATCH_PEER_TTL_MS 2000
+#define MOY_MATCH_PORT_HOLD_MS 5000     // two of a Zero button's keepalives, and some
+#define MOY_MATCH_FOLLOW_HOLD_MS 12000  // three of the gaps between frames heard at 3 of 33
+#define MOY_MATCH_GLANCE_EVERY_MS 1200  // three beacon ticks
+#define MOY_MATCH_GLANCE_MS 70          // a pinned console's answer: a frame of its loop, and the air
+#define MOY_MATCH_ALONE_MS 8000
+#define MOY_MATCH_GLANCE_HELD 4         // a press and its repeat, a release, a hello
+#define MOY_MATCH_SPLIT_HOLD_MS 60000   // past a glance list's walk by one console
+// A lobby keeps its member (a host its guest, a guest its host) until a frame
+// of it has not been heard for LOBBY_HOLD_MS, the hold a free console follows
+// a pinned peer's channel by: across the lossy link that hold is sized from,
+// a lobby that let its member go at PEER_TTL_MS showed "Lost" and took it back
+// a moment later (2026-12-03), and past the follow hold a free console has
+// gone home and hears the member no more. A live match's give-up is its own
+// (docs/netplay_v1.md section 3).
+#define MOY_MATCH_LOBBY_HOLD_MS MOY_MATCH_FOLLOW_HOLD_MS
 #define MOY_MATCH_DRAIN_MAX 24
 #define MOY_MATCH_START_TRIES 12
 #define MOY_MATCH_BYE_SENDS 3
@@ -363,12 +435,23 @@ typedef struct {
     int (*channel)(void *ctx, int set);
     void (*say)(void *ctx, const char *line);   // NULL: printf
     void *ctx;
+    bool (*last_rssi)(void *ctx, int8_t *out);  // NULL: no signal reading (absence, never 0)
 } moy_match_io_t;
+
+#define MOY_MATCH_CART_ID 48
 
 typedef struct {
     uint8_t mac[6];
     char name[24], board[16], cart[MOY_MATCH_CART + 1];
-    uint8_t state;                      // 0 idle (launcher), 1 in a cart, 2 matched
+    char cart_id[MOY_MATCH_CART_ID];    // manifest id from hosting beacon
+    uint32_t cart_version;              // manifest version from hosting beacon
+    uint32_t lobby_id;                  // host's 32-bit lobby id (0 if not hosting)
+    uint32_t cart_size;                 // Download Play bytes (0 if unavailable)
+    uint8_t have, want;                 // lobby slots filled / total (e.g. 1/2)
+    uint8_t state;                      // 0 idle, 1 looking, 2 playing, 3 hosting
+    uint8_t proto;                      // MOY_MATCH_PROTO (4) or MOY_MATCH_PROTO_OLD (3)
+    int8_t rssi;                        // smoothed dBm when has_rssi
+    bool has_rssi;                      // false when radio reports no signal
     uint32_t seen;
     bool used;
     uint8_t hz;                         // the tick it says it can hold; 0 unsaid (30)
@@ -391,6 +474,13 @@ typedef struct {
     uint8_t n, head;
     uint32_t drops;
     uint32_t sent, refused;             // frames this port sent, sends its budget refused
+    uint32_t heard;                     // when it last heard a frame (has_heard)
+    bool has_heard;
+    uint32_t anchored;                  // ...one from a sender heard beaconing no console
+    bool has_anchor;                    // (a Zero button: THE GATHER)...
+    bool anchor_one;                    // ...every such frame since from one sender...
+    uint8_t anchor_mac[6];              // ...the last one's
+    bool closed;                        // its game takes no more players (THE GATHER)
     moy_match_budget_t budget;
     uint8_t mac[MOY_MATCH_PORT_DEPTH][6];
     uint8_t len[MOY_MATCH_PORT_DEPTH];
@@ -481,9 +571,43 @@ typedef struct {
     // session begun alone is not bound and the link's dispatch feeds it nothing.
     uint8_t peer_mac[6];
     bool bound;
+    // Pause state (§3.5): a paused console emits its newest frame with
+    // MOY_MATCH_IN_PAUSED set; while heard, the peer stalls without give-up.
+    bool local_paused;
+    bool peer_paused;
+    uint32_t peer_heard_at;
+    uint32_t lobby_id;                  // the lobby this match was started from
 } moy_lockstep_t;
 
-enum { MOY_MATCH_ACT_NONE = 0, MOY_MATCH_ACT_LAUNCH = 1 };
+enum {
+    MOY_MATCH_ACT_NONE = 0,
+    MOY_MATCH_ACT_LAUNCH = 1,           // open/restart cart in match
+    MOY_MATCH_ACT_LOBBY = 2,            // return to lobby (BACK TO LOBBY / unanswered START)
+    MOY_MATCH_ACT_END = 3,              // match ended (BYE / lost -> End card)
+};
+
+// The host or guest lobby state (#350, docs/netplay_lobby_2026-12.md §3.3).
+typedef struct {
+    uint8_t role;                       // MOY_LOBBY_NONE / HOST / GUEST
+    uint32_t id;                        // 32-bit lobby id
+    uint8_t host_mac[6];                // host's MAC (own MAC when HOST)
+    uint8_t guest_mac[6];               // guest's MAC (0 when slot 1 empty)
+    bool has_guest;
+    bool guest_ready;                   // guest ready to start
+    bool joined;                        // GUEST: confirmed in host's ROSTER
+    bool host_saw_ready;                // GUEST: host's ROSTER showed our slot ready
+    bool closed;                        // lobby ended (host closed / lost / full)
+    bool full;                          // GUEST: host answered LOBBY FULL
+    uint8_t host_ch;                    // channel host rests on (0 unknown)
+    uint8_t guest_hz;                   // guest's tick rate (30 or 60)
+    char host_name[24];
+    char guest_name[24];
+    char cart_id[MOY_MATCH_CART_ID];
+    uint32_t cart_version;
+    uint32_t cart_size;
+    uint32_t heard_at;                  // last packet from lobby partner
+    char note[48];                      // last lobby event message
+} moy_lobby_t;
 
 typedef struct {
     const moy_match_io_t *io;
@@ -517,7 +641,9 @@ typedef struct {
     // The console's pending action.
     uint8_t act;
     char act_cart[MOY_MATCH_CART + 1];
+    char act_why[48];
     char error[48];
+    moy_lobby_t lobby;
     bool world_check;                   // the tiers note world digests (a diag)
     uint8_t rate;                       // the tick this console says it can hold
     bool hold;                          // ...and takes as is when it hosts (a dev force)
@@ -527,6 +653,21 @@ typedef struct {
     uint8_t probe_at;
     uint32_t tuned_at;                  // the last look at the channel
     bool away;                          // ...which left it on a probe channel
+    uint8_t follow_mac[6];              // the pinned peer it follows (THE CHANNEL)...
+    uint8_t follow_ch;                  // ...its channel, 0 none
+    uint32_t follow_at;                 // ...and when a frame of it was last heard
+    bool follow_heard;                  // ...heard itself, not told by a free console (THE GATHER)
+    bool glance;                        // away on a glance, back after GLANCE_MS
+    uint8_t rest;                       // the channel it rests on while away
+    uint32_t glance_due;                // when the next glance is due
+    uint8_t held_n;                     // the console's own frames a glance holds...
+    uint8_t held_len[MOY_MATCH_GLANCE_HELD];
+    uint8_t held[MOY_MATCH_GLANCE_HELD][MOY_MATCH_PORT_HDR + MOY_MATCH_MSG_MAX];
+    uint8_t split_ch;                   // a pinned console on another channel than the group's...
+    char split_name[24];                // ...its name...
+    uint32_t split_at;                  // ...and when it was last heard of
+    uint32_t company_at;                // the last frame of a console or a port's sender
+    bool company_known;                 // ...counted from the first poll after a start
     moy_match_budget_t ports_budget;    // every port's sends together
     struct moy_beam *beam;              // the beam under way, NULL none (BEAMING A FILE)
     uint16_t frame_max;                 // the largest frame the link carries (moy_match_set_frame)
@@ -568,13 +709,25 @@ void moy_match_set_config(moy_match_t *m, const char *cfg);
 // of its own and the peer's and may step it down; `hold` starts it at this
 // console's own and never steps (a dev force). The guest takes START's.
 void moy_match_set_rate(moy_match_t *m, int hz, bool hold);
-// The host's half at a cart's start: a peer stands by on `cart` -> 1, this
-// run is a match (lower MAC) or it asked the peer to host (higher MAC) -> 0.
-int moy_match_offer(moy_match_t *m, const char *cart, uint32_t now);
-int moy_match_offer_seeded(moy_match_t *m, const char *cart, uint32_t now, bool has_seed,
-                           uint32_t seed);
+// The lobby (#350, docs/netplay_lobby_2026-12.md §3.3): a match forms ONLY from
+// a host's lobby that a guest joins, never by sitting on the same cart.
+int moy_match_lobby_host(moy_match_t *m, const char *title, const char *cart_id,
+                         uint32_t version, uint32_t size, uint32_t now);
+int moy_match_lobby_join(moy_match_t *m, const uint8_t host_mac[6], uint32_t lobby_id,
+                         const char *title, const char *cart_id, uint32_t version,
+                         uint8_t host_ch, uint32_t now);
+void moy_match_lobby_ready(moy_match_t *m, bool ready);
+// Host starts the match (or restarts a live match from frame zero: RESTART MATCH).
+// Returns 1 if started, 0 if not ready or not host.
+int moy_match_lobby_start(moy_match_t *m, uint32_t now, bool has_seed, uint32_t seed);
+// Either side in a match: return both consoles to the lobby with slots intact.
+void moy_match_lobby_back(moy_match_t *m);
+// Leave or cancel the lobby (host says CLOSE, guest says LEAVE).
+void moy_match_lobby_leave(moy_match_t *m);
+// Pause / resume this console in a live match (§3.5).
+void moy_lockstep_pause(moy_match_t *m, bool on);
 // The frame's tail: the parked frames, the ring, and on the beacon tick the
-// beacon, the peers' expiry and a pairing attempt. The frames it took.
+// beacon, the peers' expiry and the lobby's re-sends/timeouts. The frames it took.
 int moy_match_poll(moy_match_t *m, uint32_t now);
 // Before a lockstep tick: the ring's input frames to the session, everything
 // else parked for the tail (a START or a BYE must not land mid-frame).
@@ -588,6 +741,13 @@ bool moy_match_broadcast(moy_match_t *m, const uint8_t *p, size_t n);
 int moy_match_send_msg(moy_match_t *m, const uint8_t *body, size_t n);
 // The oldest waiting net.* message into `out`: its length, or -1 with none.
 int moy_match_take_msg(moy_match_t *m, uint8_t *out, size_t cap);
+// THE GATHER's word for the lobby at `now`: 0 none; 1 the console `name` is
+// held on another network's channel `*ch`; 2 this console is held on
+// channel `*ch` and has heard nobody for ALONE_MS.
+int moy_match_channel_note(moy_match_t *m, uint32_t now, char *name, size_t cap, int *ch);
+// THE GATHER: whether open `port`'s game still takes players (a port opens
+// taking them): 0, or MOY_MATCH_PORT_ABSENT.
+int moy_match_port_gather(moy_match_t *m, uint16_t port, bool on);
 // PORTS: `port` 1..65535 opened, its sender rule `from` (MOY_MATCH_FROM_*):
 // 0, or MOY_MATCH_PORT_BAD, _FULL (every slot taken), _BUSY (open already).
 // The port stays open across the link's stop and start; its close drops
@@ -613,16 +773,16 @@ int32_t moy_match_port_refused(const moy_match_t *m, uint16_t port);
 int moy_match_port_waiting(const moy_match_t *m, uint16_t port);
 // How many ports are open.
 int moy_match_ports_open(const moy_match_t *m);
-// The console's pending action, taken: ACT_LAUNCH with the cart's title.
+// The console's pending action, taken: ACT_LAUNCH / ACT_LOBBY / ACT_END.
 int moy_match_action(moy_match_t *m, char *cart, size_t cap);
+int moy_match_action_why(moy_match_t *m, char *cart, size_t cap, char *why, size_t wcap);
 int moy_match_peer_count(const moy_match_t *m, uint32_t now);
 const moy_match_peer_t *moy_match_peer_at(const moy_match_t *m, int i);
 // The handshake's pure halves, for the tests: a frame in, as the drain sees it.
 void moy_match_dispatch(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg,
                         size_t n, uint32_t now);
-// The peer standing by on `cart`, or NULL.
-const moy_match_peer_t *moy_match_candidate(const moy_match_t *m, const char *cart,
-                                            uint32_t now);
+void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg,
+                             size_t n, uint32_t now, bool has_rssi, int8_t rssi);
 
 // BEAMING A FILE. Each starting call ends a beam already there first. The
 // sender's: `size` bytes of `what` titled `title` offered (OFFERING), whose

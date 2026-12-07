@@ -116,7 +116,7 @@ def test_a_pin_and_a_unit_are_held_once():
     assert N.of_pin(5) == g and N.of_pin(6) == 0
     N.drop(h)
     assert not N.live(h) and _errno(lambda: N.drop(h)) == errno.EBADF
-    h2 = N.take(9, N.UART, 1, (20, 21))                                       # other pins of the row
+    h2 = N.take(9, N.UART, 1, (21, 22))                                       # other pins of the row
     assert h2 != h and N.leases() == sorted([g, h2], key=lambda x: x & 0xFF)
 
 
@@ -424,6 +424,17 @@ def test_the_vms_end_lets_its_devices_and_leases_go_and_keeps_a_c_services():
         mic_sim.remove()
 
 
+def test_each_test_starts_with_no_holder_of_the_microphone_or_the_media_stream():
+    """The test above ends with its second process holding the microphone,
+    which its VM's stop does not take from `devices.MIC` (the VM's Python half
+    is this process): conftest's reset gives each test a fresh VM's holders,
+    or the recording indicator draws into every later golden on the worker."""
+    from conftest import _processes_reset
+    from runtime import devices
+    devices.MIC[0], devices.MEDIA[0] = 7, 8
+    _processes_reset()
+    assert devices.MIC[0] == devices.MEDIA[0] == 0
+
 VM_SOFT_RESET = """
 import sys
 sys.path.insert(0, @TREE@)
@@ -474,7 +485,7 @@ def test_the_vms_end_lets_its_devices_go_alike_on_the_vm_a_board_runs(tmp_path):
 
 def test_the_radios_tags_are_the_closed_set():
     assert N.WIFI_TAGS == ("web", "update", "settings", "cart", "link", "carts", "dev",
-                           "http", "media", "ssh", "native", "net", "kstop")
+                           "http", "media", "ssh", "native", "net", "kstop", "sh")
     w = N.Wifi()
     for i, tag in enumerate(N.WIFI_TAGS):
         assert w.hold(tag) == (1 << (i + 1)) - 1 and w.held(tag)

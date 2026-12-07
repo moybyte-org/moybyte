@@ -1,0 +1,2343 @@
+# Map (grep -n a name to jump there):
+#   Junior            Editor Junior's work surface: the rail, a tab's page, the game, Moy
+#   Junior.draw       the whole frame, its taps and focus stops recorded as it draws
+#   Junior.tap        what a tap on a recorded target does
+#   Junior.handle_input  the keys and the pad: focus, pick, back, Moy's hint
+#   Junior.follow_hint  Moy's hint followed: its page opened, the hand on its step
+#   Junior.edit       one edit of the rules: recorded, saved, the level restarted
+#   Junior.undo       Undo and Redo: the tab and the strip or cell they changed, flashed
+#   Junior.start_level  the level the frame plays and the Map shows (`level`, _follow)
+#   Junior._counters  the level page's counters row (§2.4); _counter_tap its taps
+#   Junior._goal      the level's goal card, Moy's resting bubble; _asked, Moy asking about a thing
+"""Editor Junior (docs/media/editor_2026-12/README.md, "Editor Junior"): the
+Editor's mode for young children on a big screen, entered per cart through
+its manifest's `"moybyte": {"editor": "junior"}` (`EditorApp.junior_for`).
+It is the desk Editor's workspace `junior` (runtime/editors/editor_panes.py's
+JUNIOR), drawn and driven here instead of through panes:
+
+- a rail of big picture tabs (Rules, Paint, Map, Music), Undo and Redo at
+  its foot;
+- the work area: Rules, the cart's blocks as rule strips
+  (runtime/editors/junior_rules.py), whose tiles open pickers that offer
+  only what is legal there (a sound tile the Sounds picker); Paint, a
+  picture of the cart's (runtime/editors/junior_paint.py); Map, the levels,
+  "show me" and the drawers (runtime/editors/junior_map.py); or Music, the
+  song as chords (runtime/editors/junior_music.py); Map and Paint share
+  the drawers of the kinds of tile (runtime/editors/junior_kinds.py);
+- the live game at 320x240 in the desk's Run slot (`EditorDesk._game`,
+  docked by `_dock`), the keys' pill under it and Play; where the content
+  rect has no room for the game beside the narrowest work area (a desk
+  window), Play alone in its column, the game held;
+- Moy in the corner with the level's goal card, a hint in pictures, or
+  after a key or pad press the focus ring and the hint strip; a hint
+  followed (a tap on Moy or its bubble, or the more key) opens the page its
+  step is on and points there.
+
+Every frame lays out from the content rect (`draw`); the window stops at
+`minimum()`. The pictures are Junior's own: its tiles', the rail's and the
+row's furniture in colour (`junior_pics.py`), a few one-ink marks
+(`iconsets.junior`), and the theme's icons for the small marks (`small`).
+
+The program edited is the Blocks tab's (`block_ui.blocks_ed`), so its undo
+steps, its save and its compile are the Blocks tab's own; an edit saves at
+once and restarts the playtest (`EditorApp.reload`).
+
+**The level.** `level` is the one the frame plays and the Map shows. The
+frame's run starts on it: `EditorApp.leave` hands it to the cart as its
+`cfg("level")` for that run only (`Player.config_over`), which the
+starter's program reads at its start (`setting "level"`) and goes to that
+level's scene. Tapping a level's page sets it and restarts the run; the
+game moving on (its flag) moves it too, read back from the program's own
+`level` variable (`_follow`). So an edit restarts the level being played,
+from its start, and the engine knows nothing of levels: they are the
+program's variable, its scenes and the cart API's `cfg`."""
+
+import ui_draw as _ui
+import iconsets as _icons
+import block_pictures as _pictures
+import junior_rules as R
+import junior_kinds as K
+import junior_hints as Hn
+import junior_pics as _pics
+from ticks import _ticks_ms, _ticks_diff
+
+_ASK = (0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100)   # Moy's "?"
+
+# The design's measures, in desk units (README "Editor Junior"): the rail's
+# tabs (a tab its pitch less 12, as big as the height holds between TAB_MIN
+# and 88) and Undo and Redo; a tile and a strip; the game's frame.
+# Junior draws at one unit, whatever the desk's chrome size: its tiles are
+# already a child's finger wide, and its pictures are of one size
+# (iconsets.JUNIOR_PX, 48 px; junior_pics' at 48 and its marks at 24).
+UNIT = 1
+TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
+HIST_H, HIST_PITCH = 64, 72
+TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
+SOLID_W, SOLID_H = 72, 64        # a thing's solid switch: its picture, then the switch
+HOW_W = 84                       # a counter's look in the game, beside its tile
+COUNTERS = -2                    # a picker's `strip` while it is the counters row's
+# The narrowest work area a page lays out in (Music's four chords and its
+# Hear tile); the game's column beside it, and the Play column that stands
+# for it where the content rect has no room for the game.
+WORK_MIN = 528
+GAME_COL_H = 400
+PLAY_COL = 88
+CELL, CELL_GAP, PER_ROW = 64, 10, 7
+NUM_CELL, NUM_GAP = 64, 8
+GAME_W, GAME_H = 320, 240
+HOLD_MS = 450                   # a press held this long shows its tile's word
+FLASH_MS = 900                  # what Undo brought back, lit
+RESTART_MS = 1500               # the pill says the level restarted
+PILL_H = 34                     # the keys' pill under the game
+PAD_H = 96                      # the touch pad's row in the pill's place (touch_pad.py)
+PLAY_H, PLAY_MIN = 70, 56       # Play under them; under the pad as low as the rect holds it
+COVER_SIDE = 64                 # the square of Level 1 a made game's cover is
+PULSE_MS = 900                  # the free level's pulse: lit, then dim
+
+# The rail: (tab, its glyph, its word).
+TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map", "Map"),
+        ("music", "music", "Music"))
+# The targets the Paint page (junior_paint.py) and the Music page and its
+# Sounds picker (junior_music.py) take; those a held press shows the word of.
+_PAINT = ("ptool", "mirror", "swatch", "pic")
+# The drawers' targets (junior_kinds.Kinds.tray), the open page's: a tab,
+# + new, the drawer's scroll; and the move picker's tabs.
+_DRAWER = ("drawer", "new", "tray")
+_MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "clip", "rec",
+          "rgo", "rhear", "rkeep", "ragain")
+_WORDY = ("solid", "counter", "chow", "cnew", "cpicked", "tile", "pick", "ptool", "mirror",
+          "pic", "chord", "inst", "drums", "hear", "ready", "clip", "rec", "stamp", "drawer",
+          "new", "eye", "moveto", "wide")
+# The stamps a drag carries onto a drawer's tab (`Kinds.move`).
+_CARRIED = ("stamp", "pic")
+DRAG = 12                       # a stamp's press moving this far carries it
+
+# A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
+# (README "What did not survive contact with the theme").
+_TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (61, 13),
+               R.WORLD: (58, 11), R.TIME: (56, 9)}
+_TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
+             R.WORLD: (20, 3), R.TIME: (17, 36)}
+
+# The pictures in colour (junior_pics.py) that stand for a name the rail,
+# the hints and the pages draw by (`pic`): the rest are iconsets.JUNIOR's.
+_PIC = {"blocks": "rules", "paint": "paint", "map": "level", "music": "music", "undo": "undo",
+        "redo": "redo", "trash": "trash", "show": "eye", "volume": "sfx"}
+
+# A trigger's word.
+_DIR_WORD = {"left": "left", "right": "right", "up": "up", "down": "down", "a": "A", "b": "B"}
+_ARROW = {"left": "arrow_left", "right": "arrow_right", "up": "arrow_up", "down": "arrow_down"}
+# A mark's theme icon where the image carries no pictures (`mark`).
+_MARK = {"then": "arrow_right", "plus": "plus", "level": "map"}
+# The glyph a theme's icon stands in for where its set has none.
+_GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
+          "arrow_down": "arr_d", "pencil": "edit", "bucket": "fill"}
+
+# The hint strip after a key or pad press, along Junior's foot.
+_PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
+_PAD_HINTS_MOY = _PAD_HINTS + ("more", "Hint")     # where Moy has a hint to give
+HINT_H = 24
+# The pill's line under keys: the key that gives the game the keys.
+_PLAY_KEYS = ("confirm", "the game to play it")
+
+
+def minimum():
+    """The least content rect (w, h) Junior lays out in: the rail at its
+    smallest tabs, the narrowest work area and the Play column across; the
+    rail's four smallest tabs over Undo and Redo down."""
+    return ((TAB_MIN + 24 + 16 + WORK_MIN + 12 + PLAY_COL + 16) * UNIT,
+            (TAB_TOP + 4 * (TAB_MIN + 12) + 2 * HIST_PITCH) * UNIT)
+
+
+# A game button's hint action (native/moy_ui/moy_ui_parts.c): the key the
+# input in use presses it with.
+_GAME_KEY = {"a": "game_a", "b": "game_b"}
+
+
+def trigger_word(key):
+    """Trigger `key`'s word under its tile: a string, or for a game button
+    the hint items (its action, then the word) that name the key the input
+    in use presses (`Junior.keys_word`)."""
+    if key == "start":
+        return "level starts"
+    if key == "always":
+        return "always"
+    kind, _c, arg = key.partition(":")
+    if key == "held:lr":
+        return "left right held"
+    if kind == "held":
+        return _DIR_WORD[arg] + " held"
+    if kind == "press" and arg in _GAME_KEY:
+        return (_GAME_KEY[arg], "pressed")
+    if kind == "press":
+        return _DIR_WORD[arg] + " pressed"
+    if kind == "bump":
+        return arg + " bumps me"
+    if kind == "touch":
+        return "touches " + arg
+    if key == "ground":
+        return "bumps the ground"
+    if key == "dice":
+        return "sometimes"
+    if kind == "reach":
+        return arg + " reaches"
+    return key
+
+
+class Junior:
+    """The Junior workspace of the desk Editor `desk` (`EditorDesk`)."""
+
+    def __init__(self, ws, desk):
+        self.ws = ws
+        self.desk = desk
+        self.tab = "rules"
+        self.page = None            # whose rules: a thing's tag, or R.LEVEL
+        self.words = False          # Aa: every tile's word under it
+        self.touched = None         # (page, strip, tile or -1) last touched: Grow's landing
+        self.pick = None            # an open picker: dict(kind, strip, tile, ...)
+        self.keys = False           # a key or pad press came last: rings and hints
+        self.focus = (0, 0)         # (row, stop) of the focus stops
+        self.flash = None           # (page, strip, until): what Undo brought back
+        self.restarted = 0          # when an edit last restarted the level
+        self._press = None          # (target, its rect, when) of a press not yet released
+        self._from = (0, 0)         # where that press began
+        self.held = None            # (rect, word) shown while a press is held
+        self._targets = []          # (rect, target) the last draw placed, top last
+        self._rows = []             # the focus stops, a row a list of (rect, target)
+        self.strips_view = _ui.ScrollRegion()   # the page's strips, a strip a step
+        self._run_owed = False      # the frame's playtest asked to start again
+        self.level = 0              # the level the frame plays and the Map shows
+        self._seen = None           # the run's `level` when last read (`_follow`)
+        self._map = None            # the Map page (junior_map.JuniorMap), at first use
+        self._paint = None          # the Paint page (junior_paint.JuniorPaint)
+        self._music = None          # the Music page (junior_music.JuniorMusic)
+        self._kinds = None          # the kinds of tile (junior_kinds.Kinds)
+        self._field = (None, {})    # (cart path, its Junior field)
+        self._opening = False       # a cart just read: its first run's level checked
+        self.hints = Hn.Hints(self)  # Moy's hints and the stars (junior_hints.py)
+        self.pics = _pics.Pictures()  # the tiles' pictures in colour (junior_pics.py)
+        self.carry = None           # (stamp, x, y): a stamp dragged toward a drawer's tab
+        self._akey = None           # (target, when): A down on a stamp, not yet let go
+        self._seek = False          # a hint followed: the next draw goes to its spot
+        self._dt = 0.0              # the drawn frame's dt (Moy's jump in "you made a game")
+        # Junior's own order of edits across its pages, for Undo and Redo:
+        # ("rules",) a Blocks step, junior_map's (kind, level, cx, cy),
+        # ("paint", picture), ("music",), a drawer move ("kinds", ..., tab)
+        # or a sky ("sky", tab)
+        self._done = []
+        self._undone = []
+
+    def _run(self):
+        self._run_owed = False
+        self.ws.editor_app.junior_run()
+
+    def mapview(self):
+        """The Map page (runtime/editors/junior_map.py)."""
+        m = self._map
+        if m is None:
+            import junior_map
+            m = self._map = junior_map.JuniorMap(self)
+        return m
+
+    def paintview(self):
+        """The Paint page (runtime/editors/junior_paint.py)."""
+        p = self._paint
+        if p is None:
+            import junior_paint
+            p = self._paint = junior_paint.JuniorPaint(self)
+        return p
+
+    def musicview(self):
+        """The Music page and the Sounds picker (runtime/editors/junior_music.py)."""
+        m = self._music
+        if m is None:
+            import junior_music
+            m = self._music = junior_music.JuniorMusic(self)
+        return m
+
+    def kinds(self):
+        """The kinds of tile and the drawers (runtime/editors/junior_kinds.py)."""
+        k = self._kinds
+        if k is None:
+            k = self._kinds = K.Kinds(self)
+        return k
+
+    def _view(self, kind):
+        """The page an undo entry of `kind` is a step of."""
+        if kind == "paint":
+            return self.paintview()
+        if kind == "music":
+            return self.musicview()
+        return self.mapview()
+
+    def _drawers(self):
+        """The page whose drawers show: Paint's on Paint, else the Map's."""
+        return self.paintview() if self.tab == "paint" else self.mapview()
+
+    def move_kind(self, key, to):
+        """Stamp `key` moved to drawer `to` (`Kinds.move`): one of Junior's
+        steps, saved and the level restarted; the open page's drawer
+        follows it."""
+        got = self.kinds().move(key, to)
+        if got is None:
+            return False
+        self._land_kind(got[5])
+        self.did(got + (self.tab,))
+        return True
+
+    def _land_kind(self, at):
+        """The open page's drawer on `at`, (stamp, drawer), that stamp picked."""
+        key, kind = at
+        v = self._drawers()
+        v.drawer = kind
+        keys = self.kinds().drawer(kind)
+        v.first = max(0, keys.index(key) - 1) if key in keys else 0
+        if key == K.SKY:
+            return
+        if self.tab == "paint":
+            v.open(key)
+        else:
+            v.stamp = key
+
+    def new_picture(self, kind):
+        """A drawer's + new: an empty picture of `kind` (`Kinds.new`), open
+        in Paint and picked on the Map."""
+        key = self.kinds().new(kind)
+        if key is None:
+            return
+        m = self.mapview()
+        m.drawer, m.stamp = kind, key
+        self.pick = None
+        self.tab = "paint"
+        self.paintview().open(key)
+
+    def next_sky(self):
+        """The sky stamp: the next sky, one of Junior's steps."""
+        k = self.kinds()
+        if k.sky_block() is not None and self.edit_quietly(k.next_sky):
+            self.did(("sky", self.tab))
+
+    def start_level(self):
+        """The level a run Junior starts begins on (`EditorApp.leave`); the
+        run's own `level` is read afresh from then on. A cart's first run
+        begins on its first level with no star (`Hints.first_open`)."""
+        self._seen = None
+        self.field()
+        return self.level
+
+    def _follow(self):
+        """The game's level, where it moved on by itself (its flag), taken as
+        Junior's: the program's `level` read from the run while it plays,
+        a change of it since the last read."""
+        ws = self.ws
+        if not ws.editor_app.playing():
+            return
+        ns = ws.ns
+        v = ns.get("level") if ns is not None else None
+        if type(v) is not int:
+            return
+        if self._seen is not None and v != self._seen and v >= 0 \
+                and (self._map is None or v < self._map.count()):
+            self.level = v
+        self._seen = v
+
+    def commit(self):
+        """What the Map, Paint and Music pages edited, written
+        (`EditorApp.save_current`)."""
+        for v in (self._map, self._paint, self._music):
+            if v is not None:
+                v.commit()
+
+    def dropped(self, kind):
+        """Undo and Redo forget the steps of `kind` (a map grown wider)."""
+        self._done = [e for e in self._done if e[0] != kind]
+        self._undone = [e for e in self._undone if e[0] != kind]
+
+    def play_level(self, n):
+        """The frame plays level `n` from its start."""
+        self.level = n
+        self.changed()
+
+    def stamp_at(self, cell):
+        """The Map page's stamp put on `cell` of the level: an undo step of
+        Junior's, saved, the level restarted."""
+        if cell is not None:
+            self.did(self.mapview().put(self.level, cell[0], cell[1]))
+
+    def did(self, entry, restart=True):
+        """A page's edit made undo entry `entry` (None: nothing changed): one
+        of Junior's steps, saved and the level restarted (`restart`)."""
+        if entry is None:
+            return
+        self.hints.edited()
+        self._done.append(entry)
+        self._undone = []
+        if restart:
+            self.changed()
+
+    # -- the program --------------------------------------------------------------
+
+    def _be(self):
+        bu = self.ws.block_ui
+        if bu.blocks_ed is None:
+            bu.build()
+        return bu.blocks_ed
+
+    def program(self):
+        be = self._be()
+        return be.program if be is not None else R.B.empty_program()
+
+    def tags(self):
+        """The kinds of thing, on every level (`Kinds.tags`)."""
+        return self.kinds().tags()
+
+    def pages(self):
+        return R.pages(self.program(), self.tags())
+
+    def shown_pages(self):
+        """The pages the Rules page's tabs show: the hero's, those of the
+        kinds on the level the frame plays (a thing of it there, or its
+        picture a cell there once its things were made cells), the open one
+        and the level's. A kind on no level (the critter waiting in the
+        Things drawer) has no tab until a thing of it is stamped there."""
+        m = self.mapview()
+        here, cells = set(), set()
+        if self.level < m.count():
+            here = set(a.get("tag") for a in m.scene(self.level).rows)
+            cells = m.tiles(self.level)
+        k = self.kinds()
+        hero = self.hero()
+        out = []
+        for key, tag in self.pages():
+            if tag is None or tag == hero or key == self.page or tag in here \
+                    or (k.tile_of(tag) in cells and not k.placed(tag)):
+                out.append((key, tag))
+        return out
+
+    def field(self):
+        """The cart's Junior field (docs/junior_learning_2026-12.md §8.3):
+        its hero and its challenges, read once a cart."""
+        path = self.ws.editor_app._path()
+        if self._field[0] != path:
+            import moy_carts
+            got = self.ws.with_sd(lambda: moy_carts.junior_of(path)) if path else {}
+            self._field = (path, got if isinstance(got, dict) else {})
+            self.hints.reset()
+            self.hints.opened()
+            self.level = self.hints.first_open(self.mapview().count())
+            self._opening = True
+        return self._field[1]
+
+    def _open_level(self):
+        """A cart's first frame: a run its opening began elsewhere starts
+        again on the level Junior opens on."""
+        if not self._opening or not self.ws.editor_app.playing():
+            return
+        self._opening = False
+        ns = self.ws.ns
+        if ns is not None and ns.get("level") != self.level:
+            self.changed()
+
+    def made_a_game(self):
+        """The last star landed (docs/junior_learning_2026-12.md §4.5): the
+        cart's cover becomes Level 1 as the child made it, the bottom-left
+        square of COVER_SIDE pixels (where the hero starts, on the ground)
+        at twice its size, as the shipped cover frames it."""
+        ws = self.ws
+        cart = ws.cart
+        path = cart.get("path") if cart else None
+        m = self.mapview()
+        if not path or m.count() == 0:
+            return
+        k = COVER_SIDE
+        lh = m.size()[1] * 8
+        sq = m.snapshot(0, 0, lh - k, k)
+        grow = 128 // k
+        out = bytearray(128 * 128)
+        for y in range(128):
+            row = (y // grow) * k
+            for x in range(128):
+                out[y * 128 + x] = sq[row + x // grow]
+        import moy_carts
+        try:
+            ws.with_sd(lambda: moy_carts.save_cover(cart, moy_carts.encode_cover(out)))
+        except OSError:
+            return
+        ws.covers.invalidate([path])
+
+    def hero(self):
+        """The thing the player steers, as the Junior field names it; None
+        for a cart that names none."""
+        h = self.field().get("hero")
+        return h if isinstance(h, str) and h else None
+
+    def solid(self, tag):
+        """Kind `tag`'s solid switch flipped (`Kinds.set_solid`): one of
+        Junior's steps, saved and the level restarted."""
+        got = self.kinds().set_solid(tag)
+        if got is not None:
+            self.did(got + ("rules",))
+
+    def _page(self):
+        keys = [k for k, _t in self.pages()]
+        if self.page not in keys:
+            self.page = keys[0]
+        return self.page
+
+    def strips(self):
+        return R.strips(self.program(), self._page())
+
+    # -- editing -----------------------------------------------------------------
+
+    def edit_quietly(self, fn, *args):
+        """An edit of the program as a Blocks undo step, unsaved and with no
+        step of Junior's: part of a step another edit makes. `fn(prog,
+        ...)`'s answer."""
+        be = self._be()
+        if be is None:
+            return None
+        be._record()
+        got = fn(be.program, *args)
+        be.dirty = True
+        be.reflow()
+        return got
+
+    def edit(self, fn, *args):
+        """One edit of the rules: an undo step of the Blocks tab's, the
+        program saved and the playtest restarted on it. `fn(prog, ...)`."""
+        be = self._be()
+        if be is None:
+            return None
+        be._record()
+        got = fn(be.program, *args)
+        be.dirty = True
+        be.reflow()
+        self.hints.edited(self.page)
+        self._done.append(("rules",))
+        self._undone = []
+        self.changed()
+        return got
+
+    def grown_at(self):
+        """Where Grow lands in the full Editor (docs/junior_learning_2026-12.md
+        §7): ("music", track) from the Music page, else ("blocks", block),
+        the block of the rule last touched (its tile's, where a tile was) or
+        None where no rule was touched or it is gone."""
+        if self.tab == "music":
+            return ("music", self.musicview().track())
+        t = self.touched
+        block = None
+        if t is not None:
+            ss = R.strips(self.program(), t[0])
+            if t[1] < len(ss):
+                s = ss[t[1]]
+                acts = s.acts or ()
+                block = acts[t[2]] if 0 <= t[2] < len(acts) else s.stmt
+        return ("blocks", block)
+
+    def changed(self):
+        """The program moved (an edit, Undo, Redo): saved, and the frame
+        runs the cart as edited from the level's start."""
+        ws = self.ws
+        self.restarted = _ticks_ms() or 1
+        self.hints.rerun()
+        app = ws.editor_app
+        if app.playing():
+            app.reload()
+        else:
+            app.save_current()
+        ws.mark_dirty()
+
+    def _snap(self):
+        """Each page's strips as text: what `undo` compares to find what moved."""
+        prog = self.program()
+        import json
+        return [(k, [json.dumps(s.stmt) for s in R.strips(prog, k)]) for k, _t in self.pages()]
+
+    def undo(self, redo=False):
+        """Undo (or Redo) one edit, the latest of Junior's pages first: its
+        tab shown, the strip or the cell it changed lit for a moment, the
+        level restarted. A Map step lands on the Map at its level; a Rules
+        step (or, past what Junior did, the Blocks tab's history) on Rules."""
+        src, dst = (self._undone, self._done) if redo else (self._done, self._undone)
+        if src and src[-1][0] in ("kinds", "sky"):
+            entry = src.pop()
+            if entry[0] == "kinds":
+                at = self.kinds().step(entry, redo)
+            else:
+                h = self.ws.history
+                if not (h.redo() if redo else h.undo()):
+                    return self.undo(redo)
+                at = (K.SKY, K.BACKDROP)
+            dst.append(entry)
+            self.pick = None
+            self.tab = entry[-1]
+            self._land_kind(at)
+            if self.tab == "rules" and isinstance(at[0], str):
+                self.page = at[0]           # a solid switch: its page
+            self.changed()
+            return True
+        if src and src[-1][0] != "rules":
+            entry = src.pop()
+            v = self._view(entry[0])
+            got = v.step(entry, redo)
+            if got is None:
+                return self.undo(redo)
+            dst.append(entry)
+            self.pick = None
+            self.tab = v.TAB
+            v.landed(entry, got)
+            self.changed()
+            return True
+        if not self._rules_step(redo):
+            return False
+        if src:
+            dst.append(src.pop())
+        return True
+
+    def _rules_step(self, redo):
+        ws = self.ws
+        before = self._snap()
+        h = ws.history
+        if not (h.redo() if redo else h.undo()):
+            return False
+        self.pick = None
+        self.tab = "rules"
+        after = self._snap()
+        old = dict(before)
+        for k, rows in after:
+            was = old.get(k, [])
+            if rows == was:
+                continue
+            i = 0
+            while i < len(rows) and i < len(was) and rows[i] == was[i]:
+                i += 1
+            self.page = k
+            self.flash = (k, min(i, max(0, len(rows) - 1)), _ticks_ms())
+            self._show(i)
+            break
+        self.changed()
+        return True
+
+    # -- a tap ---------------------------------------------------------------------
+
+    def pad_roles(self):
+        """The band's Y, Moy's hint, where it names one (`Layer.pad_roles`)."""
+        return (("Hint", self._hint_asked),) if self.keys and self._hinted() else ()
+
+    def _hint_asked(self):
+        self.keys = True
+        self.follow_hint()
+
+    def step_tab(self, d):
+        """The rail's next (`d` 1) or previous (-1) tab, as a tap on it
+        (Q and E, `InputPolicy.tab_step`)."""
+        names = [t[0] for t in TABS]
+        at = names.index(self.tab) if self.tab in names else 0
+        self.tap(("tab", names[(at + d) % len(names)]))
+        self.ws.mark_dirty()
+        return True
+
+    def tap(self, t):
+        """Target `t` (as the draw recorded it) taken."""
+        ws = self.ws
+        app = ws.editor_app
+        kind = t[0]
+        if kind == "tab":
+            self.pick = None
+            if self._music is not None and t[1] != "music" and self._music.heard:
+                self._music.quiet()         # Hear's song ends with its page
+            self.tab = t[1]
+            return
+        if kind == "tab_full":
+            app.leave_junior(tab=t[1])
+            return
+        if kind in _CARRIED and t[1] == K.SKY:
+            self.next_sky()
+            return
+        if kind in _DRAWER:
+            v = self._drawers()
+            if kind == "drawer":
+                v.drawer, v.first = t[1], 0
+            elif kind == "new":
+                self.new_picture(t[1])
+            else:
+                v.first = max(0, v.first + t[1])
+            return
+        if kind == "solid":
+            self.pick = None
+            self.solid(t[1])
+            return
+        if kind == "card":
+            return
+        if kind == "free":
+            self.tap(("tab", "map"))
+            return
+        if kind in ("moy", "hint"):
+            self.follow_hint()
+            return
+        if kind == "goal":
+            self.tap(("tab", "rules"))
+            self.tap(("page", t[1]))
+            return
+        if kind == "hintx":
+            self.hints.dismiss()
+            return
+        if kind == "eye":
+            m = self.mapview()
+            m.show_me = not m.show_me
+            return
+        if kind == "wide":
+            self.did(self.mapview().widen(self.level, t[1]))
+            return
+        if kind == "moveto":
+            p = self.pick
+            self.pick = None
+            if p is not None and p["kind"] == "move":
+                self.move_kind(p["key"], t[1])
+            return
+        if kind in _PAINT:
+            self.paintview().tap(t)
+            return
+        if kind in _MUSIC:
+            self.musicview().tap(t)
+            return
+        if kind == "undo":
+            self.undo(t[1])
+            return
+        if kind == "game":
+            ws.wm.move_focus("desktop")
+            return
+        if kind == "play":
+            app.junior_play()
+            return
+        if kind == "level":
+            n = t[1]
+            if n < 0:
+                n = self.mapview().add_level()
+                if n is None:
+                    return
+            self.play_level(n)
+            return
+        if kind == "stamp":
+            self.mapview().stamp = t[1]
+            return
+        if kind == "grid":
+            if self.tab == "map":
+                self.stamp_at(self.mapview().cursor_cell())
+            return
+        if kind == "page":
+            self.page = t[1]
+            self.pick = None
+            self.strips_view.offset = 0
+            return
+        if kind == "pick":
+            self._picked(t[1])
+            return
+        if kind == "num":
+            self._number(t[1])
+            return
+        if kind == "bin":
+            self._bin()
+            return
+        if kind == "off":
+            self.pick = None
+            return
+        if kind == "grey":
+            app.leave_junior(block=t[1])
+            return
+        if kind in ("counter", "chow", "cnew", "cpicked"):
+            self._counter_tap(t)
+            return
+        # a strip's tile, its +, or "+ rule": its picker, a number tile's numbers
+        i, j = t[1], t[2]
+        if i >= 0:
+            self.touched = (self._page(), i, j)
+        if kind == "tile" and j < 0 and i >= 0:
+            n = R.when_number(self.strips()[i].stmt)
+            if n is not None:               # "reaches n": its number (§2.4)
+                lo, hi = R.COUNTER_RANGE
+                self.pick = {"kind": "num", "strip": i, "tile": -1, "lo": lo, "hi": hi, "cur": n}
+                return
+        if kind == "tile" and j >= 0:
+            s = self.strips()[i]
+            b = s.acts[j]
+            if R.action_of(self.program(), b) == "sfx":
+                self.pick = {"kind": "snd", "strip": i, "tile": j, "cur": R.number_of(b)}
+                return
+            if R.number_of(b) is not None and R.action_of(self.program(), b) is not None:
+                lo, hi = R.number_range(self.program(), b)
+                self.pick = {"kind": "num", "strip": i, "tile": j, "lo": lo, "hi": hi,
+                             "cur": R.number_of(b)}
+                return
+        self.pick = {"kind": kind, "strip": i, "tile": j}
+
+    def _counter_tap(self, t):
+        """A tap on the counters row (§2.4): a counter opens the number it
+        starts at, its look flips between the number and one each, the +
+        opens the pictures a new one can wear, a picture taken is a new
+        counter."""
+        kind = t[0]
+        if kind == "cnew":
+            self.pick = {"kind": "cpic", "strip": COUNTERS, "tile": -1}
+            return
+        self.pick = None
+        if kind == "cpicked":
+            self.edit(R.add_counter, t[1])
+            return
+        b = R.counter_of(self.program(), t[1])
+        if b is None:
+            return
+        if kind == "chow":
+            self.edit(R.set_counter, t[1], None,
+                      R.NUMBER if b["p"].get("show") == R.EACH else R.EACH)
+            return
+        lo, hi = R.COUNTER_RANGE
+        self.pick = {"kind": "cnum", "var": t[1], "strip": COUNTERS, "tile": -1, "lo": lo,
+                     "hi": hi, "cur": b["p"].get("start", 0)}
+
+    def counter_pictures(self):
+        """The pictures a new counter can wear: the things', then the other
+        pictures of the sheet, but those a counter wears already."""
+        k = self.kinds()
+        have = [b["p"].get("pic") for b in R.counters(self.program())]
+        out = []
+        for tag in k.tags():
+            t = k.tile_of(tag)
+            if t is not None and t not in have and t not in out:
+                out.append(t)
+        fl = self.ws.run.project.flags
+        for t in range(len(fl) if fl is not None else 0):
+            if t not in have and t not in out and not k.blank(t):
+                out.append(t)
+        return out
+
+    def follow_hint(self):
+        """Moy's hint followed (`Hints.follow`): hint 2, and the page its
+        step is on open on the Rules tab, a picker open on it kept; the next
+        draw brings the step's strip into view and puts the focus on the
+        spot the hand points at (`_seek`)."""
+        page = self.hints.follow()
+        if page is not None and not self.hints.there():
+            self.tap(("tab", "rules"))
+            self.tap(("page", page))
+        self._seek = True
+        self.ws.mark_dirty()
+
+    def _hinted(self):
+        """Whether Moy has a hint to give: one showing, or the level's."""
+        return self.hints.current() is not None or self.hints.challenge(self.level) is not None
+
+    def _picked(self, key):
+        """A tile picked in the open picker."""
+        p = self.pick
+        self.pick = None
+        if p is None:
+            return
+        pg = self._page()
+        kind, i, j = p["kind"], p["strip"], p["tile"]
+        if kind == "rule":
+            i = self.edit(R.add_rule, pg, key)
+            self._show(i)
+        elif kind == "tile" and j < 0:
+            i = self.edit(R.set_trigger, pg, i, key)
+        elif kind == "tile":
+            self.edit(R.set_action, pg, i, j, key)
+        elif kind == "add":
+            self.edit(R.add_action, pg, i, key)
+            j = len(self.strips()[i].acts) - 1
+        if i is not None:
+            self.touched = (pg, i, j if kind != "rule" else -1)
+
+    def sound_picked(self, n):
+        """The Sounds picker's sound `n` (an index of the cart's bank) taken
+        as its tile's sound."""
+        p = self.pick
+        self.pick = None
+        if p is not None and p["kind"] == "snd" and n != p["cur"]:
+            self.edit(R.set_number, self._page(), p["strip"], p["tile"], n)
+
+    def _number(self, v):
+        p = self.pick
+        self.pick = None
+        if p is not None and p["kind"] == "cnum":
+            if v != p["cur"]:
+                self.edit(R.set_counter, p["var"], v)
+            return
+        if p is not None and v != p["cur"]:
+            self.edit(R.set_number, self._page(), p["strip"], p["tile"], v)
+
+    def _bin(self):
+        """The picker's bin: the tile it was opened from gone, or from a +
+        or a trigger, the rule."""
+        p = self.pick
+        self.pick = None
+        if p is None:
+            return
+        pg = self._page()
+        if p["kind"] == "cnum":
+            self.edit(R.remove_counter, p["var"])
+            return
+        if p["tile"] >= 0 and p["kind"] in ("tile", "num", "snd"):
+            self.edit(R.remove_action, pg, p["strip"], p["tile"])
+        else:
+            self.edit(R.remove_rule, pg, p["strip"])
+
+    def _show(self, i):
+        """Strip `i` brought into the page's view."""
+        g = getattr(self, "_geo", None)
+        if g:
+            self.strips_view.scroll_to_show(i * g[3], g[3])
+
+    # -- the pointer -------------------------------------------------------------
+
+    def _at(self, px, py):
+        for k in range(len(self._targets) - 1, -1, -1):
+            (x, y, w, h), t = self._targets[k]
+            if x <= px < x + w and y <= py < y + h:
+                return t, (x, y, w, h)
+        return None, None
+
+    def handle_pointer(self, px, py, click):
+        """A press finds its target; its release takes it, unless it was held
+        long enough to show the tile's word. A press in the editor gives the
+        keys back from the game. A press whose release came in the same
+        frame (`web_input.frame_cut`) is a click: its release is taken with
+        it, as the toolkit takes one (`ui_host`'s `point`)."""
+        ws = self.ws
+        down = ws.pointer.down
+        if click:
+            self.keys = False
+            self.hints.card = False         # the first open's card goes at the first tap
+            if ws.wm.input_holder() == "desktop":
+                ws.wm.move_focus("menu")
+            t, r = self._at(px, py)
+            self._press = (t, r, _ticks_ms())
+            self._from = (px, py)
+            self.held = None
+            self.carry = None
+            if t is not None and t[0] == "grid":
+                self._grid().press(px, py)
+            if down:
+                ws.mark_dirty()
+                return True
+        p = self._press
+        if p is None:
+            return False
+        t, r, at = p
+        if t is not None and t[0] == "grid":
+            g = self._grid()
+            if down:
+                if g.drag(px, py):
+                    ws.mark_dirty()
+                return True
+            self._press = None
+            got = g.release(px, py)
+            if self.tab == "map":
+                self.stamp_at(got)
+            else:
+                self.did(got)
+            ws.mark_dirty()
+            return True
+        if t is not None and t[0] in _CARRIED and t[1] not in K.STAYS:
+            if down and self.carry is None and max(abs(px - self._from[0]),
+                                                   abs(py - self._from[1])) >= DRAG * self.u:
+                self.carry = (t[1], px, py)
+                self.held = None
+            if self.carry is not None:
+                if down:
+                    self.carry = (self.carry[0], px, py)
+                else:
+                    key = self.carry[0]
+                    self._press = self.carry = None
+                    d, _r = self._at(px, py)
+                    if d is not None and d[0] == "drawer":
+                        self.move_kind(key, d[1])
+                ws.mark_dirty()
+                return True
+        if down:
+            if self.held is None and t is not None and t[0] in _WORDY \
+                    and _ticks_diff(_ticks_ms(), at) >= HOLD_MS:
+                self.held = (r, self.word_of(t))
+                ws.mark_dirty()
+            elif self.held is None:
+                ws.request_frame()
+            return True
+        self._press = None
+        if self.held is not None:
+            self.held = None
+        elif t is not None:
+            self.tap(t)
+        elif self.pick is not None:
+            self.pick = None
+        ws.mark_dirty()
+        return True
+
+    def _grid(self):
+        return self.paintview() if self.tab == "paint" else self.mapview()
+
+    def word_of(self, t):
+        """The word of a tile target."""
+        if t[0] in _PAINT:
+            return self.paintview().word(t)
+        if t[0] in _MUSIC:
+            return self.musicview().word(t)
+        if t[0] in ("stamp", "drawer", "new", "moveto"):
+            k = self.kinds()
+            w = k.word(t[1]) if t[0] == "stamp" else K.WORD[t[1]]
+            return "new " + w if t[0] == "new" else w
+        if t[0] in ("eye", "wide"):
+            return self.mapview().word(t)
+        if t[0] == "solid":
+            return "solid: on" if self.kinds().solid(t[1]) else "solid: off"
+        if t[0] in ("counter", "chow"):
+            b = R.counter_of(self.program(), t[1])
+            if b is None:
+                return t[1]
+            if t[0] == "chow":
+                return "shows one each" if b["p"].get("show") == R.EACH else "shows the number"
+            return t[1] + " starts at " + str(b["p"].get("start", 0))
+        if t[0] == "cnew":
+            return "a new counter"
+        if t[0] == "cpicked":
+            return "this picture"
+        prog = self.program()
+        if t[0] == "pick":
+            key = t[1]
+            ai = R.action_info(key)
+            return ai[2] if ai is not None else trigger_word(key)
+        i, j = t[1], t[2]
+        s = self.strips()[i]
+        if j < 0:
+            n = R.when_number(s.stmt)
+            w = trigger_word(s.when) if s.when else "no tile in Junior"
+            return w + " " + str(n) if n is not None and type(w) is str else w
+        b = s.acts[j]
+        a = R.action_of(prog, b)
+        return self._action_word(a, b) if a else "no tile in Junior"
+
+    def _action_word(self, a, b):
+        w = R.action_info(a)[2]
+        n = R.number_of(b)
+        return w + " " + str(n) if n is not None and a != "sfx" and a != "music" else w
+
+    # -- the keys ------------------------------------------------------------------
+
+    def handle_input(self, i):
+        """The arrows move the focus (left and right in a row, up and down
+        between rows), A or Enter picks, B or Esc goes back, the more key (M,
+        a pad's Y) follows Moy's hint (`follow_hint`)."""
+        ak = self._akey
+        if ak is not None:
+            # A on a stamp: let go it is a tap; held, the drawers to move it to
+            if i.held("a"):
+                if _ticks_diff(_ticks_ms(), ak[1]) >= HOLD_MS:
+                    self._akey = None
+                    self.pick = {"kind": "move", "key": ak[0][1], "strip": -1, "tile": -1,
+                                 "at": ak[2]}
+                    self.ws.mark_dirty()
+                return True
+            self._akey = None
+            self.tap(ak[0])
+            self.ws.mark_dirty()
+            return True
+        if (i.pressed("y") or getattr(i, "typed", 0) in (0x6D, 0x4D)) and self._hinted():
+            self._hint_asked()
+            return True
+        moved = None
+        for name, d in (("left", (0, -1)), ("right", (0, 1)), ("up", (-1, 0)),
+                        ("down", (1, 0))):
+            if i.pressed(name):
+                moved = d
+        pick = i.pressed("a")
+        back = i.pressed("b") or i.pressed("stop")
+        if moved is None and not pick and not back:
+            return False
+        self.hints.card = False
+        ws = self.ws
+        first = not self.keys
+        self.keys = True
+        ws.mark_dirty()
+        if first and moved is not None:
+            return True                 # the first press shows where the focus is
+        rows = self._rows
+        if back:
+            if self.pick is not None:
+                self.pick = None
+            return True
+        if not rows:
+            return True
+        r, c = self.focus
+        r = min(r, len(rows) - 1)
+        if moved is not None and self.tab == "map" and self.pick is None \
+                and rows[r][min(c, len(rows[r]) - 1)][1] == ("grid",) \
+                and self.mapview().nudge(moved):
+            return True
+        if moved is not None:
+            dr, dc = moved
+            if dr:
+                r = max(0, min(len(rows) - 1, r + dr))
+                c = min(c, len(rows[r]) - 1)
+            else:
+                c = max(0, min(len(rows[r]) - 1, c + dc))
+            self.focus = (r, c)
+            return True
+        c = min(c, len(rows[r]) - 1)
+        rect, t = rows[r][c]
+        if self.pick is None and t[0] in _CARRIED and t[1] not in K.STAYS:
+            self._akey = (t, _ticks_ms(), rect)
+            return True
+        self.tap(t)
+        return True
+
+    # -- drawing -------------------------------------------------------------------
+
+    def draw(self, cv, th, lay, dt):
+        """The frame in the content rect at Junior's one unit: the ground,
+        the rail, the work area, the game's column (the game's frame, what
+        is under it and Moy) or, where the rect has no room for it, the Play
+        column, under keys the hint strip along the foot, the open picker,
+        the focus ring and a held tile's word."""
+        self._targets = []
+        self._dt = dt
+        rows = self._rows = []
+        ws = self.ws
+        if not self._run_owed and not ws.editor_app.playing():
+            self._run_owed = True
+            ws.defer(self._run)
+        u = UNIT
+        x0, y0 = lay.cx, lay.cy
+        W, H = lay.cw, lay.ch
+        self.th, self.cv, self.u = th, cv, u
+        self.field()
+        self._open_level()
+        self._follow()
+        self.hints.watch(dt)
+        self.dark = not _ui.is_light(th)
+        m = self._music
+        if m is not None:
+            if m.recorder is not None and (self.pick is None or self.pick["kind"] != "snd"):
+                m.rec_close()
+            m.tick()
+        cv.rect(x0, y0, W, H, th["panel"])
+        # the rail: its tabs as big as the height holds, Undo and Redo at its foot
+        pitch = max(TAB_MIN + 12, min(TAB_PITCH, (H // u - TAB_TOP - 2 * HIST_PITCH) // 4))
+        tab = (pitch - 12) * u
+        rw = tab + 24 * u
+        cv.rect(x0, y0, rw, H, th["surface"])
+        cv.rect(x0 + rw, y0, u, H, th["border"])
+        rail = []
+        for n, (key, glyph, _w) in enumerate(TABS):
+            r = (x0 + 12 * u, y0 + (TAB_TOP + n * pitch) * u, tab, tab)
+            on = key == self.tab
+            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            self.pic(cv, glyph, r, th["selection_ink"] if on else th["ink"])
+            self._target(r, ("tab", key), rail)
+        can_u, can_r = self.ws.history.can_both()
+        can_u = can_u or any(e[0] != "rules" for e in self._done)
+        can_r = can_r or any(e[0] != "rules" for e in self._undone)
+        for n, (glyph, live, redo) in enumerate((("undo", can_u, False), ("redo", can_r, True))):
+            r = (x0 + 12 * u, y0 + H - (HIST_PITCH * (2 - n) + 4) * u, tab, HIST_H * u)
+            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
+            self.pic(cv, glyph, r, th["ink"] if live else th["ink_dim"])
+            if live:
+                self._target(r, ("undo", redo), rail)
+        rows.append(rail)
+        # the game's column right where the rect holds it beside the
+        # narrowest work area, else the Play column; the work area between;
+        # under keys the hint strip's row along the foot, under both
+        wx = x0 + rw + 16 * u
+        foot = HINT_H * u if self.keys else 0
+        full = (x0 + W - wx >= (WORK_MIN + 12 + GAME_W + 16) * u
+                and H - foot >= GAME_COL_H * u)
+        self.full = full
+        if full:
+            cx = x0 + W - (16 + GAME_W) * u
+        else:
+            cx = x0 + W - (16 + PLAY_COL) * u
+        ww = cx - 12 * u - wx
+        wy, wh = y0 + 12 * u, H - 24 * u - foot
+        if full:
+            self._game(cv, th, cx, y0 + 18 * u, wy + wh, u)
+        else:
+            self._play_tile(cv, th, cx, y0 + 18 * u, u)
+        if self.tab == "map":
+            self.mapview().draw(cv, th, wx, wy, ww, wh, u)
+        elif self.tab == "paint":
+            self.paintview().draw(cv, th, wx, wy, ww, wh, u)
+        elif self.tab == "music":
+            self.musicview().draw(cv, th, wx, wy, ww, wh, u)
+        else:
+            self._rules(cv, th, wx, wy, ww, wh, u)
+        # the game's row of stops: the game, Play (README's focus order, 4)
+        if full:
+            rows.append([(self._game_r, ("game",)), (self._play_r, ("play",))])
+        else:
+            rows.append([(self._play_r, ("play",))])
+        if self.keys:
+            _ui.hints(cv, th, (wx - 8 * u, y0 + H - foot - 4 * u, x0 + W - wx, foot),
+                      _PAD_HINTS_MOY if self._hinted() else _PAD_HINTS, True, answer=False)
+        else:
+            self._moy(cv, th, x0 + W, y0 + H, self._play_r[1] + self._play_r[3], full, u)
+        if self.pick is not None:
+            self._picker(cv, th, wx, wy, ww, wh, u)
+        if self.carry is not None:
+            self._carried(cv, th, u)
+        if self._seek:
+            self._seek = False
+            self._to_spot()
+        if self.keys:
+            self._ring(cv, th, u)
+        if full:
+            self._hand(cv, th, u)
+        if self.held is not None:
+            self._held(cv, th, u)
+
+    def _target(self, r, t, row=None):
+        self._targets.append((r, t))
+        if row is not None:
+            row.append((r, t))
+
+    def _to_spot(self):
+        """The focus on the stop the hint's hand points at."""
+        got = self.hints.pointed()
+        if got is None:
+            return
+        for r, row in enumerate(self._rows):
+            for c, (rect, _t) in enumerate(row):
+                if rect == got[0]:
+                    self.focus = (r, c)
+                    return
+
+    def _ring(self, cv, th, u):
+        rows = self._rows
+        if not rows:
+            return
+        r, c = self.focus
+        r = min(r, len(rows) - 1)
+        if not rows[r]:
+            return
+        c = min(c, len(rows[r]) - 1)
+        self.focus = (r, c)
+        (x, y, w, h), t = rows[r][c]
+        if t == ("grid",) and self.tab == "map" and self.pick is None:
+            x, y, w, h = self.mapview().cursor_rect()
+        g = 3 * u
+        cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, min(14 * u, h // 4), None, th["accent"], 2 * u)
+
+    # -- the game --------------------------------------------------------------------
+
+    def _game(self, cv, th, gx, gy, floor, u):
+        """The live game at 320x240 in a frame that wears the play ink while
+        the game has the keys; under it the keys' pill, or the touch pad
+        where the column holds it above `floor`, and Play."""
+        ws = self.ws
+        keys = ws.wm.input_holder() == "desktop"
+        play = th.get("play", th["value"])
+        cv.rrect(gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u, 12 * u,
+                 th["surface_alt"], play if keys else th["border"], (3 if keys else 2) * u)
+        # the Run slot centres the game at the largest whole scale inside its
+        # 4-unit pad: 320x240 for a 160x120 cart, as for a 320x240 one
+        self.desk._game(cv, th, (gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u), u)
+        g = self._game_r = (gx, gy, GAME_W * u, GAME_H * u)
+        self._target(g, ("game",))
+        # the pill: where the keys are, or that an edit restarted the level;
+        # on a touch console, where the column holds it with Play under it,
+        # the touch pad in its place (Q9)
+        px, py = gx - 4 * u, gy + (GAME_H + 10) * u
+        pw, ph = (GAME_W + 8) * u, PILL_H * u
+        left = floor - py - (PAD_H + 10) * u
+        ox, oy = self.desk._origin()
+        if left >= PLAY_MIN * u and ws.tpad.row(cv, th["panel"], px, py, pw, PAD_H * u, ox, oy):
+            ph = PAD_H * u
+            hp = min(PLAY_H * u, left)
+        else:
+            self._pill(cv, th, px, py, pw, ph, keys, play, u)
+            hp = PLAY_H * u
+        self._play_face(cv, th, (px, py + ph + 10 * u, pw, hp), u)
+
+    def _pill(self, cv, th, px, py, pw, ph, keys, play, u):
+        fresh = self.restarted and _ticks_diff(_ticks_ms(), self.restarted) < RESTART_MS
+        cv.rrect(px, py, pw, ph, ph // 2, th["surface_alt"],
+                 play if keys else th["border"], 2 * u)
+        ink = play if keys else th["ink_dim"]
+        if fresh:
+            self.small(cv, "rotate", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), th["value"])
+            _ui.label(cv, (px + 42 * u, py, pw - 52 * u, ph), "the level starts again",
+                      th["value"])
+            self.ws.request_frame()
+        elif keys:
+            self.small(cv, "run", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), ink)
+            self.small(cv, "key", (px + 34 * u, py + 5 * u, 24 * u, 24 * u), ink)
+            _ui.label(cv, (px + 66 * u, py, pw - 76 * u, ph), "game has the keys", ink)
+        else:
+            self.small(cv, "game", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), ink)
+            if self.keys:
+                _ui.hints(cv, th, (px + 38 * u, py, pw - 48 * u, ph), _PLAY_KEYS, True,
+                          answer=False)
+            else:
+                _ui.label(cv, (px + 46 * u, py, pw - 56 * u, ph), "tap the game to play it",
+                          ink)
+
+    def _play_tile(self, cv, th, x, y, u):
+        """Play alone, where the content rect has no room for the game."""
+        self._game_r = None
+        self._play_face(cv, th, (x, y - 4 * u, PLAY_COL * u, PLAY_COL * u), u)
+
+    def _play_face(self, cv, th, r, u):
+        """Play, the game full screen from this level: the play ink, the
+        play sign in the full-screen corners."""
+        self._play_r = r
+        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, th.get("play", th["value"]))
+        self.pic(cv, "play_full", r, th["panel"])
+        self._target(r, ("play",))
+
+    # -- the rules ---------------------------------------------------------------------
+
+    def tint(self, kind):
+        """(fill, edge) of a tile of `kind`; a grey tile the theme's own."""
+        t = (_TINT_NIGHT if self.dark else _TINT_DAY).get(kind)
+        if t is None:
+            return (self.th["surface_alt"], self.th["border"])
+        return t
+
+    def _rules(self, cv, th, x, y, w, h, u):
+        """Whose rules (a tab a thing, then the level), then a strip a rule
+        and the "+ rule" strip; what does not fit waits under the last."""
+        prog = self.program()
+        pg = self._page()
+        who = []
+        tx = x
+        shown = self.shown_pages()
+        wide = (230 if self.words else 150) * u
+        narrow = max(48 * u, min(64 * u, (w - wide) // max(1, len(shown) - 1) - 10 * u))
+        k = self.hints.goal_level()
+        ringed = self.hints.challenge(k).get("page") if k is not None else None
+        for key, tag in shown:
+            on = key == pg
+            tw = wide if on else narrow
+            r = (tx, y, tw, WHO_H * u)
+            if key == ringed:                       # the page whose fix the level wants
+                g = 4 * u
+                cv.rrect(r[0] - g, r[1] - g, r[2] + 2 * g, r[3] + 2 * g, 15 * u, None,
+                         th["value"], 3 * u)
+            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            ink = th["selection_ink"] if on else th["ink"]
+            if tag is None:
+                self.mark(cv, "level", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink)
+            else:
+                sx = tx + (12 * u if on else (tw - 32 * u) // 2)
+                self._sprite(cv, tag, sx, y + 6 * u, 4 * u)
+                if not self.kinds().placed(tag):      # its kind has no thing on any level
+                    self._dashed(cv, (sx - 4 * u, y + 2 * u, 40 * u, 40 * u), ink, u)
+            if on:
+                self.small(cv, "blocks", (tx + 48 * u, y + 10 * u, 24 * u, 24 * u), ink)
+                if self.words:
+                    word = "The level's rules" if tag is None else tag[:1].upper() + tag[1:] + "'s rules"
+                    _ui.label(cv, (tx + 78 * u, y, tw - 86 * u, WHO_H * u), word, ink)
+                else:
+                    self.mark(cv, "then", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink)
+                    f, e = self.tint(R.WHEN)
+                    cv.rrect(tx + 110 * u, y + 12 * u, 20 * u, 20 * u, 5 * u, f, e, u)
+            self._target(r, ("page", key), who)
+            tx += tw + 10 * u
+        self._rows.append(who)
+        sy = y + (WHO_H + 10) * u
+        if pg != R.LEVEL and pg != self.hero() and self.kinds().tile_of(pg) is not None:
+            sy = self._solid_row(cv, th, pg, x, sy, u)
+        if pg == R.LEVEL:
+            sy = self._counters(cv, th, x, sy, w, u)
+        ss = R.strips(prog, pg)
+        pitch = (STRIP_H + STRIP_GAP) * u
+        fits = max(1, (y + h - sy - 48 * u) // pitch)
+        sv = self.strips_view
+        sv.set((x, sy, w, fits * pitch), len(ss) * pitch)
+        if self._seek and self.hints.there():
+            i = self.hints.spot()
+            if i is not None:
+                sv.scroll_to_show(i * pitch, pitch)
+        top = sv.offset // pitch
+        self._geo = (x, sy, w, pitch, fits)
+        self._strip_y = {}
+        flash = self.flash
+        if flash is not None and (flash[0] != pg or _ticks_diff(_ticks_ms(), flash[2]) > FLASH_MS):
+            flash = self.flash = None
+        if flash is not None:
+            self.ws.request_frame()
+        for i in range(top, min(len(ss), top + fits)):
+            self._strip(cv, th, prog, ss[i], i, x, sy, w, u,
+                        flash is not None and flash[1] == i)
+            sy += pitch
+        # "+ rule"
+        r = (x, sy, w, 40 * u)
+        self._dashed(cv, r, th["border"], u)
+        self.small(cv, "plus", (x + 12 * u, sy, 24 * u, 40 * u), th["ink_dim"])
+        f, e = self.tint(R.WHEN)
+        cv.rrect(x + 44 * u, sy + 10 * u, 20 * u, 20 * u, 5 * u, f, e, u)
+        self.mark(cv, "then", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"])
+        if self.words:
+            _ui.label(cv, (x + 100 * u, sy, 200 * u, 40 * u), "a new rule", th["ink_dim"])
+        self._target(r, ("rule", -1, -1), [])
+        self._rows.append([(r, ("rule", -1, -1))])
+
+    def _solid_row(self, cv, th, tag, x, y, u):
+        """A thing's solid switch at its page's top (§5): its picture with
+        Moy standing on it on Ground's firm edge, lit while on; the y under
+        it."""
+        on = self.kinds().solid(tag)
+        h = SOLID_H * u
+        r = (x, y, (SOLID_W + 64) * u, h)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
+                 th["value"] if on else th["border"], 2 * u)
+        hero = self.hero()
+        if hero:
+            self._sprite(cv, hero, x + 22 * u, y + 4 * u, 3 * u)
+        self._sprite(cv, tag, x + 18 * u, y + 28 * u, 4 * u)
+        if on:
+            cv.rect(x + 18 * u, y + 28 * u, 32 * u, 2 * u, K.EDGE)    # Ground's firm edge
+        self.switch(cv, th, x + SOLID_W * u, y + (SOLID_H - 28) // 2 * u, on, u)
+        self._word(cv, th, r, "solid: on" if on else "solid: off", u)
+        row = []
+        self._target(r, ("solid", tag), row)
+        self._rows.append(row)
+        return y + (SOLID_H + 10) * u
+
+    def _counters(self, cv, th, x, y, w, u):
+        """The level's counters row (§2.4): a tile a counter, its picture
+        and the number it starts at in dots, beside it how it shows in the
+        game (its picture and the number, or the picture once for each),
+        then a dashed + for a new one; the y under it."""
+        H = SOLID_H * u
+        self._crow = (y, H)
+        p = self.pick
+        row = []
+        tx = x
+        for b in R.counters(self.program()):
+            if tx + H + HOW_W * u > x + w - H:      # the rest wait for room
+                break
+            c = b["p"]
+            var = c["var"]
+            on = p is not None and p.get("var") == var
+            r = (tx, y, H, H)
+            cv.rrect(r[0], r[1], H, H, 12 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            self._tile_sprite(cv, c.get("pic", 0), tx + (H - 32 * u) // 2, y + 6 * u, 4 * u)
+            self._dots(cv, c.get("start", 0), tx, y + H - 12 * u, H,
+                       th["selection_ink"] if on else th["ink"], u)
+            self._word(cv, th, r, var, u)
+            self._target(r, ("counter", var), row)
+            hr = (tx + H + 4 * u, y, HOW_W * u, H)
+            self._how(cv, th, c, hr, u)
+            self._target(hr, ("chow", var), row)
+            tx += H + HOW_W * u + 16 * u
+        r = (tx, y, H, H)
+        on = p is not None and p["kind"] == "cpic"
+        self._dashed(cv, r, th["value"] if on else th["border"], u)
+        self.mark(cv, "plus", r, th["value"] if on else th["ink_dim"])
+        self._word(cv, th, r, "new", u)
+        self._target(r, ("cnew",), row)
+        self._rows.append(row)
+        return y + H + (26 if self.words else 10) * u
+
+    def _how(self, cv, th, c, r, u):
+        """How counter `c` shows in the game, in `r`: its picture and its
+        number, or the picture once for each (three of them)."""
+        x, y, w, h = r
+        cv.rrect(x, y, w, h, 12 * u, th["surface"], th["border"], 2 * u)
+        pic = c.get("pic", 0)
+        S = 16 * u
+        cy = y + (h - S) // 2
+        if c.get("show") == R.EACH:
+            for k in range(3):
+                self._tile_sprite(cv, pic, x + 8 * u + k * (S + 6 * u), cy, 2 * u)
+            word = "one each"
+        else:
+            n = str(c.get("start", 0))
+            k = 2 * u
+            tw = S + 6 * u + len(n) * 8 * k
+            sx = x + (w - tw) // 2
+            self._tile_sprite(cv, pic, sx, cy, 2 * u)
+            cv.print(n, sx + S + 6 * u, cy, th["ink"], k)
+            word = "number"
+        self._word(cv, th, r, word, u)
+
+    def _strip(self, cv, th, prog, s, i, x, y, w, u, flash):
+        """Strip `s` (the page's `i`th): its trigger, an arrow, its actions
+        and a dashed + where the next action goes."""
+        T = TILE * u
+        edited = self.pick is not None and self.pick["strip"] == i
+        cv.rrect(x, y, w, STRIP_H * u, 14 * u, th["surface"],
+                 th["value"] if edited or flash else th["border"], (2 if edited or flash else 1) * u)
+        self._strip_y[i] = y
+        ty = y + (3 if self.words else 9) * u
+        tx = x + 12 * u
+        row = []
+        if s.kind == R.GREY:
+            self._grey(cv, th, s.stmt, (tx, ty, T, T), u)
+            _ui.label(cv, (tx + T + 12 * u, y, w - T - 36 * u, STRIP_H * u),
+                      "Junior has no tile for this yet", th["ink_dim"])
+            self._target((tx, ty, T, T), ("grey", s.stmt), row)
+            self._rows.append(row)
+            return
+        self._when(cv, th, s.when, (tx, ty, T, T), u, n=R.when_number(s.stmt))
+        self._target((tx, ty, T, T), ("tile", i, -1), row)
+        tx += T + 6 * u
+        self.mark(cv, "then", (tx, ty, 26 * u, T), th["ink_dim"])
+        tx += 32 * u
+        right = x + w - 12 * u - T
+        for j, b in enumerate(s.acts):
+            if tx > right - T:
+                _ui.label(cv, (tx, ty, T, T), "+%d" % (len(s.acts) - j), th["ink_dim"], 1)
+                break
+            r = (tx, ty, T, T)
+            a = R.action_of(prog, b)
+            if a is None:
+                self._grey(cv, th, b, r, u)
+                self._target(r, ("grey", b), row)
+            else:
+                self._act(cv, th, a, b, r, u)
+                self._target(r, ("tile", i, j), row)
+            if flash:
+                cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
+                         th["value"], 2 * u)
+            tx += T + 8 * u
+        r = (tx, ty, T, T)
+        on = edited and self.pick["kind"] == "add"
+        self._dashed(cv, r, th["value"] if on else th["border"], u)
+        if on:
+            cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u,
+                     th["selection"])
+        self.mark(cv, "plus", r, th["selection_ink"] if on else th["ink_dim"])
+        self._target(r, ("add", i, -1), row)
+        self._rows.append(row)
+
+    def _tile(self, cv, th, kind, r, u, on=False):
+        f, e = self.tint(kind)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, f, th["value"] if on else e, (3 if on else 2) * u)
+        return e
+
+    def _word(self, cv, th, r, word, u):
+        if self.words:
+            wr = (r[0] - 12 * u, r[1] + r[3] + u, r[2] + 24 * u, 15 * u)
+            if type(word) is tuple:
+                self.keys_word(cv, th, wr, word)
+            else:
+                _ui.label(cv, wr, word, th["ink"], 1)
+
+    def keys_word(self, cv, th, r, items):
+        """Hint items naming a game button (`trigger_word`) in `r`: its key
+        on the input in use, as the menu hints draw it, or under touch the
+        letter the touch pad's button wears."""
+        if _ui.hint_kind() == "touch":
+            import touch_pad
+            btn = "a" if items[0] == "game_a" else "b"
+            _ui.label(cv, r, touch_pad.letter(btn) + " " + " ".join(items[1:]), th["ink"], 1)
+        else:
+            _ui.hints(cv, th, r, items, True, answer=False)
+
+    def _when(self, cv, th, key, r, u, words=True, n=None):
+        """A trigger's tile: its picture (junior_pics.py), a button's in the
+        face of the input in use, a bump's with this page's thing and the
+        other where they meet; a counter's "reaches" its picture with an
+        equals sign, its number `n` in dots."""
+        e = self._tile(cv, th, R.WHEN, r, u)
+        f, _e = self.tint(R.WHEN)
+        kind, _c, arg = key.partition(":")
+        name = kind if kind in ("bump", "touch") else key
+        self.pics.roles(th, e, f, th["ink"])
+        if kind == "reach":
+            self._count_pic(cv, th, arg, "=", r, e, 5 * u if n is not None else 0, u)
+            if n is not None:
+                self._dots(cv, n, r[0], r[1] + r[3] - 9 * u, r[2], e, u)
+        elif not self.pics.draw(self, cv, name, r[0] + (r[2] - 48 * u) // 2,
+                              r[1] + (r[3] - 48 * u) // 2, 48 * u, self._me(), arg):
+            # a trigger no page offers (an older program's press of left
+            # or right): its arrow, else its word
+            if arg in _ARROW:
+                self.small(cv, _ARROW[arg], (r[0], r[1], r[2], r[3] - 10 * u), e)
+            else:
+                _ui.label(cv, r, _DIR_WORD.get(arg, "?"), e, 1)
+        if words:
+            w = trigger_word(key)
+            self._word(cv, th, r, w + " " + str(n) if n is not None else w, u)
+
+    def _count_pic(self, cv, th, var, sign, r, ink, lift, u):
+        """Counter `var`'s picture centred in tile `r` (raised by `lift`),
+        a plain score's where it has no counter, with a badge in `ink` at
+        its corner: "+", "-" or "=" (§5)."""
+        b = R.counter_of(self.program(), var)
+        x, y, w, h = r
+        if b is not None:
+            S = 32 * u
+            px, py = x + (w - S) // 2 - 4 * u, y + (h - S) // 2 - lift
+            self._tile_sprite(cv, b["p"].get("pic", 0), px, py, 4 * u)
+        else:
+            S = 40 * u
+            px, py = x + (w - S) // 2 - 4 * u, y + (h - S) // 2 - lift
+            self.pics.draw(self, cv, "score", px, py, S, self._me())
+        bx, by, rad = px + S + 2 * u, py + S - 4 * u, 8 * u
+        cv.circ(bx, by, rad, ink)
+        cv.rect(bx - 5 * u, by - u - (2 * u if sign == "=" else 0), 10 * u, 2 * u, 7)
+        if sign == "=":
+            cv.rect(bx - 5 * u, by + u, 10 * u, 2 * u, 7)
+        elif sign == "+":
+            cv.rect(bx - u, by - 5 * u, 2 * u, 10 * u, 7)
+
+    def _me(self):
+        """The thing whose page is open, which a picture's figure shows."""
+        pg = self.page
+        return pg if pg and pg != R.LEVEL else self.hero()
+
+    def _act(self, cv, th, a, b, r, u, words=True):
+        """An action's tile: its picture in its kind's tint (the page's own
+        thing as its figure), a number as its count of pips."""
+        kind = R.action_info(a)[0]
+        e = self._tile(cv, th, kind, r, u)
+        f, _e = self.tint(kind)
+        x, y, w, h = r
+        n = R.number_of(b) if b is not None else None
+        lift = 5 * u if n is not None else 0
+        self.pics.roles(th, e, f, th["ink"])
+        var = R.counter_var(a)
+        if var is not None:                # a counter with its + or - badge
+            self._count_pic(cv, th, var, "-" if a.startswith(R.MINUS) else "+", r, e,
+                            lift, u)
+        elif self.pics.draw(self, cv, a, x + (w - 48 * u) // 2, y + (h - 48 * u) // 2 - lift,
+                          48 * u, self._me()):
+            pass                           # its picture in colour
+        elif a.startswith("move:"):        # a thick arrow pointing its way
+            self.pic(cv, _ARROW[a[5:]], (x, y, w, h - 10 * u), e)
+        else:
+            s = 2 * u
+            _pictures.draw(cv, a, x + (w - 16 * s) // 2, y + 6 * u, e, s)
+        if n is not None:
+            self._dots(cv, n, x, y + h - 9 * u, w, e, u)
+        if words:
+            self._word(cv, th, r, self._action_word(a, b) if b is not None else R.action_info(a)[2],
+                       u)
+
+    def _dots(self, cv, n, x, y, w, ink, u):
+        """`n` as light pips ringed dark, five a row (0 an empty ring in
+        `ink`, a numeral past ten or under nothing)."""
+        if n == 0:
+            cv.circb(x + w // 2, y, 4 * u, ink)
+            return
+        if not (isinstance(n, int) and 1 <= n <= 10):
+            _ui.label(cv, (x, y - 6 * u, w, 14 * u), str(n), ink, 1)
+            return
+        d = 9 * u
+        tw = min(n, 5) * d - 2 * u
+        for k in range(n):
+            row, col = divmod(k, 5)
+            cx = x + (w - tw) // 2 + col * d + 3 * u
+            cy = y + row * 8 * u - (4 * u if n > 5 else 0)
+            cv.circ(cx, cy, 4 * u, 0)
+            cv.circ(cx, cy, 3 * u, 7)
+
+    def _grey(self, cv, th, b, r, u):
+        """A tile for what Junior cannot show: grey, its block's picture."""
+        self._tile(cv, th, R.NONE, r, u)
+        t = b.get("t") if isinstance(b, dict) else None
+        s = 3 * u
+        if not _pictures.draw(cv, t, r[0] + (r[2] - 16 * s) // 2, r[1] + (r[3] - 16 * s) // 2,
+                              th["ink_dim"], s):
+            _ui.label(cv, r, "?", th["ink_dim"], 1)
+
+    def _sprite(self, cv, tag, x, y, s):
+        """Kind `tag`'s picture (`Kinds.tile_of`) at scale `s`."""
+        t = self.kinds().tile_of(tag)
+        if t is not None:
+            self._tile_sprite(cv, t, x, y, s)
+
+    def bin_tile(self, cv, th, r, u, row):
+        """A picker's bin, a focus stop of `row`."""
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
+        self.pic(cv, "trash", r, th["danger"])
+        self._target(r, ("bin",), row)
+
+    def pic(self, cv, name, r, ink):
+        """Picture `name` centred in `r` at its one size: Junior's in colour
+        (`_PIC`, its ink-drawn cells in `ink`), else its one-ink mark in
+        `ink` (iconsets.JUNIOR), else the theme's icon of that name."""
+        d = _icons.JUNIOR_PX
+        x, y = r[0] + (r[2] - d) // 2, r[1] + (r[3] - d) // 2
+        got = _PIC.get(name)
+        if got is not None:
+            th = self.th
+            self.pics.roles(th, th["border"], th["surface"], ink)
+            if self.pics.draw(self, cv, got, x, y, d):
+                return
+        if not _icons.junior(cv, name, x, y, ink):
+            self.small(cv, name, r, ink)
+
+    def small(self, cv, kind, r, ink, scale=2):
+        """Icon `kind` of the theme's set centred in `r` at the largest size
+        `r` holds; its glyph at `scale` where the set has none."""
+        if not self.ws.draw_icon(kind, r, ink, cv):
+            _ui.glyph(cv, _GLYPH.get(kind, kind), r, ink, scale * self.u)
+
+    def mark(self, cv, name, r, ink):
+        """Junior's mark `name` in colour, centred in `r` at 48 px where it
+        holds that, else at 24, its ink cells `ink`: "then" (the arrow
+        between a rule's tiles), "plus" (an add slot's) or "level" (a
+        level's page tab); the theme's icon where the image has none."""
+        u = self.u
+        d = (48 if min(r[2], r[3]) >= 48 * u else 24) * u
+        th = self.th
+        self.pics.roles(th, th["border"], th["surface"], ink)
+        if not self.pics.draw(self, cv, name, r[0] + (r[2] - d) // 2, r[1] + (r[3] - d) // 2, d):
+            self.small(cv, _MARK[name], r, ink)
+
+    def icon(self, cv, kind, r, ink, scale):
+        """Picture `kind` centred in `r`: Junior's own where `r` holds it,
+        else the theme's icon (its glyph at `scale` where the set has none)."""
+        if kind in _icons.JUNIOR_AT and min(r[2], r[3]) >= _icons.JUNIOR_PX:
+            self.pic(cv, kind, r, ink)
+        else:
+            self.small(cv, kind, r, ink, scale // self.u)
+
+    def switch(self, cv, th, x, y, on, u):
+        """A switch at (x, y) that shows on (the play ink, its knob right) or off."""
+        cv.rrect(x, y, 52 * u, 28 * u, 14 * u, th.get("play", th["value"]) if on else th["border"])
+        cv.circ(x + (38 if on else 14) * u, y + 14 * u, 10 * u, 7)
+
+    def picture(self, cv, name, r, s):
+        """Picture `name` centred in `r`, `s` px a pixel: a thing's sprite
+        (the actors wearing it), the star, the drum or the sprout."""
+        x, y = r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2
+        if name == "star":
+            self.icon(cv, "star", r, 10, max(1, s // 2))
+        elif name == "sprout":
+            self._sprout(cv, r, s)
+        elif name == "drum":
+            for ink, lines in _DRUM:
+                for j, line in enumerate(lines):
+                    for i in range(8):
+                        if line >> (7 - i) & 1:
+                            cv.rect(x + i * s, y + j * s, s, s, ink)
+        else:
+            t = self.mapview().actor_tile(name)
+            sh = self.ws.sheet
+            if t is not None and sh is not None:
+                ox, oy = sh.tile_origin(t)
+                cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
+
+    def _dashed(self, cv, r, ink, u):
+        x, y, w, h = r
+        for k in range(0, w - 8 * u, 10 * u):
+            cv.rect(x + 4 * u + k, y, 6 * u, 2 * u, ink)
+            cv.rect(x + 4 * u + k, y + h - 2 * u, 6 * u, 2 * u, ink)
+        for k in range(0, h - 8 * u, 10 * u):
+            cv.rect(x, y + 4 * u + k, 2 * u, 6 * u, ink)
+            cv.rect(x + w - 2 * u, y + 4 * u + k, 2 * u, 6 * u, ink)
+
+    def _moy(self, cv, th, right, bottom, top, full, u):
+        """Moy in the corner, below `top`: the system menu's Moy, the one
+        its button on the bar draws (`iconsets.moy`); in the game's column
+        its bubble beside it, whose hint is pictures: a tile and the hand
+        that taps it."""
+        mx, my = right - 84 * u, bottom - 84 * u
+        if my < top + 8 * u:
+            return
+        hn = self.hints
+        jump = 0
+        if hn.made > 0 and full:
+            hn.made = max(0.0, hn.made - self._dt)
+            ph = (_ticks_ms() // 10) % 50           # a hop every half second
+            jump = (ph * (50 - ph)) * 24 * u // 625
+            self.ws.request_frame()
+        _icons.moy(cv, (mx, my - jump, 64 * u, 64 * u), self.ws.icon_spec())
+        self._target((mx, my, 64 * u, 64 * u), ("moy",))
+        if not full or my - 30 * u < top + 8 * u:
+            return
+        if hn.card or hn.made > 0:
+            self._card(cv, th, mx, my, u)
+            return
+        cur = self.hints.current()
+        if cur is None and hn.free():
+            self._free(cv, th, mx, my, u)
+            return
+        if cur is not None:
+            self._hint(cv, th, cur, mx, my, u)
+            return
+        if self.hints.mark:
+            self._ask(cv, (mx + 44 * u, my - 18 * u, 24 * u, 24 * u), th["value"], 2 * u)
+        k = hn.goal_level()
+        ask = hn.asked()
+        if k is not None and ask is not None:
+            self._asked(cv, th, ask, mx, my, u)
+            return
+        if k is not None:
+            self._goal(cv, th, k, mx, my, u)
+            return
+        bx, by = mx - 124 * u, my - 30 * u
+        bw, bh = 112 * u, 64 * u
+        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
+        r = (bx + 6 * u, by + 8 * u, 48 * u, 48 * u)
+        if self.pick is not None and self.pick["kind"] == "snd":
+            self.pic(cv, "mic" if self.musicview().recorder else "volume", r, th["ink"])
+        elif self.tab == "map":
+            self.mapview().face(cv, th, self.mapview().stamp, r, th["ink"], u)
+        elif self.tab == "paint":
+            self.pic(cv, self.paintview().glyph(), r, th["ink"])
+        elif self.tab == "music":
+            self.pic(cv, "music", r, th["ink"])
+        else:
+            f, e = self.tint(R.WHEN)
+            t = (r[0] + 7 * u, r[1] + 7 * u, 34 * u, 34 * u)
+            cv.rrect(t[0], t[1], t[2], t[3], 8 * u, f, e, 2 * u)
+            self.small(cv, "plus", t, e)
+        self.pic(cv, "hand", (bx + 58 * u, by + 12 * u, 48 * u, 48 * u), th["value"])
+
+    def _hint(self, cv, th, cur, mx, my, u):
+        """Moy's hint in its bubble beside Moy, never over the game (§4.4):
+        pictures only (with Aa, a line of words under them), whose page
+        first, its x; a tap on it follows it (`follow_hint`)."""
+        kind, n, stage = cur
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        T = 44 * u
+        r = [bx + 8 * u, by + 10 * u, T, T]
+        word = None
+        hero = self.hero()
+        if kind == Hn.LEVEL:
+            c = self.hints.challenge(n)
+            page = c.get("page")
+            rule = c.get("rule") or c.get("add")
+            act = c.get("number") or (rule[1] if rule else None)
+            when = rule[0] if rule else None
+            if stage < 2 and self._mini(cv, th, (r[0], r[1] - 2 * u, 48 * u, 48 * u), u):
+                r[0] += 54 * u
+            self._whose(cv, page, r, u)
+            r[0] += T + 6 * u
+            if stage < 2:
+                if R.action_info(act) is not None:
+                    self._act(cv, th, act, None, tuple(r), u, words=False)
+                    self._dashed(cv, (r[0] - 3 * u, r[1] - 3 * u, T + 6 * u, T + 6 * u),
+                                 th["value"], u)
+                r[0] += T + 6 * u
+                self._ask(cv, (r[0], r[1], 24 * u, T), th["value"], 3 * u)
+            else:
+                if when:
+                    self._when(cv, th, when, tuple(r), u, words=False)
+                    r[0] += T + 4 * u
+                    self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
+                    r[0] += 28 * u
+                if R.action_info(act) is not None:
+                    self._act(cv, th, act, None, tuple(r), u, words=False)
+            if self.words:
+                tw = trigger_word(when) if when else None
+                ai = R.action_info(act)
+                aw = ai[2] if ai is not None else ""
+                pw = page[:1].upper() + page[1:] + "'s page: "
+                word = (tw[0], pw + tw[1] + ", " + aw) if type(tw) is tuple else \
+                    pw + ((tw + ", ") if tw else "") + aw
+        elif kind == Hn.STILL:
+            if hero:
+                self._whose(cv, hero, r, u)
+                r[0] += T + 8 * u
+            self._when(cv, th, "held:lr", tuple(r), u, words=False)
+            r[0] += T + 4 * u
+            self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
+            r[0] += 28 * u
+            self._act(cv, th, "walk", None, tuple(r), u, words=False)
+            word = "Moy cannot move: left right held, walk"
+        elif kind == Hn.IDLE:
+            self.pic(cv, "hand", tuple(r), th["value"])
+            r[0] += T + 8 * u
+            self.small(cv, "game", tuple(r), th["ink"])
+            r[0] += T + 8 * u
+            self.small(cv, "arrow_left", (r[0], r[1], 22 * u, T), th["ink"])
+            self.small(cv, "arrow_right", (r[0] + 22 * u, r[1], 22 * u, T), th["ink"])
+            word = "Tap the game to play it"
+        elif kind == Hn.RUNAWAY_K:
+            self.pic(cv, "undo", tuple(r), th["ink"])
+            r[0] += T + 8 * u
+            self.pic(cv, "hand", tuple(r), th["value"])
+            word = "The level keeps starting again: Undo"
+        elif kind == Hn.NOHERO:
+            if hero:
+                self._sprite(cv, hero, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
+            r[0] += T + 12 * u
+            self._ask(cv, tuple(r), th["value"], 4 * u)
+            word = "No one to play: put Moy on the level"
+        elif kind == Hn.FALLING:
+            self.pic(cv, "show", tuple(r), th["ink"])
+            r[0] += T + 8 * u
+            self.kinds().tab_look(cv, th, K.GROUND, tuple(r))
+            word = "Moy falls through: show me, the Ground drawer"
+        if self.words and word:
+            wr = (bx + 8 * u, by + 58 * u, bw - 40 * u, 18 * u)
+            if type(word) is tuple:
+                self.keys_word(cv, th, wr, word)
+            else:
+                _ui.label(cv, wr, word, th["ink"], 1)
+        self._target((bx, by, bw, bh), ("hint",))
+        x = (bx + bw - 30 * u, by + 4 * u, 26 * u, 26 * u)
+        self.small(cv, "close", x, th["ink_dim"])
+        self._target(x, ("hintx",))
+
+    def _goal(self, cv, th, n, mx, my, u):
+        """Level `n`'s goal card, Moy's resting bubble from the level's
+        start (§4.4): what does not work (whose page, the challenge's
+        trigger or the tile whose number it wants, a "?") and what winning
+        looks like (the hero by the flag where one stands on the level, by
+        the goal counter's picture in a cart with one, else at the open
+        edge). A tap opens whose page on Rules."""
+        hn = self.hints
+        c = hn.challenge(n)
+        page = c.get("page")
+        rule = c.get("rule") or c.get("add")
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        T = 44 * u
+        x, y = bx + 8 * u, by + 10 * u
+        self._whose(cv, page, (x, y, T, T), u)
+        x += T + 4 * u
+        if isinstance(rule, list) and len(rule) == 2:
+            self._when(cv, th, rule[0], (x, y, T, T), u, words=False)
+        elif R.action_info(c.get("number")) is not None:
+            self._act(cv, th, c["number"], None, (x, y, T, T), u, words=False)
+        x += T + 4 * u
+        self._ask(cv, (x, y, 28 * u, T), th["value"], 3 * u)
+        x += 30 * u
+        self.mark(cv, "then", (x, y + 10 * u, 24 * u, 24 * u), th["ink_dim"])
+        x += 26 * u
+        hero = self.hero()
+        if hero:
+            self._sprite(cv, hero, x, y + 6 * u, 4 * u)
+        x += 36 * u
+        win = "end"
+        prog = self.program()
+        goal = hn.goal()
+        flag = self.kinds().tile_of("flag")
+        m = self.mapview()
+        if flag is not None and self.level < m.count() and any(
+                a.get("tag") == "flag" for a in m.scene(self.level).rows):
+            self._tile_sprite(cv, flag, x, y + 6 * u, 4 * u)
+            win = "the flag"
+        elif goal is not None and R.counter_of(prog, goal) is not None:
+            self._tile_sprite(cv, R.counter_of(prog, goal)["p"].get("pic", 0), x, y + 6 * u,
+                              4 * u)
+            win = "more " + goal
+        else:
+            self.small(cv, "arrow_right", (x, y, 32 * u, T), th["value"])
+        if self.words:
+            who = "Moy" if page == hero else page[:1].upper() + page[1:]
+            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+                      who + "'s page needs " + ("a bigger number" if c.get("number")
+                                                else "a rule") + " for " + win, th["ink"], 1)
+        self._target((bx, by, bw, bh), ("goal", page))
+
+    def _asked(self, cv, th, tag, mx, my, u):
+        """Moy asking about the thing it touched that does not work yet
+        (`Hints.asks`): its picture and a big "?", for a second, in place of
+        the goal card. The playtest is a window docked over the Run slot and
+        Junior never writes into the run (L1), so the "?" is Moy's, not
+        drawn over the thing."""
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 120 * u, u, th["value"])
+        self._sprite(cv, tag, bx + 10 * u, by + 12 * u, 5 * u)
+        self._ask(cv, (bx + 58 * u, by + 8 * u, 48 * u, 48 * u), th["value"], 5 * u)
+        self._target((bx, by, bw, bh), ("goal", self.hints.challenge(
+            self.hints.goal_level()).get("page")))
+        self.ws.request_frame()
+
+    def _bubble(self, cv, th, mx, my, bw, u, edge):
+        """A bubble `bw` wide beside Moy at (`mx`, `my`), its tail at Moy,
+        its line of words' room with Aa on: (x, y, w, h)."""
+        bh = (64 + (18 if self.words else 0)) * u
+        bx, by = mx - bw - 12 * u, my - 30 * u - (18 * u if self.words else 0)
+        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], edge, 2 * u)
+        cv.tri(bx + bw - u, by + 26 * u, bx + bw - u, by + 42 * u, bx + bw + 10 * u,
+               by + 40 * u, edge)
+        return bx, by, bw, bh
+
+    def _card(self, cv, th, mx, my, u):
+        """The first open's card (docs/junior_learning_2026-12.md §4.5): the
+        cart's own picture of what is to be made (the field's `card`, Moy's
+        Jump's wrench sign) and an empty star for each challenge, until the
+        first tap anywhere; and "you made a game", the same card with every
+        star lit while Moy jumps."""
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        hn = self.hints
+        t = hn.card_tile()
+        if t is not None:
+            self._tile_sprite(cv, t, bx + 10 * u, by + 12 * u, 5 * u)
+        n = len([k for k in range(len(hn.challenges())) if hn.earns(k)])
+        have = hn.stars()
+        sx, S = bx + 60 * u, 26 * u
+        per = max(1, min(n, (bw - 64 * u) // S))
+        rows = (n + per - 1) // per
+        sy = by + (64 * u - rows * S) // 2
+        k = 0
+        for c in range(len(hn.challenges())):
+            if not hn.earns(c):
+                continue
+            r = (sx + (k % per) * S, sy + (k // per) * S, S - 4 * u, S - 4 * u)
+            self.small(cv, "star", r, 10 if c in have else th["ink_dim"])
+            k += 1
+        if self.words:
+            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+                      "You made a game!" if hn.made > 0 else
+                      "Help Moy finish the game: a star for each level", th["ink"], 1)
+        self._target((bx, by, bw, bh), ("card",))
+
+    def _free(self, cv, th, mx, my, u):
+        """After "you made a game" (§4.5): Play, and the free level's page
+        pulsing; a tap on it opens the Map, where that page pulses too."""
+        lit = self.pulse()
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 176 * u, u,
+                                      th["value"] if lit else th["border"])
+        self._target((bx, by, bw, bh), ("free",))
+        r = (bx + 8 * u, by + 8 * u, 72 * u, 48 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th.get("play", th["value"]))
+        self.pic(cv, "play_full", r, th["panel"])
+        self._target(r, ("play",))
+        r = (bx + 90 * u, by + 8 * u, 72 * u, 48 * u)
+        self._dashed(cv, r, th["value"] if lit else th["border"], u)
+        self.small(cv, "plus", (r[0], r[1] + 4 * u, r[2], 22 * u), th["ink"])
+        sh = self.ws.sheet
+        hero = self.hero()
+        t = self.kinds().tile_of(hero) if hero else None
+        if t is not None and sh is not None:
+            self._tile_sprite(cv, t, r[0] + 6 * u, r[1] + 28 * u, 2 * u)
+        t = self.kinds().tile_of("flag")
+        if t is not None and sh is not None:
+            self._tile_sprite(cv, t, r[0] + r[2] - 22 * u, r[1] + 28 * u, 2 * u)
+        if self.words:
+            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+                      "Play it, or make a new level", th["ink"], 1)
+
+    def pulse(self):
+        """The free level's pulse: whether it is lit this frame (a frame is
+        asked for while it pulses)."""
+        self.ws.request_frame()
+        return (_ticks_ms() // PULSE_MS) % 2 == 0
+
+    def _tile_sprite(self, cv, t, x, y, s):
+        """Sheet tile `t` at scale `s`."""
+        sh = self.ws.sheet
+        if sh is None:
+            return
+        ox, oy = sh.tile_origin(t)
+        cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
+
+    def _mini(self, cv, th, r, u):
+        """Hint 1's first picture, the problem (§4.4): a miniature of the
+        level the frame plays where the hero stopped getting further, six
+        cells by six at one pixel a pixel, the hero there; False where there
+        is nothing to show."""
+        hn = self.hints
+        m = self.mapview()
+        p = self.ws.run.project
+        tm, sh = p.tilemap, p.sheet
+        n = self.level
+        far = hn.far.get(n)
+        if tm is None or sh is None or far is None or not 0 <= n < m.count():
+            return False
+        lw, lh = m.cols(n), m.size()[1]
+        k = 6
+        cx = max(0, min(lw - k, far // 8 - 1))
+        fy = hn.far_y.get(n, 0)
+        cy = max(0, min(lh - k, fy // 8 - 3))
+        lx0, ly0 = m.origin(n)
+        s = max(1, r[2] // (8 * k))
+        x, y = r[0] + (r[2] - 8 * k * s) // 2, r[1] + (r[3] - 8 * k * s) // 2
+        cv.rect(x, y, 8 * k * s, 8 * k * s, self.kinds().sky_ink())
+        cv.map(tm, sh, lx0 + cx, ly0 + cy, k, k, x, y, 0, s)
+        hero = self.hero()
+        ox, oy = (lx0 + cx) * 8, (ly0 + cy) * 8
+        for a in m.scene(n).rows:
+            ax, ay = a["x"] - ox, a["y"] - oy
+            if a.get("tag") != hero and 0 <= ax <= 8 * (k - 1) and 0 <= ay <= 8 * (k - 1):
+                self._tile_sprite(cv, a.get("tile", 0), x + ax * s, y + ay * s, s)
+        hx, hy = far - cx * 8, fy - cy * 8
+        if hero and 0 <= hx <= 8 * (k - 1) and 0 <= hy <= 8 * (k - 1):
+            self._sprite(cv, hero, x + hx * s, y + hy * s, s)
+        cv.rrect(x - u, y - u, 8 * k * s + 2 * u, 8 * k * s + 2 * u, 6 * u, None, th["border"],
+                 u)
+        return True
+
+    def _whose(self, cv, page, r, u):
+        """Whose page a hint's step is on, at the bubble's `r`: the thing,
+        or the level's mark."""
+        if page == R.LEVEL:
+            self.mark(cv, "level", (r[0] + 8 * u, r[1] + 8 * u, 28 * u, 28 * u), self.th["ink"])
+        else:
+            self._sprite(cv, page, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
+
+    def _ask(self, cv, r, ink, s):
+        """Moy's "?", five pixels by seven at `s` px a pixel, centred in
+        `r` (the font's "?" stays at the font's size)."""
+        x0, y0 = r[0] + (r[2] - 5 * s) // 2, r[1] + (r[3] - 7 * s) // 2
+        for y, row in enumerate(_ASK):
+            for x in range(5):
+                if row >> (4 - x) & 1:
+                    cv.rect(x0 + x * s, y0 + y * s, s, s, ink)
+
+    def _hand(self, cv, th, u):
+        """Hint 2's hand on the next step of its path (§4.4); a picker's
+        tile it points at wears a ring. It takes no input."""
+        got = self.hints.pointed()
+        if got is None:
+            return
+        (x, y, w, h), ring = got
+        if ring:
+            g = 4 * u
+            cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, 14 * u, None, th["value"], 3 * u)
+        d = 48 * u
+        self.pic(cv, "hand", (x + w // 2 - 8 * u, y + h // 2, d, d), th["value"])
+
+    def _held(self, cv, th, u):
+        """A held tile's word in a bubble under it."""
+        (x, y, w, h), word = self.held
+        keys = type(word) is tuple
+        tw = 150 * u if keys else _ui.text_width(word, max(1, int(getattr(cv, "font_scale",
+                                                                          1)))) + 24 * u
+        bx, by = x + w // 2 - tw // 2, y + h + 10 * u
+        cv.rrect(bx, by, tw, 30 * u, 10 * u, th["surface"], th["value"], 2 * u)
+        cv.tri(x + w // 2 - 7 * u, by + u, x + w // 2 + 7 * u, by + u, x + w // 2, by - 7 * u,
+               th["value"])
+        if keys:
+            self.keys_word(cv, th, (bx + 6 * u, by, tw - 12 * u, 30 * u), word)
+        else:
+            _ui.label(cv, (bx, by, tw, 30 * u), word, th["ink"], 1)
+
+    # -- the pickers -------------------------------------------------------------------
+
+    def _panel(self, cv, th, x, y, w, ph, nx, u):
+        """A picker's panel `ph` tall under the edited strip (over it where
+        there is no room under), its notch at `nx`; its top."""
+        p = self.pick
+        i = p["strip"]
+        x0, sy0, _w, pitch, _f = self._geo
+        if i == COUNTERS:
+            sy, sh = self._crow
+        elif i < 0:
+            top = self._targets_rule_y()
+            sy, sh = top, 40 * u
+        else:
+            sy, sh = self._strip_y.get(i, sy0), STRIP_H * u
+        py = sy + sh + 12 * u
+        below = py + ph <= y + self._wh
+        above = sy - 12 * u - ph >= y
+        if not below:
+            py = sy - 12 * u - ph if above else y + self._wh - ph
+        r = (x, py, w, ph)
+        self._target((x - 4 * self.u, y, w + 8 * self.u, self._wh), ("off",))
+        cv.rrect(x, py, w, ph, 16 * u, th["surface"], th["value"], 2 * u)
+        if below:
+            cv.tri(nx - 10 * u, py + u, nx + 10 * u, py + u, nx, py - 10 * u, th["value"])
+        elif above:
+            cv.tri(nx - 10 * u, py + ph - u, nx + 10 * u, py + ph - u, nx, py + ph + 10 * u,
+                   th["value"])
+        return r
+
+    def _targets_rule_y(self):
+        for (r, t) in self._targets:
+            if t[0] == "rule":
+                return r[1]
+        return 0
+
+    def _src_x(self):
+        """The middle of the tile the open picker came from."""
+        p = self.pick
+        if p["strip"] == COUNTERS:
+            want = ("counter", p.get("var")) if p["kind"] == "cnum" else ("cnew",)
+            for (r, t) in self._targets:
+                if t == want:
+                    return r[0] + r[2] // 2
+            return 0
+        for (r, t) in self._targets:
+            if t[0] in ("tile", "add", "rule") and len(t) > 2 and t[1] == p["strip"] \
+                    and (t[0] == "rule" or (t[2] == p["tile"] and t[0] == p["kind"])
+                         or (p["kind"] in ("num", "snd") and t[0] == "tile"
+                             and t[2] == p["tile"])):
+                return r[0] + (TILE * self.u) // 2
+        return 0
+
+    def _picker(self, cv, th, x, y, w, h, u):
+        """The open picker: the legal tiles (actions after a trigger, the
+        triggers in a trigger's slot or "+ rule") and the bin; or the number
+        picker under a number tile."""
+        self._wh = h
+        p = self.pick
+        prog = self.program()
+        pg = self._page()
+        rows = self._rows
+        del rows[1:]                    # the picker's stops replace the page's
+        if p["kind"] == "move":
+            self._move_panel(cv, th, x, y, w, u)
+            return
+        nx = self._src_x()
+        if p["kind"] in ("num", "cnum"):
+            self._numbers(cv, th, x, y, w, h, nx, u)
+            return
+        if p["kind"] == "cpic":
+            self._pictures(cv, th, x, y, w, nx, u)
+            return
+        if p["kind"] == "snd":
+            px, py, _pw, _ph = self._panel(cv, th, x, y, w, 296 * u, nx, u)
+            self.musicview().sounds(cv, th, px, py, u, p["cur"])
+            return
+        trig = p["kind"] == "rule" or (p["kind"] == "tile" and p["tile"] < 0)
+        if trig:
+            keys = R.triggers(prog, pg, self.tags())
+        else:
+            keys = R.actions(prog, pg, self.hero(), self.strips()[p["strip"]].when)
+        if trig and p["kind"] == "tile":
+            cur = self.strips()[p["strip"]].when
+            if cur == "start" and "start" not in keys:
+                keys = keys + ["start"]
+        n = len(keys) + (0 if p["kind"] == "rule" else 1)
+        C = CELL * u
+        G = CELL_GAP * u
+        per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
+        nrows = (n + per - 1) // per
+        ph = nrows * (C + G) - G + 24 * u
+        px, py, pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
+        row = []
+        for k, key in enumerate(keys):
+            col, rr = k % per, k // per
+            r = (px + 12 * u + col * (C + G), py + 12 * u + rr * (C + G), C, C)
+            if trig:
+                self._when(cv, th, key, r, u, words=False)
+            else:
+                self._act(cv, th, key, None, r, u, words=False)
+            self._target(r, ("pick", key), row)
+            if col == per - 1:
+                rows.append(row)
+                row = []
+        if p["kind"] != "rule":
+            r = (px + 12 * u + (per - 1) * (C + G), py + 12 * u + (nrows - 1) * (C + G), C, C)
+            self.bin_tile(cv, th, r, u, row)
+        if row:
+            rows.append(row)
+
+    def _pictures(self, cv, th, x, y, w, nx, u):
+        """A new counter's pictures (`counter_pictures`), three rows at
+        most, each its sheet tile big."""
+        C = CELL * u
+        G = CELL_GAP * u
+        per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
+        pics = self.counter_pictures()[:3 * per]
+        nrows = max(1, (len(pics) + per - 1) // per)
+        ph = nrows * (C + G) - G + 24 * u
+        px, py, _pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
+        rows = self._rows
+        row = []
+        for k, t in enumerate(pics):
+            col, rr = k % per, k // per
+            r = (px + 12 * u + col * (C + G), py + 12 * u + rr * (C + G), C, C)
+            cv.rrect(r[0], r[1], C, C, 12 * u, th["surface_alt"], th["border"], 2 * u)
+            self._tile_sprite(cv, t, r[0] + (C - 40 * u) // 2, r[1] + (C - 40 * u) // 2, 5 * u)
+            self._target(r, ("cpicked", t), row)
+            if col == per - 1:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+
+    def _carried(self, cv, th, u):
+        """The stamp a drag carries, under the finger, and the drawers' tabs
+        it can drop on ringed."""
+        key, px, py = self.carry
+        S = 64 * u
+        for r, t in self._targets:
+            if t[0] == "drawer" and t[1] != self.kinds().kind_of(key):
+                cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
+                         th["value"], 3 * u)
+        r = (px - S // 2, py - S // 2, S, S)
+        cv.rrect(r[0], r[1], S, S, 12 * u, th["surface_alt"], th["value"], 2 * u)
+        self.kinds().look(cv, th, key, r, th["surface_alt"])
+
+    def _move_panel(self, cv, th, x, y, w, u):
+        """The move picker (a stamp's A held): the stamp, an arrow and the
+        drawers it can go to, over the stamp; its kind's own tab dim."""
+        p = self.pick
+        k = self.kinds()
+        key = p["key"]
+        T = 72 * u
+        G = 12 * u
+        pw = 5 * T + 6 * G
+        ph = T + 2 * G
+        sx, sy, sw, _sh = p["at"]
+        px = max(x, min(x + w - pw, sx + sw // 2 - pw // 2))
+        py = max(y, sy - 14 * u - ph)
+        self._target((x - 4 * u, y, w + 8 * u, self._wh), ("off",))
+        cv.rrect(px, py, pw, ph, 16 * u, th["surface"], th["value"], 2 * u)
+        nx = sx + sw // 2
+        cv.tri(nx - 10 * u, py + ph - u, nx + 10 * u, py + ph - u, nx, py + ph + 10 * u,
+               th["value"])
+        r = (px + G, py + G, T, T)
+        cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"], th["border"], 2 * u)
+        k.look(cv, th, key, r, th["surface_alt"])
+        self.small(cv, "arrow_right", (px + G + T, py + G, T, T), th["ink_dim"])
+        row = []
+        was = k.kind_of(key)
+        for i, kind in enumerate(K.DRAWERS):
+            r = (px + G + (2 + i) * (T + G), py + G, T, T)
+            live = kind != was
+            cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"],
+                     th["value"] if live else th["border"], 2 * u)
+            k.tab_look(cv, th, kind, r)
+            if live:
+                self._target(r, ("moveto", kind), row)
+            else:
+                cv.fillp(K.HALF)
+                cv.rect(r[0], r[1], T, T, th["surface"])
+                cv.fillp()
+        self._rows.append(row)
+
+    def _numbers(self, cv, th, x, y, w, h, nx, u):
+        """The number picker: the number big, a cell a value in rows of
+        five (two at least), each up to 64 px as the width holds, its count
+        of dots; the bin at the last row's end."""
+        p = self.pick
+        G = NUM_GAP * u
+        C = min(NUM_CELL * u, (w - 124 * u - 5 * G) // 6)
+        nrows = max(2, (p["hi"] - p["lo"] + 5) // 5)
+        ph = nrows * (C + G) - G + 32 * u
+        px, py, pw, _ = self._panel(cv, th, x, y, w, ph, nx, u)
+        nb = (px + 16 * u, py + 16 * u, 80 * u, ph - 32 * u)
+        cv.rrect(nb[0], nb[1], nb[2], nb[3], 14 * u, th["selection"])
+        text = str(p["cur"])
+        k = 5 * u
+        from block_editor_ui import _big_text
+        _big_text(cv, text, nb[0] + (nb[2] - 8 * k * len(text)) // 2, nb[1] + (nb[3] - 8 * k) // 2,
+                  k, th["selection_ink"])
+        gx = nb[0] + nb[2] + 12 * u
+        _f, edge = self.tint(R.MOVE)
+        rows = self._rows
+        row = []
+        for v in range(p["lo"], p["hi"] + 1):
+            i = v - p["lo"]
+            rr, col = divmod(i, 5)
+            r = (gx + col * (C + G), py + 16 * u + rr * (C + G), C, C)
+            on = v == p["cur"]
+            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            self._dots(cv, v, r[0], r[1] + C // 2 - (2 * u if v <= 5 else 0), C,
+                       th["selection_ink"] if on else edge, u)
+            self._target(r, ("num", v), row)
+            if col == 4:
+                rows.append(row)
+                row = []
+        self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (nrows - 1) * (C + G), C, C), u,
+                      row)
+        rows.append(row)
+
+    def _sprout(self, cv, r, s):
+        x, y = r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2
+        for j, (line, ink) in enumerate(_SPROUT):
+            for i in range(8):
+                if line >> (7 - i) & 1:
+                    cv.rect(x + i * s, y + j * s, s, s, ink)
+
+
+# The drum's picture, 8x8: (ink, a byte a row) a layer.
+_DRUM = ((7, (0x3C, 0x42, 0xFF, 0, 0, 0, 0, 0)), (0, (0, 0x3C, 0, 0, 0, 0, 0, 0)),
+         (8, (0, 0, 0, 0xAA, 0xAA, 0xAA, 0x54, 0)), (2, (0, 0, 0, 0x55, 0x55, 0x55, 0x2A, 0)))
+# The grow tile's sprout, 8x8 a byte a row, each row's ink.
+_SPROUT = ((0x00, 11), (0xC3, 11), (0xA5, 11), (0x5A, 11), (0x18, 11), (0x18, 11), (0x3C, 4),
+           (0x7E, 4))

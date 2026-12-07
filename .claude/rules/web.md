@@ -39,9 +39,10 @@ nor those docs will warn you about:
   every board's `/loader.html` is too. `docs/web_console_online_2026-11.md`
   §3 and §4 are how it picks a source; what bites is that it runs nothing
   whose sha256 is not the whole-file digest `GET /sync` names, a read from
-  its own cache included, and that a worktree image's mirror is this
-  machine's `serve.py`, which must be serving that tree's dist/ while a
-  browser opens the board. EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
+  its own cache included, and that a local image's mirror is this
+  machine's port 8321, where the `moybyte-packs` user unit serves every
+  local build's pack from the machine's console store, or a `serve.py` that
+  took the port does (`tools/packsrv/README.md`). EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
   (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off
@@ -79,7 +80,8 @@ nor those docs will warn you about:
   and `front` (`MOY_GLASS_PRESENT=0`), `moy_net`'s webhost, web console,
   DNS, GPIO route, updater and HTTP client (`MOY_NET_SERVE=0`) and
   `moy_input`'s keyboard, touch, trackball and BLE drivers
-  (`MOY_INPUT_DRIVERS=0`; its event rings stay), all set in
+  (`MOY_INPUT_DRIVERS=0`; its event rings and the contact set, the page's
+  pointers', stay), all set in
   `variant/mpconfigvariant.mk`; Python probes for them (`getattr`).
 - **The browser draws what its boards draw: each arrangement on its board's
   metric class, in the theme's fonts and icon set** (owner, 2026-10-20: the
@@ -133,7 +135,7 @@ nor those docs will warn you about:
   browser grants full screen and its file chooser only inside a user's
   gesture, so the page does those while the tap that chose the row is
   still active, else arms them for the next pointerup or keydown and the
-  console says to tap. What stays HTML is the loader's progress, the
+  console says to tap. What stays HTML is the loader's card when no source answers, the
   pairing card before the console boots and a crash's text.
 - **An iPhone's full screen is the page saved to its Home Screen** (owner,
   2026-11-25/26): its Safari has no element full screen, and where an
@@ -219,7 +221,7 @@ nor those docs will warn you about:
   kept from an older console runs its old manifest on the new one (Notes'
   `files:docs` after the folders took their names: no `files`, a NameError).
 - **A channel's site keeps its own storage.** The stable site (`/`) and the
-  dev site (`/dev/`, both from `.github/workflows/pages.yml`) share the
+  dev site (`/dev/`, both from `tools/site_local.sh`) share the
   origin os.moybyte.com, so they share its OPFS. So does My consoles
   (`/console/`), which runs no console and touches none of it: its storage
   is its own names (`moy.consoles`, the `moy-packs` and `moy-app-*`
@@ -235,8 +237,7 @@ nor those docs will warn you about:
   `?scheme=dark|light` (else the browser's `prefers-color-scheme`) is the
   theme VARIANT of a first run, handed to `console.wire_workstation_core(
   first_variant=)` -- the absent-row default of `load_system`, so a saved
-  Settings choice always wins and booting on the scheme saves nothing; `?start=1`
-  skips the play button; `?demo=1` keeps a storage-less page's "This tab keeps
+  Settings choice always wins and booting on the scheme saves nothing; `?demo=1` keeps a storage-less page's "This tab keeps
   nothing" off the screen on arrival (`pzMode` in `page_tail.js`), leaving it to
   Settings' Carts row (In this tab only), while a page that stops keeping later
   still says so; `?handheld=1&size=WxH` is the full-screen tier on that glass,
@@ -253,7 +254,7 @@ nor those docs will warn you about:
   `{moyChrome}` and, at its first painted frame, `{moyLive}`.
   `tests/test_web_first_run_e2e.py` drives them. The hero's two stills (Night,
   Day) are CAPTURED by `site/build.py` from the player it ships, through
-  `browsershot.mjs` (node 22 + Chrome, which pages.yml installs), on a frame
+  `browsershot.mjs` (node 22 + Chrome), on a frame
   whose game is not mid catch-flash: a capture that fails fails the build. The
   site's scheme is one attribute, `<html data-scheme>` (the visitor's switch in
   the top bar, else the system's), which the page's colours, the still and the
@@ -292,7 +293,7 @@ nor those docs will warn you about:
   because a torn `system/settings` boots the console on its defaults. **On a
   board the root is the VM's, never the C's**: the page seeds from `GET
   /console.json` and pushes `{"v": 2, "root": "system"}` batches, which the C
-  parks (its seal checked) for `moy_webhost.ConsoleSystem` (a Zero's
+  parks (its seal checked) for `console_webhost.ConsoleSystem` (a Zero's
   `StoreSystem` keeps them and applies nothing); the board is of record
   and takes a page's change KEY BY KEY (`moy_sync.SYSTEM_KEYS`: an unknown key
   is LOCAL, so the consent records are never taken; the update channel is
@@ -317,7 +318,7 @@ nor those docs will warn you about:
   sealed `/official` answered (`web_boot.official_enable`) -- keyed on that
   answer, never on the board's kind: every board's webhost answers it (a
   Zero's `zero_host.make_official`, a console's
-  `moy_webhost.console_official`, both `runtime/carts/web_addon.py`'s
+  `console_webhost.console_official`, both `runtime/carts/web_addon.py`'s
   `OfficialCarts`), and the console's glass is parked while its web console
   serves, so the board is its store's one writer. Get Carts lists the carts
   of the board's indexes (its `system/sources`, else moybyte-org/carts, and
@@ -354,9 +355,11 @@ nor those docs will warn you about:
     read there.
   - **The site's player lists its channel's release** (owner, 2026-11-25):
     its `indexes.json` (site/build.py) names the mirrored P4 index of
-    firmware-latest on `/` and of firmware-beta on `/dev/` as `own`, and the
-    page takes it as the release's, its official carts listed and installed
-    from the mirror, only when its signature verifies under the release keys
+    firmware-latest on `/` and the dev channel's P4 index on `/dev/`
+    (`moy_ota.DEV_INDEX`, dev's official carts, which the dev site's deploy
+    publishes beside the player, owner 2026-12-01) as `own`, and the
+    page takes it as its channel's, its official carts listed and installed
+    from beside it, only when its signature verifies under the release keys
     the bundle bakes in (`release_keys`, `tools/ota_sign.py keys-module`,
     the keys every board trusts) -- never for the address it was read from. An external file it can read from neither is the player's
     own copy, chosen in the browser's file chooser, which a browser opens
@@ -396,10 +399,10 @@ nor those docs will warn you about:
     covers), so its scan leaves the board's compiled carts off its shelf
     (`moy_carts.load`: no main, no cart); they play on the board.
   - **The site-mode sweep must pass a file it cannot carry by stat**
-    (`moy_sync.StoreWatcher`, crc None): when it re-read every binary file on
+    (`moy_sync_watch.StoreWatcher`, crc None): when it re-read every binary file on
     every sweep, an installed Doom drew a frame a second.
   - **The sweep re-reads the files of its newest second only for
-    `moy_sync.HOT_MS`** after it first saw that second: a browser seeds every
+    `moy_sync_watch.HOT_MS`** after it first saw that second: a browser seeds every
     file in one second, and a hot set with no end re-read and hashed the whole
     store every sweep for as long as nothing wrote a newer file.
 - **The site's Terminal runs WASI commands on the BROWSER'S engine, through
@@ -571,8 +574,10 @@ nor those docs will warn you about:
   bug, and the misplaced FPS chip was invisible in a frame dump and obvious in a
   PNG. When a bug survives that (worker pump, transferable ping-pong, rAF),
   `browsershot.mjs` drives the shipped page in real headless Chrome. **The page
-  waits behind a play-button splash unless the scenario passes `?dev=1`**, so a
-  scenario that forgets it screenshots a blank canvas and looks like a raster bug.
+  shows its start (the boot animation, then the splash) until the console
+  has drawn and the animation has ended, about four seconds; `?dev=1` skips
+  the animation**, so a shot taken earlier shows the splash, not the console
+  (`__moyShown.last` says which the canvas holds).
   For a one-off look at a page, `tools/web.py shot URL` prints the PNG's path
   and the page's errors (`shot /?dev=1` serves this tree's dist for the shot;
   `tools/web.py serve` serves it on a free port until stopped). It drives the

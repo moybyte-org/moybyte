@@ -3,10 +3,11 @@
  * OPTIONAL. libmoy's core never references this file; a host that wants
  * silence simply does not use it, and SPEC.md 8.3 blesses that. A host that
  * wants sound gets the whole of SPEC.md 8 -- the eight waveforms, the seven
- * effects, the sfx step sequencer and the music row sequencer with its
- * channel-claiming rules -- by doing three things:
+ * effects, chord steps, the sfx step sequencer and the music row sequencer
+ * with its channel-claiming rules -- by doing three things:
  *
  *   1. moy_bank_parse(&bank, sounds_json_text)     once, at cart load
+ *      moy_bank_clip(&bank, name, pcm, frames)     per clip file (8.4)
  *   2. moy_audio_init(&audio, &bank, sample_rate)  once, when audio opens
  *   3. moy_audio_render(&audio, buf, nframes)      from the audio callback
  *
@@ -21,7 +22,7 @@
  * thread brackets the verb calls with its own lock (SDL_LockAudioDevice in
  * the port).
  *
- * Fixed capacities, like the sheet and the map: the bank is a static ~34 KB.
+ * Fixed capacities, like the sheet and the map: the bank is a static ~40 KB.
  * SPEC.md puts no ceiling on sounds.json; these are THIS library's, chosen to
  * hold every PICO-8 cart (64 sfx of 64 steps; PICO-8 tops out at 64 x 32),
  * and moy_bank_parse reports the cart that exceeds them rather than playing
@@ -42,13 +43,27 @@ extern "C" {
 #define MOY_A_ROWS_MAX   64     /* pattern rows per track */
 #define MOY_A_CHANNELS   4      /* SPEC.md 8: fixed */
 
+/* SPEC.md 8.4: a clip -- an SFX that is a recording the cart carries. */
+#define MOY_A_CLIP_RATE    11025    /* Hz, the file's and so the clip's */
+#define MOY_A_CLIP_FRAMES  22050    /* at most 2 seconds */
+#define MOY_A_CLIP_FILES   8        /* clip files a cart may carry */
+#define MOY_A_CLIP_NAME    24       /* bytes in a clip's file name */
+
 /* SPEC.md 8.1: the atom. pitch -1 is a rest; 57 = A4 = 440 Hz. */
 typedef struct {
     int8_t  pitch;              /* 0..95, or -1 */
     uint8_t wave;               /* 0..7 */
     uint8_t vol;                /* 0..7 */
     uint8_t eff;                /* 0..7 */
+    uint8_t chord;              /* a chord step's upper voices: two intervals
+                                 * in semitones above `pitch`, 0..15 each,
+                                 * packed lo | hi << 4. 0 is one note */
 } moy_note;
+
+/* SPEC.md 8.1's chord step: the root and up to two voices above it. */
+#define MOY_A_VOICES       3
+#define MOY_A_CHORD_LO(c)  ((c) & 0xF)
+#define MOY_A_CHORD_HI(c)  ((c) >> 4)
 
 /* PICO-8's per-sfx FILTER byte, carried verbatim the way `eff` is (SPEC.md
  * 8.1). Five independent settings packed into one byte, and a cart from 0.2.4
@@ -68,6 +83,13 @@ typedef struct {
     uint8_t  nsteps;
     uint8_t  filters;           /* PICO-8's filter byte; 0 = dry */
     moy_note steps[MOY_A_STEPS_MAX];
+    /* A clip (SPEC.md 8.4): `is_clip` set, `clip` the file it names ("" when
+     * the name broke 8.4's rule), and the frames the HOST attached with
+     * moy_bank_clip -- NULL plays silence. */
+    uint8_t  is_clip;
+    char     clip[MOY_A_CLIP_NAME + 1];
+    const int16_t *pcm;
+    uint32_t frames;
 } moy_sfx_def;
 
 typedef struct {
@@ -100,6 +122,15 @@ typedef struct {
  * ring already holds what is about to become an int16 sample anyway. */
 #define MOY_A_REVERB1  366
 #define MOY_A_REVERB2  732
+
+/* A chord step's upper voice: its own oscillator beside the channel's
+ * root, with the root's instrument and its own de-click slew. */
+typedef struct {
+    float    phase, phase2;     /* as moy_voice's, below */
+    float    dphase, dphase2;
+    float    amp;
+    uint8_t  cyc;
+} moy_osc;
 
 /* One playing sfx. Internal, but in the header so the whole state is a
  * plain struct a host (or a test) can place and inspect. */
@@ -134,6 +165,8 @@ typedef struct {
                                  * note that made it has ended */
     int      fxtail;            /* frames of tail still owed */
     moy_biquad damp1, damp2;
+    uint32_t cpos;              /* a clip's position, frames in 16.16 */
+    moy_osc  up[MOY_A_VOICES - 1];  /* a chord step's upper voices */
 } moy_voice;
 
 typedef struct {
@@ -156,6 +189,22 @@ typedef struct {
  * above. NULL or empty text is a valid silent bank, not an error -- carts
  * without sound exist. */
 int moy_bank_parse(moy_bank *b, const char *json);
+
+/* SPEC.md 8.4: attach `frames` frames of a clip file's PCM (native-endian
+ * signed 16-bit at MOY_A_CLIP_RATE, so a little-endian host may point at the
+ * file's bytes once they are 2-aligned) to every SFX of `b` naming `name`.
+ * The host owns the memory and keeps it alive while `b` plays; past
+ * MOY_A_CLIP_FRAMES only the first 2 seconds play. Returns how many entries
+ * took it -- 0 when none names it. moy_bank_parse leaves every clip
+ * unattached, so a host attaches its clips after each parse. */
+int moy_bank_clip(moy_bank *b, const char *name, const int16_t *pcm,
+                  uint32_t frames);
+
+/* The distinct clip files `b` names, in first-named order, up to `cap` of
+ * them into `out` (pointers into the bank): what a host loads. Returns how
+ * many, at most MOY_A_CLIP_FILES -- 8.4's cap, so the ninth file on stays
+ * silent wherever a host loads through this. */
+int moy_bank_clips(const moy_bank *b, const char **out, int cap);
 
 void moy_audio_init(moy_audio *a, const moy_bank *bank, int sample_rate);
 

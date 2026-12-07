@@ -35,9 +35,9 @@ so this is what it finds.
                    the kernel loop's half of a run in front (a board's loop
                    calls the C), over a buffer standing in for a compositor.
                    Host only.
-  panel(run, text), panel_up
-                   the panel a stopped run leaves (a board's moy_play_stop.c
-                   holds it), which front_end releases. Host only.
+  set_down(run), fail(run, say, text)
+                   a run the kernel stopped the VM for, refused or raised with
+                   its words on it (a board's moy_play_stop.c). Host only.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ _SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_shares.c", "moy_rt.h", "moy_rt
             "moy_app.h", "moy_app_rows.h", "moy_app_wasm_rows.h", "moy_app_lua_rows.h", "moy_app.c", "moy_app_wasm.h", "moy_app_wasm.c",
             "moy_htab.h", "moy_htab.c", "moy_settings.h", "moy_settings.c",
             "moy_route.h", "moy_route.c", "moy_ledger.h", "moy_ledger.c",
-            "moy_input.h", "moy_ufiles.h")
+            "moy_input.h", "moy_tpad.h", "moy_ufiles.h")
 _LIB = [None]
 
 # This module's shares of the host's one library (runtime/host/host_native.py): the
@@ -486,9 +486,24 @@ def open(run):  # noqa: A001 -- the module's verb
     _rc(d.hl_play_open(int(run)))
 
 
-def frame(run, ticks, dt, render, x, y, touch, face=0, room=None):
+_CONTACTS = []
+
+
+def frame(run, ticks, dt, render, x, y, touch, face=0, room=None, rows=None, n=0):
     d, lb = _play()
     out = _U32(0)
+    if rows is not None:
+        from moy_input_face import moy_input_contact_t, CONTACTS
+        if not _CONTACTS:
+            _CONTACTS.append((moy_input_contact_t * CONTACTS)())
+        c = _CONTACTS[0]
+        if n < 0 or n > CONTACTS or n > len(rows):
+            raise ValueError("frame: n")
+        for i in range(n):
+            r = rows[i]
+            k = c[i]
+            k.x, k.y, k.id, k.flags = r[0], r[1], r[2], r[3]
+        d.hl_play_contacts(int(run), c, int(n))
     rx, ry, rw, rh = room if room is not None else (0, 0, 0, 0)
     rc = d.hl_play_frame(int(run), int(ticks), float(dt), 1 if render else 0,
                          int(x), int(y), int(touch), int(face),
@@ -533,11 +548,12 @@ def lockstep(run):
 
 def info(run=None):
     """(runtime, vm_free, why, frames, ticks, upcalls, ended, error, stack_open,
-    stack_frame, end_why, stop, vm_down, fit, stuck), or None for a handle that names
-    no run. `stop` is the launch's stop verdict ("stops", or the clause that
+    stack_frame, end_why, stop, vm_down, fit, stuck, say), or None for a handle that
+    names no run. `stop` is the launch's stop verdict ("stops", or the clause that
     kept the VM: STOP_WHYS); `fit` the verdict's fit check with the VM up
     (need, need_block, free, largest, what a stop frees), None where it reached none;
-    `stuck` the runaway watch ended a tick."""
+    `stuck` the runaway watch ended a tick; `say` the panel words a stopped run
+    failed under (fail), -1 its error's own."""
     d, lb = _play()
     i = lb.PlayInfo()
     if d.hl_play_info(d.hl_play_last() if run is None else int(run), ctypes.byref(i)) != 0:
@@ -548,7 +564,8 @@ def info(run=None):
             i.frames, i.ticks, tuple(i.upcalls), bool(i.ended),
             i.error.decode("utf-8", "replace") if i.raised else None) + st + (
                 i.end_why, STOP_WHYS[i.stop_why] if i.stop_why < len(STOP_WHYS) else "?",
-                bool(i.vm_down), tuple(i.fit) if i.fit[0] else None, bool(i.stuck))
+                bool(i.vm_down), tuple(i.fit) if i.fit[0] else None, bool(i.stuck),
+                i.say)
 
 
 def watch(ms):
@@ -631,13 +648,17 @@ _FFRAME, _FFENCE = _FRONT_CB["frame"], _FRONT_CB["frame_fence"]
 _FRONT = []
 
 
-def front_ops(buf, w, h, presents=None, frames=None):
+def front_ops(buf, w, h, presents=None, frames=None, glass=None):
     """Stand a compositor in for the front: the run draws into `buf` (a
     ctypes array of w*h uint16), and each present appends whether the frame
     drew to `presents`. With `frames` (a list) the stand-in shows a compiled
     run's frames from the cart's memory too, as a board's `frame` op does:
     each one shown is copied into a kept buffer, whose bytes are appended to
-    `frames`, and every fence appends None. None withdraws."""
+    `frames`, and every fence appends None. With `glass` -- (fb, gw, gh, ox,
+    oy, scale), fb a writable RGB565 buffer -- the game stands at (ox, oy)
+    `scale` times on that glass, a finger maps through it as on a board, and
+    each present that drew draws the touch pad's changes into fb as a DSI
+    board's does (moy_tpad_paint, one buffer). None withdraws."""
     d, _ = _play()
     d.moy_play_front_ops.argtypes = [ctypes.c_void_p]
     if buf is None:
@@ -652,9 +673,20 @@ def front_ops(buf, w, h, presents=None, frames=None):
     def present(ctx, drew):
         if presents is not None:
             presents.append(bool(drew))
+        if glass is not None and drew:
+            import moy_input            # type: ignore[import-not-found]
+            moy_input.tpad_paint(glass[0], glass[1], glass[2], 1)
 
     def map_(ctx, x, y):
-        return 0 <= x[0] < w and 0 <= y[0] < h
+        if glass is None:
+            return 0 <= x[0] < w and 0 <= y[0] < h
+        _fb, _gw, _gh, ox, oy, sc = glass
+        gx = int((x[0] - ox) / sc)
+        gy = int((y[0] - oy) / sc)
+        inside = x[0] >= ox and y[0] >= oy and gx < w and gy < h
+        x[0] = gx
+        y[0] = gy
+        return inside
 
     kept = (ctypes.c_uint8 * (2 * w * h))()
 
@@ -701,24 +733,27 @@ def front_end(why):
     return bool(d.moy_play_front_end(int(why)))
 
 
-def panel(run, text=None):
-    """moy_play_panel: a stopped run's panel up for `run` (ended) showing
-    `text`, as moy_play_stop.c holds it while the VM is down; 0 takes it down."""
+def set_down(run):
+    """moy_play_set_down: `run` runs with the VM stopped, as a board's stopped
+    run marks it."""
     d, _ = _play()
-    d.moy_play_panel.argtypes = [_U32, ctypes.c_char_p]
-    d.moy_play_panel.restype = None
-    d.moy_play_panel(int(run), None if text is None else text.encode())
+    d.moy_play_set_down.argtypes = [_U32]
+    d.moy_play_set_down.restype = None
+    d.moy_play_set_down(int(run))
 
 
-def panel_up():
+def fail(run, say, text):
+    """moy_play_fail: a run the kernel stopped the VM for that was refused or
+    raised, `text` its error under the panel words `say` (-1 the error's
+    own), as moy_play_stop.c ends it."""
     d, _ = _play()
-    d.moy_play_panel_up.restype = ctypes.c_bool
-    return bool(d.moy_play_panel_up())
+    d.moy_play_fail.argtypes = [_U32, ctypes.c_int, ctypes.c_char_p]
+    d.moy_play_fail.restype = ctypes.c_int
+    return d.moy_play_fail(int(run), int(say), text.encode())
 
 
 def state_json():
-    """The kernel's `state` answer while a run is in front or a stopped run's
-    panel is up, as text."""
+    """The kernel's `state` answer while a run is in front, as text."""
     d, _ = _play()
     out = ctypes.create_string_buffer(1024)
     d.moy_play_state_json.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
@@ -757,6 +792,7 @@ def _port(port):
 _IO_CB = dict(_Io._fields_)
 _SEND, _RECV, _ADD = _IO_CB["send"], _IO_CB["recv"], _IO_CB["add_peer"]
 _RECOVER, _CHANNEL, _SAY = _IO_CB["recover"], _IO_CB["channel"], _IO_CB["say"]
+_LAST_RSSI = _IO_CB["last_rssi"]
 
 
 _MSIGS = (
@@ -767,8 +803,15 @@ _MSIGS = (
     ("moy_match_stop", [ctypes.c_void_p], None),
     ("moy_match_announce", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int], None),
     ("moy_match_set_config", [ctypes.c_void_p, ctypes.c_char_p], None),
-    ("moy_match_offer_seeded", [ctypes.c_void_p, ctypes.c_char_p, _U32, _B, _U32],
-     ctypes.c_int),
+    ("moy_match_lobby_host", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                              _U32, _U32, _U32], ctypes.c_int),
+    ("moy_match_lobby_join", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p,
+                              ctypes.c_char_p, _U32, _U8, _U32], ctypes.c_int),
+    ("moy_match_lobby_ready", [ctypes.c_void_p, _B], None),
+    ("moy_match_lobby_start", [ctypes.c_void_p, _U32, _B, _U32], ctypes.c_int),
+    ("moy_match_lobby_back", [ctypes.c_void_p], None),
+    ("moy_match_lobby_leave", [ctypes.c_void_p], None),
+    ("moy_lockstep_pause", [ctypes.c_void_p, _B], None),
     ("moy_match_poll", [ctypes.c_void_p, _U32], ctypes.c_int),
     ("moy_match_drain_input", [ctypes.c_void_p, _U32, ctypes.c_int], ctypes.c_int),
     ("moy_match_end", [ctypes.c_void_p], None),
@@ -776,6 +819,8 @@ _MSIGS = (
     ("moy_match_send_msg", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_take_msg", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_action", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
+    ("moy_match_action_why", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+                              ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_port_open", [ctypes.c_void_p, _U16, ctypes.c_int], ctypes.c_int),
     ("moy_match_port_close", [ctypes.c_void_p, _U16], ctypes.c_int),
     ("moy_match_port_send", [ctypes.c_void_p, _U16, ctypes.c_char_p, ctypes.c_size_t, _U32],
@@ -787,9 +832,13 @@ _MSIGS = (
     ("moy_match_port_refused", [ctypes.c_void_p, _U16], _I32),
     ("moy_match_port_waiting", [ctypes.c_void_p, _U16], ctypes.c_int),
     ("moy_match_ports_open", [ctypes.c_void_p], ctypes.c_int),
+    ("moy_match_port_gather", [ctypes.c_void_p, _U16, _B], ctypes.c_int),
+    ("moy_match_channel_note", [ctypes.c_void_p, _U32, ctypes.c_char_p, ctypes.c_size_t,
+                                ctypes.POINTER(ctypes.c_int)], ctypes.c_int),
     ("moy_match_dispatch", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
                             ctypes.c_size_t, _U32], None),
-    ("moy_match_candidate", [ctypes.c_void_p, ctypes.c_char_p, _U32], ctypes.c_void_p),
+    ("moy_match_dispatch_rssi", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                                 ctypes.c_size_t, _U32, _B, ctypes.c_int8], None),
     ("moy_lockstep_begin", [ctypes.c_void_p, ctypes.c_int, _U32, _U8, ctypes.c_char_p],
      ctypes.c_int),
     ("moy_lockstep_close", [ctypes.c_void_p], None),
@@ -868,11 +917,24 @@ class Match:
         self._io_obj = io
         self._io = _Io(_SEND(self._send), _RECV(self._recv), _ADD(self._add),
                        _RECOVER(self._recover), _CHANNEL(self._channel), _SAY(self._say),
-                       None)
+                       None, _LAST_RSSI(self._last_rssi))
         self._p = ctypes.cast(ctypes.byref(self._m), ctypes.c_void_p)
         d.moy_match_init(self._p, ctypes.cast(ctypes.byref(self._io), ctypes.c_void_p),
                          str(name).encode(), str(board).encode(),
                          int(entropy) & 0xFFFFFFFF)
+
+    def _last_rssi(self, _ctx, out):
+        fn = getattr(self._io_obj, "last_rssi", None)
+        if fn is None:
+            return False
+        try:
+            v = fn()
+        except Exception:  # noqa: BLE001
+            return False
+        if v is None:
+            return False
+        out[0] = max(-128, min(127, int(v)))
+        return True
 
     # -- the transport's trampolines --
     def _send(self, _ctx, mac, data, n):
@@ -937,6 +999,10 @@ class Match:
             return getattr(m, name).decode("utf-8", "replace")
         if name == "mac":
             return bytes(m.mac)
+        if name == "lobby_role":
+            return m.lobby.role
+        if name == "lobby_id":
+            return m.lobby.id
         s = m.s
         if name == "config":
             c = s.config.decode("utf-8", "replace")
@@ -1008,10 +1074,46 @@ class Match:
     def set_config(self, cfg):
         self._d.moy_match_set_config(self._p, None if cfg is None else cfg.encode())
 
-    def offer(self, cart, now, seed=None):
-        return bool(self._d.moy_match_offer_seeded(
-            self._p, (cart or "").encode(), int(now) & 0xFFFFFFFF, seed is not None,
+    def lobby_host(self, title, cart_id, version, size, now):
+        return bool(self._d.moy_match_lobby_host(
+            self._p, (title or "").encode(), (cart_id or "").encode(),
+            int(version) & 0xFFFFFFFF, int(size) & 0xFFFFFFFF, int(now) & 0xFFFFFFFF))
+
+    def lobby_join(self, host_mac, lobby_id, title, cart_id, version, host_ch, now):
+        return bool(self._d.moy_match_lobby_join(
+            self._p, bytes(host_mac)[:6].ljust(6, b"\0"), int(lobby_id) & 0xFFFFFFFF,
+            (title or "").encode(), (cart_id or "").encode(),
+            int(version) & 0xFFFFFFFF, int(host_ch) & 0xFF, int(now) & 0xFFFFFFFF))
+
+    def lobby_ready(self, ready):
+        self._d.moy_match_lobby_ready(self._p, bool(ready))
+
+    def lobby_start(self, now, seed=None):
+        return bool(self._d.moy_match_lobby_start(
+            self._p, int(now) & 0xFFFFFFFF, seed is not None,
             0 if seed is None else int(seed) & 0xFFFFFFFF))
+
+    def lobby_back(self):
+        self._d.moy_match_lobby_back(self._p)
+
+    def lobby_leave(self):
+        self._d.moy_match_lobby_leave(self._p)
+
+    def lobby_info(self):
+        l = self._m.lobby
+        if l.role == 0:
+            return None
+        return (l.role, l.id, bytes(l.host_mac), bytes(l.guest_mac),
+                bool(l.has_guest), bool(l.guest_ready), bool(l.joined),
+                bool(l.closed), bool(l.full),
+                l.host_name.decode("utf-8", "replace"),
+                l.guest_name.decode("utf-8", "replace"),
+                l.note.decode("utf-8", "replace"),
+                l.cart_id.decode("utf-8", "replace"),
+                l.cart_version, l.host_ch)
+
+    def pause(self, on):
+        self._d.moy_lockstep_pause(self._p, bool(on))
 
     def poll(self, now):
         return self._d.moy_match_poll(self._p, int(now) & 0xFFFFFFFF)
@@ -1072,15 +1174,28 @@ class Match:
     def ports_open(self):
         return self._d.moy_match_ports_open(self._p)
 
+    def port_gather(self, port, on):
+        return self._d.moy_match_port_gather(self._p, _port(port), bool(on))
+
+    def channel_note(self, now):
+        name, ch = ctypes.create_string_buffer(24), ctypes.c_int(0)
+        kind = self._d.moy_match_channel_note(self._p, int(now) & 0xFFFFFFFF, name, 24,
+                                              ctypes.byref(ch))
+        return None if kind == 0 else (kind, name.value.decode("utf-8", "replace"), ch.value)
+
     def action(self):
         buf = ctypes.create_string_buffer(_M_CART)
-        a = self._d.moy_match_action(self._p, buf, _M_CART)
-        return buf.value.decode("utf-8", "replace") if a else None
+        why = ctypes.create_string_buffer(48)
+        a = self._d.moy_match_action_why(self._p, buf, _M_CART, why, 48)
+        if not a:
+            return None
+        return (a, buf.value.decode("utf-8", "replace"), why.value.decode("utf-8", "replace"))
 
-    def dispatch(self, mac, msg, now):
+    def dispatch(self, mac, msg, now, rssi=None):
         msg = bytes(msg)
-        self._d.moy_match_dispatch(self._p, bytes(mac)[:6], msg, len(msg),
-                                   int(now) & 0xFFFFFFFF)
+        self._d.moy_match_dispatch_rssi(
+            self._p, bytes(mac)[:6], msg, len(msg), int(now) & 0xFFFFFFFF,
+            rssi is not None, 0 if rssi is None else max(-128, min(127, int(rssi))))
 
     # -- beaming a file (moy_match.h, BEAMING A FILE) --
     def beam_send(self, title, what, size, now):
@@ -1129,22 +1244,18 @@ class Match:
                 i.resent, i.refused, i.rate, i.ram)
 
     def peers(self):
-        """[(mac, name, board, cart, state, seen)] of every peer row."""
+        """[(mac, name, board, cart, state, seen, cart_id, cart_version,
+        lobby_id, cart_size, have, want, proto, rssi, ch)] of every peer row."""
         out = []
         for p in self._m.peers:
             if p.used:
                 out.append((bytes(p.mac), p.name.decode("utf-8", "replace"),
                             p.board.decode("utf-8", "replace"),
-                            p.cart.decode("utf-8", "replace"), p.state, p.seen))
+                            p.cart.decode("utf-8", "replace"), p.state, p.seen,
+                            p.cart_id.decode("utf-8", "replace"), p.cart_version,
+                            p.lobby_id, p.cart_size, p.have, p.want, p.proto,
+                            int(p.rssi) if p.has_rssi else None, p.ch))
         return out
-
-    def candidate(self, cart, now):
-        r = self._d.moy_match_candidate(self._p, (cart or "").encode(), int(now) & 0xFFFFFFFF)
-        if not r:
-            return None
-        p = _Peer.from_address(r)
-        return (bytes(p.mac), p.name.decode(), p.board.decode(), p.cart.decode(),
-                p.state, p.seen)
 
     def begin(self, index, seed, session, cfg):
         return self._d.moy_lockstep_begin(self._p, int(index), int(seed) & 0xFFFFFFFF,

@@ -1,5 +1,5 @@
 """The console's input policy: the ONE owner of what the keys mean on the
-surface that holds them (docs/refactor_2026-11.md, phase 5).
+surface that holds them (docs/history/refactor_2026-11.md, phase 5).
 
 Four policies, each decided in one place from what the surface answers
 (the `Layer` input protocol, runtime/shell/layers.py) and, under that, from
@@ -16,10 +16,30 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   `textmode()` all reach the keyboard through their answer here.
 - CANCEL (`cancel`, the T-Deck's Mic) asks the popover a field types in,
   then the holder.
-- BACK (`back`: B, Esc, the bar's chevron, a page's own way out) is one
-  cascade: a menu, a fullscreen game's pause, the toolkit's step, the
-  surface's own page step, then leaving the surface.
+- BACK (`back`: B, Esc, the bar's chevron, Backspace wherever no text is
+  typed and the console's key held with it inside text, a page's own way
+  out) is one cascade: a menu, a fullscreen game's pause (over the game Editor
+  Junior's Play put full screen, straight back to Junior instead), the
+  toolkit's step, the surface's own page step, then leaving the surface.
+- TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
+  a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
+  else the Editor's, wherever no text is typed; Ctrl+PgUp/PgDn, which type
+  none, where text is typed too (a gamepad's L and R press them there).
+- CONTEXT (`context`): a secondary press (a mouse's right button) or a
+  finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
+  it for the menu of what is there (`Layer.context`); on a text editor
+  that is the word there and Cut, Copy and Paste (`text_menu`).
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
+- SOUND (`sound`): the front run is heard, but for Editor Junior's live
+  game: docked in Junior's frame, it plays on muted while the editor
+  beside it holds the keys, and is heard again once a tap gives them to
+  it (owner, 2026-12-01: "game needs to be muted while it's not in
+  focus"). A game in a window of its own, or the full Editor's playtest,
+  is heard whatever holds the keys (owner, 2026-12-01: "when windowed the
+  sound stops playing"). The kernel plays one session
+  (runtime/run/audio_session.py), so muting is taking the mix from the
+  run's; a surface that plays a sound of its own focuses its own session
+  and hands back with `sound(again=True)`.
 - PASTE from outside the console (`paste`: a browser page's clipboard):
   the console's clipboard holds its text, and the holder types it whole
   where it can (the Terminal), else the host presses the console's Paste.
@@ -35,6 +55,33 @@ would swallow the keystroke of the frame it ran in.
 
 import moy_app as _moy_app
 import ui_draw as _ui_draw
+import audio_session as _audio_session
+
+_FRONT = "desktop"                  # the front run's window key (procs.FRONT)
+_EDITOR = "menu"                    # the Editor's process kind
+
+
+# A finger held still this long where it went down is a long press: the
+# menu of what is under it, as the right button opens (`InputPolicy.context`).
+# The toolkit's one threshold, which a Music slot's held Enter reads too.
+LONG_PRESS_MS = _ui_draw.LONG_PRESS_MS
+
+
+# The text menu a long press or a right click on a text editor offers
+# (`InputPolicy.text_menu`): each row the page's action of that name.
+_TEXT_ROWS = (("cut", "Cut"), ("copy", "Copy"), ("paste", "Paste"))
+
+
+class _TextVerb:
+    """A text menu's row: `act(name)`, the surface running its page's
+    action `name`."""
+
+    def __init__(self, act, name):
+        self.act = act
+        self.name = name
+
+    def __call__(self):
+        self.act(self.name)
 
 
 def _clip_cut(text):
@@ -55,6 +102,8 @@ class InputPolicy:
 
     def __init__(self, ws):
         self.ws = ws
+        self._bksp_own = None       # what the hints were last told (`hints`)
+        self._sound = None          # (heard, the run's session) as last applied
 
     # -- who holds the keys ------------------------------------------------------
 
@@ -63,6 +112,16 @@ class InputPolicy:
         WM's `input_kind`), or None (a minimised window's)."""
         ws = self.ws
         return ws.surface_of(ws.wm.input_kind())
+
+    def takes_backspace(self):
+        """Whether the holder's page takes Backspace outside text, where it
+        is back elsewhere (`Layer.takes_char`: an action's `chars="\\b"`,
+        Calc's digit delete), no menu over it."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open:
+            return False
+        s = self.holder()
+        return s is not None and s.takes_char(0x08)
 
     def _modal(self):
         """A menu holds a handheld's keys over the surface: the pause menu,
@@ -77,6 +136,12 @@ class InputPolicy:
         comp = m.comp if m.open else None
         return comp if comp is not None and comp.typing() else None
 
+    def typing_surface(self):
+        """What types now: the popover a field types in, else the holder
+        (the on-screen keyboard asks it for the field's page)."""
+        pop = self._typing_popover()
+        return pop if pop is not None else self.holder()
+
     # -- text mode -------------------------------------------------------------
 
     def typing(self):
@@ -89,10 +154,74 @@ class InputPolicy:
         return s is not None and bool(s.typing())
 
     def sync(self):
-        """The mode the holder wants, applied on a change."""
+        """The mode the holder wants, applied on a change, and the on-screen
+        keyboard shown or hidden for it (runtime/shell/console_osk.py)."""
         on = self.typing()
         if on != bool(self.ws.input.text_mode):
             self.apply(on)
+        self.ws.osk.sync(on)
+        self.sound()
+
+    def hints(self):
+        """The hints told whether Backspace is the surface's own (the
+        T-Deck's back hint: Mic+Backspace in text and on a page that takes
+        Backspace, `takes_backspace`), on a change. Once a drawn frame,
+        before it draws (`Workstation.frame`): only a drawn hint reads it."""
+        i = self.ws.input
+        # a game holding the keys reads Backspace as a key: nothing to ask
+        own = bool(i.text_mode) or (not i.cart_keys and self.takes_backspace())
+        if own != self._bksp_own:
+            self._bksp_own = own
+            _ui_draw.hint_text(own)
+
+    # -- whose sound is heard ------------------------------------------------------
+
+    def heard(self):
+        """Whether the front run is heard: always, but for the run an Editor
+        holds behind it until Play shows it (on a handheld while the Editor
+        is the stack's top, on the desk while the run has no window: started
+        for it, stopped, or come back to it), and Editor Junior's live game
+        docked in its frame while its window does not hold the keys."""
+        ws = self.ws
+        wm = ws.wm
+        if wm.mode == "console":
+            return wm.top_kind() != _EDITOR
+        if wm.focus_key == _FRONT:
+            return True
+        wins = getattr(wm, "windows", None)
+        if wins is not None:
+            win = wins.get(_FRONT)
+            if win is None:
+                return False
+            if win.docked is None:
+                return True
+        ed = getattr(ws, "editor_app", None)
+        return ed is None or not ed.junior
+
+    def sound(self, again=False):
+        """The front run's session given the mix or taken from it as `heard`
+        says, on a change (a new run's session is one) or `again`; a paused
+        run is left to its pause, which holds the mix itself. A run that has
+        ended is not heard: its session stays open for the Music editor's
+        bank, out of the mix, where the speaker's feeder would render it on
+        the VM's core at every frame (native/moy_audio/moy_aud_out.c)."""
+        ws = self.ws
+        run = ws.run
+        au = run.audio
+        pl = run.player
+        on = self.heard() and (pl.update is not None or pl.draw is not None)
+        if not again and self._sound is not None and self._sound[0] == on \
+                and self._sound[1] is au:
+            return
+        self._sound = (on, au)
+        na = _audio_session.native()
+        if na is None or au is None or not au.h:
+            return
+        if on:
+            if not getattr(pl, "paused_at", 0):
+                au.focus()
+        elif na.focused() == au.h:
+            na.focus(0)
 
     def apply(self, on):
         """Put the keyboard in text mode (`on`) or game mode: the table's flag
@@ -142,7 +271,9 @@ class InputPolicy:
         """Back one level: a menu closes (the pause menu steps back), a
         fullscreen game pauses, else the holder steps (`step`) and, on its
         first page, is left (`leave`) -- on the desk only where `leave` says
-        (a desk window is left by its X; B on Settings' rows leaves it)."""
+        (a desk window is left by its X; B on Settings' rows leaves it), or
+        where it stands in the screen of the window that opened it
+        (`WindowedWM.hand_back`: the Editor a full-screen Projects opened)."""
         ws = self.ws
         if leave is None:
             leave = not ws.windowed_chrome
@@ -151,25 +282,35 @@ class InputPolicy:
             ws.pause.back()
         elif ws.confirm.open:
             ws.confirm.cancel()
+        elif ws.play_sheet.open:
+            ws.play_sheet.cancel()
         elif ws.sysmenu.open:
             ws.sysmenu.close()
             ws.popover_touch()
         elif ws.about:
             ws.menu_ui.about.close()
+        elif ws.editor_app.junior_keys_back():
+            pass                            # Editor Junior: the game gives the keys back
+        elif ws.editor_app.junior_full_back():
+            pass                            # Junior's Play: straight back to Junior
         elif ws.plays_fullscreen() or ws.game_pauses():
             ws.system_key()
         else:
             kind = ws.wm.input_kind()
             s = ws.surface_of(kind)
-            if s is not None and not self.step(s) and leave:
-                self.leave(kind)
+            if s is not None and not self.step(s):
+                if leave:
+                    self.leave(kind)
+                else:
+                    ws.wm.hand_back(kind)   # a desk window handed a screen gives it back
 
     def typed_escape(self, i):
         """Esc on a text surface arrives as the byte 27, not `stop` (a board
         keyboard types it there, native/moy_input/moy_hid.c): a fresh one
         over a surface with a view of its own open -- a field's edit, a
-        dialog -- or one whose Esc leaves it (`ESC_LEAVES`: the Editor's
-        Code tab, whose back closes its find strip or popups first) is its
+        dialog, an app's declared back on offer (Notes' open note) -- or
+        one whose Esc leaves it (`ESC_LEAVES`: the Editor's Code tab, whose
+        back closes its find strip or popups first) is its
         back, as `stop` is elsewhere. True where it took it; a running app
         and a game keep the byte (a terminal's Esc, a game's `key()`)."""
         if i.typed != 27 or not i.text_mode:
@@ -178,24 +319,30 @@ class InputPolicy:
         if ws.modal_layer() is not None or ws.sysmenu.open:
             return False
         s = self.holder()
-        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)):
+        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)
+                             or s.back_offered()):
             return False
         self.back()
         return True
 
     def takes_b(self, s):
         """Whether B on surface `s` is the host's back: a surface whose B
-        is its back (`B_BACK`), or one with a page open."""
-        return s.B_BACK or self.has_page(s)
+        is its back (`B_BACK`), one with a page open, or an app offering its
+        declared back (Notes' open note, which a gamepad's B closes as Esc
+        does: `back_offered`)."""
+        return s.B_BACK or self.has_page(s) or bool(s.back_offered())
 
     def takes_stop(self, s):
         """Whether Esc (`stop`) is the host's back over surface `s`: a
         fullscreen game's (its pause), one with a page open, and every
         surface whose Esc leaves it (`ESC_LEAVES`; a running app's stays its
-        own on its first page, which its bar's chevron leaves)."""
+        own on its first page, which its bar's chevron leaves), and a desk
+        window handed a screen, whose back gives it back
+        (`WindowedWM.hands_back`)."""
         ws = self.ws
         return (s is None or s.ESC_LEAVES or self.has_page(s)
-                or ws.plays_fullscreen() or ws.game_pauses())
+                or ws.plays_fullscreen() or ws.game_pauses()
+                or ws.wm.hands_back(ws.wm.input_kind()))
 
     def step(self, s):
         """One step back inside surface `s`, never out of it: the toolkit's
@@ -250,6 +397,83 @@ class InputPolicy:
             return False
         s = self.holder()
         if s is None or not s.paste(text):
+            return False
+        ws.mark_dirty()
+        return True
+
+    # -- context -------------------------------------------------------------------
+
+    def context(self, px, py):
+        """A secondary press at (px, py) on the glass -- a mouse's right
+        button, the simulator's, the browser page's, a BLE mouse's, or a
+        finger's long press (`InputRouter._long_press`): the menu of what is
+        under it, the one M or a gamepad's X opens (`Layer.context`); the
+        surface ends a press held there untapped where its menu opened. On the desk the window under it takes
+        focus first and is asked in its own coordinates (`context_at`),
+        else the surface holding the keys. Its `context_menu` (the menu of what
+        it focused) runs at the frame's tail, once the frame made the row
+        under the press current. Nothing while a menu or a popover is over
+        the surfaces. True where a surface took it."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
+                or ws.wm.popover_takes_keys():
+            return False
+        at = getattr(ws.wm, "context_at", None)
+        if ws.windowed_chrome and at is not None:
+            s = at(px, py)
+        else:
+            s = self.holder()
+            s = s if s is not None and s.context(px, py) else None
+        if s is None:
+            return False
+        if s is not True:
+            ws.defer(s.context_menu, toast=False)
+        ws.mark_dirty()
+        return True
+
+    def text_menu(self, act, has):
+        """Cut, Copy and Paste hung at the pointer in the console's menu, as
+        a phone's text offers them under a held finger: what a long press or
+        a right click on a text editor opens once its document took the word
+        there (`DocBuf.take_word`). Each row the surface's `act(name)`, the
+        page's action of that name, where `has(name)` says the page declares
+        one. True where a row was offered."""
+        rows = []
+        for name, word in _TEXT_ROWS:
+            if has(name):
+                rows.append(("item", word.upper(), _TextVerb(act, name), name, word))
+        p = self.ws.pointer
+        if not rows or p is None:
+            return False
+        self.ws.menu_ui.open_at(rows, (p.x, p.y))
+        return True
+
+    # -- tabs --------------------------------------------------------------------
+
+    def tab_step(self, d, chord=False):
+        """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's, a
+        gamepad's L and R shoulders, which type them (the browser page's
+        pad, #254) -- or a `chord`, Ctrl+Tab or Ctrl+PgUp/PgDn (a gamepad's
+        shoulders where a text field has the keys): the tab before or after
+        on the surface holding the keys, where no menu is over it and, for
+        Q and E, it types no text (a chord types none). Its own tabs (`Layer.step_tab`: Editor Junior's rail),
+        else, on the Editor, the Editor's (`EditorApp.step_tab`), but where
+        Q and E are the tab's own keys (`OWN_QE`) and the keys are not a
+        gamepad's, whose shoulders are the tab keys everywhere. True where a tab
+        stepped; False and the key keeps its meaning (the home's and an
+        app page's tabs read Q and E themselves)."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
+                or ws.wm.popover_takes_keys() or (ws.input.text_mode and not chord):
+            return False
+        s = self.holder()
+        if s is None:
+            return False
+        if s.step_tab(d):
+            pass
+        elif ws.wm.input_kind() == "menu" and (not s.OWN_QE or _ui_draw.input_kind() == "pad"):
+            ws.editor_app.step_tab(d)
+        else:
             return False
         ws.mark_dirty()
         return True

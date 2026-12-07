@@ -1,6 +1,7 @@
 """A derive over a system value on the C engine: `ui.derive(name,
 cond="@desk || ...")` as a node's shown= reads the size class the frame
-draws under, as the same condition written in place does."""
+draws under, as the same condition written in place does, before and
+after a handler's commit moves a state it reads."""
 
 import sys
 from pathlib import Path
@@ -25,8 +26,8 @@ def test_a_derive_naming_desk_shows_where_the_inline_condition_does(config, desk
     def probe(ws):
         e = ws.app("derive_sys").engine
         kinds = e.stop_kinds()
-        return "%s %s" % ("go" in kinds, "inline" in kinds)
+        return "%s %s %s" % ("go" in kinds, "inline" in kinds, "kept" in kinds)
     frames = P.frames(config, P.Surface(opened, probe=probe), ["k:a"])
-    want = "True True" if desk else "False False"
-    assert frames[0].state == want, [f.state for f in frames]
-    assert frames[-1].state == "True True", [f.state for f in frames]      # Turn: Files is the view
+    assert frames[0].state == ("True True True" if desk else "False False False"), [f.state for f in frames]
+    # Turn: Files is the view; Kept stays as the size class says
+    assert frames[-1].state == "True True %s" % desk, [f.state for f in frames]

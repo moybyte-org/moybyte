@@ -1,6 +1,7 @@
 // The catalogue (moy_cat.h has the contract; runtime/carts/moy_carts.py's
 // `entry` and `load` document what a cart reads as).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -898,6 +899,10 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     const char *man = e->man, *mend = e->man + e->man_n;
 
     e->format = field(man, mend, "format");
+    moy_cat_json_t needs = field(man, mend, "needs");
+    if (needs.v != NULL && *needs.v == '{') {
+        e->needs = needs;
+    }
     e->spec = is_moy_format(e->format);
     e->runtime = field(man, mend, "runtime");
     e->compiled = is_str(e->runtime, "wasm");
@@ -1551,6 +1556,9 @@ int moy_cat_scan(const char *root, moy_cat_fn fn, moy_cat_note_fn note,
         if (path == NULL || vpath == NULL) {
             rc = MOY_ENOMEM;
             break;
+        }
+        if (i > 0) {
+            moy_store_yield();
         }
         int r1 = one(path, &v, vpath, (const names_t *)&d, fn, note, ctx);
         if (r1 != 0 && r1 != MOY_FS_NONE) {

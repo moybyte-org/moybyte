@@ -3,10 +3,11 @@
 #   manifest_name      a board's OTA manifest's asset name
 #   stage              copy each board's images into the release's folder
 #   read_stamp         the version and digest a board's build stamped
+#   refuse_dev         a dev build's image is no release's
+#   refuse_commit      an image built from another commit, or with changes on top
 #   asset_url          where os.moybyte.com serves a release's file
 #   stage_ota_all      every board's manifest, add-on cart and carts index
 #   run_modules        the native modules each chip's board build made, by cart
-#   stage_addon_only   a board's add-on cart and index with no OTA payload
 #   addon_keep         which earlier add-on entries a channel's index keeps
 #   stage_ota          one board's signed manifest, add-on and carts index
 #   stage_c6           a P4 manifest's C6 block and its image
@@ -26,7 +27,8 @@ TWO releases, one per branch/channel, and they never mix (the `release` skill,
 .claude/skills/release/SKILL.md):
 
     master -> `firmware-latest`   stable: the site's flasher + the stable OTA
-    dev    -> `firmware-beta`     beta:   the unstable OTA channel, nightly
+    dev    -> `firmware-beta`     beta:   the unstable OTA channel, by
+                                          each deploy of /dev/ (tools/deploy_dev.py)
 
 The release is ROLLING and per-board: each board's file is replaced when that
 board is rebuilt, so the T-Deck and P4 images can be from different commits,
@@ -114,7 +116,8 @@ CHANNELS = {
     "unstable": {
         "tag": "firmware-beta",
         "branch": "dev",
-        "blurb": "**untested** builds off `dev`, published nightly — "
+        "blurb": "**untested** builds off `dev`, published with each "
+                 "deploy of the dev site — "
                  "opt in from Settings → CHANNEL, and note the bootloader "
                  "rolls a bad image back on its own",
     },
@@ -146,9 +149,11 @@ OTA_IMAGES = {
     "cores3": "moybyte_cores3_app.bin",
 }
 # Boards whose partition table has ONE app slot, so no OTA payload can install
-# on them: their build is no miss in OTA_IMAGES, and the release publishes
-# only their browser console add-on and its index, which a cable flash
-# installs from (tools/board_flash.py). The C3 Zero (its board.toml).
+# on them (the C3 Zero, its board.toml). The release publishes their
+# manifest and app image all the same: the board reads the manifest, has no
+# slot to write, and says the image installs by cable
+# (moy_ota.h's MOY_OTA_CABLE), as any board does for an image whose `layout`
+# is not the table it runs.
 NO_OTA = {"c3_zero": "moybyte_c3_zero_app.bin"}
 OTA_STAMP = "ota_build.json"     # build.sh's baked identity, carried in the artifact
 
@@ -294,6 +299,46 @@ def read_stamp(artifacts, board_id):
         return {}
 
 
+def refuse_dev(stamp, board):
+    """A PageError when `stamp` (read_stamp's) is a dev build's: built with
+    no channel chosen, its own index is the dev channel's
+    (moy_ota.FIRMWARE_DEV), so a release that published it would list
+    neither its official carts nor its add-on to it."""
+    if stamp.get("dev") is True:
+        raise web_pack.PageError("%s: its image is a dev build (no MOYBYTE_OTA_CHANNEL "
+                                 "at build); a release publishes only the images it "
+                                 "built for its channel" % board)
+
+
+def refuse_commit(stamp, board, commit):
+    """A PageError unless `stamp` (read_stamp's) says its image was built
+    from `commit` (a full sha) with no tracked file changed on top: build.sh
+    records the commit's first hex digits and a `+` when the tree differed."""
+    got = str(stamp.get("commit") or "")
+    if got.endswith("+"):
+        raise web_pack.PageError("%s: its image was built with tracked changes on top of %s"
+                                 % (board, got[:-1]))
+    if len(got) < 8 or not commit.startswith(got):
+        raise web_pack.PageError("%s: its image was built from %s, not %s"
+                                 % (board, got or "an unrecorded commit", commit[:8]))
+
+
+def check_commit(artifacts, commit):
+    """Every board folder of `artifacts` refused by refuse_commit, as
+    [(board, why)]; a folder with no stamp is one."""
+    prefix = "moybyte-firmware-"
+    out = []
+    for entry in sorted(os.listdir(artifacts)) if os.path.isdir(artifacts) else ():
+        if not entry.startswith(prefix):
+            continue
+        board = entry[len(prefix):]
+        try:
+            refuse_commit(read_stamp(artifacts, board), board, commit)
+        except web_pack.PageError as exc:
+            out.append((board, str(exc)))
+    return out
+
+
 def asset_url(tag, name):
     """Where os.moybyte.com (or the host at BASE) serves the file `name` of
     the release `tag`."""
@@ -302,7 +347,8 @@ def asset_url(tag, name):
 
 def stage_ota_all(tag, channel, artifacts, workdir, refused=None,
                   earlier=None, keep=None):
-    """Stage every built board's OTA app image + its manifest.
+    """Stage every built board's app image + its manifest, a one-slot board's
+    (NO_OTA) too.
 
     Returns {board: manifest}. A board absent from this run keeps whatever is
     already published for it, exactly like its flashable image, and so does a
@@ -325,15 +371,7 @@ def stage_ota_all(tag, channel, artifacts, workdir, refused=None,
                       % entry[len(prefix):])
     modules = run_modules(artifacts)
     out = {}
-    for board in sorted(NO_OTA):
-        try:
-            stage_addon_only(artifacts, workdir, board,
-                             earlier(board) if earlier else None, modules, keep)
-        except web_pack.PageError as exc:
-            print("::error::%s -- its add-on stays as published" % exc)
-            if refused is not None:
-                refused.append(board)
-    for board in sorted(OTA_IMAGES):
+    for board in sorted(set(OTA_IMAGES) | set(NO_OTA)):
         try:
             got = stage_ota(tag, channel, artifacts, workdir, board,
                             earlier(board) if earlier else None, modules, keep)
@@ -386,26 +424,6 @@ def run_modules(artifacts):
     return got
 
 
-def stage_addon_only(artifacts, workdir, board, earlier=None, modules=None, keep=None):
-    """Stage a NO_OTA board's add-on cart and its index, or nothing when this
-    run did not build the board. Raises web_pack.PageError like stage_ota.
-    `modules` is run_modules' answer, `keep` addon_keep's."""
-    src = os.path.join(artifacts, "moybyte-firmware-%s" % board, NO_OTA[board])
-    if not os.path.exists(src):
-        print("%-6s no %s in this run -- add-on unchanged" % (board, NO_OTA[board]))
-        return None
-    page = web_pack.page_beside(src, board)
-    version = read_stamp(artifacts, board).get("version")
-    if version is None:
-        version = read_firmware_version()
-    addon = web_pack.publish_addon(page, workdir, board, version,
-                                   ota_sign.read_key(), earlier or b"", modules=modules,
-                                   keep=keep)
-    print("%-6s staged %s, %d official carts and %s (no OTA)"
-          % (board, addon["cart"], addon["official"], addon["index"]))
-    return addon
-
-
 def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
               earlier=None, modules=None, keep=None):
     """Stage one board's OTA app image + `latest-<board>.json`, or None, and
@@ -415,7 +433,7 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
     compiled carts with the native modules `modules` (run_modules; None
     builds them here). Raises web_pack.PageError when the run carries no page
     its image names."""
-    image = OTA_IMAGES[board]
+    image = OTA_IMAGES.get(board) or NO_OTA[board]
     folder = os.path.join(artifacts, "moybyte-firmware-%s" % board)
     src = os.path.join(folder, image)
     if not os.path.exists(src):
@@ -427,6 +445,7 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
     shutil.copyfile(src, os.path.join(workdir, name))
 
     stamp = read_stamp(artifacts, board)
+    refuse_dev(stamp, board)
     baked = stamp.get("channel")
     if baked and baked != channel:
         # The image says one thing and the publisher another: trust the image
@@ -441,7 +460,8 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
               % (OTA_STAMP, version))
     manifest = build_manifest(os.path.join(workdir, name),
                               asset_url(tag, name),
-                              version, channel, stamp.get("label"), board)
+                              version, channel, stamp.get("label"), board,
+                              layout=stamp.get("layout"))
     # The browser console add-on, beside the payload, named by the digest
     # the image carries: where a console installs it from.
     addon = web_pack.publish_addon(page, workdir, board, manifest["version"],
@@ -488,7 +508,7 @@ def stage_c6(manifest, folder, tag, workdir):
     """Stage the P4's C6 co-processor image beside its app image, and describe
     it in the manifest's `c6` block (#7/#58: the radio is a second processor
     with its own firmware, updated FROM the console over SDIO --
-    the kernel's updater, moy_ota.C6Updater on the P4s, is the consumer). A run whose artifacts carry no
+    the kernel's updater, moy_ota_c6.C6Updater on the P4s, is the consumer). A run whose artifacts carry no
     C6 image publishes a manifest without the block, and devices simply see
     nothing to offer; `version` comes from the artifact's stamp, which the
     slave build read out of the proto header the image itself was compiled
@@ -624,7 +644,7 @@ def notes(store, channel, boards, workdir, site, manifests=None):
             m = manifests[board]
             body += ("- **%s** — `%s` described by `%s`, running **%s** "
                      "(version `%s`)%s\n"
-                     % (board, "%s-%s" % (board, OTA_IMAGES[board]),
+                     % (board, "%s-%s" % (board, OTA_IMAGES.get(board) or NO_OTA[board]),
                         manifest_name(board), m.get("label", "?"),
                         m.get("version", "?"),
                         ", its browser console `%s`" % m["cart"] if m.get("cart") else ""))
@@ -647,9 +667,21 @@ def main():
     ap.add_argument("--base", default=release_store.BASE, metavar="URL",
                     help="where the manifests name their files: the host that "
                          "serves the bucket's folders (default: %(default)s)")
+    ap.add_argument("--commit", metavar="SHA",
+                    help="refuse the publish, before staging anything, unless every "
+                         "board's image was built from this commit with no tracked "
+                         "change on top (its ota_build.json)")
     args = ap.parse_args()
     global BASE
     BASE = args.base
+    if args.commit:
+        bad = check_commit(os.path.abspath(args.artifacts), args.commit)
+        for _board, why in bad:
+            print("::error::%s" % why)
+        if bad:
+            print("!! nothing published: the images are not all %s's" % args.commit[:8],
+                  file=sys.stderr)
+            return 1
 
     channel = args.channel
     tag = args.tag or CHANNELS[channel]["tag"]

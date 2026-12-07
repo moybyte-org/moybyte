@@ -79,6 +79,27 @@ DEFAULT_ROSTER = [
     "Letter Blitz", "Star Catcher",
 ]
 
+# The carts that open on a title menu (#350's lobby), and the buttons that
+# start a one-player game from it: the title, then its first row. A run is
+# measured in play, the workload the ledger has recorded since before they
+# had one.
+TITLE_START = {
+    "Brick Siege": ("a", "a"),
+    "Brick Siege Lua": ("a", "a"),
+    "Harpoon Pop": ("a", "a"),
+}
+
+# A press held this long reaches a frame on the slowest board's desk.
+PRESS_S = 0.3
+
+
+def press(board, button):
+    """One press of a cart button, through an input source of its own."""
+    for held in (True, False):
+        board.pyexec("ws.input.source('perf').set_button(%r, %s)" % (button, held),
+                     strict=True)
+        board.drain(PRESS_S)
+
 
 # The window the drawn-frame counter is read across: PERF's own period, so a
 # median over these is the same statistic as one over PERF samples.
@@ -87,7 +108,7 @@ WINDOW_S = 2.0
 # One read of the counter, between two frames: the board's clock at the top of
 # this frame, the frames drawn before it, the lockstep rate since the last read
 # (None with no session) and the cart the console is running. An image from
-# before the Workstation's services (phase 9 of docs/refactor_2026-11.md) has
+# before the Workstation's services (phase 9 of docs/history/refactor_2026-11.md) has
 # `perf_net` on the console itself, and a baseline measures such images.
 COUNTER = ("(pump.last, pump.drawn, "
            "(getattr(getattr(ws, 'perf', None), 'perf_net', None) or ws.perf_net)(), "
@@ -97,7 +118,7 @@ COUNTER = ("(pump.last, pump.drawn, "
 _TICKS_PERIOD = 1 << 30
 
 
-def measure(board, title, secs, log, diag=False):
+def measure(board, title, secs, log, diag=False, settle=4.0):
     """Run `title` from the launcher and measure its drawn fps for `secs`:
     from the drawn-frame counter with PERF DIAG off, from its PERF samples
     (phases included) under `diag`, which the caller has switched on. None if
@@ -112,9 +133,12 @@ def measure(board, title, secs, log, diag=False):
         return None
     # The title the console matched, which is what its PERF lines name.
     running = line.split("REMOTE run ", 1)[-1].strip() or title
-    # Discard the first seconds: a cart's opening frames build sprite caches
-    # and touch cold flash, which is real but is not what it runs at.
-    board.drain(4.0)
+    for button in TITLE_START.get(running, ()):
+        press(board, button)
+    # Discard the first seconds (`settle`): a cart's opening frames build
+    # sprite caches and touch cold flash, which is real but is not what it
+    # runs at.
+    board.drain(settle)
     if diag:
         return _from_perf(board, running, title, secs)
     return _from_counter(board, running, secs)

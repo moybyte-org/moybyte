@@ -1,6 +1,7 @@
 // The seed (moy_seed.h has the contract; runtime/carts/moy_seed.py's seed_builtins
 // documents its rules).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -393,6 +394,11 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
         moy_sb_str(b, ", \"input\": ");
         sb_canon(b, f.v, f.e);
     }
+    f = get(c, ce, "extensions");           // the extensions it requires (SPEC.md 10)
+    if (truthy(f)) {
+        moy_sb_str(b, ", \"extensions\": ");
+        sb_canon(b, f.v, f.e);
+    }
     static const char *const listing[] = { "description", "genre", "tags" };
     for (size_t i = 0; i < 3u; i++) {                  // SPEC.md 3.7 list fields
         f = get(c, ce, listing[i]);
@@ -449,6 +455,16 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
     f = get(c, ce, "pictures");             // a picture wallpaper
     if (f.v != NULL && *f.v != 'n') {
         moy_sb_str(b, ", \"pictures\": ");
+        sb_canon(b, f.v, f.e);
+    }
+    f = get(c, ce, "editor");               // the editor it opens in ("junior")
+    if (f.v != NULL && *f.v != 'n') {
+        moy_sb_str(b, ", \"editor\": ");
+        sb_canon(b, f.v, f.e);
+    }
+    f = get(c, ce, "junior");               // Editor Junior's hero and challenges
+    if (f.v != NULL && *f.v != 'n') {
+        moy_sb_str(b, ", \"junior\": ");
         sb_canon(b, f.v, f.e);
     }
     span_t scenes = get(c, ce, "scenes");

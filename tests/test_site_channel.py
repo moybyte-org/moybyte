@@ -116,8 +116,11 @@ def test_the_dev_page_says_what_it_is(tmp_path, monkeypatch):
         os.path.join(ROOT, "device", "moy_ota.py"), encoding="utf-8").read(), re.M).group(1)
     assert "after %s" % name in bar
     commit = build.provenance()[1]
-    if commit:                         # a checkout with git: the commit is linked
-        assert "/commit/%s\">%s</a>" % (commit, commit[:7]) in bar
+    if commit:                         # a checkout with git: the commit is named
+        assert "<code>%s</code>" % commit[:7] in bar
+    # the commit chip takes the strip's ink, not the page's code style, which
+    # is white on the strip in Day and dark in Night
+    assert ".chbar code{background:none;color:inherit" in page
 
 
 def test_the_dev_flasher_offers_the_beta_first(tmp_path, monkeypatch):
@@ -127,8 +130,8 @@ def test_the_dev_flasher_offers_the_beta_first(tmp_path, monkeypatch):
         assert board["variant"] == "beta", board["id"]
         assert [b["variant"] for b in board["builds"] if b["kind"] == "install"] == ["beta", "stable"]
     # Both builds stay flashable from the dev page.
-    assert '<option value="beta" selected>' in page
-    assert '<option value="stable">' in page
+    assert 'name="chan-p4" value="beta" checked> Dev' in page
+    assert 'name="chan-p4" value="stable"> Latest' in page
 
 
 def test_the_stable_flasher_offers_the_release_first(tmp_path, monkeypatch):

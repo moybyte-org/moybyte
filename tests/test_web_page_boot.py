@@ -31,6 +31,8 @@ def booted(monkeypatch):
 
     def page(query):
         del got[:]
+        web_boot._S.setdefault("ws", None)
+        web_boot._S.setdefault("canvas", None)
         web_boot.page_boot("/carts", json.dumps(query))
         web_boot._S.pop("page_start", None)
         return got[0]

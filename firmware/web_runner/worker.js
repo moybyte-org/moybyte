@@ -18,19 +18,20 @@
 // JS replayer, the wire protocol and the per-surface delta are gone.
 //
 // Protocol -- main -> worker:
-//   {t:"init", search, coarse, channel, scheme, rate, assets, base}  boot the
+//   {t:"init", search, coarse, touches, channel, scheme, rate, assets, base}  boot the
 //                        console; `assets` the loader's Blob URLs by name (null
 //                        where none ran) and `base` the page's address; `search` is
 //                        location.search (tier + cart), `coarse` the page's
-//                        (pointer: coarse), `channel` its MOY_CHANNEL, `rate`
-//                        its AudioContext's sample rate (0: none), the output's
+//                        (pointer: coarse), `touches` the touches it reads at
+//                        once (web_boot.boot's), `channel` its MOY_CHANNEL, `rate`
+//                        its AudioContext's sample rate, the output's (0: none)
 //   {t:"input", json}    an {"events":[...]} batch, applied before the next step
 //   {t:"sink", port?, rate}  where a frame's samples go: the worklet's MessagePort,
 //                        which reports its counters back on it, or (no port)
 //                        the page, which reports them as {t:"played", s}
 //   {t:"played", s}      the page's sink's counters (page_core.html, THE SINK)
 //   {t:"state"}          the console's `state` (web_boot.state_json), for a harness
-//   {t:"run"}            start stepping (the page's play-button gesture)
+//   {t:"run"}            start stepping (the page has the console's assets)
 //   {t:"fbret", b}       a framebuffer being handed BACK for reuse (see below)
 //   {t:"reload"}         dev hot-reload: re-read carts/files/apps.json, restart
 //   {t:"kept", state}    the page's answer to {t:"keep"}: "granted" | "denied"
@@ -55,6 +56,7 @@
 //                        the one PICO-8 cart it converts, TRANSFERRED
 // worker -> main:
 //   {t:"status", s}      boot progress text
+//   {t:"load", got, n}   the wasm's bytes so far, of n (0: the host compressed them)
 //   {t:"assets", json}   the page's metadata payload (size/title/audio/input)
 //   {t:"frame", s, fb}   frame metadata + the RGB565 framebuffer, TRANSFERRED
 //   {t:"cursor", c, i}   the pointer's shape turned: its name and its family's
@@ -291,12 +293,29 @@ let keep = null, sitePartial = false;
 let running = false, inbox = [];
 // The audio sink (page_core.html, THE SINK): null before the page names it,
 // "page", or the worklet's port; `played` its count of samples played, -1
-// with no sink, which the console's pull tops its depth up from.
-let sink = null, sinkStats = null, played = -1, sinkRate = 0;
+// with no sink, and `heardAt` when that count arrived.
+let sink = null, sinkStats = null, played = -1, sinkRate = 0, heardAt = 0;
+// What the console's pull tops its depth up from: the count as of now, the
+// last one heard moved on at the sink's rate for the time since it arrived.
+// A count is late whenever the thread that sends it (the audio thread's
+// port, the page's frame) is held up, and the sink plays on meanwhile: read
+// as it was, it says the sink still holds what it has played, the pull
+// renders nothing, and a count late by the depth empties it. Moved on from
+// when it ARRIVED, it is never ahead of a sink that plays. A sink that
+// stops (a suspended context, a hidden page's frames) is taken to play on
+// for SINK_AGE_MAX_MS at most, which the worklet's ring (1<<16 samples)
+// holds on top of the depth.
+const SINK_AGE_MAX_MS = 250;
+function playedNow() {
+    if (played < 0 || !sinkRate || !heardAt) return played;
+    const age = Math.min(performance.now() - heardAt, SINK_AGE_MAX_MS);
+    return played + Math.floor(age * sinkRate / 1000);
+}
 function sinkSet(port, rate) {
     sink = port || "page";
     sinkRate = +rate || 0;
     played = 0;
+    heardAt = 0;
     if (port) port.onmessage = (e) => { sinkHeard(e.data); };
 }
 function sinkHeard(s) {
@@ -305,6 +324,7 @@ function sinkHeard(s) {
     waitFrom.heard = now;
     sinkStats = s;
     played = s.played;
+    heardAt = now;
 }
 // The loop's longest waits since the stream that plays began (its `fresh`
 // chunk), for `__moyState().loop`, each in ms with the sink's play time in s
@@ -313,10 +333,19 @@ function sinkHeard(s) {
 // triggers lands in it), `gc` the loop's own collect, `sweep` the store's
 // sweep (syncPump), `ship` between two chunks sent to the sink, `heard`
 // between two of the sink's counts arriving.
-// Set against the sink's `lull` they say which side a stall was on.
+// Set against the sink's `lull` they say which side a stall was on. And the
+// HOLDS: every `frame` or `heard` wait of HOLD_MS or more, half the media
+// depth (web_boot._AUDIO_MEDIA_TARGET), counted (`holds`) and summed in ms
+// (`held`): this thread, or the one that sends the sink's count, held up
+// long enough to empty most of the sink, which no pull can make up for.
 let LOOP = null;
 const waitFrom = { frame: 0, ship: 0, heard: 0 };
+const HOLD_MS = 125;
 function longest(k, ms) {
+    if (ms >= HOLD_MS && (k === "frame" || k === "heard")) {
+        LOOP.holds++;
+        LOOP.held += Math.round(ms);
+    }
     if (ms <= LOOP[k]) return;
     LOOP[k] = Math.round(ms);
     LOOP[k + "At"] = sinkRate ? Math.round(Math.max(0, played) * 1000 / sinkRate) / 1000 : 0;
@@ -338,7 +367,8 @@ function shipPCM() {
     new Uint8Array(b.buffer).set(heap.subarray(pa, pa + 2 * n));
     const c = { p: b, at: at, fresh: fresh }, now = performance.now();
     if (fresh) LOOP = { frame: 0, frameAt: 0, step: 0, stepAt: 0, gc: 0, gcAt: 0,
-                          sweep: 0, sweepAt: 0, ship: 0, shipAt: 0, heard: 0, heardAt: 0 };
+                          sweep: 0, sweepAt: 0, ship: 0, shipAt: 0, heard: 0, heardAt: 0,
+                          holds: 0, held: 0 };
     else if (LOOP) longest("ship", now - waitFrom.ship);
     waitFrom.ship = now;
     if (sink === "page") self.postMessage(Object.assign({ t: "pcm" }, c), [b.buffer]);
@@ -1046,10 +1076,10 @@ function vfsExists(p) {
     try { mp.FS.stat(p); return true; } catch (e) { return false; }
 }
 
-// The shelf's cart folders (moy_sync.folders_json), from the moment the
+// The shelf's cart folders (moy_sync_watch.folders_json), from the moment the
 // store's rules are bound.
 function cartNames() {
-    return VFS ? JSON.parse(mp.pyimport("moy_sync").folders_json(VFS.carts)) : [];
+    return VFS ? JSON.parse(mp.pyimport("moy_sync_watch").folders_json(VFS.carts)) : [];
 }
 
 // A dropped `.moy` zip onto the shelf, unpacked, named and adopted by the
@@ -1645,8 +1675,8 @@ function crashMessage(e) {
 }
 
 // The wasm, fetched here where the loader handed none over (its Blob URL),
-// its bytes said to the page's loading card as they arrive: on a slow link
-// that download is most of a boot. A Blob URL of it for the VM; the VM
+// its bytes said to the page as they arrive (its start's bar, `load`): on a
+// slow link that download is most of a boot. A Blob URL of it for the VM; the VM
 // fetches it itself where a body cannot be read here. The total is said
 // where the length is the bytes' (none where the host compressed them).
 async function wasmFetched() {
@@ -1662,12 +1692,13 @@ async function wasmFetched() {
         if (performance.now() - at > 100) {
             at = performance.now();
             say("Loading the console, " + mb(got) + (n >= got ? " of " + mb(n) : "") + " MB");
+            self.postMessage({ t: "load", got: got, n: n });
         }
     }
     return URL.createObjectURL(new Blob(parts, { type: "application/wasm" }));
 }
 
-async function init(search, coarse, channel, scheme, signin, rate) {
+async function init(search, coarse, touches, channel, scheme, signin, rate) {
     await loadModules(ASSETS_IN);
     opfsNav = store.channelNav(navigator, channel);
     const qs = new URLSearchParams(search || "");
@@ -1815,7 +1846,8 @@ async function init(search, coarse, channel, scheme, signin, rate) {
         + "web_boot.audio_rate(" + Math.round(rate) + ")\n"
         + "web_boot.page_boot(" + JSON.stringify(VFS.carts) + ", "
         + JSON.stringify(JSON.stringify(Object.fromEntries(qs))) + ", "
-        + (coarse ? "True" : "False") + ", " + JSON.stringify(scheme || "") + ")\n"
+        + (coarse ? "True" : "False") + ", " + JSON.stringify(scheme || "") + ", "
+        + touches + ")\n"
         // AFTER boot(), unlike gpio_enable: this one hangs the updater on the
         // live Workstation, which boot() is what creates.
         + (updateDoc ? "web_boot.update_enable("
@@ -2522,7 +2554,11 @@ let liveHeard = 0, liveSaid = 0;
 // up and went (the page says so until it is back).
 let liveClear = false, liveDown = false, liveAuthing = 0;
 const liveQ = [];
-const LIVE = { opens: 0, drops: 0, up: 0, down: 0, reqs: 0, rtt: [] };
+// The socket's counters, in the page's state: `held` the sockets the board's
+// bridge took, each counted at its first sealed frame down once it is up
+// (the sign-in's frames are in the clear, and a socket handed to a bridge
+// still serving another page hears nothing until that page's ends).
+const LIVE = { opens: 0, drops: 0, held: 0, up: 0, down: 0, reqs: 0, rtt: [] };
 function liveSend(ws, pl) {
     if (!liveSealed) { ws.send(pl); return; }
     const n = sw().up(1, swPut(pl));
@@ -2771,6 +2807,7 @@ function liveOpen() {
             const n = sw().down(1, swPut(u8));
             if (n < 0) { liveDrop(ws, "seal"); return; }
             u8 = swGet(n);
+            if (ws.up && !ws.held) { ws.held = true; LIVE.held++; }
         }
         liveHeard = performance.now();
         LIVE.down++;
@@ -3332,7 +3369,8 @@ function syncPump() {
                 return;
             }
             if (ok) { syncOk(now); outstanding = false; storeFullSaid(r.text); }
-            else if (r.status === 503) { closingSaid(r.text); }
+            else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
+            else if (r.status === 503) syncOk(now);     // busy: answered, and asked again
             else syncFailed(now);
             try { syncAck(ok ? 1 : 0); } catch (e) { }
         })
@@ -3380,7 +3418,7 @@ function heartbeat(now) {
     fetch("sync", { method: "GET" })
         .then((r) => {
             if (r.ok) syncOk(now);
-            else if (r.status === 503) closing(r);
+            else if (r.status === 503) closing(r, now);
             else syncFailed(now);
         })
         .catch(() => syncFailed(now))
@@ -3411,8 +3449,17 @@ async function podRun(cart) {
 //
 // It is EXPECTED, so it carries no data-loss warning: the board is right there
 // and took everything it was given.
-function closing(r) {
-    r.text().then(closingSaid).catch(() => expected("the console is shutting down", ""));
+//
+// Only a 503 that says so ({"error":"closing"}, moy_webhost.c's route) is the
+// goodbye. Any other is a board too busy for this request now (a Zero with no
+// room on its one heap for the batch, moy_webhost.py's {"error":"busy"}):
+// it answered, so it is no loss, and the batch goes again on the next sweep.
+function goodbye(t) {
+    try { return (JSON.parse(t) || {}).error === "closing"; } catch (e) { return false; }
+}
+function closing(r, now) {
+    r.text().then((t) => { if (goodbye(t)) closingSaid(t); else syncOk(now); })
+        .catch(() => expected("the console is shutting down", ""));
 }
 function closingSaid(t) {
     let why = "";
@@ -3482,7 +3529,7 @@ function loop() {
         }
         liveIn();
         const _t0 = performance.now();
-        let s = step(dt, played);
+        let s = step(dt, playedNow());
         const _d = performance.now() - _t0;
         // WORKER-SIDE PERF: the page's `recv` fps says the worker is behind but
         // not WHY. Track step cost + the worst offender's payload so the HUD
@@ -3493,16 +3540,18 @@ function loop() {
         if (LOOP) longest("step", _d);
         const sounded = shipPCM();
         if (s && (s.indexOf('"clip"') >= 0 || s.indexOf('"ask"') >= 0
-                  || s.indexOf('"cursor"') >= 0)) {
+                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"text"') >= 0)) {
             // A copy in the console: the page puts its text on the browser's
             // clipboard. An ask of a console row: the page does it
             // (page_link.py). The pointer's shape turned: the page sets its
-            // CSS cursor. Each from a message of its own, since the page keeps
-            // only its newest frame.
+            // CSS cursor. Text mode turned: the page opens or closes the
+            // phone's keyboard. Each from a message of its own, since the
+            // page keeps only its newest frame.
             const o = JSON.parse(s);
             if (o.clip !== undefined) self.postMessage({ t: "clip", s: o.clip });
             if (o.ask) self.postMessage({ t: "ask", a: o.ask });
             if (o.cursor) self.postMessage({ t: "cursor", c: o.cursor, i: o.cimg || null });
+            if (o.text !== undefined) self.postMessage({ t: "text", on: !!o.text });
             if (!o.paint) s = "";
         }
         if (s) { WP.painted++; WP.bytes += s.length; shipFrame(s); }
@@ -3544,7 +3593,8 @@ self.onmessage = async (ev) => {
         } else if (m.t === "init") {
             ASSETS_IN = m.assets || null;
             if (m.base) BASE = m.base;
-            await init(m.search, !!m.coarse, m.channel || "", m.scheme, m.auth, +m.rate || 0);
+            await init(m.search, !!m.coarse, Math.max(0, Math.min(5, m.touches | 0)),
+                       m.channel || "", m.scheme, m.auth, +m.rate || 0);
         } else if (m.t === "claim") {
             let a;
             try { a = await claimPassword(String(m.claim || ""), String(m.id || ""), String(m.pw || ""), m.name); }

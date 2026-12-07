@@ -164,8 +164,9 @@ The GSL3680 is a RAM-loaded touch controller: the host uploads its firmware
 over I²C after every reset. Silead publishes it only through panel vendors,
 and this table came from the same Guition demo above (`GSLX680_FW[]` in
 `src/touch/esp_lcd_gsl3680.h`), transcribed to a C byte array by
-`tools/gen_gsl_fw.py` (offset + 32-bit value per record, nothing else
-changed). Every project driving this glass redistributes the same table
+`tools/gen_gsl_fw.py`: each page select with its 32 values, deflated, which
+inflate to the same (offset, value) records with nothing changed
+(`tests/test_gsl3680.py` holds their digest). Every project driving this glass redistributes the same table
 (ESPHome's `gsl3680` component included); Silead ships no licence with it.
 Moybyte's driver (`native/moy_input/moy_touchdev.c`) is its own work and does NOT carry
 Silead's GPL `gsl_point_id.c` finger-tracking algorithm.

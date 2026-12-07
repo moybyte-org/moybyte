@@ -14,7 +14,7 @@
   * `?handheld=1&size=480x320`: the full-screen tier on a 3:2 glass, as the
     Guition S3 runs it, which fills a 3:2 frame; `?handheld=1` alone stays the
     320x240 console (the query parsing is tests/test_web_page_boot.py's).
-  * framed as moybyte.com frames it (`?start=1&demo=1&size=1024x600` in a box
+  * framed as moybyte.com frames it (`?demo=1&size=1024x600` in a box
     of fractional CSS size), the canvas covers the frame edge to edge, and
     the frame's outermost rows and columns are the console's own pixels: no
     focus ring, page ground or seam of the host page shows along an edge.
@@ -73,10 +73,10 @@ def base():
 
 def _load(tmp_path, base, profile, query, scheme, tag, steps=(), tier="desktop"):
     """One boot of `query` under `scheme` in `profile`: the console's state,
-    after `steps` (which run first, once it is up). `start=1` skips the page's
-    play button, as the site's hero does. `tier` is "desktop" or "handheld"."""
+    after `steps` (which run first, once it is up). `tier` is "desktop" or
+    "handheld"."""
     out, js = web_e2e.run(
-        tmp_path, tag, "?%s=1&start=1" % tier + query,
+        tmp_path, tag, "?%s=1" % tier + query,
         [{"wait": 3000}] + list(steps) + [{"js": STATE}], base, profile,
         boot_ms=60000, scheme=scheme)
     for j in reversed(js):
@@ -215,7 +215,7 @@ def _tagged(js, tag):
 
 @pytest.mark.parametrize("demo", [False, True], ids=["plain", "demo"])
 def test_a_demo_keeps_the_arrival_warning_to_its_settings_row(tmp_path, base, demo):
-    query = "?start=1" + ("&demo=1" if demo else "")
+    query = "?demo=1" if demo else "?"
     steps = [{"wait": 3000}, {"js": NOTICE % "ARRIVED"},
              {"js": "pzMode('none', 'this browser stopped saving'), 'stopped'"},
              {"wait": 400}, {"js": NOTICE % "STOPPED"}]
@@ -230,8 +230,8 @@ def test_a_demo_keeps_the_arrival_warning_to_its_settings_row(tmp_path, base, de
     assert stopped["notice"][0] == "this browser stopped saving", stopped
 
 
-@pytest.mark.parametrize("query,glass", [("?start=1&handheld=1&size=480x320", (480, 320)),
-                                         ("?start=1&handheld=1", (320, 240))],
+@pytest.mark.parametrize("query,glass", [("?handheld=1&size=480x320", (480, 320)),
+                                         ("?handheld=1", (320, 240))],
                          ids=["3:2", "4:3"])
 def test_a_sized_handheld_fills_its_frame(tmp_path, base, query, glass):
     _out, js = web_e2e.run(tmp_path, "held", query, [{"wait": 3000}, {"js": COVER}], base,
@@ -253,7 +253,7 @@ EMBED = ("(() => { const d = document.createElement('div');"
          " const f = document.createElement('iframe'); f.id = 'frm';"
          " f.style.cssText = 'position:absolute;left:40px;top:30px;width:%spx;height:%spx;"
          "border:0;display:block';"
-         " f.src = '/?start=1&demo=1&scheme=%s&size=1024x600';"
+         " f.src = '/?demo=1&scheme=%s&size=1024x600';"
          " d.appendChild(f); document.body.appendChild(d); return 'framed'; })()")
 # The frame's box and viewport, the canvas's rect in it, and the colours of
 # the canvas's two outermost rows and columns on each side (a scaled canvas
@@ -278,8 +278,12 @@ def test_an_embedded_player_fills_its_frame_edge_to_edge(tmp_path, base, scheme)
              {"waitFor": "(() => { const w = document.getElementById('frm').contentWindow;"
                          " return w.GLASS !== undefined && w.document.getElementById('s')"
                          ".textContent === 'live'; })()", "timeout": 30000},
-             {"wait": 1500}, {"js": EDGES}, {"page": "embed"}]
-    _out, js = web_e2e.run(tmp_path, "embed", "?start=1&demo=1", steps, base,
+             # past the page's start, its boot animation: the edges and
+             # the screenshot read the console's frame (the page's __moyShown)
+             {"waitFor": "document.getElementById('frm').contentWindow.__moyShown.last"
+                         " === 'console'", "timeout": 30000},
+             {"js": EDGES}, {"page": "embed"}]
+    _out, js = web_e2e.run(tmp_path, "embed", "?demo=1", steps, base,
                            tmp_path / "chrome", scheme=scheme, boot_ms=30000,
                            device={"width": 1300, "height": 780, "dpr": 1, "mobile": False})
     st = _tagged(js, "EDGES")

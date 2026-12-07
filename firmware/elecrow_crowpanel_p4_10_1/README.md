@@ -13,7 +13,7 @@ Build: `make firmware-build-elecrow-p4` (`dist/elecrow_p4/`). Flash:
 ## On glass
 
 `tools/board.py pass elecrow_p4` builds, flashes and runs the on-glass
-suite (`tests/glass`) with the perf stage; the floors it holds this board
+suite (`tests/glass`), its perf checks with it; the floors it holds this board
 to are `tests/glass/floors/elecrow_p4.py`. The CH340K bridge
 survives a reset, so the suite resets the board at open (its `[serial]` block
 declares no `attach_only`) and leaves it freshly booted on the desk.
@@ -91,10 +91,14 @@ its V1.2 hardware guide, the vendor's examples, the wiki, issue threads.
 | J7 header | 2, 3, 4, 5, 25, 49-54 | |
 | 32.768 kHz crystal | 0, 1 | |
 | camera (FPC1, SC2336): SCCB | 12 / 13 | this unit has no camera: absent, pins leased |
-| USB 2.0 Type-C (J16) | USB pads | CC pins pulled down: a device port |
+| USB 2.0 Type-C (J16) | the high-speed OTG port's DP / DM (`USB2_D+` / `USB2_D-`) | CC pins pulled down (R96, R101); its `+VBUS2` reaches the board's 5 V through two Schottky diodes (D007 to `VCC5V`, D008 to `VCC5V_IN`), so it takes 5 V and never gives it |
 
-Not fitted or not routed, so ABSENT from `board.toml` rather than zero: the
-camera, and the high-speed USB host. (The microphone is fitted; see the PDM row.) The vendor firmware leaves `reset_gpio_num`
+J16 carries the USB host (`moy_usb`, board.toml's `usb_host` row) and the
+drive (`moy_usbdisk`) on the one OTG port. Nothing on the board drives
+`+VBUS2`, so a device plugged in there gets no 5 V: a pad or keyboard needs a
+USB-C OTG adapter with a charging input or a powered hub, as on the T-Deck.
+
+Not fitted, so ABSENT from `board.toml` rather than zero: the camera. (The microphone is fitted; see the PDM row.) The vendor firmware leaves `reset_gpio_num`
 and the camera/audio resets at -1; the schematic has the nets.
 
 ### LoRa (not attached on the bench unit)
@@ -175,7 +179,8 @@ the card in, the first boot after a flash installed the browser console
 add-on there (the pack is 2.2 MB, the internal store had 1.2 MB free) and the
 webhost's page state read READY; the following boots start no add-on step and
 raise no WiFi (`ws.wifi.driver_up` false at the desk). A fresh boot's
-internal SRAM there is the baseline of the suite's idle guard.
+internal SRAM there is what the suite's perf start probe holds to the
+board's history.
 
 ## First flash (2026-11-20)
 

@@ -36,12 +36,14 @@ import seal_client                                      # noqa: E402
 from test_install_heap import _repo                     # noqa: E402
 from test_ota_signing import TEST_KEYS                  # noqa: E402
 
+import zero_glass                                       # noqa: E402
 import zero_host                                        # noqa: E402
+from net_ports import free_port                         # noqa: E402
 from tools import board_config                          # noqa: E402
 
-# What a C3's Python heap has free once its host is up (the on-glass suite's
-# heap trace prints the board's own; tests/glass/test_web.py holds it there).
-C3_FREE = 20 * 1024
+# What a C3's Python heap has free once its host is up, at the least
+# (tests/glass/test_web.py holds the board to it).
+C3_FREE = zero_glass.IDLE_PY_FREE
 # What a session may leave behind. KEPT: the bytes the host holds over what
 # it held at its start (the last request's state: a folder's name, a verdict).
 # TORN: the free bytes outside the largest free run, which is where those
@@ -209,9 +211,7 @@ class Twin:
         _Shelf.routes = dict((u[len(base):], d) for u, d in repo.routes().items())
         threading.Thread(target=self.web.serve_forever, daemon=True).start()
         self.shelf = repo.url("index.json")
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
+        self.port = free_port()
         conf = tmp_path / "twin.json"
         conf.write_text(json.dumps({
             "port": self.port, "keys": TEST_KEYS, "free": free, "step": step,

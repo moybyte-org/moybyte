@@ -117,6 +117,7 @@ sys.path.insert(0, HERE)
 
 TARGET_MS = 33.0
 SCRATCH = "Bench Scratch"
+PLAY = SCRATCH + " Play"         # the playtest rows' copy, made fresh for each surface
 MATRIX_BOARDS = ("tdeck",)       # a keyboard matrix and a trackball
 STAR = "Star Catcher"
 COIN = "Coin Quest"
@@ -179,6 +180,7 @@ if ib is None:
     ib.t0 = _T()
     ib.src = ws.input.source('bench')
     ib.wrapped = []                    # (object, attribute name) the bench set
+    ib.dn = {}                         # the home and other layers that drew in a row
     ib.ncv = []
     ib.of = ws.frame
     ib.ob = ws.router.ball
@@ -219,10 +221,12 @@ def _null_off(ib):
                 pass
         cv._sync_gate_state()
 
-def _timed(o, slot, null=False):
+def _timed(o, slot, null=False, nm=None):
     _od = o.draw
-    def f(dt, _od=_od, slot=slot, null=null):
+    def f(dt, _od=_od, slot=slot, null=null, nm=nm):
         ib = ws._ib
+        if nm is not None and ib.on:
+            ib.dn[nm] = 1
         nul = null and ib.null and ib.on
         if nul:
             _null_on(ib)
@@ -265,9 +269,11 @@ def _wrap():
             continue
         if desk:
             slot = 2 if nm == 'windows' else 3 if nm in ('launcher', 'desktop') else 4
-            _timed(l, slot, nm == 'launcher')
+            _timed(l, slot, nm == 'launcher', None if slot == 2 else nm or type(l).__name__)
         else:
-            _timed(l, 0 if l is base else 4, l is base)
+            _timed(l, 0 if l is base else 4, l is base,
+                   None if l is base else nm or type(l).__name__)
+
     cf = getattr(wm, 'content_for', None)
     for k in list(getattr(wm, 'z_order', []) or []):
         w = wm.windows.get(k)
@@ -648,7 +654,7 @@ if _ib is not None:
 SCRATCH_RESET = r"""
 import os as _os
 _ib_desk()
-for _c in [c for c in ws.carts.all if c.get('title') in (%r, %r)]:
+for _c in [c for c in ws.carts.all if c.get('title') in (%r, %r, %r, %r)]:
     ws.carts.delete(_c)
 for _k in ('docs', 'drawings'):
     for _n in (ws.carts_store.list_files(_k, ws.carts_root) or ()):
@@ -683,13 +689,22 @@ _ib_s['win_full'] = ws.system.get('win_full', None)
 SCRATCH_MAKE = r"""
 def _ib_scratch(src, title):
     c = _ib_cart(title)
+    if c is None:
+        s = _ib_cart(src)
+        ws.carts.apply(ws.carts.store.call(lambda: (
+            _mc.duplicate(s['h'], ws.carts_root, new_title=title, ns=ws.carts._ns()),
+            _mc.catalogue(ws.carts_root))[1]))
+        c = _ib_cart(title)
+    # a copy made here, as Make's Duplicate records it: opened unasked
+    __import__('app_perms').made_here(ws, c)
+    return c
+def _ib_fresh(src, title):
+    # a copy made again from its source: what an earlier surface typed into
+    # one is gone
+    c = _ib_cart(title)
     if c is not None:
-        return c
-    s = _ib_cart(src)
-    ws.carts.apply(ws.carts.store.call(lambda: (
-        _mc.duplicate(s['h'], ws.carts_root, new_title=title, ns=ws.carts._ns()),
-        _mc.catalogue(ws.carts_root))[1]))
-    return _ib_cart(title)
+        ws.carts.delete(c)
+    return _ib_scratch(src, title)
 _ib_scratch(%r, %r)
 _ib_scratch(%r, %r)
 ws._ib_note = ws.carts_store.save_file('docs', %r, %r, ws.carts_root)
@@ -1437,7 +1452,7 @@ class Bench:
 
     def setup(self, theme=None):
         slug = SCRATCH.lower().replace(" ", "_")      # the store's name for the title
-        self.ex(SCRATCH_RESET % (SCRATCH, SCRATCH + " Blocks", slug),
+        self.ex(SCRATCH_RESET % (SCRATCH, SCRATCH + " Blocks", PLAY, PLAY + " Blocks", slug),
                 settle=0.5, strict=True)
         self.ex(SNAPSHOT, strict=True)
         if theme == "picture":
@@ -1510,12 +1525,14 @@ class Bench:
             if got is None:
                 return None
             raw += got
-        return {"raw": raw, "tail": tail, "steps": tail[1] if self.matrix else None}
+        return {"raw": raw, "tail": tail, "steps": tail[1] if self.matrix else None,
+                "layers": self.val("sorted(ws._ib.dn)")}
 
     def row(self, surf, inp, rect):
         plan = build_plan(inp, surf, rect, self.matrix)
         probe = surf.probe_expr(rect, self)
         plan_d = {"marks": plan.marks, "segs": plan.segs, "releases": plan.releases}
+        self.ex("ws._ib is not None and ws._ib.dn.clear()")
         got = self.play(plan, probe)
         if got is None:
             print("  %-34s %-10s (no record)" % (surf.name, inp), flush=True)
@@ -1539,6 +1556,7 @@ class Bench:
         ex = expected(row, row.get("null"), self.board)
         if ex is not None:
             row["expected"] = ex
+        row["layers"] = got["layers"]
         self.rows = [r for r in self.rows if (r["surface"], r["input"]) != (surf.name, inp)]
         self.rows.append(row)
         self.save()
@@ -1628,6 +1646,17 @@ _CODE0 = ("ws.editor.row = 0\nws.editor.col = 0\nws.editor.top = 0\n"
 _FIND = ("ws.code_layer._find_open or ws.code_layer._toggle_find()\n"
          "ws.code_layer._find_q = ''\nws.mark_dirty()", 1.0)
 _UNFIND = "ws.code_layer._find_open and ws.code_layer._toggle_find()"
+# Play on the desk Editor: the playtest docks in the Run slot and runs beside
+# the panes; the keys go back to the Editor's window and its `tab` pane, as a
+# tap on the pane gives them. The project is a copy made fresh from `src`
+# (what a text row typed into the scratch would stop the run).
+def _playing(tab, src=STAR, title=PLAY, key=None):
+    return [("_ib_fresh(%r, %r)" % (src, title), 1.0)] + _ed(title, tab, key) + [
+        ("ws.editor_app.open_zone_tab('play')", 5.0),
+        ("ws.wm.move_focus('menu')", 0.5), ("_ib_focus(%r)" % tab, 1.0)]
+
+
+_STOP = "ws.editor_app.playing() and ws.editor_app.open_zone_tab('stop')"
 _EDPROBE = "ws.editor.top * 100000 + ws.editor.row * 1000 + ws.editor.col"
 _FULL = [("_ib_full()", 1.5)]
 # The sound under the Music tab grown to 32 steps in memory (never saved), so
@@ -1641,6 +1670,7 @@ CODE_RECT = (0.02, 0.18, 0.58, 0.62)
 LEFT_PANE = (0.01, 0.17, 0.59, 0.71)
 RIGHT_PANE = (0.385, 0.17, 0.6, 0.71)
 PICKER = (0.055, 0.27, 0.285, 0.33)
+SPRITE = (0.04, 0.22, 0.3, 0.45)         # the Sprite pane's canvas: a drag draws a stroke
 # The Notes the image ships, whichever image ran last: the boot seeds a
 # built-in only over an OLDER one, so after a newer image a dev image runs the
 # store's newer Notes against its own runtime, which it may not open a note
@@ -1708,6 +1738,13 @@ def surfaces():
         teardown="ws.settings_layer._name = None"))
     s.append(Surface("Code", _ed(SCRATCH, "code") + [_CODE0], _EDPROBE,
                      inputs=TEXT_IN, rect=CODE_RECT, teardown=_UNFIND))
+    s.append(Surface("Code playing", _playing("code") + [_CODE0],
+                     _EDPROBE, inputs=TEXT_IN, rect=CODE_RECT, where="desk",
+                     teardown=_UNFIND + "\n" + _STOP))
+    s.append(Surface("Code playing full screen", _playing("code") + _FULL + [_CODE0], _EDPROBE,
+                     inputs=("fling", "drag", "key_steps", "type_fast"),
+                     where="full", rect=(0.02, 0.17, 0.5, 0.66),
+                     teardown=_STOP + "\n_ib_full()"))
     s.append(Surface("Code find", _ed(SCRATCH, "code") + [_FIND], _EDPROBE,
                      inputs=("find",), rect=CODE_RECT, teardown=_UNFIND))
     s.append(Surface("Code full screen", _ed(SCRATCH, "code") + _FULL, _EDPROBE,
@@ -1770,8 +1807,19 @@ def surfaces():
     s.append(Surface("Sprite pickers", _ed(SCRATCH, "paint", "art") + [
         ("ws.paint_layer._open_pickers()\nws.mark_dirty()", 1.5)],
         rect="picker", teardown="ws.paint_layer._pop = False\nws.mark_dirty()"))
+    s.append(Surface("Sprite strokes", _ed(SCRATCH, "paint", "art"), rect=SPRITE,
+                     inputs=("drag",)))
     s.append(Surface("Map", _ed(SCRATCH, "map", "art"), rect=RIGHT_PANE,
                      inputs=("key_steps", "key_held", "key_20", "drag", "ball_slow")))
+    s.append(Surface("Map playing", _playing("map", key="art"),
+                     rect=RIGHT_PANE, where="desk", teardown=_STOP,
+                     inputs=("key_steps", "key_held", "key_20", "drag", "ball_slow")))
+    s.append(Surface("Music steps playing", _playing("music", key="sound"),
+                     axis="h", keys=("right", "left"), rect=LEFT_PANE, where="desk",
+                     teardown=_STOP, inputs=("key_steps", "key_held", "drag")))
+    s.append(Surface("Blocks outline playing",
+                     _playing("blocks", COIN, PLAY + " Blocks", "code"), rect=LEFT_PANE,
+                     where="desk", teardown=_STOP))
     s.append(Surface("Notes", _NOTES, "(lambda h: h.ed.top * 100000 + h.ed.row * 1000 + "
                      "h.ed.col if h else -1)(ws.run.player.ns.get('ed'))",
                      inputs=("fling", "drag", "key_steps", "key_held", "type", "type_fast",
@@ -1859,13 +1907,14 @@ def line_of(r):
     ex = r.get("expected") or {}
     sp = r.get("split") or {}
     return ("%-28s %-10s n=%-4s gate=%-5s live=%-5s coast=%-5s glide=%-5s first3=%-5s "
-            "lat=%s calm=%s copies=%s content=%s pass=%s lag=%s %s%s" % (
+            "lat=%s calm=%s copies=%s content=%s pass=%s lag=%s %s%s%s" % (
                 r["surface"], r["input"], r.get("painted"), _v(r.get("gate")),
                 _v(r.get("live")), _v(r.get("coast")), _v(r.get("glide")), r.get("first3", "-"),
                 _v(r.get("lat"), "med"), _v(r.get("calm"), "max"), r.get("copies"),
                 sp.get("content", "-"), ex.get("pass", "-"), _v(r.get("lag")),
                 ("steps %s/%s " % (r["steps"], r["steps_asked"])) if "steps" in r else "",
-                ("-> %s %s-%s" % (ex["phase"], ex["lo"], ex["hi"])) if ex else ""))
+                ("-> %s %s-%s" % (ex["phase"], ex["lo"], ex["hi"])) if ex else "",
+                (" home/other: %s" % ",".join(r["layers"])) if r.get("layers") else ""))
 
 
 def report(path, md=True):

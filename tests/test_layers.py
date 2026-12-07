@@ -51,7 +51,8 @@ LAYERS = (
 # module reached: (why it may be reached from below, the modules that may)
 CROSSINGS = {
     "ticks": ("the clock shim: it imports only `time`",
-              ("cart_index", "cart_unpack", "face_ctypes", "moy_input", "wasm_host")),
+              ("cart_index", "cart_unpack", "face_ctypes", "moy_input", "moy_usb",
+               "wasm_host")),
     "moy_index": ("the C index's host binding raises the Python twin's errors and keeps its limits",
                   ("native_parts",)),
     "elf_run": ("the simulator runs a native cart's ELF as a board does",
@@ -84,7 +85,7 @@ CROSSINGS = {
                       ("player",)),
     "app_perms": ("the permission table every tier checks a cart against, and the tier a "
                   "cart runs on, which the Player and the wallpaper route alike",
-                  ("elf_run", "player", "player_pace", "achievements", "perms_ui",
+                  ("elf_run", "player", "player_pace", "achievements", "console_services", "perms_ui",
                    "sched_python", "scheduler", "wallpaper")),
     "layers": ("the Layer base every surface subclasses",
                ("cards_layer", "code_layer", "editor_desk", "paint_layer", "settings_layer",
@@ -93,12 +94,14 @@ CROSSINGS = {
                      ("uitree_doc",)),
     "op_history": ("a `ui.doc`'s undo is the op journal the cart editor handle keeps",
                    ("uitree_doc",)),
-    "artwork": ("an `image` value of a drawing decodes through My Art's cover reader",
-                ("uitree_pics",)),
     "bar_layer": ("the bar a surface lays its verbs on",
                   ("editor_app", "update_ui")),
     "chrome": ("the console's stateless base: the palette and the responsive layout",
-               ("theme_editor", "cart_api", "web_console")),
+               ("theme_editor", "cart_api", "web_console", "setup_ui")),
+    "appearance_app": ("Set up's look step draws each theme's card as Appearance's cards do",
+                       ("setup_ui",)),
+    "cover_cache": ("Set up's last step shows Moy's Jump's cover as the home does (`image.cart`)",
+                    ("setup_ui",)),
     "chrome_ops": ("the kernel's chrome as the shell draws it, over a cart too, and its glyphs",
                    ("player", "player_fit", "cards_layer")),
     "system_api": ("the globals a user app cart gets, which the Player and the scheduler hand it",
@@ -125,6 +128,8 @@ CROSSINGS = {
                     ("desktop_spine",)),
     "dev_channel": ("the desk spine opens the dev channel",
                     ("desktop_spine",)),
+    "touch_pad": ("a hint and a button trigger's face name a game button by the letter "
+                  "the touch pad's button wears", ("junior", "junior_pics")),
 }
 
 

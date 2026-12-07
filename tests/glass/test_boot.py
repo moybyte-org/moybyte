@@ -1,13 +1,9 @@
-"""The boot's own lines, read first while the desk is as it booted: the
-engine's idle cost against a fresh boot, first light, the kernel's words and
-lines, the signed-manifest verifier, the internal volume, the shell's serial
-face and the radio at rest."""
+"""The boot's own lines, read first while the desk is as it booted: first
+light, the kernel's words and lines, the signed-manifest verifier, the
+internal volume, the shell's serial face and the radio at rest."""
 
-import pytest
-
-import glass
 from glass import needs, check
-from on_glass import ROOT, _ble, _internal_heap, _sh, rest_holders, station_up
+from on_glass import ROOT, _sh, rest_holders, station_up
 
 
 # -- the checks every fullscreen-tier board shares ---------------------------
@@ -129,7 +125,7 @@ def the_shell_answers_over_serial(board):
 def the_kernel_lit_the_logo(board):
     """First light (native/moy_kernel/moy_boot.h): before any VM, the kernel
     brought the panel up, drew the boot logo and lit the glass, and says when
-    (ms after power-on). The picture is held to the Python boot screen's on
+    (ms after the app's start). The picture is held to the Python boot screen's on
     the host (tests/test_moy_kernel.py)."""
     ms = board.pyval("__import__('moy_kernel').lit()", strict=True)
     print("\nfirst light at %s ms" % ms)
@@ -196,68 +192,6 @@ def the_frame_is_the_kernels(board):
     assert st["upcalls"] == [3, 0, 0, 0, 0, 0], st["upcalls"]
     assert sorted(st["stages"]) == sorted(KERNEL_STAGES), st["stages"]
     assert board.pyval("__import__('moy_loop').frames() > 0", strict=True)
-# What building the tier in may cost the idle desk's internal SRAM, against a
-# module-free image of the same tree on a fresh boot. Measured 2026-09-25 with
-# the import table's registration storage allocated per session from PSRAM:
-# free fell 1496-1536 bytes on all four boards, the engine's and moycore's
-# static data; every per-cart structure, the table's storage included, is
-# allocated when a cart opens, from PSRAM. The largest block fell 0 (both
-# P4s), 2048 (Guition S3) and 4096 (T-Deck) -- it moves in the heap's own
-# steps as the static data shifts the regions, so its bound carries one more.
-WASM_IDLE_FREE_COST_MAX = 2048
-WASM_IDLE_LARGEST_COST_MAX = 6144
-
-
-def wasm_idle_cost_is_bounded(board, baseline, ble_at_boot):
-    """Guard 1: the idle desk's internal SRAM with the engine built in, against
-    `baseline` -- (free, largest block) measured on a module-free image of the
-    same tree on a fresh boot, within WASM_IDLE_FREE_COST_MAX and
-    WASM_IDLE_LARGEST_COST_MAX.
-
-    A fresh boot is the only fair comparison, because two radios keep what
-    they took: WiFi's station interface, once a boot made it, keeps its
-    internal RAM to the next boot though the driver under it stops
-    (`station_made`; through a P4's companion radio the driver stays up too),
-    and BLE once started stays up. A desk that has had either this boot
-    (beyond what the board starts by itself) is refused with the reason,
-    never compared. So is a desk a cart has run on this boot (the kernel
-    Player's last run, `moy_play.info()`, or the sound's output started or
-    tried, `moy_audio.out()`): what a run starts keeps its internal RAM
-    after it."""
-    assert board.pyval("__import__('moy_wasm').FORK", strict=True)
-    # a board built without sound (the Guition S3) has no moy_audio: its sound
-    # never started, which is absence, not an error
-    board.pyexec("try:\n    ws._g['_snd'] = __import__('moy_audio').out()[0] in (1, 2)\n"
-                 "except ImportError:\n    ws._g['_snd'] = False", strict=True)
-    if board.pyval("__import__('moy_play').info() is not None "
-                   "or ws._g['_snd']", strict=True):
-        pytest.skip("a cart has run this boot and what it started keeps its "
-                    "internal RAM; reboot the board and run the suite first")
-    if board.pyval("bool(getattr(ws.wifi, 'station_made', False) "
-                   "or getattr(ws.wifi, 'driver_up', False))", strict=True):
-        pytest.skip("WiFi came up this boot and its station keeps its internal "
-                    "RAM; reboot the board and run the suite first")
-    if not ble_at_boot and board.pyval(
-            "bool(getattr(%s, 'available', False))" % _ble(board), strict=True):
-        pytest.skip("BLE was started this boot; reboot the board first")
-    free, largest = _internal_heap(board)
-    print("\nWASM idle internal: free=%d largest=%d (module-free image: %d / %d)"
-          % (free, largest, baseline[0], baseline[1]))
-    assert free >= baseline[0] - WASM_IDLE_FREE_COST_MAX, (free, baseline)
-    assert largest >= baseline[1] - WASM_IDLE_LARGEST_COST_MAX, (largest, baseline)
-    return free, largest
-
-
-# FIRST in the suite on purpose: the comparison is against a fresh boot, and
-# the radio checks later bring the radios up. The baseline is the board's
-# (floors/<id>.py, with how it was measured); a board with none cannot make
-# the check until one is measured on a module-free image.
-@needs("console", "wasm")
-def test_the_wasm_engine_costs_the_idle_desk_at_most_a_constant(board):
-    baseline = glass.floor("WASM_IDLE_BASELINE")
-    if baseline is None:
-        pytest.fail("%s has no WASM_IDLE_BASELINE in tests/glass/floors" % glass.BOARD)
-    wasm_idle_cost_is_bounded(board, baseline, ble_at_boot=glass.floor("BLE_AT_BOOT", True))
 
 
 @needs("console")

@@ -110,7 +110,7 @@ def test_a_goal_under_way_says_its_count(tmp_path):
 def test_every_badge_is_reached_and_a_secret_is_named_secret_until_found(tmp_path):
     ws, drv, sl, pg = _page(tmp_path)
     seen = _walk(drv, sl, pg)
-    assert len(seen) == 15 and all(p is not None and p[0] == f for f, p in seen.items())
+    assert len(seen) == 16 and all(p is not None and p[0] == f for f, p in seen.items())
     secret = [p for p in seen.values() if p[1] == "Secret"]
     assert secret and all(p[2:] == ("Keep exploring", "Not found yet") for p in secret)
     assert sl.page == "achievements"
@@ -175,3 +175,21 @@ def test_a_badge_s_card_stands_its_body_in_by_its_band_and_the_small_gap(tmp_pat
           != opened[2 * (y * cv.w + x):2 * (y * cv.w + x) + 2]]
     band, drop = 10, 2                    # value_row inset; the card's hard drop
     assert ys[-1] + 1 - ys[0] <= 2 * band + (56 + 8) + 2 * 6 + drop, (ys[0], ys[-1])
+
+
+@pytest.mark.parametrize("desk", (False, True))
+def test_a_badge_left_open_is_closed_at_the_next_visit(tmp_path, desk):
+    """Settings left with a badge's popover up (its X, the bar's menu)
+    opens Achievements on the badges again, not on that popover."""
+    ws, drv, sl, pg = _page(tmp_path, desk)
+    _keys(drv, "a")
+    assert pg.popover() is not None
+    ws.spine.exit()
+    for _ in range(3):
+        drv.frame(_DT)
+    ws.open_settings()
+    sl.open_page("achievements")
+    for _ in range(3):
+        drv.frame(_DT)
+    assert sl.page == "achievements"
+    assert pg.popover() is None

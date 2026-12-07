@@ -52,6 +52,16 @@ CONFIG_ESP_COREDUMP_CHECK_BOOT=n
 # silently keeps whatever it was first configured with.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
+# No image check at a power-on: the bootloader reads and hashes the whole app
+# image (megabytes, at the flash's boot-time clock) before every boot, and a
+# power-on boot skips that and loads only the segments the app runs from RAM.
+# Every other reset -- a crash, a watchdog, the restart after an OTA write --
+# still checks it, so an image the flash corrupted is still caught there and
+# rollback still falls back; the OTA write is checked as it is written
+# (esp_ota_end). It is the bootloader's, so a board running an OTA keeps its
+# old one until a cable flash.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
+
 # Cache geometry (#63, A/B'd on this board): the stock build runs the S3's
 # MINIMUM caches (16KB icache / 32KB dcache) while the VM reads frozen bytecode
 # from flash AND the gc heap from PSRAM through that one small dcache, with the
@@ -281,6 +291,17 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 # and the 2 KB it carries above IDF's default is internal SRAM.
 CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
 
+# NimBLE's host task on core 0, with the radios, input and the flush feeder,
+# so a connected pad's or keyboard's traffic never preempts the VM on core 1
+# (native/moy_kernel/moy_tasks.h has the split). sdkconfig.ble pins it to
+# core 1 so that MicroPython's `bluetooth` module's IRQ handlers share the
+# VM's core; this image builds without that module (MICROPY_PY_BLUETOOTH 0,
+# mpconfigboard.h), the host task runs the kernel's C callbacks under
+# spinlocks (native/moy_input/moy_ble_task.c), and the P4s run it on core 0.
+# Its priority is NimBLE's own (configMAX_PRIORITIES - 4, no Kconfig names
+# it), above the flush feeder's.
+CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y
+
 # NimBLE's host pools are static (.bss), not allocated by nimble_port_init:
 # the kernel's BLE task starts and stops the host (native/moy_input/
 # moy_ble_task.c), and the internal-SRAM budget was measured with the pools
@@ -314,6 +335,17 @@ CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
 # This is NOT the ~32KB WiFi IRAM block declined above -- it is a quarter of
 # that for a measured win, so that decline's reasoning does not reach it.
 CONFIG_SPI_MASTER_ISR_IN_IRAM=y
+
+# --- The speaker's I2S interrupt stays armed with the cache off --------------
+# An internal-flash write (a store on internal flash, NVS, an OTA slot) turns
+# the cache off on both cores and masks every interrupt that is not IRAM-safe.
+# IRAM-safe, the I2S driver's interrupt runs through the write, so the DMA ring
+# (native/moy_audio/moy_aud_out.c's DMA_DESC x DMA_FRAMES) is refilled across
+# a window longer than it holds; its callback, on_ovf, is IRAM_ATTR. The P4s
+# took it in bee9efd8f, where the windows outlasted the ring. Here the handlers
+# were in IRAM already (CONFIG_SPI_MASTER_ISR_IN_IRAM selects GDMA's), so it
+# moves the driver's objects into internal SRAM and nothing into IRAM.
+CONFIG_I2S_ISR_IRAM_SAFE=y
 
 # --- Power management: machinery with no user ------------------------------
 # IDF's default is n; MicroPython's sdkconfig.base turns it ON for every board.
@@ -402,3 +434,42 @@ CONFIG_MDNS_TASK_STACK_SIZE=3072
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
+
+# --- TLS: what no peer of this image speaks ----------------------------------
+# The curves and the protocol features no peer uses go, as on the C3 Zero and
+# the P4s. Public certificates and key exchanges are P-256, P-384, P-521 and
+# X25519 (the CA/Browser Forum's curves, all kept), the secure door's own key
+# is P-256 (native/moy_net/moy_tls_srv.c), and nothing here speaks DTLS, which
+# MicroPython's base turns on for its ssl module, or renegotiates a session.
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+
+# --- what a console never dials -----------------------------------------------
+# No PPP and no wired Ethernet: the network is the S3's own Wi-Fi, the board
+# has no PHY or jack, and nothing dials a serial modem (lwIP's PPP,
+# MicroPython's network.PPP and network.LAN, the SPI Ethernet chips' drivers).
+# No WPA2/3-Enterprise (EAP-TLS/PEAP/TTLS) in the supplicant: a console joins a
+# network by passphrase. As on the Zeros and the P4s.
+CONFIG_LWIP_PPP_SUPPORT=n
+CONFIG_LWIP_PPP_PAP_SUPPORT=n
+CONFIG_LWIP_PPP_CHAP_SUPPORT=n
+CONFIG_ETH_USE_SPI_ETHERNET=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+
+# The log ceiling is the default level (ERROR, sdkconfig.base), as on the
+# Zeros and the P4s: nothing in this image raises a tag's level at run time,
+# so the INFO and WARN lines the base's INFO ceiling compiled in were never
+# printed.
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+
+# The USB host (native/moy_usb, Settings' USB gamepad) takes an external hub
+# on its port, as the P4s' does: a powered hub is one way to power a pad
+# here. What a hub's devices do at a full-speed upstream is moy_usb.h's THE
+# BUS.
+CONFIG_USB_HOST_HUBS_SUPPORTED=y

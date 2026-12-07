@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mirror the repo's GitHub issues into docs/issues/ as flat Markdown.
+"""Mirror the repo's GitLab issues into docs/issues/ as flat Markdown.
 
 Writes one file per issue into docs/issues/open/ or docs/issues/closed/
 (named NNNN-slug.md) plus an INDEX.md, so issue numbers referenced in
@@ -8,19 +8,21 @@ commits, docs, and conversation can be resolved without hitting the network.
 Both folders are wiped and rewritten every run, so an issue that changed
 state (or title/body) never leaves a stale copy behind.
 
-Issues and their comments are fetched **together** over GraphQL, 50 issues per
-request (~4 requests for this repo, a few seconds). The old path — one
-`gh issue view` per issue for its comments — cost one round trip each, which on
-a 175-issue repo was ~4 minutes of latency. `--rest` still forces it, as a
-fallback if the GraphQL API is ever unavailable.
+The issues come in pages of 100 over GitLab's REST API, and the comments of
+each issue that has any in one more request: the notes endpoint, without the
+system notes ("mentioned in commit …", "changed the description"), which
+GitLab writes there too.
 
-Requires the `gh` CLI, authenticated (`gh auth status`).
+The GitHub issues the project had until 2026-11-28 are not fetched: they are
+frozen in docs/history/github_issues_2026-11-28.md, which says which issue a
+bare `#N` means.
+
+Requires the `glab` CLI, authenticated (`glab auth status`).
 
 Usage:
     python tools/sync_issues.py                 # refresh docs/issues/
-    python tools/sync_issues.py --no-comments   # bodies only (1 API call)
-    python tools/sync_issues.py --rest          # legacy per-issue REST path (slow)
-    python tools/sync_issues.py --repo owner/name --out docs/issues
+    python tools/sync_issues.py --no-comments   # bodies only (one request a page)
+    python tools/sync_issues.py --repo group/name --out docs/issues
 """
 from __future__ import annotations
 
@@ -31,118 +33,68 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
-LIST_FIELDS = "number,title,state,labels,author,createdAt,updatedAt,closedAt,url,body"
-
-# One page of issues with their labels and comments. `first: 50` keeps the node
-# count under GitHub's query-cost ceiling (50 issues x 100 comments); comments
-# beyond 100 on a single issue are topped up individually (see fetch_graphql).
-ISSUES_QUERY = """
-query($owner:String!, $name:String!, $cursor:String, $ncom:Int!) {
-  repository(owner:$owner, name:$name) {
-    issues(first:50, after:$cursor, orderBy:{field:CREATED_AT, direction:ASC}) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number title state url body createdAt updatedAt closedAt
-        author { login }
-        labels(first:30) { nodes { name } }
-        comments(first:$ncom) {
-          totalCount
-          nodes { author { login } createdAt body }
-        }
-      }
-    }
-  }
-}
-"""
+REPO = "moybyte-group/moybyte"
 
 
-def gh(args: list[str]) -> str:
-    """Run a gh command and return stdout, or exit with a clear error."""
+def glab_pages(path: str) -> list:
+    """Every item of a paginated GitLab list endpoint, or exit with a clear
+    error. `glab api --paginate` prints each page's array after the last
+    (`[…][…]`), so the arrays are decoded one after another."""
     try:
-        out = subprocess.run(
-            ["gh", *args], check=True, capture_output=True, text=True
-        )
+        out = subprocess.run(["glab", "api", "--paginate", path],
+                             check=True, capture_output=True, text=True).stdout
     except FileNotFoundError:
-        sys.exit("error: `gh` CLI not found. Install GitHub CLI and run `gh auth login`.")
+        sys.exit("error: `glab` CLI not found. Install it and run `glab auth login`.")
     except subprocess.CalledProcessError as exc:
-        sys.exit(f"error: `gh {' '.join(args)}` failed:\n{exc.stderr.strip()}")
-    return out.stdout
-
-
-def repo_slug(explicit: str | None) -> str:
-    if explicit:
-        return explicit
-    out = gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).strip()
-    return out or "moybyte-org/moybyte"
-
-
-def gh_json(args: list[str]) -> dict:
-    return json.loads(gh(args))
-
-
-def fetch_graphql(slug: str, want_comments: bool) -> list[dict]:
-    """Fetch every issue **with its comments** in pages of 50.
-
-    Returns the same dict shape the REST path yields, so callers downstream
-    can't tell which transport ran.
-    """
-    owner, _, name = slug.partition("/")
-    ncom = 100 if want_comments else 0
-    issues: list[dict] = []
-    cursor: str | None = None
+        sys.exit(f"error: `glab api {path}` failed:\n{exc.stderr.strip()}")
+    dec, items, i = json.JSONDecoder(), [], 0
     while True:
-        cmd = ["api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}",
-               "-F", f"ncom={ncom}", "-f", f"query={ISSUES_QUERY}"]
-        if cursor:
-            cmd += ["-F", f"cursor={cursor}"]
-        page = gh_json(cmd)
-        if "errors" in page:
-            msgs = "; ".join(e.get("message", "?") for e in page["errors"])
-            raise RuntimeError(f"GraphQL: {msgs}")
-        node = page["data"]["repository"]["issues"]
-        for n in node["nodes"]:
-            comments = n["comments"]["nodes"]
-            # Rare: an issue with more comments than one page holds. Top it up
-            # individually rather than paginating comments inside the bulk query.
-            if want_comments and n["comments"]["totalCount"] > len(comments):
-                data = gh_json(["issue", "view", str(n["number"]), "--repo", slug,
-                                "--json", "comments"])
-                comments = data.get("comments", [])
-            issues.append({
-                "number": n["number"],
-                "title": n["title"],
-                "state": n["state"],
-                "url": n["url"],
-                "body": n["body"],
-                "createdAt": n["createdAt"],
-                "updatedAt": n["updatedAt"],
-                "closedAt": n["closedAt"],
-                "author": n["author"],
-                "labels": n["labels"]["nodes"],
-                "_comments": comments,
-            })
-        print(f"  fetched {len(issues)} issues…", file=sys.stderr)
-        if not node["pageInfo"]["hasNextPage"]:
-            return issues
-        cursor = node["pageInfo"]["endCursor"]
+        while i < len(out) and out[i].isspace():
+            i += 1
+        if i == len(out):
+            return items
+        page, i = dec.raw_decode(out, i)
+        items += page
 
 
-def fetch_rest(slug: str, want_comments: bool) -> list[dict]:
-    """Legacy path: one list call, then one `gh issue view` per issue."""
-    issues = json.loads(
-        gh(["issue", "list", "--repo", slug, "--state", "all", "--limit", "1000",
-            "--json", LIST_FIELDS])
-    )
-    for idx, issue in enumerate(issues, 1):
-        comments: list[dict] = []
-        if want_comments:
-            data = gh_json(["issue", "view", str(issue["number"]), "--repo", slug,
-                            "--json", "comments"])
-            comments = data.get("comments", [])
-        issue["_comments"] = comments
-        print(f"  [{idx}/{len(issues)}] #{issue['number']}", file=sys.stderr)
-    return issues
+def _comment(note: dict) -> dict:
+    return {"author": {"login": note["author"]["username"]},
+            "createdAt": note["created_at"], "body": note["body"]}
+
+
+def issue_record(issue: dict, notes: list[dict]) -> dict:
+    """A GitLab issue and its notes, in the shape the writers below take:
+    `number` is the project's own number (`iid`, the one `#N` names, never the
+    instance-wide `id`), the state OPEN or CLOSED, the labels as names."""
+    return {
+        "number": issue["iid"],
+        "title": issue["title"],
+        "state": "OPEN" if issue["state"] == "opened" else "CLOSED",
+        "url": issue["web_url"],
+        "body": issue.get("description") or "",
+        "createdAt": issue["created_at"],
+        "updatedAt": issue["updated_at"],
+        "closedAt": issue.get("closed_at"),
+        "author": {"login": (issue.get("author") or {}).get("username", "—")},
+        "labels": [{"name": n} for n in issue.get("labels", [])],
+        "_comments": [_comment(n) for n in notes if not n.get("system")],
+    }
+
+
+def fetch(slug: str, want_comments: bool) -> list[dict]:
+    """Every issue, open and closed, with its comments unless told not to."""
+    project = "projects/" + quote(slug, safe="")
+    issues = glab_pages(f"{project}/issues?state=all&per_page=100&order_by=created_at&sort=asc")
+    records = []
+    for issue in issues:
+        notes: list[dict] = []
+        if want_comments and issue.get("user_notes_count"):
+            notes = glab_pages(f"{project}/issues/{issue['iid']}/notes?sort=asc&order_by=created_at&per_page=100")
+        records.append(issue_record(issue, notes))
+    print(f"  fetched {len(records)} issues…", file=sys.stderr)
+    return records
 
 
 def slugify(title: str, limit: int = 50) -> str:
@@ -231,7 +183,7 @@ def write_index(out: Path, slug: str, issues: list[dict]) -> None:
 # STATUS.md — the generated "at a glance" matrix (see docs/issue_taxonomy.md).
 # Rows = open issues grouped by area:*, columns = the maturity:* ladder rung +
 # tracker/status flags. Derived purely from labels so it can never go stale;
-# GitHub's own label filters remain the committed source of truth.
+# GitLab's own label filters remain the committed source of truth.
 # ---------------------------------------------------------------------------
 
 # The readiness ladder, ordered idea → hardened (shipped == closed, implicit).
@@ -321,7 +273,7 @@ def write_status(out: Path, slug: str, issues: list[dict]) -> None:
         f"# Status matrix — {slug}",
         "",
         "_Auto-generated by `tools/sync_issues.py` from issue labels. Do not edit "
-        "by hand — run `make sync-issues` to refresh. GitHub's label filters are "
+        "by hand — run `make sync-issues` to refresh. GitLab's label filters are "
         "the source of truth; this is a convenience view. See "
         "`docs/issue_taxonomy.md` for the label scheme._",
         "",
@@ -421,27 +373,16 @@ def write_status(out: Path, slug: str, issues: list[dict]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--repo", help="owner/name (default: current repo)")
+    ap.add_argument("--repo", default=REPO, help=f"group/name (default {REPO})")
     ap.add_argument("--out", default="docs/issues", help="output dir (default docs/issues)")
     ap.add_argument("--no-comments", action="store_true", help="skip fetching comments")
-    ap.add_argument("--rest", action="store_true",
-                    help="use the legacy per-issue REST path (slow; fallback only)")
     args = ap.parse_args()
 
-    slug = repo_slug(args.repo)
+    slug = args.repo
     out = Path(args.out)
     print(f"Syncing issues from {slug} → {out}/", file=sys.stderr)
 
-    want_comments = not args.no_comments
-    if args.rest:
-        issues = fetch_rest(slug, want_comments)
-    else:
-        try:
-            issues = fetch_graphql(slug, want_comments)
-        except (RuntimeError, KeyError, TypeError) as exc:
-            print(f"  GraphQL fetch failed ({exc}); falling back to REST…",
-                  file=sys.stderr)
-            issues = fetch_rest(slug, want_comments)
+    issues = fetch(slug, not args.no_comments)
 
     # Wipe only once the fetch has succeeded, so a network failure can never
     # leave the mirror empty.

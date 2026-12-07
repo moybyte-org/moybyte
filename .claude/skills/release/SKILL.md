@@ -15,26 +15,51 @@ org, so releases moved off GitHub), served at
 `https://os.moybyte.com/releases/<folder>/<file>` by the site's Pages
 Function (`functions/releases/[[path]].js`, the bucket bound in
 `wrangler.toml`; `tools/release_store.py` reads and writes it). `dev` is
-published as the beta (channel `unstable` → `firmware-beta/`), nightly, by
-`make publish-beta` in a worktree at dev; `master` as the stable
+published as the beta (channel `unstable` → `firmware-beta/`) with each
+deploy of the dev site, by `tools/deploy_dev.py` (below); `master` as the stable
 (→ `firmware-latest/`, which the site's flasher writes and the stable OTA
 offers) by `make release`. Both build every board's image on this machine
 (`tools/release_publish.py`: preflight's firmware lane, the P4's C6, each
 install image, the native modules, the publish). **Nothing on GitHub
-publishes** (owner, 2026-11-28: GitHub holds no Cloudflare token). A push to
-`master` (a release) runs every workflow as a check: host CI, the browser
-suites, the firmware build. **A push to `dev` runs no workflow**:
-`tools/preflight.sh` is its gate. Once a day `nightly.yml` (its schedule runs
-on master's copy) asks `tools/nightly.py` whether a dispatched `ci.yml` has
-tested dev's head, and if none has, dispatches `ci.yml` (Python 3.10 and
-3.11) and `web-e2e.yml` on dev: a test signal, read it before a release.
-Every workflow takes a dispatch (`gh workflow run ci.yml --ref dev`). The project site is two pages in one
+publishes or tests**: GitHub flagged the organisation on 2026-11-28 and has
+run no workflow since (the files stay in `.github/workflows/`, and
+`tools/preflight.sh` reads the browser suites' list from `web-e2e.yml`).
+`tools/preflight.sh` is the only gate, for `dev` and `master` alike, and its
+`--web` lane the only run of the browser suites. The project site is two pages in one
 deploy on os.moybyte.com, assembled here (`tools/site_local.sh`, which lists
 the bucket with `cf` and reads the images and packs from
 os.moybyte.com/releases/ over HTTPS) and deployed to Cloudflare Pages
-(`tools/site_deploy_cf.sh`): master's tree at `/`, dev's at `/dev/`, My
-consoles and the console's packs at `/console/`, moybyte-org/carts' shelf
-at `/carts/`. Publishing takes the `cf` CLI's login (it lists the bucket)
+(`tools/site_deploy_cf.sh`): master's tree at `/`, dev's at `/dev/` with
+the dev channel's index at `/dev/official/` (dev's official carts, which a
+dev build and the dev player read, signed with `MOYBYTE_OTA_SIGNING_KEY`:
+`web_pack.dev_index`), My consoles and the console's packs at `/console/`,
+moybyte-org/carts' shelf at `/carts/`.
+
+**Every deploy of `/dev/` publishes the beta from the same commit** (owner,
+2026-12-03), so the dev site's flasher, its browser console and the beta
+OTA are one build of dev. Right after dev is pushed:
+
+```bash
+export MOYBYTE_OTA_SIGNING_KEY=~/.moybyte-ota-signing-key.pem
+tools/deploy_dev.py --from <worktree at gitlab/dev's tip> \
+    --carts ~/Documents/Work/carts/_site          # --dry-run: no upload, no deploy
+```
+
+It asks GitLab for dev's tip (`git ls-remote`) and refuses, before building
+anything, a tree that is the main checkout, is not at that tip, or has a
+tracked change; then runs `make publish-beta COMMIT=<sha>` there
+(`tools/release_publish.py --commit`: the tree must be that commit, clean,
+every board built, and the publisher refuses any image whose
+`ota_build.json` names another commit or a `+`), moves the master
+checkout's `_dev` to the same commit, runs that checkout's
+`tools/site_local.sh --dev _dev` (no `--pull`) and `web_pack.py dev-index`,
+refuses the deploy unless every beta image the dev flasher carries
+(`source.json`) is that commit's, and runs `tools/site_deploy_cf.sh`. The
+images preflight or a board pass left in the tree are DEV builds (no
+`MOYBYTE_OTA_CHANNEL`), which the publisher refuses and whose frozen
+identity differs from the beta's, so the publish rebuilds them in that tree
+with the beta's stamp, an incremental build there. A `--dry-run` builds and
+stages them; `--skip-build` after it publishes those same images. Publishing takes the `cf` CLI's login (it lists the bucket)
 and wrangler's (`wrangler login` or `CLOUDFLARE_API_TOKEN`: it writes and
 deletes objects), and `MOYBYTE_OTA_SIGNING_KEY` to sign; every read of the
 bucket is an HTTPS GET of its public address (`tools/release_store.py`).
@@ -78,9 +103,11 @@ origin (an unreachable origin is compared at its last fetch), merges
 `v<NAME>`, then builds every board's image from the tagged tree and publishes
 them to `firmware-latest/`: that publish is the moment a device somewhere is
 offered the build. The site's flasher takes the new images at the next site
-deploy. Pushing master and the tag to GitHub is the source's, not the
-release's: PUSH=1 does it, and while origin is unreachable it waits, master
-then running ahead of origin until it is pushed.
+deploy. Pushing master and the tag is the source's, not the release's:
+PUSH=1 pushes them to the remote named `origin`, and while origin is
+unreachable it waits, master then running ahead of origin until it is
+pushed. The source's home while GitHub is flagged is GitLab
+(gitlab.com/moybyte-group/moybyte, the main checkout's `gitlab` remote).
 
 **Master can carry commits dev lacks** (a fix made there, a Pages change),
 and then the merge conflicts and `tools/release.py` stops mid-merge. v0.15
@@ -89,8 +116,7 @@ newer form: the resolution was dev's side of each file, after which the
 merged tree must equal dev's but for `device/moy_ota.py`. Check that with
 `git diff dev` before finishing. Cut from a worktree on master
 (`tools/worktree.py new rel`, then check out master there), never in the
-shared checkout: the images build there. After a push, watch the CI run on
-master: preflight is not the whole of it (CLAUDE.md, "push anything").
+shared checkout: the images build there.
 
 **`NAME` is the release** (`MAJOR.MINOR`; a third component only for a pure fix
 release): the tag, the manifest `label`, the string on the kid's update screen.

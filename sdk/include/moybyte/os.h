@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 135
+#define MOY_OS_VERSION 137
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -170,6 +170,17 @@ int32_t __moy_os_files_new_name(const char *kind, size_t kind_len, const char *t
     __attribute__((import_module("moybyte.os"), import_name("files_new_name")));
 static inline int32_t moy_files_new_name(const char *kind, const char *title, void *name, size_t name_cap) {
     int32_t r = __moy_os_files_new_name(kind, kind ? __builtin_strlen(kind) : 0, title, title ? __builtin_strlen(title) : 0, name, name_cap);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
+int32_t __moy_os_files_restore(const char *kind, size_t kind_len, const char *name, size_t name_len, void *restored, size_t restored_cap)
+    __attribute__((import_module("moybyte.os"), import_name("files_restore")));
+static inline int32_t moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap) {
+    int32_t r = __moy_os_files_restore(kind, kind ? __builtin_strlen(kind) : 0, name, name ? __builtin_strlen(name) : 0, restored, restored_cap);
     if (r < 0) {
         errno = (int)-r;
         return -1;
@@ -760,6 +771,17 @@ static inline int32_t moy_clock(int32_t local) {
     return (int32_t)r;
 }
 
+int32_t __moy_os_lobby(void)
+    __attribute__((import_module("moybyte.os"), import_name("lobby")));
+static inline int32_t moy_lobby(void) {
+    int32_t r = __moy_os_lobby();
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
 #else
 
 // The table the OS hands a module at its load (sdk/src/moyos_crt.c).
@@ -849,6 +871,8 @@ int32_t moy_aes_ccm_seal(const void *key, size_t key_len, const void *data, size
 int32_t moy_aes_ccm_open(const void *key, size_t key_len, const void *sealed, size_t sealed_len, int32_t tag, void *plain, size_t plain_cap);   // moybyte.aes_ccm_open
 int32_t moy_name(void *name, size_t name_cap);   // moybyte.name
 int32_t moy_clock(int32_t local);   // moybyte.clock
+int32_t moy_lobby(void);   // moybyte.lobby
+int32_t moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap);   // files.restore
 
 #endif // __wasm__
 

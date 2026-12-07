@@ -59,6 +59,22 @@ def test_load_scene_switches_and_reset_restores_default():
     assert sc.active == "main" and len(sc.scene()) == 3
 
 
+def test_load_scene_starts_the_actor_world_afresh_from_it():
+    """A removed actor comes back when its scene is loaded again (a level's
+    coins on a restart); an unknown name leaves the world as it is."""
+    from runtime.widgets import Scenes
+    sc = Scenes({"main": MAIN_SCENE, "level2": LEVEL2_SCENE}, ["main", "level2"])
+    world = sc.world()
+    world.remove(world.actors("coin")[0])
+    world.move(world.actors("player")[0], 50, 0)
+    sc.load_scene("nope")
+    assert len(world.actors("coin")) == 1
+    sc.load_scene("main")
+    assert len(world.actors("coin")) == 2 and world.actors("player")[0].x == 5
+    sc.load_scene("level2")
+    assert [(a.tag, a.x) for a in world.actors()] == [("coin", 1)]
+
+
 def test_missing_scene_paths_are_graceful():
     from runtime.widgets import Scenes
     empty = Scenes()                            # a scene-less cart

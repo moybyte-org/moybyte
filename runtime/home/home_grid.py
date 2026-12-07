@@ -72,8 +72,9 @@ _FACES_BYTES = 192 << 10                # the faces' layer at most: the slots a 
 _NO_KEYS = array("i", [-1, -1])         # a band paint that keeps nothing (`band_pass`)
 
 
-def new_tile():
-    return {"type": NEW_TILE_TYPE, "title": "New", "path": None}
+def new_tile(title="New"):
+    """The "+ New" card, worded `title`."""
+    return {"type": NEW_TILE_TYPE, "title": title, "path": None}
 
 
 # The New tile's plus across the tile, in 32nds of its side: about the
@@ -218,17 +219,18 @@ def _draw_broken_badge(cv, names, th, rect):
 VR_KEY_DESK, VR_HINTS, VR_HINTS_DESK = 15, 16, 17
 
 
-def _hint_strip(lay, keys, desk):
+def _hint_strip(lay, strip, desk):
     """The home's hint strip along the content's foot, (x, y, w, h): the
     handheld's 20 rows at the font scale, the desk's 34 glass pixels at the
     target's 1x or its key caps' height at the font scale where they are
-    taller, none under touch (no `keys`), whose cards take its height.
-    Every arrangement's, so the strip stays put across them."""
+    taller; none where the home shows none (no `strip`: touch, its search
+    closed), whose cards take its height. Every arrangement's, so the strip
+    stays put across them."""
     if desk:
         cap = _ui_draw.metrics("value_row")[VR_KEY_DESK] * lay.fs
-        h = max(34 // _lb.render_scale(), cap) if keys else 0
+        h = max(34 // _lb.render_scale(), cap) if strip else 0
     else:
-        h = 20 * lay.fs if keys else 0
+        h = 20 * lay.fs if strip else 0
     return (lay.cx, lay.cy + lay.ch - h, lay.cw, h)
 
 
@@ -323,9 +325,13 @@ class Launcher:
         self.favorite_for = None      # optional cart -> bool (ws.carts.is_favorite)
         self.broken_for = None        # optional cart -> bool (ws.spine.cart_broken)
         self.broken_ids = None        # optional () -> what broken_for answers from
+        self.needs_for = None         # optional cart -> why this console cannot play it, or None
         self.own_for = None           # optional cart -> bool (ws.carts.is_own)
         self.plays_for = None         # optional cart -> its play record (ws.carts.plays)
         self.today_for = None         # optional () -> today as YYYYMMDD, 0 unknown
+        self.searching = None         # optional () -> the home's search is open: its
+                                      # line takes the hint strip under touch too
+        self.query_for = None         # optional () -> the search's query, "" none
         self._card_clip = None        # the clip cards draw in while a draw runs
         self.restore_whole = False    # a band's backdrop goes back in one copy (the home's)
         self.face_key = None          # (look gen, plain ground or None): the cards'
@@ -389,20 +395,20 @@ class Launcher:
         geometry (moy_ui_api_cells_geom, `_geom_cells`), laid out once per
         layout, theme depth and input."""
         lay = self.layout
-        keys = _ui_draw.hint_kind() != "touch"     # touch alone shows no hint strip
+        strip = self.strip_shown()
         depth = _ui_draw.depth()
         k = self._c_key
-        if k is not None and k[0] is lay and k[1] == keys and k[2] is depth:
+        if k is not None and k[0] is lay and k[1] == strip and k[2] is depth:
             return self._c
-        self._c = self._geom_cells(lay, keys, _lb.metric_class() != _lb.HANDHELD)
-        self._c_key = (lay, keys, depth)
+        self._c = self._geom_cells(lay, strip, _lb.metric_class() != _lb.HANDHELD)
+        self._c_key = (lay, strip, depth)
         return self._c
 
-    def _geom_cells(self, lay, keys, desk):
+    def _geom_cells(self, lay, strip, desk):
         """The cells' geometry: the band from the content's top to the hint
         strip (`_hint_strip`) and the engine's grid in it (the page's
         `cells_geom`)."""
-        hints = _hint_strip(lay, keys, desk)
+        hints = _hint_strip(lay, strip, desk)
         band = (lay.cx, lay.cy, lay.cw, hints[1] - lay.cy)
         q = self._cq
         q[0], q[1], q[2], q[3] = band
@@ -413,6 +419,12 @@ class Launcher:
             cap = (band[0], band[1] + g[_G_VIEW_H], band[2], g[_G_CAP_H])
         return _Cells(g[_G_SIDE], g[_G_R], g[_G_X0], g[_G_Y0], g[_G_PX], g[_G_PY], g[_G_ROWS],
                       g[_G_COLS], band, hints, cap, g[_G_TITLE_DY], g[_G_TITLE_W], g[_G_GROW], desk)
+
+    def strip_shown(self):
+        """Whether the home keeps its hint strip along its foot: keys name
+        its verbs there, and under touch, which shows no keycaps, the open
+        search's line stands there, the cards laid out above it."""
+        return _ui_draw.hint_kind() != "touch" or bool(self.searching and self.searching())
 
     def handheld(self):
         return not self._cells().desk
@@ -587,15 +599,15 @@ class Launcher:
 
     # -- the draw -------------------------------------------------------------
 
-    def draw(self, cv, sheet_for=None, key=_NO_KEYS, over=None, beside=None):
+    def draw(self, cv, key=_NO_KEYS, over=None, beside=None):
         """The band's cells over the backdrop the home drew (a full paint's):
         drawn whole (`band_pass`); the floor's end."""
-        return self.band_pass(cv, sheet_for, None, key, True, over, beside)
+        return self.band_pass(cv, None, key, True, over, beside)
 
-    def repaint_band(self, cv, sheet_for, fill, key=_NO_KEYS, over=None, beside=None, need=False):
+    def repaint_band(self, cv, fill, key=_NO_KEYS, over=None, beside=None, need=False):
         """A band frame: the band (`band_pass`), the ground put back by
         `fill(cv, rect)` under it."""
-        return self.band_pass(cv, sheet_for, fill, key, False, over, beside, need)
+        return self.band_pass(cv, fill, key, False, over, beside, need)
 
     def _band_host(self):
         """The band's app host (`ui_draw.AppHost`): the context its table
@@ -659,9 +671,9 @@ class Launcher:
         the double buffer's catch-up of a step costs a copy, not its
         cards."""
         fl = self.floor
-        del fl[:]
+        fl.clear()
         cp = self.copied
-        del cp[:]
+        cp.clear()
         r = _FLOOR
         cl = getattr(cv, "copy_last", None) if copy else None
         if cl is not None:
@@ -679,7 +691,7 @@ class Launcher:
             v = _band.table_floor(r)
         return v
 
-    def band_pass(self, cv, sheet_for, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
+    def band_pass(self, cv, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
                   need=False, note=False):
         """The band, on its own app host: its page (`_band_page`, the engine's
         shelf or icons: `home_ui.shelf`, `home_ui.icons`) drawn in the band,
@@ -711,8 +723,8 @@ class Launcher:
         whole = whole or not held
         if beside is not None:
             beside(cv, whole)
-        del self.floor[:]
-        del self.copied[:]
+        self.floor.clear()
+        self.copied.clear()
         pg = self._band_page()
         puts = not note and self._band_cards()
         w = self._words()
@@ -804,11 +816,11 @@ class Launcher:
         if self.horizontal:
             return False
         c = self._sel
-        return c < len(p[1]) and p[1][c] != self.played(self.items[c])
+        return 0 <= c < len(p[1]) and p[1][c] != self.played(self.items[c])
 
     def band_put(self, s):
         """The band's cards as its page's rows (home_ui's `band_put`): each
-        card's title ("New" on the "+ New" card), its metadata (`_meta`),
+        card's title, its metadata (`_meta`),
         apart by tabs, and its picture, which the home draws
         (`_band_picture`); and what each card's face is keyed by beside its
         path (`_face_key`)."""
@@ -821,17 +833,27 @@ class Launcher:
         for i in range(len(items)):
             it = items[i]
             k = str(i)
-            name = "New" if it.get("type") == NEW_TILE_TYPE else str(it.get("title") or "")
+            name = str(it.get("title") or "")
             pic = home_ui.ui.image.own(k)
             ix[repr(pic)] = i
             recs.append(self.played(it))
             keys.append((hash(it.get("title")) ^ (hash(it.get("type")) << 15)) & _KEY_MASK)
             rows.append(dict(id=k, name=name, sub="\t".join(self._meta(it)), pic=pic))
         s.cards = rows
+        s.empty, s.empty_line, s.empty_icon = ("", "", "folder") if items else self._empty_says()
         self._pic_ix = ix
         self._fkeys = keys
         self._covs = [None] * len(items)
         self._put = (items, recs)
+
+    def _empty_says(self):
+        """(title, line, icon) of a band with no card: a search that matched
+        none says so and how to get back, else the tab's words (`_EMPTY`)."""
+        q = self.query_for() if self.query_for is not None else ""
+        if q:
+            return ('Nothing matches "%s"' % q, "Try a shorter word, or Close to see them all.",
+                    "search")
+        return _EMPTY.get(self.tab, ""), "", "folder"
 
     def _set_more(self, q):
         """Whether what the band's words were set from moved beside its
@@ -1223,8 +1245,11 @@ class Launcher:
     def _favorite_badge_geom(self, rect, left=False):
         """The corner badge square for card rect `rect` -- one formula shared by
         the draw path and favorite_rect (hit-test), so they can never desync.
-        `left`: the top-left corner's, the broken mark's."""
-        x, y, w, _h = rect
+        `left`: the top-left corner's, the broken mark's. `rect` is read by
+        index: its first three words."""
+        x = rect[0]
+        y = rect[1]
+        w = rect[2]
         fs = self.layout.fs
         sz = max(14 * fs, 16, 12 * _lb.unit()) | 1      # odd: the star centres on a pixel
         pad = max(2 * fs, _ui_draw.depth()[1] // 2 + 2)
@@ -1279,8 +1304,10 @@ class Launcher:
         """The metadata of the selected card, its items: the cart's genre
         where its manifest names one (SPEC.md 3.7) and its kind where not,
         where it came from (built in, the kid's own, installed) and, where
-        its play record has a day and `played`, when it was last played
-        (the desk's details pane says that in its facts)."""
+        this console cannot play it, why (`needs_for`: Get Carts' words for
+        a cart whose `needs` it cannot meet), else, where its play record
+        has a day and `played`, when it was last played (the desk's details
+        pane says that in its facts)."""
         if it.get("type") in PSEUDO_TILE_TYPES:
             return ("A new game",)
         kind = _cl.genre_word(it.get("genre")) or _KIND_NAME.get(it.get("type"), "App")
@@ -1292,6 +1319,9 @@ class Launcher:
             src = "Built in"
         else:
             src = "Installed"
+        why = self.needs_for(it) if self.needs_for is not None else None
+        if why is not None:
+            return (kind, src, why)
         rec = self.played(it) if played else None
         words = day_words(rec[1], self.today()) if rec is not None else None
         if words is None:
@@ -1310,6 +1340,10 @@ def _cover_div_for(side):
 
 # The home's tabs (docs/theme_and_shell_2026-11.md §8.10), in tab-row order, and
 # the noun the bar's title counts each in.
+# What a tab with no card says (the kids desk's home, `home_ui.tiles`): Mine
+# where it holds no "+ New", a home that offers no Make (owner, 2026-12-04).
+_EMPTY = {"mine": "Games you make show up here"}
+
 HOME_TABS = (("games", "Games"), ("mine", "Mine"), ("apps", "Apps"),
              ("make", "Make"))
 _TAB_NAME = dict(HOME_TABS)

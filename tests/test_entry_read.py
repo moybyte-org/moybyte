@@ -268,3 +268,36 @@ def test_an_entry_read_from_the_mirror_is_stamped_with_the_release(keys):
     assert net.opened == [mirror]
     assert got[0]["index"] == own and got[0]["signed"] is True
     assert ci.resolve(got[0]["index"], "a.zip") == ci.RELEASES + "firmware-latest/a.zip"
+
+
+@pytest.mark.parametrize("k", [7, 1024])
+def test_an_index_whose_entries_name_their_folder_last_holds_no_other_entry(k):
+    """An entry fills its buffer before its folder where the index's members
+    are sorted (assets before folder, a release's before web_pack.ENTRY_LEAD):
+    the read holds it from there as its folder and id alone, so another
+    entry never grows the buffer (a C3 Zero ran out of heap on Moy's Jump's
+    on its way to Calc), and the one asked for, when that was it, is read
+    from a second pass over the index that holds no other."""
+    repo = _repo()
+    for c in repo.carts:
+        c["assets"][0]["files"] = dict(("f%02d.py" % i, {"sha256": "%064x" % i, "size": i})
+                                       for i in range(40))
+    data = json.dumps(json.loads(repo.index()), indent=2, sort_keys=True).encode()
+    carts = json.loads(data)["carts"]
+    assert all(list(c).index("folder") > list(c).index("assets") for c in carts)
+    for c in carts:
+        assert len(json.dumps(c)) > 2 * ci.INDEX_READ
+        tag, want = ci._wants(c["folder"], None)
+        scan = ci._Scan(tag, want, ci.INSTALL_KEEPS)
+        most = 0
+        for at in range(0, len(data), k):
+            scan.feed(data[at:at + k])
+            most = max(most, len(scan.cap))
+        assert most == ci.INDEX_READ and scan.found == []
+        assert scan.missed == carts.index(c)
+        net = BitsNet({URL: data}, k)
+        whole = [w for w in ci.parse_index(data, URL) if w["folder"] == c["folder"]]
+        assert _read(net, URL, c["folder"]) == _installs(whole)
+        assert net.opened == [URL, URL]
+    net = BitsNet({URL: data}, k)
+    assert _read(net, URL, "nothing.moy") == [] and net.opened == [URL]

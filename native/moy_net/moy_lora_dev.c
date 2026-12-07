@@ -3,6 +3,7 @@
 // module's driver (moy_lora.h), whose verbs take the lease table's lock
 // before the radio's.
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "moy_dev.h"

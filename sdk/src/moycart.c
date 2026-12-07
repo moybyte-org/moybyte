@@ -425,9 +425,10 @@ int32_t moy_btnp(int32_t b, int32_t player) {
 
 int32_t moy_players(void) { return 1; }
 
-// The pointer word's flags: 1 live, 2 held, 4 the press edge; 0 no pointer.
-int32_t moy_touch(int32_t *out) {
-    int32_t st = g_f.in[MOY_FRAME_PTR];
+// touch(0) is the pointer word's flags: 1 live, 2 held, 4 the press edge; 0
+// no pointer. A program's frame carries no other contacts: touch(1)..(4) nil.
+int32_t moy_touch(int32_t i, int32_t *out) {
+    int32_t st = i == 0 ? g_f.in[MOY_FRAME_PTR] : 0;
     if (st == 0) {
         return 0;
     }
@@ -860,16 +861,6 @@ void image_spr(int32_t h, int32_t x, int32_t y) {
             row[tx] = c->store[p];
         }
     }
-}
-
-int32_t mouse(int32_t *out, uint32_t cap) {
-    int32_t st = g_f.in[MOY_FRAME_PTR];
-    int32_t v[7] = { st ? g_f.in[MOY_FRAME_X] : 0, st ? g_f.in[MOY_FRAME_Y] : 0,
-                     (st & 4) != 0, 0, 0, 0, 0 };
-    for (uint32_t i = 0; i < 7 && (i + 1) * 4 <= cap; i++) {
-        out[i] = v[i];
-    }
-    return st != 0;
 }
 
 // moybyte.prefs: the app's prefs rows (moy_prefs_get ...) over the grant the

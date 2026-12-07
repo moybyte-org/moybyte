@@ -2,7 +2,8 @@
 (docs/media/look_2026-10/EDITOR_LAYOUT.md's World, Art, Code and Sound
 workspaces): the World's Actor (the picked actor's tag, the tags the scene
 uses, Flip, Front, Back, its tile and place, and Remove; with nothing
-picked, what to do), the Sheet (two pages of the sprite sheet at 2x, the
+picked, what to do), the Sheet (the sprite sheet's pages as a grid, as
+many across as the pane takes, wrapping, at a zoom its stepper sets, the
 current sprite ringed), the Reference's Sprites (the Sheet over the call a
 pick puts at the Code pane's caret, and Insert), Sounds (a row a sound,
 its sketch and play tool, over `sfx(n)` and Insert), Map (the cart's map at
@@ -11,8 +12,9 @@ and Log (the run's and the code's errors, each to its line), the Stamps
 (the Sheet over the tag a stamp gives), the code the blocks make (read
 only, numbered), a blocks cart's palette (the categories in two columns by
 their colours, then the current one's blocks), and the Sound workspace's
-Sounds list (the Song, then a row a sound) and Song (its verbs, then its
-slots four a row).
+Sounds list (a row a sound: its number, name, wave, notes and how many
+slots play it, New sound and Record at its foot) and the Song (its four
+lanes of slots, `music_view.MusicView.draw_lanes`).
 
 `editor_parts.PartHost` is the host, which the handlers and the canvases
 reach through `uitree_app.env()`: it writes the editor cores' state into
@@ -33,6 +35,8 @@ s = ui.state(
     part=ui.enum("actor", "sheet", "sprites", "stamps", "made", "palette", "sounds", "ref_sounds",
                  "song", "maps", "log", init="actor"),
     picked=False, tag="", tags=ui.model(key="k", k=""), tag_at=ui.row_of("tags"), many=False,
+    # the Sheet's zoom (editor_parts.SHEET_ZOOMS) and its ends
+    zoom="2", zmin=False, zmax=False,
     flip=False, place="", stamp="thing", call="", made="", roomy=True,
     # the palette: the categories in two columns (where a name would not fit its half, a cycle
     # of them), the current one's blocks or why there are none
@@ -40,7 +44,10 @@ s = ui.state(
     cats_fold=False,
     items=ui.model(key="k", k=""), item=ui.row_of("items"), note="",
     # the sounds (the Sound workspace's list, the Reference's) and the song
-    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), song_line="", del_ok=False, playing=False, many_songs=False,
+    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), recs=False,
+    # the song's lanes: a page each, as tall as the pane's view, which keeps the slot's in view;
+    # no stop (the keys are the Music pane's)
+    lane_h=0, lpages=ui.model(key="k", k="", sig=""), lpage=ui.row_of("lpages"), lstops=False,
     # the Reference's map and log
     has_map=False, errs=ui.model(key="k", k="", label=""), err=ui.row_of("errs"),
 )
@@ -66,12 +73,22 @@ def _actor_sync(vals):
         s.tag_at = at
 
 
+def _zoom_sync(z):
+    s.zoom, s.zmin, s.zmax = str(z), z <= 1, z >= 4
+
+
+def _sheet_sync(vals):
+    _zoom_sync(vals[0])
+
+
 def _stamps_sync(vals):
-    s.stamp = vals
+    _zoom_sync(vals[0])
+    s.stamp = vals[1]
 
 
 def _sprites_sync(vals):
-    s.call = vals
+    _zoom_sync(vals[0])
+    s.call = vals[1]
 
 
 def _made_sync(vals):
@@ -92,18 +109,22 @@ def _palette_sync(vals):
 
 def _sounds_sync(vals):
     """A bank, a row's height, the rows (key, current), the current one's
-    key (where the keys rest), and the call a pick inserts."""
-    s.bank, s.row_h, rows, cur, s.call = vals
+    key (where the keys rest), whether Record shows (a microphone) and the
+    call a pick inserts (last, as every part's that has Insert)."""
+    s.bank, s.row_h, rows, cur, s.recs, s.call = vals
     s.snds = [dict(k=k, on=on) for k, on in rows]
     if cur and s.snd != cur:
         s.snd = cur
 
 
 def _song_sync(vals):
-    """A bank, the song's line, whether a slot can go, a song plays,
-    whether the cart has more than one song, and whether the line has room
-    beside the tools (else it is a row over them)."""
-    s.bank, s.song_line, s.del_ok, s.playing, s.many_songs, s.roomy = vals
+    """A bank, a page's height, the lanes' pages (a key and what its
+    canvas draws each) and the slot's page."""
+    s.bank, s.lane_h, pages, cur = vals
+    if s.lpages != pages:
+        s.lpages = pages
+    if cur and s.lpage != cur:
+        s.lpage = cur                   # the slot's page: the table keeps it in view
 
 
 def _maps_sync(vals):
@@ -114,7 +135,7 @@ def _log_sync(vals):
     s.errs = [dict(k=str(n), label=t) for n, t in enumerate(vals)]
 
 
-_SYNC = {"actor": _actor_sync, "sheet": lambda v: None, "sprites": _sprites_sync,
+_SYNC = {"actor": _actor_sync, "sheet": _sheet_sync, "sprites": _sprites_sync,
          "stamps": _stamps_sync, "made": _made_sync, "palette": _palette_sync,
          "sounds": _sounds_sync, "ref_sounds": _sounds_sync, "song": _song_sync,
          "maps": _maps_sync, "log": _log_sync}
@@ -126,8 +147,6 @@ def home():
         ui.focus("sheet")
     elif s.part == "maps":
         ui.focus("map")
-    elif s.part == "song":
-        ui.focus("slots")
     elif s.part == "palette":
         ui.focus("cat_at" if s.cats_fold else "cats")
 
@@ -212,16 +231,13 @@ def _err(row):
         _act("goto", int(row.k))
 
 
-def _draw_slots(cv, x, y, w, h):
-    uitree_app.env().draw_slots(cv, x, y, w, h, ui.text_size("0", getattr(cv, "font_scale", 1))[1])
-
-
-def slots_keys(i):
-    return uitree_app.env().slots_keys(i)
+def _draw_slots(cv, x, y, w, h, row):
+    uitree_app.env().draw_slots(cv, x, y, w, h, int(row.k))
 
 
 def slots_press(ev):
-    uitree_app.env().slots_pointer(ev.kind, ev.x, ev.y)
+    if ev.row is not None:
+        uitree_app.env().slots_pointer(ev.kind, ev.x, ev.y, int(ev.row.k))
 
 
 def _draw_map(cv, x, y, w, h):
@@ -255,16 +271,13 @@ ui.action("back_i", "Back", lambda: _act("back"), icon="to_back")
 ui.action("remove", "Remove", lambda: _act("remove"))
 ui.action("remove_i", "Remove", lambda: _act("remove"), icon="trash")
 ui.action("insert", "Insert", lambda: _act("insert"))
+ui.action("zoom_out", "Zoom out", lambda: _act("zoom", -1), when="!zmin", off="grey")
+ui.action("zoom_in", "Zoom in", lambda: _act("zoom", 1), when="!zmax", off="grey")
 ui.action("cat_set", "Category", lambda: _act("cat", s.cat_at))
 ui.action("goto", "Go to", _err, takes="row")
 # the Song's line, left to right as it stands
-SONG_TOOLS = (("song_prev", "Previous song", "back", "song-"), ("song_next", "Next song", "forward", "song+"),
-              ("slot_prev", "Previous sound", "back", "slot-"), ("slot_next", "Next sound", "forward", "slot+"),
-              ("slot_add", "Add slot", "new", "add"), ("slot_del", "Delete slot", "del", "del"))
-for _a, _w, _i, _op in SONG_TOOLS:
-    ui.action(_a, _w, (lambda v: lambda: _act("song", v))(_op), icon=_i,
-              when="del_ok" if _op == "del" else None, off="grey" if _op == "del" else None)
-ui.action("song_play", "Play", lambda: _act("song", "play"), icon="run")
+ui.action("new_snd", "New sound", lambda: _act("new_sound"))
+ui.action("rec_snd", "Record", lambda: _act("record"))
 
 
 def _none():
@@ -297,6 +310,9 @@ def _actor():
 
 def _sheet():
     ui.canvas("sheet", _draw_sheet, keys=sheet_keys, pointer="sheet_press", mark=False)
+    with ui.row("zoom_row", pad="{@desk?5:10}"):
+        ui.row("zoom_gap", grow=True)
+        ui.stepper("Zoom {zoom}x", "zoom_out", "zoom_in", tone="dim")
 
 
 def _sprites():
@@ -332,7 +348,7 @@ def _palette():
                       hint="Add")
 
 
-def _sounds():
+def _snd_rows():
     ui.empty("No sounds", icon="music", lines=["This cart has no sound bank"], shown="!bank")
     with ui.scroll("snds_view", shown="bank"):
         with ui.rows("snds", cur="snd", changed="snd_moved"):
@@ -340,8 +356,16 @@ def _sounds():
                       hint="Pick")
 
 
+def _sounds():
+    _snd_rows()
+    with ui.row("snd_foot", pad="{@desk?8:10}", gap=6, shown="bank"):
+        ui.button("new_snd", label="New sound", icon="plus", grow=True)
+    with ui.row("snd_rec", pad="{@desk?8:10}", shown="bank && recs"):
+        ui.button("rec_snd", label="Record", icon="mic", grow=True)
+
+
 def _ref_sounds():
-    _sounds()
+    _snd_rows()
     with ui.row("snd_call", pad="{@desk?5:10}", gap="{@desk?4:8}", shown="bank"):
         ui.label("{call}", tone="dim", size="text")
         ui.row("snd_call_gap", grow=True)
@@ -349,17 +373,8 @@ def _ref_sounds():
 
 
 def _song():
-    with ui.row("song_line_row", pad="{@desk?5:10}", shown="bank && !roomy"):
-        ui.label("{song_line}", tone="dim", size="text")
-    with ui.row("song_head", pad="{@desk?5:10}", gap=0, shown="bank"):
-        ui.label("{song_line}", tone="dim", size="text", shown="roomy")
-        ui.row("song_gap", grow=True)
-        for a, _w, icon, op in SONG_TOOLS:
-            ui.button(a, icon=icon, kind="bar", alone=True, w=32,
-                      shown="many_songs" if op in ("song-", "song+") else None)
-        ui.button("song_play", icon="run", kind="bar", alone=True, w=32, marked="playing")
-    ui.canvas("slots", _draw_slots, keys=slots_keys, pointer="slots_press", mark=False, shown="bank",
-              hint="Edit")
+    with ui.table("lpages", row="{lane_h}", cur="lpage", focus="lstops", shown="bank"):
+        ui.canvas("slots", _draw_slots, pointer="slots_press", mark=False, ground="surface")
 
 
 def _maps():
@@ -372,7 +387,7 @@ def _maps():
 
 
 def _log():
-    ui.empty("Nothing logged", icon="doc", lines=["Your game's errors show here, with their line"],
+    ui.empty("Nothing logged", icon="doc", lines=["Errors show here, with their line"],
              shown="!errs")
     with ui.scroll("errs_view", shown="errs"):
         with ui.rows("errs", cur="err"):

@@ -55,7 +55,7 @@ enum { UT_BOOL = 1, UT_INT, UT_NUM, UT_TEXT, UT_ENUM, UT_ROWOF, UT_MODEL };
 
 // An action's flags and how its nodes look while it is off (uitree_action).
 enum { UT_A_HOOK = 1, UT_A_ROLE_CONFIRM = 2, UT_A_ROLE_BACK = 4, UT_A_ROW = 8, UT_A_SHIFT_ENTER = 16, UT_A_ROLE_MORE = 32,
-       UT_A_ARROWS_V = 64, UT_A_ARROWS_H = 128, UT_A_APP_BACK = 256 };
+       UT_A_ARROWS_V = 64, UT_A_ARROWS_H = 128, UT_A_APP_BACK = 256, UT_A_ROLE_MENU = 512 };
 enum { UT_OFF_NONE = 0, UT_OFF_HIDE = 1, UT_OFF_GREY = 2 };
 
 // The refusals every uitree_* call may answer (uitree_error says which and where).
@@ -266,11 +266,25 @@ static inline int32_t ut_action_when(const char *name, const char *label, const 
                                 NULL, 0, NULL, 0), name, fn);
 }
 
-// ...that takes the more role: the `m` key, where no field is focused, runs it
-// on the focused row when it hangs from a row's node, else on the page.
+// ...that takes the more role: the `m` key and a pad's Y, where no field's edit
+// is open, run it on the focused row when it hangs from a row's node, else on
+// the page.
 static inline int32_t ut_action_more(const char *name, const char *label, ut_fn fn) {
     return ut_on_(uitree_action(name, ut_len_(name), label, ut_len_(label), NULL, 0, NULL, 0, UT_OFF_NONE,
                                 UT_A_ROLE_MORE, NULL, 0, NULL, 0), name, fn);
+}
+
+// ...that takes the menu role, the menu of the focused row: a pad's X runs it
+// as the more role's keys run theirs. Where `row` names a row_of state (-1
+// none: uitree_action_row) the action is off while that names no row, and its
+// handler, handed -1, reads the row there (a list's focus moves its cur).
+static inline int32_t ut_action_menu(const char *name, const char *label, int32_t row, ut_fn fn) {
+    int32_t a = ut_on_(uitree_action(name, ut_len_(name), label, ut_len_(label), NULL, 0, NULL, 0, UT_OFF_NONE,
+                                     UT_A_ROLE_MENU, NULL, 0, NULL, 0), name, fn);
+    if (a >= 0 && row >= 0) {
+        uitree_action_row(a, row);
+    }
+    return a;
 }
 
 // ...that is handed each typed key `chars` holds (chars=), as ut_arg(), where
@@ -712,6 +726,36 @@ static inline int32_t ut_card(const char *action, const char *label, const char 
     }
     uitree_node_action(n, ut_action_of_(action));
     return n;
+}
+
+// -- pictures ------------------------------------------------------------------
+//
+// An image is a text state or field the engine finds a picture by (a card's image=, ut_p_image,
+// names it: ".pic"; a seg's word of UT_LOOK_PICTURES): "store:KIND/NAME" a drawing in the
+// console's store, read through the files the app's grant holds (files:pictures reads
+// drawings/); "own:KEY" one the app puts; "cart:PATH" a cart's cover, which no app holds (its
+// card shows its icon). The engine decodes it, keeps it and draws it, the app running no code
+// for it. A put or a drop runs in a handler (S06 outside one).
+
+// The app's own picture `key`: `n` bytes of `data` the engine decodes (a cover PNG or a .moyimg),
+// copied.
+static inline int32_t ut_picture_put(const char *key, const void *data, uint32_t n) {
+    return uitree_pictures_put(key, ut_len_(key), 0, 0, data, n);
+}
+
+// The app's own picture `key`, an indexed drawing: `w` x `h` palette indices, copied.
+static inline int32_t ut_picture_pixels(const char *key, int32_t w, int32_t h, const uint8_t *pixels) {
+    return uitree_pictures_put(key, ut_len_(key), w, h, pixels, (uint32_t)(w * h));
+}
+
+// The app's own picture `key` taken back.
+static inline int32_t ut_picture_drop(const char *key) {
+    return uitree_pictures_drop(key, ut_len_(key));
+}
+
+// The store file `path` (KIND/NAME) was written: its pictures go, and a card showing it reads it again.
+static inline int32_t ut_picture_changed(const char *path) {
+    return uitree_pictures_changed(path, ut_len_(path));
 }
 
 // A canvas keyed `key`, drawn by `draw` (or NULL), its pointer handed to

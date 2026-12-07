@@ -3,7 +3,7 @@
 #   MoycoreRun            one Lua cart run under moycore
 #   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, WasmRun
 #   aot_path              where a cart's compiled module for a chip lives
-#   missing_imports       what a module imports that this console's table lacks
+#   missing_imports       what a module imports that this console's table cannot link
 #   wasm_exports          the names a module exports
 #   CartFrame             a compiled cart's frame on its way to the glass
 #   WasmRun               one compiled cart run
@@ -196,6 +196,39 @@ def _lua_files(ws, project):
     to(path, "\0".join(writable) if writable else None)
 
 
+# The internal SRAM the Lua heap leaves free (KB) in a run whose cart may
+# bring the radio up while it plays (the "multiplayer" permission: a `net`
+# port of `moybyte.dev_open`, runtime/system/dev_handles.py). The radio's
+# start takes its buffers from internal SRAM, which a Lua heap grown to a
+# board's lowered floor (the T-Deck's 24 KB, its moy_runtime) has taken: the
+# port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
+# (a match's) needs no room kept.
+RADIO_FLOOR_KB = 64
+
+
+def _radio_room(ws):
+    """Raise the Lua heap's SRAM floor to RADIO_FLOOR_KB for a run that may
+    start the radio: the floor (KB) its end puts back (`_put_floor`), or
+    None where the run leaves the floor as it is."""
+    has = getattr(ws, "cart_has_perm", None)
+    report = getattr(_moycore, "sram_report", None)
+    if has is None or report is None or not has("multiplayer"):
+        return None
+    link = getattr(ws, "link", None)
+    if link is not None and link.active:
+        return None
+    rep = report()
+    if rep is None or rep[2] >= RADIO_FLOOR_KB * 1024:
+        return None
+    _moycore.set_sram_floor(RADIO_FLOOR_KB)
+    return rep[2] // 1024
+
+
+def _put_floor(kb):
+    if kb is not None:
+        _moycore.set_sram_floor(kb)
+
+
 def _pmem_to(pmem):
     """Whether the run saves its own pmem while it plays, from the frame it
     ends with (native/moycore/moycore_run.h): a cart whose pmem the console
@@ -213,6 +246,7 @@ class MoycoreRun:
     AUDIO_MAX = 32
 
     _h = 0             # the run's row (run_begin's handle), 0 once closed
+    _floor = None      # the SRAM floor its close puts back (_radio_room)
     pmem_saves = False # it saves its pmem while it plays (_pmem_to)
 
     def __init__(self, ws, ns, src):
@@ -428,7 +462,7 @@ class MoycoreRun:
         snap_shared(s, inp, self.ws.run.cart_start_ms, self._I_SNAP, pointer_state,
                     self._touch_out, _since_ms,
                     run_face(self.ws),
-                    run_room(self.ws.run))
+                    run_room(self.ws.run), getattr(self.ws.run, "slots", None))
         s[self._I_KEY] = int(getattr(inp, "last_key", 0) or 0)
 
     def _sync_view(self):
@@ -582,9 +616,11 @@ class MoycoreRun:
             x, y, st = int(out[0]), int(out[1]), int(out[2])
         except Exception:  # noqa: BLE001 -- no pointer this frame, not a dead cart
             x = y = st = 0
+        rows = getattr(inp, "game_contacts", None)
         bits = _moy_play.frame(self._run, n, dt, draw, x, y, st,
                                run_face(ws),
-                               run_room(ws.run))
+                               run_room(ws.run),
+                               rows or (), getattr(inp, "game_contacts_n", 0) if rows else 0)
         if bits:
             if bits & _moy_play.QUIT:
                 inp.cart_quit = True
@@ -682,6 +718,8 @@ class MoycoreRun:
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
             self._h = 0
+            _put_floor(self._floor)
+            self._floor = None
             layer_restore_end(self.ws.run.canvas, self)
             # After the runtime's close: the run's end returns whatever of its
             # loans the close left (native/moy_play).
@@ -712,6 +750,13 @@ _AOT_UNSIGNED = "refused: unsigned module"
 # this console's chip and format name, and a firmware that registers the
 # helper loads it. `self.interp_cause` reads it as "firmware".
 _AOT_UNRESOLVED = "resolve symbol "
+
+# A module refused for an import its table does not hold at the module's type
+# ("imports <module>.<name>, which is not in the import table at that type",
+# libmoy's moy_wasm_check). The interpreter links main.wasm against the same
+# table, so it is never retried there: on a T-Deck that retry ran out of
+# memory with nothing to gain. The Player shows the cart's update notice.
+_AOT_IMPORT_TYPE = "at that type"
 
 
 def aot_path(cart_dir, main, chip, format):
@@ -783,29 +828,56 @@ def _limits(b, i):
     return i
 
 
+# A value type's letter in a WAMR signature: an import's type as the module
+# declares it, beside the table's row (whose `*`, `~` and `$` are one i32).
+_VALTYPE = {0x7F: "i", 0x7E: "I", 0x7D: "f", 0x7C: "F"}
+
+
+def _wamr_type(sig):
+    """A WAMR signature as a module types it: `*`, `~` and `$` are i32."""
+    return sig.replace("*", "i").replace("~", "i").replace("$", "i")
+
+
+def _letters(valtypes):
+    return "".join(_VALTYPE.get(v, "?") for v in valtypes)
+
+
 def missing_imports(head, table):
-    """The names a compiled cart's module imports from "moy" that `table` --
-    this console's import table (`moycore.wasm_table()` on a board and in the
-    browser, `wasm_binding.table()` on the host) -- lacks, in the order the
-    module declares them. Every tier's runtime answers the Player's
-    `missing(cart)` through this, and the Player refuses a cart that names
-    any before it loads: a cart built for a newer console's table (moy-spec
-    SPEC.md 16.3). `head` is the module through its import section at least
-    (`wasm_head`). An import from another module or of another kind is the
-    cart's own error, which the engine's load check names; bytes that do not
-    parse answer what was read before them."""
-    out = []
+    """What a compiled cart's module imports from "moy" that `table` -- this
+    console's import table, each name's WAMR signature by its name
+    (`moycore.wasm_table()` on a board and in the browser,
+    `wasm_binding.table()` on the host) -- cannot link: `(absent, retyped)`,
+    the names the table lacks and the names it has at another type, each in
+    the order the module declares them, each once. Every tier's runtime
+    answers the Player's `missing(cart)` through this, and the Player refuses
+    a cart that names any before it loads: an absent name is a cart built
+    for a newer console's table (moy-spec SPEC.md 16.3), a retyped one a cart
+    built against an older type of a verb (SPEC.md 16.3: `touch` at level
+    1), which needs its update. `head` is the module through its import
+    section at least (`wasm_head`). An import from another module or of
+    another kind is the cart's own error, which the engine's load check
+    names; bytes that do not parse answer what was read before them."""
+    absent, retyped = [], []
     if len(head) < 8 or head[:4] != b"\0asm":
-        return out
-    have = set(table)
+        return absent, retyped
+    types = []
     i = 8
     try:
         while i < len(head):
             sid = head[i]
             size, i = _uleb(head, i + 1)
+            if sid == 1:
+                count, j = _uleb(head, i)
+                for _ in range(count):
+                    n, j = _uleb(head, j + 1)          # past the 0x60 form
+                    params = head[j:j + n]
+                    n, j = _uleb(head, j + n)
+                    results = head[j:j + n]
+                    j += n
+                    types.append("(%s)%s" % (_letters(params), _letters(results)))
             if sid != 2:
                 if sid > 2:
-                    return out
+                    break
                 i += size
                 continue
             count, i = _uleb(head, i)
@@ -817,8 +889,9 @@ def missing_imports(head, table):
                 i += n
                 kind = head[i]
                 i += 1
+                index = None
                 if kind == 0:
-                    _, i = _uleb(head, i)
+                    index, i = _uleb(head, i)
                 elif kind == 1:
                     i = _limits(head, i + 1)
                 elif kind == 2:
@@ -826,15 +899,21 @@ def missing_imports(head, table):
                 elif kind == 3:
                     i += 2
                 else:
-                    return out
-                if kind == 0 and module == b"moy":
-                    name = name.decode("utf-8")
-                    if name not in have and name not in out:
-                        out.append(name)
-            return out
+                    break
+                if kind != 0 or module != b"moy":
+                    continue
+                name = name.decode("utf-8")
+                if name in absent or name in retyped:
+                    continue
+                if name not in table:
+                    absent.append(name)
+                elif (table[name] is not None and index < len(types)
+                      and types[index] != _wamr_type(table[name])):
+                    retyped.append(name)
+            break
     except (IndexError, ValueError):
         pass
-    return out
+    return absent, retyped
 
 
 # The sections that follow the export section (7) in a module's order:
@@ -1194,6 +1273,7 @@ class WasmRun(MoycoreRun):
             if has_module:
                 err = _open(module, sha, False)
                 if (err and not err.startswith(_AOT_TAMPER_EVIDENCE)
+                        and _AOT_IMPORT_TYPE not in err
                         and not _moycore.wasm_ran()):
                     # Not tamper evidence -- a mismatched or unsigned module,
                     # despite carrying this console's own file name (rare: a
@@ -1273,7 +1353,14 @@ class LuaRuntime:
         self.ws = ws
 
     def __call__(self, ns, src):
-        return MoycoreRun(self.ws, ns, src)
+        floor = _radio_room(self.ws)
+        try:
+            run = MoycoreRun(self.ws, ns, src)
+        except BaseException:
+            _put_floor(floor)
+            raise
+        run._floor = floor
+        return run
 
 
 def make_moycore_runtime(ws):
@@ -1322,6 +1409,12 @@ class WasmRuntime:
         skipping a cart with no matching module, or sizing it as AOT would.
         An engine with no compiled-module tier (CHIP None, the browser's)
         sizes main.wasm by its one rule."""
+        shape = self._shape(cart)
+        return None if shape is None else self.footprint_of(*shape)
+
+    def _shape(self, cart):
+        """(pages, module bytes, interpreted) of the cart's load, as
+        `footprint` reads them, or None with nothing to measure."""
         pages = cart.get("memory")
         path = cart.get("path")
         if not pages or not path:
@@ -1348,23 +1441,24 @@ class WasmRuntime:
                 return None
         if not size:
             return None
-        return self.footprint_of(pages, size, interp)
+        return pages, size, interp
 
     def missing(self, cart):
-        """The names the cart's main.wasm imports that this console's table
-        lacks (`missing_imports`), which the Player refuses it for before it
-        loads. [] when there is nothing to read -- no module, or an engine
+        """`(absent, retyped)`: the names the cart's main.wasm imports that
+        this console's table lacks, and those it has at another type
+        (`missing_imports`), which the Player refuses it for before it loads.
+        Both empty when there is nothing to read -- no module, or an engine
         that does not report its table -- and the load answers for itself."""
         table = getattr(_moycore, "wasm_table", None)
         path = cart.get("path")
         if table is None or not path:
-            return []
+            return [], []
         p = path + "/" + cart.get("main", "main.wasm")
         gate = getattr(self.ws, "with_sd", None)
         try:
             head = gate(lambda: wasm_head(p)) if gate is not None else wasm_head(p)
         except OSError:
-            return []
+            return [], []
         return missing_imports(head, table())
 
     def wants_layout(self, cart):
@@ -1380,12 +1474,24 @@ class WasmRuntime:
             return _moy_wasm.interp_footprint(memory, int(module_len))
         return _moy_wasm.footprint(memory, int(module_len))
 
-    def memory(self):
+    def memory(self, cart=None):
         """(free, largest block) of the memory a cart loads into, the
         engine's own report: PSRAM on a board, the largest memory the
-        browser gives one module there."""
+        browser gives one module there. With `cart`, the free its load can
+        count on (`memory_of`)."""
+        shape = None if cart is None else self._shape(cart)
+        if shape is not None:
+            return self.memory_of(*shape)
         m = _moy_wasm.mem()
         return m[3], m[4]
+
+    def memory_of(self, pages, module_len, interp):
+        """`memory` for a load of `footprint_of`'s numbers: the engine's
+        answer (moy_wasm.usable), the free PSRAM as the kernel's VM-stop
+        verdict counts it -- on a board whose big blocks are pages, what the
+        heap's pieces give as whole pages -- and the largest block."""
+        memory = min(int(pages), _MAX_PAGES) * 65536
+        return _moy_wasm.usable(memory, int(module_len), bool(interp))
 
     RUNNING = -100                       # moy_wasi.h's MOY_WASI_RUNNING
 

@@ -18,6 +18,7 @@ echo, and a channel the board does not serve passed over.
 """
 import base64
 import ctypes
+import itertools
 import json
 import os
 import random
@@ -65,10 +66,23 @@ def page_so(tmp_path_factory):
     return so
 
 
-def _page_lib(so, name, tmp):
-    path = os.path.join(tmp, name + ".so")
+_COPIES = itertools.count()
+
+
+def page_copy(so, name):
+    """A page's own copy of the library `so`, loaded: its state is static, so
+    each page needs one the process has not loaded before. The copy stays
+    beside `so` for the session, because a test's tmp_path is deleted once it
+    passes, and a copy made where a deleted one was can take its inode back,
+    which dlopen reads as the library it already holds: the second run of a
+    test got the first run's page, its radio hold already said."""
+    path = os.path.join(os.path.dirname(so), "%s.%d.so" % (name, next(_COPIES)))
     shutil.copy(so, path)
-    d = ctypes.CDLL(path)
+    return ctypes.CDLL(path)
+
+
+def _page_lib(so, name):
+    d = page_copy(so, name)
     U32, Z, I, B = ctypes.c_uint32, ctypes.c_size_t, ctypes.c_int, ctypes.c_char_p
     for fn, args, res in (("moy_link_start", [U32], I), ("moy_link_stop", [], None),
                           ("moy_link_rate", [I], I), ("moy_link_channel", [I], I),
@@ -89,7 +103,9 @@ class Air:
     """ESP-NOW for the twins (UDP, moy_link_host.c's datagrams) and the
     consoles (test_espnow_link's fake radios): every frame to every station
     but its sender, a unicast to its address alone. `cut` drops what the
-    stations it names send; `deaf` drops everything."""
+    stations it names send; `deaf` drops everything. `ch`, where set, is the
+    twins' channel (their MOY_AIR_CH): a console hears a twin, and a twin a
+    console, only while the console's station is on it."""
 
     def __init__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -99,6 +115,7 @@ class Air:
         self.radios = {}
         self.cut = set()
         self.deaf = False
+        self.ch = None
         self.sent = 0
         self.lock = threading.Lock()
         self.alive = True
@@ -128,12 +145,18 @@ class Air:
             self.sent += 1
             if self.deaf or src in self.cut:
                 return
+            r = self.radios.get(src)
             for mac, addr in self.twins.items():
-                if mac != src and dst in (BCAST, mac):
+                if mac != src and dst in (BCAST, mac) and self._hears(r):
                     self.sock.sendto(src + payload, addr)
             for mac, r in self.radios.items():
-                if mac != src and dst in (BCAST, mac):
+                if mac != src and dst in (BCAST, mac) and (
+                        src in self.radios or self._hears(r)):
                     r.inbox.append((src, payload))
+
+    def _hears(self, radio):
+        """Whether `radio` (None: a twin) and the twins share a channel."""
+        return radio is None or self.ch is None or E._ch(radio) == self.ch
 
     def close(self):
         self.alive = False
@@ -458,22 +481,31 @@ def _console(air, clock):
 
 
 def _meet(sides, pages, clock):
-    """Every side on the cart until each hears the others, then the first
-    offers and the match forms on both."""
-    for lk, _ws in sides:
-        lk.announce(CART, 0)
+    """First side hosts a lobby, second joins, host starts, and the match
+    forms on both."""
+    (la, wa), (lb, wb) = sides
+    assert la.lobby_host(wa, CART, cart_id="moybyte.brick_siege", version=1)
+    lb.looking(CART)
     for _ in range(100):
         clock.advance(300)
-        for lk, ws in sides:
-            lk.poll(ws)
+        la.poll(wa)
+        lb.poll(wb)
         _settle(pages)
-        if all(len(lk.peers) for lk, _ws in sides):
+        if lb.sessions_for("", CART):
             break
-    assert all(len(lk.peers) for lk, _ws in sides), "the sides hear each other"
-    for lk, _ws in sides:
-        lk.state = 1
-    (la, wa), (lb, wb) = sides
-    la.offer(wa, CART)
+    found = lb.sessions_for("", CART)
+    assert found, "the guest sees the host's lobby"
+    p = found[0]
+    assert lb.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    for _ in range(100):
+        _settle(pages, 5)
+        clock.advance(50)
+        la.poll(wa)
+        lb.poll(wb)
+        lob = la.lobby_info()
+        if lob is not None and lob.has_guest and lob.guest_ready:
+            break
+    assert la.lobby_start(wa), "host started the match"
     for _ in range(200):
         _settle(pages, 5)
         clock.advance(5)
@@ -527,8 +559,8 @@ def two_pages(twin_exe, page_so, tmp_path, monkeypatch, air):
     (tmp_path / "b").mkdir()
     ha = _twin(twin_exe, tmp_path / "a", monkeypatch, air, MAC_A, sealed=True)
     hb = _twin(twin_exe, tmp_path / "b", monkeypatch, air, MAC_B, sealed=False)
-    pa = Page(ha, _page_lib(page_so, "a", str(tmp_path)), True).open()
-    pb = Page(hb, _page_lib(page_so, "b", str(tmp_path)), False).open()
+    pa = Page(ha, _page_lib(page_so, "a"), True).open()
+    pb = Page(hb, _page_lib(page_so, "b"), False).open()
     yield ha, hb, pa, pb, air
     ha.end()
     hb.end()
@@ -583,7 +615,7 @@ def test_two_pages_play_one_match_through_two_boards(two_pages):
 def test_a_page_plays_a_console(twin_exe, page_so, tmp_path, monkeypatch, air):
     ha = _twin(twin_exe, tmp_path, monkeypatch, air, MAC_A, sealed=True)
     try:
-        pa = Page(ha, _page_lib(page_so, "a", str(tmp_path)), True).open()
+        pa = Page(ha, _page_lib(page_so, "a"), True).open()
         clock = E._Clock()
         la, lc = _page_link(pa, clock, "A"), _console(air, clock)
         sides = [(la, E._Ws()), (lc, E._Ws())]
@@ -652,7 +684,7 @@ def test_a_link_held_before_the_socket_opens_brings_the_radio_up_when_it_does(
     socket is open: the hold is kept and said when the socket opens."""
     ha = _twin(twin_exe, tmp_path, monkeypatch, air, MAC_A, sealed=True)
     try:
-        lib = _page_lib(page_so, "early", str(tmp_path))
+        lib = _page_lib(page_so, "early")
         assert lib.moy_link_start(0) == 0, "a hold with no socket yet is taken"
         assert not PageRadio(lib).send(BCAST, b"x"), "and a send before it opens refused"
         page = Page(ha, lib, True).open()

@@ -5,6 +5,7 @@ the command-name refusal), the verbs over an in-memory repository, and the
 `pkg` and `settings` role commands through the C shell's door on a host
 console."""
 
+import errno
 import hashlib
 import json
 import os
@@ -143,8 +144,9 @@ def test_an_entry_whose_depends_is_not_a_list_of_ids_is_left_out():
 class Inst:
     """The install role's server, bound, over a host folder."""
 
-    def __init__(self, root, net=None, chip=("esp32s3", 2), fit=None, shelf=()):
+    def __init__(self, root, net=None, chip=("esp32s3", 2), fit=None, shelf=(), touches=1):
         self._root = root
+        self._touches = touches
         self._net = net
         self._chip = chip
         self._fit = fit
@@ -185,6 +187,9 @@ class Inst:
 
     def runtimes(self):
         return ("lua", "wasm")
+
+    def touches(self):
+        return self._touches
 
     def fit(self, runtime, pages, module_len, interp):
         return self._fit
@@ -343,11 +348,13 @@ class _WorkerReq:
     Stream): no answer for its first polls, then its body, a stream's a few
     bytes a poll."""
 
-    def __init__(self, body, cap=None, trickle=None):
+    def __init__(self, body, cap=None, trickle=None, status=200, breaks_at=None):
         self.body = body[:cap] if body is not None and cap else body
         self.polls = 0
         self.trickle = trickle
         self.at = 0
+        self.status = status
+        self.breaks_at = breaks_at      # the worker's stream breaks off once this much is in
 
     def _in(self):
         if self.trickle is None:
@@ -360,7 +367,9 @@ class _WorkerReq:
             return None
         if self.body is None:
             return (404, 0)
-        return (200, None if self.trickle else len(self.body))
+        if self.breaks_at is not None and self._in() >= self.breaks_at:
+            raise OSError(errno.ETIMEDOUT, "ETIMEDOUT")
+        return (self.status, None if self.trickle else len(self.body))
 
     def available(self):
         return self._in() - self.at
@@ -392,12 +401,79 @@ class _HttpWorker:
         self.got.append(url)
         return _WorkerReq(self.routes.get(url), cap)
 
-    def stream(self, url, window):
+    def stream(self, url, window, start=0):
         # the window holds a reader's whole gate, or a large archive's
         # member never opens (a board's install hung on exactly that)
         assert ci.GATE < window <= self.CAP_MAX
         self.streamed.append(url)
         return _WorkerReq(self.routes.get(url), trickle=97)
+
+
+class _BreakingWorker(_HttpWorker):
+    """A worker whose streams break off after `every` bytes each, as a board's
+    did on a busy radio, and which answers a stream from a byte with
+    `ranged`'s status: 206 and the rest, or a server's 200 and the whole."""
+
+    def __init__(self, routes, every, ranged=206):
+        super().__init__(routes)
+        self.every = every
+        self.ranged = ranged
+        self.starts = []
+
+    def stream(self, url, window, start=0):
+        assert ci.GATE < window <= self.CAP_MAX
+        body = self.routes.get(url)
+        if not url.endswith(".zip"):
+            return super().stream(url, window)
+        self.starts.append(start)
+        status = 200
+        if start:
+            status = self.ranged
+            body = body[start:] if status == 206 else body
+        return _WorkerReq(body, trickle=4096, status=status,
+                          breaks_at=self.every if len(body) > self.every else None)
+
+
+DATA = bytes(range(256)) * 2400     # a zip past three breaks, each past a reader's GATE
+
+
+def _big_cart_install(tmp_path, http):
+    """`pkg install` of a cart whose zip is many times a break's size, over `http`."""
+    repo = Repo(BASE)
+    repo.add("dm", name="Dungeon", extra={"data.bin": DATA})
+    root = str(tmp_path / "carts")
+    os.makedirs(root, exist_ok=True)
+    ci.save_sources(root, [repo.url("index.json")])
+    http.routes = repo.routes()
+    out, err = [], []
+    p = pkg.Pkg(Inst(root, ci.Worker(MemNet(repo.routes()), http)), out.append, err.append,
+                ask=lambda q: True)
+    assert done(p.update()) == 0, err
+    return done(p.install(["dm"], yes=True)), out, err
+
+
+def test_a_download_that_breaks_off_goes_on_from_the_byte_it_reached(tmp_path):
+    """A board's stream that breaks off mid-body (a CoreS3's, on a busy
+    radio: ETIMEDOUT at 46 KB of 768) is asked for again from the byte the
+    install reached, and the cart lands whole, its sha256 over the pieces."""
+    http = _BreakingWorker({}, every=200000)
+    st, out, err = _big_cart_install(tmp_path, http)
+    assert st == 0, err
+    assert (tmp_path / "carts" / "dm.moy" / "data.bin").read_bytes() == DATA
+    assert len(http.starts) > 1 and http.starts[0] == 0
+    assert http.starts == sorted(http.starts) and len(set(http.starts)) == len(http.starts)
+
+
+def test_a_download_stops_after_its_resumes_or_on_a_whole_answer(tmp_path):
+    """A download that gains nothing is asked for at most RESUMES times more
+    (here each break comes before a reader's gate fills), and an answer that
+    is not the rest (a 200: the server ignored the range) stops the install,
+    nothing kept."""
+    for http in (_BreakingWorker({}, every=5000), _BreakingWorker({}, every=200000, ranged=200)):
+        st, out, err = _big_cart_install(tmp_path, http)
+        assert st != 0 and any(ci.STOPPED in e for e in err), err
+        assert not (tmp_path / "carts" / "dm.moy").exists()
+        assert len(http.starts) <= ci.RESUMES + 2
 
 
 def test_an_install_s_downloads_are_the_http_worker_s_and_never_block(tmp_path):
@@ -439,7 +515,8 @@ def test_the_install_role_s_transport_is_the_worker_s_where_https_verifies(tmp_p
     assert isinstance(net, ci.Worker) and net.online() is True
     net.get("u", 10)
     net.stream("v", ci.WINDOW)
-    assert http.got == ["u"] and http.streamed == ["v"]
+    net.stream("w", ci.WINDOW, 1000)
+    assert http.got == ["u"] and http.streamed == ["v", "w"]
     http.tls = lambda: False
     ws.cart_net = MemNet({})
     assert InstallServer(ws).net(None) is ws.cart_net
@@ -479,16 +556,15 @@ class _Units:
     verb's frames (its bare yields)."""
 
     SLOW = (("os", ("mkdir", "rename", "remove", "rmdir")),
-            ("shelf", ("shelf_take",)), ("fs", ("_publish_bak", "_publish_mark")),
-            ("ci", ("save_record", "_write_atomic")), ("carts", ("adopt",)))
+            ("shelf", ("shelf_take", "adopt")), ("fs", ("_publish_bak", "_publish_mark")),
+            ("ci", ("save_record", "_write_atomic")))
 
     def __init__(self, monkeypatch, inst):
         self.now = 0
         self.frames = []
         self.depth = 0
         from runtime import moy_fs
-        mods = {"os": os, "shelf": ci._shelf, "ci": ci, "carts": ci._moy_carts(),
-                "fs": moy_fs}
+        mods = {"os": os, "shelf": ci._shelf, "ci": ci, "fs": moy_fs}
         for mod, names in self.SLOW:
             for name in names:
                 monkeypatch.setattr(mods[mod], name, self._unit(getattr(mods[mod], name)))
@@ -567,6 +643,28 @@ def test_a_landing_or_a_removal_stopped_partway_finishes(tmp_path):
     verb.close()
     assert not (tmp_path / "carts" / "dm.moy").exists()
     assert not os.listdir(tmp_path / "install") and inst.rescans[-1] == "dm.moy"
+    assert ci.load_record(inst.root()) == {}
+
+
+def test_a_removal_of_several_carts_writes_their_consents_once(tmp_path):
+    """`pkg.removed` over several folders takes each off the shelf and
+    forgets every consent in ONE write of the records: on a slow card that
+    write is most of a removal (the Guition S3's, about 0.6 s of 1 s)."""
+    repo = Repo(BASE)
+    for cid in ("aa", "bb", "cc"):
+        repo.add(cid, name=cid.upper(), moybyte={"permissions": ["internet"]})
+    inst, p, out, err = _pkg(tmp_path, repo)
+    assert done(p.install(["aa", "bb", "cc"], yes=True)) == 0, err
+    assert len(inst.prefs["consent"]) == 3
+    writes = []
+    put = inst.set
+    inst.set = lambda key, value: (writes.append(key), put(key, value))
+    for _ in pkg.through(pkg.removed(inst, "aa.moy", "bb.moy", "cc.moy")):
+        pass
+    assert writes == ["consent"], writes
+    assert not inst.prefs["consent"]
+    assert not any((tmp_path / "carts" / f).exists() for f in ("aa.moy", "bb.moy", "cc.moy"))
+    assert inst.rescans[-3:] == ["aa.moy", "bb.moy", "cc.moy"]
     assert ci.load_record(inst.root()) == {}
 
 

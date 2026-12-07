@@ -28,7 +28,8 @@
 //
 // BUILT-INS are dash's own (cd, echo, test, printf, read, set, export, jobs,
 // kill, ...), the C core over the kernel's tables and the store
-// (moy_sh_cmds.c: the file commands, ps, free, df, log, date, sleep, ...)
+// (moy_sh_cmds.c: the file commands, ps, free, df, log, date, sleep, ...;
+// ifconfig, nslookup and ping over the kernel's station and lwIP, moy_net.h)
 // and the commands of the console's services (`roles`), which the host serves
 // (`role`) and refuses with "needs the console" while the VM is stopped.
 //
@@ -114,6 +115,9 @@ typedef struct {
     // the console's service commands, NULL-terminated, and their server
     const char *const *roles;
     int (*role)(void *ctx, moy_sh_t *s, int argc, char **argv);
+    // which of the `n` service commands `names` this host serves: out[i]
+    // set to 0 for each it does not (`help` lists the rest); NULL, every one
+    void (*serves)(void *ctx, int n, const char *const *names, unsigned char *out);
     // memory and storage figures for free and df; reboot (never returns)
     int (*mem)(void *ctx, uint32_t out[6]);  // internal total/free, PSRAM total/free, heap total/free
     int (*df)(void *ctx, const char *path, uint64_t *total, uint64_t *free);
@@ -235,6 +239,10 @@ int moy_sh_interrupted(moy_sh_t *s);
 
 // The prompt to show now (PS1, or PS2 after MOY_SH_MORE), expanded, into out.
 size_t moy_sh_prompt(moy_sh_t *s, int more, char *out, size_t cap);
+// What a face writes before the prompt (or the line it echoes) where the
+// output's last line has no newline: a reversed `%` and the newline, as
+// zsh's mark, so the prompt starts its own line (moy_sh_face.c, moy_tty.c).
+#define MOY_SH_NO_NEWLINE "\x1b[0;7m%\x1b[0m\n"
 
 // A spawned program's or a role command's standard streams, while `spawn` or
 // `role` runs: fd 0 reads, 1 and 2 write, through the session's descriptors.

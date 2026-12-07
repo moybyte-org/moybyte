@@ -56,6 +56,21 @@ def _hex(v):
     return "#%02X%02X%02X" % (r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2)
 
 
+def _in(px, py, r):
+    return r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]
+
+
+class _DeskVerb:
+    """A desk menu's row: `fn(*args)`."""
+
+    def __init__(self, fn, *args):
+        self.fn = fn
+        self.args = args
+
+    def __call__(self):
+        self.fn(*self.args)
+
+
 class _NoDamage:
     """The column page's damage: the desk draws it whole whenever it draws."""
 
@@ -85,7 +100,7 @@ class _BackdropLayer(Layer):
     def __init__(self, wm):
         self.wm = wm
         self.ws = wm.ws
-        self._cat_at = [None, None, None]  # what `_cat_sig` was made at (`_column_sig`)
+        self._cat_at = [None, None, None, None]  # what `_cat_sig` was made at (`_column_sig`)
         self._cat_sig = None
         self._catalog = None          # the `_icon_catalog` `_cat_sig` was made of
         # The column's rects (`_icon_rects`), the quiet rectangles and the
@@ -115,6 +130,7 @@ class _BackdropLayer(Layer):
         self._mark = False            # the column could show its focus mark as it drew
         self._bar_owed = False        # the windows' chips moved since the cache's bar
         self._bar_stop = None         # the desk bar's stop the keys were on as it drew
+        self._bar_icons = None        # its status icons as the cache holds them (`status_stamp`)
         self._popped = False          # the column's last paint showed a popover
         self._pop = array("i", [0] * 4)
         self._col_at = None           # the `_icon_rects` `_col` was made of
@@ -191,6 +207,13 @@ class _BackdropLayer(Layer):
             self._bar_stop = stop
             self._bar_owed = True
             wm._desk_streak = 0
+        # The battery's or the Wi-Fi glyph's state moved: the cache's bar
+        # holds the old icons, so the bar is drawn again and taken in.
+        st = bl.status_stamp()
+        if st != self._bar_icons:
+            self._bar_icons = st
+            self._bar_owed = True
+            wm._desk_streak = 0
         if wm.full_cover() >= 0:
             # A full-screen window covers the desk, its bar and the shadows
             # cast on it: nothing here shows, so nothing is drawn. Leaving
@@ -245,23 +268,16 @@ class _BackdropLayer(Layer):
             # DRAG still restores every frame: there the window moves, so the
             # backdrop it uncovers is genuinely damaged.
             if wm._drag is None and wm._resize is None:
-                # A VISIBLE cursor whose drawn state changed forces the restore:
-                # the cursor sprite from the last paint is baked into the
-                # retained buffer, and skipping here left a trail of stale
-                # cursors across the desk (measured on the host: from the third
-                # consecutive moving frame on). Finger gestures keep the #155
-                # skip -- the cursor is hidden there, nothing to erase.
+                # A moving cursor restores nothing here: it puts back what lay
+                # under its last stamp in each buffer itself (`pointers.Under`),
+                # so a mouse's motion costs its own box, not the whole desk.
                 tile = self.ws.bar_layer.tile_on()
                 if tile != wm._tile_shown:
                     # a popover opened or closed over a bar item it selects:
                     # every buffer takes the item as it now stands
                     wm._tile_shown = tile
                     wm._desk_streak = 0
-                ptr = self.ws.ptr_state()
-                last = self.ws.last_ptr
-                cursor_live = ((ptr is not None and ptr[2])
-                               or (last is not None and last[2]))
-                if not (cursor_live and ptr != last) and not col \
+                if not col \
                         and wm._desk_streak >= wm.retained_n() and not wm._scrim_up():
                     wm._desk_painted = False   # untouched: windows may skip too
                     wm._damage_rects = ()      # the desk changed nowhere
@@ -293,7 +309,7 @@ class _BackdropLayer(Layer):
             wm._desk_clock()
             if bar.tile_on() != wm._desk_tile:
                 wm._outside_f = self.ws.frame_state.frames_drawn
-                bar.redraw_tile("desk")        # the cache holds the button's other state
+                bar.redraw_tile("desk", wm._desk_tile)   # the cache holds the item's other state
             return
         wm._desk_streak = 0
         wm._desk_painted = True
@@ -425,17 +441,18 @@ class _BackdropLayer(Layer):
     def _column_sig(self):
         """What the icon column takes from the apps and the roster: each
         tile's key, label and cart folder (`_icon_catalog`). Made again only
-        when the roster or a title moves (`CartManager.gen`, `titled`) or
-        the apps do, so a cart installed or removed that is no tile of the
+        when the roster or a title moves (`CartManager.gen`, `titled`), the
+        apps do or the kids desk turns on or off, so a cart installed or removed that is no tile of the
         column leaves the desk's cache whole: a live desk is a full repaint."""
         ws = self.ws
         carts = ws.carts
         at = self._cat_at
         n = len(getattr(ws, "app_layers", ()))
-        if at[0] != carts.gen or at[1] != carts.titled or at[2] != n:
+        if at[0] != carts.gen or at[1] != carts.titled or at[2] != n or at[3] != ws.kids_desk:
             at[0] = carts.gen
             at[1] = carts.titled
             at[2] = n
+            at[3] = ws.kids_desk
             cat = self._catalog = self._icon_catalog()
             self._cat_sig = tuple((key, label, c.get("path") if c else None)
                                   for key, label, c in cat)
@@ -478,7 +495,8 @@ class _BackdropLayer(Layer):
     # A static v1 column: PLAY (console mode, over the home), PROJECTS (the
     # home in a window, on Make), then the home's Apps tab: every registered
     # app (minus HIDDEN_APPS), then the installed app- and tool-typed carts no
-    # app claims (Notes; a kid's installed app). The column is a page of the
+    # app claims (Notes; a kid's installed app). The kids desk's is PLAY,
+    # PROJECTS (its Make) and its apps (`Home.shown_apps`). The column is a page of the
     # engine's (`desk_ui.tiles`, `ui.cards(look="column")`), which lays it
     # out, draws it and takes its keys and taps; the icons render before the
     # drag backdrop capture, so the drag cache carries them for free.
@@ -498,20 +516,12 @@ class _BackdropLayer(Layer):
         ws = self.ws
         out = [("play", "Play", None), ("projects", "Projects", None)]
         carts = ws.home.runs_here(ws.carts.all)
-        apps = getattr(ws, "app_layers", ())
-        for app in apps:
-            if app.id in self.HIDDEN_APPS or not getattr(app, "DESK_TILE", True):
-                continue
-            cart = None
-            for c in carts:
-                if app.is_app(c):
-                    cart = c
-                    break
-            if cart is None:
-                # No cart in the store carries it (a C3 Zero's store holds a
-                # handful): open_app could not open it, so it has no tile.
+        for app, cart in ws.home.shown_apps(carts):
+            if not getattr(app, "DESK_TILE", True):
                 continue
             out.append((app.id, str(ws.spine.app_title(app.id) or app.id.upper()), cart))
+        if ws.kids_desk:
+            return out
         for c in ws.home.unclaimed_apps(carts):
             cid = str(c.get("id") or c.get("title") or "")
             tail = cid.rsplit(".", 1)[-1]
@@ -724,6 +734,32 @@ class _BackdropLayer(Layer):
             elif cart is not None:
                 ws.open(cart)
 
+    def context(self, px, py):
+        """A right click or a long press on the desk (`InputPolicy.context`):
+        on a tile its menu, its name over Open; on the ground the desk's,
+        Appearance (its wallpaper and theme), a press held on the column
+        ending untapped. Not on its bar."""
+        ws = self.ws
+        if ws.bar_layer.bar_at("desk", px, py):
+            return False
+        for key, box, label_r, label, cart in self._icon_rects():
+            if _in(px, py, box) or _in(px, py, label_r):
+                rows = [("header", label.upper(), None, "", label),
+                        ("item", "OPEN", _DeskVerb(self._open_icon, key, cart), "play", "Open")]
+                break
+        else:
+            if ws.registered_app("appearance") is None:
+                return False
+            rows = [("item", "APPEARANCE", _DeskVerb(self._open_appearance), "palette", "Appearance")]
+        if self._host is not None:
+            self._host.press_end()
+        ws.menu_ui.open_at(rows, (px, py))
+        return True
+
+    def _open_appearance(self):
+        ws = self.ws
+        ws.spine.open_app(ws.app("appearance"))
+
     def focused(self):
         """The key of the tile the keys are on as the last frame drew the
         column (uit_cells), None where the column does not hold the focus."""
@@ -735,9 +771,15 @@ class _BackdropLayer(Layer):
 
     def handle_input(self, i):
         """The desk's keys (no window holds them): the column page's, its
-        tiles stepped and opened by its cards."""
+        tiles stepped and opened by its cards. While a window holds the
+        focus the keys its content declines reach here too, and the desk
+        takes none of them: a pass the column still owes (a press's frame
+        left unsettled under the window it opened) is no reason to repaint
+        the frame, every frame, under a window that covers the desk."""
         h = self._host
-        if h is not None and h.keys(i):
+        if h is None or self.wm.focus_key is not None:
+            return True
+        if h.keys(i):
             self._fed += 1
             self.ws.mark_dirty()
         return True
@@ -747,7 +789,12 @@ class _BackdropLayer(Layer):
             self.ws.bar_layer.handle_bar_tap("desk", px, py)
             return True
         h = self._host
-        if h is not None and h.point(px, py, click, self.ws.pointer.down):
+        if h is None:
+            return True
+        # A hover marks nothing on the column (no tile wears one): a mouse
+        # over the desk owes it no paint, and its shape is the engine's
+        # (`AppHost.cursor`).
+        if h.point(px, py, click, self.ws.pointer.down):
             self._fed += 1
             self.ws.mark_dirty()
         return True

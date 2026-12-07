@@ -152,6 +152,8 @@
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_heap_caps.h"
+#include "esp_rom_sys.h"
+#include "esp_timer.h"
 
 // The SHARED banded-flush engine (native/moy_flush, staged per board.toml).
 // It brings the FreeRTOS headers, the traceISR_EXIT_TO_SCHEDULER guard the
@@ -292,7 +294,7 @@ static int s_rot = 0;
 
 // --- the #190-cousin GAME FOLD (armed by DeviceCanvas.blit_game through
 // guition_panel; see that module's prose). While armed, the flush SYNTHESIZES
-// every band -- black bezels + the game pixels read STRAIGHT from the
+// every band -- the bezels + the game pixels read STRAIGHT from the
 // (scratch-snapshotted) game buffer, at any integer scale -- and the root
 // framebuffer is neither written by a composite nor read by the pump.
 //
@@ -307,21 +309,19 @@ static uint32_t s_fold_win_frames;     // folded flushes that shipped game-windo
 // THE GAME WINDOW (owner's insight, 2026-08-19: "it doesn't move double the
 // pixels -- the banding around the game never changes"). The panel's GRAM
 // persists, so the bezels only need shipping when they might have changed:
-// the FIRST folded flush after anything else goes full-screen (bezels black
-// + game), and every folded flush after it, same geometry, arms CASET/RASET
-// to just the game's physical rectangle (8-aligned -- the AXS draw-rounding)
-// and ships game bytes alone. For the stock viewport that is 240x320 =
+// the FIRST folded flush after anything else goes full-screen (the bezels
+// + game), and every folded flush after it, same geometry and bezel colour,
+// arms CASET/RASET to just the game's physical rectangle (8-aligned -- the
+// AXS draw-rounding) and ships game bytes alone. For the stock viewport that is 240x320 =
 // 153,600 B, a ~7.7ms transfer against the full frame's ~15.4 -- the flush
 // ceiling for play frames roughly doubles, and the synthesis halves with it.
 // Every flush (windowed or not) runs through one window state, full-panel by
 // default:
 static int s_win_x, s_win_y, s_win_w, s_win_h;   // physical rect this flush
 static int s_win_bands;                          // ceil(s_win_h / BAND_ROWS)
-// Whether the bezels currently on the glass belong to this fold geometry
-// (rot + viewport + scale). Set when a FULL folded flush ships; cleared by any
-// non-folded flush, a rot flip, or a geometry change.
-static bool s_bezels_valid;
-static int s_bez_rot, s_bez_ox, s_bez_oy, s_bez_vw, s_bez_vh, s_bez_scale;
+// What the glass holds outside the game (moy_fold_window): cleared by any
+// flush the fold does not decide, and by a rot flip.
+static moy_fold_glass_t s_glass;
 
 // This panel's half of the fold: the rotation and the window rect. The gather
 // itself is moy_fold_band_rot -- one body with the T-Deck's straight-through
@@ -394,11 +394,19 @@ static void moy_axs_require_idle(void) {
     }
 }
 
+// The boot animation's band in flight (moy_axs_kband): its data queued, the
+// bus held until the ISR has sent it.
+static spi_transaction_t s_kband_t;
+static volatile bool s_kband_busy;
+static bool s_kband_held;
+
 // SPI post-transfer callback, ISR context: count BAND completions only. The
 // command/param/header polling transmits also come through here, so bands mark
 // themselves via trans->user.
 static IRAM_ATTR void moy_axs_post_cb(spi_transaction_t *t) {
-    if (t->user != NULL) {
+    if (t == &s_kband_t) {
+        s_kband_busy = false;
+    } else if (t->user != NULL) {
         // The counting and the feeder wake are the engine's, static inline so
         // this callback keeps its IRAM placement.
         moy_flush_band_done_from_isr();
@@ -502,30 +510,12 @@ static esp_err_t moy_axs_arm_window_acquired(int x, int y, int w, int h) {
     return moy_axs_cmd_acquired(0x2B, p, 4);            // RASET
 }
 
-// The fold geometry's physical rect, 8-aligned outward (the AXS draw-rounding;
-// the synthesis paints any alignment sliver black). Writes s_win_*.
-static void moy_axs_set_game_window(void) {
-    // The LOGICAL rect the fold paints -- the game rectangle at its scale, not
-    // the game's own size. The two differ only above scale 1.
-    const int lw = moy_fold.vw * moy_fold.scale;
-    const int lh = moy_fold.vh * moy_fold.scale;
-    const int lx = moy_fold.ox, ly = moy_fold.oy;
-    int px0, pw, py0, ph;
-    if (s_rot == 0) {
-        px0 = ly;                                 pw = lh;
-        py0 = MOY_AXS_PANEL_H - lx - lw;          ph = lw;
-    } else {
-        px0 = MOY_AXS_PANEL_W - ly - lh;          pw = lh;
-        py0 = lx;                                 ph = lw;
-    }
-    int px1 = (px0 + pw + 7) & ~7;
-    int py1 = (py0 + ph + 7) & ~7;
-    px0 &= ~7;
-    py0 &= ~7;
-    if (px1 > MOY_AXS_PANEL_W) { px1 = MOY_AXS_PANEL_W; }
-    if (py1 > MOY_AXS_PANEL_H) { py1 = MOY_AXS_PANEL_H; }
-    s_win_x = px0; s_win_w = px1 - px0;
-    s_win_y = py0; s_win_h = py1 - py0;
+// The fold geometry's physical rect, 8-aligned outward (the AXS
+// draw-rounding; the synthesis paints any alignment sliver black), or the
+// whole panel. Writes s_win_*.
+static void moy_axs_set_window(const int *r) {
+    s_win_x = r[0]; s_win_w = r[2];
+    s_win_y = r[1]; s_win_h = r[3];
     s_win_bands = (s_win_h + MOY_AXS_BAND_ROWS - 1) / MOY_AXS_BAND_ROWS;
 }
 
@@ -684,6 +674,136 @@ int moy_axs_kpresent(void) {
     return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
 }
 
+// Until the band in flight has been sent, and the bus given back. A band
+// the ISR never finishes (a second) leaves its bus held: the panel is gone.
+static esp_err_t moy_axs_kband_land(void) {
+    if (!s_kband_held) {
+        return ESP_OK;
+    }
+    int64_t until = esp_timer_get_time() + 1000000;
+    while (s_kband_busy && esp_timer_get_time() < until) {
+        esp_rom_delay_us(10);
+    }
+    if (s_kband_busy) {
+        return ESP_ERR_TIMEOUT;
+    }
+    s_kband_held = false;
+    spi_device_release_bus(s_dev);
+    return ESP_OK;
+}
+
+// Ship `src`, a whole logical frame in wire order, full-screen without the
+// GIL: the previous frame waited out first, this one too when `wait` (its own
+// error then, else the previous frame's). The kernel's frames: first light,
+// the floor, the boot animation (moy_boot.h's THE BOOT ANIMATION).
+int moy_axs_kblit(const uint16_t *src, bool wait) {
+    if (!s_dev_up) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t landed = moy_axs_kband_land();
+    if (landed != ESP_OK) {
+        return landed;
+    }
+    moy_flush_kdrain();
+    esp_err_t e = moy_flush_take_err();
+    moy_fold_consume();
+    s_glass.valid = false;
+    moy_axs_set_full_window();
+    moy_flush_kick((const uint8_t *)src, s_win_h);
+    if (!wait) {
+        return e;
+    }
+    bool ok = moy_flush_kdrain();
+    e = moy_flush_take_err();
+    return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
+}
+
+// The boot animation's hold on the glass (moy_flush.h's THE LEND): lent to
+// the calling task, and handed back a frame the console showed meanwhile at a
+// time (NULL: none, and the console's again).
+void moy_axs_klend(void) {
+    moy_flush_lend();
+}
+
+const uint16_t *moy_axs_kback(void) {
+    if (moy_axs_kband_land() != ESP_OK) {
+        return NULL;
+    }
+    int rows;
+    return (const uint16_t *)moy_flush_lend_back(&rows);
+}
+
+// The second bounce slot only: kband turns the window into the first, a
+// copy, so the player's one band is free again when kband returns.
+uint8_t *moy_axs_kslot(int i, size_t *n) {
+    return i == 0 ? moy_flush_slot(1, n) : NULL;
+}
+
+// The boot animation's band, by the task the engine is lent to, its feeder
+// idle: the LOGICAL `w` x `rows` window at (x, y), its rows packed at `px`,
+// turned onto the portrait glass into a bounce slot (moy_fold_turn) and
+// written as a window of its own under one CS assertion, its data by DMA:
+// it returns once the band is queued, `px` free, and the next band is
+// drawn while this one goes out (the next band, kblit and kback wait it
+// out before the slot is written again). Its corners fall on the 8-pixel grid THE GAME
+// WINDOW rounds to. The card has a bus of its own here, so no store lock.
+int moy_axs_kband(const uint16_t *px, int x, int y, int w, int rows) {
+    if (!s_dev_up) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (((x | y | w | rows) & 7) != 0 || w <= 0 || rows <= 0
+        || x + w > MOY_AXS_W || y + rows > MOY_AXS_H
+        || (size_t)w * (size_t)rows * 2u > (size_t)MOY_AXS_BAND_BYTES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!moy_flush_kdrain()) {
+        return ESP_ERR_TIMEOUT;
+    }
+    const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+    // The first slot, once the band before has left it: the second is the
+    // player's (moy_axs_kslot).
+    uint16_t *slot = (uint16_t *)moy_flush.bounce[0];
+    esp_err_t err = moy_axs_kband_land();
+    if (err != ESP_OK) {
+        return err;
+    }
+    int r[4];
+    moy_fold_turn(slot, px, x, y, w, rows, &geom, r);
+    err = spi_device_acquire_bus(s_dev, portMAX_DELAY);
+    if (err != ESP_OK) {
+        return err;
+    }
+    s_glass.valid = false;
+    err = moy_axs_arm_window_acquired(r[0], r[1], r[2], r[3]);
+    if (err == ESP_OK) {
+        spi_transaction_t hdr = { 0 };
+        hdr.length = 32;
+        hdr.tx_buffer = s_pix_hdr;
+        hdr.flags = SPI_TRANS_CS_KEEP_ACTIVE;
+        err = spi_device_polling_transmit(s_dev, &hdr);
+        if (err == ESP_OK) {
+            memset(&s_kband_t, 0, sizeof(s_kband_t));
+            s_kband_t.length = (size_t)w * (size_t)rows * 2u * 8u;
+            s_kband_t.tx_buffer = slot;
+            s_kband_t.flags = SPI_TRANS_MODE_QIO;
+            s_kband_busy = true;
+            err = spi_device_queue_trans(s_dev, &s_kband_t, portMAX_DELAY);
+            if (err == ESP_OK) {
+                s_kband_held = true;
+                return ESP_OK;
+            }
+            s_kband_busy = false;
+            moy_axs_cs_close_acquired();    // the header left CS held
+        }
+    }
+    spi_device_release_bus(s_dev);
+    return err;
+}
+
+int moy_axs_kland(void) {
+    return moy_axs_kband_land();
+}
+
 // The light at `level` (moy_light.h: 0 off, 255 full; see BACKLIGHT above).
 void moy_axs_kbacklight(int level) {
     moy_light_ledc_set(MOY_AXS_PIN_BL, false, level);
@@ -718,7 +838,7 @@ static mp_obj_t moy_axs_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
         moy_fold_reset();
         s_cs_open = false;
         s_fault = 0;
-        s_bezels_valid = false;
+        s_glass.valid = false;
         moy_axs_set_full_window();
         return mp_const_none;
     }
@@ -813,7 +933,7 @@ static esp_err_t moy_axs_frame_begin(void) {
     }
     if (err != ESP_OK) {
         // Whatever is on the glass is no longer a picture this fold laid.
-        s_bezels_valid = false;
+        s_glass.valid = false;
     }
     return err;
 }
@@ -885,31 +1005,14 @@ static void moy_axs_frame_end(bool ok) {
 // MP-side: decide THIS frame's window before handing it to the engine.
 //
 // Consume the one-shot fold arm FIRST -- the window decision needs it (THE
-// GAME WINDOW above): a folded flush whose geometry matches the bezels already
-// on the glass ships the game rect alone; the first folded flush (or any
-// geometry/rot change) ships full-screen to lay the bezels; a non-folded flush
-// is always full-screen and invalidates them. Runs with the feeder IDLE (every
-// caller drains first), which is what keeps the fold/bezel history race-free.
+// GAME WINDOW above; the decision is moy_fold_window's, moy_fold.h). Runs
+// with the feeder IDLE (every caller drains first), which is what keeps the
+// fold/bezel history race-free.
 static void moy_axs_decide_window(void) {
-    bool windowed = false;
-    if (moy_fold_consume()) {
-        if (s_bezels_valid && s_bez_rot == s_rot
-                && s_bez_ox == moy_fold.ox && s_bez_oy == moy_fold.oy
-                && s_bez_vw == moy_fold.vw && s_bez_vh == moy_fold.vh
-                && s_bez_scale == moy_fold.scale) {
-            windowed = true;
-        } else {
-            s_bez_rot = s_rot;
-            s_bez_ox = moy_fold.ox; s_bez_oy = moy_fold.oy;
-            s_bez_vw = moy_fold.vw; s_bez_vh = moy_fold.vh;
-            s_bez_scale = moy_fold.scale;
-            s_bezels_valid = true;      // this full flush lays them
-        }
-    } else {
-        s_bezels_valid = false;
-    }
-    if (windowed) {
-        moy_axs_set_game_window();
+    const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+    int r[4];
+    if (moy_fold_window(&s_glass, moy_fold_consume(), &geom, 8, r)) {
+        moy_axs_set_window(r);
         s_fold_win_frames++;
     } else {
         moy_axs_set_full_window();
@@ -1222,7 +1325,7 @@ static mp_obj_t moy_axs_snap_stats(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_axs_snap_stats_obj, moy_axs_snap_stats);
 
 // disarm_fold(back_fb) -- an overlay is about to paint the root: perform the
-// SKIPPED composite (black bezels + the game rect at scale) into framebuffer
+// SKIPPED composite (the bezels + the game rect at scale) into framebuffer
 // `back_fb` so the overlay lands on a current picture, and clear the arm. The
 // frame then flushes through the ordinary rotate path.
 static mp_obj_t moy_axs_disarm_fold(mp_obj_t back_in) {
@@ -1280,7 +1383,10 @@ static mp_obj_t moy_axs_fold_test(mp_obj_t back_in) {
         if (pass == 0) {
             moy_axs_set_full_window();
         } else {
-            moy_axs_set_game_window();
+            const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+            int r[4];
+            moy_fold_window_rect(&geom, 8, r);
+            moy_axs_set_window(r);
         }
         for (int k = 0; k < s_win_bands; k++) {
             int y = k * MOY_AXS_BAND_ROWS;
@@ -1313,7 +1419,7 @@ static mp_obj_t moy_axs_set_rot(mp_obj_t v_in) {
     moy_flush_drain();         // never flip mid-frame
     moy_axs_require_idle();
     s_rot = (int)v;
-    s_bezels_valid = false;
+    s_glass.valid = false;
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_set_rot_obj, moy_axs_set_rot);

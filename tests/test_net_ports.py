@@ -89,13 +89,15 @@ def _match(clock, a, b):
     """A and B in a live match on Brick Siege, A hosting: A's session."""
     for lk in (a, b):
         lk.start()
-        lk.announce("Brick Siege", 0)
-    clock.advance(10)
-    a.poll()
-    b.poll()
-    a.state = b.state = 1
     wsa, wsb = _Ws(), _Ws()
-    a.offer(wsa, "Brick Siege")
+    assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
+    clock.advance(10)
+    b.poll(wsb)
+    p = b.sessions_for("moybyte.brick_siege", "Brick Siege")[0]
+    assert b.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    a.poll(wsa)
+    b.poll(wsb)
+    assert a.lobby_start(wsa)
     b.poll(wsb)
     assert wsa.netplay is not None and a.state == 2
     return wsa.netplay
@@ -173,7 +175,8 @@ def test_port_0_is_the_wire_net_send_always_spoke():
     a.net.send({"x": 1})
     assert sent == [bytes([P.PROTO, P.T_MSG]) + b'{"x": 1}']
     assert a.open_port(3) == 0 and a.port_send(3, b"hey") == 0
-    assert sent[1] == bytes([P.PROTO, P.T_PORT, 3, 0]) + b"hey"
+    # THE PORT WIRE (moy_match.h): a port's frame says protocol 3
+    assert sent[1] == bytes([P.PROTO_OLD, P.T_PORT, 3, 0]) + b"hey"
     assert a.port_send(0, b"x") == P.PORT_BAD, "port 0 is net.send's"
 
 
@@ -350,3 +353,90 @@ def test_a_live_match_narrows_the_ports_and_never_the_game_s_net_send(two):
     a.stop()
     clock.advance(1000)
     assert _writes(41, h, P.PORT_BURST + 1)[-1] == H.BUSY, "outside a match: the port's own"
+
+
+def _header(name):
+    import re
+    from pathlib import Path
+    head = (Path(__file__).resolve().parents[1] / "native" / "moy_play" / "moy_match.h").read_text()
+    return int(re.search(r"#define MOY_MATCH_%s (\d+)" % name, head).group(1))
+
+
+def test_a_console_whose_port_hears_company_probes_no_channel(two):
+    """A free console visits a probe channel one beacon tick in PROBE_EVERY,
+    deaf to its home channel meanwhile; one whose open port queued a frame in
+    the last PORT_HOLD_MS stays home, where the Zero buttons talking to it
+    are (#85), and probes again once they have been quiet that long."""
+    _air, clock, a, b = two
+    beacon, hold = _header("BEACON_MS"), _header("PORT_HOLD_MS")
+    _open(41, "port=42")
+
+    def ticks(n, talk):
+        chans = []
+        for i in range(n):
+            if talk:
+                assert b.port_send(42, b"MPJ\x01ZERO") == 0
+            clock.advance(beacon)
+            _hear(a)
+            chans.append(a.wlan.ch)
+        return chans
+
+    assert set(ticks(8, False)) != {1}, "a lone console probes"
+    while a.wlan.ch != 1:
+        clock.advance(beacon)
+        _hear(a)
+    b.start()
+    assert b.open_port(42) == 0
+    assert set(ticks(12, True)) == {1}, "company on a port holds the channel"
+    quiet = ticks(hold // beacon + 8, False)
+    assert set(quiet[:hold // beacon]) == {1} and set(quiet) != {1}
+
+
+def test_a_port_talks_with_a_console_a_protocol_apart(two):
+    """A port is a datagram socket between programs, not a match: its frames
+    say protocol 3, which a console a protocol older hears (a Zero's page
+    running the page an older image names), and a frame saying 3 or 4 is
+    heard, as Moy Party Pack between them needs (THE PORT WIRE,
+    moy_match.h)."""
+    air, clock, a, b = two
+    h = _open(41, "port=42")
+    assert b.start() and b.open_port(42) == 0
+    real, says = air.carry, []
+
+    def as_of(src, dst, payload):        # b's port frames say says[0]
+        if src == B_MAC and payload[1:2] == bytes([P.T_PORT]):
+            payload = bytes([says[0]]) + payload[1:]
+        real(src, dst, payload)
+    air.carry = as_of
+    for proto in (P.PROTO_OLD, P.PROTO):
+        says[:] = [proto]
+        assert b.port_send(42, b"MPJ\x04WEB") == 0
+        _hear(a)
+        got = _records(_as(41, lambda: H.read(41, h, 512)))
+        assert got == [(B_MAC, 42, b"MPJ\x04WEB")], "a port frame saying %d is heard" % proto
+    b.radio.inbox.clear()
+    assert _as(41, lambda: H.write(41, h, b"MPH\x00\x00HOST")) == 9
+    sent = [p for _m, p in b.radio.inbox if p[1:2] == bytes([P.T_PORT])]
+    assert [p[0] for p in sent] == [P.PROTO_OLD], "a port frame says 3"
+    _hear(b)
+    assert b.port_take(42) == (A_MAC, b"MPH\x00\x00HOST")
+
+
+def test_a_port_s_owner_says_whether_its_game_still_takes_players(two):
+    """`dev_set(h, "gather=0")` once the port's game is under way, `gather=1`
+    back in its lobby: the link hears it (moy_match_port_gather, THE
+    GATHER), `dev_get(h, "gather")` reads it, a port opens taking players,
+    and a word the port does not take is BAD."""
+    _air, _clock, a, _b = two
+    said = []
+    real = a.port_gather
+    a.port_gather = lambda port, on: said.append((port, on)) or real(port, on)
+    h = _open(41, "port=42")
+    assert _as(41, lambda: H.get(41, h, "gather")) == 1
+    assert _as(41, lambda: H.set(41, h, "gather=0")) in (None, 0)
+    assert _as(41, lambda: H.get(41, h, "gather")) == 0
+    assert _as(41, lambda: H.set(41, h, "gather=1")) in (None, 0)
+    assert said == [(42, False), (42, True)]
+    assert _as(41, lambda: H.set(41, h, "gather=2")) == H.BAD
+    assert _as(41, lambda: H.set(41, h, "rate=3")) == H.BAD
+    assert said == [(42, False), (42, True)]

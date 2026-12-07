@@ -85,8 +85,9 @@ def _pins(page, timeout=3.0, want=None):
 
 
 def _level(board, n):
+    at = len(board.log())
     board.say("level %d" % n)
-    line = board.wait_line("LEVEL %d " % n, after=len(board.log()))
+    line = board.wait_line("LEVEL %d " % n, after=at)
     _tag, _n, lv, mode = line.split()
     return int(lv), int(mode)
 

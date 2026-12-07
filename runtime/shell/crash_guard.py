@@ -18,6 +18,8 @@ to work, so the evidence outlives the death:
     arm(id)   -> strike++, remember `id` as OPEN, persist    (before the cart runs)
     frame()   -> after HEAL_FRAMES painted frames: heal()
     heal()    -> strike = 0, OPEN = None, persist
+                 (also at the exit of a run that drew a frame and
+                  stopped on no error: Player.release_world)
     disabled(id) -> strikes >= STRIKES
     forgive(id)  -> strikes = 0                              (the kid edited the CODE)
 
@@ -48,7 +50,9 @@ roles: `Project.commit_code` -> `Spine.forgive_app` /
 because code is the only edit that can change whether the cart hangs or faults;
 the reasoning is in `forgive_app`. A wallpaper has one more way back: picking it
 again in Appearance is the kid saying "try again", and the pick
-(`Appearance.change`) forgives it before it compiles.
+(`Appearance.change`) forgives it before it compiles. A built-in comes back
+with the firmware that brings a newer version of it: the boot's seed rewrites
+it, and `Spine.forgive_reseeded` forgives it in both roles, as new code.
 
 ## What it costs, stated plainly
 

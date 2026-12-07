@@ -233,7 +233,7 @@ def _open(ws, title):
     for i, c in enumerate(ws.launcher.items):
         if c["title"] == title:
             ws.launcher.sel = i
-            ws.open()
+            ws.open(plan="solo")
             return
     # Not in the launcher run-grid (a WALLPAPER leaves it, spec shell_ux_v1.md): still a
     # real editable cart in the store, so open it by reference (as ws.open() does).

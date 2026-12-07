@@ -60,6 +60,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]
@@ -357,6 +358,15 @@ api = ["http", "ble"]
 pins = {clk = 18, cmd = 19, d0 = 14, d1 = 15, d2 = 16, d3 = 17, reset = 54}
 
 [[hardware.resource]]
+name = "battery"
+check = "battery"
+class = "class"
+api = "battery"
+pins = {adc = 20}
+ratio = 3
+hold_mv = 4150
+
+[[hardware.resource]]
 name = "camera"
 check = "none"
 check_why = "no camera is fitted on the bench"
@@ -376,7 +386,7 @@ pins = []
 name = "gpio"
 check = "lease"
 class = "lease"
-pins = [0, 1, 2, 3, 4, 5, 6, 20, 21, 22, 23, 28, 29, 30, 31, 45, 46, 47, 48, 49, 50, 51, 52]
+pins = [0, 1, 2, 3, 4, 5, 6, 21, 22, 23, 28, 29, 30, 31, 45, 46, 47, 48, 49, 50, 51, 52]
 
 [[hardware.resource]]
 name = "uart1"
@@ -416,6 +426,15 @@ unless denied here. The denial below is what the old hand-written cp list in
 build.sh silently encoded; now it is a decision with a reason someone can
 check. (native/p4/ has no micropython.cmake of its own, so this scan never
 sees it -- that tier is the second source, [native.p4] below.)"""
+
+[[native.shared.take]]
+module = "moy_usb"
+why = """
+The `usb` device API's host (native/moy_usb/moy_usb.h) on the high-speed OTG
+port, and the console's own USB keyboards, mice and pads (docs/controllers.md),
+on from the start: the dev channel is elsewhere, so the port is the host's.
+The drive (moy_usbdisk), where this board takes it, shares the port and its
+PHY (moy_usb_phy.h)."""
 
 [[native.shared.take]]
 module = "moy_usbdisk"
@@ -653,7 +672,15 @@ files = ["device_wifi.py"]
 why = "The WLAN service the console's Settings WIFI panel and the OTA check ride."
 
 [[modules.device.group]]
-files = ["moy_ota.py", "moy_ota_health.py"]
+files = ["battery.py"]
+why = """
+The battery's gauge (#130): J4's cell on GPIO20 behind R92 200K / R93 100K,
+read through the ADC into the console's `battery_level`. At the ETA6098's
+4.2 V hold (`hold_mv`) the charger holds the node, so the board is on USB and
+the gauge answers no level and `battery_charging` True."""
+
+[[modules.device.group]]
+files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_c6.py"]
 why = """
 The OTA updater (#53). Board-agnostic: its update directory is a constructor
 argument (run_desktop passes a path on the internal VFS: a card can be pulled
@@ -662,14 +689,15 @@ end to end on this board's glass 2026-08-02.
 The updater itself is the kernel's (native/moy_net/moy_ota.c: the streaming
 HTTP(S) client the updater and Get Carts fetch through, the signature, the
 slot); moy_ota.py is its Settings face and the identity, moy_ota_health.py the
-boot verdict and the rollback confirm the frame loop drives."""
+boot verdict and the rollback confirm the frame loop drives, and moy_ota_c6.py
+the companion C6's updater, which a board without the radio does not stage."""
 
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers: PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""

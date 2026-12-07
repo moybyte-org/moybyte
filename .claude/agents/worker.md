@@ -25,8 +25,13 @@ Cost is turns × context: every turn re-reads everything so far.
 - Run only FOCUSED tests: the files your change touches and the tests that
   cover them (`pytest tests/x.py -k name`, at most `-n 4`), plus the browser
   e2e of a page you changed. Never the full host suite, `tools/preflight.sh`
-  or `tools/board.py pass`: the main session runs one preflight and one
-  board pass over each batch (owner, 2026-11-25).
+  or a full `tools/board.py pass`, even where a brief asks for one: the main
+  session runs one preflight and one board pass over each batch (owner,
+  2026-11-25, and again 2026-12-04). On glass, test your feature only: flash
+  your image to the boards your brief gives you (`tools/board.py BOARD flash
+  --build`) and run the checks that cover your change (`tools/board.py pass
+  BOARD --skip-build -k <your tests>`, or the one `py`/`tap`/`shot` that
+  shows it working).
 
 Work only in your worktree (`tools/worktree.py new NAME` makes one that builds
 and tests as it is). Your shell's working directory resets to the MAIN checkout
@@ -35,10 +40,10 @@ there: `cd <your worktree> && …` in the same command, or use absolute paths,
 every time, for edits, builds, tests and git alike. Before your first commit,
 check `git -C <main checkout> status` shows nothing of yours. Commit by
 pathspec, one commit per landed outcome. When the phase is done, push your
-branch and open a pull request to `dev` (`gh pr create --base dev`) whose body
-is your report and names the issues it touches (`Refs #N`: dev is not the
+branch and open a merge request to `dev` (`glab mr create -R moybyte-group/moybyte
+--target-branch dev`) whose description is your report and names the issues it touches (`Refs #N`: dev is not the
 default branch, so a `Closes` there closes nothing); never merge it and never push `dev` or `master`: the main
-session lands pull requests in batches behind one preflight (owner,
+session lands merge requests in batches behind one preflight (owner,
 2026-11-24). Release nothing, create no repository, change no settings. No model
 identifiers in commits or files. Comments and docs state what IS; the story goes
 in the commit message.
@@ -50,6 +55,6 @@ print or copy the OTA signing key.
 Spawn no sub-agents.
 
 When the phase is done, or when you are blocked, stop and report (and open the
-pull request when done): the commits, what
+merge request when done): the commits, what
 you decided and why, which tests you ran and their results, and what is left for the next
 phase, written so a fresh agent could pick it up from your report alone.

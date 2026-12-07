@@ -452,6 +452,7 @@ def test_harpoon_pop_awards_its_badges_as_it_plays(tmp_path):
     ws = build_ws(tmp_path)
     try:
         open_cart(ws, "Harpoon Pop")
+        ws.ns["menu"] = 0                   # past the title menu, into play
         drv = make_drv(ws)
         drv.frame(1 / 30)
         del ws.ns["bubbles"][:]             # the arena cleared

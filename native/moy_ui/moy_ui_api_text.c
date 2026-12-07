@@ -202,6 +202,23 @@ static void view_aim(moy_ui_ctx_t *c, moy_ui_keep_t *k, const moy_ui_keep_t *k0,
     }
 }
 
+// The columns cut off at the left after `notches` of the wheel across from
+// `left`: MOY_UI_WHEEL_COLS a notch, never past where the longest of the
+// lines `L` shows its end in `cols` columns, nor before the first.
+static int32_t view_pan(const moy_ui_lines_t *L, int32_t left, int32_t notches, int cols, int sgr) {
+    int32_t most = 0;
+    for (int32_t i = 0; i < L->n; i++) {
+        size_t n = 0;
+        const uint8_t *p = L->get(L->src, i, &n);
+        int32_t k = p != NULL ? moy_ui_text_cols(p, (uint32_t)n, sgr) : 0;
+        most = k > most ? k : most;
+    }
+    most -= cols;
+    int32_t to = left + notches * MOY_UI_WHEEL_COLS;
+    to = to > most ? most : to;
+    return to < 0 ? 0 : to;
+}
+
 // MOY_UI_TXF_UI: the lines as paragraphs of prose in the ui face.
 static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                           const moy_ui_lines_t *L, const int32_t *opt, const moy_ui_over_t *o,
@@ -392,9 +409,11 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
         // frame's pieces, so a frame that keeps them draws neither
         int r = opt[MOY_UI_TXO_PAPER], band = r > pad ? r : pad;
         if (2 * band < b.h) {
-            text_paper(c, s, b, r, band);
+            moy_ui_box_t sheet = b;
             b.y = (int16_t)(b.y + band);
             b.h = (int16_t)(b.h - 2 * band);
+            mua_floor_late(c, mua_hash(id.p, id.n, TEXT_SALT), STOP_PAGE, 0, b, sheet);
+            text_paper(c, s, sheet, r, band);
         }
     }
     int wrap = opt[MOY_UI_TXO_WRAP] != 0, syn = opt[MOY_UI_TXO_SYNTAX];
@@ -498,6 +517,13 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
     v[MOY_UI_TV_TOP] = scroll / lh;
     v[MOY_UI_TV_OFF] = scroll % lh;
     v[MOY_UI_TV_LEFT] = wrap || opt[MOY_UI_TXO_LEFT] < 0 ? 0 : opt[MOY_UI_TXO_LEFT];
+    if (w != NULL) {
+        w->pan = opt[MOY_UI_TXO_PAN] && !wrap;
+        if (w->wheel_x && w->pan) {
+            v[MOY_UI_TV_LEFT] = view_pan(L, v[MOY_UI_TV_LEFT], w->wheel_x, cols, sgr);
+        }
+        w->wheel_x = 0;
+    }
     v[MOY_UI_TV_CARET_ROW] = opt[MOY_UI_TXO_CARET_LINE];
     v[MOY_UI_TV_CARET_COL] = opt[MOY_UI_TXO_CARET_COL];
     v[MOY_UI_TV_SEL_R0] = opt[MOY_UI_TXO_SEL_R0];
@@ -683,6 +709,12 @@ int moy_ui_api_text_at(const moy_ui_ctx_t *c, moy_ui_span_t id, int px, int py,
     out[0] = w->line[i];
     out[1] = col;
     return 1;
+}
+
+int32_t moy_ui_api_text_left(const moy_ui_ctx_t *c, moy_ui_span_t id) {
+    const moy_ui_tview_t *w =
+        moy_ui_text_view_of(c->inst, c, mua_hash(id.p, id.n, TEXT_SALT), 0);
+    return w != NULL && w->lh > 0 ? w->left : -1;
 }
 
 int moy_ui_api_text_aim(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t line, int32_t lines) {

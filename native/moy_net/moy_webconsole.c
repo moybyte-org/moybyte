@@ -11,6 +11,7 @@
 // (moy_net_link); elsewhere (the Zero, the host) the caller names the address
 // it serves on.
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

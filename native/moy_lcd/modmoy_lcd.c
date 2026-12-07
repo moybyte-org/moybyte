@@ -176,6 +176,7 @@
 #include "soc/spi_periph.h"
 #endif
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 // The SHARED banded-flush engine (native/moy_flush, staged per board.toml).
 // It brings the FreeRTOS headers, the traceISR_EXIT_TO_SCHEDULER guard the
@@ -269,6 +270,7 @@ _Static_assert(MOY_LCD_BAND_BYTES <= 32768,
 
 // ST7789 command bytes used directly (the ones esp_lcd's driver does not send).
 #define CMD_NORON     0x13
+#define CMD_NOP       0x00
 #define CMD_CASET     0x2A
 #define CMD_RASET     0x2B
 #define CMD_RAMWR     0x2C
@@ -333,6 +335,7 @@ static uint8_t s_madctl;
 // never across a drain that lets the GIL go.
 static volatile int s_sd_guard;
 static void moy_lcd_sd_gate(int on);
+static moy_mutex_t *s_turn;         // THE BUS'S TURN, below
 
 // THE BOARD'S HALF of the engine (moy_flush.h): the ST7789/esp_lcd transport,
 // which is the one thing Phase C said the two S3 panels can never share. All
@@ -413,7 +416,7 @@ static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
 };
 #else
 static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
-    { CMD_NORON,    0,  10, {0} },
+    { CMD_NORON,    0,   0, {0} },
     { CMD_B6,       2,   0, {0x0A, 0x82} },
     { CMD_PORCTRL,  5,   0, {0x0C, 0x0C, 0x00, 0x33, 0x33} },
     { CMD_GCTRL,    1,   0, {0x35} },
@@ -550,6 +553,13 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     };
     MOY_LCD_TRY(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)MOY_LCD_SPI_HOST,
                                            &io_cfg, &s_io), "panel_io_spi");
+    if (s_turn == NULL) {
+        moy_mutex_t *turn = moy_kalloc(sizeof *turn, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+        if (turn != NULL) {
+            moy_mutex_init(turn, true);
+            s_turn = turn;
+        }
+    }
 
     esp_lcd_panel_dev_config_t panel_cfg = {
         // No panel reset GPIO: the T-Deck wires none and the CoreS3's is its
@@ -563,10 +573,14 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     };
     MOY_LCD_TRY(esp_lcd_new_panel_st7789(s_io, &panel_cfg, &s_panel), "panel_st7789");
 
+    // The panel's waits are its datasheet's and no more: 120 ms from a
+    // software reset to SLPOUT, which a panel left awake by a warm restart
+    // needs (esp_lcd waits 20 of it), 5 ms after SLPOUT (esp_lcd waits 100),
+    // and none after any other command, DISPON included: the glass stays
+    // dark until first light has drawn a whole frame.
     MOY_LCD_TRY(esp_lcd_panel_reset(s_panel), "reset");
-    vTaskDelay(pdMS_TO_TICKS(120));                 // the fork waits 120ms; esp_lcd waits 20
+    vTaskDelay(pdMS_TO_TICKS(100));
     MOY_LCD_TRY(esp_lcd_panel_init(s_panel), "init");   // SLPOUT + MADCTL + COLMOD
-    vTaskDelay(pdMS_TO_TICKS(10));
 
     #ifdef MOY_LCD_PANEL_ILI9342
     // The ILI9342C is landscape-native: the BGR bit alone, 0x08 (M5GFX's
@@ -590,7 +604,6 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
 
     MOY_LCD_TRY(esp_lcd_panel_invert_color(s_panel, true), "invert");   // INVON
     MOY_LCD_TRY(esp_lcd_panel_disp_on_off(s_panel, true), "disp_on");
-    vTaskDelay(pdMS_TO_TICKS(120));
     return ESP_OK;
 }
 
@@ -608,20 +621,56 @@ uint16_t *moy_lcd_kfb(void) {
     return (uint16_t *)s_fbs[0];
 }
 
-// show(0) without the GIL: kick framebuffer 0 and wait it out.
-int moy_lcd_kpresent(void) {
+// Ship `src`, a whole frame in the panel's wire order, without the GIL: the
+// previous frame waited out first, this one too when `wait` (its own error
+// then, else the previous frame's). The kernel's frames: first light, the
+// floor, the boot animation (moy_boot.h's THE BOOT ANIMATION), which draws
+// into buffers of its own while the console draws into s_fbs.
+static esp_err_t moy_lcd_kband_land(void);
+
+int moy_lcd_kblit(const uint16_t *src, bool wait) {
     if (s_panel == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
+    esp_err_t landed = moy_lcd_kband_land();
+    if (landed != ESP_OK) {
+        return landed;
+    }
     moy_flush_kdrain();
-    (void)moy_flush_take_err();
+    esp_err_t e = moy_flush_take_err();
     moy_fold_consume();
     moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick(s_fbs[0], MOY_LCD_H);
+    moy_flush_kick((const uint8_t *)src, MOY_LCD_H);
     moy_store_unlock();
+    if (!wait) {
+        return e;
+    }
     bool ok = moy_flush_kdrain();
-    esp_err_t e = moy_flush_take_err();
+    e = moy_flush_take_err();
     return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
+}
+
+// show(0) without the GIL: kick framebuffer 0 and wait it out.
+int moy_lcd_kpresent(void) {
+    return moy_lcd_kblit((const uint16_t *)s_fbs[0], true);
+}
+
+// The boot animation's hold on the glass (moy_flush.h's THE LEND): lent to
+// the calling task, and handed back a frame the console showed meanwhile at a
+// time (NULL: none, and the console's again).
+void moy_lcd_klend(void) {
+    moy_flush_lend();
+}
+
+const uint16_t *moy_lcd_kback(void) {
+    (void)moy_lcd_kband_land();
+    int rows;
+    return (const uint16_t *)moy_flush_lend_back(&rows);
+}
+
+// Both bounce slots: kband ships the rows it is given as they are.
+uint8_t *moy_lcd_kslot(int i, size_t *n) {
+    return moy_flush_slot(i, n);
 }
 
 // The light on GPIO42 is a pulse-stepped LED driver, not a PWM input (the
@@ -840,6 +889,102 @@ static void moy_lcd_frame_end(bool ok) {
     moy_fold_end();
 }
 
+// The boot animation's band in flight: queued, the bus's turn kept for it.
+static bool s_kband_held;
+
+// THE BUS'S TURN. While the engine is lent, the animation's bands and the
+// card's transfers share the host: a band holds the turn from its window's
+// arm to its landing, a card transfer (moy_lcd_card_gate) while it runs, and
+// a transfer that waits goes first, so it waits out one band at most. The
+// store's lock is no part of it: a store op that holds the lock across many
+// transfers (the catalogue's scan) leaves the animation the bus between
+// them. A recursive mutex (a card transfer inside a gate the same task
+// holds), in PSRAM, made with the bus.
+static uint32_t s_turn_card_wants;
+
+static void turn_card(int on) {
+    if (s_turn == NULL) {
+        return;
+    }
+    if (on) {
+        __atomic_add_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
+        moy_mutex_lock(s_turn);
+        __atomic_sub_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
+    } else {
+        moy_mutex_unlock(s_turn);
+    }
+}
+
+// The band's take: after a card transfer that waits, which a give does not
+// hand the turn to (the giver could take it again first).
+static void turn_band(void) {
+    while (__atomic_load_n(&s_turn_card_wants, __ATOMIC_ACQUIRE) != 0u) {
+        esp_rom_delay_us(20);
+    }
+    moy_mutex_lock(s_turn);
+}
+
+// Until the band in flight has gone (a command waits out every color
+// transfer before it), and the bus's turn let go.
+static esp_err_t moy_lcd_kband_land(void) {
+    if (!s_kband_held) {
+        return ESP_OK;
+    }
+    s_kband_held = false;
+    esp_err_t e = esp_lcd_panel_io_tx_param(s_io, CMD_NOP, NULL, 0);
+    if (s_sd_guard) {
+        MOY_LCD_DC_PAD(true);
+    }
+    moy_mutex_unlock(s_turn);
+    return e;
+}
+
+int moy_lcd_kland(void) {
+    return moy_lcd_kband_land();
+}
+
+// The boot animation's band, by the task the engine is lent to, its feeder
+// idle: the `w` x `rows` window at (x, y), its rows packed at `px` in
+// internal SRAM the DMA reaches, written as a window of its own. It returns
+// once the band is queued, its rows read until the next band, kland, kblit
+// or kback has waited it out, so the next band is drawn while this one goes.
+// The bus's turn is held from the window's arm to the band's end, so no
+// card transfer shares the bus with it, and each band arms its own window
+// once the one before has landed and the turn been let go, so the card may
+// take the bus between two of them.
+int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
+    if (s_panel == NULL || s_turn == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t landed = moy_lcd_kband_land();
+    if (landed != ESP_OK) {
+        return landed;
+    }
+    turn_band();
+    MOY_LCD_DC_PAD(false);
+    uint8_t p[4];
+    int x1 = x + w - 1;
+    p[0] = x >> 8; p[1] = x & 0xFF; p[2] = x1 >> 8; p[3] = x1 & 0xFF;
+    esp_err_t e = esp_lcd_panel_io_tx_param(s_io, CMD_CASET, p, 4);
+    if (e == ESP_OK) {
+        int y1 = y + rows - 1;
+        p[0] = y >> 8; p[1] = y & 0xFF; p[2] = y1 >> 8; p[3] = y1 & 0xFF;
+        e = esp_lcd_panel_io_tx_param(s_io, CMD_RASET, p, 4);
+    }
+    if (e == ESP_OK) {
+        e = esp_lcd_panel_io_tx_color(s_io, CMD_RAMWR, px, (size_t)rows * (size_t)w * 2u);
+    }
+    if (e == ESP_OK) {
+        s_kband_held = true;
+        return ESP_OK;
+    }
+    if (s_sd_guard) {
+        MOY_LCD_DC_PAD(true);
+    }
+    moy_mutex_unlock(s_turn);
+    return e;
+}
+
 // The board's FULL-frame band count -- what pump_stats() reports. The engine
 // derives the in-flight count from kick()'s row argument instead, because the
 // Guition windows some frames and this one never does.
@@ -950,7 +1095,11 @@ static void sd_gate(int on, bool gil) {
             } else {
                 moy_flush_kdrain();
             }
+            #ifdef MOY_LCD_DC_IS_MISO
+            turn_card(1);           // not under a band in flight
             MOY_LCD_DC_PAD(true);
+            turn_card(0);
+            #endif
         }
     } else {
         portENTER_CRITICAL(&s_guard_mux);
@@ -965,12 +1114,19 @@ static void moy_lcd_sd_gate(int on) {
     sd_gate(on, false);
 }
 
-#ifdef MOY_LCD_DC_IS_MISO
-// native/moy_sd's every card transfer, the card's MISO being the D/C pad.
+// native/moy_sd's every card transfer: the bus's turn, and where the card's
+// MISO is the D/C pad, the pad.
 void moy_lcd_card_gate(int on) {
+    if (on) {
+        turn_card(1);
+    }
+    #ifdef MOY_LCD_DC_IS_MISO
     sd_gate(on, false);
+    #endif
+    if (!on) {
+        turn_card(0);
+    }
 }
-#endif
 
 static mp_obj_t moy_lcd_sd_guard(mp_obj_t on_in) {
     sd_gate(mp_obj_is_true(on_in), true);

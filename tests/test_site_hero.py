@@ -83,6 +83,17 @@ def test_no_player_is_loaded_before_the_click(tmp_path, monkeypatch):
     assert script.index('createElement("iframe")') > script.index("function show(")
 
 
+def test_nothing_is_drawn_over_the_stage_before_the_boot_animation(tmp_path, monkeypatch):
+    """From the click to the player's first frame (the boot animation's, which
+    the player says with moyLive) the still holds the place: no loader, no
+    words over it."""
+    _, html = _site(tmp_path, monkeypatch, _fake_capture([]))
+    stage = html.split('id="stage"', 1)[1].split("</div>", 1)[0]
+    assert re.sub(r"<[^>]*>|&#\d+;|\s", "", stage.split("</button>", 1)[1]) == "Close", stage
+    assert "Starting the console" not in html and 'class="boot"' not in html
+    assert '"loading"' not in html
+
+
 def test_the_console_starts_as_the_stills_were_taken(tmp_path, monkeypatch):
     """One console, no tiers to pick: it lays itself out from its frame's
     room. Its start is the still's query: the Editor on Star Catcher's code
@@ -90,9 +101,9 @@ def test_the_console_starts_as_the_stills_were_taken(tmp_path, monkeypatch):
     (web_boot.start_edit), only there: in console mode, a frame without the
     desk's room, the visit lands on the home (`only=desk`)."""
     _, html = _site(tmp_path, monkeypatch, _fake_capture([]))
-    assert 'return "?start=1&edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"' in html
+    assert 'return "?edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"' in html
     assert "handheld=1" not in html and 'class="tab' not in html and "data-tier" not in html
-    assert build.STILL_QUERY == ("?desktop=1&start=1&edit=moybyte.star_catcher.moy"
+    assert build.STILL_QUERY == ("?desktop=1&edit=moybyte.star_catcher.moy"
                                  "&tab=code&play=1")
     # The capture fails unless the Editor is a window, its game plays and the
     # game's frame is clean on both sides of the shot (no catch flash).

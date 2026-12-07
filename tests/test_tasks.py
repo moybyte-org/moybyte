@@ -4,6 +4,7 @@ the handheld's running set (the pause card's Minimise, a launch beside a
 minimised game, Switch to) and the console's key held to open it."""
 
 import subprocess
+import gc
 import tracemalloc
 
 import pytest
@@ -60,12 +61,18 @@ def _rows(ws):
     return [r for r in ws.procs.rows() if r[6] is None or r[6] != ws.ach.pid]
 
 def test_a_cart_of_known_cost_reads_its_cpu_and_memory(tmp_path, monkeypatch):
+    # The meter is the net allocation across the load; a cycle collection of an
+    # earlier test's garbage inside that window reads as a negative allocation,
+    # so the window opens on a collected heap and holds collection off.
+    gc.collect()
+    gc.disable()
     tracemalloc.start()
     try:
         ws = build_ws_with_cart(tmp_path, KNOWN.replace("spend(", "_spend("),
                                 title="Known", type="game")
     finally:
         tracemalloc.stop()
+        gc.enable()
     pl = ws.run.player
     assert 200000 <= pl.mem < 240000, pl.mem   # its `_init`'s bytearray, about
     us, ms, spend = _clocked(monkeypatch)
@@ -417,8 +424,9 @@ def test_a_compile_beside_the_running_set_keeps_the_exec_arena(tmp_path, monkeyp
     ws.procs.close(ws.procs.list[0])
     ws.system_key()
     ws.pause.choose(ws.pause.rows.index("Quit"))
+    assert freed == [1, 1], "the front run's end with no set beside it gives the arena back"
     open_cart(ws, "Brick Siege")
-    assert freed == [1, 1]
+    assert freed == [1, 1, 1], "and a compile with no other world running frees it"
 
 
 def test_a_chord_on_the_console_key_spends_it(tmp_path, monkeypatch):

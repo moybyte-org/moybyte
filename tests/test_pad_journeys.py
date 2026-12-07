@@ -1,0 +1,470 @@
+"""A gamepad alone through every surface a first-time user meets (#60, its
+gamepad row): the home and the desk, the system menu, Settings, Get Carts,
+Files, Notes, Paint, Music, the Editor's tabs and the play sheet, each
+entered, used and left with the pad's buttons and nothing else, and each
+band naming the pad's keys and no keyboard's.
+
+The pad is the simulator's (`simulate_desktop.Pads`), which writes the
+browser page's events (`web_input.apply_events`): a hold per button from the
+"gamepad" source, and its shoulders' tab keys -- the path THE PAD
+(native/moy_input/moy_hid.h) takes on a board, rule for rule.
+"""
+
+import os
+import sys
+
+import pytest
+
+from ws_helpers import build_desktop_ws, build_ws, open_cart
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+
+
+class Pad:
+    """A gamepad at a console that drives it with nothing else."""
+
+    def __init__(self, ws):
+        import simulate_desktop as sim
+        from runtime import host_app
+        self.sim = sim
+        self.ws = ws
+        self.drv = host_app.ConsoleDriver(ws)
+        self.pads = sim.Pads()
+        self.frames(2)
+        sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
+        self.frames(2)
+
+    def frames(self, n=1):
+        for _ in range(n):
+            self.drv.frame(1 / 30)
+
+    def tap(self, *buttons, n=4):
+        """Buttons pressed together for a frame, then let go."""
+        self.sim.pad_apply(self.drv, self.pads.events(True, set(buttons), set()))
+        self.frames(1)
+        self.sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
+        self.frames(n)
+
+    def taps(self, button, k):
+        for _ in range(k):
+            self.tap(button)
+
+    def shoulder(self, side, n=4):
+        """L (`side` "l") or R, as the page's pad sends them: their tab key."""
+        key = {ord("q") if side == "l" else ord("e")}
+        self.sim.pad_apply(self.drv, self.pads.events(True, set(), key))
+        self.frames(1)
+        self.sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
+        self.frames(n)
+
+    def until(self, button, done, most=20):
+        """`button` tapped until `done()` holds; whether it came to."""
+        for _ in range(most):
+            if done():
+                return True
+            self.tap(button)
+        return done()
+
+    def menu_to(self, word):
+        """The open menu's selection walked down to the row named `word`."""
+        m = self.ws.sysmenu
+
+        def on():
+            return m.open and word in m.items[m.sel]
+        assert self.until("down", on), [r[1:2] for r in m.items]
+
+
+@pytest.fixture
+def handheld(tmp_path):
+    """The 320x240 handheld, played by touch, a pad joining it."""
+    ws = build_ws(tmp_path, pad=True)
+    ws.use_inputs([("touch", "touch")])
+    return Pad(ws)
+
+
+@pytest.fixture
+def desk(tmp_path):
+    """The P4's desk at 1024x600, played by touch, a pad joining it."""
+    ws = build_desktop_ws(tmp_path, pad=True)
+    ws.use_inputs([("touch", "touch")])
+    ws.home.open_desk()
+    return Pad(ws)
+
+
+def _hints(engine):
+    return engine.hints()
+
+
+def _keyboard_letters(hints):
+    """The band's single capital letters: a keyboard's keys, which a pad has
+    none of (its A, B, X and Y are actions: `confirm`, `back`, ...)."""
+    return [k for k in hints[0::2] if len(k) == 1 and k.isalpha()]
+
+
+# -- the home, the system menu ------------------------------------------------------
+
+def test_the_home_is_the_pads_from_the_moment_it_joins(handheld):
+    from runtime import ui_draw
+    p = handheld
+    ws = p.ws
+    assert ws.input_kinds.get("gamepad") == "pad"
+    assert ui_draw.hint_kind() == "pad"
+    tab = ws.launcher.tab
+    p.shoulder("r")
+    assert ws.launcher.tab != tab, "R steps the home's tabs"
+    p.shoulder("l")
+    assert ws.launcher.tab == tab
+    p.tap("x")
+    assert ws.sysmenu.open, "X opens the card's menu"
+    p.tap("b")
+    assert not ws.sysmenu.open, "B closes it"
+    p.tap("start")
+    assert ws.sysmenu.open, "Start opens the system menu"
+    p.tap("b")
+    assert not ws.sysmenu.open
+
+
+# -- Settings -------------------------------------------------------------------------
+
+def test_settings_by_pad_alone_its_rows_slider_switch_and_name(handheld):
+    p = handheld
+    ws = p.ws
+    p.tap("start")
+    p.menu_to("Settings")
+    p.tap("a", n=6)
+    assert ws.wm.input_kind() == "settings"
+    rows = ws.settings_layer.rows
+    assert p.until("down", lambda: rows.focused() == "volume")
+    p.tap("left")
+    low = ws.system.get("volume")
+    p.tap("right")
+    assert ws.system.get("volume") != low, "left and right change the slider"
+    assert p.until("down", lambda: rows.focused() == "boot_anim")
+    anim = ws.system.get("boot_anim")
+    p.tap("a")
+    assert ws.system.get("boot_anim") != anim, "A flips the switch"
+    p.tap("a")
+    assert p.until("up", lambda: rows.focused() == "name")
+    p.tap("a", n=6)
+    assert ws.osk.shown, "a field opens the on-screen keyboard under a pad"
+    was = ws.system.get("name")
+    p.tap("a")                          # the focused key types
+    p.tap("start", n=6)                 # Done
+    assert ws.system.get("name") != was
+    assert p.until("b", lambda: ws.wm.input_kind() != "settings", most=4), "B leaves Settings"
+
+
+# -- Get Carts, Files, Notes, Music ---------------------------------------------------
+
+def test_get_carts_by_pad_is_entered_and_left(handheld):
+    p = handheld
+    ws = p.ws
+    ws.spine.open_app(ws.app("getcarts"))
+    p.frames(4)
+    assert ws.wm.input_kind() == "getcarts"
+    assert not _keyboard_letters(_hints(ws.app("getcarts").engine))
+    p.tap("b")
+    assert ws.wm.input_kind() == "launcher"
+
+
+def test_files_by_pad_x_opens_a_rows_menu(handheld):
+    p = handheld
+    ws = p.ws
+    open_cart(ws, "Notes")
+    p.frames(4)
+    ws.run.player.tree.act("new")       # a note for Files to list
+    p.frames(4)
+    p.tap("a")
+    p.tap("start", n=6)
+    ws.home.go_home()
+    p.frames(4)
+    ws.spine.open_app(ws.app("files"))
+    p.frames(4)
+    eng = ws.app("files").engine
+    assert p.until("down", lambda: eng.focused_id() == "documents/open_place")
+    p.tap("a")
+    hints = _hints(eng)
+    assert ("options", "Menu") == hints[2:4], hints
+    assert not _keyboard_letters(hints), hints
+    p.tap("x")
+    assert eng.s.menu, "X opens the row's menu"
+    p.tap("b")
+    assert not eng.s.menu, "B closes it"
+    assert p.until("b", lambda: ws.wm.input_kind() != "files", most=4)
+
+
+def test_notes_by_pad_names_no_letter_and_x_opens_a_notes_menu(handheld):
+    p = handheld
+    ws = p.ws
+    open_cart(ws, "Notes")
+    p.frames(4)
+    eng = ws.run.player.tree.engine
+    hints = _hints(eng)
+    assert not _keyboard_letters(hints), hints
+    p.tap("a", n=6)                     # New note
+    assert ws.osk.shown
+    p.tap("a")
+    p.tap("start", n=6)                 # Make: the note opens
+    p.tap("select", n=6)                # the keyboard hides; B is back again
+    p.tap("b", n=6)                     # the note closes
+    hints = _hints(eng)
+    assert "options" in hints and not _keyboard_letters(hints), hints
+    p.tap("x")
+    assert eng.s.menu, "X opens the note's menu"
+    p.tap("b")
+    assert not eng.s.menu
+
+
+def test_music_by_pad_y_is_the_player(handheld):
+    from runtime import music_app
+    p = handheld
+    ws = p.ws
+    ws.spine.open_app(ws.app("jukebox"))
+    p.frames(4)
+    eng = ws.app("jukebox").engine
+    p.tap("down")
+    p.tap("a", n=6)                     # a station plays
+    try:
+        hints = _hints(eng)
+        assert ("more", "Player") in tuple(zip(hints[0::2], hints[1::2])), hints
+        assert not _keyboard_letters(hints), hints
+        p.tap("y", n=6)
+        assert eng.s.view == "now", "Y opens the player"
+        p.tap("y", n=6)
+        assert eng.s.view != "now"
+        assert p.until("b", lambda: ws.wm.input_kind() != "jukebox", most=4)
+    finally:
+        # the stream is the process's (`music_app.STREAM`), as it is the
+        # board's: left playing, its bar item shows on every later console
+        # the worker builds
+        music_app.STREAM.stop()
+
+
+# -- Paint -------------------------------------------------------------------------------
+
+def test_paint_by_pad_its_tools_more_and_drawing(handheld):
+    p = handheld
+    ws = p.ws
+    ws.spine.open_app(ws.app("artwork"))
+    p.frames(4)
+    app = ws.app("artwork")
+    eng = app.engine
+    hints = _hints(eng)
+    assert not _keyboard_letters(hints), hints
+    assert "more" in hints[0::2], hints
+    p.tap("y")
+    assert app.pop == "more", "Y opens More"
+    p.tap("b")
+    assert app.pop is None
+    assert eng.focused_id() == "view"
+    held = 0
+    while eng.focused_id() == "view" and held < 400:
+        p.tap("left", n=1)             # the cursor to the drawing's left edge, then past it
+        held += 1
+    assert eng.focused_id().startswith("t_"), "past the drawing's edge the tools take focus"
+    p.until("down", lambda: eng.focused_id() == "t_fill")
+    p.tap("a")
+    assert app.tool == 3, "A picks the tool"
+    p.tap("right")
+    assert eng.focused_id() == "view", "right goes back onto the drawing"
+    p.tap("b")
+    assert ws.wm.input_kind() == "launcher"
+
+
+# -- the Editor's tabs ---------------------------------------------------------------
+
+def test_the_editors_tabs_step_on_l_and_r_through_the_code_and_sprite_tabs(handheld):
+    p = handheld
+    ws = p.ws
+    ws.open_in_editor()
+    p.frames(4)
+    seen = [ws.editor_app.tab]
+    for _ in range(6):
+        p.shoulder("r")
+        seen.append(ws.editor_app.tab)
+    assert "code" in seen and "paint" in seen, seen
+    assert len(set(seen)) >= 5, "R steps every tab, the code tab's text and the sprite tab's own Q and E too"
+    for _ in range(6):
+        p.shoulder("l")
+    assert ws.editor_app.tab == seen[0]
+
+
+def test_a_keyboards_ctrl_pgdn_steps_a_tab_from_the_code_tab(tmp_path):
+    from runtime import host_app
+    import moy_input
+    ws = build_ws(tmp_path)
+    drv = host_app.ConsoleDriver(ws)
+    ws.open_in_editor()
+    ws.text.set_menu_view("code")
+    drv.frame(1 / 30)
+    assert ws.input.text_mode
+    drv.key_down(moy_input.KEY_PGDN, moy_input.CTRL)
+    drv.frame(1 / 30)
+    drv.key_up(moy_input.KEY_PGDN, moy_input.CTRL)
+    drv.frame(1 / 30)
+    assert ws.editor_app.tab != "code"
+
+
+# -- the play sheet --------------------------------------------------------------------
+
+def test_the_play_sheet_by_pad(handheld):
+    p = handheld
+    ws = p.ws
+    ws.play_sheet.open_lobby(ws.launcher.selected())
+    p.frames(4)
+    assert ws.play_sheet.open
+    p.tap("b")
+    assert not ws.play_sheet.open, "B leaves the play sheet"
+
+
+# -- the desk -----------------------------------------------------------------------------
+
+def test_the_desk_by_pad_opens_a_window_and_b_closes_it(desk):
+    p = desk
+    ws = p.ws
+    p.tap("down")
+    assert p.until("down", lambda: ws.wm._backdrop_layer.focused() == "artwork")
+    p.tap("a", n=6)
+    assert ws.wm.input_kind() == "artwork"
+    assert "artwork" in ws.wm.windows
+    p.tap("b", n=6)
+    assert "artwork" not in ws.wm.windows, "B on a window's first page closes it"
+
+
+def test_b_minimises_music_on_the_desk_as_its_back_does(desk):
+    p = desk
+    ws = p.ws
+    ws.spine.open_app(ws.app("jukebox"))
+    p.frames(4)
+    p.tap("b", n=6)
+    win = ws.wm.windows.get("jukebox")
+    assert win is not None and win.minimized
+
+
+def test_a_desk_games_b_is_the_games(desk):
+    p = desk
+    ws = p.ws
+    open_cart(ws, "Star Catcher")
+    p.frames(6)
+    p.tap("b", n=4)
+    assert "desktop" in ws.wm.windows and not ws.wm.windows["desktop"].minimized
+
+
+
+def test_b_closes_a_desk_notes_open_note_before_its_window(desk):
+    p = desk
+    ws = p.ws
+    open_cart(ws, "Notes")
+    p.frames(4)
+    eng = ws.run.player.tree.engine
+    p.tap("a", n=6)                     # New note
+    p.tap("a")
+    p.tap("start", n=6)                 # Make: the note opens
+    p.tap("select", n=6)                # the keyboard hides
+    assert eng.back_offered()
+    p.tap("b", n=6)
+    assert not eng.back_offered(), "B closes the note"
+    assert "desktop" in ws.wm.windows, "and leaves its window open"
+    p.tap("b", n=6)
+    assert "desktop" not in ws.wm.windows, "B on the list closes the window"
+
+
+# -- the band under a pad -----------------------------------------------------------------
+
+def test_a_menu_under_a_pad_names_no_keyboard_key(handheld):
+    """Paint's More: its items' keys after a tab (New drawing  N) are a
+    keyboard's; under a pad the menu and the band say the words alone."""
+    p = handheld
+    ws = p.ws
+    ws.spine.open_app(ws.app("artwork"))
+    p.frames(4)
+    app = ws.app("artwork")
+    p.tap("y")
+    hints = app.engine.hints()
+    assert hints[:2] == ("confirm", "New drawing"), hints
+    assert all("\t" not in h for h in hints), hints
+
+
+def test_the_gamepad3s_tab_chord_in_a_field_presses_ctrl_pgup_and_pgdn():
+    from runtime import moy_input as mi
+    sel, left, right = 0xFF & ~0x40, 0xFF & ~0x40 & ~0x04, 0xFF & ~0x40 & ~0x08
+    ev = mi.CTRL << mi.MODS_AT
+    got = {mi.pad3_typed(sel, left, text=True), mi.pad3_typed(sel, right, text=True)}
+    assert got == {mi.KEY_PGUP | ev, mi.KEY_PGDN | ev}
+
+
+def test_y_opens_paints_more_in_a_desk_window(desk):
+    p = desk
+    ws = p.ws
+    ws.spine.open_app(ws.app("artwork"))
+    p.frames(4)
+    p.tap("y")
+    assert ws.app("artwork").pop == "more"
+    p.tap("b")
+    assert ws.app("artwork").pop is None
+
+
+# -- a Lua and a compiled app: the engine's role keys ----------------------------------
+
+LUA_ROLES = '''ui.app("Pad Roles", { icon = "calc" })
+local s = ui.state { items = ui.model { key = "id", id = "", name = "" }, cur = ui.row_of("items"), said = "" }
+ui.action("open", "Open", function(row) end, { takes = "row" })
+ui.action("menu", "Menu", function(row) s.said = "menu " .. row.id end, { row = "cur", off = "hide", keys = { "role:menu" } })
+ui.action("more", "More", function() s.said = "more" end, { keys = { "role:more" } })
+ui.hook("opened", function() s.items:set({ { id = "a", name = "Apples" }, { id = "b", name = "Bread" } }) end)
+ui.page("shelf", function()
+  ui.label("{said}")
+  ui.rows("items", { cur = "cur" }, function() ui.link("open", { label = "{.name}" }) end)
+end)
+'''
+
+
+def _roles_app(tmp_path, runtime):
+    """A pad at the handheld with the app holding the menu and more roles
+    (Lua, or the compiled fixture) open: the pad and the trace's reader."""
+    import test_uitree_lua as L
+    from runtime.host import moy_log
+    from tools import wasm_cart
+    carts = str(tmp_path / "carts")
+    from runtime import host_app
+    host_app.moy_carts.ensure_dirs(carts)
+    if runtime == "lua":
+        L._cart(carts, "Pad Roles", LUA_ROLES)
+    else:
+        cart = os.path.join(os.path.dirname(__file__), "fixtures", "uitree_padroles_wasm.moy")
+        wasm_cart.build(cart, os.path.join(carts, "uitree_padroles_wasm.moy"))
+    ws = build_ws(tmp_path, pad=True)
+    ws.use_inputs([("touch", "touch")])
+    p = Pad(ws)
+    seq = moy_log.next()
+    open_cart(ws, "Pad Roles")
+    p.frames(4)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+
+    def trace():
+        import uitree_conf
+        logs = [r[4] for r in moy_log.read(seq, 4000)]
+        return uitree_conf.norm_trace([l.split("[trace] ", 1)[1] for l in logs if "[trace] " in l])
+    return p, trace
+
+
+@pytest.mark.parametrize("runtime", ["lua", "wasm"])
+def test_a_lua_and_a_compiled_apps_x_and_y_run_their_roles(tmp_path, runtime):
+    """The band's X Menu and Y More are the engine's (uit_role_keys) on every
+    tier: Y runs the page's more, X the menu of the row focus is on."""
+    p, trace = _roles_app(tmp_path, runtime)
+
+    def ran(name):
+        return [l.split(None, 2)[2] for l in trace() if l.startswith("action " + name + " ")]
+
+    def said():
+        return [l.split("-> ")[1].split(" (")[0].strip("'") for l in trace() if l.startswith("state said")][-1:]
+    p.tap("y")
+    assert ran("more") == ["from pad more on 'shelf' on '%s'" % ("" if runtime == "lua" else "Pad Roles")]
+    assert said() == ["more"]
+    p.tap("x")
+    assert said() == ["menu a"], trace()
+    p.tap("down")
+    p.tap("x")
+    assert said() == ["menu b"], trace()
+    assert len(ran("menu")) == 2 and len(ran("more")) == 1, trace()

@@ -19,6 +19,8 @@
 #ifdef ESP_IDF_VERSION
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
+#include <string.h>
+#include "moy_pages.h"
 #define MOY_HAVE_HEAP_CAPS 1
 #else
 #define MOY_HAVE_HEAP_CAPS 0
@@ -87,12 +89,23 @@ typedef struct _moy_buf_node_t {
 static moy_buf_node_t *moy_buf_live = NULL;
 static size_t moy_buf_count = 0;
 static size_t moy_buf_bytes = 0;
+
+// A buffer back where it came from: its pages, or its heap block.
+static void buf_release(void *p) {
+    if (!moy_pages_free(p)) {
+        heap_caps_free(p);
+    }
+}
 #endif
 
 // alloc(size, caps=SPIRAM) -> zeroed writable memoryview outside the gc heap.
 // 64-byte aligned like malloc_dma above, and a P4's PSRAM buffer to its
 // cache line as well, so a layer buffer from here is a legal GDMA / PPA
-// source or destination as well as a byte cache.
+// source or destination as well as a byte cache. A PSRAM buffer of
+// MOY_PAGES_MIN or more is one heap block where the heap has one, else
+// PSRAM pages (native/moy_pages/moy_pages.h), so a heap cut into pieces
+// still gives it while the pieces add up; only a buffer the heap could not
+// give pays the window's mapping on its reads.
 static mp_obj_t moy_alloc_alloc(size_t n_args, const mp_obj_t *args) {
     mp_int_t size = mp_obj_get_int(args[0]);
     if (size <= 0) {
@@ -108,6 +121,12 @@ static mp_obj_t moy_alloc_alloc(size_t n_args, const mp_obj_t *args) {
     }
 #endif
     void *buf = heap_caps_aligned_calloc(64, 1, (size_t)size, caps);
+    if (buf == NULL && (caps & MALLOC_CAP_SPIRAM)) {
+        buf = moy_pages_alloc((size_t)size);
+        if (buf != NULL) {
+            memset(buf, 0, (size_t)size);
+        }
+    }
     if (buf == NULL) {
         mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moy_alloc: out of memory"));
     }
@@ -118,7 +137,7 @@ static mp_obj_t moy_alloc_alloc(size_t n_args, const mp_obj_t *args) {
         node = heap_caps_malloc(sizeof(moy_buf_node_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
     if (node == NULL) {
-        heap_caps_free(buf);
+        buf_release(buf);
         mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moy_alloc: out of memory"));
     }
     node->ptr = buf;
@@ -156,7 +175,7 @@ static mp_obj_t moy_alloc_free(mp_obj_t view_in) {
             *link = node->next;
             moy_buf_count -= 1;
             moy_buf_bytes -= node->size;
-            heap_caps_free(node->ptr);
+            buf_release(node->ptr);
             heap_caps_free(node);
             view->len = 0;      // neuter: a stale read raises, never reads freed RAM
             view->items = NULL;
@@ -181,7 +200,7 @@ void moy_alloc_vm_swept(void) {
     while (moy_buf_live != NULL) {
         moy_buf_node_t *node = moy_buf_live;
         moy_buf_live = node->next;
-        heap_caps_free(node->ptr);
+        buf_release(node->ptr);
         heap_caps_free(node);
     }
     moy_buf_count = 0;

@@ -21,20 +21,14 @@
 #include "esp_mac.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "esp_private/usb_phy.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "moy_sd.h"
 #include "moy_usbdisk.h"
+#include "moy_usb_phy.h"
 
-#if CONFIG_IDF_TARGET_ESP32S3
-#include "soc/rtc_cntl_reg.h"
-#define SWITCHES_USJ 1
-#else
-#define SWITCHES_USJ 0
-#endif
 
 // The card on the panel's bus (the T-Deck): each transfer in a band gap.
 #if defined(MOY_HW_SPI2_SD_CS)
@@ -59,19 +53,16 @@
 #define EJECTED_US (10 * 1000000LL)
 
 // The store's hold (native/moy_store/moy_card.c), and the `usb` host on the
-// same port where the image has one (native/p4/moy_usb).
+// same port (native/moy_usb, which every board with the drive takes: the PHY
+// is its): it stops for the drive (refusing while a process holds it) and
+// starts again after.
 #if __has_include("moy_vol.h")
 #include "moy_vol.h"
 #else
 int moy_store_card_held(void);
 #endif
 #pragma weak moy_store_card_held
-#if __has_include("moy_usb.h")
 #include "moy_usb.h"
-#else
-int moy_usb_host_up(void);
-#endif
-#pragma weak moy_usb_host_up
 
 static volatile int s_on;           // the stack is up
 static volatile int s_run;          // the task goes on
@@ -88,13 +79,8 @@ typedef struct {
 } work_t;
 #define NONE 0xFFFFFFFFu
 static work_t *W;
-static usb_phy_handle_t s_phy;
 static TaskHandle_t s_task;
 static SemaphoreHandle_t s_done;
-#if SWITCHES_USJ
-static usb_phy_handle_t s_usj;
-static int s_shutdown;
-#endif
 
 // -- the descriptors -------------------------------------------------------------
 
@@ -295,74 +281,12 @@ int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16], void *buffer,
 
 // -- the port -------------------------------------------------------------------------
 
-#if SWITCHES_USJ
-// The internal PHY back on USB-Serial/JTAG: the OTG side let go and the USJ
-// controller selected, as MicroPython's usb_usj_mode does.
-static void usj_back(void) {
-    if (s_phy != NULL) {
-        usb_del_phy(s_phy);
-        s_phy = NULL;
-    }
-    if (s_usj == NULL) {
-        usb_phy_config_t c = {.controller = USB_PHY_CTRL_SERIAL_JTAG};
-        usb_new_phy(&c, &s_usj);
-    }
-}
-
-// A restart while the drive is on: the PHY back on USB-Serial/JTAG first, so
-// the next boot's console and the ROM's loader are where the dev channel is.
-static void on_shutdown(void) {
-    if (s_on) {
-        tud_disconnect();
-        usj_back();
-    }
-}
-
-// Before anything prints: a start whose PHY selection outlived the reset (the
-// RTC domain keeps it across a software reset) is put back on USB-Serial/JTAG.
-__attribute__((constructor)) static void usj_at_start(void) {
-    if (REG_GET_BIT(RTC_CNTL_USB_CONF_REG, RTC_CNTL_SW_HW_USB_PHY_SEL)) {
-        REG_CLR_BIT(RTC_CNTL_USB_CONF_REG, RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL);
-    }
-}
-#endif
-
 static int phy_up(void) {
-    usb_phy_config_t c = {
-        .controller = USB_PHY_CTRL_OTG,
-        .otg_mode = USB_OTG_MODE_DEVICE,
-        #if CONFIG_IDF_TARGET_ESP32P4
-        .target = USB_PHY_TARGET_UTMI,
-        .otg_speed = USB_PHY_SPEED_HIGH,
-        #else
-        .target = USB_PHY_TARGET_INT,
-        #endif
-    };
-    #if SWITCHES_USJ
-    if (s_usj != NULL) {
-        usb_del_phy(s_usj);
-        s_usj = NULL;
-    }
-    #endif
-    if (usb_new_phy(&c, &s_phy) != ESP_OK) {
-        s_phy = NULL;
-        #if SWITCHES_USJ
-        usj_back();
-        #endif
-        return MP_EIO;
-    }
-    return 0;
+    return moy_usb_phy_otg(0) == 0 ? 0 : MP_EIO;
 }
 
 static void phy_down(void) {
-    #if SWITCHES_USJ
-    usj_back();
-    #else
-    if (s_phy != NULL) {
-        usb_del_phy(s_phy);
-        s_phy = NULL;
-    }
-    #endif
+    moy_usb_phy_free();
 }
 
 // The task: TinyUSB's events until it is told to stop or a computer is not
@@ -390,6 +314,7 @@ static void task(void *arg) {
     vTaskDelay(pdMS_TO_TICKS(100));         // the computer sees it go before USJ comes
     phy_down();
     s_on = 0;
+    moy_usb_resume();
     xSemaphoreGive(s_done);
     vTaskDelete(NULL);
 }
@@ -398,6 +323,8 @@ int moy_usbdisk_on(void) {
     return s_on;
 }
 
+static int start_(void);
+
 int moy_usbdisk_start(void) {
     if (s_on) {
         return 0;
@@ -405,9 +332,17 @@ int moy_usbdisk_start(void) {
     if (moy_store_card_held == NULL || !moy_store_card_held()) {
         return MP_EBUSY;
     }
-    if (moy_usb_host_up != NULL && moy_usb_host_up()) {
+    if (moy_usb_yield() != 0) {
         return MP_EBUSY;
     }
+    int rc = start_();
+    if (rc != 0) {
+        moy_usb_resume();
+    }
+    return rc;
+}
+
+static int start_(void) {
     s_sectors = moy_sd_card_sectors();
     if (s_sectors == 0) {
         return MP_ENODEV;
@@ -447,12 +382,6 @@ int moy_usbdisk_start(void) {
         phy_down();
         return MP_ENOMEM;
     }
-    #if SWITCHES_USJ
-    if (!s_shutdown) {
-        esp_register_shutdown_handler(on_shutdown);
-        s_shutdown = 1;
-    }
-    #endif
     return 0;
 }
 

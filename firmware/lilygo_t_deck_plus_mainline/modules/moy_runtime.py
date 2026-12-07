@@ -87,6 +87,12 @@ POWER_SAVE_MS = 300000          # 5 minutes; 0 disables
 # keyboard; the GT911 is touch, under which the hints keep the keys used last.
 INPUT_KINDS = (("kbd", "tdeck"), ("ball", "tdeck"), ("ble", "keys"), ("touch", "touch"))
 
+# The battery's gauge, board.toml's `battery` row (tests/test_board_toml.py
+# pins the two together): the cell on GPIO4 behind the board's 100k/100k
+# divider. No hold: the T-Deck's node never reads its charger apart.
+BATTERY_ADC = 4
+BATTERY_RATIO = 2
+
 # #183: print a phase bracket around every SD session. This board has no REPL to
 # interrogate once the desktop owns the loop, so the trace IS the diagnostic.
 # It fires per store session -- a commit, a cover load, and every `read` a
@@ -175,7 +181,8 @@ def run_desktop(fps_cap=60):
         # it by here, so the Lua allocator's headroom floor drops 48->24KB. BOTH
         # runtimes -- moycore has its own allocator with its own floor, and a
         # cart left on the 48KB floor sits at ~97% PSRAM, the measured-2x-slower
-        # regime, with nothing saying so.
+        # regime, with nothing saying so. A Lua run that may start the radio
+        # keeps more for its start (moycore_glue.RADIO_FLOOR_KB).
         for _mod in ("moy_lua", "moycore"):
             try:
                 _m = __import__(_mod)
@@ -198,9 +205,8 @@ def run_desktop(fps_cap=60):
                       fps_cap=fps_cap)
     ws = d.ws
     serial = d.serial
-    # The battery's gauge: GPIO4 behind the board's 100k/100k divider.
     from battery import Battery
-    ws.battery = Battery(4, 2)
+    ws.battery = Battery(BATTERY_ADC, BATTERY_RATIO)
 
     # The offline diag ring's per-frame Python: this board's own, run inside
     # the frame upcall (never an upcall of its own). HITCH and LOOP are the

@@ -125,6 +125,11 @@ int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap) {
     return (int)(len < cap ? len : cap);
 }
 
+bool moy_link_last_rssi(int8_t *out) {
+    (void)out;
+    return false;
+}
+
 void moy_link_stats(moy_link_stats_t *s) {
     memset(s, 0, sizeof *s);
     s->rx = s_rx;

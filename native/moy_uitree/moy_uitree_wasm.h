@@ -40,14 +40,12 @@
 //                 the dialog's first button, the popover's close=, a pop of
 //                 the page, or the back role's action; then uit_run_frame on
 //                 the run's canvas with the hints band, the trace and the
-//                 page depth, and the engine's actions owed after those.
+//                 page depth (which owes the role keys first: a pad's X and
+//                 Y and the `m` key, uit_role_keys), and the engine's
+//                 actions owed after those.
 //                 Each canvas the walk draws calls the module's export
 //                 `_uitree_draw(node, x, y, w, h)` (moycore_ui_draw_call,
 //                 the driving module's), and a trap there is refused.
-//                 After the frame, the `m` key (the more role,
-//                 UIT_A_ROLE_MORE) with no field focused owes the focused
-//                 row's action where the role's action hangs from a rows
-//                 list's node, else the page's, as the Lua layer's ROLE_KEYS.
 //                 `flags` is 0 (no flag is defined yet). The engine's trace
 //                 lines go to the OS log as "[trace] " lines, the Python and
 //                 Lua layers' format.
@@ -82,6 +80,18 @@
 //   set_text, get_text  a number state's value crosses as text: set_text
 //                 takes a number's digits (strtod's, all of the text), and
 //                 get_text answers them as the trace spells the value.
+//   pictures_put(key, w, h, data)  the app's own picture `own:KEY`, copied:
+//                 with w and h 0 its bytes (a cover PNG or a .moyimg), else
+//                 w x h palette indices. pictures_drop(key) takes it back,
+//                 pictures_changed(path) says store file KIND/NAME was
+//                 written; each lets the picture body's pixels and failure
+//                 for it go. A put or a drop outside a handler is S06. The
+//                 store is the engine's picture source too (moy_uitree.h's
+//                 THE PICTURE BODY): its own puts, a `store:KIND/NAME` read
+//                 through the run's files.load row under the run's grant
+//                 (moy_app_wasm_files_load; its folder's kinds alone), no
+//                 cart's cover. `frame` steps one owed picture before it
+//                 paints, under a budget of two of its canvases in RGB565.
 //   error(out)    the first refusal of the run as one line,
 //                 "CODE uitree_<row>(<where>): <message>". A refusal is
 //                 latched: every later row of the run answers it again,

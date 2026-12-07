@@ -46,6 +46,16 @@ CONFIG_ESP_COREDUMP_CHECK_BOOT=n
 # one the build is made to carry.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
+# No image check at a power-on: the bootloader reads and hashes the whole app
+# image (megabytes, at the flash's boot-time clock) before every boot, and a
+# power-on boot skips that and loads only the segments the app runs from RAM.
+# Every other reset -- a crash, a watchdog, the restart after an OTA write --
+# still checks it, so an image the flash corrupted is still caught there and
+# rollback still falls back; the OTA write is checked as it is written
+# (esp_ota_end). It is the bootloader's, so a board running an OTA keeps its
+# old one until a cable flash.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
+
 # Cache geometry: the T-Deck's #63 A/B verdict (32KB icache / 64KB dcache)
 # adopted as the starting point -- same chip, same VM-reads-frozen-bytecode +
 # gc-heap-in-PSRAM + panel-DMA-through-one-dcache workload.
@@ -155,6 +165,17 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 # Python: sdkconfig.ble's 6144 was sized for MicroPython's BLE IRQ handlers,
 # and the 2 KB it carries above IDF's default is internal SRAM.
 CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
+
+# NimBLE's host task on core 0, with the radios, input and the flush feeder,
+# so a connected pad's or keyboard's traffic never preempts the VM on core 1
+# (native/moy_kernel/moy_tasks.h has the split). sdkconfig.ble pins it to
+# core 1 so that MicroPython's `bluetooth` module's IRQ handlers share the
+# VM's core; this image builds without that module (MICROPY_PY_BLUETOOTH 0,
+# mpconfigboard.h), the host task runs the kernel's C callbacks under
+# spinlocks (native/moy_input/moy_ble_task.c), and the P4s run it on core 0.
+# Its priority is NimBLE's own (configMAX_PRIORITIES - 4, no Kconfig names
+# it), above the flush feeder's.
+CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y
 
 # NimBLE's host pools are static (.bss), not allocated by nimble_port_init:
 # the kernel's BLE task starts and stops the host (native/moy_input/
@@ -275,3 +296,60 @@ CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
 # NTP (native/moy_net/moy_wifi.c) asks the moment the station has an address:
 # a handshake waits for that answer, so lwIP's random first delay is off.
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
+
+# --- TLS: what no peer of this image speaks ----------------------------------
+# The curves and the protocol features no peer uses go, as on the C3 Zero and
+# the P4s. Public certificates and key exchanges are P-256, P-384, P-521 and
+# X25519 (the CA/Browser Forum's curves, all kept), the secure door's own key
+# is P-256 (native/moy_net/moy_tls_srv.c), and nothing here speaks DTLS, which
+# MicroPython's base turns on for its ssl module, or renegotiates a session.
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+
+# --- what a console never dials -----------------------------------------------
+# No PPP and no wired Ethernet: the network is the S3's own Wi-Fi, the board
+# has no PHY or jack, and nothing dials a serial modem (lwIP's PPP,
+# MicroPython's network.PPP and network.LAN, the SPI Ethernet chips' drivers).
+# No WPA2/3-Enterprise (EAP-TLS/PEAP/TTLS) in the supplicant: a console joins a
+# network by passphrase. As on the Zeros and the P4s.
+CONFIG_LWIP_PPP_SUPPORT=n
+CONFIG_LWIP_PPP_PAP_SUPPORT=n
+CONFIG_LWIP_PPP_CHAP_SUPPORT=n
+CONFIG_ETH_USE_SPI_ETHERNET=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+
+# The log ceiling is the default level (ERROR, sdkconfig.base), as on the
+# Zeros and the P4s: nothing in this image raises a tag's level at run time,
+# so the INFO and WARN lines the base's INFO ceiling compiled in were never
+# printed.
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+
+# --- System task stacks -------------------------------------------------------
+# esp_timer's and mDNS's (the responder runs while the SSH server serves),
+# each internal SRAM, sized as on the T-Deck and the CoreS3: more than twice
+# the high-water mark #276's S3 session measured on the T-Deck's glass (desk,
+# radio up, https and LAN fetches, a Lua game, the responder announcing) and
+# at least 1.4 KB over it. The idle tasks', the event loop's, lwIP's and the
+# IPC tasks' already sit within twice theirs and stay ESP-IDF's.
+CONFIG_ESP_TIMER_TASK_STACK_SIZE=2560
+CONFIG_MDNS_TASK_STACK_SIZE=3072
+
+# --- IRAM TO FLASH ------------------------------------------------------------
+# On the S3 IRAM and DRAM split one SRAM at link time, so code kept out of IRAM
+# is internal heap, which a Lua game's allocator takes first (#276 has the bytes).
+# FreeRTOS's and the ring buffer's non-ISR functions and newlib's locks run
+# from flash; ESP-IDF keeps their ISR halves in IRAM, and nothing in this
+# image calls the moved ones from an ISR while the cache is off. The heap's
+# functions stay in IRAM, as on the T-Deck and the CoreS3, whose
+# SPI_MASTER_ISR_IN_IRAM needs them there (Kconfig refuses the pair): the S3
+# consoles keep one IRAM shape. As the T-Deck's and the CoreS3's (#276's A/B
+# on the T-Deck's glass; this board's pass gates its own frames).
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n

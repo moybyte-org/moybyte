@@ -86,7 +86,9 @@ def _slot(name, kind, **extra):
 #   "shape":    one of SHAPE_*,
 #   "label":    a human template; "{slot}" placeholders name the param slots,
 #               so Part 2 can render the block inline (Scratch-style),
-#   "slots":    ordered list of slot descriptors (name + type + extras),
+#   "slots":    ordered list of slot descriptors (name + type + extras; a
+#               number slot's `pick` (lo, hi), ten values at most, is the
+#               range the editor's number picker offers before its keypad),
 #   "emit":     how this block becomes code (see _emit_* in the compiler):
 #                 statements/c-blocks have an "emit" key naming the emitter,
 #                 expression blocks have an "expr" key with a code template.
@@ -163,20 +165,45 @@ CATALOG = {
     "repeat": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
         "label": "repeat {times}",
-        "slots": [_slot("times", SLOT_NUMBER, default=10)],
+        "slots": [_slot("times", SLOT_NUMBER, default=10, pick=(1, 10))],
         "emit": "repeat",
     },
     "forever": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
         "label": "forever",
         "slots": [],
-        "emit": "forever",   # NOTE: emits a bounded loop on-cart (see compiler)
+        "emit": "forever",   # its body once a frame, its script a thread (see compiler)
+    },
+    # Editor Junior's "always" strip (docs/junior_learning_2026-12.md §5): its
+    # body every frame where it stands, after the page's rules.
+    "always": {
+        "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
+        "label": "always",
+        "slots": [],
+        "emit": "inline",
+    },
+    # Editor Junior's timeline (docs/junior_learning_2026-12.md §5): in a
+    # strip (an `if` or an `always`) a wait pauses that strip alone for n
+    # half-seconds, each thing in its own place, and "again" at its end
+    # starts it over; the compiler makes such a strip a timeline. Anywhere
+    # else they do nothing.
+    "tl_wait": {
+        "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
+        "label": "pause this rule {n} half-seconds",
+        "slots": [_slot("n", SLOT_NUMBER, default=2, pick=(1, 10))],
+        "emit": "pass",
+    },
+    "tl_again": {
+        "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
+        "label": "this rule again",
+        "slots": [],
+        "emit": "pass",
     },
     "wait": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait {secs} seconds",
-        "slots": [_slot("secs", SLOT_NUMBER, default=1)],
-        "emit": "_wait({secs})",
+        "slots": [_slot("secs", SLOT_NUMBER, default=1, pick=(1, 10))],
+        "emit": "wait",      # the frames pass, its script a thread (see compiler)
     },
     "repeat_until": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
@@ -188,10 +215,7 @@ CATALOG = {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait until {cond}",
         "slots": [_slot("cond", SLOT_EXPR)],
-        # frame loop: a true block-until can't run (it would freeze the console), so
-        # this is a documented no-op -- the cart's own _update keeps polling each
-        # frame, which is how a kid actually waits for a condition (see _HELPER_WAIT_UNTIL).
-        "emit": "_wait_until({cond})",
+        "emit": "wait_until",  # a frame at a time, its script a thread (see compiler)
     },
     "stop": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
@@ -266,6 +290,49 @@ CATALOG = {
                   _slot("color", SLOT_DROPDOWN, options="COLORS", default="white")],
         "emit": "pix({x}, {y}, col({color}))",
     },
+    # The tilemap and the view onto it: a level is a region of the cart's one
+    # map, and the camera picks which region the screen shows.
+    "draw_map": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "draw the map",
+        "slots": [], "emit": "map()",
+    },
+    # A paint image of the cart's (images/<name>.moyimg) drawn whole with its
+    # top-left at (x, y), the see-through colours left out as a sprite's are;
+    # nothing where the cart has no such picture (Editor Junior's backdrop).
+    "draw_image": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "draw picture {name} at x {x} y {y}",
+        "slots": [_slot("name", SLOT_TEXT, default="backdrop"),
+                  _slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
+        "emit": "_image({name}, {x}, {y})",
+    },
+    # Editor Junior's counter (docs/junior_learning_2026-12.md §2.4): variable
+    # {var} drawn with its top-left at (x, y) as sheet tile {pic} with the
+    # number beside it, or as the picture once for each (ten at most). The
+    # variable starts the game at {start}.
+    "counter": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "show {var} as picture {pic} {show} at x {x} y {y}, from {start}",
+        "slots": [_slot("var", SLOT_VARIABLE), _slot("pic", SLOT_NUMBER, default=0),
+                  _slot("show", SLOT_DROPDOWN, options="COUNTER_SHOWS", default="number"),
+                  _slot("x", SLOT_NUMBER, default=2), _slot("y", SLOT_NUMBER, default=2),
+                  _slot("start", SLOT_NUMBER, default=0)],
+        "emit": "_counter({var}, {pic}, {x}, {y}, {show})",
+    },
+    # A colour sprites and map tiles leave out, so the sky shows through it.
+    "see_through": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "make {color} see-through",
+        "slots": [_slot("color", SLOT_DROPDOWN, options="COLORS", default="black")],
+        "emit": "palt(col({color}), True)",
+    },
+    "camera": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "camera to x {x} y {y}",
+        "slots": [_slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
+        "emit": "camera({x}, {y})",
+    },
 
     # -- input (expression readers) ------------------------------------------
     "btn": {
@@ -298,6 +365,32 @@ CATALOG = {
         "slots": [],
         "expr": "_touch_y()",   # helper: y of the last tap
     },
+    # Does the map cell under world pixel (x, y) carry tile flag {f}? Flag 0 is
+    # the one a platformer reads as "solid".
+    "map_flag": {
+        "category": CAT_INPUT, "shape": SHAPE_EXPR,
+        "label": "map at x {x} y {y} has flag {f}?",
+        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR),
+                  _slot("f", SLOT_NUMBER, default=0, pick=(0, 7))],
+        "expr": "fget(mget(int({x}) // 8, int({y}) // 8), {f})",
+    },
+    # Editor Junior's solid things (docs/junior_learning_2026-12.md §2.1): a
+    # thing is solid where its kind's picture has flag 0, as Ground's has.
+    # Is world pixel (x, y) in Ground or in a solid thing?
+    "solid_at": {
+        "category": CAT_INPUT, "shape": SHAPE_EXPR,
+        "label": "solid at x {x} y {y}?",
+        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
+        "expr": "_solid({x}, {y})",
+    },
+    # The top edge of what is solid at world pixel (x, y): its cell's, or the
+    # solid thing's; 9999 where nothing is.
+    "solid_top": {
+        "category": CAT_INPUT, "shape": SHAPE_EXPR,
+        "label": "top of solid at x {x} y {y}",
+        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
+        "expr": "_top({x}, {y})",
+    },
 
     # -- variables -----------------------------------------------------------
     "set_var": {
@@ -311,6 +404,14 @@ CATALOG = {
         "label": "change {var} by {value}",
         "slots": [_slot("var", SLOT_VARIABLE), _slot("value", SLOT_EXPR)],
         "emit": "{var} = {var} + ({value})",
+    },
+    # a value the console hands the cart at its start (`cfg`): the cart's
+    # Make it mine values, and the level Editor Junior's frame plays
+    "setting": {
+        "category": CAT_VARIABLES, "shape": SHAPE_EXPR,
+        "label": "setting {key}",
+        "slots": [_slot("key", SLOT_EXPR, default="level")],
+        "expr": "cfg({key}, 0)",
     },
     "var": {
         "category": CAT_VARIABLES, "shape": SHAPE_EXPR,
@@ -359,6 +460,20 @@ CATALOG = {
     "op_not": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "not {a}",
         "slots": [_slot("a", SLOT_EXPR)], "expr": "(not {a})",
+    },
+    # Editor Junior's "counter reaches n" (§2.4): true on the frame variable
+    # {var} becomes {n}, once for the rule wherever it stands (its last
+    # answer kept under a key of its own in the program).
+    "counter_reaches": {
+        "category": CAT_VARIABLES, "shape": SHAPE_EXPR, "label": "{var} reaches {n}?",
+        "slots": [_slot("var", SLOT_VARIABLE), _slot("n", SLOT_NUMBER, default=1)],
+        "expr": "_reach({__key__}, {var}, {n})",
+    },
+    # Editor Junior's dice (docs/junior_learning_2026-12.md §5): true on a
+    # frame by chance, about once in 90 (once a second and a half at 60 fps).
+    "dice": {
+        "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "sometimes?",
+        "slots": [], "expr": "(rnd(90) < 1)",
     },
     "op_rnd": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "random to {n}",
@@ -492,6 +607,58 @@ CATALOG = {
         "slots": [_slot("tag", SLOT_TEXT, default="")],
         "expr": "touching({__actor__}, {tag})",
     },
+    "actor_bumps": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "bumps {tag}?",
+        # true on the frame the current actor STARTS touching an actor of tag
+        # {tag}: once a touch, as Editor Junior's bump fires.
+        "slots": [_slot("tag", SLOT_TEXT, default="")],
+        "expr": "_bump({__actor__}, {tag})",
+    },
+    # Editor Junior's "bumps the ground" (§5): true on the frame the current
+    # actor starts touching a Ground cell (a map cell whose picture has flag
+    # 0) at any side, once a touch.
+    "ground_bumps": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "bumps the ground?",
+        "slots": [],
+        "expr": "_gbump({__actor__})",
+    },
+    # Editor Junior's "back to start" (§5): the current actor where its
+    # level's scene placed it, its move's way afresh.
+    "actor_home": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "back to start",
+        "slots": [],
+        "emit": "_home({__actor__})",
+    },
+    # A body rides the solid thing it stands on (docs/junior_learning_2026-12.md
+    # §2.1): "stand" keeps the thing under the current actor and where it was,
+    # "ride step" is how far it moved since along x or y (and, along x, how far
+    # a solid thing pushed the actor).
+    "ride_step": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "ride step {axis}",
+        "slots": [_slot("axis", SLOT_DROPDOWN, options="AXES", default="x")],
+        "expr": "_ride({__actor__}, {axis})",
+    },
+    "stand": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "stand on what is under me",
+        "slots": [],
+        "emit": "_stand({__actor__})",
+    },
+    # Editor Junior's move (§5): the current actor goes its way, n half-pixels
+    # a frame, and turns round at Ground, a solid thing and its level's edges
+    # (a screen-sized region of the world); a solid one carries what stands on
+    # it and pushes a body it walks into.
+    "actor_move": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "move {dir} speed {n}",
+        "slots": [_slot("dir", SLOT_DROPDOWN, options="DIRS", default="right"),
+                  _slot("n", SLOT_NUMBER, default=1, pick=(1, 10))],
+        "emit": "_move({__actor__}, {dir}, {n})",
+    },
     "touching_edge": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
         "label": "touching edge?",
@@ -584,6 +751,20 @@ CATALOG = {
         "slots": [],
         "emit": "remove_actor({__actor__})",
     },
+    # a scene by name (docs/moy_cart_api.md "Scenes"): load_scene starts the
+    # actor world afresh from it, so the same scene again restarts a level
+    "load_scene": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "go to scene {name}",
+        "slots": [_slot("name", SLOT_EXPR, default="main")],
+        "emit": "load_scene({name})",
+    },
+    "scene_size": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "actors in scene {name}",
+        "slots": [_slot("name", SLOT_EXPR, default="main")],
+        "expr": "len(scene({name}))",
+    },
     "draw_scene": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "draw scene",
@@ -641,7 +822,7 @@ CATALOG = {
     "sfx": {
         "category": CAT_SOUND, "shape": SHAPE_STATEMENT,
         "label": "play sound {n}",
-        "slots": [_slot("n", SLOT_NUMBER, default=0)],
+        "slots": [_slot("n", SLOT_NUMBER, default=0, pick=(0, 9))],
         "emit": "sfx({n})",
     },
     "beep": {
@@ -649,6 +830,12 @@ CATALOG = {
         "label": "beep at {freq} Hz",
         "slots": [_slot("freq", SLOT_NUMBER, default=440)],
         "emit": "beep({freq})",
+    },
+    "music": {
+        "category": CAT_SOUND, "shape": SHAPE_STATEMENT,
+        "label": "play music {n}",
+        "slots": [_slot("n", SLOT_NUMBER, default=0, pick=(0, 9))],
+        "emit": "music({n})",
     },
 
     # -- my blocks (#48): custom procedures with parameters ------------------
@@ -685,7 +872,13 @@ COLORS = ["black", "dark_blue", "dark_purple", "dark_green", "brown", "dark_grey
           "indigo", "pink", "peach"]
 BUTTONS = ["left", "right", "up", "down", "a", "b"]
 ROTSTYLES = ["all around", "left-right", "don't rotate"]   # #85/#93 Scratch rotation styles
-OPTION_SETS = {"COLORS": COLORS, "BUTTONS": BUTTONS, "ROTSTYLES": ROTSTYLES}
+DIRS = ["right", "left", "up", "down"]                   # Editor Junior's move
+AXES = ["x", "y"]
+# How Editor Junior's counter shows: its picture and the number, or the
+# picture once for each.
+COUNTER_SHOWS = ["number", "each"]
+OPTION_SETS = {"COLORS": COLORS, "BUTTONS": BUTTONS, "ROTSTYLES": ROTSTYLES, "DIRS": DIRS,
+               "AXES": AXES, "COUNTER_SHOWS": COUNTER_SHOWS}
 
 
 # ============================================================================
@@ -753,6 +946,13 @@ def proc_params(block):
     return list((block.get("p", {}) or {}).get("params", []) or [])
 
 
+def proc_picks(block):
+    """A proc_def's `picks`: parameter name -> [lo, hi], the range the
+    number picker offers a call's argument for it ({} if none)."""
+    got = (block.get("p", {}) or {}).get("picks")
+    return got if isinstance(got, dict) else {}
+
+
 def call_args(block):
     """The positional arg-value list of a call (a fresh list; [] if none)."""
     return list((block.get("p", {}) or {}).get("args", []) or [])
@@ -773,8 +973,15 @@ def block_slots(program, block):
     tid = block.get("t")
     if tid == CALL:
         pd = find_proc(program, proc_name(block))
-        n = len(proc_params(pd)) if pd is not None else len(call_args(block))
-        return [_slot("arg%d" % i, SLOT_EXPR) for i in range(n)]
+        if pd is None:
+            return [_slot("arg%d" % i, SLOT_EXPR) for i in range(len(call_args(block)))]
+        picks = proc_picks(pd)
+        out = []
+        for i, nm in enumerate(proc_params(pd)):
+            r = picks.get(nm)
+            out.append(_slot("arg%d" % i, SLOT_EXPR, pick=(int(r[0]), int(r[1])))
+                       if r else _slot("arg%d" % i, SLOT_EXPR))
+        return out
     if tid == PROC_DEF:
         return []
     d = CATALOG.get(tid)

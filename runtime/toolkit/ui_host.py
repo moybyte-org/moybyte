@@ -96,6 +96,8 @@ class AppHost:
         self.over = False               # a mouse rests or moves over the page since the frame begun last
         self._gx = self._gy = -1        # ...and where the console's pointer was then
         self.mid = False                # the middle button is held
+        self.finger = False             # a finger's rows on its pages, the board's tap floor or not
+        self.jump_ev = 0                # the key event `keys` saw last (`_jump_key`)
         # What the frames before left of the page in their buffers, the
         # plan and the lag are the context's (moy_ui_api_host_begin); its
         # words are these, with the canvas and theme of the frame begun last.
@@ -146,7 +148,7 @@ class AppHost:
         for n in range(len(_HOST_BUTTONS)):
             if i.pressed(_HOST_BUTTONS[n]):
                 b |= 1 << n
-        k = getattr(i, "typed", 0)      # the engine sees each press once
+        k = getattr(i, "typed", 0) or self._jump_key(i)    # the engine sees each press once
         a[0] = a[1] = b
         typed = k != 0
         a[5] = k
@@ -166,14 +168,25 @@ class AppHost:
         return (bool(b) or typed or self.owed or self.tap != 0 or bool(moved)
                 or _C.api_busy(self.ctx))
 
+    def _jump_key(self, i):
+        """Home, End, PgUp or PgDn at its press: the key the engine reads
+        for it (a key that types no byte, MOY_UI_KEY_PGUP to MOY_UI_KEY_END),
+        else 0."""
+        ev = getattr(i, "key_event", 0) or 0
+        was, self.jump_ev = self.jump_ev, ev
+        c = ev & 0xFFFF
+        return c if ev != was and _KEY_PGUP <= c <= _KEY_END else 0
+
     def point(self, x, y, click, down=None):
         """A pointer sample in the app's coordinates; a click starts a tap.
         With `down` (the pointer held; with none, the host's surface's
         pointer says), the press stays held while it moves and is released
         where it comes up. A mouse's sample with nothing held (the
         console's pointer `hovers`) is the hover the next frame begun shows,
-        while the pointer stays where this page saw it; one that moved owes
-        that frame."""
+        while the pointer stays where this page saw it; one that moved what
+        the hover marks -- a stop, a list's row, a table's ground, a
+        greyed control's tooltip (`api_hover_same`; on a cards table
+        it marks nothing) -- owes that frame."""
         if down is None and self.surface is not None:
             down = bool(getattr(self.surface.pointer(), "down", False))
         x = int(x)
@@ -195,11 +208,17 @@ class AppHost:
             self.hold = bool(down)
             return True
         if down is None or not self.hold:
-            return self.over and moved  # what it hovers moved: a frame shows it
+            # what it hovers moved what the hover marks: a frame shows it
+            return self.over and moved and not _C.api_hover_same(self.ctx, x, y, 1)
         self.inp[2] = int(x)
         self.inp[3] = int(y)
         if not down:
             self.hold = False
+            if TAKEN[0]:                # two fingers took the press: no tap
+                _C.api_press_end(self.ctx)
+                if self.tap == 1:
+                    self.tap = 0        # (one no pass took yet is no press at all)
+                    return True
             if self.tap != 1:
                 self.tap = 2            # (a press no frame took yet: it, then the release)
         return True
@@ -392,7 +411,7 @@ class AppHost:
         hp[_HP_TAP] = tap
         flags = ((_DESK if desk else 0) | (_PANEL if window == "panel" else _WINDOW if window else 0)
                  | (_ELSEWHERE if away else 0) | (_KEY_EDGE if edge else 0)
-                 | (_TAP if _TAP_FLOOR[0] else 0))
+                 | (_TAP if _TAP_FLOOR[0] or self.finger else 0))
         self._t3 = u[3] = flags & (_DESK | _WINDOW | _PANEL)
         if self.app is not None:
             flags |= (_app_row(self.app) + 1) << _APP_SHIFT
@@ -486,6 +505,11 @@ class AppHost:
         (no page's drag, no fling it caught): the release frame's pass may
         act on it."""
         return bool(_C.api_tap_armed(self.ctx))
+
+    def press_end(self):
+        """The press held ends untapped: its release activates nothing (a
+        long press that opened the menu of what it was held on)."""
+        _C.api_press_end(self.ctx)
 
     def owes(self):
         """Whether the pass begun last owes the frame after it (a popover
@@ -1048,9 +1072,9 @@ def _release(lay):
 # ui_draw's frame state and helpers, imported last (see above).
 from ui_draw import (
     UI_IN_LEN, UI_TARGET, _AGAIN, _APP_SHIFT, _CHANGE, _DESK, _EDGE, _ELSEWHERE,
-    _HOST_BUTTONS, _IN_KEYREP, _IN_REP, _KEYS_HOST, _KEY_EDGE, _MOVING, _ON_BAR,
+    _HOST_BUTTONS, _IN_KEYREP, _IN_REP, _KEYS_HOST, _KEY_EDGE, _KEY_END, _KEY_PGUP, _MOVING, _ON_BAR,
     _PAINT, _PANEL, _PB_MIDDLE, _PF, _PF_WIN, _P_MIDDLE, _ROWS, _SHIFT, _TAP, _TAP_FLOOR,
-    _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER,
+    _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER, TAKEN,
     _app_row, _drew_last, _fs, _look, _rep_dirs, paste_text, rows_drawn, ui_context,
     window_frame, within)
 from ui_scroll import PaintRing

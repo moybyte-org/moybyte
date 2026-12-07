@@ -106,9 +106,10 @@ MOY_IMPORT(mset) void moy_mset(int32_t x, int32_t y, int32_t tile);
 MOY_IMPORT(btn) int32_t moy_btn(int32_t b, int32_t player);
 MOY_IMPORT(btnp) int32_t moy_btnp(int32_t b, int32_t player);
 MOY_IMPORT(players) int32_t moy_players(void);                   /* at least 1 */
-/* 0 with no pointer; otherwise 1, with x, y, tapped, held written at out as
- * four int32 unless out is 0. */
-MOY_IMPORT(touch) int32_t moy_touch(int32_t *out);
+/* i 0 is the pointer, 1 to 4 the other contacts by slot (SPEC.md 7.3). 0
+ * with nothing in slot i; otherwise 1, with x, y, tapped, held written at out
+ * as four int32 unless out is 0. */
+MOY_IMPORT(touch) int32_t moy_touch(int32_t i, int32_t *out);
 /* code < 0 returns the last typed code (0 for none); otherwise 1 or 0. */
 MOY_IMPORT(key) int32_t moy_key(int32_t code);
 MOY_IMPORT(keyp) int32_t moy_keyp(int32_t code);

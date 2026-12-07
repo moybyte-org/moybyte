@@ -64,6 +64,14 @@ moybyte_patch_p4_ppa_trans_context
 #     why).
 moybyte_patch_p4_clk_switch
 
+#     The USB host's bus at full speed at most: no split transaction behind
+#     a hub (the lib says why).
+moybyte_patch_p4_usb_fsls_only
+
+#     The USB host controller driver's buffer fill from flash, not IRAM (the
+#     lib says why).
+moybyte_patch_p4_usb_hcd_buffer_flash
+
 # 2b) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd
@@ -73,9 +81,20 @@ moybyte_idf_component esp_driver_ppa
 #     THIS board the C6 runs Guition's factory slave; hosted 2.12 against it is
 #     what the first boot reports (README records the verdict).
 moybyte_patch_esp_hosted_bump esp32p4
+# Its copy of each received frame in PSRAM: lwIP holds it until the socket is
+# read, and a download read slowly held a TCP window of internal SRAM (the
+# lib and tools/patch_hosted_rx_psram.py say why).
+moybyte_patch_hosted_rx_psram
 
 # 2d) Un-static esp_native_code_free_all (#66) -- shared with every board.
 moybyte_patch_native_code_free
+# DECLINED moybyte_patch_native_code_psram -- the P4's port commits no native
+# code: it runs where the emitter assembled it, in the gc heap (PSRAM).
+# The I-caches let go of each new native function's range: the code runs
+# from a gc block that other code may have run from.
+moybyte_patch_native_code_icache
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
 # host sent during the bootloader, instead of leaving it in the FIFO for a
@@ -102,6 +121,12 @@ moybyte_patch_gc_run_hints
 # The gc meters (gc.pauses, gc.areas): every console board takes them, for
 # the PERF line's gc= field and the dev channel's `heapcaps` word.
 moybyte_patch_gc_meters
+# The mark rejects a word outside the heap's areas before it walks them:
+# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+moybyte_patch_gc_ptr_bounds
+# The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
+# (tools/patch_gc_stack_psram.py, #96).
+moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
@@ -124,8 +149,9 @@ moybyte_patch_thread_state_tls
 # its SYN: in internal .bss, where lwIP's other blocks are.
 moybyte_patch_lwip_pcb_pool
 
-# DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap. A
-# P4's 32 MB keeps the stock doubling; MOYBYTE_GC_GROW_MAX is the S3 boards' alone.
+# The split heap's growth step cap: one growth adds at most the board's
+# MOYBYTE_GC_GROW_MAX (mpconfigboard.h says why its value, #96).
+moybyte_patch_gc_grow_step
 # DECLINED moybyte_patch_gc_split_reserve -- the split-heap growth cap (#66).
 # MOYBYTE_GC_SPLIT_RESERVE is set by the two S3 boards' mpconfigboard.h alone,
 # so a call here reserves 0. Whether a P4 wants a reserve is unmeasured (#58).
@@ -139,6 +165,8 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_psram_retune -- not applicable: an ESP32-S3 MSPI
 # timing-tuner patch (#169); this is an ESP32-P4 and the file does not exist
 # in its build.
+
+# DECLINED moybyte_patch_sdspi_stack_bounce -- its card is SDMMC (native/moy_sd), not sdspi.
 
 # DECLINED moybyte_patch_stdin_ring -- the Waveshare's 4 KB stdin ring and its
 # UART RX wake. Its serial is a UART; this board's is the SoC's
@@ -165,6 +193,7 @@ moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
 moybyte_stage_uitree_pages
 moybyte_stage_uitree_lua
+moybyte_stage_handbook
 
 #    carts_data.py is built from system_carts/ so the seed + embedded-fallback
 #    carts can never drift from the host source of truth. PACKED: one

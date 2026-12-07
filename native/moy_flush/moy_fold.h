@@ -5,12 +5,12 @@
 // lives twice is a protocol whose next fix lands once.
 //
 // WHAT THE FOLD IS. A cart with a small canvas (SPEC.md 1/3.1) is composited
-// into the root framebuffer -- black bezels plus one integer upscale -- and the
+// into the root framebuffer -- the bezel colour around one integer upscale -- and the
 // banded flush then reads that same root back out of PSRAM to fill its bounce
 // slots. Both passes move the whole screen. The fold deletes the first: the
 // canvas ARMS the fold with a snapshot of the (view-cropped) game frame, and
-// the flush SYNTHESIZES every band straight from that snapshot -- black outside
-// the viewport, game pixels at integer scale inside. On a folded frame the root
+// the flush SYNTHESIZES every band straight from that snapshot -- the bezel
+// colour outside the viewport, game pixels at integer scale inside. On a folded frame the root
 // is neither written by a composite nor read by the pump.
 //
 // WHAT IS SHARED AND WHAT IS NOT. `moy_flush.h`'s split says the band synthesis
@@ -166,7 +166,11 @@ typedef struct {
     int npatch;                 // a frame's patches (0 on every other arm)
     moy_fold_patch_t patch[MOY_FOLD_MAX_PATCHES];
     int ox, oy;                 // its origin in the LOGICAL frame
+    const uint16_t *around;     // KEPT GLASS: the frame around the game, or NULL
+    int around_w;               // ...its row, in pixels (the logical frame's width)
+    bool around_changed;        // ...and it changed since the panel showed it
     int scale;                  // integer upscale, >= 1
+    uint16_t bezel;             // the glass outside the game, wire order (moy_fold_bezel)
     uint32_t frames;            // flushes folded since boot (the liveness meter)
     // THE SNAPSHOT. `copying` is the DMA in flight: `src` is being written and
     // the live canvas read, and both readers above wait on it.
@@ -235,6 +239,25 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
                         const uint8_t *canvas, size_t canvas_len,
                         size_t *kept_off, bool *async_out);
 
+// VM side, right after an arm that took. KEPT GLASS: the glass around the game
+// is `around`'s -- a `fb_w`-wide wire-order frame the panel shows, the
+// console's touch pad standing in it -- so the bands take every pixel outside
+// the game from it instead of the bezel colour. A panel that keeps its pixels may ship
+// the game's rect alone unless `changed` says the frame changed outside the
+// game since the panel last showed it (the pad's knob, drawn by the front,
+// moy_tpad_paint). For this arm only: the next arm draws the bezel again
+// unless it is kept too. `around` stays unwritten while the flush can read it.
+// False with no live arm.
+bool moy_fold_keep(const uint16_t *around, int fb_w, bool changed);
+
+// VM side. THE BEZEL: the colour every pixel outside the game takes (`wire`,
+// in the panel's byte order) -- the theme's desktop the WM names (wm.bezel),
+// as on every other tier. It holds across arms and resets until the next
+// call, which the console makes when the colour moves (a look change); a
+// geometry's laid bezels (moy_fold_window) are re-laid in the new colour.
+// Black until the first call.
+void moy_fold_bezel(uint16_t wire);
+
 // VM side, with the FEEDER IDLE (drain first). Latch the one-shot arm into the
 // frame about to be kicked and count it. True = this flush is folded.
 bool moy_fold_consume(void);
@@ -272,7 +295,7 @@ void moy_fold_snap_release(void);
 // since-boot meters and deliberately survive.
 void moy_fold_reset(void);
 
-// The composite the fold SKIPPED: black, plus the game rectangle at scale,
+// The composite the fold SKIPPED: the bezel (a kept arm's `around`), plus the game rectangle at scale,
 // into a `fb_w` x `fb_h` wire-order RGB565 frame, whatever the source's layout. Used by the disarm path on both boards,
 // and it is the reference the band synthesis below must reassemble into.
 void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h);
@@ -287,5 +310,39 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows);
 // must be <= MOY_FOLD_MAX_BAND_ROWS.
 void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
                        int rows);
+
+// THE GAME WINDOW: on a panel that keeps its pixels and is larger than the
+// game, which rect of it a flush ships. A folded flush whose geometry is the
+// one whose bezels the glass holds ships the game's rect alone; the first
+// folded flush, or a geometry, rotation or bezel colour change, ships the
+// whole panel and lays them. A KEPT-GLASS fold (moy_fold_keep) ships the game's rect unless
+// the frame around it changed, and leaves no bezels for a later fold to keep.
+// A flush the fold did not take ships the whole panel, and the bezels are
+// gone; so does anything else the panel shows outside the fold (the caller's
+// `glass->valid = false`).
+typedef struct {
+    bool valid;                 // the glass holds the bezels of this geometry
+    int rot, ox, oy, vw, vh, scale;
+    uint16_t bezel;             // ...in this colour
+} moy_fold_glass_t;
+
+// VM side, with the feeder idle, after moy_fold_consume (`folded`, its answer).
+// `geom`'s panel and rotation are read, its window is not. True: ship `win`,
+// the physical rect (x, y, w, h) the game's rect lands on, rounded outward to
+// `align` (a power of two; the panel's draw rounding) and clamped to the
+// panel. False: ship the whole panel (`win` untouched).
+bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
+                     const moy_fold_rot_t *geom, int align, int win[4]);
+
+// That rect alone, for the fold's geometry as it stands.
+void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]);
+
+// The same mapping over a packed LOGICAL window, for a frame that is not the
+// root's (the kernel's band, moy_axs_kband): the `w` x `rows` window at
+// (x, y), its rows packed at `src`, into the PHYSICAL rect it lands on, its
+// rows packed at `dst`, and that rect into `rect` (x, y, w, h). `geom`'s
+// window is not read.
+void moy_fold_turn(uint16_t *dst, const uint16_t *src, int x, int y, int w,
+                   int rows, const moy_fold_rot_t *geom, int rect[4]);
 
 #endif // MOYBYTE_MOY_FOLD_H

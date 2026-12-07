@@ -56,7 +56,7 @@ the next start, never deleted, for the face task's reason
 (`native/moy_tty/README.md`, What runs where).
 A stop asked from a face's own command (`passwd -d` over SSH or the web
 terminal) stands until that session ends, and a start in the same session
-(`passwd x`) withdraws it (`moy_ssh.h`, THE RUN). The console keeps the
+(`passwd`) withdraws it (`moy_ssh.h`, THE RUN). The console keeps the
 radio and the mDNS name until `moy_ssh.parked()` says the server has parked
 and its face has ended, so that session ends cleanly even where `ssh` is the
 radio's only holder.

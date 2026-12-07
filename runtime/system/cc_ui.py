@@ -1,13 +1,12 @@
 """The status items' rows as a page (`popover.ControlCenter`,
-`popover.StatusMenu`, `popover.PowerRows`): on a handheld the control
-center -- the console's group (Volume, Brightness, Wi-Fi), then each app's
-rows in a group under its app's name, in the bar's order; on the desk one
-item's menu, its rows alone, and the battery's popover, the console's group
-with the battery's line in place of Wi-Fi. An item's rows are its panel
-(`status_items.Panel`, one model a slot); a bare item lists one row, Open,
-which opens its app. An item whose section is a page gets a slot, a canvas
-its section's height tall, which the host paints with the section's own
-engine (`popover._Rows`) and hands the keys while it holds focus."""
+`popover.StatusMenu`): the control center -- the console's group (the
+battery's level where the board reads one, Volume, Brightness, Wi-Fi),
+then each app's rows in a group under its app's name, in the bar's order
+-- and on the desk one item's menu, its rows alone. An item's rows are its
+panel (`status_items.Panel`, one model a slot); a bare item lists one row,
+Open, which opens its app. An item whose section is a page gets a slot, a
+canvas its section's height tall, which the host paints with the section's
+own engine (`popover._Rows`) and hands the keys while it holds focus."""
 
 import uitree as ui
 import uitree_app
@@ -71,8 +70,17 @@ ui.action("brighter", "Brightness", _bri)
 ui.action("wifi", "Wi-Fi", _wifi)
 ui.action("press", "Choose", _press, takes="row")
 
+def _text():
+    """A text row: its label and value on a line on the desk; on a handheld,
+    where the card is narrow, a row of both its value on a line of its own
+    under its label (a track's title over its station)."""
+    ui.info("{.label}", "{.value}", shown="@desk || !.value")
+    ui.info("{.label}", shown="!@desk && .value")
+    ui.label("{.value}", tone="dim", shown="!@desk && .value")
+
+
 _CASES = {
-    "text": lambda: ui.info("{.label}", "{.value}"),
+    "text": _text,
     "button": lambda: ui.link("press", label="{.label}"),
     "toggle": lambda: ui.toggle("{.label}", ".flag", on="press"),
     "slider": lambda: ui.slider("{.label}", ".v", "{.lo}", "{.hi}", on="press"),
@@ -81,12 +89,12 @@ _CASES = {
 
 def page():
     with ui.page(""):
-        with ui.group("", shown="cc || power", look="card"):
+        with ui.group("", shown="cc", look="card"):
             ui.info("{battery}", icon="battery", shown="power")
             ui.slider("Volume", "vol", "{vlo}", "{vhi}", look="steps", icon="{vicon}", on="louder")
             ui.slider("Brightness", "bri", "{blo}", "{bhi}", look="steps", icon="spark", on="brighter",
                       shown="light")
-            ui.link("wifi", "{net}", icon="{wicon}", shown="cc && radio")
+            ui.link("wifi", "{net}", icon="{wicon}", shown="radio")
         for k in range(CAP):
             with ui.group("{app%d}" % k, shown="on%d && !pg%d" % (k, k)):
                 ui.rows("r%d" % k, by="kind", cases=_CASES)

@@ -11,6 +11,7 @@ against the stubbed `moy_dsi`/`moy_ppa` below exactly as they do on glass.
 """
 
 import contextlib
+import ctypes
 import importlib.util
 import sys
 import types
@@ -683,6 +684,25 @@ def test_state_reports_ppa_as_None_on_a_board_with_no_overlap():
     assert "pump_err" not in _remote_state(FakeWS(None))
 
 
+def test_state_with_keys_answers_those_and_reads_no_other_part():
+    """`state cart,ppa`: the fields asked for, and a part of the snapshot
+    no asked key is in is not read at all (a harness's poll costs the board
+    the few fields it waits on), where reading it would have raised."""
+    ws = FakeWS(None)
+    ws.frame_state = types.SimpleNamespace(frames_drawn=7)
+    whole = _remote_state(ws)
+    assert "settings_err" in whole and "theme_err" in whole
+
+    class Loud:
+        def __getattr__(self, name):
+            raise AssertionError("read %s, which no key asked for" % name)
+
+    ws.settings_layer = ws.look = ws.link = ws.leases = Loud()
+    st = _remote_state(ws, ["cart", "ppa"])
+    assert st == {"cart": None, "ppa": None}, st
+    assert _remote_state(ws, ["screen", "frames"]) == {"screen": "home", "frames": 7}
+
+
 # The PERF line's format, its %-count and its `-`-never-0 marker moved to
 # tests/test_device_boot.py with the sampler itself (#206 item 2): the line is
 # frame_loop.PerfSampler now, so those assertions can EXECUTE the emitter
@@ -925,6 +945,78 @@ def test_a_frame_that_drew_anything_else_paints_and_rotates_whole():
         assert len(ppa.direct) == 1
 
 
+class CopyScalePpa(RotatingPpa):
+    """moy_ppa.copy_scale: the quiet game's copy and scale as one queued job
+    of two transactions, the copy's first; `answer` stands in for 0 (this
+    frame copies on the engine) and -1 (not to be had)."""
+    answer = 2
+
+    def __init__(self):
+        RotatingPpa.__init__(self)
+        self.jobs = []             # (dst, dx, dy, scr, src, sw, sh, scale, angle)
+
+    def copy_scale(self, dst, dw, dh, dx, dy, scr, src, sw, sh, scale, angle):
+        self.jobs.append((dst, dx, dy, scr, src, sw, sh, scale, angle))
+        return self.answer
+
+
+@contextlib.contextmanager
+def rotated_copy_scale():
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        cs = CopyScalePpa()
+        sys.modules["moy_ppa"] = cs
+        yield mod, mod.RotatedCompositor(dsi, cs, angle=90), dsi, cs
+
+
+def converge(comp):
+    """The frames before a quiet game frame lands direct (see above)."""
+    step(comp)
+    game(comp)
+    step(comp)
+    game(comp)
+
+
+def test_a_quiet_game_is_copied_and_scaled_in_one_queued_job():
+    """The game canvas's copy is what the cart's next tick waits for: where
+    the pipeline has copy_scale, the copy is its job's first transaction and
+    the present fences it alone (wait(1)), the scale still flying."""
+    with rotated_copy_scale() as (mod, comp, dsi, ppa):
+        converge(comp)
+        comp.flush()
+        assert ppa.jobs == [(dsi.fb(1), 50, 1280 - 100 - 640, comp._scratch, GAME, 320,
+                             240, 2, 90)]
+        assert ppa.direct == [] and ppa.rotates[-1][3] is not GAME, \
+            "no engine copy or scale of the game beside the job"
+        assert comp.rotate_stats()[5] == 1
+        comp.present_pending()
+        assert ppa.waits[-1] == 1 and dsi.shown[-1] == 1
+
+
+def test_a_game_whose_rows_are_not_whole_cache_lines_copies_on_the_engine():
+    with rotated_copy_scale() as (mod, comp, dsi, ppa):
+        step(comp)
+        for _ in range(3):
+            comp.mark_game(GAME, 868, 475, 100, 60, 1, lambda: None, lambda: True, True)
+            step(comp)
+        assert ppa.jobs == [] and ppa.direct[-1][3] is comp._scratch
+        assert ppa.rotates[-1][3] is GAME
+
+
+@pytest.mark.parametrize("answer, asked", [(0, 2), (-1, 1)])
+def test_a_refused_copy_scale_copies_on_the_engine_that_frame(answer, asked):
+    """0: this frame takes the engine's copy and the next asks again; -1: the
+    pipeline is not to be had and is never asked again."""
+    with rotated_copy_scale() as (mod, comp, dsi, ppa):
+        ppa.answer = answer
+        converge(comp)
+        step(comp)
+        game(comp)
+        step(comp)
+        assert len(ppa.jobs) == asked
+        assert len(ppa.direct) == 2 and ppa.direct[-1][3] is comp._scratch
+        assert ppa.rotates[-1][3] is GAME and comp.rotate_stats()[5] == 0
+
+
 def test_crisp_mode_composites_into_the_paint_buffer_then_rotates_the_rect():
     with rotated() as (mod, comp, dsi, ppa, lit):
         comp.BOUNCE_MIN_PX = 64 * 1024      # the mechanism, on a block this size
@@ -1165,6 +1257,37 @@ def test_a_described_frame_with_a_game_paints_the_game_and_rotates_its_rect_too(
         # the small damage rect is a plain rotate and goes first; the game
         # rect (307K px) is bounced and goes last
         assert rects[-2:] == [(900, 300, 300, 200), (0, 50, 1280, 480)]
+
+
+def test_rects_written_beside_a_quiet_game_ride_its_direct_frame():
+    """The kernel's front draws the touch pad's changes beside the game
+    (moy_tpad.h) and names them with note_beside: clear of the game they keep
+    the frame quiet -- the game direct, each rect rotated from the paint
+    buffer -- and a frame that cannot keep it quiet (one over the game)
+    rotates the whole paint buffer, the game painted into it."""
+    from runtime import glass_binding as gb
+
+    def beside(comp, x, y, w, h):
+        gb._rot_lib().moy_rot_note_beside(ctypes.byref(comp._r), x, y, w, h)
+
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        step(comp)
+        game(comp)
+        step(comp)
+        game(comp)
+        step(comp)                                     # converged: direct
+        assert len(ppa.direct) == 1
+        painted = game(comp, quiet=True)
+        beside(comp, 900, 300, 120, 120)
+        comp.flush()
+        assert painted == [] and len(ppa.direct) == 2, "the game stays direct"
+        rects = [r[4:8] for r in ppa.rotates if r[8] == 90]
+        assert rects[-1] == (900, 300, 120, 120), "the pad's rect from the paint buffer"
+        comp.present_pending()
+        painted = game(comp, quiet=True)
+        beside(comp, 700, 300, 120, 120)               # over the game's 100..740
+        comp.flush()
+        assert painted == [1] and len(ppa.direct) == 2, "over the game: the whole buffer"
 
 
 def test_damage_is_clipped_and_an_empty_rect_is_nothing():

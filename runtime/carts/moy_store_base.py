@@ -16,7 +16,7 @@ try:
 except ImportError:  # pragma: no cover
     os = None
 
-from moy_fs import (_exists, _mkdir, set_publish_root, _native as _store)
+from moy_fs import (_exists, _mkdir, set_publish_root, _write_atomic, _native as _store)
 
 
 CARTS_DIR = "/sd/moybyte/carts"
@@ -243,7 +243,7 @@ USER_NS_KEY = "author"
 VENDOR_KEY = "moybyte"
 VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles", "receives",
                  "achievements", "config", "edit", "targets", "app", "assets",
-                 "graduated", "glass", "pictures", "animates", "native", "audio_ring",
+                 "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
@@ -256,7 +256,7 @@ API_LEVEL = 1
 # The API is frozen from the first public release; until then the level stays
 # and the fingerprint is re-pinned freely.
 API_FROZEN = False
-# API fingerprint: level 1 sha256 762bedf684caa9e0c3261cde40bbb2f348688f3e7cd682a72add9615f87be6ab
+# API fingerprint: level 1 sha256 d60306b3dee8f81eb68cc452d1d0862ae739660d376433bfeea96de986588195
 API_LOWEST = 1
 
 
@@ -284,6 +284,34 @@ def api_text(level):
     """Why a cart that needs API level `level` waits for a newer firmware."""
     return ("Needs a newer firmware: it uses API level %d, this console has %d. "
             "Update in Settings." % (level, API_LEVEL))
+
+
+def needs_touch(c):
+    """The touches at once a manifest, catalogue or index entry `c` cannot be
+    played without (its `needs`, moy-spec SPEC.md 7.3), 0 for none."""
+    nd = c.get("needs")
+    n = nd.get("touch") if isinstance(nd, dict) else None
+    return n if type(n) is int and n > 0 else 0
+
+
+def needs_why(c, touches):
+    """Why a console reading `touches` at once (None: no pointer) cannot play
+    `c`, as Get Carts lists it and the refusal's title says it; None when it
+    can. The one place the wording lives (docs/multitouch_2026-12.md)."""
+    n = needs_touch(c)
+    if not n or (touches or 0) >= n:
+        return None
+    return "Needs a multi-touch screen" if n > 1 else "Needs a touch screen"
+
+
+def needs_text(c, touches):
+    """The refusal's words under needs_why's title: what the cart needs and
+    what this console has."""
+    n = needs_touch(c)
+    if not touches:
+        return "It is played on a touch screen, and this console has none."
+    return ("It is played with %d fingers on the screen at once, and this "
+            "console reads %d. It plays on a bigger touch screen." % (n, touches))
 
 
 def unseeded(man):
@@ -358,6 +386,25 @@ def seeded(root, folders):
     _SEEDED[_root_key(root)] = frozenset(folders)
 
 
+# The built-ins this boot's seed wrote over an older copy (`rewrote`, which
+# moy_catalogue.seed and the host's seed call): new code, which the console
+# hands a fresh three strikes (`Spine.forgive_reseeded`).
+_REWROTE = set()
+
+
+def rewrote(folders):
+    """Record that the seed wrote `folders` (cart folder names) over an older
+    copy of each."""
+    _REWROTE.update(folders)
+
+
+def take_rewritten():
+    """The cart folders the seed rewrote since the last call, once."""
+    out = sorted(_REWROTE)
+    _REWROTE.clear()
+    return out
+
+
 def builtin_ns(name):
     """True when `name` (a folder or an id) is in the built-ins' namespace,
     which only the firmware's seed writes: an install, a made cart and an
@@ -421,6 +468,13 @@ def ensure_dirs(root=CARTS_DIR):
     # `root`, the #108 files layer and the sibling stores (system/settings,
     # wifi.json, shared.moygfx) beside it. One marker, one read per boot.
     set_publish_root(parent or root)
+
+
+def _write_sibling(root, name, text):
+    """Persist a sibling store atomically (an interrupted write must never
+    truncate system state). Ensures the parent dir exists."""
+    ensure_dirs(root)
+    _write_atomic(_sibling_path(root, name), text)
 
 
 def _is_dir(path):

@@ -16,7 +16,9 @@ The screens, in the order a kid meets them:
   CHECKING   the radio comes up under the "carts" lease and every index is
              fetched -- moybyte-org's carts repository unless `system/sources`
              names others (runtime/shell/pkg.py, the shell's `pkg`) --
-             one busy page, the shelves counted as they come.
+             one busy page, the shelves counted as they come. The first
+             check of a session has no shelf under it: no Cancel, and
+             back leaves the app.
   LIST       the shelf: a card per cart, its cover (the 128 x 128
              cover.png of SPEC.md 3.6, which the card names: `cover_pic`)
              -- a cart on the console its copy's, drawn from the shell's
@@ -70,10 +72,11 @@ The screens, in the order a kid meets them:
              never does (a kid presses A twice after Get) -- until the build
              is checked and goes to a store of record that is not these files
              (the browser's), when it can no longer be cancelled and says so.
-  READY / NOT INSTALLED  how it ended: the cart's page again under a toast,
+  READY / CAN'T GET THIS CART  how it ended: the cart's page again under a toast,
              Play first; or the reason, and that nothing changed on the shelf.
-  WI-FI IS OFF, SHELF AWAY, MEMORY FULL, NO INTERNET  why there is no shelf,
-             and Try again; with Wi-Fi off, Wi-Fi opens the Wi-Fi page and
+  WI-FI IS OFF, CAN'T REACH THE SHELF, CAN'T DOWNLOAD NOW, NO INTERNET HERE
+             why there is no shelf, Moy over what went wrong (Wi-Fi off draws
+             its own icon), and Try again; with Wi-Fi off, Wi-Fi opens the Wi-Fi page and
              coming back from it checks again at once.
   ON THE CONSOLE  a page a board serves that answers no /official (an
              older image): the carts it shows are the board's, and the
@@ -111,7 +114,7 @@ import app_perms as _perms
 import cart_index as _ci
 import cart_listing as _cl
 import moy_store
-from ticks import _ticks_ms, _ticks_diff
+from ticks import _ticks_ms, _ticks_diff, _dots
 import pkg as _pkg
 import moy_carts as _store
 
@@ -631,7 +634,7 @@ def _busy():
     with ui.empty("{title}", icon="getcarts", lines=["{line}"]):
         ui.progress("step", max="{steps}", label="{shelf}", shown="counting")
         with ui.row("verbs"):
-            ui.button("cancel", icon="close")
+            ui.button("cancel", icon="close", shown="v_cancel")
 
 
 def _words():
@@ -676,6 +679,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.phase = "list"
         self.carts = []               # every index's carts, this session
         self.rows = []                # [{"cart", "plan", "state", "had", "runs", "fit"}]
+        self._touches = None          # this console's touches at once (install.touches)
         self.fetched_at = None
         self.indexes = ()
         self.unreached = 0
@@ -695,7 +699,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._revoked = {}            # parse_index's revocations, this check's indexes
         self._tail = None             # (steps, then, failed): a landing's or a removal's, a frame a step
         self._sweep = None            # what install/ holds going, a store op a frame, no key held
-        self.why = ""                 # the NOT INSTALLED page's reason
+        self.why = ""                 # the CAN'T GET THIS CART page's reason
         self.why_detail = None        # ...and its cause exact, under it
         self.toast = None             # (text, icon, until ms): a passing message
         self.thumbs = {}              # cover sha256 -> True once the engine holds it, False: failed
@@ -1280,6 +1284,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         root = inst.root()
         chip, fmt = inst.chip()
         have = inst.runtimes()
+        self._touches = inst.touches()
         ranges = bool(getattr(inst.net(), "ranges", False))
         carts = self.carts
         board = inst.board()
@@ -1443,7 +1448,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if up is None:
             return
         if not up:
-            self._fail(_ci.NET_MEMORY if self._starved() else "WiFi isn't connected.")
+            self._fail(_ci.NET_MEMORY if self._starved() else _ci.NO_WIFI)
             return
         ext = self.lic[0]
         net = self._inst.net()
@@ -1503,7 +1508,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if up is None:
             return
         if not up:
-            self._fail("WiFi isn't connected.")
+            self._fail(_ci.NO_WIFI)
             return
         if self._fetching != ("reach", self._ext):
             self._drop_fetch()
@@ -1587,7 +1592,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if up is None:
             return
         if not up:
-            self._fail(_ci.NET_MEMORY if self._starved() else "WiFi isn't connected.")
+            self._fail(_ci.NET_MEMORY if self._starved() else _ci.NO_WIFI)
             return
         row = self.cur
         arc = 0
@@ -1693,7 +1698,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             self._focus_go()
 
     def _fail(self, why, detail=None):
-        """The NOT INSTALLED page: `why` in a kid's words, `detail` the
+        """The CAN'T GET THIS CART page: `why` in a kid's words, `detail` the
         cause exact, its Details line, where it says more."""
         self._drop_fetch()
         self._unpick()
@@ -1795,7 +1800,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
 
     def _paged(self):
         ph = self.phase
-        return self.asking or ph in _PAGES or ph in BUSY
+        return self.asking or ph in _PAGES or ph in BUSY and not self._first_check()
+
+    def _first_check(self):
+        """Whether the shelf is being checked for the first time this
+        session: the app's first page, with no shelf under it to go back to."""
+        return self.phase == "checking" and not self.rows
 
     def _in_pane(self):
         """Whether the desk shows this phase in the pane beside the shelf."""
@@ -1806,7 +1816,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
     def back(self):
         """Back one level (B, Esc, the bar's chevron): Remove's dialog closes,
         a licence is declined, a fetch or a pick cancelled, a cart's page goes
-        back to the shelf. False on the shelf: the host leaves the app."""
+        back to the shelf. False on the shelf and on a first check, which has
+        no shelf under it: the host leaves the app."""
         if self._tail is not None:
             return True
         if not self._paged() or self.desk and self.phase in ("cart", "done") \
@@ -1840,6 +1851,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if ph == "licence":
             return ("NO", "I AGREE")
         if ph == "getting" and self._shelving():
+            return ()
+        if ph in BUSY and self._first_check():
             return ()
         if ph in BUSY or ph == "pick":
             return ("CANCEL",)
@@ -1933,7 +1946,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         st = row["state"]
         if st in ("get", "update") and _ci.newer_why(row["cart"]) is not None:
             return "newer"
-        if st == "get" and not row["runs"]:
+        if st == "get" and (not row["runs"] or _ci.needs_why(row["cart"], self._touches) is not None):
             return "noplay"
         if st == "get" and (row["fit"] or self._no_room(row)):
             return "too_big"
@@ -2064,20 +2077,22 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
     # -- the pages that are words and a verb -------------------------------------
 
     def _busy_words(self):
+        """(title, line) of the work in hand, the line's dots stepping: a
+        BUSY phase fills the page every frame (`_pump`)."""
         ph = self.phase
         if ph == "checking":
-            return ("Checking", "Looking for carts…")
+            return ("Checking", "Looking for carts" + _dots())
         if ph == "licence_fetch":
-            return ("One moment", "Getting the licence…")
+            return ("One moment", "Getting the licence" + _dots())
         if ph == "probing":
             e = self._external()
-            return ("One moment", "Looking for %s…" % (e["path"] if e else "it"))
+            return ("One moment", "Looking for %s" % (e["path"] if e else "it") + _dots())
         if ph == "picked":
-            return ("Your copy", "Checking your copy…")
+            return ("Your copy", "Checking your copy" + _dots())
         if ph == "connecting":
             if self._inst.board() is not None:
-                return ("Connecting", "Asking the console…")
-            return ("Connecting", "Turning on Wi-Fi…")
+                return ("Connecting", "Asking the console" + _dots())
+            return ("Connecting", "Turning on Wi-Fi" + _dots())
         return ("", "")
 
     def _empty_words(self):
@@ -2093,20 +2108,20 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                              "there and open Get Carts.")
             return ("getcarts", "On the console", lines)
         if ph == "nonet":
-            return ("warn", "No internet", ["This console has no way to fetch carts."])
+            return ("moy", "No internet here", ["This console has no way to fetch carts."])
         if ph == "nowifi":
             return ("wifi_off", "Wi-Fi is off", ["Join a network and Get Carts",
                                                  "looks again by itself."])
         if ph == "unreached":
-            return ("warn", "Shelf away", ["Couldn't reach the cart shelf.",
-                                           "Try again soon."])
+            return ("moy", "Can't reach the shelf", ["The cart shelf didn't answer.",
+                                                      "Try again in a little while."])
         if ph == "nomemory":
-            return ("warn", "Memory full", [_ci.NET_MEMORY])
+            return ("moy", "Can't download now", [_ci.NET_MEMORY])
         if ph == "failed":
             lines = [self.why, "Nothing changed."]
             if self.why_detail:
                 lines.append("Details: " + self.why_detail)
-            return ("warn", "Not installed", lines)
+            return ("moy", "Can't get this cart", lines)
         return ("getcarts", "", [])
 
     def _copy_words(self):

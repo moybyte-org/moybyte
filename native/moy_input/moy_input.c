@@ -42,12 +42,12 @@ typedef struct {
     uint8_t pbseen;                 // ...and every one held since the merge
     int16_t wx, wy;                 // wheel notches since the merge
     int32_t qlast;                  // the key the queue delivered last frame
-    uint8_t pflags;                 // the pointer sample: P_SET | P_DOWN | P_EDGE | P_FRESH
+    uint8_t pflags;                 // the pointer sample: P_SET | P_DOWN | P_EDGE | P_FRESH | P_CANCEL
     int16_t px, py;
     uint32_t pseq;                  // when it was written, for the newest-wins merge
 } moy_input_latch_t;
 
-enum { P_SET = 1, P_DOWN = 2, P_EDGE = 4, P_FRESH = 8 };
+enum { P_SET = 1, P_DOWN = 2, P_EDGE = 4, P_FRESH = 8, P_CANCEL = 16 };
 
 // A source's event ring (moy_event.h): `n` records, the newest at seq
 // head - 1, each at seq & mask. A `late` ring (an ISR ring source's) is
@@ -124,6 +124,14 @@ struct moy_input {
     uint32_t ev_lost[MOY_EV_READERS][MOY_INPUT_RINGS];   // its records dropped unread
     uint32_t radio_src;                     // the ring source "radio", 0 before the first ask
     uint32_t radio_up;                      // MOY_EV_BIT of each radio kind that is up
+    // the contact sets: each writing source's lane, and the frame's merge
+    struct {
+        uint8_t slot;                       // the source's slot + 1, 0 a free lane
+        uint8_t n;
+        moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    } lane[MOY_INPUT_LANES];
+    uint8_t cn;
+    moy_input_contact_t cset[MOY_INPUT_CONTACTS];
 };
 
 #define ONLY_NONE 0xFFu      // a reader's one source closed: it reads nothing
@@ -686,10 +694,77 @@ int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down,
     l->px = cx;
     l->py = cy;
     l->pflags = (uint8_t)(P_SET | (down ? P_DOWN : 0) | (edge ? P_EDGE : 0) | (fresh ? P_FRESH : 0)
-                          | (l->pflags & P_EDGE));
+                          | (l->pflags & P_EDGE) | (down ? 0 : (l->pflags & P_CANCEL)));
     l->pseq = ++t->front->pseq;
     UNLOCK(t);
     return MOY_INPUT_OK;
+}
+
+int moy_input_point_cancel(moy_input_t *t, uint32_t h) {
+    int s = slot_of(t, h);
+    if (s < 0) {
+        return MOY_INPUT_STALE;
+    }
+    LOCK(t);
+    moy_input_latch_t *l = &t->front->src[s];
+    if (!(l->pflags & P_DOWN)) {
+        l->pflags |= P_CANCEL;
+    }
+    UNLOCK(t);
+    return MOY_INPUT_OK;
+}
+
+int moy_input_contacts(moy_input_t *t, uint32_t h, const moy_input_contact_t *c, uint8_t n) {
+    int s = slot_of(t, h);
+    if (s < 0) {
+        return MOY_INPUT_STALE;
+    }
+    if (n > MOY_INPUT_CONTACTS) {
+        n = MOY_INPUT_CONTACTS;
+    }
+    LOCK(t);
+    int at = -1;
+    for (uint8_t i = 0; i < MOY_INPUT_LANES; i++) {
+        if (t->lane[i].slot == (uint8_t)(s + 1)) {
+            at = i;
+            break;
+        }
+        if (at < 0 && t->lane[i].slot == 0) {
+            at = i;
+        }
+    }
+    if (at < 0) {
+        UNLOCK(t);
+        return MOY_INPUT_FULL;
+    }
+    // A press the last merge has not seen keeps its edge.
+    uint8_t edges[MOY_INPUT_CONTACTS];
+    uint8_t ne = 0;
+    for (uint8_t i = 0; i < t->lane[at].n; i++) {
+        if (t->lane[at].c[i].flags & MOY_INPUT_C_EDGE) {
+            edges[ne++] = (uint8_t)i;
+        }
+    }
+    moy_input_contact_t old[MOY_INPUT_CONTACTS];
+    memcpy(old, t->lane[at].c, sizeof(old));
+    t->lane[at].slot = (uint8_t)(s + 1);
+    t->lane[at].n = n;
+    for (uint8_t i = 0; i < n; i++) {
+        moy_input_contact_t k = c[i];
+        for (uint8_t e = 0; e < ne; e++) {
+            if (old[edges[e]].id == k.id) {
+                k.flags |= MOY_INPUT_C_EDGE;
+            }
+        }
+        t->lane[at].c[i] = k;
+    }
+    UNLOCK(t);
+    return MOY_INPUT_OK;
+}
+
+uint32_t moy_input_contact_id(void) {
+    static uint32_t next;
+    return __atomic_add_fetch(&next, 1u, __ATOMIC_RELAXED);
 }
 
 // The next one-shot key for this frame: none when the queue is empty, and a
@@ -1141,6 +1216,37 @@ static uint32_t later(const moy_input_t *t, uint32_t now) {
     return (now + (uint32_t)t->rep_delay) & (MOY_INPUT_TICKS_PERIOD - 1u);
 }
 
+// The frame's contacts: every lane's, earliest press (lowest id) first,
+// the earliest MOY_INPUT_CONTACTS kept; each lane's edges spent. Under the lock.
+static void merge_contacts(moy_input_t *t) {
+    uint8_t n = 0;
+    for (uint8_t l = 0; l < MOY_INPUT_LANES; l++) {
+        if (t->lane[l].slot == 0) {
+            continue;
+        }
+        for (uint8_t i = 0; i < t->lane[l].n; i++) {
+            moy_input_contact_t k = t->lane[l].c[i];
+            t->lane[l].c[i].flags &= (uint8_t)~MOY_INPUT_C_EDGE;
+            uint8_t at = n;
+            while (at > 0 && t->cset[at - 1].id > k.id) {
+                at--;
+            }
+            if (at >= MOY_INPUT_CONTACTS) {
+                continue;
+            }
+            uint8_t last = n < MOY_INPUT_CONTACTS ? n : MOY_INPUT_CONTACTS - 1;
+            for (uint8_t j = last; j > at; j--) {
+                t->cset[j] = t->cset[j - 1];
+            }
+            t->cset[at] = k;
+            if (n < MOY_INPUT_CONTACTS) {
+                n++;
+            }
+        }
+    }
+    t->cn = n;
+}
+
 void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
     uint32_t held = 0;
     uint32_t was[MOY_INPUT_SOURCES];
@@ -1182,12 +1288,14 @@ void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
         smp.down = (best->pflags & P_DOWN) != 0;
         smp.edge = smp.down && (best->pflags & P_EDGE) != 0;
         smp.fresh = (best->pflags & P_FRESH) != 0;
+        smp.cancel = !smp.down && (best->pflags & P_CANCEL) != 0;
         smp.x = best->px;
         smp.y = best->py;
     }
     for (uint8_t i = 0; i < t->nsrc; i++) {
-        t->front->src[i].pflags &= (uint8_t)~P_EDGE;
+        t->front->src[i].pflags &= (uint8_t)~(P_EDGE | P_CANCEL);
     }
+    merge_contacts(t);
     int32_t typed = moy_input_typed(t->front->last_key);
     UNLOCK(t);
     t->key_press = typed != t->key_prev ? typed : 0;
@@ -1422,6 +1530,12 @@ void moy_input_sample(const moy_input_t *t, moy_input_sample_t *out) {
     *out = t->smp;
 }
 
+uint8_t moy_input_sample_contacts(const moy_input_t *t, moy_input_contact_t *out, uint8_t cap) {
+    uint8_t n = t->cn < cap ? t->cn : cap;
+    memcpy(out, t->cset, n * sizeof(*out));
+    return n;
+}
+
 uint32_t moy_input_kept(const moy_input_t *t) {
     return t->kept;
 }
@@ -1433,6 +1547,9 @@ int32_t moy_input_typed(int32_t ev) {
         return 0;
     }
     if (m & MOY_INPUT_MOD_CTRL) {
+        if (c == 'Z' && (m & MOY_INPUT_MOD_SHIFT)) {
+            return 'Y' - 'A' + 1;       // Ctrl+Shift+Z is redo, Ctrl+Y's byte
+        }
         if (c >= 'a' && c <= 'z') {
             return c - 'a' + 1;
         }
@@ -1470,6 +1587,11 @@ bool moy_input_holds(const moy_input_t *t, int32_t byte, uint32_t buttons) {
 
 uint8_t moy_input_mods(const moy_input_t *t) {
     return (uint8_t)(t->mods | MOY_INPUT_MODS(t->front->last_key));
+}
+
+void moy_input_add_wheel(moy_input_t *t, int32_t dx, int32_t dy) {
+    t->wheel_x += dx;
+    t->wheel_y += dy;
 }
 
 void moy_input_wheel(const moy_input_t *t, int32_t *dx, int32_t *dy) {
@@ -1582,8 +1704,111 @@ void moy_input_ptr_tick(moy_input_ptr_t *p, uint32_t now) {
     }
 }
 
+uint8_t moy_input_ptr_contacts(const moy_input_t *t, const moy_input_ptr_t *p,
+                               moy_input_contact_t *out, uint8_t cap) {
+    uint8_t n = moy_input_sample_contacts(t, out, cap);
+    for (uint8_t i = 0; i < n; i++) {
+        int32_t x = out[i].x, y = out[i].y;
+        if (p->div > 1) {
+            x /= p->div;
+            y /= p->div;
+        }
+        out[i].x = clamp(x, p->w - 1);
+        out[i].y = clamp(y, p->h - 1);
+    }
+    return n;
+}
+
+// -- cart slots (moy_input.h, CART SLOTS) --
+// Words: per slot id, x, y, flags; then the ids not the cart's until they lift.
+#define SLOT_REFUSED (MOY_INPUT_SLOTS * 4u)
+
+static int32_t slot_clamp(int32_t v, int32_t n) {
+    return n <= 0 ? v : v < 0 ? 0 : v >= n ? n - 1 : v;
+}
+
+static const moy_input_contact_t *slot_find(const moy_input_contact_t *c, uint8_t n,
+                                            int32_t id) {
+    for (uint8_t i = 0; i < n; i++) {
+        if ((int32_t)c[i].id == id) {
+            return &c[i];
+        }
+    }
+    return NULL;
+}
+
+void moy_input_slots_frame(int32_t *st, const moy_input_contact_t *c, uint8_t n,
+                           int32_t w, int32_t h) {
+    for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
+        int32_t *s = st + k * 4u;
+        if (s[0] == 0 || !(s[3] & MOY_INPUT_P_HELD)) {
+            continue;                   // free, or lifted and waiting for its tick
+        }
+        const moy_input_contact_t *f = slot_find(c, n, s[0]);
+        if (f != NULL) {
+            s[1] = slot_clamp(f->x, w);
+            s[2] = slot_clamp(f->y, h);
+        } else if (s[3] & MOY_INPUT_P_CLICK) {
+            s[3] = MOY_INPUT_P_LIVE | MOY_INPUT_P_CLICK;    // a tap no tick has read
+        } else {
+            s[0] = s[1] = s[2] = s[3] = 0;
+        }
+    }
+    int32_t *refused = st + SLOT_REFUSED;
+    for (uint32_t r = 0; r < MOY_INPUT_CONTACTS; r++) {
+        if (refused[r] != 0 && slot_find(c, n, refused[r]) == NULL) {
+            refused[r] = 0;
+        }
+    }
+    for (uint8_t i = 0; i < n; i++) {
+        int32_t id = (int32_t)c[i].id;
+        if (id == 0 || (c[i].flags & MOY_INPUT_C_PRIMARY)) {
+            continue;
+        }
+        bool known = false;
+        for (uint32_t k = 0; k < MOY_INPUT_SLOTS + MOY_INPUT_CONTACTS && !known; k++) {
+            known = (k < MOY_INPUT_SLOTS ? st[k * 4u] : refused[k - MOY_INPUT_SLOTS]) == id;
+        }
+        if (known) {
+            continue;
+        }
+        int32_t *s = NULL;
+        bool theirs = (c[i].flags & (MOY_INPUT_C_OUT | MOY_INPUT_C_EDGE)) == MOY_INPUT_C_EDGE;
+        for (uint32_t k = 0; k < MOY_INPUT_SLOTS && s == NULL && theirs; k++) {
+            if (st[k * 4u] == 0) {
+                s = st + k * 4u;
+            }
+        }
+        if (s == NULL) {
+            for (uint32_t r = 0; r < MOY_INPUT_CONTACTS; r++) {
+                if (refused[r] == 0) {
+                    refused[r] = id;
+                    break;
+                }
+            }
+            continue;
+        }
+        s[0] = id;
+        s[1] = slot_clamp(c[i].x, w);
+        s[2] = slot_clamp(c[i].y, h);
+        s[3] = MOY_INPUT_P_LIVE | MOY_INPUT_P_HELD | MOY_INPUT_P_CLICK;
+    }
+}
+
+void moy_input_slots_tick(int32_t *st) {
+    for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
+        int32_t *s = st + k * 4u;
+        if (s[0] != 0 && !(s[3] & MOY_INPUT_P_HELD)) {
+            s[0] = s[1] = s[2] = s[3] = 0;          // its lift's one tick is read
+        } else {
+            s[3] &= ~MOY_INPUT_P_CLICK;
+        }
+    }
+}
+
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) {
     const moy_input_sample_t *s = &t->smp;
+    p->cancel = s->any && s->cancel;
     if (!s->any) {
         return 0;
     }
@@ -1592,6 +1817,11 @@ int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) 
     if (!s->down) {
         return 0;
     }
-    moy_input_ptr_place(p, s->x, s->y, now);
+    // A hovering source (a mouse) presses where its pointer stands: the
+    // press is the pointer's, which stays shown. Any other press places it,
+    // hidden (a finger is its own pointer).
+    if (!(p->hovers && s->x == p->x && s->y == p->y)) {
+        moy_input_ptr_place(p, s->x, s->y, now);
+    }
     return MOY_INPUT_P_HELD | (s->edge ? MOY_INPUT_P_CLICK : 0);
 }

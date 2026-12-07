@@ -163,6 +163,78 @@ def test_runtime_crash_marks_offending_line_when_editor_opens(tmp_path):
     assert ws.editor.row == 2
 
 
+def test_an_update_without_dt_marks_its_def_line(tmp_path):
+    # The console calls _update(dt): one defined without it raises calling
+    # it, before any of its lines runs, so no traceback frame names a line.
+    # The error names the def and says how the console calls it.
+    src = "x = 0\n\ndef _update():\n    pass\n\ndef _draw():\n    cls(0)\n"
+    ws = _make_ws_with_cart(tmp_path, src)
+    ws.frame(1 / 30)
+    assert ws.cart_error and "_update(dt)" in ws.cart_error
+    assert ws.run.player.crash_line == 3
+    ws.text.set_menu_view("code")
+    ws.screen = "menu"
+    assert ws.code_err_row == 2
+
+
+def test_an_init_with_a_parameter_marks_its_def_line(tmp_path):
+    src = "def _init(n):\n    pass\n\ndef _draw():\n    cls(0)\n"
+    ws = _make_ws_with_cart(tmp_path, src)
+    ws.frame(1 / 30)
+    assert ws.cart_error and "_init()" in ws.cart_error
+    assert ws.run.player.crash_line == 1
+
+
+def test_an_unbound_global_marks_its_line(tmp_path):
+    # The owner's paddle: a global `+=`d in a function that does not declare
+    # it (tests/fixtures/cart_errors/unbound.moy; the native emitter's half is
+    # tests/test_native_cart_errors.py).
+    from pathlib import Path
+    src = (Path(__file__).parent / "fixtures" / "cart_errors" / "unbound.moy"
+           / "main.py").read_text()
+    ws = _make_ws_with_cart(tmp_path, src)
+    ws.frame(1 / 30)
+    # The error says what to do (#87).
+    assert ws.cart_error == ("`ballx` is changed inside `step`: "
+                             "add `global ballx` at the top of `step`")
+    assert ws.run.player.crash_line == 7
+
+
+def test_the_unbound_hint_reads_the_source_where_the_error_names_nothing():
+    # MicroPython's error names no variable: the hint finds it from the line
+    # and the function around it, and a true local read early keeps its text.
+    from runtime import player_fit
+    mp = "NameError: local variable referenced before assignment"
+    src = ("score = 0\nx, y = 1, 2\n\ndef _update(dt):\n    if btn('a'):\n"
+           "        score += 1\n    x = y\n\ndef f():\n    print(n)\n    n = 1\n")
+    assert player_fit._unbound_hint(mp, src, 6) == (
+        "`score` is changed inside `_update`: add `global score` at the top of `_update`")
+    assert player_fit._unbound_hint(mp, src, 7).startswith("`x` is changed inside `_update`")
+    assert player_fit._unbound_hint(mp, src, 10) == mp
+    assert player_fit._unbound_hint("TypeError: x", src, 6) == "TypeError: x"
+    cp = "UnboundLocalError: cannot access local variable 'score' where it is not associated with a value"
+    assert player_fit._unbound_hint(cp, src, 6).startswith("`score` is changed")
+
+
+def test_the_starter_cart_runs_and_its_global_line_is_what_it_needs(tmp_path):
+    # The Python starter (moy_carts.NEW_TEMPLATE) plays clean; without the
+    # `global` line in _update, it dies naming the line and what to add.
+    from runtime import moy_carts
+    src = moy_carts.NEW_TEMPLATE["src"]
+    ws = _make_ws_with_cart(tmp_path, src)
+    for _ in range(5):
+        ws.frame(1 / 30)
+    assert ws.cart_error is None
+    lines = src.split("\n")
+    gl = [i for i, ln in enumerate(lines) if ln.strip().startswith("global")][1]
+    broken = "\n".join(lines[:gl] + lines[gl + 1:])
+    ws = _make_ws_with_cart(tmp_path / "b", broken)
+    ws.frame(1 / 30)
+    # no key held: the first name read before _update binds it is `x`
+    assert ws.cart_error == ("`x` is changed inside `_update`: "
+                             "add `global x` at the top of `_update`"), ws.cart_error
+
+
 def test_clean_cart_has_no_crash_line(tmp_path):
     ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(3)\n")
     ws.frame(1 / 30)
@@ -246,3 +318,36 @@ def test_the_syntax_colours_are_the_themes_code_roles(tmp_path):
     ws.frame(1 / 30)
 
 
+
+
+def test_a_crash_leaves_no_error_on_the_next_cart_opened(tmp_path):
+    # A cart that stopped, its See why taken, then another cart opened in the
+    # Editor: the second opens on its own code, with none of the first's error
+    # mark, popover or stop card (the owner's Notes crash, then their cart).
+    from runtime import moy_carts
+    ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(0)\n    boom()\n", title="Broke")
+    moy_carts.create("Mine", str(tmp_path / "carts"), src="def _draw():\n    cls(1)\n")
+    ws.frame(1 / 30)
+    assert ws.cart_error and ws.crash_to_code()
+    assert ws.code_err is not None and ws.crash_popup is not None
+    ws.pause.stop()                        # a stop card the run left up
+    ws.carts.rescan()
+    mine = next(c for c in ws.carts.all if c.get("title") == "Mine")
+    ws.open_in_editor(mine)
+    ws.frame(1 / 30)
+    assert ws.cart.get("title") == "Mine" and ws.cart_error is None
+    assert ws.code_err is None and ws.code_err_row is None
+    assert ws.crash_popup is None
+    assert not ws.pause.open
+
+
+def test_going_home_from_a_stopped_run_takes_its_stop_card(tmp_path):
+    # The desk's close (`ws.spine.exit()`, the bar's X) from a run that
+    # stopped: home, with no stop card left over it to take the next taps.
+    ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(0)\n    boom()\n")
+    ws.frame(1 / 30)
+    ws.frame(1 / 30)
+    assert ws.cart_error and ws.pause.open and ws.pause.stopped
+    ws.spine.exit()
+    ws.frame(1 / 30)
+    assert not ws.pause.open

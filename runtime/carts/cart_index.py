@@ -147,9 +147,9 @@ whole file (200) gets the whole-asset read, which is what every console
 without `ranges` makes.
 
 A transport with `cors` set (the browser's) can read only what a server lets
-another origin read. A GitHub release download is not that, so it reads an
-asset's `mirror` -- the same bytes beside the index on the repository's Pages
-site (moybyte-org/carts' scripts/make_index.py says how a repository publishes one) -- before
+another origin read. A release download on another host need not be that,
+so it reads an asset's `mirror` -- the same bytes beside the index on the
+repository's site (moybyte-org/carts' scripts/make_index.py says how a repository publishes one) -- before
 its release `url`; every other console reads the release first and falls back
 to the mirror. An external file's mirror is on that site too, so such a
 console reads it like any other; one it can read from neither the mirror nor
@@ -182,9 +182,11 @@ except ImportError:  # pragma: no cover
 
 from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_sibling_path, _is_dir, COVER_MAX_BYTES,
-                            builtin_ns, cart_path, api_above, api_text)
-from moy_fs import _exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps
-import moy_carts as _store
+                            builtin_ns, cart_path, api_above, api_text,
+                            needs_why)  # noqa: F401 -- Get Carts' line, beside newer_why
+from moy_fs import (_exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps,
+                    store_full)
+from moy_store_base import _write_sibling
 import cart_files as _cart_files
 import cart_listing as _cl
 import app_imports as _app_imports
@@ -248,6 +250,10 @@ WRITE_CHUNK = 65536
 MIN_CHUNK = 1024                # the least either becomes on a fragmented heap (chunk_buffer)
 STEP_MS = 120
 
+# How many times in a row a download that broke off is asked for again from
+# the byte it reached without a byte gained (_Fetched).
+RESUMES = 3
+
 # The most one unit of the pipeline reads from the network at once: a zip
 # member's local header with the longest name and extra field it can carry.
 # A non-blocking transport is read only once this much (or the rest of the
@@ -266,14 +272,15 @@ CONFIG = "config.json"        # carried when the kid changed it
 # What the kid reads when an install stops. The detail goes to serial.
 UNREACHABLE = "Can't reach the cart shelf."
 STOPPED = "The download stopped."
-MISMATCH = "A file came back wrong."
+MISMATCH = "A file didn't arrive whole."
 PACKING = "This cart is packed in a way this console can't open."
-FULL = "The store is full."
+FULL = "There's no room left on this console."
 NO_WRITE = "Can't write to the store."
 NO_LICENCE = "Its licence wasn't accepted."
 NO_MEMORY = "Not enough memory free to unpack it."
 NET_MEMORY = "Not enough memory free to download. Restart the console, then try again."
-BAD_SIGNATURE = "The cart shelf's signature is wrong."
+NO_WIFI = "Wi-Fi isn't connected. Join a network, then try again."
+BAD_SIGNATURE = "The cart shelf's signature doesn't match."
 NOT_FOR_APPS = "It uses a part of the console apps can't: %s."
 NOT_HERE = "This cart can't be installed on this console."
 REVOKED = "Its store took this cart back, so it can't be installed."
@@ -1075,7 +1082,7 @@ def record_text(rec):
 
 
 def save_record(root, rec):
-    _store._write_sibling(root, RECORD_NAME, record_text(rec))
+    _write_sibling(root, RECORD_NAME, record_text(rec))
 
 
 def _record_steps(root, text, again):
@@ -1156,7 +1163,8 @@ def listing(c, state=None, had=None):
     firmware."""
     out = {}
     for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
-                "tags", "memory", "depends", "index", "shelf", "external", "revoked"):
+                "tags", "memory", "depends", "index", "shelf", "external", "revoked",
+                "needs"):
         if key in c:
             out[key] = c[key]
     lic = c.get("licence") or {}
@@ -1176,11 +1184,6 @@ def listing(c, state=None, had=None):
         out["state"] = state
         out["had"] = had
     return out
-
-
-def _moy_carts():
-    import moy_carts
-    return moy_carts
 
 
 def stage_root(root):
@@ -1365,7 +1368,7 @@ class _Streamed:
         self.window = window
         self.status = None
         self.length = None
-        self._failed = None
+        self.failed = None          # what broke the stream off, once ready() has seen it
 
     def poll(self):
         st = self.req.state()
@@ -1373,19 +1376,19 @@ class _Streamed:
             self.status = st[0]
 
     def ready(self, n):
-        if self._failed is not None:
+        if self.failed is not None:
             return True
         try:
             self.req.state()
         except OSError as exc:           # broke off: the read says so
-            self._failed = exc
+            self.failed = exc
             return True
         have = self.req.available()
         return have >= n or have >= self.window or self.req.ended()
 
     def readinto(self, mv):
-        if self._failed is not None:
-            raise self._failed
+        if self.failed is not None:
+            raise self.failed
         return self.req.readinto(mv)
 
     def close(self):
@@ -1414,16 +1417,27 @@ class Worker:
 WINDOW = GATE + 65536
 
 
-def _request(net, url):
+def _request(net, url, start=0, n=0):
     """The response a download reads: streamed by the http worker where the
-    transport has it, else the transport's own `open`."""
+    transport has it, else the transport's own `open`. With `start`, the `n`
+    bytes from there on (`_resumable` says which transports can)."""
     stream = getattr(net, "stream", None)
     if stream is not None:
         try:
+            if start:
+                return _Streamed(stream(url, WINDOW, start), WINDOW)
             return _Streamed(stream(url, WINDOW), WINDOW)
         except OSError as exc:      # no slot, no grant: the transport's own way
             _log("%s: %s; opened instead" % (url, exc))
+    if start:
+        return net.open(url, span=(start, n))
     return net.open(url)
+
+
+def _resumable(net):
+    """Whether `net` can ask for the rest of a file from a byte on: the http
+    worker's stream does (a Range), and so does a transport with `ranges`."""
+    return getattr(net, "stream", None) is not None or bool(getattr(net, "ranges", False))
 
 
 class Fetch:
@@ -1521,13 +1535,16 @@ INDEX_READ = 1024
 _SIG_HOLD = 1100
 _TOP = (b"version", b"name", b"revoked")
 _SKIPPED = -2                 # a capture's length once its entry names another folder
-_LAYOUT = b" \t\r"            # the blanks a newline's indentation is made of
+# What an entry is held as once it fills the buffer before its folder is
+# read (an index whose entries do not lead with it: web_pack.ENTRY_LEAD):
+# these members alone, to learn whether it was the one asked for.
+_NAMING = (b"folder", b"id")
 # The members of an entry an install reads (check_cart, plan, Install, the
 # fit, API and licence checks, the cover): EntryRead captures no other, so
 # what an entry's parse costs is what its install needs, whatever its
 # description or build record weigh.
 INSTALL_KEEPS = (b"id", b"name", b"version", b"folder", b"runtime", b"depends",
-                 b"licence", b"cover", b"assets", b"external", b"moybyte")
+                 b"licence", b"cover", b"assets", b"external", b"moybyte", b"needs")
 
 
 def _member_str(b, n, key):
@@ -1570,6 +1587,36 @@ def _member_str(b, n, key):
     return None
 
 
+def _unlaid(b, start, end, blank, dst, at):
+    """`b[start:end]` less its layout -- a newline and the blanks after it,
+    and its leading blanks where `blank` (it starts inside a newline's
+    indentation) -- written into `dst` at `at` when `dst` is given: (its
+    length, whether it ends inside a newline's indentation). Nothing is
+    made but the views a copy goes through, so a piece of an index costs
+    the capture it lands in and no copy of itself."""
+    k = 0
+    i = start
+    while True:
+        if blank:
+            while i < end:
+                c = b[i]
+                if c != 32 and c != 9 and c != 13:
+                    break
+                i += 1
+            if i >= end:
+                return k, True
+            blank = False
+        j = b.find(b"\n", i, end)
+        stop = end if j < 0 else j
+        if dst is not None and stop > i:
+            memoryview(dst)[at + k:at + k + stop - i] = memoryview(b)[i:stop]
+        k += stop - i
+        if j < 0:
+            return k, False
+        i = j + 1
+        blank = True
+
+
 def _wants(folder, ident):
     """_Scan's `tag` and `want` for the entry of `folder` (and id `ident`,
     when given): only an entry whose bytes hold the tag is parsed at all."""
@@ -1586,14 +1633,22 @@ class _Scan:
     indentation and with only its members `keep` names (all when None),
     and parsed in place only when it holds `tag` and then kept when
     `want(entry)` says so (`found`); an entry whose own `folder` is
-    another cart's is dropped once it fills the buffer. The bytes its
+    another cart's is dropped once it fills the buffer. An entry that
+    fills it before its folder is read is held from there as its folder
+    and id alone (_NAMING), and when they are the ones `want` asks for,
+    its place among the entries is `missed`: a read with `only` that
+    place holds that entry and no other. The bytes its
     signature covers are hashed as they pass, all but the last _SIG_HOLD,
     which `finish` reads for the `sig` member (split_signed)."""
 
-    def __init__(self, tag, want, keep=None):
+    def __init__(self, tag, want, keep=None, only=None):
         self.tag = tag
         self.want = want
         self.keep = keep
+        self.only = only
+        self.n = -1               # the entry being read, counted from 0
+        self.naming = False       # it is held as its folder and id alone
+        self.missed = None
         self.h = hashlib.sha256(SIG_SCHEME)
         self.hold = (bytearray(_SIG_HOLD), bytearray(_SIG_HOLD))
         self.held = 0             # bytes of hold[0] not yet hashed: the document's end
@@ -1662,31 +1717,30 @@ class _Scan:
                 lo = cn - t + 1 if cn > t else 0
                 seam = bytes(memoryview(cap)[lo:cn]) + b[start:min(end, start + t - 1)]
                 self.hit = self.tag in seam
-        seg = b[start:end]
-        if self.blank:
-            seg = seg.lstrip(_LAYOUT)
-            self.blank = not seg
-        if b"\n" in seg:
-            parts = seg.split(b"\n")
-            seg = parts[0] + b"".join([p.lstrip(_LAYOUT) for p in parts[1:]])
-            self.blank = not parts[-1].lstrip(_LAYOUT)
-            parts = None
-        k = len(seg)
+        was = self.blank
+        k, blank = _unlaid(b, start, end, was, None, 0)
+        self.blank = blank
         if cn + k > ENTRY_MAX:
             self.cn = -1
             return
-        if cn + k > len(cap):
+        if cn + k > len(cap) and self.what == "entry":
             # an entry that names another folder is never parsed, so it is
-            # never held past the buffer it filled
-            if self.what == "entry":
-                named = _member_str(cap, cn, b"folder")
-                if named is not None and b'"' + named + b'"' != self.tag:
-                    self.cn = _SKIPPED
+            # never held past the buffer it filled, nor one not yet named
+            named = _member_str(cap, cn, b"folder")
+            if named is not None and b'"' + named + b'"' != self.tag:
+                self.cn = _SKIPPED
+                return
+            if named is None and self.only is None and self.keep is not None \
+                    and not self.naming:
+                self._naming()
+                if self.drop:
                     return
+                cn = self.cn
+        if cn + k > len(cap):
             grown = bytearray(cn + k + INDEX_READ)
             memoryview(grown)[:cn] = memoryview(cap)[:cn]
             self.cap = cap = grown
-        memoryview(cap)[cn:cn + k] = seg
+        _unlaid(b, start, end, was, cap, cn)
         self.cn = cn + k
 
     def _begin(self, what):
@@ -1697,6 +1751,27 @@ class _Scan:
         self.ek = 1 if what == "entry" and self.keep is not None else 0
         self.kept = 0
         self.drop = False
+        if what == "entry":
+            self.n += 1
+            self.naming = False
+            if self.only is not None and self.n != self.only:
+                self.cn = _SKIPPED
+
+    def _naming(self):
+        """The entry from here held as _NAMING alone: its opening brace,
+        and the key being read when it is one, kept."""
+        cap = self.cap
+        cn = 1
+        if self.ek == 2:
+            at = self.mark + (1 if self.kept else 0)
+            key = bytes(memoryview(cap)[at:self.cn])
+            memoryview(cap)[1:1 + len(key)] = key
+            cn += len(key)
+        self.cn = cn
+        self.mark = 1
+        self.kept = 0
+        self.drop = self.ek == 0
+        self.naming = True
 
     def _member(self):
         """The entry's member whose key the capture now ends with: kept when
@@ -1706,7 +1781,8 @@ class _Scan:
         if cn < 0:
             return
         at = self.mark + (1 if self.kept else 0)
-        if bytes(memoryview(self.cap)[at + 1:cn - 1]) in self.keep:
+        if bytes(memoryview(self.cap)[at + 1:cn - 1]) in (_NAMING if self.naming
+                                                           else self.keep):
             self.kept += 1
         else:
             self.cn = self.mark
@@ -1831,7 +1907,12 @@ class _Scan:
             c = json.loads(cap)
         except (ValueError, UnicodeError):
             return
-        if self.want(c):
+        if not self.want(c):
+            return
+        if self.naming:
+            if self.missed is None:
+                self.missed = self.n
+        else:
             self.found.append(c)
 
     def _value(self):
@@ -1880,7 +1961,11 @@ class EntryRead:
     parse_index answers for that one entry, those members and its stamps
     alone (none, or more when an index lists the folder twice). `read_from` is where the bytes come from when
     it is not `url` (the index's mirror, index_mirror): the entries are
-    stamped with `url` all the same, their assets resolved against it."""
+    stamped with `url` all the same, their assets resolved against it.
+    An index whose entries do not open with their folder (web_pack.ENTRY_LEAD)
+    can name the one asked for only after it filled the buffer: the index
+    is then read a second time for that entry alone (_Scan's `missed`), so
+    no read holds another entry whatever the order of its members."""
 
     def __init__(self, net, url, folder, ident=None, own=None, read_from=None):
         self.net = net
@@ -1888,13 +1973,17 @@ class EntryRead:
         self.own = own
         self.src = read_from or url
         self.carts = None
-        tag, want = _wants(folder, ident)
-        self._scan = _Scan(tag, want, INSTALL_KEEPS)
+        self._wants = _wants(folder, ident)
+        self._open(None)
+
+    def _open(self, only):
+        tag, want = self._wants
+        self._scan = _Scan(tag, want, INSTALL_KEEPS, only)
         self._buf = bytearray(INDEX_READ)
         try:
-            self._resp = _request(net, self.src)
+            self._resp = _request(self.net, self.src)
         except Exception as exc:  # noqa: BLE001 -- every transport error is "unreachable"
-            raise InstallError(net_text(net, UNREACHABLE), "%s: %s" % (self.src, exc))
+            raise InstallError(net_text(self.net, UNREACHABLE), "%s: %s" % (self.src, exc))
 
     def step(self, budget_ms=STEP_MS):
         resp = self._resp
@@ -1936,7 +2025,12 @@ class EntryRead:
         self.close()
         scan, self._scan = self._scan, None
         index, signed = scan.finish(self.src)
+        missed = scan.missed if scan.only is None and not scan.found else None
         scan = None
+        if missed is not None:
+            index = None
+            self._open(missed)
+            return True
         self.carts = _entries(index, self.url, self.own, signed)
         return False
 
@@ -2081,9 +2175,19 @@ class FileCheck:
 class _Fetched:
     """One download, checked as it streams: at most `size` bytes, whose sha256
     must be `sha` once they are all in. Counts the job's progress and the time
-    it spends waiting on the network."""
+    it spends waiting on the network.
 
-    def __init__(self, job, resp, size, sha, what):
+    A download from `url` that breaks off -- a connection that drops or goes
+    quiet for the client's whole wait, which a busy radio does to a board's
+    stream -- is asked for again from the byte it reached, up to RESUMES
+    times in a row without a byte gained, where the transport can ask for
+    part of a file (`_resumable`):
+    the answer must be 206, the rest (from byte 0, 200 and the whole), and
+    the bytes hash on as one download.
+    A blocking transport's break is met in `readinto`, a non-blocking one's
+    in `ready`, which waits for the new answer's head."""
+
+    def __init__(self, job, resp, size, sha, what, url=None):
         self.job = job
         self.resp = resp
         self.size = size
@@ -2092,6 +2196,60 @@ class _Fetched:
         self.what = what
         self.h = hashlib.sha256() if sha is not None else None
         self.checked = False
+        self.url = url
+        self.resumes = 0          # asked again since a byte was last gained
+        self.resumed_at = 0       # the byte the last ask began at
+        self.again = False        # a resumed answer whose head is not yet checked
+
+    def _stopped(self, why):
+        at = self.size - self.left
+        if isinstance(why, Exception):
+            raise InstallError(net_text(self.job.net, STOPPED), "%s: %s at %d of %d bytes"
+                               % (self.what, why, at, self.size))
+        raise InstallError(STOPPED, "%s ended at %d of %d bytes" % (self.what, at, self.size))
+
+    def _resume(self, why):
+        """Ask for the rest from the byte reached, or raise what stopped it."""
+        job = self.job
+        at = self.size - self.left
+        if at > self.resumed_at:
+            self.resumes, self.resumed_at = 0, at
+        if self.url is None or self.resumes >= RESUMES or not _resumable(job.net):
+            self._stopped(why)
+        self.resumes += 1
+        _log("%s: %s at %d of %d bytes; asking for the rest (%d of %d)"
+             % (self.what, why if isinstance(why, Exception) else "it ended", at, self.size,
+                self.resumes, RESUMES))
+        try:
+            self.resp.close()
+        except Exception:  # noqa: BLE001
+            pass
+        t = _ticks_ms()
+        try:
+            self.resp = _request(job.net, self.url, at, self.left)
+        except Exception as exc:  # noqa: BLE001 -- no answer to the ask: stopped
+            raise InstallError(net_text(job.net, STOPPED), "%s: %s asking for the rest at %d"
+                               % (self.what, exc, at))
+        finally:
+            job.t_net += _ticks_diff(_ticks_ms(), t)
+        self.again = True
+
+    def _head(self):
+        """A resumed answer's head: True once it is in and is the rest."""
+        resp = self.resp
+        if resp.status is None and hasattr(resp, "poll"):
+            try:
+                resp.poll()
+            except Exception as exc:  # noqa: BLE001 -- no answer: ask again
+                self._resume(exc)
+                return False
+        if resp.status is None:
+            return False
+        if resp.status != 206 and not (resp.status == 200 and self.left == self.size):
+            raise InstallError(STOPPED, "%s: HTTP %d asking for the rest at %d"
+                               % (self.what, resp.status, self.size - self.left))
+        self.again = False
+        return True
 
     def readinto(self, buf):
         if self.left <= 0:
@@ -2100,16 +2258,20 @@ class _Fetched:
         if len(mv) > self.left:
             mv = mv[:self.left]
         job = self.job
-        t = _ticks_ms()
-        try:
-            n = self.resp.readinto(mv)
-        except Exception as exc:  # noqa: BLE001 -- a dropped socket is a stopped download
-            raise InstallError(net_text(job.net, STOPPED), "%s: %s at %d of %d bytes"
-                               % (self.what, exc, self.size - self.left, self.size))
-        job.t_net += _ticks_diff(_ticks_ms(), t)
-        if not n:
-            raise InstallError(STOPPED, "%s ended at %d of %d bytes"
-                               % (self.what, self.size - self.left, self.size))
+        while True:
+            t = _ticks_ms()
+            try:
+                n = self.resp.readinto(mv)
+                why = None
+            except Exception as exc:  # noqa: BLE001 -- a dropped socket is a stopped download
+                n, why = 0, exc
+            job.t_net += _ticks_diff(_ticks_ms(), t)
+            if n:
+                break
+            if hasattr(self.resp, "ready"):     # only ready() can wait for an answer
+                self._stopped(why)
+            self._resume(why)
+            self._head()
         if self.h is not None:
             self.h.update(mv[:n])
         self.left -= n
@@ -2125,7 +2287,15 @@ class _Fetched:
         r = getattr(self.resp, "ready", None)
         if r is None:
             return True
-        return r(self.left + 1 if self.left < GATE else GATE)
+        if self.again and not self._head():
+            return False
+        if not r(self.left + 1 if self.left < GATE else GATE):
+            return False
+        failed = getattr(self.resp, "failed", None)
+        if failed is not None and self.left > 0:
+            self._resume(failed)
+            return False
+        return True
 
     def drain(self):
         """Read what is left, hashing it, without keeping it."""
@@ -2373,7 +2543,7 @@ class Install:
             self._fail(NO_MEMORY, "out of memory at %d of %d bytes, in %s"
                        % (self.done, self.total, where(exc)))
         elif isinstance(exc, OSError):
-            self._fail(FULL if _store.store_full(exc) else NO_WRITE,
+            self._fail(FULL if store_full(exc) else NO_WRITE,
                        "%s: %s" % (self.folder, exc))
         else:
             self._fail(STOPPED, "%s: %r" % (self.folder, exc))
@@ -2510,7 +2680,7 @@ class Install:
                 o.close()
                 continue
             _log("fetching %s (%d bytes)" % (o.url, o.size))
-            self._src = _Fetched(self, resp, o.size, o.sha, o.what)
+            self._src = _Fetched(self, resp, o.size, o.sha, o.what, o.url)
             o.resp = None
             kind, item = o.then
             if kind == "asset":
@@ -2606,7 +2776,7 @@ class Install:
             self._carry_saves()           # with the move aside: a save between is never left behind
             os.rename(self.target, aside)
         yield
-        _moy_carts().adopt(self.stage, self.target)
+        _shelf.adopt(self.stage, self.target)
         yield
 
         def made():
@@ -2622,7 +2792,7 @@ class Install:
         """The keeper's build into the carts folder by one rename (the old
         copy aside first), and the record. Inside one store session."""
         rec = load_record(self.root)
-        _moy_carts().adopt(self.stage, self.target)
+        _shelf.adopt(self.stage, self.target)
         rec[self.folder] = entry
         save_record(self.root, rec)
 

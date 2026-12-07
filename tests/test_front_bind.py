@@ -1,0 +1,227 @@
+"""The device spine's front binder (`device/desktop_spine._front_binder`),
+run on the host as each board shape runs it.
+
+Which branch of the binder a board takes is chosen by its shape alone: the
+320x240 tier's game canvas IS the glass (the T-Deck, the CoreS3), the
+Guition S3's banded panel is larger than its game canvas and folds the game
+into console mode's rect (its compositor has `snap_scale_fold`), and a DSI
+board scales the game into that rect (the P4s). Only the Guition S3 runs the
+fold's branch, so a shared change that broke it (the touch pad, 7f8351bed:
+the full-screen tier's `play_viewport` answered None beside the pad and no
+run took the front) went red on that board's glass alone, two days later.
+Here every shape runs the binder's real Python over the console's real
+Player and WM, with the host's front (`runtime.moy_play.front_ops`) standing
+in for the board's compositor, and the glass a bind keeps around the game
+is checked to be this play's (its touch pad standing there), never the
+launcher an earlier play left there.
+"""
+
+import ctypes
+import os
+import shutil
+
+import pytest
+
+from runtime import host_canvas, layout_base, ui_draw
+from test_touch_pad import _pad_px as _pad_squares
+from ws_helpers import build_ws, make_drv, open_cart
+
+DT = 1 / 30
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOUCH = (("touch", "touch"), ("ble", "keys"))
+
+# The board shapes: build_workstation's arguments, and whether the board's
+# compositor folds (`snap_scale_fold`).
+SHAPES = {
+    # the T-Deck and the CoreS3: the game canvas is the glass
+    "320x240": ({}, False),
+    # the Guition S3: 480x320 banded glass, the 320x240 game folded at 1x
+    "guition_s3": ({"sys_size": (480, 320), "panel_diagonal_in": 3.5}, True),
+    # the P4s: a 7" desk in console mode, the game scaled by the DSI path
+    "p4": ({"sys_size": (1024, 600), "windowed": True, "panel_diagonal_in": 7.0},
+           False),
+}
+
+
+@pytest.fixture(autouse=True)
+def _keys_after():
+    yield
+    ui_draw.input_kind("keys")
+    ui_draw.hint_kind("keys")
+    layout_base.dock_keys(0)
+
+
+class _Comp:
+    """The board's compositor as the binder sees it: whether it folds."""
+
+    def __init__(self, fold):
+        if fold:
+            self.snap_scale_fold = lambda *a: False
+
+
+class _Loop:
+    """moy_loop's PERF half, which a bind that took pushes once."""
+
+    def __init__(self):
+        self.lines = {}
+
+    def perf_cart(self, title):
+        self.lines["cart"] = title
+
+    def perf(self, name, value):
+        self.lines[name] = value
+
+
+class _Glass:
+    """moy_glass.front over the host's front: records what each bind handed
+    it, with the touch pad on the glass as it stood at the bind, and gives
+    the kernel the run's frame."""
+
+    def __init__(self, mp, ws, buf):
+        self.mp = mp
+        self.ws = ws
+        self.buf = buf
+        self.binds = []
+
+    def front(self, comp, g, frames):
+        sc = self.ws.sys_canvas
+        self.binds.append((comp, g, frames, _pad_px(sc, self.ws.tpad)))
+        if g is None:
+            return self.mp.front_ops(self.buf, 320, 240)
+        return self.mp.front_ops(self.buf, g[1], g[2],
+                                 glass=(sc._buf, sc._stride, sc._bh, g[3], g[4], g[5]))
+
+
+def _pad_px(sc, tp):
+    """What a bind keeps of the glass: the touch pad's stick, B and A
+    squares (None where no pad shows). They are the same in every play; the
+    band's other contents (a hint under the game) are not."""
+    return _pad_squares(sc, tp) if tp.shows() else None
+
+
+def _frames(ws, drv, n=3):
+    for _ in range(n):
+        ws.mark_dirty()
+        drv.frame(DT)
+
+
+def _until_front(ws, drv, n=6):
+    pl = ws.run.player
+    for _ in range(n):
+        if pl.front:
+            break
+        ws.mark_dirty()
+        drv.frame(DT)
+    return pl
+
+
+def _console(shape, tmp_path, mp):
+    """A console of `shape` played by touch, Bullet Storm (Lua, VM-free) on
+    its shelf, the board's binder over the host's front: (ws, drv, glass)."""
+    host_canvas.install()
+    import desktop_spine
+    kw, fold = SHAPES[shape]
+    carts = tmp_path / "carts"
+    carts.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(os.path.join(ROOT, "system_carts", "moybyte.bullet_storm.moy"),
+                    str(carts / "moybyte.bullet_storm.moy"))
+    ws = build_ws(tmp_path, font_scale=1, **kw)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    sc = ws.sys_canvas
+    # the fold's fence (moy_fold.h) the scratch is taken after: the host's
+    # compositor has no fold, so nothing reads the scratch
+    sc._comp.fold_fence = lambda: None
+    glass = _Glass(mp, ws, (ctypes.c_uint16 * (320 * 240))())
+    ws.front_bind = desktop_spine._front_binder(ws, _Comp(fold), ws.run.canvas, sc,
+                                                glass, _Loop())
+    if kw.get("windowed"):
+        ws.wm.enter_console()
+    _frames(ws, drv)
+    return ws, drv, glass
+
+
+def _console_pad(ws, drv):
+    """The pad on the glass as the console's own frames of this play draw
+    it, the front withheld."""
+    bind = ws.front_bind
+    ws.front_bind = lambda: False
+    try:
+        _frames(ws, drv, 4)
+        return _pad_px(ws.sys_canvas, ws.tpad)
+    finally:
+        ws.front_bind = bind
+
+
+@pytest.fixture
+def mp():
+    mp = pytest.importorskip("runtime.moy_play")
+    try:
+        mp._play()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    yield mp
+    if mp.front_live():
+        mp.front_end(mp.END_MENU)
+    mp.front_ops(None, 0, 0)
+
+
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_a_vm_free_game_takes_the_front_through_the_boards_binder(tmp_path, mp, shape):
+    """Each shape's binder hands its compositor what its branch says: the
+    whole canvas on the 320x240 tier, the game's buffer with the fold's
+    scratch and `keep` on the Guition S3 (the touch pad standing in its
+    bands), the game's buffer with no bezel to clear on a P4 whose pad stands
+    in them. The run takes the front, beside the pad where one shows."""
+    ws, drv, glass = _console(shape, tmp_path, mp)
+    open_cart(ws, "Bullet Storm")
+    pl = _until_front(ws, drv)
+    assert pl.front and mp.front_live(), "the run did not take the front"
+    comp, g, frames, _ = glass.binds[-1]
+    assert frames is None, "a Lua run has no CartFrame"
+    sc = ws.sys_canvas
+    tp = ws.tpad
+    if shape == "320x240":
+        assert ws.run.canvas is sc and g is None
+        assert not tp.shows(), "the T-Deck's game fills its glass"
+        return
+    assert tp.shows(), "the pad stands beside the game"
+    gc = ws.run.canvas
+    ox, oy, scale = ws.wm.viewport()
+    assert g[:6] == (gc._buf, gc.w, gc.h, ox, oy, scale)
+    # the letterbox the console paints around the game, as the glass holds it
+    from wm import bezel
+    bz = sc._col(bezel(ws))
+    if shape == "guition_s3":
+        assert hasattr(comp, "snap_scale_fold")
+        assert len(g) == 9 and g[6] is not None and g[7:] == (bz, True), \
+            "the fold keeps the glass the pad stands in, the bezel its fallback"
+    else:
+        assert len(g) == 8 and g[6:] == (bz, True), \
+            "the bands hold the pad: no bezel cleared"
+
+
+@pytest.mark.parametrize("shape", ("guition_s3", "p4"))
+def test_the_glass_a_bind_keeps_is_this_plays(tmp_path, mp, shape):
+    """The front keeps the glass around the game as the console last drew
+    it, so a bind waits for this play's bands and pad to stand there: on a
+    second play the launcher the first one ended to is still on the glass,
+    and a front taken then shows the launcher beside the game until the pad
+    next moves."""
+    ws, drv, glass = _console(shape, tmp_path, mp)
+    open_cart(ws, "Bullet Storm")
+    assert not ws.run.player.front
+    want = _console_pad(ws, drv)
+    assert want is not None, "the pad stands beside the game"
+    pl = _until_front(ws, drv)
+    assert pl.front and glass.binds, "the first play did not take the front"
+    assert glass.binds[-1][3] == want, "the first play's front kept another glass"
+    mp.front_end(mp.END_MENU)
+    _frames(ws, drv, 4)
+    assert ws.run.player is None or not ws.run.player.front
+    n = len(glass.binds)
+    open_cart(ws, "Bullet Storm")
+    pl = _until_front(ws, drv)
+    assert pl.front and mp.front_live(), "the second play did not take the front"
+    for _comp, _g, _f, bands in glass.binds[n:]:
+        assert bands == want, "a bind kept the glass an earlier frame left"

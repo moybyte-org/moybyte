@@ -1,5 +1,6 @@
 // THE SAVER (moy_save.h has the contract).
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 
 #include <string.h>

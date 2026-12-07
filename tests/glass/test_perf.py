@@ -1,7 +1,26 @@
-"""The PERF line every board emits, in its one format, with the columns
-the board's capabilities fill."""
+"""Performance as checks (docs/testing_2026-12.md section 5): the boot
+animation, the start probe, the roster, the drift of the end from the
+start, and the PERF line every board emits in its one format.
+tests/glass/perf.py has the boot reading, the probe, the gate and the record.
+
+The boot animation runs first in the session, the start probe next and the
+drift checks last (conftest's FIRST and LAST put them there); the roster
+runs in this module's place.
+The drift checks hold the end probe to the start's: the rates each within
+its band of the start; the memory a session loses within the board's
+allowance (tools/perf_drift.py: the worst of 2026-12-03, owner 2026-12-05)
+and, as the record's `drift ` metrics, within their band of the board's
+history.
+"""
+
+import warnings
+
+import pytest
 
 import glass
+from glass import perf
+import perf_drift
+import perf_pass
 from glass import needs
 from on_glass import perf_diag
 
@@ -57,3 +76,171 @@ def test_perf_line_is_the_one_format(board):
     if not glass.has("esp32p4"):
         for name in ("fence_ms", "gfence_ms"):
             assert got[name] is None, (name, got[name])
+
+
+@needs("console")
+def test_perf_boot_animation(board):
+    """The boot animation of the boot the pass gave the board, first thing
+    in the session: its frame rate, dropped slots, longest gap and longest
+    and mean draw (perf_pass.BOOT_ANIM_SPEC), each within its history band;
+    one past it is taken again on a boot of its own. A board whose boot
+    played none reads None, which fails only where its history played
+    one."""
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    taken.phase(perf_pass.BOOT_ANIM, perf.boot_reading(st))
+    worse = perf.gate(st, taken)
+    assert not st.errors.get(perf_pass.BOOT_ANIM), st.errors[perf_pass.BOOT_ANIM]
+    assert not worse, "%s (%s)" % (perf.worse_text(worse),
+                                   st.conditions.get("boot_anim"))
+
+
+@needs("console")
+def test_perf_start_probe(board):
+    """The probe set first thing after the session's boot: the record's idle
+    desk, heaps, internal SRAM by part and Star Catcher, each within its
+    history band. An idle desk draws nothing and collects nothing. Its
+    internal SRAM free and largest block are the desk's as it booted, so
+    what any part of the image keeps internal at idle, the compiled
+    engine's statics included, is held to the board's history here."""
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    st.begin()
+    try:
+        perf.probe(st, taken, perf.past_band)
+    finally:
+        st.end()
+    perf.RUN.start = {k: dict(v) for k, v in st.metrics.items()}
+    worse = perf.gate(st, taken)
+    assert not st.errors.get("sram"), st.errors["sram"]
+    assert st.metrics["desk idle fps"]["value"] == 0, st.metrics["desk idle fps"]
+    collections = st.metrics["desk idle gc collections"]["value"]
+    assert collections in (None, 0), st.metrics["desk idle gc collections"]
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console")
+def test_perf_roster(board):
+    """The #66 roster's drawn fps and frame ms (but the probe's cart), the
+    window drag where windows are and Jet Teapot uncapped where the compiled
+    tier is, each within its history band."""
+    import p4_perf
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    roster = [t for t in p4_perf.DEFAULT_ROSTER if t != perf.PROBE_CART]
+    pushed = []
+    st.begin()
+    try:
+        if st.windowed:
+            taken.phase("window drag", st.drag)
+        st.put_back(roster)
+        pushed = st.push_fixtures(roster)
+        tiles = st.tiles()
+        for title in roster:
+            if title not in tiles:
+                st.errors[title] = "not a run tile on this board's home: not measured"
+                continue
+            with perf.lock(title):
+                taken.phase(title, lambda t=title: st.cart(t))
+        if glass.has("wasm"):
+            with perf.lock(perf_pass.COMPILED):
+                taken.phase(perf_pass.COMPILED, st.compiled)
+    finally:
+        st.end(pushed)
+    worse = perf.gate(st, taken)
+    assert not worse, perf.worse_text(worse)
+
+
+# -- the drift: start against end ------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def end_probe(board):
+    """The probe again at the session's end, and each metric's move from the
+    start into the record's `drift` block."""
+    if perf.RUN.start is None:
+        pytest.skip("the start probe did not run")
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    st.begin()
+    try:
+        # one past its band is taken once more by the phase that took it,
+        # as the gate does (the desk's before the cart): a drift fails on two
+        # readings, never on one
+        def past(metrics):
+            return [name for name, _, _, _ in drifted(metrics, list(metrics))]
+        perf.probe(st, taken, past)
+        taken.retake(past(st.metrics))
+        perf.RUN.conditions["end"] = {k: st.conditions.get(k)
+                                      for k in ("wifi_held", "sram_tasks")}
+    finally:
+        st.end()
+    for name, m in st.metrics.items():
+        a = (perf.RUN.start.get(name) or {}).get("value")
+        b = m.get("value")
+        perf.RUN.drift[name] = None if a is None or b is None else round(b - a, 2)
+    perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
+    return st.metrics
+
+
+def drifted(end, names):
+    """[(name, start, end, band %)] of `names` whose end is past its band of
+    the start, the worse way: the metric's own band, widened by the spread of
+    the two probes' samples (perf_pass.band), and its floor."""
+    out = []
+    for name in names:
+        m, s = end.get(name), perf.RUN.start.get(name)
+        base = (s or {}).get("value")
+        val = (m or {}).get("value")
+        if base is None or val is None:
+            continue
+        bd = perf_pass.band(m, s)
+        pct = 100.0 * (val - base) / abs(base) if base else None
+        worse = (val > base) != (m.get("better") == perf_pass.HIGHER)
+        if worse and abs(val - base) > perf_pass.min_move(m) and \
+                (pct is None or abs(pct) > bd):
+            out.append((name, base, val, bd))
+    return out
+
+
+RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
+         "%s frame" % perf.PROBE_CART)
+
+
+@needs("console")
+def test_perf_drift_rates(end_probe):
+    """The idle desk's loop and Star Catcher's fps and frame at the end are
+    those of the start."""
+    out = drifted(end_probe, RATES)
+    assert not out, out
+
+
+def drift_holds(end_probe, names):
+    """The session's drift of `names` within the board's allowance
+    (tools/perf_drift.py) and each `drift ` metric within its band of the
+    board's history (the gate): either fails. One that beats its allowance
+    by more than the margin warns that the entry can tighten."""
+    drift = perf_drift.moves(perf.RUN.start, end_probe)
+    over, tighten = perf_drift.judge(glass.BOARD, {n: drift[n] for n in names})
+    if tighten:
+        warnings.warn(perf_drift.tighten_text(glass.BOARD, tighten))
+    worse = perf.gate_drift(names)
+    assert not over and not worse, "; ".join(
+        t for t in (perf_drift.over_text(glass.BOARD, over), perf.worse_text(worse)) if t)
+
+
+@needs("console")
+def test_perf_drift_gc_heap(end_probe):
+    """The gc heap held and PSRAM free outside it at the end are the start's,
+    less what the board's allowance gives (#62: the gc heap grows by areas
+    and gives none back)."""
+    drift_holds(end_probe, (perf_drift.PSRAM, "heap gc held"))
+
+
+@needs("console")
+def test_perf_drift_internal_sram(end_probe):
+    """Internal SRAM at the end is free as at the start, in as large a
+    block, and no part holds more, less what the board's allowance gives
+    (#91)."""
+    drift_holds(end_probe, ["heap sram free", "heap sram largest"] + [
+        "sram %s" % p for p in perf_pass.SRAM_PARTS])

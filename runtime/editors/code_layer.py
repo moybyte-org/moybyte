@@ -43,7 +43,9 @@ from widgets import rect_in as _in   # one hit-test
 
 def _desk():
     return _lb.metric_class() == _lb.DESK
-from moy_input import PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT
+from moy_input import (PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT,
+                       SUPER as _SUPER, MODS_AT as _MODS_AT, KEY_LEFT as _KEY_LEFT,
+                       KEY_RIGHT as _KEY_RIGHT, KEY_F1 as _F1)
 from editors_code import TextMouse
 from ticks import _ticks_ms
 
@@ -197,11 +199,21 @@ class _Journal:
 
 
 class _Damage:
+    """The page's damage: the frame draws again. The page runs a key's
+    action (a chord's select all, a cut, a paste) after its pass drew, so
+    that damage is marked inside the frame's draw, where the dirty flag is
+    the frame gate's to clear as the frame ends: there it asks for the next
+    frame instead (`request_frame`)."""
+
     def __init__(self, ws):
         self.ws = ws
+        self.painting = False       # inside the page's paint (CodeLayer.draw)
 
     def all(self):
-        self.ws.mark_dirty()
+        if self.painting:
+            self.ws.request_frame()
+        else:
+            self.ws.mark_dirty()
 
 
 # a tool of the touch row (and the desk pane's `_CODE_MORE`) -> its action
@@ -227,6 +239,14 @@ class CodeLayer(Layer):
         """The code editor types, always."""
         return True
 
+    def at_top(self):
+        """Up goes on to the bar from the code's first line, where the caret
+        has no line above, nothing over it (InputRouter._bar_keys): the
+        d-pad's way to the Editor's tabs."""
+        s = self.s
+        return (self.ws.editor is not None and self._docb.line == 1 and s.over == "none"
+                and not s.finding and self.ws.crash_popup is None)
+
     def __init__(self, ws, names):
         import code_ui
         import uitree_doc
@@ -236,7 +256,8 @@ class CodeLayer(Layer):
         self._ui_mod = code_ui
         code_ui._ws[0] = ws
         self._host = _ui_draw.AppHost()
-        self.page = uitree_editor.page(getattr(code_ui, self.PAGE), self._host, _Damage(ws))
+        self._damage = _Damage(ws)
+        self.page = uitree_editor.page(getattr(code_ui, self.PAGE), self._host, self._damage)
         self.page.host_arrows = True
         self.page.pointer_down = lambda: bool(ws.pointer.down)
         self._journal = _Journal(self)
@@ -250,6 +271,7 @@ class CodeLayer(Layer):
         self._sel_drag = False        # a select-mode drag is in progress this gesture
         self._px = self._py = 0       # the pointer as handle_pointer last saw it
         self.page_held = False        # a press on the page's parts holds to its release
+        self._ev = 0                  # the key event the last input held (its chords' edge)
         self.run("fresh")
 
     # -- what the page's handlers ask of the host --------------------------------
@@ -405,9 +427,10 @@ class CodeLayer(Layer):
         self.run("find")
 
     def _run_tool(self, name, ed):
-        """A tool of the touch row or the desk pane's menu, by its name."""
+        """A tool of the touch row or the desk pane's menu, by its name (a
+        menu row with no tool of the row its action's own name)."""
         if ed is not None:
-            self.run(_TOOL_ACTION[name])
+            self.run(_TOOL_ACTION.get(name, name))
 
     def open_scripts(self):
         """The scripts menu (the bar's Code tab tapped again); a second tap
@@ -591,13 +614,21 @@ class CodeLayer(Layer):
         # band, whose strip the bar draws over it, is never the last frame's
         self.page.ground = None if desk else (0, 0, cv.w, cv.h)
         host.begin(cv, ws.theme_colors, r, desk)
-        self.page.paint(dt, cv, ws.theme_colors, r, desk)
+        self._damage.painting = True
+        try:
+            self.page.paint(dt, cv, ws.theme_colors, r, desk)
+        finally:
+            self._damage.painting = False
         host.end()
+        if v is not None:
+            self._left = v[6]            # the columns the view drew (the wheel pans them there)
         b = self._pop
         if host.popped(b) and b[2] > 0 and b[3] > 0:
             pad = _POP_PAD * max(1, getattr(cv, "font_scale", 1))
             _ui_draw.text_cover(host, "code", b[1] - pad, b[1] + b[3] + pad)
-        if not host.still():
+        if not host.still() or (ed is not None and ed.left != self._left):
+            # (an action the paint ran -- a paste, a completion -- scrolled
+            # the columns: the next frame draws whole)
             ws.request_frame()
         if self._mouse.armed and v is not None:
             s = ws.look.effective_font_scale()
@@ -617,13 +648,26 @@ class CodeLayer(Layer):
             ws.crash_popup = None          # Esc closes See why's popover
             ws.mark_dirty()
             return True
-        if i.last_key or i.any_pressed():
+        ev = getattr(i, "key_event", 0) or 0
+        fresh = ev != self._ev
+        self._ev = ev
+        if fresh and ev and self._chord(ev):
+            ws.mark_dirty()
+            return True
+        if fresh and ev == _F1 and not _desk():
+            ws.editor_app.help()           # the verb under the caret in the Handbook
+            return True
+        if i.last_key or i.any_pressed() or (fresh and ev):
             self._mouse.stop()             # any key ends a latched autoscroll
         if self._mouse.armed:
             ws.mark_dirty()                # an autoscroll moves the code on its own
         self._wheel(i)
         k = i.typed
-        s = self.s
+        s = self._ui_mod.s                 # the page's state, this tab's values in it (`_ctx`)
+        if k == 9 and s.over == "complete":
+            self.run("complete_cur")      # Tab takes the completion, as Enter does
+            ws.mark_dirty()
+            return True
         if (s.finding and k and s.over == "none" and self.page.focus_key != "find_q"
                 and (k in (8, 13) or 32 <= k < 127)):
             # the find strip has the keyboard while it is open, whatever was
@@ -638,36 +682,49 @@ class CodeLayer(Layer):
         # a held key types again at the input table's repeat (a count beside
         # the frame, never a second edge): text keys only, never into a popover
         n = getattr(ws.input, "key_repeats", 0)
-        if n and self.s.over == "none":
+        if n and s.over == "none":
             r = ws.input.repeat_key
             if r in (8, 9, 10, 13, 127) or 32 <= r < 127:
                 shift = bool(getattr(ws.input, "mods", 0) & _SHIFT)
                 for _ in range(n):
-                    if self.s.finding and r != 13:
-                        self.s.find_q = self.s.find_q[:-1] if r == 8 else self.s.find_q + chr(r)
+                    if s.finding and r != 13:
+                        s.find_q = s.find_q[:-1] if r == 8 else s.find_q + chr(r)
                         self.run("find_live")
                     else:
                         self.page.type_byte(r, shift)
         return True
 
+    def _chord(self, ev):
+        """A desk keyboard's chord that types no byte and is the tab's own
+        (Ctrl's letters are the page's actions' keys; Ctrl+Left/Right,
+        Ctrl+Backspace and Ctrl+Delete the text editor's, its page's):
+        Ctrl+Space completes. True where it acted."""
+        code, mods = ev & 0xFFFF, ev >> _MODS_AT
+        if not mods & _CTRL or mods & (_ALT | _SUPER):
+            return False
+        ed = self.ws.editor
+        if code == 0x20:
+            if self.s.over != "none":
+                return False
+            self.run("complete_open")
+            return True
+        return False
+
     def _wheel(self, i):
         """The wheel scrolls the code three lines a notch, wherever over the
-        tab the pointer rests, and glides; Shift's, or a wheel across, moves
-        the editor's columns."""
+        tab the pointer rests, and glides; Shift's, or a wheel across, pans
+        its columns: both the text view's, at its pass (MOY_UI_TXO_PAN)."""
         wx = getattr(i, "wheel_x", 0)
         wy = getattr(i, "wheel_y", 0)
         if not (wx or wy):
             return
-        ed = self.ws.editor
         if getattr(i, "mods", 0) & _SHIFT:
             wx, wy = wx + wy, 0
-        if wx and ed is not None:
-            ed.scroll(0, 3 * wx)
         v = self.page.views.get("code")
-        if wy and v is not None:
+        if v is not None:
             r = v[0]
             self._host.point(r[0] + r[2] // 2, r[1] + r[3] // 2, False)
-            self._host.wheel(0, wy)
+            self._host.wheel(wx, wy)
         self.ws.mark_dirty()
 
     def stop_autoscroll(self):
@@ -695,6 +752,30 @@ class CodeLayer(Layer):
         """The caret to the cell under (px, py) (`CodeEditor.place`)."""
         row, col = self._cell(px, py, ed)
         ed.place(col - ed.left, row - ed.top, select)
+
+    def context(self, x, y):
+        """A long press or a right click on the code: the word there taken
+        (`DocBuf.take_word`) and Cut, Copy and Paste offered at the pointer
+        (`InputPolicy.text_menu`), the press held there ending untapped;
+        elsewhere the page's stop there (`Layer.context`)."""
+        ws = self.ws
+        ed = ws.editor
+        self._ctx()
+        page = self.page
+        if ed is None or page.popover_shown() or not _in(x, y, self._code_rect()):
+            return Layer.context(self, x, y)
+        row, col = self._cell(x, y, ed)
+        if row >= len(ed.lines):
+            return Layer.context(self, x, y)
+        b = self._buf()
+        b.adopt(ed, self._journal, self._lang())
+        b.take_word(row + 1, col + 1)
+        if ws.pointer is not None and ws.pointer.down:
+            self._host.press_end()
+        ro = ed.read_only
+        ws.input_policy.text_menu(self.run, lambda n: n in page.actions and (n == "copy" or not ro))
+        ws.mark_dirty()
+        return True
 
     def handle_pointer(self, px, py, click):
         """The pointer over the tab: See why's popover goes at any tap; the

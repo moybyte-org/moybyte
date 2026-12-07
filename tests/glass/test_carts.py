@@ -13,8 +13,8 @@ import pytest
 
 import glass
 from glass import needs
-from on_glass import (cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
-                      _home_desk, _in_the_room, _internal_heap, _runs_clean,
+from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
+                      _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
 
 
@@ -118,18 +118,21 @@ def cart_runs_and_exits(board, spec, title=None, door="quit", clear=0):
     _clear_to_console(board, clear)
     # SERVICE and REFUSED from before the launch: a cart's load -- a compiled
     # cart's _init reading its own files -- is in them too.
-    before = board.state()["upcall_totals"][3:]
+    before = board.state(keys=("upcall_totals",))["upcall_totals"][3:]
+    fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    board.drain(2.5 if clear else 2.0)
+    launched(board, title, fronts, 2.5 if clear else 2.0)
     st = board.state()
     assert st.get("cart"), "the cart never started: %r" % st
     if title is not None:
         assert st["cart"] == title, st["cart"]
     assert not st.get("cart_error"), st["cart_error"]
     f0 = st["frames"]
-    board.drain(1.0)
-    assert board.state()["frames"] > f0, "the cart is not ticking"
+    end = time.time() + 1.0
+    while board.state(keys=("frames",))["frames"] <= f0 and time.time() < end:
+        board.drain(0.1)
+    assert board.state(keys=("frames",))["frames"] > f0, "the cart is not ticking"
     if st.get("front"):
         # The kernel drives the run (moy_play's front): the console's frame is
         # not running to read a flag, and the kernel's `end` is the door.
@@ -138,8 +141,7 @@ def cart_runs_and_exits(board, spec, title=None, door="quit", clear=0):
         board.cmd("py ws.input.cart_quit = True", wait_for="PY")
     else:
         board.cmd("py ws.spine.exit()", wait_for="PY")
-    board.drain(1.5)
-    st = board.state()
+    st = run_gone(board)
     assert not st.get("cart"), "%s did not end the run: %r" % (door, st)
     if door == "quit":
         assert st["stack"][-1] == "launcher", st["stack"]
@@ -165,15 +167,20 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
     REFUSED), with the VM up. `state` and `end` are the kernel's words while
     it runs, so reading it and leaving it cross nothing either; the books
     frozen at the end are read back once the console has the frame again.
+    On a console played by touch the console draws the run's first frames,
+    painting the touch pad beside the game into every buffer before the
+    front takes it (runtime/shell/touch_pad.py): those are CONSOLE
+    crossings, and from the front's first frame to the exit there is none.
     `clear` is cart_runs_and_exits's. `front` False: a board whose
     compositor gives the kernel no front, where the console's frame drives
     the same Player -- its CONSOLE crossing a frame is the only one, and the
     run is left by the shell."""
     import time
     _clear_to_console(board, clear)
+    fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    board.drain(2.0)
+    launched(board, title, fronts)
     ended = False
     try:
         st = board.state()
@@ -189,14 +196,17 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
         assert run == {"runtime": "lua", "vm_free": True, "why": "free",
                        "stop": KEEPS if front else NO_FRONT, "vm_down": False}, st["run"]
         f0, t0 = st["play"]["frames"], st["play"]["ticks"]
+        launch = list(st["play"]["upcalls"]) if front else [0] * 6
+        assert launch[1:] == [0] * 5, \
+            "%s crossed into Python before the front: %r" % (title, launch)
         for _ in range(5):
             time.sleep(0.2)
-            st = board.state()
+            st = board.state(keys=("upcalls", "play", "front", "cart"))
             frame_up = st["upcalls"] if front else [0] + list(st["upcalls"][1:])
             assert frame_up == [0, 0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, st["upcalls"])
-            run_up = st["play"]["upcalls"] if front else [0] + list(st["play"]["upcalls"][1:])
-            assert run_up == [0, 0, 0, 0, 0, 0], st["play"]
+            run_up = list(st["play"]["upcalls"]) if front else [0] + list(st["play"]["upcalls"][1:])
+            assert run_up == launch, st["play"]
         assert st["play"]["frames"] > f0, "%s is not drawing" % title
         assert st["play"]["ticks"] > t0, "%s draws but never ticks" % title
         if front:
@@ -204,18 +214,21 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
         else:
             board.leave_cart()
         ended = True
-        board.drain(1.5)
+        run_gone(board)
         info = board.pyval("__import__('moy_play').info()")
         assert info[6] is True, "the run did not end: %r" % (info,)
         books = list(info[5]) if front else [0] + list(info[5][1:])
-        assert books == [0, 0, 0, 0, 0, 0], \
+        assert books == launch, \
             "%s crossed into Python from launch to exit: %r" % (title, info[5])
+        # the console's frames before the front: the touch pad's, where it stood
+        assert launch[0] == 0 or board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
+            "%s crossed into Python before the front with no pad: %r" % (title, launch)
         st = board.state()
         assert not st.get("cart") and not st.get("front"), st.get("screen")
     finally:
         if not ended:
             board.cmd("end", wait_for="REMOTE")
-            board.drain(1.5)
+            run_gone(board)
 # A board with no kernel front for the run: no stop lever (the P4s), or a
 # present that cannot show the canvas.
 NO_FRONT = _Keeps("front|lever")
@@ -288,7 +301,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
         assert st.get("cart") == title and not st.get("cart_error"), st
         f0 = st["frames"]
         board.drain(1.0)
-        assert board.state()["frames"] > f0, "the game is not ticking after resume"
+        assert board.state(keys=("frames",))["frames"] > f0, "the game is not ticking after resume"
         sram2, psram2 = _free_heaps(board)
     finally:
         if paused:
@@ -358,7 +371,8 @@ def _front_proof(shift):
     try:
         comp.snap_scale_fold(gc._buf, 0, scr, gw, gh, 0, gw, ox, oy, scale)
         comp.snap_fence()
-        z = bytes(2 * fbw)
+        bz = ws.sys_canvas.bezel_wire()
+        z = bytes((bz & 0xFF, bz >> 8)) * fbw
         for y in range(fbh):
             fb[2 * fbw * y:2 * fbw * (y + 1)] = z
         src = memoryview(scr)
@@ -428,6 +442,12 @@ def test_a_front_run_makes_no_crossing(board, spec, title):
     a_front_run_makes_no_crossing(board, spec, title, clear=_door()["clear"])
 
 
+@needs("console", "lua", "check:touch")
+def test_a_held_stick_keeps_the_front(board):
+    a_held_stick_keeps_the_front(board, "brick siege lua", "Brick Siege Lua",
+                                 clear=_door()["clear"])
+
+
 @needs("console", "lua", "uitree")
 def test_a_lua_tree_app_runs_on_the_engine(board, tree_form):
     a_lua_tree_app_runs_on_the_engine(board)
@@ -443,8 +463,42 @@ def test_a_lua_run_in_front_folds_to_the_glass(board):
 
 
 @needs("console")
+@pytest.mark.parametrize("title,words,line", [e[1:] for e in CART_ERRORS])
+def test_a_cart_error_names_its_line(board, cart_errors, title, words, line):
+    a_cart_error_names_its_line(board, title, words, line)
+
+
+@needs("console")
 def test_leaving_paint_saves_a_stroke(board):
     paint_saves_a_stroke_on_leaving(board)
+
+
+@needs("console")
+def test_files_opens_a_note_in_notes(board):
+    """Files' Open on a note starts Notes on that document. Run inside Files'
+    handler, the open went past the T-Deck's 16 KB VM stack and reset the
+    console; it runs at the frame's start (runtime/system/front.py)."""
+    _home_desk(board)
+    name = board.pyval("(lambda c: c.save('docs', 'glass note', c.encode_text('from glass'))[0])"
+                       "(ws.app_context('glass', ('files',)).files)", strict=True)
+    assert name, "the note was not saved"
+    try:
+        board.pyexec("ws._notes_probe = 1\n"
+                     "ws.spine.open_app(ws.app('files'))", strict=True)
+        board.drain(2.0)
+        board.pyexec("a = ws.app('files')\n"
+                     "a.open_place('documents')\n"
+                     "a._act('OPEN', %r)" % name, strict=True)
+        board.drain(3.0)
+        assert board.pyval("getattr(ws, '_notes_probe', 0)") == 1, "the console restarted"
+        st = board.state()
+        assert st.get("cart") == "Notes" and not st.get("cart_error"), st
+        assert board.pyval("ws.run.player.ns['ed'].name()", strict=True) == name
+    finally:
+        board.leave_cart()
+        board.pyval("ws.app_context('glass', ('files',)).files.delete('docs', %r) and None" % name)
+        board.pyexec("if hasattr(ws, '_notes_probe'):\n    del ws._notes_probe")
+        _home_desk(board)
 
 
 ATAN2_ARGS = [(y, x) for y in (-7.5, -1.0, -0.3, 0.0, 0.2, 1.0, 3.25, 100.0)

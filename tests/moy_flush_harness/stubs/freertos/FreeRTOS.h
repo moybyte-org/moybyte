@@ -37,4 +37,10 @@ typedef uint32_t TickType_t;
 
 void h_isr_yield_requested(void);
 
+// One thread runs every scenario, so a critical section has nobody to keep out.
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(m) ((void)(m))
+#define portEXIT_CRITICAL(m) ((void)(m))
+
 #endif // H_STUB_FREERTOS_H

@@ -107,8 +107,31 @@ size_t moy_ota_canonical_c6(const char *obj, size_t n, char *out, size_t cap);
 enum {
     MOY_OTA_OK = 0,
     MOY_OTA_ABSENT = 1,         // the channel has nothing for this board (404, 410)
+    MOY_OTA_CABLE = 2,          // the image installs by cable, the store kept: no OTA slot
+    MOY_OTA_FRESH = 3,          // the image installs by cable onto a fresh store: another layout
     MOY_OTA_ERR = -1,           // the reason is moy_ota_error()
 };
+
+// THE LAYOUT: what an image needs of the flash that an OTA cannot carry, its
+// partition table. Its id is the first 8 bytes of the SHA-256 over the
+// table's entries (the 32-byte rows that open with ESP_PARTITION_MAGIC, up to
+// the first that does not), as 16 lowercase hex: tools/ota_layout.py's
+// layout_of, which the build stamps into ota_build.json and the publisher
+// into the manifest (`layout`, unsigned: it can only refuse an install).
+#define MOY_OTA_LAYOUT_HEX 16
+#define MOY_OTA_TABLE_ROW 32
+#define MOY_OTA_TABLE_MAX 0xC00
+// The id of `n` bytes of a table into `out`: 0, or -1 for no entry.
+int moy_ota_layout_of(const uint8_t *table, size_t n, char out[MOY_OTA_LAYOUT_HEX + 1]);
+// The running table's id: 0, or -1 where the board cannot read one (absence:
+// nothing is compared).
+int moy_ota_layout(char out[MOY_OTA_LAYOUT_HEX + 1]);
+// What a judged manifest needs of this board: OK (it installs over the air),
+// FRESH (its `layout` is not `running`: a cable install, and the store
+// starts fresh), or CABLE (the board has no OTA slot: a cable install that
+// keeps the store). A manifest with no `layout`, or a NULL `running`,
+// compares nothing.
+int moy_ota_needs(const char *text, size_t n, const char *running, int has_slot);
 
 // A fetched manifest judged: the board first (a manifest naming another
 // board is refused), then the signature (one present must verify; one absent
@@ -173,6 +196,11 @@ int moy_httpc_open_range(const char *url, const char *agent, uint32_t start, uin
 // open.
 int moy_httpc_open_ex(const char *url, const char *agent, uint32_t flags, int *status,
                       uint32_t *clen);
+// moy_httpc_open_ex asking for the body from byte `start` on (a Range header
+// on every hop when `start` is past 0): a server that honours it answers 206
+// with the rest, one that does not 200 with the whole file.
+int moy_httpc_open_from(const char *url, const char *agent, uint32_t flags, uint32_t start,
+                        int *status, uint32_t *clen);
 int moy_httpc_init(void);
 // The body whole, up to `cap` bytes, into a kernel buffer the caller frees
 // with moy_net_free: 0, or -errno; `*status` the final response's.
@@ -268,8 +296,11 @@ const char *moy_ota_error(void);
 // the heap.
 void moy_ota_reserve(void);
 
-// Fetch and judge a manifest (moy_ota_judge) under the trusted keys: OK and
-// its text (a kernel buffer, freed with moy_net_free), ABSENT, or ERR.
+// Fetch and judge a manifest (moy_ota_judge) under the trusted keys, then
+// what it needs of this board (moy_ota_needs): OK, CABLE or FRESH and its text
+// (a kernel buffer, freed with moy_net_free), ABSENT, or ERR. CABLE and FRESH
+// are no failure: the caller still decides whether the image is an offer,
+// and says that it installs by cable instead of installing it.
 int moy_ota_check(const char *url, const char *board, int require_sig,
                   char **text, size_t *n);
 // The keys moy_ota_check trusts: `n` of `keys` (copied), or the baked ones
@@ -308,6 +339,11 @@ int moy_slot_write(const void *p, size_t n);
 int moy_slot_close(void);
 int moy_slot_boot(char *label, size_t cap);
 void moy_slot_abort(void);
+// Whether the board has an inactive slot to write; and `n` bytes of the
+// running partition table from its `at`th: 0, or -errno (-ENOENT where the
+// board cannot read it).
+int moy_slot_exists(void);
+int moy_table_read(uint32_t at, void *p, size_t n);
 
 // The companion radio's sink and its version, where the image has one
 // (native/p4/moy_c6): 0, or an ESP error.

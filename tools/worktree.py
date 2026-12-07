@@ -4,6 +4,7 @@
     tools/worktree.py new NAME [--from dev]   .claude/worktrees/NAME on branch NAME
     tools/worktree.py rm NAME [--force]       remove it and its build trees
     tools/worktree.py prune [--dry-run]       remove every worktree whose work is landed
+    tools/worktree.py furthest BRANCH         print the ref BRANCH names (below)
 
 `new` gives the worktree, beside the checkout git makes:
 
@@ -27,12 +28,22 @@
   * BUILT: the browser console (`firmware/web_runner/build.sh`, `--no-web`
     skips it), because every board image bakes the tree's own bundle.
 
+A branch NAME means, for starting, the furthest of the local
+NAME and every remote's NAME/NAME: each remote's is fetched first (quietly;
+one that fails keeps its last fetch), and the one that contains all the
+others is it. No remote is trusted to be current (a worktree pushes dev
+without moving the main checkout's dev; a remote can stop being pushed);
+when they have diverged, the local branch is it. `new` starts at dev read
+that way, and `furthest` prints the ref so read (`gitlab/dev`, or `dev`) for
+the tools that take a base from it: tools/preflight.sh diffs against it,
+tools/site_local.sh builds the site's /dev/ from it.
+
 `rm` refuses a worktree with uncommitted changes to tracked files, or with
-commits not landed on `--into` (default dev, read as `origin/dev` when the
-checkout has that remote branch, fetched first: a worktree pushes dev
-without moving the main checkout's), unless `--force`. A commit is landed
-when its patch is there (`git cherry`, so a cherry-picked landing counts) or
-a commit with its subject is (a landing rebased through a conflict). It unlinks the
+commits landed on no copy, local or on a remote, of `--into` (default
+dev) or master, unless `--force`: a tree at a release on master is landed. A commit
+is landed when its patch is there (`git cherry`, so a cherry-picked landing
+counts) or a commit with its subject is (a landing rebased through a
+conflict). It unlinks the
 links first, removes the tree with every build output in it, deletes the
 branch when nothing on it is unmerged, drops the CI container's volumes for
 it (tools/ci_image/run.sh), and prints the space freed.
@@ -178,15 +189,8 @@ def cmd_new(a, main):
     if git("branch", "--list", a.name, cwd=main):
         raise WorktreeError("branch %s already exists -- pick another name, "
                             "or `git worktree add` it by hand" % a.name)
-    base = a.base
-    if base == "dev":
-        # The main checkout's dev trails what has landed; a worker starts at
-        # the remote's. --no-track: the branch must not push to dev by default.
-        try:
-            git("fetch", "-q", "origin", "dev", cwd=main)
-            base = "origin/dev"
-        except WorktreeError:
-            pass                    # no remote (a scratch repo): local dev
+    base = furthest(main, a.base) if a.base == "dev" else a.base
+    # --no-track: the branch must not push to dev by default.
     git("worktree", "add", "-q", "--no-track", "-b", a.name, wt, base,
         cwd=main)
     for rel in links(main):
@@ -204,7 +208,7 @@ def cmd_new(a, main):
         web_note = ("built" if rc == 0 else
                     "BUILD FAILED, see .build/web_build.log")
     sha = git("rev-parse", "--short=8", "HEAD", cwd=wt)
-    print("%s  branch %s at %s (%s)" % (wt, a.name, sha, a.base))
+    print("%s  branch %s at %s (%s)" % (wt, a.name, sha, base))
     print("linked: %s" % ", ".join(links(main)))
     print("own MicroPython trees: %s" % ", ".join(
         t.split("/")[1] if t.startswith("firmware/") else "unix" for t in trees))
@@ -242,27 +246,80 @@ def untracked(wt):
     return [l for l in out.splitlines() if l.startswith("??")]
 
 
-def upstream(main, into):
-    """The ref `into` names for landing: its remote branch when the checkout
-    has one (fetched, quietly; offline keeps the last fetch), else itself."""
-    remote = "origin/" + into
-    if git("rev-parse", "--verify", "--quiet", remote, cwd=main, check=False):
-        subprocess.run(["git", "fetch", "--quiet", "origin", into], cwd=main,
-                       capture_output=True)
-        return remote
-    return into
+def fetch(main, branches):
+    """Fetch `branches` from every remote, all at once and quietly: a remote
+    without one, or out of reach, keeps its last fetch."""
+    runs = [subprocess.Popen(["git", "fetch", "--quiet", remote, b], cwd=main,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for remote in git("remote", cwd=main).split() for b in branches]
+    for r in runs:
+        r.wait()
 
 
-def unmerged(wt, into):
-    """Commits at the worktree's HEAD that are not landed on `into`: no
-    commit there carries their patch or their subject."""
-    ahead = [ln[2:] for ln in git("cherry", into, "HEAD", cwd=wt).splitlines()
-             if ln.startswith("+ ")]
-    if not ahead:
-        return []
-    landed = set(git("log", "--format=%s", "-n", "5000", into, cwd=wt).splitlines())
-    return [sha for sha in ahead
-            if git("log", "-1", "--format=%s", sha, cwd=wt) not in landed]
+def has(main, ref):
+    return bool(git("rev-parse", "--verify", "--quiet", ref + "^{commit}",
+                    cwd=main, check=False))
+
+
+def furthest(main, branch, fetched=False):
+    """The ref `branch` names (the module header): of the local branch and
+    every remote's, the one that contains the others; the local branch when
+    they have diverged; None when no such branch exists."""
+    if not fetched:
+        fetch(main, [branch])
+    refs = [r for r in [branch] + ["%s/%s" % (remote, branch) for remote in
+                                   git("remote", cwd=main).split()]
+            if has(main, r)]
+    for ref in refs:
+        if all(subprocess.run(["git", "merge-base", "--is-ancestor", other, ref],
+                              cwd=main, capture_output=True).returncode == 0
+               for other in refs if other != ref):
+            return ref
+    return branch if branch in refs else (refs[0] if refs else None)
+
+
+def cmd_furthest(a, main):
+    ref = furthest(main, a.branch)
+    if not ref:
+        raise WorktreeError("no branch %s, local or on a remote" % a.branch)
+    print(ref)
+    return 0
+
+
+def landings(main, into):
+    """The refs a commit counts as landed on: every copy, local and on each
+    remote, of `into` and of master, fetched together. A commit on any copy
+    has landed: a local dev that diverged from the remotes' (a commit kept
+    there that reached dev as a cherry-pick) must not hold back every tree
+    landed since."""
+    names = [into] + (["master"] if into != "master" else [])
+    fetch(main, names)
+    remotes = git("remote", cwd=main).split()
+    return [r for n in names
+            for r in [n] + ["%s/%s" % (remote, n) for remote in remotes]
+            if has(main, r)]
+
+
+def unmerged(wt, refs):
+    """Commits at the worktree's HEAD that are landed on none of `refs`: no
+    commit on any of them carries their patch or their subject."""
+    out = None
+    for ref in refs:
+        ahead = [ln[2:] for ln in git("cherry", ref, "HEAD", cwd=wt).splitlines()
+                 if ln.startswith("+ ")]
+        if ahead:
+            landed = set(git("log", "--format=%s", "-n", "5000", ref,
+                             cwd=wt).splitlines())
+            ahead = [sha for sha in ahead
+                     if git("log", "-1", "--format=%s", sha, cwd=wt) not in landed]
+        out = ahead if out is None else [sha for sha in out if sha in ahead]
+        if not out:
+            return []
+    return out or []
+
+
+def named(refs):
+    return " or ".join(refs)
 
 
 def in_use(wt, proc="/proc"):
@@ -303,7 +360,8 @@ def made(wt):
 
 
 def blockers(wt, into):
-    """Why `wt` cannot go without --force: [] when nothing holds it."""
+    """Why `wt` cannot go without --force: [] when nothing holds it.
+    `into` is the refs a commit counts as landed on (`landings`)."""
     why = []
     changed = dirty(wt)
     if changed:
@@ -313,7 +371,7 @@ def blockers(wt, into):
         why.append("%d untracked file(s)" % len(loose))
     ahead = unmerged(wt, into)
     if ahead:
-        why.append("%d commit(s) not on %s" % (len(ahead), into))
+        why.append("%d commit(s) not on %s" % (len(ahead), named(into)))
     return why
 
 
@@ -322,7 +380,7 @@ def cmd_rm(a, main):
     known = registered(main)
     if wt not in known:
         raise WorktreeError("%s is not a worktree of %s" % (wt, main))
-    into = upstream(main, a.into)
+    into = landings(main, a.into)
     why = blockers(wt, into)
     if why and not a.force:
         raise WorktreeError("%s has %s -- commit and land them, or --force"
@@ -349,12 +407,12 @@ def remove(main, wt, branch, ahead, into, name):
         note = "; branch %s deleted" % branch
     elif branch:
         note = "; branch %s kept (%d commit(s) not on %s)" % (
-            branch, len(ahead), into)
+            branch, len(ahead), named(into))
     print("removed %s: %s freed%s" % (name, human(before), note))
 
 
 def cmd_prune(a, main):
-    into = upstream(main, a.into)
+    into = landings(main, a.into)
     home = os.path.realpath(worktrees_dir(main)) + os.sep
     kept = 0
     for wt, branch in sorted(registered(main).items()):
@@ -386,7 +444,8 @@ def parser():
     p = sub.add_parser("new", help="a worktree ready to test and build")
     p.add_argument("name")
     p.add_argument("--from", dest="base", default="dev",
-                   help="the commit or branch it starts at (default dev, read as origin/dev after a fetch)")
+                   help="the commit or branch it starts at (default dev, the furthest of "
+                        "the local and the remotes' dev)")
     p.add_argument("--no-web", action="store_true",
                    help="skip building the browser console")
     p = sub.add_parser("rm", help="remove a worktree and its build trees")
@@ -394,14 +453,16 @@ def parser():
     p.add_argument("--force", action="store_true",
                    help="remove it with uncommitted or unmerged work")
     p.add_argument("--into", default="dev",
-                   help="the branch its commits count as merged into")
+                   help="the branch its commits count as merged into, beside master")
     p = sub.add_parser("prune", help="remove every worktree whose work is landed")
     p.add_argument("--dry-run", action="store_true", help="say, remove nothing")
     p.add_argument("--into", default="dev",
-                   help="the branch its commits count as merged into")
+                   help="the branch its commits count as merged into, beside master")
     p.add_argument("--min-age", type=int, default=120, metavar="MIN",
                    help="keep a tree made fewer than MIN minutes ago: a "
                         "worker between commands holds no process (120)")
+    p = sub.add_parser("furthest", help="print the furthest copy of a branch")
+    p.add_argument("branch")
     return ap
 
 
@@ -413,7 +474,8 @@ def main(argv=None, start=HERE):
         return 2
     try:
         m = main_checkout(start)
-        return {"new": cmd_new, "rm": cmd_rm, "prune": cmd_prune}[a.cmd](a, m)
+        return {"new": cmd_new, "rm": cmd_rm, "prune": cmd_prune,
+                "furthest": cmd_furthest}[a.cmd](a, m)
     except WorktreeError as exc:
         print(exc, file=sys.stderr)
         return 2

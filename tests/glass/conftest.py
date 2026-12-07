@@ -2,10 +2,18 @@
 admits, the order the modules take the board in (tests/glass/__init__.py).
 
 The modules share one board in ORDER: the boot's own lines first, while the
-desk is as it booted (the engine's idle cost is read there), the compiled
-tier before anything brings a radio up (its guards need an internal heap
-the radios have not spent), the radios and the OTA checks after, the VM's
-stops and resets late, and the perf line last. Inside a module, file order.
+desk is as it booted, the compiled tier before anything brings a radio up
+(its guards need an internal heap the radios have not spent), the radios,
+the starts under a grown Lua heap (test_sram.py), the OTA checks and the
+first-run journey (test_journey.py) after,
+the VM's stops and resets late, and the perf module last. Inside a module,
+file order. Three checks stand outside the order: the boot animation first,
+the figures of the boot the pass gave the board (a resettable board's is
+the session's reset, an attach-only one's the pass's reboot before its
+suite); the perf start probe next, on the desk as it booted (its internal
+SRAM is the idle desk's, every part of the image held to the board's
+history, the compiled engine's included); and the drift checks after
+everything, holding the end to it (tests/glass/perf.py).
 """
 
 import contextlib
@@ -15,10 +23,13 @@ import pytest
 import board_session   # tools/, on the path on_glass puts it on
 import glass
 import on_glass
+from glass import perf
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
-         "services", "store", "web", "radio", "ota", "boards", "memory",
+         "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "memory",
          "perf", "pair")
+FIRST = ("test_perf_boot_animation", "test_perf_start_probe")
+LAST = "test_perf_drift_"
 
 
 def _area(item):
@@ -67,6 +78,7 @@ def pytest_sessionstart(session):
 
 
 def pytest_sessionfinish(session):
+    perf.write()
     held = getattr(session.config, "_glass_sessions", None)
     if held is not None:
         held.close()
@@ -110,7 +122,14 @@ def pytest_collection_modifyitems(config, items):
             if glass.BOARD in m.args:
                 item.add_marker(pytest.mark.xfail(strict=True, reason=m.kwargs["reason"]))
     rank = {a: i for i, a in enumerate(ORDER)}
-    items.sort(key=lambda it: rank.get(_area(it), len(ORDER)))
+
+    def key(it):
+        if it.name in FIRST:
+            return FIRST.index(it.name) - len(FIRST)
+        if it.name.startswith(LAST):
+            return len(ORDER) + 1
+        return rank.get(_area(it), len(ORDER))
+    items.sort(key=key)
 
 
 # -- the console board ----------------------------------------------------------
@@ -128,8 +147,7 @@ def board():
     its desk, an attach-only one with the diag off."""
     p4 = glass.has("esp32p4")
     with on_glass.session(glass.PORT, board_dir=glass.BOARD_DIR) as b:
-        if p4:
-            b.cmd("diag 1")
+        glass.arm(b)
         yield b
         if p4 and glass.has("resettable"):
             b.ser.write(b"\r\x03")
@@ -158,6 +176,11 @@ def store_room(request):
 
 
 @pytest.fixture(scope=_push_scope)
+def cart_errors(board):
+    on_glass.cart_errors_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
 def wasm(board):
     return on_glass.wasm_push(board, glass.BOARD_DIR)
 
@@ -180,3 +203,8 @@ def tree_form(board):
 @pytest.fixture(scope=_push_scope)
 def lanes_carts(board):
     on_glass.lanes_carts_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
+def sram_grow(board):
+    on_glass.sram_grow_push(board, glass.BOARD_DIR)

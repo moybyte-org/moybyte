@@ -23,6 +23,7 @@ pixel goldens are that net. This one only asks whether the cart RUNS.
 """
 
 import os
+import types
 import shutil
 
 import pytest
@@ -60,6 +61,9 @@ def console(tmp_path_factory):
                 shutil.copytree(os.path.join(SYSTEM_CARTS, name), dst)
     ws = host_app.build_workstation(str(store))
     driver = host_app.ConsoleDriver(ws)
+    # a console with a five-touch panel, so a cart that `needs` fingers
+    # (Two Paddles) runs rather than meeting the refusal notice
+    ws.touch_panel = types.SimpleNamespace(max=5)
     ws.launcher.items = shelf(ws.carts_root)
     assert ws.launcher.items, "no carts in the store -- this would pass vacuously"
     return ws, driver

@@ -1,6 +1,7 @@
 // moy_net for MicroPython: the wire's pure half (moy_net.h) as the module the
 // boards and the browser import, name for name with runtime/host/net_binding.py.
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -398,6 +399,15 @@ static mp_obj_t link_stats(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(link_stats_obj, link_stats);
 
+// The radio's channel (moy_link_channel): optional `set` > 0 moves an
+// unassociated station there. Returns the channel (negated while associated;
+// 0 when unknown).
+static mp_obj_t link_channel(size_t n_args, const mp_obj_t *args) {
+    int set = n_args > 1 ? (int)mp_obj_get_int(args[1]) : 0;
+    return mp_obj_new_int(moy_link_channel(set));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(link_channel_obj, 1, 2, link_channel);
+
 static const mp_rom_map_elem_t link_locals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_config), MP_ROM_PTR(&link_config_obj)},
     {MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&link_active_obj)},
@@ -405,6 +415,7 @@ static const mp_rom_map_elem_t link_locals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&link_send_obj)},
     {MP_ROM_QSTR(MP_QSTR_irecv), MP_ROM_PTR(&link_irecv_obj)},
     {MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&link_stats_obj)},
+    {MP_ROM_QSTR(MP_QSTR_channel), MP_ROM_PTR(&link_channel_obj)},
 };
 static MP_DEFINE_CONST_DICT(link_locals, link_locals_table);
 
@@ -1172,14 +1183,16 @@ static mp_obj_t mod_ota_canonical_c6(mp_obj_t text) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_canonical_c6_obj, mod_ota_canonical_c6);
 
-// ota_check(url, board, require_sig) -> (0, text) | (1, None) | (-1, reason)
+// ota_check(url, board, require_sig) -> (0, text) | (1, None) | (-1, reason),
+// or (2, text) / (3, text) for an image that installs by cable (moy_ota.h's
+// MOY_OTA_CABLE / MOY_OTA_FRESH)
 static mp_obj_t mod_ota_check(mp_obj_t url, mp_obj_t board, mp_obj_t req) {
     char *text = NULL;
     size_t n = 0;
     int rc = moy_ota_check(mp_obj_str_get_str(url), mp_obj_str_get_str(board),
                            mp_obj_is_true(req), &text, &n);
     mp_obj_t o[2] = {MP_OBJ_NEW_SMALL_INT(rc), mp_const_none};
-    if (rc == MOY_OTA_OK) {
+    if (rc == MOY_OTA_OK || rc == MOY_OTA_CABLE || rc == MOY_OTA_FRESH) {
         o[1] = mp_obj_new_str(text, n);
         moy_net_free(text);
     } else if (rc == MOY_OTA_ERR) {

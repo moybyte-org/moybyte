@@ -1,0 +1,17 @@
+{
+  "format": "moy-1",
+  "title": "SRAM Grow",
+  "runtime": "lua",
+  "main": "main.lua",
+  "fps": 30,
+  "moybyte": {
+    "permissions": [
+      "graphics",
+      "input",
+      "multiplayer"
+    ],
+    "config": {
+      "net": 0
+    }
+  }
+}

@@ -16,6 +16,7 @@
 // call opened, frees its scratch and lets go of the lock before it goes on. Scratch and the marker cache are PSRAM on a board,
 // malloc elsewhere, never the gc heap.
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 
 #include <string.h>
@@ -822,6 +823,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
                                                           : mp_const_none);
     put(d, MP_QSTR_audio_ring, int_or(&e->audio_ring, mp_const_none));
     put(d, MP_QSTR_api, int_or(&e->api, mp_const_none));
+    put(d, MP_QSTR_needs, json_or(e->needs, mp_const_none));
     put(d, MP_QSTR_version, int_or(&e->version, MP_OBJ_NEW_SMALL_INT(0)));
     put(d, MP_QSTR_format, json_or(e->format, mp_obj_new_str(MOY_CAT_FORMAT,
                                                              strlen(MOY_CAT_FORMAT))));

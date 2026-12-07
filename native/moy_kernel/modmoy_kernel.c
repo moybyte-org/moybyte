@@ -4,23 +4,39 @@
 //   moy_kernel.boot_failed(text)   what the console's failed boot said
 //   moy_kernel.mode()              'start', 'safe' or 'repl'
 //   moy_kernel.test(kind)          DEV: 'vm_start' or 'heap' on the next boot; restarts
-//   moy_kernel.feed()              the console's frame: feeds the task watchdog (#160)
+//   moy_kernel.feed()              a console's frame or a Zero's turn: feeds the task watchdog (#160)
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
 //   moy_kernel.watchdog([reset])   (armed, timeout_ms, max_gap_ms, frames)
 //   moy_kernel.kstop(n)            DEV: n soft resets of the VM, heaps printed
-//   moy_kernel.lit()               ms after power-on the kernel lit the logo, or None
+//   moy_kernel.lit()               ms after the app's start the kernel lit the logo, or None
+//   moy_kernel.app()               ms after a power-on app_main began (RTC clock), or None
 //   moy_kernel.start()             'boot', or 'return' after a VM stop
 //   moy_kernel.stop()              the loop ends at this frame and the VM stops
 //                                  for the run the Player launched
 //   moy_kernel.resume([text])      the resume record: set it, or read it (None)
 //   moy_kernel.stamp(part)         the console's part of the start: 2 IMPORTS,
 //                                  3 WS, 4 WIRED (moy_kernel.h's MOY_STAMP_*)
-//   moy_kernel.stamps()            the start's six stamps, ms after power-on
+//   moy_kernel.stamps()            the start's six stamps, ms after the app's start
 //                                  (None: not reached): exit, vm, imports, ws,
 //                                  wired, frame
 //   moy_kernel.kpool()             (high-water bytes, misses) of the kernel's
 //                                  small-block pool (moy_kernel.h), None
 //                                  on a board that keeps none
+//   moy_kernel.tasks()             ((name, stack bytes, internal bytes, in a
+//                                  heap, stack never used), ...): every
+//                                  FreeRTOS task, the internal SRAM its stack
+//                                  and control block hold, whether its stack
+//                                  is a heap block (a static one is not), and
+//                                  its stack's high-water margin in bytes
+//   moy_kernel.bands()             bytes of internal SRAM the panel flush's
+//                                  bounce slots hold (native/moy_flush), None
+//                                  on a board that does not link it
+//   moy_kernel.sram_watch(on)      True: internal SRAM's low-water restarts
+//                                  now; False: the least free since (bytes)
+//                                  and the low-water is since boot again
+//   moy_kernel.stack_watch(on)     True: the VM task's stack low-water
+//                                  restarts now; False: the least of it left
+//                                  free since (bytes)
 //   moy_kernel.time_imports(rows)  DEV: the memory census's import timer
 //                                  (device/mem_census.py), installed as
 //                                  builtins.__import__ by the census
@@ -40,10 +56,20 @@
 #include "py/objstr.h"
 #include "py/builtin.h"
 #include "py/mphal.h"
+#include "py/mpthread.h"
+
+#include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
+#include "esp_private/freertos_debug.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/idf_additions.h"
 
 #include "moy_boot.h"
+#include "moy_boot_anim.h"
 #include "moy_crash.h"
 #include "moy_kernel.h"
+#include "moy_kmem.h"
 
 // ---- moy_kernel ---------------------------------------------------------------
 
@@ -68,6 +94,12 @@ static mp_obj_t mod_lit(void) {
     return ms ? mp_obj_new_int_from_uint(ms) : mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_lit_obj, mod_lit);
+
+static mp_obj_t mod_app(void) {
+    uint32_t ms = moy_kernel_app_ms();
+    return ms ? mp_obj_new_int_from_uint(ms) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_app_obj, mod_app);
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_ok_obj, mod_boot_ok);
 
 // splash() -> the splash's palette as bytes (moy_scr.h's words, native
@@ -139,6 +171,71 @@ static mp_obj_t mod_stamps(void) {
     return mp_obj_new_tuple(MOY_STAMPS, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_stamps_obj, mod_stamps);
+
+// The four notes' figures as a tuple, a note's None where no chime was heard.
+static mp_obj_t beats_tuple(const int16_t *ms) {
+    mp_obj_t t[4];
+    for (int i = 0; i < 4; i++) {
+        t[i] = ms[i] == MOY_BOOT_SYNC_NONE ? mp_const_none : MP_OBJ_NEW_SMALL_INT(ms[i]);
+    }
+    return mp_obj_new_tuple(4, t);
+}
+
+// boot_play() -> (frames, dropped, played_ms, gap_ms_max, draw_us_max, owed,
+// chime, lit_ms, done, fps x 10, draw_us_avg, beats, beats_own, fails,
+// gap_at_ms), the boot
+// animation's figures (moy_boot.h), or None where none played this boot.
+static mp_obj_t mod_boot_play(void) {
+    moy_boot_play_stats_t st;
+    if (!moy_boot_play_stats(&st)) {
+        return mp_const_none;
+    }
+    mp_obj_t t[15] = {
+        mp_obj_new_int_from_uint(st.frames), mp_obj_new_int_from_uint(st.dropped),
+        mp_obj_new_int_from_uint(st.played_ms), mp_obj_new_int_from_uint(st.gap_ms_max),
+        mp_obj_new_int_from_uint(st.draw_us_max), mp_obj_new_int_from_uint(st.owed),
+        mp_obj_new_int(st.chime), mp_obj_new_int_from_uint(st.lit_ms), mp_obj_new_bool(st.done),
+        mp_obj_new_int_from_uint(st.frames * 10000u / MOY_BOOT_ANIM_STILL_MS),
+        mp_obj_new_int_from_uint(st.frames ? st.draw_us_sum / st.frames : 0u),
+        beats_tuple(st.beat_ms), beats_tuple(st.beat_own_ms),
+        mp_obj_new_int_from_uint(st.fails), mp_obj_new_int_from_uint(st.gap_at_ms),
+    };
+    return mp_obj_new_tuple(15, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_play_obj, mod_boot_play);
+
+// boot_held() -> whether the console's boot screen waits for the boot
+// animation now: while it plays (moy_boot.h), which hides it.
+static mp_obj_t mod_boot_held(void) {
+    moy_boot_play_stats_t st;
+    return mp_obj_new_bool(moy_boot_play_stats(&st) && !st.done);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_held_obj, mod_boot_held);
+
+#if MOY_KERNEL_BOOT_PLAY
+// boot_anim() -> whether the next START boot plays the boot animation;
+// boot_anim(on) keeps that for it (moy_boot.h): whether it wrote. Absent on
+// an image without one, which is how Settings knows to offer no row.
+static mp_obj_t mod_boot_anim(size_t n_args, const mp_obj_t *args) {
+    if (n_args == 0) {
+        return mp_obj_new_bool(moy_kernel_boot_anim_kept());
+    }
+    return mp_obj_new_bool(moy_kernel_boot_anim_keep(mp_obj_is_true(args[0])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_boot_anim_obj, 0, 1, mod_boot_anim);
+#endif
+
+// boot_play_wait() -> None once the glass is the console's (moy_boot.h).
+static mp_obj_t mod_boot_play_wait(void) {
+    moy_boot_play_stats_t st;
+    if (moy_boot_play_stats(&st) && !st.done) {
+        MP_THREAD_GIL_EXIT();
+        moy_boot_play_wait();
+        MP_THREAD_GIL_ENTER();
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_play_wait_obj, mod_boot_play_wait);
 
 static mp_obj_t mod_boot_failed(mp_obj_t what) {
     moy_kernel_boot_failed(mp_obj_str_get_str(what));
@@ -262,13 +359,126 @@ static mp_obj_t mod_kpool(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 
+// The tasks a read names at most; a board runs about thirty.
+#define TASKS_MAX 64
+
+typedef struct {
+    char name[configMAX_TASK_NAME_LEN];
+    uint8_t *stack;
+    uint32_t bytes;
+    uint32_t internal;
+    uint32_t unused;
+} task_row_t;
+
+// The snapshot is taken with this core's scheduler suspended and copied out
+// before anything allocates; a task the other core deletes in that window
+// is the one race left, and a meter read at an idle desk does not meet it.
+// Whether a stack is a heap block is asked after the resume: the check
+// takes the heap's lock.
+static mp_obj_t mod_tasks(void) {
+    TaskSnapshot_t *snap = m_new(TaskSnapshot_t, TASKS_MAX);
+    task_row_t *rows = m_new(task_row_t, TASKS_MAX);
+    UBaseType_t tcb = 0;
+    vTaskSuspendAll();
+    UBaseType_t n = uxTaskGetSnapshotAll(snap, TASKS_MAX, &tcb);
+    for (UBaseType_t i = 0; i < n; i++) {
+        TaskHandle_t h = (TaskHandle_t)snap[i].pxTCB;
+        uint8_t *lo = pxTaskGetStackStart(h);
+        uint8_t *hi = (uint8_t *)snap[i].pxEndOfStack;
+        uint32_t bytes = (lo != NULL && hi > lo) ? (uint32_t)(hi - lo) + sizeof(StackType_t) : 0;
+        task_row_t *r = &rows[i];
+        strncpy(r->name, pcTaskGetName(h), sizeof(r->name) - 1);
+        r->name[sizeof(r->name) - 1] = 0;
+        r->stack = lo;
+        r->bytes = bytes;
+        r->internal = (esp_ptr_internal(lo) ? bytes : 0)
+                      + (esp_ptr_internal(snap[i].pxTCB) ? (uint32_t)tcb : 0);
+        r->unused = (uint32_t)uxTaskGetStackHighWaterMark(h) * sizeof(StackType_t);
+    }
+    xTaskResumeAll();
+    mp_obj_t out = mp_obj_new_tuple(n, NULL);
+    for (UBaseType_t i = 0; i < n; i++) {
+        task_row_t *r = &rows[i];
+        bool heap = r->stack != NULL && heap_caps_check_integrity_addr((intptr_t)r->stack, false);
+        mp_obj_t t[5] = {
+            mp_obj_new_str(r->name, strlen(r->name)),
+            mp_obj_new_int_from_uint(r->bytes),
+            mp_obj_new_int_from_uint(r->internal),
+            mp_obj_new_bool(heap),
+            mp_obj_new_int_from_uint(r->unused),
+        };
+        ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(out))->items[i] = mp_obj_new_tuple(5, t);
+    }
+    m_del(TaskSnapshot_t, snap, TASKS_MAX);
+    m_del(task_row_t, rows, TASKS_MAX);
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_tasks_obj, mod_tasks);
+
+// IDF's local low-water: between a start and its stop the heaps' minimum
+// free counts from the start, so a check reads the least internal SRAM its
+// own window left, not the boot's.
+static mp_obj_t mod_sram_watch(mp_obj_t on) {
+    if (mp_obj_is_true(on)) {
+        return mp_obj_new_bool(heap_caps_monitor_local_minimum_free_size_start() == ESP_OK);
+    }
+    size_t low = heap_caps_get_minimum_free_size(MOY_KMEM_SRAM_CAPS);
+    if (heap_caps_monitor_local_minimum_free_size_stop() != ESP_OK) {
+        return mp_const_none;
+    }
+    return mp_obj_new_int_from_uint(low);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_watch_obj, mod_sram_watch);
+
+// The VM task's stack low-water from now: its free part is filled again
+// with the pattern FreeRTOS's high-water mark counts (tskSTACK_FILL_BYTE),
+// from the stack's end to STACK_GAP under the caller, which an interrupt's
+// frame may take meanwhile; the mark then counts from this call, not from
+// the boot.
+#define STACK_GAP 1024
+static mp_obj_t mod_stack_watch(mp_obj_t on) {
+    if (mp_obj_is_true(on)) {
+        volatile uint32_t here = 0;
+        uint32_t *lo = (uint32_t *)pxTaskGetStackStart(NULL);
+        uint32_t *hi = (uint32_t *)(((uintptr_t)&here - STACK_GAP) & ~(uintptr_t)3);
+        for (uint32_t *p = lo; p < hi; p++) {
+            *p = 0xa5a5a5a5u;
+        }
+        return mp_const_true;
+    }
+    return mp_obj_new_int_from_uint(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_stack_watch_obj, mod_stack_watch);
+
+// Weak: a board without the panel flush (a P4's compositor, a headless
+// board) does not link it.
+#if __has_include("moy_flush.h")
+#include "moy_flush.h"
+#else
+size_t moy_flush_sram(void);
+#endif
+#pragma weak moy_flush_sram
+
+static mp_obj_t mod_bands(void) {
+    if (moy_flush_sram == NULL) {
+        return mp_const_none;
+    }
+    return mp_obj_new_int_from_uint(moy_flush_sram());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
+
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },
     { MP_ROM_QSTR(MP_QSTR_boot_ok), MP_ROM_PTR(&mod_boot_ok_obj) },
     { MP_ROM_QSTR(MP_QSTR_kstop), MP_ROM_PTR(&mod_kstop_obj) },
     { MP_ROM_QSTR(MP_QSTR_lit), MP_ROM_PTR(&mod_lit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_app), MP_ROM_PTR(&mod_app_obj) },
     { MP_ROM_QSTR(MP_QSTR_splash), MP_ROM_PTR(&mod_splash_obj) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&mod_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&mod_stop_obj) },
@@ -276,6 +486,12 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stamp), MP_ROM_PTR(&mod_stamp_obj) },
     { MP_ROM_QSTR(MP_QSTR_stamps), MP_ROM_PTR(&mod_stamps_obj) },
     { MP_ROM_QSTR(MP_QSTR_boot_failed), MP_ROM_PTR(&mod_boot_failed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_boot_play), MP_ROM_PTR(&mod_boot_play_obj) },
+    { MP_ROM_QSTR(MP_QSTR_boot_held), MP_ROM_PTR(&mod_boot_held_obj) },
+    #if MOY_KERNEL_BOOT_PLAY
+    { MP_ROM_QSTR(MP_QSTR_boot_anim), MP_ROM_PTR(&mod_boot_anim_obj) },
+    #endif
+    { MP_ROM_QSTR(MP_QSTR_boot_play_wait), MP_ROM_PTR(&mod_boot_play_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },

@@ -78,7 +78,9 @@ to whoever called it.
   PROJECTS is the same home in a window (`HomeWindowLayer`): the console
   home's design (hero, details, shelf) in the window's content rect whatever
   the theme's home arrangement, on Make; a pick there opens its window above
-  it. On a board with a desk the Editor is always a window: a Make pick,
+  it, but a full-screen Projects hands its screen to the Editor it opens and
+  the Editor's back gives it back (`WindowedWM.hand_screen`, owner
+  2026-12-06). On a board with a desk the Editor is always a window: a Make pick,
   CHANGE or NEW from the console-mode home goes back to the desk first
   (owner, 2026-10-20), and its X comes back (`Workstation.editor_closed`).
   **Wallpapers are backdrop-only**: on none of the tabs that run, chosen in the **Appearance app**
@@ -112,7 +114,8 @@ to whoever called it.
   and the Editor's one bar none (its B and Esc step back, and it shows no
   Wi-Fi). LEFT zone = LENT to the active app (`draw_zone`):
   the home shows the active tab's verbs on the selected card, the Editor its
-  tab ladder, UNDO, REDO and PLAY (on a desk its workspaces instead), both
+  tab ladder, UNDO, REDO and PLAY (on a desk its workspaces instead, and a Help
+  that docks the Handbook beside the panes), both
   lent from `runtime/editors/editor_ui.py`'s rows (`head`, `desk_head`). Icons are the theme's icon set where its look names
   one and the image carries it (`runtime/toolkit/iconsets.py`: a smooth set's masks or the pixel
   set, a tile a slot of its `SLOTS`), else 16×16 sprites from the shell's baked `IconSheet`; the slots a
@@ -175,7 +178,8 @@ to whoever called it.
   build lacks is an ABSENT KEY, and its carts open the runtime-missing panel.
   A compiled or native cart the console has no room for opens that same panel as a
   NOTICE, never an error: the Player compares the cart's load footprint with
-  what the runtime reports free before anything loads, and a load that runs
+  the free the runtime says that load can count on (the kernel's own answer)
+  before anything loads, and a load that runs
   out anyway maps to the same notice (`native/moy_wasm/README.md`). A cart
   with no module for this console, one built for another chip or format, or
   one whose module is unsigned while its cart is not granted `full_access` is

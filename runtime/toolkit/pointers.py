@@ -293,6 +293,32 @@ def image(cv, family, shape, px, fill=None):
     return w, h, -b[0], -b[1], bytes(out)
 
 
+# The largest side a compositor's pointer plane takes (native/moy_glass/
+# moy_cursor.h's MOY_CURSOR_SIDE): a shape's box is cut to it.
+PLANE_SIDE = 64
+
+
+def planes(cv, family, shape, px, fill=None):
+    """`cursor_sprite`'s arguments for `shape` of `family` at `px` (a
+    compositor's pointer plane, native/moy_glass/moy_cursor.h): its pixels in
+    the canvas's own RGB565 drawn on scratch canvas `cv` (PLANE_SIDE square)
+    over black and again over white, the row's stride, the box's size, the
+    hotspot inside it and the byte order; None where it draws nothing."""
+    b = box(family, shape, 0, 0, px)
+    if b is None:
+        return None
+    w, h = min(b[2], cv.w, PLANE_SIDE), min(b[3], cv.h, PLANE_SIDE)
+    buf = cv._buf
+    n = cv.w * h * 2
+    out = []
+    for ground in (0x00, 0xFF):
+        mv = memoryview(buf)
+        mv[:n] = bytes((ground,)) * n
+        draw(cv, family, shape, -b[0], -b[1], px, fill)
+        out.append(bytes(mv[:n]))
+    return (out[0], out[1], cv.w, w, h, -b[0], -b[1], bool(getattr(cv, "swapped565", True)))
+
+
 def _rgb_rows(cv, w, h):
     """RGB888 of the canvas's top-left w x h, read from its RGB565 buffer."""
     buf = cv._buf

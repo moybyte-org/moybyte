@@ -1,7 +1,5 @@
 # moybyte
 
-[![CI](https://github.com/moybyte-org/moybyte/actions/workflows/ci.yml/badge.svg)](https://github.com/moybyte-org/moybyte/actions/workflows/ci.yml)
-
 **A small operating system for ESP32 boards. Its software is cartridges — games,
 wallpapers and tools — and you can open, change and run any of them on the board
 itself, with no computer attached.** The same source tree also runs as a PC
@@ -196,7 +194,7 @@ make firmware-build-c3-zero        && make firmware-flash-c3-zero        PORT=/d
 ```
 
 `master` is the tested branch: its builds go to `firmware-latest` and the stable
-update channel. Work happens on `dev`, whose nightly builds go to `firmware-beta`
+update channel. Work happens on `dev`, whose builds go to `firmware-beta` with each deploy of the dev site
 and to boards that pick the beta channel in Settings → CHANNEL.
 
 Each `firmware/<board>/` directory has a README with that board's hardware

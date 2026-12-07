@@ -1128,7 +1128,7 @@ ui.action("ahead", "Seek", ahead, keys=("role:right", "d"), when="seekable && vi
 ui.action("louder", "Volume", louder, keys=("role:up", "w"), when="playing && view=now", off="hide")
 ui.action("quieter", "Volume", quieter, keys=("role:down", "s"), when="playing && view=now",
           off="hide")
-ui.action("player", "{view=now?List:Player}", player, keys=("m",), when="playing",
+ui.action("player", "{view=now?List:Player}", player, keys=("m", "role:more"), when="playing",
           off="hide")
 ui.action("prev", "Previous", prev, keys=("q",), when="playing && view=now", off="hide",
           hint="{radio?Station:Song}")
@@ -1211,21 +1211,18 @@ def _now():
 
 
 def _add():
-    """Add a station on the 12 px gutter: each field's label over it, its
-    line under it, Cancel and Add at the foot."""
-    with ui.split("col", sizes=("1*", 28), gap=8, pad=8):
-        with ui.group(""):
-            ui.label("Address", face="caption", tone="dim")
-            ui.field("", "url", URL_MAX, hint="http://", on="to_name", changed="url_moved", edit="open")
-            ui.label("{err}", tone="danger", wrap="word", lines=2, shown="err")
-            ui.label(HELP_ADDRESS, tone="dim", shown="!err")
-            ui.label("Name", face="caption", tone="dim")
-            ui.field("", "name", NAME_MAX, hint="Optional", on="add", edit="open")
-        with ui.split("row", sizes=("1*", 88, 8, 88), gap=0, pad=0):
-            ui.label("")
-            ui.button("cancel")
-            ui.label("")
-            ui.button("add", "primary")
+    """Add a station: each field's label over it, its line under it, the
+    page scrolling where the room is short (the docked keyboard's), Cancel
+    and Add in its foot."""
+    ui.label("Address", face="caption", tone="dim")
+    ui.field("", "url", URL_MAX, hint="http://", on="to_name", changed="url_moved", edit="open")
+    ui.label("{err}", tone="danger", wrap="word", lines=2, shown="err")
+    ui.label(HELP_ADDRESS, tone="dim", shown="!err")
+    ui.label("Name", face="caption", tone="dim")
+    ui.field("", "name", NAME_MAX, hint="Optional", on="add", edit="open")
+    with ui.foot():
+        ui.button("cancel")
+        ui.button("add", "primary")
 
 
 def _no_audio():

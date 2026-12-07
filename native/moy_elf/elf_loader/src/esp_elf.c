@@ -18,10 +18,6 @@
 #include "esp_elf.h"
 #include "soc/soc_caps.h"
 
-#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
-#include "hal/cache_ll.h"
-#endif
-
 #include "private/elf_platform.h"
 #include "private/elf_lifecycle.h"
 #include "private/elf_validate.h"
@@ -722,9 +718,8 @@ static int esp_elf_load_segment(esp_elf_t *elf, const elf_source_t *src,
 
     esp_elf_free(phdr);
 
-#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
-    cache_ll_writeback_all(CACHE_LL_LEVEL_INT_MEM, CACHE_TYPE_DATA, CACHE_LL_ID_ALL);
-#endif
+    /* No cache sync here: esp_elf_arch_flush writes the segment back once it
+     * is relocated, over its own range and under ESP-IDF's sync lock. */
 
     elf->entry = esp_elf_is_entryless_shared_object(ehdr) ? NULL :
                  (void *)(elf->psegment + (ehdr->entry - vaddr_s));

@@ -51,7 +51,7 @@
 // Enable UART REPL for modules that have an external USB-UART and don't use native USB.
 #define MICROPY_HW_ENABLE_UART_REPL     (1)
 
-// The high-speed OTG port is the `usb` device API's host (native/p4/moy_usb):
+// The high-speed OTG port is the `usb` device API's host (native/moy_usb):
 // MicroPython's TinyUSB device, which mainline brings up there by default,
 // stays out of the image. The REPL is the CH343's UART either way.
 #define MICROPY_HW_ENABLE_USBDEV        (0)
@@ -118,6 +118,15 @@
 #define MOY_KERNEL_PANEL_H                  (600)
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (0)
+// The boot animation (native/moy_kernel/moy_boot.h): moy_dsi's kblit, klend,
+// kback, kfbn and kshow, played in the DSI's own scan buffers a frame a
+// refresh, its dropped frames counted against this many a second.
+#define MOY_KERNEL_BOOT_PLAY                (1)
+#define MOY_BOOT_PLAY_SCAN                  (1)
+#define MOY_BOOT_PLAY_FPS                   (60)
+// Its bands 12 rows, not 16: two 16-row bands beside the VM's boot took the
+// boot's internal low water below the one it reaches without them.
+#define MOY_BOOT_PLAY_BAND_ROWS             (12)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
 // board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the GT911 touch
@@ -144,6 +153,7 @@
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
+#define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
 
 // Input's touch (native/moy_input/moy_input_task.c): the GT911 at 0x5D,
 // self-configured for the 1024x600 panel (INT and RST not wired), its status
@@ -154,11 +164,33 @@
 #define MOY_INPUT_TOUCH_SWAP                (0)
 #define MOY_INPUT_TOUCH_FLIP_X              (1)
 #define MOY_INPUT_TOUCH_FLIP_Y              (1)
+// Palm rejection (moy_touch.h's PALM REJECTION), in the GT911's size unit
+// from the owner's presses (2026-12-05, `tools/board.py p4 touches`):
+// every sample of a fingertip read 26-67 and of a flat palm 86-221, so LARGE
+// sits between. No stylus was measured, so no SMALL.
+#define MOY_INPUT_TOUCH_SMALL               (0)
+#define MOY_INPUT_TOUCH_LARGE               (80)
+#define MOY_INPUT_TOUCH_NEAR                (60)    // px: about 9 mm of this glass
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
+
+// One growth of the Python heap adds at most this much
+// (tools/patch_gc_grow_step.py); a bigger request still gets its own size.
+// The stock step is the whole heap, bounded only by PSRAM's largest block, so
+// at a 4 MB heap a small request added a 3 MB area. Each area lengthens every
+// collection (a candidate pointer is checked against the areas in turn): on
+// this board's soak (#96) a 1 MB or 512 KB cap ended at more areas and longer
+// pauses for no fewer refusals, where this one grows the heap in the stock
+// areas up to 4 MB and caps only the doubling past it.
+#define MOYBYTE_GC_GROW_MAX                 (2048 * 1024)
+
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM
+// MMU has left beside the heap's.
+#define MOY_PAGES_WINDOW_KIB                (16 * 1024)
 
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).
@@ -167,3 +199,11 @@
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).
 #define MICROPY_ENABLE_VM_ABORT             (1)
+
+// The VM's task stack, made at boot and kept: 20 KB where the port's is 16, as
+// on the S3 consoles. The control center's popover over the bar's battery
+// glyph left 3,452 bytes of 16 KB free on the Waveshare P4 and 2,576 on the
+// Guition P4 (2026-12-06), under tests/glass/test_memory.py's 4 KB margin; the
+// UI tree's walk stops 2 KB over MicroPython's stack limit
+// (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
+#define MICROPY_TASK_STACK_SIZE             (20 * 1024)

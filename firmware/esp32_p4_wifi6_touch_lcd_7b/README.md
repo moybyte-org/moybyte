@@ -22,14 +22,17 @@ prefers the Boot Host path (Protocol Mode `0x00`, then Boot Keyboard Input
 for the keys), and writes make/break state and the typed byte into the kernel
 table's `ble` source, which the frame takes before its edge snapshot. There is no
 `bluetooth` module and nothing of it runs Python, so a soft reset leaves the
-link up. `bt status` names the machine's state. Settings' picker lists every
-nearby HOGP keyboard; no keyboard is connected until one is picked there, and
-then only that one, reconnected after a reboot. Report-only keyboards
+link up. `bt status` names the machine's state, its links up and its budget.
+Settings' Bluetooth page lists every nearby HOGP peripheral; none is
+connected until one is picked there, and then each paired one has a link,
+reconnected after a reboot (moy_hid.h, SEVERAL PERIPHERALS): three at once
+here, the C6 controller's links (`MOY_INPUT_BLE_LINKS`), and three paired,
+NimBLE's bonds. Report-only keyboards
 are decoded as the standard eight-byte report; a two-byte Consumer Control
 report (one usage) is a media key, which the media service answers
 (`native/moy_input/moy_hid.h`); arbitrary/NKRO Report Maps, bitmap consumer
 reports, Classic-Bluetooth-only keyboards and gamepads are not supported.
-The console's own USB keyboard and mouse are #83's.
+A USB keyboard or mouse is the console's input too, below.
 
 **The hardware PPA (Pixel-Processing Accelerator) is wired for the game
 composite** (`moy_ppa`, ESP-IDF `esp_driver_ppa` SRM client, patched into
@@ -62,15 +65,62 @@ before re-proposing it. And #159's L2 bump (`1665425`) then reached the target
 the whole lever existed for. Why, with numbers:
 `docs/perf_native_gap_v1.md` §6; per-cart fps: `docs/perf/ledger.md`, never here.
 
-OTA is wired on this board like every other. The high-speed USB OTG port is
-the `usb` device API's host (`native/p4/moy_usb/moy_usb.h`: HID reports,
+OTA is wired on this board like every other. The high-speed USB OTG port,
+the board's USB Type-A connector (Waveshare's wiki; its two Type-C are the
+CH343 and the USB-Serial/JTAG), is the `usb` device API's host (`native/moy_usb/moy_usb.h`: HID reports,
 CDC-ACM serial and USB-MIDI for the process holding it), so MicroPython's
-TinyUSB device is off (`MICROPY_HW_ENABLE_USBDEV` 0 in `mpconfigboard.h`);
-the console's own USB keyboard, mouse and gamepad are #83's. The same port
-is Settings' USB drive (native/moy_usbdisk: the card as a drive on a
-computer, the store held closed meanwhile), which refuses while the host is
-up this boot and the host while it is on; the CH343 dev channel stays. Open
+TinyUSB device is off (`MICROPY_HW_ENABLE_USBDEV` 0 in `mpconfigboard.h`).
+From boot it is also the console's own input: every USB keyboard and mouse
+on it, a composite receiver's included, types and points as a
+BLE one does (`moy_usb.h`, THE CONSOLE'S OWN INPUT; the bus at full speed
+at most, `moybyte_patch_p4_usb_fsls_only`), and a pad in its HID mode is a
+controller (`docs/controllers.md`). The same
+port is Settings' USB drive (native/moy_usbdisk: the card as a drive on a
+computer, the store held closed meanwhile), which refuses while a process
+holds the `usb` API and otherwise stops the host until it is done; the
+CH343 dev channel stays. Open
 performance work lives in #58 and #77.
+
+### The USB ports' 5 V, and the USB-C as a second host
+
+From the board schematic (linked under Power / battery below), page 1, read
+2026-12-05:
+
+- **Both USB-C take power and never give it.** H1 (the CH343's, `USB0_5V`)
+  and H2 ("USB1.1 Type-C", `USB1_5V`) each carry 5.1 kΩ on CC1 and CC2, so a
+  Type-C cable sees a sink. Each VBUS reaches the board through an ideal
+  diode, an AO3401 P-FET held by an MMDT3906DW pair (Q2/U4 and Q5/U23), onto
+  `VCC'_5V`. Nothing drives either VBUS out: with the board powered from one
+  USB-C, or from its battery, the other carries no 5 V. H2's data pair
+  (`USB1P1_N/P`) is GPIO24/25, the P4's USB 1.1 PHY 0, where the
+  USB-Serial/JTAG sits.
+- **The USB-A is the one port that supplies 5 V, on USB and on battery.**
+  `VCC'_5V` and the battery boost's `Boost_5V` meet at `VCC_5V` through two
+  more of those ideal diodes (Q6/U24, Q3/U18); the power switch SW2 and its
+  P-FET Q8 (DMP2066LSN) make `Core_5V`, and a DIO7003 current-limited switch
+  (U2, EN pulled high by R2, no GPIO) gives the USB-A's `VBUS_OUT`.
+- **The battery path** is under Power / battery: the boost runs only while
+  no USB-C has 5 V.
+
+H2 could carry a full-speed host electrically. The P4's full-speed OTG
+controller reaches PHY 0 by `LP_SYS.usb_ctrl.sw_usb_phy_sel`
+(`usb_wrap_ll_phy_select(0)` in IDF's `hal/usb_wrap_ll.h`), which moves the
+USB-Serial/JTAG to PHY 1 (GPIO26/27) and so takes H2's console away; the
+bench's console is the CH343. Two things stand between that and a second
+port beside the USB-A (2026-12-05):
+
+- **H2 gives a device no 5 V.** A pad there needs it from elsewhere: a USB-C
+  OTG adapter with a charging input (the charger feeds the pad, and the board
+  through H2's diode) or a powered hub that puts 5 V on its upstream port. A
+  hub that waits for its host's 5 V before it attaches never does.
+- **ESP-IDF v5.5's bundled USB Host Library runs one root port.**
+  `usb_host_install` sets up one PHY, and `hub_install` initialises the one
+  port `port_map` names ("Right now we support only one root port",
+  `components/usb/hub.c`), so `peripheral_map = BIT0 | BIT1` runs only the
+  full-speed one. Espressif's `espressif/usb` component (esp-usb,
+  `host/usb`) added "USB Dual Host support on ESP32-P4" in 1.3.0 (2026-03-04)
+  and overrides the bundled library on IDF 5.5.3 and later (its README); both
+  ports at once go through that component.
 
 ### Serial dev commands (the REPL-alive board's affordance)
 
@@ -201,9 +251,10 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
     `mpconfigboard.h` (`MOY_INPUT_TOUCH_*`, both flips for the 180° panel
     mount), and polled once a frame by the input stage's `moy_input.kick()`.
   - the BLE HID keyboard is the kernel's central (`moy_input.ble()`, above),
-    here over the hosted C6. Settings can enable/disable, scan/pick and
-    forget; the picked address and the enable gate persist in NVS beside
-    NimBLE's bonds. Radio or protocol failures degrade to touch-only.
+    here over the hosted C6. Settings can enable/disable, scan/pick, and
+    connect or forget each paired peripheral; the paired list and the enable
+    gate persist in NVS beside NimBLE's bonds, which a cable flash keeps
+    (`tools/board_flash.py`, `--wipe-nvs` to reset it). Radio or protocol failures degrade to touch-only.
   - `moy_runtime.py` — the P4 backend: `P4SystemCanvas` (`device/p4_canvas.py`
     since 2026-09-06, shared with the Guition P4; a `DeviceCanvas` over
     the DSI framebuffer + the system-surface contract: `font_scale` text via
@@ -365,7 +416,21 @@ below, so re-check against those, not against it.
   current is set by R89 at ISET: **82K → 2A** (what's fitted), 150K → 1.2A, 2.5A
   part max; 4.2V EOC, 130mA termination, 200mA pre-charge. **No NTC/thermistor
   pin** — there is no battery temperature sensing anywhere in this circuit, so any
-  pack must bring its own protection board with thermal cutoff.
+  pack must bring its own protection board with thermal cutoff. It charges from
+  `VCC'_5V`, the two USB-C ports' 5 V behind their ideal diodes.
+- **Boost: SCT12A0DHKR** (U21, L9 2.2µH 8A) makes `Boost_5V` from BAT (FB
+  360K/110K). A BSS138 (Q4) whose gate is `VCC'_5V` holds its EN low while
+  either USB-C has 5 V, so it runs only on battery; `Boost_5V` joins
+  `VCC_5V` through an ideal diode, and from there the USB-A's 5 V (above). BAT
+  also reaches GPIO20 through R92 200K / R93 100K, the battery's gauge
+  (board.toml's `battery` row, `device/battery.py`: the pin reads a third of
+  BAT). The ETA6098's STAT drives the LED beside it and no GPIO, and no pin
+  sees `VCC'_5V`, so BAT's voltage is all the console reads of the power
+  path: at the charger's 4.2 V hold (`hold_mv`) a USB-C feeds the board and
+  no cell's level reads, with a cell or without one. A full cell on USB and an
+  empty socket read the same, and the socket is mostly empty (owner,
+  2026-12-05), so the bar then shows no battery at all; a cell alone, under
+  the board's load, reads below it and gives its level.
 - **Battery connector J4 is 2-pin (GND/BAT)**; the wiki calls it MX1.25, rated
   ~1A per contact — **a mismatch with the fitted 2A charge setting**. Either bypass
   J4 (solder leads / JST-PH / XT30) or swap R89 to 150K for 1.2A. Meter the polarity
@@ -430,7 +495,7 @@ below, so re-check against those, not against it.
 
 `board.toml`'s `[hardware]` leases these, the pins the board map above gives
 nothing (`docs/os_2026-11/hardware.md` §1): GPIO0, GPIO1, GPIO2, GPIO3,
-GPIO4, GPIO5, GPIO6, GPIO20, GPIO21, GPIO22, GPIO23, GPIO28, GPIO29, GPIO30,
+GPIO4, GPIO5, GPIO6, GPIO21, GPIO22, GPIO23, GPIO28, GPIO29, GPIO30,
 GPIO31, GPIO45, GPIO46, GPIO47, GPIO48, GPIO49, GPIO50, GPIO51 and GPIO52.
 Every other pad has its own row there: the OS's buses, the strapping pins 34
 and 36, and both USB 1.1 PHYs (24–27).

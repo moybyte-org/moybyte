@@ -1,26 +1,30 @@
 // The touch controllers' protocols, staging and frame side. moy_drivers.h has
 // the contract; moy_touch.h the mapping and the no-news contract.
 //
-// GT911: status 0x814E (bit 7 a fresh buffer, the low nibble the point count),
-// point 0x8150, the status cleared after a ready read so the next sample is
-// produced. The T-Deck's part lays the point out y(lo,hi) x(lo,hi), the
-// Waveshare P4's x then y. On the T-Deck its INT line is counted by an ISR and
+// GT911: status 0x814E (bit 7 a fresh buffer, bit 6 a palm on the glass, the
+// low nibble the contact count), then 8 bytes a contact from 0x814F (track
+// id, x, y, size, a reserved byte), the status cleared after a ready read so
+// the next report is produced; config 0x804C's low nibble is how many
+// contacts the part is set to track. The T-Deck's part lays x and y out
+// y(lo,hi) x(lo,hi), the Waveshare P4's x then y. On the T-Deck its INT line is counted by an ISR and
 // gates the reads (#74): a pass reads on INT activity, while a finger is down,
 // on a MOY_TOUCH_SAFETY_MS heartbeat, and always until the line has proved
 // itself with a first edge.
 //
 // GSL3680: RAM-loaded -- after every reset the host streams the board's
-// firmware into it (5-byte records: a register, then four bytes, of which a
-// page select at 0xF0 sends one), the sequence of the vendor's driver and
+// firmware into it (MOY_GSL_PAGE-byte pages: the page's number to the page
+// select 0xF0, then 32 words to offsets 0x00..0x7C, four bytes each), the sequence of the vendor's driver and
 // Linux's silead.c: the shutdown line pulsed before the first write, as
 // silead.c's power toggle and the Android driver's init_chip do, so a chip a
 // warm restart left wedged is reset before it is spoken to, and a bring-up
 // whose signature is wrong is run again once, as silead.c's resume does. Every read is the chip's current answer: byte 0 of 0x80 is
 // the finger count, read alone first so an untouched frame costs one byte;
-// then eight bytes with x and y 12-bit (bit 14 of y is a flag, masked).
+// then a 4-byte header and 4 bytes a contact: y and x 12-bit (bit 14 of y is
+// a flag, masked), the track id in x's top nibble where the firmware fills
+// it (0: none). No size.
 //
 // AXS15231: an 11-byte read command, eight bytes back; [0] != 0 is no report,
-// [1] == 0 a release. Untouched, it answers a constant idle filler, which is
+// [1] == 0 a release; one contact, no id, no size. Untouched, it answers a constant idle filler, which is
 // the lift signal its short hold bound stands on.
 
 #include <string.h>
@@ -28,7 +32,8 @@
 #include "moy_drivers.h"
 
 #define GT911_STATUS 0x814E
-#define GT911_POINT 0x8150
+#define GT911_POINTS 0x814F
+#define GT911_TOUCHES 0x804C
 #define GSL_TOUCH 0x80
 #define GSL_STATUS 0xB0
 #define GSL_PAGE 0xF0
@@ -46,6 +51,8 @@ void moy_touchdev_init(moy_touchdev_t *d, uint8_t kind, uint8_t addr, const moy_
     d->map = *map;
     d->fb_status = -1;
     moy_touch_held_init(&d->held, extrapolate, map->w, map->h, damp, hold_ms);
+    uint8_t max = kind == MOY_TOUCH_FT6X36 ? 2 : (kind == MOY_TOUCH_AXS ? 1 : MOY_TOUCH_CONTACTS);
+    moy_touch_set_init(&d->set, max, (map->w + map->h) / 8);
 }
 
 static int reg16_read(const moy_i2c_t *bus, uint8_t addr, uint16_t reg, uint8_t *dst, size_t n) {
@@ -72,11 +79,13 @@ static int axs_read(const moy_touchdev_t *d, const moy_i2c_t *bus, uint8_t out[8
     return bus->read(bus->ctx, d->addr, out, 8);
 }
 
-// The FT6x36's report: TD_STATUS (the touch count in its low nibble) then the
-// first point, X high (the event in bits 7..6, x's bits 11..8), X low, Y high
-// (the touch id above y's bits 11..8), Y low.
+// The FT6x36's report: TD_STATUS (the touch count in its low nibble) then 6
+// bytes a point: X high (the event in bits 7..6, x's bits 11..8), X low, Y
+// high (the touch id above y's bits 11..8), Y low, WEIGHT, MISC (the area in
+// bits 7..4). Its size is area << 8 | weight.
 #define FT_TD_STATUS 0x02
 #define FT_ADDR 0x38
+#define FT_REPORT 13
 
 static int ft_read(const moy_touchdev_t *d, const moy_i2c_t *bus, uint8_t out[5]) {
     uint8_t reg = FT_TD_STATUS;
@@ -100,6 +109,13 @@ void moy_touchdev_probe(moy_touchdev_t *d, const moy_i2c_t *bus) {
                         d->addr = ADDRS[i];
                         d->available = true;
                     }
+                }
+            }
+            uint8_t n = 0;
+            if (d->available && reg16_read(bus, d->addr, GT911_TOUCHES, &n, 1) == 0) {
+                n &= 0x0F;
+                if (n >= 1 && n <= MOY_TOUCH_CONTACTS) {
+                    d->set.max = n;
                 }
             }
             break;
@@ -176,12 +192,15 @@ static bool gsl_bring_up(moy_touchdev_t *d, const moy_i2c_t *bus,
     gsl_w8(d, bus, GSL_POWER, 0x00);
     bus->sleep_ms(bus->ctx, 20);
     gsl_reset_chip(d, bus, reset, reset_ctx);
-    size_t n = d->fw_len / 5;
+    size_t n = d->fw_len / MOY_GSL_PAGE;
     for (size_t i = 0; i < n; i++) {
-        const uint8_t *r = &d->fw[i * 5];
-        gsl_w(d, bus, r[0], &r[1], r[0] == GSL_PAGE ? 1 : 4);
+        const uint8_t *p = &d->fw[i * MOY_GSL_PAGE];
+        gsl_w(d, bus, GSL_PAGE, p, 1);
+        for (uint8_t k = 0; k < 32; k++) {
+            gsl_w(d, bus, (uint8_t)(k * 4), &p[1 + 4 * k], 4);
+        }
     }
-    d->loaded = (uint32_t)n;
+    d->loaded = (uint32_t)(n * 33);
     gsl_startup(d, bus);
     gsl_reset_chip(d, bus, reset, reset_ctx);
     gsl_startup(d, bus);
@@ -253,7 +272,8 @@ static bool should_read(moy_touchdev_t *d, const moy_i2c_t *bus) {
     return false;
 }
 
-static int gt911_read(moy_touchdev_t *d, const moy_i2c_t *bus, int32_t *rx, int32_t *ry) {
+static int gt911_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *raw, uint8_t *n,
+                      bool *large) {
     uint32_t t0 = bus->us(bus->ctx);
     uint8_t st;
     if (reg16_read(bus, d->addr, GT911_STATUS, &st, 1) != 0) {
@@ -265,24 +285,32 @@ static int gt911_read(moy_touchdev_t *d, const moy_i2c_t *bus, int32_t *rx, int3
         return MOY_RAW_NONE;
     }
     uint32_t t1 = bus->us(bus->ctx);
-    int raw = MOY_RAW_UP;
-    uint8_t p[4];
+    int rv = MOY_RAW_UP;
+    uint8_t p[8 * MOY_TOUCH_CONTACTS];
     if (d->clear_first) {
         reg16_write(bus, d->addr, GT911_STATUS, 0);
     }
     uint32_t t2 = bus->us(bus->ctx);
-    if ((st & 0x0F) >= 1) {
-        if (reg16_read(bus, d->addr, GT911_POINT, p, 4) == 0) {
-            raw = MOY_RAW_POINT;
-            if (d->yx) {
-                *rx = p[2] | (p[3] << 8);
-                *ry = p[0] | (p[1] << 8);
-            } else {
-                *rx = p[0] | (p[1] << 8);
-                *ry = p[2] | (p[3] << 8);
+    uint8_t cnt = st & 0x0F;
+    if (cnt > MOY_TOUCH_CONTACTS) {
+        cnt = MOY_TOUCH_CONTACTS;
+    }
+    *large = (st & 0x40) != 0;
+    if (cnt >= 1) {
+        if (reg16_read(bus, d->addr, GT911_POINTS, p, 8u * cnt) == 0) {
+            rv = MOY_RAW_POINT;
+            for (uint8_t i = 0; i < cnt; i++) {
+                const uint8_t *q = &p[8 * i];
+                int32_t a = q[1] | (q[2] << 8);
+                int32_t b = q[3] | (q[4] << 8);
+                raw[i].x = d->yx ? b : a;
+                raw[i].y = d->yx ? a : b;
+                raw[i].size = (uint16_t)(q[5] | (q[6] << 8));
+                raw[i].chip_id = q[0] & 0x0F;
             }
+            *n = cnt;
         } else {
-            raw = MOY_RAW_NONE;
+            rv = MOY_RAW_NONE;
         }
     }
     uint32_t t3 = bus->us(bus->ctx);
@@ -300,37 +328,45 @@ static int gt911_read(moy_touchdev_t *d, const moy_i2c_t *bus, int32_t *rx, int3
         phase = 2;
     }
     stat(d, bus, t0, phase, st);
-    return raw;
+    return rv;
 }
 
-static int gsl_read(moy_touchdev_t *d, const moy_i2c_t *bus, int32_t *rx, int32_t *ry, uint8_t *n) {
+static int gsl_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *raw, uint8_t *n) {
     uint32_t t0 = bus->us(bus->ctx);
     uint8_t reg = GSL_TOUCH;
-    uint8_t b[8];
+    uint8_t b[4 + 4 * MOY_TOUCH_CONTACTS];
     if (bus->write_read(bus->ctx, 0x40, &reg, 1, b, 1) != 0) {
         stat(d, bus, t0, 0, -1);
         return MOY_RAW_NONE;
     }
     if (b[0] == 0) {
         stat(d, bus, t0, 0, 0);
-        *n = 0;
         return MOY_RAW_UP;
     }
-    if (bus->write_read(bus->ctx, 0x40, &reg, 1, b, 8) != 0) {
+    uint8_t cnt = b[0] > MOY_TOUCH_CONTACTS ? MOY_TOUCH_CONTACTS : b[0];
+    if (bus->write_read(bus->ctx, 0x40, &reg, 1, b, 4u + 4u * cnt) != 0) {
         stat(d, bus, t0, 1, -1);
         return MOY_RAW_NONE;
     }
     stat(d, bus, t0, 1, b[0]);
-    *n = b[0];
     if (b[0] < 1) {
         return MOY_RAW_UP;
     }
-    *rx = ((b[7] & 0x0F) << 8) | b[6];
-    *ry = ((b[5] & 0x0F) << 8) | b[4];
+    if (cnt > b[0]) {
+        cnt = b[0];
+    }
+    for (uint8_t i = 0; i < cnt; i++) {
+        const uint8_t *q = &b[4 + 4 * i];
+        raw[i].y = ((q[1] & 0x0F) << 8) | q[0];
+        raw[i].x = ((q[3] & 0x0F) << 8) | q[2];
+        raw[i].size = MOY_TOUCH_SIZE_NONE;
+        raw[i].chip_id = (q[3] >> 4) ? (q[3] >> 4) : MOY_TOUCH_ID_NONE;
+    }
+    *n = cnt;
     return MOY_RAW_POINT;
 }
 
-static int axs_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, int32_t *rx, int32_t *ry) {
+static int axs_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *raw) {
     uint32_t t0 = bus->us(bus->ctx);
     uint8_t b[8];
     int rc = axs_read(d, bus, b);
@@ -341,27 +377,44 @@ static int axs_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, int32_t *rx, i
     if (b[1] == 0) {
         return MOY_RAW_UP;
     }
-    *rx = ((b[2] & 0x0F) << 8) | b[3];
-    *ry = ((b[4] & 0x0F) << 8) | b[5];
+    raw->x = ((b[2] & 0x0F) << 8) | b[3];
+    raw->y = ((b[4] & 0x0F) << 8) | b[5];
+    raw->size = MOY_TOUCH_SIZE_NONE;
+    raw->chip_id = MOY_TOUCH_ID_NONE;
     return MOY_RAW_POINT;
 }
 
-static int ft_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, int32_t *rx, int32_t *ry,
+static int ft_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *raw,
                         uint8_t *n) {
     uint32_t t0 = bus->us(bus->ctx);
-    uint8_t b[5];
-    int rc = ft_read(d, bus, b);
+    uint8_t b[FT_REPORT];
+    uint8_t reg = FT_TD_STATUS;
+    int rc = bus->write_read(bus->ctx, d->addr, &reg, 1, b, FT_REPORT);
     stat(d, bus, t0, 0, rc == 0 ? b[0] : -1);
     if (rc != 0) {
         return MOY_RAW_NONE;
     }
     uint8_t touches = b[0] & 0x0F;
-    if (touches == 0 || touches > 2 || (b[1] >> 6) == 1) {   // none, noise, or lifted
+    if (touches == 0 || touches > 2) {      // none, or noise
         return MOY_RAW_UP;
     }
-    *rx = ((b[1] & 0x0F) << 8) | b[2];
-    *ry = ((b[3] & 0x0F) << 8) | b[4];
-    *n = touches;
+    uint8_t k = 0;
+    for (uint8_t i = 0; i < touches; i++) {
+        const uint8_t *q = &b[1 + 6 * i];
+        uint8_t ev = q[0] >> 6;
+        if (ev == 1 || ev == 3) {           // lifted, or no event
+            continue;
+        }
+        raw[k].x = ((q[0] & 0x0F) << 8) | q[1];
+        raw[k].y = ((q[2] & 0x0F) << 8) | q[3];
+        raw[k].size = (uint16_t)(((q[5] >> 4) << 8) | q[4]);
+        raw[k].chip_id = q[2] >> 4;
+        k++;
+    }
+    if (k == 0) {
+        return MOY_RAW_UP;
+    }
+    *n = k;
     return MOY_RAW_POINT;
 }
 
@@ -378,36 +431,38 @@ void moy_touchdev_pass(moy_touchdev_t *d, const moy_i2c_t *bus) {
         return;
     }
     d->last_read_ms = bus->ms(bus->ctx);
-    int32_t x = 0, y = 0;
+    moy_touch_raw_t raw[MOY_TOUCH_CONTACTS];
     uint8_t n = 1;
-    int raw;
+    bool large = false;
+    int rv;
     switch (d->kind) {
         case MOY_TOUCH_GT911:
-            raw = gt911_read(d, bus, &x, &y);
+            rv = gt911_read(d, bus, raw, &n, &large);
             break;
         case MOY_TOUCH_GSL3680:
-            raw = gsl_read(d, bus, &x, &y, &n);
+            rv = gsl_read(d, bus, raw, &n);
             break;
         case MOY_TOUCH_FT6X36:
-            raw = ft_pass_read(d, bus, &x, &y, &n);
+            rv = ft_pass_read(d, bus, raw, &n);
             break;
         default:
-            raw = axs_pass_read(d, bus, &x, &y);
+            rv = axs_pass_read(d, bus, raw);
             break;
     }
-    if (raw == MOY_RAW_UP) {
+    if (rv == MOY_RAW_UP) {
         d->touching = false;
-    } else if (raw == MOY_RAW_POINT) {
+    } else if (rv == MOY_RAW_POINT) {
         d->touching = true;
     }
     MOY_DRV_LOCK(&d->lock);
-    if (raw == MOY_RAW_UP) {
+    if (rv == MOY_RAW_UP) {
         d->st_up = true;
         d->st_fingers = 0;
-    } else if (raw == MOY_RAW_POINT) {
+    } else if (rv == MOY_RAW_POINT) {
         d->st_point = true;
-        d->st_x = x;
-        d->st_y = y;
+        d->st_n = n;
+        d->st_large = large;
+        memcpy(d->st_raw, raw, n * sizeof(raw[0]));
         d->st_fingers = n;
     }
     MOY_DRV_UNLOCK(&d->lock);
@@ -415,38 +470,68 @@ void moy_touchdev_pass(moy_touchdev_t *d, const moy_i2c_t *bus) {
 
 // -- the frame ---------------------------------------------------------------------
 
+// The pointer from the set: the held point follows the primary, and a new
+// contact under the pointer is a new press, its edge delivered.
+static void pointer_of(moy_touchdev_t *d, int p, uint32_t now, moy_touch_pt_t *out) {
+    if (p < 0) {
+        d->ptr_id = 0;
+        moy_touch_release(&d->held, out);
+        return;
+    }
+    const moy_touch_contact_t *c = &d->set.c[p];
+    if (d->ptr_id != c->id && d->held.down) {
+        moy_touch_release(&d->held, out);
+    }
+    d->ptr_id = c->id;
+    moy_touch_sample(&d->held, c->x, c->y, now, out);
+}
+
 void moy_touchdev_poll(moy_touchdev_t *d, uint32_t now, moy_touch_pt_t *out) {
     if (!d->available) {
         d->held.fresh = true;
         memset(out, 0, sizeof(*out));
         return;
     }
-    int raw = MOY_RAW_NONE;
-    int32_t x = 0, y = 0;
+    int rv = MOY_RAW_NONE;
+    uint8_t n = 0;
+    bool large = false;
+    moy_touch_raw_t raw[MOY_TOUCH_CONTACTS];
     MOY_DRV_LOCK(&d->lock);
     if (d->st_point) {
         d->st_point = false;
-        raw = MOY_RAW_POINT;
-        x = d->st_x;
-        y = d->st_y;
+        rv = MOY_RAW_POINT;
+        n = d->st_n;
+        large = d->st_large;
+        memcpy(raw, d->st_raw, n * sizeof(raw[0]));
         d->fingers = d->st_fingers;
     } else if (d->st_up) {
         d->st_up = false;
-        raw = MOY_RAW_UP;
+        rv = MOY_RAW_UP;
         d->fingers = 0;
     }
     MOY_DRV_UNLOCK(&d->lock);
-    if (raw == MOY_RAW_UP) {
-        moy_touch_release(&d->held, out);
-    } else if (raw == MOY_RAW_POINT) {
-        d->raw_x = x;
-        d->raw_y = y;
+    if (rv == MOY_RAW_POINT) {
+        d->raw_x = raw[0].x;
+        d->raw_y = raw[0].y;
         d->has_raw = true;
-        int32_t mx, my;
-        moy_touch_map(&d->map, x, y, &mx, &my);
-        moy_touch_sample(&d->held, mx, my, now, out);
+        for (uint8_t i = 0; i < n; i++) {
+            moy_touch_map(&d->map, raw[i].x, raw[i].y, &raw[i].x, &raw[i].y);
+        }
+        d->set_ms = now;
+        pointer_of(d, moy_touch_track(&d->set, raw, n, large, now), now, out);
+        out->cancel = d->set.cancel && !out->down;
+    } else if (rv == MOY_RAW_UP) {
+        moy_touch_track(&d->set, NULL, 0, false, now);
+        pointer_of(d, -1, now, out);
     } else {
+        moy_touch_set_hold(&d->set);
+        if (d->set.n && moy_input_ticks_diff(now, d->set_ms) >= d->held.hold_ms) {
+            moy_touch_track(&d->set, NULL, 0, false, now);
+        }
         moy_touch_hold(&d->held, now, out);
+        if (!out->down) {
+            d->ptr_id = 0;
+        }
     }
 }
 

@@ -4,7 +4,9 @@ the buttons leave, its title cut with "…"; with no title, the icon alone at
 the strip's start, the room after it empty), then minimise, maximise and
 close, every one a bar item (`button kind="bar"`) in the strip's ink
 (`tone`); on a full-screen window's row maximise shows restore
-(`max_icon`). The window manager places it on the strip of the frame it drew
+(`max_icon`), and before its buttons the screens' indicator, an icon a
+screen, the one that shows marked (`scr`: runtime/shell/screens.py). The
+window manager places it on the strip of the frame it drew
 (`ui_draw.frame`: the strip's ground, nothing on it), reads the buttons' rects back for its tap
 resolution, and runs a tapped button's action (`wm_strip.fire`); the
 strip's drag and the frame's resize stay the window manager's own held
@@ -20,9 +22,10 @@ PAD = 8
 GAP = 10
 
 s = ui.state(title="", icon="app", tone="", back_on=False, pad=PAD, max_icon="maximize",
-             titled=True)
+             titled=True, screens_on=False, scr=ui.model(key="k", k="", icon="", on=False))
 
 TAP = [None]        # the window manager's run of a strip button: f(name)
+SCREEN = [None]     # the screens' show of screen k (`Screens.go`): f(k)
 
 
 def _tap(name):
@@ -46,6 +49,11 @@ def _close():
     _tap("close")
 
 
+def _screen(row):
+    if SCREEN[0] is not None:
+        SCREEN[0](int(row.k))
+
+
 def _head():
     """The title is the strip's drag handle, which the window manager holds."""
 
@@ -55,6 +63,7 @@ ui.action("head", "Window", _head)
 ui.action("min", "Minimise", _min, hint="Minimise")
 ui.action("max", "Maximise", _max, hint="Maximise")
 ui.action("close", "Close", _close, hint="Close")
+ui.action("screen", "Screen", _screen, takes="row")
 
 
 def _titled():
@@ -73,6 +82,10 @@ def strip():
         with ui.row("strip", pad="{pad}", gap=GAP, grow=True):
             ui.button("back", icon="back", alone=True, kind="bar", tone="{tone}", shown="back_on")
             ui.switch("titled", {True: _titled, False: _bare})
+            with ui.row("screens", gap=GAP, shown="screens_on"):
+                with ui.rows("scr", dir="row"):
+                    ui.button("screen", icon="{.icon}", alone=True, kind="bar", tone="{tone}",
+                              marked=".on")
             ui.button("min", icon="minimize", alone=True, kind="bar", tone="{tone}")
             ui.button("max", icon="{max_icon}", alone=True, kind="bar", tone="{tone}")
             ui.button("close", icon="close", alone=True, kind="bar", tone="{tone}")

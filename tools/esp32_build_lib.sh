@@ -375,14 +375,36 @@ moybyte_idf_component() {
 
 # Un-static esp_native_code_free_all (#66) so a cart-compile miss can reclaim
 # the @micropython.native exec arena (otherwise grow-only until soft reset).
-# moy_gfx binds it as a weak symbol, so builds work either way -- but the
-# repeat-run cliff is real on BOTH boards (the P4's RV32 emitter feeds the same
-# grow-only list, just from a bigger pool). Reads MPY_DIR, REPO_ROOT.
+# moy_gfx binds it as a weak symbol, so builds work either way; the kernel's
+# teardown links against it on every board. A P4's port defines no commit (its
+# native code stays in the gc heap), so there the list stays empty. Reads
+# MPY_DIR, REPO_ROOT.
 moybyte_patch_native_code_free() {
   if ! grep -q "moybyte_native_code_free" "${MPY_DIR}/ports/esp32/mpconfigport.h"; then
     echo "== applying native-code-free patch (#66)"
     patch -d "${MPY_DIR}" -p1 < "${REPO_ROOT}/patches/esp32_native_code_free.patch"
   fi
+}
+
+# A Python cart's machine code in PSRAM, run through the ESP32-S3's I-bus alias
+# of the page, so the auto-native compile takes no internal SRAM (the radio's).
+# tools/patch_native_code_psram.py is the patch and why; all-or-nothing,
+# idempotent. An ESP32-S3 with PSRAM takes it; a P4 declines it (its port
+# commits nothing: the code stays in the gc heap, PSRAM there) and a board
+# without PSRAM declines it.
+moybyte_patch_native_code_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
+}
+
+# A P4's I-caches let go of each new native function's range before it runs:
+# the code runs from the gc block the emitter assembled it in, which other
+# code may have run from. tools/patch_native_code_icache.py is the patch and
+# why; all-or-nothing, idempotent. A P4 takes it; an S3 (its commit does the
+# cache work) and the C3 (its code runs from uncached internal SRAM) decline it.
+moybyte_patch_native_code_icache() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_icache.py" "${MPY_DIR}" || exit 1
 }
 
 # REPR_C unboxed floats (#66). REPR_A boxes every float RESULT in 16 bytes of
@@ -486,6 +508,17 @@ moybyte_patch_fatfs_lfn() {
 moybyte_patch_fatfs_close() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_close.py" "${MPY_DIR}" || exit 1
+}
+
+# A native function raises where bytecode raises, and names its line: a cart
+# function that reads an unbound local (a global it forgot to declare) raises
+# NameError instead of faulting the board on a NULL object, and an error in
+# one names its line on the console's error panel as the host does.
+# tools/patch_native_lines.py is the patch and its cost; all-or-nothing,
+# idempotent.
+moybyte_patch_native_lines() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_lines.py" "${MPY_DIR}" || exit 1
 }
 
 moybyte_patch_slice_store() {
@@ -596,6 +629,16 @@ moybyte_patch_tinyusb_msc_psram() {
   MOYBYTE_TUSB_MSC_PSRAM=1
 }
 
+# ESP-Hosted's copy of each received network frame in PSRAM, not internal
+# SRAM: lwIP holds it until the socket is read, so a slowly read download
+# queued a TCP window of them in internal SRAM. tools/patch_hosted_rx_psram.py
+# is the patch and why; all-or-nothing, idempotent. Applied, like the mDNS
+# one, by moybyte_submodules after the component manager's fetch.
+moybyte_patch_hosted_rx_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  MOYBYTE_HOSTED_RX_PSRAM=1
+}
+
 # LittleFS's default program size and lookahead, 32 -> 256 each, so a P4's
 # flash store programs 1 KB of a file at a time instead of 128 bytes and walks
 # the filesystem for free blocks an eighth as often. tools/patch_lfs_sizes.py is
@@ -624,6 +667,27 @@ moybyte_patch_sdcard_runs() {
 moybyte_patch_gc_grow_step() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_grow_step.py" "${MPY_DIR}" || exit 1
+}
+
+# The mark's bounds check. A split heap finds the area of every word the mark
+# scans by walking the area list, and a word that points into none (a NULL, a
+# buffer's bytes) walks all of them, so each area a grown heap adds lengthens
+# every collection (#96). tools/patch_gc_ptr_bounds.py rejects a word outside
+# the lowest-to-highest area range before the walk. Every board takes it: it
+# costs one compare per block-aligned word, in a collection only.
+moybyte_patch_gc_ptr_bounds() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_ptr_bounds.py" "${MPY_DIR}" || exit 1
+}
+
+# The mark stack in PSRAM. MicroPython keeps the gc mark stack in the MP
+# state, internal SRAM at 8 bytes an entry, and a push past it costs a rescan
+# of the whole heap (#96). tools/patch_gc_stack_psram.py makes it one PSRAM
+# block on a build with PSRAM, 4096 entries deep; a board without PSRAM
+# declines it and keeps the stock arrays at its own depth.
+moybyte_patch_gc_stack_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_stack_psram.py" "${MPY_DIR}" || exit 1
 }
 
 # Split-heap growth reserve. MicroPython's esp32 port grows the Python heap
@@ -771,6 +835,43 @@ moybyte_patch_p4_clk_switch() {
   fi
 }
 
+# The ESP32-P4 USB host speed patch (the P4 boards with a USB host,
+# marker-guarded like the ones above). The P4's high-speed OTG controller has
+# no split transactions (ESP-IDF's DWC_OTG notes: OTG_SINGLE_POINT), so a
+# full- or low-speed keyboard or mouse receiver behind a high-speed hub is
+# never reached. The patch has the controller enumerate at full speed at most
+# (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
+# soft reset in a port's recovery, and again as each port reset starts:
+# p4_usb_host_fsls_reset.patch, as the power-on's write did not hold through
+# a replug): a hub then comes up at full speed, where no split transaction is
+# needed. No device the console drives (HID, CDC-ACM, USB-MIDI) needs more;
+# what a hub's devices do on glass is native/moy_usb/moy_usb.h's THE BUS.
+moybyte_patch_p4_usb_fsls_only() {
+  local f="${IDF_DIR}/components/hal/include/hal/usb_dwc_hal.h"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: a high-speed controller enumerates at full speed" "${f}"; then
+    echo "== applying P4 USB host full-speed-at-most patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_only.patch"
+  fi
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: full speed at most, set again as each reset starts" "${f}"; then
+    echo "== applying P4 USB host full-speed-at-every-reset patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_reset.patch"
+  fi
+}
+
+# The ESP32-P4 USB host's buffer fill and exec out of IRAM (the P4 boards
+# with a USB host, marker-guarded like the ones above). ESP-IDF marks the
+# host controller driver's _buffer_fill and _buffer_exec IRAM_ATTR, but their
+# callers (the controller's interrupt handler and the URB calls) are flash
+# code, so the placement served nothing and held 1264 bytes of internal SRAM
+# on the idle desk. Neither function changes.
+moybyte_patch_p4_usb_hcd_buffer_flash() {
+  local f="${IDF_DIR}/components/usb/hcd_dwc.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the buffer fill and exec run from flash" "${f}"; then
+    echo "== applying P4 USB host buffer-fill-from-flash patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_hcd_buffer_flash.patch"
+  fi
+}
+
 # PSRAM temperature retune, un-gated by flash vendor (#169). REQUIRED by the
 # 120MHz octal MSPI profile, not optional beside it: IDF only starts the retune
 # for verified flash vendor IDs (0xC8/0x20) and otherwise returns
@@ -780,7 +881,9 @@ moybyte_patch_p4_clk_switch() {
 # (measured 2026-08-16). The patch relaxes the vendor gate to warn-and-run and
 # turns the task's other brick path -- an abort() when the scanned points share
 # no temperature range -- into "stop adjusting", degrading to the un-mitigated
-# build rather than a dead one. Inert, not wrong, at 80MHz.
+# build rather than a dead one. Inert, not wrong, at 80MHz. The retune task's
+# stack, internal SRAM for the power-on, is cut from upstream's 5 KB to 3 KB
+# (patches/esp_psram_retune_stack.patch has what it uses).
 #
 # ESP32-S3 only: the file it patches is the S3 port of the MSPI timing tuner.
 # Reads IDF_DIR, REPO_ROOT.
@@ -789,6 +892,26 @@ moybyte_patch_psram_retune() {
   if [ -f "${f}" ] && ! grep -q "Moybyte #169" "${f}"; then
     echo "== applying PSRAM temperature-retune vendor-gate patch (#169)"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_temp_retune_any_vendor.patch"
+  fi
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the retune task's stack" "${f}"; then
+    echo "== applying PSRAM retune task stack patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_retune_stack.patch" || exit 1
+  fi
+}
+
+# sdspi's command, token and CRC bytes through the slot's own DMA bounce when
+# its caller's stack is PSRAM (patches/sdspi_stack_bounce.patch): a card
+# transfer asked on a PSRAM stack (the saver's, a shell's) then takes no
+# internal DMA block per transaction, with no task of its own to run on.
+# native/moy_sd refuses to build an SPI card on a PSRAM board without it
+# (SDSPI_HOST_STACK_BOUNCE). The IDF tree is shared, so every board's build
+# sees it once one has applied it; only an SPI card's board takes it.
+# Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_sdspi_stack_bounce() {
+  local f="${IDF_DIR}/components/esp_driver_sdspi/src/sdspi_host.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a transaction's own small buffers" "${f}"; then
+    echo "== applying sdspi stack-bounce patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/sdspi_stack_bounce.patch" || exit 1
   fi
 }
 
@@ -823,6 +946,14 @@ moybyte_stage_native() {
   local dest
   dest="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" native-dest "${SCRIPT_DIR}")"
   local staged="${SCRIPT_DIR}/${dest}"
+  # The USB host's bench switch (native/moy_usb/micropython.cmake), read
+  # when CMake configures: its include moves only when MOYBYTE_USB_DEBUG does.
+  if [ -d "${staged}/moy_usb" ]; then
+    local usb_dbg="set(MOY_USB_DEBUG \"${MOYBYTE_USB_DEBUG:-}\")"
+    if [ "$(cat "${staged}/moy_usb/moy_usb_debug.gen.cmake" 2>/dev/null)" != "${usb_dbg}" ]; then
+      printf '%s\n' "${usb_dbg}" > "${staged}/moy_usb/moy_usb_debug.gen.cmake"
+    fi
+  fi
   if [ -d "${staged}/moy_web" ]; then
     local args=(--out "${staged}/moy_web/moy_web_blob.gen.c")
     if [ -n "${CI:-}" ] || [ "${MOYBYTE_REQUIRE_WEB_BUNDLE:-0}" = "1" ]; then
@@ -890,6 +1021,20 @@ moybyte_stage_uitree_lua() {
   fi
 }
 
+# The Handbook's pages (runtime/apps/handbook_app.py), generated from
+# docs/moy_cart_api.md and docs/handbook/ into MODULES_DIR/handbook_data.py
+# (tools/handbook_build.py), each page deflated on its own. An image that
+# stages the Handbook's reader (handbook_book.py) carries them; any other
+# carries none. Called after `board_config.py stage`.
+# Reads BUILD_PYTHON REPO_ROOT MODULES_DIR.
+moybyte_stage_handbook() {
+  if [ -f "${MODULES_DIR}/handbook_book.py" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/handbook_build.py" module "${MODULES_DIR}/handbook_data.py"
+  else
+    rm -f "${MODULES_DIR}/handbook_data.py"
+  fi
+}
+
 # The OTA build identity (#53): $1 is the board id inside the signed manifest
 # ("tdeck"/"p4"), $2 the path to the moy_ota.py this image freezes (the SHARED
 # device/moy_ota.py -- both boards freeze a staged copy of the same file, so
@@ -897,10 +1042,14 @@ moybyte_stage_uitree_lua() {
 # ${MODULES_DIR}/_ota_build.py and ${DIST_DIR}/ota_build.json (which also
 # names the commit), and echoes the identity. The CHANNEL is a BUILD choice
 # (MOYBYTE_OTA_CHANNEL, default stable), so it stays clean across merges; a
-# beta's VERSION is the build epoch, auto-newer on every publish.
+# beta's VERSION is the build epoch, auto-newer on every publish. A build
+# that chooses no channel is a DEV build (moy_ota.FIRMWARE_DEV): no release
+# publishes it (tools/release_publish.py always chooses one, and the
+# publisher refuses a dev stamp), and its own index is the dev channel's.
 moybyte_ota_identity() {
   local board_id="$1" ota_py="$2"
   OTA_CHANNEL="${MOYBYTE_OTA_CHANNEL:-stable}"
+  if [ -n "${MOYBYTE_OTA_CHANNEL:-}" ]; then OTA_DEV=False; else OTA_DEV=True; fi
   if [ -n "${MOYBYTE_OTA_VERSION:-}" ]; then
     OTA_VERSION="${MOYBYTE_OTA_VERSION}"
   elif [ "${OTA_CHANNEL}" = "unstable" ]; then
@@ -926,6 +1075,7 @@ CHANNEL = "${OTA_CHANNEL}"
 VERSION = ${OTA_VERSION}
 LABEL = "${OTA_LABEL}"
 BOARD = "${board_id}"
+DEV = ${OTA_DEV}
 EOF
   # The commit the image is built from (REPO_ROOT's), `+` when tracked files
   # differ from it. The JSON only: the image does not change with the commit.
@@ -935,20 +1085,22 @@ EOF
   else
     commit="unknown"
   fi
+  local dev_json=false
+  if [ "${OTA_DEV}" = True ]; then dev_json=true; fi
   mkdir -p "${DIST_DIR}"
   cat > "${DIST_DIR}/ota_build.json" <<EOF
-{"channel": "${OTA_CHANNEL}", "version": ${OTA_VERSION}, "label": "${OTA_LABEL}", "board": "${board_id}", "commit": "${commit}"}
+{"channel": "${OTA_CHANNEL}", "version": ${OTA_VERSION}, "label": "${OTA_LABEL}", "board": "${board_id}", "commit": "${commit}", "dev": ${dev_json}}
 EOF
-  echo "OTA build identity: board=${board_id} channel=${OTA_CHANNEL} version=${OTA_VERSION} label='${OTA_LABEL}'"
+  echo "OTA build identity: board=${board_id} channel=${OTA_CHANNEL} version=${OTA_VERSION} label='${OTA_LABEL}' dev=${OTA_DEV}"
 }
 
 # Write the frozen manifest ($1) for MODULES_DIR: MicroPython's own frozen
-# modules ($2, a manifest; the port's default set when absent) + this board's
-# modules. The md5 fingerprint makes the manifest CONTENT change whenever any
+# modules ($2, a manifest; tools/esp32_manifest.py, the console's set, when
+# absent) + this board's modules. The md5 fingerprint makes the manifest CONTENT change whenever any
 # frozen source changes -- ninja rests custom commands on identical manifest
 # text, so without it a changed .py silently ships as stale .mpy.
 moybyte_frozen_manifest() {
-  local manifest="$1" port_manifest="${2:-\$(PORT_DIR)/boards/manifest.py}"
+  local manifest="$1" port_manifest="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/esp32_manifest.py}"
   rm -rf "${MODULES_DIR}/__pycache__" "${MODULES_DIR}/moybyte/__pycache__"
   {
     cat <<EOF
@@ -1225,9 +1377,11 @@ moybyte_submodules() {
   local bout="$1"
   local mdns="managed_components/espressif__mdns/mdns.c"
   local msc="managed_components/espressif__tinyusb/src/class/msc/msc_device.c"
+  local hosted="managed_components/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c"
   if [ "$(cat "${bout}/.moybyte-submodules" 2>/dev/null)" != "$(moybyte_submodules_key)" ] \
      || { [ -n "${MOYBYTE_MDNS_PSRAM:-}" ] && [ ! -f "${mdns}" ]; } \
-     || { [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ] && [ ! -f "${msc}" ]; }; then
+     || { [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ] && [ ! -f "${msc}" ]; } \
+     || { [ -n "${MOYBYTE_HOSTED_RX_PSRAM:-}" ] && [ ! -f "${hosted}" ]; }; then
     make submodules BOARD_DIR="${BOARD_DIR}"
     mkdir -p "${bout}"
     moybyte_submodules_key > "${bout}/.moybyte-submodules"
@@ -1239,6 +1393,9 @@ moybyte_submodules() {
   fi
   if [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ]; then
     "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_tinyusb_msc_psram.py" "${MPY_DIR}" || exit 1
+  fi
+  if [ -n "${MOYBYTE_HOSTED_RX_PSRAM:-}" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_hosted_rx_psram.py" "${MPY_DIR}" || exit 1
   fi
 }
 
@@ -1290,6 +1447,10 @@ moybyte_build_and_collect() {
   moybyte_phase collect
   cp "${bout}/firmware.bin" "${DIST_DIR}/${stem}.bin"
   cp "${bout}/micropython.bin" "${DIST_DIR}/${stem}_app.bin"
+  # The table this image needs, into its OTA stamp: a board running another
+  # one is told the image installs by cable (tools/ota_layout.py).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/ota_layout.py" stamp \
+    "${bout}/partition_table/partition-table.bin" "${DIST_DIR}/ota_build.json"
   local floor board_id
   floor="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" \
            headroom-floor "${SCRIPT_DIR}")"

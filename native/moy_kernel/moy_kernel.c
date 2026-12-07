@@ -497,6 +497,60 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
     #endif
 }
 
+// The console's settings the next boot reads before any VM (moy_boot.h),
+// kept beside the splash, a byte each: read once, written only when they
+// change. -2: not read yet; -1: none kept.
+static int8_t s_vol = -2;           // the chime's level
+static int8_t s_anim = -2;          // the boot animation, 0 off
+
+static int kept_u8(const char *key, int8_t *v, int most) {
+    if (*v == -2) {
+        *v = -1;
+        nvs_handle_t h;
+        uint8_t b;
+        if (nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+            if (nvs_get_u8(h, key, &b) == ESP_OK && b <= most) {
+                *v = (int8_t)b;
+            }
+            nvs_close(h);
+        }
+    }
+    return *v;
+}
+
+static bool keep_u8(const char *key, int8_t *v, int most, int b) {
+    b = b < 0 ? 0 : (b > most ? most : b);
+    if (kept_u8(key, v, most) == b) {
+        return false;
+    }
+    nvs_handle_t h;
+    bool ok = false;
+    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+        ok = nvs_set_u8(h, key, (uint8_t)b) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+    }
+    if (ok) {
+        *v = (int8_t)b;
+    }
+    return ok;
+}
+
+int moy_kernel_volume_kept(void) {
+    return kept_u8("vol", &s_vol, 7);
+}
+
+bool moy_kernel_volume_keep(int level) {
+    return keep_u8("vol", &s_vol, 7, level);
+}
+
+bool moy_kernel_boot_anim_kept(void) {
+    return kept_u8("anim", &s_anim, 1) != 0;
+}
+
+bool moy_kernel_boot_anim_keep(bool on) {
+    return keep_u8("anim", &s_anim, 1, on ? 1 : 0);
+}
+
 // ---------------------------------------------------------------------------
 // The entry and the VM service: mp_task, copied (see the header)
 // ---------------------------------------------------------------------------
@@ -607,6 +661,17 @@ uint32_t moy_kernel_lit_ms(void) {
     return s_lit ? s_lit_ms : 0;
 }
 
+// When app_main began (moy_kernel.h), on the RTC's clock, which only a
+// power-on (or the RTC's own watchdog) restarts: the ROM's, the bootloader's
+// and the IDF's start before it; 0 after any other reset, whose RTC clock
+// runs on from the power-on. The stamps' clock (esp_timer) starts inside the
+// IDF's start, a few ms before app_main.
+static uint32_t s_app_ms;
+
+uint32_t moy_kernel_app_ms(void) {
+    return s_app_ms;
+}
+
 static void moy_kernel_first_light(void) {
     #ifdef MOY_KERNEL_PANEL
     int e = MOY_KERNEL_PANEL(init)();
@@ -617,6 +682,16 @@ static void moy_kernel_first_light(void) {
     }
     moy_rgeom_t g;
     moy_k_geom(&g);
+    #if MOY_KERNEL_BOOT_PLAY
+    // A START boot plays the boot animation, which lights the glass itself.
+    if (s_mode == MOY_BOOT_START && g.scratch != NULL && moy_kernel_boot_anim_kept()
+        && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept())) {
+        s_lit = true;
+        s_lit_ms = (uint32_t)(moy_now_us() / 1000);
+        moy_k_printf("KERNEL first light at %u ms (boot play)\r\n", (unsigned)s_lit_ms);
+        return;
+    }
+    #endif
     int fails = moy_boot_logo_render(fb, &g, moy_k_splash_pal());
     if (fails != 0) {
         moy_k_printf("KERNEL first light: draw fails=%d\r\n", fails);
@@ -1285,6 +1360,8 @@ soft_reset_exit:
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
 #include "driver/usb_serial_jtag_vfs.h"
 #endif
+#include "esp_private/esp_clk.h"
+#include "soc/rtc.h"
 
 // The C side's console locks, made with the boot's own blocks. ESP-IDF makes
 // each at its first use and keeps it, which was the first printf of whichever
@@ -1297,13 +1374,31 @@ static void moy_kernel_console_locks(void) {
     #endif
 }
 
+// MOY: when app_main began, on the RTC's clock (s_app_ms), after a power-on
+// only; a call of the kernel's own, so the mp_task copy stays the record's.
+static void moy_k_app_began(void) {
+    if (esp_reset_reason() == ESP_RST_POWERON) {
+        s_app_ms = (uint32_t)(rtc_time_slowclk_to_us(rtc_time_get(), esp_clk_slowclk_cal_get()) / 1000);
+    }
+}
+
+void moy_pages_boot(void);
+#pragma weak moy_pages_boot
+
 void app_main(void) {
+    moy_k_app_began();
     // Hook for a board to run code at start up.
     // This defaults to initialising NVS and detecting the flash size.
     MICROPY_BOARD_STARTUP();
 
     // MOY: the C side's console locks, made with the boot's own blocks.
     moy_kernel_console_locks();
+
+    // MOY: the PSRAM page window, from this internal stack (moy_pages.h); an
+    // image without the module resolves to no call.
+    if (moy_pages_boot != NULL) {
+        moy_pages_boot();
+    }
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).

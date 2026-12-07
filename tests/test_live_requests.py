@@ -70,8 +70,8 @@ def board(twin_exe, tmp_path, monkeypatch, air):
     h.end()
 
 
-def _open(board, page_so, tmp_path, name="p", **kw):
-    return L.Page(board, L._page_lib(page_so, name, str(tmp_path)), True).open(**kw)
+def _open(board, page_so, name="p", **kw):
+    return L.Page(board, L._page_lib(page_so, name), True).open(**kw)
 
 
 def _said(browser, method, path, body=b""):
@@ -108,8 +108,8 @@ def test_the_probe_names_the_most_a_piece_up_carries(board):
     assert board.probe()["req"] == IN_CAP - 8 - 16
 
 
-def test_over_http_the_sign_in_and_the_sealed_routes_are_gone(board, page_so, tmp_path):
-    _open(board, page_so, tmp_path)
+def test_over_http_the_sign_in_and_the_sealed_routes_are_gone(board, page_so):
+    _open(board, page_so)
     for method, target, body in (("POST", "/auth", b'{"op":"hello"}'),
                                  ("GET", "/carts.json", b""), ("GET", "/files.json", b""),
                                  ("GET", "/media", b""), ("POST", "/sync", b"{}"),
@@ -124,8 +124,8 @@ def test_over_http_the_sign_in_and_the_sealed_routes_are_gone(board, page_so, tm
     assert board.probe()["live"] == 1
 
 
-def test_before_its_seal_a_socket_serves_the_sign_in_alone(board, page_so, tmp_path):
-    page = L.Page(board, L._page_lib(page_so, "p", str(tmp_path)), True)
+def test_before_its_seal_a_socket_serves_the_sign_in_alone(board, page_so):
+    page = L.Page(board, L._page_lib(page_so, "p"), True)
     page.open(bare=True)    # opened, not signed in
     assert page.ask("GET", "/carts.json").startswith(b"HTTP/1.1 401 ")
     _raw(page, b"nU")                   # the radio: not before the seal
@@ -141,8 +141,8 @@ def test_before_its_seal_a_socket_serves_the_sign_in_alone(board, page_so, tmp_p
     assert page.closed[0] == 1008
 
 
-def test_a_wrong_credential_backs_its_client_off_on_the_socket(board, page_so, tmp_path):
-    page = L.Page(board, L._page_lib(page_so, "p", str(tmp_path)), True)
+def test_a_wrong_credential_backs_its_client_off_on_the_socket(board, page_so):
+    page = L.Page(board, L._page_lib(page_so, "p"), True)
     page.open(bare=True)
     b = seal_client.Browser(board.ask)
     for _ in range(11):
@@ -155,12 +155,12 @@ def test_a_wrong_credential_backs_its_client_off_on_the_socket(board, page_so, t
     assert page.closed is None, "a refusal leaves the socket signing in"
 
 
-def test_each_browser_behind_the_secure_door_has_its_own_count(board, page_so, tmp_path):
+def test_each_browser_behind_the_secure_door_has_its_own_count(board, page_so):
     """The secure door's sockets all come from 127.0.0.1 (moy_tls_srv.c);
     each counts as the browser the door named for it, and the loopback
     itself is no browser that failed."""
     def guess(src, n=1, name="p"):
-        page = L.Page(board, L._page_lib(page_so, name, str(tmp_path)), True)
+        page = L.Page(board, L._page_lib(page_so, name), True)
         page.open(bare=True, via=src)
         b = seal_client.Browser(board.ask)
         try:
@@ -175,7 +175,7 @@ def test_each_browser_behind_the_secure_door_has_its_own_count(board, page_so, t
     assert guess("10.0.0.2", 11) == 403
     assert guess("10.0.0.2", name="q") == 429, "the same browser through another socket"
     assert guess("10.0.0.3", name="r") == 403, "another browser behind the door"
-    page = L.Page(board, L._page_lib(page_so, "s", str(tmp_path)), True)
+    page = L.Page(board, L._page_lib(page_so, "s"), True)
     page.open(bare=True)
     try:
         with pytest.raises(seal_client.Refused) as e:
@@ -185,11 +185,10 @@ def test_each_browser_behind_the_secure_door_has_its_own_count(board, page_so, t
         page.drop()
 
 
-def test_a_password_pairs_on_the_socket_and_a_held_session_opens_it_sealed(board, page_so,
-                                                                         tmp_path):
+def test_a_password_pairs_on_the_socket_and_a_held_session_opens_it_sealed(board, page_so):
     (board.tree / "sd" / "moybyte" / "system" / "password").write_text(
         ssh_service.hashed("correct horse", "5a1t"))
-    page = _open(board, page_so, tmp_path, signin=lambda b: b.pair_password("correct horse"))
+    page = _open(board, page_so, signin=lambda b: b.pair_password("correct horse"))
     assert board.page.call("GET", "/media")[0] == 200
     page.drop()
     page.open()                         # the session it holds: sealed from the upgrade
@@ -197,8 +196,8 @@ def test_a_password_pairs_on_the_socket_and_a_held_session_opens_it_sealed(board
     assert "sessions=2" in [ln for ln in board.log().splitlines() if ln.startswith("LIVE")][-1]
 
 
-def test_every_route_answers_on_the_socket(board, page_so, tmp_path):
-    page = _open(board, page_so, tmp_path)
+def test_every_route_answers_on_the_socket(board, page_so):
+    page = _open(board, page_so)
     live = board.page
     hexname = b"song.mp3".hex()
     carts = json.loads(live.call("GET", "/carts.json")[1])
@@ -217,8 +216,8 @@ def test_every_route_answers_on_the_socket(board, page_so, tmp_path):
     assert int(D._live(board)["reqs"]) == 8
 
 
-def test_a_long_request_and_a_long_answer_cross_in_pieces(board, page_so, tmp_path):
-    page = _open(board, page_so, tmp_path)
+def test_a_long_request_and_a_long_answer_cross_in_pieces(board, page_so):
+    page = _open(board, page_so)
     live = board.page
     texts = {"long.moy/f%d.py" % k: "".join("line %d of file %d\n" % (i, k) for i in range(400))
              for k in range(8)}
@@ -234,12 +233,12 @@ def test_a_long_request_and_a_long_answer_cross_in_pieces(board, page_so, tmp_pa
 FULL = 1440 - 4 - 16
 
 
-def test_an_answer_goes_in_whole_segments_and_a_small_one_in_one(board, page_so, tmp_path):
+def test_an_answer_goes_in_whole_segments_and_a_small_one_in_one(board, page_so):
     """Each segment the board sends holds a whole MSS of its heap until the
     page acks it (lwIP's single-pbuf send), so an answer's frames are full
     segments but its last, and a small answer, the sign-in's too, is one
     'W'."""
-    page = _open(board, page_so, tmp_path)
+    page = _open(board, page_so)
     assert {k for k, _n in page.frames} == {b"W"}, "the sign-in's answers"
     live = board.page
     texts = {"long.moy/f%d.py" % k: "".join("line %d of file %d\n" % (i, k) for i in range(400))
@@ -256,8 +255,8 @@ def test_an_answer_goes_in_whole_segments_and_a_small_one_in_one(board, page_so,
     assert all(n == FULL for _k, n in page.frames[:-1]), page.frames
 
 
-def test_a_request_whose_seal_does_not_check_is_refused(board, page_so, tmp_path):
-    _open(board, page_so, tmp_path)
+def test_a_request_whose_seal_does_not_check_is_refused(board, page_so):
+    _open(board, page_so)
     target, _b, _seq = board.page.seal("GET", "/carts.json")
     bad = target[:-1] + ("0" if target[-1] != "0" else "1")
     status, head, raw = seal_client.split(board.ask("GET", bad))
@@ -265,17 +264,16 @@ def test_a_request_whose_seal_does_not_check_is_refused(board, page_so, tmp_path
     assert json.loads(raw) == {"error": "auth"}
 
 
-def test_the_sign_in_and_the_sockets_are_not_asked_on_a_sealed_socket(board, page_so,
-                                                                      tmp_path):
-    _open(board, page_so, tmp_path)
+def test_the_sign_in_and_the_sockets_are_not_asked_on_a_sealed_socket(board, page_so):
+    _open(board, page_so)
     for target in ("/auth", "/live", "/term"):
         status, _h, _b = seal_client.split(board.ask("POST" if target == "/auth" else "GET",
                                                      target, b'{"op":"hello"}'))
         assert status == 404, target
 
 
-def test_pieces_that_do_not_add_up_are_refused_at_once(board, page_so, tmp_path):
-    page = _open(board, page_so, tmp_path)
+def test_pieces_that_do_not_add_up_are_refused_at_once(board, page_so):
+    page = _open(board, page_so)
     page.id = 7
     page.send(b"rQ" + struct.pack("<HI", 7, 10) + b"GET /x\n")
     page.send(b"rB" + struct.pack("<H", 7) + b"far too many bytes")
@@ -287,8 +285,8 @@ def test_pieces_that_do_not_add_up_are_refused_at_once(board, page_so, tmp_path)
     assert board.page.call("GET", "/media")[0] == 200
 
 
-def test_the_page_s_own_sync_on_the_socket_is_no_news_to_it(board, page_so, tmp_path):
-    page = _open(board, page_so, tmp_path)
+def test_the_page_s_own_sync_on_the_socket_is_no_news_to_it(board, page_so):
+    page = _open(board, page_so)
     assert board.page.call("POST", "/sync", _batch("mine.moy/main.py", "x = 1\n"))[0] == 200
     end = time.monotonic() + 0.5
     while time.monotonic() < end:

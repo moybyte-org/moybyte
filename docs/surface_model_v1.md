@@ -289,7 +289,7 @@ never inferred from the draw stream (L2, §8).
 ### 5.2 P4 — windowed on-glass
 
 `WindowedWM`. Surfaces: wallpaper/desk, each `_Win` + its chrome band, bar,
-cursor, overlays, the game viewport. Strategy: **in-place stamps, never full
+overlays, the game viewport; the cursor is the compositor's plane (§14.1). Strategy: **in-place stamps, never full
 recomposite** — a 1024×600 1:1 copy is ~26ms PSRAM-bandwidth-bound (MEASURED
 #58), which is why this backend's placement-dirty handler is the shipped drag
 machinery: `_BackdropLayer` retained cache, dirty-union restore
@@ -580,29 +580,7 @@ was Q3); gen lifetime is the monotonic mint (§2, was Q4).
 
 ## 12. Review ledger (traceability)
 
-Arch review (verdict LOCK AFTER FIXES) → folded: A1 three-legged gate → §3
-rewritten as three producer classes; A2 gen lifetime/sid aliasing → §2
-monotonic mint + sid rules; A3 per-buffer last-seen + `end_frame()` → §4;
-A4 wire compat self-contradiction + wrong wire shape → §6 versioned break +
-corrected shapes; A5 the S3 gate + non-mechanical migration → §3 Class A
-epoch rule, §5.1 gate wording; A6 delta safety net +
-pixel-less L8 → §5.4 + L8 per-tier; A7 drop-recovery → §5.4 keyframe verb +
-§6 scr invariant (b); A8 chrome/overlays/cursor → §5 preamble, §3 Class B/C
-+ cursor note; A9 ledger deletions → §7, each row's standing +
-grep-tests; A10 resize/L1, frameskip/L9, Stage 9 re-partition, windowed
-goldens, P4 buffer ownership → L1, L9, §2, §5.3/§9, §5.2.
-
-Perf review (verdict STANDS WITH FIXES) → folded: F1 drag claim/baseline →
-§5.4 PREDICTED + the web baseline-first gate + skip-draw stated; F2 the web
-scroll retention's drop hazard → §6 invariant (b); F3 device wrong-tier arithmetic → §5.4
-device bullet rewritten + bytes-AND-ms gate; F4 L8 perf direction → L8 +
-the make-group drag gate (§5.2); F5 producer audit / "mechanical" retracted → §3;
-F6 S3 gate wording + arithmetic → L6/§5.1; F7 GC contradiction → §5.4 A/B;
-F8 L8 cost/per-tier definition → L8; F9 compositor memory/"for free" →
-§5.4 ESTIMATED + phone gate + banked 8× blit win; F10 number wording →
-§5.4/§6 corrected.
-
----
+Moved to `docs/history/surface_model_v1_review_ledger.md`: the two reviews of the draft (architecture: LOCK AFTER FIXES, performance: STANDS WITH FIXES) and where each finding was folded in.
 
 ## 13. Amendment: the web annex retires (2026-08-12, moycore stage 4)
 
@@ -696,7 +674,11 @@ content draw is skipped and the retained `win.buf` stamp presents it instead.
   (`copy_last_into`, §14.7: `WindowedWM._refill`), on a frame with nothing
   to paint and before any other reader stamps it (a focus loss, a move, a
   resize, this freeze); else the next paint renders live to refill it (only
-  its lag, where the content speaks §14.3's protocol).
+  its lag, where the content speaks §14.3's protocol). An app on the verbs
+  renders that paint straight into the glass on a quiet frame (a moving
+  cursor's included), and its buffer waits for the next refill; a page
+  nothing changed whose buffer holds it is never rendered there: the stamp
+  presents it.
 
 Pinned by `tests/test_wm_content_freeze.py` — a frozen-vs-live pixel-equality
 check plus a case per leg of the gate.
@@ -726,8 +708,38 @@ an open Editor freezes a live wallpaper anyway. Where animation-armed full
 paints DO happen — Settings over a live-wallpaper desk — the freeze measured
 **123.1 → 109.2ms per frame**, with `tools/p4_clicks.py`'s transitions
 unchanged within noise, all dirty-armed by design. The 70ms class is real on
-tap-settle frames on the P4 and on every cursor-move frame on the HOST tier,
-where a visible cursor defeats the quiet paths.
+tap-settle frames on the P4. **On the DSI compositors (the three P4s) the
+cursor is the compositor's plane, not a surface** (`native/moy_glass/moy_cursor.h`):
+the compositor stamps the kernel's pointer into the scan buffer it shows,
+puts the stamp back where a buffer is claimed for the next frame, scrubs
+it from every copy out of a shown buffer, and its follower stamps the
+scanned buffer again when the pointer moved between shows: a task each
+mouse's motion wakes (and the kernel's loop after each frame), under a lock
+the shows, claims and copies hold, at the place the mice have moved the
+pointer to since the frame last took them, so the pointer moves at the
+mouse's rate however long a frame takes. It is an
+overlay outside this model, not a seventh invalidation mechanism: nothing
+the console paints ever holds it, so a hover's move is no change to any
+surface, no frame and no damage, and a run in the kernel's front shows it
+too. A HELD pointer's move is still the pointer leg's (Class C above): a
+touch contact sets no mouse button, so its place while held
+(`Workstation.ptr_state`) is the only thing that asks for a window drag's
+or a stroke's frame. The console only binds the plane and hands it the
+shape (`_plane_frame`).
+Where the console draws the cursor itself (the S3s, the host), a visible
+cursor's move keeps the desk's quiet path: the cursor puts back what lay
+under its own stamp in each retained buffer (`pointers.Under`), so the
+desk restores nothing for it (2026-11-30), and a window's frame stays
+quiet under it too (`_frame_is_quiet`), so a still window's buffer copies
+nothing onto the glass. A hover owes a page a pass
+only where what it marks moves (`moy_ui_api_hover_same`: the stop under it,
+a list's row, a table's row or ground, a
+greyed control's tooltip), asked by
+`AppHost.point`, a run's `still` and the engine's settled rule alike
+(2026-12-01). A cards table (the desk's column, a shelf, a carousel)
+draws no card a hover is over, so a hover over it marks nothing, and the
+cursor's shape there is answered from the cards as its pass laid them out
+(`moy_ui_deck_t`): a mouse across the cards paints nothing (2026-12-02).
 
 **The WM's press waives the DOWN-guard (2026-10-22).** It is the widening
 this slice named: a press the WM captured — a drag or resize of any window, a
@@ -790,8 +802,9 @@ frame paints holds the page but for the changes of all but the oldest, and:
   for is seeded by stamping the window buffer into it, when that buffer's
   own lag is known. A content that speaks the protocol renders straight
   into the root on every frame that changes its page (a key's, a press's,
-  not only a gesture's) where the chrome is quiet, its window on top and
-  the ring vouches for that buffer; a full-screen row over it is painted
+  not only a gesture's) where the chrome is quiet, its window on top (a
+  window docked in its slot, the desk Editor's playtest, counts as part of
+  it: `WindowPaint._dock_host`) and the ring vouches for that buffer; a full-screen row over it is painted
   again only where the lag or the draw reached the row;
 - **the window buffer direct render left behind keeps the content's
   changes as its lag**, which the first frame after the release repaints
@@ -815,7 +828,9 @@ False the frame is not rendered straight into the root (the desk Editor's
 prompts copy a lag inside their pane from the buffer the last frame drew
 into before they draw their rows, and its Code, Blocks, Settings, Map and
 Sound panes repaint a lag inside the focused pane alone: a lag beyond the
-pane would draw the desk whole and leave the next buffer as far behind). The WM asks `HELD` and `takes_lag` before it installs the
+pane would draw the desk whole and leave the next buffer as far behind; a
+whole frame of the desk, a workspace switch's, renders straight into the
+root where its target lags nothing). The WM asks `HELD` and `takes_lag` before it installs the
 window's layout; a content whose answer depends on its layout answers in
 the one it drew in last (`EditorDesk._drew_in`). A content counts the
 WM's word only when its previous draw was one the WM spoke of too. A
@@ -963,9 +978,10 @@ licenses one and every buffer holds the page as the frames before left
 it -- each of the RETAINED_FRAMES painted frames before drew the same
 dialog over the hold, alone on the glass (`Hold.note`, `rows`) -- the
 dialog draws its changed rows and the page stays as it is. On the desk the
-window's buffer is the hold: while a pane's tab has a prompt up the desk
-Editor speaks §14.3's protocol (`EditorDesk.HELD`, `retained`, `changed`),
-and a frame whose buffer holds the desk as its last draw left it, with no
+window's buffer is the hold: the desk Editor speaks §14.3's protocol on
+every frame of its workspaces (`EditorDesk.HELD`, `retained`, `changed`;
+a frame that is no pane's own changed the desk whole), and while a pane's
+tab has a prompt up a frame whose buffer holds the desk as its last draw left it, with no
 input the desk took itself (a press, a chord) and no look, size, layout or
 bar key moved, is the prompt pane's split frame
 (`docs/history/ui_api_2026-10.md` §5a) and draws the prompt's rows alone; the
@@ -1042,7 +1058,20 @@ one before (`_painted_f`, the ring's entry for it), and nothing reported a
 change since -- the desk settled and calm (§14.1's terms), no popover
 change, no playtest window but a held one (paused, or stopped under its
 card), nothing animating; or, beside a running playtest, nothing changed
-but its game (the quiet frame's terms).
+but its game (the quiet frame's terms). Nothing animating NOW is not
+enough: where the last painted frame showed something moving on its own
+outside the windows (`desk_moves`: an unlock's banner, a notice, a live
+wallpaper) and it is still now, that frame does not hold this one -- the
+banner it showed has gone -- so this frame is a change (`_moved_f`): the
+desk renders whole and is cached again, and its repeats follow it. The
+banners' part of `desk_moves` is read off the frame's overlay signature,
+the one read of their deadlines the stack was built from, so a banner whose
+time runs out mid-frame is drawn and moves the desk in the same frame, or
+neither. A
+repeat counts as its frame painted once more for every per-buffer streak
+it stands in for, the desk's, each window's stamp and chrome, and the
+chips' (`_repeat_note`), so a tap after it draws no chrome and restores no
+desk.
 
 **This is not a second invalidation mechanism.** Whether a surface paints
 and what a buffer lacks are still the gate's and the rings'; the copy only
@@ -1066,7 +1095,10 @@ rows the move uncovered drawn, and rows beside them.
 out of the buffer frame n-1 drew, licensed only when frame n-1 painted R
 whole with nothing over it, whatever the ring's depth: translations never
 compose. Outside R, what a buffer lacks is every frame's rows since that
-buffer last took a paint, and those are drawn. Where a canvas has a single
+buffer last took a paint, and those are drawn. A rows frame's rows are its
+floor inside its R and all that lies outside R, so a rows frame whose R
+reaches past an earlier one's (a page pushed or switched between) moves R
+whole out of the last frame's buffer (`moy_ui_api_lag`). Where a canvas has a single
 persistent buffer (the host's and the browser's root, window buffers,
 layers), that buffer held the frame before, and the move happens in place.
 
@@ -1074,7 +1106,8 @@ layers), that buffer held the frame before, and the move happens in place.
 the buffer this frame draws into, and answers False where it cannot (the
 caller draws); `shift_fence()` makes the rows it wrote the CPU's to draw
 over. `copy_last_into(layer, ...)` copies a rect of that buffer into a
-layer. Per canvas: the P4s' 2D-DMA, the S3s' row copy beside the feeder, in
+layer, and `copy_into(layer)` the whole buffer this frame drew, once every
+engine write into it landed. Per canvas: the P4s' 2D-DMA, the S3s' row copy beside the feeder, in
 place on one buffer (`device/device_canvas.py`, the compositors in
 `native/moy_glass`). A canvas whose copy costs about what the raster it
 saves does declares it (`SHIFT_COST`, per mille of a row's raster a row it
@@ -1118,7 +1151,10 @@ still owes -- its box, while one out of view draws nothing). What a stop outside
 into R -- a box reaching in, a mark's reach -- is floor where R moved or
 its marks changed, and a stop drawn before R opens makes the floor the
 pass's from its start, so its part of R draws through it (Get Carts' Check
-on the desk reaches four rows into its shelf). A key typed into a field joins
+on the desk reaches four rows into its shelf). A stop or a view drawn
+before R opens where the last frame drew none of its id at its box (the
+layout moved one into R, or showed one again there) takes all of R into
+the floor, its ground first, before it draws (`mua_floor_late`). A key typed into a field joins
 the floor as the field's row, and a field whose text changed with no key
 typed (the app's own) takes its row during the pass: its stop keeps its
 text's hash. A dialog over a held page (`wash` false) whose app gives it a
@@ -1149,6 +1185,19 @@ presented frame, with up to three buffers taking
 turns, byte-equal to whole repaints, the share of shift frames held above a floor,
 and the engine's record audit failing any shift frame whose stops moved
 outside its floor or reached into R outside it.
+
+**A frame no surface painted: the slide between two screens (2026-12-06).**
+The slide (`runtime/shell/screens.py`) holds the outgoing frame
+(`copy_last_into`) and the incoming screen's first frame (`copy_into`) in two
+layers and presents frames of its own made of the two, which no surface
+draws. They count as painted frames, so every ring sees frames that are not
+its paints (a gap: `PaintRing.held`, the shown ring, the WM's `follows`), and
+the streaks that count consecutive paints restart (`glass_void`: the desk's,
+the chrome's, the chips', the composite's bands), as a system modal's scrim
+restarts them: the frame after the slide draws every buffer whole. It is a
+frame owner, like the saver, not an invalidation mechanism; pinned by
+`tests/test_screens.py` (each buffer after a slide, one to three of them,
+byte-equal to a cut's).
 
 ## 15. Amendment: the Surface's home is the kernel (2026-10-07)
 

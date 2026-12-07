@@ -34,7 +34,8 @@ var stateWait=[];
 window.__moyState=function(){return new Promise(function(ok){stateWait.push(ok);
 WORKER.postMessage({t:"state"});});};
 function onWorker(m){
-if(m.t==="status"){sEl.textContent=m.s;pinSaid(m.s);if(m.s==="live")ldDone();else ldSay(m.s);}
+if(m.t==="status"){sEl.textContent=m.s;pinSaid(m.s);if(m.s!=="live")startSay(m.s);}
+else if(m.t==="load"){startLoad(m.got,m.n);}
 else if(m.t==="assets"){assetsJSON=m.json;assetsBusy=false;
 if(assetsWait.length){var ws=assetsWait;assetsWait=[];
 for(var i=0;i<ws.length;i++)ws[i][0](JSON.parse(m.json));}
@@ -49,6 +50,7 @@ gotAssets=true;}
 else if(m.t==="clip"){clipOut(m.s);}
 else if(m.t==="ask"){asks(m.a);}
 else if(m.t==="cursor"){setCursor(m.c,m.i);}
+else if(m.t==="text"){kbText(m.on);}
 else if(m.t==="frame"){
 if(pendingFB&&WORKER)WORKER.postMessage({t:"fbret",b:pendingFB},[pendingFB]);
 pendingFrame=m.s;pendingFB=m.fb||null;}
@@ -85,7 +87,7 @@ else if(m.t==="wperf"){console.log("[moy worker] "+m.s);HUD.w="worker "+m.s.spli
 // anything else is a restart somebody asked for.
 else if(m.t==="lost"){linkLost(m.kind||"lost",m.head||"the console is not answering",
 m.body||"",m.risk!==false,m.go||"");}
-else if(m.t==="error"){console.error("[moy]",m.s);linkState("failed","the console crashed");ldDone();
+else if(m.t==="error"){console.error("[moy]",m.s);linkState("failed","the console crashed");START.stop=true;
 sEl.textContent="console crash (see devtools)";sEl.style.color="#ff004d";
 // Under the title: the message's tail (an abort's reason; a traceback's
 // raising line and exception), then the first frames that threw it.
@@ -462,9 +464,9 @@ if(s){window.__moyLink="wait";window.__moyLinkCard={head:s,bad:false};
 send({type:"page",say:[s,"Your changes wait in this tab until then -- do not reload.","ok"]});}
 else if(window.__moyLink==="wait"){window.__moyLink="";window.__moyLinkCard=null;}}
 
-// The loader module calls this on the play-button gesture (which also unlocks
-// WebAudio), once the worker has booted and shipped its assets. It is the whole
-// page's entry point: without it nothing starts and the canvas stays black.
+// The page's entry point, called as it loads: once the worker has booted and
+// shipped its assets, the console runs. Without it nothing starts and the
+// canvas holds the start's splash.
 // It lived at the TAIL of the update strip's block, after code it had nothing
 // to do with, and went out with it (2026-08-29) -- a black screen everywhere,
 // past a green suite.
@@ -488,6 +490,8 @@ bound:(m.bound===undefined?null:m.bound),services:m.services||null};}
 // page-side splash and dev-reload polling.
 const sEl2 = document.getElementById("s");
 try {
+  // The first paint is the start's (page_core.html's THE START).
+  startBegin();
   // Stamped by build.sh with worker.js's content hash (see below). Left as the
   // literal placeholder by a hand-assembled index.html, which still works --
   // any token makes the url differ from the bare "worker.js" a browser may have
@@ -521,11 +525,14 @@ try {
   const w = new Worker(assets ? assets["worker.js"] : "worker.js?v=" + MOY_BUILD,
                        { type: "module" });
   window.__moyAttach(w);
-  // A coarse pointer is a finger: the console's hints start on touch.
+  // A coarse pointer is a finger: the console's hints start on touch. The
+  // touches it reads at once are what a cart's `needs` is held to: a touch
+  // screen's, at most the console's five, and none for a mouse.
   w.postMessage({ t: "init", search: glassSearch(), channel: MOY_CHANNEL, auth: auth,
                   assets: assets, base: location.href,
                   rate: actx ? actx.sampleRate : 0,
                   coarse: !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
+                  touches: Math.min(5, navigator.maxTouchPoints | 0),
                   scheme: moyScheme() });
   // Leaving the page ends the VM with it. A page the back-forward cache keeps
   // keeps its worker too -- and on iOS that worker's wasm memory, so the next
@@ -534,29 +541,10 @@ try {
   // has no VM any more, so it boots again.
   addEventListener("pagehide", function () { if (WORKER) WORKER.terminate(); });
   addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
-  // ---- play-button splash ----------------------------------------------------
-  // The p8-web-player pattern: the game starts on a CLICK, which is also the user
-  // gesture that unlocks WebAudio, so sound works from frame one.
-  // ?dev=1 (the CLI hot-reload loop) skips it -- devs restart constantly. So
-  // does ?start=1, which an embedding page passes when its visitor's click
-  // already started this console (the project site's hero): the click that
-  // unlocks audio is then the page's, and the frame inherits it.
-  const qStart = new URLSearchParams(location.search);
-  if (qStart.get("dev") || qStart.get("start")) {
-    window.__moyStart();
-  } else {
-    const ov = document.createElement("div");
-    ov.style.cssText = "position:fixed;inset:0;display:flex;align-items:center;" +
-      "justify-content:center;background:rgba(11,15,26,.88);cursor:pointer;z-index:20";
-    ov.innerHTML = "<div style='width:110px;height:110px;border-radius:50%;" +
-      "background:#7e2553;border:4px solid #fff1e8;display:flex;align-items:center;" +
-      "justify-content:center'><div style='width:0;height:0;margin-left:10px;" +
-      "border-top:26px solid transparent;border-bottom:26px solid transparent;" +
-      "border-left:42px solid #fff1e8'></div></div>";
-    ov.addEventListener("click", () => { ov.remove(); window.__moyStart(); },
-      { once: true });
-    document.body.appendChild(ov);
-  }
+  // The console starts as the page loads, under the start (THE START): a
+  // page has no play button, and its sound starts at the visitor's first
+  // tap or key (ensureAudio), where a browser lets a page's audio play.
+  window.__moyStart();
   // ---- dev hot-reload (?dev=1, the moy CLI's watch loop) ---------------------
   // Poll the CLI server's /stamp (latest cart-file mtime); on change the WORKER
   // refetches carts.json, restarts the cart and pushes fresh assets. Static

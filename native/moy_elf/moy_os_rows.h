@@ -211,5 +211,7 @@ int moy_os_moy_game_read(const char *name, size_t n, uint32_t off, void *dst, si
 int moy_os_moy_game_write(const char *path, size_t n, const void *data, size_t len);
 int moy_os_moy_game_erase(const char *path, size_t n);
 int moy_os_moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst, size_t cap);
+int32_t moy_os_moy_lobby(void);
+int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap);
 
 #endif // MOY_OS_ROWS_H

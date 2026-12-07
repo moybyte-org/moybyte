@@ -2,8 +2,11 @@
 
 The buffer, caret, selection, find, completion and Go to are the Code tab's
 `CodeEditor` (runtime/editors/editors_code.py); undo is the op journal the
-cart editor handle keeps (runtime/editors/op_history.py, a burst closed at
-Enter, punctuation and an undo press). Nothing here is the app's: a handler
+cart editor handle keeps (runtime/editors/op_history.py). An undo step is
+what an editor's user expects one to be (`DocBuf._open`): a run of typing
+up to a word's end or an Enter, a run of deleting, and each paste, cut, completion,
+indent or line verb whole; a caret moved between two edits ends the run,
+as do Enter and an undo press. Nothing here is the app's: a handler
 reaches it through `uitree.DocView`, a template through `uitree.DOC_FIELDS`,
 and the text editor node feeds it typed keys and draws it.
 
@@ -55,6 +58,7 @@ class DocBuf:
         self.history = History(self.ed, TextEditCodec())
         self.journal = None       # the host's, when adopted
         self._burst = None
+        self._run = None          # the open run's kind and where its caret last stood
         self.find_q = ""          # the query the node's find= names, this frame
         self.find_ci = True       # ...matched in either case
         self._ck = None           # the last count and what it was counted for
@@ -174,7 +178,14 @@ class DocBuf:
 
     # -- the verbs (a handler's, through DocView; the node's keys) ----------
 
-    def _open(self):
+    def _open(self, kind=None):
+        """An edit of `kind` begins ("type", "del"; None a verb that is a
+        step of its own, closed by its caller): a run of another kind, or
+        one whose caret moved since its last edit, is closed first."""
+        e = self.ed
+        r = self._run
+        if r is not None and (kind is None or r[0] != kind or r[1] != e.row or r[2] != e.col):
+            self.close_burst()
         if self.journal is not None:
             self.journal.open()
         elif self._burst is None:
@@ -186,7 +197,19 @@ class DocBuf:
         self.gen += 1
         return got
 
+    def _ran(self, kind):
+        """The run of `kind` goes on from the caret as it stands."""
+        e = self.ed
+        self._run = (kind, e.row, e.col)
+
+    def _verb(self):
+        """A verb that is an undo step of its own begins: the open run is
+        closed before it (its caller closes it after)."""
+        self.close_burst()
+        self._open()
+
     def close_burst(self):
+        self._run = None
         if self.journal is not None:
             self.journal.close()
             return
@@ -197,18 +220,55 @@ class DocBuf:
                 self.history.record(op)
 
     def key(self, code):
-        """One typed byte from the node: True where the text changed."""
-        self._open()
+        """One typed byte from the node: True where the text changed. A
+        run of typing ends at a word's end (a space or a break after a
+        word), and at an Enter or a Tab, which end the run they close."""
+        kind = "del" if code in (0x08, 0x7F) else "type"
+        e = self.ed
+        self._open(None if e.has_selection() else kind)
         got = self.ed.key(code)
         self._changed(got)
-        if code in (0x0D, 0x0A) or (self.journal is None and 0x20 <= code <= 0x7E
-                                    and chr(code) in _BREAKS):
+        if code in (0x09, 0x0D, 0x0A) or not got:
             self.close_burst()
+        elif kind == "type" and (code == 0x20 or chr(code) in _BREAKS):
+            ln = e.lines[e.row]
+            c = e.col - 2
+            if c >= 0 and ln[c] not in " " + _BREAKS:
+                self.close_burst()      # the word and the space after it: one step
+            else:
+                self._ran(kind)
+        else:
+            self._ran(kind)
         return got
 
     def move(self, dy, dx, select=None):
         self.ed.move(dy, dx, select)
         self.gen += 1
+
+    def move_word(self, dc, select=None):
+        """Ctrl+Left (`dc` < 0) or Ctrl+Right (`TextEditor.move_word`)."""
+        self.ed.move_word(dc, select)
+        self.gen += 1
+
+    def delete_word(self, dc):
+        """Ctrl+Backspace (`dc` < 0) or Ctrl+Delete (`TextEditor.delete_word`),
+        one run with the deletes around it, as Backspace's: True where the
+        text changed."""
+        self._open(None if self.ed.has_selection() else "del")
+        got = self.ed.delete_word(dc)
+        self._changed(got)
+        if got:
+            self._ran("del")
+        else:
+            self.close_burst()
+        return got
+
+    def jump(self, code, whole=False, select=None):
+        """Home, End, PgUp or PgDn (`TextEditor.jump`): True where it moved."""
+        took = self.ed.jump(code, whole, select)
+        if took:
+            self.gen += 1
+        return took
 
     def place(self, line, col, select=False):
         e = self.ed
@@ -216,6 +276,20 @@ class DocBuf:
         e.col = max(0, min(len(e.lines[e.row]), col - 1))
         if not select:
             e.sel = None
+        e._scroll()
+        self.gen += 1
+
+    def take_word(self, line, col):
+        """What a long press or a right click on the text takes: the word at
+        (line, col) selected (an identifier's run, else the one character
+        there), or the selection where (line, col) is inside it, which
+        stays."""
+        e = self.ed
+        b = e.selection_bounds()
+        r, c = line - 1, col - 1
+        if b is not None and (b[0], b[1]) <= (r, c) < (b[2], b[3]):
+            return
+        e.select_word(r, c)
         e._scroll()
         self.gen += 1
 
@@ -227,7 +301,7 @@ class DocBuf:
         self._changed()
 
     def insert(self, text):
-        self._open()
+        self._verb()
         self.ed.insert_text(text)
         self._changed()
         self.close_burst()
@@ -255,6 +329,7 @@ class DocBuf:
         return got
 
     def undo(self):
+        self._run = None
         if self.journal is not None:
             got = self.journal.undo()
         else:
@@ -264,6 +339,7 @@ class DocBuf:
         return got
 
     def redo(self):
+        self._run = None
         if self.journal is not None:
             got = self.journal.redo()
         else:
@@ -272,44 +348,48 @@ class DocBuf:
         return got
 
     def complete(self, word):
-        self._open()
+        self._verb()
         self.ed.complete(word)
         self._changed()
-        if self.journal is None:
-            self.close_burst()
+        self.close_burst()
 
     def indent(self):
-        self._open()
+        self._verb()
         self.ed.indent_selection()
         self._changed()
-        if self.journal is None:
-            self.close_burst()
+        self.close_burst()
 
     def outdent(self):
-        self._open()
+        self._verb()
         got = self.ed.outdent_selection()
         self._changed(got)
-        if self.journal is None:
-            self.close_burst()
+        self.close_burst()
         return got
 
     def copy(self):
         return self.ed.copy()
 
     def cut(self):
-        self._open()
-        got = self.ed.cut()
+        """The selection cut, or with none the caret's line whole."""
+        self._verb()
+        got = self.ed.cut() if self.ed.has_selection() else self.ed.cut_line()
         self._changed(got)
-        if self.journal is None:
-            self.close_burst()
+        self.close_burst()
         return got
 
     def paste(self):
-        self._open()
+        self._verb()
         got = self.ed.paste()
         self._changed(got)
-        if self.journal is None:
-            self.close_burst()
+        self.close_burst()
+        return got
+
+    def duplicate(self):
+        """The caret's line, or the selection's lines, again below."""
+        self._verb()
+        got = self.ed.duplicate_lines()
+        self._changed(got)
+        self.close_burst()
         return got
 
     def select_all(self):

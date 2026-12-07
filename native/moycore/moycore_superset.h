@@ -1,12 +1,9 @@
-/* The superset names a Lua run gets from C (native/moy_play/moy_play.h's table): moybyte's names outside libmoy's verb table whose answer is a
- * number or the pointer, so a frame that calls them makes no crossing.
+/* The superset name a Lua run gets from C (native/moy_play/moy_play.h's table): moybyte's name outside libmoy's verb table whose answer is a
+ * number, so a frame that calls it makes no crossing.
  *
  *   col(name_or_index)  a colour's index: a name from the base sixteen
  *                       (runtime/shell/chrome.py's NAMES; an unknown name is 7), or
  *                       a number truncated and masked to 0..63
- *   mouse()             x, y, left, middle, right, scroll_x, scroll_y: the
- *                       pointer in the cart's coordinates from the run's
- *                       snapshot, `left` the press edge (cart_api.mouse)
  *
  * Included by modmoycore.c (the boards and the browser) and by
  * runtime/host/moyhost_lua.c (the host), and opened beside moycore_layers_open, so
@@ -64,26 +61,10 @@ static inline int moycore_col(lua_State *L)
     return luaL_error(L, "col: not a colour");
 }
 
-static inline int moycore_mouse(lua_State *L)
-{
-    const moycore_run_t *c = moycore_run_cur;
-    int st = (c && c->snap) ? c->snap[SNAP_TOUCH_DOWN] : 0;
-    lua_pushinteger(L, st ? c->snap[SNAP_TOUCH_X] : 0);
-    lua_pushinteger(L, st ? c->snap[SNAP_TOUCH_Y] : 0);
-    lua_pushboolean(L, (st & 4) != 0);      /* the press edge */
-    lua_pushboolean(L, 0);
-    lua_pushboolean(L, 0);
-    lua_pushinteger(L, 0);
-    lua_pushinteger(L, 0);
-    return 7;
-}
-
 static inline void moycore_superset_open(lua_State *L)
 {
     lua_pushcfunction(L, moycore_col);
     lua_setglobal(L, "col");
-    lua_pushcfunction(L, moycore_mouse);
-    lua_setglobal(L, "mouse");
 }
 
 #endif

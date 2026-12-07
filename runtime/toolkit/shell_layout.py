@@ -46,8 +46,12 @@ CELLS = {
     "text": None,
     "spacer": ((0, 0), (0, 0)),
     "separator": ((4, 16), (16, 4)),
+    "control": ((16, 16), (16, 16)),
 }
-WIDGETS = tuple(CELLS)
+# What a theme's bars may place. `control`, the control center's icon, is
+# none of them: the console puts it where the layout's Wi-Fi or battery
+# stood while neither draws a glyph (`Appearance._status_bars`).
+WIDGETS = tuple(n for n in CELLS if n != "control")
 _TEXT_H = 8
 # The widgets that take their bar's slack beyond their minimum cell.
 FLEX = ("zone", "title", "chips", "spacer")
@@ -154,13 +158,20 @@ def _along(name, horiz, cs, fs, clock_w, text, sys_len=0):
 
 # The status widgets: two side by side are a status cluster, a status gap
 # apart (`pack`'s `sg`), which the bar evens out by their ink.
-STATUS = ("wifi", "battery", "clock")
+STATUS = ("wifi", "battery", "control", "clock")
+# The status cluster's icons beside the apps' items: what a tap on any of
+# them opens is the control center.
+CLUSTER = ("wifi", "battery", "control")
 # The apps' status items (`runtime/system/status_items.py`): how many the bar
-# shows, which `pack` reserves a `status` cell for ahead of the Wi-Fi (or the
-# battery) wherever a bar places one. The console sets it where the count
+# shows, which `pack` reserves a `status` cell for ahead of the cluster's
+# first icon wherever a bar places one. The console sets it where the count
 # moves, then packs again.
 ITEMS = [0]
-# A handheld's status cluster -- the items, Wi-Fi and battery, one focus stop
+# The screens' indicator (runtime/shell/screens.py): (icon, shown) a screen,
+# empty under two screens. The bar page places it ahead of a bar's tray
+# (`bar_engine.pack`); the console sets it where the screens move.
+SCREENS = [()]
+# A handheld's status cluster -- the items and the CLUSTER, one focus stop
 # -- keeps its focus ring's room on every side whether or not the keys are on
 # it (docs/theme_and_shell_2026-11.md §8.6): RING_ROOM of clearance and
 # stroke, RING_ROOM + CLOCK_CLEAR from the clock past it, and ZONE_CLEAR
@@ -174,7 +185,7 @@ ZONE_CLEAR = 2
 def _gap(a, b, gap, sg, ring=0):
     if a[0] == "status":
         return sg if a[4] else 0
-    if ring and b[0] == "clock" and a[0] in ("wifi", "battery"):
+    if ring and b[0] == "clock" and a[0] in CLUSTER:
         return ring
     return sg if a[0] in STATUS and b[0] in STATUS else gap
 
@@ -201,13 +212,13 @@ def _ends(items, gap, sg, ring=0):
 
 
 def _status_cell(slots, n, ic, sg, lead):
-    """Put a `status` item ahead of the first Wi-Fi or battery in `slots`
+    """Put a `status` item ahead of the first of the CLUSTER in `slots`
     (a bar's items by slot): `n` icons `ic` wide a status gap apart after
     `lead` pixels of the cluster's ring room. Its text field holds `n`."""
     for k in range(len(slots)):
         items = slots[k]
         for j in range(len(items)):
-            if items[j][0] in ("wifi", "battery"):
+            if items[j][0] in CLUSTER:
                 ln = lead + n * ic + max(0, n - 1) * sg
                 if ln <= 0:
                     return
@@ -324,7 +335,7 @@ def pack(w, h, rows, cs, fs, clock_w, text_w=None, of=None, sys_len=0, cluster=N
             if horiz:
                 if name == "menu":
                     r = (at, iy, n, ic)
-                elif name in ("close", "wifi", "battery"):
+                elif name == "close" or name in CLUSTER:
                     r = (at, iy, ic, ic)
                 elif name in ("zone", "title", "separator", "status"):
                     r = (at, iy, n, ic)
@@ -332,7 +343,7 @@ def pack(w, h, rows, cs, fs, clock_w, text_w=None, of=None, sys_len=0, cluster=N
                     r = (at, 0, n, thick)
             elif name == "menu":
                 r = (iy, at, ic, n)
-            elif name in ("close", "wifi", "battery"):
+            elif name == "close" or name in CLUSTER:
                 r = (iy, at, ic, ic)
             else:
                 r = (0, at, thick, n)

@@ -1,0 +1,11 @@
+[Unit]
+Description=Moybyte console packs for local board builds (tools/packsrv)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/moybyte/packsrv.py serve --repo @REPO@
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

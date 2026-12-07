@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 135
+VERSION = 137
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -21,6 +21,7 @@ WASM_APP = {
     'files_readable': ('files',),
     'files_ready': ('files',),
     'files_rename': ('files',),
+    'files_restore': ('files',),
     'files_save': ('files',),
     'moybyte_aes_ccm_open': (),
     'moybyte_aes_ccm_seal': (),
@@ -46,6 +47,7 @@ WASM_APP = {
     'moybyte_hmac_sha256': (),
     'moybyte_item_read': (),
     'moybyte_item_write': (),
+    'moybyte_lobby': (),
     'moybyte_log': (),
     'moybyte_name': (),
     'moybyte_notify': ('notifications',),
@@ -99,6 +101,9 @@ WASM_APP = {
     'uitree_node': (),
     'uitree_node_action': (),
     'uitree_open': (),
+    'uitree_pictures_changed': (),
+    'uitree_pictures_drop': (),
+    'uitree_pictures_put': (),
     'uitree_prop': (),
     'uitree_row_of': (),
     'uitree_set_absent': (),
@@ -144,10 +149,12 @@ WASM_OS = {
     'files_readable': ('files',),
     'files_ready': ('files',),
     'files_rename': ('files',),
+    'files_restore': ('files',),
     'files_save': ('files',),
     'hmac_sha256': (),
     'item_read': (),
     'item_write': (),
+    'lobby': (),
     'log': (),
     'name': (),
     'nav_open_app': ('launch', 'front'),
@@ -306,6 +313,8 @@ ELF = {
     132: ('moy_game_write', ()),
     133: ('moy_game_erase', ()),
     134: ('moy_game_list', ()),
+    135: ('moy_lobby', ()),
+    136: ('moy_files_restore', ('files',)),
 }
 
 # the ordinals of the retired rows, which no module built now calls
@@ -327,6 +336,7 @@ PY = {
     'files.new_name': ('files',),
     'files.ready': ('files',),
     'files.rename': ('files',),
+    'files.restore': ('files',),
     'files.save': ('files',),
     'files.save_text': ('files',),
     'moybyte.aes_ccm_open': (),
@@ -352,6 +362,7 @@ PY = {
     'moybyte.key_shared': (),
     'moybyte.lease': ('lease',),
     'moybyte.leds': ('leds',),
+    'moybyte.lobby': (),
     'moybyte.log': (),
     'moybyte.lora': ('lora',),
     'moybyte.media': ('media', 'media:url'),
@@ -401,6 +412,7 @@ LUA = {
     'files.new_name': ('files',),
     'files.ready': ('files',),
     'files.rename': ('files',),
+    'files.restore': ('files',),
     'files.save': ('files',),
     'files.save_text': ('files',),
     'moybyte.aes_ccm_open': (),
@@ -428,6 +440,7 @@ LUA = {
     'moybyte.key_make': (),
     'moybyte.key_public': (),
     'moybyte.key_shared': (),
+    'moybyte.lobby': (),
     'moybyte.log': (),
     'moybyte.name': (),
     'moybyte.notify': ('notifications',),

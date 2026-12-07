@@ -40,7 +40,8 @@ the two differed on Storybook, the functional one decided.
   (`docs/history/look_2026-10.md` step 27a). Paint, Notes and Storybook lend the
   bar their undo, redo, zoom and Present after the title, as the editors
   do (**GAPS 37**); on the desk those live in the window's tool row. The
-  bar's status is true: with no link, Wi-Fi shows `wifi_off`.
+  bar's status is true: the Wi-Fi glyph shows the link's state
+  (`docs/theme_and_shell_2026-11.md` §1.5).
 - **Grids are cards.** My Art, Get Carts and Storybook take Appearance's
   `ui.grid` and `ui.card`: a picture at its card's size, the 1 px edge, the
   lift for focus, the current plate where a card is current, a name (two
@@ -99,7 +100,7 @@ menu.
 | WALL | More: Use as wallpaper (W); a toast |
 | GAME, then the ADD AS BG list | More: Put in a game… (G), for a 320×240 drawing on every board and never for a 1024×600 one: the projects as a `ui.table` (cover, name); Enter adds, a toast says where |
 | SHOW, a tap to return | More: Show (V); any key or tap returns |
-| FIT, 1X, 2X, 4X | Z cycles 1×, 2×, 4×, Fit; the bar's chip shows it (a `raised` chip with the structure line); a `ui.seg` on the desk. Paint opens at 1×, centred on the last mark. Fit is the largest of 1×, ½ and ¼ that shows the whole drawing: ½ for a handheld's 320×240 drawing under its bar (160×120) and for the desk's 1024×600 one in a window or full screen (512×300); ¼ for a 1024×600 drawing on a handheld (256×150) |
+| FIT, 1X, 2X, 4X | Z cycles 1×, 2×, 4×, Fit; the bar's chip shows it (a `raised` chip with the structure line); a `ui.seg` on the desk. Paint opens at 1×, centred on the last mark. Fit is the largest scale that shows the whole drawing, centred in the view (`PaintAppLayer._scale`, in 64ths); a desk drawing a handheld views keeps the viewer's Fit, a quarter (256×150) |
 | 64 colours; PAL1–4 pages of 16 | the rail's page of 16 holds the colour in use; the colour in use opens all 64 in a `ui.popover` (`ui.swatches` in rows, **GAPS 38**), its focus the canvas's ring, its caption the focused colour's number and name; the desk shows all 64 always |
 | sizes 1, 2, 4; EDGE, SOLID | the brush popover (B), hung from the size button, whose dot is the brush's own diameter: Size for Pencil, Brush, Eraser and Spray (1, 2, 4 on a 320×240 drawing; 2, 4, 8, 16 on a 1024×600 one); Size, Shape and Fill (Outline, Filled) for Shape |
 | GAME / DESKTOP preset (tap twice) | goes: a desk board's drawings are 1024×600, a handheld's 320×240 |

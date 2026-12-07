@@ -391,8 +391,14 @@ def build_carts(system_carts_dir, fixtures=False):
             cart["glass"] = True
         if "pictures" in vendor(man):           # a picture wallpaper
             cart["pictures"] = vendor(man)["pictures"]
+        if "editor" in vendor(man):             # the editor it opens in ("junior")
+            cart["editor"] = vendor(man)["editor"]
+        if "junior" in vendor(man):             # Editor Junior's hero and challenges
+            cart["junior"] = vendor(man)["junior"]
         if "input" in man:                # #42 Thread 3 input-kind hint, optional
             cart["input"] = man["input"]
+        if man.get("extensions"):         # the extensions it requires (SPEC.md 10)
+            cart["extensions"] = man["extensions"]
         cart["cfg"] = vendor(man).get("config", {})
         cart["edit"] = vendor(man).get("edit", [])
         carts.append(cart)

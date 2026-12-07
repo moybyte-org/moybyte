@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from runtime import host_app                # noqa: E402
+from runtime import ui_draw                 # noqa: E402
 from ws_helpers import settle_badges  # noqa: E402
 
 DT = 1 / 30
@@ -53,6 +54,8 @@ def _settles(ws, drv):
 
 
 # -- Music ------------------------------------------------------------------------------
+# The full Music editor's verbs are tests/test_music_editor_ui.py's; here the
+# tab's grid under a tap and the keys, its clip and its rest.
 
 def _music(hh):
     ws, drv = _open(hh, "music")
@@ -62,68 +65,130 @@ def _music(hh):
     return ws, drv, mu, mu.page
 
 
-def test_the_music_pad_edits_the_step_under_the_cursor(hh):
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    before = me.cur_step()[0]
-    _tap(drv, page.rect_of("higher"))
-    assert me.cur_step()[0] == before + 1
-    n = me.step_count()
-    _tap(drv, page.rect_of("add"))
-    assert me.step_count() == n + 1
-    from runtime.music_editor_ui import ROW
-    x, y, w, _h = page.rect_of("steps")
-    _tap(drv, (x, y, w, ROW), dx=16)   # the steps' first row, as they show at the top
-    assert me.step == 0
-
-
-def test_a_finger_drag_scrolls_the_steps(hh):
-    """A press held and dragged up the steps scrolls them (the page's host
-    reads the console's pointer as held), and moves no cursor."""
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    while me.step_count() * 17 < 2 * page.rect_of("steps")[3]:
-        me.add_step()
-    me.step = 0
-    for _ in range(3):
+def _alone(ws, drv, mu, n=0):
+    """Sound `n` alone on the tab, drawn."""
+    mu.musicedit.pick_sound(n)
+    mu.musicedit.select_step(0)
+    for _ in range(2):
         ws.mark_dirty()
         drv.frame(DT)
-    step = me.step
-    top = []
-    draw = mu.draw_row
-    mu.draw_row = lambda cv, i, x, y, w, h: (top.append(i), draw(cv, i, x, y, w, h))
-    x, y, w, h = page.rect_of("steps")
-    x, y = x + w // 2, y + h - 4
-    drv.touch(x, y)
-    drv.frame(DT)
-    for _ in range(12):
-        y -= 8
-        drv.touch_drag(x, y)
-        drv.frame(DT)
-    drv.touch_up()
-    top.clear()
-    ws.mark_dirty()
-    drv.frame(DT)
-    assert min(top) > 0, "the steps did not scroll under the finger"
-    assert me.step == step, "a drag moved the cursor"
 
 
-def test_the_music_tabs_chevrons_and_hear(hh):
+def _cell(mu, page, col, p):
+    """The middle of the grid's cell of column `col` and note `p`, in
+    system coordinates."""
+    rx, ry, _rw, _rh = page.rect_of("grid")
+    lw, rh, cw, rows, low = mu.view.grid.at
+    return (rx + col * cw + cw // 2, ry + (low + rows - 1 - p) * rh + rh // 2)
+
+
+def _heard(ws):
+    """The notes the grid sounds, as the tones' frequencies."""
+    got = []
+    ws.run.audio.beep = lambda freq, dur=0.15: got.append(freq)
+    return got
+
+
+def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
+    """#8: a clip has no steps and no speed: the tab shows its waveform and
+    Record again (where there is a microphone) and Rename in place of the
+    grid, its length beside them; Record again keeps its index."""
+    from runtime.host import mic_sim
     ws, drv, mu, page = _music(hh)
     me = mu.musicedit
-    x, y, w, h = page.rect_of("stepper#1")          # the stepper's forward half
-    _tap(drv, (x + w // 2, y, w - w // 2, h))
-    assert me.sfx_idx == 1
-    x, y, w, h = page.rect_of("view")
-    _tap(drv, (x, y, w, h), dx=70)               # Song, the strip's second tab
-    assert me.view == me.SONG_VIEW
-    was = me.cur_track().pattern[me.slot]
-    _tap(drv, page.rect_of("higher"))            # the song's first pad row steps the slot's sound
-    assert me.cur_track().pattern[me.slot] != was
-    _tap(drv, page.rect_of("hear"))
-    assert mu.music_preview is not None
-    _tap(drv, page.rect_of("hear"))
-    assert mu.music_preview is None
+    mic_sim.install(22050)
+    try:
+        assert me.add_clip(b"\x10\x00" * 11025)
+        n = me.sfx_idx
+        ws.mark_dirty()
+        for _ in range(2):
+            drv.frame(DT)
+        assert page.rect_of("grid") is None and page.rect_of("wave") is not None
+        assert mu.s.clip_len == "1.0 s"
+        _tap(drv, page.rect_of("rename"))
+        assert mu.s.asking == "name"
+        for c in "roar":
+            drv.type_char(ord(c))
+            drv.frame(DT)
+        drv.type_char(13)
+        for _ in range(2):
+            drv.frame(DT)
+        assert me.cur_sfx().name == "roar"
+        _tap(drv, page.rect_of("again"))
+        assert mu.s.asking == "rec" and mu.again
+        mu.rec("go")
+        for _ in range(4):
+            mic_sim.tone(440, 735, 12000)
+            drv.frame(DT)
+        mu.rec("keep")
+    finally:
+        mic_sim.remove()
+    assert mu.s.asking == "none" and me.sfx_idx == n
+    assert me.cur_sfx().pcm != b"\x10\x00" * 11025
+    assert me.undo() and me.cur_sfx().pcm == b"\x10\x00" * 11025
+
+
+def test_a_tap_on_the_grid_puts_the_note_there_and_a_second_takes_it_off(hh):
+    """#86 2.5: a sound's step's note is set by a tap on its cell, heard as
+    it lands, and picked; a tap on the note picked makes the step a rest
+    where it lets go (the frame after)."""
+    ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
+    me = mu.musicedit
+    heard = _heard(ws)
+    low = mu.view.grid.at[4]
+    p = low + 3
+    me.cur_sfx().steps[0][0] = low + 7
+    drv.click(*_cell(mu, page, 0, p))
+    drv.frame(DT)
+    assert me.step == 0 and me.cur_step()[0] == p
+    assert len(heard) == 1 and abs(heard[0] - 440.0 * 2 ** ((p - 57) / 12)) < 0.01
+    drv.click(*_cell(mu, page, 0, p))
+    drv.frame(DT)
+    drv.frame(DT)
+    assert me.cur_step()[0] < 0, "a tap on the note picked takes it off"
+    assert len(heard) == 1
+    me.undo()
+    assert me.cur_step()[0] == p
+
+
+def test_a_tap_on_a_note_picks_it_for_the_step_row_and_keeps_it(hh):
+    """A tap on a note the tap did not put picks it: it stays, heard, and
+    the step's row sets its wave; the next tap on it takes it off."""
+    from test_music_editor_ui import _hit
+    ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
+    me = mu.musicedit
+    heard = _heard(ws)
+    p = mu.view.grid.at[4] + 4
+    me.cur_sfx().steps[1][:3] = [p, 0, 6]
+    for n in range(2):
+        drv.click(*_cell(mu, page, 1, p))
+        drv.frame(DT)
+        drv.frame(DT)
+        assert me.step == 1 and me.cur_step()[0] == p, "picked, not taken off"
+        assert len(heard) == n + 1, "heard as it is picked"
+        me.select_step(0)                       # the keys move the cursor off it: a tap picks it again
+    me.select_step(1)
+    mu.press("step", "down", *_hit(mu.view, "step", "wave+"))
+    assert me.cur_step()[:2] == [p, 1], "its wave from the step's row"
+    drv.click(*_cell(mu, page, 1, p))
+    drv.frame(DT)
+    drv.frame(DT)
+    assert me.cur_step()[0] < 0
+
+
+def test_a_tap_past_the_sounds_end_adds_the_steps_to_there(hh):
+    ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
+    me = mu.musicedit
+    n = me.step_count()
+    assert n + 1 <= len(mu.view.grid.cols), "the grid's page shows past the sound's end"
+    p = mu.view.grid.at[4] + 5
+    drv.click(*_cell(mu, page, n, p))
+    drv.frame(DT)
+    assert me.step_count() == n + 1 and me.step == n
+    assert me.cur_step()[0] == p
 
 
 def test_a_sound_with_a_name_is_named_and_one_without_is_numbered(hh):
@@ -131,44 +196,44 @@ def test_a_sound_with_a_name_is_named_and_one_without_is_numbered(hh):
     ws, drv, mu, page = _music(hh)
     bank = mu.musicedit.bank
     bank.sfx[0].name = "tune"
-    assert sound_name(bank, 0) == "0 tune"
+    assert sound_name(bank, 0) == "1 tune"
     bank.sfx[0].name = None
-    assert sound_name(bank, 0) == "Sound 0"
+    assert sound_name(bank, 0) == "Sound 1"
 
 
-def test_the_speed_popover_sets_the_speed_and_b_closes_it(hh):
+def test_the_keys_move_the_grids_cursor_and_a_puts_the_note(hh):
+    """On the grid the arrows move its cursor (left and right the step, up
+    and down the note) and A puts the step's note there, heard, or takes it
+    off where it is there."""
     ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
     me = mu.musicedit
-    _tap(drv, page.rect_of("speed_open"))
-    assert mu.popped()
-    was = me.cur_sfx().speed
-    drv.press("right")                 # the focused slider takes the arrows
-    for _ in range(2):
+    heard = _heard(ws)
+
+    def key(name):
+        drv.press(name)
         drv.frame(DT)
-    assert me.cur_sfx().speed == was + 1
-    drv.press("b")
-    drv.frame(DT)
-    assert not mu.popped()
-    assert ws.menu_view == "music"
+        drv.frame(DT)                    # let go, so a second press is a press
 
-
-def test_the_keys_move_the_cursor_and_its_note(hh):
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    me.select_cursor(0)
-    drv.press("down")
-    drv.frame(DT)
+    key("right")
     assert me.step == 1
     p = me.cur_step()[0]
-    drv.press("right")
-    drv.frame(DT)
-    assert me.cur_step()[0] == p + 1
+    key("up")
+    key("up")
+    assert me.cur_step()[0] == p, "the arrows move the cursor, not the note"
+    key("a")
+    assert me.cur_step()[0] == p + 2 and len(heard) == 1
+    key("a")
+    assert me.cur_step()[0] < 0
+    key("left")
+    assert me.step == 0
 
 
 def test_a_settled_music_tab_paints_nothing(hh):
     ws, drv, mu, page = _music(hh)
     assert _settles(ws, drv)
-    _tap(drv, page.rect_of("higher"))
+    drv.click(*_cell(mu, page, 0, mu.view.grid.at[4] + 2))
+    drv.frame(DT)
     assert _settles(ws, drv)
 
 
@@ -207,9 +272,11 @@ def test_a_still_hold_in_the_view_picks_the_cells_tile(hh):
     tm = ws.run.project.tilemap
     tm.mset(4, 4, 7)
     mu.mapedit.n = 2
+    ui_draw.input_kind("touch")          # a finger's long press
+    drv.frame(DT)
     x, y = _view_cell(mu, 4, 4)
     drv.touch(x, y)
-    for _ in range(mu.HOLD_FRAMES + 2):
+    for _ in range(int(ui_draw.LONG_PRESS_MS / (DT * 1000)) + 4):   # the console's long press
         drv.frame(DT)
     drv.touch_up()
     drv.frame(DT)
@@ -338,6 +405,51 @@ def test_the_stamp_tool_places_and_the_pick_tool_does_not(hh):
     for _ in range(2):
         drv.frame(DT)
     assert len(se.rows) == n + 1 and se.selected()["tile"] == se.n
+
+
+def _right_click(drv, x, y):
+    for down in (True, False):
+        drv.secondary(x, y, down)
+        drv.frame(DT)
+
+
+def test_a_right_click_on_an_actor_takes_its_sprite_and_tag_as_the_stamp(hh):
+    ws, drv, su, page = _scene(hh)
+    se = su.sceneedit
+    se.place(64, 64, "coin")
+    se.set_brush(se.n + 3)
+    se.select_at(0, 0)                  # nothing picked
+    rows = [dict(r) for r in se.rows]
+    ws.mark_dirty()
+    drv.frame(DT)
+    tile = rows[-1]["tile"]
+    assert se.n != tile
+    _right_click(drv, *_world_px(su, 64, 64))
+    assert (se.n, se.stamp_tag) == (tile, "coin"), "the actor's sprite and tag are the stamp"
+    assert se.selected() is None and se.rows == rows, "nothing picked, moved or placed"
+    _right_click(drv, *_world_px(su, 200, 8))     # empty world: the stamp stays
+    assert (se.n, se.stamp_tag) == (tile, "coin") and se.rows == rows
+
+
+def test_a_still_hold_on_an_actor_takes_it_as_the_stamp_and_moves_nothing(hh):
+    ws, drv, su, page = _scene(hh)
+    se = su.sceneedit
+    se.place(64, 64, "coin")
+    tile = se.rows[-1]["tile"]
+    se.set_brush(tile + 3)
+    rows = [dict(r) for r in se.rows]
+    ws.mark_dirty()
+    ui_draw.input_kind("touch")          # a finger's long press
+    drv.frame(DT)
+    drv.touch(*_world_px(su, 64, 64))
+    for _ in range(int(ui_draw.LONG_PRESS_MS / (DT * 1000)) + 4):   # the console's long press
+        drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert (se.n, se.stamp_tag) == (tile, "coin")
+    assert se.rows == rows, "the hold moved nothing"
+    se.undo()
+    assert se.rows == rows[:-1], "and recorded nothing: the last step is the place"
 
 
 def test_the_actors_verbs_flip_and_remove_the_picked_actor(hh):

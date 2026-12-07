@@ -84,6 +84,24 @@ def test_sfx_effect_column_optional_and_stable():
     assert s2.to_dict() == s.to_dict()
 
 
+def test_sfx_chord_step_keeps_its_intervals():
+    # SPEC.md 8.1: [pitch, wave, vol, eff, lo, hi]; an interval outside 0..15
+    # is no voice (libmoy's reading), trailing zeros go, eff stays written.
+    s = audio.SFX([[48, 5, 5, 0, 4, 7], [45, 5, 5, 0, 3], [43, 1, 5, 4, 0, 7],
+                   [40, 1, 5, 0, 0, 0], [40, 1, 5, 2, 16, 99], [40, 1, 5, 0, 7, -2]])
+    assert s.steps == [[48, 5, 5, 0, 4, 7], [45, 5, 5, 0, 3], [43, 1, 5, 4, 0, 7],
+                       [40, 1, 5], [40, 1, 5, 2], [40, 1, 5, 0, 7]]
+    assert audio.SFX.from_dict(s.to_dict()).steps == s.steps
+
+
+def test_music_editor_effect_keeps_a_chord():
+    me, _b = _music_editor(audio.AudioBank([audio.SFX([[48, 5, 5, 0, 4, 7]])]))
+    me.set_fx(5)
+    assert me.bank.sfx[0].steps[0] == [48, 5, 5, 5, 4, 7]
+    me.set_fx(0)
+    assert me.bank.sfx[0].steps[0] == [48, 5, 5, 0, 4, 7]
+
+
 def test_sfx_name_roundtrips_and_is_cut_to_the_spec_bound():
     # SPEC.md 8.1: an optional label; "" is a name, absent is None and writes
     # nothing (a nameless bank stays byte-stable), a non-string is no name,
@@ -542,6 +560,66 @@ def test_music_editor_song_view_edits():
     assert me.slot_count() == 1            # a track always keeps one slot
 
 
+def test_music_editor_add_slot_adds_the_picked_sound():
+    """GitLab #2: a song's + adds the sound picked (the sound view's, or the
+    last one a slot was set to), not a copy of the slot under the cursor."""
+    me, b = _music_editor()
+    while len(b.sfx) < 3:
+        b.sfx.append(audio.SFX())
+    me.toggle_view()
+    me.set_slot(0)
+    me.sfx_idx = 2                         # picked in the sound view (or the desk's list)
+    me.add_slot()
+    assert me.slot == 1 and me.cur_slot_value() == 2
+    me.set_slot(1)                         # a slot set to a sound picks it
+    assert me.sfx_idx == 1
+    n = me.slot_count()
+    me.add_slot()
+    assert me.cur_slot_value() == 1 and me.slot_count() == n + 1
+    me.undo()
+    assert me.slot_count() == n, "an add is one undo step"
+
+
+def test_music_editor_add_slot_keeps_a_multichannel_rows_width():
+    me, b = _music_editor()
+    me.toggle_view()
+    me.cur_track().pattern = [[0, 1, -1]]
+    me.slot = 0
+    me.add_slot()
+    assert me.cur_track().pattern[1] == [me.sfx_idx, -1, -1]
+
+
+def test_music_editor_slot_ends_stop_at_the_first_and_last_sound():
+    me, b = _music_editor()
+    while len(b.sfx) < 3:
+        b.sfx.append(audio.SFX())
+    me.toggle_view()
+    me.set_slot(0)
+    assert me.slot_ends() == (False, True)
+    me.set_slot(1)
+    assert me.slot_ends() == (True, True)
+    me.set_slot(2)
+    assert me.slot_ends() == (True, False)
+
+
+def test_music_editor_place_note_is_one_step_and_grows_the_sound():
+    me, b = _music_editor()
+    s = me.cur_sfx()
+    s.steps = [[-1, 2, 0]]
+    me.step = 0
+    me.place_note(60)
+    assert s.steps[0] == [60, 2, 5], "a silent rest takes a volume"
+    me.undo()
+    assert s.steps[0] == [-1, 2, 0], "a placed note is one undo step"
+    me.place_note(64, at=3)
+    assert len(s.steps) == 4 and me.step == 3
+    assert s.steps[3][0] == 64 and [st[0] for st in s.steps[1:3]] == [-1, -1]
+    me.undo()
+    assert len(s.steps) == 1
+    me.place_note(64, at=me.STEPS_MAX)
+    assert len(s.steps) == 1, "no step past the most a sound holds"
+
+
 def test_music_editor_speed_and_loop_target_active_view():
     me, b = _music_editor()
     sfx_spd = me.cur_sfx().speed
@@ -645,6 +723,57 @@ def test_music_editor_duplicate_sfx_adds_bank_slot_and_selects_copy():
     # mutating the copy must not touch the original (a deep copy, not aliased)
     me.nudge_pitch(1)
     assert [list(s) for s in b.sfx[orig_idx].steps] == src_steps
+
+
+def test_a_recording_added_is_one_undo_step():
+    """#8: a kept take is a clip appended to the bank, one step of the
+    editor's op-history: undo takes it off, redo puts it back, PCM and all,
+    and the ops stay JSON for the journal."""
+    import json
+    me, b = _music_editor()
+    n = len(b.sfx)
+    pcm = b"\x10\x00" * 50
+    assert me.add_clip(pcm, "Recording")
+    assert len(b.sfx) == n + 1 and me.sfx_idx == n and b.sfx[n].pcm is pcm
+    json.dumps(me._hist._undo)
+    assert me.undo()
+    assert len(b.sfx) == n and me.sfx_idx < n
+    assert me.redo()
+    s = b.sfx[n]
+    assert s.clip == "clip_00.pcm" and s.pcm is pcm and s.name == "Recording"
+    assert me.sfx_idx == n and "clip_00.pcm" in b.unsaved
+
+
+def test_recording_again_keeps_the_sounds_place_and_is_one_undo_step():
+    """#8: Record again over a clip keeps its index, so sfx(n) and a song row
+    still reach it; its take lands in a file no sound names (the old one
+    keeps what a journal undo brings back); undo gives the old take back."""
+    me, b = _music_editor()
+    old, new = b"\x01\x00" * 40, b"\x02\x00" * 40
+    assert me.add_clip(old)
+    n = me.sfx_idx
+    b.music[0].pattern = [n]
+    b.unsaved.clear()
+    assert me.recut_clip(new)
+    s = b.sfx[n]
+    assert me.sfx_idx == n and b.music[0].pattern == [n]
+    assert s.pcm is new and s.clip == "clip_01.pcm" and b.unsaved == {"clip_01.pcm"}
+    assert me.undo()
+    assert b.sfx[n] is s and s.pcm is old and s.clip == "clip_00.pcm"
+    assert "clip_00.pcm" in b.unsaved
+    assert me.redo()
+    assert s.pcm is new and s.clip == "clip_01.pcm"
+    me.select_sfx(-1)
+    assert not me.recut_clip(new)                  # not a clip: nothing to record over
+
+
+def test_a_duplicated_clip_is_a_clip():
+    me, b = _music_editor()
+    pcm = b"\x03\x00" * 10
+    me.add_clip(pcm)
+    me.duplicate_sfx()
+    d = me.cur_sfx()
+    assert d.clip == "clip_00.pcm" and d.pcm is pcm and d.steps == []
 
 
 def test_music_editor_duplicate_sfx_appends_so_bank_ids_stay_stable():
@@ -903,10 +1032,11 @@ def test_music_editor_opens_edits_previews_and_saves_on_console(tmp_path):
     ws.frame(1 / 30)
     assert probe.drew_something(ws.run.canvas)
 
-    # The pad's Note up -> the current step's pitch rises + bank goes dirty.
+    # A note put a semitone up -> the current step's pitch rises + bank goes dirty.
     mu = ws.music_ui
+    me.pick_sound(0)
     p0 = me.cur_step()[0]
-    mu.act("higher")
+    mu.edit(lambda: me.nudge_pitch(1))
     assert me.cur_step()[0] == p0 + 1 and me.dirty
 
     # Hear starts a preview on the cart's session; again STOPS it (toggle).
@@ -933,7 +1063,7 @@ def test_music_editor_opens_edits_previews_and_saves_on_console(tmp_path):
     assert ws.music_ui.music_preview is None and ws.screen == "desktop"
 
 
-def test_music_editor_view_toggle_and_song_path_on_console(tmp_path):
+def test_music_editor_hears_the_slots_row_on_console(tmp_path):
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     ws.launcher.sel = 0
@@ -941,89 +1071,18 @@ def test_music_editor_view_toggle_and_song_path_on_console(tmp_path):
     ws.text.open_music()
     me = ws.music_ui.musicedit
     mu = ws.music_ui
-    # The Song tab; a frame draws it.
-    mu.set_view(True)
-    assert me.view == me.SONG_VIEW
+    me.select_slot(0, 0)
+    me.assign(0)
     ws.frame(1 / 30)
     assert probe.drew_something(ws.run.canvas)
-    # The song pad's Sfx up bumps the slot's SFX id.
-    v0 = me.cur_slot_value()
-    mu.act("higher")
-    assert me.cur_slot_value() == min(v0 + 1, len(me.bank.sfx) - 1)
-    # The foot's Hear plays the song, and stops it.
+    # Hear plays the slot's row of the song on the song's channels, and pauses it.
     mu.act("hear")
-    assert ws.music_ui.music_preview == ("song", me.track_idx)
+    assert mu.music_preview == ("row", 0)
     mu.act("hear")
-    assert ws.music_ui.music_preview is None
+    assert mu.music_preview is None
 
 
-# -- music editor UI: copy/paste/duplicate/reorder/undo touch surface (#92) -
-
-def test_music_editor_ui_copy_paste_and_move_pad_buttons_sfx_view(tmp_path):
-    from runtime import host_app
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    ws.launcher.sel = 0
-    ws.open()
-    ws.text.open_music()
-    me = ws.music_ui.musicedit
-    mu = ws.music_ui
-
-    # Copy the current step, edit a second step, then Paste the clipboard
-    # back over it.
-    me.select_cursor(0)
-    me.set_pitch(66)
-    mu.act("copy")
-    me.add_step()
-    me.nudge_pitch(1)
-    assert me.cur_step()[0] != 66
-    mu.act("paste")
-    assert me.cur_step()[0] == 66 and me.dirty
-
-    # Up / Down swap the cursor step with its neighbor.
-    s = me.cur_sfx()
-    for i, st in enumerate(s.steps):
-        st[0] = i
-    me.select_cursor(0)
-    mu.act("down")
-    assert me.step == 1 and s.steps[0][0] == 1
-
-    # Dup clones the WHOLE current SFX into a new bank-end slot.
-    n = len(me.bank.sfx)
-    mu.act("dup")
-    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n
-
-    # A frame still draws cleanly.
-    ws.frame(1 / 30)
-    assert probe.drew_something(ws.run.canvas)
-
-
-def test_music_editor_ui_dup_and_move_pad_buttons_song_view(tmp_path):
-    from runtime import host_app
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    ws.launcher.sel = 0
-    ws.open()
-    ws.text.open_music()
-    me = ws.music_ui.musicedit
-    mu = ws.music_ui
-    mu.set_view(True)
-    assert me.view == me.SONG_VIEW
-
-    me.add_slot()
-    t = me.cur_track()
-    hi = len(me.bank.sfx) - 1
-    for i in range(len(t.pattern)):
-        t.pattern[i] = min(i, hi)
-    me.select_cursor(0)
-    mu.act("down")
-    assert me.slot == 1 and t.pattern[0] == min(1, hi)
-
-    n = len(me.bank.music)
-    mu.act("dup")
-    assert len(me.bank.music) == n + 1 and me.track_idx == n
-
-    ws.frame(1 / 30)
-    assert probe.drew_something(ws.run.canvas)
-
+# -- music editor UI: undo keys (#92) ---------------------------------------------
 
 def test_music_editor_ui_ctrl_z_y_keyboard_shortcut(tmp_path):
     # Host-only convenience (#92): the same Ctrl+Z (0x1A) / Ctrl+Y (0x19) control

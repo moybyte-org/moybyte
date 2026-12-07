@@ -7,21 +7,31 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "typed", "pin_clock", "hid_usage", "SOURCES", "RING_SOURCES", "PLAYERS", "UNION",
+    "contact_id", "typed", "pin_clock", "hid_usage", "tpad_geo", "tpad_at", "tpad_stick",
+    "tpad_face", "tpad_hand", "touch_page_init", "touch_page", "SOURCES", "RING_SOURCES",
+    "PLAYERS", "UNION", "CONTACTS", "C_EDGE", "C_PRIMARY", "C_OUT", "SLOTS", "SLOT_WORDS",
     "CURSOR_IDLE_MS", "POINTER_LINGER_MS", "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT",
     "CTRL", "SHIFT", "ALT", "SUPER", "KEY_F1", "PB_PRIMARY", "PB_MIDDLE", "PB_SECONDARY",
-    "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "EV_VERSION",
-    "EV_FIELDS", "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A", "EV_ID", "EV_B",
-    "EV_KEY_DOWN", "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN", "EV_TOUCH_MOVE",
-    "EV_TOUCH_UP", "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET", "EV_BLE", "EV_LORA",
-    "EV_WINCH", "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH", "EV_PAD", "EV_ALL",
-    "PROV_ISR", "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX",
+    "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "KEY_HOME",
+    "KEY_END", "EV_VERSION", "EV_FIELDS", "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A",
+    "EV_ID", "EV_B", "EV_KEY_DOWN", "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN",
+    "EV_TOUCH_MOVE", "EV_TOUCH_UP", "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET",
+    "EV_BLE", "EV_LORA", "EV_WINCH", "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH",
+    "EV_PAD", "EV_ALL", "PROV_ISR", "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX",
+    "TPAD_GEO", "TPAD_KEPT", "TOUCH_PAGE_BYTES", "TOUCH_PAGE_ROW", "TOUCH_PAGE_LARGE",
+    "TOUCH_PAGE_NEAR",
 )
 
 SOURCES = 8
 RING_SOURCES = 8
 PLAYERS = 8
 UNION = 255
+CONTACTS = 5
+C_EDGE = 1
+C_PRIMARY = 2
+C_OUT = 4
+SLOTS = 4
+SLOT_WORDS = 21
 CURSOR_IDLE_MS = 2000
 POINTER_LINGER_MS = 1500
 P_NONE = 0
@@ -43,6 +53,8 @@ KEY_UP = 274
 KEY_DOWN = 275
 KEY_PGUP = 276
 KEY_PGDN = 277
+KEY_HOME = 278
+KEY_END = 279
 EV_VERSION = 1
 EV_FIELDS = 7
 EV_T = 0
@@ -79,6 +91,12 @@ PROV_FIFO = 1
 PROV_POLL = 2
 EV_DEPTH = 32
 EV_ISR_DEPTH_MAX = 64
+TPAD_GEO = 20
+TPAD_KEPT = 20
+TOUCH_PAGE_BYTES = 256
+TOUCH_PAGE_ROW = 5
+TOUCH_PAGE_LARGE = 120
+TOUCH_PAGE_NEAR = 32
 
 
 class moy_input_ptr_t(_c.Structure):
@@ -92,6 +110,7 @@ class moy_input_ptr_t(_c.Structure):
         ("last_move", _c.c_uint32),
         ("click", _c.c_bool),
         ("down", _c.c_bool),
+        ("cancel", _c.c_bool),
         ("hovers", _c.c_bool),
         ("fresh", _c.c_bool),
         ("visible", _c.c_bool),
@@ -143,6 +162,22 @@ class moy_i2c_t(_c.Structure):
     ]
 
 
+class moy_input_contact_t(_c.Structure):
+    _fields_ = [
+        ("x", _c.c_int32),
+        ("y", _c.c_int32),
+        ("id", _c.c_uint32),
+        ("flags", _c.c_uint8),
+    ]
+
+
+class moy_touch_edge_t(_c.Structure):
+    _fields_ = [
+        ("at", _c.c_uint16 * 4),
+        ("gain", _c.c_uint16 * 4),
+    ]
+
+
 class moy_touch_map_t(_c.Structure):
     _fields_ = [
         ("w", _c.c_int32),
@@ -154,6 +189,9 @@ class moy_touch_map_t(_c.Structure):
         ("swap", _c.c_bool),
         ("flip_x", _c.c_bool),
         ("flip_y", _c.c_bool),
+        ("edge_w", _c.c_int32),
+        ("edge_h", _c.c_int32),
+        ("edges", moy_touch_edge_t * 4),
     ]
 
 
@@ -182,8 +220,59 @@ class moy_touch_pt_t(_c.Structure):
     _fields_ = [
         ("down", _c.c_bool),
         ("edge", _c.c_bool),
+        ("cancel", _c.c_bool),
         ("x", _c.c_int32),
         ("y", _c.c_int32),
+    ]
+
+
+class moy_touch_raw_t(_c.Structure):
+    _fields_ = [
+        ("x", _c.c_int32),
+        ("y", _c.c_int32),
+        ("size", _c.c_uint16),
+        ("chip_id", _c.c_uint8),
+    ]
+
+
+class moy_touch_contact_t(_c.Structure):
+    _fields_ = [
+        ("x", _c.c_int32),
+        ("y", _c.c_int32),
+        ("id", _c.c_uint32),
+        ("size", _c.c_uint16),
+        ("chip_id", _c.c_uint8),
+        ("flags", _c.c_uint8),
+        ("samples", _c.c_uint8),
+        ("smalls", _c.c_uint8),
+    ]
+
+
+class moy_touch_palm_t(_c.Structure):
+    _fields_ = [
+        ("small", _c.c_uint16),
+        ("large", _c.c_uint16),
+        ("near", _c.c_int32),
+        ("always", _c.c_bool),
+    ]
+
+
+class moy_touch_set_t(_c.Structure):
+    _fields_ = [
+        ("n", _c.c_uint8),
+        ("max", _c.c_uint8),
+        ("large", _c.c_bool),
+        ("drew", _c.c_bool),
+        ("cancel", _c.c_bool),
+        ("primary", _c.c_uint32),
+        ("drew_ms", _c.c_uint32),
+        ("gone_ms", _c.c_uint32),
+        ("gone_x", _c.c_int32),
+        ("gone_y", _c.c_int32),
+        ("gone", _c.c_bool),
+        ("reach", _c.c_int32),
+        ("palm", moy_touch_palm_t),
+        ("c", moy_touch_contact_t * 5),
     ]
 
 
@@ -240,11 +329,15 @@ class moy_touchdev_t(_c.Structure):
         ("lock", _c.c_int),
         ("st_point", _c.c_bool),
         ("st_up", _c.c_bool),
-        ("st_x", _c.c_int32),
-        ("st_y", _c.c_int32),
+        ("st_large", _c.c_bool),
+        ("st_n", _c.c_uint8),
+        ("st_raw", moy_touch_raw_t * 5),
         ("st_fingers", _c.c_uint8),
         ("map", moy_touch_map_t),
         ("held", moy_touch_held_t),
+        ("set", moy_touch_set_t),
+        ("ptr_id", _c.c_uint32),
+        ("set_ms", _c.c_uint32),
         ("raw_x", _c.c_int32),
         ("raw_y", _c.c_int32),
         ("has_raw", _c.c_bool),
@@ -280,22 +373,44 @@ class moy_hid_ops_t(_c.Structure):
         ("disc_chrs", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_uint16, _c.c_uint16, _c.c_uint16)),
         ("disc_dscs", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_uint16, _c.c_uint16, _c.c_uint16)),
         ("write", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_uint16, _c.c_uint16, _c.POINTER(_c.c_uint8), _c.c_size_t, _c.c_bool)),
+        ("read", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_uint16, _c.c_uint16)),
         ("forget_bonds", _c.CFUNCTYPE(None, _c.c_void_p)),
+        ("forget_bond", _c.CFUNCTYPE(None, _c.c_void_p, _c.POINTER(moy_hid_addr_t))),
         ("save", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_void_p)),
         ("ms", _c.CFUNCTYPE(_c.c_uint32, _c.c_void_p)),
         ("ctx", _c.c_void_p),
     ]
 
 
+class moy_hid_peer_t(_c.Structure):
+    _fields_ = [
+        ("addr", moy_hid_addr_t),
+        ("name", _c.c_char * 24),
+    ]
+
+
 _SIGS = (
+    ("moy_input_contact_id", [], _c.c_uint32),
     ("moy_input_typed", [_c.c_int32], _c.c_int32),
     ("moy_input_pin_clock", [_c.c_uint32], None),
     ("moy_hid_usage", [_c.c_int32], _c.c_uint16),
+    ("moy_tpad_geo", [_c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_tpad_at", [_c.c_int32, _c.c_int32], _c.c_int),
+    ("moy_tpad_stick", [_c.c_int32, _c.c_int32, _c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_tpad_face", [_c.c_int, _c.c_int, _c.c_void_p, _c.c_size_t, _c.c_int, _c.c_int, _c.c_int], _c.c_int),
+    ("moy_tpad_hand", [_c.c_int, _c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_touch_page_init", [_c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_touch_page", [_c.c_void_p, _c.c_size_t, _c.c_void_p, _c.c_size_t, _c.c_int, _c.c_void_p, _c.c_size_t, _c.c_int32], _c.c_int),
 )
 
 
 def _lib():
     return _f.lib(_SIGS)
+
+
+def contact_id():
+    """A new contact's id: unique in the boot, increasing with press order."""
+    return _lib().moy_input_contact_id()
 
 
 def typed(ev):
@@ -311,3 +426,46 @@ def pin_clock(us):
 def hid_usage(ev):
     """The HID usage a key event's key is (low byte) and its modifiers (high byte): a KEY record's `a`."""
     return _lib().moy_hid_usage(int(ev))
+
+
+def tpad_geo(geo):
+    """The touch pad's geometry, TPAD_GEO int16 words (moy_tpad.h): 0, or -1."""
+    geo_b = _f.span(geo)
+    return _lib().moy_tpad_geo(geo_b, len(geo_b))
+
+
+def tpad_at(x, y):
+    """The pad's control a press at glass (x, y) lands on (touch_pad.py's G_*)."""
+    return _lib().moy_tpad_at(int(x), int(y))
+
+
+def tpad_stick(dx, dy, out):
+    """The knob dx, dy from its press: TPAD_STICK_OUT int16 words into out (kx, ky, dirs, mag, angle or -1)."""
+    out_b = _f.wbuf(out)
+    return _lib().moy_tpad_stick(int(dx), int(dy), out_b, len(out_b))
+
+
+def tpad_face(face, op, buf, stride, dx, dy):
+    """Face `face` and a canvas buffer: op 0/1 fill its square with 0x0000/0xffff, 2 takes the face (moy_tpad.h)."""
+    buf_b = _f.wbuf(buf)
+    return _lib().moy_tpad_face(int(face), int(op), buf_b, len(buf_b), int(stride), int(dx), int(dy))
+
+
+def tpad_hand(arm, kept):
+    """The holds handed between the console and the kernel's front, TPAD_KEPT int32 words: arm 1 arms the front with them, 0 takes the front's back (moy_tpad.h)."""
+    kept_b = _f.wbuf(kept)
+    return _lib().moy_tpad_hand(int(arm), kept_b, len(kept_b))
+
+
+def touch_page_init(st):
+    """A browser page's contact set, empty, in st (TOUCH_PAGE_BYTES, moy_touch.h's THE PAGE): 0, or -1."""
+    st_b = _f.wbuf(st)
+    return _lib().moy_touch_page_init(st_b, len(st_b))
+
+
+def touch_page(st, rows, count, out, now):
+    """The page's `count` pointers down now (TOUCH_PAGE_ROW int32 words each: id, x, y, CSS px size, pen) through the palm rules at `now` ms: the contacts a reader sees into out (CONTACTS rows of x, y, id, flags), how many, or -1."""
+    st_b = _f.wbuf(st)
+    rows_b = _f.span(rows)
+    out_b = _f.wbuf(out)
+    return _lib().moy_touch_page(st_b, len(st_b), rows_b, len(rows_b), int(count), out_b, len(out_b), int(now))

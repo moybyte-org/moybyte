@@ -65,6 +65,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]
@@ -210,6 +211,67 @@ The desk Editor: the maximised Editor's workspaces and panes on a DESK metric
 class (`layout_base.DESK`, a declared glass of 5" or more). This board is a
 handheld, so `Workstation.editor_desk` never imports it and its bytes would
 freeze unused."""
+
+[[modules.shared.deny]]
+file = "junior.py"
+kind = "tier"
+why  = """
+Editor Junior, a workspace of the desk Editor (`editor_desk.py` above): it
+opens only on a DESK metric class, so this handheld never imports it."""
+
+[[modules.shared.deny]]
+file = "junior_rules.py"
+kind = "tier"
+why  = """
+Editor Junior's rule strips over a block program, imported only by
+`junior.py` and the Editor's desk paths (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_map.py"
+kind = "tier"
+why  = """
+Editor Junior's Map page, imported only by `junior.py` (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_paint.py"
+kind = "tier"
+why  = """
+Editor Junior's Paint page, imported only by `junior.py` (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_kinds.py"
+kind = "tier"
+why  = """
+Editor Junior's kinds of tile and its drawers, imported only by `junior.py`
+and its Map and Paint pages (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_pics.py"
+kind = "tier"
+why  = """
+Editor Junior's pictures in colour, imported only by `junior.py` (see
+above); the desk's tier alone carries the sheet they draw from."""
+
+[[modules.shared.deny]]
+file = "junior_music.py"
+kind = "tier"
+why  = """
+Editor Junior's Music page and Sounds picker, imported only by `junior.py`
+(see above)."""
+
+[[modules.shared.deny]]
+file = "junior_hints.py"
+kind = "tier"
+why  = """
+Moy's hints and the stars of Editor Junior, imported only by `junior.py`
+(see above)."""
+
+[[modules.shared.lazy]]
+module = "junior_rules"
+why = """
+`EditorApp`'s Junior verbs (`select_block`, `junior_band`) import it where
+they run, and they run only while Junior is or was open, which is a desk's
+(`EditorApp.junior_for`); this handheld opens the full Editor."""
 
 # -- no consumer here yet ----------------------------------------------------
 
@@ -400,6 +462,14 @@ why = """
 This board's panel is the AXS15231B on QSPI, driven by its own moy_axs over the
 shared moy_flush engine; moy_lcd is the SPI-panel backend of the T-Deck and the
 CoreS3, whose pins it reads from a spi2 row this board does not have."""
+
+[[native.shared.deny]]
+module = "moy_usb"
+why = """
+The USB host (native/moy_usb), Settings' USB gamepad on the T-Deck and the
+CoreS3, is for a board with a battery (owner, 2026-12-05): this board's is
+not fitted yet, and its USB is its dev channel alone. Taking it is a take
+like the T-Deck's once the battery is."""
 
 [[native.shared.deny]]
 module = "moy_usbdisk"
@@ -612,9 +682,9 @@ boot verdict and the rollback confirm the frame loop drives."""
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers: PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""

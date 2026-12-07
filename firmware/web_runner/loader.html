@@ -1,15 +1,18 @@
 <!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Moybyte</title>
 <style>
-:root{color-scheme:light dark;--g:#eceef3;--c:#fff;--t:#15161d;--d:#5f6478;--a:#4c3fd6;--e:#cfd3dc}
-@media(prefers-color-scheme:dark){:root{--g:#0f1127;--c:#181b38;--t:#eef0fb;--d:#a1a6cc;--a:#b6a8f7;--e:#33385f}}
-body{font:16px/1.4 system-ui,sans-serif;margin:16px;background:var(--g);color:var(--t)}
-#s{max-width:440px;margin:0 auto;padding:20px;border-radius:8px;background:var(--c);border:1px solid var(--e);accent-color:var(--a)}
+:root{color-scheme:light dark;--b:#efeff7;--g:#eceef3;--c:#fff;--t:#15161d;--d:#5f6478;--a:#4c3fd6;--e:#cfd3dc}
+@media(prefers-color-scheme:dark){:root{--b:#081021;--g:#0b0f1a;--c:#181b38;--t:#eef0fb;--d:#a1a6cc;--a:#b6a8f7;--e:#33385f}}
+body{font:16px/1.4 system-ui,sans-serif;margin:16px;background:var(--b);color:var(--t)}
+#cv{position:fixed;inset:0;margin:auto;image-rendering:pixelated}
+#s,#n{position:relative;max-width:440px;margin:0 auto;padding:20px;border-radius:8px;background:var(--c);border:1px solid var(--e);accent-color:var(--a)}
 #s p{margin:.8em 0}#s p+p{color:var(--d)}
 #s button{font:inherit;padding:.7em 1.2em;margin:1em .6em 0 0;border-radius:4px;border:1px solid var(--e);background:var(--g);color:var(--t)}
 #s .p{background:var(--a);border-color:var(--a);color:var(--c);font-weight:600}
 </style>
-<body><div id=s>Loading the console...</div>
+<body><canvas id=cv></canvas><div id=s hidden></div>
+<noscript><div id=n>The console runs on JavaScript, which this browser has turned off.</div></noscript>
 <script>
+@BOOT_ANIM@
 // The loader (docs/web_console_online_2026-11.md §3): the page a board's root
 // serves in place of the console. It asks the board which pack its image
 // names (GET /sync: `pack` the whole file's sha256, `page` the body's), takes
@@ -24,6 +27,50 @@ body{font:16px/1.4 system-ui,sans-serif;margin:16px;background:var(--g);color:va
 (async (MIRRORS) => {
 const S = document.getElementById("s"), T0 = performance.now(), why = [];
 const say = (t) => { S.textContent = t; }, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// THE START (page_core.html's): the first paint plays the boot animation
+// (boot_anim.js, MoyBoot) while the pack downloads, then holds its last
+// picture, the splash, with the splash's bar filling under the wordmark (the
+// pack's bytes to 750 of 1000). The console page this writes goes on from
+// this clock and this bar (self.moyStart). Nothing but the animation paints
+// first: until the script runs, the page is the ground of the splash this
+// browser's scheme picks (--b, MoyBoot.DAY's or NIGHT's first word), and the
+// script paints the ground MoyBoot.kept picks and the first frame before
+// anything else. The card, hidden and empty in the page, shows only a
+// question or a failure; the boot's lines are kept in it.
+const ST = self.moyStart = { t0: T0, pm: 0, stop: false, n: 0 };
+const at = (pm) => { if (pm > ST.pm) ST.pm = Math.min(1000, pm); };
+const show = (on) => { S.hidden = !on; };
+(() => {
+const B = self.MoyBoot, cv = document.getElementById("cv"), g = cv && cv.getContext && cv.getContext("2d");
+if (!B || !g || typeof requestAnimationFrame != "function") { show(true); return; }
+// The console page's glass (page_core.html's glassPlan): the desk's at the
+// largest whole scale that holds 1024x600, else a phone's 240 rows (320x240
+// held upright) or a window's largest that holds 320x240.
+const dpr = devicePixelRatio || 1, iw = innerWidth, ih = innerHeight, dw = Math.floor(iw * dpr), dh = Math.floor(ih * dpr);
+const most = (mw, mh) => { let n = 1; while (Math.floor(dw / (n + 1)) >= mw && Math.floor(dh / (n + 1)) >= mh) n++; return [Math.floor(dw / n), Math.floor(dh / n)]; };
+const [W, H] = iw >= 1024 && ih >= 600 ? most(1024, 600)
+: matchMedia("(pointer: coarse)").matches ? (iw * 3 >= ih * 4 ? [Math.round(240 * iw / ih), 240] : [320, 240]) : most(320, 240);
+const q = new URLSearchParams(location.search).get("scheme");
+const k = B.kept(q ? q != "light" : !matchMedia("(prefers-color-scheme: light)").matches);
+const anim = k.anim && !/[?&]dev=1/.test(location.search), c = new Uint32Array(1);
+B.rgba([k.pal[0]], c);
+document.body.style.background = "rgb(" + (c[0] & 255) + "," + (c[0] >> 8 & 255) + "," + (c[0] >> 16 & 255) + ")";
+cv.width = W; cv.height = H;
+const s = Math.min(iw / W, ih / H);
+cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
+const img = g.createImageData(W, H), px = new Uint32Array(img.data.buffer), fb = new Uint16Array(W * H);
+let drawn = -2;
+const tick = () => {
+if (ST.stop) return;
+requestAnimationFrame(tick);
+const t = performance.now() - ST.t0;
+if (anim && t < B.STILL) B.frame(fb, W, H, Math.floor(t), k.pal);
+else if (anim && t < B.DURATION) { if (drawn == -1) return; B.frame(fb, W, H, B.STILL, k.pal); drawn = -1; }
+else { if (drawn == ST.pm) return; B.frame(fb, W, H, B.STILL, k.pal); B.bar(fb, W, H, k.pal, ST.pm); drawn = ST.pm; }
+B.rgba(fb, px); g.putImageData(img, 0, 0); ST.n++;
+};
+tick();
+})();
 const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, "0")).join("");
 function sha256(u) {
 const K = [], H = [], W = new Int32Array(64), r = (x, n) => x >>> n | x << 32 - n;
@@ -91,6 +138,7 @@ let got = 0;
 for (let c = await rd.read(); !c.done; c = await rd.read()) {
 parts.push(c.value); got += c.value.length;
 say("Loading the console, " + mb(got) + (n >= got ? " of " + mb(n) : "") + " MB");
+at(50 + Math.floor(700 * (n >= got ? got / n : got / (got + 4194304))));
 }
 return await new Blob(parts).arrayBuffer();
 }
@@ -107,7 +155,7 @@ return null;
 const O = window.opener, SITES = [...new Set(MIRRORS.map((m) => new URL(m, location.href).origin))];
 let n = 0, handed = null;
 const tell = (m) => { m = Object.assign({ moylink: 1, id: ++n }, m); if (O) for (const o of SITES) try { O.postMessage(m, o); } catch (e) { } };
-const fail = (t) => { say(t); tell({ kind: "state", state: "failed", said: t }); };
+const fail = (t) => { say(t); show(true); tell({ kind: "state", state: "failed", said: t }); };
 let s = null;
 try { s = await (await fetch("/sync", { cache: "no-store" })).json(); } catch (e) { }
 if (!s || !s.pack) {
@@ -133,6 +181,7 @@ let fast = null;
 try { if (ask) localStorage.removeItem(K); fast = localStorage.getItem(K); } catch (e) { }
 if (fast == null && (ask || /iP(hone|ad|od)/.test(navigator.userAgent)
 || navigator.platform == "MacIntel" && navigator.maxTouchPoints > 1)) {
+show(true);
 const [go, keep] = await new Promise((ok) => {
 S.innerHTML = "<big><b>Make it faster on iPhone?</b></big><p>iPhones run the console slowly on this connection. "
 + "The fast way uses a secure link to your board.<p>Safari will warn that it can't check the board's certificate. "
@@ -144,6 +193,7 @@ m.onclick = () => ok([1, b.checked]); n.onclick = () => ok([0, b.checked]);
 });
 fast = go;
 say("");
+show(false);
 if (keep) try { localStorage.setItem(K, go); } catch (e) { }
 }
 if (fast == 1) {
@@ -174,6 +224,7 @@ for (const [from, fetchIt] of sources) {
 const t = performance.now(), buf = await fetchIt();
 if (!buf) continue;
 say("Checking the console");
+at(760);
 // its words paint before the hash holds the page
 await wait(30);
 const t1 = performance.now(), ok = sha256(new Uint8Array(buf)) == want, t2 = performance.now();
@@ -201,14 +252,18 @@ A[bare] = URL.createObjectURL(new Blob([body], { type }));
 }
 self.moyAssets = A;
 say("Starting the console");
+at(780);
 self.moyBoot = { from, fetch: t1 - t, hash: t2 - t1, total: performance.now() - T0 };
 const html = await (await fetch(A["index.html"])).text();
+ST.stop = true;
 document.open(); document.write(html); document.close();
 return;
 }
 fail("The browser console could not be loaded (" + why.join("; ") + "). This board keeps no copy of it: "
 + "connect this browser to the internet and reload, and it comes from os.moybyte.com.");
 })(@MIRRORS@).catch((e) => {
-document.getElementById("s").textContent = "The browser console could not start: " + e;
+const s = document.getElementById("s");
+s.textContent = "The browser console could not start: " + e;
+s.hidden = false;
 });
 </script>

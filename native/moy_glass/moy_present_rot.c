@@ -19,8 +19,9 @@
 //     (the canvas's draw gates did not move; both the windowed WM's quiet
 //     stack and a fullscreen play frame look like this) -- is ONE PPA op: the
 //     game canvas scaled AND rotated straight into the scan buffer, plus any
-//     bar strip that changed since it was last presented, rotated from the
-//     paint buffer. A few ms, not tens.
+//     bar strip that changed since it was last presented, and any rect the
+//     kernel's front wrote beside the game (`note_beside`: the touch pad),
+//     rotated from the paint buffer. A few ms, not tens.
 //   * a DAMAGE frame -- the WM painted, and said WHAT it painted
 //     (`note_damage`: a drag's gesture union, the window a keystroke or a
 //     scroll re-rendered) -- rotates those landscape rects from the paint
@@ -87,6 +88,8 @@
 
 _Static_assert(MOY_ROT_RECTS >= 1 + MOY_ROT_DAMAGE_RECTS + MOY_ROT_STRIPS,
                "a frame's rects: the game, the coalesced damage and every strip");
+_Static_assert(MOY_ROT_RECTS >= 1 + MOY_ROT_BESIDE + MOY_ROT_STRIPS,
+               "a quiet frame's rects: the game, the rects beside it and every strip");
 _Static_assert(MOY_ROT_STRIPS <= 8, "strip_moved is one bit a strip");
 
 static int iabs_area(const moy_rect_t *r) {
@@ -156,6 +159,7 @@ void moy_rot_init(moy_rot_t *r, const moy_rot_ops_t *ops, int pw, int ph, int an
     r->angle = angle;
     r->async = async;
     r->bounce = bounce;
+    r->copy_scale = true;
     r->bounce_min_px = (int32_t)MOY_ROT_BOUNCE_MIN_PX;
     r->pending = -1;
     r->seq[0] = 0;
@@ -188,6 +192,13 @@ static bool clip_rect(const moy_rot_t *r, int x, int y, int w, int h, moy_rect_t
     return true;
 }
 
+void moy_rot_paint_game(moy_rot_t *r) {
+    if (r->has_game && !r->game_painted) {
+        r->ops->paint(r->ops->ctx);
+        r->game_painted = true;
+    }
+}
+
 void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h) {
     moy_rect_t d;
     if (!clip_rect(r, x, y, w, h, &d)) {
@@ -199,6 +210,17 @@ void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h) {
         // Past the list: the last slot grows to cover it -- a superset.
         r->damage[MOY_ROT_DAMAGE - 1] = bbox(&r->damage[MOY_ROT_DAMAGE - 1], &d);
     }
+}
+
+void moy_rot_note_beside(moy_rot_t *r, int x, int y, int w, int h) {
+    if (r->nbeside < MOY_ROT_BESIDE) {
+        r->beside[r->nbeside++] = (moy_rect_t){ (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h };
+    }
+}
+
+static bool meets(const moy_rect_t *a, const moy_rect_t *b) {
+    return a->x < b->x + b->w && b->x < a->x + a->w && a->y < b->y + b->h
+           && b->y < a->y + a->h;
 }
 
 // The bar strips, clipped; a rect another covers is dropped, and past
@@ -435,12 +457,19 @@ static int frame_ops(moy_rot_t *r, bool nb, int fb, int px, int py) {
 void moy_rot_flush(moy_rot_t *r) {
     const moy_rot_ops_t *o = r->ops;
     int back = pick_back(r);
+    if (o->claim != NULL) {
+        o->claim(o->ctx, back);
+    }
     bool game = r->has_game;
     r->has_game = false;
+    bool painted = r->game_painted;    // moy_rot_paint_game: under what followed
+    r->game_painted = false;
     moy_rect_t damage[MOY_ROT_DAMAGE];
     int ndamage = r->ndamage;
     memcpy(damage, r->damage, sizeof(damage));
     r->ndamage = 0;
+    int nbeside = r->nbeside;
+    r->nbeside = 0;
     bool stamp = r->has_stamp;
     r->has_stamp = false;
     r->flushed = true;
@@ -469,7 +498,6 @@ void moy_rot_flush(moy_rot_t *r) {
     int nrects = -1;            // -1: no description, a full rotate
     bool direct_game = false;
     int tail = 1;
-    bool painted = false;
     moy_rect_t grect = { 0, 0, 0, 0 };
     const moy_rot_game_t *g = &r->game;
     if (game) {
@@ -477,16 +505,23 @@ void moy_rot_flush(moy_rot_t *r) {
         grect.y = (int16_t)g->oy;
         grect.w = (int16_t)((g->frame ? g->bw : g->sw) * g->scale);
         grect.h = (int16_t)((g->frame ? g->bh : g->sh) * g->scale);
-        if (ndamage == 0 && !stamp && o->quiet(o->ctx)) {
+        bool clear = true;
+        for (int i = 0; i < nbeside; i++) {
+            clear = clear && !meets(&r->beside[i], &grect);
+        }
+        if (!painted && ndamage == 0 && !stamp && clear && o->quiet(o->ctx)) {
             rects[0] = grect;
             nrects = 1;
+            for (int i = 0; i < nbeside; i++) {
+                rects[nrects++] = r->beside[i];
+            }
             direct_game = g->direct;
-        } else {
+        } else if (!painted) {
             o->paint(o->ctx);           // the paint buffer needs it too
             painted = true;
         }
     }
-    if (nrects < 0 && ndamage > 0) {
+    if (nrects < 0 && ndamage > 0 && nbeside == 0) {
         moy_rot_t tmp;
         tmp.w = r->w;
         tmp.h = r->h;
@@ -563,6 +598,9 @@ void moy_rot_flush(moy_rot_t *r) {
                 r->grown++;
                 continue;
             }
+            if (o->carried != NULL) {
+                o->carried(o->ctx, fb, front, s->x, s->y, s->w, s->h);
+            }
             rot(r, nb, false, fb, r->pw, r->ph, s->x, s->y, front, r->pw, r->ph, s->x,
                 s->y, s->w, s->h, 0);
             ops++;
@@ -581,14 +619,30 @@ void moy_rot_flush(moy_rot_t *r) {
                 // The copy is the engine's OUTPUT, whose rows must start and
                 // end on a cache line: the scratch is the game's width rounded
                 // up to MOY_ROT_ALIGN_PX, and the rotate reads the game's block.
+                // A game whose rows are that already is copied off the engine
+                // (copy_scale): the copy is what the cart's next tick waits for.
                 int sp = (g->sw + MOY_ROT_ALIGN_PX - 1) & ~(MOY_ROT_ALIGN_PX - 1);
                 int16_t blk[4] = { 0, 0, (int16_t)g->sw, (int16_t)g->sh };
                 o->scratch(o->ctx, (size_t)sp * g->sh * 2u);
-                rot(r, true, false, MOY_ROT_SCRATCH, sp, g->sh, 0, 0, MOY_ROT_GAME, g->sw,
-                    g->sh, 0, 0, g->sw, g->sh, 0);
-                rot_scale(r, true, false, fb, r->pw, r->ph, px, py, MOY_ROT_SCRATCH, sp,
-                          g->sh, g->scale, r->angle, sp == g->sw ? NULL : blk);
-                ops += 2;
+                int n = 0;
+                if (sp == g->sw && r->copy_scale && o->copy_scale != NULL) {
+                    n = o->copy_scale(o->ctx, fb, r->pw, r->ph, px, py, g->sw, g->sh,
+                                      g->scale, r->angle);
+                    if (n < 0) {
+                        r->copy_scale = false;
+                        n = 0;
+                    }
+                }
+                if (n > 0) {
+                    r->copied++;
+                } else {
+                    rot(r, true, false, MOY_ROT_SCRATCH, sp, g->sh, 0, 0, MOY_ROT_GAME,
+                        g->sw, g->sh, 0, 0, g->sw, g->sh, 0);
+                    rot_scale(r, true, false, fb, r->pw, r->ph, px, py, MOY_ROT_SCRATCH, sp,
+                              g->sh, g->scale, r->angle, sp == g->sw ? NULL : blk);
+                    n = 2;
+                }
+                ops += n;
             } else {
                 rot_scale(r, false, false, fb, r->pw, r->ph, px, py, MOY_ROT_GAME, g->sw,
                           g->sh, g->scale, r->angle, NULL);

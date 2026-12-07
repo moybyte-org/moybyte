@@ -52,11 +52,14 @@
 
 // The REPL is the P4's OWN USB-Serial/JTAG on this board (no CH343 -- the
 // USB-C goes straight to the SoC, enumerating 303a:1001). USBDEV is off: the
-// high-speed OTG port is the `usb` device API's host (native/p4/moy_usb), not
-// MicroPython's TinyUSB device; the UART REPL stays on as upstream ships it
-// (UART0 is on the pin header) and costs nothing here.
+// high-speed OTG port is the `usb` device API's host (native/moy_usb), not
+// MicroPython's TinyUSB device. The UART REPL is off: with it on, the port
+// writes every console byte to UART0 as well, at 115200 and blocking until the
+// FIFO takes it, so the whole console ran at the UART's 11 KB/s where the
+// USB-Serial/JTAG alone carries over ten times that. UART0 goes only to the
+// USB-TTL connector's CH340C, which no tool here uses.
 #define MICROPY_HW_ENABLE_USBDEV        (0)
-#define MICROPY_HW_ENABLE_UART_REPL     (1)
+#define MICROPY_HW_ENABLE_UART_REPL     (0)
 
 #define MICROPY_PY_MACHINE_I2S          (1)
 
@@ -133,6 +136,13 @@
 #define MOY_KERNEL_PANEL_H                  (800)
 #define MOY_KERNEL_PANEL_ROT                (270)
 #define MOY_KERNEL_PANEL_SWAP               (0)
+// The boot animation (native/moy_kernel/moy_boot.h): moy_dsi's kblit, klend,
+// kback, kfbn and kshow, played in the DSI's own scan buffers, each landscape
+// band turned into them by the PPA, a frame a refresh it draws inside one;
+// its dropped frames counted against this many a second.
+#define MOY_KERNEL_BOOT_PLAY                (1)
+#define MOY_BOOT_PLAY_SCAN                  (1)
+#define MOY_BOOT_PLAY_FPS                   (30)
 #define MOY_KERNEL_IDLE_SAFE_MS             (30000)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
@@ -160,30 +170,62 @@
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
+#define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
 
 // Input's touch (native/moy_input/moy_input_task.c): the GSL3680 at 0x40, RST
 // and INT on board.toml's `i2c0` row (INT held low across a reset to pick the
 // address), RAM-loaded with
-// this glass's firmware (gsl_fw_jc8012.c). Calibrated on glass 2026-09-06: it
-// reports LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no
-// flips), its space starting ~10 x ~21 counts in and spanning 1640 x 865 over
-// the 1280x800 glass. At ROTATION 90 both flips go true.
+// this glass's firmware (gsl_fw_jc8012.c, deflated pages). It reports
+// LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no flips), in
+// its sensor's space: 26 x 14 electrodes of 64 counts, 1664 x 896 (the
+// panel configuration's, gsl_config_data_id in Guition's demo), whose edge
+// bands (moy_touch.h's THE EDGES) are stretched back out first; then the
+// space the owner's held targets measured (2026-12-05, eighteen of them)
+// maps onto the 1280x800 glass. At ROTATION 90 both flips go true.
 #define MOY_INPUT_TOUCH_KIND                (2)     // MOY_TOUCH_GSL3680
 #define MOY_INPUT_TOUCH_ADDR                (0x40)
 #define MOY_INPUT_TOUCH_FW                  moy_gsl_fw
 #define MOY_INPUT_TOUCH_FW_LEN              moy_gsl_fw_LEN
+#define MOY_INPUT_TOUCH_FW_PAGES            moy_gsl_fw_PAGES
 #define MOY_INPUT_TOUCH_SWAP                (0)
 #define MOY_INPUT_TOUCH_FLIP_X              (0)
 #define MOY_INPUT_TOUCH_FLIP_Y              (0)
-#define MOY_INPUT_TOUCH_RAW_X0              (10)
-#define MOY_INPUT_TOUCH_RAW_Y0              (21)
-#define MOY_INPUT_TOUCH_RAW_W               (1640)
-#define MOY_INPUT_TOUCH_RAW_H               (865)
+#define MOY_INPUT_TOUCH_RAW_X0              (3)
+#define MOY_INPUT_TOUCH_RAW_Y0              (-12)
+#define MOY_INPUT_TOUCH_RAW_W               (1651)
+#define MOY_INPUT_TOUCH_RAW_H               (933)
+#define MOY_INPUT_TOUCH_EDGE_W              (1664)
+#define MOY_INPUT_TOUCH_EDGE_H              (896)
+// Each edge's bands, x's low and high end then y's: {bounds}, {gains in
+// 1/128}, unused bands 0. Two measurements anchor each edge (2026-12-05): a
+// finger slid along the bezel lands on the glass's last pixel (raw top ~17,
+// right ~1642, bottom ~883, left ~20), and a press 40 px in lands where it was
+// aimed. The bottom is the sensor's weak edge: its last 40 px are ~8 counts.
+#define MOY_INPUT_TOUCH_EDGES               {{{45}, {218}}, \
+                                             {{45}, {191}}, \
+                                             {{36, 45}, {320, 142}}, \
+                                             {{20, 45}, {735, 150}}}
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
+
+// One growth of the Python heap adds at most this much
+// (tools/patch_gc_grow_step.py); a bigger request still gets its own size.
+// The stock step is the whole heap, bounded only by PSRAM's largest block, so
+// a request of a few KB added an area of up to 2 MB, and a desk of maximised
+// 1280x800 windows fills this board's PSRAM. On its soak (#96) this cap left
+// the heap holding the least of the caps that cost no area and no pause over
+// stock; 512 KB held little less for more areas.
+#define MOYBYTE_GC_GROW_MAX                 (1024 * 1024)
+
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, all 32 MB the PSRAM MMU has
+// left beside the heap's (MOY_PAGES_MAX). Half of it was filled by eight
+// maximised windows of this panel, and every block it refused came out of the
+// contiguous heap instead (#96).
+#define MOY_PAGES_WINDOW_KIB                (32 * 1024)
 
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).
@@ -192,3 +234,11 @@
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).
 #define MICROPY_ENABLE_VM_ABORT             (1)
+
+// The VM's task stack, made at boot and kept: 20 KB where the port's is 16, as
+// on the S3 consoles. The control center's popover over the bar's battery
+// glyph left 3,452 bytes of 16 KB free on the Waveshare P4 and 2,576 on the
+// Guition P4 (2026-12-06), under tests/glass/test_memory.py's 4 KB margin; the
+// UI tree's walk stops 2 KB over MicroPython's stack limit
+// (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
+#define MICROPY_TASK_STACK_SIZE             (20 * 1024)

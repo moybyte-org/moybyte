@@ -8,6 +8,8 @@
 // The pure halves (moy_http.c, moy_webhost.c) call these and never test a
 // platform themselves.
 
+#include "moy_cold.h"
+
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
 #define MOY_NET_POSIX 1
 #ifndef _DEFAULT_SOURCE
@@ -412,6 +414,7 @@ int moy_gpio_sense(int pin) {
 #include <netdb.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include "esp_flash.h"
 #include "esp_flash_partitions.h"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
@@ -940,6 +943,17 @@ void moy_slot_abort(void) {
     s_slot_closed = 0;
 }
 
+int moy_slot_exists(void) {
+    return esp_ota_get_next_update_partition(NULL) != NULL;
+}
+
+int moy_table_read(uint32_t at, void *p, size_t n) {
+    if (at + n > ESP_PARTITION_TABLE_MAX_LEN) {
+        return -EINVAL;
+    }
+    return esp_flash_read(NULL, p, ESP_PARTITION_TABLE_OFFSET + at, n) == ESP_OK ? 0 : -EIO;
+}
+
 #elif MOY_NET_POSIX
 #include <netdb.h>
 
@@ -1092,5 +1106,155 @@ int moy_slot_boot(char *label, size_t cap) {
 void moy_slot_abort(void) {
     s_open = 0;
     s_closed = 0;
+}
+
+// A host with a slot of 0 bytes has none (a one-slot board's), and its
+// partition table is `moy_table_host_n` bytes the tests write (0: none).
+uint8_t moy_table_host[MOY_OTA_TABLE_MAX];
+uint32_t moy_table_host_n;
+
+int moy_slot_exists(void) {
+    return moy_slot_host_cap != 0;
+}
+
+int moy_table_read(uint32_t at, void *p, size_t n) {
+    if (at + n > moy_table_host_n) {
+        return -ENOENT;
+    }
+    memcpy(p, moy_table_host + at, n);
+    return 0;
+}
+#endif
+
+// -- the shell's resolver and echo (moy_net.h: ping, nslookup) ---------------------
+
+#if defined(ESP_PLATFORM)
+#include "esp_netif.h"
+#include "lwip/dns.h"
+#include "lwip/icmp.h"
+#include "lwip/inet_chksum.h"
+#include "lwip/prot/ip4.h"
+
+#define ECHO_DATA 56                    // an echo's payload, ping's default
+
+// The resolver's one slot: the query out (0 none), its answer's state (0
+// asked, 1 answered, minus an errno) and its address. lwIP answers on its
+// own task, possibly long after the asker gave up, so the answer lands here
+// and never in the asker's memory; one for an earlier query is dropped.
+static struct {
+    volatile uint32_t q, next;
+    volatile int state;
+    uint32_t ip;
+} s_ask;
+
+static void found(const char *name, const ip_addr_t *ip, void *arg) {
+    (void)name;
+    if ((uint32_t)(uintptr_t)arg != s_ask.q) {
+        return;
+    }
+    if (ip != NULL && IP_IS_V4(ip)) {
+        s_ask.ip = ip_2_ip4(ip)->addr;
+        __atomic_store_n(&s_ask.state, 1, __ATOMIC_RELEASE);
+    } else {
+        __atomic_store_n(&s_ask.state, -ENOENT, __ATOMIC_RELEASE);
+    }
+}
+
+typedef struct {
+    const char *name;
+    uint32_t q;
+} ask_t;
+
+// On lwIP's task (esp_netif_tcpip_exec), where its resolver may be called.
+static esp_err_t ask_here(void *arg) {
+    ask_t *a = arg;
+    ip_addr_t ip;
+    s_ask.q = a->q;
+    s_ask.state = 0;
+    #if LWIP_IPV4 && LWIP_IPV6
+    err_t e = dns_gethostbyname_addrtype(a->name, &ip, found, (void *)(uintptr_t)a->q,
+                                         LWIP_DNS_ADDRTYPE_IPV4);
+    #else
+    err_t e = dns_gethostbyname(a->name, &ip, found, (void *)(uintptr_t)a->q);
+    #endif
+    if (e == ERR_OK) {
+        found(a->name, &ip, (void *)(uintptr_t)a->q);
+    } else if (e != ERR_INPROGRESS) {
+        s_ask.state = e == ERR_MEM ? -ENOMEM : -ENOENT;
+    }
+    return ESP_OK;
+}
+
+int moy_net_resolve(const char *name) {
+    if (offline()) {
+        return -MOY_NET_ENET;
+    }
+    ask_t a = { name, 0 };
+    do {
+        a.q = ++s_ask.next & 0x7fffffffu;
+    } while (a.q == 0u);
+    return esp_netif_tcpip_exec(ask_here, &a) == ESP_OK ? (int)a.q : -ENOMEM;
+}
+
+int moy_net_resolved(int q, uint32_t *ip) {
+    int st = __atomic_load_n(&s_ask.state, __ATOMIC_ACQUIRE);
+    uint32_t at = s_ask.ip;
+    if (s_ask.q != (uint32_t)q) {
+        return -EBUSY;
+    }
+    if (st == 1) {
+        *ip = at;
+    }
+    return st;
+}
+
+int moy_net_echo_open(void) {
+    if (offline()) {
+        return -MOY_NET_ENET;
+    }
+    int fd = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+    return fd >= 0 ? fd : -ENOMEM;
+}
+
+// An echo request, its payload zeros. The send is the socket's own: lwIP
+// queues it on its task and returns.
+int moy_net_echo_send(int fd, uint32_t ip, uint16_t id, uint16_t seq) {
+    struct {
+        struct icmp_echo_hdr h;
+        uint8_t data[ECHO_DATA];
+    } pkt;
+    memset(&pkt, 0, sizeof pkt);
+    ICMPH_TYPE_SET(&pkt.h, ICMP_ECHO);
+    pkt.h.id = lwip_htons(id);
+    pkt.h.seqno = lwip_htons(seq);
+    pkt.h.chksum = inet_chksum(&pkt, sizeof pkt);
+    struct sockaddr_in to = { .sin_family = AF_INET, .sin_addr.s_addr = ip };
+    return sendto(fd, &pkt, sizeof pkt, 0, (struct sockaddr *)&to, sizeof to) == sizeof pkt
+           ? 0 : -EIO;
+}
+
+// lwIP hands a raw socket the whole IPv4 packet, its header first: the
+// sender and the TTL are there, and the ICMP message after it. Any other
+// ICMP (another echo's reply, an unreachable) is passed over. Never waits
+// (MSG_DONTWAIT): 0 once nothing is left, or the socket failed.
+int moy_net_echo_recv(int fd, uint32_t ip, uint16_t id, uint16_t *seq, uint8_t *ttl) {
+    uint8_t buf[IP_HLEN + sizeof(struct icmp_echo_hdr) + ECHO_DATA + 8];
+    ssize_t n;
+    while ((n = recv(fd, buf, sizeof buf, MSG_DONTWAIT)) >= 0) {
+        const struct ip_hdr *iph = (const struct ip_hdr *)buf;
+        size_t hl = (size_t)IPH_HL(iph) * 4u;
+        const struct icmp_echo_hdr *h = (const struct icmp_echo_hdr *)(buf + hl);
+        if ((size_t)n >= hl + sizeof *h && ICMPH_TYPE(h) == ICMP_ER
+            && h->id == lwip_htons(id) && iph->src.addr == ip) {
+            *seq = lwip_ntohs(h->seqno);
+            *ttl = IPH_TTL(iph);
+            return (int)((size_t)n - hl);
+        }
+    }
+    return 0;
+}
+
+void moy_net_echo_close(int fd) {
+    close(fd);
 }
 #endif

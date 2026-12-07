@@ -1,4 +1,4 @@
-"""The input owner's guard (docs/refactor_2026-11.md, phase 5).
+"""The input owner's guard (docs/history/refactor_2026-11.md, phase 5).
 
 Four policies have one owner, runtime/shell/input_policy.py: text mode,
 cancel, back and the trackball's steps. Every surface answers the input
@@ -375,6 +375,7 @@ NO_PENDING = {
     "getcarts": "an install is no edit: its close lands one in flight",
     "jukebox": "a station is written as it is added; Add's draft is a dialog's",
     "terminal": "a shell session, not an edit: a command runs as it is entered",
+    "handbook": "a reader: its pages are built from their sources, never edited on it",
 }
 
 

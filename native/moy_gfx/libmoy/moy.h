@@ -71,6 +71,10 @@ extern "C" {
 #define MOY_FILE_NO_ROOM       (-2)
 #define MOY_FILE_FAILED        (-3)
 
+/* SPEC.md 7.3: touch(0) is the pointer, touch(1) .. touch(MOY_TOUCHES - 1)
+ * the other contacts, each in its slot from press to lift. */
+#define MOY_TOUCHES 5
+
 #define MOY_FLIP_NONE 0
 #define MOY_FLIP_X    1
 #define MOY_FLIP_Y    2
@@ -325,7 +329,7 @@ typedef struct {
     /* SPEC.md 7.3's optional input. NULL means the hardware is absent, and
      * the verbs answer accordingly: touch() reads nil, key()/keyp() read
      * false (0 for the no-argument form), textmode() is a no-op. */
-    int      (*touch)(void *user, int out_xyth[4]);          /* 0 = no pointer */
+    int      (*touch)(void *user, int i, int out_xyth[4]);   /* slot i, 0..MOY_TOUCHES-1; 0 = nil */
     int      (*key)(void *user, int code);                   /* code < 0: last typed */
     int      (*keyp)(void *user, int code);
     void     (*textmode)(void *user, int on);

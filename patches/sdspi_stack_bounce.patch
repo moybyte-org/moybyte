@@ -1,0 +1,220 @@
+diff --git a/components/esp_driver_sdspi/include/driver/sdspi_host.h b/components/esp_driver_sdspi/include/driver/sdspi_host.h
+index f049d4b..3a9f110 100644
+--- a/components/esp_driver_sdspi/include/driver/sdspi_host.h
++++ b/components/esp_driver_sdspi/include/driver/sdspi_host.h
+@@ -18,6 +18,11 @@
+ extern "C" {
+ #endif
+ 
++/// Moybyte: a transaction's command, token and CRC bytes asked on a stack the
++/// DMA cannot reach (a PSRAM one) go through the slot's own DMA-capable bounce,
++/// so the SPI driver takes no memory for them (patches/sdspi_stack_bounce.patch).
++#define SDSPI_HOST_STACK_BOUNCE 1
++
+ /// Handle representing an SD SPI device
+ typedef int sdspi_dev_handle_t;
+ 
+diff --git a/components/esp_driver_sdspi/src/sdspi_host.c b/components/esp_driver_sdspi/src/sdspi_host.c
+index e7cc3ef..77acca1 100644
+--- a/components/esp_driver_sdspi/src/sdspi_host.c
++++ b/components/esp_driver_sdspi/src/sdspi_host.c
+@@ -31,6 +31,19 @@
+ #define SDSPI_BLOCK_BUF_SIZE    (SDSPI_MAX_DATA_LEN + 4)
+ /// Maximum number of dummy bytes between the request and response (minimum is 1)
+ #define SDSPI_RESPONSE_MAX_DELAY  8
++/// Moybyte: the largest command, token or CRC buffer the bounce takes, bytes
++#define SDSPI_BOUNCE_LEN        32
++
++/// Moybyte: a transaction's own small buffers, in the slot's DMA-capable memory.
++/// The commands, tokens and CRCs below live in their caller's stack frame; on a
++/// task whose stack is PSRAM the SPI driver took an internal DMA block for each
++/// of them, per transaction, and failed the card op ESP_ERR_NO_MEM with internal
++/// memory short. transmit() moves them through this instead.
++typedef struct {
++    spi_transaction_t t;
++    uint32_t tx[SDSPI_BOUNCE_LEN / 4];
++    uint32_t rx[SDSPI_BOUNCE_LEN / 4];
++} sdspi_bounce_t;
+ 
+ /**
+  * @brief Structure containing run time configuration for a single SD slot
+@@ -60,6 +73,8 @@ typedef struct {
+     uint8_t data_crc_enabled : 1;
+     /// Intermediate buffer used when application buffer is not in DMA memory;
+     /// allocated on demand, SDSPI_BLOCK_BUF_SIZE bytes long. May be zero.
++    /// Moybyte: the bounce for a transaction the DMA cannot reach (transmit())
++    sdspi_bounce_t bounce;
+ } slot_info_t;
+ 
+ // Reserved for old API to be back-compatible
+@@ -170,6 +185,49 @@ static esp_err_t get_block_buf(slot_info_t *slot, uint8_t **out_buf)
+     return ESP_OK;
+ }
+ 
++/// Moybyte: whether a buffer goes through the bounce: the DMA cannot reach it
++/// and it fits.
++static bool bounced(const void *buf, size_t bits)
++{
++    return buf != NULL && !esp_ptr_dma_capable(buf) && (bits + 7) / 8 <= SDSPI_BOUNCE_LEN;
++}
++
++/// Moybyte: one transaction through the slot's bounce when its caller's stack
++/// is one the DMA cannot reach (a PSRAM one): the descriptor itself, which the
++/// driver's interrupt reads and which holds rx_data/tx_data, and its small
++/// buffers, so the SPI driver takes no memory for them and nothing it touches
++/// is PSRAM; as it is otherwise. The card's data blocks are block_buf's or the
++/// caller's, and pass as they are. The slot's callers are one at a time, as
++/// every function here assumes.
++static esp_err_t transmit(slot_info_t *slot, spi_transaction_t *t, bool polling)
++{
++    size_t rx_bits = t->rxlength != 0 ? t->rxlength : t->length;
++    bool own = !esp_ptr_dma_capable(t);
++    bool tx = (t->flags & SPI_TRANS_USE_TXDATA) == 0 && bounced(t->tx_buffer, t->length);
++    bool rx = (t->flags & SPI_TRANS_USE_RXDATA) == 0 && bounced(t->rx_buffer, rx_bits);
++    sdspi_bounce_t *b = &slot->bounce;
++    spi_transaction_t *u = t;
++    if (own || tx || rx) {
++        b->t = *t;
++        if (tx) {
++            memcpy(b->tx, t->tx_buffer, (t->length + 7) / 8);
++            b->t.tx_buffer = b->tx;
++        }
++        if (rx) {
++            b->t.rx_buffer = b->rx;
++        }
++        u = &b->t;
++    }
++    esp_err_t ret = polling ? spi_device_polling_transmit(slot->spi_handle, u)
++                            : spi_device_transmit(slot->spi_handle, u);
++    if (rx) {
++        memcpy(t->rx_buffer, b->rx, (rx_bits + 7) / 8);
++    } else if (u != t && (t->flags & SPI_TRANS_USE_RXDATA) != 0) {
++        memcpy(t->rx_data, b->t.rx_data, sizeof(t->rx_data));
++    }
++    return ret;
++}
++
+ /// Clock out one byte (CS has to be high) to make the card release MISO
+ /// (clocking one bit would work as well, but that triggers a bug in SPI DMA)
+ static void release_bus(slot_info_t *slot)
+@@ -179,7 +237,7 @@ static void release_bus(slot_info_t *slot)
+         .length = 8,
+         .tx_data = {0xff}
+     };
+-    spi_device_polling_transmit(slot->spi_handle, &t);
++    transmit(slot, &t, true);
+     // don't care if this failed
+ }
+ 
+@@ -194,7 +252,7 @@ static void go_idle_clockout(slot_info_t *slot)
+         .tx_buffer = data,
+         .rx_buffer = data,
+     };
+-    spi_device_polling_transmit(slot->spi_handle, &t);
++    transmit(slot, &t, true);
+     // don't care if this failed
+ }
+ 
+@@ -356,7 +414,8 @@ esp_err_t sdspi_host_init_device(const sdspi_device_config_t* slot_config, sdspi
+              __func__, slot_config->host_id + 1, slot_config->gpio_cs,
+              slot_config->gpio_cd, slot_config->gpio_wp, slot_config->gpio_wp_polarity);
+ 
+-    slot_info_t* slot = (slot_info_t*)malloc(sizeof(slot_info_t));
++    // Moybyte: DMA-capable, for its bounce
++    slot_info_t* slot = (slot_info_t*)heap_caps_malloc(sizeof(slot_info_t), MALLOC_CAP_DMA);
+     if (slot == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -576,7 +635,7 @@ static esp_err_t start_command_default(slot_info_t *slot, int flags, sdspi_hw_cm
+         .tx_buffer = cmd,
+         .rx_buffer = cmd,
+     };
+-    esp_err_t ret = spi_device_polling_transmit(slot->spi_handle, &t);
++    esp_err_t ret = transmit(slot, &t, true);
+     if (cmd->cmd_index == MMC_STOP_TRANSMISSION) {
+         /* response is a stuff byte from previous transfer, ignore it */
+         cmd->r1 = 0xff;
+@@ -629,9 +688,9 @@ static esp_err_t poll_busy(slot_info_t *slot, int timeout_ms, bool polling)
+         t_rx = SDSPI_MOSI_IDLE_VAL;
+         t.rx_data[0] = 0;
+         if (polling) {
+-            ret = spi_device_polling_transmit(slot->spi_handle, &t);
++            ret = transmit(slot, &t, true);
+         } else {
+-            ret = spi_device_transmit(slot->spi_handle, &t);
++            ret = transmit(slot, &t, false);
+         }
+         if (ret != ESP_OK) {
+             return ret;
+@@ -661,7 +720,7 @@ static esp_err_t poll_data_token(slot_info_t *slot, uint8_t *extra_ptr, size_t *
+     int64_t t_end = esp_timer_get_time() + timeout_ms * 1000;
+     do {
+         memset(t_rx, SDSPI_MOSI_IDLE_VAL, sizeof(t_rx));
+-        ret = spi_device_polling_transmit(slot->spi_handle, &t);
++        ret = transmit(slot, &t, true);
+         if (ret != ESP_OK) {
+             return ret;
+         }
+@@ -762,7 +821,7 @@ static esp_err_t start_command_read_blocks(slot_info_t *slot, sdspi_hw_cmd_t *cm
+         .tx_buffer = cmd,
+         .rx_buffer = cmd,
+     };
+-    esp_err_t ret = spi_device_polling_transmit(slot->spi_handle, &t_command);
++    esp_err_t ret = transmit(slot, &t_command, true);
+     if (ret != ESP_OK) {
+         return ret;
+     }
+@@ -831,7 +890,7 @@ static esp_err_t start_command_read_blocks(slot_info_t *slot, sdspi_hw_cmd_t *cm
+             .tx_buffer = rx_data
+         };
+ 
+-        ret = spi_device_transmit(slot->spi_handle, &t_data);
++        ret = transmit(slot, &t_data, false);
+         if (ret != ESP_OK) {
+             return ret;
+         }
+@@ -908,7 +967,7 @@ static esp_err_t start_command_write_blocks(slot_info_t *slot, sdspi_hw_cmd_t *c
+         .tx_buffer = cmd,
+         .rx_buffer = cmd,
+     };
+-    esp_err_t ret = spi_device_polling_transmit(slot->spi_handle, &t_command);
++    esp_err_t ret = transmit(slot, &t_command, true);
+     if (ret != ESP_OK) {
+         return ret;
+     }
+@@ -929,7 +988,7 @@ static esp_err_t start_command_write_blocks(slot_info_t *slot, sdspi_hw_cmd_t *c
+             .length = sizeof(start_token) * 8,
+             .tx_buffer = &start_token
+         };
+-        ret = spi_device_polling_transmit(slot->spi_handle, &t_start_token);
++        ret = transmit(slot, &t_start_token, true);
+         if (ret != ESP_OK) {
+             return ret;
+         }
+@@ -953,7 +1012,7 @@ static esp_err_t start_command_write_blocks(slot_info_t *slot, sdspi_hw_cmd_t *c
+             .length = will_send * 8,
+             .tx_buffer = tx_data,
+         };
+-        ret = spi_device_transmit(slot->spi_handle, &t_data);
++        ret = transmit(slot, &t_data, false);
+         if (ret != ESP_OK) {
+             return ret;
+         }
+@@ -969,7 +1028,7 @@ static esp_err_t start_command_write_blocks(slot_info_t *slot, sdspi_hw_cmd_t *c
+         memset(t_crc_rsp.tx_data, 0xff, 4);
+         memcpy(t_crc_rsp.tx_data, &crc, sizeof(crc));
+ 
+-        ret = spi_device_polling_transmit(slot->spi_handle, &t_crc_rsp);
++        ret = transmit(slot, &t_crc_rsp, true);
+         if (ret != ESP_OK) {
+             return ret;
+         }
+@@ -1008,7 +1067,7 @@ static esp_err_t start_command_write_blocks(slot_info_t *slot, sdspi_hw_cmd_t *c
+             .length = sizeof(stop_token) * 8,
+             .tx_buffer = &stop_token,
+         };
+-        ret = spi_device_polling_transmit(slot->spi_handle, &t_stop_token);
++        ret = transmit(slot, &t_stop_token, true);
+         if (ret != ESP_OK) {
+             return ret;
+         }

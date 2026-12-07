@@ -201,6 +201,24 @@ def test_the_fifth_run_is_refused_naming_the_oldest(tmp_path):
         "Brick Siege", "Coin Quest", "Letter Blitz"]
 
 
+def test_a_session_a_test_left_open_gives_its_row_back_after_it(tmp_path):
+    """A Junior page's audition dropped with its console holds the
+    music_editor row, which the running set cannot take: the per-test audio
+    reset (conftest's `_audio_back`) closes it, so the next test's running
+    set has every row."""
+    from runtime import audio, audio_session
+    from conftest import _audio_reset, _audio_sessions
+    if audio_session.native() is None:
+        pytest.skip("no moy_audio on this host")
+    before = _audio_sessions()
+    left = audio_session.AudioSession(audio.AudioBank.default(), "music_editor",
+                                      focus=False)
+    ws, drv, wa, wb = _two(tmp_path)
+    assert ws.procs._rows() == audio_session.SESSIONS - 1
+    _audio_reset(before)
+    assert left.h == 0 and ws.procs._rows() == audio_session.SESSIONS
+
+
 LUA_GAME = """
 N = 0
 function _update()

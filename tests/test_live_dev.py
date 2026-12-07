@@ -40,7 +40,7 @@ TABLE = [os.path.join(KERNEL, n) for n in (
     "moy_dev.c", "moy_dev_kinds.c", "moy_lease.c", "moy_devbus.c", "moy_ledc.c", "moy_lock.c",
     "moy_evq.c", "moy_super.c", "moy_screen_slot.c", "moy_vmq.c")] + [
     os.path.join(T.SPINE, "moy_htab.c"), os.path.join(INPUT, "moy_input.c"),
-    os.path.join(INPUT, "moy_hid.c")]
+    os.path.join(INPUT, "moy_hid.c"), os.path.join(INPUT, "moy_hidrep.c")]
 FAKE = os.path.join(os.path.dirname(__file__), "live_dev", "fake_lora.c")
 SPEC = "lora:rssi,snr,port:joined,fcnt,busy"
 P_LORA = 1 << 3
@@ -77,10 +77,8 @@ class _Ev(ctypes.Structure):
                 ("app", ctypes.c_char * 48), ("name", ctypes.c_char * 24)]
 
 
-def _page_lib(so, name, tmp):
-    path = os.path.join(tmp, name + ".so")
-    shutil.copy(so, path)
-    d = ctypes.CDLL(path)
+def _page_lib(so, name):
+    d = L.page_copy(so, name)
     U, I, Z, B = ctypes.c_uint32, ctypes.c_int32, ctypes.c_size_t, ctypes.c_char_p
     for fn, args, res in (
             ("moy_link_web_take", [B, Z], Z), ("moy_link_web_give", [B, Z], None),
@@ -179,8 +177,8 @@ def air():
     a.close()
 
 
-def _page(board, page_so, tmp_path, name="p"):
-    lib = _page_lib(page_so, name, str(tmp_path))
+def _page(board, page_so, name="p"):
+    lib = _page_lib(page_so, name)
     lib.moy_dev_web_kinds(SPEC.encode(), len(SPEC))
     return L.Page(board, lib, True)
 
@@ -190,8 +188,8 @@ def test_the_probe_names_the_kinds_the_board_relays(board):
     assert d["kinds"] == SPEC and d["link"] == 1
 
 
-def test_a_page_sends_and_hears_its_board_s_radio(board, page_so, tmp_path):
-    page = _page(board, page_so, tmp_path).open()
+def test_a_page_sends_and_hears_its_board_s_radio(board, page_so):
+    page = _page(board, page_so).open()
     cart = Cart(page)
     h = cart.open()
     assert h > 0
@@ -212,8 +210,8 @@ def test_a_page_sends_and_hears_its_board_s_radio(board, page_so, tmp_path):
     assert _live(board)["devs"] == "1"
 
 
-def test_a_refusal_is_answered_to_the_next_call(board, page_so, tmp_path):
-    page = _page(board, page_so, tmp_path).open()
+def test_a_refusal_is_answered_to_the_next_call(board, page_so):
+    page = _page(board, page_so).open()
     cart = Cart(page)
     h = cart.open()
     assert cart.set(h, b"fail=1") == 0
@@ -223,22 +221,22 @@ def test_a_refusal_is_answered_to_the_next_call(board, page_so, tmp_path):
     assert page.lib.moy_dev_xfer(PID, h, b"x", 1, xo, 8) == BAD
 
 
-def test_a_kind_the_board_lacks_stays_absent(board, page_so, tmp_path):
-    lib = _page_lib(page_so, "none", str(tmp_path))
+def test_a_kind_the_board_lacks_stays_absent(board, page_so):
+    lib = _page_lib(page_so, "none")
     page = L.Page(board, lib, True).open()
     cart = Cart(page)
     assert cart.open() == ABSENT
 
 
-def test_the_session_s_end_lets_the_radio_go(board, page_so, tmp_path):
-    a = _page(board, page_so, tmp_path, "a").open()
+def test_the_session_s_end_lets_the_radio_go(board, page_so):
+    a = _page(board, page_so, "a").open()
     ca = Cart(a)
     h = ca.open()
     assert ca.write(h, b"x") == 1
     _until([a], lambda: ca.read(h) == b"x")
     # a second page takes the socket over (moy_wa_take: the newer page has
     # it): the first's session ends, and with it its process's radio
-    b = _page(board, page_so, tmp_path, "b").open(
+    b = _page(board, page_so, "b").open(
         signin=lambda br: br.pair_token(board.token()))
     # (the seal client keeps one slot's keys, b's now: a's bytes are read raw)
     _until([], lambda: _ended(a))
@@ -248,8 +246,8 @@ def test_the_session_s_end_lets_the_radio_go(board, page_so, tmp_path):
     _until([b], lambda: cb.read(hb) == b"mine")
 
 
-def test_a_dropped_socket_opens_the_row_again(board, page_so, tmp_path):
-    page = _page(board, page_so, tmp_path).open()
+def test_a_dropped_socket_opens_the_row_again(board, page_so):
+    page = _page(board, page_so).open()
     cart = Cart(page)
     h = cart.open()
     assert cart.set(h, b"sf=10") == 0
@@ -264,11 +262,11 @@ def test_a_dropped_socket_opens_the_row_again(board, page_so, tmp_path):
     _until([page], lambda: cart.read(h) == b"two")
 
 
-def test_a_call_s_round_trip(board, page_so, tmp_path):
+def test_a_call_s_round_trip(board, page_so):
     """A call's answer back at the page: a set the board refuses, timed to
     the first later set that answers the refusal. Printed (the on-glass
     number is the PR's report) and bounded loosely."""
-    page = _page(board, page_so, tmp_path).open()
+    page = _page(board, page_so).open()
     cart = Cart(page)
     h = cart.open()
     times = []

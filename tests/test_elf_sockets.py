@@ -8,15 +8,8 @@ import socket
 import threading
 import time
 
+from net_ports import free_port
 from tests.test_elf_commands import built, out, term  # noqa: F401 -- the fixtures
-
-
-def _port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 def _peer(handle, port=None):
@@ -80,7 +73,7 @@ def test_nc_connects_and_carries_both_ways(term):
 
 def test_nc_listens_and_takes_one_connection(term):
     _ws, app = term
-    port = _port()
+    port = free_port()
 
     def handle(conn):
         conn.sendall(b"pong\n")
@@ -95,7 +88,7 @@ def test_nc_listens_and_takes_one_connection(term):
 
 def test_nc_reports_a_refused_connection(term):
     _ws, app = term
-    port = _port()
+    port = free_port()
     got = out(app, "elf.nc/nc 127.0.0.1 %d; echo status $?" % port)
     assert "".join(got[:-1]) == "nc: connect to 127.0.0.1 port %d: Connection refused" % port
     assert got[-1] == "status 1"
@@ -135,7 +128,7 @@ def test_the_first_socket_holds_the_radio_until_the_end(term, monkeypatch):
 def test_ctrl_c_ends_a_blocked_accept_and_sweeps_its_socket(term):
     from runtime import elf_binding, moy_sh
     _ws, app = term
-    port = _port()
+    port = free_port()
     before = elf_binding.stats()
     app.face.set_line("elf.nc/nc -l -p %d" % port)
     app.face.submit()
@@ -154,5 +147,8 @@ def test_ctrl_c_ends_a_blocked_accept_and_sweeps_its_socket(term):
     assert after["leaked"] == before["leaked"]
     assert after["swept"] >= before["swept"] + 1
     s = socket.socket()
-    s.bind(("127.0.0.1", port))         # the listening socket is gone
+    # the listening socket is gone: SO_REUSEADDR binds beside free_port's
+    # held socket, never beside one that listens
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", port))
     s.close()

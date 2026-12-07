@@ -363,6 +363,7 @@ class Wakes:
         self.service = None         # fn(pid, verb) -> service_<verb>'s answer
                                     # (the scheduler's `own`)
         self.named = None           # fn() -> the console's name (the scheduler's)
+        self.lobby = None           # fn() -> open the fullscreen OS multiplayer lobby
         self.keys = None            # fn(pid, verb, name, peer) -> key_<verb>'s
                                     # answer (the scheduler's `keys`)
         self._rbuf = None
@@ -953,6 +954,13 @@ def name():
             return got
     import ssh_service as _ssh
     return _ssh.default_name()
+
+
+def lobby():
+    """Open the fullscreen OS multiplayer lobby for the foreground game (#350).
+    Returns 1 when opened, 0 when no console lobby is attached or not in a game."""
+    fn = WAKES.lobby
+    return 1 if (fn is not None and fn()) else 0
 
 
 def _keys(verb, name, peer=None):

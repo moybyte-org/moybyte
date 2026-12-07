@@ -52,9 +52,14 @@ chip changes.
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **One app slot, no OTA** (owner, 2026-11-17). The table is a factory slot
   and the store (`boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv`).
-  The updater reports itself unavailable (`moy_ota.OtaUpdater.available()`),
-  so the console's update screen shows no update to offer, and a new image
-  goes on by cable. The store is the space after the slot. The website's
+  The release publishes its manifest as every board's; the board reads it,
+  has no slot to write, and its page's update screen says the new image
+  installs by cable, where (the site's install page with this board's
+  update image picked), and whether the store is kept (the table's layout,
+  `.claude/rules/ota.md`'s cable install); a new image goes on by cable.
+  Settings' About and the system menu's About card show the running
+  version (a beta's label names its build: "beta 2026-11-28 10:25") and
+  that this board updates by cable. The store is the space after the slot. The website's
   card offers the install, the merged image and an empty store
   (`tools/store_image.py`), and, as the C3's only update, the merged image
   as it is, which keeps the store while the table stays. The slot grew by
@@ -70,9 +75,10 @@ chip changes.
   (`native/moy_net/moy_page.h`, THE LOADER;
   `docs/web_console_online_2026-11.md` §3), a page of a few KB in the image
   that boots the pack whose whole-file digest the image names, from the
-  browser's cache or a mirror (os.moybyte.com, and a worktree build's
-  `serve.py` first), so a page load costs the board the loader and `/sync`,
-  not the pack. The board asks its release for no add-on
+  browser's cache or a mirror (os.moybyte.com, and a local build's
+  machine first: `tools/packsrv/README.md`, whose user unit serves every
+  local build's pack on port 8321 while `serve.py` does not), so a page load
+  costs the board the loader and `/sync`, not the pack. The board asks its release for no add-on
   (`zero_host.make_addon` is None where `moy_web.online()`).
 - **The fast console: its page over https, on demand.** iOS runs a page
   that came from a plain-http address with no JIT, in every browser there,
@@ -103,7 +109,7 @@ chip changes.
   - **A mirror must be https.** From the fast console the loader cannot
     fetch an `http://` mirror (mixed content), so it boots from
     os.moybyte.com, which holds the published packs, or the browser's cache.
-    A worktree build's `serve.py` mirror is http: a dev image needs an https
+    A local build's mirror on this machine is http: a dev image needs an https
     mirror named in its build (`MOYBYTE_WEB_MIRRORS`) for a phone.
   - **When the door closes** (a phone locked past the grace, a reboot), the
     page cannot fall back to http: it says "The fast console closed" and
@@ -212,13 +218,21 @@ chip changes.
 - The UART0 REPL (TX GPIO21, RX GPIO20) stays on as the recovery console for
   an image whose USB has wedged.
 - On a Super Mini the LED is GPIO8 (active LOW), a strapping pin.
+- **Button Mode** (`device/zero_button.py`, whose header is the protocol):
+  three taps of `BOOT` (GPIO9) within 1.5 s stop the store host or the setup
+  access point and make the board a one-button wireless controller on the
+  console link's port 42, its LED (GPIO8) blinking what the host says. A 5 s
+  hold of `BOOT`, or `RST`, restarts the store host. The XIAO has the same
+  mode on its own pins.
 - **A Super Mini's antenna is mismatched on many boards**: at full transmit
   power the access point never answers its authentication, and a join fails
   with reason 2 (`AUTH_EXPIRE`) where a lower power joins. The kernel's WiFi
   driver steps the power down by itself after such a refusal and remembers,
   per network, the power that got an address, so a board pays the search once
   (`native/moy_net/moy_net.h`, the station's transmit power). A board whose
-  antenna is fine joins at full power as any other does.
+  antenna is fine joins at full power as any other does. A board that joined
+  lower sends its radio link's frames at 1 Mbps, the only rate a console
+  heard from one (`docs/netplay_v1.md` §4).
 
 ## Free pins
 

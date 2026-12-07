@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+import glass
 from glass import needs, check
 from on_glass import (cart_up, WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, rest_holders,
                       station_up, wasm_run)
@@ -26,8 +27,10 @@ def pkg_installs_a_cart_from_the_carts_repo(board, ident="teapot"):
     assert st == 0 and "carts" in out[-1], out
     st, out = _sh(board, "pkg list", timeout=60)
     assert st == 0 and any(l.split()[0] == ident for l in out), out
+    n0 = len(board.lines)
     st, out = _sh(board, "pkg install -y %s" % ident, timeout=600)
-    assert st == 0 and ("%s " % ident) in out[-1] and "installed" in out[-1], out
+    why = [l for l in board.lines[n0:] if l.startswith("Moybyte carts")]
+    assert st == 0 and ("%s " % ident) in out[-1] and "installed" in out[-1], (out, why)
     print("pkg install:", out[-1])
     folders = board.pyval("[str(c.get('path', '')).rsplit('/', 1)[-1] for c in ws.carts.all]",
                           strict=True)
@@ -111,6 +114,72 @@ def ble_stops_and_starts_again(board, cycles=3, dwell=3.0):
         _ble_up_and_working(board, ble)
 
 
+def _image_budget(board_dir):
+    """(links, peers) the central's budget in the image this tree built for
+    the board (moy_ble_task.c, THE BUDGET): its sdkconfig's NimBLE
+    connections, capped by the board's MOY_INPUT_BLE_LINKS, and its bonds;
+    None where the tree holds no build."""
+    import glob
+    import os
+    import re
+    found = sorted(glob.glob(os.path.join(board_dir, ".build", "micropython", "ports", "esp32",
+                                          "build-*", "sdkconfig")))
+    if not found:
+        return None
+    sdk = open(found[0]).read()
+    conns = int(re.search(r"^CONFIG_BT_NIMBLE_MAX_CONNECTIONS=(\d+)", sdk, re.M).group(1))
+    bonds = int(re.search(r"^CONFIG_BT_NIMBLE_MAX_BONDS=(\d+)", sdk, re.M).group(1))
+    header = "".join(open(h).read() for h in glob.glob(os.path.join(board_dir, "boards", "*",
+                                                                    "mpconfigboard.h")))
+    cap = re.search(r"#define MOY_INPUT_BLE_LINKS\s+\((\d+)\)", header)
+    links = min(conns, int(cap.group(1))) if cap else conns
+    return min(links, 4), min(bonds, 4)
+
+
+def ble_budget_reads_as_built_and_the_picker_scans(board, board_dir, timeout=20.0):
+    """moy_hid.h's SEVERAL PERIPHERALS on glass: the central's budget (links
+    at once, peripherals paired) is the image's NimBLE configuration's, and
+    the picker's scan runs and ends without dropping a link the board holds.
+    It pairs and forgets nothing, and leaves BLE as it found it: a host it
+    started is stopped again (the SRAM checks after it measure the radio's
+    start from the board's own state)."""
+    ble = _ble(board)
+    was_up = board.pyval("bool(%s.available)" % ble, strict=True)
+    if not was_up:
+        assert board.pyval("%s.start()" % ble, timeout=30, strict=True) is True
+    try:
+        _budget_and_picker(board, ble, board_dir, timeout)
+    finally:
+        if not was_up:
+            board.pyval("%s.stop()" % ble, timeout=30)
+
+
+def _budget_and_picker(board, ble, board_dir, timeout):
+    _ble_up_and_working(board, ble)
+    want = _image_budget(board_dir)
+    got = tuple(board.pyval("%s.budget" % ble, strict=True))
+    print("ble budget: links %d, paired %d (image %r)" % (got + (want,)))
+    if want is not None:
+        assert got == want, (got, want)
+    if not board.pyval("%s.settings_status()[0]" % ble, strict=True):
+        pytest.skip("Bluetooth input is off in this board's Settings: no scan to run")
+    links = board.pyval("%s.links" % ble, strict=True)
+    assert board.pyval("%s.discover_devices()" % ble, strict=True) is True
+    end = time.time() + timeout
+    seen = set()
+    while time.time() < end:
+        seen.add(board.pyval("%s.settings_status()[1]" % ble, strict=True))
+        if "scanning" in seen and seen - {"scanning"} and \
+                board.pyval("%s.settings_status()[1]" % ble, strict=True) != "scanning":
+            break
+        board.drain(0.5)
+    status = board.pyval("%s.settings_status()" % ble, strict=True)
+    devices = board.pyval("%s.settings_devices()" % ble, strict=True)
+    print("ble picker: states %r, then %r, %d listed" % (sorted(seen), status[1], len(devices)))
+    assert "scanning" in seen and status[1] != "scanning" and status[4] is None, (seen, status)
+    assert board.pyval("%s.links" % ble, strict=True) >= links
+
+
 def wasm_load_unload_under_flush_and_wifi(board, paths, loops=200):
     """Guard 4: load / key check / instantiate / call / unload, `loops` times
     over, while a cart animates every frame and the WiFi radio is up -- the
@@ -127,7 +196,7 @@ def wasm_load_unload_under_flush_and_wifi(board, paths, loops=200):
 
         r = wasm_run(board, paths["hello"], "step", (20000,), loops=loops,
                      during=_frames)
-        drew = board.state()["frames"] - seen["f0"]
+        drew = board.state(keys=("frames",))["frames"] - seen["f0"]
         board.leave_cart()
         print("\nWASM %d load/unload passes under a live cart + WiFi: %d us, "
               "load %d..%d us, %d frames drawn meanwhile"
@@ -194,6 +263,12 @@ def test_the_clock_syncs_when_the_network_comes_up(board):
 @check("radio")
 def test_bluetooth_stops_and_starts_again(board):
     ble_stops_and_starts_again(board)
+
+
+@needs("console", "ble")
+@check("radio")
+def test_bluetooth_budget_is_the_images_and_the_picker_scans(board):
+    ble_budget_reads_as_built_and_the_picker_scans(board, str(glass.BOARD_DIR))
 
 
 @needs("console", "wasm", "http")

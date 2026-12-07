@@ -29,6 +29,7 @@ class moy_play_info_t(_c.Structure):
         ("id", _c.c_char * 24),
         ("fit", _c.c_uint32 * 5),
         ("stuck", _c.c_bool),
+        ("say", _c.c_int8),
     ]
 
 
@@ -115,7 +116,16 @@ class moy_match_peer_t(_c.Structure):
         ("name", _c.c_char * 24),
         ("board", _c.c_char * 16),
         ("cart", _c.c_char * 121),
+        ("cart_id", _c.c_char * 48),
+        ("cart_version", _c.c_uint32),
+        ("lobby_id", _c.c_uint32),
+        ("cart_size", _c.c_uint32),
+        ("have", _c.c_uint8),
+        ("want", _c.c_uint8),
         ("state", _c.c_uint8),
+        ("proto", _c.c_uint8),
+        ("rssi", _c.c_int8),
+        ("has_rssi", _c.c_bool),
         ("seen", _c.c_uint32),
         ("used", _c.c_bool),
         ("hz", _c.c_uint8),
@@ -206,6 +216,10 @@ class moy_lockstep_t(_c.Structure):
         ("slew_ms", _c.c_int32),
         ("peer_mac", _c.c_uint8 * 6),
         ("bound", _c.c_bool),
+        ("local_paused", _c.c_bool),
+        ("peer_paused", _c.c_bool),
+        ("peer_heard_at", _c.c_uint32),
+        ("lobby_id", _c.c_uint32),
     ]
 
 
@@ -226,10 +240,41 @@ class moy_match_port_t(_c.Structure):
         ("drops", _c.c_uint32),
         ("sent", _c.c_uint32),
         ("refused", _c.c_uint32),
+        ("heard", _c.c_uint32),
+        ("has_heard", _c.c_bool),
+        ("anchored", _c.c_uint32),
+        ("has_anchor", _c.c_bool),
+        ("anchor_one", _c.c_bool),
+        ("anchor_mac", _c.c_uint8 * 6),
+        ("closed", _c.c_bool),
         ("budget", moy_match_budget_t),
         ("mac", (_c.c_uint8 * 6) * 4),
         ("len", _c.c_uint8 * 4),
         ("data", (_c.c_uint8 * 240) * 4),
+    ]
+
+
+class moy_lobby_t(_c.Structure):
+    _fields_ = [
+        ("role", _c.c_uint8),
+        ("id", _c.c_uint32),
+        ("host_mac", _c.c_uint8 * 6),
+        ("guest_mac", _c.c_uint8 * 6),
+        ("has_guest", _c.c_bool),
+        ("guest_ready", _c.c_bool),
+        ("joined", _c.c_bool),
+        ("host_saw_ready", _c.c_bool),
+        ("closed", _c.c_bool),
+        ("full", _c.c_bool),
+        ("host_ch", _c.c_uint8),
+        ("guest_hz", _c.c_uint8),
+        ("host_name", _c.c_char * 24),
+        ("guest_name", _c.c_char * 24),
+        ("cart_id", _c.c_char * 48),
+        ("cart_version", _c.c_uint32),
+        ("cart_size", _c.c_uint32),
+        ("heard_at", _c.c_uint32),
+        ("note", _c.c_char * 48),
     ]
 
 
@@ -242,6 +287,7 @@ class moy_match_io_t(_c.Structure):
         ("channel", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_int)),
         ("say", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_char_p)),
         ("ctx", _c.c_void_p),
+        ("last_rssi", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p, _c.POINTER(_c.c_int8))),
     ]
 
 
@@ -281,7 +327,9 @@ class moy_match_t(_c.Structure):
         ("ports", moy_match_port_t * 8),
         ("act", _c.c_uint8),
         ("act_cart", _c.c_char * 121),
+        ("act_why", _c.c_char * 48),
         ("error", _c.c_char * 48),
+        ("lobby", moy_lobby_t),
         ("world_check", _c.c_bool),
         ("rate", _c.c_uint8),
         ("hold", _c.c_bool),
@@ -291,6 +339,21 @@ class moy_match_t(_c.Structure):
         ("probe_at", _c.c_uint8),
         ("tuned_at", _c.c_uint32),
         ("away", _c.c_bool),
+        ("follow_mac", _c.c_uint8 * 6),
+        ("follow_ch", _c.c_uint8),
+        ("follow_at", _c.c_uint32),
+        ("follow_heard", _c.c_bool),
+        ("glance", _c.c_bool),
+        ("rest", _c.c_uint8),
+        ("glance_due", _c.c_uint32),
+        ("held_n", _c.c_uint8),
+        ("held_len", _c.c_uint8 * 4),
+        ("held", (_c.c_uint8 * 244) * 4),
+        ("split_ch", _c.c_uint8),
+        ("split_name", _c.c_char * 24),
+        ("split_at", _c.c_uint32),
+        ("company_at", _c.c_uint32),
+        ("company_known", _c.c_bool),
         ("ports_budget", moy_match_budget_t),
         ("beam", _c.c_void_p),
         ("frame_max", _c.c_uint16),

@@ -67,7 +67,7 @@
 // carries the record, MOY_EVQ_FD and MOY_EVQ_VERSION from here.
 //
 // TIMERS. The kernel's timers are the one scheduler of every tier
-// (docs/refactor_2026-11.md, decision 1): a Python process's every, after
+// (docs/history/refactor_2026-11.md, decision 1): a Python process's every, after
 // and alarm (runtime/system/moybyte.py's Wakes), a Lua app's and a Lua
 // service's (native/moycore/moycore_moybyte.h), a compiled program's moy_every
 // and moy_after (docs/os_2026-11/processes.md section 1). A queue holds

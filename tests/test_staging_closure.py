@@ -107,8 +107,11 @@ NATIVE = {
     # every board, the Zero's too (its board.toml says why). moy_elf, the
     # native tier, stages on every console and not on the Zero. moy_usbdisk,
     # USB mass storage, is the T-Deck's and the Waveshare P4's alone (each
-    # other board.toml says why it denies it). moy_leds, the `leds` device API, stages on every
+    # other board.toml says why it denies it); moy_usb, the USB host and the
+    # OTG PHY's owner the drive stands on, is the P4s' and the T-Deck's. moy_leds, the `leds` device API, stages on every
     # board, the Zero's too; a board with no bar reports none (its hooks are weak).
+    # moy_pages, big PSRAM blocks of scattered pages, stages on every board; one
+    # with no window (no PSRAM, or no MOY_PAGES_WINDOW_KIB) reports None.
     #
     # The same shared usermods, plus this board's own panel backend -- and
     # NONE of the fork's lvgl/lcd_bus family, which is the point of the port.
@@ -120,7 +123,7 @@ NATIVE = {
                        "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                        "moy_spine", "moy_kernel", "moy_play", "moy_glass", "moy_input",
                        "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
-                       "moy_usbdisk"},
+                       "moy_usbdisk", "moy_usb", "moy_pages"},
     # The P4 has no banded flush to feed -- DPI scans PSRAM continuously -- so
     # it denies moy_flush; moy_audio drives its ES8311 (#82). moy_sd brings its TF card up on
     # SDMMC slot 0 under the store's card volume.
@@ -132,7 +135,7 @@ NATIVE = {
            "moy_ppa", "moy_c6", "moy_usb", "moy_prof", "moy_wasm", "moy_elf",
            "moy_serial", "moy_png", "moy_index", "moy_store", "moy_spine", "moy_kernel", "moy_play",
            "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media",
-           "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_usbdisk"},
+           "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_usbdisk", "moy_pages"},
     # The Guition P4 (2026-09-06): the Waveshare's set less moy_usbdisk, because the
     # P4 modules are the SILICON tier (native/p4, a second board.toml
     # source) since the day this board became their second consumer -- it
@@ -142,7 +145,8 @@ NATIVE = {
                    "moy_dsi", "moy_ppa", "moy_c6", "moy_usb", "moy_prof",
                    "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                    "moy_spine", "moy_kernel", "moy_play", "moy_sd", "moy_glass", "moy_input",
-                   "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds"},
+                   "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
+                   "moy_pages"},
     # The Guition denies moy_audio for now (stage 5 of its bring-up, see its
     # board.toml), and with it moy_media; moy_sd opens its TF card on SPI3; moy_axs is its board-authored QSPI panel backend,
     # and moy_flush is the engine under it.
@@ -150,7 +154,7 @@ NATIVE = {
                    "moy_flush", "moy_axs", "moy_prof", "moy_wasm", "moy_elf", "moy_serial",
                    "moy_png", "moy_index", "moy_store", "moy_spine", "moy_kernel", "moy_play",
                    "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree",
-                   "moy_sh", "moy_ssh", "moy_tty", "moy_leds"},
+                   "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_pages"},
     # The Zero is HEADLESS (#41): no panel, no touch, no frame loop, no carts
     # running on it. Besides the store, the kernel's entry (a serial-only
     # floor), moy_net, the links its webhost serves, and the terminal over SSH
@@ -160,7 +164,7 @@ NATIVE = {
     # drift behind the board serving it. Every other one is denied in its
     # board.toml, each with the hardware or the workload that is missing.
     "zero": {"moy_web", "moy_store", "moy_spine", "moy_net", "moy_kernel",
-             "moy_sh", "moy_tty", "moy_ssh", "moy_leds"},
+             "moy_sh", "moy_tty", "moy_ssh", "moy_leds", "moy_pages"},
     "web": {"moy_gfx", "moy_lua", "moy_audio", "moycore", "moy_png", "js",
             "jsffi", "moy_index", "moy_store", "moy_spine", "moy_glass",
             "moy_input", "moy_net", "moy_kernel", "moy_play", "moy_app", "moy_ui",
@@ -767,18 +771,24 @@ def test_the_zero_stages_the_sync_stack_and_nothing_that_draws():
     could not travel. Every name below is a feature, not a dependency detail.
 
     The negative half is what makes two OTA slots fit in 8MB: a module that
-    draws is a module this board pays for twice and never calls.
+    draws is a module this board pays for twice and never calls. The store's
+    umbrella (`moy_carts`) and the leaves only it imports are a console's
+    editor, shelf and on-glass undo: a Zero imports each name from its leaf,
+    and every module it stages is made at its start in a C3's 64 KB heap
+    (tests/test_zero_heap.py).
     """
     staged = set(board_config.staged_modules(ZERO, ROOT))
     for name in ("moy_sync.py", "moy_fs.py",          # the 3.4 RPC
-                 "moy_carts.py", "moyimg.py",         # #108 files sync
-                 "moy_store_base.py", "moy_seed.py",  # ...and the store's own
-                 "moy_docs.py", "moy_pack.py",        # ...its documents and archive
-                 "moy_journal.py",                    # the store of record
+                 "moy_store_base.py",                 # #108 files sync: the layout
+                 "moy_seed.py", "moy_docs.py",        # ...the store's seed and documents
                  "ticks.py",                          # the transport's clock leaf
                  "moy_webhost.py",
                  "moy_ota.py"):                       # #53, wired 2026-08-29
         assert name in staged, "the Zero no longer stages %s" % name
+    for name in ("moy_carts.py", "moy_pack.py", "moyimg.py", "moy_journal.py"):
+        assert name not in staged, (
+            "the Zero stages %s, the console's store umbrella or a leaf only it "
+            "imports: import the name from its leaf" % name)
     # The transport is the kernel's (native/moy_net): the setup form, the
     # store host and /gpio over its webhost.
     assert "moy_webserver.py" not in staged
@@ -803,7 +813,10 @@ def test_the_two_boards_differ_by_exactly_the_presentation_tier():
     tdeck = set(board_config.denials(TDECK))
     p4 = set(board_config.denials(P4))
     assert tdeck - p4 == {"wm_windowed.py", "wm_desk.py", "wm_chrome.py", "wm_parts.py", "wm_route.py", "wm_paint.py", "wm_overlays.py",
-                         "wm_strip.py", "wm_strip_ui.py", "desk_ui.py", "editor_desk.py"}, (
+                         "wm_strip.py", "wm_strip_ui.py", "desk_ui.py", "editor_desk.py",
+                         "junior.py", "junior_rules.py", "junior_map.py",
+                         "junior_paint.py", "junior_music.py", "junior_kinds.py",
+                         "junior_hints.py", "junior_pics.py"}, (
         "the S3 denies these and the P4 does not: %s" % sorted(tdeck - p4))
     assert p4 - tdeck == set(), (
         "the P4 denies modules the S3 stages: %s" % sorted(p4 - tdeck))

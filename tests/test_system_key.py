@@ -254,22 +254,16 @@ def _key(drv, name):
     drv.frame(_DT)
 
 
-def test_options_is_the_cards_second_page_and_esc_goes_back(tmp_path):
+def test_a_handhelds_card_leaves_the_settings_to_the_bar_over_it(tmp_path):
+    """Over a handheld's game the card has no Options: the bar shows over
+    it, its system menu and control center the console's settings."""
     ws, drv = _game(tmp_path)
     drv.system_key()
     drv.frame(_DT)
     assert ws.pause.rows == ws.pause.HAND_ITEMS     # a handheld's card: Minimise second
-    for _ in range(3):
-        _key(drv, "down")
-    _key(drv, "a")
-    assert ws.pause.open and ws.pause.page == 1
-    v0 = ws.settings_layer.level("volume")[0]
-    _key(drv, "left")
-    drv.frame(_DT)
-    assert ws.settings_layer.level("volume")[0] == v0 - 1, "Options' Volume steps"
-    drv.escape()
-    assert ws.pause.open and ws.pause.page == 0
-    ws.settings_layer.set_level("volume", v0)
+    assert "Options" not in ws.pause.rows and ws.pause.shows_bar()
+    assert ws.bar_layer.cell("pause", "menu") is not None
+    assert ws.bar_layer.cell("pause", "control") is not None
 
 
 def test_restart_runs_the_cart_from_the_top(tmp_path):
@@ -312,7 +306,7 @@ def test_quit_leaves_for_the_caller(tmp_path):
     ws, drv = _game(tmp_path)
     drv.system_key()
     _frames(drv, 1)                     # the card's first frame: its rows are stops
-    for _ in range(4):
+    for _ in range(3):
         _key(drv, "down")
     _key(drv, "a")
     assert not ws.pause.open and ws.screen != "desktop"
@@ -322,12 +316,13 @@ def test_a_tap_on_an_item_chooses_it_and_outside_resumes(tmp_path):
     ws, drv = _game(tmp_path)
     drv.system_key()
     _frames(drv, 3)
-    b = ws.pause._host.box("Options")
+    b = ws.pause._host.box("Restart")
     drv.click(b[0] + b[2] // 2, b[1] + b[3] // 2)
     _frames(drv, 2)                     # the tap lands, then the row answers
-    assert ws.pause.page == 1
-    drv.escape()
-    _frames(drv, 2)
+    assert not ws.pause.open and ws.run.player.cart_error is None
+    drv.system_key()
+    _frames(drv, 3)
+    assert ws.pause.open
     drv.click(1, 1)
     _frames(drv, 2)
     assert not ws.pause.open
@@ -530,6 +525,35 @@ def test_the_card_menu_covers_its_point_only_to_show_whole(tmp_path):
         ws.sysmenu.close()
         _frames(drv)
     assert covered, "a point mid-glass has room for the menu on neither side"
+
+
+def test_the_frames_stops_list_every_rows_hit_box(tmp_path):
+    """`api_stop_box` walks the last frame's stops by index: each row the
+    menu shows is among them with the box `api_hit_box` names, and the
+    walk ends past the last."""
+    ws = build_ws(tmp_path)
+    _moy(ws)
+    drv = make_drv(ws)
+    _frames(drv)
+    drv.system_key()
+    _frames(drv, 3)
+    ctx = ws.menu_ui._host.ctx
+    stops = []
+    while True:
+        got = ui_draw._C.api_stop_box(ctx, len(stops))
+        if got is None:
+            break
+        stops.append(got)
+    assert stops and ui_draw._C.api_stop_box(ctx, -1) is None
+    shown = 0
+    for it in ws.sysmenu.items:
+        if it[0] != "item":
+            continue
+        b = ui_draw._C.api_hit_box(ctx, it[4])
+        if b is not None and b[3] > 0:
+            shown += 1
+            assert any(tuple(s[:4]) == tuple(b) for s in stops), it[4]
+    assert shown
 
 
 def test_the_look_card_takes_taps_on_its_rows_and_closes_outside(tmp_path):

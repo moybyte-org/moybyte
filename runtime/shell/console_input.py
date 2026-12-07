@@ -17,9 +17,13 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 `ws.router`; the state it reads is created in console.py's `_init_state`.
 """
 
-from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _MODS_AT
+from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, SUPER as _SUPER, MODS_AT as _MODS_AT
+from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN, KEY_LEFT as _KEY_LEFT, KEY_RIGHT as _KEY_RIGHT
+from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
+from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
+from input_policy import LONG_PRESS_MS
 import ui_draw as _ui_draw
 
 
@@ -33,16 +37,29 @@ class InputRouter:
         self.ws = ws
 
     _start_down = 0               # when the console's key went down; 0: not armed
+    _start_chord = False          # it stepped the screens and is still held
     _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
+    _press_ev = 0                 # this frame's key event where it is new, else 0
+    _sec = 0                      # the secondary button held last frame
+    _hold_ms = -1                 # a finger's press held still: its ms held (-1 none)...
+    _hold_x = _hold_y = 0         # ...where it went down
+    _crows = None                 # the contacts a cart's slots read (_publish_contacts)
 
     def handle_input(self):
-        """The frame's keys, routed (`_route_keys`), between two looks at the
-        keyboard's mode (`InputPolicy.sync`, a change applied, nothing done
-        otherwise): before, for what the last frame's draw moved (a field
+        """Two fingers read first (`TwoFingers.frame`: the wheel and the
+        zoom they make, the press they take), and a sideways swipe along the
+        top bar (`Screens.swipe`), then the frame's keys, routed
+        (`_route_keys`), between two looks at the keyboard's mode
+        (`InputPolicy.sync`, a change applied, nothing done otherwise): before, for what the last frame's draw moved (a field
         focused, a cart's `textmode()`), so the surface reads its keys in its
         mode; after, for what the keys moved, so the key that took a text
         surface is swallowed by the switch."""
         ws = self.ws
+        ws.fingers.frame()
+        scr = ws.screens
+        p = ws.pointer
+        if scr.swiping or (p is not None and p.click):
+            scr.swipe()                 # a frame with no press and no swipe asks nothing
         policy = ws.input_policy
         policy.sync()
         self._route_keys()
@@ -89,15 +106,31 @@ class InputRouter:
         # held START_HOLD_MS it opens the task manager, and its release is
         # spent. Another key going down while it is held spends it too (a
         # chord), as the host's Super does. On a T-Deck a tap inside a field
-        # is its cancel (`InputPolicy.cancel`).
+        # is its cancel (`InputPolicy.cancel`). Held with a tab key (a pad's
+        # L or R types one) it steps the screens (`Screens.step`), and each
+        # tab key after, while it stays held, steps again; held with
+        # Backspace it is back (`_start_step`).
+        # The on-screen keyboard's grid takes a gamepad's buttons while it
+        # shows, Start (its Enter) and Select (its Hide) included.
+        if ws.osk.handle_keys(i):
+            return
         if i.pressed("start"):
             desk = ws.built_editor_desk
             if desk is not None and i.held("select") and desk.select_start():
                 return                  # the desk Editor's Select+Start: Play
             self._start_down = _ticks_ms() or 1
             return
+        if self._start_chord:
+            if i.held("start"):
+                self._start_step(i)
+                return
+            self._start_chord = False
         if self._start_down:
             if i.held("start"):
+                if self._start_step(i):
+                    self._start_down = 0
+                    self._start_chord = True
+                    return
                 if i.last_key or i.any_pressed():
                     self._start_down = 0        # a chord: the key does nothing
                 elif _ticks_diff(_ticks_ms(), self._start_down) >= START_HOLD_MS:
@@ -109,7 +142,7 @@ class InputRouter:
                 if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
                     ws.system_key()
                 return
-        if self._alt_tab(i):
+        if self._alt_tab(i) or self._window_key(i) or (i.typed == 0x08 and self._backspace(i)):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -140,6 +173,11 @@ class InputRouter:
         # (`nav`), Shift extending the selection; the step is theirs alone.
         if pressed and self._caret_step(i):
             return
+        d = self._tab_key(i)
+        if d and policy.tab_step(d, chord=not i.typed):
+            return
+        if self._press_ev and self._caret_jump(self._press_ev):
+            return
         if (pressed or i.last_key or getattr(i, "wheel_y", 0) or getattr(i, "wheel_x", 0)
                 or getattr(i, "pointer_buttons", 0)):
             if not kc and not ws.wm.popover_takes_keys():
@@ -151,7 +189,8 @@ class InputRouter:
                     # it pressed was a popover's change the WM paints alone
                     # (`popover_touch`) -- a bar widget opening its popover.
                     ws._press_owed = True
-        # Undo journal (Stage 7): activity in an EDITOR TAB (re)arms the idle
+        # Undo journal (Stage 7): activity in an EDITOR TAB that holds the keys
+        # (a playtest beside it or not) (re)arms the idle
         # autosave-commit debounce -- frame() fires the durable commit once the kid
         # stops for _edit_debounce_ms, so the store write lands in a gap. Marked
         # here (before routing) so it tracks the last keystroke regardless of who
@@ -161,7 +200,7 @@ class InputRouter:
         # mid-stroke.
         if ((i.last_key or pressed)
                 and (ws.editor_app.tab in COMMIT_TABS or ws.editor_app.tab in THEME_TABS)
-                and ws.wm.top_is("menu")):
+                and ws.wm.input_kind() == "menu"):
             ws.history.edit_ms = _ticks_ms()
         # Ctrl+Z and Ctrl+Y are the bar's UNDO and REDO on every Editor tab:
         # its own steps, then the journal's (`history_router`).
@@ -195,6 +234,11 @@ class InputRouter:
                 back = policy.holder()
         if policy.typed_escape(i):
             return
+        # A menu holding the keys (the system menu, the pause menu, the
+        # delete confirm, About) spends what it takes: the run under it,
+        # which reads the frame's input on its own, never sees the A that
+        # chose a row and closed the menu.
+        menu = ws.modal_layer() is not None or ws.about
         for layer in ws.wm.visible_stack_rev():
             if back is not None and layer is ws.content_layer():
                 if (policy.takes_stop(policy.holder()) if back is True
@@ -202,6 +246,8 @@ class InputRouter:
                     policy.back()
                     return
             if layer.handle_input(i):
+                if menu:
+                    i.spend_edges()
                 if getattr(layer, "leave_asked", False):
                     layer.leave_asked = False         # the app's own way out (a page's button)
                     policy.back()
@@ -215,14 +261,83 @@ class InputRouter:
     def handle_pointer(self):
         """The frame's pointer, routed (`_route_taps`), then a look at the
         keyboard's mode for what a tap moved (a field tapped, a surface
-        left), so it holds from the next key on."""
+        left), so it holds from the next key on. A tap while the on-screen
+        keyboard's Hide holds it hidden lets it show again at that look
+        (`Osk.tapped`): its layer is in no stack while hidden."""
         ws = self.ws
+        p = ws.pointer
+        if ws.osk.hidden and p is not None and p.click:
+            ws.osk.tapped()
+        sec = getattr(ws.input, "pointer_buttons", 0) & _PB_SECONDARY
+        if sec and not self._sec and ws.pointer is not None:
+            ws.input_policy.context(ws.pointer.x, ws.pointer.y)
+        self._sec = sec
+        self._long_press()
         self._route_taps()
         ws.input_policy.sync()
 
+    def _publish_contacts(self, tp):
+        """The frame's contacts for a cart's touch(1)..touch(4) (moy_input.h,
+        CART SLOTS): `ws.input.game_contacts`, rows [x, y, id, flags] kept
+        here, and `game_contacts_n` of them. Each but the pointer's (PRIMARY,
+        touch(0)) is mapped into the game's canvas as the pointer is, and
+        marked C_OUT where it is not the game's: off the game's picture, on a
+        touch pad control, or while a desk window other than the game's has
+        the pointer. The run's slots take it from there (the Player, or
+        native/moy_play for a run the kernel drives)."""
+        ws = self.ws
+        inp = ws.input
+        rows = self._crows
+        if rows is None:
+            rows = self._crows = [[0, 0, 0, 0] for _ in range(_CONTACTS)]
+        n = inp.contacts(ws.pointer, rows)
+        if n:
+            wm = ws.wm
+            live = wm.player_has_pointer() if wm.has_desk else True
+            pad = tp.on
+            for i in range(n):
+                r = rows[i]
+                f = r[3]
+                if f & _C_PRIMARY:
+                    continue
+                x = r[0]
+                y = r[1]
+                if not live or (pad and tp.holds(r[2])) or not wm.game_has(x, y):
+                    r[3] = f | _C_OUT
+                r[0], r[1] = wm.game_xy(x, y)
+        inp.game_contacts = rows
+        inp.game_contacts_n = n
+
+    def _long_press(self):
+        """A finger -- touch the input in use; a mouse has its right
+        button -- held within the tap's slop of where it went down for
+        `LONG_PRESS_MS` asks for the menu of what is there, as the right
+        button does (`InputPolicy.context`); the surface whose menu opens
+        ends the press untapped. Timed on the frames' input it holds
+        through."""
+        ws = self.ws
+        p = ws.pointer
+        if p is None or not p.down or _ui_draw.input_kind() != "touch" or ws.tpad.grab:
+            self._hold_ms = -1
+            return
+        if p.click:
+            self._hold_x, self._hold_y, self._hold_ms = p.x, p.y, 0
+            return
+        if self._hold_ms < 0:
+            return
+        slop = 4 * ws.layout.fs + 2
+        if abs(p.x - self._hold_x) > slop or abs(p.y - self._hold_y) > slop:
+            self._hold_ms = -1
+            return
+        self._hold_ms += ws.frame_state.frame_dt_ms
+        if self._hold_ms < LONG_PRESS_MS:
+            return
+        self._hold_ms = -1
+        ws.input_policy.context(self._hold_x, self._hold_y)
+
     def _route_taps(self):
         # Router (docs/history/shell_layers_refactor_v1.md §3): publish the game-space pointer
-        # (so a cart's touch()/mouse() reads the 320x240 viewport, not the panel, #39),
+        # (so a cart's touch() reads the 320x240 viewport, not the panel, #39),
         # then walk the z-ordered stack top -> bottom and let the first layer that
         # claims the tap handle it. A modal overlay (About / system menu) sits above the
         # content, so it consumes the tap (and clears the game pointer's tap so a running
@@ -247,6 +362,20 @@ class InputRouter:
             _pf[5] = 0
         self._tick_pointer_dt(p)
         px, py, click = p.x, p.y, p.click
+        # The touch pad beside a game (touch_pad.py) takes a press on its
+        # controls, and that press to its release, before the game or any
+        # layer sees it; the other fingers' presses on it come first.
+        tp = ws.tpad
+        if tp.on:
+            tp.others()
+        self._publish_contacts(tp)
+        if tp.on and tp.take(px, py, click, p.down):
+            ws._ptr_was_down = p.down
+            ws._ptr_last_x = px
+            ws._ptr_last_y = py
+            if _perf:
+                ws._pf_ptr[0] = _ticks_diff(_ticks_us(), _pt0)
+            return
         # Windowed WM (#73): while a window OTHER than the playtest holds input
         # focus, the game-space pointer publishes with click/down stripped, so a
         # background running cart never eats the taps meant for the editor beside
@@ -341,7 +470,7 @@ class InputRouter:
         ws.history.pointer_down = p.down
         if (click or p.down) and (ws.editor_app.tab in COMMIT_TABS
                                   or ws.editor_app.tab in THEME_TABS) \
-                and ws.wm.top_is("menu"):
+                and ws.wm.input_kind() == "menu":
             ws.history.edit_ms = _ticks_ms()
         # THE APP BAR CONTRACT, input half (docs/app_api_v1.md): a tap in a
         # REGISTERED app's bar band belongs to the bar, and the router routes it
@@ -446,7 +575,7 @@ class InputRouter:
         # Shift held extends the selection, as SELECT mode does.
         select = True if getattr(ws.input, "mods", 0) & _SHIFT else None
         view = ws.editor_app.tab
-        if (ws.wm.top_is("menu") and view in ("code", "theme_config")    # Stage 6d
+        if (ws.wm.input_kind() == "menu" and view in ("code", "theme_config")
                 and ws.editor is not None):
             cl = ws.code_layer if view == "code" else ws.theme_config_layer
             cl.stop_autoscroll()
@@ -694,7 +823,7 @@ class InputRouter:
         else over them: the bar's keys are the pause menu's to share."""
         ws = self.ws
         return (ws.pause.open and ws.pause.shows_bar() and not ws.sysmenu.open
-                and not ws.confirm.open)
+                and not ws.confirm.open and not ws.play_sheet.open)
 
     def bar_open_x(self, where):
         """Where on `where`'s bar the keys land (an x in its bar's
@@ -722,6 +851,7 @@ class InputRouter:
         wm = self.ws.wm
         ev = getattr(i, "key_event", 0) or 0
         was, self._ev = self._ev, ev
+        self._press_ev = ev if ev != was else 0
         if not getattr(i, "mods", 0) & _ALT:
             if getattr(wm, "walk", None) is not None:
                 wm.cycle_end()
@@ -733,24 +863,122 @@ class InputRouter:
         i.spend_edges()
         return True
 
+    def _start_step(self, i):
+        """The console's key held with a tab key (`_tab_key`: a pad's L or
+        R, Q or E): the screen before or after (`Screens.step`); held with
+        Backspace, back (`InputPolicy.back`), inside text too, where
+        Backspace types (the T-Deck's Mic+Backspace). True where it took the
+        frame's keys."""
+        if i.typed == 0x08 and not i.cart_keys:
+            self.ws.input_policy.back()
+            i.spend_edges()
+            return True
+        d = self._tab_key(i)
+        if not d:
+            return False
+        self.ws.screens.step(d)
+        i.spend_edges()
+        return True
+
+    def _backspace(self, i):
+        """Backspace is back wherever no text is typed, on every keyboard
+        (owner, 2026-12-06): `InputPolicy.back`, the bar's chevron's, Esc's
+        and a pad's B's step; a game holding the keys keeps it, as it keeps
+        B, and so does a surface whose page takes it (`Layer.takes_char`: an
+        action's `chars="\\b"`, Calc's digit delete). True where it took the
+        frame's keys. Asked only where the frame typed it."""
+        if i.text_mode or i.cart_keys or self.ws.input_policy.takes_backspace():
+            return False
+        self.ws.input_policy.back()
+        i.spend_edges()
+        return True
+
+    def _window_key(self, i):
+        """Super+Up, Super+Down and Super+W, before any layer: the focused
+        desk window full screen, back or minimised, and closed
+        (`WindowedWM.window_key`); Super+Left and Super+Right the screen
+        before or after (`Screens.step`), on every tier, on every keyboard with a Super (a
+        board's, the host's, and the browser page's in its own fullscreen,
+        whose keyboard lock gives it Super). On a press, as `_alt_tab`
+        reads one. True where it took the frame's keys."""
+        ev = self._press_ev
+        if not ev or (ev >> _MODS_AT) & 0xFF != _SUPER:
+            return False
+        code = ev & 0xFFFF
+        if code == _KEY_LEFT or code == _KEY_RIGHT:
+            self.ws.screens.step(-1 if code == _KEY_LEFT else 1)
+            i.spend_edges()
+            return True
+        verb = ("up" if code == _KEY_UP else "down" if code == _KEY_DOWN
+                else "close" if code in (0x77, 0x57) else None)
+        if verb is None or not self.ws.wm.window_key(verb):
+            return False
+        i.spend_edges()
+        return True
+
     def _caret_step(self, i):
         """A direction pressed while a caret has the keys: `nav` it, and
         no layer sees the press. False where no caret wants it."""
         ws = self.ws
         dx = i.steps("right") - i.steps("left")
         dy = i.steps("down") - i.steps("up")
-        if (getattr(i, "mods", 0) & (_CTRL | _ALT)) == _CTRL | _ALT:
-            return False              # Ctrl+Alt+arrows move the desk Editor's dividers
-        if not (dx or dy) or ws.pause.open or ws.confirm.open or ws.sysmenu.open \
-                or ws.wm.popover_takes_keys():
+        mods = getattr(i, "mods", 0)
+        if mods & _CTRL and (mods & _ALT or dx):
+            # Ctrl+Alt+arrows move the desk Editor's dividers; Ctrl+Left and
+            # Right are the caret's word steps, the Code tab's chords
             return False
-        desk = ws.built_editor_desk
-        if not ((ws.wm.top_is("menu") and ws.editor_app.tab in ("code", "theme_config")
-                 and ws.editor is not None and (desk is None or desk.caret_keys()))
-                or self.focused_cart_editor() is not None):
+        if not (dx or dy) or self._caret() is None:
             return False
+        if dy < 0 and not dx:
+            top = getattr(self._keys_layer(), "at_top", None)
+            if top is not None and top():
+                return False            # up from the caret's top goes on to the bar
         self.nav(dx, dy)
         i.spend_edges()
+        return True
+
+    def _tab_key(self, i):
+        """The tab step a key asks this frame (`InputPolicy.tab_step`): Q -1
+        and E 1, typed alone (a gamepad's L and R type them); Ctrl+Tab 1 and
+        Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1 (a gamepad's L and R
+        press them where a text field has the keys). Else 0."""
+        k = i.typed
+        if k in (0x71, 0x51, 0x65, 0x45) and not getattr(i, "mods", 0) & (_CTRL | _ALT):
+            return -1 if k in (0x71, 0x51) else 1
+        ev = self._press_ev
+        if not ev or (ev >> _MODS_AT) & ~_SHIFT & 0xFF != _CTRL:
+            return 0
+        code = ev & 0xFFFF
+        if code == 9:
+            return -1 if (ev >> _MODS_AT) & _SHIFT else 1
+        return -1 if code == _KEY_PGUP else 1 if code == _KEY_PGUP + 1 else 0
+
+    def _caret(self):
+        """The caret that has the keys, with no menu or popover over it
+        and the bar not holding them: the Code tab's (or the theme's)
+        editor, a cart's focused editor handle; else None."""
+        ws = self.ws
+        if ws.pause.open or ws.confirm.open or ws.play_sheet.open \
+                or ws.sysmenu.open or ws.wm.popover_takes_keys() or ws.bar_layer.focus is not None:
+            return None
+        desk = ws.built_editor_desk
+        if (ws.wm.input_kind() == "menu" and ws.editor_app.tab in ("code", "theme_config")
+                and ws.editor is not None and (desk is None or desk.caret_keys())):
+            return ws.editor
+        return self.focused_cart_editor()
+
+    def _caret_jump(self, ev):
+        """Home, End, PgUp or PgDn pressed while a caret has the keys: its
+        `jump`, Ctrl taking Home and End to the text's ends and Shift
+        extending the selection. True where one took it."""
+        code, mods = ev & 0xFFFF, ev >> _MODS_AT
+        if not _KEY_PGUP <= code <= _KEY_END or mods & _ALT:
+            return False
+        caret = self._caret()
+        if caret is None or not caret.jump(code, bool(mods & _CTRL),
+                                           True if mods & _SHIFT else None):
+            return False
+        self.ws.frame_state.dirty = True
         return True
 
     def focused_cart_editor(self):

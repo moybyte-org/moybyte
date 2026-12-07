@@ -48,6 +48,17 @@ static mp_obj_t face_moy_http_stream(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(face_moy_http_stream_obj, face_moy_http_stream);
 
+static mp_obj_t face_moy_http_stream_from(size_t n_args, const mp_obj_t *argv) {
+    uint32_t owner = (uint32_t)mp_obj_get_int(argv[0]);
+    const char *url = mp_obj_str_get_str(argv[1]);
+    uint32_t window = (uint32_t)mp_obj_get_int(argv[2]);
+    uint32_t start = (uint32_t)mp_obj_get_int(argv[3]);
+    uint32_t h = 0;
+    int rc_ = moy_fetch_stream_from(owner, url, window, start, &h);
+    return mp_obj_new_int(rc_ < 0 ? rc_ : (mp_int_t)h);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_stream_from_obj, 4, 4, face_moy_http_stream_from);
+
 static mp_obj_t face_moy_http_take(mp_obj_t a0, mp_obj_t a1) {
     uint32_t h = (uint32_t)mp_obj_get_int(a0);
     mp_buffer_info_t buf_b;
@@ -107,6 +118,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_reset_obj, face_moy_http_reset);
     { MP_ROM_QSTR(MP_QSTR_state), MP_ROM_PTR(&face_moy_http_state_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&face_moy_http_read_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_stream), MP_ROM_PTR(&face_moy_http_stream_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_stream_from), MP_ROM_PTR(&face_moy_http_stream_from_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&face_moy_http_take_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tls), MP_ROM_PTR(&face_moy_http_tls_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&face_moy_http_close_obj) }, \

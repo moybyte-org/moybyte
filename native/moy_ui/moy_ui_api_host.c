@@ -122,23 +122,31 @@ void moy_ui_api_lag_note(const moy_ui_ctx_t *c, int32_t *hist, int slots, int ba
     if (slots <= 0 || bands <= 0 || f < 0) {
         return;
     }
-    int32_t *h = hist + (f % slots) * (2 + 2 * bands);
+    int32_t *h = hist + (f % slots) * MOY_UI_LAG_SLOT(bands);
     h[0] = f;
     h[1] = kind;
-    for (int k = 0; k < 2 * bands; k++) {
-        h[2 + k] = 0;
+    for (int k = 2; k < MOY_UI_LAG_SLOT(bands); k++) {
+        h[k] = 0;
     }
-    if (kind == 0 || !c->fl.on || c->fl.stage == 0) {
+    if (kind == 0 || !c->fl.on) {
+        return;                         // (a pass that broke its shift drew whole: no R)
+    }
+    // R: outside it the frame drew whole
+    h[2] = c->sh.r.x;
+    h[3] = c->sh.r.y;
+    h[4] = c->sh.r.x + c->sh.r.w;
+    h[5] = c->sh.r.y + c->sh.r.h;
+    if (c->fl.stage == 0) {
         return;
     }
     for (int i = 0; i < c->fl.n; i++) {
         if (c->fl.box[i].h > 0) {
-            band_add(h + 2, bands, c->fl.box[i].y, c->fl.box[i].y + c->fl.box[i].h);
+            band_add(h + 6, bands, c->fl.box[i].y, c->fl.box[i].y + c->fl.box[i].h);
         }
     }
 }
 
-int moy_ui_api_lag(const int32_t *hist, int slots, int bands, int f, int n,
+int moy_ui_api_lag(const int32_t *hist, int slots, int bands, int f, int n, const int32_t r[4],
                    int32_t *out, int cap) {
     if (n > slots || cap <= 0) {
         return -1;
@@ -146,19 +154,20 @@ int moy_ui_api_lag(const int32_t *hist, int slots, int bands, int f, int n,
     for (int k = 0; k < 2 * cap; k++) {
         out[k] = 0;
     }
-    int stride = 2 + 2 * bands;
+    int stride = MOY_UI_LAG_SLOT(bands);
     for (int b = 1; b < n; b++) {
         int g = f - b;
         const int32_t *h = hist + (((g % slots) + slots) % slots) * stride;
         if (h[0] != g) {
             continue;                   // the page drew nothing that frame
         }
-        if (h[1] != 1) {
-            return -1;
+        if (h[1] != 1 || r[0] < h[2] || r[1] < h[3] || r[0] + r[2] > h[4]
+            || r[1] + r[3] > h[5]) {
+            return -1;                  // (a rows frame drew whole outside its R)
         }
         for (int k = 0; k < bands; k++) {
-            if (h[3 + 2 * k] > h[2 + 2 * k]) {
-                band_add(out, cap, h[2 + 2 * k], h[3 + 2 * k]);
+            if (h[7 + 2 * k] > h[6 + 2 * k]) {
+                band_add(out, cap, h[6 + 2 * k], h[7 + 2 * k]);
             }
         }
     }
@@ -344,7 +353,7 @@ static int host_plan(moy_ui_ctx_t *c, const int32_t *pf, int32_t *hp) {
     int lag = -1;
     if (!p[4] && !c->sh.in_dy && (w == 3 || (!w && k > 1 && host_held(h, f, k) == k - 1))) {
         int32_t band[2 * MOY_UI_HOST_BANDS * MOY_UI_HOST_HIST];
-        lag = moy_ui_api_lag(h->hist, MOY_UI_HOST_HIST, MOY_UI_HOST_BANDS, f, k, band,
+        lag = moy_ui_api_lag(h->hist, MOY_UI_HOST_HIST, MOY_UI_HOST_BANDS, f, k, p, band,
                              MOY_UI_HOST_BANDS * MOY_UI_HOST_HIST);
         for (int b = 0; b < lag; b++) {
             host_move(hp, p[0] + ox, band[2 * b] + oy, p[2], band[2 * b + 1] - band[2 * b], 0);

@@ -263,6 +263,7 @@ _bars = DEFAULT_BARS
 _band = False
 _foot = 0
 _pane = False
+_keys = 0
 
 
 def bars():
@@ -317,6 +318,20 @@ def in_pane(on):
 def pane():
     """Whether the surface laid out now is a desk Editor's pane."""
     return _pane
+
+
+def dock_keys(h):
+    """The on-screen keyboard docked at the glass's foot, `h` pixels tall (0:
+    none; runtime/shell/console_osk.py): a surface under the bars lays out
+    above it (`content_of`), a window's content and a pane as they were. The
+    shell relayouts after it; nothing here does."""
+    global _keys
+    _keys = max(0, int(h))
+
+
+def docked_keys():
+    """The height `dock_keys` gave the on-screen keyboard, 0 for none."""
+    return _keys
 
 
 def window_foot():
@@ -379,6 +394,8 @@ def content_of(w, h, rows, of=None):
             x0 = t
         else:
             x1 = w - t
+    if _keys and not _band and not _pane:
+        y1 = min(y1, max(y0, h - _keys))
     return (x0, y0, x1 - x0, y1 - y0)
 
 

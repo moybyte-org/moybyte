@@ -43,6 +43,15 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import zero_improv  # noqa: E402 -- the board's side of the protocol
 
+# The Python heap a Zero's store host leaves free once it is up, at the
+# least: what tests/test_zero_heap.py's twin plays a page's session in (an
+# install among it), and what the on-glass Get Carts test holds a board
+# whose heap cannot grow to. A C3 has one heap of 64 KB, and what its host
+# makes resident comes out of this; below it the twin's session no longer
+# covers the board. The XIAO's heap starts at the same 64 KB and grows into
+# PSRAM, so a session never runs short in it.
+IDLE_PY_FREE = 22 * 1024
+
 # -- Improv over the cable -----------------------------------------------------
 
 MAGIC = b"IMPROV"
@@ -234,11 +243,17 @@ class Repl:
         """Ctrl-C, then the raw REPL. `clean`: a soft reset there too, which
         in the raw REPL starts no main.py, so the code runs on an empty heap
         (the C3's is small, and the stopped host's objects fill it) -- and
-        whatever the host served, its sockets included, is gone."""
+        whatever the host served, its sockets included, is gone. A Ctrl-C
+        is sent again, up to three, while no prompt has come 0.3 s after
+        it: one the host's loop caught leaves it running."""
         for _ in range(3):
             self.ser.write(b"\r\x03")
             self.ser.flush()
-            time.sleep(0.3)
+            try:
+                self._until(lambda b: b.endswith(b">>> "), 0.3, "prompt")
+                break
+            except ReplError:
+                pass
         self.ser.reset_input_buffer()
         self.ser.write(b"\r\x01")
         self.ser.flush()
@@ -544,4 +559,4 @@ def zero_record(board, taken, errors, image, secs=None):
     stamp = (image or {}).get("stamp") or "?"
     return perf_pass.record(board, metrics, stamp, image=image, secs=secs,
                             errors=errors,
-                            protocol=perf_pass.protocol(perf_pass.AFTER_SUITE))
+                            protocol=perf_pass.protocol(perf_pass.PASS))

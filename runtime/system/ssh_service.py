@@ -17,12 +17,20 @@ console's `wifi_hold` is None, its radio and its mDNS name are up while it
 serves its webhost, and the server rides them, holding, dialling and
 announcing nothing (`_leases`).
 
+Settings' Services turns the server off and on (`switch`): the settings
+row SWITCH, False while it is off, which a start reads, so a password set
+while it is off serves nothing until it is on again.
+
 A stop asked from a session's own command (`passwd -d` over SSH) ends the
 server only after that session (moy_ssh.h, THE RUN), so the radio and the
 name stay until the run reports its tasks parked: a shell wake looks every
 PARK_MS. A start before then cancels the wake and keeps both.
 
   boot(ws)                 at the console's first frame: serve if a password is set
+                           and the switch is on
+  available()              whether this image carries the server
+  switched_on(ws)          Settings' switch: on unless turned off
+  switch(ws, on)           the switch kept, and the server started or stopped
   start(ws)                serve now: also when a browser's claim set the
                            password behind the VM (moy_webhost's `on_password`)
   set_password(ws, pw)     store the password's record (None: remove it), sign
@@ -41,7 +49,11 @@ PARK_MS. A start before then cancels the wake and keeps both.
   fingerprint(ws)          the host key's SHA256 fingerprint as OpenSSH prints it,
                            or None before the server first made its key
   passwd(door, args)       the shell's `passwd` (runtime/shell/sh_roles.py's
-                           role command, the Zero's door): its exit code
+                           role command, the Zero's door): its exit code.
+                           It asks for the password twice, unseen
+                           (moy_sh.h's secret question), or reads it from
+                           stdin where the session asks nothing; never from
+                           its line, which a terminal shows and keeps
 
 The password is kept as moy_seal.h's record (THE PASSWORD: `$moy2$ITER$SALT$
 W0$L`, PBKDF2 then SPAKE2+'s w0 and L = w1*G), made by moy_net.pw_hash, the
@@ -78,6 +90,9 @@ NAME_MAX = 63
 PREFIX = "moybyte"
 HOST_MAC = b"\x02\x00\x00\x00\xbe\xef"
 PARK_MS = 100
+SWITCH = "ssh"                  # system/settings: False while Settings' Services has it off
+NOT_RUN = 126                   # moy_proc_exit.h: a question asked, the line runs again
+PW_LINE = 256                   # the most of stdin a password is read from
 
 _state = {"serving": False, "name": None, "default": None, "park": None}
 
@@ -216,10 +231,30 @@ def rename(ws):
         _announce(ws)
 
 
+def available():
+    return _N is not None
+
+
+def switched_on(ws):
+    system = getattr(ws, "system", None)
+    return system is None or system.get(SWITCH, True) is not False
+
+
+def switch(ws, on):
+    """Settings' switch kept in the settings rows, and the server started
+    (where a password is set) or stopped to match."""
+    ws.system.set(SWITCH, bool(on))
+    if on:
+        start(ws)
+    else:
+        stop(ws)
+
+
 def start(ws):
     """Serve: the radio held for "ssh", the server listening, the name on
-    the network. False with no server in the image or no password set."""
-    if _N is None or not is_set(ws):
+    the network. False with no server in the image, no password set or the
+    switch off."""
+    if _N is None or not is_set(ws) or not switched_on(ws):
         return False
     if _state["serving"]:
         return True
@@ -349,21 +384,93 @@ def _day(t):
     return "%d-%02d-%02d" % (y, m, dd)
 
 
+def _asked(d, prompt):
+    """The answer to secret question `prompt` (moy_sh.h's moy_sh_ask): the
+    line typed to it in an earlier run of this line, or NOT_RUN once it is
+    asked (the line runs again with it). None where the session asks
+    nothing (a stream with no terminal)."""
+    io = getattr(d, "io", None)
+    ask = getattr(io, "ask", None)
+    if ask is None:
+        return None
+    try:
+        line = io.answer()
+        if line is not None:
+            return line
+        ask(prompt, True)
+    except OSError:
+        return None
+    return NOT_RUN
+
+
+def _stdin_line(d):
+    """The first line of the session's stdin, without its newline: a
+    script's password (`echo PASSWORD | ssh HOST passwd`). None where
+    nothing came."""
+    io = getattr(d, "io", None)
+    if io is None or getattr(io, "read", None) is None:
+        return None
+    buf = b""
+    while b"\n" not in buf and len(buf) < PW_LINE:
+        got = io.read(0, PW_LINE - len(buf))
+        if not got:
+            break
+        buf += got
+    line = buf.split(b"\n", 1)[0].rstrip(b"\r")
+    return line.decode("utf-8", "replace") if line else None
+
+
+def _typed(d, ws):
+    """The password asked twice, unseen, and set; read from stdin where the
+    session asks nothing."""
+    pw = _asked(d, "New password: ")
+    if pw is NOT_RUN:
+        return NOT_RUN
+    if pw is None:
+        pw = _stdin_line(d)
+        if pw is None:
+            d.err("passwd", "not set: nothing typed")
+            return 1
+        return _set(d, ws, pw)
+    again = _asked(d, "Again: ")
+    if again is NOT_RUN:
+        return NOT_RUN
+    if again != pw:
+        d.err("passwd", "not set: the two differ")
+        return 1
+    return _set(d, ws, pw)
+
+
+def _set(d, ws, pw):
+    if not set_password(ws, pw):
+        d.err("passwd", "not set: a password is %d characters or more" % MIN_PASSWORD)
+        return 1
+    d.out("password set\n")
+    if _N is not None and not switched_on(ws):
+        d.out("ssh is off: Settings, Services turns it on\n")
+    return 0
+
+
 def passwd(d, a):
     """The shell's `passwd` for a door `d` (its `ws`, `out(text)`,
-    `err(name, text)`): with no argument whether a password is set, what SSH
-    serves, its host key and the browsers paired; PASSWORD sets it, `-d`
-    removes it, `-l` lists the browsers paired with the console's webhost
-    (`ws.webhost`, None where it serves none) and `-r ID|all` forgets one or
-    every one. Its exit code."""
+    `err(name, text)` and the session's `io`): alone it asks for the
+    password twice, unseen, and sets it (`_typed`); `-S` says whether a
+    password is set, what SSH serves, its host key and the browsers paired;
+    `-d` removes it, `-l` lists the browsers paired with the console's
+    webhost (`ws.webhost`, None where it serves none) and `-r ID|all`
+    forgets one or every one. Its exit code."""
     ws = d.ws
     web = getattr(ws, "webhost", None)
     if not a:
+        return _typed(d, ws)
+    if a == ["-S"]:
         st = status()
         d.out("password %s\n" % ("set" if is_set(ws) else "not set"))
         if st is not None:
             d.out("ssh %s as %s.local, %d session(s), %d refused\n"
                   % ("serving" if st[0] else "off", hostname(ws), st[1], st[3]))
+            if not switched_on(ws):
+                d.out("ssh turned off in Settings, Services\n")
         fp = fingerprint(ws)
         d.out("host key %s\n" % (fp or "not made yet (the first SSH start makes it)"))
         if web is not None:
@@ -387,13 +494,12 @@ def passwd(d, a):
             return 0
         d.err("usage", "passwd -r ID|all")
         return 2
-    if len(a) != 1 or a[0].startswith("-"):
-        d.err("usage", "passwd PASSWORD | -d | -l | -r ID|all")
+    if not a[0].startswith("-"):
+        d.err("passwd", "not set: a terminal shows and keeps a line as it is typed; "
+              "`passwd` alone asks for it unseen")
         return 2
-    if not set_password(ws, a[0]):
-        d.err("passwd", "not set: a password is %d characters or more" % MIN_PASSWORD)
-        return 1
-    return 0
+    d.err("usage", "passwd | -S | -d | -l | -r ID|all")
+    return 2
 
 
 def status():

@@ -19,7 +19,7 @@ the wallpaper wears the `wallpaper` badge, and the caption says it. Enter
 Use as wallpaper, Put in a game... (a 320 x 240 drawing), Rename...,
 Duplicate and, set apart in the danger ink, Move to Trash -- and each has
 its key: W, G, R, Ctrl+D, Del. Move to Trash asks nothing: the Trash gives a
-drawing back. On the desk the window's foot carries the focused card's
+drawing back, and Ctrl+Z takes the last one out again. On the desk the window's foot carries the focused card's
 verbs. With nothing drawn yet the page says so and offers New drawing.
 """
 
@@ -28,7 +28,8 @@ import uitree as ui
 import uitree_app
 
 from layout_base import bar_rows, content_of, ground_round
-from artwork import picture_size, GAME_W, GAME_H
+from artwork import picture_size
+from paint_doc import GAME_W, GAME_H
 from picture_copies import PictureCopies
 from drawing_pages import GamePage, shown, dot, dots
 from ticks import _ticks_ms, _ticks_diff
@@ -38,10 +39,10 @@ import intents as _intents
 DRAWINGS = "drawings"
 TOAST_MS = 2000
 NEW = "+"                       # New drawing's card: a key no drawing's name is
-# The verbs' typed keys outside the engine's letters: a page's keys= takes
-# no Del and no Ctrl+D, and these act only on a drawing with no page open.
+# The verbs' typed keys outside the engine's letters, which act only on a
+# drawing with no page open (a page's keys= takes no Del).
 _KEYS = {ord("w"): "wallpaper", ord("g"): "game", ord("r"): "rename", 0x04: "dup",
-         0x7F: "trash", 0x08: "trash"}
+         0x7F: "trash"}
 
 
 # -- the page -----------------------------------------------------------------------
@@ -50,7 +51,8 @@ s = ui.state(
     none=False,                 # nothing drawn yet
     count="",                   # the caption: how many, and the wallpaper's drawing
     wall="",
-    art=ui.model(key="id", id="", label="", icon="", tone="", badge="", pic=ui.IMAGE),
+    art=ui.model(key="id", id="", label="", icon="", tone="", badge="", pic=ui.IMAGE,
+                 new=False),       # new: New drawing's card, an action (acts=)
     cur=ui.row_of("art"),
     picked=False,               # a drawing is focused, not New drawing
     game_ok=False,              # ...and it is the size a game takes
@@ -83,9 +85,9 @@ def _set(lay, name, value):
 
 def _rows(lay):
     rows = [{"id": NEW, "label": "New drawing", "icon": "new", "tone": "value", "badge": "",
-             "pic": None}]
+             "pic": None, "new": True}]
     for name in lay.drawings:
-        rows.append({"id": name, "label": shown(name), "icon": "", "tone": "",
+        rows.append({"id": name, "label": shown(name), "icon": "", "tone": "", "new": False,
                      "badge": "wallpaper" if name == lay.wallpaper else "",
                      "pic": ui.image.store(DRAWINGS + "/" + name)})
     return rows
@@ -185,7 +187,7 @@ ui.action("open", "Open", open_card, takes="row")
 ui.action("new", "New drawing", _verb("new"), keys=("n",), hint="New",
           when="!none && !menu && !renaming", off="hide")
 ui.action("first", "New drawing", _verb("new"))
-ui.action("open_menu", "Menu", _verb("menu"), keys=("m",), when="picked && !menu && !renaming",
+ui.action("open_menu", "Menu", _verb("menu"), keys=("m", "role:menu"), when="picked && !menu && !renaming",
           off="hide")
 ui.action("open_it", "Open", _verb("open"), icon="paint")
 ui.action("wallpaper", "Use as wallpaper", _verb("wallpaper"), icon="wallpaper")
@@ -202,10 +204,10 @@ def _grid():
     with ui.row("caption", pad=16, shown="!none"):
         ui.label("{count}", tone="dim", face="caption")
         ui.label("{wall}", tone="dim", face="caption", align="end", shown="wall")
-    with ui.cards("art", cur="cur", changed="moved", w="{@desk?152:88}", h="{@desk?114:66}",
+    with ui.cards("art", cur="cur", changed="moved", pick=True, w="{@desk?152:88}", h="{@desk?114:66}",
                   pad="{@desk?11:12}", shown="!none"):
         ui.card("open", label="{.label}", icon="{.icon}", tone="{.tone}", badge="{.badge}",
-                image=".pic")
+                image=".pic", acts=".new")
     with ui.foot(shown="@desk && !none"):
         ui.label("{status}", tone="dim", face="caption")
         ui.button("trash", "danger", shown="picked")
@@ -300,6 +302,7 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
         self.game = None              # Put in a game, over the page
         self.toast = None             # (text, icon, until ms)
         self._focus = None            # the card focus moves to on the next fill
+        self._trashed = []            # the name in the Trash each Move to Trash put there
         self._sigs = {}               # name -> (length, hash) of the bytes last read
         self._unchecked = []          # the drawings to read against their pictures, one an idle frame
 
@@ -413,6 +416,9 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
             return True
         if self.game is not None:
             return self.game.keys(inp)
+        if k == 0x1A and not self.has_page() and self._trashed:
+            self._undelete()              # Ctrl+Z: the last Move to Trash taken back
+            return True
         if k and not self.has_page() and self.cur is not None:
             verb = _KEYS.get(k + 32 if 65 <= k <= 90 else k)
             if verb is not None:
@@ -488,8 +494,9 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
             else:
                 self._say(str(err), "warn")
         elif verb == "trash":
-            _got, err = files.delete(DRAWINGS, name)
+            got, err = files.delete(DRAWINGS, name)
             if err is None:
+                self._trashed.append(got or name)
                 i = self.drawings.index(name) if name in self.drawings else 0
                 self._refresh()
                 nxt = self.drawings[min(i, len(self.drawings) - 1)] if self.drawings else None
@@ -498,6 +505,18 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
                 self._say("Moved " + shown(name) + " to the Trash", "trash")
             else:
                 self._say(str(err), "warn")
+        self._damage.all()
+
+    def _undelete(self):
+        """The last drawing moved to the Trash, back, and focus on it."""
+        got, err = self._files.restore(DRAWINGS, self._trashed.pop())
+        if err is None:
+            self._refresh()
+            self.cur = got
+            self._focus = got
+            self._say("Restored " + shown(got))
+        else:
+            self._say(str(err), "warn")
         self._damage.all()
 
     def _rename(self, name, text):

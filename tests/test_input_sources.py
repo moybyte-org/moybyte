@@ -299,7 +299,7 @@ def test_every_source_is_written_before_begin_frame():
     silently. Every console board runs this one stage."""
     body = _input_stage()
     merge = body.index("moy_input_begin_frame(t, now);")
-    for writer in ("moy_hid_frame(", "moy_touchdev_poll(", "moy_input_point("):
+    for writer in ("moy_hid_frame(", "touch_frame("):
         assert body.index(writer) < merge, writer
 
 
@@ -530,7 +530,7 @@ class _Ble:
 
     def __init__(self, inp):
         addr = (0, b"\x01\x02\x03\x04\x05\x06")
-        m = self.m = _mi.HidMachine(inp, _AnyStack(), preferred=addr)
+        m = self.m = _mi.HidMachine(inp, _AnyStack(), paired=[(addr, "Keys")])
         self.src = m.src
         m.started(True)
         m.scan_result(addr, -40, bytes((3, 0x03, 0x12, 0x18)))

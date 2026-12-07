@@ -126,6 +126,78 @@ def test_the_site_s_release_is_official_once_its_signature_verifies(tmp_path, si
         "a page that names none has no add-on to miss"
 
 
+# -- the dev channel's index ------------------------------------------------------
+
+
+def test_the_dev_channel_s_index_lists_its_tree_s_official_carts_signed(
+        tmp_path, site_keys, monkeypatch):
+    """The dev site's deploy publishes dev's official carts as every board's
+    index (web_pack.dev_index), which a dev build and the dev player read as
+    their own and trust once its signature verifies: an unseeded cart added
+    after the last release is listed there (#85)."""
+    from device import moy_ota
+    monkeypatch.setattr(ota_sign, "sign_index", lambda doc, key: _sign(doc))
+    out = tmp_path / "official"
+    seeds = str(_seeds(tmp_path, "moybyte.bullet_storm", "moybyte.coin_quest"))
+    names = web_pack.dev_index(str(out), b"the release key", seeds=seeds)
+    assert names == sorted(web_pack.INDEX_NAME % b for b in web_pack.boards())
+    assert {"carts-p4.json", "carts-cores3.json", "carts-xiao_zero.json"} <= set(names)
+    for name in names:
+        url = moy_ota.DEV_INDEX % name[len("carts-"):-len(".json")]
+        data = (out / name).read_bytes()
+        got = ci.parse_index(data, url, url)
+        assert {c["id"] for c in got if ci.is_official(c)} == \
+            {"moybyte.bullet_storm", "moybyte.coin_quest"}, name
+        assert not [c for c in got if c["runtime"] == "web"], "no add-on: a dev page is its tree's"
+        for f in web_pack.shelf_files(data):
+            assert (out / f).is_file(), f
+    tampered = (out / "carts-p4.json").read_bytes().replace(b"Coin Quest", b"Coyn Quest")
+    assert tampered != (out / "carts-p4.json").read_bytes()
+    with pytest.raises(ci.InstallError):
+        ci.parse_index(tampered, moy_ota.DEV_INDEX % "p4", moy_ota.DEV_INDEX % "p4")
+    with pytest.raises(web_pack.PageError, match="MOYBYTE_OTA_SIGNING_KEY"):
+        web_pack.dev_index(str(tmp_path / "unsigned"), None, seeds=seeds)
+
+
+def test_a_board_reads_its_own_entry_of_the_index_holding_no_other(tmp_path, monkeypatch):
+    """Every entry of a published index opens with its folder
+    (web_pack.ENTRY_LEAD), so a console reading the index as it streams
+    holds, on the way to the entry it installs, no more of another entry
+    than its first buffer: sorted, every entry's assets came before its
+    folder, and a C3 Zero held Moy's Jump's whole on the way to Calc and
+    ran out of heap."""
+    monkeypatch.setattr(ota_sign, "sign_index", lambda doc, key: _sign(doc))
+    out = tmp_path / "official"
+    web_pack.dev_index(str(out), b"the release key", seeds=str(SEEDS))
+    data = (out / "carts-c3_zero.json").read_bytes()
+    carts = json.loads(data)["carts"]
+    assert all(list(c)[:2] == ["folder", "id"] for c in carts)
+    held = {}
+    for c in carts:
+        tag, want = ci._wants(c["folder"], c["id"])
+        scan = ci._Scan(tag, want, ci.INSTALL_KEEPS)
+        most = 0
+        for at in range(0, len(data), ci.INDEX_READ):
+            scan.feed(data[at:at + ci.INDEX_READ])
+            most = max(most, len(scan.cap))
+        assert [f["id"] for f in scan.found] == [c["id"]]
+        held[c["folder"]] = most - len(json.dumps(
+            dict((n, v) for n, v in c.items() if n.encode() in ci.INSTALL_KEEPS)))
+    assert max(held.values()) <= ci.INDEX_READ, held
+    sizes = [len(json.dumps(c)) for c in carts]
+    assert max(sizes) > min(sizes) + ci.INDEX_READ, "no entry larger than another's buffer"
+
+
+def test_the_dev_site_publishes_its_index_where_a_dev_build_reads_it():
+    from urllib.parse import urlsplit
+    from device import moy_ota
+    assert moy_ota.DEV_INDEX.startswith("https://os.moybyte.com/dev/")
+    folder = urlsplit(moy_ota.DEV_INDEX).path.rsplit("/", 1)[0]       # /dev/official
+    assert moy_ota.OWN_INDEX == web_pack.INDEX_NAME
+    site = (ROOT / "tools" / "site_local.sh").read_text(encoding="utf-8")
+    assert 'tools/web_pack.py dev-index "${OUT}%s"' % folder in site
+
+
 def test_a_tampered_index_lists_nothing(tmp_path, site_keys):
     _rel, _mirror, routes = _mirrored(tmp_path)
     bad = routes[OWN].replace(b'"name": "Bullet Storm"', b'"name": "Bullet Storn"')
@@ -203,16 +275,30 @@ def test_the_bundle_s_keys_are_the_ones_every_board_trusts(tmp_path):
     assert ns["KEYS"], "a release keyless would make no index official"
 
 
-def test_each_channel_s_player_names_its_release_on_the_site():
+def test_each_channel_s_player_names_its_channel_s_index_on_the_site():
     import build as site_build
     assert site_build.RELEASE_MIRROR == ci.RELEASE_MIRROR
     assert site_build.RELEASE_INDEX == web_pack.INDEX_NAME % "p4"
     stable = site_build.player_shelves()
     dev = site_build.player_shelves("dev")
     assert stable == {"own": ci.RELEASE_MIRROR + "firmware-latest/carts-p4.json"}
-    assert dev == {"own": ci.RELEASE_MIRROR + "firmware-beta/carts-p4.json"}
+    assert dev == {"own": "https://os.moybyte.com/dev/official/carts-p4.json"}
     for doc in (stable, dev):
         assert "indexes" not in doc, "the shelves stay the console's defaults"
+
+
+def test_the_dev_player_s_shelves_resolve_in_the_site_build_s_own_process():
+    """The site build runs as a script, with no test's sys.path: the dev
+    channel's index must import there too (the 2026-12-01 deploy stopped on
+    moy_ota's own imports)."""
+    import subprocess
+    site = os.path.join(ROOT, "site")
+    out = subprocess.run(
+        [sys.executable, "-c", "import build, json; print(json.dumps(build.player_shelves('dev')))"],
+        cwd=site, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": ""})
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert json.loads(out.stdout.splitlines()[-1]) == {
+        "own": "https://os.moybyte.com/dev/official/carts-p4.json"}
 
 
 def test_a_site_page_takes_its_release_from_indexes_json(tmp_path):

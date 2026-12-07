@@ -10,6 +10,7 @@ of a shaped page."""
 
 import bar_ui
 import iconsets as _iconsets
+import moy_ui as _moy_ui
 import layout_base as LB
 import shell_layout as SL
 import status_items as _status
@@ -18,9 +19,9 @@ import uitree as S
 s = bar_ui.s
 ss = None                       # bar_shape_ui.s, once a shaped page is made (`_shaped_page`)
 LEFT = ("menu", "chips", "zone")
-RIGHT = ("wifi", "battery", "clock")
+RIGHT = ("wifi", "battery", "control", "clock")
 _PAGE = [None]
-SHOWN = {"menu": "menu_on", "wifi": "wifi_on", "clock": "clock_on"}     # a widget's shown= state, where not its name
+SHOWN = {"menu": "menu_on", "wifi": "wifi_on", "control": "control_on", "clock": "clock_on"}     # a widget's shown= state, where not its name
 _SHOWN = tuple((n, SHOWN.get(n, n)) for n in LEFT + RIGHT if n != "battery")
 _DIRTY = [False]                # a state written since the page's store last took the writes
 _LAST = [None] * 8              # the bar `_states` wrote last: names, cs, fs, clock_w, sys_len, n, glyph, cluster
@@ -58,7 +59,7 @@ def _page():
 def forget():
     """What the page was last handed, forgotten: the next draw writes every
     state again. A new page and a new console's bar start here."""
-    _WINS[0] = _ITEMS_W[0] = _ITEMS[0] = None
+    _WINS[0] = _ITEMS_W[0] = _ITEMS[0] = _SCR_W[0] = None
     _SH_MEMO.clear()
     for i in range(len(_LAST)):
         _LAST[i] = None
@@ -91,18 +92,30 @@ def _row(rect, cs, row):
     return (0, (rect[3] - h) // 2, rect[2], h)
 
 
-def _place(rect, names, cs, fs, clock_w, sys_len, n_items, cluster):
-    page = _states(names, cs, fs, clock_w, sys_len, n_items, cluster=cluster)
+def _place(rect, names, cs, fs, clock_w, sys_len, n_items, cluster, screens=()):
+    page = _states(names, cs, fs, clock_w, sys_len, n_items, cluster=cluster, screens=screens)
     page.unit = page.scale = cs
-    page.place(_row(rect, cs, cluster), desk=True)
+    row = _row(rect, cs, cluster)
+    page.place(row, desk=True)
+    # the hand-drawn battery's canvas as wide as the battery icon's item
+    # (moy_ui_bar_item_w in the row's height), so the two stand in one place
+    r = page.rect_of("battery") or page.rect_of("battery_st")
+    if r is not None:
+        want = _moy_ui.bar_item_w("battery", "", r[3], fs)
+        if s._v["batt_w"] != want:
+            _put("batt_w", want)
+            _commit(page)
+            page.place(row, desk=True)
     return page
 
 
 _WINS = [None]                  # the `wins` rows last written (the window manager's, kept while they stand)
 SEL = [-1]                      # the status item whose menu is open (the bar layer's), -1 none
+OPENED = ["none"]               # the status icon marked open (the bar layer's `_opened`)
 PAUSED = ["ink_dim"]            # a paused item's ink as a tone: the look's content role (the bar layer's)
 _ITEMS = [None, -1, -2, None, -1]   # the `items` rows, and the items' gen, SEL, PAUSED and count they show
 _ITEMS_W = [None]               # the `items` rows last written
+_SCR_W = [None]                 # the `scr` rows last written
 _KEYS = tuple(str(k) for k in range(_status.CAP))
 
 
@@ -130,18 +143,46 @@ def _items(n):
     return rows
 
 
-def _states(names, cs, fs, clock_w, sys_len, n_items, glyph=None, wins=None, cluster=False):
+_SCR = [None, None]             # the `scr` rows, and the screens' rows they were made from
+_SCR_KEYS = tuple(str(k) for k in range(16))
+
+
+def _scr(rows):
+    """The `scr` rows for the screens' rows (`shell_layout.SCREENS`'s:
+    (icon, shown) a screen), kept while that tuple stands."""
+    c = _SCR
+    if c[1] is rows:
+        return c[0]
+    c[0] = [{"k": _SCR_KEYS[k], "icon": rows[k][0], "on": rows[k][1]}
+            for k in range(min(len(rows), len(_SCR_KEYS)))]
+    c[1] = rows
+    return c[0]
+
+
+def _in_cluster(names):
+    """Whether bar widgets `names` hold one of the status cluster's icons."""
+    for nm in SL.CLUSTER:
+        if nm in names:
+            return True
+    return False
+
+
+def _states(names, cs, fs, clock_w, sys_len, n_items, glyph=None, wins=None, cluster=False,
+            screens=()):
     """The page's states written for a bar of widgets `names`; `wins` the
     chips' rows where given (a list the window manager keeps while it
     stands: written again only when it is another); `cluster`, a handheld's
-    status cluster, its ring's room round it. The bar written last again
+    status cluster, its ring's room round it; `screens` the screens' rows
+    its indicator shows (none: no indicator). The bar written last again
     (`names` the same list) writes nothing."""
     page = _page()
     page._bind()
-    n = min(n_items, _status.CAP) if "wifi" in names or "battery" in names else 0
+    cl = _in_cluster(names)
+    n = min(n_items, _status.CAP) if cl else 0
     items = _items(n)
+    scr = _scr(screens)
     L = _LAST
-    if (L[0] is names and L[1] == cs and L[2] == fs and L[3] == clock_w and L[4] == sys_len
+    if (scr is _SCR_W[0] and L[0] is names and L[1] == cs and L[2] == fs and L[3] == clock_w and L[4] == sys_len
             and L[5] == n and L[6] is glyph and L[7] == cluster and (wins is None or wins is _WINS[0])
             and items is _ITEMS_W[0]):
         return page
@@ -149,6 +190,12 @@ def _states(names, cs, fs, clock_w, sys_len, n_items, glyph=None, wins=None, clu
         _WINS[0] = wins
         s._v["wins"] = S._check(s._t["wins"], wins, "s.wins")
         s._ver["wins"] += 1
+        _DIRTY[0] = True
+    if scr is not _SCR_W[0]:
+        _SCR_W[0] = scr
+        s._v["scr"] = S._check(s._t["scr"], scr, "s.scr")
+        s._ver["scr"] += 1
+        _put("screens_on", bool(scr))
         _DIRTY[0] = True
     if items is not _ITEMS_W[0]:
         _ITEMS_W[0] = items
@@ -162,7 +209,7 @@ def _states(names, cs, fs, clock_w, sys_len, n_items, glyph=None, wins=None, clu
     # a handheld's cluster: RING_ROOM round it, CLOCK_CLEAR more before the clock
     _put("ring", SL.RING_ROOM if cluster else 0)
     _put("cg", SL.CLOCK_CLEAR if cluster else sg)
-    _put("cluster", "wifi" in names or "battery" in names)
+    _put("cluster", cl)
     tray = False
     for nm, st in _SHOWN:
         _put(st, nm in names)
@@ -179,9 +226,14 @@ def _states(names, cs, fs, clock_w, sys_len, n_items, glyph=None, wins=None, clu
     return page
 
 
-def pack(w, h, rows, cs, fs, clock_w, text_w=None, of=None, sys_len=0, cluster=None, items=None):
+def pack(w, h, rows, cs, fs, clock_w, text_w=None, of=None, sys_len=0, cluster=None, items=None,
+         screens=None):
     """`shell_layout.pack`'s answer, the engine placing every bar of `of`
-    where it places them all (`placed`)."""
+    where it places them all (`placed`); `screens` (default
+    `shell_layout.SCREENS`) the screens' indicator's rows, which a bar the
+    engine places shows as a `screens` cell ahead of its tray."""
+    if screens is None:
+        screens = SL.SCREENS[0]
     if of is None:
         of = LB.bars()
     n_items = SL.ITEMS[0] if items is None else items
@@ -203,30 +255,47 @@ def pack(w, h, rows, cs, fs, clock_w, text_w=None, of=None, sys_len=0, cluster=N
             out.append(_shaped_bar(packed[i], cs, fs, clock_w, sys_len, n_items))
             continue
         names = bar[2] + bar[4]
-        page = _place(rect, names, cs, fs, clock_w, sys_len, n_items, cluster)
+        page = _place(rect, names, cs, fs, clock_w, sys_len, n_items, cluster,
+                      screens if any(n in names for n in RIGHT) else ())
         thick = rect[3]
         iy = 1 + (thick - LB.BAR_ROWS * cs) // 2
         cells = []
-        for name in LEFT + ("status",) + RIGHT:
-            if name == "status":
+        for name in LEFT + ("screens", "status") + RIGHT:
+            if name == "screens":
+                r = _span(page, len(s._v["scr"]), _SCR_KEYS, "/screen") if s._v["scr"] else None
+            elif name == "status":
                 r = _items_span(page, n_items) if s._v["items"] else None
             else:
                 r = page.rect_of("battery_st" if name == "battery" and s._v["batt_glyph"] else name)
-            if r is None or (name != "status" and name not in names):
+            if r is None or (name not in ("status", "screens") and name not in names):
                 continue
             x, _y, cw, _h = r
-            if name in ("menu", "zone", "status", "wifi", "battery"):
+            if name in ("menu", "zone", "status", "screens") or name in SL.CLUSTER:
                 r = (x, iy, cw, ic)
             else:
                 r = (x, 0, cw, thick)
             slot = 0 if name in LEFT else 2
-            cells.append((name, r, n_items if name == "status" else None, slot))
+            cells.append((name, r, n_items if name == "status"
+                          else len(s._v["scr"]) if name == "screens" else None, slot))
         out.append((bar[0], rect, (thick - LB.BAR_ROWS * fs) // 2, tuple(cells)))
     for sh in list(_SHAPED):
         if sh not in used:
             _SHAPED.pop(sh).forget()        # (a shaped page no bar of these draws holds no store)
             _SH_MEMO.pop(sh, None)
     return tuple(out)
+
+
+def _span(page, n, keys, item):
+    """The span of the page's `n` cells `keys[k] + item`."""
+    x0 = x1 = None
+    for k in range(n):
+        r = page.rect_of(keys[k] + item)
+        if r is not None:
+            x0 = r[0] if x0 is None else min(x0, r[0])
+            x1 = r[0] + r[2] if x1 is None else max(x1, r[0] + r[2])
+    if x0 is None:
+        return None
+    return (x0, 0, x1 - x0, 0)
 
 
 def _items_span(page, n):
@@ -330,8 +399,8 @@ _ROW_AT = [0, 0, None, 0]       # a handheld bar's scale and height, its icon ro
 _ORIGIN = [0, 0]                # where the page is drawn on its canvas: the bar's origin there
 
 
-def draw(cv, th, rect, names, cs, fs, clock_w, sys_len, n_items, wicon, time, glyph, clip=None,
-         wins=None, focus=None):
+def draw(cv, th, rect, names, cs, fs, clock_w, sys_len, n_items, wifi, time, glyph, clip=None,
+         wins=None, focus=None, screens=()):
     """A frame of the bar page drawn onto `cv` at `rect` (a bar's, on its
     strip at 0, 0 or on a canvas the bar lies on), placed as `pack` placed
     it, the canvases drawn by `bar_ui.PAINT` in the bar's own coordinates.
@@ -339,9 +408,11 @@ def draw(cv, th, rect, names, cs, fs, clock_w, sys_len, n_items, wicon, time, gl
     again, every draw inside it, and `cv` left clipped to it. The
     toolkit's target the host's frame set is given back. `focus`: the id
     of the page's stop the keys are on (its bar item draws the focus mark),
-    None while they are elsewhere."""
+    None while they are elsewhere; `wifi` the Wi-Fi glyph's state
+    (`bar_ui.WIFI_*`); `screens` the screens' indicator's rows where the
+    packing placed it."""
     cluster = _cluster()
-    page = _states(names, cs, fs, clock_w, sys_len, n_items, glyph, wins, cluster)
+    page = _states(names, cs, fs, clock_w, sys_len, n_items, glyph, wins, cluster, screens)
     oy = 0
     if cluster:
         m = _ROW_AT
@@ -352,7 +423,9 @@ def draw(cv, th, rect, names, cs, fs, clock_w, sys_len, n_items, wicon, time, gl
             m[0], m[1], m[3] = cs, rect[3], row[1]
             m[2] = (rect[0], rect[1] + row[1], rect[2], row[3])
         rect, oy = m[2], m[3]       # (kept while the bar's place stands)
-    _put("wicon", wicon)
+    _put("wicon", bar_ui.WIFI_ICON[wifi])
+    _put("wtone", bar_ui.WIFI_TONE[wifi])
+    _put("opened", OPENED[0])
     _put("time", time)
     if _DIRTY[0]:
         _DIRTY[0] = False
@@ -406,7 +479,7 @@ _SH_MEMO = {}                   # "strip" / "side": the cells, the `wins` and th
 _SH_KEYS = None                 # a slot's widgets' row keys, made with the first shaped page
 _SLOTS = ("lead", "mid", "tail")
 SHOW_X = _SHOW_X = [True]       # whether the shaped page's close widget shows its X
-_ICON = ("menu", "close", "wifi", "battery")
+_ICON = ("menu", "close", "wifi", "battery", "control")
 _SIDE_FILLS = ("zone", "chips", "spacer")     # the widgets that fill down a side bar (its title a line)
 # A widget's node on the shaped page: its bar item's (`widget`) where not this
 _NODE = {"chips": "chips", "zone": "zone", "spacer": "spacer", "close": "close_x",
@@ -570,7 +643,7 @@ def _shaped_bar(packed, cs, fs, clock_w, sys_len, n_items):
     return (edge, rect, dy, tuple(out))
 
 
-def draw_shaped(cv, th, rect, edge, cells, cs, fs, clock_w, sys_len, n_items, wicon, time, glyph,
+def draw_shaped(cv, th, rect, edge, cells, cs, fs, clock_w, sys_len, n_items, wifi, time, glyph,
                 title, show_x, clip=None, wins=None):
     """A frame of the shaped page that draws packed bar `cells` (`shaped`)
     onto `cv` at `rect`, as `draw` draws the bar page; `title` its title
@@ -580,7 +653,9 @@ def draw_shaped(cv, th, rect, edge, cells, cs, fs, clock_w, sys_len, n_items, wi
     sh = shaped(edge, cells)
     page = _shaped_states(sh, cells, rect, cs, fs, clock_w, sys_len, n_items,
                           glyph, wins)
-    _put("wicon", wicon, ss)
+    _put("wicon", bar_ui.WIFI_ICON[wifi], ss)
+    _put("wtone", bar_ui.WIFI_TONE[wifi], ss)
+    _put("opened", OPENED[0], ss)
     _put("time", time, ss)
     _put("title", title, ss)
     _commit(page)

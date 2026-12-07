@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 135
+#define MOYBYTE_APP_VERSION 137
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -68,6 +68,9 @@ int32_t files_rename(const char *kind, uint32_t kind_n, const char *name, uint32
 // files.new_name: files
 int32_t files_new_name(const char *kind, uint32_t kind_n, const char *title, uint32_t title_n,
                        void *name, uint32_t name_cap) MOYBYTE_APP_IMPORT(files_new_name);
+// files.restore: files
+int32_t files_restore(const char *kind, uint32_t kind_n, const char *name, uint32_t name_n,
+                      void *restored, uint32_t restored_cap) MOYBYTE_APP_IMPORT(files_restore);
 // nav.open_app: launch, front
 int32_t nav_open_app(const char *id, uint32_t id_n) MOYBYTE_APP_IMPORT(nav_open_app);
 // prefs.get: prefs
@@ -211,6 +214,8 @@ int32_t moybyte_aes_ccm_open(const void *key, uint32_t key_n, const void *sealed
 int32_t moybyte_name(void *name, uint32_t name_cap) MOYBYTE_APP_IMPORT(moybyte_name);
 // moybyte.clock
 int32_t moybyte_clock(int32_t local) MOYBYTE_APP_IMPORT(moybyte_clock);
+// moybyte.lobby
+int32_t moybyte_lobby(void) MOYBYTE_APP_IMPORT(moybyte_lobby);
 // uitree.state
 int32_t uitree_state(const char *name, uint32_t name_n, int32_t type, const char *values,
                      uint32_t values_n) MOYBYTE_APP_IMPORT(uitree_state);
@@ -281,6 +286,16 @@ int32_t uitree_action_chars(int32_t a, const char *chars,
 int32_t uitree_arg(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(uitree_arg);
 // uitree.draw_row
 int32_t uitree_draw_row(void) MOYBYTE_APP_IMPORT(uitree_draw_row);
+// uitree.pictures_put
+int32_t uitree_pictures_put(const char *key, uint32_t key_n, int32_t w, int32_t h,
+                            const void *data,
+                            uint32_t data_n) MOYBYTE_APP_IMPORT(uitree_pictures_put);
+// uitree.pictures_drop
+int32_t uitree_pictures_drop(const char *key,
+                             uint32_t key_n) MOYBYTE_APP_IMPORT(uitree_pictures_drop);
+// uitree.pictures_changed
+int32_t uitree_pictures_changed(const char *path,
+                                uint32_t path_n) MOYBYTE_APP_IMPORT(uitree_pictures_changed);
 
 #ifdef __cplusplus
 }

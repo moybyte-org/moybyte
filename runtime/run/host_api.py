@@ -172,6 +172,13 @@ class FakeWifi:
         self.radio = False
         self.radio_offs += 1
 
+    def link(self):
+        """The link as the bar's Wi-Fi glyph shows it (DeviceWifi.link): down
+        with the radio off, linked once it joined, up with no link else."""
+        if not self.radio:
+            return 0
+        return 3 if self._connected else 1
+
     def status(self):
         """(connected, ssid, ip): the live link state other features read."""
         if self._connected:
@@ -230,11 +237,15 @@ class ConsoleDriver:
         self._held_ext = set()  # buttons held via hold() -- press cleanup must not
                                 # release them
         self._typed = []        # queued typed chars; frame() feeds ONE per frame
+        self._fed = 0           # the typed chars frame() has fed
+        self._later = []        # (chars fed first, key, button): a text-mode key's
+                                # press behind the chars typed before it
         self._key_held = 0      # physically held printable key (khold latch): in
                                 # game mode it streams as last_key every frame,
                                 # the web twin of the device raw-matrix hold
         self._key_prev = 0      # last frame's fed byte (repeats need a 0 gap)
         self._click = False
+        self._cancel = False
         self._down = False      # touch/button currently held (for drag-scroll)
         self._tap = False       # click(): auto-release at the end of the frame
         self._pan = (0, 0)      # held-arrow trackball velocity (dx, dy in [-1,1])
@@ -303,8 +314,14 @@ class ConsoleDriver:
             button = CART_KEYS.get(_fold(typed))
         if button is not None and self._key_btn.get(_fold(code)) != button:
             self._key_btn[_fold(code)] = button
-            self.hold(button, True)
-            self._pending.append(button)    # a tap shorter than a frame still presses
+            if self._typed and getattr(self.input, "text_mode", False):
+                # The chars typed before it still wait, a frame each: its
+                # press waits for them, or an Enter ends the edit they type
+                # into before they land.
+                self._later.append((self._fed + len(self._typed), _fold(code), button))
+            else:
+                self.hold(button, True)
+                self._pending.append(button)    # a tap shorter than a frame still presses
         if _mi.KEY_LEFT <= code <= _mi.KEY_DOWN and not mods & _CHORD:
             return                      # an arrow alone is the d-pad; a chord's an event
         if code == _KEY_F11 and not mods:
@@ -373,6 +390,13 @@ class ConsoleDriver:
         self.pointer.hovers = True
         self._buttons(_mi.PB_MIDDLE, down)
 
+    def secondary(self, x, y, down):
+        """The right button down or up at (x, y): never the finger, it asks
+        for the menu of what is under it (`InputPolicy.context`)."""
+        self.pointer.place(int(x), int(y))
+        self.pointer.hovers = True
+        self._buttons(_mi.PB_SECONDARY, down)
+
     def _buttons(self, bit, down):
         self._pb = (self._pb | bit) if down else (self._pb & ~bit)
         self._src.pointer_buttons = self._pb
@@ -432,6 +456,12 @@ class ConsoleDriver:
         self._down = False
         self._buttons(_mi.PB_PRIMARY, False)
 
+    def touch_cancel(self):
+        """The finger's press let go by the touch driver's palm rejection
+        (the pointer's `cancel`): the lift taps nothing."""
+        self.touch_up()
+        self._cancel = True
+
     def click(self, x, y):
         """A full TAP for tests/scripts: the press edge this frame PLUS a release
         pass at the end of the same frame() call. Grid cards activate on release
@@ -490,6 +520,11 @@ class ConsoleDriver:
         return ws.frame_state.frames_drawn
 
     def frame(self, dt):
+        while self._later and self._later[0][0] <= self._fed:
+            _at, key, button = self._later.pop(0)
+            self._pending.append(button)
+            if self._key_btn.get(key) == button:     # still down: it holds
+                self.hold(button, True)
         for name in self._pending:
             self.input.set_held(name, True)
         # One queued byte per frame, written before the merge publishes its
@@ -506,6 +541,7 @@ class ConsoleDriver:
             if (self._typed[0] != self._key_prev
                     or not getattr(self.input, "text_mode", False)):
                 nxt = self._typed.pop(0)
+                self._fed += 1
         if (nxt == 0 and self._key_held
                 and not getattr(self.input, "text_mode", False)):
             nxt = self._key_held     # game mode: a held key streams every frame
@@ -533,6 +569,8 @@ class ConsoleDriver:
                 self._click = True
         self.pointer.down = self._down
         self.pointer.click = self._click
+        self.pointer.cancel = self._cancel
+        self._cancel = False
         # The frame is the kernel's (native/moy_kernel/moy_loop.c) on this
         # tier too: one loop step over no stages but the clock, calling up
         # into the console's three entries in its order. This harness owns the
@@ -544,7 +582,15 @@ class ConsoleDriver:
             self._router = r
             self._entries = (r.handle_input, r.handle_pointer)
         self._dt = dt
+        # The mix is pulled once a frame on this tier, which has no feeder
+        # task: by the run's frame or a Music page's draw where one pulled it
+        # (the sound it started this frame is in it), else here, after the
+        # frame. A frame that draws nothing still moves the song on.
+        au = self.ws.audio_out
+        pulled = au.rendered if au is not None else 0
         _loop.drive(self._entries[0], self._entries[1], self._draw, dt)
+        if au is not None and au.rendered == pulled:
+            au.tick(dt)
         # The background scheduler after the frame, as a board's tail runs it:
         # this harness does not sleep, so its budget is the guaranteed slice.
         _sched.tick(0)

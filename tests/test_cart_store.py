@@ -1423,6 +1423,8 @@ def test_open_finishes_what_install_held_a_store_op_a_frame(tmp_path):
 
 
 def test_a_key_during_opens_sweep_lands(tmp_path):
+    """B during open's sweep of install/ leaves the app (a first check has no
+    shelf to stop to); what the sweep left is the next open's to finish."""
     gpl, mit, net = _shelves(tmp_path)
     ws, app = _app_ws(tmp_path, net, [mit.url("index.json")])
     stage = tmp_path / ci.STAGE_DIR
@@ -1434,8 +1436,9 @@ def test_a_key_during_opens_sweep_lands(tmp_path):
     ws.mark_dirty()
     ws.frame(1 / 30)
     assert app._sweep is not None and app.phase == "checking"
-    app.handle_input(_In("b"))                    # the check stopped, mid-sweep
-    assert app.phase == "list" and app.toast[0] == "Stopped"
+    ws.input_policy.back()                        # the first check left, mid-sweep
+    assert ws.surface_of(ws.wm.input_kind()) is not app
+    ws.spine.open_app(app)
     for _ in range(40):
         if app._sweep is None:
             break
@@ -1536,7 +1539,7 @@ def test_doom_is_refused_where_the_engine_has_too_little_free(tmp_path):
             of = wasm_binding.interp_footprint if interp else wasm_binding.footprint
             return of(int(pages) * 65536, int(module_len))
 
-        def memory(self):
+        def memory_of(self, pages, module_len, interp):
             return 3 * 1048576, 3 * 1048576
     net = MemNet({INDEX_URL: snapshot("index.json")})
     ws, app = _app_ws(tmp_path, net, [INDEX_URL])
@@ -1608,6 +1611,9 @@ def test_buttons_walk_the_screens_without_a_finger(tmp_path):
 
 
 def test_b_stops_a_check_and_lets_the_radio_go(tmp_path):
+    """B on a first check, which has no shelf under it, leaves the app; on a
+    check from the shelf it stops the check and shows the shelf. Either way
+    the radio goes."""
     gpl, mit, net = _shelves(tmp_path)
     ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
     ws.spine.open_app(app)
@@ -1615,8 +1621,18 @@ def test_b_stops_a_check_and_lets_the_radio_go(tmp_path):
         ws.mark_dirty()
         ws.frame(1 / 30)
     assert app.phase == "checking" and "carts" in ws.leases.holders()
+    ws.input_policy.back()
+    assert ws.surface_of(ws.wm.input_kind()) is not app
+    assert "carts" not in ws.leases.holders()
+    _open(ws, app)
+    assert app.phase == "list" and app.rows
+    app._check()
+    for _ in range(2):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert app.phase == "checking" and "carts" in ws.leases.holders()
     app.handle_input(_In("b"))
-    assert app.phase == "list" and app.toast[0] == "Stopped"
+    assert app.phase == "list" and app.toast[0] == "Stopped" and app.rows
     assert "carts" not in ws.leases.holders()
 
 
@@ -1642,7 +1658,7 @@ def test_a_shelf_out_of_reach_for_memory_says_to_restart(tmp_path):
     _open(ws, app)
     assert app.phase == "nomemory"
     icon, title, lines = app._empty_words()
-    assert title == "Memory full" and " ".join(lines) == ci.NET_MEMORY
+    assert title == "Can't download now" and " ".join(lines) == ci.NET_MEMORY
     assert "Restart the console" in ci.NET_MEMORY
     assert "carts" not in ws.leases.holders()
     net.starved = False
@@ -1690,7 +1706,7 @@ def test_an_install_out_of_memory_says_to_restart(tmp_path):
     assert app.phase == "failed"
     icon, title, lines = app._empty_words()
     n = lines.index("Nothing changed.")
-    assert title == "Not installed" and " ".join(lines[:n]) == ci.NET_MEMORY
+    assert title == "Can't get this cart" and " ".join(lines[:n]) == ci.NET_MEMORY
     # the cause exact under the kid's words, for a parent or the shelf's author
     assert " ".join(lines[n + 1:]).startswith("Details: ") and app.why_detail
     assert "carts" not in ws.leases.holders()
@@ -1923,9 +1939,10 @@ def test_a_cart_on_the_console_shows_its_copy_s_cover_with_no_fetch(tmp_path):
     pics = {r["name"]: r["pic"] for r in app2.models["carts"]}
     assert pics["Jet Pot"] == ui.image.cart(cart["path"])
     _frames(ws2, app2)
-    held = [got[1] for k, got in app2.engine.pics.carts.items() if k[0] == pics["Jet Pot"]]
-    assert held and all(img is ws2.covers.cover_for(cart, 1 if img.w > 64 else 2) for img in held)
-    assert not any(k[0] == pics["Jet Pot"] for k in app2.engine.pics.cache)
+    lent = {k: img for k, img in app2.engine.pics.carts.items() if k[0] == str(pics["Jet Pot"])}
+    assert lent and all(img is ws2.covers.cover_for(cart, 1 if img.w > 64 else 2) for img in lent.values())
+    # lent, never copied: the engine holds the cache's picture and counts none of it
+    assert all(app2.engine.pics.held(*k)[2] == 0 for k in lent)
 
 
 def test_an_installed_cart_brings_its_cover_to_the_shelf(tmp_path):

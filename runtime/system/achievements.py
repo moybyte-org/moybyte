@@ -61,6 +61,7 @@ SHELL = (
     {"id": "toolbox", "title": "Toolbox Master", "icon": "settings", "hint": "Use 3 editors",
      "goal": 3},
     {"id": "decorator", "title": "Home Decorator", "icon": "heart", "hint": "Pick a wallpaper"},
+    {"id": "game_maker", "title": "Game Maker", "icon": "star", "hint": "Finish a starter"},
     {"id": "konami", "title": "Secret Coder", "icon": "spark", "hint": "Type the secret code",
      "secret": True},
     {"id": "clock_tinker", "title": "Time Traveler", "icon": "smile",

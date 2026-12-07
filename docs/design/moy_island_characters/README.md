@@ -1,0 +1,135 @@
+# Moy Island character model sheets
+
+Vector cutout rigs, 16x16 pixel sprites, 8x8 micro-icons, and a shared-scale
+line-up for all seven Moys described in `docs/design/moy_island_story_2026-12.md`:
+Moy (the helper) plus the five island guardians and Cog (Sky Lab). Every
+character shares the canonical 16x16 body and top-right notch of the `"moy"`
+sprite in `runtime/shell/chrome.py` (Moy sits at 0.88x scale in the vector
+line-up as the smallest Moy), and none has arms (owner, 2026-12-04): a Moy acts
+with hops, leans and body bumps, and its prop rides on its back
+(`part-back-prop`).
+
+## Files
+
+| File | Contents |
+|---|---|
+| `index.html` | Self-contained browser model sheet with live SVG/CSS idle animations (bob, blink, secondary motion), silhouette toggle, cutout part explode toggle, and animated pixel walk previews |
+| `lineup.svg`, `lineup.png` | All seven Moys side by side at shared scale: vector cutout rigs, pure black silhouettes, 16x16 pixel sprites at 4x and 1x, and 8x8 icons |
+| `pixel_sprites.png` | Combined 4x and native 1x showcase of all seven characters' 16x16 frames (`idle`, `walk1`, `walk2`, `happy`, `sad`) and 8x8 icons |
+| `moy.svg`, `moy.png`, `moy_sprites_1x.png` | Moy (lavender helper): front cutout rig, 3/4 view, 4 expressions, 3 story poses, and raw 1x sprite strip |
+| `zip.svg`, `zip.png`, `zip_sprites_1x.png` | Zip (red, Brick Valley): sweatband, smoking sneakers, sprint/skid/wait poses, and 1x strip |
+| `chill.svg`, `chill.png`, `chill_sprites_1x.png` | Chill (blue, Chord Cove): oversized shades, double-shades/groove/soaked poses, and 1x strip |
+| `doodle.svg`, `doodle.png`, `doodle_sprites_1x.png` | Doodle (yellow, Paint Peak): beret, paintbrush, paint-splatter/camera-splat/grey poses, and 1x strip |
+| `boom.svg`, `boom.png`, `boom_sprites_1x.png` | Boom (green, Foley Theatre): giant headphones, shout/whisper/holding-silence poses, and 1x strip |
+| `grim.svg`, `grim.png`, `grim_sprites_1x.png` | Grim (black, Maze Meadow): spiky hood, tattered hem, plush-bunny poses, and 1x strip |
+| `cog.svg`, `cog.png`, `cog_sprites_1x.png` | Cog (orange, Sky Lab): round goggles, wrench, blueprint/wrench/overthinking poses, and 1x strip |
+| `pixel_rig.py`, `pixel/` | The pixel character library: one parametric rig that draws all seven Moys at three sizes (below) |
+
+## Palette (MOY64)
+
+All vector fills and pixel sprites use exact indices from `MOY64_RGB` in
+`device/device_canvas.py`:
+
+| Character | Body | Band / feet | Shine | Accents & outfit |
+|---|---|---|---|---|
+| **Moy** | `13` (`#83769c`) | `2` (`#7e2553`) | `6` (`#c2c3c7`) | `7` (`#fff1e8`), `0` (`#000000`) |
+| **Zip** | `8` (`#ff004d`) | `2` (`#7e2553`) | `14` (`#ff77a8`) | `7` (`#fff1e8`), `10` (`#ffec27`), `6` (`#c2c3c7`) |
+| **Chill** | `12` (`#29adff`) | `1` (`#1d2b53`) | `21` (`#a1d1e6`) | `0` (`#000000`), `27` (`#a1e6e6`) |
+| **Doodle** | `10` (`#ffec27`) | `9` (`#ffa300`) | `7` (`#fff1e8`) | `14` (`#ff77a8`), `2` (`#7e2553`), `12` (`#29adff`), `8` (`#ff004d`), `11` (`#00e436`), `4` (`#ab5236`) |
+| **Boom** | `11` (`#00e436`) | `3` (`#008751`) | `19` (`#aee6a1`) | `9` (`#ffa300`), `10` (`#ffec27`), `5` (`#5f574f`) |
+| **Grim** | `55` (`#292929`) | `54` (`#393d47`) | `51` (`#585d6b`) | `5` (`#5f574f`), `10` (`#ffec27`), `14` (`#ff77a8`) |
+| **Cog** | `9` (`#ffa300`) | `4` (`#ab5236`) | `15` (`#ffccaa`) | `6` (`#c2c3c7`), `5` (`#5f574f`), `27` (`#a1e6e6`), `12` (`#29adff`) |
+
+## Cutout SVG part names
+
+Each character rig (`<g id="char-<name>">`, `<g class="moy-rig">`) is built in
+a shared `160x160` coordinate space (10x the 16x16 pixel grid) from independent
+`<g>` layers ordered back to front for cutout animation:
+
+- `part-back-prop` — rear prop (`zip` sneaker smoke, `doodle` paintbrush, `grim` peeking bunny, `cog` wrench)
+- `part-feet` — `part-foot-left` and `part-foot-right` (standard feet, Zip's sneakers, Chill's tapping foot, Grim's cloaked feet)
+- `part-body` — canonical notched body, bottom band, top-left shine, and Doodle's splatters
+- `part-eyes` — `part-eye-left` (`part-pupil-left`) and `part-eye-right` (`part-pupil-right`)
+- `part-mouth` — swappable mouth shapes
+- `part-outfit` — `part-sweatband`, `part-sunglasses` (`part-sunglasses-mini`), `part-beret`, `part-headphones`, `part-hood`, or `part-goggles`
+- `part-front-prop` — foreground story props (Moy's cloth/button, Chill's notes/splash, Doodle's camera splat, Boom's sound waves, Grim's hugged bunny, Cog's blueprint/gears)
+
+## Pixel character library
+
+`pixel_rig.py` defines the seven Moys as data over one shared parametric rig and
+writes `pixel/`. A frame is a pose description (`pose()`: a dict of rig
+parameters), and each size is a renderer of that description, so a pose added
+to a character exists at every size:
+
+| Size | Body grid | Sheet | What it carries |
+|---|---|---|---|
+| `close` | 32x32: the canonical 16x16 body doubled (notch 8x8, 2 px outline) | `<name>_close.png` | The master: pupils that look, brows, the full mouth set, every accessory shape. Film close-ups are whole-number upscales of it |
+| `wide` | 16x16: the canonical body; Moy's idle is `chrome.py`'s `"moy"` icon pixel for pixel | `<name>_wide.png` | The same silhouette and colours, a 2x2 eye with a 1 px pupil, a 5 px mouth set |
+| `far` | 8x8: the micro-icon body | `<name>_far.png` | Silhouette, body colour and one accessory cue; one-pixel eyes |
+
+Each sheet is an indexed PNG over MOY64 (`MOY64_HEX`, the bytes of
+`device/device_canvas.py`'s `MOY64_RGB`), index 64 transparent, one row per
+named pose, frames left to right in uniform cells. `pixel/sheets.json` gives,
+per character and size, each row's pose name and per frame: its `hold` in
+12 fps ticks, `anchor` (the feet's ground point; on the cell's ground line for a
+`grounded` frame, the feet's bottom for an airborne one), `body` (the body box),
+`prop_tip` for a frame that carries a prop (Cog's wrench head, Doodle's brush
+tip, Moy's cloth), and `contact` for a body tap. `<name>_review.png` is an RGB
+review sheet at x6: the vector front view cropped from `<name>.png` beside the
+three idles, then every pose row at all three sizes with its ground line and
+anchor tick. `lineup_review.png` stands the seven close idles on one ground
+line over the vector line-up from `lineup.png`.
+
+The rig's parameters, applied the same to every character:
+
+- `facing` (+1 right, the notch side; -1 mirrors the whole sprite, notch
+  included) and `view` (`front`, or `back`: no face, notch mirrored).
+- `sq`: squash (-) and stretch (+) in whole close pixels, width traded for
+  height (`W - sq`, `H + sq`); `lean`: the top of the body sheared by whole
+  pixels toward the facing side, the feet unsheared; `lift` with `planted`
+  (feet stay on the ground) or not (feet ride with the body); `x`: a whole-sprite
+  offset for a step or a shake. Smaller sizes take these amounts halved or
+  quartered, rounded half away from zero.
+- `feet`: `stand`, `walk_a`, `walk_b`, `pass_l`, `pass_r`, `run_a`, `run_b`,
+  `skid`, `sit`, `dangle`, `tuck`.
+- `eyes`: `open`, `blink`, `half`, `wide`, `squint`, `happy` (closed, arched
+  up), `closed`, `angry`, `worried`; `look` and `look_r` (each eye's gaze,
+  -1..1 per axis, in screen space); `brows`: `none`, `flat`, `raised`,
+  `angry`, `worried`, `skeptical`; `mouth`: `smile`, `grin`, `flat`, `o`, `O`,
+  `teeth`, `frown`, `tongue`, `tremble`, `smirk`, `yell`, `bellow`, `none`;
+  `sweat`, `blush`.
+- Per character (`x_` parameters): Zip's `x_ties` (`rest`, `trail`,
+  `flutter`; `trail` on its own when running or leaning hard); Chill's
+  `x_glint` and `x_tap` (the tapped foot); Doodle's `x_brush` (`back`, `dab`,
+  `whip`) and `x_grey` (the drained palette); Boom's `x_flap` (headphones
+  lifted off the head); Grim's `x_bunny` (the ear peeking behind its back) and
+  `x_spike_droop`; Cog's `x_goggles` (`up`, `down`) and `x_wrench` (`back`,
+  `tilt`, `reach`, `none`); Moy's `x_cloth` and `x_cloth_dy`. A row whose
+  frames set `x_only` draws a detached prop alone: Zip's `puff`, Grim's
+  `bunny`, Cog's `wrench`.
+
+Every character has the common rows `idle`, `blink`, `hop` (5: anticipation
+squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
+`lean_left`, `lean_right`, `bump`, `sit`, `look_up`, `happy`, `surprised`,
+`worried`, `angry` and `sad`, then its own:
+
+| Character | Signature rows |
+|---|---|
+| Moy | `polish`, `idle_cloth`, `tumble` (6), `dazed_sit`, `eye_contact`, `determined_nod`, `curious`, `droop_sit` |
+| Zip | `skid`, `impatient` (three escalating faces), `feral_mash`, `guilty`, `hyped`, `puff` |
+| Chill | `lounge`, `foot_tap`, `cool_nod`, `glint`, `moved` |
+| Doodle | `paint_dab`, `gasp`, `glare`, `spin`, `grey_idle`, `grey_gasp`, `grey_glare`, `grey_spin`, `starry` |
+| Boom | `inhale`, `bellow`, `look_up_hush`, `whisper` |
+| Grim | `stare`, `glare`, `smirk`, `turn_away`, `bunny_peek`, `deep_sigh`, `bunny` |
+| Cog | `march`, `freeze`, `tap_up` (three hop-tilts bringing the wrench up), `shrug`, `go_on`, `stays_slump`, `goggles_down`, `thinking`, `wrench` |
+
+No Moy has arms: a pose acts with the body, and a prop rides on the back and
+moves only with it. Two vector signature poses draw an arm (Moy's "One-Hand
+Stop", Grim's "Caught Hugging Bunny"); the pixel library has no counterpart for
+either.
+
+Regenerate from this folder with `python3 pixel_rig.py` (stdlib and Pillow,
+deterministic). `tests/test_moy_island_pixel_rig.py` rebuilds it in memory and
+holds the committed sheets and `sheets.json` to it, every pixel to a MOY64
+index, every character to the common rows at every size, every grounded anchor
+to the ground line, and the 16 px Moy to `chrome.py`'s icon.

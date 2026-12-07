@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   -- shape rasterizers     the RECT/LINE/OVAL point sets
+#   -- region transforms     flip / rotate bodies both editors run
 #   _PaintOps                PaintEditor's undo op codec
 #   PaintEditor              pixel-paint state over a sprite-sheet tile
 #   PaintEditor.fill         flood fill
@@ -10,6 +11,7 @@
 #   MapEditor.fill_rect      fill a rectangle of cells
 #   MapEditor.flood          flood fill on the map
 #   MapEditor.paste          stamp the clipboard
+#   MapEditor.rotate         flip / rotate the selection's cells
 """PaintEditor (#4) + MapEditor (#32) -- pixel-paint state over a sheet tile
 and tile-placement state over a TileMap.
 
@@ -147,6 +149,33 @@ def _pe_oval(x0, y0, x1, y1):
             p += rx2 - py + px
         plot(x, y)
     return pts
+
+
+# -- region transforms ------------------------------------------------------
+# One body for both editors: `fn(src, dst, w, h)` writes the transformed w*h
+# row-major `src` into `dst`. PaintEditor runs them over palette indices,
+# MapEditor over cell bytes.
+
+def _flip_h(s, d, w, h):
+    """Left<->right."""
+    for y in range(h):
+        b = y * w
+        for x in range(w):
+            d[b + x] = s[b + (w - 1 - x)]
+
+
+def _flip_v(s, d, w, h):
+    """Top<->bottom."""
+    for y in range(h):
+        d[y * w:(y + 1) * w] = s[(h - 1 - y) * w:(h - y) * w]
+
+
+def _rotate_cw(s, d, w, h):
+    """90 degrees clockwise; a square only (w == h), which maps onto itself."""
+    n = w
+    for y in range(n):
+        for x in range(n):
+            d[y * n + x] = s[(n - 1 - x) * n + y]
 
 
 class _PaintOps:
@@ -405,6 +434,11 @@ class PaintEditor(OpHistoryMixin):
         if self._stroke_pre is None:
             self._stroke_pre = self._capture()
 
+    def stroking(self):
+        """Whether a brush stroke is open (`begin_stroke`, until its
+        `end_stroke`)."""
+        return self._stroke_pre is not None
+
     def end_stroke(self):
         """Close a brush stroke: record its pre/post diff as ONE undo op iff the
         stroke actually changed pixels. Idempotent (safe to call every idle frame)."""
@@ -482,19 +516,11 @@ class PaintEditor(OpHistoryMixin):
 
     def flip_h(self):
         """Mirror the area left<->right."""
-        def fn(s, d, w, h):
-            for y in range(h):
-                b = y * w
-                for x in range(w):
-                    d[b + x] = s[b + (w - 1 - x)]
-        self._transform(fn)
+        self._transform(_flip_h)
 
     def flip_v(self):
         """Mirror the area top<->bottom."""
-        def fn(s, d, w, h):
-            for y in range(h):
-                d[y * w:(y + 1) * w] = s[(h - 1 - y) * w:(h - y) * w]
-        self._transform(fn)
+        self._transform(_flip_v)
 
     def rotate(self):
         """Rotate the area 90 degrees clockwise. A square maps onto itself; a
@@ -502,13 +528,7 @@ class PaintEditor(OpHistoryMixin):
         _x0, _y0, w, h = self._area()
         if w != h:
             return False
-
-        def fn(s, d, w, h):
-            n = w
-            for y in range(n):
-                for x in range(n):
-                    d[y * n + x] = s[(n - 1 - x) * n + y]
-        self._transform(fn)
+        self._transform(_rotate_cw)
         return True
 
     def shift(self, dx, dy):
@@ -1029,6 +1049,61 @@ class MapEditor(OpHistoryMixin):
                 self._set(tx, ty, v - 1)       # storage byte -> tile id (0 -> EMPTY)
         self.end_edit()
         return True
+
+    # -- flip / rotate the selection ----------------------------------------
+    # PaintEditor's transforms (the module's _flip_h/_flip_v/_rotate_cw) over
+    # the selected cells. A tile is a whole cell: a flip moves cells and
+    # rotate turns their arrangement, but no tile's own pixels are mirrored
+    # or turned (the sheet's art is the Art tab's).
+
+    def _transform(self, fn):
+        """Lay `fn(src, dst, w, h)` over the selection's cell bytes as ONE undo
+        step (a transform that reproduces the region records nothing). False
+        with no selection."""
+        if self.sel is None:
+            return False
+        x0, y0, x1, y1 = self.sel
+        tm = self.tilemap
+        mw = tm.w
+        w = x1 - x0 + 1
+        h = y1 - y0 + 1
+        cells = tm.cells
+        src = bytearray(w * h)
+        for y in range(h):
+            b = (y0 + y) * mw + x0
+            src[y * w:(y + 1) * w] = cells[b:b + w]
+        dst = bytearray(w * h)
+        fn(bytes(src), dst, w, h)
+        self.begin_edit()
+        k = 0
+        for y in range(h):
+            for x in range(w):
+                self._set(x0 + x, y0 + y, dst[k] - 1)   # storage byte -> tile id
+                k += 1
+        self.end_edit()
+        return True
+
+    def flip_h(self):
+        """Mirror the selection's cells left<->right (the tiles move, their
+        pixels are not mirrored). False with no selection."""
+        return self._transform(_flip_h)
+
+    def flip_v(self):
+        """Mirror the selection's cells top<->bottom (the tiles move, their
+        pixels are not mirrored). False with no selection."""
+        return self._transform(_flip_v)
+
+    def rotate(self):
+        """Turn the selection's cells 90 degrees clockwise (the tiles move,
+        their pixels are not turned). A square selection maps onto itself; one
+        that is not square does not rotate (False), PaintEditor.rotate's rule.
+        False with no selection."""
+        if self.sel is None:
+            return False
+        x0, y0, x1, y1 = self.sel
+        if x1 - x0 != y1 - y0:
+            return False
+        return self._transform(_rotate_cw)
 
     def cut_selection(self):
         """Copy the selection to the clipboard AND clear it to EMPTY in one undo step

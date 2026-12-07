@@ -36,7 +36,7 @@
 //   remove_actor, draw_scene     native: the scene texts parsed in C, the live
 //                                world the prelude's Lua tables, at most 256
 //                                actors (a kinded table's cap, 2026-10-08)
-//   mouse, col, W, H             native: the pointer snapshot; globals set at open
+//   col, W, H                    native: globals set at open
 //   net, on_net                  native: moy_match.c's queue, behind multiplayer
 //   wifi, pin_write, pin_read    keep the VM: behind network and pins
 //   open_editor, the app roles,
@@ -133,6 +133,7 @@ bool moy_play_is_game(const moy_cat_entry_t *e);
 #include "moy_tick.h"
 
 struct moy_input;                               // moy_input.h
+struct moy_input_contact;
 
 // Launch flags: on the tick model; the run's route is HOME (the launcher
 // started it, and its exit lands there); the cart's consent admits an
@@ -149,7 +150,7 @@ enum { MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u };
 //     to whole MiB;
 //   - native code (panel buffers, flush slots, audio, driver buffers, the game
 //     canvas, the layer pool, the kernel's tables) and the Python heap, which
-//     grows by areas of at most 512 KB (MOYBYTE_GC_GROW_MAX), hold the rest;
+//     grows by areas of at most MOYBYTE_GC_GROW_MAX, hold the rest;
 //     a board's MOY_GLASS_POOL_BYTES is cut from it;
 //   - the kernel costs AT MOST 4 KiB of internal SRAM net against sprint 0's
 //     baseline (free, largest block and low-water, all-internal and
@@ -326,6 +327,9 @@ typedef struct {
     // All 0: the verdict did not reach the fit.
     uint32_t fit[5];
     bool stuck;                 // the runaway watch ended its tick
+    // The panel words a run the kernel stopped the VM for failed under
+    // (moy_play_fail: MOY_SAY_*), -1 for its error's own (a raise's title).
+    int8_t say;
 } moy_play_info_t;
 
 // The Player's row and the front's chrome list, made by `alloc` ahead of the
@@ -338,11 +342,21 @@ int  moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint3
 int  moy_play_bind(uint32_t run, struct moy_input *in, uint32_t audio, moy_tick_t *tick);
 int  moy_play_open(uint32_t run);
 int  moy_play_input(uint32_t run, const moy_play_in_t *in);
+// The frame's contacts besides the pointer, in the cart's canvas, C_OUT on
+// each that is not the game's, into the run's touch(1)..touch(4)
+// (moy_input.h, CART SLOTS); the next tick reads them. STALE with no such run.
+int  moy_play_contacts(uint32_t run, const struct moy_input_contact *c, uint8_t n);
 // `ticks` logic ticks of `dt`, the last drawing when `render`; `out` gets
 // MOY_PLAY_QUIT and MOY_PLAY_VIEW. OK, RAISED (the error in `info`), ENDED,
 // NEEDS_VM or STALE.
 int  moy_play_frame(uint32_t run, uint8_t ticks, float dt, bool render, uint32_t *out);
 int  moy_play_end(uint32_t run, int why);
+// A run the kernel stopped the VM for that was refused or raised
+// (moy_play_stop.c): `text` becomes its error, read as raised, under the
+// panel words `say` (MOY_SAY_*, -1 the error's own). Called before its end;
+// the next VM's console shows it on the Player's panel
+// (runtime/run/player_pace.py's `reopen_failed`). STALE with no such run.
+int  moy_play_fail(uint32_t run, int say, const char *text);
 // A run held aside reads no input (`on`): its snapshot's buttons, key and
 // pointer read nothing until it is given back. STALE with no such run.
 int  moy_play_mute(uint32_t run, bool on);
@@ -457,19 +471,10 @@ bool moy_play_front_live(void);
 // One loop frame of the run in front, `dt_us` since the last: 1 drew, 0 did
 // not, -1 the front gave the frame back (the run ended, or needs the console).
 int moy_play_front_frame(uint32_t now, uint32_t dt_us);
-// End the run in front (the dev channel's `end`, a Ctrl-C), or release a
-// stopped run's panel: false with neither.
+// End the run in front (the dev channel's `end`, a Ctrl-C): false with none.
 bool moy_play_front_end(int why);
-// The panel a run the kernel stopped the VM for leaves when its load is
-// refused or it raises (moy_play_stop.c): `run`, ended, holds it up showing
-// `text`; 0 takes it down. While it is up
-// the VM stays down: the dev channel's `end` and `state` reach it as they
-// reach a run in front, and moy_play_front_end releases it.
-void moy_play_panel(uint32_t run, const char *text);
-bool moy_play_panel_up(void);
-// `state` while a run is in front or a stopped run's panel is up: the
-// kernel's JSON object (the shell's screen is the run's, or "panel"), or
-// "null" with neither. The bytes written.
+// `state` while a run is in front: the kernel's JSON object, or "null" with
+// none. The bytes written.
 size_t moy_play_state_json(char *out, size_t n);
 // A Ctrl-C is waiting for the VM (the board's: weak, none elsewhere).
 bool moy_play_interrupt_pending(void);

@@ -95,8 +95,9 @@ def _cover_edge(a, f):
     return e if e > 0 else 0
 
 
-_initial_of = {}          # title -> (block, ink, its letter or None)
-_initial_quads = {}       # (letter, w, h) -> the letter's rects in a w x h card
+_initial_of = {}          # title -> [block, ink, its letter or None, the card size
+                          # its rects were last put at, those rects, how many]
+_initial_quads = {}       # (letter, w, h) -> the letter's rects in a w x h card (initial_parts')
 
 
 def initial_cover(cv, rect, r, title, stepped=False):
@@ -106,51 +107,86 @@ def initial_cover(cv, rect, r, title, stepped=False):
     `rect` would be -- each letter pixel the card columns and rows
     `cv.cover` samples it at -- so it keeps its proportion to its card at
     every size a carousel's motion passes through, as a cover's art does.
-    The letter's rects at a card's size are kept, and fill in one call.
-    `rect` is read by index: its first four words."""
+    The letter's rects are kept per title, put again in place when the
+    card's size moves, and fill in one call: a draw allocates nothing once
+    the title has been drawn. `rect` is read by index: its first four
+    words."""
     x = rect[0]
     y = rect[1]
     w = rect[2]
     h = rect[3]
-    block, ink, q = _initial_parts(cv, title, w, h)
-    cv.rrect(x, y, w, h, r, block, stepped=stepped)
-    if q:
-        cv.fill_rects(q, -1, x, y, ink)
+    got = _initial_got(title)
+    ink = got[1]
+    cv.rrect(x, y, w, h, r, got[0], stepped=stepped)
+    letter = got[2]
+    if letter is None or w <= 0 or h <= 0:
+        return
+    wh = w * 65536 + h
+    if got[3] != wh:
+        rects = _initial_rects(cv, letter)
+        q = got[4]
+        if q is None:
+            q = got[4] = array("h", bytes(10 * len(rects)))
+        got[5] = _put_quads(q, rects, w, h, ink)
+        got[3] = wh
+    if got[5]:
+        cv.fill_rects(got[4], got[5], x, y, ink)
 
 
-def _initial_parts(cv, title, w, h):
-    """(block, ink, the letter's rects in a w x h card or None) of the
-    title tile `initial_cover` draws, each kept."""
+def _initial_got(title):
+    """`title`'s kept entry (`_initial_of`)."""
     got = _initial_of.get(title)
     if got is None:
         s = str(title or "").strip()
-        got = initial_block(title) + ((s[0].upper() if s else None),)
+        block, ink = initial_block(title)
+        got = [block, ink, s[0].upper() if s else None, -1, None, 0]
         if len(_initial_of) >= 64:
             _initial_of.clear()
         _initial_of[title] = got
-    block, ink, letter = got
-    if letter is None or w <= 0 or h <= 0:
-        return block, ink, None
-    key = (letter, w, h)
-    q = _initial_quads.get(key)
-    if q is None:
-        fx = (INITIAL_SIDE << 16) // w
-        fy = (INITIAL_SIDE << 16) // h
-        q = array("h")
-        for x0, y0, x1, y1 in _initial_rects(cv, letter):
-            a, b = _cover_edge(x0, fx), _cover_edge(y0, fy)
-            cw, ch = _cover_edge(x1, fx) - a, _cover_edge(y1, fy) - b
-            if cw > 0 and ch > 0:
-                q.extend((a, b, cw, ch, ink))
-        if len(_initial_quads) >= 64:
-            _initial_quads.clear()
-        _initial_quads[key] = q
-    return block, ink, q
+    return got
+
+
+def _put_quads(q, rects, w, h, ink):
+    """The letter's `rects` on the INITIAL_SIDE picture as (x, y, w, h, ink)
+    quads in a w x h card, written into `q` from its start: how many (a
+    rect no card column or row samples is left out)."""
+    fx = (INITIAL_SIDE << 16) // w
+    fy = (INITIAL_SIDE << 16) // h
+    n = 0
+    for x0, y0, x1, y1 in rects:
+        a = _cover_edge(x0, fx)
+        b = _cover_edge(y0, fy)
+        cw = _cover_edge(x1, fx) - a
+        ch = _cover_edge(y1, fy) - b
+        if cw > 0 and ch > 0:
+            j = 5 * n
+            q[j] = a
+            q[j + 1] = b
+            q[j + 2] = cw
+            q[j + 3] = ch
+            q[j + 4] = ink
+            n += 1
+    return n
 
 
 def initial_parts(cv, title, w, h):
     """(block, the letter's rects or None) of the title tile `initial_cover`
     draws over a w x h card: its colour block's rounded rect, and the rects
-    (x, y, w, h, ink) its letter fills over it, kept."""
-    block, _ink, q = _initial_parts(cv, title, w, h)
-    return block, q or None
+    (x, y, w, h, ink) its letter fills over it, kept: an array of its own
+    for each size, which the caller may keep."""
+    got = _initial_got(title)
+    letter = got[2]
+    if letter is None or w <= 0 or h <= 0:
+        return got[0], None
+    key = (letter, w, h)
+    q = _initial_quads.get(key)
+    if q is None:
+        rects = _initial_rects(cv, letter)
+        q = array("h", bytes(10 * len(rects)))
+        n = _put_quads(q, rects, w, h, got[1])
+        if n < len(rects):
+            q = q[:5 * n]
+        if len(_initial_quads) >= 64:
+            _initial_quads.clear()
+        _initial_quads[key] = q
+    return got[0], q or None

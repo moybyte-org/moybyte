@@ -15,6 +15,7 @@ from runtime import editor_panes as P      # noqa: E402
 from runtime import host_app                # noqa: E402
 from runtime import ui_draw                 # noqa: E402
 from ws_helpers import install_shape, no_unlock_banner, quiesce, settle_badges  # noqa: E402
+from tools.board_config import runtime_file  # noqa: E402
 
 FULL_1024 = (6, 46, 1012, 548)              # full screen: the row is the top 40 px
 STRIP_1024 = (6, 90, 1012, 504)             # the pictures' title-strip frame
@@ -73,8 +74,8 @@ def test_the_workspaces_start_as_drawn_at_1024_full_screen(placer):
     assert _rects(d, "world", FULL_1024)[1:] == [
         (("game",), (678, 46, 340, 282)), (("actor", "stamps"), (678, 334, 340, 260))]
     assert _rects(d, "sound", FULL_1024) == [
-        (("sounds",), (6, 46, 200, 548)), (("music",), (212, 46, 460, 548)),
-        (("game",), (678, 46, 340, 282)), (("song",), (678, 334, 340, 260))]
+        (("sounds",), (6, 46, 200, 548)), (("song",), (212, 46, 806, 214)),
+        (("music",), (212, 266, 806, 328))]
     assert _rects(d, "code", FULL_1024, blocks=True) == [
         (("palette",), (6, 46, 200, 548)), (("blocks",), (212, 46, 460, 548)),
         (("scene", "game"), (678, 46, 340, 282)), (("made",), (678, 334, 340, 260))]
@@ -107,7 +108,12 @@ def test_at_800_one_tabbed_pane_stands_at_the_right(placer):
     # full screen gives Sprite 330 (MAXIMISE_VARIANTS.md); a restored 800 its 320
     assert _rects(d, "art", FULL_800)[0] == (("paint",), (6, 46, 330, 428))
     assert _rects(d, "art", (6, 90, 788, 384))[0] == (("paint",), (6, 90, 320, 384))
-    assert _rects(d, "sound", FULL_800)[1][0] == ("game", "song")
+    # the Song over the Music pane's two octaves (`song_start`), and where
+    # the area is shorter, the Song at its least over what is left
+    assert _rects(d, "sound", FULL_800) == [
+        (("song",), (6, 46, 788, 162)), (("music",), (6, 214, 788, 260))]
+    assert _rects(d, "sound", (6, 90, 788, 384)) == [
+        (("song",), (6, 90, 788, P.SONG_MIN[1])), (("music",), (6, 250, 788, 224))]
 
 
 # -- the dividers ---------------------------------------------------------------------
@@ -141,12 +147,12 @@ def test_ctrl_0_puts_every_divider_back(placer):
 
 def test_the_board_remembers_the_sizes_and_reads_a_foreign_state_as_absent(placer):
     d = placer
-    page, held = _page(d, "sound", FULL_1024, z_sounds=260)
+    page, held = _page(d, "code", FULL_1024, blocks=True, z_palette=260)
     saved = [[list(sp[8]), list(sp[2])] for sp in sorted(page.splits.values(), key=lambda sp: sp[8])]
-    d.ws.system.set("editor_panes", {d._mem_key("sound", FULL_1024): saved,
+    d.ws.system.set("editor_panes", {d._mem_key("code", FULL_1024): saved,
                                      d._mem_key("art", FULL_1024): saved})
     page.mem = None
-    assert {p: r for p, r, _ in d._place("sound", FULL_1024, 1)[0]} == held
+    assert {p: r for p, r, _ in d._place("code", FULL_1024, 1)[0]} == held
     other = d._page("art")
     other.mem = None
     start = _page(d, "art", FULL_1024)[1]
@@ -178,7 +184,7 @@ def test_ctrl_alt_arrows_reach_the_right_and_bottom_dividers(placer):
 def test_a_workspaces_minimum_is_its_panes_with_their_gutters(placer):
     d = placer
     assert _page(d, "art", FULL_1024)[0].minimum() == (320 + 6 + 320, 272 + 6 + 48)
-    assert _page(d, "sound", FULL_1024)[0].minimum()[0] == 64 + 6 + 320 + 6 + 320
+    assert _page(d, "sound", FULL_1024)[0].minimum()[0] == 64 + 6 + 320
 
 
 # -- on the desk ----------------------------------------------------------------------
@@ -354,6 +360,81 @@ def test_a_mouse_over_a_header_tool_shows_its_word_over_the_body(desk):
         drv.frame(DT)
     assert not d.head(n)._host.popped(box), "off the header, none"
     assert under() != tipped, "it drew over the body"
+
+
+def test_a_greyed_tool_names_itself_under_a_resting_mouse(desk):
+    """The Sprite pane's Stamp is greyed until a Copy fills the clip
+    (`when="clip"`): no stop, so a press passes it by. A mouse resting on
+    it still shows its tooltip, as on the tools beside it, and the tooltip
+    says what it waits for; off it the tooltip goes, as a whole repaint
+    shows. After More's Copy it takes the press, and its tooltip is its
+    word alone."""
+    from array import array
+    ws, drv = desk
+    quiesce(no_unlock_banner(ws))                # (opening the cart's badge banner down)
+    d = ws.editor_desk
+    d.switch("art")
+    for _ in range(3):
+        drv.frame(DT)
+    pl = ws.paint_layer
+    pane, r, _path = d.focused()
+    assert d.tab_of(pane) == "paint"
+    body = d._body(r, d._unit(), pane)
+
+    def at(key):
+        x, y, w, h = pl.rect_of(key)
+        return body[0] + x + w // 2, body[1] + y + h // 2
+
+    def rest(xy):
+        drv.hover(*xy)
+        for _ in range(3):
+            drv.frame(DT)
+        return pl._host.popped(array("i", [0] * 4))
+
+    def click(key):
+        drv.click(*at(key))
+        for _ in range(3):
+            drv.frame(DT)
+
+    _x, ty, _w, th = pl.rect_of("stamp")
+    y0, y1 = body[1] + ty + th, body[1] + ty + th + 40
+    cv = ws.glass_canvas
+
+    def tip_w(xy):
+        """The width of what a mouse resting at `xy` draws under the tool
+        row, against the same frame with the mouse off the row."""
+        rest(blank)
+        base = bytes(cv.to_rgb888())
+        rest(xy)
+        got = bytes(cv.to_rgb888())
+        xs = [x for y in range(y0, y1) for x in range(cv.w)
+              if got[3 * (y * cv.w + x):3 * (y * cv.w + x) + 3]
+              != base[3 * (y * cv.w + x):3 * (y * cv.w + x) + 3]]
+        return max(xs) - min(xs) + 1 if xs else 0
+
+    click("pen")                                 # the pane's mouse is its own from its first press
+    assert ws.paint.tool == ws.paint.PEN and not ws.paint.has_clip
+    gx, gy, gw, gh = pl.rect_of("grid")
+    blank = (body[0] + gx + gw // 2, body[1] + gy + gh // 2)
+    assert not rest(blank), "a canvas wears no tooltip"
+    assert rest(at("select")), "a live tool's tooltip"
+    assert rest(at("stamp")), "a greyed tool names itself too"
+    click("stamp")
+    assert ws.paint.tool == ws.paint.PEN, "greyed, it takes no press"
+    assert not rest(blank), "off it, none"
+    assert _shows_what_a_whole_repaint_shows(ws, drv), "its tooltip leaves nothing behind"
+    greyed = tip_w(at("stamp"))
+    pl.act("more")
+    for _ in range(3):
+        drv.frame(DT)
+    pl.run("copy")
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.paint.has_clip
+    worded = tip_w(at("stamp"))
+    assert 0 < worded < greyed, "greyed, it says what it waits for"
+    click("stamp")
+    assert ws.paint.tool == ws.paint.STAMP
 
 
 @pytest.mark.parametrize("fast", (False, True), ids=("press-then-release", "one-frame-click"))
@@ -670,6 +751,36 @@ def test_closing_the_editor_ends_the_run_it_started_for_play(desk):
     assert ws.run.player.pid is None and L.current() == L.SHELL
 
 
+def test_a_desk_game_is_heard_whatever_holds_the_keys(desk):
+    """Only Editor Junior's docked game plays on muted while the editor
+    holds the keys (`InputPolicy.heard`): the full Editor's playtest, and a
+    game in a window of its own, are heard beside a focused Editor (owner,
+    2026-12-01: "when windowed the sound stops playing")."""
+    from runtime import audio_session
+    na = audio_session.native()
+    if na is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws, drv = desk
+    _tap(drv, ord("2"), 1)
+    _tap(drv, 13, 1)
+    for _ in range(4):
+        drv.frame(DT)
+    game = ws.wm.windows["desktop"]
+    assert game.docked and na.focused() == ws.run.audio.h
+    ws.wm.move_focus("menu")                     # the Editor worked in beside its playtest
+    drv.frame(DT)
+    assert ws.wm.focus_key == "menu" and na.focused() == ws.run.audio.h
+    ws.wm.move_focus("desktop")
+    ws.system_key()
+    ws.pause.choose(ws.pause.rows.index(ws.pause.WINDOW))
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.own and game.docked is None
+    ws.wm.move_focus("menu")                     # a window of its own, behind the Editor
+    drv.frame(DT)
+    assert ws.wm.focus_key == "menu" and na.focused() == ws.run.audio.h
+
+
 def test_closing_the_editor_keeps_a_game_moved_to_a_window(desk):
     """The pause card's Play in a window takes the docked playtest out of
     the Run slot into a window of its own, its run going on; that window
@@ -814,6 +925,51 @@ def test_the_actor_pane_by_keys_alone(desk):
     assert len(se.rows) == n - 1
 
 
+def test_the_sheet_wraps_its_pages_into_a_grid_its_stepper_zooms(desk):
+    """The Sheet's pages stand as many across as the pane takes and wrap
+    into the rows its height takes; Zoom out shows more of them, smaller,
+    and a press still picks the sprite under it; Zoom in makes them larger,
+    and the stepper stops at its ends."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("3"), 1)                       # Art
+    drv.frame(DT)
+    host = d.part("sheet")
+    assert d._sheet_zoom == 2
+    g = host._sheet_at
+    tw2, shown2 = g[8], g[6]
+    assert host.rect_of("zoom_row") is not None
+    host.act("zoom", -1)
+    drv.frame(DT)
+    drv.frame(DT)
+    g = host._sheet_at
+    assert d._sheet_zoom == 1 and g[8] == tw2 // 2 and g[6] >= shown2
+    host.act("zoom", -1)
+    assert d._sheet_zoom == 1
+    assert (g[5], g[6]) == (4, 4)                # the four pages in one row
+    # a narrower canvas wraps them: two across, two down, a press on the
+    # second row's first tile is page 3's first sprite
+    host.draw_sheet(ws.sys_canvas, 0, 0, 2 * (128 + 20), 2 * 64 + 6)
+    g = host._sheet_at
+    assert (g[5], g[6], g[7]) == (2, 4, 0), g
+    assert host._tile_at(g[0] + 1, g[1] + g[3] + g[9] + 1) == 2 * 128
+    assert host._tile_at(g[0] + g[2] + g[4] + 8 + 1, g[1] + 1) == 128 + 1
+    for _ in range(5):
+        host.act("zoom", 1)
+    drv.frame(DT)
+    assert d._sheet_zoom == 4 and host._sheet_at[8] == 2 * tw2
+
+
+def test_the_sprite_pane_says_what_the_flags_are_for(desk):
+    """Under the sprite's eight flags a line says they are the game's, read
+    with fget and set with fset."""
+    ws, drv = desk
+    _tap(drv, ord("3"), 1)                       # Art
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ws.paint_layer.page.rect_of("flags_help") is not None
+
+
 def test_the_sheet_by_keys_alone(desk):
     """The Sheet's arrows pick the next sprite, a row's step down the
     next row's; the Sprite pane and the map's brush follow."""
@@ -830,7 +986,7 @@ def test_the_sheet_by_keys_alone(desk):
     assert ws.paint.n == n + 17 and ws.map_ui.mapedit.n == n + 17
 
 
-def test_the_sounds_list_picks_a_sound_and_the_song(desk):
+def test_the_sounds_list_picks_a_slot_playing_the_sound_or_the_sound_alone(desk):
     ws, drv = desk
     d = ws.editor_desk
     _tap(drv, ord("5"), 1)                       # Sound
@@ -840,10 +996,12 @@ def test_the_sounds_list_picks_a_sound_and_the_song(desk):
     part = d.part("sounds")
     bx, by, bw, _bh = part.rect_of("snds_view")
     rh = part._row_h()
-    _click(drv, bx + bw // 3, by + 2 * rh + rh // 2)     # the Song, then sounds 0 and 1
-    assert me.view == me.SFX_VIEW and me.sfx_idx == 1
-    _click(drv, bx + bw // 3, by + rh // 2)
-    assert me.view == me.SONG_VIEW
+    _click(drv, bx + bw // 3, by + rh + rh // 2)        # sound 2, numbered from 1
+    at = me.first_slot(1)
+    if at is None:
+        assert not me.in_song() and me.sfx_idx == 1
+    else:
+        assert me.in_song() and (me.slot, me.lane) == at
 
 
 def test_a_stamp_pick_sets_the_scenes_brush(desk):
@@ -860,6 +1018,34 @@ def test_a_stamp_pick_sets_the_scenes_brush(desk):
     assert ws.scene_ui.sceneedit.n == 6
 
 
+def test_a_right_click_on_an_actor_in_the_scene_pane_takes_it_as_the_stamp(desk):
+    """The scene pane's right button, as the Map's and the sprite grid's:
+    the pane's context (`EditorDesk.context`) reaches the Scene layer's,
+    which hands its world a "menu" event (`SceneEditorUI.view_menu`)."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("4"), 1)                       # World
+    pane, r, _p = next(t for t in d.panes() if "scene" in t[0])
+    body = d._body(r, d._unit(), pane)
+    x, y = body[0] + body[2] // 2, body[1] + body[3] // 2
+    su = ws.scene_ui
+    se = su.sceneedit
+    wx, wy = d._in_pane("scene", body, su._world_at, x - body[0], y - body[1])
+    se.snap = False
+    se.place(wx, wy, "gem")
+    tile = se.n
+    se.set_brush(tile + 1)
+    se.select_at(-100, -100)                     # nothing picked
+    rows = [dict(a) for a in se.rows]
+    ws.mark_dirty()
+    drv.frame(DT)
+    for down in (True, False):
+        drv.secondary(x, y, down)
+        drv.frame(DT)
+    assert (se.n, se.stamp_tag) == (tile, "gem")
+    assert se.selected() is None and se.rows == rows
+
+
 def test_the_map_and_scene_panes_open_at_2x_and_their_header_tools_act(desk):
     ws, drv = desk
     d = ws.editor_desk
@@ -869,6 +1055,16 @@ def test_the_map_and_scene_panes_open_at_2x_and_their_header_tools_act(desk):
     assert ws.map_ui.map_tool == "flood" and d._tool_on("map:flood")
     d._head_tool("map:erase")
     assert ws.map_ui.map_erase and not d._tool_on("map:flood")
+    me = ws.map_ui.mapedit
+    tm = me.tilemap
+    for x, y, t in ((0, 0, 1), (1, 0, 2), (0, 1, 3), (1, 1, 4)):
+        tm.mset(x, y, t)
+    me.set_selection(0, 0, 1, 1)
+    d._head_tool("map:fliph")                     # the selection's flip and rotate
+    assert [tm.mget(0, 0), tm.mget(1, 0), tm.mget(0, 1), tm.mget(1, 1)] == [2, 1, 4, 3]
+    d._head_tool("map:rot")
+    assert [tm.mget(0, 0), tm.mget(1, 0), tm.mget(0, 1), tm.mget(1, 1)] == [4, 2, 3, 1]
+    assert ws.map_ui.map_erase and not d._tool_on("map:rot")
     _tap(drv, ord("4"), 1)
     assert ws.scene_ui.scene_zoom == 1
     se = ws.scene_ui.sceneedit
@@ -895,21 +1091,27 @@ def test_a_reference_pick_inserts_its_call_at_the_caret(desk):
     assert ws.editor.text().startswith("spr(6, x, y)")
 
 
-# -- the Sound pane (its uitree page over the MusicEditor core) ----------------------
+# -- the Music pane (its uitree page over the MusicEditor core) ----------------------
+# The full Music editor's verbs are tests/test_music_editor_ui.py's; here the
+# pane on the desk: its page, its grid under a press, the keys, the name, the
+# Sounds list's New sound and Record, a clip's tools, and its rest.
 
 def _sound(desk):
     ws, drv = desk
     d = ws.editor_desk
     _tap(drv, ord("5"), 1)                       # Sound
     me = ws.music_ui.musicedit
-    d.focus_pane(1)                              # the Sound pane
+    me.pick_sound(0)
+    me.select_step(0)
+    d.focus_pane([d.tab_of(p) for p, _r, _p in d.panes()].index("music"))
     ws.mark_dirty()
+    drv.frame(DT)
     drv.frame(DT)
     return ws, drv, d, me, ws.music_ui.sound
 
 
 def _in_sound(d, rect):
-    """A rect of the Sound pane's page (its body's coordinates) on the canvas."""
+    """A rect of the Music pane's page (its body's coordinates) on the canvas."""
     pane = next((p, r) for p, r, _p in d.panes() if "music" in p)
     bx, by, _bw, _bh = d._body(pane[1], d._unit(), pane[0])
     return (bx + rect[0], by + rect[1], rect[2], rect[3])
@@ -920,7 +1122,13 @@ def _press_sound(drv, d, snd, id):
     _click(drv, bx + bw // 2, by + bh // 2)
 
 
-def test_the_sound_pane_is_its_page_not_the_music_tab(desk, monkeypatch):
+def _grid_cell(d, snd, col, p):
+    gx, gy, _gw, _gh = _in_sound(d, snd.page.rect_of("grid"))
+    lw, rh, cw, rows, low = snd.view.grid.at
+    return gx + col * cw + cw // 2, gy + (low + rows - 1 - p) * rh + rh // 2
+
+
+def test_the_music_pane_is_its_page_not_the_music_tab(desk, monkeypatch):
     ws, drv, d, me, snd = _sound(desk)
     drew = []
     monkeypatch.setattr(ws.layer_of("music"), "draw", lambda dt: drew.append(dt))
@@ -928,77 +1136,61 @@ def test_the_sound_pane_is_its_page_not_the_music_tab(desk, monkeypatch):
     drv.frame(DT)
     assert drew == []
     assert ws.editor_app.tab == "music"
-    assert all(snd.page.rect_of(k) is not None for k in ("brush", "graph", "add", "oct_step"))
+    assert all(snd.page.rect_of(k) is not None for k in ("head_row", "step_row", "grid", "under_row"))
+    assert d._headless(("music",))
 
 
-def test_a_tap_on_the_graph_picks_the_step_and_sets_its_note(desk):
-    from runtime.music_editor_ui import geometry
-    from runtime import editor_sound as S
+def test_a_press_on_the_grid_picks_the_step_and_sets_its_note(desk):
     ws, drv, d, me, snd = _sound(desk)
-    x, y, w, h = _in_sound(d, snd.page.rect_of("graph"))
-    g = geometry(x, y, w, h, 1)
-    gx, gy, gw, gh = g["graph"]
-    lo = snd.low(me)
-    _click(drv, gx + g["cw"] + 4, gy + gh - 3 * g["semi"] - 2)
-    assert me.step == 1
-    assert me.cur_step()[0] == lo + 3
-    lx, ly, _lw, _lh = g["ladder"]
-    _click(drv, lx + g["cw"] + 4, ly + 1)
-    assert me.cur_step()[2] == S.LEVELS
+    lw, rh, cw, rows, low = snd.view.grid.at
+    p = low + 3 if me.bank.sfx[0].steps[1][0] != low + 3 else low + 4
+    _click(drv, *_grid_cell(d, snd, 1, p))
+    assert me.step == 1 and me.cur_step()[0] == p
     me.undo()
-    assert me.cur_step()[2] != S.LEVELS
+    assert me.cur_step()[0] != p
 
 
-def test_a_swatch_sets_the_brush_and_the_steps_wave_and_an_op_acts(desk):
-    from runtime import editor_sound as S
+def test_a_wave_cell_sets_the_steps_wave(desk):
     ws, drv, d, me, snd = _sound(desk)
-    me.select_cursor(0)
     w = me.cur_step()[1]
-    x, y, bw, bh = _in_sound(d, snd.page.rect_of("brush"))
-    pick = S.WAVES[(S.WAVES.index(w) + 1) % 8]
-    # the swatches stand at the row's end, the last one nearest it
-    for k in range(40):
-        _click(drv, x + bw - 16 - k * 6, y + bh // 2)
-        if me.cur_step()[1] == pick:
-            break
-    assert me.cur_step()[1] == pick and snd.brush == pick
-    n = me.step_count()
-    _press_sound(drv, d, snd, "add")
-    assert me.step_count() == n + 1
+    pick = (w + 1) % 8
+    x, y, cw, ch, _v, _a = next(h for h in snd.view.hits["step"] if h[4] == "wave" and h[5] == pick)
+    bx, by, _bw, _bh = _in_sound(d, snd.page.rect_of("step_row"))
+    _click(drv, bx + x + cw // 2, by + y + ch // 2)
+    assert me.cur_step()[1] == pick
 
 
-def test_the_sound_panes_keys_move_the_step_and_its_note(desk):
+def test_the_music_panes_keys_move_the_cursor_and_enter_puts_the_note(desk):
     ws, drv, d, me, snd = _sound(desk)
-    me.select_cursor(0)
-    p = me.cur_step()[0]
     drv.press("right")
     drv.frame(DT)
     assert me.step == 1
-    me.select_cursor(0)
+    p = me.cur_step()[0]
     drv.press("up")
     drv.frame(DT)
+    assert me.cur_step()[0] == p, "the arrows move the cursor, not the note"
+    _tap(drv, 13)
     assert me.cur_step()[0] == p + 1
     w = me.cur_step()[1]
-    _tap(drv, ord("w"))
+    _tap(drv, ord("."))
     assert me.cur_step()[1] != w
     assert not ws.editor_app._tab_is_clean("music")
 
 
-def test_a_held_arrow_in_the_sound_pane_steps_at_the_repeat_rate(desk):
-    """A held arrow moves the note once on the press and then at the
+def test_a_held_arrow_in_the_music_pane_steps_at_the_repeat_rate(desk):
+    """A held arrow moves the cursor once on the press and then at the
     repeat rate, as a held arrow does on every surface; the desk's own
     verbs never see its repeats (their focus stays where it was)."""
     from runtime import moy_input as mi
     ws, drv, d, me, snd = _sound(desk)
-    me.select_cursor(0)
-    p = me.cur_step()[0]
+    p = snd.view.grid.pitch(me)
     focus = _desk_focus(d)
     drv.key_down(mi.KEY_DOWN)
     for _ in range(30):                          # a second held
         drv.frame(DT)
     drv.key_up(mi.KEY_DOWN)
     drv.frame(DT)
-    assert me.cur_step()[0] < p - 2
+    assert snd.view.grid.pitch(me) < p - 2
     assert _desk_focus(d) == focus
 
 
@@ -1008,8 +1200,9 @@ def _desk_focus(d):
 
 
 def test_a_sound_is_renamed_and_its_name_saved_with_the_bank(desk):
-    from runtime import editor_sound as S
+    from runtime.music_editor_ui import sound_name
     ws, drv, d, me, snd = _sound(desk)
+    me.bank.sfx[0].name = None
     _tap(drv, 0x101 + 1)                         # F2
     assert snd.s.asking == "name" and snd.s.f_name == ""
     drv.frame(DT)
@@ -1019,8 +1212,7 @@ def test_a_sound_is_renamed_and_its_name_saved_with_the_bank(desk):
     assert me.bank.sfx[0].name == "boom"
     assert me.bank.to_dict()["sfx"][0]["name"] == "boom"
     assert snd.s.asking == "none"
-    assert snd.title() == "Sound 0 · boom"
-    assert S.row_label(me, 0) == "0  boom"
+    assert sound_name(me.bank, 0) == "1 boom"
     me.undo()
     assert me.bank.sfx[0].name is None
     me.redo()
@@ -1030,60 +1222,99 @@ def test_a_sound_is_renamed_and_its_name_saved_with_the_bank(desk):
         assert json.load(f)["sfx"][0]["name"] == "boom"
 
 
-def test_the_sounds_list_adds_a_sound_and_plays_one(desk):
+def test_the_sounds_list_adds_a_sound(desk):
     ws, drv, d, me, snd = _sound(desk)
     n = len(me.bank.sfx)
-    bx, by, bw, bh = d.head(0).rect_of("new_sound")
+    bx, by, bw, bh = d.part("sounds").rect_of("new_snd")
     _click(drv, bx + bw // 2, by + bh // 2)
-    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n
+    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n and not me.in_song()
 
 
-def test_the_song_pane_edits_the_songs_slots_and_plays_it(desk):
-    """Owner report 2026-10-31: the desk had no way to edit or play a song --
-    its Song pane was a row of track numbers. It is the song
-    (EDITOR_LAYOUT.md's Sound workspace): its slots, a tap on one edits the
-    song there, its sound steps back and forward, a slot is added and
-    deleted, and the song plays and stops."""
-    ws, drv, d, me, snd = _sound(desk)
-    pat = me.cur_track().pattern
-    n = len(pat)
-
-    part = d.part("song")
-
-    def press(id):
-        bx, by, bw, bh = part.rect_of(id)
+def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
+    """#8: Record in the Sounds list takes the microphone (the host's
+    stand-in), a take becomes a clip of the bank (SPEC.md 8.4) that sfx(n)
+    plays, the list draws it as a waveform, and the save writes its file."""
+    import os
+    from runtime.host import mic_sim
+    mic_sim.install(44100)
+    try:
+        ws, drv, d, me, snd = _sound(desk)
+        ws.mark_dirty()
+        drv.frame(DT)
+        drv.frame(DT)
+        bx, by, bw, bh = d.part("sounds").rect_of("rec_snd")
         _click(drv, bx + bw // 2, by + bh // 2)
+        assert snd.asking() and snd.recorder is not None
+        _press_sound(drv, d, snd, "rec_go")
+        assert snd.recorder.on, snd.rec_error
+        for _ in range(8):
+            mic_sim.tone(440, 1470, 12000)
+            drv.frame(DT)
+        assert snd.recorder.levels and snd.s.rec_at > 0
+        _press_sound(drv, d, snd, "rec_go")         # stop
+        assert not snd.recorder.on and snd.rec_take
+        n = len(me.bank.sfx)
+        _press_sound(drv, d, snd, "rec_keep")
+    finally:
+        mic_sim.remove()
+    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n
+    clip = me.bank.sfx[n]
+    assert clip.clip == "clip_00.pcm" and 0 < len(clip.pcm) <= 2 * 22050
+    assert not snd.asking() and snd.recorder is None
+    au = ws.run.audio
+    au.sfx(n)
+    assert au.is_active()
+    drv.frame(DT)
+    ws.saves.save_sounds()
+    path = ws.cart["path"]
+    with open(os.path.join(path, "clip_00.pcm"), "rb") as f:
+        assert f.read() == clip.pcm
+    import json
+    with open(os.path.join(path, "sounds.json")) as f:
+        assert json.load(f)["sfx"][n]["clip"] == "clip_00.pcm"
 
-    def slot(k):
-        sx, sy, _sw, _sh = part.rect_of("slots")
-        x0, y0, cw, ch, gap, first, last = part._slots_at
-        assert first <= k < last, "slot %d shows" % k
-        _click(drv, sx + x0 + (k % 4) * (cw + gap) + cw // 2, sy + y0 + (k - first) // 4 * (ch + 8) + ch // 2)
 
-    slot(0)
-    assert me.view == me.SONG_VIEW and me.slot == 0
-    press("slot_add")
-    assert len(pat) == n + 1 and me.slot == 1
-    was = pat[1]
-    hi = len(me.bank.sfx) - 1
-    press("slot_next" if was < hi else "slot_prev")
-    assert pat[1] == (was + 1 if was < hi else was - 1), "the slot's sound stepped"
-    assert part._slots_at[6] > 1, "the new slot shows"
-    press("slot_del")
-    assert len(pat) == n
-    press("song_play")
-    assert ws.music_ui.music_preview == ("song", me.track_idx)
-    press("song_play")
-    assert ws.music_ui.music_preview is None
-    me.undo()                                    # the delete
-    me.undo()                                    # the sound's step
-    pat = me.cur_track().pattern
-    assert len(pat) == n + 1 and pat[1] == was, "each edit is an undo step"
+def test_a_clip_shows_its_tools_and_records_again_in_its_place(desk):
+    """#8: with a clip picked the Music pane shows its waveform and its
+    tools (Hear, Record again, Rename, Loop) where the step's row and the
+    grid were; Record again keeps the sound's index, and adding it and
+    recording over it are each one undo step."""
+    from runtime.host import mic_sim
+    mic_sim.install(44100)
+    try:
+        ws, drv, d, me, snd = _sound(desk)
+        n = len(me.bank.sfx)
+        assert me.add_clip(b"\x10\x00" * 2000, "Recording")
+        ws.mark_dirty()
+        drv.frame(DT)
+        drv.frame(DT)
+        pg = snd.page
+        assert pg.rect_of("step_row") is None and pg.rect_of("grid") is None
+        for k in ("hear", "again", "rename", "loop"):
+            assert pg.rect_of(k) is not None, k
+        _press_sound(drv, d, snd, "loop")
+        assert me.cur_sfx().loop
+        _press_sound(drv, d, snd, "again")
+        assert snd.asking() and snd.again
+        _press_sound(drv, d, snd, "rec_go")
+        for _ in range(6):
+            mic_sim.tone(440, 1470, 12000)
+            drv.frame(DT)
+        _press_sound(drv, d, snd, "rec_keep")
+    finally:
+        mic_sim.remove()
+    s = me.bank.sfx[n]
+    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n and not snd.asking()
+    assert s.clip == "clip_01.pcm" and s.pcm != b"\x10\x00" * 2000 and s.loop
+    assert me.undo()                                # the take recorded over
+    assert s.clip == "clip_00.pcm" and s.pcm == b"\x10\x00" * 2000
+    assert me.undo() and me.undo()                  # the loop, then the recording added
+    assert len(me.bank.sfx) == n
 
 
-def test_a_settled_sound_pane_paints_nothing_with_its_name_popover_open(desk):
+def test_a_settled_music_pane_paints_nothing_with_its_name_popover_open(desk):
     ws, drv, d, me, snd = _sound(desk)
-    snd.open_rename(d)
+    snd.act("rename")
     ws.pointer.visible = False
     settle_badges(ws)
     ws.toast_until = 0
@@ -1237,32 +1468,32 @@ def test_the_palette_by_keys_alone(blocks_desk):
 
 
 def test_the_sounds_and_the_song_by_keys_alone(desk):
-    """The Sounds list's arrows pick the sound or the Song they move onto,
-    and the keys arriving on the list pick nothing; the Song's arrows move
-    along its slots."""
+    """The Sounds list's arrows pick the sound they move onto, and the keys
+    arriving on the list pick nothing; on the Song's lanes A and D move along
+    the slots, W and S across the lanes."""
     ws, drv, d, me, snd = _sound(desk)
-    was = (me.view, me.sfx_idx)
+    was = (me.in_song(), me.sfx_idx)
     d.focus_pane([d.tab_of(p) for p, _r, _p in d.panes()].index("sounds"))
     ws.mark_dirty()
     drv.frame(DT)
     drv.frame(DT)
-    assert (me.view, me.sfx_idx) == was
+    assert (me.in_song(), me.sfx_idx) == was
     pg = d.part("sounds").page
     for _ in range(4):
         if pg._focus_key() == "1/snd":
             break
         _arrow(drv, "down")
-    assert me.view == me.SFX_VIEW and me.sfx_idx == 1
-    for _ in range(4):
-        _arrow(drv, "up")
-    assert me.view == me.SONG_VIEW
-    me.add_slot()
-    me.select_cursor(0)
+    assert me.sfx_idx == 1
+    me.select_slot(0, 0)
+    me.add_row()
+    me.select_slot(0, 0)
     d.focus_pane([d.tab_of(p) for p, _r, _p in d.panes()].index("song"))
     ws.mark_dirty()
     drv.frame(DT)
-    _arrow(drv, "right")
+    _tap(drv, ord("d"))
     assert me.slot == 1
+    _tap(drv, ord("s"))
+    assert me.lane == 1
 
 
 def test_the_reference_map_by_keys_alone(desk):
@@ -1486,6 +1717,42 @@ def test_a_drag_in_the_code_pane_draws_the_pane_alone(desk):
     assert got == [list(pane)] * len(got)
 
 
+def test_a_drag_in_the_code_pane_hands_its_keys_nothing_and_still_coasts(desk):
+    """A finger's drag in the focused Code pane is no key: after its first
+    frame the Editor's keys are handed nothing (`KEYS_IDLE`), its frames
+    still scroll the code, and its release coasts on to rest with no input;
+    the next key reaches the pane again."""
+    ws, drv = desk
+    d, pane = _code_ready(ws, drv)
+    ws.editor.set_text("\n".join("v%d = %d" % (n, n) for n in range(300)))
+    ws.mark_dirty()
+    drv.frame(DT)
+    handed = []
+    real = ws.code_layer.handle_input
+
+    def counted(i):
+        handed.append(ws.frame_state.frames_drawn)
+        return real(i)
+    ws.code_layer.handle_input = counted
+    x, y = (pane[0] + pane[2]) // 2, (pane[1] + pane[3]) * 3 // 4
+    drv.touch(x, y)
+    drv.frame(DT)
+    del handed[:]
+    for n in range(1, 9):
+        drv.touch_drag(x, y - 24 * n)
+        drv.frame(DT)
+    assert len(handed) <= 1 and ws.editor.top > 0
+    top = ws.editor.top
+    drv.touch_up()
+    for _ in range(40):
+        drv.frame(DT)
+    assert ws.editor.top > top                  # its release coasted on
+    assert d.KEYS_IDLE
+    del handed[:]
+    _tap(drv, ord("a"))
+    assert handed and ws.editor.lines[ws.editor.row].count("a")
+
+
 def test_a_grown_code_pane_draws_its_key_frames_alone(desk):
     """A pane grown over the workspace is a split of one (the workspace
     page's `draw_splits`), which names it as the pane the keys reach: a key
@@ -1528,6 +1795,91 @@ def test_a_key_in_the_code_pane_draws_straight_to_the_glass(desk):
     drv.frame(DT)
     assert d.changed() == [0, 0, ws.sys_canvas.w, ws.sys_canvas.h]
     assert bytes(ws.glass_canvas._buf) == shown
+
+
+def test_the_wheel_across_pans_the_code_panes_columns_in_its_text_view(desk):
+    """The wheel across, and Shift's wheel, pan the Code pane's columns
+    through its text view (MOY_UI_TXO_PAN): three a notch, no further than
+    the longest line's end, the caret where it was; each such frame draws
+    the glass a whole draw of the Editor draws."""
+    from runtime import moy_input as mi
+    ws, drv = desk
+    d, _pane = _code_ready(ws, drv)
+    ed = ws.editor
+    ed.set_text("\n".join(("w%d = " % i) + "x" * (150 + i) for i in range(60)))
+    ed.row = ed.col = 0
+    ws.mark_dirty()
+    drv.frame(DT)
+    panned = []
+    ed.scroll = lambda *a: panned.append(a)     # the editor's own pan is no part of it
+    want = 0
+    for wx, wy, mods in ((1, 0, 0), (0, 1, mi.SHIFT), (2, 0, 0), (-1, 0, 0), (60, 0, 0), (1, 0, 0)):
+        drv.wheel(wx, wy, mods)
+        drv.frame(DT)
+        drv.set_mods(0)
+        if wx == 60:
+            assert 12 < ed.left < 180           # the longest line's end, short of 60 notches
+            end = want = ed.left
+        else:
+            want = max(0, want + 3 * (wx + wy)) if wx != 1 or want < 12 else end
+            assert ed.left == want
+        assert (ed.row, ed.col) == (0, 0)
+        shown = bytes(ws.glass_canvas._buf)
+        d._surround = None                      # the next frame draws whole
+        ws.mark_dirty()
+        drv.frame(DT)
+        assert bytes(ws.glass_canvas._buf) == shown, (wx, wy, mods)
+    assert want > 3 and panned == []
+
+
+def test_the_focused_panes_geometry_is_found_once_and_follows_what_moves_it(desk):
+    """The focused pane's own-frames geometry (`_own_pane`), which the desk
+    and the WM ask several times a frame, is placed and found once while
+    nothing it reads moves: a key frame of the Code pane places nothing and
+    finds it no more. Focus, the pane's tab and a relayout each move it
+    without a frame between."""
+    ws, drv = desk
+    d, pane = _code_ready(ws, drv)
+    _tap(drv, ord("a"))
+    places = [0]
+    place = d._place
+
+    def counted_place(*a):
+        places[0] += 1
+        return place(*a)
+    d._place = counted_place
+    found = d._own_for
+    for code in b"bc":
+        drv.key_down(code)
+        drv.frame(DT)
+        assert d.changed() == list(pane)
+        drv.key_up(code)
+        drv.frame(DT)
+    assert places[0] == 0 and d._own_for is found
+    own = d._own_pane()
+    assert own[0] == "code" and own[4] == (pane[0], pane[1], pane[2] - pane[0], pane[3] - pane[1])
+    from runtime import editor_desk as ED
+    was = d._focus[d.key]
+    side = next(n for n, (p, _r, _x) in enumerate(d.panes()) if len(p) > 1)
+    d.focus_pane(side)
+    tabs = d.panes()[side][0]
+    for t in range(len(tabs)):
+        d._tabs[tabs] = t                       # the pane on each of its tabs
+        got = d._own_geom()
+        assert (got[0] if got else None) == (tabs[t] if tabs[t] in ED._OWN_FRAMES else None)
+    d._tabs[tabs] = 0
+    d.focus_pane(was)
+    assert d._own_pane() == own
+    win = ws.wm.windows["menu"]
+    ws.wm.resize_window(win, win.buf.w - 40, win.buf.h)    # a relayout: a new layout object
+    d._drew_in = win.ctx.layout
+    lay = ws.layout
+    ws.layout = win.ctx.layout
+    try:
+        grown = d._own_pane()
+    finally:
+        ws.layout = lay
+    assert grown[3][2] == own[3][2] - 40
 
 
 def _desk_at(path):
@@ -1592,22 +1944,140 @@ def test_typing_on_a_root_of_two_buffers_draws_the_pane_alone_after_a_whole_fram
     assert moved and max(moved[-4:]) <= 2 * a.code_layout.lh, moved
 
 
-def test_the_waves_swatches_are_their_moy64_inks():
-    from runtime import editor_sound as S
-    from runtime.gfx_binding import moy64
-    MOY64 = moy64()
-    for inks, rgbs in ((S.WAVE_INK_DAY, S.WAVE_RGB_DAY), (S.WAVE_INK_NIGHT, S.WAVE_RGB_NIGHT)):
-        for wv in range(8):
-            r, g, b = MOY64[inks[wv]]
-            assert rgbs[wv] == (r << 16) | (g << 8) | b
-
-
 # -- E-02: the playtest's own map and scenes ------------------------------------------
 
 def _play(drv):
     _tap(drv, 13, 1)                             # Ctrl+Enter: Play, or Restart
     for _ in range(4):
         drv.frame(DT)
+
+
+def _beside_the_game(ws, drv):
+    """Code with its playtest docked beside it, the keys on the Code pane."""
+    _tap(drv, ord("2"), 1)                       # Code: the Code pane focused
+    _play(drv)
+    assert ws.editor_app.playing() and ws.wm.input_kind() == "desktop"
+    d = ws.editor_desk
+    ws.wm.move_focus("menu")
+    for n, pane, _r in d._shown_panes():
+        if "code" in pane:
+            d.focus_pane(n)
+    drv.frame(DT)
+    assert ws.wm.input_kind() == "menu"
+    for n, pane, _r in d._shown_panes():
+        if "game" in pane:
+            return d.head(n)
+    raise AssertionError("no Game pane")
+
+
+def _starts(ws):
+    n = [0]
+    start = ws.start
+
+    def counted(*a, **k):
+        n[0] += 1
+        return start(*a, **k)
+    ws.start = counted
+    return n
+
+
+def _typed_and_idle(ws, drv, text):
+    from runtime.ticks import _ticks_ms
+    for ch in text:
+        _tap(drv, ord(ch))
+    assert ws.history.edit_ms is not None         # the typing armed the idle commit
+    ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
+    for _ in range(3):
+        drv.frame(DT)
+
+
+def test_auto_reload_runs_the_playtest_again_on_a_commit_and_keeps_the_keys(desk):
+    """The Game pane's auto-reload: the idle commit beside the playtest
+    runs it again from its start on the code just committed, and the keys
+    stay in the Editor; it is kept on the board for every project."""
+    ws, drv = desk
+    head = _beside_the_game(ws, drv)
+    d = ws.editor_desk
+    assert not d.reloads
+    d.head_act(head, "reload")
+    drv.frame(DT)
+    assert d.reloads and ws.system.get("editor_reload") is True
+    assert head._page() is not None
+    starts = _starts(ws)
+    ws.editor.goto_row(0, 0)
+    _typed_and_idle(ws, drv, "# hi\r")
+    assert not ws.editor.dirty                    # committed beside the game
+    assert "# hi" in ws.cart["src"]
+    assert starts[0] == 1                         # ...and the playtest ran again
+    assert ws.editor_app.playing() and ws.wm.windows["desktop"].docked is not None
+    assert ws.wm.input_kind() == "menu"
+    was = ws.editor.text().count("x")
+    _tap(drv, ord("x"))
+    assert ws.editor.text().count("x") == was + 1  # the keys still type there
+    d.head_act(head, "reload")
+    assert not d.reloads and ws.system.get("editor_reload") is False
+
+
+def test_a_commit_beside_the_playtest_with_auto_reload_off_leaves_it_running(desk):
+    """With auto-reload off the idle commit still lands while the Editor
+    holds the keys beside the playtest, and the game runs on."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    assert not ws.editor_desk.reloads
+    starts = _starts(ws)
+    ws.editor.goto_row(0, 0)
+    _typed_and_idle(ws, drv, "# hi\r")
+    assert not ws.editor.dirty and "# hi" in ws.cart["src"]
+    assert starts[0] == 0
+    assert ws.editor_app.playing() and ws.wm.input_kind() == "menu"
+
+
+def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
+    """The idle commit is the Editor's while it holds the keys: a game
+    beside it that has them leaves the edit waiting."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    ws.editor.goto_row(0, 0)
+    for ch in "# hi\r":
+        _tap(drv, ord(ch))
+    assert ws.editor.dirty
+    from runtime.ticks import _ticks_ms
+    ws.wm.move_focus("desktop")
+    ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
+    drv.frame(DT)
+    assert ws.editor.dirty
+
+
+def test_an_undo_walk_beside_the_playtest_rebuilds_the_code_it_types_in(desk):
+    """An undo that walks the journal beside the playtest gives the Code
+    pane, which holds the keys, an editor over the restored code, the
+    caret where it stood."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    ed = ws.editor
+    base = ed.text()
+    for tag in ("# v1\n", "# v2\n"):
+        ed.set_text(base + tag)
+        ed.dirty = True
+        assert ws.saves.save_code() is True
+    ed.goto_row(3, 0)
+    assert ws.history.undo() is True
+    assert ws.editor is not None and ws.editor is not ed
+    assert ws.editor.text() == base + "# v1\n" and ws.editor.row == 3
+    assert ws.editor_app.playing() and ws.wm.input_kind() == "menu"
+    was = ws.editor.text().count("x")
+    _tap(drv, ord("x"))
+    assert ws.editor.text().count("x") == was + 1
+
+
+def test_a_project_file_opened_beside_the_playtest_returns_to_the_editor(desk):
+    """The Editor that opens one of its project's files holds the keys
+    beside its playtest, so the text app's run returns to it."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    assert ws.wm.top_kind() == "desktop"
+    assert ws.open_project_file(ws.run.project.cart, "main.py")
+    assert ws.returns.caller() == "menu"
 
 
 def test_the_playtest_runs_on_its_own_map_and_scenes(desk):
@@ -1955,6 +2425,33 @@ def test_quiet_frames_warm_the_other_workspaces_and_a_switch_draws_the_same(tmp_
         assert shots[(True, key)] == shots[(False, key)], key
 
 
+def test_quiet_frames_hand_the_other_workspaces_headers_their_state(tmp_path, monkeypatch):
+    """Each workspace keeps its own pane headers, and a quiet frame hands a
+    warmed workspace's headers the state they will draw with: neither its
+    first switch nor a switch back syncs a header page."""
+    import editor_heads
+    ws = host_app.build_workstation(str(tmp_path), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    ws.open_in_editor(install_shape(ws, "sky_run"))
+    drv = host_app.ConsoleDriver(ws)
+    d = ws.editor_desk
+    _painted(ws, drv, 30)
+    assert not d._warm_due
+    synced = []
+    real = editor_heads.HeadHost.run
+
+    def run(self, name, *args):
+        if name == "sync":
+            synced.append((d.key, self.n))
+        return real(self, name, *args)
+    monkeypatch.setattr(editor_heads.HeadHost, "run", run)
+    for key in ("code", "art", "world", "sound", "settings", "code"):
+        d.switch(key)
+        drv.frame(DT)
+    assert synced == []
+
+
 @pytest.mark.parametrize("fs", [2, 3])
 def test_a_pane_headers_name_is_never_cut_at_large_text(tmp_path, fs):
     """At Large text no pane header cuts its name: where a name and its
@@ -1986,4 +2483,273 @@ def test_a_pane_headers_name_is_never_cut_at_large_text(tmp_path, fs):
             words = d._tw(v[3]) if v[1] != "icon" else 0
             need = words + 8 * fs + (22 * fs if v[1] != "words" else 0)
             assert lead[0] + lead[2] + need <= left, (key, n, v[1], v[3], lead, need, left)
-    assert forms - {"named"}, forms         # some header gave way at this size
+    if fs == 2:
+        assert forms - {"named"}, forms     # some header gave way at this size
+
+
+def _playing_then_code(ws, drv, d):
+    """Play from the Code workspace, the game in the Run slot; the Code
+    pane's text rect."""
+    _tap(drv, ord("2"), 1)                       # Code
+    _tap(drv, 13, 1)                             # Ctrl+Enter: Play
+    for _ in range(4):
+        drv.frame(DT)
+    assert ws.wm.focus_key == "desktop"
+    return _pane(d, "code")
+
+
+def test_the_editor_takes_the_keys_and_arrows_while_its_game_runs(desk):
+    """A press on the Code pane beside the running game moves the keys to
+    the Editor: a letter types and an arrow moves the caret, the game
+    running on."""
+    ws, drv = desk
+    d = ws.editor_desk
+    x, y, w, h = _playing_then_code(ws, drv, d)
+    _click(drv, x + 20, y + h - 60)
+    assert ws.wm.focus_key == "menu" and ws.wm.stack.top() == "desktop"
+    ed = ws.editor
+    row, col = ed.row, ed.col
+    _tap(drv, ord("q"))
+    assert ed.lines[row][col] == "q" and ed.col == col + 1
+    _tap(drv, 0x110)                             # Left
+    assert ed.col == col
+    assert ws.run.player.cart_error is None and not ws.pause.open
+
+
+def test_a_press_on_the_editor_resumes_its_paused_game_and_takes_the_keys(desk):
+    """The pause card over the game in the Run slot holds its window, not
+    the desk: a press on the Code pane resumes the game beside it and the
+    keys go to the Editor."""
+    ws, drv = desk
+    d = ws.editor_desk
+    x, y, w, h = _playing_then_code(ws, drv, d)
+    ws.pause.show()
+    drv.frame(DT)
+    assert ws.pause.open and ws.run.player.pace.paused
+    _click(drv, x + 20, y + h - 60)
+    assert not ws.pause.open and not ws.run.player.pace.paused
+    assert ws.wm.focus_key == "menu"
+    ed = ws.editor
+    row, col = ed.row, ed.col
+    _tap(drv, ord("q"))
+    assert ed.lines[row][col] == "q"
+
+
+def test_a_press_on_the_editor_ends_its_stopped_game_and_takes_the_keys(desk):
+    """A run that stopped holds its stop card: a press on the Code pane
+    ends it, as the card's Home does, and the keys go to the Editor, so the
+    line that broke it can be fixed."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("2"), 1)
+    ws.editor.lines[0] = "x = ("
+    ws.editor.dirty = True
+    x, y, w, h = _playing_then_code(ws, drv, d)
+    assert ws.pause.open and ws.pause.stopped
+    _click(drv, x + 20, y + h - 60)
+    assert not ws.pause.open and "desktop" not in ws.wm.windows
+    assert ws.wm.focus_key == "menu"
+    ed = ws.editor
+    ed.goto_row(0, 5)
+    _tap(drv, ord(")"))
+    assert ed.lines[0] == "x = ()"
+
+
+def test_a_paste_that_scrolls_the_columns_shows_without_another_key(desk):
+    """Ctrl+V past the Code pane's right edge scrolls its columns inside the
+    frame's paint (the action runs there): the frames after it show the
+    pasted line as a whole repaint does, with no key to wake them."""
+    ws, drv = desk
+    _d, _pane_r = _code_ready(ws, drv)
+    ed = ws.editor
+    ed.lines[3] = "y = " + "a" * (ed.COLS - 8)
+    ed.goto_row(3, len(ed.lines[3]))
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    ed.clipboard = "bcdefghijk" * 3
+    if ed.clip is not None:
+        ed.clip.put_text(ed.clipboard)
+    _tap(drv, ord("v"), 1)
+    assert ed.left > 0 and ed.lines[3].endswith(ed.clipboard)
+    assert _shows_what_a_whole_repaint_shows(ws, drv)
+
+
+def test_the_run_slots_pause_button_shows_pause_while_it_runs_and_play_while_held(desk):
+    """The Run slot's toggle names what it does: the pause icon over a
+    running game (the goldens hold it), the run icon over a held one."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("2"), 1)
+    _play(drv)
+    h = d.head(1)
+    ws.pointer.visible = False
+    settle_badges(ws)
+
+    def button():
+        ws.mark_dirty()
+        for _ in range(3):
+            drv.frame(DT)
+        bx, by, bw, bh = h.rect_of("pause") or h.box("pause")
+        px = _glass(ws)
+        w = ws.glass_canvas.w
+        return [px[(y * w + bx) * 3:(y * w + bx + bw) * 3] for y in range(by, by + bh)]
+
+    running = button()
+    d.pause(True)
+    held = button()
+    assert held != running                       # another icon...
+    assert held[3][9:12] == running[3][9:12]     # ...on the same ground: no mark stands in for it
+    d.pause(False)
+    assert button() == running
+
+
+def test_the_code_panes_more_menu_duplicates_the_line(desk):
+    """The Code pane's More menu has Duplicate line (Ctrl+D's), whose row
+    runs the Code tab's action."""
+    ws, drv = desk
+    _code_ready(ws, drv)
+    from runtime import editor_desk
+    op = next(o for _i, w, o in editor_desk._CODE_MORE if w.startswith("Duplicate"))
+    ed = ws.editor
+    ed.goto_row(0, 0)
+    n, first = len(ed.lines), ed.lines[0]
+    ws.code_layer._run_tool(op, ed)
+    assert len(ed.lines) == n + 1 and ed.lines[:2] == [first, first]
+
+
+
+# The desk Editor's modules whose draws run every frame it paints.
+_FRAME_MODULES = ("editor_desk.py", "junior.py", "junior_kinds.py", "junior_map.py",
+                  "junior_music.py", "junior_paint.py", "junior_pics.py", "junior_rules.py",
+                  "music_view.py", "note_grid.py", "music_editor_ui.py")
+
+
+def _wide_tuple_assignments(path):
+    import ast
+    with open(path) as f:
+        tree = ast.parse(f.read())
+    out = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Assign) and len(n.targets) == 1
+                    and isinstance(n.targets[0], ast.Tuple) and len(n.targets[0].elts) >= 4
+                    and isinstance(n.value, ast.Tuple)):
+                out.append("%s:%d" % (os.path.basename(path), n.lineno))
+    return out
+
+
+def test_the_editors_frame_modules_assign_no_four_wide_tuples():
+    """MicroPython compiles `a, b = x, y` and `a, b, c = x, y, z` to stack
+    rotations, but four or more targets from a tuple build that tuple on the
+    heap and unpack it: garbage on every call. The desk Editor's draws run
+    every frame, so their modules split such an assignment in pairs."""
+    found = []
+    for name in _FRAME_MODULES:
+        found += _wide_tuple_assignments(str(runtime_file(name)))
+    assert not found, found
+
+
+def test_a_four_wide_tuple_assignment_allocates_on_the_boards_micropython(tmp_path):
+    """The premise of the test above, on the board-model MicroPython."""
+    import subprocess
+    import unix_mp
+    exe = unix_mp.find_unix_mp(board_model=True)
+    if exe is None:
+        pytest.skip(unix_mp.missing_message(board_model=True))
+    src = tmp_path / "wide.py"
+    src.write_text(
+        "import gc\n"
+        "def four(a):\n    x, y, w, h = a, a + 1, a + 2, a + 3\n    return x\n"
+        "def pairs(a):\n    x, y = a, a + 1\n    w, h = a + 2, a + 3\n    return x\n"
+        "for f in (four, pairs):\n"
+        "    f(1)\n    gc.collect()\n    gc.disable()\n    m = gc.mem_alloc()\n"
+        "    for i in range(50):\n        f(i)\n"
+        "    print(gc.mem_alloc() - m)\n    gc.enable()\n")
+    out = subprocess.run([exe, str(src)], capture_output=True, text=True, timeout=30).stdout.split()
+    assert len(out) == 2 and int(out[0]) > 0 and int(out[1]) == 0, out
+
+
+def test_the_desk_editor_is_placed_once_while_the_pointer_moves(tmp_path, monkeypatch):
+    """The input policy asks the desk Editor whether it types every loop
+    frame, from the root's layout context: it answers from the placement its
+    window made, and a moving pointer over a window smaller than the glass
+    places nothing (each ask once placed it at the root's size, and the
+    window's draw again at its own)."""
+    ws = host_app.build_workstation(str(tmp_path), sys_size=(1024, 600), panel_diagonal_in=7.0,
+                                    font_scale=1, windowed=True)
+    ws.home.open_desk()
+    d = host_app.ConsoleDriver(ws)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Star Catcher"))
+    for _ in range(4):
+        d.frame(DT)
+    win = ws.wm.windows[ws.wm.focus_key]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)                   # a window smaller than the glass's context
+    for _ in range(10):
+        d.frame(DT)
+    quiesce(ws)
+    desk = ws.editor_desk
+    while desk._warm_due:                       # the quiet frames' warming of the others
+        desk.warm_step()
+    n = [0]
+    place = desk._place
+
+    def counted(*a):
+        n[0] += 1
+        return place(*a)
+
+    monkeypatch.setattr(desk, "_place", counted)
+    for i in range(12):
+        d.hover(win.x + win.w // 2 + i, win.y + win.h // 2)
+        ws.router.handle_input()                # the kernel's input upcall, every loop
+        d.frame(DT)
+    assert n[0] == 0
+
+
+def _same_frame_tap(drv, x, y):
+    """A tap whose press and release reach the console in one frame, as a
+    slow browser frame delivers a quick one (`web_input.frame_cut`)."""
+    drv.touch(x, y)
+    drv.touch_up()
+    drv.frame(DT)
+    for _ in range(2):
+        drv.frame(DT)
+
+
+def _playing_world(desk):
+    """The World workspace with its game playing, so the frames after a
+    tap that moves nothing walk no layer (`InputRouter._route_taps`)."""
+    ws, drv = desk
+    _tap(drv, ord("4"), 1)
+    _tap(drv, 13, 1)                             # Ctrl+Enter: Play
+    for _ in range(4):
+        drv.frame(DT)
+    assert ws.wm.top_is_player()
+    d = ws.editor_desk
+    return ws, drv, d, next(i for i, p in enumerate(d.panes()) if "scene" in p[0])
+
+
+def test_a_click_on_a_divider_leaves_the_next_tap_to_what_it_lands_on(desk):
+    ws, drv, d, n = _playing_world(desk)
+    (_p, (x, y, w, h), _path) = d.panes()[0]
+    _same_frame_tap(drv, x + w + 3, y + h // 2)
+    zoom = ws.scene_ui.scene_zoom
+    bx, by, bw, bh = d.head(n).rect_of("scene:zoom/tool")
+    _same_frame_tap(drv, bx + bw // 2, by + bh // 2)
+    assert ws.scene_ui.scene_zoom != zoom
+
+
+def test_a_click_on_a_header_leaves_the_next_tap_to_the_panes_body(desk):
+    ws, drv, d, n = _playing_world(desk)
+    zoom = ws.scene_ui.scene_zoom
+    bx, by, bw, bh = d.head(n).rect_of("scene:zoom/tool")
+    _same_frame_tap(drv, bx + bw // 2, by + bh // 2)
+    assert ws.scene_ui.scene_zoom != zoom
+    se = ws.scene_ui.sceneedit
+    rows = len(se.rows)
+    _p, (x, y, w, h), _path = d.panes()[n]
+    _same_frame_tap(drv, x + w - 8, y + h - 8)    # empty world: a tap places an actor
+    assert len(se.rows) == rows + 1

@@ -33,15 +33,19 @@
   "moy_input": {
     "about": "the input sources and drivers, native/moy_input/moy_input.h",
     "host": "moy_input",
-    "headers": ["moy_input.h", "moy_hid.h", "moy_event.h"],
+    "headers": ["moy_input.h", "moy_hid.h", "moy_event.h", "moy_tpad.h", "moy_touch.h"],
     "structs": [
       "moy_input_ptr_t", "moy_event_t", "moy_input_ring_info_t", "moy_input_isr_t", "moy_i2c_t",
-      "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t", "moy_kbd_t", "moy_touchdev_t",
-      "moy_hid_addr_t", "moy_hid_ops_t"
+      "moy_input_contact_t", "moy_touch_edge_t", "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t",
+      "moy_touch_raw_t", "moy_touch_contact_t", "moy_touch_palm_t", "moy_touch_set_t",
+      "moy_kbd_t", "moy_touchdev_t",
+      "moy_hid_addr_t", "moy_hid_ops_t", "moy_hid_peer_t"
     ],
     "consts": [
       "MOY_INPUT_SOURCES as SOURCES", "MOY_INPUT_RING_SOURCES as RING_SOURCES",
       "MOY_INPUT_PLAYERS as PLAYERS", "MOY_INPUT_UNION as UNION",
+      "MOY_INPUT_CONTACTS as CONTACTS", "MOY_INPUT_C_EDGE as C_EDGE", "MOY_INPUT_C_PRIMARY as C_PRIMARY",
+      "MOY_INPUT_C_OUT as C_OUT", "MOY_INPUT_SLOTS as SLOTS", "MOY_INPUT_SLOT_WORDS as SLOT_WORDS",
       "MOY_INPUT_CURSOR_IDLE_MS as CURSOR_IDLE_MS",
       "MOY_INPUT_POINTER_LINGER_MS as POINTER_LINGER_MS", "MOY_INPUT_P_NONE as P_NONE",
       "MOY_INPUT_P_LIVE as P_LIVE", "MOY_INPUT_P_HELD as P_HELD", "MOY_INPUT_P_CLICK as P_CLICK",
@@ -51,7 +55,8 @@
       "MOY_INPUT_PB_SECONDARY as PB_SECONDARY", "MOY_INPUT_KEY_LEFT as KEY_LEFT",
       "MOY_INPUT_KEY_RIGHT as KEY_RIGHT", "MOY_INPUT_KEY_UP as KEY_UP",
       "MOY_INPUT_KEY_DOWN as KEY_DOWN", "MOY_INPUT_KEY_PGUP as KEY_PGUP",
-      "MOY_INPUT_KEY_PGDN as KEY_PGDN", "MOY_EVENT_VERSION as EV_VERSION",
+      "MOY_INPUT_KEY_PGDN as KEY_PGDN", "MOY_INPUT_KEY_HOME as KEY_HOME",
+      "MOY_INPUT_KEY_END as KEY_END", "MOY_EVENT_VERSION as EV_VERSION",
       "MOY_EV_FIELDS as EV_FIELDS", "MOY_EV_F_T as EV_T", "MOY_EV_F_SRC as EV_SRC",
       "MOY_EV_F_KIND as EV_KIND", "MOY_EV_F_PROV as EV_PROV", "MOY_EV_F_A as EV_A",
       "MOY_EV_F_ID as EV_ID", "MOY_EV_F_B as EV_B", "MOY_EV_KEY_DOWN as EV_KEY_DOWN",
@@ -64,7 +69,10 @@
       "MOY_EV_KEYS as EV_KEYS", "MOY_EV_TOUCH as EV_TOUCH", "MOY_EV_PAD as EV_PAD",
       "MOY_EV_ALL as EV_ALL", "MOY_EV_ISR as PROV_ISR", "MOY_EV_FIFO as PROV_FIFO",
       "MOY_EV_POLL as PROV_POLL", "MOY_EV_DEPTH as EV_DEPTH",
-      "MOY_EV_ISR_DEPTH_MAX as EV_ISR_DEPTH_MAX"
+      "MOY_EV_ISR_DEPTH_MAX as EV_ISR_DEPTH_MAX",
+      "MOY_TPAD_GEO as TPAD_GEO", "MOY_TPAD_KEPT as TPAD_KEPT",
+      "MOY_TOUCH_PAGE_BYTES as TOUCH_PAGE_BYTES", "MOY_TOUCH_PAGE_ROW as TOUCH_PAGE_ROW",
+      "MOY_TOUCH_PAGE_LARGE as TOUCH_PAGE_LARGE", "MOY_TOUCH_PAGE_NEAR as TOUCH_PAGE_NEAR"
     ],
     "rows": [
       {"py": "NAMES", "hand": true},
@@ -76,6 +84,8 @@
       {"py": "kernel()", "hand": true},
       {"py": "edge(a0, a1=None, a2=None)", "hand": true, "absent": ["host"]},
       {"py": "pointer_state(inp, out)", "hand": true},
+      {"py": "slots_frame(state, rows, n, w, h)", "hand": true},
+      {"py": "slots_tick(state)", "hand": true},
       {"py": "keyboard()", "hand": true},
       {"py": "touch(w, h)", "hand": true},
       {"py": "trackball()", "hand": true},
@@ -86,6 +96,7 @@
       {"py": "nav()", "hand": true, "absent": ["host"]},
       {"py": "ball_coast()", "hand": true},
       {"py": "gamepad()", "hand": true, "absent": ["host"]},
+      {"py": "contact_id()", "c": "moy_input_contact_id", "doc": "A new contact's id: unique in the boot, increasing with press order.", "example": []},
       {"py": "typed(ev)", "c": "moy_input_typed", "doc": "The byte key event `ev` types, 0 for none.", "example": [65]},
       {"py": "event(code, mods=0)", "hand": true},
       {"py": "pin_clock(us)", "c": "moy_input_pin_clock", "trunc": ["us"], "doc": "The records' clock held at `us` microseconds (0: the real one).", "example": [0]},
@@ -129,9 +140,17 @@
       {"py": "decode_raw(data)", "hand": true, "absent": ["mp"]},
       {"py": "decode_report(report)", "hand": true, "absent": ["mp"]},
       {"py": "hid_buttons_for_key(key, cart=True)", "hand": true, "absent": ["mp"]},
-      {"py": "map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0)", "hand": true, "absent": ["mp"]},
+      {"py": "map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0, edge_w=0, edge_h=0, edges=None)", "hand": true, "absent": ["mp"]},
       {"py": "raw_keys()", "hand": true, "absent": ["mp"]},
-      {"py": "usage_to_keycode(usage, modifiers=0, caps=False)", "hand": true, "absent": ["mp"]}
+      {"py": "usage_to_keycode(usage, modifiers=0, caps=False)", "hand": true, "absent": ["mp"]},
+      {"py": "tpad_geo(geo)", "c": "moy_tpad_geo", "span": ["geo"], "doc": "The touch pad's geometry, TPAD_GEO int16 words (moy_tpad.h): 0, or -1.", "example": [{"bytes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}]},
+      {"py": "tpad_at(x, y)", "c": "moy_tpad_at", "noalloc": true, "doc": "The pad's control a press at glass (x, y) lands on (touch_pad.py's G_*).", "example": [10, 10]},
+      {"py": "tpad_stick(dx, dy, out)", "c": "moy_tpad_stick", "wbuf": ["out"], "noalloc": true, "doc": "The knob dx, dy from its press: TPAD_STICK_OUT int16 words into out (kx, ky, dirs, mag, angle or -1).", "example": [3, 4, {"bytearray": 10}]},
+      {"py": "tpad_face(face, op, buf, stride, dx, dy)", "c": "moy_tpad_face", "wbuf": ["buf"], "doc": "Face `face` and a canvas buffer: op 0/1 fill its square with 0x0000/0xffff, 2 takes the face (moy_tpad.h).", "example": [0, 2, {"bytearray": 8}, 2, 0, 0]},
+      {"py": "tpad_hand(arm, kept)", "c": "moy_tpad_hand", "wbuf": ["kept"], "doc": "The holds handed between the console and the kernel's front, TPAD_KEPT int32 words: arm 1 arms the front with them, 0 takes the front's back (moy_tpad.h).", "example": [0, {"bytearray": 84}]},
+      {"py": "tpad_paint(fb, stride, rows, nbufs)", "hand": true, "absent": ["mp"]},
+      {"py": "touch_page_init(st)", "c": "moy_touch_page_init", "wbuf": ["st"], "doc": "A browser page's contact set, empty, in st (TOUCH_PAGE_BYTES, moy_touch.h's THE PAGE): 0, or -1.", "example": [{"bytearray": 256}]},
+      {"py": "touch_page(st, rows, count, out, now)", "c": "moy_touch_page", "wbuf": ["st", "out"], "span": ["rows"], "doc": "The page's `count` pointers down now (TOUCH_PAGE_ROW int32 words each: id, x, y, CSS px size, pen) through the palm rules at `now` ms: the contacts a reader sees into out (CONTACTS rows of x, y, id, flags), how many, or -1.", "example": [{"bytearray": 256}, {"bytes": []}, 0, {"bytearray": 80}, 0]}
     ]
   },
   "moy_gatt": {

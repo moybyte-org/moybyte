@@ -129,7 +129,17 @@ endif()
 # moy_wasm_thread.c rides here too: it needs the pthread component's
 # esp_pthread.h, which the MicroPython component cannot see.
 add_library(moy_wamr STATIC ${MOY_WAMR_SRCS}
-    ${CMAKE_CURRENT_LIST_DIR}/moy_wasm_thread.c)
+    ${CMAKE_CURRENT_LIST_DIR}/moy_wasm_thread.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_wasm_mem.c)
+# -Os after the build's own level (the consoles build -O2) for the loaders and
+# the wasm-c-api: they run when a module loads, never inside a call, and a
+# board's image pays for them in both OTA slots.
+set_source_files_properties(
+    ${MOY_WAMR_CORE}/iwasm/aot/aot_loader.c
+    ${MOY_WAMR_CORE}/iwasm/interpreter/wasm_loader.c
+    ${MOY_WAMR_CORE}/iwasm/common/wasm_loader_common.c
+    ${MOY_WAMR_CORE}/iwasm/common/wasm_c_api.c
+    PROPERTIES COMPILE_OPTIONS -Os)
 
 idf_build_get_property(_moy_wamr_inc INCLUDE_DIRECTORIES GENERATOR_EXPRESSION)
 idf_build_get_property(_moy_wamr_opts COMPILE_OPTIONS GENERATOR_EXPRESSION)
@@ -144,6 +154,7 @@ target_include_directories(moy_wamr
     PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}
         ${CMAKE_CURRENT_LIST_DIR}/../moy_kernel
+        ${CMAKE_CURRENT_LIST_DIR}/../moy_pages
         ${MOY_WAMR_CORE}/iwasm/common
         ${MOY_WAMR_CORE}/iwasm/aot
         ${MOY_WAMR_CORE}/iwasm/interpreter
@@ -189,6 +200,11 @@ target_include_directories(usermod_moy_wasm INTERFACE
 # builds, the Zero) compiles none of it. It reaches every usermod source,
 # which is harmless: nothing else in the tree reads it.
 target_compile_definitions(usermod_moy_wasm INTERFACE MOY_WASM=1)
+
+# A cart's linear memory is PSRAM pages (moy_wasm_mem.c): the runtime's
+# platform calls for it are wrapped, never edited in the vendored copy.
+target_link_options(usermod_moy_wasm INTERFACE "-Wl,--wrap=os_mmap"
+    "-Wl,--wrap=os_munmap" "-Wl,--wrap=os_mremap")
 
 target_link_libraries(usermod_moy_wasm INTERFACE moy_wamr)
 target_link_libraries(usermod INTERFACE usermod_moy_wasm)

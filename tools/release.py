@@ -3,7 +3,7 @@
 
 The two branches are the two OTA channels (the `release` skill,
 .claude/skills/release/SKILL.md). `dev` is where work lands and where the
-nightly beta is built from; `master` is what users get -- the site's flasher
+beta is built from; `master` is what users get -- the site's flasher
 and the stable OTA channel both read the release this publishes. The merge IS
 the release event, so the version bump belongs to it and not to the commit
 that happened to be last on dev.

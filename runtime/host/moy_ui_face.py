@@ -311,7 +311,7 @@ class moy_theme_mapent_t(_c.Structure):
 
 class moy_theme_look_t(_c.Structure):
     _fields_ = [
-        ("v", _c.c_int32 * 266),
+        ("v", _c.c_int32 * 267),
         ("n_paints", _c.c_uint8),
         ("n_tiles", _c.c_uint8),
         ("n_appbtn", _c.c_uint8),
@@ -355,6 +355,7 @@ SIGS = (
     ("moy_ui_api_icon", [c.c_void_p, moy_ui_span_t], c.c_int),
     ("moy_ui_api_box", [c.c_void_p, moy_ui_span_t, c.c_void_p], c.c_int),
     ("moy_ui_api_hit_box", [c.c_void_p, moy_ui_span_t, c.c_void_p], c.c_int),
+    ("moy_ui_api_stop_box", [c.c_void_p, c.c_int, c.c_void_p], c.c_int),
     ("moy_ui_api_over_band", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_progress", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int32,
      c.c_int32, c.c_void_p], None),
@@ -369,6 +370,7 @@ SIGS = (
     ("moy_ui_api_part_at", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_split_at", [c.c_void_p, c.c_int, c.c_int], c.c_int),
     ("moy_ui_api_cursor", [c.c_void_p, c.c_int, c.c_int], c.c_int),
+    ("moy_ui_api_hover_same", [c.c_void_p, c.c_int, c.c_int, c.c_int], c.c_int),
     ("moy_ui_api_split_toward", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int, c.c_void_p],
      c.c_int),
     ("moy_ui_api_grid", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int, c.c_int,
@@ -421,10 +423,16 @@ SIGS = (
     ("moy_ui_run_cancel", [c.c_int], c.c_int),
     ("moy_ui_run_back", [c.c_int], c.c_int),
     ("moy_ui_run_page_title", [], c.c_char_p),
+    ("moy_ui_run_hints", [], c.c_char_p),
     ("moy_ui_api_paste", [c.c_void_p, c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_steps", [c.c_int32, c.c_int32], None),
+    ("moy_ui_run_pad", [c.c_int32], None),
     ("moy_ui_run_typing", [], c.c_int),
+    ("moy_ui_run_typed", [c.c_void_p], c.c_int),
+    ("moy_ui_run_reveal", [c.c_int], None),
+    ("moy_ui_run_glass_key", [c.c_int], None),
+    ("moy_ui_run_show_focus", [], None),
     ("moy_ui_api_rule", [c.c_void_p, c.POINTER(moy_ui_sink_t)], None),
     ("moy_ui_api_text", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int], None),
     ("moy_ui_api_card_mark", [c.c_void_p, moy_ui_span_t, c.c_int, moy_ui_span_t], None),
@@ -453,13 +461,20 @@ SIGS = (
     ("moy_ui_api_text_at", [c.c_void_p, moy_ui_span_t, c.c_int, c.c_int, c.c_void_p], c.c_int),
     ("moy_ui_api_text_cover", [c.c_void_p, moy_ui_span_t, c.c_int, c.c_int], None),
     ("moy_ui_api_text_aim", [c.c_void_p, moy_ui_span_t, c.c_int32, c.c_int32], c.c_int),
+    ("moy_ui_api_text_left", [c.c_void_p, moy_ui_span_t], c.c_int32),
     ("moy_ui_api_keep", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int], c.c_int),
     ("moy_ui_api_audit", [c.c_void_p, c.c_int], c.c_uint32),
     ("moy_ui_api_keys_taken", [c.c_void_p], c.c_int),
     ("moy_ui_api_typing", [c.c_void_p], c.c_int),
+    ("moy_ui_api_typed", [c.c_void_p, c.c_void_p], c.c_int),
+    ("moy_ui_api_reveal", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_glass_key", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_show_focus", [c.c_void_p], None),
     ("moy_ui_api_edge", [c.c_void_p], c.c_int),
     ("moy_ui_api_enter", [c.c_void_p, c.c_int], None),
     ("moy_ui_api_tap_armed", [c.c_void_p], c.c_int),
+    ("moy_ui_api_focus_at", [c.c_void_p, c.c_int, c.c_int], c.c_int),
+    ("moy_ui_api_press_end", [c.c_void_p], None),
     ("moy_ui_api_at", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int], None),
     ("moy_ui_api_dup", [c.c_void_p], c.c_char_p),
     ("moy_ui_api_lost", [c.c_void_p], c.c_int),
@@ -562,6 +577,13 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
             return None
         return tuple(out_w)
     m.api_hit_box = api_hit_box
+    def api_stop_box(ctx, i):
+        p_, k_ = ctx_(ctx)
+        out_w = (c.c_int32 * 5)()
+        if not lib.moy_ui_api_stop_box(p_, int(i), out_w):
+            return None
+        return tuple(out_w)
+    m.api_stop_box = api_stop_box
     def api_over_band(ctx):
         p_, k_ = ctx_(ctx)
         out_w = (c.c_int32 * 4)()
@@ -625,6 +647,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return int(lib.moy_ui_api_cursor(p_, int(x), int(y)))
     m.api_cursor = api_cursor
+    def api_hover_same(ctx, x, y, live):
+        p_, k_ = ctx_(ctx)
+        return bool(lib.moy_ui_api_hover_same(p_, int(x), int(y), int(live)))
+    m.api_hover_same = api_hover_same
     def api_split_toward(ctx, x, y, dx, dy, out):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_split_toward(p_, int(x), int(y), int(dx), int(dy),
@@ -828,6 +854,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         r_ = lib.moy_ui_run_page_title()
         return None if r_ is None else r_.decode("utf-8", "replace")
     m.api_run_page_title = api_run_page_title
+    def api_run_hints():
+        r_ = lib.moy_ui_run_hints()
+        return None if r_ is None else r_.decode("utf-8", "replace")
+    m.api_run_hints = api_run_hints
     def api_paste(ctx, text):
         p_, k_ = ctx_(ctx)
         text_b = bytes(text)
@@ -840,9 +870,27 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_steps(rep, keyrep):
         lib.moy_ui_run_steps(int(rep), int(keyrep))
     m.api_run_steps = api_run_steps
+    def api_run_pad(pressed):
+        lib.moy_ui_run_pad(int(pressed))
+    m.api_run_pad = api_run_pad
     def api_run_typing():
         return bool(lib.moy_ui_run_typing())
     m.api_run_typing = api_run_typing
+    def api_run_typed():
+        out_w = (c.c_int32 * 2)()
+        if not lib.moy_ui_run_typed(out_w):
+            return None
+        return tuple(out_w)
+    m.api_run_typed = api_run_typed
+    def api_run_reveal(on):
+        lib.moy_ui_run_reveal(1 if on else 0)
+    m.api_run_reveal = api_run_reveal
+    def api_run_glass_key(key):
+        lib.moy_ui_run_glass_key(int(key))
+    m.api_run_glass_key = api_run_glass_key
+    def api_run_show_focus():
+        lib.moy_ui_run_show_focus()
+    m.api_run_show_focus = api_run_show_focus
     def api_rule(ctx, cv, look):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_rule(p_, c.byref(sink(cv, look)))
@@ -965,6 +1013,11 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         id_t, id_k = span0(id)
         return bool(lib.moy_ui_api_text_aim(p_, id_t, int(line), int(lines)))
     m.api_text_aim = api_text_aim
+    def api_text_left(ctx, id):
+        p_, k_ = ctx_(ctx)
+        id_t, id_k = span0(id)
+        return int(lib.moy_ui_api_text_left(p_, id_t))
+    m.api_text_left = api_text_left
     def api_keep(ctx, cv, look, id, h):
         p_, k_ = ctx_(ctx)
         id_t, id_k = span0(id)
@@ -981,6 +1034,25 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_typing(p_))
     m.api_typing = api_typing
+    def api_typed(ctx):
+        p_, k_ = ctx_(ctx)
+        out_w = (c.c_int32 * 2)()
+        if not lib.moy_ui_api_typed(p_, out_w):
+            return None
+        return tuple(out_w)
+    m.api_typed = api_typed
+    def api_reveal(ctx, on):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_reveal(p_, 1 if on else 0)
+    m.api_reveal = api_reveal
+    def api_glass_key(ctx, key):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_glass_key(p_, int(key))
+    m.api_glass_key = api_glass_key
+    def api_show_focus(ctx):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_show_focus(p_)
+    m.api_show_focus = api_show_focus
     def api_edge(ctx):
         p_, k_ = ctx_(ctx)
         return int(lib.moy_ui_api_edge(p_))
@@ -993,6 +1065,14 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_tap_armed(p_))
     m.api_tap_armed = api_tap_armed
+    def api_focus_at(ctx, x, y):
+        p_, k_ = ctx_(ctx)
+        return bool(lib.moy_ui_api_focus_at(p_, int(x), int(y)))
+    m.api_focus_at = api_focus_at
+    def api_press_end(ctx):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_press_end(p_)
+    m.api_press_end = api_press_end
     def api_at(ctx, x, y, w, h):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_at(p_, int(x), int(y), int(w), int(h))

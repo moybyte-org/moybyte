@@ -79,6 +79,12 @@ _MAP_MIN_DIM = 1
 _TOOL_OF = dict(pen=("stamp", False), box=("rect", False), fill=("flood", False),
                 select=("select", False), erase=("stamp", True))
 _TOOL_ID = {"stamp": "pen", "rect": "box", "flood": "fill", "select": "select"}
+# The typed bytes the view answers to, a press each: the Art tab's F, V and R
+# (paint_layer's _KEY_OPS), over the selection.
+_KEY_OPS = {ord("f"): "fliph", ord("F"): "fliph", ord("v"): "flipv", ord("V"): "flipv",
+            ord("r"): "rot", ord("R"): "rot"}
+# What a rotate that cannot turn the selection says (the Art tab's words).
+_NOT_SQUARE = "Rotate needs a square"
 # Resize's steps: (wider, taller).
 _RESIZE = {"wider": (1, 0), "narrower": (-1, 0), "taller": (0, 1), "shorter": (0, -1)}
 
@@ -113,7 +119,8 @@ class MapEditorUI(ViewHost):
     """The map/tilemap editor's UI: the Map page's host (editor_map.py) --
     the pan/zoom view and the brushes its canvases, their gestures and keys,
     and the page's actions over the MapEditor. One instance lives on
-    Workstation (`self.map_ui`), built once in Workstation.__init__;
+    Workstation (`self.map_ui`), built at its first use and let go as the
+    Editor is left (`Workstation.release_editor`);
     `ws.map_ui.build()` is called lazily from `set_menu_view("map")` the
     first time a cart's map editor is opened."""
 
@@ -132,7 +139,7 @@ class MapEditorUI(ViewHost):
         self._ov_buf = None            # the OVERVIEW rung's reused quad buffer (#215)
         self._pop = False              # the resize popover is open
         self._hover_cell = None        # the cell last pressed
-        self._hold = 0                 # frames a still press has been held
+        self._note = ""                # why the last operation did nothing ("" none)
 
     # -- the page ------------------------------------------------------------
 
@@ -146,8 +153,8 @@ class MapEditorUI(ViewHost):
         first, last, words = self.pager()
         pad = BRUSH_PAD                 # the rows' pad at 1x
         if me is None or tm is None or self.ws.run.project.sheet is None:
-            vals = (True, lay.pane, "pen", "none", False, False, first, last, words, "", "", "", "",
-                    "", "", lay.view_w, lay.brushes_h, lay.lines, lay.pitch, pad, 160 * u)
+            vals = (True, lay.pane, "pen", "none", False, False, False, first, last, words, "", "", "",
+                    "", "", "", "", lay.view_w, lay.brushes_h, lay.lines, lay.pitch, pad, 160 * u)
         else:
             tool = _TOOL_ID.get(self.map_tool, "pen")
             if tool == "pen" and self.map_erase:
@@ -157,7 +164,7 @@ class MapEditorUI(ViewHost):
             dims = "%d%s%d" % (tm.w, x, tm.h)
             status = ""
             if lay.pane:
-                parts = []
+                parts = [self._note] if self._note else []
                 if cell is not None:
                     parts.append("Cell %d, %d" % cell)
                 parts.append("tile %d" % me.n if me.n >= 0 else "sky")
@@ -165,11 +172,13 @@ class MapEditorUI(ViewHost):
                 parts.append("zoom " + self._mv_zoom_label())
                 parts.append("hold a cell to pick its tile")
                 status = " \u00b7 ".join(parts)
-            vals = (False, lay.pane, tool, "resize" if self._pop else "none", me.sel is not None,
+            sel = me.sel
+            vals = (False, lay.pane, tool, "resize" if self._pop else "none", sel is not None,
+                    sel is not None and sel[2] - sel[0] == sel[3] - sel[1],
                     bool(me.has_clip), first, last, words,
                     "Tile %d" % me.n if me.n >= 0 else "Sky",
                     "Cell %d, %d" % cell if cell is not None else "Tap to paint",
-                    "%d%s%d" % (me.size, x, me.size), self.zoom_word(), dims, status,
+                    "%d%s%d" % (me.size, x, me.size), self.zoom_word(), dims, status, self._note,
                     lay.view_w, lay.brushes_h, lay.lines, lay.pitch, pad, 160 * u)
         self.push(vals)
 
@@ -182,11 +191,13 @@ class MapEditorUI(ViewHost):
 
     def act(self, verb):
         """One of the page's actions: a tool, Copy, Cut or Paste, the
-        brushes' page before or after, the brush's size, the zoom, Resize
-        and its four steps, or the popover closed."""
+        selection flipped across or over or rotated, the brushes' page
+        before or after, the brush's size, the zoom, Resize and its four
+        steps, or the popover closed."""
         me = self.mapedit
         if me is None:
             return
+        self._note = ""
         if verb in _TOOL_OF:
             self.map_tool, self.map_erase = _TOOL_OF[verb]
             self._map_rect = None
@@ -198,6 +209,13 @@ class MapEditorUI(ViewHost):
             me.cut_selection()
         elif verb == "paste":
             self._sel_paste_default(me)
+        elif verb == "fliph":
+            me.flip_h()
+        elif verb == "flipv":
+            me.flip_v()
+        elif verb == "rot":
+            if me.sel is not None and me.rotate() is False:
+                self._note = _NOT_SQUARE
         elif verb == "bprev":
             self.page_step(-1)
         elif verb == "bnext":
@@ -224,6 +242,16 @@ class MapEditorUI(ViewHost):
 
     # -- the view's keys and gestures --------------------------------------------
 
+    def handle_input(self, i):
+        """The typed keys first, a press each (the input table's `typed`):
+        F and V flip the selection across and over, R rotates it, as on the
+        Art tab; then the page's (`ViewHost.handle_input`)."""
+        if self.mapedit is not None and not self.popover():
+            op = _KEY_OPS.get(getattr(i, "typed", 0))
+            if op is not None:
+                self.act(op)
+        ViewHost.handle_input(self, i)
+
     def ready(self):
         return self.mapedit is not None
 
@@ -246,31 +274,23 @@ class MapEditorUI(ViewHost):
         return (me.cam_x, me.cam_y) != was
 
     def press(self, px, py):
-        self._hold = 0
+        self._note = ""
         self._map_click(px, py)
 
     def drag(self, px, py):
         self._map_pan_drag(px, py)
-        self._held_pick(px, py)
 
     def release(self, px, py):
         self._map_release(px, py)
 
-    # A press held still this many frames picks the tile under it.
-    HOLD_FRAMES = 15
-
-    def _held_pick(self, px, py):
-        """A press held still in the view: its cell's tile becomes the
-        brush and the press's stamp is taken back. Whether it picked."""
+    def view_menu(self, px, py):
+        """A long press held still in the view (the console's, `LONG_PRESS_MS`)
+        or a right click: its cell's tile becomes the brush and the press's
+        stamp is taken back. Whether it picked."""
         me = self.mapedit
-        if (me is None or self._panning or self.map_tool != "stamp"
-                or self._hold < 0):
+        if me is None or self._panning or self.map_tool != "stamp":
             return False
-        self._hold += 1
-        if self._hold < self.HOLD_FRAMES:
-            return False
-        self._hold = -1
-        cell = self._map_cell_at(*self._press)
+        cell = self._map_cell_at(px, py)
         tm = self.ws.run.project.tilemap
         if cell is None or tm is None:
             return False

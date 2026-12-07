@@ -9,6 +9,8 @@ out of scope here."""
 import os
 from pathlib import Path
 
+import pytest
+
 from ws_helpers import build_ws_with_cart
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -358,6 +360,89 @@ def test_undo_of_breaking_change_clears_marker_and_keeps_place(tmp_path):
     assert "cls(2)" in ws.editor.text()         # commit 2 reverted
     assert ws.code_err is None and ws.code_err_row is None
     assert (ws.editor.row, ws.editor.col) == (2, 4)   # place kept, not (0, 0)
+
+
+def _code_tab(tmp_path, desk):
+    """The Code tab over 60 lines, on a handheld or in the desk Editor's
+    Code pane, and a driver: (ws, drv)."""
+    from runtime import host_app
+    from ws_helpers import install_shape
+    src = "\n".join("line%02d = %d" % (i, i) for i in range(60)) + "\n"
+    if not desk:
+        ws = _make_ws_with_cart(tmp_path, src, title="Undoable", editor=True)
+        ws.text.set_menu_view("code")
+        drv = host_app.ConsoleDriver(ws)
+    else:
+        ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                        panel_diagonal_in=7.0, font_scale=1, windowed=True)
+        ws.home.open_desk()
+        ws.open_in_editor(install_shape(ws, "sky_run"))
+        drv = host_app.ConsoleDriver(ws)
+        _key(drv, ord("2"), 1)                     # Ctrl+2: the Code workspace
+        d = ws.editor_desk
+        d.focus_pane([pane for pane, _r, _p in d.panes()].index(("code",)))
+        ws.editor.set_text(src)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    return ws, drv
+
+
+def _key(drv, code, mods=0):
+    """A key tapped, with its modifiers held round it, a frame each edge."""
+    drv.set_mods(mods)
+    drv.key_down(code, mods)
+    drv.frame(1 / 30)
+    drv.key_up(code, mods)
+    drv.frame(1 / 30)
+    drv.set_mods(0)
+    drv.frame(1 / 30)
+
+
+def _caret_mid_view(ws, drv, row):
+    """The caret on `row` with lines in view above and below it: led up
+    from further down, so the view stays where it scrolled. The view's top."""
+    from runtime import moy_input as mi
+    ws.editor.goto_row(row + 5, 4)
+    drv.frame(1 / 30)
+    for _ in range(5):
+        _key(drv, mi.KEY_UP)
+    ed = ws.editor
+    assert (ed.row, ed.col) == (row, 4)
+    assert ed.top + 1 < row < ed.top + ed.ROWS - 2, "the caret off the view's edges"
+    return ed.top
+
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_an_undo_leaves_the_caret_and_the_lines_in_view_where_they_were(tmp_path, desk):
+    """GitLab #1: Ctrl+Z undid, but the code moved under the caret. The
+    in-RAM undo rewrote the buffer from its first line and scrolled back
+    only as far as the caret, which then sat at the view's edge; a journal
+    walk's rebuilt tab drew its view from the first line on a handheld, and
+    on the desk scrolled the reloaded buffer by the tab's layout rather than
+    the pane's. Either way the caret and the view stay put, frames on."""
+    ws, drv = _code_tab(tmp_path, desk)
+    assert ws.saves.save_code() is True                 # the journal's floor
+    # -- in RAM: a typed burst, undone
+    top = _caret_mid_view(ws, drv, 40)
+    for ch in "XYZ":
+        _key(drv, ord(ch))
+    assert ws.editor.lines[40] == "lineXYZ40 = 40"
+    _key(drv, ord("z"), 1)
+    for _ in range(5):
+        drv.frame(1 / 30)
+    ed = ws.editor
+    assert ed.lines[40] == "line40 = 40"
+    assert (ed.row, ed.col, ed.top) == (40, 4, top)
+    # -- the journal: a commit undone reloads the file into a fresh editor
+    ed.set_text(ed.text().replace("line45", "LINE45"))
+    assert ws.saves.save_code() is True
+    top = _caret_mid_view(ws, drv, 40)
+    _key(drv, ord("z"), 1)
+    for _ in range(5):
+        drv.frame(1 / 30)
+    ed = ws.editor
+    assert ed.lines[45] == "line45 = 45", "the commit undone"
+    assert (ed.row, ed.col, ed.top) == (40, 4, top)
 
 
 # -- (f) [MAJOR] fixing a crashed cart + SAVE clears the stale panel --------

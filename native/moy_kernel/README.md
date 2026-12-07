@@ -4,7 +4,9 @@ The native kernel (#224, closed 2026-11-01; its leftovers are #245): the
 board's entry and the VM service (`moy_kernel.c`, over `moy_kernel_int.h`), the frame loop
 (`moy_loop.h`), the crash record and the boot decision (`moy_crash.h`), the
 recovery floor (`moy_recovery.h`, its serial words and screen in
-`moy_recovery_floor.c`) and first light (`moy_boot.h`), the task watchdog the
+`moy_recovery_floor.c`) and first light with the boot animation and its chime
+(`moy_boot.h`; a browser page plays the animation from its own port,
+`firmware/web_runner/boot_anim.js`), the task watchdog the
 frame feeds (`moy_wd.c`), the idle
 ladder (`moy_idle.h`), the PERF line (`moy_perf.h`), the dev channel
 (`moy_devch.h`), the OS log (`moy_log.h`, the ring every writer shares and
@@ -38,7 +40,10 @@ Who runs where, and what each may touch. The platform layer every module
 builds on is three headers: `moy_platform.h` (what a build is for, the
 monotonic clock, the mutex), `moy_kmem.h` (every allocation, its placement in
 its flags) and `moy_tasks.h` (every task the native tier starts, one table);
-`tests/test_native_platform.py` holds our C to them.
+`tests/test_native_platform.py` holds our C to them. A fourth sets a level:
+`moy_cold.h`, the first include of a unit that waits on a card, a flash or a
+network (native/moy_store's and native/moy_net's), builds it at -Os on a
+board, where the images build -O2 (`tests/test_native_cold.py` holds the set).
 
 **The tasks** are `moy_tasks.h`'s table, plus MicroPython's `mp_task` (the
 VM: `moy_kernel.c` starts it on the core the port names, core 1 on the
@@ -52,6 +57,7 @@ every lock is empty and nothing blocks.
 | `mp_task`, the VM | the VM's heap and every Python object, which no other task touches; the kernel's tables | the locks below |
 | `moy_loop`, the frame while no VM runs | the frame loop's state, the glass and input stages | the VM's own: it exists only while the VM does not |
 | `moy_input` | the input rings the ISRs fill, the event queue | the ISRs' spinlock (`moy_input.c`'s `ISR_LOCK`); `moy_sync.h`'s lock |
+| `moy_cursor`, the pointer plane's follower (the P4s) | the scanned buffer's stamp, the pointer and the mice's untaken motion, read | the plane's lock, taken only by a trylock (`native/moy_glass/moy_cursor.h`); the input stage's sequence count (`moy_input_pointer_ahead`); woken by a task notification |
 | `moy_audio`, `moy_mic`, `midi` | the mixer, the microphone's ring, a MIDI port's ring | the output's mixer lock (`moy_aud_out.c`), a critical section (`moy_mic.c`), one writer per ring (`moy_midi.c`) |
 | `moy_media` | its stream's state and buffers | the stream's mutex (`moy_media.c`) |
 | `moy_fetch`, `moy_lora`, `usbdisk` | their request rows | a critical section (`moy_fetch.c`), the radio's timed mutex (`moy_lora.c`), a binary semaphore (`moy_usbdisk.c`); each woken by a task notification |
@@ -60,7 +66,7 @@ every lock is empty and nothing blocks.
 | `moy_pake`, the web login's key job | its one job record | atomics, its handle under a critical section, and a task notification (`moy_webauth.c`) |
 | `moy_live`, the live socket's bridge (one a page's socket) | that socket, the radio's link and ring | atomics on the socket it serves, the ring's latch (`moy_live.c`, `moy_link.c`); the VM never |
 | `moy_save`, the saver | the store, a cart's queued pmem | the store's lock and the bus gate around each record it writes (`native/moy_store/moy_save.h`); its slots' mutex; woken by a task notification |
-| `moy_sdhop`, an SPI card's hop (the S3s) | one card transfer asked on a PSRAM stack, run on its internal one | its caller's locks (the store's lock or the USB disk's hold); woken by a task notification, its caller by a binary semaphore (`native/moy_sd/moy_sd.c`) |
+| `moy_boot`, the boot animation (a START boot's first seconds) | its band (on an S3 the panel's bus, a band at a time) or the panel's scan buffers, the panel lent to it, the mix's background stream | the flush's or the DSI's lend (`moy_flush.h`, `native/p4/moy_dsi`), the bus's turn around each band on a bus a card shares (`modmoy_lcd.c`) and the store's lock around an owed frame there, the mixer's lock; the VM never |
 
 **The VM is reached from another task through `moy_vmq.h` only**: a hop
 (`moy_vmq_hop`, the door a compiled program's file rows and a wasm row take:

@@ -156,7 +156,7 @@ class Pace:
         resume = getattr(moy_kernel, "resume", None)
         if rec is not None and resume is not None:
             try:
-                resume(rec())
+                resume(rec(cart.get("path")))
             except Exception as exc:  # noqa: BLE001 -- a lost place is not a lost run
                 print("PLAY resume:", exc)
         # The VM's heap goes with the stop: every Python service TERMed now,
@@ -168,6 +168,27 @@ class Pace:
         print("PLAY stop: %s runs with the VM down" % (cart.get("title") or "cart"))
         pl._stopping = True
         stop()
+        return True
+
+    def reopen_failed(self, path):
+        """The return start's half of a run the kernel stopped the VM for
+        that was refused or raised (native/moy_play/moy_play_stop.c): it
+        ended with its words on it (moy_play_fail) and the VM came back, and
+        its cart, `path` (the resume record's `run`), opens again on the Player's
+        panel with those words, as a load that failed with the VM up shows
+        them; nothing of it loads. A run that ended any other way, or a cart
+        no longer on the shelf, leaves the launcher. True when it opened."""
+        info_of = getattr(_moy_play, "info", None)
+        info = info_of() if info_of is not None else None
+        if (info is None or len(info) < 16 or not info[12] or info[7] is None
+                or info[10] != _moy_play.END_CRASH):
+            return False
+        ws = self.pl.ws
+        cart = next((c for c in ws.carts.all if path and c.get("path") == path), None)
+        if cart is None:
+            return False
+        self.pl._stopped = (path, info[15], info[7])
+        ws.open(cart)
         return True
 
     def bind(self, run):
@@ -213,14 +234,25 @@ class Pace:
         take = getattr(_moy_play, "front", None)
         if bind is None or take is None:
             return False
+        tp = getattr(ws, "tpad", None)
         try:
             if not bind():
                 pl._front_want = True
                 return False
-            return bool(take(pl._run_handle))
+            # the touch pad standing still beside it: the front takes its
+            # fingers, a finger's hold with them, and draws it
+            # (native/moy_input/moy_tpad.h); a hold it cannot take is the
+            # console's to its release
+            if tp is not None and not tp.arm_front() and tp.holding():
+                pl._front_want = True
+                return False
+            took = bool(take(pl._run_handle))
         except Exception as exc:  # noqa: BLE001 -- the console's frame still runs it
             print("PLAY front:", exc)
-            return False
+            took = False
+        if not took and tp is not None:
+            tp.arm_front(False)
+        return took
 
     def front_again(self):
         """A console frame of a run that wants the front: ask for it again."""
@@ -241,8 +273,17 @@ class Pace:
         if _moy_play.front_live():
             return True
         pl.front = False
+        tp = getattr(ws, "tpad", None)
+        if tp is not None:
+            tp.from_front()             # the holds a finger made in front
         info = _moy_play.info()
         if info is None or not info[6]:
+            # a press beside the game gave it back (pause, or a press off the
+            # pad's controls): while a finger is on the touch pad, or the pad
+            # is still being painted, the console keeps the frame, and asks
+            # for the front again once the pad stands still (`play_viewport`)
+            if tp is not None and tp.on:
+                pl._front_want = True
             return False
         ws.reset_canvas_state()
         ws.spine.exit_to_caller()

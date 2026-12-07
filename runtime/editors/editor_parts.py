@@ -2,7 +2,6 @@
 #   PartHost        the host of a desk pane's own page (editor_part.py)
 #   PartHost._sync  each part's state from the cores
 #   PartHost.act    what the page's handlers ask: a pick, a verb, Insert
-#   song_do         a Song verb on the core: a slot's sound, add, delete, play
 #   palette_items   a blocks category's rows in the palette
 #   add_block       a palette row activated: its block at the Blocks pane's cursor
 #   made_lines      the code the blocks make, as the made pane's lines
@@ -17,8 +16,12 @@ Stamps, the made code, a blocks cart's palette, and the Sound workspace's
 list and Song. A change is the core's own (its undo step), synced to the
 running game as the tab's is."""
 
-import editor_sound as Sound
+import clip_record
+import music_view as MV
+import ui_font as _ui_font
+from ticks import _ticks_ms
 import blocks as B
+import block_pictures as _pictures
 import view_host as _V
 
 
@@ -58,72 +61,40 @@ def _music(desk):
     return mu, mu.musicedit
 
 
-def _sketch(cv, th, s, x, y, w, h, u):
-    """A sound's sketch: a bar a step at its pitch in its first wave's ink,
-    a rest none."""
-    steps = s.steps
-    heard = [st[0] for st in steps if st[0] >= 0 and st[2]]
-    if not heard:
-        cv.rect(x, y + h - 1 * u, w, 1 * u, th["border"])
+_WAVES = {}                 # a clip's pcm -> (its bars' count, its levels)
+
+
+def _clip_sketch(cv, th, s, x, y, w, h, u):
+    """A clip's tile (SPEC.md 8.4): its waveform as bars, the levels worked
+    out once a recording and bar count; a clip without its file a flat line."""
+    if s.pcm is None:
+        cv.rect(x, y + h // 2, w, 1 * u, th["border"])
         return
-    lo, hi = min(heard) - 2, max(heard) + 2
-    bw = max(2 * u, w // max(8, len(steps)))
-    ink = Sound.wave_ink(th, steps[0][1])
-    for i, st in enumerate(steps[: w // bw]):
-        if st[0] >= 0 and st[2]:
-            bh = max(2 * u, (st[0] - lo) * h // max(1, hi - lo))
-            cv.rect(x + i * bw, y + h - bh, bw - 1 * u, bh, ink)
+    n = max(4, w // (3 * u))
+    got = _WAVES.get(id(s.pcm))
+    if got is None or got[0] is not s.pcm or got[1] != n:
+        if len(_WAVES) > 16:
+            _WAVES.clear()
+        got = (s.pcm, n, clip_record.waveform(s.pcm, n))
+        _WAVES[id(s.pcm)] = got
+    clip_record.draw_bars(cv, x, y, w, h, got[2], n, th["value"], th["border"], 1 * u)
+
+
+def _sketch(cv, th, s, x, y, w, h, u, ink=None):
+    """A sound's sketch in neutral ink (colour is the channels'): its
+    wave's glyph and its notes' picture; a clip, its waveform."""
+    if getattr(s, "clip", None) is not None:
+        _clip_sketch(cv, th, s, x, y, w, h, u)
+        return
+    ink = th["ink_dim"] if ink is None else ink
+    if s.steps:
+        MV.wave_glyph(cv, s.steps[0][1], x, y, 16 * u, h, ink, u)
+    MV.contour(cv, x + 18 * u, y + 3 * u, w - 18 * u, h - 6 * u, s.steps, ink, u)
 
 
 def new_sound(desk):
-    """The Sounds pane's ＋: a new sound at the end of the bank."""
-    _mu, me = _music(desk)
-    if me is None:
-        return
-    if me.view != me.SFX_VIEW:
-        me.toggle_view()
-    me.select_sfx(len(me.bank.sfx) - me.sfx_idx)
-    desk.ws.mark_dirty()
-
-
-def _slot_sound(row):
-    """A slot's sound: its channel-0 SFX id (a multi-channel row's first), -1 silent."""
-    if isinstance(row, list):
-        return row[0] if row else -1
-    return row
-
-
-def song_do(desk, op):
-    """One of the Song's verbs on the core (each edit an undo step): the
-    slot's sound back or forward, add or delete a slot, the next or
-    previous song, play or stop. An edit is the song's, so it puts the core
-    in the song view."""
-    mu, me = _music(desk)
-    if me is None:
-        return
-    if op == "play":
-        if mu.music_preview is not None:
-            mu._stop_music_preview()
-            return
-        if me.view != me.SONG_VIEW:
-            me.toggle_view()
-        mu._play_music_preview()
-        return
-    if me.view != me.SONG_VIEW:
-        me.toggle_view()
-    if op == "slot-":
-        me.nudge_slot(-1)
-    elif op == "slot+":
-        me.nudge_slot(1)
-    elif op == "add":
-        me.add_slot()
-    elif op == "del":
-        me.del_slot()
-    elif op == "song-":
-        me.select_track(-1)
-    elif op == "song+" and me.track_idx + 1 < len(me.bank.music):
-        me.select_track(1)
-    desk.ws.mark_dirty()
+    """Sounds' New sound: a new sound at the end of the bank, alone."""
+    desk.ws.music_ui.sound.new_sound()
 
 
 # -- the block palette ---------------------------------------------------------------
@@ -264,6 +235,7 @@ def goto(desk, name, row):
 # -- the panes that are a page of their own ------------------------------------------
 
 _SHEET_COLS, _SHEET_ROWS = 16, 8    # a sheet page: 16 x 8 tiles
+SHEET_ZOOMS = (1, 2, 3, 4)          # the Sheet's zoom: a tile's pixels at 8 x this (the desk's unit)
 
 
 class PartHost(PageHost):
@@ -280,15 +252,16 @@ class PartHost(PageHost):
         self.part = part
         self.tab = c                    # the pane content: whether the keys are in it
         self._sheet_at = None           # the sheet's pages as drawn: (x0, y0, page w, page h,
-                                        # caption, pages shown, the first, tile px) in its canvas
+                                        # caption, columns, pages shown, the first, tile px, gap)
+                                        # in its canvas
         self._cv_xy = (0, 0)            # the sheet canvas's corner, as drawn
-        self._slots_at = None           # the slots as drawn: (x0, y0, cell w, cell h, gap, first, n)
         self._map_at = None             # the map as drawn: (x0, y0, cols, rows, tile px)
         self._items = ()                # the palette's blocks: (item, label)
         self._names = [None, 0, 0, ()]  # their names in lines: for the items, width, scale
         self._item_w = 0                # the width a palette row last drew
         self._cats_at = None            # the categories as drawn: (x0, y0, cell w, row h)
         self._snd_w = 0                 # a sounds row's width, as drawn
+        self._lanes = None              # the lanes' pages: (what they were made from, the pages, the slot's)
 
     def _sync(self):
         part = self.part
@@ -313,12 +286,16 @@ class PartHost(PageHost):
         place = gap.join(("Tile %d" % a.get("tile", 0), "x %d" % a.get("x", 0), "y %d" % a.get("y", 0)))
         return (True, tag, tags, tag if tag in tags else "", bool(a.get("flip")), place, roomy)
 
+    def _sync_sheet(self):
+        return (self.desk._sheet_zoom,)
+
     def _sync_stamps(self):
         se = self.ws.scene_ui.sceneedit
-        return (getattr(se, "stamp_tag", None) if se is not None else None) or "thing"
+        return (self.desk._sheet_zoom,
+                (getattr(se, "stamp_tag", None) if se is not None else None) or "thing")
 
     def _sync_sprites(self):
-        return "spr(%d, x, y)" % self.desk._cur_sprite()
+        return (self.desk._sheet_zoom, "spr(%d, x, y)" % self.desk._cur_sprite())
 
     def _sync_made(self):
         _bu, be = _blocks(self.desk)
@@ -337,7 +314,7 @@ class PartHost(PageHost):
         fold = self._cats_fold(self._rect[2] if self._rect is not None else 0)
         u = d._unit()
         w = self._item_w or ((self._rect[2] if self._rect is not None else 0) - 16 * u)
-        lines = max([len(n) for n in self._names_in(w - 26 * u)] or [1])
+        lines = max([len(n) for n in self._names_in(w - self._item_inset() - 8 * u)] or [1])
         ih = rh if lines < 2 else max(rh, lines * self._line_h() + 8 * u)
         return (True, cat, 6 * rh + 12 * u, fold, ih, 0 if note else len(items), note)
 
@@ -374,39 +351,58 @@ class PartHost(PageHost):
         return max(_LIST_ROW * self.desk._unit(), _V.ui_line() * fs + 8)
 
     def _snd_cur(self, me):
-        """The key of the sounds row that is current: the Song's or a sound's."""
+        """The key of the sounds row that is current: the slot's sound, or
+        the sound alone ("" an empty slot)."""
         if self.part == "ref_sounds":
             return str(self.desk.part_state.get("ref sound", 0))
-        return "song" if me.view == me.SONG_VIEW else str(me.sfx_idx)
+        if me.in_song() and me.slot_sound() < 0:
+            return ""
+        return str(me.sfx_idx)
 
     def _sync_sounds(self):
         _mu, me = _music(self.desk)
         if me is None:
-            return (False, 0, (), "", "")
+            return (False, 0, (), "", False, "")
         cur = self._snd_cur(me)
-        rows = (("song", cur == "song"),) if self.part == "sounds" else ()
-        rows += tuple((str(k), cur == str(k)) for k in range(len(me.bank.sfx)))
-        return (True, self._row_h(), rows, cur, "")
+        rows = tuple((str(k), cur == str(k)) for k in range(len(me.bank.sfx)))
+        return (True, self._row_h(), rows, cur, clip_record.can_record(), "")
 
     def _sync_ref_sounds(self):
         _mu, me = _music(self.desk)
         if me is None:
-            return (False, 0, (), "", "")
+            return (False, 0, (), "", False, "")
         st = self.desk.part_state
         st["ref sound"] = max(0, min(len(me.bank.sfx) - 1, st.get("ref sound", 0)))
         got = self._sync_sounds()
-        return got[:4] + ("sfx(%d)" % st["ref sound"],)
+        return got[:4] + (False, "sfx(%d)" % st["ref sound"])
 
     def _sync_song(self):
         mu, me = _music(self.desk)
         if me is None:
-            return (False, "", False, False, False, True)
-        t = me.cur_track()
-        pat = t.pattern if t is not None else ()
-        tracks = len(me.bank.music)
-        line = "Song %d of %d" % (me.track_idx + 1, tracks) if tracks > 1 else "One sound a slot"
-        playing = mu.music_preview is not None and mu.music_preview[0] == "song"
-        return (True, line, len(pat) > 1, playing, tracks > 1, self.ws.look.effective_font_scale() < 2)
+            return (False, 0, (), "")
+        v = mu.view
+        u = self.desk._unit()
+        w, h = self._lanes_room()
+        _lw, _rw, shown, _lh, _ru, _ew = v.lanes_geom(me, w - 8 * u, h - 6 * u, u)
+        v.per_page["lanes"] = shown
+        v.unit = u
+        n = me.slot_count()
+        made = (me.bank.rev, me.view, me.slot, me.lane, me.sfx_idx, me.track_idx, me.sel, n,
+                v.flashing(_ticks_ms()), v.drop, tuple(v.grid.spans), w, h)
+        got = self._lanes
+        if got is None or got[0] != made:
+            sig = str(made)
+            pages = [dict(k=str(p), sig=sig) for p in range(v.pages(n, shown))]
+            got = self._lanes = (made, pages, str(min(me.slot // shown, len(pages) - 1)))
+        return (True, h, got[1], got[2])
+
+    def _lanes_room(self):
+        """A page of the lanes: the view's size as the last frame laid it
+        out, else the pane's body's."""
+        r = self.rect_of("lpages")
+        if r is None or r[2] <= 0 or r[3] <= 0:
+            r = self._rect
+        return (r[2], r[3]) if r is not None else (0, 0)
 
     def _sync_maps(self):
         if self.ws.run.project.tilemap is None:
@@ -443,8 +439,13 @@ class PartHost(PageHost):
         if verb == "insert":
             if ws.editor is not None:
                 ws.history.code_burst_open()
-                ws.editor.insert_text(self._shown[1][-1] if self.part != "sprites" else self._shown[1])
+                ws.editor.insert_text(self._shown[1][-1])
                 ws.mark_dirty()
+            return
+        if verb == "zoom":
+            i = SHEET_ZOOMS.index(d._sheet_zoom) + args[0]
+            d._sheet_zoom = SHEET_ZOOMS[max(0, min(len(SHEET_ZOOMS) - 1, i))]
+            ws.mark_dirty()
             return
         if verb == "cat":
             d.part_state["block cat"] = args[0]
@@ -462,8 +463,11 @@ class PartHost(PageHost):
         if verb in ("sound", "play"):
             self._sound(verb, args[0])
             return
-        if verb == "song":
-            song_do(d, args[0])
+        if verb == "new_sound":
+            new_sound(d)
+            return
+        if verb == "record":
+            ws.music_ui.sound.open_record(d)
             return
         su = ws.scene_ui
         se = su.sceneedit
@@ -506,76 +510,75 @@ class PartHost(PageHost):
             ws.mark_dirty()
             return
         if verb == "sound":
-            if k == "song":
-                if me.view != me.SONG_VIEW:
-                    me.toggle_view()
+            n = int(k)
+            if me.in_song() and me.slot_sound() < 0:
+                me.assign(n)                    # an empty slot picked, then a sound: it plays there
             else:
-                if me.view == me.SONG_VIEW:
-                    me.toggle_view()
-                me.sfx_idx = int(k)
-                me.step = 0
+                at = me.first_slot(n) if not (me.in_song() and me.slot_sound() == n) else None
+                if at is not None:
+                    me.select_slot(at[0], at[1])
+                elif not (me.in_song() and me.slot_sound() == n):
+                    me.pick_sound(n)
         elif mu.music_preview == ("sfx", int(k)):
             mu._stop_music_preview()
         else:
-            if me.view != me.SFX_VIEW:
-                me.toggle_view()
-            me.sfx_idx = int(k)
-            mu._play_music_preview()
+            me.pick_sound(int(k))
+            mu.sound.hear()
         ws.mark_dirty()
 
     # -- the sounds' rows
 
     def draw_snd(self, cv, x, y, w, h, k):
-        """Sounds row `k`: the Song and its length; a sound, its number and
-        its name where it has one (moy-spec's optional `name`), a sketch of
-        its notes and its play tool, marked while it plays."""
+        """Sounds row `k`: its number from 1, its name, its wave's glyph and
+        its notes' picture in neutral ink (a clip its waveform), and how
+        many slots of the song play it ("7×"), or the game's mark where
+        none does: a sound only the game plays. A copy just made flashes."""
         mu, me = _music(self.desk)
-        if me is None:
+        if me is None or not k.isdigit() or int(k) >= len(me.bank.sfx):
             return
         th = self.ws.theme_colors
         u = self.desk._unit()
         self._snd_w = w
-        ink = th["ink"]
+        n = int(k)
+        ink, dim = th["ink"], th["ink_dim"]
         if k == self._snd_cur(me):
             got = _V.current(cv, th, (x, y, w, h), 4 * u, item="row")
-            ink = got if got is not None else ink
-        cell = 32 * u
-        if k == "song":
-            t = me.cur_track()
-            n = len(t.pattern) if t is not None else 0
-            right = "1 slot" if n == 1 else "%d slots" % n
-            _V.label(cv, (x + 10 * u, y, w - 20 * u, h), "Song", ink)
-            _V.label(cv, (x + 10 * u, y, w - 20 * u, h), right, th["ink_dim"], _V.ALIGN_RIGHT)
+            if got is not None:
+                ink = dim = got
+        was = _ui_font.print_face("mono")
+        _V.label(cv, (x + 4 * u, y, 20 * u, h), str(n + 1), dim, _V.ALIGN_RIGHT)
+        _ui_font.print_font(was)
+        name = getattr(me.bank.sfx[n], "name", None) or "Sound %d" % (n + 1)
+        tail = 40 * u
+        sk = min(48 * u, max(0, w - 30 * u - 70 * u - tail))
+        _V.label(cv, (x + 30 * u, y, w - 30 * u - sk - tail, h), name, ink)
+        if self.part == "sounds":
+            _sketch(cv, th, me.bank.sfx[n], x + w - tail - sk, y + 6 * u, sk, h - 12 * u, u, dim)
+            uses = me.uses(n)
+            if uses:
+                _V.label(cv, (x + w - tail, y, tail - 6 * u, h), "%d\u00d7" % uses, dim, _V.ALIGN_RIGHT)
+            else:
+                g = 18 * u
+                self.ws.draw_icon("game", (x + w - tail + 10 * u, y + (h - g) // 2, 22 * u, g), dim, cv)
+            if mu.view.flashing(_ticks_ms()) == n:
+                cv.rrect(x + u, y + u, w - 2 * u, h - 2 * u, 6 * u, None, ring=th["ink"])
             return
-        if not k.isdigit() or int(k) >= len(me.bank.sfx):
-            return
-        n = int(k)
-        _V.label(cv, (x + 10 * u, y, w - cell - 70 * u, h), Sound.row_label(me, n), ink)
-        _sketch(cv, th, me.bank.sfx[n], x + w - cell - 56 * u, y + 6 * u, 44 * u, h - 12 * u, u)
-        tr = (x + w - cell, y + (h - cell) // 2, cell, cell)
-        tink = th["ink"]
-        if mu.music_preview == ("sfx", n):
-            got = _V.current(cv, th, tr, 4 * u, item="cell")
-            tink = got if got is not None else tink
-        g = 18 * u
-        gr = (tr[0] + (cell - g) // 2, tr[1] + (cell - g) // 2, g, g)
-        if not self.ws.draw_icon("run", gr, tink, cv):
-            _V.glyph(cv, "run", gr, tink)
+        _sketch(cv, th, me.bank.sfx[n], x + w - tail - sk, y + 6 * u, sk, h - 12 * u, u, dim)
 
     def snd_pointer(self, kind, x, y, k):
-        """A tap on a row picks it; on a sound's play tool, plays it or
-        stops it playing."""
-        if kind != "up":
+        """A tap on a row picks it (`_sound`); the Sound workspace's row
+        dragged across onto a slot of the Song pane plays there
+        (`EditorDesk.carry_sound`)."""
+        if self.part == "sounds" and self.desk.carry_sound(kind, k):
             return
-        if k.isdigit() and x >= self._snd_w - 32 * self.desk._unit():
-            self._sound("play", k)
-        else:
+        if kind == "up":
             self._sound("sound", k)
 
     # -- the palette
 
     def draw_item(self, cv, x, y, w, h, k):
-        """A block of the palette's category: its category's bar, its label."""
+        """A block of the palette's category: its category's bar, its
+        picture in its colour, its label."""
         if not k.isdigit() or int(k) >= len(self._items):
             return
         th = self.ws.theme_colors
@@ -583,14 +586,25 @@ class PartHost(PageHost):
         cat = self.desk.part_state.get("block cat", "actors")
         ink = self.ws.look.content_colors().get("block_" + cat, th["border"])
         cv.rect(x + 8 * u, y + 4 * u, 3 * u, h - 8 * u, ink)
+        item = self._items[int(k)][0]
+        pic = self.ws.block_ui.block_layout.pic
+        _pictures.draw(cv, "call" if item.startswith(_CALL) else item, x + 15 * u,
+                       y + (h - _pictures.SIZE * pic) // 2, ink, pic)
         if w != self._item_w:
             self._item_w = w                # the next sync's rows take its lines
             self.ws.mark_dirty()
-        lines = self._names_in(w - 26 * u)[int(k)]
+        tx = self._item_inset()
+        lines = self._names_in(w - tx - 8 * u)[int(k)]
         lh = self._line_h()
         ly = y + (h - len(lines) * lh) // 2
         for i in range(len(lines)):
-            _V.label(cv, (x + 18 * u, ly + i * lh, w - 26 * u, lh), lines[i], th["ink"])
+            _V.label(cv, (x + tx, ly + i * lh, w - tx - 8 * u, lh), lines[i], th["ink"])
+
+    def _item_inset(self):
+        """A palette item's label's x off its row's left: past the bar and
+        the block's picture, at the Blocks outline's scale."""
+        u = self.desk._unit()
+        return 20 * u + _pictures.SIZE * self.ws.block_ui.block_layout.pic
 
     def draw_cats(self, cv, x, y, w, h):
         """The eleven categories in two columns, each by its colour, the
@@ -652,89 +666,40 @@ class PartHost(PageHost):
 
     # -- the Song's slots
 
-    def draw_slots(self, cv, x, y, w, h, lh):
-        """The song's slots four a row, each its sound's number and name
-        over a sketch of its notes on a plate, the current one's on the
-        current plate; the rows that show the current slot."""
-        self._slots_at = None
+    def draw_slots(self, cv, x, y, w, h, page):
+        """Page `page` of the song's four lanes of slots
+        (`MusicView.draw_lanes`), the presses' rects kept in the canvas's
+        coordinates."""
         mu, me = _music(self.desk)
         if me is None:
             return
-        t = me.cur_track()
-        pat = t.pattern if t is not None else ()
-        if not pat:
-            return
-        th = self.ws.theme_colors
         u = self.desk._unit()
-        pad = 10 * u
-        lh = max(20 * u, lh)            # the name's line, the sketch under it
-        cw, ch = 72 * u, lh + 36 * u
-        gap = max(4 * u, (w - 2 * pad - 4 * cw) // 3)
-        fit = max(1, (h - 4 * u + 8 * u) // (ch + 8 * u))
-        on = me.view == me.SONG_VIEW
-        cur = me.slot if 0 <= me.slot < len(pat) else 0
-        first = max(0, cur // 4 - fit + 1) * 4
-        x0, y0 = x + pad, y + 4 * u
-        self._slots_at = (x0 - x, y0 - y, cw, ch, gap, first, min(len(pat), first + 4 * fit))
-        for k in range(first, min(len(pat), first + 4 * fit)):
-            cx = x0 + (k % 4) * (cw + gap)
-            cy = y0 + ((k - first) // 4) * (ch + 8 * u)
-            sid = _slot_sound(pat[k])
-            _V.plate(cv, th, (cx, cy, cw, ch), "", "normal", on=on and k == cur)
-            heard = 0 <= sid < len(me.bank.sfx)
-            _V.label(cv, (cx + 6 * u, cy + 4 * u, cw - 12 * u, lh),
-                           Sound.row_label(me, sid) if heard else "-",
-                           th["ink"] if heard else th["ink_dim"])
-            if heard:
-                _sketch(cv, th, me.bank.sfx[sid], cx + 6 * u, cy + ch - 22 * u, cw - 12 * u, 16 * u, u)
+        v = mu.view
+        v.draw_lanes(cv, self.ws.theme_colors, me, x + 4 * u, y + 2 * u, w - 8 * u, h - 6 * u, u,
+                     _ticks_ms(), page)
+        key = MV.page_key("lanes", page)
+        hs = v.hits.get(key)
+        if hs:
+            v.hits[key] = [(hx - x, hy - y, hw, hh, vb, a) for hx, hy, hw, hh, vb, a in hs]
 
-    def _slot_at(self, x, y):
-        g = self._slots_at
-        if g is None:
-            return -1
-        x0, y0, cw, ch, gap, first, last = g
-        col, ax = (x - x0) // (cw + gap), (x - x0) % (cw + gap)
-        u = self.desk._unit()
-        row, ay = (y - y0) // (ch + 8 * u), (y - y0) % (ch + 8 * u)
-        k = first + row * 4 + col
-        if x < x0 or y < y0 or col > 3 or ax >= cw or ay >= ch or not first <= k < last:
-            return -1
-        return k
+    def slots_pointer(self, kind, x, y, page):
+        """A press on page `page` of the lanes: the Music pane's
+        (`_Music.press`)."""
+        self.ws.music_ui.sound.press_part(MV.page_key("lanes", page), kind, x, y)
 
-    def _pick_slot(self, k):
-        mu, me = _music(self.desk)
-        if me is None:
-            return
-        if me.view != me.SONG_VIEW:
-            me.toggle_view()
-        me.select_cursor(k)
-        self.ws.mark_dirty()
-
-    def slots_pointer(self, kind, x, y):
-        """A tap on a slot edits the song there."""
-        if kind == "down":
-            k = self._slot_at(x, y)
-            if k >= 0:
-                self._pick_slot(k)
-
-    def slots_keys(self, i):
-        """The arrows along the slots, four a row; one past the song's end
-        is not taken."""
-        mu, me = _music(self.desk)
-        if me is None:
-            return False
-        t = me.cur_track()
-        n = len(t.pattern) if t is not None else 0
-        dx = i.steps("right") - i.steps("left")
-        dy = i.steps("down") - i.steps("up")
-        if not (dx or dy) or not n:
-            return False
-        cur = me.slot if 0 <= me.slot < n else 0
-        k = cur + dx + 4 * dy
-        if not 0 <= k < n or (dx and k // 4 != cur // 4):
-            return False
-        self._pick_slot(k)
-        return True
+    def lanes_at(self, px, py):
+        """The slot of the lanes under (px, py) on the glass, as the last
+        frame drew them: (row, lane), else None."""
+        vr = self.rect_of("lpages")
+        if vr is None or not (vr[0] <= px < vr[0] + vr[2] and vr[1] <= py < vr[1] + vr[3]):
+            return None
+        v = self.ws.music_ui.view
+        for row in self._lanes[1] if self._lanes is not None else ():
+            r = self.rect_of(row["k"] + "/slots")
+            if r is not None and r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]:
+                verb, arg = v.hit(MV.page_key("lanes", int(row["k"])), px - r[0], py - r[1])
+                return arg if verb == "slot" else None
+        return None
 
     # -- the Reference's map
 
@@ -789,7 +754,7 @@ class PartHost(PageHost):
     def map_pointer(self, kind, x, y):
         """A press on the map picks its cell."""
         g = self._map_at
-        if g is None or kind == "up":
+        if g is None or kind not in ("down", "drag"):
             return
         x0, y0, cols, rows, tw = g
         if not (x0 <= x < x0 + cols * tw and y0 <= y < y0 + rows * tw):
@@ -831,10 +796,24 @@ class PartHost(PageHost):
             return se.n if se is not None else -1
         return self.desk._cur_sprite()
 
+    def _sheet_grid(self, w, h):
+        """The Sheet's pages (16 x 8 tiles each) as a grid in a canvas `w`
+        by `h`, at the desk's zoom (a tile 8 x zoom pixels at the desk's
+        unit): (columns, rows, page w, page h, caption, gap, tile px), as
+        many columns as the width takes, wrapping into the rows the height
+        takes, at least one of each."""
+        u = self.desk._unit()
+        tw = 8 * self.desk._sheet_zoom * u
+        pw, ph = _SHEET_COLS * tw, _SHEET_ROWS * tw
+        cap, gap = 20 * u, 6 * u
+        cols = max(1, w // (pw + cap))
+        rows = max(1, (h + gap) // (ph + gap))
+        return cols, rows, pw, ph, cap, gap, tw
+
     def draw_sheet(self, cv, x, y, w, h):
-        """Two pages of the sprite sheet at 2x side by side (a page 16 x 8
-        tiles) where the canvas holds them, centred down it, each captioned
-        with its number; the current tile ringed by the cursor."""
+        """The sprite sheet's pages as a grid (`_sheet_grid`) from the first
+        shown, each captioned with its number at its left, the grid centred
+        down the canvas; the current tile ringed by the cursor."""
         ws = self.ws
         sh = ws.sheet
         self._sheet_at = None
@@ -843,40 +822,66 @@ class PartHost(PageHost):
         th = ws.theme_colors
         u = self.desk._unit()
         pages = max(1, sh.rows // _SHEET_ROWS)
-        tw = 16 * u
-        pw, ph = _SHEET_COLS * tw, _SHEET_ROWS * tw
-        cap = 20 * u
-        n = max(1, min(2, (w - cap) // (pw + cap)))
-        first = min(self.desk._sheet_page, max(0, pages - n))
-        top = y + max(0, (h - ph) // 2)
+        cols, rows, pw, ph, cap, gap, tw = self._sheet_grid(w, h)
+        first = self._sheet_first(pages, cols * rows, cols)
+        n = min(pages - first, cols * rows)
+        used = (n + cols - 1) // cols
+        top = y + max(0, (h - used * (ph + gap) + gap) // 2)
         self._cv_xy = (x, y)
-        self._sheet_at = (cap, top - y, pw, ph, cap, n, first, tw)
+        self._sheet_at = (cap, top - y, pw, ph, cap, cols, n, first, tw, gap)
         cur = self._cur()
-        px = x + cap
         ring = None
         for k in range(n):
             pg = first + k
-            if k:
-                cv.rect(px - cap, top, cap, ph, th["surface"])
-            cv.print(str(pg + 1), px - cap + 6 * u, top, th["ink_dim"], 1)
-            cv.rect(px, top, pw, ph, th["surface_alt"])
-            cv.sspr(sh, 0, pg * _SHEET_ROWS * 8, _SHEET_COLS * 8, _SHEET_ROWS * 8, px, top, pw, ph, 0)
+            px = x + cap + (k % cols) * (pw + cap)
+            py = top + (k // cols) * (ph + gap)
+            cv.print(str(pg + 1), px - cap + 6 * u, py, th["ink_dim"], 1)
+            cv.rect(px, py, pw, ph, th["surface_alt"])
+            cv.sspr(sh, 0, pg * _SHEET_ROWS * 8, _SHEET_COLS * 8, _SHEET_ROWS * 8, px, py, pw, ph, 0)
             t = cur - pg * _SHEET_ROWS * _SHEET_COLS
             if 0 <= t < _SHEET_ROWS * _SHEET_COLS:
-                ring = (px + (t % _SHEET_COLS) * tw, top + (t // _SHEET_COLS) * tw, tw, tw)
-            px += pw + cap
+                ring = (px + (t % _SHEET_COLS) * tw, py + (t // _SHEET_COLS) * tw, tw, tw)
         if ring is not None:
             cursor(cv, ring)
+
+    def _sheet_first(self, pages, n, cols):
+        """The first page the Sheet shows, `n` at a time a row of `cols` at
+        a time: the desk's, held where the pages fill the grid."""
+        d = self.desk
+        last = max(0, pages - n)
+        last = (last + cols - 1) // cols * cols
+        d._sheet_page = max(0, min(last, d._sheet_page)) // cols * cols
+        return d._sheet_page
+
+    def sheet_wheel(self, step):
+        """The wheel over the Sheet: its grid a row of pages on (`step` 1)
+        or back (-1), where there are more."""
+        g = self._sheet_at
+        sh = self.ws.sheet
+        if g is None or sh is None:
+            return False
+        cols, n = g[5], g[6]
+        pages = max(1, sh.rows // _SHEET_ROWS)
+        d = self.desk
+        was = d._sheet_page
+        if step > 0 and was + n < pages:
+            d._sheet_page = was + cols
+        elif step < 0 and was > 0:
+            d._sheet_page = max(0, was - cols)
+        return d._sheet_page != was
 
     def _tile_at(self, x, y):
         """The tile under (x, y) in the canvas, or -1."""
         g = self._sheet_at
         if g is None:
             return -1
-        x0, y0, pw, ph, cap, n, first, tw = g
-        k = (x - x0) // (pw + cap) if x >= x0 else -1
-        ax, ay = x - x0 - k * (pw + cap), y - y0
-        if not (0 <= k < n and 0 <= ax < pw and 0 <= ay < ph):
+        x0, y0, pw, ph, cap, cols, n, first, tw, gap = g
+        if x < x0 or y < y0:
+            return -1
+        c, r = (x - x0) // (pw + cap), (y - y0) // (ph + gap)
+        ax, ay = x - x0 - c * (pw + cap), y - y0 - r * (ph + gap)
+        k = r * cols + c
+        if not (0 <= c < cols and 0 <= k < n and 0 <= ax < pw and 0 <= ay < ph):
             return -1
         return ((first + k) * _SHEET_ROWS + ay // tw) * _SHEET_COLS + ax // tw
 
@@ -884,6 +889,8 @@ class PartHost(PageHost):
         """A press on the sheet, its slide and its release: the tile under
         it picked (`_pick_tile`), its loupe over the finger while held."""
         d = self.desk
+        if kind == "menu":
+            return
         if kind == "up":
             d._loupe = None
             self.ws.mark_dirty()
@@ -925,10 +932,13 @@ class PartHost(PageHost):
         if not 0 <= n < sh.cols * sh.rows or (dx and n // _SHEET_COLS != cur // _SHEET_COLS):
             return False
         self._pick_tile(n)
-        page = _SHEET_COLS * _SHEET_ROWS
+        page = n // (_SHEET_COLS * _SHEET_ROWS)
         d = self.desk
-        d._sheet_page = min(d._sheet_page, n // page)
-        if n // page > d._sheet_page + 1:
-            d._sheet_page = n // page - 1
+        g = self._sheet_at
+        cols, shown = (g[5], g[6]) if g is not None else (1, 1)
+        if page < d._sheet_page:
+            d._sheet_page = page // cols * cols
+        elif page >= d._sheet_page + shown:
+            d._sheet_page = (page - shown) // cols * cols + cols
         ws.mark_dirty()
         return True

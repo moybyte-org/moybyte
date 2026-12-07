@@ -1,5 +1,6 @@
 // The user-files layer (moy_ufiles.h has the contract).
 
+#include "moy_cold.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -1193,6 +1194,92 @@ int moy_uf_rename(const char *root, const char *kind, const char *name,
     return 0;
 }
 
+// The item `name` of kind `to` would be once moved from kind `k`, unslugged,
+// into `out` (MOY_UF_NAME_MAX + 1): its file's own name where `to` keeps whole
+// names, else that name less the extension `to` keeps it under (a note's
+// `.md`; a vault file's kept). BAD where `to` keeps no file of that name.
+static int moved_title(int k, const char *name, int to, char *out) {
+    const char *ext = item_ext(k, name);
+    size_t n = strlen(name), e = strlen(ext);
+    if (n + e > MOY_UF_NAME_MAX) {
+        return MOY_UF_BAD;
+    }
+    memcpy(out, name, n);
+    memcpy(out + n, ext, e + 1u);
+    n += e;
+    if (KINDS[to].whole || (to == DOCS && moy_uf_vault_ext(out))) {
+        return 0;
+    }
+    if (!ends(out, n, KINDS[to].ext)) {
+        return MOY_UF_BAD;
+    }
+    out[n - strlen(KINDS[to].ext)] = 0;
+    return 0;
+}
+
+int moy_uf_move(const char *root, const char *kind, const char *name,
+                const char *to, char *name_out) {
+    int rc;
+    int k = kind_arg(kind, &rc);
+    if (k < 0) {
+        return rc;
+    }
+    int t = kind_arg(to, &rc);
+    if (t < 0) {
+        return rc;
+    }
+    if (KINDS[k].folder || KINDS[t].folder) {
+        return MOY_UF_BAD;
+    }
+    if (k == t) {
+        return name_out_set(name_out, name);
+    }
+    char title[MOY_UF_NAME_MAX + 1], s[MOY_UF_NAME_MAX + 1];
+    if ((rc = moved_title(k, name, t, title)) != 0
+        || (rc = slug_item(t, title, s)) != 0) {
+        return rc;
+    }
+    char *src = file_path(root, k, name);
+    if (src == NULL) {
+        return MOY_ENOMEM;
+    }
+    if (!exists(src)) {
+        str_free(src);
+        return MOY_UF_NONE;
+    }
+    rc = ensure_kind_dir(root, t);
+    if (rc == 0) {
+        rc = unique_name(root, t, s, file_path, name_out);
+    }
+    char *dst = rc == 0 ? file_path(root, t, name_out) : NULL;
+    if (rc != 0) {
+        str_free(src);
+        return rc;
+    }
+    if ((rc = path_pair(&src, &dst)) != 0) {
+        return rc;
+    }
+    rc = moy_fs_rename(src, dst);
+    if (rc == 0) {
+        moy_fs_forget_bak(src);
+        rc = ensure_history_dir(root, t);
+    }
+    str_free(src);
+    str_free(dst);
+    if (rc != 0) {
+        return rc;
+    }
+    src = history_path(root, k, name);
+    dst = history_path(root, t, name_out);
+    if ((rc = path_pair(&src, &dst)) != 0) {
+        return rc;
+    }
+    sidecar_move(src, dst);
+    str_free(src);
+    str_free(dst);
+    return 0;
+}
+
 static int copy_tree(const char *src, const char *dst) {
     moy_fs_mkdir(dst);
     entries_t raw;
@@ -2365,4 +2452,5 @@ const moy_uf_ops_t moy_uf_ops = {
     moy_uf_provenance, moy_uf_encode_image, moy_uf_decode_image,
     moy_uf_encode_cover, moy_uf_decode_cover, moy_uf_copy_load,
     moy_uf_copy_save, moy_buf_free, moy_vol_gate_enter, moy_vol_gate_leave,
+    moy_uf_move,
 };

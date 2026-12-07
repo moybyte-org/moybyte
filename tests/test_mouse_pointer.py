@@ -501,3 +501,323 @@ def test_the_desks_tiles_are_a_hand_and_its_ground_the_arrow(tmp_path):
         d.frame(DT)
         shapes[at] = ws.pointer_shape()
     assert list(shapes.values()) == ["hand", None], shapes
+
+
+def test_a_mouse_over_the_desk_repaints_nothing(tmp_path):
+    """A mouse crossing the desk's ground, onto a tile of the icon column
+    and off it again paints no column and restores no desk (a whole-desk
+    restore under every motion held a moving mouse at a fraction of the
+    frame rate): no tile wears a hover. Its shape is the hand over a tile
+    and the arrow on the ground."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    desk = ws.wm._backdrop_layer
+    w, h = ws.sys_canvas.w, ws.sys_canvas.h
+
+    def sweep(points):
+        fed, painted = desk._fed, 0
+        for at in points:
+            d.hover(*at)
+            d.frame(DT)
+            painted += ws.wm._desk_painted
+        return desk._fed - fed, painted
+
+    for _ in range(4):
+        ws.mark_dirty()                            # every buffer takes the desk
+        d.frame(DT)
+    assert sweep([(w // 2, h // 2)] * 4) == (0, 0)
+    assert ws.pointer_shape() is None
+    assert sweep([(w // 2 + 9 * i, h // 2) for i in range(1, 9)]) == (0, 0)
+    assert ws.pointer_shape() is None
+    assert sweep([(49, 60), (50, 62)]) == (0, 0)  # onto a tile
+    assert ws.pointer_shape() == "hand"
+    assert sweep([(w // 2, h // 2)]) == (0, 0)     # off the column
+    assert ws.pointer_shape() is None              # the arrow on the ground
+
+
+def _cards_hover(tmp_path, where):
+    """The desk's column of tiles (`where` "desk") or the Projects window's
+    shelf ("projects") drawn with a mouse resting on its first card, in its
+    page's coordinates: the cards table's host, a function moving the mouse
+    to (x, y) for a frame, one answering whether a hover at (x, y) marks
+    what the resting one did (`api_hover_same`), one answering the card the
+    engine lays out under (x, y) (-1 none), the first two cards' boxes, and
+    the console."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        d.frame(DT)
+    if where == "desk":
+        desk = ws.wm._backdrop_layer
+        host, card_at, ox, oy = desk._host, desk._page.cells_at, 0, 0
+        boxes = [r[1] for r in desk._icon_rects()[:2]]
+    else:
+        ws.home.open_projects()
+        for _ in range(6):
+            d.frame(DT)
+        g = ws.projects_grid
+        host = g._band_host()
+        ox, oy = ws.wm.windows["projects"].content_rect()[:2]
+        boxes = [g.tile_rect(0), g.tile_rect(1)]
+
+        def card_at(px, py):
+            i = g.tile_at(px, py)
+            return -1 if i is None else i
+
+    def hover(px, py, frames=1):
+        d.hover(px + ox, py + oy)
+        for _ in range(frames):
+            d.frame(DT)
+
+    def same(px, py):
+        return ui_draw._C.api_hover_same(host.ctx, px, py, 1)
+    x, y, w, h = boxes[0]
+    hover(x + w // 2, y + h // 2, 3)
+    return host, hover, same, card_at, boxes, ws
+
+
+def _ground_beside(card_at, box):
+    """Points of the ground beside card `box`, right of it and under it."""
+    x, y, w, h = box
+    return [p for p in [(x + w + i, y + h // 2) for i in range(60)]
+            + [(x + w // 2, y + h + i) for i in range(60)] if card_at(*p) < 0]
+
+
+@pytest.mark.parametrize("where", ["desk", "projects"])
+def test_a_hover_over_cards_marks_no_card(tmp_path, where):
+    """A cards table draws no card a hover is over: a move on one card,
+    onto another or onto the ground between them marks what it marked and
+    owes no pass (the desk's column and the Projects window's shelf, whose
+    every move onto another card repainted the page three frames over,
+    160 and 280 ms of frames on the Guition P4). The cursor's shape is the card's
+    or the ground's, answered where the pointer stands from the cards as
+    their pass laid them out."""
+    host, hover, same, card_at, (b0, b1), _ws = _cards_hover(tmp_path, where)
+    x, y, w, h = b0
+    assert card_at(x + w // 2, y + h // 2) == 0
+    assert same(x + w // 2 + 3, y + h // 2 - 2)        # the same card
+    assert same(x + 1, y + 1) and same(x + w - 2, y + h - 2)
+    assert same(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)        # another card
+    ground = _ground_beside(card_at, b0)
+    assert len(ground) >= 2, "no ground beside the card"
+    assert same(*ground[0])                            # the ground between them
+    assert host.cursor(host._gx, host._gy) == "hand"
+    hover(*ground[0])
+    assert host.cursor(host._gx, host._gy) is None     # the arrow on the ground
+    hover(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)
+    assert host.cursor(host._gx, host._gy) == "hand"
+
+
+@pytest.mark.parametrize("where", ["desk", "projects"])
+def test_a_mouse_across_cards_paints_nothing(tmp_path, monkeypatch, where):
+    """A mouse moving along one card, onto the next and over the ground
+    between them draws no pass of its cards' page, and its layer puts
+    nothing back under it (the desk restores none of its cache, the
+    Projects window draws none of its content), every buffer of three
+    holding what the glass shows; only the cursor moves."""
+    host, hover, _same, card_at, (b0, b1), ws = _cards_hover(tmp_path, where)
+    ws.wm.root_canvas.RETAINED_FRAMES = 3
+    passes = [0]
+    run = ui_draw.AppHost.run
+
+    def counted(self, *a, **k):
+        passes[0] += self is host
+        return run(self, *a, **k)
+
+    monkeypatch.setattr(ui_draw.AppHost, "run", counted)
+    from runtime import launcher_layer
+    layer = launcher_layer.HomeWindowLayer
+    content = layer.draw
+    drew = [0]
+
+    def window_drawn(self, dt):
+        drew[0] += 1
+        return content(self, dt)
+
+    monkeypatch.setattr(layer, "draw", window_drawn)
+    x, y, w, h = b0
+    for _ in range(6):
+        ws.mark_dirty()                                # every buffer takes the desk
+        hover(x + w // 2, y + h // 2)
+    hover(x + w // 2, y + h // 2, 30)
+    passes[0] = drew[0] = 0
+    painted = [0]
+    step = hover
+
+    def hover(px, py, frames=1):
+        for _ in range(frames):
+            step(px, py)
+            painted[0] += ws.wm._desk_painted
+    g = _ground_beside(card_at, b0)[0]
+    c1 = (b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)
+    for i in range(1, 8):
+        hover(x + w // 2 + (i % 3) - 1, y + h // 2 + i - 4)
+    for at in (c1, g, (x + w // 2, y + h // 2), g, c1, (x + w // 2, y + h // 2)):
+        hover(*at, 4)
+    assert passes[0] == 0, "a move across the cards drew their page"
+    assert painted[0] == 0, "a move across the cards restored the desk"
+    assert drew[0] == 0, "a move across the cards drew the Projects window"
+
+
+@pytest.mark.parametrize("app", ["Notes", "Files"])
+def test_a_mouse_over_an_app_window_owes_a_pass_only_where_its_hover_mark_moves(
+        tmp_path, monkeypatch, app):
+    """A mouse moving over an app's window on the desk -- Notes, a run's
+    page (`PlayerFace.still`), and Files, a shell app's (`AppHost.point`)
+    -- owes its page a pass only where what the hover marks changes
+    (`api_hover_same`: the stop, a list's row, a table's ground, a greyed
+    control's tooltip). Along one row it draws nothing (a pass a sample
+    held a mouse over Notes at 17 fps on the Guition P4), across the rows
+    each new mark is drawn, and what the glass shows where the mouse came
+    to rest without a pass is what a pass there draws."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws, open_cart, quiesce
+    from test_files_app import _open_app
+    ws = build_desktop_ws(tmp_path)
+    for i in range(10):
+        moy_carts.save_file("docs", "note%02d.md" % i, b"hello\n", str(tmp_path / "carts"))
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    if app == "Notes":
+        open_cart(ws, "Notes")
+    else:
+        _open_app(ws, "Files")
+    for _ in range(6):
+        d.frame(DT)
+    quiesce(ws)
+    passes = [0]
+    run = ui_draw.AppHost.run
+
+    def counted(self, *a, **k):
+        passes[0] += 1
+        return run(self, *a, **k)
+
+    monkeypatch.setattr(ui_draw.AppHost, "run", counted)
+    cx, cy, cw, ch = ws.wm.windows[ws.wm.focus_key].content_rect()
+
+    def rest(n=30):
+        for _ in range(n):              # a mark's fade settles
+            d.frame(DT)
+
+    def sweep(points):
+        passes[0] = 0
+        for at in points:
+            d.hover(*at)
+            d.frame(DT)
+        return passes[0]
+
+    for y in range(cy + 4, cy + ch - 4, 2):
+        x0 = cx + cw // 4
+        sweep([(x0, y)])
+        rest(4)
+        if sweep([(x0 + i, y) for i in range(1, 31)]) == 0:
+            break
+    else:
+        assert False, "every hover along a row drew its page"
+    rest()
+    held = _shot(ws)
+    assert sweep([(x0 + 30, yy) for yy in range(y, cy + ch - 4, 2)]) > 0, \
+        "a hover across the rows draws no new mark"
+    rest()
+    sweep([(x0 + 30, y)])
+    rest()
+    assert _shot(ws) == held, "the glass a hover along a row left is not what a pass draws there"
+
+
+@pytest.mark.parametrize("app", ["Notes", "Files"])
+def test_a_cursor_moving_over_an_app_window_copies_no_window_and_leaves_no_trail(
+        tmp_path, monkeypatch, app):
+    """A visible cursor moving over a still app window keeps the frame quiet
+    (`_frame_is_quiet`): where its page draws no pass, no copy of the
+    window's content lands on the root (a whole-window copy a sample was
+    30 ms a frame on the Guition P4), and the cursor puts back what lay
+    under its last stamp itself, so no stale sprite stays where it passed."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws, open_cart, quiesce
+    from test_files_app import _open_app
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    if app == "Notes":
+        open_cart(ws, "Notes")
+    else:
+        _open_app(ws, "Files")
+    for _ in range(6):
+        d.frame(DT)
+    quiesce(ws)
+    cv = ws.sys_canvas
+    root = ws.wm.root_canvas
+    copies = []
+    blit = root.blit_strip_rect
+
+    def counted(*a, **k):
+        copies.append(a[5] * a[6])
+        return blit(*a, **k)
+
+    root.blit_strip_rect = counted
+    passes = [0]
+    run = ui_draw.AppHost.run
+
+    def drawn(self, *a, **k):
+        passes[0] += 1
+        return run(self, *a, **k)
+
+    monkeypatch.setattr(ui_draw.AppHost, "run", drawn)
+    cx, cy, cw, ch = ws.wm.windows[ws.wm.focus_key].content_rect()
+    y = cy + ch // 2
+
+    def snap(x0):
+        return [cv.pix(x, yy) for x in range(x0, x0 + 30) for yy in range(y - 4, y + 30)]
+
+    def at(x):
+        d.hover(x, y)
+        ws.pointer.visible = True
+        d.frame(DT)
+
+    xs = [cx + 40 + 50 * i for i in range(6)]
+    for i in range(ws.wm.retained_n() + 3):     # moving: every buffer takes the desk
+        at(xs[0] - 30 + i)
+    clean = {x: snap(x) for x in xs[1:]}
+    stale = 0
+    quiet = 0
+    for x in xs:
+        del copies[:]
+        passes[0] = 0
+        at(x)
+        if not passes[0]:
+            quiet += 1
+            assert not [n for n in copies if n >= cw * ch // 4], (x, copies)
+        for bx, b in clean.items():
+            if abs(bx - x) >= 50:
+                stale += sum(1 for p, q in zip(b, snap(bx)) if p != q)
+    assert stale == 0, "the cursor left stale pixels over the window"
+    assert quiet >= 3, "the hover drew its page on most samples"
+
+
+def test_the_desk_takes_no_keys_while_a_window_holds_the_focus(tmp_path):
+    """The keys a focused window's content declines fall through to the
+    desk's layer, which takes none of them: a pass its column still owes (a
+    tap's frame left unsettled as the window it opened came up) marked every
+    frame dirty under a full-screen Editor, Junior's playtest at 8 fps on the
+    Waveshare P4 (2026-12-02)."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws
+    from test_files_app import _open_app
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    _open_app(ws, "Files")
+    for _ in range(4):
+        d.frame(DT)
+    desk = ws.wm._backdrop_layer
+    assert ws.wm.focus_key is not None
+    desk._host.owed = True
+    ws.frame_state.dirty = False
+    fed = desk._fed
+    assert desk.handle_input(ws.input)
+    assert desk._fed == fed and not ws.frame_state.dirty

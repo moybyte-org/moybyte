@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Moybyte Boot Concept 2 — Block Pop-Up (Toy Origami)</title>
+<style>
+  :root {
+    --bg: #dfe2ea;
+    --panel: #ffffff;
+    --border: #cfd3dc;
+    --ink: #15161d;
+    --ink-dim: #5f6478;
+    --accent: #4c3fd6;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", Inter, system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  body.clean {
+    background: #eceef3;
+    overflow: hidden;
+  }
+  body.clean .chrome, body.clean .meta { display: none !important; }
+  body.clean .stage-wrap {
+    border: none;
+    border-radius: 0;
+    background: #eceef3;
+  }
+
+  .chrome {
+    width: 1024px;
+    max-width: 96vw;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: 8px;
+  }
+  .title-block { display: flex; flex-direction: column; gap: 2px; }
+  .title-block strong { font-size: 15px; letter-spacing: -0.01em; }
+  .title-block span { font-size: 12px; color: var(--ink-dim); }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button {
+    appearance: none;
+    background: #f4f5f8;
+    color: var(--ink);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  button.active {
+    background: #15161d;
+    color: #ffffff;
+    border-color: #15161d;
+  }
+  .pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 5px 8px;
+    background: #eceef3;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--ink-dim);
+  }
+
+  .stage-wrap {
+    position: relative;
+    background: #eceef3;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .viewport {
+    position: relative;
+    width: 1024px;
+    height: 600px;
+    overflow: hidden;
+    background: #eceef3;
+  }
+  .viewport.mode-320 {
+    width: 320px;
+    height: 240px;
+  }
+  canvas#gl {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+  /* Crisp flat Moy Day wordmark matching moy_boot_logo_render (zero blur/alpha) */
+  #wordmark {
+    position: absolute;
+    left: 0; right: 0;
+    bottom: 58px;
+    text-align: center;
+    font-family: "IBM Plex Sans", Inter, system-ui, sans-serif;
+    font-weight: 800;
+    font-size: 46px;
+    letter-spacing: -0.03em;
+    color: #15161d;
+    pointer-events: none;
+    user-select: none;
+    transform-origin: center bottom;
+    display: none;
+  }
+  .viewport.mode-320 #wordmark {
+    bottom: 20px;
+    font-size: 20px;
+  }
+  #wordmark .stripe {
+    display: block;
+    margin: 6px auto 0;
+    width: 88px;
+    height: 4px;
+    background: #4c3fd6;
+  }
+  .viewport.mode-320 #wordmark .stripe {
+    margin-top: 3px;
+    width: 40px;
+    height: 2px;
+  }
+
+  .meta {
+    width: 1024px;
+    max-width: 96vw;
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--ink-dim);
+  }
+  .scrubber { flex: 1; display: flex; align-items: center; gap: 8px; }
+  input[type="range"] { flex: 1; accent-color: #4c3fd6; }
+#moy-back{display:inline-block;margin:0 0 10px;background:#4b3fd6;color:#fff;font:600 15px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+</style>
+</head>
+<body>
+<a id="moy-back" href="./" onclick="if(history.length>1){history.back();return false}">&larr; All concepts</a>
+  <div class="chrome">
+    <div class="title-block">
+      <strong>Concept 2 · Block Pop-Up (Toy Origami)</strong>
+      <span>Orthographic Moy Day tabletop · rolling notched cube + hinged pop-up blocks, zero blur/alpha/reflections</span>
+    </div>
+    <div class="controls">
+      <button id="btnReplay" class="primary">▶ Replay + Chime</button>
+      <button id="btn1024" class="active">1024×600 (P4)</button>
+      <button id="btn320">320×240 (S3)</button>
+      <span id="statAudio" class="pill">audio: ready</span>
+      <span id="statTris" class="pill">tris: --</span>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div id="viewport" class="viewport">
+      <canvas id="gl" width="1024" height="600"></canvas>
+      <div id="wordmark">moybyte<span class="stripe"></span></div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div class="scrubber">
+      <span id="timeLabel" class="pill">0.00 s / 3.80 s</span>
+      <input id="scrub" type="range" min="0" max="3.80" step="0.01" value="0" />
+    </div>
+    <span class="pill">da 0.80s · E3 1.16s · G3 1.29s · B3 1.42s</span>
+  </div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const params = new URLSearchParams(location.search);
+const FIXED_T = params.has('t') ? parseFloat(params.get('t')) : null;
+const INIT_MODE = params.get('mode') === '320' ? '320' : '1024';
+if (params.get('clean') === '1') document.body.classList.add('clean');
+
+// ---- Timeline synced to chime_moy_chosen.wav (3.00 s) ----
+const DURATION = 3.80;
+const T_DA = 0.80;        // C3 "da" — Moy cube lands dead-center, face wakes up
+const T_E3 = T_DA + 0.36; // 1.16 s — Pop-up hinge ring 1 (indigo & sky towers)
+const T_G3 = T_DA + 0.49; // 1.29 s — Pop-up hinge ring 2 (yellow, coral, lime, orange toys)
+const T_B3 = T_DA + 0.62; // 1.42 s — Missing byte-cube hops to notch + moybyte flips up
+
+// ---- Exact Moy Day + MOY64 palette ----
+const PAL = {
+  ground:  0xeceef3,
+  circle1: 0xe2e5ee,
+  circle2: 0xe5e3f1,
+  matPad:  0xd7dbe8,
+  shadow:  0xcfd3e2,
+  ink:     0x15161d,
+  indigo:  0x4c3fd6,
+  grape:   0x83769c,
+  plum:    0x7e2553,
+  silver:  0xc2c3c7,
+  cream:   0xfff1e8,
+  black:   0x000000,
+  red:     0xff004d,
+  orange:  0xffa300,
+  yellow:  0xffec27,
+  lime:    0x00e436,
+  sky:     0x29adff,
+  pink:    0xff77a8,
+  white:   0xffffff,
+};
+
+function flatMat(hex) {
+  return new THREE.MeshLambertMaterial({ color: hex, flatShading: true });
+}
+function unlitMat(hex) {
+  return new THREE.MeshBasicMaterial({ color: hex });
+}
+
+const viewport = document.getElementById('viewport');
+const canvas = document.getElementById('gl');
+const wordmarkEl = document.getElementById('wordmark');
+const statTris = document.getElementById('statTris');
+const statAudio = document.getElementById('statAudio');
+const timeLabel = document.getElementById('timeLabel');
+const scrub = document.getElementById('scrub');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.setClearColor(PAL.ground, 1);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(PAL.ground);
+
+// Orthographic camera: architectural wooden-block & pop-up book clarity!
+const FRUSTUM_H = 6.2;
+const camera = new THREE.OrthographicCamera(-5.3, 5.3, FRUSTUM_H / 2, -FRUSTUM_H / 2, 0.1, 80);
+
+// Crisp board shading: bright Moy Day ambient + key directional (matches 3-shade RGB565 LUT in C)
+scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.85);
+keyLight.position.set(5, 11, 8);
+scene.add(keyLight);
+
+// ---- Moy Day exact backdrop circles (attached to camera plane behind scene, opaque flat discs) ----
+const bgPlane = new THREE.Group();
+const bdC1 = new THREE.Mesh(new THREE.CircleGeometry(3.4, 32), unlitMat(PAL.circle1));
+bdC1.position.set(4.1, -2.5, -24);
+const bdC2 = new THREE.Mesh(new THREE.CircleGeometry(2.6, 28), unlitMat(PAL.circle2));
+bdC2.position.set(-4.3, -2.2, -23.9);
+bgPlane.add(bdC1, bdC2);
+camera.add(bdC1);
+camera.add(bdC2);
+scene.add(camera);
+
+// ---- Tabletop world root ----
+const world = new THREE.Group();
+scene.add(world);
+
+// Crisp flat center mat polygon (zero alpha, pops on "da")
+const centerMat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 2.4), unlitMat(PAL.matPad));
+centerMat.position.set(0, -0.025, 0);
+centerMat.visible = false;
+world.add(centerMat);
+
+// ---- Stepping-stone trail tiles left by Moy's 3 tumbles ----
+const trailColors = [PAL.red, PAL.orange, PAL.indigo];
+const trailTiles = [];
+for (let i = 0; i < 3; i++) {
+  const tile = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.07, 1.18), unlitMat(trailColors[i]));
+  tile.position.set(-3.6 + i * 1.2, -0.035, 0);
+  tile.visible = false;
+  world.add(tile);
+  trailTiles.push(tile);
+}
+
+// ---- Sculpted 3D Notched Moy Block (built from 3 clean convex blocks + feet + face) ----
+// Dimensions: 1.44 wide x 1.44 tall x 1.20 deep, with a 0.44x0.44 top-right square bite!
+const moyPivot = new THREE.Group();
+world.add(moyPivot);
+const moySquash = new THREE.Group();
+moyPivot.add(moySquash);
+
+const moyBody = new THREE.Group();
+moySquash.add(moyBody);
+
+// Crisp black outline backing frame (slight ink slab behind/around so front reads like canonical Moy)
+const inkMat = unlitMat(PAL.ink);
+const grapeMat = flatMat(PAL.grape);
+const plumMat = flatMat(PAL.plum);
+const silverMat = flatMat(PAL.silver);
+const creamMat = unlitMat(PAL.cream);
+
+// Shift body so its center sits at local (0, 0, 0) — clean 90-degree edge-rolling with zero floor clipping!
+moyBody.position.set(0, -0.72, 0);
+
+// Bottom full-width section (rows 5..12 of Moy, below the top-right bite)
+const lowerSlab = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.84, 1.16), grapeMat);
+lowerSlab.position.set(0, 0.56, 0);
+moyBody.add(lowerSlab);
+
+// Top-left section (rows 1..4 of Moy, left of the top-right bite!)
+const upperLeft = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.46, 1.16), grapeMat);
+upperLeft.position.set(-0.23, 1.21, 0);
+moyBody.add(upperLeft);
+
+// Dark-pink/plum band along the bottom of Moy
+const plumBand = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.16, 1.12), plumMat);
+plumBand.position.set(0, 0.08, 0);
+moyBody.add(plumBand);
+
+// Top-left light-grey sheen tile
+const sheenTile = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.11, 0.04), unlitMat(PAL.silver));
+sheenTile.position.set(-0.44, 1.26, 0.59);
+moyBody.add(sheenTile);
+
+// Crisp ink edge strips on the front silhouette (matching canonical Moy's black pixel outline!)
+const outlineGroup = new THREE.Group();
+const addEdge = (w, h, x, y) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), inkMat);
+  m.position.set(x, y, 0.59);
+  outlineGroup.add(m);
+};
+addEdge(1.06, 0.08, -0.23, 1.44); // top of upper-left
+addEdge(0.08, 1.44, -0.72, 0.72); // left edge
+addEdge(0.08, 0.48,  0.26, 1.21); // inner vertical bite edge
+addEdge(0.50, 0.08,  0.49, 0.98); // inner horizontal bite edge
+addEdge(0.08, 0.96,  0.72, 0.50); // right edge
+addEdge(1.48, 0.08,  0.00, 0.04); // bottom edge
+moyBody.add(outlineGroup);
+
+// Stubby feet (pop down right on "da"!)
+const feetGroup = new THREE.Group();
+const footL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.86), plumMat);
+footL.position.set(-0.34, -0.11, 0);
+const footR = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.86), plumMat);
+footR.position.set(0.34, -0.11, 0);
+feetGroup.add(footL, footR);
+feetGroup.visible = false;
+moyBody.add(feetGroup);
+
+// Face (eyes + pupils + smile — snaps open right on "da"!)
+const faceGroup = new THREE.Group();
+const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.04), creamMat);
+eyeL.position.set(-0.30, 0.80, 0.60);
+const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.04), creamMat);
+eyeR.position.set(0.02, 0.80, 0.60);
+const pupL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, 0.05), inkMat);
+pupL.position.set(-0.25, 0.75, 0.61);
+const pupR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.12, 0.05), inkMat);
+pupR.position.set(0.07, 0.75, 0.61);
+// Smile (3-pixel U shape)
+const smL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.04), inkMat);
+smL.position.set(-0.35, 0.52, 0.60);
+const smR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.04), inkMat);
+smR.position.set(0.07, 0.52, 0.60);
+const smB = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.10, 0.04), inkMat);
+smB.position.set(-0.14, 0.43, 0.60);
+faceGroup.add(eyeL, eyeR, pupL, pupR, smL, smR, smB);
+faceGroup.visible = false;
+moyBody.add(faceGroup);
+
+// Hard-edged flat shadow under Moy (solid #cfd3e2 box, zero blur/alpha)
+const moyShadow = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.02, 1.24), unlitMat(PAL.shadow));
+moyShadow.position.set(0, 0.01, 0);
+world.add(moyShadow);
+
+// ---- Pop-up Book Hinged Blocks (E3 = Ring 1, G3 = Ring 2) ----
+// Each hinged piece sits in a pivot right on the tabletop (y=0) and flips up 90 deg!
+function makeHingePiece(x, z, yaw, tStart, buildFn) {
+  const anchor = new THREE.Group();
+  anchor.position.set(x, 0, z);
+  anchor.rotation.y = yaw;
+  const leaf = new THREE.Group();
+  anchor.add(leaf);
+  buildFn(leaf);
+  anchor.visible = false;
+  world.add(anchor);
+  return { anchor, leaf, tStart };
+}
+
+const popPieces = [
+  // ---- E3 Ring 1: Indigo & Sky architectural toy blocks ----
+  makeHingePiece(-2.15, -1.05, 0.18, T_E3, (g) => {
+    // Stepped indigo staircase block
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.35, 0.52), flatMat(PAL.indigo));
+    b1.position.set(0, 0.675, 0);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.72, 0.56), flatMat(PAL.sky));
+    b2.position.set(0.45, 0.36, 0.10);
+    g.add(b1, b2);
+  }),
+  makeHingePiece(2.15, -1.05, -0.18, T_E3 + 0.03, (g) => {
+    // Sky-blue pixel tower + indigo cap
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.48, 0.52), flatMat(PAL.sky));
+    b1.position.set(0, 0.74, 0);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.60), flatMat(PAL.indigo));
+    b2.position.set(0, 1.54, 0);
+    g.add(b1, b2);
+  }),
+  makeHingePiece(0.0, -1.85, 0.0, T_E3 + 0.05, (g) => {
+    // White Moy Day card arch behind Moy with 3px indigo top stripe!
+    const card = new THREE.Mesh(new THREE.BoxGeometry(2.65, 1.85, 0.22), flatMat(PAL.white));
+    card.position.set(0, 0.925, 0);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.14, 0.26), unlitMat(PAL.indigo));
+    stripe.position.set(0, 1.82, 0);
+    g.add(card, stripe);
+  }),
+
+  // ---- G3 Ring 2: Playful MOY64 toy blocks (Yellow, Red, Lime, Orange) ----
+  makeHingePiece(-2.95, 0.35, 0.35, T_G3, (g) => {
+    // Coral-red arcade arch
+    const colL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.96, 0.42), flatMat(PAL.red));
+    colL.position.set(-0.34, 0.48, 0);
+    const colR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.96, 0.42), flatMat(PAL.red));
+    colR.position.set(0.34, 0.48, 0);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.30, 0.46), flatMat(PAL.yellow));
+    top.position.set(0, 1.04, 0);
+    g.add(colL, colR, top);
+  }),
+  makeHingePiece(2.95, 0.35, -0.35, T_G3 + 0.03, (g) => {
+    // Emerald & tangerine stepped toy flag block
+    const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.12, 0.36), flatMat(PAL.orange));
+    trunk.position.set(0, 0.56, 0);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.48, 0.42), flatMat(PAL.lime));
+    flag.position.set(0.24, 1.05, 0);
+    g.add(trunk, flag);
+  }),
+  makeHingePiece(-1.65, 1.25, 0.22, T_G3 + 0.05, (g) => {
+    // Sunny yellow chunky pixel block
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.54, 0.54), flatMat(PAL.yellow));
+    b.position.set(0, 0.27, 0);
+    g.add(b);
+  }),
+  makeHingePiece(1.65, 1.25, -0.22, T_G3 + 0.07, (g) => {
+    // Bubble-pink chunky pixel block
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.54, 0.54), flatMat(PAL.pink));
+    b.position.set(0, 0.27, 0);
+    g.add(b);
+  }),
+];
+
+// ---- The Missing "Byte" Mini-Cube (hops into Moy's top-right notch on B3!) ----
+const biteCube = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), flatMat(PAL.yellow));
+biteCube.visible = false;
+world.add(biteCube);
+
+// ---- Easing helpers ----
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOutCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeInCubic = x => Math.pow(clamp(x), 3);
+const easeOutBack = x => {
+  const c1 = 1.70158, c3 = c1 + 1, t = clamp(x);
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+const easeInOutCubic = x => {
+  const t = clamp(x);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+
+// ---- Render deterministic frame at time t ----
+function renderAt(t) {
+  // Camera swings smoothly from crisp 3/4 isometric tabletop -> dead-front Moy Day lockup!
+  const flatten = easeInOutCubic((t - 2.65) / 0.95);
+  const camElev = THREE.MathUtils.lerp(5.8, 0.82, flatten);
+  const camX = THREE.MathUtils.lerp(5.2, 0.0, flatten);
+  const camZ = THREE.MathUtils.lerp(8.8, 12.0, flatten);
+  camera.position.set(camX, camElev, camZ);
+  camera.lookAt(0, THREE.MathUtils.lerp(0.65, 0.42, flatten), 0);
+
+  // 1. Tumbling Moy block (3 crisp 90-degree edge-rolls from x=-4.32 to x=0, ending at T_DA = 0.80 s)
+  const HALF = 0.72;
+  const STEP_W = HALF * 2; // 1.44 = exact block width so each 90-deg roll steps 1 full width cleanly!
+  const stepDur = T_DA / 3;
+  if (t < T_DA) {
+    const step = Math.min(2, Math.floor(t / stepDur));
+    const localU = clamp((t - step * stepDur) / stepDur);
+    const theta = easeInOutCubic(localU) * (Math.PI / 2);
+    const startX = -3 * STEP_W + step * STEP_W;
+    // Pivot sits on the tabletop (y=0) at the block's leading bottom-right edge (startX + HALF, 0)
+    const pivotX = startX + HALF;
+    // Vector from pivot to block center starts at (-HALF, +HALF), rotated clockwise by theta:
+    const cx = pivotX + (-HALF * Math.cos(theta) + HALF * Math.sin(theta));
+    const cy =          ( HALF * Math.sin(theta) + HALF * Math.cos(theta));
+    moyPivot.position.set(cx, cy, 0);
+    // Final landing at t=T_DA has rotation.z = 0 (upright!)
+    moyPivot.rotation.set(0, 0, (3 - step) * (Math.PI / 2) - theta);
+    moySquash.scale.set(1, 1, 1);
+    moyShadow.position.set(cx, 0.01, 0);
+    moyShadow.visible = true;
+    feetGroup.visible = false;
+    faceGroup.visible = false;
+    centerMat.visible = false;
+
+    // Trail tiles snap in behind each step
+    for (let i = 0; i < 3; i++) {
+      const show = step >= i;
+      trailTiles[i].visible = show;
+      trailTiles[i].position.x = -3 * STEP_W + i * STEP_W;
+      if (show) {
+        const tileAge = clamp((t - i * stepDur) / 0.14);
+        const s = easeOutBack(tileAge);
+        trailTiles[i].scale.set(s, 1, s);
+      }
+    }
+  } else {
+    // Landed at center on "da" (0.80 s)!
+    const dt = t - T_DA;
+    moyPivot.position.set(0, HALF + 0.20, 0); // elevated cleanly for stubby feet!
+    moyPivot.rotation.set(0, 0, 0);
+
+    // Comic squash & stretch on "da"
+    let sx = 1, sy = 1, sz = 1;
+    if (dt < 0.42) {
+      const env = Math.exp(-dt * 9.5);
+      const wave = Math.cos(dt * 24.0);
+      sy = 1.0 - 0.28 * env * wave;
+      sx = 1.0 + 0.18 * env * wave;
+      sz = 1.0 + 0.18 * env * wave;
+    } else if (t > T_B3 && t < T_B3 + 0.35) {
+      // Tiny celebratory hop on B3!
+      const hb = clamp((t - T_B3) / 0.35);
+      moyPivot.position.y = HALF + 0.20 + Math.sin(hb * Math.PI) * 0.28;
+    }
+    moySquash.scale.set(sx, sy, sz);
+
+    // Face & feet snap awake on "da"!
+    feetGroup.visible = true;
+    faceGroup.visible = true;
+
+    // Flat center mat snaps open on "da", folds away before final handover
+    const matOut = easeInCubic((t - 2.75) / 0.45);
+    centerMat.visible = matOut < 0.99;
+    const matSc = easeOutBack(clamp(dt / 0.20)) * (1 - matOut);
+    centerMat.scale.set(Math.max(0.01, matSc), 1, Math.max(0.01, matSc));
+
+    // Shadow shrinks away during final flatten into 2D Moy Day splash
+    moyShadow.position.set(0, 0.01, 0);
+    moyShadow.visible = flatten < 0.72;
+    moyShadow.scale.setScalar(Math.max(0.01, 1 - flatten));
+
+    // Trail tiles retract cleanly once pop-up begins
+    const trailOut = easeInCubic((t - (T_E3 + 0.10)) / 0.35);
+    for (let i = 0; i < 3; i++) {
+      trailTiles[i].visible = trailOut < 0.99;
+      trailTiles[i].scale.setScalar(Math.max(0.01, 1 - trailOut));
+    }
+  }
+
+  // 2. Pop-up book hinged blocks (unfold on E3 & G3, fold flat back into desk at 2.45 -> 3.05 s)
+  const foldBack = easeInCubic((t - 2.45) / 0.55);
+  for (let i = 0; i < popPieces.length; i++) {
+    const p = popPieces[i];
+    if (t < p.tStart || foldBack >= 0.99) {
+      p.anchor.visible = false;
+      continue;
+    }
+    p.anchor.visible = true;
+    const openU = easeOutBack(clamp((t - p.tStart) / 0.28));
+    // Hinge from flat (-PI/2) up to upright (0), then back down (-PI/2)
+    const angle = THREE.MathUtils.lerp(-Math.PI / 2, 0, clamp(openU, 0, 1.08)) - foldBack * (Math.PI / 2);
+    p.leaf.rotation.x = angle;
+    const sc = Math.max(0.01, 1 - foldBack * 0.95);
+    p.leaf.scale.set(sc, sc, sc);
+  }
+
+  // 3. Missing "byte" mini-cube hops to hover above Moy's top-right notch on B3 (1.42 s)!
+  const biteOut = easeInCubic((t - 2.75) / 0.45);
+  if (t >= T_B3 && biteOut < 0.99) {
+    biteCube.visible = true;
+    const dt = t - T_B3;
+    const u = clamp(dt / 0.36);
+    const hopArc = Math.sin(u * Math.PI) * 0.85;
+    const bob = Math.sin(dt * 5.2) * 0.08;
+    biteCube.position.set(
+      THREE.MathUtils.lerp(0.0, 0.64, easeOutCubic(u)),
+      THREE.MathUtils.lerp(0.95, 1.92, easeOutBack(u)) + hopArc + bob,
+      THREE.MathUtils.lerp(-0.9, 0.0, easeOutCubic(u))
+    );
+    biteCube.rotation.set(dt * 1.6, dt * 2.4, 0);
+    const s = Math.max(0.01, easeOutBack(clamp(dt / 0.20)) * (1 - biteOut));
+    biteCube.scale.setScalar(s);
+  } else {
+    biteCube.visible = false;
+  }
+
+  // 4. Crisp Moy Day wordmark flips up on B3 (1.42 s) — zero alpha, pure crisp hinge scaleY!
+  if (t >= T_B3 + 0.04) {
+    const u = easeOutBack((t - (T_B3 + 0.04)) / 0.25);
+    wordmarkEl.style.display = 'block';
+    wordmarkEl.style.transform = `scaleY(${clamp(u, 0.05, 1.15).toFixed(3)})`;
+  } else {
+    wordmarkEl.style.display = 'none';
+  }
+
+  renderer.render(scene, camera);
+  statTris.textContent = `tris: ${renderer.info.render.triangles}`;
+  timeLabel.textContent = `${t.toFixed(2)} s / ${DURATION.toFixed(2)} s`;
+  scrub.value = t.toFixed(2);
+}
+
+// ---- Viewport toggle (1024x600 P4 vs 320x240 S3) ----
+function setMode(mode) {
+  const is320 = mode === '320';
+  viewport.classList.toggle('mode-320', is320);
+  const w = is320 ? 320 : 1024;
+  const h = is320 ? 240 : 600;
+  renderer.setSize(w, h, false);
+  const aspect = w / h;
+  camera.left = (-FRUSTUM_H * aspect) / 2;
+  camera.right = (FRUSTUM_H * aspect) / 2;
+  camera.top = FRUSTUM_H / 2;
+  camera.bottom = -FRUSTUM_H / 2;
+  camera.updateProjectionMatrix();
+  document.getElementById('btn1024').classList.toggle('active', !is320);
+  document.getElementById('btn320').classList.toggle('active', is320);
+  renderAt(currentT);
+}
+
+// ---- WebAudio sync to chime_moy_chosen.wav ----
+let audioCtx = null, chimeBuf = null, activeSrc = null, fallbackAudio = null, fallbackTimer = null;
+async function ensureAudio() {
+  if (chimeBuf) return true;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const resp = await fetch('./chime_moy_chosen.wav');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    chimeBuf = await audioCtx.decodeAudioData(await resp.arrayBuffer());
+    statAudio.textContent = 'audio: WebAudio synced';
+    return true;
+  } catch {
+    fallbackAudio = new Audio('./chime_moy_chosen.wav');
+    statAudio.textContent = 'audio: file-sync';
+    return false;
+  }
+}
+function stopChime() {
+  if (activeSrc) { try { activeSrc.stop(); } catch {} activeSrc = null; }
+  if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+  if (fallbackAudio) { fallbackAudio.pause(); fallbackAudio.currentTime = 0; }
+}
+async function scheduleChime(delaySec) {
+  stopChime();
+  const ok = await ensureAudio();
+  if (ok && audioCtx && chimeBuf) {
+    if (audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch {} }
+    if (audioCtx.state === 'running') {
+      const src = audioCtx.createBufferSource();
+      src.buffer = chimeBuf;
+      src.connect(audioCtx.destination);
+      src.start(audioCtx.currentTime + Math.max(0, delaySec));
+      activeSrc = src;
+      statAudio.textContent = 'audio: playing';
+    } else {
+      statAudio.textContent = 'audio: click Replay';
+    }
+  } else if (fallbackAudio) {
+    fallbackTimer = setTimeout(() => {
+      fallbackAudio.currentTime = 0;
+      fallbackAudio.play().catch(() => { statAudio.textContent = 'audio: click Replay'; });
+    }, Math.max(0, delaySec * 1000));
+  }
+}
+
+let currentT = 0, playing = false, startMs = 0, rafId = 0;
+function tick(now) {
+  if (!playing) return;
+  currentT = Math.min(DURATION, (now - startMs) / 1000);
+  renderAt(currentT);
+  if (currentT < DURATION) rafId = requestAnimationFrame(tick);
+  else playing = false;
+}
+function replay(withAudio = true) {
+  cancelAnimationFrame(rafId);
+  currentT = 0; playing = true; startMs = performance.now();
+  if (withAudio) scheduleChime(T_DA);
+  renderAt(0);
+  rafId = requestAnimationFrame(tick);
+}
+
+document.getElementById('btnReplay').addEventListener('click', () => replay(true));
+document.getElementById('btn1024').addEventListener('click', () => setMode('1024'));
+document.getElementById('btn320').addEventListener('click', () => setMode('320'));
+scrub.addEventListener('input', () => {
+  playing = false; stopChime();
+  currentT = parseFloat(scrub.value);
+  renderAt(currentT);
+});
+
+setMode(INIT_MODE);
+if (FIXED_T !== null && !Number.isNaN(FIXED_T)) {
+  currentT = clamp(FIXED_T, 0, DURATION);
+  renderAt(currentT);
+} else {
+  replay(true);
+}
+</script>
+</body>
+</html>

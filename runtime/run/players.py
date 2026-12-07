@@ -5,6 +5,7 @@
 #   mask_of           a held mask in the cart's button order
 #   LockstepSession   the console's view of the kernel's session
 #   Peer              a console the link can hear
+#   Lobby             this console's current lobby state
 #   EspNowNet         net.* over the link
 #   EspNowLink        the radio's bring-up and the link's actions
 #   EspNowLink.open_port  a process's port: its messages, apart from the game's
@@ -334,8 +335,13 @@ import json
 
 import moy_play as _mp
 
-PROTO = 3
+PROTO = 4
+PROTO_OLD = 3
 T_BEACON, T_JOIN, T_START, T_INPUT, T_MSG, T_BYE, T_PORT, T_BEAM = 1, 2, 3, 4, 5, 6, 7, 8
+T_LOBBY, T_INVITE = 9, 10
+LOBBY_ROSTER, LOBBY_FULL, LOBBY_READY, LOBBY_LEAVE, LOBBY_CLOSE, LOBBY_BACK = 1, 2, 3, 4, 5, 6
+LOBBY_NONE, LOBBY_HOST, LOBBY_GUEST = 0, 1, 2
+ACT_NONE, ACT_LAUNCH, ACT_LOBBY, ACT_END = 0, 1, 2, 3
 # A process's port (moy_match.h, PORTS): the sender rule it opens with, and
 # what the port calls answer where they fail.
 FROM_ANY, FROM_MATCH = 0, 1
@@ -502,7 +508,8 @@ class LockstepSession:
                     "waiting", "dead", "packets_in", "packets_out",
                     "last_peer_frame", "peer_need", "tick_ms", "delay_max", "raises",
                     "lowers", "peer_margin", "step_from", "tick_hz", "desync",
-                    "desync_kind", "checks", "late_ms", "stall_ms", "slew_ms"):
+                    "desync_kind", "checks", "late_ms", "stall_ms", "slew_ms",
+                    "local_paused", "peer_paused", "lobby_id"):
             # self._m, never self.__dict__: on a board __dict__ is a copy
             # of the instance's attributes, made at every read.
             return getattr(self._m, name)
@@ -580,6 +587,9 @@ class LockstepSession:
     def resend(self):
         self._m.resend()
 
+    def pause(self, on):
+        self._m.pause(bool(on))
+
     def on_packet(self, data, now_ms=None):
         return self._m.packet(data, now_ms)
 
@@ -626,14 +636,27 @@ class LockstepSession:
 
     def close(self):
         self.release()
-        self._m.close()
+        if self._m.live and self._m.session == self.session:
+            self._m.close()
 
 
 class Peer:
     """Another console the link can hear, as its row stands."""
 
     def __init__(self, row):
-        self.mac, self.name, self.board, self.cart, self.state, self.seen = row
+        (self.mac, self.name, self.board, self.cart, self.state, self.seen,
+         self.cart_id, self.cart_version, self.lobby_id, self.cart_size,
+         self.have, self.want, self.proto, self.rssi, self.ch) = row
+
+
+class Lobby:
+    """This console's current lobby state (moy_lobby_t)."""
+
+    def __init__(self, row):
+        (self.role, self.id, self.host_mac, self.guest_mac,
+         self.has_guest, self.guest_ready, self.joined, self.closed,
+         self.full, self.host_name, self.guest_name, self.note,
+         self.cart_id, self.cart_version, self.host_ch) = row
 
 
 class EspNowNet(NetService):
@@ -706,6 +729,19 @@ class _RadioIo:
         ch = int(w.config("channel") or 0)
         return -ch if pinned else ch
 
+    def last_rssi(self):
+        fn = getattr(self._link.radio, "last_rssi", None)
+        if fn is None:
+            return None
+        return fn() if callable(fn) else fn
+
+
+def _ble():
+    """The BLE stack's handle, None on a tier without one (the browser's)."""
+    import moy_input
+    ble = getattr(moy_input, "ble", None)
+    return ble() if ble is not None else None
+
 
 class EspNowLink:
     """The console's half of the radio link: the radio's bring-up and
@@ -725,7 +761,7 @@ class EspNowLink:
     the kernel's instance, which the loop's tail polls with no crossing."""
 
     def __init__(self, board="", name="", ticks_ms=None, radio=None, wlan=None,
-                 launch=None):
+                 launch=None, on_lobby=None, on_end=None):
         self.board = board
         self.name = name or board
         self.radio = radio
@@ -737,6 +773,8 @@ class EspNowLink:
         self._view = None
         self._rate = None
         self._launch = launch
+        self._on_lobby = on_lobby
+        self._on_end = on_end
         self._ticks_ms = ticks_ms if ticks_ms is not None else _ticks()
 
     # -- the C instance's state --
@@ -800,6 +838,7 @@ class EspNowLink:
     _game = False                       # the game in front holds the radio
     _beaming = False                    # ...and a beam (link_beam.Beam)
     _beam = None
+    _ble_paused = False                 # idle BLE paused to free internal SRAM for Wi-Fi
     _rate_match = None                  # the PHY rates the radio offers: a match's
     _rate_beam = None                   # ...and a beam's (`phy`)
 
@@ -831,46 +870,81 @@ class EspNowLink:
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte espnow rate:", exc)
 
+    def _pause_idle_ble(self):
+        """If NimBLE is running with no connected device, stop it to reclaim
+        ~50 KB of internal SRAM for Wi-Fi / ESP-NOW on S3 boards (CoreS3)."""
+        if self._ble_paused:
+            return False
+        try:
+            ble = _ble()
+            if ble is None:
+                return False
+            st = ble.status()[0]
+            if st in ("connected", "off", "disabled"):
+                return False
+            if ble.stop():
+                self._ble_paused = True
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+    def _resume_idle_ble(self):
+        if not self._ble_paused:
+            return
+        self._ble_paused = False
+        try:
+            ble = _ble()
+            if ble is not None:
+                ble.start()
+        except Exception:  # noqa: BLE001
+            pass
+
     def _up(self):
         if self.active:
             return True
-        try:
-            if self.wlan is None:
-                from device_wifi import kernel_wlan
-                self.wlan = kernel_wlan()
-            # Every start: the radio lease stops the interface between matches.
-            self.wlan.active(True)
-            self.mac = self.wlan.config("mac")
-            kernel = self.radio is None
-            if kernel:
-                import moy_net
-                self.radio = moy_net.Link()
-                self._rate_match = getattr(moy_net, MATCH_RATE, None)
-                self._rate_beam = getattr(moy_net, BEAM_RATE, None)
-            if self._rate is None or self._game:
-                self._rate = self._rate_match
+        for attempt in range(2):
             try:
-                self.radio.config(rxbuf=RXBUF)      # BEFORE active(), never after
-            except Exception as exc:  # noqa: BLE001
-                print("Moybyte espnow rxbuf:", exc)
-            self.radio.active(True)
-            if self._rate is not None:
-                try:
-                    self.radio.config(rate=self._rate)
-                except Exception as exc:  # noqa: BLE001
-                    print("Moybyte espnow rate:", exc)
-            if self._m is None:
-                import random
-                ent = random.getrandbits(30) | 1
+                if self.wlan is None:
+                    from device_wifi import kernel_wlan
+                    self.wlan = kernel_wlan()
+                # Every start: the radio lease stops the interface between matches.
+                self.wlan.active(True)
+                self.mac = self.wlan.config("mac")
+                kernel = self.radio is None
                 if kernel:
-                    self._m = _mp.Match(None, self.name, self.board, ent)
-                else:
-                    self._m = _mp.Match(_RadioIo(self), self.name, self.board, ent)
-            self._m.start(self.mac)
-            self.error = None
-        except Exception as exc:  # noqa: BLE001 -- no radio -> no link, not a dead console
-            self.error = str(exc)
-            print("Moybyte espnow unavailable:", exc)
+                    import moy_net
+                    self.radio = moy_net.Link()
+                    self._rate_match = getattr(moy_net, MATCH_RATE, None)
+                    self._rate_beam = getattr(moy_net, BEAM_RATE, None)
+                if self._rate is None or self._game:
+                    self._rate = self._rate_match
+                try:
+                    self.radio.config(rxbuf=RXBUF)      # BEFORE active(), never after
+                except Exception as exc:  # noqa: BLE001
+                    print("Moybyte espnow rxbuf:", exc)
+                self.radio.active(True)
+                if self._rate is not None:
+                    try:
+                        self.radio.config(rate=self._rate)
+                    except Exception as exc:  # noqa: BLE001
+                        print("Moybyte espnow rate:", exc)
+                if self._m is None:
+                    import random
+                    ent = random.getrandbits(30) | 1
+                    if kernel:
+                        self._m = _mp.Match(None, self.name, self.board, ent)
+                    else:
+                        self._m = _mp.Match(_RadioIo(self), self.name, self.board, ent)
+                self._m.start(self.mac)
+                self.error = None
+                break
+            except Exception as exc:  # noqa: BLE001 -- no radio -> no link, not a dead console
+                self.error = str(exc)
+                if attempt == 0 and self._pause_idle_ble():
+                    continue
+                print("Moybyte espnow unavailable:", exc)
+                break
         return self.active
 
     def _cycle_radio(self):
@@ -889,9 +963,11 @@ class EspNowLink:
             return False
 
     def stop(self, ws=None):
-        """The game's radio let go: the match ends, and the radio stops
-        unless a process's port holds it."""
+        """The game's radio let go: the lobby and match end, and the radio
+        stops unless a process's port or a beam holds it."""
         self._game = False
+        if self._m is not None:
+            self._m.lobby_leave()
         self.end_match(ws)
         if self._m is not None:
             # The beacon names no cart once its run stops: a radio a beam or
@@ -910,6 +986,8 @@ class EspNowLink:
                 pass
         if self._m is not None:
             self._m.stop()
+        self._channel_said = ()
+        self._resume_idle_ble()
 
     def broadcast(self, payload):
         return self.active and self._m.broadcast(payload)
@@ -942,6 +1020,12 @@ class EspNowLink:
         if self._m is None:
             return PORT_DOWN
         return self._m.port_send(port, body, self._ticks_ms())
+
+    def port_gather(self, port, on):
+        """Whether open `port`'s game still takes players (moy_match.h, THE
+        GATHER): only then does the console glance for a console held on
+        another channel. 0, or PORT_ABSENT."""
+        return PORT_ABSENT if self._m is None else self._m.port_gather(port, on)
 
     def port_take(self, port, cap=PORT_MSG_MAX):
         """(sender's MAC, bytes) of the oldest message on `port`, None with
@@ -1027,30 +1111,101 @@ class EspNowLink:
             self._router = getattr(ws.input, "players", None)
         if self._beam is not None:
             self._beam.tend(ws)
+        self._say_channel(ws)
         s = self.session
         if s is not None:
             if ws.netplay is not s:
                 ws.netplay = s
+                self._peer_paused_said = False
             if s.desync >= 0 and self._said != (s.session, s.desync):
                 self._said = (s.session, s.desync)
                 self._say_desync(ws)
+            pp = bool(s.peer_paused)
+            if pp != self._peer_paused_said:
+                self._peer_paused_said = pp
+                if pp:
+                    lob = self.lobby_info()
+                    who = ""
+                    if lob is not None:
+                        who = lob.guest_name if lob.role == LOBBY_HOST else lob.host_name
+                    self._say_note(ws, "%s paused" % (who or "Peer"))
         elif ws.netplay is not None and isinstance(ws.netplay, LockstepSession) \
                 and ws.netplay._m is m:
+            self._peer_paused_said = False
             ws.netplay = None
-        title = m.action()
-        if title is None:
+            pl = getattr(getattr(ws, "run", None), "player", None)
+            if pl is not None and getattr(pl, "netplay", None) is not None \
+                    and getattr(pl.netplay, "_m", None) is m:
+                pl.netplay = None
+        act = m.action()
+        if act is None:
             return
-        ok = False
-        if self._launch is not None:
-            try:
-                ok = self._launch(ws, title)
-            except Exception as exc:  # noqa: BLE001
-                print("Moybyte link launch failed:", exc)
-        if not ok and m.live:
-            print("Moybyte link: no cart named %r here" % title)
-            self.end_match(ws)
+        kind, title, why = act
+        if kind == ACT_LAUNCH:
+            ok = False
+            if self._launch is not None:
+                try:
+                    ok = self._launch(ws, title)
+                except Exception as exc:  # noqa: BLE001
+                    print("Moybyte link launch failed:", exc)
+            if not ok and m.live:
+                print("Moybyte link: no cart named %r here" % title)
+                self.end_match(ws)
+            elif ok and why:
+                self._say_note(ws, why)
+        elif kind == ACT_LOBBY:
+            if self._on_lobby is not None:
+                try:
+                    self._on_lobby(ws, title, why)
+                except Exception as exc:  # noqa: BLE001
+                    print("Moybyte link lobby return failed:", exc)
+        elif kind == ACT_END:
+            if self._on_end is not None:
+                try:
+                    self._on_end(ws, title, why)
+                except Exception as exc:  # noqa: BLE001
+                    print("Moybyte link end card failed:", exc)
 
     _said = None
+    _peer_paused_said = False
+    _channel_at = None
+    _channel_said = ()
+
+    def _say_channel(self, ws):
+        """THE GATHER's word (moy_match.h), looked at once a second: a
+        console held on another network's channel, or this console held on its
+        own with nobody heard, said once a radio's run."""
+        now = self._ticks_ms()
+        if self._channel_at is not None and now - self._channel_at < 1000:
+            return
+        self._channel_at = now
+        note = self._m.channel_note(now)
+        if note is None or note in self._channel_said:
+            return
+        self._channel_said = self._channel_said + (note,)
+        kind, name, ch = note
+        notice = getattr(getattr(ws, "notices", None), "notice", None)
+        if notice is None:
+            return
+        if kind == 1:
+            title, line = ("%s is on another Wi-Fi network's channel" % name,
+                           "Its network holds it on channel %d" % ch)
+        else:
+            title, line = ("Wi-Fi holds this console on channel %d" % ch,
+                           "Consoles held on other channels are not heard")
+        try:
+            notice(title, line, "link")
+        except Exception:  # noqa: BLE001 -- a notice must never kill a frame
+            pass
+
+    def _say_note(self, ws, text):
+        notice = getattr(getattr(ws, "notices", None), "notice", None)
+        if notice is None or not text:
+            return
+        try:
+            notice(text, "", "link")
+        except Exception:  # noqa: BLE001
+            pass
 
     def _say_desync(self, ws):
         """The match's desync on the screen: two worlds that disagree are
@@ -1072,48 +1227,125 @@ class EspNowLink:
         if self._m is not None:
             self._m.arm_worlds(bool(on))
 
-    def _dispatch(self, ws, mac, msg):
+    def _dispatch(self, ws, mac, msg, rssi=None):
         if self._m is not None:
-            self._m.dispatch(mac, msg, self._ticks_ms())
+            self._m.dispatch(mac, msg, self._ticks_ms(), rssi)
             self.sync(ws)
 
-    # -- pairing --
+    # -- lobby & pairing (#350, docs/netplay_lobby_2026-12.md) --
     rate_force = None                   # a dev force of the tick (30 or 60), else the cart's
 
-    def announce(self, cart="", state=0, fps=None):
-        """What this console sits on, in its beacon: the cart, and the tick it
-        holds for it (`match_rate` of the cart's pace; `link rate` forces
-        it). A host starts the match at the lower of the two."""
+    def _apply_rate(self, fps=None):
         if self._m is not None:
             if self.rate_force:
                 self._m.set_rate(self.rate_force, True)
             else:
                 self._m.set_rate(match_rate(fps), False)
-            self._m.announce(cart or "", state)
 
-    def candidate(self, cart):
+    def _apply_config(self, ws):
         if self._m is None:
-            return None
-        r = self._m.candidate(cart, self._ticks_ms())
-        return None if r is None else Peer(r)
-
-    def offer(self, ws, cart, router=None, seed=None):
-        """At a multiplayer cart's start: a peer on the same cart makes this
-        run a match (the lower MAC hosts). The host's tuning rides START, and
-        so does its tick: the lower of the two consoles' (`announce`)."""
-        if not self.active:
-            return False
+            return
         proj = getattr(getattr(ws, "run", None), "project", None)
         cfg = getattr(proj, "config", None)
         try:
             self._m.set_config(json.dumps(cfg) if cfg else None)
         except Exception:  # noqa: BLE001
             self._m.set_config(None)
+
+    def announce(self, cart="", state=0, fps=None):
+        """What this console sits on, in its beacon: the cart, and the tick it
+        holds for it (`match_rate` of the cart's pace; `link rate` forces
+        it). A host starts the match at the lower of the two."""
+        if self._m is not None:
+            self._apply_rate(fps)
+            self._m.announce(cart or "", state)
+
+    def looking(self, cart="", fps=None):
+        """Bring the radio up and scan for nearby lobbies (state 1)."""
+        if not self.start():
+            return False
+        self.announce(cart or "", 1, fps=fps)
+        return True
+
+    def lobby_host(self, ws, title, cart_id="", version=0, size=0, fps=None):
+        """Open a host lobby for `title` (state 3)."""
+        if not self.start():
+            return False
+        self._apply_rate(fps)
+        self._apply_config(ws)
+        return bool(self._m.lobby_host(
+            title or "", cart_id or "", int(version or 0), int(size or 0),
+            self._ticks_ms()))
+
+    def lobby_join(self, host_mac, lobby_id, title, cart_id="", version=0,
+                   host_ch=0, fps=None):
+        """Join a host's lobby and send T_JOIN."""
+        if not self.start():
+            return False
+        self._apply_rate(fps)
+        return bool(self._m.lobby_join(
+            host_mac, int(lobby_id), title or "", cart_id or "",
+            int(version or 0), int(host_ch or 0), self._ticks_ms()))
+
+    def lobby_ready(self, ready):
+        if self._m is not None:
+            self._m.lobby_ready(bool(ready))
+
+    def lobby_start(self, ws, router=None, seed=None):
+        """Host starts (or restarts) the match from its lobby."""
+        if not self.active:
+            return False
+        self._apply_config(ws)
         if router is not None:
             self._router = router
-        ok = self._m.offer(cart or "", self._ticks_ms(), seed)
+        ok = self._m.lobby_start(self._ticks_ms(), seed)
         self.sync(ws)
-        return ok and self.session is not None
+        return bool(ok and self.session is not None)
+
+    def lobby_back(self, ws=None):
+        """Either side in a live match: return both consoles to the lobby."""
+        if self._m is not None:
+            if self._view is not None:
+                self._view.release()
+                self._view = None
+            self._m.lobby_back()
+        if ws is not None:
+            ws.netplay = None
+
+    def lobby_leave(self, ws=None):
+        """Leave or cancel the lobby."""
+        if self._m is not None:
+            if self._view is not None:
+                self._view.release()
+                self._view = None
+            self._m.lobby_leave()
+        if ws is not None:
+            ws.netplay = None
+
+    def lobby_info(self):
+        """This console's current Lobby, or None."""
+        if self._m is None:
+            return None
+        r = self._m.lobby_info()
+        return None if r is None else Lobby(r)
+
+    def sessions_for(self, cart_id="", title=""):
+        """Hosted lobbies matching `cart_id` / `title`, plus proto-3 peers on
+        the same cart so Nearby can show them as needing an update."""
+        out = []
+        for p in self.peers.values():
+            if p.proto == PROTO_OLD:
+                if not title or p.cart == title:
+                    out.append(p)
+                continue
+            if p.proto != PROTO or p.state != 3:
+                continue
+            if cart_id and p.cart_id:
+                if p.cart_id == cart_id:
+                    out.append(p)
+            elif not title or p.cart == title:
+                out.append(p)
+        return out
 
     def end_match(self, ws=None):
         """Drop the match, and the console's reference to it."""
@@ -1136,6 +1368,7 @@ class EspNowLink:
     def stats(self):
         m = self._m
         s = self.session
+        lob = self.lobby_info()
         return {
             "active": self.active,
             "mac": self.mac.hex() if self.mac else None,
@@ -1143,7 +1376,19 @@ class EspNowLink:
             "rx": self.rx, "tx": self.tx, "drops": self.drops,
             "recovers": self.recovers,
             "channel": None if m is None else (-m.ch if m.pinned else m.ch),
+            "channel_note": None if m is None else m.channel_note(self._ticks_ms()),
             "error": self.error or (m.error if m is not None and m.error else None),
+            "lobby": None if lob is None else {
+                "role": ("none", "host", "guest")[lob.role] if lob.role < 3 else lob.role,
+                "id": lob.id,
+                "has_guest": lob.has_guest,
+                "guest_ready": lob.guest_ready,
+                "joined": lob.joined,
+                "closed": lob.closed,
+                "host": lob.host_name,
+                "guest": lob.guest_name,
+                "note": lob.note,
+            },
             "match": None if s is None else {
                 "index": s.index, "frame": s.frame, "stalls": s.stalls,
                 "stall_ticks": s.stall_ticks, "delay": s.delay, "hz": s.tick_hz,
@@ -1154,6 +1399,7 @@ class EspNowLink:
                 "checks": s.checks, "desync": None if s.desync < 0 else s.desync,
                 "desync_kind": ("inputs", "worlds")[s.desync_kind - 1]
                 if s.desync >= 0 else None,
+                "local_paused": s.local_paused, "peer_paused": s.peer_paused,
             },
             "world_check": bool(m.world_check) if m is not None else None,
             "beam": None if self._beam is None else self._beam.stats(),
@@ -1179,14 +1425,16 @@ def _cart_buttons():
 
 def launch_cart(ws, title):
     """The guest's half: open the cart the host named. The kid may already be
-    playing it -- whoever is second makes the match, and a lockstep sim
-    cannot join a game in progress, so the open cart re-runs in place."""
+    playing it -- a match start or host restart re-runs it from frame zero."""
     want = (title or "").lower()
     if not want:
         return False
+    ps = getattr(ws, "play_sheet", None)
+    if ps is not None and ps.open:
+        ps.close()
     open_now = getattr(ws, "cart", None)
     if open_now and str(open_now.get("title") or "").lower() == want:
-        return bool(ws.start())
+        return bool(ws.start(plan="nearby"))
     items = getattr(ws.launcher, "items", [])
     for i in range(len(items)):
         it = items[i]
@@ -1194,9 +1442,24 @@ def launch_cart(ws, title):
             continue
         if want == str(it.get("title") or "").lower():
             ws.launcher.sel = i
-            ws.home.launch_selected()
+            ws.open(it, plan="nearby")
             return True
     return False
+
+
+def on_match_lobby(ws, title, why):
+    """Return to the lobby screen when the partner picked Back to Lobby or
+    START went unanswered."""
+    ps = getattr(ws, "play_sheet", None)
+    if ps is not None and hasattr(ps, "reopen_lobby"):
+        ps.reopen_lobby(ws, title, why)
+
+
+def on_match_end(ws, title, why):
+    """Open the End card when the partner left (BYE) or went silent (GIVE_UP)."""
+    ps = getattr(ws, "play_sheet", None)
+    if ps is not None and hasattr(ps, "open_end"):
+        ps.open_end(ws, title, why)
 
 
 def __getattr__(name):              # CPython's module hook; a VM never asks
@@ -1207,4 +1470,5 @@ def __getattr__(name):              # CPython's module hook; a VM never asks
 
 def make_link(board="", name=""):
     """The board's link: `ws.link`."""
-    return EspNowLink(board=board, name=name, launch=launch_cart)
+    return EspNowLink(board=board, name=name, launch=launch_cart,
+                      on_lobby=on_match_lobby, on_end=on_match_end)

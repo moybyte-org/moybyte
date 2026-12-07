@@ -68,7 +68,8 @@ int moy_path_metrics(int face, int out[3]);
 // `mem` until the next call: the draws then allocate nothing, and one that
 // needs more than the block holds draws nothing and answers -1. NULL gives
 // the scratch back its own (kept, grown on need). A quarter of the block is
-// the coverage, an int32 a column of the widest clip drawn.
+// the coverage, an int32 a column of the widest clip drawn. The scratch, lent
+// or its own, is the calling task's: two tasks draw at once.
 void moy_path_lend(void *mem, size_t n);
 
 #endif

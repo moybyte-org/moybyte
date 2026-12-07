@@ -103,7 +103,7 @@ def test_a_custom_section_round_trips():
 def test_the_compilers_are_pinned_by_hash():
     for target, pin in wm.COMPILERS.items():
         assert re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]), target
-        assert pin["url"].startswith("https://github.com/moybyte-org/"), target
+        assert pin["url"].startswith("https://os.moybyte.com/releases/tools/"), target
 
 
 def _compilers_here():

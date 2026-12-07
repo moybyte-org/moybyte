@@ -30,6 +30,7 @@ from ui_draw import AppHost
 from layers import Layer
 from achievements import is_proc as _is_ach_proc
 import moy_app as _moy_app
+import moy_store_base as _store_base
 from app_slot import AppSlot
 
 # The radio's holders: a process's tags, each held under its pid, and the
@@ -130,6 +131,19 @@ class Spine:
             return False
         return ws.wallpaper_guard.forgive(ws.look.wp_id_for(cart))
 
+    def forgive_reseeded(self):
+        """Clear the crash strikes of every built-in the boot's seed rewrote
+        (`moy_store_base.take_rewritten`), in both roles: a newer version of a
+        built-in is new code, as a kid's commit is (`forgive_app`), and a
+        built-in the console itself broke (Notes seeded without its
+        `extensions`) comes back with the firmware that fixes it. A cart with
+        nothing on it writes nothing."""
+        ws = self.ws
+        for name in _store_base.take_rewritten():
+            cid = name[:-4] if name.endswith(".moy") else name
+            ws.app_guard.forgive(cid)
+            ws.wallpaper_guard.forgive(cid)
+
     def load_system(self):
         """Read the system settings (`self.prefs`) and APPLY them -- the font
         scale, the theme (which brings its wallpaper, D6) and every persisted
@@ -141,6 +155,7 @@ class Spine:
         loading never re-writes what it just read."""
         ws = self.ws
         ws.prefs.load()
+        self.forgive_reseeded()
         # System font scale (#39): apply the persisted choice (1/2/3) so the desktop
         # boots at the saved text size. look.set_font_scale relays it into the system
         # canvas + relayouts; persist=False so loading doesn't re-write the store.
@@ -168,9 +183,9 @@ class Spine:
                                                     ws.look.theme_variant))
         if ws.look.theme_name != name:
             ws.look.set_theme_variant(DEFAULT_VARIANT, persist=False)
-        # The kernel lights the next boot's glass on this theme's ground.
+        # The next start lights the glass on this theme's ground.
         from console import keep_splash
-        keep_splash(ws.theme_colors)
+        keep_splash(ws.theme_colors, getattr(ws, "page", None))
         # Every persisted ON/OFF setting, through the verb its registry entry
         # names (#209 section 7): the key is the system/settings key, the default is
         # declared beside it, and a board that cannot serve one gets the honest
@@ -178,6 +193,10 @@ class Spine:
         # registry entry, not a line here.
         for key, _label, default, setter, _gate, _dev in SETTINGS_TOGGLES:
             getattr(ws.toggles, setter)(ws.system.get(key, default), persist=False)
+        # The kids desk's preset, and the home it lays out.
+        ws.kids_desk = bool(ws.system.get("kids_desk"))
+        if ws.kids_desk:
+            ws.home.preset_moved()
         # The bar's clock reads the stored time zone (UTC with none).
         ws.toggles.set_time_zone(ws.system.get("tz"), persist=False)
         # A key a retired setting left behind (#217 took FRAMESKIP) would ride
@@ -206,14 +225,16 @@ class Spine:
                                       persist=False)
         ws.frame_state.dirty = True
 
-    def play(self, caller):
+    def play(self, caller, keys=True):
         """Show the front run's cart on the desktop, recording `caller` so the exit
         gesture knows where to return (spec Section 2's run/return -- a stack discipline,
         not a blocking call, since the frame loop can't block). The cart itself is started
         by the explicit _start() at each call site (open/apply/run_code/_leave_menu);
         play() makes the desktop layer active + records the caller. The launcher home root
         is one caller (pop == go_home); the Editor is the second (Stage 3), so PLAY
-        returns to the same tab -- proving the Player is caller-agnostic."""
+        returns to the same tab -- proving the Player is caller-agnostic.
+        `keys` False: a run already on the stack stays where it is, the
+        keys with whoever holds them (the Editor's auto-reload)."""
         ws = self.ws
         if ws.run.player.cart_error is not None and ws.web.parked and ws.crash_to_code():
             return                     # a parked console goes home; else the stop card
@@ -229,7 +250,8 @@ class Spine:
         # action (small, beside the code), a desk/Library run is play (as big as
         # fits). Stamped BEFORE the push that creates the window.
         ws.wm.set_play_intent("dev" if kind == EDITOR else "play")
-        ws.wm.goto("desktop")        # Stage 6e: push the Player process onto the back-stack
+        if keys or not ws.wm.stack.has("desktop"):
+            ws.wm.goto("desktop")    # Stage 6e: push the Player process onto the back-stack
 
     def _caller_kind(self, caller):
         """The kind a run started by `caller` records: the Editor's for the
@@ -574,7 +596,9 @@ class Spine:
         update screen), "settings" (the WIFI panel, through its wifi role),
         "link" (a match), "carts" (the Get Carts app while it fetches), "ssh"
         (the SSH server while it
-        serves, ssh_service.py). A process's, held with its `pid`
+        serves, ssh_service.py), "sh" (the shell's `wifi scan` and `wifi
+        join` while one runs, sh_roles.py, and in C its `ping` and
+        `nslookup`). A process's, held with its `pid`
         (`PROC_TAGS`): "cart" (a run with the "network" permission), "http"
         (its `moybyte.http` requests while one runs, dev_http.py, or a
         compiled program's http handles from its first to its last, held in

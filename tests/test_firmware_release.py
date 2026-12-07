@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 
 import pytest
@@ -119,22 +120,31 @@ def test_round_trip_to_the_page_the_browser_reads(released, tmp_path):
 
 
 def test_every_card_names_its_release_the_c3_with_no_manifest_too(released, tmp_path):
-    """The flasher's picker names each build by its release ("Latest -- 0.21.1"):
-    the OTA manifest's label where the board has one, and source.json's, which
-    the publisher writes from the build's stamp, on the C3, which has none."""
+    """Every card's channel switch names each channel by its release
+    ("Latest 0.21.1"): the OTA manifest's label where the board has one, and
+    source.json's, which the publisher writes from the build's stamp, on the
+    C3, which has none. The release is fetched as both channels, as the site
+    publishes them, so the switch is on the page."""
     out = tmp_path / "ci-firmware"
-    sys.argv = ["fetch_ci_firmware.py", "--out", str(out)]
+    sys.argv = ["fetch_ci_firmware.py", "--out", str(out / "stable")]
     assert fetch.main() == 0
-    assert not (out / "c3_zero" / "manifest.json").exists()
-    assert json.load(open(str(out / "c3_zero" / "source.json")))["label"] == LABEL
+    shutil.copytree(str(out / "stable"), str(out / "beta"))
+    assert not (out / "stable" / "c3_zero" / "manifest.json").exists()
+    assert json.load(open(str(out / "stable" / "c3_zero" / "source.json")))["label"] == LABEL
     site = tmp_path / "_site"
     sys.argv = ["build.py", "--out", str(site), "--no-player", "--firmware", str(out)]
     build.main()
     manifest = json.load(open(str(site / "firmware" / "manifest.json")))
     c3 = next(b for b in manifest["boards"] if b["id"] == "c3_zero")
-    assert [b["version"] for b in c3["builds"]] == [LABEL, LABEL]
+    assert [b["version"] for b in c3["builds"]] == [LABEL] * 4
     html = open(str(site / "index.html"), encoding="utf-8").read()
-    assert "Latest &mdash; %s" % LABEL in html
+    for board in build.BOARDS:
+        card = html[html.index('data-board="%s"' % board["id"]):]
+        card = card[:card.index("</li>")]
+        for chan, label in (("stable", "Latest"), ("beta", "Dev")):
+            assert 'value="%s"' % chan in card, (board["id"], chan)
+            assert '> %s <span class="ver">%s</span></label>' % (label, LABEL) in card, (
+                board["id"], label)
 
 
 def test_a_board_missing_from_the_release_is_left_alone(tmp_path, monkeypatch):
@@ -244,6 +254,21 @@ def test_each_channel_rolls_its_own_release():
     # page's flasher) only ever reads the stable tag.
     assert publish.CHANNELS["stable"]["branch"] == "master"
     assert publish.CHANNELS["unstable"]["branch"] == "dev"
+
+
+def test_a_dev_build_s_image_is_refused_by_the_publisher(tmp_path):
+    """A build with no channel chosen stamps itself a dev build, whose own
+    index is the dev channel's (moy_ota.FIRMWARE_DEV): published, its
+    console would list none of the release's official carts or its add-on."""
+    artifacts = _artifacts_with_ota(tmp_path, stamp=dict(STAMP, dev=True))
+    out = tmp_path / "release"
+    out.mkdir()
+    with pytest.raises(web_pack.PageError, match="dev build"):
+        publish.stage_ota("firmware-beta", "unstable", str(artifacts), str(out))
+    refused = []
+    assert publish.stage_ota_all("firmware-beta", "unstable", str(artifacts), str(out),
+                                 refused) == {}
+    assert refused == ["tdeck"]
 
 
 def test_the_ota_manifest_describes_the_app_image_not_the_flashed_one(tmp_path):
@@ -401,17 +426,13 @@ def test_the_workflows_keep_the_branches_apart():
                         ("p4", "dist/p4")):
         assert "cp %s/%s out/" % (path, publish.OTA_STAMP) in wf, board
 
-    pages = open(os.path.join(ROOT, ".github", "workflows", "pages.yml"),
-                 encoding="utf-8").read()
-    # The site is two: master's tree at the root, dev's under dev/ with its own
-    # channel. Every deploy replaces the whole site, so every run builds both,
-    # whichever branch triggered it.
-    assert "branches: [master]" in pages
-    assert re.search(r"ref: master\n", pages) and re.search(r"ref: dev\n\s+path: _dev\n", pages)
-    assert "python3 site/build.py --out _site " in pages
-    assert "_dev/site/build.py --channel dev --out _site/dev" in pages
-    assert pages.index("python3 site/build.py --out _site ") < \
-        pages.index("_dev/site/build.py --channel dev"), "master's build replaces _site whole"
+    site = open(os.path.join(ROOT, "tools", "site_local.sh"), encoding="utf-8").read()
+    # The site is two: this tree at the root, dev's under dev/ with its own
+    # channel. Every deploy replaces the whole site, so every run builds both.
+    assert '"${PY}" site/build.py --out "${OUT}"' in site
+    assert '"${DEV}/site/build.py" --channel dev --out "${OUT}/dev"' in site
+    assert site.index('site/build.py --out "${OUT}"') < \
+        site.index('"${DEV}/site/build.py" --channel dev'), "the stable build replaces the folder whole"
 
 
 # -- the notes name every board, and name them in Markdown --------------------
@@ -470,3 +491,15 @@ def test_an_image_its_manifest_does_not_hash_is_refused(released, tmp_path):
     manifest.write_text(json.dumps({"filename": name, "sha256": "0" * 64}))
     sys.argv = ["fetch_ci_firmware.py", "--out", str(tmp_path / "bad"), "--board", "tdeck"]
     assert fetch.main() == 1
+
+
+def test_the_notes_name_a_cable_manifest_s_image(tmp_path, monkeypatch):
+    """A board with no OTA slot publishes a cable manifest, and the notes name
+    its app image rather than look for an OTA one it has none of."""
+    monkeypatch.setattr(publish, "existing_source", lambda *a: None)
+    boards = publish.boards_table()
+    manifests = {b: {"label": "x", "version": 1} for b in publish.NO_OTA}
+    body = publish.notes("firmware-beta", "unstable", boards, str(tmp_path),
+                         "https://example/", manifests)
+    for b, image in publish.NO_OTA.items():
+        assert "`%s-%s`" % (b, image) in body

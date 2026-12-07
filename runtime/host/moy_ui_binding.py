@@ -118,8 +118,8 @@ _SIGS = (
 
 
 # moy_ui_api.h's MOY_UI_TXO_LEN and MOY_UI_TXO_DEFAULTS (tests/test_text_view.py pins both).
-_TXO_LEN = 21
-_TXO_DEFAULTS = (0, 0, 4, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0)
+_TXO_LEN = 22
+_TXO_DEFAULTS = (0, 0, 4, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0)
 
 
 _I16 = c.c_int16
@@ -160,7 +160,10 @@ _DRAW_SIGS = (
     ("moy_ui_input", [], _I),
     ("moy_ui_set_hint_input", [_I], None),
     ("moy_ui_hint_input", [], _I),
+    ("moy_ui_set_hint_text", [_I], None),
+    ("moy_ui_hint_text", [], _I),
     ("moy_ui_hint_keys", [_I, _I], c.c_char_p),
+    ("moy_ui_hint_action", [_Span], _I),
     ("moy_ui_game_btn", [c.POINTER(_Sink), _Box, _Span, _I, _I], _I),
     ("moy_ui_game_icon_btn", [c.POINTER(_Sink), _Box, _I, _Span, _I, _I, _I], _I),
     ("moy_ui_mini_btn", [c.POINTER(_Sink), _Box, _Span, _I, _I, _I], _I),
@@ -243,7 +246,7 @@ _DRAW_SIGS = (
     ("moy_ui_api_view", [c.c_void_p, c.c_void_p], _I),
     ("moy_ui_api_card_clip", [c.c_void_p, c.c_void_p], _I),
     ("moy_ui_api_lag_note", [c.c_void_p, c.c_void_p, _I, _I, _I, _I], None),
-    ("moy_ui_api_lag", [c.c_void_p, _I, _I, _I, _I, c.c_void_p, _I], _I),
+    ("moy_ui_api_lag", [c.c_void_p, _I, _I, _I, _I, c.c_void_p, c.c_void_p, _I], _I),
     ("moy_ui_api_host_begin", [c.c_void_p, c.c_void_p, _Box, _I, _I, c.c_void_p, c.c_void_p],
      _I),
     ("moy_ui_api_text_view", [c.c_void_p, c.POINTER(_Sink), _Span, c.c_void_p, c.c_void_p,

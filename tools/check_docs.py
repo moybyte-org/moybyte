@@ -87,7 +87,7 @@ PATH_RE = re.compile(
 # bare `.c`/`.h` is almost always upstream MicroPython or ESP-IDF, which lives
 # in the untracked .build/ clones and cannot be resolved here.
 # Generated at build time -- real on a built tree, absent in a clean checkout.
-GENERATED_RE = re.compile(r"^(_ota_build|carts_data|app_decls|fonts_data|uitree_lua)\.py$")
+GENERATED_RE = re.compile(r"^(_ota_build|carts_data|app_decls|fonts_data|uitree_lua|handbook_data)\.py$")
 
 # "deleted", "removed", "gone"... -- the vocabulary of a removal note.
 BURIED_RE = re.compile(
@@ -292,7 +292,6 @@ DUP_BUDGET = {
     # on 2026-08-29, so the pins moved with it -- and every one came DOWN,
     # because the root no longer restates what the rule now owns.
     (".claude/rules/shell.md", "docs/shell_ux_v1.md"): 7,
-    (".claude/rules/rendering.md", "moybyte_console_plan_2026-07.md"): 6,
     (".claude/rules/carts.md",
      "native/moy_audio/libmoy/UPSTREAM.md"): 16,
     ("docs/moy_cart_api.md", "runtime/README.md"): 14,
@@ -300,6 +299,10 @@ DUP_BUDGET = {
     # they share the vendoring rules deliberately.
     ("native/moy_audio/libmoy/UPSTREAM.md",
      "native/moy_gfx/libmoy/UPSTREAM.md"): 21,
+    # The code lives on GitHub and GitLab, and each forge shows a contributor
+    # only its own template, so each carries the whole checklist.
+    (".github/pull_request_template.md",
+     ".gitlab/merge_request_templates/Default.md"): 71,
 }
 DUP_FLOOR = 4
 DUP_EXEMPT_DIRS = ("LICENSES/",)

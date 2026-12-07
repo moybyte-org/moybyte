@@ -6,10 +6,11 @@ A row a board lacks (the Bluetooth keyboard, the idle ladder's rungs, the
 web console, the update flows, the C6, the USB drive, the last crash, a
 gated toggle, the theme package's Layout) is a condition over a bool the
 `rows_poll` hook keeps from `SettingsLayer._settings_rows()`, which stays
-the one place a capability decides a row. The hook runs before each frame
-and reads every value the rows show, as the page's poll did; a row's
-answer calls into the layer (`uitree_app.env()`): its pages, its level and
-action verbs, the console's setters.
+the one place a capability decides a row. The hook reads every value the
+rows show before each frame drawn, but for the frames of the page's own
+press (`RowsPage`); a row's answer calls into the layer
+(`uitree_app.env()`): its pages, its level and action verbs, the console's
+setters.
 
 The Name is a commit field: typed into a draft, stored by Enter (focus then
 goes to the row above), by focus leaving it and by every way out of
@@ -27,7 +28,8 @@ from settings_layer import (SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
 
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
-PLAY = ("two_player", "steady", "crisp_pixels", "show_fps")
+PLAY = ("steady", "crisp_pixels", "show_fps")
+GENERAL = ("usb_pad", "boot_anim")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
 IDLE = tuple((key, say(text)) for key, _rung, text, _d in IDLE_ROWS)
@@ -35,12 +37,13 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 
 # the rows a console adds or lacks, by the row key `_settings_rows()` names them with
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
-        "update_c6", "idle_dim", "idle_blank", "offline")
+        "update_c6", "idle_dim", "idle_blank", "offline", "password")
 
 s = ui.state(
     wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="",
+    usb_pad_word="", usb_pad_said=False,
     offline_word="",
-    paired_words="", ach_words="",
+    paired_words="", ach_words="", pw_word="", svc_word="",
     sizes=ui.model(key="v", v="", word=""),
     font_scale=ui.row_of("sizes"),
     has_sizes=False,
@@ -59,6 +62,7 @@ s = ui.state(
     name="", name_shown="", name_hint="", can_type=True,
     about=ui.model(key="label", label="", value=""),
     battery=0, has_battery=False,
+    kids=False,                 # the kids desk: its harmless rows alone
     has_updates=False,
     **dict([("has_" + k, False) for k in CAPS + GATED]
            + [(t[0], False) for t in TOGGLES]
@@ -117,11 +121,16 @@ def _words(sl, kept):
     s.tz_place = kept["tz_place"]
     if s.has_crash:
         s.crash_word = sl.crash_word()
+    if s.has_usb_pad:
+        s.usb_pad_word = ws.usb_gamepad.word           # UsbGamepad's status line
+        s.usb_pad_said = bool(s.usb_pad_word)
     if s.has_webhost:
         s.web_word = ws.web.label() if ws.web.serving() else "Off"
     if s.has_offline:
         s.offline_word = ws.console_offline.word()
     s.paired_words = sl._paired_words
+    s.pw_word = sl._pw_word
+    s.svc_word = sl._svc_word
 
 
 _HAS = tuple(("has_" + k, k) for k in CAPS + GATED)     # (the state, the row key it asks for)
@@ -131,7 +140,7 @@ _IDLE_RUNGS = tuple((key, rung) for key, rung, _text, _d in IDLE_ROWS)
 
 
 def rows_poll():
-    """Every value the rows show, read before each frame. A board pays for
+    """Every value the rows show, read before a frame (`RowsPage.draw`). A board pays for
     each string, tuple and list a frame makes, so what is read from a source
     that has not moved (the rows the layer offers, the settings rows' gen,
     the look, the wifi's answer) is the value kept from the last read."""
@@ -145,6 +154,7 @@ def rows_poll():
     keys = kept["keys"]
     for name, k in _HAS:
         setattr(s, name, k in keys)
+    s.kids = ws.kids_desk
     s.has_updates = s.has_webhost or s.has_update or s.has_ota_channel or s.has_update_c6
     _words(sl, kept)
     for name, _label, _verb in TOGGLES:
@@ -187,8 +197,9 @@ def rows_poll():
     pick = look.home_style()
     s.home_style = "theme" if pick is None else pick
     # Home style arranges the full-screen home: the desk's has none (its
-    # Projects window draws the console home's design whatever the style)
-    s.has_home_style = getattr(ws.wm, "mode", None) != "desktop"
+    # Projects window draws the console home's design whatever the style),
+    # nor the kids desk's (its own arrangement, `Home.set_home_arrangement`)
+    s.has_home_style = getattr(ws.wm, "mode", None) != "desktop" and not ws.kids_desk
     gen = ws.system.gen()
     if kept.get("gen", -1) != gen or kept.get("system") is not ws.system:
         kept["gen"], kept["system"] = gen, ws.system      # the settings rows moved: read again
@@ -292,10 +303,7 @@ def brightness_set():
 
 def name_set():
     """The Name, stored once an edit (Enter, focus leaving, Settings left)."""
-    ws = uitree_app.env().ws
-    if s.name != str(ws.system.get("name", "") or ""):
-        ws.system.set("name", s.name)
-        _ssh.rename(ws)
+    uitree_app.env().set_name(s.name)
 
 
 def name_done():
@@ -317,10 +325,11 @@ def _idle_set(key):
 ui.hook("rows_opened", rows_opened)
 ui.hook("rows_poll", rows_poll)
 for _key, _label, _does in (
-        ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH KEYBOARD", _page("bt")),
+        ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH", _page("bt")),
         ("appearance", "APPEARANCE", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
         ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "WEB CONSOLE", web_toggle),
         ("paired", "PAIRED BROWSERS", _page("paired")), ("update", "UPDATE FW", _act("update")),
+        ("password", "Console password", _page("password")), ("services", "Services", _page("services")),
         ("update_online", "UPDATE ONLINE", _act("update_online")),
         ("update_c6", "UPGRADE C6 RADIO", _act("update_c6")), ("crash", "LAST CRASH", _page("crash")),
         ("permissions", "App permissions", _page("permissions")),
@@ -328,6 +337,23 @@ for _key, _label, _does in (
         ("achievements", "Achievements", ach_open), ("licences", "Licences", _page("licences")),
         ("log", "System log", _page("log"))):
     ui.action(_key, say(_label) if _label.isupper() else _label, _does, hint="Open")
+def setup_again():
+    uitree_app.env().open_setup(False)
+
+
+ui.action("setup", "Set up again", setup_again, hint="Open")
+
+
+def _kids(on):
+    def set_():
+        uitree_app.env().ws.toggles.set_kids_desk(on)
+    return set_
+
+
+ui.action("kids_on", "Kids desk", _kids(True), hint="Change")
+ui.action("grown_up", "Grown-up desk", _kids(False), hint="Change")
+
+
 def offline_press():
     uitree_app.env().ws.console_offline.press()
 
@@ -355,13 +381,22 @@ def _toggle_row(name, label):
               shown=("has_" + name) if name in GATED else None)
 
 
+# The kids desk's Settings (owner, 2026-12-04: "it still needs non destructive
+# settings eg appearance"): the rows a kid can change nothing lasting with --
+# Grown-up desk first, Appearance, the sizes, Layout, Volume,
+# Brightness, the Boot animation, the Play and Power groups, and About's
+# facts and Achievements. The rest (Wi-Fi, Bluetooth, the time zone, the
+# name, the USB drive, Updates, the browser console, Access, Developer,
+# App permissions, Licences, the System log and Set up again) is the
+# Grown-up desk's: `kids` hides it, on this one page.
 def rows_page():
     with ui.page(""):
         with ui.group("General"):
-            ui.link("wifi", "{wifi_word}", shown="has_wifi")
-            ui.link("bluetooth", "{bt_word}", shown="has_bluetooth")
+            ui.link("grown_up", shown="kids")
+            ui.link("wifi", "{wifi_word}", shown="has_wifi && !kids")
+            ui.link("bluetooth", "{bt_word}", shown="has_bluetooth && !kids")
             ui.link("appearance", "{theme_title}")
-            ui.info("Carts", "{kept_carts}", shown="has_kept_carts")
+            ui.info("Carts", "{kept_carts}", shown="has_kept_carts && !kids")
             ui.seg("UI size", "zoom", text="{.word}", look="cycle", on="zoom_set",
                    shown="has_zoom")
             ui.seg("Text size", "font_scale", text="{.word}", look="cycle", on="font_set",
@@ -374,12 +409,17 @@ def rows_page():
                       icon="{volume?:mute}", on="volume_set")
             ui.slider("Brightness", "brightness", LEVELS["brightness"][0], LEVELS["brightness"][1],
                       look="steps", on="brightness_set", shown="has_brightness")
-            ui.link("tz", "{tz_place}")
+            ui.link("tz", "{tz_place}", shown="!kids")
             ui.field("Name", "name", NAME_MAX, commit=True, hint="{name_hint}", on="name_done",
-                     changed="name_set", shown="can_type")
-            ui.info("Name", "{name_shown}", shown="!can_type")
-            ui.link("usb_drive", shown="has_usb_drive")
-        with ui.group(NAME_NO_KEYBOARD, shown="!can_type"):
+                     changed="name_set", shown="can_type && !kids")
+            ui.info("Name", "{name_shown}", shown="!can_type && !kids")
+            ui.link("usb_drive", shown="has_usb_drive && !kids")
+            for name, label, _verb in TOGGLES:
+                if name in GENERAL:
+                    _toggle_row(name, label)
+                    if name == "usb_pad":
+                        ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
+        with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):
             for name, label, _verb in TOGGLES:
@@ -389,56 +429,99 @@ def rows_page():
             for key, label in IDLE:
                 ui.seg(label, key, labels="idle", look="cycle", on=key + "_set",
                        shown="has_idle_dim" if key == IDLE[0][0] and IDLE_ROWS[0][1] == DIM else None)
-        with ui.group("Updates", shown="has_updates"):
+        with ui.group("Updates", shown="has_updates && !kids"):
             ui.link("webhost", "{web_word}", shown="has_webhost")
             ui.link("paired", "{paired_words}", shown="has_webhost")
             ui.link("update", shown="has_update")
             ui.seg("Channel", "ota_channel", labels="channels", on="channel_set", shown="has_ota_channel")
             ui.link("update_online", shown="has_ota_channel")
             ui.link("update_c6", shown="has_update_c6")
-        with ui.group("Browser console", shown="has_offline"):
+        with ui.group("Browser console", shown="has_offline && !kids"):
             ui.link("offline", "{offline_word}", shown="has_offline")
-        with ui.group("Developer"):
+        with ui.group("Access", shown="!kids"):
+            ui.link("password", "{pw_word}", shown="has_password")
+            ui.link("services", "{svc_word}")
+        with ui.group("Developer", shown="!kids"):
             for name, label, _verb in TOGGLES:
-                if name not in PLAY:
+                if name not in PLAY and name not in GENERAL:
                     _toggle_row(name, label)
             ui.link("crash", "{crash_word}", shown="has_crash")
         with ui.group("About"):
             with ui.rows("about"):
                 ui.info("{.label}", "{.value}")
             ui.info("Battery", "{battery}%", shown="has_battery")
-            ui.link("fast", "{fast_word}", shown="has_fast")
-            ui.link("permissions")
+            ui.link("fast", "{fast_word}", shown="has_fast && !kids")
+            ui.link("permissions", shown="!kids")
             ui.link("achievements", "{ach_words}")
-            ui.link("licences")
-            ui.link("log")
+            ui.link("licences", shown="!kids")
+            ui.link("log", shown="!kids")
+            ui.link("setup", shown="!kids")
+            ui.link("kids_on", shown="!kids")
 
 
 class RowsPage:
-    """The rows page on Settings' rows host: opened at each visit, polled and
-    drawn each frame, its draft Name written on every way out."""
+    """The rows page on Settings' rows host: opened at each visit, drawn on
+    the frames Settings draws, its draft Name written on every way out.
+
+    `rows_poll` reads before a frame drawn for anything but the page's own
+    press, its hold or its release (#84): those move only what the press's
+    answer moves, and the frame after an answer reads (the page's damage,
+    `all`), as does the frame back on the rows from one of their pages
+    (`due`) and one where the console's settings rows, look or text size
+    moved (`_gens_moved`)."""
 
     def __init__(self, layer, host):
         self.engine = uitree_app.hosted_page(rows_page, host, self, gen=True, env=layer)
         self._ws = layer.ws
+        self._host = host
         self.last = {}                  # each model's rows as this page last wrote them
         self.kept = {}                  # what rows_poll read from a source that has not moved since
         self.polled = False             # the open's hook polled: the frame that draws it does not again
+        self.due = False                # a value may have moved: the next frame drawn reads them
+        self._sys_gen = -1              # the settings rows' gen, the look's and the text size
+        self._look_gen = -1             # the last read saw
+        self._scale = -1
 
     def all(self):
-        """The page's damage: Settings draws another frame."""
+        """The page's damage: Settings draws another frame, which reads the
+        values its answer may have moved."""
+        self.due = True
         self._ws.request_frame()
 
     def open(self):
         self.engine.open(hook="rows_opened")
         self.polled = True
+        self._read_gens()
 
-    def draw(self, cv, th, rect, desk, dt):
+    def _read_gens(self):
+        ws = self._ws
+        self._sys_gen = ws.system.gen()
+        self._look_gen = ws.look.look_gen
+        self._scale = ws.look.font_scale
+
+    def _gens_moved(self):
+        ws = self._ws
+        look = ws.look
+        return (ws.system.gen() != self._sys_gen or look.look_gen != self._look_gen
+                or look.font_scale != self._scale)
+
+    def pressed(self):
+        """Whether the frame begun next is the page's own press, its hold
+        or its release."""
+        h = self._host
+        return bool(h.tap or h.hold)
+
+    def draw(self, cv, th, rect, desk, dt, pressed=False):
+        # The kids desk's rows are a finger's (owner, 2026-12-04: larger touch
+        # targets), as a tap floor's are (moy_ui.h's MOY_UI_TAP_ROW)
+        self._host.finger = self._ws.kids_desk
         if self.polled:
             self.polled = False
-        else:
+        elif self.due or not pressed or self._gens_moved():
             self.engine.run(rows_poll, action="rows_poll")
             ui.commit(self.engine)
+            self.due = False
+            self._read_gens()
         self.engine.paint(dt, cv, th, rect, desk)
 
     def keys(self, i):

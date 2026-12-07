@@ -152,7 +152,7 @@ def _add_station(url):
     return ([{"key": "Enter"}, {"wait": 800}, {"click": [160, 66]}]
             + [{"key": c} for c in url]
             + [{"click": [160, 135]}] + [{"key": c} for c in "Test FM"]
-            + [{"click": [263, 193]}, {"wait": 800}])
+            + [{"click": [288, 209]}, {"wait": 800}])
 
 
 @pytest.mark.parametrize("cors", [True, False])
@@ -220,7 +220,7 @@ def test_site_a_stations_now_playing_text_shows_where_the_page_can_read_its_icy_
 
 
 # The project site's hero: the desk boots into the Editor on a cart's code.
-_HERO = "?dev=1&desktop=1&start=1&edit=moybyte.star_catcher.moy&tab=code&scheme=light"
+_HERO = "?dev=1&desktop=1&edit=moybyte.star_catcher.moy&tab=code&scheme=light"
 
 
 def test_site_a_station_plays_on_a_desk_that_booted_into_the_editor(tmp_path):
@@ -237,7 +237,7 @@ def test_site_a_station_plays_on_a_desk_that_booted_into_the_editor(tmp_path):
             {"js": _SPY}, {"wait": 2500},
             {"js": "__moyState().then(s => 'EDIT ' + JSON.stringify(s.edit))"},
             {"click": [1000, 70]}, {"wait": 1200},                  # the Editor window's X
-            {"click": [143, 80]}, {"wait": 2500},                   # Music on the desk
+            {"click": [143, 154]}, {"wait": 2500},                  # Music on the desk: column 2, row 2
             {"key": "Enter"}, {"wait": 800}]                         # Add a station: Address
             + [{"key": c} for c in url] + [{"wait": 300}, {"key": "Enter"}, {"wait": 300}]
             + [{"key": c} for c in "Test FM"] + [{"wait": 300}, {"key": "Enter"}] + [

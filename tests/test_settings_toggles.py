@@ -248,12 +248,13 @@ def test_a_board_that_cannot_serve_a_toggle_shows_no_row(tmp_path):
 
 
 def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
-    """Grant both capabilities and the block is the registry, in order,
+    """Grant every capability and the block is the registry, in order,
     directly after NAME. This is the order the Settings goldens rest on:
     2 PLAYERS above STEADY, CRISP PIXELS below it."""
     ws = build_ws(tmp_path)
     ws.sys_canvas.set_crisp_scale = lambda on: None
     ws.ble_keyboard = _FakeSecondKeyboard()
+    ws.usb_gamepad = object()
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1
@@ -268,10 +269,10 @@ def test_the_row_block_follows_the_gate_without_a_manual_bust(tmp_path):
     the OLD rows until something else invalidated the cache."""
     ws = build_ws(tmp_path)
     before = ws.settings_layer._settings_rows()
-    assert "two_player" not in [r[0] for r in before]
-    ws.ble_keyboard = _FakeSecondKeyboard()
+    assert "crisp_pixels" not in [r[0] for r in before]
+    ws.sys_canvas.set_crisp_scale = lambda on: None
     after = ws.settings_layer._settings_rows()
-    assert "two_player" in [r[0] for r in after]
+    assert "crisp_pixels" in [r[0] for r in after]
     # ...and it settles: an unchanged gate returns the SAME tuple, which is
     # what the ~15-calls-per-frame memo exists for.
     assert ws.settings_layer._settings_rows() is after
@@ -317,15 +318,12 @@ def test_the_serial_word_reports_what_the_console_reached(tmp_path, capsys):
     assert ws.steady is True
 
 
-def test_a_setter_that_cannot_work_still_reports_honestly(tmp_path):
-    """The pinned behaviour the gate must not tidy away: LOCAL 2P reports OFF
-    whatever it is told when there is no second keyboard. The gate hides the
-    row; the SETTER is what keeps a stale system/settings key from claiming two
-    players nothing can drive."""
+def test_two_player_setting_is_gone_after_the_players_sheet(tmp_path):
+    """#350 §7 decision 3: Settings -> 2 PLAYERS is removed; the Players sheet
+    asks per run so a console-wide toggle never leaks to the next cart."""
     ws = build_ws(tmp_path)
-    assert ws.toggles.second_keyboard() is None
-    ws.toggles.set_two_player(True, persist=False)
-    assert ws.two_player is False
+    assert not hasattr(ws.toggles, "set_two_player")
+    assert all(t[0] != "two_player" for t in SETTINGS_TOGGLES)
 
 
 # -- persistence and the boot round trip --------------------------------------
@@ -415,3 +413,22 @@ class _FakeSecondKeyboard:
 
     def set_player(self, n):
         self.player = n
+
+
+def test_boot_animation_is_kept_where_the_next_start_reads_it(tmp_path):
+    """Boot animation (native/moy_kernel/moy_boot.h): a row on every console,
+    the host's drawn as a board's, and a flip goes to where the next start
+    reads it before any VM (the kernel's NVS, the browser page's storage), as
+    well as system/settings."""
+    ws = build_ws(tmp_path)
+    assert ws.toggles.boot_anim_keep() is None          # the host plays none
+    assert "boot_anim" in [r[0] for r in ws.settings_layer._settings_rows()]
+    ws.toggles.set_boot_anim(False)                     # ...and keeps it all the same
+    assert ws.system.get("boot_anim") is False
+    kept = []
+    ws.toggles.boot_anim_keep = lambda: kept.append
+    ws.toggles.set_boot_anim(False)
+    assert kept == [False]
+    assert ws.boot_anim is False and ws.system.get("boot_anim") is False
+    ws.toggles.set_boot_anim(True, persist=False)
+    assert kept == [False, True] and ws.system.get("boot_anim") is False

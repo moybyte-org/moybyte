@@ -11,7 +11,8 @@
 //
 // Outside the table: MicroPython's own mp_task (moy_kernel.c's pinned copy of
 // the port's), the panel flush's feeder (native/moy_flush, whose harness builds
-// it with no board) and the P4 silicon tier's (native/p4).
+// it with no board) and the P4 silicon tier's (native/p4), but for its USB
+// host's daemon and client (USBLIB, USBCLI: native/moy_usb/moy_usb_host.c).
 
 #ifndef MOY_TASKS_H
 #define MOY_TASKS_H
@@ -46,9 +47,14 @@
 #ifndef MOY_PAKE_STACK
 #define MOY_PAKE_STACK 8192                 // a sign-in's PAKE (native/moy_net/moy_webauth.c)
 #endif
-// The card's hop on an SPI card (native/moy_sd/moy_sd.c): one transfer's
-// sdmmc and SPI driver frames, in internal SRAM.
-#define MOY_SDHOP_STACK 3072
+// The boot animation's (native/moy_kernel/moy_boot_play.c): a frame's
+// triangle list is 6.5 KB of it. Core 0, the VM's being 1, one above the
+// idle task (at the idle task's own it shares the idle task's ticks: fewer
+// frames, and no faster boot, 2026-12-02). In PSRAM: internal SRAM taken
+// beside the booting VM lowers its low water, and a block freed under the
+// VM's lasting ones splits the free heap for good.
+#define MOY_BOOT_PLAY_STACK (16u * 1024u)
+#define MOY_BOOT_PLAY_PSRAM 1
 #ifndef MOY_LIVE_STACK
 #define MOY_LIVE_STACK 4096                 // the live socket's bridge (native/moy_net/moy_live.c)
 #endif
@@ -87,9 +93,19 @@
 #define MOY_TASK_SVC_PSRAM 1
 #endif
 
+// The USB host (native/moy_usb/moy_usb_host.c): the host library's
+// daemon and the class drivers' client, their stacks in PSRAM. Neither runs
+// with the cache off (the controller's interrupt is not IRAM-safe, and
+// neither task touches flash), and the controller's DMA never reads a stack.
+// The pointer plane's follower (native/moy_glass/moy_cursor.h, FOLLOW) runs
+// on the core of the VM that spawned it, above it, so its stamp goes through
+// the same core's cache as the shows' and lands while a frame paints. Its
+// stack is PSRAM: it touches no flash, and it lives from the desk's first
+// pointer to the reboot, so an internal one is the idle desk's for good.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
+    X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
     X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0) \
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \
@@ -97,6 +113,8 @@
     X(FETCH, "moy_fetch", 6144, 5, 0, 0) \
     X(LORA, "moy_lora", 4096, 10, 0, 0) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \
+    X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
+    X(USBCLI, "usb_cli", 4096, 5, 0, 1) \
     X(SVC, "moy_svc", MOYCORE_SVC_STACK, MOYCORE_SVC_PRIO, MOY_TASK_SVC_CORE, MOY_TASK_SVC_PSRAM) \
     X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_TASK_CALLER, MOY_TASK_CALLER, 1) \
     X(TTY, NULL, MOY_TASK_GIVEN, 1, 0, 1) \
@@ -105,7 +123,7 @@
     X(TLS, "moy_tls", MOY_TLS_STACK, 1, 0, 1) \
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
     X(SAVE, "moy_save", 6144, ESP_TASK_PRIO_MIN + 1, 0, 1) \
-    X(SDHOP, "moy_sdhop", MOY_SDHOP_STACK, MOY_TASK_CALLER, tskNO_AFFINITY, 0)
+    X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM)
 
 typedef enum {
     #define MOY_TASK_ID(id, name, stack, prio, core, psram) MOY_TASK_##id,

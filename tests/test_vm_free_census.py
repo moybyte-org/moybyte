@@ -22,9 +22,10 @@ if native_build.cc() is None:
 import vm_free_census as census  # noqa: E402
 from runtime import moy_play  # noqa: E402
 
-# The seed carts the Player runs with no VM. Every other seed is Python.
+# The seed carts the Player runs with no VM.
 SEED_FREE = {"moybyte.bench_lua.moy", "moybyte.brick_siege_lua.moy",
-             "moybyte.bullet_storm.moy", "moybyte.sakura_lua.moy"}
+             "moybyte.bullet_storm.moy", "moybyte.sakura_lua.moy",
+             "moybyte.two_paddles.moy"}
 # The seed carts that carry their source alone, which the census leaves out
 # until a build: the compiled ones (the release builds them, tools/web_pack.py).
 SEED_UNBUILT = {"moybyte.sakura_c.moy"}
@@ -161,7 +162,7 @@ def test_every_run_reports_the_census_verdict_for_its_cart(tmp_path):
     seen = 0
     for i, cart in games:
         ws.launcher.sel = i
-        ws.open()
+        ws.open(plan="solo")
         want = moy_play.census(cart["path"])
         run = _remote_state(ws)["run"]
         # Where the Player has the run, its stop verdict too: no seed game

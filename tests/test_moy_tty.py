@@ -38,6 +38,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
 import seal_client  # noqa: E402
+from net_ports import free_port  # noqa: E402
 import test_moy_sh as SH  # noqa: E402
 from runtime.host import seal_binding  # noqa: E402
 
@@ -101,9 +102,7 @@ class Host:
         tree = Path(tempfile.mkdtemp(prefix="tty", dir="/tmp"))
         for sub in ("carts", "files", "system"):
             (tree / "sd" / "moybyte" / sub).mkdir(parents=True, exist_ok=True)
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
+        self.port = free_port()
         self.tree = tree
         self.logpath = out / "tty.log"
         self.logf = open(self.logpath, "w")
@@ -154,14 +153,17 @@ class Host:
         raise AssertionError(self.log())
 
     def wait_line(self, prefix, after=0, timeout=15.0):
-        """The first line from `after` in the log that starts with `prefix`.
-        The log is read once more after the deadline, so a line written while
-        the last poll slept still counts."""
+        """The first whole line from `after` in the log that starts with
+        `prefix` (`after` the log's length before the command that answers
+        it was said: taken after, an answer that came first is skipped). A
+        line the child is still writing is not yet one. The log is read once
+        more after the deadline, so a line written while the last poll slept
+        still counts."""
         end = time.monotonic() + timeout
         while True:
             last = time.monotonic() >= end
             text = self.log()
-            for ln in text[after:].splitlines():
+            for ln in text[after:text.rfind("\n") + 1].splitlines():
                 if ln.startswith(prefix):
                     return ln
             if last:
@@ -449,6 +451,24 @@ def test_keys_go_in_and_their_echo_comes_back_in_few_frames(host):
     s = host.stats()
     # an echo is a frame; a command's output and its prompt come gathered
     assert ws.frames - frames <= 14, s
+    ws.close()
+
+
+def test_output_without_a_final_newline_puts_the_prompt_on_a_line_of_its_own(host):
+    """`printf` with no final newline: the prompt after it starts its own
+    line, the mark (a reversed %) first, as zsh's; output that ended its
+    line gets none."""
+    ws = WS(host)
+    ws.read_until(b"$ ")
+    ws.send(b"printf no-newline\r")
+    out = ws.read_until(b"$ ")
+    assert b"no-newline\x1b[0;7m%\x1b[0m\r\n" in out, out
+    ws.send(b"echo with-newline\r")
+    out = ws.read_until(b"$ ")
+    assert b"with-newline\r\n" in out and b"\x1b[0;7m%" not in out, out
+    ws.send(b"true\r")
+    out = ws.read_until(b"$ ")
+    assert b"\x1b[0;7m%" not in out, out
     ws.close()
 
 

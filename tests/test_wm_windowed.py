@@ -1248,7 +1248,7 @@ def test_minimize_hides_window_and_chip_restores(tmp_path):
     chips = ws.wm.chip_rects()
     assert chips and chips[0][0] == "settings"
     _kind, (cx, cy, cw, ch), _label = chips[0]
-    drv.touch(cx + 2, cy + 2)
+    drv.click(cx + 2, cy + 2)
     drv.frame(1 / 30)
     assert not win.minimized
 
@@ -1290,18 +1290,44 @@ def test_chip_click_is_focus_only_never_a_pop(tmp_path):
     stack_before = ws.wm.stack.kinds()
     # Clicking the editor's chip FOCUSES it -- no pop, the playtest stays up.
     r = chips["menu"]
-    drv.touch(r[0] + 2, r[1] + 2)
+    drv.click(r[0] + 2, r[1] + 2)
     drv.frame(1 / 30)
     assert ws.wm.focus_key == "menu"
     assert ws.wm.stack.kinds() == stack_before
     # Clicking the (now focused) editor chip minimizes it; again restores+focuses.
-    drv.touch(r[0] + 2, r[1] + 2)
+    drv.click(r[0] + 2, r[1] + 2)
     drv.frame(1 / 30)
     assert ws.wm.windows["menu"].minimized
-    drv.touch(r[0] + 2, r[1] + 2)
+    drv.click(r[0] + 2, r[1] + 2)
     drv.frame(1 / 30)
     assert not ws.wm.windows["menu"].minimized and ws.wm.focus_key == "menu"
     assert ws.wm.stack.kinds() == stack_before         # still nothing popped
+
+
+def test_a_long_press_on_a_chip_opens_its_menu_and_taps_nothing(tmp_path):
+    """A finger held on a taskbar chip for the console's long press
+    (`ui_draw.LONG_PRESS_MS`) opens the window's menu, and the chip's tap
+    (here the focused window's minimise) runs neither on the press nor on
+    its release; a tap still taps as it comes up."""
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    _open_editor(ws)
+    drv.frame(1 / 30)
+    ui_draw.input_kind("touch")
+    drv.frame(1 / 30)
+    assert ws.wm.focus_key == "menu"
+    r = {k: r for k, r, _l in ws.wm.chip_rects()}["menu"]
+    drv.touch(r[0] + 2, r[1] + 2)
+    drv.frame(1 / 30)
+    assert not ws.wm.windows["menu"].minimized, "the press taps nothing"
+    for _ in range(ui_draw.LONG_PRESS_MS * 30 // 1000 + 4):
+        drv.frame(1 / 30)
+    assert ws.sysmenu.open and ws.sysmenu.widget == "card"
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert not ws.wm.windows["menu"].minimized and ws.wm.focus_key == "menu"
+    assert ws.sysmenu.open, "its release leaves the menu up"
 
 
 def test_editor_close_returns_to_the_projects_window(tmp_path):
@@ -1496,12 +1522,13 @@ def test_settings_wifi_panel_connects_while_game_runs(tmp_path):
     assert ws.wm.stack.kinds()[2] == "desktop"   # above the desk (#105)
 
 
-def test_bar_wifi_icon_opens_the_wifi_panel_as_a_popover(tmp_path):
-    """On the desk the bar's wifi widget opens the Settings WIFI panel as a
-    popover over whatever runs (docs/theme_and_shell_2026-11.md §8.6): the game
-    keeps its slot, no Settings window opens. (A desk's: a handheld's
-    status cluster opens the control center, tests/test_top_bar.py.)"""
-    ws = _ws(tmp_path, panel_diagonal_in=7.0)
+def test_bar_wifi_icon_opens_the_control_center_as_a_popover(tmp_path):
+    """On the desk the bar's Wi-Fi glyph opens the control center as a
+    popover over whatever runs (docs/theme_and_shell_2026-11.md §8.6), as a
+    handheld's status cluster does (tests/test_top_bar.py): the game keeps
+    its slot, no Settings window opens."""
+    from ws_helpers import full_cluster
+    ws = full_cluster(_ws(tmp_path, panel_diagonal_in=7.0))
     drv = _drv(ws)
     ws.open()                                  # a game is running
     drv.frame(1 / 30)
@@ -1511,9 +1538,8 @@ def test_bar_wifi_icon_opens_the_wifi_panel_as_a_popover(tmp_path):
                                           lay.wifi_btn[1] + 1)
     drv.frame(1 / 30)
     assert handled
-    assert ws.sysmenu.open and ws.sysmenu.widget == "wifi"
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control"
     assert not ws.wm.stack.has("settings")
-    assert ws.settings_layer.wifi_nets         # the panel scanned
     assert ws.cart.get("title") == cart_title  # the game was NOT replaced
 
 
@@ -2513,11 +2539,11 @@ def test_a_shelf_tap_marks_dirty_inside_the_projects_window(tmp_path):
 
 
 def test_moving_cursor_leaves_no_trail_on_the_desk(tmp_path):
-    """The backdrop streak-skip (#155) assumed nothing above the desk needed
-    erasing. A VISIBLE cursor is drawn over the desk every painted frame, so
-    from the third consecutive moving frame on, skipping the restore baked a
-    trail of stale cursor sprites into the retained buffer. The skip now
-    yields to any drawn-pointer-state change while a cursor is visible."""
+    """A VISIBLE cursor is drawn over the desk every painted frame, and the
+    backdrop's streak-skip (#155) restores nothing under it: the cursor puts
+    back what lay under its last stamp in each retained buffer itself, so no
+    stale sprite stays behind -- and a moving mouse never pays a whole-desk
+    restore."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     p = ws.pointer
@@ -2531,13 +2557,29 @@ def test_moving_cursor_leaves_no_trail_on_the_desk(tmp_path):
     drv.frame(1 / 30)
     base = {x: snap(x) for x in (500, 560, 620)}   # clean desk, cursor far away
     stale = 0
-    for x in (500, 560, 620, 680, 740, 800):       # sweep across bare desk
+    restored = 0
+    for i, x in enumerate((500, 560, 620, 680, 740, 800)):     # sweep across bare desk
         p.x, p.y = x, 330
         drv.frame(1 / 30)
+        if i >= ws.wm.retained_n():                # every buffer took the desk's cache
+            restored += ws.wm._desk_painted
         for bx, b in base.items():
             if abs(bx - x) >= 50:                  # away from the live cursor
                 stale += sum(1 for a, c in zip(b, snap(bx)) if a != c)
     assert stale == 0, "stale cursor pixels remained on skipped desk frames"
+    assert restored == 0, "a cursor's motion restored the desk"
+    gone = {x: snap(x) for x in (800,)}
+    p.x = 400                                      # a clean desk at 800 to compare
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    clean = snap(800)
+    p.x = 800
+    drv.frame(1 / 30)
+    p.visible = False                              # it hides where it stands
+    for _ in range(4):
+        ws.frame_state.dirty = True
+        drv.frame(1 / 30)
+    assert snap(800) == clean and gone[800] != clean, "the hidden cursor stayed"
 
 
 def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(tmp_path):
@@ -2589,8 +2631,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "e09077a633fd0fad1dd5dcdf6f2260805cd64b071ed98c9cc6d004611b15f3be",
-    "a22f8d0f06e396b344a1b632753f6e314c5045f8aa9a2442d07490f32302ddda",
+    "561db238b41d9e721f29694f73e055be2b9a9355338ede2aca97db445669efb2",
+    "480c725e031e3e162228330070e5bf9ea3f34546b48e2b427cfdb80821321576",
 )
 
 
@@ -2938,6 +2980,24 @@ def test_branch_the_mode_switch_relayouts_and_never_drops_a_window(tmp_path, mon
     assert ws.wm.root_ctx.layout is ws.layout
 
 
+def test_a_wifi_glyph_coming_and_going_moves_and_rebuilds_no_window(tmp_path):
+    """The status cluster laying out other icons (`WindowedWM.status_relayout`)
+    resolves the bars again with every window kept: a Wi-Fi link that comes
+    or goes beside an open Editor rebuilds none of the desk's windows."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    wins = _desk_with_three(ws, drv)
+    shown = ws.status_shown()
+    ws.wifi.connect("Home WiFi", "pw")
+    drv.frame(1 / 30)
+    assert ws.status_shown() != shown and ws.look.status_laid == ws.status_shown()
+    ws.wifi.radio_off()
+    drv.frame(1 / 30)
+    assert ws.look.status_laid == ws.status_shown() == shown
+    assert {k: ws.wm.windows[k] for k in ws.wm.z_order} == wins
+    assert ws.wm.root_ctx.layout is ws.layout
+
+
 def test_branch_focus_and_sync_windows_come_back_as_parked(tmp_path):
     ws = _ws(tmp_path)
     drv = _drv(ws)
@@ -3257,7 +3317,7 @@ def _tap_widget(ws, drv, name):
 
 def test_a_widget_tap_opens_its_popover_at_its_cell(tmp_path):
     ws, drv = _popover_desk(tmp_path)
-    for name in ("clock", "wifi", "battery", "menu"):
+    for name in ("clock", "control", "menu"):
         _tap_widget(ws, drv, name)
         drv.frame(1 / 30)
         m = ws.sysmenu
@@ -3287,11 +3347,11 @@ def test_a_tap_outside_closes_the_popover_and_reaches_nothing(tmp_path):
 def test_b_esc_and_home_close_the_popover(tmp_path):
     ws, drv = _popover_desk(tmp_path)
     for key in ("b", "stop", "home"):
-        ws.widget_tap("battery")
+        ws.widget_tap("control")
         assert ws.sysmenu.open
         ws.sysmenu_layer.handle_input(_Key(key))
         assert not ws.sysmenu.open, key
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     esc = _Key(None)
     esc.last_key = esc.typed = 27
     ws.sysmenu_layer.handle_input(esc)
@@ -3313,13 +3373,13 @@ def test_one_popover_at_a_time(tmp_path):
 def test_the_wifi_popover_releases_the_radio_on_every_close(tmp_path):
     ws, drv = _popover_desk(tmp_path)
     closes = (
-        lambda: _tap_widget(ws, drv, "wifi"),                         # the anchor
+        lambda: ws.widget_tap("wifi"),                                # its opener again
         lambda: drv.click(5, ws.sys_canvas.h - 5),                    # outside
         lambda: ws.sysmenu_layer.handle_input(_Key("b")),            # B
         lambda: ws.sysmenu_layer.handle_input(_Key("home")),         # HOME
     )
     for close in closes:
-        _tap_widget(ws, drv, "wifi")
+        ws.widget_tap("wifi")                   # the control center's Wi-Fi row's way
         drv.frame(1 / 30)
         assert ws.sysmenu.widget == "wifi"
         assert ws.leases.holders() == ["settings"] and ws.wifi.radio is True
@@ -3360,9 +3420,9 @@ def test_a_popover_change_paints_its_rect_alone(tmp_path):
     ring = _Ring(ws, 1)
     ring.settle(drv)
     win = ws.wm.windows["calc"].content_rect()
-    for step, marks in ((lambda: ws.widget_tap("battery"), [win]),
+    for step, marks in ((lambda: ws.widget_tap("control"), [win]),
                         (lambda: ws.sysmenu_layer.handle_input(_Key("down")), []),
-                        (lambda: ws.widget_tap("battery"), [win])):
+                        (lambda: ws.widget_tap("control"), [win])):
         rect = ws.wm._pop_rect() if ws.sysmenu.open else None    # the card's drop with it
         damage.clear()
         step()
@@ -3474,13 +3534,13 @@ def test_a_popover_swapped_back_within_its_debts_leaves_no_card(tmp_path, n, gap
     calendar card left under the battery's, no old battery card under its
     new snapshot."""
     ws, drv, ring = _ring_desk(tmp_path, n)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     ring.settle(drv)
     ws.close_popover()
     ws.widget_tap("clock")
     ring.settle(drv, gap)
     ws.close_popover()
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     ring.settle(drv)
     assert list(ring.bufs) == ring.full(drv)
     ws.close_popover()
@@ -3496,7 +3556,7 @@ def test_the_calendar_swapped_for_the_battery_in_one_step(tmp_path):
     ws.widget_tap("clock")
     ring.settle(drv)
     ws.close_popover()
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     assert ring.settle(drv) == ["pop"] * 3
     assert list(ring.bufs) == ring.full(drv)
 
@@ -3711,7 +3771,7 @@ def _game_only_moved(ws, drv, ring, over=None):
 
 def test_the_fit_check_releases_a_closed_popovers_snapshots(tmp_path):
     ws, drv = _popover_desk(tmp_path)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     for _ in range(3):
         drv.frame(1 / 30)
     wm = ws.wm
@@ -3720,7 +3780,7 @@ def test_the_fit_check_releases_a_closed_popovers_snapshots(tmp_path):
     while wm.release_cache():
         pass
     assert wm._pop_slots[wm._pop_cur][0] is snap         # live: kept
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     for _ in range(3):
         drv.frame(1 / 30)
     while wm.release_cache():
@@ -4653,6 +4713,142 @@ def test_a_repeated_frame_counts_for_the_desk_and_window_streaks(tmp_path):
     assert seen == ring.full(drv)
 
 
+def test_a_tap_after_a_strip_change_and_its_repeats_draws_no_chrome(tmp_path):
+    """The strip changes (a window opens, a page brings its title), the
+    frames after it repeat it into the other buffers, and they count for
+    the chrome as they do for the desk: the next tap's frames draw the
+    window's content alone -- no frame, no strip, no desk restore -- and
+    every buffer ends as whole repaints leave it."""
+    import ui_draw
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    ws.open_settings()
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    win = wm.windows["settings"]
+    cx, cy, cw, ch = win.content_rect()
+    drawn = []
+    real_frame, real_restore = ui_draw.frame, wm._blit_backdrop_cache
+    ui_draw.frame = lambda *a: drawn.append("chrome") or real_frame(*a)
+    wm._blit_backdrop_cache = lambda: drawn.append("desk") or real_restore()
+    try:
+        drv.touch(cx + cw // 2, cy + ch - 4)      # the page's empty foot
+        ring.frame(drv)
+        drv.touch_up()
+        ring.settle(drv)
+    finally:
+        ui_draw.frame = real_frame
+        del wm._blit_backdrop_cache
+    assert drawn == []
+    assert win._chrome_streak == wm.retained_n()
+    assert list(ring.bufs) == ring.full(drv)
+
+
+def test_a_banner_that_goes_takes_a_whole_frame_and_the_next_tap_no_desk(tmp_path):
+    """A window opens under an unlock's banner (an app's first open on a
+    fresh console): the desk moves under it, so no frame of it caches the
+    desk. The frame after the banner goes is a change -- the desk renders
+    whole and is cached again, never a copy of the banner's last frame --
+    its repeats bring the other buffers to it, and the next tap's frames
+    restore no desk and draw no chrome."""
+    import ui_draw
+    from widgets import _ticks_ms
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    ws.notices.achievement_unlocked(("You found a badge!", "First Steps", "trophy", False))
+    ws.toast_until = _ticks_ms() + 60000      # up however slow the frames run
+    ws.open_settings()
+    assert set(ring.settle(drv, 4)) == {"full"}
+    assert not wm._backdrop_valid
+    ws.toast_until = _ticks_ms() - 1          # its time is up
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    assert wm._backdrop_valid and wm._desk_streak == wm.retained_n()
+    assert list(ring.bufs) == ring.full(drv)
+    ring.settle(drv)
+    win = wm.windows["settings"]
+    cx, cy, cw, ch = win.content_rect()
+    drawn = []
+    real_frame, real_restore = ui_draw.frame, wm._blit_backdrop_cache
+    ui_draw.frame = lambda *a: drawn.append("chrome") or real_frame(*a)
+    wm._blit_backdrop_cache = lambda: drawn.append("desk") or real_restore()
+    try:
+        drv.touch(cx + cw // 2, cy + ch - 4)
+        ring.frame(drv)
+        drv.touch_up()
+        ring.settle(drv)
+    finally:
+        ui_draw.frame = real_frame
+        del wm._blit_backdrop_cache
+    assert drawn == []
+    assert list(ring.bufs) == ring.full(drv)
+
+
+def test_a_banner_whose_time_runs_out_mid_frame_is_not_repeated(tmp_path, monkeypatch):
+    """The banner's time runs out after a frame's stack is built (it draws
+    the banner) and before the WM asks whether the desk moves: the frame's
+    one answer is the stack's, so the desk moved, the frame after it is a
+    change and every buffer ends without the banner -- never a frame that
+    drew it, repeated into the other buffers."""
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    now = [100000]
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None) or ""
+        if "/runtime/" in f.replace("\\", "/") and hasattr(mod, "_ticks_ms"):
+            monkeypatch.setattr(mod, "_ticks_ms", lambda: now[0])
+    ws.notices.achievement_unlocked(("You found a badge!", "First Steps", "trophy", False))
+    ws.toast_until = now[0] + 1000
+    ws.open_settings()
+    assert set(ring.settle(drv, 4)) == {"full"}
+    real = wm.desk_moves
+
+    def crossing(dt):
+        now[0] = ws.toast_until               # its time is up, mid-frame
+        return real(dt)
+    monkeypatch.setattr(wm, "desk_moves", crossing)
+    assert ring.frame(drv) == "full"
+    assert wm.cache_sig & 32                  # the frame drew the banner
+    monkeypatch.setattr(wm, "desk_moves", real)
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    assert list(ring.bufs) == ring.full(drv)
+
+
+def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path):
+    """The desk's cache is a glass-sized buffer; where a board's memory
+    refuses it, the desk renders live -- but only until a window opens or
+    closes, when the capture is tried once more, never on every frame and
+    never given up for the session (a Guition P4's PSRAM in pieces after a
+    relayout dropped the cache cost every later frame its desk, 85 ms)."""
+    ws, drv, ring = _scrim_desk(tmp_path, windows=True)
+    wm = ws.wm
+    rc = ws.sys_canvas
+    real = rc.new_layer
+    asks = []
+
+    def short(w, h, *a, **k):
+        if (w, h) == (rc.w, rc.h):
+            asks.append((w, h))
+            raise MemoryError("memory allocation failed")
+        return real(w, h, *a, **k)
+    rc.new_layer = short
+    try:
+        wm.drop_backdrop()
+        wm._backdrop_valid = False
+        ws.mark_dirty()
+        ring.settle(drv)
+        ws.mark_dirty()
+        ring.settle(drv)
+        assert len(asks) == 1                      # once, not every frame
+        assert not wm._backdrop_valid and not wm._backdrop_unsupported
+    finally:
+        del rc.new_layer
+    wm.close_window_kind("calc")                   # what is free moved
+    ring.settle(drv)
+    assert wm._backdrop_valid
+    ws.mark_dirty()
+    ring.settle(drv)
+    assert list(ring.bufs) == ring.full(drv)
+
+
 def test_a_calm_desk_pays_its_buffers_debt_and_then_rests(tmp_path):
     """After a change every other buffer is owed it: a calm desk pays them
     at once, each the last painted frame repeated (its buffer copied, §14.6),
@@ -4663,9 +4859,9 @@ def test_a_calm_desk_pays_its_buffers_debt_and_then_rests(tmp_path):
     assert ring.settle(drv) == ["full", "repeat", "repeat"]
     assert ring.settle(drv) == []
     assert len(set(ring.bufs)) == 1
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     assert ring.settle(drv) == ["pop"] * 3
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     ring.settle(drv)
     ws.pointer.visible = True
     ws.mark_dirty()
@@ -4720,22 +4916,24 @@ def _pause_key(ws, name):
 @pytest.mark.parametrize("window", [True, False])
 def test_the_pause_menu_rides_over_its_paused_playtest(tmp_path, window):
     """Over a playtest paused in its window, or a desk play paused full
-    screen: the open, each move and the Options page are the popover's
-    frames alone, the close puts the snapshot back under the resumed game's
-    quiet frames, and after each step every buffer holds the bytes the
-    whole-repaint path leaves."""
+    screen: the open, each move and the Options page (full screen, where
+    the card has one) are the popover's frames alone, the close puts the
+    snapshot back under the resumed game's quiet frames, and after each
+    step every buffer holds the bytes the whole-repaint path leaves."""
     ws, drv, ring = _pause_desk(tmp_path / "ride", window=window)
     ref, rdrv, rring = _pause_desk(tmp_path / "ref", ride=False, window=window)
     copies = []
     real = ws.sys_canvas.copy_last
     ws.sys_canvas.copy_last = lambda *r: copies.append(r) or real(*r)
-    # full screen the card has Play in a window, one more row above Options
-    down = 2 if window else 3
+    # in a window the desk's bar is there and the card has no Options; full
+    # screen it has Play in a window and Options, three rows down
+    options = () if window else (
+        lambda w: _pause_key(w, "a"),                  # Options: a card of its own size
+        lambda w: _pause_key(w, "b"))                  # back to the menu
     steps = ((lambda w: w.pause.show(),)
-             + (lambda w: _pause_key(w, "down"),) * down
-             + (lambda w: _pause_key(w, "a"),          # Options: a card of its own size
-                lambda w: _pause_key(w, "b"),          # back to the menu
-                lambda w: _pause_key(w, "up"),
+             + (lambda w: _pause_key(w, "down"),) * (2 if window else 3)
+             + options
+             + (lambda w: _pause_key(w, "up"),
                 lambda w: w.mark_dirty(),  # a whole frame under it...
                 lambda w: _pause_key(w, "down")))      # ...and the next move still rides
     whole = len(steps) - 2
@@ -5170,3 +5368,171 @@ def test_every_window_buffer_retains_one_frame(tmp_path):
     bufs = {k: w.buf for k, w in ws.wm.windows.items() if w.buf is not None}
     assert {"settings", "projects"} <= set(bufs), sorted(bufs)
     assert {k: b.RETAINED_FRAMES for k, b in bufs.items()} == dict.fromkeys(bufs, 1)
+
+
+def test_the_wifi_popovers_back_tells_the_wm_and_a_window_tap_lands(tmp_path):
+    """B in the bar's Wi-Fi popover closes it through the console's one
+    door (`close_popover`), so the WM is told: a closed popover the WM still
+    held open took every later frame's popover-only stack, and a tap on a
+    window's row under the compositor's cursor plane (no drawn cursor holds
+    a frame off still) never reached its page (#84: the tap monkey's dead
+    Settings rows, 2026-12-02)."""
+    ws, drv = _popover_desk(tmp_path)
+    ws.cursor_drawn = lambda: False
+    ring = _Ring(ws, 3)
+    ws.open_settings()
+    ring.settle(drv)
+    ws.widget_tap("wifi")
+    ring.settle(drv, 3)
+    assert ws.sysmenu.open
+    ws.settings_layer._wifi_back(True)
+    ring.settle(drv, 4)
+    assert not ws.sysmenu.open and ws.wm._pop_cur is None
+    win = ws.wm.windows["settings"]
+    cx, cy, _cw, _ch = win.content_rect()
+    b = ws.settings_layer.ui_host().box("tz")
+    drv.click(cx + b[0] + b[2] // 2, cy + b[1] + b[3] // 2)
+    for _ in range(3):
+        ring.frame(drv)
+    assert ws.settings_layer.page == "tz", ring.stacks
+
+
+def test_a_window_with_no_memory_for_its_buffer_is_refused_not_retried(tmp_path):
+    """A window whose content buffer finds no memory, even after a
+    collection, is refused: its kind closes, the person is told once, and
+    the frames after it run (a MemoryError raised on every frame left the
+    Guition P4 drawing nothing and taking no tap). With the memory back,
+    it opens."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    drv.frame(1 / 30)
+    root = ws.wm.root_canvas
+    told = []
+    say = ws.notices.notice
+    ws.notices.notice = lambda title, sub="", kind="ok", ms=6000: (told.append(title),
+                                                                  say(title, sub, kind, ms))
+
+    def no_room(w, h):
+        raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+
+    root.new_layer = no_room
+    ws.open_settings()
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert "settings" not in ws.wm.windows
+    assert ws.wm.z_order == []
+    assert told == ["Not enough memory"]
+    del root.new_layer
+    ws.open_settings()
+    drv.frame(1 / 30)
+    assert ws.wm.z_order == ["settings"]
+
+
+def _told(ws):
+    told = []
+    say = ws.notices.notice
+    ws.notices.notice = lambda title, sub="", kind="ok", ms=6000: (told.append(title),
+                                                                  say(title, sub, kind, ms))
+    return told
+
+
+def _settings_window(tmp_path):
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    drv.frame(1 / 30)
+    ws.open_settings()
+    for _ in range(4):
+        drv.frame(1 / 30)
+    return ws, drv, ws.wm.windows["settings"]
+
+
+def test_a_maximise_with_no_room_comes_back_as_it_was_and_keeps_drawing(tmp_path):
+    """A maximise whose full-screen buffer finds no memory, even with the
+    WM's caches given back, puts the window back where it stood at the
+    size it had, its buffer made again at that size: the person is told
+    once, its content draws again, and the frames after it run (on the
+    Guition P4 a refused buffer left Settings with no context and every
+    frame raising)."""
+    ws, drv, win = _settings_window(tmp_path)
+    rect = (win.x, win.y, win.w, win.h)
+    bw, bh = win.buf.w, win.buf.h
+    root = ws.wm.root_canvas
+    told = _told(ws)
+    made = root.new_layer
+
+    def small_only(w, h):
+        if w * h > bw * bh:
+            raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+        return made(w, h)
+
+    root.new_layer = small_only
+    ws.wm.toggle_max(win)
+    assert not win.full() and (win.x, win.y, win.w, win.h) == rect
+    assert win.buf is not None and win.ctx is not None
+    assert (win.buf.w, win.buf.h) == (bw, bh)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert told == ["Not enough memory"]
+    assert ws.wm.windows.get("settings") is win and not win.minimized
+    assert not win._buf_stale, "its content was not drawn again"
+    del root.new_layer
+    ws.wm.toggle_max(win)
+    drv.frame(1 / 30)
+    assert win.full() and win.buf.w == root.w
+
+
+def test_a_window_buffer_takes_the_wms_caches_back_before_it_is_refused(tmp_path):
+    """Where the glass has no room for a window's buffer, the caches the WM
+    holds (the overlays' snapshots, the home's retained frame, the drag
+    backdrop) go back one at a time and the buffer is asked again: the
+    maximise lands with nobody told."""
+    ws, drv, win = _settings_window(tmp_path)
+    wm = ws.wm
+    root = wm.root_canvas
+    told = _told(ws)
+    made = root.new_layer
+    freed = []
+    release = wm.release_cache
+
+    def counted():
+        got = release()
+        freed.append(got)
+        return got
+
+    wm.release_cache = counted
+
+    def after_a_release(w, h):
+        if not any(freed):
+            raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+        return made(w, h)
+
+    root.new_layer = after_a_release
+    wm.toggle_max(win)
+    del root.new_layer
+    assert any(freed)
+    assert win.full() and win.buf.w == root.w
+    drv.frame(1 / 30)
+    assert told == []
+
+
+def test_a_window_with_no_room_at_either_size_closes_and_the_frames_run(tmp_path):
+    """A resize whose buffer finds no room at the new size nor at the old
+    one hides the window and closes it at the frame's end, the person told
+    once; no frame raises after it."""
+    ws, drv, win = _settings_window(tmp_path)
+    root = ws.wm.root_canvas
+    told = _told(ws)
+
+    def no_room(w, h):
+        raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+
+    root.new_layer = no_room
+    ws.wm.toggle_max(win)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    del root.new_layer
+    assert "settings" not in ws.wm.windows
+    assert told == ["Not enough memory"]
+    ws.open_settings()
+    drv.frame(1 / 30)
+    assert "settings" in ws.wm.windows

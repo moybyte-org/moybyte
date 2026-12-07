@@ -1,5 +1,6 @@
 // The core carts and the removal record: moy_removed.h has the contract.
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

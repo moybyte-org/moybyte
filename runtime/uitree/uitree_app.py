@@ -76,8 +76,8 @@ class Engine(S.Builder):
         self.files = files
         self.covers = getattr(env, "covers", None)   # image.cart's pictures (cover_cache.CoverPictures)
         self.pics = None                # the picture engine, made at the first picture a frame draws
-        self.calls = 0                  # handler runs this frame: actions, hooks, timers, posts, work steps
-        self.frame_calls = []
+        self.calls = 0                  # handler runs since the last paint counted them: actions, hooks, timers,
+        self.frame_calls = []           # posts, work steps, a host's feed before the frame; each paint's count (host)
         self.work_run = {}              # work name -> [first frame, frames, steps, ms, over, wrote]
         self.frame_no = 0
         self.drafts = {}                # a commit field's key -> its text until it is written
@@ -237,6 +237,7 @@ class Engine(S.Builder):
         self.pages = self.pages[:1]
         self.openers = []
         self.shown_due = False
+        self.arg_due, self.page_rows = None, {}
         self._ui.reset()
         self.root = None
         self.want_focus = None          # a fresh visit: no focus, cur or row order carried over
@@ -256,9 +257,13 @@ class Engine(S.Builder):
         self.root = None
 
     def forget(self):
-        """Everything the page holds for a visit let go (the C engine's store
-        too): as `close` here."""
+        """Everything the page holds let go: its built tree, its decoded
+        pictures (the picture engine is made again at the next picture a
+        frame draws), and the C engine's store too."""
         self.close()
+        pics, self.pics = self.pics, None
+        if pics is not None:
+            pics.release()
 
     _started = False        # the frame's start ran in its hosted phase
 
@@ -268,7 +273,6 @@ class Engine(S.Builder):
         """The frame's start: its posts and the timers due, before anything
         is placed."""
         self.frame_no += 1
-        self.calls = 0
         self._posts()
         self.clock += int(dt * 1000)
         if self.timers:
@@ -321,8 +325,15 @@ class Engine(S.Builder):
         action answering it runs now, as one commit, when it is on offer.
         True when one ran."""
         a = self.role_action(role)
-        if a is None or not a.can():
+        if a is None:
             return False
+        self._bind()
+        was, _NOW.app = _NOW.app, self      # its `when` reads the app's state
+        try:
+            if not a.can():
+                return False
+        finally:
+            _NOW.app = was
         self.run_action(a, self.args_for(a), "role %s" % role)
         self._damage.all()
         return True
@@ -380,6 +391,11 @@ class Engine(S.Builder):
         if self._ui.point(px, py, click):
             self._damage.all()
         return True
+
+    def context(self, px, py):
+        """A secondary press at (px, py) on a canvas that takes the pointer:
+        its "menu" event (`uitree_c.CEngine.context`). True where it took it."""
+        return False
 
     def has_page(self):
         was, _NOW.app = _NOW.app, self      # a size class (@desk) reads the app's
@@ -465,14 +481,22 @@ class App(AppLayer):
     def close(self):
         self.engine.close()
 
+    def content(self, cv, win=None):
+        """The rect of canvas `cv` the page draws in: under the bar, where
+        the app has the whole screen; `win` the surface's `windowed()` where
+        the caller read it already (the frame reads each row once)."""
+        fs = max(1, getattr(cv, "font_scale", 1))
+        if win is None:
+            win = self._surf.windowed()
+        cs = max(fs, self._surf.chrome_scale() or fs)
+        return content_of(cv.w, cv.h, 0 if win else bar_rows(cs))
+
     def draw(self, dt):
         cv = self._surf.canvas()
         th = self._theme.colors()
         desk = metric_class() == DESK
         win = self._surf.windowed()
-        fs = max(1, getattr(cv, "font_scale", 1))
-        cs = max(fs, self._surf.chrome_scale() or fs)
-        content = content_of(cv.w, cv.h, 0 if win else bar_rows(cs))
+        content = self.content(cv, win)
         ground_round(cv, content, th["panel"])
         self.engine.hosted(dt, cv, th, content, desk)
         self.engine._ui.begin(cv, th, content, desk, win)
@@ -486,6 +510,31 @@ class App(AppLayer):
 
     def page_host(self):
         return self.engine._ui
+
+    def takes_char(self, ch):
+        return self.engine.takes_char(ch)
+
+    _on_canvas = False          # the last secondary press was a canvas's "menu" event
+
+    def context(self, x, y):
+        """A secondary press: a canvas's under it, handed its "menu" event,
+        else the page's stop there (`Layer.context`)."""
+        self._on_canvas = self.engine.context(x, y)
+        return self._on_canvas or AppLayer.context(self, x, y)
+
+    def context_menu(self):
+        """The menu of what has focus: the action answering `role:menu`
+        (the canvas's own where the press was a canvas's), a press held on
+        it ending untapped where one opened (a long press's)."""
+        if self._on_canvas:
+            return True
+        if not self.engine.role("menu"):
+            return False
+        self.engine._ui.press_end()
+        return True
+
+    def pad_roles(self):
+        return self.engine.pad_roles()
 
     def moved(self):
         """The page owes a frame (its band drawn before its focus landed): a

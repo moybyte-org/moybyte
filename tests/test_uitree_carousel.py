@@ -25,7 +25,7 @@ import uitree_parity as P  # noqa: E402
 def live(tmp_path, monkeypatch, request):
     """A workstation with the fixture open, its page built or loaded compiled
     (tools/uitree_compile.py): its driver, its engine, its host and the tiles
-    each frame hands the front end (picture, r)."""
+    each frame hands the picture body (picture, r)."""
     import uitree_aot
     import uitree_c
     import uitree_carousel as F
@@ -44,13 +44,17 @@ def live(tmp_path, monkeypatch, request):
             return r
         monkeypatch.setattr(uitree_c.CEngine, "_load", _load)
     tiles = []
-    was = uitree_c.CEngine._pic
+    was = uitree_c.CEngine.bind_draws
 
-    def pic(self, node, p, r):
-        if r is not None and r[8] & 2:
-            tiles.append((p, tuple(r[k] for k in range(12))))
-        return was(self, node, p, r)
-    monkeypatch.setattr(uitree_c.CEngine, "_pic", pic)
+    def bind_draws(self, x):
+        was(self, x)
+        if self.pictures is None:
+            def pic(node, p, r):
+                if r is not None and r[8] & 2:
+                    tiles.append((p, tuple(r[k] for k in range(12))))
+                return x.pics_card(node, p, r)
+            x.on_pic(pic)
+    monkeypatch.setattr(uitree_c.CEngine, "bind_draws", bind_draws)
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     ws.pointer.visible = False
     app = P.host(ws, F.layer(uitree_c.CEngine), cart=True)

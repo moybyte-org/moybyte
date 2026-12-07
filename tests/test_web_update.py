@@ -5,7 +5,7 @@ The Zero has no screen, so the browser console it serves IS its screen -- and
 sealed JSON routes on the SHARED webhost plus two backends behind them, and
 the split between those two is the whole design:
 
-  * a board WITH GLASS hands the glass back. `moy_webhost.ConsoleUpdate` turns
+  * a board WITH GLASS hands the glass back. `cw.ConsoleUpdate` turns
     wasm mode off and opens the board's own update screen, which has installed
     a chunk per painted frame since #53 and takes its two confirms there. The
     browser starts NOTHING, so no second driver for one OtaUpdater exists, and
@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "device"))
 sys.path.insert(0, str(ROOT / "runtime"))
 
 import moy_webhost                                                # noqa: E402
+import console_webhost as cw                                      # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 import host_app                                                   # noqa: E402
@@ -92,7 +93,7 @@ def _host(ws, tmp_path, gate=None):
     starts from a stopped one."""
     moy_webhost.moy_net.web_stop()
     h = moy_webhost.WebHost(str(tmp_path / "carts"), str(tmp_path / "web"),
-                            with_sd=gate, update=moy_webhost.ConsoleUpdate(ws))
+                            with_sd=gate, update=cw.ConsoleUpdate(ws))
     return h
 
 
@@ -208,18 +209,9 @@ def _parked(ws, host):
     screen -- the state every request in this section arrives in, and the one
     that made a browser-driven install impossible: the update screen is not up,
     so nothing would have advanced it."""
-    import socket
-    for attempt in range(5):            # a free port can be taken before the bind
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        host.port = s.getsockname()[1]
-        s.close()
-        try:
-            host.start(ip="127.0.0.1")
-            break
-        except OSError:
-            if attempt == 4:
-                raise
+    from net_ports import free_port
+    host.port = free_port()
+    host.start(ip="127.0.0.1")
     assert host.serving
     ws.webhost = host
     ws.web.park()
@@ -433,9 +425,9 @@ def test_every_board_is_wired_by_make_webhost(tmp_path):
     piece in place and the T-Deck still did not have it, because the one
     per-board line was never written there."""
     ws = _ws(tmp_path)
-    h = moy_webhost.make_webhost(ws, str(tmp_path / "carts"),
+    h = cw.make_webhost(ws, str(tmp_path / "carts"),
                                  str(tmp_path / "web"))
-    assert isinstance(h.update, moy_webhost.ConsoleUpdate)
+    assert isinstance(h.update, cw.ConsoleUpdate)
     assert h.update.status()["screen"] is True
 
 
@@ -445,7 +437,7 @@ def test_the_two_backends_are_not_one_behind_a_flag():
     because the argument list is where the claim about the hardware lives, and
     a flag would hide it. The same holds here: one backend opens a screen and
     the other writes flash, and they share exactly the wire document."""
-    src = (ROOT / "device" / "moy_webhost.py").read_text()
+    src = (ROOT / "device" / "console_webhost.py").read_text()
     assert "class ConsoleUpdate" in src
     zero = (ROOT / "device" / "zero_host.py").read_text()
     assert "class ZeroUpdate" in zero

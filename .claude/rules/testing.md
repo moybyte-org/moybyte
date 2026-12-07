@@ -21,26 +21,28 @@ paths:
   host's one library built under AddressSanitizer (`MOYHOST_ASAN`,
   `runtime/host/host_native.py`), so a write into a freed or overrun buffer stops at
   the access with where the memory was freed, serially and every time, instead
-  of corrupting the heap for a later test to die on. CI does not run it.
+  of corrupting the heap for a later test to die on. Preflight does not run it.
 
-- **The hosted console has a CI net, and its skips have TEETH.**
+- **The hosted console's browser suites have one net, and their skips have TEETH.**
   The `tests/test_web_*_e2e.py` suites (sync, persist, p8, update, store, wasm) are
   the only checks that drive the wasm head in real headless Chrome; all are
-  gated on `MOYBYTE_WEB_E2E` and are run by `.github/workflows/web-e2e.yml` (on
-  master's push and a fork PR, path-filtered; every night on dev
-  (`nightly.yml`), a test signal; on demand; sharing firmware-build.yml's wasm cache). Prerequisites resolve through
-  `tests/web_e2e.py`, which warns and skips on a bench but FAILS under
-  `CI`/`MOYBYTE_REQUIRE_WEB_E2E` — same doctrine as `MOYBYTE_REQUIRE_UNIX_MP`.
-  A skip is the right answer to a missing emsdk build on a laptop and the wrong
-  one in a job that asked for the suite, so the workflow also refuses a run in
-  which nothing ran.
+  gated on `MOYBYTE_WEB_E2E`. No GitHub workflow runs anything (GitHub flagged
+  the organisation on 2026-11-28), so `tools/preflight.sh`'s browser lane is
+  their only run: `--web` forces it, and a change under the paths
+  `web_touched` lists runs it without asking. It reads the suites from
+  `.github/workflows/web-e2e.yml`'s drive step, which stays the list of record.
+  Prerequisites resolve through `tests/web_e2e.py`, which warns and skips on a
+  bench but FAILS under `CI`/`MOYBYTE_REQUIRE_WEB_E2E` (which the lane sets) —
+  same doctrine as `MOYBYTE_REQUIRE_UNIX_MP`. A skip is the right answer to a
+  missing emsdk build on a laptop and the wrong one in a run that asked for
+  the suite, so the lane also fails a run that skipped anything.
 
 - **The p8 importer is tested UPSTREAM, and this repo does not download carts.**
   `make -C libmoy p8-carts` in moy-spec imports a corpus of real BBS carts and
   runs each through `run_cart` — the real C console — ratcheted against
   `conformance/p8_carts_expected.json`, downloaded by hand from the links in
   `conformance/p8_corpus.json`. The BBS's terms ask that no script fetch from
-  it, so CI does not run that gate; moy-spec's `make test` does, on the carts a
+  it, so no automated gate runs it; moy-spec's `make test` does, on the carts a
   person has downloaded. That is where the porter lives and where a porter bug
   should turn red.
   - **Owner call 2026-09-01: moybyte owns none of that.** Real PICO-8 carts are
@@ -76,7 +78,9 @@ paths:
 - **On-glass testing is ONE suite, `tests/glass`, for every board**
   (`docs/testing_2026-12.md` §4). It runs on the board `MOYBYTE_GLASS_BOARD`
   names (its `[board] ota` id) at `MOYBYTE_GLASS_PORT`, sharing one session
-  in the conftest's module ORDER, leaving the board where it found it; a host
+  in the conftest's module ORDER, leaving the board where it found it (its
+  pushes taken off, its consent records given back: a check that leaves an
+  App permissions switch turned fails the session, `on_glass.take_consent`); a host
   run names none and does not collect it (`tests/conftest.py`). A check says
   what it needs (`@glass.needs("wasm")`, `@glass.check("touch")`), and the
   board's capability set (`tools/board_caps.py`, read from its board.toml)
@@ -133,7 +137,9 @@ paths:
     takes raw bytes — is the ONLY cart-push transport, so an image that predates
     it is refused by `tools/push_cart.py` rather than pushed slowly. Board
     extras arrive as a handler dict, `py` scope extras via `env`. Assertions
-    read console STATE (`state` is one-line JSON), not pixels; `swipe` goes
+    read console STATE (`state` is one-line JSON), not pixels, and a poll
+    asks for the fields it waits on (`state cart,stack`, `P4Board.state(keys=)`:
+    the whole snapshot's line, kilobytes, is most of its round trip); `swipe` goes
     through the real pointer feed; `py` evals against the live console between
     frames. `tests/test_tools_smoke.py` holds every tool's verbs to that list.
   - **`quit` exits the DESKTOP to the REPL, not the running cart**

@@ -619,7 +619,7 @@ def test_a_store_with_no_room_stops_the_upload_plainly_and_on_screen(
     ch.run(ws, "recv %d 512 %s" % (len(EVERY_BYTE), dst))
     said = _said(capsys)
     assert said[-1] == "RECV ERR store full after 512 of %d bytes" % len(EVERY_BYTE)
-    assert ws.noted == [("CAN'T ADD CART", "the store is full", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
     assert not (tmp_path / "main.aot.new").exists()
 
 
@@ -1053,7 +1053,7 @@ def test_a_failure_at_the_payload_rate_is_said_there_before_going_back(
             2000000) in host.said
     assert host.mod.rate == 115200
     assert host.raw.data == bytearray()
-    assert ws.noted == [("CAN'T ADD CART", "the store is full", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
     assert not (tmp_path / "main.aot.new").exists()
 
 
@@ -1555,7 +1555,7 @@ def test_a_full_store_is_said_plainly_to_moy_push_and_on_screen(tmp_path, capsys
     pump(ws, ch, stdin)
     said = _said(capsys, "moy-")
     assert said[0] == "moy-ok" and said[1].startswith("moy-err big.moy/main.wasm: store full")
-    assert ws.noted == [("CAN'T ADD CART", "the store is full", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
     assert not list(tmp_path.rglob("*.new"))
 
 
@@ -1760,3 +1760,93 @@ def test_open_wifi_opens_settings_at_its_wifi_page(capsys, tmp_path):
     ch.run(ws, "open wifi")
     assert "REMOTE open wifi" in capsys.readouterr().out
     assert ws.settings_layer.showing("wifi") is True
+
+
+class FakeKernel:
+    def __init__(self, tasks, bands=None):
+        self._tasks = tasks
+        self._bands = bands
+
+    def tasks(self):
+        return self._tasks
+
+    def bands(self):
+        return self._bands
+
+
+class FakeMoycore:
+    def __init__(self, sram_live):
+        self.sram_live = sram_live
+
+    def alloc_stats(self):
+        return (self.sram_live, 0, 0, 0, 0, 0, 0)
+
+
+def test_the_sram_line_names_the_part_each_task_and_block_holds():
+    """Each task's internal stack and control block goes to the part its
+    name says, the flush's bounce slots to the display, a Lua run's internal
+    bytes to the VM; what the heap holds beyond the named heap blocks is
+    `unnamed`, and a static stack (not a heap block) is its part's without
+    being taken from the heap's used bytes."""
+    esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
+    k = FakeKernel([("wifi", 6144, 6500, True), ("usb_lib", 3072, 350, True),
+                    ("moy_audio", 4096, 4450, True), ("moy_lcd_feed", 4096, 4450, True),
+                    ("mp_task", 16384, 16700, True), ("moy_loop", 8192, 8550, True),
+                    ("IDLE0", 1536, 1900, False), ("moy_svc", 8192, 350, True)],
+                   bands=2 * 9600)
+    from runtime.boot.dev_channel import sram_line, sram_parts
+    got = sram_parts(esp, k, FakeMoycore(30000))
+    assert got["parts"]["radio"] == 6500
+    assert got["parts"]["display"] == 4450 + 19200
+    assert got["parts"]["vm"] == 16700 + 30000
+    assert got["parts"]["kernel"] == 8550 + 350
+    assert got["parts"]["system"] == 1900
+    held = 6500 + 350 + 4450 + 4450 + 16700 + 8550 + 350 + 19200 + 30000
+    assert got["unnamed"] == 300000 - 50000 - held
+    line = sram_line(esp, k, FakeMoycore(0))
+    assert line.startswith("SRAM total=300000 free=50000 largest=15000 low=13000 ")
+    assert " tasks=wifi:radio:6500," in line and "IDLE0:system:1900" in line
+
+
+def test_a_part_the_board_lacks_reads_a_dash_and_off_a_board_the_line_is_one(monkeypatch):
+    """USB and audio are parts only where their module is built; the display
+    only where a flush or a display task is; off a board there is no line."""
+    import sys
+    from runtime.boot.dev_channel import sram_line
+    for name in ("moy_usb", "moy_usbdisk", "moy_audio"):
+        monkeypatch.setitem(sys.modules, name, None)    # not built
+    assert sram_line(None, None, None) == "SRAM -"
+    esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
+    line = sram_line(esp, FakeKernel([("mp_task", 16384, 16700, True)]), None)
+    assert " usb=- audio=- display=- " in line, line
+
+
+def test_the_start_says_when_the_app_began_and_the_glass_was_lit(monkeypatch):
+    """`state`'s `start` carries the two times before the VM: `app`, when
+    app_main began after a power-on (None after any other reset: the RTC's
+    clock runs on), and `lit`, first light; None on a kernel without them."""
+    from runtime.dev_channel import kernel_start
+    k = types.SimpleNamespace(stamps=lambda: (0, 438, 1497, 3573, 5169, 5499),
+                              start=lambda: "boot", app=lambda: 1165, lit=lambda: 438)
+    monkeypatch.setitem(sys.modules, "moy_kernel", k)
+    got = kernel_start()
+    assert (got["app"], got["lit"], got["total"], got["anim"]) == (1165, 438, 5499, None)
+    monkeypatch.setitem(sys.modules, "moy_kernel", types.SimpleNamespace(
+        stamps=k.stamps, start=k.start))
+    got = kernel_start()
+    assert got["app"] is None and got["lit"] is None
+
+
+def test_boot_play_parts_name_the_kernels_figures():
+    """moy_kernel.boot_play's tuple, named (native/moy_kernel/moy_boot.h's
+    moy_boot_play_stats_t), its frame rate in tenths made a rate; None where
+    no animation played this boot."""
+    from runtime.dev_channel import boot_play_parts
+    assert boot_play_parts(None) is None
+    got = boot_play_parts((107, 2, 3801, 41, 21000, 0, 0, 412, True, 301, 9000,
+                           (12, 9, 10, 8), (61, 104, 120, 187), 0, 1320))
+    assert got == {"frames": 107, "dropped": 2, "played_ms": 3801, "gap_ms_max": 41,
+                   "draw_us_max": 21000, "owed": 0, "chime": 0, "lit_ms": 412,
+                   "done": True, "fps": 30.1, "draw_us_avg": 9000,
+                   "beats": (12, 9, 10, 8), "beats_own": (61, 104, 120, 187), "fails": 0,
+                   "gap_at_ms": 1320}

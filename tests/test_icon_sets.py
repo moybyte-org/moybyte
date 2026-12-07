@@ -59,6 +59,11 @@ def _glyph(src, byte):
     return w, h, x, y, [lv[r * w:(r + 1) * w] for r in range(h)]
 
 
+def _set_files():
+    """The smooth sets' mask files, a slot a glyph (Junior's pictures are not)."""
+    return [p for p in ICONS.glob("*.fnt") if not p.name.startswith("junior-")]
+
+
 def test_every_set_fills_the_slots_of_the_sources():
     names = [ln.split()[1] for ln in (ICONS / "pixel" / "slots.txt").read_text().splitlines()
              if ln.strip()]
@@ -66,6 +71,31 @@ def test_every_set_fills_the_slots_of_the_sources():
     meta = json.loads((ICONS / "set.json").read_text())
     assert meta["slots"] == names and meta["first"] == iconsets.FIRST
     assert not set(iconsets.ALIASES) & set(names), "an alias may not hide a slot"
+
+
+def test_junior_draws_the_pictures_make_icons_builds():
+    """Editor Junior's pictures: the runtime's list is the tool's, each one
+    has a source and a glyph, and one draws in its ink at its size."""
+    make_icons = importlib.import_module("tools.make_icons")
+    assert iconsets.JUNIOR == make_icons.JUNIOR
+    assert (iconsets.JUNIOR_PX,) == make_icons.JUNIOR_SIZES
+    meta = json.loads((ICONS / "set.json").read_text())
+    assert meta["junior"]["names"] == list(iconsets.JUNIOR)
+    src = (ICONS / ("junior-%d.fnt" % iconsets.JUNIOR_PX)).read_bytes()
+    missing = [n for i, n in enumerate(iconsets.JUNIOR) if not src[16 + iconsets.FIRST + i]]
+    assert not missing, missing
+
+
+def test_a_font_reset_under_junior_loads_its_pictures_again(tmp_path):
+    """The Appearance's loader frees every slot when they fill
+    (`ui_draw.font_reset`), so a picture drawn after one loads its file
+    again rather than raising on the id it kept."""
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    name = iconsets.JUNIOR[0]
+    assert iconsets.junior(ws.sys_canvas, name, 10, 10, 1)
+    ui_draw.font_reset()
+    assert iconsets.junior(ws.sys_canvas, name, 10, 10, 1)
 
 
 @pytest.mark.parametrize("name", ["default", "coast", "luna"])
@@ -105,7 +135,10 @@ def test_masks_build_from_their_sources():
         pytest.skip("resvg %s, not the set's %s" % (make_icons.versions(), meta["built_with"]))
     files = make_icons.build_all()
     for name, data in files.items():
-        assert (ICONS / name).read_bytes() == data, name + " differs from its sources"
+        have = (ICONS / name).read_bytes()
+        if name == make_icons.JUNIOR_PICS:      # compared inflated: zlib builds differ
+            have, data = make_icons.junior_unpacked(have), make_icons.junior_unpacked(data)
+        assert have == data, name + " differs from its sources"
     have = {p.name for p in ICONS.glob("*.fnt")}
     have |= {"pointer/" + p.name for p in (ICONS / "pointer").glob("*.fnt")}
     assert have == {n for n in files if n.endswith(".fnt")}
@@ -116,10 +149,13 @@ def test_a_tier_freezes_the_seed_sets_at_its_sizes():
     meta = json.loads((ICONS / "set.json").read_text())
     assert meta["tiers"]["handheld"] == ["default-16"]
     # the desk's tiles draw the 20-pixel size (docs/history/look_2026-10.md step 25)
-    assert meta["tiers"]["desktop"] == ["default-16", "default-20", "default-24"]
+    assert meta["tiers"]["desktop"] == ["default-16", "default-20", "default-24", "junior-48"]
     lines = "\n".join(make_icons.module_lines("handheld"))
     assert "'default-16.fnt'" in lines and "'system_icons.moygfx'" in lines
     assert "default-20" not in lines and "default-24" not in lines
+    # Editor Junior's pictures in colour go to the desk's tier alone
+    assert "'junior.moyjr'" not in lines
+    assert "'junior.moyjr'" in "\n".join(make_icons.module_lines("desktop"))
 
 
 def test_redo_is_undos_mirror_in_both_kinds():
@@ -128,7 +164,7 @@ def test_redo_is_undos_mirror_in_both_kinds():
     for y in range(16):
         assert [sheet.tget(r, x, y) for x in range(16)] == \
             [sheet.tget(u, 15 - x, y) for x in range(16)]
-    for f in ICONS.glob("*.fnt"):
+    for f in _set_files():
         src = f.read_bytes()
         size = src[6]
         a = _glyph(src, iconsets.FIRST + u)
@@ -153,6 +189,48 @@ def test_moy_draws_its_outline():
     assert img.pix[0] == 16 and img.pix[3 + 16] == 0   # clear corner, outlined top
     assert type(sheet).from_hex(src, iconsets.PIXEL_COLS,
                                 iconsets.PIXEL_ROWS).to_hex() == src.rstrip("\n")
+
+
+def test_a_tile_read_from_its_row_alone_is_the_whole_sets(monkeypatch):
+    """The first pixel tile a console asks for (Moy's, at its boot) is read
+    from its tile row alone (`iconsets.pixel_image`); every tile so read,
+    redo's mirror included, is the whole set's to the pixel, and the second
+    tile asked reads the whole set."""
+    whole = iconsets.pixel_sheet()
+    for slot in range(min(whole.count, len(iconsets.SLOTS))):
+        monkeypatch.setattr(iconsets, "_PIXEL", [])
+        monkeypatch.setattr(iconsets, "_IMAGES", {})
+        img = iconsets.pixel_image(iconsets.SLOTS[slot])
+        assert img is not None, iconsets.SLOTS[slot]
+        assert list(img.pix) == list(whole.tile_image(slot, whole.clear).pix), \
+            iconsets.SLOTS[slot]
+        assert img.transparent == whole.clear
+        assert iconsets._PIXEL == ([] if iconsets.SLOTS[slot] != "redo" else [iconsets._PIXEL[0]])
+    monkeypatch.setattr(iconsets, "_PIXEL", [])
+    monkeypatch.setattr(iconsets, "_IMAGES", {})
+    iconsets.pixel_image("moy")
+    assert iconsets._PIXEL == []
+    iconsets.pixel_image("home")
+    assert iconsets._PIXEL and iconsets._PIXEL[0] is not None
+
+
+def test_the_shells_own_sheet_is_its_art_pixel_for_pixel():
+    """`chrome._default_icon_sheet` writes each art row whole; the sheet is
+    the one a pixel at a time through `tset` makes of the same art."""
+    ref = chrome.IconSheet()
+    for kind, rows in chrome._ICON_ART.items():
+        n = chrome._ICON.get(kind)
+        if n is None or n >= ref.count:
+            continue
+        for ly in range(ref.TILE):
+            row = rows[ly] if ly < len(rows) else ""
+            for lx in range(ref.TILE):
+                c = chrome._nibble(row[lx]) if lx < len(row) else -1
+                if c >= 0:
+                    ref.tset(n, lx, ly, c)
+    got = chrome._default_icon_sheet()
+    assert got.pix == ref.pix and (got.w, got.h, got.clear) == (ref.w, ref.h, ref.clear)
+    assert got.gen and not got.dirty
 
 
 def test_the_sheet_loader_takes_the_clear_header():
@@ -311,7 +389,7 @@ def test_the_new_card_is_a_blank_page_with_the_sets_plus(tmp_path, theme, mode):
 # -- the slots past 0x7f: an icon's glyph by its index, never decoded as text ----------
 
 PAST = [n for n in iconsets.SLOTS if iconsets.FIRST + iconsets.SLOT[n] > 0x7f]
-MASKS = sorted(p.name for p in ICONS.glob("*.fnt"))
+MASKS = sorted(p.name for p in _set_files())
 
 
 def test_the_sets_hold_slots_past_0x7f():

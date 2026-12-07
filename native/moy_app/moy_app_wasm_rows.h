@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 98
+#define MOY_APP_WASM_N 103
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -43,6 +43,10 @@ int32_t moy_uitree_wasm_dump(void *, uint8_t *, uint32_t) UI_WEAK;
 int32_t moy_uitree_wasm_action_chars(void *, int32_t, const uint8_t *, uint32_t) UI_WEAK;
 int32_t moy_uitree_wasm_arg(void *, uint8_t *, uint32_t) UI_WEAK;
 int32_t moy_uitree_wasm_draw_row(void *) UI_WEAK;
+int32_t moy_uitree_wasm_pictures_put(void *, const uint8_t *, uint32_t, int32_t, int32_t,
+                                     const uint8_t *, uint32_t) UI_WEAK;
+int32_t moy_uitree_wasm_pictures_drop(void *, const uint8_t *, uint32_t) UI_WEAK;
+int32_t moy_uitree_wasm_pictures_changed(void *, const uint8_t *, uint32_t) UI_WEAK;
 
 static int32_t w_theme_token(void *e, int32_t role) {
     uint8_t q_role[4];
@@ -121,6 +125,11 @@ static int32_t w_files_new_name(void *e, const uint8_t *kind, uint32_t kind_n,
                                 uint32_t name_cap) {
     span_t f[2] = { { kind, kind_n }, { title, title_n } };
     return run(e, HERE, MOY_T_FILES_NEW_NAME, f, 2, name, name_cap);
+}
+static int32_t w_files_restore(void *e, const uint8_t *kind, uint32_t kind_n, const uint8_t *name,
+                               uint32_t name_n, uint8_t *restored, uint32_t restored_cap) {
+    span_t f[2] = { { kind, kind_n }, { name, name_n } };
+    return run(e, HERE, MOY_T_FILES_RESTORE, f, 2, restored, restored_cap);
 }
 static int32_t w_nav_open_app(void *e, const uint8_t *id, uint32_t id_n) {
     span_t f[1] = { { id, id_n } };
@@ -378,6 +387,9 @@ static int32_t w_moybyte_clock(void *e, int32_t local) {
     span_t f[1] = { NUM(q_local, local) };
     return run(e, HERE, MOY_T_MOYBYTE_CLOCK, f, 1, NULL, 0);
 }
+static int32_t w_moybyte_lobby(void *e) {
+    return run(e, HOP, MOY_T_MOYBYTE_LOBBY, NULL, 0, NULL, 0);
+}
 
 // The natives, in their import names' order, and the table row each serves.
 static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
@@ -394,6 +406,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "files_readable", FN(w_files_readable), "()i", NULL },
     { "files_ready", FN(w_files_ready), "()i", NULL },
     { "files_rename", FN(w_files_rename), "(*~*~*~*~)i", NULL },
+    { "files_restore", FN(w_files_restore), "(*~*~*~)i", NULL },
     { "files_save", FN(w_files_save), "(*~*~*~*~)i", NULL },
     { "moybyte_aes_ccm_open", FN(w_moybyte_aes_ccm_open), "(*~*~i*~)i", NULL },
     { "moybyte_aes_ccm_seal", FN(w_moybyte_aes_ccm_seal), "(*~*~i*~)i", NULL },
@@ -419,6 +432,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_hmac_sha256", FN(w_moybyte_hmac_sha256), "(*~*~*~)i", NULL },
     { "moybyte_item_read", FN(w_moybyte_item_read), "(i*~)i", NULL },
     { "moybyte_item_write", FN(w_moybyte_item_write), "(i*~)i", NULL },
+    { "moybyte_lobby", FN(w_moybyte_lobby), "()i", NULL },
     { "moybyte_log", FN(w_moybyte_log), "(i*~)i", NULL },
     { "moybyte_name", FN(w_moybyte_name), "(*~)i", NULL },
     { "moybyte_notify", FN(w_moybyte_notify), "(*~*~)i", NULL },
@@ -472,6 +486,9 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "uitree_node", FN(moy_uitree_wasm_node), "(i*~i)i", NULL },
     { "uitree_node_action", FN(moy_uitree_wasm_node_action), "(ii)i", NULL },
     { "uitree_open", FN(moy_uitree_wasm_open), "()i", NULL },
+    { "uitree_pictures_changed", FN(moy_uitree_wasm_pictures_changed), "(*~)i", NULL },
+    { "uitree_pictures_drop", FN(moy_uitree_wasm_pictures_drop), "(*~)i", NULL },
+    { "uitree_pictures_put", FN(moy_uitree_wasm_pictures_put), "(*~ii*~)i", NULL },
     { "uitree_prop", FN(moy_uitree_wasm_prop), "(i*~*~)i", NULL },
     { "uitree_row_of", FN(moy_uitree_wasm_row_of), "(ii)i", NULL },
     { "uitree_set_absent", FN(moy_uitree_wasm_set_absent), "(i)i", NULL },
@@ -484,7 +501,7 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_CLIPBOARD_KIND, MOY_T_CLIPBOARD_PUT_TEXT, MOY_T_CLIPBOARD_SEQ, MOY_T_CLIPBOARD_TEXT,
     MOY_T_FILES_COUNT, MOY_T_FILES_DELETE, MOY_T_FILES_DUPLICATE, MOY_T_FILES_LIST,
     MOY_T_FILES_LOAD, MOY_T_FILES_NEW_NAME, MOY_T_FILES_READABLE, MOY_T_FILES_READY,
-    MOY_T_FILES_RENAME, MOY_T_FILES_SAVE, MOY_T_MOYBYTE_AES_CCM_OPEN,
+    MOY_T_FILES_RENAME, MOY_T_FILES_RESTORE, MOY_T_FILES_SAVE, MOY_T_MOYBYTE_AES_CCM_OPEN,
     MOY_T_MOYBYTE_AES_CCM_SEAL, MOY_T_MOYBYTE_AES_CTR, MOY_T_MOYBYTE_AES_GCM_OPEN,
     MOY_T_MOYBYTE_AES_GCM_SEAL, MOY_T_MOYBYTE_AFTER, MOY_T_MOYBYTE_AT, MOY_T_MOYBYTE_AWARD,
     MOY_T_MOYBYTE_CANCEL, MOY_T_MOYBYTE_CLOCK, MOY_T_MOYBYTE_DEV_CLOSE, MOY_T_MOYBYTE_DEV_GET,
@@ -492,20 +509,22 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_MOYBYTE_DEV_WRITE, MOY_T_MOYBYTE_DEV_XFER, MOY_T_MOYBYTE_ED25519_PUBLIC,
     MOY_T_MOYBYTE_ED25519_SIGN, MOY_T_MOYBYTE_ED25519_VERIFY, MOY_T_MOYBYTE_EVERY,
     MOY_T_MOYBYTE_HMAC_SHA256, MOY_T_MOYBYTE_ITEM_READ, MOY_T_MOYBYTE_ITEM_WRITE,
-    MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY, MOY_T_MOYBYTE_ON,
-    MOY_T_MOYBYTE_OPEN_WITH, MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS, MOY_T_MOYBYTE_RANDOM,
-    MOY_T_MOYBYTE_RECV, MOY_T_MOYBYTE_SEND, MOY_T_MOYBYTE_SERVICE_RUNNING,
-    MOY_T_MOYBYTE_SERVICE_START, MOY_T_MOYBYTE_SERVICE_STOP, MOY_T_MOYBYTE_SHA256,
-    MOY_T_MOYBYTE_SHARE, MOY_T_MOYBYTE_STATUS_PANEL, MOY_T_MOYBYTE_STATUS_REMOVE,
-    MOY_T_MOYBYTE_STATUS_SHOW, MOY_T_MOYBYTE_STATUS_STATE, MOY_T_MOYBYTE_X25519,
-    MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR, MOY_T_PREFS_GET, MOY_T_PREFS_SET,
-    MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN, MOY_T_THEME_LIGHT, MOY_T_THEME_NAME,
-    MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT, MOY_T_THEME_TOKEN, MOY_T_THEME_VARIANT,
-    MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS, MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG,
-    MOY_T_UITREE_BUILD, MOY_T_UITREE_BUILD_END, MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP,
-    MOY_T_UITREE_ERROR, MOY_T_UITREE_FIELD_ENUM, MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME,
-    MOY_T_UITREE_GET_CELL, MOY_T_UITREE_GET_INT, MOY_T_UITREE_GET_TEXT, MOY_T_UITREE_LABELS,
-    MOY_T_UITREE_MODEL, MOY_T_UITREE_NEXT, MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION,
-    MOY_T_UITREE_OPEN, MOY_T_UITREE_PROP, MOY_T_UITREE_ROW_OF, MOY_T_UITREE_SET_ABSENT,
-    MOY_T_UITREE_SET_INT, MOY_T_UITREE_SET_MODEL, MOY_T_UITREE_SET_TEXT, MOY_T_UITREE_STATE,
+    MOY_T_MOYBYTE_LOBBY, MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY,
+    MOY_T_MOYBYTE_ON, MOY_T_MOYBYTE_OPEN_WITH, MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS,
+    MOY_T_MOYBYTE_RANDOM, MOY_T_MOYBYTE_RECV, MOY_T_MOYBYTE_SEND,
+    MOY_T_MOYBYTE_SERVICE_RUNNING, MOY_T_MOYBYTE_SERVICE_START, MOY_T_MOYBYTE_SERVICE_STOP,
+    MOY_T_MOYBYTE_SHA256, MOY_T_MOYBYTE_SHARE, MOY_T_MOYBYTE_STATUS_PANEL,
+    MOY_T_MOYBYTE_STATUS_REMOVE, MOY_T_MOYBYTE_STATUS_SHOW, MOY_T_MOYBYTE_STATUS_STATE,
+    MOY_T_MOYBYTE_X25519, MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR, MOY_T_PREFS_GET,
+    MOY_T_PREFS_SET, MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN, MOY_T_THEME_LIGHT,
+    MOY_T_THEME_NAME, MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT, MOY_T_THEME_TOKEN,
+    MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS,
+    MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG, MOY_T_UITREE_BUILD, MOY_T_UITREE_BUILD_END,
+    MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR, MOY_T_UITREE_FIELD_ENUM,
+    MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL, MOY_T_UITREE_GET_INT,
+    MOY_T_UITREE_GET_TEXT, MOY_T_UITREE_LABELS, MOY_T_UITREE_MODEL, MOY_T_UITREE_NEXT,
+    MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION, MOY_T_UITREE_OPEN,
+    MOY_T_UITREE_PICTURES_CHANGED, MOY_T_UITREE_PICTURES_DROP, MOY_T_UITREE_PICTURES_PUT,
+    MOY_T_UITREE_PROP, MOY_T_UITREE_ROW_OF, MOY_T_UITREE_SET_ABSENT, MOY_T_UITREE_SET_INT,
+    MOY_T_UITREE_SET_MODEL, MOY_T_UITREE_SET_TEXT, MOY_T_UITREE_STATE,
 };

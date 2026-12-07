@@ -10,7 +10,9 @@ bar, and the frame's keys; the face answers what the host owes after it.
 A console with no C shell shows one line, a `uitree` page (`none_page`).
 
 THE CLIPBOARD. A mouse's drag over the log selects its cells (the face
-draws the selection); Ctrl+Shift+C, or Ctrl+C while there is a selection,
+draws the selection), a double click the word under it (`_word`: a run of
+anything but blanks and the shell's brackets and quotes) and a triple
+click its line; Ctrl+Shift+C, or Ctrl+C while there is a selection,
 puts its text on the console's clipboard (a browser page's follows it), and
 Ctrl+C with none is the shell's interrupt. A paste (`paste`) types its text
 whole, as a terminal sends it: a line break is Enter, and a line that waits
@@ -31,6 +33,7 @@ import uitree_app
 from layers import AppLayer
 import layout_base as _lb
 from moy_store_base import session_root as _session_root
+from ticks import _ticks_ms, _ticks_diff
 
 try:
     import moy_sh as _sh
@@ -55,6 +58,24 @@ _AGAIN, _DAMAGE = 1, 2                  # its draw answer
 _ROWS = (None, "tdeck", "pad", "touch")
 _BAR = "\0".join(_ui_draw.BAR_KEYS).encode()
 NONE = "No shell on this console."
+CLICK_MS = 400                          # presses on one cell within it: a double, a triple click
+_NOT_WORD = " \t\"'`()[]{}<>|;,"
+
+
+def _word(line, c):
+    """The word of `line` (plain text) at column `c` as (start, end): a run
+    of anything but blanks and _NOT_WORD, or the one character there."""
+    n = len(line)
+    if c >= n:
+        return (n, n)
+    if line[c] in _NOT_WORD:
+        return (c, c + 1)
+    c0 = c1 = c
+    while c0 > 0 and line[c0 - 1] not in _NOT_WORD:
+        c0 -= 1
+    while c1 < n and line[c1] not in _NOT_WORD:
+        c1 += 1
+    return (c0, c1)
 
 ui.state()
 
@@ -109,6 +130,9 @@ class TerminalAppLayer(AppLayer):
     # it): the Terminal is left by its window's X, the bar's back and the
     # system key, never by Esc.
     ESC_LEAVES = False
+    # Nothing the idle frame steps (`Workstation.frame` asks every app).
+    view_owed = False
+    idle_owed = False
 
     def __init__(self, ctx, names):
         self.ctx = ctx
@@ -120,6 +144,7 @@ class TerminalAppLayer(AppLayer):
         self._clip = ctx.clipboard
         self.face = None            # made at the first open
         self._anchor = None         # where a mouse's drag over the log began
+        self._click = (0, None, 0)  # the last press on the log: (ms, cell, presses)
         self._held = 0              # a key the clipboard took, still down
         self._paste = ""            # a paste's text not typed yet
         self._none = None           # the page a console with no shell shows
@@ -305,6 +330,10 @@ class TerminalAppLayer(AppLayer):
             mouse = getattr(_ui_draw.POINTER[0], "hovers", False)  # a finger's drag scrolls
             at = _ui_draw.text_at(self._ui, "log", px, py) if mouse else None
             self._anchor = at
+            if at is not None and self._clicks(at) > 1:
+                self._anchor = None
+                self._select_more(f, at)
+                had = True
             if had:
                 self._damage.all()
             return at is not None
@@ -321,6 +350,27 @@ class TerminalAppLayer(AppLayer):
             if f.selection() != was:
                 self._damage.all()
         return True
+
+    def _clicks(self, at):
+        """This press on log cell `at`, counted: 2 or 3 where the presses
+        before it were on the same cell within CLICK_MS each, else 1."""
+        t, cell, n = self._click
+        now = _ticks_ms()
+        n = n % 3 + 1 if cell == at and _ticks_diff(now, t) <= CLICK_MS else 1
+        self._click = (now, at, n)
+        return n
+
+    def _select_more(self, f, at):
+        """A double click's word, or a triple click's line, selected."""
+        r, c = at
+        lines = f.lines()
+        line = _plain(lines[r]) if 0 <= r < len(lines) else ""
+        if self._click[2] == 2:
+            c0, c1 = _word(line, c)
+        else:
+            c0, c1 = 0, len(line)
+        if c1 > c0:
+            f.select(r, c0, r, c1)
 
     # -- the surface ----------------------------------------------------------------
 

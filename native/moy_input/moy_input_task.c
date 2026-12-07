@@ -10,8 +10,11 @@
 //                                  IRQ the i2c0 row's MOY_HW_I2C0_PAD_INT
 //   MOY_INPUT_TOUCH_KIND           MOY_TOUCH_GT911, _GSL3680, _AXS or _FT6X36, and its
 //     _ADDR, _YX, _CLEAR_FIRST, _SWAP, _FLIP_X, _FLIP_Y, _RAW_W, _RAW_H,
-//     _RAW_X0, _RAW_Y0, _EXTRAPOLATE, _HOLD_MS, _FW and _FW_LEN (the GSL3680's
-//     firmware); its pins are the i2c0 row's MOY_HW_I2C0_TOUCH_INT (the
+//     _RAW_X0, _RAW_Y0, _EDGE_W, _EDGE_H, _EDGES, _EXTRAPOLATE, _HOLD_MS, _FW and _FW_LEN (the GSL3680's
+//     firmware), and the palm rejection's _SMALL, _LARGE (the chip's size
+//     unit) and _NEAR (px), measured per board, none where undefined, a
+//     palm rejected with no stylus too where they are (moy_touch.h,
+//     `always`); its pins are the i2c0 row's MOY_HW_I2C0_TOUCH_INT (the
 //     GT911's gate, or the GSL's address strap) and _TOUCH_RST
 //   MOY_INPUT_TASK                 the drivers' passes run on a core-0 task of
 //                                  MOY_INPUT_TASK_STACK bytes, one per kick;
@@ -111,8 +114,41 @@ static bool s_pad_up;
 static moy_touchdev_t s_touch;
 static bool s_touch_up;
 #ifdef MOY_INPUT_TOUCH_FW
+#include "lib/uzlib/uzlib.h"
+#include "moy_kmem.h"
 extern const uint8_t MOY_INPUT_TOUCH_FW[];
 extern const size_t MOY_INPUT_TOUCH_FW_LEN;
+extern const size_t MOY_INPUT_TOUCH_FW_PAGES;
+
+// The board's firmware, raw deflate (tools/gen_gsl_fw.py), inflated with the
+// image's uzlib into a PSRAM block of its MOY_GSL_PAGE-byte pages, which the
+// bring-up frees: NULL when it does not inflate to exactly them. The block
+// has a byte over, which the call that finds the end may write.
+static uint8_t *touch_fw(size_t *n) {
+    *n = MOY_INPUT_TOUCH_FW_PAGES * MOY_GSL_PAGE;
+    uint8_t *out = moy_kalloc(*n + 1u, MOY_KMEM_PSRAM);
+    uzlib_uncomp_t *z = moy_kalloc(sizeof(*z), MOY_KMEM_PSRAM);
+    int st = UZLIB_DATA_ERROR;
+    if (out != NULL && z != NULL) {
+        uzlib_uncompress_init(z, NULL, 0);
+        z->source = MOY_INPUT_TOUCH_FW;
+        z->source_limit = MOY_INPUT_TOUCH_FW + MOY_INPUT_TOUCH_FW_LEN;
+        z->source_read_cb = NULL;
+        z->dest_start = z->dest = out;
+        z->dest_limit = out + *n;
+        do {
+            st = uzlib_uncompress(z);
+        } while (st == UZLIB_OK && z->dest < z->dest_limit);
+        st = z->dest == z->dest_limit ? uzlib_uncompress(z) : UZLIB_DATA_ERROR;
+    }
+    moy_kfree(z);
+    if (st != UZLIB_DONE) {
+        moy_kfree(out);
+        *n = 0;
+        return NULL;
+    }
+    return out;
+}
 #endif
 #endif
 
@@ -323,6 +359,11 @@ static void gsl_reset(void *ctx, bool before) {
 #define MOY_INPUT_TOUCH_RAW_X0 0
 #define MOY_INPUT_TOUCH_RAW_Y0 0
 #endif
+#ifndef MOY_INPUT_TOUCH_EDGE_W
+#define MOY_INPUT_TOUCH_EDGE_W 0
+#define MOY_INPUT_TOUCH_EDGE_H 0
+#define MOY_INPUT_TOUCH_EDGES {{{0}}}
+#endif
 
 bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
     #ifdef MOY_INPUT_TOUCH_KIND
@@ -333,25 +374,38 @@ bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
             .raw_x0 = MOY_INPUT_TOUCH_RAW_X0, .raw_y0 = MOY_INPUT_TOUCH_RAW_Y0,
             .swap = MOY_INPUT_TOUCH_SWAP, .flip_x = MOY_INPUT_TOUCH_FLIP_X,
             .flip_y = MOY_INPUT_TOUCH_FLIP_Y,
+            .edge_w = MOY_INPUT_TOUCH_EDGE_W, .edge_h = MOY_INPUT_TOUCH_EDGE_H,
+            .edges = MOY_INPUT_TOUCH_EDGES,
         };
         moy_touchdev_init(&s_touch, MOY_INPUT_TOUCH_KIND, MOY_INPUT_TOUCH_ADDR, &m,
                           MOY_INPUT_TOUCH_EXTRAPOLATE, 0.5f, MOY_INPUT_TOUCH_HOLD_MS);
         #ifdef MOY_INPUT_TOUCH_YX
         s_touch.yx = true;
         #endif
+        #ifdef MOY_INPUT_TOUCH_LARGE
+        s_touch.set.palm.small = MOY_INPUT_TOUCH_SMALL;
+        s_touch.set.palm.large = MOY_INPUT_TOUCH_LARGE;
+        s_touch.set.palm.near = MOY_INPUT_TOUCH_NEAR;
+        s_touch.set.palm.always = true;
+        #endif
         #ifdef MOY_INPUT_TOUCH_CLEAR_FIRST
         s_touch.clear_first = true;
         #endif
         #ifdef MOY_INPUT_TOUCH_FW
-        s_touch.fw = MOY_INPUT_TOUCH_FW;
-        s_touch.fw_len = MOY_INPUT_TOUCH_FW_LEN;
+        uint8_t *fw = touch_fw(&s_touch.fw_len);
+        s_touch.fw = fw;
         gpio_reset_pin(MOY_HW_I2C0_TOUCH_RST);
         gpio_set_direction(MOY_HW_I2C0_TOUCH_RST, GPIO_MODE_OUTPUT);
         gpio_set_level(MOY_HW_I2C0_TOUCH_RST, 1);
         #endif
         moy_touchdev_probe(&s_touch, &s_bus);
         #ifdef MOY_INPUT_TOUCH_FW
-        moy_gsl_init(&s_touch, &s_bus, gsl_reset, NULL);
+        if (fw != NULL) {
+            moy_gsl_init(&s_touch, &s_bus, gsl_reset, NULL);
+        }
+        s_touch.fw = NULL;
+        s_touch.fw_len = 0;
+        moy_kfree(fw);
         #endif
         #ifdef TOUCH_INT_GATE
         if (s_touch.available && isr_service()) {

@@ -23,14 +23,32 @@
 static moy_link_ring_t s_ring;
 static portMUX_TYPE s_latch = portMUX_INITIALIZER_UNLOCKED;
 static int s_up;
+// Parallel per-record RSSI ring aligned with `s_ring` puts/gets (64 entries).
+// When the ring wraps or drops, `s_rssi_n` stays bounded; a frame with no
+// `rx_ctrl` (C6 shim without RSSI yet) records `has = 0` so callers see None.
+#define RSSI_CAP 64u
+static int8_t s_rssi_val[RSSI_CAP];
+static uint8_t s_rssi_has[RSSI_CAP];
+static uint8_t s_rssi_head, s_rssi_n;
+static int8_t s_last_rssi;
+static bool s_last_has;
 
 static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data,
                     int len) {
     if (info == NULL || data == NULL || len < 0) {
         return;
     }
+    bool has = info->rx_ctrl != NULL;
+    int8_t rssi = has ? (int8_t)info->rx_ctrl->rssi : 0;
     portENTER_CRITICAL(&s_latch);
-    moy_link_ring_put(&s_ring, info->src_addr, data, (uint32_t)len);
+    if (moy_link_ring_put(&s_ring, info->src_addr, data, (uint32_t)len)) {
+        if (s_rssi_n < RSSI_CAP) {
+            unsigned at = (unsigned)(s_rssi_head + s_rssi_n) % RSSI_CAP;
+            s_rssi_val[at] = rssi;
+            s_rssi_has[at] = has ? 1u : 0u;
+            s_rssi_n++;
+        }
+    }
     portEXIT_CRITICAL(&s_latch);
 }
 
@@ -82,6 +100,8 @@ void moy_link_stop(void) {
     s_up = 0;
     portENTER_CRITICAL(&s_latch);
     s_ring.head = s_ring.used = 0;
+    s_rssi_head = s_rssi_n = 0;
+    s_last_has = false;
     // Without PSRAM the ring is the one internal heap's: it goes with the
     // match, made again at the next (moy_link_start), so no block of it
     // outlasts the page that started it.
@@ -95,7 +115,16 @@ void moy_link_stop(void) {
     heap_caps_free(buf);
 }
 
+bool moy_wifi_txp_lowered(void);   // the WiFi driver's (moy_net.h)
+
+// The PHY rate a frame leaves at, but on a station whose join lowered its
+// power (moy_wifi_txp_lowered: a Super Mini's mismatched antenna), whose
+// frames above 1 Mbps its peers do not hear: that one sends at 1 Mbps,
+// whatever a match or a beam asks (docs/netplay_v1.md §4).
 int moy_link_rate(int rate) {
+    if (moy_wifi_txp_lowered()) {
+        rate = WIFI_PHY_RATE_1M_L;
+    }
     return esp_wifi_config_espnow_rate(WIFI_IF_STA, (wifi_phy_rate_t)rate);
 }
 
@@ -155,8 +184,26 @@ int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len) {
 int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap) {
     portENTER_CRITICAL(&s_latch);
     int n = moy_link_ring_get(&s_ring, mac, data, cap);
+    if (n >= 0 && s_rssi_n > 0) {
+        s_last_has = s_rssi_has[s_rssi_head] != 0u;
+        s_last_rssi = s_rssi_val[s_rssi_head];
+        s_rssi_head = (uint8_t)((s_rssi_head + 1u) % RSSI_CAP);
+        s_rssi_n--;
+    } else {
+        s_last_has = false;
+    }
     portEXIT_CRITICAL(&s_latch);
     return n;
+}
+
+bool moy_link_last_rssi(int8_t *out) {
+    if (!s_last_has) {
+        return false;
+    }
+    if (out != NULL) {
+        *out = s_last_rssi;
+    }
+    return true;
 }
 
 void moy_link_stats(moy_link_stats_t *s) {

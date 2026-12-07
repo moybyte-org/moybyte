@@ -183,8 +183,10 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   finds it wholly empty, which one surviving object prevents
   (`docs/history/native_kernel_2026-09.md` §1.3). The stock step doubles the
   heap, so a 20 KB request a collect cannot place added a megabyte that stayed;
-  `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth at 512 KB
-  on both S3s, a bigger request still getting its own size.
+  `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth, a bigger
+  request still getting its own size: 512 KB on the S3s, and on the P4s the
+  value each board's soak chose (#96), because every area lengthens every
+  collection.
   `MOYBYTE_GC_SPLIT_RESERVE` (each board's `mpconfigboard.h`, applied by
   `moybyte_patch_gc_split_reserve`) keeps 3 MB outside it; without it one
   fragmented allocation takes every byte and every big cart fails to load until
@@ -207,8 +209,11 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `media` (the media service's run while a URL of its list may play, held
   under the run's own pid and let go by its end in C,
   `runtime/system/dev_media.py`), `ssh` (the SSH server while a password
-  is set, `runtime/system/ssh_service.py`) and `native` (a native command
-  from its first socket to its end, `runtime/run/elf_run.py`). `cart`,
+  is set, `runtime/system/ssh_service.py`), `native` (a native command
+  from its first socket to its end, `runtime/run/elf_run.py`) and `sh`
+  (the shell's network commands while one runs: `ping` and `nslookup` in
+  C, `native/moy_sh/moy_sh_cmds.c`, which works with no VM, and `wifi
+  scan` and `join`, `runtime/shell/sh_roles.py`). `cart`,
   `http`, `media` and `native` are a process's (`console_spine.PROC_TAGS`):
   held under its pid in a lease row it owns, so its end (`moy_lease_sweep`)
   lets exactly its holds go and another process's survive.
@@ -350,7 +355,16 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   runs with the external memory cache suspended, an IRAM function of its own:
   inlined into flash-resident `esp_clk_init` it cache-faulted at the first
   boot step of a Guition P4 image, silently, every boot (2026-11-17), and the
-  build refuses an image where it is inlined again. Each is in `patches/`, and each
+  build refuses an image where it is inlined again.
+  `p4_usb_host_fsls_only.patch` and `p4_usb_host_fsls_reset.patch`
+  (`moybyte_patch_p4_usb_fsls_only`, the two boards with a USB host) run the
+  high-speed OTG host at full speed at most, set at power-on and again as
+  each port reset starts (the power-on's write did not hold through a
+  replug): the controller has no split transactions, so a keyboard behind a
+  high-speed hub is never reached. `p4_usb_hcd_buffer_flash.patch`
+  (`moybyte_patch_p4_usb_hcd_buffer_flash`, the same two boards) moves the
+  host controller's buffer fill and exec out of IRAM: their callers are flash
+  code, so the placement only held internal SRAM. Each is in `patches/`, and each
   patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards

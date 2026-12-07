@@ -28,9 +28,9 @@ rest are runtime/host/moy_input_face.py's, generated.
   InputTable       the merged input every surface reads, and the masks: all
                    sixteen names. HostInputTable is the same table over
                    HOST_NAMES, the eight the simulator's keyboard and mouse
-                   can press (the browser's is InputTable: a gamepad at the
-                   page presses all sixteen); a name outside a table's names
-                   is refused
+                   can press (the browser's and the simulator's are
+                   InputTable: a gamepad held at either presses all
+                   sixteen); a name outside a table's names is refused
   InputSource      one producer's held set and key, a row of kind SRC
   Pointer          a screen-space cursor: trackball-relative, touch-absolute
   pointer_state    the pointer a CART sees, one answer for every tier
@@ -51,15 +51,17 @@ import host_native
 import native_build
 from moy_input_face import *  # noqa: F401,F403
 from moy_input_face import (
-    SOURCES, UNION, CURSOR_IDLE_MS, P_NONE, P_LIVE, P_HELD, P_CLICK, MODS_AT, EV_FIELDS,
+    SOURCES, UNION, CONTACTS, SLOT_WORDS, CURSOR_IDLE_MS, P_NONE, P_LIVE, P_HELD, P_CLICK, MODS_AT, EV_FIELDS,
     EV_T, EV_SRC, EV_KIND, EV_PROV, EV_A, EV_ID, EV_B, EV_ALL, PROV_ISR, EV_DEPTH)
 from ticks import _ticks_ms, _ticks_us
 from moy_input_face import (
     moy_event_t as _Event, moy_hid_addr_t as _Addr, moy_hid_ops_t as _HidOps,
+    moy_hid_peer_t as _Peer,
     moy_input_ptr_t as _moy_input_ptr_t,
     moy_i2c_t as _Ops, moy_input_isr_t as _Isr, moy_input_ring_info_t as _Ring,
     moy_kbd_t as _Kbd, moy_touch_held_t as _Held, moy_touch_map_t as _Map,
-    moy_touch_pt_t as _Pt, moy_touchdev_t as _Touch)
+    moy_touch_pt_t as _Pt, moy_touchdev_t as _Touch, moy_input_contact_t as _Contact,
+    moy_touch_palm_t as _Palm)
 
 _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
@@ -131,6 +133,7 @@ _SIGS = (
     ("moy_input_get_repeat", [_P, ctypes.POINTER(_I32), ctypes.POINTER(_I32)], None),
     ("moy_input_add_steps", [_P, _U8, _U32], _I),
     ("moy_input_add_key_repeats", [_P, _I32, _U32], _I),
+    ("moy_input_add_wheel", [_P, _I32, _I32], None),
     ("moy_input_set_own_repeat", [_P, _U32, _B], _I),
     ("moy_input_own_repeat", [_P, _U32], _B),
     ("moy_input_repeats", [_P, _U8], _U32),
@@ -176,7 +179,10 @@ _SIGS = (
     ("moy_input_ptr_live", [_P, _U32], _B),
     ("moy_input_ptr_tick", [_P, _U32], None),
     ("moy_input_point", [_P, _U32, _I32, _I32, _B, _B, _B], _I),
+    ("moy_input_point_cancel", [_P, _U32], _I),
     ("moy_input_ptr_apply", [_P, _P, _U32], _I),
+    ("moy_input_contacts", [_P, _U32, ctypes.POINTER(_Contact), _U8], _I),
+    ("moy_input_ptr_contacts", [_P, _P, ctypes.POINTER(_Contact), _U8], _U8),
 )
 
 
@@ -207,8 +213,9 @@ _LIB = [None]
 
 # This module's share of the host's one library (runtime/host/host_native.py).
 PART = native_build.Part("input", ("moy_input.h", "moy_event.h", "moy_htab.h", "moy_touch.h", "moy_drivers.h",
-                                   "moy_hid.h", "moy_touch.c", "moy_kbd.c", "moy_touchdev.c", "moy_pad3.c",
-                                   "moy_hid.c"), (_INPUT, _SPINE), shim=_SHIM)
+                                   "moy_hid.h", "moy_hidrep.h", "moy_touch.c", "moy_kbd.c", "moy_touchdev.c",
+                                   "moy_pad3.c", "moy_hid.c", "moy_hidrep.c", "moy_tpad.h", "moy_tpad.c"),
+                         (_INPUT, _SPINE), shim=_SHIM)
 
 
 def build(verbose=False):
@@ -344,6 +351,21 @@ class InputSource:
         _check(_lib().moy_input_point(self.state._t, self.h, int(x), int(y), bool(down),
                                       bool(edge), bool(fresh)), "point")
 
+    def point_cancel(self):
+        """This source's pointer, up, let go by a cancel: the frame's lift
+        taps nothing (the pointer's `cancel`)."""
+        _check(_lib().moy_input_point_cancel(self.state._t, self.h), "point_cancel")
+
+    def contacts(self, seq):
+        """This source's contact set, each item (x, y, id, flags) in glass
+        coordinates, ids from contact_id()."""
+        n = min(len(seq), CONTACTS)
+        buf = (_Contact * CONTACTS)()
+        for i in range(n):
+            x, y, cid, flags = seq[i]
+            buf[i].x, buf[i].y, buf[i].id, buf[i].flags = int(x), int(y), int(cid), int(flags)
+        _check(_lib().moy_input_contacts(self.state._t, self.h, buf, n), "contacts")
+
     def key(self, value):
         """A one-shot key: delivered as this source's key for exactly one frame."""
         _check(_lib().moy_input_key(self.state._t, self.h, value), "key")
@@ -407,6 +429,7 @@ class InputTable:
 
     def __init__(self, _table=None):
         self.pointer = None         # the screen-space Pointer, once wired
+        self.fingers = None         # two fingers' reading, while down (two_fingers.py)
         n = len(self.BUTTONS)
         assert self.BUTTONS == NAMES[:n]
         self._n = n
@@ -481,6 +504,11 @@ class InputTable:
         if n > 0:
             _check(_lib().moy_input_add_key_repeats(self._t, int(ev), int(n)),
                    "add_key_repeats")
+
+    def add_wheel(self, dx, dy):
+        """Wheel notches added to this frame's, after the merge: the shell's
+        own (two fingers that move together, runtime/shell/two_fingers.py)."""
+        _lib().moy_input_add_wheel(self._t, int(dx), int(dy))
 
     @property
     def rep_word(self):
@@ -694,6 +722,26 @@ class InputTable:
         P_CLICK on its press edge; 0 when no source has a sample."""
         return _lib().moy_input_ptr_apply(self._t, ctypes.byref(pointer), _now())
 
+    _cbuf = None
+
+    def contacts(self, pointer, buf):
+        """The frame's contacts in `pointer`'s surface, each written into
+        buf[i], a list of four the caller keeps: x, y, id, flags (C_EDGE,
+        C_PRIMARY). Returns how many."""
+        c = self._cbuf
+        if c is None:
+            c = self._cbuf = (_Contact * CONTACTS)()
+        n = _lib().moy_input_ptr_contacts(self._t, ctypes.byref(pointer), c,
+                                          min(len(buf), CONTACTS))
+        for i in range(n):
+            row = buf[i]
+            k = c[i]
+            row[0] = k.x
+            row[1] = k.y
+            row[2] = k.id
+            row[3] = k.flags
+        return n
+
     def multi(self):
         """Do the sources sit on more than one player slot?"""
         return _lib().moy_input_multi(self._t)
@@ -813,6 +861,34 @@ def pointer_state(inp, out):
               | (P_CLICK if getattr(p, "click", False) else 0))
     out[3] = 0
     return out
+
+
+_SLOT_C = []
+
+
+def slots_frame(state, rows, n, w, h):
+    """The frame's contacts into a cart's slots (moy_input.h, CART SLOTS):
+    `state` the reader's SLOT_WORDS int32 (an array('i')), rows[i] [x, y,
+    id, flags] in the cart's canvas, C_OUT marked by the reader."""
+    if not _SLOT_C:
+        _SLOT_C.append((_Contact * CONTACTS)())
+    c = _SLOT_C[0]
+    if n < 0 or n > CONTACTS or n > len(rows):
+        raise ValueError("slots_frame: n")
+    for i in range(n):
+        r = rows[i]
+        k = c[i]
+        k.x = r[0]
+        k.y = r[1]
+        k.id = r[2]
+        k.flags = r[3]
+    _lib().moy_input_slots_frame((ctypes.c_int32 * SLOT_WORDS).from_buffer(state), c,
+                                 n, int(w), int(h))
+
+
+def slots_tick(state):
+    """A tick read the slots (moy_input.h, CART SLOTS)."""
+    _lib().moy_input_slots_tick((ctypes.c_int32 * SLOT_WORDS).from_buffer(state))
 
 
 # -- the board's drivers ---------------------------------------------------------
@@ -950,8 +1026,8 @@ _DRV_SIGS = (
     ("moy_kbd_raw_key", [ctypes.c_size_t, ctypes.POINTER(_U8), ctypes.POINTER(_U8),
                          ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
     ("moy_pad3_buttons", [_U8], _U32),
-    ("moy_pad3_held", [_U8, _B], _U32),
-    ("moy_pad3_typed", [_U8, _U8, _B], _I),
+    ("moy_pad3_held", [_U8, _B, ctypes.POINTER(_U8)], _U32),
+    ("moy_pad3_typed", [_U8, _U8, _B, _B], _I),
     ("moy_pad3_init", [_P, _P, _U32], None),
     ("moy_pad3_probe", [_P, _POPS], None),
     ("moy_pad3_pass", [_P, _POPS], None),
@@ -971,6 +1047,7 @@ _DRV_SIGS = (
     ("moy_touch_sample", [ctypes.POINTER(_Held), _I32, _I32, _U32, ctypes.POINTER(_Pt)], None),
     ("moy_touch_release", [ctypes.POINTER(_Held), ctypes.POINTER(_Pt)], None),
     ("moy_touch_hold", [ctypes.POINTER(_Held), _U32, ctypes.POINTER(_Pt)], None),
+    ("moy_touch_contacts", [_P, ctypes.POINTER(_Contact)], _U8),
 )
 
 GT911, GSL3680, AXS, FT6X36 = 1, 2, 3, 4
@@ -1004,6 +1081,21 @@ def raw_keys():
                                  ctypes.byref(s)):
         out.append((a.value, b.value, c.value, s.value))
     return tuple(out)
+
+
+def tpad_paint(fb, stride, rows, nbufs):
+    """The touch pad's changes as the kernel's front draws them
+    (moy_tpad_paint) into `fb`, a writable RGB565 buffer `stride` pixels a
+    row and `rows` tall, for a compositor keeping `nbufs` buffers: the rects
+    written, (x, y, w, h) each."""
+    d = _lib()
+    d.moy_tpad_paint.argtypes = [ctypes.c_void_p, _I, _I, _I, ctypes.c_void_p]
+    d.moy_tpad_paint.restype = _I
+    mv = memoryview(fb).cast("B")
+    px = (ctypes.c_char * len(mv)).from_buffer(mv)
+    out = (ctypes.c_int16 * 12)()
+    n = d.moy_tpad_paint(px, int(stride), int(rows), int(nbufs), out)
+    return [tuple(out[4 * i:4 * i + 4]) for i in range(n)]
 
 
 class _Fields:
@@ -1059,15 +1151,17 @@ def pad3_buttons(raw):
 
 
 def pad3_held(raw, game=False):
-    """The held names of the Gamepad3's byte with Select as the shift."""
-    bits = _lib().moy_pad3_held(raw, bool(game))
+    """The held names of the Gamepad3's byte with Select as the shift, from
+    nothing consumed (Pad3Driver keeps that across passes)."""
+    bits = _lib().moy_pad3_held(raw, bool(game), ctypes.byref(_U8(0)))
     return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
 
 
-def pad3_typed(was, raw, quiet=False):
-    """The key a change of the Gamepad3's byte types, "" for none."""
-    k = _lib().moy_pad3_typed(was, raw, bool(quiet))
-    return chr(k) if k else ""
+def pad3_typed(was, raw, game=False, text=False):
+    """The key a change of the Gamepad3's byte presses, "" for none: the
+    letter it types, or its key event (an int) where it types none."""
+    k = _lib().moy_pad3_typed(was, raw, bool(game), bool(text))
+    return "" if not k else chr(k) if k < 0x100 else k
 
 
 class Pad3Driver:
@@ -1094,12 +1188,14 @@ class TouchDriver(_Fields):
 
     def __init__(self, i2c, kind, w, h, addr=0, swap_xy=False, flip_x=False, flip_y=False,
                  raw_w=0, raw_h=0, raw_x0=0, raw_y0=0, yx=False, clear_first=False,
-                 extrapolate=False, damp=0.5, hold_ms=TOUCH_HOLD_MS, fw=None):
+                 extrapolate=False, damp=0.5, hold_ms=TOUCH_HOLD_MS, fw=None,
+                 edge_w=0, edge_h=0, edges=None):
         assert _lib().moy_touchdev_sizeof() == ctypes.sizeof(_Touch)
         self.__dict__["_s"] = _Touch()
         self._s._names = {f[0] for f in _Touch._fields_}
         self.bus = Bus(i2c)
-        m = _Map(w, h, raw_w, raw_h, raw_x0, raw_y0, swap_xy, flip_x, flip_y)
+        m = _edged(_Map(w, h, raw_w, raw_h, raw_x0, raw_y0, swap_xy, flip_x, flip_y,
+                        edge_w, edge_h), edges)
         _lib().moy_touchdev_init(ctypes.byref(self._s), kind, addr, ctypes.byref(m),
                                  extrapolate, damp, hold_ms)
         self._s.yx = yx
@@ -1122,6 +1218,31 @@ class TouchDriver(_Fields):
     def pass_(self):
         _lib().moy_touchdev_pass(ctypes.byref(self._s), ctypes.byref(self.bus.ops))
 
+    def palm(self, small=0, large=0, near=0):
+        """The palm rejection's bounds (moy_touch.h), as a board's
+        MOY_INPUT_TOUCH_SMALL, _LARGE and _NEAR set them, with `always` as
+        the board task sets it beside them."""
+        self._s.set.palm = _Palm(small, large, near, True)
+
+    @property
+    def max(self):
+        return self._s.set.max
+
+    @property
+    def contacts(self):
+        """Every contact, rejected ones too: (x, y, id, size, flags), the
+        size None where the chip reports none."""
+        st = self._s.set
+        return [(c.x, c.y, c.id, None if c.size == 0xFFFF else c.size, c.flags)
+                for c in st.c[:st.n]]
+
+    def table_contacts(self):
+        """What the frame hands the input table: (x, y, id, flags) each,
+        rejected contacts left out."""
+        buf = (_Contact * CONTACTS)()
+        n = _lib().moy_touch_contacts(ctypes.byref(self._s.set), buf)
+        return [(buf[i].x, buf[i].y, buf[i].id, buf[i].flags) for i in range(n)]
+
     def poll(self, now=None):
         if now is None:
             now = self.bus._fns[3](None)
@@ -1133,6 +1254,11 @@ class TouchDriver(_Fields):
     @property
     def fresh(self):
         return self._s.held.fresh
+
+    @property
+    def cancel(self):
+        """The last poll let the pointer go because its contact was rejected."""
+        return self._pt.cancel
 
     @property
     def raw(self):
@@ -1176,9 +1302,21 @@ class HeldPoint:
         return self._h.down
 
 
-def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0):
-    """A controller's raw point onto the glass: swap, scale, flip, clamp."""
-    m = _Map(w, h, raw_w or 0, raw_h or 0, raw_x0, raw_y0, swap, flip_x, flip_y)
+def _edged(m, edges):
+    """`m` with THE EDGES' bands (moy_touch.h): four edges of (bound, gain)."""
+    for k, bands in enumerate(edges or ()):
+        for i, (at, gain) in enumerate(bands):
+            m.edges[k].at[i] = at
+            m.edges[k].gain[i] = gain
+    return m
+
+
+def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0,
+              edge_w=0, edge_h=0, edges=None):
+    """A controller's raw point onto the glass: stretch the edges, swap,
+    scale, flip, clamp. `edges` as the driver's `edges` takes them."""
+    m = _edged(_Map(w, h, raw_w or 0, raw_h or 0, raw_x0, raw_y0, swap, flip_x, flip_y,
+                    edge_w, edge_h), edges)
     ox, oy = _I32(), _I32()
     _lib().moy_touch_map(ctypes.byref(m), x, y, ctypes.byref(ox), ctypes.byref(oy))
     return ox.value, oy.value
@@ -1189,7 +1327,8 @@ def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_
 # The machine without a radio: `stack` is the test's fake of NimBLE -- scan(picker),
 # scan_stop(), connect(addr), disconnect(conn), pair(conn), disc_svcs(conn),
 # disc_chrs(conn, start, end), disc_dscs(conn, start, end), write(conn, handle,
-# data, response), forget_bonds(), save(machine) and ms() -- each request
+# data, response), read(conn, handle) (a fake without it refuses every read),
+# forget_bonds(), forget_bond(addr), save(machine) and ms() -- each request
 # returning 0 when it went out; the test feeds the stack's events back through
 # the on_* methods, as NimBLE's host task does on a board.
 
@@ -1210,6 +1349,7 @@ _HID_CB = dict(_HidOps._fields_)
 _H_SCAN, _H_CTX, _H_CONNECT = _HID_CB["scan"], _HID_CB["scan_stop"], _HID_CB["connect"]
 _H_CONN, _H_RANGE, _H_WRITE = _HID_CB["disconnect"], _HID_CB["disc_chrs"], _HID_CB["write"]
 _H_VOID, _H_SAVE = _HID_CB["forget_bonds"], _HID_CB["save"]
+_H_BOND, _H_READ = _HID_CB["forget_bond"], _HID_CB["read"]
 
 
 _PHID = _P
@@ -1217,7 +1357,10 @@ _U16 = ctypes.c_uint16
 _HID_SIGS = (
     ("moy_hid_sizeof", [], ctypes.c_size_t),
     ("moy_hid_init", [_PHID, ctypes.POINTER(_HidOps), _P, _U32], None),
-    ("moy_hid_load", [_PHID, _B, _PADDR, ctypes.c_char_p], None),
+    ("moy_hid_load", [_PHID, _B, ctypes.POINTER(_Peer), _U8], None),
+    ("moy_hid_budget", [_PHID, _U8, _U8], None),
+    ("moy_hid_forget_peer", [_PHID, _PADDR], _B),
+    ("moy_hid_peer", [_PHID, _U8, _PADDR, ctypes.c_char_p, ctypes.POINTER(_U8)], _B),
     ("moy_hid_started", [_PHID, _B, ctypes.c_char_p], None),
     ("moy_hid_stopped", [_PHID], None),
     ("moy_hid_tick", [_PHID], None),
@@ -1239,6 +1382,9 @@ _HID_SIGS = (
     ("moy_hid_on_dsc", [_PHID, _U16, _U16, _U16], None),
     ("moy_hid_on_dsc_done", [_PHID, _U16, _I], None),
     ("moy_hid_on_write_done", [_PHID, _U16, _U16, _I], None),
+    ("moy_hid_on_read", [_PHID, _U16, _U16, ctypes.c_char_p, ctypes.c_size_t, _I], None),
+    ("moy_hid_is_pad", [_PHID], _B),
+    ("moy_hid_pads", [_PHID], _U32),
     ("moy_hid_on_notify", [_PHID, _U16, _U16, ctypes.c_char_p, ctypes.c_size_t], None),
     ("moy_hid_on_conn_update", [_PHID, _U16, _U16, _I], None),
     ("moy_hid_on_enc_change", [_PHID, _U16, _B, _B], None),
@@ -1257,8 +1403,7 @@ _HID_SIGS = (
     ("moy_hid_event", [_U8, _U8, _B], _I32),
     ("moy_hid_keycode", [_U8, _U8, _B], _I32),
     ("moy_hid_buttons_for_key", [_I32, _B], _U32),
-    ("moy_hid_take_mouse", [_PHID, ctypes.POINTER(_I32), ctypes.POINTER(_I32),
-                            ctypes.POINTER(_U8)], _B),
+    ("moy_hid_pointer", [_PHID, _P, _U32], _B),
 )
 _DRV_SIGS = _DRV_SIGS + _HID_SIGS
 
@@ -1295,9 +1440,11 @@ def hid_buttons_for_key(key, cart=True):
 
 
 class HidMachine:
-    """The central's machine over `stack`, writing `table`'s "ble" source."""
+    """The central's machine over `stack`, writing `table`'s "ble" source:
+    `links` connected at once and `peers` paired (the board's budget,
+    moy_hid_budget), `paired` the saved list of (address, name)."""
 
-    def __init__(self, table, stack, enabled=True, preferred=None, name=""):
+    def __init__(self, table, stack, enabled=True, paired=(), links=4, peers=4):
         lib = _lib()
         self._buf = ctypes.create_string_buffer(lib.moy_hid_sizeof())
         self.h = ctypes.cast(self._buf, _P)
@@ -1320,15 +1467,20 @@ class HidMachine:
             _H_RANGE(lambda _c, conn, s, e: call("disc_dscs", conn, s, e)),
             _H_WRITE(lambda _c, conn, h, src, n, rsp: call("write", conn, h, bytes(src[:n]),
                                                            bool(rsp))),
+            _H_READ(lambda _c, conn, h: call("read", conn, h) if hasattr(stack, "read") else -1),
             _H_VOID(lambda _c: call("forget_bonds")),
+            _H_BOND(lambda _c, a: call("forget_bond", (a.contents.type, bytes(a.contents.a)))),
             _H_SAVE(lambda _c, _h: call("save", self)),
             _CLOCK(lambda _c: int(stack.ms()) & _TICKS_MASK),
         )
         self.ops = _HidOps(*self._fns, None)
         lib.moy_hid_init(self.h, ctypes.byref(self.ops), table._t, self.src.h)
-        pref = _addr(preferred) if preferred is not None else None
-        lib.moy_hid_load(self.h, enabled, ctypes.byref(pref) if pref else None,
-                         name.encode())
+        lib.moy_hid_budget(self.h, links, peers)
+        rows = (_Peer * max(1, len(paired)))()
+        for i, (addr, name) in enumerate(paired):
+            rows[i].addr = _addr(addr)
+            rows[i].name = name.encode()[:23]
+        lib.moy_hid_load(self.h, enabled, rows, len(paired))
 
     def __getattr__(self, name):
         if name.startswith("on_") or name in ("tick", "discover", "forget", "frame",
@@ -1350,6 +1502,10 @@ class HidMachine:
         a = _addr(addr)
         return _lib().moy_hid_pick(self.h, ctypes.byref(a))
 
+    def forget_peer(self, addr):
+        a = _addr(addr)
+        return _lib().moy_hid_forget_peer(self.h, ctypes.byref(a))
+
     def set_player(self, slot):
         _lib().moy_hid_set_player(self.h, slot)
 
@@ -1361,6 +1517,21 @@ class HidMachine:
     def connected(self, conn, addr):
         a = _addr(addr)
         _lib().moy_hid_on_connect(self.h, conn, ctypes.byref(a))
+
+    def read_done(self, conn, handle, value, status=0):
+        """A read's whole value (or its failure), as NimBLE's long read ends."""
+        v = bytes(value)
+        _lib().moy_hid_on_read(self.h, conn, handle, v, len(v), status)
+
+    def pad(self):
+        """Whether a ready link is a pad (its map holds one), the board's
+        `moy_input.ble().pad()`."""
+        return bool(_lib().moy_hid_is_pad(self.h))
+
+    def pads(self):
+        """The pads linked, the board's `moy_input.ble().pads()`: bit k pad
+        source k ("blepad", "blepad2"), bit 2 a pad read into "ble"."""
+        return _lib().moy_hid_pads(self.h)
 
     def notify(self, conn, handle, report):
         r = bytes(report)
@@ -1379,6 +1550,8 @@ class HidMachine:
     notify_count = property(lambda self: self._int(3))
     available = property(lambda self: bool(self._int(5)))
     caps = property(lambda self: bool(self._int(6)))
+    links_up = property(lambda self: self._int(8))
+    budget = property(lambda self: (self._int(9), self._int(11)))
 
     @property
     def name(self):
@@ -1393,13 +1566,21 @@ class HidMachine:
         a = _Addr()
         return (a.type, bytes(a.a)) if _lib().moy_hid_pref(self.h, ctypes.byref(a)) else None
 
-    def take_mouse(self):
-        """(dx, dy, buttons) since the last take, or None with no mouse."""
-        dx, dy, b = _I32(), _I32(), _U8()
-        if not _lib().moy_hid_take_mouse(self.h, ctypes.byref(dx), ctypes.byref(dy),
-                                         ctypes.byref(b)):
-            return None
-        return dx.value, dy.value, b.value
+    def apply_mouse(self, pointer):
+        """The mouse's frame on the source and `pointer` (moy_hid_pointer):
+        True while a mouse is connected. Before begin_frame."""
+        return _lib().moy_hid_pointer(self.h, ctypes.byref(pointer), _now())
+
+    def paired(self):
+        """((address, name, link state), ...): the paired list, each with its
+        link's state ("off" with none)."""
+        out = []
+        a, name, link = _Addr(), ctypes.create_string_buffer(32), _U8()
+        i = 0
+        while _lib().moy_hid_peer(self.h, i, ctypes.byref(a), name, ctypes.byref(link)):
+            out.append(((a.type, bytes(a.a)), name.value.decode(), HID_STATES[link.value]))
+            i += 1
+        return out
 
     def devices(self):
         out = []

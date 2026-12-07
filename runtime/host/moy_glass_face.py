@@ -35,6 +35,7 @@ class moy_dsi_ops_t(_c.Structure):
         ("snap_wait", _c.CFUNCTYPE(None, _c.c_void_p)),
         ("ticks_us", _c.CFUNCTYPE(_c.c_uint32, _c.c_void_p)),
         ("refreshes", _c.CFUNCTYPE(_c.c_int32, _c.c_void_p)),
+        ("claim", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_int)),
         ("ctx", _c.c_void_p),
     ]
 
@@ -85,10 +86,13 @@ class moy_rot_ops_t(_c.Structure):
         ("rotate", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_bool, _c.c_bool, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int)),
         ("rotate_scale", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_bool, _c.c_bool, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.POINTER(_c.c_int16))),
         ("bounce", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_bool)),
+        ("copy_scale", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int)),
         ("paint", _c.CFUNCTYPE(None, _c.c_void_p)),
         ("quiet", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p)),
         ("scratch", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_size_t)),
         ("ticks_us", _c.CFUNCTYPE(_c.c_uint32, _c.c_void_p)),
+        ("claim", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_int)),
+        ("carried", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int)),
         ("ctx", _c.c_void_p),
     ]
 
@@ -141,14 +145,18 @@ class moy_rot_t(_c.Structure):
         ("keep", _c.c_int),
         ("async_", _c.c_bool),
         ("bounce", _c.c_bool),
+        ("copy_scale", _c.c_bool),
         ("has_game", _c.c_bool),
         ("has_stamp", _c.c_bool),
+        ("game_painted", _c.c_bool),
         ("bounce_min_px", _c.c_int32),
         ("stale_full", _c.c_bool * 3),
         ("nstale", _c.c_uint8 * 3),
         ("stale", (moy_rect_t * 8) * 3),
         ("ndamage", _c.c_int),
         ("damage", moy_rect_t * 32),
+        ("nbeside", _c.c_int),
+        ("beside", moy_rect_t * 3),
         ("nstrips", _c.c_int),
         ("strip_moved", _c.c_uint8),
         ("strips", moy_rect_t * 4),
@@ -176,6 +184,41 @@ class moy_rot_t(_c.Structure):
         ("wait_us", _c.c_uint32),
         ("strip_n", _c.c_uint32),
         ("strip_covered", _c.c_uint32),
+        ("copied", _c.c_uint32),
         ("flushed", _c.c_bool),
         ("flushed_stamp", _c.c_bool),
+    ]
+
+
+class moy_cursor_slot_t(_c.Structure):
+    _fields_ = [
+        ("x", _c.c_int16),
+        ("y", _c.c_int16),
+        ("w", _c.c_int16),
+        ("h", _c.c_int16),
+        ("px", _c.c_int16),
+        ("py", _c.c_int16),
+        ("shown", _c.c_bool),
+        ("fresh", _c.c_bool),
+        ("gen", _c.c_uint32),
+        ("saved", _c.c_uint16 * 4096),
+        ("drawn", _c.c_uint16 * 4096),
+    ]
+
+
+class moy_cursor_t(_c.Structure):
+    _fields_ = [
+        ("lw", _c.c_int16),
+        ("lh", _c.c_int16),
+        ("sw", _c.c_int16),
+        ("sh", _c.c_int16),
+        ("hx", _c.c_int16),
+        ("hy", _c.c_int16),
+        ("gen", _c.c_uint32),
+        ("on", _c.c_bool),
+        ("swap", _c.c_bool),
+        ("sync", _c.CFUNCTYPE(None, _c.POINTER(_c.c_uint16), _c.c_size_t, _c.c_size_t)),
+        ("o0", _c.c_uint16 * 4096),
+        ("o1", _c.c_uint16 * 4096),
+        ("slot", moy_cursor_slot_t * 4),
     ]

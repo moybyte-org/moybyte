@@ -524,3 +524,51 @@ def test_a_vault_file_goes_to_the_trash_and_comes_back_whole(tmp_path):
         (k, n) for k, n, *_ in moy_carts.trash_list(root)]
     moy_carts.restore_file("docs", "data.json", root)
     assert moy_carts.load_file("docs", "data.json", root) == "{}"
+
+
+# -- move: a file into the kind that keeps its type -------------------------------------
+
+
+def test_a_download_moves_into_the_kind_that_keeps_its_type(tmp_path):
+    root = _root(tmp_path)
+    moy_carts.save_file("downloads", "My Story.md", "# once", root)
+    moy_carts.save_file("downloads", "pic.moyimg", "IMG", root)
+    moy_carts.save_file("downloads", "sheet.moygfx", "GFX", root)
+    moy_carts.save_file("downloads", "log.txt", "a log", root)
+    assert moy_carts.move_file("downloads", "My Story.md", "docs", root) == "my_story"
+    assert moy_carts.load_file("docs", "my_story", root) == "# once"
+    assert moy_carts.move_file("downloads", "pic.moyimg", "drawings", root) == "pic"
+    assert moy_carts.move_file("downloads", "sheet.moygfx", "sprites", root) == "sheet"
+    assert moy_carts.move_file("downloads", "log.txt", "docs", root) == "log.txt"
+    assert moy_carts.load_file("docs", "log.txt", root) == "a log"
+    assert moy_carts.list_files("downloads", root) == []
+
+
+def test_a_move_takes_a_free_name_and_the_history(tmp_path):
+    root = _root(tmp_path)
+    moy_carts.save_file("docs", "todo", "mine", root)
+    moy_carts.history_commit("docs", "todo", [], keyframe="mine", root=root)
+    moy_carts.save_file("downloads", "todo.md", "theirs", root)
+    assert moy_carts.move_file("downloads", "todo.md", "docs", root) == "todo_2"
+    assert moy_carts.load_file("docs", "todo", root) == "mine"
+    assert moy_carts.load_file("docs", "todo_2", root) == "theirs"
+    # back out to Downloads under its whole name, its history with it
+    assert moy_carts.move_file("docs", "todo", "downloads", root) == "todo.md"
+    assert moy_carts.load_history("downloads", "todo.md", root)
+    assert not moy_carts.load_history("docs", "todo", root)
+
+
+def test_a_move_where_the_kind_keeps_no_such_file_is_refused(tmp_path):
+    root = _root(tmp_path)
+    moy_carts.save_file("downloads", "song.mp3", "MP3", root)
+    moy_carts.save_file("drawings", "cat", "IMG", root)
+    for name, kind, to in (("song.mp3", "downloads", "docs"),
+                           ("song.mp3", "downloads", "music"),
+                           ("cat", "drawings", "docs"),
+                           ("cat", "drawings", "recordings")):
+        with pytest.raises(ValueError):
+            moy_carts.move_file(kind, name, to, root)
+    with pytest.raises(OSError):
+        moy_carts.move_file("downloads", "nothing.md", "docs", root)
+    assert moy_carts.list_files("downloads", root) == ["song.mp3"]
+    assert moy_carts.list_files("drawings", root) == ["cat"]

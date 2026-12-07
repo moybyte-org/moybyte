@@ -10,6 +10,7 @@ target_sources(usermod_moy_uitree INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_walk.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_aot.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_run.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_pics.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_check.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_wasm.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_uitree.c)
@@ -17,7 +18,8 @@ target_include_directories(usermod_moy_uitree INTERFACE ${CMAKE_CURRENT_LIST_DIR
     ${CMAKE_CURRENT_LIST_DIR}/../moy_ui
     ${CMAKE_CURRENT_LIST_DIR}/../moy_gfx ${CMAKE_CURRENT_LIST_DIR}/../moy_gfx/libmoy
     ${CMAKE_CURRENT_LIST_DIR}/../moy_glass
-    ${CMAKE_CURRENT_LIST_DIR}/../moy_spine)
+    ${CMAKE_CURRENT_LIST_DIR}/../moy_spine
+    ${CMAKE_CURRENT_LIST_DIR}/../moy_png ${CMAKE_CURRENT_LIST_DIR}/../moy_store)
 # UIT_TERSE: a refusal carries its code and the names involved, not prose.
 # MOYCORE_UITREE: a build that takes this engine opens its Lua face in
 # moycore (native/moycore/moycore_uitree.h), the store

@@ -32,7 +32,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -41,6 +40,8 @@ import urllib.request
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from net_ports import free_port  # noqa: F401 -- each suite's serve.py port
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "firmware" / "web_runner"
@@ -110,6 +111,16 @@ FEATURES = {
                        and b"media_link" in (DIST / "micropython.wasm").read_bytes()),
               "dist/ predates Music in the browser (no media reads, or no media_link "
               "frozen in the wasm)"),
+    # The browser's microphone: the page's probe and stream, and the frozen
+    # page link that makes it the driver's producer.
+    "mic": (lambda: ("micProbe" in (DIST / "index.html").read_text()
+                     and b"MicLink" in (DIST / "micropython.wasm").read_bytes()),
+            "dist/ predates the browser's microphone (no micProbe in the page, or no "
+            "MicLink frozen in the wasm)"),
+    # The page's account of what its canvas shows: the boot animation's
+    # frames or the console's (page_core.html's `__moyShown`).
+    "bootshown": (lambda: "__moyShown" in (DIST / "index.html").read_text(),
+                  "dist/ predates the page's __moyShown"),
     # The site's console runs the shell itself (build.sh --site, dist_site/).
     "site_shell": (lambda: ((DIST_SITE / "micropython.wasm").exists()
                             and b"neofetch" in (DIST_SITE / "micropython.wasm").read_bytes()),
@@ -182,19 +193,6 @@ def warm_host_library():
     from runtime import host_native
     host_native.build()
     _WARM[0] = True
-
-
-def free_port():
-    """A port nothing is listening on, for the serve.py each suite starts.
-
-    Racy by nature (the socket is closed before the server binds it), which is
-    why it asks the kernel for an ephemeral one rather than picking a constant:
-    two suites running under xdist must not collide on a fixed port."""
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 class Host:
@@ -339,15 +337,54 @@ PCM_SPY = """(() => {
 AUTOPLAY = {"MOY_CHROME_ARGS": json.dumps(["--autoplay-policy=no-user-gesture-required"])}
 
 
+# How long a step may wait for what it waits on: the browser lane runs ten
+# Chromes beside a preflight's builds, where a console that answers in a
+# second on a quiet machine takes twenty. A ceiling costs nothing when the
+# signal comes; one that runs out fails the scenario (browsershot's strict).
+CEILING_MS = 60000
+
+
+# A step that waits until the page has painted a console frame (the page's
+# frame clock, HUD.last): the canvas is sized and shows the console, which
+# "live" does not yet mean.
+DRAWN = {"waitFor": "typeof HUD !== 'undefined' && HUD.last > 0"}
+
+
+def shown(cond):
+    """A step that holds until the state `s` makes `cond` (a JS expression)
+    true and the console has drawn two frames since, which the page has
+    then had an animation frame to put on its canvas: what a probe of the
+    canvas's pixels reads is the console as `cond` left it."""
+    return {"waitFor": "window.__moyState().then(s => { if (!(%s)) { window.__shownAt = null; "
+                       "return false; } if (window.__shownAt == null) window.__shownAt = s.frames; "
+                       "return s.frames >= window.__shownAt + 2 && new Promise(ok => "
+                       "requestAnimationFrame(() => requestAnimationFrame(() => ok(true)))); })"
+                       % cond}
+
+
+def ceilinged(steps):
+    """`steps` with every waitFor's, tab's and file chooser's ceiling at
+    least CEILING_MS."""
+    out = []
+    for st in steps:
+        if "waitFor" in st or "tab" in st or st.get("choose"):
+            st = dict(st, timeout=max(st.get("timeout") or 0, CEILING_MS))
+        out.append(st)
+    return out
+
+
 def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
         device=None, scheme=None, ua=None, init=None):
     """One browsershot scenario against `base` in the Chrome profile
     `profile`: (its stdout, every `js` step's value in order). `device` is
     browsershot's phone/tablet shape ({"width", "height", "dpr", "mobile"});
     `scheme` the browser's prefers-color-scheme ("dark" or "light"); `ua`
-    its user agent; `init` script run before every document it loads."""
+    its user agent; `init` script run before every document it loads. The
+    scenario is strict, its ceilings `ceilinged`: a waitFor that runs out
+    fails the run at that step."""
     path = tmp_path / ("%s.json" % name)
-    scenario = {"query": query, "boot_ms": boot_ms, "steps": steps}
+    scenario = {"query": query, "boot_ms": boot_ms,
+                "steps": ceilinged(steps), "strict": True}
     if device:
         scenario["device"] = device
     if scheme:
@@ -362,8 +399,10 @@ def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
         cwd=RUNNER, env=dict(os.environ, MOY_BASE=base, MOY_PROFILE=str(profile),
                              **(env or {})),
         capture_output=True, text=True, timeout=300)
-    assert r.returncode == 0, "browsershot %s failed:\n%s\n%s" % (
-        name, r.stdout[-4000:], r.stderr[-500:])
+    failed = [ln for ln in r.stdout.splitlines() if ln.startswith("STEP FAILED")
+              or "waitFor ran out" in ln]
+    assert r.returncode == 0, "browsershot %s failed:\n%s\n...\n%s\n%s" % (
+        name, "\n".join(failed), r.stdout[-4000:], r.stderr[-500:])
     js = [json.loads(j) for j in re.findall(r"js -> (.*)$", r.stdout, re.M)]
     return r.stdout, js
 
@@ -420,6 +459,28 @@ def get_carts_taps(n=3):
         return {"cards": cards, "verb": verb, "agree": agree}
 
 
+# JS functions for a step that drives the console and must see what it did:
+# `taken()` resolves once the console has taken every input sent so far --
+# the page's queue (`q`, posted to the worker on the page's next animation
+# frame) flushed, then the state read behind it, and a frame stepped past
+# that state with no input left queued (the state's `steps` and `queued`:
+# a frame takes a gesture's press and release in frames of their own,
+# web_input.frame_cut) -- and `press(code)` sends a key's press and release
+# and resolves on `taken()`. A walk that reads the state to choose its
+# next key reads what the last key did, however slow the frames come.
+TAKEN_JS = ("function taken() { return new Promise(function (ok) { (function flushed() { "
+            "if (q.length) return requestAnimationFrame(flushed); "
+            "window.__moyState().then(function (s0) { (function stepped() { "
+            "window.__moyState().then(function (s1) { "
+            "if (s1.steps > s0.steps && !s1.queued) return ok(); "
+            "setTimeout(stepped, 50); }); })(); }); })(); }); }")
+# The step that holds until the console has taken every input sent so far.
+TAKEN = {"waitFor": TAKEN_JS + "; taken().then(function () { return true; })"}
+PRESS_JS = TAKEN_JS + ("; function press(c) { send({type: 'kd', code: c, mods: 0}); "
+                       "return new Promise(function (ok) { setTimeout(function () { "
+                       "send({type: 'ku', code: c, mods: 0}); taken().then(ok); }, 120); }); }")
+
+
 def menu_pick(text, enter=True):
     """Steps that open the console's system menu (its key, `super`), walk
     its highlight to the row that reads `text` (a key a few frames apart,
@@ -446,12 +507,11 @@ def settings_row(key, enter=True):
     (the state's `settings.focus`: a row's own key, `update_online`), a key
     a few frames apart, and, with `enter`, choose it. A js step's value is
     "ROW <the focused key>"."""
-    walk = ("(function () { return new Promise(function (ok) { (function step(k) { "
+    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
             "window.__moyState().then(function (s) { var f = (s.settings || {}).focus; "
             "if (f == %s || k > 40) return ok('ROW ' + JSON.stringify(f)); "
-            "send({type: 'kd', code: 275, mods: 0}); setTimeout(function () { "
-            "send({type: 'ku', code: 275, mods: 0}); setTimeout(function () { step(k + 1); }, 150); "
-            "}, 120); }); })(0); }); })()" % json.dumps(key))
+            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (PRESS_JS, json.dumps(key)))
     steps = [{"waitFor": "window.__moyState().then(s => s.stack.includes('settings'))",
               "timeout": 10000}, {"wait": 600}, {"js": walk}, {"wait": 400}]
     if enter:

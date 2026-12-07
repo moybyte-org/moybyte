@@ -99,6 +99,7 @@ class _Win:
         self.saved = None             # full screen: the rect a restore puts
                                       # back (x, y, w, h); None while restored
         self._content = None          # content_rect's last answer
+        self.built = None             # (x, y, w, h, saved, row, docked) its buffer was made for
         self.docked = None            # the rect it stands in, docked in a host's
                                       # pane (the desk Editor's Run slot): no
                                       # frame and no strip; None: a window
@@ -122,6 +123,8 @@ class _Win:
         self._look_gen = -1           # the look buf's content was drawn under
         self._marked = False          # buf was drawn focused: it holds a focus mark
         self._landed = 0              # its layer's pictures landed when buf was drawn behind
+        self._owed = False            # unfocused, a hover or the wheel changed its page
+                                      # (`WindowRoute._into_behind`): buf is drawn again
         # While buf is stale: [x0, y0, x1, y1, known], the part of it the
         # content changed since buf last held its page (known 0: unknown).
         self._lag = [0, 0, 0, 0, 0]
@@ -134,10 +137,17 @@ class _Win:
         # place; `_chrome_sig` is the count that moves with it
         self._chrome_keys = [None] * 10
         self._chrome_gen = 0
+        self._chrome_streak = 0          # painted frames in a row each buffer took it
         self._frame_rect = [0, 0, 0, 0]   # (x, y, w, h) handed to the frame's draw
         self._shown = [0, 0, 0, 0]        # `_shown_rect`'s answer, kept
         self._strip_rect = [0, 0, 0, 0]   # the strip the strip page is drawn on, kept
         self._row_t = ""                 # the title a full-screen row last showed
+        # the row's head cell last placed (`_row_head`) and what placed it:
+        # x, y, w, h, unit, title, icon, back, look gen
+        self._head_keys = [None] * 9
+        self._btn_keys = [None] * 12     # what its strip buttons were placed for
+        self._btns = []                  # ...and where (`_frame_buttons`)
+        self._head = None
 
     def full(self):
         """Whether the window is full screen (maximised, docs/media/look_2026-10/
@@ -295,6 +305,7 @@ class _PlayerWindowLayer(Layer):
 
     def draw(self, dt):
         wm = self.wm
+        wm._dock_quiet()
         if wm.ws.procs.list:
             # The running set's games under the front, bottom to top: each
             # window its last frame owes (none overlaps another here).
@@ -407,6 +418,7 @@ class _PopoverUnderLayer(Layer):
         if not self.wm._lead_refused:
             self.wm._pop_restore(True)
             self.wm._pop_marks_paint()
+            self.wm._pop_icons_paint()
 
 
 class _PopoverOverLayer(Layer):

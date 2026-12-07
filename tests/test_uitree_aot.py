@@ -355,7 +355,7 @@ def test_a_board_with_no_desk_stages_no_desk_page(compiled, tmp_path, capsys):
     assert gone == set(["about_ui.desk_page", "editor_sound.sound_page", "editor_part.part_page", "home_ui.page",
                         "home_ui.hero"] +
                        ["editor_ui.%s_space" % k for k in
-                        ("settings", "code", "art", "world", "sound", "theme")])
+                        ("settings", "code", "art", "world", "sound", "theme", "junior")])
     assert gone <= set(compiled.pages)
     mods = _staged(tmp_path)
     assert UC.stage(str(mods), desk=False) == 0

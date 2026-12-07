@@ -34,7 +34,8 @@
 // none. A source's key, its queue and last_key hold events; a byte with no
 // modifiers is the event of a key typed alone, so a producer that knows none
 // writes bytes. moy_input_typed is what an event types: Ctrl and a letter the
-// control byte (Ctrl+Z 0x1A), any other Ctrl, Alt or Super chord nothing, so
+// control byte (Ctrl+Z 0x1A; Ctrl+Shift+Z is redo, Ctrl+Y's 0x19), any
+// other Ctrl, Alt or Super chord nothing, so
 // a shortcut reads the event and a text surface reads the byte.
 //
 // THE PRESS. The merge publishes the typed-key press edge: the byte the
@@ -154,6 +155,8 @@
 #define MOY_INPUT_UNION 0xFFu
 #define MOY_INPUT_KEYQ 8u           // one-shot keys a source queues
 #define MOY_INPUT_NAME 15u          // a source name's bytes
+#define MOY_INPUT_CONTACTS 5u       // the contacts a frame carries (docs/multitouch_2026-12.md)
+#define MOY_INPUT_LANES 3u          // the sources that may write a contact set
 
 #define MOY_INPUT_CURSOR_IDLE_MS 2000
 
@@ -229,16 +232,46 @@ enum {
     MOY_INPUT_KEY_DOWN,
     MOY_INPUT_KEY_PGUP,
     MOY_INPUT_KEY_PGDN,
+    MOY_INPUT_KEY_HOME,
+    MOY_INPUT_KEY_END,
 };
 #define MOY_INPUT_EVENT(code, mods) ((int32_t)(code) | ((int32_t)(mods) << MOY_INPUT_MODS_AT))
 #define MOY_INPUT_CODE(ev) ((int32_t)(ev) & 0xFFFF)
 #define MOY_INPUT_MODS(ev) ((uint8_t)(((uint32_t)(ev) >> MOY_INPUT_MODS_AT) & 0xFFu))
 // The byte event `ev` types, 0 for none.
 int32_t moy_input_typed(int32_t ev);
+// The key a pad's tab button presses (`d` -1 its L, 1 its R; a Gamepad3's
+// Select with left or right): the tab keys Q and E; while a text field has
+// the keys, where those would type, Ctrl+PgUp and Ctrl+PgDn, which type
+// nothing and step tabs there too (InputPolicy.tab_step).
+#define MOY_INPUT_TAB_KEY(d, text)                                                              \
+    ((text) ? MOY_INPUT_EVENT((d) < 0 ? MOY_INPUT_KEY_PGUP : MOY_INPUT_KEY_PGDN, MOY_INPUT_MOD_CTRL) \
+            : (int32_t)((d) < 0 ? 'q' : 'e'))
 
 extern const char *const MOY_INPUT_NAMES[MOY_INPUT_BUTTONS];
 
 typedef struct moy_input moy_input_t;
+
+// CONTACTS. Beside its pointer sample a source may write the set of contacts
+// it holds down (a touch panel's fingers, a browser's touch pointers), each
+// with an id from moy_input_contact_id(): unique in the boot, increasing
+// with press order. The frame's set is every source's, earliest press first,
+// capped at MOY_INPUT_CONTACTS (the earliest kept), in the writers' glass
+// coordinates. A contact's EDGE holds until the merge after its press, so a
+// press between two merges is seen once. PRIMARY marks the contact the
+// source's pointer sample is: the shell reads that one through the pointer,
+// and only the touch pad and carts read the others.
+enum {
+    MOY_INPUT_C_EDGE = 1,       // pressed since the last merge
+    MOY_INPUT_C_PRIMARY = 2,    // the source's pointer
+    MOY_INPUT_C_OUT = 4,        // a cart's reader's: not the game's (CART SLOTS)
+};
+
+typedef struct moy_input_contact {
+    int32_t x, y;
+    uint32_t id;
+    uint8_t flags;
+} moy_input_contact_t;
 
 // The frame's pointer sample (moy_input_sample after begin_frame).
 typedef struct {
@@ -246,6 +279,7 @@ typedef struct {
     bool down;
     bool edge;              // went down this frame
     bool fresh;             // measured this frame, not a held repeat
+    bool cancel;            // up, and the press it lifts was cancelled: it taps nothing
     int32_t x, y;
 } moy_input_sample_t;
 
@@ -267,6 +301,7 @@ typedef struct {
     uint32_t last_move;     // the last trackball move: the cursor's idle clock
     bool click;             // went down this frame
     bool down;              // held this frame
+    bool cancel;            // let go this frame by a cancel: the lift taps nothing
     bool hovers;            // the source reports a position with nothing held
     bool fresh;             // this frame's sample came from the hardware
     bool visible;
@@ -313,6 +348,15 @@ int32_t moy_input_source_typing(const moy_input_t *t, uint32_t h);
 // This source's pointer sample, which stands until it writes another.
 int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down, bool edge,
                     bool fresh);
+// The source's pointer, up, let go by a cancel (a touch driver's rejected
+// contact, moy_touch.h): the frame's lift taps nothing (the pointer's
+// `cancel`), until the next merge or press.
+int moy_input_point_cancel(moy_input_t *t, uint32_t h);
+// This source's contact set, which stands until it writes another; n 0 is
+// none down. MOY_INPUT_FULL when MOY_INPUT_LANES other sources hold sets.
+int moy_input_contacts(moy_input_t *t, uint32_t h, const moy_input_contact_t *c, uint8_t n);
+// A new contact's id.
+uint32_t moy_input_contact_id(void);
 
 // -- the event rings --
 // The source's ring made again with `prov` (MOY_EV_ISR, _FIFO, _POLL) and
@@ -408,6 +452,9 @@ bool moy_input_own_repeat(const moy_input_t *t, uint32_t h);
 // (another key's count before it this frame is replaced); a chord and a key
 // that types no byte add none, as they repeat none.
 int moy_input_add_key_repeats(moy_input_t *t, int32_t ev, uint32_t n);
+// Wheel notches added to this frame's, after the merge: the shell's own (two
+// fingers that move together, runtime/shell/two_fingers.py).
+void moy_input_add_wheel(moy_input_t *t, int32_t dx, int32_t dy);
 // The trackball's coast as this build has it (MOY_INPUT_BALL_COAST), and its
 // rate (rate, NULL: not asked).
 int32_t moy_input_ball_coast(int32_t *rate);
@@ -434,6 +481,8 @@ void moy_input_drop_edges(moy_input_t *t);
 void moy_input_masks(const moy_input_t *t, uint8_t player, uint32_t *held, uint32_t *pressed);
 uint32_t moy_input_released(const moy_input_t *t);
 void moy_input_sample(const moy_input_t *t, moy_input_sample_t *out);
+// The frame's contacts (CONTACTS above) into `out`; returns how many.
+uint8_t moy_input_sample_contacts(const moy_input_t *t, moy_input_contact_t *out, uint8_t cap);
 uint32_t moy_input_kept(const moy_input_t *t);   // the press edges a paced cart's next tick takes
 // The source that brought news -- a button going down, a new key, a press of
 // its pointer -- at the latest merge that had any, once: 1 and its handle at
@@ -483,6 +532,31 @@ void moy_input_ptr_tick(moy_input_ptr_t *p, uint32_t now);
 // down. Returns MOY_INPUT_P_HELD while down, with MOY_INPUT_P_CLICK on its
 // press edge; 0, and the pointer untouched, when no source has a sample.
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now);
+// The frame's contacts in `p`'s surface: divided by its div and clamped to
+// it, as a placed pointer is. Returns how many.
+uint8_t moy_input_ptr_contacts(const moy_input_t *t, const moy_input_ptr_t *p,
+                               moy_input_contact_t *out, uint8_t cap);
+
+// CART SLOTS. A cart's touch(1)..touch(4) (moy-spec SPEC.md 7.3): the
+// contacts besides its pointer, each in the lowest free slot from press to
+// lift. The state is MOY_INPUT_SLOT_WORDS int32 its reader keeps, zeroed for
+// a new run. Each frame, slots_frame takes the frame's contacts in the cart's
+// canvas, the reader having marked C_OUT on each that is not the game's (it
+// pressed outside the game's rect, a pad control holds it, the game's window
+// has not the pointer); a contact first seen OUT, or without its press edge
+// (it pressed before the reader looked, or past the set's cap), or that finds
+// no free slot, is not the cart's until it lifts, and PRIMARY ones are the pointer's,
+// touch(0). Each tick that reads the slots is followed by slots_tick. Slot k
+// (1..4) answers words (k-1)*4 + 1..3: x and y clamped to w x h, and the
+// pointer's flags, P_LIVE | P_HELD | P_CLICK, 0 for nil. A contact's press
+// edge stays until a tick takes it, and one that lifts before a tick read it
+// stays one tick, tapped and not held: a quick tap is never lost to a slow
+// tick.
+#define MOY_INPUT_SLOTS 4u
+#define MOY_INPUT_SLOT_WORDS (MOY_INPUT_SLOTS * 4u + MOY_INPUT_CONTACTS)
+void moy_input_slots_frame(int32_t *st, const moy_input_contact_t *c, uint8_t n,
+                           int32_t w, int32_t h);
+void moy_input_slots_tick(int32_t *st);
 
 // The loop's input stages (modmoy_input.c, over what moy_input.loop_bind
 // bound; moy_loop_board.c calls them): the inputs a frame merges, the
@@ -494,9 +568,23 @@ void moy_input_loop_point(int32_t x, int32_t y, bool down, bool edge);
 void moy_input_loop_tail(void);
 void moy_input_vm_fresh(void);
 
+// The one function every mouse's motion calls (moy_hidin_mouse, from the
+// task that wrote it), or NULL for none: the pointer's plane wakes on it
+// (native/moy_glass/moy_cursor.h, FOLLOW).
+void moy_input_watch_motion(void (*moved)(void));
+
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The cursor a Pointer holds, or NULL for another object (modmoy_input.c).
 moy_input_ptr_t *moy_input_pointer_ptr(mp_obj_t o);
+// Where a Pointer stands and whether it shows (visible, once touched); false
+// for another object (modmoy_input.c): a compositor's pointer plane reads it.
+bool moy_input_pointer_at(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
+// THE POINTER AHEAD: where the next frame's pointer stage will put Pointer
+// `o` and whether it will show it (moy_hidin_ahead over the mice the loop
+// takes from: the USB host's, the BLE mouse's). From any task, while the frame
+// runs: false while the loop's pointer stage is moving it, to ask again, and
+// for another object.
+bool moy_input_pointer_ahead(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
 #endif
 
 #endif // MOY_INPUT_H

@@ -47,8 +47,11 @@ def _manifests():
 FIXTURES = {"moybyte.bench", "moybyte.bench_lua", "moybyte.brick_siege_lua",
             "moybyte.sakura"}
 # The official carts no store is seeded with (owner, 2026-11-18): the release
-# lists them, and a console gets them from there alone.
-UNSEEDED = {"moybyte.bullet_storm", "moybyte.sakura_c"}
+# lists them, and a console gets them from there alone. Catch the Stars, Editor
+# Junior's second starter, joined them on 2026-12-02 (docs/junior_learning_2026-12.md
+# §3.14): seeding it is the owner's call.
+UNSEEDED = {"moybyte.bullet_storm", "moybyte.sakura_c",
+            "moybyte.two_paddles", "moybyte.catch_the_stars"}
 
 
 def _official():
@@ -673,6 +676,7 @@ def test_an_unseeded_cart_installs_from_its_release_on_the_host(tmp_path, keys, 
     for cid in UNSEEDED:
         assert rows[cid + ".moy"] == "get"
     inst = OwnInst(root, MemNet(routes))
+    inst._touches = 5                       # Two Paddles needs two at once
     out, err = [], []
     p = pkg.Pkg(inst, out.append, err.append, ask=lambda q: True)
     assert _done(p.install(sorted(UNSEEDED))) == 0, err

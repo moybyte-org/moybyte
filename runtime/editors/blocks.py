@@ -250,6 +250,9 @@ def _render_number(v):
     return repr(float(v))
 
 
+_TL_KEYS = [0]                  # compile_blocks sets it to 0 for each program
+
+
 class _Ctx:
     """Compile context threaded through the emitters (#48). It carries the declared
     names (so a variable / list slot is validated against them, never code), the
@@ -258,7 +261,7 @@ class _Ctx:
     safe `pass`, so the generated Python always parses)."""
 
     def __init__(self, known_vars, known_lists, assigned,
-                 params=None, pinfo=None, current_proc=None):
+                 params=None, pinfo=None, current_proc=None, timed=None):
         self.vars = known_vars
         self.lists = known_lists
         self.assigned = assigned        # name -> True (a function reassigns it -> global)
@@ -267,6 +270,7 @@ class _Ctx:
         # the innermost actor-loop var (e.g. "_actor2"), or None outside any such loop.
         # touching?/move/remove render against it; None compiles to a safe no-op verb.
         self.actor_var = None
+        self.tl = _TL_KEYS              # Junior's timelines' next key, program-wide
         # -- custom blocks (#48) ------------------------------------------------
         # `params` are the local parameter names of the proc currently compiling
         # (locals: valid as variable slots INSIDE the body, but never `global`-hoisted).
@@ -276,6 +280,8 @@ class _Ctx:
         self.params = set(params or [])
         self.pinfo = pinfo
         self.current_proc = current_proc
+        # the custom blocks that wait (generators a caller runs `yield from`)
+        self.timed = timed if timed is not None else ()
 
 
 def _render_value(value, slot, ctx):
@@ -348,6 +354,9 @@ def _render_expr(value, ctx):
     # #109: an actor reporter (actor_touching) references the current for_each_actor
     # loop var via {__actor__}; None (outside a for-each) makes touching() return False.
     filled["__actor__"] = ctx.actor_var if ctx.actor_var else "None"
+    if "{__key__}" in template:         # a key of its own in the program (`_reach`)
+        filled["__key__"] = str(ctx.tl[0])
+        ctx.tl[0] += 1
     return _fill(template, filled)
 
 
@@ -361,10 +370,17 @@ def _fill(template, parts):
     return out
 
 
-# How many iterations a "bounded" kid loop (forever / repeat until) runs before it
-# gives up -- big enough to feel endless within a frame, small enough never to hang
+# How many iterations a "bounded" kid loop (repeat until) runs before it gives
+# up -- big enough to feel endless within a frame, small enough never to hang
 # the single-threaded console loop.
 _LOOP_CAP = 100000
+
+# The blocks that let frames pass: a script holding one (or a call of a custom
+# block that does) is a THREAD, a generator the lifecycle function steps once
+# a frame (`compile_blocks`). `wait` yields frames until its seconds pass,
+# `wait until` until its condition holds, and `forever` runs its body once a
+# frame; a frame cannot block, so these are the only way a script spans frames.
+_TIMED = ("wait", "wait_until", "forever")
 
 # Statements that REASSIGN a name (vs. mutate it in place), so the function that
 # contains them must hoist that name with `global`. set/change write a variable;
@@ -388,6 +404,20 @@ def _emit_statement(block, ctx, indent, lines):
     # args + the recursion guard), never the generic single-line template.
     if tid == CALL:
         _emit_call(block, ctx, pad, lines)
+        return
+
+    if tid == "wait":
+        secs = _render_value(params.get("secs", 1), {"name": "secs", "type": SLOT_NUMBER}, ctx)
+        wvar = "_w%d" % indent
+        lines.append(pad + wvar + " = time() + " + secs)
+        lines.append(pad + "while time() < " + wvar + ":")
+        lines.append(pad + _INDENT + "yield 1")
+        return
+
+    if tid == "wait_until":
+        cond = _render_expr(params.get("cond", 0), ctx)
+        lines.append(pad + "while not (" + cond + "):")
+        lines.append(pad + _INDENT + "yield 1")
         return
 
     if shape == SHAPE_STATEMENT:
@@ -439,6 +469,54 @@ def _emit_loop_body(children, ctx, indent, lines):
     ctx.loop_depth -= 1
 
 
+_TL = ("tl_wait", "tl_again")
+
+
+def _timeline(children):
+    """Whether a strip's body is a timeline: it holds Junior's wait or again."""
+    for c in children:
+        if isinstance(c, dict) and c.get("t") in _TL:
+            return True
+    return False
+
+
+def _emit_timeline(cond, children, ctx, indent, lines):
+    """Editor Junior's timeline strip (docs/junior_learning_2026-12.md §5):
+    its body cut at each wait into parts, the part due this frame run
+    (`_tl`), a wait the next part after its half-seconds (`_tl_next`), the
+    last part the end, or with "again" the start (`_tl_end`). Its place is
+    kept on the current actor, or for a strip with none in `_TLS`, under a
+    key of its own in the program (`ctx.tl`)."""
+    pad = _INDENT * indent
+    key = str(ctx.tl[0])
+    ctx.tl[0] += 1
+    a = ctx.actor_var if ctx.actor_var else "None"
+    parts, waits, again = [[]], [], False
+    for c in children:
+        t = c.get("t") if isinstance(c, dict) else None
+        if t == ELSE_MARKER:
+            continue
+        if t == "tl_again":
+            again = True
+            break
+        if t == "tl_wait":
+            waits.append(_render_value((c.get("p") or {}).get("n", 2),
+                                       {"name": "n", "type": SLOT_NUMBER}, ctx))
+            parts.append([])
+            continue
+        parts[-1].append(c)
+    sv = "_s%d" % indent
+    lines.append(pad + sv + " = _tl(" + a + ", " + key + ", " + cond + ")")
+    for i, part in enumerate(parts):
+        lines.append(pad + "if " + sv + " == " + str(i) + ":")
+        _emit_body(part, ctx, indent + 1, lines)
+        if i < len(waits):
+            lines.append(pad + _INDENT + "_tl_next(" + a + ", " + key + ", " + waits[i] + ")")
+        else:
+            lines.append(pad + _INDENT + "_tl_end(" + a + ", " + key + ", "
+                         + ("1" if again else "0") + ")")
+
+
 def _emit_cblock(tid, d, block, ctx, indent, lines):
     pad = _INDENT * indent
     children = block.get("c", []) or []
@@ -447,6 +525,9 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
 
     if emit == "if":
         cond = _render_expr(params.get("cond", 0), ctx)
+        if _timeline(children):
+            _emit_timeline(cond, children, ctx, indent, lines)
+            return
         lines.append(pad + "if " + cond + ":")
         _emit_body(children, ctx, indent + 1, lines)
         return
@@ -477,17 +558,21 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
         return
 
     if emit == "forever":
-        # "forever" can't be a true `while True:` on a single-threaded frame loop
-        # (it would hang the console), so it emits a generous bounded loop -- the
-        # body still runs "forever" from the kid's point of view within a frame,
-        # and the cart's own _update/_draw is what actually repeats each frame.
-        lvar = "_i%d" % indent
-        lines.append(pad + "for " + lvar + " in range(%d):" % _LOOP_CAP)
+        # its script is a thread, so the loop yields the frame after each pass
+        lines.append(pad + "while True:")
         _emit_loop_body(children, ctx, indent + 1, lines)
+        lines.append(pad + _INDENT + "yield 1")
+        return
+
+    if emit == "inline":
+        if _timeline(children):
+            _emit_timeline("True", children, ctx, indent, lines)
+            return
+        _emit_body(children, ctx, indent, lines)
         return
 
     if emit == "repeat_until":
-        # "repeat until cond" -- like forever, it must stay bounded (a kid can write a
+        # "repeat until cond" -- it must stay bounded (a kid can write a
         # condition that never becomes true, and a true `while` would hang the frame).
         # So: a bounded loop that breaks as soon as the condition holds, checked at the
         # TOP each pass (do-nothing-if-already-true, like Scratch's repeat-until).
@@ -558,7 +643,9 @@ def _emit_call(block, ctx, pad, lines):
     for i in range(nparams):
         val = args[i] if i < len(args) else 0
         parts.append(_render_expr(val, ctx))
-    lines.append(pad + name + "(" + ", ".join(parts) + ")")
+    call = name + "(" + ", ".join(parts) + ")"
+    # a custom block that waits is a generator: its caller (a thread) runs it
+    lines.append(pad + ("yield from " + call if name in ctx.timed else call))
 
 
 def _call_would_recurse(ctx, target):
@@ -574,6 +661,12 @@ def _call_would_recurse(ctx, target):
 
 
 # Helper snippets the generated cart needs (emitted once, only when referenced).
+_HELPER_IMAGE = (
+    "def _image(n, x, y):\n"
+    "    im = image(n)\n"
+    "    if im is not None:\n"
+    "        spr(im, x, y)\n"
+)
 _HELPER_TOUCHED = (
     "def _touched():\n"
     "    t = touch()\n"
@@ -592,13 +685,248 @@ _HELPER_TOUCH_Y = (
     "    t = touch()\n"
     "    return t[1] if t else -100\n"
 )
-_HELPER_WAIT = (
-    "def _wait(_secs):\n"
-    "    pass\n"          # frame-based runtime: a real sleep would stall the loop
+# Editor Junior's solid things (docs/junior_learning_2026-12.md §2.1). A
+# thing is solid where its kind's picture has flag 0, as Ground's has: the
+# picture its kind wears in the level's scene (`_pic`, read once a thing and
+# kept on it, so a costume never changes it).
+_HELPER_PIC = (
+    "def _pic(a):\n"
+    "    t = a.flags.get('_pic')\n"
+    "    if t is None:\n"
+    "        t = a.tile\n"
+    "        for r in scene():\n"
+    "            if r.tag == a.tag:\n"
+    "                t = r.tile\n"
+    "                break\n"
+    "        a.flags['_pic'] = t\n"
+    "    return t\n"
 )
-_HELPER_WAIT_UNTIL = (
-    "def _wait_until(_cond):\n"
-    "    pass\n"          # frame loop: can't block; the cart's _update re-checks each frame
+# "solid at x y?" and "top of solid at x y": Ground's cells, then the solid
+# things (but `skip`: the thing asking, or every thing of a kind, by its tag).
+_HELPER_SOLID = (
+    "def _thing_at(x, y, skip=None):\n"
+    "    for a in actors():\n"
+    "        if a is not skip and a.tag != skip and a.x <= x < a.x + 8 \\\n"
+    "                and a.y <= y < a.y + 8 and fget(_pic(a), 0):\n"
+    "            return a\n"
+    "    return None\n"
+    "def _solid(x, y, skip=None):\n"
+    "    if fget(mget(int(x) // 8, int(y) // 8), 0):\n"
+    "        return True\n"
+    "    return _thing_at(x, y, skip) is not None\n"
+    "def _top(x, y):\n"
+    "    if fget(mget(int(x) // 8, int(y) // 8), 0):\n"
+    "        return int(y) // 8 * 8\n"
+    "    a = _thing_at(x, y)\n"
+    "    return a.y if a is not None else 9999\n"
+)
+# "bumps TAG?": true on the frame the actor STARTS touching one of TAG, so a
+# rule on it fires once a touch. Each actor keeps its last answer for each tag
+# in its flags (a dict made once an actor, a key once a tag: no frame allocates).
+# A touch is two 8px boxes overlapping, or meeting edge to edge where either
+# thing is solid: the hero never overlaps a solid thing, it lands on it or
+# walks into it (docs/junior_learning_2026-12.md §2.2).
+_HELPER_BUMP = (
+    "def _near(a, tag):\n"
+    "    e = 1 if fget(_pic(a), 0) else 0\n"
+    "    for o in actors(tag):\n"
+    "        if o is not a:\n"
+    "            g = e or (1 if fget(_pic(o), 0) else 0)\n"
+    "            if a.x - g < o.x + 8 and o.x - g < a.x + 8 \\\n"
+    "                    and a.y - g < o.y + 8 and o.y - g < a.y + 8:\n"
+    "                return True\n"
+    "    return False\n"
+    "def _bump(a, tag):\n"
+    "    if a is None:\n"
+    "        return False\n"
+    "    t = _near(a, tag)\n"
+    "    d = a.flags.get('_bumps')\n"
+    "    if d is None:\n"
+    "        d = a.flags['_bumps'] = {}\n"
+    "    was = d.get(tag, False)\n"
+    "    d[tag] = t\n"
+    "    return t and not was\n"
+)
+# A body riding a solid thing (§2.1): "stand" keeps the solid thing under the
+# actor's feet and where it stood; "ride step" is how far it has moved since
+# (along x, not into Ground or another solid thing), and along x also the push
+# a solid thing gave the actor (`_move`). An actor that stands is a body.
+_HELPER_RIDE = (
+    "def _stand(a):\n"
+    "    if a is None:\n"
+    "        return\n"
+    "    f = a.flags\n"
+    "    o = _thing_at(a.x + 1, a.y + 8, a)\n"
+    "    if o is None:\n"
+    "        o = _thing_at(a.x + 6, a.y + 8, a)\n"
+    "    f['_on'] = o\n"
+    "    if o is not None:\n"
+    "        f['_onx'] = o.x\n"
+    "        f['_ony'] = o.y\n"
+    "def _ride(a, axis):\n"
+    "    if a is None:\n"
+    "        return 0\n"
+    "    f = a.flags\n"
+    "    o = f.get('_on')\n"
+    "    if axis == 'y':\n"
+    "        return o.y - f['_ony'] if o is not None else 0\n"
+    "    d = f.get('_push', 0)\n"
+    "    f['_push'] = 0\n"
+    "    c = o.x - f['_onx'] if o is not None else 0\n"
+    "    if c:\n"
+    "        e = a.x + d + c + (6 if c > 0 else 1)\n"
+    "        if not (_solid(e, a.y + 1, o) or _solid(e, a.y + 7, o)):\n"
+    "            d = d + c\n"
+    "    return d\n"
+)
+# "move WAY speed N" (§5): the thing goes its own way (its tile's until it
+# first turns), N half-pixels a frame, and turns round instead of going into
+# Ground, a solid thing of another kind or past its level's edges (the
+# screen-sized region of the world it stands in): things of one kind move
+# together. A solid one pushes a body it walks into, and turns
+# round where the push would put the body into Ground, a solid thing or past
+# its level's edges; one
+# going down turns round at a body under it.
+# Editor Junior's timelines (_emit_timeline): a strip's place, [running,
+# part, when its wait ends in time()'s milliseconds], on its actor's flags
+# or in _TLS.
+_HELPER_TL = (
+    "_TLS = {}\n"
+    "def _tl(a, k, c):\n"
+    "    d = a.flags if a is not None else _TLS\n"
+    "    t = d.get(k)\n"
+    "    if t is None or not t[0]:\n"
+    "        if not c:\n"
+    "            return -1\n"
+    "        t = d[k] = [1, 0, 0]\n"
+    "    if t[2] and time() < t[2]:\n"
+    "        return -1\n"
+    "    t[2] = 0\n"
+    "    return t[1]\n"
+    "def _tl_next(a, k, n):\n"
+    "    t = (a.flags if a is not None else _TLS)[k]\n"
+    "    t[1] = t[1] + 1\n"
+    "    t[2] = time() + n * 500\n"
+    "def _tl_end(a, k, again):\n"
+    "    t = (a.flags if a is not None else _TLS)[k]\n"
+    "    t[0] = again\n"
+    "    t[1] = 0\n"
+    "    t[2] = 0\n"
+)
+
+# Editor Junior's counter (docs/junior_learning_2026-12.md §2.4): sheet tile
+# s and the number beside it, shadowed, or the tile once for each (ten at
+# most, 9 px apart).
+_HELPER_COUNTER = (
+    "def _counter(v, s, x, y, how):\n"
+    "    if how == 'each':\n"
+    "        for i in range(int(max(0, min(v, 10)))):\n"
+    "            spr(s, x + i * 9, y)\n"
+    "        return\n"
+    "    spr(s, x, y)\n"
+    "    print(v, x + 11, y + 2, col('dark_blue'))\n"
+    "    print(v, x + 10, y + 1, col('white'))\n"
+)
+# "counter reaches n": true on the frame the counter becomes n, once for the
+# rule: its last answer is kept under the rule's own key, so the things of a
+# kind running one rule see the edge once between them.
+_HELPER_REACH = (
+    "_RCH = {}\n"
+    "def _reach(k, v, n):\n"
+    "    w = _RCH.get(k)\n"
+    "    _RCH[k] = v\n"
+    "    return v == n and w is not None and w != n\n"
+)
+# Editor Junior's "bumps the ground": the edge of a Ground cell at any side
+# of the actor's 8-pixel box, kept on the actor.
+_HELPER_GBUMP = (
+    "def _gbump(a):\n"
+    "    if a is None:\n"
+    "        return False\n"
+    "    x = a.x\n"
+    "    y = a.y\n"
+    "    t = False\n"
+    "    for p in ((x - 1, y + 1), (x - 1, y + 6), (x + 8, y + 1), (x + 8, y + 6),\n"
+    "              (x + 1, y - 1), (x + 6, y - 1), (x + 1, y + 8), (x + 6, y + 8)):\n"
+    "        if fget(mget(int(p[0]) // 8, int(p[1]) // 8), 0):\n"
+    "            t = True\n"
+    "            break\n"
+    "    was = a.flags.get('_gb', False)\n"
+    "    a.flags['_gb'] = t\n"
+    "    return t and not was\n"
+)
+
+# Editor Junior's "back to start": the scene's place of each live actor of a
+# kind, noted the first time one of them goes back (the nth of a kind the
+# scene's nth), then the actor put there, its move's way forgotten.
+_HELPER_HOME = (
+    "def _home(a):\n"
+    "    if a is None:\n"
+    "        return\n"
+    "    if '_home' not in a.flags:\n"
+    "        rows = [r for r in scene() if r.tag == a.tag]\n"
+    "        live = actors(a.tag)\n"
+    "        for k in range(min(len(rows), len(live))):\n"
+    "            if '_home' not in live[k].flags:\n"
+    "                live[k].flags['_home'] = (rows[k].x, rows[k].y)\n"
+    "    h = a.flags.get('_home', (a.x, a.y))\n"
+    "    a.x = h[0]\n"
+    "    a.y = h[1]\n"
+    "    a.flags.pop('_way', None)\n"
+    "    a.flags.pop('_mv', None)\n"
+)
+
+_HELPER_MOVE = (
+    "_WAYS = {'right': (1, 0), 'left': (-1, 0), 'up': (0, -1), 'down': (0, 1)}\n"
+    "_BACK = {'right': 'left', 'left': 'right', 'up': 'down', 'down': 'up'}\n"
+    "def _move(a, way, n):\n"
+    "    if a is None or way not in _WAYS:\n"
+    "        return\n"
+    "    f = a.flags\n"
+    "    w = f.get('_way')\n"
+    "    if w is None:\n"
+    "        w = f['_way'] = way\n"
+    "    m = f.get('_mv', 0) + n / 2\n"
+    "    s = int(m)\n"
+    "    f['_mv'] = m - s\n"
+    "    if s <= 0:\n"
+    "        return\n"
+    "    v = _WAYS[w]\n"
+    "    dx = v[0] * s\n"
+    "    dy = v[1] * s\n"
+    "    x = a.x + dx\n"
+    "    y = a.y + dy\n"
+    "    lx = (a.x + 4) // W * W\n"
+    "    ly = (a.y + 4) // H * H\n"
+    "    turn = x < lx or x > lx + W - 8 or y < ly or y > ly + H - 8\n"
+    "    if not turn:\n"
+    "        if dx:\n"
+    "            e = x + 7 if dx > 0 else x\n"
+    "            turn = _solid(e, y + 1, a.tag) or _solid(e, y + 6, a.tag)\n"
+    "        else:\n"
+    "            e = y + 7 if dy > 0 else y\n"
+    "            turn = _solid(x + 1, e, a.tag) or _solid(x + 6, e, a.tag)\n"
+    "    if not turn and fget(_pic(a), 0):\n"
+    "        for o in actors():\n"
+    "            if o is a or '_on' not in o.flags or not (\n"
+    "                    x < o.x + 7 and o.x + 1 < x + 8 and y < o.y + 8 and o.y < y + 8):\n"
+    "                continue\n"
+    "            if dy > 0:\n"
+    "                turn = True\n"
+    "            elif dx:\n"
+    "                p = x + 7 - o.x if dx > 0 else x - 7 - o.x\n"
+    "                e = o.x + p + (6 if dx > 0 else 1)\n"
+    "                if o.x + p < lx or o.x + p > lx + W - 8 \\\n"
+    "                        or _solid(e, o.y + 1, a.tag) or _solid(e, o.y + 7, a.tag):\n"
+    "                    turn = True\n"
+    "                else:\n"
+    "                    o.x = o.x + p\n"
+    "                    o.flags['_push'] = o.flags.get('_push', 0) + p\n"
+    "    if turn:\n"
+    "        f['_way'] = _BACK[w]\n"
+    "        return\n"
+    "    a.x = x\n"
+    "    a.y = y\n"
 )
 # List helpers (#48). 1-based indexing (kid-friendly, Scratch-style) and bounds-safe
 # so a bad index never crashes the cart: get returns 0, remove/set ignore it.
@@ -669,12 +997,13 @@ _HELPER_SETROT = (
     "        a.flags['rot'] = ('leftright' if s == 'left-right'\n"
     "                          else 'none' if s == \"don't rotate\" else 'all')\n"
 )
-# "touching edge?" -- the current actor's 8px box past any screen edge (Scratch sensing).
+# "touching edge?" -- the current actor's 8px box past any edge of the cart's
+# canvas (`W` x `H`, its manifest's size; Scratch sensing).
 _HELPER_ATEDGE = (
     "def _atedge(a):\n"
     "    if not a:\n"
     "        return False\n"
-    "    return a.x < 0 or a.x > 312 or a.y < 0 or a.y > 232\n"
+    "    return a.x < 0 or a.x > W - 8 or a.y < 0 or a.y > H - 8\n"
 )
 # "when I'm tapped" (on_tap): true on the frame the pointer taps INSIDE the box
 # draw_scene paints the actor in (8px times its whole size multiple).
@@ -708,12 +1037,12 @@ _HELPER_MOTION = (
     "    if a is None:\n"
     "        return\n"
     "    _d = a.flags.get('dir', 90)\n"
-    "    if a.x <= 0 or a.x >= 312:\n"
+    "    if a.x <= 0 or a.x >= W - 8:\n"
     "        _d = (360 - _d) % 360\n"
-    "        a.x = 1 if a.x <= 0 else 311\n"
-    "    if a.y <= 0 or a.y >= 232:\n"
+    "        a.x = 1 if a.x <= 0 else W - 9\n"
+    "    if a.y <= 0 or a.y >= H - 8:\n"
     "        _d = (180 - _d) % 360\n"
-    "        a.y = 1 if a.y <= 0 else 231\n"
+    "        a.y = 1 if a.y <= 0 else H - 9\n"
     "    a.flags['dir'] = _d\n"
 )
 # Looks (show/hide/size/costume/say): sprite appearance in the per-actor flags; the
@@ -841,6 +1170,21 @@ def _uses(trees, needle):
     return found[0]
 
 
+def _counter_starts(trees):
+    """var -> the start of its first counter block in `trees` (a number)."""
+    out = {}
+
+    def visit(node):
+        if node.get("t") == "counter":
+            p = node.get("p") or {}
+            v, n = p.get("var"), p.get("start", 0)
+            if isinstance(v, str) and v not in out and _is_number(n):
+                out[v] = n
+
+    walk_tree(trees, visit)
+    return out
+
+
 def collect_vars(program):
     """The declared variable names, de-duplicated and order-preserving. Names are
     validated to be safe Python identifiers (the editor enforces this; we guard so
@@ -898,8 +1242,10 @@ _RESERVED_NAMES = set(_CART_VERBS) | {
     # builtins the generated code relies on
     "int", "range", "len", "str", "min", "max", "abs", "round", "bool",
     # lifecycle functions + the compiler's own helpers (all `_`-prefixed)
-    "_init", "_update", "_draw", "_touched", "_touch_x", "_touch_y", "_wait",
-    "_wait_until", "_lget", "_lremove", "_lset", "_letter",
+    "_init", "_update", "_draw", "_image", "_touched", "_touch_x", "_touch_y", "_bump", "_g",
+    "_pic", "_thing_at", "_solid", "_top", "_near", "_stand", "_ride", "_move", "_WAYS",
+    "_BACK",
+    "_lget", "_lremove", "_lset", "_letter",
     "_ax", "_ay", "_setax", "_setay", "_chax", "_chay", "_atedge", "_taphit",
     "_getdir", "_setdir", "_turn", "_movesteps", "_bounce", "_setrot",
     "_show", "_setsize", "_chsize", "_getsize",
@@ -1164,6 +1510,62 @@ def is_literal_value(value):
     return not isinstance(value, dict)
 
 
+def _is_timed(body, timed):
+    """True if statement list `body` lets frames pass: it holds a block of
+    _TIMED or calls a custom block of `timed`."""
+    found = [False]
+
+    def visit(node):
+        t = node.get("t")
+        if t in _TIMED or (t == CALL and proc_name(node) in timed):
+            found[0] = True
+
+    walk_tree(body, visit)
+    return found[0]
+
+
+def _timed_procs(procs):
+    """The custom blocks that let frames pass, a call of one included."""
+    timed = set()
+    more = True
+    while more:
+        more = False
+        for pd in procs:
+            nm = proc_name(pd)
+            if nm not in timed and _is_timed(pd.get("c", []) or [], timed):
+                timed.add(nm)
+                more = True
+    return timed
+
+
+def _generator(body_lines):
+    """`body_lines` made a generator's even where nothing in them yields (a
+    timed call the recursion guard made `pass`)."""
+    if not any("yield" in ln for ln in body_lines):
+        body_lines.append(_INDENT + "if False:")
+        body_lines.append(_INDENT * 2 + "yield 1")
+
+
+def _thread_start(g, k, actor, guard, pad, out):
+    """The lines that start thread `k` where none runs (and `guard` holds)
+    and step it a frame: `g` its generator's name, `actor` its actor's or
+    None for the program's own."""
+    run = "_t%d(%s)" % (k, actor or "")
+    cond = g + " is None" + (" and " + guard if guard else "")
+    out.append(pad + "if " + cond + ":")
+    if actor:
+        out.append(pad + _INDENT + g + " = " + actor + ".flags['_t%d'] = %s" % (k, run))
+    else:
+        out.append(pad + _INDENT + g + " = " + run)
+    _thread_step(g, k, actor, pad, out)
+
+
+def _thread_step(g, k, actor, pad, out):
+    """The lines that step thread `k` a frame, forgotten once it ends."""
+    out.append(pad + "if " + g + " is not None and next(" + g + ", None) is None:")
+    out.append(pad + _INDENT + (actor + ".flags['_t%d'] = None" % k if actor else g + " = None"))
+
+
 def compile_blocks(program):
     """Compile a block program (the schema above) into a cart's main.py source.
 
@@ -1176,8 +1578,10 @@ def compile_blocks(program):
         raise BlockError("program is not a dict")
     known_vars = collect_vars(program)
     known_lists = collect_lists(program)
+    _TL_KEYS[0] = 0
     procs = collect_procs(program)                 # #48: custom blocks (validated)
     pinfo = _proc_info(procs)
+    timed = _timed_procs(procs)
     objects = collect_objects(program)             # #85/#93: per-object scripts (validated)
     scripts = program.get("scripts", []) or []
     # Helper detection + `global` hoisting must see proc and per-object bodies too
@@ -1191,15 +1595,20 @@ def compile_blocks(program):
         out.append("")
         out.append("import math")
 
-    # module-level declarations: variables start at 0, lists start empty.
+    # module-level declarations: variables start at 0 (a counter's at its
+    # start), lists start empty.
     if known_vars or known_lists:
         out.append("")
+        starts = _counter_starts(use_trees)
         for v in known_vars:
-            out.append(v + " = 0")
+            out.append(v + " = " + _render_number(starts.get(v, 0)))
         for lst in known_lists:
             out.append(lst + " = []")
 
     # helper functions, emitted only when used (keeps the cart minimal + readable).
+    if _uses(use_trees, "draw_image"):
+        out.append("")
+        out.append(_HELPER_IMAGE.rstrip("\n"))
     if _uses(use_trees, "touched"):
         out.append("")
         out.append(_HELPER_TOUCHED.rstrip("\n"))
@@ -1209,12 +1618,38 @@ def compile_blocks(program):
     if _uses(use_trees, "touch_y"):
         out.append("")
         out.append(_HELPER_TOUCH_Y.rstrip("\n"))
-    if _uses(use_trees, "wait"):
+    # Editor Junior's solid things, bumps, riding and move, each only where used
+    solids = ("solid_at", "solid_top", "ride_step", "stand", "actor_move")
+    if _uses_any(use_trees, solids + ("actor_bumps",)):
         out.append("")
-        out.append(_HELPER_WAIT.rstrip("\n"))
-    if _uses(use_trees, "wait_until"):
+        out.append(_HELPER_PIC.rstrip("\n"))
+    if _uses_any(use_trees, solids):
         out.append("")
-        out.append(_HELPER_WAIT_UNTIL.rstrip("\n"))
+        out.append(_HELPER_SOLID.rstrip("\n"))
+    if _uses(use_trees, "actor_bumps"):
+        out.append("")
+        out.append(_HELPER_BUMP.rstrip("\n"))
+    if _uses_any(use_trees, ("ride_step", "stand")):
+        out.append("")
+        out.append(_HELPER_RIDE.rstrip("\n"))
+    if _uses(use_trees, "actor_move"):
+        out.append("")
+        out.append(_HELPER_MOVE.rstrip("\n"))
+    if _uses(use_trees, "ground_bumps"):
+        out.append("")
+        out.append(_HELPER_GBUMP.rstrip("\n"))
+    if _uses(use_trees, "actor_home"):
+        out.append("")
+        out.append(_HELPER_HOME.rstrip("\n"))
+    if _uses_any(use_trees, _TL):
+        out.append("")
+        out.append(_HELPER_TL.rstrip("\n"))
+    if _uses(use_trees, "counter"):
+        out.append("")
+        out.append(_HELPER_COUNTER.rstrip("\n"))
+    if _uses(use_trees, "counter_reaches"):
+        out.append("")
+        out.append(_HELPER_REACH.rstrip("\n"))
     if _uses(use_trees, "list_get"):
         out.append("")
         out.append(_HELPER_LGET.rstrip("\n"))
@@ -1290,8 +1725,10 @@ def compile_blocks(program):
         out.append("def " + name + "(" + ", ".join(params) + "):")
         body_lines = []
         ctx = _Ctx(known_vars, known_lists, {}, params=params,
-                   pinfo=pinfo, current_proc=name)
+                   pinfo=pinfo, current_proc=name, timed=timed)
         _emit_body(pd.get("c", []) or [], ctx, 1, body_lines)
+        if name in timed:
+            _generator(body_lines)
         pset = set(params)
         glob = [v for v in known_vars if v in ctx.assigned and v not in pset]
         glob += [lst for lst in known_lists if lst in ctx.assigned and lst not in pset]
@@ -1330,11 +1767,47 @@ def compile_blocks(program):
     any_obj = any(obj_loops[fn] for fn in order)
     auto_draw_scene = any_obj and not _uses(use_trees, "draw_scene")
 
+    # The threads (_TIMED): each script that lets frames pass is a generator
+    # `_t<k>`, its actor's `_self` for an object's. A thread of the program's
+    # own runs in the global `_g<k>`, an actor's in its flags; one started by
+    # a start script steps in `_update` from the next frame on, one of an
+    # update or a draw script in its own function, which starts it again (its
+    # guard holding) once it has ended.
+    threads = {}
+    for fn in order:
+        for hat in bodies[fn]:
+            if _is_timed(hat.get("c") or [], timed):
+                threads[id(hat)] = (len(threads), None, hat)
+        for tag, hat in obj_loops[fn]:
+            if _is_timed(hat.get("c") or [], timed):
+                threads[id(hat)] = (len(threads), tag, hat)
+    later = []                  # the start scripts' threads, stepped in _update
+    for k, tag, hat in sorted(threads.values(), key=lambda t: t[0]):
+        if tag is None:
+            out.append("")
+            out.append("_g%d = None" % k)
+        out.append("")
+        out.append("")
+        out.append("def _t%d(%s):" % (k, "_self" if tag is not None else ""))
+        ctx = _Ctx(known_vars, known_lists, {}, pinfo=pinfo, timed=timed)
+        ctx.actor_var = "_self" if tag is not None else None
+        body_lines = []
+        _emit_body(hat.get("c") or [], ctx, 1, body_lines)
+        _generator(body_lines)
+        glob = [v for v in known_vars if v in ctx.assigned]
+        glob += [lst for lst in known_lists if lst in ctx.assigned]
+        if glob:
+            out.append(_INDENT + "global " + ", ".join(glob))
+        out.extend(body_lines)
+        if CATALOG[hat["t"]]["lifecycle"] == "_init":
+            later.append((k, tag))
+
     for fn in order:
         hats = bodies[fn]
         oloops = obj_loops[fn]
         want_draw = (fn == "_draw" and auto_draw_scene)
-        if not hats and not oloops and not want_draw:
+        steps = later if fn == "_update" else []
+        if not hats and not oloops and not want_draw and not steps:
             continue
         out.append("")
         out.append("")
@@ -1343,11 +1816,21 @@ def compile_blocks(program):
 
         # emit the body to a scratch list first so we can compute `global` hoisting.
         body_lines = []
-        ctx = _Ctx(known_vars, known_lists, {}, pinfo=pinfo)
+        ctx = _Ctx(known_vars, known_lists, {}, pinfo=pinfo, timed=timed)
         # Message delivery (broadcast/receive): swap the mailbox ONCE per frame, before
         # any hat runs, so every "when I hear" hat this frame sees the same delivery.
         if fn == "_update" and _uses_any(use_trees, ("broadcast", "on_receive")):
             body_lines.append(_INDENT + "_pump_msgs()")
+        own = []                # the program's threads this function assigns
+        for k, tag in steps:
+            if tag is None:
+                own.append("_g%d" % k)
+                _thread_step("_g%d" % k, k, None, _INDENT, body_lines)
+            else:
+                body_lines.append(_INDENT + "for _self in actors("
+                                  + _render_text_literal(tag) + "):")
+                body_lines.append(_INDENT * 2 + "_g = _self.flags.get('_t%d')" % k)
+                _thread_step("_g", k, "_self", _INDENT * 2, body_lines)
         for hat in hats:
             # Skip an EMPTY global hat: _emit_body would pad it with a `pass` that,
             # once object loops / draw_scene follow, becomes dead code. A program with
@@ -1358,7 +1841,11 @@ def compile_blocks(program):
             if not kids:
                 continue
             g = _hat_guard_expr(hat, ctx.actor_var)  # conditional event -> wrap it
-            if g:
+            if id(hat) in threads:
+                k = threads[id(hat)][0]
+                own.append("_g%d" % k)
+                _thread_start("_g%d" % k, k, None, g, _INDENT, body_lines)
+            elif g:
                 body_lines.append(_INDENT + "if " + g + ":")
                 _emit_body(kids, ctx, 2, body_lines)
             else:
@@ -1378,7 +1865,12 @@ def compile_blocks(program):
             ctx.actor_var = "_self"
             kids = hat.get("c", []) or []
             g = _hat_guard_expr(hat, ctx.actor_var)  # ctx.actor_var == "_self" here
-            if g:
+            if id(hat) in threads:
+                k = threads[id(hat)][0]
+                body_lines.append(_INDENT * 2 + ("_g = None" if fn == "_init"
+                                                 else "_g = _self.flags.get('_t%d')" % k))
+                _thread_start("_g", k, "_self", g, _INDENT * 2, body_lines)
+            elif g:
                 body_lines.append(_INDENT * 2 + "if " + g + ":")
                 _emit_loop_body(kids, ctx, 3, body_lines)
             else:
@@ -1391,6 +1883,7 @@ def compile_blocks(program):
         # none. Order: vars first then lists, matching the module-level inits.
         glob = [v for v in known_vars if v in ctx.assigned]
         glob += [lst for lst in known_lists if lst in ctx.assigned]
+        glob += own
         if glob:
             out.append(_INDENT + "global " + ", ".join(glob))
         # if the whole function ended up empty (no hat had a body), `pass` it.

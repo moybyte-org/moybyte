@@ -37,9 +37,8 @@ import layout_base as _lb
 import uitree_editor
 import editor_sprite
 from layers import Layer
-from view_host import checker as _checker, checker_quads as _checker_quads, went_up as _went_up
+from view_host import checker as _checker, sprite_cells as _sprite_cells, went_up as _went_up
 from editors_paint_map import PaintEditor, _pe_line
-from array import array
 
 from layout_base import (LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H,
                          metric_class as _metric_class, DESK as _DESK,
@@ -72,14 +71,14 @@ _OP_KEYS = {
     "keys": {"copy": "Ctrl C", "fliph": "F", "flipv": "V", "rot": "R",
              "sleft": "left", "sright": "right", "sup": "up", "sdown": "down",
              "clear": "Del"},
-    "tdeck": {"fliph": "F", "flipv": "V", "rot": "R", "clear": "Del"},
+    "tdeck": {"fliph": "F", "flipv": "V", "rot": "R"},
 }
 # The first rows' words (editor_sprite.OPS).
 _OP_WORDS = {"copy": "Copy", "sleft": "Shift left"}
 _KEYED = ("copy", "fliph", "flipv", "rot", "sleft", "sright", "sup", "sdown", "clear")
 # The typed bytes the tab answers to, on a keyboard: PICO-8's sprite keys.
 _KEY_OPS = {
-    0x03: "copy", 0x18: "cut", 0x16: "paste", 0x08: "clear", 0x7F: "clear",
+    0x03: "copy", 0x18: "cut", 0x16: "paste", 0x7F: "clear",
     ord("f"): "fliph", ord("F"): "fliph", ord("v"): "flipv", ord("V"): "flipv",
     ord("r"): "rot", ord("R"): "rot", ord("m"): "more", ord("M"): "more",
 }
@@ -120,7 +119,8 @@ class PaintLayout(LayoutBase):
 
     The handheld's arrangement stacks the head row, the grid's row, the
     foot row and the band; the pane's the tool row, the grid's row, the
-    sprite's row, the flags, the preview (a tall pane's) and the band
+    sprite's row, the flags, their line of help and the preview (a tall
+    pane's) and the band
     (the band under an input with keys, `keys`)."""
 
     def __init__(self, w=_BASE_W, h=_BASE_H, font_scale=1,
@@ -149,7 +149,9 @@ class PaintLayout(LayoutBase):
             self.flag_cell = cell
             self.flags_h = max(cell + 4, _ui_draw.font("ui")[2] * fs - self.gap)
             self.preview_h = 34 + 4 if self.tall else 0
-            hroom = ch - 2 * row - self.flags_h - self.preview_h - band
+            # the flags' line of help under them (a tall pane's): two lines of the ui face
+            help_h = 2 * _ui_draw.font("ui")[2] * fs + self.gap if self.tall else 0
+            hroom = ch - 2 * row - self.flags_h - help_h - self.preview_h - band
             wroom = (cw - 2 * self.pad - self.gap) * 4 // 5
         else:
             self.pad1, self.gap1 = (8, 10) if desk else (6, 6)
@@ -211,6 +213,7 @@ class PaintLayer(Layer):
 
     id = "paint"
     domain = "system"
+    OWN_QE = True                     # Q and W/E step the sprite, PICO-8's keys
 
     def __init__(self, ws, names):
         self.ws = ws
@@ -408,20 +411,48 @@ class PaintLayer(Layer):
         pane: an up goes on to the bar (InputRouter._bar_keys)."""
         return not self._pop and not self.layout.pane and _went_up(self.page)
 
+    def stroking(self):
+        """Whether a press draws in the grid: a brush stroke open, or a
+        shape or a selection dragged."""
+        pe = self.ws.paint
+        return pe is not None and (pe.stroking() or self._shape_start is not None)
+
+    def has_page(self):
+        """A popover is open (the more menu, a picker): back shuts it."""
+        return bool(self._pop)
+
+    def back(self):
+        """B and Esc step back (`InputPolicy.back`): the shifts' page to
+        the more menu, a popover shut; False with none open."""
+        if not self._pop:
+            return False
+        if self._shifts:
+            self._shifts = self._menu_top = False
+        else:
+            self.act("close")
+        self.ws.mark_dirty()
+        return True
+
     def handle_input(self, i):
+        f = getattr(i, "fingers", None)
+        if f is not None and not self._pop:
+            # two fingers (runtime/shell/two_fingers.py): their spread zooms
+            # the grid about them; their wheel is the page's, never a zoom
+            p = self.ws.pointer
+            for _ in range(abs(f.zoom)):
+                self.wheel_zoom(p.x, p.y, -1 if f.zoom > 0 else 1)
+        wy = 0 if f is not None else getattr(i, "wheel_y", 0) or 0
+        if wy and not self._pop:
+            p = self.ws.pointer
+            if self.wheel_zoom(p.x, p.y, -1 if wy < 0 else 1):
+                return True
         if not self._pop:
             self.handle_key(i)         # the typed keys: the operations, the sprite before, after
             if i.pressed("y") and self.ws.paint is not None:
                 self._open_more()      # a gamepad's more menu
                 return True
         elif i.pressed("b"):
-            # B steps back: the shifts' page to the more menu, a popover shut
-            if self._shifts:
-                self._shifts = self._menu_top = False
-            else:
-                self.act("close")
-            self.ws.mark_dirty()
-            return True
+            return self.back()
         self._sync()
         pop = self._pop
         self._page().keys(i)          # (the page's damage marks what the keys moved)
@@ -431,7 +462,7 @@ class PaintLayer(Layer):
 
     def handle_key(self, i):
         """The typed keys, a press each (the input table's `typed`, so a held
-        key fires once): PICO-8's sprite keys (`_KEY_OPS`): F and V flip, R rotates, Del and Backspace clear,
+        key fires once): PICO-8's sprite keys (`_KEY_OPS`): F and V flip, R rotates, Del clears,
         Ctrl-C copies, Ctrl-X cuts, Ctrl-V stamps, M opens the more menu, and
         Q and W (PICO-8's) or E step to the sprite before and after -- Q and
         E on the T-Deck, where W moves the cursor (moy_kbd.c, THE MOVE KEYS).
@@ -461,15 +492,29 @@ class PaintLayer(Layer):
         self._sync()
         pg = self._page()
         pg.point(px, py, click)
+        self._land(pg)
+        return True
+
+    def context(self, x, y):
+        """A secondary press: the canvas's under it ("menu": the grid's
+        picks the colour there), else the page's stop (`Layer.context`)."""
+        self._sync()
+        pg = self._page()
+        if not pg.context(x, y):
+            return Layer.context(self, x, y)
+        self._land(pg)
+        return True
+
+    @staticmethod
+    def _land(pg):
+        """What a canvas's press does (a sprite the sheet picked) lands
+        with the input, where a desk's frame sees what it changed."""
         q = pg.q
         if q:
-            # what a canvas's press does (a sprite the sheet picked) lands
-            # with the input, where a desk's frame sees what it changed
             pg.q = []
             pg._bind()
             for act, args, src in q:
                 pg.run_action(act, args, src)
-        return True
 
     # -- the page's handlers -------------------------------------------------
 
@@ -507,12 +552,29 @@ class PaintLayer(Layer):
             pe.color = c
             self.ws.mark_dirty()
 
+    def wheel_zoom(self, x, y, d):
+        """The wheel (and Ctrl+wheel) over the grid at (x, y), in the page's
+        coordinates: the grid zooms a step, PICO-8's sprite editor's -- `d`
+        -1 (the wheel up) in, to the next smaller sprite, 1 out, to the
+        next larger. True where the grid was under it."""
+        pe = self.ws.paint
+        r = self.rect_of("grid")
+        if pe is None or r is None or not (r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]):
+            return False
+        i = pe.SIZES.index(pe.size) if pe.size in pe.SIZES else 0
+        self.set_size(max(0, min(len(pe.SIZES) - 1, i + d)) + 1)
+        return True
+
     def set_size(self, i):
         pe = self.ws.paint
         if pe is not None and 1 <= i <= len(pe.SIZES) and pe.SIZES[i - 1] != pe.size:
             pe.size = pe.SIZES[i - 1]
             pe._clamp_size()
             self.ws.mark_dirty()
+
+    def pad_roles(self):
+        """The band's Y, its more menu (`Layer.pad_roles`)."""
+        return () if self._pop or self.ws.paint is None else (("More", self._open_more),)
 
     def _open_more(self):
         """Open the more menu (the ⋯ button, M on a keyboard, Y on a
@@ -570,11 +632,20 @@ class PaintLayer(Layer):
         """A press on the grid canvas, its drag and its release, in its
         coordinates: a tap draws, a press-drag-release is ONE stroke, shape
         or selection (#30/#90), the same path for a host mouse and a device
-        touch."""
-        if self.ws.paint is None:
+        touch. A right click ("menu") picks the colour under it, as PICO-8's
+        sprite editor's right button does; a finger's long press, which
+        draws, picks nothing."""
+        pe = self.ws.paint
+        if pe is None:
             return
         x -= self.layout.gm
         y -= self.layout.gmv
+        if kind == "menu":
+            cell = None if self.ws.pointer.down else self._paint_grid_cell(x, y)
+            if cell is not None:
+                pe.pick(cell[0], cell[1])
+                self.ws.mark_dirty()
+            return
         if kind == "down":
             if self._grid_press(x, y):
                 self._follow(x, y)
@@ -803,48 +874,8 @@ class PaintLayer(Layer):
         cs = max(3 * fs, cell // 3)
         if lines:
             cv.rect(gx0 - 1, gy0 - 1, span + 1, span + 1, th["border"])
-        # The cells are disjoint, so the coloured ones are the quads of one
-        # fill_rects, the clear ones' light ground those of another, and the
-        # clear ones' dark squares follow: the pixels of a rect or a checker a
-        # cell. (A quad's own colour is a palette index; the ground may be the
-        # theme's, which only a call's colour carries.)
-        n2 = 5 * dim * dim
-        q = self._grid_q
-        if q is None or len(q[0]) < n2:
-            q = self._grid_q = (array("h", bytes(2 * n2)), array("h", bytes(2 * n2)))
-        cq, gq = q
-        pix = sheet.pix
-        sw_ = sheet.w
-        inside = ox + dim <= sw_ and oy + dim <= sheet.h
-        k = g = 0
-        for ly in range(dim):
-            y = gy0 + ly * cell
-            base = (oy + ly) * sw_ + ox
-            for lx in range(dim):
-                x = gx0 + lx * cell
-                v = pix[base + lx] if inside else sheet.pget(ox + lx, oy + ly)
-                if v:
-                    cq[k] = x
-                    cq[k + 1] = y
-                    cq[k + 2] = inner
-                    cq[k + 3] = inner
-                    cq[k + 4] = v
-                    k += 5
-                else:
-                    gq[g] = x
-                    gq[g + 1] = y
-                    gq[g + 2] = inner
-                    gq[g + 3] = inner
-                    g += 5
-        if k:
-            cv.fill_rects(cq, k // 5)
-        if g:
-            cv.fill_rects(gq, g // 5, 0, 0, greys[1])
-            dark = greys[0]
-            sq = _checker_quads(inner, inner, cs)
-            for i in range(0, g, 5):
-                for a in sq:
-                    cv.fill_rects(a, -1, gq[i], gq[i + 1], dark)
+        self._grid_q = _sprite_cells(cv, sheet, ox, oy, dim, gx0, gy0, cell, inner, cs, greys,
+                                     self._grid_q)
         if pe.size > 1:
             tpx = span // pe.size
             for t in range(1, pe.size):
@@ -1140,6 +1171,8 @@ class PaintLayer(Layer):
         if sheet is None:
             return
         tile = sheet.TILE * self._sheet_geom(sheet)[0]
+        if kind == "menu":
+            return
         if kind == "down":
             self._sheet_press = [y, self._sheet_first, False]
             return

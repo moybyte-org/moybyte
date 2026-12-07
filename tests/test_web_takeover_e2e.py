@@ -17,7 +17,6 @@ import os
 import shutil
 import sys
 import threading
-import time
 
 import pytest
 
@@ -35,12 +34,16 @@ CARD = ("({shown: getComputedStyle(document.getElementById('pin')).display, "
         "said: document.getElementById('pinp').textContent, "
         "button: document.getElementById('pinb').textContent, "
         "typing: getComputedStyle(document.getElementById('pinf')).display})")
-LIVE = "window.__moyState().then(s => s.live && s.live.opens >= %d)"
+# The page holds the board: the board's bridge took its socket `n` times
+# (the worker's LIVE.held), which it does only once the page that held it
+# before has been told (its socket closed 4001).
+HELD = "window.__moyState().then(s => s.live && s.live.held >= %d)"
 
 
 def _card(tag):
     return {"js": "window.__moyState().then(s => '%s ' + JSON.stringify(Object.assign(%s, "
-                  "{opens: s.live && s.live.opens, drops: s.live && s.live.drops})))"
+                  "{opens: s.live && s.live.opens, drops: s.live && s.live.drops, "
+                  "held: s.live && s.live.held})))"
                   % (tag, CARD)}
 
 
@@ -77,21 +80,21 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
 
     def first():
         steps = [W._asks("p => p.shown === 'flex'"), W._password(PASSWORD),
-                 {"waitFor": LIVE % 1, "timeout": 30000}, _card("A_LIVE"),
+                 {"waitFor": HELD % 1, "timeout": 30000}, _card("A_LIVE"),
                  _taken(120000), _card("A_TAKEN"),
                  {"wait": 3000}, _card("A_STILL"),
                  {"js": "(document.getElementById('pinb').click(), 'clicked')"},
-                 _shut(), {"waitFor": LIVE % 2, "timeout": 30000}, _card("A_BACK")]
+                 _shut(), {"waitFor": HELD % 2, "timeout": 30000}, _card("A_BACK")]
         got["a"] = web_e2e.run(tmp_path, "first", query, steps, base, tmp_path / "pa",
                                boot_ms=30000)
 
     t = threading.Thread(target=first)
     t.start()
     try:
-        time.sleep(20)
+        host.wait_line("LIVE sessions=1 ", timeout=300)     # the first page holds the board
         steps = [W._asks("p => p.shown === 'flex'"), W._password("wrong horse"),
                  W._asks("p => p.said.includes('did not work')"), W._password(PASSWORD),
-                 {"waitFor": LIVE % 1, "timeout": 30000}, _card("B_LIVE"),
+                 {"waitFor": HELD % 1, "timeout": 30000}, _card("B_LIVE"),
                  _taken(120000), _card("B_TAKEN"), {"wait": 3000}, _card("B_STILL")]
         out, js = web_e2e.run(tmp_path, "second", query, steps, base, tmp_path / "pb",
                               boot_ms=30000)
@@ -108,7 +111,7 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
         assert a_taken["button"] == "take it back" and a_taken["typing"] == "none", why
         assert a_still["opens"] == a_taken["opens"] == 1 and a_still["shown"] == "flex", (
             "the taken page asked for nothing by itself" + why)
-        assert a_back["opens"] >= 2 and a_back["shown"] == "none", "the click took it back" + why
+        assert a_back["held"] >= 2 and a_back["shown"] == "none", "the click took it back" + why
         assert b_taken["head"] == "disconnected", "the second page was told in turn" + why
         assert b_still["opens"] == b_taken["opens"] and b_still["shown"] == "flex", (
             "...and asked for nothing by itself" + why)
