@@ -12,25 +12,37 @@ that happened to be last on dev.
     make release NAME=0.7 NOTES="..."   # ... and record why, beside the constant
     make release NAME=0.7 PUSH=1        # ... and push (master + the tag)
 
-What it does, in order, stopping at the first thing that looks wrong:
+It runs in a `tools/worktree.py` worktree (`tools/worktree.py new rel`),
+under that tree's `.venv` python (tools/venv_guard.py: another python runs
+it again under the venv's, a tree with no venv is refused), and it releases
+the REMOTE branches: GitLab's (`gitlab`, the source's home while GitHub is
+flagged), never a local `dev` or `master` -- the main checkout's dev lags,
+and master is checked out in the site's checkout. What it does, in order,
+stopping at the first thing that looks wrong:
 
-    1. clean tree, and `dev` and `master` not behind origin (origin may be
-       unreachable: the branches are then compared with the last fetch)
-    2. checkout master, `merge --no-ff dev`
+    1. clean tree, not the main checkout; gitlab fetched (it must answer),
+       origin fetched when it answers (else compared at its last fetch);
+       neither branch on origin, nor a local master, has commits gitlab's
+       lacks; dev has something master does not
+    2. HEAD detached at gitlab's master, `merge --no-ff -X theirs` gitlab's
+       dev: where master carries a commit dev already has in a newer form,
+       dev's side wins, and the merged tree must then equal dev's but for
+       `device/moy_ota.py` (the last release's version and name) -- any
+       other file that differs stops the release, named
     3. CI's host lane (`tools/preflight.sh --no-firmware`) on the merge --
        the gate the release is entitled to, and the one that catches a stale
-       derived artifact; the images build in step 5, from the bumped tree
-    4. FIRMWARE_VERSION N -> N+1 in moy_ota.py, with NOTES as its comment,
-       and FIRMWARE_NAME set to NAME when one is given; commit
-       "release: v<NAME>" + tag "v<NAME>"
+       derived artifact; the images build in step 5, from the bumped tree.
+       Its green run stamps the merge (tools/preflight_stamp.py)
+    4. FIRMWARE_VERSION -> one past the higher of master's and the merge's,
+       with NOTES as its comment, and FIRMWARE_NAME set to NAME when one is
+       given; commit "release: v<NAME>" + tag "v<NAME>", the commit stamped
+       as its gated merge was (the push guard reads it)
     5. publish: every board's image built and published to the stable
        release (tools/release_publish.py --channel stable), which is the
        moment a device somewhere is offered this build
-    6. push master and the tag, only when asked (PUSH=1): GitHub holds the
-       source, not the release, so the push can wait for a reachable origin
-
-Run it from a worktree on master (tools/worktree.py new rel): the images
-build there.
+    6. push, only when asked (PUSH=1): `HEAD:refs/heads/master` and the tag
+       to gitlab, then to origin, where a failure is a warning (GitHub holds
+       a mirror while it is flagged)
 
 Two numbers, and only one of them is for people. FIRMWARE_VERSION is a
 monotonic int the device compares with `>` -- it is signed as an int, and betas
@@ -51,9 +63,22 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MOY_OTA = os.path.join(ROOT, "device", "moy_ota.py")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import preflight_stamp  # noqa: E402
+import venv_guard  # noqa: E402
+
+MOY_OTA_REL = "device/moy_ota.py"
+MOY_OTA = os.path.join(ROOT, MOY_OTA_REL)
 DEV = "dev"
 MAIN = "master"
+# The source's home (GitHub flagged the organisation on 2026-11-28), and the
+# mirrors a release is pushed to after it, whose failure is a warning.
+SOURCE = "gitlab"
+MIRRORS = ("origin",)
+# The one file a merged tree may differ from dev's in: the last release's
+# FIRMWARE_VERSION and FIRMWARE_NAME, which only master carries.
+MERGE_MAY_DIFFER = (MOY_OTA_REL,)
 VERSION_RE = re.compile(r"^(FIRMWARE_VERSION\s*=\s*)(\d+)(.*)$", re.MULTILINE)
 NAME_RE = re.compile(r'^(FIRMWARE_NAME\s*=\s*)"([^"]*)"(.*)$', re.MULTILINE)
 # MAJOR.MINOR[.PATCH] -- the shape the docs promise, checked here so a typo
@@ -74,17 +99,19 @@ def git(*args, capture=True, check=True):
     return (p.stdout or "").strip()
 
 
-def bump_text(text, notes=None):
-    """FIRMWARE_VERSION N -> N+1 in moy_ota.py's source. Returns (new_text, N+1).
+def bump_text(text, notes=None, floor=None):
+    """FIRMWARE_VERSION -> one past the higher of its value and `floor` in
+    moy_ota.py's source. Returns (new_text, the new version).
 
     Kept a pure string transform so it is testable without a git tree -- the
     constant's trailing comment is release notes, so a fresh one replaces it
     when given and the old one is dropped either way (it described the version
-    that is no longer current)."""
+    that is no longer current). `floor` is master's version: a merge where
+    dev's side of the constant won must still count up from master's."""
     m = VERSION_RE.search(text)
     if not m:
         raise Stop("FIRMWARE_VERSION not found in %s" % MOY_OTA)
-    new = int(m.group(2)) + 1
+    new = max(int(m.group(2)), floor or 0) + 1
     comment = "            # v%d" % new
     if notes:
         comment += ": " + notes.strip()
@@ -125,32 +152,88 @@ def read_name():
     return m.group(2)
 
 
-def preconditions(skip_tests):
-    if git("status", "--porcelain"):
+def version_of(text):
+    m = VERSION_RE.search(text)
+    if not m:
+        raise Stop("FIRMWARE_VERSION not found in %s" % MOY_OTA)
+    return int(m.group(2))
+
+
+def behind(ref, of):
+    """How many commits `of` has that `ref` lacks."""
+    return int(git("rev-list", "--count", "%s..%s" % (ref, of)))
+
+
+def has(ref):
+    return bool(git("rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False))
+
+
+def preconditions():
+    """Step 1. Returns (dev sha, master sha): the source remote's tips."""
+    if git("rev-parse", "--path-format=absolute", "--git-dir") == \
+            git("rev-parse", "--path-format=absolute", "--git-common-dir"):
+        raise Stop("this is the main checkout: cut from a worktree "
+                   "(`tools/worktree.py new rel`, then `make release ...` there), "
+                   "where the images build and no shared branch moves")
+    if git("status", "--porcelain", "--untracked-files=no"):
         raise Stop("the working tree has changes -- commit or stash them first "
                    "(a release must be exactly what is on the branch)")
-    if subprocess.run(("git", "fetch", "origin"), cwd=ROOT, capture_output=True).returncode:
-        print("note: origin is unreachable -- the branches are compared with its last fetch")
+    if subprocess.run(("git", "fetch", "--quiet", SOURCE), cwd=ROOT,
+                      capture_output=True).returncode:
+        raise Stop("cannot fetch %s: the release merges %s's dev into its master"
+                   % (SOURCE, SOURCE))
+    for mirror in MIRRORS:
+        if subprocess.run(("git", "fetch", "--quiet", mirror), cwd=ROOT,
+                          capture_output=True).returncode:
+            print("note: %s is unreachable -- compared with its last fetch" % mirror)
+    tips = {}
     for branch in (DEV, MAIN):
-        if not git("rev-parse", "--verify", "--quiet", branch, check=False):
-            raise Stop("no local `%s` branch" % branch)
-        remote = "origin/" + branch
-        if not git("rev-parse", "--verify", "--quiet", remote, check=False):
-            print("note: %s has no upstream yet" % branch)
-            continue
-        ahead, behind = git("rev-list", "--left-right", "--count",
-                            "%s...%s" % (branch, remote)).split()
-        if int(behind):
-            raise Stop("%s is %s commit(s) behind %s -- pull first"
-                       % (branch, behind, remote))
-        if branch == MAIN and int(ahead):
-            print("note: %s is %s commit(s) ahead of origin -- an earlier release "
-                  "not pushed yet; PUSH=1 pushes them with this one" % (branch, ahead))
-    pending = git("rev-list", "--count", "%s..%s" % (MAIN, DEV))
-    if pending == "0":
-        raise Stop("%s has nothing %s does not -- nothing to release"
-                   % (DEV, MAIN))
-    print("%s commit(s) to release" % pending)
+        ref = "%s/%s" % (SOURCE, branch)
+        if not has(ref):
+            raise Stop("no %s on %s" % (branch, SOURCE))
+        tips[branch] = git("rev-parse", ref)
+        for other in ["%s/%s" % (m, branch) for m in MIRRORS] + [branch]:
+            if not has(other):
+                continue
+            extra = behind(ref, other)
+            if not extra:
+                continue
+            if other == DEV:
+                print("note: the local %s has %d commit(s) %s lacks; they are not "
+                      "in this release" % (DEV, extra, ref))
+                continue
+            raise Stop("%s has %d commit(s) %s lacks -- bring them to %s first "
+                       "(an earlier release not pushed, or work pushed only there)"
+                       % (other, extra, ref, SOURCE))
+    pending = behind(tips[MAIN], tips[DEV])
+    if not pending:
+        raise Stop("%s/%s has nothing %s/%s does not -- nothing to release"
+                   % (SOURCE, DEV, SOURCE, MAIN))
+    print("%d commit(s) to release: %s/%s %s into %s/%s %s"
+          % (pending, SOURCE, DEV, tips[DEV][:9], SOURCE, MAIN, tips[MAIN][:9]))
+    return tips[DEV], tips[MAIN]
+
+
+def merge(dev, tag):
+    """Step 2: `dev` merged into HEAD, dev's side winning a conflict; Stop
+    unless the merged tree is dev's but for MERGE_MAY_DIFFER."""
+    p = subprocess.run(("git", "merge", "--no-ff", "-X", "theirs", dev, "-m",
+                        "Merge dev into master for %s" % tag),
+                       cwd=ROOT, capture_output=True, text=True)
+    if p.returncode:
+        stuck = git("diff", "--name-only", "--diff-filter=U", check=False)
+        git("merge", "--abort", check=False)
+        raise Stop("the merge stopped even with dev's side winning (a file one "
+                   "side deleted?):\n    %s\n%s"
+                   % ("\n    ".join(stuck.split()) or "(no file named)",
+                      (p.stdout + p.stderr).strip()))
+    differ = [f for f in git("diff", "--name-only", dev, "HEAD").split()
+              if f not in MERGE_MAY_DIFFER]
+    if differ:
+        raise Stop("the merged tree differs from dev's in more than %s -- master "
+                   "carries work dev does not have:\n    %s\nBring it to dev "
+                   "(or drop it from master) and cut again"
+                   % (", ".join(MERGE_MAY_DIFFER), "\n    ".join(differ)))
 
 
 def gate(skip_tests):
@@ -176,15 +259,17 @@ def gate(skip_tests):
     p = subprocess.run([os.path.join(ROOT, "tools", "preflight.sh"), "--no-firmware"], cwd=ROOT)
     if p.returncode != 0:
         raise Stop("preflight failed ON THE MERGE -- that is the release gate. "
-                   "The merge commit is still there so you can look at it; "
-                   "`git reset --hard origin/master` undoes it")
+                   "HEAD is the merge, detached, so you can look at it; no "
+                   "branch has moved")
 
 
 def publish():
     """Step 5: every board's image from the released tree, published to the
-    stable release."""
+    stable release, under the tree's venv python (the publish imports what
+    only it carries)."""
     print("building every board's image and publishing the stable release ...")
-    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "release_publish.py"),
+    p = subprocess.run([venv_guard.python(ROOT),
+                        os.path.join(ROOT, "tools", "release_publish.py"),
                         "--channel", "stable"], cwd=ROOT)
     if p.returncode != 0:
         raise Stop("the publish failed -- the release is cut and tagged but not "
@@ -192,38 +277,68 @@ def publish():
                    "--channel stable` publishes it")
 
 
+def stamp_release(merged, head):
+    """The release commit carries its gated merge's stamp: the commit on top
+    changes MOY_OTA alone. False when the merge has none (no gate ran)."""
+    gated = preflight_stamp.read(merged, cwd=ROOT)
+    if gated is None:
+        return False
+    changed = git("diff", "--name-only", merged, head).split()
+    if changed != [MOY_OTA_REL]:
+        raise Stop("the release commit changes %s, not %s alone"
+                   % (", ".join(changed), MOY_OTA_REL))
+    flags = dict(gated.get("flags") or {}, via="release", merge=merged)
+    preflight_stamp.write(head, flags, cwd=ROOT)
+    return True
+
+
+def push_release(tag):
+    """Step 6: master and the tag to SOURCE, which must take them, then to
+    each mirror, whose failure is a warning."""
+    refs = ("HEAD:refs/heads/%s" % MAIN, "refs/tags/%s" % tag)
+    p = subprocess.run(("git", "push", SOURCE) + refs, cwd=ROOT)
+    if p.returncode:
+        raise Stop("%s refused the push -- the release is cut; push it with\n\n"
+                   "    git push %s %s\n" % (SOURCE, SOURCE, " ".join(refs)))
+    print("pushed %s and %s to %s" % (MAIN, tag, SOURCE))
+    for mirror in MIRRORS:
+        if subprocess.run(("git", "push", mirror) + refs, cwd=ROOT).returncode:
+            print("WARNING: %s did not take the push; when it answers:\n\n"
+                  "    git push %s %s\n" % (mirror, mirror, " ".join(refs)))
+        else:
+            print("pushed %s and %s to %s" % (MAIN, tag, mirror))
+
+
 def cut(name, notes, push, skip_tests, skip_publish=False):
     started = git("rev-parse", "--abbrev-ref", "HEAD")
+    if started == "HEAD":
+        started = git("rev-parse", "--short", "HEAD")
     if name is not None and not NAME_SHAPE.match(name):
         raise Stop("NAME must be MAJOR.MINOR or MAJOR.MINOR.PATCH (got %r) -- it "
                    "becomes the tag and the label a kid reads" % name)
-    preconditions(skip_tests)
+    dev, master = preconditions()
 
-    # The tag is checked BEFORE touching master (a name collision should cost
-    # nothing), but the version and the fallback name are read AFTER the merge --
+    # The tag is checked BEFORE the merge (a name collision should cost
+    # nothing), but the version and the fallback name are read AFTER it --
     # they are properties of the tree being released, not of master as it stands.
+    tag = "v%s" % (name or "?")
     if name is not None:
-        tag = "v%s" % name
-        if git("tag", "--list", tag):
-            raise Stop("tag %s already exists -- this release needs its own name "
-                       "(a pure fix release is %s.1)" % (tag, name))
+        check_tag(tag, name)
 
-    git("checkout", MAIN)
+    git("checkout", "-q", "--detach", master)
     try:
-        git("merge", "--no-ff", DEV, "-m", "Merge dev into master for %s" % tag)
+        merge(dev, tag)
+        merged = git("rev-parse", "HEAD")
         gate(skip_tests)
 
-        version = read_version() + 1
         name = name or read_name()
         tag = "v%s" % name
-        if git("tag", "--list", tag):
-            raise Stop("tag %s already exists -- this release needs its own name, "
-                       "so pass NAME= (a pure fix release is %s.1)" % (tag, name))
+        check_tag(tag, name, "so pass NAME= ")
 
+        floor = version_of(git("show", "%s:%s" % (master, MOY_OTA_REL)))
         with open(MOY_OTA, encoding="utf-8") as f:
             text = f.read()
-        new_text, bumped = bump_text(text, notes)
-        assert bumped == version
+        new_text, version = bump_text(text, notes, floor)
         new_text = name_text(new_text, name)
         with open(MOY_OTA, "w", encoding="utf-8") as f:
             f.write(new_text)
@@ -232,15 +347,21 @@ def cut(name, notes, push, skip_tests, skip_publish=False):
         msg = "release: %s" % tag
         if notes:
             msg += "\n\n%s" % notes.strip()
-        git("commit", "-m", msg)
+        git("commit", "-q", "-m", msg)
         git("tag", "-a", tag, "-m", msg)
+        head = git("rev-parse", "HEAD")
+        stamped = stamp_release(merged, head)
     except Exception:
-        print("\nsomething went wrong mid-release. `master` is left as it is so "
-              "you can look; `git merge --abort` or `git reset --hard "
-              "origin/master` undoes it.", file=sys.stderr)
+        print("\nsomething went wrong mid-release. HEAD is left detached where it "
+              "stopped so you can look; nothing is pushed, and `git checkout %s` "
+              "returns to where you were." % started, file=sys.stderr)
         raise
 
-    print("\n%s cut on %s (was on %s) -- build %d" % (tag, MAIN, started, version))
+    print("\n%s cut on %s/%s's tip %s, HEAD detached -- build %d"
+          % (tag, SOURCE, MAIN, master[:9], version))
+    if not stamped:
+        print("note: the merge has no green preflight stamp (--no-tests), so the "
+              "push guard refuses master until one is written")
     if skip_publish:
         print("NOT published (--no-publish): `tools/release_publish.py --channel "
               "stable` publishes it")
@@ -250,13 +371,21 @@ def cut(name, notes, push, skip_tests, skip_publish=False):
               "tools/site_local.sh and tools/site_deploy_cf.sh put it on the "
               "site's flasher" % tag)
     if push:
-        git("push", "origin", MAIN, capture=False)
-        git("push", "origin", tag, capture=False)
-        print("pushed %s and %s" % (MAIN, tag))
+        push_release(tag)
         return 0
-    print("\nNothing has been pushed. When origin is reachable:\n\n"
-          "    git push origin %s %s\n" % (MAIN, tag))
+    print("\nNothing has been pushed. From this tree:\n")
+    for remote in (SOURCE,) + MIRRORS:
+        print("    git push %s HEAD:refs/heads/%s refs/tags/%s" % (remote, MAIN, tag))
+    print()
     return 0
+
+
+def check_tag(tag, name, hint=""):
+    """Stop when `tag` exists here or on SOURCE."""
+    if git("tag", "--list", tag) or git("ls-remote", "--tags", SOURCE,
+                                        "refs/tags/%s" % tag, check=False):
+        raise Stop("tag %s already exists -- this release needs its own name, %s"
+                   "(a pure fix release is %s.1)" % (tag, hint, name))
 
 
 def main(argv=None):
@@ -270,13 +399,21 @@ def main(argv=None):
                          "commit -- what changed for a device owner")
     ap.add_argument("--push", action="store_true",
                     default=bool(os.environ.get("PUSH")),
-                    help="push master + the tag when it all worked")
+                    help="push master + the tag when it all worked: to %s, "
+                         "then to %s (a warning when it fails)"
+                         % (SOURCE, ", ".join(MIRRORS)))
     ap.add_argument("--no-tests", action="store_true",
                     help="skip `tools/preflight.sh` (you have just run it)")
     ap.add_argument("--no-publish", action="store_true",
                     default=bool(os.environ.get("NO_PUBLISH")),
                     help="cut and tag, and build and publish nothing")
     args = ap.parse_args(argv)
+    try:
+        venv_guard.ensure(ROOT, os.path.abspath(__file__),
+                          sys.argv[1:] if argv is None else argv)
+    except venv_guard.NoVenv as exc:
+        print("\nrelease stopped: %s" % exc, file=sys.stderr)
+        return 1
     try:
         return cut(args.name, args.notes, args.push, args.no_tests, args.no_publish)
     except Stop as exc:

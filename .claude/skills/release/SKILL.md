@@ -92,31 +92,49 @@ payload.
 ```bash
 make release NAME=0.7                 # merge dev -> master, name it, bump, commit, tag, publish
 make release NAME=0.7 NOTES="..."     # ...with why, beside the constant
-make release NAME=0.7 PUSH=1          # ...and push master + the tag
+make release NAME=0.7 PUSH=1          # ...and push master + the tag (GitLab, then origin)
 make release NAME=0.7 NO_PUBLISH=1    # cut and tag only; tools/release_publish.py --channel stable publishes
 ```
 
-`tools/release.py` checks the tree is clean and neither branch is behind
-origin (an unreachable origin is compared at its last fetch), merges
-`--no-ff dev`, runs `tools/preflight.sh --no-firmware` on the merge, bumps
-`FIRMWARE_VERSION` and sets `FIRMWARE_NAME`, commits `release: v<NAME>`, tags
-`v<NAME>`, then builds every board's image from the tagged tree and publishes
-them to `firmware-latest/`: that publish is the moment a device somewhere is
-offered the build. The site's flasher takes the new images at the next site
-deploy. Pushing master and the tag is the source's, not the release's:
-PUSH=1 pushes them to the remote named `origin`, and while origin is
-unreachable it waits, master then running ahead of origin until it is
-pushed. The source's home while GitHub is flagged is GitLab
-(gitlab.com/moybyte-group/moybyte, the main checkout's `gitlab` remote).
+`tools/release.py` runs in a worktree (`tools/worktree.py new rel`), never
+the main checkout, under that tree's `.venv` python (another python runs
+it again under it; a tree with no venv, such as the site's master
+checkout, is refused up front, `tools/venv_guard.py`). It releases the
+REMOTE branches: it fetches GitLab (the source's home while GitHub is
+flagged, gitlab.com/moybyte-group/moybyte, the `gitlab` remote) and origin
+(unreachable: compared at its last fetch), refuses when origin's dev or
+master, or a local master, has commits GitLab's lacks, detaches HEAD at
+`gitlab/master` and merges `gitlab/dev` into it with `--no-ff -X theirs`,
+runs `tools/preflight.sh --no-firmware` on the merge, bumps
+`FIRMWARE_VERSION` past master's and sets `FIRMWARE_NAME`, commits
+`release: v<NAME>`, tags `v<NAME>`, then builds every board's image from
+the tagged tree and publishes them to `firmware-latest/`: that publish is
+the moment a device somewhere is offered the build. The site's flasher
+takes the new images at the next site deploy (`tools/deploy_dev.py`
+fast-forwards the master checkout to GitLab's master first). PUSH=1 pushes
+`HEAD:refs/heads/master` and the tag to GitLab, then to origin, where a
+failure is a warning; no local branch moves.
 
-**Master can carry commits dev lacks** (a fix made there, a Pages change),
-and then the merge conflicts and `tools/release.py` stops mid-merge. v0.15
-(2026-10-28) hit this with two such commits that dev already carried in a
-newer form: the resolution was dev's side of each file, after which the
-merged tree must equal dev's but for `device/moy_ota.py`. Check that with
-`git diff dev` before finishing. Cut from a worktree on master
-(`tools/worktree.py new rel`, then check out master there), never in the
-shared checkout: the images build there.
+**Master can carry commits dev lacks** (a fix made there, a Pages change).
+When dev carries them in a newer form (v0.15 on 2026-10-28, v0.22), dev's
+side of each conflict wins (`-X theirs`), and the merged tree must then
+equal dev's but for `device/moy_ota.py`, the last release's version and
+name, which master alone carries: `tools/release.py` checks that and stops,
+naming the files, when any other differs, which means master holds work dev
+does not. Bring it to dev and cut again.
+
+**A push of `dev`, `next` or `master` to GitLab or origin carries a green
+preflight** (`tools/preflight_stamp.py`, the `pre-push` hook `make hooks`
+installs). A green preflight on a tree with no tracked change stamps the
+commit it checked, under the git common dir so every worktree shares it;
+the hook refuses a push of one of those branches whose commit has no stamp
+and names the command. The release's merge is stamped by its gate, and the
+release commit carries that stamp (it changes `device/moy_ota.py` alone).
+`MOYBYTE_PUSH_UNCHECKED="why"` lets one push through, logged in
+`overrides.log` beside the stamps. The same hooks refuse to move a branch
+checked out in another worktree (`git branch -f dev X` from a worktree left
+the main checkout's ~900 files staged on 2026-12-07): move it where it is
+checked out (`git -C <that tree> merge --ff-only X`).
 
 **`NAME` is the release** (`MAJOR.MINOR`; a third component only for a pure fix
 release): the tag, the manifest `label`, the string on the kid's update screen.
