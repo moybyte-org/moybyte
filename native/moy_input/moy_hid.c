@@ -966,7 +966,11 @@ void moy_hid_on_chr_done(moy_hid_t *h, uint16_t conn, int status) {
 
 void moy_hid_on_dsc(moy_hid_t *h, uint16_t conn, uint16_t handle, uint16_t uuid) {
     moy_hid_link_t *l = link_of(h, conn);
-    if (l != NULL && l->ndscs < MOY_HID_DSCS) {
+    // Find Information names every attribute in the service, declarations and
+    // values too: only the two descriptors the subscriptions read are kept,
+    // so a long service's last CCCDs still fit.
+    if (l != NULL && l->ndscs < MOY_HID_DSCS
+        && (uuid == MOY_HID_UUID_CCCD || uuid == MOY_HID_UUID_REPORT_REF)) {
         l->dscs[l->ndscs][0] = handle;
         l->dscs[l->ndscs][1] = uuid;
         l->ndscs++;
