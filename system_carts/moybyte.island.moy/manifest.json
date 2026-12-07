@@ -1,0 +1,21 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Island",
+  "id": "moybyte.island",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "canvas": "320x240",
+  "description": "The cold open of Moybyte Island, a short film drawn in 64 colours.",
+  "genre": "toy",
+  "moybyte": {
+    "type": "game",
+    "system": true,
+    "seed": false,
+    "order": 136,
+    "permissions": [
+      "graphics"
+    ]
+  }
+}
