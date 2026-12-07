@@ -1,5 +1,6 @@
-// moy_wd: the task watchdog the console's frame feeds (moy_kernel.h, #160).
-// A frame that never ends panics the board through moy_kernel.c's wrapper,
+// moy_wd: the task watchdog the console's frame feeds (moy_kernel.h, #160),
+// and a Zero's serving loop once a turn (device/zero_host.py's pump). A frame
+// or turn that never ends panics the board through moy_kernel.c's wrapper,
 // whose record names this file's reason.
 
 #include "moy_kernel_int.h"

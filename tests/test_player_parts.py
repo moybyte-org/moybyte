@@ -1,4 +1,4 @@
-"""The Player and its two parts (docs/refactor_2026-11.md, phase 12).
+"""The Player and its two parts (docs/history/refactor_2026-11.md, phase 12).
 
 `Player` (runtime/run/player.py) runs a cart; the app-cart face
 (`player.face`, runtime/run/player_face.py) and the pacing half with the

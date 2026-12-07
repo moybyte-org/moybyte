@@ -156,6 +156,34 @@ def build_desktop_ws(tmp_path, **kw):
     return host_app.build_workstation(str(tmp_path / "carts"), **kw)
 
 
+class Gauge:
+    """A battery gauge reading `lvl` percent and charging `chg` (None: the
+    board cannot tell)."""
+
+    def __init__(self, lvl=80, chg=None):
+        self.lvl, self.chg = lvl, chg
+
+    def level(self):
+        return self.lvl
+
+    def charging(self):
+        return self.chg
+
+
+def full_cluster(ws):
+    """The bar's status cluster as a board with a cell and a link shows it:
+    the battery and the Wi-Fi glyph laid out (a gauge, the radio held and
+    linked),
+    the layout resolved again. The host alone draws neither, and the
+    control center's icon in their place (`Appearance._status_bars`)."""
+    ws.battery = Gauge()
+    if ws.wifi is not None:
+        ws.spine.wifi_hold("link")          # a holder keeps the radio, and its link, up
+        ws.wifi.connect("Home WiFi", "pw")
+    ws.look.apply_layout()
+    return ws
+
+
 def select_on_home(ws, title):
     """Bring the cart titled `title` up on the home -- the tab that holds it
     (Games, Mine or Apps, docs/theme_and_shell_2026-11.md §8.10), then its card --

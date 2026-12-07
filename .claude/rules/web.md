@@ -39,9 +39,10 @@ nor those docs will warn you about:
   every board's `/loader.html` is too. `docs/web_console_online_2026-11.md`
   §3 and §4 are how it picks a source; what bites is that it runs nothing
   whose sha256 is not the whole-file digest `GET /sync` names, a read from
-  its own cache included, and that a worktree image's mirror is this
-  machine's `serve.py`, which must be serving that tree's dist/ while a
-  browser opens the board. EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
+  its own cache included, and that a local image's mirror is this
+  machine's port 8321, where the `moybyte-packs` user unit serves every
+  local build's pack from the machine's console store, or a `serve.py` that
+  took the port does (`tools/packsrv/README.md`). EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
   (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off
@@ -250,7 +251,12 @@ nor those docs will warn you about:
   (a phone) the visit lands on the home (the site's one embedded console
   passes all four and lays itself out from its frame, the desk's aspect on
   a wide page and the handheld's 4:3 on a phone, with no tiers to pick). The framed player posts
-  `{moyChrome}` and, at its first painted frame, `{moyLive}`.
+  `{moyChrome}` and, at its first painted frame, `{moyLive}`; a page that
+  played the boot animation before it framed the player hands its clock over
+  in the address (`?startat=<epoch ms>`, the animation's moment 0 on the wall
+  clock; `?start=<ms>` is the older form, read from the frame's time origin,
+  which a browser may start late: page_core.html's THE START), so that frame
+  is the picture the page was drawing.
   `tests/test_web_first_run_e2e.py` drives them. The hero's two stills (Night,
   Day) are CAPTURED by `site/build.py` from the player it ships, through
   `browsershot.mjs` (node 22 + Chrome), on a frame

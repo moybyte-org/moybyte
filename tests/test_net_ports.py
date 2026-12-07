@@ -420,3 +420,23 @@ def test_a_port_talks_with_a_console_a_protocol_apart(two):
     assert [p[0] for p in sent] == [P.PROTO_OLD], "a port frame says 3"
     _hear(b)
     assert b.port_take(42) == (A_MAC, b"MPH\x00\x00HOST")
+
+
+def test_a_port_s_owner_says_whether_its_game_still_takes_players(two):
+    """`dev_set(h, "gather=0")` once the port's game is under way, `gather=1`
+    back in its lobby: the link hears it (moy_match_port_gather, THE
+    GATHER), `dev_get(h, "gather")` reads it, a port opens taking players,
+    and a word the port does not take is BAD."""
+    _air, _clock, a, _b = two
+    said = []
+    real = a.port_gather
+    a.port_gather = lambda port, on: said.append((port, on)) or real(port, on)
+    h = _open(41, "port=42")
+    assert _as(41, lambda: H.get(41, h, "gather")) == 1
+    assert _as(41, lambda: H.set(41, h, "gather=0")) in (None, 0)
+    assert _as(41, lambda: H.get(41, h, "gather")) == 0
+    assert _as(41, lambda: H.set(41, h, "gather=1")) in (None, 0)
+    assert said == [(42, False), (42, True)]
+    assert _as(41, lambda: H.set(41, h, "gather=2")) == H.BAD
+    assert _as(41, lambda: H.set(41, h, "rate=3")) == H.BAD
+    assert said == [(42, False), (42, True)]

@@ -299,6 +299,9 @@ class Station:
     def status(self):
         return self._st
 
+    def link(self):
+        return 3                    # linked (moy_net.h's MOY_WIFI_JOINED), as status() says
+
     def known(self):
         return self._kn
 

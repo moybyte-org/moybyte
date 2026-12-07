@@ -250,6 +250,10 @@ why = """
 The SPI-panel backend of the S3 handhelds. This board has no panel."""
 
 [[native.shared.deny]]
+module = "moy_usb"
+why = "The USB host (native/moy_usb): the ESP32-C3 has no OTG controller, and no input table (moy_input is denied)."
+
+[[native.shared.deny]]
 module = "moy_usbdisk"
 why = "No card: the store is the internal flash (the XIAO's reason)."
 

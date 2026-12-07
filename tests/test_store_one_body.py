@@ -1,4 +1,4 @@
-"""The store is one body (docs/refactor_2026-11.md, phase 13): native/moy_store
+"""The store is one body (docs/history/refactor_2026-11.md, phase 13): native/moy_store
 on every tier, CPython included (runtime/host/moy_store_binding.py).
 
   * no module under runtime/carts defines a body for a function the C store

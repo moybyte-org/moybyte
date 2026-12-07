@@ -14,7 +14,7 @@ system notes ("mentioned in commit …", "changed the description"), which
 GitLab writes there too.
 
 The GitHub issues the project had until 2026-11-28 are not fetched: they are
-frozen in docs/history/github_issues_2026-11-28/, which says which issue a
+frozen in docs/history/github_issues_2026-11-28.md, which says which issue a
 bare `#N` means.
 
 Requires the `glab` CLI, authenticated (`glab auth status`).

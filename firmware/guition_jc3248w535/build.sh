@@ -92,6 +92,10 @@ moybyte_patch_gc_grow_step
 
 # 2b) Un-static esp_native_code_free_all (#66) -- shared with both siblings.
 moybyte_patch_native_code_free
+# Its machine code in PSRAM, run through the I-bus: no internal SRAM.
+moybyte_patch_native_code_psram
+# DECLINED moybyte_patch_native_code_icache -- its commit does the cache work
+# (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 
@@ -182,6 +186,7 @@ moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
 moybyte_stage_uitree_pages
 moybyte_stage_uitree_lua
+moybyte_stage_handbook
 
 #    carts_data.py is built from system_carts/ so the seed + embedded-fallback
 #    carts can never drift from the host source of truth. PACKED (2026-08-30):

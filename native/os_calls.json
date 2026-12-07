@@ -316,7 +316,10 @@
     {"name": "uitree.action_chars", "server": "c", "in": ["a:int", "chars:str"], "ret": "int", "how": "direct", "wasm": true},
     {"name": "uitree.arg", "server": "c", "in": ["out:out"], "ret": "len", "how": "direct", "wasm": true},
     {"name": "uitree.draw_row", "server": "c", "in": [], "ret": "int", "how": "direct", "wasm": true},
-    {"name": "theme.set_pointer", "server": "shell"}
+    {"name": "theme.set_pointer", "server": "shell"},
+    {"name": "uitree.pictures_put", "server": "c", "in": ["key:str", "w:int", "h:int", "data:bytes"], "ret": "int", "how": "direct", "wasm": true},
+    {"name": "uitree.pictures_drop", "server": "c", "in": ["key:str"], "ret": "int", "how": "direct", "wasm": true},
+    {"name": "uitree.pictures_changed", "server": "c", "in": ["path:str"], "ret": "int", "how": "direct", "wasm": true}
   ],
   "permissions": [
     {"perm": "graphics", "grants": "floor", "prompt": null, "needs": null, "py": [], "doc": "nothing extra: the floor every cart has", "spec": true},

@@ -11,6 +11,8 @@
 //   moy_lcd_board_light   the backlight, which is the AXP2101's DLDO1 voltage
 //   moy_board_rtc_set     every NTP answer, kept by the BM8563
 //                         (native/moy_net/moy_net.h)
+//   moy_board_usb_vbus    the USB-C port's 5 V for a device on the USB host
+//                         (native/moy_usb/moy_usb.h)
 //
 // The sequences are M5Stack's, MIT: M5Unified's Power_Class::begin for the
 // CoreS3 (the AXP2101's rails, its power key, charge voltage and TS pin) and
@@ -31,6 +33,7 @@
 
 #include "driver/gpio.h"
 #include "esp_err.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -57,13 +60,15 @@
 // (1 an input), the global control 0x11 (bit 4: P0 push-pull) and the LED-mode
 // switches 0x12/0x13 (1 a GPIO).
 //   P0: 0 touch reset, 1 BUS_OUT_EN (the M-Bus 5 V out), 2 the amplifier's
-//       enable, 3 and 4 inputs
+//       enable, 3 and 4 inputs, 5 USB_OTG_EN (the boost's 5 V out of the
+//       USB-C port, which then no longer feeds the AXP2101)
 //   P1: 0 the camera's reset (the SE has none), 1 the panel's reset, 2 the
 //       touch INT and 3 the amplifier's INT as inputs, 7 the SY7088 boost
 #define AW_P0 0x02
 #define AW_P1 0x03
 #define AW_P0_BUS_OUT 0x02
 #define AW_P0_AMP 0x04
+#define AW_P0_USB_OTG 0x20
 #define AW_P1_LCD_RST 0x02
 #define AW_P1_BOOST 0x80
 
@@ -129,7 +134,9 @@ esp_err_t moy_lcd_board_up(void) {
     // switched to an output comes up at its level.
     // BUS_OUT_EN puts 5 V on the M-Bus: without it a base's parts (the
     // Bottom3's LED bar) have no supply on USB power.
-    e |= bits(AW_ADDR, &s_aw, AW_P0, 0x01 | AW_P0_BUS_OUT | AW_P0_AMP, 0);
+    // USB_OTG_EN off: the port is the board's input at every start, whatever
+    // the expander kept through the reset (moy_board_usb_vbus).
+    e |= bits(AW_ADDR, &s_aw, AW_P0, 0x01 | AW_P0_BUS_OUT | AW_P0_AMP, AW_P0_USB_OTG);
     e |= bits(AW_ADDR, &s_aw, AW_P1, 0x01 | AW_P1_LCD_RST | AW_P1_BOOST, 0);
     e |= AW(0x04, 0x18);
     e |= AW(0x05, 0x0C);
@@ -165,6 +172,30 @@ esp_err_t moy_lcd_board_up(void) {
     bar_show(BAR_PIN_ALT, dark);
     s_step = 0;
     return e == 0 ? ESP_OK : ESP_FAIL;
+}
+
+// The USB-C port's 5 V for the USB host (native/moy_usb/moy_usb.h), the
+// schematic's (Sch_M5_CoreS3_SE_v1.0, page 6): the SY7088 boost (P1 7) feeds
+// BUS_OUT through U14 (BUS_OUT_EN, P0 1, on since the bring-up), and
+// USB_OTG_EN (P0 5) turns U17 on, BUS_OUT to the port, and U18 off, the port
+// to the AXP2101's VBUS input. So it is never driven while the AXP2101 sees
+// VBUS (0x00 bit 5): the port already has 5 V from a computer, a charger or a
+// powered adapter, which the boost would push against, and on no battery the
+// board would cut its own supply. M5Unified's setUsbOutput is the same bit.
+int moy_board_usb_vbus(int on) {
+    if (!on) {
+        bits(AW_ADDR, &s_aw, AW_P0, 0, AW_P0_USB_OTG);
+        return 0;
+    }
+    uint8_t st;
+    if (rd(AXP_ADDR, &s_axp, 0x00, &st, 1) != 0 || (st & 0x20)) {
+        return 0;
+    }
+    if (bits(AW_ADDR, &s_aw, AW_P1, AW_P1_BOOST, 0) != 0
+        || bits(AW_ADDR, &s_aw, AW_P0, AW_P0_USB_OTG, 0) != 0) {
+        return 0;
+    }
+    return 1;
 }
 
 // DLDO1's voltage is the light: 0.5 V + 0.1 V a code, lit from code 20 (2.5 V)
@@ -238,10 +269,61 @@ void moy_board_rtc_set(int64_t unix_s) {
 
 // -- the module ----------------------------------------------------------------
 
-// pmic() -> (level, charging, vbus, mv): the fuel gauge's percent (None with
-// no cell), whether the charger is charging the cell, whether USB powers the
-// board, and the cell's voltage in mV (None with no cell). None when the
-// AXP2101 does not answer.
+// The charger's watch, off the VM task. On USB with the socket empty the
+// charger holds BAT at its own 4.1 V, and the gauge reads a cell present at
+// 100 % and charging, while the charge state (0x01 bits 2:0) steps constant
+// current, constant voltage, stopped (101) and round again, each state held 5
+// to 20 ms; a fitted cell's holds. Register 0x00's present bit is set either
+// way. A watch reads 0x01 every WATCH_US on the esp_timer task, WATCH_READS
+// times or to a stop or a change: `s_cycling` 1 for a cycling charger (no
+// cell), 0 for a state that held, -1 before a watch has ended since USB came.
+#define WATCH_READS 10
+#define WATCH_US 3000
+static esp_timer_handle_t s_watch;
+static volatile int8_t s_cycling = -1;
+static uint8_t s_first;
+static int s_reads;
+
+static void watch_stop(int8_t verdict) {
+    esp_timer_stop(s_watch);
+    s_cycling = verdict;
+}
+
+static void watch_tick(void *arg) {
+    (void)arg;
+    uint8_t now;
+    if (rd(AXP_ADDR, &s_axp, 0x01, &now, 1) != 0) {
+        esp_timer_stop(s_watch);
+        return;
+    }
+    if (s_reads++ == 0) {
+        s_first = now;
+    }
+    if ((now & 0x07) == 5 || (now & 0x07) != (s_first & 0x07)) {
+        watch_stop(1);
+    } else if (s_reads == WATCH_READS) {
+        watch_stop(0);
+    }
+}
+
+// A watch begun where none runs: its verdict is the next pmic()'s.
+static void watch_start(void) {
+    if (s_watch == NULL) {
+        const esp_timer_create_args_t args = {.callback = watch_tick, .name = "axp_watch"};
+        if (esp_timer_create(&args, &s_watch) != ESP_OK) {
+            return;
+        }
+    }
+    if (!esp_timer_is_active(s_watch)) {
+        s_reads = 0;
+        esp_timer_start_periodic(s_watch, WATCH_US);
+    }
+}
+
+// pmic() -> (level, charging, vbus, mv): the fuel gauge's percent, whether
+// the charger is charging the cell, whether USB powers the board, and the
+// cell's voltage in mV; the level, charging and voltage None with no cell.
+// None when the AXP2101 does not answer.
 static mp_obj_t cores3_pmic(void) {
     uint8_t st[2], pct, v[2];
     if (rd(AXP_ADDR, &s_axp, 0x00, st, 2) != 0 || rd(AXP_ADDR, &s_axp, 0xA4, &pct, 1) != 0
@@ -249,13 +331,22 @@ static mp_obj_t cores3_pmic(void) {
         return mp_const_none;
     }
     // The SE has no cell of its own; one reads through the M-Bus where a base
-    // carries it. A present bit over a voltage no cell rests at is no cell.
+    // carries it. A present bit over a voltage no cell rests at is no cell,
+    // and so, on USB, is a stopped charger or one the last watch saw cycle;
+    // until a watch has ended the board shows none.
     int mv = ((v[0] & 0x3F) << 8) | v[1];
+    bool vbus = st[0] & 0x20;
     bool cell = (st[0] & 0x08) && mv >= 2500;
+    if (!vbus) {
+        s_cycling = -1;
+    } else if (cell) {
+        cell = (st[1] & 0x07) != 5 && s_cycling == 0;
+        watch_start();
+    }
     mp_obj_t out[4] = {
         cell ? MP_OBJ_NEW_SMALL_INT(pct > 100 ? 100 : pct) : mp_const_none,
-        mp_obj_new_bool(cell && ((st[1] >> 5) & 3) == 1),
-        mp_obj_new_bool(st[0] & 0x20),
+        cell ? mp_obj_new_bool(((st[1] >> 5) & 3) == 1) : mp_const_none,
+        mp_obj_new_bool(vbus),
         cell ? MP_OBJ_NEW_SMALL_INT(mv) : mp_const_none,
     };
     return mp_obj_new_tuple(4, out);

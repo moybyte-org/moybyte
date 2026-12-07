@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -58,6 +59,19 @@ def test_the_loader_stays_under_its_budget():
                                  gen_web_blob.SITE_MIRROR])
     assert len(gz) <= gen_web_blob.LOADER_BUDGET, \
         "the loader is %d B gzipped, over its %d B budget" % (len(gz), gen_web_blob.LOADER_BUDGET)
+
+
+def test_the_loader_paints_nothing_but_the_animation_first():
+    """THE START: before its script runs the loader's page is the splash's
+    ground alone (the card hidden and empty), and its script paints the
+    first frame before it says anything; only no-JS shows words."""
+    page = gen_web_blob.loader_page([gen_web_blob.SITE_MIRROR])
+    body = page.split("<body>", 1)[1].split("<script>", 1)[0]
+    shown = re.sub(r"<noscript>.*?</noscript>", "", body, flags=re.S)
+    assert re.sub(r"<[^>]*>|\s", "", shown) == "", body
+    assert "<div id=s hidden></div>" in shown and "<canvas id=cv>" in shown
+    script = page.split("<script>", 1)[1]
+    assert script.index("tick();") < script.index("say(")
 
 
 def _c_bytes(text, name):
@@ -219,6 +233,51 @@ def test_serve_py_serves_this_tree_s_pack_by_its_digest_with_cors():
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(base + "/console/%s.pack" % ("ab" * 32))
         assert e.value.code == 404
+
+
+@pytest.mark.skipif(not _have_dist(), reason="web_runner dist/ not built")
+def test_serve_py_takes_the_port_from_the_console_store_and_serves_its_packs(
+        tmp_path, monkeypatch):
+    """Whichever holds the port a local build names, a local build's pack is
+    served (tools/packsrv/README.md): serve.py asks the store's server to
+    yield the port, then answers a digest not its own from the store."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "packsrv"))
+    import packsrv
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from net_ports import free_port
+    data, digest = gen_web_blob.pack_bytes([("index.html", b"<p>elsewhere</p>")])
+    monkeypatch.setenv("MOYBYTE_CONSOLE_STORE", str(tmp_path))
+    packsrv.put(data, digest, str(tmp_path))
+    port = free_port()
+    held = packsrv.Server(("0.0.0.0", port), packsrv.Handler)
+
+    def hold():
+        while not held.yielded:
+            held.handle_request()
+        held.server_close()
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    server = subprocess.Popen([sys.executable, "serve.py", str(port), "dist"],
+                              cwd=RUNNER, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.STDOUT)
+    try:
+        holder.join(10)
+        assert held.yielded and not holder.is_alive()
+        url = "http://127.0.0.1:%d/console/%s.pack" % (port, digest.hex())
+        for _ in range(100):
+            try:
+                with urllib.request.urlopen(url, timeout=1) as r:
+                    assert r.headers["Access-Control-Allow-Origin"] == "*"
+                    assert r.read() == data
+                break
+            except OSError:
+                assert server.poll() is None, "serve.py did not take the port"
+                time.sleep(0.1)
+        else:
+            pytest.fail("serve.py never answered on the port")
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
 
 
 @pytest.mark.skipif(not _have_dist(), reason="web_runner dist/ not built")

@@ -88,7 +88,7 @@ def test_the_section_draws_as_its_process(tmp_path):
     sec = Section()
     it = _as(42, moybyte.status, "music", sec, 0)
     it.show()
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     assert ws.sysmenu.open and type(ws.sysmenu.comp).__name__ == "ControlCenter"
     ws.frame(1 / 30)
     drv = make_drv(ws)
@@ -105,13 +105,13 @@ def test_the_handheld_cluster_is_one_stop_that_opens_the_control_center(tmp_path
     items = ws.bar_layer.focus_items("home")
     names = [i[2] for i in items]
     assert names.count("cluster") == 1
-    assert "wifi" not in names and "battery" not in names and "status" not in names
+    assert not {"wifi", "battery", "control", "status"} & set(names)
     drv = make_drv(ws)
     k = names.index("cluster")
     assert ws.bar_layer.focus_enter("home", k=k)
     drv.press("a")
     drv.frame(1 / 30)
-    assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control"
 
 
 def test_the_desk_item_is_a_cell_that_opens_its_menu(tmp_path):
@@ -313,7 +313,7 @@ def test_a_bare_item_s_card_is_one_open_row_on_a_handheld(tmp_path, monkeypatch)
     monkeypatch.setattr(ws.notices, "open_status_app", lambda item: opened.append(item))
     it = ITEMS.slots[ITEMS.show_compiled(42, "music", ON, 0) - 1]
     ws.frame(1 / 30)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     assert ws.sysmenu.open and type(ws.sysmenu.comp).__name__ == "ControlCenter"
     drv = make_drv(ws)
     drv.frame(1 / 30)
@@ -339,7 +339,7 @@ def test_a_page_section_draws_in_its_slot_and_its_taps_run_as_its_process(tmp_pa
     tap on either runs as the item's process."""
     P, it = _page_item()
     ws = build_ws(tmp_path)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     for _ in range(2):
         ws.frame(1 / 30)
     assert ITEMS.page(it) is P.page and not ITEMS.bare(it)
@@ -364,7 +364,7 @@ def test_a_page_section_s_changed_hook_runs_as_its_process(tmp_path):
     as Music's card has for its volume and track, as the item's process."""
     P, it = _page_item()
     ws = build_ws(tmp_path)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     for _ in range(2):
         ws.frame(1 / 30)
     del P.RAN[:]
@@ -390,7 +390,7 @@ def test_a_status_change_with_no_input_draws_a_frame(tmp_path):
     it.show(PAUSED)
     ws.frame(1 / 30)
     assert ws.frame_state.frames_drawn == f0 + 1, "the bar's icon follows"
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     for _ in range(3):
         ws.frame(1 / 30)
     del P.RAN[:]
@@ -407,7 +407,7 @@ def test_the_control_center_s_focus_enters_a_page_section_and_leaves_it(tmp_path
     holds the focus."""
     P, it = _page_item()
     ws = build_ws(tmp_path)
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
     drv = make_drv(ws)
     drv.frame(1 / 30)
     cc = ws.sysmenu.comp

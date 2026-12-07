@@ -5,11 +5,14 @@ FIRMWARE_VERSION, so the transform is worth pinning: it is edited into a frozen
 device module by regex, and a bad edit ships a firmware whose version is a
 syntax error or -- worse, because nothing would notice -- unchanged.
 
-The git sequence around it isn't simulated here; the pieces that can silently go
-wrong are the source edit and the preconditions, and those are pure.
+The git sequence around it runs against throwaway repositories (`rel`
+below): a `gitlab` and an `origin` remote, the main checkout on dev, and the
+worktree a release is cut from.
 """
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,7 +21,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+import preflight_stamp  # noqa: E402
 import release  # noqa: E402
+import venv_guard  # noqa: E402
 
 
 SRC = '''\
@@ -157,25 +162,6 @@ def test_a_malformed_name_never_becomes_a_tag():
         assert release.NAME_SHAPE.match(good), good
 
 
-def test_the_gate_runs_on_the_merge_not_on_a_branch():
-    """The suite must test the tree being RELEASED.
-
-    It used to run in preflight, before the merge, so it tested whichever branch
-    you were standing on -- fine while master only ever moved by being merged
-    into, wrong the moment master carried commits of its own. Asserted on the
-    source because the alternative is driving a real git tree through a merge.
-    """
-    src = open(release.__file__, encoding="utf-8").read()
-    body = src.split("def cut(")[1]
-    merge = body.index('git("merge"')
-    gated = body.index("gate(skip_tests)")
-    assert merge < gated, "the gate runs before the merge -- wrong tree"
-    # And the version comes off the merged tree, not off master as it stood.
-    assert body.index("read_version()") > merge
-    pre = src.split("def preconditions")[1].split("\ndef ")[0]
-    assert "preflight" not in pre, "the gate moved back before the merge"
-
-
 def test_the_gate_is_cis_host_lane_not_make_test():
     """`make test` is the part of CI that needs only the venv. Every step
     preflight adds compares a DERIVED ARTIFACT to its sources, which is exactly
@@ -185,3 +171,235 @@ def test_the_gate_is_cis_host_lane_not_make_test():
     assert "tools" in body and "preflight.sh" in body
     assert '"make", "test"' not in body
     assert (ROOT / "tools" / "preflight.sh").exists()
+
+
+def test_the_bump_counts_up_from_masters_version_when_devs_side_won():
+    out, new = release.bump_text(SRC, "x", floor=7)
+    assert new == 8 and "FIRMWARE_VERSION = 8 " in out
+    assert release.bump_text(SRC, floor=1)[1] == 3
+
+
+# -- the cut, against throwaway repositories -----------------------------------
+
+OTA = '''FIRMWARE_VERSION = %d            # v%d
+FIRMWARE_NAME = "%s"
+'''
+
+
+def git(cwd, *args, check=True):
+    p = subprocess.run(["git"] + list(args), cwd=cwd, capture_output=True, text=True)
+    if check and p.returncode:
+        raise AssertionError("git %s: %s" % (" ".join(args), p.stderr))
+    return p.stdout.strip()
+
+
+def write(tree, path, text, msg):
+    full = os.path.join(str(tree), path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w") as f:
+        f.write(text)
+    git(tree, "add", path)
+    git(tree, "commit", "-q", "-m", msg)
+    return git(tree, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def rel(tmp_path, monkeypatch):
+    """gitlab and origin hold master at release v0.9 (FIRMWARE_VERSION 6)
+    and dev one commit past the merge base; the main checkout has dev
+    checked out, the repository's hooks installed, and a worktree `rel` the
+    release is cut from. The gate stamps HEAD as preflight would; the
+    publish records that it ran."""
+    cfg = tmp_path / "gitconfig"
+    cfg.write_text("[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = dev\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv(preflight_stamp.OVERRIDE, raising=False)
+    remotes = {}
+    for name in ("gitlab", "origin"):
+        remotes[name] = tmp_path / (name + ".git")
+        git(tmp_path, "init", "-q", "--bare", str(remotes[name]))
+    main = tmp_path / "main"
+    main.mkdir()
+    git(main, "init", "-q")
+    git(main, "config", "core.hooksPath", str(ROOT / "tools" / "githooks"))
+    for name, url in remotes.items():
+        git(main, "remote", "add", name, str(url))
+    write(main, "device/moy_ota.py", OTA % (5, 5, "0.8"), "base")
+    write(main, "a.txt", "a\n", "a")
+    git(main, "checkout", "-q", "-b", "master")
+    write(main, "device/moy_ota.py", OTA % (6, 6, "0.9"), "release: v0.9")
+    git(main, "checkout", "-q", "dev")
+    write(main, "b.txt", "b\n", "work on dev")
+    env = dict(os.environ, **{preflight_stamp.OVERRIDE: "fixture"})
+    for name in remotes:
+        subprocess.run(["git", "push", "-q", name, "dev", "master"], cwd=main,
+                       env=env, check=True, capture_output=True)
+    wt = tmp_path / "rel"
+    git(main, "worktree", "add", "-q", "-b", "rel", str(wt), "dev")
+    monkeypatch.setattr(release, "ROOT", str(wt))
+    monkeypatch.setattr(release, "MOY_OTA", str(wt / "device" / "moy_ota.py"))
+    published = []
+    monkeypatch.setattr(release, "gate", lambda skip: skip or preflight_stamp.write(
+        git(wt, "rev-parse", "HEAD"), {"lane": "full", "firmware": "0"}, cwd=str(wt)))
+    monkeypatch.setattr(release, "publish", lambda: published.append(True))
+    return {"main": main, "wt": wt, "published": published, **remotes}
+
+
+def _on(tree, path):
+    return open(os.path.join(str(tree), path)).read()
+
+
+def test_a_release_merges_gitlabs_dev_into_its_master_and_pushes_both(rel, capsys):
+    dev = git(rel["main"], "rev-parse", "dev")
+    master = git(rel["gitlab"], "rev-parse", "master")
+    assert release.cut("0.10", "the notes", push=True, skip_tests=False) == 0
+    head = git(rel["wt"], "rev-parse", "HEAD")
+    assert git(rel["wt"], "rev-parse", "HEAD^^1", "HEAD^^2").split() == [master, dev]
+    assert "FIRMWARE_VERSION = 7            # v7: the notes" in _on(rel["wt"], "device/moy_ota.py")
+    assert 'FIRMWARE_NAME = "0.10"' in _on(rel["wt"], "device/moy_ota.py")
+    for remote in ("gitlab", "origin"):
+        assert git(rel[remote], "rev-parse", "master") == head
+        assert git(rel[remote], "rev-parse", "v0.10^{commit}") == head
+    assert rel["published"] == [True]
+    # the release commit carries its merge's stamp, and nothing local moved
+    assert preflight_stamp.read(head, cwd=str(rel["wt"]))["flags"]["merge"] == \
+        git(rel["wt"], "rev-parse", "HEAD^")
+    assert git(rel["main"], "rev-parse", "dev") == dev
+    assert git(rel["main"], "rev-parse", "master") == master
+    assert git(rel["main"], "status", "--porcelain") == ""
+
+
+def test_an_unreachable_origin_warns_and_the_release_stands(rel, capsys):
+    git(rel["main"], "remote", "set-url", "origin", str(rel["wt"].parent / "gone.git"))
+    assert release.cut("0.10", None, push=True, skip_tests=False) == 0
+    out = capsys.readouterr().out
+    assert "origin is unreachable" in out and "WARNING: origin did not take the push" in out
+    assert git(rel["gitlab"], "rev-parse", "master") == git(rel["wt"], "rev-parse", "HEAD")
+
+
+def test_without_push_nothing_leaves_and_the_commands_are_named(rel, capsys):
+    before = git(rel["gitlab"], "rev-parse", "master")
+    assert release.cut("0.10", None, push=False, skip_tests=False) == 0
+    assert git(rel["gitlab"], "rev-parse", "master") == before
+    assert "git push gitlab HEAD:refs/heads/master refs/tags/v0.10" in capsys.readouterr().out
+
+
+def _on_master(rel, path, text, msg):
+    """A commit on gitlab's master that dev does not have."""
+    tmp = rel["wt"].parent / "m"
+    git(rel["main"], "worktree", "add", "-q", "--detach", str(tmp), "gitlab/master")
+    write(tmp, path, text, msg)
+    env = dict(os.environ, **{preflight_stamp.OVERRIDE: "fixture"})
+    subprocess.run(["git", "push", "-q", "gitlab", "HEAD:master"], cwd=tmp, env=env,
+                   check=True, capture_output=True)
+    subprocess.run(["git", "push", "-q", "origin", "HEAD:master"], cwd=tmp, env=env,
+                   check=True, capture_output=True)
+
+
+def _on_dev(rel, path, text, msg):
+    write(rel["main"], path, text, msg)
+    env = dict(os.environ, **{preflight_stamp.OVERRIDE: "fixture"})
+    subprocess.run(["git", "push", "-q", "gitlab", "dev"], cwd=rel["main"], env=env,
+                   check=True, capture_output=True)
+    git(rel["wt"], "checkout", "-q", "--detach", "dev")
+
+
+def test_a_master_commit_dev_has_in_a_newer_form_takes_devs_side(rel):
+    _on_master(rel, "a.txt", "a fixed on master\n", "fix on master")
+    _on_dev(rel, "a.txt", "a fixed better on dev\n", "the same fix, newer, on dev")
+    assert release.cut("0.10", None, push=False, skip_tests=False) == 0
+    assert _on(rel["wt"], "a.txt") == "a fixed better on dev\n"
+    assert git(rel["wt"], "diff", "--name-only", "dev", "HEAD") == "device/moy_ota.py"
+
+
+def test_a_master_commit_dev_lacks_stops_the_release_named(rel):
+    _on_master(rel, "pages.txt", "only on master\n", "a Pages change on master")
+    with pytest.raises(release.Stop, match=r"(?s)master carries work.*pages\.txt"):
+        release.cut("0.10", None, push=False, skip_tests=False)
+    assert git(rel["gitlab"], "tag", "--list") == ""
+
+
+def test_devs_side_of_the_version_line_never_lowers_the_version(rel):
+    _on_dev(rel, "device/moy_ota.py", OTA % (5, 5, "0.8") + "# dev's note\n",
+            "dev touches the module")
+    _on_master(rel, "device/moy_ota.py", OTA % (6, 6, "0.9") + "# master's note\n",
+               "master touches it too")
+    assert release.cut("0.10", None, push=False, skip_tests=False) == 0
+    assert "FIRMWARE_VERSION = 7 " in _on(rel["wt"], "device/moy_ota.py")
+
+
+@pytest.mark.parametrize("spoil, why", [
+    ("main", "main checkout"),
+    ("dirty", "working tree has changes"),
+    ("local master ahead", "master has 1 commit"),
+    ("origin ahead", "origin/master has 1 commit"),
+    ("nothing", "nothing to release"),
+    ("tagged", "tag v0.10 already exists"),
+])
+def test_a_refused_release_moves_nothing(rel, monkeypatch, spoil, why):
+    env = dict(os.environ, **{preflight_stamp.OVERRIDE: "fixture"})
+    if spoil == "main":
+        monkeypatch.setattr(release, "ROOT", str(rel["main"]))
+    elif spoil == "dirty":
+        (rel["wt"] / "a.txt").write_text("changed\n")
+    elif spoil == "local master ahead":
+        git(rel["main"], "branch", "-f", "master", "dev")
+    elif spoil == "origin ahead":
+        subprocess.run(["git", "push", "-q", "-f", "origin", "dev:master"],
+                       cwd=rel["main"], env=env, check=True, capture_output=True)
+    elif spoil == "nothing":
+        for remote in ("gitlab", "origin"):
+            subprocess.run(["git", "push", "-q", "-f", remote, "dev:master"],
+                           cwd=rel["main"], env=env, check=True, capture_output=True)
+        git(rel["main"], "branch", "-f", "master", "dev")
+    else:
+        git(rel["main"], "tag", "v0.10", "dev")
+        subprocess.run(["git", "push", "-q", "gitlab", "v0.10"], cwd=rel["main"],
+                       check=True, capture_output=True)
+        git(rel["main"], "tag", "-d", "v0.10")
+    head = git(rel["wt"], "rev-parse", "HEAD")
+    with pytest.raises(release.Stop, match=why):
+        release.cut("0.10", None, push=True, skip_tests=False)
+    assert git(rel["wt"], "rev-parse", "HEAD") == head
+    assert rel["published"] == []
+
+
+def test_an_ungated_release_is_cut_but_the_push_guard_refuses_it(rel, capfd):
+    with pytest.raises(release.Stop, match="gitlab refused the push"):
+        release.cut("0.10", None, push=True, skip_tests=True)
+    assert "no green preflight stamp" in capfd.readouterr().err
+    assert git(rel["gitlab"], "tag", "--list") == ""
+
+
+# -- the venv -----------------------------------------------------------------
+
+def test_a_tree_without_a_venv_is_refused_up_front(tmp_path):
+    with pytest.raises(venv_guard.NoVenv, match="has no .venv"):
+        venv_guard.ensure(str(tmp_path), "x.py", [], environ={})
+
+
+def test_another_python_runs_the_tool_again_under_the_venv(tmp_path, monkeypatch):
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / ".venv" / "bin" / "python").write_text("")
+    ran = []
+    venv_guard.ensure(str(tmp_path), "/t/release.py", ["--name", "1.0"], environ={},
+                      execv=lambda py, argv, env: ran.append((py, argv, env)))
+    py = str(tmp_path / ".venv" / "bin" / "python")
+    assert ran == [(py, [py, "/t/release.py", "--name", "1.0"], {venv_guard.REEXEC: "1"})]
+    with pytest.raises(venv_guard.NoVenv, match="did not take"):
+        venv_guard.ensure(str(tmp_path), "x.py", [], environ={venv_guard.REEXEC: "1"})
+
+
+def test_the_venv_this_suite_runs_under_passes_and_names_a_missing_module(monkeypatch):
+    venv_guard.ensure(str(ROOT), "x.py", [], environ={},
+                      execv=lambda *a: pytest.fail("re-exec under its own venv"))
+    monkeypatch.setattr(venv_guard, "MODULES", ("littlefs", "no_such_module_here"))
+    with pytest.raises(venv_guard.NoVenv, match="cannot import no_such_module_here"):
+        venv_guard.ensure(str(ROOT), "x.py", [], environ={}, execv=lambda *a: None)
+
+
+def test_the_publish_runs_under_the_venv_not_this_python():
+    src = open(release.__file__, encoding="utf-8").read()
+    body = src.split("def publish(")[1].split("\ndef ")[0]
+    assert "venv_guard.python(ROOT)" in body and "sys.executable" not in body

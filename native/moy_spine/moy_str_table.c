@@ -188,7 +188,7 @@ const char *const moy_str_en[MOY_STRINGS] = {
     "Type retry, safe or repl on serial.",
     "Serial: retry, safe or repl",
     "Safe start in %d s, or type retry, safe or repl on serial.",
-    "console hung: no frame in %us",
+    "hung: no frame in %us",
     "Web console",
     "Open this in a browser:",
     "The console is restarting...",

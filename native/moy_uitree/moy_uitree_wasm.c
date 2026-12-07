@@ -10,6 +10,7 @@
 #include "moy_uitree_int.h"
 #include "moy_uitree_wasm.h"
 #include "moy_ui_run.h"
+#include "moy.h"
 
 #if defined(__has_include) && __has_include("moy_log.h")
 #include "moy_log.h"
@@ -27,9 +28,22 @@ enum { LOG_ERR = 3, LOG_INFO = 6 };
 #pragma weak moycore_ui_draw_call
 #pragma weak moycore_ui_keys_call
 
+// A store file the run's grant reads, for an `image.store` picture: native/moy_app's (weak, so
+// an image without the app ABI reads none).
+#if __has_include("moy_app_wasm.h")
+#include "moy_app_wasm.h"
+#else
+int32_t moy_app_wasm_files_load(void *e, const char *kind, const char *name, uint8_t *data, uint32_t data_cap);
+#endif
+#pragma weak moy_app_wasm_files_load
+#if !__has_include("moy_app_wasm.h")
+#define MOY_APP_FULL 2          // moy_app_err.h's: the answer does not fit its buffer
+#endif
+
 #define DEPTH 8                 // the pages a stack remembers a focus for
 #define CANVASES 8              // the canvases of a page a pointer is routed to
 #define BACK_EV 0x10000         // `next`'s answer for the bar's back with a page to pop (UT_BACK)
+#define STORE_MAX (4u << 20)    // the largest store file a picture is read from
 
 // An action owed to the app, handed out by `next` in the order the frame took it.
 typedef struct {
@@ -38,6 +52,13 @@ typedef struct {
     uint32_t src;               // where it came from, in `qtext`
     int32_t arg;                // what it hands its handler (a node's arg=, a typed key), in `qtext`; -1 none
 } owed_t;
+
+// A picture the app put (pictures_put), copied: its key, then its bytes (w 0) or w x h indices.
+typedef struct {
+    char *key;                  // NUL-terminated, its bytes after it
+    uint32_t n;
+    int32_t w, h;
+} own_t;
 
 // What a run's app keeps beside its store.
 typedef struct {
@@ -78,6 +99,12 @@ typedef struct {
     int draw_row;               // the model row the canvas being drawn stands in (draw_row()); -1 none
     owed_t *q;                  // the actions owed, [qat, qn)
     int qn, qat, qcap;
+    own_t *own;                 // the pictures the app put
+    int nown, cown;
+    uint8_t *file;              // the store file the picture body asked for, `fcap` bytes, held for one step
+    uint32_t fcap, fhint;       // ...and the room the last one needed
+    void *call;                 // the frame row's handle on the call while the body steps (a store read's run)
+    int budgeted;               // the body's budget is set (from the first canvas a frame draws on)
     uit_buf_t qtext;
 } app_t;
 
@@ -101,10 +128,17 @@ static void drawn(void *ud, int node, int model, int row, int x, int y, int w, i
     a->draw_row = -1;
 }
 
+static void pic_src(void *ud, const char *pic, size_t n, int w, int h, int lend, uit_pic_src_t *out);
+
 static void app_drop(app_t *a) {
     if (a->e != NULL) {
         uit_free(a->e);
     }
+    for (int i = 0; i < a->nown; i++) {
+        UIT_FREE(a->own[i].key);
+    }
+    UIT_FREE(a->own);
+    UIT_FREE(a->file);
     uit_buf_free(&a->when);
     uit_buf_free(&a->tmp);
     uit_buf_free(&a->qtext);
@@ -153,6 +187,7 @@ static app_t *app(void) {
         a->held = -1;
         a->draw_row = -1;
         uit_on_draw(a->e, drawn, a);
+        uit_pics_on(a->e, pic_src, a, 0);
     }
     return a;
 }
@@ -749,7 +784,6 @@ static void back(app_t *a) {
 }
 
 int32_t moy_uitree_wasm_frame(void *x, int32_t flags) {
-    (void)x;
     APP(a);
     if (flags != 0) {
         return refuse(a, UIT_E_ARG, "frame", "flags", "flags is 0: no frame flag is defined yet");
@@ -781,6 +815,18 @@ int32_t moy_uitree_wasm_frame(void *x, int32_t flags) {
     a->handler = -1;
     a->frames++;
     a->trapped = 0;
+    if (target != NULL && !a->budgeted) {       // two glasses of RGB565, as every front's
+        const moy_canvas *c = target;
+        uit_pics_budget(a->e, (uint32_t)c->w * (uint32_t)c->h * 4u);
+        a->budgeted = 1;
+    }
+    if (uit_pics_owed(a->e)) {                  // one owed picture a frame, before it paints
+        a->call = x;
+        (void)uit_pics_step(a->e);
+        a->call = NULL;
+        UIT_FREE(a->file);                      // the body copied what it keeps
+        a->file = NULL, a->fcap = 0;
+    }
     int depth = a->depth < 1 ? 1 : a->depth > 255 ? 255 : a->depth;
     int r = uit_run_frame(a->e, target, UIT_F_BAND | UIT_F_TRACE | UIT_F_BACK | depth << UIT_F_PAGES_SHIFT);
     if (r < 0) {
@@ -1100,6 +1146,173 @@ int32_t moy_uitree_wasm_get_cell(void *x, int32_t slot, int32_t row, int32_t f, 
         return refuse(a, UIT_E_ARG, "get_cell", where, "no such row or field in this model");
     }
     return copy_out(p, strlen(p), out, out_cap);
+}
+
+// -- pictures --------------------------------------------------------------------
+
+static int own_find(const app_t *a, const char *key, size_t n) {
+    for (int i = 0; i < a->nown; i++) {
+        if (strlen(a->own[i].key) == n && !memcmp(a->own[i].key, key, n)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The picture body's source (moy_uitree.h's uit_pic_src_fn), under the app's permissions as
+// the Python and Lua fronts': its own puts; a store drawing through the files its run's grant
+// holds (the files.load row, its folder's kinds alone); no cart's cover, which is the shell's.
+static void pic_src(void *ud, const char *pic, size_t n, int w, int h, int lend, uit_pic_src_t *out) {
+    app_t *a = ud;
+    (void)w, (void)h;
+    if (!lend && n > 4 && !memcmp(pic, "own:", 4)) {
+        int i = own_find(a, pic + 4, n - 4);
+        if (i < 0) {
+            snprintf(out->why, sizeof out->why, "no picture '%.*s' put", (int)(n - 4), pic + 4);
+            return;
+        }
+        const own_t *o = &a->own[i];
+        out->p = o->key + strlen(o->key) + 1;
+        out->n = o->n;
+        out->w = o->w, out->h = o->h;
+        out->form = o->w > 0 ? UIT_PIC_IDX : UIT_PIC_BYTES;
+        return;
+    }
+    if (!lend && n > 6 && !memcmp(pic, "store:", 6)) {
+        char kind[40], name[80];
+        const char *path = pic + 6, *cut = memchr(path, '/', n - 6);
+        size_t kn = cut != NULL ? (size_t)(cut - path) : 0, nn = cut != NULL ? n - 6 - kn - 1 : 0;
+        int32_t got = -1;
+        if (cut != NULL && kn > 0 && kn < sizeof kind && nn > 0 && nn < sizeof name
+            && moy_app_wasm_files_load != NULL && a->call != NULL) {
+            memcpy(kind, path, kn), kind[kn] = 0;
+            memcpy(name, cut + 1, nn), name[nn] = 0;
+            for (uint32_t cap = a->fhint ? a->fhint : 16384u; cap <= STORE_MAX; cap *= 2u) {
+                if (cap > a->fcap) {
+                    uint8_t *f = UIT_MALLOC(cap);
+                    if (f == NULL) {
+                        break;
+                    }
+                    UIT_FREE(a->file);
+                    a->file = f, a->fcap = cap;
+                }
+                got = moy_app_wasm_files_load(a->call, kind, name, a->file, a->fcap);
+                if (got != -MOY_APP_FULL) {
+                    a->fhint = cap;
+                    break;
+                }
+            }
+        }
+        if (got <= 0) {
+            snprintf(out->why, sizeof out->why, "no file %.*s", (int)(n - 6), path);
+            return;
+        }
+        out->p = a->file;
+        out->n = (size_t)got;
+        out->form = UIT_PIC_BYTES;
+        return;
+    }
+    snprintf(out->why, sizeof out->why, "no cover");
+}
+
+// Picture KIND:KEY's source moved: the body lets its pixels and its failure go.
+static int moved(app_t *a, const char *kind, const char *key, size_t n) {
+    uit_buf_t t = {0};
+    uit_buf_printf(&t, "%s%.*s", kind, (int)n, key);
+    if (t.p != NULL) {
+        uit_pics_changed(a->e, t.p, t.n);
+    }
+    uit_buf_free(&t);
+    return 0;
+}
+
+// The handler a put or a drop runs in, else S06 refused.
+static int in_handler(app_t *a, const char *row, const char *key) {
+    if (a->handler >= 0) {
+        return 0;
+    }
+    return refuse(a, uit_check_fail(a->e, "S06", "pictures.%s('%s') outside a handler", row + 9, key), row,
+                  key, NULL);
+}
+
+int32_t moy_uitree_wasm_pictures_put(void *x, const uint8_t *key, uint32_t key_n, int32_t w, int32_t h,
+                                     const uint8_t *data, uint32_t data_n) {
+    (void)x;
+    APP(a);
+    TEXTS_BEGIN(a);
+    int k = put(a, key, key_n);
+    if (k < 0) {
+        return refuse(a, UIT_E_NOMEM, "pictures_put", "", "no memory for the key");
+    }
+    const char *kt = at(a, k);
+    int r = in_handler(a, "pictures_put", kt);
+    if (r < 0) {
+        return r;
+    }
+    if (key_n == 0 || strlen(kt) != key_n) {
+        return refuse(a, uit_check_fail(a->e, "S02", "pictures.put: a key is a non-empty text"), "pictures_put",
+                      "", NULL);
+    }
+    if (w < 0 || h < 0 || (w == 0) != (h == 0) || (w > 0 && (int64_t)w * h != (int64_t)data_n)
+        || (w == 0 && data_n == 0)) {
+        return refuse(a, uit_check_fail(a->e, "S02", w > 0 || h > 0 ? "pictures.put('%s'): pixels are w * h palette "
+                                        "indices (w=%d h=%d, %u bytes)" : "pictures.put('%s'): its bytes (a cover "
+                                        "PNG or a .moyimg), or w x h palette indices", kt, (int)w, (int)h,
+                                        (unsigned)data_n), "pictures_put", kt, NULL);
+    }
+    int i = own_find(a, kt, key_n);
+    if (i < 0) {
+        if (uit_grow((void **)&a->own, &a->cown, a->nown + 1, sizeof *a->own) < 0) {
+            return refuse(a, UIT_E_NOMEM, "pictures_put", kt, "no memory for the picture");
+        }
+        i = a->nown++;
+        a->own[i].key = NULL;
+    }
+    char *p = UIT_MALLOC(key_n + 1u + data_n);
+    if (p == NULL) {
+        if (a->own[i].key == NULL) {
+            a->nown--;
+        }
+        return refuse(a, UIT_E_NOMEM, "pictures_put", kt, "no memory for the picture");
+    }
+    memcpy(p, kt, key_n + 1u);
+    if (data_n) {
+        memcpy(p + key_n + 1u, data, data_n);
+    }
+    UIT_FREE(a->own[i].key);
+    a->own[i] = (own_t){ p, data_n, w, h };
+    return moved(a, "own:", p, key_n);
+}
+
+int32_t moy_uitree_wasm_pictures_drop(void *x, const uint8_t *key, uint32_t key_n) {
+    (void)x;
+    APP(a);
+    TEXTS_BEGIN(a);
+    int k = put(a, key, key_n);
+    if (k < 0) {
+        return refuse(a, UIT_E_NOMEM, "pictures_drop", "", "no memory for the key");
+    }
+    int r = in_handler(a, "pictures_drop", at(a, k));
+    if (r < 0) {
+        return r;
+    }
+    int i = own_find(a, at(a, k), key_n);
+    if (i >= 0) {
+        UIT_FREE(a->own[i].key);
+        a->own[i] = a->own[--a->nown];
+    }
+    return moved(a, "own:", (const char *)key, key_n);
+}
+
+int32_t moy_uitree_wasm_pictures_changed(void *x, const uint8_t *path, uint32_t path_n) {
+    (void)x;
+    APP(a);
+    const uint8_t *cut = memchr(path, '/', path_n);
+    if (cut == NULL || cut == path || cut + 1 == path + path_n || memchr(cut + 1, '/', path_n - (cut + 1 - path))) {
+        return refuse(a, uit_check_fail(a->e, "S02", "pictures.changed('%.*s'): a store path is KIND/NAME",
+                                        (int)path_n, (const char *)path), "pictures_changed", "", NULL);
+    }
+    return moved(a, "store:", (const char *)path, path_n);
 }
 
 // -- errors and the dump ------------------------------------------------------------

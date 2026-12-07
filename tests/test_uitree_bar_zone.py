@@ -216,3 +216,21 @@ def test_the_editors_head_row_lays_out_as_the_reference_did():
             out.append((theme, desk, w, list(look.drawn), z.zone_need(20)))
     R.held(__file__, "head", out)
     assert any(d[0] == "text" for o in out for d in o[3])        # theme mode's name
+
+
+def test_a_button_marked_by_a_text_compared_to_a_literal_is_drawn_marked():
+    """`marked="mode=play"` over a text state: the C walk compares the text,
+    as the Python reference does, so the mark follows the state."""
+    import ui_draw
+    import uitree_c
+    import uitree_editor
+    import uitree_bar_text_mark as F
+    page = uitree_c.CEditorPage(F.page, ui_draw.AppHost(), _Damage())
+    page.open(hook="none")
+    look = _Look()
+    z = uitree_editor.BarZone(page, look)
+    for mode, marked in (("idle", False), ("play", True), ("stop", False), ("play", True)):
+        page.run(setattr, F.s, "mode", mode)
+        look.drawn = []
+        z.draw_zone(None, (0, 0, 120, 20))
+        assert look.drawn[-1][0] == "icon" and look.drawn[-1][-1] is marked, (mode, look.drawn)

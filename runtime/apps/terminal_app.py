@@ -130,6 +130,9 @@ class TerminalAppLayer(AppLayer):
     # it): the Terminal is left by its window's X, the bar's back and the
     # system key, never by Esc.
     ESC_LEAVES = False
+    # Nothing the idle frame steps (`Workstation.frame` asks every app).
+    view_owed = False
+    idle_owed = False
 
     def __init__(self, ctx, names):
         self.ctx = ctx

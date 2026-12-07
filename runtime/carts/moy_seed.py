@@ -446,7 +446,7 @@ RETIRED_FOLDERS = tuple("moybyte.%s.moy" % s for s in (
     "open_machine", "moy_night", "tap_game"))
 RETIRED_SIBLINGS = ("written", "retired.ver")
 RETIRED_GEN = 10
-# -- the store's format and its one door (docs/refactor_2026-11.md, phase 13) --
+# -- the store's format and its one door (docs/history/refactor_2026-11.md, phase 13) --
 #
 # A store carries a FORMAT STAMP: the sidecar `store.ver` beside the carts
 # folder, one line "moystore <format> <generation>\n", the format the store's

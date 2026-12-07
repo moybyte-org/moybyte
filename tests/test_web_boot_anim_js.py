@@ -202,3 +202,28 @@ def test_a_first_start_plays_on_moys_splash(lib):
     assert bytes((u16 * 6)(*day)) == console.splash_pal(chrome.theme_colors("moy", "light"))
     assert bytes((u16 * 6)(*night)) == console.splash_pal(chrome.theme_colors("moy", "dark"))
     assert bytes((u16 * 6)(*day)) == bytes((u16 * 6).in_dll(lib, "moy_splash_day"))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_pages_paint_the_splash_s_ground_before_their_first_frame():
+    """Until its script draws the start's first frame, a page shows the
+    ground of the splash its scheme picks: the loader's body (--b) and the
+    console page's canvas (--cv), MoyBoot.DAY's first word under a light
+    scheme and NIGHT's under a dark one, as MoyBoot.rgba expands them."""
+    r = subprocess.run(["node", "-e", "require('vm').runInThisContext(require('fs').readFileSync("
+                        "'boot_anim.js', 'utf-8')); const o = new Uint32Array(2); "
+                        "MoyBoot.rgba([MoyBoot.DAY[0], MoyBoot.NIGHT[0]], o); "
+                        "console.log(JSON.stringify(Array.from(o)))"],
+                       cwd=RUNNER, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    day, night = ("#%02x%02x%02x" % (p & 255, p >> 8 & 255, p >> 16 & 255)
+                  for p in json.loads(r.stdout))
+    loader = open(os.path.join(RUNNER, "loader.html"), encoding="utf-8").read()
+    light_root, dark = loader.split("@media(prefers-color-scheme:dark)", 1)
+    assert "--b:%s;" % day in light_root.split(":root{", 1)[1].split("}", 1)[0]
+    assert "--b:%s;" % night in dark.split("}", 1)[0]
+    assert "background:var(--b)" in loader
+    core = open(os.path.join(RUNNER, "page_core.html"), encoding="utf-8").read()
+    assert core.count("--cv:%s;" % night) == 1 and core.count("--cv:%s;" % day) == 2
+    assert ":root{--pg:#0b0f1a;--cv:%s;" % night in core
+    assert "background:var(--cv)" in core

@@ -76,7 +76,7 @@ def test_the_delete_question_over_the_home_paints_no_repeat(tmp_path, desk):
 
 
 @pytest.mark.parametrize("desk", (False, True), ids=("handheld", "desk"))
-@pytest.mark.parametrize("widget", ("wifi", "battery", "status"))
+@pytest.mark.parametrize("widget", ("wifi", "control", "status"))
 def test_a_bar_popover_opens_at_rest_in_one_frame(tmp_path, widget, desk):
     # A bar popover is a page on the menu's panel, not a ui.popover card: its
     # focus lands on the frame that opens it, which owes nothing.

@@ -94,8 +94,6 @@ CROSSINGS = {
                      ("uitree_doc",)),
     "op_history": ("a `ui.doc`'s undo is the op journal the cart editor handle keeps",
                    ("uitree_doc",)),
-    "artwork": ("an `image` value of a drawing decodes through My Art's cover reader",
-                ("uitree_pics",)),
     "bar_layer": ("the bar a surface lays its verbs on",
                   ("editor_app", "update_ui")),
     "chrome": ("the console's stateless base: the palette and the responsive layout",

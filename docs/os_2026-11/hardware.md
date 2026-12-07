@@ -143,7 +143,7 @@ whose driver has a C face safe on any task are the kernel's handle table's
 `http`, `usb`, `ble` and `media`, over their drivers' verbs in
 `native/moy_net/moy_lora_dev.c`, `native/moy_audio/moy_mic_dev.c`,
 `native/moy_input/moy_midi_dev.c`, `native/moy_net/moy_fetch_dev.c`,
-`native/p4/moy_usb/moy_usb_dev.c`, `native/moy_input/moy_gatt_dev.c` and
+`native/moy_usb/moy_usb_dev.c`, `native/moy_input/moy_gatt_dev.c` and
 `native/moy_media/moy_media_dev.c`, an
 `http` handle holding the radio's book
 under its process's pid), served on the calling
@@ -269,8 +269,10 @@ is its run grant's, `moy_app_grant_folder`).
   An app's own GATT server is not offered: NimBLE takes its services before
   the host starts.
 
-- **`usb`** (`native/p4/moy_usb/moy_usb.h`, #83, the P4 boards: their
-  `usb_host` row): the USB Host Library on the high-speed OTG port, which
+- **`usb`** (`native/moy_usb/moy_usb.h`, #83, the P4 boards: their
+  `usb_host` row; on the T-Deck and the CoreS3 the host is Settings' USB
+  gamepad's alone, its port being the dev channel's, and an open answers
+  `-EBUSY`): the USB Host Library on the high-speed OTG port, which
   MicroPython's TinyUSB device no longer takes (`MICROPY_HW_ENABLE_USBDEV`
   0), started at boot for the console's own input (`moy_usb_console`) or
   at the first open, with its two tasks. Each device enumerates into a

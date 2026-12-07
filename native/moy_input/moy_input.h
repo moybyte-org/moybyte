@@ -279,6 +279,7 @@ typedef struct {
     bool down;
     bool edge;              // went down this frame
     bool fresh;             // measured this frame, not a held repeat
+    bool cancel;            // up, and the press it lifts was cancelled: it taps nothing
     int32_t x, y;
 } moy_input_sample_t;
 
@@ -300,6 +301,7 @@ typedef struct {
     uint32_t last_move;     // the last trackball move: the cursor's idle clock
     bool click;             // went down this frame
     bool down;              // held this frame
+    bool cancel;            // let go this frame by a cancel: the lift taps nothing
     bool hovers;            // the source reports a position with nothing held
     bool fresh;             // this frame's sample came from the hardware
     bool visible;
@@ -346,6 +348,10 @@ int32_t moy_input_source_typing(const moy_input_t *t, uint32_t h);
 // This source's pointer sample, which stands until it writes another.
 int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down, bool edge,
                     bool fresh);
+// The source's pointer, up, let go by a cancel (a touch driver's rejected
+// contact, moy_touch.h): the frame's lift taps nothing (the pointer's
+// `cancel`), until the next merge or press.
+int moy_input_point_cancel(moy_input_t *t, uint32_t h);
 // This source's contact set, which stands until it writes another; n 0 is
 // none down. MOY_INPUT_FULL when MOY_INPUT_LANES other sources hold sets.
 int moy_input_contacts(moy_input_t *t, uint32_t h, const moy_input_contact_t *c, uint8_t n);

@@ -94,6 +94,10 @@ try:
     import moy_net
 except ImportError:                  # host: this module is import-only there
     moy_net = None
+try:
+    import moy_kernel
+except ImportError:                  # host
+    moy_kernel = None
 
 ROOT = "/moy"
 CARTS_DIR = ROOT + "/carts"
@@ -427,6 +431,18 @@ def recover_installs(root=CARTS_DIR):
     return n
 
 
+def _wait_ms(ms):
+    """A wait a turn makes on purpose (a join's poll), which feeds the
+    kernel's task watchdog while the serving loop has it armed (pump), as
+    moy_net_port.c's and modmoy_store.c's ticks do: a join to a network that
+    never answers, then the walk back onto a saved one, outlasts the
+    watchdog's timeout. Before the loop (setup, the boot's own join) nothing
+    is armed and nothing is fed."""
+    if moy_kernel is not None and moy_kernel.watchdog()[0]:
+        moy_kernel.feed()
+    time.sleep_ms(ms)
+
+
 def connect(wait_ms=15000, hostname=None):
     """Join the first known network that answers, over the kernel's WiFi
     driver, and answer to `hostname`.local. Returns the STA IP or None. The
@@ -455,7 +471,7 @@ def connect(wait_ms=15000, hostname=None):
                 if not moy_net.wifi_mdns(hostname or board_name()):
                     print("ZERO mDNS unavailable")
                 return st[4]
-            time.sleep_ms(250)
+            _wait_ms(250)
         print("ZERO wifi: no answer from", net["ssid"])
     moy_net.wifi_disconnect()
     return None
@@ -1006,7 +1022,7 @@ class ImprovBoard:
                       time.ticks_diff(time.ticks_ms(), t0), "ms")
                 moy_net.wifi_mdns(self.name())
                 return st[4]
-            time.sleep_ms(250)
+            _wait_ms(250)
         print("ZERO improv: no answer from", ssid, "reason", moy_net.wifi_status()[5])
         connect(hostname=self.name())    # back onto a saved network, if one answers
         return None
@@ -1452,15 +1468,28 @@ def pump():
     A turn that raises is said on the serial line and the loop goes on, so
     one failed turn (a MemoryError on the C3's one heap) never leaves the
     board at the REPL, neither serving nor resetting. The same error again
-    is said once a second, not every turn."""
+    is said once a second, not every turn.
+
+    Each turn feeds the kernel's task watchdog (native/moy_kernel/moy_wd.c),
+    as a console's frame does: a turn that never ends panics the board into
+    a crash record and a restart (the timeout is the board's sdkconfig.board).
+    The loop's end, Ctrl-C included, stops the feed, so the REPL is never
+    watched."""
     turn = _TURN[0]
     said = [None, 0]
-    while turn is not None:
-        try:
-            turn()
-        except Exception as exc:         # noqa: BLE001 -- the next turn retries
-            _turn_failed(exc, said)
-        time.sleep_ms(10)
+    kernel = moy_kernel
+    try:
+        while turn is not None:
+            if kernel is not None:
+                kernel.feed()
+            try:
+                turn()
+            except Exception as exc:     # noqa: BLE001 -- the next turn retries
+                _turn_failed(exc, said)
+            time.sleep_ms(10)
+    finally:
+        if kernel is not None:
+            kernel.rest()
 
 
 def _turn_failed(exc, said):

@@ -110,6 +110,7 @@ class moy_input_ptr_t(_c.Structure):
         ("last_move", _c.c_uint32),
         ("click", _c.c_bool),
         ("down", _c.c_bool),
+        ("cancel", _c.c_bool),
         ("hovers", _c.c_bool),
         ("fresh", _c.c_bool),
         ("visible", _c.c_bool),
@@ -170,6 +171,13 @@ class moy_input_contact_t(_c.Structure):
     ]
 
 
+class moy_touch_edge_t(_c.Structure):
+    _fields_ = [
+        ("at", _c.c_uint16 * 4),
+        ("gain", _c.c_uint16 * 4),
+    ]
+
+
 class moy_touch_map_t(_c.Structure):
     _fields_ = [
         ("w", _c.c_int32),
@@ -181,6 +189,9 @@ class moy_touch_map_t(_c.Structure):
         ("swap", _c.c_bool),
         ("flip_x", _c.c_bool),
         ("flip_y", _c.c_bool),
+        ("edge_w", _c.c_int32),
+        ("edge_h", _c.c_int32),
+        ("edges", moy_touch_edge_t * 4),
     ]
 
 
@@ -209,6 +220,7 @@ class moy_touch_pt_t(_c.Structure):
     _fields_ = [
         ("down", _c.c_bool),
         ("edge", _c.c_bool),
+        ("cancel", _c.c_bool),
         ("x", _c.c_int32),
         ("y", _c.c_int32),
     ]
@@ -241,6 +253,7 @@ class moy_touch_palm_t(_c.Structure):
         ("small", _c.c_uint16),
         ("large", _c.c_uint16),
         ("near", _c.c_int32),
+        ("always", _c.c_bool),
     ]
 
 

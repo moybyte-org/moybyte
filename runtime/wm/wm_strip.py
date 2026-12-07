@@ -15,7 +15,9 @@ drawn over first; each is as wide as the canvas, so a strip of any window
 draws into one already made (a layer costs an allocation and a canvas's
 construction, the most of a strip's first render on a board)."""
 
+import uitree as S
 import wm_strip_ui
+from shell_layout import SCREENS as _SCREENS
 
 _PAD = wm_strip_ui.PAD
 GAP = wm_strip_ui.GAP
@@ -26,6 +28,21 @@ _DIRTY = [False]                # a state written since the page's store last to
 _D = [None]
 _AT = [0, 0, 0, 0]              # the page's area: the strip's size at 0, 0
 NAMES = ("back", "min", "max", "close")
+_SCR = [None, None, None]       # the `scr` rows, the screens' rows they were made from, and the rows last written
+_SCR_KEYS = tuple(str(k) for k in range(16))
+SCREEN_NAMES = tuple("screen" + k for k in _SCR_KEYS)    # their buttons, as `buttons` names them
+
+
+def _scr(full):
+    """The `scr` rows a full-screen row shows (`shell_layout.SCREENS`'s),
+    none on a framed window's strip; kept while that tuple stands."""
+    rows = _SCREENS[0] if full else ()
+    c = _SCR
+    if c[1] is not rows:
+        c[0] = [{"k": _SCR_KEYS[k], "icon": rows[k][0], "on": rows[k][1]}
+                for k in range(min(len(rows), len(_SCR_KEYS)))]
+        c[1] = rows
+    return c[0]
 
 
 def _page():
@@ -40,6 +57,7 @@ def _page():
 def forget():
     """The next draw writes every state again (a new page, a new console)."""
     _DIRTY[0] = True
+    _SCR[2] = None
 
 
 def _put(nm, v):
@@ -58,6 +76,13 @@ def _states(title, icon, tone, back, unit, inset, full=False):
     _put("tone", tone)
     _put("back_on", back)
     _put("max_icon", "restore" if full else "maximize")
+    scr = _scr(full)
+    if _SCR[2] is not scr:
+        _SCR[2] = scr
+        s._v["scr"] = S._check(s._t["scr"], scr, "s.scr")
+        s._ver["scr"] += 1
+        _DIRTY[0] = True
+    _put("screens_on", bool(scr))
     _put("pad", max(_PAD, -(-inset // unit)))     # at 1x: the inset's, where that is more
     if _DIRTY[0]:
         _DIRTY[0] = False
@@ -70,6 +95,7 @@ def _states(title, icon, tone, back, unit, inset, full=False):
 def _place(rect, unit, title, icon, tone, back, inset, full=False):
     page = _states(title, icon, tone, back, unit, inset, full)
     page.unit = page.scale = unit
+    page.bar = full
     _AT[2] = rect[2]
     _AT[3] = rect[3]
     page.place(_AT, desk=True)
@@ -79,22 +105,29 @@ def _place(rect, unit, title, icon, tone, back, inset, full=False):
 def buttons(rect, unit, title, icon, tone, back, inset, out, full=False):
     """The strip at `rect`'s buttons into `out` (cleared), left to right:
     [(name, rect, right)] on the canvas the strip lies on, `right` False
-    for the back chevron alone.
+    for the back chevron alone; on a full-screen row the screens'
+    indicator's icons before minimise, `screen0` and on (`SCREEN_NAMES`).
     `inset`: the columns at each end the frame's corners take, which the
     strip's pad keeps clear. `full`: a full-screen window's row."""
     page = _place(rect, unit, title, icon, tone, back, inset, full)
     del out[:]
     x, y = rect[0], rect[1]
     for name in NAMES:
+        if name == "min":
+            for k in range(len(s._v["scr"])):
+                r = page.rect_of(_SCR_KEYS[k] + "/screen")
+                if r is not None:
+                    out.append((SCREEN_NAMES[k], (x + r[0], y + r[1], r[2], r[3]), True))
         r = page.rect_of(name)
         if r is not None and (name != "back" or back):
             out.append((name, (x + r[0], y + r[1], r[2], r[3]), name != "back"))
     return out
 
 
-def head(rect, unit, title, icon, tone, back, inset):
-    """The icon and title's cell on the canvas the strip lies on."""
-    page = _place(rect, unit, title, icon, tone, back, inset)
+def head(rect, unit, title, icon, tone, back, inset, full=False):
+    """The icon and title's cell on the canvas the strip lies on (`full`:
+    a full-screen window's row)."""
+    page = _place(rect, unit, title, icon, tone, back, inset, full)
     r = page.rect_of("head")
     return None if r is None else (rect[0] + r[0], rect[1] + r[1], r[2], r[3])
 
@@ -230,6 +263,7 @@ def draw(cv, th, rect, unit, title, icon, tone, back, inset, full=False):
     try:
         D.passive_frame(cv, th, rect, True)
         page.unit = page.scale = unit
+        page.bar = full         # a full-screen row stands where the bar does: its icons the bar's
         page.bare = True
         page.band = False
         page.paint(0, cv, th, rect, True)

@@ -215,8 +215,8 @@ def test_the_section_is_music_s_card_in_the_control_center_and_acts(tmp_path, fa
     M.STREAM.play("radio", GROOVE[0], GROOVE[2])
     ws.home.go_home()
     _settle(ws)
-    ws.widget_tap("battery")
-    assert ws.sysmenu.open and ws.sysmenu.widget == "battery"
+    ws.widget_tap("control")
+    assert ws.sysmenu.open and ws.sysmenu.widget == "control"
     _settle(ws, 2)
     it = M.STREAM.item
     assert ITEMS.page(it) is music_card.page and ITEMS.panels[it.k].n == 0

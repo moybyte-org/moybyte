@@ -367,6 +367,7 @@ struct uit {
     uit_buf_t trace;
     // the fit report (`uit_fits`): armed, the node a text draws for, the last frame's records
     uint8_t fits_on;
+    uint8_t deep;               // a node was not drawn under `stack_floor` this frame
     int16_t fit_k, fit_model, fit_row;
     uit_buf_t fits;
     uint32_t trace_at;
@@ -380,6 +381,9 @@ struct uit {
     uint8_t gen_safe;           // the page may carry a gen: not too many states
     uint8_t canvas_now, canvas_last;    // a canvas drew in this frame, in the last (`gen_ok`)
     uint8_t gen_vals;           // the engine values its text names, which its gens count (GV_*)
+    // a node that would draw under it (NULL: unchecked, the host's) is not drawn, and `deep`
+    // is set, which the binding raises (`uit_stack_floor`)
+    const char *stack_floor;
     uint32_t gv;                // what they are this frame, hashed (the focus at the frame's begin, the input)
     // a text view's lines: where each line of text slot `tvl_slot` starts, as its version `tvl_ver` held
     uint32_t *tvl;
@@ -393,6 +397,11 @@ struct uit {
     uint8_t draw_clip_on;
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;
+    struct uit_pics *pics;      // the picture body's pictures (moy_uitree_pics.c), made at the first asked
+    uit_pic_src_fn pics_src;    // ...the front's source of them, where it took the body (uit_pics_on)
+    void *pics_ud;
+    uint32_t pics_budget, pics_lender;
+    const moy_ui_sink_t *sink;  // the frame's sink, while a frame draws
     // The page's carousel as the last frame drew it (uit_carousel's words), its node + 1 (0: none
     // drawn since the page was built).
     int32_t *car;               // UIT_CAROUSEL_WORDS, made at the first carousel drawn
@@ -433,7 +442,7 @@ struct uit {
     uint8_t nmcells;
     uit_arr_t *arr;             // the panes' answers (a page with panes or a hosted body)
     uint8_t has_panes;
-    int16_t du;                 // the desk unit the host hands (`uit_panes_set`)
+    int16_t du;                 // the desk unit the host hands (`uit_panes_set`), a run's frame its own
     int16_t unit;               // a placed row's unit the host hands (0: 1 on a desk, else fs)
     int16_t sc;                 // the scale a 1x spacing is multiplied by (`uit_set_scale`; 0: 2 on a desk, else fs)
     int16_t pane_cur;           // the pane the keys reach, -1 none
@@ -498,6 +507,9 @@ const char *uit_type_name(int type);
 
 // moy_uitree.c
 void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ...);
+// The picture body's (moy_uitree_pics.c): its blocks let go; a frame begins (nothing seen or owed).
+void uit_pics_free(uit_t *e);
+void uit_pics_frame(uit_t *e);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);
 int uit_set_text_q(uit_t *e, int slot, const char *s, size_t n);   // no version moved

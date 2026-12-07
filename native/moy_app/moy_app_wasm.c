@@ -239,6 +239,11 @@ int32_t moy_app_wasm_prefs_set(void *e, const uint8_t *key, uint32_t key_n,
 int32_t moy_app_wasm_prefs_clear(void *e, const uint8_t *key, uint32_t key_n) {
     return w_prefs_clear(e, key, key_n);
 }
+int32_t moy_app_wasm_files_load(void *e, const char *kind, const char *name, uint8_t *data,
+                                uint32_t data_cap) {
+    return w_files_load(e, (const uint8_t *)kind, (uint32_t)strlen(kind), (const uint8_t *)name,
+                        (uint32_t)strlen(name), data, data_cap);
+}
 
 // -- a module's imports ----------------------------------------------------------------
 

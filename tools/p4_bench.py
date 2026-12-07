@@ -1097,8 +1097,10 @@ def widget_cell(b, name):
 
 
 def popover_rows(b, bench, where):
-    for widget, key in (("menu", "down"), ("clock", "right"), ("battery", "down")):
+    for widget, key in (("menu", "down"), ("clock", "right"), ("control", "down")):
         xy = widget_cell(b, widget)
+        if xy is None and widget == "control":     # the cluster's glyph opens it where one draws
+            xy = widget_cell(b, "wifi") or widget_cell(b, "battery")
         if xy is None:
             print("  %-34s (not on this layout)" % ("popover: " + widget))
             continue

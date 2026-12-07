@@ -2425,6 +2425,33 @@ def test_quiet_frames_warm_the_other_workspaces_and_a_switch_draws_the_same(tmp_
         assert shots[(True, key)] == shots[(False, key)], key
 
 
+def test_quiet_frames_hand_the_other_workspaces_headers_their_state(tmp_path, monkeypatch):
+    """Each workspace keeps its own pane headers, and a quiet frame hands a
+    warmed workspace's headers the state they will draw with: neither its
+    first switch nor a switch back syncs a header page."""
+    import editor_heads
+    ws = host_app.build_workstation(str(tmp_path), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    ws.open_in_editor(install_shape(ws, "sky_run"))
+    drv = host_app.ConsoleDriver(ws)
+    d = ws.editor_desk
+    _painted(ws, drv, 30)
+    assert not d._warm_due
+    synced = []
+    real = editor_heads.HeadHost.run
+
+    def run(self, name, *args):
+        if name == "sync":
+            synced.append((d.key, self.n))
+        return real(self, name, *args)
+    monkeypatch.setattr(editor_heads.HeadHost, "run", run)
+    for key in ("code", "art", "world", "sound", "settings", "code"):
+        d.switch(key)
+        drv.frame(DT)
+    assert synced == []
+
+
 @pytest.mark.parametrize("fs", [2, 3])
 def test_a_pane_headers_name_is_never_cut_at_large_text(tmp_path, fs):
     """At Large text no pane header cuts its name: where a name and its

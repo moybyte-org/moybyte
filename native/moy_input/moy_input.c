@@ -42,12 +42,12 @@ typedef struct {
     uint8_t pbseen;                 // ...and every one held since the merge
     int16_t wx, wy;                 // wheel notches since the merge
     int32_t qlast;                  // the key the queue delivered last frame
-    uint8_t pflags;                 // the pointer sample: P_SET | P_DOWN | P_EDGE | P_FRESH
+    uint8_t pflags;                 // the pointer sample: P_SET | P_DOWN | P_EDGE | P_FRESH | P_CANCEL
     int16_t px, py;
     uint32_t pseq;                  // when it was written, for the newest-wins merge
 } moy_input_latch_t;
 
-enum { P_SET = 1, P_DOWN = 2, P_EDGE = 4, P_FRESH = 8 };
+enum { P_SET = 1, P_DOWN = 2, P_EDGE = 4, P_FRESH = 8, P_CANCEL = 16 };
 
 // A source's event ring (moy_event.h): `n` records, the newest at seq
 // head - 1, each at seq & mask. A `late` ring (an ISR ring source's) is
@@ -694,8 +694,22 @@ int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down,
     l->px = cx;
     l->py = cy;
     l->pflags = (uint8_t)(P_SET | (down ? P_DOWN : 0) | (edge ? P_EDGE : 0) | (fresh ? P_FRESH : 0)
-                          | (l->pflags & P_EDGE));
+                          | (l->pflags & P_EDGE) | (down ? 0 : (l->pflags & P_CANCEL)));
     l->pseq = ++t->front->pseq;
+    UNLOCK(t);
+    return MOY_INPUT_OK;
+}
+
+int moy_input_point_cancel(moy_input_t *t, uint32_t h) {
+    int s = slot_of(t, h);
+    if (s < 0) {
+        return MOY_INPUT_STALE;
+    }
+    LOCK(t);
+    moy_input_latch_t *l = &t->front->src[s];
+    if (!(l->pflags & P_DOWN)) {
+        l->pflags |= P_CANCEL;
+    }
     UNLOCK(t);
     return MOY_INPUT_OK;
 }
@@ -1274,11 +1288,12 @@ void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
         smp.down = (best->pflags & P_DOWN) != 0;
         smp.edge = smp.down && (best->pflags & P_EDGE) != 0;
         smp.fresh = (best->pflags & P_FRESH) != 0;
+        smp.cancel = !smp.down && (best->pflags & P_CANCEL) != 0;
         smp.x = best->px;
         smp.y = best->py;
     }
     for (uint8_t i = 0; i < t->nsrc; i++) {
-        t->front->src[i].pflags &= (uint8_t)~P_EDGE;
+        t->front->src[i].pflags &= (uint8_t)~(P_EDGE | P_CANCEL);
     }
     merge_contacts(t);
     int32_t typed = moy_input_typed(t->front->last_key);
@@ -1793,6 +1808,7 @@ void moy_input_slots_tick(int32_t *st) {
 
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) {
     const moy_input_sample_t *s = &t->smp;
+    p->cancel = s->any && s->cancel;
     if (!s->any) {
         return 0;
     }

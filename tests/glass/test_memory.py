@@ -1,9 +1,13 @@
-"""The real allocator, late in the session: the heap report, a quiet
-console's collector, a Ctrl-C out of a run in front, the VM's stops and
-what a run with it down does, and the soft resets, last."""
+"""The real allocator, late in the session: the heap report, the VM
+task's stack under the deepest page, a quiet console's collector, a Ctrl-C
+out of a run in front, the VM's stops and what a run with it down does, and
+the soft resets, last."""
+
+import time
 
 import pytest
 
+import glass
 from glass import needs
 from on_glass import (cart_up, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
                       _line_since, _said_since, _stopped_panel, push_fixture, rest_holders)
@@ -41,18 +45,25 @@ def a_quiet_console_collects_its_garbage(board):
     the allocator's run hints serve: a bigger one walks the table from the
     first long free run, every allocation over the ones before it, and after
     the suite's 19 MB heap 1000-byte pieces held the frame past the task
-    watchdog."""
+    watchdog.
+
+    The collector's count is read in the snippet that leaves the fill
+    garbage, so the pause is timed from there: a second's gap between the
+    harness's next lines (a host busy with every board's suite) is a quiet
+    pause too, and a count read after it already holds the collect."""
     import time
     try:
-        board.pyexec(_FILL + "ws._qg = None", strict=True)
+        board.pyexec(_FILL + "ws._qg = None\nws._qc = gc.pauses()[0]\n", strict=True)
     finally:
         board.pyexec("ws._qg = None", strict=True)
     held, used = board.pyval("ws._qr", strict=True)
     assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
-    c0 = board.pyval("__import__('gc').pauses()[0]", strict=True)
+    c0 = board.pyval("ws._qc", strict=True)
     time.sleep(3.0)
-    c1 = board.pyval("__import__('gc').pauses()[0]", strict=True)
-    assert c1 > c0, "no collection in a quiet pause over a heap %d of %d bytes" % (used, held)
+    c1, now = board.pyval("(__import__('gc').pauses()[0], __import__('gc').mem_alloc())",
+                          strict=True)
+    assert c1 > c0, "no collection in a quiet pause over a heap %d of %d bytes " \
+        "(%d allocated 3 s later)" % (used, held, now)
 
 
 def a_quiet_console_leaves_a_live_heap_alone(board):
@@ -437,6 +448,49 @@ def mem_reports_the_heap(board):
 @needs("console")
 def test_mem_reports_the_heap(board):
     mem_reports_the_heap(board)
+
+
+# What the VM task's stack keeps free under the control center (an app's
+# section a page drawn inside its page) over the bar, its battery drawn as a
+# level, low and
+# charging (the hand-drawn glyph is a canvas the bar's page calls back into
+# Python for). A CoreS3 ran its 16 KB out there on 2026-12-05. The margin is
+# the UI tree walk's floor (MicroPython's 1 KB under its limit, the engine's
+# UIT_STACK_RESERVE over it) and a KB more: under it, a page a little deeper
+# is a frame error.
+STACK_MARGIN = glass.floor("STACK_MARGIN", 4096)
+
+_GAUGE = """
+class _Gauge:
+    def __init__(self, lvl, chg):
+        self.lvl, self.chg = lvl, chg
+    def level(self):
+        return self.lvl
+    def charging(self):
+        return self.chg
+ws._sg = (ws.battery, _Gauge)
+ws.close_popover()
+"""
+
+
+@needs("console")
+def test_the_control_center_leaves_the_vm_stack_room(board):
+    board.pyexec(_GAUGE, strict=True)
+    lows = []
+    try:
+        for lvl, chg in ((97, False), (9, False), (55, True)):
+            board.pyexec("ws.battery = ws._sg[1](%r, %r)" % (lvl, chg), strict=True)
+            time.sleep(0.5)
+            assert board.pyval("__import__('moy_kernel').stack_watch(True)", strict=True) is True
+            board.pyexec("ws.widget_tap('control')", strict=True)
+            time.sleep(1.0)
+            assert board.pyval("ws.sysmenu.open and ws.sysmenu.widget", strict=True) == "control"
+            board.pyexec("ws.close_popover()", strict=True)
+            time.sleep(0.5)
+            lows.append(board.pyval("__import__('moy_kernel').stack_watch(False)", strict=True))
+    finally:
+        board.pyexec("ws.close_popover()\nws.battery = ws._sg[0]\nws._sg = None", strict=True)
+    assert min(lows) >= STACK_MARGIN, "the VM task's stack kept %s bytes free" % lows
 
 
 @needs("console")

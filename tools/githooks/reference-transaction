@@ -1,0 +1,38 @@
+#!/bin/sh
+# A branch checked out in a worktree moves only from that worktree.
+#
+# git (2.34 here) lets `git branch -f B X`, `git update-ref refs/heads/B X`
+# or `git fetch REMOTE X:B`, run in any other worktree, move B while B's tree
+# stays at the old commit, where every file between the two then reads as a
+# staged change.
+# So a transaction that moves a branch another worktree has checked out is
+# refused, with the command that moves it properly. MOYBYTE_MOVE_CHECKED_OUT=1
+# lets one through. Installed with the other hooks (`make hooks`).
+[ "$1" = prepared ] || exit 0
+moved=
+while read -r _old _new ref; do
+  case "${ref}" in refs/heads/*) moved="${moved} ${ref}" ;; esac
+done
+[ -n "${moved}" ] || exit 0
+[ -z "${MOYBYTE_MOVE_CHECKED_OUT:-}" ] || exit 0
+here="$(git rev-parse --show-toplevel 2>/dev/null)" && here="$(cd "${here}" && pwd -P)"
+held="$(git worktree list --porcelain | awk -v moved=" ${moved} " '
+  /^worktree / { path = substr($0, 10); branch = ""; gone = 0 }
+  /^branch /   { branch = $2 }
+  /^prunable/  { gone = 1 }
+  /^$/         { if (branch != "" && !gone && index(moved, " " branch " ")) print branch "\t" path; branch = "" }
+  END          { if (branch != "" && !gone && index(moved, " " branch " ")) print branch "\t" path }')"
+[ -n "${held}" ] || exit 0
+status=0
+while IFS="$(printf '\t')" read -r branch path; do
+  there="$(cd "${path}" 2>/dev/null && pwd -P)" || there="${path}"
+  [ "${there}" = "${here}" ] && continue
+  echo "refused: ${branch#refs/heads/} is checked out in ${path}; moving it from here leaves" >&2
+  echo "  that tree's files at the old commit, staged against the new one. Move it there:" >&2
+  echo "      git -C ${path} merge --ff-only <commit>" >&2
+  echo "  (MOYBYTE_MOVE_CHECKED_OUT=1 forces it, tools/githooks/reference-transaction)" >&2
+  status=1
+done <<EOT
+${held}
+EOT
+exit "${status}"

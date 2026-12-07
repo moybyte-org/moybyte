@@ -118,6 +118,13 @@ def _gate_crisp_scale(ws):
     return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
 
 
+def _gate_usb_pad(ws):
+    """USB GAMEPAD where the USB host's port is the dev channel's
+    (`ws.usb_gamepad`, device/wire_input.py); a P4 reads its pads from the
+    start and has none."""
+    return getattr(ws, "usb_gamepad", None) is not None
+
+
 SETTINGS_TOGGLES = (
     # STEADY (#217): the tick model's one knob. A GAME's logic always runs at
     # its declared rate; its draw runs on an integer divisor the Player picks
@@ -157,6 +164,13 @@ SETTINGS_TOGGLES = (
     # play-then-read-diag.log workflow. Crash/cart-exit flushes stay
     # unconditional either way (the safety net).
     ("diag_sd", "DIAG SD LOG", False, "set_diag_sd", None, None),
+    # USB GAMEPAD (runtime/system/usb_gamepad.py): a pad on the USB port of a
+    # board whose port is its dev channel (the S3 handhelds), the serial
+    # console gone while it is on. Its setter keeps no copy, so every start
+    # comes up OFF (the PHY is the dev channel's at a start) and the boot
+    # apply and a page's sync turn nothing on. A row of General's, under
+    # USB drive.
+    ("usb_pad", "USB GAMEPAD", False, "set_usb_pad", _gate_usb_pad, None),
     # BOOT ANIMATION: the start's animation and its chime (native/moy_kernel/
     # moy_boot.h's THE BOOT ANIMATION; the browser page's too). Default ON;
     # OFF, first light draws the still logo. A row of General's, after its
@@ -170,7 +184,7 @@ SETTINGS_TOGGLES = (
 # row tuples keep their keys and words).
 _SAY = {"WIFI": "Wi-Fi", "FONT SIZE": "Text size", "UPDATE FW": "Update from SD card",
         "DIAG SD LOG": "Diag SD log", "UPGRADE C6 RADIO": "Upgrade C6 radio",
-        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive"}
+        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad"}
 
 
 _SAID = {}                    # label -> its words, made once

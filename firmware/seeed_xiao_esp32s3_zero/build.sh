@@ -61,6 +61,10 @@ moybyte_setup_idf esp32s3 \
 # moy_kernel, the entry here as on every board) frees the native-code arena in
 # its teardown, which links against the port's function.
 moybyte_patch_native_code_free
+# Its machine code in PSRAM, run through the I-bus: no internal SRAM.
+moybyte_patch_native_code_psram
+# DECLINED moybyte_patch_native_code_icache -- its commit does the cache work
+# (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 #

@@ -58,6 +58,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]
@@ -374,6 +375,15 @@ the mechanism). Every directory under native/ with a micropython.cmake crosses
 unless denied here. The denial is the Waveshare's, for the same hardware
 reason. (native/p4/ has no micropython.cmake of its own, so this
 scan never sees it -- that tier is the second source, [native.p4] below.)"""
+
+[[native.shared.take]]
+module = "moy_usb"
+why = """
+The `usb` device API's host (native/moy_usb/moy_usb.h) on the high-speed OTG
+port, and the console's own USB keyboards, mice and pads (docs/controllers.md),
+on from the start: the dev channel is elsewhere, so the port is the host's.
+The drive (moy_usbdisk), where this board takes it, shares the port and its
+PHY (moy_usb_phy.h)."""
 
 [[native.shared.deny]]
 module = "moy_lcd"

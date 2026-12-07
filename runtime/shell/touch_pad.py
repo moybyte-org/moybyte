@@ -151,6 +151,7 @@ class TouchPad:
         self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
+        self._released = -9         # frames_drawn when `release` gave its faces back
         self._paints = 0            # paints since a change: one per retained buffer
         self._moved = -99           # frames_drawn when what it shows last changed
         self.bg = 0                 # the colour under it, its place's
@@ -285,7 +286,7 @@ class TouchPad:
         (gx, gy, gw, gh) inside the area (ax, ay, aw, ah), or in a ROW that
         area is (the game rect unused). `bg` is the colour under it. True
         when the pad shows there."""
-        if not self.on:
+        if not self.on or self._released == self.ws.frame_state.frames_drawn:
             return False
         k = self._key
         full = self.buttons()
@@ -311,6 +312,22 @@ class TouchPad:
             self._moved = self.ws.frame_state.frames_drawn
         self._placed = self.ws.frame_state.frames_drawn
         return self.fits
+
+    def release(self):
+        """The game it stood beside is gone (the run's end): moy_tpad's
+        faces' block goes with an empty geometry, it shows no more, and the
+        next frame's `place` lays it out again. A place in the frame that
+        ended the run (its layers stacked while the game still ran, so the
+        dead game composites once more) lays out nothing. `fits` keeps the
+        last place's answer: whether it stood beside that game."""
+        self.let_go()
+        self._placed = -9
+        self._released = self.ws.frame_state.frames_drawn
+        self._key[0] = 0
+        g = self._geo
+        for i in range(len(g)):
+            g[i] = 0
+        tpad_geo(g)
 
     def keep(self, where):
         """A frame that shows the game without redrawing the surface that

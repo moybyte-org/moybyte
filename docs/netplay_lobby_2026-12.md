@@ -371,27 +371,29 @@ relay's ring (`firmware/esp32c3_zero/README.md`).
 
 ## 5. Same screen
 
-**The source that chose SAME SCREEN is player one, and the other connected
-button source is player two, for that run only.** It is #26's source model,
+**The controller that chose SAME SCREEN is player one, and another connected
+controller is player two, for that run only.** It is #26's source model,
 as LOCAL 2P is (`docs/netplay_v1.md` §6): a source carrying a player is that
 player, `players()` answers 2, and no radio comes up. The honesty rules
-stand: the row is grey where the second source does not exist, and a source
+stand: the row is grey where no second controller is connected, and a source
 that disconnects mid-run gives its slot back and takes it again when it
 returns.
 
 **Settings → 2 PLAYERS goes** (§7, decision 3): the sheet asks each time,
 per run, so no console-wide switch is left for a cart to inherit.
 
-| board | player one's buttons | SAME SCREEN is live when |
-|---|---|---|
-| T-Deck | its keyboard | a paired Bluetooth keyboard is connected (`ws.toggles.second_keyboard()` today) |
-| M5Stack CoreS3 SE | its Gamepad face, where fitted | the face is fitted and a Bluetooth keyboard is connected |
-| Waveshare P4, Guition P4, Elecrow P4, Guition S3 (touch desks) | the one Bluetooth keyboard | the input task holds a second button source, which none of them does: the row is grey ("Needs two controllers") |
-| the page a Zero serves | its keyboard, on-screen pad or a gamepad | two of those are live (a keyboard and a gamepad, or two gamepads) |
+**A controller is a device, not a source** (`play_sheet.controllers`, one
+body for every board): the board's own buttons (the T-Deck's keyboard and
+trackball are one; the CoreS3's Gamepad face), every pad that joined (by
+cable, over Bluetooth, the browser's gamepad: each its own), and the
+Bluetooth keyboard while it is connected. Pointers never count.
 
-A Bluetooth gamepad counts wherever the input task takes one; the BLE task
-takes keyboards only (`native/moy_input/moy_ble_task.c`), so a gamepad there
-is absence, not a setting.
+| board | its own controller | SAME SCREEN is live with |
+|---|---|---|
+| T-Deck | its keyboard | a Bluetooth keyboard or pad, or a USB pad (Settings' USB gamepad, through a powered adapter) |
+| M5Stack CoreS3 SE | its Gamepad face, where fitted | a USB pad (Settings' USB gamepad), a Bluetooth keyboard or pad |
+| Waveshare P4, Guition P4, Elecrow P4, Guition S3 (touch desks) | none | two of: a Bluetooth keyboard, a USB pad, a Bluetooth pad |
+| the page a Zero serves | its keyboard | its on-screen pad, or a gamepad at the page |
 
 Same screen and nearby do not combine (three or four players on two
 consoles): the lockstep session has two slots.

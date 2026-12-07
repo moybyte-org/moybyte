@@ -556,7 +556,7 @@ pose a move lacks becomes a new row there, never a drawing in a shot.
    frame, breaks the zone on impact, and plays the guardian's in-character
    reaction in one shot.
 7. **Round 2 animatic revision (`46.75 s` / `561 frames`, 2026-12-03):**
-   Acts on every finding in `docs/design/moy_island_coldopen_animatic/review_round1.md`:
+   Acts on every finding in `docs/history/moy_island_reviews_2026-12/animatic_review_round1.md`:
    - Trimmed setup drag in Shots 02–03 (`-1.75 s` combined; bezel reflection,
      cloth set-down, second stool bounce, and bar slip-back dropped) so Zip
      arrives before `10 s`.
@@ -584,7 +584,7 @@ pose a move lacks becomes a new row there, never a drawing in a shot.
      every shot is judged strictly wordless.
 8. **Round 3 animatic lock (`45.75 s` / `549 frames`, 2026-12-03):**
    Locked the cold open cut after acting on all 10 findings and retimes in
-   `docs/design/moy_island_coldopen_animatic/review_round2.md` — fixing Zip's
+   `docs/history/moy_island_reviews_2026-12/animatic_review_round2.md` — fixing Zip's
    final trigger press on A (`16.42 s`), Maze Meadow's sliding-tile path,
    lighter grey hedge backing, and gleaming obsidian gem, Cog's 5-gem blueprint
    payoff, 2-frame coloured socket ghosts, and *"can't"* shrug,

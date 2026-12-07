@@ -172,6 +172,13 @@ class FakeWifi:
         self.radio = False
         self.radio_offs += 1
 
+    def link(self):
+        """The link as the bar's Wi-Fi glyph shows it (DeviceWifi.link): down
+        with the radio off, linked once it joined, up with no link else."""
+        if not self.radio:
+            return 0
+        return 3 if self._connected else 1
+
     def status(self):
         """(connected, ssid, ip): the live link state other features read."""
         if self._connected:
@@ -238,6 +245,7 @@ class ConsoleDriver:
                                 # the web twin of the device raw-matrix hold
         self._key_prev = 0      # last frame's fed byte (repeats need a 0 gap)
         self._click = False
+        self._cancel = False
         self._down = False      # touch/button currently held (for drag-scroll)
         self._tap = False       # click(): auto-release at the end of the frame
         self._pan = (0, 0)      # held-arrow trackball velocity (dx, dy in [-1,1])
@@ -448,6 +456,12 @@ class ConsoleDriver:
         self._down = False
         self._buttons(_mi.PB_PRIMARY, False)
 
+    def touch_cancel(self):
+        """The finger's press let go by the touch driver's palm rejection
+        (the pointer's `cancel`): the lift taps nothing."""
+        self.touch_up()
+        self._cancel = True
+
     def click(self, x, y):
         """A full TAP for tests/scripts: the press edge this frame PLUS a release
         pass at the end of the same frame() call. Grid cards activate on release
@@ -555,6 +569,8 @@ class ConsoleDriver:
                 self._click = True
         self.pointer.down = self._down
         self.pointer.click = self._click
+        self.pointer.cancel = self._cancel
+        self._cancel = False
         # The frame is the kernel's (native/moy_kernel/moy_loop.c) on this
         # tier too: one loop step over no stages but the clock, calling up
         # into the console's three entries in its order. This harness owns the

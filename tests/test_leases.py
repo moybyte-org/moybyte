@@ -116,7 +116,7 @@ def test_a_pin_and_a_unit_are_held_once():
     assert N.of_pin(5) == g and N.of_pin(6) == 0
     N.drop(h)
     assert not N.live(h) and _errno(lambda: N.drop(h)) == errno.EBADF
-    h2 = N.take(9, N.UART, 1, (20, 21))                                       # other pins of the row
+    h2 = N.take(9, N.UART, 1, (21, 22))                                       # other pins of the row
     assert h2 != h and N.leases() == sorted([g, h2], key=lambda x: x & 0xFF)
 
 

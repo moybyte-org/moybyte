@@ -108,7 +108,7 @@ WINDOW_S = 2.0
 # One read of the counter, between two frames: the board's clock at the top of
 # this frame, the frames drawn before it, the lockstep rate since the last read
 # (None with no session) and the cart the console is running. An image from
-# before the Workstation's services (phase 9 of docs/refactor_2026-11.md) has
+# before the Workstation's services (phase 9 of docs/history/refactor_2026-11.md) has
 # `perf_net` on the console itself, and a baseline measures such images.
 COUNTER = ("(pump.last, pump.drawn, "
            "(getattr(getattr(ws, 'perf', None), 'perf_net', None) or ws.perf_net)(), "

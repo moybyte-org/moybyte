@@ -7,23 +7,14 @@
 // card the store has let go of (native/moy_store/moy_card.c's hold) and the
 // store cannot mount the card again until it stops: never both at once.
 //
-// WHICH PORT, by chip:
-//   ESP32-S3 (the T-Deck)  the OTG controller on the one internal PHY, switched
-//                          from USB-Serial/JTAG while it runs: the dev channel
-//                          and the console are gone until it stops, which
-//                          switches the PHY back (the USJ device enumerates
-//                          again). A reset never comes up on the OTG side: a
-//                          restart switches back first (a shutdown handler),
-//                          and the image's start puts the PHY back on
-//                          USB-Serial/JTAG before anything prints. The BOOT
-//                          button reaches the ROM loader either way.
-//   ESP32-P4 (the Waveshare) the high-speed OTG port (the UTMI PHY), which the
-//                          USB host also drives (native/p4/moy_usb): the drive
-//                          refuses while a process holds the `usb` API, and
-//                          otherwise stops the host (the console's USB
-//                          keyboards and mice pause) until it stops itself;
-//                          the API refuses while the drive is on. The dev
-//                          channel (the CH343) stays.
+// THE PORT is the OTG controller's, which the `usb` host also drives
+// (native/moy_usb): the drive refuses while a process holds the `usb` API,
+// and otherwise stops the host (the console's USB keyboards, mice and pads
+// pause) until it stops itself; the API refuses while the drive is on. Its
+// PHY is native/moy_usb/moy_usb_phy.h's: on an ESP32-S3 (the T-Deck, the
+// CoreS3) the one internal PHY, switched from USB-Serial/JTAG while the drive
+// runs, so the dev channel and the console are gone until it stops; on an
+// ESP32-P4 the high-speed port's, and the dev channel stays.
 //
 // The driver's own task gives the port back with no VM: WAIT_US with no
 // computer configuring it (never, or unplugged before it was), or EJECTED_US

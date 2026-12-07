@@ -7,6 +7,7 @@
 #   journal_redo      re-apply the next snapshot
 #   journal_can_undo  can undo, read-only
 #   journal_compact   drop the oldest entries to the budget
+#   journal_gen       moves with every journal write made here
 # The per-project undo/redo journal (#7), moy_carts re-exports every name here.
 # Its body is native/moy_store/moy_journal.c on every tier (the module
 # `moy_store`; CPython's face of it is runtime/host/moy_store_binding.py): what
@@ -129,27 +130,52 @@ def _files(files):
     return None if files is None else list(files)
 
 
+_GEN = [0]
+
+
+def journal_gen():
+    """An int that moves with every write a verb here makes to any cart's
+    journal, and with every cart deleted (`journal_moved`): every write to a
+    journal goes through this module, so an answer of `journal_can_both`
+    keyed on it, the cart and the files is the answer while it holds."""
+    return _GEN[0]
+
+
+def journal_moved():
+    """A journal changed outside the verbs here (its cart deleted)."""
+    _GEN[0] += 1
+
+
 def journal_append(cart_dir, file, new_bytes, grad=None, ops=None):
     """Record a commit of `file`'s `new_bytes`: its seq, or None when the file's
     current snapshot already holds them (or there are none). `grad` is the
     graduation rider (a bool, None for none), `ops` the op batch."""
     if new_bytes is None:
         return None
-    return _native.journal_append(cart_dir, file, new_bytes,
-                                  None if grad is None else int(grad),
-                                  json.dumps(list(ops)) if ops else None,
-                                  _journal_ts())
+    try:
+        return _native.journal_append(cart_dir, file, new_bytes,
+                                      None if grad is None else int(grad),
+                                      json.dumps(list(ops)) if ops else None,
+                                      _journal_ts())
+    finally:
+        _GEN[0] += 1
 
 
 def journal_undo(cart_dir, files=None):
     """The newest of `files` (None: every file) stepped back one snapshot: the
     file's name, or None at the floor or over a damaged snapshot."""
-    return _native.journal_undo(cart_dir, _files(files))
+    try:
+        return _native.journal_undo(cart_dir, _files(files))
+    finally:
+        _GEN[0] += 1
 
 
 def journal_redo(cart_dir, files=None):
     """The nearest next snapshot of `files` re-applied: the file's name, or None."""
-    return _native.journal_redo(cart_dir, _files(files))
+    try:
+        return _native.journal_redo(cart_dir, _files(files))
+    finally:
+        _GEN[0] += 1
 
 
 def journal_can_undo(cart_dir, files=None):
@@ -168,7 +194,10 @@ def journal_can_both(cart_dir, files=None):
 
 def journal_compact(cart_dir):
     """The oldest entries dropped to the budget: how many."""
-    return _native.journal_compact(cart_dir)
+    try:
+        return _native.journal_compact(cart_dir)
+    finally:
+        _GEN[0] += 1
 
 
 def journal_list(cart_dir, file=None):
@@ -185,4 +214,7 @@ def journal_restore(cart_dir, seq):
     """Entry `seq`'s snapshot published over its file and appended as a new
     commit: the new seq, or None when the file already held it or the snapshot
     is gone."""
-    return _native.journal_restore(cart_dir, seq, _journal_ts())
+    try:
+        return _native.journal_restore(cart_dir, seq, _journal_ts())
+    finally:
+        _GEN[0] += 1

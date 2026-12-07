@@ -140,6 +140,10 @@ moy_ui_box_t mua_floor_of(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_outside_floor(const moy_ui_ctx_t *c, moy_ui_box_t b);
 void mua_floor_add(moy_ui_ctx_t *c, rc_t b, int ground);
 void mua_floor_rows(moy_ui_ctx_t *c, int y0, int y1, int ground);
+// What a stop or a page draws before R opens on a shift frame, where the
+// last frame drew no stop of its id at its box (moy_ui_api.c's comment).
+void mua_floor_late(moy_ui_ctx_t *c, uint32_t id, int flags, int st, moy_ui_box_t b,
+                    moy_ui_box_t in);
 void mua_dlg_widen(moy_ui_ctx_t *c, int y0, int y1);
 void mua_ground_fill(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b);
 void mua_ground_due(moy_ui_ctx_t *c, const moy_ui_sink_t *s);

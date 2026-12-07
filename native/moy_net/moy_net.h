@@ -570,9 +570,15 @@ int moy_net_await(uint32_t *since);
 // asked for, its address, mask, gateway and first DNS server (network order,
 // 0 none) and its MAC, read from the kernel's state and the interface's, never
 // across to a companion radio. MOY_WIFI_DOWN, _IDLE (up, no network asked),
-// _JOINING (asked, no address yet) or _JOINED.
-enum { MOY_WIFI_DOWN, MOY_WIFI_IDLE, MOY_WIFI_JOINING, MOY_WIFI_JOINED };
+// _JOINING (asked, no address yet) or _JOINED; moy_wifi_link's fifth,
+// _REFUSED, is a network asked whose last try was refused or lost (the
+// driver tries again).
+enum { MOY_WIFI_DOWN, MOY_WIFI_IDLE, MOY_WIFI_JOINING, MOY_WIFI_JOINED, MOY_WIFI_REFUSED };
 int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]);
+// The station's link as the bar's Wi-Fi glyph shows it (moy_wifi.c): one of
+// the five above, from the kernel's state alone -- no interface read, no
+// allocation, any task.
+int moy_wifi_link(void);
 
 // The radio held for a shell command's run (moy_wifi.c), or let go: tag "sh"
 // on the shell's row (moy_lease.h's THE RADIO, MOY_LEASE_SHELL), which also

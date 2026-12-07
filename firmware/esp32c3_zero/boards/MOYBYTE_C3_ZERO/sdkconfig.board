@@ -21,6 +21,12 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-moybyte-c3-zero.csv"
 # No core dump: the table has no coredump partition (the XIAO's reason).
 CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=y
 
+# THE TASK WATCHDOG: the serving loop feeds it once a turn and a stuck turn
+# panics into a crash record and a restart, after the consoles' timeout (the
+# XIAO's reason).
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
+
 # NOT TAKEN from the XIAO: its WiFi/lwIP window set (64 KB TCP windows, 64
 # dynamic buffers each way) and CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC. The XIAO's
 # set is RAM-positive only because CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP moves

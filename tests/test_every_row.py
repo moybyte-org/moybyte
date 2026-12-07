@@ -1,5 +1,5 @@
 """Every row of the call table on every tier that projects it, compared with
-Python's answer (docs/refactor_2026-11.md, phase 4, T3).
+Python's answer (docs/history/refactor_2026-11.md, phase 4, T3).
 
 The probes are GENERATED from native/os_calls.json, never kept by hand: a
 row with an `example` is called with it on each tier its projections name,

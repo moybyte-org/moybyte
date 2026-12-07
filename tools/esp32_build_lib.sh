@@ -375,14 +375,36 @@ moybyte_idf_component() {
 
 # Un-static esp_native_code_free_all (#66) so a cart-compile miss can reclaim
 # the @micropython.native exec arena (otherwise grow-only until soft reset).
-# moy_gfx binds it as a weak symbol, so builds work either way -- but the
-# repeat-run cliff is real on BOTH boards (the P4's RV32 emitter feeds the same
-# grow-only list, just from a bigger pool). Reads MPY_DIR, REPO_ROOT.
+# moy_gfx binds it as a weak symbol, so builds work either way; the kernel's
+# teardown links against it on every board. A P4's port defines no commit (its
+# native code stays in the gc heap), so there the list stays empty. Reads
+# MPY_DIR, REPO_ROOT.
 moybyte_patch_native_code_free() {
   if ! grep -q "moybyte_native_code_free" "${MPY_DIR}/ports/esp32/mpconfigport.h"; then
     echo "== applying native-code-free patch (#66)"
     patch -d "${MPY_DIR}" -p1 < "${REPO_ROOT}/patches/esp32_native_code_free.patch"
   fi
+}
+
+# A Python cart's machine code in PSRAM, run through the ESP32-S3's I-bus alias
+# of the page, so the auto-native compile takes no internal SRAM (the radio's).
+# tools/patch_native_code_psram.py is the patch and why; all-or-nothing,
+# idempotent. An ESP32-S3 with PSRAM takes it; a P4 declines it (its port
+# commits nothing: the code stays in the gc heap, PSRAM there) and a board
+# without PSRAM declines it.
+moybyte_patch_native_code_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
+}
+
+# A P4's I-caches let go of each new native function's range before it runs:
+# the code runs from the gc block the emitter assembled it in, which other
+# code may have run from. tools/patch_native_code_icache.py is the patch and
+# why; all-or-nothing, idempotent. A P4 takes it; an S3 (its commit does the
+# cache work) and the C3 (its code runs from uncached internal SRAM) decline it.
+moybyte_patch_native_code_icache() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_icache.py" "${MPY_DIR}" || exit 1
 }
 
 # REPR_C unboxed floats (#66). REPR_A boxes every float RESULT in 16 bytes of
@@ -819,15 +841,20 @@ moybyte_patch_p4_clk_switch() {
 # full- or low-speed keyboard or mouse receiver behind a high-speed hub is
 # never reached. The patch has the controller enumerate at full speed at most
 # (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
-# soft reset in a port's recovery): a hub then comes up at full speed, where
-# no split transaction is needed. No device the console drives (HID, CDC-ACM,
-# USB-MIDI) needs more; what a hub's devices do on glass is
-# native/p4/moy_usb/moy_usb.h's THE BUS.
+# soft reset in a port's recovery, and again as each port reset starts:
+# p4_usb_host_fsls_reset.patch, as the power-on's write did not hold through
+# a replug): a hub then comes up at full speed, where no split transaction is
+# needed. No device the console drives (HID, CDC-ACM, USB-MIDI) needs more;
+# what a hub's devices do on glass is native/moy_usb/moy_usb.h's THE BUS.
 moybyte_patch_p4_usb_fsls_only() {
   local f="${IDF_DIR}/components/hal/include/hal/usb_dwc_hal.h"
   if [ -f "${f}" ] && ! grep -q "Moybyte P4: a high-speed controller enumerates at full speed" "${f}"; then
     echo "== applying P4 USB host full-speed-at-most patch"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_only.patch"
+  fi
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: full speed at most, set again as each reset starts" "${f}"; then
+    echo "== applying P4 USB host full-speed-at-every-reset patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_reset.patch"
   fi
 }
 
@@ -919,7 +946,7 @@ moybyte_stage_native() {
   local dest
   dest="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" native-dest "${SCRIPT_DIR}")"
   local staged="${SCRIPT_DIR}/${dest}"
-  # The USB host's bench switch (native/p4/moy_usb/micropython.cmake), read
+  # The USB host's bench switch (native/moy_usb/micropython.cmake), read
   # when CMake configures: its include moves only when MOYBYTE_USB_DEBUG does.
   if [ -d "${staged}/moy_usb" ]; then
     local usb_dbg="set(MOY_USB_DEBUG \"${MOYBYTE_USB_DEBUG:-}\")"
@@ -991,6 +1018,20 @@ moybyte_stage_uitree_lua() {
     "${BUILD_PYTHON}" "${REPO_ROOT}/tools/uitree_lua_freeze.py" "${MODULES_DIR}"
   else
     rm -f "${MODULES_DIR}/uitree_lua.py"
+  fi
+}
+
+# The Handbook's pages (runtime/apps/handbook_app.py), generated from
+# docs/moy_cart_api.md and docs/handbook/ into MODULES_DIR/handbook_data.py
+# (tools/handbook_build.py), each page deflated on its own. An image that
+# stages the Handbook's reader (handbook_book.py) carries them; any other
+# carries none. Called after `board_config.py stage`.
+# Reads BUILD_PYTHON REPO_ROOT MODULES_DIR.
+moybyte_stage_handbook() {
+  if [ -f "${MODULES_DIR}/handbook_book.py" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/handbook_build.py" module "${MODULES_DIR}/handbook_data.py"
+  else
+    rm -f "${MODULES_DIR}/handbook_data.py"
   fi
 }
 

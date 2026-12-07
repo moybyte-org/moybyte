@@ -186,3 +186,10 @@
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).
 #define MICROPY_ENABLE_VM_ABORT             (1)
+
+// The VM's task stack, made at boot and kept: 20 KB where the port's is 16. A
+// handheld's shell draws deepest here: the bar's battery glyph, a canvas its
+// page calls back into Python for, under the control center. 16 KB ran out on
+// a CoreS3 (2026-12-05), and the UI tree's walk stops 2 KB over MicroPython's
+// stack limit (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
+#define MICROPY_TASK_STACK_SIZE             (20 * 1024)

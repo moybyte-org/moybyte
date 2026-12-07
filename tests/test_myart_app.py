@@ -47,11 +47,15 @@ def _open(ws):
 
 
 def _pic(app, name, w=88, h=66):
-    """The picture the engine made of drawing `name` at w x h, or None."""
-    for k, got in app.engine.pics.cache.items():
-        if k[0].kind == "store" and k[0].key == "drawings/" + name and (k[1], k[2]) == (w, h):
-            return got[1]
-    return None
+    """The picture the engine made of drawing `name` at w x h, or None: its
+    (w, h, bytes, first pixel)."""
+    return app.engine.pics.held("store:drawings/" + name, w, h)
+
+
+def _ink(c):
+    """MOY64 colour `c` as a picture's pixel holds it."""
+    from device import device_canvas
+    return device_canvas.PAL565_WIRE[c]
 
 
 def _key(ws, k):
@@ -90,26 +94,22 @@ def test_the_drawings_are_cards_new_drawing_first_and_the_wallpapers_badge(tmp_p
     assert badges == {"+": "", "garden": "wallpaper", "rocket": ""}
     # the cards' pictures are read at the card's size, never the drawing's
     pic = _pic(app, "garden")
-    assert (pic.w, pic.h) == (88, 66) and pic.pix[0] == 8
+    assert pic[:2] == (88, 66) and pic[3] == _ink(8)
 
 
-def test_a_reopen_decodes_only_the_drawings_that_changed(tmp_path, monkeypatch):
+def test_a_reopen_decodes_only_the_drawings_that_changed(tmp_path):
     ws = _ws(tmp_path)
     _draw(ws, "garden")
     _draw(ws, "rocket", c=1)
-    decoded = []
-    real = artwork.read_cover
-
-    def read_cover(blob, pix, w, h):
-        decoded.append(blob)
-        return real(blob, pix, w, h)
-    monkeypatch.setattr(artwork, "read_cover", read_cover)
     app = _open(ws)
-    assert len(decoded) == 2
+
+    def decoded():
+        return app.engine.pics.stats["decoded"]
+    assert decoded() == 2
     ws.home.go_home()
     _frames(ws)
     _open(ws)
-    assert len(decoded) == 2, "a drawing no app wrote was decoded again"
+    assert decoded() == 2, "a drawing no app wrote was decoded again"
     ws.home.go_home()
     path = moy_carts.file_path("drawings", "rocket", ws.carts_root)
     was = os.stat(path).st_mtime
@@ -117,9 +117,9 @@ def test_a_reopen_decodes_only_the_drawings_that_changed(tmp_path, monkeypatch):
     os.utime(path, (was, was))          # ...in the same second: the page keeps its order
     _frames(ws)
     _open(ws)
-    assert len(decoded) == 3
-    assert _pic(app, "rocket").pix[0] == 2
-    assert _pic(app, "garden").pix[0] == 8
+    assert decoded() == 3
+    assert _pic(app, "rocket")[3] == _ink(2)
+    assert _pic(app, "garden")[3] == _ink(8)
 
 
 def test_the_pictures_in_view_are_made_one_a_frame_before_it_paints_never_in_a_draw(
@@ -127,8 +127,9 @@ def test_the_pictures_in_view_are_made_one_a_frame_before_it_paints_never_in_a_d
     ws = _ws(tmp_path)
     for i, c in enumerate((1, 2, 3)):
         _draw(ws, "pic%d" % i, c=c)
+    import uitree_pics
     made = []
-    real = artwork.read_cover
+    real = uitree_pics.PicEngine._source
     app = ws.app("myart")
     draw = app.draw
 
@@ -139,11 +140,11 @@ def test_the_pictures_in_view_are_made_one_a_frame_before_it_paints_never_in_a_d
         finally:
             app._in_draw = False
 
-    def read_cover(blob, pix, w, h):
+    def source(self, pic, w, h, lend):
         assert not getattr(app, "_in_draw", False), "a picture made inside the draw"
         made.append(ws.frame_state.frames_drawn)
-        return real(blob, pix, w, h)
-    monkeypatch.setattr(artwork, "read_cover", read_cover)
+        return real(self, pic, w, h, lend)
+    monkeypatch.setattr(uitree_pics.PicEngine, "_source", source)
     monkeypatch.setattr(app, "draw", drawing)
     assert ws.spine.open_app(app)
     _frames(ws, 6)
@@ -169,6 +170,11 @@ def test_del_moves_a_drawing_to_the_trash_without_asking(tmp_path):
     app.focus_card("rocket")
     _frames(ws)
     assert app.cur == "rocket"
+    _key(ws, 0x08)
+    assert app.drawings, "Backspace outside text is back, never Delete (owner, 2026-12-06)"
+    app = _open(ws)
+    app.focus_card("rocket")
+    _frames(ws)
     _key(ws, 0x7F)
     assert app.drawings == []
     assert app.renaming is None and not app.menu, "no question"
@@ -285,11 +291,11 @@ def test_a_drawing_written_meanwhile_is_made_again_on_an_idle_frame(tmp_path):
     ws = _ws(tmp_path)
     _draw(ws, "rocket", c=1)
     app = _open(ws)
-    assert _pic(app, "rocket").pix[0] == 1
+    assert _pic(app, "rocket")[3] == _ink(1)
     _draw(ws, "rocket", c=4)            # Paint in a window beside it saves
     app._unchecked = ["rocket"]
     _idle(ws)
-    assert _pic(app, "rocket").pix[0] == 4
+    assert _pic(app, "rocket")[3] == _ink(4)
 
 
 def test_a_scrolled_cards_picture_stays_inside_its_region(tmp_path):

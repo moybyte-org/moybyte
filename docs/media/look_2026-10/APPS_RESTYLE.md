@@ -40,7 +40,8 @@ the two differed on Storybook, the functional one decided.
   (`docs/history/look_2026-10.md` step 27a). Paint, Notes and Storybook lend the
   bar their undo, redo, zoom and Present after the title, as the editors
   do (**GAPS 37**); on the desk those live in the window's tool row. The
-  bar's status is true: with no link, Wi-Fi shows `wifi_off`.
+  bar's status is true: the Wi-Fi glyph shows the link's state
+  (`docs/theme_and_shell_2026-11.md` §1.5).
 - **Grids are cards.** My Art, Get Carts and Storybook take Appearance's
   `ui.grid` and `ui.card`: a picture at its card's size, the 1 px edge, the
   lift for focus, the current plate where a card is current, a name (two

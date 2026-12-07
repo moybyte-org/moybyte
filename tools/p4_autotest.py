@@ -438,8 +438,12 @@ class P4Board:
         #     under the open handle and every read returns nothing forever.
         #     Opening with both HIGH (pyserial's default, what miniterm does)
         #     attaches to the running console cleanly.
-        want_dtr = bool(decl["dtr"]) if dtr is None else dtr
-        want_rts = bool(decl["rts"]) if rts is None else rts
+        self._line_state = (bool(decl["dtr"]) if dtr is None else dtr,
+                            bool(decl["rts"]) if rts is None else rts)
+        self._open()
+        self._init_reader(chunk or decl["chunk"])
+
+    def _open(self):
         # ORDER, not just state: the kernel raises BOTH lines when the tty
         # opens, and pyserial then applies dtr before rts. On the CH343 board
         # lowering DTR while RTS is still raised IS the auto-reset circuit's
@@ -447,12 +451,23 @@ class P4Board:
         # before it could answer. So open with DTR
         # raised, let pyserial lower RTS, then lower DTR; both end where the
         # board declared them and reset() still works from that rest state.
+        want_dtr, want_rts = self._line_state
         self.ser.dtr = True
         self.ser.rts = want_rts
         self.ser.open()
         if not want_dtr:
             self.ser.dtr = False
-        self._init_reader(chunk or decl["chunk"])
+
+    def reopen(self, port=None):
+        """The port opened again (at `port`, else where it was) in the line
+        state it was opened in: an attach-only board reset through esptool
+        re-enumerates under the closed handle, and this driver goes on with
+        its transcript."""
+        self.ser.close()
+        if port is not None:
+            self.ser.port = port
+        self._open()
+        self._buf = b""
 
     def _init_reader(self, chunk):
         self._buf = b""

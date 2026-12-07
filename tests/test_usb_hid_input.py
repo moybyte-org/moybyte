@@ -2,7 +2,7 @@
 descriptors through the one report-map parser (native/moy_input/moy_hidrep.c)
 -- a boot keyboard, a mouse with a wheel and AC Pan, a composite receiver's
 three interfaces, a bitmap (NKRO) keyboard -- and their reports through the
-USB host's machine (native/p4/moy_usb/moy_usb.c) on the host's stand-in bus
+USB host's machine (native/moy_usb/moy_usb.c) on the host's stand-in bus
 into the kernel table's "usbhid" source (native/moy_input/moy_hid.h's
 moy_hidin_t, the BLE keyboard's too): key events, chords, the pointer's
 motion, buttons and wheel, media keys, hot-unplug and replug, and the port
@@ -265,6 +265,26 @@ def test_a_usb_mouses_frame_is_the_pointers_with_its_right_middle_and_wheel(con)
     assert table.pointer_buttons == mi.PB_MIDDLE and table.wheel_y == 1
 
 
+def test_a_mouse_gone_with_its_button_down_lets_the_press_go(con):
+    """The last mouse leaves (an unplug, a bench's end) between a report that
+    pressed and the frame that would read its release: the press lets go
+    where the pointer stands, and the pointer reads up from then on."""
+    table = con
+    _plug(2, (0, MOUSE_KIND, MOUSE))
+    p = mi.Pointer(320, 240)
+    p.place(50, 50)
+    N.sim_hid_in(2, 0, bytes((0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert p.down
+    usb_sim.unplug(2)
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert not p.down and table.pointer_buttons == 0
+
+
 def test_a_composite_receivers_keyboard_and_mouse_are_two_streams(con):
     table = con
     has = _plug(3, (0, KBD, KEYBOARD), (1, MOUSE_KIND, RECEIVER_MOUSE), (2, 0, RECEIVER_VENDOR),
@@ -370,7 +390,7 @@ def _media(table, r):
 
 # -- the board's class driver, pinned ----------------------------------------------------
 
-HOST_C = (ROOT / "native" / "p4" / "moy_usb" / "moy_usb_host.c").read_text()
+HOST_C = (ROOT / "native" / "moy_usb" / "moy_usb_host.c").read_text()
 
 
 def test_the_class_driver_reads_each_hid_interfaces_map_before_choosing_its_protocol():
@@ -390,7 +410,7 @@ def test_the_drive_yields_the_port_and_takes_the_host_back():
     start = disk[disk.index("int moy_usbdisk_start(void)"):]
     assert start.index("moy_usb_yield()") < start.index("start_()")
     task = disk[disk.index("static void task(void *arg)"):disk.index("static int start_(void);")]
-    assert task.index("phy_down();") < task.index("host_back();")
+    assert task.index("phy_down();") < task.index("moy_usb_resume();")
 
 
 def test_the_kernels_frame_takes_the_usb_input_before_the_merge():

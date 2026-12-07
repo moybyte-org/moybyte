@@ -1,4 +1,4 @@
-"""The shell surfaces' guard (docs/refactor_2026-11.md, phase 7): the bar's
+"""The shell surfaces' guard (docs/history/refactor_2026-11.md, phase 7): the bar's
 strip is drawn by the frame, Settings is one page stack, a file opens one
 way, no surface keeps a scroll of its own, the process-end sweeps run in
 their stated order, and the Make tab marks a cart the crash guard turned off."""

@@ -13,6 +13,13 @@ class AppSlot:
     it where the slot stood; the built app claims what its declaration
     claims (`is_app`)."""
 
+    # The console's idle frame asks every app whether a picture or a step
+    # is owed (`Workstation.frame`): an app not yet built owes neither, and
+    # answers so without a lookup that misses (on a board, an AttributeError
+    # raised and caught inside `getattr`).
+    view_owed = False
+    idle_owed = False
+
     def __init__(self, decl, ctx=None, service=None):
         self.id = decl["id"]
         self.TITLE = decl.get("name") or decl["title"]

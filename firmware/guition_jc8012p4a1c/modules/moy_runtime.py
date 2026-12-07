@@ -124,6 +124,9 @@ POWER_SAVE_MS = 300000          # 5 minutes
 # (moy_ppa.shift_in) mostly refuses it here: the previous frame's rotate
 # holds the engine when a frame's shift comes.
 LAYER_SHIFT_COST = 900
+# No SLIDE_MS (DeviceCanvas.SLIDE_MS): a screen switch cuts here, where the
+# slide's frames, rotated onto the portrait glass, came too few to read as
+# one (2026-12-06).
 
 
 def run_desktop(fps_cap=60):

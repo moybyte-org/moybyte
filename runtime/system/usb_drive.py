@@ -39,6 +39,7 @@ EBUSY = 16
 # What turning it on answers when it cannot: the page's line.
 NO_CARD = "Needs a memory card"
 BUSY = "Close games and apps first"
+PAD_ON = "Turn USB gamepad off first"
 FAILED = "USB didn't start"
 
 
@@ -112,6 +113,8 @@ class UsbDrive(object):
             return NO_CARD
         if _busy(ws):
             return BUSY
+        if getattr(ws, "usb_pad", False):
+            return PAD_ON            # the same port (runtime/system/usb_gamepad.py)
         return None
 
     def turn_on(self, ws):

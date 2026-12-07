@@ -121,6 +121,14 @@ def text_view(key, x, y, w, h, lines, o, err=None, find=None, into=None):
 _TEXT_PAD = 8          # moy_ui_api_int.h's TEXT_PAD: the view's text inset at the scale
 
 
+def mono_metrics():
+    """The mono face's (cell, line pitch) at scale 1, as a text editor's
+    rows stand: a version 2 face's glyph box, petme128's line and its lead."""
+    fid, fw, line, _asc = _ud.font("mono")
+    info = _ud.font_info(fid) if fid else None
+    return fw, (info[1] if info is not None and info[4] == 0 else line + 2)
+
+
 class Engine(uitree_app.Engine):
     """The Editor's kinds' part of an engine: where the layout placed each
     node, the text editors' views and the panes' sizes."""
@@ -303,11 +311,10 @@ class Engine(uitree_app.Engine):
         look moved (`ui_draw.look_moved`, which a font change publishes)."""
         m = self._mono
         if m[0] != _ud._GEN or m[1] != self.fs:
-            fid, fw, line, _asc = _ud.font("mono")
-            info = _ud.font_info(fid) if fid else None
+            cell, pitch = mono_metrics()
             m[0], m[1] = _ud._GEN, self.fs
-            m[2] = fw * self.fs
-            m[3] = (info[1] if info is not None and info[4] == 0 else line + 2) * self.fs
+            m[2] = cell * self.fs
+            m[3] = pitch * self.fs
         return m
 
     def _r_text_editor(self, n, row, rect):

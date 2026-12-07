@@ -13,6 +13,7 @@ target_sources(usermod_moy_usbdisk INTERFACE
 target_include_directories(usermod_moy_usbdisk INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/../moy_sd
+    ${CMAKE_CURRENT_LIST_DIR}/../moy_usb
 )
 # the band-gap gate, where the card shares the panel's bus (a board with a flush)
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_flush)

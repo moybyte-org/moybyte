@@ -4,12 +4,14 @@ its widget on every glass in the system's flat card with no wash (D-01),
 its content on the public UI API's verbs.
 
   `clock`    MonthView   the month (`month_ui`'s page), today marked; left/right page
-  `wifi`     WifiPanel   Settings' Wi-Fi page, the one implementation
-  `battery`  PowerRows   on the desk: the battery's line, then Volume and
-                         Brightness (`cc_ui`'s page)
-             ControlCenter  on a handheld, opened by the status cluster:
-                         the console's group, then each app's status rows
-                         (`cc_ui`'s page)
+  `control`  ControlCenter  the control center, which the bar's Wi-Fi, battery
+                         and control icon open on every tier, and a handheld's
+                         whole status cluster: the console's group (the
+                         battery's line where the board reads a level,
+                         Volume, Brightness, Wi-Fi), then each app's status
+                         rows (`cc_ui`'s page)
+  `wifi`     WifiPanel   Settings' Wi-Fi page, the one implementation, which
+                         the control center's Wi-Fi row opens
   `status`   StatusMenu  on the desk: an app's status item's menu, its rows
                          (the same page)
 
@@ -237,7 +239,7 @@ class WifiPanel:
 
     def _radio(self):
         sl = self.ws.settings_layer
-        return (tuple(sl.wifi_known), self.ws.wifi_icon_kind())
+        return (tuple(sl.wifi_known), self.ws.wifi_state())
 
     def _state(self):
         sl = self.ws.settings_layer
@@ -348,8 +350,7 @@ class _Rows:
     `press` and `slot_keys`; `poll` writes what it shows. A page section
     paints in its group's slot after the page (`_Section`)."""
 
-    CC = False                  # the console's group with Wi-Fi
-    POWER = False               # ... with the battery's line
+    CC = False                  # the console's group
 
     def __init__(self, ws):
         self.ws = ws
@@ -383,7 +384,7 @@ class _Rows:
 
     def poll(self, s):
         s.cc = self.CC
-        s.power = self.POWER
+        s.power = False
         g = _ITEMS.gen
         if g != self.gen:
             import cc_ui
@@ -526,9 +527,8 @@ def _item_h(it, fs, desk=False):
 
 class _Console(_Rows):
     """A page with the console's group: Volume and Brightness as Settings'
-    levels (`SettingsLayer.set_level`), then Wi-Fi or the battery's line;
-    Brightness where there is a panel light (`ws.panel_light`), Wi-Fi where
-    there is a radio."""
+    levels (`SettingsLayer.set_level`), then Wi-Fi; Brightness where there
+    is a panel light (`ws.panel_light`), Wi-Fi where there is a radio."""
 
     def rows(self):
         """The console group's rows: Volume, Brightness and Wi-Fi as there
@@ -545,8 +545,8 @@ class _Console(_Rows):
         s.vol, s.vlo, s.vhi = cur, lo, hi
         s.vicon = "mute" if cur == lo else "volume"
         s.bri, s.blo, s.bhi = sl.level("brightness")
-        s.wicon = "wifi" if ws.wifi_icon_kind() == "wifi" else "wifi_off"
         s.net = self._network()
+        s.wicon = "wifi_off" if s.net == "Off" else "wifi"
         _Rows.poll(self, s)
 
     def level(self, key, v):
@@ -569,68 +569,74 @@ class _Console(_Rows):
 
 
 class ControlCenter(_Console):
-    """A handheld's control center, the `battery` widget's component there,
-    which the bar's status cluster opens (docs/theme_and_shell_2026-11.md
+    """The control center, the `control` popover's component, which the
+    bar's Wi-Fi, battery and control icon open on every tier and a
+    handheld's whole status cluster (docs/theme_and_shell_2026-11.md §1.5,
     §8.6): `cc_ui`'s page, the console's group first (Volume, Brightness,
     Wi-Fi), then each app's rows under its app's name, in the bar's order.
-    Its first view ends FIRST_FOOT under the first app's group; the page
-    scrolls the rest. The battery has no row: the bar's glyph shows it low
-    and charging, and Settings keeps its exact level."""
+    The battery's line, its level, heads the console's group where the
+    board reads one. On a handheld its first view ends FIRST_FOOT under the
+    first app's group, over a scrim; on the desk it hangs from its icon as
+    a status item's menu does, the page's keys' band under it and no wash.
+    The page scrolls what the card cannot hold."""
 
     CC = True
-    W = 232                     # at the font scale
+    W = 232                     # at the font scale, on a handheld
+    W_DESK = 404                # ...on the desk, a status item's menu's
     FIRST_FOOT = 6
     SCRIM = 128                 # the page beside it dims by half, in both themes
+
+    def __init__(self, ws):
+        _Console.__init__(self, ws)
+        self.lvl = None                 # the level the line was written at
+        if _desk():
+            self.SCRIM = None           # the desk's menus take no wash
 
     def items(self):
         return _ITEMS.shown
 
+    def rows(self):
+        return _Console.rows(self) + (self.ws.battery_level() is not None)
+
+    def poll(self, s):
+        lvl = self.ws.battery_level()
+        _Console.poll(self, s)
+        s.power = lvl is not None
+        if lvl != self.lvl:
+            if lvl is not None:
+                s.battery = "%d%%" % lvl
+            if (lvl is None) != (self.lvl is None):
+                _fit(self.ws, self)
+            self.lvl = lvl
+
     def column(self):
         """(the first view's height, the column's), from the panel's top."""
         fs = self.ws.layout.fs
+        desk = _desk()
         grp = _ui_draw.metrics("group")
-        cap, gap = grp[3] * fs, grp[5] * fs
-        y = 2 * _pad(self.ws) + _rows_h(self.rows(), fs)
+        cap, gap = grp[4 if desk else 3] * fs, grp[5] * fs
+        y = 2 * _pad(self.ws) + _rows_h(self.rows(), fs, desk)
         first = None
         for it in _ITEMS.shown:
-            y += gap + cap + _item_h(it, fs)
+            y += gap + cap + _item_h(it, fs, desk)
             if first is None:
                 first = y + self.FIRST_FOOT * fs
         return (y if first is None else min(first, y)), y
 
     def size(self):
         ws = self.ws
-        first, _end = self.column()
         lay = ws.layout
+        if _desk():
+            _first, end = self.column()
+            # under touch alone there are no hints, and no room kept for them
+            foot = 0 if _ui_draw.input_kind() == "touch" else _foot(lay.fs)
+            return (self.W_DESK * lay.fs, end + foot)
+        first, _end = self.column()
         room = lay.ch
         strip = ws.menu_ui.about._strip()
         if strip is not None and lay.cy < strip[1] < lay.cy + room:
             room = strip[1] - lay.cy           # above the hint strip
         return (self.W * lay.fs, min(first, room - 4 * lay.fs))
-
-
-class PowerRows(_Console):
-    """The desk battery's popover, the `battery` widget's component there:
-    the console's group with the battery's line (its level where the board
-    reads one) over Volume and Brightness."""
-
-    POWER = True
-
-    def __init__(self, ws):
-        _Console.__init__(self, ws)
-        self.lvl = -1                   # the level the line was written at
-
-    def poll(self, s):
-        lvl = self.ws.battery_level()
-        if lvl != self.lvl:
-            self.lvl = lvl
-            s.battery = "Battery" if lvl is None else "%d%%" % lvl
-        _Console.poll(self, s)
-
-    def size(self):
-        fs = self.ws.layout.fs
-        n = 2 + bool(self.ws.panel_light)       # the battery's line, Volume, Brightness
-        return (300 * fs, 2 * _pad(self.ws) + _rows_h(n, fs, True) + _foot(fs))
 
 
 class StatusMenu(_Rows):
@@ -659,15 +665,15 @@ class StatusMenu(_Rows):
 
 
 def component_for(ws, widget):
-    """The component a bar widget opens (§8's table, fixed per widget); none
-    for the wifi widget of a console with no radio (a browser page no
+    """The component a bar widget's popover holds (§8's table, fixed per
+    widget); none for `wifi` on a console with no radio (a browser page no
     Zero serves)."""
     if widget == "clock":
         return MonthView(ws)
+    if widget == "control":
+        return ControlCenter(ws)
     if widget == "wifi":
         return WifiPanel(ws) if ws.wifi is not None else None
-    if widget == "battery":
-        return PowerRows(ws) if _desk() else ControlCenter(ws)
     if widget == "status":
         return StatusMenu(ws, ws.status_open)
     return None

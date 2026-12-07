@@ -74,6 +74,13 @@ def has(name):
     return name in CAPS
 
 
+def arm(board):
+    """What the session sets on a desk as it boots (conftest's `board`, and
+    again after a check boots it again): a P4 runs under PERF DIAG."""
+    if has("esp32p4"):
+        board.cmd("diag 1")
+
+
 def fact(check_name, name, default=None):
     """A fact the board's row gives its check (`check_<name>` beside
     `check = "<check_name>"`)."""

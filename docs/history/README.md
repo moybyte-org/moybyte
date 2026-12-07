@@ -1,8 +1,8 @@
 # Archived docs (history)
 
 Superseded design docs and completed-work dev notes, kept for reference only.
-The current, authoritative plan is `moybyte_console_plan_2026-07.md` at the repo
-root (and `CLAUDE.md` for working orientation).
+The current direction is `docs/os_2026-11.md` (and `CLAUDE.md` for working
+orientation); `moybyte_console_plan_2026-07.md` here is the plan it replaced.
 
 ## Product / design history
 
@@ -13,6 +13,28 @@ root (and `CLAUDE.md` for working orientation).
 | `moybyte_Console_MicroPython_First_Design_Doc_v0_1.md` | early MicroPython-first exploration |
 | `moybyte_Software_Architecture_Codex_Handoff_v0_1.md` | v0.1 implementation handoff (done) |
 | `moybyte_Codex_First_Sprint_Prompt_v0_1.md` | v0.1 first-sprint prompt (done) |
+
+## Archived 2026-12
+
+| doc | what it is |
+|---|---|
+| `github_issues_2026-11-28.md` | every GitHub issue, one `## GitHub issue N` section each, and the table of the ones that moved to GitLab; its top says which issue a bare `#N` means |
+| `moybyte_console_plan_2026-07.md` | the 2026-07 plan; `docs/os_2026-11.md` §2, §4 and §13 carry what stands |
+| `refactor_2026-11.md`, `refactor_2026-11/` | the refactor sprint's plan and the audits behind it, run to `fbc81427d`; `docs/os_2026-11.md` §10 carries what it decided |
+| `moy_island_cold_open_2026-12-03/` | the first cold-open storyboard (10 panels) and 40-second animatic, replaced by `docs/design/moy_island_coldopen_animatic/`, which is built from the script |
+| `moy_island_reviews_2026-12/` | the art and animatic reviews of the Moy Island cold open, each acted on in the script and READMEs it names |
+
+## Cut out of live documents (2026-12)
+
+Sections that were a record, not a description; the live document keeps a
+one-line pointer in the place of each.
+
+| doc | cut from |
+|---|---|
+| `testing_2026-12_measurements.md` | `docs/testing_2026-12.md` Appendix A, the 2026-11-27 measurements |
+| `junior_learning_2026-12_walkthrough.md` | `docs/junior_learning_2026-12.md` §10, the draft walked as four people |
+| `theme_research_2026-09-27.md` | `docs/theme_and_shell_2026-11.md` §11, what other systems taught |
+| `surface_model_v1_review_ledger.md` | `docs/surface_model_v1.md` §12, the review ledger |
 
 ## Native-core (compositor) dev history — done, shipped in the firmware
 

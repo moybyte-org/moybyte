@@ -243,7 +243,7 @@ def test_one_error_table():
     assert type(face_errors.exception(99)) is type(face_errors.exception(face_errors.BAD))
 
 
-# What the call table's codes and rows guard (docs/refactor_2026-11.md, phase
+# What the call table's codes and rows guard (docs/history/refactor_2026-11.md, phase
 # 10): the sources the tree writes, the vendored copies and the generated
 # files apart.
 VENDORED = re.compile(r"/(lua|dash|dropbear|mbedtls|wamr|libmoy|monocypher|elf_loader)/")

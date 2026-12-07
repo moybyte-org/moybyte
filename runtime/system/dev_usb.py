@@ -1,5 +1,5 @@
 """`moybyte.usb`: the `usb` device API's face (docs/os_2026-11/hardware.md
-section 1, #83) over its driver (native/p4/moy_usb/moy_usb.h, the module
+section 1, #83) over its driver (native/moy_usb/moy_usb.h, the module
 moy_usb): the USB host on a board's OTG port, present on the P4 boards and
 None on any other console. Needs the `usb` permission; one process holds it,
 taken at its first verb and let go at its end.

@@ -579,11 +579,20 @@ static void refresh_slots(const run_t *r, int32_t *s) {
     }
 }
 
+// An app's keys into the snapshot: the frame's key event, the same where it
+// differs from the tick before's (its press), and the modifiers held now
+// (lua_ext.snap_shared's THE KEYS).
+static void refresh_keys(int32_t *s, int32_t ev, int32_t mods) {
+    s[SNAP_KEY_PRESS] = ev != s[SNAP_KEY_EVENT] ? ev : 0;
+    s[SNAP_KEY_EVENT] = ev;
+    s[SNAP_MODS] = mods;
+}
+
 // The snapshot the tick reads (moycore_run.h's slots), from the run's input
 // table: the union of every source as player one (libmoy's seven buttons are
 // the table's first seven bits), player two's own when more than one slot is
-// in play, the last typed key, the pointer the console published and the
-// cart's clock, how its ui frame draws and the rect an
+// in play, the last typed key and an app's keys, the pointer the console
+// published and the cart's clock, how its ui frame draws and the rect an
 // app's ui frame lies in.
 static void refresh(run_t *r, int32_t *s) {
     s[SNAP_FACE] = r->face;
@@ -601,6 +610,7 @@ static void refresh(run_t *r, int32_t *s) {
         s[SNAP_BTNP_P1] = m->s.pressed[1] & MOY_PLAY_BUTTON_MASK;
         s[SNAP_PLAYERS] = 2;
         s[SNAP_KEY] = 0;
+        refresh_keys(s, 0, 0);
         s[SNAP_TOUCH_X] = s[SNAP_TOUCH_Y] = s[SNAP_TOUCH_DOWN] = s[SNAP_TOUCH_MS] = 0;
         for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
             s[SNAP_SLOT + k * 3u + 2u] = 0;     // nor contacts: only buttons cross
@@ -613,6 +623,7 @@ static void refresh(run_t *r, int32_t *s) {
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
     s[SNAP_KEY] = 0;
+    int32_t ev = 0, mods = 0;
     if (r->in != NULL && !r->muted) {
         moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         n = moy_input_players(r->in, slots);
@@ -623,7 +634,10 @@ static void refresh(run_t *r, int32_t *s) {
             s[SNAP_BTNP_P1] = (int32_t)(p1 & MOY_PLAY_BUTTON_MASK);
         }
         s[SNAP_KEY] = moy_input_last_key(r->in);
+        ev = moy_input_key_event(r->in);
+        mods = moy_input_mods(r->in);
     }
+    refresh_keys(s, ev, mods);
     s[SNAP_BTN] = (int32_t)(held & MOY_PLAY_BUTTON_MASK);
     s[SNAP_BTNP] = (int32_t)(pressed & MOY_PLAY_BUTTON_MASK);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;

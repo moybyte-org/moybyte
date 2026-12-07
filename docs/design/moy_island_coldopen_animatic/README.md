@@ -30,9 +30,9 @@ shots in `docs/design/moy_island_look/` are the authority.
   the `0.25 s` grid, canonical crown gem order, and unified island geography
   across Shots 01, 07, and 16, regenerates `boards.png` with labels off, and
   verifies zero off-palette pixels.
-- `review_round1.md` — independent Round 1 review (12 findings and retime
+- `review_round1.md` (archived, `docs/history/moy_island_reviews_2026-12/animatic_review_round1.md`) — independent Round 1 review (12 findings and retime
   budget) that drove Round 2.
-- `review_round2.md` — independent Round 2 review (10 findings and retime
+- `review_round2.md` (archived, `docs/history/moy_island_reviews_2026-12/animatic_review_round2.md`) — independent Round 2 review (10 findings and retime
   budget) that drove Round 3 Lock.
 
 ## How to Run

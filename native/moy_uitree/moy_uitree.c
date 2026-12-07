@@ -415,6 +415,7 @@ void uit_free(uit_t *e)
 {
     if (!e)
         return;
+    uit_pics_free(e);
     intern_drop(e);
     for (int i = 0; i < e->nslots; i++) {
         UIT_FREE(e->slots[i].s);

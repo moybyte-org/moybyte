@@ -153,7 +153,7 @@ as they are. Three things change:
    A table ends on a whole row.
 4. **A scroll region's fades.** 8 px over the region's background at
    whichever edge it runs on past, never a solid band.
-5. **The control center.** The `battery` widget's component grows into a
+5. **The control center.** The status cluster's component grows into a
    column:
    - one 12 px padding;
    - the console's card first (Volume, Brightness, Wi-Fi), then each app's
@@ -166,14 +166,15 @@ as they are. Three things change:
 
    The desk's menus take no scrim.
 6. **The bar.**
-   - Status icons, Wi-Fi and battery are one stop on the handheld, and it
-     opens the control center.
+   - Status icons, Wi-Fi and battery (or the control center's icon where
+     neither draws) are one stop on the handheld, and it opens the control
+     center.
    - The layout reserves the cluster's ring room: 6 px from the clock, the
      tabs' gaps evened and shrunk until the last tab stands 8 px clear.
    - While the control center is open, the cluster wears the tabs' pill.
    - The battery glyph draws below 15 % all in the danger ink, and charging
-     with a bolt cut out of an accent charge. Its exact percentage lives in
-     Settings, since the control center has no battery row.
+     with a bolt cut out of an accent charge. Its exact percentage heads
+     the control center where the board reads one.
 7. **Status items.** The desk bar gets a status cell per item. Its icon
    shows its state in the accent, the paused ink or the danger ink, and
    wears the task buttons' pill while its menu is open.

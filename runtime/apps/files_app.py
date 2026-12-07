@@ -284,7 +284,7 @@ for _v, _act in VERBS:
     ui.action(_act, _LABELS[_v], _verb(_v), takes="row", row="cur",
               when="cur." + FIELD.get(_v, _act), off="hide")
 ui.action("empty", "Empty", empty_trash, when="in_trash && trashed", off="hide")
-ui.action("del_key", "Delete", del_key, takes="char", chars="\b\x7f",
+ui.action("del_key", "Delete", del_key, takes="char", chars="\x7f",
           when="files_shown && cur.v_del && asking=none", off="hide")
 # A desk keyboard's keys for two of the verbs, where the files show: F2
 # renames (`FilesAppLayer.handle_input`) and Ctrl+D duplicates, as in Notes

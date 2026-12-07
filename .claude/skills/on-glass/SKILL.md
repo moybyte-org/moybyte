@@ -142,7 +142,8 @@ headroom the build printed, passed/skipped/failed, the time each step took
 name; every step's log is a file under the directory it prints.
 
 **The perf checks** are the suite's (`tests/glass/test_perf.py`; the `perf`
-skill has the gate): a start probe first, on the desk as it booted, the roster late, the drift checks
+skill has the gate): the boot animation first, of the boot the pass gave the board, then a start
+probe on the desk as it booted, the roster late, the drift checks
 last, each cart measured under that cart's perf lock (two consoles in one
 two-player cart form a match, and a LINKED cart is not measured), so the
 boards measure the roster one cart behind another. The suite
@@ -195,6 +196,7 @@ optimisation's before and after go in its issue.
 
 ```bash
 tools/board.py p4 flash --build     # build.sh, board_flash.py with its [flash] facts, wait for the desk
+tools/board.py p4 flash --wipe-nvs  # a flash keeps NVS (BT pairings, Wi-Fi); this resets it too
 tools/board.py guition_s3 reboot    # attach-only: esptool --after hard_reset; P4: the RTS pulse
 tools/board.py tdeck reboot --soft  # Ctrl-C, then Ctrl-D: for a board sitting at >>>
 tools/board.py guition_s3 wait      # until `state` answers (default 120 s)
@@ -249,6 +251,12 @@ MOYBYTE_GLASS_BOARD=c3_zero MOYBYTE_GLASS_PORT=$(tools/board.py c3_zero port) .v
 MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=... MOYBYTE_GLASS_PEER=tdeck \
   MOYBYTE_GLASS_PEER_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass/test_pair.py
 ```
+
+An online console (the Zeros) boots the pack its build names from this
+machine's port 8321: the `moybyte-packs` user unit serves every local
+build's pack there from `~/.cache/moybyte/console/` (`tools/packsrv/README.md`;
+`systemctl --user status moybyte-packs` when a Zero's page says the console
+could not be loaded), or a `serve.py` that took the port.
 
 The Zeros' checks (`tests/glass/test_web.py`) reaches its board over Improv and the raw REPL (Ctrl-C
 stops the store host; the soft reset after starts it again) and gives the

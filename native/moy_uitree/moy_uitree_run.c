@@ -4,6 +4,7 @@
 // draws into its layer.
 
 #include "moy_uitree.h"
+#include "moy_uitree_int.h"
 #include "moy_ui_run.h"
 
 typedef struct {
@@ -29,6 +30,14 @@ static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_u
     int32_t keys[2];
     moy_ui_run_role_keys(keys);
     uit_role_keys(a->e, keys[1], keys[0]);      // on the page the last frame drew, as a Python app's keys
+    if (a->e->has_panes) {
+        // its panes' desk unit is the engine's own unit (1 on a desk, else the font scale), and a
+        // pointer that hovers is a desk's that no finger drives (a divider's grab takes no slop)
+        uit_t *e = a->e;
+        e->du = (int16_t)((flags & UIT_F_DESK) ? 1 : fs);
+        if (e->arr)
+            e->arr->mouse = (uint8_t)((flags & UIT_F_DESK) && input != UIT_IN_TOUCH);
+    }
     moy_ui_run_hinter(run_hints, a->e);         // its band, for the console's system menu
     return uit_frame(a->e, c, s, surf.x, surf.y, surf.w, surf.h, flags, fs, input);
 }

@@ -41,7 +41,7 @@ def test_builtin_apps_are_registered(tmp_path):
     ws = _ws(tmp_path)
     kinds = [app.id for app in ws.app_layers]
     assert kinds == ["artwork", "myart", "appearance", "storybook",
-                     "files", "calc", "getcarts", "jukebox", "terminal"]
+                     "files", "calc", "handbook", "getcarts", "jukebox", "terminal"]
     for kind in kinds:
         assert ws.layer_of(kind) is None                   # nothing to route to until it is built
         app = ws.app(kind)

@@ -398,7 +398,10 @@ class SetupPage:
         self.engine.open()
 
     def close(self):
-        self.engine.close()
+        """The setup is asked once (`SettingsLayer.open_setup`): its visit
+        over, the page lets everything go, its store and its theme cards'
+        pictures (`Engine.forget`), and an open again builds it afresh."""
+        self.engine.forget()
 
     def back(self):
         """Settings' back on this page: a step back, False on the first."""

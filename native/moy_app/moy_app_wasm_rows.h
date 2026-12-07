@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 100
+#define MOY_APP_WASM_N 103
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -43,6 +43,10 @@ int32_t moy_uitree_wasm_dump(void *, uint8_t *, uint32_t) UI_WEAK;
 int32_t moy_uitree_wasm_action_chars(void *, int32_t, const uint8_t *, uint32_t) UI_WEAK;
 int32_t moy_uitree_wasm_arg(void *, uint8_t *, uint32_t) UI_WEAK;
 int32_t moy_uitree_wasm_draw_row(void *) UI_WEAK;
+int32_t moy_uitree_wasm_pictures_put(void *, const uint8_t *, uint32_t, int32_t, int32_t,
+                                     const uint8_t *, uint32_t) UI_WEAK;
+int32_t moy_uitree_wasm_pictures_drop(void *, const uint8_t *, uint32_t) UI_WEAK;
+int32_t moy_uitree_wasm_pictures_changed(void *, const uint8_t *, uint32_t) UI_WEAK;
 
 static int32_t w_theme_token(void *e, int32_t role) {
     uint8_t q_role[4];
@@ -482,6 +486,9 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "uitree_node", FN(moy_uitree_wasm_node), "(i*~i)i", NULL },
     { "uitree_node_action", FN(moy_uitree_wasm_node_action), "(ii)i", NULL },
     { "uitree_open", FN(moy_uitree_wasm_open), "()i", NULL },
+    { "uitree_pictures_changed", FN(moy_uitree_wasm_pictures_changed), "(*~)i", NULL },
+    { "uitree_pictures_drop", FN(moy_uitree_wasm_pictures_drop), "(*~)i", NULL },
+    { "uitree_pictures_put", FN(moy_uitree_wasm_pictures_put), "(*~ii*~)i", NULL },
     { "uitree_prop", FN(moy_uitree_wasm_prop), "(i*~*~)i", NULL },
     { "uitree_row_of", FN(moy_uitree_wasm_row_of), "(ii)i", NULL },
     { "uitree_set_absent", FN(moy_uitree_wasm_set_absent), "(i)i", NULL },
@@ -516,7 +523,8 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR, MOY_T_UITREE_FIELD_ENUM,
     MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL, MOY_T_UITREE_GET_INT,
     MOY_T_UITREE_GET_TEXT, MOY_T_UITREE_LABELS, MOY_T_UITREE_MODEL, MOY_T_UITREE_NEXT,
-    MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION, MOY_T_UITREE_OPEN, MOY_T_UITREE_PROP,
-    MOY_T_UITREE_ROW_OF, MOY_T_UITREE_SET_ABSENT, MOY_T_UITREE_SET_INT, MOY_T_UITREE_SET_MODEL,
-    MOY_T_UITREE_SET_TEXT, MOY_T_UITREE_STATE,
+    MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION, MOY_T_UITREE_OPEN,
+    MOY_T_UITREE_PICTURES_CHANGED, MOY_T_UITREE_PICTURES_DROP, MOY_T_UITREE_PICTURES_PUT,
+    MOY_T_UITREE_PROP, MOY_T_UITREE_ROW_OF, MOY_T_UITREE_SET_ABSENT, MOY_T_UITREE_SET_INT,
+    MOY_T_UITREE_SET_MODEL, MOY_T_UITREE_SET_TEXT, MOY_T_UITREE_STATE,
 };

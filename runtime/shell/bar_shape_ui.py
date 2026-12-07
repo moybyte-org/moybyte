@@ -16,9 +16,10 @@ import uitree as ui
 import bar_ui
 
 KINDS = ("menu", "chips", "status", "zone", "title", "text", "spacer", "separator", "wifi", "battery",
-         "clock", "close")
+         "control", "clock", "close")
 
-s = ui.state(sg=4, cw=40, sys_w=16, wicon="wifi", time="00:00", batt_icon=True, batt_glyph=False,
+s = ui.state(sg=4, cw=40, sys_w=16, wicon="wifi", wtone="", time="00:00", batt_icon=True, batt_glyph=False,
+             opened=ui.enum("none", "wifi", "battery", "control", "clock", init="none"),
              title="", gaps=True, middle=False,
              wins=ui.model(key="k", k="", title="", icon="", on=False, tone=""),
              items=ui.model(key="k", k="", icon="", on=False, tone=""),
@@ -77,7 +78,8 @@ def _status():
 
 
 def _battery_cells():
-    ui.button("widget", icon="battery", alone=True, kind="bar", w=16, shown="batt_icon")
+    ui.button("widget", icon="battery", alone=True, kind="bar", w=16, shown="batt_icon",
+              marked="opened=battery")
     ui.canvas("battery_st", battery_cell, w=16, h=16, shown="batt_glyph")
 
 
@@ -87,9 +89,9 @@ def _cases(side, middle=False):
     centred with it."""
     def clock():
         if side:
-            ui.button("widget", label="{time}", kind="bar", w=16)
+            ui.button("widget", label="{time}", kind="bar", w=16, marked="opened=clock")
         else:
-            ui.button("widget", label="{time}", kind="bar", w="{cw}")
+            ui.button("widget", label="{time}", kind="bar", w="{cw}", marked="opened=clock")
 
     return {
         "menu": lambda: ui.button("widget", icon="moy", alone=True, kind="bar", w="{sys_w}"),
@@ -100,8 +102,11 @@ def _cases(side, middle=False):
         "text": lambda: ui.label("{.text}", tone="dim", size="text"),
         "spacer": lambda: ui.canvas("spacer", cell, w=0, grow=True),
         "separator": lambda: ui.rule(),
-        "wifi": lambda: ui.button("widget", icon="{wicon}", alone=True, kind="bar", w=16),
+        "wifi": lambda: ui.button("widget", icon="{wicon}", alone=True, kind="bar", w=16,
+                                  tone="{wtone}", marked="opened=wifi"),
         "battery": _battery_cells,
+        "control": lambda: ui.button("widget", icon="sliders", alone=True, kind="bar", w=16,
+                                     marked="opened=control"),
         "clock": clock,
         "close": lambda: ui.canvas("close_x", close_cell, w=16, h=16),
     }

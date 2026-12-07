@@ -396,7 +396,7 @@ class Notices:
         ws = self.ws
         m = ws.sysmenu
         if m.open and ((m.widget == "status" and ws.status_open is item)
-                       or (m.widget == "battery" and not ws.wm.desk_open())):
+                       or (m.widget == "control" and not ws.wm.desk_open())):
             ws.close_popover()
         if ws.status_open is item:
             ws.status_open = None

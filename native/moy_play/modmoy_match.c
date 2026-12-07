@@ -11,7 +11,8 @@
 //   port_open(port, from) -> 0|code, port_close(port) -> 0|code,
 //   port_send(port, b, now) -> 0|code, port_take(port, cap) -> (mac, bytes)|None|code,
 //   port_drops(port), port_sent(port), port_refused(port), port_waiting(port)
-//   -> n|-1, ports_open() -> n,
+//   -> n|-1, ports_open() -> n, port_gather(port, on) -> 0|code,
+//   channel_note(now) -> (kind, name, ch)|None,
 //   action() -> title|None, dispatch(mac, msg, now), peers(),
 //   candidate(cart, now), begin(index, seed, session, cfg), close(),
 //   pending(now), due(now), advance(held[, now]) -> 1|0|-1, resend(),
@@ -282,6 +283,26 @@ static mp_obj_t mt_ports_open(mp_obj_t self) {
     return MP_OBJ_NEW_SMALL_INT(moy_match_ports_open(M(self)));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_ports_open_obj, mt_ports_open);
+
+static mp_obj_t mt_port_gather(mp_obj_t self, mp_obj_t port, mp_obj_t on) {
+    return MP_OBJ_NEW_SMALL_INT(moy_match_port_gather(M(self), port_arg(port),
+                                                      mp_obj_is_true(on)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mt_port_gather_obj, mt_port_gather);
+
+static mp_obj_t mt_channel_note(mp_obj_t self, mp_obj_t now) {
+    char name[24];
+    int ch = 0;
+    int kind = moy_match_channel_note(M(self), now_of(now), name,
+                                      sizeof(name), &ch);
+    if (kind == 0) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = {MP_OBJ_NEW_SMALL_INT(kind), mp_obj_new_str(name, strlen(name)),
+                     MP_OBJ_NEW_SMALL_INT(ch)};
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mt_channel_note_obj, mt_channel_note);
 
 static mp_obj_t mt_action(mp_obj_t self) {
     char cart[MOY_MATCH_CART + 1];
@@ -609,6 +630,8 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_port_refused), MP_ROM_PTR(&mt_port_refused_obj) },
     { MP_ROM_QSTR(MP_QSTR_port_waiting), MP_ROM_PTR(&mt_port_waiting_obj) },
     { MP_ROM_QSTR(MP_QSTR_ports_open), MP_ROM_PTR(&mt_ports_open_obj) },
+    { MP_ROM_QSTR(MP_QSTR_channel_note), MP_ROM_PTR(&mt_channel_note_obj) },
+    { MP_ROM_QSTR(MP_QSTR_port_gather), MP_ROM_PTR(&mt_port_gather_obj) },
     { MP_ROM_QSTR(MP_QSTR_action), MP_ROM_PTR(&mt_action_obj) },
     { MP_ROM_QSTR(MP_QSTR_dispatch), MP_ROM_PTR(&mt_dispatch_obj) },
     { MP_ROM_QSTR(MP_QSTR_peers), MP_ROM_PTR(&mt_peers_obj) },

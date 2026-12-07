@@ -393,7 +393,7 @@ def test_the_panel_lists_the_boards_networks(panel):
     assert [n[0] for n in sl.wifi_nets] == [HOME, RPT]
     assert sl.wifi_known == [HOME]
     assert link.status() == (True, HOME, "10.0.0.2")
-    assert ws.wifi_icon_kind() == "wifi"
+    assert ws.wifi_state() == 3                # bar_ui.WIFI_LINKED: the glyph
 
 
 def test_a_new_network_is_saved_without_a_move(panel):
@@ -453,7 +453,7 @@ def test_a_move_that_worked_leaves_the_page_waiting_for_the_worker(panel):
     assert sl.wifi_joining is None and not ws.confirm.open
     assert link.status() == (True, "moved to %s" % RPT, None)   # the bar's popover, the row
     assert link.take_json() == "" and not link.wants_poll()
-    assert ws.wifi_icon_kind() == "wifi"     # the board is on a network, elsewhere
+    assert ws.wifi_state() == 3              # linked: the board is on a network, elsewhere
 
 
 def test_a_cart_is_never_handed_the_boards_station(panel):

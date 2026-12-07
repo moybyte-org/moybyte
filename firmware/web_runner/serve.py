@@ -95,7 +95,10 @@ the one a board build of this tree names) at /console/<body digest>.pack with
 `Access-Control-Allow-Origin: *`, as os.moybyte.com serves the published ones
 (docs/web_console_online_2026-11.md §4): a board built here names this server
 on its LAN address (gen_web_blob.default_mirrors), so its loader reaches a
-pack no site publishes.
+pack no site publishes. Any other digest it answers from the machine's
+console store (tools/packsrv/README.md), whose always-on server holds the
+port while no serve.py does: serve.py asks it to yield the port, and it takes
+the port back once serve.py is gone.
 
     python serve.py [port] [dir] --board HOST:PORT  # ...the bundle from
                                             # here and every other request,
@@ -121,6 +124,7 @@ open, and every request then dies in os.getcwd() with FileNotFoundError. Binding
 by path re-resolves per request, so a rebuild mid-session is invisible.
 """
 
+import errno
 import functools
 import hashlib
 import http.server
@@ -233,6 +237,7 @@ http.server.SimpleHTTPRequestHandler.extensions_map[".wasm"] = "application/wasm
 
 sys.path.insert(0, os.path.join(_here, "..", "..", "tools"))
 import gen_web_blob                                     # noqa: E402
+import packsrv              # noqa: E402  (tools/packsrv, on the path gen_web_blob puts it)
 
 _pack = {"key": None}
 
@@ -254,18 +259,21 @@ def dist_pack():
 
 def serve_pack(h, path):
     """Answer GET /console/<body digest>.pack on handler `h`: True when the
-    path is one, answered."""
+    path is one, answered. A digest not the bundle's here is answered from
+    the machine's console store (tools/packsrv), whose server this one took
+    the port from."""
     if not (path.startswith("/console/") and path.endswith(".pack")):
         return False
     got = dist_pack()
     hit = got is not None and path == "/console/%s.pack" % got[1]
-    body = got[0] if hit else b"not found"
-    h.send_response(200 if hit else 404)
-    h.send_header("Content-Type", "application/octet-stream" if hit else "text/plain")
+    if not hit:
+        return packsrv.answer(h, path)
+    body = got[0]
+    h.send_response(200)
+    h.send_header("Content-Type", "application/octet-stream")
     h.send_header("Content-Length", str(len(body)))
     h.send_header("Access-Control-Allow-Origin", "*")
-    h.send_header("Cache-Control", "public, max-age=31536000, immutable" if hit
-                  else "no-store")
+    h.send_header("Cache-Control", "public, max-age=31536000, immutable")
     h.end_headers()
     h.wfile.write(body)
     return True
@@ -921,7 +929,28 @@ if board_to is not None:
     handler = BoardHandler
 
 server_class = http.server.HTTPServer if one_link else http.server.ThreadingHTTPServer
-with server_class(("0.0.0.0", port), handler) as srv:
+
+
+def bind():
+    """The server on `port`, taken from the console store's server
+    (tools/packsrv) when that one holds it: it yields and binds again once
+    this one is gone."""
+    try:
+        return server_class(("0.0.0.0", port), handler)
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE or not packsrv.ask_yield(port):
+            raise
+    end = time.monotonic() + 5
+    while True:
+        try:
+            return server_class(("0.0.0.0", port), handler)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE or time.monotonic() > end:
+                raise
+            time.sleep(0.1)
+
+
+with bind() as srv:
     note = (" + carts/sync over %s" % carts_dir) if carts_dir else ""
     if update_mode:
         note += " + a faked /update (%s)" % update_mode

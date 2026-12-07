@@ -5,15 +5,24 @@ Dev is published as the beta (channel `unstable`, the release
 `firmware-beta`), and the dev site's flasher and browser console are dev's
 too, so the two go out together, from the commit just pushed to dev:
 
-    tools/deploy_dev.py --from TREE [--dry-run]
+    tools/deploy_dev.py [--from TREE] [--dry-run]
 
 TREE is a worktree (never the main checkout) at the tip of the remote's
-dev (asked of the remote: `git ls-remote`) with no tracked change. In order, stopping at the first failure:
+dev (asked of the remote: `git ls-remote`) with no tracked change. Without
+--from, the deploy makes its own with tools/worktree.py, `deploy-<sha9>`
+at that tip, or takes the one an earlier run made for the same commit (so
+a --dry-run and the --skip-build after it publish one tree's images), and
+leaves it for `tools/worktree.py prune`. The tool runs under its tree's
+`.venv` python (tools/venv_guard.py). In order, stopping at the first
+failure:
 
-    1. the checks, before anything is built or touched: TREE is clean at
-       the remote's dev, the stable checkout holds the site's
-       tools, its `_dev` tree has no tracked change, the signing key, the
-       carts shelf and the tools the site build needs are there
+    1. the checks, before anything is built or touched: the stable
+       checkout is on master with no tracked change, at the remote's
+       master or behind it (never diverged), and holds the site's tools;
+       its `_dev` tree has no tracked change; the signing key, the carts
+       shelf and the tools the site build needs are there; TREE (made now
+       when --from is not given) is clean at the remote's dev, with a venv.
+       Then the stable checkout is fast-forwarded to the remote's master
     2. `make publish-beta COMMIT=<sha>` in TREE: every board's image built
        with the beta's stamp and published to `firmware-beta`, refused unless
        every image's build names <sha> with nothing on top
@@ -40,8 +49,9 @@ the bits the dry run staged.
 
 The stable checkout is the one the site deploys from (master's tree:
 $MOYBYTE_MASTER, else moybyte-master beside the main checkout). Publishing
-takes $MOYBYTE_OTA_SIGNING_KEY and the logins tools/release_store.py and
-tools/site_deploy_cf.sh name.
+takes $MOYBYTE_OTA_SIGNING_KEY, named explicitly (KEY_PATH is where the key
+lives by convention; it is never read unless named), and the logins
+tools/release_store.py and tools/site_deploy_cf.sh name.
 """
 
 import argparse
@@ -53,7 +63,13 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import venv_guard  # noqa: E402
+import worktree  # noqa: E402
+
 KEY_ENV = "MOYBYTE_OTA_SIGNING_KEY"
+KEY_PATH = "~/.moybyte-ota-signing-key.pem"
 SITE_TOOLS = ("cf", "node", "npx", "google-chrome", "make")
 
 
@@ -72,12 +88,51 @@ def main_checkout(tree):
     return os.path.dirname(common) if common else None
 
 
-def remote_tip(tree, remote):
-    """The commit `remote`'s dev is at, asked of the remote itself."""
-    listed = git(tree, "ls-remote", remote, "refs/heads/dev")
+def remote_tip(tree, remote, branch="dev"):
+    """The commit `remote`'s `branch` is at, asked of the remote itself."""
+    listed = git(tree, "ls-remote", remote, "refs/heads/%s" % branch)
     if not listed:
-        raise Refused("cannot read %s's dev" % remote)
+        raise Refused("cannot read %s's %s" % (remote, branch))
     return listed.split()[0]
+
+
+def check_master(master, tip, remote):
+    """Whether the stable checkout `master` can be brought to `tip` (the
+    remote's master) by a fast-forward: True when it must move, False when
+    it is there; Refused when it is off master, changed or diverged."""
+    head = git(master, "rev-parse", "HEAD")
+    if not head:
+        raise Refused("%s is no git checkout" % master)
+    if head == tip:
+        return False
+    if git(master, "symbolic-ref", "--short", "-q", "HEAD") != "master":
+        raise Refused("%s is not on master: the site deploys master's tree" % master)
+    if git(master, "status", "--porcelain", "--untracked-files=no"):
+        raise Refused("%s has local changes, so it cannot move to %s's master %s"
+                      % (master, remote, tip[:9]))
+    if git(master, "cat-file", "-e", tip + "^{commit}") is None:
+        git(master, "fetch", "--quiet", remote, "refs/heads/master")
+    if git(master, "merge-base", "--is-ancestor", head, tip) is None:
+        raise Refused("%s (%s) has diverged from %s's master %s: it holds commits "
+                      "the remote lacks" % (master, head[:9], remote, tip[:9]))
+    return True
+
+
+def own_tree(tip, remote):
+    """The worktree this deploy builds in when --from is not given:
+    `deploy-<sha9>` at `tip`, made by tools/worktree.py, or the one an
+    earlier run made for the same commit."""
+    main = main_checkout(ROOT) or ROOT
+    name = "deploy-%s" % tip[:9]
+    path = os.path.join(worktree.worktrees_dir(main), name)
+    if os.path.isdir(path):
+        print("== %s: made by an earlier run for this commit" % path)
+        return path
+    if git(ROOT, "cat-file", "-e", tip + "^{commit}") is None:
+        git(ROOT, "fetch", "--quiet", remote, "refs/heads/dev")
+    run([sys.executable, os.path.join(ROOT, "tools", "worktree.py"), "new", name,
+         "--from", tip], ROOT)
+    return path
 
 
 def check_tree(tree, tip):
@@ -110,10 +165,14 @@ def check_dev_tree(dev):
 
 def check_key(environ):
     raw = environ.get(KEY_ENV, "")
+    export = "\n\n    export %s=%s\n" % (KEY_ENV, KEY_PATH)
     if not raw:
-        raise Refused("$%s is not set: the manifests and the dev index are signed" % KEY_ENV)
+        raise Refused("$%s is not set: the manifests and the dev index are signed. "
+                      "Name the key (by convention %s) and run again:%s"
+                      % (KEY_ENV, KEY_PATH, export))
     if "-----BEGIN" not in raw and not os.path.isfile(os.path.expanduser(raw)):
-        raise Refused("$%s names no file" % KEY_ENV)
+        raise Refused("$%s names no file (%s); the key is by convention %s:%s"
+                      % (KEY_ENV, raw, KEY_PATH, export))
 
 
 def beta_commits(fetched):
@@ -151,23 +210,21 @@ def run(cmd, cwd, env=None):
 
 
 def deploy(args):
-    tree = os.path.realpath(args.tree)
     master = os.path.realpath(args.master)
     dev = os.path.join(master, "_dev")
     out = os.path.realpath(args.out or os.path.join(master, "_site"))
     carts = os.path.realpath(args.carts or os.path.join(master, "..", "carts", "_site"))
 
     # 1. the checks, before anything is built or touched
-    tip = remote_tip(tree, args.remote)
-    if args.commit and git(tree, "rev-parse", args.commit) != tip:
+    tip = remote_tip(ROOT if args.tree is None else args.tree, args.remote)
+    if args.commit and git(ROOT, "rev-parse", args.commit) != tip:
         raise Refused("%s is not dev's tip %s" % (args.commit, tip[:9]))
-    sha = check_tree(tree, tip)
+    stable = remote_tip(master, args.remote, "master")
+    move_master = check_master(master, stable, args.remote)
     for name in ("tools/site_local.sh", "tools/site_deploy_cf.sh"):
         if not os.path.isfile(os.path.join(master, name)):
             raise Refused("%s has no %s: --master names the checkout the site deploys from"
                           % (master, name))
-    if os.path.realpath(master) == tree:
-        raise Refused("--master and --from are one tree")
     check_dev_tree(dev)
     check_key(os.environ)
     if not os.path.isfile(os.path.join(carts, "index.json")):
@@ -176,6 +233,15 @@ def deploy(args):
     missing = [t for t in SITE_TOOLS if not shutil.which(t)]
     if missing:
         raise Refused("not on PATH: %s" % ", ".join(missing))
+    tree = os.path.realpath(args.tree if args.tree is not None else own_tree(tip, args.remote))
+    if os.path.realpath(master) == tree:
+        raise Refused("--master and --from are one tree")
+    sha = check_tree(tree, tip)
+    if not os.path.exists(venv_guard.python(tree)):
+        raise Refused("%s has no .venv: make it with tools/worktree.py, which links "
+                      "the main checkout's" % tree)
+    if move_master:
+        run(["git", "-C", master, "merge", "--ff-only", "-q", stable], master)
     print("== dev %s %s" % (sha[:9], git(tree, "log", "-1", "--format=%cs %s", sha)[:80]))
     print("== from %s, the site from %s%s" % (tree, master,
                                               " (dry run: nothing uploaded or deployed)"
@@ -197,9 +263,7 @@ def deploy(args):
     run(site, master)
 
     # 4. dev's official carts' index
-    py = os.path.join(master, ".venv", "bin", "python")
-    py = py if os.path.exists(py) else sys.executable
-    run([py, "tools/web_pack.py", "dev-index", os.path.join(out, "dev", "official")], dev)
+    run([venv_guard.python(ROOT), "tools/web_pack.py", "dev-index", os.path.join(out, "dev", "official")], dev)
 
     # 5. the flasher's beta images and the browser console: one commit
     if git(dev, "rev-parse", "HEAD") != sha:
@@ -227,8 +291,10 @@ def deploy(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--from", dest="tree", required=True, metavar="TREE",
-                    help="the worktree at dev's tip that builds and publishes the beta")
+    ap.add_argument("--from", dest="tree", metavar="TREE",
+                    help="the worktree at dev's tip that builds and publishes the beta "
+                         "(default: one this run makes, deploy-<sha9>, or the one "
+                         "an earlier run made for the same commit)")
     ap.add_argument("--commit", metavar="SHA",
                     help="refuse unless dev's tip is SHA (default: whatever the tip is)")
     ap.add_argument("--remote", default="gitlab",
@@ -248,8 +314,10 @@ def main(argv=None):
                          "still refused unless every board's names the commit")
     args = ap.parse_args(argv)
     try:
+        venv_guard.ensure(ROOT, os.path.abspath(__file__),
+                          sys.argv[1:] if argv is None else argv)
         return deploy(args)
-    except Refused as exc:
+    except (venv_guard.NoVenv, Refused) as exc:
         print("!! deploy_dev: %s" % exc, file=sys.stderr)
         return 1
 

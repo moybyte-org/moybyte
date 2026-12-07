@@ -1195,6 +1195,7 @@ static bool *pointer_flag(moy_input_ptr_t *p, qstr attr) {
     switch (attr) {
         case MP_QSTR_click: return &p->click;
         case MP_QSTR_down: return &p->down;
+        case MP_QSTR_cancel: return &p->cancel;
         case MP_QSTR_hovers: return &p->hovers;
         case MP_QSTR_fresh: return &p->fresh;
         case MP_QSTR_visible: return &p->visible;
@@ -1532,6 +1533,9 @@ typedef struct {
 static void touch_frame(input_touch_obj_t *o, moy_input_t *t, uint32_t now, moy_touch_pt_t *pt) {
     moy_touchdev_poll(o->d, now, pt);
     moy_input_point(t, o->src, pt->x, pt->y, pt->down, pt->edge, o->d->held.fresh);
+    if (pt->cancel) {
+        moy_input_point_cancel(t, o->src);
+    }
     moy_input_contact_t c[MOY_TOUCH_CONTACTS];
     moy_input_contacts(t, o->src, c, moy_touch_contacts(&o->d->set, c));
 }
@@ -1564,6 +1568,8 @@ static int32_t *touch_knob(moy_touchdev_t *d, qstr attr) {
         case MP_QSTR_raw_h: return &d->map.raw_h;
         case MP_QSTR_raw_x0: return &d->map.raw_x0;
         case MP_QSTR_raw_y0: return &d->map.raw_y0;
+        case MP_QSTR_edge_w: return &d->map.edge_w;
+        case MP_QSTR_edge_h: return &d->map.edge_h;
         default: return NULL;
     }
 }
@@ -1577,11 +1583,53 @@ static bool *touch_flag(moy_touchdev_t *d, qstr attr) {
     }
 }
 
+// `edges`, THE EDGES' bands (moy_touch.h): four edges, each a tuple of
+// (bound, gain) pairs, x's low and high end then y's.
+static mp_obj_t touch_edges_get(const moy_touch_map_t *m) {
+    mp_obj_t e[4];
+    for (int k = 0; k < 4; k++) {
+        mp_obj_t b[MOY_TOUCH_EDGE_BANDS];
+        size_t n = 0;
+        while (n < MOY_TOUCH_EDGE_BANDS && m->edges[k].at[n]) {
+            mp_obj_t pr[2] = {MP_OBJ_NEW_SMALL_INT(m->edges[k].at[n]),
+                              MP_OBJ_NEW_SMALL_INT(m->edges[k].gain[n])};
+            b[n++] = mp_obj_new_tuple(2, pr);
+        }
+        e[k] = mp_obj_new_tuple(n, b);
+    }
+    return mp_obj_new_tuple(4, e);
+}
+
+static void touch_edges_set(moy_touch_map_t *m, mp_obj_t v) {
+    moy_touch_edge_t edges[4];
+    memset(edges, 0, sizeof(edges));
+    mp_obj_t *e, *b, *pr;
+    mp_obj_get_array_fixed_n(v, 4, &e);
+    for (int k = 0; k < 4; k++) {
+        size_t n;
+        mp_obj_get_array(e[k], &n, &b);
+        if (n > MOY_TOUCH_EDGE_BANDS) {
+            mp_raise_ValueError(MP_ERROR_TEXT("too many bands"));
+        }
+        for (size_t i = 0; i < n; i++) {
+            mp_obj_get_array_fixed_n(b[i], 2, &pr);
+            edges[k].at[i] = (uint16_t)mp_obj_get_int(pr[0]);
+            edges[k].gain[i] = (uint16_t)mp_obj_get_int(pr[1]);
+        }
+    }
+    memcpy(m->edges, edges, sizeof(edges));
+}
+
 static void touch_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     moy_touchdev_t *d = ((input_touch_obj_t *)MP_OBJ_TO_PTR(self_in))->d;
     int32_t *knob = touch_knob(d, attr);
     bool *flag = knob ? NULL : touch_flag(d, attr);
     if (dest[0] == MP_OBJ_SENTINEL) {
+        if (dest[1] != MP_OBJ_NULL && attr == MP_QSTR_edges) {
+            touch_edges_set(&d->map, dest[1]);
+            dest[0] = MP_OBJ_NULL;
+            return;
+        }
         if (dest[1] != MP_OBJ_NULL && (knob || flag)) {
             if (knob) {
                 *knob = mp_obj_get_int(dest[1]);
@@ -1604,6 +1652,7 @@ static void touch_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         return;
     }
     switch (attr) {
+        case MP_QSTR_edges: dest[0] = touch_edges_get(&d->map); break;
         case MP_QSTR_available: dest[0] = mp_obj_new_bool(d->available); break;
         case MP_QSTR_fresh: dest[0] = mp_obj_new_bool(d->held.fresh); break;
         case MP_QSTR_fingers: dest[0] = MP_OBJ_NEW_SMALL_INT(d->fingers); break;
@@ -2220,7 +2269,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(input_ball_coast_obj, input_ball_coast);
 #include "moy_loop.h"
 #pragma weak moy_loop_vm
 
-// The USB host's console input (native/p4/moy_usb/moy_usb.h), weak: an image
+// The USB host's console input (native/moy_usb/moy_usb.h), weak: an image
 // without the USB host has none.
 moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
@@ -2304,7 +2353,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
         ble = &h->in;
     }
     __atomic_store_n(&s_ahead_ble, ble, __ATOMIC_RELEASE);
-    // The USB host's keyboards and mice (native/p4/moy_usb), where the image
+    // The USB host's keyboards and mice (native/moy_usb), where the image
     // has it and the console's input over it is on.
     moy_hidin_t *usb = moy_usb_hidin != NULL ? moy_usb_hidin() : NULL;
     if (usb != NULL) {

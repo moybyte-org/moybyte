@@ -64,6 +64,15 @@ class BoardWifi:
         up = bool(d.get("connected"))
         return (up, d.get("ssid") if up else None, d.get("ip") if up else None)
 
+    def link(self):
+        """The link as the bar's Wi-Fi glyph shows it (DeviceWifi.link): the
+        board's station, always up while it serves the page."""
+        if self._doc.get("connected"):
+            return 3
+        if self._join is not None:
+            return 2
+        return 4 if self._joined is False else 1
+
     def known(self):
         return list(self._doc.get("saved") or ())
 

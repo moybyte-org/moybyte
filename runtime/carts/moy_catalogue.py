@@ -261,6 +261,7 @@ def duplicate(h, root=CARTS_DIR, new_title=None, ns=USER_NS):
 def delete(h):
     moy_carts.delete({"path": path(h)})
     _index.release(h)
+    moy_journal.journal_moved()         # its journal went with it, and `h` may come back
 
 
 def journal_append(h, file, data, grad=None, ops=None):
@@ -291,6 +292,10 @@ def journal_can_redo(h, files=None):
 def journal_can_both(h, files=None):
     p = path(h)
     return moy_journal.journal_can_both(p, files)
+
+
+def journal_gen():
+    return moy_journal.journal_gen()
 
 
 def journal_compact(h):

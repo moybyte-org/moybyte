@@ -1,0 +1,774 @@
+// The picture body (moy_uitree.h's THE PICTURE BODY): an app's pictures found through the front,
+// decoded, kept under a byte budget and drawn into the frame's canvas, for every front.
+
+#include <stdio.h>
+#include <string.h>
+
+#include "moy_uitree_int.h"
+#include "moy_canvas.h"
+#include "moy_gfx_base.h"
+#include "moy_gfx_kernels.h"
+#include "moy_shape.h"
+#include "moy_img.h"
+#include "moy_png.h"
+
+// The decoders are other modules': an image without one draws no picture of its kind.
+#pragma weak moy_png_begin
+#pragma weak moy_png_rows
+#pragma weak moy_img_stream_size
+#pragma weak moy_img_stream_head
+#pragma weak moy_img_stream_cover
+
+#define DRAW_W_MAX 1024u        // the largest drawing a tile reads: the desk boards' (paint_doc.py)
+#define DRAW_H_MAX 600u
+
+enum { F_NONE = 0, F_COVER, F_LAYER, F_CLEAR, F_BMP, F_LENT };
+
+typedef struct {
+    char *s;                    // the picture's text, "kind:key"
+    uint16_t n;
+    uint8_t lent;               // a cart's cover: the lender's pixels
+    int32_t gen;                // moves with its pixels: its source's changes, a lent picture's takes
+    int32_t fail_gen;           // the gen it failed at, -1 none
+    int64_t none_gen;           // lent: the lender's gen when it had none, -1 none
+} pic_t;
+
+typedef struct {
+    int16_t pic;
+    int16_t w, h;               // the size it is asked at
+    uint8_t form;               // F_NONE where none is held
+    uint8_t seen;               // the frame drew it
+    uint8_t refused;            // the pictures in view fill the budget
+    uint32_t owed;              // 0, else its place in the owed order
+    int16_t pw, ph;             // the pixels' size
+    uint16_t *px;
+    uint32_t bytes;
+    uint32_t tick;              // the last draw (the least recent let go first)
+} ent_t;
+
+// Made at the first picture a card asks for: an engine whose pages show none holds none of it.
+typedef struct uit_pics {
+    uint32_t used;
+    pic_t *pics;
+    int npics, cpics;
+    ent_t *ents;
+    int nents, cents;
+    int16_t (*wh)[2];           // a node's unfocused tile's size as it last drew, -1 none
+    int nwh;
+    uint32_t seq, tick;
+    uint32_t refused_view;      // the view the refusals were made in
+    int32_t stats[4];
+} pics_t;
+
+// MOY64 in the wire order, into pal.
+static void palette(uint16_t pal[64])
+{
+    for (int i = 0; i < 64; i++) {
+        const uint8_t *c = &moy_palette_default[i * 3];
+        pal[i] = moy_gfx_order((uint16_t)((c[0] >> 3) << 11 | (c[1] >> 2) << 5 | c[2] >> 3));
+    }
+}
+
+static int fdiv2(int v)
+{
+    return v >= 0 ? v / 2 : -((1 - v) / 2);
+}
+
+// -- the tables -------------------------------------------------------------------------
+
+static int pic_find(pics_t *P, const char *s, size_t n, int add)
+{
+    for (int i = 0; i < P->npics; i++)
+        if (P->pics[i].n == n && !memcmp(P->pics[i].s, s, n))
+            return i;
+    if (!add || n > 0xffff)
+        return -1;
+    if (P->npics == P->cpics) {
+        int c = P->cpics ? P->cpics * 2 : 8;
+        pic_t *g = UIT_REALLOC(P->pics, (size_t)c * sizeof *g);
+        if (!g)
+            return -1;
+        P->pics = g, P->cpics = c;
+    }
+    char *t = UIT_MALLOC(n + 1);
+    if (!t)
+        return -1;
+    memcpy(t, s, n);
+    t[n] = 0;
+    pic_t *p = &P->pics[P->npics];
+    p->s = t, p->n = (uint16_t)n;
+    p->lent = n >= 5 && !memcmp(s, "cart:", 5);
+    p->gen = 0, p->fail_gen = -1, p->none_gen = -1;
+    return P->npics++;
+}
+
+static ent_t *ent_find(pics_t *P, int pi, int w, int h)
+{
+    for (int i = 0; i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        if (E->pic == pi && E->w == w && E->h == h)
+            return E;
+    }
+    return NULL;
+}
+
+static ent_t *ent_add(pics_t *P, int pi, int w, int h)
+{
+    ent_t *E = ent_find(P, pi, w, h);
+    if (E)
+        return E;
+    if (P->nents == P->cents) {
+        int c = P->cents ? P->cents * 2 : 16;
+        ent_t *g = UIT_REALLOC(P->ents, (size_t)c * sizeof *g);
+        if (!g)
+            return NULL;
+        P->ents = g, P->cents = c;
+    }
+    E = &P->ents[P->nents++];
+    memset(E, 0, sizeof *E);
+    E->pic = (int16_t)pi, E->w = (int16_t)w, E->h = (int16_t)h;
+    return E;
+}
+
+static void let_go(pics_t *P, ent_t *E)
+{
+    if (E->px)
+        UIT_FREE(E->px);
+    P->used -= E->bytes;
+    E->px = NULL, E->bytes = 0, E->form = F_NONE;
+}
+
+static int held_count(const pics_t *P)
+{
+    int n = 0;
+    for (int i = 0; i < P->nents; i++)
+        n += P->ents[i].form != F_NONE && P->ents[i].form != F_LENT;
+    return n;
+}
+
+// -- the lender -------------------------------------------------------------------------
+
+// A lent picture's pixels now (its size into E), else NULL: the lender let them go.
+static const uint16_t *lent_px(uit_t *e, ent_t *E)
+{
+    pics_t *P = e->pics;
+    pic_t *p = &P->pics[E->pic];
+    uit_pic_src_t s;
+    memset(&s, 0, sizeof s);
+    e->pics_src(e->pics_ud, p->s, p->n, E->w, E->h, 1, &s);
+    if (s.form != UIT_PIC_LENT || !s.p || s.w <= 0 || s.h <= 0)
+        return NULL;
+    E->pw = (int16_t)s.w, E->ph = (int16_t)s.h;
+    return (const uint16_t *)s.p;
+}
+
+// -- the frame's side -------------------------------------------------------------------
+
+// A frame begins: nothing seen or owed; a picture neither held nor refused forgotten.
+static void pics_begin(pics_t *P)
+{
+    int k = 0;
+    for (int i = 0; i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        E->seen = 0, E->owed = 0;
+        if (E->form != F_NONE || E->refused)
+            P->ents[k++] = *E;
+    }
+    P->nents = k;
+}
+
+static void owe(pics_t *P, ent_t *E)
+{
+    if (!E->owed)
+        E->owed = ++P->seq;
+}
+
+// Picture pi at w x h as a frame draws it: the entry that holds it (its pixels in *px), else NULL
+// and it is owed.
+static ent_t *peek(uit_t *e, int pi, int w, int h, const uint16_t **px)
+{
+    pics_t *P = e->pics;
+    pic_t *p = &P->pics[pi];
+    ent_t *E = ent_add(P, pi, w, h);
+    if (!E)
+        return NULL;
+    E->seen = 1;
+    if (p->lent) {
+        if (E->form == F_LENT) {
+            const uint16_t *got = lent_px(e, E);
+            if (got) {
+                *px = got;
+                return E;
+            }
+            E->form = F_NONE;
+        }
+        if (p->none_gen != (int64_t)e->pics_lender)
+            owe(P, E);
+        return NULL;
+    }
+    if (E->form != F_NONE) {
+        E->tick = ++P->tick;
+        *px = E->px;
+        return E;
+    }
+    if (p->fail_gen != p->gen)
+        owe(P, E);
+    return NULL;
+}
+
+static int shown(uit_t *e, int pi, int w, int h)
+{
+    ent_t *E = ent_find(e->pics, pi, w, h);
+    if (!E || E->form == F_NONE)
+        return 0;
+    return E->form != F_LENT || lent_px(e, E) != NULL;
+}
+
+// The picture held in E drawn over (x, y, w, h) of the frame's canvas, clipped to clip (x, y, w, h),
+// its corners rounded to rad where it is a cover.
+static void draw(uit_t *e, const ent_t *E, const uint16_t *src, const int32_t *r, const int32_t *clip)
+{
+    const moy_ui_sink_t *s = e->sink;
+    if (!s || !src)
+        return;
+    moy_canvas_row_t *row = (moy_canvas_row_t *)s->dst;
+    const int32_t *st = row->st;
+    int dw = (int)st[MOY_ST_W];
+    if (dw <= 0 || !row->px)
+        return;
+    int dh = (int)(row->cap / (uint32_t)dw);
+    int cam_x = (int)st[MOY_ST_CAM_X], cam_y = (int)st[MOY_ST_CAM_Y];
+    int cx0 = clip[0] - cam_x, cy0 = clip[1] - cam_y;
+    int cx1 = cx0 + clip[2], cy1 = cy0 + clip[3];
+    cx0 = cx0 > st[MOY_ST_CX0] ? cx0 : (int)st[MOY_ST_CX0];
+    cy0 = cy0 > st[MOY_ST_CY0] ? cy0 : (int)st[MOY_ST_CY0];
+    cx1 = cx1 < st[MOY_ST_CX1] ? cx1 : (int)st[MOY_ST_CX1];
+    cy1 = cy1 < st[MOY_ST_CY1] ? cy1 : (int)st[MOY_ST_CY1];
+    if (cx0 >= cx1 || cy0 >= cy1)
+        return;
+    int x = r[0], y = r[1], w = r[2], h = r[3], rad = r[9];
+    int pw = E->pw, ph = E->ph;
+    size_t scap = (size_t)pw * (size_t)ph;
+    const moy_ui_depth_t *dp = moy_ui_depth();
+    int stepped = rad && dp && dp->stepped;
+    switch (E->form) {
+    case F_COVER:
+    case F_LENT:
+        mg_cover(row->px, row->cap, dw, x, y, w, h, src, scap, pw, 0, 0, pw, ph, rad, stepped,
+                 cam_x, cam_y, cx0, cy0, cx1, cy1);
+        break;
+    case F_LAYER:
+        mg_blit565_resize(row->px, row->cap, dw, dh, x - cam_x, y - cam_y, w, h, src, scap, pw, ph,
+                          cx0, cy0, cx1, cy1);
+        break;
+    case F_CLEAR:               // its corner's colour left out: the tile under it shows there
+        mg_blit565(row->px, row->cap, dw, dh, x + fdiv2(w - pw) - cam_x, y + fdiv2(h - ph) - cam_y,
+                   src, scap, pw, ph, src[0], cx0, cy0, cx1, cy1);
+        break;
+    case F_BMP:                 // a drawing: centred in its tile at its own aspect
+        mg_cover(row->px, row->cap, dw, x + fdiv2(w - pw), y + fdiv2(h - ph), pw, ph, src, scap, pw,
+                 0, 0, pw, ph, 0, 0, cam_x, cam_y, cx0, cy0, cx1, cy1);
+        break;
+    }
+}
+
+// The node's size it decodes at (moy_uitree.h's uit_pic_fn): NULL where it never drew.
+static int16_t *node_wh(pics_t *P, int node, int grow)
+{
+    if (node < 0)
+        return NULL;
+    if (node >= P->nwh) {
+        if (!grow)
+            return NULL;
+        int c = node + 16;
+        int16_t (*g)[2] = UIT_REALLOC(P->wh, (size_t)c * sizeof *g);
+        if (!g)
+            return NULL;
+        for (int i = P->nwh; i < c; i++)
+            g[i][0] = g[i][1] = -1;
+        P->wh = g, P->nwh = c;
+    }
+    return P->wh[node];
+}
+
+static pics_t *made(uit_t *e)
+{
+    if (!e->pics && e->pics_src) {
+        e->pics = UIT_MALLOC(sizeof(pics_t));
+        if (e->pics)
+            memset(e->pics, 0, sizeof(pics_t));
+    }
+    return e->pics;
+}
+
+static int pics_fn(void *ud, int node, const char *pic, size_t n, const int32_t *r)
+{
+    uit_t *e = (uit_t *)ud;
+    pics_t *P = made(e);
+    if (!P)
+        return 0;
+    int pi = pic_find(P, pic, n, 1);
+    if (pi < 0)
+        return 0;
+    int16_t *wh = node_wh(P, node, r != NULL);
+    if (!r)
+        return wh && wh[0] >= 0 && shown(e, pi, wh[0], wh[1]) ? P->pics[pi].gen + 1 : 0;
+    if (wh) {
+        if (r[8] & 2) {
+            if (wh[0] != r[10] || wh[1] != r[11])
+                wh[0] = (int16_t)r[10], wh[1] = (int16_t)r[11];
+        } else if (!r[8] && (wh[0] != r[2] || wh[1] != r[3])) {
+            wh[0] = (int16_t)r[2], wh[1] = (int16_t)r[3];
+        }
+    }
+    int qw = wh && wh[0] >= 0 ? wh[0] : r[2], qh = wh && wh[0] >= 0 ? wh[1] : r[3];
+    const uint16_t *px = NULL;
+    ent_t *E = peek(e, pi, qw, qh, &px);
+    if (!E)
+        return 0;
+    draw(e, E, px, r, r + 4);
+    return 1;
+}
+
+// -- decoding ---------------------------------------------------------------------------
+
+typedef struct {
+    const uint8_t *p;
+    size_t n, at;
+} mem_rd_t;
+
+static int mem_read(void *ctx, uint8_t *buf, size_t n)
+{
+    mem_rd_t *m = (mem_rd_t *)ctx;
+    size_t k = m->n - m->at < n ? m->n - m->at : n;
+    memcpy(buf, m->p + m->at, k);
+    m->at += k;
+    return (int)k;
+}
+
+// The letterbox: a pw x ph picture's size standing whole in a w x h tile.
+static void letterbox(int pw, int ph, int *w, int *h)
+{
+    int fw = *w, fh = (int)((int64_t)ph * *w / pw);
+    if (fh > *h)
+        fw = (int)((int64_t)pw * *h / ph), fh = *h;
+    *w = fw > 1 ? fw : 1, *h = fh > 1 ? fh : 1;
+}
+
+// A sw x sh picture of indices cover-sampled into dst (dw x dh): moy_img_stream_cover's formula.
+static void cover_idx(const uint8_t *src, int sw, int sh, uint8_t *dst, int dw, int dh)
+{
+    uint32_t w = (uint32_t)sw, h = (uint32_t)sh, cw, ch, sx0, sy0;
+    if ((uint64_t)w * (uint32_t)dh > (uint64_t)h * (uint32_t)dw) {
+        ch = h, cw = (uint32_t)((uint64_t)h * (uint32_t)dw / (uint32_t)dh), cw = cw ? cw : 1u;
+        sx0 = (w - cw) / 2u, sy0 = 0;
+    } else {
+        cw = w, ch = (uint32_t)((uint64_t)w * (uint32_t)dh / (uint32_t)dw), ch = ch ? ch : 1u;
+        sx0 = 0, sy0 = (h - ch) / 2u;
+    }
+    for (int y = 0; y < dh; y++) {
+        const uint8_t *row = src + (size_t)(sy0 + (uint32_t)((uint64_t)(uint32_t)y * ch / (uint32_t)dh)) * w + sx0;
+        for (int x = 0; x < dw; x++)
+            dst[(size_t)y * (size_t)dw + (size_t)x] = row[(uint64_t)(uint32_t)x * cw / (uint32_t)dw];
+    }
+}
+
+// Indices baked to RGB565 in the console palette: the pixels, or NULL with no memory.
+static uint16_t *bake(const uint8_t *idx, size_t n)
+{
+    uint16_t *px = UIT_MALLOC(n ? n * 2 : 2);
+    if (!px)
+        return NULL;
+    uint16_t pal[64];
+    palette(pal);
+    for (size_t i = 0; i < n; i++)
+        px[i] = idx[i] < 64 ? pal[idx[i]] : 0;
+    return px;
+}
+
+enum { D_OK = 0, D_FAIL = 1, D_ROOM = 2 };
+
+static int decode_png(ent_t *E, const uint8_t *raw, size_t n, char *why, size_t wn)
+{
+    int side = MOY_PNG_SIDE, big = E->w > E->h ? E->w : E->h;
+    while (side / 2 >= big && MOY_PNG_SIDE / (side / 2) <= 8)
+        side /= 2;
+    if (!moy_png_begin || !moy_png_rows) {
+        snprintf(why, wn, "not a cover PNG");
+        return D_FAIL;
+    }
+    void *work = UIT_MALLOC(MOY_PNG_WORK);
+    size_t out_n = (size_t)side * (size_t)side * 2u;
+    uint16_t *out = UIT_MALLOC(out_n);
+    int rc = D_ROOM;
+    if (work && out) {
+        int fmt = moy_gfx_swapped ? MOY_PNG_RGB565_SW : MOY_PNG_RGB565;
+        rc = moy_png_begin(work, MOY_PNG_WORK, raw, n, MOY_PNG_SIDE / side, fmt, NULL, 0) == 1 &&
+             moy_png_rows(work, raw, n, (uint8_t *)out, out_n, side) == 1 ? D_OK : D_FAIL;
+        if (rc == D_FAIL)
+            snprintf(why, wn, "not a cover PNG");
+    }
+    UIT_FREE(work);
+    if (rc != D_OK) {
+        UIT_FREE(out);
+        return rc;
+    }
+    E->form = F_COVER, E->pw = E->ph = (int16_t)side, E->px = out, E->bytes = (uint32_t)out_n;
+    return D_OK;
+}
+
+static int decode_moyimg(ent_t *E, const uint8_t *raw, size_t n, char *why, size_t wn)
+{
+    snprintf(why, wn, "not a picture");
+    if (!moy_img_stream_size || !moy_img_stream_head || !moy_img_stream_cover)
+        return D_FAIL;
+    size_t sn = moy_img_stream_size();
+    void *st = UIT_MALLOC(sn);
+    if (!st)
+        return D_ROOM;
+    mem_rd_t m = {raw, n, 0};
+    uint32_t pw = 0, ph = 0;
+    int rc = D_FAIL;
+    uint8_t *row = NULL, *idx = NULL;
+    if (moy_img_stream_head(st, mem_read, &m, &pw, &ph) == MOY_IMG_OK && pw && ph &&
+        pw <= DRAW_W_MAX && ph <= DRAW_H_MAX) {
+        int w = E->w, h = E->h;
+        letterbox((int)pw, (int)ph, &w, &h);
+        row = UIT_MALLOC(pw);
+        idx = UIT_MALLOC((size_t)w * (size_t)h);
+        if (!row || !idx) {
+            rc = D_ROOM;
+        } else if (moy_img_stream_cover(st, row, idx, (uint32_t)w, (uint32_t)h) == MOY_IMG_OK) {
+            uint16_t *px = bake(idx, (size_t)w * (size_t)h);
+            if (px) {
+                E->form = F_BMP, E->pw = (int16_t)w, E->ph = (int16_t)h, E->px = px;
+                E->bytes = (uint32_t)w * (uint32_t)h * 2u;
+                rc = D_OK;
+            } else {
+                rc = D_ROOM;
+            }
+        }
+    }
+    UIT_FREE(row);
+    UIT_FREE(idx);
+    UIT_FREE(st);
+    return rc;
+}
+
+static int decode_idx(ent_t *E, const uint8_t *src, int sw, int sh)
+{
+    int w = E->w, h = E->h;
+    letterbox(sw, sh, &w, &h);
+    uint8_t *idx = UIT_MALLOC((size_t)w * (size_t)h);
+    if (!idx)
+        return D_ROOM;
+    cover_idx(src, sw, sh, idx, w, h);
+    uint16_t *px = bake(idx, (size_t)w * (size_t)h);
+    UIT_FREE(idx);
+    if (!px)
+        return D_ROOM;
+    E->form = F_BMP, E->pw = (int16_t)w, E->ph = (int16_t)h, E->px = px;
+    E->bytes = (uint32_t)w * (uint32_t)h * 2u;
+    return D_OK;
+}
+
+// What the front answered for E, decoded into it: D_OK, D_FAIL (why), D_ROOM (no memory).
+static int decode(ent_t *E, const uit_pic_src_t *s, char *why, size_t wn)
+{
+    switch (s->form) {
+    case UIT_PIC_BYTES: {
+        const uint8_t *raw = (const uint8_t *)s->p;
+        if (raw && s->n >= 8 && !memcmp(raw, "\x89PNG\r\n\x1a\n", 8))
+            return decode_png(E, raw, s->n, why, wn);
+        return decode_moyimg(E, raw, raw ? s->n : 0, why, wn);
+    }
+    case UIT_PIC_IDX:
+        if (!s->p || s->w <= 0 || s->h <= 0) {
+            snprintf(why, wn, "not a picture");
+            return D_FAIL;
+        }
+        return decode_idx(E, (const uint8_t *)s->p, s->w, s->h);
+    case UIT_PIC_RGB: {
+        if (!s->p || s->w != E->w || s->h != E->h) {
+            snprintf(why, wn, "not drawn at %dx%d", E->w, E->h);
+            return D_FAIL;
+        }
+        size_t nb = (size_t)E->w * (size_t)E->h * 2u;
+        uint16_t *px = UIT_MALLOC(nb);
+        if (!px)
+            return D_ROOM;
+        memcpy(px, s->p, nb);
+        E->form = s->clear ? F_CLEAR : F_LAYER, E->pw = E->w, E->ph = E->h, E->px = px;
+        E->bytes = (uint32_t)nb;
+        return D_OK;
+    }
+    default:
+        snprintf(why, wn, "%s", s->why[0] ? s->why : "none");
+        return D_FAIL;
+    }
+}
+
+// -- the idle side ----------------------------------------------------------------------
+
+static uint32_t view_of(const pics_t *P)
+{
+    uint32_t v = 0x9e3779b9u;
+    for (int i = 0; i < P->nents; i++) {
+        const ent_t *E = &P->ents[i];
+        if (E->seen)
+            v += ((uint32_t)E->pic * 2654435761u) ^ ((uint32_t)E->w << 16 | (uint16_t)E->h) * 40503u;
+    }
+    return v;
+}
+
+// Room for n bytes: the least recently drawn picture out of view let go first; one in view never
+// is, so a budget the view overfills keeps the rest veiled rather than thrash.
+static int room(uit_t *e, uint32_t n)
+{
+    pics_t *P = e->pics;
+    while (P->used + n > e->pics_budget) {
+        ent_t *old = NULL;
+        for (int i = 0; i < P->nents; i++) {
+            ent_t *E = &P->ents[i];
+            if (E->form != F_NONE && E->form != F_LENT && !E->seen && (!old || E->tick < old->tick))
+                old = E;
+        }
+        if (!old)
+            return 0;
+        uint32_t b = old->bytes;
+        let_go(P, old);
+        P->stats[UIT_PICS_EVICTED]++;
+        uit_trace(e, "image", "", "%s %dx%d evicted (least recently drawn, out of view), %u bytes back",
+                  P->pics[old->pic].s, old->w, old->h, (unsigned)b);
+    }
+    return 1;
+}
+
+static ent_t *first_owed(pics_t *P)
+{
+    ent_t *best = NULL;
+    for (int i = 0; i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        if (E->owed && !E->refused && (!best || E->owed < best->owed))
+            best = E;
+    }
+    return best;
+}
+
+static void refuse(uit_t *e, ent_t *E, const char *what)
+{
+    pics_t *P = e->pics;
+    if (!E->refused) {
+        E->refused = 1;
+        P->stats[UIT_PICS_REFUSED]++;
+        uit_trace(e, "image", "", "%s %dx%d not kept: %s (%u of %u bytes)", P->pics[E->pic].s, E->w, E->h,
+                  what, (unsigned)P->used, (unsigned)e->pics_budget);
+    }
+}
+
+int uit_pics_step(uit_t *e)
+{
+    pics_t *P = e->pics;
+    if (!P)
+        return 0;
+    uint32_t view = view_of(P);
+    if (view != P->refused_view) {
+        for (int i = 0; i < P->nents; i++)
+            P->ents[i].refused = 0;
+        P->refused_view = view;
+    }
+    ent_t *E = first_owed(P);
+    if (!E)
+        return 0;
+    E->owed = 0;
+    int pi = E->pic, w = E->w, h = E->h;
+    pic_t *p = &P->pics[pi];
+    uit_pic_src_t s;
+    memset(&s, 0, sizeof s);
+    e->pics_src(e->pics_ud, p->s, p->n, w, h, 0, &s);
+    E = ent_find(P, pi, w, h);          // the front's call may have moved the tables
+    p = &P->pics[pi];
+    if (!E)
+        return 0;
+    if (p->lent) {
+        // a slice of the cover's build in the lender: held once it has it; a build in flight stays
+        // owed; a cart with none is not asked again until the lender moves
+        if (s.form == UIT_PIC_LENT && s.p && s.w > 0 && s.h > 0) {
+            E->form = F_LENT, E->pw = (int16_t)s.w, E->ph = (int16_t)s.h, E->tick = ++P->tick;
+            p->gen++;
+            uit_pics_moved(e);
+            return 1;
+        }
+        if (s.form == UIT_PIC_WAIT) {
+            E->owed = ++P->seq;
+            return 0;
+        }
+        p->none_gen = (int64_t)e->pics_lender;
+        P->stats[UIT_PICS_FAILED]++;
+        uit_trace(e, "image", "", "%s has no cover", p->s);
+        return 0;
+    }
+    if (s.form == UIT_PIC_WAIT) {
+        E->owed = ++P->seq;
+        return 0;
+    }
+    char why[96];
+    why[0] = 0;
+    ent_t got;
+    memset(&got, 0, sizeof got);
+    got.w = (int16_t)w, got.h = (int16_t)h;
+    int rc = decode(&got, &s, why, sizeof why);
+    if (rc == D_FAIL) {
+        p->fail_gen = p->gen;
+        P->stats[UIT_PICS_FAILED]++;
+        uit_trace(e, "image", "", "%s %dx%d failed: %s", p->s, w, h, why);
+        uit_pics_moved(e);
+        return 1;
+    }
+    if (rc == D_ROOM) {
+        refuse(e, E, "no memory for it");
+        return 0;
+    }
+    if (!room(e, got.bytes)) {
+        UIT_FREE(got.px);
+        refuse(e, E, "the pictures in view fill the budget");
+        return 0;
+    }
+    E = ent_find(P, pi, w, h);
+    E->form = got.form, E->pw = got.pw, E->ph = got.ph, E->px = got.px, E->bytes = got.bytes;
+    E->tick = ++P->tick;
+    P->used += got.bytes;
+    P->stats[UIT_PICS_DECODED]++;
+    uit_trace(e, "image", "", "%s %dx%d decoded, %u bytes (cache %d, %u of %u bytes)", p->s, w, h,
+              (unsigned)got.bytes, held_count(P), (unsigned)P->used, (unsigned)e->pics_budget);
+    uit_pics_moved(e);
+    return 1;
+}
+
+int uit_pics_owed(const uit_t *e)
+{
+    const pics_t *P = e->pics;
+    if (!P)
+        return 0;
+    for (int i = 0; i < P->nents; i++)
+        if (P->ents[i].owed && !P->ents[i].refused)
+            return 1;
+    return 0;
+}
+
+// -- the front's calls ------------------------------------------------------------------
+
+int uit_pics_card(uit_t *e, int node, const char *pic, size_t n, const int32_t *r)
+{
+    return pics_fn(e, node, pic, n, r);
+}
+
+int uit_pics_on(uit_t *e, uit_pic_src_fn src, void *ud, uint32_t budget)
+{
+    e->pics_src = src, e->pics_ud = ud, e->pics_budget = budget;
+    uit_on_pic(e, pics_fn, e);
+    return 0;
+}
+
+void uit_pics_free(uit_t *e)
+{
+    pics_t *P = e->pics;
+    if (!P)
+        return;
+    for (int i = 0; i < P->nents; i++)
+        UIT_FREE(P->ents[i].px);
+    for (int i = 0; i < P->npics; i++)
+        UIT_FREE(P->pics[i].s);
+    UIT_FREE(P->ents);
+    UIT_FREE(P->pics);
+    UIT_FREE(P->wh);
+    UIT_FREE(P);
+    e->pics = NULL;
+}
+
+void uit_pics_frame(uit_t *e)
+{
+    if (e->pics && e->pic_fn == pics_fn)
+        pics_begin(e->pics);
+}
+
+void uit_pics_budget(uit_t *e, uint32_t budget)
+{
+    e->pics_budget = budget;
+}
+
+void uit_pics_lender(uit_t *e, uint32_t gen)
+{
+    e->pics_lender = gen;
+}
+
+int uit_pics_changed(uit_t *e, const char *pic, size_t n)
+{
+    pics_t *P = e->pics;
+    if (!P)
+        return 0;
+    int pi = pic_find(P, pic, n, 0);
+    if (pi < 0)
+        return 0;
+    P->pics[pi].gen++;
+    int held = 0;
+    for (int i = 0; i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        if (E->pic == pi && E->form != F_NONE && E->form != F_LENT) {
+            let_go(P, E);
+            held = 1;
+        }
+    }
+    if (held)
+        uit_pics_moved(e);
+    return held;
+}
+
+int uit_pics_ask(uit_t *e, const char *pic, size_t n, int w, int h)
+{
+    if (!made(e))
+        return 0;
+    int pi = pic_find(e->pics, pic, n, 1);
+    const uint16_t *px = NULL;
+    return pi >= 0 && peek(e, pi, w, h, &px) != NULL;
+}
+
+int uit_pics_held(const uit_t *e, const char *pic, size_t n, int w, int h, int32_t out[4])
+{
+    pics_t *P = e->pics;
+    int pi = P ? pic_find(P, pic, n, 0) : -1;
+    const ent_t *E = pi >= 0 ? ent_find(P, pi, w, h) : NULL;
+    if (!E || E->form == F_NONE)
+        return 0;
+    out[0] = E->pw, out[1] = E->ph, out[2] = (int32_t)E->bytes, out[3] = E->px ? E->px[0] : 0;
+    return 1;
+}
+
+int uit_pics_sizes(const uit_t *e, int32_t *out, int cap)
+{
+    const pics_t *P = e->pics;
+    int k = 0;
+    for (int i = 0; P && i < P->nwh && k < cap; i++) {
+        if (P->wh[i][0] < 0)
+            continue;
+        int dup = 0;
+        for (int j = 0; j < k && !dup; j++)
+            dup = out[2 * j] == P->wh[i][0] && out[2 * j + 1] == P->wh[i][1];
+        if (!dup)
+            out[2 * k] = P->wh[i][0], out[2 * k + 1] = P->wh[i][1], k++;
+    }
+    return k;
+}
+
+void uit_pics_stats(const uit_t *e, int32_t out[UIT_PICS_N])
+{
+    const pics_t *P = e->pics;
+    memset(out, 0, UIT_PICS_N * sizeof *out);
+    out[UIT_PICS_BUDGET] = (int32_t)e->pics_budget;
+    if (!P)
+        return;
+    memcpy(out, P->stats, sizeof P->stats);
+    out[UIT_PICS_USED] = (int32_t)P->used;
+    out[UIT_PICS_BUDGET] = (int32_t)e->pics_budget;
+    out[UIT_PICS_HELD] = held_count(P);
+}

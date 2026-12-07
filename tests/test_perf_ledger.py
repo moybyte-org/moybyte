@@ -246,3 +246,30 @@ def test_a_zero_is_a_row_of_the_zeros_tables_only(records, tmp_path):
     assert rows["zero improv join"][2] == "-"
     assert "zero improv join: not taken" in text.split("## The Zeros", 1)[1]
     assert "### tdeck" in text.split("## The Zeros", 1)[0]
+
+
+def test_the_boot_animation_is_its_own_table_and_never_a_cart(records, tmp_path):
+    """A record's `boot anim` metrics are the boot animation's table, never a
+    cart's row (`boot anim fps` ends as a cart's fps does); one that played
+    none is dashes with the reason under the table."""
+    anim = {"fps": 35.7, "dropped": 10, "gap_ms_max": 57, "draw_us_max": 56460,
+            "draw_us_avg": 20131}
+    pp.append(rec("tdeck", "cccc3333", "2026-11-15T12:00:00",
+                  **dict(pp.boot_anim_metrics(anim), **{"Brick Siege fps": fps(60.0)})),
+              str(records / "tdeck.jsonl"))
+    r = rec("p4", "cccc3333", "2026-11-15T12:30:00",
+            **dict(pp.boot_anim_metrics(None), **{"Brick Siege fps": fps(61.0)}))
+    r["conditions"]["boot_anim"] = "none played: Settings' Boot animation is off"
+    pp.append(r, str(records / "p4.jsonl"))
+    _, text = write(records, tmp_path)
+    carts = [c[0] for c in table(text, "Carts", "tdeck")[2:]]
+    assert "Brick Siege" in carts and "boot anim" not in carts
+    rows = {r[0]: r for r in table(text, "The boot animation", "tdeck")[2:]}
+    assert list(rows) == ["boot anim %s" % n for n, *_ in pp.BOOT_ANIM_SPEC]
+    assert rows["boot anim fps"][1:] == ["fps", "35.7"]
+    assert rows["boot anim dropped"][1:] == ["frames", "10"]
+    assert rows["boot anim gap"][1:] == ["ms", "57.0"]
+    assert rows["boot anim draw avg"][1:] == ["us", "20131"]
+    p4 = text.split("## The boot animation", 1)[1].split("### p4", 1)[1]
+    assert {r[2] for r in table(text, "The boot animation", "p4")[2:]} == {"-"}
+    assert "Settings' Boot animation is off" in p4

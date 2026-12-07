@@ -18,7 +18,7 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 """
 
 from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, SUPER as _SUPER, MODS_AT as _MODS_AT
-from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN
+from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN, KEY_LEFT as _KEY_LEFT, KEY_RIGHT as _KEY_RIGHT
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from editor_app import COMMIT_TABS, THEME_TABS
@@ -37,6 +37,7 @@ class InputRouter:
         self.ws = ws
 
     _start_down = 0               # when the console's key went down; 0: not armed
+    _start_chord = False          # it stepped the screens and is still held
     _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
     _press_ev = 0                 # this frame's key event where it is new, else 0
     _sec = 0                      # the secondary button held last frame
@@ -46,7 +47,8 @@ class InputRouter:
 
     def handle_input(self):
         """Two fingers read first (`TwoFingers.frame`: the wheel and the
-        zoom they make, the press they take), then the frame's keys, routed
+        zoom they make, the press they take), and a sideways swipe along the
+        top bar (`Screens.swipe`), then the frame's keys, routed
         (`_route_keys`), between two looks at the keyboard's mode
         (`InputPolicy.sync`, a change applied, nothing done otherwise): before, for what the last frame's draw moved (a field
         focused, a cart's `textmode()`), so the surface reads its keys in its
@@ -54,6 +56,10 @@ class InputRouter:
         surface is swallowed by the switch."""
         ws = self.ws
         ws.fingers.frame()
+        scr = ws.screens
+        p = ws.pointer
+        if scr.swiping or (p is not None and p.click):
+            scr.swipe()                 # a frame with no press and no swipe asks nothing
         policy = ws.input_policy
         policy.sync()
         self._route_keys()
@@ -100,7 +106,10 @@ class InputRouter:
         # held START_HOLD_MS it opens the task manager, and its release is
         # spent. Another key going down while it is held spends it too (a
         # chord), as the host's Super does. On a T-Deck a tap inside a field
-        # is its cancel (`InputPolicy.cancel`).
+        # is its cancel (`InputPolicy.cancel`). Held with a tab key (a pad's
+        # L or R types one) it steps the screens (`Screens.step`), and each
+        # tab key after, while it stays held, steps again; held with
+        # Backspace it is back (`_start_step`).
         # The on-screen keyboard's grid takes a gamepad's buttons while it
         # shows, Start (its Enter) and Select (its Hide) included.
         if ws.osk.handle_keys(i):
@@ -111,8 +120,17 @@ class InputRouter:
                 return                  # the desk Editor's Select+Start: Play
             self._start_down = _ticks_ms() or 1
             return
+        if self._start_chord:
+            if i.held("start"):
+                self._start_step(i)
+                return
+            self._start_chord = False
         if self._start_down:
             if i.held("start"):
+                if self._start_step(i):
+                    self._start_down = 0
+                    self._start_chord = True
+                    return
                 if i.last_key or i.any_pressed():
                     self._start_down = 0        # a chord: the key does nothing
                 elif _ticks_diff(_ticks_ms(), self._start_down) >= START_HOLD_MS:
@@ -124,7 +142,7 @@ class InputRouter:
                 if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
                     ws.system_key()
                 return
-        if self._alt_tab(i) or self._window_key(i):
+        if self._alt_tab(i) or self._window_key(i) or (i.typed == 0x08 and self._backspace(i)):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -845,10 +863,41 @@ class InputRouter:
         i.spend_edges()
         return True
 
+    def _start_step(self, i):
+        """The console's key held with a tab key (`_tab_key`: a pad's L or
+        R, Q or E): the screen before or after (`Screens.step`); held with
+        Backspace, back (`InputPolicy.back`), inside text too, where
+        Backspace types (the T-Deck's Mic+Backspace). True where it took the
+        frame's keys."""
+        if i.typed == 0x08 and not i.cart_keys:
+            self.ws.input_policy.back()
+            i.spend_edges()
+            return True
+        d = self._tab_key(i)
+        if not d:
+            return False
+        self.ws.screens.step(d)
+        i.spend_edges()
+        return True
+
+    def _backspace(self, i):
+        """Backspace is back wherever no text is typed, on every keyboard
+        (owner, 2026-12-06): `InputPolicy.back`, the bar's chevron's, Esc's
+        and a pad's B's step; a game holding the keys keeps it, as it keeps
+        B, and so does a surface whose page takes it (`Layer.takes_char`: an
+        action's `chars="\\b"`, Calc's digit delete). True where it took the
+        frame's keys. Asked only where the frame typed it."""
+        if i.text_mode or i.cart_keys or self.ws.input_policy.takes_backspace():
+            return False
+        self.ws.input_policy.back()
+        i.spend_edges()
+        return True
+
     def _window_key(self, i):
         """Super+Up, Super+Down and Super+W, before any layer: the focused
         desk window full screen, back or minimised, and closed
-        (`WindowedWM.window_key`), on every keyboard with a Super (a
+        (`WindowedWM.window_key`); Super+Left and Super+Right the screen
+        before or after (`Screens.step`), on every tier, on every keyboard with a Super (a
         board's, the host's, and the browser page's in its own fullscreen,
         whose keyboard lock gives it Super). On a press, as `_alt_tab`
         reads one. True where it took the frame's keys."""
@@ -856,6 +905,10 @@ class InputRouter:
         if not ev or (ev >> _MODS_AT) & 0xFF != _SUPER:
             return False
         code = ev & 0xFFFF
+        if code == _KEY_LEFT or code == _KEY_RIGHT:
+            self.ws.screens.step(-1 if code == _KEY_LEFT else 1)
+            i.spend_edges()
+            return True
         verb = ("up" if code == _KEY_UP else "down" if code == _KEY_DOWN
                 else "close" if code in (0x77, 0x57) else None)
         if verb is None or not self.ws.wm.window_key(verb):

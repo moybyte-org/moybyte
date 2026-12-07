@@ -155,7 +155,7 @@ def test_wifi_off_offers_the_wifi_page_and_looks_again_on_the_way_back(tmp_path)
     assert app.phase == "nowifi"
     assert app._current_verbs() == ("TRY AGAIN", "WIFI")
     assert _focus(app) == gc.vid("WIFI"), "Wi-Fi is the verb that goes on"
-    assert ws.wifi_icon_kind() == "wifi_off"
+    assert ws.wifi_state() != 3               # bar_ui.WIFI_LINKED: no link
     _press(ws, app, "a")
     assert app._away and app._inst.wifi_open()
     assert ws.settings_layer.showing("wifi")

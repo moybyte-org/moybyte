@@ -1,4 +1,4 @@
-"""One timer scheduler and one Lua `moybyte` table (docs/refactor_2026-11.md,
+"""One timer scheduler and one Lua `moybyte` table (docs/history/refactor_2026-11.md,
 decision 1): every tier's timer is a row of the kernel's table
 (native/moy_kernel/moy_evq.h, TIMERS), a Lua app's run and a Lua service hold
 one C table (native/moycore/moycore_moybyte.h) over one sandbox

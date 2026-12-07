@@ -1735,6 +1735,16 @@ static mp_obj_t ui_hint_input(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_input_obj, 0, 1, ui_hint_input);
 
+// hint_text([on]) -> on: whether the hints draw the keys an action has
+// inside text (moy_ui_hint_text); set when `on` is given.
+static mp_obj_t ui_hint_text(size_t n_args, const mp_obj_t *a) {
+    if (n_args > 0) {
+        moy_ui_set_hint_text(mp_obj_is_true(a[0]));
+    }
+    return mp_obj_new_bool(moy_ui_hint_text());
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_text_obj, 0, 1, ui_hint_text);
+
 // hint_keys(input, action) -> str: the keys input `input` does hint action
 // `action` with (moy_ui_hint_keys), "" where it has none or names no action.
 static mp_obj_t ui_hint_keys(mp_obj_t input, mp_obj_t action) {
@@ -2919,35 +2929,38 @@ static mp_obj_t ui_api_view(mp_obj_t ctx) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_view_obj, ui_api_view);
 
+static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what);
+
 // api_lag_note(ctx, hist, bands, f, kind): frame f's slot of the lag history
-// `hist`, writable int32 words in slots of 2 + 2 * bands, from the pass begun
-// last (moy_ui_api_lag_note)
+// `hist`, writable int32 words in slots of MOY_UI_LAG_SLOT(bands), from the
+// pass begun last (moy_ui_api_lag_note)
 static mp_obj_t ui_api_lag_note(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t b;
     mp_get_buffer_raise(args[1], &b, MP_BUFFER_WRITE);
     int bands = mp_obj_get_int(args[2]);
-    int slots = (int)(b.len / (sizeof(int32_t) * (size_t)(2 + 2 * bands)));
+    int slots = (int)(b.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
     moy_ui_api_lag_note(ctx_of(args[0]), (int32_t *)b.buf, slots, bands,
                         mp_obj_get_int(args[3]), mp_obj_get_int(args[4]));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_note_obj, 5, 5, ui_api_lag_note);
 
-// api_lag(hist, bands, f, n, out) -> the bands the buffer frame f paints lags
-// by into `out` (writable int32 pairs), their count, -1 where it lags
-// otherwise (moy_ui_api_lag)
+// api_lag(hist, bands, f, n, r, out) -> the bands the buffer frame f paints
+// lags by inside R `r` (int32 x, y, w, h) into `out` (writable int32 pairs),
+// their count, -1 where it lags otherwise (moy_ui_api_lag)
 static mp_obj_t ui_api_lag(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t h, o;
     mp_get_buffer_raise(args[0], &h, MP_BUFFER_READ);
-    mp_get_buffer_raise(args[4], &o, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(args[5], &o, MP_BUFFER_WRITE);
     int bands = mp_obj_get_int(args[1]);
-    int slots = (int)(h.len / (sizeof(int32_t) * (size_t)(2 + 2 * bands)));
+    int slots = (int)(h.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
+    const int32_t *r = words_of(args[4], 4, 0, MP_ERROR_TEXT("r: 4 words"));
     return MP_OBJ_NEW_SMALL_INT(moy_ui_api_lag((const int32_t *)h.buf, slots, bands,
                                                mp_obj_get_int(args[2]), mp_obj_get_int(args[3]),
-                                               (int32_t *)o.buf,
+                                               r, (int32_t *)o.buf,
                                                (int)(o.len / (2 * sizeof(int32_t)))));
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_obj, 5, 5, ui_api_lag);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_obj, 6, 6, ui_api_lag);
 
 // int32 words of `o`, at least `n` of them, writable where `w`
 static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what) {
@@ -3143,6 +3156,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_hints), MP_ROM_PTR(&ui_hints_obj) },
     { MP_ROM_QSTR(MP_QSTR_input), MP_ROM_PTR(&ui_input_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_input), MP_ROM_PTR(&ui_hint_input_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hint_text), MP_ROM_PTR(&ui_hint_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_keys), MP_ROM_PTR(&ui_hint_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_status), MP_ROM_PTR(&ui_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_btn), MP_ROM_PTR(&ui_game_btn_obj) },

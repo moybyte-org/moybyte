@@ -194,8 +194,45 @@ def test_an_unbound_global_marks_its_line(tmp_path):
            / "main.py").read_text()
     ws = _make_ws_with_cart(tmp_path, src)
     ws.frame(1 / 30)
-    assert ws.cart_error and "ballx" in ws.cart_error
+    # The error says what to do (#87).
+    assert ws.cart_error == ("`ballx` is changed inside `step`: "
+                             "add `global ballx` at the top of `step`")
     assert ws.run.player.crash_line == 7
+
+
+def test_the_unbound_hint_reads_the_source_where_the_error_names_nothing():
+    # MicroPython's error names no variable: the hint finds it from the line
+    # and the function around it, and a true local read early keeps its text.
+    from runtime import player_fit
+    mp = "NameError: local variable referenced before assignment"
+    src = ("score = 0\nx, y = 1, 2\n\ndef _update(dt):\n    if btn('a'):\n"
+           "        score += 1\n    x = y\n\ndef f():\n    print(n)\n    n = 1\n")
+    assert player_fit._unbound_hint(mp, src, 6) == (
+        "`score` is changed inside `_update`: add `global score` at the top of `_update`")
+    assert player_fit._unbound_hint(mp, src, 7).startswith("`x` is changed inside `_update`")
+    assert player_fit._unbound_hint(mp, src, 10) == mp
+    assert player_fit._unbound_hint("TypeError: x", src, 6) == "TypeError: x"
+    cp = "UnboundLocalError: cannot access local variable 'score' where it is not associated with a value"
+    assert player_fit._unbound_hint(cp, src, 6).startswith("`score` is changed")
+
+
+def test_the_starter_cart_runs_and_its_global_line_is_what_it_needs(tmp_path):
+    # The Python starter (moy_carts.NEW_TEMPLATE) plays clean; without the
+    # `global` line in _update, it dies naming the line and what to add.
+    from runtime import moy_carts
+    src = moy_carts.NEW_TEMPLATE["src"]
+    ws = _make_ws_with_cart(tmp_path, src)
+    for _ in range(5):
+        ws.frame(1 / 30)
+    assert ws.cart_error is None
+    lines = src.split("\n")
+    gl = [i for i, ln in enumerate(lines) if ln.strip().startswith("global")][1]
+    broken = "\n".join(lines[:gl] + lines[gl + 1:])
+    ws = _make_ws_with_cart(tmp_path / "b", broken)
+    ws.frame(1 / 30)
+    # no key held: the first name read before _update binds it is `x`
+    assert ws.cart_error == ("`x` is changed inside `_update`: "
+                             "add `global x` at the top of `_update`"), ws.cart_error
 
 
 def test_clean_cart_has_no_crash_line(tmp_path):

@@ -475,6 +475,13 @@ why = """
 The SPI-panel backend of the S3 handhelds. This board has no panel."""
 
 [[native.shared.deny]]
+module = "moy_usb"
+why = """
+The USB host (native/moy_usb): its pads and keyboards are a console's input,
+and this board has none (moy_input is denied); its USB is the cable the
+browser provisions it over."""
+
+[[native.shared.deny]]
 module = "moy_usbdisk"
 why = "No card: the store is the internal flash, and USB is the board's link."
 

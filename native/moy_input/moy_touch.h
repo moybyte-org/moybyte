@@ -2,10 +2,22 @@
 // mapping and the no-news contract -- in one body for the GT911 (T-Deck,
 // Waveshare P4), the GSL3680 (Guition P4) and the AXS15231 (Guition S3).
 //
-// THE MAPPING: swap the axes, scale the controller's own space (an origin and
-// a span, where it is not the glass's) onto the panel's, flip, clamp both ends.
-// A touch past the panel edge reads bigger than its axis, which a flip turns
-// negative, so the lower clamp matters as much as the upper.
+// THE MAPPING: stretch the edges, swap the axes, scale the controller's own
+// space (an origin and a span, where it is not the glass's) onto the panel's,
+// flip, clamp both ends. A touch past the panel edge reads bigger than its
+// axis, which a flip turns negative, so the lower clamp matters as much as the
+// upper.
+//
+// THE EDGES, where a board gives them (the controller's span `edge_w` x
+// `edge_h`, in its own counts and axes; 0 is none): a finger's centroid near
+// an edge reads pulled in, since the sensor has no electrode past it, so each
+// edge's last counts are stretched back out. An edge is up to
+// MOY_TOUCH_EDGE_BANDS bands, each its inner bound (counts from the edge,
+// ascending) and its gain (1/128): a point past the last bound is as read, and
+// one inside is moved out by each band it crosses, the band's width times its
+// gain, so a band whose gain is 160 makes 10 counts of finger travel 12.5 on the
+// glass. Silead's panel configurations carry such tables (the GSL3680's
+// `gsl_config_data_id`), which the controller's host algorithm applies.
 //
 // THE NO-NEWS CONTRACT, all three clauses:
 //   1. HOLD the point while the finger is down and the hardware said nothing
@@ -38,12 +50,16 @@
 // classed): a contact is SMALL (a stylus) once its first MOY_TOUCH_SMALL_RUN
 // sizes are all under `small`, and LARGE (a palm) from its first size at or
 // over `large`, both for good. Drawing is a SMALL contact down, or one
-// lifted within MOY_TOUCH_DRAWING_MS. While drawing, a LARGE contact is
-// rejected, and so is every contact but the SMALL ones while the chip flags
-// a palm (the GT911's large detect). A rejected contact stays rejected to its
+// lifted within MOY_TOUCH_DRAWING_MS. A LARGE contact is rejected while
+// drawing, and with `always` set (a board's bounds: a flat hand on its desk
+// never presses, taps or plays) stylus or none; while drawing, every contact
+// but the SMALL ones is rejected while the chip flags a palm (the GT911's
+// large detect). A rejected contact stays rejected to its
 // lift, and a new contact within `near` px of one, or of where one lifted in
 // the last MOY_TOUCH_NEAR_MS, is rejected with it. A rejected primary is
-// cancelled: the pointer lets go and binds the stylus at once, if one is down.
+// cancelled: the pointer lets go with `cancel` set (moy_touch_pt_t), which
+// the input table carries to the frame's pointer (moy_input_point_cancel),
+// so the lift taps nothing, and binds the stylus at once, if one is down.
 // A source that knows a contact is a stylus by its type (a browser's pen)
 // reports MOY_TOUCH_SIZE_STYLUS: SMALL from its press, never LARGE, never
 // rejected with a rejected contact near it.
@@ -51,7 +67,8 @@
 // THE PAGE: a browser page's touch and pen pointers on its canvas are a set
 // of their own, its reports the pointers down at each of the page's pointer
 // events (moy_touch_page, for runtime/shell/web_input.py's PageContacts), so
-// a page rejects palms by the rules above. A pointer's size is its
+// a page rejects palms by the rules above, without `always`: a palm-sized
+// pointer is rejected only while a pen draws. A pointer's size is its
 // PointerEvent width or height, the larger, in CSS px, and none at 1 or less
 // (the browser's default, a device that measures nothing); a pen is a
 // stylus. The page's bounds are MOY_TOUCH_PAGE_*: no SMALL by size, since a
@@ -70,11 +87,21 @@
 #define MOY_TOUCH_HOLD_MS 400   // #74-measured: rides out the 20-45 ms stall clusters
 #define MOY_TOUCH_HOLD_MS_STREAM 90  // a controller that streams while touched (the AXS)
 
+#define MOY_TOUCH_EDGE_BANDS 4
+
+// One edge's bands (THE EDGES): unused bands trail with a bound of 0.
+typedef struct {
+    uint16_t at[MOY_TOUCH_EDGE_BANDS];
+    uint16_t gain[MOY_TOUCH_EDGE_BANDS];
+} moy_touch_edge_t;
+
 typedef struct {
     int32_t w, h;               // the glass
     int32_t raw_w, raw_h;       // the controller's span; 0 when it is the glass's
     int32_t raw_x0, raw_y0;
     bool swap, flip_x, flip_y;
+    int32_t edge_w, edge_h;     // THE EDGES' span, the controller's; 0: none
+    moy_touch_edge_t edges[4];  // x's low and high end, then y's, in the controller's axes
 } moy_touch_map_t;
 
 typedef struct {
@@ -92,10 +119,12 @@ typedef struct {
     float damp;
 } moy_touch_held_t;
 
-// What a poll answers: no pointer, or a point and whether it is the press edge.
+// What a poll answers: no pointer, or a point and whether it is the press
+// edge; `cancel` when the pointer let go because its contact was rejected.
 typedef struct {
     bool down;
     bool edge;
+    bool cancel;
     int32_t x, y;
 } moy_touch_pt_t;
 
@@ -133,6 +162,7 @@ typedef struct {
 typedef struct {
     uint16_t small, large;      // the size classes' bounds, in the chip's unit; 0 none
     int32_t near;               // px: a new contact this close to a rejected one is one
+    bool always;                // a LARGE contact is rejected with no stylus drawing too
 } moy_touch_palm_t;
 
 typedef struct {

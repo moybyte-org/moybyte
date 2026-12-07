@@ -100,8 +100,9 @@ def _show(snaps):
 
 
 def _music_station(url):
-    """Music from the desk, its Add a station by keys: the address, a name."""
-    return ([{"click": [143, 80]}, {"wait": 2500}, {"key": "Enter"}, {"wait": 800}]
+    """Music from the desk (its tile: the desk column's second column, second
+    row, under Get carts), its Add a station by keys: the address, a name."""
+    return ([{"click": [143, 154]}, {"wait": 2500}, {"key": "Enter"}, {"wait": 800}]
             + [{"key": c} for c in url] + [{"wait": 300}, {"key": "Enter"}, {"wait": 300}]
             + [{"key": c} for c in "Test FM"] + [{"wait": 300}, {"key": "Enter"}]
             + [{"waitFor": "__moyState().then(s => s.media && s.media.state === 'playing'"

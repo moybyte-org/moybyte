@@ -1092,7 +1092,7 @@ def test_a_tap_on_a_note_picks_it_for_its_wave_and_a_tap_on_it_again_takes_it_of
     assert me.bank.sfx[0].steps[3][0] == 60 and mu.view.grid.picked(me)
     _tap(drv, _cell(ws, mu, me, 0, 2, 69))
     assert me.step == 2 and me.bank.sfx[0].steps[2][0] == 69
-    _key(drv, 0x08)                             # Backspace takes the step's note off
+    _key(drv, 0x7F)                             # Del takes the step's note off
     assert me.bank.sfx[0].steps[2][0] == -1
 
 

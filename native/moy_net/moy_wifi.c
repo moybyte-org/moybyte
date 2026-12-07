@@ -793,6 +793,22 @@ int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]) {
            : s_want ? MOY_WIFI_JOINING : MOY_WIFI_IDLE;
 }
 
+int moy_wifi_link(void) {
+    portENTER_CRITICAL(&s_latch);
+    int on = s_st.on, up = s_st.connected, why = s_st.reason;
+    portEXIT_CRITICAL(&s_latch);
+    if (!on) {
+        return MOY_WIFI_DOWN;
+    }
+    if (up) {
+        return MOY_WIFI_JOINED;
+    }
+    if (!s_want) {
+        return MOY_WIFI_IDLE;
+    }
+    return why ? MOY_WIFI_REFUSED : MOY_WIFI_JOINING;
+}
+
 int moy_wifi_connect_kept(void) {
     kept_t k;
     nvs_handle_t h;

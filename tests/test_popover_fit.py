@@ -104,7 +104,7 @@ def test_every_desk_popover_lies_within_the_glass(tmp_path, glass, fs, bar):
         "clock paged": lambda: _opened(ws, drv, lambda: ws.widget_tap("clock"),
                                        lambda: ws.sysmenu.comp.page(-2)),
         "wifi": lambda: _opened(ws, drv, lambda: ws.widget_tap("wifi"), many),
-        "battery": lambda: _opened(ws, drv, lambda: ws.widget_tap("battery")),
+        "control": lambda: _opened(ws, drv, lambda: ws.widget_tap("control")),
         "panel": lambda: _opened(ws, drv, lambda: ws.notices.open_status_menu(panel)),
         "section": lambda: _opened(ws, drv, lambda: ws.notices.open_status_menu(tall)),
     }

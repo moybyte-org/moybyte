@@ -20,12 +20,12 @@ WHOLE, ELLIPSIS, CUT = 0, 1, 2          # moy_ui.h's MOY_UI_FIT_*
 
 # The keys an input has, spelled as a hint spells a key out (moy_ui.h's
 # moy_ui_hints): any key of the desk keyboard; the T-Deck's keyboard (its
-# letters, Shift, Sym, Alt, Mic, Del, Space, enter and the trackball); the
+# letters, Shift, Sym, Alt, Mic, backspace, Space, enter and the trackball); the
 # browser's on-screen gamepad (the stick, A, B and its menu key, Start;
 # docs/history/ui_api_2026-10.md, "Hints"). A hint that spells another out names a
 # key the board does not have.
 _TDECK = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") | {
-    "Shift", "Sym", "Alt", "Mic", "Del", "Space", "space", "enter", "left", "right", "up", "down",
+    "Shift", "Sym", "Alt", "Mic", "backspace", "Space", "space", "enter", "left", "right", "up", "down",
     "ball", "ball_lr", "WASD"}
 _PAD = {"A", "B", "Start", "left", "right", "up", "down", "dpad_lr"}
 KEYS = {"tdeck": _TDECK, "pad": _PAD}

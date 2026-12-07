@@ -435,8 +435,10 @@ _HOST_ONLY_KEYS = ("__dict__", "__weakref__", "__qualname__", "__firstlineno__",
                    "__static_attributes__", "__doc__")
 
 
-def _map_len(obj):
-    return len([k for k in obj.__dict__ if k not in _HOST_ONLY_KEYS])
+def _map_len(m):
+    """How many entries map `m` (an object's `__dict__`) holds as a board's
+    MicroPython counts them: CPython's own class entries left out."""
+    return len([k for k in m if k not in _HOST_ONLY_KEYS])
 
 
 def _room(obj):
@@ -444,15 +446,18 @@ def _room(obj):
     spare attributes until the map grows to its next size. An instance store
     looks its name up through every class first, so a class's map counts as
     much as the instance's. Counted as MicroPython counts it: CPython's own
-    class entries are not in a board's map."""
-    n = _map_len(obj)
+    class entries are not in a board's map. `obj.__dict__` is read once: on
+    a board it is a copy of the instance's map (py/objtype.c), a third of a
+    millisecond for a canvas's, and every layer pads its map here."""
+    have = obj.__dict__
+    n = _map_len(have)
     for s in _MAP_SIZES:
         if s >= n:
             if n * 5 > s * 4:
                 need, i = s + 1 - n, 0
                 while need:             # a spare an earlier call left counts already
                     k = "_room%d" % i
-                    if k not in obj.__dict__:
+                    if k not in have:
                         setattr(obj, k, None)
                         need -= 1
                     i += 1
@@ -552,6 +557,11 @@ class DeviceCanvas:
     # whose shift is an in-place copy (`new_layer`).
     SHIFT_COST = None
     LAYER_SHIFT_COST = None
+    # How long the slide between two screens runs on this glass, ms
+    # (runtime/shell/screens.py): the board's `SLIDE_MS` (a P4 board's
+    # moy_runtime.py, through p4_desktop.run_desktop); None where the board
+    # names none, and the switch cuts.
+    SLIDE_MS = None
     # The clears this canvas took (`cls`): an editor handle's rows read it
     # beside the gate counters, since a clear is no gated verb.
     clears = 0
@@ -2979,6 +2989,21 @@ class SystemCanvas(DeviceCanvas):
     def _copy_last_into(self, layer, x, y, w, h, lx=0, ly=0):
         layer.flush_batch()
         return self._comp.copy_last_into(layer._buf, layer._stride, x, y, w, h, lx, ly)
+
+    def copy_into(self, layer):
+        """The buffer this frame drew into, whole, into `layer` (a layer of
+        this canvas's size): every engine write into it landed first (the
+        compositor's `frame_fence`, a queued shift's fence), so the copy reads
+        the frame as it will be presented (the slide between two screens'
+        incoming frame, runtime/shell/screens.py)."""
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        self.shift_fence()
+        ff = getattr(self._comp, "frame_fence", None)
+        if ff is not None:
+            ff()
+        self._gfx.copy_block(layer._buf, layer._stride, self._buf, self._stride,
+                             0, 0, self._ox, self._oy, self.w, self.h)
 
     def set_font_scale(self, scale):
         # Called UNGUARDED from console.py (the settings row and the font-scale

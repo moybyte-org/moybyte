@@ -189,7 +189,8 @@ def test_the_driver_takes_the_port_exclusively():
     import inspect
     src = inspect.getsource(p4_autotest.P4Board.__init__)
     assert "self.ser.exclusive = True" in src
-    assert src.index("exclusive") < src.index("self.ser.open()")
+    assert src.index("exclusive") < src.index("self._open()")
+    assert "self.ser.open()" in inspect.getsource(p4_autotest.P4Board._open)
 
 
 # -- a console on the far end -------------------------------------------------

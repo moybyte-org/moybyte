@@ -168,7 +168,7 @@ SNAP_SLOTS = ("SNAP_BTN_P1", "SNAP_BTNP_P1", "SNAP_PLAYERS",
               "SNAP_TOUCH_X", "SNAP_TOUCH_Y", "SNAP_TOUCH_DOWN",
               "SNAP_TOUCH_MS", "SNAP_TIME_MS", "SNAP_FACE",
               "SNAP_ROOM_X", "SNAP_ROOM_Y", "SNAP_ROOM_W", "SNAP_ROOM_H",
-              "SNAP_SLOT")
+              "SNAP_SLOT", "SNAP_KEY_EVENT", "SNAP_KEY_PRESS", "SNAP_MODS")
 
 AQ_OPS = ("AQ_SFX", "AQ_MUSIC", "AQ_BEEP", "AQ_MUSIC_STOP", "AQ_SOUND_STOP",
           "AQ_VOLUME")
@@ -223,8 +223,16 @@ def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
 
     THE ROOM: the rect (x, y, w, h) the run's `ui` frame lies in, the
     Player's `ui_room()`: an app's content_rect(), below the host's bars; None,
-    a game's, is a W of 0, the whole canvas. moy_play.frame writes the same
-    slots where the kernel's Player takes the run.
+    a game's, is a W of 0, the whole canvas.
+
+    THE KEYS: the frame's key event (`inp.key_event`, its code and the
+    modifiers held with it), the same again where it differs from the event
+    the slot held the tick before (its press), and the modifiers held now
+    (`inp.mods`): what an app's front reads as a Python app's reads its
+    input's (`ui.key`, `ui.mods`); none in a linked match.
+
+    moy_play.frame writes the same slots where the kernel's Player takes the
+    run.
     """
     n = 1
     pr = getattr(inp, "players", None)
@@ -259,6 +267,13 @@ def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
     s[idx[10]] = int(y)
     s[idx[11]] = int(w)
     s[idx[12]] = int(h)
+    ev = mods = 0
+    if not getattr(inp, "netplay_live", False):
+        ev = int(getattr(inp, "key_event", 0) or 0)
+        mods = int(getattr(inp, "mods", 0) or 0)
+    s[idx[15]] = ev if ev != s[idx[14]] else 0
+    s[idx[14]] = ev
+    s[idx[16]] = mods
 
 
 def run_face(ws):

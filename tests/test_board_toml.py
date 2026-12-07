@@ -273,6 +273,36 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
     assert "NO [panel] BLOCK, AND THAT IS A DECISION" in tdeck_toml
 
 
+def test_a_battery_divider_is_declared_once_and_reaches_the_gauge():
+    """A cell behind a divider (device/battery.py's `Battery`): the board's
+    `battery` row holds its pin, divider and charger's hold, and the board's
+    moy_runtime.py carries them as BATTERY_* into the one gauge. A board whose
+    row names no pin (the CoreS3's power manager) constructs none of it."""
+    dividers = {}
+    for name, board_dir in BOARDS.items():
+        hw = board_config.hardware(board_dir)
+        row = [r for r in (hw[2] if hw else []) if "battery" in r["api"]]
+        named = board_config.load(board_dir).get("hardware", {}).get("resource", [])
+        named = [r for r in named if r.get("name") == "battery"]
+        rt = board_dir / "modules" / "moy_runtime.py"
+        runtime_py = rt.read_text(encoding="utf-8") if rt.exists() else ""
+        if not row or not isinstance(named[0].get("pins"), dict):
+            assert "BATTERY_ADC" not in runtime_py, name
+            continue
+        r = named[0]
+        dividers[name] = (r["pins"]["adc"], r["ratio"], r.get("hold_mv"))
+        assert "BATTERY_ADC = %d\n" % r["pins"]["adc"] in runtime_py, name
+        assert "BATTERY_RATIO = %d\n" % r["ratio"] in runtime_py, name
+        if r.get("hold_mv") is None:
+            assert "BATTERY_HOLD_MV" not in runtime_py, name
+            assert "Battery(BATTERY_ADC, BATTERY_RATIO)" in runtime_py, name
+        else:
+            assert "BATTERY_HOLD_MV = %d\n" % r["hold_mv"] in runtime_py, name
+            assert ("Battery(BATTERY_ADC, BATTERY_RATIO, hold_mv=BATTERY_HOLD_MV)"
+                    in runtime_py), name
+    assert dividers == {"tdeck": (4, 2, None), "p4": (20, 3, 4150)}
+
+
 # -- the [board] header, and where a declared key has a reader ----------------
 #
 # Every board.toml in the tree, the web runner's included: these two are about
@@ -645,9 +675,47 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     # card opens through moy_sd (the store's card volume). Update there first,
     # this pin second. The media service plays into that mix, and THE SHARES
     # give this board no MEDIA row, so it denies moy_media too. USB mass
-    # storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md §2).
+    # storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md §2),
+    # and the USB host the P4s' and the S3 handhelds' with a battery.
     assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_lcd",
-                                                             "moy_media", "moy_usbdisk"]
+                                                             "moy_media", "moy_usb",
+                                                             "moy_usbdisk"]
+
+
+@pytest.mark.parametrize("board", sorted(BOARDS))
+def test_every_board_decides_the_usb_host_and_the_drive_stands_on_it(board):
+    """The USB host (native/moy_usb) is decided in writing on every board:
+    on the P4s from the start, on the S3 handhelds with a battery for
+    Settings' USB gamepad (owner, 2026-12-05). The drive's PHY is the host
+    module's (moy_usb_phy.h), so a board with the drive takes the host."""
+    takes = board_config.native_takes(BOARDS[board])
+    denies = board_config.native_denials(BOARDS[board])
+    assert "moy_usb" in takes or "moy_usb" in denies, (
+        "%s/board.toml neither takes nor denies moy_usb" % board)
+    staged = set(board_config.native_modules(BOARDS[board], ROOT))
+    if "moy_usbdisk" in staged:
+        assert "moy_usb" in staged, board
+    if "moy_usb" in staged:
+        assert "moy_input" in staged, board
+
+
+@pytest.mark.parametrize("board", ("p4", "guition-p4", "elecrow-p4"))
+def test_a_p4_with_the_usb_host_says_so_in_every_file(board):
+    """A P4 that takes the host (native/moy_usb) serves the `usb` device API
+    (a `class` row naming it) and builds the host's two ESP-IDF patches;
+    one that denies it does neither. The Elecrow once took the module while
+    its build.sh declined the patches as "not routed": its J16 carries the
+    OTG port's data pair and takes 5 V without giving it, a port a powered
+    adapter makes a host's, as on the T-Deck."""
+    d = BOARDS[board]
+    takes = "moy_usb" in board_config.native_modules(d, ROOT)
+    apis = {a for r in board_config.hardware(d)[2] if r["class"] == "class"
+            for a in r["api"]}
+    assert ("usb" in apis) == takes, board
+    build = (d / "build.sh").read_text(encoding="utf-8")
+    for fn in ("moybyte_patch_p4_usb_fsls_only", "moybyte_patch_p4_usb_hcd_buffer_flash"):
+        called = re.search(r"^%s(\s|$)" % fn, build, re.M) is not None
+        assert called == takes, (board, fn)
 
 
 # -- the [flash]/[monitor] declaration (#202 Phase A) -------------------------

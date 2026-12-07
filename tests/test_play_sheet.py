@@ -19,6 +19,9 @@ from runtime import play_sheet as ps
 from runtime import moy_input as _mi
 from tests.test_local_two_player import _FakeBle
 
+# The T-Deck's inputs as its board module declares them (Workstation.use_inputs).
+TDECK_INPUTS = (("kbd", "tdeck"), ("ball", "tdeck"), ("ble", "keys"), ("touch", "touch"))
+
 
 def _make_cart(root, folder, title, perms=(), ctype="game"):
     d = Path(root) / folder
@@ -108,10 +111,11 @@ def test_multiplayer_screen_rows_and_greying_per_board(tmp_path):
     ws.link._beaming = True
     assert ids(mp) == ["nb_off"]
 
-    # With a connected second keyboard, Same screen is live.
+    # The T-Deck's inputs: with a connected second keyboard, Same screen is live.
     ble = _FakeBle(ws.input, connected=True)
     ws.keyboard = types.SimpleNamespace(src=ws.input.source("kbd"))
     ws.ble_keyboard = ble
+    ws.input_kinds = dict(TDECK_INPUTS)
     sheet.open_lobby(mp)
     assert sheet.same_live
     sheet.cancel()
@@ -200,6 +204,7 @@ def test_same_screen_runs_two_players_with_chooser_as_p0_and_clears_on_exit(tmp_
     ble = _FakeBle(ws.input, connected=True)
     ws.keyboard = types.SimpleNamespace(src=kbd)
     ws.ble_keyboard = ble
+    ws.input_kinds = dict(TDECK_INPUTS)
     mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
 
     ws.open(mp)
@@ -446,3 +451,83 @@ def test_go_home_cancels_open_play_sheet(tmp_path):
     a.home.go_home()
     assert a.play_sheet.open is False
     assert a.link.active is False
+
+
+# The CoreS3's inputs (its moy_runtime.INPUT_KINDS): the Gamepad3, the touch,
+# and a Bluetooth keyboard's source; and a touch desk's (wire_input's).
+CORES3_INPUTS = (("pad", "pad"), ("touch", "touch"), ("ble", "keys"))
+P4_INPUTS = (("touch", "touch"), ("ble", "keys"))
+
+
+def _board(kinds, keyboard=None, ble=None):
+    ws = types.SimpleNamespace(input=_mi.InputTable(), keyboard=keyboard,
+                               ble_keyboard=ble, same_screen_armed=None)
+    ws.input_kinds = dict(kinds)
+    return ws
+
+
+def test_a_built_in_pad_and_a_usb_pad_are_two_controllers():
+    """The CoreS3: its Gamepad3 beside a USB pad is SAME SCREEN, with no
+    Bluetooth keyboard connected (the central is there, idle)."""
+    ws = _board(CORES3_INPUTS)
+    ws.ble_keyboard = _FakeBle(ws.input, connected=False)
+    assert ps.controllers(ws) == ["pad"]
+    live, why, _ = ps.same_screen_sources(ws)
+    assert not live and "two" in why.lower()
+    ws.input_kinds["usbpad"] = "pad"                     # PadWatch: input_joined
+    assert ps.controllers(ws) == ["pad", "usbpad"]
+    assert ps.same_screen_sources(ws) == (True, "", ("pad", "usbpad"))
+    assert ps.apply_same_screen(ws, chooser="usbpad") is True
+    assert ws.input.source("usbpad").player == 0 and ws.input.source("pad").player == 1
+    ps.clear_same_screen(ws)
+    assert ws.input.source("usbpad").player == 0 and ws.input.source("pad").player == 0
+
+
+def test_a_touch_desk_seats_two_pads_and_not_an_absent_keyboard():
+    """A P4: its "ble" source is a keyboard only while one is connected, so
+    one USB pad is one controller, and two pads are two."""
+    ble = _FakeBle(_mi.InputTable(), connected=False)
+    ws = _board(P4_INPUTS, keyboard=ble, ble=ble)
+    ws.input_kinds["usbpad"] = "pad"
+    assert ps.controllers(ws) == ["usbpad"]
+    assert not ps.same_screen_sources(ws)[0]
+    ws.input_kinds["usbpad2"] = "pad"
+    assert ps.same_screen_sources(ws) == (True, "", ("usbpad", "usbpad2"))
+    ble.state = "ready"                                  # the keyboard and one pad
+    del ws.input_kinds["usbpad2"]
+    assert ps.controllers(ws) == ["ble", "usbpad"]
+
+
+def test_the_t_decks_keyboard_and_trackball_are_one_controller():
+    ws = _board(TDECK_INPUTS)
+    assert ps.controllers(ws) == ["kbd"]
+    ws.input_kinds["blepad"] = "pad"
+    assert ps.same_screen_sources(ws) == (True, "", ("kbd", "blepad"))
+    assert ps.apply_same_screen(ws, chooser="ball") is True, "the trackball is the keyboard's"
+    assert ws.input.source("kbd").player == 0 and ws.input.source("blepad").player == 1
+
+
+def test_same_screen_runs_a_built_in_and_a_usb_pad(tmp_path):
+    """The whole path on a CoreS3-shaped console: the USB pad joins, the
+    lobby's SAME SCREEN is live, and the game runs two players."""
+    carts = tmp_path / "carts"
+    _make_cart(carts, "mp.moy", "Brick Two", perms=("graphics", "multiplayer"))
+    ws = host_app.build_workstation(str(carts))
+    ws.link = _FakeLink()
+    ws.ble_keyboard = _FakeBle(ws.input, connected=False)
+    ws.use_inputs(CORES3_INPUTS)
+    mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
+    ws.open(mp)
+    ws.play_sheet.open_lobby()
+    assert ws.play_sheet.same_live is False
+    ws.play_sheet.cancel()
+    _drain(ws)
+    ws.input_joined("usbpad", "pad")
+    ws.play_sheet.open_lobby()
+    assert ws.play_sheet.same_live is True
+    ws.play_sheet.chosen(ps.SAME)
+    _drain(ws)
+    assert ws.ns["P"] == 2
+    assert ws.input.source("usbpad").player == 0 and ws.input.source("pad").player == 1
+    ws.spine.exit_to_caller()
+    assert ws.input.source("usbpad").player == 0 and ws.input.source("pad").player == 0

@@ -348,6 +348,13 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         snprintf(err, errlen, "load: the module would not relocate (%d)", r);
         return -1;
     }
+#if CONFIG_IDF_TARGET_ESP32C3
+    // The loader wrote the segment through the instruction bus, and no cache
+    // sits over the C3's internal SRAM, but the core may hold instructions it
+    // fetched before those writes: fence.i orders them before the module's
+    // first fetch. (A PSRAM chip's sync is the loader's esp_elf_arch_flush.)
+    __asm__ volatile ("fence.i" ::: "memory");
+#endif
 #ifdef MOY_OS_UMODE
     if (u_module(elf, text_end, data_at, m, err, errlen) != 0) {
         esp_elf_deinit(elf);

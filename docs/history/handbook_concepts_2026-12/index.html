@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Moybyte Handbook — Three Design Concepts</title>
+<style>
+  :root {
+    --bg: #eceef3;
+    --surface: #ffffff;
+    --surface-alt: #f4f5f8;
+    --ink: #15161d;
+    --ink-dim: #5f6478;
+    --accent: #4c3fd6;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(76, 63, 214, 0.12);
+    --line: #e2e5ec;
+    --border: #cfd3dc;
+    --ok: #1b6e34;
+    --ok-tint: rgba(27, 110, 52, 0.12);
+    --shadow: 0 10px 26px rgba(27, 32, 64, 0.10), 0 2px 6px rgba(27, 32, 64, 0.05);
+    --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    line-height: 1.5;
+    padding: 32px 24px 64px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+
+  header {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 24px 28px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+  .eyebrow {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--accent); margin-bottom: 6px;
+  }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .lead { font-size: 14px; color: var(--ink-dim); max-width: 680px; margin-top: 6px; }
+  .meta-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 99px;
+    background: var(--surface-alt); border: 1px solid var(--border); color: var(--ink-dim);
+  }
+  .pill.rec { background: var(--ok-tint); border-color: rgba(27, 110, 52, 0.3); color: var(--ok); }
+
+  /* 3 Concept Cards */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  @media (max-width: 920px) { .cards { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.14s, border-color 0.14s;
+  }
+  .card:hover { transform: translateY(-3px); border-color: var(--accent); }
+  .card.recommended { border: 2px solid var(--accent); }
+
+  .wireframe {
+    height: 158px; background: var(--surface-alt); border-bottom: 1px solid var(--line);
+    padding: 14px; display: flex; align-items: center; justify-content: center;
+  }
+  .wf-screen {
+    width: 240px; height: 130px; background: #ffffff; border: 1.5px solid var(--border);
+    border-radius: 7px; overflow: hidden; display: flex; flex-direction: column; position: relative;
+  }
+  .wf-bar { height: 14px; background: #e3e6ed; border-bottom: 1px solid var(--border); }
+  .wf-body { flex: 1; display: flex; gap: 4px; padding: 5px; position: relative; }
+  .wf-box { background: #eceef3; border: 1px solid #cfd3dc; border-radius: 4px; }
+  .wf-accent { background: rgba(76, 63, 214, 0.16); border: 1.5px solid #4c3fd6; border-radius: 4px; }
+
+  .card-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card-num { font-size: 11px; font-weight: 700; color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+  .card h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+  .card p { font-size: 13px; color: var(--ink-dim); }
+  .pros { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; margin-top: 4px; }
+  .pros li { padding-left: 16px; position: relative; }
+  .pros li::before { content: "•"; position: absolute; left: 4px; color: var(--accent); font-weight: 800; }
+
+  .card-foot {
+    padding: 14px 20px; border-top: 1px solid var(--line); background: var(--surface-alt);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px;
+    border-radius: 8px; font-size: 12.5px; font-weight: 600; text-decoration: none;
+    background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent);
+  }
+  .btn.secondary { background: var(--surface); color: var(--ink); border-color: var(--border); }
+  .btn:hover { opacity: 0.92; }
+
+  /* Comparison Table */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  .panel-head {
+    padding: 16px 22px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .panel-head h3 { font-size: 16px; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--surface-alt); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-dim); }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { font-weight: 600; width: 190px; color: var(--ink); }
+  code { font-family: var(--font-mono); font-size: 11.5px; background: var(--surface-alt); padding: 1px 5px; border-radius: 4px; }
+
+  .rec-box {
+    background: var(--surface); border: 2px solid var(--accent); border-radius: 14px;
+    padding: 20px 24px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px;
+  }
+  .rec-box h3 { font-size: 16px; color: var(--accent); }
+  .rec-box p { font-size: 13.5px; color: var(--ink); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="eyebrow">Moybyte OS · Design Prototypes</div>
+        <h1>The Moybyte Handbook</h1>
+        <p class="lead">
+          Three clickable concept prototypes for teaching game-making directly on the console—from 6–8-year-olds on the Kids Desk to parents and tinkerers writing Python on the 1024×600 P4 or 320×240 T-Deck.
+        </p>
+      </div>
+      <div class="meta-pills">
+        <span class="pill">1024×600 P4 Desk</span>
+        <span class="pill">320×240 T-Deck</span>
+        <span class="pill">Moy Day / Night / Blocks</span>
+        <span class="pill">5 Interactive Views Each</span>
+      </div>
+    </header>
+
+    <section class="cards">
+      <!-- Concept 1 -->
+      <article class="card recommended">
+        <div class="wireframe">
+          <div class="wf-screen">
+            <div class="wf-bar"></div>
+            <div class="wf-body">
+              <div class="wf-box" style="flex:1.6"></div>
+              <div class="wf-accent" style="flex:1;display:flex;flex-direction:column;gap:3px;padding:4px">
+                <div style="height:10px;background:#4c3fd6;border-radius:2px;width:65%"></div>
+                <div style="height:36px;background:#ffffff;border:1px solid #cfd3dc;border-radius:3px"></div>
+                <div style="height:24px;background:#ffffff;border:1px solid #cfd3dc;border-radius:3px"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-top">
+            <span class="card-num">Concept 01</span>
+            <span class="pill rec">Recommended Base</span>
+          </div>
+          <h2>Companion Book</h2>
+          <p>A calm chaptered handbook that opens as a window from the desk and docks cleanly beside the Editor (344px split pane) on 1024×600, or pushes as a back-stack sheet on T-Deck.</p>
+          <ul class="pros">
+            <li>Zero overlap with your code, sprites, or map while reading.</li>
+            <li>Blocks ↔ Code toggle + live playable MOY64 preview inside each chapter.</li>
+            <li>Caret lookup updates the docked pane live as you move through <code>main.py</code>.</li>
+          </ul>
+        </div>
+        <div class="card-foot">
+          <span style="font-size:11.5px;color:var(--ink-dim)">Split Pane + Sheet</span>
+          <a class="btn" href="01_split_book.html">Open Prototype →</a>
+        </div>
+      </article>
+
+      <!-- Concept 2 -->
+      <article class="card">
+        <div class="wireframe">
+          <div class="wf-screen">
+            <div class="wf-bar" style="background:#4c3fd6"></div>
+            <div class="wf-body">
+              <div class="wf-box" style="width:46px;position:relative">
+                <div style="position:absolute;inset:14px 4px auto 4px;height:18px;border:2px solid #e67e00;background:#fff;border-radius:3px"></div>
+              </div>
+              <div class="wf-box" style="flex:1"></div>
+              <div class="wf-accent" style="position:absolute;left:58px;top:16px;width:116px;height:56px;background:#fff"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-top">
+            <span class="card-num">Concept 02</span>
+            <span class="pill">Quest Spotlight</span>
+          </div>
+          <h2>Guided Overlay</h2>
+          <p>A playful stepping-stone quest map on the desk that launches straight into the real Editor, spotlighting the exact button or block to tap next with a Moy callout bubble.</p>
+          <ul class="pros">
+            <li>Strongest for pre-literate 6–8-year-olds: points directly at the real UI.</li>
+            <li>Caret help uses an anchored popover right under the code line (no scrim).</li>
+            <li>Visual thumbnail grid lets kids spot a verb by what it draws.</li>
+          </ul>
+        </div>
+        <div class="card-foot">
+          <span style="font-size:11.5px;color:var(--ink-dim)">Spotlight + Popover</span>
+          <a class="btn secondary" href="02_quest_guide.html">Open Prototype →</a>
+        </div>
+      </article>
+
+      <!-- Concept 3 -->
+      <article class="card">
+        <div class="wireframe">
+          <div class="wf-screen">
+            <div class="wf-bar"></div>
+            <div class="wf-body" style="align-items:center;justify-content:center;gap:6px">
+              <div class="wf-box" style="width:36px;height:76px;opacity:0.6"></div>
+              <div class="wf-accent" style="width:114px;height:94px;background:#fff;display:flex;flex-direction:column;overflow:hidden">
+                <div style="height:14px;background:#5a4fcf"></div>
+              </div>
+              <div class="wf-box" style="width:36px;height:76px;opacity:0.6"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-top">
+            <span class="card-num">Concept 03</span>
+            <span class="pill">Flip Deck</span>
+          </div>
+          <h2>Recipe Cards</h2>
+          <p>Two-sided visual coding cards: picture &amp; goal on the front, 3 visual steps or 4-line code on the back. Deals a pinned Pocket Card inside the Editor.</p>
+          <ul class="pros">
+            <li>Best natural fit for 320×240 T-Deck: 1 card = 1 screen, zero scrolling.</li>
+            <li>Color-coded by category (Draw, Sprites, Input, Audio) for instant scanning.</li>
+            <li>Bite-sized, collectible feel that never looks like a wall of text.</li>
+          </ul>
+        </div>
+        <div class="card-foot">
+          <span style="font-size:11.5px;color:var(--ink-dim)">Cards + Pocket View</span>
+          <a class="btn secondary" href="03_recipe_deck.html">Open Prototype →</a>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h3>Side-by-Side Comparison</h3>
+        <span style="font-size:12px;color:var(--ink-dim)">Every concept covers all 5 views at 1024×600 and 320×240</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>01 · Companion Book</th>
+            <th>02 · Guided Overlay</th>
+            <th>03 · Recipe Cards</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Desk entry</td>
+            <td>Handbook app tile (Desk &amp; Kids Desk) + quick-start card</td>
+            <td>6-node stepping-stone Quest Map right on the desk</td>
+            <td>Three tactile card decks: Starter (6), Tricks (5) &amp; Verbs</td>
+          </tr>
+          <tr>
+            <td>First-game path</td>
+            <td>Chapter rail + visual 3-step strip + Blocks/Code + live preview</td>
+            <td>Live spotlight inside the real Editor with 1-sentence Moy bubble</td>
+            <td>Carousel of 2-sided flip cards (Front: picture, Back: 3 steps)</td>
+          </tr>
+          <tr>
+            <td>Tricks library</td>
+            <td>Dedicated <strong>Tricks Library</strong> tab + 5-recipe rail with interactive AABB overlap demo &amp; runnable snippet</td>
+            <td>Picture-first <strong>Tricks Library</strong> shelf linked from Quest Board, with live AABB box test &amp; Drop into Code</td>
+            <td>Dedicated <strong>Tricks Deck</strong> (5 flippable cards: Front = live visual, Back = runnable snippet)</td>
+          </tr>
+          <tr>
+            <td>Verb reference</td>
+            <td>Filterable sidebar + output picture &amp; 3–6 line example first</td>
+            <td>Picture-first thumbnail grid (spot verbs by what they draw)</td>
+            <td>Color-coded flippable verb cards (output + code on front)</td>
+          </tr>
+          <tr>
+            <td>In-editor <code>?</code> &amp; caret</td>
+            <td>344px docked companion pane beside Code/Sprites/Map</td>
+            <td>Anchored inline popover below caret (no scrim, no reflow)</td>
+            <td>Pinned movable Pocket Card in the corner of the Editor</td>
+          </tr>
+          <tr>
+            <td>320×240 T-Deck</td>
+            <td>Full-screen back-stack sheet (<code>← Back to Editor</code>)</td>
+            <td>34px pinned quest banner + half-height <code>?</code> peek drawer</td>
+            <td>1 card = 1 full 320×240 screen, zero scrolling, A/D flip</td>
+          </tr>
+          <tr>
+            <td>Pre-literate (6–8)</td>
+            <td>Good (picture strips first, minimal words)</td>
+            <td>Best (literally points at the button to tap)</td>
+            <td>Very good (big front picture, tiny step count)</td>
+          </tr>
+          <tr>
+            <td>Runtime build cost</td>
+            <td>Lowest — plain <code>uitree</code> pages + one Editor split pane</td>
+            <td>Highest — needs live target-rect anchoring across all tabs</td>
+            <td>Low–medium — fixed-size card templates + pocket overlay</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="rec-box">
+      <h3>Recommendation</h3>
+      <p>
+        Ship <strong>Concept 01 (Companion Book)</strong> as the structural foundation — it fits Moybyte's existing <code>uitree</code> toolkit and <code>EDITOR_LAYOUT.md</code> panes with zero brittle overlay anchoring — and borrow two high-leverage ideas from the others:
+        <strong>Concept 03's single-card-per-screen pagination</strong> on the 320×240 T-Deck (so small screens never scroll long prose), and <strong>Concept 02's anchored caret popover</strong> for instant lookup in the Code tab without resizing the code pane when you only need a 3-second glance.
+      </p>
+    </section>
+  </div>
+</body>
+</html>

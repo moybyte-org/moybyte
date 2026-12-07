@@ -1,6 +1,6 @@
 """The Workstation's services, read from the source: each `self.<attr> =
 <Class>(self)` its `__init__` makes, with the module console.py imports the
-class from (docs/refactor_2026-11.md, phase 9)."""
+class from (docs/history/refactor_2026-11.md, phase 9)."""
 
 import ast
 

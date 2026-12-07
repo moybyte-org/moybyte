@@ -49,6 +49,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]
@@ -332,6 +333,14 @@ pins = [29]
 why = "the gate of Q11, the backlight supply's switch, which the schematic marks not fitted and the vendor firmware never drives"
 
 [[hardware.resource]]
+name = "usb_host"
+check = "none"
+check_why = "no device sits on the USB host port on the bench"
+class = "class"
+api = "usb"
+pins = []
+
+[[hardware.resource]]
 name = "usb_phy"
 class = "never"
 pins = [25, 27]
@@ -349,6 +358,17 @@ unless denied here. The denial below is what the old hand-written cp list in
 build.sh silently encoded; now it is a decision with a reason someone can
 check. (native/p4/ has no micropython.cmake of its own, so this scan never
 sees it -- that tier is the second source, [native.p4] below.)"""
+
+[[native.shared.take]]
+module = "moy_usb"
+why = """
+The `usb` device API's host (native/moy_usb/moy_usb.h) on the high-speed OTG
+port, and the console's own USB keyboards, mice and pads (docs/controllers.md),
+on from the start: the dev channel is elsewhere, so the port is the host's.
+The port is the Type-C J16, which takes 5 V and never gives it (README), so a
+device there needs its 5 V from elsewhere: a USB-C OTG adapter with a
+charging input, or a powered hub. The drive (moy_usbdisk), where this board takes it, shares the port and its
+PHY (moy_usb_phy.h)."""
 
 [[native.shared.take]]
 module = "moy_usbdisk"

@@ -424,8 +424,9 @@ def test_a_compile_beside_the_running_set_keeps_the_exec_arena(tmp_path, monkeyp
     ws.procs.close(ws.procs.list[0])
     ws.system_key()
     ws.pause.choose(ws.pause.rows.index("Quit"))
+    assert freed == [1, 1], "the front run's end with no set beside it gives the arena back"
     open_cart(ws, "Brick Siege")
-    assert freed == [1, 1]
+    assert freed == [1, 1, 1], "and a compile with no other world running frees it"
 
 
 def test_a_chord_on_the_console_key_spends_it(tmp_path, monkeypatch):

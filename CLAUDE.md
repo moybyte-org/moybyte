@@ -23,7 +23,7 @@ for the rules.
 | edit any document | `.claude/rules/docs.md` (loads with any `.md`) | `tools/check_docs.py` resolves paths and pins duplication, but cannot see a sentence go FALSE |
 | open, close or comment on an issue | the `issues` skill | `make sync-issues` after every issue mutation |
 | cut a release / publish a channel / push to master | the `release` skill | `make release` IS the release: it merges, tags, builds every image and publishes them to R2 (os.moybyte.com/releases/), the moment devices are offered them; never push to master anything a board can run |
-| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight and CI both run pytest under xdist, then the tests marked `serial` (a test that needs the wall clock to itself) alone: a serial CI beside an xdist preflight let `test_notes_typing_allocates_nothing` pass in one and fail in the other, and v0.15 shipped with it red (fixed in b0d015bb). GitHub Actions has run nothing since GitHub flagged the organisation (2026-11-28): for now preflight is the only gate, for dev and master alike, and its browser lane (`--web`) is the only run of the browser suites |
+| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight and CI both run pytest under xdist, then the tests marked `serial` (a test that needs the wall clock to itself) alone: a serial CI beside an xdist preflight let `test_notes_typing_allocates_nothing` pass in one and fail in the other, and v0.15 shipped with it red (fixed in b0d015bb). GitHub Actions has run nothing since GitHub flagged the organisation (2026-11-28): for now preflight is the only gate, for dev and master alike, and its browser lane (`--web`) is the only run of the browser suites. A green preflight stamps the commit it checked, and the `pre-push` hook (`make hooks`) refuses a push of dev, next or master without that stamp (the `release` skill) |
 
 **Four rules that outrank anything below.** Host and device are ONE codebase, not
 a port — a drawing change lands in the one canvas class or the "one cart, every
@@ -116,7 +116,7 @@ their `v0_N` names under `docs/history/`. Two format names stay on purpose: the
   the overview every agent reads (the principles, the trust ladder, the
   per-board table, the owner's answers and the six phases of work), with one
   area doc per phase group in `docs/os_2026-11/` (its §8 maps them). It carries
-  what stands of `moybyte_console_plan_2026-07.md` (positioning, the canvas
+  what stands of `docs/history/moybyte_console_plan_2026-07.md` (positioning, the canvas
   contract, safety); the rest of that plan is historical. `docs/history/` is
   history, not direction.
 

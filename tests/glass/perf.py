@@ -3,6 +3,10 @@ board's history and written as one record of the `pass` protocol
 (docs/testing_2026-12.md section 5; tools/perf_pass.py has the record, the
 band and the gate).
 
+THE BOOT ANIMATION (`boot_reading`) is the figures the kernel kept of the
+boot the pass gave the board, read first in the session (test_perf.py): a
+reading taken again is a boot of its own.
+
 THE PROBE (`probe`) is the drift test's set, taken twice: first thing after
 the session's boot (test_perf.py's start probe, whose numbers are the
 record's) and last (the drift tests, which hold the end to the start). It is
@@ -36,6 +40,7 @@ import os
 import time
 
 import glass
+import perf_drift
 import perf_pass
 
 PROBE_CART = "Star Catcher"
@@ -131,6 +136,24 @@ def probe(st, taken, past=None):
         taken.phase(PROBE_CART, lambda: st.cart(PROBE_CART))
 
 
+def boot_reading(st):
+    """The boot animation's phase for `st`: the boot the session found, read
+    as it is; each time it is taken again (THE GATE), the board booted again
+    first, since one boot is one reading (on_glass.reboot)."""
+    import on_glass
+    calls = []
+
+    def read():
+        if calls:
+            st.log("%s: booted again for a reading of its own" % perf_pass.BOOT_ANIM)
+            on_glass.reboot(st.b, glass.BOARD_DIR)
+            glass.arm(st.b)
+            RUN.conditions.setdefault("rebooted", []).append(perf_pass.BOOT_ANIM)
+        calls.append(1)
+        st.boot_anim()
+    return read
+
+
 def image():
     stamp = os.environ.get("MOYBYTE_PERF_IMAGE") or "?"
     return {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
@@ -200,6 +223,27 @@ def gate(st, taken):
     RUN.phases.update(st.phases)
     RUN.conditions.update({k: v for k, v in st.conditions.items()
                            if k not in RUN.conditions})
+    return worse
+
+
+def gate_drift(names):
+    """[(name, value, baseline, band %)] of the `drift ` metrics of `names`
+    (tools/perf_drift.py) the gate fails against the board's history, which
+    are the record's `worse`. The end probe took each of its readings past
+    its band of the start twice already, so none is taken again."""
+    records = perf_pass.history(glass.BOARD)
+    accepts = perf_pass.history(glass.BOARD, accepts=True)
+    rec = record()
+    worse = []
+    for name in names:
+        key = perf_drift.DRIFT + name
+        m = RUN.metrics.get(key)
+        if m is None:
+            continue
+        v = perf_pass.verdict(records, rec, key, m, accepts)
+        if v["flag"] in perf_pass.FAILS:
+            worse.append((key, m["value"], v["baseline"], v["band"]))
+    RUN.worse.extend(n for n, _v, _b, _bd in worse)
     return worse
 
 

@@ -235,11 +235,12 @@ def test_the_control_centers_rows_mark_only_themselves(theme, mode):
         img, _ok, _r = L.render(_g(), L.HANDHELD, theme, mode, setup, False,
                                 "touch" if touch else None)
         return img.convert("RGB")
-    base = cc("Volume", True)
-    # the panel alone: under touch the home behind it loses its hint strip
+    base = cc("vol", True)
+    # the panel alone: under touch the home behind it loses its hint strip,
+    # and its cards move under the card's rounded edge, which blends with them
     x, y, w, h = rects[-1].rect
-    region = (x, y, x + w, y + h)
-    for stop in ("Brightness", "Wi-Fi"):
+    region = (x + 2, y + 2, x + w - 2, y + h - 2)
+    for stop in ("bri", "wifi"):        # the page's stops' ids
         kb, touch = cc(stop, False), cc(stop, True)
         assert not _diff(touch, base, region), (theme, mode, stop, "L9")
         _focus_checks(kb, touch, None, 1, "%s-%s control center %s" % (theme, mode, stop),

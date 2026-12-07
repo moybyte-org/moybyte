@@ -1,0 +1,1846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Moybyte OS — Ambient Setup Background Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="../../../firmware/web_runner/boot_anim.js"></script>
+<style>
+  :root {
+    --studio-bg: #121420;
+    --studio-bar: #1a1d2d;
+    --studio-border: #2c314a;
+    --studio-ink: #eef0fb;
+    --studio-dim: #9aa0bd;
+
+    /* Moy Day — native/moy_ui/themes/moy.json */
+    --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    --bg: #eceef3;
+    --surface: rgba(255, 255, 255, 0.96);
+    --surface-solid: #ffffff;
+    --surface-alt: #f4f5f8;
+    --sunk: #e3e6ed;
+    --ink: #15161d;
+    --ink-dim: #5f6478;
+    --accent: #4c3fd6;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(76, 63, 214, 0.16);
+    --accent-tint-soft: rgba(76, 63, 214, 0.10);
+    --line: #e2e5ec;
+    --border: #cfd3dc;
+    --field-border: #8f94a3;
+    --keycap-border: #c0c3ce;
+    --ok: #1b6e34;
+    --ok-tint: rgba(27, 110, 52, 0.12);
+    --card-border: 1px solid rgba(207, 211, 220, 0.78);
+    --card-stripe: #4c3fd6;
+    --shadow: 0 12px 30px rgba(27, 32, 64, 0.15), 0 2px 6px rgba(27, 32, 64, 0.07);
+    --shadow-sm: 0 2px 8px rgba(27, 32, 64, 0.08);
+    --radius-win: 12px;
+    --radius-card: 10px;
+    --radius-btn: 10px;
+  }
+
+  [data-theme="moy-dark"] {
+    --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --bg: #0f1127;
+    --surface: rgba(24, 27, 56, 0.95);
+    --surface-solid: #181b38;
+    --surface-alt: #23274b;
+    --sunk: #0b0d1e;
+    --ink: #eef0fb;
+    --ink-dim: #a1a6cc;
+    --accent: #b6a8f7;
+    --accent-ink: #15123a;
+    --accent-tint: rgba(182, 168, 247, 0.24);
+    --accent-tint-soft: rgba(182, 168, 247, 0.14);
+    --line: #2b2f57;
+    --border: #33385f;
+    --field-border: #60648b;
+    --keycap-border: #3d4370;
+    --ok: #9be3a5;
+    --ok-tint: rgba(155, 227, 165, 0.16);
+    --card-border: 1px solid #2b2f57;
+    --card-stripe: #b6a8f7;
+    --shadow: 0 16px 38px rgba(0, 0, 0, 0.56);
+    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.35);
+  }
+
+  [data-theme="blocks"] {
+    --font-ui: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, sans-serif;
+    --bg: #fff3dc;
+    --surface: #ffffff;
+    --surface-solid: #ffffff;
+    --surface-alt: #fff8ec;
+    --sunk: #f5e6c8;
+    --ink: #1a1530;
+    --ink-dim: #5b5167;
+    --accent: #6a2cff;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(106, 44, 255, 0.15);
+    --accent-tint-soft: rgba(106, 44, 255, 0.09);
+    --line: #ddcfb8;
+    --border: #1a1530;
+    --field-border: #1a1530;
+    --keycap-border: #1a1530;
+    --ok: #1b6e34;
+    --ok-tint: rgba(27, 110, 52, 0.12);
+    --card-border: 2px solid #1a1530;
+    --card-stripe: #ffd23f;
+    --shadow: 0 6px 0 rgba(26, 21, 48, 0.14);
+    --shadow-sm: none;
+    --radius-win: 16px;
+    --radius-card: 14px;
+    --radius-btn: 12px;
+  }
+
+  [data-theme="contrast-dark"] {
+    --font-ui: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, sans-serif;
+    --bg: #000000;
+    --surface: #000000;
+    --surface-solid: #000000;
+    --surface-alt: #000000;
+    --sunk: #121212;
+    --ink: #ffffff;
+    --ink-dim: #ffffff;
+    --accent: #ffe600;
+    --accent-ink: #000000;
+    --accent-tint: rgba(255, 230, 0, 0.24);
+    --accent-tint-soft: rgba(255, 230, 0, 0.14);
+    --line: #ffffff;
+    --border: #ffffff;
+    --field-border: #ffffff;
+    --keycap-border: #ffffff;
+    --ok: #ffe600;
+    --ok-tint: rgba(255, 230, 0, 0.2);
+    --card-border: 2px solid #ffffff;
+    --card-stripe: #ffe600;
+    --shadow: none;
+    --shadow-sm: none;
+    --radius-win: 4px;
+    --radius-card: 4px;
+    --radius-btn: 4px;
+  }
+
+  [data-theme="contrast-light"] {
+    --font-ui: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, sans-serif;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-solid: #ffffff;
+    --surface-alt: #ffffff;
+    --sunk: #f2f2f2;
+    --ink: #000000;
+    --ink-dim: #000000;
+    --accent: #000000;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(0, 0, 0, 0.10);
+    --accent-tint-soft: rgba(0, 0, 0, 0.06);
+    --line: #000000;
+    --border: #000000;
+    --field-border: #000000;
+    --keycap-border: #000000;
+    --ok: #000000;
+    --ok-tint: rgba(0, 0, 0, 0.10);
+    --card-border: 2px solid #000000;
+    --card-stripe: #000000;
+    --shadow: none;
+    --shadow-sm: none;
+    --radius-win: 4px;
+    --radius-card: 4px;
+    --radius-btn: 4px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-ui);
+    background: var(--studio-bg);
+    color: var(--studio-ink);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* Capture mode: bare screen only, exact pixel dimensions */
+  body.capture-mode {
+    background: transparent;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body.capture-mode .studio-bar,
+  body.capture-mode .studio-footer { display: none !important; }
+  body.capture-mode .stage-wrap { padding: 0; }
+  body.capture-mode .device-frame {
+    border-radius: 0;
+    box-shadow: none;
+    border: none;
+  }
+
+  /* Studio control bar */
+  .studio-bar {
+    width: 100%;
+    background: var(--studio-bar);
+    border-bottom: 1px solid var(--studio-border);
+    padding: 9px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-family: "IBM Plex Sans", -apple-system, sans-serif;
+  }
+  .studio-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .studio-title {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-right: 4px;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .studio-label {
+    color: var(--studio-dim);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-left: 4px;
+  }
+  .s-btn {
+    background: #252940;
+    color: #e8ebf5;
+    border: 1px solid #383e5e;
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.14s, border-color 0.14s;
+  }
+  .s-btn:hover { background: #313757; }
+  .s-btn.active {
+    background: #4c3fd6;
+    border-color: #6b5ff0;
+    color: #fff;
+  }
+  .s-btn.primary {
+    background: #4c3fd6;
+    border-color: #6b5ff0;
+    color: #fff;
+    font-weight: 600;
+  }
+  .s-btn.primary:hover { background: #5a4ee2; }
+  .s-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #c7bdfb;
+    background: #22263c;
+    border: 1px solid #343a59;
+    border-radius: 6px;
+    padding: 3px 8px;
+  }
+
+  .stage-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 16px 12px;
+    width: 100%;
+  }
+
+  /* Device screen frame */
+  .device-frame {
+    position: relative;
+    width: 1024px;
+    height: 600px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    user-select: none;
+  }
+  .device-frame.handheld {
+    width: 320px;
+    height: 240px;
+    border-radius: 10px;
+  }
+  .device-frame.handheld-2x {
+    width: 320px;
+    height: 240px;
+    transform: scale(2);
+    transform-origin: center center;
+    margin: 120px 0;
+    border-radius: 8px;
+  }
+
+  /* RGB565 software-rasterized background canvas (exact boot_anim.js pipeline) */
+  #bg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+    z-index: 1;
+  }
+
+  /* Overlay canvas for Step 7 Moy hopping onto the setup card */
+  #fg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+    pointer-events: none;
+    z-index: 15;
+  }
+
+  /* Setup layer */
+  #setup-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 32px 22px;
+    transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #setup-layer.booting {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+    pointer-events: none;
+  }
+  .handheld #setup-layer,
+  .handheld-2x #setup-layer {
+    padding: 7px 9px 7px;
+  }
+
+  /* Top quiet chrome row */
+  .setup-top {
+    width: 100%;
+    max-width: 660px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 28px;
+  }
+  .handheld .setup-top,
+  .handheld-2x .setup-top {
+    max-width: 100%;
+    min-height: 17px;
+  }
+  .top-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.025em;
+  }
+  .handheld .top-brand,
+  .handheld-2x .top-brand {
+    gap: 5px;
+    font-size: 10.5px;
+  }
+  .step-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .step-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--border);
+    transition: all 0.22s ease;
+    cursor: pointer;
+  }
+  .step-dot.done { background: var(--accent); opacity: 0.45; }
+  .step-dot.active { width: 22px; background: var(--accent); }
+  .handheld .step-dot,
+  .handheld-2x .step-dot { width: 5px; height: 5px; }
+  .handheld .step-dot.active,
+  .handheld-2x .step-dot.active { width: 13px; }
+
+  .skip-link {
+    background: transparent;
+    border: none;
+    color: var(--ink-dim);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 8px;
+  }
+  .skip-link:hover { background: var(--accent-tint-soft); color: var(--ink); }
+  .handheld .skip-link,
+  .handheld-2x .skip-link { font-size: 9.5px; padding: 2px 4px; }
+
+  /* Centred elevated Moybyte card — slightly narrower (620px on 1024px) so flanking ambient blocks breathe */
+  .setup-card {
+    position: relative;
+    width: 100%;
+    max-width: 620px;
+    background: var(--surface);
+    border: var(--card-border);
+    border-radius: var(--radius-win);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .setup-card::before {
+    content: "";
+    display: block;
+    height: 3px;
+    width: 100%;
+    background: var(--card-stripe);
+    flex-shrink: 0;
+  }
+  .handheld .setup-card,
+  .handheld-2x .setup-card {
+    max-width: 286px;
+    flex: 1;
+    margin: 4px 0 3px;
+  }
+  .handheld .setup-card::before,
+  .handheld-2x .setup-card::before { height: 2px; }
+
+  .card-body {
+    padding: 26px 30px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 358px;
+    justify-content: center;
+  }
+  .handheld .card-body,
+  .handheld-2x .card-body {
+    padding: 7px 10px 5px;
+    gap: 5px;
+    min-height: 0;
+    flex: 1;
+    justify-content: center;
+  }
+
+  .card-foot {
+    padding: 12px 22px 14px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--surface-solid);
+  }
+  .handheld .card-foot,
+  .handheld-2x .card-foot { padding: 5px 9px 6px; gap: 6px; }
+
+  .foot-hints {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--ink-dim);
+  }
+  .handheld .foot-hints,
+  .handheld-2x .foot-hints { display: none; }
+  .hint-item { display: inline-flex; align-items: center; gap: 5px; }
+  .keycap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 21px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 5px;
+    background: var(--surface-alt);
+    border: 1px solid var(--keycap-border);
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .foot-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .handheld .foot-actions,
+  .handheld-2x .foot-actions { width: 100%; justify-content: space-between; }
+
+  .m-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 35px;
+    padding: 0 16px;
+    border-radius: var(--radius-btn);
+    border: 1px solid transparent;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .m-btn.normal { background: var(--surface-alt); color: var(--ink); border-color: var(--line); }
+  .m-btn.normal:hover { background: var(--sunk); }
+  .m-btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .m-btn.primary:hover { filter: brightness(1.06); }
+  .handheld .m-btn,
+  .handheld-2x .m-btn { height: 22px; padding: 0 9px; font-size: 10.5px; border-radius: 6px; }
+
+  .step-kicker { font-size: 12px; font-weight: 600; color: var(--ink-dim); }
+  .handheld .step-kicker,
+  .handheld-2x .step-kicker { font-size: 9.5px; }
+  .step-title { font-size: 25px; font-weight: 700; letter-spacing: -0.025em; color: var(--ink); line-height: 1.18; }
+  .handheld .step-title,
+  .handheld-2x .step-title { font-size: 14.5px; line-height: 1.15; }
+  .step-sub { font-size: 14px; color: var(--ink-dim); line-height: 1.42; }
+  .handheld .step-sub,
+  .handheld-2x .step-sub { font-size: 10px; line-height: 1.28; }
+
+  /* Step 1: Hello */
+  .hello-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+  }
+  .handheld .hello-hero,
+  .handheld-2x .hello-hero { gap: 4px; }
+  .moy-hero-wrap {
+    width: 68px;
+    height: 68px;
+    border-radius: 16px;
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--shadow-sm);
+  }
+  .handheld .moy-hero-wrap,
+  .handheld-2x .moy-hero-wrap { width: 36px; height: 36px; border-radius: 9px; }
+  .hello-word { font-size: 38px; font-weight: 700; letter-spacing: -0.035em; color: var(--ink); min-height: 44px; }
+  .handheld .hello-word,
+  .handheld-2x .hello-word { font-size: 20px; min-height: 22px; }
+  .lang-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin-top: 4px; }
+  .handheld .lang-grid,
+  .handheld-2x .lang-grid { gap: 4px; margin-top: 2px; }
+  .lang-pill {
+    padding: 7px 13px;
+    border-radius: var(--radius-btn);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .lang-pill.selected {
+    background: var(--accent-tint);
+    color: var(--accent);
+    border-color: transparent;
+    font-weight: 600;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .handheld .lang-pill,
+  .handheld-2x .lang-pill { padding: 3px 7px; font-size: 9.5px; border-radius: 6px; }
+
+  /* Step 2: Pick a Look */
+  .theme-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .handheld .theme-cards,
+  .handheld-2x .theme-cards { gap: 6px; }
+  .theme-card {
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    text-align: center;
+  }
+  .theme-card.selected {
+    background: var(--accent-tint-soft);
+    border-color: transparent;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .handheld .theme-card,
+  .handheld-2x .theme-card { padding: 5px; gap: 4px; border-radius: 7px; }
+  .theme-preview {
+    height: 68px;
+    border-radius: 7px;
+    padding: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .handheld .theme-preview,
+  .handheld-2x .theme-preview { height: 34px; padding: 4px; border-radius: 5px; }
+  .tp-win {
+    width: 100%;
+    height: 100%;
+    border-radius: 5px;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .handheld .tp-win,
+  .handheld-2x .tp-win { font-size: 9px; padding: 2px 5px; }
+  .tp-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .handheld .tp-dot,
+  .handheld-2x .tp-dot { width: 5px; height: 5px; }
+  .theme-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .theme-meta { font-size: 11px; color: var(--ink-dim); margin-top: -5px; }
+  .handheld .theme-name,
+  .handheld-2x .theme-name { font-size: 10px; }
+  .handheld .theme-meta,
+  .handheld-2x .theme-meta { display: none; }
+
+  .mode-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-radius: var(--radius-card);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+  }
+  .handheld .mode-row,
+  .handheld-2x .mode-row { padding: 4px 7px; border-radius: 7px; }
+  .mode-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+  .handheld .mode-label,
+  .handheld-2x .mode-label { font-size: 10px; }
+  .seg-group { display: inline-flex; gap: 4px; background: var(--surface-solid); padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--ink-dim);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .seg-btn.active { background: var(--accent-tint); color: var(--accent); }
+  .handheld .seg-btn,
+  .handheld-2x .seg-btn { font-size: 9.5px; padding: 2px 7px; }
+
+  /* Lists (Wi-Fi) */
+  .moy-list {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    overflow: hidden;
+    background: var(--surface-solid);
+  }
+  .moy-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .moy-row:last-child { border-bottom: none; }
+  .moy-row.focused { background: var(--accent-tint-soft); }
+  .moy-row.focused::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 4px;
+    bottom: 4px;
+    width: 4px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
+  }
+  .handheld .moy-row,
+  .handheld-2x .moy-row { padding: 5px 8px; }
+  .row-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .row-sub { font-size: 11.5px; color: var(--ink-dim); }
+  .handheld .row-title,
+  .handheld-2x .row-title { font-size: 10px; }
+  .handheld .row-sub,
+  .handheld-2x .row-sub { font-size: 8.5px; }
+  .status-pill {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    color: var(--ink-dim);
+  }
+  .status-pill.ok { background: var(--ok-tint); color: var(--ok); }
+  .handheld .status-pill,
+  .handheld-2x .status-pill { font-size: 9px; padding: 1px 6px; }
+
+  /* Inputs (Name / Password) */
+  .m-input {
+    width: 100%;
+    height: 42px;
+    padding: 0 13px;
+    border-radius: var(--radius-btn);
+    border: 1.5px solid var(--field-border);
+    background: var(--surface-solid);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 500;
+    outline: none;
+  }
+  .m-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint-soft); }
+  .handheld .m-input,
+  .handheld-2x .m-input { height: 26px; padding: 0 8px; font-size: 11px; }
+  .mono-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--accent);
+    width: fit-content;
+  }
+  .handheld .mono-badge,
+  .handheld-2x .mono-badge { font-size: 9.5px; padding: 2px 6px; }
+
+  /* Step 6: Make a game */
+  .jump-box {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+    border-radius: var(--radius-card);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+  }
+  .handheld .jump-box,
+  .handheld-2x .jump-box { gap: 8px; padding: 7px 9px; }
+  .jump-thumb {
+    width: 78px;
+    height: 78px;
+    border-radius: 10px;
+    background: #1d2b53;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 10px;
+    position: relative;
+    overflow: hidden;
+  }
+  .jump-thumb::after {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 12px;
+    background: #008751;
+  }
+  .handheld .jump-thumb,
+  .handheld-2x .jump-thumb { width: 44px; height: 44px; border-radius: 7px; padding-bottom: 6px; }
+  .handheld .jump-thumb::after,
+  .handheld-2x .jump-thumb::after { height: 7px; }
+  .starter-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-tint);
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .handheld .starter-tag,
+  .handheld-2x .starter-tag { font-size: 8.5px; padding: 1px 6px; margin-bottom: 2px; }
+
+  .studio-footer {
+    width: 100%;
+    max-width: 1024px;
+    padding: 4px 16px 18px;
+    color: var(--studio-dim);
+    font-size: 12px;
+    line-height: 1.5;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+</style>
+</head>
+<body>
+
+<div class="studio-bar">
+  <div class="studio-group">
+    <div class="studio-title">Moybyte Ambient Setup</div>
+    <button class="s-btn primary" id="btn-replay">▶ Boot → Setup</button>
+    <span class="studio-label">Mode</span>
+    <button class="s-btn active" data-mode="bridge">1. Flanking Bridge ★</button>
+    <button class="s-btn" data-mode="orbit">2. Slow Orbit</button>
+    <button class="s-btn" data-mode="calm">3. Quiet Blocks</button>
+  </div>
+  <div class="studio-group">
+    <span class="studio-label">Size</span>
+    <button class="s-btn active" data-size="p4">1024×600</button>
+    <button class="s-btn" data-size="hh">320×240</button>
+    <button class="s-btn" data-size="hh2">320×240 (2×)</button>
+    <span class="studio-label">FPS</span>
+    <button class="s-btn" data-fps="15">15</button>
+    <button class="s-btn active" data-fps="20">20</button>
+    <button class="s-btn" data-fps="60">60</button>
+    <span class="s-pill" id="hud-stats">0 tris · 20 fps</span>
+  </div>
+</div>
+
+<div class="stage-wrap">
+  <div class="device-frame" id="device-frame" data-theme="moy-light">
+    <canvas id="bg-canvas" width="1024" height="600"></canvas>
+    <div id="setup-layer">
+      <div class="setup-top">
+        <div class="top-brand">
+          <canvas id="top-moy" width="16" height="16" style="image-rendering:pixelated"></canvas>
+          <span>moybyte</span>
+        </div>
+        <div class="step-dots" id="step-dots"></div>
+        <button class="skip-link" id="btn-skip-all">Skip setup</button>
+      </div>
+
+      <div class="setup-card" id="setup-card">
+        <div class="card-body" id="card-body"></div>
+        <div class="card-foot" id="card-foot"></div>
+      </div>
+
+      <div style="height:4px"></div>
+    </div>
+    <canvas id="fg-canvas" width="1024" height="600"></canvas>
+  </div>
+</div>
+
+<div class="studio-footer">
+  <span id="mode-desc">Flanking Bridge (Recommended): boot's stacked towers &amp; bridge blocks drift calmly into the margins around the card, breathing slowly; Moy idles on the left tower and hops onto the card on Make a game.</span>
+  <span>Uses <code>firmware/web_runner/boot_anim.js</code> verbatim for 0–3550 ms, then extends its flat-triangle RGB565 rasterizer.</span>
+</div>
+
+<script>
+(function () {
+"use strict";
+
+// =============================================================================
+// 1. Ambient Flat-Triangle RGB565 Renderer (copied/extended from boot_anim.js)
+//    Same integer triangle & disc rasterizer, same RGB565 shading, same shapes.
+// =============================================================================
+const F = Math.fround;
+const PI = Math.PI, TWO_PI = Math.PI * 2;
+const PX = 0.116, DEPTH = 0.36, W_HALF = 7 * PX, H_HALF = 7.5 * PX, STEP = W_HALF + H_HALF, ZF = DEPTH * 0.5;
+
+// RGB565 colours from moy_boot_anim.c / boot_anim.js
+const BLACK = 0x0000, WHITE = 0xFFFF, GRAPE = 0x83B3, RED = 0xF809, ORANGE = 0xFD00,
+  YELLOW = 0xFF64, LIME = 0x0726, SKY = 0x2D7F, PINK = 0xFBB5;
+const MOY_COL = [BLACK, 0x792A, 0xC618, 0xFF9D, GRAPE];
+const KEY = [0.3441236, 0.7570719, 0.5505978];
+
+// Theme splash palettes: [bg, ink, dim, accent, trackBg, trackBorder]
+const PALETTES = {
+  "moy-light":      MoyBoot.DAY,
+  "moy-dark":       MoyBoot.NIGHT,
+  "blocks":         [0xFF9B, 0x18A6, 0x5A8C, 0x697F, 0xF737, 0x18A6],
+  "contrast-dark":  [0x0000, 0xFFFF, 0x8C71, 0xFF20, 0x18C3, 0xFFFF],
+  "contrast-light": [0xFFFF, 0x0000, 0x4A69, 0x0000, 0xE71C, 0x0000],
+};
+
+// Exact canonical Moy geometry & creation geometry from boot_anim.js
+const RECTS = [3, 1, 7, 1, 0, 2, 2, 1, 1, 0, 3, 2, 7, 1, 4, 10, 2, 1, 4, 0, 1, 3, 1, 10, 0,
+  2, 3, 1, 10, 4, 3, 3, 2, 1, 2, 5, 3, 5, 3, 4, 3, 4, 2, 2, 4, 11, 5, 3, 1, 0, 3, 6, 1, 7, 4,
+  4, 6, 2, 1, 3, 6, 6, 1, 4, 4, 7, 6, 2, 1, 3, 9, 6, 5, 7, 4, 14, 6, 1, 7, 0, 4, 7, 1, 1, 3,
+  5, 7, 1, 1, 0, 7, 7, 1, 1, 3, 8, 7, 1, 1, 0, 4, 8, 2, 1, 4, 7, 8, 2, 1, 4, 4, 9, 1, 1, 0,
+  5, 9, 1, 1, 4, 7, 9, 1, 1, 4, 8, 9, 1, 1, 0, 4, 10, 1, 3, 4, 5, 10, 3, 1, 0, 8, 10, 1, 3, 4,
+  5, 11, 3, 2, 4, 2, 13, 1, 2, 0, 3, 13, 10, 1, 1, 13, 13, 1, 1, 0, 3, 14, 3, 1, 1, 6, 14, 3,
+  1, 0, 9, 14, 3, 1, 1, 12, 14, 1, 1, 0, 3, 15, 3, 1, 0, 9, 15, 3, 1, 0];
+const RIMS = [0, 3, 1, 7, 0, 2, 2, 1, 0, 10, 2, 1, 0, 1, 3, 1, 0, 11, 5, 3, 0, 14, 6, 1,
+  1, 1, 13, 1, 1, 14, 13, 1, 1, 13, 14, 1, 1, 2, 15, 1, 1, 6, 15, 3, 1, 12, 15, 1, 1, 3, 16, 3,
+  1, 9, 16, 3, 2, 1, 3, 10, 2, 2, 2, 1, 2, 2, 13, 2, 2, 3, 1, 1, 2, 3, 15, 1, 2, 9, 15, 1,
+  3, 6, 15, 1, 3, 10, 1, 1, 3, 11, 2, 3, 3, 12, 15, 1, 3, 13, 14, 1, 3, 14, 5, 1, 3, 14, 13, 1,
+  3, 15, 6, 7];
+const STAR = [0.0000, 0.4600, -0.1234, 0.1699, -0.4375, 0.1421, -0.1997, -0.0649, -0.2704,
+  -0.3721, 0.0000, -0.2100, 0.2704, -0.3721, 0.1997, -0.0649, 0.4375, 0.1421, 0.1234, 0.1699];
+const HEART = [-0.20, 0.165, 0, 0.10, 0.085, 0.10, 0.20, 0.165, 0, 0.10, 0.085, 0.10,
+  0, 0, 0, 0.39, 0.080, 0.10, 0, -0.160, 0, 0.30, 0.080, 0.10, 0, -0.320, 0, 0.10, 0.080, 0.10];
+const NOTE = [0.04, 0.08, 0, 0.055, 0.33, 0.10, -0.14, -0.23, 0, 0.125, 0.115, 0.10, 0.205,
+  0.33, 0, 0.110, 0.070, 0.10];
+
+const clamp01 = (x) => x < 0 ? 0 : (x > 1 ? 1 : x);
+const lerpf = (a, b, t) => a + (b - a) * t;
+const easeOutCubic = (x) => { const t = 1 - clamp01(x); return 1 - t * t * t; };
+const easeInOutCubic = (x) => {
+  const t = clamp01(x);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) * 0.5;
+};
+const easeOutBack = (x) => {
+  const t = clamp01(x) - 1, c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * t * t * t + c1 * t * t;
+};
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function norm(v) {
+  const len = Math.hypot(v[0], v[1], v[2]);
+  return len < 1e-6 ? [0, 0, 1] : [v[0] / len, v[1] / len, v[2] / len];
+}
+function xform(tx, ty, tz, rx, ry, rz, sx, sy, sz) {
+  const cx = Math.cos(rx), sxr = Math.sin(rx), cy = Math.cos(ry), syr = Math.sin(ry),
+    cz = Math.cos(rz), szr = Math.sin(rz);
+  return [cy * cz, -cy * szr, syr,
+    cx * szr + sxr * syr * cz, cx * cz - sxr * syr * szr, -sxr * cy,
+    sxr * szr - cx * syr * cz, sxr * cz + cx * syr * szr, cx * cy,
+    tx, ty, tz, sx, sy, sz];
+}
+function pt(m, lx, ly, lz) {
+  const x = lx * m[12], y = ly * m[13], z = lz * m[14];
+  return [m[0] * x + m[1] * y + m[2] * z + m[9],
+    m[3] * x + m[4] * y + m[5] * z + m[10],
+    m[6] * x + m[7] * y + m[8] * z + m[11]];
+}
+function shade565(c, k) {
+  if (k >= 256) return c;
+  if (k <= 0) return 0;
+  const r = Math.min(31, (((c >> 11) & 31) * k + 128) >> 8),
+    g = Math.min(63, (((c >> 5) & 63) * k + 128) >> 8),
+    b = Math.min(31, ((c & 31) * k + 128) >> 8);
+  return (r << 11) | (g << 5) | b;
+}
+function mix565(a, b, k) {
+  const ar = a >> 11, ag = (a >> 5) & 63, ab = a & 31;
+  return ((ar + ((((b >> 11) - ar) * k + 128) >> 8)) << 11)
+    | ((ag + (((((b >> 5) & 63) - ag) * k + 128) >> 8)) << 5)
+    | (ab + ((((b & 31) - ab) * k + 128) >> 8));
+}
+const luma565 = (c) => ((c >> 11) & 31) * 2 + ((c >> 5) & 63) * 5 + (c & 31);
+
+function span(fb, w, y, xa, xb, v) {
+  if (xa < 0) xa = 0;
+  if (xb >= w) xb = w - 1;
+  if (xb >= xa) fb.fill(v, y * w + xa, y * w + xb + 1);
+}
+function disc(fb, w, h, cx, cy, r, v) {
+  const ya = Math.max(cy - r, 0), yb = Math.min(cy + r, h - 1);
+  if (r < 0 || ya > yb) return;
+  let s = Math.floor(Math.sqrt(Math.max(0, r * r - (ya - cy) * (ya - cy))));
+  for (let y = ya; y <= yb; y++) {
+    const q = r * r - (y - cy) * (y - cy);
+    while ((s + 1) * (s + 1) <= q) s++;
+    while (s > 0 && s * s > q) s--;
+    span(fb, w, y, cx - s, cx + s, v);
+  }
+}
+function triangle(fb, w, h, x1, y1, x2, y2, x3, y3, v) {
+  const ya = Math.max(y1, 0), yb = Math.min(y3, h - 1);
+  if (ya > yb) return;
+  if (y3 === y1) { span(fb, w, y1, Math.min(x1, x2, x3), Math.max(x1, x2, x3), v); return; }
+  for (let y = ya; y <= yb; y++) {
+    const xa = x1 + Math.floor((y - y1) * (x3 - x1) / (y3 - y1));
+    let xb;
+    if (y < y2) xb = x1 + Math.floor((y - y1) * (x2 - x1) / (y2 - y1));
+    else if (y3 > y2) xb = x2 + Math.floor((y - y2) * (x3 - x2) / (y3 - y2));
+    else xb = x3;
+    span(fb, w, y, Math.min(xa, xb), Math.max(xa, xb), v);
+  }
+}
+
+const MAX_TRIS = 384;
+function tri(f, p0, p1, p2, col, unlit, flat, zb) {
+  if (f.tris.length >= MAX_TRIS) return;
+  const n = cross(sub(p1, p0), sub(p2, p0));
+  if (dot(n, sub(f.eye, p0)) <= 0) return;
+  const d0 = sub(p0, f.eye), d1 = sub(p1, f.eye), d2 = sub(p2, f.eye);
+  const vz0 = dot(d0, f.fwd), vz1 = dot(d1, f.fwd), vz2 = dot(d2, f.fwd);
+  if (vz0 < 0.25 || vz1 < 0.25 || vz2 < 0.25) return;
+  const i0 = f.focal / vz0, i1 = f.focal / vz1, i2 = f.focal / vz2;
+  const sx0 = f.hw + dot(d0, f.right) * i0, sy0 = f.hh - dot(d0, f.up) * i0;
+  const sx1 = f.hw + dot(d1, f.right) * i1, sy1 = f.hh - dot(d1, f.up) * i1;
+  const sx2 = f.hw + dot(d2, f.right) * i2, sy2 = f.hh - dot(d2, f.up) * i2;
+  if (Math.max(sx0, sx1, sx2) < 0 || Math.min(sx0, sx1, sx2) >= f.w
+      || Math.max(sy0, sy1, sy2) < 0 || Math.min(sy0, sy1, sy2) >= f.h) return;
+  const R = (v) => Math.floor(Math.max(-2048, Math.min(4095, v)) + 0.5);
+  const v = [[R(sx0), R(sy0)], [R(sx1), R(sy1)], [R(sx2), R(sy2)]];
+  let lit = col;
+  if (!unlit && col !== BLACK) {
+    let ndl = Math.max(0, dot(norm(n), KEY));
+    let s = Math.min(1, 0.66 + 0.38 * ndl);
+    if (flat > 0) s = lerpf(s, 1, flat);
+    lit = shade565(col, (s * 256 + 0.5) | 0);
+  }
+  const zk = (Math.max(-30, Math.min(30, (vz0 + vz1 + vz2) / 3 + zb)) * 512) | 0;
+  let t;
+  if (v[0][1] > v[1][1]) { t = v[0]; v[0] = v[1]; v[1] = t; }
+  if (v[0][1] > v[2][1]) { t = v[0]; v[0] = v[2]; v[2] = t; }
+  if (v[1][1] > v[2][1]) { t = v[1]; v[1] = v[2]; v[2] = t; }
+  f.tris.push([v[0][0], v[0][1], v[1][0], v[1][1], v[2][0], v[2][1], lit, zk]);
+}
+function quad(f, a, b, c, d, col, unlit, flat, zb) {
+  tri(f, a, b, c, col, unlit, flat, zb);
+  tri(f, a, c, d, col, unlit, flat, zb);
+}
+function sortTris(t, lo) {
+  for (let i = lo + 1; i < t.length; i++) {
+    const k = t[i];
+    let j = i - 1;
+    while (j >= lo && t[j][7] < k[7]) { t[j + 1] = t[j]; j--; }
+    t[j + 1] = k;
+  }
+}
+function box(f, m, cx, cy, cz, hx, hy, hz, col, unlit, zb) {
+  const xs = [cx - hx, cx + hx], ys = [cy - hy, cy + hy], zs = [cz - hz, cz + hz];
+  const v = [];
+  for (let i = 0; i < 8; i++) v.push(pt(m, xs[i & 1], ys[(i >> 1) & 1], zs[(i >> 2) & 1]));
+  quad(f, v[4], v[5], v[7], v[6], col, unlit, 0, zb);
+  quad(f, v[1], v[0], v[2], v[3], col, unlit, 0, zb);
+  quad(f, v[5], v[1], v[3], v[7], col, unlit, 0, zb);
+  quad(f, v[0], v[4], v[6], v[2], col, unlit, 0, zb);
+  quad(f, v[6], v[7], v[3], v[2], col, unlit, 0, zb);
+  quad(f, v[0], v[1], v[5], v[4], col, unlit, 0, zb);
+}
+const gx = (c) => (c - 8) * PX, gy = (r) => (8 - r) * PX;
+function slab(f, m, flat) {
+  const zb = -ZF;
+  for (let i = 0; i < RIMS.length; i += 4) {
+    const dir = RIMS[i], a = RIMS[i + 1], b = RIMS[i + 2], len = RIMS[i + 3];
+    let p;
+    if (dir < 2) {
+      const x0 = gx(a), x1 = gx(a + len), y = gy(b);
+      p = dir === 0 ? [pt(m, x0, y, ZF), pt(m, x1, y, ZF), pt(m, x1, y, zb), pt(m, x0, y, zb)]
+        : [pt(m, x0, y, zb), pt(m, x1, y, zb), pt(m, x1, y, ZF), pt(m, x0, y, ZF)];
+    } else {
+      const x = gx(a), yt = gy(b), yb = gy(b + len);
+      p = dir === 2 ? [pt(m, x, yb, zb), pt(m, x, yb, ZF), pt(m, x, yt, ZF), pt(m, x, yt, zb)]
+        : [pt(m, x, yb, ZF), pt(m, x, yb, zb), pt(m, x, yt, zb), pt(m, x, yt, ZF)];
+    }
+    quad(f, p[0], p[1], p[2], p[3], BLACK, 1, 0, 0);
+  }
+  const fc = pt(m, 0, 0, ZF), fx = pt(m, 1, 0, ZF), fy = pt(m, 0, 1, ZF);
+  const front = dot(cross(sub(fx, fc), sub(fy, fc)), sub(f.eye, fc)) > 0;
+  const face = (c, r, w, h, col) => {
+    const x0 = gx(c), x1 = gx(c + w), yt = gy(r), yb = gy(r + h);
+    if (front) quad(f, pt(m, x0, yb, ZF), pt(m, x1, yb, ZF), pt(m, x1, yt, ZF), pt(m, x0, yt, ZF), col, 0, flat, 0);
+    else quad(f, pt(m, x1, yb, zb), pt(m, x0, yb, zb), pt(m, x0, yt, zb), pt(m, x1, yt, zb), col, 0, 0, 0);
+  };
+  face(2, 2, 8, 11, GRAPE);
+  face(10, 6, 4, 7, GRAPE);
+  for (let i = 0; i < RECTS.length; i += 5) {
+    face(RECTS[i], RECTS[i + 1], RECTS[i + 2], RECTS[i + 3], MOY_COL[RECTS[i + 4]]);
+  }
+}
+function creation(f, m, kind, col) {
+  const start = f.tris.length;
+  if (kind === 0) {
+    const hz = 0.10, cf = pt(m, 0, 0, hz), cb = pt(m, 0, 0, -hz), pf = [], pb = [];
+    for (let i = 0; i < 20; i += 2) { pf.push(pt(m, STAR[i], STAR[i + 1], hz)); pb.push(pt(m, STAR[i], STAR[i + 1], -hz)); }
+    for (let i = 0; i < 10; i++) {
+      const j = (i + 1) % 10;
+      tri(f, cf, pf[i], pf[j], col, 0, 0, 0);
+      tri(f, cb, pb[j], pb[i], col, 0, 0, 0);
+      quad(f, pf[i], pb[i], pb[j], pf[j], col, 0, 0, 0);
+    }
+  } else if (kind === 1) {
+    const r = 0.35, px = pt(m, r, 0, 0), nx = pt(m, -r, 0, 0), py = pt(m, 0, r, 0),
+      ny = pt(m, 0, -r, 0), pz = pt(m, 0, 0, r), nz = pt(m, 0, 0, -r);
+    for (const [a, b, c] of [[pz, px, py], [px, nz, py], [nz, nx, py], [nx, pz, py],
+      [px, pz, ny], [nz, px, ny], [nx, nz, ny], [pz, nx, ny]]) tri(f, a, b, c, col, 0, 0, 0);
+    return;
+  } else if (kind === 2 || kind === 3) {
+    const B = kind === 2 ? HEART : NOTE;
+    for (let i = 0; i < B.length; i += 6) box(f, m, B[i], B[i + 1], B[i + 2], B[i + 3], B[i + 4], B[i + 5], col, 0, 0);
+  } else {
+    box(f, m, 0, 0, 0, 0.21, 0.21, 0.21, col, 0, 0);
+    return;
+  }
+  sortTris(f.tris, start);
+}
+
+// Tint block colour gently toward theme ground so background stays CALM behind the card
+function calmCol(col, bg, theme) {
+  if (theme === "contrast-dark") return mix565(col, 0xFF20, 64);
+  if (theme === "contrast-light") return mix565(col, 0x0000, 90);
+  if (theme === "moy-dark") return mix565(col, bg, 78);
+  if (theme === "blocks") return mix565(col, bg, 38);
+  return mix565(col, bg, 64); // Moy Day: soft pastel-muted kinetic blocks
+}
+
+function drawDiamondRipple(f, cx, cy, cz, ri, ro, col) {
+  const o = [[cx, cy, cz + ro], [cx + ro, cy, cz], [cx, cy, cz - ro], [cx - ro, cy, cz]];
+  const n = [[cx, cy, cz + ri], [cx + ri, cy, cz], [cx, cy, cz - ri], [cx - ri, cy, cz]];
+  for (let k = 0; k < 4; k++) quad(f, o[k], o[(k + 1) & 3], n[(k + 1) & 3], n[k], col, 1, 0, 0.2);
+}
+
+// Compute camera focal matching boot_anim.js
+function setupCamera(f, w, h, eye, target) {
+  const aspect = w / Math.max(1, h), deg = PI / 360;
+  let tanHalf;
+  if (aspect >= 1.7066) tanHalf = Math.tan(28 * deg);
+  else if (aspect >= 1.3333) tanHalf = Math.tan(lerpf(34, 28, (aspect - 1.3333) / (1.7066 - 1.3333)) * deg);
+  else tanHalf = Math.tan(34 * deg) * 1.3333 / Math.max(0.25, aspect);
+  f.focal = f.hh / tanHalf;
+  f.eye = eye;
+  f.fwd = norm(sub(target, eye));
+  f.right = norm(cross(f.fwd, [0, 1, 0]));
+  f.up = cross(f.right, f.fwd);
+}
+
+// Backdrop circle colours matching moy.json / boot_anim.js
+function backdropCols(pal, theme) {
+  const bg = pal[0], dim = pal[2], accent = pal[3];
+  if (theme === "contrast-dark" || theme === "contrast-light") return [bg, bg, false];
+  if (theme === "blocks") return [0xFF31, 0xF737, true];
+  if (bg === MoyBoot.DAY[0]) return [0xE73D, 0xE71E, true];
+  if (luma565(bg) > 190) return [mix565(bg, dim, 16), mix565(bg, accent, 14), true];
+  return [mix565(bg, dim, 28), mix565(bg, accent, 22), true];
+}
+
+// Main ambient background frame: tAmbMs >= 0 starts seamlessly from MoyBoot.STILL (3550 ms)
+function renderAmbientFrame(fb, w, h, tAmbMs, pal, opts) {
+  const t = tAmbMs * 0.001;
+  const intro = easeInOutCubic(clamp01(t / 0.95)); // 0 -> 1 smooth handover from STILL
+  const bg = pal[0], accent = pal[3], dim = pal[2];
+  const theme = opts.theme || "moy-light";
+  const mode = opts.mode || "bridge";
+  const step = opts.step || 0;
+  const stepPulse = opts.stepPulse || 0; // 0..1 decays after step change
+  const typingCalm = (step === 3 || step === 4) ? 0.55 : 1.0; // calmer while typing Name/Password
+  const desk = w >= 800;
+
+  const f = { w, h, hw: w * 0.5, hh: h * 0.5, tris: [] };
+
+  // --- Camera per mode ---
+  if (mode === "bridge") {
+    const swayX = Math.sin(t * 0.34) * 0.36 * intro * typingCalm + (step - 2.5) * 0.08 * intro;
+    const swayY = 1.05 + (0.55 + Math.cos(t * 0.24) * 0.14 * typingCalm) * intro;
+    const camZ = lerpf(10.6, desk ? 11.4 : 11.8, intro);
+    setupCamera(f, w, h, [swayX, swayY, camZ], [swayX * 0.18, lerpf(1.05, 0.85, intro), 0]);
+  } else if (mode === "orbit") {
+    const angle = (t * 0.15 + step * 0.55) * intro;
+    const radius = lerpf(10.6, desk ? 12.8 : 13.2, intro);
+    const camX = Math.sin(angle) * radius;
+    const camZ = Math.cos(angle) * radius;
+    const camY = lerpf(1.05, 2.55 + Math.sin(t * 0.28) * 0.18, intro);
+    setupCamera(f, w, h, [camX, camY, camZ], [0, 0.72, 0]);
+  } else {
+    // calm: stationary camera -> minimal dirty-band updates
+    setupCamera(f, w, h, [0, lerpf(1.05, 1.38, intro), lerpf(10.6, 11.4, intro)], [0, 0.92, 0]);
+  }
+
+  // --- Background fill & pastel backdrop discs ---
+  fb.fill(bg);
+  const [c1Target, c2Target, showCircles] = backdropCols(pal, theme);
+  if (showCircles) {
+    const k = Math.round(intro * 256);
+    const c1 = mix565(bg, c1Target, k), c2 = mix565(bg, c2Target, k);
+    const ps = f.focal / 26, ps2 = f.focal / 25.9;
+    if (c1 !== bg) disc(fb, w, h, Math.round(f.hw + 5.4 * ps), Math.round(f.hh + 3.2 * ps), Math.round(4.9 * ps), c1);
+    if (c2 !== bg) disc(fb, w, h, Math.round(f.hw - 5.7 * ps2), Math.round(f.hh + 2.8 * ps2), Math.round(3.8 * ps2), c2);
+  }
+
+  const rippleCol = mix565(bg, accent, theme.startsWith("contrast") ? 190 : 88);
+  const whiteSurf = luma565(bg) > 190 ? WHITE : mix565(bg, pal[1], 56);
+
+  // --- Mode 1: Flanking Bridge (Recommended) ---
+  if (mode === "bridge") {
+    // Slow breathing diamond floor ripple (6s period) + extra subtle pulse on step change
+    const rPhase = (t / 6.0) % 1.0;
+    const rEase = easeOutCubic(rPhase);
+    const rAlpha = Math.sin(rPhase * PI) * intro;
+    if (rAlpha > 0.05) {
+      const rCol = mix565(bg, accent, Math.round((theme.startsWith("contrast") ? 170 : 75) * rAlpha));
+      const ri = 1.8 + rEase * 3.8;
+      drawDiamondRipple(f, 0, -0.82, -0.4, ri, ri + 0.16, rCol);
+    }
+    if (stepPulse > 0.04) {
+      const sp = 1 - stepPulse;
+      const ri = 1.4 + easeOutCubic(sp) * 3.6;
+      const pCol = mix565(bg, accent, Math.round(130 * stepPulse));
+      drawDiamondRipple(f, 0, -0.78, -0.3, ri, ri + 0.22, pCol);
+    }
+    // Wi-Fi step: soft signal ring pulsing from right tower
+    if (step === 2) {
+      const wf = (t / 2.8) % 1.0;
+      const wCol = mix565(bg, SKY, Math.round(115 * Math.sin(wf * PI) * intro));
+      const ri = 0.6 + easeOutCubic(wf) * 1.65;
+      drawDiamondRipple(f, 4.15, 1.45, -0.6, ri, ri + 0.12, wCol);
+    }
+
+    const start = f.tris.length;
+    const spread = desk ? 4.25 : 3.25;
+    const rise = (1 - intro) * 3.4;
+
+    // Left flanking stack (Red, Orange, Yellow bridge blocks + accent capstone)
+    const leftSpecs = [
+      [RED,    -spread - 0.12, -0.78, -0.55, 1.38, 0.46, 0.88,  0.18, 0.0],
+      [ORANGE, -spread + 0.14, -0.22, -0.68, 1.32, 0.46, 0.86,  0.11, 1.4],
+      [YELLOW, -spread + 0.34,  0.34, -0.80, 1.24, 0.44, 0.84,  0.06, 2.8],
+    ];
+    for (let i = 0; i < leftSpecs.length; i++) {
+      const s = leftSpecs[i];
+      const bob = Math.sin(t * 0.62 + s[8]) * 0.065 * typingCalm;
+      const m = xform(s[1], s[2] + bob - rise, s[3], 0, s[7] + Math.sin(t * 0.3 + i) * 0.04, 0, 1, 1, 1);
+      box(f, m, 0, 0, 0, s[4] * 0.5, s[5] * 0.5, s[6] * 0.5, calmCol(s[0], bg, theme), 0, -i * 0.03);
+      // Signature white highlight strip from boot_anim.js
+      const ihw = s[4] * 0.21, ihh = 0.032, iz = s[6] * 0.5 + 0.015;
+      quad(f, pt(m, -ihw, -ihh, iz), pt(m, ihw, -ihh, iz), pt(m, ihw, ihh, iz), pt(m, -ihw, ihh, iz), whiteSurf, 1, 0, -0.1);
+    }
+    // Left capstone
+    const lCapBob = Math.sin(t * 0.55 + 4.0) * 0.07 * typingCalm;
+    const mLCap = xform(-spread + 0.28, 0.90 + lCapBob - rise, -0.82, 0, 0.10, 0, 1, 1, 1);
+    box(f, mLCap, 0, 0, 0, 0.36, 0.25, 0.36, calmCol(accent, bg, theme), 0, -0.12);
+    box(f, mLCap, 0, 0.31, 0, 0.39, 0.065, 0.38, whiteSurf, 0, -0.14);
+
+    // Right flanking stack (Lime bridge block + Sky & Accent capstones + floating star)
+    const rBob0 = Math.sin(t * 0.58 + 0.8) * 0.07 * typingCalm;
+    const mR0 = xform(spread + 0.08, -0.68 + rBob0 - rise, -0.58, 0, -0.16, 0, 1, 1, 1);
+    box(f, mR0, 0, 0, 0, 0.72, 0.26, 0.45, calmCol(LIME, bg, theme), 0, 0);
+    quad(f, pt(mR0, -0.30, -0.032, 0.465), pt(mR0, 0.30, -0.032, 0.465),
+      pt(mR0, 0.30, 0.032, 0.465), pt(mR0, -0.30, 0.032, 0.465), whiteSurf, 1, 0, -0.08);
+
+    const rBob1 = Math.sin(t * 0.52 + 2.2) * 0.075 * typingCalm;
+    const mR1 = xform(spread - 0.14, 0.04 + rBob1 - rise, -0.70, 0, -0.10, 0, 1, 1, 1);
+    box(f, mR1, 0, 0, 0, 0.58, 0.30, 0.40, calmCol(SKY, bg, theme), 0, -0.04);
+    box(f, mR1, -0.18, 0.49, 0, 0.36, 0.20, 0.35, calmCol(accent, bg, theme), 0, -0.08);
+
+    // One gentle floating star on the top-right flank (subtle nod to boot creations)
+    const starBob = Math.sin(t * 0.75) * 0.11 * typingCalm;
+    const mStar = xform(spread - 0.35, 1.58 + starBob - rise * 0.6, -0.45, 0.18, t * 0.42, Math.sin(t * 0.5) * 0.12, 0.78, 0.78, 0.78);
+    creation(f, mStar, 0, calmCol(YELLOW, bg, theme));
+
+    // Moy idling on the left tower (steps 0..4); on step 5 (Make a game), Moy hops onto the card overlay!
+    if (step < 5) {
+      const moyScale = lerpf(0.68, desk ? 0.56 : 0.46, intro);
+      const moyX = lerpf(0, -spread + 0.28, intro);
+      const moyBaseY = lerpf(1.05, 1.88 + lCapBob, intro);
+      const breathe = Math.sin(t * 1.45) * 0.035;
+      const lookY = Math.sin(t * 0.48) * 0.24 * intro;
+      const mMoy = xform(moyX, moyBaseY + breathe, -0.55 * intro, 0, lookY, 0,
+        moyScale * (1 - breathe * 0.4), moyScale * (1 + breathe * 0.6), moyScale);
+      slab(f, mMoy, 1 - intro);
+    }
+
+    sortTris(f.tris, start);
+  }
+
+  // --- Mode 2: Slow Orbit & Horizon Ripples ---
+  else if (mode === "orbit") {
+    // Two staggered concentric diamond ripples on a 5s beat
+    for (let r = 0; r < 2; r++) {
+      const ph = ((t / 5.0) + r * 0.5) % 1.0;
+      const al = Math.sin(ph * PI) * intro;
+      if (al > 0.04) {
+        const rc = mix565(bg, accent, Math.round((theme.startsWith("contrast") ? 170 : 80) * al));
+        const ri = 1.6 + easeOutCubic(ph) * 4.8;
+        drawDiamondRipple(f, 0, -0.75, 0, ri, ri + 0.16, rc);
+      }
+    }
+    const start = f.tris.length;
+    const rise = (1 - intro) * 3.0;
+    const ringR = desk ? 4.4 : 3.6;
+    const ringCols = [RED, ORANGE, YELLOW, LIME, SKY, accent];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TWO_PI;
+      const bx = Math.cos(a) * ringR, bz = Math.sin(a) * ringR;
+      const by = -0.35 + Math.sin(t * 0.65 + i * 1.1) * 0.14 - rise;
+      const m = xform(bx, by, bz, 0, -a + 0.4, 0, 0.92, 0.92, 0.92);
+      box(f, m, 0, 0, 0, 0.66, 0.24, 0.42, calmCol(ringCols[i], bg, theme), 0, 0);
+      // Floating creation above each bridge block
+      const cy = 0.72 + Math.sin(t * 0.8 + i * 1.3) * 0.16 - rise * 0.6;
+      const mc = xform(bx * 0.95, cy, bz * 0.95, 0.2, t * 0.45 + i, 0.1, 0.68, 0.68, 0.68);
+      creation(f, mc, i % 5, calmCol(ringCols[(i + 2) % 6], bg, theme));
+    }
+    if (step < 5) {
+      const mMoy = xform(lerpf(0, -ringR * 0.75, intro), lerpf(1.05, 0.65 + Math.sin(t * 1.3) * 0.05, intro),
+        lerpf(0, 1.4, intro), 0, t * 0.22, 0, 0.56, 0.56, 0.56);
+      slab(f, mMoy, 1 - intro);
+    }
+    sortTris(f.tris, start);
+  }
+
+  // --- Mode 3: Quiet Blocks (Ultra-Light / S3-First) ---
+  else {
+    // Fixed camera, single slow ripple + 2 gentle perimeter blocks + Moy breathing
+    const ph = (t / 7.5) % 1.0;
+    const al = Math.sin(ph * PI) * intro;
+    if (al > 0.06) {
+      const rc = mix565(bg, accent, Math.round((theme.startsWith("contrast") ? 160 : 65) * al));
+      const ri = 2.0 + easeOutCubic(ph) * 2.8;
+      drawDiamondRipple(f, 0, -0.85, -0.5, ri, ri + 0.14, rc);
+    }
+    const start = f.tris.length;
+    const rise = (1 - intro) * 2.6;
+    const sx = desk ? 4.35 : 3.3;
+    // Left quiet pair
+    const b1 = Math.sin(t * 0.45) * 0.05;
+    const mL = xform(-sx, -0.55 + b1 - rise, -0.6, 0, 0.14, 0, 1, 1, 1);
+    box(f, mL, 0, 0, 0, 0.62, 0.24, 0.40, calmCol(ORANGE, bg, theme), 0, 0);
+    const mL2 = xform(-sx + 0.16, 0.02 + b1 * 0.8 - rise, -0.7, 0, 0.08, 0, 1, 1, 1);
+    box(f, mL2, 0, 0, 0, 0.48, 0.22, 0.36, calmCol(YELLOW, bg, theme), 0, -0.04);
+    // Right quiet pair
+    const b2 = Math.sin(t * 0.45 + 2.4) * 0.05;
+    const mR = xform(sx, -0.48 + b2 - rise, -0.6, 0, -0.14, 0, 1, 1, 1);
+    box(f, mR, 0, 0, 0, 0.62, 0.24, 0.40, calmCol(SKY, bg, theme), 0, 0);
+    const mR2 = xform(sx - 0.14, 0.10 + b2 * 0.8 - rise, -0.7, 0, -0.08, 0, 1, 1, 1);
+    box(f, mR2, 0, 0, 0, 0.38, 0.22, 0.35, calmCol(accent, bg, theme), 0, -0.04);
+
+    if (step < 5) {
+      const mMoy = xform(lerpf(0, -sx + 0.16, intro), lerpf(1.05, 0.92 + b1, intro), -0.6 * intro,
+        0, Math.sin(t * 0.35) * 0.14, 0, 0.50, 0.50, 0.50);
+      slab(f, mMoy, 1 - intro);
+    }
+    sortTris(f.tris, start);
+  }
+
+  for (const q of f.tris) triangle(fb, w, h, q[0], q[1], q[2], q[3], q[4], q[5], q[6]);
+  return { tris: f.tris.length };
+}
+
+// Foreground overlay for Step 6 ("Make your first game"): Moy hops onto the top-right edge of the card!
+function renderCardHopOverlay(ctx, w, h, hopElapsedMs) {
+  ctx.clearRect(0, 0, w, h);
+  if (hopElapsedMs < 0) return 0;
+
+  const t = hopElapsedMs * 0.001;
+  const desk = w >= 800;
+  // Use a transparent sentinel (0x0001) in a tiny RGB565 buffer rendered by the exact same slab/box rasterizer
+  const KEY_BG = 0x0001;
+  const fb = new Uint16Array(w * h);
+  fb.fill(KEY_BG);
+
+  const f = { w, h, hw: w * 0.5, hh: h * 0.5, tris: [] };
+  setupCamera(f, w, h, [0, 1.05, 10.6], [0, 1.05, 0]);
+
+  const u = clamp01(t / 0.58);
+  const startX = desk ? -3.9 : -2.6;
+  const endX = desk ? 2.15 : 1.55;
+  const landY = desk ? 2.68 : 2.38;
+  const x = lerpf(startX, endX, easeOutCubic(u));
+  const arc = Math.sin(u * PI) * (desk ? 1.15 : 0.78);
+  let sx = 1, sy = 1, sz = 1, ry = (1 - easeOutCubic(u)) * TWO_PI;
+  if (t > 0.58) {
+    const dt = t - 0.58;
+    const env = Math.exp(-dt * 8.5), wave = Math.cos(dt * 22);
+    sy = 1 - 0.20 * env * wave;
+    sx = 1 + 0.14 * env * wave;
+    sz = 1 + 0.10 * env * wave;
+    ry = Math.sin(dt * 1.6) * 0.16;
+  }
+  const idleBob = t > 0.9 ? Math.sin((t - 0.9) * 2.4) * 0.04 : 0;
+  const sc = desk ? 0.52 : 0.36;
+  const mMoy = xform(x, lerpf(1.7, landY, easeOutCubic(u)) + arc + idleBob, 0.2,
+    0, ry, 0, sc * sx, sc * sy, sc * sz);
+  slab(f, mMoy, 0.15);
+
+  // Golden byte cube popping beside Moy's top-right notch after landing
+  if (t > 0.52) {
+    const bt = t - 0.52;
+    const bu = clamp01(bt / 0.32);
+    const bsc = easeOutBack(bu) * (desk ? 0.85 : 0.62);
+    const bx = endX + (desk ? 0.56 : 0.42);
+    const by = landY + (desk ? 0.58 : 0.40) + Math.sin(bt * 3.8) * 0.05;
+    const mBite = xform(bx, by, 0.25, bt * 1.1, bt * 1.7, 0, bsc, bsc, bsc);
+    box(f, mBite, 0, 0, 0, 0.14, 0.14, 0.14, YELLOW, 0, -0.05);
+  }
+
+  for (const q of f.tris) triangle(fb, w, h, q[0], q[1], q[2], q[3], q[4], q[5], q[6]);
+
+  const img = ctx.createImageData(w, h);
+  const out = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < fb.length; i++) {
+    const p = fb[i];
+    if (p === KEY_BG) { out[i] = 0; continue; }
+    const r = p >> 11, g = (p >> 5) & 63, b = p & 31;
+    out[i] = 0xff000000 | (((b << 3) | (b >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((r << 3) | (r >> 2));
+  }
+  ctx.putImageData(img, 0, 0);
+  return f.tris.length;
+}
+
+// =============================================================================
+// 2. Setup UI State & Rendering (mirrors docs/design/boot_and_setup_2026-12.md)
+// =============================================================================
+const STEPS = ["hello", "look", "wifi", "name", "password", "jump"];
+const GREETINGS = ["hello", "hola", "bonjour", "hallo", "ciao", "こんにちは", "zdravo"];
+const LANGS = ["English", "Español", "Français", "Deutsch", "Italiano", "日本語", "Srpski"];
+const WIFI_NETS = [
+  { ssid: "Studio-5G", sec: true },
+  { ssid: "HomeNet", sec: true },
+  { ssid: "Workshop-Guest", sec: false },
+];
+const MODE_DESC = {
+  bridge: "Flanking Bridge (Recommended): boot's stacked towers & bridge blocks drift calmly into the margins around the card, breathing slowly; Moy idles on the left tower and hops onto the card on Make a game.",
+  orbit: "Slow Orbit: continuous 45-second camera orbit around the bridge ring & creations with concentric diamond floor ripples. Best at 20–30 fps.",
+  calm: "Quiet Blocks (Ultra-Light): stationary camera with 2 gentle perimeter stacks & one slow ripple — minimal dirty-band redraw, ideal for 15 fps on ESP32-S3.",
+};
+
+const MOY_ART = [
+  "................","...0000000......","..0ddddddd0.....",".0d66ddddd0.....",
+  ".0dddddddd0.....",".0dddddddd0000..",".0dd77d77ddddd0.",".0dd70d70ddddd0.",
+  ".0dddddddddddd0.",".0dd0ddd0ddddd0.",".0ddd000dddddd0.",".0dddddddddddd0.",
+  ".0dddddddddddd0.","..022222222220..","..02220002220...","...000...000...."
+];
+const MOY_HEX = { "0":"#000000","2":"#7e2553","6":"#c2c3c7","7":"#fff1e8","d":"#83769c" };
+function drawPixelMoy(canvas, size) {
+  if (!canvas) return;
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+  const s = size / 16;
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const c = MOY_HEX[MOY_ART[y][x]];
+      if (c) { ctx.fillStyle = c; ctx.fillRect(Math.floor(x * s), Math.floor(y * s), Math.ceil(s), Math.ceil(s)); }
+    }
+  }
+}
+
+const state = {
+  mode: "bridge",
+  size: "p4",
+  theme: "moy-light",
+  step: 0,
+  lang: "English",
+  greetIdx: 0,
+  wifi: "Studio-5G",
+  wifiJoined: false,
+  hostname: "moybyte-desk",
+  password: "",
+  fps: 20,
+  booting: false,
+  timelineMs: 4900, // starts settled in ambient setup; Replay runs 0 -> 3550 -> ambient
+  stepPulse: 0,
+  hopElapsedMs: -1,
+  frozenTime: null,
+};
+
+const frameEl = document.getElementById("device-frame");
+const bgCanvas = document.getElementById("bg-canvas");
+const bgCtx = bgCanvas.getContext("2d");
+const fgCanvas = document.getElementById("fg-canvas");
+const fgCtx = fgCanvas.getContext("2d");
+const setupLayer = document.getElementById("setup-layer");
+const hudStats = document.getElementById("hud-stats");
+const modeDescEl = document.getElementById("mode-desc");
+
+let curW = 1024, curH = 600;
+let fb = new Uint16Array(curW * curH);
+let imgData = bgCtx.createImageData(curW, curH);
+let rgba32 = new Uint32Array(imgData.data.buffer);
+
+function setSize(sz) {
+  state.size = sz;
+  frameEl.classList.remove("handheld", "handheld-2x");
+  if (sz === "hh") frameEl.classList.add("handheld");
+  else if (sz === "hh2") frameEl.classList.add("handheld-2x");
+  const nw = sz === "p4" ? 1024 : 320;
+  const nh = sz === "p4" ? 600 : 240;
+  if (nw !== curW || nh !== curH) {
+    curW = nw; curH = nh;
+    bgCanvas.width = curW; bgCanvas.height = curH;
+    fgCanvas.width = curW; fgCanvas.height = curH;
+    fb = new Uint16Array(curW * curH);
+    imgData = bgCtx.createImageData(curW, curH);
+    rgba32 = new Uint32Array(imgData.data.buffer);
+  }
+  document.querySelectorAll("[data-size]").forEach((b) => b.classList.toggle("active", b.dataset.size === sz));
+  drawPixelMoy(document.getElementById("top-moy"), sz === "p4" ? 16 : 12);
+  renderStep();
+}
+
+function applyTheme(t) {
+  state.theme = t;
+  frameEl.dataset.theme = t;
+  state.stepPulse = 1.0;
+}
+
+function goStep(idx) {
+  const next = Math.max(0, Math.min(STEPS.length - 1, idx));
+  state.step = next;
+  state.stepPulse = 1.0;
+  state.hopElapsedMs = (STEPS[next] === "jump") ? 0 : -1;
+  renderStep();
+}
+
+function renderDots() {
+  const el = document.getElementById("step-dots");
+  el.innerHTML = STEPS.map((id, i) => {
+    const cls = i === state.step ? "active" : (i < state.step ? "done" : "");
+    return `<div class="step-dot ${cls}" data-step="${i}" title="${id}"></div>`;
+  }).join("");
+  el.querySelectorAll(".step-dot").forEach((d) => {
+    d.addEventListener("click", () => goStep(Number(d.dataset.step)));
+  });
+}
+
+function renderStep() {
+  renderDots();
+  const body = document.getElementById("card-body");
+  const foot = document.getElementById("card-foot");
+  const id = STEPS[state.step];
+  const hh = state.size !== "p4";
+
+  if (id === "hello") {
+    body.innerHTML = `
+      <div class="hello-hero">
+        <div class="moy-hero-wrap">
+          <canvas id="hello-moy" width="${hh ? 26 : 46}" height="${hh ? 26 : 46}" style="image-rendering:pixelated"></canvas>
+        </div>
+        <div class="hello-word" id="hello-word">${GREETINGS[state.greetIdx]}</div>
+        <div class="step-sub">${hh ? "Pick a language to start." : "Welcome to Moybyte. Pick your language — setup takes about a minute."}</div>
+        <div class="lang-grid">
+          ${LANGS.slice(0, hh ? 4 : 7).map((l) =>
+            `<button class="lang-pill ${state.lang === l ? "selected" : ""}" data-lang="${l}">${l}</button>`
+          ).join("")}
+        </div>
+      </div>`;
+    drawPixelMoy(document.getElementById("hello-moy"), hh ? 26 : 46);
+    body.querySelectorAll(".lang-pill").forEach((b) => {
+      b.addEventListener("click", () => { state.lang = b.dataset.lang; state.stepPulse = 0.7; renderStep(); });
+    });
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">←</span><span class="keycap">→</span> Language</span>
+        <span class="hint-item"><span class="keycap">↵</span> Start</span>
+      </div>
+      <div class="foot-actions"><span></span><button class="m-btn primary" id="btn-next">Start →</button></div>`;
+  } else if (id === "look") {
+    const base = state.theme.startsWith("moy") ? "moy" : state.theme === "blocks" ? "blocks" : "contrast";
+    const isDark = state.theme.endsWith("dark");
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 2 of 6</div>
+        <div class="step-title">Pick a look</div>
+        ${hh ? "" : '<div class="step-sub">Recolours the entire setup and ambient scene live. Tune anytime in Settings → Appearance.</div>'}
+      </div>
+      <div class="theme-cards">
+        <div class="theme-card ${base === "moy" ? "selected" : ""}" data-pick="moy">
+          <div class="theme-preview" style="background:${isDark ? "#0f1127" : "#eceef3"}">
+            <div class="tp-win" style="background:${isDark ? "#181b38" : "#ffffff"};color:${isDark ? "#eef0fb" : "#15161d"};border:1px solid ${isDark ? "#2b2f57" : "#e2e5ec"}">
+              <span>Aa</span><span class="tp-dot" style="background:${isDark ? "#b6a8f7" : "#4c3fd6"}"></span>
+            </div>
+          </div>
+          <div class="theme-name">Moy</div><div class="theme-meta">Day · Night</div>
+        </div>
+        <div class="theme-card ${base === "blocks" ? "selected" : ""}" data-pick="blocks">
+          <div class="theme-preview" style="background:#ffd23f">
+            <div class="tp-win" style="background:#ffffff;color:#1a1530;border:2px solid #1a1530">
+              <span>Aa</span><span class="tp-dot" style="background:#6a2cff"></span>
+            </div>
+          </div>
+          <div class="theme-name">Blocks</div><div class="theme-meta">Day</div>
+        </div>
+        <div class="theme-card ${base === "contrast" ? "selected" : ""}" data-pick="contrast">
+          <div class="theme-preview" style="background:${isDark ? "#000" : "#fff"};border:1px solid ${isDark ? "#444" : "#ccc"}">
+            <div class="tp-win" style="background:${isDark ? "#000" : "#fff"};color:${isDark ? "#fff" : "#000"};border:2px solid ${isDark ? "#fff" : "#000"}">
+              <span>Aa</span><span class="tp-dot" style="background:#ffe600"></span>
+            </div>
+          </div>
+          <div class="theme-name">Contrast</div><div class="theme-meta">Day · Night</div>
+        </div>
+      </div>
+      <div class="mode-row">
+        <span class="mode-label">Mode</span>
+        <div class="seg-group">
+          <button class="seg-btn ${!isDark ? "active" : ""}" data-m="light">Day</button>
+          <button class="seg-btn ${isDark ? "active" : ""}" data-m="dark" ${base === "blocks" ? 'disabled style="opacity:0.4"' : ""}>Night</button>
+        </div>
+      </div>`;
+    body.querySelectorAll(".theme-card").forEach((c) => {
+      c.addEventListener("click", () => {
+        const p = c.dataset.pick;
+        if (p === "blocks") applyTheme("blocks");
+        else if (p === "moy") applyTheme(isDark ? "moy-dark" : "moy-light");
+        else applyTheme(isDark ? "contrast-dark" : "contrast-light");
+        renderStep();
+      });
+    });
+    body.querySelectorAll(".seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (b.disabled) return;
+        const m = b.dataset.m;
+        if (base === "moy") applyTheme(m === "dark" ? "moy-dark" : "moy-light");
+        else if (base === "contrast") applyTheme(m === "dark" ? "contrast-dark" : "contrast-light");
+        renderStep();
+      });
+    });
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> Next</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">Next</button>
+      </div>`;
+  } else if (id === "wifi") {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 3 of 6</div>
+        <div class="step-title">Wi-Fi</div>
+        ${hh ? "" : '<div class="step-sub">For clock sync, updates and browser editing. Moybyte works fully offline too.</div>'}
+      </div>
+      <div class="moy-list">
+        ${WIFI_NETS.map((n) => `
+          <div class="moy-row ${state.wifi === n.ssid ? "focused" : ""}" data-ssid="${n.ssid}">
+            <div>
+              <div class="row-title">${n.ssid}</div>
+              <div class="row-sub">${n.sec ? "WPA2 · Protected" : "Open network"}</div>
+            </div>
+            <span class="status-pill ${state.wifiJoined && state.wifi === n.ssid ? "ok" : ""}">
+              ${state.wifiJoined && state.wifi === n.ssid ? "Connected" : "Join"}
+            </span>
+          </div>`).join("")}
+      </div>`;
+    body.querySelectorAll(".moy-row").forEach((r) => {
+      r.addEventListener("click", () => { state.wifi = r.dataset.ssid; state.wifiJoined = true; state.stepPulse = 0.8; renderStep(); });
+    });
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> ${state.wifiJoined ? "Next" : "Skip"}</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">${state.wifiJoined ? "Next" : "Skip"}</button>
+      </div>`;
+  } else if (id === "name") {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 4 of 6</div>
+        <div class="step-title">Name this console</div>
+        ${hh ? "" : '<div class="step-sub">How this board appears on your network. The background slows gently while you type.</div>'}
+      </div>
+      <input class="m-input" id="inp-host" value="${state.hostname}" placeholder="moybyte-desk" />
+      <div class="mono-badge" id="host-preview">http://${state.hostname || "moybyte-desk"}.local</div>`;
+    const inp = document.getElementById("inp-host");
+    inp.addEventListener("input", () => {
+      state.hostname = inp.value.replace(/[^a-z0-9-]/gi, "").toLowerCase();
+      document.getElementById("host-preview").textContent = `http://${state.hostname || "moybyte-desk"}.local`;
+    });
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> Next</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">${state.hostname ? "Next" : "Skip"}</button>
+      </div>`;
+  } else if (id === "password") {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 5 of 6</div>
+        <div class="step-title">Console password</div>
+        ${hh ? "" : '<div class="step-sub">Protects browser editing and SSH over Wi-Fi. Optional — leave blank to set later in Settings.</div>'}
+      </div>
+      <input class="m-input" id="inp-pass" type="password" value="${state.password}" placeholder="Optional password" />`;
+    const inp = document.getElementById("inp-pass");
+    inp.addEventListener("input", () => {
+      state.password = inp.value;
+      document.getElementById("btn-next").textContent = state.password ? "Next" : "Skip";
+    });
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> ${state.password ? "Next" : "Skip"}</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">${state.password ? "Next" : "Skip"}</button>
+      </div>`;
+  } else {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">All set!</div>
+        <div class="step-title">Make your first game</div>
+        ${hh ? "" : '<div class="step-sub">See it. Play it. Open it. Change it.</div>'}
+      </div>
+      <div class="jump-box">
+        <div class="jump-thumb">
+          <canvas id="jump-moy" width="${hh ? 24 : 40}" height="${hh ? 24 : 40}" style="image-rendering:pixelated;position:relative;z-index:2"></canvas>
+        </div>
+        <div>
+          <div class="starter-tag">Starter cart</div>
+          <div class="row-title" style="margin-bottom:3px">Moy's Jump</div>
+          <div class="step-sub">${hh ? "Level 1 walks right — play now, edit from a browser." : "Moy's Jump is almost finished — Level 2 just needs a jump rule. Open it in Editor Junior and add one."}</div>
+        </div>
+      </div>`;
+    drawPixelMoy(document.getElementById("jump-moy"), hh ? 24 : 40);
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> Open</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Not now</button>
+        <button class="m-btn primary" id="btn-next">${hh ? "Play Moy's Jump" : "Open in Editor Junior"}</button>
+      </div>`;
+  }
+
+  const backBtn = document.getElementById("btn-back");
+  const nextBtn = document.getElementById("btn-next");
+  if (backBtn) backBtn.addEventListener("click", () => goStep(state.step - 1));
+  if (nextBtn) nextBtn.addEventListener("click", () => {
+    if (state.step < STEPS.length - 1) goStep(state.step + 1);
+    else { state.hopElapsedMs = 0; state.stepPulse = 1.0; }
+  });
+}
+
+// =============================================================================
+// 3. Main Render Loop (real boot_anim.js -> continuous ambient handover)
+// =============================================================================
+function drawCurrentFrame() {
+  const pal = PALETTES[state.theme] || MoyBoot.DAY;
+  let tris = 0;
+  if (state.timelineMs < MoyBoot.STILL) {
+    setupLayer.classList.add("booting");
+    fgCtx.clearRect(0, 0, curW, curH);
+    MoyBoot.frame(fb, curW, curH, state.timelineMs, pal);
+    MoyBoot.rgba(fb, rgba32);
+    bgCtx.putImageData(imgData, 0, 0);
+    hudStats.textContent = `boot ${Math.round(state.timelineMs)} ms · ${state.fps} fps`;
+  } else {
+    setupLayer.classList.remove("booting");
+    const tAmb = state.timelineMs - MoyBoot.STILL;
+    const stats = renderAmbientFrame(fb, curW, curH, tAmb, pal, {
+      mode: state.mode,
+      theme: state.theme,
+      step: state.step,
+      stepPulse: state.stepPulse,
+    });
+    tris = stats.tris;
+    MoyBoot.rgba(fb, rgba32);
+    bgCtx.putImageData(imgData, 0, 0);
+    if (STEPS[state.step] === "jump" && state.hopElapsedMs >= 0) {
+      tris += renderCardHopOverlay(fgCtx, curW, curH, state.hopElapsedMs);
+    } else {
+      fgCtx.clearRect(0, 0, curW, curH);
+    }
+    hudStats.textContent = `${tris} tris · ${state.fps} fps`;
+  }
+}
+
+let lastTick = performance.now(), accum = 0;
+function loop(now) {
+  const dt = Math.min(100, now - lastTick);
+  lastTick = now;
+  if (state.frozenTime === null) {
+    state.timelineMs += dt;
+    if (state.stepPulse > 0) state.stepPulse = Math.max(0, state.stepPulse - dt * 0.0014);
+    if (STEPS[state.step] === "jump" && state.hopElapsedMs >= 0) state.hopElapsedMs += dt;
+    accum += dt;
+    const interval = 1000 / state.fps;
+    if (accum >= interval) {
+      accum %= interval;
+      drawCurrentFrame();
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+// Studio bar bindings
+document.getElementById("btn-replay").addEventListener("click", () => {
+  state.frozenTime = null;
+  state.timelineMs = 0;
+  state.hopElapsedMs = STEPS[state.step] === "jump" ? 0 : -1;
+  drawCurrentFrame();
+});
+document.querySelectorAll("[data-mode]").forEach((b) => {
+  b.addEventListener("click", () => {
+    state.mode = b.dataset.mode;
+    document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("active", x === b));
+    modeDescEl.textContent = MODE_DESC[state.mode];
+    drawCurrentFrame();
+  });
+});
+document.querySelectorAll("[data-size]").forEach((b) => {
+  b.addEventListener("click", () => { setSize(b.dataset.size); drawCurrentFrame(); });
+});
+document.querySelectorAll("[data-fps]").forEach((b) => {
+  b.addEventListener("click", () => {
+    state.fps = Number(b.dataset.fps);
+    document.querySelectorAll("[data-fps]").forEach((x) => x.classList.toggle("active", x === b));
+  });
+});
+document.getElementById("btn-skip-all").addEventListener("click", () => goStep(0));
+
+window.addEventListener("keydown", (e) => {
+  if (e.target && e.target.tagName === "INPUT") return;
+  if (e.key === "Enter") goStep(state.step + 1);
+  else if (e.key === "Escape") goStep(state.step - 1);
+  else if (e.key === "ArrowRight" && STEPS[state.step] === "hello") {
+    const i = (LANGS.indexOf(state.lang) + 1) % LANGS.length;
+    state.lang = LANGS[i]; renderStep();
+  } else if (e.key === "ArrowLeft" && STEPS[state.step] === "hello") {
+    const i = (LANGS.indexOf(state.lang) - 1 + LANGS.length) % LANGS.length;
+    state.lang = LANGS[i]; renderStep();
+  }
+});
+
+// Cycle greeting on Hello step when not frozen
+setInterval(() => {
+  if (state.frozenTime !== null || STEPS[state.step] !== "hello") return;
+  state.greetIdx = (state.greetIdx + 1) % GREETINGS.length;
+  const el = document.getElementById("hello-word");
+  if (el) el.textContent = GREETINGS[state.greetIdx];
+}, 2400);
+
+// URL query parameters for deterministic screenshot capture
+const q = new URLSearchParams(location.search);
+if (q.get("capture") === "1") document.body.classList.add("capture-mode");
+if (q.get("mode") && MODE_DESC[q.get("mode")]) {
+  state.mode = q.get("mode");
+  document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("active", x.dataset.mode === state.mode));
+  modeDescEl.textContent = MODE_DESC[state.mode];
+}
+if (q.get("theme") && PALETTES[q.get("theme")]) applyTheme(q.get("theme"));
+if (q.get("size")) setSize(q.get("size"));
+else setSize("p4");
+if (q.get("step") !== null) goStep(Number(q.get("step")));
+if (q.get("t") !== null) {
+  state.frozenTime = Number(q.get("t"));
+  state.timelineMs = state.frozenTime;
+  if (STEPS[state.step] === "jump") state.hopElapsedMs = Number(q.get("hop") || 1100);
+}
+
+drawCurrentFrame();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

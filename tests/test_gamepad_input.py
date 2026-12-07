@@ -4,7 +4,7 @@ through the one report-map parser (native/moy_input/moy_hidrep.c), their
 reports decoded, the decoded pad made the console's buttons by THE PAD
 (native/moy_input/moy_hid.h) -- the browser page's and the simulator's
 mapping -- and both transports' paths into the kernel table: the USB host's
-machine on the host's stand-in bus (native/p4/moy_usb, each pad its own
+machine on the host's stand-in bus (native/moy_usb, each pad its own
 source) and the BLE central's machine over a fake stack (moy_hid.c, the
 report map read on the encrypted link). The pads coming and going join the
 console's inputs (device/wire_input.PadWatch); a pad drives the desk and a
@@ -358,6 +358,22 @@ def test_the_shoulders_type_the_tab_keys_and_in_a_field_press_ctrl_pgup_and_pgdn
         N.sim_hid_in(5, 0, ds4())
         _frame(table)
     table.text_mode = False
+
+
+def test_in_a_game_start_held_with_a_shoulder_still_types_its_tab_key(con):
+    # Start with L or R steps the screens (runtime/shell/screens.py), a game
+    # playing or not
+    table = con
+    _plug_pad(5, _fix("dualshock4_usb.bin"))
+    table.cart_keys = True
+    N.sim_hid_in(5, 0, ds4(buttons=1 << 9))                     # Options: start
+    _frame(table)
+    N.sim_hid_in(5, 0, ds4(buttons=(1 << 9) | (1 << 5)))        # ... and R1
+    _frame(table)
+    assert table.held("start") and table.last_key == ord("e")
+    N.sim_hid_in(5, 0, ds4())
+    _frame(table)
+    table.cart_keys = False
 
 
 def test_a_pad_beside_a_keyboard_on_one_receiver_drives_both(con):

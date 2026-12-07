@@ -1049,7 +1049,7 @@ def status_page(loop, info):
                          "volume": 60}, ("radio", "Groove Salad", "http://x/"))
     it = ITEMS.add(78, "music", M.MusicSection(st), 0)
     it.show()
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     for _ in range(10):
         loop.step()
     drawn = []
@@ -1084,7 +1084,7 @@ def status_panel(loop, info):
     it.section.set(parse("text Now playing\tGroove Salad\nbutton skip Skip\n"
                          "toggle shuffle Shuffle 1\nslider vol Volume 0 10 6"))
     it.changed()
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     for _ in range(10):
         loop.step()
     drawn = []
@@ -1123,7 +1123,7 @@ def popovers(loop, info):
     from gc import mem_alloc
     ws = loop.ws
     sl = ws.settings_layer
-    for widget in ("clock", "battery"):
+    for widget in ("clock", "control"):
         for _ in range(30):
             loop.step()
         gc.collect()
@@ -2500,7 +2500,7 @@ def test_a_match_tick_allocates_nothing_around_the_c(tmp_path):
     assert spent == 0, "200 match ticks allocated %d bytes" % spent
 
 
-@pytest.mark.parametrize("widget,kind", (("clock", "MonthView"), ("battery", "ControlCenter")))
+@pytest.mark.parametrize("widget,kind", (("clock", "MonthView"), ("control", "ControlCenter")))
 def test_an_open_bar_popover_idles_allocating_nothing(result, widget, kind):
     """A handheld's bar popover open and idle: its frames allocate nothing
     (a modal layer's pointer once made a tuple a frame, its component's
@@ -2516,11 +2516,11 @@ def test_an_open_bar_popover_idles_allocating_nothing(result, widget, kind):
 # frame, whose repaint of the home under it differs by a block from run to
 # run) and 160 the frame after. A port of the popover must not cost more
 # than these, POPOVER_STEP_SLACK a step aside.
-POPOVER_STEPS = {"clock": 6240, "battery": 53280}
+POPOVER_STEPS = {"clock": 6240, "control": 53280}
 POPOVER_STEP_SLACK = 32
 
 
-@pytest.mark.parametrize("widget", ("clock", "battery"))
+@pytest.mark.parametrize("widget", ("clock", "control"))
 def test_an_open_bar_popover_steps_allocating_no_more_than_on_todays_verbs(result, widget):
     """The popover stepped as its keys step it (the month paged, the
     control center's Volume moved), each step's frames together."""

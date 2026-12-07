@@ -1,6 +1,6 @@
 """A cards page whose pictures the app draws when the engine asks
 (`ui.pictures.put(KEY, render=FN)`): each card shows its icon tile until its
-picture is drawn, at the card's size, into a layer the engine keeps."""
+picture is drawn, at the card's size, into a layer the engine copies."""
 import uitree as ui
 
 INKS = (8, 11, 12)

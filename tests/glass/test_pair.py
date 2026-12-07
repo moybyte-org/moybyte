@@ -39,8 +39,8 @@ import pytest
 import glass
 from glass import check, needs, peer_needs
 from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_SVC, Z,
-                            _browse, _dm, _folder_of, _needs_password, _svc_look, _tagged,
-                            _until, card_up, mirror, sign_in, zero)
+                            _bench_over, _browse, _dm, _folder_of, _needs_password,
+                            _svc_look, _tagged, _until, card_up, mirror, sign_in, zero)
 from on_glass import ROOT
 
 # Moy Mesh's setup, the prefs both nodes must share to hear each other
@@ -70,6 +70,7 @@ def _mesh_on_zero(zero, prefs):
     `prefs`; the board reset, until its service holds the radio."""
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
+        _bench_over(zero, r, dst)
         r.mkdirs(dst)
         for f in sorted(os.listdir(MESH_CART)):
             data = (MESH_CART / f).read_bytes()
@@ -107,6 +108,14 @@ def _partner_py(expr, timeout=60):
     return _console_py(glass.PEER, glass.PEER_PORT, expr, timeout)
 
 
+def _partner_shelf(expr):
+    """`expr` over the peer's shelf as its store holds it, read again first
+    (`CartManager.synced`): an entry whose folder a removal took is no cart a
+    `run` opens, and a folder the shelf never read is one a push still owes."""
+    _partner_py("len(ws.carts.synced() or ())")
+    return _partner_py(expr)
+
+
 def _version(manifest):
     """The `version` of a manifest's bytes, None where there are none."""
     try:
@@ -138,7 +147,7 @@ def match_carts(zero):
             r.put_folder(str(src), dst)
     mine = dict((title, _version((_folder_of(title) / "manifest.json").read_bytes()))
                 for title in MATCH_CARTS)
-    shelf = dict(_partner_py("[(c.get('title'), c.get('version')) for c in ws.carts.all]"))
+    shelf = dict(_partner_shelf("[(c.get('title'), c.get('version')) for c in ws.carts.all]"))
     for title in MATCH_CARTS:
         assert shelf.get(title, mine[title]) == mine[title], (
             "the %s holds %s at version %s, this tree %s" % (
@@ -319,7 +328,7 @@ def party_cart(zero):
     if dst not in zero.before_tree:
         with zero.repl() as r:
             r.put_folder(str(PARTY), dst)
-    shelf = _partner_py("[c.get('title') for c in ws.carts.all]")
+    shelf = _partner_shelf("[c.get('title') for c in ws.carts.all]")
     pushed = PARTY_TITLE not in shelf
     if pushed:
         _partner("push", str(PARTY))
@@ -415,7 +424,7 @@ def test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora(zero, mirror, tmp_pa
     page's window, in the direct thread the T-Deck's message opened. Direct
     messages, so nothing is shown on the channel to the mesh's other nodes."""
     _needs_password(zero)
-    shelf = _partner_py("[c.get('title') for c in ws.carts.all]")
+    shelf = _partner_shelf("[c.get('title') for c in ws.carts.all]")
     pushed = "Moy Mesh" not in shelf
     if pushed:
         _partner("push", str(MESH_CART))

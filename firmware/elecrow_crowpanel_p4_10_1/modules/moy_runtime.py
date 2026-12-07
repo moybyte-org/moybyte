@@ -131,6 +131,8 @@ POWER_SAVE_MS = 300000          # 5 minutes
 # a scratch, for well under what its rows cost to draw; the CPU takes the few
 # the engine refuses.
 LAYER_SHIFT_COST = 500
+# The slide between two screens (DeviceCanvas.SLIDE_MS, runtime/shell/screens.py), ms.
+SLIDE_MS = 180
 
 
 def run_desktop(fps_cap=60):
@@ -151,4 +153,4 @@ def run_desktop(fps_cap=60):
         font_scale=FONT_SCALE, panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS,
         store_root=CARTS_ROOT, ota_dir=OTA_UPDATE_DIR,
         power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H), fps_cap=fps_cap,
-        layer_shift_cost=LAYER_SHIFT_COST)
+        layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS)

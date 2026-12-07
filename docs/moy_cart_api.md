@@ -13,6 +13,12 @@ it through `runtime/host/host_canvas.py`); the palette in
 libmoy's `native/moy_gfx/libmoy/moy_data.c`; buttons in `runtime/shell/input.py`. A cart runs **identically** on the
 PC simulator and on the device — same names, same pixels.
 
+**This doc is also the console's verb reference**: the Handbook's page for
+each verb (`runtime/apps/handbook_app.py`) is built from its row in the
+tables below, its call and its words as they stand here, by
+`tools/handbook_build.py` at build time; `docs/handbook/verbs.md` adds each
+verb's example and its Python and Lua notes.
+
 **moy-spec is the game console spec** (owner, 2026-10-21): Moybyte's app
 features (a story document, a wallpaper's sizes, an app's permissions) go in
 Moybyte-side fields, such as the manifest's `moybyte` object, never in
@@ -225,7 +231,9 @@ cart always carries its own 30 or 60.
   launched the cart (the launcher, or the editor's PLAY). A keyboard's media keys
   (play/pause, next, previous, volume) are the console's too: they reach the music
   playing beside your cart, never your cart. BACKSPACE is an ordinary key. A `"tool"`/`"app"` cart runs WITH a minimal console bar (the back chevron, its
-  title and the status) instead, and exits via that back.
+  title and the status) instead, and exits via that back, which Backspace takes too
+  wherever the cart types no text and its page takes no Backspace of its own
+  (`docs/shell_ux_v1.md` §9).
 - **Typing games: call `textmode(True)`** (e.g. in `_init`). In game mode the device
   keyboard types every key to `key()`, but a held key reads every frame it is down
   and `w a s d l k` also move and fire; text mode delivers each typed key once, with
@@ -335,7 +343,7 @@ PICO-8 fade and secret colour already has. `pal()` with no arguments resets both
 
 It costs nothing per pixel on any tier. The flush-time pass PICO-8 does instead was
 measured at roughly half a frame on every board
-(GitHub issue 218, `docs/history/github_issues_2026-11-28/`), which is why the spec
+(GitHub issue 218, `docs/history/github_issues_2026-11-28.md`), which is why the spec
 composes (SPEC.md §12.1). The one thing that buys you that this cannot: a fade over a
 frame you do *not* redraw. A pixel already drawn keeps its colour, and `pix(x, y)` reads
 back the index it landed as.
@@ -655,7 +663,8 @@ own menu: its Multiplayer row calls `moybyte.lobby()` (a Moybyte call,
 game (`docs/netplay_lobby_2026-12.md`):
 
 - **One console, two kids.** Same screen, where a second controller is connected
-  (a Bluetooth keyboard beside a T-Deck's own, two gamepads): whoever chose it is
+  (a Bluetooth keyboard beside a T-Deck's own, a USB pad beside a CoreS3's Gamepad
+  face, two gamepads): whoever chose it is
   player one and the other controller player two, for that run. Nothing else
   changes — `players()` just becomes `2`.
 - **Two consoles, one game.** Both consoles need the game and its
@@ -1029,6 +1038,13 @@ however it ends. A colour is `0xRRGGBB`:
 `runtime/system/dev_leds.py` is the face. A Lua or compiled program holds
 them by handle, `dev_open("leds")` (`docs/app_api_v1.md` §10;
 `native/moy_kernel/moy_dev.h` has its keys). Pin Light (`system_carts/moybyte.pin_light.moy`) lights the bar.
+
+**A radio port** (`dev_open("net", "port=N")`, the `multiplayer`
+permission) is a socket between programs on consoles in range, the way Moy
+Party Pack talks to its guests. Its owner says whether its game still takes
+players: `dev_set(h, "gather=0")` as a game starts, `"gather=1"` back in its
+lobby, which is all that lets consoles on two Wi-Fi channels meet without
+deafening a game under way (`docs/app_api_v1.md` §10 has the port).
 
 ## A compiled cart's Moybyte verbs
 

@@ -1474,6 +1474,13 @@ int moy_app_lua_open_hop(lua_State *L, const struct moy_app_run *run,
         lua_setfield(L, -2, nm->name);
         lua_pop(L, 1);
     }
+    if (files) {
+        if (lua_getglobal(L, "files") == LUA_TTABLE) {
+            lua_pushstring(L, u->kind);     // files.kind: the kind its folder holds (ScopedFiles.kind)
+            lua_setfield(L, -2, "kind");
+        }
+        lua_pop(L, 1);
+    }
     return 1;
 }
 

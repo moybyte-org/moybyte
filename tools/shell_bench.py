@@ -520,6 +520,12 @@ class Run:
         self.frames("editor Play (the playtest docks)",
                     lambda: self.ex("ws.defer(ws.text.leave_menu)"), 5.0)
         self.measure("editor playtest running beside the Editor", self.idle(3.0))
+        self.ex("ws.wm.move_focus('menu')\nws.mark_dirty()")
+        for tab, label in (("cards", "Config"), ("blocks", "Blocks"), ("code", "Code"),
+                           ("paint", "Sprites"), ("map", "Map"), ("music", "Music")):
+            self.frames("editor tab switch while playing: %s" % label,
+                        lambda: self.ex("ws.editor_app.set_tab(%r)\nws.mark_dirty()" % tab),
+                        2.5)
         self.ex("ws.wm.close_player()")
         b.drain(2.0)
         self.home()

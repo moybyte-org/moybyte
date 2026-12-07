@@ -321,12 +321,12 @@ def _open(app_id, then=None):
 
 def _cc(focus=None):
     """The handheld's control center, opened from the bar's cluster, `focus`
-    its stop focused (None: where it opens)."""
+    its stop focused by id ("vol", "bri", "wifi"; None: where it opens)."""
     def setup(g, ws):
         L._home(g, ws)
         L._settle(g, ws, 2)
         ws._golden_popover = True
-        ws.widget_tap("battery")
+        ws.widget_tap("control")
         L._settle(g, ws, 2)
         if focus is not None:
             ws.sysmenu.comp.host.focus(focus)
@@ -349,7 +349,7 @@ def _desk_power(g, ws):
     ws.home.open_desk()
     L._settle(g, ws, 2)
     ws._golden_popover = True
-    ws.widget_tap("battery")
+    ws.widget_tap("control")
 
 
 # surface -> [(state, config, setup)]
@@ -358,8 +358,8 @@ SHELL = {
               ("settings-toggle", L.HANDHELD, L._settings_at("steady")),
               ("desk-appearance-seg", L.DESK, L._desk_appearance_at("Mode"))],
     "control-center": [("open", L.HANDHELD, _cc()),
-                       ("focus-brightness", L.HANDHELD, _cc("Brightness")),
-                       ("focus-wifi", L.HANDHELD, _cc("Wi-Fi"))],
+                       ("focus-brightness", L.HANDHELD, _cc("bri")),
+                       ("focus-wifi", L.HANDHELD, _cc("wifi"))],
     "list": [("files", L.HANDHELD, _open("files")),
              ("desk-files-calc", L.DESK, L._desk)],
     "menu": [("sysmenu", L.HANDHELD, L._sysmenu_home),

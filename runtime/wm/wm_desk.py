@@ -130,6 +130,7 @@ class _BackdropLayer(Layer):
         self._mark = False            # the column could show its focus mark as it drew
         self._bar_owed = False        # the windows' chips moved since the cache's bar
         self._bar_stop = None         # the desk bar's stop the keys were on as it drew
+        self._bar_icons = None        # its status icons as the cache holds them (`status_stamp`)
         self._popped = False          # the column's last paint showed a popover
         self._pop = array("i", [0] * 4)
         self._col_at = None           # the `_icon_rects` `_col` was made of
@@ -204,6 +205,13 @@ class _BackdropLayer(Layer):
         stop = bl.focus if bl.focus_where == "desk" else None
         if stop != self._bar_stop:
             self._bar_stop = stop
+            self._bar_owed = True
+            wm._desk_streak = 0
+        # The battery's or the Wi-Fi glyph's state moved: the cache's bar
+        # holds the old icons, so the bar is drawn again and taken in.
+        st = bl.status_stamp()
+        if st != self._bar_icons:
+            self._bar_icons = st
             self._bar_owed = True
             wm._desk_streak = 0
         if wm.full_cover() >= 0:
@@ -301,7 +309,7 @@ class _BackdropLayer(Layer):
             wm._desk_clock()
             if bar.tile_on() != wm._desk_tile:
                 wm._outside_f = self.ws.frame_state.frames_drawn
-                bar.redraw_tile("desk")        # the cache holds the button's other state
+                bar.redraw_tile("desk", wm._desk_tile)   # the cache holds the item's other state
             return
         wm._desk_streak = 0
         wm._desk_painted = True

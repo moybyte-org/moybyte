@@ -1,7 +1,7 @@
 # Issue taxonomy — labels & the readiness ladder
 
 This is the label scheme for `moybyte-group/moybyte`'s GitLab issues (and was for the
-GitHub ones, frozen in `docs/history/github_issues_2026-11-28/`). The goal is to tell **at a
+GitHub ones, frozen in `docs/history/github_issues_2026-11-28.md`). The goal is to tell **at a
 glance what can be worked on**: every open issue carries one or more **area** labels
 (what part of the system it touches) and one **maturity** label (how far along it is).
 GitLab's label filters are the source of truth; `make sync-issues` renders a convenience

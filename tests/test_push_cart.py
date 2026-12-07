@@ -803,6 +803,18 @@ def test_a_push_with_no_rescan_records_a_cart_the_shelf_has_not_got(
     assert dev.ws.consent.made_ids == []
 
 
+def test_a_push_the_rescan_leaves_off_the_shelf_fails(monkeypatch, tmp_path, capsys):
+    """A rescan that does not put the pushed cart on the shelf (a read that
+    fails keeps the shelf as it was) is a failed push: a `run` of it after
+    would find no cart."""
+    dev = _FakeConsole(board="tdeck", carts_root="/sd/carts")
+    dev.ws.carts.synced = lambda folders=None: dev.ws.carts.all
+    monkeypatch.setattr(push_cart, "P4Board", _factory(dev))
+    cart = _cart(tmp_path, {"main.lua": SOURCE})
+    assert push_cart.main([cart, "--board", "tdeck"]) == 1
+    assert "NOT ON THE SHELF" in capsys.readouterr().out
+
+
 # -- `recv rate=`: the payload at another UART rate ---------------------------
 
 

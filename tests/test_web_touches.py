@@ -169,7 +169,8 @@ def test_a_finger_with_a_size_is_a_contact_and_the_pointer(page):
 
 
 def test_a_palm_is_a_contact_while_no_stylus_draws(page):
-    """With no stylus in the session nothing fires: a flat hand plays."""
+    """The page sets no `always` (moy_touch.h, THE PAGE): with no pen in the
+    session nothing fires, and a flat hand plays."""
     assert page.heard(_ev("tdown", 1, 50, 50, PALM)) == (50, 50, True)
     assert page._src.last == [(50, 50)]
 

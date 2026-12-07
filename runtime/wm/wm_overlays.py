@@ -57,11 +57,13 @@ class WindowOverlays:
         rect to every retained buffer -- a paint while it is open, the
         snapshot put back once it is closed. Otherwise the frame repaints."""
         if not self._pop_rides():
+            self._icon_tile = self.ws.bar_layer.tile_on()
             self.ws.mark_dirty()
             return
         self._pop_seq += 1
         m = self.ws.sysmenu
         n = self._pop_n()
+        self._pop_icons(n)
         self._pop_face_ok = False
         if not self._pop_wash_changed(n):
             self.ws.mark_dirty()
@@ -101,7 +103,8 @@ class WindowOverlays:
         for s in self._pop_slots:
             if s[2] > 0:
                 return True
-        return self._pop_wash[2] > 0 or self._pause_owed > 0 or self._mark_owed > 0
+        return (self._pop_wash[2] > 0 or self._pause_owed > 0 or self._mark_owed > 0
+                or self._icon_owed > 0)
 
     def _pop_marks(self, n):
         """The popover took the keys from the focused window or gave them
@@ -119,6 +122,23 @@ class WindowOverlays:
             self.ws.mark_dirty()
             return
         self._mark_owed = n
+
+    def _pop_icons(self, n):
+        """The bar's status icon marked open came, went or moved with the
+        popover (`BarLayer.tile_on` 8 and up): owe the icons, as they now
+        draw, to every buffer."""
+        tile = self.ws.bar_layer.tile_on()
+        if tile != self._icon_tile and (tile >= 8 or self._icon_tile >= 8):
+            self._icon_owed = n
+        self._icon_tile = tile
+
+    def _pop_icons_paint(self):
+        """A ride frame's owed status icons (`_pop_icons`), drawn again into
+        its buffer."""
+        if self._icon_owed <= 0:
+            return
+        self._icon_owed -= 1
+        self.ws.bar_layer.redraw_icons("desk")
 
     def _pop_marks_paint(self):
         """A ride frame's owed stamp of the focused window (`_pop_marks`):
@@ -261,6 +281,7 @@ class WindowOverlays:
         self._pause_owed = 0
         self._mark_owed = 0
         self._mark_kept = False
+        self._icon_owed = 0
         self._wash_focus_drop()
 
     def _desk_whole(self):
@@ -288,6 +309,8 @@ class WindowOverlays:
             # buffer's owed stamp, and its kept buffer, are spent.
             if self._mark_owed > 0:
                 self._mark_owed -= 1
+            if self._icon_owed > 0:
+                self._icon_owed -= 1          # the bar drawn whole, as it stands
             if self._mark_kept:
                 self._mark_kept = False
                 self._wash_win[0] = None

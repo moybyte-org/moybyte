@@ -618,3 +618,16 @@ class _Scr(ctypes.Structure):
                 ("px", ctypes.c_void_p), ("stride", ctypes.c_int), ("y0", ctypes.c_int),
                 ("y1", ctypes.c_int), ("dx0", ctypes.c_int), ("dx1", ctypes.c_int),
                 ("fails", ctypes.c_int)]
+
+
+def test_the_watchdog_s_reason_fits_the_record_whole():
+    """moy_wd.c formats the task watchdog's reason into the record's `what`
+    with the board's timeout: every timeout a board can set (ESP-IDF's
+    range ends at 60 s) reads whole, never cut to "no frame in 1"."""
+    import json
+    with open(os.path.join(KERNEL, "moy_crash.h"), encoding="utf-8") as f:
+        cap = int(next(ln.split()[2] for ln in f if ln.startswith("#define MOY_CRASH_WHAT_LEN")))
+    with open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json"),
+              encoding="utf-8") as f:
+        hung = json.load(f)["strings"]["recovery.hung"]
+    assert len(hung.replace("%u", "60")) < cap, (hung, cap)

@@ -263,7 +263,7 @@ def test_a_handhelds_card_leaves_the_settings_to_the_bar_over_it(tmp_path):
     assert ws.pause.rows == ws.pause.HAND_ITEMS     # a handheld's card: Minimise second
     assert "Options" not in ws.pause.rows and ws.pause.shows_bar()
     assert ws.bar_layer.cell("pause", "menu") is not None
-    assert ws.bar_layer.cell("pause", "battery") is not None
+    assert ws.bar_layer.cell("pause", "control") is not None
 
 
 def test_restart_runs_the_cart_from_the_top(tmp_path):

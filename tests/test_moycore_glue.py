@@ -29,8 +29,9 @@ NOT reachable from a host, and named rather than faked into looking covered:
   fake module is by definition the wrong instrument. `tests/test_moycore_loop.py`
   owns those under the real VM; what is testable here is that the glue calls
   `run_begin` with the shape the C demands, and that is what is pinned.
-* the SRAM-floor knob, which is `run_desktop`'s (`moycore.set_sram_floor`), not
-  this file's -- pinned by `test_board_routing`'s boot-path check.
+* the desk's SRAM floor, which a board's `run_desktop` sets
+  (`moycore.set_sram_floor`; the T-Deck's alone, docs/chip_divergences_2026-12.md),
+  not this file's: a run here only raises it for the radio and puts it back.
 * the frame COST the docstrings quote (~1ms of per-frame `_refresh` on the S3).
   Timing is glass work; the structure that bought it -- one `button_masks`
   call instead of sixteen, slot numbers bound once, no per-frame import -- is
@@ -1450,6 +1451,27 @@ def test_the_ui_face_crosses_whole(w):
     ws.run.player.face.word = 0
     run._refresh()
     assert run.snap[C_CONSTS["SNAP_FACE"]] == 0
+
+
+def test_an_apps_keys_cross_as_the_event_its_press_and_the_held_modifiers(w):
+    """The frame's key event (code | mods << 16), the same again on the tick
+    it differs from the one before (its press), and the modifiers held now:
+    what a Lua app's ui.key() and ui.mods() read (lua_ext.snap_shared's THE
+    KEYS); none in a linked match."""
+    ev = 0x106 | 2 << 16                 # Shift+F6
+    inp = FakeInput(key_event=ev, mods=2)
+    run = w.run(ws=FakeWs(inp=inp))
+    s, c = run.snap, C_CONSTS
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (ev, ev, 2)
+    run._refresh()                       # held: the event stays, its press does not
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]]) == (ev, 0)
+    inp.key_event, inp.mods = 0, 1
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (0, 0, 1)
+    inp.key_event, inp.netplay_live = ev, True
+    run._refresh()
+    assert (s[c["SNAP_KEY_EVENT"]], s[c["SNAP_KEY_PRESS"]], s[c["SNAP_MODS"]]) == (0, 0, 0)
 
 
 def test_the_slot_numbers_are_bound_once_at_construction(w):

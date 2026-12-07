@@ -1,7 +1,7 @@
 {
  "surface": "web_console",
  "config": "tdeck_320x240_fs1_dark",
- "commit": "fdbeb7327",
+ "commit": "34e0daa16",
  "script": [
   "f:2",
   "k:down"
@@ -9,15 +9,15 @@
  "frames": [
   [
    "(open)",
-   "1538f98ee8b2d610313094d68677ec1bfc72607a8ec7f684c966337478fc48ad"
+   "9c7975c48c6a27a6df55913778678c91ef88c96ee502a3645248addfa28b06af"
   ],
   [
    "f:2",
-   "1538f98ee8b2d610313094d68677ec1bfc72607a8ec7f684c966337478fc48ad"
+   "9c7975c48c6a27a6df55913778678c91ef88c96ee502a3645248addfa28b06af"
   ],
   [
    "k:down",
-   "1538f98ee8b2d610313094d68677ec1bfc72607a8ec7f684c966337478fc48ad"
+   "9c7975c48c6a27a6df55913778678c91ef88c96ee502a3645248addfa28b06af"
   ]
  ]
 }
