@@ -2697,14 +2697,27 @@ def checks(ws, probe, img):
     return out
 
 
+def _screens_shown(bars):
+    """How many screens the screens' indicator shows on the kept bars (its
+    `screens` cell's count), 0 where it shows none."""
+    for _edge, _rect, _y, cells in bars[1]:
+        for name, _r, n, _slot in cells:
+            if name == "screens":
+                return n
+    return 0
+
+
 def bar_parity(rows):
     """[(check, ok, detail)] over the kept bars: a theme's bar packs alike in
-    every mode it rendered in (R2-13). `rows` is [(theme, config, mode, bars)]."""
+    every mode it rendered in (R2-13), between scenes that show as many
+    screens (the screens' indicator stands in the bar from two screens on,
+    a state of the scene, not of its mode). `rows` is [(theme, config, mode,
+    bars)]."""
     by = {}
     for theme, config, mode, bars in rows:
-        by.setdefault((theme, config), {})[mode] = bars
+        by.setdefault((theme, config, _screens_shown(bars)), {})[mode] = bars
     out = []
-    for (theme, config), modes in sorted(by.items()):
+    for (theme, config, _n), modes in sorted(by.items()):
         if len(modes) > 1:
             vals = list(modes.values())
             out.append(("bar parity", all(v == vals[0] for v in vals),
