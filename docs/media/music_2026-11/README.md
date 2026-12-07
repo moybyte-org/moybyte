@@ -99,8 +99,8 @@ the tool draws whatever the toolkit does not do yet.
     Under touch it is gone.
   - Its last hint is always Back (K, B or Esc), or Close in a popover. A
     lesser hint is dropped first.
-  - Mic is the T-Deck's cancel inside a field only (`ACT_KEYS`' `cancel`;
-    in a field K types a letter). Everywhere else Back is K.
+  - Mic+Backspace is the T-Deck's cancel inside a field (`ACT_KEYS`'
+    `cancel`; in a field K and Backspace type). Everywhere else Back is K.
   - The confirm hint's word follows the focused thing ("Play", "Pause",
     "Cancel", "Try again").
   - When the focus is on one of a row of buttons, the hint names how to
@@ -257,7 +257,7 @@ differs from the renders in these places:
 | `*_handheld_files`, `-empty`, `moy-dark_handheld_files-nosd` | My music: songs and playlists, the paused playlist in the still equalizer. Then the empty folder, and a console with no SD card |
 | `*_handheld_now-radio`, `-pad`, `-touch`, `*_handheld_now-playlist` | Now playing, the card's full density on a 12 px grid from x 12 to 308: the artist and the station, ◆ LIVE or the file's bar and time, the transport, the volume meter between − and + |
 | `moy-dark_handheld_now-buffering`, `moy-dark_handheld_now-error` | the card's other states: connecting, and a station that does not answer |
-| `*_handheld_add`, `moy-dark_handheld_add-https` | Add a station: Enter steps Address, then Name, then Add, and Mic cancels. An https address on a console that cannot verify one (the host the goldens run on) shows the danger border in place of the field's, the line under it, and Add disabled |
+| `*_handheld_add`, `moy-dark_handheld_add-https` | Add a station: Enter steps Address, then Name, then Add, and Mic+Backspace cancels. An https address on a console that cannot verify one (the host the goldens run on) shows the danger border in place of the field's, the line under it, and Add disabled |
 | `moy-dark_guition-s3_noaudio` | the Guition S3, which shows Music with its no-audio screen (owner's decision) |
 | `*_desktop_music`, `*_desktop_music-files` | the P4 desk window: Library with its open place filled, the table with its focused row's bar, and the compact card in one row across the foot |
 | `*_status_desk-bar`, `*_status_desk-menu`, `moy-dark_status_desk-menu-keys`, `-error` | the desk's status item: ♫ beside the Wi-Fi while a stream exists, then its menu opened with the pointer (the compact card, the volume, "Esc Close"), the menu with the keys on Pause, and a station that failed. With Files in front, its focused row wears the bar alone and Projects, the open place, its fill; with the menu open, Harpoon Pop is the selected row (fill) and ♫ wears the task buttons' pill |

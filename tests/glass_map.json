@@ -71,7 +71,7 @@
   {"test": "tests/test_tdeck_on_glass.py::test_swipe_rides_the_real_pointer_feed", "board": "tdeck", "target": "glass:tests/glass/test_input.py::test_swipe_rides_the_real_pointer_feed"},
   {"test": "tests/test_tdeck_on_glass.py::test_a_long_press_opens_the_cards_verbs", "board": "tdeck", "target": "host:tests/test_home_card_verbs.py::test_a_long_press_opens_the_cards_verbs_and_its_release_is_no_tap"},
   {"test": "tests/test_tdeck_on_glass.py::test_the_homes_letter_keys_arrive_from_the_matrix", "board": "tdeck", "target": "glass:tests/glass/boards/test_tdeck.py::test_the_homes_letter_keys_arrive_from_the_matrix"},
-  {"test": "tests/test_tdeck_on_glass.py::test_a_field_reads_the_matrix_and_mic_cancels_it", "board": "tdeck", "target": "glass:tests/glass/boards/test_tdeck.py::test_a_field_reads_the_matrix_and_mic_cancels_it"},
+  {"test": "tests/test_tdeck_on_glass.py::test_a_field_reads_the_matrix_and_mic_cancels_it", "board": "tdeck", "target": "glass:tests/glass/boards/test_tdeck.py::test_a_field_reads_the_matrix_and_mic_backspace_cancels_it"},
   {"test": "tests/test_tdeck_on_glass.py::test_a_cart_runs_and_exits", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_cart_runs_and_exits"},
   {"test": "tests/test_tdeck_on_glass.py::test_the_pause_menu_dims_the_game_and_holds_the_heap", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_the_pause_menu_holds_the_heap"},
   {"test": "tests/test_tdeck_on_glass.py::test_a_lua_cart_runs_and_exits", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_lua_cart_runs_and_exits"},

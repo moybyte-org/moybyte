@@ -7,10 +7,10 @@ move keys step the page again. One rule for a tree app on every runtime,
 Python's and Lua's; a cart's own `textmode()` still holds when no field is
 focused. The trackball steps an app's page past a field, as it does every
 surface that takes the keys (`Workstation.ball_steps`), and does not show
-the cursor. Mic (the T-Deck's cancel), Esc and B end a field's edit: the
-field gets back the text the edit began from and focus stays on it (the
-engine's cancel, `face.cancel`); with no edit open, Mic stays the console's
-key."""
+the cursor. Back (Esc, B, the T-Deck's Mic+Backspace) ends a field's edit:
+the field gets back the text the edit began from and focus stays on it (the
+engine's step, `InputPolicy.back`); a Mic tap is the console's key, inside
+an edit too."""
 
 import json
 from pathlib import Path
@@ -162,10 +162,9 @@ def _type(drv, text):
 
 
 def _mic(ws, drv):
-    """The T-Deck's Mic let go, as console_input answers it (the host's
-    table has no `start`): a field's cancel, else the console's key."""
-    if not ws.input_policy.cancel():
-        ws.system_key()
+    """The T-Deck's Mic+Backspace, as console_input answers it (the host's
+    table has no `start`): back, a field's cancel."""
+    ws.input_policy.back()
     for _ in range(3):
         drv.frame(DT)
 
@@ -352,20 +351,20 @@ def test_mic_cancels_an_apps_field_edit(tmp_path, runtime):
 
 
 @pytest.mark.parametrize("runtime", ["lua", "python"])
-def test_mic_on_a_field_with_no_edit_opens_the_menu(tmp_path, runtime):
+def test_back_ends_an_edit_and_mic_is_the_console_key(tmp_path, runtime):
     ws, drv = _open(tmp_path, "Edit App", LUA_EDIT if runtime == "lua" else PY_EDIT, runtime)
     assert _focus(ws) == "name"
-    assert not ws.run.player.face.cancel()
     _edit(drv)
     _type(drv, "x")
     drv.type_char(8)                     # typed and deleted: the edit ends with its text
     for _ in range(2):
         drv.frame(DT)
     _mic(ws, drv)
-    assert not ws.sysmenu.open and not ws.input.text_mode, "Mic ends an open edit"
+    assert not ws.sysmenu.open and not ws.input.text_mode, "back ends an open edit"
     assert _name(ws) == "Srbija"
-    _mic(ws, drv)
-    assert ws.sysmenu.open, "with no edit open Mic is the console's key"
+    _edit(drv)
+    ws.system_key()                      # a Mic tap: the console's key, in an edit too
+    assert ws.sysmenu.open
     assert _name(ws) == "Srbija"
 
 
@@ -378,7 +377,6 @@ def test_enter_keeps_what_it_confirmed(tmp_path, runtime):
     for _ in range(2):
         drv.frame(DT)
     assert _name(ws) == "Srbija1"
-    assert not ws.run.player.face.cancel(), "Enter ends the edit: nothing to give back"
     _edit(drv)
     _type(drv, "2")
     _mic(ws, drv)
@@ -460,9 +458,8 @@ def test_each_fields_cancel_gives_it_its_own_text(tmp_path):
 
 # -- the shell's own apps ---------------------------------------------------------
 #
-# A shell app's field is drawn through its AppHost's context, so Mic reaches it
-# there (`InputPolicy.cancel` asks `ui_draw.app_cancel` where the app has
-# no `cancel` of its own). Each row opens the app's field on a draft and
+# A shell app's field is drawn through its AppHost's context, so back reaches
+# it there (`InputPolicy.step` asks `ui_draw.app_back`). Each row opens the app's field on a draft and
 # names where the app keeps it.
 
 def _files_rename(ws):
@@ -499,7 +496,10 @@ SHELL_FIELDS = {"files": _files_rename, "appearance": _appearance_name,
 
 
 @pytest.mark.parametrize("app_id", sorted(SHELL_FIELDS))
-def test_mic_cancels_a_shell_apps_field(tmp_path, app_id):
+def test_back_cancels_a_shell_apps_field(tmp_path, app_id):
+    """Back (Esc, B, the T-Deck's Mic+Backspace) ends the field's edit: a
+    field gives back the text it began from, a dialog's field closes with
+    its dialog, as its Cancel does."""
     carts = str(tmp_path / "carts")
     from runtime import moy_carts
     moy_carts.save_file("docs", "notes", "x", carts)
@@ -517,7 +517,7 @@ def test_mic_cancels_a_shell_apps_field(tmp_path, app_id):
     _type(drv, "xy")
     assert draft() == was + "xy", "the field types each key once"
     _mic(ws, drv)
-    assert draft() == was, "Mic gives the field back the text the edit began from"
+    assert draft() == was or not ws.input.text_mode, "the edit is given back"
     assert not ws.sysmenu.open, "a cancel is not the console's key"
     assert ws.wm.top_kind() == app_id, "and the app stays"
 

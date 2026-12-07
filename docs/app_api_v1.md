@@ -1238,7 +1238,7 @@ paste, Backspace or Delete takes the selection's place; an arrow alone ends
 it at its end that way. The T-Deck has no Delete, Shift-arrows or Ctrl: its
 Backspace and the trackball are its edit, and a tap its caret. Enter, or the trackball's press, ends the edit
 and commits it (`on=` runs, a `commit=True` draft is written); Esc, B or
-the T-Deck's Mic end it and give back the text it began from. Focus stays
+the T-Deck's Mic+Backspace end it and give back the text it began from. Focus stays
 on the field either way, and focus leaving it ends the edit too. A field
 with `edit="open"` is for a page that exists for typing (a search box a
 search key opens, the Terminal's line, a dialog that asks a name): focus
@@ -2482,10 +2482,7 @@ it paints the strip after `draw()` and routes a tap in its band before
   `leave_asked` (its own way out, taken as the bar's back), `BACK_MINIMISES`
   (a back on the first page minimises on the desk), `typing()` (True
   where the app types outside a `ui.field`, as the Terminal does; by
-  default a field whose edit is open on its `ctx.ui` page), `cancel()` (the T-Deck's
-  Mic inside a field's open edit; by default its `ctx.ui` context's,
-  `ui_draw.app_cancel`, so a `ui.field` it draws gives its draft back and
-  a `ui.popover` it draws is dismissed),
+  default a field whose edit is open on its `ctx.ui` page),
   `DESK_TILE` (False: off the desk's column; an app no cart in the store
   carries is off it too, as on the home). `layers.AppLayer` defaults
   each; the console asks them through its input policy and nowhere else.

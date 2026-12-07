@@ -872,20 +872,20 @@ def test_python_is_a_line_app_over_the_prompt(term):
     assert plain(app)[-1] == "0"
 
 
-def test_mic_enters_the_app_key_row_on_the_tdeck(term):
-    """On the T-Deck the board's cancel (Mic) goes to a full-screen app's key
-    row, whose Quit ends it; with no app in front Mic stays the console's."""
+def test_back_enters_the_app_key_row_on_the_tdeck(term):
+    """On the T-Deck back (Mic+Backspace) goes to a full-screen app's key
+    row, whose Quit ends it; with no app in front back is the console's."""
     from runtime import ui_draw
     ws, app = term
     kinds = ui_draw.input_kind(), ui_draw.hint_kind()
     ui_draw.input_kind("tdeck")
     ui_draw.hint_kind("tdeck")
     try:
-        assert not app.cancel()
+        assert not app.back()
         run(app, "top")
         _frame(ws)
-        assert app.cancel() and app.face.in_row()
-        assert app.cancel() and not app.face.in_row()
+        assert app.back() and app.face.in_row()
+        assert app.back() and not app.face.in_row()
         app.face.press("Quit")
         assert app.face.app() is None
     finally:

@@ -483,8 +483,8 @@ class CodeLayer(Layer):
             return True
         return False
 
-    def cancel(self):
-        """Mic, Esc or B over the editor: See why's popover closes, else an
+    def back(self):
+        """Esc or B over the editor: See why's popover closes, else an
         open overlay."""
         ws = self.ws
         if ws.crash_popup is not None:
@@ -492,8 +492,6 @@ class CodeLayer(Layer):
             ws.mark_dirty()
             return True
         return self.close_overlay()
-
-    back = cancel
 
     def reset(self):
         """A fresh editor (`ws.text.set_menu_view`): no overlay, no select

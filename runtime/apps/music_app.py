@@ -1308,13 +1308,6 @@ class MusicAppLayer(uitree_app.app_layer("jukebox", "Music", build)):
     def has_page(self):
         return self.state().view in TITLES or super().has_page()
 
-    def cancel(self):
-        """The T-Deck's Mic in a field: Add a station cancelled."""
-        if self.state().view != "add":
-            return False
-        self.do(back)
-        return True
-
     def has_wifi(self):
         """Whether the radio can reach a network: a transport, and on a
         board a saved network to dial."""

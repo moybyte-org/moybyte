@@ -14,8 +14,6 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   mode.
   No surface sets it: a field taking focus, a prompt opening, a cart's
   `textmode()` all reach the keyboard through their answer here.
-- CANCEL (`cancel`, the T-Deck's Mic) asks the popover a field types in,
-  then the holder.
 - BACK (`back`: B, Esc, the bar's chevron, the T-Deck's Backspace wherever
   no text is typed and Mic held with it inside text, a page's own way
   out) is one cascade: a menu, a fullscreen game's pause (over the game Editor
@@ -245,25 +243,6 @@ class InputPolicy:
         kb = self.ws.keyboard
         if kb is not None:
             kb.set_game_mode(not self.ws.input.text_mode)
-
-    # -- cancel ----------------------------------------------------------------
-
-    def cancel(self):
-        """The host's cancel (the T-Deck's Mic inside a field): the popover a
-        field types in, else the holder (`Layer.cancel`). True where one
-        took it; False and the key keeps its own meaning."""
-        ws = self.ws
-        pop = self._typing_popover()
-        if pop is not None:
-            took = pop.cancel()
-        elif self._modal():
-            return False
-        else:
-            s = self.holder()
-            took = s is not None and s.cancel()
-        if took:
-            ws.mark_dirty()
-        return bool(took)
 
     # -- back ------------------------------------------------------------------
 

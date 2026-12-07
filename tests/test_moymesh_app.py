@@ -1718,15 +1718,14 @@ def test_a_page_with_fields_opens_off_them_so_k_goes_back(window, page, at):
     assert window.where()[0] != kind, "K steps back off the page"
 
 
-def test_mic_gives_a_channel_name_back(window):
+def test_back_gives_a_channel_name_back(window):
     window.go(RADIO, CHANNEL(0))
     window.key("up")
     assert window.where()[2] == "ch_name" and not window.ws.input.text_mode, "a field is a stop"
     window.run("__R = setup().channels[1].name")
     name = window.get("__R")
     window.type("\rxy")
-    assert window.ws.input_policy.cancel(), "an edit in progress: Mic cancels it"
+    window.ws.input_policy.back()            # an edit in progress: back cancels it
     window.frames()
     window.run("__R = setup().channels[1].name")
     assert window.get("__R") == name, "nothing was saved"
-    assert not window.ws.input_policy.cancel(), "no edit now: Mic is the console's key"

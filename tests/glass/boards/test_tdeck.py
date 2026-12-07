@@ -50,12 +50,13 @@ def _glass_start(board):
     board.drain(0.3)
 
 
-def test_a_field_reads_the_matrix_and_mic_cancels_it(board):
-    """Owner calls 2026-10-18 and 2026-11-24: a focused field is a stop
-    until Enter opens its edit; in the edit Enter is Done and Mic is Cancel.
-    The Name's edit keeps the keyboard on the matrix (where Mic shows; the
-    C3's ASCII mode sends nothing for it), a Mic press puts the typed text
-    back, Enter keeps it, and Mic outside an edit opens the system menu.
+def test_a_field_reads_the_matrix_and_mic_backspace_cancels_it(board):
+    """Owner calls 2026-11-24 and 2026-12-07: a focused field is a stop
+    until Enter opens its edit; in the edit Enter is Done and Mic+Backspace
+    is Cancel, and a Mic tap is the console's key. The Name's edit keeps the
+    keyboard on the matrix (where Mic shows; the C3's ASCII mode sends
+    nothing for it), Mic+Backspace puts the typed text back, Enter keeps it,
+    and Mic opens the system menu.
     The keys are queued into the console's table, Mic as `start`: a person
     pressing them is the one step no suite takes."""
     was = board.pyval("ws.system.get('name', '')", strict=True)
@@ -70,7 +71,16 @@ def test_a_field_reads_the_matrix_and_mic_cancels_it(board):
         assert board.pyval("ws.keyboard.raw_mode", strict=True) is True, \
             "a text surface reads the matrix"
         _glass_key(board, ord("q"))
-        _glass_start(board)
+        _glass_start(board)                       # Mic in the edit: the console's key
+        assert board.pyval("ws.sysmenu.open", strict=True) is True
+        board.pyexec("ws.sysmenu.close(); ws.popover_touch()", strict=True)
+        board.drain(0.3)
+        assert board.pyval("ws.settings_layer.typing()", strict=True) is True
+        board.pyexec("ws.input.source('local').set_button('start', True)", strict=True)
+        board.drain(0.2)
+        _glass_key(board, 8)                      # Mic held, Backspace: the field's cancel
+        board.pyexec("ws.input.source('local').set_button('start', False)", strict=True)
+        board.drain(0.3)
         assert board.pyval("ws.system.get('name', '')", strict=True) == was
         assert board.pyval("ws.settings_layer.typing()", strict=True) is False
         assert board.pyval("ws.sysmenu.open", strict=True) is False

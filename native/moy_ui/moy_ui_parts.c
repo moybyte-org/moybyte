@@ -3123,8 +3123,9 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 // Workstation.ball_steps), Q and E are the
 // home's tab keys and Mic is `start`. A gamepad's are its face buttons, its
 // d-pad (`dpad_lr`), its shoulders and Start. Touch has none. Cancel is a
-// field's: in one the T-Deck's K types a letter, so Mic, which never types,
-// cancels there (owner call, 2026-10-18). The sprite tab's operations are
+// field's: in one the T-Deck's K and Backspace type, so its cancel is
+// Mic+Backspace, its back inside text; a Mic tap is always the console key
+// (owner call, 2026-12-07, reversing 2026-10-18's Mic cancel). The sprite tab's operations are
 // letters on a keyboard (PICO-8's), its shift the arrows where the keyboard
 // has them -- the T-Deck's trackball moves the grid's cursor -- and a
 // gamepad reaches them through its more menu, on Y (2026-10-19). Search is
@@ -3162,7 +3163,7 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 static const char *const ACT_KEYS[MOY_UI_INPUTS][MOY_UI_ACTS] = {
     {"enter", "Esc", "left right", "Q E", KEYS_START, "Esc", "F V", "R", "left right up down",
      "Del", "Ctrl C", "M", "/", "up down left right", "up down", "", "Z", "X", "left", "right", "up", "down"},
-    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic", "F V", "R", "", "backspace", "", "M", "Sym G",
+    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic backspace", "F V", "R", "", "backspace", "", "M", "Sym G",
      "WASD", "W S", "", "L", "K", "A", "D", "W", "S"},
     {"A", "B", "dpad_lr", MOY_UI_PAD_TABS, "Start", "B", "", "", "", "", "", MOY_UI_PAD_MORE, "",
      "up down left right", "up down", MOY_UI_PAD_OPTIONS, "A", "B", "left", "right", "up",

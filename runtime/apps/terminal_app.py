@@ -204,21 +204,15 @@ class TerminalAppLayer(AppLayer):
         """The Terminal types, always."""
         return True
 
-    def cancel(self):
-        """The board's cancel key (the T-Deck's Mic) for the text app in
-        front (`edit`, `top`, `python`): True when it took it; with none in
-        front Mic stays the console's key."""
+    def back(self):
+        """Back over the text app in front (`edit`, `top`, `python`) is its
+        cancel (on the T-Deck its key row, whose Quit ends it); while a run
+        is parked, the run's cancel, as Ctrl-C is (True: the Terminal stays);
+        with neither it is the console's back out of the Terminal."""
         f = self.face
         if f is not None and f.cancel(self.layout.desk):
             self._damage.all()
             return True
-        return False
-
-    def back(self):
-        """B and the bar's back while a run is parked are the run's cancel,
-        as Ctrl-C is (True: the Terminal stays); with none it is the
-        console's back out of the Terminal."""
-        f = self.face
         if f is not None and f.busy():
             f.interrupt()
             self._damage.all()

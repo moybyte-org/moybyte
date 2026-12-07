@@ -304,12 +304,17 @@ def test_enter_on_add_a_station_types_into_its_address(tmp_path, face, desk):
     M.STREAM.stations = M.STATIONS
 
 
-def test_mic_cancels_add_a_station(tmp_path, face):
+def test_back_cancels_add_a_station(tmp_path, face):
     ws = build_ws(tmp_path)
     app = _app(ws)
     ws.spine.open_app(app)
     app.do(M.add_open)
-    assert ws.input_policy.cancel() and app.state().view == "radio"
+    drv = make_drv(ws)
+    drv.frame(1 / 30)
+    ws.input_policy.back()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert app.state().view == "radio"
 
 
 def test_back_leaves_and_the_stream_plays_on(tmp_path, face):

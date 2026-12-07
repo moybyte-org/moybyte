@@ -383,17 +383,17 @@ def test_holding_the_console_key_opens_the_task_manager(tmp_path, monkeypatch):
     assert ws.screen == "tasks" and not ws.pause.open and not ws.sysmenu.open
 
 
-def test_holding_it_in_a_text_field_opens_the_task_manager_and_keeps_the_field(
-        tmp_path, monkeypatch):
+def test_the_tdecks_mic_is_the_console_key_in_a_text_field(tmp_path, monkeypatch):
+    """Held, the task manager; a tap, the system menu: Mic never cancels a
+    field (owner, 2026-12-07)."""
     from runtime import ui_draw
     ws, drv = _hand(tmp_path)
     monkeypatch.setattr(ui_draw, "input_kind", lambda *a: "tdeck")
-    cancelled = []
-    ws.input_policy.cancel = lambda: cancelled.append(1) or True
     _start_frames(ws, monkeypatch, 600)
-    assert ws.screen == "tasks" and cancelled == []
+    assert ws.screen == "tasks"
+    ws.input_policy.back()
     _start_frames(ws, monkeypatch, 0)
-    assert cancelled == [1]                 # a tap is the field's Cancel
+    assert ws.sysmenu.open
 
 
 def test_a_compile_beside_the_running_set_keeps_the_exec_arena(tmp_path, monkeypatch):

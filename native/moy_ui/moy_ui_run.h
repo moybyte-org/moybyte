@@ -96,9 +96,6 @@ int moy_ui_run_back(int take);
 // Whether the host took the way back the run's frame drawn last offered
 // (moy_ui_api_way_taken): 1 once, then 0.
 int moy_ui_run_way_taken(void);
-// The host's cancel over the run's frame drawn last (moy_ui_api_cancel): 1
-// where its focused field has an edit in progress, which `take` gives back.
-int moy_ui_run_cancel(int take);
 // The title of the top page of the run's frame drawn last
 // (moy_ui_api_page_title), NULL with no run open.
 const char *moy_ui_run_page_title(void);

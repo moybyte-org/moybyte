@@ -102,11 +102,11 @@ class InputRouter:
             i.cart_keys = ck
         # Super (the `start` button) is the console's from every surface, before
         # any layer, and acts when it comes up: a tap is the system menu, or
-        # the pause menu over a fullscreen game (a T-Deck text field's Cancel);
-        # held START_HOLD_MS it opens the task manager, and its release is
-        # spent. Another key going down while it is held spends it too (a
-        # chord), as the host's Super does. On a T-Deck a tap inside a field
-        # is its cancel (`InputPolicy.cancel`). Held with a tab key (a pad's
+        # the pause menu over a fullscreen game, inside a field too (the
+        # T-Deck's Mic never cancels one: Mic+Backspace does, owner,
+        # 2026-12-07); held START_HOLD_MS it opens the task manager, and its
+        # release is spent. Another key going down while it is held spends it
+        # too (a chord), as the host's Super does. Held with a tab key (a pad's
         # L or R types one) it steps the screens (`Screens.step`), and each
         # tab key after, while it stays held, steps again; held with
         # Backspace it is back (`_start_step`).
@@ -139,8 +139,7 @@ class InputRouter:
                     return
             else:
                 self._start_down = 0
-                if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
-                    ws.system_key()
+                ws.system_key()
                 return
         if self._alt_tab(i) or self._window_key(i) or (i.typed == 0x08 and self._backspace(i)):
             return

@@ -64,8 +64,8 @@ class Layer:
     The INPUT PROTOCOL is what the console's input policy asks of the surface
     that holds the keys (runtime/shell/input_policy.py), each verb defaulted
     here: `ui_host` (the AppHost its pages draw through, which answers the
-    toolkit's half: a field's open edit types, Mic and back cancel it, back
-    dismisses a popover), `typing`, `cancel`, `back` and `has_page` (its own
+    toolkit's half: a field's open edit types, back cancels it and
+    dismisses a popover), `typing`, `back` and `has_page` (its own
     page step, after the toolkit's), `paste` (a paste from outside the
     console taken whole), `close` (leaving it, by any route),
     `page_title`, `ball_steps`, `step_tab` (Q and E: its tabs) and `context`
@@ -143,15 +143,6 @@ class Layer:
         on its page (`ui_draw.app_typing`)."""
         h = self.page_host()
         return h is not None and _ui_draw.app_typing(h.ctx)
-
-    def cancel(self):
-        """The host's cancel (the T-Deck's Mic) inside the surface: True where
-        it took it. By default a focused field's edit gives its draft back."""
-        h = self.page_host()
-        if h is not None and _ui_draw.app_cancel(h.ctx, True):
-            h.owed = True
-            return True
-        return False
 
     def back(self):
         """One page of the surface back, after the toolkit's step (a field's
@@ -330,16 +321,6 @@ class _PlayerLayer(Layer):
         keyboard's: `AppFace.typing_ctx`)."""
         return self.ws.run.player.face.typing_ctx()
 
-    def cancel(self):
-        """Mic in a script's prompt is its Stop; in an app's field, the
-        field's edit given back (`AppFace.cancel`)."""
-        ws = self.ws
-        if (ws.cart is not None and ws.cart.get("type") == "script"
-                and ws.script_console.reading()):
-            ws.spine.exit_to_caller()
-            return True
-        return ws.run.player.face.cancel()
-
     def back(self):
         return self.ws.run.player.face.back()
 
@@ -395,14 +376,12 @@ class _BlocksLayer(Layer):
         """An entry prompt's keypad types."""
         return self.ws.block_ui.blk_kbd is not None
 
-    def cancel(self):
-        """Mic, Esc or B in an entry prompt: it closes, as its Cancel does."""
+    def back(self):
+        """Esc or B in an entry prompt: it closes, as its Cancel does."""
         if not self.ws.block_ui.cancel_prompt():
             return False
         self.ws.mark_dirty()
         return True
-
-    back = cancel
 
     def handle_pointer(self, px, py, click):
         self.ws.block_ui._blocks_pointer(px, py, click)   # outline + insert menu
@@ -531,15 +510,13 @@ class _SceneLayer(Layer):
         """A tag's popover types."""
         return self.ws.scene_ui.popover()
 
-    def cancel(self):
-        """Mic, Esc or B in a tag's popover: it closes."""
+    def back(self):
+        """Esc or B in a tag's popover: it closes."""
         su = self.ws.scene_ui
         if not su.popover():
             return False
         su.close_pop()
         return True
-
-    back = cancel
 
     def draw(self, dt):
         ws = self.ws

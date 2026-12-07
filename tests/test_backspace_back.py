@@ -10,7 +10,7 @@ import pytest
 from runtime import ui_draw
 from ws_helpers import build_ws, hold_ticks, make_drv, open_cart
 from test_field_cancel import _name_field, _type
-from test_tdeck_input import _frame, _keyboard
+from test_system_key import tdeck_keys
 from ui_checks import action_keys
 
 _DT = 1 / 30
@@ -101,23 +101,7 @@ def test_a_game_holding_the_keys_reads_backspace(tmp_path):
 
 
 def _tdeck(ws):
-    """The T-Deck's keyboard on the raw matrix, a frame at a time through
-    the console's router (test_system_key's `_tdeck_frame`, kept across
-    frames so a held key stays held)."""
-    table, kdrv, fake = _keyboard(raw=True, cart=False)
-
-    def frame(d0=0, d4=0):
-        table.text_mode = ws.input_policy.typing()
-        fake.frames = bytes([d0, 0, 0, 0, d4])
-        _frame(kdrv, table)
-        was = ws.input
-        ws.input = table
-        try:
-            ws.router.handle_input()
-        finally:
-            ws.input = was
-        _NOW[0] += 33
-    return frame
+    return tdeck_keys(ws, _NOW)
 
 
 def test_the_tdecks_mic_and_backspace_is_back_inside_text(tmp_path):
