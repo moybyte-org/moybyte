@@ -41,13 +41,20 @@ OTA are one build of dev. Right after dev is pushed:
 
 ```bash
 export MOYBYTE_OTA_SIGNING_KEY=~/.moybyte-ota-signing-key.pem
-tools/deploy_dev.py --from <worktree at gitlab/dev's tip> \
-    --carts ~/Documents/Work/carts/_site          # --dry-run: no upload, no deploy
+tools/deploy_dev.py --carts ~/Documents/Work/carts/_site   # --dry-run: no upload, no deploy
 ```
 
-It asks GitLab for dev's tip (`git ls-remote`) and refuses, before building
-anything, a tree that is the main checkout, is not at that tip, or has a
-tracked change; then runs `make publish-beta COMMIT=<sha>` there
+It runs under the `.venv` python (another python runs it again under it;
+`tools/venv_guard.py`), asks GitLab for dev's and master's tips (`git
+ls-remote`), and refuses, before building anything, a master checkout that
+is off master, has a tracked change or has diverged from GitLab's master,
+an unset signing key (naming the export line above), and a tree that is the
+main checkout, is not at dev's tip, or has a tracked change. Without
+`--from` it builds in its own worktree, `deploy-<sha9>` made by
+`tools/worktree.py` at that tip (a later run for the same commit takes the
+same tree, so `--skip-build` publishes the dry run's images), and leaves it
+for `prune`. It fast-forwards the master checkout to GitLab's master, then
+runs `make publish-beta COMMIT=<sha>` in the tree
 (`tools/release_publish.py --commit`: the tree must be that commit, clean,
 every board built, and the publisher refuses any image whose
 `ota_build.json` names another commit or a `+`), moves the master

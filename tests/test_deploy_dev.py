@@ -38,9 +38,11 @@ def _git(cwd, *args):
 
 
 @pytest.fixture
-def repo(tmp_path):
-    """A main checkout pushed to a remote `gitlab` at dev, and a worktree
-    of it at dev's tip: {main, tree, tip, master}."""
+def repo(tmp_path, monkeypatch):
+    """A main checkout pushed to a remote `gitlab` at dev and master, a
+    worktree of it at dev's tip, and the stable checkout: a worktree on
+    master holding the site's tools. {main, tree, tip, master, remote}."""
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     remote = tmp_path / "remote.git"
     main = tmp_path / "main"
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
@@ -50,14 +52,19 @@ def repo(tmp_path):
     (main / "a.txt").write_text("a\n")
     _git(main, "add", "a.txt")
     _git(main, "commit", "-q", "-m", "a")
+    _git(main, "branch", "master")
     _git(main, "remote", "add", "gitlab", str(remote))
-    _git(main, "push", "-q", "gitlab", "dev")
+    _git(main, "push", "-q", "gitlab", "dev", "master")
     tree = tmp_path / "tree"
     _git(main, "worktree", "add", "-q", "--detach", str(tree), "dev")
     master = tmp_path / "master"
+    _git(main, "worktree", "add", "-q", str(master), "master")
     (master / "tools").mkdir(parents=True)
     for name in ("site_local.sh", "site_deploy_cf.sh"):
         (master / "tools" / name).write_text("#!/bin/sh\n")
+    _git(master, "add", "tools")
+    _git(master, "commit", "-q", "-m", "site tools")
+    _git(master, "push", "-q", "gitlab", "master")
     return {"main": main, "tree": tree, "tip": _git(main, "rev-parse", "dev"),
             "master": master, "remote": remote}
 
@@ -101,10 +108,13 @@ def test_a_dev_tree_with_local_changes_is_refused(repo):
 
 
 def test_the_signing_key_must_be_named(tmp_path):
-    with pytest.raises(deploy_dev.Refused, match="not set"):
+    export = "export MOYBYTE_OTA_SIGNING_KEY=~/.moybyte-ota-signing-key.pem"
+    with pytest.raises(deploy_dev.Refused, match="not set") as exc:
         deploy_dev.check_key({})
-    with pytest.raises(deploy_dev.Refused, match="names no file"):
+    assert export in str(exc.value)
+    with pytest.raises(deploy_dev.Refused, match="names no file") as exc:
         deploy_dev.check_key({deploy_dev.KEY_ENV: str(tmp_path / "none.pem")})
+    assert export in str(exc.value)
     key = tmp_path / "k.pem"
     key.write_text("-")
     deploy_dev.check_key({deploy_dev.KEY_ENV: str(key)})
@@ -120,8 +130,15 @@ def _args(repo, tmp_path, **kw):
     return argv + kw.pop("extra", [])
 
 
-@pytest.mark.parametrize("spoil", ["dirty", "behind", "main", "commit"])
-def test_a_refused_deploy_runs_nothing(repo, tmp_path, monkeypatch, capsys, spoil):
+@pytest.mark.parametrize("spoil, why", [
+    ("dirty", "tracked changes"),
+    ("behind", "not dev's tip"),
+    ("main", "main checkout"),
+    ("commit", "is not dev's tip"),
+    ("master dirty", "has local changes"),
+    ("master diverged", "has diverged"),
+])
+def test_a_refused_deploy_runs_nothing(repo, tmp_path, monkeypatch, capsys, spoil, why):
     ran = []
     monkeypatch.setattr(deploy_dev, "run", lambda cmd, cwd, env=None: ran.append(cmd))
     key = tmp_path / "k.pem"
@@ -137,11 +154,83 @@ def test_a_refused_deploy_runs_nothing(repo, tmp_path, monkeypatch, capsys, spoi
         _git(repo["main"], "push", "-q", "gitlab", "dev")
     elif spoil == "main":
         kw["tree"] = repo["main"]
+    elif spoil == "master dirty":
+        _master_moves(repo)
+        (repo["master"] / "a.txt").write_text("changed\n")
+    elif spoil == "master diverged":
+        _master_moves(repo)
+        (repo["master"] / "c.txt").write_text("c\n")
+        _git(repo["master"], "add", "c.txt")
+        _git(repo["master"], "commit", "-q", "-m", "only here")
     else:
         kw["extra"] = ["--commit", "HEAD~0^{tree}"]
+    master = _git(repo["master"], "rev-parse", "HEAD")
     assert deploy_dev.main(_args(repo, tmp_path, **kw)) == 1
     assert ran == []
-    assert "!! deploy_dev:" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "!! deploy_dev:" in err and why in err
+    assert _git(repo["master"], "rev-parse", "HEAD") == master
+
+
+def _master_moves(repo):
+    """A commit on the remote's master the stable checkout does not have."""
+    other = repo["main"].parent / "other"
+    _git(repo["main"], "worktree", "add", "-q", "--detach", str(other), "gitlab/master")
+    (other / "d.txt").write_text("d\n")
+    _git(other, "add", "d.txt")
+    _git(other, "commit", "-q", "-m", "master moved")
+    _git(other, "push", "-q", "gitlab", "HEAD:master")
+    return _git(other, "rev-parse", "HEAD")
+
+
+def test_the_stable_checkout_moves_only_by_fast_forward(repo):
+    master = str(repo["master"])
+    here = _git(master, "rev-parse", "HEAD")
+    assert deploy_dev.check_master(master, here, "gitlab") is False
+    tip = _master_moves(repo)
+    assert deploy_dev.check_master(master, tip, "gitlab") is True
+    _git(master, "checkout", "-q", "--detach")
+    with pytest.raises(deploy_dev.Refused, match="not on master"):
+        deploy_dev.check_master(master, tip, "gitlab")
+
+
+def test_without_from_it_makes_its_own_worktree_at_the_tip(repo, monkeypatch):
+    ran = []
+    monkeypatch.setattr(deploy_dev, "ROOT", str(repo["main"]))
+    monkeypatch.setattr(deploy_dev, "run", lambda cmd, cwd, env=None: ran.append(cmd))
+    want = repo["main"] / ".claude" / "worktrees" / ("deploy-" + repo["tip"][:9])
+    assert deploy_dev.own_tree(repo["tip"], "gitlab") == str(want)
+    assert ran[0][-4:] == ["new", "deploy-" + repo["tip"][:9], "--from", repo["tip"]]
+    assert ran[0][1].endswith("tools/worktree.py")
+    want.mkdir(parents=True)
+    assert deploy_dev.own_tree(repo["tip"], "gitlab") == str(want)
+    assert len(ran) == 1, "an earlier run's tree is taken, not made again"
+
+
+def test_a_dry_run_without_from_moves_the_stable_checkout_then_builds(
+        repo, tmp_path, monkeypatch, capsys):
+    ran = []
+
+    def run(cmd, cwd, env=None):
+        ran.append(cmd)
+        if cmd[0] == "git":
+            subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
+    monkeypatch.setattr(deploy_dev, "run", run)
+    monkeypatch.setattr(deploy_dev, "ROOT", str(repo["main"]))
+    monkeypatch.setattr(deploy_dev.venv_guard, "ensure", lambda *a, **k: None)
+    monkeypatch.setattr(deploy_dev, "SITE_TOOLS", ())
+    monkeypatch.setattr(deploy_dev, "own_tree", lambda tip, remote: str(repo["tree"]))
+    (repo["tree"] / ".venv" / "bin").mkdir(parents=True)
+    (repo["tree"] / ".venv" / "bin" / "python").write_text("")
+    key = tmp_path / "k.pem"
+    key.write_text("-")
+    monkeypatch.setenv(deploy_dev.KEY_ENV, str(key))
+    tip = _master_moves(repo)
+    argv = [a for a in _args(repo, tmp_path) if a not in ("--from", str(repo["tree"]))]
+    assert deploy_dev.main(argv) == 0, capsys.readouterr().err
+    assert _git(repo["master"], "rev-parse", "HEAD") == tip
+    firsts = [c[1] if c[0] == "make" else c[3] if c[0] == "git" else c[0] for c in ran]
+    assert firsts.index("merge") < firsts.index("publish-beta")
 
 
 def test_the_flasher_images_must_name_the_commit(tmp_path):
