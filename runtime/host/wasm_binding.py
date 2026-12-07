@@ -510,7 +510,7 @@ TRAPPED, REFUSED = -1, -3                # run_command's: moy_wasi.h's MOY_WASI_
 RUNNING = -100                           # moy_wasi.h's MOY_WASI_RUNNING
 
 
-SNAP_LEN = 34
+SNAP_LEN = 36
 SNAP_BTN, SNAP_BTNP, SNAP_BTN_P1, SNAP_BTNP_P1 = 0, 1, 2, 3
 SNAP_PLAYERS, SNAP_TIME_MS = 4, 5
 SNAP_TOUCH_X, SNAP_TOUCH_Y, SNAP_TOUCH_DOWN, SNAP_TOUCH_MS = 6, 7, 8, 9

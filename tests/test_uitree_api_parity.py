@@ -7,7 +7,10 @@ closed, held on each front it reaches.
 - a scroll's follow=, and its retired snap= accepted and drawing nothing:
   Python, Lua and a compiled app's rows;
 - a two-way control's when= and off= come as a pair (O01, O02) in Python as
-  in Lua.
+  in Lua;
+- the pointer's wheel scrolls the page under it: Python and Lua (a Lua or
+  compiled app's input reaches the engine through the run's snapshot,
+  moycore_run.h's SNAP_*, a Python app's straight from the console's).
 """
 import os
 import sys
@@ -129,6 +132,51 @@ def test_python_a_scroll_passed_snap_draws_as_one_without_it(props, tmp_path):
     resting and stepped, is the frame of the same scroll without it."""
     frames = _scroll_frames(tmp_path, (props, props + ", snap=True"))
     assert [f.buf for f in frames[props + ", snap=True"]] == [f.buf for f in frames[props]]
+
+
+def test_python_the_wheel_scrolls_the_page_under_the_pointer(tmp_path):
+    frames = _python_frames(tmp_path, SCROLL % "", ["wheel:3"], lambda e: e.focus_key)
+    assert frames[1].buf != frames[0].buf, "three notches down moved nothing"
+
+
+LUA_SCROLL = '''ui.app("%s", { icon = "calc" })
+local s = ui.state { lines = ui.model { key = "n", n = 0 } }
+ui.hook("opened", function()
+  local rows = {}
+  for i = 1, 40 do rows[i] = { n = i } end
+  s.lines:set(rows)
+end)
+ui.page("p", function()
+  ui.scroll("log", function()
+    ui.rows("lines", function() ui.label("line {.n}") end)
+  end)
+end)
+'''
+
+
+def test_lua_the_wheel_scrolls_the_page_under_the_pointer(tmp_path):
+    """The Python test's page on the Lua front, turned the same three
+    notches: a Lua app's page scrolls as a Python app's does."""
+    from runtime import host_app
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    L._cart(carts, "Wheel", LUA_SCROLL % "Wheel")
+    ws, drv, frame, open_cart = L._console(carts)
+    open_cart(ws, "Wheel")
+    for _ in range(4):
+        frame()
+    player = ws.run.player
+    assert player.cart_error is None, player.cart_error
+    lay = ws.layout
+    drv.hover(lay.cx + lay.cw // 2, lay.cy + lay.ch // 2)
+    frame()
+    before = bytes(drv.rgb888())
+    drv.wheel(0, 3)
+    for _ in range(12):
+        frame()
+    assert player.cart_error is None, player.cart_error
+    assert bytes(drv.rgb888()) != before, "three notches down moved nothing"
+    ws.spine.exit_to_caller()
 
 
 LUA_OFFS = '''ui.app("%s", { icon = "calc" })

@@ -13,6 +13,7 @@
 #include "moy_canvas.h"
 #include "moy_theme.h"
 #include "moy_ui_run.h"
+#include "moycore_run.h"
 
 // The RUN sink lends an RGB565 canvas as a row (a compile-time check, not a
 // preprocessor one: MicroPython's qstr pass preprocesses without the build's
@@ -34,6 +35,18 @@ static uint32_t s_gen, s_gen_serial;
 uint32_t moy_app_wasm_theme(int32_t *out, uint32_t have, char *name, uint32_t cap);
 #endif
 #pragma weak moy_app_wasm_theme
+
+// The slots an app's ui frame reads (moy_ui_run.h's MOYCORE_UI_SNAP_*) are
+// moycore_run.h's: every input the engine takes from a Python app's
+// frame reaches a Lua or compiled app's through one of them
+// (tests/test_uitree_api_parity.py's input tests).
+_Static_assert(MOYCORE_UI_SNAP_BTN == SNAP_BTN && MOYCORE_UI_SNAP_BTNP == SNAP_BTNP
+               && MOYCORE_UI_SNAP_X == SNAP_TOUCH_X && MOYCORE_UI_SNAP_Y == SNAP_TOUCH_Y
+               && MOYCORE_UI_SNAP_PTR == SNAP_TOUCH_DOWN && MOYCORE_UI_SNAP_KEY == SNAP_KEY
+               && MOYCORE_UI_SNAP_FACE == SNAP_FACE && MOYCORE_UI_SNAP_ROOM_X == SNAP_ROOM_X
+               && MOYCORE_UI_SNAP_ROOM_H == SNAP_ROOM_H && MOYCORE_UI_SNAP_MODS == SNAP_MODS
+               && MOYCORE_UI_SNAP_WHEEL_X == SNAP_WHEEL_X && MOYCORE_UI_SNAP_WHEEL_Y == SNAP_WHEEL_Y,
+               "moy_ui_run.h's snapshot slots are moycore_run.h's");
 
 // What every drawing row opens with: the RUN sink over the run's target, lent
 // as `row`, the look current, the run's draw state saved in `saved` and reset.
@@ -176,6 +189,9 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
             in[MOY_UI_IN_Y] = snap[MOYCORE_UI_SNAP_Y];
             in[MOY_UI_IN_PTR] = snap[MOYCORE_UI_SNAP_PTR];
             in[MOY_UI_IN_KEY] = snap[MOYCORE_UI_SNAP_KEY];
+            in[MOY_UI_IN_MODS] = snap[MOYCORE_UI_SNAP_MODS];
+            in[MOY_UI_IN_WHEEL_X] = snap[MOYCORE_UI_SNAP_WHEEL_X];
+            in[MOY_UI_IN_WHEEL_Y] = snap[MOYCORE_UI_SNAP_WHEEL_Y];
         }
         in[MOY_UI_IN_REP] = s_rep;
         in[MOY_UI_IN_KEYREP] = s_keyrep;
