@@ -351,6 +351,12 @@ class BoardCarts:
         self.root = root
         self.locked = False             # the board has a password: its last check said
         self.room = None                # (bytes, block) free in its store: its last check said
+        self._net = WebCartNet(link)
+
+    def net(self):
+        """This page's own fetch: what it reads the indexes the board names
+        and the covers of carts the board does not hold through."""
+        return self._net
 
     def free(self):
         """The board's store's free space as its last check said, (bytes,
@@ -444,7 +450,7 @@ class BoardCheck:
         self._fetch = None
         self._found = []
         self._unreached = 0
-        self._net = WebCartNet(board.link)
+        self._net = board.net()
         self._ask = BoardAsk(board, "check", None)
 
     def rate(self):

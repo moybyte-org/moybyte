@@ -152,8 +152,8 @@ enum { TS_FLAT = 1, TS_BADGE = 2, TS_SECRET = 4 };
 // A split's pad= and gap= (`btn`, `nbtn`): an index of GAP_NAMES; its align= (`lit`) of ALIGNS.
 // A text view's options (`lit`); its syntax's index in `btn` (ui.py's _SYNTAXES).
 enum { TV_FOLLOW = 1, TV_WRAP = 2, TV_PROSE = 4, TV_WELL = 8, TV_GUTTER = 16 };
-// a scroll node's lit: follow=, snap=
-enum { SC_FOLLOW = 1, SC_SNAP = 2 };
+// a scroll node's lit: follow=
+enum { SC_FOLLOW = 1 };
 // A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero"
 // (`btn`).
 enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4 };

@@ -444,7 +444,7 @@ pane's right or bottom divider 8 desk units.
 | `page(title)` | a page: its title is the bar's | `status=` the hints band's lead words, `shown=` an action or hook run as it becomes the top page (the model, above) |
 | `group(caption)` | a captioned column of rows | `look="card"` on a card, `"rules"` a rule between rows; `gap=`; `close=` |
 | `row(key)` | children side by side | `wrap=`, `gap=`, `pad=`, `mid=`, `close=` what Back does while it shows |
-| `scroll(key)` | a region that scrolls its children | `follow=` opens at its foot and keeps a new row in view; `snap=` shows whole rows, a "More below" cue where it leaves some out below and, following, an "Older messages" one above |
+| `scroll(key)` | a region that scrolls its children | `follow=` opens at its foot and keeps a new row in view; `snap=` is retired (owner, 2026-12-07) and changes nothing, accepted so an app that passes it still runs |
 | `foot()` | the page's docked foot: buttons at its end, a label before them | `look="share"` its buttons share its width, `"band"` an edge-to-edge strip |
 | `split(dir, sizes)` | cells along `"row"` or `"col"`, sized in units or weights (`"1*"`): a tuple, `"{cond?a:b}"` of two, or `"{name}"` of a text state the app measured (`"24 98 1*"`); a size names each SHOWN cell in turn | `gap=`, `pad=` (ints at 1x, 8 each unless given), `align=`, `rule=` |
 | `grid(cols, rows)` | a fixed grid of cells | `gap=`, `pad=` (ints at 1x, 6 and 0 unless given), `w=`, `h=` |

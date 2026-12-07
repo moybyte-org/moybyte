@@ -158,6 +158,9 @@ void mua_band_mark(moy_ui_ctx_t *c, moy_ui_box_t b, int stacked, int marks);
 void mua_band(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int stacked);
 void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 int mua_in_dialog(const moy_ui_ctx_t *c);
+// Whether the frame records another stop where it is drawn: the page's stop
+// leaves MOY_UI_API_MODAL of them to a dialog's or a popover's.
+int mua_stop_room(const moy_ui_ctx_t *c);
 void mua_sig_mix(moy_ui_ctx_t *c, const void *p, size_t n);
 void mua_sig_int(moy_ui_ctx_t *c, int32_t v);
 int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_span_t name);
@@ -196,14 +199,9 @@ void mua_thumb_track(moy_ui_ctx_t *c, moy_ui_keep_t *k, moy_ui_box_t v, int rows
 void mua_thumb(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t v, int rows,
                int scroll);
 void mua_foot_fade(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
-// Snapping pages (moy_ui_ctx_t's snap): whether a unit's piece is left out,
-// and the page just opened snapping where its `o` says so.
-int mua_snap_out(moy_ui_ctx_t *c, int y, int h, int unit);
 // The open group's card parts' `desk`: the ground, and MOY_UI_CARDED where
 // it is a desk's card.
 int mua_card_flags(const moy_ui_ctx_t *c);
-void mua_snap_open(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const moy_ui_over_t *o);
-const moy_ui_over_t *mua_snap_whole(const moy_ui_over_t *o, moy_ui_over_t *copy);
 int mua_nest_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind);
 
 // moy_ui_api_kept.c

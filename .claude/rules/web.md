@@ -301,9 +301,11 @@ nor those docs will warn you about:
   parks (its seal checked) for `console_webhost.ConsoleSystem` (a Zero's
   `StoreSystem` keeps them and applies nothing); the board is of record
   and takes a page's change KEY BY KEY (`moy_sync.SYSTEM_KEYS`: an unknown key
-  is LOCAL, so the consent records are never taken; the update channel is
+  is LOCAL, so a console never takes the consent records; the update channel is
   never sent and never taken, and the badges row crosses whole, the later
-  writer's winning). Its directory is the carts folder's
+  writer's winning). A Zero, whose page is its only screen, keeps every key
+  its page sets but its BOARD ones, the consent records and the carts' prefs
+  among them (`moy_sync.key_class`'s `headless`; owner, 2026-12-07). Its directory is the carts folder's
   parent and proves nothing, so the page watches it only when the pull
   answered (the worker's `seeded` list); firmware without it 404s the pull and
   400s the batch, and that page keeps them in the tab. Cart paths in

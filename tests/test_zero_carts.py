@@ -120,7 +120,8 @@ def test_a_check_of_one_shelf_lists_the_release_s_official_carts_once(zero):
         for a in c["assets"]:
             assert all(set(m) == {"size"} for m in a["files"].values()), \
                 "no file digest crosses"
-    assert "url" not in json.dumps(doc["carts"])
+    bare = [dict(c, cover=None) for c in doc["carts"]]
+    assert "url" not in json.dumps(bare), "no asset's address crosses; a cover's does"
     assert doc["free"][0] > 0 and doc["free"][1] > 0
     code, doc = _call(zero, "GET")
     assert doc["state"] == "idle" and "carts" not in doc, "the list is handed over once"
@@ -477,6 +478,28 @@ def test_get_carts_on_a_zero_s_page_lists_the_board_s_release(page, monkeypatch)
     _frames(ws, worker, lambda: not app._covers)
     files, = [r for r in app.rows if r["cart"]["folder"] == "moybyte.files.moy"]
     assert app.thumbs.get(files["cart"]["cover"]["sha256"]), "a cart the board holds shows its cover"
+
+
+def test_a_cart_the_board_does_not_hold_shows_the_cover_the_page_fetched(page, zero):
+    """The shelf's other covers come over the page's own fetch, as on the
+    site, and the board's radio is not asked for them."""
+    from cart_store_fixtures import Repo
+    from ws_helpers import cover_bytes
+    ws, app, worker, proot, _landed = page
+    repo = Repo(SHELF, "Moybyte carts")
+    repo.add("moymesh", name="Moymesh", runtime="lua", modules=(), cover=cover_bytes())
+    zero.net.routes.update(repo.routes())
+    for url in repo.routes():
+        worker.readable[url] = repo.routes()[url]
+    zero.net.opened.clear()
+    ws.spine.open_app(app)
+    _frames(ws, worker, lambda: app.phase == "list")
+    _frames(ws, worker, lambda: not app._covers and not app._jobs)
+    mesh, = [r for r in app.rows if r["cart"]["folder"] == "moymesh.moy"]
+    url = ci.resolve(mesh["cart"]["index"], mesh["cart"]["cover"]["url"])
+    assert url in worker.fetched and url not in zero.net.opened, "the page fetched it"
+    assert app.thumbs.get(mesh["cart"]["cover"]["sha256"])
+    assert "carts" not in ws.leases.holders()
 
 
 def test_a_shelf_the_page_can_read_it_lists_itself_and_the_board_fetches_none(

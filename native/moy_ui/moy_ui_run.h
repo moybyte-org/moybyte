@@ -64,7 +64,8 @@ enum {
     MOYCORE_UI_SNAP_BTN = 0, MOYCORE_UI_SNAP_BTNP = 1, MOYCORE_UI_SNAP_X = 6,
     MOYCORE_UI_SNAP_Y = 7, MOYCORE_UI_SNAP_PTR = 8, MOYCORE_UI_SNAP_KEY = 10,
     MOYCORE_UI_SNAP_FACE = 14, MOYCORE_UI_SNAP_ROOM_X = 15, MOYCORE_UI_SNAP_ROOM_Y = 16,
-    MOYCORE_UI_SNAP_ROOM_W = 17, MOYCORE_UI_SNAP_ROOM_H = 18
+    MOYCORE_UI_SNAP_ROOM_W = 17, MOYCORE_UI_SNAP_ROOM_H = 18, MOYCORE_UI_SNAP_MODS = 33,
+    MOYCORE_UI_SNAP_WHEEL_X = 34, MOYCORE_UI_SNAP_WHEEL_Y = 35
 };
 // The face word's bits: the surface is a window's body (the page's ground is
 // the window's), the frame lays out on the desk's rows (MOY_UI_DESK), it is a

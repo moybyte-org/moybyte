@@ -611,6 +611,7 @@ static void refresh(run_t *r, int32_t *s) {
         s[SNAP_PLAYERS] = 2;
         s[SNAP_KEY] = 0;
         refresh_keys(s, 0, 0);
+        s[SNAP_WHEEL_X] = s[SNAP_WHEEL_Y] = 0;
         s[SNAP_TOUCH_X] = s[SNAP_TOUCH_Y] = s[SNAP_TOUCH_DOWN] = s[SNAP_TOUCH_MS] = 0;
         for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
             s[SNAP_SLOT + k * 3u + 2u] = 0;     // nor contacts: only buttons cross
@@ -623,7 +624,7 @@ static void refresh(run_t *r, int32_t *s) {
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
     s[SNAP_KEY] = 0;
-    int32_t ev = 0, mods = 0;
+    int32_t ev = 0, mods = 0, wx = 0, wy = 0;
     if (r->in != NULL && !r->muted) {
         moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         n = moy_input_players(r->in, slots);
@@ -636,8 +637,11 @@ static void refresh(run_t *r, int32_t *s) {
         s[SNAP_KEY] = moy_input_last_key(r->in);
         ev = moy_input_key_event(r->in);
         mods = moy_input_mods(r->in);
+        moy_input_wheel(r->in, &wx, &wy);
     }
     refresh_keys(s, ev, mods);
+    s[SNAP_WHEEL_X] = wx;
+    s[SNAP_WHEEL_Y] = wy;
     s[SNAP_BTN] = (int32_t)(held & MOY_PLAY_BUTTON_MASK);
     s[SNAP_BTNP] = (int32_t)(pressed & MOY_PLAY_BUTTON_MASK);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;

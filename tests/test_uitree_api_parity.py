@@ -4,9 +4,13 @@ closed, held on each front it reaches.
 - a toggle's and a slider's when= and off= (a field's already): greyed and
   no stop while the condition fails, gone where off="hide"; Python, Lua and
   a compiled app's rows;
-- a scroll's follow= and snap=: Python, Lua and a compiled app's rows;
+- a scroll's follow=, and its retired snap= accepted and drawing nothing:
+  Python, Lua and a compiled app's rows;
 - a two-way control's when= and off= come as a pair (O01, O02) in Python as
-  in Lua.
+  in Lua;
+- the pointer's wheel scrolls the page under it: Python and Lua (a Lua or
+  compiled app's input reaches the engine through the run's snapshot,
+  moycore_run.h's SNAP_*, a Python app's straight from the console's).
 """
 import os
 import sys
@@ -105,15 +109,74 @@ def build():
 '''
 
 
-def test_python_a_scroll_follows_its_foot_and_snaps(tmp_path):
-    """follow=True opens the scroll at its foot: its first frame is not the
-    one a scroll without it opens on; snap=True lowers beside it."""
+def _scroll_frames(tmp_path, variants):
     frames = {}
-    for i, props in enumerate(("", ", follow=True, snap=True")):
+    for i, props in enumerate(variants):
         d = tmp_path / str(i)
         d.mkdir()
-        frames[props] = _python_frames(d, SCROLL % props, [], lambda e: e.focus_key)[0].buf
-    assert frames[""] != frames[", follow=True, snap=True"]
+        frames[props] = _python_frames(d, SCROLL % props, ["k:down", "k:down"],
+                                       lambda e: e.focus_key)
+    return frames
+
+
+def test_python_a_scroll_follows_its_foot(tmp_path):
+    """follow=True opens the scroll at its foot: its first frame is not the
+    one a scroll without it opens on."""
+    frames = _scroll_frames(tmp_path, ("", ", follow=True"))
+    assert frames[""][0].buf != frames[", follow=True"][0].buf
+
+
+@pytest.mark.parametrize("props", ["", ", follow=True"])
+def test_python_a_scroll_passed_snap_draws_as_one_without_it(props, tmp_path):
+    """snap= is retired: a scroll passed it builds, and every frame it draws,
+    resting and stepped, is the frame of the same scroll without it."""
+    frames = _scroll_frames(tmp_path, (props, props + ", snap=True"))
+    assert [f.buf for f in frames[props + ", snap=True"]] == [f.buf for f in frames[props]]
+
+
+def test_python_the_wheel_scrolls_the_page_under_the_pointer(tmp_path):
+    frames = _python_frames(tmp_path, SCROLL % "", ["wheel:3"], lambda e: e.focus_key)
+    assert frames[1].buf != frames[0].buf, "three notches down moved nothing"
+
+
+LUA_SCROLL = '''ui.app("%s", { icon = "calc" })
+local s = ui.state { lines = ui.model { key = "n", n = 0 } }
+ui.hook("opened", function()
+  local rows = {}
+  for i = 1, 40 do rows[i] = { n = i } end
+  s.lines:set(rows)
+end)
+ui.page("p", function()
+  ui.scroll("log", function()
+    ui.rows("lines", function() ui.label("line {.n}") end)
+  end)
+end)
+'''
+
+
+def test_lua_the_wheel_scrolls_the_page_under_the_pointer(tmp_path):
+    """The Python test's page on the Lua front, turned the same three
+    notches: a Lua app's page scrolls as a Python app's does."""
+    from runtime import host_app
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    L._cart(carts, "Wheel", LUA_SCROLL % "Wheel")
+    ws, drv, frame, open_cart = L._console(carts)
+    open_cart(ws, "Wheel")
+    for _ in range(4):
+        frame()
+    player = ws.run.player
+    assert player.cart_error is None, player.cart_error
+    lay = ws.layout
+    drv.hover(lay.cx + lay.cw // 2, lay.cy + lay.ch // 2)
+    frame()
+    before = bytes(drv.rgb888())
+    drv.wheel(0, 3)
+    for _ in range(12):
+        frame()
+    assert player.cart_error is None, player.cart_error
+    assert bytes(drv.rgb888()) != before, "three notches down moved nothing"
+    ws.spine.exit_to_caller()
 
 
 LUA_OFFS = '''ui.app("%s", { icon = "calc" })
@@ -130,7 +193,7 @@ end)
 
 def test_lua_a_toggle_and_a_slider_are_off_while_their_when_fails(tmp_path):
     """The same page on the Lua front: Lock greys the toggle and hides the
-    slider, and the scroll's follow= and snap= lower beside them."""
+    slider, and the scroll's follow= and its retired snap= build beside them."""
     from runtime import host_app
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
@@ -152,7 +215,8 @@ def test_lua_a_toggle_and_a_slider_are_off_while_their_when_fails(tmp_path):
 
 def test_compiled_rows_take_a_controls_when_and_off_and_a_scrolls_follow_and_snap():
     """A compiled app's rows (no check of their own) take the props the
-    engine now draws on these kinds."""
+    engine draws on these kinds, and a scroll's retired snap=, which it
+    accepts and draws nothing for."""
     from test_uitree_wasm import Rows, PAGE
     import uitree_c
     kinds = uitree_c._KINDS

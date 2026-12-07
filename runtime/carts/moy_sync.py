@@ -612,9 +612,12 @@ BOARD = "board"         # never sent to a browser, never taken from one
 # server its certificate dates rest on, and which of its services run
 # (Settings' Services: SSH's switch and the apps' services); `setup`, a new
 # board's first-run setup due, is its glass's alone (a browser page shows
-# none). A board with no screen (a Zero) takes HEADLESS_KEYS from its page as
-# PORTABLE ones. The consent records (`consent`, which admit unsigned code through
-# `full_access`) are LOCAL: a page's are ignored.
+# none). The consent records (`consent`, which admit unsigned code through
+# `full_access`) are LOCAL on a console: a page's are ignored. A board with no
+# screen (a Zero) keeps everything its page sets but its BOARD keys, its
+# LOCAL ones and the consent records among them, and HEADLESS_KEYS too: that
+# page is its only screen (owner, 2026-12-07: "we keep everything on the
+# board").
 SYSTEM_KEYS = {
     "theme": (PORTABLE, str),
     "theme_variant": (PORTABLE, str),
@@ -665,8 +668,9 @@ HEADLESS_KEYS = {"service_run": dict}
 
 # The app prefs namespaces (native/moy_app's `<ns>_<key>` rows) a page may
 # change: a system app's by its declaration's prefs_ns (tests/test_moy_sync.py holds every
-# app that takes the prefs role to this list), and any cart's, whose namespace
-# is its id and so carries a dot.
+# app that takes the prefs role to this list), a seed cart's, whose id carries a
+# dot, and an installed cart's, whose id the caller names (`carts`, each its
+# app id: app_perms.app_id), since a shelf's ids need carry none ("moymesh").
 SYSTEM_PREFS_NS = ("paint", "music")
 
 # The keys whose values name carts by PATH (`<carts root>/<folder>`). They cross
@@ -675,18 +679,20 @@ SYSTEM_PREFS_NS = ("paint", "music")
 CART_PATH_KEYS = ("favorites", "desk_mru", "plays")
 
 
-def key_class(key, headless=False):
+def key_class(key, headless=False, carts=()):
     """PORTABLE, LOCAL or BOARD for a settings key; `headless`, as a board
-    with no screen classes it (HEADLESS_KEYS)."""
-    if headless and key in HEADLESS_KEYS:
-        return PORTABLE
+    with no screen classes it (every LOCAL key, and HEADLESS_KEYS, PORTABLE);
+    `carts`, the app ids of the carts installed, whose prefs are PORTABLE."""
     got = SYSTEM_KEYS.get(key)
     if got is not None:
-        return got[0]
-    ns = key.split("_", 1)
-    if len(ns) == 2 and ns[1] and (ns[0] in SYSTEM_PREFS_NS or "." in ns[0]):
+        cls = got[0]
+    else:
+        ns = key.split("_", 1)
+        cls = PORTABLE if len(ns) == 2 and ns[1] and (
+            ns[0] in SYSTEM_PREFS_NS or "." in ns[0] or ns[0] in carts) else LOCAL
+    if headless and (cls == LOCAL or key in HEADLESS_KEYS):
         return PORTABLE
-    return LOCAL
+    return cls
 
 
 def _shape_ok(key, value):
@@ -726,14 +732,14 @@ def rebase_value(key, value, carts_root):
     return value
 
 
-def system_pull(rows, headless=False):
+def system_pull(rows, headless=False, carts=()):
     """The /console.json document: `{"system/settings": text}` -- the
     PORTABLE rows of `rows` (a Settings) as the settings file holds them,
-    cart paths as folder names; `headless`, a board with no screen's
-    (HEADLESS_KEYS among them)."""
+    cart paths as folder names; `headless`, a board with no screen's;
+    `carts`, as `key_class` takes them."""
     doc = {}
     for key in rows.keys():
-        if key_class(key, headless) == PORTABLE:
+        if key_class(key, headless, carts) == PORTABLE:
             doc[key] = rebase_value(key, rows.get(key), None)
     return {SYSTEM_SETTINGS: settings_text(doc)}
 
@@ -748,13 +754,13 @@ def rebase_system(text, carts_root):
     return settings_text(doc)
 
 
-def merge_system(rows, text, carts_root, headless=False):
+def merge_system(rows, text, carts_root, headless=False, carts=()):
     """Merge a browser's settings file `text` into the Settings `rows`: each
     PORTABLE key whose value differs is set (cart paths re-rooted under
     `carts_root`), and a PORTABLE key the document no longer has is deleted --
     unless the document is empty, which says nothing. LOCAL and BOARD keys,
-    and a value of the wrong shape, are passed over; `headless`, a board with
-    no screen takes HEADLESS_KEYS as PORTABLE ones. One write for the lot.
+    and a value of the wrong shape, are passed over; `headless` and `carts`, as
+    `key_class` takes them. One write for the lot.
     Returns the keys that changed; TypeError when `text` is not text.
     """
     if not isinstance(text, str):
@@ -762,7 +768,7 @@ def merge_system(rows, text, carts_root, headless=False):
     doc = parse_settings(text)
     changed = []
     for key in doc:
-        if key_class(key, headless) != PORTABLE or not _shape_ok(key, doc[key]):
+        if key_class(key, headless, carts) != PORTABLE or not _shape_ok(key, doc[key]):
             continue
         value = rebase_value(key, doc[key], carts_root)
         if rows.get(key) != value:
@@ -770,7 +776,7 @@ def merge_system(rows, text, carts_root, headless=False):
             changed.append(key)
     if doc:
         for key in [k for k in rows.keys() if k not in doc]:
-            if key_class(key, headless) == PORTABLE:
+            if key_class(key, headless, carts) == PORTABLE:
                 rows.delete(key, persist=False)
                 changed.append(key)
     if changed:
@@ -791,14 +797,15 @@ class SystemReceiver:
         self._parts = {}
         self.headless = headless
 
-    def apply(self, ops, rows, carts_root):
-        """(applied, [(index, reason)], changed keys) of one batch's `ops`."""
+    def apply(self, ops, rows, carts_root, carts=()):
+        """(applied, [(index, reason)], changed keys) of one batch's `ops`;
+        `carts`, as `key_class` takes them."""
         applied = 0
         errors = []
         changed = []
         going = []
         for i, op in enumerate(ops if isinstance(ops, list) else ()):
-            why = self._one(op, rows, carts_root, changed)
+            why = self._one(op, rows, carts_root, changed, carts)
             if why is None:
                 applied += 1
                 if isinstance(op, dict) and "part" in op:
@@ -809,7 +816,7 @@ class SystemReceiver:
             del self._parts[p]
         return applied, errors, changed
 
-    def _one(self, op, rows, carts_root, changed):
+    def _one(self, op, rows, carts_root, changed, carts):
         if not isinstance(op, dict):
             return "bad op"
         p = op.get("p")
@@ -836,7 +843,7 @@ class SystemReceiver:
         if type(text) is not str:
             return "not a document"
         try:
-            for key in merge_system(rows, text, carts_root, self.headless):
+            for key in merge_system(rows, text, carts_root, self.headless, carts):
                 if key not in changed:
                     changed.append(key)
         except (ValueError, TypeError):

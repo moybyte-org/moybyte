@@ -28,7 +28,9 @@
 #include "moy_ui.h"
 #include "moy_ui_text.h"
 
-#define MOY_UI_API_STOPS 40         // the stops one frame records
+#define MOY_UI_API_STOPS 48         // the stops one frame records
+#define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
+                                    // (a long shelf of cards) never takes their room
 #define MOY_UI_API_KEEP 16          // the ids whose state is kept
 #define MOY_UI_API_CAPS 16          // the group captions one frame records
 #define MOY_UI_API_NAME 32          // the focused id's text, NUL-terminated
@@ -302,10 +304,6 @@ typedef struct {
     int8_t keep;
     uint8_t stop, kind;             // kind: 1 a scroll region, 2 a dialog, 3 a popover
     int16_t used;                   // a dialog or popover: the body height it was laid out for
-    int8_t snap, snap_more;         // the outer page's snap state (moy_ui_ctx_t's)
-    int16_t snap_cut, snap_cap, snap_cue_h;
-    int8_t snap_at, snap_older;
-    int16_t snap_top;
 } moy_ui_nest_t;
 #define MOY_UI_API_NEST 2
 // What a verb that opens a nest (ui.scroll, ui.text_view, ui.dialog,
@@ -370,20 +368,6 @@ typedef struct {
     int16_t car_row, car_set;
     uint32_t thumb;                 // a page or placed table: its thumb as it drew last, 0 none
 } moy_ui_keep_t;
-
-// A snapping page's units as its last pass placed them (moy_ui_ctx_t's
-// tops): the page's id (0: the slot is free) and its units' tops, in its
-// rows' pixels (0 its first row's top), ascending, MOY_UI_API_TOPS at most,
-// from two views above its scroll on. A drag let go and a focus step settle
-// its scroll onto one of them.
-#define MOY_UI_API_SNAPS 3          // the snapping pages whose units a frame keeps
-#define MOY_UI_API_TOPS 32          // the units kept a page
-typedef struct {
-    uint32_t id;
-    uint8_t n;
-    int16_t cue;                    // the band its foot keeps where its rows run on
-    int16_t top[MOY_UI_API_TOPS];
-} moy_ui_tops_t;
 
 typedef struct {
     int16_t y, h;
@@ -512,26 +496,6 @@ typedef struct {
     uint32_t btn;
     uint8_t ok, n;
 } moy_ui_dw_t;
-
-// A snapping page's units: moy_ui_ctx_t's `snap`, owned by moy_ui_api.c.
-typedef struct {
-    // A page or scroll region under `snap` shows whole units only (a stacked
-    // row; a group's caption with its first row; a list's row): snap.out the
-    // row placed last is left out, snap.rows the next placement is a list
-    // whose rows are its units, snap.more its rows ran on past its foot last
-    // frame (so the foot keeps snap.cue_h for the "More below" cue);
-    // snap.cut the screen row the left-out units at its foot start at, and
-    // snap.cap a caption's top waiting for its first row (INT16_MIN none).
-    int8_t on, out, rows, more;
-    int16_t cut, cap, cue_h;
-    // snap.at the tops slot the page open now records its units in (-1
-    // none); under `follow`, snap.top the screen row a unit must start at
-    // to show (the "Older messages" cue's band above it; INT16_MIN none)
-    // and snap.older whether that cue draws there.
-    int8_t at, older;
-    int16_t top;
-    moy_ui_tops_t tops[MOY_UI_API_SNAPS];
-} moy_ui_snap_t;
 
 // The cards look the table drawn next is (`on` 0: none; MOY_UI_LOOK_CAROUSEL, moy_ui_api_carousel,
 // or MOY_UI_LOOK_SHELF or _ICONS, moy_ui_api_cells_grid): its geometry (moy_ui_api_carousel_geom's or
@@ -922,7 +886,6 @@ typedef struct {
     // The widgets that asked for kept state past the MOY_UI_API_KEEP ids this
     // frame (each drawn with none; 255 at most), and the count told last.
     uint8_t keep_lost, keep_lost_told;
-    moy_ui_snap_t snap;
     moy_ui_car_t car;
     // The console's paste this frame (moy_ui_api_paste): the focused field
     // takes it; 0 none, and none once a frame begins.
@@ -1989,7 +1952,7 @@ int moy_ui_api_hit_box(const moy_ui_ctx_t *c, moy_ui_span_t id, int32_t out[4]);
 int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]);
 // A duplicate id drawn this frame, its text, once per id (NULL none).
 const char *moy_ui_api_dup(moy_ui_ctx_t *c);
-// The stops the frame drew past the MOY_UI_API_STOPS it records (each drawn,
+// The stops the frame drew past the room it records them in (mua_stop_room; each drawn,
 // and taking no focus or input), and from bit 16 the widgets that asked for
 // kept state past the MOY_UI_API_KEEP ids it keeps (each drawn with none),
 // once per answer that differs from the one told last; 0 otherwise.
@@ -2169,7 +2132,7 @@ int moy_ui_api_band(const moy_ui_ctx_t *c, int32_t out[4]);
 // page's or region's scroll, its view's height, its width and the font
 // scale. 0 where the next row would not stack on the page or region itself
 // (no page open, a dialog or popover open innermost, a grid, a table's
-// part, ui.at's rect, a snapping band).
+// part, ui.at's rect).
 int moy_ui_api_view(const moy_ui_ctx_t *c, int32_t out[5]);
 // ui.keep(id, h): a stop the app does not draw this frame (it lies outside
 // the band), carried forward as the last frame drew it -- a card of the open

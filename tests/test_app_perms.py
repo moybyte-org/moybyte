@@ -535,6 +535,32 @@ def test_install_is_a_tap_away(tmp_path):
     assert app.phase == "done" and (tmp_path / "carts" / "radio.moy").exists()
 
 
+def test_the_prompt_over_a_long_desk_shelf_keeps_its_buttons(tmp_path):
+    """On the desk the shelf stays drawn under the prompt, and its cards are
+    more stops than a frame records: the prompt's buttons still take the
+    keys, since nothing under a dialog is recorded."""
+    repo = Repo("https://mit.example/carts", "Test carts")
+    for k in range(48):
+        repo.add("c%02d" % k, name="C%02d" % k, runtime="lua", modules=(),
+                 moybyte={"permissions": ["pins"]})
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1280, 800), windowed=True,
+                                    panel_diagonal_in=7.0)
+    ci.save_sources(str(tmp_path / "carts"), [repo.url("index.json")])
+    ws.cart_net = MemNet(repo.routes())
+    ws.pointer.visible = False
+    app = ws.app("getcarts")
+    _get(ws, app, "c00")
+    assert app.desk and app.phase == "consent"
+    _frames(ws, 2)
+    assert app.engine.focus_key == "No" and app.page_host().box("Install") is not None
+    app.handle_input(_In("right"))
+    _frames(ws, 2)
+    assert app.engine.focus_key == "Install"
+    app.handle_input(_In("a"))
+    _settle(ws, app)
+    assert app.phase == "done" and (tmp_path / "carts" / "c00.moy").exists()
+
+
 def test_a_denied_install_leaves_nothing(tmp_path):
     repo = _repo(moybyte={"permissions": ["pins"]})
     ws, app = _store_ws(tmp_path, repo)
