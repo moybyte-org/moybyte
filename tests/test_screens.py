@@ -285,7 +285,8 @@ def test_the_screens_allocate_nothing_on_a_still_frame(tmp_path):
     finally:
         tracemalloc.stop()
     grown = [d for d in after.compare_to(before, "lineno")
-             if d.size_diff > 0 and "screens.py" in str(d.traceback)]
+             if d.size_diff > 0
+             and d.traceback[0].filename.replace("\\", "/").endswith("/shell/screens.py")]
     assert grown == []
 
 
