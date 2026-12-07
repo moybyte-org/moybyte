@@ -36,6 +36,9 @@
 #ifndef SSH_CLIENT
 #define SSH_CLIENT 0
 #endif
+#ifndef MOY_SSH_CLI_WHY
+#define MOY_SSH_CLI_WHY 1           // no client: no last word to hold
+#endif
 
 int moy_wifi_shell_hold(int on);
 #pragma weak moy_wifi_shell_hold
@@ -158,14 +161,14 @@ static int ssh_tick(moy_sh_app_t *a, void *v, uint32_t ms) {
         moy_sh_app_writen(a, b, (size_t)k);
         return 1;
     }
-    char why[160] = "";
+    char why[MOY_SSH_CLI_WHY] = "";
     int status = 0;
 #if SSH_CLIENT
     if (!moy_ssh_cli_ended(why, sizeof why, &status)) {
         return 0;
     }
 #endif
-    char line[256];
+    char line[MOY_SSH_CLI_WHY + 64];    // the last word whole, in its brackets
     int n = status != 0
         ? snprintf(line, sizeof line, "\r\n[ssh: %s, status %d; a key closes this]\r\n",
                    why[0] ? why : "the session ended", status)

@@ -53,7 +53,7 @@ typedef struct {
     volatile unsigned cols, rows;
     int asked;                  // the password was given to Dropbear
     int status;
-    char why[160];
+    char why[MOY_SSH_CLI_WHY];
     char user[33], host[65], port[8];
     char password[129], given[129];
     char sys[SYS_PATH];
@@ -343,6 +343,7 @@ void moy_ssh_cli_winsize(unsigned int *cols, unsigned int *rows) {
 typedef struct {
     const char *host, *port, *fp;
     int found;                  // 1 the same key, -1 another one, 0 none
+    int line;                   // the host's line in the file, from 1
     char other[80];
     int wrote;
 } hosts_t;
@@ -361,6 +362,7 @@ static void hosts_here(void *arg) {
     while (t < end && h->found == 0) {
         const char *nl = memchr(t, '\n', end - t);
         const char *e = nl != NULL ? nl : end;
+        h->line++;
         if ((size_t)(e - t) > hn + pn + 2 && memcmp(t, h->host, hn) == 0 && t[hn] == ' '
                 && memcmp(t + hn + 1, h->port, pn) == 0 && t[hn + 1 + pn] == ' ') {
             const char *f = t + hn + pn + 2;
@@ -396,12 +398,14 @@ void moy_ssh_cli_hostkey(const char *host, const char *port, const char *algo,
                          const unsigned char *blob, unsigned int len) {
     (void)algo;
     char *fp = sign_key_fingerprint(blob, len);
-    hosts_t h = {host, port, fp, 0, {0}, 0};
+    hosts_t h = {host, port, fp, 0, 0, {0}, 0};
     moy_tty_hop(hosts_here, &h);
     if (h.found < 0) {
-        char why[160];
-        snprintf(why, sizeof why, "the host key of %s changed (%s): its line in known_hosts "
-                 "must go before it is trusted", host, fp);
+        // Named as the shell sees the system folder (/etc), so the line to
+        // delete is the one the message names.
+        char why[MOY_SSH_CLI_WHY];
+        snprintf(why, sizeof why, "the host key of %s changed (%s): delete line %d of "
+                 "/etc/known_hosts to trust the new one", host, fp, h.line);
         m_free(fp);
         dropbear_exit("%s", why);
     }

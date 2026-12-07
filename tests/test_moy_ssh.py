@@ -1044,10 +1044,13 @@ def test_the_client_signs_in_runs_a_shell_and_keeps_the_host_s_key(client, harne
 
 def test_a_host_whose_key_changed_is_refused_before_the_password(client, harness):
     known = client["system"] / "known_hosts"
-    known.write_text("127.0.0.1 %d SHA256:%s\n" % (harness["port"], "A" * 43))
+    # behind another host's line, so the message must name the right one
+    known.write_text("10.0.0.9 22 SHA256:%s\n127.0.0.1 %d SHA256:%s\n"
+                     % ("B" * 43, harness["port"], "A" * 43))
     ends = cli_session(client, harness, PASSWORD)
     line = cli_ended(client, ends)
     assert "changed" in line, line
+    assert "delete line 2 of /etc/known_hosts" in line, line
     known.unlink()
 
 

@@ -461,7 +461,7 @@ int main(int argc, char **argv) {
             fflush(stdout);
         }
         if (!cli_said) {
-            char why[160];
+            char why[MOY_SSH_CLI_WHY];
             int status;
             if (moy_ssh_cli_ended(why, sizeof why, &status)) {
                 cli_said = 1;

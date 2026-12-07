@@ -115,8 +115,11 @@ void moy_ssh_let_go(int who);
 // or MOY_SSH_EBUSY (a session runs, out or in) or MOY_SSH_ENOMEM. The session
 // runs until the remote ends it, its connection fails or moy_ssh_cli_stop;
 // moy_ssh_cli_ended is then 1, with the session's last word in `why` and the
-// remote's exit status in *status, until the next start.
+// remote's exit status in *status, until the next start. MOY_SSH_CLI_WHY
+// holds the longest last word, Dropbear's "Connection to user@host:port
+// exited: " ahead of the reason included.
 #define MOY_SSH_EBUSY (-3)
+#define MOY_SSH_CLI_WHY 256
 typedef struct {
     const char *user, *host, *port, *password, *system_dir;
     unsigned cols, rows;
