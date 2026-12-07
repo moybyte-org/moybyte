@@ -2714,6 +2714,10 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
 
 // Whether a dialog's or a popover's body (or a dialog's buttons) is being
 // laid out: its stops are modal.
+int mua_stop_room(const moy_ui_ctx_t *c) {
+    return c->n_cur < MOY_UI_API_STOPS - (mua_in_dialog(c) ? 0 : MOY_UI_API_MODAL);
+}
+
 int mua_in_dialog(const moy_ui_ctx_t *c) {
     for (int i = 0; i < c->n_nest; i++) {
         if (c->nest[i].kind >= 2) {
@@ -2914,7 +2918,7 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
             return -1;
         }
     }
-    if (c->n_cur >= MOY_UI_API_STOPS) {
+    if (!mua_stop_room(c)) {
         if (c->lost < 0xffff) {
             c->lost++;                  // drawn, but no stop: said once (moy_ui_api_lost)
         }
@@ -3453,7 +3457,7 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
                           | (held ? MOY_UI_KD_HELD : 0));
     }
     c->page_stop = NO_PAGE;
-    if (c->n_cur < MOY_UI_API_STOPS) {
+    if (mua_stop_room(c)) {
         moy_ui_stop_t *p = &c->cur[c->n_cur];
         memset(p, 0, sizeof(*p));
         p->id = id;

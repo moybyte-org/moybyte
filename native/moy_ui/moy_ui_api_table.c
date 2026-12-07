@@ -72,7 +72,7 @@ void mua_parts_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
         // the stops in the parts of the rows the frame carried, as the last
         // frame drew them, moved with their rows
         int dy = c->tp.y0 - c->tp.py0;
-        for (int i = 0; i < c->n_prev && c->n_cur < MOY_UI_API_STOPS; i++) {
+        for (int i = 0; i < c->n_prev && mua_stop_room(c); i++) {
             const moy_ui_stop_t *q = &c->prev[i];
             int k = q->row - c->tp.v0;
             if (q->top != INT16_MIN || q->row < c->tp.v0 || q->row >= c->tp.e || k >= 64
@@ -506,7 +506,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     if (row < 0 && cur >= 0) {
         row = 0;
     }
-    if (placed && kp != NULL && c->n_cur < MOY_UI_API_STOPS) {
+    if (placed && kp != NULL && mua_stop_room(c)) {
         // the rows' view: what a drag over them scrolls, by the table's kept offset
         moy_ui_stop_t *p = &c->cur[c->n_cur++];
         memset(p, 0, sizeof(*p));

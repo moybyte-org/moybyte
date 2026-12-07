@@ -158,6 +158,9 @@ void mua_band_mark(moy_ui_ctx_t *c, moy_ui_box_t b, int stacked, int marks);
 void mua_band(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int stacked);
 void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 int mua_in_dialog(const moy_ui_ctx_t *c);
+// Whether the frame records another stop where it is drawn: the page's stop
+// leaves MOY_UI_API_MODAL of them to a dialog's or a popover's.
+int mua_stop_room(const moy_ui_ctx_t *c);
 void mua_sig_mix(moy_ui_ctx_t *c, const void *p, size_t n);
 void mua_sig_int(moy_ui_ctx_t *c, int32_t v);
 int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_span_t name);

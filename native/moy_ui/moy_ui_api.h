@@ -28,7 +28,9 @@
 #include "moy_ui.h"
 #include "moy_ui_text.h"
 
-#define MOY_UI_API_STOPS 40         // the stops one frame records
+#define MOY_UI_API_STOPS 48         // the stops one frame records
+#define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
+                                    // (a long shelf of cards) never takes their room
 #define MOY_UI_API_KEEP 16          // the ids whose state is kept
 #define MOY_UI_API_CAPS 16          // the group captions one frame records
 #define MOY_UI_API_NAME 32          // the focused id's text, NUL-terminated
@@ -1989,7 +1991,7 @@ int moy_ui_api_hit_box(const moy_ui_ctx_t *c, moy_ui_span_t id, int32_t out[4]);
 int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]);
 // A duplicate id drawn this frame, its text, once per id (NULL none).
 const char *moy_ui_api_dup(moy_ui_ctx_t *c);
-// The stops the frame drew past the MOY_UI_API_STOPS it records (each drawn,
+// The stops the frame drew past the room it records them in (mua_stop_room; each drawn,
 // and taking no focus or input), and from bit 16 the widgets that asked for
 // kept state past the MOY_UI_API_KEEP ids it keeps (each drawn with none),
 // once per answer that differs from the one told last; 0 otherwise.
