@@ -397,7 +397,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._shape_gen = 0               # moves with the shape, focus included
         self._place_gen = 0               # moves with the windows' order and places
         self._scrim_was = False           # a modal's scrim was up last frame
-        self._screen_g = None             # the shape `screen_moved` last saw
+        self._screen_keys = [None]        # what `screen_moved` last saw, compared in place
         # A window standing in the screen of the one that opened it
         # (`hand_screen`): (its kind, its record, the opener's kind, the
         # opener's reopen), or None.
@@ -2152,12 +2152,31 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def screen_moved(self):
         """Whether the screens or the one that shows may have moved since
-        the last ask (`_shape_sig`, which allocates nothing)."""
-        g = self._shape_sig() if self.mode == "desktop" else -1
-        if g == self._screen_g:
-            return False
-        self._screen_g = g
-        return True
+        the last ask: the mode, and each full-screen window in z-order (its
+        record, kind and minimised state), compared in place in one kept
+        list. A window's place is none of it: a drag allocates nothing here."""
+        k = self._screen_keys
+        moved = k[0] != self.mode
+        k[0] = self.mode
+        n = 1
+        if self.mode == "desktop":
+            windows = self.windows
+            for key in self.z_order:
+                w = windows.get(key)
+                if w is None or w.saved is None or w.docked is not None:
+                    continue
+                if len(k) < n + 3:
+                    k.extend((None, None, None))
+                if k[n] is not w or k[n + 1] != w.kind or k[n + 2] != w.minimized:
+                    k[n] = w
+                    k[n + 1] = w.kind
+                    k[n + 2] = w.minimized
+                    moved = True
+                n += 3
+        if len(k) != n:
+            del k[n:]
+            moved = True
+        return moved
 
     def screen_icon(self, win):
         """A full-screen window's icon in the bar's indicator: its chip's."""
