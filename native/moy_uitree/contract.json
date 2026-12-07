@@ -362,6 +362,18 @@
    },
    "as_run": "A03"
   },
+  "K04": {
+   "stage": [
+    "build"
+   ],
+   "meaning": "an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K",
+   "fix": {
+    "python": "a role (`\"role:menu\"`, `\"role:new\"`) or another letter",
+    "lua": "as Python",
+    "c": "as Python"
+   },
+   "as_run": "A03"
+  },
   "L03": {
    "stage": [
     "tree"

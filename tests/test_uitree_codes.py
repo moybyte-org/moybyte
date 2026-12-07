@@ -160,12 +160,14 @@ def test_keys_take_letters_chords_and_roles_and_one_name_is_one_thing():
     """A letter is a key; a state and an action of one name is
     U02; an action's icon is a name, never a template (I02)."""
     ui.state(go_word="", n=0)
-    ui.action("mark", "Mark", nothing, keys=("m", "ctrl+m", "role:left"), icon="check")
-    assert ui._d().actions["mark"].letters == "m"
+    ui.action("mark", "Mark", nothing, keys=("x", "ctrl+m", "role:left"), icon="check")
+    assert ui._d().actions["mark"].letters == "x"
     ui.action("prev", "Previous", nothing, keys=(",",))      # a list's previous and next
     ui.action("next", "Next", nothing, keys=(".",))
     assert ui._d().actions["next"].letters == "."
     assert _code(lambda: ui.action("other", "Other", nothing, keys=(";",))) == "K03"
+    for kept in "qemnwasdlkM":                                # the console's keys (K04)
+        assert _code(lambda: ui.action("other", "Other", nothing, keys=(kept,))) == "K04", kept
     assert _code(lambda: ui.action("other", "Other", nothing, keys="m")) == "K03"
     assert _code(lambda: ui.action("other", "Other", nothing, keys=("mm",))) == "K03"
     assert _code(lambda: ui.action("n", "N", nothing)) == "U02"

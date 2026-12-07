@@ -65,7 +65,7 @@ local FIXES = {
   E01 = "ui.enum(..., { init = \"...\" })", E02 = "an init that is one of the values", E03 = "values that are texts",
   G01 = "a derive reads state, or derives that read no cycle", H01 = "an action, which a person sees",
   H03 = "takes alone on a hook", I02 = "an icon's name", K01 = "a role of the app's, such as role:more",
-  K02 = "one key, one action", K03 = "a list of keys", N01 = "a prop the node has",
+  K02 = "one key, one action", K03 = "a list of keys", K04 = "a letter the console keeps for none", N01 = "a prop the node has",
   N02 = "a key per node: key = \"...\"", N03 = "rows at the page's level, and the row's parts in its body",
   N04 = "the verb or prop the error names", N08 = "a node's key on the page shown",
   O01 = "off = \"hide\" or off = \"grey\"", O02 = "drop off, or give the action a when",
@@ -1339,6 +1339,9 @@ local function check_keys(name, keys, at, unit)
       if not APP_ROLES[role] then
         fail("K03", at, q(name) .. " names the role " .. q(role), "one of " .. table.concat(sorted_keys(APP_ROLES), ", "), q(role))
       end
+    elseif v:match("^[qemnwasdlk]$") then
+      fail("K04", at, q(name) .. " takes the console's key " .. q(v), "a letter the console keeps for none (not Q E M N W A S D L K)",
+           q(v), "a role (role:menu, role:new, ...) or another letter")
     elseif not (v:match("^ctrl%+%l$") or v:match("^[%l,%.]$")) then
       fail("K03", at, q(name) .. "'s key " .. q(v), "role:NAME, ctrl+LETTER, a single letter, \",\" or \".\"", q(v), "keys = { \"ctrl+f\", \"role:search\" }")
     end

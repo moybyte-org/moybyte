@@ -672,7 +672,7 @@ def test_while_a_popover_is_open_only_a_canvas_in_it_takes_a_press(tmp_path):
 
 
 def test_a_letter_key_and_the_confirm_role_fire_on_the_c_engine(tmp_path):
-    """An action's letter key fires it, traced `key 's'`, and the confirm
+    """An action's letter key fires it, traced `key 'v'`, and the confirm
     role's key fires its action where nothing on the page is focused, as
     uitree_c.py's keys() fires them for a Python app."""
     from runtime import host_app
@@ -681,7 +681,7 @@ def test_a_letter_key_and_the_confirm_role_fire_on_the_c_engine(tmp_path):
     host_app.moy_carts.ensure_dirs(carts)
     _cart(carts, "Keys", 'ui.app("Keys", { icon = "calc" })\n'
           'local s = ui.state { n = 0 }\n'
-          'ui.action("save", "Save", function() s.n = s.n + 1 end, { keys = { "s" } })\n'
+          'ui.action("save", "Save", function() s.n = s.n + 1 end, { keys = { "v" } })\n'
           'ui.action("go", "Go", function() s.n = s.n + 10 end, { keys = { "role:confirm" } })\n'
           'ui.page("p", function() ui.label("{n}") end)\n')
     ws, drv, frame, open_cart = _console(carts)
@@ -689,7 +689,7 @@ def test_a_letter_key_and_the_confirm_role_fire_on_the_c_engine(tmp_path):
     open_cart(ws, "Keys")
     for _ in range(4):
         frame()
-    drv.type_char(ord("s"))
+    drv.type_char(ord("v"))
     frame()
     frame()
     drv.press("a")
@@ -698,7 +698,7 @@ def test_a_letter_key_and_the_confirm_role_fire_on_the_c_engine(tmp_path):
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
     acts = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["action"]]
-    assert acts == ["action save from key 's'", "action go from role confirm"], lines
+    assert acts == ["action save from key 'v'", "action go from role confirm"], lines
 
 
 def test_the_hosts_back_steps_a_lua_apps_pages_through_the_engines_way_back(tmp_path):
@@ -808,8 +808,8 @@ def test_a_cancelled_timer_runs_nothing(tmp_path):
 
 UNITS = ('ui.app("Units", { icon = "calc" })\n'
          'local s = ui.state { mode = ui.enum("list", "code", { init = "list" }), saved = 0, picked = 0 }\n'
-         'ui.action("save", "Save", function() s.saved = s.saved + 1 end, { keys = { "s" }, unit = "code" })\n'
-         'ui.action("pick", "Pick", function() s.picked = s.picked + 1 end, { keys = { "s" }, unit = "list" })\n'
+         'ui.action("save", "Save", function() s.saved = s.saved + 1 end, { keys = { "v" }, unit = "code" })\n'
+         'ui.action("pick", "Pick", function() s.picked = s.picked + 1 end, { keys = { "v" }, unit = "list" })\n'
          'ui.action("code", "Code", function() s.mode = "code" end, { keys = { "c" } })\n'
          'ui.page("p", function()\n'
          '  ui.label("{saved} {picked}")\n'
@@ -838,13 +838,13 @@ def test_a_units_action_answers_its_key_while_its_case_shows(tmp_path):
     open_cart(ws, "Units")
     for _ in range(4):
         frame()
-    for ch in "scs":
+    for ch in "vcv":
         drv.type_char(ord(ch))
         frame()
         frame()
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     lines, acts = _acts(seq)
-    assert acts == ["action pick from key 's'", "action code from key 'c'", "action save from key 's'"], lines
+    assert acts == ["action pick from key 'v'", "action code from key 'c'", "action save from key 'v'"], lines
 
 
 def test_two_shown_units_on_one_key_stop_the_run_at_the_second(tmp_path):
@@ -859,7 +859,7 @@ def test_two_shown_units_on_one_key_stop_the_run_at_the_second(tmp_path):
     open_cart(ws, "Units")
     for _ in range(4):
         frame()
-    drv.type_char(ord("s"))
+    drv.type_char(ord("v"))
     frame()
     frame()
     err = ws.run.player.cart_error
@@ -1089,12 +1089,13 @@ CASES = {
                  'ui.action("pick", "Pick", function(row) end, { takes = "row" })\n'
                  'ui.page("p", function() ui.cards("items", {}, function()\n'
                  '  ui.card("pick", { label = "{.id}", fill = "{.id}" }) end) end)\n', 5, None),
-    "K02": (APP + 'ui.action("go", "Go", function() end, { keys = { "s" } })\n'
-            'ui.action("stop", "Stop", function() end, { keys = { "s" } })' + PAGE, 3, None),
-    "K02 unit": (APP + 'ui.action("go", "Go", function() end, { keys = { "s" }, unit = "code" })\n'
-                 'ui.action("stop", "Stop", function() end, { keys = { "s" } })' + PAGE, 3, None),
+    "K02": (APP + 'ui.action("go", "Go", function() end, { keys = { "v" } })\n'
+            'ui.action("stop", "Stop", function() end, { keys = { "v" } })' + PAGE, 3, None),
+    "K02 unit": (APP + 'ui.action("go", "Go", function() end, { keys = { "v" }, unit = "code" })\n'
+                 'ui.action("stop", "Stop", function() end, { keys = { "v" } })' + PAGE, 3, None),
     "K03": (APP + 'ui.action("go", "Go", function() end, { keys = { "alt+x" } })' + PAGE, 2, None),
     "K03 punct": (APP + 'ui.action("go", "Go", function() end, { keys = { ";" } })' + PAGE, 2, None),
+    "K04": (APP + 'ui.action("go", "Go", function() end, { keys = { "q" } })' + PAGE, 2, None),
     "N01": (APP + 'ui.page("p", function() ui.label("x", { nope = 1 }) end)\n', 2, None),
     "N01 scroll": (APP + 'ui.page("p", function() ui.scroll(function() ui.label("x") end) end)\n', 2, None),
     "N01 derive": (APP + 'local s = ui.state { n = 0 }\nui.derive("big", "bool", "n>3")' + PAGE, 3, None),

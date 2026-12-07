@@ -1788,6 +1788,10 @@ ROLES = ("search", "goto", "complete", "undo", "redo", "play", "more", "tools", 
 ARROWS = ("left", "right", "up", "down")
 # the roles the shell keeps for itself: an app that names one is refused (K01)
 SHELL_ROLES = ("home", "full", "system")
+# the letters the console keeps on every surface (docs/input_review_2026-12.md
+# §5.2): Q and E the tabs, M the menu, N new, and the T-Deck's W A S D, L and K,
+# its directions, A and B; an app's letter on one is refused (K04)
+CONSOLE_LETTERS = "qemnwasdlk"
 # an action's retired props, each with its replacement (the contract's retired.props)
 RETIRED_ACTION = {"key": "keys=(%(v)r,)", "does": "hint=%(v)r"}
 
@@ -1899,12 +1903,16 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
         if isinstance(k, str) and k.startswith("role:") and k[5:] in SHELL_ROLES:
             raise UIError("K01", "action %r takes the shell's role %r" % (name, k[5:]), where=where,
                           expected="a role of the app's", found=repr(k), fix='a role such as "role:more"')
+        if isinstance(k, str) and _letter(k) and k.lower() in CONSOLE_LETTERS:
+            raise UIError("K04", "action %r takes the console's key %r" % (name, k), where=where,
+                          expected="a letter the console keeps for none (not Q E M N W A S D L K)",
+                          found=repr(k), fix='a role ("role:menu", "role:new", ...) or another letter')
         if not isinstance(k, str) or not (_chord_byte(k) or _letter(k) or k == SHIFT_ENTER
                                           or k.startswith("role:") and k[5:] in ROLES):
             raise UIError("K03", "action %r: keys=%r" % (name, k), where=where,
                           expected='a letter, "," or ".", "ctrl+<letter>", "shift+enter" or "role:<name>", a role one of '
                           + ", ".join(ROLES),
-                          fix='keys=("m", "ctrl+f", "role:search")')
+                          fix='keys=("f", "ctrl+f", "role:search")')
     if icon is not None and (not isinstance(icon, str) or "{" in icon):
         raise UIError("I02", "action %r: icon=%r" % (name, icon), where=where,
                       expected="an icon's name; a site's icon= may be a template", fix='icon="play"')
@@ -3298,7 +3306,7 @@ cell = _removed("cell", "declare it in ui.state(...) and name it")
 per = _removed("per", '"{@desk?a:b}" in a template, shown="@desk" for structure')
 fmt = _removed("fmt", '"{x|fmt %.1f}" in a template')
 ref = _removed("ref", 'declare name=ui.row_of("model") in the state')
-key = _removed("key", 'ui.action(name, label, handler, keys=("m",))')
+key = _removed("key", 'ui.action(name, label, handler, keys=("f",))')
 rebuild = _removed("rebuild", "rows by kind, or ui.switch(name, cases)")
 at = _removed("at", "placement is ui.split, ui.grid, ui.foot")
 scope = _removed("scope", "rows by kind, or ui.switch(name, cases)")

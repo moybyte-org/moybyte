@@ -560,16 +560,16 @@ def test_now_playing_takes_its_own_keys_and_the_strip_opens_it(tmp_path, face):
     drv.touch_up()
     _settle(ws)
     assert app.state().view == "now"
-    for ch, want in (("w", 60), ("s", 50)):
-        drv.type_char(ord(ch))
+    drv.type_char(ord("w"))
+    _frames(drv)
+    assert face.n["volume"] == 50, "W is the console's (a T-Deck direction), never an app letter"
+    for button, want in (("up", 60), ("down", 50), ("up", 60)):
+        drv.press(button)
         _frames(drv)
         assert face.n["volume"] == want
-    drv.press("up")
+    drv.press("right")
     _frames(drv)
-    assert face.n["volume"] == 60
-    drv.type_char(ord("d"))
-    _frames(drv)
-    drv.type_char(ord("a"))
+    drv.press("left")
     _frames(drv)
     assert face.seeks == [60 + M.SEEK_STEP, 60]
     vx, vy, vw, vh = app.page_host().box("vol")

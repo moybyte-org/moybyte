@@ -154,12 +154,12 @@ def test_the_display_kinds_draw_and_letters_and_arrows_fire_their_actions(tmp_pa
     def opened(ws):
         seen["app"] = P.host(ws, cls)
 
-    fs = P.frames("tdeck_320x240_fs1_dark", opened, ["t:m", "k:right", "k:right", "k:left", "k:down", "k:a"],
+    fs = P.frames("tdeck_320x240_fs1_dark", opened, ["t:x", "k:right", "k:right", "k:left", "k:down", "k:a"],
                   str(tmp_path / "carts"))
     eng = seen["app"].engine
     trace = eng.trace_text()
     assert K.s.said == "marked" and K.s.steps == 1, trace
-    assert "from key 'm'" in trace and "from role right" in trace and "from role left" in trace, trace
+    assert "from key 'x'" in trace and "from role right" in trace and "from role left" in trace, trace
     assert len(K.s.log) == 2, trace                     # down to the grid's second button, A
     assert "from button 'grow'" in trace, trace
     assert fs[1].buf != fs[0].buf and fs[2].buf != fs[1].buf, "the letter and the arrow drew"

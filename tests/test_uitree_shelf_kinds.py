@@ -501,9 +501,9 @@ def more():
     s.text = "Two"
 
 
-ui.action("more", "More", more, keys=("m",))
+ui.action("more", "More", more, keys=("x",))
 '''
-    fs, app = run(tmp_path, build, ["k:a", "key:m"], boxes=["flip"])
+    fs, app = run(tmp_path, build, ["k:a", "key:x"], boxes=["flip"])
     assert len({f.buf for f in fs}) == len(fs), "the flat pill, the banner, its burst and its words each draw"
     assert fs[0].state == fs[1].state, [f.state for f in fs]
     assert app.engine.focus_key == "flip"

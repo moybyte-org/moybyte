@@ -1121,12 +1121,12 @@ ui.action("add", "Add", submit, when="!err", off="grey")
 ui.action("main", "{main_word}", main, when="playing", off="hide")
 ui.action("toggle", "{main_word}", main, when="playing", off="hide")     # Now playing's, focused
 ui.action("stop", "Stop", stop, when="playing", off="hide")
-ui.action("rewind", "Seek", back_seek, keys=("role:left", "a"), when="seekable && view=now",
+ui.action("rewind", "Seek", back_seek, keys=("role:left",), when="seekable && view=now",
           off="hide")
-ui.action("ahead", "Seek", ahead, keys=("role:right", "d"), when="seekable && view=now",
+ui.action("ahead", "Seek", ahead, keys=("role:right",), when="seekable && view=now",
           off="hide")
-ui.action("louder", "Volume", louder, keys=("role:up", "w"), when="playing && view=now", off="hide")
-ui.action("quieter", "Volume", quieter, keys=("role:down", "s"), when="playing && view=now",
+ui.action("louder", "Volume", louder, keys=("role:up",), when="playing && view=now", off="hide")
+ui.action("quieter", "Volume", quieter, keys=("role:down",), when="playing && view=now",
           off="hide")
 ui.action("player", "{view=now?List:Player}", player, when="playing", off="hide")   # its own button
 # , and . on a desk keyboard, off the console's tab keys; the T-Deck types
