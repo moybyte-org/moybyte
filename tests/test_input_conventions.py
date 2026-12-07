@@ -357,6 +357,21 @@ def test_esc_closes_a_note_and_stays_in_notes(tmp_path, path):
     assert ws.screen == "desktop", "and Notes stays open"
 
 
+def test_esc_in_the_code_drops_its_selection_before_it_leaves(tmp_path, path):
+    """In text Esc dismisses before it navigates (§5.1 rule 4): the Code
+    tab's selection goes first, the code kept, and the tab stays."""
+    ws, kb = _editor_on(tmp_path, path, "code")
+    ed = ws.editor
+    text = "\n".join(ed.lines)
+    kb.tap(ord("a"), mi.CTRL)
+    kb.frame(2)
+    assert ed.has_selection()
+    _esc(kb)
+    kb.frame(2)
+    assert not ed.has_selection() and "\n".join(ed.lines) == text
+    assert ws.menu_view == "code" and ws.wm.input_kind() == "menu", "the tab stays"
+
+
 def test_esc_pauses_a_game_that_declares_no_input(tmp_path, path):
     from ws_helpers import build_ws, open_cart
     ws = build_ws(tmp_path)

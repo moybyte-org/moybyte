@@ -498,6 +498,14 @@ extends the selection (`InputRouter._mic_ctrl`, `moy_kbd.c`'s raw pass).
 A board's Super with C, V, X, Z, A or F is the Ctrl chord on every surface
 but a game, as a Mac's Cmd is in the browser page (`_super_ctrl`).
 
+**Raw keys.** Every Ctrl chord and Esc reach the Terminal (a shell's
+interrupt, vi's INSERT); Ctrl+Shift+C and Ctrl+Shift+V are its copy and
+paste, and the console's key and the Super chords are never its
+(`runtime/apps/terminal_app.py`). A Ctrl chord the Code tab leaves unbound
+is the Editor's (its Run chord among them, owner 2026-12-07), and Esc
+there closes an overlay, then drops the selection (`CodeLayer.dismiss`),
+and only then leaves the tab.
+
 For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —
