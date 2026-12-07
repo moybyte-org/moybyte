@@ -446,7 +446,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   (`1a86:7522`; both lines LOW at rest, resettable, so its suite resets it as
   the Waveshare's does). It differs in its panel reset pin, a TF slot on a
   1-bit SDMMC bus (a `sdmmc0` row with no `d1`), two I2S amplifiers and a PDM
-  microphone with no codec (`MOY_AUDIO_I2S_NUM`, `MOY_MIC_PDM`), and a C6
+  microphone with no codec (`[profile.speaker]` `i2s = 1`, `MOY_MIC_PDM`), and a C6
   running Elecrow's factory slave, which no tool here flashes. Its README is
   the authority and lists what is still unconfirmed.
 

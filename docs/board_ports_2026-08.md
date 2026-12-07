@@ -74,7 +74,9 @@ The rule: a driver moves from a board tree to the shared `device/` (Python) or
   * **Touch (2026-10-07)**: every controller is the kernel's
     (`native/moy_input/moy_touchdev.c`: the GT911, the GSL3680, the AXS15231)
     over one mapping and no-news body (`moy_touch.c`); a board names its
-    controller, pins and knobs in `mpconfigboard.h` (`MOY_INPUT_TOUCH_*`).
+    controller and knobs in its board profile (board.toml `[profile.touch]`,
+    read at boot through `native/moy_kernel/moy_board.h`) and its pins in the
+    `i2c0` row.
   * **The P4 silicon (2026-09-06, the Guition P4 as second consumer)**: four C
     modules (`moy_dsi` parameterized by a `MOY_DSI_PANEL_*` board define,
     `moy_ppa`, `moy_ble_hid`, `moy_c6`; the BLE central has since moved into
@@ -169,7 +171,15 @@ the OTA-shaped partitions CSV), `build.sh` (source
 guard list), a `native/micropython.cmake` including the board modules +
 `.staged/micropython.cmake`, and `modules/` with `boot.py`/`main.py`/
 `moybyte_shell.py` (MODE string, self-terminating smokes) + `moy_runtime.py`
-(run_desktop). Add the Makefile build target and the CI matrix row. Run
+(run_desktop). The board's hardware VALUES are its profile, never a define:
+every pin in a `[hardware]` row, and what a driver reads beside its pins (the
+kernel's bus clock, the SPI panel's write clock, a card's LDO, the speaker's
+controller, rate and codec, the touch controller) in a `[profile]` table,
+generated into the image and read at boot through one reader
+(`native/moy_kernel/moy_board.h`; `tests/test_board_profile.py` holds each
+board's profile complete for what it takes). `mpconfigboard.h` carries what
+decides which C is compiled in. Add the Makefile build target and the CI
+matrix row. Run
 `make test`: the staging-closure/board-toml suites must pass before any
 hardware exists. **`git add` the board-authored modules BEFORE the first
 build** (Guition P4, 2026-09-06): the stager prunes every untracked `.py` in
@@ -219,9 +229,10 @@ write only its three transport hooks, so "stands alone" means the transport,
 not the concurrency. A board whose panel scans continuously (DPI) denies
 moy_flush in `board.toml` and has no stage-1 flush at all.
 
-**Stage 2 — touch.** Name the controller in `mpconfigboard.h`
-(`MOY_INPUT_TOUCH_KIND` and its pins, `native/moy_input/moy_input_task.c`) if
-the kernel drives the part (the byte-order caveat: read the dump, never
+**Stage 2 — touch.** Name the controller in board.toml's `[profile.touch]`
+(its kind, address and mapping; its pins on the `i2c0` row;
+`native/moy_input/moy_input_task.c` reads them at boot) if the kernel drives
+the part (the byte-order caveat: read the dump, never
 assume); calibrate with a corner-target smoke; bake the swap/flip knobs with
 the calibration date. A new part's protocol joins `moy_touchdev.c`, shared.
 
@@ -229,11 +240,15 @@ the calibration date. A new part's protocol joins `moy_touchdev.c`, shared.
 where the poller-thread question lives on a bus-contended board.
 
 **Stage 4 — storage.** SD or internal VFS; the store root must not shadow a
-frozen module name (`/moy/carts`, never `/moybyte/...`).
+frozen module name (`/moy/carts`, never `/moybyte/...`). The card's row
+(`sdmmc0`, an `sd_cs` on `spi2`, or `spi3`) picks its driver in
+`native/moy_sd/moy_sd.c`, and an SDMMC slot powered by an LDO names the
+register in `[profile.card]`.
 
 **Stage 5 — audio**, if wired: the moy_audio usermod taken in board.toml and
-the board's I2S pins (and a codec, `MOY_AUDIO_CODEC_*`) in `mpconfigboard.h`
-(`native/moy_audio/moy_aud_out.c` lists the defines).
+the board's I2S pins in its `speaker` row and the controller, rate and codec
+in its `[profile.speaker]` (`native/moy_audio/moy_aud_out.c` lists what it
+reads; the mix's layout, `MOY_AUDIO_STEREO`, stays in `mpconfigboard.h`).
 
 **Stage 6 — the console.** run_desktop = construct compositor/canvas/inputs,
 `DeviceBoot` → `wire_workstation_core` → services (`ws.updater`/`ws.webhost`)

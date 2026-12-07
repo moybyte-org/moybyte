@@ -10,7 +10,7 @@ REPL, WiFi via the C6, GT911 touch, SD, the DSI panel and the console run on
 glass, the launcher under `WindowedWM`. Colours are canonical RGB565 (the
 T-Deck's byte-swapped wire order is `PAL565_WIRE`), the DPI scans out a
 `num_fbs` ping-pong, and the 180° panel mount takes both touch flips
-(`MOY_INPUT_TOUCH_FLIP_X/Y` in `mpconfigboard.h`). Play speed comes from the
+(`flip_x` and `flip_y` in board.toml's `[profile.touch]`). Play speed comes from the
 quiet-frame partial repaint (`WindowedWM.draw_stack`), the hardware-PPA game
 composite and the async-composite overlap; the numbers are #58's and #66's.
 
@@ -305,7 +305,7 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   card-or-no-card. `native/moy_sd/moy_sd.c` pokes it before the card's first
   command: `0x501151D8 |= (1<<7)|(1<<14)` then `|= (1<<8)`
   (PMU_EXT_LDO_P1_0P2A: SW-own, tie to 3.3V rail, power on; the register is
-  `MOY_SD_MMC_LDO_REG` in `mpconfigboard.h`), then brings slot 0 up once from
+  board.toml's `[profile.card]` `ldo_reg`), then brings slot 0 up once from
   the board.toml `sdmmc0` row (4-bit, 20 MHz; never torn down). The console
   calls it as `moy_sd.up()` from `device/p4_desktop.py`'s `p4_card` (shared
   with the Guition P4), and the kernel's recovery floor with no VM; then
