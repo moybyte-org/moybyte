@@ -100,3 +100,19 @@ def test_an_idle_frame_asks_nothing_only_a_drawn_frame_reads(tmp_path, make):
     asked = _asked(drv, 1)
     assert ws.frame_state.frames_drawn > drawn
     assert asked.count("Screens.tick") == 1 and asked.count("InputPolicy.hints") == 1, asked
+
+
+def test_every_app_answers_what_the_idle_frame_asks_it(tmp_path):
+    """The idle frame asks each app in `ws.app_layers` whether a picture or
+    a step is owed (`view_owed`, `idle_owed`), through `getattr` with a
+    default: an app without the attribute pays a missed lookup, on a board
+    an AttributeError raised and caught, every idle frame. Each app answers,
+    the slot of one not built yet (`AppSlot`) and every built one."""
+    ws = build_ws(tmp_path)
+    for a in ws.app_layers:
+        assert a.view_owed is False and a.idle_owed is False, a.id
+    for a in list(ws.app_layers):
+        ws.app(a.id)
+    for a in ws.app_layers:
+        for name in ("view_owed", "idle_owed"):
+            assert hasattr(a, name), "%s has no %s" % (type(a).__name__, name)
