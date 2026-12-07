@@ -9,7 +9,7 @@ input decisions in `docs/theme_and_shell_2026-11.md` §1.6. The source is
 between, bfa34eb0f). Code is the evidence; where a row says *probed*,
 the host harness (`ConsoleDriver`, `tests/ws_helpers.py`) drove it. The
 owner answered two outside reviews of it on 2026-12-07; §5 carries the
-answers, §6 what is still open, §7 what waits for later.
+answers, §6 the owner's decisions on what was open, §7 what waits for later.
 
 **Who holds which input** (owner, 2026-12-07). Kids and parents use the
 touch tablets, the CoreS3 with its gamepad, and the browser. The T-Deck is
@@ -441,36 +441,33 @@ When a change lands, its commit corrects in place `docs/shell_ux_v1.md` §9
 2026-12-06 decision), `docs/app_api_v1.md` §4's key list and back keys, and
 `docs/moy_cart_api.md`'s Backspace sentence.
 
-## 6. Owner decisions still open
+## 6. Owner decisions (2026-12-07)
 
-1. **Mic's field Cancel.** Retire it, so a Mic tap is always the console key
+1. **Mic's field Cancel is retired.** A Mic tap is always the console key,
    and Mic+Backspace is the T-Deck's back inside text and a one-line field's
-   cancel (it reverses the 2026-10-18 call)? *Recommend yes: undo brings back
-   what a cancel drops (§5.1 rule 3).*
+   cancel; this reverses the 2026-10-18 call. Undo brings back what a cancel
+   drops (§5.1 rule 3).
 2. **M is "the menu of this" on every keyboard**, the T-Deck's included,
    with Notes' Rename on F2 and the menu, and Music's List/Player on its own
-   button? *Recommend yes.*
-3. **The home's X and Y.** Replace them with Del and Ctrl+D on a desk
-   keyboard (the home's Ctrl+D stands: owner, 2026-12-07) and M (the card's
-   menu) on the T-Deck? *Recommend yes.*
-4. **Which T-Deck pages claim Backspace.** Only a page that edits without a
-   field (Calc, the sprite tab's clear), declared on an action, and never a
-   held key's repeat taken as back? *Recommend yes; the repeat rule wants a
-   test.*
+   button.
+3. **The home's X and Y** become Del and Ctrl+D on a desk keyboard and M
+   (the card's menu) on the T-Deck.
+4. **Which T-Deck pages claim Backspace:** only a page that edits without a
+   field (Calc, the sprite tab's clear), declared on an action, and a held
+   key's repeat is never taken as back (with a test).
 5. **Desktop aliases in the shortcut layer** (Ctrl+N, Ctrl+F, Shift+F10,
    the Menu key, F1 everywhere), with the host table naming a stand-in where
-   a browser keeps the key? *Recommend yes.*
-6. **Which T-Deck back stands inside text**: Mic+Backspace (the 2026-12-06
-   decision and the code) or the Sym tap #60 records? *Recommend
-   Mic+Backspace, and a comment on #60 saying so.*
-7. **The screens' keys (owner, 2026-12-07).** Super+Left/Right, start+L/R
+   a browser keeps the key.
+6. **The T-Deck's back inside text is Mic+Backspace** (the 2026-12-06
+   decision and the code), not the Sym tap #60 recorded.
+7. **The screens' keys.** Super+Left/Right, start+L/R
    and the swipe, as decided. A browser has no free key for them (the OS keeps
    Super, the browser Ctrl+Tab and Ctrl+PgUp/PgDn, Alt+Left/Right is its Back,
    Ctrl+Alt+arrows is GNOME's workspaces and the Editor's panes, and PgUp/PgDn
    sits under Fn or a layer on many keyboards), so there it is the screens
    indicator by click or a swipe on the top bar, and Super+Left/Right once the
    console is full screen under Keyboard Lock. No alias key.
-8. **The Code tab's raw keys and the Editor's chords (owner, 2026-12-07).**
+8. **The Code tab's raw keys and the Editor's chords.**
    While Code edits, a Ctrl chord Code does not bind (Ctrl+Enter, Ctrl+.,
    Ctrl+1–5) falls through to the Editor, so Run stays one chord away while
    typing, as in VS Code and PICO-8; the Terminal passes none.
