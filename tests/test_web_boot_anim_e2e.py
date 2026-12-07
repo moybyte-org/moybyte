@@ -11,6 +11,10 @@ embed it, in Chrome.
   * The hero's stills (site/build.py's capture_stills) are shot once the
     canvas shows the console again: the page's `__moyShown` says the boot
     animation drew its frames first and the console drew the last.
+  * A page of another origin that played the start first hands its clock
+    over in the address (`?start=<ms>&startpm=<pm>`): the player's start goes
+    on from there, and takes no clock that does not hold, nor one a reload
+    carries.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_boot_anim_e2e.py
 
@@ -127,3 +131,42 @@ def test_the_stills_show_the_console(tmp_path):
         p.wait(timeout=10)
     st = json.loads(next(j[6:] for j in js if isinstance(j, str) and j.startswith("SHOWN ")))
     assert st["last"] == "console" and st["boot"] >= FULL, st
+
+
+# What the start took, read as the page's scripts have run (before any word
+# from the worker moves its bar).
+START_READ = ("document.addEventListener('DOMContentLoaded', function () {"
+              " window.__start0 = {t0: START.t0, pm: START.pm}; })")
+START_SAID = "'START ' + JSON.stringify(window.__start0)"
+
+
+def _start(tmp_path, tag, query, steps=()):
+    web_e2e.require("bootshown")
+    p, base = web_e2e.serve(DIST, web_e2e.free_port())
+    try:
+        _out, js = web_e2e.run(tmp_path, tag, "index.html?" + query,
+                               [{"js": START_SAID}, *steps], base, tmp_path / "chrome",
+                               boot_ms=500, scheme="dark", init=START_READ)
+    finally:
+        p.terminate()
+        p.wait(timeout=10)
+    return [json.loads(j[6:]) for j in js if isinstance(j, str) and j.startswith("START ")]
+
+
+def test_a_framing_page_hands_over_its_clock_and_its_bar(tmp_path):
+    """The clock reads 2.5 s in at the document's time origin, the bar from
+    the page's; the same address reloaded takes no clock."""
+    reload = [{"js": "location.reload(); 'reloading'"},
+              {"waitFor": "!!window.__start0 && window.__start0.t0 >= 0", "timeout": 20000},
+              {"js": START_SAID}]
+    first, again = _start(tmp_path, "handed", "start=2500&startpm=300", reload)
+    assert first == {"t0": -2500, "pm": 300}, first
+    assert again["t0"] >= 0 and again["pm"] < 300, again
+
+
+@pytest.mark.parametrize("start", ["-5", "soon", "Infinity", "13801", ""])
+def test_a_clock_that_does_not_hold_is_not_taken(tmp_path, start):
+    """Not a number, negative, or past the animation and its slack
+    (MoyBoot.DURATION + START_SLACK): the start runs from its own first paint."""
+    (st,) = _start(tmp_path, "bad", "start=%s&startpm=500" % start)
+    assert st["t0"] >= 0 and st["pm"] < 500, st

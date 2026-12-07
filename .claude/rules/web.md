@@ -251,7 +251,10 @@ nor those docs will warn you about:
   (a phone) the visit lands on the home (the site's one embedded console
   passes all four and lays itself out from its frame, the desk's aspect on
   a wide page and the handheld's 4:3 on a phone, with no tiers to pick). The framed player posts
-  `{moyChrome}` and, at its first painted frame, `{moyLive}`.
+  `{moyChrome}` and, at its first painted frame, `{moyLive}`; a page that
+  played the boot animation before it framed the player hands its clock over
+  in the address (`?start=<ms>`, page_core.html's THE START), so that frame is
+  the picture the page was drawing.
   `tests/test_web_first_run_e2e.py` drives them. The hero's two stills (Night,
   Day) are CAPTURED by `site/build.py` from the player it ships, through
   `browsershot.mjs` (node 22 + Chrome), on a frame

@@ -475,11 +475,17 @@ for(var v=0;v<65536;v++){var p=swap?(((v&255)<<8)|(v>>8)):v;
 var r=(p>>11)&31,g=(p>>5)&63,b=p&31;
 L[v]=(255<<24)|(((b<<3)|(b>>2))<<16)|(((g<<2)|(g>>4))<<8)|((r<<3)|(r>>2));}
 LUT565=L;LUT_SWAP=swap;}
-/* Framed, the host page is told when the first frame is on the canvas (the
-project site swaps its still for the live player on it): the start's. */
+/* Framed, the host page is told when the first frame is on the glass
+({moyLive}): the start's, painted, two animation frames after it was drawn
+(the first draw comes before the document's first paint), so a host that
+shows the frame on it never shows it blank. The project site swaps its still
+for the live player on it; a page that handed over its clock (?start=, THE
+START) shows the player on it, which is then drawing the picture the page
+was. */
 var firstBlit=true;
-function shown(){if(firstBlit){firstBlit=false;if(window.parent!==window)
-try{window.parent.postMessage({moyLive:true},"*");}catch(e){}}}
+function shown(){if(!firstBlit)return;firstBlit=false;if(window.parent===window)return;
+var say=function(){try{window.parent.postMessage({moyLive:true},"*");}catch(e){}};
+if(window.requestAnimationFrame)requestAnimationFrame(function(){requestAnimationFrame(say);});else say();}
 function blit(fb){if(!fb||!rgba32||!LUT565)return;var t0=PT();
 var src=new Uint16Array(fb),n=rgba32.length,L=LUT565;
 if(src.length<n)n=src.length;
@@ -499,13 +505,24 @@ PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
 // Settings' Boot animation off, the moy CLI's reload loop (?dev=1) and the
 // one-cart player (?cart=) show the splash and its bar from the first paint.
 // A loader that played the start first (loader.html, self.moyStart) hands
-// over its clock and its bar, and the animation goes on where it was.
+// over its clock and its bar, and the animation goes on where it was. A page
+// of another origin that played it first and then framed the player hands
+// them over in the address (startHanded): ?start=<ms> is how far into the
+// start it was when it pointed the frame here, so the player's clock reads
+// from that far in at this document's time origin, the frame's navigation;
+// &startpm=<0..1000> is its bar. A start that is not a finite number from 0
+// to MoyBoot.DURATION+START_SLACK, or a document that was reloaded or came
+// back through history, takes none. Where the animation is off, the splash
+// shows from the first paint as ever, its bar from the page's. The host
+// reveals the frame on {moyLive}, the first painted frame, which is then the
+// picture it was drawing.
 // Its palette and its switch are the console's, kept in this origin's storage
 // when the console says them (page_link.py's keep, as a board keeps them in
 // NVS for its next first light); before any console has, the page's scheme
 // picks Moy Day's splash or Moy Night's (MoyBoot.kept).
 var WASM_BYTES=+"@MOY_WASM_BYTES@"||0,
-START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0};
+START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0},
+START_SLACK=10000;
 // The glass the console boots on (web_boot.page_boot reads the same query).
 function startGlass(){var q=new URLSearchParams(glassSearch()),z=(q.get("size")||"").split("x"),
 hh=q.get("handheld"),desk=!hh&&(q.get("desktop")||!q.get("cart"));
@@ -515,11 +532,18 @@ function startLoad(got,n){var all=n||WASM_BYTES;
 startAt(50+Math.floor(700*(all?Math.min(1,got/all):got/(got+4194304))));}
 function startSay(s){window.__moyLoading=s;
 if(/^Starting/.test(s))startAt(800);else if(/^Loading your carts/.test(s))startAt(900);}
-function startBegin(){var q=new URLSearchParams(location.search),h=window.moyStart||null,
+// The clock a framing page handed over (?start=, &startpm=): {t0, pm}, or
+// null where it handed over none that holds.
+function startHanded(q){var v=q.get("start"),ms=v===null||v===""?NaN:+v,pm=+q.get("startpm");
+if(!isFinite(ms)||ms<0||ms>MoyBoot.DURATION+START_SLACK||!window.performance)return null;
+var nav=performance.getEntriesByType&&performance.getEntriesByType("navigation")[0];
+if(nav&&nav.type&&nav.type!=="navigate")return null;
+return {t0:-ms,pm:isFinite(pm)&&pm>0?pm:0};}
+function startBegin(){var q=new URLSearchParams(location.search),h=window.moyStart||startHanded(q),
 k=MoyBoot.kept(document.documentElement.dataset.scheme!=="light"),g=startGlass();
 W=g[0];H=g[1];alloc();START.pal=k.pal;
 START.anim=k.anim&&!q.get("dev")&&!(q.get("cart")&&!q.get("desktop"));
-START.t0=h&&h.t0>=0?h.t0:PT();if(h&&h.pm)startAt(h.pm);
+START.t0=h&&isFinite(h.t0)?h.t0:PT();if(h&&h.pm)startAt(h.pm);
 startTick();}
 function startShow(){MoyBoot.rgba(START.fb,rgba32);cx.putImageData(img,0,0);
 var sh=window.__moyShown;sh.boot++;sh.last="boot";shown();}
