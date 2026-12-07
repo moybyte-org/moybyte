@@ -56,7 +56,10 @@ class InputRouter:
         surface is swallowed by the switch."""
         ws = self.ws
         ws.fingers.frame()
-        ws.screens.swipe()
+        scr = ws.screens
+        p = ws.pointer
+        if scr.swiping or (p is not None and p.click):
+            scr.swipe()                 # a frame with no press and no swipe asks nothing
         policy = ws.input_policy
         policy.sync()
         self._route_keys()
@@ -139,7 +142,7 @@ class InputRouter:
                 if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
                     ws.system_key()
                 return
-        if self._alt_tab(i) or self._window_key(i) or self._backspace(i):
+        if self._alt_tab(i) or self._window_key(i) or (i.typed == 0x08 and self._backspace(i)):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -883,10 +886,8 @@ class InputRouter:
         and a pad's B's step; a game holding the keys keeps it, as it keeps
         B, and so does a surface whose page takes it (`Layer.takes_char`: an
         action's `chars="\\b"`, Calc's digit delete). True where it took the
-        frame's keys."""
-        if i.typed != 0x08 or i.text_mode or i.cart_keys:
-            return False
-        if self.ws.input_policy.takes_backspace():
+        frame's keys. Asked only where the frame typed it."""
+        if i.text_mode or i.cart_keys or self.ws.input_policy.takes_backspace():
             return False
         self.ws.input_policy.back()
         i.spend_edges()

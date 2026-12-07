@@ -150,7 +150,7 @@ class Screens:
         self.slide = Slide(ws)
         self.shown = ()             # the indicator's rows the bar was last handed
         self._sx = self._sy = 0     # a bar press's start
-        self._swipe = 0             # 0 none, 1 a bar press watched, 2 taken (to its lift)
+        self.swiping = 0            # 0 none, 1 a bar press watched, 2 taken (to its lift)
 
     def _src(self):
         """Who keeps the screens: a handheld's running set, else the desk's
@@ -228,7 +228,7 @@ class Screens:
         return self.go(self.current(order) + d)
 
     def tick(self):
-        """Once a frame, before the draw: the bar's indicator follows the
+        """Once a drawn frame, before it draws: the bar's indicator follows the
         screens (`BarLayer.screens_moved`) where the rows it shows moved, or
         where the bars' rows (`shell_layout.SCREENS`, one for every console
         in the process) are another console's. Allocates nothing while
@@ -261,31 +261,32 @@ class Screens:
         as far as across, is taken from the surfaces (released where it is,
         tapping nothing, as two fingers take one) and steps once, toward
         where the screen it reveals comes from; the pointer reads up to the
-        lift. Before any surface reads the frame's pointer."""
+        lift. Before any surface reads the frame's pointer; asked only on a
+        frame with a press or while `swiping`."""
         ws = self.ws
         p = ws.pointer
         if p is None:
             return
-        if self._swipe == 2:
+        if self.swiping == 2:
             if p.down or p.click:
                 p.down = p.click = False
                 return
-            self._swipe = 0
+            self.swiping = 0
             return
         if p.click and not ws.fingers.taken:
-            self._swipe = 1 if self._on_bar(p.x, p.y) else 0
+            self.swiping = 1 if self._on_bar(p.x, p.y) else 0
             self._sx, self._sy = p.x, p.y
             return
-        if self._swipe != 1:
+        if self.swiping != 1:
             return
         if not p.down:
-            self._swipe = 0
+            self.swiping = 0
             return
         dx = p.x - self._sx
         dy = p.y - self._sy
         if abs(dx) < SWIPE_FS * ws.layout.fs or abs(dx) < 2 * abs(dy):
             return
-        self._swipe = 2
+        self.swiping = 2
         _ui_draw.TAKEN[0] = True
         p.down = False
         self.step(-1 if dx > 0 else 1)

@@ -1239,7 +1239,7 @@ def hint_text(on=None):
     """Whether Backspace is the surface's own, as the hints draw an
     action's keys (the T-Deck's back: Backspace, Mic+Backspace where text is
     typed or the page takes Backspace); `on` sets it first. The input policy
-    sets it (`InputPolicy.sync`)."""
+    sets it before a frame draws (`InputPolicy.hints`)."""
     if on is not None:
         _C.hint_text(bool(on))
     return _C.hint_text()

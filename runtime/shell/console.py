@@ -3700,7 +3700,6 @@ class Workstation:
         look = self.look
         if look.status_laid is not None and self.status_shown() != look.status_laid:
             self.wm.status_relayout()   # a glyph came or went: the bar's cluster with it
-        self.screens.tick()             # the bar's indicator with the screens
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()
@@ -3882,6 +3881,12 @@ class Workstation:
             return
         if self._quiet_frames:
             self._quiet_frames = 0
+        # What only a drawn frame reads, brought up to date before it draws:
+        # the bar's screens indicator (`Screens.tick`) and the T-Deck's back
+        # hint (`InputPolicy.hints`). Whatever moves either marks the frame,
+        # so an idle frame asks neither (tests/test_idle_frame_work.py).
+        self.screens.tick()
+        self.input_policy.hints()
         # The fps the chip shows is the DRAWN rate (#217): an EMA over the
         # frames that reach the glass, so a paced cart reads its draw rate and
         # not the loop's spin between ticks.
