@@ -44,9 +44,7 @@ def test_the_pages_mapping_is_the_standard_layout_onto_the_table():
     btn = _page_table("GP_BTN")
     assert set(btn.values()) <= set(web_input.BUTTON_NAMES)
     assert btn == {0: "a", 1: "b", 2: "x", 3: "y", 8: "select", 9: "start",
-                   12: "up", 13: "down", 14: "left", 15: "right", 16: "home"}
-    assert _page_table("GP_KEY") == {4: ord("q"), 5: ord("e")}, \
-        "the shoulders are the T-Deck's L and R, Q and E"
+                   12: "up", 13: "down", 14: "left", 15: "right", 16: "home", 4: "l", 5: "r"}
 
 
 def test_a_press_and_its_release_in_one_batch_are_two_frames():
@@ -86,9 +84,8 @@ class _Page:
                   {"type": "hold", "name": name, "down": False, "src": SRC})
         self.drv.frame(1 / 30)
 
-    def shoulder(self, ch):
-        self.send({"type": "key", "code": ord(ch), "src": SRC})
-        self.drv.frame(1 / 30)
+    def shoulder(self, side):
+        self.tap(side)
 
 
 @pytest.fixture
@@ -153,37 +150,25 @@ def test_the_shoulders_step_the_homes_tabs(page):
     ws = page.ws
     page.send({"type": "gamepad", "on": True})
     tab = ws.launcher.tab
-    page.shoulder("e")
+    page.shoulder("r")
     assert ws.launcher.tab != tab, "R stepped no tab"
-    page.shoulder("q")
+    page.shoulder("l")
     assert ws.launcher.tab == tab, "L did not step back"
     assert ui_draw.input_kind() == "pad", "a shoulder is the pad's, not the keyboard's"
 
 
-def test_a_shoulder_types_nothing_into_a_game(page):
+def test_a_shoulder_is_a_button_and_types_nothing(page):
+    """The shoulders are the `l` and `r` buttons (THE PAD): the router makes
+    them the tab keys outside a game, and a game reads them raw; a pad's key
+    event types nothing."""
     inp = page.ws.input
-    events = []
-
-    class Input:
-        def __getattr__(self, name):
-            return getattr(inp, name)
-
-        def source(self, name):
-            events.append(name)
-            return inp.source(name)
-
-    i = Input()
-    i.cart_keys = True
-    web_input.apply_events([{"type": "key", "code": ord("q"), "src": SRC}], i, None)
-    assert events == []
-
-
-def test_a_shoulder_in_a_field_presses_ctrl_pgup_and_types_no_letter():
-    import moy_input
-    ev = moy_input.CTRL << moy_input.MODS_AT
-    assert web_input.pad_tab_key(ord("q"), True) == moy_input.KEY_PGUP | ev
-    assert web_input.pad_tab_key(ord("e"), True) == moy_input.KEY_PGDN | ev
-    assert web_input.pad_tab_key(ord("e"), False) == ord("e")
+    page.send({"type": "hold", "name": "r", "down": True, "src": SRC})
+    assert inp.held("r") and not inp.typed
+    page.send({"type": "hold", "name": "r", "down": False, "src": SRC})
+    typed = []
+    web_input.apply_events([{"type": "key", "code": ord("q"), "src": SRC}], inp, None,
+                           on_key=typed.append)
+    assert typed == []
 
 
 def test_the_homes_strip_names_the_pads_keys_once_it_connects(page):

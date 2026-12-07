@@ -366,7 +366,12 @@ class HomeHints:
     def _hint_keys(self, i):
         """The hint strip's keys, typed (an edge: a held key acts once):
         C, /, N, P, Del and Ctrl+D the verbs it names, M the card's menu,
-        Q and E the tabs, F the selected card's favourite star."""
+        Q and E the tabs, as a pad's shoulders L and R are, F the selected
+        card's favourite star."""
+        i = self.ws.input
+        if i.pressed("l") or i.pressed("r"):
+            self.ws.home.step_home_tab(-1 if i.pressed("l") else 1, self.grid)
+            return True
         k = self.ws.input.typed
         if not (32 < k <= 127 or k == 0x04):
             return False

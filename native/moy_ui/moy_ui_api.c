@@ -1478,6 +1478,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     }
     c->pop.back = 0;
     int qe = key == c->last_key ? 0 : (key | 0x20) == 'q' ? -1 : (key | 0x20) == 'e' ? 1 : 0;
+    // a pad's shoulders, which type nothing: the tab keys in a field's edit too
+    int lr = pressed & MOY_UI_B_L ? -1 : pressed & MOY_UI_B_R ? 1 : 0;
     c->page_y = (int8_t)(key == c->last_key ? 0 : key == MOY_UI_KEY_PGDN ? 1
                          : key == MOY_UI_KEY_PGUP ? -1 : 0);
     int ends = key == c->last_key ? 0 : key == MOY_UI_KEY_END ? 1 : key == MOY_UI_KEY_HOME ? -1 : 0;
@@ -1502,8 +1504,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int field = f != NULL && mua_field_types(f, fk);
     // Q and E step the tabs wherever the keys do not type or belong to a
     // part of the app's, or to a dialog or a popover over the page
-    c->tab_step = (int8_t)(field || c->modal || c->elsewhere || (f != NULL && (f->flags & STOP_HOLD))
-                           ? 0 : qe);
+    c->tab_step = (int8_t)(c->modal || c->elsewhere || (f != NULL && (f->flags & STOP_HOLD)) ? 0
+                           : lr ? lr : field ? 0 : qe);
     c->typed_n = 0;
     // a typed Enter on a field whose edit is closed opens it, as `run` does
     int enter = f != NULL && (f->flags & STOP_FIELD) && !field && (key == 13 || key == 10)

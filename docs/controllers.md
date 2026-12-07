@@ -18,7 +18,7 @@ them:
 | right face button (Xbox B, Circle, Nintendo A) | `b`: back, a game's B |
 | left face button (Xbox X, Square, Nintendo Y) | `x`: the menu of the card or row it is on (a right click's) |
 | top face button (Xbox Y, Triangle, Nintendo X) | `y`: the more menu (Paint's More, Music's Player) |
-| L / R shoulders | the tabs (they type Q and E; in a text field Ctrl+PgUp and Ctrl+PgDn, which type nothing), except in a game |
+| L / R shoulders | the tabs (the `l` and `r` buttons, which the router makes the tab keys, in a text field too), except in a game, which reads them raw |
 | Back / Select / View / Create | `select` |
 | Start / Menu / Options | `start`: the console's key (the system menu, a game's pause card) |
 | the centre button (Xbox, PS, Home) | `home` |

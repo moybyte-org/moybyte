@@ -180,7 +180,7 @@ class InputRouter:
         if pressed and self._caret_step(i):
             return
         d = self._tab_key(i)
-        if d and policy.tab_step(d, chord=not i.typed):
+        if d and policy.tab_step(d, chord=not i.typed or i.pressed("l") or i.pressed("r")):
             return
         if self._press_ev and self._caret_jump(self._press_ev):
             return
@@ -991,10 +991,13 @@ class InputRouter:
         return True
 
     def _tab_key(self, i):
-        """The tab step a key asks this frame (`InputPolicy.tab_step`): Q -1
-        and E 1, typed alone (a gamepad's L and R type them); Ctrl+Tab 1 and
-        Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1 (a gamepad's L and R
-        press them where a text field has the keys). Else 0."""
+        """The tab step a key asks this frame (`InputPolicy.tab_step`): a
+        pad's shoulders, L -1 and R 1 (the producers' `l` and `r` buttons;
+        a game holding the keys reads them raw); Q -1 and E 1, typed alone;
+        Ctrl+Tab 1 and Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1.
+        Else 0."""
+        if i.pressed("l") or i.pressed("r"):
+            return -1 if i.pressed("l") else 1
         k = i.typed
         if k in (0x71, 0x51, 0x65, 0x45) and not getattr(i, "mods", 0) & (_CTRL | _ALT):
             return -1 if k in (0x71, 0x51) else 1

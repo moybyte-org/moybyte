@@ -183,21 +183,21 @@ def _open_named_cart(ws, cart_path, carts_dir):
 
 
 # A gamepad held at the simulator, as the browser page's (page_tail.js's
-# GP_BTN, GP_KEY and GP_DZ): SDL's game controller mapping, bottom A, right B,
+# GP_BTN and GP_DZ): SDL's game controller mapping, bottom A, right B,
 # left X, top Y, Back `select`, Start `start` (the console's key), Guide
 # `home`, the d-pad and the left stick past PAD_DZ the directions; the
-# shoulders type Q and E, the tab keys (#254).
+# shoulders `l` and `r`, which the router makes the tab keys outside a game.
 PAD_BUTTONS = (("A", "a"), ("B", "b"), ("X", "x"), ("Y", "y"), ("BACK", "select"),
                ("START", "start"), ("GUIDE", "home"), ("DPAD_UP", "up"),
-               ("DPAD_DOWN", "down"), ("DPAD_LEFT", "left"), ("DPAD_RIGHT", "right"))
-PAD_KEYS = (("LEFTSHOULDER", ord("q")), ("RIGHTSHOULDER", ord("e")))
+               ("DPAD_DOWN", "down"), ("DPAD_LEFT", "left"), ("DPAD_RIGHT", "right"),
+               ("LEFTSHOULDER", "l"), ("RIGHTSHOULDER", "r"))
 PAD_DZ = 0.5
 
 
 class Pads:
     """The game controllers SDL holds, read once a frame into the browser
     page's events (`web_input.apply_events`): a button's hold and let-go
-    from the "gamepad" source, Q and E typed for the shoulders, and
+    from the "gamepad" source, the shoulders' `l` and `r` among them, and
     `gamepad` on while one is attached and off when the last one leaves.
     With no `pygame` it reads none (`events` alone)."""
 
@@ -206,7 +206,6 @@ class Pads:
         self.pads = []
         self.on = False
         self.held = set()
-        self.keys = set()
         if pygame is not None:
             from pygame._sdl2 import controller
             controller.init()
@@ -220,7 +219,7 @@ class Pads:
 
     def poll(self):
         pg = self.pg
-        held, keys = set(), set()
+        held = set()
         any_on = False
         for p in self.pads:
             if not p.attached():
@@ -229,18 +228,15 @@ class Pads:
             for name, button in PAD_BUTTONS:
                 if p.get_button(getattr(pg, "CONTROLLER_BUTTON_" + name)):
                     held.add(button)
-            for name, code in PAD_KEYS:
-                if p.get_button(getattr(pg, "CONTROLLER_BUTTON_" + name)):
-                    keys.add(code)
             x = p.get_axis(pg.CONTROLLER_AXIS_LEFTX) / 32768
             y = p.get_axis(pg.CONTROLLER_AXIS_LEFTY) / 32768
             for on, button in ((x < -PAD_DZ, "left"), (x > PAD_DZ, "right"),
                                (y < -PAD_DZ, "up"), (y > PAD_DZ, "down")):
                 if on:
                     held.add(button)
-        return self.events(any_on, held, keys)
+        return self.events(any_on, held)
 
-    def events(self, any_on, held, keys):
+    def events(self, any_on, held):
         """The events from what the last read held to what this one holds:
         page_tail.js's gpPoll, step for step."""
         out = []
@@ -253,9 +249,7 @@ class Pads:
             out.append({"type": "hold", "name": n, "down": False, "src": "gamepad"})
         for n in sorted(held - self.held):
             out.append({"type": "hold", "name": n, "down": True, "src": "gamepad"})
-        for k in sorted(keys - self.keys):
-            out.append({"type": "key", "code": k, "src": "gamepad"})
-        self.held, self.keys = held, keys
+        self.held = held
         if not any_on:
             self.on = False
             out.append({"type": "gamepad", "on": False})

@@ -146,7 +146,7 @@
 #include "moy_event.h"
 
 
-#define MOY_INPUT_BUTTONS 16u
+#define MOY_INPUT_BUTTONS 18u
 #define MOY_INPUT_HOST_BUTTONS 8u
 #define MOY_INPUT_SOURCES 8u
 #define MOY_INPUT_RING_SOURCES 8u   // sources that are a ring alone
@@ -245,9 +245,6 @@ int32_t moy_input_typed(int32_t ev);
 // Select with left or right): the tab keys Q and E; while a text field has
 // the keys, where those would type, Ctrl+PgUp and Ctrl+PgDn, which type
 // nothing and step tabs there too (InputPolicy.tab_step).
-#define MOY_INPUT_TAB_KEY(d, text)                                                              \
-    ((text) ? MOY_INPUT_EVENT((d) < 0 ? MOY_INPUT_KEY_PGUP : MOY_INPUT_KEY_PGDN, MOY_INPUT_MOD_CTRL) \
-            : (int32_t)((d) < 0 ? 'q' : 'e'))
 
 extern const char *const MOY_INPUT_NAMES[MOY_INPUT_BUTTONS];
 

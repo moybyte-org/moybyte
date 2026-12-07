@@ -202,7 +202,6 @@ typedef struct {
     uint8_t nkeys;
     uint16_t usage;             // the consumer usage it holds down, 0 none
     uint32_t pad;               // a pad's held buttons (MOY_INPUT_NAMES bits)
-    uint8_t sh;                 // and its shoulders (MOY_HIDPAD_L, _R)
 } moy_hidin_slot_t;
 
 typedef struct {
@@ -222,7 +221,6 @@ typedef struct {
     uint8_t mbuttons;           // bit i: button i+1
     uint8_t ptr_held;           // MOY_INPUT_PB_* at the frame's last apply
     uint32_t pend_pad;          // a pad's buttons gone down since the last frame
-    uint8_t pend_sh;            // and its shoulders
 } moy_hidin_t;
 
 // THE PAD: a pad's decoded report (moy_hidrep.h) as the console's buttons,
@@ -233,10 +231,9 @@ typedef struct {
 // prints on them; Back/Select/View is `select`, Start/Menu/Options `start`
 // (the console's key), the centre button `home`; the d-pad (a hat, or
 // buttons) and the left stick past half its travel are the directions; the
-// shoulders L and R press the tab keys (MOY_INPUT_TAB_KEY: Q and E, and
-// Ctrl+PgUp and Ctrl+PgDn while a text field has the keys), as the page's
-// do, except while a game owns the keys (moy_pad3_typed's quiet) and Start
-// is not held (Start with L or R steps the screens: runtime/shell/screens.py).
+// shoulders are `l` and `r`, buttons the router makes the tab keys outside a
+// game (runtime/shell/console_input.py's `_tab_key`; with Start they step the
+// screens, runtime/shell/screens.py).
 // Which HID button sits where is the maker's, a LAYOUT:
 //   ANDROID   1 bottom, 2 right, 4 left, 5 top, 7 L, 8 R, 11 Back, 12 Start,
 //             13 centre: the order Linux and Android give a HID gamepad's
@@ -252,10 +249,9 @@ typedef struct {
 //             (054c, any product)
 // A pad the transport cannot name (BLE, which reads no PnP ID) is ANDROID.
 enum { MOY_HIDPAD_ANDROID = 0, MOY_HIDPAD_NINTENDO, MOY_HIDPAD_SONY };
-enum { MOY_HIDPAD_L = 1, MOY_HIDPAD_R = 2 };
 uint8_t moy_hidpad_layout(uint16_t vid, uint16_t pid);
-// The report's held buttons (MOY_INPUT_NAMES bits), its shoulders into *sh.
-uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout, uint8_t *sh);
+// The report's held buttons (MOY_INPUT_NAMES bits).
+uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout);
 
 void moy_hidin_init(moy_hidin_t *s);
 // A report's keys (`tag`'s slot, taken if new), consumer usage and pointer.

@@ -1204,15 +1204,15 @@
     "music_add_https": [14, 11],
     "music_bar_paused": [0, 0],
     "music_cc": [61, 23],
-    "music_files": [31, 31],
+    "music_files": [32, 32],
     "music_files_empty": [7, 10],
     "music_files_nosd": [7, 10],
     "music_now_failed": [24, 14],
     "music_now_list": [33, 19],
     "music_now_radio": [35, 16],
     "music_nowifi": [10, 13],
-    "music_radio": [31, 30],
-    "music_radio_connecting": [30, 30]
+    "music_radio": [32, 31],
+    "music_radio_connecting": [31, 31]
   },
   "tdeck_320x240_fs1_pad": {
     "pad_editor_code": [8, 15],

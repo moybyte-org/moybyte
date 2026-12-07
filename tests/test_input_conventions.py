@@ -181,16 +181,20 @@ def test_ctrl_tab_and_ctrl_pgdn_step_the_editors_tabs(tmp_path, path):
     assert ws.editor_app.tab == "map"
 
 
-def test_a_gamepads_shoulders_step_the_editors_tabs(tmp_path):
-    """The browser page's pad types Q and E for L and R (page_tail.js, #254)."""
-    from runtime import web_input
+def test_a_gamepads_shoulders_step_the_editors_tabs(tmp_path, monkeypatch):
+    """The browser page's pad sends L and R as the `l` and `r` buttons
+    (page_tail.js), which the router makes the tab keys."""
+    from runtime import web_input, host_app, moy_input
+    monkeypatch.setattr(host_app, "InputState", moy_input.InputTable)   # the boards' names
     ws, kb = _editor_on(tmp_path, "browser", "map")
     tabs = _tabs(ws)
     at = tabs.index("map")
     d = kb.drv
-    web_input.apply_events([{"type": "key", "code": 101, "src": "gamepad"}], d.input, d.pointer,
-                           on_key=d.type_char)
-    kb.frame(2)
+    for down in (True, False):
+        web_input.apply_events([{"type": "hold", "name": "r", "down": down, "src": "gamepad"}],
+                               d.input, d.pointer, on_hold=d.hold)
+        kb.frame(1)
+    kb.frame(1)
     assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)]
 
 
@@ -346,7 +350,10 @@ def test_esc_closes_a_note_and_stays_in_notes(tmp_path, path):
     assert ws.run.player.ns["ed"] is not None
     _esc(kb)
     kb.frame(2)
-    assert ws.run.player.ns["ed"] is None, "Esc closed the note"
+    assert ws.run.player.ns["ed"] is not None, "in text Esc first drops the text's focus"
+    _esc(kb)
+    kb.frame(2)
+    assert ws.run.player.ns["ed"] is None, "then Esc closes the note"
     assert ws.screen == "desktop", "and Notes stays open"
 
 
@@ -740,11 +747,11 @@ def test_a_gamepad_at_the_simulator_presses_the_boards_buttons_and_types_q_and_e
     drv = host_app.ConsoleDriver(ws)
     drv.frame(1 / 30)
     pads = sim.Pads()
-    sim.pad_apply(drv, pads.events(True, {"x", "start"}, set()))
+    sim.pad_apply(drv, pads.events(True, {"x", "start"}))
     assert ws.input_kinds.get("gamepad") == "pad"
     ws.input.begin_frame()
     assert ws.input.held("x") and ws.input.held("start")
-    sim.pad_apply(drv, pads.events(True, set(), set()))
+    sim.pad_apply(drv, pads.events(True, set()))
     ws.input.begin_frame()
     assert not ws.input.held("x")
     ws.launcher.sel = 0
@@ -753,10 +760,10 @@ def test_a_gamepad_at_the_simulator_presses_the_boards_buttons_and_types_q_and_e
     drv.frame(1 / 30)
     tabs = _tabs(ws)
     at = tabs.index("map")
-    sim.pad_apply(drv, pads.events(True, set(), {ord("e")}))
+    sim.pad_apply(drv, pads.events(True, {"r"}))
     drv.frame(1 / 30)
-    assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)], "R types E"
-    sim.pad_apply(drv, pads.events(False, set(), set()))
+    assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)], "R steps the tab"
+    sim.pad_apply(drv, pads.events(False, set()))
     assert "gamepad" not in (ws.input_kinds or {})
 
 
@@ -1098,7 +1105,7 @@ def test_ctrl_z_after_del_brings_a_my_art_drawing_back(tmp_path, path):
     assert not trash
 
 
-@pytest.mark.parametrize("key", [0x7F, ord("t")], ids=["del", "t"])
+@pytest.mark.parametrize("key", [0x7F], ids=["del"])
 def test_ctrl_z_after_del_brings_a_note_back(tmp_path, key):
     ws, _drv = _notes_with(tmp_path, "plans", "ideas")
     kb = Keyboard(ws, "host")

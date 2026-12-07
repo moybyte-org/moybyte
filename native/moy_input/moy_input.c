@@ -25,7 +25,7 @@
 
 const char *const MOY_INPUT_NAMES[MOY_INPUT_BUTTONS] = {
     "left", "right", "up", "down", "a", "b", "run", "home",
-    "x", "y", "stop", "save", "share", "select", "start", "full",
+    "x", "y", "stop", "save", "share", "select", "start", "full", "l", "r",
 };
 
 // A source's latch: what its producer wrote since the last merge. Internal RAM

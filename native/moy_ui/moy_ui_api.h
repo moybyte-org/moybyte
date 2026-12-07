@@ -149,7 +149,7 @@ typedef struct {
 enum { MOY_UI_P_LIVE = 1, MOY_UI_P_HELD = 2, MOY_UI_P_EDGE = 4, MOY_UI_P_MIDDLE = 8 };
 enum {
     MOY_UI_B_LEFT = 1, MOY_UI_B_RIGHT = 2, MOY_UI_B_UP = 4, MOY_UI_B_DOWN = 8, MOY_UI_B_A = 16,
-    MOY_UI_B_B = 32, MOY_UI_B_RUN = 64
+    MOY_UI_B_B = 32, MOY_UI_B_RUN = 64, MOY_UI_B_L = 1 << 16, MOY_UI_B_R = 1 << 17
 };
 #define MOY_UI_KEY_TAB 9
 // moy_input's MOY_INPUT_KEY_PGUP, _PGDN, _HOME and _END: a list's, a

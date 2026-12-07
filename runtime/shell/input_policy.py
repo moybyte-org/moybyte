@@ -434,17 +434,15 @@ class InputPolicy:
     # -- tabs --------------------------------------------------------------------
 
     def tab_step(self, d, chord=False):
-        """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's, a
-        gamepad's L and R shoulders, which type them (the browser page's
-        pad, #254) -- or a `chord`, Ctrl+Tab or Ctrl+PgUp/PgDn (a gamepad's
-        shoulders where a text field has the keys): the tab before or after
-        on the surface holding the keys, where no menu is over it and, for
-        Q and E, it types no text (a chord types none). Its own tabs (`Layer.step_tab`: Editor Junior's rail),
-        else, on the Editor, the Editor's (`EditorApp.step_tab`), but where
-        Q and E are the tab's own keys (`OWN_QE`) and the keys are not a
-        gamepad's, whose shoulders are the tab keys everywhere. True where a tab
-        stepped; False and the key keeps its meaning (the home's and an
-        app page's tabs read Q and E themselves)."""
+        """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's -- or a
+        `chord` that types nothing: a pad's shoulder L or R, Ctrl+Tab or
+        Ctrl+PgUp/PgDn. The tab before or after on the surface holding the
+        keys, where no menu is over it and, for Q and E, it types no text.
+        Its own tabs (`Layer.step_tab`: Editor Junior's rail), else, on the
+        Editor, the Editor's (`EditorApp.step_tab`), but where Q and E are
+        the tab's own keys (`OWN_QE`), which a chord never is. True where a
+        tab stepped; False and the key keeps its meaning (the home's and an
+        app page's tabs read Q, E and the shoulders themselves)."""
         ws = self.ws
         if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
                 or ws.wm.popover_takes_keys() or (ws.input.text_mode and not chord):
@@ -454,7 +452,7 @@ class InputPolicy:
             return False
         if s.step_tab(d):
             pass
-        elif ws.wm.input_kind() == "menu" and (not s.OWN_QE or _ui_draw.input_kind() == "pad"):
+        elif ws.wm.input_kind() == "menu" and (not s.OWN_QE or chord):
             ws.editor_app.step_tab(d)
         else:
             return False

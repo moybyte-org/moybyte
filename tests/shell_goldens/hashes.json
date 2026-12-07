@@ -1204,15 +1204,15 @@
     "music_add_https": "7de3e69c0524fc3233e2bbecb97f4e8e2e24cdc4b74199ea3a7923400ea2bd3c",
     "music_bar_paused": "bca67a80ab9085a599d0c0454cd49ea1704ec164ab83bc8f68b36ace76997e25",
     "music_cc": "5495a751a435d47e127183482f77d5063bd0a9f5373ccd9a596b5af8d48d3ebd",
-    "music_files": "20516888b29ccb360bfed139d376ec5cdfd40c0a2c8382a2ade6ad171d5cc640",
+    "music_files": "4b2fe02b7398d75e657136c7a1dc6cbcdcaaebc1da6aeee65e7869f9c2db5d0d",
     "music_files_empty": "7de4d66276d6e47b100ea21f2205ebce2b5f1b00a6b0f8003465b62dd3c7b7ba",
     "music_files_nosd": "8b8a10eb04409442762507b9a4f6e4b48bb069db174163ee3b74b2b7dc37bf01",
     "music_now_failed": "4966d0f971bc78b92705e4e2ab24a4d47da1f94ef6e8af8c97dd661d5fae7af1",
     "music_now_list": "355f3845f36e23bde7f1d722d1729b3b8743c84588a7ebbfd03059388cc8373a",
     "music_now_radio": "6a0b9a255cca3cc7d47d6dd9587ed680f626764d9c57da3fcb2183226dd6399c",
     "music_nowifi": "4dcb8ee7ff0b69107a99a69b90fa69d09be19339242012e6c9284b4a9489df0b",
-    "music_radio": "560bdb31063ad812f49c504e9b83739371c674f819bf1c99e3050a1ed3c273ba",
-    "music_radio_connecting": "afd5b5f82ef48a775e0c236ddccb6456c5f83f531986a7a171d34644de4ae4b9"
+    "music_radio": "73c75a4ebb5af617e37791a32d388eda31c047ac262c4043d84574a50fcee65b",
+    "music_radio_connecting": "88bd210e8200c7d4bba83a65ad8a48dca1ab3054a4072535d461c5a317bfeda4"
   },
   "tdeck_320x240_fs1_pad": {
     "pad_editor_code": "522d2d50f006c0181bd5d7f2f308ceabb11d7726c539d590deee030fabd89ad8",

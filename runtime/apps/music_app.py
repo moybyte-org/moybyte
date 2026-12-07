@@ -19,9 +19,9 @@ design is docs/media/music_2026-11/README.md.
   * Now playing: the media card at its full density (the art, the title,
     the artist and the station, LIVE or a file's bar a tap seeks along, the
     transport, the volume meter between - and +), its keys the page's own
-    (Enter the focused button, Q E step, W S the volume, A D seek a file
-    SEEK_STEP seconds, M the list); on a handheld the strip over either
-    list's foot opens it;
+    (Enter the focused button, Q E step, the arrows the volume and seek a
+    file SEEK_STEP seconds, Back the list); on a handheld the strip over
+    either list's foot, and its Player button, open it;
   * on the desk one window: the Library's two places beside the table, the
     media card in one row across its foot.
 
@@ -1128,7 +1128,8 @@ ui.action("ahead", "Seek", ahead, keys=("role:right",), when="seekable && view=n
 ui.action("louder", "Volume", louder, keys=("role:up",), when="playing && view=now", off="hide")
 ui.action("quieter", "Volume", quieter, keys=("role:down",), when="playing && view=now",
           off="hide")
-ui.action("player", "{view=now?List:Player}", player, when="playing", off="hide")   # its own button
+# its own button, the strip's (a pad's way to it); Back leaves it for the list
+ui.action("player", "{view=now?List:Player}", player, when="playing", off="hide")
 # , and . on a desk keyboard, off the console's tab keys; the T-Deck types
 # them under Sym, so the band names neither: the Now view's foot holds both
 ui.action("prev", "Previous", prev, keys=(",",), when="playing && view=now", off="hide", hint="")
@@ -1240,6 +1241,7 @@ def build():
         with ui.foot(look="band", shown="playing && listing && !@desk"):
             with ui.row("strip", gap=0):
                 ui.canvas("strip", draw_strip, grow=True, h=34, pointer="strip_at")
+                ui.button("player", icon="music", label="", w=42)
                 ui.button("main", "tonal", icon="{main_icon}", label="", w=42)
 
 
