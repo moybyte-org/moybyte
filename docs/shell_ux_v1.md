@@ -481,6 +481,16 @@ by Del, and on the T-Deck, which has no Del, by the row menu (M)
 and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
 Mic ⌫ inside (`moy_ui_hint_text`).
 
+**Leaving text never throws typing away, and in text Esc dismisses** (owner,
+2026-12-07). A multi-line text (a Notes body, the Code buffer) keeps its
+text however it is left. A one-line field's cancel puts back the text its
+edit began from, and Ctrl+Z on the field then brings the dropped typing
+back (`moy_ui_api_field`) until Enter confirms. Esc typed in a text editor
+of an app's page drops its selection, then its focus (`Layer.dismiss`,
+`PlayerTree.dismiss`): the page's keys are then the page's, and a tap in
+the text, Enter or a typed character gives it the keys again. Only with
+nothing focused is Esc back.
+
 For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —

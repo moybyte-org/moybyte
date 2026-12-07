@@ -1164,7 +1164,8 @@ int32_t moy_ui_api_scroll(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
 // naming it, begins one, and Enter leaves it open); while it edits every
 // key types at its caret, the directions move the caret (left and right a
 // character, up and down to the start and the end), Enter ends it (Esc,
-// moy_ui_api_cancel, gives back the text it began from) and focus stays.
+// moy_ui_api_cancel, gives back the text it began from, and Ctrl+Z on the
+// field then puts the dropped typing back until Enter confirms) and focus stays.
 // Answers the new length, plus MOY_UI_FIELD_DONE the frame Enter is pressed
 // in it.
 #define MOY_UI_FIELD_DONE 0x10000

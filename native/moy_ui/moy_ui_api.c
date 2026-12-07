@@ -1508,7 +1508,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     // a typed Enter on a field whose edit is closed opens it, as `run` does
     int enter = f != NULL && (f->flags & STOP_FIELD) && !field && (key == 13 || key == 10)
                 && key != c->last_typed;
-    if (field && key != c->last_typed && key != 0 && key != MOY_UI_KEY_TAB && key < 0x100) {
+    if (!field && fk != NULL && key == 0x1A && key != c->last_typed) {
+        c->typed = key;             // Ctrl+Z on a field whose edit a cancel ended: the typing back
+    } else if (field && key != c->last_typed && key != 0 && key != MOY_UI_KEY_TAB && key < 0x100) {
         c->typed = key;             // a typed key, once per press
         c->typed_n = 1;
         c->keys = 1;

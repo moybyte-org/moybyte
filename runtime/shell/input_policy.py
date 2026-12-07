@@ -299,8 +299,11 @@ class InputPolicy:
         if ws.modal_layer() is not None or ws.sysmenu.open:
             return False
         s = self.holder()
-        if s is None or not (self.has_page(s) or s.back_offered()
-                             or (s.ESC_LEAVES and s.id != "desktop")):
+        if s is None:
+            return False
+        if s.dismiss():
+            return True                 # in text Esc dismisses, and never navigates
+        if not (self.has_page(s) or s.back_offered() or (s.ESC_LEAVES and s.id != "desktop")):
             return False
         self.back()
         return True

@@ -1837,8 +1837,10 @@ class CEditorEngine(CEngine, _ed.Engine):
                 return _KIND_NAMES[got[0]]
             i += 1
 
+    rest = False    # Esc dropped the shown text editor's focus (`PlayerTree.dismiss`)
+
     def editor_keys(self):
-        if not self._visiting() or self.popover_shown() or self._focused_kind() in ("field", "link"):
+        if self.rest or not self._visiting() or self.popover_shown() or self._focused_kind() in ("field", "link"):
             return None
         for k in self.views:
             if self.views[k] is not None:
@@ -1852,6 +1854,11 @@ class CEditorEngine(CEngine, _ed.Engine):
             self._resume()
         self._bind()
         ch = getattr(i, "typed", 0) & 0xFF
+        if self.rest and self.views and (32 <= ch < 127 or (ch == 13 and self.focus_key is None)):
+            self.rest = False           # the text's focus back: Enter, or a character it types
+            if ch == 13:
+                self._damage.all()
+                return True
         was, S._NOW.app = S._NOW.app, self
         try:
             if self._pane_keys(i) or self._chord(ch) or self._doc_keys(i, ch):

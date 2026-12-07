@@ -154,6 +154,13 @@ class Layer:
         """Whether a page of its own is open, which `back` steps out of."""
         return False
 
+    def dismiss(self):
+        """Esc in a text of its own (docs/input_review_2026-12.md §5.1 rule
+        4): drop the selection, else the text's focus, and keep what was
+        typed. True where it dropped one; False where nothing is focused,
+        and Esc is back (`InputPolicy.typed_escape`)."""
+        return False
+
     def back_offered(self):
         """Whether its `back` has a step to take though no page of its own
         shows (an app's declared back: Notes' open note): Esc on a text
@@ -326,6 +333,10 @@ class _PlayerLayer(Layer):
 
     def has_page(self):
         return self.ws.run.player.face.has_page()
+
+    def dismiss(self):
+        tree = self.ws.run.player.tree
+        return tree is not None and tree.dismiss()
 
     def back_offered(self):
         return self.ws.run.player.face.back_offered()

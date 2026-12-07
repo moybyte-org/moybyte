@@ -808,3 +808,32 @@ def test_m_opens_the_rows_menu_and_f2_renames(tmp_path):
     drv.key_up(mi.KEY_F1 + 1)
     _frames(drv, 2)
     assert _s(ws)["asking"] == "rename"
+
+
+def test_esc_in_a_note_dismisses_the_selection_then_the_focus_then_goes_back(tmp_path):
+    """In text Esc dismisses and never navigates (owner, 2026-12-07): the
+    selection first, then the text's focus, the note as typed; only then is
+    Esc back, which closes the note. A character typed brings the focus back."""
+    ws = build_ws(tmp_path)
+    _seed(ws, "one")
+    ns, drv = _open(ws)
+    _press(drv, "a")
+    assert _s(ws)["view"] == "note" and ws.input.text_mode
+    _type(drv, "hi")
+    _type(drv, [0x01])                          # Ctrl+A: all of it selected
+    doc = _s(ws)["note"]
+    assert doc.sel
+    drv.escape()
+    _frames(drv, 2)
+    assert not doc.sel and _s(ws)["view"] == "note" and ws.input.text_mode, "the selection goes first"
+    drv.escape()
+    _frames(drv, 2)
+    assert _s(ws)["view"] == "note" and not ws.input.text_mode, "then the text's focus"
+    _type(drv, "x")
+    assert ws.input.text_mode and "x" in doc.text(), "a character typed takes the focus back"
+    drv.escape()
+    _frames(drv, 2)
+    drv.escape()
+    _frames(drv, 2)
+    assert _s(ws)["view"] == "list", "with nothing focused Esc is back: the note closes"
+    assert ws.screen == "desktop"

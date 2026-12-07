@@ -100,6 +100,28 @@ def test_mic_inside_a_field_is_the_console_key(tmp_path):
     assert sl.typing()
 
 
+def test_undo_brings_back_the_typing_a_cancel_dropped(tmp_path):
+    """Leaving text never throws typing away (owner, 2026-12-07): a one-line
+    field's cancel puts its old text back, and Ctrl+Z on the field then
+    brings what was typed back."""
+    ws, drv, sl = _name_field(tmp_path)
+    _type(drv, "xyz")
+    ws.input_policy.back()
+    drv.frame(_DT)
+    drv.frame(_DT)
+    assert ws.system.get("name") == "Ada" and ws.screen == "settings"
+    drv.type_char(0x1A)
+    drv.frame(_DT)
+    drv.frame(_DT)
+    drv.press("run")
+    for _ in range(2):
+        drv.frame(_DT)
+    drv.type_char(13)
+    drv.frame(_DT)
+    drv.frame(_DT)
+    assert ws.system.get("name") == "Adaxyz"
+
+
 def test_esc_cancels_first_then_leaves(tmp_path):
     ws, drv, sl = _name_field(tmp_path)
     _type(drv, "q")
