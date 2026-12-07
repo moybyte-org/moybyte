@@ -85,3 +85,10 @@ mode) has its A and B, and X and Y, the other way round.
 | Stadia Controller (Bluetooth mode), Amazon Luna Controller | Bluetooth LE | mapped from their published report maps (host tests) |
 | Switch Pro Controller | cable | does not work: it sends nothing until a host sends Nintendo's handshake, which the console does not |
 | any Bluetooth Classic pad | Bluetooth | never appears (above) |
+
+## Mice and keyboards
+
+| device | how | result |
+|---|---|---|
+| Logitech mouse | its USB dongle, Guition P4 | works (owner, 2026-12-08) |
+| Razer Orochi V2, Bluetooth mode | Bluetooth LE, Waveshare P4 | listed in the picker and bonds (2026-12-08); its pointer on glass is #5's BLE-mouse row |
