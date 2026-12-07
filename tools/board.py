@@ -512,7 +512,10 @@ def cmd_sh(b, a):
 def cmd_run(b, a):
     need_desk(b, a.board)
     line = b.cmd("run %s" % a.title, wait_for="REMOTE run", timeout=20.0)
-    if line is None or "no cart match" in line:
+    if line is None:
+        print("no answer to `run %s` in 20 s: `state` says whether it opened" % a.title)
+        return 1
+    if "no cart match" in line:
         print("no cart matches %r -- `py \"[c['title'] for c in ws.carts.all]\"` "
               "lists the shelf; a cart pushed without a rescan is not on it"
               % a.title)
