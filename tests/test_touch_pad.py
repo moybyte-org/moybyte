@@ -832,3 +832,21 @@ def test_the_pads_numbers_are_moy_tpads():
         f["MOY_TPAD_F_B"], f["MOY_TPAD_F_B_HOT"], f["MOY_TPAD_F_A"], f["MOY_TPAD_F_A_HOT"])
     s = enum("MOY_TPAD_S_KX")
     assert s["MOY_TPAD_STICK_OUT"] == 5
+
+
+def test_a_mouse_keeps_pause_beside_a_full_screen_game(tmp_path):
+    """With a mouse a fullscreen game keeps a drawn pause button, whatever
+    keys come (docs/input_review_2026-12.md §5.1 rule 6): pause alone."""
+    ws, drv = _play(tmp_path, inputs=(("touch", "touch"), ("local", "keys")))
+    tp = ws.tpad
+    drv.press("a")
+    _frames(ws, drv, 3)
+    assert not tp.on, "a key hid the touch pad"
+    drv.hover(100, 100)
+    drv.frame(DT)
+    drv.hover(120, 110)
+    _frames(ws, drv, 3)
+    assert tp.on and tp.shows() and not tp.full, "pause alone"
+    drv.press("a")
+    _frames(ws, drv, 2)
+    assert tp.shows() and tp.pause[2] > 0, "keys keep it"

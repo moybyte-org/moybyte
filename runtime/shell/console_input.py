@@ -38,9 +38,11 @@ class InputRouter:
 
     _start_down = 0               # when the console's key went down; 0: not armed
     _start_chord = False          # it stepped the screens and is still held
+    _esc_down = 0                 # when Esc went down over a game; 0: not armed
     _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
     _press_ev = 0                 # this frame's key event where it is new, else 0
     _sec = 0                      # the secondary button held last frame
+    _mx = _my = -1                # where a mouse's pointer was last frame (-1: none yet)
     _hold_ms = -1                 # a finger's press held still: its ms held (-1 none)...
     _hold_x = _hold_y = 0         # ...where it went down
     _crows = None                 # the contacts a cart's slots read (_publish_contacts)
@@ -145,7 +147,7 @@ class InputRouter:
                 if not ws.osk.start_enter():
                     ws.system_key()
                 return
-        if (self._alt_tab(i) or self._window_key(i) or self._task_key(i)
+        if (self._esc_hold(i) or self._alt_tab(i) or self._window_key(i) or self._task_key(i)
                 or (i.typed == 0x08 and self._backspace(i))):
             return
         policy = ws.input_policy
@@ -272,6 +274,11 @@ class InputRouter:
         p = ws.pointer
         if ws.osk.hidden and p is not None and p.click:
             ws.osk.tapped()
+        if p is not None and getattr(p, "hovers", False) and (p.x != self._mx or p.y != self._my):
+            if self._mx >= 0:
+                ws.tpad.mouse_used()            # a mouse moved: pause beside a game
+            self._mx = p.x
+            self._my = p.y
         sec = getattr(ws.input, "pointer_buttons", 0) & _PB_SECONDARY
         if sec and not self._sec and ws.pointer is not None:
             ws.input_policy.context(ws.pointer.x, ws.pointer.y)
@@ -921,6 +928,33 @@ class InputRouter:
                 else "close" if code in (0x77, 0x57) else None)
         if verb is None or not self.ws.wm.window_key(verb):
             return False
+        i.spend_edges()
+        return True
+
+    def _esc_hold(self, i):
+        """Esc held START_HOLD_MS over a game holding the keys pauses it,
+        one that reads Esc included (a text game, a windowed one), so a
+        game can always be left (owner, 2026-12-07); a tap of Esc stays the
+        game's, but where it plays fullscreen (`InputPolicy.takes_stop`).
+        Held is `stop` held (a game's keys) or, where Esc types its byte,
+        the byte's repeats: a repeat comes only while the key is down.
+        Another key between makes it no hold. True where it took the
+        frame's keys."""
+        ws = self.ws
+        if i.typed == 0x1B or i.pressed("stop"):
+            self._esc_down = (_ticks_ms() or 1) if ws._cart_keys and not ws.pause.open else 0
+            return False
+        if not self._esc_down:
+            return False
+        if not (i.held("stop") or (getattr(i, "key_repeats", 0) and i.repeat_key == 0x1B)):
+            if i.typed or i.any_pressed():
+                self._esc_down = 0
+            return False
+        if (_ticks_diff(_ticks_ms(), self._esc_down) < START_HOLD_MS
+                or not ws._cart_keys or ws.pause.open):
+            return False
+        self._esc_down = 0
+        ws.system_key()
         i.spend_edges()
         return True
 

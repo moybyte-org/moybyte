@@ -559,7 +559,12 @@ DECLINED by the owner (`firmware/guition_jc3248w535/README.md`); a visible butto
 is the way out instead (owner, 2026-12-01): on a console played by touch the
 touch pad stands beside the game, a stick, A, B and a pause button that opens
 the pause card the console key opens (`runtime/shell/touch_pad.py`). A paired
-keyboard's GUI key still works; tools and apps keep the bar's back.
+keyboard's GUI key still works; tools and apps keep the bar's back. A mouse
+moved keeps that pause drawn alone beside the game, whatever keys come, and
+Esc held for `START_HOLD_MS` pauses every game, one that reads Esc as a key
+included (a text game, a windowed one; `InputRouter._esc_hold`), while a
+tap of Esc stays the game's but where it plays fullscreen (owner,
+2026-12-07: a game can always be left).
 
 ---
 

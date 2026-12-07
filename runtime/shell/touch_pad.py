@@ -18,7 +18,9 @@ WHEN IT SHOWS. On a console whose declared inputs (`Workstation.use_inputs`)
 name a touch input, and no page pad of its own (the browser's, which draws
 its d-pad, A and B in the page and has multi-touch), while touch is the
 input in use or no key or pad has been pressed since boot. A key or pad
-press hides it; a touch brings it back (`Workstation.input_used`).
+press hides it; a touch brings it back (`Workstation.input_used`). A mouse
+moved keeps pause alone drawn, keys or not, so a fullscreen game can be
+left by the pointer (owner, 2026-12-07; `mouse_used`), until a touch.
 
 WHERE. A surface that shows a game places it every frame it draws the game
 (`place`): console mode's full-screen play in the letterbox bands
@@ -137,6 +139,7 @@ class TouchPad:
         self.ws = ws
         self.on = False             # wanted on this console now (`sync`)
         self.keys_seen = False      # a key or pad pressed since boot
+        self.mouse = False          # a mouse moved since the last touch: pause alone shows
         self.fits = False           # the last place holds it at a finger's size
         self.grab = G_NONE          # what the primary finger holds
         self._sec = [0, 0, 0, 0, 0]     # the contact id holding each control (G_*), 0 none
@@ -195,11 +198,21 @@ class TouchPad:
         hides the pad, a touch shows it again."""
         if kind == "keys" or kind == "tdeck" or kind == "pad":
             self.keys_seen = True
+        elif kind == "touch":
+            self.mouse = False
         self.sync()
+
+    def mouse_used(self):
+        """A mouse moved (`InputRouter.handle_pointer`): pause shows beside
+        a game, alone, whatever keys come (`buttons`)."""
+        if not self.mouse:
+            self.mouse = True
+            self.sync()
 
     def sync(self):
         """Wanted or not as the inputs say, the change applied once."""
-        on = self.available() and (_ui.input_kind() == "touch" or not self.keys_seen)
+        on = ((self.available() and (_ui.input_kind() == "touch" or not self.keys_seen))
+              or (self.mouse and not self.ws.soft_keyboard))
         if on == self.on:
             return
         self.on = on
@@ -276,7 +289,9 @@ class TouchPad:
     def buttons(self):
         """Whether the game beside it has buttons to press: False for a cart
         whose `input` hint names its inputs without "buttons", which gets
-        pause alone."""
+        pause alone, as a mouse does (`mouse_used`)."""
+        if self.mouse and _ui.input_kind() != "touch":
+            return False
         cart = self.ws.cart
         hint = cart.get("input") if cart else None
         return not hint or "buttons" in hint
