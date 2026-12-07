@@ -335,8 +335,9 @@ def burst(depth, n, period):
     while e.driving():
         pass
     # the drive counts its last change before it makes it, and that edge's
-    # interrupt may run on the other core: its record lands within the wait
-    time.sleep_ms(2)
+    # interrupt may run on the other core, deferred while a flash write
+    # holds the cache off: its record lands within the wait
+    time.sleep_ms(20)
     a1 = gc.mem_alloc()
     k = t.events(b, r)
     recs = [tuple(b[i * I.EV_FIELDS:(i + 1) * I.EV_FIELDS]) for i in range(k)]
@@ -376,7 +377,7 @@ def a_gpio_lease_loses_no_tap(board, board_dir):
                  timeout=60.0, strict=True)
     whole, shallow = board.pyval("ws._lt", strict=True)
     n, lost, drops, prov, internal, name, after, gc_us, lo, hi, alt, pins, alloc = whole
-    assert (n, lost, drops) == (edges, 0, 0), whole
+    assert (n, lost, drops) == (edges, 0, 0), "%r" % (whole,)
     assert (prov, internal, name, after) == (0, True, "gpio%d" % pin, None), whole
     assert alt and pins, whole
     # Stamped when the pin moved, through the collection: no gap past 1500 us.
@@ -385,7 +386,9 @@ def a_gpio_lease_loses_no_tap(board, board_dir):
     assert 0 < lo and hi <= 1500, whole
     assert alloc == 0, whole
     n, lost, drops = shallow[:3]
-    assert (n, lost, drops) == (32, edges - 32, edges - 32), shallow
+    # the whole reply, untruncated: its gaps and levels tell an edge that came
+    # late from two changes one latched interrupt read
+    assert (n, lost, drops) == (32, edges - 32, edges - 32), "%r" % (shallow,)
 
 
 def lease_driver_pins(board_dir):
