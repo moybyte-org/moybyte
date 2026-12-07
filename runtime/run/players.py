@@ -986,6 +986,7 @@ class EspNowLink:
                 pass
         if self._m is not None:
             self._m.stop()
+        self._channel_said = ()
         self._resume_idle_ble()
 
     def broadcast(self, payload):
@@ -1019,6 +1020,12 @@ class EspNowLink:
         if self._m is None:
             return PORT_DOWN
         return self._m.port_send(port, body, self._ticks_ms())
+
+    def port_gather(self, port, on):
+        """Whether open `port`'s game still takes players (moy_match.h, THE
+        GATHER): only then does the console glance for a console held on
+        another channel. 0, or PORT_ABSENT."""
+        return PORT_ABSENT if self._m is None else self._m.port_gather(port, on)
 
     def port_take(self, port, cap=PORT_MSG_MAX):
         """(sender's MAC, bytes) of the oldest message on `port`, None with
@@ -1104,6 +1111,7 @@ class EspNowLink:
             self._router = getattr(ws.input, "players", None)
         if self._beam is not None:
             self._beam.tend(ws)
+        self._say_channel(ws)
         s = self.session
         if s is not None:
             if ws.netplay is not s:
@@ -1160,6 +1168,35 @@ class EspNowLink:
 
     _said = None
     _peer_paused_said = False
+    _channel_at = None
+    _channel_said = ()
+
+    def _say_channel(self, ws):
+        """THE GATHER's word (moy_match.h), looked at once a second: a
+        console held on another network's channel, or this console held on its
+        own with nobody heard, said once a radio's run."""
+        now = self._ticks_ms()
+        if self._channel_at is not None and now - self._channel_at < 1000:
+            return
+        self._channel_at = now
+        note = self._m.channel_note(now)
+        if note is None or note in self._channel_said:
+            return
+        self._channel_said = self._channel_said + (note,)
+        kind, name, ch = note
+        notice = getattr(getattr(ws, "notices", None), "notice", None)
+        if notice is None:
+            return
+        if kind == 1:
+            title, line = ("%s is on another Wi-Fi network's channel" % name,
+                           "Its network holds it on channel %d" % ch)
+        else:
+            title, line = ("Wi-Fi holds this console on channel %d" % ch,
+                           "Consoles held on other channels are not heard")
+        try:
+            notice(title, line, "link")
+        except Exception:  # noqa: BLE001 -- a notice must never kill a frame
+            pass
 
     def _say_note(self, ws, text):
         notice = getattr(getattr(ws, "notices", None), "notice", None)
@@ -1339,6 +1376,7 @@ class EspNowLink:
             "rx": self.rx, "tx": self.tx, "drops": self.drops,
             "recovers": self.recovers,
             "channel": None if m is None else (-m.ch if m.pinned else m.ch),
+            "channel_note": None if m is None else m.channel_note(self._ticks_ms()),
             "error": self.error or (m.error if m is not None and m.error else None),
             "lobby": None if lob is None else {
                 "role": ("none", "host", "guest")[lob.role] if lob.role < 3 else lob.role,

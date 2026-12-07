@@ -7,7 +7,7 @@
 #   -- the parity probe  probe_calls, probe_script
 #   -- the check  check: every hand face exists, no raw param on a generated one
 #   outputs  every file this module writes, for tools/gen_os_table.py
-"""The toolkit's engine verb faces (docs/refactor_2026-11/tiers.md section
+"""The toolkit's engine verb faces (docs/history/refactor_2026-11/tiers.md section
 2.2), from native/moy_ui/face.json's `api` rows, one per engine verb
 (moy_ui_api.h's moy_ui_api_<verb>, its C prototype read from the header):
 the context form the console's Python passes its own context to -- the

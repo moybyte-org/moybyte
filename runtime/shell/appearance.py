@@ -132,6 +132,11 @@ def font_file(name):
     X.txt beside a font X.fnt is its licence."""
     data = _ui_draw.font_file(name)
     return data if data is not None else _fontset.file(name)
+
+
+def has_font(name):
+    """Whether font_file(name) gives a file, without inflating a face."""
+    return _ui_draw.font_file(name) is not None or _fontset.carried(name)
 _THEME_BYTES = 16384    # style.json's theme.bytes: the largest theme.json
 _THEME_MAIN = "theme.json"
 _PICTURE_BYTES = 1048576  # a theme's picture: a 1024x600 moyimg, incompressible, fits
@@ -349,6 +354,7 @@ class Appearance:
         # and the loader's answers per package (cleared by a theme switch).
         self.bars = _shell_layout.FALLBACK
         self.layout_notes = ()
+        self.status_laid = None         # `Workstation.status_shown()` as the bars were resolved
         self.home = "carousel"          # the home's arrangement the layout names
         self._layouts = {}
         self._choices = None
@@ -718,7 +724,7 @@ class Appearance:
     def code_fonts(self):
         """The CODE FONT presets this image can draw."""
         return tuple(k for k in self.CODE_FONTS
-                     if k == PETME128 or font_file(self._CODE_FONT_VALUES[k]) is not None)
+                     if k == PETME128 or has_font(self._CODE_FONT_VALUES[k]))
 
     def preset(self, kind, name):
         """change()'s value for preset `name` of the WINDOW STYLE (`frame`)
@@ -854,7 +860,7 @@ class Appearance:
             if _FONTS[key] == fid and key[0] is None and _fontset.face(key[1]):
                 parts = key[1][:-4].split("-")
                 f = "-".join((parts[0], "15", parts[2], "4")) + ".fnt"
-                return self._font_id((None, f)) if font_file(f) is not None else 0
+                return self._font_id((None, f)) if has_font(f) else 0
         return 0
 
     def _code_font_preset(self):
@@ -1849,19 +1855,37 @@ class Appearance:
             bars, self._theme_layout(DEFAULT_THEME)[1], root.w, root.h,
             self.effective_chrome_scale(), wm.layout_catalogue(), wm.LAYOUT_EDGES,
             _ui_text_w, notes)
-        return self._radio_bars(bars), notes
+        return self._status_bars(bars), notes
 
-    def _radio_bars(self, bars):
-        """`bars` with no `wifi` widget where the console has no radio (a
-        browser page no Zero serves): the widget is not laid out at all, so no cell, no
-        glyph and no tap. (The boot's bars keep it: the radio is wired after
-        them, and the first `apply_layout` resolves with it known.)"""
-        if getattr(self.ws, "wifi", None) is not None:
+    def _status_bars(self, bars):
+        """`bars` with the status cluster's icons that draw now: no `wifi`
+        where it shows no glyph (no radio, or no lease holds it:
+        `Workstation.wifi_state`), no `battery` where the board reads no
+        cell (`Workstation.battery_shown`), and, with neither, the control
+        center's icon (`control`) where the first of them stood, so the
+        cluster always keeps a cell that opens the control center. A widget
+        not laid out has no cell, no glyph and no tap. (The boot's bars keep
+        both: the radio and the gauge are wired after them, and the first
+        `apply_layout` resolves with them known; the frame resolves again
+        when `Workstation.status_shown` moves.)"""
+        self.status_laid = shown = self.ws.status_shown()
+        if shown == 3:
             return bars
+        put = shown == 0
         out = []
         for bar in bars:
-            out.append(bar[:2] + tuple(tuple(w for w in part if w != "wifi")
-                                       for part in bar[2:5]) + bar[5:])
+            parts = []
+            for part in bar[2:5]:
+                got = []
+                for w in part:
+                    if (w == "wifi" and not shown & 1) or (w == "battery" and not shown & 2):
+                        if put:
+                            got.append("control")
+                            put = False
+                        continue
+                    got.append(w)
+                parts.append(tuple(got))
+            out.append(bar[:2] + tuple(parts) + bar[5:])
         return tuple(out)
 
     def boot_bars(self):

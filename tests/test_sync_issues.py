@@ -1,5 +1,5 @@
 """`make sync-issues` mirrors GitLab's issues (2026-11-29; the GitHub ones are
-frozen in docs/history/github_issues_2026-11-28/). GitLab's shapes differ
+frozen in docs/history/github_issues_2026-11-28.md). GitLab's shapes differ
 from GitHub's where a mirror goes quietly wrong: the number is `iid`, an open
 issue is "opened", the labels are names, and the notes carry GitLab's own
 system notes beside the comments."""

@@ -294,7 +294,8 @@ renders the owner chose from):
    menu, a popover hung from it, and wears the selected fill while that is
    open. On a handheld the items' icons join the status cluster (the T-Deck
    shows Music's ♫ while it plays), and the cluster -- items, Wi-Fi,
-   battery -- is ONE focus stop that opens the control center. A
+   battery or the control center's icon -- is ONE focus stop that opens the
+   control center. A
    compiled program's item (owner, 2026-11-09, on #246) is an icon in a
    state and an optional panel of rows it describes -- text, buttons, a
    toggle, a slider (`moybyte.status_show` to `status_remove`,
@@ -315,14 +316,38 @@ renders the owner chose from):
    text rows or a full panel are one mechanism: an item with no panel (or
    a Python item with no section) has no menu, and a tap on it opens its
    app, on a handheld its card's one Open row.
-7. **The handheld control center** grew from the battery's component
-   (`popover.ControlCenter`): `cc_ui`'s page, the console's group (Volume,
-   Brightness where there is a panel light, Wi-Fi where there is a radio:
-   the browser page has neither), then each app's rows in a group under its app's
-   name, the page scrolling, its first view ending 6 px under the first
-   app's group, over a 50% scrim. The battery has no row: the bar's glyph
-   shows it low (the danger ink under 15%) and charging (a bolt), and
-   Settings keeps its exact level.
+7. **The control center** (`popover.ControlCenter`, the `control`
+   popover): `cc_ui`'s page, the console's group (the battery's level where
+   the board reads one, Volume, Brightness where there is a panel light,
+   Wi-Fi where there is a radio: the browser page has neither), then each
+   app's rows in a group under its app's name, the page scrolling. On a
+   handheld its first view ends 6 px under the first app's group, over a 50%
+   scrim; on the desk it hangs from the status icon tapped as an item's menu
+   does, with no wash, and that icon wears the selected fill while it, or
+   the Wi-Fi panel its row opens, is open (`BarLayer._opened`; a handheld's
+   cluster wears it whole). **The status corner on every tier (owner, 2026-12-05):**
+   the clock opens the calendar, and wears the selected fill while it shows,
+   on every tier (owner, 2026-12-05); Wi-Fi and the battery are STATUS, and a tap
+   on either opens the control center, the one place for the console's
+   settings (no battery menu, no Wi-Fi popover of the bar's own: the
+   control center's Wi-Fi row opens Settings' Wi-Fi page). Where neither
+   draws a glyph the control center's icon (the sliders, every icon set's
+   `sliders`) stands where they would, so the cluster always has a way in;
+   it gives way to the first glyph that comes (`Appearance._status_bars`,
+   resolved again only when `Workstation.status_shown` moves). A board with
+   no battery gauge draws no battery (the Guitions, the browser, the
+   simulator), nor one whose gauge reads no cell. The battery's glyph shows
+   it low (the danger ink under 15%) and charging (a bolt), drawn by hand
+   at the battery icon's size and place (no icon set has those states).
+   **The Wi-Fi glyph's states (owner, 2026-12-05), on every theme and the
+   pixel bar alike**: none while the radio is off (no lease holds it, the
+   usual state) or up with no network asked (a scan), and none on a board
+   with no radio; dimmed (`chrome_ink_dim`) while a join runs; the glyph
+   once linked; crossed (`wifi_off`) while a network asked cannot be joined
+   (refused, gone, timed out), the driver trying again. The state is the
+   wifi service's `link()` (`Workstation.wifi_state`, on a board the
+   kernel driver's latched `moy_net.wifi_link()`), read each frame without
+   an allocation and folded into the bar's cache key.
 8. **A paused game shows the bar** on a handheld, so the cluster and the
    control center are reachable from the pause card. A popover the bar
    opens there (the system menu, the control center) is the topmost
@@ -335,6 +360,44 @@ renders the owner chose from):
    game (`Pace.music_keeps_the_vm`, `Notices.ask_stop_music`).
 10. The system menu has no Stop music row: the music app's status item is
     where a stream stops.
+
+### 1.6 Keyboards and controllers (owner, 2026-11-24)
+
+The input decisions of #77 (the input tracker is #18):
+
+1. **A field is edited only after Enter.** On the T-Deck W A S D move
+   focus, so a field that took the keys as focus came onto it would trap
+   the focus. A focused field is a stop whose hint is "↵ Edit"; Enter, a
+   tap, a click or a pad's A begins its edit, Enter commits it and Esc
+   gives it back. A page that exists for typing declares `edit="open"`
+   (`docs/app_api_v1.md` §4 has the field's keys).
+2. **While a field is edited the trackball moves its caret**, and so do
+   the arrows and a pad's d-pad: left and right a character, up and down a
+   line, or the start and the end in a one-line field; the trackball's
+   press is Enter.
+3. **The minimum controller is the d-pad, A, B and Start.** X, Y, L, R and
+   Select are shortcuts, never required, because a custom-built board's pad
+   may lack them. The tabs are reached by going up onto their row and
+   choosing there, and the system menu Start opens offers as rows what a
+   surface's X and Y do (its band's menu and more, `Layer.pad_roles`), the
+   home card's verbs and, under a pad, the desk Editor's other workspaces.
+   `tests/test_pad_minimum.py` walks every app and Editor tab with the four
+   alone and fails the first surface that needs a fifth.
+4. **L and R are the tab keys**: Q and E on the T-Deck and every keyboard,
+   which a pad's shoulders type (`native/moy_input/moy_hid.h`'s THE PAD;
+   Ctrl+PgUp and Ctrl+PgDn while a text field has the keys).
+5. **The on-screen keyboard (#58) turns its pages with a key of its own**
+   (123, #+=, ABC) and hides with its Hide key; a pad's X and Select are
+   their shortcuts.
+6. **The desk's window geometry is pointer and touch.** Moving, resizing
+   and snapping a window by keyboard or pad is not built: a P4 with a pad
+   is for playing, and playing is driven by the pad alone.
+7. **A P4 without a touch screen is unsupported** until someone asks for
+   one: every P4 product supported has touch.
+8. **Editing with a pad is the Editor's pad row**
+   (`docs/media/look_2026-10/EDITOR_LAYOUT.md`, its Input table): Sprite,
+   Map, Scene, Music and Blocks work with a pad, and Code falls back to the
+   on-screen keyboard. Nothing pad-first is built for the Editor.
 
 ## 2. The theme package
 
@@ -1549,7 +1612,10 @@ the layers a modal keeps what lies under it in, kept across modals: a
 dialog's held page and the frame under the pause card (`ui_host.Hold`),
 and last the drag backdrop (`WindowedWM.release_cache`). A window's buffer
 takes the same caches back, one at a time, where the glass has no room
-for it (`WindowedWM._mint`); a maximise or a resize that still does not
+for it (`WindowedWM._mint`), and so does a console frame that raised
+MemoryError (`desktop_spine.console_frame`): on an S3 the Python heap
+grows into PSRAM only above the C side's reserve, which these caches hold
+too, so the heap grows into the room each gives back; a maximise or a resize that still does not
 fit puts the window back at the rect and size it had and says "Not enough
 memory", and a new window that does not fit is refused (#96). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
@@ -1651,8 +1717,8 @@ thing in both modes; what differs is only the container a component opens in
 | `zone` | the surface's lent zone: its chips (PLAY, CHANGE, SEARCH on the home; the Editor's title, status), headed by the back chevron where the bar has a way back and no `close` | the surface's zone generation | the chevron: the way back; the rest the surface's `zone_tap` | 64×16, flexes / horizontal only |
 | `title` | the surface's title | the title string | — | 24×8, flexes / dropped |
 | `clock` | `HH:MM` in the console's time zone, `--:--` until the clock is synced (`docs/os_2026-11/hardware.md` §1) | the minute | the calendar component | 40×8 / 16×16 (two lines) |
-| `wifi` | the wifi glyph | `_wifi_icon_kind()` | the wifi component (§8.6): the Settings panel as a popover hung from the widget, in both modes | 16×16 / 16×16 |
-| `battery` | the battery glyph | the level bucket | the power component: Settings' level, VOLUME and BRIGHTNESS rows, drawn by Settings (owner, 2026-10-13) | 16×16 / 16×16 |
+| `wifi` | the wifi glyph in its state (§1.5), laid out only while it draws one | `Workstation.wifi_state()` | the control center (§1.5) | 16×16 / 16×16 |
+| `battery` | the battery glyph, laid out only where the board reads a cell | the level bucket | the control center (§1.5) | 16×16 / 16×16 |
 | `chips` | the taskbar's window chips (desktop mode) | `_chip_sig` | focus, minimise, restore as today | one chip 24×16, flexes / icon chips 16×16 each |
 | `text` | a theme string, 1 to 24 characters | constant | — | fit / fit |
 | `spacer` | nothing, takes the slack | — | — | 0 |
@@ -1932,7 +1998,7 @@ the container's business, not the component's.
 | `menu` | the system menu's rows | rows |
 | `clock` | the month calendar, today marked; left/right page months | a 7-column grid; the day cursor is display only |
 | `wifi` | the Settings WIFI panel's rows, the one implementation (owner, 2026-10-13: the `moybyte.wifi.moy` tool cart goes, `docs/history/shell_layout_2026-10.md` §13 step 6) — its radio lease is released whenever the container closes, a tap outside included | rows; picking one runs the password step in the same container |
-| `battery` | the control center's console group (`cc_ui`): VOLUME and BRIGHTNESS as Settings' levels, under the battery's line on the desk — one implementation, the popover a container for it | rows |
+| `control` | the control center (§1.5), which Wi-Fi, the battery and the control center's icon open: the console's group (`cc_ui`: the battery's line where a level reads, VOLUME and BRIGHTNESS as Settings' levels, Wi-Fi), then each app's status rows — one implementation, the popover a container for it | rows |
 
 **One container.** A component draws in a popover hung from its widget, in
 both modes (docs/history/look_2026-10.md step 33: the calendar's, power's and
@@ -1942,14 +2008,12 @@ component is a registered app or a desk icon. The components are
 `runtime/system/popover.py`'s, each a `uitree` page in the system's
 flat card: the wifi panel is Settings' Wi-Fi page
 (`SettingsLayer.wifi_page`, its popover form the joined network and the
-networks as a menu) over the component's own UI context, the power rows are
-the control center's console group with the battery's line in place of
-Wi-Fi (`cc_ui`), the
-calendar is `month_ui`'s page (the engine's `ui.month`), and the battery's level reads None on every board
-today (no board measures one), its line then reading Battery. An app that
+networks as a menu) over the component's own UI context, which the control
+center's Wi-Fi row opens, the control center is `cc_ui`'s page, and the
+calendar is `month_ui`'s page (the engine's `ui.month`). An app that
 asks for the Wi-Fi page (`Workstation.open_wifi_panel`) still gets Settings'
 page in console mode. An app's status item's menu (`popover.StatusMenu`)
-and its group in the handheld's control center are one page of the rows its
+and its group in the control center are one page of the rows its
 section or its program described, or of the slot its page section paints
 in (`cc_ui`, §1.5).
 
@@ -1976,7 +2040,7 @@ bar is a touch's, and the system menu's Home is their way out. On the desk
 (desktop mode) the keys reach the desk's bar the same two ways from the
 focused window's surface (the desk's own with no window focused): its
 items are the system button, a chip per window, the status items, Wi-Fi,
-the battery and the clock; confirm on a chip brings its window forward as
+the battery (or the control center's icon) and the clock; confirm on a chip brings its window forward as
 a tap does, and down, back and stop hand the keys back to the window. A
 full-screen window covers the bar, and the keys stay its.
 
@@ -1992,8 +2056,8 @@ keeps the ring's room); on the zone's targets it is their rect and a ring
 round it. On a bar the bar page draws (`runtime/shell/bar_ui.py`: every
 top or bottom bar of the themes' shape, the desk's and the handheld's,
 whose items stand in its icon row at the chrome scale), an item that is a
-bar item (the system button, a chip, Wi-Fi, the battery, the clock, a
-status item) wears the bar
+bar item (the system button, a chip, Wi-Fi, the battery, the control
+center's icon, the clock, a status item) wears the bar
 item's own focus mark instead, drawn by the page: the theme's pill tint
 under the item and its ring, the cell's height (owner call 2026-11-21:
 the engine's one look stands where it differs from an old bar detail),
@@ -2015,8 +2079,8 @@ button, Games, Mine, Apps, Make, the status cluster and the clock -- and stop
 at the row's ends; up stays, the row being the top line, and down and back
 go to the cards from anywhere on it. The walk moves the bar's focus and
 opens nothing: confirm opens the tab the focus is on and takes the keys to
-its cards, or opens a bar item as a tap on it does; Q and E open the
-previous and the next tab at once, and a tap opens a tab at once. The
+its cards, or opens a bar item as a tap on it does; Q and E (a pad's L
+and R) open the previous and the next tab at once, and a tap opens a tab at once. The
 focused tab wears the bar's focus pill and the open one its current mark,
 so the two read apart; the hint strip names the bar's keys
 (`ui_draw.BAR_KEYS`). Where the zone holds every tab named (the desk) each
@@ -2104,7 +2168,7 @@ consistent where the hardware allows):
 | difference | reason |
 |---|---|
 | the T-Deck and the Guition S3 have no desktop mode | §8.1's last paragraph: one canvas that is the game raster; a 3.5" glass at the tap floor; the S3's PSRAM reserve |
-| `battery` draws nothing on a board without a gauge | the board reports `None` (CLAUDE.md's rule) and the widget is dropped at resolve, noted once |
+| `battery` is not laid out where the board's gauge reads no cell | the gauge reports `None` for the level and the charge (CLAUDE.md's rule) and the bars resolve without the widget (`Appearance._status_bars`), again when a cell comes or goes; a console with no gauge at all still draws the glyph |
 | the carousel's motion may degrade on a board | measured frame cost (§8.10), recorded in #66, never theme data |
 | the Guition P4 rotates a bar strip when its pixels moved, side bars included since their on-glass check | its scan-out is portrait and the desk landscape (`native/moy_glass/moy_present_rot.c`); narrow rotated blocks have wedged the PPA (§8.11) |
 
@@ -2252,7 +2316,13 @@ one drops the details' facts, then their metadata
 wallpaper, so an idle window draws nothing, and its drag rides
 the band frame (`_band_frame`) and the WM's content-gesture path. Every pick opens what it opens as a window above it: a Make project
 the Editor, a Games cart the player, an Apps entry its app; the Editor's
-window X closes back to it. SEARCH is the fullscreen home's verb alone.
+window X closes back to it. A full-screen Projects hands its screen to
+the Editor it opens instead (owner, 2026-12-06): its window closes and the
+Editor takes its place among the screens, full screen, with a back chevron
+on its first page; that back (the chevron, Esc, B, Backspace outside
+text) and the Editor's X close the Editor and bring Projects back, full
+screen in its place, on the card it opened (`WindowedWM.hand_screen`), as
+a handheld's Make tab comes back from its Editor. SEARCH is the fullscreen home's verb alone.
 While search is open the handheld's hint strip reads "Search: " and the
 query, a bar caret after it while it is typed, then the key that closes it
 (a field's cancel while typing, where the T-Deck's K types a letter, else
@@ -2276,7 +2346,9 @@ B comes back to the shelf. The hint strip names
 its keys: on a keyboard C, /, N, Y and X its verbs, and the tabs' action;
 on a gamepad, which has no letters, the verb its confirm does (Play,
 Open, New, or Change on Make), X for the card's list and the tabs'
-shoulders. Under touch there is no strip, and the home lays out in its
+shoulders, L and R, which type Q and E. Both are shortcuts (§1.6): the
+system menu Start opens carries the card's list too, and up reaches the
+tabs. Under touch there is no strip, and the home lays out in its
 height too; a long press opens the card's list.
 
 **Damage first.** The fullscreen home's band frame (`_band_frame`) hands
@@ -2368,7 +2440,7 @@ root context only. Nothing here invents an invalidation mechanism.
 
 | cache | keyed on | on a change |
 |---|---|---|
-| a bar's strip (`bar_layer._bar_strips`, per bar, `where` and canvas) | the look, the bar's rect, and the value of every widget it holds (the minute, the wifi kind, the zone generation; the depth for `close` moves with a navigation's invalidate) — a bar without the clock keeps its strip on the minute | the strip is re-rendered whole and blitted, but for the fields drawn in a part of it (`bar_layer._KEY_PARTS`: the lent zone, the focus pill, the taskbar chips), which render that part again — the whole strip is one C paint once a minute for the clock, inside the frame-allocation rule `tests/test_frame_alloc.py` holds; idle frames paint nothing |
+| a bar's strip (`bar_layer._bar_strips`, per bar, `where` and canvas; a back-stack kind's strips go when the kind leaves the stack, `BarLayer.drop_left`) | the look, the bar's rect, and the value of every widget it holds (the minute, the wifi kind, the zone generation; the depth for `close` moves with a navigation's invalidate) — a bar without the clock keeps its strip on the minute | the strip is re-rendered whole and blitted, but for the fields drawn in a part of it (`bar_layer._KEY_PARTS`: the lent zone, the focus pill, the taskbar chips), which render that part again — the whole strip is one C paint once a minute for the clock, inside the frame-allocation rule `tests/test_frame_alloc.py` holds; idle frames paint nothing |
 | the home statics and retained stamp (`_statics_key`: size, fs, theme) | plus the content rect and the active tab | one re-stamp; a tab switch is a key change; in motion §8.10's bands paint, at rest the stamp holds |
 | the home's `_lib_cache` | the cart list and cover generation | lives across mode switches; released by the fit-check path after the parked stamps (§8.1) |
 | the taskbar chips (`wm_chrome.chips_gen`) | each chip's window, rect, label, focus and minimised state; a field of the bar strip's key | the strip draws them (its chips' part again); the WM lays the rect of the chips that moved, with their marks' reach, from the strip onto this buffer, the desk's cache and the retained buffers after it, and tells the compositor that rect moved; a frame whose chips stand lays nothing |
@@ -2486,7 +2558,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   `home_ui.tiles`'s `ui.empty`).
 - **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
   "New game" there (`Home.new_card`), makes a new, empty game and opens it in
-  Junior (`Home.new_cart_and_edit`, `moy_carts.new_junior`): the blocks' empty program
+  Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): the blocks' empty program
   and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
   Moy guiding the kid to the game they want to make is #90's.
 - **No larger text; larger touch targets** (owner, 2026-12-04): the preset
@@ -2894,36 +2966,7 @@ keyboard in hand the on-screen keyboard docks under the note (#58,
 
 ## 11. What other systems taught (research, 2026-09-27)
 
-About eighteen systems were studied; the lessons that shaped this doc:
-
-- **Data themes spread; code themes die.** Winamp's classic skins (fixed sprite
-  sheets, a base-skin fallback) and Kaleidoscope's bitmap schemes gathered tens
-  of thousands of community themes. GTK 2 engines, Haiku decorators and Windows XP
-  visual styles (signed, patched around) did not, and a KDE store "global theme"
-  ran a script that deleted a user's files.
-  <https://winampskins.neocities.org/base.html> ·
-  <https://blog.davidedmundson.co.uk/blog/kde-store-content/>
-- **Bevels are a routine, not art.** Windows' `DrawEdge` and Openbox's
-  `raised bevel2 gradient vertical` draw every classic bevel from a few shades.
-  <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-drawedge> ·
-  <http://openbox.org/help/Themes>
-- **A closed parts × states list is the stable contract.** Qt's `QStyle`, Windows'
-  class/part/state and Mac OS 8's Appearance Manager brushes; GTK 3's CSS over
-  internal nodes broke on point releases.
-  <https://doc.qt.io/qt-6/qstyle.html> ·
-  <https://blog.gtk.org/2019/01/21/theme-changes-revisited/>
-- **Pair every background with its text colour** (Windows `HIGHLIGHT` /
-  `HIGHLIGHTTEXT`, Material's `primary` / `onPrimary`, KDE's colour sets).
-  <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsyscolor>
-- **Fallback chains make small themes valid** (KDE to Breeze, Openbox's state
-  chain, the freedesktop icon theme's `Inherits`).
-  <https://develop.kde.org/docs/plasma/theme/>
-- **Absolute coordinates split a catalogue by resolution** (Rockbox needed a
-  rescaler). <https://github.com/TmosDHD/Rockbox-Theme-Rescaler>
-- **Validate before persisting** (a malformed SerenityOS theme survived reboots).
-  <https://github.com/SerenityOS/serenity/issues/4534>
-- **Colours as palette indices, shared as a string** (Picotron's `.theme`, one
-  base64 line on its forum). <https://www.lexaloffle.com/bbs/?pid=144631>
+Moved to `docs/history/theme_research_2026-09-27.md`: about eighteen systems studied (Winamp, GTK, Qt, KDE, Openbox, Rockbox, Picotron and others) and the lessons that shaped the decisions in §1 to §7.
 
 ## 12. Declined
 

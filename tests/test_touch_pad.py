@@ -119,6 +119,52 @@ def test_it_stands_beside_a_full_screen_game_never_over_it(tmp_path):
         assert part[2] >= T.MIN_TAP_MM * per_mm
 
 
+def _faces_held(ws):
+    """Whether moy_tpad holds its faces' block: a face filled into the
+    system canvas answers -1 without one."""
+    cv = ws.sys_canvas
+    return mi.tpad_face(T.F_GROUND, 0, cv._buf, cv._stride, 0, 0) == 0
+
+
+# A game that quits from its own update: its exit runs inside the game
+# layer, as the end of a run in the kernel's front does.
+QUITTER = """
+n = 0
+def _update(dt=None):
+    global n
+    n += 1
+    if n > 12:
+        quit()
+def _draw():
+    cls(1)
+"""
+
+
+def test_a_game_quitting_from_its_frame_keeps_its_faces_given_back(tmp_path):
+    """The run ends inside the frame whose layers it stacked: the dead game
+    composites once more, and that composite lays the pad out again for no
+    game (TouchPad.release)."""
+    ws, drv = _play(tmp_path, title="Quitter", src=QUITTER)
+    tp = ws.tpad
+    assert tp.shows() and _faces_held(ws)
+    _frames(ws, drv, 12)
+    assert ws.cart is None, "the game quit"
+    assert not tp.shows() and not _faces_held(ws), "the faces went with the game"
+    assert tp.fits, "fits keeps whether it stood beside the game"
+
+
+def test_the_games_end_gives_its_faces_back_and_the_next_game_lays_it_again(tmp_path):
+    ws, drv = _play(tmp_path)
+    tp = ws.tpad
+    assert tp.shows() and _faces_held(ws)
+    ws.home.go_home()
+    _frames(ws, drv)
+    assert not tp.shows() and not _faces_held(ws), "the faces went with the game"
+    open_cart(ws, "Moy's Jump")
+    _frames(ws, drv, 4)
+    assert tp.shows() and _faces_held(ws), "laid out and faced again"
+
+
 def test_a_key_hides_it_and_a_touch_brings_it_back(tmp_path):
     ws, drv = _play(tmp_path)
     tp = ws.tpad

@@ -75,9 +75,10 @@ chip changes.
   (`native/moy_net/moy_page.h`, THE LOADER;
   `docs/web_console_online_2026-11.md` §3), a page of a few KB in the image
   that boots the pack whose whole-file digest the image names, from the
-  browser's cache or a mirror (os.moybyte.com, and a worktree build's
-  `serve.py` first), so a page load costs the board the loader and `/sync`,
-  not the pack. The board asks its release for no add-on
+  browser's cache or a mirror (os.moybyte.com, and a local build's
+  machine first: `tools/packsrv/README.md`, whose user unit serves every
+  local build's pack on port 8321 while `serve.py` does not), so a page load
+  costs the board the loader and `/sync`, not the pack. The board asks its release for no add-on
   (`zero_host.make_addon` is None where `moy_web.online()`).
 - **The fast console: its page over https, on demand.** iOS runs a page
   that came from a plain-http address with no JIT, in every browser there,
@@ -108,7 +109,7 @@ chip changes.
   - **A mirror must be https.** From the fast console the loader cannot
     fetch an `http://` mirror (mixed content), so it boots from
     os.moybyte.com, which holds the published packs, or the browser's cache.
-    A worktree build's `serve.py` mirror is http: a dev image needs an https
+    A local build's mirror on this machine is http: a dev image needs an https
     mirror named in its build (`MOYBYTE_WEB_MIRRORS`) for a phone.
   - **When the door closes** (a phone locked past the grace, a reboot), the
     page cannot fall back to http: it says "The fast console closed" and

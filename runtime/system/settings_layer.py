@@ -118,6 +118,13 @@ def _gate_crisp_scale(ws):
     return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
 
 
+def _gate_usb_pad(ws):
+    """USB GAMEPAD where the USB host's port is the dev channel's
+    (`ws.usb_gamepad`, device/wire_input.py); a P4 reads its pads from the
+    start and has none."""
+    return getattr(ws, "usb_gamepad", None) is not None
+
+
 SETTINGS_TOGGLES = (
     # STEADY (#217): the tick model's one knob. A GAME's logic always runs at
     # its declared rate; its draw runs on an integer divisor the Player picks
@@ -157,6 +164,13 @@ SETTINGS_TOGGLES = (
     # play-then-read-diag.log workflow. Crash/cart-exit flushes stay
     # unconditional either way (the safety net).
     ("diag_sd", "DIAG SD LOG", False, "set_diag_sd", None, None),
+    # USB GAMEPAD (runtime/system/usb_gamepad.py): a pad on the USB port of a
+    # board whose port is its dev channel (the S3 handhelds), the serial
+    # console gone while it is on. Its setter keeps no copy, so every start
+    # comes up OFF (the PHY is the dev channel's at a start) and the boot
+    # apply and a page's sync turn nothing on. A row of General's, under
+    # USB drive.
+    ("usb_pad", "USB GAMEPAD", False, "set_usb_pad", _gate_usb_pad, None),
     # BOOT ANIMATION: the start's animation and its chime (native/moy_kernel/
     # moy_boot.h's THE BOOT ANIMATION; the browser page's too). Default ON;
     # OFF, first light draws the still logo. A row of General's, after its
@@ -170,7 +184,7 @@ SETTINGS_TOGGLES = (
 # row tuples keep their keys and words).
 _SAY = {"WIFI": "Wi-Fi", "FONT SIZE": "Text size", "UPDATE FW": "Update from SD card",
         "DIAG SD LOG": "Diag SD log", "UPGRADE C6 RADIO": "Upgrade C6 radio",
-        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive"}
+        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad"}
 
 
 _SAID = {}                    # label -> its words, made once
@@ -570,7 +584,7 @@ class SettingsLayer(Layer):
             self.bt_devices = list(svc.settings_devices())
         except Exception as exc:  # noqa: BLE001 -- Settings must stay usable
             self.bt_devices = []
-            self.bt_msg = ("Bluetooth error: " + str(exc))[:40]
+            self.bt_msg = ("Bluetooth stopped: " + str(exc))[:40]
             return (False, "error", None, None, self.bt_msg)
         if self.bt_sel >= len(self.bt_devices):
             self.bt_sel = max(0, len(self.bt_devices) - 1)
@@ -579,7 +593,7 @@ class SettingsLayer(Layer):
             if not status[0]:
                 self.bt_msg = "Bluetooth input is off."
             elif status[4]:
-                self.bt_msg = ("Error: " + str(status[4]))[:40]
+                self.bt_msg = ("Didn't connect: " + str(status[4]))[:40]
             elif state == "ready":
                 self.bt_msg = "Connected and saved."
             elif state == "scanning":
@@ -630,7 +644,7 @@ class SettingsLayer(Layer):
                 else:
                     self.bt_msg = "Couldn't pick it: forget one first."
         except Exception as exc:  # noqa: BLE001
-            self.bt_msg = ("Bluetooth error: " + str(exc))[:40]
+            self.bt_msg = ("Bluetooth stopped: " + str(exc))[:40]
         self._bt_state = None
         self.ws.mark_dirty()
 
@@ -716,7 +730,7 @@ class SettingsLayer(Layer):
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
             self.wifi_nets = []
-            self.wifi_msg = ("Scan failed: " + str(exc))[:34]
+            self.wifi_msg = ("Can't scan: " + str(exc))[:34]
         self.wifi_scanning = False
         if self.wifi_sel >= len(self.wifi_nets):
             self.wifi_sel = max(0, len(self.wifi_nets) - 1)
@@ -821,7 +835,7 @@ class SettingsLayer(Layer):
             self.wifi_known = list(w.known())
             self.wifi_msg = ("Saved " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
-            self.wifi_msg = ("Save failed: " + str(exc))[:34]
+            self.wifi_msg = ("Can't save: " + str(exc))[:34]
         self.ws.mark_dirty()
 
     def _wifi_join(self, ssid, pw, locked):
@@ -886,7 +900,7 @@ class SettingsLayer(Layer):
             self.wifi_known = list(w.known())
             self.wifi_msg = ("Forgot " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
-            self.wifi_msg = ("Forget failed: " + str(exc))[:34]
+            self.wifi_msg = ("Can't forget: " + str(exc))[:34]
         ws.mark_dirty()
 
     def _wifi_cancel(self):

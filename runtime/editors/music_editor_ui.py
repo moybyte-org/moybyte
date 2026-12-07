@@ -22,8 +22,10 @@ pane, the page of `runtime/editors/editor_sound.py`, which `SoundPane`
 hosts. Both draw with `music_view.MusicView`.
 
 One instance lives on Workstation (`ws.music_ui`), with a back-reference to
-it for the cart's audio session and `save_sounds`. Home.go_home() does
-not reset musicedit/music_preview. Ctrl+Z/Ctrl+Y walk the editor's undo."""
+it for the cart's audio session and `save_sounds`. Going home lets it go
+(`Workstation.release_editor`), its preview stopped and its microphone
+released; a windowed tier keeps it, musicedit and music_preview as they
+were. Ctrl+Z/Ctrl+Y walk the editor's undo."""
 
 from editors_music import MusicEditor
 from audio import MusicTrack, SFX, note_to_freq, CLIP_RATE
@@ -179,6 +181,12 @@ PIANO = {"z": 0, "s": 1, "x": 2, "d": 3, "c": 4, "v": 5, "g": 6, "b": 7, "h": 8,
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
 _NO_CHIPS = ("", [], "", 0, 0, 32, 0)
+
+
+def _page_unit(fs):
+    """The page's unit at font scale `fs`: 1 on the desk, else the font
+    scale (a canvas's h= and a button's w= are multiplied by it)."""
+    return 1 if _layout_base.metric_class() == _layout_base.DESK else fs
 HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
@@ -943,7 +951,8 @@ class _Music(_ClipHost):
 class MusicEditorUI(_Music):
     """The music editor's UI: the host of the handheld page, the keys and
     the preview. One instance lives on Workstation (`self.music_ui`), built
-    once in Workstation.__init__; `ws.music_ui.build()` is called lazily
+    at its first use and let go as the Editor is left
+    (`Workstation.release_editor`); `ws.music_ui.build()` is called lazily
     from `set_menu_view("music")` the first time a cart's music editor is
     opened."""
 
@@ -1092,8 +1101,10 @@ class MusicEditorUI(_Music):
         it moved."""
         me = self.musicedit
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
+        # the canvases' h= in the page's unit, which the engine multiplies by
+        pu = fs // _page_unit(fs)
         if me is None:
-            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * fs, "", 24 * fs, [], "", 12,
+            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * pu, "", 24 * pu, [], "", 12,
                     [], "", 0)
         else:
             th = self.ws.theme_colors
@@ -1113,8 +1124,8 @@ class MusicEditorUI(_Music):
                 grid, grid_at, rh = self._grid_rows(me)
             hints = self._hints(me)
             vals = (False, self._empty(me), clip, clip_record.can_record(), self.music_preview is not None,
-                    bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * fs,
-                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid)
+                    bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * pu,
+                    step, 24 * pu, grid, grid_at, rh, hints) + self._names(me, grid)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -1139,7 +1150,8 @@ class MusicEditorUI(_Music):
         n = me.slot_count() if song else len(me.bank.sfx)
         at = (me.slot if song else me.sfx_idx) // k
         # in the page's unit: a labelled button's natural width is its word's in the UI font and 28
-        hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui")) // fs) + 28
+        hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui"))
+               // _page_unit(fs)) + 28
         made = (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx, me.track_idx, n, flash, k, ph,
                 th.get("surface_light", False), hw)
         got = self._parts.get("chips")
@@ -1717,8 +1729,8 @@ class SoundPane(_Music):
         then Space plays the song from the slot's row (a sound alone: hears
         it), Shift+F10 the slot menu, PgUp and PgDn the slot before and
         after, Ctrl+Up and Ctrl+Down the lane, `,` and `.` the wave, + and
-        - the volume, F the next effect, Backspace takes the step's note
-        off, L the loop, F2 renames. In the Music pane the keyboard's piano
+        - the volume, F the next effect, Del takes the step's note off
+        (Shift+Del the step), L the loop, F2 renames. In the Music pane the keyboard's piano
         rows type notes (`PIANO`: Z to M an octave from the cursor's, Q to
         U the one over it) at the cursor's step, Shift+Enter inserts a
         step, Shift+Delete deletes the marked run of steps, Ctrl+C and
@@ -1764,7 +1776,7 @@ class SoundPane(_Music):
             self.type_note(me, PIANO[ch])
         elif notes and shift and code in _ENTERS:
             self.edit(me.insert_step)
-        elif notes and shift and code in (0x7F, 0x08):
+        elif notes and shift and code == 0x7F:
             self.edit(me.delete_steps)
         elif code in (_PGUP, _PGDN):
             d = -1 if code == _PGUP else 1
@@ -1800,7 +1812,7 @@ class SoundPane(_Music):
             self.edit(lambda: me.set_fx((f + 1) % 8))
         elif ch == "r" and not notes:
             self.edit(me.toggle_rest)
-        elif code == 0x08:
+        elif code == 0x7F:
             st = me.cur_step()
             if st is None or st[0] < 0:
                 return False

@@ -100,44 +100,27 @@ parser and response writer under them are the native `moy_net`. This is the boar
 -- `moy_webhost` is a transport in front of these two files."""
 
 [[modules.shared.group]]
-files = ["moy_carts.py", "moy_store_base.py", "moy_seed.py", "moy_docs.py", "moy_pack.py",
-         "moy_backup.py", "moyimg.py", "cart_listing.py"]
+files = ["moy_store_base.py", "moy_seed.py", "moy_docs.py", "moy_backup.py", "cart_listing.py"]
 why = """
-THE ZERO SUPPORTS ALL FEATURES (owner call 2026-08-25), and this pair is what
-that call bought. `moy_sync.file_kinds()` asks the store module for the
-user-files kinds and files_root (the on-card layout's, `moy_store_base`)
-before it will serve GET /files.json or apply a v2 files batch; with no store
-module it answers None, which every caller reads as REFUSE -- so without these
-the kid's drawings simply do not travel, silently. `moyimg` is `moy_carts`' own
-import (the .moyimg codec).
+THE ZERO SUPPORTS ALL FEATURES (owner call 2026-08-25), and these are the
+store's leaves that call reaches: `moy_store_base` (the on-card layout, whose
+shared folders and files_root `moy_sync` serves GET /files.json and applies a
+v2 files batch by), `moy_seed` (`seed_packed()`, which inflates the PACKED
+roster this board's build bakes into `carts_data.py`, see `[modules] keep`:
+the same seed every console board seeds with, one cart at a time behind a
+decoder; the format door and the removal record), `moy_docs` (the system
+document beside the carts), `moy_backup` (the store's backup archive, which
+the format door writes before a step) and the leaf `cart_listing` (how a
+manifest's description, genre and tags read, SPEC.md 3.7).
 
-`moy_carts` earned a second job here on 2026-08-30: `seed_packed()`, which
-inflates the PACKED roster this board's build bakes into `carts_data.py` (see
-`[modules] keep`). It is the same `seed_builtins` every console board seeds
-with, one cart at a time behind a decoder, so this board gained a first-boot
-store without gaining a second copy of the seed rules.
-
-`moy_carts` is an umbrella over modules of its own -- `moy_store_base`
-(the on-card layout), `moy_seed` (the seeders), `moy_docs` (the WiFi, system
-and achievements documents beside the carts), `moy_pack` (the `.moy` archive
-and adopt), `moy_backup` (the store's backup archive, which the store's
-format door writes before a step) and the leaf `cart_listing` (how a manifest's description, genre
-and tags read, SPEC.md 3.7) -- imported and re-exported, so the umbrella
-cannot load without them. The user-files layer behind its
-other names (list, save, the trash, the sidecars) is native/moy_store's, built
-with `moy_app`, which this board denies: it syncs the shared folders of `files/` by path and
-runs no app that edits one."""
-
-[[modules.shared.group]]
-files = ["moy_journal.py"]
-why = """
-The store-of-record journal. This board TAKES browser pushes, so this board is
-where their undo history has to live -- there is one durable journal per cart,
-where the cart durably lives, which is the owner call the whole sync design
-rests on (see moy_sync's docstring). Verified on this board 2026-08-25: two
-carts pushes left a real journal/ with per-commit snapshots, and
-journal_undo/journal_redo walked the live main.py between two browser-era
-commits."""
+The umbrella `moy_carts` and the leaves only it imports (`moy_pack`, `moyimg`,
+`moy_journal`) stay out: they are a console's editor, shelf and on-glass undo,
+and every module this board runs imports the leaf a name lives in. The
+journal of a browser's push is the kernel's (`sync_apply`, which writes the
+#111 commit in C), so the store of record keeps its undo history here with no
+Python behind it. The user-files layer (list, save, the trash, the sidecars)
+is native/moy_store's, built with `moy_app`, which this board denies: it syncs
+the shared folders of `files/` by path and runs no app that edits one."""
 
 [[modules.shared.group]]
 files = ["ticks.py"]
@@ -181,40 +164,6 @@ no lease and announces nothing of its own (`wifi_hold` is None in the
 radio go after a session's `passwd -d`, has nothing to let go here."""
 
 # What is DECLARED ABSENT rather than merely unlisted -----------------------
-
-[[modules.shared.lazy]]
-module = "blocks"
-why = """
-`moy_carts.save_blocks()` reaches the block compiler through a real
-try/except-ImportError LADDER (`import blocks` / `from runtime import blocks`),
-so the staging-closure suite would call it mandatory and be right to, on any
-board that can reach that function. Its only callers are the block editor's UI
-(`block_editor_ui.save_blocks`) and the Editor app, and this board freezes
-neither -- it has no console at all. Declared here rather than staged because
-`blocks.py` is 95KB of source that would ride BOTH OTA slots to serve a code
-path nothing on this board can call. This is the same decision `provision.sh`
-carried in a comment from 2026-08-25; it moves here because this file is now
-the declaration and a comment in a shell script is not."""
-
-[[modules.shared.lazy]]
-module = "cover_png"
-why = """
-`moy_carts.decode_cover()`/`encode_cover()` reach the cover reader through the
-same kind of ladder (`import cover_png` / `from runtime import cover_png`), and
-their only caller is Paint, opening and saving a cart's cover.png -- which this
-board does not freeze, having no console. The covers themselves are served as
-the files they are; the browser console decodes them."""
-
-[[modules.shared.lazy]]
-module = "ssh_service"
-why = """
-`moy_webhost.make_webhost()` reads a console's sign-in folder through
-`ssh_service.system_dir` (the one place that names it, beside the password
-`passwd` writes), in a ladder like the two above. Its only callers are the
-console boards' runtimes: this board builds its WebHost in `zero_host.serve`
-with its own folder and runs no SSH server, so the 10 KB module stays out."""
-
-# ---------------------------------------------------------------------------
 
 [modules.device]
 source   = "device"
@@ -526,6 +475,13 @@ why = """
 The SPI-panel backend of the S3 handhelds. This board has no panel."""
 
 [[native.shared.deny]]
+module = "moy_usb"
+why = """
+The USB host (native/moy_usb): its pads and keyboards are a console's input,
+and this board has none (moy_input is denied); its USB is the cable the
+browser provisions it over."""
+
+[[native.shared.deny]]
 module = "moy_usbdisk"
 why = "No card: the store is the internal flash, and USB is the board's link."
 
@@ -738,7 +694,7 @@ The store's native index (moy_index.h): the slot table a console's shelf, the
 launcher and the Settings lists query by title and kind. This board draws no
 shelf and answers no query -- its store is read by the browser console, which
 keeps its own index, and served as files -- and nothing it freezes imports the
-module (`moy_carts` reaches the store through `moy_store`, which this board
+module (the store's leaves reach it through `moy_store`, which this board
 takes). The handle table the index shares is `moy_spine`'s and stays, because
 the kernel's route tables and string table are built on it."""
 

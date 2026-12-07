@@ -237,6 +237,7 @@ class Engine(S.Builder):
         self.pages = self.pages[:1]
         self.openers = []
         self.shown_due = False
+        self.arg_due, self.page_rows = None, {}
         self._ui.reset()
         self.root = None
         self.want_focus = None          # a fresh visit: no focus, cur or row order carried over
@@ -256,9 +257,13 @@ class Engine(S.Builder):
         self.root = None
 
     def forget(self):
-        """Everything the page holds for a visit let go (the C engine's store
-        too): as `close` here."""
+        """Everything the page holds let go: its built tree, its decoded
+        pictures (the picture engine is made again at the next picture a
+        frame draws), and the C engine's store too."""
         self.close()
+        pics, self.pics = self.pics, None
+        if pics is not None:
+            pics.release()
 
     _started = False        # the frame's start ran in its hosted phase
 
@@ -476,14 +481,22 @@ class App(AppLayer):
     def close(self):
         self.engine.close()
 
+    def content(self, cv, win=None):
+        """The rect of canvas `cv` the page draws in: under the bar, where
+        the app has the whole screen; `win` the surface's `windowed()` where
+        the caller read it already (the frame reads each row once)."""
+        fs = max(1, getattr(cv, "font_scale", 1))
+        if win is None:
+            win = self._surf.windowed()
+        cs = max(fs, self._surf.chrome_scale() or fs)
+        return content_of(cv.w, cv.h, 0 if win else bar_rows(cs))
+
     def draw(self, dt):
         cv = self._surf.canvas()
         th = self._theme.colors()
         desk = metric_class() == DESK
         win = self._surf.windowed()
-        fs = max(1, getattr(cv, "font_scale", 1))
-        cs = max(fs, self._surf.chrome_scale() or fs)
-        content = content_of(cv.w, cv.h, 0 if win else bar_rows(cs))
+        content = self.content(cv, win)
         ground_round(cv, content, th["panel"])
         self.engine.hosted(dt, cv, th, content, desk)
         self.engine._ui.begin(cv, th, content, desk, win)
@@ -497,6 +510,9 @@ class App(AppLayer):
 
     def page_host(self):
         return self.engine._ui
+
+    def takes_char(self, ch):
+        return self.engine.takes_char(ch)
 
     _on_canvas = False          # the last secondary press was a canvas's "menu" event
 
@@ -516,6 +532,9 @@ class App(AppLayer):
             return False
         self.engine._ui.press_end()
         return True
+
+    def pad_roles(self):
+        return self.engine.pad_roles()
 
     def moved(self):
         """The page owes a frame (its band drawn before its focus landed): a

@@ -131,6 +131,13 @@ class Layer:
         h = self.page_host()
         return None if h is None else h.ctx
 
+    def takes_char(self, ch):
+        """Whether a key typing byte `ch` is the surface's own outside text:
+        an action of its page names it (`chars=`). Backspace is back
+        wherever no text is typed but on a surface that takes it
+        (`InputRouter._backspace`): Calc's digit delete."""
+        return False
+
     def typing(self):
         """Whether the surface takes typed bytes: by default, a field focused
         on its page (`ui_draw.app_typing`)."""
@@ -204,6 +211,14 @@ class Layer:
         """The menu of what has focus, a press held on it (a long press's)
         ending untapped where one opened: True where one opened."""
         return False
+
+    def pad_roles(self):
+        """What only a pad's X and Y (as its band names them) or its
+        shoulders reach on it now: ((words, run), ...), `run` doing what
+        the button does. The system menu offers each as a row, so the
+        minimum controller (the d-pad, A, B and Start) reaches them too
+        (#77)."""
+        return ()
 
     def moved(self):
         """Whether what it shows moved on its own since it drew (an async
@@ -289,8 +304,15 @@ class _PlayerLayer(Layer):
         a game's trackball is its pointer."""
         return self.ws.run.player.face.ball_steps()
 
+    def pad_roles(self):
+        return self.ws.run.player.face.pad_roles()
+
     def typing(self):
         return self.ws.run.player.face.typing()
+
+    def takes_char(self, ch):
+        tree = self.ws.run.player.tree
+        return tree is not None and tree.engine.takes_char(ch)
 
     def typing_ctx(self):
         """The context of the page the run's field types on (the on-screen

@@ -42,6 +42,7 @@ sys.path.insert(0, str(ROOT / "runtime"))
 sys.path.insert(0, str(ROOT / "firmware" / "web_runner"))
 
 import moy_webhost                                                # noqa: E402
+import console_webhost as cw                                      # noqa: E402
 import update_ui                                                 # noqa: E402
 import update_link                                               # noqa: E402
 import zero_host                                                 # noqa: E402
@@ -565,7 +566,7 @@ def test_a_console_with_glass_hands_the_glass_back(tmp_path):
     """
     board_ws = host_app.build_workstation(str(tmp_path / "board"))
     board_ws.updater = _FakeOta(MANIFEST)
-    board = moy_webhost.ConsoleUpdate(board_ws)
+    board = cw.ConsoleUpdate(board_ws)
     link = _Link(board)
     ws = _ws(tmp_path, link.remote)
     assert link.remote.screen() is True

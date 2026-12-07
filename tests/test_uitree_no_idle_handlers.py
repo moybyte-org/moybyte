@@ -346,8 +346,9 @@ def test_a_slider_drag_runs_its_hook_only_where_the_value_moves(tmp_path, size):
 def test_a_theme_switch_runs_the_handlers_that_read_the_theme(tmp_path, size):
     """Appearance's theme cards: A on another theme runs `use` on its
     frame; the next runs what reads the theme's generation (the rows'
-    `fill`, and on the desk the icon column's `put`), once; the frames after
-    run nothing."""
+    `fill`, and on the desk the icon column's `put`), once, the desk's
+    column first as the desk draws under the window; the frames after run
+    nothing."""
     g = Glass(tmp_path, size)
     _open(g, "appearance")
     app = g.ws.app("appearance")
@@ -361,7 +362,7 @@ def test_a_theme_switch_runs_the_handlers_that_read_the_theme(tmp_path, size):
     g.drv.press("a")
     ran = [g.frame() for _ in range(3)] + [g.frame(dirty=True) for _ in range(3)]
     assert g.ws.look.theme_name == other
-    assert ran == [["use"], ["fill"] + (["put"] if g.desk else []), [], [], [], []], ran
+    assert ran == [["use"], (["put"] if g.desk else []) + ["fill"], [], [], [], []], ran
 
 
 # -- Settings' rows: their read ------------------------------------------------------
@@ -446,15 +447,14 @@ def test_settings_rows_run_no_handler_on_a_still_frame(tmp_path, size):
 @pytest.mark.xfail(strict=True, reason="#84: the Editor's head row writes the console's values "
                    "into its state at each pass of its bar zone (EditorApp._head_write)")
 def test_a_bar_zone_pass_with_nothing_moved_runs_no_head_feed(tmp_path):
-    """The desk's Config tab under the keys: the first key re-renders the
-    bar (its hints are the keys' now), which lays the head row out again
-    with nothing it shows moved."""
+    """The desk's Config tab: the clock's next minute re-renders the bar,
+    which lays the head row out again with nothing it shows moved."""
     g = Glass(tmp_path, "p4")
     _open(g, "config")
     ui_draw.input_kind("keys")
     g.frame(dirty=True)
-    g.drv.press("down")
-    assert HEAD not in g.frame()
+    g.ws.bar_layer.clock_text = lambda: "10:31"
+    assert HEAD not in g.frame(dirty=True)
 
 
 @pytest.mark.xfail(strict=True, reason="#84: the Config tab's host feeds the value its card "

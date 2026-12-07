@@ -204,7 +204,7 @@ import app_perms as _perms
 from editor_handle import EditorHandle, TooLarge
 # What the Player decides about a cart (player_fit) and its diagnostics
 # (player_diag), imported by name so a call costs what it did in this file.
-from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, RUNTIME_NAMES, _compiled,
+from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbound_hint, RUNTIME_NAMES, _compiled,
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
                         _cart_missing, _import_retyped, _out_of_memory, _lua_err_text,
@@ -216,8 +216,9 @@ from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 
 # Compiled-code cache (#66 exec-arena fix, see Player.start): one entry per
 # cart, keyed by the source's (len, hash) -- so the native emitter runs once
-# per source VERSION, not once per PLAY. Module-level: survives Player runs,
-# dies with the VM (exactly the arena's own lifetime).
+# per source VERSION while its machine code is in the arena. It lives exactly
+# as long as the arena's blobs: emptied with them where a front run ends with
+# no running set (Player._release_native_code) and at a compile miss.
 _CODE_CACHE = {}
 
 
@@ -408,6 +409,7 @@ class Player(PlayerDiag):
         self._ui_close = face.close
         self._ui_still = face.still
         self._ui_unchanged = face.unchanged
+        self._take_pad = face.take_pad
         self._resume_from_front = pace.resume_from_front
         self._front_again = pace.front_again
 
@@ -645,6 +647,7 @@ class Player(PlayerDiag):
         line = self._map_crash_line(_exc_cart_line(exc))
         if line is None and hook is not None:
             line, self.cart_error = _hook_where(self.cart_error, hook, src)
+        self.cart_error = _unbound_hint(self.cart_error, src, line)
         return line
 
     def _map_crash_line(self, line):
@@ -822,6 +825,10 @@ class Player(PlayerDiag):
         # A cart-supplied palette (spec 2.2) dies with its run -- the system
         # surfaces underneath get the default table back.
         self._restore_palette()
+        # ...and the touch pad it stood beside: its faces' memory goes.
+        tp = getattr(self.ws, "tpad", None)
+        if tp is not None:
+            tp.release()
         ns = self.ns
         # Was there a world to drop? The collect below and the exit diags are
         # for the heap a RUN leaves behind; go_home reaches here from the desk
@@ -896,8 +903,26 @@ class Player(PlayerDiag):
                 pass
             self._diag_frag(big)   # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
+            self._release_native_code()
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
+
+    def _release_native_code(self):
+        """The esp32 port's exec arena given back as the front run ends with
+        no running set (#91): its blobs are PSRAM on an ESP32-S3 that has it
+        (tools/patch_native_code_psram.py) and internal SRAM on a board
+        without, the dead run's machine code is all they hold, and kept to the
+        next compile miss they were held at the desk. The cache
+        goes with them (its code objects run those blobs), so playing the same
+        cart again compiles it again. With a running set beside the front, or
+        for a run that is not the front, other worlds' code is in the arena and
+        nothing is given back (the compile miss's rule)."""
+        procs = getattr(self.ws, "procs", None)
+        if (procs is not None and procs.list) or getattr(self.ws, "run", None) is not self.run:
+            return
+        if _CODE_CACHE:
+            _CODE_CACHE.clear()
+            _free_native_code()
 
     def _maybe_diag_slow_logic(self, upd_us, render_us, audio_us):
         # Microseconds since 2026-08-14 (see the note at the call site); the gate
@@ -1584,20 +1609,19 @@ class Player(PlayerDiag):
         code = None
         t3 = _ticks_ms()
         # #66 THE repeat-run cliff fix (glass-fingerprinted 2026-07-11): the esp32
-        # port's exec arena (esp_native_code_commit, MALLOC_CAP_EXEC internal
-        # IRAM) is a GROW-ONLY list -- every @micropython.native compile leaks its
+        # port's exec arena (esp_native_code_commit: PSRAM on an S3 with it,
+        # internal SRAM without) is a GROW-ONLY list -- every @micropython.native compile leaks its
         # machine-code blobs until soft reset. Recompiling the SAME source on
         # every PLAY (the kid's edit->PLAY->edit loop!) exhausted it in ~5 runs of
         # a heavy cart; the emitter then died on a ~300-byte MemoryError and the
         # silent bytecode fallback HALVED the cart's logic speed ("the floor",
         # logic 6.5 -> 13-17ms; nfail= in RUNSTART names it). So compile ONCE per
-        # (cart, source version): the cache key is the source's (len, hash) and
-        # re-PLAYs of unchanged source re-exec the SAME code object -- its blobs
-        # are immortal in the arena anyway, so reuse costs nothing and saves the
-        # ~110-210ms recompile per PLAY too. An EDIT legitimately recompiles (new
-        # hash -> one new blob-set; the old one still leaks -- the arena has no
-        # free -- so a marathon edit session can still exhaust it, but at the
-        # per-edit rate instead of the per-PLAY rate; the fallback stays graceful).
+        # (cart, source version) while its blobs are in the arena: the cache key
+        # is the source's (len, hash), and a start of unchanged source with the
+        # arena still holding it (a run beside a running set) re-execs the SAME
+        # code object. A front run's end with no running set gives the arena
+        # and the cache back (_release_native_code), so the next PLAY compiles
+        # again. An EDIT recompiles (new hash -> one new blob-set).
         _ckey = project.cart.get("path") or id(project.cart)
         _csig = (len(src), hash(src))
         _hit = _CODE_CACHE.get(_ckey)
@@ -2012,7 +2036,8 @@ class Player(PlayerDiag):
                     _steps(ws.input, s, 0)
                     _ui_draw._C.api_run_steps(s[0], s[1])
                     inp = ws.input              # the pad's X and Y, which no cart reads: the page's roles'
-                    _ui_draw._C.api_run_pad((1 if inp.pressed("x") else 0) | (2 if inp.pressed("y") else 0))
+                    _ui_draw._C.api_run_pad((1 if inp.pressed("x") else 0) | (2 if inp.pressed("y") else 0)
+                                            | self._take_pad())     # (and the ones the system menu pressed)
                 if self.ui is not None and lua is None:
                     self._ui_begin(ws, render)
                 elif (lua is not None and getattr(ws.input, "last_key", 0) == _ui_draw.KEY_PASTE

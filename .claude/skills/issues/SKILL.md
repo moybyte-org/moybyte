@@ -12,10 +12,12 @@ commit or a chat resolves with no network. `make sync-issues` (`glab`, signed
 in) wipes and rewrites it, so a stale copy cannot survive; never hand-edit it.
 
 - **Which issue a number means.** GitHub flagged moybyte-org on 2026-11-28,
-  and its issues are frozen in `docs/history/github_issues_2026-11-28/`
-  (its README); GitLab numbers from #1 again. A bare `#N` written before
+  and its issues are frozen in the one file
+  `docs/history/github_issues_2026-11-28.md` (its top says how it is laid
+  out); GitLab numbers from #1 again. A bare `#N` written before
   2026-11-29 — most of the tree, CLAUDE.md's `#66`, `#77` and `#158`
-  included — is GitHub's and resolves in the archive. Text written since
+  included — is GitHub's and resolves there: `grep -n "^## GitHub issue 77 "` finds its
+  section. Text written since
   cites one as "GitHub issue N" and keeps `#N` for GitLab's. Work still
   open on a GitHub issue goes on as a new GitLab issue that names it; the
   archive is never edited.

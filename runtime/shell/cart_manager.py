@@ -343,7 +343,7 @@ class CartManager:
                 lambda: moy_catalogue.new(ws.carts_root, ns=self._ns(), junior=junior))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte new cart failed:", exc)
-            self._say_if_full(exc, "CAN'T MAKE")
+            self._say_if_full(exc, "Can't make")
             return None
         if new:
             _perms().made_here(ws, new)
@@ -365,7 +365,7 @@ class CartManager:
                 sel["h"], ws.carts_root, ns=self._ns()))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte duplicate failed:", exc)
-            self._say_if_full(exc, "CAN'T COPY")
+            self._say_if_full(exc, "Can't copy")
             return None
         if not made:
             return None

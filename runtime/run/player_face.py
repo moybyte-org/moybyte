@@ -76,6 +76,7 @@ class AppFace:
         self._cls = None
         self._bg = None
         self._bg_on = False
+        self.pad = 0                  # X and Y the system menu pressed, for the run's next frame
 
     def reset(self):
         """The run's frame of `ui` verbs ends: a start, an exit."""
@@ -461,6 +462,34 @@ class AppFace:
         self._owe = max(self._owe, 1)
         self.pl.ws.defer(lambda: tree.engine.role("menu") and h.press_end(), toast=False)
         return True
+
+    def pad_roles(self):
+        """The running app's band's X and Y as ((words, run), ...)
+        (`Layer.pad_roles`): a Python app's page presses them on its engine,
+        a Lua or compiled app's on its run's next frame (`pad`)."""
+        pl = self.pl
+        if not pl._tool:
+            return ()
+        tree = pl.tree
+        if tree is not None:
+            return tree.engine.pad_roles()
+        if getattr(pl, "lua", None) is None:
+            return ()
+        got = _ui_draw._C.api_run_hints()
+        if not got:
+            return ()
+        return tuple((w, lambda b=bit: self._press(b)) for w, bit in _ui_draw.pad_roles(got.split("\n")[:-1]))
+
+    def _press(self, bit):
+        self.pad |= bit
+        self._owe = max(self._owe, 1)
+
+    def take_pad(self):
+        """The X and Y the system menu pressed since the run's last frame,
+        handed to its next one once."""
+        pad = self.pad
+        self.pad = 0
+        return pad
 
     def back_offered(self):
         """Whether a UI tree app's declared back is on offer, a page of its

@@ -11,6 +11,11 @@ with a switch that is kept across a reboot.
   switch is the scheduler's choice (`scheduler.py`, ON AND OFF). With no
   choice kept, the row reads on while the service runs or its manifest
   starts it at boot.
+- On a page a Zero serves, that Zero's apps' services too, whatever this
+  page has of their devices (`scheduler.board_takes`): the page is the
+  Zero's only screen, so the choice crosses to the Zero
+  (runtime/carts/moy_sync.py's HEADLESS_KEYS), which starts or stops the
+  service itself (device/zero_svc.py); this page starts none the Zero runs.
 
   listed(ws)          the rows: id, group, title, line, need, on
   turn(ws, sid, on)   one switched, kept, and started or stopped now
@@ -26,6 +31,7 @@ CONSOLE, APPS = "Console", "Apps"
 SSH_LINE = "The console's shell from a computer on your network: ssh %s.local"
 SSH_NEEDS = "It needs the console password: turning it on asks for one."
 APP_LINE = "Keeps %s working with its window closed."
+BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
 
 
@@ -43,15 +49,15 @@ def _app_carts(ws):
             continue
         if have is None:
             have = app_perms.services(ws)
-        if app_perms.lacking(cart, have) is not None:
+        if app_perms.lacking(cart, have) is not None and not _sched.board_takes(cart):
             continue
         out.append((_sched.service_name(cart), cart))
     return out
 
 
-def _running(name):
+def _running(name, cart):
     p = _sched.SCHED.find(name)
-    return p is not None and p.state != _sched.STOPPING
+    return (p is not None and p.state != _sched.STOPPING) or _sched.on_board_now(cart)
 
 
 def _unasked(ws, cart):
@@ -76,10 +82,13 @@ def listed(ws):
     for name, cart in _app_carts(ws):
         on = _sched.SCHED.choice(name)
         if on is None:
-            on = _running(name) or _sched.wants_autostart(ws, cart)
+            on = _running(name, cart) or _sched.wants_autostart(ws, cart)
         title = cart.get("title") or name
-        rows.append({"id": APP + name, "group": APPS, "title": title, "line": APP_LINE % title,
-                     "need": APP_UNASKED if _unasked(ws, cart) else "", "on": bool(on)})
+        board = _sched.board_takes(cart)
+        rows.append({"id": APP + name, "group": APPS, "title": title,
+                     "line": (BOARD_LINE if board else APP_LINE) % title,
+                     "need": APP_UNASKED if not board and _unasked(ws, cart) else "",
+                     "on": bool(on)})
     return rows
 
 
@@ -88,7 +97,8 @@ def count_on(ws):
 
 
 def turn(ws, sid, on):
-    """Service `sid` switched on or off: kept, then started or stopped now."""
+    """Service `sid` switched on or off: kept, then started or stopped now
+    (a Zero's, by that Zero once the choice reaches it)."""
     if sid == SSH:
         _ssh.switch(ws, on)
         return
@@ -104,7 +114,7 @@ def turn(ws, sid, on):
     S.forgive(name)
     p = S.find(name)
     if on:
-        if p is None:
+        if p is None and not _sched.board_takes(cart):
             _sched.start_cart(ws, cart)
     elif p is not None:
         ws.procs.stop_service(p.pid)

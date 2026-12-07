@@ -606,6 +606,12 @@ static mp_obj_t ui_api_run_page_title(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_page_title_obj, ui_api_run_page_title);
 
+static mp_obj_t ui_api_run_hints(void) {
+    const char *r_ = moy_ui_run_hints();
+    return r_ == NULL ? mp_const_none : ret_str(r_, strlen(r_));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_hints_obj, ui_api_run_hints);
+
 static mp_obj_t ui_api_paste(mp_obj_t a0, mp_obj_t a1) {
     moy_ui_ctx_t *c = ctx_of(a0);
     mp_buffer_info_t text_b;
@@ -1058,6 +1064,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_run_cancel), MP_ROM_PTR(&ui_api_run_cancel_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_back), MP_ROM_PTR(&ui_api_run_back_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_page_title), MP_ROM_PTR(&ui_api_run_page_title_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_hints), MP_ROM_PTR(&ui_api_run_hints_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_paste), MP_ROM_PTR(&ui_api_paste_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_paste), MP_ROM_PTR(&ui_api_run_paste_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_steps), MP_ROM_PTR(&ui_api_run_steps_obj) }, \

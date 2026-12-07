@@ -1,33 +1,18 @@
 # Moybyte shell UX v1 — what the user experiences
 
-**Status:** SHIPPED (2026-07) / CURRENT UX REFERENCE — the shell described here is
-implemented (branch `refactor/shell-ux`), and this doc has been corrected where the
-build deliberately diverged from the original lock: §4 (the maker/player tap-mode was
-RETIRED in favour of the Editor-as-an-app model), §7 (the bar's compact SAVE icon was
-ITSELF retired, #111 -- autosave is the only model now, so there is no persist-now
-affordance left to keep), and §9 (tools/apps run with a minimal bar; text-mode games
-exit via the new `quit()` cart verb). It remains the "what the user experiences"; the
-"how" docs beneath it are
-implemented and archived under `docs/history/` (`shell_ux_technical_plan_v1.md`,
-`shell_layers_refactor_v1.md`, `shell_os_architecture_v1.md`, and
-`shell_architecture_v1.md`, superseded; `runtime/shell/system_api.py` is the authority
-on the cart API's trust level). The shipped module
-map (`runtime/editors/project.py` / `player.py` / `editor_app.py` / `wm.py` + the shrunk
-`Workstation` kernel) lives in `runtime/README.md` and `.claude/rules/shell.md`. This doc deliberately does NOT contain
-module design, migration phases, or code; mechanisms are named only where the UX
-guarantee is meaningless without one.
-**Issues:** #29 (blocks — becomes a graduating Editor tab), #46 (the unified bar —
-becomes the zoned OS shell), #71 (exit/pause — resolved by the taskbar-vs-fullscreen
-split), #55 (Editor/Settings as privileged system carts), #22/#41 (the web view — one
-more window-manager surface), #58 (the P4 "One" — the big-screen presentation), #66
-(the perf guardrails §11 bakes in).
-**Companion docs (the "how", beneath this one — implemented, archived):**
-`docs/history/shell_ux_technical_plan_v1.md` (the staged migration that shipped this
-spec), `docs/history/shell_layers_refactor_v1.md` (the Layer decomposition),
-`docs/history/shell_os_architecture_v1.md` (the capability/syscall boundary; its
-per-surface API track remains open). `docs/history/shell_architecture_v1.md` (privileged
-system carts + layered compositor) is current. The kid-facing cart contract
-(`docs/moy_cart_api.md`) stayed frozen; the one addition is the `quit()` verb (§9).
+**What this is:** the shipped 2026-07 shell's UX reference: what the user
+experiences. It contains no module design, migration phases or code; a mechanism
+is named only where the UX guarantee is meaningless without one. The module map
+is `runtime/README.md` and `.claude/rules/shell.md`; the theme format, the bars
+and modes, the home, scrolling and the text files are
+`docs/theme_and_shell_2026-11.md`; `runtime/shell/system_api.py` is the authority
+on the cart API's trust level, and the cart contract is `docs/moy_cart_api.md`
+(this shell's one addition is the `quit()` verb, §9). Autosave is the only save
+model (§7), the Editor is an app and a tap on a played tab plays (§4), and
+tools and apps run with a minimal bar (§9). The staged plans that built it are
+under `docs/history/` (`shell_ux_technical_plan_v1.md`,
+`shell_layers_refactor_v1.md`, `shell_os_architecture_v1.md`,
+`shell_architecture_v1.md`).
 **One-line thesis:** there are exactly two concerns — *authoring* a cart and *playing*
 a cart — joined by exactly one primitive: `run(cart)` plays until exit and returns
 control to whoever called it. Everything else in the shell is an app the OS runs, and
@@ -110,8 +95,9 @@ compiled (wasm or native) cart, whose trap has no source line behind
 it, the card offers no See why: Restart and Home, and a compiled cart that
 ships `src/` has See the code, its `src/` in the Code tab to read (it is
 rebuilt on a computer, so the tab takes no edit). Every stop card says a
-kid's sentence first and keeps the error exact under Details
-(`runtime/shell/shell_cards.py`). This is still the caller model: the crash path is just one more
+neutral sentence first (what stopped, never whose fault: docs/os_voice_v1.md
+§3.2) and the error exact under it on the desk, under Details on the
+handheld (`runtime/shell/shell_cards.py`). This is still the caller model: the crash path is just one more
 pop, into the one place the fix can happen.)*
 
 ---
@@ -181,6 +167,31 @@ screen. A keyboard with a Super has them: a board's USB or BLE one (a Mac
 keyboard's Cmd is its Super), the host's where its own desktop leaves the
 chord, and a browser page only in its own fullscreen, whose keyboard lock
 takes Super from the OS but on a Mac. The T-Deck has no desk.)*
+
+*(Status 2026-12-06 — THE SCREENS (owner, 2026-12-06): each full-screen app
+is a screen of its own. The desk is screen one, then each full-screen window
+in the order it became one; on a handheld, where every app runs full screen,
+the home and then each running game and app cart (the task manager's runs).
+Super+Left and Super+Right go to the screen before or after, the console's
+key held with a pad's L or R does too (each L or R while it stays held steps
+again, and the key then opens neither the task manager nor the system menu),
+a sideways swipe along the top bar does (never on a game playing full
+screen, which shows no bar), and so does a tap on the bar's indicator, an
+icon a screen with the one that shows marked, which the bar shows with two
+screens or more ahead of its status cluster (a full-screen window's row
+before its buttons) and which is the first to give its room to a zone that
+needs it. The ends do not wrap. On a desk a screen shows by hiding every
+other full-screen window to its chip; on a handheld by switching the running
+set. A P4 slides the two screens across; a handheld, with no room for the
+slide's two frames, cuts. A P4 in console mode has no screens
+(`runtime/shell/screens.py`). The row of a full-screen window stands where
+the bar does: as tall, its icons the bar's (`wm_strip` draws its page as a
+bar there), so the indicator is one size on the desk and in an app. An app
+that opens another from full screen can hand it its screen
+(`WindowedWM.hand_screen`): Projects does so to the Editor it opens, which
+takes Projects' place among the screens, and the Editor's back on its first
+page and its X give the screen back to Projects, on the card it opened
+(owner, 2026-12-06).)*
 
 *(Status 2026-07-31 — PLAY INTENT, #178: `run(cart)` stays one verb, but the
 windowed tier reads WHY it was called to pick the playtest window's default
@@ -279,8 +290,9 @@ hardcoded strip of mode buttons.
   the active tab's chips there for its selected card (§4); Settings
   fills it with its sections. The app owns the pixels and the taps inside the zone;
   the OS owns the zone's existence and bounds.
-- **RIGHT zone = OS-owned system status**: wifi / clock / battery — each tappable,
-  opening its component (the WIFI panel, the calendar, the power rows) as a popover
+- **RIGHT zone = OS-owned system status**: wifi / battery / clock — each tappable:
+  the clock opens the calendar, Wi-Fi and the battery the control center (or,
+  where neither draws a glyph, the control center's own icon), as a popover
   hung from it, in both modes (`docs/theme_and_shell_2026-11.md` §8.6). Apps cannot draw here; the right zone is how the OS stays present
   and trustworthy no matter which app is active.
 - **The bar HIDES entirely while a fullscreen game plays.** The game owns all of
@@ -442,25 +454,32 @@ do the same thing, and on an app's first page they leave it
 (`InputPolicy.back`, one cascade; docs/history/look_2026-10.md step 27a). On the desk the X
 lives only in a window's title strip and closes the window.
 
-| App | Presentation | Exit affordance | BACKSPACE is… |
+| App | Presentation | Exit affordance | BACKSPACE (outside text) is… |
 |---|---|---|---|
-| Launcher (back-stack root) | taskbar | **no back** where it is its mode's floor (nothing beneath it); on the windowed tier's console mode, back → the desk beneath | a plain key |
-| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | a plain key |
-| Editor | taskbar | back → pop back, to where it was opened from | a plain key |
-| Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | a plain key — **delete in the password field just works** |
+| Launcher (back-stack root) | taskbar | **no back** where it is its mode's floor (nothing beneath it); on the windowed tier's console mode, back → the desk beneath | back |
+| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | the focused window's back, which never closes it but where the window was handed a screen (the Editor a full-screen Projects opened: back to Projects) |
+| Editor | taskbar | back → pop back, to where it was opened from | back; the Code tab types |
+| Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | back — **delete in the password field just works** |
 | Running game | fullscreen, on the desk too (§3's 2026-10-31 paragraph) | the console's key (§9a) → the pause menu's Quit → return to caller (§2); a game moved to a desk window also closes by its X | a plain key the game reads |
-| Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | a plain key — delete in text fields |
-| Running tool/app cart | minimal bar (back + title + status) | back → return to caller | a plain key — delete in text fields |
+| Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
+| Running tool/app cart | minimal bar (back + title + status) | back → return to caller | back — delete in text fields |
 
-Why this kills the keyboard special cases: because taskbar apps exit via a **tap**,
-BACKSPACE is never reserved in them — it stays an ordinary key everywhere a taskbar
-exists. The wifi password field gets BACKSPACE=delete **for free**, with zero
-special-casing. This retires the #71 "text-mode TOOL keeps backspace as delete" hack,
-and the whole BACKSPACE pause-screen / double-tap-to-exit lineage that #71 iterated through —
-the interlock that made BACKSPACE precious was the bar being one global mode-machine;
-zone the bar (§5) and the preciousness dissolves.
+**Backspace is back wherever no text is typed** (owner, 2026-12-06), on
+every keyboard, the T-Deck's and a desk's USB or BLE one: the chevron's,
+Esc's and B's step (`InputPolicy.back`, reached from
+`InputRouter._backspace`). Where text is typed (the console's text mode: a
+field's edit, the Code tab, a `textmode(True)` run) it deletes, so the wifi
+password field gets BACKSPACE=delete with no carve-out. The T-Deck, which has
+no Esc, goes back there by Mic+Backspace (`InputRouter._start_step`); a desk
+keyboard keeps Esc. The one exception is a page that takes Backspace itself,
+an action's `chars="\b"` (`Layer.takes_char`): Calc's, where it drops a digit
+on every keyboard and back stays Esc, the chevron, B and the T-Deck's
+Mic+Backspace (owner, 2026-12-06). Files, Notes and My Art move to the Trash
+by Del, and on the T-Deck, which has no Del, by the row menu (M)
+and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
+Mic ⌫ inside (`moy_ui_hint_text`).
 
-For a fullscreen game BACKSPACE reaches the game like any other key, in every input
+For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —
 launcher or Editor.
@@ -522,10 +541,10 @@ any board it opens the **task manager** instead (owner, 2026-11-03;
 `docs/os_2026-11/processes.md` §6), from every surface, a text field
 included, whose text it leaves as it was; the system menu's Tasks opens it
 too. From it the running games and apps are switched to or closed, and on a
-handheld Home goes home with the game that played kept minimised.
+handheld Home goes home with the game that played kept minimised. Held with a
+pad's L or R it steps the screens instead (THE SCREENS, above).
 
-Nothing reads a hold of BACKSPACE, an ordinary key on every device and in every
-mode. A **`textmode(True)` game** reaches its pause menu through the console key
+Nothing reads a hold of BACKSPACE. A **`textmode(True)` game** reaches its pause menu through the console key
 like any other, so it builds no way out for itself; `quit()` stays a cart verb
 (`docs/moy_cart_api.md`), for a cart that ends itself.
 
@@ -633,19 +652,9 @@ clean its boundaries are.
 
 ---
 
-## 13. Relationship to the other docs, and tracking
+## 13. The shipped modules
 
-**The stack, top to bottom:** this doc (the "what") → the implemented "how" docs, now
-archived under `docs/history/` — `shell_ux_technical_plan_v1.md` (the staged migration
-that shipped the 2026-07 shell), `shell_layers_refactor_v1.md` (the Layer decomposition
-that made surfaces movable), `shell_os_architecture_v1.md` (the capability boundary;
-its per-surface `make_system_api` track remains open) and `shell_architecture_v1.md`
-(privileged system carts and the layered compositor; superseded, and
-`runtime/shell/system_api.py` is the authority on the cart API's trust level). Beside
-this doc, `docs/theme_and_shell_2026-11.md` is the contract for the theme
-format, the bars and modes, the home, scrolling and the text files.
-
-Concretely, as shipped: the extracted layer modules (`runtime/editors/code_layer.py`,
+The extracted layer modules (`runtime/editors/code_layer.py`,
 `runtime/editors/paint_layer.py`, `runtime/editors/map_editor_ui.py`, `runtime/editors/music_editor_ui.py`,
 `runtime/editors/cards_layer.py`, `runtime/editors/block_editor_ui.py`) ARE the Editor's tabs, owned
 by `runtime/editors/editor_app.py` (§6); `runtime/run/player.py` is the Player (§2);
@@ -654,15 +663,3 @@ by `runtime/editors/editor_app.py` (§6); `runtime/run/player.py` is the Player 
 launcher/settings/bar layers are the launcher app, the Settings app, and the zoned OS
 bar. `Workstation` (`runtime/shell/console.py`) is the kernel — see `runtime/README.md` for the
 module map.
-
-**Issue map:**
-
-| Issue | What this spec makes of it |
-|---|---|
-| #29 (blocks-on-device) | the Blocks tab — a graduating view of the one program (§8) |
-| #46 (unified top bar) | re-framed as the zoned OS shell + app-populated left zone (§5) |
-| #71 (BACKSPACE / pause / exit) | resolved by the taskbar-vs-fullscreen split (§9); the pause-screen machinery and the text-mode backspace carve-out both retire |
-| #55 (system-as-carts) | the Editor and Settings are exactly its privileged system carts (§10, §11) |
-| #22 / #41 (web view) | one more window-manager surface (§3) — same apps, browser presentation |
-| #58 (ESP32-P4 "One") | the big-screen WM presentation (§3) — windows, not a different console |
-| #66 (perf ledger) | holds the regression bar for §12's guardrails |

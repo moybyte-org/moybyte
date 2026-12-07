@@ -17,22 +17,22 @@ def test_the_pointer_is_the_gsl3680(board):
     # (None: no answer), the bring-ups it took, the failed writes, its time.
     diag = board.cmd("py (touch.gsl_sig, touch.gsl_tries, touch.gsl_werr, touch.gsl_ms)",
                      wait_for="PY ")
-    # The 2026-09-06 calibration: landscape as mounted, no swap, no flips.
+    # Landscape as mounted: no swap, no flips.
     assert line == "PY (True, 0, 1280, 800, False, False, False)", (line, diag)
     # It signed, its writes all landed, and in at most the two bring-ups
     # moy_gsl_init allows (MOY_GSL_TRIES).
     sig, tries, werr, _ms = ast.literal_eval(diag[3:])
     assert sig == 0x5A5A5A5A and werr == 0 and 1 <= tries <= 2, diag
     # The mapping is the board's FITTED knobs (mpconfigboard.h's
-    # MOY_INPUT_TOUCH_RAW_*: the five-target fit, not the firmware's nominal
-    # 1664x896), and the kernel's driver must carry exactly them -- a re-fit
-    # changes the header, not this.
+    # MOY_INPUT_TOUCH_RAW_* and its EDGES' bands over the sensor's 1664x896),
+    # and the kernel's driver must carry exactly them -- a re-fit changes the
+    # header, not this.
     from test_touch_mapping import knobs
     k = knobs("guition_p4")
-    line = board.cmd("py (touch.raw_x0, touch.raw_y0, touch.raw_w, touch.raw_h)",
-                     wait_for="PY ")
-    assert line == "PY (%d, %d, %d, %d)" % (k["RAW_X0"], k["RAW_Y0"], k["RAW_W"],
-                                             k["RAW_H"]), line
+    line = board.cmd("py (touch.raw_x0, touch.raw_y0, touch.raw_w, touch.raw_h, "
+                     "touch.edge_w, touch.edge_h, touch.edges)", wait_for="PY ")
+    assert line == "PY %r" % ((k["RAW_X0"], k["RAW_Y0"], k["RAW_W"], k["RAW_H"],
+                               k["EDGE_W"], k["EDGE_H"], k["EDGES"]),), line
 
 
 def test_a_quiet_game_frame_rotates_one_rect(board):

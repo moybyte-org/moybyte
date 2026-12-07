@@ -116,6 +116,7 @@ class HistoryRouter:
         # bar's per-frame dim read compares lists instead of joining the text.
         self._code_hist = None
         self._code_burst_before = None
+        self._jb = [None, None, -1, None]   # _journal_both's: cart, files, journal_gen, answer
         # The idle-typing debounce (Stage 7 of
         # docs/history/shell_ux_technical_plan_v1.md). `edit_ms` is the ticks of
         # the last keystroke in the code editor (None = no pending edit) and is
@@ -443,11 +444,19 @@ class HistoryRouter:
         if not h:
             return (False, False)
         files = self.active_tab_files()
+        # the answer while the cart, its files and the journals hold: the bar
+        # asks it at every pass of its row, and each read parses the journal
+        jb = self._jb
+        g = moy_catalogue.journal_gen()
+        if jb[0] == h and jb[1] == files and jb[2] == g:
+            return jb[3]
         try:
-            return self.store.call(lambda: moy_catalogue.journal_can_both(h, files))
+            got = self.store.call(lambda: moy_catalogue.journal_can_both(h, files))
         except Exception as exc:  # noqa: BLE001 -- a check failure must never crash the shell
             print("Moybyte journal check failed:", _err_text(exc))
             return (False, False)
+        jb[0], jb[1], jb[2], jb[3] = h, files, g, got
+        return got
 
     def _journal_walk(self, redo):
         ws = self.ws
@@ -515,10 +524,10 @@ class HistoryRouter:
         # re-run so a running cart / a subsequent PLAY uses the restored source/art.
         ws.editor = None
         ws.paint = None
-        ws.map_ui.reset()
-        ws.scene_ui.reset()
-        ws.music_ui.reset()
-        ws.block_ui.reset()
+        for ui in ("map_ui", "scene_ui", "music_ui", "block_ui"):
+            ui = ws.built(ui)          # one never built is fresh already
+            if ui is not None:
+                ui.reset()
         view = ws.menu_view
         # the Editor holds the keys (a playtest beside it is the stack's top)
         if ws.wm.input_kind() == "menu" and view in ("code", "paint", "map", "scene",

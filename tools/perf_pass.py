@@ -4,7 +4,7 @@
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
 #   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
-#   -- the measurement      measure (desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
+#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
 """A board's perf measurement: its phases, the record, the band and the gate.
@@ -16,12 +16,23 @@
 
 The board pass measures inside each board's suite: tests/glass/perf.py runs
 these phases as checks (the start probe first thing after the boot, the
-roster, the drift of the end from the start) and writes their record under
+roster, the drift of the end from the start) and the boot animation of the
+boot the pass gave it (tests/glass/test_perf.py), and writes their record under
 the `pass` protocol. `perf-baseline` is the same phases by hand, on a board
 as it is; its `fresh` records enter no ledger and no gate.
 
 WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
 
+    boot animation  the figures the kernel kept of the boot animation the
+                    board's boot played (moy_kernel.boot_play, the dev
+                    channel's start `anim`; the `KERNEL boot play` line):
+                    its frame rate over the moving part (frames over
+                    MOY_BOOT_ANIM_STILL_MS), the frame slots it dropped, the
+                    longest gap between two frames and the longest and mean
+                    draw of a frame (BOOT_ANIM_SPEC). Read only at a boot (the
+                    kernel's start `boot`: no VM start since), each None
+                    where no animation played (no panel, Settings' switch
+                    off)
     desk idle       drawn fps off the kernel loop's drawn-frame counter
                     (`pump.drawn`, PERF DIAG off) and the collector's stops
                     from `gc.pauses()` over the same windows, which start
@@ -104,8 +115,12 @@ moves says which part took it (`sram_moves`).
 THE GATE (`verdict`) holds a `pass` record's metric to the median of the
 board's last runs rather than to one run; the suite's checks fail on it after
 a second reading (tests/glass/perf.py), and an intended move is accepted with
-tools/perf_accept.py. The block a pass prints sets each metric beside that
-baseline.
+tools/perf_accept.py. A metric the record names in its `worse` (the suite's
+checks failed on it) is no baseline's: a regression stays a failure on every
+pass until it is fixed or accepted, never the median the next runs are held
+to. A metric with a baseline that this run measured nothing for is LOST,
+which fails as WORSE does. The block a pass prints sets each metric beside
+that baseline.
 
 The committed numbers are `docs/perf/ledger.md`, which tools/perf_ledger.py
 writes from these records when someone chooses; this tool measures and
@@ -194,7 +209,8 @@ def tlsf_step_kib(kib):
 
 # THE GATE (`verdict`): the baseline is the median of the board's last
 # BASE_N records under the protocol at other commits, after the newest
-# accept of the metric (tools/perf_accept.py); with fewer than WARM of them
+# accept of the metric (tools/perf_accept.py), leaving out each record's
+# `worse` (the metrics its suite failed on); with fewer than WARM of them
 # the board is warming and nothing gates. The band is the largest of the
 # metric's own band, HIST_K relative MADs of those values and RUN_K of the
 # run's own samples (docs/testing_2026-12.md section 5, "The bound rule").
@@ -211,10 +227,30 @@ AFTER_SUITE = "after-suite"
 PASS = "pass"
 UNKNOWN = "unknown"
 ACCEPT = "accept"
+# The gate's flags: past the band the worse way, and a metric with a
+# baseline that the run measured nothing for. Both fail a check.
+WORSE = "WORSE"
+LOST = "LOST"
+FAILS = (WORSE, LOST)
 STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
 PASS_GAP = 120.0
+
+# The boot animation's metrics (`boot anim <name>`): (name, the dev channel's
+# start `anim` field, unit, direction, band %, floor). One boot is one reading,
+# and the Guition P4 over six reboots of one image (2026-12-05) read fps
+# 35.2-36.0, dropped 10-12 of its 30 fps slots, the gap 57 or 76 ms (one slot
+# flips it), the draw max 56.5-59.1 ms and the mean 20.1-20.5 ms. The bands
+# are floors: the gate widens each by the board's own history (HIST_K).
+BOOT_ANIM = "boot anim"
+BOOT_ANIM_SPEC = (
+    ("fps", "fps", "fps", HIGHER, 5.0, 1.0),
+    ("dropped", "dropped", "frames", LOWER, 25.0, 4.0),
+    ("gap", "gap_ms_max", "ms", LOWER, 35.0, 34.0),
+    ("draw max", "draw_us_max", "us", LOWER, 25.0, 500.0),
+    ("draw avg", "draw_us_avg", "us", LOWER, 10.0, 500.0),
+)
 
 
 # -- the record ----------------------------------------------------------------
@@ -472,12 +508,16 @@ def accept_record(board, name, why, date=None):
 
 def baseline(records, rec, name, accepts=()):
     """(median or None, values): `name` over the newest BASE_N records
-    before `rec` under its protocol at other commits, none older than the
-    newest accept of `name` (or of "*"). The median is None while fewer than
-    WARM records hold a value: the board is warming."""
+    that took it (a reading of nothing counts toward the BASE_N, so a metric
+    a board stopped being able to read stops gating once its last BASE_N
+    runs read nothing) before `rec` under its protocol at other commits, none older than the
+    newest accept of `name` (or of "*"), and none whose suite failed on it
+    (the record's `worse`): a regression is never its own baseline. The
+    median is None while fewer than WARM records hold a value: the board is
+    warming."""
     since = max((a.get("date") or "" for a in accepts
                  if a.get("metric") in (name, "*")), default="")
-    vals = []
+    vals, seen = [], 0
     for r in reversed(records):
         if r is rec or r == rec:
             continue
@@ -485,12 +525,27 @@ def baseline(records, rec, name, accepts=()):
             break
         if r.get("commit") == rec.get("commit") or not same_protocol(r, rec):
             continue
-        v = ((r.get("metrics") or {}).get(name) or {}).get("value")
-        if isinstance(v, (int, float)):
-            vals.append(v)
-            if len(vals) == BASE_N:
-                break
+        if name in (r.get("worse") or ()):
+            continue
+        m = (r.get("metrics") or {}).get(name)
+        if m is None and name.startswith("drift "):
+            m = _drift_reading(r, name)
+        if m is None:
+            continue
+        seen += 1
+        if isinstance(m.get("value"), (int, float)):
+            vals.append(m["value"])
+        if seen == BASE_N:
+            break
     return (statistics.median(vals) if len(vals) >= WARM else None), vals
+
+
+def _drift_reading(r, name):
+    """A `drift ` metric's reading of a record from before the drift joined
+    the metrics (tools/perf_drift.py), from its `drift` block, or None."""
+    import perf_drift
+    v = perf_drift.of_block(r.get("drift") or {}).get(name[len("drift "):])
+    return None if v is None else {"value": v}
 
 
 def gate_band(m, values):
@@ -505,9 +560,10 @@ def gate_band(m, values):
 
 def verdict(records, rec, name, m=None, accepts=()):
     """{"baseline", "n", "band", "change", "flag"} of metric `name` (`m`,
-    else the record's) against the board's history. `flag` is "WORSE" or
-    "better" past the band and the floor, "warming" with too few records,
-    else ""."""
+    else the record's) against the board's history. `flag` is WORSE or
+    "better" past the band and the floor, LOST where the metric has a
+    baseline and measured nothing (its value None), "warming" with too few
+    records, else ""."""
     m = m or rec["metrics"][name]
     base, vals = baseline(records, rec, name, accepts)
     out = {"baseline": base, "n": len(vals), "band": gate_band(m, vals),
@@ -517,24 +573,48 @@ def verdict(records, rec, name, m=None, accepts=()):
         out["flag"] = "warming"
         return out
     if v is None:
+        out["flag"] = LOST
         return out
     if base:
         out["change"] = 100.0 * (v - base) / abs(base)
     if abs(v - base) > min_move(m) and (out["change"] is None
                                          or abs(out["change"]) > out["band"]):
-        out["flag"] = "better" if (v > base) == (m.get("better") == HIGHER) else "WORSE"
+        out["flag"] = "better" if (v > base) == (m.get("better") == HIGHER) else WORSE
     return out
 
 
+def lost(records, rec, labels, accepts=()):
+    """The metrics a phase of `labels` measured in the board's history (a
+    baseline under the gate) that `rec` lacks: the phase failed (its error
+    is the record's) and measured nothing, which fails as a LOST metric."""
+    have = rec.get("metrics") or {}
+    seen = []
+    for r in records:
+        for name in (r.get("metrics") or {}):
+            if name not in have and name not in seen and any(
+                    name.startswith(lb + " ") for lb in labels):
+                seen.append(name)
+    return [n for n in seen if baseline(records, rec, n, accepts)[0] is not None]
+
+
 def gate(rec, records=None, accepts=None):
-    """{name: verdict} for every metric of `rec`, against the board's
-    history (read from its file when not given)."""
+    """{name: verdict} for every metric of `rec`, and a LOST verdict (with
+    its `unit`) for each one a phase that failed in `rec` (its `errors`)
+    measured before (`lost`), against the board's history (read from its
+    file when not given)."""
     if records is None:
         records = history(rec["board"])
     if accepts is None:
         accepts = history(rec["board"], accepts=True)
-    return {name: verdict(records, rec, name, m, accepts)
-            for name, m in rec["metrics"].items()}
+    out = {name: verdict(records, rec, name, m, accepts)
+           for name, m in rec["metrics"].items()}
+    for name in lost(records, rec, list(rec.get("errors") or ()), accepts):
+        base, vals = baseline(records, rec, name, accepts)
+        unit = next(((r.get("metrics") or {})[name]["unit"] for r in reversed(records)
+                     if name in (r.get("metrics") or {})), "")
+        out[name] = {"baseline": base, "n": len(vals), "band": 0.0,
+                     "change": None, "flag": LOST, "unit": unit}
+    return out
 
 
 def sram_moves(rec, prev):
@@ -570,7 +650,7 @@ def radio_change(rec, prev):
 def _num(v, unit):
     if v is None:
         return "-"
-    if unit in ("us", "KiB"):
+    if unit in ("us", "KiB", "frames"):
         return "%d" % round(v)
     return "%.1f" % v
 
@@ -601,21 +681,24 @@ def block(rec, prev, verdicts=None):
         head += "  vs %s (%s)" % (prev.get("commit", "?"), prev.get("date", "?"))
     rows = [("metric", "unit", "value", "n", "base" if verdicts is not None else "prev",
              "change", "band", "")]
-    flagged = 0
+    flagged = gone = 0
     if verdicts is not None:
-        table = [(k, m, verdicts[k]["baseline"], verdicts[k]["change"],
-                  verdicts[k]["band"], verdicts[k]["flag"])
-                 for k, m in rec["metrics"].items()]
+        table = [(k, rec["metrics"].get(k) or metric(None, v.get("unit", ""), None, n=0),
+                  v["baseline"], v["change"], v["band"], v["flag"])
+                 for k, v in verdicts.items()]
     else:
         table = compare(rec, prev)
     for mname, m, pv, change, bd, flag in table:
-        if flag == "WORSE":
+        if flag == WORSE:
             flagged += 1
+        elif flag == LOST:
+            gone += 1
         rows.append((mname, m["unit"], _num(m.get("value"), m["unit"]),
                      str(m.get("n", "")), _num(pv, m["unit"]),
                      "-" if change is None else "%+.1f%%" % change,
                      "%.0f%%" % bd,
-                     {"WORSE": "<<< WORSE", "better": "better"}.get(flag, "")))
+                     {WORSE: "<<< WORSE", LOST: "<<< LOST: measured nothing",
+                      "better": "better"}.get(flag, "")))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]) - 1)]
     lines = [head]
     for r in rows:
@@ -639,6 +722,9 @@ def block(rec, prev, verdicts=None):
         lines.append("  %d metric%s moved WORSE past %s band"
                      % (flagged, "" if flagged == 1 else "s",
                         "its" if flagged == 1 else "their"))
+    if gone:
+        lines.append("  %d metric%s with a baseline measured nothing"
+                     % (gone, "" if gone == 1 else "s"))
     return "\n".join(lines)
 
 
@@ -697,6 +783,19 @@ def heap_metrics(line):
         m = kib("gc", i)
         m["better"] = LOWER
         out[name] = m
+    return out
+
+
+def boot_anim_metrics(anim):
+    """{"boot anim <name>": metric} of the dev channel's start `anim` (its
+    own band and floor, BOOT_ANIM_SPEC), each None where none played
+    (`anim` None)."""
+    out = {}
+    for name, key, unit, better, bd, floor in BOOT_ANIM_SPEC:
+        v = None if anim is None else anim.get(key)
+        m = metric(v, unit, better, [] if v is None else [v])
+        m["band"], m["min_move"] = bd, floor
+        out["%s %s" % (BOOT_ANIM, name)] = m
     return out
 
 
@@ -822,7 +921,10 @@ class Stage:
         self.conditions = {}
 
     def _phase(self, label, fn):
+        """`fn` run as phase `label`: its failure is the phase's error (one
+        taken again that measures clears it)."""
         t = time.monotonic()
+        self.errors.pop(label, None)
         try:
             fn()
         except Exception as exc:  # noqa: BLE001 -- one phase's failure is its row
@@ -860,6 +962,33 @@ class Stage:
         return got()[1:]
 
     # -- phases ----------------------------------------------------------
+
+    def boot_anim(self):
+        """The boot animation the board's boot played (boot_anim_metrics),
+        read only while the VM is the boot's: a VM started again since (a
+        soft reset) is no boot to read, and fails the phase. Where none
+        played, why is the condition `boot_anim`."""
+        b = self.b
+        start = b.state(keys=["start"]).get("start")
+        if start is None:
+            raise RuntimeError("no kernel start: a tier without the kernel")
+        if start.get("kind") != "boot":
+            raise RuntimeError("not at a boot: the VM started again since it "
+                               "(start %r)" % start.get("kind"))
+        anim = start.get("anim")
+        if anim is not None and not anim.get("done"):
+            raise RuntimeError("the boot animation has not handed back: %r" % (anim,))
+        self.metrics.update(boot_anim_metrics(anim))
+        if anim is None:
+            kept = b.pyval("getattr(__import__('moy_kernel'), 'boot_anim', "
+                           "lambda: None)()", timeout=10)
+            self.conditions["boot_anim"] = (
+                "none played: Settings' Boot animation is off" if kept is False
+                else "none played: an image without it, or no memory for its band")
+        else:
+            self.conditions["boot_anim"] = {k: anim.get(k) for k in (
+                "frames", "played_ms", "gap_at_ms", "owed", "chime", "fails",
+                "lit_ms")}
 
     def desk_idle(self):
         b = self.b
@@ -918,7 +1047,15 @@ class Stage:
                 raise RuntimeError("the drag never finished")
             done = len(b.lines)
             samples = self.perf_samples(None, since=n0, until=done)
-            self.metrics.update(perf_metrics(samples, "window drag"))
+            got = perf_metrics(samples, "window drag")
+            fps = got["window drag fps"]["value"]
+            if not fps:
+                # Every drag frame moves the window: a drag that drew nothing
+                # measured nothing, and 0 is no rate of it.
+                raise RuntimeError(
+                    "the drag drew no frame (drawn fps %s over %d PERF samples)"
+                    % (got["window drag fps"]["samples"], len(samples)))
+            self.metrics.update(got)
             b.drain(0.5)
         finally:
             self.diag(False)
@@ -1066,6 +1203,7 @@ class Stage:
         self.begin()
         pushed = []
         try:
+            self._phase(BOOT_ANIM, self.boot_anim)
             self._phase("desk idle", self.desk_idle)
             self._phase("heap", self.heap)
             self._phase("sram", self.sram)

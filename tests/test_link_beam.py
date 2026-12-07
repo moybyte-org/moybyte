@@ -283,8 +283,8 @@ def test_a_damaged_chunk_fails_the_hash_and_leaves_nothing(tmp_path, what):
     assert _damage_one_chunk.done
     assert _shelf(wsb) == before and wsb.carts.rescanned == []
     assert _downloads(wsb) == [] and _stage(wsb) == [] and _stage(wsa) == []
-    assert wsb.notices.said[-1][:2] == ("RECEIVE FAILED", "Arrived damaged: nothing kept")
-    assert wsa.notices.said[-1][:2] == ("SEND FAILED", "It arrived damaged")
+    assert wsb.notices.said[-1][:2] == ("Receive stopped", "Arrived damaged: nothing kept")
+    assert wsa.notices.said[-1][:2] == ("Send stopped", "It arrived damaged")
 
 
 def _tree(folder):
@@ -352,8 +352,8 @@ def test_a_head_naming_a_path_outside_the_cart_lands_nothing(tmp_path, monkeypat
     _parted(a, b, wsa, wsb, clock)
     assert _stage(wsb) == []
     assert not os.path.exists(os.path.dirname(wsb.carts_root) + "/evil.txt")
-    assert wsb.notices.said[-1][:2] == ("RECEIVE FAILED", "Arrived damaged: nothing kept")
-    assert wsa.notices.said[-1][:2] == ("SEND FAILED", "Bo stopped receiving")
+    assert wsb.notices.said[-1][:2] == ("Receive stopped", "Arrived damaged: nothing kept")
+    assert wsa.notices.said[-1][:2] == ("Send stopped", "Bo stopped receiving")
 
 
 def test_a_received_path_is_checked_as_the_packer_walks():
@@ -373,7 +373,7 @@ def test_a_console_not_receiving_ignores_the_offer(tmp_path):
     assert a.beam_role() == link_beam.SEND
     # Nothing waits forever: the offer gives up and says so.
     assert _run(a, b, wsa, wsb, clock, 31000, step=100, until=lambda: a.beam_role() is None)
-    assert wsa.notices.said[-1][:2] == ("CAN'T SEND", "No console took Pong")
+    assert wsa.notices.said[-1][:2] == ("Can't send", "No console took Pong")
     _parted(a, b, wsa, wsb, clock)
     assert not a.active and wsa.spine.held == set() and _stage(wsa) == []
 
@@ -387,7 +387,7 @@ def test_a_decline_writes_nothing_and_the_sender_hears_no(tmp_path):
     wsb.confirm.cancel()
     assert _run(a, b, wsa, wsb, clock, 3000, until=_both_done(a, b))
     assert _shelf(wsb) == before and _stage(wsb) == []
-    assert wsa.notices.said[-1][:2] == ("NOT SENT", "Bo said no")
+    assert wsa.notices.said[-1][:2] == ("Not sent", "Bo said no")
     assert wsb.notices.said[-1][:2] == ("Stopped receiving", "")
     # The radio outlives the no by KEEP_MS: the link says it again to a
     # sender that still offers.
@@ -434,7 +434,7 @@ def test_an_answer_that_lands_after_the_links_look_is_asked_once(tmp_path, answe
     wsb.confirm.run_tail()
     assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b))
     assert len(wsb.confirm.asked) == 1 and not wsb.confirm.open
-    assert wsa.notices.said[-1][0] == ("Sent Pong" if answer == "yes" else "NOT SENT")
+    assert wsa.notices.said[-1][0] == ("Sent Pong" if answer == "yes" else "Not sent")
 
 
 def test_another_question_in_the_dialogs_place_is_a_no(tmp_path):
@@ -445,7 +445,7 @@ def test_another_question_in_the_dialogs_place_is_a_no(tmp_path):
     wsb.confirm.title = "Delete Pong?"     # the one dialog asks something else
     assert _run(a, b, wsa, wsb, clock, 3000, until=_both_done(a, b))
     assert wsb.confirm.open and wsb.confirm.title == "Delete Pong?"
-    assert wsa.notices.said[-1][:2] == ("NOT SENT", "Bo said no")
+    assert wsa.notices.said[-1][:2] == ("Not sent", "Bo said no")
 
 
 class _PickyAir(tel._Air):
@@ -475,7 +475,7 @@ def test_one_lost_no_still_reaches_the_sender(tmp_path):
     wsb.confirm.cancel()
     assert _run(a, b, wsa, wsb, clock, 2000, until=lambda: a.beam_role() is None)
     assert lost == [B_MAC]
-    assert wsa.notices.said[-1][:2] == ("NOT SENT", "Bo said no")
+    assert wsa.notices.said[-1][:2] == ("Not sent", "Bo said no")
 
 
 _DONES = 3                              # MOY_MATCH_BEAM_DONES
@@ -515,7 +515,7 @@ def test_a_no_whose_every_copy_is_lost_is_said_again_to_the_next_offer(
     assert _run(a, b, wsa, wsb, clock, 2000, until=lambda: a.beam_role() is None)
     assert lost == [B_MAC] * _DONES
     assert wsa.notices.said[-1][:2] == (
-        "NOT SENT", "Bo has no room for it" if how == "room" else "Bo said no")
+        "Not sent", "Bo has no room for it" if how == "room" else "Bo said no")
     assert _stage(wsa) == [] and _stage(wsb) == []
 
 
@@ -552,8 +552,8 @@ def test_a_stop_mid_transfer_whose_every_no_is_lost_still_ends_the_peer_as_stopp
     assert _run(a, b, wsa, wsb, clock, 1000, until=lambda: peer.beam_role() is None)
     assert len(lost) == _DONES
     assert wsp.notices.said[-1][:2] == (
-        ("RECEIVE FAILED", "Ada stopped sending") if who == "sender"
-        else ("SEND FAILED", "Bo stopped receiving"))
+        ("Receive stopped", "Ada stopped sending") if who == "sender"
+        else ("Send stopped", "Bo stopped receiving"))
     assert _stage(wsa) == [] and _stage(wsb) == [] and _downloads(wsb) == []
 
 
@@ -707,10 +707,10 @@ def test_a_sender_that_vanishes_mid_transfer_ends_in_the_give_up(tmp_path):
     assert _run(a, b, wsa, wsb, clock, 3000, until=lambda: b._m.beam_info()[6] > 0)
     air.deaf = True                    # the sender walked out of range
     assert _run(a, b, wsa, wsb, clock, 5000, until=lambda: b.beam_role() is None)
-    assert wsb.notices.said[-1][:2] == ("RECEIVE FAILED", "Ada stopped answering")
+    assert wsb.notices.said[-1][:2] == ("Receive stopped", "Ada stopped answering")
     assert _shelf(wsb) == before and _stage(wsb) == []
     _run(a, b, wsa, wsb, clock, 5000, until=lambda: a.beam_role() is None)
-    assert wsa.notices.said[-1][:2] == ("SEND FAILED", "Bo stopped answering")
+    assert wsa.notices.said[-1][:2] == ("Send stopped", "Bo stopped answering")
     assert _stage(wsa) == []
     _parted(a, b, wsa, wsb, clock)
     assert not b.active and wsb.spine.held == set()
@@ -720,7 +720,7 @@ def test_the_receive_state_gives_up_when_nothing_comes(tmp_path):
     air, clock, a, b, wsa, wsb = _setup(tmp_path)
     b.beam_receive(wsb)
     assert _run(a, b, wsa, wsb, clock, 61000, step=200, until=lambda: b.beam_role() is None)
-    assert wsb.notices.said[-1][:2] == ("NOTHING CAME", "No console sent anything")
+    assert wsb.notices.said[-1][:2] == ("Nothing came", "No console sent anything")
     _parted(a, b, wsa, wsb, clock)
     assert not b.active
 
@@ -729,14 +729,14 @@ def test_a_beam_never_starts_beside_a_game_and_a_game_ends_one(tmp_path):
     air, clock, a, b, wsa, wsb = _setup(tmp_path)
     a.start()                          # a multiplayer cart holds the radio
     assert not a.beam_send(wsa, _cart(wsa))
-    assert wsa.notices.said[-1][:2] == ("CAN'T SEND", "A game is using the radio")
+    assert wsa.notices.said[-1][:2] == ("Can't send", "A match is using the radio")
     a.stop()
     b.beam_receive(wsb)
     assert b.beam_role() == link_beam.RECEIVE
     b.start()                          # a game takes the radio: the beam ends
     b.poll(wsb)
     assert b.beam_role() is None
-    assert wsb.notices.said[-1][:2] == ("BEAM STOPPED", "A game is using the radio")
+    assert wsb.notices.said[-1][:2] == ("Beam stopped", "A match is using the radio")
     assert b.active and "link" in wsb.spine.held   # the game's hold stands
 
 
@@ -946,8 +946,8 @@ def test_a_receiver_without_room_refuses_before_writing_and_the_sender_hears_why
     a.beam_send_file(wsa, _file(wsa, "big.bin", size=200000))
     assert _run(a, b, wsa, wsb, clock, 3000, until=_both_done(a, b))
     assert wsb.confirm.asked == [] and _stage(wsb) == [] and _downloads(wsb) == []
-    assert wsb.notices.said[-1][:2] == ("NO ROOM", "big.bin needs 259 KB")
-    assert wsa.notices.said[-1][:2] == ("NOT SENT", "Bo has no room for it")
+    assert wsb.notices.said[-1][:2] == ("No room", "big.bin needs 259 KB")
+    assert wsa.notices.said[-1][:2] == ("Not sent", "Bo has no room for it")
 
 
 @pytest.mark.parametrize("who", ["sender", "receiver"])
@@ -971,10 +971,10 @@ def test_a_stop_from_either_side_mid_transfer_leaves_nothing(tmp_path, who):
     assert _stage(wsa) == [] and _stage(wsb) == [] and _shelf(wsb) == before
     if who == "sender":
         assert wsa.notices.said[-1][0] == "Stopped sending"
-        assert wsb.notices.said[-1][:2] == ("RECEIVE FAILED", "Ada stopped sending")
+        assert wsb.notices.said[-1][:2] == ("Receive stopped", "Ada stopped sending")
     else:
         assert wsb.notices.said[-1][0] == "Stopped receiving"
-        assert wsa.notices.said[-1][:2] == ("SEND FAILED", "Bo stopped receiving")
+        assert wsa.notices.said[-1][:2] == ("Send stopped", "Bo stopped receiving")
 
 
 def test_a_stale_temporary_is_swept_when_a_beam_starts(tmp_path):
@@ -1009,7 +1009,7 @@ def test_a_beam_its_console_stops_tending_ends_and_tells_its_peer(tmp_path):
         if a.beam_role() is None:
             break
     assert a.beam_role() is None
-    assert wsa.notices.said[-1][:2] == ("SEND FAILED", "Bo stopped receiving")
+    assert wsa.notices.said[-1][:2] == ("Send stopped", "Bo stopped receiving")
     assert b._m.beam_info()[1:3] == (link_beam.FAILED, link_beam.STOPPED)
 
 
@@ -1177,10 +1177,10 @@ def test_an_inert_link_refuses_at_once_and_then_offers_nothing(tmp_path):
     ws = _console(tmp_path, "g")
     assert lk.usable()
     assert not lk.beam_receive(ws)
-    assert ws.notices.said[-1][:2] == ("CAN'T RECEIVE", "This console has no radio link")
+    assert ws.notices.said[-1][:2] == ("Can't receive", "This console has no radio link")
     assert not lk.usable() and ws.spine.held == set()
     assert not lk.beam_send(ws, _cart(ws))
-    assert ws.notices.said[-1][:2] == ("CAN'T SEND", "This console has no radio link")
+    assert ws.notices.said[-1][:2] == ("Can't send", "This console has no radio link")
     assert lk.beam_role() is None and _stage(ws) == []
 
 
@@ -1200,14 +1200,14 @@ def test_every_beam_notice_fits_the_t_decks_notice():
             ("Got " + s16, "From %s, on your shelf" % link_beam._peer(long_p)),
             ("Got " + s16, "In Downloads, from " + link_beam._peer(long_p)),
             ("Got " + s16, "In Downloads as " + s16),
-            ("NO ROOM", "%s needs %s" % (s16, link_beam.size_text(999 << 20))),
-            ("CAN'T SEND", "%s would not pack" % s16),
-            ("CAN'T SEND", "%s can't be sent" % s16),
-            ("CAN'T SEND", "%s can't be read" % s16),
-            ("CAN'T RECEIVE", "This console has no radio link"),
-            ("RECEIVE FAILED", "%s wasn't added" % s16),
-            ("RECEIVE FAILED", "%s wasn't kept" % s16),
-            ("BEAM STOPPED", "A game is using the radio"),
+            ("No room", "%s needs %s" % (s16, link_beam.size_text(999 << 20))),
+            ("Can't send", "%s would not pack" % s16),
+            ("Can't send", "%s can't be sent" % s16),
+            ("Can't send", "%s can't be read" % s16),
+            ("Can't receive", "This console has no radio link"),
+            ("Receive stopped", "%s wasn't added" % s16),
+            ("Receive stopped", "%s wasn't kept" % s16),
+            ("Beam stopped", "A match is using the radio"),
             ("Receiving " + s16, "%s of %s, %s" % (link_beam.size_text(1023 << 10),
                                                    link_beam.size_text(1023 << 10),
                                                    link_beam.about(89 * 60000))),

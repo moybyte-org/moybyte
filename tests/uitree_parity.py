@@ -327,8 +327,13 @@ def _masked(ws, buf, w, h):
 
 
 def _old_packing():
+    """`shell_layout.pack`, called as the bar page's packing is: the old bar
+    has no screens' indicator, so a `screens=` it is given names nothing."""
     from runtime import shell_layout
-    return shell_layout.pack
+
+    def pack(*a, screens=None, **k):
+        return shell_layout.pack(*a, **k)
+    return pack
 
 
 def frames(config, surface, script, carts_dir=None):

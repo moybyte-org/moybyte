@@ -369,7 +369,7 @@
    "meaning": "two shown lenders on one site",
    "fix": {
     "python": "lend to two sites",
-    "lua": "as Python",
+    "lua": "—",
     "c": "as Python"
    },
    "as_run": "U08"

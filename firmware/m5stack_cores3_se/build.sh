@@ -64,6 +64,10 @@ if [ -f "${ESP_LCD_SPI_C}" ] && ! grep -q "Moybyte #66" "${ESP_LCD_SPI_C}"; then
 fi
 
 moybyte_patch_native_code_free
+# Its machine code in PSRAM, run through the I-bus: no internal SRAM.
+moybyte_patch_native_code_psram
+# DECLINED moybyte_patch_native_code_icache -- its commit does the cache work
+# (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
 moybyte_patch_usj_rx_init
@@ -148,6 +152,7 @@ moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
 moybyte_stage_uitree_pages
 moybyte_stage_uitree_lua
+moybyte_stage_handbook
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/gen_device_carts.py" --packed "${MODULES_DIR}/carts_data.py"
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/make_font.py" module "${SCRIPT_DIR}" "${MODULES_DIR}/fonts_data.py"
 moybyte_ota_identity cores3 "${REPO_ROOT}/device/moy_ota.py"

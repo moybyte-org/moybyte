@@ -20,7 +20,7 @@ import pytest
 
 from cart_store_fixtures import MemNet, Repo
 from runtime import ui_draw
-from ws_helpers import build_desktop_ws, make_drv, no_unlock_banner, seed_stories, settle_badges
+from ws_helpers import build_desktop_ws, hold_ticks, make_drv, no_unlock_banner, seed_stories, settle_badges
 
 _DT = 1 / 30
 _C = ui_draw._C
@@ -30,12 +30,7 @@ _NOW = [100000]
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
     """One clock for both desks, a frame's worth a frame."""
-    import sys
-    from runtime import getcarts_app, myart_app, storybook_app, ticks  # noqa: F401 -- loaded, then patched
-    for mod in list(sys.modules.values()):
-        f = getattr(mod, "__file__", None) or ""
-        if "/runtime/" in f.replace("\\", "/") and hasattr(mod, "_ticks_ms"):
-            monkeypatch.setattr(mod, "_ticks_ms", lambda: _NOW[0])
+    hold_ticks(monkeypatch, _NOW)
     yield
 
 
@@ -190,7 +185,7 @@ class Pair:
             a = ws.app("myart")
             e = a.engine
             e.pics.budget = 1 << 30
-            for w, h in set(e._pic_wh.values()):
+            for w, h in e.pics.sizes():
                 for name in a.drawings:
                     e.pics.peek(S.Pic("store", "drawings/" + name), w, h)
             while e.pics.idle_step():
@@ -209,7 +204,7 @@ class Pair:
         for ws in (self.a, self.b):
             e = _inst(ws, "StorybookAppLayer").engine
             e.pics.budget = 1 << 30
-            for w, h in set(e._pic_wh.values()):
+            for w, h in e.pics.sizes():
                 for name in _inst(ws, "StorybookAppLayer").covers:
                     e.pics.peek(S.Pic("own", "story:" + name), w, h)
             while e.pics.idle_step():
@@ -547,7 +542,7 @@ def _theme_cards_made(a):
     S.commit(a.engine)
     e = a.engine
     e.pics.budget = 1 << 30
-    for w, h in set(e._pic_wh.values()):
+    for w, h in e.pics.sizes():
         for key in a._pics:
             e.pics.peek(S.Pic("own", key), w, h)
     while e.pics.idle_step():

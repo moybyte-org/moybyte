@@ -456,8 +456,9 @@ local S = {
 }
 local SEEN = 64
 
-local function draw_node()
-    local n = node_number(prefs.get("node"))
+-- This node's number: the prefs' where `kept`, else a new one, kept there.
+local function draw_node(kept)
+    local n = kept and node_number(prefs.get("node"))
     if n and node_ok(n) then
         return n
     end
@@ -1052,8 +1053,14 @@ local function tick()
 end
 
 function moy_start()
-    S.node = draw_node()
+    -- The number and the key pair are one identity, kept apart: a number
+    -- whose pair the console no longer has (the app removed, which deletes
+    -- its keys and leaves its prefs, then installed again; settings restored
+    -- without the keys) is drawn again with the new pair, as every node that
+    -- heard it holds its old key and would refuse it under another.
+    local paired = moybyte.key_public ~= nil and moybyte.key_public(KEY) ~= nil
     S.public = public_key()
+    S.node = draw_node(paired)
     local nodes = prefs.get("nodes")
     S.nodes = type(nodes) == "table" and nodes or {}
     moybyte.on("lora", radio)

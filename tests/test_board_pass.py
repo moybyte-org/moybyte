@@ -53,6 +53,8 @@ def test_every_board_toml_is_a_pass_target_with_a_capability_set():
     ((), "which boards"),
     (("tdeck", "--all"), "not both"),
     (("nope",), "no board 'nope'"),
+    (("tdeck", "--record", "-k", "wasm"), "--record appends the whole"),
+    (("tdeck", "--record", "--no-perf"), "--record appends the whole"),
 ])
 def test_a_pass_that_cannot_start_says_why(argv, says):
     with pytest.raises(board_pass.PassError, match=says):
@@ -278,7 +280,7 @@ def test_a_zero_s_record_is_its_suite_s_appended_and_printed(bench, capsys):
     steps.perf["xiao_zero"] = perf_pass.record(
         "xiao_zero", {"zero live rtt median": perf_pass.metric(6.0, "ms", "lower", [5, 6, 7])},
         "c2d35a0c", protocol=perf_pass.protocol(perf_pass.PASS))
-    assert run_pass(bench, steps, "xiao_zero", "c3_zero") == 0
+    assert run_pass(bench, steps, "xiao_zero", "c3_zero", "--record") == 0
     hist = perf_pass.history("xiao_zero")
     assert [r["metrics"]["zero live rtt median"]["value"] for r in hist] == [6.0]
     out = capsys.readouterr().out
@@ -680,16 +682,18 @@ def _rec(board, commit, fps, frame, start=perf_pass.PASS, date="2026-11-15T10:00
 
 def test_the_perf_block_prints_under_the_table_against_the_gates_baseline(
         bench, capsys):
-    """The suite's record is appended and its block set beside the median of
-    the board's last runs; the exit stays the suite's, whose checks hold the
-    gate."""
+    """Under --record the suite's record is appended, and its block set
+    beside the median of the board's last runs; a metric past its band
+    fails the pass and is named on its board's row."""
     for i, c in enumerate(("a1", "a2", "a3", "a4", "a5")):
         perf_pass.append(_rec("tdeck", c * 4, 60.0, 8.0, date="2026-11-1%dT10:00:00" % i))
     steps = FakeSteps()
     steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 45.0, 12.0, date="2026-11-20T10:00:00")
-    assert run_pass(bench, steps, "tdeck") == 0
+    assert run_pass(bench, steps, "tdeck", "--record") == 1
     assert [r["commit"] for r in perf_pass.history("tdeck")][-1] == "c2d35a0c"
     out = capsys.readouterr().out.splitlines()
+    row = next(ln for ln in out if ln.startswith("tdeck "))
+    assert row.endswith("perf WORSE: Brick Siege fps, Brick Siege frame"), row
     assert out.index(next(ln for ln in out if ln.startswith("board  "))) < \
         out.index(next(ln for ln in out if ln.startswith("tdeck perf  (")))
     head = next(ln for ln in out if ln.startswith("tdeck perf  ("))
@@ -732,3 +736,36 @@ def test_board_py_hands_perf_baseline_to_the_perf_tool(monkeypatch):
     monkeypatch.setattr(perf_pass, "main", lambda argv: got.append(argv) or 3)
     assert board.main(["perf-baseline", "tdeck"]) == 3
     assert got == [["tdeck"]]
+
+
+def test_only_a_record_pass_appends_and_every_pass_prints_its_gate(bench, capsys):
+    """Only the landing pass (`--record`) adds to a board's history (owner,
+    2026-12-05): a worker's pass gates against it and prints the verdict,
+    and adds nothing."""
+    for i, c in enumerate(("a1", "a2", "a3", "a4", "a5")):
+        perf_pass.append(_rec("tdeck", c * 4, 60.0, 8.0, date="2026-11-1%dT10:00:00" % i))
+    steps = FakeSteps()
+    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 60.0, 8.0, date="2026-11-20T10:00:00")
+    assert run_pass(bench, steps, "tdeck") == 0
+    assert len(perf_pass.history("tdeck")) == 5
+    out = capsys.readouterr().out
+    assert "vs the median of its last 5 pass runs" in out
+    assert run_pass(bench, steps, "tdeck", "--record") == 0
+    assert len(perf_pass.history("tdeck")) == 6
+
+
+def test_a_metric_the_suite_failed_and_one_lost_are_named_on_the_row(bench, capsys):
+    for i, c in enumerate(("a1", "a2", "a3", "a4", "a5")):
+        perf_pass.append(_rec("tdeck", c * 4, 60.0, 8.0, date="2026-11-1%dT10:00:00" % i))
+    rec = _rec("tdeck", "c2d35a0c", 60.0, 8.0, date="2026-11-20T10:00:00")
+    del rec["metrics"]["Brick Siege frame"]
+    rec["errors"] = {"Brick Siege": "the cart never drew"}
+    rec["worse"] = ["window drag fps"]
+    steps = FakeSteps()
+    steps.perf["tdeck"] = rec
+    assert run_pass(bench, steps, "tdeck") == 1
+    out = capsys.readouterr().out.splitlines()
+    row = next(ln for ln in out if ln.startswith("tdeck "))
+    assert row.endswith("perf WORSE: window drag fps, Brick Siege frame"), row
+    lost = next(ln for ln in out if ln.lstrip().startswith("Brick Siege frame"))
+    assert lost.endswith("<<< LOST: measured nothing")

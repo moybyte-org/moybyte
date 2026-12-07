@@ -52,3 +52,35 @@ def test_the_guard_sees_a_shadowed_mixin_method():
     from runtime.wm_windowed import WindowedWM
     probe = type("Probe", WindowedWM.__bases__, {"_refill": lambda self, win: None})
     assert _shadowed(probe) == {"_refill": ["Probe", "WindowPaint"]}
+
+
+def _clashes(stack, windowed):
+    """The fields the stack WM `stack` and the windowed WM `windowed` both
+    keep, each holding another kind of thing (None aside)."""
+    mine = vars(windowed)
+    return sorted(k for k, v in vars(stack).items()
+                  if k in mine and v is not None and mine[k] is not None
+                  and type(v) is not type(mine[k]))
+
+
+def test_the_windowed_wm_keeps_no_field_of_the_stack_wm_as_another_kind(tmp_path):
+    """The windowed WM is a stack WM too, so a field the two both name is
+    ONE field: a stack WM body the windowed WM runs (the slide's
+    `glass_void`) writes it as its own kind, and the windowed WM's reader of
+    it then raises (a drag's restore, which leaves the window where it
+    stopped and its trail on the desk)."""
+    from ws_helpers import build_desktop_ws, build_ws
+    stack = build_ws(tmp_path / "stack").wm
+    windowed = build_desktop_ws(tmp_path / "desk").wm
+    assert type(stack).__name__ == "FullscreenStackWM"
+    assert type(windowed).__name__ == "WindowedWM"
+    assert _clashes(stack, windowed) == []
+
+
+def test_the_guard_sees_a_field_kept_as_another_kind(tmp_path):
+    from ws_helpers import build_desktop_ws, build_ws
+    stack = build_ws(tmp_path / "stack").wm
+    windowed = build_desktop_ws(tmp_path / "desk").wm
+    stack._probe = -1
+    windowed._probe = []
+    assert "_probe" in _clashes(stack, windowed)

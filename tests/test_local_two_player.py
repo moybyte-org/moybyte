@@ -5,10 +5,9 @@ whole mechanism is the #26 source model doing exactly what it was built for: a
 source carries a player, two sources disagreeing IS multiplayer, so `players()`
 reports 2 with no transport, no session and no netcode anywhere in this file.
 
-It is capability-gated to a board with a SECOND keyboard -- the T-Deck's paired
-Bluetooth one alongside the physical C3 it already has. On the touch-only boards
-a BLE keyboard IS `ws.keyboard`, the only one there is, so handing it to player
-two would leave player one with nothing to press.
+SAME SCREEN seats two controllers (`play_sheet.controllers`). On the touch-only
+boards a BLE keyboard IS `ws.keyboard`, the only one there is, so it alone
+never seats two players.
 """
 
 import types
@@ -185,24 +184,7 @@ def test_the_real_driver_carries_the_verbs_the_console_calls():
     assert "MP_QSTR_set_player" in binding and "moy_hid_frame(" in binding
 
 
-# -- the capability gate ----------------------------------------------------
-
-def test_only_a_board_with_a_second_keyboard_can_do_this():
-    inp = _mi.InputTable()
-    ble = _FakeBle(inp)
-
-    # The T-Deck: a physical keyboard, and a BLE one beside it.
-    tdeck = _ws(keyboard=object(), ble=ble)
-    assert tdeck.toggles.second_keyboard() is ble
-
-    # A touch-only board: the BLE keyboard IS the only keyboard.
-    guition = _ws(keyboard=ble, ble=ble)
-    assert guition.toggles.second_keyboard() is None, (
-        "handing the only keyboard to player two leaves player one with nothing")
-
-    # No BLE at all.
-    assert _ws(keyboard=object(), ble=None).toggles.second_keyboard() is None
-
+# -- the play sheet's SAME SCREEN ----------------------------------------------
 
 def test_same_screen_chooser_is_player_one_and_clears_after_run():
     """#350 §5: the source that chose SAME SCREEN is player 1 (slot 0) and the

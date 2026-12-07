@@ -1,0 +1,124 @@
+# Chip divergences: S3, P4 and C3 doing the same thing differently (2026-12)
+
+Where the three chips the boards run on behave differently in platform
+mechanics, not in features: where code and heaps live, how a cache is synced,
+which core a task runs on, what a watchdog does. Each row says what each chip
+does, whether that was a DECISION (and where it is written) or INHERITED from
+MicroPython's, ESP-IDF's or a vendored component's defaults, and what it costs.
+The chips: the ESP32-S3 (`tdeck`, `guition_s3`, `cores3`, `xiao_zero`), the
+ESP32-P4 (`p4`, `guition_p4`, `elecrow_p4`) and the ESP32-C3 (`c3_zero`).
+The work on the inherited ones is tracked on GitLab #105.
+
+Board parity (every feature on every board its hardware allows) is the
+standing rule this audit reads against: a row a chip's hardware explains is
+not a gap; a row nobody chose is.
+
+## The table
+
+| area | S3 | P4 | C3 | decided? where | cost / risk |
+|---|---|---|---|---|---|
+| A Python cart's machine code (`@micropython.native`, auto-native) | committed to internal SRAM by the port's `esp_native_code_commit`; moved to PSRAM by the natpsram branch | stays in the gc heap (PSRAM): MicroPython defines no commit where the PMP split is off; the I-cache is never invalidated over new code | committed to internal SRAM (`MALLOC_CAP_EXEC`), written through the instruction bus, no `fence.i` | INHERITED from MicroPython's esp32 `mpconfigport.h`; S3 and P4 handled by the natpsram and p4icache branches | P4: stale lines execute as old code (p4icache). C3: inert, no cart runs there |
+| A native module (`moy_elf`) | text in PSRAM, fetched through the instruction-bus alias; ranged D-cache write-back and I-cache invalidate | one segment in PSRAM at its data address, run in U-mode; ranged write-back and I-cache invalidate under IDF's cache lock, then `fence.i` | the loader builds (executable internal SRAM through a link wrap) but the board denies the module; no cache over that SRAM, and the binding's `fence.i` after relocation | DECIDED for S3/P4: `native/moy_elf/micropython.cmake`, `native/moy_elf/patches/moybyte.patch`, `docs/os_2026-11/tiers.md` §1; the C3's `fence.i` DECIDED in `native/moy_elf/modmoy_elf.c` (#105), held by `tests/test_native_cache_sync.py`; the module denied in its board.toml | none |
+| A compiled cart's AOT text (WAMR) | PSRAM through the bus mirror (`WASM_MEM_DUAL_BUS_MIRROR`), `os_icache_flush` scoped to the text | PSRAM, scoped sync and `fence.i` | the board denies `moy_wasm` | DECIDED: the fork's `espidf_memmap.c` and `platform_internal.h`, `native/moy_wasm/micropython.cmake` | none |
+| The Python heap | PSRAM (the 64 KB first area is over `SPIRAM_MALLOC_ALWAYSINTERNAL`); growth capped at 512 KB; 3 MB kept outside it (`MOYBYTE_GC_SPLIT_RESERVE`) | PSRAM; growth cap per board (GitHub issue 96's soaks); the split reserve DECLINED | one internal block of 64 KB, never grown | DECIDED: each `mpconfigboard.h`, each `build.sh`'s `# DECLINED moybyte_patch_gc_split_reserve` | P4's reserve is unmeasured, and says so |
+| The Lua heap's internal-SRAM floor | internal first above a floor: 48 KB at boot; the T-Deck lowers it to 24 KB at desk-up, the Guition S3 and the CoreS3 keep 48 KB | the same allocator, internal caps include `MALLOC_CAP_DMA`; floor stays 48 KB | no Lua tier | caps DECIDED (`native/moy_kernel/moy_kmem.h`); the 24 KB INHERITED by omission: `39e482a84` put it in the T-Deck's `moy_runtime.py` before the other ports existed | a Lua cart on the Guition S3 or the CoreS3 runs with 24 KB less internal SRAM than the same cart on the T-Deck. `.claude/rules/boards.md` settles that 16 KB starves the drivers, so 24 KB is a measurement per board, not a copy |
+| A Lua service's task | core 1, 12 KiB stack in PSRAM | core 0, 12 KiB stack in internal SRAM | none | S3 DECIDED (`5ca20087d`, `native/moy_kernel/moy_tasks.h`); P4 INHERITED from the first services build (a WASI service's stack is PSRAM on both) | internal SRAM per live Lua service on a P4 |
+| `malloc`'s internal/PSRAM split | `ALWAYSINTERNAL` 8 KB, `RESERVE_INTERNAL` 32 KB | 16 KB and 50 KB | no PSRAM | INHERITED: MicroPython's `sdkconfig.spiram_sx` (S3), ESP-IDF's default and MicroPython's `sdkconfig.p4` (P4) | more small blocks land internal on a P4; low |
+| Hot code in internal RAM | the Lua VM's loop and lookups in `.iram1` (`MOY_HOT`); FreeRTOS's and the ring buffer's non-ISR code in flash on the consoles | `MOY_HOT` is empty (it keys on `__XTENSA__`); FreeRTOS in IRAM (IDF default) | FreeRTOS, heap and ring buffer in flash | `MOY_HOT` DECIDED for the S3 (`600810c35`, A/B'd on the T-Deck: flash and PSRAM share one bus there), unmeasured on the P4; the IRAM diet DECIDED per board (GitHub issue 276) | an unmeasured lever on the P4 (its flash and PSRAM have separate controllers but share the L2 cache) |
+| The speaker's I2S interrupt with the cache off | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on the T-Deck and the CoreS3 | the same on all three | no speaker | DECIDED: the P4s in `bee9efd8f` (measured on the Waveshare), the S3s in each `sdkconfig.board` (#105) | none |
+| PSRAM and caches | octal 120 MHz (T-Deck, Guition S3, with the GitHub issue 169 retune), quad 120 MHz (CoreS3), octal 80 MHz (XIAO); I/D cache 32/64 KB on the consoles, 16/32 KB on the XIAO | hex 200 MHz (the DSI scan-out's floor); L2 cache 256 KB (GitHub issue 159) | none | DECIDED in each `sdkconfig.board`; the XIAO's cache sizes are ESP-IDF's defaults | none on a console; the XIAO runs no frame |
+| PSRAM memtest at boot | off | off (`sdkconfig.p4`) | none | DECIDED in each `sdkconfig.board` ("closes an inherited asymmetry"; the XIAO's #105) | the boot's bad-PSRAM detector |
+| Optimisation level | `-O2`; the XIAO `-Os` | `-O2` | `-Os` | consoles and XIAO DECIDED (`sdkconfig.board`); C3 INHERITED from MicroPython's `sdkconfig.riscv`, which the P4 does not take; per-module `-Os` (shell, SSH, loaders) is chip-agnostic | none; the C3's matches the XIAO's reason |
+| Core pinning | the VM core 1; audio feeder core 1; a native module and a service core 1; input, flush, radio core 0 | the VM core 1; audio feeder core 0 (A/B'd 2026-11-05); modules and services core 0 | one core | DECIDED: `native/moy_kernel/moy_tasks.h`, each P4 `mpconfigboard.h`, `native/moy_elf/moy_os_proc.c` | none |
+| The BLE host task (NimBLE) | core 0, at `configMAX_PRIORITIES - 4` | core 0 | no BLE | DECIDED (#105) in each S3 console's `sdkconfig.board`, over MicroPython's `sdkconfig.ble`, which pins it to core 1 for its `bluetooth` module (off on every board: `MICROPY_PY_BLUETOOTH 0`); the priority is NimBLE's own on both chips | none |
+| Task watchdog | 15 s, panics, armed by the console's frame feed (`native/moy_kernel/moy_wd.c`); the XIAO's by its serving loop's turn | the same | 15 s, panics, armed by the serving loop's turn | consoles DECIDED (GitHub issue 160); the Zeros DECIDED (#105): `device/zero_host.py`'s `pump` feeds it, each Zero's `sdkconfig.board` panics, `tests/glass/test_web.py` hangs a turn on glass | none |
+| Interrupt watchdog | 800 ms | 800 ms | 300 ms | INHERITED: ESP-IDF's default rises with PSRAM | none |
+| Stack overflow detection | canary at a context switch only | hardware stack guard (IDF default) | canary only | INHERITED: the C3's guard is off by MicroPython's `sdkconfig.c3usb` (ESP-IDF issue 14456) | an S3 overflow is caught later, or as corruption |
+| A crash record's backtrace | four frames | `ra` only | `ra` only | INHERITED from the RISC-V ABI (no frame walk without `eh_frame`); the P4s also keep a core dump in flash | a P4 or C3 crash record names less |
+| Floats | single-precision FPU; soft double from libgcc | single-precision FPU; soft double from ROM `rvfplib` | no FPU; libgcc | INHERITED: `CONFIG_COMPILER_FLOAT_LIB_FROM_RVFPLIB` is ESP-IDF's default where the ROM has it ("a few exceptions from IEEE 754") | see the lockstep row |
+| Float determinism across chips | `-ffp-contract=off` on the kernel's libm set only | the same | the same | libm DECIDED (`native/moy_kernel/README.md`, THE FLOAT FUNCTIONS); the rest of the C (the Lua VM, MicroPython's float ops, libmoy) compiles with GCC's default contraction, and the P4's soft doubles are another library | unguarded outside libm: a fused multiply-add or an rvfplib corner in a cart-visible path desyncs a lockstep match between an S3 and a P4 |
+| Unboxed floats (`REPR_C`) | consoles yes, XIAO no | yes | no | DECIDED (each `build.sh`'s `# DECLINED moybyte_patch_repr_c`) | none |
+| The VM's thread state in TLS | no | yes | no | DECIDED (`# DECLINED moybyte_patch_thread_state_tls`: measured on RISC-V, unmeasured on Xtensa) | an unmeasured lever on the S3 |
+| Process isolation | none | a native module runs in U-mode under the kernel's PMP layout | none | DECIDED (`native/moy_elf/moy_umode.h`, `docs/os_2026-11/tiers.md` §1) | the hardware's |
+| PSRAM page mapping (`moy_pages`) | `mmu_ll_write_entry` | the PSRAM MMU's registers with its entry flags | none | DECIDED (`native/moy_pages/moy_pages_esp.c`); both invalidate the window after a map | none |
+| A PSRAM buffer handed to DMA | 64-byte aligned | 64-byte aligned and `MALLOC_CAP_CACHE_ALIGNED` (64-byte L1 lines) | none | DECIDED (`native/moy_alloc/modmoy_alloc.c`) | none |
+| The patch ladder | every patch in `tools/esp32_build_lib.sh` is called or `# DECLINED` with its reason in every `build.sh` | the same | the same | DECIDED, board by board | none |
+
+## Every chip branch in `native/`
+
+Each file outside the vendored trees that branches on the chip
+(`CONFIG_IDF_TARGET_*`, `__XTENSA__`, `__riscv`), and what the branch is.
+`tests/test_chip_divergences.py` fails a new one until it is named here.
+
+- `native/moy_elf/micropython.cmake`, `native/moy_elf/modmoy_elf.c`,
+  `native/moy_elf/moy_os_proc.c`: the loader's per-chip placement, the chip a
+  module names, and a module's core (the table's second row).
+- `native/moy_wasm/micropython.cmake`, `native/moy_wasm/modmoy_wasm.c`: the
+  WAMR target and its text placement, the provenance key's chip, a service's
+  core.
+- `native/moy_kernel/moy_tasks.h`: a Lua service's core and stack.
+- `native/moy_kernel/moy_kmem.h`: the P4's internal caps carry DMA.
+- `native/moy_kernel/moy_kernel.c`, `native/moy_kernel/moy_kernel_int.h`: the
+  crash record's exception frame (the backtrace row).
+- `native/moy_kernel/moy_cold.h`: `-Os` for cold units on either compiler.
+- `native/moy_lua/lua/luaconf.h`: `MOY_HOT` (the hot-code row).
+- `native/moy_alloc/modmoy_alloc.c`: the P4's cache-aligned PSRAM buffers.
+- `native/moy_pages/moy_pages_esp.c`: the PSRAM MMU's write path.
+- `native/moy_prof/modmoy_prof.c`, `native/moycore/modmoycore_int.h`: the
+  sampler's backtrace and the performance counters each core has.
+- `native/moy_play/moy_play_stop.c`: the chip a compiled cart's footprint
+  names.
+- `native/moy_serial/modmoy_serial.c`: the P4's baud setter under its atomic
+  clock-reset scope.
+- `native/moy_usbdisk/modmoy_usbdisk.c`, `native/moy_usbdisk/moy_tusb_config.h`:
+  the USB OTG peripheral each chip has.
+- `native/moy_usb/moy_usb_phy.c`, `native/moy_usb/moy_usb_phy.h`: the one owner
+  of the S3's single USB PHY (USB-Serial/JTAG or OTG, for the USB drive and the
+  USB gamepad host); a P4's host has a PHY of its own (DECIDED: s3padhost, !132).
+- `native/moy_sh/moy_sh_cmds.c`: the machine name the shell prints.
+
+The vendored trees (`native/moy_wasm/wamr/`, `native/moy_elf/elf_loader/`,
+`native/p4/moy_dsi/vendor/`, both `libmoy/`) branch too; their placement and
+sync are the rows above, and a fix goes to their upstream or fork.
+
+## The inherited ones, ranked, with the fix each wants
+
+Handled elsewhere: the P4's native code runs without an I-cache invalidate
+(the p4icache branch), and the S3's native code moves from
+internal SRAM to PSRAM (the natpsram branch).
+
+1. **The S3s' BLE host shares the VM's core, above it.** DECIDED: the three
+   S3 consoles pin it to core 0 (`CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y` in
+   each `sdkconfig.board`, which says why `sdkconfig.ble`'s reason does not
+   hold here); the A/B is on #105.
+2. **Float determinism across chips is guarded for libm alone.** Either
+   compile the cart-visible C (the Lua VM, libmoy's binding, MicroPython's
+   float ops) with `-ffp-contract=off` on every board, or prove with a
+   lockstep trace that no cart-visible path fuses; and take
+   `CONFIG_COMPILER_FLOAT_LIB_FROM_GCCLIB` on the P4s unless a double never
+   reaches cart state. `tests/test_web_lockstep_floats.py` is where the
+   check belongs.
+3. **The Lua heap's 24 KB desk floor is the T-Deck's alone.** The Guition
+   S3 was measured at both (2026-12-05, #105): no Lua cart's frame moved, and
+   at 24 KB its internal DMA-capable pool's low-water fell to under a
+   kilobyte, the drivers' pool, so it keeps 48 KB. The CoreS3 (whose quad
+   PSRAM makes internal SRAM worth more) and the T-Deck's own 24 KB want the
+   same low-water read before any floor moves into `device/desktop_spine.py`.
+4. **The S3s' speaker drops samples across an internal-flash write.**
+   DECIDED: the T-Deck and the CoreS3 take `CONFIG_I2S_ISR_IRAM_SAFE`, as the
+   P4s did; the A/B and its price are on #105.
+5. **A Zero's loop is never watched.** DECIDED: `device/zero_host.py`'s
+   loop feeds the kernel's watchdog once a turn, and both Zeros take the
+   consoles' panic and timeout, so a hung store host restarts and leaves a
+   crash record.
+6. **The XIAO tests its PSRAM at every boot.** DECIDED: it takes the
+   consoles' `CONFIG_SPIRAM_MEMTEST=` line.
+7. **`MOY_HOT` is Xtensa-only by its guard, not by a measurement.** A/B the
+   Lua VM's hot loop in `.iram1` on a P4.
+8. **A P4 Lua service's stack is internal SRAM.** Put it in PSRAM, as the S3s'
+   and every WASI service's, once a P4 service's frame cost is read under it.
+9. **The C3's module loader has no `fence.i`.** DECIDED: the binding
+   (`native/moy_elf/modmoy_elf.c`) runs one after relocation, and
+   `tests/test_native_cache_sync.py` holds it on both RISC-V chips.
+10. **An S3 stack overflow is found late, a RISC-V crash record names one
+    frame.** Neither has a cheap fix; recorded so nobody looks for one twice.

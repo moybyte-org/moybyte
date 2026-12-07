@@ -6,9 +6,10 @@ the glass.
   host's: Resume, Restart, Quit and the rows a tier adds).
 - Options (`card` "options", the desk's card): the console's Volume.
 - Stopped (`card` "stop"): the cart's title and Stopped (a notice's: no
-  state), the sentence, then what to do -- or with Details chosen the error
-  exact -- and the rows; with Tell its maker chosen, a code of the crash
-  report alone (`code`), its place in the set the hint of its Enter.
+  state), the sentence, on the desk a crash's error exact under it, then
+  what to do -- or with Details chosen the error exact -- and the rows;
+  with Tell its maker chosen, a code of the crash report alone (`code`),
+  its place in the set the hint of its Enter.
 
 The handlers hand each choice to the host (`uitree_app.env()`).
 """
@@ -26,6 +27,7 @@ s = ui.state(
     words="",
     error="",
     details=False,
+    crash=False,
     code=False,
     qr_hint="",
     qr_h=0,
@@ -36,6 +38,7 @@ s = ui.state(
     w=188,
     back_word="Resume",
 )
+ui.derive("error_desk", cond="card=stop && @desk && !code && (crash || details)")
 
 
 def put():
@@ -86,9 +89,11 @@ def page():
             ui.info("{title}", "{state}", icon="moy", shown="!code")
             ui.rule(shown="card=stop && !code")
             ui.label("{sentence}", wrap="word", lines=2, shown="card=stop && !code")
+            # The error exact: under the sentence on the desk, a crash's
+            # always; under Details on the handheld, whose card has no room
+            # for it beside the words and the rows, and for a notice's cause.
+            ui.label("{error}", face="mono", wrap="word", lines=4, shown="error_desk")
             ui.label("{words}", tone="dim", wrap="word", lines=4, shown="card=stop && !details && !code")
-            ui.label("{error}", face="mono", wrap="word", lines=4,
-                     shown="card=stop && details && @desk && !code")
             ui.label("{error}", face="mono", wrap="word", lines=3,
                      shown="card=stop && details && !@desk && !code")
             ui.canvas("qr", draw_qr, h="{qr_h}", reads=("qr_hint",), keys=qr_keys,

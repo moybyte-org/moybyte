@@ -331,6 +331,7 @@ class Launcher:
         self.today_for = None         # optional () -> today as YYYYMMDD, 0 unknown
         self.searching = None         # optional () -> the home's search is open: its
                                       # line takes the hint strip under touch too
+        self.query_for = None         # optional () -> the search's query, "" none
         self._card_clip = None        # the clip cards draw in while a draw runs
         self.restore_whole = False    # a band's backdrop goes back in one copy (the home's)
         self.face_key = None          # (look gen, plain ground or None): the cards'
@@ -598,15 +599,15 @@ class Launcher:
 
     # -- the draw -------------------------------------------------------------
 
-    def draw(self, cv, sheet_for=None, key=_NO_KEYS, over=None, beside=None):
+    def draw(self, cv, key=_NO_KEYS, over=None, beside=None):
         """The band's cells over the backdrop the home drew (a full paint's):
         drawn whole (`band_pass`); the floor's end."""
-        return self.band_pass(cv, sheet_for, None, key, True, over, beside)
+        return self.band_pass(cv, None, key, True, over, beside)
 
-    def repaint_band(self, cv, sheet_for, fill, key=_NO_KEYS, over=None, beside=None, need=False):
+    def repaint_band(self, cv, fill, key=_NO_KEYS, over=None, beside=None, need=False):
         """A band frame: the band (`band_pass`), the ground put back by
         `fill(cv, rect)` under it."""
-        return self.band_pass(cv, sheet_for, fill, key, False, over, beside, need)
+        return self.band_pass(cv, fill, key, False, over, beside, need)
 
     def _band_host(self):
         """The band's app host (`ui_draw.AppHost`): the context its table
@@ -670,9 +671,9 @@ class Launcher:
         the double buffer's catch-up of a step costs a copy, not its
         cards."""
         fl = self.floor
-        del fl[:]
+        fl.clear()
         cp = self.copied
-        del cp[:]
+        cp.clear()
         r = _FLOOR
         cl = getattr(cv, "copy_last", None) if copy else None
         if cl is not None:
@@ -690,7 +691,7 @@ class Launcher:
             v = _band.table_floor(r)
         return v
 
-    def band_pass(self, cv, sheet_for, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
+    def band_pass(self, cv, fill, key=_NO_KEYS, whole=True, over=None, beside=None,
                   need=False, note=False):
         """The band, on its own app host: its page (`_band_page`, the engine's
         shelf or icons: `home_ui.shelf`, `home_ui.icons`) drawn in the band,
@@ -722,8 +723,8 @@ class Launcher:
         whole = whole or not held
         if beside is not None:
             beside(cv, whole)
-        del self.floor[:]
-        del self.copied[:]
+        self.floor.clear()
+        self.copied.clear()
         pg = self._band_page()
         puts = not note and self._band_cards()
         w = self._words()
@@ -839,11 +840,20 @@ class Launcher:
             keys.append((hash(it.get("title")) ^ (hash(it.get("type")) << 15)) & _KEY_MASK)
             rows.append(dict(id=k, name=name, sub="\t".join(self._meta(it)), pic=pic))
         s.cards = rows
-        s.empty = "" if items else _EMPTY.get(self.tab, "")
+        s.empty, s.empty_line, s.empty_icon = ("", "", "folder") if items else self._empty_says()
         self._pic_ix = ix
         self._fkeys = keys
         self._covs = [None] * len(items)
         self._put = (items, recs)
+
+    def _empty_says(self):
+        """(title, line, icon) of a band with no card: a search that matched
+        none says so and how to get back, else the tab's words (`_EMPTY`)."""
+        q = self.query_for() if self.query_for is not None else ""
+        if q:
+            return ('Nothing matches "%s"' % q, "Try a shorter word, or Close to see them all.",
+                    "search")
+        return _EMPTY.get(self.tab, ""), "", "folder"
 
     def _set_more(self, q):
         """Whether what the band's words were set from moved beside its
@@ -1235,8 +1245,11 @@ class Launcher:
     def _favorite_badge_geom(self, rect, left=False):
         """The corner badge square for card rect `rect` -- one formula shared by
         the draw path and favorite_rect (hit-test), so they can never desync.
-        `left`: the top-left corner's, the broken mark's."""
-        x, y, w, _h = rect
+        `left`: the top-left corner's, the broken mark's. `rect` is read by
+        index: its first three words."""
+        x = rect[0]
+        y = rect[1]
+        w = rect[2]
         fs = self.layout.fs
         sz = max(14 * fs, 16, 12 * _lb.unit()) | 1      # odd: the star centres on a pixel
         pad = max(2 * fs, _ui_draw.depth()[1] // 2 + 2)

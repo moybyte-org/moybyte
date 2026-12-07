@@ -179,6 +179,7 @@ _SIGS = (
     ("moy_input_ptr_live", [_P, _U32], _B),
     ("moy_input_ptr_tick", [_P, _U32], None),
     ("moy_input_point", [_P, _U32, _I32, _I32, _B, _B, _B], _I),
+    ("moy_input_point_cancel", [_P, _U32], _I),
     ("moy_input_ptr_apply", [_P, _P, _U32], _I),
     ("moy_input_contacts", [_P, _U32, ctypes.POINTER(_Contact), _U8], _I),
     ("moy_input_ptr_contacts", [_P, _P, ctypes.POINTER(_Contact), _U8], _U8),
@@ -349,6 +350,11 @@ class InputSource:
         """This source's pointer sample, standing until it writes another."""
         _check(_lib().moy_input_point(self.state._t, self.h, int(x), int(y), bool(down),
                                       bool(edge), bool(fresh)), "point")
+
+    def point_cancel(self):
+        """This source's pointer, up, let go by a cancel: the frame's lift
+        taps nothing (the pointer's `cancel`)."""
+        _check(_lib().moy_input_point_cancel(self.state._t, self.h), "point_cancel")
 
     def contacts(self, seq):
         """This source's contact set, each item (x, y, id, flags) in glass
@@ -1182,12 +1188,14 @@ class TouchDriver(_Fields):
 
     def __init__(self, i2c, kind, w, h, addr=0, swap_xy=False, flip_x=False, flip_y=False,
                  raw_w=0, raw_h=0, raw_x0=0, raw_y0=0, yx=False, clear_first=False,
-                 extrapolate=False, damp=0.5, hold_ms=TOUCH_HOLD_MS, fw=None):
+                 extrapolate=False, damp=0.5, hold_ms=TOUCH_HOLD_MS, fw=None,
+                 edge_w=0, edge_h=0, edges=None):
         assert _lib().moy_touchdev_sizeof() == ctypes.sizeof(_Touch)
         self.__dict__["_s"] = _Touch()
         self._s._names = {f[0] for f in _Touch._fields_}
         self.bus = Bus(i2c)
-        m = _Map(w, h, raw_w, raw_h, raw_x0, raw_y0, swap_xy, flip_x, flip_y)
+        m = _edged(_Map(w, h, raw_w, raw_h, raw_x0, raw_y0, swap_xy, flip_x, flip_y,
+                        edge_w, edge_h), edges)
         _lib().moy_touchdev_init(ctypes.byref(self._s), kind, addr, ctypes.byref(m),
                                  extrapolate, damp, hold_ms)
         self._s.yx = yx
@@ -1212,8 +1220,9 @@ class TouchDriver(_Fields):
 
     def palm(self, small=0, large=0, near=0):
         """The palm rejection's bounds (moy_touch.h), as a board's
-        MOY_INPUT_TOUCH_SMALL, _LARGE and _NEAR set them."""
-        self._s.set.palm = _Palm(small, large, near)
+        MOY_INPUT_TOUCH_SMALL, _LARGE and _NEAR set them, with `always` as
+        the board task sets it beside them."""
+        self._s.set.palm = _Palm(small, large, near, True)
 
     @property
     def max(self):
@@ -1245,6 +1254,11 @@ class TouchDriver(_Fields):
     @property
     def fresh(self):
         return self._s.held.fresh
+
+    @property
+    def cancel(self):
+        """The last poll let the pointer go because its contact was rejected."""
+        return self._pt.cancel
 
     @property
     def raw(self):
@@ -1288,9 +1302,21 @@ class HeldPoint:
         return self._h.down
 
 
-def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0):
-    """A controller's raw point onto the glass: swap, scale, flip, clamp."""
-    m = _Map(w, h, raw_w or 0, raw_h or 0, raw_x0, raw_y0, swap, flip_x, flip_y)
+def _edged(m, edges):
+    """`m` with THE EDGES' bands (moy_touch.h): four edges of (bound, gain)."""
+    for k, bands in enumerate(edges or ()):
+        for i, (at, gain) in enumerate(bands):
+            m.edges[k].at[i] = at
+            m.edges[k].gain[i] = gain
+    return m
+
+
+def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0,
+              edge_w=0, edge_h=0, edges=None):
+    """A controller's raw point onto the glass: stretch the edges, swap,
+    scale, flip, clamp. `edges` as the driver's `edges` takes them."""
+    m = _edged(_Map(w, h, raw_w or 0, raw_h or 0, raw_x0, raw_y0, swap, flip_x, flip_y,
+                    edge_w, edge_h), edges)
     ox, oy = _I32(), _I32()
     _lib().moy_touch_map(ctypes.byref(m), x, y, ctypes.byref(ox), ctypes.byref(oy))
     return ox.value, oy.value

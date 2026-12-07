@@ -13,7 +13,7 @@
 
 Kid-facing behavior: a plain integer calculator. Digits build the entry, an
 operator banks it, "=" computes and writes the sum on the tape, "C" clears
-the entry, the backspace key drops its last digit; division is integer
+the entry, its backspace key (a keyboard's Backspace and Del) drops its last digit; division is integer
 division, % its remainder, and dividing by zero just says OOPS (no crash,
 kid-friendly). The keyboard types the same digits and operators. State and
 tape persist while the app stays open, and reset on a fresh open.
@@ -108,7 +108,10 @@ def press(key):
 
 
 def typed(c):
-    """A key the keyboard typed: its key, backspace the delete key."""
+    """A key the keyboard typed: its key, Backspace and Del the backspace
+    key. Calc takes Backspace (owner, 2026-12-06), which is back elsewhere
+    outside text: its back is Esc, the chevron and B, and on the T-Deck
+    Mic+Backspace."""
     press("<" if c in "\b\x7f" else c)
 
 

@@ -85,13 +85,14 @@ enum {
 #define MOY_UI_HOST_RING 3          // the paints a host remembers (RETAINED_FRAMES at most)
 #define MOY_UI_HOST_HIST 4          // the frames its lag history keeps
 #define MOY_UI_HOST_BANDS 3         // the bands a frame's floor is kept as
+#define MOY_UI_LAG_SLOT(bands) (6 + 2 * (bands))    // a lag history's slot, in words
 typedef struct {
     int32_t f[MOY_UI_HOST_RING];
     int32_t key[MOY_UI_HOST_RING];
     int32_t over[MOY_UI_HOST_RING][4];
     uint8_t whole[MOY_UI_HOST_RING], over_on[MOY_UI_HOST_RING];
     uint8_t ri, rn, shifting, again, stand;
-    int32_t hist[MOY_UI_HOST_HIST * (2 + 2 * MOY_UI_HOST_BANDS)];
+    int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
     int16_t dy, mv_dy;
 } moy_ui_host_t;
@@ -1091,6 +1092,12 @@ typedef void (*moy_ui_said_fn)(int verb, const uint8_t *a, size_t an, const uint
 void moy_ui_api_said(moy_ui_said_fn fn);
 void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t text,
                       const moy_ui_over_t *o);
+// The bytes of `text`, from its start, that the next moy_ui_api_label given
+// the text options set now and `o` draws whole on its first line: the width
+// that label's text takes, measured in its face at its scale. The options
+// stay set for that label.
+size_t moy_ui_api_label_fit(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t text,
+                            const moy_ui_over_t *o);
 // `kind` a button kind's index (moy_ui_button_kinds: normal, primary, tonal,
 // danger, toggle), or MOY_UI_BUTTON_BAR, the shell's bar item
 // (moy_ui_bar_item: no kind of the style's, no theme leaves); an unknown one
@@ -2066,16 +2073,19 @@ int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]);
 // surface). 1, or 0 where the pass drew whole.
 int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]);
 // A host's lag history (docs/history/scroll_and_text_2026-10.md §3.4): `slots`
-// slots of 2 + 2 * `bands` words, a frame's in slot f % slots -- the frame,
-// its kind (0 whole, 1 rows, 2 shift) and its floor's rows as `bands` pairs
-// y0, y1 in order (an empty pair, 0 0, unused; past `bands`, the nearest
-// merge). lag_note writes frame f's slot from the pass begun last.
+// slots of MOY_UI_LAG_SLOT(`bands`) words, a frame's in slot f % slots -- the
+// frame, its kind (0 whole, 1 rows, 2 shift), its R as x0, y0, x1, y1 (the
+// frame drew whole outside it) and its floor's rows as `bands` pairs y0, y1
+// in order (an empty pair, 0 0, unused; past `bands`, the nearest merge).
+// lag_note writes frame f's slot from the pass begun last.
 void moy_ui_api_lag_note(const moy_ui_ctx_t *c, int32_t *hist, int slots, int bands,
                          int f, int kind);
-// Whether the buffer frame f paints lags the frame before's page only in the
-// rows the rows frames since f - n drew: their bands into out (`cap` pairs at
+// Whether the buffer frame f paints lags the frame before's page, inside
+// this frame's R `r` (x, y, w, h), only in the rows the rows frames since
+// f - n drew: each of them a rows frame whose R holds `r` (outside its R it
+// drew whole: a page changed under it), their bands into out (`cap` pairs at
 // most, merged as lag_note merges), their count (0, none), else -1.
-int moy_ui_api_lag(const int32_t *hist, int slots, int bands, int f, int n,
+int moy_ui_api_lag(const int32_t *hist, int slots, int bands, int f, int n, const int32_t r[4],
                    int32_t *out, int cap);
 // An app host's frame begins (runtime/toolkit/ui_draw.py's AppHost.begin): the
 // frame begun last is noted as its pass left it, the frame begins as

@@ -45,7 +45,7 @@ def _desk():
     return _lb.metric_class() == _lb.DESK
 from moy_input import (PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT,
                        SUPER as _SUPER, MODS_AT as _MODS_AT, KEY_LEFT as _KEY_LEFT,
-                       KEY_RIGHT as _KEY_RIGHT)
+                       KEY_RIGHT as _KEY_RIGHT, KEY_F1 as _F1)
 from editors_code import TextMouse
 from ticks import _ticks_ms
 
@@ -238,6 +238,14 @@ class CodeLayer(Layer):
     def typing(self):
         """The code editor types, always."""
         return True
+
+    def at_top(self):
+        """Up goes on to the bar from the code's first line, where the caret
+        has no line above, nothing over it (InputRouter._bar_keys): the
+        d-pad's way to the Editor's tabs."""
+        s = self.s
+        return (self.ws.editor is not None and self._docb.line == 1 and s.over == "none"
+                and not s.finding and self.ws.crash_popup is None)
 
     def __init__(self, ws, names):
         import code_ui
@@ -645,6 +653,9 @@ class CodeLayer(Layer):
         self._ev = ev
         if fresh and ev and self._chord(ev):
             ws.mark_dirty()
+            return True
+        if fresh and ev == _F1 and not _desk():
+            ws.editor_app.help()           # the verb under the caret in the Handbook
             return True
         if i.last_key or i.any_pressed() or (fresh and ev):
             self._mouse.stop()             # any key ends a latched autoscroll

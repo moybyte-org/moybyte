@@ -72,10 +72,11 @@ The screens, in the order a kid meets them:
              never does (a kid presses A twice after Get) -- until the build
              is checked and goes to a store of record that is not these files
              (the browser's), when it can no longer be cancelled and says so.
-  READY / NOT INSTALLED  how it ended: the cart's page again under a toast,
+  READY / CAN'T GET THIS CART  how it ended: the cart's page again under a toast,
              Play first; or the reason, and that nothing changed on the shelf.
-  WI-FI IS OFF, SHELF AWAY, MEMORY FULL, NO INTERNET  why there is no shelf,
-             and Try again; with Wi-Fi off, Wi-Fi opens the Wi-Fi page and
+  WI-FI IS OFF, CAN'T REACH THE SHELF, CAN'T DOWNLOAD NOW, NO INTERNET HERE
+             why there is no shelf, Moy over what went wrong (Wi-Fi off draws
+             its own icon), and Try again; with Wi-Fi off, Wi-Fi opens the Wi-Fi page and
              coming back from it checks again at once.
   ON THE CONSOLE  a page a board serves that answers no /official (an
              older image): the carts it shows are the board's, and the
@@ -698,7 +699,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._revoked = {}            # parse_index's revocations, this check's indexes
         self._tail = None             # (steps, then, failed): a landing's or a removal's, a frame a step
         self._sweep = None            # what install/ holds going, a store op a frame, no key held
-        self.why = ""                 # the NOT INSTALLED page's reason
+        self.why = ""                 # the CAN'T GET THIS CART page's reason
         self.why_detail = None        # ...and its cause exact, under it
         self.toast = None             # (text, icon, until ms): a passing message
         self.thumbs = {}              # cover sha256 -> True once the engine holds it, False: failed
@@ -1447,7 +1448,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if up is None:
             return
         if not up:
-            self._fail(_ci.NET_MEMORY if self._starved() else "WiFi isn't connected.")
+            self._fail(_ci.NET_MEMORY if self._starved() else _ci.NO_WIFI)
             return
         ext = self.lic[0]
         net = self._inst.net()
@@ -1507,7 +1508,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if up is None:
             return
         if not up:
-            self._fail("WiFi isn't connected.")
+            self._fail(_ci.NO_WIFI)
             return
         if self._fetching != ("reach", self._ext):
             self._drop_fetch()
@@ -1591,7 +1592,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if up is None:
             return
         if not up:
-            self._fail(_ci.NET_MEMORY if self._starved() else "WiFi isn't connected.")
+            self._fail(_ci.NET_MEMORY if self._starved() else _ci.NO_WIFI)
             return
         row = self.cur
         arc = 0
@@ -1697,7 +1698,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             self._focus_go()
 
     def _fail(self, why, detail=None):
-        """The NOT INSTALLED page: `why` in a kid's words, `detail` the
+        """The CAN'T GET THIS CART page: `why` in a kid's words, `detail` the
         cause exact, its Details line, where it says more."""
         self._drop_fetch()
         self._unpick()
@@ -2107,20 +2108,20 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                              "there and open Get Carts.")
             return ("getcarts", "On the console", lines)
         if ph == "nonet":
-            return ("warn", "No internet", ["This console has no way to fetch carts."])
+            return ("moy", "No internet here", ["This console has no way to fetch carts."])
         if ph == "nowifi":
             return ("wifi_off", "Wi-Fi is off", ["Join a network and Get Carts",
                                                  "looks again by itself."])
         if ph == "unreached":
-            return ("warn", "Shelf away", ["Couldn't reach the cart shelf.",
-                                           "Try again soon."])
+            return ("moy", "Can't reach the shelf", ["The cart shelf didn't answer.",
+                                                      "Try again in a little while."])
         if ph == "nomemory":
-            return ("warn", "Memory full", [_ci.NET_MEMORY])
+            return ("moy", "Can't download now", [_ci.NET_MEMORY])
         if ph == "failed":
             lines = [self.why, "Nothing changed."]
             if self.why_detail:
                 lines.append("Details: " + self.why_detail)
-            return ("warn", "Not installed", lines)
+            return ("moy", "Can't get this cart", lines)
         return ("getcarts", "", [])
 
     def _copy_words(self):

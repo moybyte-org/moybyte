@@ -1,4 +1,4 @@
-"""The shared codecs' guard (docs/refactor_2026-11.md, phase 3).
+"""The shared codecs' guard (docs/history/refactor_2026-11.md, phase 3).
 
 Our C writes a growing string, base64, hex and UTF-8 through one owner each:
 

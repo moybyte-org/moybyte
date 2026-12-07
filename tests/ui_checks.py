@@ -20,12 +20,12 @@ WHOLE, ELLIPSIS, CUT = 0, 1, 2          # moy_ui.h's MOY_UI_FIT_*
 
 # The keys an input has, spelled as a hint spells a key out (moy_ui.h's
 # moy_ui_hints): any key of the desk keyboard; the T-Deck's keyboard (its
-# letters, Shift, Sym, Alt, Mic, Del, Space, enter and the trackball); the
+# letters, Shift, Sym, Alt, Mic, backspace, Space, enter and the trackball); the
 # browser's on-screen gamepad (the stick, A, B and its menu key, Start;
 # docs/history/ui_api_2026-10.md, "Hints"). A hint that spells another out names a
 # key the board does not have.
 _TDECK = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") | {
-    "Shift", "Sym", "Alt", "Mic", "Del", "Space", "space", "enter", "left", "right", "up", "down",
+    "Shift", "Sym", "Alt", "Mic", "backspace", "Space", "space", "enter", "left", "right", "up", "down",
     "ball", "ball_lr", "WASD"}
 _PAD = {"A", "B", "Start", "left", "right", "up", "down", "dpad_lr"}
 KEYS = {"tdeck": _TDECK, "pad": _PAD}
@@ -85,7 +85,7 @@ def fits(eng, content):
     lies inside the frame's columns, past which the window cuts it."""
     out = []
     x0, x1 = content[0], content[0] + content[2]
-    for key, kind, how, x, y, w, room, text in set(eng.fits()):
+    for key, kind, how, x, y, w, _h, _clip, room, text in set(eng.fits()):
         if how == CUT:
             out.append("%s %r: %r is %d px in a room of %d, cut with no ellipsis"
                        % (kind, key, text, w, room))

@@ -89,14 +89,17 @@ its own. Python drives a page in steps and reads the board between them,
 so nothing waits on a guess of how long the board's side takes.
 
 THE PASSWORD. A board with one is signed into with MOYBYTE_XIAO_ZERO_PASSWORD
-or MOYBYTE_C3_ZERO_PASSWORD (without it the signed-in tests skip); a board
-with none gets a bench one for the suite, which goes with the browsers it
-paired when the suite ends.
+or MOYBYTE_C3_ZERO_PASSWORD where it is set; otherwise the board gets a bench
+one for the suite, and its own password file (or none) comes back with the
+browsers it paired when the suite ends, so a password nobody here knows (a
+person's, or a killed run's bench one) skips no test.
 
 THE BOARD IS GIVEN BACK. Every file of the store but the carts' is read at
 the start; at the end what is new goes, what changed is written back (the
 networks, the password, the paired browsers), the board restarts on the
-network it served on, and the store's tree is compared with the start's.
+network it served on, and the store's tree is compared with the start's,
+but a cart the suite updated to a newer version of itself (owner,
+2026-12-06: the board pass may update each app).
 
 THE NUMBERS. Internal RAM idle and with the socket open, the Improv join, the
 loader's and /sync's serving time, the page's boot and the claim's submit to
@@ -179,6 +182,8 @@ class Zero:
         self.password = None
         self.before_tree = {}
         self.before_files = {}
+        self.before_carts = {}
+        self.kept, self.benched = {}, set()
         self.taken, self.errors = {}, {}
         self.t0 = time.monotonic()
         self.out = None
@@ -326,18 +331,68 @@ def _snapshot(r):
     return tree, files
 
 
+def _manifests(r, tree):
+    """{cart folder: its manifest's (id, version)} of the carts in `tree`."""
+    got = {}
+    for p in tree:
+        folder, _, name = p.rpartition("/")
+        if name == "manifest.json" and folder.rpartition("/")[0] == CARTS:
+            try:
+                m = json.loads(r.read(p))
+                got[folder] = (m.get("id"), m.get("version"))
+            except (TypeError, ValueError):
+                pass
+    return got
+
+
+def _updated(z, r, now):
+    """The cart folders the suite left at a newer version of the same cart
+    than at the start: same id, a higher manifest version."""
+    was = z.before_carts
+    out = []
+    for folder, (cid, ver) in _manifests(r, {p: s for p, s in now.items()
+                                              if p.rpartition("/")[0] in was}).items():
+        cid0, ver0 = was[folder]
+        if cid == cid0 and isinstance(ver, int) and isinstance(ver0, int) and ver > ver0:
+            out.append(folder)
+    return out
+
+
+def _bench_over(z, r, dst):
+    """Before a check writes a bench copy over cart folder `dst`: what the
+    folder held at the start, which the give-back writes back (a bench copy
+    is no update of the cart, whatever its version)."""
+    if dst not in z.kept:
+        z.kept[dst] = {p: r.read(p) for p, size in r.tree(dst).items()
+                       if size >= 0} if dst in z.before_tree else None
+    z.benched.add(dst)
+
+
 def _give_back(z, r):
-    """Remove what is new, write back what changed: what differs after."""
+    """Put back the cart folders a bench copy holds (`_bench_over`), remove
+    what is new, write back what changed, but a cart the suite updated
+    (`_updated`): what differs after."""
+    for dst in sorted(z.benched):
+        r.remove(dst)
+        for p, data in sorted((z.kept[dst] or {}).items()):
+            r.mkdirs(p.rsplit("/", 1)[0])
+            r.write(p, data)
+    z.benched.clear()
     now = r.tree(STORE)
+    newer = tuple(f + "/" for f in _updated(z, r, now))
     for p in sorted((p for p in now if p not in z.before_tree), key=len):
-        if any(p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
+        if p.startswith(newer) or any(
+                p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
         r.remove(p)
     for p, data in z.before_files.items():
         if r.read(p) != data:
             r.write(p, data)
     after = r.tree(STORE)
-    return sorted(set(after.items()) ^ set(z.before_tree.items()))
+    if newer:
+        print("%s: the suite updated %s" % (z.name, ", ".join(f[:-1] for f in newer)))
+    return sorted(i for i in set(after.items()) ^ set(z.before_tree.items())
+                  if not i[0].startswith(newer))
 
 
 def _bench_password():
@@ -358,8 +413,9 @@ def zero(tmp_path_factory):
             z.take("zero internal largest idle", big / 1024.0)
             r.clean()
             z.before_tree, z.before_files = _snapshot(r)
+            z.before_carts = _manifests(r, z.before_tree)
             had = z.before_files.get(STORE + "/system/password")
-            if had and had.startswith(b"$moy2$"):
+            if had and had.startswith(b"$moy2$") and z.env_password:
                 z.password = z.env_password
             else:
                 from runtime.system import ssh_service
@@ -1153,6 +1209,7 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
     _needs_password(zero)
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
+        _bench_over(zero, r, dst)
         r.mkdirs(dst)
         for f in sorted(os.listdir(MESH_CART)):
             data = (MESH_CART / f).read_bytes()
@@ -1962,20 +2019,25 @@ def _png(w, h):
         chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b"")
 
 
-def _bench_cart(tmp, stem, title, main=PLAIN_MAIN, files=None, lua=False):
-    """A cart `zbench.<stem>.moy` (a Python one, or `lua`), packed as the
-    archive the page imports under that name: (the archive's path, the
-    folder it lands in, {file: bytes})."""
+def _bench_cart(tmp, stem, title, main=PLAIN_MAIN, files=None, lua=False, service=None):
+    """A cart `zbench.<stem>.moy` (a Python one, or `lua`; an app with its
+    own Lua service of source `service`), packed as the archive the page
+    imports under that name: (the archive's path, the folder it lands in,
+    {file: bytes})."""
     from runtime.carts import moy_pack
     folder = "zbench.%s.moy" % stem
     src = tmp / "src" / folder
     src.mkdir(parents=True)
+    ven = {"type": "game", "permissions": ["graphics", "input"]}
+    if service is not None:
+        ven = {"type": "app", "permissions": [], "entries": {"service": "service.lua"}}
     content = {"manifest.json": json.dumps({
         "format": "moy-1", "version": 1, "title": title, "id": folder[:-4],
         "runtime": "lua" if lua else "python", "main": "main.lua" if lua else "main.py",
         "canvas": "128x128", "input": ["keyboard", "touch"],
-        "moybyte": {"type": "game", "permissions": ["graphics", "input"]}},
-        indent=1).encode(), "main.lua" if lua else "main.py": main.encode()}
+        "moybyte": ven}, indent=1).encode(), "main.lua" if lua else "main.py": main.encode()}
+    if service is not None:
+        content["service.lua"] = service.encode()
     content.update(files or {})
     for name, data in content.items():
         (src / name).write_bytes(data)
@@ -2373,6 +2435,9 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
 
 
 SETTING = ("show_fps", True)     # a row of the board's system/settings
+RUN_KEY = "service_run"          # its Services switches (device/zero_svc.py, ON AND OFF)
+KEEP_MAIN = "function _draw()\n  cls(1)\nend\n"
+KEEP_SERVICE = "-- the bench app's service: it ends at once\n"
 
 
 def _setting(ssh, key):
@@ -2380,35 +2445,68 @@ def _setting(ssh, key):
     return json.loads(out) if rc == 0 and out.strip() else None
 
 
+def _switch_on(app_id):
+    """The steps that turn app `app_id`'s service on in the page's Settings >
+    Services, as a hand does (the system menu, the Services row, the arrow
+    keys to its switch, Enter), and wait for the board to take the change."""
+    want = json.dumps("app:%s/on" % app_id)
+    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
+            "window.__moyState().then(function (s) { var f = (s.settings || {}).sub_focus; "
+            "if (f == %s || k > 20) return ok('SVCROW ' + JSON.stringify(f)); "
+            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (web_e2e.PRESS_JS, want))
+    return (web_e2e.menu_pick("Settings") + web_e2e.settings_row("services")
+            + [{"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
+                "timeout": 10000}, {"js": walk}, ACK0, {"key": "Enter"},
+               {"waitFor": "window.__moyState().then(s => ((s.system || {}).%s || {})[%s] "
+                           "=== true)" % (RUN_KEY, json.dumps(app_id)), "timeout": 10000}]
+            + SYNCED)
+
+
+RUN_NOW = {"js": "window.__moyState().then(s => 'RUN ' + JSON.stringify((s.system || {}).%s "
+                 "|| null))" % RUN_KEY}
+
+
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_path):
-    """A cart imported on the page and a setting changed (over SSH, the
-    store's own `settings`) are both there after a reset: on the board, and
-    the cart on the shelf of a page opened after it. A Zero's page keeps its
-    own Settings in the browser: the board has no VM to serve them
-    (/console.json, moy_webhost.c's SYSTEM_PULL)."""
+    """A cart imported on the page, a setting changed (over SSH, the store's
+    own `settings`) and the imported app's service switched on in the page's
+    Settings > Services (owner, 2026-12-04: the page is the Zero's only
+    screen) are all there after a reset: on the board, and the cart and the
+    switch in a page opened after it (/console.json, moy_webhost.StoreSystem)."""
     key, value = SETTING
-    archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep")
-    had = _setting(ssh, key)
+    archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep", main=KEEP_MAIN,
+                                      lua=True, service=KEEP_SERVICE)
+    app_id = folder[:-4]
+    had, had_run = _setting(ssh, key), _setting(ssh, RUN_KEY)
     try:
-        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED"),
-                      tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
+        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED")
+                      + _switch_on(app_id), tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
         assert folder in (_tagged(out, "IMPORTED") or ""), out[-1500:]
+        run = _setting(ssh, RUN_KEY)
+        assert (run or {}).get(app_id) is True, "the board took the switch: %r" % run
         rc, _o, err = ssh.run("settings set %s %s" % (key, json.dumps(value)))
         assert rc == 0, err
         zero.restart()
         rc, ls, _err = ssh.run("ls %s" % CARTS)
         assert folder.encode() in ls, "the cart is gone after the reset: %r" % ls
         assert _setting(ssh, key) == value, "the setting after the reset: %r" % _setting(ssh, key)
+        assert _setting(ssh, RUN_KEY) == run, "the switch after the reset: %r" % (
+            _setting(ssh, RUN_KEY),)
         with _fresh_browser(zero, tmp_path / "after") as other:
-            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF], query="?handheld=1&dev=1")
+            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF, RUN_NOW],
+                            query="?handheld=1&dev=1")
         shelf = _tagged(out, "SHELF")
         assert shelf and folder in shelf, "the page's shelf after the reset: %s" % shelf
+        assert (_tagged(out, "RUN") or {}).get(app_id) is True, \
+            "the page's switch after the reset: %s" % _tagged(out, "RUN")
     finally:
         _remove(ssh, folder)
         ssh.run("settings unset %s" % key if had is None
                 else "settings set %s %s" % (key, json.dumps(had)))
+        ssh.run("settings unset %s" % RUN_KEY if had_run is None
+                else "settings set %s '%s'" % (RUN_KEY, json.dumps(had_run)))
 
 
 # What the page did while its board went away: `#s` as it changed, and an
@@ -2780,6 +2878,16 @@ def _carts_heap(r, folder=None):
     return free, big, sum(h[3] for h in regions), py, run, there
 
 
+def _py_grows(r):
+    """The bytes the Python heap can still take in a new area (mem_info's
+    `max new split`): the XIAO's grows into PSRAM, the C3's is one block
+    that never grows (its README), and only a heap that cannot grow is held
+    to the twin's floor (zero_glass.IDLE_PY_FREE)."""
+    said = r.run("import micropython\nmicropython.mem_info()")
+    m = re.search(r"max new split: (\d+)", said)
+    return int(m.group(1)) if m else 0
+
+
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
@@ -2797,9 +2905,14 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
     calc = CARTS + "/moybyte.calc.moy"
     with zero.quiet() as r:
         idle = _carts_heap(r)
+        grows = _py_grows(r)
         kept = {p: r.read(p) for p, size in r.tree(calc).items() if size >= 0}
     print("idle: internal %d free, %d largest, %d low-water; Python heap %d free, "
-          "%d largest run" % idle[:5])
+          "%d largest run; it grows by %d" % (idle[:5] + (grows,)))
+    assert grows >= Z.IDLE_PY_FREE or idle[3] >= Z.IDLE_PY_FREE, (
+        "the idle Python heap has %d bytes free, under the %d the host's twin plays "
+        "an install in (tests/test_zero_heap.py): the host made more resident"
+        % (idle[3], Z.IDLE_PY_FREE))
     sessions = [        # (name, folder, keys, whether it lands)
         ("bullet_storm", "moybyte.bullet_storm.moy",
          _keys("Enter", "Enter", wait=1500), True),
@@ -2838,6 +2951,7 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
                     "%s: the board did not install it: %s" % (name, lines[-8:])
                 assert heap[5], "%s: the board said done but its store has no %s" % (
                     name, folder)
+                zero.benched.discard(CARTS + "/" + folder)
             else:
                 assert refused, \
                     "%s: the board did not stop it at the prompt: %s" % (name, lines[-8:])
@@ -3190,6 +3304,39 @@ def _largest_band(figure):
     return SUITE_LARGEST_STEPS * (1 << (figure.bit_length() - 1)) // 16 if figure > 0 else 0
 
 
+STUCK_TURN = ("import zero_host\n"
+              "def _stuck():\n"
+              "    while True:\n"
+              "        pass\n"
+              "zero_host._TURN[0] = _stuck\n"
+              "zero_host.pump()\n")
+
+
+@needs("headless")
+def test_zx_a_turn_that_never_ends_restarts_the_board(zero):
+    """The serving loop feeds the kernel's task watchdog once a turn
+    (zero_host.pump, #105): the loop the suite ran this far was watched,
+    its longest gap under the timeout, and a turn that never ends panics the
+    board into a crash record naming the watchdog and a restart that serves
+    again."""
+    _armed, timeout_ms, gap_ms, turns = zero.peek("__import__('moy_kernel').watchdog()")
+    print("%s: %d turns watched, the longest gap %d ms of %d" % (
+        zero.name, turns, gap_ms, timeout_ms))
+    assert turns > 0, "the serving loop never fed the watchdog"
+    assert gap_ms < timeout_ms
+    r = Z.Repl(zero.b.ser)
+    r.enter(clean=False)
+    r.ser.write(STUCK_TURN.encode() + b"\x04")
+    r.ser.flush()
+    time.sleep(timeout_ms / 1000 + 10)
+    # the panic restarted the board under the open port: a reset through
+    # esptool attaches again and waits for the serving line
+    zero.restart()
+    rec = zero.peek("__import__('moy_crash').last()")
+    print("%s: the crash record %r" % (zero.name, rec))
+    assert rec is not None and rec["kind"] == "task_wdt", rec
+
+
 @needs("headless")
 def test_zy_the_suite_keeps_the_board_s_ram(zero):
     """The soak's question asked of the suite itself (owner, 2026-11-27,
@@ -3251,7 +3398,11 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
 @needs("headless")
 def test_zz_the_board_is_given_back(zero):
     """What the suite made goes, what it changed is written back, and the
-    board serves where it served."""
+    board serves where it served. A cart the suite left at a newer version
+    of the same cart than at the start (same id, a higher manifest version:
+    Get Carts installing the release's) stays as it is: the board pass may
+    update each app (owner, 2026-12-06). Anything else the suite left
+    behind fails here, an older version of a cart included."""
     with zero.repl() as r:
         left = _give_back(zero, r)
     zero.given_back = not left

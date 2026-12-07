@@ -12,7 +12,7 @@
 #   -- block source            load_blocks, save_blocks
 #   -- persistent cart memory  load_pmem, save_pmem, save_pmem_later
 #   -- shared sprite sheet     load_shared_sheet, save_shared_sheet
-#   -- cart management         store_full, create, new_from_template, duplicate
+#   -- cart management         create, new_from_template, duplicate
 #   -- the modules split off this file  moy_seed; moy_docs (wifi, system, achievements); moy_pack
 # Moybyte SD cartridge store.
 #
@@ -115,7 +115,8 @@ from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
-                    _pmem_save, _save_wait, _pmem_tidy)
+                    _pmem_save, _save_wait, _pmem_tidy, ENOSPC, store_full)
+from moy_store_base import _write_sibling
 
 
 def load_cover(path):
@@ -279,13 +280,6 @@ def _read_sibling(root, name):
         return _read(_sibling_path(root, name))
     except OSError:
         return None
-
-
-def _write_sibling(root, name, text):
-    """Persist a sibling store atomically (an interrupted write must never
-    truncate system state). Ensures the parent dir exists."""
-    ensure_dirs(root)
-    _write_atomic(_sibling_path(root, name), text)
 
 
 def load_artwork(root=CARTS_DIR):
@@ -930,42 +924,62 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 
 # --- cart management (create / duplicate / delete) --------------------------
 
-# A friendly starter cartridge: an editable colored dot, as a GAME project. The
-# home's Make "+ New" card creates one of these and opens it in the Editor
-# (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new creation is a real
-# game project with "Make it mine" cards, not a wallpaper.
+# A friendly starter cartridge, as a GAME project: a dot the arrows steer onto a
+# star, and a score. The home's Make "+ New" card creates one of these and opens
+# it in the Editor (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new
+# creation is a real game project with "Make it mine" cards, not a wallpaper.
+# Its state is module-level names, and each function that changes them says
+# `global` with the reason beside it (#87, owner 2026-12-06).
 NEW_TEMPLATE = {
     "type": "game",
     "src": (
+        "# My new game: steer the dot onto the star.\n"
+        "x = 0\n"
+        "y = 0\n"
+        "star_x = 0\n"
+        "star_y = 0\n"
+        "score = 0\n"
+        "\n"
+        "\n"
+        "def _init():\n"
+        "    # global: these names live outside _init, and _init changes them\n"
+        "    global x, y, star_x, star_y, score\n"
+        "    x, y = W // 2, H // 2\n"
+        "    star_x, star_y = 60, 60\n"
+        "    score = 0\n"
+        "\n"
+        "\n"
+        "def _update(dt):\n"
+        "    # global: these names live outside _update, and _update changes them\n"
+        "    global x, y, star_x, star_y, score\n"
+        "    speed = 120 * dt\n"
+        "    if btn('left'):\n"
+        "        x -= speed\n"
+        "    if btn('right'):\n"
+        "        x += speed\n"
+        "    if btn('up'):\n"
+        "        y -= speed\n"
+        "    if btn('down'):\n"
+        "        y += speed\n"
+        "    if abs(x - star_x) < 10 and abs(y - star_y) < 10:\n"
+        "        score += 1\n"
+        "        star_x = 16 + flr(rnd(W - 32))\n"
+        "        star_y = 24 + flr(rnd(H - 40))\n"
+        "\n"
+        "\n"
         "def _draw():\n"
         "    cls(col(cfg('bg', 'dark_blue')))\n"
-        "    circ(W // 2, H // 2, cfg('size', 24), col(cfg('color', 'yellow')))\n"
-        "    print('MY NEW CART', 20, 20, col('white'), 2)\n"
+        "    circ(star_x, star_y, 4, col('white'))\n"
+        "    circ(int(x), int(y), cfg('size', 8), col(cfg('color', 'yellow')))\n"
+        "    print('SCORE ' + str(score), 8, 8, col('white'))\n"
     ),
-    "cfg": {"bg": "dark_blue", "color": "yellow", "size": 24},
+    "cfg": {"bg": "dark_blue", "color": "yellow", "size": 8},
     "edit": [
         {"key": "bg", "type": "choice", "choices": ["dark_blue", "black", "dark_purple", "indigo"], "card": "SKY IS {value}"},
         {"key": "color", "type": "choice", "choices": ["yellow", "red", "green", "blue", "pink"], "card": "DOT IS {value}"},
-        {"key": "size", "type": "int", "min": 4, "max": 80, "step": 4, "card": "DOT SIZE {value}"},
+        {"key": "size", "type": "int", "min": 4, "max": 24, "step": 2, "card": "DOT SIZE {value}"},
     ],
 }
-
-
-# errno ENOSPC: what every store's filesystem (FAT on a card, littlefs on the
-# P4s' flash, the host's) raises for a write that does not fit.
-ENOSPC = 28
-
-
-def store_full(exc):
-    """True for an error that says the store has no room left. A copy or an
-    install that fails this way is a notice to the kid ("the store is full"), never
-    a silent half-cart: the writers below remove what they had written."""
-    if not isinstance(exc, OSError):
-        return False
-    code = getattr(exc, "errno", None)
-    if code is None and exc.args:
-        code = exc.args[0]
-    return code == ENOSPC
 
 
 def _whole_or_none(d, fn):
@@ -1070,16 +1084,6 @@ def _create_in(d, title, src, cfg, edit, type, runtime, main, scenes,
 def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
     return create(title, root, src=NEW_TEMPLATE["src"], cfg=dict(NEW_TEMPLATE["cfg"]),
                   edit=NEW_TEMPLATE["edit"], type=NEW_TEMPLATE["type"], ns=ns)
-
-
-def new_junior(root=CARTS_DIR, title="New Game", ns=USER_NS):
-    """An empty game that opens in Editor Junior (the kids desk's "+ New"):
-    the blocks' empty program (blocks.json, and main.py compiled from it)
-    and the manifest's `"editor": "junior"`, nothing else -- no pictures,
-    no levels, no Junior field, so Junior offers no challenge."""
-    cart = create(title, root, src="", type="game", ns=ns, vendor_kept={"editor": "junior"})
-    save_blocks(cart, _import_blocks().empty_program())
-    return cart
 
 
 def _copy_cart_files(src, dst, main):

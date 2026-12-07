@@ -151,25 +151,36 @@ as a Home Assistant panel.
   A bring-up whose signature is wrong runs once more (`MOY_GSL_TRIES`), and
   what each saw is on the driver: `py (touch.gsl_sig, touch.gsl_tries,
   touch.gsl_werr, touch.gsl_ms)` over the dev channel, the smoke's first
-  line, and `test_the_pointer_is_the_gsl3680`'s failure. Silead's GPL finger-id algorithm
-  (`gsl_point_id.c`) is deliberately NOT carried: raw register 0x80 gives one
-  finger's position, which is all a console pointer needs.
-- **Touch is CALIBRATED (2026-09-06, twice).** Three corner holds with the
-  raw packets sampled over the dev channel gave the axes: the controller
-  reports LANDSCAPE, aligned with the desk as mounted (ROTATION 270) — no
-  swap, no flips — in the firmware's own space, not the glass's. The
-  five-target tool (`run_touch_calibrate()`) then gave the fit: the raw
-  origin sits (10, 21) counts in and the spans are 1640×865 over the
-  1280×800 glass (`MOY_INPUT_TOUCH_RAW_X0`…`_RAW_H` in `mpconfigboard.h`,
-  `raw_x0`…`raw_h` on the kernel's driver); the firmware's nominal 1664×896
-  was ~10px off at the edges. **The same session found the bug behind "the
+  line, and `test_the_pointer_is_the_gsl3680`'s failure. Silead's GPL host
+  algorithm (`gsl_point_id.c`, which the vendor demo runs every report
+  through) is deliberately NOT carried: raw register 0x80 gives one finger's
+  position, which is all a console pointer needs, and the one part of it a
+  pointer misses, the edge stretch its panel configuration
+  (`gsl_config_data_id`) sets, is the touch body's own EDGES stage
+  (`native/moy_input/moy_touch.h`).
+- **Touch reaches every edge (2026-12-05).** The controller reports
+  LANDSCAPE, aligned with the desk as mounted (ROTATION 270), no swap and no
+  flips, in its sensor's space: 26 × 14 electrodes of 64 counts, 1664 × 896.
+  A finger's centroid cannot reach the sensor's edge, so a finger against
+  the bezel reads ~17 counts in at the top, ~20 at the left, ~22 at the
+  right and ~13 at the bottom, and a linear map leaves the glass's outer
+  pixels and its corners out of reach (the 2026-09-06 fit missed presses
+  40 px from the top and bottom edges by 25–34 px). Each edge's bands
+  (`MOY_INPUT_TOUCH_EDGES`) stretch those counts back out, anchored on two
+  measurements: the bezel slide lands on the glass's last pixel, and a
+  press 40 px in lands where it was aimed (eighteen held targets give the
+  linear stage, `MOY_INPUT_TOUCH_RAW_*`). The bottom is the sensor's weak
+  edge: its last 40 px are ~8 counts, so a count of jitter there is ~5 px,
+  and a finger held in a bottom corner reads as a press 40 px in does: the
+  corner holds land at (5, 3), (1276, 6), (1278, 775) and (3, 780).
+  `tests/test_touch_mapping.py` pins the targets, the reach and the corners. The knobs
+  are live (`py touch.edges`, `touch.raw_y0` over the dev channel), and a
+  raw point is `touch.raw`. **The 2026-09-06 session found the bug behind "the
   touch feels inaccurate": the chip raises bit 14 of the raw Y on some
   packets, the vendor's decoder never masked it (Linux's does), and every
   such packet threw the pointer to the bottom edge.** The driver masks both
-  axes to 12 bits; `tests/test_gsl3680.py` pins the flagged
-  packet and the five-target fit. The knobs stay live (`py touch.raw_x0 = 12`
-  over the dev channel); turning the desk the other way up (ROTATION 90)
-  means both flips go True.
+  axes to 12 bits; `tests/test_gsl3680.py` pins the flagged packet. Turning
+  the desk the other way up (ROTATION 90) means both flips go True.
 - **Backlight is GPIO23, ACTIVE-HIGH** (the Waveshare's is GPIO32 active-low —
   the one fact the two boards' display modules differ on), the
   `MOY_DSI_BL_*` defines in `mpconfigboard.cmake` that `moy_dsi.backlight`
@@ -258,7 +269,7 @@ plus the P4 extras `bt`/`union`/`cache`.
 | Audio | ES8311 codec + ES7210 mics on the touch I2C bus; I2S MCLK13 BCLK12 LRCLK10 DOUT9 DIN11; PA enable **GPIO20** (Waveshare: 53). Wired, with the Waveshare's driver (#82): the codec answers and the stream runs with 0 underruns, but our unit has no speaker fitted, so nobody has heard it |
 | TF card | SDMMC slot 0: CLK43 CMD44 D0–D3 = 39–42, powered from **LDO channel 4** (the vendor BSP) — the Waveshare's arrangement. **A card that mounts is the console's cart store** (FAT32 or exFAT; the Waveshare README's SD bullets are the authority: LDO4 poke, `/sd/moybyte/`, the fallback) |
 | Camera | MIPI-CSI socket (OV02C10 in the vendor kit); not populated on the owner's unit as far as the port knows; the image carries no camera driver, so `moybyte.camera` is None |
-| USB | Three USB-C connectors (`5-Schematic/6_USB.png`): **USB2** "Full Speed USB" on GPIO24/25, the P4's USB-Serial/JTAG (`303a:1001`), the console and the flasher; **USB3** "High speed USB" on the P4's dedicated HS pads, the OTG host (`native/p4/moy_usb/moy_usb.h`: the `usb` device API and the console's own USB keyboards, mice and pads (`docs/controllers.md`), TinyUSB's device off, `MICROPY_HW_ENABLE_USBDEV` 0); **USB1** "USB-TTL", a CH340C on UART0 (37/38) with the auto-reset transistors, which no tool here uses. All three are sinks to a Type-C cable (5.1 kΩ on CC1 and CC2) whose VBUS is wired straight to `USB5V_IN`, the board's 5 V input before the IP5306: no switch and no GPIO, so the host port's VBUS is whatever powers the board, and a USB-A device needs only a C-to-A adapter. The full-speed OTG port has no connector (its PHY's pad 27 is the panel's reset), so USB3 is the one host port, and one device on it is what works (2026-11-30): a wired keyboard and a wireless mouse's receiver each typed, pointed, clicked, scrolled and came back after a replug, while a powered USB 3.0 hub (LC-Power LC-HUB-U3-4-C) reports a phantom device on every port and enables none (`moy_usb.h`, THE BUS) |
+| USB | Three USB-C connectors (`5-Schematic/6_USB.png`): **USB2** "Full Speed USB" on GPIO24/25, the P4's USB-Serial/JTAG (`303a:1001`), the console and the flasher; **USB3** "High speed USB" on the P4's dedicated HS pads, the OTG host (`native/moy_usb/moy_usb.h`: the `usb` device API and the console's own USB keyboards, mice and pads (`docs/controllers.md`), TinyUSB's device off, `MICROPY_HW_ENABLE_USBDEV` 0); **USB1** "USB-TTL", a CH340C on UART0 (37/38) with the auto-reset transistors, which no tool here uses. All three are sinks to a Type-C cable (5.1 kΩ on CC1 and CC2) whose VBUS is wired straight to `USB5V_IN`, the board's 5 V input before the IP5306: no switch and no GPIO, so the host port's VBUS is whatever powers the board, and a USB-A device needs only a C-to-A adapter. The full-speed OTG controller's own PHY (1, pads 26/27) has no connector (27 is the panel's reset); it reaches USB2 only by swapping PHYs with the USB-Serial/JTAG, which takes this board's console and flasher off USB2, and ESP-IDF v5.5's bundled host runs one root port at a time (the Waveshare README's USB section has both), so USB3 is the one host port, and one device on it is what works (2026-11-30): a wired keyboard and a wireless mouse's receiver each typed, pointed, clicked, scrolled and came back after a replug, while a powered USB 3.0 hub (LC-Power LC-HUB-U3-4-C) reports a phantom device on every port and enables none (`moy_usb.h`, THE BUS) |
 | Factory firmware | `JC8012P4A1C_I_W_Y_xiaozhi2.0.4.bin` (P4) + `JC-C6-slave_v2.3.2.bin` / `JC8012P4A1_C6.bin` (C6) in the vendor's demo repo; the C6 section says which ran here |
 
 Sources: Guition's demo zip (mirrored at

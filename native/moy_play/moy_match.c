@@ -94,6 +94,23 @@ bool moy_match_broadcast(moy_match_t *m, const uint8_t *p, size_t n) {
     return broadcast(m, p, n);
 }
 
+static void tune(moy_match_t *m, uint32_t now);
+
+// A frame of the console's own ports or game: held while it glances
+// (THE GATHER), sent where it rests when it is back; a glance whose hold is
+// full ends now.
+static bool send_own(moy_match_t *m, const uint8_t *p, size_t n) {
+    if (m->glance && n <= sizeof(m->held[0])) {
+        if (m->held_n < MOY_MATCH_GLANCE_HELD) {
+            memcpy(m->held[m->held_n], p, n);
+            m->held_len[m->held_n++] = (uint8_t)n;
+            return true;
+        }
+        tune(m, m->polled);
+    }
+    return broadcast(m, p, n);
+}
+
 static void add_peer(moy_match_t *m, const uint8_t mac[6]) {
     if (m->io != NULL && m->io->add_peer != NULL) {
         m->io->add_peer(m->io->ctx, mac);
@@ -716,6 +733,9 @@ void moy_match_start(moy_match_t *m, const uint8_t mac[6]) {
     }
     m->active = true;
     m->error[0] = 0;
+    m->company_known = false;
+    m->glance = false;
+    m->held_n = 0;
     add_peer(m, MOY_MATCH_BROADCAST);
 }
 
@@ -742,13 +762,53 @@ void moy_match_stop(moy_match_t *m) {
     m->active = false;
 }
 
+static moy_match_peer_t *peer_of(moy_match_t *m, const uint8_t mac[6]);
+
+static bool follow_fresh(const moy_match_t *m, uint32_t now) {
+    return m->follow_ch != 0 && (int32_t)(now - m->follow_at) <= MOY_MATCH_FOLLOW_HOLD_MS;
+}
+
+static bool split_fresh(const moy_match_t *m, uint32_t now) {
+    return m->split_ch != 0 && (int32_t)(now - m->split_at) <= MOY_MATCH_SPLIT_HOLD_MS;
+}
+
+// THE GATHER's tail of a free console's beacon: "|g<ch>", the pinned channel
+// it follows, heard itself; "|x<ch>:<name>", a pinned console on another
+// channel than the one the beacon goes out on (the followed one's while it
+// glances, else the split's). Its length, 0 with nothing to say.
+static int gather_tail(moy_match_t *m, char *out, size_t cap) {
+    uint32_t now = m->polled;
+    out[0] = 0;
+    if (m->pinned || !m->follow_heard || !follow_fresh(m, now)) {
+        return 0;
+    }
+    int n = snprintf(out, cap, "|g%u", (unsigned)m->follow_ch);
+    const char *name = NULL;
+    unsigned xch = 0;
+    if (m->away) {
+        moy_match_peer_t *f = peer_of(m, m->follow_mac);
+        if (f != NULL && f->name[0]) {
+            name = f->name;
+            xch = m->follow_ch;
+        }
+    } else if (split_fresh(m, now)) {
+        name = m->split_name;
+        xch = m->split_ch;
+    }
+    if (name != NULL && n > 0 && (size_t)n < cap) {
+        n += snprintf(out + n, cap - (size_t)n, "|x%u:%s", xch, name);
+    }
+    return n < 0 ? 0 : (size_t)n >= cap ? (int)cap - 1 : n;
+}
+
 static void beacon(moy_match_t *m) {
     uint8_t p[MOY_MATCH_FRAME];
     p[0] = MOY_MATCH_PROTO;
     p[1] = MOY_MATCH_T_BEACON;
     p[2] = m->state;
     char body[MOY_MATCH_FRAME - 3];
-    int ch = m->pinned ? -(int)m->ch : m->away ? MOY_MATCH_HOME_CH : (int)m->ch;
+    int ch = m->pinned ? -(int)m->ch
+           : m->away ? (m->rest ? m->rest : MOY_MATCH_HOME_CH) : (int)m->ch;
     int hz = m->rate ? m->rate : MOY_MATCH_TICK_HZ;
     int n;
     if (m->state == 3 && m->lobby.role == MOY_LOBBY_HOST) {
@@ -766,6 +826,12 @@ static void beacon(moy_match_t *m) {
     }
     if (n > (int)(MOY_MATCH_FRAME - 3)) {
         n = MOY_MATCH_FRAME - 3;
+    }
+    char tail[64];
+    int t = gather_tail(m, tail, sizeof(tail));
+    if (t > 0 && n + t <= (int)(MOY_MATCH_FRAME - 3)) {
+        memcpy(body + n, tail, (size_t)t);
+        n += t;
     }
     memcpy(p + 3, body, (size_t)n);
     broadcast(m, p, (size_t)(3 + n));
@@ -1281,6 +1347,71 @@ static uint32_t parse_hex32(const char **bp, const char *e) {
     return v;
 }
 
+static void follow(moy_match_t *m, const uint8_t mac[6], unsigned ch, bool heard,
+                   uint32_t now) {
+    memcpy(m->follow_mac, mac, 6);
+    m->follow_ch = (uint8_t)ch;
+    m->follow_at = now;
+    m->follow_heard = heard;
+}
+
+static void note_split(moy_match_t *m, const char *name, unsigned ch, uint32_t now) {
+    copy_str(m->split_name, sizeof(m->split_name), name, strlen(name));
+    m->split_ch = (uint8_t)ch;
+    m->split_at = now;
+}
+
+static void split_from_followed(moy_match_t *m, uint32_t now) {
+    const moy_match_peer_t *f = peer_of(m, m->follow_mac);
+    if (f != NULL && f->name[0]) {
+        note_split(m, f->name, m->follow_ch, now);
+    }
+}
+
+// THE CHANNEL and THE GATHER (moy_match.h) from peer `p`'s beacon: a pinned
+// peer is followed, unless this console follows another channel, when the
+// lower channel wins and the other is the split;
+// a free peer that follows a pinned channel it heard (`g`) is followed there
+// by a free console that follows none fresh, or a higher one; and a pinned
+// console another names (`xch`, `xname`) on another channel than this one's
+// group is the split.
+static void gather(moy_match_t *m, const moy_match_peer_t *p, unsigned g, unsigned xch,
+                   const char *xname, uint32_t now) {
+    bool fresh = follow_fresh(m, now);
+    bool same = m->follow_ch != 0 && memcmp(m->follow_mac, p->mac, 6) == 0;
+    if (p->pinned) {
+        if (m->pinned && m->ch != 0 && p->ch != m->ch) {
+            note_split(m, p->name, p->ch, now);     // a frame heard a channel away
+        } else if (!m->pinned && fresh && !same && p->ch != m->follow_ch) {
+            if (p->ch < m->follow_ch) {
+                if (m->follow_heard) {
+                    split_from_followed(m, now);
+                }
+                follow(m, p->mac, p->ch, true, now);
+            } else {
+                note_split(m, p->name, p->ch, now);
+            }
+        } else {
+            follow(m, p->mac, p->ch, true, now);
+        }
+    } else if (same) {
+        if (g == 0 || g != m->follow_ch) {
+            m->follow_ch = 0;           // its station let go, or it follows none: it rests where it says
+        }
+    } else if (g != 0 && !m->pinned && (!fresh || g < m->follow_ch)) {
+        if (fresh && m->follow_heard) {
+            split_from_followed(m, now);
+        }
+        follow(m, p->mac, g, false, now);
+    }
+    if (xch != 0 && xname[0]) {
+        unsigned ours = m->pinned ? m->ch : follow_fresh(m, now) ? m->follow_ch : 0;
+        if (ours != 0 && xch != ours) {
+            note_split(m, xname, xch, now);
+        }
+    }
+}
+
 static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, size_t n,
                       uint32_t now, bool has_rssi, int8_t rssi) {
     if (memcmp(mac, m->mac, 6) == 0 || n < 3) {
@@ -1346,19 +1477,22 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
     p->pinned = neg && p->ch != 0;
     p->state = msg[2];
     p->seen = now;
-    if (p->pinned) {
-        memcpy(m->follow_mac, mac, 6);
-        m->follow_ch = p->ch;
-        m->follow_at = now;
-    } else if (memcmp(m->follow_mac, mac, 6) == 0) {
-        m->follow_ch = 0;               // its station let go: it rests where it says
+    m->company_at = now;
+    m->company_known = true;
+    for (int i = 0; i < MOY_MATCH_PORTS; i++) {
+        moy_match_port_t *q = &m->ports[i];
+        if (q->has_anchor && q->anchor_one && memcmp(q->anchor_mac, mac, 6) == 0) {
+            q->has_anchor = false;      // it was a console all along (THE GATHER)
+        }
     }
     // A free console on its cart arriving where this pinned one rests may be
     // probing (THE CHANNEL, moy_match.h): it stays one tick, and follows only
     // a pinned peer it hears in it, so this console's beacon goes now rather
-    // than at its own tick, which can fall outside that tick or be lost.
-    if (back && m->pinned && !p->pinned && !m->s.live && m->cart[0]
-            && strcmp(p->cart, m->cart) == 0) {
+    // than at its own tick, which can fall outside that tick or be lost. One
+    // with a port open answers any free console so, which may be glancing
+    // (THE GATHER).
+    if (back && m->pinned && !p->pinned && !m->s.live
+            && ((m->cart[0] && strcmp(p->cart, m->cart) == 0) || moy_match_ports_open(m) > 0)) {
         beacon(m);
     }
     if (p->proto == MOY_MATCH_PROTO && p->state == 3 && b < e && *b == '|') {
@@ -1391,6 +1525,30 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
         p->have = 0;
         p->want = 0;
     }
+    unsigned g = 0, xch = 0;
+    char xname[sizeof(p->name)] = "";
+    while (b < e && *b == '|') {
+        b++;
+        char tag = b < e ? *b++ : 0;
+        if (tag == 'g') {
+            g = parse_u32(&b, e);
+        } else if (tag == 'x') {
+            xch = parse_u32(&b, e);
+            if (b < e && *b == ':') {
+                const char *bar = ++b;
+                while (bar < e && *bar != '|') {
+                    bar++;
+                }
+                copy_str(xname, sizeof(xname), b, (size_t)(bar - b));
+                b = bar;
+            }
+        } else {
+            while (b < e && *b != '|') {
+                b++;
+            }
+        }
+    }
+    gather(m, p, g <= 14 ? g : 0, xch <= 14 ? xch : 0, xname, now);
     // Keep lobby liveness fresh from partner beacons.
     if (m->lobby.role == MOY_LOBBY_GUEST && !m->lobby.closed
             && memcmp(mac, m->lobby.host_mac, 6) == 0) {
@@ -1652,6 +1810,20 @@ static void on_port(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, si
     }
     q->heard = now;
     q->has_heard = true;
+    m->company_at = now;
+    m->company_known = true;
+    const moy_match_peer_t *sender = peer_of(m, mac);
+    if (sender == NULL || (int32_t)(now - sender->seen) > MOY_MATCH_PEER_TTL_MS) {
+        // No console beacons from there (THE GATHER): a Zero button, or a
+        // console whose first beacon is still to come, which takes it back.
+        bool other = q->has_anchor && memcmp(q->anchor_mac, mac, 6) != 0
+                     && (int32_t)(now - q->anchored) <= MOY_MATCH_PORT_HOLD_MS;
+        q->anchor_one = !other && (!q->has_anchor || q->anchor_one
+                                   || (int32_t)(now - q->anchored) > MOY_MATCH_PORT_HOLD_MS);
+        memcpy(q->anchor_mac, mac, 6);
+        q->anchored = now;
+        q->has_anchor = true;
+    }
     if (q->n >= MOY_MATCH_PORT_DEPTH) {
         q->drops++;
         return;
@@ -1792,9 +1964,38 @@ static void expire(moy_match_t *m, uint32_t now) {
 }
 
 static const uint8_t PROBE[] = {6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
+// THE GATHER's glance list: every channel, the common ones first. The free
+// consoles resting together share it out by their MACs' order, so two sweep
+// it in half the time.
+static const uint8_t GLANCE[] = {6, 11, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
+
+static uint8_t glance_next(moy_match_t *m, uint8_t rest, uint32_t now) {
+    unsigned rank = 0, n = 1;
+    for (int i = 0; i < MOY_MATCH_PEERS; i++) {
+        const moy_match_peer_t *p = &m->peers[i];
+        if (p->used && !p->pinned && (int32_t)(now - p->seen) <= MOY_MATCH_PEER_TTL_MS) {
+            n++;
+            rank += memcmp(p->mac, m->mac, 6) < 0;
+        }
+    }
+    for (unsigned tries = 0; tries < sizeof(GLANCE); tries++) {
+        unsigned j = m->probe_at % sizeof(GLANCE);
+        m->probe_at = (uint8_t)((j + 1u) % sizeof(GLANCE));
+        if (j % n == rank % n && GLANCE[j] != rest) {
+            return GLANCE[j];
+        }
+    }
+    return GLANCE[0] != rest ? GLANCE[0] : GLANCE[1];
+}
 
 static bool nearby_scans(const moy_match_t *m) {
     return m->state == 1 && m->lobby.role == MOY_LOBBY_NONE && !m->s.live;
+}
+
+static void set_channel(moy_match_t *m, int want) {
+    int got = m->io->channel(m->io->ctx, want);
+    m->pinned = got < 0;
+    m->ch = (uint8_t)(got < 0 ? -got : got);
 }
 
 // The beacon tick's channel (MOY_MATCH_HOME_CH): read where the radio is;
@@ -1804,11 +2005,33 @@ static bool nearby_scans(const moy_match_t *m) {
 // does until a guest has joined, so it finds a guest pinned elsewhere (a page
 // a Zero serves sits on its router's channel), then holds its channel; a
 // live match never tunes. While Nearby is open (state 1,
-// no lobby) or a beam listens, probe at BEAM_PROBE_MS (150 ms).
+// no lobby) or a beam listens, probe at BEAM_PROBE_MS (150 ms). A console
+// whose only company is consoles on its ports glances instead (THE GATHER),
+// and a glance ends where it began.
 static void tune(moy_match_t *m, uint32_t now) {
+    bool back = m->glance;
     m->tuned_at = now;
     m->away = false;
-    if (m->io == NULL || m->io->channel == NULL || m->s.live) {
+    m->glance = false;
+    if (m->io == NULL || m->io->channel == NULL) {
+        return;
+    }
+    if (back) {
+        // Back where it rests: what it held goes there, and a pinned channel
+        // the glance found is said there before the tick that goes to it.
+        if (m->rest != 0 && m->rest != m->ch && !m->pinned) {
+            set_channel(m, m->rest);
+        }
+        for (uint8_t i = 0; i < m->held_n; i++) {
+            broadcast(m, m->held[i], m->held_len[i]);
+        }
+        m->held_n = 0;
+        if (!m->s.live && follow_fresh(m, now) && m->follow_heard && m->follow_ch != m->ch) {
+            beacon(m);
+        }
+        return;
+    }
+    if (m->s.live) {
         return;
     }
     if (m->ch != 0 && beam_hears(m, now)) {
@@ -1824,9 +2047,12 @@ static void tune(moy_match_t *m, uint32_t now) {
         return;
     }
     int want = 0;
-    bool kin = m->lobby.role == MOY_LOBBY_HOST && m->lobby.has_guest;
+    // `held`: company that keeps this console where it is; `talks`: a port
+    // heard a frame, which holds it only from a sender beaconing no console.
+    bool held = m->lobby.role == MOY_LOBBY_HOST && m->lobby.has_guest;
+    bool talks = false;
     if (m->lobby.role == MOY_LOBBY_GUEST && !m->lobby.closed) {
-        kin = true;
+        held = true;
         if (m->lobby.host_ch != 0) {
             want = m->lobby.host_ch;
         }
@@ -1838,20 +2064,27 @@ static void tune(moy_match_t *m, uint32_t now) {
         }
         if (m->lobby.role == MOY_LOBBY_NONE && p->state == 3 && m->cart[0]
                 && strcmp(p->cart, m->cart) == 0) {
-            kin = true;
+            held = true;
         }
     }
+    bool gathers = false;
     for (int i = 0; i < MOY_MATCH_PORTS; i++) {
         const moy_match_port_t *q = &m->ports[i];
+        gathers = gathers || (q->port != 0 && !q->closed);
         if (q->port != 0 && q->has_heard
                 && (int32_t)(now - q->heard) <= MOY_MATCH_PORT_HOLD_MS) {
-            kin = true;
+            talks = true;
+            if (q->has_anchor && (int32_t)(now - q->anchored) <= MOY_MATCH_PORT_HOLD_MS) {
+                held = true;
+            }
         }
     }
-    kin = kin || beam_holds_channel(m);
-    if (want == 0 && m->follow_ch != 0
-            && (int32_t)(now - m->follow_at) <= MOY_MATCH_FOLLOW_HOLD_MS) {
-        want = m->follow_ch;
+    held = held || beam_holds_channel(m);
+    bool kin = held || talks;
+    bool glances = talks && !held && gathers && (int32_t)(now - m->glance_due) >= 0;
+    int follows = 0;
+    if (want == 0 && follow_fresh(m, now)) {
+        want = follows = m->follow_ch;
     }
     if (want == 0) {
         want = beam_rests(m, now);
@@ -1871,14 +2104,31 @@ static void tune(moy_match_t *m, uint32_t now) {
         }
         if (go) {
             m->away = true;
-            want = PROBE[m->probe_at];
+            m->rest = (uint8_t)want;
+            want = PROBE[m->probe_at % sizeof(PROBE)];
             m->probe_at = (uint8_t)((m->probe_at + 1u) % sizeof(PROBE));
         }
+    } else if (want == follows && want != m->ch && m->ch == m->rest) {
+        // Leaving the channel it rested on for the one a pinned console is
+        // on: the free consoles there hear where it goes (THE GATHER).
+        beacon(m);
+    }
+    if (!m->away && glances && (want == MOY_MATCH_HOME_CH || want == follows)) {
+        m->rest = (uint8_t)want;
+        uint8_t to = glance_next(m, (uint8_t)want, now);
+        uint32_t jitter = (now ^ ((uint32_t)m->mac[5] << 8 | m->mac[4])) * 2654435761u;
+        m->glance_due = now + MOY_MATCH_GLANCE_EVERY_MS + (jitter >> 16) % MOY_MATCH_BEACON_MS;
+        beacon(m);                      // the tick's own, where it rests
+        m->away = m->glance = true;
+        set_channel(m, to);
+        beacon(m);
+        return;
+    }
+    if (!m->away) {
+        m->rest = (uint8_t)want;
     }
     if (want != m->ch) {
-        int got = m->io->channel(m->io->ctx, want);
-        m->pinned = got < 0;
-        m->ch = (uint8_t)(got < 0 ? -got : got);
+        set_channel(m, want);
     }
 }
 
@@ -1916,8 +2166,16 @@ int moy_match_poll(moy_match_t *m, uint32_t now) {
         }
     }
     beam_tick(m, now);
+    if (!m->company_known) {
+        m->company_known = true;
+        m->company_at = now;
+    }
     bool fast_scan = beam_listens(m) || nearby_scans(m);
-    if (fast_scan && (uint32_t)(now - m->tuned_at) >= MOY_MATCH_BEAM_PROBE_MS) {
+    if (m->glance) {
+        if ((uint32_t)(now - m->tuned_at) >= MOY_MATCH_GLANCE_MS) {
+            tune(m, now);
+        }
+    } else if (fast_scan && (uint32_t)(now - m->tuned_at) >= MOY_MATCH_BEAM_PROBE_MS) {
         tune(m, now);
     }
     int32_t since = (int32_t)(now - m->beacon_at);
@@ -1926,7 +2184,9 @@ int moy_match_poll(moy_match_t *m, uint32_t now) {
         if (!fast_scan) {
             tune(m, now);
         }
-        beacon(m);
+        if (!m->glance) {
+            beacon(m);                  // a glance said its own
+        }
         expire(m, now);
         lobby_tick(m, now);
     }
@@ -1944,7 +2204,7 @@ int moy_match_send_msg(moy_match_t *m, const uint8_t *body, size_t n) {
     p[0] = MOY_MATCH_PROTO;
     p[1] = MOY_MATCH_T_MSG;
     memcpy(p + 2, body, n);
-    return broadcast(m, p, n + 2u) ? 0 : -2;
+    return send_own(m, p, n + 2u) ? 0 : -2;
 }
 
 int moy_match_take_msg(moy_match_t *m, uint8_t *out, size_t cap) {
@@ -1976,6 +2236,9 @@ int moy_match_port_open(moy_match_t *m, uint16_t port, int from) {
             q->budget.credit = MOY_MATCH_PORT_BURST * 1000u;
             q->budget.has_at = false;
             q->has_heard = false;
+            q->has_anchor = false;
+            q->closed = false;
+            m->company_known = false;
             return 0;
         }
     }
@@ -2040,7 +2303,7 @@ int moy_match_port_send(moy_match_t *m, uint16_t port, const uint8_t *body, size
     if (n) {
         memcpy(p + MOY_MATCH_PORT_HDR, body, n);
     }
-    if (!broadcast(m, p, MOY_MATCH_PORT_HDR + n)) {
+    if (!send_own(m, p, MOY_MATCH_PORT_HDR + n)) {
         return MOY_MATCH_PORT_DOWN;
     }
     q->budget.credit -= 1000u;
@@ -2088,6 +2351,38 @@ int32_t moy_match_port_refused(const moy_match_t *m, uint16_t port) {
 int moy_match_port_waiting(const moy_match_t *m, uint16_t port) {
     const moy_match_port_t *q = port_of((moy_match_t *)m, port);
     return q == NULL ? -1 : q->n;
+}
+
+int moy_match_channel_note(moy_match_t *m, uint32_t now, char *name, size_t cap, int *ch) {
+    if (name != NULL && cap > 0) {
+        name[0] = 0;
+    }
+    if (!m->active) {
+        return 0;
+    }
+    if (split_fresh(m, now)) {
+        if (name != NULL) {
+            copy_str(name, cap, m->split_name, strlen(m->split_name));
+        }
+        *ch = m->split_ch;
+        return 1;
+    }
+    if (m->pinned && m->ch != 0 && m->company_known && !m->s.live
+            && (moy_match_ports_open(m) > 0 || m->cart[0])
+            && (int32_t)(now - m->company_at) >= MOY_MATCH_ALONE_MS) {
+        *ch = m->ch;
+        return 2;
+    }
+    return 0;
+}
+
+int moy_match_port_gather(moy_match_t *m, uint16_t port, bool on) {
+    moy_match_port_t *q = port_of(m, port);
+    if (q == NULL) {
+        return MOY_MATCH_PORT_ABSENT;
+    }
+    q->closed = !on;
+    return 0;
 }
 
 int moy_match_ports_open(const moy_match_t *m) {

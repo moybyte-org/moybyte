@@ -1,5 +1,5 @@
 """The console's input policy: the ONE owner of what the keys mean on the
-surface that holds them (docs/refactor_2026-11.md, phase 5).
+surface that holds them (docs/history/refactor_2026-11.md, phase 5).
 
 Four policies, each decided in one place from what the surface answers
 (the `Layer` input protocol, runtime/shell/layers.py) and, under that, from
@@ -16,8 +16,9 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   `textmode()` all reach the keyboard through their answer here.
 - CANCEL (`cancel`, the T-Deck's Mic) asks the popover a field types in,
   then the holder.
-- BACK (`back`: B, Esc, the bar's chevron, a page's own way out) is one
-  cascade: a menu, a fullscreen game's pause (over the game Editor
+- BACK (`back`: B, Esc, the bar's chevron, Backspace wherever no text is
+  typed and the console's key held with it inside text, a page's own way
+  out) is one cascade: a menu, a fullscreen game's pause (over the game Editor
   Junior's Play put full screen, straight back to Junior instead), the
   toolkit's step, the surface's own page step, then leaving the surface.
 - TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
@@ -101,6 +102,7 @@ class InputPolicy:
 
     def __init__(self, ws):
         self.ws = ws
+        self._bksp_own = None       # what the hints were last told (`hints`)
         self._sound = None          # (heard, the run's session) as last applied
 
     # -- who holds the keys ------------------------------------------------------
@@ -110,6 +112,16 @@ class InputPolicy:
         WM's `input_kind`), or None (a minimised window's)."""
         ws = self.ws
         return ws.surface_of(ws.wm.input_kind())
+
+    def takes_backspace(self):
+        """Whether the holder's page takes Backspace outside text, where it
+        is back elsewhere (`Layer.takes_char`: an action's `chars="\\b"`,
+        Calc's digit delete), no menu over it."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open:
+            return False
+        s = self.holder()
+        return s is not None and s.takes_char(0x08)
 
     def _modal(self):
         """A menu holds a handheld's keys over the surface: the pause menu,
@@ -149,6 +161,18 @@ class InputPolicy:
             self.apply(on)
         self.ws.osk.sync(on)
         self.sound()
+
+    def hints(self):
+        """The hints told whether Backspace is the surface's own (the
+        T-Deck's back hint: Mic+Backspace in text and on a page that takes
+        Backspace, `takes_backspace`), on a change. Once a drawn frame,
+        before it draws (`Workstation.frame`): only a drawn hint reads it."""
+        i = self.ws.input
+        # a game holding the keys reads Backspace as a key: nothing to ask
+        own = bool(i.text_mode) or (not i.cart_keys and self.takes_backspace())
+        if own != self._bksp_own:
+            self._bksp_own = own
+            _ui_draw.hint_text(own)
 
     # -- whose sound is heard ------------------------------------------------------
 
@@ -247,7 +271,9 @@ class InputPolicy:
         """Back one level: a menu closes (the pause menu steps back), a
         fullscreen game pauses, else the holder steps (`step`) and, on its
         first page, is left (`leave`) -- on the desk only where `leave` says
-        (a desk window is left by its X; B on Settings' rows leaves it)."""
+        (a desk window is left by its X; B on Settings' rows leaves it), or
+        where it stands in the screen of the window that opened it
+        (`WindowedWM.hand_back`: the Editor a full-screen Projects opened)."""
         ws = self.ws
         if leave is None:
             leave = not ws.windowed_chrome
@@ -272,8 +298,11 @@ class InputPolicy:
         else:
             kind = ws.wm.input_kind()
             s = ws.surface_of(kind)
-            if s is not None and not self.step(s) and leave:
-                self.leave(kind)
+            if s is not None and not self.step(s):
+                if leave:
+                    self.leave(kind)
+                else:
+                    ws.wm.hand_back(kind)   # a desk window handed a screen gives it back
 
     def typed_escape(self, i):
         """Esc on a text surface arrives as the byte 27, not `stop` (a board
@@ -307,10 +336,13 @@ class InputPolicy:
         """Whether Esc (`stop`) is the host's back over surface `s`: a
         fullscreen game's (its pause), one with a page open, and every
         surface whose Esc leaves it (`ESC_LEAVES`; a running app's stays its
-        own on its first page, which its bar's chevron leaves)."""
+        own on its first page, which its bar's chevron leaves), and a desk
+        window handed a screen, whose back gives it back
+        (`WindowedWM.hands_back`)."""
         ws = self.ws
         return (s is None or s.ESC_LEAVES or self.has_page(s)
-                or ws.plays_fullscreen() or ws.game_pauses())
+                or ws.plays_fullscreen() or ws.game_pauses()
+                or ws.wm.hands_back(ws.wm.input_kind()))
 
     def step(self, s):
         """One step back inside surface `s`, never out of it: the toolkit's

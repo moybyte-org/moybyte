@@ -1,6 +1,6 @@
 {
- "text_editor/big_960x720_fs3_dark": "sha256:5c7e7b08dd3ab58fec704b70b8820fb9437d10add39ed9f9619d996c1ada64b1",
- "text_editor/p4_1024x600_cs2_fs1_windowed": "sha256:63b77d0afd39c6a3a2fa5d6ee6c9b7445a2bee024159d478de4fa164bc7ce374",
- "text_editor/p4_1024x600_fs2_dark": "sha256:83cf85b7eaba8700bd0f0b9d9ebf03036426ea5261b0943328d0008781f0bec3",
- "text_editor/tdeck_320x240_fs1_dark": "sha256:978aae9f540ca7f2624277142514e9fecaf643d5a2a5fed0888a21da806820b2"
+ "text_editor/big_960x720_fs3_dark": "sha256:d39eccc839caa2b6d863bd207fe3d5cc129b6889049d19348c190d25fdb37fd2",
+ "text_editor/p4_1024x600_cs2_fs1_windowed": "sha256:a5243b118d2f41c14988e660a1a4c4bcab3398432812feb49e05b3af56206e68",
+ "text_editor/p4_1024x600_fs2_dark": "sha256:b20041fc621e61533f84053164811ba7dba7b1ab1e68fcf8dfa903eba38e0665",
+ "text_editor/tdeck_320x240_fs1_dark": "sha256:db00c7e6e004bce53ce6b5b10c7a3ad09e5d6344bd215f8b885ae9ea5c438249"
 }

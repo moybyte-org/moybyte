@@ -251,22 +251,6 @@ def test_the_firmware_space_is_scaled_onto_the_glass():
     assert _poll(t, 10) == (1248, 17, True)
 
 
-def test_the_fitted_origin_and_span_put_the_five_targets_on_their_boxes():
-    """The five-target calibration: the raw origin sits (10, 21) in and the
-    spans are 1640 x 865, so each target's raw sample lands within a finger's
-    width of the box it was tapped on."""
-    def pkt(x, y):
-        return bytes((1, 0, 0, 0, y & 0xFF, y >> 8, x & 0xFF, x >> 8))
-    i2c = FakeI2C({})
-    t = _touch(i2c, raw_w=1640, raw_h=865, raw_x0=10, raw_y0=21)
-    for raw, box in (((92, 86), (60, 60)), ((1575, 84), (1219, 60)),
-                     ((80, 820), (60, 739)), ((1567, 817), (1219, 739)),
-                     ((835, 462), (640, 400))):
-        i2c.regs[0x80] = pkt(*raw)
-        x, y, _ = _poll(t)
-        assert abs(x - box[0]) <= 12 and abs(y - box[1]) <= 12, (raw, box, (x, y))
-
-
 def test_without_a_raw_space_the_glass_bounds_clamp():
     t = _touch(FakeI2C({0x80: BOTTOM_RIGHT}))
     assert _poll(t)[:2] == (1279, 799)

@@ -13,7 +13,7 @@ import moybyte
 from runtime import moy_input as _mi
 from runtime import moy_log
 from runtime.status_items import ITEMS
-from ws_helpers import build_desktop_ws, make_drv, no_unlock_banner
+from ws_helpers import build_desktop_ws, full_cluster, make_drv, no_unlock_banner
 
 WALK = ["menu", "settings/chip", "files/chip", "wifi", "battery", "clock"]
 WALK_ITEM = WALK[:3] + ["0/item"] + WALK[3:]
@@ -51,7 +51,7 @@ def _with_item(ws, drv):
 
 
 def _desk(tmp_path):
-    ws = no_unlock_banner(build_desktop_ws(tmp_path, panel_diagonal_in=7.0))
+    ws = full_cluster(no_unlock_banner(build_desktop_ws(tmp_path, panel_diagonal_in=7.0)))
     drv = make_drv(ws)
     for _ in range(3):
         drv.frame(1 / 30)
@@ -230,7 +230,8 @@ def test_a_tap_reaches_every_item_of_the_desk_s_bar(tmp_path):
         elif stop.endswith("/item"):
             assert ws.sysmenu.open and ws.sysmenu.widget == "status", stop
         else:
-            assert ws.sysmenu.open and ws.sysmenu.widget == stop, stop
+            want = "control" if stop in ("wifi", "battery") else stop   # the control center
+            assert ws.sysmenu.open and ws.sysmenu.widget == want, stop
 
 
 def test_no_keys_reach_the_desk_s_bar_under_a_full_screen_window(tmp_path):

@@ -50,6 +50,9 @@ TRACE_OPEN = (
     (re.compile(r" \(from (toggle|slider|field) "), r" (in \1 "),
     # a row_of no row has: Python writes '', Lua (empty) (a record's is `(empty)`; open)
     (re.compile(r"^(state \S+ )\(empty\)( -> )"), r"\1''\2"),
+    # the picture body's lines: a Lua run steps one owed picture in each of its frames, a Python app on
+    # the console's idle step, which this harness's Python run never takes
+    (re.compile(r"^image "), None),
 )
 
 
@@ -209,10 +212,10 @@ def test_lua_trace_is_the_references(name, config):
 @pytest.mark.parametrize("name,config", _params("trace"))
 def test_lua_on_the_c_engine_writes_the_references_trace(name, config):
     """On the C engine the Lua layer's trace is the engine's and the
-    reference's, line for line: only the layer's own build and open lines and
+    reference's, line for line: only the layer's own build and open lines,
     its opened hook's action line (host py+lua, which Python writes none of)
-    are left out."""
-    own = re.compile(r"^(build|open) |^action opened from ")
+    and the picture body's lines (TRACE_OPEN) are left out."""
+    own = re.compile(r"^(build|open) |^action opened from |^image ")
     lua, _ = _run("lua", name, SMALL)
     assert [l for l in lua if not own.match(l)] == [l for l in _expected(name, "trace.txt") if not own.match(l)]
 
@@ -234,9 +237,11 @@ def _wasm_or_skip():
 def test_a_compiled_app_on_the_c_engine_writes_the_references_trace(name, config):
     """A compiled app is its own front end over the uitree rows: its trace is
     the engine's and the reference's line for line, the reference's build line
-    left out (the compiled front builds through the engine and writes none)."""
+    left out (the compiled front builds through the engine and writes none),
+    and the picture body's lines, as the Lua trace's (TRACE_OPEN): the
+    compiled front steps one owed picture in each of its frames."""
     _wasm_or_skip()
-    own = re.compile(r"^(build|open) |^action opened from ")
+    own = re.compile(r"^(build|open) |^action opened from |^image ")
     got, _ = C.run_wasm(name, SMALL, _script(name))
     assert [l for l in got if not own.match(l)] == [l for l in _expected(name, "trace.txt") if not own.match(l)]
 

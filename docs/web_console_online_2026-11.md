@@ -288,15 +288,19 @@ The loader tries these in order and runs only bytes whose digest matches:
    as the add-on cart holds it. An `http://` page may fetch `https://`;
    mixed content only blocks the other way. Chrome's Local Network Access
    only gates a request from a less private address to a more private one,
-   never a LAN page reaching the internet. A worktree build's list names the
-   developer's own `firmware/web_runner/serve.py`, served with CORS, so
-   `tools/board.py` and `tools/web.py shot` reach a C3 whose digest no site
-   publishes. The list is the build's (`tools/gen_web_blob.py`, THE
-   MIRRORS): a CI build names os.moybyte.com alone; any other build names
-   `http://<its LAN address>:8321/console/` (serve.py's port) and then the
-   site; `MOYBYTE_WEB_MIRRORS` or `--mirror` overrides both. serve.py serves
-   the pack of the bundle it serves at `/console/<body digest>.pack` in every
-   mode, and its `--loader` twin is a board whose console is online.
+   never a LAN page reaching the internet. A local build's list names the
+   developer's own machine, served with CORS, so `tools/board.py` and
+   `tools/web.py shot` reach a C3 whose digest no site publishes. The list
+   is the build's (`tools/gen_web_blob.py`, THE MIRRORS): a CI build names
+   os.moybyte.com alone; any other build names
+   `http://<its LAN address>:8321/console/` and then the site;
+   `MOYBYTE_WEB_MIRRORS` or `--mirror` overrides both. On that port the
+   machine's console store answers (`tools/packsrv/README.md`): every local
+   build puts its pack there, and the always-on `moybyte-packs` user unit
+   serves it, or `firmware/web_runner/serve.py` when it takes the port, which
+   serves the pack of the bundle it serves at `/console/<body digest>.pack`
+   in every mode and the store's for any other digest; its `--loader` twin
+   is a board whose console is online.
 
 What a pack passed through decides nothing: the digest does. A LAN mirror
 can be added without touching the trust model.
@@ -740,7 +744,8 @@ and its loader goes online. The add-on machinery stays (§12).
   digests and `local`.
 - The page and the worker take the asset map (§3).
 - os.moybyte.com's pack store, with its headers.
-- The mirror list per build; `serve.py` serves a worktree's pack with CORS.
+- The mirror list per build; the machine's console store (`tools/packsrv`) and
+  `serve.py` serve a local build's pack with CORS.
 - Docs corrected in place:
   - `.claude/rules/web.md`: the add-on bullet, the static import, and the
     modes' wording

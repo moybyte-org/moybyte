@@ -95,6 +95,19 @@ class _CardVerb:
         self.home._do_verb(self.verb)
 
 
+class _PadRole:
+    """A row for what only a pad's X, Y or shoulders reach on the surface
+    holding the keys (`Layer.pad_roles`): the button's work, at the frame's
+    tail, once the menu is gone."""
+
+    def __init__(self, ws, run):
+        self.ws = ws
+        self.run = run
+
+    def __call__(self):
+        self.ws.defer(self.run, toast=False)
+
+
 class PauseMenu:
     """The pause menu (docs/history/look_2026-10.md step 25a): over a fullscreen game
     Super holds the run (`Pace.pause`: no tick, no draw, its clock and its
@@ -129,12 +142,13 @@ class PauseMenu:
     in the body face and Open Updates (a newer console's) or Home. Esc, B or
     Super leave for Home.
 
-    What a kid reads comes first, in the shell's strings: the sentence,
-    then what to do (`stop.yours` where See why opens the line, else
-    `stop.maker`, a compiled cart's, whose bug only its maker can fix). The
-    error exact, or a notice's cause, waits under Details, the card's last
-    row, for a parent or the cart's author: chosen, it stands where the
-    words were, and chosen again, the words come back. A compiled cart that ships
+    The sentence comes first, in the shell's strings: what stopped, neutral
+    (docs/os_voice_v1.md §5: no "your", no "game", no "I"), then what to do
+    (`stop.yours` where See why opens the line, else `stop.maker`, a cart
+    whose code cannot be changed here). On the desk a crash's error exact
+    stands under the sentence; on the handheld, and for a notice's cause,
+    it waits under Details, the card's last row: chosen, it stands where
+    the words were, and chosen again, the words come back. A compiled cart that ships
     `src/` has See the code, its `src/` to read (`Workstation.see_code`)."""
 
     ITEMS = ("Resume", "Restart", "Quit")
@@ -276,7 +290,7 @@ class PauseMenu:
         the keys go to where its rows were replaced, else None."""
         ws = self.ws
         cart = ws.cart
-        s.title = str((cart.get("title") if cart else "") or "Game")
+        s.title = str((cart.get("title") if cart else "") or "Cart")
         s.card = "stop" if self.stopped else ("options" if self.page else "menu")
         focus = None
         if self._fresh or self._new_rows:   # an open: its rows, the keys on the first
@@ -303,6 +317,7 @@ class PauseMenu:
             s.vicon = "mute" if cur == lo else "volume"
             return focus
         player = ws.run.player
+        s.crash = player.notice is None
         if player.notice is not None:
             s.state = ""
             s.sentence = str(player.notice_title or "")
@@ -1089,6 +1104,12 @@ class SystemMenuUI:
         rows = []
         cart = self.ws.cart
         page = self.ws.page
+        # What only a pad's X, Y or shoulders reach on the surface holding
+        # the keys (`Layer.pad_roles`), in the open cart's group or a group
+        # of the surface's own: the d-pad, A, B and Start reach them too.
+        held = self.ws.input_policy.holder()
+        pads = [("item", w.upper(), _PadRole(self.ws, run), "more", w)
+                for w, run in (held.pad_roles() if held is not None else ())]
         if cart is not None:
             # headed by the cart's own title over its verbs: in the browser
             # Download, and Play on the console where a console
@@ -1103,6 +1124,12 @@ class SystemMenuUI:
                     verbs.append(_page_row("pod", lambda: page.play_on_console(cart)))
             if self._deletable(cart):
                 verbs.append(_row("item", "menu.delete_cart", self._menu_delete_cart))
+            # over the Editor, the Handbook on the page for its tab in front
+            # (`EditorApp.help`): a handheld's bar has no room for a "?"
+            ed = self.ws.editor_app
+            if ed is not None and self.ws.wm.input_kind() == "menu":
+                verbs.insert(0, ("item", "HANDBOOK", ed.help, "doc", "Handbook"))
+            verbs[:0], pads = pads, []
             if verbs:
                 title = cart.get("title") or ""
                 head = _row("header", "menu.cart")
@@ -1120,6 +1147,12 @@ class SystemMenuUI:
             if card:
                 rows.extend(card)
                 rows.append(("sep",))
+        if pads:
+            title = getattr(held, "TITLE", "")
+            if title:
+                rows.append(("header", title.upper(), None, "", title))
+            rows.extend(pads)
+            rows.append(("sep",))
         rows.append(_row("header", "menu.system"))
         # Home, wherever the screen is not the home: the way out of a surface
         # with no back of its own (the Editor's bar draws none, and the

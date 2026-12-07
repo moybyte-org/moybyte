@@ -521,7 +521,10 @@ class Osk:
             self._let_go()
             return False
         if not self.shown:
-            if self.hidden and i.pressed("a") and self.ws.input_policy.typing():
+            ws = self.ws
+            if (self.hidden and i.pressed("a") and ws.input_policy.typing()
+                    and ws.bar_layer.focus is None and ws.modal_layer() is None):
+                # (the bar's A is its own, and a menu's over the field)
                 self.hidden = False
                 self.sync(True)
                 i.spend_edges()

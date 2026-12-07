@@ -397,6 +397,10 @@ cp "${SCRIPT_DIR}/shims/zlib.py" "${STAGE_DIR}/modules/zlib.py"
 # compressed micropython.wasm and no page fetch carries them.
 "${PY}" "${REPO_ROOT}/tools/make_font.py" module "${SCRIPT_DIR}" "${STAGE_DIR}/modules/fonts_data.py"
 
+# handbook_data.py: the Handbook's pages (tools/handbook_build.py), generated
+# from docs/moy_cart_api.md and docs/handbook/ as every console board's are.
+"${PY}" "${REPO_ROOT}/tools/handbook_build.py" module "${STAGE_DIR}/modules/handbook_data.py"
+
 # uitree_pages.py: the console's pages compiled ahead of time for the C engine
 # (tools/uitree_compile.py --staged, the step every console board's build
 # takes, moybyte_stage_uitree_pages). The browser shows the desk as well as the
@@ -449,7 +453,7 @@ ROSTER="${MOYBYTE_WEB_CARTS:-$("${PY}" "${REPO_ROOT}/tools/gen_device_carts.py" 
 import base64, json, os, sys
 root, out = sys.argv[1], sys.argv[2]
 sys.path.insert(0, os.environ["REPO_ROOT"])
-from runtime.moy_sync import is_binary
+from runtime.moy_sync_watch import is_binary
 bundle = {}
 n = 0
 for cart in sys.argv[3:]:

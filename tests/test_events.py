@@ -212,7 +212,7 @@ def test_a_ring_source_names_where_its_records_came_from():
 def test_a_ring_sources_handle_names_it_until_it_closes():
     """moy_input_source_name answers for a ring source as for a latch: a
     driver keeps its ring while its handle still names it, and opens another
-    only when it does not (native/p4/moy_usb/moy_usb.c and its siblings)."""
+    only when it does not (native/moy_usb/moy_usb.c and its siblings)."""
     t = mi.InputTable()
     g = t.ring_source("usb", mi.PROV_FIFO, 8)
     buf = ctypes.create_string_buffer(32)

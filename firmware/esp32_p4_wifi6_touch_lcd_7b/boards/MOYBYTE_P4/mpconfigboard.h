@@ -51,7 +51,7 @@
 // Enable UART REPL for modules that have an external USB-UART and don't use native USB.
 #define MICROPY_HW_ENABLE_UART_REPL     (1)
 
-// The high-speed OTG port is the `usb` device API's host (native/p4/moy_usb):
+// The high-speed OTG port is the `usb` device API's host (native/moy_usb):
 // MicroPython's TinyUSB device, which mainline brings up there by default,
 // stays out of the image. The REPL is the CH343's UART either way.
 #define MICROPY_HW_ENABLE_USBDEV        (0)
@@ -164,6 +164,13 @@
 #define MOY_INPUT_TOUCH_SWAP                (0)
 #define MOY_INPUT_TOUCH_FLIP_X              (1)
 #define MOY_INPUT_TOUCH_FLIP_Y              (1)
+// Palm rejection (moy_touch.h's PALM REJECTION), in the GT911's size unit
+// from the owner's presses (2026-12-05, `tools/board.py p4 touches`):
+// every sample of a fingertip read 26-67 and of a flat palm 86-221, so LARGE
+// sits between. No stylus was measured, so no SMALL.
+#define MOY_INPUT_TOUCH_SMALL               (0)
+#define MOY_INPUT_TOUCH_LARGE               (80)
+#define MOY_INPUT_TOUCH_NEAR                (60)    // px: about 9 mm of this glass
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is
@@ -192,3 +199,11 @@
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).
 #define MICROPY_ENABLE_VM_ABORT             (1)
+
+// The VM's task stack, made at boot and kept: 20 KB where the port's is 16, as
+// on the S3 consoles. The control center's popover over the bar's battery
+// glyph left 3,452 bytes of 16 KB free on the Waveshare P4 and 2,576 on the
+// Guition P4 (2026-12-06), under tests/glass/test_memory.py's 4 KB margin; the
+// UI tree's walk stops 2 KB over MicroPython's stack limit
+// (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
+#define MICROPY_TASK_STACK_SIZE             (20 * 1024)

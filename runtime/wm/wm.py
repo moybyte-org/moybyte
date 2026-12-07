@@ -117,7 +117,7 @@ class FullscreenStackWM:
         # a fold's kept bands (`_pad`): frames in a row that laid or kept
         # them, -1 while the composite fills them every frame; the
         # compositor's disarms then; its keep_glass probe
-        self._laid = -1
+        self._bands_laid = -1
         self._disarms = 0
         self._kg_for = None
         self._kg_fn = None
@@ -177,6 +177,9 @@ class FullscreenStackWM:
     # -- the two modes (docs/theme_and_shell_2026-11.md §8.1) ----------------------
 
     has_desk = False                   # capability probe: only WindowedWM has a desk
+    # Whether the Editor's parts outlive a visit (`Workstation.release_editor`):
+    # here nothing holds them once the Editor is left.
+    KEEPS_EDITOR_PARTS = False
     mode = "console"                   # this WM has console mode alone
 
     # What a theme's bars may place here (docs/theme_and_shell_2026-11.md §8.8):
@@ -229,6 +232,30 @@ class FullscreenStackWM:
         windowed WM in desktop mode); never here."""
         return False
 
+    def status_relayout(self):
+        """The bar's status cluster lays out other icons
+        (`Workstation.status_shown` moved): the bars resolve again."""
+        self.ws.look.apply_layout()
+
+    def bar_band(self):
+        """The top bar on the glass (the one a sideways swipe along steps
+        the screens, `Screens.swipe`): the first bar the layout places on
+        the top edge; None where none is, or while a game plays full
+        screen, which hides it."""
+        ws = self.ws
+        if self.top_is_player() and not ws.run.player.is_app():
+            return None
+        for b in ws.layout.bars:
+            if b[0] == "top":
+                return b[1]
+        return None
+
+    def glass_void(self):
+        """Every buffer is drawn whole again (a slide between screens wrote
+        them all, `Slide`): the bands the composite keeps."""
+        self._bands_at = -2
+        self._bands_laid = -1
+
     def layout_catalogue(self):
         """The widgets a bar places in the current mode."""
         return self.LAYOUT_CATALOGUE[self.mode]
@@ -246,6 +273,21 @@ class FullscreenStackWM:
     def window_key(self, verb):
         """Super+Up, Super+Down and Super+W: the focused desk window's
         (`WindowedWM.window_key`); this WM has no windows."""
+        return False
+
+    def hand_screen(self, old, new, reopen):
+        """One window handing its full screen to the next
+        (`WindowedWM.hand_screen`); this WM has no windows."""
+        return False
+
+    def hands_back(self, kind):
+        """Whether a window stands in the screen of the one that opened
+        it (`WindowedWM.hands_back`); this WM has no windows."""
+        return False
+
+    def hand_back(self, kind):
+        """A window handed a screen giving it back (`WindowedWM.hand_back`);
+        this WM has no windows."""
         return False
 
     def band_span(self):
@@ -353,8 +395,10 @@ class FullscreenStackWM:
 
     def on_nav(self):
         """A real top-of-stack change happened: bump the content generation so the
-        memoized layer stack (Stage 6c) rebuilds on the next access."""
+        memoized layer stack (Stage 6c) rebuilds on the next access, and give
+        back the bar strips of the kinds that left the stack."""
         self.content_gen += 1
+        self.ws.bar_layer.drop_left(self.stack)
 
     def note_content_change(self):
         """Signal that the ACTIVE content layer changed WITHOUT a stack push/pop -- the
@@ -598,7 +642,7 @@ class FullscreenStackWM:
         where the fold keeps the bands, every buffer holds them (`_pad`)."""
         return (self.ws.frame_state.frames_drawn - self._bands_at <= 1
                 and self._bands_vp == FullscreenStackWM.viewport(self)
-                and (self._laid < 0 or self._laid >= self.retained_n()))
+                and (self._bands_laid < 0 or self._bands_laid >= self.retained_n()))
 
     def _pad_takes(self, vp):
         """Whether the touch pad stands beside the full-screen game at
@@ -796,7 +840,7 @@ class FullscreenStackWM:
         self._bands_at = drawn
         tp = ws.tpad
         if not tp.on:
-            self._laid = -1
+            self._bands_laid = -1
             return
         view = self._view_src()
         if view is not None:
@@ -814,7 +858,7 @@ class FullscreenStackWM:
             if kg is not None:
                 d = kg(False)
         if d < 0:
-            self._laid = -1
+            self._bands_laid = -1
             tp.under_painted()
             if tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
                         gw * scale, gh * scale):
@@ -822,14 +866,14 @@ class FullscreenStackWM:
             return
         # The fold keeps this buffer's bands: laid in the last retained_n
         # frames in a row at this rect, and no overlay painted one since.
-        if not same or d != self._disarms or self._laid < 0:
+        if not same or d != self._disarms or self._bands_laid < 0:
             self._disarms = d
-            self._laid = 0
-        changed = self._laid < self.retained_n()
+            self._bands_laid = 0
+        changed = self._bands_laid < self.retained_n()
         if changed:
-            if self._laid == 0:
+            if self._bands_laid == 0:
                 tp.under_painted()
-            self._laid += 1
+            self._bands_laid += 1
             sc.cls(bezel(ws))
         if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
                      gw * scale, gh * scale) and tp.owed()):

@@ -1121,6 +1121,132 @@ def test_the_import_cache_patch_is_idempotent_and_refuses_a_changed_fallback(tmp
     assert pic.MARKER not in g.read_text(encoding="utf-8")
 
 
+# -- a cart's machine code in PSRAM, run through the I-bus ---------------------------
+
+def _native_psram():
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_native_code_psram
+    finally:
+        sys.path.pop(0)
+    return patch_native_code_psram
+
+
+def _main_c(tmp_path, text):
+    p = tmp_path / "ports" / "esp32"
+    p.mkdir(parents=True, exist_ok=True)
+    f = p / "main.c"
+    f.write_text(text, encoding="utf-8")
+    return f, sh("moybyte_patch_native_code_psram", MPY_DIR=str(tmp_path),
+                 REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+
+
+def test_the_native_code_psram_patch_matches_both_pinned_releases_and_is_idempotent(tmp_path):
+    """The stock commit is v1.28.0's and v1.29.0's verbatim (the mp_task
+    fixtures); patched, it allocates from PSRAM only, writes through the D-bus
+    and returns the I-bus address after both cache operations, and a warm tree
+    is left as it is."""
+    np = _native_psram()
+    for tag in ("v1.28.0", "v1.29.0"):
+        stock = (ROOT / "tests" / "fixtures" / "mp_task" / ("main_%s.c" % tag)).read_text(
+            encoding="utf-8")
+        f, r = _main_c(tmp_path / tag, stock)
+        assert r.returncode == 0, r.stderr
+        once = f.read_text(encoding="utf-8")
+        assert np.MARKER in once and np.STOCK not in once
+        assert "MALLOC_CAP_EXEC" not in once
+        body = once[once.index("void *esp_native_code_commit"):]
+        assert (body.index("memcpy(node->data") < body.index("DIR_C2M")
+                < body.index("DIR_M2C") < body.index("return p;"))
+        r = sh("moybyte_patch_native_code_psram", MPY_DIR=str(tmp_path / tag),
+               REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+        assert r.returncode == 0 and f.read_text(encoding="utf-8") == once
+
+
+def test_a_native_commit_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    np = _native_psram()
+    changed = np.STOCK.replace("MALLOC_CAP_EXEC", "MALLOC_CAP_EXEC | MALLOC_CAP_32BIT")
+    f, r = _main_c(tmp_path, changed)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    assert f.read_text(encoding="utf-8") == changed
+
+
+# -- a P4's I-caches let go of new native code ------------------------------------
+
+def _native_icache():
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_native_code_icache
+    finally:
+        sys.path.pop(0)
+    return patch_native_code_icache
+
+
+_ICACHE_FILES = (("py/emitglue.c", "emitglue_%s.c"),
+                 ("ports/esp32/mphalport.h", "mphalport_%s.h"),
+                 ("ports/esp32/mphalport.c", "mphalport_%s.c"))
+
+
+def _icache_tree(root, tag):
+    for rel, fix in _ICACHE_FILES:
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text((ROOT / "tests" / "fixtures" / "micropython" / (fix % tag)).read_text(
+            encoding="utf-8"), encoding="utf-8")
+    return lambda: sh("moybyte_patch_native_code_icache", MPY_DIR=str(root),
+                      REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+
+
+def test_the_native_code_icache_patch_matches_both_pinned_releases_and_is_idempotent(tmp_path):
+    """The three stock sites are v1.28.0's and v1.29.0's verbatim
+    (tests/fixtures/micropython/); patched, the RISC-V branch invalidates the
+    I-cache after it cleans the D-cache, the P4 alone defines the hook, which
+    invalidates the I-caches only, under the cache sync lock, then fence.i;
+    and a warm tree is left as it is."""
+    ic = _native_icache()
+    for tag in ("v1.28.0", "v1.29.0"):
+        run = _icache_tree(tmp_path / tag, tag)
+        r = run()
+        assert r.returncode == 0, r.stderr
+        texts = {rel: (tmp_path / tag / rel).read_text(encoding="utf-8")
+                 for rel, _ in _ICACHE_FILES}
+        assert all(ic.MARKER in t for t in texts.values())
+        glue = texts["py/emitglue.c"]
+        riscv = glue[glue.index("#elif defined(__riscv)"):]
+        assert (riscv.index("MP_HAL_CLEAN_DCACHE(fun_data")
+                < riscv.index("MP_HAL_INVALIDATE_ICACHE(fun_data") < riscv.index("#endif\n\n"))
+        h = texts["ports/esp32/mphalport.h"]
+        p4 = h[h.index("#if CONFIG_IDF_TARGET_ESP32P4"):]
+        assert p4.index("#define MP_HAL_INVALIDATE_ICACHE") < p4.index("#endif")
+        c = texts["ports/esp32/mphalport.c"]
+        body = c[c.index("void mp_hal_invalidate_icache"):]
+        assert (body.index("esp_cache_sync_ops_enter_critical_section")
+                < body.index("cache_ll_l1_invalidate_icache_addr(CACHE_LL_ID_ALL")
+                < body.index("esp_cache_sync_ops_exit_critical_section")
+                < body.index("fence.i"))
+        assert "esp_cache_msync" not in body  # its M2C drops the data lines too
+        r = run()
+        assert r.returncode == 0 and all(
+            (tmp_path / tag / rel).read_text(encoding="utf-8") == texts[rel]
+            for rel, _ in _ICACHE_FILES)
+
+
+def test_a_native_icache_site_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    ic = _native_icache()
+    run = _icache_tree(tmp_path, "v1.28.0")
+    glue = tmp_path / "py" / "emitglue.c"
+    changed = glue.read_text(encoding="utf-8").replace(
+        "    // Flush the D-cache.\n    MP_HAL_CLEAN_DCACHE(fun_data, fun_len);\n    #endif\n",
+        "    MP_HAL_CLEAN_DCACHE(fun_data, fun_len);\n    #endif\n")
+    glue.write_text(changed, encoding="utf-8")
+    before = {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel, _ in _ICACHE_FILES}
+    r = run()
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    assert all((tmp_path / rel).read_text(encoding="utf-8") == before[rel]
+               for rel, _ in _ICACHE_FILES)
+    assert ic.MARKER not in "".join(before.values())
+
+
 # -- the VM's thread state in a __thread variable ---------------------------------
 
 def test_the_thread_state_patch_is_idempotent_and_refuses_a_changed_pair(tmp_path):

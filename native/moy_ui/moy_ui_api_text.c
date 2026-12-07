@@ -409,9 +409,11 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
         // frame's pieces, so a frame that keeps them draws neither
         int r = opt[MOY_UI_TXO_PAPER], band = r > pad ? r : pad;
         if (2 * band < b.h) {
-            text_paper(c, s, b, r, band);
+            moy_ui_box_t sheet = b;
             b.y = (int16_t)(b.y + band);
             b.h = (int16_t)(b.h - 2 * band);
+            mua_floor_late(c, mua_hash(id.p, id.n, TEXT_SALT), STOP_PAGE, 0, b, sheet);
+            text_paper(c, s, sheet, r, band);
         }
     }
     int wrap = opt[MOY_UI_TXO_WRAP] != 0, syn = opt[MOY_UI_TXO_SYNTAX];

@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   session                           one console board, held open for a suite
+#   reboot                            the session's board booted again, its driver kept
 #   at_the_start                      what a session holds before its first test
 #   take_store                        the store as a session opens, given back as it closes
 #   take_consent                      the consent records, given back and checked as it closes
@@ -23,6 +24,7 @@ import contextlib
 import hashlib
 import os
 import sys
+import time
 import warnings
 from pathlib import Path
 
@@ -79,6 +81,34 @@ def session(port, board_dir):
             "(given back)" % (turned,))
     finally:
         b.close()
+
+
+def reboot(board, board_dir):
+    """The session's board booted again, as `tools/board.py BOARD reboot`
+    boots it, on the session's own driver: a resettable board through its
+    reset line; an attach-only one with its port closed, through esptool
+    (which a SoC-USB board survives, the port node renumbering), the desk
+    waited for, the port opened again and the desk's first frame waited
+    for. Then what `at_the_start` holds."""
+    if not board.attach_only:
+        board.reset()
+    else:
+        import board as tool              # tools/board.py
+        name = board.expect_board or Path(board_dir).name
+        dirs = {name: str(board_dir)}
+        port = tool.stable(board.ser.port)
+        board.close()
+        tool.esptool_reset(name, dirs, port)
+        tool.wait_for_desk(name, dirs, port, quiet=True, reset=True)
+        board.reopen(tool.stable(port) if os.path.exists(port)
+                     else tool.stable(tool.resolve(name, dirs)[0]))
+        # The desk answers `state` before its first frame: the console
+        # draws once the boot animation hands the glass back.
+        end = time.monotonic() + 30.0
+        while time.monotonic() < end and not board.pyval(
+                "ws.frame_state.frames_drawn", timeout=5.0):
+            board.drain(0.5)
+    at_the_start(board)
 
 
 def at_the_start(board):
@@ -849,13 +879,15 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
     import time
     import pytest
     _clear_to_console(board, clear)
-    # a run lays the pad out; its place is read once the console has the frame
+    # a run lays the pad out; its place is read while the run stands beside
+    # it (a `py` in front is a console crossing, in a run nobody measures):
+    # the run's end gives the pad back (TouchPad.release)
     board.cmd("run %s" % spec, wait_for="REMOTE run")
     board.drain(2.0)
+    pad = board.pyval("(ws.tpad.cx, ws.tpad.cy, ws.tpad.ring, ws.tpad.fronts())", strict=True)
     if board.state(keys=("front",)).get("front"):
         board.cmd("end", wait_for="REMOTE end")
     board.drain(1.5)
-    pad = board.pyval("(ws.tpad.cx, ws.tpad.cy, ws.tpad.ring, ws.tpad.fronts())", strict=True)
     if not pad[3]:
         pytest.skip("no touch pad beside a full-screen game here")
     cx, cy, ring = pad[0], pad[1], pad[2]
@@ -1367,7 +1399,7 @@ def tree_form_push(board, board_dir):
 # stops in its first frames, and the error it stops with, and the line the
 # Editor jumps to, are what the host gives for the same source.
 CART_ERRORS = (
-    ("unbound.moy", "Err Unbound", "local variable referenced before assignment", 7),
+    ("unbound.moy", "Err Unbound", "add `global ballx` at the top of `step`", 7),
     ("no_dt.moy", "Err No Dt", "_update(dt)", 6),
 )
 

@@ -41,6 +41,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]
@@ -410,7 +411,7 @@ why = "the Grove ports A (G1/G2), B (G8/G9) and C (G18/G17) and the M-Bus's free
 name = "usb"
 class = "never"
 pins = [19, 20]
-why = "the USB-Serial/JTAG the console, its dev channel and the flasher are reached through"
+why = "the USB-Serial/JTAG the console, its dev channel and the flasher are reached through, and the OTG controller's while Settings' USB drive or USB gamepad has the PHY"
 
 [[hardware.resource]]
 name = "flash"
@@ -435,13 +436,29 @@ module = "moy_usbdisk"
 why = """
 USB mass storage (docs/os_2026-11/between_apps.md section 2): Settings' USB
 drive switches the S3's one internal PHY from USB-Serial/JTAG to the OTG
-controller, so the card is a drive on a computer and the dev channel is gone
+controller (the PHY's owner is moy_usb's moy_usb_phy.h, taken below),
+so the card is a drive on a computer and the dev channel is gone
 until it is turned off, which switches back. A restart switches back first and
 the image's start puts the PHY on USB-Serial/JTAG before anything prints;
 the reset button held reaches the ROM loader either way. Its transfers wait for the panel's
 band gaps (moy_flush's gate), the card being on the panel's SPI2. It brings
 the TinyUSB device stack (moy_tusb_config.h); the internal RAM it adds is
 the build's .dram0.bss to read."""
+
+[[native.shared.take]]
+module = "moy_usb"
+why = """
+The USB host on the S3's OTG port, for Settings' USB gamepad (owner,
+2026-12-05: the handhelds with a battery): a pad on the USB-C port read as
+the P4s read theirs (native/moy_usb/moy_usb.h, docs/controllers.md). The
+port's PHY is USB-Serial/JTAG's, so the host is the console's alone and runs
+only while the mode is on (moy_usb.h's THE DEV CHANNEL'S PORT): the dev
+channel is gone until it is turned off or the board restarts, and the reset
+button held reaches the ROM loader either way. The port's 5 V is the boost's
+through USB_OTG_EN (README, USB host; moy_cores3's moy_board_usb_vbus), driven
+only where nothing outside powers the port. The drive (moy_usbdisk) shares
+the PHY's one owner, moy_usb_phy.h. The host's DMA buffers are internal SRAM,
+held only while the mode is on."""
 
 [[native.shared.take]]
 module = "moy_wasm"
@@ -647,10 +664,10 @@ boot verdict and the rollback confirm the frame loop drives."""
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers: PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""
 

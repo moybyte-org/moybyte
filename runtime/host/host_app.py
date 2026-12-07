@@ -339,5 +339,6 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
     if windowed:
         from runtime.wm_windowed import WindowedWM
         ws.windowed_wm = WindowedWM
+        ws.sys_canvas.SLIDE_MS = 180      # the Waveshare's slide between screens (its moy_runtime.py)
         ws.place_tier()
     return ws

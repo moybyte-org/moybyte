@@ -29,7 +29,7 @@ from settings_layer import (SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "show_fps")
-GENERAL = ("boot_anim",)
+GENERAL = ("usb_pad", "boot_anim")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
 IDLE = tuple((key, say(text)) for key, _rung, text, _d in IDLE_ROWS)
@@ -41,6 +41,7 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
 
 s = ui.state(
     wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="",
+    usb_pad_word="", usb_pad_said=False,
     offline_word="",
     paired_words="", ach_words="", pw_word="", svc_word="",
     sizes=ui.model(key="v", v="", word=""),
@@ -120,6 +121,9 @@ def _words(sl, kept):
     s.tz_place = kept["tz_place"]
     if s.has_crash:
         s.crash_word = sl.crash_word()
+    if s.has_usb_pad:
+        s.usb_pad_word = ws.usb_gamepad.word           # UsbGamepad's status line
+        s.usb_pad_said = bool(s.usb_pad_word)
     if s.has_webhost:
         s.web_word = ws.web.label() if ws.web.serving() else "Off"
     if s.has_offline:
@@ -413,6 +417,8 @@ def rows_page():
             for name, label, _verb in TOGGLES:
                 if name in GENERAL:
                     _toggle_row(name, label)
+                    if name == "usb_pad":
+                        ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):

@@ -603,11 +603,18 @@ class _Window:
         return self.get("__R")
 
 
-def _open_mesh(tmp_path, tweak=None, name=None):
+def _open_mesh(tmp_path, tweak=None, name=None, node=None, paired=False):
+    """The service started on a new store: its prefs' node number `node`, the
+    console holding its key pair already where `paired`."""
     lora_sim.install()
     ws = build_ws(tmp_path)
     if name is not None:
         ws.system.set("name", name)
+    if node is not None:
+        ws.system.set("moymesh_node", node)
+    if paired:
+        from runtime import app_keys
+        app_keys.make(ws.carts_root, "moymesh", "node")
     _install(ws, tweak=tweak)
     S.attach(ws)
     assert select_on_home(ws, TITLE) is not None
@@ -730,6 +737,40 @@ def test_the_service_announces_its_node_info_at_its_start(mesh):
     win = _Window(pl)
     win.run("NAME = moybyte.name()")
     assert win.get("NAME") == "moybyte-beef", "a Lua app's run holds the console call"
+
+
+def test_removing_the_app_stops_its_service(mesh):
+    """Moy Mesh removed (pkg.removed, as Get Carts, `pkg remove` and the
+    shelf's Delete remove it): its service stops with it, asked, so nothing
+    restarts it, and lets the radio go. Left running, it held the radio and
+    sent under the key pair the removal deleted: "its key is not a key"."""
+    from runtime import app_keys, pkg
+    from runtime.shell_servers import ShellInstall
+    ws, pl, drv, svc = mesh
+    ws.home.go_home()
+    assert app_keys.public(ws.carts_root, "moymesh", "node") is not None
+    for _ in pkg.through(pkg.removed(ShellInstall(ws), "moymesh.moy")):
+        _frames(drv, 1)
+    _frames(drv, 8)
+    assert svc.state == S.EXITED and S.SCHED.find("moymesh") is None
+    assert not N.owner(), "the radio let go"
+    assert app_keys.public(ws.carts_root, "moymesh", "node") is None
+
+
+@pytest.mark.parametrize("paired", [True, False], ids=["with_its_pair", "without"])
+def test_a_kept_node_number_is_kept_only_with_its_key_pair(tmp_path, paired):
+    """The number and the key pair are one identity: a number the prefs kept
+    without the console's pair (settings restored without its keys) is drawn
+    again, as the nodes that heard it hold its old key."""
+    ws, pl, drv, svc = _open_mesh(tmp_path, node="!12345678", paired=paired)
+    try:
+        user = _pb(_open(_sent(drv)[0][0])[1][2][0])
+        assert user[8] == [_my_public(ws)]
+        name = _prefs(pl, "node")
+        assert (name == "!12345678") == paired, name
+        assert user[1] == [name.encode()], "it announces the number it kept"
+    finally:
+        _close_mesh(svc, ws)
 
 
 def test_its_names_are_the_console_s_or_the_prefs(tmp_path):

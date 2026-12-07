@@ -1235,6 +1235,28 @@ def hint_kind(name=None):
     return INPUTS[_C.hint_input()]
 
 
+def hint_text(on=None):
+    """Whether Backspace is the surface's own, as the hints draw an
+    action's keys (the T-Deck's back: Backspace, Mic+Backspace where text is
+    typed or the page takes Backspace); `on` sets it first. The input policy
+    sets it before a frame draws (`InputPolicy.hints`)."""
+    if on is not None:
+        _C.hint_text(bool(on))
+    return _C.hint_text()
+
+
+# The band's verbs only a pad's X and Y press, and the button's bit
+# (moy_uitree.h's UIT_PAD_X, UIT_PAD_Y): the page's menu and more roles.
+PAD_ROLES = (("options", 1), ("more", 2))
+
+
+def pad_roles(hints):
+    """The (words, bit) of each verb of band `hints` (verb, words, ...) that
+    only a pad's X or Y press (`PAD_ROLES`)."""
+    got = {hints[i]: hints[i + 1] for i in range(0, len(hints) - 1, 2)}
+    return tuple((got[v], bit) for v, bit in PAD_ROLES if got.get(v))
+
+
 def hints(cv, th, rect, items, desk=False, draw=True, answer=True):
     """Keycap hints in band `rect`, from its left (the public `ui.hints`'s
     part, for chrome that lays itself out): `items` alternate an action --
@@ -2215,8 +2237,9 @@ def console_reset():
     """The toolkit's per-console state as a fresh process has it: no frame
     painted, repeated or drawn over (`paint_frame`, `repeat_frame`,
     `overdrew`), no window's word, no change spoken, no host holding the
-    keys, no press past a page's top, the keys off the bar and no
-    on-screen keyboard docked (`keys_docked`). A board
+    keys, no press past a page's top, the keys off the bar, no
+    on-screen keyboard docked (`keys_docked`) and the keys typing no text
+    (`hint_text`, which the input policy sets with the text mode). A board
     runs one console; a process that runs one after another (the host's
     tests, a workstation each) calls this between them, or the next one's
     frame numbers, counted from 0 again, meet the last one's marks: an FPS
@@ -2235,6 +2258,7 @@ def console_reset():
     _ON_BAR[0] = False
     _KEYS_DOCKED[0] = False
     _TAP_FLOOR[0] = False
+    _C.hint_text(False)
 
 
 console_reset()

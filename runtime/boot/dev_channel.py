@@ -107,6 +107,13 @@ except ImportError:        # host, and a board without the kernel
 from settings_layer import SETTINGS_TOGGLES
 from crash_guard import core_dump, last_crash
 
+
+def _store_full():
+    """What a notice says of a store with no room left."""
+    import ui_draw
+    return ui_draw.s("notice.store_full")
+
+
 # A partial line longer than this is noise; drop it. NOT sized for a human:
 # the on-glass harness's `pyexec` uploads code in 768-char chunks wrapped in a
 # `py ws._up.__setitem__(...)` line whose %r escaping can nearly double it --
@@ -917,6 +924,8 @@ def _remote_state(ws, keys=None):
             "sel": sl.set_msel, "rows": len(sl._settings_rows()),
             # the focused row and where it drew (the page's scroll moves it)
             "focus": f, "focus_box": None if box is None else list(box),
+            # the open panel page's focused id (Services: "<row id>/on")
+            "sub_focus": sl._sub_focused if sl.page is not None else None,
             "wifi_view": sl.showing("wifi"),
             "bt_view": sl.showing("bt"),
             # the kernel's last-crash panel is up (Settings -> LAST CRASH)
@@ -1623,7 +1632,7 @@ class DevChannel:
             print("RECV ERR %s" % err)
         say = getattr(getattr(ws, "notices", None), "notice", None)
         if err.startswith("store full") and say is not None:
-            say("CAN'T ADD CART", "the store is full", "warn")
+            say("Can't add cart", _store_full(), "warn")
 
     def _recv_file(self, ws, total, window, tmp, fast, console):
         """The body of `recv`: (None, _) once it has printed `RECV done`,
@@ -1994,7 +2003,7 @@ class DevChannel:
             print("moy-err %s: %s" % (rel, err))
             say = getattr(getattr(ws, "notices", None), "notice", None)
             if err.startswith("store full") and say is not None:
-                say("CAN'T ADD CART", "the store is full", "warn")
+                say("Can't add cart", _store_full(), "warn")
             return
         try:
             os.remove(dst)

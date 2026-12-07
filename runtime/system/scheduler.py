@@ -129,7 +129,8 @@ which outranks the manifest: on, the service starts at boot whatever its
 manifest asks; off, it does not, and its app's own start
 (`moybyte.service_start`, `own`) is refused and logged. A service with no
 choice kept runs as its manifest asks. A start by hand (`service start`)
-is a person's and is not refused.
+is a person's and is not refused. A Zero keeps the same switches, set from
+the page it serves (device/zero_svc.py's ON AND OFF).
 
 RESTART POLICIES. A service's policy says what follows an end nobody asked
 for (an exit, a crash, a kill at its start; a `stop`, the pause before a VM
@@ -1315,6 +1316,43 @@ def board_reason(m, budget=None):
     return why + ("." if need > kib else ", %d KB of it free." % free)
 
 
+def on_board_now(cart):
+    """Whether the board serving this page runs `cart`'s service now."""
+    if not ON_BOARD:
+        return False
+    import app_perms
+    return app_perms.app_id(cart) in ON_BOARD
+
+
+def board_takes(cart):
+    """Whether the board serving this page runs `cart`'s service rather
+    than the page: it runs it now, or it runs services (a Zero,
+    device/zero_svc.py), `cart` is a Lua app with a Lua service, and that
+    board's budget holds it (`board_reason`)."""
+    if on_board_now(cart):
+        return True
+    if BOARD_BUDGET is None or cart.get("runtime") != "lua":
+        return False
+    got = entry_of(cart)
+    if got is None or got[1] != "lua":
+        return False
+    m = _manifest(cart)
+    return m is not None and board_reason(m) is None
+
+
+def _manifest(cart):
+    """`cart`'s manifest as its store holds it, or None."""
+    path = cart.get("path") if cart else None
+    if not path:
+        return None
+    try:
+        import json
+        with open(path + "/manifest.json") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def _tell_board_reason(cart):
     """A service about to start here although a board serves this page: the
     reason told once (a notification and the log) where it is the budget."""
@@ -1325,12 +1363,8 @@ def _tell_board_reason(cart):
     app = app_perms.app_id(cart)
     if app in SAID:
         return
-    try:
-        import json
-        with open(path + "/manifest.json") as f:
-            why = board_reason(json.load(f))
-    except (OSError, ValueError):
-        return
+    m = _manifest(cart)
+    why = board_reason(m) if m is not None else None
     if why is None:
         return
     SAID.add(app)

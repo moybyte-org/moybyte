@@ -40,9 +40,9 @@ def _roll(drv, dx, dy, pulses):
         drv.frame(1 / 30)
 
 
-def test_a_roll_over_the_power_popover_steps_and_changes_the_volume(tmp_path):
+def test_a_roll_over_the_control_center_steps_and_changes_the_volume(tmp_path):
     ws, drv = _drv(tmp_path)
-    ws.toggle_popover("battery")
+    ws.toggle_popover("control")
     drv.frame(1 / 30)
     assert ws.sysmenu.open and ws.input_policy.ball_steps()
     sl = ws.settings_layer

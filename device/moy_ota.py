@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   poll_online                      report the link, dialling saved credentials first; never waits
 #   OtaUpdater                       the Settings screens' updater, over the kernel's
-#   C6Updater                        the companion radio's updater (the P4s)
+#   C6Updater                        the companion radio's updater: moy_ota_c6.py (the P4s)
 #   verify_sig                       does a signature sign the payload (the reference)
 """The firmware's identity and the updater's Python face.
 
@@ -200,7 +200,6 @@ IMAGE_MAGIC = 0xE9               # an ESP32 app image's first byte
 # fresh (owner, 2026-12-04). moy_ota.h's MOY_OTA_CABLE and MOY_OTA_FRESH.
 CABLE_KEEP = "keep"
 CABLE_FRESH = "fresh"
-_CABLE = {2: CABLE_KEEP, 3: CABLE_FRESH}
 SINK_SLOT = 1
 SINK_C6 = 2
 _VERIFIED = 2
@@ -569,11 +568,12 @@ class OtaUpdater(SlotHealth):
             _log("no manifest published on this channel for", BOARD)
             self.absent = True
             return None
-        if rc != 0 and rc not in _CABLE:
+        cable = CABLE_KEEP if rc == 2 else CABLE_FRESH if rc == 3 else None
+        if rc != 0 and cable is None:
             self.error = text or "no manifest"
             _log("manifest refused:", self.error)
             return None
-        self.cable = _CABLE.get(rc)
+        self.cable = cable
         import json
 
         try:
@@ -625,109 +625,6 @@ class OtaUpdater(SlotHealth):
 
     def download_cancel(self):
         moy_net.ota_cancel()
-
-
-class C6Updater:
-    """The companion C6's firmware (the P4s), pumped by the same screen:
-    check -> download, streamed into the radio's own inactive slot as it
-    arrives -> commit, which ends the radio's OTA and restarts it. The
-    manifest is the board's own (OtaUpdater.check_online fetched and judged
-    it); the `c6` block carries its own signature (`c6_sig`, tools/ota_sign.py's
-    canonical_c6), required exactly when the manifest's was. After the commit
-    the console reboots: its WiFi and BLE hold state against the old radio."""
-
-    def __init__(self, updater):
-        self.updater = updater
-        self.error = None
-        self.offer = None               # the manifest's c6 block, when newer
-        self.installed = None           # what the radio said it runs at the check
-        self.fl_done = 0
-        self.fl_total = 0
-
-    def shim_version(self):
-        """What the radio says it runs, or None (a stock slave, an old shim,
-        a transport that is down)."""
-        return moy_net.ota_c6_version()
-
-    def check(self, channel=None):
-        """"offer" (self.offer set), "uptodate", "nopublish", "error", or
-        "pending" while the link is dialled (the screen asks again next frame)."""
-        self.error = None
-        self.offer = None
-        u = self.updater
-        if u is None:
-            self.error = "no updater"
-            return "error"
-        m = u.check_online(channel)
-        if m is None and getattr(u, "pending", False):
-            return "pending"
-        if m is None:
-            if getattr(u, "absent", False):
-                return "nopublish"
-            self.error = u.error or "no manifest"
-            return "error"
-        c6 = m.get("c6")
-        if not c6:
-            return "nopublish"
-        why = moy_net.ota_judge_c6(u._manifest_text,
-                                   u._require_signature(u.from_card))
-        if why:
-            self.error = why
-            return "error"
-        try:
-            want = int(c6.get("version") or 0)
-        except (TypeError, ValueError):
-            self.error = "bad c6 version"
-            return "error"
-        self.installed = self.shim_version()
-        if self.installed is not None and self.installed >= want:
-            return "uptodate"
-        self.offer = c6
-        return "offer"
-
-    def begin_download(self):
-        self.updater.begin_download(self.offer, sink=SINK_C6)
-
-    def download_step(self):
-        return self.updater.download_step()
-
-    def download_finish(self):
-        path = self.updater.download_finish()
-        if path is None:
-            self.error = self.updater.error or "verify failed"
-        return path
-
-    def download_cancel(self):
-        self.updater.download_cancel()
-
-    @property
-    def dl_done(self):
-        return self.updater.dl_done if self.updater else 0
-
-    @property
-    def dl_total(self):
-        return self.updater.dl_total if self.updater else 0
-
-    # The image went into the radio as it arrived: "flashing" is the commit.
-    def begin_flash(self, path):
-        self.error = None
-        self.fl_total = self.fl_done = self.updater.dl_done
-
-    def flash_step(self):
-        return False
-
-    def finish_flash(self):
-        return True
-
-    def activate(self):
-        """End the radio's OTA and restart it into the verified image."""
-        if moy_net.ota_c6_commit():
-            return True
-        self.error = moy_net.ota_state()[6] or "c6 activate failed"
-        return False
-
-    def cancel(self):
-        self.download_cancel()
 
 
 def _short(exc):

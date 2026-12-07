@@ -587,7 +587,9 @@ def push_file_raw(b, src, dst, link, verbose=False):
     # has to drop that stamp -- or the board's next read "recovers" the kid's
     # own last save over what was just pushed. `_put` does the rename and the
     # drop in one round trip.
-    b.pyval("ws._g['_put'](%r, %r)" % (tmp, dst))
+    if b.pyval("ws._g['_put'](%r, %r)" % (tmp, dst)) != 1:
+        raise RuntimeError("%s: arrived whole, but %s was not put at %s: %s"
+                           % (name, tmp, dst, getattr(b, "last_error", None)))
     print("  > %-16s %d B in %.1fs  sha %s%s"
           % (name, len(raw), time.time() - t0, want,
              "  (%d baud)" % fast if fast and link.rate else ""))
@@ -1068,9 +1070,16 @@ def _push(a, cart, names, local, work):
         n = b.pyval(CONSENT % dest, timeout=60)
         if n:
             print("recorded as made on the console (no first-run prompt)")
-        else:
+        elif a.no_rescan:
             print("not on the shelf yet, so not recorded as made: its first "
-                  "run asks%s" % (" (--no-rescan)" if a.no_rescan else ""))
+                  "run asks (--no-rescan)")
+        else:
+            # The files landed and the rescan left the cart off the shelf (a
+            # read that fails keeps the shelf as it was, and says why on the
+            # console), so a `run` of it finds no cart.
+            print("PUSHED, NOT ON THE SHELF: %s did not read as a cart after "
+                  "the rescan" % dest)
+            return 1
     finally:
         b.close()
     return 0

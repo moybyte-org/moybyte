@@ -206,8 +206,8 @@ def trash(row):
 
 
 def del_key(c):
-    """Delete (a Mac's Backspace) on the list: the current note to the
-    Trash, as T does."""
+    """Del on the list: the current note to the Trash, as T does
+    (Backspace there is back, `InputPolicy.back`)."""
     for row in s.notes:
         if row.name == s.cur:
             trash(row)
@@ -307,7 +307,7 @@ ui.action("rename", "Rename", rename, takes="row", row="cur", keys=("m",), when=
 ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("ctrl+d",), when="listed",
           off="hide")
 ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), when="listed", off="hide")
-ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\b\x7f",
+ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\x7f",
           when="listed && asking=none && !menu", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
           when="listed && asking=none && !menu && cur!=+new", off="hide")
@@ -338,7 +338,7 @@ def _vault():
 
 def _note():
     ui.text_editor("note", focus=True)
-    with ui.row("tools"):
+    with ui.row("tools", wrap=True):
         ui.button("undo", icon="undo", alone=True)
         ui.button("redo", icon="redo", alone=True)
         ui.button("select", icon="select", alone=True, marked="selecting")
@@ -392,7 +392,7 @@ def build():
         with ui.panes("row", "desk", shown="@desk"):
             with ui.pane("vault", size="side", start=280, head=False):
                 ui.switch("view", {"denied": _blank, "nostore": _blank, "_": _vault})
-            with ui.pane("doc", grow=True, head=False):
+            with ui.pane("doc", grow=True, head=False, min=(224, 48)):
                 ui.switch("editing", {True: _note, False: _no_note})
         # a handheld: one at a time
         ui.switch("view", {"denied": _denied, "nostore": _no_store, "empty": _no_notes,

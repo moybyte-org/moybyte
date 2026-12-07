@@ -101,6 +101,15 @@ int moy_ui_run_cancel(int take);
 // The title of the top page of the run's frame drawn last
 // (moy_ui_api_page_title), NULL with no run open.
 const char *moy_ui_run_page_title(void);
+// The engine whose page the run's frame drew, and how it answers its band's
+// hints (uit_hints' shape): the UI tree's run frame names it each frame
+// (moy_uitree_run.c), and moy_ui_run_hints asks it only when called.
+void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e);
+// The band's hints of the run's frame drawn last, each verb then its words,
+// every one ended by a newline ("more\nPlayer\n"): what the console's
+// system menu offers for the pad's X and Y. NULL with no run open, "" with
+// no page or more hints than its buffer holds.
+const char *moy_ui_run_hints(void);
 // The console's Paste fired: the run's frame begun next takes `text`
 // (moy_ui_api_paste), its focused field inserting it. The console's host
 // calls it for a Lua or compiled run.

@@ -1,4 +1,4 @@
-"""The native platform layer's guard (docs/refactor_2026-11.md, phase 1).
+"""The native platform layer's guard (docs/history/refactor_2026-11.md, phase 1).
 
 Our C decides what it is built for, reads the clock, makes a lock, allocates,
 starts a task and names an optional symbol through one owner each:
@@ -70,7 +70,6 @@ ALLOWED = {
     ("moy_flush/*", "mutex"): FLUSH,
     ("moy_flush/*", "alloc"): FLUSH,
     ("moy_flush/*", "task"): FLUSH,
-    ("p4/*", "probe"): P4,
     ("p4/*", "clock"): P4,
     ("p4/*", "mutex"): P4,
     ("p4/*", "alloc"): P4,
@@ -100,6 +99,7 @@ ALLOWED = {
     ("moy_net/moy_lora.c", "mutex"): "the radio's lock is taken with a timeout",
     ("moy_net/moy_seal.c", "mutex"): "made in PSRAM: its control block spends no internal SRAM",
     ("moy_sh/moy_sh_board.c", "mutex"): "a runner's hand-off: binary semaphores and a condition",
+    ("moy_usb/moy_usb_host.c", "mutex"): "a binary semaphore: the host task's done signal",
     ("moy_usbdisk/moy_usbdisk.c", "mutex"): "a binary semaphore: the task's done signal",
     ("moy_wasm/modmoy_wasm.c", "mutex"): "binary semaphores: a session's hand-offs",
     ("moy_kernel/moy_kernel.c", "task"):

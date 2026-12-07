@@ -728,6 +728,36 @@ static inline int32_t ut_card(const char *action, const char *label, const char 
     return n;
 }
 
+// -- pictures ------------------------------------------------------------------
+//
+// An image is a text state or field the engine finds a picture by (a card's image=, ut_p_image,
+// names it: ".pic"; a seg's word of UT_LOOK_PICTURES): "store:KIND/NAME" a drawing in the
+// console's store, read through the files the app's grant holds (files:pictures reads
+// drawings/); "own:KEY" one the app puts; "cart:PATH" a cart's cover, which no app holds (its
+// card shows its icon). The engine decodes it, keeps it and draws it, the app running no code
+// for it. A put or a drop runs in a handler (S06 outside one).
+
+// The app's own picture `key`: `n` bytes of `data` the engine decodes (a cover PNG or a .moyimg),
+// copied.
+static inline int32_t ut_picture_put(const char *key, const void *data, uint32_t n) {
+    return uitree_pictures_put(key, ut_len_(key), 0, 0, data, n);
+}
+
+// The app's own picture `key`, an indexed drawing: `w` x `h` palette indices, copied.
+static inline int32_t ut_picture_pixels(const char *key, int32_t w, int32_t h, const uint8_t *pixels) {
+    return uitree_pictures_put(key, ut_len_(key), w, h, pixels, (uint32_t)(w * h));
+}
+
+// The app's own picture `key` taken back.
+static inline int32_t ut_picture_drop(const char *key) {
+    return uitree_pictures_drop(key, ut_len_(key));
+}
+
+// The store file `path` (KIND/NAME) was written: its pictures go, and a card showing it reads it again.
+static inline int32_t ut_picture_changed(const char *path) {
+    return uitree_pictures_changed(path, ut_len_(path));
+}
+
 // A canvas keyed `key`, drawn by `draw` (or NULL), its pointer handed to
 // the action `pointer` (or NULL), whose handler reads ut_point(). Its size:
 // ut_p_h, ut_p_w, ut_p_size after it.

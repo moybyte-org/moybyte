@@ -128,6 +128,7 @@ tools/board.py pass tdeck --skip-build   # flash what dist/ has; --no-flash: the
 tools/board.py pass --all --build-only    # every image, the Zero's too, no board: preflight's firmware lane
 tools/board.py pass --all --shot      # ...and a screenshot of each at the end
 tools/board.py pass tdeck --no-perf   # the suite writes no perf record (a -k run writes none either)
+tools/board.py pass --all --record    # the landing pass: each record joins the board's perf history
 tools/board.py perf-baseline tdeck --image COMMIT   # the perf phases by hand on a just-booted board (`fresh`), on the image it has (built from COMMIT)
 tools/board.py tdeck tail 1 --send sram --grep SRAM   # internal SRAM by part: radio, usb, audio, display, vm, kernel, system, unnamed
 ```
@@ -141,15 +142,22 @@ headroom the build printed, passed/skipped/failed, the time each step took
 name; every step's log is a file under the directory it prints.
 
 **The perf checks** are the suite's (`tests/glass/test_perf.py`; the `perf`
-skill has the gate): a start probe first, on the desk as it booted, the roster late, the drift checks
+skill has the gate): the boot animation first, of the boot the pass gave the board, then a start
+probe on the desk as it booted, the roster late, the drift checks
 last, each cart measured under that cart's perf lock (two consoles in one
 two-player cart form a match, and a LINKED cart is not measured), so the
 boards measure the roster one cart behind another. The suite
-writes one record, `<board>.perf.json` in the log directory, which the pass
-appends to `~/.cache/moybyte-perf/<board>.jsonl`; the block under the table
+writes one record, `<board>.perf.json` in the log directory, which only a
+pass run with `--record` (the main session's landing pass, owner
+2026-12-05) appends to `~/.cache/moybyte-perf/<board>.jsonl`; any other pass
+gates against that history and adds nothing to it. The block under the table
 sets each metric beside the median of the board's last `pass` runs and marks
-`<<< WORSE` a move past its band. A move past its band fails its check after
-a second reading, once the board has five `pass` runs. A number is published
+`<<< WORSE` a move past its band and `<<< LOST` a metric with a baseline
+that measured nothing (a window drag that drew no frame is an error, never
+0 fps). Either fails its check after a second reading, once the board has
+five `pass` runs, and the board's row names each such metric
+(`perf WORSE: ...`); a failed metric is never a later run's baseline, so it
+fails every pass until fixed or accepted. A number is published
 by regenerating `docs/perf/ledger.md` with the command the pass prints. A
 pass that builds builds the browser console first, because every image names
 the tree's own (a board built without one fails its suite's add-on check), and
@@ -162,8 +170,8 @@ each board at its launcher, every console at volume 0 (set before its flash, so 
 boards; the two Zeros are passed by name (`pass xiao_zero c3_zero`: build,
 flash, a reset to the boot line, and the suite), whose numbers (internal RAM
 idle and with the live socket open, the echo's round trip, the Improv join,
-the page load) are the board's perf record, appended and printed as a
-console's stage's. Every board's suite runs at once. With `tdeck` in the
+the page load) are the board's perf record, appended (under `--record`) and
+printed as a console's stage's. Every board's suite runs at once. With `tdeck` in the
 same pass the PAIR STAGE follows every suite: `tests/glass/test_pair.py` on
 each Zero with the T-Deck its peer, one Zero at a time, a row each
 (`xiao_zero+tdeck`): a match against it from the page, and Moy Mesh's
@@ -188,6 +196,7 @@ optimisation's before and after go in its issue.
 
 ```bash
 tools/board.py p4 flash --build     # build.sh, board_flash.py with its [flash] facts, wait for the desk
+tools/board.py p4 flash --wipe-nvs  # a flash keeps NVS (BT pairings, Wi-Fi); this resets it too
 tools/board.py guition_s3 reboot    # attach-only: esptool --after hard_reset; P4: the RTS pulse
 tools/board.py tdeck reboot --soft  # Ctrl-C, then Ctrl-D: for a board sitting at >>>
 tools/board.py guition_s3 wait      # until `state` answers (default 120 s)
@@ -242,6 +251,12 @@ MOYBYTE_GLASS_BOARD=c3_zero MOYBYTE_GLASS_PORT=$(tools/board.py c3_zero port) .v
 MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=... MOYBYTE_GLASS_PEER=tdeck \
   MOYBYTE_GLASS_PEER_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass/test_pair.py
 ```
+
+An online console (the Zeros) boots the pack its build names from this
+machine's port 8321: the `moybyte-packs` user unit serves every local
+build's pack there from `~/.cache/moybyte/console/` (`tools/packsrv/README.md`;
+`systemctl --user status moybyte-packs` when a Zero's page says the console
+could not be loaded), or a `serve.py` that took the port.
 
 The Zeros' checks (`tests/glass/test_web.py`) reaches its board over Improv and the raw REPL (Ctrl-C
 stops the store host; the soft reset after starts it again) and gives the

@@ -31,8 +31,16 @@ keyboard's letter. Every shell surface is entered, used and left with the pad
 alone (`tests/test_pad_journeys.py`): B leaves a surface on its first page,
 a desk window too (Close, or Minimise where its back minimises it, as Music's
 does); a canvas that holds the d-pad (Paint's drawing) hands focus on past its
-edge; a field's on-screen keyboard hides on Select, after which B is back
-again.
+edge; a field's on-screen keyboard hides on Select or its own Hide key,
+after which B is back again.
+
+**The minimum controller is the d-pad, A, B and Start** (owner, 2026-11-24,
+`docs/theme_and_shell_2026-11.md` §1.6). X, Y, the shoulders and Select are
+shortcuts a pad may lack: a tab row is reached by going up onto it, the
+system menu Start opens offers what X and Y do on the surface under it (and
+the desk Editor's workspaces, which L and R step), and the on-screen
+keyboard's page and Hide keys are on the keyboard. `tests/test_pad_minimum.py`
+drives every surface with the four alone.
 
 ## By cable
 
@@ -42,6 +50,18 @@ in; two pads are two controllers (the play sheet's SAME SCREEN seats one
 player on each). A pad in XInput mode (Xbox controllers, and the Xbox mode of
 8BitDo's and other pads) is not a HID device and is not read: switch it to
 its D-input or Android mode.
+
+The T-Deck and the CoreS3 read a pad on their USB-C port while Settings'
+USB gamepad is on (General, under USB drive; `runtime/system/usb_gamepad.py`).
+That port is also their serial console, which is gone while it is on and
+comes back when it is turned off or the board restarts; the mode is always off
+after a start. The CoreS3 powers the pad from its battery, but not while
+something else powers the port; the T-Deck's port cannot power a device, so a
+pad there needs a powered OTG adapter or a powered USB hub (each board's
+README, USB host). Under the switch, Settings says what the port holds: a pad,
+a device that is not one (a pad in its Xbox mode among them), a hub with no
+pad on it, or nothing. The
+Guition S3 has no USB gamepad until its battery is fitted.
 
 ## Over Bluetooth
 

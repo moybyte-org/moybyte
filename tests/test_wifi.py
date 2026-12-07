@@ -953,6 +953,27 @@ def test_a_join_that_never_associates_fails_after_its_budget(tmp_path, monkeypat
     assert dev.joined() is False
 
 
+def test_the_link_is_the_bars_glyph_state_through_the_ports_station(tmp_path, monkeypatch):
+    """`link()` where the board has no kernel driver: down with no station,
+    up with nothing asked, joining while a join runs, linked, and refused
+    once a join failed (moy_net.h's MOY_WIFI_DOWN .. MOY_WIFI_REFUSED)."""
+    clock = _Clock()
+    clock.install(monkeypatch)
+    st = _Station()
+    dev, _carts = _device_wifi(tmp_path, st)
+    assert type(dev).link.__globals__["_LINK"][0] is None     # the host: no kernel driver
+    dev.wlan = None
+    assert dev.link() == 0
+    dev.wlan = st
+    assert dev.link() == 1
+    assert dev.join("Home", "wrong") is None
+    assert dev.link() == 2
+    st.why = 15
+    assert dev.joined() is False and dev.link() == 4
+    st.up = True
+    assert dev.link() == 3
+
+
 def test_a_carts_connect_still_waits_its_four_seconds(tmp_path, monkeypatch):
     """`wifi.connect` in a cart keeps its answer: the join waited out."""
     clock = _Clock()

@@ -64,8 +64,8 @@ holds and the picture shows the parts.
   strip of a restored window. Left to right: the icon and the cart's name
   alone ("Sky Run") in a fixed title slot (144 px at 1024, 112 at 800, an
   ellipsis past it); the five workspaces, labelled, or icons with the
-  current one labelled where the row is short (800); undo and redo at a
-  fixed place; a hairline; the 170 px Play slot (Play, or Restart and
+  current one labelled where the row is short (800); Help (the Handbook,
+  `EditorDesk.open_book`), undo and redo at a fixed place; a hairline; the 170 px Play slot (Play, or Restart and
   Stop); then minimise, restore and close, which the WM draws and answers
   as on every window. The slot never changes width, so undo and redo
   never move. No top accent on a maximised window: the focused pane wears
@@ -102,6 +102,11 @@ holds and the picture shows the parts.
 - **Every touch target is 32 px or more on the desk, and its hit area is
   the control as drawn** (a field, a chip, a button, the add-block pill),
   never a larger invisible box. Every zoom is a whole number.
+- **The Handbook docks as a companion pane** (`docs/history/handbook_concepts_2026-12/`,
+  concept 01, the owner's pick 2026-12-06): Help or F1 puts it, 344 px
+  wide, at the right of the panes, which give it its room and keep the
+  keys; in the Code pane it follows the verb under the caret, and Help on
+  the page it shows takes it away (`EditorDesk.open_book`).
 - **The game wears a screen glyph** wherever it is a pane or a tab, and
   its tab is always named "Game", never a bare ▷.
 
@@ -164,7 +169,7 @@ At 1280 × 800 the Run slot is 2× (660 × 512).
 |---|---|---|---|---|
 | touch | tap it | tap the pane | the grow button or a double tap on its header | the app's row |
 | keys | Ctrl+1 … 5, Ctrl+Tab | F6, Shift+F6, in reading order | Ctrl+Shift+Enter; Esc restores | Ctrl+Enter plays and restarts, Ctrl+. stops |
-| pad | L, R | Select and the d-pad, by direction | Select+A | Select+Start plays; Start is the console key |
+| pad | L, R (they type Q and E); with no shoulders, the system menu's workspace rows | Select and the d-pad, by direction | Select+A | Select+Start plays; Start is the console key |
 | pointer | click | click | grow, or a double click | click |
 
 A pane keeps its own keys while focused (the sprite tab's F, V, R, M, Q
@@ -190,7 +195,8 @@ One tab at a time under one bar for all seven: the Moy tile, the seven
 tabs in 18 px cells with the open one on the current plate and named
 (11 px); then a hairline, undo, redo and Play anchored to the battery
 and the clock, so the open tab's name never moves them. No ‹
-(Esc and B step back) and no Wi-Fi in the Editor. Settings' glyph is
+(Esc and B step back) and no Wi-Fi in the Editor, and no Help: the
+system menu's HANDBOOK row is the Editor's Help on a handheld. Settings' glyph is
 `sliders` on both sizes (E-06). Pictures, Day and Night at 1× and 3×:
 `moy-{light,dark}_handheld_<tab>-editor.png`, and:
 

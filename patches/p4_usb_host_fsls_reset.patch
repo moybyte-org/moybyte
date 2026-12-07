@@ -1,0 +1,21 @@
+--- a/components/hal/include/hal/usb_dwc_hal.h
++++ b/components/hal/include/hal/usb_dwc_hal.h
+@@ -366,6 +366,18 @@
+  */
+ static inline void usb_dwc_hal_port_toggle_reset(usb_dwc_hal_context_t *hal, bool enable)
+ {
++#if CONFIG_IDF_TARGET_ESP32P4
++    /* Moybyte P4: full speed at most, set again as each reset starts, where
++     * a device is on the port and its speed is chosen. The power-on's write
++     * did not hold through a replug: HCFG read 0x06800000 (FSLSSupp clear)
++     * with a hub replugged and enumerated at high speed, after a power-on
++     * that found the port empty (the recovery once its device went), and
++     * 0x06800004 with the same hub at full speed after a boot it was
++     * plugged in through. */
++    if (enable && hal->constant_config.hsphy_type != 0) {
++        usb_dwc_ll_hcfg_set_fsls_supp_only(hal->dev);
++    }
++#endif
+     usb_dwc_ll_hprt_set_port_reset(hal->dev, enable);
+ }
+ 

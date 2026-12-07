@@ -268,6 +268,20 @@ def test_the_vaults_verbs_answer_their_keys(tmp_path):
     assert len(ns["names"]) == 1
 
 
+def test_del_trashes_the_current_note_and_backspace_leaves_notes(tmp_path):
+    """Backspace outside text is back (owner, 2026-12-06), never Delete:
+    Del moves the row to the Trash."""
+    ws = build_ws(tmp_path)
+    _seed(ws, "one", "two")
+    ns, drv = _open(ws)
+    _type(drv, [0x7F])
+    assert len(ns["names"]) == 1
+    trashed = len(moy_carts.trash_list(ws.carts_root))
+    _type(drv, [0x08])
+    assert len(moy_carts.trash_list(ws.carts_root)) == trashed, "Backspace trashes nothing"
+    assert ws.wm.top_kind() == "launcher", "it left Notes"
+
+
 def test_an_empty_vault_is_an_empty_page_whose_verb_makes_a_note(tmp_path):
     ws = build_ws(tmp_path)
     ns, drv = _open(ws)
@@ -517,7 +531,7 @@ def test_a_note_too_big_to_open_leaves_notes_on_its_list_with_a_notice(tmp_path,
     _tap(drv, _box(ws, "log/open"), finger=True)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert ns["ed"] is None and _s(ws)["view"] == "list"
-    assert ws.notice_up[:2] == ("Too big to open", "log is 75 KB; this console opens up to 40 KB")
+    assert ws.notice_up[:2] == ("Too big to open", "log is 75 KB; 40 KB fits here")
     _tap(drv, _box(ws, "story/open"), finger=True)
     assert ns["ed"].name() == "story", "a note that fits still opens"
 

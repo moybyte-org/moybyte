@@ -299,6 +299,9 @@ class Station:
     def status(self):
         return self._st
 
+    def link(self):
+        return 3                    # linked (moy_net.h's MOY_WIFI_JOINED), as status() says
+
     def known(self):
         return self._kn
 
@@ -426,6 +429,12 @@ def settings(loop):
     return out
 '''
 
+# What one frame of `ui.cards(look="carousel")` may allocate on the boards' MicroPython: its
+# pictures' lookups through the front end (uitree_c.CEngine._pic, a call from the C a card with
+# its picture's name and rect, and uitree_pics.PicEngine.peek's key). The home's band draws its
+# covers itself and is held to test_frame_alloc's HOME_BAND_FRAME.
+CAROUSEL_FRAME = 768
+
 SETTINGS_RUNS = ("c", "c_checked")
 
 # each a step of Settings' rows on the T-Deck, every change undone (Volume starts at its top)
@@ -543,9 +552,8 @@ def test_a_cards_page_draws_its_pictures_on_the_boards_micropython(result):
 def test_a_carousel_glides_and_rests_on_the_boards_micropython(result):
     """`ui.cards(look="carousel")` on the boards' MicroPython: right glides
     the row over frames that move and lands it on the next card, and no
-    frame painted, moving or at rest, allocates more than the home's band
-    frame may (test_frame_alloc's HOME_BAND_FRAME; what it allocates is the
-    front end's picture lookups, `uitree_pics.PicEngine.peek`). A console
+    frame painted, moving or at rest, allocates more than CAROUSEL_FRAME
+    (what it allocates is the front end's picture lookups). A console
     paints no frame of a band at rest (tests/test_uitree_carousel.py); this
     harness paints every one. Each frame's allocation is printed for the
     record (`-s`)."""
@@ -554,7 +562,7 @@ def test_a_carousel_glides_and_rests_on_the_boards_micropython(result):
     print("carousel moving", json.dumps(moving), "rest", json.dumps(rest[-10:]))
     assert pick == "game 1", pick
     assert len(moving) >= 3 and rest, (moving, rest)
-    assert max(moving + rest) <= FA.HOME_BAND_FRAME, (moving, rest)
+    assert max(moving + rest) <= CAROUSEL_FRAME, (moving, rest)
 
 
 def test_the_c_engine_on_the_boards_micropython_draws_as_the_reference_did(result):

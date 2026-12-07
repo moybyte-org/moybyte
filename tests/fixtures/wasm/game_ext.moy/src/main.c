@@ -87,7 +87,7 @@ EXPORT(_init) void init(void) {
     put(15, dot > 0);
     put(16, image_size(dot));
     put(17, image(S("nope")));
-    int32_t pins = moybyte_dev_open(S("pins"), S("gpio20=1"));
+    int32_t pins = moybyte_dev_open(S("pins"), S("gpio28=1"));
     put(18, pins > 0 ? 1 : pins);
     int32_t n = game_prefs_get(S("runs"), buf, sizeof buf), runs = 0;
     for (int32_t i = 0; i < n && i < (int32_t)sizeof buf; i++) {

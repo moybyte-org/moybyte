@@ -100,8 +100,9 @@ def _show(snaps):
 
 
 def _music_station(url):
-    """Music from the desk, its Add a station by keys: the address, a name."""
-    return ([{"click": [143, 80]}, {"wait": 2500}, {"key": "Enter"}, {"wait": 800}]
+    """Music from the desk (its tile: the desk column's second column, second
+    row, under Get carts), its Add a station by keys: the address, a name."""
+    return ([{"click": [143, 154]}, {"wait": 2500}, {"key": "Enter"}, {"wait": 800}]
             + [{"key": c} for c in url] + [{"wait": 300}, {"key": "Enter"}, {"wait": 300}]
             + [{"key": c} for c in "Test FM"] + [{"wait": 300}, {"key": "Enter"}]
             + [{"waitFor": "__moyState().then(s => s.media && s.media.state === 'playing'"
@@ -243,7 +244,7 @@ def test_a_page_sink_starved_on_purpose_plays_silence_and_counts_the_underrun(tm
 # own frame keeps nothing of: the face's status is a tuple each pump, and the
 # key and pointer routing over the desk's windows answers in objects. The
 # worker's loop around the steps is the
-# store's sweep once a second (moy_sync.StoreWatcher.sweep: every file's name
+# store's sweep once a second (moy_sync_watch.StoreWatcher.sweep: every file's name
 # and stat, its bytes read only where they changed) and what its pumps hand
 # across. The bounds keep the VM's 4 MB collect threshold half a minute away.
 # The face's pump (dev_media._pump, about 150 B) wakes every PUMP_MS and at

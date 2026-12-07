@@ -806,6 +806,238 @@ def test_a_cancelled_timer_runs_nothing(tmp_path):
     assert any("cancelled" in l for l in lines), lines
 
 
+UNITS = ('ui.app("Units", { icon = "calc" })\n'
+         'local s = ui.state { mode = ui.enum("list", "code", { init = "list" }), saved = 0, picked = 0 }\n'
+         'ui.action("save", "Save", function() s.saved = s.saved + 1 end, { keys = { "s" }, unit = "code" })\n'
+         'ui.action("pick", "Pick", function() s.picked = s.picked + 1 end, { keys = { "s" }, unit = "list" })\n'
+         'ui.action("code", "Code", function() s.mode = "code" end, { keys = { "c" } })\n'
+         'ui.page("p", function()\n'
+         '  ui.label("{saved} {picked}")\n'
+         '  ui.switch("mode", { list = { function() ui.label("list") end, unit = "list" },\n'
+         '                      code = { function() ui.label("code") end, unit = "code" } })\n'
+         'end)\n')
+
+
+def _acts(seq):
+    from runtime.host import moy_log
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    return lines, [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["action"]]
+
+
+def test_a_units_action_answers_its_key_while_its_case_shows(tmp_path):
+    """Two units' actions share the key `s`: it reaches the one whose
+    switch case shows (uit_live), as a Python app's units do
+    (tests/test_uitree_c_run_codes.py)."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Units", UNITS)
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Units")
+    for _ in range(4):
+        frame()
+    for ch in "scs":
+        drv.type_char(ord(ch))
+        frame()
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, acts = _acts(seq)
+    assert acts == ["action pick from key 's'", "action code from key 'c'", "action save from key 's'"], lines
+
+
+def test_two_shown_units_on_one_key_stop_the_run_at_the_second(tmp_path):
+    from runtime import host_app
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    main = UNITS.replace("picked = 0 }", "picked = 0, wide = false }").replace(
+        '  ui.label("{saved} {picked}")\n',
+        '  ui.label("{saved} {picked}")\n  ui.switch("wide", { _ = { function() ui.label("all") end, unit = "code" } })\n')
+    _cart(carts, "Units", main)
+    ws, drv, frame, open_cart = _console(carts)
+    open_cart(ws, "Units")
+    for _ in range(4):
+        frame()
+    drv.type_char(ord("s"))
+    frame()
+    frame()
+    err = ws.run.player.cart_error
+    assert err and "error[U08] main.lua:4:" in err, err
+
+
+def test_a_work_steps_once_a_frame_while_due_and_traces_its_run(tmp_path):
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Work", 'ui.app("Work", { icon = "calc" })\n'
+                         'local s = ui.state { busy = true, n = 0 }\n'
+                         'ui.work("count", function()\n'
+                         '  s.n = s.n + 1\n'
+                         '  if s.n == 3 then s.busy = false end\n'
+                         'end, "busy", { budget = 2 })\n'
+                         'ui.page("p", function() ui.label("{n}") end)\n')
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Work")
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    work = [" ".join(l.split()[2:]) for l in lines if l.split()[1:2] == ["work"]]
+    assert len(work) == 2, lines
+    assert work[0] == "count due (busy), budget 2 ms a frame", work
+    assert work[1].startswith("count ended: 3 steps over 3 frames, ") and work[1].endswith("; wrote busy, n"), work
+    assert not [l for l in lines if l.split()[1:2] == ["state"]], lines
+
+
+PANES = ('ui.app("Panes", { icon = "calc" })\n'
+         'local s = ui.state { side = ui.opt(0), cur = ui.opt(""), n = 0 }\n'
+         'ui.action("go", "Go", function() s.n = s.n + 1 end)\n'
+         'ui.page("p", function()\n'
+         '  ui.panes("row", "ws", { focused = "cur" }, function()\n'
+         '    ui.pane("left", { size = "side", start = 100, title = "Left" }, function()\n'
+         '      ui.tools("lt", function() ui.button("go") end)\n'
+         '      ui.label("left {side}")\n'
+         '    end)\n'
+         '    ui.pane("right", { grow = true, title = "Right" }, function() ui.label("right {cur} {n}") end)\n'
+         '  end)\n'
+         'end)\n')
+
+
+def test_panes_lay_out_a_let_go_holds_the_size_and_a_press_gives_a_pane_the_keys(tmp_path):
+    """A page that holds panes is placed (uit_set_placed): the engine lays
+    them out and draws their divider, whose let-go writes the held size into
+    the pane's size= state; the outermost panes' focused= follows the pane
+    the keys reach, the first at the start and the one a press lands in
+    after, each write traced as a Python app's (uitree_c.py's _workspace).
+    The left pane's tools stand in its header, where its button fires."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Panes", PANES)
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Panes")
+    for _ in range(4):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    assert any(l.split()[1:] == ["state", "cur", "None", "->", "'left'", "(pane", "focus)"] for l in lines), lines
+    seq = moy_log.next()
+    drv.touch(102, 125)         # the divider's grip, at the left pane's 100 units
+    frame()
+    for x in (120, 150):
+        drv.touch_drag(x, 125)
+        frame()
+    drv.touch_up()
+    frame()
+    frame()
+    drv.touch(250, 150)
+    frame()
+    drv.touch_up()
+    frame()
+    frame()
+    drv.press("a")              # Enter: the focused tool, the left pane's Go
+    frame()
+    frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, acts = _acts(seq)
+    held = [l for l in lines if l.split()[1:3] == ["state", "side"]]
+    assert len(held) == 1 and "None -> 148" in held[0] and "let go" in held[0], lines
+    assert any(" ".join(l.split()[1:]) == "state cur 'left' -> 'right' (pane focus)" for l in lines), lines
+    assert acts == ["action go from button 'go' on ''"], lines
+
+
+def _keys_run(tmp_path, main):
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Keys", main)
+    ws, drv, frame, open_cart = _console(carts)
+    open_cart(ws, "Keys")
+    for _ in range(4):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return ws, drv, frame, moy_log
+
+
+def _chord(drv, frame, code, mods=0):
+    drv.key_down(code, mods)
+    frame()
+    drv.key_up(code, mods)
+    frame()
+
+
+def test_ui_key_reads_the_frames_key_event_its_press_and_the_held_modifiers(tmp_path):
+    """ui.key() is the frame's key event as a Python app's input carries it
+    (key_event): a key that types no byte (F6) and a chord (Ctrl+Shift+Z) with
+    their modifiers, pressed once however long they are held; ui.mods() the
+    modifiers held now (moycore_run.h's SNAP_KEY_EVENT, SNAP_KEY_PRESS,
+    SNAP_MODS)."""
+    from runtime.host import moy_input as mi
+    main = ('ui.app("Keys", { icon = "calc" })\n'
+            'local s = ui.state { seen = "" }\n'
+            'ui.page("p", function()\n'
+            '  ui.canvas("c", { draw = function() end, h = 20, keys = function()\n'
+            '    local code, mods, press = ui.key()\n'
+            '    if press then s.seen = s.seen .. string.format("%x:%d:%d ", code, mods, ui.mods()) end\n'
+            '  end })\n'
+            '  ui.label("{seen}")\n'
+            'end)\n')
+    ws, drv, frame, moy_log = _keys_run(tmp_path, main)
+    seq = moy_log.next()
+    drv.key_down(mi.KEY_F1 + 5)
+    for _ in range(3):
+        frame()
+    drv.key_up(mi.KEY_F1 + 5)
+    frame()
+    _chord(drv, frame, ord("z"), mi.CTRL | mi.SHIFT)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    seen = [" ".join(l.split()[1:]) for l in _acts(seq)[0] if l.split()[1:3] == ["state", "seen"]]
+    assert seen == ['state seen "" -> "106:0:0 " (in keys on canvas \'c\')',
+                    'state seen "106:0:0 " -> "106:0:0 7a:3:3 " (in keys on canvas \'c\')'], seen
+
+
+PANE_KEYS = PANES.replace("{ focused = \"cur\" }", "{ focused = \"cur\", grown = \"big\" }").replace(
+    "cur = ui.opt(\"\")", "cur = ui.opt(\"\"), big = ui.opt(\"\")")
+
+
+def test_the_workspace_keys_step_grow_reset_and_move_as_a_python_apps(tmp_path):
+    """The workspace's keys on a Lua page's panes, traced as a Python app's
+    (uitree_c.py's _pane_keys): F6 and Shift+F6 step the pane the keys reach
+    (focused= follows), Ctrl+Alt+Right moves the left pane's divider
+    KEY_STEP units and Ctrl+0 puts it back, Ctrl+Shift+Enter grows the pane
+    into grown= and Back puts it back."""
+    from runtime.host import moy_input as mi
+    assert "grown = \"big\"" in PANE_KEYS and "big = ui.opt" in PANE_KEYS
+    ws, drv, frame, moy_log = _keys_run(tmp_path, PANE_KEYS)
+    seq = moy_log.next()
+    _chord(drv, frame, mi.KEY_F1 + 5)
+    _chord(drv, frame, mi.KEY_F1 + 5, mi.SHIFT)
+    _chord(drv, frame, mi.KEY_RIGHT, mi.CTRL | mi.ALT)
+    _chord(drv, frame, ord("0"), mi.CTRL)
+    _chord(drv, frame, 13, mi.CTRL | mi.SHIFT)
+    drv.escape()
+    frame()
+    frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines = [" ".join(l.split()[1:]) for l in _acts(seq)[0] if l.split()[1:2] == ["state"]]
+    want = ["state cur 'left' -> 'right' (pane focus)", "state cur 'right' -> 'left' (pane focus)"]
+    assert [l for l in lines if l.startswith("state cur")] == want, lines
+    side = [l for l in lines if l.startswith("state side")]
+    assert len(side) == 2, lines
+    assert side[0].startswith("state side None -> ") and side[0].endswith("(Ctrl+Alt+arrow on 'left')"), side
+    moved = int(side[0].split()[4])
+    assert moved % 108 == 0, side           # start=100 and KEY_STEP 8, in desk units
+    assert side[1] == "state side %d -> None (Ctrl+0)" % moved, side
+    big = [l for l in lines if l.startswith("state big")]
+    assert big == ["state big None -> 'left' (Ctrl+Shift+Enter)", "state big 'left' -> None (back)"], lines
+
+
 # -- the checker: one failing case per code ------------------------------------------
 
 APP = 'ui.app("T", { icon = "calc" })\n'
@@ -818,7 +1050,12 @@ CASES = {
     "A01": (APP + GO + 'ui.page("p", function() ui.button(function() end) end)\n', 3, None),
     "A02": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" }, cur = ui.opt(ui.row_of("m")) }\n'
             'ui.action("del", "Delete", function(a) end, { row = "cur", takes = "arg", off = "hide" })' + PAGE, 3, None),
+    "A02 work": (APP + 'local s = ui.state { busy = false }\nui.work("w", function(x) end, "busy")' + PAGE, 3, None),
     "A03": (APP + 'ui.action("go", "Go", function(a, b) end)' + PAGE, 2, None),
+    "A07": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" }, n = ui.model { key = "id", id = "" },'
+            ' cur = ui.row_of("m") }\n'
+            'ui.action("go", "Go", function(row) end, { row = "cur", off = "grey" })\n'
+            'ui.page("p", function()\n  ui.rows("n", function() ui.link("go", { label = "{.id}" }) end)\nend)\n', 5, None),
     "A08": (APP + 'ui.action("go", "", function() end)' + PAGE, 2, None),
     "A09": (APP + 'ui.action(3, "Go", function() end)' + PAGE, 2, None),
     "A10": (APP + 'ui.after(100, "go")\n' + GO + PAGE, 2, None),
@@ -854,6 +1091,8 @@ CASES = {
                  '  ui.card("pick", { label = "{.id}", fill = "{.id}" }) end) end)\n', 5, None),
     "K02": (APP + 'ui.action("go", "Go", function() end, { keys = { "s" } })\n'
             'ui.action("stop", "Stop", function() end, { keys = { "s" } })' + PAGE, 3, None),
+    "K02 unit": (APP + 'ui.action("go", "Go", function() end, { keys = { "s" }, unit = "code" })\n'
+                 'ui.action("stop", "Stop", function() end, { keys = { "s" } })' + PAGE, 3, None),
     "K03": (APP + 'ui.action("go", "Go", function() end, { keys = { "alt+x" } })' + PAGE, 2, None),
     "N01": (APP + 'ui.page("p", function() ui.label("x", { nope = 1 }) end)\n', 2, None),
     "N01 scroll": (APP + 'ui.page("p", function() ui.scroll(function() ui.label("x") end) end)\n', 2, None),
@@ -864,6 +1103,19 @@ CASES = {
     "N03": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" } }\nui.page("p", function()\n'
             '  ui.rows("m", function()\n    ui.rows("m", function() ui.label("x") end)\n  end)\nend)\n', 5, None),
     "N04": (APP + 'ui.at(0, 0, 10, 10)' + PAGE, 2, None),
+    "N07": (APP + 'ui.page("p", function()\n  ui.panes("row", function()\n'
+            '    ui.pane("a", { grow = true }, function() ui.label("a") end)\n'
+            '    ui.pane("b", { grow = true }, function() ui.label("b") end)\n  end)\nend)\n', 3, None),
+    "N01 pane": (APP + 'ui.page("p", function()\n  ui.panes("row", function()\n'
+                 '    ui.pane("a", { title = "A" }, function() ui.label("a") end)\n  end)\nend)\n', 4, None),
+    "T03 pane": (APP + 'local s = ui.state { side = 0 }\nui.page("p", function()\n  ui.panes("row", function()\n'
+                 '    ui.pane("a", { size = "side", start = 100 }, function() ui.label("a") end)\n'
+                 '    ui.pane("b", { grow = true }, function() ui.label("b") end)\n  end)\nend)\n', 5, None),
+    "N03 panes": (APP + 'local s = ui.state { side = ui.opt(0), cur = ui.opt("") }\nui.page("p", function()\n'
+                  '  ui.panes("row", function()\n'
+                  '    ui.panes("col", { size = "side", start = 100, focused = "cur" }, function()\n'
+                  '      ui.pane("c", { grow = true }, function() ui.label("c") end)\n    end)\n'
+                  '    ui.pane("b", { grow = true }, function() ui.label("b") end)\n  end)\nend)\n', 5, None),
     "O01": (APP + 'local s = ui.state { a = false }\nui.action("go", "Go", function() end, { when = "a" })' + PAGE, 3, None),
     "O02": (APP + 'ui.action("go", "Go", function() end, { off = "grey" })' + PAGE, 2, None),
     "O04": (APP + 'local s = ui.state { a = false }\nui.page("p", function() ui.label("x", { when = "a" }) end)\n', 3, None),
@@ -900,6 +1152,8 @@ CASES = {
     "U02": (APP + 'local s = ui.state { go = 0 }\n' + GO + PAGE, 3, None),
     "W01": (APP + 'local s = ui.state { t = "" }\nui.action("go", "Go", function(row) end, { takes = "row" })\n'
             'ui.page("p", function() ui.field("t", { on = "go" }) end)\n', 4, None),
+    "W02": (APP + 'local s = ui.state { busy = false }\nui.work("w", function() end, "busy", { budget = 99 })' + PAGE,
+            3, None),
     # what only the source read sees
     "Q01": (APP + 'ui.action("go", "Go", function()\n  undefined_thing()\nend)' + PAGE, 3, None),
     "S13 source": (APP + 'local s = ui.state { a = nil, n = 0 }' + PAGE, 2, None),
@@ -917,7 +1171,7 @@ CASES = {
 # condition was checked at build.
 NOT_RAISABLE = {"X01"}
 # what only a frame raises, cased on the console above
-RUN_CASES = {"N08", "N06", "R01"}
+RUN_CASES = {"N08", "N06", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
 
 
 def test_every_code_the_layer_raises_has_a_case():
@@ -1342,3 +1596,85 @@ ui.page("home", function() ui.label("Hi") end, { title = "Home", shown = "nothin
     err = ws.run.player.cart_error
     assert err and "error[A01]" in err and "nothing_here" in err, err
     ws.spine.exit_to_caller()
+
+
+PICS = ('ui.app("Pics", { icon = "calc" })\n'
+        'local s = ui.state { art = ui.model { key = "id", id = "", pic = ui.IMAGE }, cover = ui.IMAGE }\n'
+        'ui.action("open", "Open", function(row) end, { takes = "row" })\n'
+        'ui.hook("opened", function()\n'
+        '  ui.pictures.put("dots", { w = 4, h = 2, pixels = string.rep(string.char(8), 8) })\n'
+        '  ui.pictures.put("drawn", { render = function(w, h)\n'
+        '    local l = make_layer(w, h)\n'
+        '    l:rect(0, 0, w, h, 11)\n'
+        '    return l\n'
+        '  end })\n'
+        '  s.art:set({ { id = "a", pic = ui.image.own("dots") }, { id = "b", pic = ui.image.own("drawn") },\n'
+        '              { id = "c", pic = ui.image.store("drawings/cat") }, { id = "d" } })\n'
+        '  s.cover = ui.image.own("dots")\n'
+        'end)\n'
+        'ui.page("p", function()\n'
+        '  ui.picture("cover", { side = 40 })\n'
+        '  ui.cards("art", { w = 60, h = 48 }, function() ui.card("open", { label = "{.id}", image = ".pic" }) end)\n'
+        'end)\n')
+
+
+def test_a_lua_apps_pictures_are_the_c_bodys_one_a_frame_and_drawn_into_its_cards(tmp_path):
+    """A Lua app's cards and picture show image values through the C picture
+    body: its own indexed drawing and a picture it draws into a layer when
+    the body asks, each decoded on a frame of its own before the frame paints
+    and drawn in its tile; a store drawing with no files granted fails, traced
+    once, and its card keeps its icon."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Pics", PICS)
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Pics")
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    pics = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["image"]]
+    decoded = [p for p in pics if " decoded, " in p]
+    assert {p.split()[1] for p in decoded} == {"own:dots", "own:drawn"}, pics
+    assert any(p.startswith("image store:drawings/cat") and p.endswith("failed: no file drawings/cat")
+               for p in pics), pics
+    shot = bytes(drv.rgb888())
+    from device import device_canvas
+    seen = {shot[i:i + 3] for i in range(0, len(shot), 3)}
+    for c in (8, 11):           # MOY64's red and green: the drawing's and the layer's
+        assert device_canvas.MOY64_RGB[3 * c:3 * c + 3] in seen, c
+
+
+def test_a_lua_app_reads_a_store_drawing_through_the_files_it_holds(tmp_path):
+    """image.store reads the console's store through the files the app
+    holds, its folder's kind alone (files:pictures holds drawings): the
+    drawing decodes, letterboxed in its card, where the same page with no
+    files granted failed (the test above)."""
+    import json as _json
+    from runtime import host_app, moy_carts
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    d = _cart(carts, "Pics", PICS)
+    man_path = os.path.join(d, "manifest.json")
+    with open(man_path) as fh:
+        man = _json.load(fh)
+    man["moybyte"]["permissions"] = ["files:pictures"]
+    with open(man_path, "w") as fh:
+        _json.dump(man, fh)
+    moy_carts.save_file("drawings", "cat", moy_carts.encode_moyimg(32, 16, bytes([12]) * (32 * 16)), carts)
+    ws, drv, frame, open_cart = _console(carts)
+    from runtime import app_perms
+    (cart,) = [c for c in ws.carts.all if c.get("title") == "Pics"]
+    ws.consent.record(app_perms.app_id(cart), ["files:pictures"])      # the player said yes
+    seq = moy_log.next()
+    open_cart(ws, "Pics")
+    for _ in range(8):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines, _ = _acts(seq)
+    pics = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["image"]]
+    assert any(p.startswith("image store:drawings/cat ") and " decoded, " in p for p in pics), pics

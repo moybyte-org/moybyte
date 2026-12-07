@@ -2,6 +2,7 @@
 #   _nativize             a cart's source with @micropython.native over every top-level def
 #   _verdict              a run's cart by the kernel's VM-free rule
 #   _exc_cart_line        the cart line a Python exception was raised at
+#   _unbound_hint         what to do when a function changed a module name without `global`
 #   _compiled             a compiled ("runtime": "wasm") cart
 #   newer_notice          the notice for a cart built for a newer console
 #   _format_newer         a cart whose format level is above this console's
@@ -133,6 +134,98 @@ def _hook_where(text, hook, src):
             if rest.startswith("=") and not rest.startswith("=="):
                 return n, text
     return None, text
+
+
+def _indent(ln):
+    return len(ln) - len(ln.lstrip())
+
+
+def _words(text):
+    """The identifiers in `text`, in order."""
+    out = []
+    w = ""
+    for ch in text + " ":
+        if ch.isalpha() or ch == "_" or (w and ch.isdigit()):
+            w += ch
+        else:
+            if w:
+                out.append(w)
+            w = ""
+    return out
+
+
+def _assigned(ln):
+    """The names a line of source binds: the left of its `=` or augmented
+    `+=`-style assignment, or a `for` loop's names."""
+    st = ln.strip()
+    if st.startswith("for ") and " in " in st:
+        return _words(st[4:st.index(" in ")])
+    i = 0
+    n = len(st)
+    while i < n:
+        ch = st[i]
+        if ch in "\"'#(":
+            return ()
+        if ch == "=":
+            if i + 1 < n and st[i + 1] == "=":
+                return ()
+            if i and st[i - 1] in "<>!=":
+                return ()
+            return _words(st[:i])
+        i += 1
+    return ()
+
+
+def _unbound_hint(text, src, line):
+    """The error text a cart dies with when a function changes a module-level
+    name it did not declare `global` (#87): CPython's `UnboundLocalError`,
+    MicroPython's `NameError: local variable referenced before assignment`,
+    which names no variable. It says what to do -- "`score` is changed inside
+    `_update`: add `global score` at the top of `_update`" -- when `line`
+    (1-based, in `src`) is in a function that assigns a name the module
+    assigns too; any other text comes back as it was."""
+    if not (text.startswith("UnboundLocalError")
+            or (text.startswith("NameError") and "before assignment" in text)):
+        return text
+    lines = (src or "").split("\n")
+    if line is None or not 1 <= line <= len(lines):
+        return text
+    at = _indent(lines[line - 1])
+    fn = None
+    i = line - 1
+    while i >= 0:
+        ln = lines[i]
+        st = ln.lstrip()
+        if st.startswith("def ") and _indent(ln) < at:
+            fn = _words(st[4:])[0] if _words(st[4:]) else None
+            break
+        i -= 1
+    if fn is None:
+        return text
+    top = _indent(lines[i])
+    body = []
+    for ln in lines[i + 1:]:
+        if ln.strip() and _indent(ln) <= top:
+            break
+        body.append(ln)
+    module = set()
+    for ln in lines:
+        if ln.strip() and not _indent(ln) and ln[0] not in "#@" \
+                and not ln.startswith("def ") and not ln.startswith("class "):
+            module.update(_assigned(ln))
+    q = text.find("'")
+    if q >= 0 and text.find("'", q + 1) > q:
+        cands = [text[q + 1:text.find("'", q + 1)]]
+    else:
+        mine = set()
+        for ln in body:
+            mine.update(_assigned(ln))
+        cands = [w for w in _words(lines[line - 1]) if w in mine]
+    for name in cands:
+        if name in module:
+            return "`%s` is changed inside `%s`: add `global %s` at the top of `%s`" % (
+                name, fn, name, fn)
+    return text
 
 
 # The cart runtimes a manifest may name besides the console's own Python, and

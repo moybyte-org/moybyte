@@ -418,7 +418,7 @@ class NoteGrid:
             pk[0] < 0 or pk[0] == me.slot)
 
     def drop(self, me):
-        """The cursor's note taken off (a rest): Delete's, Backspace's. True
+        """The cursor's note taken off (a rest): Del's. True
         where there was one."""
         st = me.cur_step()
         if st is None or st[0] < 0:
@@ -470,8 +470,10 @@ class NoteGrid:
             cw = gw // max(n, min(fit, 8))
         self.cols, self.spans = cols, spans
         self.at = (lw, rh, cw, rows, low)
-        head = "%d|%d|%d|%d|%d|%s|%s|%s" % (
-            cw, self.cur, len(cols), low, self.picked(me),
+        # the cursor's column rides its row's sig alone: the ring is that
+        # row's, so a step along it repaints the rows it left and reached
+        head = "%d|%d|%d|%d|%s|%s|%s" % (
+            cw, len(cols), low, self.picked(me),
             ",".join("%d.%d" % (a, b) for _r, a, b in spans),
             "".join("1" if b else "0" for b in self.beats), self.run_cols(me))
         out = []
@@ -485,7 +487,7 @@ class NoteGrid:
                 if cols[c][2]:
                     cells.append("k%d.%d" % (c, cols[c][2]))
             out.append(dict(k=str(i), sig="%s|%d|%d|%s" % (
-                head, p, 1 if p == pitch else 0, ";".join(cells))))
+                head, p, self.cur if p == pitch else -1, ";".join(cells))))
         self._made = (key, out)
         return out
 

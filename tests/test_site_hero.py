@@ -83,6 +83,17 @@ def test_no_player_is_loaded_before_the_click(tmp_path, monkeypatch):
     assert script.index('createElement("iframe")') > script.index("function show(")
 
 
+def test_nothing_is_drawn_over_the_stage_before_the_boot_animation(tmp_path, monkeypatch):
+    """From the click to the player's first frame (the boot animation's, which
+    the player says with moyLive) the still holds the place: no loader, no
+    words over it."""
+    _, html = _site(tmp_path, monkeypatch, _fake_capture([]))
+    stage = html.split('id="stage"', 1)[1].split("</div>", 1)[0]
+    assert re.sub(r"<[^>]*>|&#\d+;|\s", "", stage.split("</button>", 1)[1]) == "Close", stage
+    assert "Starting the console" not in html and 'class="boot"' not in html
+    assert '"loading"' not in html
+
+
 def test_the_console_starts_as_the_stills_were_taken(tmp_path, monkeypatch):
     """One console, no tiers to pick: it lays itself out from its frame's
     room. Its start is the still's query: the Editor on Star Catcher's code

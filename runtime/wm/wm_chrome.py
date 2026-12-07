@@ -118,7 +118,10 @@ class WindowChrome:
         redraws only the grip. The streak counts CONSECUTIVE quiet paints, so any
         disturbance -- desk repaint, drag, cursor, animation, a changed title or
         theme -- restarts it and all buffers are refreshed before skipping
-        resumes. A full-screen window's is its row (`_full_chrome`)."""
+        resumes. A full-screen window's is its row (`_full_chrome`); a docked
+        one has none (`dock`)."""
+        if win.docked is not None:
+            return
         if win.saved is not None:
             self._full_chrome(win, focused, quiet)
             return
@@ -221,7 +224,9 @@ class WindowChrome:
             self._strip_do(at[0], name, at[1])
 
     def _strip_do(self, win, name, focused):
-        if name == "close":
+        if name in _strip.SCREEN_NAMES:
+            self.ws.screens.go(_strip.SCREEN_NAMES.index(name))
+        elif name == "close":
             self._close_window(win.kind)
         elif name == "back":
             self._win_back(win)
@@ -328,7 +333,7 @@ class WindowChrome:
             k[6] = a[3]
             k[7] = a[5]
             k[8] = g
-            win._head = _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+            win._head = _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6], True)
         return win._head
 
     def _full_title(self, win):
@@ -649,8 +654,9 @@ class WindowChrome:
         minimises its run while it is hidden), so every frame has one control set; and
         the back chevron while its app has a page of it open
         (docs/history/look_2026-10.md step 27a), which the chrome's freeze signature
-        carries."""
-        if self.ws.app_has_page(win.kind):
+        carries, and on a window handed a screen, whose back gives it back
+        (`hands_back`)."""
+        if self.ws.app_has_page(win.kind) or self.hands_back(win.kind):
             return _ui_draw.FRAME_MIN | _ui_draw.FRAME_BACK
         return _ui_draw.FRAME_MIN
 
@@ -691,12 +697,15 @@ class WindowChrome:
         (`InputPolicy.step`), under the window's layout context, and, where
         `offered` (B), out of its app's declared back (`back_offered`: Notes'
         open note, as `InputPolicy.takes_b`). False where it has none open
-        (no chevron shows; the keys stay its own)."""
+        (no chevron shows; the keys stay its own). On its first page a
+        window handed a screen gives it back (`hand_back`)."""
         ws = self.ws
         policy = ws.input_policy
         s = ws.surface_of(win.kind)
-        if s is None or not (policy.has_page(s) or (offered and s.back_offered())):
+        if s is None:
             return False
+        if not (policy.has_page(s) or (offered and s.back_offered())):
+            return self.hand_back(win.kind)
         if win.ctx is not None:
             self.install_window(win.ctx, win, draws=False)
         try:
@@ -930,14 +939,18 @@ class WindowChrome:
             return self._wins_rows
         rows = []
         for j in range(0, i, 4):
-            win = self.windows[k[j]]
-            icon = self._icon_slot(win)
-            if icon not in _iconsets.SLOT:
-                icon = _ICON_GLYPHS.get(win.kind, "app")
+            icon = self.chip_icon(self.windows[k[j]])
             rows.append({"k": k[j], "title": k[j + 1], "icon": icon, "on": k[j + 2],
                          "tone": "" if k[j + 2] else "chrome_ink" if k[j + 3] else "chrome_ink_dim"})
         self._wins_rows = rows
         return rows
+
+    def chip_icon(self, win):
+        """The icon `win`'s chip shows: its app's slot, else its kind's glyph."""
+        icon = self._icon_slot(win)
+        if icon not in _iconsets.SLOT:
+            icon = _ICON_GLYPHS.get(win.kind, "app")
+        return icon
 
     def _chips_made(self, got, lay, fs):
         """`chip_rects`' answer made again (its comprehensions' cells are

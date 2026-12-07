@@ -49,7 +49,8 @@ except ImportError:  # pragma: no cover - host: the ctypes binding
 # `paint_layer`, `theme_config_layer`) that imports its
 # module and builds the one
 # instance when something first reads it; `built(attr)` answers without
-# building. Each module stays the single source of its geometry constants; the
+# building. Going home lets the Editor's parts go (`release_editor`), and the
+# next visit builds them again. Each module stays the single source of its geometry constants; the
 # names tests reach as `console.X` resolve through the module's __getattr__
 # below. block_editor_ui.py's docstring says why the UIs take NAMES/_err_text/
 # _clamp_scroll as constructor args instead of importing them back from here.
@@ -103,10 +104,15 @@ def _build_theme_config_layer(ws):
     return _lazy_module("theme_editor").ConfigLayer(ws, NAMES)
 
 
+# Each `_first_use` part's slot by its name, so `Workstation.built` reads one
+# with no string made: a frame draw reads it.
+_SLOTS = {}
+
+
 def _first_use(attr, build):
     """A Workstation property over `_<attr>`: built by `build(ws)` when first
     read, assignable like the attribute it replaces."""
-    slot = "_" + attr
+    slot = _SLOTS[attr] = "_" + attr
 
     def get(self):
         obj = getattr(self, slot)
@@ -233,6 +239,7 @@ from layers import (_LegacyLayer, _PlayerLayer, _BlocksLayer, _UpdateLayer,
 # duplicated. NAMES is injected into the one BarLayer a Workstation builds
 # (circular-import dodge).
 from bar_layer import BarLayer, _BAR_ICON, _STATUS_H
+import bar_ui as _bar_ui
 from status_items import ITEMS as _ITEMS
 import chrome_ops as _ch_ops
 
@@ -401,6 +408,7 @@ from console_text import Text
 from console_osk import Osk
 from touch_pad import TouchPad
 from two_fingers import TwoFingers
+from screens import Screens
 from console_canvas import CanvasBinding
 from console_frame import FrameState
 from console_perf import PerfMeters, _ema
@@ -606,6 +614,7 @@ class Workstation:
         self.osk = Osk(self)
         self.tpad = TouchPad(self)
         self.fingers = TwoFingers(self)
+        self.screens = Screens(self)
         self.intents = Intents(self)
         self.spine = Spine(self)
         self._init_canvases(comp, canvas, sys_canvas, font_scale,
@@ -639,7 +648,7 @@ class Workstation:
         # The pointer's compositor plane (native/moy_glass/moy_cursor.h): a
         # compositor that stamps the pointer into the buffer it shows, over a
         # desk the glass's canvas covers, carries it for the console, which
-        # then draws no cursor and repaints nothing for a move.
+        # then draws no cursor and repaints nothing for a hover.
         _size = getattr(comp, "size", None) if hasattr(comp, "cursor_on") else None
         self._plane = comp if _size is not None and tuple(_size()) == self.panel_wh else None
         self._plane_ptr = None        # the Pointer the plane follows, or None: off
@@ -795,6 +804,7 @@ class Workstation:
         # LEASE (console_spine's wifi_hold/wifi_release): the tags holding it,
         # and the last one out powers it down.
         self.wifi = None            # injected wifi backend (host FakeWifi / device WLAN)
+        self.cc_at = "control"      # the status icon the control center opened from (`toggle_popover`)
         self.leases = Wifi()        # the radio's lease row (moy_lease.h, THE RADIO)
         if self.kernel_tables is None:
             wifi_reset()            # a console with no kernel starts with no holders
@@ -855,6 +865,9 @@ class Workstation:
         # USB mass storage (runtime/system/usb_drive.py): a board whose card a
         # computer can take over USB; None where the image has no driver.
         self.usb_drive = None
+        # Settings' USB gamepad (runtime/system/usb_gamepad.py): a board whose
+        # USB host's port is its dev channel; None everywhere else.
+        self.usb_gamepad = None
         # The network Get Carts fetches carts through (#124, runtime/carts/cart_index.py):
         # `online()` and `open(url)`, injected by a board (device/cart_net.CartNet),
         # by the live simulator (host_app.HostCartNet) and by a browser page
@@ -1127,6 +1140,7 @@ class Workstation:
         # The status items' generation the last painted frame showed: an item
         # that moved since (`status_items`) is the bar's and an open menu's.
         self._status_seen = _ITEMS.gen
+        self._icons_seen = None       # the bar's status icons as it last saw them (`status_stamp`)
         self._idle_warned = False     # the idle branch's backstop has spoken once
         # Unified top bar (Stage 1): bar_img_cache memoises tile_image(slot) per
         # kind so the SAME _SheetSprite is reused every frame -- on the device that
@@ -1378,11 +1392,38 @@ class Workstation:
             desk = self.built_editor_desk = EditorDesk(self, _ui_draw.AppHost)
         return desk
 
+    # The Editor's parts `release_editor` lets go: built at their first use
+    # again on the next visit.
+    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer")
+
+    def release_editor(self):
+        """The Editor was left with its workspace (`Home.go_home`): its parts
+        are let go, and the heap they hold with them -- or reset where the WM
+        keeps them (`KEEPS_EDITOR_PARTS`). What a part held of the project
+        was written as it was left (`leave_surface`), so the next visit
+        builds it again over the store, as a reset part rebuilds its editor.
+        The Editor lets go of the workspace and its head row (`EditorApp.release`)."""
+        self.editor_app.release()
+        if self.wm.KEEPS_EDITOR_PARTS:
+            for attr in ("map_ui", "scene_ui", "block_ui"):
+                ui = self.built(attr)
+                if ui is not None:
+                    ui.reset()
+            return
+        mu = self._music_ui
+        if mu is not None:
+            if mu.music_preview is not None:
+                mu._stop_music_preview()
+            mu.release_mic()
+        self._content_layers.pop("paint", None)
+        for attr in self.EDITOR_PARTS:
+            setattr(self, _SLOTS[attr], None)
+
     def built(self, attr):
         """The editor surface `attr` names (`block_ui`, `map_ui`, ...) when it
         has been built, else None: what a reset or a check reads without
         building one."""
-        return getattr(self, "_" + attr, None)
+        return getattr(self, _SLOTS[attr])
 
     def layer_of(self, key):
         """The content layer for router key `key`, None for none. The paint and
@@ -2264,13 +2305,14 @@ class Workstation:
         of its bar: down from a top bar, up from a bottom one, inward from a
         side bar. Across a horizontal bar the panel right-aligns to the cell
         so it hangs toward the glass's middle; every anchor is clamped to the
-        canvas, a `ph`-tall panel kept on it; a component's card keeps the
+        canvas, a `ph`-tall panel kept on it (the control center's and the
+        Wi-Fi panel's at their status icon, `cc_at`); a component's card keeps the
         popover's gap off its bar and the glass's edges, and on a handheld
         hangs at the bar's end. The popover draws on the SYSTEM canvas, so it
         anchors to the responsive Layout's packing."""
         m = self.sysmenu
         bars = self.layout.bars
-        got = _shell_layout.cell_of(bars, widget)
+        got = _shell_layout.cell_of(bars, self.cc_at if widget in ("control", "wifi") else widget)
         i, (bx, by, bw, bh) = got if got is not None else (0, self.layout.zone_left)
         edge, (rx, ry, rw, rh) = bars[i][0], bars[i][1]
         cw, ch = self.sys_canvas.w, self.sys_canvas.h
@@ -2295,10 +2337,13 @@ class Workstation:
             if ph:
                 m.anchor_y = max(e, min(m.anchor_y, ch - ph - e))
 
-    def toggle_popover(self, widget):
+    def toggle_popover(self, widget, at=None):
         """A bar widget's popover: open its component anchored
         at the widget's cell -- one at a time, so another one closes -- or, on
-        the anchor tapped again, close it."""
+        the anchor tapped again, close it. The control center and the Wi-Fi
+        panel hang from a status icon (`cc_at`): `at`, the one tapped, else
+        the one they hung from while the bar still lays it out, else the
+        first it lays out; the bar marks it open while they show."""
         m = self.sysmenu
         if m.open and m.widget == widget:
             m.close()
@@ -2307,6 +2352,8 @@ class Workstation:
         comp = _component_for(self, widget)
         if comp is None:
             return
+        if widget in ("control", "wifi"):
+            self.cc_at = self._status_icon(at)
         m.fs = self.look.effective_font_scale()
         m.cs = self.layout.cs
         opened = getattr(comp, "opened", None)
@@ -2359,14 +2406,25 @@ class Workstation:
         on it, was the keyboard's."""
         self._press_taken = True
 
-    def widget_tap(self, widget):
+    def widget_tap(self, widget, at=None):
         """A bar widget's tap (docs/theme_and_shell_2026-11.md §8.6): the system
         menu is the popup it is; another widget opens its component in a
-        popover hung from it, in both modes (docs/history/look_2026-10.md step 33)."""
+        popover hung from it, in both modes (docs/history/look_2026-10.md step 33);
+        `at` the status icon tapped for the control center."""
         if widget == "menu":
             self.toggle_sysmenu()
         else:
-            self.toggle_popover(widget)
+            self.toggle_popover(widget, at)
+
+    def _status_icon(self, at):
+        """The status icon a control center or Wi-Fi panel hangs from
+        (`toggle_popover`): `at`, else `cc_at`, where the bar lays it out,
+        else the first of the cluster's it lays out."""
+        bars = self.layout.bars
+        for name in (at, self.cc_at) + _shell_layout.CLUSTER:
+            if name is not None and _shell_layout.cell_of(bars, name) is not None:
+                return name
+        return "control"
 
     def open_wifi_panel(self):
         """An app's way to the Settings WIFI panel, the one wifi
@@ -2385,12 +2443,21 @@ class Workstation:
         (no `battery` gauge: the glyph is the widget's whole value)."""
         return None if self.battery is None else self.battery.level()
 
+    def battery_shown(self):
+        """Whether the bar lays out a battery: where the board's gauge reads
+        a cell, a level or a charge (`Appearance._status_bars`). A console
+        with no gauge (`battery` None: the Guition boards, the browser, the
+        simulator) draws no battery."""
+        return self.battery is not None and (self.battery_level() is not None
+                                             or self.battery_charging() is not None)
+
     def battery_charging(self):
-        """Whether a charger feeds the battery, or None where the board's
-        gauge cannot tell (the T-Deck's has no charge-status line)."""
+        """Whether a charger feeds the board, or None where the board's
+        gauge cannot tell (the T-Deck's has no charge-status line). Every
+        frame asks it (`BarLayer.status_stamp`): whether the gauge can say is
+        looked up once a gauge, so the call allocates nothing."""
         b = self.battery
-        f = getattr(b, "charging", None) if b is not None else None
-        return None if f is None else f()
+        return None if b is None else b.charging()
 
     # -- firmware update screen (#53) -----------------------------------------
     #
@@ -3096,7 +3163,9 @@ class Workstation:
         Fullscreen where the board has no desk; in a window of its own where
         it has one -- opened from the console-mode home, console mode gives
         way to the desk first (owner, 2026-10-20), and closing that window
-        gives the glass back to the home (`editor_closed`, R5-05). A cart
+        gives the glass back to the home (`editor_closed`, R5-05); opened
+        from the desk's Projects full screen, the Editor takes its screen
+        and its back gives it back (`WindowedWM.hand_screen`). A cart
         that arrived as files is asked first (`Notices.ask_first`), as its
         launch is: the Editor starts it."""
         if cart is None:
@@ -3105,6 +3174,7 @@ class Workstation:
             return
         wm = self.wm
         back = None
+        projects = wm.desk_open() and getattr(wm, "focus_key", None) == "projects"
         if wm.has_desk and wm.mode == "console" and self.screen == "launcher":
             sel = self.launcher.selected()
             back = (self.launcher.tab, sel.get("path") if sel else None)
@@ -3116,6 +3186,10 @@ class Workstation:
             self.spine.play(self.launcher_layer)
             return
         self.editor_app.open(self.run.project)
+        if projects:
+            # A full-screen Projects hands its screen to the Editor (owner,
+            # 2026-12-06): one screen, and the Editor's back brings it again.
+            wm.hand_screen("projects", "menu", self.home.open_projects)
         if back is not None:
             self._editor_from = back + (frozenset(wm.window_kinds()),)
 
@@ -3125,7 +3199,9 @@ class Workstation:
         that home, on the tab and the card it was opened from -- unless a
         window the desk did not have then is open on it now (a playtest
         included), which keeps the kid on the desk (owner, 2026-10-20)."""
-        self.music_ui.release_mic()
+        mu = self._music_ui
+        if mu is not None:
+            mu.release_mic()
         back, self._editor_from = self._editor_from, None
         wm = self.wm
         if back is None or not wm.desk_open():
@@ -3352,13 +3428,17 @@ class Workstation:
         """The pointer state that affects what's drawn: position, visibility, the
         held/click flags. A change here (cursor moved, auto-hid, tapped, drag) means
         the picture differs, so frame() must repaint. None when there's no pointer.
-        Where the compositor's plane carries the cursor, its place and whether
-        it shows are none of the picture's: the held/click flags alone."""
+        Where the compositor's plane carries the cursor, whether it shows is
+        none of the picture's, and its place is only while it is held: a held
+        pointer moves what it holds (a window's strip, a stroke, a scroll), a
+        hover moves the plane alone."""
         p = self.pointer
         if p is None:
             return None
         if self._plane is not None:
-            return (0, 0, False, bool(p.down), bool(p.click))
+            if not p.down:
+                return (0, 0, False, False, bool(p.click))
+            return (p.x, p.y, False, True, bool(p.click))
         return (p.x, p.y, bool(p.visible), bool(p.down), bool(p.click))
 
     def cursor_drawn(self):
@@ -3405,7 +3485,7 @@ class Workstation:
             return True
         # A music-editor preview must keep ticking the mixer + redrawing the PLAY/STOP
         # button (and clearing the flag when the effect ends) without input (#50).
-        if kind == "menu" and self.music_ui.music_preview is not None \
+        if kind == "menu" and getattr(self._music_ui, "music_preview", None) is not None \
                 and (self.menu_view == "music"
                      or (self.built_editor_desk is not None
                          and self.built_editor_desk.key == "sound")):
@@ -3480,6 +3560,12 @@ class Workstation:
             # bar's icon and an open menu's card show it.
             self._status_seen = g
             self.frame_state.dirty = True
+        st = self.bar_layer.status_stamp()
+        if st != self._icons_seen:
+            # the battery went low or on its charger, or the Wi-Fi glyph's
+            # state moved, with no input: the bar shows it
+            self._icons_seen = st
+            self.frame_state.dirty = True
         if self.frame_state.dirty:
             return True
         if self.wm.popover_owed():
@@ -3504,7 +3590,9 @@ class Workstation:
         if last is None:
             return True
         if self._plane is not None:
-            return last[3] != bool(p.down) or last[4] != bool(p.click)
+            if last[3] != bool(p.down) or last[4] != bool(p.click):
+                return True
+            return bool(p.down) and (last[0] != p.x or last[1] != p.y)
         return (last[0] != p.x or last[1] != p.y
                 or last[2] != bool(p.visible) or last[3] != bool(p.down)
                 or last[4] != bool(p.click))
@@ -3559,6 +3647,11 @@ class Workstation:
     def frame(self, dt):
         if self._plane is not None:
             self._plane_frame()
+        # A slide between two screens owns the glass until it ends
+        # (`screens.Slide`); the frame after it draws whole.
+        sl = self.screens.slide
+        if sl.phase == 2 and sl.frame():
+            return
         # DEEP meters (the per-op canvas timers, the batch counters, the DRAWBRK
         # EMA tail) run ONLY under perf_capture -- the measurement-session mode,
         # which follows Settings -> PERF DIAG on device. perf_hud alone keeps
@@ -3604,6 +3697,9 @@ class Workstation:
             lk.sync(self)             # the session the link formed, the cart it asked for
         if self.play_sheet.open:
             self.play_sheet.tick()
+        look = self.look
+        if look.status_laid is not None and self.status_shown() != look.status_laid:
+            self.wm.status_relayout()   # a glyph came or went: the bar's cluster with it
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()
@@ -3785,6 +3881,12 @@ class Workstation:
             return
         if self._quiet_frames:
             self._quiet_frames = 0
+        # What only a drawn frame reads, brought up to date before it draws:
+        # the bar's screens indicator (`Screens.tick`) and the T-Deck's back
+        # hint (`InputPolicy.hints`). Whatever moves either marks the frame,
+        # so an idle frame asks neither (tests/test_idle_frame_work.py).
+        self.screens.tick()
+        self.input_policy.hints()
         # The fps the chip shows is the DRAWN rate (#217): an EMA over the
         # frames that reach the glass, so a paced cart reads its draw rate and
         # not the loop's spin between ticks.
@@ -3982,6 +4084,8 @@ class Workstation:
         self._flush_batches()
         if self._half is not None:
             self._present_half()
+        if sl.phase == 1:
+            sl.capture()                # the incoming screen's first frame: the slide's
         # Perf HUD (#43/#44): time the panel DMA flush in isolation, then back out
         # the draw span (everything before it this frame). On the host _NullComp the
         # flush is a near-zero no-op (no real panel), so flush reads ~0 and draw ~=
@@ -4170,23 +4274,30 @@ class Workstation:
         fam, px = self.look.pointer_at(self.look.effective_chrome_scale())
         return _pointers.box(fam, self.pointer_shape() or "arrow", p.x, p.y, px)
 
-    def wifi_icon_kind(self):
-        """The right-zone wifi STATUS glyph (Part 3): "wifi" when the injected wifi
-        service reports a live link, "wifi_off" when there's no
-        connection, which the look's bar shows as its own glyph and the pixel
-        bar as no glyph (the crash strip as a slashed one). Reads the backend's status() -> (connected, ssid, ip); defaults to
-        disconnected on no backend / any status error, so the host + tests are
-        deterministic (FakeWifi boots disconnected -> "wifi_off"). Folded into the bar's
-        cache key so a real connect/disconnect repaints the strip. Only ever called on a
-        chrome/tool frame (the bar hides while a GAME plays), so it never touches the #66
-        game frame budget."""
+    def wifi_state(self):
+        """The bar's Wi-Fi glyph's state (`bar_ui.WIFI_*`): the wifi
+        service's `link()` -- off while no lease holds the radio, up with no
+        link yet (joining, or nothing asked), linked, or a network asked
+        whose last try failed -- and WIFI_NONE with no radio. The bar draws
+        no glyph off or with no radio, the glyph dimmed while up with no
+        link, crossed on a failed join (`docs/theme_and_shell_2026-11.md`
+        §1.5). A latched read that allocates nothing: every frame asks it
+        (`status_shown`) and the bar's cache key folds it. A service that
+        cannot say reads as off."""
         w = self.wifi
         if w is None:
-            return "wifi_off"
+            return _bar_ui.WIFI_NONE
         try:
-            return "wifi" if w.status()[0] else "wifi_off"
-        except Exception:  # noqa: BLE001 -- a status hiccup must not blank the bar
-            return "wifi_off"
+            return w.link()
+        except Exception:  # noqa: BLE001 -- a status hiccup must not break the bar
+            return _bar_ui.WIFI_DOWN
+
+    def status_shown(self):
+        """What the bar's status cluster draws, as bits: 1 a Wi-Fi glyph
+        (`wifi_state`), 2 a battery (`battery_shown`). With neither the bar
+        lays out the control center's icon (`Appearance._status_bars`)."""
+        return (_bar_ui.WIFI_SHOWN[self.wifi_state()]
+                | (2 if self.battery_shown() else 0))
 
     def bar_image(self, kind):
         """The cached 16x16 _SheetSprite for top-bar icon `kind`, or None when the

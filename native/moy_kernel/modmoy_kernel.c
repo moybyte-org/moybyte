@@ -4,7 +4,7 @@
 //   moy_kernel.boot_failed(text)   what the console's failed boot said
 //   moy_kernel.mode()              'start', 'safe' or 'repl'
 //   moy_kernel.test(kind)          DEV: 'vm_start' or 'heap' on the next boot; restarts
-//   moy_kernel.feed()              the console's frame: feeds the task watchdog (#160)
+//   moy_kernel.feed()              a console's frame or a Zero's turn: feeds the task watchdog (#160)
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
 //   moy_kernel.watchdog([reset])   (armed, timeout_ms, max_gap_ms, frames)
 //   moy_kernel.kstop(n)            DEV: n soft resets of the VM, heaps printed
@@ -34,6 +34,9 @@
 //   moy_kernel.sram_watch(on)      True: internal SRAM's low-water restarts
 //                                  now; False: the least free since (bytes)
 //                                  and the low-water is since boot again
+//   moy_kernel.stack_watch(on)     True: the VM task's stack low-water
+//                                  restarts now; False: the least of it left
+//                                  free since (bytes)
 //   moy_kernel.time_imports(rows)  DEV: the memory census's import timer
 //                                  (device/mem_census.py), installed as
 //                                  builtins.__import__ by the census
@@ -427,6 +430,26 @@ static mp_obj_t mod_sram_watch(mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_watch_obj, mod_sram_watch);
 
+// The VM task's stack low-water from now: its free part is filled again
+// with the pattern FreeRTOS's high-water mark counts (tskSTACK_FILL_BYTE),
+// from the stack's end to STACK_GAP under the caller, which an interrupt's
+// frame may take meanwhile; the mark then counts from this call, not from
+// the boot.
+#define STACK_GAP 1024
+static mp_obj_t mod_stack_watch(mp_obj_t on) {
+    if (mp_obj_is_true(on)) {
+        volatile uint32_t here = 0;
+        uint32_t *lo = (uint32_t *)pxTaskGetStackStart(NULL);
+        uint32_t *hi = (uint32_t *)(((uintptr_t)&here - STACK_GAP) & ~(uintptr_t)3);
+        for (uint32_t *p = lo; p < hi; p++) {
+            *p = 0xa5a5a5a5u;
+        }
+        return mp_const_true;
+    }
+    return mp_obj_new_int_from_uint(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_stack_watch_obj, mod_stack_watch);
+
 // Weak: a board without the panel flush (a P4's compositor, a headless
 // board) does not link it.
 #if __has_include("moy_flush.h")
@@ -448,6 +471,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
     { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },

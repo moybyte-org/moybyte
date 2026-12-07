@@ -1,20 +1,25 @@
-"""Performance as checks (docs/testing_2026-12.md section 5): the start
-probe, the roster, the drift of the end from the start, and the PERF line
-every board emits in its one format. tests/glass/perf.py has the probe, the
-gate and the record.
+"""Performance as checks (docs/testing_2026-12.md section 5): the boot
+animation, the start probe, the roster, the drift of the end from the
+start, and the PERF line every board emits in its one format.
+tests/glass/perf.py has the boot reading, the probe, the gate and the record.
 
-The start probe runs first in the session and the drift checks last
-(conftest's ORDER puts them there); the roster runs in this module's place.
-The drift checks hold the end probe to the start's, each metric within its
-band of the start: the rates assert, the memory ones are strict xfails
-naming their issues until those are fixed (the owner's decision of
-2026-11-27: the drift test lands before the drift is fixed).
+The boot animation runs first in the session, the start probe next and the
+drift checks last (conftest's FIRST and LAST put them there); the roster
+runs in this module's place.
+The drift checks hold the end probe to the start's: the rates each within
+its band of the start; the memory a session loses within the board's
+allowance (tools/perf_drift.py: the worst of 2026-12-03, owner 2026-12-05)
+and, as the record's `drift ` metrics, within their band of the board's
+history.
 """
+
+import warnings
 
 import pytest
 
 import glass
 from glass import perf
+import perf_drift
 import perf_pass
 from glass import needs
 from on_glass import perf_diag
@@ -71,6 +76,23 @@ def test_perf_line_is_the_one_format(board):
     if not glass.has("esp32p4"):
         for name in ("fence_ms", "gfence_ms"):
             assert got[name] is None, (name, got[name])
+
+
+@needs("console")
+def test_perf_boot_animation(board):
+    """The boot animation of the boot the pass gave the board, first thing
+    in the session: its frame rate, dropped slots, longest gap and longest
+    and mean draw (perf_pass.BOOT_ANIM_SPEC), each within its history band;
+    one past it is taken again on a boot of its own. A board whose boot
+    played none reads None, which fails only where its history played
+    one."""
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    taken.phase(perf_pass.BOOT_ANIM, perf.boot_reading(st))
+    worse = perf.gate(st, taken)
+    assert not st.errors.get(perf_pass.BOOT_ANIM), st.errors[perf_pass.BOOT_ANIM]
+    assert not worse, "%s (%s)" % (perf.worse_text(worse),
+                                   st.conditions.get("boot_anim"))
 
 
 @needs("console")
@@ -157,6 +179,7 @@ def end_probe(board):
         a = (perf.RUN.start.get(name) or {}).get("value")
         b = m.get("value")
         perf.RUN.drift[name] = None if a is None or b is None else round(b - a, 2)
+    perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
     return st.metrics
 
 
@@ -192,34 +215,32 @@ def test_perf_drift_rates(end_probe):
     assert not out, out
 
 
-# The PSRAM a session may end with less of, KiB: the drift's own bound, the
-# same on every board: the KiB unit's 5% band is a megabyte of a Waveshare
-# P4's PSRAM, as much as a session loses there.
-PSRAM_DRIFT_KIB = 256
+def drift_holds(end_probe, names):
+    """The session's drift of `names` within the board's allowance
+    (tools/perf_drift.py) and each `drift ` metric within its band of the
+    board's history (the gate): either fails. One that beats its allowance
+    by more than the margin warns that the entry can tighten."""
+    drift = perf_drift.moves(perf.RUN.start, end_probe)
+    over, tighten = perf_drift.judge(glass.BOARD, {n: drift[n] for n in names})
+    if tighten:
+        warnings.warn(perf_drift.tighten_text(glass.BOARD, tighten))
+    worse = perf.gate_drift(names)
+    assert not over and not worse, "; ".join(
+        t for t in (perf_drift.over_text(glass.BOARD, over), perf.worse_text(worse)) if t)
 
 
 @needs("console")
-@pytest.mark.xfail(strict=True, reason="#62: the gc heap grows by doubling and "
-                   "never gives an area back, and a session ends with less "
-                   "PSRAM free")
 def test_perf_drift_gc_heap(end_probe):
-    """The gc heap holds at the end what it held at the start, and PSRAM is
-    as free, to PSRAM_DRIFT_KIB."""
-    out = drifted(end_probe, ("heap gc held",))
-    s = (perf.RUN.start.get("heap psram free") or {}).get("value")
-    e = (end_probe.get("heap psram free") or {}).get("value")
-    if s is not None and e is not None and s - e > PSRAM_DRIFT_KIB:
-        out.append(("heap psram free", s, e, "%d KiB" % PSRAM_DRIFT_KIB))
-    assert not out, out
+    """The gc heap held and PSRAM free outside it at the end are the start's,
+    less what the board's allowance gives (#62: the gc heap grows by areas
+    and gives none back)."""
+    drift_holds(end_probe, (perf_drift.PSRAM, "heap gc held"))
 
 
 @needs("console")
-@pytest.mark.xfail(strict=True, reason="#91: internal SRAM ends a session "
-                   "with less free and its largest block cut")
 def test_perf_drift_internal_sram(end_probe):
     """Internal SRAM at the end is free as at the start, in as large a
-    block, and no part holds more."""
-    names = ["heap sram free", "heap sram largest"] + [
-        "sram %s" % p for p in perf_pass.SRAM_PARTS]
-    out = drifted(end_probe, names)
-    assert not out, out
+    block, and no part holds more, less what the board's allowance gives
+    (#91)."""
+    drift_holds(end_probe, ["heap sram free", "heap sram largest"] + [
+        "sram %s" % p for p in perf_pass.SRAM_PARTS])

@@ -929,7 +929,7 @@ static void shift_plan(moy_ui_ctx_t *c, int owed, int over, int flags) {
     int p = c->in[MOY_UI_IN_PTR];
     int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
     int same = c->was_flags == (uint16_t)(flags & ~MOY_UI_KEY_EDGE) && c->was_fs == c->fs
-               && c->was_hint == (uint8_t)moy_ui_hint_input()
+               && c->was_hint == (uint8_t)moy_ui_hint_word()
                && mua_same_box(c->was_surface, c->surface);
     if (c->modal) {
         dialog_plan(c, owed, same);
@@ -2044,7 +2044,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     shift_plan(c, owed_last, over_last, flags);
     c->was_flags = (uint16_t)(flags & ~MOY_UI_KEY_EDGE);
     c->was_fs = c->fs;
-    c->was_hint = (uint8_t)moy_ui_hint_input();
+    c->was_hint = (uint8_t)moy_ui_hint_word();
     c->was_surface = surface;
     return settled;
 }
@@ -2684,7 +2684,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
                                (int16_t)(r + reach)};
             EACH_ROW(c, k, s, in, 1, in) {
                 moy_ui_button(s, fb, c->foot.kind, c->foot.flags, c->foot.interact, &c->foot.bt,
-                              MOY_UI_PHASE_ALL);
+                              MOY_UI_PHASE_ALL | MOY_UI_PHASE_AGAIN);
                 mua_clip_out(&k);
             }
         }
@@ -2815,6 +2815,50 @@ static void floor_check(moy_ui_ctx_t *c, int i) {
     }
 }
 
+// What a stop or a page `id` (STOP_PAGE in `flags` for a page) recorded at
+// box b draws before R opens on a shift frame, its marks `st`, reaching `in`
+// (b and what it draws past it: a mark's reach, a view's paper). Where that
+// meets R and the last frame drew no stop of its id at b (the layout moved
+// one into R, or showed one again there), R's pixels hold none of what it
+// draws into R, which the floor's pieces would clip away. So all of R joins
+// the floor, wanting its ground before this draws, and the floor is the
+// pass's from here (`early`): what the stops before drew into R the floor
+// held, and what R's opening adds to it the floor holds already. A page
+// holding R draws its ground about R and is no such thing.
+void mua_floor_late(moy_ui_ctx_t *c, uint32_t id, int flags, int st, moy_ui_box_t b,
+                    moy_ui_box_t in) {
+    if (!mua_armed(c) || c->fl.stage != 0 || c->sh.dlg || id == c->sh.id) {
+        return;
+    }
+    int m = (st & MARKS) ? mua_mark_room(c) : 0;
+    rc_t rr = mua_rc_of(c->sh.r);
+    rc_t q = {in.x - m, in.y - m, in.x + in.w + m, in.y + in.h + m};
+    if (!mua_rc_meets(q, rr) || (c->fl.early && mua_floor_holds(c, mua_box_of(q)))) {
+        return;
+    }
+    if ((flags & STOP_PAGE) && q.x0 <= rr.x0 && q.y0 <= rr.y0 && q.x1 >= rr.x1 && q.y1 >= rr.y1) {
+        return;
+    }
+    for (int j = 0; j < c->n_prev; j++) {
+        const moy_ui_stop_t *p = &c->prev[j];
+        if (p->id == id && ((p->flags ^ flags) & STOP_PAGE) == 0) {
+            if (mua_same_box(p->b, b)) {
+                return;                 // floor_reach's: the last frame drew it there
+            }
+            break;
+        }
+    }
+    moy_ui_box_t r = c->sh.r;
+    mua_floor_rows(c, r.y, r.y + r.h, 1);
+    c->fl.early = 1;
+    c->fl.unlike = 1;
+}
+
+static void floor_late(moy_ui_ctx_t *c, int i) {
+    const moy_ui_stop_t *s = &c->cur[i];
+    mua_floor_late(c, s->id, s->flags, s->st, s->b, s->b);
+}
+
 // Stop i was just recorded outside R on a shift frame (before R opens or
 // after it closes), its marks set. The pieces clip its draw to what lies
 // outside R and the floor, so where its box or its mark's reach meets R the
@@ -2902,6 +2946,7 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
                  ? mua_hash(name.p, name.n, (uint32_t)(s->flags & ~(STOP_AT_TOP | STOP_AT_END)))
                  : 0;
     if (c->modal && !dlg) {
+        floor_late(c, c->n_cur - 1);
         reach_check(c, c->n_cur - 1);
         floor_check(c, c->n_cur - 1);
         return 0;                   // under a dialog: drawn, and no input reaches it
@@ -2942,6 +2987,7 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
     }
     s->st = (uint8_t)st;
     mua_sig_int(c, st);
+    floor_late(c, c->n_cur - 1);
     reach_check(c, c->n_cur - 1);
     floor_check(c, c->n_cur - 1);
     return st;
@@ -3416,6 +3462,7 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
         p->page = NO_PAGE;
         p->row = -1;
         c->page_stop = c->n_cur++;
+        floor_late(c, c->page_stop);
     }
     if (c->fl.stage == 1 && id == c->sh.id) {
         c->fl.s0 = c->n_cur;
@@ -3796,6 +3843,31 @@ void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t tex
         }
         moy_ui_label(s, t, text, li, MOY_TEXT_LEFT);
     }
+}
+
+size_t moy_ui_api_label_fit(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t text,
+                            const moy_ui_over_t *o) {
+    o = mua_over(o);
+    int icon = c->icon_slot >= 0 || c->icon_glyph >= 0;
+    moy_ui_txt_t keep = c->txt;
+    txt_plan_t p;
+    if (txt_take(c, s, &p)) {
+        // the planned text's room (moy_ui_text_block's, its icon beside it)
+        c->txt = keep;
+        int w = p.m.w - (icon ? (16 + (c->cls ? 6 : 4)) * c->fs : 0);
+        return moy_ui_role_fit(&p.ts, p.role, text, w);
+    }
+    moy_ui_box_t b = c->has_at ? c->at : stack_row(c);
+    if ((!c->has_at && c->grp_open) || o->ink == MOY_UI_O_NONE) {
+        moy_ui_vrow_t r;
+        mua_vrow_init(c, &r, text);
+        r.icon_slot = c->icon_slot;     // the label's icon, the row's once it is placed
+        r.icon_glyph = c->icon_glyph;
+        return moy_ui_role_fit(s, MOY_UI_FONT_UI, text, moy_ui_vrow_label_w(s, b, &r));
+    }
+    int pad = mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * c->fs;
+    int w = b.w - 2 * pad - (icon ? (16 + 4) * c->fs : 0);
+    return moy_ui_role_fit(s, MOY_UI_FONT_UI, text, w);
 }
 
 // A button's natural width: its label and a pad each side, a minimum (a

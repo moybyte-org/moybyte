@@ -87,7 +87,7 @@ PATH_RE = re.compile(
 # bare `.c`/`.h` is almost always upstream MicroPython or ESP-IDF, which lives
 # in the untracked .build/ clones and cannot be resolved here.
 # Generated at build time -- real on a built tree, absent in a clean checkout.
-GENERATED_RE = re.compile(r"^(_ota_build|carts_data|app_decls|fonts_data|uitree_lua)\.py$")
+GENERATED_RE = re.compile(r"^(_ota_build|carts_data|app_decls|fonts_data|uitree_lua|handbook_data)\.py$")
 
 # "deleted", "removed", "gone"... -- the vocabulary of a removal note.
 BURIED_RE = re.compile(
@@ -292,7 +292,6 @@ DUP_BUDGET = {
     # on 2026-08-29, so the pins moved with it -- and every one came DOWN,
     # because the root no longer restates what the rule now owns.
     (".claude/rules/shell.md", "docs/shell_ux_v1.md"): 7,
-    (".claude/rules/rendering.md", "moybyte_console_plan_2026-07.md"): 6,
     (".claude/rules/carts.md",
      "native/moy_audio/libmoy/UPSTREAM.md"): 16,
     ("docs/moy_cart_api.md", "runtime/README.md"): 14,

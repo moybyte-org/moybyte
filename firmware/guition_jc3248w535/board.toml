@@ -65,6 +65,7 @@ keep  = [
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
   "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
   "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
+  "handbook_data.py",  # the Handbook's pages (tools/handbook_build.py)
 ]
 
 [modules.shared]
@@ -463,6 +464,14 @@ shared moy_flush engine; moy_lcd is the SPI-panel backend of the T-Deck and the
 CoreS3, whose pins it reads from a spi2 row this board does not have."""
 
 [[native.shared.deny]]
+module = "moy_usb"
+why = """
+The USB host (native/moy_usb), Settings' USB gamepad on the T-Deck and the
+CoreS3, is for a board with a battery (owner, 2026-12-05): this board's is
+not fitted yet, and its USB is its dev channel alone. Taking it is a take
+like the T-Deck's once the battery is."""
+
+[[native.shared.deny]]
 module = "moy_usbdisk"
 why = """
 USB mass storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md
@@ -673,9 +682,9 @@ boot verdict and the rollback confirm the frame loop drives."""
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers: PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""

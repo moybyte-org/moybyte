@@ -11,6 +11,7 @@ esptool is stubbed to a recorder, so every assertion is on the sequence of
 commands the tool would have run, not on a return value.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -522,6 +523,129 @@ def test_a_flash_over_the_same_pmem_log_keeps_it(monkeypatch, tmp_path):
     rc, fake = _flash_over(monkeypatch, tmp_path, _table(PMEM_6M), PMEM_6M)
     assert rc == 0
     assert _verbs(fake.calls) == ["read_flash", "erase_region", "write_flash"]
+
+
+# ---- NVS is kept --------------------------------------------------------------
+#
+# The merged image is 0xFF over NVS: written whole, every cable flash forgot
+# the paired Bluetooth keyboard. Over a board whose table places NVS where the
+# image's does, the image goes on in two pieces that leave NVS unwritten.
+
+
+class _Writer(_Board):
+    """`_Board` that also keeps, per write_flash, the (offset, bytes) pairs it
+    was handed: the pieces live in a directory the flash removes after."""
+
+    def __init__(self, table, codes=()):
+        super().__init__(table, codes)
+        self.writes = []
+
+    def call(self, cmd, env=None):
+        if "write_flash" in cmd:
+            pairs = cmd[cmd.index("write_flash") + 1:]
+            self.writes.append([(int(pairs[i], 0), Path(pairs[i + 1]).read_bytes())
+                                for i in range(0, len(pairs), 2)])
+        return super().call(cmd, env)
+
+
+def _flash_whole(monkeypatch, tmp_path, board_table, image_entries, **kw):
+    """Flash the P4 with a merged image reaching past NVS (0x9000+0x4000), each
+    byte of NVS's range in it marked, onto a board holding `board_table`."""
+    fake = _Writer(board_table)
+    monkeypatch.setattr(board_flash, "subprocess", fake)
+    monkeypatch.setattr(board_flash, "ROOT", tmp_path)
+    fl = board_config.load(P4)["flash"]
+    base = int(fl["offset"], 0)
+    image = bytearray(b"\xe9" * (0x20000 - base))
+    image[0x8000 - base:0x8000 - base + board_flash.PT_SIZE] = _table(image_entries)
+    image[0x9000 - base:0xD000 - base] = b"\xff" * 0x4000
+    path = tmp_path / fl["image"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(image))
+    rc = board_flash.flash(str(P4), "/dev/fake", verify=False, **kw)
+    return rc, fake, base, bytes(image)
+
+
+def _covers(write, lo, hi):
+    return any(at < hi and lo < at + len(blob) for at, blob in write)
+
+
+def test_a_flash_over_the_same_nvs_writes_the_image_around_it(
+        monkeypatch, tmp_path, capsys):
+    rc, fake, base, image = _flash_whole(monkeypatch, tmp_path,
+                                         _table(SLOTS_6M), SLOTS_6M)
+    assert rc == 0
+    assert _verbs(fake.calls) == ["read_flash", "erase_region", "write_flash"]
+    (write,) = fake.writes
+    assert not _covers(write, 0x9000, 0xD000)
+    # everything else of the image lands where the whole image would
+    assert write == [(base, image[:0x9000 - base]),
+                     (0xD000, image[0xD000 - base:])]
+    out = fake.calls[-1]
+    assert out[out.index("--after") + 1] == "hard_reset"
+    assert "NVS at 0x9000+0x4000 is kept" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("board_table", [
+    _table([("nvs", 1, 2, 0x9000, 0x6000)] + SLOTS_6M[1:]),   # resized
+    _table([("nvs", 1, 2, 0xA000, 0x3000)] + SLOTS_6M[1:]),   # moved
+    b"\xff" * 0xC00,                                           # a blank chip
+], ids=["resized", "moved", "blank"])
+def test_a_flash_over_another_nvs_writes_it_whole_and_says_so(
+        monkeypatch, tmp_path, capsys, board_table):
+    rc, fake, base, image = _flash_whole(monkeypatch, tmp_path, board_table,
+                                         SLOTS_6M)
+    assert rc == 0
+    assert fake.writes == [[(base, image)]]
+    assert "NVS is reset" in capsys.readouterr().out
+
+
+def test_wipe_nvs_writes_the_image_over_a_matching_nvs(
+        monkeypatch, tmp_path, capsys):
+    rc, fake, base, image = _flash_whole(monkeypatch, tmp_path,
+                                         _table(SLOTS_6M), SLOTS_6M,
+                                         wipe_nvs=True)
+    assert rc == 0 and fake.writes == [[(base, image)]]
+    assert _covers(fake.writes[0], 0x9000, 0xD000)
+    assert "NVS is reset (--wipe-nvs)" in capsys.readouterr().out
+
+
+def test_main_passes_wipe_nvs(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(board_flash, "flash",
+                        lambda *a, **kw: seen.append(kw) or 0)
+    argv = ["board_flash.py", "flash", str(P4), "--port", "/dev/fake"]
+    board_flash.main(argv)
+    board_flash.main(argv + ["--wipe-nvs"])
+    assert [kw["wipe_nvs"] for kw in seen] == [False, True]
+
+
+def _nvs_rows():
+    for sdk in sorted((ROOT / "firmware").glob("*/boards/*/sdkconfig.board")):
+        cfg = sdk.read_text()
+        name = re.search(r'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="([^"]+)"',
+                         cfg).group(1)
+        rows = [[c.strip() for c in line.split("#", 1)[0].split(",")]
+                for line in (sdk.parent / name).read_text().splitlines()
+                if line.split("#", 1)[0].strip()]
+        yield pytest.param(sdk.parents[2],
+                           [r for r in rows if r[1:3] == ["data", "nvs"]],
+                           id=sdk.parents[2].name)
+
+
+@pytest.mark.parametrize("board_dir,nvs", list(_nvs_rows()))
+def test_every_board_s_nvs_lies_where_the_flash_can_write_around_it(
+        board_dir, nvs):
+    """One `nvs` on whole sectors, after the image's start: the first piece is
+    the bootloader and the table, the second everything from otadata on."""
+    fl = board_config.load(board_dir).get("flash")
+    if not fl:
+        pytest.skip("no cable flash")
+    (row,) = nvs
+    off, size = int(row[3], 0), int(row[4], 0)
+    assert row[0] == "nvs"
+    assert off % board_flash.SECTOR == 0 and size % board_flash.SECTOR == 0
+    assert int(str(fl["offset"]), 0) < board_flash.PT_OFFSET < off
 
 
 ZERO = ROOT / "firmware" / "seeed_xiao_esp32s3_zero"

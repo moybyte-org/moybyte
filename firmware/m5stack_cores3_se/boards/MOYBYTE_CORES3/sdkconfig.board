@@ -242,6 +242,17 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 # and the 2 KB it carries above IDF's default is internal SRAM.
 CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
 
+# NimBLE's host task on core 0, with the radios, input and the flush feeder,
+# so a connected pad's or keyboard's traffic never preempts the VM on core 1
+# (native/moy_kernel/moy_tasks.h has the split). sdkconfig.ble pins it to
+# core 1 so that MicroPython's `bluetooth` module's IRQ handlers share the
+# VM's core; this image builds without that module (MICROPY_PY_BLUETOOTH 0,
+# mpconfigboard.h), the host task runs the kernel's C callbacks under
+# spinlocks (native/moy_input/moy_ble_task.c), and the P4s run it on core 0.
+# Its priority is NimBLE's own (configMAX_PRIORITIES - 4, no Kconfig names
+# it), above the flush feeder's.
+CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y
+
 # NimBLE's host pools are static (.bss), not allocated by nimble_port_init:
 # the kernel's BLE task starts and stops the host (native/moy_input/
 # moy_ble_task.c), and the internal-SRAM budget was measured with the pools
@@ -275,6 +286,17 @@ CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
 # This is NOT the ~32KB WiFi IRAM block declined above -- it is a quarter of
 # that for a measured win, so that decline's reasoning does not reach it.
 CONFIG_SPI_MASTER_ISR_IN_IRAM=y
+
+# --- The speaker's I2S interrupt stays armed with the cache off --------------
+# An internal-flash write (a store on internal flash, NVS, an OTA slot) turns
+# the cache off on both cores and masks every interrupt that is not IRAM-safe.
+# IRAM-safe, the I2S driver's interrupt runs through the write, so the DMA ring
+# (native/moy_audio/moy_aud_out.c's DMA_DESC x DMA_FRAMES) is refilled across
+# a window longer than it holds; its callback, on_ovf, is IRAM_ATTR. The P4s
+# took it in bee9efd8f, where the windows outlasted the ring. Here the handlers
+# were in IRAM already (CONFIG_SPI_MASTER_ISR_IN_IRAM selects GDMA's), so it
+# moves the driver's objects into internal SRAM and nothing into IRAM.
+CONFIG_I2S_ISR_IRAM_SAFE=y
 
 # --- Power management: machinery with no user ------------------------------
 # IDF's default is n; MicroPython's sdkconfig.base turns it ON for every board.
@@ -396,3 +418,8 @@ CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 # printed.
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+
+# The USB host (native/moy_usb, Settings' USB gamepad) takes an external hub
+# on its port, as the P4s' does. What a hub's devices do at a full-speed
+# upstream is moy_usb.h's THE BUS.
+CONFIG_USB_HOST_HUBS_SUPPORTED=y

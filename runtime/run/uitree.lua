@@ -20,6 +20,8 @@ local HAS_DEBUG = type(debug) == "table" and type(debug.getinfo) == "function"
 local DECL, V, NAMES, LABELS, ACTIONS, PAGES, PAGE_ORDER = {}, {}, {}, {}, {}, {}, {}
 local ACTION_ORDER = {}     -- the actions' and hooks' names in the order they are declared
 local DERIVES, DERIVED, KEYMAP = {}, {}, {}
+local KEYS_ON = {}          -- a key -> { name, unit } of each action that answers it
+local WORKS = {}            -- the works in the order they are declared (ui.work)
 local SYS = { desk = false, handheld = true, tall = false, wide = false, focus = "" }
 local APP = nil
 local stack, queue, timers, posted = {}, {}, {}, {}
@@ -100,6 +102,30 @@ local function describe(v)
   return "a table"
 end
 
+-- -- images: where the engine finds a picture --------------------------------------
+--
+-- An image value names a picture the engine finds, decodes, keeps and veils, the app running no
+-- code for it (the C picture body, native/moy_uitree/moy_uitree.h): image.store("KIND/NAME") a
+-- drawing in the console's store (read through the files the app holds, its own kind alone),
+-- image.own("KEY") one the app puts (ui.pictures), image.cart(PATH) a cart's cover (the shell's
+-- cover cache, which no Lua app holds: it shows its icon). A value is whole, one per picture, so
+-- == compares them; tostring is its text, "kind:key", the engine's.
+local ImageMT = {}
+ImageMT.__tostring = function(v) return v.kind .. ":" .. v.key end
+ImageMT.__newindex = function() error("an image value is whole; write a new one", 2) end
+local IMAGES = setmetatable({}, { __mode = "v" })
+local function image_of(kind, key)
+  local text = kind .. ":" .. key
+  local v = IMAGES[text]
+  if v == nil then
+    v = setmetatable({}, ImageMT)
+    rawset(v, "kind", kind)
+    rawset(v, "key", key)
+    IMAGES[text] = v
+  end
+  return v
+end
+
 local function sorted_keys(t, pre)
   local ks = {}
   for k in pairs(t) do ks[#ks + 1] = (pre or "") .. tostring(k) end
@@ -143,7 +169,9 @@ local function stamp()
   local ms = frame_no * 1000 // 30
   return string.format("%02d:%02d:%02d.%03d", ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
 end
+local TRACE_OFF = false     -- a work's step: its writes are counted in its run's line
 local function trace(kind, name, detail)
+  if TRACE_OFF and kind == "state" then return end
   local line = string.format("%s  %-6s  %-8s %s", stamp(), kind, name, detail or "")
   ring_at = ring_at % RING_N + 1
   RING[ring_at] = line
@@ -173,7 +201,7 @@ local function tname(ty)
   elseif ty.t == "rowof" then s = "a row of " .. q(ty.model)
   else
     s = ({ bool = "a bool", int = "an int", number = "a number", text = "a text", record = "a record",
-           model = "a model" })[ty.t]
+           model = "a model", image = "an image" })[ty.t]
   end
   return s .. (ty.opt and " (optional)" or "")
 end
@@ -273,6 +301,91 @@ function T.model(t)
   return setmetatable({ t = "model", key = key, fields = fields, order = order }, ModelDeclMT)
 end
 
+-- an image state or field: nil, no picture, until written (its zero); a value is ui.image.store/own/cart's
+T.IMAGE = setmetatable({ t = "image", opt = true }, TypeMT)
+
+T.image = {}
+function T.image.store(path)
+  if type(path) ~= "string" or select(2, path:gsub("/", "")) ~= 1 or path:find("^/") or path:find("/$") then
+    fail("S02", where(), "ui.image.store(" .. describe(path) .. "): a store path is KIND/NAME", "KIND/NAME", describe(path),
+         "ui.image.store(\"drawings/Cat\")")
+  end
+  return image_of("store", path)
+end
+local function image_key(verb, key)
+  if type(key) ~= "string" or key == "" then
+    fail("S02", where(), "ui.image." .. verb .. " takes a non-empty text", "a text", describe(key),
+         "ui.image.own(\"KEY\") for one the app puts, ui.image.cart(cart.path) for a cart's cover")
+  end
+  return key
+end
+function T.image.own(key) return image_of("own", image_key("own", key)) end
+function T.image.cart(path) return image_of("cart", image_key("cart", path)) end
+
+-- the app's own pictures, which image.own(KEY) names: bytes the engine decodes (a cover PNG or a
+-- .moyimg, e.g. read from the cart's own files), an indexed drawing in the console's 64 colours
+-- (w, h, pixels: a string of w * h indices), or one the app draws when the engine asks (render =
+-- function(w, h) answering a make_layer layer of that size, nil where it cannot; clear = true
+-- leaves out its corner's colour). A put or a drop runs in a handler (S06).
+local PICS = {}
+local BACK_PICS = { moved = nil }       -- the back end's: a picture's source moved
+local function pic_moved(text) if BACK_PICS.moved then BACK_PICS.moved(text) end end
+local function in_a_handler(verb, key)
+  if not in_handler then
+    fail("S06", where(), "ui.pictures." .. verb .. "(" .. describe(key) .. ") outside a handler", "a handler",
+         sealed and "a call from a service or a callback" or "a call at the module's top level",
+         "call it in a handler, or in the opened hook")
+  end
+end
+T.pictures = {}
+function T.pictures.put(key, o)
+  in_a_handler("put", key)
+  local at = where()
+  if type(key) ~= "string" or key == "" or type(o) ~= "table" then
+    fail("S02", at, "ui.pictures.put takes a key and a table", "(KEY, { data = ... })", describe(key))
+  end
+  local forms = (o.data ~= nil and 1 or 0) + (o.pixels ~= nil and 1 or 0) + (o.render ~= nil and 1 or 0)
+  if forms ~= 1 then
+    fail("S02", at, "ui.pictures.put(" .. q(key) .. "): bytes (data =), an indexed drawing (w =, h =, pixels =) or a drawer (render =)",
+         "one of them", forms .. " of them")
+  end
+  if o.clear ~= nil and (o.clear ~= true or o.render == nil) then
+    fail("S02", at, "ui.pictures.put(" .. q(key) .. "): clear = true is a drawn picture's (render =)", "clear = true beside render =",
+         describe(o.clear))
+  end
+  if o.pixels ~= nil then
+    if math.type(o.w) ~= "integer" or math.type(o.h) ~= "integer" or type(o.pixels) ~= "string" or #o.pixels ~= o.w * o.h then
+      fail("S02", at, "ui.pictures.put(" .. q(key) .. "): pixels are w * h palette indices", "a text of w * h bytes",
+           "w=" .. tostring(o.w) .. " h=" .. tostring(o.h))
+    end
+    PICS[key] = { w = o.w, h = o.h, pixels = o.pixels }
+  elseif o.render ~= nil then
+    if type(o.render) ~= "function" then
+      fail("S02", at, "ui.pictures.put(" .. q(key) .. "): render = is a function of (w, h)", "a function", describe(o.render))
+    end
+    PICS[key] = { render = o.render, clear = o.clear == true }
+  else
+    if type(o.data) ~= "string" then
+      fail("S02", at, "ui.pictures.put(" .. q(key) .. "): data = is the picture's bytes", "a text", describe(o.data))
+    end
+    PICS[key] = { data = o.data }
+  end
+  pic_moved("own:" .. key)
+end
+function T.pictures.drop(key)
+  in_a_handler("drop", key)
+  PICS[key] = nil
+  pic_moved("own:" .. tostring(key))
+end
+-- the store file image.store(path) names was written: its pictures go, and a card showing it reads
+-- the file again
+function T.pictures.changed(path)
+  if type(path) ~= "string" or select(2, path:gsub("/", "")) ~= 1 then
+    fail("S02", where(), "ui.pictures.changed(" .. describe(path) .. "): a store path is KIND/NAME", "KIND/NAME", describe(path))
+  end
+  pic_moved("store:" .. path)
+end
+
 function T.row_of(model)
   if type(model) ~= "string" then fail("S11", where(), "ui.row_of names " .. describe(model), "a model's name", describe(model)) end
   return setmetatable({ t = "rowof", model = model }, RowOfMT)
@@ -298,6 +411,7 @@ local function mismatch(ty, v)
   if t == "number" then return type(v) ~= "number" and describe(v) or nil end
   if t == "text" then return type(v) ~= "string" and describe(v) or nil end
   if t == "enum" then return (type(v) ~= "string" or not ty.set[v]) and describe(v) or nil end
+  if t == "image" then return v ~= nil and getmetatable(v) ~= ImageMT and describe(v) or nil end
   return describe(v)
 end
 
@@ -1203,7 +1317,11 @@ local function check_arity(name, fn, takes, at)
   end
 end
 
-local function check_keys(name, keys, at)
+-- an action, a hook or a work is live while its unit's case shows: R.live holds the units
+-- the engine says the last frame showed (uit_live), nil before a page binds one
+local function live(a) return a.unit == nil or R.live == nil or R.live[a.unit] == true end
+
+local function check_keys(name, keys, at, unit)
   if type(keys) ~= "table" or getmetatable(keys) then
     fail("A09", at, q(name) .. "'s keys are " .. describe(keys), "a list: { \"role:more\", \"ctrl+f\", \"s\" }", describe(keys))
   end
@@ -1224,15 +1342,30 @@ local function check_keys(name, keys, at)
     elseif not (v:match("^ctrl%+%l$") or v:match("^%l$")) then
       fail("K03", at, q(name) .. "'s key " .. q(v), "role:NAME, ctrl+LETTER or a single letter", q(v), "keys = { \"ctrl+f\", \"role:search\" }")
     end
-    if KEYMAP[v] then
-      fail("K02", at, "the key " .. q(v) .. " is on " .. q(KEYMAP[v]) .. " and on " .. q(name), "one key, one action",
-           "two actions", "give the key to one of them")
+    -- two units' actions may share a key: the engine raises U08 where both show
+    for _, other in ipairs(KEYS_ON[v] or {}) do
+      local ou = other.unit
+      if ou == unit or ou == nil or unit == nil then
+        fail("K02", at, "the key " .. q(v) .. " is on " .. q(other.name) .. " and on " .. q(name), "one key, one action",
+             "two actions", ou == unit and "give the key to one of them"
+             or "an app's key is live beside every unit: give the key to one of them")
+      end
     end
-    KEYMAP[v] = name
+    KEYMAP[v] = KEYMAP[v] or name
+    KEYS_ON[v] = KEYS_ON[v] or {}
+    KEYS_ON[v][#KEYS_ON[v] + 1] = { name = name, unit = unit }
   end
 end
 
-local ACTION_OPTS = { hint = 1, when = 1, off = 1, takes = 1, row = 1, chars = 1, keys = 1, icon = 1, push = 1 }
+local ACTION_OPTS = { hint = 1, when = 1, off = 1, takes = 1, row = 1, chars = 1, keys = 1, icon = 1, push = 1, unit = 1 }
+
+-- a unit= names the unit an action, a hook or a work belongs to: a switch case's (ui.switch)
+local function check_unit(what, name, unit, at)
+  if unit ~= nil and (type(unit) ~= "string" or not unit:match("^[%a_][%w_]*$")) then
+    fail("A09", at, what .. " " .. q(name) .. "'s unit is " .. describe(unit), "a unit's name, a word", describe(unit),
+         "unit = \"code\", the unit a switch case declares: { body, unit = \"code\" }")
+  end
+end
 local RETIRED_ACTION = { key = "keys = { \"role:NAME\" }", does = "hint = \"...\"", disabled = "when = \"...\" with off = \"grey\"" }
 
 function T.action(name, label, fn, o)
@@ -1306,17 +1439,18 @@ function T.action(name, label, fn, o)
          "a node's icon = \"{...}\" where it must change")
   end
   if o.hint ~= nil and type(o.hint) ~= "string" then fail("A09", at, "the action " .. q(name) .. "'s hint is " .. describe(o.hint), "a text", describe(o.hint)) end
+  check_unit("the action", name, o.unit, at)
   claim(name, "action", at)
-  if o.keys ~= nil then check_keys(name, o.keys, at) end
+  if o.keys ~= nil then check_keys(name, o.keys, at, o.unit) end
   check_arity(name, fn, takes, at)
   compile_tpl(label, false, at)
   if o.when ~= nil then compile_cond(o.when, false, at) end
   ACTION_ORDER[#ACTION_ORDER + 1] = name
   ACTIONS[name] = { name = name, label = label, fn = fn, takes = takes, when = o.when, off = o.off, row = o.row,
-                    keys = o.keys, icon = o.icon, hint = o.hint, push = o.push, chars = o.chars, at = at }
+                    keys = o.keys, icon = o.icon, hint = o.hint, push = o.push, chars = o.chars, unit = o.unit, at = at }
 end
 
-local HOOK_OPTS = { takes = 1 }
+local HOOK_OPTS = { takes = 1, unit = 1 }
 function T.hook(name, fn, o)
   local at = where()
   no_build("ui.hook", at)
@@ -1331,16 +1465,17 @@ function T.hook(name, fn, o)
   for k in pairs(o) do
     if k == "label" or k == "icon" or k == "keys" or k == "when" or k == "hint" then
       fail("H03", at, "the hook " .. q(name) .. " has " .. k, "takes alone", q(k), "an action, if a person sees it")
-    elseif not HOOK_OPTS[k] then fail("N01", at, "ui.hook takes no option " .. q(k), "takes", q(k)) end
+    elseif not HOOK_OPTS[k] then fail("N01", at, "ui.hook takes no option " .. q(k), "takes or unit", q(k)) end
   end
   local takes = o.takes or "none"
   if takes ~= "none" and takes ~= "row" and takes ~= "arg" and takes ~= "pointer" then
     fail("A09", at, "the hook " .. q(name) .. " takes " .. describe(takes), "\"none\", \"row\", \"arg\" or \"pointer\"", describe(takes))
   end
+  check_unit("the hook", name, o.unit, at)
   claim(name, "hook", at)
   check_arity(name, fn, takes, at)
   ACTION_ORDER[#ACTION_ORDER + 1] = name
-  ACTIONS[name] = { name = name, label = "", fn = fn, takes = takes, hook = true, at = at }
+  ACTIONS[name] = { name = name, label = "", fn = fn, takes = takes, hook = true, unit = o.unit, at = at }
 end
 
 -- the built-in `back`: label Back, the back role; pops the page
@@ -1373,6 +1508,11 @@ local function use_action(name, hands, at, what, person)
   if person and a.hook then
     fail("H01", at, what .. " names the hook " .. q(name) .. ", where a person sees an action", "an action", "a hook",
          "ui.action(\"" .. name .. "\", \"Label\", handler)")
+  end
+  if a.row and building and ROWCTX and DECL[a.row].model ~= ROWCTX.name then
+    fail("A07", at, q(name) .. " acts on a row of " .. q(DECL[a.row].model) .. "; " .. what .. " is in a list of "
+         .. q(ROWCTX.name), "rows of " .. q(DECL[a.row].model), "rows of " .. q(ROWCTX.name),
+         "a second action with row = a ui.row_of(\"" .. ROWCTX.name .. "\")")
   end
   local takes = a.takes
   local ok = hands == takes or (a.row and hands == "none")
@@ -1476,9 +1616,11 @@ if CHECK == nil then
   fail("E00", "load", "the UI tree's checks are not in this build", "a build with native/moy_uitree", "none")
 end
 -- what the table has that this layer does not build yet
-local OWN = { ["card.image"] = false }
--- a parent's prop the table lets every child carry: the one kind the layer builds it on
+local OWN = {}
+-- a parent's prop the table lets every child carry: the one kind the layer builds it on, beside
+-- the kinds whose own prop it is
 local CHILD = { span = "button", grow = "field" }
+local CHILD_OWN = { ["pane.grow"] = true, ["panes.grow"] = true }
 local VC_APP = 16       -- moy_uitree_check.h's UIT_VC_APP: every Lua page is an app's
 local STOPS = { button = 1, link = 1, toggle = 1, slider = 1, field = 1, bubble = 1, rows = 1 }
 
@@ -1503,7 +1645,7 @@ local function check_opts(kind, o, at)
          describe(o[1]), "name it: { value = ... }")
   end
   for k, v in pairs(o) do
-    if OWN[kind .. "." .. k] == false or (CHILD[k] and CHILD[k] ~= kind) then
+    if OWN[kind .. "." .. k] == false or (CHILD[k] and CHILD[k] ~= kind and not CHILD_OWN[kind .. "." .. k]) then
       fail("E00", at, "the Lua layer does not build ui." .. kind .. "'s " .. k .. " yet",
            CHILD[k] and "it on ui." .. CHILD[k] .. " alone" or "a prop this layer builds", q(k), "drop it")
     end
@@ -1525,10 +1667,12 @@ local function check_opts(kind, o, at)
     elseif ty == "list" or ty == "list:tpl" then
       if ty == "list" and #v == 0 then fail("N01", at, "ui." .. kind .. "'s " .. k .. " is an empty table", "a list: { ... }", "{}") end
       for _, x in ipairs(v) do
-        if not (type(x) == "string" or (k == "sizes" and math.type(x) == "integer")) then
-          fail("N01", at, "ui." .. kind .. "'s " .. k .. " holds " .. describe(x), k == "sizes" and "ints or weights (\"2*\")" or "texts", describe(x))
+        local ints = k == "sizes" or k == "min"
+        if not (type(x) == "string" and k ~= "min" or (ints and math.type(x) == "integer")) then
+          fail("N01", at, "ui." .. kind .. "'s " .. k .. " holds " .. describe(x),
+               k == "sizes" and "ints or weights (\"2*\")" or k == "min" and "two ints, { w, h }" or "texts", describe(x))
         end
-        if k ~= "sizes" then compile_tpl(x, ty == "list:tpl" and nil or false, at) end
+        if not ints then compile_tpl(x, ty == "list:tpl" and nil or false, at) end
       end
     elseif ty == "int" and type(v) == "string" then
       local ref = k == "signal" and v:match("^{([%w_.@]+)}$")
@@ -1660,15 +1804,19 @@ function T.month(o)
   return n
 end
 
--- a picture at its own place: its icon on a tinted tile; look="tile" a carousel's tile of its own,
--- its shadow round it; on= the action a tap on it or Enter fires, which makes it a stop
-function T.picture(o, extra)
+-- a picture at its own place: image state NAME's picture, its icon on a tinted tile while it has
+-- none (with no NAME the icon's tile alone); look="tile" a carousel's tile of its own, its shadow
+-- round it; on= the action a tap on it or Enter fires, which makes it a stop
+function T.picture(name, o, extra)
   local at = where()
   local n = node("picture", at)
-  if type(o) ~= "table" or extra ~= nil then
-    fail("N01", at, "ui.picture takes its props alone", "ui.picture({ icon = \"games\", side = 64 })", describe(o))
+  if type(name) == "table" and o == nil then name, o = nil, name end
+  if (name ~= nil and type(name) ~= "string") or type(o) ~= "table" or extra ~= nil then
+    fail("N01", at, "ui.picture takes an image state's name, then its props", "ui.picture(\"cover\", { icon = \"games\", side = 64 })",
+         describe(name))
   end
   n.o = check_opts("picture", o, at)
+  if name ~= nil then n.o.image = name end
   if n.o.on then use_action(n.o.on, "none", at, "ui.picture's on", true) end
   return n
 end
@@ -1948,7 +2096,20 @@ function T.switch(name, cases, extra)
     if k ~= "_" and not set[k] then
       fail("T02", at, "ui.switch(" .. q(name) .. ") has a case " .. q(k) .. " it cannot be", "one of " .. table.concat(values, ", "), q(k))
     end
-    if type(f) ~= "function" then fail("N01", at, "the case " .. q(k) .. " is " .. describe(f), "a function", describe(f)) end
+    -- a case that is a unit: { body, unit = "NAME" }, its actions, hooks and works live while it shows
+    if type(f) == "table" and getmetatable(f) == nil then
+      for p, v in pairs(f) do
+        if p ~= 1 and p ~= "unit" then
+          fail("N01", at, "the case " .. q(k) .. " has " .. describe(p), "{ body, unit = \"NAME\" }", describe(p))
+        end
+        if p == "unit" and (type(v) ~= "string" or not v:match("^[%a_][%w_]*$")) then
+          fail("N01", at, "the case " .. q(k) .. "'s unit is " .. describe(v), "a word", describe(v))
+        end
+      end
+      if type(f[1]) ~= "function" then fail("N01", at, "the case " .. q(k) .. "'s body is " .. describe(f[1]), "a function", describe(f[1])) end
+    elseif type(f) ~= "function" then
+      fail("N01", at, "the case " .. q(k) .. " is " .. describe(f), "a function, or { body, unit = \"NAME\" }", describe(f))
+    end
   end
   local missing = {}
   for _, v in ipairs(values) do if cases[v] == nil and cases[v == "true" or (v ~= "false" and v)] == nil and not cases["_"] then missing[#missing + 1] = v end end
@@ -1961,6 +2122,7 @@ function T.switch(name, cases, extra)
   for _, v in ipairs(values) do
     local f = cases[v] or (v == "true" and cases[true]) or (v == "false" and cases[false]) or cases["_"]
     local c = setmetatable({ kind = "case", a = { v }, o = { key = v }, kids = {}, at = at }, NodeMT)
+    if type(f) == "table" then f, c.unit = f[1], f.unit end
     run_body(c, f)
     n.built[v] = c
   end
@@ -2288,6 +2450,164 @@ function T.panel(key, body)
   return n
 end
 
+-- -- the panes: a page that holds them is placed ------------------------------------------
+
+-- a state named by a pane's prop, of type `t`, optional where `opt`
+local function pane_state(kind, prop, name, t, opt, at, fix)
+  local ty = DECL[name]
+  if not ty then undeclared(name, at) end
+  if ty.t ~= t or (opt and not ty.opt) then
+    fail("T03", at, "ui." .. kind .. " " .. prop .. "=" .. q(name) .. " is " .. tname(ty),
+         opt and "an optional " .. t or "an " .. t, tname(ty), fix)
+  end
+  return ty
+end
+
+-- a child of ui.panes holds its size in state or grows: start= is desk units, or names an int
+-- state its host writes (a start that depends on the area or the cart: a build reads no state)
+local function sized(kind, key, o, at)
+  if type(o.start) == "string" then
+    pane_state(kind, "start", o.start, "int", false, at, o.start .. " = 340 in the state, which the host writes from the area")
+  end
+  if o.size ~= nil then
+    pane_state(kind, "size", o.size, "int", true, at, o.size .. " = ui.opt(0) in the state: absent until a divider moves it")
+    if o.start == nil then
+      fail("N01", at, "ui." .. kind .. "(" .. q(key) .. ") size=" .. q(o.size) .. " has no start", "start = 340",
+           "none", "start = 340: where it is until the user drags it")
+    end
+  end
+end
+
+local function pane_key(kind, key, at)
+  if type(key) ~= "string" or not key:match("^[%a_][%w_]*$") then
+    fail("N01", at, "ui." .. kind .. "'s key is " .. describe(key), "a word: ui." .. kind .. "(\"side\", { ... }, function() ... end)", describe(key))
+  end
+end
+
+-- panes side by side ("row") or stacked ("col"): each child a ui.pane or a ui.panes, which holds
+-- its size (size= an optional int state, start= until the user drags it) or grows (grow = true);
+-- exactly one grows. A divider between two children is dragged by the user, and its let-go
+-- writes the sizes beside it into their states. The outermost panes may name focused=, an
+-- optional text state the engine writes with the key of the pane the keys reach (a press, a
+-- focus moved into it), and grown=, an optional text state holding the key of the pane grown
+-- over the others, absent while none is.
+function T.panes(dir, ...)
+  local at = where()
+  local args = table.pack(...)
+  local n = node("panes", at)
+  local from = 1
+  if type(args[1]) == "string" then pane_key("panes", args[1], at); n.o_key = args[1]; from = 2 end
+  local o, body = tail("panes", args, from, at)
+  if o ~= nil and type(o) == "table" and o.dir ~= nil then
+    fail("N01", at, "ui.panes takes its dir first", "ui.panes(\"row\", { ... }, body)", "dir in its props")
+  end
+  if o ~= nil and (type(o) ~= "table" or getmetatable(o) ~= nil) then check_opts("panes", o, at) end
+  if dir == nil then fail("N01", at, "ui.panes has no dir", "ui.panes(\"row\", { ... }, body), or \"col\"", "none") end
+  local props = {}
+  for k, v in pairs(o or {}) do props[k] = v end
+  props.dir = dir
+  n.o = check_opts("panes", props, at)
+  if n.o.min ~= nil then
+    fail("E00", at, "the C engine does not draw ui.panes' min yet", "min on a ui.pane", "min", "drop it")
+  end
+  sized("panes", n.o_key or "panes", n.o, at)
+  for _, p in ipairs({ "focused", "grown" }) do
+    if n.o[p] ~= nil then
+      pane_state("panes", p, n.o[p], "text", true, at, n.o[p] .. " = ui.opt(\"\") in the state: the engine writes a pane's key")
+      if n.up.kind == "pane" or n.up.kind == "panes" then
+        fail("N03", at, "ui.panes' " .. p .. " on panes inside panes", "focused and grown on the outermost ui.panes",
+             "panes in a ui." .. n.up.kind, "name them on the outermost ui.panes: pane focus and grow are the workspace's")
+      end
+    end
+  end
+  if n.o_key then n.o.key = n.o_key end
+  run_body(n, body)
+  return n
+end
+
+-- one pane of ui.panes: size= names an optional int state the engine writes when a divider beside
+-- it is let go (absent: start=), or grow = true takes what is left. min= is its least { w, h }, or
+-- by tab ({ VALUE = { w, h }, _ = { w, h } }: the largest of its offered tabs'). tabs= names an
+-- enum whose ui.switch is its body, labels= that enum's table; its header shows them, offered= a
+-- condition a value (a value whose condition fails has no tab; a pane left with none is not
+-- shown). head = false: no header, the body is the pane's whole rect.
+function T.pane(key, ...)
+  local at = where()
+  local n = node("pane", at)
+  pane_key("pane", key, at)
+  local o, body = tail("pane", table.pack(...), 1, at)
+  n.o = check_opts("pane", o, at)
+  local min = type(n.o.min) == "table" and n.o.min[1] == nil and next(n.o.min) ~= nil and n.o.min or nil
+  if n.o.min ~= nil and not min and not (#n.o.min == 2 and math.type(n.o.min[1]) == "integer" and math.type(n.o.min[2]) == "integer") then
+    fail("N01", at, "ui.pane(" .. q(key) .. ") min is " .. describe(n.o.min), "two ints, { w, h }, or a pair a tab", describe(n.o.min))
+  end
+  sized("pane", key, n.o, at)
+  if n.o.size == nil and not n.o.grow then
+    fail("N01", at, "ui.pane(" .. q(key) .. ") neither holds a size nor grows", "size and start, or grow", "neither",
+         "size = \"name\", start = 340; or grow = true on the one that takes the rest")
+  end
+  local ty = n.o.tabs and pane_state("pane", "tabs", n.o.tabs, "enum", false, at, n.o.tabs .. " = ui.enum(...) in the state")
+  if n.o.labels ~= nil and not LABELS[n.o.labels] then
+    fail("T02", at, "ui.pane(" .. q(key) .. ") has no label table " .. q(n.o.labels), "labels = the name of a ui.labels table",
+         q(n.o.labels), "ui.labels(\"" .. n.o.labels .. "\", { value = \"Word\", ... })")
+  end
+  for _, p in ipairs({ "offered", "min" }) do
+    local v = p == "min" and min or n.o.offered
+    if v ~= nil then
+      if not ty then
+        fail("N01", at, "ui.pane(" .. q(key) .. ") " .. p .. " by tab with no tabs", "tabs = an enum's name", "none",
+             p == "min" and "min = { 64, 48 }" or "shown = ...")
+      end
+      for x, w in pairs(v) do
+        if not ty.set[x] and not (p == "min" and x == "_") then
+          fail("N01", at, "ui.pane(" .. q(key) .. ") " .. p .. " names " .. describe(x) .. ", not a tab",
+               "one of " .. table.concat(ty.values, ", "), describe(x))
+        end
+        if p == "min" and not (type(w) == "table" and #w == 2 and math.type(w[1]) == "integer" and math.type(w[2]) == "integer") then
+          fail("N01", at, "ui.pane(" .. q(key) .. ") min holds " .. describe(w) .. " for " .. q(x), "two ints, { w, h }", describe(w))
+        end
+      end
+    end
+  end
+  n.o.key = key
+  if body then run_body(n, body) end
+  return n
+end
+
+-- the buttons the shown tab lends: a pane's header on the desk, the head row on a handheld
+function T.tools(key, ...)
+  local at = where()
+  local n = node("tools", at)
+  pane_key("tools", key, at)
+  local o, body = tail("tools", table.pack(...), 1, at)
+  n.o = check_opts("tools", o, at)
+  n.o.key = key
+  run_body(n, body)
+  return n
+end
+
+-- exactly one child of a ui.panes grows among the children shown together: one, or several each
+-- shown by a condition (the layout holds the rest)
+local function panes_grow(n)
+  if n.kind == "panes" then
+    local grow, always = {}, 0
+    for i, k in ipairs(n.kids) do
+      if k.o.grow or ((k.kind == "pane" or k.kind == "panes") and k.o.size == nil) then
+        grow[#grow + 1] = k.o.key or k.kind .. "#" .. (i - 1)
+        if k.o.shown == nil then always = always + 1 end
+      end
+    end
+    if #grow == 0 or always > 1 or (always > 0 and #grow > 1) then
+      fail("N07", n.at, "ui.panes has " .. #grow .. " children that grow", "exactly one that grows",
+           #grow > 0 and table.concat(grow, ", ") or "none", "exactly one grows; the others hold size = \"name\", start = N")
+    end
+  end
+  for _, k in ipairs(n.kids) do panes_grow(k) end
+  for _, c in pairs(n.built or {}) do panes_grow(c) end
+  if n.body then panes_grow(n.body) end
+  for _, c in pairs(n.cases or {}) do panes_grow(c) end
+end
+
 -- a rect the app draws itself: draw(x, y, w, h) is called inside each
 -- frame, with the cart's own verbs, and writes no state; a canvas that
 -- stands in a model's row (a rows list's body, or a table's child, which
@@ -2391,6 +2711,7 @@ local function build_page(p)
   building = nil
   if not ok then error(err, 0) end
   regions(root)
+  panes_grow(root)
   finish(root, p.def.name)
   p.root = root
   trace("build", p.def.name, "page (builds " .. T.stats.builds .. ")")
@@ -2542,6 +2863,84 @@ function T.cancel(key)
   end
 end
 
+-- a work: a step the engine runs once a frame while `due` holds, after the frame's input and
+-- paint; a step past its budget (ms) is counted in the trace's line for the run
+local WORK_OPTS = { budget = 1, unit = 1 }
+function T.work(name, fn, due, o)
+  local at = where()
+  no_build("ui.work", at)
+  if type(name) ~= "string" or not name:match("^[%a_][%w_]*$") then
+    fail("A09", at, "a work's name is " .. describe(name), "a word", describe(name), "ui.work(\"index\", step, \"busy\")")
+  end
+  if type(fn) ~= "function" then
+    fail("A09", at, "the work " .. q(name) .. "'s step is " .. describe(fn), "a function", describe(fn))
+  end
+  if HAS_DEBUG then
+    local info = debug.getinfo(fn, "u")
+    if info.isvararg or info.nparams ~= 0 then
+      fail("A02", at, "the work " .. q(name) .. "'s step takes " .. (info.isvararg and "..." or tostring(info.nparams)),
+           "a step that takes nothing", info.isvararg and "a vararg" or tostring(info.nparams), "function() ... end: a step reads state")
+    end
+  end
+  o = o or {}
+  if type(o) ~= "table" then fail("N01", at, "ui.work's options are " .. describe(o), "{ budget = 4 }", describe(o)) end
+  for k in pairs(o) do
+    if not WORK_OPTS[k] then fail("N01", at, "ui.work takes no option " .. q(k), "budget or unit", q(k)) end
+  end
+  local budget = o.budget == nil and 4 or o.budget
+  if math.type(budget) ~= "integer" or budget < 1 or budget > 16 then
+    fail("W02", at, "the work " .. q(name) .. "'s budget is " .. describe(budget), "an int of milliseconds, 1 to 16",
+         describe(budget), "budget = 4 (milliseconds, 1 to 16)")
+  end
+  check_unit("the work", name, o.unit, at)
+  claim(name, "work", at)
+  compile_cond(due, false, at)
+  WORKS[#WORKS + 1] = { name = name, fn = fn, due = due, budget = budget, unit = o.unit, at = at }
+end
+
+-- the clock a work's step is timed on, in ms
+local function clock_ms()
+  local t = type(time) == "function" and time() or nil
+  return type(t) == "number" and t * 1000 or 0
+end
+
+-- each live work whose due= holds: one step, as a handler; one trace line when a run of
+-- frames begins and one when it ends, not one a step
+local function run_works()
+  for _, w in ipairs(WORKS) do
+    if live(w) then
+      local run = w.run
+      if not cond(w.due) then
+        if run then
+          local wrote = sorted_keys(run.wrote)
+          trace("work", w.name, string.format("ended: %d steps over %d frames, %.1f ms, %d over budget; wrote %s",
+                                              run.steps, run.frames, run.ms, run.over,
+                                              #wrote > 0 and table.concat(wrote, ", ") or "nothing"))
+          w.run = nil
+        end
+      else
+        if not run then
+          run = { frames = 0, steps = 0, ms = 0.0, over = 0, wrote = {} }
+          w.run = run
+          trace("work", w.name, "due (" .. w.due .. "), budget " .. w.budget .. " ms a frame")
+        end
+        run.frames = run.frames + 1
+        local vers = {}
+        for k, v in pairs(VER) do vers[k] = v end
+        local t0 = clock_ms()
+        in_handler, TRACE_OFF = "work " .. w.name, true
+        local ok, e = pcall(w.fn)
+        in_handler, TRACE_OFF = nil, false
+        if not ok then error(e, 0) end
+        local ms = clock_ms() - t0
+        run.steps, run.ms = run.steps + 1, run.ms + ms
+        if ms > w.budget then run.over = run.over + 1 end
+        for k, v in pairs(VER) do if vers[k] ~= v then run.wrote[k] = true end end
+      end
+    end
+  end
+end
+
 -- a service reaches the app by posting a hook, run before the next frame
 function T.post(name, arg)
   local at = where()
@@ -2576,6 +2975,33 @@ T.sys = setmetatable({}, {
   __newindex = function(_, k) fail("S03", where(), "a write into ui.sys." .. tostring(k), "a read", "a write") end,
 })
 
+-- -- the keys ----------------------------------------------------------------------
+--
+-- ui.key(): the frame's key event, as a Python app's input carries it (its key_event): the
+-- code (the byte the key types with Shift applied and Ctrl not, else one of ui.F1 .. ui.END
+-- for a key that types none; 0 none), the modifiers held with it (ui.CTRL, ui.SHIFT, ui.ALT,
+-- ui.SUPER) and whether this tick is its press. ui.mods(): the modifiers held now. The run's
+-- moycore hands them (__moy_key); a build reads neither (B01).
+local KEYF = __moy_key
+__moy_key = nil
+T.CTRL, T.SHIFT, T.ALT, T.SUPER = 1, 2, 4, 8
+T.F1, T.LEFT, T.RIGHT, T.UP, T.DOWN, T.PGUP, T.PGDN, T.HOME, T.END =
+  0x101, 0x110, 0x111, 0x112, 0x113, 0x114, 0x115, 0x116, 0x117
+
+function T.key()
+  no_read_in_build("ui.key()", where())
+  if not KEYF then return 0, 0, false end
+  local ev, press = KEYF()
+  return ev & 0xFFFF, ev >> 16, press ~= 0
+end
+
+function T.mods()
+  no_read_in_build("ui.mods()", where())
+  if not KEYF then return 0 end
+  local _, _, mods = KEYF()
+  return mods
+end
+
 -- the page a site was on, by its title; an overlay's site names its overlay
 local function page_title(p)
   local t = p and p.root and render(p.root.a[1] or "") or ""
@@ -2604,6 +3030,8 @@ local function run_queue()
           trace("skip", a.name, "from " .. h.from .. " (when " .. a.when .. " is false)")
         elseif a.row and h.args.n == 0 then
           trace("skip", a.name, "from " .. h.from .. " (" .. a.row .. " holds no row)")
+        elseif not live(a) then
+          trace("skip", a.name, "from " .. h.from .. " (its unit " .. a.unit .. " is not shown)")
         elseif a.push then
           trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)))
           in_handler = a.name
@@ -2677,6 +3105,7 @@ function _draw()
   run_queue()
   BACK.frame(stack[#stack])
   run_queue()
+  run_works()
   if pmem then pmem(60, T.stats.builds); pmem(61, T.stats.frames); pmem(62, T.stats.handlers) end
 end
 
@@ -2738,8 +3167,8 @@ end
 -- clears it before a cart's own scripts run
 T._in = {
   T = T, V = V, VER = VER, DECL = DECL, ACTIONS = ACTIONS, ACTION_ORDER = ACTION_ORDER, LABELS = LABELS,
-  KEYMAP = KEYMAP, SYS = SYS, STOPS = STOPS, DERIVED = DERIVED, stack = stack, R = R,
-  BACK = BACK, ModelMT = ModelMT,
+  KEYMAP = KEYMAP, KEYS_ON = KEYS_ON, live = live, SYS = SYS, STOPS = STOPS, DERIVED = DERIVED, stack = stack, R = R,
+  BACK = BACK, ModelMT = ModelMT, PICS = PICS, BACK_PICS = BACK_PICS,
   fail = fail, q = q, show = show, trace = trace, lookup = lookup, render = render, cond = cond, truthy = truthy,
   frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, page_title = page_title,
   model_of = model_of, touched = touched, bump = function() GEN = GEN + 1 end,

@@ -85,7 +85,8 @@ class PadWatch:
     the pad kind (Workstation.input_joined: its focus and its keys show, and
     the play sheet's SAME SCREEN counts it); one that goes is let go
     (input_left), the "ble" source back to the kind the board gave it. A
-    frame with no change reads two ints."""
+    frame with no change reads two ints, and while Settings' USB gamepad is
+    on, its port (`UsbGamepad.watch`, the status line) three more."""
 
     SOURCES = ((1, "usbpad"), (2, "usbpad2"), (4, "blepad"), (8, "blepad2"), (16, "ble"))
 
@@ -94,9 +95,13 @@ class PadWatch:
         self.usb_pads = usb.pads if usb is not None else None
         self.ble_pads = getattr(ble, "pads", None)
         self.ble_kind = (getattr(ws, "input_kinds", None) or {}).get("ble")
+        self.gamepad = getattr(ws, "usb_gamepad", None)
         self.was = 0
 
     def __call__(self):
+        gp = self.gamepad
+        if gp is not None and gp.on and gp.watch():
+            self.ws.request_frame()
         m = self.usb_pads() if self.usb_pads is not None else 0
         if self.ble_pads is not None:
             m |= self.ble_pads() << 2
@@ -114,12 +119,15 @@ class PadWatch:
 
 
 def start_usb_input(ws, _census):
-    """The console's own USB keyboards and mice (#10): the board's USB host
-    (native/p4/moy_usb) started with no holder, its HID reports the kernel
+    """The console's own USB keyboards, mice and pads (#10): the board's USB
+    host (native/moy_usb) started with no holder, its HID reports the kernel
     table's "usbhid" source, which the kernel's frame takes. `ws.usb_input`
     is the driver module, or None where the image has no USB host -- the
     lever ABSENT, never off. A host that does not start (the USB drive has
-    the port) starts when the drive lets it go."""
+    the port) starts when the drive lets it go. Where the host's port is the
+    dev channel's (an S3, `moy_usb.dev_port()`), nothing starts here:
+    `ws.usb_gamepad` is Settings' USB gamepad, which runs the host while it
+    is on (runtime/system/usb_gamepad.py)."""
     ws.usb_input = None
     ws.pad_watch = None
     try:
@@ -129,5 +137,10 @@ def start_usb_input(ws, _census):
     if not moy_usb.present():
         return
     ws.usb_input = moy_usb
+    if moy_usb.dev_port():
+        from usb_gamepad import UsbGamepad
+        ws.usb_gamepad = UsbGamepad(moy_usb)
+        _census("usb gamepad")
+        return
     moy_usb.console(True)
     _census("usb input")

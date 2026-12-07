@@ -171,6 +171,7 @@ class EditorApp:
         # interaction and on every hard exit -- and the same exposure: one
         # frame, since `ws.defer` drains at that frame's own tail.
         self._pending = []
+        self._code_seen = None          # `_code_is_src`'s last: (editor, edits, source, same)
         # E-02: a map, scene or code edit waits for the next Play (the run
         # reads its own map and scenes, `ProjectStore.play_world`); Restart
         # wears a dot while one made during the playtest waits. A scene or
@@ -951,6 +952,8 @@ class EditorApp:
         if tab == "grow":
             self.grow_junior()
             return True
+        if tab == "help":
+            return self.help()
         self.zone_opened = tab in _OPENS
         if tab == "cards":
             ws.text.open_menu()
@@ -1025,6 +1028,45 @@ class EditorApp:
                 out.append((self._HEAD_TAB.get(c[2], c[2]), c[5], c[0]))
         return out
 
+    def help(self):
+        """The Handbook (runtime/apps/handbook_app.py) on the page for the tab
+        in front: the desk head row's "?", the system menu's HANDBOOK row
+        (`SystemMenuUI._sysmenu_items`) and F1. In Code the verb under the caret
+        where it has a page, else the tab's chapter. On the desk it docks
+        beside the panes (`EditorDesk.open_book`); on a handheld it opens over
+        the Editor, its Back coming back to it."""
+        ws = self.ws
+        app = ws.app("handbook")
+        if app is None:
+            return False
+        tab = self.tab
+        desk = self._desk()
+        if desk is not None:
+            import editor_panes
+            row = editor_panes.CONTENTS.get(desk.tab_of(desk.focused()[0]))
+            if row is not None and row[2] is not None:
+                tab = row[2]
+        pid = None
+        ed = ws.editor
+        if tab == "code" and ed is not None:
+            pid = app.book_verb(app.word_at(ed.lines[ed.row], ed.col))
+        if pid is None:
+            pid = app.page_for_tab(tab)
+        if desk is not None:
+            return desk.open_book(pid)
+        if not ws.spine.open_app(app):
+            return False
+        app.show(pid, back=self._from_book)
+        return True
+
+    def _from_book(self):
+        """Back past the Handbook's page a "?" opened: the Editor, on the tab
+        it left."""
+        ws = self.ws
+        ws.leave_surface("handbook")
+        ws.frame_state.dirty = True
+        ws.wm.goto("menu")
+
     def open_zone_tab(self, name):
         """What the head row's actions ask: a tab, a desk workspace
         ("ws:KEY"), undo, redo, play, restart or stop."""
@@ -1033,7 +1075,7 @@ class EditorApp:
     def head_sync(self):
         """The console's values the head row shows, written into its state
         (before each of its passes: a strip drawn, a tap, the bar's keys)."""
-        self._head_zone.engine.run(self._head_write)
+        self._head().engine.run(self._head_write)
 
     def _head_write(self):
         import editor_ui
@@ -1157,7 +1199,8 @@ class EditorApp:
         buffer through it, so an undo/redo leaves a changed document flagged
         clean. Code therefore compares content against the last persisted source
         (moy_carts.save_code keeps cart["src"] in step) -- an O(n) compare of a
-        few KB, nothing next to the flash write it guards (#154)."""
+        few KB, nothing next to the flash write it guards (#154), made again
+        only once the lines or the source changed (`_code_is_src`)."""
         if tab in THEME_TABS:
             return self.theme is None or self.theme.clean()
         ws = self.ws
@@ -1171,7 +1214,7 @@ class EditorApp:
             cart = ws.cart
             if ed is None or not cart:
                 return False
-            return (ed.text() == cart.get("src")
+            return (self._code_is_src(ed, cart.get("src"))
                     and _quiet(proj._code_history() if proj is not None else None))
         if tab == "paint":
             sh = ws.sheet
@@ -1183,16 +1226,16 @@ class EditorApp:
                     and _quiet(proj._map_history() if proj is not None else None))
         if tab == "blocks":
             # ...and the scene its workspace edits beside it, which its commit saves
-            blk = getattr(getattr(ws, "block_ui", None), "blocks_ed", None)
-            se = getattr(getattr(ws, "scene_ui", None), "sceneedit", None)
+            blk = getattr(ws.built("block_ui"), "blocks_ed", None)
+            se = getattr(ws.built("scene_ui"), "sceneedit", None)
             return (blk is not None and not getattr(blk, "dirty", True)
                     and not getattr(se, "dirty", False))
         if tab == "scene":
-            se = getattr(getattr(ws, "scene_ui", None), "sceneedit", None)
+            se = getattr(ws.built("scene_ui"), "sceneedit", None)
             return (se is not None and not getattr(se, "dirty", True)
                     and _quiet(proj._scene_history() if proj is not None else None))
         if tab == "music":
-            me = getattr(getattr(ws, "music_ui", None), "musicedit", None)
+            me = getattr(ws.built("music_ui"), "musicedit", None)
             return (me is not None and not getattr(me, "dirty", True)
                     and _quiet(proj._music_history() if proj is not None else None))
         if tab == "cards":
@@ -1204,6 +1247,18 @@ class EditorApp:
             return (dict(proj.config) == dict(proj.cart.get("cfg") or {})
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
+
+    def _code_is_src(self, ed, src):
+        """Whether the Code tab's lines are `src`, the persisted source: the
+        compare a switch and every commit path ask, kept while the editor's
+        lines (its `edits`, which every change to them counts) and the
+        source object are the ones it was made for."""
+        k = self._code_seen
+        if k is not None and k[0] is ed and k[1] == ed.edits and k[2] is src:
+            return k[3]
+        same = ed.text() == src
+        self._code_seen = (ed, ed.edits, src, same)
+        return same
 
     def commit_later(self, tab):
         """Owe `tab` a commit instead of taking it now (#154).
@@ -1246,6 +1301,13 @@ class EditorApp:
                 wrote = True
         if wrote:
             self.ws.mark_dirty()      # a commit may move what the Editor shows
+
+    def release(self):
+        """The Editor was left with its workspace (`Workstation.release_editor`):
+        it lets go of the project and of its head row's page, which the next
+        visit makes again (`bar_zone`)."""
+        self.project = None
+        self._head_zone = None
 
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the

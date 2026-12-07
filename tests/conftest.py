@@ -35,6 +35,7 @@ import importlib.abc
 import importlib.machinery
 import os
 import sys
+import tempfile
 
 import pytest
 
@@ -45,8 +46,10 @@ os.environ["MOYBYTE_TIMINGS"] = os.devnull
 # A host run holds no board: the sessions its tools take (tools/board_session.py)
 # lock files of their own, never a board a pass on this machine is holding.
 if not os.environ.get("MOYBYTE_GLASS_BOARD"):
-    import tempfile
     os.environ["MOYBYTE_SESSION_DIR"] = tempfile.mkdtemp(prefix="moy-sessions-")
+# A pack a test builds goes to a store of its own, never the machine's
+# console store (tools/packsrv) that answers the boards' mirrors.
+os.environ["MOYBYTE_CONSOLE_STORE"] = tempfile.mkdtemp(prefix="moy-console-")
 # ONE repo-root sys.path insert for the whole suite (2026-08-18). 83 test
 # files each carried the same four-line header for this; pytest imports
 # conftest before collecting any of them, so this is the only copy now. Test

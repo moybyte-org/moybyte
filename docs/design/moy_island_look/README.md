@@ -109,13 +109,13 @@ Every visual effect in `index.html` maps directly to integer indexed operations 
   - `moys_jump_tiles.png`, `props_sheet.png`
 - `screenshot_desk.png` — `1020×600` (exact 3× integer of `340×200`), verified 0 pixels outside `MOY64`.
 - `screenshot_tdeck.png` — `320×240` (1× native), verified 0 pixels outside `MOY64`.
-- `review_pass1.md` — independent composition and story art review for Pass 1.
+- `review_pass1.md` (archived, `docs/history/moy_island_reviews_2026-12/look_review_pass1.md`) — independent composition and story art review for Pass 1.
 
 ---
 
 ## Pass 1 (Composition, Story & Parallax Fixes)
 
-Summary of findings from `docs/design/moy_island_look/review_pass1.md` and owner notes addressed in Pass 1:
+Summary of findings from `docs/history/moy_island_reviews_2026-12/look_review_pass1.md` and owner notes addressed in Pass 1:
 
 - **Depth-plane parallax sway (owner):** Kept gentle camera sway and grouped layers into 6 real depth planes (`06_castle_hill`, `07_game_machine`, and `08_moy` share `(0.88, 0.34)`; `01_sky` and `02_sun` share `(0.05, 0.03)`), eliminating sliding between walls, hill, machine, stool, and Moy.
 - **Hub Time of Day policy (owner, 2026-12-03):** Recorded the story-vs-hub lighting decision above and switched the viewer selector to `Morning`, `Day`, `Evening`, `Night` (with sleeping Moy + `z Z` and lit castle/gatehouse/theatre windows at night).

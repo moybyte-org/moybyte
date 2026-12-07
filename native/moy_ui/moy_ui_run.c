@@ -143,6 +143,10 @@ static int32_t s_rep, s_keyrep;            // moy_ui_run_steps', likewise
 static int s_taken;                        // moy_ui_run_keys_taken's, likewise
 static int32_t s_pad;                      // moy_ui_run_pad's, likewise
 static int32_t s_role[2];                  // the frame's role keys (moy_ui_run_role_keys)
+static int (*s_hint_fn)(void *, char *, size_t);  // moy_ui_run_hinter's
+static void *s_hint_e;
+static uint32_t s_hint_serial;
+static char s_hints[256];                  // moy_ui_run_hints' answer
 
 static moy_ui_ctx_t *run_ctx(const void *target) {
     const moy_canvas *c = (const moy_canvas *)target;
@@ -272,6 +276,34 @@ static moy_ui_ctx_t *run_ctx_now(void) {
 const char *moy_ui_run_page_title(void) {
     moy_ui_ctx_t *c = run_ctx_now();
     return c == NULL ? NULL : moy_ui_api_page_title(c);
+}
+
+void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e) {
+    s_hint_fn = fn;
+    s_hint_e = e;
+    s_hint_serial = s_serial;
+}
+
+const char *moy_ui_run_hints(void) {
+    if (run_ctx_now() == NULL) {
+        return NULL;
+    }
+    s_hints[0] = 0;
+    if (s_hint_fn == NULL || s_hint_e == NULL || s_hint_serial != s_serial) {
+        return s_hints;
+    }
+    int n = s_hint_fn(s_hint_e, s_hints, sizeof s_hints - 1);
+    if (n <= 0 || (size_t)n >= sizeof s_hints) {
+        s_hints[0] = 0;
+        return s_hints;
+    }
+    for (int i = 0; i < n; i++) {
+        if (s_hints[i] == 0) {
+            s_hints[i] = '\n';
+        }
+    }
+    s_hints[n] = 0;
+    return s_hints;
 }
 
 int moy_ui_run_typing(void) {

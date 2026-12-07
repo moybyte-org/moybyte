@@ -123,7 +123,9 @@ _KINDS = {"page": 1, "group": 2, "label": 3, "info": 4, "link": 5, "button": 6, 
 # `tools` that lends its row (`lend=`) stands on any page, drawn at the site it lends to
 _PLACED_KINDS = ("tools", "row", "status", "text_editor", "panes", "pane", "slot", "panel", "lent")
 _PANE_KINDS = ("panes", "pane")
-_HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",)}
+# the props a node's lowering passes over: a list's model and a dialog's buttons are its head, and a
+# page's arg= is the front end's (`uitree.Builder.page_arg`)
+_HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",), "page": ("arg",)}
 _KIND_NAMES = dict((v, k) for k, v in _KINDS.items())
 _KIND_NAMES[len(_KINDS) + 1] = "cycle"          # UIT_KINDS: a seg of the cycle look
 _BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints")       # a two-way control: bound to the state of its key
@@ -263,7 +265,6 @@ class CEngine(Engine):
             self._docs = {}
             self._drawing = False
             self._classes_b = -1     # the size classes' bits `classes` holds (`paint`)
-            self._pic_of, self._pic_wh = {}, {}     # an image's text -> its Pic; a node -> its tile's size
             self._bind()            # the module's state holds this engine's values before any is pushed
             if not self._load(x):
                 self._declare()
@@ -306,6 +307,7 @@ class CEngine(Engine):
         """The store let go whole: the next open makes and builds it again."""
         Engine.forget(self)
         x, self._x = self._x, None
+        self.pics = None            # the store's picture body goes with it
         if x is not None:
             x.free()
         self._lowered, self._shut, self._draws = None, False, {}
@@ -419,10 +421,16 @@ class CEngine(Engine):
     # -- state across the line --------------------------------------------------
 
     def _value(self, name):
+        """A state's value, a derive's computed as this app's (its size
+        class, @desk, is the app's): pushed from a commit, an open or a frame."""
         st = self.s
-        if name in st._derive:
+        if name not in st._derive:
+            return st._v[name]
+        was, S._NOW.app = S._NOW.app, self
+        try:
             return st._derive[name]()
-        return st._v[name]
+        finally:
+            S._NOW.app = was
 
     def _push(self, name):
         x, st = self._x, self.s
@@ -621,12 +629,14 @@ class CEngine(Engine):
         while self.root is None:        # again where the shown= handler pushes or pops
             self._build()
             shown = self.root.l.get("shown") if self.shown_due else None
+            arg = self.root.l.get("arg")
             self.shown_due = False
             self.lower(self.root)
             self.root = LOWERED
             self._lowered = self.pages[-1]
             for name in self._docs:
                 self._push_doc(name, self.s._v[name])     # the fields the lowered page reads
+            self.page_arg(arg)          # the row its push handed, before its shown= reads it
             if shown is not None:       # a page pushed or shown again by Back: before the frame draws it
                 self.run_action(shown, (), "the page shown")
 
@@ -916,44 +926,16 @@ class CEngine(Engine):
             return self.th
         return Engine.query(self, name, *a)
 
-    def _pic(self, node, pic, r):
-        """A card's or a picture's image (`uit_on_pic`): with no tile, 0 where
-        the picture is not decoded at the size the node's unfocused tile last
-        had (a carousel's tile: the size it names, its centre's), else its gen
-        (which moves with its pixels, a put's); with one, drawn there clipped,
-        its corners rounded where it names a radius, or owed to the idle step."""
-        p = self._pic_of.get(pic)
-        if p is None:
-            kind, _c, key = pic.partition(":")
-            p = self._pic_of[pic] = S.Pic(kind, key)
-        wh = self._pic_wh.get(node)
-        pics = self.pics
-        if r is None:
-            return pics.gen_of(p) + 1 if wh is not None and pics is not None and pics.state(p, wh[0], wh[1]) == "shown" else 0
-        if pics is None:
-            import uitree_pics
-            cv = self.cv
-            pics = self.pics = uitree_pics.PicEngine(self, self.files, getattr(cv, "swapped565", False),
-                                                     uitree_pics.budget_for(cv.w, cv.h),
-                                                     getattr(self, "covers", None))
-        if r[8] & 2:
-            if wh is None or wh[0] != r[10] or wh[1] != r[11]:
-                wh = self._pic_wh[node] = (r[10], r[11])
-        elif not r[8] and (wh is None or wh[0] != r[2] or wh[1] != r[3]):
-            wh = self._pic_wh[node] = (r[2], r[3])
-        got = pics.peek(p, wh[0], wh[1]) if wh is not None else pics.peek(p, r[2], r[3])
-        if got is not None:
-            cv = self.cv
-            cv.clip(r[4], r[5], r[6], r[7])
-            self.pics.draw(cv, got, r[0], r[1], r[2], r[3], r[9])
-            cv.clip()
-        return got is not None
-
     def bind_draws(self, x):
-        """Hand store `x` the front end's draws: a canvas's and the pictures
-        (the host's own, `pictures`, where it has them)."""
+        """Hand store `x` the front end's draws: a canvas's, and the pictures:
+        the C picture body over this front's sources (`uitree_pics`), or the
+        host's own (`pictures`) where it has them."""
         x.on_draw(self._draw)
-        x.on_pic(self._pic if self.pictures is None else self.pictures)
+        if self.pictures is None:
+            import uitree_pics
+            self.pics = uitree_pics.PicEngine(self, x, self.files, getattr(self, "covers", None))
+        else:
+            x.on_pic(self.pictures)
         self._drawing = True
 
     def carousel(self, out):
@@ -1040,7 +1022,7 @@ class CEngine(Engine):
             self._resume()
         self._ready()
         if self.pics is not None:
-            self.pics.begin_frame()
+            self.pics.begin_frame(cv)
         x = self._x
         if self.want_focus is not None:
             w, at, self.want_focus, self.focus_at = self.want_focus, self.focus_at, None, None
@@ -1051,12 +1033,8 @@ class CEngine(Engine):
         cb = (4 if desk else 0) | (2 if content[2] * 3 > content[3] * 4 else 0) | (1 if self.input == "touch" else 0)
         if cb != self._classes_b:
             self._classes_b, self.classes = cb, _CLASSES[cb]
-            was, S._NOW.app = S._NOW.app, self
-            try:
-                for name in self.s._derive:     # a derive over a system value (@desk) reads them
-                    self._push(name)
-            finally:
-                S._NOW.app = was
+            for name in self.s._derive:     # a derive over a system value (@desk) reads them
+                self._push(name)
         t = _D.UI_TARGET
         x.set_unit(self.unit)
         x.set_scale(self.scale or _lb.scale(fs))
@@ -1199,6 +1177,13 @@ class CEngine(Engine):
     def dialog_shown(self):
         return self._visiting() and self._x.dialog() >= 0
 
+    def takes_char(self, ch):
+        """Whether typed byte `ch` runs an action of the page now: one whose
+        `chars=` holds it, offered, no dialog up (the engine's `letter`).
+        A page's `chars="\\b"` is how it takes Backspace, which is back
+        elsewhere (`InputRouter._backspace`)."""
+        return self._visiting() and self._x.letter(ch) >= 0
+
     def _focus_key(self):
         """The id focus is on after the last frame ("" none): the engine's."""
         return self._x.focused() if self._visiting() else ""
@@ -1279,6 +1264,26 @@ class CEngine(Engine):
             return ()
         t = self._x.hints()
         return tuple(t.split("\0")[:-1]) if t else ()
+
+    def pad_roles(self):
+        """The band's X and Y as ((words, run), ...) (`Layer.pad_roles`)."""
+        return tuple((w, lambda b=bit: self.pad_press(b)) for w, bit in _D.pad_roles(self.hints()))
+
+    def pad_press(self, bits):
+        """A pad's X (PAD_X) or Y pressed on the page, as its keys take
+        them: the role's action runs now, as one commit (`role`'s way)."""
+        if not self._visiting():
+            return False
+        self._bind()
+        if not self._x.role_keys(bits, 0):
+            return False
+        self._drain()
+        q, self.q = self.q, []
+        for act, args, src in q:
+            self.run_action(act, args, src)
+        S.commit(self)
+        self._damage.all()
+        return True
 
     def _canvas_at(self, key, model, px, py):
         """(rect, row) of canvas `key` the last frame drew under (px, py),
@@ -1402,16 +1407,19 @@ class CEngine(Engine):
     def fits(self):
         """The texts the last frame drew, as the toolkit measured and fitted
         them (`uit_fits`, armed by `_x.fits_on`): one (id, kind, how, x, y,
-        w, room, text) a text, `id` the node's ("" the page's own), `how`
-        moy_ui.h's MOY_UI_FIT_* (0 whole, 1 cut with an ellipsis, 2 cut bare)
-        and `room` -1 where the toolkit fitted it to none."""
+        w, h, clip, room, text) a text, `id` the node's ("" the page's own),
+        `how` moy_ui.h's MOY_UI_FIT_* (0 whole, 1 cut with an ellipsis, 2 cut
+        bare), `h` the rows its ink may reach down from `y`, `clip` (x0, y0,
+        x1, y1, ends excluded) what it drew under and `room` -1 where the
+        toolkit fitted it to none."""
         if not self._visiting():
             return []
         out = []
         for r in self._x.fits().split("\x1e")[:-1]:
-            f = r.split("\x1f", 7)
+            f = r.split("\x1f", 12)
             out.append((f[0], _KIND_NAMES[int(f[1])] if f[1] != "0" else "page", int(f[2]), int(f[3]),
-                        int(f[4]), int(f[5]), int(f[6]), f[7]))
+                        int(f[4]), int(f[5]), int(f[6]), (int(f[7]), int(f[8]), int(f[9]), int(f[10])),
+                        int(f[11]), f[12]))
         return out
 
     def dump(self):
@@ -1462,6 +1470,7 @@ class CEngine(Engine):
             self.pages.pop()
             self.root = None
             self.shown_due = True
+            self.arg_due = "back"
             back_to = self.openers.pop() if getattr(self, "openers", None) else None
             self.want_focus = back_to
             was, S._NOW.app = S._NOW.app, self

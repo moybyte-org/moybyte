@@ -487,7 +487,7 @@ class ProjectStore:
                 lambda: ws.carts_store.save_code(self.cart, src, force, name))
             _t_write = _ticks_diff(_ticks_ms(), _t0)
             if status == ws.carts_store.SAVE_BAD_SYNTAX:
-                ws.cart_error = "Could not save -- " + str(smsg)
+                ws.cart_error = "Can't save: " + str(smsg)
                 return False
             parsed = status == ws.carts_store.SAVE_OK
             if ws.editor is not None:
@@ -539,7 +539,7 @@ class ProjectStore:
             return True
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
-            ws.cart_error = "Could not save -- " + txt
+            ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
             return False
 
@@ -569,7 +569,7 @@ class ProjectStore:
             return True
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
-            ws.cart_error = "Could not save " + what + " -- " + txt
+            ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)
             return False
 

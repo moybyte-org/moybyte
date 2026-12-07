@@ -400,10 +400,7 @@ class Home:
             ws.paint = None
             if _editor_app is not None:
                 _editor_app._drop_theme()  # never carry the theme mode home
-            for _ui in ("map_ui", "scene_ui", "block_ui"):
-                _ui = ws.built(_ui)        # one never built is fresh already
-                if _ui is not None:
-                    _ui.reset()
+            ws.release_editor()
         ws.wm.goto(ws.wm.root_kind())   # this mode's root, everything above it gone
         if not keep:
             ws.run.project.cart = None
@@ -546,6 +543,7 @@ class Home:
         g = cls(items, ws.layout, NAMES)
         if search:
             g.searching = self.search_open
+            g.query_for = self.search_text
         # The "+ New" card draws the live icon set's plus (iconsets.plus).
         g.icon_spec = ws.icon_spec
         g.cover_for = ws.covers.cover_for
@@ -676,6 +674,10 @@ class Home:
         being typed."""
         ws = self.ws
         return bool(ws.search_query or ws.search_typing)
+
+    def search_text(self):
+        """The home's search query, "" none."""
+        return self.ws.search_query
 
     def open_search(self):
         """Enter the launcher search box (≡ -> SEARCH, #105): capture ASCII

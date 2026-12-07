@@ -274,10 +274,16 @@ static mp_obj_t face_moy_net_wifi_forget(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_wifi_forget_obj, face_moy_net_wifi_forget);
 
+static mp_obj_t face_moy_net_wifi_link(void) {
+    return mp_obj_new_int(moy_wifi_link());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_wifi_link_obj, face_moy_net_wifi_link);
+
 #define MOY_FACE_MOY_NET_ROWS_WIFI \
     { MP_ROM_QSTR(MP_QSTR_wifi_off), MP_ROM_PTR(&face_moy_net_wifi_off_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wifi_disconnect), MP_ROM_PTR(&face_moy_net_wifi_disconnect_obj) }, \
-    { MP_ROM_QSTR(MP_QSTR_wifi_forget), MP_ROM_PTR(&face_moy_net_wifi_forget_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wifi_forget), MP_ROM_PTR(&face_moy_net_wifi_forget_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_wifi_link), MP_ROM_PTR(&face_moy_net_wifi_link_obj) },
 #else
 #define MOY_FACE_MOY_NET_ROWS_WIFI
 #endif
