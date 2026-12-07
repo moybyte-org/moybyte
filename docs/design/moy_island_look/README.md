@@ -329,6 +329,8 @@ It drives `index.html` in headless Chrome (one session for the whole film) at th
 
 A sheet stays under 1600 px wide and splits into `strip_1.png`, `strip_2.png`… past 1800 px tall. `OUTDIR/index.md` lists each shot's start, length, holds, beats and files with the script headings it answers to, and `OUTDIR/film_contact.png` holds one mid-beat frame per shot. The sheets carry no sound and only the 12 fps samples of the viewer's continuous playback.
 
+The draw list is `MOY_SCENE.renderTraced(t, {ops: true})`: the frame as the ordered things composed into each buffer it draws (clears, keyed images, rects, lines, circles, and the mirror and ×2 passes that carry one buffer onto another), each character frame and prop as the cell it draws, each background or layer loop as the image it reads (learned over a first pass, `{learn: true}`, from the `dlLayers` markers round those loops). Whatever else changes a pixel is an effect, named by its function and lines or by a `dlMark` in its code. With the list off the wrappers call what they wrap and nothing else, so the picture is the same. `tools/island_convert.py` turns it into images and a `scene.json`, and `--verify` rebuilds every frame from those alone and lays each pixel it gets wrong on the effects that drew it.
+
 The sound is `AnimaticAudio`'s cue list in `index.html`: each cue of Shots 01–06 is placed on its picture event's frame from the constants the pictures are drawn from. `MOY_SCENE.cues()` lists every cue's film time and label, and `MOY_SCENE.renderMix(sampleRate)` renders the whole mix through an `OfflineAudioContext` (a mono `AudioBuffer`, the same graph and cues as playback, its noise a fixed sequence), so the mix can be written to a WAV and measured in headless Chrome.
 
 ---

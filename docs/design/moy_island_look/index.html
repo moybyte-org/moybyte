@@ -1360,6 +1360,7 @@
   let traceLog = null;
   function traceMove(src, dst, kind, k = 0) {
     if (traceLog) traceLog.moves.push({ src, dst, kind, k });
+    if (DL.on && !DL.learn && !DL.dry) dlMove(src, dst, kind, k);
   }
   function drawChar(fb, vpW, vpH, name, size, pose, fi, ax, ay, opts = {}) {
     const ent = CHARS[name][size];
@@ -1419,6 +1420,362 @@
     return drawChar(fb, vpW, vpH, name, size, beat.pose, beat.fi, ax + (o.dx || 0) * (opts.scale || 1),
       ay + (o.dy || 0) * (opts.scale || 1), { ...opts, flip: o.flip !== undefined ? o.flip : opts.flip });
   }
+
+  // The draw list (tools/island_convert.py, through MOY_SCENE.renderTraced(t, {ops: true})): each frame as
+  // the ordered things composed into each buffer it draws (a "surface": the frame, the cut-in's and the
+  // inside mirror's buffers): clears, keyed images (a character frame or a prop as the cell it draws; a
+  // background or layer as the image its loop reads, learned over a first pass, {learn: true}), filled and
+  // outlined rects, lines, circles, and the passes that carry one buffer onto another. Whatever else
+  // changes a surface's pixels is logged as an effect ("fx": the pixels, and the function and script lines
+  // that changed them), as is a layer pixel that differs from its learned image. The wrappers below call
+  // the function they wrap and nothing else while the list is off; on, they read and never write a pixel.
+  const DL = { on: false, learn: false, dry: false, depth: 0, w: 0, h: 0, surf: new Map(), ops: [],
+               scopes: [], imgs: new Map(), tags: new Map(), newImgs: [], layers: new Map(), pending: null, names: null };
+  const dlNativeFill = Uint8Array.prototype.fill, DL_M = 32;
+  function dlSurf(buf, w, h) {
+    let s = DL.surf.get(buf);
+    if (!s) {
+      s = { id: DL.surf.size, w, h, buf, cp: buf.slice() };
+      DL.surf.set(buf, s);
+    }
+    return s;
+  }
+  // The innermost frame of the stack that is not the list's own: {fn, line} (line in the running script).
+  function dlSite() {
+    const st = new Error().stack.split("\n");
+    for (let i = 1; i < st.length; i++) {
+      const m = /at (?:(\S+) )?\(?[^()]*:(\d+):\d+\)?$/.exec(st[i].trim());
+      if (!m || /(^|\.)dl[A-Z]/.test(m[1] || "")) continue;
+      return { fn: m[1] || "", line: +m[2] };
+    }
+    return { fn: "", line: 0 };
+  }
+  // A surface's pixels changed since its checkpoint, as [start, length, ...], the checkpoint brought up to
+  // date; runs.h hashes where they are and what they hold.
+  function dlDiff(s) {
+    const a = s.buf, b = s.cp, n = a.length;
+    if (!s.a32) { s.a32 = new Uint32Array(a.buffer, a.byteOffset, n >> 2); s.b32 = new Uint32Array(b.buffer, 0, n >> 2); }
+    const a32 = s.a32, b32 = s.b32;
+    let runs = null;
+    const diff = (j) => {
+      if (a[j] === b[j]) return;
+      if (runs && runs[runs.length - 2] + runs[runs.length - 1] === j) runs[runs.length - 1]++;
+      else (runs || (runs = [])).push(j, 1);
+      b[j] = a[j];
+    };
+    for (let w = 0; w < a32.length; w++) if (a32[w] !== b32[w]) for (let j = w * 4; j < w * 4 + 4; j++) diff(j);
+    for (let j = a32.length * 4; j < n; j++) diff(j);
+    if (runs) runs.h = dlHash(runs, a);
+    return runs;
+  }
+  function dlHash(runs, buf) {
+    let h = 2166136261;
+    for (let r = 0; r < runs.length; r += 2) {
+      for (let j = runs[r]; j < runs[r] + runs[r + 1]; j++) h = Math.imul(Math.imul(h ^ j, 16777619) ^ buf[j], 16777619);
+    }
+    return h >>> 0;
+  }
+  // Log what changed every surface since the last thing logged, as effects of the innermost function
+  // wrapped below, between its last call out (a) and this one (b; 0 at its end).
+  function dlBoundary(end = false) {
+    const site = end ? null : dlSite();
+    const sc = DL.scopes[DL.scopes.length - 1];
+    for (const s of DL.surf.values()) {
+      const runs = dlDiff(s);
+      if (runs) DL.ops.push({ op: "fx", s: s.id, fn: sc ? sc.name : (site ? site.fn : ""), a: sc ? sc.last || 0 : 0, b: site ? site.line : 0,
+                               mark: sc && sc.mark, h: runs.h, runs });
+    }
+    if (sc) sc.mark = null;
+    if (sc && site) sc.last = site.line;
+  }
+  function dlDry(f) {
+    const tl = traceLog;
+    traceLog = null;
+    DL.dry = true;
+    try { f(); } finally { DL.dry = false; traceLog = tl; }
+  }
+  // An image's id, by its content: a new one is listed in DL.newImgs.
+  function dlImage(kind, tag, w, h, data) {
+    let key = kind + ":" + w + "x" + h + ":";
+    for (let i = 0; i < data.length; i += 4096) key += String.fromCharCode.apply(null, data.subarray(i, i + 4096));
+    let id = DL.imgs.get(key);
+    if (id === undefined) {
+      const k = DL.tags.get(tag) || 0;
+      DL.tags.set(tag, k + 1);
+      id = k ? tag + "~" + (k + 1) : tag;
+      DL.imgs.set(key, id);
+      DL.newImgs.push({ id, kind, w, h, data });
+    }
+    return id;
+  }
+  // The cell a blit draws: f(scratch) draws it at (0, 0) of a w x h scratch with the list off.
+  function dlCell(w, h, f) {
+    const cell = new Uint8Array(w * h);
+    dlNativeFill.call(cell, TRANSP);
+    dlDry(() => f(cell));
+    return cell;
+  }
+  function dlName(sheet) {
+    if (!DL.names) DL.names = new Map(Object.entries(assets).map(([f, a]) => [a, f.replace(/\.png$/, "")]));
+    return DL.names.get(sheet) || "sheet";
+  }
+  function dlOp(fn, describe) {
+    return function dlOpCall(...a) {
+      if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return fn.apply(this, a);
+      const s = dlSurf(a[0], a[1], a[2]);
+      dlBoundary();
+      DL.depth++;
+      let r;
+      try { r = fn.apply(this, a); } finally { DL.depth--; }
+      const op = describe(a, r);
+      if (op) {
+        op.s = s.id;
+        DL.ops.push(op);
+        s.cp.set(s.buf);
+      }
+      return r;
+    };
+  }
+  function dlScope(name, fn) {
+    return function dlScopeCall(...a) {
+      if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return fn.apply(this, a);
+      dlBoundary();
+      DL.scopes.push({ name, last: 0 });
+      try { return fn.apply(this, a); } finally { dlBoundary(true); DL.scopes.pop(); }
+    };
+  }
+  // A background or layer loop over [X0, X1) x [Y0, Y1) of buf composing the layers `specs`, bottom first,
+  // each [id, kind, dx, dy, keyImg]: an image the size of the world and DL_M round it (what a loop clamped to
+  // the world's edge drew past it), whose pixel (floor((x + dx) / sc), floor((y + dy) / sc)) (world coordinates)
+  // is what the loop writes at (x, y) where no layer above it does; keyImg's TRANSP pixels (at the same
+  // place, clamped to the world as the loops clamp) are where a layer is not drawn (null: drawn everywhere;
+  // a function (u, v): true where it is not).
+  // dlLayersEnd() after the loop: the learning pass votes each pixel into its layer, the listing pass logs
+  // the layers and, as each one's effect, every pixel of it that differs from its learned image.
+  function dlLayers(buf, vpW, vpH, X0, Y0, X1, Y1, sc, specs) {
+    if (!DL.on || DL.dry || DL.depth > 0) return;
+    if (!DL.learn) {
+      dlSurf(buf, vpW, vpH);
+      dlBoundary();
+    }
+    const layers = specs.map(([id, kind, dx, dy, keyImg]) => {
+      let L = DL.layers.get(id);
+      if (!L) {
+        const w = WORLD_W + 2 * DL_M, h = WORLD_H + 2 * DL_M;
+        L = { kind, w, h, cand: new Uint8Array(w * h), cnt: new Uint16Array(w * h) };
+        dlNativeFill.call(L.cand, TRANSP);
+        DL.layers.set(id, L);
+      }
+      return { id, kind, dx, dy, K: keyImg, L, runs: null };
+    });
+    DL.pending = { buf, vpW, X0: Math.max(0, X0), Y0: Math.max(0, Y0), X1: Math.min(vpW, X1), Y1: Math.min(vpH, Y1), sc, layers };
+  }
+  function dlLayersEnd() {
+    const p = DL.pending;
+    if (!p) return;
+    DL.pending = null;
+    const sc = p.sc, ls = p.layers, s = DL.learn ? null : DL.surf.get(p.buf);
+    const flag = (l, i) => {
+      const r = l.runs;
+      if (r && r[r.length - 2] + r[r.length - 1] === i) r[r.length - 1]++;
+      else (l.runs || (l.runs = [])).push(i, 1);
+    };
+    for (let y = p.Y0; y < p.Y1; y++) {
+      for (let x = p.X0; x < p.X1; x++) {
+        let k = ls.length - 1;
+        for (; k >= 0; k--) {
+          const l = ls[k], u = Math.floor((x + l.dx) / sc), v = Math.floor((y + l.dy) / sc);
+          const ku = Math.max(0, Math.min(WORLD_W - 1, u)), kv = Math.max(0, Math.min(WORLD_H - 1, v));
+          if (l.K && (typeof l.K === "function" ? l.K(ku, kv) : l.K.data[kv * l.K.w + ku] === TRANSP)) continue;
+          const L = l.L, i = y * p.vpW + x, c = p.buf[i], U = u + DL_M, V = v + DL_M, j = V * L.w + U;
+          const inside = U >= 0 && U < L.w && V >= 0 && V < L.h;
+          if (DL.learn) {
+            if (!inside) break;
+            if (L.cnt[j] === 0) { L.cand[j] = c; L.cnt[j] = 1; }
+            else if (L.cand[j] === c) { if (L.cnt[j] < 65535) L.cnt[j]++; }
+            else L.cnt[j]--;
+          } else if (!inside || L.cand[j] !== c) flag(l, i);
+          break;
+        }
+        // A pixel the loop changed where no layer's image is: the top layer's effect
+        if (k < 0 && s && p.buf[y * p.vpW + x] !== s.cp[y * p.vpW + x]) flag(ls[ls.length - 1], y * p.vpW + x);
+      }
+    }
+    if (DL.learn) return;
+    for (const l of ls) {
+      DL.ops.push({ op: "layer", s: s.id, img: l.id, kind: l.kind, sc, dx: l.dx + DL_M * sc, dy: l.dy + DL_M * sc, rect: [p.X0, p.Y0, p.X1, p.Y1] });
+    }
+    for (const l of ls) if (l.runs) DL.ops.push({ op: "fx", s: s.id, fn: "layer " + l.id, a: 0, b: 0, h: dlHash(l.runs, p.buf), runs: l.runs });
+    for (let y = p.Y0; y < p.Y1; y++) s.cp.set(p.buf.subarray(y * p.vpW + p.X0, y * p.vpW + p.X1), y * p.vpW + p.X0);
+    const scp = DL.scopes[DL.scopes.length - 1];
+    if (scp) scp.last = dlSite().line;
+  }
+  // A named effect: the writes up to the next thing logged are its own (a boundary, then the name).
+  function dlMark(name) {
+    if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return;
+    dlBoundary();
+    const sc = DL.scopes[DL.scopes.length - 1];
+    if (sc) sc.mark = name;
+  }
+  // A buffer the frame draws into, known as a surface before anything writes it.
+  function dlTouch(buf, vpW, vpH) {
+    if (DL.on && !DL.learn && !DL.dry) dlSurf(buf, vpW, vpH);
+  }
+  // A pass that carries src (sw x sh) onto dst (dw x dh): src's rect [rx, ry, rw, rh], flipped left-right
+  // when flip, scaled by sc, its top-left at (x, y), its pixels equal to key (-1: none) left out. Logged, and
+  // dst's checkpoint carried the same way, so only what the pass's own loop does otherwise is an effect.
+  function dlCarry(src, sw, sh, dst, dw, dh, x, y, sc, flip, key, rect) {
+    if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return;
+    const S = dlSurf(src, sw, sh), D = dlSurf(dst, dw, dh);
+    dlBoundary();
+    DL.ops.push({ op: "surf", s: D.id, src: S.id, x, y, sc, flip: flip ? 1 : 0, key, rect });
+    const [rx, ry, rw, rh] = rect, cp = D.cp;
+    for (let Y = Math.max(0, y); Y < Math.min(dh, y + rh * sc); Y++) {
+      const j = ry + Math.floor((Y - y) / sc);
+      for (let X = Math.max(0, x); X < Math.min(dw, x + rw * sc); X++) {
+        const i = Math.floor((X - x) / sc), c = src[j * sw + rx + (flip ? rw - 1 - i : i)];
+        if (c !== key) cp[Y * dw + X] = c;
+      }
+    }
+  }
+  function dlMove(src, dst, kind, k) {
+    const w = DL.w, h = DL.h;
+    if (kind === "x2") dlCarry(src, w, h, dst, w, h, 0, 0, 2, false, -1, [0, 0, (w + 1) >> 1, (h + 1) >> 1]);
+    else dlCarry(src, w, h, dst, w, h, k - (w - 1), 0, 1, true, 255, [0, 0, w, h]);
+  }
+  // A grade's name in a layer's id: "" for the morning tables, "~out" for the power-out ones, "~gN" else.
+  function dlG(...tables) {
+    if (!DL.grades) {
+      DL.grades = new Map();
+      const po = BUNDLE.shots && BUNDLE.shots.powerOut, pr = BUNDLE.planeRamps || {};
+      for (const t of [BUNDLE.skyTod.morning, BUNDLE.seaTod && BUNDLE.seaTod.morning, pr.mid && pr.mid.morning,
+                       pr.far && pr.far.morning, pr.focus && pr.focus.morning, BUNDLE.todRamps.morning]) if (t) DL.grades.set(t, "");
+      if (po) for (const k of ["sky", "sea", "mid", "far", "mono"]) if (po[k]) DL.grades.set(po[k], "~out");
+    }
+    let out = "";
+    for (const t of tables) {
+      if (!DL.grades.has(t)) DL.grades.set(t, "~g" + DL.grades.size);
+      const g = DL.grades.get(t);
+      if (!out.includes(g)) out += g;
+    }
+    return out;
+  }
+  // A surface filled whole is a clear, a run of whole rows or part of one row a rect.
+  function dlFill(c, a, b) {
+    if (!DL.on || DL.learn || DL.dry || DL.depth > 0 || DL.pending) return dlNativeFill.call(this, c, a, b);
+    let s = DL.surf.get(this);
+    if (!s && a === undefined && this.length === DL.w * DL.h) s = dlSurf(this, DL.w, DL.h);
+    if (!s) return dlNativeFill.call(this, c, a, b);
+    dlBoundary();
+    const r = dlNativeFill.call(this, c, a, b);
+    const A = a === undefined ? 0 : a, B = b === undefined ? this.length : b, w = s.w;
+    let op = null;
+    if (A === 0 && B === this.length) op = { op: "clear", c };
+    else if (A % w === 0 && B % w === 0) op = { op: "rect", fill: 1, x: 0, y: A / w, w, h: (B - A) / w, c };
+    else if (Math.floor(A / w) === Math.floor((B - 1) / w)) op = { op: "rect", fill: 1, x: A % w, y: Math.floor(A / w), w: B - A, h: 1, c };
+    if (op) {
+      op.s = s.id;
+      DL.ops.push(op);
+      s.cp.set(s.buf);
+    }
+    return r;
+  }
+  function dlBegin(learn) {
+    const fr = FRAMINGS[state.framing];
+    Object.assign(DL, { on: true, learn, w: fr.w, h: fr.h, ops: [], newImgs: [], scopes: [], pending: null });
+    if (learn) return;
+    dlSurf(mainFB, fr.w, fr.h);
+    for (const s of DL.surf.values()) s.cp.set(s.buf);
+    Uint8Array.prototype.fill = dlFill;
+  }
+  function dlEnd() {
+    if (!DL.learn) dlBoundary(true);
+    Uint8Array.prototype.fill = dlNativeFill;
+    DL.on = false;
+  }
+  const dlRaw = { drawChar, blitSprite, blitLitSprite };
+  drawChar = dlOp(drawChar, (a, r) => {
+    const [, , , name, size, pose, fi, , , opts = {}] = a;
+    const ent = CHARS[name][size], [cw, ch] = ent.cell, sc = r.w / cw, flip = !!opts.flip;
+    const cl = opts.clip || { x0: -1e9, y0: -1e9, x1: 1e9, y1: 1e9 };
+    const X0 = Math.max(r.x0, cl.x0), X1 = Math.min(r.x0 + r.w, cl.x1);
+    const Y0 = Math.max(r.y0, cl.y0), Y1 = Math.min(r.y0 + r.h, cl.y1);
+    if (X1 <= X0 || Y1 <= Y0) return null;
+    const ja = Math.floor((X0 - r.x0) / sc), jb = Math.ceil((X1 - r.x0) / sc);
+    const ia = Math.floor((Y0 - r.y0) / sc), ib = Math.ceil((Y1 - r.y0) / sc);
+    const row = charRow(name, size, pose), f = Math.max(0, Math.min(row.frames.length - 1, fi));
+    const cell = dlCell(cw, ch, (buf) => dlRaw.drawChar(buf, cw, ch, name, size, pose, fi,
+      ent.rows[0].frames[0].anchor[0], ent.ground_y, { map: opts.map }));
+    const op = { op: "img", kind: "char", img: dlImage("char", name + "_" + size + "_" + pose + "_" + f, cw, ch, cell),
+                 x: r.x0 + ja * sc, y: r.y0 + ia * sc, sc, flip: flip ? 1 : 0 };
+    if (ja > 0 || ia > 0 || jb < cw || ib < ch) op.src = [flip ? cw - jb : ja, ia, jb - ja, ib - ia];
+    if ((X0 - r.x0) % sc || (X1 - r.x0) % sc || (Y0 - r.y0) % sc || (Y1 - r.y0) % sc) op.offgrid = 1;
+    return op;
+  });
+  blitSprite = dlOp(blitSprite, (a) => {
+    const [, , , sheet, sx0, sy0, sw, sh, dx, dy, tintFn] = a;
+    const cell = dlCell(sw, sh, (buf) => dlRaw.blitSprite(buf, sw, sh, sheet, sx0, sy0, sw, sh, 0, 0, tintFn));
+    return { op: "img", kind: "prop", img: dlImage("prop", dlName(sheet) + "_" + sx0 + "_" + sy0, sw, sh, cell), x: dx, y: dy, sc: 1, flip: 0 };
+  });
+  blitLitSprite = dlOp(blitLitSprite, (a) => {
+    const [, , , sheet, lightSheet, sx0, sy0, sw, sh, dx, dy, ramps, lit, flipX, exempt] = a;
+    if (!sheet) return null;
+    const cell = dlCell(sw, sh, (buf) => dlRaw.blitLitSprite(buf, sw, sh, sheet, lightSheet, sx0, sy0, sw, sh, 0, 0, ramps, lit, false, exempt));
+    return { op: "img", kind: "prop", img: dlImage("prop", dlName(sheet) + "_" + sx0 + "_" + sy0, sw, sh, cell), x: dx, y: dy, sc: 1, flip: flipX ? 1 : 0 };
+  });
+  fbRectFill = dlOp(fbRectFill, (a) => {
+    const x = Math.round(a[3]), y = Math.round(a[4]);
+    return { op: "rect", fill: 1, x, y, w: Math.round(a[3] + a[5]) - x, h: Math.round(a[4] + a[6]) - y, c: a[7] };
+  });
+  fbRect = dlOp(fbRect, (a) => ({ op: "rect", fill: 0, x: Math.round(a[3]), y: Math.round(a[4]), w: Math.round(a[5]), h: Math.round(a[6]), c: a[7] }));
+  fbLine = dlOp(fbLine, (a) => ({ op: "line", x0: Math.round(a[3]), y0: Math.round(a[4]), x1: Math.round(a[5]), y1: Math.round(a[6]), c: a[7] }));
+  fbCircle = dlOp(fbCircle, (a) => ({ op: "circle", fill: 0, cx: Math.round(a[3]), cy: Math.round(a[4]), r: Math.round(a[5]), c: a[6] }));
+  fbCircleFill = dlOp(fbCircleFill, (a) => ({ op: "circle", fill: 1, cx: Math.round(a[3]), cy: Math.round(a[4]), r: Math.round(a[5]), c: a[6] }));
+  // Everything else that draws: its own writes are its effects.
+  drawSleepZzz = dlScope("drawSleepZzz", drawSleepZzz);
+  blitZipAndSmoke = dlScope("blitZipAndSmoke", blitZipAndSmoke);
+  drawCRTLipButton = dlScope("drawCRTLipButton", drawCRTLipButton);
+  drawTerraceBtnDown = dlScope("drawTerraceBtnDown", drawTerraceBtnDown);
+  drawImpactStar = dlScope("drawImpactStar", drawImpactStar);
+  drawSweatDrop = dlScope("drawSweatDrop", drawSweatDrop);
+  blitGame = dlScope("blitGame", blitGame);
+  drawSpinner = dlScope("drawSpinner", drawSpinner);
+  renderCloseView = dlScope("renderCloseView", renderCloseView);
+  drawGlassGame = dlScope("drawGlassGame", drawGlassGame);
+  drawInsideDeck = dlScope("drawInsideDeck", drawInsideDeck);
+  drawInsideJoystick = dlScope("drawInsideJoystick", drawInsideJoystick);
+  fbEllipseFill = dlScope("fbEllipseFill", fbEllipseFill);
+  renderInsideCRTFrame = dlScope("renderInsideCRTFrame", renderInsideCRTFrame);
+  drawScreenGlass = dlScope("drawScreenGlass", drawScreenGlass);
+  drawDiamondGem = dlScope("drawDiamondGem", drawDiamondGem);
+  drawHollowSocket = dlScope("drawHollowSocket", drawHollowSocket);
+  renderTerraceMedBG = dlScope("renderTerraceMedBG", renderTerraceMedBG);
+  renderIslandWideDim = dlScope("renderIslandWideDim", renderIslandWideDim);
+  drawGemArrival = dlScope("drawGemArrival", drawGemArrival);
+  drawBlueprintRoll = dlScope("drawBlueprintRoll", drawBlueprintRoll);
+  drawBlueprintSheet = dlScope("drawBlueprintSheet", drawBlueprintSheet);
+  drawBlueprintPlan = dlScope("drawBlueprintPlan", drawBlueprintPlan);
+  drawWideStrip = dlScope("drawWideStrip", drawWideStrip);
+  drawWideRoll = dlScope("drawWideRoll", drawWideRoll);
+  renderShot13Wide = dlScope("renderShot13Wide", renderShot13Wide);
+  drawDiamondOutlineNat = dlScope("drawDiamondOutlineNat", drawDiamondOutlineNat);
+  renderShot02 = dlScope("renderShot02", renderShot02);
+  renderShot03 = dlScope("renderShot03", renderShot03);
+  renderShot04 = dlScope("renderShot04", renderShot04);
+  renderShot05 = dlScope("renderShot05", renderShot05);
+  renderShot06 = dlScope("renderShot06", renderShot06);
+  renderShot07 = dlScope("renderShot07", renderShot07);
+  renderShot08 = dlScope("renderShot08", renderShot08);
+  renderShot09 = dlScope("renderShot09", renderShot09);
+  renderShot10 = dlScope("renderShot10", renderShot10);
+  renderShot11 = dlScope("renderShot11", renderShot11);
+  renderShot12 = dlScope("renderShot12", renderShot12);
+  renderShot13 = dlScope("renderShot13", renderShot13);
+  renderShot14 = dlScope("renderShot14", renderShot14);
+  renderShot15 = dlScope("renderShot15", renderShot15);
+  renderShot16 = dlScope("renderShot16", renderShot16);
+  renderFrame = dlScope("renderFrame", renderFrame);
+  renderFrameX1 = dlScope("renderFrameX1", renderFrameX1);
 
   // The A button inside the glass (Shots 02-05; wordless, no letter): the terrace machine's deck A button
   // pixel for pixel at ×3 (BTN_ART: the cap's red rows with their highlight and glint, the grey ring it sits
@@ -1684,6 +2041,7 @@
     const img = assets["s02_game_machine.png"], lightImg = assets["s02_game_machine_light.png"];
     const meta = (BUNDLE.shots && BUNDLE.shots.shot02) || { screen: [90, 68, 92, 64] };
     const [msx, msy] = meta.screen;
+    dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 3, [["s02_game_machine~close", "background", ox - CLOSE_X + 3 * msx, oy - CLOSE_Y + 3 * msy, null]]);
     for (let y = 0; y < vpH; y++) {
       const ty = Math.max(0, Math.min(WORLD_H - 1, msy + Math.floor((y + oy - CLOSE_Y) / 3)));
       for (let x = 0; x < vpW; x++) {
@@ -1697,6 +2055,7 @@
         fb[y * vpW + x] = c;
       }
     }
+    dlLayersEnd();
     const sx = CLOSE_X - ox, sy = CLOSE_Y - oy;
     const clip = { x0: Math.max(0, sx), y0: Math.max(0, sy), x1: Math.min(vpW, sx + CLOSE_W), y1: Math.min(vpH, sy + CLOSE_H) };
     fbRectFill(fb, vpW, vpH, sx - 3, sy - 3, CLOSE_W + 6, CLOSE_H + 6, 0);
@@ -1704,6 +2063,7 @@
       fbRectFill(fb, vpW, vpH, sx, sy, CLOSE_W, CLOSE_H, 55);
     } else {
       const pic = bootPicture(scr.boot);
+      dlMark("the boot animation's picture");
       for (let y = clip.y0; y < clip.y1; y++) {
         const src = (y - sy) * CLOSE_W - sx;
         for (let x = clip.x0; x < clip.x1; x++) fb[y * vpW + x] = pic[src + x];
@@ -1871,6 +2231,8 @@
     const ax0 = Math.max(0, ax - ox), ax1 = Math.min(vpW, ax + aw - ox);
     const ay0 = Math.max(0, ay - oy), ay1 = Math.min(vpH, ay + ah - oy);
 
+    dlLayers(fb, vpW, vpH, ax0, ay0, ax1, ay1, 1, [["inside_backdrop~o" + overload + (coughDip ? "c" : "") + "~sea" + waterPhase,
+             "background", ox, oy, null]]);
     for (let y = ay0; y < ay1; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -1915,6 +2277,7 @@
         fb[dstRow + x] = c;
       }
     }
+    dlLayersEnd();
 
     // 2) Characters and deck controls. drawChars(rampsFocus, ox, oy, buf) draws them as the terrace sees
     //    them (Moy left, Zip and the A button right, joystick left); the pass then mirrors that layer about
@@ -1954,6 +2317,7 @@
     const bezelImg = assets["s03_crt_bezel.png"];
     if (bezelImg) {
       const bdata = bezelImg.data;
+      dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["s03_crt_bezel", "layer", ox, oy, bezelImg]]);
       for (let y = 0; y < vpH; y++) {
         const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
         const dstRow = y * vpW;
@@ -1964,6 +2328,7 @@
           if (c !== TRANSP) fb[dstRow + x] = c;
         }
       }
+      dlLayersEnd();
     }
     const rimCol = overload >= 2 ? (Math.floor(t * 16) % 2 === 0 ? 8 : 10) : (overload === 1 ? 9 : 59);
     fbRect(fb, vpW, vpH, ax - 1 - ox, ay - 1 - oy, aw + 2, ah + 2, rimCol);
@@ -2429,6 +2794,12 @@
     const machL = assets["s02_game_machine_light.png"];
 
     const zenithCol = (skyImg && lit) ? skyTod[skyImg.data[0]] : (skyImg ? skyImg.data[0] : 1);
+    const out = powerOut ? "~out" : "";
+    dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [
+      ["01_sky" + out + (hopeful ? "~hope" : ""), "background", oxSky, oy, null],
+      ["03_distant_sea" + out + "~sea" + waterPhase, "layer", oxSea, oy, seaImg],
+      ["s02_far_bay" + out + (peakMono ? "~drained" : ""), "layer", oxFar, oy, farBay],
+      ["s02_terrace_hill" + out + (hopeful ? "~hope" : ""), "layer", ox, oy, hill]]);
     for (let y = 0; y < vpH; y++) {
       const rawWy = y + oy;
       const dstRow = y * vpW;
@@ -2496,6 +2867,7 @@
         fb[dstRow + x] = c;
       }
     }
+    dlLayersEnd();
 
     // Drifting overcast clouds
     if (props) {
@@ -2510,6 +2882,7 @@
     if (mach) {
       const mdata = mach.data;
       const mldata = machL ? machL.data : null;
+      dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["s02_game_machine" + out + (pipeHot ? "~hot" : ""), "layer", ox, oy, mach]]);
       for (let y = 0; y < vpH; y++) {
         const wy = y + oy;
         if (wy < 0 || wy >= WORLD_H) continue;
@@ -2546,6 +2919,7 @@
           fb[dstRow + x] = c;
         }
       }
+      dlLayersEnd();
 
       // Overwrite any popped crown sockets as hollow dark cavities!
       for (let g = 0; g < 5; g++) {
@@ -2820,6 +3194,8 @@
       const data = img.data;
       const ldata = limg ? limg.data : null;
       const ramps = (def.tier === "far") ? rampsFar : rampsMid;
+      dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [[def.id + (po ? "~out" : "") + (def.kind === "sea" ? "~sea" + waterPhase : "") +
+               (peakDrained && def.id === "04_far_island" ? "~drained" : ""), def.kind === "sky" ? "background" : "layer", ox, oy, img]]);
       for (let y = 0; y < vpH; y++) {
         const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
         const srcRow = wy * WORLD_W;
@@ -2844,6 +3220,7 @@
           fb[dstRow + x] = paint ? po.mono[c & 63] : c;
         }
       }
+      dlLayersEnd();
       // Drifting cool overcast clouds over sky
       if (def.kind === "sky" && props) {
         for (const cl of clouds) {
@@ -2855,6 +3232,7 @@
       // On Game Machine: dead unlit CRT + 5 hollow dark empty crown sockets + small dazed Moy in front of bench!
       if (def.kind === "machine") {
         // Cover Shot 01 standing Moy's baked shadow oval on the terrace grass (since Moy tumbled in front of the bench!)
+        dlMark("the shadow oval covered");
         const shX = 110 - ox, shY = 174 - oy;
         for (let sy = 0; sy < 10; sy++) {
           const py = shY + sy;
@@ -3060,6 +3438,8 @@
     const props = assets["props_sheet.png"];
 
     // 1) Overcast sky + 5-plane Brick Valley set (gatehouse, terraces, far Castle Hill/Paint Peak, grass verge)
+    dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["01_sky" + dlG(skyTod), "background", oxSky, oy, null],
+      ["s08_valley_far" + dlG(rampsMid), "layer", oxFar, oy, farImg], ["s08_brick_valley" + dlG(rampsMid), "layer", ox, oy, bgImg]]);
     for (let y = 0; y < vpH; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -3085,6 +3465,7 @@
         fb[dstRow + x] = c;
       }
     }
+    dlLayersEnd();
     if (props) {
       for (const cl of clouds) {
         const cx = Math.floor(((cl.x + t * cl.speed * 0.5) % (WORLD_W + 32)) - 24) - oxSky;
@@ -3309,6 +3690,8 @@
 
     // 1) Overcast slate-lavender sky (y<90), turquoise Chord Cove water (90..shoreY), rippled wet/dry crescent beach!
     const wetBand = tideOut > 0.05 ? Math.round(6 + 11 * tideOut) : 4;
+    dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["01_sky" + dlG(skyTod), "background", oxSky, oy, null],
+      ["s09_cove_water", "layer", ox, oy, (u, v) => v < 90]]);
     for (let y = 0; y < vpH; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -3347,6 +3730,7 @@
         fb[dstRow + x] = c;
       }
     }
+    dlLayersEnd();
 
     // Overcast clouds over sky
     if (props) {
@@ -3361,6 +3745,7 @@
     if (coveBg) {
       const bdata = coveBg.data;
       const bldata = coveBgL ? coveBgL.data : null;
+      dlLayers(fb, vpW, vpH, 0, 40 - oy, vpW, 96 - oy, 1, [["s09_cove_bg~far" + dlG(rampsMid), "layer", oxFar, oy, coveBg]]);
       for (let y = 0; y < vpH; y++) {
         const wy = y + oy;
         if (wy < 40 || wy >= 96) continue;
@@ -3378,6 +3763,7 @@
           fb[dstRow + x] = c;
         }
       }
+      dlLayersEnd();
     }
 
     // Scroll phase: FORWARDS R->L before hitT, 0.12 s vinyl scratch stutter, then BACKWARDS L->R!
@@ -3494,6 +3880,7 @@
     if (coveBg) {
       const bdata = coveBg.data;
       const bldata = coveBgL ? coveBgL.data : null;
+      dlLayers(fb, vpW, vpH, 0, 138 - oy, vpW, vpH, 1, [["s09_cove_bg~near" + dlG(rampsMid), "layer", ox, oy, coveBg]]);
       for (let y = 0; y < vpH; y++) {
         const wy = y + oy;
         if (wy < 138 || wy >= WORLD_H) continue;
@@ -3511,6 +3898,7 @@
           fb[dstRow + x] = c;
         }
       }
+      dlLayersEnd();
     }
 
     // 4) Incoming blue diamond gem (0.22..0.50 s) splashes down into the open water: a white spout, a crown
@@ -3611,6 +3999,7 @@
       // 1x Wide Paint Peak (vivid colour -> live swirl-drain through monoLut!)
       if (bgImg) {
         const bdata = bgImg.data;
+        dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["s10_peak_color" + dlG(skyDim), "background", ox, oy, null]]);
         for (let y = 0; y < vpH; y++) {
           const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
           const dstRow = y * vpW;
@@ -3621,6 +4010,7 @@
             fb[dstRow + x] = c !== TRANSP ? c : skyAt(wx, wy);
           }
         }
+        dlLayersEnd();
       } else {
         fb.fill(21);
       }
@@ -3638,6 +4028,7 @@
 
       // LIVE SWIRL-DRAIN INTO THE YELLOW GEM PLUGHOLE (0.65..1.40 s): top of peak -> trees -> Doodle -> palette puddle!
       if (isDraining && monoLut) {
+        dlMark("the swirl-drain through monoLut");
         const drainU = Math.min(1, (lt - hitT) / (drainEnd - hitT));
         const thresh = drainU * 1.18;
         for (let y = 0; y < vpH; y++) {
@@ -3703,6 +4094,8 @@
 
       if (bgImg && monoLut) {
         const bdata = bgImg.data;
+        dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 2, [["s10_peak_color~drained" + dlG(skyDim), "background",
+                 2 * focusWX - vpW / 2, 2 * focusWY - vpH / 2, null]]);
         for (let y = 0; y < vpH; y++) {
           const wy = Math.max(0, Math.min(WORLD_H - 1, Math.floor((y - vpH * 0.5) / 2 + focusWY)));
           const dstRow = y * vpW;
@@ -3714,6 +4107,7 @@
             fb[dstRow + x] = c;
           }
         }
+        dlLayersEnd();
       } else {
         fb.fill(49);
       }
@@ -3869,6 +4263,8 @@
 
     // 1) Sky + Wooded Hills to Paint Peak + Emerald Art-Deco Foley Theatre Facade & Perspective Plaza
     const horzCol = skyImg ? (lit ? skyTod[skyImg.data[84 * WORLD_W + 4]] : skyImg.data[84 * WORLD_W + 4]) : 51;
+    dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["01_sky~84" + dlG(skyTod), "background", oxSky, oy, null],
+      ["s11_theatre_far" + dlG(rampsMid), "layer", oxFar, oy, farImg], ["s11_theatre_bg" + dlG(rampsMid), "layer", ox, oy, bgImg]]);
     for (let y = 0; y < vpH; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -3894,6 +4290,7 @@
         fb[dstRow + x] = c;
       }
     }
+    dlLayersEnd();
 
     // 2) Giant rooftop headphones CREST: live EQ sound-bars, expanding sound rings -> shrink & earcups DROOP 1-2px dead!
     const droop = litPhase ? 0 : (lt < hitT + 0.14 ? 1 : 2);
@@ -4123,6 +4520,8 @@
 
     // 1) Cool overcast sky + Maze Meadow backdrop (keeping lighter cool-grey wall bright & crisp!)
     const horzCol = skyImg ? (lit ? skyTod[skyImg.data[78 * WORLD_W + 4]] : skyImg.data[78 * WORLD_W + 4]) : 51;
+    dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["01_sky~78" + dlG(skyTod), "background", oxSky, oy, null],
+      ["s12_meadow_far" + dlG(rampsDim), "layer", oxFar, oy, farImg], ["s12_meadow_bg" + dlG(rampsDim), "layer", ox, oy, bgImg]]);
     for (let y = 0; y < vpH; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -4158,6 +4557,7 @@
         fb[dstRow + x] = c;
       }
     }
+    dlLayersEnd();
 
     // 2) FIVE PALE STONE SLIDING-PUZZLE TILES (receding hedges now in s12_meadow_bg.png!):
     // Slide ONE AT A TIME on impact, with carved step arrows ending up SCRAMBLED in different directions!
@@ -4802,6 +5202,7 @@
     const nW = Math.ceil(vpW / SC) + 1, nH = Math.ceil(vpH / SC) + 1;
     if (!s14Native || s14Native.length !== WORLD_W * WORLD_H) s14Native = new Uint8Array(WORLD_W * WORLD_H);
     const nat = s14Native;
+    dlTouch(nat, WORLD_W, WORLD_H);
     const { rampsFocus } = renderTerraceMedBG(nat, WORLD_W, WORLD_H, { ox: 0, oy: 0 }, {
       powerOut: true,
       peakDrained: true,
@@ -4824,6 +5225,7 @@
     // and a faint reflection streak), the ledge is that bezel's lip (lit edge, face, shadow, outline), and the
     // dead glass shows below it with two faint reflection streaks.
     {
+      dlMark("the CRT's upper bezel under the crown band");
       const bandCol = nat[58 * WORLD_W + 126];
       const screws = [cx0 + 10, cx0 + Math.ceil(vpW / SC) - 11];
       for (let x = cx0; x < Math.min(WORLD_W, cx0 + Math.ceil(vpW / SC) + 1); x++) {
@@ -4869,6 +5271,7 @@
 
     // Gem ghosts and tink ticks are drawn on the native crown, so they scale with it.
     for (let i = 0; i < 5; i++) {
+      dlMark("the gem ghosts and tink ticks");
       const age = lt - tapTimes[i];
       const gx = mGems[i].x, gy = mGems[i].y;
       const gs = CANON_GEMS[i];
@@ -4908,6 +5311,7 @@
     }
 
     // Integer x3 upscale of the crop into the viewport
+    dlCarry(nat, WORLD_W, WORLD_H, fb, vpW, vpH, 0, 0, SC, false, -1, [cx0, cy0, Math.ceil(vpW / SC), Math.ceil(vpH / SC)]);
     for (let y = 0; y < vpH; y++) {
       const ny = Math.max(0, Math.min(WORLD_H - 1, cy0 + Math.floor(y / SC)));
       const srcRow = ny * WORLD_W;
@@ -5176,12 +5580,14 @@
     const mapImg = assets["s16_island_map.png"];
     if (mapImg) {
       const mdata = mapImg.data;
+      dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["s16_island_map", "background", ox, oy, null]]);
       for (let y = 0; y < vpH; y++) {
         const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
         for (let x = 0; x < vpW; x++) {
           fb[y * vpW + x] = mdata[wy * WORLD_W + Math.max(0, Math.min(WORLD_W - 1, x + ox))];
         }
       }
+      dlLayersEnd();
     } else {
       fb.fill(42);
     }
@@ -5282,6 +5688,7 @@
 
     // 5) Brisk 0.40 s circular iris opening from a disc already half the frame wide, so no frame is all black
     if (lt < 0.40) {
+      dlMark("the iris");
       const u = lt / 0.40;
       const rad2 = Math.pow((0.5 + 0.5 * u) * 230, 2);
       const cx = Math.floor(vpW / 2), cy = Math.floor(vpH / 2);
@@ -5343,6 +5750,7 @@
     const left = Math.max(0, Math.min(WORLD_W - hw, Math.round(cut.cx - hw / 2)));
     const top = Math.max(0, Math.min(WORLD_H - hh, Math.round(cut.cy - hh / 2)));
     if (!cutInBuf || cutInBuf.length !== vpW * vpH) cutInBuf = new Uint8Array(vpW * vpH);
+    dlTouch(cutInBuf, vpW, vpH);
     renderFrameX1(cutInBuf, vpW, vpH, { ...framing, ox: left - cut.dx, oy: top - cut.dy }, targetLayerIdx);
     traceMove(cutInBuf, fb, "x2");
     for (let y = 0; y < vpH; y++) {
@@ -5518,6 +5926,8 @@
       const layerRamps = (def.tier === "far") ? rampsFar : (def.tier === "mid" ? rampsMid : rampsFocus);
 
       // Blit indexed layer pixels with parallax clamp
+      dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [[def.id + (li === 1 ? "~sun" + (Math.floor(t * 2.2) & 3) : "") +
+               (li === 2 ? "~sea" + waterPhase : ""), li === 0 ? "background" : "layer", ox + dx, oy + dy, layerImg]]);
       for (let y = 0; y < vpH; y++) {
         const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy + dy));
         const srcRow = wy * WORLD_W;
@@ -5636,6 +6046,7 @@
           fb[dstRow + x] = c;
         }
       }
+      dlLayersEnd();
 
       // Layer-specific dynamic pixel sprites & effects!
       if (li === 0) {
@@ -5646,6 +6057,7 @@
           blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
         }
       } else if (li === 1 && lit) {
+        dlMark("the sun's god rays");
         const rayLut = rayTod;
         const sx = SUN_X - ox - dx;
         const sy = SUN_Y - oy - dy;
@@ -5679,6 +6091,7 @@
         }
       } else if (li === 4) {
         // Foley Theatre expanding pixel SOUND RINGS (calm mid) + island-plane Zip (focus saturation) & sneaker smoke!
+        dlMark("the theatre's sound rings");
         const fcx = SOUND_X - ox - dx;
         const fcy = SOUND_Y - oy - dy;
         for (let rIdx = 0; rIdx < 3; rIdx++) {
@@ -5714,6 +6127,7 @@
         const dstX = SCR_X - ox - dx;
         const dstY = SCR_Y - oy - dy;
         const standbyPulse = 0.55 + 0.45 * Math.sin(t * 2.4);
+        dlMark("the machine's screen (standby glass, then on)");
         for (let sy = 0; sy < SCR_H; sy++) {
           const py = dstY + sy;
           if (py < 0 || py >= vpH) continue;
@@ -5766,12 +6180,14 @@
         }
         // Subtle live A button specular glint on the control deck
         if (lit && aPulse > 0.98) {
+          dlMark("the A button's glint");
           const bx = (ABTN_X + 1) - ox - dx, by = (ABTN_Y - 2) - oy - dy;
           if (bx >= 1 && bx < vpW - 1 && by >= 0 && by < vpH) {
             fb[by * vpW + bx] = 7;
           }
         }
       } else if (li === 8) {
+        dlMark("drifting leaves and motes");
         for (const p of particles) {
           const wx = ((p.x + t * p.vx + Math.sin(t * 1.4 + p.phase) * 4) % WORLD_W + WORLD_W) % WORLD_W;
           const wy = ((p.y + t * p.vy + Math.cos(t * 1.1 + p.phase) * 3) % WORLD_H + WORLD_H) % WORLD_H;
@@ -6601,10 +7017,15 @@ class AnimaticAudio {
     // renderNow(tSec) with the review log on: the same pixels, plus the shot's cut-in and every character
     // drawn, as [{name, size, pose, row, frame, x, y, w, h, flip, scale, mapped, placed}] in frame pixels
     // (the sprite cell's box after the mirror and ×2 passes; placed is false for a buffer never shown).
-    renderTraced(tSec) {
+    // With o.ops, also the frame's draw list (ops), the images it names first (images) and its pixels
+    // (frame); o.learn renders
+    // the frame for the layers' learning pass alone (drawListLayers then holds the learned images).
+    renderTraced(tSec, o = {}) {
       const log = { chars: [], moves: [] };
       traceLog = log;
-      try { this.renderNow(tSec); } finally { traceLog = null; }
+      const dl = !!(o.ops || o.learn);
+      if (dl) dlBegin(!!o.learn);
+      try { this.renderNow(tSec); } finally { traceLog = null; if (dl) dlEnd(); }
       const chars = log.chars.map(({ fb, ...c }) => {
         let buf = fb;
         for (let hop = 0; buf !== mainFB && hop < 4; hop++) {
@@ -6616,8 +7037,12 @@ class AnimaticAudio {
         }
         return { ...c, placed: buf === mainFB };
       });
-      return { cut: cutInAt(state.shot, state.time), chars };
+      const res = { cut: cutInAt(state.shot, state.time), chars };
+      if (o.ops) Object.assign(res, { ops: DL.ops, images: DL.newImgs, frame: mainFB.subarray(0, DL.w * DL.h) });
+      return res;
     },
+    drawListLayers: () => [...DL.layers].map(([id, L]) => ({ id, kind: L.kind, w: L.w, h: L.h, data: L.cand })),
+    drawListSurfaces: () => [...DL.surf.values()].map((s) => ({ id: s.id, w: s.w, h: s.h })),
     shots: { len: SHOT_LEN, order: SHOT_ORDER, start: SHOT_START },
     // The sound: every cue's film time and label, and the whole mix rendered offline (a mono AudioBuffer)
     cues: () => audio.events.map((e) => ({ t: e.t, label: e.label || "" })),
