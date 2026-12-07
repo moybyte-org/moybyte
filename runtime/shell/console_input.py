@@ -12,7 +12,7 @@ clock `_tick_pointer_dt`), directional input (`nav`), the trackball as
 W A S D (`ball_frame`/`ball` and the roll/coast steppers under them), the
 bar's key routing (`bar_where`/`_bar_keys`/`bar_open_x`), the caret step and
 `focused_cart_editor`. What the keys mean on the surface holding them -- text
-mode, cancel, back, the trackball's steps -- is the input policy's
+mode, back, the trackball's steps -- is the input policy's
 (runtime/shell/input_policy.py), which the router asks. The console's
 `ws.router`; the state it reads is created in console.py's `_init_state`.
 """
@@ -106,13 +106,16 @@ class InputRouter:
         # T-Deck's Mic never cancels one: Mic+Backspace does, owner,
         # 2026-12-07); held START_HOLD_MS it opens the task manager, and its
         # release is spent. Another key going down while it is held spends it
-        # too (a chord), as the host's Super does. Held with a tab key (a pad's
-        # L or R types one) it steps the screens (`Screens.step`), and each
-        # tab key after, while it stays held, steps again; held with
-        # Backspace it is back (`_start_step`).
+        # too (a chord), as the host's Super does, so a chord never ends in
+        # the task manager. Held with a tab key (a pad's L or R types one) it
+        # steps the screens (`Screens.step`), and each tab key after, while
+        # it stays held, steps again; held with Backspace it is back
+        # (`_start_step`).
         # The on-screen keyboard's grid takes a gamepad's buttons while it
-        # shows, Start (its Enter) and Select (its Hide) included.
+        # shows, Select (its Hide) included; Start's tap is its Enter, on
+        # the release, so Start held is the task manager there too.
         if ws.osk.handle_keys(i):
+            self._start_down = 0            # a key under Start held: a chord
             return
         if i.pressed("start"):
             desk = ws.built_editor_desk
@@ -139,9 +142,11 @@ class InputRouter:
                     return
             else:
                 self._start_down = 0
-                ws.system_key()
+                if not ws.osk.start_enter():
+                    ws.system_key()
                 return
-        if self._alt_tab(i) or self._window_key(i) or (i.typed == 0x08 and self._backspace(i)):
+        if (self._alt_tab(i) or self._window_key(i) or self._task_key(i)
+                or (i.typed == 0x08 and self._backspace(i))):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -916,6 +921,17 @@ class InputRouter:
                 else "close" if code in (0x77, 0x57) else None)
         if verb is None or not self.ws.wm.window_key(verb):
             return False
+        i.spend_edges()
+        return True
+
+    def _task_key(self, i):
+        """Ctrl+Shift+Esc, before any layer: the task manager, as a desktop
+        opens its own, beside the held console key. On a press. True where
+        it took the frame's keys."""
+        ev = self._press_ev
+        if (ev & 0xFFFF) != 0x1B or (ev >> _MODS_AT) & 0xFF != _CTRL | _SHIFT:
+            return False
+        self.ws.open_tasks()
         i.spend_edges()
         return True
 

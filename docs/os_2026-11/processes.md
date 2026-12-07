@@ -713,8 +713,9 @@ Stop for a service, Details for a crashed or suspended row (its log,
 `Workstation.open_log`), and Home on a handheld. It opens from the system
 menu's Tasks and by holding the console's key (`start`, the T-Deck's Mic)
 for `START_HOLD_MS` (500 ms) on every board: the key acts when it comes
-up, so a tap is the system menu or the pause menu as before (a T-Deck text
-field's Cancel), and a hold never cancels the field. On a handheld it goes
+up, so a tap is the system menu or the pause menu as before, and a hold
+never touches the field; a key that comes during the hold makes it a chord,
+which opens nothing. A desk keyboard's Ctrl+Shift+Esc opens it too. On a handheld it goes
 on top, holding the front game while it shows, and its back returns to it;
 on the desk it is a window.
 

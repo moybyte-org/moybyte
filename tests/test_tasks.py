@@ -372,6 +372,46 @@ def _start_frames(ws, monkeypatch, held_ms):
         ws.input = was
 
 
+def test_a_chord_under_the_console_key_never_ends_in_the_task_manager(tmp_path, monkeypatch):
+    """The hold fires only if no other key came during it (owner,
+    2026-12-07): Mic+Q, Start+L, Super+Left never end in the task manager."""
+    from runtime import console_input
+    ws, drv = _hand(tmp_path)
+    now = [50000]
+    monkeypatch.setattr(console_input, "_ticks_ms", lambda: now[0])
+    was = ws.input
+    i = ws.input = InputTable()
+    kbd = i.source("kbd")
+    try:
+        for key in (ord("x"), ord("q")):        # a key that steps nothing, and a tab key
+            kbd.set_button("start", True)
+            i.begin_frame()
+            ws.router.handle_input()
+            kbd.key(key)
+            i.begin_frame()
+            ws.router.handle_input()
+            for _ in range(8):
+                now[0] += 100
+                i.begin_frame()
+                ws.router.handle_input()
+            kbd.set_button("start", False)
+            i.begin_frame()
+            ws.router.handle_input()
+            assert ws.screen != "tasks" and not ws.sysmenu.open, chr(key)
+    finally:
+        ws.input = was
+
+
+def test_ctrl_shift_esc_opens_the_task_manager(tmp_path):
+    from runtime import moy_input as mi
+    ws, drv = _hand(tmp_path)
+    drv.key_down(0x1B, mi.CTRL | mi.SHIFT)
+    drv.frame(_DT)
+    drv.key_up(0x1B)
+    drv.frame(_DT)
+    assert ws.screen == "tasks"
+
+
 def test_holding_the_console_key_opens_the_task_manager(tmp_path, monkeypatch):
     ws, drv = _hand(tmp_path)
     open_cart(ws, "Star Catcher")

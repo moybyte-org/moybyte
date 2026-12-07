@@ -541,8 +541,11 @@ takes the keys (`PauseMenu.step_aside`).
 The key acts when it comes up. **Held** for half a second (`START_HOLD_MS`) on
 any board it opens the **task manager** instead (owner, 2026-11-03;
 `docs/os_2026-11/processes.md` §6), from every surface, a text field
-included, whose text it leaves as it was; the system menu's Tasks opens it
-too. From it the running games and apps are switched to or closed, and on a
+included, whose text it leaves as it was, and the on-screen keyboard under a
+pad, whose Enter is Start's tap, typed on its release; the system menu's
+Tasks and a desk keyboard's Ctrl+Shift+Esc open it too. A key pressed while
+the console key is down makes a chord of it (owner, 2026-12-07): its hold
+then opens nothing, whatever the chord did. From it the running games and apps are switched to or closed, and on a
 handheld Home goes home with the game that played kept minimised. Held with a
 pad's L or R it steps the screens instead (THE SCREENS, above).
 
