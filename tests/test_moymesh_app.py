@@ -739,6 +739,24 @@ def test_the_service_announces_its_node_info_at_its_start(mesh):
     assert win.get("NAME") == "moybyte-beef", "a Lua app's run holds the console call"
 
 
+def test_removing_the_app_stops_its_service(mesh):
+    """Moy Mesh removed (pkg.removed, as Get Carts, `pkg remove` and the
+    shelf's Delete remove it): its service stops with it, asked, so nothing
+    restarts it, and lets the radio go. Left running, it held the radio and
+    sent under the key pair the removal deleted: "its key is not a key"."""
+    from runtime import app_keys, pkg
+    from runtime.shell_servers import ShellInstall
+    ws, pl, drv, svc = mesh
+    ws.home.go_home()
+    assert app_keys.public(ws.carts_root, "moymesh", "node") is not None
+    for _ in pkg.through(pkg.removed(ShellInstall(ws), "moymesh.moy")):
+        _frames(drv, 1)
+    _frames(drv, 8)
+    assert svc.state == S.EXITED and S.SCHED.find("moymesh") is None
+    assert not N.owner(), "the radio let go"
+    assert app_keys.public(ws.carts_root, "moymesh", "node") is None
+
+
 @pytest.mark.parametrize("paired", [True, False], ids=["with_its_pair", "without"])
 def test_a_kept_node_number_is_kept_only_with_its_key_pair(tmp_path, paired):
     """The number and the key pair are one identity: a number the prefs kept

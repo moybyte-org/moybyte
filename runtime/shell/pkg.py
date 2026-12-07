@@ -294,10 +294,20 @@ def through(steps):
                 pass
 
 
+def _stop_service(cart):
+    """App `cart`'s own service, where one runs, told to stop (asked: no
+    restart follows): left running, a removed app's service would hold its
+    device and answer with the keys its removal deletes."""
+    import scheduler
+    p = scheduler.SCHED.find(scheduler.service_name(cart))
+    if p is not None:
+        scheduler.SCHED.stop(p.pid)
+
+
 def removed(inst, *folders):
     """`yield from` it, a step a frame: the cart in each of `folders` taken
-    off the shelf with what it wrote (cart_index.remove_steps, a store op a
-    step), the consents they were installed with forgotten in one write of
+    off the shelf, its own service stopped first, with what it wrote
+    (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
     the records, their keys deleted (app_keys.forget), and the shelf re-read
     there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
@@ -308,6 +318,8 @@ def removed(inst, *folders):
     had = []
     for folder in folders:
         cart = inst.find(folder)
+        if cart is not None:
+            _stop_service(cart)
         if _store.recorded(folder):
             inst.op(lambda: _store.note_removed(inst.root(), folder))
         yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
