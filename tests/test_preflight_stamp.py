@@ -1,6 +1,6 @@
 """The green preflight stamp and the push guard that reads it
 (tools/preflight_stamp.py, tools/githooks/pre-push), against throwaway
-repositories: a push of dev, next or master to gitlab or origin goes only
+repositories: a push of dev or master to gitlab or origin goes only
 with a stamp for the commit pushed, or with the logged override."""
 
 import json
@@ -64,12 +64,18 @@ def test_a_stamp_lives_in_the_common_dir_every_worktree_reads(repo):
     assert preflight_stamp.read("f" * 40, cwd=repo["wt"]) is None
 
 
-@pytest.mark.parametrize("branch", ["dev", "next", "master"])
+@pytest.mark.parametrize("branch", ["dev", "master"])
 def test_an_unstamped_guarded_branch_is_refused(repo, branch):
     p = push(repo["wt"], "gitlab", "HEAD:refs/heads/%s" % branch)
     assert p.returncode != 0
     assert "no green preflight stamp" in p.stderr and "tools/preflight.sh" in p.stderr
     assert git(repo["remote"], "for-each-ref") == ""
+
+
+def test_next_takes_unstamped_merges(repo):
+    """next gathers the day's finished branches; the nightly preflight runs on it."""
+    p = push(repo["wt"], "gitlab", "HEAD:refs/heads/next")
+    assert p.returncode == 0, p.stderr
 
 
 def test_a_stamped_commit_goes(repo):

@@ -130,7 +130,7 @@ name, which master alone carries: `tools/release.py` checks that and stops,
 naming the files, when any other differs, which means master holds work dev
 does not. Bring it to dev and cut again.
 
-**A push of `dev`, `next` or `master` to GitLab or origin carries a green
+**A push of `dev` or `master` to GitLab or origin carries a green
 preflight** (`tools/preflight_stamp.py`, the `pre-push` hook `make hooks`
 installs). A green preflight on a tree with no tracked change stamps the
 commit it checked, under the git common dir so every worktree shares it;

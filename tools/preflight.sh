@@ -90,7 +90,7 @@ for arg in "$@"; do
   esac
 done
 # A green run stamps the commit it checked (tools/preflight_stamp.py), which
-# the pre-push hook asks of a push of dev, next or master: only when the tree
+# the pre-push hook asks of a push of dev or master: only when the tree
 # has no tracked change when the run starts and none, at the same commit, when
 # it ends, so the stamp names exactly what was checked.
 STAMP_HEAD="$(git rev-parse HEAD 2>/dev/null)"

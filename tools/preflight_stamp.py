@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Green preflight stamps, and the push guard that reads them.
 
-`tools/preflight.sh` is the only gate for `dev`, `next` and `master`
+`tools/preflight.sh` is the only gate for `dev` and `master`
 (CLAUDE.md), so a push of one of them carries a commit preflight passed.
 A green preflight on a tree with no tracked change writes a stamp for the
 commit it checked, with the lanes it ran:
@@ -30,7 +30,7 @@ import os
 import subprocess
 import sys
 
-GUARDED_BRANCHES = ("dev", "next", "master")
+GUARDED_BRANCHES = ("dev", "master")
 GUARDED_REMOTES = ("gitlab", "origin")
 OVERRIDE = "MOYBYTE_PUSH_UNCHECKED"
 ZERO = "0" * 40

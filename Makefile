@@ -66,7 +66,7 @@ setup: hooks
 # smaller half of what a missing compiler costs).
 	$(PYTHON) -m runtime.audio_binding
 
-# The repository's git hooks (tools/githooks/): a push of dev, next or master
+# The repository's git hooks (tools/githooks/): a push of dev or master
 # carries a commit a green preflight stamped (tools/preflight_stamp.py), and a
 # branch checked out in one worktree moves only from that worktree. The path
 # is relative, so each worktree runs its own tree's hooks. tools/worktree.py
