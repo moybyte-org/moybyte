@@ -419,7 +419,7 @@ int uit_role_keys(uit_t *e, int pad, int key)
         n += role_key(e, UIT_A_ROLE_MORE, "pad more on");
     // M on every keyboard: the menu of the focused row, else the page's More
     // (docs/input_review_2026-12.md §5.1 rule 7), as a pad's X and Y
-    if (key == 'm' || key == 'M' || key == (UIT_KEY_F1 + 9 | UIT_KEY_SHIFT) || key == UIT_KEY_MENU)
+    if (key == 'm' || key == 'M' || key == ((UIT_KEY_F1 + 9) | UIT_KEY_SHIFT) || key == UIT_KEY_MENU)
         n += role_key(e, UIT_A_ROLE_MENU, "key menu on") || role_key(e, UIT_A_ROLE_MORE, "key more on");
     else if (key == UIT_KEY_F1 + 1)
         n += role_key(e, UIT_A_ROLE_RENAME, "key rename on");
