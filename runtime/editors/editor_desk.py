@@ -131,7 +131,7 @@ _ENTERS = (10, 13)
 _PAD_DIRS = (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1))
 _NO_LAG = (0, 0, 0, 0)           # a split frame's target lagging nothing
 _PB_MIDDLE = 2
-# The Handbook docked beside the panes (docs/design/handbook/, concept 01's
+# The Handbook docked beside the panes (docs/history/handbook_concepts_2026-12/, concept 01's
 # companion pane): its width in desk units.
 BOOK_W = 344
 
@@ -1460,7 +1460,7 @@ class EditorDesk(Layer):
     def open_book(self, pid):
         """The Handbook on page `pid`, docked at the right of the panes, which
         give it its room (`_area`): the companion pane of the Handbook's
-        concept 01 (docs/design/handbook/). Its "?" on the page already
+        concept 01 (docs/history/handbook_concepts_2026-12/). Its "?" on the page already
         docked closes it (`close_book`)."""
         ws = self.ws
         if self.book == pid:

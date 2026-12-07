@@ -35,8 +35,10 @@ def test_archived_firmware_runtime_contract_names_the_lilygo_target():
 
 
 # The live documents under docs/ (not docs/history/, which is the archive,
-# docs/future/, the designs meant for later (owner, 2026-12-05), nor
-# docs/media/, which is pictures and the notes beside them) can only shrink
+# docs/future/, the designs meant for later (owner, 2026-12-05),
+# docs/media/, which is pictures and the notes beside them, nor
+# docs/handbook/, the Handbook app's own pages, which tools/handbook_build.py
+# compiles into every image: what the console shows, not a doc of it) can only shrink
 # (owner, 2026-12-05: "there is probably too many of them"). Lower the number
 # when a file is archived or merged; a new document is a reason to fold or
 # archive another, not to raise it.
@@ -49,7 +51,8 @@ def test_the_live_docs_only_shrink():
     live = sorted(f for f in out
                   if f.endswith(".md") and not f.startswith(("docs/history/",
                                                              "docs/future/",
-                                                             "docs/media/"))
+                                                             "docs/media/",
+                                                             "docs/handbook/"))
                   and (ROOT / f).is_file())
     assert len(live) <= LIVE_DOCS_CEILING, (
         "%d live docs under docs/, the ceiling is %d: archive or merge one "

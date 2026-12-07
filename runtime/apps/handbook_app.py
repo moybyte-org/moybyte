@@ -8,7 +8,7 @@
 #   BookEngine          the Editor's kinds, the snippet's keys the page's
 #   HandbookAppLayer    the app's Layer, and the deep links the Editor opens it with
 #   HandbookAppLayer.handle_pointer  a mouse selects in the code; .context takes a word, offers Copy
-"""The Handbook (#27, #87; docs/design/handbook/, concept 01 "Companion
+"""The Handbook (#27, #87; docs/history/handbook_concepts_2026-12/, concept 01 "Companion
 Book", the owner's pick 2026-12-06): how to make a game here, on the
 console, with no PC.
 

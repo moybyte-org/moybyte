@@ -102,7 +102,7 @@ holds and the picture shows the parts.
 - **Every touch target is 32 px or more on the desk, and its hit area is
   the control as drawn** (a field, a chip, a button, the add-block pill),
   never a larger invisible box. Every zoom is a whole number.
-- **The Handbook docks as a companion pane** (`docs/design/handbook/`,
+- **The Handbook docks as a companion pane** (`docs/history/handbook_concepts_2026-12/`,
   concept 01, the owner's pick 2026-12-06): Help or F1 puts it, 344 px
   wide, at the right of the panes, which give it its room and keep the
   keys; in the Code pane it follows the verb under the caret, and Help on
