@@ -479,7 +479,7 @@ LUT565=L;LUT_SWAP=swap;}
 ({moyLive}): the start's, painted, two animation frames after it was drawn
 (the first draw comes before the document's first paint), so a host that
 shows the frame on it never shows it blank. The project site swaps its still
-for the live player on it; a page that handed over its clock (?start=, THE
+for the live player on it; a page that handed over its clock (?startat=, THE
 START) shows the player on it, which is then drawing the picture the page
 was. */
 var firstBlit=true;
@@ -507,12 +507,20 @@ PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
 // A loader that played the start first (loader.html, self.moyStart) hands
 // over its clock and its bar, and the animation goes on where it was. A page
 // of another origin that played it first and then framed the player hands
-// them over in the address (startHanded): ?start=<ms> is how far into the
-// start it was when it pointed the frame here, so the player's clock reads
-// from that far in at this document's time origin, the frame's navigation;
-// &startpm=<0..1000> is its bar. A start that is not a finite number from 0
-// to MoyBoot.DURATION+START_SLACK, or a document that was reloaded or came
-// back through history, takes none. Where the animation is off, the splash
+// them over in the address (startHanded). ?startat=<epoch ms> is the start's
+// moment 0 on the wall clock (Date.now(), which the page and its frame share),
+// so the player's clock reads from Date.now()-startat in, whenever and however
+// late the frame's own clock began; one from START_EARLY ms ahead (two
+// clocks' rounding: privacy settings round Date.now() to 100 ms) to
+// MoyBoot.DURATION+START_SLACK behind holds, and a stale one falls out of
+// that window by itself. Where a page sends startat it alone decides.
+// ?start=<ms>, the older form, is how far into the start the page was when it
+// pointed the frame here, read from this document's time origin, the frame's
+// navigation: a browser whose time origin comes late replays that much at the
+// reveal. It holds from 0 to MoyBoot.DURATION+START_SLACK, and not in a
+// document that was reloaded or came back through history, which would
+// otherwise take the same number again. &startpm=<0..1000> is the page's bar,
+// with either. Where the animation is off, the splash
 // shows from the first paint as ever, its bar from the page's. The host
 // reveals the frame on {moyLive}, the first painted frame, which is then the
 // picture it was drawing.
@@ -522,7 +530,7 @@ PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
 // picks Moy Day's splash or Moy Night's (MoyBoot.kept).
 var WASM_BYTES=+"@MOY_WASM_BYTES@"||0,
 START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0},
-START_SLACK=10000;
+START_SLACK=10000,START_EARLY=250;
 // The glass the console boots on (web_boot.page_boot reads the same query).
 function startGlass(){var q=new URLSearchParams(glassSearch()),z=(q.get("size")||"").split("x"),
 hh=q.get("handheld"),desk=!hh&&(q.get("desktop")||!q.get("cart"));
@@ -532,13 +540,18 @@ function startLoad(got,n){var all=n||WASM_BYTES;
 startAt(50+Math.floor(700*(all?Math.min(1,got/all):got/(got+4194304))));}
 function startSay(s){window.__moyLoading=s;
 if(/^Starting/.test(s))startAt(800);else if(/^Loading your carts/.test(s))startAt(900);}
-// The clock a framing page handed over (?start=, &startpm=): {t0, pm}, or
-// null where it handed over none that holds.
-function startHanded(q){var v=q.get("start"),ms=v===null||v===""?NaN:+v,pm=+q.get("startpm");
-if(!isFinite(ms)||ms<0||ms>MoyBoot.DURATION+START_SLACK||!window.performance)return null;
+// The clock a framing page handed over (?startat=, ?start=, &startpm=):
+// {t0, pm}, or null where it handed over none that holds.
+function startNum(v){return v===null||v===""?NaN:+v;}
+function startHanded(q){var at=q.get("startat"),pm=+q.get("startpm"),end=MoyBoot.DURATION+START_SLACK,ms;
+pm=isFinite(pm)&&pm>0?pm:0;
+if(at!==null){ms=Date.now()-startNum(at);
+return isFinite(ms)&&ms>=-START_EARLY&&ms<=end?{t0:PT()-Math.max(0,ms),pm:pm}:null;}
+ms=startNum(q.get("start"));
+if(!isFinite(ms)||ms<0||ms>end||!window.performance)return null;
 var nav=performance.getEntriesByType&&performance.getEntriesByType("navigation")[0];
 if(nav&&nav.type&&nav.type!=="navigate")return null;
-return {t0:-ms,pm:isFinite(pm)&&pm>0?pm:0};}
+return {t0:-ms,pm:pm};}
 function startBegin(){var q=new URLSearchParams(location.search),h=window.moyStart||startHanded(q),
 k=MoyBoot.kept(document.documentElement.dataset.scheme!=="light"),g=startGlass();
 W=g[0];H=g[1];alloc();START.pal=k.pal;

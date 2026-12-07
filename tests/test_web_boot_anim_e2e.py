@@ -12,9 +12,10 @@ embed it, in Chrome.
     canvas shows the console again: the page's `__moyShown` says the boot
     animation drew its frames first and the console drew the last.
   * A page of another origin that played the start first hands its clock
-    over in the address (`?start=<ms>&startpm=<pm>`): the player's start goes
-    on from there, and takes no clock that does not hold, nor one a reload
-    carries.
+    over in the address (`?startat=<epoch ms>`, or the older
+    `?start=<ms>`, with `&startpm=<pm>`): the player's start goes on from
+    there, whenever its own clock began, and takes no clock that does not
+    hold, nor a `start` a reload carries.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_boot_anim_e2e.py
 
@@ -26,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -136,17 +138,22 @@ def test_the_stills_show_the_console(tmp_path):
 # What the start took, read as the page's scripts have run (before any word
 # from the worker moves its bar).
 START_READ = ("document.addEventListener('DOMContentLoaded', function () {"
-              " window.__start0 = {t0: START.t0, pm: START.pm}; })")
+              " window.__start0 = {t0: START.t0, pm: START.pm, clock: PT() - START.t0,"
+              " wall: Date.now()}; })")
+# A browser whose frame clock starts a second late: performance.now() reads
+# 1 s less than it would.
+LATE = ("(() => { const real = performance.now.bind(performance);"
+        " performance.now = () => real() - 1000; })();")
 START_SAID = "'START ' + JSON.stringify(window.__start0)"
 
 
-def _start(tmp_path, tag, query, steps=()):
+def _start(tmp_path, tag, query, steps=(), init=""):
     web_e2e.require("bootshown")
     p, base = web_e2e.serve(DIST, web_e2e.free_port())
     try:
         _out, js = web_e2e.run(tmp_path, tag, "index.html?" + query,
                                [{"js": START_SAID}, *steps], base, tmp_path / "chrome",
-                               boot_ms=500, scheme="dark", init=START_READ)
+                               boot_ms=500, scheme="dark", init=init + START_READ)
     finally:
         p.terminate()
         p.wait(timeout=10)
@@ -160,8 +167,37 @@ def test_a_framing_page_hands_over_its_clock_and_its_bar(tmp_path):
               {"waitFor": "!!window.__start0 && window.__start0.t0 >= 0", "timeout": 20000},
               {"js": START_SAID}]
     first, again = _start(tmp_path, "handed", "start=2500&startpm=300", reload)
-    assert first == {"t0": -2500, "pm": 300}, first
+    assert (first["t0"], first["pm"]) == (-2500, 300), first
     assert again["t0"] >= 0 and again["pm"] < 300, again
+
+
+def _ms():
+    return int(time.time() * 1000)
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["on_time", "late_clock"])
+def test_a_framing_page_hands_over_its_wall_clock(tmp_path, late):
+    """?startat= is the start's moment 0 on the wall clock: the player's clock
+    reads Date.now() - startat, also where its own clock started a second
+    late (which ?start= alone replays) and where a ?start= says otherwise."""
+    at = _ms() - 2500
+    (st,) = _start(tmp_path, "wall", "startat=%d&start=100&startpm=300" % at,
+                   init=LATE if late else "")
+    assert abs(st["clock"] - (st["wall"] - at)) < 50 and st["clock"] >= 2500, st
+    assert st["pm"] == 300, st
+    if late:
+        (old,) = _start(tmp_path, "late", "start=2500", init=LATE)
+        assert old["clock"] < 2500 - 500, ("the late clock no longer shows", old)
+
+
+@pytest.mark.parametrize("startat", ["ahead", "stale", "soon", "Infinity", ""])
+def test_a_wall_clock_that_does_not_hold_is_not_taken(tmp_path, startat):
+    """Ahead of the page's clock past the rounding, behind it past the
+    animation and its slack, or not a number: no clock, and a ?start= beside
+    it is not taken either."""
+    v = {"ahead": _ms() + 5000, "stale": _ms() - 20000}.get(startat, startat)
+    (st,) = _start(tmp_path, "badwall", "startat=%s&start=2500&startpm=500" % v)
+    assert st["clock"] < 1000 and st["pm"] < 500, st
 
 
 @pytest.mark.parametrize("start", ["-5", "soon", "Infinity", "13801", ""])

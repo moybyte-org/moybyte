@@ -253,8 +253,10 @@ nor those docs will warn you about:
   a wide page and the handheld's 4:3 on a phone, with no tiers to pick). The framed player posts
   `{moyChrome}` and, at its first painted frame, `{moyLive}`; a page that
   played the boot animation before it framed the player hands its clock over
-  in the address (`?start=<ms>`, page_core.html's THE START), so that frame is
-  the picture the page was drawing.
+  in the address (`?startat=<epoch ms>`, the animation's moment 0 on the wall
+  clock; `?start=<ms>` is the older form, read from the frame's time origin,
+  which a browser may start late: page_core.html's THE START), so that frame
+  is the picture the page was drawing.
   `tests/test_web_first_run_e2e.py` drives them. The hero's two stills (Night,
   Day) are CAPTURED by `site/build.py` from the player it ships, through
   `browsershot.mjs` (node 22 + Chrome), on a frame
