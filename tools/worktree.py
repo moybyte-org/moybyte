@@ -27,6 +27,9 @@
     browser bundle: nothing a build here does reaches the main checkout.
   * BUILT: the browser console (`firmware/web_runner/build.sh`, `--no-web`
     skips it), because every board image bakes the tree's own bundle.
+  * HOOKED: the repository's git hooks (`make hooks`, `core.hooksPath`
+    tools/githooks) are installed when no hooks path is set, so the push
+    guard and the checked-out-branch guard run in every tree.
 
 A branch NAME means, for starting, the furthest of the local
 NAME and every remote's NAME/NAME: each remote's is fetched first (quietly;
@@ -182,6 +185,20 @@ def clone_mpy(src, dst):
             "--init", path, cwd=dst)
 
 
+HOOKS = "tools/githooks"
+
+
+def install_hooks(main, wt):
+    """Point the repository's hooks at HOOKS (`make hooks`) when the tree
+    has them and no hooks path is set; what was done, or None."""
+    if not os.path.isdir(os.path.join(wt, HOOKS)):
+        return None
+    if git("config", "--get", "core.hooksPath", cwd=main, check=False):
+        return None
+    git("config", "core.hooksPath", HOOKS, cwd=main)
+    return "core.hooksPath set to %s" % HOOKS
+
+
 def cmd_new(a, main):
     wt = os.path.join(worktrees_dir(main), a.name)
     if os.path.lexists(wt):
@@ -195,6 +212,7 @@ def cmd_new(a, main):
         cwd=main)
     for rel in links(main):
         link(main, wt, rel)
+    hooks = install_hooks(main, wt)
     trees = mpy_trees(main)
     for rel in trees:
         clone_mpy(os.path.join(main, rel), os.path.join(wt, rel))
@@ -214,6 +232,8 @@ def cmd_new(a, main):
         t.split("/")[1] if t.startswith("firmware/") else "unix" for t in trees))
     if os.path.isfile(web):
         print("browser console: %s" % web_note)
+    if hooks:
+        print("git hooks: %s" % hooks)
     print("size: %s; a board build adds its own output beside it" % human(du(wt)))
     return 0
 

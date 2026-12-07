@@ -1,0 +1,171 @@
+"""The green preflight stamp and the push guard that reads it
+(tools/preflight_stamp.py, tools/githooks/pre-push), against throwaway
+repositories: a push of dev, next or master to gitlab or origin goes only
+with a stamp for the commit pushed, or with the logged override."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import preflight_stamp  # noqa: E402
+
+
+def git(cwd, *args, env=None):
+    return subprocess.run(["git"] + list(args), cwd=cwd, check=True, env=env,
+                          capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """A checkout with the hooks installed, a remote `gitlab` and a
+    worktree: {main, wt, remote, sha}."""
+    cfg = tmp_path / "gitconfig"
+    cfg.write_text("[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = dev\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv(preflight_stamp.OVERRIDE, raising=False)
+    main = tmp_path / "main"
+    main.mkdir()
+    git(main, "init", "-q")
+    (main / "tools").mkdir()
+    shutil.copytree(os.path.join(ROOT, "tools", "githooks"), main / "tools" / "githooks")
+    shutil.copy(os.path.join(ROOT, "tools", "preflight_stamp.py"), main / "tools")
+    git(main, "add", "tools")
+    git(main, "commit", "-q", "-m", "tools")
+    git(main, "config", "core.hooksPath", "tools/githooks")
+    remote = tmp_path / "gitlab.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(main, "remote", "add", "gitlab", str(remote))
+    wt = tmp_path / "wt"
+    git(main, "worktree", "add", "-q", "-b", "work", str(wt))
+    (wt / "a.txt").write_text("a\n")
+    git(wt, "add", "a.txt")
+    git(wt, "commit", "-q", "-m", "a")
+    return {"main": main, "wt": wt, "remote": remote, "sha": git(wt, "rev-parse", "HEAD")}
+
+
+def push(cwd, *args, env=None):
+    return subprocess.run(["git", "push", "-q"] + list(args), cwd=cwd, env=env,
+                          capture_output=True, text=True)
+
+
+def test_a_stamp_lives_in_the_common_dir_every_worktree_reads(repo):
+    path = preflight_stamp.write(repo["sha"], {"lane": "full", "web": "0"}, cwd=repo["wt"])
+    assert path.startswith(str(repo["main"] / ".git"))
+    assert preflight_stamp.read(repo["sha"], cwd=repo["main"])["flags"] == \
+        {"lane": "full", "web": "0"}
+    assert preflight_stamp.read("f" * 40, cwd=repo["wt"]) is None
+
+
+@pytest.mark.parametrize("branch", ["dev", "next", "master"])
+def test_an_unstamped_guarded_branch_is_refused(repo, branch):
+    p = push(repo["wt"], "gitlab", "HEAD:refs/heads/%s" % branch)
+    assert p.returncode != 0
+    assert "no green preflight stamp" in p.stderr and "tools/preflight.sh" in p.stderr
+    assert git(repo["remote"], "for-each-ref") == ""
+
+
+def test_a_stamped_commit_goes(repo):
+    preflight_stamp.write(repo["sha"], {"lane": "full"}, cwd=repo["wt"])
+    assert push(repo["wt"], "gitlab", "HEAD:refs/heads/dev").returncode == 0
+    assert git(repo["remote"], "rev-parse", "dev") == repo["sha"]
+
+
+def test_a_work_branch_and_another_remote_are_not_guarded(repo, tmp_path):
+    assert push(repo["wt"], "gitlab", "work").returncode == 0
+    other = tmp_path / "other.git"
+    git(tmp_path, "init", "-q", "--bare", str(other))
+    assert push(repo["wt"], str(other), "HEAD:refs/heads/dev").returncode == 0
+
+
+def test_a_guarded_remote_named_by_its_url_is_guarded(repo):
+    p = push(repo["wt"], str(repo["remote"]), "HEAD:refs/heads/master")
+    assert p.returncode != 0 and "no green preflight stamp" in p.stderr
+
+
+def test_the_override_is_said_and_logged(repo):
+    env = dict(os.environ, **{preflight_stamp.OVERRIDE: "hotfix, preflight after"})
+    p = push(repo["wt"], "gitlab", "HEAD:refs/heads/dev", env=env)
+    assert p.returncode == 0
+    assert "WITHOUT a green preflight" in p.stderr
+    log = (repo["main"] / ".git" / "moybyte-preflight" / "overrides.log").read_text()
+    assert repo["sha"] in log and "hotfix, preflight after" in log and "\tdev\t" in log
+
+
+def test_the_hook_reads_only_branch_updates():
+    sha = "1" * 40
+    lines = ["refs/heads/x %s refs/heads/dev %s" % (sha, "0" * 40),
+             "refs/tags/v1 %s refs/tags/v1 %s" % (sha, "0" * 40),
+             "(delete) %s refs/heads/next %s" % ("0" * 40, sha),
+             "refs/heads/x %s refs/heads/feature %s" % (sha, "0" * 40)]
+    assert preflight_stamp.guarded_updates(lines) == [("dev", sha)]
+
+
+def _stamp_block():
+    text = open(os.path.join(ROOT, "tools", "preflight.sh"), encoding="utf-8").read()
+    start = text.index('STAMP_HEAD="$(git rev-parse HEAD')
+    end = text.index("\n}\n", start) + 3
+    return text[start:end]
+
+
+def _run_stamp(cwd, between=""):
+    script = ('PY=%s WEB=1 FIRMWARE=0 NATIVE=0\n' % sys.executable + _stamp_block()
+              + between + "\nstamp_green full\n")
+    return subprocess.run(["bash", "-c", script], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout
+
+
+def test_preflight_stamps_the_clean_commit_it_checked(repo):
+    out = _run_stamp(repo["wt"])
+    assert "stamped" in out
+    stamp = preflight_stamp.read(repo["sha"], cwd=repo["wt"])
+    assert stamp["flags"] == {"lane": "full", "web": "1", "firmware": "0", "native": "0"}
+
+
+@pytest.mark.parametrize("spoil", [
+    "echo changed > a.txt",                                   # dirty at the end
+    "git commit -q --allow-empty -m moved",                   # HEAD moved
+])
+def test_preflight_stamps_nothing_it_did_not_check(repo, spoil):
+    out = _run_stamp(repo["wt"], "\n" + spoil)
+    assert "NOT stamped" in out
+    assert not os.path.isdir(repo["main"] / ".git" / "moybyte-preflight")
+
+
+def test_preflight_stamps_nothing_on_a_tree_dirty_at_the_start(repo):
+    (repo["wt"] / "a.txt").write_text("changed\n")
+    script = ('PY=%s WEB=0 FIRMWARE=0 NATIVE=0\n' % sys.executable + _stamp_block()
+              + "\ngit checkout -q a.txt\nstamp_green full\n")
+    out = subprocess.run(["bash", "-c", script], cwd=repo["wt"], check=True,
+                         capture_output=True, text=True).stdout
+    assert "NOT stamped" in out
+
+
+def test_both_green_ends_of_preflight_stamp():
+    text = open(os.path.join(ROOT, "tools", "preflight.sh"), encoding="utf-8").read()
+    for verdict, lane in (("(docs lane). A push", "docs"), ("green in %s. A push", "full")):
+        at = text.index(verdict)
+        assert "stamp_green %s" % lane in text[at - 200:at]
+
+
+def test_make_hooks_installs_the_hooks_path():
+    mk = open(os.path.join(ROOT, "Makefile"), encoding="utf-8").read()
+    assert "core.hooksPath tools/githooks" in mk
+    assert "setup: hooks" in mk
+    for hook in ("pre-push", "reference-transaction"):
+        assert os.access(os.path.join(ROOT, "tools", "githooks", hook), os.X_OK)
+
+
+def test_check_reads_a_short_sha(repo, capsys, monkeypatch):
+    monkeypatch.chdir(repo["wt"])
+    assert preflight_stamp.main(["check", repo["sha"][:9]]) == 1
+    preflight_stamp.write(repo["sha"], {"lane": "docs"})
+    assert preflight_stamp.main(["check", repo["sha"][:9]]) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["sha"] == repo["sha"]
