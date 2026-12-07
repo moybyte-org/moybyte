@@ -666,7 +666,7 @@ def test_the_tool_keys_pick_tools_and_a_repeat_on_shape_moves_its_shape_on(tmp_p
     assert app.tool == 4 and app.shape == 1
     _type(ws, "s")
     assert app.shape == 2, "Shape: rect -> oval on a repeat"
-    _type(ws, "e", "e")
+    _type(ws, "x", "x")
     assert app.tool == 2 and app.pop == "brush", "a repeat key opens the brush"
     assert app.back() and app.pop is None
 
@@ -1263,3 +1263,11 @@ def test_a_drawing_opens_straight_into_the_documents_pixels(tmp_path, monkeypatc
     assert app.doc is doc                # the same size: the same pixels, read into
     assert bytes(doc.pix) == painted
     assert ws.artwork.editable()
+
+
+def test_paints_letters_stay_off_the_consoles_tab_keys():
+    """Q and E are the console's tab keys (docs/input_review_2026-12.md
+    §5.2): no tool sits on them; the Eraser is X."""
+    from runtime import paint_app
+    assert paint_app._TOOL_KEYS[ord("x")] == paint_app.ERASER
+    assert not {ord("q"), ord("e")} & (set(paint_app._TOOL_KEYS) | set(paint_app.KEYS))

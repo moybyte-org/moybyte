@@ -354,7 +354,7 @@
    "stage": [
     "build"
    ],
-   "meaning": "a bad key: a chord other than `ctrl+LETTER`, an unknown role",
+   "meaning": "a bad key: not a letter, `,` or `.`, a chord other than `ctrl+LETTER`, an unknown role",
    "fix": {
     "python": "`keys=[\"ctrl+f\", \"role:search\"]`",
     "lua": "`keys = { \"ctrl+f\", \"role:search\" }`",

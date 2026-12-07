@@ -1094,6 +1094,7 @@ CASES = {
     "K02 unit": (APP + 'ui.action("go", "Go", function() end, { keys = { "s" }, unit = "code" })\n'
                  'ui.action("stop", "Stop", function() end, { keys = { "s" } })' + PAGE, 3, None),
     "K03": (APP + 'ui.action("go", "Go", function() end, { keys = { "alt+x" } })' + PAGE, 2, None),
+    "K03 punct": (APP + 'ui.action("go", "Go", function() end, { keys = { ";" } })' + PAGE, 2, None),
     "N01": (APP + 'ui.page("p", function() ui.label("x", { nope = 1 }) end)\n', 2, None),
     "N01 scroll": (APP + 'ui.page("p", function() ui.scroll(function() ui.label("x") end) end)\n', 2, None),
     "N01 derive": (APP + 'local s = ui.state { n = 0 }\nui.derive("big", "bool", "n>3")' + PAGE, 3, None),

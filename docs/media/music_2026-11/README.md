@@ -112,7 +112,9 @@ the tool draws whatever the toolkit does not do yet.
 - **A page whose keys are its own** (Now playing) opens with focus on its
   main button, and its hints are the whole contract:
   - Enter plays, pauses or tries again.
-  - Q E (L R on a pad) step the station or the song.
+  - , and . step the station or the song (off Q and E, the console's tab
+    keys: owner, 2026-12-07); a pad and a finger have the foot's Previous
+    and Next.
   - W S (up and down) set the volume.
   - A D, left and right (the trackball's, a pad's d-pad) seek a file
     `SEEK_STEP` seconds (`runtime/apps/music_app.py`); a station has none.
@@ -237,7 +239,7 @@ differs from the renders in these places:
 - The volume meter changes by a tap or by its − and + buttons. It takes no
   ← → of its own.
 - Now playing opens with the main button focused; Enter is the focused
-  button's. Q and E step, W S (↑ ↓) the volume, A D (← →) seek a file, M
+  button's. , and . step, W S (↑ ↓) the volume, A D (← →) seek a file, M
   goes back to the list.
 - On a pad, Y opens Now playing. L and R do not switch tabs: the input
   table has no shoulder keys.

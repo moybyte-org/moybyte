@@ -321,7 +321,7 @@ handler)` is a handler no person sees, named by a node's `on=` or
 | `takes=` | what every site hands the handler: `"none"`, `"row"` (the model row the action came from), `"arg"` (a site's `arg=`), `"char"` (a typed character, with `chars=`), `"pointer"` (a canvas's event) |
 | `when=`, `off=` | a condition under which the action is available; `off="hide"` removes its nodes meanwhile, `off="grey"` dims them and takes them out of focus |
 | `row=` | the `row_of` whose row the handler gets wherever it is taken (a list's verbs in a band or a menu) |
-| `keys=` | key shortcuts: a letter, `"ctrl+d"`, or a role, `"role:search"` (§4) |
+| `keys=` | key shortcuts: a letter, `","` or `"."`, `"ctrl+d"`, or a role, `"role:search"` (§4) |
 | `hint=` | the hints band's words for it (`""` keeps it out of the band) |
 | `icon=` | the icon a button or tool shows for it |
 | `push=` | a page function the action opens, with no handler |
@@ -954,7 +954,7 @@ Python and once in Lua.
 | I02 | an action's `icon=` is a template | a site's `icon="{...}"`, or a name |
 | K01 | an app names a shell role (`home`, `full`, `system`) | a role of the app's (§4) |
 | K02 | two actions on one key live together in one unit, or an app action beside a unit action | one key, one action |
-| K03 | a bad key: a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
+| K03 | a bad key: not a letter, `,` or `.`, a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
 | L03 | two shown lenders on one site | lend to two sites |
 | N01 | an unknown kind or prop, a bad prop value, a missing required prop (`progress` with no `max=`; a `derive` with neither or both of `cond=` and `text=`), a wrong count of arguments, a function given where its result belongs or the reverse | the near name the message offers |
 | N02 | two siblings with one key | a key of its own: `ui.row("find_strip")` |
@@ -1251,7 +1251,7 @@ the popover, the strip closes).
 **Shortcuts are an action's `keys=`.** `ui.action("trash", "Move to Trash",
 trash, takes="row", row="cur", keys=("t",), ...)` fires on T wherever the
 keys do not type into a field, on the row the cursor holds, and the hints
-band names it. A key is a letter, `"ctrl+LETTER"` or a role, `"role:NAME"`:
+band names it. A key is a letter, `","` or `"."`, `"ctrl+LETTER"` or a role, `"role:NAME"`:
 `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`,
 `complete`, `undo`, `redo`, `play`, `tools`, `menu`, each the input's own
 keys for it (`menu`: the menu of the row or card a right click or a long press lands on,

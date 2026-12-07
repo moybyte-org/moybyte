@@ -1793,8 +1793,10 @@ RETIRED_ACTION = {"key": "keys=(%(v)r,)", "does": "hint=%(v)r"}
 
 
 def _letter(k):
-    """A single letter: an accelerator where a board has letters."""
-    return len(k) == 1 and k.isalpha()
+    """A single letter, or the comma or full stop (a list's previous and
+    next, off the console's letters): an accelerator where a board has
+    letters."""
+    return len(k) == 1 and (k.isalpha() or k in ",.")
 
 
 def _chord_byte(k):
@@ -1900,7 +1902,7 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
         if not isinstance(k, str) or not (_chord_byte(k) or _letter(k) or k == SHIFT_ENTER
                                           or k.startswith("role:") and k[5:] in ROLES):
             raise UIError("K03", "action %r: keys=%r" % (name, k), where=where,
-                          expected='a letter, "ctrl+<letter>", "shift+enter" or "role:<name>", a role one of '
+                          expected='a letter, "," or ".", "ctrl+<letter>", "shift+enter" or "role:<name>", a role one of '
                           + ", ".join(ROLES),
                           fix='keys=("m", "ctrl+f", "role:search")')
     if icon is not None and (not isinstance(icon, str) or "{" in icon):

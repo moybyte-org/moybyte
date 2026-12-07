@@ -162,6 +162,10 @@ def test_keys_take_letters_chords_and_roles_and_one_name_is_one_thing():
     ui.state(go_word="", n=0)
     ui.action("mark", "Mark", nothing, keys=("m", "ctrl+m", "role:left"), icon="check")
     assert ui._d().actions["mark"].letters == "m"
+    ui.action("prev", "Previous", nothing, keys=(",",))      # a list's previous and next
+    ui.action("next", "Next", nothing, keys=(".",))
+    assert ui._d().actions["next"].letters == "."
+    assert _code(lambda: ui.action("other", "Other", nothing, keys=(";",))) == "K03"
     assert _code(lambda: ui.action("other", "Other", nothing, keys="m")) == "K03"
     assert _code(lambda: ui.action("other", "Other", nothing, keys=("mm",))) == "K03"
     assert _code(lambda: ui.action("n", "N", nothing)) == "U02"
@@ -290,3 +294,4 @@ def test_a_model_update_that_moves_its_key_is_s05():
     assert s.items.get("a").name == "B"
     assert _code(lambda: app.run(lambda: s.items.update("a", id="b"), action="go")) == "S05"
     assert _code(lambda: app.run(lambda: s.items.update("zz", name="C"), action="go")) == "S05"
+

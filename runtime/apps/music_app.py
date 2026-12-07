@@ -1130,9 +1130,9 @@ ui.action("quieter", "Volume", quieter, keys=("role:down", "s"), when="playing &
           off="hide")
 ui.action("player", "{view=now?List:Player}", player, keys=("m", "role:more"), when="playing",
           off="hide")
-ui.action("prev", "Previous", prev, keys=("q",), when="playing && view=now", off="hide",
+ui.action("prev", "Previous", prev, keys=(",",), when="playing && view=now", off="hide",
           hint="{radio?Station:Song}")
-ui.action("next", "Next", next_, keys=("e",), when="playing && view=now", off="hide",
+ui.action("next", "Next", next_, keys=(".",), when="playing && view=now", off="hide",
           hint="{radio?Station:Song}")
 ui.action("back_one", "Previous", prev, when="playing", off="hide")    # the desk card's, keyless
 ui.action("on_one", "Next", next_, when="playing", off="hide")

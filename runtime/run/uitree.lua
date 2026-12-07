@@ -1339,8 +1339,8 @@ local function check_keys(name, keys, at, unit)
       if not APP_ROLES[role] then
         fail("K03", at, q(name) .. " names the role " .. q(role), "one of " .. table.concat(sorted_keys(APP_ROLES), ", "), q(role))
       end
-    elseif not (v:match("^ctrl%+%l$") or v:match("^%l$")) then
-      fail("K03", at, q(name) .. "'s key " .. q(v), "role:NAME, ctrl+LETTER or a single letter", q(v), "keys = { \"ctrl+f\", \"role:search\" }")
+    elseif not (v:match("^ctrl%+%l$") or v:match("^[%l,%.]$")) then
+      fail("K03", at, q(name) .. "'s key " .. q(v), "role:NAME, ctrl+LETTER, a single letter, \",\" or \".\"", q(v), "keys = { \"ctrl+f\", \"role:search\" }")
     end
     -- two units' actions may share a key: the engine raises U08 where both show
     for _, other in ipairs(KEYS_ON[v] or {}) do
