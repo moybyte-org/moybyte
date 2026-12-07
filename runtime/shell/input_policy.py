@@ -167,7 +167,9 @@ class InputPolicy:
         T-Deck's back hint: Mic+Backspace in text and on a page that takes
         Backspace, `takes_backspace`), on a change. Once a drawn frame,
         before it draws (`Workstation.frame`): only a drawn hint reads it."""
-        own = bool(self.ws.input.text_mode) or self.takes_backspace()
+        i = self.ws.input
+        # a game holding the keys reads Backspace as a key: nothing to ask
+        own = bool(i.text_mode) or (not i.cart_keys and self.takes_backspace())
         if own != self._bksp_own:
             self._bksp_own = own
             _ui_draw.hint_text(own)

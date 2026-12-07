@@ -247,7 +247,7 @@ class Procs:
         self.gen = 0                # moves with every sample and every change
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
-        self._scr = [None, -1, False]   # the front Run, the set's size and FRONT on top (`screen_moved`)
+        self._scr = [None, -1, -1]      # the front Run, the set's size and the stack's gen (`screen_moved`)
 
     # -- the running set ----------------------------------------------------
 
@@ -654,12 +654,13 @@ class Procs:
 
     def screen_moved(self):
         """Whether the screens or the one that shows may have moved since
-        the last ask: the front Run, the set's size or the front on top.
+        the last ask: the front Run, the set's size or the stack's top (the
+        window manager's `content_gen`, which every change of it moves).
         Allocates nothing."""
         m = self._scr
         run = self.ws.run
         n = len(self.list)
-        top = self.ws.wm.top_is(FRONT)
+        top = self.ws.wm.content_gen
         if m[0] is run and m[1] == n and m[2] == top:
             return False
         m[0], m[1], m[2] = run, n, top
