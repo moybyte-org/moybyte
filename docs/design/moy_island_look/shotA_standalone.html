@@ -1799,6 +1799,17 @@ G.MoyBoot = { DURATION: 3800, STILL: 3550, DAY, NIGHT, frame, bar, rgba, kept, k
     if (B >= STALL_STOP) { head = -1; k = 8; }
     return { tick, k, spinner: spin ? { head } : null };
   }
+  // Zip's impatient hops in Shots 03 and 04: whether it is in the air on frame f. 2 Hz from Shot 03's
+  // S03_FAKE + 11 on into Shot 04, again from S04_FAKE + 10, then 4 Hz from S04_LATE and 6 Hz six frames on,
+  // to S04_LOSS
+  function zipHopUp(shot, f) {
+    if (shot === "shot03") return f >= S03_FAKE + 11 && (f - S03_FAKE - 11) % 6 < 3;
+    const hop2 = S04_FAKE + 10;
+    if (f <= S04_FAKE) return f % 6 < 3;
+    if (f < hop2 || f >= S04_LOSS) return false;
+    if (f < S04_LATE) return (f - hop2) % 6 < 3;
+    return f < S04_LATE + 6 ? (f - S04_LATE) % 3 === 0 : (f - S04_LATE) % 2 === 1;
+  }
   // A nudge reaches the game GAME_LEAD ticks before its contact frame's tick, so on that frame the little Moy
   // is already off the ground
   const GAME_LEAD = 3;
@@ -3036,7 +3047,7 @@ G.MoyBoot = { DURATION: 3800, STILL: 3550, DAY, NIGHT, frame, bar, rgba, kept, k
         zPose = "sad"; mPose = "sad";
       } else if (f >= F + 11) {
         // Zip's first impatient hops, 2 Hz
-        const up = (f - F - 11) % 6 < 3;
+        const up = zipHopUp("shot03", f);
         zPose = "impatient"; zFi = up ? 1 : 2;
         if (up) zy -= 6;
         mPose = "wary"; mFi = charFrameAt("moy", "close", "wary", (f - F - 11) / 12, false);
@@ -3084,14 +3095,14 @@ G.MoyBoot = { DURATION: 3800, STILL: 3550, DAY, NIGHT, frame, bar, rgba, kept, k
         pose = react === "look_up" ? "watch" : react; fi = 0;
         if (react === "look_up") zy -= 3;
       } else if (f <= S04_FAKE) {
-        const up = f % 6 < 3;
+        const up = zipHopUp("shot04", f);
         fi = up ? 1 : 2;
         if (up) zy -= 6;
       } else if (!lost) {
         // Hops: 2 Hz, then 4 and 6 Hz with the face escalating and the sweatband steaming
         const late = f >= S04_LATE;
         const p = (f - S04_LATE) / 12;
-        const up = !late ? (f - HOP2) % 6 < 3 : (f < S04_LATE + 6 ? (f - S04_LATE) % 3 === 0 : (f - S04_LATE) % 2 === 1);
+        const up = zipHopUp("shot04", f);
         fi = late ? (up ? 3 : 4) : (up ? 1 : 2);
         if (up) zy -= 6;
         if (late) {
@@ -6861,37 +6872,42 @@ class AnimaticAudio {
     this.noiseBuf = null;
     this.muted = false;
     this.unlocked = false;
+    this.clock = null;
     this.activeNodes = new Set();
     this.events = this.buildTimeline();
     this.lastMapLoopIdx = -1;
     this.needsStartTrigger = true;
   }
 
+  // The mix's graph on a context: two buses into the master, through a compressor; the shared 1.5 s noise
+  // (a fixed sequence, so every render of the mix is the same)
+  wire(ctx) {
+    this.ctx = ctx;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -10;
+    comp.ratio.value = 6;
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.72;
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.value = 0.52;
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = 0.90;
+    this.musicBus.connect(this.master);
+    this.sfxBus.connect(this.master);
+    this.master.connect(comp);
+    comp.connect(ctx.destination);
+    const len = Math.floor(ctx.sampleRate * 1.5);
+    this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = this.noiseBuf.getChannelData(0);
+    let seed = 0x2545f491;
+    for (let i = 0; i < len; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; ch[i] = seed / 2147483648 - 1; }
+  }
+
   unlock() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
-      this.ctx = new AC();
-      const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -10;
-      comp.ratio.value = 6;
-      this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.72;
-      this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = 0.52;
-      this.sfxBus = this.ctx.createGain();
-      this.sfxBus.gain.value = 0.90;
-      this.musicBus.connect(this.master);
-      this.sfxBus.connect(this.master);
-      this.master.connect(comp);
-      comp.connect(this.ctx.destination);
-
-      // Shared 1.5 s white noise buffer
-      const sr = this.ctx.sampleRate;
-      const len = Math.floor(sr * 1.5);
-      this.noiseBuf = this.ctx.createBuffer(1, len, sr);
-      const ch = this.noiseBuf.getChannelData(0);
-      for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      this.wire(new AC());
     }
     if (this.ctx.state === "suspended") {
       this.ctx.resume();
@@ -6899,6 +6915,19 @@ class AnimaticAudio {
     this.unlocked = true;
     return true;
   }
+
+  // The whole film's mix, rendered offline: every cue on its film time, as one mono AudioBuffer (and a
+  // second of tail)
+  static render(sampleRate = 48000) {
+    const a = new AnimaticAudio();
+    a.wire(new OfflineAudioContext(1, Math.ceil((TOTAL_DURATION + 1) * sampleRate), sampleRate));
+    for (const e of a.events) { a.clock = e.t; e.fn(); }
+    a.clock = null;
+    return a.ctx.startRendering();
+  }
+
+  // When a cue's sounds start: the context's clock while playing, the cue's film time while rendering
+  at() { return this.clock === null ? this.ctx.currentTime : this.clock; }
 
   setMuted(m) {
     this.muted = m;
@@ -6908,16 +6937,17 @@ class AnimaticAudio {
     if (m) this.stopAll();
   }
 
-  track(node) {
+  track(node, end) {
+    node.moyEnd = end;
     this.activeNodes.add(node);
     node.onended = () => this.activeNodes.delete(node);
   }
 
   stopAll() {
     if (!this.ctx) return;
-    const now = this.ctx.currentTime;
+    const now = this.at();
     for (const n of Array.from(this.activeNodes)) {
-      try { n.stop(now + 0.01); } catch (_) {}
+      if (n.moyEnd > now) try { n.stop(now + 0.01); } catch (_) {}
     }
     this.activeNodes.clear();
   }
@@ -6929,6 +6959,19 @@ class AnimaticAudio {
   }
 
   midi(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+
+  // A sample buffer played once on a bus, from `delay` after the cue
+  play(buf, vol, bus = "sfx", delay = 0) {
+    const now = this.at() + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g);
+    g.connect(bus === "sfx" ? this.sfxBus : this.musicBus);
+    src.start(now);
+    this.track(src, now + buf.duration);
+  }
 
   // The console's boot chime (BUNDLE.chime: the kernel's IMA-ADPCM, decoded as native/moy_kernel/moy_chime.c
   // decodes it: its first frame is the "da")
@@ -6956,19 +6999,40 @@ class AnimaticAudio {
       }
       this.chimeBuf = buf;
     }
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.chimeBuf;
-    const g = this.ctx.createGain();
-    g.gain.value = vol;
-    src.connect(g);
-    g.connect(this.musicBus);
-    src.start();
-    this.track(src);
+    this.play(this.chimeBuf, vol, "music");
+  }
+
+  // A note of Moy's Jump as a sound chip makes it: a pulse wave, decaying, or held flat (`hold`) and cut dead
+  // at its end. `crush` 0..3 follows the picture's blocks (1, 2, 4 and 8 px): each sample held longer (a lower
+  // rate, whose aliasing is the grit), fewer amplitude steps, a little hiss, the pitch sagging flat.
+  chip(freq, dur, { vol = 0.07, crush = 0, endFreq = null, duty = 0.25, hold = false, delay = 0 } = {}) {
+    if (!this.ctx || this.muted) return;
+    const sr = this.ctx.sampleRate, n = Math.max(2, Math.round(dur * sr));
+    const buf = this.ctx.createBuffer(1, n, sr), out = buf.getChannelData(0);
+    const every = Math.max(1, Math.round(sr / [sr, 11025, 5512, 2756][crush]));
+    const steps = [0, 12, 5, 2][crush], hiss = [0, 0.10, 0.18, 0.28][crush], sag = 1 - 0.03 * crush;
+    const f0 = freq * sag, f1 = (endFreq === null ? freq : endFreq) * sag;
+    const edgeIn = 0.002 * sr, edgeOut = 0.0015 * sr;
+    let ph = 0, v = 0, seed = (Math.round(freq * 7) ^ n) >>> 0;
+    for (let i = 0; i < n; i++) {
+      const u = i / n;
+      ph = (ph + f0 * Math.pow(f1 / f0, u) / sr) % 1;
+      if (i % every === 0) {
+        const env = hold ? 1 : Math.exp(-4 * u);
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        let s = (ph < duty ? 1 : -1) + hiss * (seed / 2147483648 - 1);
+        s *= env;
+        if (steps) s = Math.round(s * steps) / steps;
+        v = s;
+      }
+      out[i] = v * Math.min(1, i / edgeIn, (n - 1 - i) / edgeOut);
+    }
+    this.play(buf, vol, "sfx", delay);
   }
 
   tone(freq, dur, { type = "triangle", vol = 0.25, endFreq = null, bus = "music", attack = 0.008, delay = 0 } = {}) {
     if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime + delay;
+    const now = this.at() + delay;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = type;
@@ -6983,12 +7047,31 @@ class AnimaticAudio {
     g.connect(bus === "sfx" ? this.sfxBus : this.musicBus);
     osc.start(now);
     osc.stop(now + dur + 0.02);
-    this.track(osc);
+    this.track(osc, now + dur + 0.02);
+  }
+
+  // A held tone that swells in over `attack` and ends `dur` later with a short fade: the screen's hum
+  hum(freq, dur, { vol = 0.02, attack = 0.2, release = 0.03, delay = 0, type = "triangle" } = {}) {
+    if (!this.ctx || this.muted) return;
+    const now = this.at() + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(vol, now + attack);
+    g.gain.setValueAtTime(vol, now + dur - release);
+    g.gain.linearRampToValueAtTime(0, now + dur);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
+    this.track(osc, now + dur + 0.01);
   }
 
   noise(dur, { vol = 0.22, filterFreq = 1200, endFreq = null, q = 1.2, filterType = "bandpass", attack = 0.01, delay = 0 } = {}) {
     if (!this.ctx || this.muted || !this.noiseBuf) return;
-    const now = this.ctx.currentTime + delay;
+    const now = this.at() + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const flt = this.ctx.createBiquadFilter();
@@ -7007,189 +7090,215 @@ class AnimaticAudio {
     g.connect(this.sfxBus);
     src.start(now);
     src.stop(now + dur + 0.02);
-    this.track(src);
+    this.track(src, now + dur + 0.02);
   }
 
   buildTimeline() {
     const ev = [];
-    const add = (t, fn) => ev.push({ t, fn });
+    const add = (t, fn, label) => ev.push({ t, fn, label });
 
-    // --- SHOT 01 (0.00..7.25 s): M1 Sunrise Theme + Surf + Birds + Zip's Island Route + the Cartridge Slotted
-    // (clunk on S01_CLUNK) + the Screen Coming On + the Boot Chime under the close view (its "da" BOOT_CHIME_MS
-    // into the animation) + Zip up the Steps ---
+    // Every cue of Shots 01-06 sits on the frame of its picture event (fr: a shot's start plus whole 12 fps
+    // frames), and the frames come from the constants the pictures are drawn from
     const T1 = SHOT_START.shot01, T2 = SHOT_START.shot02, T3 = SHOT_START.shot03, T4 = SHOT_START.shot04;
+    const T5 = SHOT_START.shot05, T6 = SHOT_START.shot06;
     const fr = (base, f) => base + f / 12;
+
+    // --- SHOT 01 (0.00..7.25 s): M1 Sunrise Theme, surf and birds; Zip's island route far off; Moy's hop and
+    // steps with the cartridge, the push's slide and the CLUNK (S01_CLUNK); the screen coming on (S01_SCREEN):
+    // a thump, a rising blip and the screen's hum; under the close view (S01_INSERT) the console's own boot
+    // chime on the frame its Moy lands (the frame on the glass at BOOT_CHIME_MS) and Zip's feet up the steps
+    // behind the hill; back on the wide Zip's pop-up, leap and skid, Moy's hello and Zip's bounce ---
     const m1Notes = [
       [0.02, 72, 0.30], [0.32, 76, 0.28], [0.64, 79, 0.32], [1.10, 81, 0.26],
       [1.75, 79, 0.24], [2.08, 76, 0.26],
       [6.02, 81, 0.26], [6.40, 79, 0.24], [6.74, 76, 0.26], [7.02, 79, 0.22],
     ];
-    for (const [t, n, d] of m1Notes) {
-      add(t, () => this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 }));
+    for (const [t, n, d] of m1Notes) add(t, () => this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 }), "M1");
+    add(0.05, () => this.noise(1.1, { vol: 0.07, filterFreq: 420, filterType: "lowpass", attack: 0.25 }), "surf");
+    add(0.45, () => { this.tone(1800, 0.07, { type: "sine", endFreq: 2500, vol: 0.12, bus: "sfx" }); this.tone(2200, 0.06, { type: "sine", endFreq: 2800, vol: 0.10, bus: "sfx", delay: 0.09 }); }, "birds");
+    add(fr(T1, 5), () => { // Zip comes out into Maze Meadow, far off: a playful zip
+      this.noise(0.40, { vol: 0.10, filterFreq: 800, endFreq: 1800, q: 2.0 });
+      this.tone(380, 0.36, { type: "sawtooth", endFreq: 240, vol: 0.06, bus: "sfx" });
+    }, "Zip far: zip");
+    add(fr(T1, 6), () => this.tone(420, 0.09, { type: "triangle", endFreq: 900, vol: 0.17, bus: "sfx" }), "Moy hop");
+    add(fr(T1, 9), () => this.tone(240, 0.05, { type: "triangle", endFreq: 150, vol: 0.08, bus: "sfx" }), "Moy lands");
+    for (let k = 0; k < 4; k++) add(fr(T1, S01_WALKS[0] + 2 * k), () => this.tone(290 + k * 15, 0.04, { type: "triangle", endFreq: 170, vol: 0.09, bus: "sfx" }), "step");
+    add(1.70, () => { // Zip down through Brick Valley, nearer: a rising ZOOOM
+      this.noise(0.45, { vol: 0.14, filterFreq: 700, endFreq: 2200, q: 2.0 });
+      this.tone(460, 0.40, { type: "sawtooth", endFreq: 280, vol: 0.08, bus: "sfx" });
+    }, "Zip: zooom");
+    add(1.95, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.12, bus: "sfx" }), "bird chirp");
+    add(fr(T1, S01_CLUNK - 1), () => this.noise(0.07, { vol: 0.12, filterFreq: 900, endFreq: 2600, q: 1.5 }), "slide");
+    add(fr(T1, S01_CLUNK), () => { // the cartridge seats: CLUNK, and the latch
+      this.tone(190, 0.10, { type: "square", endFreq: 85, vol: 0.24, bus: "sfx" });
+      this.noise(0.04, { vol: 0.20, filterFreq: 1900 });
+      this.tone(1250, 0.03, { type: "square", vol: 0.10, bus: "sfx", delay: 0.07 });
+    }, "CLUNK");
+    add(fr(T1, S01_CLUNK + 1), () => { // Zip over the bridge, after the clunk and under it
+      this.noise(0.34, { vol: 0.09, filterFreq: 950, endFreq: 3200, q: 2.2 });
+      this.tone(580, 0.30, { type: "sawtooth", endFreq: 310, vol: 0.05, bus: "sfx" });
+    }, "Zip: bridge");
+    add(fr(T1, S01_SCREEN), () => { // the screen comes on: its relay's click, a thump, a rising blip, and its hum
+      this.noise(0.015, { vol: 0.12, filterFreq: 3200, q: 2.0, attack: 0.001 });
+      this.tone(90, 0.12, { type: "sine", endFreq: 50, vol: 0.20, bus: "sfx" });
+      this.tone(220, 0.20, { type: "sine", endFreq: 990, vol: 0.12, bus: "sfx", delay: 0.02 });
+      this.hum(120, fr(T1, S01_INSERT[1]) - fr(T1, S01_SCREEN), { vol: 0.03, attack: 0.25, release: 0.08 });
+      this.tone(7800, 0.9, { type: "sine", vol: 0.006, bus: "sfx", attack: 0.05 });
+    }, "screen on + hum");
+    add(fr(T1, S01_INSERT[0] + Math.floor(BOOT_CHIME_MS * 12 / 1000)), () => this.chime(1.5), "BOOT CHIME");
+    // Zip out of sight behind Castle Hill: its feet patter up the steps, quickening, to the pop-up
+    for (let i = 0, tt = 3.40; tt < fr(T1, S01_INSERT[1]) - 0.12; i++, tt += Math.max(0.10, 0.30 - i * 0.016)) {
+      const v = 0.035 + i * 0.005, ff = 1200 + i * 60;
+      add(tt, () => this.noise(0.04, { vol: v, filterFreq: ff, q: 1.6 }), "Zip's feet");
     }
-    add(0.05, () => this.noise(1.1, { vol: 0.07, filterFreq: 420, filterType: "lowpass", attack: 0.25 })); // soft surf
-    add(0.45, () => { this.tone(1800, 0.07, { type: "sine", endFreq: 2500, vol: 0.12, bus: "sfx" }); this.tone(2200, 0.06, { type: "sine", endFreq: 2800, vol: 0.10, bus: "sfx", delay: 0.09 }); });
-    add(0.42, () => { // Distant playful zip through Maze Meadow
-      this.noise(0.40, { vol: 0.14, filterFreq: 800, endFreq: 1800, q: 2.0 });
-      this.tone(380, 0.36, { type: "sawtooth", endFreq: 240, vol: 0.08, bus: "sfx" });
-    });
-    add(fr(T1, 6), () => this.tone(560, 0.07, { type: "sine", endFreq: 880, vol: 0.09, bus: "sfx" })); // Moy's proud hop with the cartridge
-    for (let k = 0; k < 4; k++) add(fr(T1, S01_WALKS[0] + 2 * k), () => this.tone(290 + k * 15, 0.04, { type: "triangle", endFreq: 170, vol: 0.09, bus: "sfx" })); // its steps to the machine
-    add(1.70, () => { // Mid-distance rising doppler ZOOOM through Brick Valley
-      this.noise(0.45, { vol: 0.20, filterFreq: 700, endFreq: 2200, q: 2.0 });
-      this.tone(460, 0.40, { type: "sawtooth", endFreq: 280, vol: 0.11, bus: "sfx" });
-    });
-    add(1.95, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.14, bus: "sfx" })); // curious bird chirp overhead
-    add(fr(T1, S01_CLUNK - 1), () => this.noise(0.07, { vol: 0.12, filterFreq: 900, endFreq: 2600, q: 1.5 })); // the push: a short slide
-    add(fr(T1, S01_CLUNK), () => { // the cartridge seats: CLUNK
-      this.tone(190, 0.10, { type: "square", endFreq: 85, vol: 0.30, bus: "sfx" });
-      this.noise(0.04, { vol: 0.24, filterFreq: 1900 });
-      this.tone(1250, 0.03, { type: "square", vol: 0.12, bus: "sfx", delay: 0.07 }); // the latch
-    });
-    add(2.50, () => { // Brisk rising ZOOOOM crossing the Brick Valley bridge
-      this.noise(0.38, { vol: 0.22, filterFreq: 950, endFreq: 3200, q: 2.2 });
-      this.tone(580, 0.34, { type: "sawtooth", endFreq: 310, vol: 0.12, bus: "sfx" });
-    });
-    add(fr(T1, S01_SCREEN), () => { // the screen comes on: a rising blip over a short hum
-      this.tone(220, 0.16, { type: "sine", endFreq: 990, vol: 0.14, bus: "sfx" });
-      this.tone(110, 0.30, { type: "triangle", vol: 0.07, bus: "sfx" });
-    });
-    add(fr(T1, S01_INSERT[0]) + BOOT_CHIME_MS / 1000, () => this.chime()); // the console's boot chime, on the landing
-    // Zip out of sight behind Castle Hill, under the chime: its feet patter up the steps, quickening
-    for (let i = 0, tt = 3.40; tt < 5.95; i++, tt += Math.max(0.10, 0.30 - i * 0.016)) {
-      const v = 0.04 + i * 0.006, ff = 1200 + i * 60;
-      add(tt, () => this.noise(0.04, { vol: v, filterFreq: ff, q: 1.6 }));
-    }
-    add(6.00, () => this.tone(420, 0.16, { type: "sine", endFreq: 1250, vol: 0.13, bus: "sfx" })); // Zip pops up over the top tread
-    add(6.36, () => { // Snappy terrace braking SKRRRT! beside Moy
-      this.noise(0.24, { vol: 0.26, filterFreq: 2200, endFreq: 1100, q: 3.2 });
-      this.tone(860, 0.20, { type: "sawtooth", endFreq: 380, vol: 0.11, bus: "sfx" });
-    });
-    add(6.69, () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.14, bus: "sfx" })); // Moy's happy hello
-    add(7.10, () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.10, bus: "sfx" })); // Zip's hyped bounce boing
+    add(fr(T1, S01_INSERT[1]), () => this.tone(420, 0.16, { type: "sine", endFreq: 1250, vol: 0.22, bus: "sfx" }), "Zip pops up");
+    add(fr(T1, 74), () => this.noise(0.10, { vol: 0.15, filterFreq: 1400, endFreq: 2600, q: 2.0 }), "Zip leaps");
+    add(fr(T1, 76), () => { // down on the lawn into the skid: SKRRRT!
+      this.noise(0.24, { vol: 0.30, filterFreq: 2200, endFreq: 1100, q: 3.2 });
+      this.tone(860, 0.20, { type: "sawtooth", endFreq: 380, vol: 0.12, bus: "sfx" });
+    }, "SKRRRT");
+    add(fr(T1, 79), () => this.tone(520, 0.12, { type: "sine", endFreq: 900, vol: 0.18, bus: "sfx" }), "Moy's hello");
+    add(fr(T1, 85), () => this.tone(700, 0.08, { type: "sine", endFreq: 1150, vol: 0.14, bus: "sfx" }), "Zip's bounce");
 
-    // --- SHOT 02: Moy's Jump on the glass: its tune, a click and a jump blip on each of Moy's nudges of the
-    // joystick, a chirp per coin; the sound crushes as the picture drops to blocks, one note sticks on the
-    // stutter, a buzz cuts dead on the freeze; then only the buffering ring's soft tick and the nudge that
-    // does nothing ---
-    const crush = (f) => (f >= S02_K4 ? 2 : (f >= S02_K2 ? 1 : 0));
-    const gameNote = (tt, n, q, vol = 0.07) => add(tt, () => {
-      // q 0 clean, 1 crunchy, 2 crushed: the note sags flat, turns to a saw and picks up grit
-      this.tone(this.midi(n) * (1 - 0.04 * q), 0.07, { type: q ? "sawtooth" : "square", vol: vol * (1 + 0.3 * q), bus: "sfx" });
-      if (q) this.noise(0.035, { vol: 0.03 * q, filterFreq: 1500 - 400 * q, q: 0.8 });
-    });
-    add(fr(T2, 2), () => this.tone(250, 0.05, { type: "square", endFreq: 130, vol: 0.12, bus: "sfx" })); // Moy lands on the bench
-    add(fr(T2, 4), () => this.tone(280, 0.05, { type: "square", endFreq: 140, vol: 0.12, bus: "sfx" })); // Zip lands beside it
+    // --- SHOTS 02-05: the one view from inside the console. Moy's Jump on the glass: its tune, a note every
+    // three frames, a stick click and a jump blip on each nudge's contact frame, a chirp per coin; every note
+    // as crushed as the picture's blocks (crushOf), one note stuck on the repeated frames, the last one held
+    // and cut dead on the freeze. Then near-silence: the screen's hum and the buffering ring's tick on each of
+    // its steps; a bright burst of the game on each fake-out, cut dead when the blocks come back; the ring's
+    // ticks slowing and stopping; then the mashing ---
+    const crushOf = (k) => Math.round(Math.log2(k));   // blocks 1, 2, 4, 8 px -> crush 0..3
+    const TUNE = [72, 76, 79, 76, 74, 77, 81, 77];
+    const stick = (tt) => add(tt, () => { this.tone(900, 0.03, { type: "square", endFreq: 420, vol: 0.14, bus: "sfx" }); this.noise(0.02, { vol: 0.09, filterFreq: 2600 }); }, "stick click");
+    add(fr(T2, 2), () => this.tone(250, 0.05, { type: "square", endFreq: 130, vol: 0.10, bus: "sfx" }), "Moy lands");
+    add(fr(T2, 4), () => this.tone(280, 0.05, { type: "square", endFreq: 140, vol: 0.10, bus: "sfx" }), "Zip lands");
     for (let f = 0; f < S02_FREEZE; f += 3) {
-      // The game's tune, a note every three frames; on the stutter the last note repeats
-      const g = S02_STUTTER.includes(f) || S02_STUTTER.includes(f - 1) ? S02_STUTTER[0] - 2 : f;
-      gameNote(fr(T2, f), [72, 76, 79, 76, 74, 77, 81, 77][Math.floor(g / 3) % 8], crush(f));
+      const c = crushOf(s02Screen(f).k), last = f + 3 >= S02_FREEZE;
+      add(fr(T2, f), () => this.chip(this.midi(TUNE[(f / 3) % 8]), last ? (S02_FREEZE - f) / 12 : 0.07, { crush: c, hold: last, vol: last ? 0.06 : 0.08 }), last ? "tune: held, cut at freeze" : "tune");
     }
-    for (const sf of S02_STUTTER) for (let j = 0; j < 2; j++) gameNote(fr(T2, sf) + j / 24, 79, 1, 0.09); // the stuck note
+    for (const sf of S02_STUTTER) for (let j = 0; j < 2; j++) {
+      add(fr(T2, sf) + j / 24, () => this.chip(this.midi(TUNE[(S02_STUTTER[0] - 1) / 3 % 8]), 0.035, { crush: 1, vol: 0.09 }), "stuck note");
+    }
     for (const c of S02_NUDGES) {
-      add(fr(T2, c), () => { this.tone(900, 0.03, { type: "square", endFreq: 420, vol: 0.16, bus: "sfx" }); this.noise(0.02, { vol: 0.10, filterFreq: 2600 }); }); // Moy's body on the stick
-      const q = crush(c);
-      add(fr(T2, c), () => { // the jump blip
-        this.tone(440 * (1 - 0.05 * q), 0.13, { type: q ? "sawtooth" : "square", endFreq: 990 * (1 - 0.08 * q), vol: 0.13, bus: "sfx" });
-        if (q) this.noise(0.06, { vol: 0.05 * q, filterFreq: 1100, q: 0.8 });
-      });
+      stick(fr(T2, c));
+      const q = crushOf(s02Screen(c).k);
+      add(fr(T2, c), () => this.chip(440, 0.13, { endFreq: 990, crush: q, vol: 0.09, duty: 0.5 }), "jump blip");
     }
     {
-      // A chirp as each coin is taken (the sim's own ticks)
+      // A chirp on the frame each coin goes (the sim's own ticks, as the frame shows them)
       let prev = 0;
-      for (let k = 0; k <= FREEZE_TICK; k++) {
-        const sc = game.stateAt(k).score;
+      for (let f = 0; f <= S02_FREEZE; f++) {
+        const sc = game.stateAt(s02Screen(f).tick).score;
         if (sc > prev) {
-          const tt = fr(T2, Math.ceil(k / GAME_TPF));
-          add(tt, () => { this.tone(1319, 0.06, { type: "square", vol: 0.12, bus: "sfx" }); this.tone(1760, 0.12, { type: "square", vol: 0.12, bus: "sfx", delay: 0.06 }); });
+          const q = crushOf(s02Screen(f).k);
+          add(fr(T2, f), () => { this.chip(1319, 0.06, { crush: q, vol: 0.07 }); this.chip(1760, 0.12, { crush: q, vol: 0.07, delay: 0.06 }); }, "coin");
           prev = sc;
         }
       }
     }
-    add(fr(T2, S02_K2), () => this.noise(0.10, { vol: 0.10, filterFreq: 2400, endFreq: 700, q: 1.0 })); // the picture drops
-    add(fr(T2, S02_K4), () => this.noise(0.12, { vol: 0.13, filterFreq: 1600, endFreq: 400, q: 1.0 })); // and drops again
-    add(fr(T2, S02_FREEZE), () => this.tone(this.midi(79) * 0.92, 0.20, { type: "sawtooth", vol: 0.12, bus: "sfx", attack: 0.002 })); // the buzz the freeze cuts off
-    // The buffering ring's tick, once a turn, from the frame it appears to the frame it slows
-    for (let b = STALL_SPIN; b < STALL_SLOW; b += 8) {
-      if ((b >= STALL_FAKE1 && b < STALL_FAKE1 + 3) || (b >= STALL_FAKE2 && b < STALL_FAKE2 + 3)) continue;
-      add(fr(T2, S02_FREEZE + b), () => this.tone(1500, 0.03, { type: "sine", vol: 0.07, bus: "sfx" }));
+    add(fr(T2, S02_K2), () => this.noise(0.10, { vol: 0.08, filterFreq: 2400, endFreq: 700, q: 1.0 }), "drop to 2px");
+    add(fr(T2, S02_K4), () => this.noise(0.12, { vol: 0.10, filterFreq: 1600, endFreq: 400, q: 1.0 }), "drop to 4px");
+    // The screen's hum alone from the freeze to the hard cut at the end of Shot 05
+    add(fr(T2, S02_FREEZE), () => this.hum(120, T6 - fr(T2, S02_FREEZE), { vol: 0.022, attack: 0.5 }), "FREEZE: hum");
+    // The buffering ring: a soft tick on every step of its head (the one past the top a little brighter),
+    // none while it is gone on a fake-out; from STALL_SLOW its few steps, lower each time, then nothing
+    {
+      let slow = 0;
+      for (let B = STALL_SPIN; B < STALL_STOP; B++) {
+        const s = stallAt(B), p = stallAt(B - 1);
+        if (!s.spinner || (p.spinner && p.spinner.head === s.spinner.head)) continue;
+        const tt = fr(T2, S02_FREEZE + B);
+        if (B >= STALL_SLOW) { const k = slow++; add(tt, () => this.tone(1500 - k * 220, 0.045, { type: "sine", vol: 0.08, bus: "sfx" }), "ring: slowing tick"); }
+        else if (s.spinner.head === 0) add(tt, () => this.tone(1900, 0.025, { type: "sine", vol: 0.06, bus: "sfx" }), "ring tick (top)");
+        else add(tt, () => this.tone(1500, 0.02, { type: "sine", vol: 0.03, bus: "sfx" }), "ring tick");
+      }
     }
-    add(fr(T2, S02_DEAD_NUDGE), () => { this.tone(900, 0.03, { type: "square", endFreq: 420, vol: 0.16, bus: "sfx" }); this.noise(0.02, { vol: 0.10, filterFreq: 2600 }); }); // the nudge that does nothing
-    add(fr(T2, S02_DEAD_NUDGE + 3), () => this.tone(440, 0.14, { type: "sine", endFreq: 520, vol: 0.10, bus: "sfx" })); // Moy's small "hm?"
-
-    // --- SHOT 03: the Ring's Tick; the First Fake-Out (the tune back for two notes and the coin's chirp, then
-    // a bzzt and the sag); Zip's First Hops ---
-    // --- SHOT 04: Zip's Hops; the Second Fake-Out; the Hops Speed Up; the Ring Slows, Stutters and Stops ---
+    stick(fr(T2, S02_DEAD_NUDGE));
+    add(fr(T2, S02_DEAD_NUDGE + 2), () => this.tone(440, 0.14, { type: "sine", endFreq: 520, vol: 0.10, bus: "sfx" }), "Moy: hm?");
+    // The fake-outs (Shot 03's S03_FAKE, Shot 04's S04_FAKE): three sharp frames, the tune's first notes one
+    // a frame, bright, the last held and cut dead on the frame the blocks come back, with a crushed bzzt;
+    // both sag five frames in (the sag note)
     for (const [base, f0] of [[T3, S03_FAKE], [T4, S04_FAKE]]) {
-      gameNote(fr(base, f0), 72, 0, 0.09);
-      gameNote(fr(base, f0 + 1), 76, 0, 0.09);
-      const off = 3;
-      add(fr(base, f0 + off), () => this.tone(150, 0.12, { type: "square", endFreq: 90, vol: 0.14, bus: "sfx" })); // ...frozen again: bzzt
-      add(fr(base, f0 + off + 4), () => this.tone(330, 0.30, { type: "triangle", endFreq: 220, vol: 0.12 })); // the sag
+      [72, 76, 79].forEach((n, j) => add(fr(base, f0 + j), () => this.chip(this.midi(n), 1 / 12, { hold: true, vol: 0.09 }), "FAKE-OUT: tune"));
+      add(fr(base, f0 + 3), () => this.chip(110, 0.09, { endFreq: 70, crush: 3, vol: 0.14, duty: 0.5 }), "blocks back: bzzt");
+      add(fr(base, f0 + 5), () => this.tone(330, 0.30, { type: "triangle", endFreq: 220, vol: 0.12 }), "sag");
     }
-    add(fr(T3, S03_FAKE + 1), () => { this.tone(1319, 0.06, { type: "square", vol: 0.12, bus: "sfx" }); this.tone(1760, 0.12, { type: "square", vol: 0.12, bus: "sfx", delay: 0.06 }); }); // the one frame takes the coin
-    // Sneaker taps on Zip's hops: 2 Hz, then 4 and 6 Hz
-    const tap = (tt, i) => add(tt, () => {
-      this.noise(0.03, { vol: 0.18, filterFreq: 2800 + i * 120, q: 2.5 });
-      this.tone(330 + i * 25, 0.05, { type: "triangle", vol: 0.18 });
-    });
-    tap(fr(T3, S03_FAKE + 11), 0); tap(fr(T4, 0), 0); tap(fr(T4, S04_FAKE + 10), 1);
-    for (let f = S04_LATE, i = 2; f < S04_LOSS; f += (f < S04_LATE + 6 ? 3 : 2), i++) tap(fr(T4, f < S04_LATE + 6 ? f : f + 1), i);
-    // The ring slowing: a tick on each of its last steps, lower each time, then the stop
-    { let n = 0; SLOW_STEPS.forEach((d, i) => { if (d) { const k = n++; add(fr(T4, S04_SLOW + i), () => this.tone(1500 - k * 220, 0.04, { type: "sine", vol: 0.09, bus: "sfx" })); } }); }
-    add(fr(T4, S04_LOSS), () => { // the ring stops and the picture drops to bigger blocks: bwoop
-      this.tone(this.midi(76), 0.24, { type: "square", endFreq: this.midi(60), vol: 0.18, bus: "sfx" });
-      this.noise(0.14, { vol: 0.12, filterFreq: 1200, endFreq: 300, q: 1.0 });
-    });
+    add(fr(T3, S03_FAKE + 1), () => { this.chip(1319, 0.06, { vol: 0.08 }); this.chip(1760, 1 / 12 - 0.06, { vol: 0.08, delay: 0.06, hold: true }); }, "coin");
+    // Sneaker taps on the frames Zip comes down from a hop: 2 Hz, then 4 and 6 Hz, louder as it heats up
+    {
+      const hops = [["shot03", T3, S03_LEN * 12], ["shot04", T4, S04_LEN * 12]];
+      let i = 0, prevUp = false;
+      for (const [shot, base, n] of hops) for (let f = 0; f < n; f++) {
+        const up = zipHopUp(shot, f);
+        if (prevUp && !up) {
+          const k = i++;
+          add(fr(base, f), () => { this.noise(0.03, { vol: 0.12 + k * 0.012, filterFreq: 2800 + k * 120, q: 2.5 }); this.tone(330 + k * 25, 0.05, { type: "triangle", vol: 0.12 + k * 0.01 }); }, "sneaker tap");
+        }
+        prevUp = up;
+      }
+    }
+    add(fr(T4, S04_LOSS), () => { // the ring stops and the picture drops to 8 px blocks: a crushed bwoop
+      this.chip(this.midi(76), 0.30, { endFreq: this.midi(60), crush: 3, vol: 0.12, duty: 0.5 });
+      this.noise(0.14, { vol: 0.10, filterFreq: 1200, endFreq: 300, q: 1.0 });
+    }, "RING STOPS: bwoop");
 
-    // --- SHOT 05 (17.00..20.00 s): 3-Stage A-Button Mashing, a dot knocked off the ring on every press of Stages 1-2,
-    // M3 Overload Build -> HARD CUT AT 20.00 s ---
-    const clack = (tt, i) => add(tt, () => {
-      this.tone(760 + i * 30, 0.05, { type: "square", endFreq: 360, vol: 0.26, bus: "sfx" });
-      this.noise(0.03, { vol: 0.20, filterFreq: 2400 + i * 60 });
-    });
-    // Stage 1 (two deliberate taps) and Stage 2 (four brisk slams), each knocking a dot off the ring
-    [17.33, 17.83, 18.08, 18.33, 18.58, 18.83].forEach((tt, i) => {
-      clack(tt, i);
-      add(tt + 0.04, () => this.tone(this.midi(72 - i), 0.08, { type: "triangle", endFreq: this.midi(64 - i), vol: 0.14, bus: "sfx" }));
-    });
-    add(18.58, () => { // wet metallic BURP!
-      this.tone(160, 0.26, { type: "sawtooth", endFreq: 88, vol: 0.30, bus: "sfx" });
-      this.noise(0.22, { vol: 0.20, filterFreq: 680, endFreq: 320, q: 4.0 });
-    });
-    // Stage 3: TAKATAKA on every contact + rising chromatic M3 + rising steam kettle whistle (cuts HARD at 20.00 s!)
-    add(18.92, () => this.tone(680, 1.06, { type: "sine", endFreq: 2150, vol: 0.18, bus: "sfx", attack: 0.08 })); // rising kettle whistle
-    for (let k = 0; k < 12; k++) {
-      const tt = 19.00 + k * 0.083;
-      add(tt, () => {
-        this.tone(this.midi(60 + k), 0.07, { type: "square", vol: 0.20 }); // M3 chromatic climb
-        if (k % 2 === 0) this.noise(0.025, { vol: 0.22, filterFreq: 2600 + k * 80 }); // a clack on every contact
-      });
+    // --- SHOT 05 (17.00..20.00 s): the mashing. On the first frame of every contact (s05Contact) a clack and
+    // the glass's tear (a crushed zap); each press of Stages 1-2 knocks a dot off the ring (a falling blip);
+    // the burp (S05_BURP); the bezel's bolts rattle from Stage 2; from Stage 3 the kettle and the chromatic
+    // climb, a note a frame, to the hard cut at 20.00 s ---
+    {
+      let knock = 0, n = 0;
+      for (let f = 0; f < 36; f++) {
+        if (!s05Contact(f) || s05Contact(f - 1)) continue;
+        const tt = fr(T5, f), i = n++, feral = f >= S05_STAGE3;
+        add(tt, () => {
+          this.tone(760 + i * 30, 0.05, { type: "square", endFreq: 360, vol: feral ? 0.17 : 0.20, bus: "sfx" });
+          this.noise(0.03, { vol: 0.16, filterFreq: 2400 + i * 60 });
+          this.chip(1800, 0.06, { endFreq: 300, crush: 3, vol: 0.05, duty: 0.5 });
+        }, feral ? "feral clack + tear" : "CLACK + tear");
+        if (!feral) {
+          const k = knock++;
+          add(tt + 0.04, () => this.tone(this.midi(72 - k), 0.08, { type: "triangle", endFreq: this.midi(64 - k), vol: 0.12, bus: "sfx" }), "dot knocked off");
+        }
+      }
+    }
+    add(fr(T5, S05_BURP), () => { // wet metallic BURP!
+      this.tone(160, 0.26, { type: "sawtooth", endFreq: 88, vol: 0.22, bus: "sfx" });
+      this.noise(0.22, { vol: 0.15, filterFreq: 680, endFreq: 320, q: 4.0 });
+    }, "BURP");
+    for (let f = S05_STAGE2; f < 36; f++) {
+      add(fr(T5, f), () => this.noise(0.02, { vol: 0.025 + 0.002 * (f - S05_STAGE2), filterFreq: 5200, q: 4 }), "bolt rattle");
+    }
+    add(fr(T5, S05_STAGE3), () => this.tone(680, T6 - fr(T5, S05_STAGE3), { type: "sine", endFreq: 2150, vol: 0.14, bus: "sfx", attack: 0.08 }), "kettle");
+    for (let f = S05_STAGE3 + 1; f < 36; f++) {
+      const k = f - S05_STAGE3 - 1;
+      add(fr(T5, f), () => this.tone(this.midi(60 + k), 0.07, { type: "square", vol: 0.18 }), "M3 climb");
     }
 
     // --- SHOT 06 (20.00..24.25 s): 1.25 s BEAT (freeze + pffft/bolt + relief + dry A click 21.17 s!) -> STAGGERED BURST ---
-    add(20.00, () => this.stopAll()); // HARD CUTOFF — MUSIC TACET!
-    add(20.50, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 })); // tiny mouse-sized pffft!
-    add(20.70, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
-    add(20.58, () => this.noise(0.20, { vol: 0.06, filterFreq: 720, endFreq: 340, filterType: "lowpass" })); // quiet relief exhale
-    add(21.17, () => { // One tiny dry CLICK as Zip's finger lands on A -> 1-frame bulge -> burst!
+    add(T6, () => this.stopAll(), "HARD CUT"); // MUSIC TACET
+    add(20.50, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 }), "pffft"); // tiny mouse-sized pffft!
+    add(20.70, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" }), "bolt tink"); // the falling bolt lands
+    add(fr(T6, 7), () => this.noise(0.20, { vol: 0.06, filterFreq: 720, endFreq: 340, filterType: "lowpass" }), "relief"); // quiet relief exhale
+    add(fr(T6, 14), () => { // One tiny dry CLICK as Zip's corner lands on A -> 1-frame bulge -> burst!
       this.tone(940, 0.035, { type: "square", endFreq: 440, vol: 0.24, bus: "sfx" });
       this.noise(0.025, { vol: 0.16, filterFreq: 2800 });
-    });
-    add(21.25, () => { // KA-BOING-PFFWOOOSH!
-      this.tone(140, 0.42, { type: "sawtooth", endFreq: 480, vol: 0.30, bus: "sfx" });
-      this.noise(0.45, { vol: 0.34, filterFreq: 950, endFreq: 280, filterType: "lowpass" });
-    });
+    }, "A click");
+    add(fr(T6, 15), () => { // KA-BOING-PFFWOOOSH! on the flash
+      this.tone(140, 0.42, { type: "sawtooth", endFreq: 480, vol: 0.34, bus: "sfx" });
+      this.tone(70, 0.50, { type: "sine", endFreq: 45, vol: 0.36, bus: "sfx" });
+      this.noise(0.45, { vol: 0.36, filterFreq: 950, endFreq: 280, filterType: "lowpass" });
+    }, "BURST");
     // 5 pitched champagne-cork pops L->R in canonical R-B-Y-G-K order (C5, D5, E5, G5, A5 — echoed in 07, 14 & 16!)
     const gemMidi = [72, 74, 76, 79, 81];
     [21.42, 21.52, 21.62, 21.72, 21.82].forEach((tt, i) => add(tt, () => {
       this.tone(this.midi(gemMidi[i]) * 0.5, 0.09, { type: "sine", endFreq: this.midi(gemMidi[i]), vol: 0.30, bus: "sfx" });
       this.noise(0.03, { vol: 0.20, filterFreq: 1800 + i * 250 });
-    }));
-    add(22.36, () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" })); // soft grass thud (Moy's staggered tumble)
-    add(23.33, () => this.tone(330, 0.07, { type: "sine", endFreq: 190, vol: 0.16, bus: "sfx" })); // Zip's tiny gulp
-    add(23.67, () => this.tone(680, 0.12, { type: "triangle", endFreq: 1220, vol: 0.24, bus: "sfx" })); // Zip panicked Eep!
-    add(23.92, () => { this.noise(0.32, { vol: 0.28, filterFreq: 800, endFreq: 3200 }); this.tone(520, 0.28, { type: "sawtooth", endFreq: 210, vol: 0.15, bus: "sfx" }); });
+    }, "gem pop"));
+    add(fr(T6, 28), () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" }), "Moy lands (thud)"); // soft grass thud
+    add(fr(T6, 35), () => this.noise(0.05, { vol: 0.08, filterFreq: 900, q: 1.2 }), "Zip lands");
+    add(fr(T6, 40), () => this.tone(330, 0.07, { type: "sine", endFreq: 190, vol: 0.16, bus: "sfx" }), "gulp"); // Zip's tiny gulp
+    add(fr(T6, 44), () => this.tone(680, 0.12, { type: "triangle", endFreq: 1220, vol: 0.24, bus: "sfx" }), "Eep!"); // Zip panicked Eep!
+    add(fr(T6, 47), () => { this.noise(0.32, { vol: 0.28, filterFreq: 800, endFreq: 3200 }); this.tone(520, 0.28, { type: "sawtooth", endFreq: 210, vol: 0.15, bus: "sfx" }); }, "ZOOOM");
 
     // --- SHOT 07 (24.25..25.25 s): M4 Five Fanned Bay Trails (canonical R-B-Y-G-K stagger) ---
     [24.27, 24.35, 24.43, 24.51, 24.59].forEach((tt, i) => add(tt, () => {
@@ -7212,7 +7321,7 @@ class AnimaticAudio {
       this.tone(220, 0.20, { type: "triangle", endFreq: 360, vol: 0.22, bus: "sfx", delay: 0.24 });
     });
     for (let k = 0; k < 7; k++) add(26.40 + k * 0.16, () => this.noise(0.035, { vol: 0.12, filterFreq: 3200 })); // light M5 snare flutter
-    add(27.20, () => this.tone(720, 0.20, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" })); // guilty squeak
+    add(fr(SHOT_START.shot08, 22), () => this.tone(720, 0.20, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" }), "guilty squeak"); // as Zip's eyes start to dart
 
     // --- SHOT 09 (28.25..30.75 s): Chord Cove — 0.5 s Intact High Tide -> Tide Pulls Out, Reverses Notes/Fish & Chill Nods ---
     add(28.27, () => this.tone(130, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 1
@@ -7298,7 +7407,8 @@ class AnimaticAudio {
 
     // --- SHOT 15 (52.25..57.25 s): Moy & Cog's Long Crown Look -> Cog Turns to Moy -> Sole Eye Hold -> Moy-Face Bubble ->
     // Shrug & Nod -> Moy Hops Off Down the Steps; Cog Stays, Gives a Little Hop ---
-    add(52.85, () => this.tone(196, 0.36, { type: "triangle", endFreq: 165, vol: 0.10, bus: "sfx" })); // Cog's small sag under the crown
+    const T15 = SHOT_START.shot15;
+    add(fr(T15, 10), () => this.tone(196, 0.36, { type: "triangle", endFreq: 165, vol: 0.10, bus: "sfx" }), "Cog's sag"); // Cog's small sag under the crown (bare_look_up's second frame)
     const heroNotes = [
       [53.55, 67, 0.36], [54.05, 69, 0.34], [54.50, 72, 0.44],
       [55.05, 74, 0.36], [55.65, 76, 0.48], [56.30, 79, 0.55],
@@ -7310,9 +7420,9 @@ class AnimaticAudio {
       });
     }
     add(54.55, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
-    add(55.38, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
-    [55.99, 56.23, 56.47, 56.71].forEach((tt, i) => add(tt, () => this.tone(310 + i * 20, 0.04, { type: "triangle", endFreq: 180 + i * 10, vol: 0.14, bus: "sfx" }))); // Moy's light hop-steps
-    add(56.55, () => this.tone(330, 0.10, { type: "triangle", endFreq: 520, vol: 0.12, bus: "sfx" })); // Cog's little hop: "go on"
+    add(fr(T15, 38), () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }, "mm-hm"); // cheerful mm-hm! on the nod's dip
+    [46, 52, 55, 57].forEach((f, i) => add(fr(T15, f), () => this.tone(310 + i * 20, 0.04, { type: "triangle", endFreq: 180 + i * 10, vol: 0.14 - i * 0.025, bus: "sfx" }), "Moy's hop-step")); // Moy's light hop-steps: its two landings, then down the steps out of frame
+    add(fr(T15, 52), () => this.tone(330, 0.10, { type: "triangle", endFreq: 520, vol: 0.12, bus: "sfx" }), "Cog's hop"); // Cog's little hop: "go on", on its airborne frame
 
     // --- SHOT 16 (57.25..60.00 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
     [57.75, 57.92, 58.09, 58.26, 58.43].forEach((tt, i) => add(tt, () => {
@@ -7510,6 +7620,9 @@ class AnimaticAudio {
       return { cut: cutInAt(state.shot, state.time), chars };
     },
     shots: { len: SHOT_LEN, order: SHOT_ORDER, start: SHOT_START },
+    // The sound: every cue's film time and label, and the whole mix rendered offline (a mono AudioBuffer)
+    cues: () => audio.events.map((e) => ({ t: e.t, label: e.label || "" })),
+    renderMix: (sampleRate) => AnimaticAudio.render(sampleRate),
   };
 
   // -------------------------------------------------------------------------
