@@ -2443,6 +2443,22 @@
    "owner": "app",
    "level": 2
   },
+  "rename": {
+   "owner": "app",
+   "level": 2
+  },
+  "new": {
+   "owner": "app",
+   "level": 2
+  },
+  "duplicate": {
+   "owner": "app",
+   "level": 2
+  },
+  "delete": {
+   "owner": "app",
+   "level": 2
+  },
   "home": {
    "owner": "shell",
    "level": "shell"

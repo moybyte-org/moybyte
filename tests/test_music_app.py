@@ -580,4 +580,7 @@ def test_now_playing_takes_its_own_keys_and_the_strip_opens_it(tmp_path, face):
     assert face.n["volume"] == 100
     drv.type_char(ord("m"))
     _frames(drv)
+    assert app.state().view == "now", "List and Player are a button of their own, off M"
+    app.do(M.player)
+    _frames(drv)
     assert app.state().view == "radio"

@@ -126,6 +126,7 @@ static int32_t plain_of(uint8_t u) {
         case 0x4B: return MOY_INPUT_KEY_PGUP;
         case 0x4D: return MOY_INPUT_KEY_END;
         case 0x4E: return MOY_INPUT_KEY_PGDN;
+        case 0x65: return MOY_INPUT_KEY_MENU;
         default: return 0;
     }
 }

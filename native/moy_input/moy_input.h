@@ -234,6 +234,7 @@ enum {
     MOY_INPUT_KEY_PGDN,
     MOY_INPUT_KEY_HOME,
     MOY_INPUT_KEY_END,
+    MOY_INPUT_KEY_MENU,             // the Menu (Application) key: the menu of what has focus
 };
 #define MOY_INPUT_EVENT(code, mods) ((int32_t)(code) | ((int32_t)(mods) << MOY_INPUT_MODS_AT))
 #define MOY_INPUT_CODE(ev) ((int32_t)(ev) & 0xFFFF)

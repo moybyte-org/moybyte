@@ -1299,7 +1299,7 @@ end
 
 local APP_ROLES = { confirm = 1, back = 1, more = 1, left = 1, right = 1, up = 1, down = 1,
                     search = 1, ["goto"] = 1, complete = 1, undo = 1, redo = 1, play = 1, tools = 1,
-                    menu = 1 }
+                    menu = 1, rename = 1, new = 1, duplicate = 1, delete = 1 }
 local SHELL_ROLES = { home = 1, full = 1, system = 1 }
 local TAKES_N = { none = 0, row = 1, arg = 1, char = 1, pointer = 1 }
 

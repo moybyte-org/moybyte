@@ -314,7 +314,7 @@ def run_live(driver, dt, scale):
              pygame.K_TAB: 0x09, pygame.K_DELETE: 0x7F, pygame.K_LEFT: mi.KEY_LEFT,
              pygame.K_RIGHT: mi.KEY_RIGHT, pygame.K_UP: mi.KEY_UP, pygame.K_DOWN: mi.KEY_DOWN,
              pygame.K_PAGEUP: mi.KEY_PGUP, pygame.K_PAGEDOWN: mi.KEY_PGDN,
-             pygame.K_HOME: mi.KEY_HOME, pygame.K_END: mi.KEY_END}
+             pygame.K_HOME: mi.KEY_HOME, pygame.K_END: mi.KEY_END, pygame.K_MENU: mi.KEY_MENU}
     for n in range(12):
         named[getattr(pygame, "K_F%d" % (n + 1))] = mi.KEY_F1 + n
     # A keyboard's media keys, as their consumer-page usages (moy_media.h).

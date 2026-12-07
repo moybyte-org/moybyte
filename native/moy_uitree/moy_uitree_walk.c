@@ -417,8 +417,20 @@ int uit_role_keys(uit_t *e, int pad, int key)
         n += role_key(e, UIT_A_ROLE_MENU, "pad menu on");
     if (pad & UIT_PAD_Y)
         n += role_key(e, UIT_A_ROLE_MORE, "pad more on");
-    if (key == 'm')
-        n += role_key(e, UIT_A_ROLE_MORE, "key more on");
+    // M on every keyboard: the menu of the focused row, else the page's More
+    // (docs/input_review_2026-12.md §5.1 rule 7), as a pad's X and Y
+    if (key == 'm' || key == 'M' || key == (UIT_KEY_F1 + 9 | UIT_KEY_SHIFT) || key == UIT_KEY_MENU)
+        n += role_key(e, UIT_A_ROLE_MENU, "key menu on") || role_key(e, UIT_A_ROLE_MORE, "key more on");
+    else if (key == UIT_KEY_F1 + 1)
+        n += role_key(e, UIT_A_ROLE_RENAME, "key rename on");
+    else if (key == 0x0E || key == 'n' || key == 'N')
+        n += role_key(e, UIT_A_ROLE_NEW, "key new on");
+    else if (key == 0x04)
+        n += role_key(e, UIT_A_ROLE_DUPLICATE, "key duplicate on");
+    else if (key == 0x7F)
+        n += role_key(e, UIT_A_ROLE_DELETE, "key delete on");
+    else if (key == 0x06 || key == '/')
+        n += role_key(e, UIT_A_ROLE_SEARCH, "key search on");
     return n;
 }
 
@@ -1061,15 +1073,36 @@ static int on_row(uit_t *e)
     return e->has_focused && e->focused.gen == e->gen && e->focused.row >= 0;
 }
 
-// Whether action a goes in the band by its keys, and is available: an arrow role or a
-// letter; under a pad, which types no letter, an arrow role or the more role its Y
+// The keys a keyboard does a verb's role with (uit_role_keys), as the band spells
+// them: the desk keyboard's and the T-Deck's, which has no F-keys, Del or Ctrl and
+// reaches rename, duplicate and delete in the row's menu (M). NULL: none there.
+static const char *verb_keys(const uit_t *e, int f)
+{
+    int tdeck = e->input == UIT_IN_TDECK;
+    if (f & UIT_A_ROLE_RENAME)
+        return tdeck ? NULL : "F2";
+    if (f & UIT_A_ROLE_NEW)
+        return "N";
+    if (f & UIT_A_ROLE_DUPLICATE)
+        return tdeck ? NULL : "Ctrl D";
+    if (f & UIT_A_ROLE_DELETE)
+        return tdeck ? NULL : "Del";
+    if (f & UIT_A_ROLE_SEARCH)
+        return "search";
+    return NULL;
+}
+
+// Whether action a goes in the band by its keys, and is available: an arrow role, a
+// letter, a verb's role a keyboard has a key for, and the menu role M opens where focus
+// is on a row; under a pad, which types no letter, an arrow role or the more role its Y
 // presses, and the menu role its X does where focus is on a row.
 static int band_key(uit_t *e, int a)
 {
     int f = e->acts[a].flags;
     int keyed = e->input == UIT_IN_PAD ? (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H | UIT_A_ROLE_MORE)) ||
                                              ((f & UIT_A_ROLE_MENU) && on_row(e))
-                                       : e->acts[a].letter || (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H));
+                                       : e->acts[a].letter || (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H)) ||
+                                             verb_keys(e, f) || ((f & UIT_A_ROLE_MENU) && on_row(e));
     return keyed && uit_act_can(e, a, -1, -1);
 }
 
@@ -1085,7 +1118,7 @@ static int hint_keys(uit_t *e, uit_buf_t *b, int a)
     if (!ax && n == 0)
         return a;                   // a key or a role's action the band does not name (hint="")
     int two = 0;
-    if (a + 1 < e->nacts && (ax || !pad) && band_key(e, a + 1) &&
+    if (a + 1 < e->nacts && (ax || (!pad && e->acts[a].letter && e->acts[a + 1].letter)) && band_key(e, a + 1) &&
         (e->acts[a + 1].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H)) == ax) {
         uint32_t n2, at2 = uit_tmpl_render(e, e->acts[a + 1].hint, -1, -1, &n2);
         two = n2 == n && !memcmp(e->scratch.p + at, e->scratch.p + at2, n);
@@ -1098,6 +1131,10 @@ static int hint_keys(uit_t *e, uit_buf_t *b, int a)
     } else if (pad) {
         int menu = e->acts[a].flags & UIT_A_ROLE_MENU;
         hint_add(b, menu ? "options" : "more", menu ? 7 : 4);
+    } else if (!e->acts[a].letter) {
+        const char *k = verb_keys(e, e->acts[a].flags);
+        k = k ? k : "options";      // the menu role: M
+        hint_add(b, k, (uint32_t)strlen(k));
     } else {
         int l = e->acts[a].letter, l2 = two ? e->acts[a + 1].letter : 0;
         keys[0] = (char)(l >= 'a' && l <= 'z' ? l - 32 : l);

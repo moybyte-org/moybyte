@@ -1177,7 +1177,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
 - **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`. **`off=`:** `hide`, `grey`.
-- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`.
+- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
 - **The shell's own**, kept on the shell's pages: `tools lend=`, kind `lent`, `cards look="column"`, `card fill=`, kind `slot`, app field `slots`, refused in an app (N09); roles `home`, `full`, `system` (K01).
@@ -1248,21 +1248,25 @@ name the dialog refused); Esc gives back what was typed and ends the edit,
 and on one with nothing to give back it is its page's Back (the dialog,
 the popover, the strip closes).
 
-**Shortcuts are an action's `keys=`.** `ui.action("trash", "Move to Trash",
-trash, takes="row", row="cur", keys=("t",), ...)` fires on T wherever the
+**Shortcuts are an action's `keys=`.** `ui.action("star", "Star", star,
+takes="row", row="cur", keys=("s",), ...)` fires on S wherever the
 keys do not type into a field, on the row the cursor holds, and the hints
 band names it. A key is a letter, `","` or `"."`, `"ctrl+LETTER"` or a role, `"role:NAME"`:
 `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`,
-`complete`, `undo`, `redo`, `play`, `tools`, `menu`, each the input's own
-keys for it (`menu`: the menu of the row or card a right click or a long press lands on,
-which the host makes current first, or the focused one's on a gamepad's X; `more`: a
-gamepad's Y, where a keyboard presses the action's own letter, and a Lua or compiled app's
-also `m`). One engine rule runs X, Y and that `m` on every tier
-(`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where the action hangs
-from a list's node, else on the page, never into a field's open edit or under a dialog; the
-system menu offers both as rows, for a pad with no X or Y (`Layer.pad_roles`). Under a gamepad, which types no
-letter, the band names no letter key: it names the `menu` and `more` actions by X and Y
-(their `hint=`; `hint=""` leaves them out), and a label's key after a tab is not shown. `home`, `full` and `system` are the
+`complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`,
+`delete`, each the input's own keys for it (`menu`: the menu of the row or card a right
+click or a long press lands on, which the host makes current first, or the focused one's on
+a gamepad's X and M on every keyboard; `more`: a gamepad's Y, and M where nothing focused
+has a menu; `rename` F2, `new` N and Ctrl+N, `duplicate` Ctrl+D, `delete` Del and `search`
+/ and Ctrl+F on a desk keyboard, the T-Deck reaching rename, duplicate and delete in the
+row's menu; Shift+F10 and the Menu key are M). A verb is a role, never a letter, so every
+app's F2 is Rename (docs/input_review_2026-12.md §5.2). One engine rule runs these keys on
+every tier (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where
+the action hangs from a list's node, else on the page, never into a field's open edit or
+under a dialog; the system menu offers `menu` and `more` as rows, for a pad with no X or Y
+(`Layer.pad_roles`). The band names each by the input's key (M for `menu` on a keyboard,
+X and Y under a gamepad, which types no letter; `hint=""` leaves one out), and a label's
+key after a tab is not shown. `home`, `full` and `system` are the
 shell's (K01), and two actions on one key is K02. A canvas that takes keys of its own does so in its `keys=`
 (§3, Canvases).
 

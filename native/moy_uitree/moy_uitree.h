@@ -85,7 +85,10 @@ enum { UIT_A_HOOK = 1, UIT_A_ROLE_CONFIRM = 2, UIT_A_ROLE_BACK = 4, UIT_A_ROW = 
        UIT_A_ROLE_MORE = 32,     // the more role: a front end owes it the `m` key (a pad's Y)
        UIT_A_ARROWS_V = 64, UIT_A_ARROWS_H = 128,   // it answers role:up or down / left or right
        UIT_A_APP_BACK = 256,     // the app's back= (Back on its first page, the band's way back)
-       UIT_A_ROLE_MENU = 512 };  // the menu role: the menu of the focused row (a right click's, a pad's X)
+       UIT_A_ROLE_MENU = 512,    // the menu role: the menu of the focused row (a right click's, a pad's X)
+       // the verbs' roles, whose keys the engine binds per input (uit_role_keys)
+       UIT_A_ROLE_RENAME = 1024, UIT_A_ROLE_NEW = 2048, UIT_A_ROLE_DUPLICATE = 4096,
+       UIT_A_ROLE_DELETE = 8192, UIT_A_ROLE_SEARCH = 16384 };
 
 typedef struct uit uit_t;
 
@@ -464,12 +467,17 @@ int uit_can(uit_t *e, int a, int row);
 // -1 none.
 int uit_letter(uit_t *e, int ch);
 // The role keys: a pad's X (`pad` bit UIT_PAD_X) the menu role's action, its Y
-// (UIT_PAD_Y) and the typed `m` (`key`) the more role's, each owed as an action
-// event (uit_next) where no dialog shows and no field's edit is open: on the
-// focused row where the action hangs from a rows list's node, else on the page,
-// and only while it is on. The band names them by the same flags (UIT_A_ROLE_*).
-// How many it owed.
+// (UIT_PAD_Y) the more role's, and the keyboard's `key` -- a typed byte, or a
+// key that types none as moy_input's key event (code | mods << 16) -- the role
+// the console binds it to (docs/input_review_2026-12.md §5.2): M, Shift+F10 and
+// the Menu key the menu role's, else the more role's; F2 rename, Ctrl+N and N
+// new, Ctrl+D duplicate, Del delete, Ctrl+F and / search. Each is owed as an
+// action event (uit_next) where no dialog shows and no field's edit is open: on
+// the focused row where the action hangs from a rows list's node, else on the
+// page, and only while it is on. The band names them by the same flags
+// (UIT_A_ROLE_*). How many it owed.
 enum { UIT_PAD_X = 1, UIT_PAD_Y = 2 };
+enum { UIT_KEY_F1 = 0x101, UIT_KEY_MENU = 0x118, UIT_KEY_SHIFT = 2 << 16 };
 int uit_role_keys(uit_t *e, int pad, int key);
 // The shown dialog's node, -1 none.
 int uit_dialog(uit_t *e);

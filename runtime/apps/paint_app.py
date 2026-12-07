@@ -358,7 +358,7 @@ ui.action("show", "Show", _verb("show"), icon="maximize")
 ui.action("colours", "Colours", _verb("colours"), keys=("c",), hint="Colours", when="draw",
           off="hide")
 ui.action("brush", "Brush", _verb("brush"), icon="brush")
-ui.action("more", "More\tM", _verb("more"), icon="more", keys=("m", "role:more"), hint="More")
+ui.action("more", "More\tM", _verb("more"), icon="more", keys=("role:more",), hint="More")
 ui.action("zoom", "Zoom", _verb("zoom"), keys=("z",), hint="Zoom")
 ui.action("close_pop", "Close", close_pop)
 ui.hook("use_moved", use_moved)
