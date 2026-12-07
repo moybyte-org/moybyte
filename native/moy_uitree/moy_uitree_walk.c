@@ -1082,8 +1082,8 @@ static int hint_keys(uit_t *e, uit_buf_t *b, int a)
     int ax = e->acts[a].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H);
     int pad = e->input == UIT_IN_PAD;
     uint32_t n, at = uit_tmpl_render(e, e->acts[a].hint, -1, -1, &n);
-    if (pad && !ax && n == 0)
-        return a;                   // a role's action the band does not name (hint="")
+    if (!ax && n == 0)
+        return a;                   // a key or a role's action the band does not name (hint="")
     int two = 0;
     if (a + 1 < e->nacts && (ax || !pad) && band_key(e, a + 1) &&
         (e->acts[a + 1].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H)) == ax) {

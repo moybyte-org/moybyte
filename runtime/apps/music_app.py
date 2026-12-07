@@ -1130,10 +1130,10 @@ ui.action("quieter", "Volume", quieter, keys=("role:down", "s"), when="playing &
           off="hide")
 ui.action("player", "{view=now?List:Player}", player, keys=("m", "role:more"), when="playing",
           off="hide")
-ui.action("prev", "Previous", prev, keys=(",",), when="playing && view=now", off="hide",
-          hint="{radio?Station:Song}")
-ui.action("next", "Next", next_, keys=(".",), when="playing && view=now", off="hide",
-          hint="{radio?Station:Song}")
+# , and . on a desk keyboard, off the console's tab keys; the T-Deck types
+# them under Sym, so the band names neither: the Now view's foot holds both
+ui.action("prev", "Previous", prev, keys=(",",), when="playing && view=now", off="hide", hint="")
+ui.action("next", "Next", next_, keys=(".",), when="playing && view=now", off="hide", hint="")
 ui.action("back_one", "Previous", prev, when="playing", off="hide")    # the desk card's, keyless
 ui.action("on_one", "Next", next_, when="playing", off="hide")
 ui.action("softer", "Quieter", quieter, when="playing", off="hide")
