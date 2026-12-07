@@ -296,8 +296,19 @@ class _PlayerLayer(Layer):
 
     id = "desktop"
     domain = "game"
-    ESC_LEAVES = False
     KEYS_IDLE = True                  # `Player.handle_input` takes nothing: the cart reads its own keys
+
+    @property
+    def B_BACK(self):
+        """An app run as a cart takes B as back on its first page, as a
+        registered app does; a game's B is its own."""
+        return self.ws.run.player.is_app()
+
+    @property
+    def ESC_LEAVES(self):
+        """Esc on an app cart's first page leaves it; a game's Esc is its
+        own, but where it plays fullscreen (`InputPolicy.takes_stop`)."""
+        return self.ws.run.player.is_app()
 
     def ball_steps(self):
         """An app's page takes the trackball as its W A S D (`AppFace.ball_steps`);

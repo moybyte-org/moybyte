@@ -231,7 +231,8 @@ cart always carries its own 30 or 60.
   launched the cart (the launcher, or the editor's PLAY). A keyboard's media keys
   (play/pause, next, previous, volume) are the console's too: they reach the music
   playing beside your cart, never your cart. BACKSPACE is an ordinary key. A `"tool"`/`"app"` cart runs WITH a minimal console bar (the back chevron, its
-  title and the status) instead, and exits via that back, which Backspace takes too
+  title and the status) instead, and exits via that back, which Esc and a pad's B
+  take on its first page as on a registered app's, and Backspace too
   wherever the cart types no text and its page takes no Backspace of its own
   (`docs/shell_ux_v1.md` §9).
 - **Typing games: call `textmode(True)`** (e.g. in `_init`). In game mode the device

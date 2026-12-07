@@ -311,16 +311,17 @@ class InputPolicy:
         dialog, an app's declared back on offer (Notes' open note) -- or
         one whose Esc leaves it (`ESC_LEAVES`: the Editor's Code tab, whose
         back closes its find strip or popups first) is its
-        back, as `stop` is elsewhere. True where it took it; a running app
-        and a game keep the byte (a terminal's Esc, a game's `key()`)."""
+        back, as `stop` is elsewhere. True where it took it; a run in text
+        mode with no view open keeps the byte (a script's prompt, a cart's
+        `textmode()`, a game's `key()`), as the Terminal does."""
         if i.typed != 27 or not i.text_mode:
             return False
         ws = self.ws
         if ws.modal_layer() is not None or ws.sysmenu.open:
             return False
         s = self.holder()
-        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)
-                             or s.back_offered()):
+        if s is None or not (self.has_page(s) or s.back_offered()
+                             or (s.ESC_LEAVES and s.id != "desktop")):
             return False
         self.back()
         return True
@@ -335,8 +336,8 @@ class InputPolicy:
     def takes_stop(self, s):
         """Whether Esc (`stop`) is the host's back over surface `s`: a
         fullscreen game's (its pause), one with a page open, and every
-        surface whose Esc leaves it (`ESC_LEAVES`; a running app's stays its
-        own on its first page, which its bar's chevron leaves), and a desk
+        surface whose Esc leaves it (`ESC_LEAVES`: an app run as a cart's
+        too, a game's not), and a desk
         window handed a screen, whose back gives it back
         (`WindowedWM.hands_back`)."""
         ws = self.ws
