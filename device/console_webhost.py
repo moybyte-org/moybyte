@@ -122,15 +122,22 @@ class ConsoleSystem:
 
     def pull(self):
         ws = self.ws
-        return moy_sync.system_pull(ws.system)
+        return moy_sync.system_pull(ws.system, carts=_app_ids(ws))
 
     def apply(self, ops):
         """(applied, [(index, reason)]) of one batch's ops."""
         ws = self.ws
-        applied, errors, changed = self._rx.apply(ops, ws.system, ws.carts_root)
+        applied, errors, changed = self._rx.apply(ops, ws.system, ws.carts_root, _app_ids(ws))
         if changed:
             ws.spine.apply_system_keys(changed)
         return applied, errors
+
+
+def _app_ids(ws):
+    """The app ids of the carts on the shelf: the prefs namespaces a page may
+    change (moy_sync.key_class's `carts`)."""
+    import app_perms
+    return {app_perms.app_id(c) for c in ws.carts.all or ()}
 
 
 def _system_dir(ws):

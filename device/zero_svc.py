@@ -15,9 +15,10 @@ its main) and then its entry, each a chunk, on moycore's service tier
 (native/moycore/moycore_svc.h), on a task of its own; no cart runs here. A
 service runs under the grant its manifest's
 permissions make (native/moy_app: `prefs`, the device handles its `lora`
-reaches); this board keeps no consent record of its own (a page's are LOCAL,
-runtime/carts/moy_sync.py's SYSTEM_KEYS), so a cart it installed runs under
-its manifest as written, as a console's does where it holds none.
+reaches). The consent records its page answers are kept in this board's
+settings (runtime/carts/moy_sync.py's key_class, `headless`), for that page's
+prompts; a service runs under its manifest as written, as a console's does
+where it holds none.
 
 ON AND OFF. The console's rule (runtime/system/scheduler.py's ON AND OFF):
 the settings' `service_run` {service name: on}, keyed by the app's cart id

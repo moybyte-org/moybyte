@@ -349,8 +349,9 @@ else:
         """The board's Settings, the badges among them, as a board keeps them
         beside its carts (D/../system/settings), merged through the Zero's
         own body (moy_webhost.StoreSystem): what a page served by this twin
-        may change is moy_sync.SYSTEM_KEYS', and HEADLESS_KEYS' but under
-        `--update glass` (a console's twin). One request at a time."""
+        may change is moy_sync.key_class's: a Zero's (every key but the
+        BOARD ones, and HEADLESS_KEYS) but under `--update glass` (a
+        console's twin). One request at a time."""
 
         def __init__(self, carts):
             import threading
