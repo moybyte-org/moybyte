@@ -1,4 +1,15 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   parse_table         a partition table's entries, read from its bytes
+#   kept_nvs            where the image is written around the board's NVS
+#   image_pieces        the merged image cut around that hole
+#   flash               erase otadata, keep the store and NVS, write the image
+#   NoAnswer            an mpremote call that outlived its deadline
+#   install_addon       the browser console add-on onto a REPL board
+#   carts_plan          which official carts a REPL board's store takes
+#   install_carts       those carts written to it
+#   monitor             the board's serial console
+#   main                the commands
 """Flash / monitor a board from its board.toml [flash]/[monitor] declaration.
 
 Phase A of the board-port kit (#202): the per-board flash facts -- chip, image
