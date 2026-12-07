@@ -16,8 +16,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   `textmode()` all reach the keyboard through their answer here.
 - CANCEL (`cancel`, the T-Deck's Mic) asks the popover a field types in,
   then the holder.
-- BACK (`back`: B, Esc, the bar's chevron, Backspace wherever no text is
-  typed and the console's key held with it inside text, a page's own way
+- BACK (`back`: B, Esc, the bar's chevron, the T-Deck's Backspace wherever
+  no text is typed and Mic held with it inside text, a page's own way
   out) is one cascade: a menu, a fullscreen game's pause (over the game Editor
   Junior's Play put full screen, straight back to Junior instead), the
   toolkit's step, the surface's own page step, then leaving the surface.

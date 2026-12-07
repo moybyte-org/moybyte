@@ -454,27 +454,29 @@ do the same thing, and on an app's first page they leave it
 (`InputPolicy.back`, one cascade; docs/history/look_2026-10.md step 27a). On the desk the X
 lives only in a window's title strip and closes the window.
 
-| App | Presentation | Exit affordance | BACKSPACE (outside text) is… |
+| App | Presentation | Exit affordance | the T-Deck's BACKSPACE (outside text) is… |
 |---|---|---|---|
 | Launcher (back-stack root) | taskbar | **no back** where it is its mode's floor (nothing beneath it); on the windowed tier's console mode, back → the desk beneath | back |
-| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | the focused window's back, which never closes it but where the window was handed a screen (the Editor a full-screen Projects opened: back to Projects) |
+| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | — (no desk on the T-Deck; a desk keyboard's Esc is the focused window's back, which never closes it but where the window was handed a screen: the Editor a full-screen Projects opened, back to Projects) |
 | Editor | taskbar | back → pop back, to where it was opened from | back; the Code tab types |
 | Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | back — **delete in the password field just works** |
 | Running game | fullscreen, on the desk too (§3's 2026-10-31 paragraph) | the console's key (§9a) → the pause menu's Quit → return to caller (§2); a game moved to a desk window also closes by its X | a plain key the game reads |
 | Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
 | Running tool/app cart | minimal bar (back + title + status) | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
 
-**Backspace is back wherever no text is typed** (owner, 2026-12-06), on
-every keyboard, the T-Deck's and a desk's USB or BLE one: the chevron's,
-Esc's and B's step (`InputPolicy.back`, reached from
-`InputRouter._backspace`). Where text is typed (the console's text mode: a
-field's edit, the Code tab, a `textmode(True)` run) it deletes, so the wifi
-password field gets BACKSPACE=delete with no carve-out. The T-Deck, which has
-no Esc, goes back there by Mic+Backspace (`InputRouter._start_step`); a desk
-keyboard keeps Esc. The one exception is a page that takes Backspace itself,
-an action's `chars="\b"` (`Layer.takes_char`): Calc's, where it drops a digit
-on every keyboard and back stays Esc, the chevron, B and the T-Deck's
-Mic+Backspace (owner, 2026-12-06). Files, Notes and My Art move to the Trash
+**The T-Deck's Backspace is back wherever no text is typed** (owner,
+2026-12-07, replacing 2026-12-06's "on every keyboard"): it is the one
+keyboard without Esc. It is the chevron's, Esc's and B's step
+(`InputPolicy.back`, reached from `InputRouter._backspace`), on a press: a
+held key's repeat is never back. A desk keyboard's USB or BLE Backspace is
+the page's, and its back is Esc. Where text is typed (the console's text
+mode: a field's edit, the Code tab, a `textmode(True)` run) Backspace
+deletes, so the wifi password field gets BACKSPACE=delete with no carve-out,
+and the T-Deck goes back there by Mic+Backspace (`InputRouter._start_step`).
+A page that edits without a field takes Backspace itself, by an action's
+`chars="\b"` (`Layer.takes_char`): Calc's drops a digit on every keyboard,
+the sprite tab's clears, and back there stays Esc, the chevron, B and the
+T-Deck's Mic+Backspace. Files, Notes and My Art move to the Trash
 by Del, and on the T-Deck, which has no Del, by the row menu (M)
 and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
 Mic ⌫ inside (`moy_ui_hint_text`).

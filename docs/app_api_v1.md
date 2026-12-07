@@ -1267,7 +1267,7 @@ shell's (K01), and two actions on one key is K02. A canvas that takes keys of it
 (§3, Canvases).
 
 **Back is the host's, and steps out of your views first.** Esc, B, the
-T-Deck's K (its B), Backspace wherever no text is typed (the T-Deck's
+T-Deck's K (its B) and its Backspace wherever no text is typed (its
 Mic+Backspace inside text; a page whose action's `chars=` holds `"\b"` takes
 Backspace instead, as Calc's does), the bar's back chevron and a desk window's
 are the console's way back; a page never reads them. Back steps out of the app's own

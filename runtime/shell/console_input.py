@@ -881,13 +881,17 @@ class InputRouter:
         return True
 
     def _backspace(self, i):
-        """Backspace is back wherever no text is typed, on every keyboard
-        (owner, 2026-12-06): `InputPolicy.back`, the bar's chevron's, Esc's
-        and a pad's B's step; a game holding the keys keeps it, as it keeps
-        B, and so does a surface whose page takes it (`Layer.takes_char`: an
-        action's `chars="\\b"`, Calc's digit delete). True where it took the
-        frame's keys. Asked only where the frame typed it."""
-        if i.text_mode or i.cart_keys or self.ws.input_policy.takes_backspace():
+        """Backspace is back on the T-Deck, the one keyboard without Esc,
+        wherever no text is typed (owner, 2026-12-07): `InputPolicy.back`,
+        the bar's chevron's, Esc's and a pad's B's step; a game holding the
+        keys keeps it, as it keeps B, and so does a surface whose page takes
+        it (`Layer.takes_char`: an action's `chars="\\b"`, Calc's digit
+        delete, the sprite tab's clear). On a desk keyboard, which has Esc,
+        Backspace is the page's. True where it took the frame's keys. Asked
+        only where the frame typed it, a press: a held key's repeat is never
+        back."""
+        if (i.text_mode or i.cart_keys or _ui_draw.input_kind() != "tdeck"
+                or self.ws.input_policy.takes_backspace()):
             return False
         self.ws.input_policy.back()
         i.spend_edges()

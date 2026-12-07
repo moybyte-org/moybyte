@@ -133,8 +133,8 @@ class Layer:
 
     def takes_char(self, ch):
         """Whether a key typing byte `ch` is the surface's own outside text:
-        an action of its page names it (`chars=`). Backspace is back
-        wherever no text is typed but on a surface that takes it
+        an action of its page names it (`chars=`). The T-Deck's Backspace
+        is back wherever no text is typed but on a surface that takes it
         (`InputRouter._backspace`): Calc's digit delete."""
         return False
 
