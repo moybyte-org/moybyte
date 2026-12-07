@@ -89,6 +89,21 @@ for arg in "$@"; do
     --native) NATIVE=1 ;;
   esac
 done
+# A green run stamps the commit it checked (tools/preflight_stamp.py), which
+# the pre-push hook asks of a push of dev or master: only when the tree
+# has no tracked change when the run starts and none, at the same commit, when
+# it ends, so the stamp names exactly what was checked.
+STAMP_HEAD="$(git rev-parse HEAD 2>/dev/null)"
+[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || STAMP_HEAD=""
+stamp_green() {                 # stamp_green LANE
+  if [ -z "${STAMP_HEAD}" ] || [ "$(git rev-parse HEAD)" != "${STAMP_HEAD}" ] \
+     || [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    printf 'preflight: NOT stamped -- the tree had tracked changes or moved, so no commit is the one checked\n'
+    return 0
+  fi
+  "${PY}" tools/preflight_stamp.py write "${STAMP_HEAD}" lane="$1" \
+    web="${WEB}" firmware="${FIRMWARE}" native="${NATIVE}" || true
+}
 TOUR_DIR="$(mktemp -d)"
 trap 'rm -rf "${TOUR_DIR}"' EXIT
 
@@ -255,6 +270,7 @@ if [ "${FULL}" = "0" ] && [ "${WEB}" = "0" ] && [ "${FIRMWARE}" = "0" ] && docs_
     exit 1
   fi
   lane_times ok
+  stamp_green docs
   printf '\npreflight: green in %s (docs lane). A push should be too.\n' "${TOTAL_DUR}"
   exit 0
 fi
@@ -326,6 +342,7 @@ if [ "${fails}" -ne 0 ]; then
   exit 1
 fi
 lane_times ok
+stamp_green full
 printf '\npreflight: green in %s. A push should be too.\n' "${TOTAL_DUR}"
 printf 'ON-GLASS IS NOT IN HERE: the board suites need a board CONNECTED to\n'
 printf 'this machine, which CI has none of. Whoever is at this checkout --\n'

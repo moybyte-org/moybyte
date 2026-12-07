@@ -334,3 +334,66 @@ def test_rm_counts_a_landing_on_a_remote_dev_the_local_one_diverged_from(
     commit(repo, "local.txt", "x\n", "kept on the local dev only")
     assert rm(repo) == 0
     assert "freed" in capsys.readouterr().out
+
+
+def test_new_installs_the_hooks_when_the_tree_has_them_and_none_are_set(repo):
+    commit(repo, "tools/githooks/pre-push", "#!/bin/sh\n", "hooks")
+    assert new(repo) == 0
+    assert git(repo, "config", "core.hooksPath") == worktree.HOOKS
+    git(repo, "config", "core.hooksPath", "elsewhere")
+    assert new(repo, "two") == 0
+    assert git(repo, "config", "core.hooksPath") == "elsewhere"
+
+
+def test_new_installs_no_hooks_a_tree_does_not_carry(repo):
+    assert new(repo) == 0
+    assert subprocess.run(["git", "config", "core.hooksPath"], cwd=repo,
+                          capture_output=True).returncode == 1
+
+
+# -- tools/githooks/reference-transaction --------------------------------------
+
+def _hooked(main):
+    git(main, "config", "core.hooksPath", os.path.join(ROOT, "tools", "githooks"))
+    other = main.parent / "other"
+    git(main, "worktree", "add", "-q", "-b", "side", str(other), "HEAD~1")
+    commit(other, "side.txt", "s\n", "side")
+    return other
+
+
+@pytest.mark.parametrize("cmd", [
+    ["branch", "-f", "dev", "HEAD"],
+    ["update-ref", "refs/heads/dev", "HEAD"],
+    ["fetch", "-q", ".", "+HEAD:dev"],
+])
+def test_a_branch_checked_out_elsewhere_does_not_move(repo, cmd):
+    other = _hooked(repo)
+    before = git(repo, "rev-parse", "dev")
+    p = subprocess.run(["git"] + cmd, cwd=other, capture_output=True, text=True)
+    assert p.returncode != 0
+    # The hook refuses it; a newer git refuses `branch -f` and `fetch` itself
+    # first (2.42 on CI's ubuntu), and either refusal leaves dev where it was.
+    assert ("dev is checked out in" in p.stderr and "merge --ff-only" in p.stderr) \
+        or "used by worktree" in p.stderr or "checked out at" in p.stderr
+    assert git(repo, "rev-parse", "dev") == before
+    assert git(repo, "status", "--porcelain", "--untracked-files=no") == ""
+
+
+def test_a_branch_moves_where_it_is_checked_out_and_free_ones_anywhere(repo):
+    other = _hooked(repo)
+    commit(repo, "more.txt", "m\n", "a commit on dev, in dev's tree")
+    commit(other, "more2.txt", "m\n", "a commit on side, in side's tree")
+    git(other, "branch", "loose", "HEAD")
+    git(other, "branch", "-f", "loose", "HEAD~1")
+    git(other, "branch", "-D", "loose")
+    git(other, "checkout", "-q", "--detach")
+    git(repo, "branch", "-f", "side", "dev")     # side is checked out nowhere now
+
+
+def test_the_override_moves_it_anyway(repo):
+    other = _hooked(repo)
+    env = dict(os.environ, MOYBYTE_MOVE_CHECKED_OUT="1")
+    # update-ref: the one move no git refuses on its own, so only the hook stands in it
+    subprocess.run(["git", "update-ref", "refs/heads/dev", "HEAD"], cwd=other, env=env,
+                   check=True, capture_output=True)
+    assert git(repo, "rev-parse", "dev") == git(other, "rev-parse", "HEAD")

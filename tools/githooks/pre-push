@@ -1,0 +1,4 @@
+#!/bin/sh
+# A push of dev or master to gitlab or origin carries a commit a green
+# preflight stamped (tools/preflight_stamp.py says how, and how to override).
+exec python3 "$(dirname "$0")/../preflight_stamp.py" pre-push "$@"

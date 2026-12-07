@@ -27,7 +27,7 @@ OTA_PORT ?= 8000
 # dir (the systemd host, tools/moybyte-ota.service) so the device pulls stable or beta.
 OTA_ROOT ?= $(HOME)/.moybyte-ota
 
-.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
+.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
 
 # A PLAIN venv on purpose. Two flags used to live here and both hid bugs on every
 # machine but the maintainer's:
@@ -40,7 +40,7 @@ OTA_ROOT ?= $(HOME)/.moybyte-ota
 # needs pygame. Lua needs no extra: the host builds the boards' own vendored
 # Lua 5.4 + libmoy binding on demand (runtime/host/lua_binding.py -- the lupa extra
 # was deleted 2026-08-14), so a C compiler is the requirement, same as host audio.
-setup:
+setup: hooks
 	$(SYSTEM_PYTHON) -m venv $(VENV)
 # A venv seeded by an older distro python can carry setuptools < 64, which has
 # no PEP 660 editable hook -- and there is no setup.py to fall back to since the
@@ -65,6 +65,14 @@ setup:
 # prints a note and the host runs silent (which, since the check above, is the
 # smaller half of what a missing compiler costs).
 	$(PYTHON) -m runtime.audio_binding
+
+# The repository's git hooks (tools/githooks/): a push of dev or master
+# carries a commit a green preflight stamped (tools/preflight_stamp.py), and a
+# branch checked out in one worktree moves only from that worktree. The path
+# is relative, so each worktree runs its own tree's hooks. tools/worktree.py
+# new installs them too.
+hooks:
+	git config core.hooksPath tools/githooks
 
 # Without this, every venv-backed target below dies with a bare
 # "/bin/sh: .venv/bin/python: No such file or directory".
@@ -548,13 +556,14 @@ ota-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/ota_sign.py keygen $(if $(OUT),--out $(OUT))
 
-# Cut a release: merge dev into master, bump moy_ota.FIRMWARE_VERSION, tag, build every
-# board's image and publish them to `firmware-latest` (tools/release.py explains the whole
-# sequence). Work lands on `dev`, published as the beta with each /dev/ deploy; `master` is what users
-# get, so the merge is the release and the bump rides it. Pushing to GitHub waits for PUSH=1.
+# Cut a release: merge gitlab's dev into gitlab's master, bump moy_ota.FIRMWARE_VERSION, tag,
+# build every board's image and publish them to `firmware-latest` (tools/release.py explains the
+# whole sequence). Run it in a tools/worktree.py worktree. Work lands on `dev`, published as the
+# beta with each /dev/ deploy; `master` is what users get, so the merge is the release and the
+# bump rides it. Pushing waits for PUSH=1.
 #   make release NAME=0.7
 #   make release NAME=0.7 NOTES="what changed for a device owner"
-#   make release NAME=0.7 PUSH=1        # ...and push master + the tag
+#   make release NAME=0.7 PUSH=1        # ...and push master + the tag (gitlab, then origin)
 #   make release NAME=0.7 NO_PUBLISH=1  # cut and tag only
 release:
 	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push) $(if $(NO_PUBLISH),--no-publish)
