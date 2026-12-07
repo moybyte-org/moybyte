@@ -185,10 +185,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path != YIELD_PATH or not local:
             self.send_error(404)
             return
+        self.server.yielded = True     # before the 200: the answer says it is done
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
-        self.server.yielded = True
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
