@@ -289,9 +289,18 @@ static int op_disconnect(void *ctx, uint16_t conn) {
     return ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM) == 0 ? 0 : -1;
 }
 
+// A bonded peripheral that sends a Security Request as it connects (the
+// Orochi V2) has the host restore the bond before the connection's CONNECT is
+// delivered: a second Start Encryption on the encrypted link is an encryption
+// pause that link never completes, its data held until the LL timeout.
 static int op_pair(void *ctx, uint16_t conn) {
     (void)ctx;
-    return ble_gap_security_initiate(conn) == 0 ? 0 : -1;
+    struct ble_gap_conn_desc d;
+    if (ble_gap_conn_find(conn, &d) == 0 && d.sec_state.encrypted) {
+        return 0;
+    }
+    int rc = ble_gap_security_initiate(conn);
+    return rc == 0 || rc == BLE_HS_EALREADY ? 0 : -1;
 }
 
 static int svc_cb(uint16_t conn, const struct ble_gatt_error *err, const struct ble_gatt_svc *svc,

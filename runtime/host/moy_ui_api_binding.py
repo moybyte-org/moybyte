@@ -721,6 +721,13 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
 
     m.input = input_
 
+    def menu_twin(*on):
+        if on:
+            lib.moy_ui_set_menu_twin(int(bool(on[0])))
+        return bool(lib.moy_ui_menu_twin())
+
+    m.menu_twin = menu_twin
+
     def hint_input(*kind):
         if kind:
             lib.moy_ui_set_hint_input(int(kind[0]))

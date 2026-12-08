@@ -108,6 +108,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._back_tip = False        # a mouse rests on the bar's way back to the desk
         self._tip_at = [None, None, None]   # its pill's (w, h), and the layout and look it was laid out in
         self._on_open = self._band_open     # the handheld band's card opened (`Carousel.on_open`)
+        self._on_menu = self._band_menu     # ...and its card's menu button tapped (`on_menu`)
         self._on_bar = False          # the keys are on the home's bar (BarLayer.focus_enter)
         # The band frame's keys (`_band_frame`; #58/#66: a FULL home repaint
         # stacks megabytes of writes on a board): the band table's
@@ -920,6 +921,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self.details_owed()
         if self.grid.on_open is not self._on_open:
             self.grid.on_open = self._on_open
+        if self.grid.on_menu is not self._on_menu:
+            self.grid.on_menu = self._on_menu
         self.grid.wall_ink = self._wall()
         self.grid.ground = _ground_of(ws)
         # Kinetic fling (#113) and the shelf's glide: advance the row BEFORE
@@ -1160,6 +1163,12 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         """The handheld band's card opened (Enter, a tap on the centre card
         at rest): the active tab's tap, behind the painted frame (#184)."""
         self.ws.defer(self._launch)
+
+    def _band_menu(self):
+        """The handheld band's menu button tapped on its centre card (the
+        twin of the pad's menu chord): the card's menu, at the painted
+        frame's tail, as a long press opens it."""
+        self.ws.defer(self.open_card_menu, toast=False)
 
     def _change(self):
         self.ws.home.change_selected(self.grid)
