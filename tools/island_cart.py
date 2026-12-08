@@ -178,6 +178,7 @@ FORMAT = {K_CLS: "<B", K_RECT: "<hBhBB", K_RECTP: "<hBhBBH", K_RECTB: "<hBhBB", 
           K_SSPR + 1: "<BhhHBhhHH"}
 LZ_MIN = 6                      # a draw list copies runs of at least this many bytes of the shot's lists before it,
 LZ_TRIES = 16                   # ...the longest of the last this many places the run's first bytes were seen
+READ = 8192                     # the cart reads film.bin this many bytes at a time (a list's at least)
 ZOPFLI_ITERATIONS = 5           # an atlas's deflate: past this, a few bytes more for seconds more each
 
 
@@ -970,7 +971,7 @@ local CUES = {
 @CUES@
 }
 
-local LZ_MIN = @LZ_MIN@
+local LZ_MIN, READ = @LZ_MIN@, @READ@
 local sunpack, sbyte, ssub, tconcat = string.unpack, string.byte, string.sub, table.concat
 local IMG = {}
 local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp, T, Tsspr
@@ -992,7 +993,7 @@ end
 local function head(k)
   local s = SHOTS[k]
   local S = read("film.bin", s[2], s[3])
-  local x = {F = {}, N = {}, L = {}, at = s[2] + s[3]}
+  local x = {F = {}, N = {}, L = {}, at = s[2] + s[3], buf = "", b0 = 0}
   local ne, pos = sunpack("<H", S)
   local f = 0
   for e = 1, ne do
@@ -1013,12 +1014,19 @@ local function uv(S, pos)
   return v, pos
 end
 
--- list e of the read head x: its packed bytes read and unpacked, each run a
--- literal's bytes, then a copy from one of the shot's lists before it
+-- list e of the read head x unpacked from its packed bytes, each run a
+-- literal's bytes, then a copy from one of the shot's lists before it; the
+-- bytes read READ at a time (x.buf, from film.bin's byte x.b0), so a read
+-- serves the lists after it too
 local function list(x, e)
-  local S = read("film.bin", x.at, x.N[e])
-  x.at = x.at + x.N[e]
-  local L, out, k, pos, stop = x.L, {}, 0, 1, #S + 1
+  local at, n = x.at, x.N[e]
+  if at + n > x.b0 + #x.buf then
+    x.buf, x.b0 = read("film.bin", at, n > READ and n or READ), at
+  end
+  x.at = at + n
+  local S, L, out, k = x.buf, x.L, {}, 0
+  local pos = at - x.b0 + 1
+  local stop = pos + n
   while true do
     local n, j, off
     n, pos = uv(S, pos)
@@ -1383,7 +1391,7 @@ def build(scene_dir, cart_dir, shots=None):
         part[island_sound.CHIME] = len(pcm)
     with open(os.path.join(cart_dir, "film.bin"), "wb") as f:
         f.write(blob)
-    lua = (PLAYER.replace("@LZ_MIN@", str(LZ_MIN)).replace("@FPS@", str(doc["fps"])).replace("@STATS@", str(STATS)).replace("@AHEAD_MS@", str(AHEAD_MS))
+    lua = (PLAYER.replace("@LZ_MIN@", str(LZ_MIN)).replace("@READ@", str(READ)).replace("@FPS@", str(doc["fps"])).replace("@STATS@", str(STATS)).replace("@AHEAD_MS@", str(AHEAD_MS))
            .replace("@ATLAS@", ", ".join('"%s", %d' % (n, w * h) for n, w, h in atlas_names)).replace("@SHOTS@", "\n".join(rows))
            .replace("@HORIZON@", str(int(HORIZON * doc["fps"]))).replace("@LATE_MS@", str(LATE_MS))
            .replace("@SOON@", str(int(SOON * doc["fps"]))).replace("@LIVE_PX@", str(LIVE_PX))

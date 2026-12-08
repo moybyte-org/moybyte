@@ -396,7 +396,7 @@ local CUES = {
   57920, 17, 0,
 }
 
-local LZ_MIN = 6
+local LZ_MIN, READ = 6, 8192
 local sunpack, sbyte, ssub, tconcat = string.unpack, string.byte, string.sub, table.concat
 local IMG = {}
 local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp, T, Tsspr
@@ -418,7 +418,7 @@ end
 local function head(k)
   local s = SHOTS[k]
   local S = read("film.bin", s[2], s[3])
-  local x = {F = {}, N = {}, L = {}, at = s[2] + s[3]}
+  local x = {F = {}, N = {}, L = {}, at = s[2] + s[3], buf = "", b0 = 0}
   local ne, pos = sunpack("<H", S)
   local f = 0
   for e = 1, ne do
@@ -439,12 +439,19 @@ local function uv(S, pos)
   return v, pos
 end
 
--- list e of the read head x: its packed bytes read and unpacked, each run a
--- literal's bytes, then a copy from one of the shot's lists before it
+-- list e of the read head x unpacked from its packed bytes, each run a
+-- literal's bytes, then a copy from one of the shot's lists before it; the
+-- bytes read READ at a time (x.buf, from film.bin's byte x.b0), so a read
+-- serves the lists after it too
 local function list(x, e)
-  local S = read("film.bin", x.at, x.N[e])
-  x.at = x.at + x.N[e]
-  local L, out, k, pos, stop = x.L, {}, 0, 1, #S + 1
+  local at, n = x.at, x.N[e]
+  if at + n > x.b0 + #x.buf then
+    x.buf, x.b0 = read("film.bin", at, n > READ and n or READ), at
+  end
+  x.at = at + n
+  local S, L, out, k = x.buf, x.L, {}, 0
+  local pos = at - x.b0 + 1
+  local stop = pos + n
   while true do
     local n, j, off
     n, pos = uv(S, pos)
