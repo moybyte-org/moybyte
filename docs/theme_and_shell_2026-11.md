@@ -230,8 +230,8 @@ Nothing is pending the owner.
 - **Deleting a cart asks first** (owner, 2026-10-20). Round 4's m23 made
   Make's X and DEL delete on one press (550e2428), on the belief that the
   Trash restores a cart; it does not -- a cart's delete removes its folder,
-  and the Trash holds a kid's files alone -- so m23 is reversed: X, DEL,
-  the desk PROJECTS window's Delete, a card menu's Delete and the system
+  and the Trash holds a kid's files alone -- so m23 is reversed: the Del
+  key (2e68bc668), DEL, the desk PROJECTS window's Delete, a card menu's Delete and the system
   menu's "Delete cart" all open one `ui.dialog`, "Delete <title>?" over
   "This can't be undone.", Cancel (where focus opens) and Delete (the
   danger button), dimming what is behind it (D-01;
