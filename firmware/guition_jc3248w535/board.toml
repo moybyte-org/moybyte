@@ -332,6 +332,13 @@ otadata_size   = "0x2000"
 # which wipes the store.
 headroom_floor_kib = 0
 
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# stops this far short of the "vfs" partition's end, and installed code is
+# written there once and run in place. A quarter of the 3.6 MiB store, as on
+# the T-Deck, whose table this board shares.
+code_kib = 1024
+
 [serial]
 # Read by tools/push_cart.py. This board's USB-Serial/JTAG is ON the SoC, which
 # inverts the P4's rule: opening with dtr/rts LOW is a CHIP RESET (rst:0x15,

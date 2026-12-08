@@ -312,6 +312,13 @@ before         = "usb_reset"
 # (owner, 2026-11-07, the T-Deck's board.toml).
 headroom_floor_kib = 0
 
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# stops this far short of the "vfs" partition's end, and installed code is
+# written there once and run in place. A quarter of the 3.6 MiB store, as on
+# the T-Deck, whose table this board shares.
+code_kib = 1024
+
 [serial]
 # The SoC's own USB-Serial/JTAG: the T-Deck's rules (its board.toml has the
 # why). Attach with both lines asserted, never pulse them.

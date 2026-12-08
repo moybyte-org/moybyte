@@ -210,6 +210,13 @@ isr_iram = 1
 # which wipes the store.
 headroom_floor_kib = 0
 
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# stops this far short of the auto-built vfs tail's end, and installed code is
+# written there once and run in place. A quarter of the 2.69 MiB tail, rounded
+# to 256 KiB; the whole tail lies inside the cache's 16 MB window.
+code_kib = 768
+
 [serial]
 # Read by tools/push_cart.py. THE LINE STATE AT OPEN IS BOARD-SPECIFIC AND
 # LOAD-BEARING. This is the P4's own USB-Serial/JTAG (303a:1001), the

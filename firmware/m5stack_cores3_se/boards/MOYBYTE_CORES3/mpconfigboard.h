@@ -97,3 +97,7 @@
 // a CoreS3 (2026-12-05), and the UI tree's walk stops 2 KB over MicroPython's
 // stack limit (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
 #define MICROPY_TASK_STACK_SIZE             (20 * 1024)
+
+// MicroPython's ROM filesystem, for the code area's in-place reads
+// (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).
+#define MICROPY_VFS_ROM                     (1)
