@@ -84,6 +84,10 @@ typedef struct {
     int held, took;
 } moy_sh_ssh_req_t;
 
+// Nonzero where the board links the SSH client (moy_sh_ssh.c); weak in its
+// callers, which an image without moy_sh_ssh.c leaves NULL.
+int moy_sh_ssh_here(void);
+
 // The session running now (set for the length of a call into the shell).
 #define moy_sh_cur (moy_sh_g->sess)
 

@@ -3154,7 +3154,6 @@ static void ping_end(const ping_t *p, const char *host) {
 // goes with the request to the app when it opens, and the app lets it go at
 // its end. Where the board builds no client (moy_sh_ssh_here) it says so
 // before asking.
-int moy_sh_ssh_here(void);
 #pragma weak moy_sh_ssh_here
 
 static int sshcmd(int argc, char **argv) {
