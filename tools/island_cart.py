@@ -69,8 +69,12 @@ HORIZON seconds, while those still to be drawn hold under LIVE_PX (within SOON
 whatever they hold), drawing a pixel of every one still to be drawn first so
 the decode gives back only pixels no frame ahead draws; and in the same ticks
 it reads the next shot's head and its draw lists, one a tick. Every atlas is
-ATLAS_PX: what one tick decodes, and one size, so the pixels a decode gives
-back are the next decode's, which keeps PSRAM whole round the loop.
+ATLAS_W by ATLAS_PX: what one tick decodes, and one size whose decoded bytes
+(w * h + 1) are a size class's lower bound in ESP-IDF's heap (TLSF), whose
+good fit rounds a request up past its own class: a block of any other size
+could never take the bytes a decode gave back, and each decode would split a
+larger block until PSRAM's largest was under an atlas (it was, within one
+loop, at 49,153 bytes).
 
 The cart's own clock is in pmem: cell 0 the loops played, cell 1 the shot on
 screen (1-based), cell 2 the film frame shown, cells 3-5 the sound cues fired,
@@ -99,10 +103,9 @@ from tools import island_convert, island_sound  # noqa: E402
 
 KEY = island_convert.KEY
 RATE = 30                       # the cart's ticks a second (a game's default rate)
-ATLAS_PX = 49152                # an atlas's most pixels: what one tick decodes
-SIZES = (ATLAS_PX,)             # its pixels, one of these: one size, so the decoded pixels an atlas gives
-                                # back are the next one's whatever came between
-ATLAS_W = (128, 192, 256, 384, 512)   # its widths (each dividing every size); the least area wins
+ATLAS_W = (381,)                # every atlas's width and rows: what one tick decodes (~25 ms on the T-Deck),
+ATLAS_PX = 381 * 129            # one size whose decoded bytes (and the run's one more) are 48 KiB, a class
+SIZES = (ATLAS_PX,)             # boundary of the allocator, so a decode takes the bytes a decode gave back
 CART_ID = "moybyte.moybyte_island_live"
 TITLE = "Moybyte Island Live"
 RING = 32                       # a circle outline wider than this draws as runs of rects, not an image
