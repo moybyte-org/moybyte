@@ -379,6 +379,27 @@ def pack(groups, sizes):
 
 # -- the cart ------------------------------------------------------------------------
 
+def _seen(o, W, H, boxes):
+    """Whether the sspr o draws a pixel on the W x H screen; if it does, the image's box of pixels any
+    draw shows (boxes, {image id: [u0, v0, u1, v1)}) grows to hold the ones this one shows. An atlas holds
+    that box alone: a source pixel outside it lands outside the screen or the clip, where none is drawn."""
+    sx, sy, sw, sh = o["src"]
+    k = o["w"] // sw
+    c = _meet(o["clip"], [0, 0, W, H])
+    x0, x1 = max(c[0], o["x"]), min(c[2], o["x"] + o["w"])
+    y0, y1 = max(c[1], o["y"]), min(c[3], o["y"] + o["h"])
+    if x1 <= x0 or y1 <= y0:
+        return False
+    if o["flip"]:
+        u0, u1 = sx + sw - 1 - (x1 - 1 - o["x"]) // k, sx + sw - (x0 - o["x"]) // k
+    else:
+        u0, u1 = sx + (x0 - o["x"]) // k, sx + (x1 - 1 - o["x"]) // k + 1
+    v0, v1 = sy + (y0 - o["y"]) // k, sy + (y1 - 1 - o["y"]) // k + 1
+    b = boxes.get(o["img"])
+    boxes[o["img"]] = [u0, v0, u1, v1] if b is None else [min(b[0], u0), min(b[1], v0), max(b[2], u1), max(b[3], v1)]
+    return True
+
+
 def _segment(frames, where):
     """A shot's int16s: its clips (count, then x, y, w, h each), its draw lists (count, then each as
     hold, its values' count, its ops)."""
@@ -561,16 +582,19 @@ def build(scene_dir, cart_dir, shots=None):
     order = [s["id"] for s in doc["shots"] if s["id"] in lowered and (shots is None or s["id"] in shots)]
     if shots is not None:
         out = {k: v for k, v in out.items() if k in shots}
-    uses = {}
+    W, H = doc["w"], doc["h"]
+    uses, boxes = {}, {}
     for sid in order:
-        for _hold, ops in lowered[sid]:
-            for o in ops:
+        for k, (hold, ops) in enumerate(lowered[sid]):
+            seen = [o for o in ops if o["op"] != SPR or _seen(o, W, H, boxes)]
+            lowered[sid][k] = (hold, seen)
+            for o in seen:
                 if o["op"] == SPR:
                     uses.setdefault(o["img"], set()).add(sid)
     groups = {}
     for iid, sids in uses.items():
         groups.setdefault(tuple(sorted(sids, key=order.index)), []).append(iid)
-    sizes = {i: rp.images[i][:2] for i in uses}
+    sizes = {i: (boxes[i][2] - boxes[i][0], boxes[i][3] - boxes[i][1]) for i in uses}
     keys = sorted(groups, key=lambda g: (order.index(g[0]), len(g)))
     where, atlases = pack([sorted(groups[g]) for g in keys], sizes)
     os.makedirs(os.path.join(cart_dir, "images"), exist_ok=True)
@@ -581,10 +605,14 @@ def build(scene_dir, cart_dir, shots=None):
     for k, (w, h, ids) in enumerate(atlases):
         px = bytearray([KEY]) * (w * h)
         for i in ids:
-            iw, ih, data = rp.images[i]
+            iw, _ih, data = rp.images[i]
+            u0, v0, u1, v1 = boxes[i]
             _a, x, y = where[i]
-            for j in range(ih):
-                px[(y + j) * w + x:(y + j) * w + x + iw] = data[j * iw:(j + 1) * iw]
+            for j in range(v1 - v0):
+                px[(y + j) * w + x:(y + j) * w + x + u1 - u0] = data[(v0 + j) * iw + u0:(v0 + j) * iw + u1]
+        for i in ids:
+            _a, x, y = where[i]
+            where[i] = (k, x - boxes[i][0], y - boxes[i][1])          # the image's (0, 0) in the atlas
         name = "a%02d" % k
         names.append((name, w, h))
         text = encode_moyimg(w, h, bytes(px))
