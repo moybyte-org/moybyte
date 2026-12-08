@@ -303,12 +303,12 @@ def _pin_dither(shots, images):
 
 
 # The cart's set has no tint (a remap of what is drawn already). Off (the default), the screen glass's three
-# tints (GLASS) are one keyed overlay image drawn over the picture, each mask's pixels one colour, the one
-# nearest what its table leaves under it over the film (the frames then differ: verify's "accepted"; drawn
-# again exactly, the glass's dithered masks are thousands of rectangles, each under dozens of ops); any
-# other tint is exact: what lies under its mask drawn again through its table, once per rectangle of the
-# mask, or everything drawn through the table and redrawn plain once per rectangle of the rest when that is
-# fewer draws. On, the film's tints stay.
+# tints (GLASS) become a backdrop drawn from a copy with the glass's tables applied under their masks, and a
+# keyed overlay image a shot where the tints were, over the characters, the game and the shapes, its pixels
+# chosen against the film (`_glass`). The backdrop's pixels are then the film's, and the foreground's differ
+# where a moving one met the glass (verify's "accepted": the overlay's box, the whole glass). Any other tint is exact: what lies under
+# its mask drawn again through its table, once per rectangle of the mask, or everything drawn through the
+# table and redrawn plain once per rectangle of the rest when that is fewer draws. On, the film's tints stay.
 TINT = False
 GLASS = ("glassLine", "glassShade", "glassGlare")
 
@@ -392,53 +392,124 @@ def _through(o, r, pal, images, pals):
 def _untint(shots, tr, images, pals):
     """Replace every tint of `shots` by ops of the cart's set (TINT); the overlay images it draws are added to
     images, the tables it composes to pals."""
+    k = 0
+    for shot in shots:
+        for f in shot["frames"]:
+            ops = f["ops"]
+            if any(o["op"] == "tint" and o["pal"] in GLASS for o in ops):
+                _glass_frame(f, k, shot["id"], images, pals)
+            out = []
+            for o in f["ops"]:
+                out += _redraw(o, out, tr.surfaces[o["s"]], images, pals) if o["op"] == "tint" else [o]
+            f["ops"] = out
+            k += f["hold"]
+    _glass(shots, tr, images)
+
+
+def _glass_frame(f, k, sid, images, pals):
+    """Mark the frame f (the film's frame k, of the shot sid) for `_glass`: its glass tints out, the backdrop
+    under them drawn from a copy with their tables applied under their masks (`_tinted`), and an overlay op
+    where the first tint was, one overlay for the frames of a shot with the glass in one place."""
+    ops = f["ops"]
+    at = next(i for i, o in enumerate(ops) if o["op"] == "tint" and o["pal"] in GLASS)
+    masks = [o for o in ops if o["op"] == "tint" and o["pal"] in GLASS]
+    if any(m["s"] != 0 or (m["x"], m["y"]) != (masks[0]["x"], masks[0]["y"]) for m in masks):
+        raise ValueError("the glass's masks lie on one place of the frame")
+    back = max([i for i, o in enumerate(ops[:at]) if o.get("kind") == "background" and o["s"] == 0] or [-1])
+    if back >= 0 and ops[back]["op"] == "img" and ops[back]["sc"] == 1 and not ops[back]["flip"] \
+            and "pal" not in ops[back] and "clip" not in ops[back]:
+        ops[back] = dict(ops[back], img=_tinted(ops[back], masks, images, pals))
+    key = (tuple((m["img"], m["pal"]) for m in masks), (masks[0]["x"], masks[0]["y"]), sid)
+    over = {"op": "img", "s": 0, "kind": "overlay", "glass": key, "frame": k, "x": masks[0]["x"],
+            "y": masks[0]["y"], "sc": 1, "flip": 0, "accept": "glass"}
+    rest = [o for o in ops if not (o["op"] == "tint" and o["pal"] in GLASS)]
+    f["ops"] = rest[:at] + [over] + rest[at:]
+
+
+def _tinted(o, masks, images, pals):
+    """The id of the image the op o draws (at 1:1, unflipped) with each pixel under one of the masks (tint ops)
+    mapped through that mask's table, made on first use."""
+    iid = "%s~glass~%d~%d" % (o["img"], o["x"], o["y"]) + ("~%d~%d~%d~%d" % tuple(o["src"]) if "src" in o else "")
+    if iid not in images:
+        m = images[o["img"]]
+        data = bytearray(m["data"])
+        sx, sy, sw, sh = o.get("src") or (0, 0, m["w"], m["h"])
+        for t in masks:
+            k, tab = images[t["img"]], pals[t["pal"]]
+            for j in range(k["h"]):
+                v = t["y"] + j - o["y"] + sy
+                if not sy <= v < sy + sh:
+                    continue
+                for i in range(k["w"]):
+                    u = t["x"] + i - o["x"] + sx
+                    if sx <= u < sx + sw and k["data"][j * k["w"] + i] != KEY and data[v * m["w"] + u] != KEY:
+                        data[v * m["w"] + u] = tab[data[v * m["w"] + u]]
+        images[iid] = dict(m, data=bytes(data))
+    return iid
+
+
+def _glass(shots, tr, images):
+    """Make the overlay images the frames `_glass_frame` marked draw: per pixel under the glass's masks, the
+    colour, or no pixel, nearest the film (Euclidean in RGB, summed over the frames that draw that overlay)
+    over what each frame drew there, among the colours no farther from the film than what was drawn in any
+    of those frames: a pixel whose film colour comes and goes with a moving character is left as drawn, so
+    the overlay never paints one frame's character into another."""
     pal = [tuple(rgb) for rgb in tr.palette]
-    near = lambda rgb: min(range(len(pal)), key=lambda c: sum((pal[c][i] - rgb[i]) ** 2 for i in range(3)))
-    sums, k = defaultdict(lambda: [0, 0, 0, 0]), 0
+    dist = [[sum((a[i] - b[i]) ** 2 for i in range(3)) ** 0.5 for b in pal] for a in pal]
+    rp = Replay.__new__(Replay)
+    rp.dims, rp.pals, rp._runs, rp.clip = dict(tr.surfaces), {}, {}, None
+    rp.images = {i: (m["w"], m["h"], m["data"]) for i, m in images.items()}
+    W, H = tr.surfaces[0]
+    votes = defaultdict(lambda: defaultdict(Counter))       # {key: {pixel: {(drawn, film): frames}}}
+    for shot in shots:
+        for f in shot["frames"]:
+            over = next((o for o in f["ops"] if "glass" in o), None)
+            if over is None:
+                continue
+            rp.start()
+            for o in f["ops"]:
+                if o is over:
+                    break
+                if o["op"] not in ("fx", "insert"):
+                    rp.op(o)
+            key, now, film = over["glass"], rp.surf[0], tr.pixels[over["frame"]]
+            m0 = images[key[0][0][0]]
+            x0, y0 = key[1]
+            for iid, _p in key[0]:
+                d = images[iid]["data"]
+                for j in range(m0["h"]):
+                    if not 0 <= y0 + j < H:
+                        continue
+                    for i in range(m0["w"]):
+                        if d[j * m0["w"] + i] != KEY and 0 <= x0 + i < W:
+                            p = (y0 + j) * W + x0 + i
+                            votes[key][j * m0["w"] + i][(now[p], film[p])] += f["hold"]
+    pick, cache = {}, {}
+    for key, px in votes.items():
+        m0 = images[key[0][0][0]]
+        data = bytearray([KEY]) * (m0["w"] * m0["h"])
+        for i, c in px.items():
+            sig = tuple(sorted(c.items()))
+            if sig not in cache:
+                leave = sum(n * dist[a][b] for (a, b), n in sig)
+                cost, best = min([(sum(n * dist[col][b] for (_a, b), n in sig), col) for col in range(len(pal))
+                                  if all(dist[col][b] <= dist[a][b] for (a, b), _n in sig)] or [(leave, KEY)])
+                cache[sig] = best if cost < leave else KEY
+            data[i] = cache[sig]
+        pick[key] = bytes(data)
+    names = {}
     for shot in shots:
         for f in shot["frames"]:
             for o in f["ops"]:
-                if o["op"] == "tint" and o["pal"] in GLASS:
-                    m, px, W = images[o["img"]], tr.pixels[k], tr.w
-                    acc = sums[o["pal"]]
-                    for i in range(0, m["w"] * m["h"], 7):
-                        if m["data"][i] != KEY:
-                            rgb = pal[px[(o["y"] + i // m["w"]) * W + o["x"] + i % m["w"]]]
-                            acc[0] += 1
-                            for j in range(3):
-                                acc[j + 1] += rgb[j]
-            k += f["hold"]
-    colour = {p: near([v / max(1, a[0]) for v in a[1:]]) for p, a in sums.items()}
-    overlays = {}
-    for shot in shots:
-        for f in shot["frames"]:
-            ops, out = f["ops"], []
-            for j, o in enumerate(ops):
-                if o["op"] != "tint":
-                    out.append(o)
-                elif o["pal"] in GLASS:
-                    if out and out[-1].get("kind") == "overlay" and out[-1].get("of") == (o["x"], o["y"]):
-                        out[-1]["masks"].append(o)
-                    else:
-                        out.append({"op": "img", "s": o["s"], "kind": "overlay", "of": (o["x"], o["y"]),
-                                    "masks": [o], "x": o["x"], "y": o["y"], "sc": 1, "flip": 0, "accept": "glass"})
-                else:
-                    out += _redraw(o, out, tr.surfaces[o["s"]], images, pals)
-            for o in out:
-                if o.get("kind") == "overlay" and "masks" in o:
-                    key = tuple((m["img"], m["pal"]) for m in o.pop("masks"))
-                    del o["of"]
-                    if key not in overlays:
-                        m0 = images[key[0][0]]
-                        data = bytearray([KEY]) * (m0["w"] * m0["h"])
-                        for iid, p in key:
-                            for i, c in enumerate(images[iid]["data"]):
-                                if c != KEY:
-                                    data[i] = colour[p]
-                        overlays[key] = "glass~%d" % (len(overlays) + 1)
-                        images[overlays[key]] = dict(kind="overlay", w=m0["w"], h=m0["h"], data=bytes(data))
-                    o["img"] = overlays[key]
-            f["ops"] = out
+                if "glass" in o:
+                    key = o.pop("glass")
+                    del o["frame"]
+                    m0 = images[key[0][0][0]]
+                    data = pick.get(key) or bytes([KEY]) * (m0["w"] * m0["h"])
+                    if data not in names:
+                        names[data] = "glass~%d" % (len(names) + 1)
+                        images[names[data]] = dict(kind="overlay", w=m0["w"], h=m0["h"], data=data)
+                    o["img"] = names[data]
 
 
 def _redraw(t, before, dims, images, pals):
