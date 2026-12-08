@@ -148,6 +148,7 @@ ZH = dict((k, eval(v)) for k, v in re.findall(  # noqa: S307 -- integer products
     (ROOT / "device" / "zero_host.py").read_text(), re.M))
 STORE = "/moy"
 CARTS = STORE + "/carts"
+RECORD = STORE + "/installed.json"      # runtime/carts/cart_index.py's RECORD_NAME
 MATCH_CARTS = ("Brick Siege Lua", "Brick Siege")
 # The live socket's echo, median: about 100 ms with the station's power save
 # on, a few ms without; and the beats it takes (one a second).
@@ -371,11 +372,20 @@ def _updated(z, r, now):
 def _bench_over(z, r, dst):
     """Before a check writes a bench copy over cart folder `dst`: what the
     folder held at the start, which the give-back writes back (a bench copy
-    is no update of the cart, whatever its version)."""
+    is no update of the cart, whatever its version), and the store's record
+    of the install there taken out, which the give-back writes back too: the
+    record names the files the install wrote, and Get Carts would read the
+    bench copy as the install it records."""
     if dst not in z.kept:
         z.kept[dst] = {p: r.read(p) for p, size in r.tree(dst).items()
                        if size >= 0} if dst in z.before_tree else None
     z.benched.add(dst)
+    got = r.read(RECORD)
+    rec = json.loads(got) if got else {}
+    folder = dst.rsplit("/", 1)[1]
+    if folder in (rec.get("carts") or {}):
+        del rec["carts"][folder]
+        r.write(RECORD, json.dumps(rec).encode())
 
 
 def _give_back(z, r):
@@ -1141,6 +1151,7 @@ def test_a_pin_write_reaches_the_pin_and_comes_back(zero, mirror, tmp_path):
 
 
 MESH_CART = ROOT / "tests" / "fixtures" / "apps" / "moymesh.moy"
+MESH_ID = "moymesh"
 MESH_SVC = ("window.__moyState().then(function (s) { return 'MESH ' + JSON.stringify("
             "{cart: s.cart, svc: s.svc, devs: s.devs}); })")
 MESH_TEXT = "hi-from-the-page"
@@ -1206,7 +1217,7 @@ def test_the_board_s_lora_radio_answers(zero):
 @needs("headless", "lua")
 @check("lora")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mirror, tmp_path):
+def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mirror, ssh, tmp_path):
     """Moy Mesh's service runs on the XIAO (device/zero_svc.py, #256): up at
     the board's start (its manifest asks for `autostart`; the bench copy
     adds it), holding the radio. The page opens Moy Mesh, its board names
@@ -1217,6 +1228,7 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
     service's own record; a second node's reception is the T-Deck's test
     below."""
     _needs_password(zero)
+    _forget_consent(zero, ssh, MESH_ID)
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
         _bench_over(zero, r, dst)
@@ -2460,6 +2472,20 @@ KEEP_MAIN = "function _draw()\n  cls(1)\nend\n"
 KEEP_SERVICE = "-- the bench app's service: it ends at once\n"
 
 
+def _forget_consent(z, ssh, app_id):
+    """Take app `app_id`'s consent record out of the board's settings, so
+    its next run on a page asks its first-run question: a Zero keeps the
+    records its page answers (runtime/carts/moy_sync.py's key_class), and
+    the give-back writes back the settings the session found. The serial
+    lines the SSH sessions' ends print are read off before a REPL reads."""
+    got = _setting(ssh, "consent")
+    if isinstance(got, dict) and app_id in got:
+        del got[app_id]
+        rc, _out, err = ssh.run("settings set consent '%s'" % json.dumps(got))
+        assert rc == 0, "the board kept %s's consent: %s" % (app_id, err)
+    _board_lines(z, 1.5)
+
+
 def _setting(ssh, key):
     rc, out, _err = ssh.run("settings get %s" % key)
     return json.loads(out) if rc == 0 and out.strip() else None
@@ -2910,7 +2936,7 @@ def _py_grows(r):
 
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
+def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, ssh, tmp_path):
     """The page's Get Carts asks the board to install an official cart that
     is not on it, to remove a cart the flash installed and get it back, and
     to Get Moy Mesh from moybyte-org/carts, which requires the LoRa radio:
@@ -2923,6 +2949,8 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
     there."""
     _needs_password(zero)
     calc = CARTS + "/moybyte.calc.moy"
+    if _lora(zero):
+        _forget_consent(zero, ssh, MESH_ID)       # Moy Mesh's Get asks before it lands
     with zero.quiet() as r:
         idle = _carts_heap(r)
         grows = _py_grows(r)
@@ -3028,7 +3056,7 @@ def _radio(r):
 @needs("headless")
 @check("lora")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
+def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, ssh, tmp_path):
     """Moy Mesh, which the Get Carts test above installed on a board with a
     `lora` row, opened on the page: its service holds the board's radio over
     the live socket's device channel (native/moy_net/moy_live_dev.c), so the
@@ -3055,6 +3083,7 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
         perms.remove("autostart")
         with zero.repl() as r:
             r.write(manifest, json.dumps(m).encode())
+    _forget_consent(zero, ssh, MESH_ID)
     with zero.quiet() as r:
         before = _radio(r)
     assert before[4] == 0, "the board's radio is held before the page opens: %r" % (before,)
