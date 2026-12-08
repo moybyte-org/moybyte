@@ -44,7 +44,12 @@ Project, audio session, owner tag, game canvas and the binding over it, its
 view and its clock -- and none of it lives on the Workstation (owner,
 2026-11-08, #246 decision 6). The FRONT run is the one `ws.run` names, in
 the WM's `desktop` window, and every other running game is a Proc holding
-its own Run, in a window keyed `run:<n>`. Stepping a Proc points `ws.run`
+its own Run, in a window keyed `run:<n>`. An app cart (`"type": "app"`)
+joins the set as a game does (#81, 2026-12-08: the shipped apps are
+becoming carts, and a frozen app's Layer kept its window and its state
+beside every other), so Notes and Calc stand side by side on the desk; an
+app cart launched again while its run is the front comes forward as it was
+(`wm.bring_forward`), where a game's own cart runs again. Stepping a Proc points `ws.run`
 at its Run for that step, so the Player and the cart API act on that run
 alone (`tests/test_run_object.py` fails code that reaches a run's field on
 the Workstation). Focusing a Proc's window PROMOTES it: the two Runs trade

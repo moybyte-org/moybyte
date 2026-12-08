@@ -14,9 +14,9 @@ A RUN is one object, `Run`: everything the shell holds of a run -- its
 Player, its Project, its audio session, its game canvas (and the run-canvas
 binding over it), its compiled frame, its view and its clock -- and nothing
 of it lives on the Workstation. `ws.run` is the run the shell serves: the
-FRONT run -- the game the user focused last, whose window is the WM's
-"desktop" -- and every other running game is a Proc here, holding its own
-Run. Stepping a Proc, or painting its window, serves its run for that call
+FRONT run -- the game or app cart the user focused last, whose window is
+the WM's "desktop" -- and every other running game or app cart is a Proc
+here, holding its own Run. Stepping a Proc, or painting its window, serves its run for that call
 (`_install` points `ws.run` at it, `_uninstall` back at the front's), so
 the Player, the cart API and the WM read `ws.run`, or the run they were
 handed (`Player.run`), and act on that run alone. One VM steps them all,
@@ -25,7 +25,7 @@ cooperatively, in the frame loop (processes.md §3).
 A Proc's window is a game window (`_Win.kind` "desktop") under its own key,
 `run:<n>`. Focusing it PROMOTES it: its run becomes the front one and the
 front's goes to the Proc, the two window records trading keys, so the
-focused game is always the front one and gets the keys, the pointer, the
+focused run is always the front one and gets the keys, the pointer, the
 audible session, the pause menu and the FPS chip.
 
 The window states (processes.md §1, as built):
@@ -277,9 +277,10 @@ class Procs:
         return wins is not None and FRONT in wins
 
     def _detachable(self):
-        """The front run can join the running set: a Python or Lua game in
-        a desk window of its own -- not a playtest the Editor holds, not a
-        tool, not a linked match, not a run the kernel's front drives."""
+        """The front run can join the running set: a Python or Lua game or
+        app cart in a desk window of its own -- not a playtest the Editor
+        holds, not a tool or a script, not a linked match, not a run the
+        kernel's front drives."""
         ws = self.ws
         wm = ws.wm
         hand = self.handheld()
@@ -291,7 +292,7 @@ class Procs:
             if win.docked is not None or getattr(win, "own", False) \
                     or getattr(wm, "play_intent", None) == "dev":
                 return False
-        if (pl.is_app() and not (hand and _is_app(ws.cart))) or pl.script \
+        if (pl.is_app() and not _is_app(ws.cart)) or pl.script \
                 or not _fit.shares_runtime(ws.cart) or pl.front \
                 or pl.netplay is not None:
             return False
@@ -403,8 +404,7 @@ class Procs:
             # its process and its state kept, as a shipped app's window
             # does (`wm.bring_forward`): only a game's own cart re-runs.
             return False
-        if cart.get("broken") or (cart.get("type") in BAR_TYPES
-                                  and not (hand and _is_app(cart))):
+        if cart.get("broken") or (cart.get("type") in BAR_TYPES and not _is_app(cart)):
             return True
         if front is not None and front.get("path") == cart.get("path"):
             return True             # the front's own cart: a re-run, as ever

@@ -542,3 +542,29 @@ def test_an_app_opened_again_comes_forward_as_it_was(tmp_path):
     drv.frame(1 / 30)
     assert ws.run.player.ns is ns
     assert [r.line for r in ns["s"].tape] == ["7 + 5 = 12"]
+
+
+def test_two_app_carts_run_side_by_side_on_the_desk(tmp_path):
+    """Apps are carts, so the running set holds them as it holds games:
+    Notes opened beside Calc leaves Calc in its own window, its state kept,
+    and focusing it brings it back to the front."""
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.home.open_desk()
+    drv.frame(1 / 30)
+    _calc_tape(ws, drv)
+    notes = next(c for c in ws.carts.all if c["title"] == "Notes")
+    ws.app_guard.forgive(ws.spine.app_cart_id(notes))
+    ws.open(notes)
+    drv.frame(1 / 30)
+    assert ws.cart["title"] == "Notes" and ws.run.player.cart_error is None
+    assert [p.title() for p in ws.procs.list] == ["Calc"]
+    p = ws.procs.list[0]
+    assert p.app and p.key in ws.wm.windows
+    assert [r.line for r in p.player.ns["s"].tape] == ["7 + 5 = 12"]
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    assert ws.cart["title"] == "Calc"
+    assert [r.line for r in ws.run.player.ns["s"].tape] == ["7 + 5 = 12"]
+    assert [q.title() for q in ws.procs.list] == ["Notes"]
