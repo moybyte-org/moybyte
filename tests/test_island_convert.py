@@ -1,7 +1,8 @@
 """Moybyte Island as a draw list (tools/island_convert.py): the viewer's frames
 (docs/design/moy_island_look/index.html, run in node) rebuilt from scene.json
 and the images the converter writes, with nothing but clears, keyed image
-draws, rects, lines, circles and surface carries.
+draws, rects, lines, circles and surface carries, each image draw and shape
+inside a clip.
 
   * a frame where no effect's pixels show (none drawn, or all drawn over by
     the ops after it) replays pixel for pixel, and Shot 12 has such frames;
@@ -13,9 +14,11 @@ draws, rects, lines, circles and surface carries.
   * a patterned fill draws as fillp's pattern does;
   * Shot 05's shaken frames draw the backdrop and glass of the frames at rest, the dither following the
     art, and differ from the film only where those draw (--screen-dither keeps the film's);
-  * every shot replays exactly given its bake inserts, and the inside view's
-    screen glass and Shot 10's drain given their tints too (a few frames of
-    each shot, the layers learned from those frames);
+  * every shot replays exactly given its bake inserts (a few frames of each
+    shot, the layers learned from those frames), with no tint: Shot 10's drain
+    drawn again through its table, the inside view's screen glass an overlay
+    that differs from the film only where it draws; with the film's tints kept
+    (--tint), the glass and the drain replay exactly given those;
   * a machine with no node warns and skips, and a run that expects the suite
     (CI, MOYBYTE_REQUIRE_NODE) fails.
 """
@@ -37,7 +40,8 @@ PICK = {"shot01": [10, 45, 80], "shot02": [5, 30, 45], "shot03": [5, 20], "shot0
         "shot05": [5, 20, 30, 31], "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [5, 15, 30],
         "shot09": [5, 25], "shot10": [2, 10, 30], "shot11": [10, 25], "shot12": [10, 30],
         "shot13": [10, 50, 70], "shot14": [5, 20, 40], "shot15": [10, 40], "shot16": [0, 2, 20]}
-TINTED = ("shot02", "shot03", "shot04", "shot05", "shot10")     # the screen glass, the drain
+GLASS = ("shot02", "shot03", "shot04", "shot05")                # the screen glass
+TINTED = GLASS + ("shot10",)                                    # ...and the drain
 
 
 def _node():
@@ -62,12 +66,22 @@ def converted(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def picked(tmp_path_factory):
-    """(scene, report) of PICK's frames."""
+    """{TINT: (scene, report)} of PICK's frames, without the film's tints and with them."""
     _node()
-    out = str(tmp_path_factory.mktemp("island_pick"))
-    tr = island_convert.trace(tuple(PICK), PICK)
-    doc = island_convert.write(tr, out)
-    return doc, island_convert.verify(out, tr)
+    tr, got = island_convert.trace(tuple(PICK), PICK), {}
+    for tint in (False, True):
+        out = str(tmp_path_factory.mktemp("island_pick"))
+        island_convert.TINT = tint
+        try:
+            doc = island_convert.write(tr, out)
+        finally:
+            island_convert.TINT = False
+        got[tint] = doc, island_convert.verify(out, tr)
+    return got
+
+
+def _ops(doc, shot):
+    return {o["op"] for s in doc["shots"] if s["id"] == shot for f in s["frames"] for o in f["ops"]}
 
 
 def test_a_frame_no_effect_shows_in_replays_exactly(converted):
@@ -115,7 +129,7 @@ def test_the_images_are_the_ones_the_scene_names(converted):
             assert max(im.tobytes()) <= island_convert.KEY
     with open(os.path.join(out, "scene.json"), encoding="utf-8") as f:
         assert json.load(f) == doc
-    assert {m["kind"] for m in doc["images"].values()} <= {"background", "layer", "char", "prop", "game", "art", "mask"}
+    assert {m["kind"] for m in doc["images"].values()} <= {"background", "layer", "char", "prop", "game", "art", "overlay", "mask"}
 
 
 @pytest.mark.parametrize("screen", (False, True))
@@ -123,6 +137,7 @@ def test_shot05_s_dither_follows_the_art_unless_it_keeps_the_screen_s(tmp_path, 
     _node()
     tr = island_convert.trace(("shot05",), {"shot05": [30, 31]})        # shaken two rows down, then at rest
     monkeypatch.setattr(island_convert, "SCREEN_DITHER", screen)
+    monkeypatch.setattr(island_convert, "TINT", True)
     doc = island_convert.write(tr, str(tmp_path))
     r = island_convert.verify(str(tmp_path), tr)["shot05"]
     names = {o["img"] for f in doc["shots"][0]["frames"] for o in f["ops"] if "img" in o}
@@ -147,16 +162,27 @@ def test_a_pattern_is_fillp_s():
 
 
 @pytest.mark.parametrize("shot", sorted(PICK))
-def test_the_shot_replays_exactly_given_its_inserts_and_tints(picked, shot):
-    doc, report = picked
+def test_the_shot_replays_exactly_given_its_inserts(picked, shot):
+    doc, report = picked[False]
     r = report[shot]
     assert r["frames"] == len(PICK[shot])
     assert r["residual"] == 0 and r["unattributed"] == 0
-    ops = {o["op"] for s in doc["shots"] if s["id"] == shot for f in s["frames"] for o in f["ops"]}
-    assert "fx" not in ops
-    if shot in TINTED:
-        assert r["exact_tint"] + r["accepted"][0] == r["frames"] and "tint" in ops and r["exact_inserts"] < r["frames"]
+    ops = _ops(doc, shot)
+    assert not {"fx", "tint"} & ops
+    kinds = {doc["images"][o["img"]]["kind"] for s in doc["shots"] if s["id"] == shot
+             for f in s["frames"] for o in f["ops"] if o["op"] == "img"}
+    if shot in GLASS:
+        assert r["accepted"][0] == r["frames"] and "overlay" in kinds
     else:
-        assert r["exact_inserts"] == r["frames"] and "tint" not in ops
+        assert r["exact_inserts"] == r["frames"] and "overlay" not in kinds
     if shot in ("shot01", "shot08", "shot09"):
         assert "insert" in ops and r["exact"] < r["frames"]
+
+
+@pytest.mark.parametrize("shot", TINTED)
+def test_the_film_s_tints_replay_exactly(picked, shot):
+    doc, report = picked[True]
+    r = report[shot]
+    assert r["residual"] == 0 and r["unattributed"] == 0
+    assert r["exact_tint"] + r["accepted"][0] == r["frames"] and "tint" in _ops(doc, shot)
+    assert r["exact_inserts"] < r["frames"]

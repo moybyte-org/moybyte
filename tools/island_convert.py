@@ -19,8 +19,9 @@ the ordered things composed into each of its surfaces. This writes, into OUT:
                            keyed layer), char (a character frame as its cell),
                            prop (any other sprite cell, and art a function
                            draws whole), game (the game's picture on a
-                           screen), art (an effect's pixels, TREATMENT), mask
-                           (where a tint applies).
+                           screen), art (an effect's pixels, TREATMENT),
+                           overlay (drawn over a picture in place of tints,
+                           TINT), mask (where a tint applies, --tint).
   scene.json               per shot, its frames as draw lists, each held for
                            `hold` frames at `fps`; the colour tables the ops
                            name (`pals`); the sound's cues.
@@ -36,9 +37,9 @@ are buffers a `surf` op carries onto another surface):
                                       left at (x, y), each colour through the
                                       table pal, inside clip [x0, y0, x1, y1);
                                       key pixels not drawn
-  rect   {x, y, w, h, c, fill, pat?}  filled, or its 1 px outline
-  line   {x0, y0, x1, y1, c}          Bresenham, both ends drawn
-  circle {cx, cy, r, c, fill, pat?}   midpoint outline, or every pixel within
+  rect   {x, y, w, h, c, fill, pat?, clip?}  filled, or its 1 px outline
+  line   {x0, y0, x1, y1, c, clip?}   Bresenham, both ends drawn
+  circle {cx, cy, r, c, fill, pat?, clip?}   midpoint outline, or every pixel within
                                       r; pat is fillp's: the pixel (x, y) of
                                       the surface is a hole (left as it was)
                                       where bit 15 - ((y & 3) * 4 + (x & 3))
@@ -47,7 +48,7 @@ are buffers a `surf` op carries onto another surface):
                                       pixels equal to key (-1: none) not drawn
   tint   {img, x, y, pal}             each pixel under the image's non-key
                                       pixels mapped through pal (NOT an op of
-                                      the cart's set: the screen glass needs it)
+                                      the cart's set: only with --tint, TINT)
   insert {name, rect, h}              a bake: the effect's pixels inside rect,
                                       which a stream supplies (`effects` sizes
                                       it); the replay takes them from the viewer
@@ -55,15 +56,15 @@ are buffers a `surf` op carries onto another surface):
                                       that no op above draws (replay skips it)
 
 An op made from an effect carries `fx`, its place among the frame's effects;
-one SCREEN_DITHER pins to the art carries `pin`.
+one drawn unlike the film on purpose carries `accept`, the reason: "dither"
+(SCREEN_DITHER) or "glass" (TINT).
 
 --verify rebuilds every frame from scene.json and the images (the ops above,
 inserts from the viewer, fx skipped) and compares it with the viewer's own
 frame: per shot the frames that match exactly with no insert or tint showing,
 given the inserts, and given the tints too; the frames that differ only where
-an op marked pin draws (accepted: Shot 05's dither pinned to the art, which
---screen-dither turns off, SCREEN_DITHER); for the rest the pixels that differ, each laid to the effects whose
-writes it carries; the most draws and
+an op marked accept draws (accepted difference); for the rest the pixels that
+differ, each laid to the effects whose writes it carries; the most draws and
 full-screen keyed draws in a frame; the large images (over LARGE px a side)
 the shot draws; and per art or insert effect its images and the bytes it
 would cost as a stream (report.json beside scene.json).
@@ -281,7 +282,7 @@ _PHASE = re.compile(r"~p(\d)(\d)$")
 
 def _pin_dither(shots, images):
     """Point every off-phase backdrop draw of `shots` at its ~p00 image (when `images` has it) and the glass
-    masks over it at the ones a ~p00 frame of its shot draws, each such op marked pin."""
+    masks over it at the ones a ~p00 frame of its shot draws, each such op marked accept "dither"."""
     for shot in shots:
         base, frames = {}, [f["ops"] for f in shot["frames"]]
         for ops in frames:
@@ -293,10 +294,173 @@ def _pin_dither(shots, images):
             bg = [o for o in ops if o.get("kind") == "background" and _PHASE.search(o["img"])]
             if not bg or _PHASE.sub("~p00", bg[0]["img"]) not in images or bg[0]["img"].endswith("~p00"):
                 continue
-            bg[0].update(img=_PHASE.sub("~p00", bg[0]["img"]), pin=1)
+            bg[0].update(img=_PHASE.sub("~p00", bg[0]["img"]), accept="dither")
             for o in ops:
                 if o["op"] == "tint" and (o["img"].split("~")[0], o["pal"]) in base:
-                    o.update(img=base[(o["img"].split("~")[0], o["pal"])], pin=1)
+                    o.update(img=base[(o["img"].split("~")[0], o["pal"])], accept="dither")
+
+
+# The cart's set has no tint (a remap of what is drawn already). Off (the default), the screen glass's three
+# tints (GLASS) are one keyed overlay image drawn over the picture, each mask's pixels one colour, the one
+# nearest what its table leaves under it over the film (the frames then differ: verify's "accepted"; drawn
+# again exactly, the glass's dithered masks are thousands of rectangles, each under dozens of ops); any
+# other tint is exact: what lies under its mask drawn again through its table, once per rectangle of the
+# mask, or everything drawn through the table and redrawn plain once per rectangle of the rest when that is
+# fewer draws. On, the film's tints stay.
+TINT = False
+GLASS = ("glassLine", "glassShade", "glassGlare")
+
+
+def _rects(mask, invert=False):
+    """[x0, y0, x1, y1) rectangles covering the non-key pixels of mask (w, h, data), or the key ones when
+    invert: each row's runs, a run the row below repeats merged into one."""
+    w, h, d = mask
+    rects, live = [], {}
+    for y in range(h + 1):
+        runs, x = [], 0
+        while y < h and x < w:
+            if (d[y * w + x] == KEY) != invert:
+                x += 1
+                continue
+            a = x
+            while x < w and (d[y * w + x] == KEY) == invert:
+                x += 1
+            runs.append((a, x))
+        nxt = {r: live.pop(r, y) for r in runs}
+        rects += [[a, y0, b, y] for (a, b), y0 in live.items()]
+        live = nxt
+    return rects
+
+
+def _bbox(o, images):
+    """[x0, y0, x1, y1) round what the op o can draw on its surface (None: unbounded)."""
+    k = o["op"]
+    if k == "rect":
+        b = [o["x"], o["y"], o["x"] + o["w"], o["y"] + o["h"]]
+    elif k == "line":
+        b = [min(o["x0"], o["x1"]), min(o["y0"], o["y1"]), max(o["x0"], o["x1"]) + 1, max(o["y0"], o["y1"]) + 1]
+    elif k == "circle":
+        b = [o["cx"] - o["r"], o["cy"] - o["r"], o["cx"] + o["r"] + 1, o["cy"] + o["r"] + 1]
+    elif k == "img":
+        sw, sh = o["src"][2:] if "src" in o else (images[o["img"]]["w"], images[o["img"]]["h"])
+        b = [o["x"], o["y"], o["x"] + sw * o["sc"], o["y"] + sh * o["sc"]]
+    else:
+        return None
+    c = o.get("clip")
+    return [max(b[0], c[0]), max(b[1], c[1]), min(b[2], c[2]), min(b[3], c[3])] if c else b
+
+
+def _meet(a, b):
+    """The rectangle a and b share, or None (a None is the whole surface)."""
+    if a is None or b is None:
+        return b if a is None else a
+    m = [max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])]
+    return m if m[0] < m[2] and m[1] < m[3] else None
+
+
+def _through(o, r, pal, images, pals):
+    """The op o drawn inside the rectangle r (None: everywhere) through the table named pal (None: as it
+    is), or None where it draws nothing there; a table over an image's own is their composite, added to pals."""
+    o = dict(o)
+    if pal is not None and o["op"] == "img":
+        if "pal" in o:
+            name = "%s.%s" % (pal, o["pal"])
+            pals.setdefault(name, [pals[pal][c] for c in pals[o["pal"]]])
+            o["pal"] = name
+        else:
+            o["pal"] = pal
+    elif pal is not None:
+        o["c"] = pals[pal][o["c"]]
+    if r is None:
+        return o
+    if o["op"] == "clear":
+        o = {"op": "rect", "s": o["s"], "x": r[0], "y": r[1], "w": r[2] - r[0], "h": r[3] - r[1], "c": o["c"], "fill": 1}
+    if o["op"] == "rect" and o["fill"] and "pat" not in o:
+        m = _meet(r, _bbox(o, images))
+        if m:
+            o.update(x=m[0], y=m[1], w=m[2] - m[0], h=m[3] - m[1])
+        return m and o
+    clip = _meet(r, o.get("clip"))
+    if clip is None or _meet(clip, _bbox(o, images)) is None:
+        return None
+    o["clip"] = clip
+    return o
+
+
+def _untint(shots, tr, images, pals):
+    """Replace every tint of `shots` by ops of the cart's set (TINT); the overlay images it draws are added to
+    images, the tables it composes to pals."""
+    pal = [tuple(rgb) for rgb in tr.palette]
+    near = lambda rgb: min(range(len(pal)), key=lambda c: sum((pal[c][i] - rgb[i]) ** 2 for i in range(3)))
+    sums, k = defaultdict(lambda: [0, 0, 0, 0]), 0
+    for shot in shots:
+        for f in shot["frames"]:
+            for o in f["ops"]:
+                if o["op"] == "tint" and o["pal"] in GLASS:
+                    m, px, W = images[o["img"]], tr.pixels[k], tr.w
+                    acc = sums[o["pal"]]
+                    for i in range(0, m["w"] * m["h"], 7):
+                        if m["data"][i] != KEY:
+                            rgb = pal[px[(o["y"] + i // m["w"]) * W + o["x"] + i % m["w"]]]
+                            acc[0] += 1
+                            for j in range(3):
+                                acc[j + 1] += rgb[j]
+            k += f["hold"]
+    colour = {p: near([v / max(1, a[0]) for v in a[1:]]) for p, a in sums.items()}
+    overlays = {}
+    for shot in shots:
+        for f in shot["frames"]:
+            ops, out = f["ops"], []
+            for j, o in enumerate(ops):
+                if o["op"] != "tint":
+                    out.append(o)
+                elif o["pal"] in GLASS:
+                    if out and out[-1].get("kind") == "overlay" and out[-1].get("of") == (o["x"], o["y"]):
+                        out[-1]["masks"].append(o)
+                    else:
+                        out.append({"op": "img", "s": o["s"], "kind": "overlay", "of": (o["x"], o["y"]),
+                                    "masks": [o], "x": o["x"], "y": o["y"], "sc": 1, "flip": 0, "accept": "glass"})
+                else:
+                    out += _redraw(o, out, tr.surfaces[o["s"]], images, pals)
+            for o in out:
+                if o.get("kind") == "overlay" and "masks" in o:
+                    key = tuple((m["img"], m["pal"]) for m in o.pop("masks"))
+                    del o["of"]
+                    if key not in overlays:
+                        m0 = images[key[0][0]]
+                        data = bytearray([KEY]) * (m0["w"] * m0["h"])
+                        for iid, p in key:
+                            for i, c in enumerate(images[iid]["data"]):
+                                if c != KEY:
+                                    data[i] = colour[p]
+                        overlays[key] = "glass~%d" % (len(overlays) + 1)
+                        images[overlays[key]] = dict(kind="overlay", w=m0["w"], h=m0["h"], data=bytes(data))
+                    o["img"] = overlays[key]
+            f["ops"] = out
+
+
+def _redraw(t, before, dims, images, pals):
+    """The ops replacing the tint t on a surface of dims (w, h), `before` the ops drawn ahead of it in its
+    frame: what lies under its mask drawn again through its table, once per rectangle of the mask; or, when
+    fewer, those ops drawn through the table (rewritten in `before`) and again plain once per rectangle of the
+    rest of the surface."""
+    m, (W, H) = images[t["img"]], dims
+    under = [i for i, o in enumerate(before) if o["s"] == t["s"]]
+    if any(before[i]["op"] not in ("clear", "img", "rect", "line", "circle") for i in under):
+        raise ValueError("a tint over %s cannot be drawn again" % sorted({before[i]["op"] for i in under}))
+    full = bytearray([KEY]) * (W * H)
+    for y in range(max(0, t["y"]), min(H, t["y"] + m["h"])):
+        for x in range(max(0, t["x"]), min(W, t["x"] + m["w"])):
+            full[y * W + x] = m["data"][(y - t["y"]) * m["w"] + x - t["x"]]
+    direct = [d for i in under for r in _rects((W, H, full))
+              for d in [_through(before[i], r, t["pal"], images, pals)] if d]
+    inverse = [d for i in under for r in _rects((W, H, full), invert=True)
+               for d in [_through(before[i], r, None, images, pals)] if d]
+    if len(inverse) < len(direct):
+        for i in under:
+            before[i] = _through(before[i], None, t["pal"], images, pals)
+        return inverse
+    return direct
 
 
 def treatment(name):
@@ -486,6 +650,9 @@ def scene(tr):
         start = end
     if not SCREEN_DITHER:
         _pin_dither(shots, images)
+    pals = {p: list(t) for p, t in tr.pals.items()}
+    if not TINT:
+        _untint(shots, tr, images, pals)
     moved = arts.resolve()
     for shot in shots:
         for f in shot["frames"]:
@@ -497,12 +664,12 @@ def scene(tr):
     images.update({i: {k: v for k, v in im.items() if k != "tag"} for i, im in arts.images.items()})
     used = {o["img"] for s in shots for f in s["frames"] for o in f["ops"] if "img" in o}
     images = {i: im for i, im in images.items() if i in used}
-    pals = sorted({o["pal"] for s in shots for f in s["frames"] for o in f["ops"] if "pal" in o})
+    used_pals = sorted({o["pal"] for s in shots for f in s["frames"] for o in f["ops"] if "pal" in o})
     doc = {"fps": FPS, "w": tr.w, "h": tr.h, "key": KEY,
            "surfaces": [{"id": i, "w": w, "h": h} for i, (w, h) in sorted(tr.surfaces.items())],
            "images": {i: {"kind": im["kind"], "file": "images/%s/%s.png" % (im["kind"], i), "w": im["w"], "h": im["h"]}
                       for i, im in sorted(images.items())},
-           "pals": {p: tr.pals[p] for p in pals},
+           "pals": {p: pals[p] for p in used_pals},
            "shots": shots}
     return doc, images
 
@@ -570,15 +737,18 @@ class Replay:
         self.dims = {s["id"]: (s["w"], s["h"]) for s in self.doc["surfaces"]}
         self.pals = self.doc.get("pals", {})
         self._runs = {}
+        self.clip = None
 
     def start(self):
         self.surf = {i: bytearray(w * h) for i, (w, h) in self.dims.items()}
         self.taint = {i: [0] * (w * h) for i, (w, h) in self.dims.items()}
 
-    # Every op writes through _put: rows of (x, y, bytes) runs, clipped; their taint cleared, or set to
-    # taint (an int: every pixel's; a dict: per run, by its (x, y)).
+    # Every op writes through _put: rows of (x, y, bytes) runs, cut to the surface and the op's clip; their
+    # taint cleared, or set to taint (an int: every pixel's; a dict: per run, by its (x, y)).
     def _put(self, s, runs, taint=None):
         W, H = self.dims[s]
+        if self.clip:
+            runs = _clip(runs, self.clip)
         buf, tn = self.surf[s], self.taint[s]
         for x, y, b in runs:
             if y < 0 or y >= H or x >= W or x + len(b) <= 0:
@@ -621,8 +791,9 @@ class Replay:
     def op(self, o, fx=None, bit=0):
         """Draw the op o; an fx taints its pixels (the viewer's fx op `fx`) with `bit`, an insert writes
         its pixels (`fx`'s values) tainted with `bit`, a tint taints what it maps with `bit`, as does an
-        image marked pin."""
+        image marked accept."""
         s, kind = o["s"], o["op"]
+        self.clip = o.get("clip")
         if kind == "clear":
             self.surf[s][:] = bytes([o["c"]]) * len(self.surf[s])
             self.taint[s][:] = [0] * len(self.surf[s])
@@ -647,7 +818,10 @@ class Replay:
             runs = [(o["x"] + dx, o["y"] + dy, seg) for dx, dy, seg in runs]
             if "clip" in o:
                 runs = _clip(runs, o["clip"])
-            self._put(s, runs, bit if o.get("pin") else None)
+            self._put(s, runs)
+            if o.get("accept"):                 # a pixel it leaves may be one the film's drew
+                iw, ih = o["src"][2:] if "src" in o else self.images[o["img"]][:2]
+                self._mark(s, o["x"], o["y"], o["x"] + iw * o["sc"], o["y"] + ih * o["sc"], bit)
         elif kind == "tint":
             self._tint(o, bit)
         elif kind == "surf":
@@ -670,15 +844,13 @@ class Replay:
                     tn[i] |= bit
 
     def _tint(self, o, bit):
-        """Map the pixels under the mask's non-key pixels through its table, tainting them with bit; a pinned
-        tint taints its mask's whole box (a pixel its mask leaves may be one the film's mapped)."""
+        """Map the pixels under the mask's non-key pixels through its table, tainting them with bit; a tint
+        marked accept taints its mask's whole box (a pixel its mask leaves may be one the film's mapped)."""
         W, H = self.dims[o["s"]]
         buf, tn, pal = self.surf[o["s"]], self.taint[o["s"]], self.pals[o["pal"]]
-        if o.get("pin"):
+        if o.get("accept"):
             iw, ih, _d = self.images[o["img"]]
-            for y in range(max(0, o["y"]), min(H, o["y"] + ih)):
-                for i in range(y * W + max(0, o["x"]), y * W + min(W, o["x"] + iw)):
-                    tn[i] |= bit
+            self._mark(o["s"], o["x"], o["y"], o["x"] + iw, o["y"] + ih, bit)
         for dx, dy, seg in self._image_runs(o["img"], o.get("src"), o.get("flip", 0), o.get("sc", 1)):
             x, y = o["x"] + dx, o["y"] + dy
             if not 0 <= y < H:
@@ -686,6 +858,16 @@ class Replay:
             for xx in range(max(0, x), min(W, x + len(seg))):
                 i = y * W + xx
                 buf[i] = pal[buf[i]]
+                tn[i] |= bit
+
+    def _mark(self, s, x0, y0, x1, y1, bit):
+        """Taint the rectangle [x0, y0, x1, y1) (in the op's clip) with bit as well."""
+        W, H = self.dims[s]
+        if self.clip:
+            x0, y0, x1, y1 = max(x0, self.clip[0]), max(y0, self.clip[1]), min(x1, self.clip[2]), min(y1, self.clip[3])
+        tn = self.taint[s]
+        for y in range(max(0, y0), min(H, y1)):
+            for i in range(y * W + max(0, x0), y * W + min(W, x1)):
                 tn[i] |= bit
 
     def _surf(self, o):
@@ -863,12 +1045,9 @@ def effects(doc, tr):
     return out
 
 
-PINNED = "the dither pinned to the art (SCREEN_DITHER)"
-
-
 def verify(out, tr):
     """Per shot: {frames, exact (no effect, insert or tint shows), exact_inserts (only inserts show),
-    exact_tint (inserts and tints show), accepted [frames, pixels] (differing only where an op marked pin
+    exact_tint (inserts and tints show), accepted [frames, pixels] (differing only where an op marked accept
     drew), residual (the other pixels differing over the shot), causes {effect:
     pixels it is under}, frames_with {effect: frames it differs in}, variants {effect: distinct
     writes over the shot}, unattributed, draws (the most in a frame), full (the most full-screen keyed
@@ -879,7 +1058,7 @@ def verify(out, tr):
     report, k = {}, 0
     for shot in rp.doc["shots"]:
         rp.start()
-        bits, names, cat = {}, {}, {"insert": 0, "tint": 0, "pin": 0}
+        bits, names, cat = {}, {}, {"insert": 0, "tint": 0, "accept": 0}
 
         def bit(name, kind):
             if name not in bits:
@@ -888,6 +1067,9 @@ def verify(out, tr):
                 if kind in cat:
                     cat[kind] |= bits[name]
             return bits[name]
+
+        def accept(o):
+            return bit("accepted: " + o["accept"], "accept") if o.get("accept") else 0
         res = {"frames": 0, "exact": 0, "exact_inserts": 0, "exact_tint": 0, "accepted": [0, 0], "residual": 0,
                "unattributed": 0,
                "causes": Counter(), "frames_with": Counter(), "draws": 0, "full": 0,
@@ -904,9 +1086,9 @@ def verify(out, tr):
                         rp.op(o, fx, bit(("bake: " if o["op"] == "insert" else "") + o["name"], o["op"]))
                         looks[o["name"]].add(fx["h"])
                     elif o["op"] == "tint":
-                        rp.op(o, None, bit("tint: " + o["pal"], "tint") | (bit(PINNED, "pin") if o.get("pin") else 0))
+                        rp.op(o, None, bit("tint: " + o["pal"], "tint") | accept(o))
                     else:
-                        rp.op(o, None, bit(PINNED, "pin") if o.get("pin") else 0)
+                        rp.op(o, None, accept(o))
                 got, want = rp.surf[0], tr.pixels[k][:n]
                 res["frames"] += 1
                 if got == want:
@@ -919,7 +1101,7 @@ def verify(out, tr):
                 else:
                     tn, here, pinned, before = rp.taint[0], Counter(), 0, res["residual"]
                     for i in range(n):
-                        if got[i] != want[i] and tn[i] & cat["pin"]:
+                        if got[i] != want[i] and tn[i] & cat["accept"]:
                             pinned += 1
                         elif got[i] != want[i]:
                             res["residual"] += 1
@@ -947,9 +1129,10 @@ def main(argv):
     ap.add_argument("--verify", action="store_true", help="replay the scene against the viewer's frames")
     ap.add_argument("--screen-dither", action="store_true",
                     help="keep the film's screen-anchored dither under Shot 05's shake (SCREEN_DITHER)")
+    ap.add_argument("--tint", action="store_true", help="keep the film's tints, which the cart's set has not (TINT)")
     args = ap.parse_args(argv)
-    global SCREEN_DITHER
-    SCREEN_DITHER = args.screen_dither
+    global SCREEN_DITHER, TINT
+    SCREEN_DITHER, TINT = args.screen_dither, args.tint
     try:
         tr = trace(tuple(args.shot) or None)
     except island_film.NodeMissing as exc:
