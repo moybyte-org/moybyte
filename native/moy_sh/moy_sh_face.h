@@ -24,7 +24,7 @@
 // moy_ui_hint_input). A desk has a keyboard and draws none. The T-Deck's
 // holds Tab and the shell's symbols its keyboard has no key for
 // (moy_sh_face_tdeck_row, from moy_kbd.c's matrix); its trackball moves the
-// caret and walks the history, Enter runs, Mic stops, and down past the
+// caret and walks the history, Enter runs, Mic+Backspace stops, and down past the
 // newest line enters the row: the ball moves along it, Enter presses the key
 // and up, or a typed key, goes back to the prompt. A gamepad's and a
 // finger's hold Tab, Ctrl-C, the arrows and Run, and under touch a row of
@@ -39,11 +39,11 @@
 // escapes. The key row holds the app's own keys (top's Kill and Quit),
 // then on the T-Deck Tab and its missing
 // symbols where the app types text, on a gamepad and under touch the arrows;
-// the T-Deck enters its row with Mic (the board's cancel,
-// moy_sh_face_cancel) and leaves it with Mic or up, and a keyboard's Esc is
+// the T-Deck enters its row with Mic+Backspace (the board's cancel,
+// moy_sh_face_cancel) and leaves it with Mic+Backspace or up, and a keyboard's Esc is
 // the app's. A line app keeps the prompt row, its prompt the app's: Enter
 // hands it the line, Tab types four spaces, Ctrl-D on an empty line or the
-// cancel key (Mic) ends it. A frame's input brings the app its tick.
+// cancel key (Mic+Backspace) ends it. A frame's input brings the app its tick.
 //
 // Its memory is the board table's `alloc` (PSRAM), taken at moy_sh_face_new
 // and at the session's first need, nothing per frame.
@@ -116,7 +116,7 @@ int moy_sh_face_input(moy_sh_face_t *f, int desk, int32_t key, int32_t repeats,
                       int32_t repeat_key, int32_t left, int32_t right, int32_t up,
                       int32_t down);
 
-// The board's cancel key (the T-Deck's Mic, a keyboard's Esc where the host
+// The board's cancel key (the T-Deck's Mic+Backspace, a keyboard's Esc where the host
 // keeps it) for the text app in front: whether one took it. With none in
 // front it is the host's (the console's key).
 int moy_sh_face_cancel(moy_sh_face_t *f, int desk);

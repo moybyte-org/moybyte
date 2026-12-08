@@ -8,7 +8,8 @@
 #define K_POLL_MS        20
 #define K_REPORT_MS      5000
 #define K_INJECT         160      // the bytes serial's `type` queues for the screen
-#define K_START_BIT      14       // `start` in MOY_INPUT_NAMES: the T-Deck's Mic, a text app's cancel
+#define K_START_BIT      14       // `start` in MOY_INPUT_NAMES: the T-Deck's Mic
+#define K_BACKSPACE      0x08     // held with Mic, a text app's cancel (moy_ui_parts.c's ACT_KEYS)
 
 // The floor's choices, as its screen numbers them (moy_sh_floor.h), and the
 // serial words that pick them.
@@ -76,6 +77,7 @@ typedef struct {
     moy_kbd_t *kbd;
     moy_ball_t *ball;
     bool click, down;
+    bool chord;                         // Mic+Backspace held, its cancel given
     int32_t ax, ay;
     char inject[K_INJECT];
     uint16_t in_head, in_n;
@@ -463,7 +465,16 @@ static bool k_floor_input(k_floor_t *k, uint32_t now, moy_sh_floor_in_t *in) {
     in->repeat_key = in->repeats ? moy_input_typed(ev) : 0;
     uint32_t held, pressed;
     moy_input_masks(t, MOY_INPUT_UNION, &held, &pressed);
-    in->cancel = (int32_t)((pressed >> K_START_BIT) & 1u);
+    // Mic+Backspace is a text app's cancel, as the console's back inside
+    // text is (the T-Deck's `cancel` hint): once a chord, and the Backspace
+    // it holds types and repeats nothing.
+    if (((held >> K_START_BIT) & 1u) && in->key == K_BACKSPACE) {
+        in->cancel = !k->chord;
+        k->chord = true;
+        in->key = in->repeats = in->repeat_key = 0;
+    } else {
+        k->chord = false;
+    }
     int32_t *dir[4] = {&in->left, &in->right, &in->up, &in->down};
     for (int b = 0; b < 4; b++) {
         *dir[b] = (int32_t)(((pressed >> b) & 1u) + moy_input_repeats(t, (uint8_t)b));
