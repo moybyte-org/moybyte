@@ -151,7 +151,7 @@ local function declare()
       elseif k == "role:more" then flags = flags | A_ROLE_MORE      -- the `m` key, a pad's Y (uit_role_keys)
       elseif k == "role:menu" then flags = flags | A_ROLE_MENU      -- a pad's X, the `m` key
       elseif VERB_ROLES[k] then flags = flags | VERB_ROLES[k]
-      elseif k:match("^[%l,%.]$") then letters[#letters + 1] = k; LETTERS[#LETTERS + 1] = string.byte(k) end
+      elseif k:match("^[%l,%.]$") and not k:match("^[qemnwasdlk]$") then letters[#letters + 1] = k; LETTERS[#LETTERS + 1] = string.byte(k) end
     end
     local off = a.off == "hide" and 1 or a.off == "grey" and 2 or 0
     -- its hint, where it names none, its label (the Python layer's Action)

@@ -1340,8 +1340,9 @@ local function check_keys(name, keys, at, unit)
         fail("K03", at, q(name) .. " names the role " .. q(role), "one of " .. table.concat(sorted_keys(APP_ROLES), ", "), q(role))
       end
     elseif v:match("^[qemnwasdlk]$") then
-      fail("K04", at, q(name) .. " takes the console's key " .. q(v), "a letter the console keeps for none (not Q E M N W A S D L K)",
-           q(v), "a role (role:menu, role:new, ...) or another letter")
+      -- the checker refuses it; a run drops it (uitree_engine.lua), the console's meaning standing
+      if __moy_uitree_checking then fail("K04", at, q(name) .. " takes the console's key " .. q(v), "a letter the console keeps for none (not Q E M N W A S D L K)",
+           q(v), "a role (role:menu, role:new, ...) or another letter") end
     elseif not (v:match("^ctrl%+%l$") or v:match("^[%l,%.]$")) then
       fail("K03", at, q(name) .. "'s key " .. q(v), "role:NAME, ctrl+LETTER, a single letter, \",\" or \".\"", q(v), "keys = { \"ctrl+f\", \"role:search\" }")
     end

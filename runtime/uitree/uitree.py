@@ -1790,7 +1790,9 @@ ARROWS = ("left", "right", "up", "down")
 SHELL_ROLES = ("home", "full", "system")
 # the letters the console keeps on every surface (docs/input_review_2026-12.md
 # §5.2): Q and E the tabs, M the menu, N new, and the T-Deck's W A S D, L and K,
-# its directions, A and B; an app's letter on one is refused (K04)
+# its directions, A and B; the checker refuses an app's letter on one (K04),
+# and a run drops it, the console's meaning standing, so a cart made before
+# the rule still runs
 CONSOLE_LETTERS = "qemnwasdlk"
 # an action's retired props, each with its replacement (the contract's retired.props)
 RETIRED_ACTION = {"key": "keys=(%(v)r,)", "does": "hint=%(v)r"}
@@ -1904,6 +1906,8 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
             raise UIError("K01", "action %r takes the shell's role %r" % (name, k[5:]), where=where,
                           expected="a role of the app's", found=repr(k), fix='a role such as "role:more"')
         if isinstance(k, str) and _letter(k) and k.lower() in CONSOLE_LETTERS:
+            if _NOW.collect is None:
+                continue
             raise UIError("K04", "action %r takes the console's key %r" % (name, k), where=where,
                           expected="a letter the console keeps for none (not Q E M N W A S D L K)",
                           found=repr(k), fix='a role ("role:menu", "role:new", ...) or another letter')
@@ -1927,6 +1931,7 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
         if not callable(push):
             raise UIError("P01", "action %r push=%r names no page" % (name, push), where=where,
                           fix="push the page function: push=about, where about opens `with ui.page(\"About\"):`")
+    keys = tuple(k for k in keys if not (_letter(k) and k.lower() in CONSOLE_LETTERS))
     d = _declare(name, label, fn, takes, where, "action", pushes=push is not None)
     for other in d.actions.values():
         both = set(keys) & set(getattr(other, "keys", ()))

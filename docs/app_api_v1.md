@@ -1270,7 +1270,9 @@ X and Y under a gamepad, which types no letter; `hint=""` leaves one out), and a
 key after a tab is not shown. `home`, `full` and `system` are the
 shell's (K01), two actions on one key is K02, and a letter the console keeps on every
 surface (Q and E the tabs, M the menu, N new, the T-Deck's W A S D its directions and L
-and K its A and B) is K04. A canvas that takes keys of its own does so in its `keys=`
+and K its A and B) is K04, the checkers' (`tools/uitree_check.py`,
+`tools/uitree_lua_check.py`): a run drops such a letter, the console's meaning
+standing, so an app made before the rule still runs. A canvas that takes keys of its own does so in its `keys=`
 (§3, Canvases).
 
 **Back is the host's, and steps out of your views first.** Esc, B, the

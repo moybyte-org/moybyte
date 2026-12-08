@@ -1680,3 +1680,29 @@ def test_a_lua_app_reads_a_store_drawing_through_the_files_it_holds(tmp_path):
     lines, _ = _acts(seq)
     pics = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["image"]]
     assert any(p.startswith("image store:drawings/cat ") and " decoded, " in p for p in pics), pics
+
+
+def test_a_run_drops_a_letter_the_console_keeps_and_the_cart_runs(tmp_path):
+    """K04 is the checker's: an app made before the rule, its action on N,
+    still runs, the letter dropped and the console's meaning standing."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Old", 'ui.app("Old", { icon = "calc" })\n'
+          'local s = ui.state { n = 0 }\n'
+          'ui.action("new", "New", function() s.n = s.n + 1 end, { keys = { "n", "j" } })\n'
+          'ui.page("p", function() ui.label("{n}") end)\n')
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Old")
+    for _ in range(4):
+        frame()
+    for ch in "nj":
+        drv.type_char(ord(ch))
+        frame()
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    acts = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["action"]]
+    assert acts == ["action new from key 'j'"], lines

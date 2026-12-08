@@ -364,7 +364,7 @@
   },
   "K04": {
    "stage": [
-    "build"
+    "read"
    ],
    "meaning": "an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K",
    "fix": {

@@ -166,8 +166,16 @@ def test_keys_take_letters_chords_and_roles_and_one_name_is_one_thing():
     ui.action("next", "Next", nothing, keys=(".",))
     assert ui._d().actions["next"].letters == "."
     assert _code(lambda: ui.action("other", "Other", nothing, keys=(";",))) == "K03"
-    for kept in "qemnwasdlkM":                                # the console's keys (K04)
-        assert _code(lambda: ui.action("other", "Other", nothing, keys=(kept,))) == "K04", kept
+    for kept in "qemnwasdlkM":                    # the console's keys: the checker's K04
+        got = []
+        ui._NOW.collect, was = got, ui._NOW.collect
+        try:
+            ui.action("kept_" + kept.lower(), "Kept", nothing, keys=(kept,))
+        finally:
+            ui._NOW.collect = was
+        assert [e.code for e in got] == ["K04"], kept
+    ui.action("dropped", "Dropped", nothing, keys=("q", "j"))   # a run drops the kept letter
+    assert ui._d().actions["dropped"].letters == "j"
     assert _code(lambda: ui.action("other", "Other", nothing, keys="m")) == "K03"
     assert _code(lambda: ui.action("other", "Other", nothing, keys=("mm",))) == "K03"
     assert _code(lambda: ui.action("n", "N", nothing)) == "U02"
