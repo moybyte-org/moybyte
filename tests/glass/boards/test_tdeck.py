@@ -96,3 +96,30 @@ def test_a_field_reads_the_matrix_and_mic_backspace_cancels_it(board):
         board.pyexec("ws.sysmenu.close(); ws.popover_touch(); ws.home.go_home()", strict=True)
         board.pyval("ws.system.set('name', %r)" % (was,))   # a flash write: its own line
         board.drain(0.5)
+
+
+def test_mic_with_a_letter_in_a_field_is_its_ctrl_chord(board):
+    """Input review 2026-12, change 12: inside text the T-Deck's Mic held
+    with A is Ctrl+A, select all, and opens no menu; Backspace then deletes
+    what it selected. Mic as `start`, queued into the console's table."""
+    was = board.pyval("ws.system.get('name', '')", strict=True)
+    try:
+        board.pyexec("ws.system.set('name', 'abc')", strict=True)
+        board.pyexec("ws.open_settings(); ws.settings_layer.show_row('name')", strict=True)
+        board.drain(0.8)
+        _glass_key(board, 13)
+        assert board.pyval("ws.settings_layer.typing()", strict=True) is True
+        board.pyexec("import ui_draw; ui_draw.input_kind('tdeck'); "
+                     "ws.input.source('local').set_button('start', True)", strict=True)
+        board.drain(0.15)
+        _glass_key(board, ord("a"))               # Mic+A: everything selected
+        board.pyexec("ws.input.source('local').set_button('start', False)", strict=True)
+        board.drain(0.3)
+        assert board.pyval("ws.sysmenu.open", strict=True) is False, "a chord opens no menu"
+        _glass_key(board, 8)
+        _glass_key(board, 13)
+        assert board.pyval("ws.system.get('name', '')", strict=True) == ""
+    finally:
+        board.pyexec("ws.sysmenu.close(); ws.popover_touch(); ws.home.go_home()", strict=True)
+        board.pyval("ws.system.set('name', %r)" % (was,))
+        board.drain(0.5)
