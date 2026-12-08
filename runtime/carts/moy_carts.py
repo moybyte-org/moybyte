@@ -111,7 +111,7 @@ def flags_to_hex(flags):
 # every `store.X` lookup reaches them. Same bare-or-package fallback as every
 # shared module.
 from moy_store_base import THUMBS_DIR
-from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
+from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig, pack_directory
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
@@ -357,8 +357,22 @@ def load(path):
     from them by `Project`. An absent `flags.moyflags` is `None` here and
     all-zero there, which is SPEC.md 3.5's own reading of a missing file.
     native/moy_store/moy_cat.c's moy_cat_load: one arena, freed once the dict
-    is built."""
-    return _native.load(path)
+    is built.
+
+    `images` holds each loose images/<name>.moyimg as its text, and each
+    image of the cart's images.moypak that no loose one names as a reference
+    (moyimg.pack_directory), which a reader of the image reads when it decodes
+    it: a pack's texts are never held."""
+    c = _native.load(path)
+    if c is not None:
+        packed = pack_directory(path)
+        if packed:
+            imgs = c.get("images") or {}
+            for name in packed:
+                if name not in imgs:
+                    imgs[name] = packed[name]
+            c["images"] = imgs
+    return c
 
 
 def entries(root=CARTS_DIR):

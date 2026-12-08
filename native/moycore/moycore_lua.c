@@ -837,13 +837,15 @@ static void put_err(char *err, size_t n, const char *msg)
 // allocations, PSRAM on a board. A paint image is an IMAGE row
 // (native/moy_spine/moy_htab.h), and its handle is the cart's `__img`: the
 // row holds the .moyimg text, handed over before the load
-// (moycore_lua_image_put), and the indices, decoded at its first
-// image(name). A run holds at most 256 of them (§9 decision 5): past that,
+// (moycore_lua_image_put), or for an image of the cart's images.moypak where
+// its text is in that file (moycore_lua_image_put_at), and the indices,
+// decoded at its first image(name). A run holds at most 256 of them (§9 decision 5): past that,
 // image() fails loudly. Every table here lives in PSRAM on a board, freed by
 // moycore_lua_close after the VM.
 //
-// THE INDICES ARE A CACHE. A row keeps its text for the run, so its indices
-// can always be made again: a decode that would take the run's decoded bytes
+// THE INDICES ARE A CACHE. A row keeps its text for the run, or where it is
+// in the file, so its indices can always be made again (a packed image's
+// text is read into a buffer for the decode and let go after it): a decode that would take the run's decoded bytes
 // past the cache's budget first drops the least recently drawn images that
 // no draw of this tick or the last one used, and a dropped image is decoded
 // again at its next draw (image_pixels). A frame's own images are never
@@ -871,8 +873,9 @@ static size_t image_budget(void)
 
 typedef struct {
     char    *name;               // NUL-terminated
-    char    *text;               // the .moyimg, `n` bytes
+    char    *text;               // the .moyimg, `n` bytes; NULL: in the pack at `at`
     size_t   n;
+    uint32_t at;
     uint8_t *pix;                // w*h indices once decoded; NULL before
     uint32_t buf;                // pix's BUF row, 0 when it is a plain allocation
     uint32_t w, h;
@@ -1103,6 +1106,29 @@ int moycore_lua_image_put(const char *name, const char *text, size_t n)
     return 0;
 }
 
+int moycore_lua_image_put_at(const char *name, const char *dir, uint32_t at, size_t n)
+{
+    size_t nn = strlen(name);
+    uint32_t h;
+    void *row;
+    mc_image_t *im;
+    if (RUN.pack == NULL && (RUN.pack = moycore_files_open(dir, NULL, 0)) == NULL) return -1;
+    if (g_imgs == NULL) {
+        g_imgs = moy_htab_new(&g_tab_mem, MOY_KIND_IMAGE, MOY_HTAB_SLOTS, sizeof(mc_image_t));
+        if (g_imgs == NULL) return -1;
+    }
+    if (moy_htab_add(g_imgs, &h, &row) != MOY_HTAB_OK) return -1;
+    im = (mc_image_t *)row;
+    if ((im->name = (char *)media_alloc(nn + 1)) == NULL) {
+        moy_htab_release(g_imgs, h);
+        return -1;
+    }
+    memcpy(im->name, name, nn + 1);
+    im->n = n;
+    im->at = at;
+    return 0;
+}
+
 int moycore_lua_scene_put(const char *name, const char *text, size_t n)
 {
     // A Lua run's table is made at its state's open (media_open); a compiled
@@ -1130,6 +1156,8 @@ static void media_release(void)
         moy_htab_free(g_imgs);
         g_imgs = NULL;
     }
+    moycore_files_close(RUN.pack);
+    RUN.pack = NULL;
     RUN.img_held = 0;
     for (int i = 0; i < g_nlay; i++) px_free(g_lay[i].pix, g_lay[i].buf);
     media_free(g_lay);
@@ -1180,8 +1208,22 @@ static const uint8_t *image_pixels(mc_image_t *im)
         size_t cap;
         void *work;
         mc_image_t *o;
-        if (moy_img_head(im->text, im->n, &w, &h) != MOY_IMG_OK
+        const char *text = im->text;
+        char *read = NULL;
+        if (text == NULL) {                // packed: its bytes, for this decode
+            static const char pack[] = "images.moypak";
+            if ((read = (char *)media_alloc(im->n ? im->n : 1)) == NULL) return NULL;
+            if (moycore_files_read(RUN.pack, pack, sizeof(pack) - 1, im->at, (uint8_t *)read,
+                                   (uint32_t)im->n) != (int32_t)im->n) {
+                media_free(read);
+                im->bad = 1;
+                return NULL;
+            }
+            text = read;
+        }
+        if (moy_img_head(text, im->n, &w, &h) != MOY_IMG_OK
             || (size_t)w * (size_t)h >= ((size_t)1 << 26)) {
+            media_free(read);
             im->bad = 1;
             return NULL;
         }
@@ -1196,10 +1238,13 @@ static const uint8_t *image_pixels(mc_image_t *im)
             px_free(im->pix, im->buf);
             im->pix = NULL;
             im->buf = 0;
-            if ((o = image_oldest(im, now + 1u)) == NULL) return NULL;
+            if ((o = image_oldest(im, now + 1u)) == NULL) {
+                media_free(read);
+                return NULL;
+            }
             image_drop(o);
         }
-        if (moy_img_decode(im->text, im->n, im->pix, cap, &im->w, &im->h, work) != MOY_IMG_OK) {
+        if (moy_img_decode(text, im->n, im->pix, cap, &im->w, &im->h, work) != MOY_IMG_OK) {
             px_free(im->pix, im->buf);
             im->pix = NULL;
             im->buf = 0;
@@ -1209,6 +1254,7 @@ static const uint8_t *image_pixels(mc_image_t *im)
             RUN.img_held += cap;
         }
         media_free(work);
+        media_free(read);
     }
     if (im->pix) im->used = now;
     return im->pix;

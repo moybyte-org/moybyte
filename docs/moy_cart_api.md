@@ -291,12 +291,24 @@ editor). Tiles are referenced by integer id.
 | `fget(n)` / `fget(n, b)` | tile `n`'s flag byte / whether bit `b` (0–7) of it is set. `0` / `False` off the sheet |
 | `fset(n, v)` / `fset(n, b, on)` | write tile `n`'s flag byte / set or clear one bit of it |
 | `sget(x, y)` / `sset(x, y, c)` | read / write one sheet **pixel** as a palette index. Sheet coords, not tile ones: tile `n`'s top-left is `((n % 16) * 8, (n // 16) * 8)`. `sset` masks the index to 0–15 and drops a write off the sheet; the edit is what the next `spr`/`sspr`/`map` draws |
-| `image(name)` | load a paint-image asset (`images/<name>.moyimg`) as a big `Image`; place with `spr(img, x, y)` or draw any part of it with `sspr(img, ...)`. Memoised. `None` if absent. A Lua or compiled cart may load more pictures than fit in memory at once: past a board's budget for decoded pixels (an eighth of its PSRAM) the pictures drawn least recently give theirs back and are decoded again at their next draw, so a cart that moves on from a level's pictures never runs out of room for the next level's; a frame's own pictures are never given back |
+| `image(name)` | load a paint-image asset (`images/<name>.moyimg`, or `name` in the cart's image pack, below) as a big `Image`; place with `spr(img, x, y)` or draw any part of it with `sspr(img, ...)`. Memoised. `None` if absent. A Lua or compiled cart may load more pictures than fit in memory at once: past a board's budget for decoded pixels (an eighth of its PSRAM) the pictures drawn least recently give theirs back and are decoded again at their next draw, so a cart that moves on from a level's pictures never runs out of room for the next level's; a frame's own pictures are never given back |
 | `image(rows, mapping, transparent=".")` | build a small `Image` from ASCII art, e.g. `image(["..##..","..##.."], {"#": 8})` |
 | `Image(w, h, indices, transparent)` | a sprite bitmap object (also `Image.from_ascii(...)`) |
 | `sspr(sx, sy, sw, sh, dx, dy, dw=None, dh=None, colorkey=-1, flip=0)` | **stretch** a `sw×sh` region of the sheet into a `dw×dh` rect. Source coords are sheet **pixels**, not tile ids. Unlike `spr`'s integer `scale` this is an arbitrary stretch — the textured wall-slice verb, and how you scale a sprite by a non-integer amount. `dw`/`dh` default to `sw`/`sh`. moy core's, see below |
 | `sspr(img, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | the same stretch sampled from an `Image` (`image(name)`'s, or one you built) instead of the sheet, its arguments **positional**: the `sw×sh` region at `sx,sy` of the picture to `dw×dh` at `dx,dy` (`dw`/`dh` default to `sw`/`sh`), `colorkey` transparent (`-1` = none, and an `Image`'s own `transparent` index too), `flip` as `spr`'s. A whole-number enlargement (`dw` a multiple of `sw`, `dh` of `sh`) is the fast case: a full-screen picture costs about what a layer copy does, keyed or not, and nothing is baked or kept. A pixel past the picture draws nothing. The way to animate a character from an atlas picture, mirror it, or blow it up 3× |
 | `tline(x0, y0, x1, y1, u, v, du, dv, colorkey=-1)` | a **textured** line: exactly `line()`'s pixels, but sampling the **tilemap** as a virtual texture. `u,v` is the start texture coord and `du,dv` the per-pixel step, all in **16.16 fixed point** — an integer, so a cart passes `int(f * 65536)`. Wraps modulo the map's pixel size; empty cells draw nothing. One call per scanline is a Mode 7 floor, one per column textures a raycaster. moy core's, see below |
+
+**A cart's images in one file.** A cart with many pictures may carry them as
+one `images.moypak` beside its manifest instead of an `images/` folder: the
+same `.moyimg` texts one after another behind a directory of each one's name,
+offset and length (the layout is `runtime/carts/moyimg.py`'s, `pack_images`
+writes one). `image(name)` finds a packed picture as it finds a loose one, on
+every tier, and a loose `images/<name>.moyimg` wins a name both have. The
+console reads only that picture's bytes from the file when it decodes it and
+holds no picture's text, where a loose one's is held for the run. A store's
+install record, an index entry and a board's file listing then count one file,
+not one per picture (Moybyte Island's atlases: `tools/island_cart.py`). The
+Editor lists and paints loose images only; a pack is a built cart's.
 
 ### Tile flags, and drawing a level in strata
 

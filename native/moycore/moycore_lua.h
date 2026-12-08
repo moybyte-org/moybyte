@@ -65,6 +65,7 @@ typedef struct moycore_run {
     int         nlay, caplay;
     void       *scenes;          // the .moyscene texts (moycore_scenes_t)
     struct moycore_files *files; // a Lua run's files (moycore_files.h), or NULL
+    struct moycore_files *pack;  // the folder its packed images are read from, or NULL
     uint32_t    owner;           // its OWNER row (moycore_lua_owner), or 0
     uint32_t    proc;            // its process row's handle (the binding's), or 0
     moycore_mb_t mb;             // an app run's `moybyte` table (moycore_lua_own)
@@ -201,6 +202,10 @@ void moycore_stuck(const char *what);
 // at its first call, moycore_lua.c's __image_handle): 0, or -1 when the run
 // holds its 256 or there is no memory. The run's close frees them.
 int moycore_lua_image_put(const char *name, const char *text, size_t n);
+// A paint image packed in the images.moypak of the cart in folder `dir`: its
+// text is the `n` bytes at `at`, read from the file whenever the image is
+// decoded and never held. 0, or -1 as above or when the folder will not open.
+int moycore_lua_image_put_at(const char *name, const char *dir, uint32_t at, size_t n);
 
 // The bytes of decoded indices past which a run's next decode first drops
 // the images it drew least recently (moycore_lua.c's THE INDICES ARE A

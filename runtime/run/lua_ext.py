@@ -921,7 +921,7 @@ def put_wasm_media(ns, exts, image_put, scene_put):
         imgs = ns.get("_moy_images") if hasattr(ns, "get") else None
         for name in (imgs or ()):
             blob = imgs[name]
-            if isinstance(blob, (str, bytes)):
+            if isinstance(blob, (str, bytes, tuple)):
                 image_put(name, blob)
     if exts & 1:
         put_scenes(ns, scene_put)

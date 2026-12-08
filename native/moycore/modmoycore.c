@@ -304,14 +304,25 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mod_register_obj, mod_register);
 // are then the run's own, and __layer_new, the image spr and sspr and
 // __image_handle never cross into Python. Before the load: a Lua run's, or
 // a compiled run's (run_begin with vm=False) before wasm_open, for its
-// moybyte.images imports (moycore_wasm_ext.h).
+// moybyte.images imports (moycore_wasm_ext.h). `text` may instead be a
+// packed image's reference (moyimg.pack_directory: its folder, offset and
+// length), which the run reads from the pack whenever it decodes it.
 static mp_obj_t mod_image_put(mp_obj_t name_obj, mp_obj_t text_obj)
 {
     size_t n = 0;
-    const char *text = mp_obj_str_get_data(text_obj, &n);
+    int rc;
     if (!RUN.open) mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: no run"));
-    if (moycore_lua_image_put(mp_obj_str_get_str(name_obj), text, n) != 0)
-        mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: image_put"));
+    if (mp_obj_is_type(text_obj, &mp_type_tuple)) {
+        mp_obj_t *ref;
+        mp_obj_get_array_fixed_n(text_obj, 3, &ref);
+        rc = moycore_lua_image_put_at(mp_obj_str_get_str(name_obj), mp_obj_str_get_str(ref[0]),
+                                      (uint32_t)mp_obj_get_int(ref[1]),
+                                      (size_t)mp_obj_get_int(ref[2]));
+    } else {
+        const char *text = mp_obj_str_get_data(text_obj, &n);
+        rc = moycore_lua_image_put(mp_obj_str_get_str(name_obj), text, n);
+    }
+    if (rc != 0) mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: image_put"));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_image_put_obj, mod_image_put);
