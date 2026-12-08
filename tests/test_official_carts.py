@@ -107,6 +107,9 @@ def test_the_record_reads_only_optional_built_ins_once_each(tmp_path):
     assert rec.read_text() == "moybyte.letter_blitz.moy\nmoybyte.paint.moy\n"
 
 
+OPTIONAL_OPENS = {"handbook"}
+
+
 def test_the_core_set_holds_what_the_shell_opens_and_names():
     """Each core cart's reason, held to the code that gives it."""
     mans = _manifests()
@@ -134,6 +137,10 @@ def test_the_core_set_holds_what_the_shell_opens_and_names():
         text = path.read_text()
         opened |= set(re.findall(r'(?:ws\.app|open_app)\("(\w+)"\)', text))
     assert opened, "the scan found the shell's opens"
+    # what the shell opens by id that a console image carries whole, the app and its
+    # pages (handbook_data.py), whether or not its cart is on the shelf: the
+    # Handbook, F1's (console_input._help_key) as the Editor's "?" is
+    opened -= OPTIONAL_OPENS
     for app in sorted(opened):
         assert folder[app] in core, "%s opens %s, whose cart is not core" % (sources, app)
 
