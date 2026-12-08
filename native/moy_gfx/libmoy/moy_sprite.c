@@ -275,58 +275,69 @@ void moy_bitmap_sspr(moy_canvas *c, const moy_bitmap *b,
 
     if (dw % sw == 0 && dh % sh == 0) {
         /* A whole-number enlargement: i * sw / (kx * sw) is i / kx, so each
-         * source pixel is one block. The blocks that sample inside the bitmap
-         * are found once, so the row loops carry no bounds test at all. */
-        int kx = dw / sw, ky = dh / sh, alo, ahi;
+         * source pixel is one kx x ky block. The blocks that sample inside the
+         * bitmap are found once, so the row loops carry no bounds test; each
+         * source row is resolved once, into the first of the destination rows
+         * it covers, and every opaque run of it is copied down the rest. */
+        int kx = dw / sw, ky = dh / sh, alo, ahi, base = gx0 - i0;
         int64_t lo = fx ? (int64_t)sx + sw - bw : -(int64_t)sx;
         int64_t hi = fx ? (int64_t)sx + sw : (int64_t)bw - sx;
         int64_t a0 = i0 / kx, a1 = (gx1 - 1 - gx0 + i0) / kx + 1;
+        const uint8_t *s0;
+        int step;
         if (a0 < lo) a0 = lo;
         if (a1 > hi) a1 = hi;
         if (a0 >= a1) return;
         alo = (int)a0; ahi = (int)a1;
-        for (py = gy0; py < gy1; py++) {
-            int v = (j0 + py - gy0) / ky;
+        /* Block a samples s0[a * step]: the region's column a, or its mirror. */
+        step = fx ? -1 : 1;
+        for (py = gy0; py < gy1; ) {
+            int j = j0 + py - gy0, v = j / ky;
+            int rows = (v + 1) * ky - j, a, r;
             int64_t ry = (int64_t)sy + (fy ? sh - 1 - v : v);
-            const uint8_t *srow;
             moy_pixel *drow;
-            if (ry < 0 || ry >= bh) continue;
-            srow = bp + (size_t)ry * (size_t)bw;
+            if (rows > gy1 - py) rows = gy1 - py;
+            if (ry < 0 || ry >= bh) { py += rows; continue; }
+            s0 = bp + (size_t)ry * (size_t)bw + (size_t)((int64_t)sx + (fx ? sw - 1 : 0));
             drow = cpix + (size_t)py * (size_t)cw;
-            if (kx == 1) {
-                /* 1:1 across: a run of bytes, forwards or backwards. */
-                int n = ahi - alo, k;
-                moy_pixel *d = drow + (size_t)(px0 + alo);
-                if (!fx) {
-                    const uint8_t *s = srow + (size_t)((int64_t)sx + alo);
-                    for (k = 0; k < n; k++) {
-                        int32_t q = lut[s[k]];
-                        if (q >= 0) d[k] = (moy_pixel)q;
+            a = alo;
+            while (a < ahi) {
+                int ra, e0, e1;
+                int32_t q;
+                while (a < ahi && lut[s0[(ptrdiff_t)a * step]] < 0) a++;
+                if (a >= ahi) break;
+                ra = a;
+                if (kx == 1) {
+                    moy_pixel *d = drow + (base + a);
+                    while (a < ahi && (q = lut[s0[(ptrdiff_t)a * step]]) >= 0) {
+                        *d++ = (moy_pixel)q;
+                        a++;
                     }
                 } else {
-                    const uint8_t *s = srow + (size_t)((int64_t)sx + sw - 1 - alo);
-                    for (k = 0; k < n; k++) {
-                        int32_t q = lut[*(s - k)];
-                        if (q >= 0) d[k] = (moy_pixel)q;
+                    while (a < ahi && (q = lut[s0[(ptrdiff_t)a * step]]) >= 0) {
+                        moy_pixel w = (moy_pixel)q, *d;
+                        int b0 = base + a * kx, b1 = b0 + kx;
+                        if (b0 < gx0) b0 = gx0;
+                        if (b1 > gx1) b1 = gx1;
+                        d = drow + b0;
+                        switch (b1 - b0) {
+                        case 3: d[2] = w; /* fall through */
+                        case 2: d[1] = w; /* fall through */
+                        case 1: d[0] = w; break;
+                        default: while (b0 < b1) { *d++ = w; b0++; }
+                        }
+                        a++;
                     }
                 }
-            } else {
-                /* Block a covers columns base + a*kx onward, base being
-                 * where the rect's column 0 would sit (int-ranged: the
-                 * clipped gx0 less a column of the rect). */
-                int base = gx0 - i0, a;
-                for (a = alo; a < ahi; a++) {
-                    int32_t q = lut[srow[(size_t)((int64_t)sx + (fx ? sw - 1 - a : a))]];
-                    int e, e0, e1;
-                    moy_pixel w;
-                    if (q < 0) continue;
-                    e0 = base + a * kx;
-                    e1 = e0 + (kx < gx1 - e0 ? kx : gx1 - e0);
-                    if (e0 < gx0) e0 = gx0;
-                    w = (moy_pixel)q;
-                    for (e = e0; e < e1; e++) drow[e] = w;
-                }
+                e0 = base + ra * kx;
+                e1 = base + a * kx;
+                if (e0 < gx0) e0 = gx0;
+                if (e1 > gx1) e1 = gx1;
+                for (r = 1; r < rows; r++)
+                    memcpy(drow + (size_t)r * (size_t)cw + e0, drow + e0,
+                           (size_t)(e1 - e0) * sizeof(moy_pixel));
             }
+            py += rows;
         }
         return;
     }
