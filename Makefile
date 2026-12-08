@@ -248,7 +248,8 @@ UNIX_MP_R32 := $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/micropython
 # grant is the boards' too: every call on the card's volume takes the store's
 # lock (native/moy_store/moy_vol.h, THE STORE'S LOCK), and it changes FATFS.
 UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
-	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2
+	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2 \
+	-DMOY_CODE_LUA_TEST_KEY=1
 # Its floats are computed in SSE registers, at single precision as a board's
 # FPU and the browser's wasm compute them: 32-bit x86 otherwise computes them
 # on the x87 at extended precision, which rounds the same single arithmetic

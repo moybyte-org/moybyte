@@ -481,3 +481,65 @@ print("RAMGONE", "zq_helper" in sys.modules)
 def test_a_compiled_cart_carries_its_modules_compiled(tmp_path):
     cart = _lib_cart(tmp_path)
     assert sorted(p.name for p in (cart / "lib").iterdir()) == ["zq_helper.mpy"]
+
+
+# The unix port's Lua key (MOY_CODE_LUA_TEST_KEY, moy_code.c): its secret half.
+LUA_TEST_SEED = b"moybyte code area host test key!"
+
+
+def _signed(chunk, seed=LUA_TEST_SEED):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return chunk + Ed25519PrivateKey.from_private_bytes(seed).sign(chunk)
+
+
+def test_a_lua_chunk_is_committed_only_under_the_images_key(tmp_path):
+    """A Lua extent is a chunk and its Ed25519 signature; the one writer
+    verifies it where it was written and commits it only when it holds, from
+    a buffer or streamed from a file (the C3's writer, no copy in the heap).
+    A refused put leaves free space; any other kind takes no signature."""
+    chunk = bytes(range(256)) * 20
+    files = {
+        "good": _signed(chunk),
+        "flipped": bytes(b ^ (i == 100) for i, b in enumerate(_signed(chunk))),
+        "other_key": _signed(chunk, b"a key this console does not hold"),
+        "unsigned": chunk,
+        "short": b"x" * 10,
+    }
+    out = _run(tmp_path, '''
+import moy_store, moy_code, vfs
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+files = %r
+for name, data in files.items():
+    with open("/kv/" + name, "wb") as f:
+        f.write(data)
+first = None
+for name in ("flipped", "other_key", "unsigned", "short", "good"):
+    try:
+        at = moy_code.put_file(moy_code.LUA, "c", 1, "/kv/" + name)
+        print(name.upper(), "ok", at == first)
+    except OSError as e:
+        print(name.upper(), e.args[0])
+        if first is None:
+            first = moy_code.area()[1] - 8192
+ents = moy_code.entries()
+print("ENT", [(e[2], e[3]) for e in ents])
+at = ents[0][0]
+print("CHUNK", bytes(moy_code.chunk(at)) == files["good"][:-64])
+try:
+    moy_code.put(moy_code.LUA, "d", 1, files["flipped"])
+    print("BUF", "ok")
+except OSError as e:
+    print("BUF", e.args[0])
+print("BUFOK", moy_code.put(moy_code.LUA, "d", 1, files["good"]) > 0)
+py = moy_code.put_file(moy_code.PYTHON, "p", 1, "/kv/unsigned")
+print("PY", bytes(moy_code.view(py)) == files["unsigned"], moy_code.chunk(py))
+''' % (files,))
+    got = dict(ln.split(" ", 1) for ln in out)
+    for name in ("FLIPPED", "OTHER_KEY", "UNSIGNED", "SHORT"):
+        assert got[name] == "13", name
+    assert got["GOOD"] == "ok True"                 # where the refused ones were: free
+    assert got["ENT"] == "[(2, 'c')]"
+    assert got["CHUNK"] == "True"
+    assert got["BUF"] == "13" and got["BUFOK"] == "True"
+    assert got["PY"] == "True None"

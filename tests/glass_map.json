@@ -782,6 +782,11 @@
   {"test": "tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area", "board": "guition_s3", "target": "glass:tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area"},
   {"test": "tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area", "board": "cores3", "target": "glass:tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area"},
   {"test": "tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area", "board": "guition_p4", "target": "glass:tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area"},
-  {"test": "tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area", "board": "elecrow_p4", "target": "glass:tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area"}
+  {"test": "tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area", "board": "elecrow_p4", "target": "glass:tests/glass/test_store.py::test_compiled_code_runs_in_place_from_the_code_area"},
+  {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "tdeck", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
+  {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "guition_s3", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
+  {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "cores3", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
+  {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "guition_p4", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
+  {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "elecrow_p4", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"}
  ]
 }

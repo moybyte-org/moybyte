@@ -62,8 +62,14 @@
 #define MOY_CODE_HELD     64               // extents run since the reset
 
 // The kinds of code an extent holds. Python's is a ROMFS image (MicroPython's
-// extmod/vfs_rom.c) of a compiled cart's .mpy files.
+// extmod/vfs_rom.c) of a compiled cart's .mpy files. Lua's is one chunk the
+// release dumped stripped and aligned for a load in place (LUA_DUMP_FIXED,
+// native/moy_lua/lua/MODIFICATIONS.md), its Ed25519 signature after it: the
+// writer commits it only when the signature verifies under the image's key
+// (MOY_CODE_LUA_PUB), since a crafted Lua chunk escapes Lua's sandbox.
 #define MOY_CODE_KIND_PYTHON 1u
+#define MOY_CODE_KIND_LUA 2u
+#define MOY_CODE_SIG_N 64u                 // an Ed25519 signature's bytes
 
 typedef struct {
     uint32_t magic;
@@ -96,6 +102,17 @@ int moy_code_each(int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx);
 // committed. Its offset, or a negative errno (MP_ENOSPC: no free run fits).
 int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                      const uint8_t *data, size_t n);
+
+// ...the same, its payload the file at `path` (any volume the store reads),
+// streamed in without a copy in RAM: the writer a board with no room for a
+// chunk in its heap takes. A Lua extent whose signature does not verify is
+// never committed: -MP_EACCES.
+int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                          const char *path);
+
+// A live Lua extent's chunk, where it lies: its bytes without the signature.
+// False for any other extent.
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
 
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);

@@ -163,12 +163,31 @@ costs. A host has no area and runs no compiled Python cart.
 
 ## 5. The other tiers, on the same area
 
-- **Lua** (the C3's Moy Mesh first, then the consoles): the release's signed,
-  stripped chunks in an extent of their own kind, the loader pointing a
-  proto's code at the mapped bytes (a `native/moy_lua/lua/MODIFICATIONS.md`
-  change), then whole protos in flash (owner, 2026-12-07). The C3's chunks
-  must reach the area without passing through its Python heap: its writer is
-  this C writer fed from a file in C.
+- **Lua** (the C3's Moy Mesh first, then the consoles; owner, 2026-12-07):
+  an extent of kind `MOY_CODE_KIND_LUA` holds one chunk the release dumped
+  stripped and aligned (`LUA_DUMP_FIXED`) and its Ed25519 signature after
+  it. The one writer commits it only when the signature verifies, read where
+  it was written, under the key the image is built with (`MOY_CODE_LUA_PUB`;
+  the unix port's test key, `MOY_CODE_LUA_TEST_KEY`); an image without a
+  key commits no Lua extent, since a crafted chunk escapes Lua's sandbox
+  (lundump verifies nothing). `moy_code_put_file` is that writer fed from a
+  file in C, a piece at a time, so a chunk reaches the area without passing
+  through a heap (the C3's need); `moy_code_chunk` hands a loader the chunk
+  where it lies. Lua's loader, given mode `bf` and the chunk in one block,
+  leaves each function's code in it (`native/moy_lua/lua/MODIFICATIONS.md`,
+  item 6); constants and nested protos are copied. Whole protos in flash are
+  the next level of the same decision.
+
+  **What the release must add** to make one: a Lua signing key pair whose
+  public half each image is built with (`MOY_CODE_LUA_PUB`, as `moy_ota.py`
+  bakes the OTA's keys) and whose secret half signs at release time beside
+  the OTA's; a step that compiles each official Lua cart's source with this
+  tree's VM (its `lua_dump` with `LUA_DUMP_FIXED`: the chunk format follows
+  the VM, not upstream `luac`) and writes the chunk with its signature
+  appended; and those files published beside the cart, for the install to
+  write with `moy_code.put_file`. A console's Lua carts load in mode `t`
+  until a cart's run takes the extent (moycore's loader, `bf` over
+  `moy_code_chunk`).
 - **C modules** (`moy_elf`): relocated once at install against the extent's
   address on the instruction bus, which needs the area mapped for execution
   too (64 KB MMU pages over the same physical sectors), and the module stopped

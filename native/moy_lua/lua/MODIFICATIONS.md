@@ -94,6 +94,39 @@ numerals, since newlib's `strtof` rounds through a double and a match's two
 sides must read a cart's numerals to one float
 (`native/moy_kernel/README.md`, The float functions).
 
+## 6. `lua.h`, `lundump.[ch]`, `ldump.c`, `lobject.h`, `lfunc.c`, `ldo.c`: a code vector loaded in place
+
+A chunk can run with its functions' code where its bytes lie, as the code
+area (`native/moy_store/code_area.md`) needs: the release's chunks in mapped
+flash, read by the VM in place instead of copied into its heap.
+
+- **Dump.** `lua_dump`'s `strip` takes `LUA_DUMP_FIXED` (2, `lua.h`): it
+  strips, writes the format byte `MOY_LUAC_FIXED` (1, `lundump.h`) where the
+  official format writes 0, and puts a pad before each code vector: a count
+  byte, then that many zeros, so the vector starts at a multiple of
+  `sizeof(Instruction)` from the chunk's first byte (`ldump.c`'s `offset`).
+- **Load.** `lua_load`'s `mode` takes `f` beside `b`: with it, and a
+  `MOY_LUAC_FIXED` chunk whose reader handed the whole chunk in one block
+  that the caller keeps for the state's life, each code vector whose address
+  holds the alignment is taken where it lies (`f->code` into the block,
+  `Proto.fixed` set). Anything else is copied as upstream copies: a vector
+  the alignment does not hold, the official format, a load without `f`.
+  `luaU_undump` takes the flag from `f_parser` (`ldo.c`). The format byte is
+  checked as before, `MOY_LUAC_FIXED` read as the official format with its
+  pads.
+- **Free.** `Proto.fixed` (a byte in the padding after `maxstacksize`, so
+  the struct keeps its size) is 0 from `luaF_newproto`; `luaF_freeproto`
+  frees no code vector that has it.
+
+Constants, nested functions and upvalue descriptions are copied as before:
+a string must be interned in the state's table, and a stripped chunk carries
+no debug information. Nothing in the VM writes a proto's code after it is
+loaded. A binary chunk is no safer than its source of bytes (lundump verifies
+nothing), so the console loads only a chunk the release signed
+(`native/moy_store/moy_code.h`, the Lua kind), and its source carts load in
+mode `t`. `tests/test_lua_fixed.py` runs this tree's loader under
+AddressSanitizer over all of it.
+
 ## Verifying
 
 ```bash
@@ -101,6 +134,7 @@ curl -O https://www.lua.org/ftp/lua-5.4.7.tar.gz && tar xzf lua-5.4.7.tar.gz
 diff -u lua-5.4.7/src/lvm.c ./lvm.c        # the pragma block, plus item 4
 diff -u lua-5.4.7/src/luaconf.h ./luaconf.h # LUA_32BITS, plus items 4 and 5
 diff -u lua-5.4.7/src/lobject.c ./lobject.c # the pragma, plus items 0 and 3
+diff -u lua-5.4.7/src/lundump.c ./lundump.c # the pragma, plus item 6
 ```
 
 ## The pin

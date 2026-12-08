@@ -283,3 +283,36 @@ def test_compiled_code_runs_in_place_from_the_code_area(board):
     if got is None:
         pytest.skip("this board's store predates the code area (an older image formatted it)")
     assert got == ("area", 42, True, True)
+
+
+# The unix port's Lua test key (tests/test_code_area.py): its secret half.
+LUA_TEST_SEED = b"moybyte code area host test key!"
+
+
+@needs("console", "code_area")
+def test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused(board):
+    """A Lua extent commits only under the key the image is built with
+    (moy_code.h): the host's test key is no board's, so a chunk it signed is
+    refused (EACCES) and leaves no extent."""
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    chunk = b"\x1bLua" + bytes(40)
+    signed = chunk + Ed25519PrivateKey.from_private_bytes(LUA_TEST_SEED).sign(chunk)
+    if board.pyval("__import__('moy_code').area()", strict=True) is None:
+        pytest.skip("this board's store predates the code area (an older image formatted it)")
+    board.pyexec('''
+import binascii, moy_code
+def _lua_check(b=binascii.a2b_base64(%r)):
+    try:
+        moy_code.put(moy_code.LUA, "glass.lua_check", 1, b)
+        err = 0
+    except OSError as e:
+        err = e.args[0]
+    return err, [e[3] for e in moy_code.entries()]
+ws._g["_lua_check"] = _lua_check
+''' % base64.b64encode(signed).decode(), strict=True)
+    try:
+        err, keys = board.pyval("ws._g['_lua_check']()", strict=True)
+    finally:
+        board.pyexec("del ws._g['_lua_check']", strict=True)
+    assert err == 13 and "glass.lua_check" not in keys

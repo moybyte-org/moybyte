@@ -23,6 +23,29 @@
 // superblock commit, and a store being filled asks again every block.
 #define GROW_STEP 64u                       // blocks
 #define MOY_ENOENT 2
+#define MOY_EACCES 13
+
+// The key a Lua chunk's signature verifies under: the release's public half,
+// built in (MOY_CODE_LUA_PUB, 32 comma-separated bytes), or the host's test
+// key on the unix port (tests/test_code_area.py signs with its secret half).
+// An image with neither commits no Lua extent.
+#if defined(MOY_CODE_LUA_PUB)
+static const uint8_t s_lua_pub[32] = { MOY_CODE_LUA_PUB };
+#define LUA_KEY s_lua_pub
+#elif defined(MOY_CODE_LUA_TEST_KEY)
+static const uint8_t s_lua_pub[32] = {
+    0xc4, 0x93, 0xa4, 0x85, 0xe0, 0x70, 0xca, 0x16, 0x17, 0x59, 0x38, 0x7c, 0x54, 0x02, 0xef, 0xbb,
+    0xdf, 0xcd, 0xb8, 0x99, 0x5f, 0xfa, 0xe3, 0x28, 0xf6, 0x5e, 0xea, 0x2b, 0x3e, 0xea, 0x14, 0x39,
+};
+#define LUA_KEY s_lua_pub
+#endif
+// The links' Ed25519 (native/moy_net/moy_crypto.h), where the image has them.
+#if __has_include("moy_crypto.h")
+#include "moy_crypto.h"
+#else
+int32_t moy_crypto_ed25519_verify(const void *pub, size_t pn, const void *p, size_t n, const void *sig, size_t gn);
+#endif
+#pragma weak moy_crypto_ed25519_verify
 
 static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 free
 // Every extent pinned since the reset: MicroPython's loader interns a name it
@@ -190,14 +213,32 @@ static void fit(const area_t *a, fit_t *f) {
     }
 }
 
-int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                     const uint8_t *data, size_t n) {
+// A payload's source: programs its `n` bytes at `at`, 0 or a negative errno.
+typedef int (*fill_fn)(void *ctx, uint32_t at, uint32_t n);
+
+// Whether a written Lua payload's signature holds, read where it lies.
+static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
+    #ifdef LUA_KEY
+    if (moy_crypto_ed25519_verify == NULL || n <= MOY_CODE_SIG_N) {
+        return false;
+    }
+    const uint8_t *p = a->raw.map + at + MOY_CODE_PAYLOAD;
+    return moy_crypto_ed25519_verify(LUA_KEY, sizeof(LUA_KEY), p, n - MOY_CODE_SIG_N,
+                                     p + n - MOY_CODE_SIG_N, MOY_CODE_SIG_N) == 1;
+    #else
+    (void)a, (void)at, (void)n;
+    return false;
+    #endif
+}
+
+static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                   size_t n, fill_fn fill, void *ctx) {
     if (key_n == 0 || key_n > MOY_CODE_KEY_MAX) {
         return -MOY_EINVAL;
     }
     moy_store_lock();
     area_t a;
-    int32_t rc;
+    int32_t rc = 0;
     if (!area_of(&a)) {
         rc = -MOY_ENODEV;
         goto out;
@@ -225,11 +266,19 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     memcpy(h.key, key, key_n);
     h.crc = moy_fs_crc32(0, &h, offsetof(moy_code_head_t, crc));
     // the payload first, then the header, then the commit: a put cut short
-    // anywhere leaves free space behind it, never an extent
+    // anywhere leaves free space behind it, never an extent; a Lua chunk
+    // whose signature fails is left the same way
     uint32_t committed = MOY_CODE_COMMITTED;
     if (moy_kvol_erase(at, f.want) != 0
-        || (n > 0 && moy_kvol_prog(at + MOY_CODE_PAYLOAD, data, (uint32_t)n) != 0)
-        || moy_kvol_prog(at, &h, sizeof(h)) != 0
+        || (n > 0 && (rc = fill(ctx, at + MOY_CODE_PAYLOAD, (uint32_t)n)) != 0)) {
+        rc = rc < 0 ? rc : -MOY_EIO;
+        goto out;
+    }
+    if (kind == MOY_CODE_KIND_LUA && !signed_ok(&a, at, n)) {
+        rc = -MOY_EACCES;
+        goto out;
+    }
+    if (moy_kvol_prog(at, &h, sizeof(h)) != 0
         || moy_kvol_prog(at + MOY_CODE_COMMIT_AT, &committed, 4) != 0) {
         rc = -MOY_EIO;
         goto out;
@@ -239,6 +288,66 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
 out:
     moy_store_unlock();
     return rc;
+}
+
+static int fill_buf(void *ctx, uint32_t at, uint32_t n) {
+    return moy_kvol_prog(at, ctx, n) == 0 ? 0 : -MOY_EIO;
+}
+
+int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                     const uint8_t *data, size_t n) {
+    return put(kind, key, key_n, sig, n, fill_buf, (void *)data);
+}
+
+// A file's bytes programmed a piece at a time: the store's lock is held
+// throughout (put's), and a volume call takes it again (it nests).
+static int fill_file(void *ctx, uint32_t at, uint32_t n) {
+    uint8_t buf[256];
+    for (uint32_t done = 0; done < n;) {
+        size_t want = n - done < sizeof(buf) ? n - done : sizeof(buf), got = 0;
+        int rc = moy_vol_read(ctx, buf, want, &got);
+        if (rc != 0 || got != want) {
+            return rc != 0 ? -rc : -MOY_EIO;
+        }
+        if (moy_kvol_prog(at + done, buf, (uint32_t)got) != 0) {
+            return -MOY_EIO;
+        }
+        done += (uint32_t)got;
+    }
+    return 0;
+}
+
+int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                          const char *path) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    uint32_t n;
+    moy_store_lock();
+    int32_t rc;                             // the volume's: a positive errno
+    if ((rc = moy_vol_at(path, &v, &rest)) == 0
+        && (rc = moy_vol_open(&v, rest, MOY_VOL_READ, &f)) == 0) {
+        if ((rc = moy_vol_size(f, &n)) == 0) {
+            rc = -put(kind, key, key_n, sig, n, fill_file, f);
+        }
+        moy_vol_close(f);
+    }
+    moy_store_unlock();
+    return -rc;                             // an offset, or a negative errno
+}
+
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
+    area_t a;
+    if (!area_of(&a) || at < a.lo || at >= a.hi) {
+        return false;
+    }
+    const moy_code_head_t *h = head_at(&a, at);
+    if (h == NULL || !live(&a, at) || h->kind != MOY_CODE_KIND_LUA || h->size <= MOY_CODE_SIG_N) {
+        return false;
+    }
+    *p = a.raw.map + at + MOY_CODE_PAYLOAD;
+    *n = h->size - MOY_CODE_SIG_N;
+    return true;
 }
 
 int moy_code_drop(uint32_t at) {
@@ -432,6 +541,35 @@ static mp_obj_t mod_put(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_obj, 4, 4, mod_put);
 
+// put_file(kind, key, sig, path) -> the new extent's offset: the payload read
+// from the file at `path` by the C writer, no copy of it in the heap.
+// OSError(EACCES) for a Lua chunk whose signature does not verify.
+static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    size_t key_n;
+    const char *key = mp_obj_str_get_data(args[1], &key_n);
+    int32_t rc = moy_code_put_file((uint8_t)mp_obj_get_int(args[0]), key, key_n,
+                                   (uint32_t)mp_obj_get_int_truncated(args[2]),
+                                   mp_obj_str_get_str(args[3]));
+    if (rc < 0) {
+        raise_errno(rc);
+    }
+    return mp_obj_new_int_from_uint((uint32_t)rc);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_file_obj, 4, 4, mod_put_file);
+
+// chunk(at) -> a live Lua extent's chunk as a memoryview of where it lies
+// (its signature off), or None.
+static mp_obj_t mod_chunk(mp_obj_t at) {
+    const uint8_t *p;
+    size_t n;
+    moy_store_lock();
+    bool ok = moy_code_chunk((uint32_t)mp_obj_get_int(at), &p, &n);
+    moy_store_unlock();
+    return ok ? mp_obj_new_memoryview('B', n, (void *)p) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_chunk_obj, mod_chunk);
+
 static mp_obj_t mod_drop(mp_obj_t at) {
     int rc = moy_code_drop((uint32_t)mp_obj_get_int(at));
     if (rc < 0) {
@@ -516,6 +654,9 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},
     {MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mod_run_obj)},
     {MP_ROM_QSTR(MP_QSTR_PYTHON), MP_ROM_INT(MOY_CODE_KIND_PYTHON)},
+    {MP_ROM_QSTR(MP_QSTR_LUA), MP_ROM_INT(MOY_CODE_KIND_LUA)},
+    {MP_ROM_QSTR(MP_QSTR_put_file), MP_ROM_PTR(&mod_put_file_obj)},
+    {MP_ROM_QSTR(MP_QSTR_chunk), MP_ROM_PTR(&mod_chunk_obj)},
 };
 static MP_DEFINE_CONST_DICT(moy_code_globals, moy_code_globals_table);
 
