@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Map (grep -n a name to jump there):
 #   BoardError                        a step that cannot go on, said so a person can act
+#   NoDesk                            a desk wait that ran out, and whether the board was booting
 #   -- the boards and their declarations  boards, board_file, is_console
 #   -- which port: facts that need no open  learn, holders, port_table, claim, resolve
 #   -- opening a board                refuse_if_held, attach, stable
