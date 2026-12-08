@@ -515,3 +515,30 @@ def test_the_divisor_follows_the_loops_period(tmp_path):
     for _ in range(120):
         drv.frame(1 / 60)
     assert ws.procs.n == procs.THROTTLE_MIN
+
+
+def _calc_tape(ws, drv, keys="7+5="):
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    for k in keys:
+        ws.run.player.tree.act("key", k)
+    drv.frame(1 / 30)
+    return [r.line for r in ws.run.player.ns["s"].tape]
+
+
+def test_an_app_opened_again_comes_forward_as_it_was(tmp_path):
+    """A shipped app's window opened again came forward with its state
+    (`wm.bring_forward`); an app cart's run does the same, its process kept,
+    where a game's own cart runs again."""
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.home.open_desk()
+    drv.frame(1 / 30)
+    assert _calc_tape(ws, drv) == ["7 + 5 = 12"]
+    ns = ws.run.player.ns
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    assert ws.run.player.ns is ns
+    assert [r.line for r in ns["s"].tape] == ["7 + 5 = 12"]

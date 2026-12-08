@@ -396,10 +396,16 @@ class Procs:
                 ws.wm.bring_to_front(FRONT)
             return False
         cart = cart or {}
+        front = ws.cart
+        if (_is_app(cart) and front is not None and front.get("path") == cart.get("path")
+                and self._front_live() and ws.wm.bring_forward(FRONT)):
+            # An app whose run is the live front comes forward as it was,
+            # its process and its state kept, as a shipped app's window
+            # does (`wm.bring_forward`): only a game's own cart re-runs.
+            return False
         if cart.get("broken") or (cart.get("type") in BAR_TYPES
                                   and not (hand and _is_app(cart))):
             return True
-        front = ws.cart
         if front is not None and front.get("path") == cart.get("path"):
             return True             # the front's own cart: a re-run, as ever
         running = self.running()

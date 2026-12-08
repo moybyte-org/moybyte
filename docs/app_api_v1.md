@@ -2317,7 +2317,8 @@ API, has `_init()` once, then `_update(dt)` and `_draw()` (a game's three, in
 (§3). `quit()` leaves. Several apps run at once: an app the user minimises keeps
 its `_update` every frame with no `_draw` (a player, a download), hearing
 `_minimise()` going in and `_restore()` coming out; a minimised game is
-paused (`docs/os_2026-11/processes.md` §1). Closing the app ends its
+paused (`docs/os_2026-11/processes.md` §1). An app opened again while
+its window is open comes forward as it was. Closing the app ends its
 process, its sound and its wakes.
 
 **Three strikes (#160).** An exception opens the stop card, whose See why
