@@ -2,18 +2,23 @@
 
 The owner's decisions are #111's: the 16 MB consoles keep ONE app slot
 (`ota_0`) and an installer in the `factory` partition, which copies a new OS
-into the slot. This doc is its design: the installer and its two sources, the
-boot ladder and the tables. Its measurements (sizes, times, the failure runs)
-are #111's comments, not this doc's.
+into the slot. The Guition S3 and the Guition P4 run it (2026-12-08); section
+6 says what each other console needs. This doc is the design: the installer
+and its two sources, the boot ladder, the tables and the OS's side. Its
+measurements (sizes, times, the failure runs) are #111's comments, not this
+doc's.
 
 ## 1. The installer
 
 A plain ESP-IDF app (`native/moy_installer/`, whose README is its authority),
 built by each board's build from the board's own files: its profile (the
 card's bus, the panel's pins), its sdkconfig fragments and its screen's
-geometry. It is flashed at the cable install and never written by an OS
-update (the OS may update it over the air, verified before any reboot into
-it: #111 decision 3). It judges a manifest with `native/moy_net/moy_ota.c`
+geometry, and written into the cable image's `factory` by the build, whose
+guard fails an installer that leaves less of the partition free than
+board.toml's `[installer] headroom_floor_kib`. It is flashed at the cable
+install and never written by an OS update. Its version string says what it
+reads (`moyinst1 card net`), which the OS asks before it offers an install
+(`moy_ota.h`, THE INSTALLER). It judges a manifest with `native/moy_net/moy_ota.c`
 under the baked keys, exactly as the OS does, and shows its progress on the
 kernel's boot splash (`native/moy_gfx`'s `moy_splash`).
 
@@ -24,9 +29,10 @@ Its sources, in order:
    bus (`native/moy_sd`), FAT or exFAT as the OS reads cards. An installed
    image is renamed `update/old.bin`; the installer never writes it back by
    itself.
-2. **The network**, when no card holds an update: the OS asked for an
-   install (section 2) and the installer joins the saved network and fetches
-   the image itself.
+2. **The network**, when no card holds an update and the board's
+   `[installer] net` names one (the Guition S3's own radio): the OS asked
+   for an install (section 2) and the installer joins the saved network and
+   fetches the image itself.
 
 **The order of operations is the invariant** (`native/moy_installer/moy_install.h`,
 held by `tests/test_moy_installer.py` with the run cut after every operation):
@@ -39,12 +45,15 @@ held by `tests/test_moy_installer.py` with the run cut after every operation):
 3. Erase the image's span of `ota_0`, write it (from the network as it
    streams), read it back through the flash and hash it against the
    manifest, then `esp_image_verify` the slot.
-4. Only then the next boot points at `ota_0`; the source is consumed;
-   restart.
+4. Only then the next boot points at `ota_0`; the source is consumed (the
+   card's `new.bin` renamed `old.bin` and its `new.json` removed, the network
+   request forgotten); restart.
 
 A cut anywhere before step 4 boots the installer again (otadata is erased),
-which finds its source again and starts over. A cut after step 4 boots the new
-OS, which deletes a staged `update/new.bin` whose SHA-256 is its own image's.
+which finds its source again and starts over. A cut between the boot's move
+and the source's consumption boots the new OS with the source still there:
+the OS forgets a network request once it confirms itself, and a card's
+manifest is taken off before the OS stages the next image.
 A card's image is whole before the erase, so a bad one is refused with the
 slot untouched. A streamed image cannot be: a download that breaks or bytes
 that are not the manifest's are found after the erase, and the boot stays the
@@ -59,10 +68,11 @@ saying what it needs (a card or a cable) and polling the card.
 
 ## 2. The network install
 
-The OS fetches and judges the board's manifest, then records the request
-where a power cut keeps it (the installer's NVS namespace, `moy_inst`: the
-manifest's text), points the boot at `factory` and restarts. The installer,
-finding no update on a card and a request:
+The OS fetches and judges the board's manifest, then, at "Restart to
+install", records the request where a power cut keeps it (the installer's
+NVS namespace, `moy_inst`, key `want`: the manifest's text), checks the
+installer whole and points the boot at `factory`, and restarts. The
+installer, finding no update on a card and a request:
 
 - judges the manifest again;
 - joins the network the OS saved (`wifi.json` beside the store, read-only:
@@ -77,8 +87,22 @@ finding no update on a card and a request:
 
 A reset at any moment before that boots the installer again with the request
 still there, so a console with no card recovers by itself once the network
-is back. With no saved network, a wrong password or no network in reach, the
-screen says so and what else installs an OS: a card or a cable.
+is back: the installer asks again every 30 seconds. With no saved network, a
+wrong password or no network in reach, the screen says so and what else
+installs an OS: a card or a cable. When the slot is untouched and still
+verifies, three failed tries give the boot back to it, the request is
+forgotten by the OS that boots, and the update screen says the old version
+was kept.
+
+**The C6 on a P4.** A P4's radio is its C6, reached over ESP-Hosted, and the
+OS updates the C6's slave image over the air. An installer that speaks the
+network carries an ESP-Hosted host of its own, so a slave the OS moves to a
+protocol that host does not speak would leave the installer without a
+network. A P4 installer that speaks the network needs a guard on the OS's
+side for it: a C6 update offered only where the installed installer speaks
+that slave's protocol, or the installer updated first. No P4 installer
+speaks the network, so no P4 has the skew; the Guition P4's installer reads
+the card.
 
 ### The PSRAM hand-off (decided against, owner, 2026-12-08)
 
@@ -130,10 +154,10 @@ console's today) and one OTA slot beside `factory`:
 
 ## 4. The tables
 
-Proposed, not applied (#111 decisions 4, 5 and 7). Every board's `otadata`
-sits at `0x1D000` and its installer at `0x20000`.
+Every one-slot board's `otadata` sits at `0x1D000` and its installer at
+`0x20000`; the board's partition CSV is the authority and says why.
 
-The S3 consoles (tdeck, guition_s3, cores3), table at `0x8000`:
+The S3 consoles, table at `0x8000`:
 
 ```
 nvs,      data, nvs,      0x9000,   0x14000,
@@ -146,9 +170,8 @@ pmem,     data, 0x40,     0x980000, 0x20000,
 vfs,      data, fat,      0x9A0000, 0x660000,
 ```
 
-The 16 MB P4s (guition_p4, elecrow_p4), table at `0x10000`
-(`CONFIG_PARTITION_TABLE_OFFSET`), the store the unlisted tail from
-`0xA20000` as today:
+The 16 MB P4s, table at `0x10000` (`CONFIG_PARTITION_TABLE_OFFSET`), the
+store the unlisted tail from `0xA20000`:
 
 ```
 nvs,      data, nvs,      0x11000,  0xC000,
@@ -160,38 +183,64 @@ coredump, data, coredump, 0x9E0000, 0x20000,
 pmem,     data, 0x40,     0xA00000, 0x20000,
 ```
 
-The Waveshare p4 (32 MB), table at `0x10000`: the P4s' rows, then its code
-area as a partition inside the 16 MB the cache maps, and the store after it
-(`native/moy_store/code_area.md` names what its area needs):
+The Waveshare p4 (32 MB), table at `0x10000`, when it takes the installer:
+the P4s' rows, then its code area as a partition inside the 16 MB the cache
+maps, and the store after it (`native/moy_store/code_area.md` names what its
+area needs):
 
 ```
 code,     data, 0x41,     0xA20000, 0x180000,
 vfs,      data, fat,      0xBA0000, 0x1460000,
 ```
 
-`code_kib` grows to 1536 on the S3 consoles (a quarter of a 6.375 MiB store,
-rounded to 256 KiB) and on the 16 MB P4s (a quarter of 5.875 MiB, rounded);
-the Waveshare's area is its `code` partition whole.
+`code_kib` is 1536 on a one-slot board (a quarter of its store, rounded to
+256 KiB); the Waveshare's area would be its `code` partition whole.
 
-## 5. What changes with them
+## 5. The OS's side
 
-- Each board's partition CSV and, on the P4s, `CONFIG_PARTITION_TABLE_OFFSET`
-  and its `[flash] otadata_offset` (`0x1d000` everywhere).
-- `tools/board_flash.py`: its table read at `PT_OFFSET`, one constant today,
-  becomes the board's; the merged image carries the installer at `0x20000`.
-- `tools/store_image.py` (`TABLE_AT`) and `tools/coredump.py` (through
-  `board_flash.PT_OFFSET`): the same table offset.
-- `tools/ota_layout.py` and the manifest's `layout`: a new id per board,
-  which makes every console's next offer a cable install (`MOY_OTA_FRESH`).
-- The OS's updater (`native/moy_net/moy_ota.c`, `moy_net_port.c`'s slot):
-  with one slot there is no inactive slot to stream into; the sink becomes
-  the card's `update/`, or with no card the request of section 2, and
-  activation points the boot at `factory`. `device/moy_ota.py` and `device/moy_ota_health.py` stop
-  naming `ota_1`, and the card's `update/` folder, where `moy_ota.py` takes
-  the biggest `*.bin` as a copied image today, holds the installer's
-  `new.bin`, `new.json` and `old.bin` instead.
-- The build's slot guard and `tools/image_ledger.py`: the slot is `ota_0`
-  (8 MiB or 8.5 MiB).
-- The release: the installer built and published per board beside the OS
-  image, with its own signed manifest; the website's install
-  (`site/flash.js`) writes the merged image that carries it.
+- The updater (`native/moy_net/moy_ota.c`): on a one-slot board
+  `moy_slot_exists` is false (ESP-IDF's next slot wraps to the running one)
+  and `moy_installer_speaks` says what the factory app reads, so an offer is
+  an over-the-air install where the installer takes it. The download's sink
+  is the card's `update/new.bin` (`MOY_OTA_SINK_FILE`, `moy_ota_dl_file`:
+  removed if it fails, kept once verified), its manifest written after it
+  (`device/moy_ota.py`); with no card, and an installer that speaks the
+  network, nothing is downloaded and `finish()` hands the installer the
+  manifest (`moy_installer_boot`). The confirm reads "Restart to install"
+  (`runtime/system/update_ui.py`). The recovery floor's `update install`
+  hands the manifest to the installer the same way.
+- `device/moy_ota_health.py`: the pending marker's slot is `installer`, and
+  the boot after it says the update took when the version moved, or that the
+  old one was kept.
+- The kernel's confirm (`native/moy_kernel/moy_loop_board.c`'s `b_healthy`)
+  forgets the installer's request.
+- The tools read the table where the board's image puts it
+  (`tools/board_flash.py`'s `table_offset` and `PT_OFFSETS`,
+  `tools/store_image.py`, `tools/coredump.py`); the merged image puts the OS
+  in `ota_0` (`tools/patch_makeimg_slot.py`) and the installer in `factory`
+  (`tools/installer_build.py place`); `tools/ota_layout.py`'s id follows the
+  table, so a console on another table is offered a cable install.
+- Not built: the OS writing the installer partition itself (#111 decision 3),
+  deflated payloads, and the bootloader hook of section 3.
+
+## 6. The other consoles
+
+Each takes the tables above and an `[installer]` in its board.toml, and:
+
+- **The T-Deck**: its card shares the SPI host with the panel and the LoRa
+  radio, so its installer brings the bus up once for all three, parks the
+  radio's CS and never tears the card down (`.claude/rules/boards.md`'s
+  T-Deck rules), and its screen driver is the ST7789 over that bus; it has
+  a battery gauge for the low-battery refusal (`power_low`).
+- **The CoreS3**: its power chip (the AXP2101) must be brought up before the
+  panel, the card or the radio has power, and its card's MISO shares a pad
+  with the panel's D/C line, which the installer's card and screen must
+  hand back and forth as the OS does; the gauge is the same chip's.
+- **The Elecrow P4**: the Guition P4's installer on its own panel reset pin
+  and its 1-bit SDMMC card (a `sdmmc0` row with no `d1`).
+- **The Waveshare p4**: the code area moves into a `code` partition
+  (section 4), which `native/moy_store/code_area.md` and the kernel's area
+  lookup must learn, and its UART console (the CH343's line rules) carries
+  the installer's lines.
+- **A P4 that installs over the network**: ESP-Hosted's host and
+  `esp_wifi_remote` in the installer, and the C6 guard of section 2.

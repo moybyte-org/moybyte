@@ -146,6 +146,10 @@ _SIGS = (
     ("moy_ota_layout_of", [_P, _Z, _I, ctypes.c_void_p], _I),
     ("moy_ota_error", [], _P),
     ("moy_ota_dl_begin", [_P, ctypes.c_uint32, _P, _I], _I),
+    ("moy_ota_dl_file", [_P, ctypes.c_uint32, _P, _P], _I),
+    ("moy_installer_speaks", [], _I),
+    ("moy_installer_boot", [ctypes.c_char_p, _Z], _I),
+    ("moy_installer_forget", [], None),
     ("moy_ota_dl_step", [ctypes.c_uint32], _I),
     ("moy_ota_dl_finish", [], _I),
     ("moy_ota_cancel", [], None),
@@ -735,6 +739,39 @@ def ota_dl_begin(url, size, sha256, sink):
     if _lib().moy_ota_dl_begin(_bytes(url), int(size), _bytes(sha256 or ""),
                                int(sink)) != 0:
         raise ValueError(_ota_err())
+
+
+def ota_dl_file(url, size, sha256, path):
+    if _lib().moy_ota_dl_file(_bytes(url), int(size), _bytes(sha256 or ""),
+                              _bytes(path)) != 0:
+        raise ValueError(_ota_err())
+
+
+def ota_installer():
+    return _lib().moy_installer_speaks()
+
+
+def ota_installer_boot(manifest):
+    data = None if manifest is None else _bytes(manifest)
+    rc = _lib().moy_installer_boot(data, len(data) if data else 0)
+    if rc != 0:
+        raise OSError(-rc, "installer")
+
+
+def ota_installer_forget():
+    _lib().moy_installer_forget()
+
+
+def _installer(speaks):
+    """The host's installer: what it reads (MOY_INSTALLER_*), 0 for none; and
+    the request it holds, None for none."""
+    d = _lib()
+    ctypes.c_int.in_dll(d, "moy_installer_host").value = speaks
+    n = ctypes.c_int.in_dll(d, "moy_installer_host_n").value
+    if n < 0:
+        return None
+    return ctypes.string_at(ctypes.addressof(
+        (ctypes.c_char * 8192).in_dll(d, "moy_installer_host_want")), n).decode("utf-8")
 
 
 def ota_slot_begin(size):

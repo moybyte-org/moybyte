@@ -29,7 +29,7 @@ void card_down(void);
 int card_file(const char *name, char *buf, size_t cap, size_t *n);
 
 // ---- the network (installer_net.c, where board.toml's [installer] names one) ---------
-#if MOY_INSTALLER_NET
+#if MOY_INSTALLER_HAS_NET
 // The OS's request, the manifest it judged: 1 and its text, or 0.
 int net_request(char *manifest, size_t cap, size_t *n);
 // The request forgotten: the image it named is the boot's.

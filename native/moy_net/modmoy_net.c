@@ -1214,6 +1214,43 @@ static mp_obj_t mod_ota_dl_begin(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_dl_begin_obj, 4, 4, mod_ota_dl_begin);
 
+// ota_dl_file(url, size, sha256, path): ota_dl_begin into the file at `path`;
+// raises ValueError(reason).
+static mp_obj_t mod_ota_dl_file(size_t n_args, const mp_obj_t *args) {
+    if (moy_ota_dl_file(mp_obj_str_get_str(args[0]), (uint32_t)mp_obj_get_int(args[1]),
+                        mp_obj_str_get_str(args[2]), mp_obj_str_get_str(args[3])) != 0) {
+        ota_raise();
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_dl_file_obj, 4, 4, mod_ota_dl_file);
+
+// ota_installer() -> what the board's installer reads (moy_ota.h's
+// MOY_INSTALLER_CARD | _NET), 0 where it has none.
+static mp_obj_t mod_ota_installer(void) {
+    return MP_OBJ_NEW_SMALL_INT(moy_installer_speaks());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_ota_installer_obj, mod_ota_installer);
+
+// ota_installer_boot(manifest): the installer made the next boot's, handed
+// `manifest` (str) to fetch, or none (None); OSError(errno).
+static mp_obj_t mod_ota_installer_boot(mp_obj_t manifest) {
+    size_t n = 0;
+    const char *m = manifest == mp_const_none ? NULL : mp_obj_str_get_data(manifest, &n);
+    int rc = moy_installer_boot(m, n);
+    if (rc != 0) {
+        mp_raise_OSError(-rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_installer_boot_obj, mod_ota_installer_boot);
+
+static mp_obj_t mod_ota_installer_forget(void) {
+    moy_installer_forget();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_ota_installer_forget_obj, mod_ota_installer_forget);
+
 static mp_obj_t mod_ota_slot_begin(mp_obj_t size) {
     if (moy_ota_slot_begin((uint32_t)mp_obj_get_int(size)) != 0) {
         ota_raise();
@@ -1326,6 +1363,10 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_ota_dl_begin), MP_ROM_PTR(&mod_ota_dl_begin_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_slot_begin), MP_ROM_PTR(&mod_ota_slot_begin_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_activate), MP_ROM_PTR(&mod_ota_activate_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_dl_file), MP_ROM_PTR(&mod_ota_dl_file_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer), MP_ROM_PTR(&mod_ota_installer_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer_boot), MP_ROM_PTR(&mod_ota_installer_boot_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer_forget), MP_ROM_PTR(&mod_ota_installer_forget_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_c6_version), MP_ROM_PTR(&mod_ota_c6_version_obj)},
     {MP_ROM_QSTR(MP_QSTR_http_open), MP_ROM_PTR(&mod_http_open_obj)},
     {MP_ROM_QSTR(MP_QSTR_http_readinto), MP_ROM_PTR(&mod_http_readinto_obj)},

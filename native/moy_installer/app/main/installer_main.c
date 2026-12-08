@@ -55,7 +55,7 @@ static uint32_t ms(void) {
 
 // ---- what the shared C needs of its hosts ------------------------------------------
 
-#if !MOY_INSTALLER_NET
+#if !MOY_INSTALLER_HAS_NET
 // moy_ota.c's three from its net layer, which a board with a network source
 // links whole (native/moy_net/moy_net_port.c).
 void *moy_net_alloc(size_t n) {

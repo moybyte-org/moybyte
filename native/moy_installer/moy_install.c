@@ -21,18 +21,6 @@ static void say(char *why, size_t cap, const char *fmt, ...) {
     va_end(ap);
 }
 
-static int unhex(const char *s, uint8_t *out, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        int hi = moy_hex_value((unsigned char)s[2 * i]);
-        int lo = moy_hex_value((unsigned char)s[2 * i + 1]);
-        if (hi < 0 || lo < 0) {
-            return -1;
-        }
-        out[i] = (uint8_t)(hi << 4 | lo);
-    }
-    return 0;
-}
-
 int moy_install_judge(const char *text, size_t n, const char *board, const moy_ota_key_t *keys,
                       int nkeys, moy_inst_want_t *want, char *why, size_t cap) {
     if (moy_ota_judge(text, n, board, 1, keys, nkeys, why, cap) != MOY_OTA_OK) {
@@ -52,7 +40,7 @@ int moy_install_judge(const char *text, size_t n, const char *board, const moy_o
         return -1;
     }
     want->size = (uint32_t)size;
-    if (!moy_json_get(o, oe, "sha256", &v, &ve) || ve - v != 66 || unhex(v + 1, want->sha, 32) != 0) {
+    if (!moy_json_get(o, oe, "sha256", &v, &ve) || ve - v != 66 || !moy_hex_decode(v + 1, 64, want->sha, 32)) {
         say(why, cap, "the manifest names no sha256");
         return -1;
     }

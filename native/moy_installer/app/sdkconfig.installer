@@ -25,3 +25,8 @@ CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
 # on in its copy of the component: ESP-IDF has no option for it).
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_USE_LABEL=y
+# The app description keeps its name and version: the OS reads them to know
+# what the installed installer reads (moy_ota.h, THE INSTALLER), and the
+# port's own fragments drop both.
+CONFIG_APP_EXCLUDE_PROJECT_VER_VAR=n
+CONFIG_APP_EXCLUDE_PROJECT_NAME_VAR=n

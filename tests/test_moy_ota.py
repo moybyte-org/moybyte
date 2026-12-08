@@ -788,8 +788,9 @@ def test_https_is_the_boards_and_the_host_says_so(board):
 def test_only_the_signed_updater_skips_the_certificate():
     """VERIFY_NONE is the updater's alone (its manifest is signed): the one
     mode that sets it is MOY_CONN_TLS_SIGNED, which only MOY_HTTPC_SIGNED
-    asks for, and only the updater's two fetches pass that; every other
-    client verifies or is refused."""
+    asks for, and only the updater's two fetches pass that, and the
+    installer's fetch of the image a judged manifest names
+    (native/moy_installer); every other client verifies or is refused."""
     import re
     net = ROOT / "native" / "moy_net"
     port = (net / "moy_net_port.c").read_text()
@@ -800,8 +801,12 @@ def test_only_the_signed_updater_skips_the_certificate():
     users = [m.start() for m in re.finditer(r"MOY_HTTPC_SIGNED", ota)]
     owners = sorted({re.findall(r"\n(?:static )?int (\w+)\(", ota[:i])[-1] for i in users})
     assert owners == ["get_once", "moy_ota_check", "moy_ota_dl_begin"]
+    inst = ROOT / "native" / "moy_installer" / "app" / "main" / "installer_net.c"
+    code = re.sub(r"//[^\n]*", "", inst.read_text())
+    assert sorted({re.findall(r"\n(?:static )?int (\w+)\(", code[:m.start()])[-1]
+                   for m in re.finditer(r"MOY_HTTPC_SIGNED", code)}) == ["open_at"]
     for path in list(ROOT.glob("native/**/*.c")) + list(ROOT.glob("native/**/*.h")):
-        if "wamr" in path.parts or path.name in ("moy_ota.c", "moy_ota.h"):
+        if "wamr" in path.parts or path.name in ("moy_ota.c", "moy_ota.h") or path == inst:
             continue
         assert "MOY_HTTPC_SIGNED" not in path.read_text(errors="replace"), path
 
@@ -1265,6 +1270,121 @@ def test_an_online_update_from_the_manifest_to_the_next_boot(board, monkeypatch)
     # (tests/test_moy_loop.py); its service upcall then retires the marker.
     assert nxt.confirmed_by_kernel() is True
     assert nxt.boot_check() is None
+
+
+# == one slot: the installer installs (#111) ======================================
+
+@pytest.fixture
+def one_slot(board, tmp_path, monkeypatch):
+    """The board as a one-slot console: no second slot, an installer that
+    reads the card and the network, a card mounted at tmp_path/sd."""
+    m = board.mod
+    nb._slot_reset(cap=0)
+    nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET)
+    nb.ota_installer_forget()
+    sd = tmp_path / "sd"
+    sd.mkdir()
+    monkeypatch.setattr(m, "CARD_BIN", str(sd / "update" / "new.bin"))
+    monkeypatch.setattr(m, "CARD_JSON", str(sd / "update" / "new.json"))
+    board.card_in = True
+    board.u._card_in = lambda: board.card_in
+    board.u._manifest_text = None
+    board.sd = sd
+    yield board
+    nb._installer(0)
+    nb.ota_installer_forget()
+
+
+def _checked(board, srv, blob, **kw):
+    """check_online over `srv`, as the screen does it: the judged manifest."""
+    m = board.mod
+    m.OTA_PUBLIC_KEYS = TEST_KEYS
+    nb._trust(TEST_KEYS)
+    board.u.poll_online = lambda: True
+    manifest = _manifest(m, blob, srv.url("/fw.bin"), label="0.9", **kw)
+    manifest["sig"] = sign_with_test_key(manifest)
+    _route_manifest(srv, "/latest.json", manifest)
+    srv.routes["/fw.bin"] = (200, {}, blob)
+    board.u._manifest_source = lambda channel=None: (srv.url("/latest.json"), False)
+    return board.u.check_online()
+
+
+def _pump(u):
+    while u.download_step():
+        pass
+    return u.download_finish()
+
+
+def test_one_slot_stages_the_image_and_its_manifest_on_the_card(one_slot):
+    b, m = one_slot, one_slot.mod
+    blob = app_image(70000)
+    with Server() as srv:
+        got = _checked(b, srv, blob)
+        assert got is not None and b.u.cable is None, "an installer takes it over the air"
+        b.u.begin_download(got)
+        assert not (b.sd / "update" / "new.json").exists()
+        assert _pump(b.u) == m.INSTALLER_STAGED
+    assert (b.sd / "update" / "new.bin").read_bytes() == blob
+    assert (b.sd / "update" / "new.json").read_text() == b.u._manifest_text
+    assert b.u.staged_in_slot() is True
+    before = nb._slot()
+    assert b.u.finish() is True
+    assert nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET) is None, "the card needs no request"
+    assert nb._slot() == before, "nothing was written to a slot"
+
+
+def test_one_slot_with_no_card_hands_the_installer_the_judged_manifest(one_slot):
+    b, m = one_slot, one_slot.mod
+    b.card_in = False
+    blob = app_image(5000)
+    with Server() as srv:
+        got = _checked(b, srv, blob)
+        b.u.begin_download(got)
+        assert b.u.download_step() is False
+        assert _pump(b.u) == m.INSTALLER_STAGED
+        assert [p for p, _h in srv.seen if p == "/fw.bin"] == [], "the installer fetches it"
+    assert b.u.finish() is True
+    assert nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET) == b.u._manifest_text
+    nb.ota_installer_forget()
+    assert nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET) is None
+
+
+def test_one_slot_with_no_card_and_a_card_only_installer_needs_a_card(one_slot):
+    b, m = one_slot, one_slot.mod
+    b.card_in = False
+    nb._installer(m.INSTALLER_CARD)
+    with Server() as srv:
+        got = _checked(b, srv, app_image(5000))
+        with pytest.raises(ValueError, match="needs a card"):
+            b.u.begin_download(got)
+
+
+def test_one_slot_a_corrupt_download_leaves_nothing_on_the_card(one_slot):
+    b = one_slot
+    blob = app_image(30000)
+    with Server() as srv:
+        got = _checked(b, srv, blob)
+        srv.routes["/fw.bin"] = (200, {}, blob[:-1] + b"x")
+        b.u.begin_download(got)
+        assert _pump(b.u) is None
+    assert b.u.error == "sha256 mismatch"
+    assert not (b.sd / "update" / "new.bin").exists()
+    assert not (b.sd / "update" / "new.json").exists()
+    assert b.u.finish() is False
+
+
+def test_one_slot_a_boot_on_the_same_version_says_the_old_one_was_kept(one_slot, monkeypatch):
+    b, m = one_slot, one_slot.mod
+    b.card_in = False
+    with Server() as srv:
+        b.u.begin_download(_checked(b, srv, app_image(5000)))
+        _pump(b.u)
+    assert b.u.finish() is True
+    nxt = m.OtaUpdater(b.card, update_dir=str(b.dir))
+    assert nxt.boot_check() == ("rolled_back", "kept %s" % nxt.version_label())
+    monkeypatch.setattr(m, "FIRMWARE_VERSION", m.FIRMWARE_VERSION + 1)
+    monkeypatch.setattr(nxt, "version", lambda: m.FIRMWARE_VERSION)
+    assert nxt.boot_check()[0] == "ok"
 
 
 def _screen_over(tmp_path, board, srv, blob):

@@ -276,6 +276,7 @@ void moy_net_reap_after(uint32_t ms);
 enum {
     MOY_OTA_SINK_SLOT = 1,          // the inactive app slot
     MOY_OTA_SINK_C6 = 2,            // the companion radio's slave OTA
+    MOY_OTA_SINK_FILE = 3,          // a file on a mounted volume (moy_ota_dl_file)
 };
 
 enum {
@@ -333,6 +334,10 @@ int moy_ota_slot_close(void);
 
 // Make a VERIFIED slot the next boot's: 0 and its label ("ota_1"), or -1.
 int moy_ota_activate(char *label, size_t cap);
+// moy_ota_dl_begin into the file at `path` (MOY_OTA_SINK_FILE, a volume the
+// store has mounted): written as it streams, removed if the download fails or
+// is cancelled, kept once it is VERIFIED.
+int moy_ota_dl_file(const char *url, uint32_t size, const char *sha_hex, const char *path);
 // Hand a VERIFIED C6 image to the radio and restart it: 0, or -1.
 int moy_ota_c6_commit(void);
 
@@ -350,6 +355,27 @@ void moy_slot_abort(void);
 // board cannot read it).
 int moy_slot_exists(void);
 int moy_table_read(uint32_t at, void *p, size_t n);
+
+// THE INSTALLER (native/moy_installer, #111). A board with one app slot keeps
+// the installer in its factory partition, and an update goes through it:
+// the OS stages the image and its manifest on the card (MOY_OTA_SINK_FILE,
+// MOY_INSTALLER_CARD_BIN and _JSON), or, with no card, hands the installer
+// the manifest it fetched and judged (`manifest`), which the installer
+// fetches and writes itself where it speaks the network. speaks: what the
+// installed installer reads (MOY_INSTALLER_*), 0 where the board has none.
+// boot: the installer checked whole and made the next boot's, the request
+// written first (NULL: none, and any older one forgotten); 0, or -errno.
+// forget: the request dropped, which the OS does once it runs, so a request
+// one boot did not finish is never taken up by a later one.
+#define MOY_INSTALLER_CARD 1
+#define MOY_INSTALLER_NET 2
+#define MOY_INSTALLER_NVS "moy_inst"
+#define MOY_INSTALLER_WANT "want"
+#define MOY_INSTALLER_CARD_BIN "update/new.bin"
+#define MOY_INSTALLER_CARD_JSON "update/new.json"
+int moy_installer_speaks(void);
+int moy_installer_boot(const char *manifest, size_t n);
+void moy_installer_forget(void);
 // Whether the board's store has a code area (moy_code.h's moy_code_exists): 1
 // or 0, and 0 where the image has no store.
 int moy_store_area(void);

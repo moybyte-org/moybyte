@@ -15,7 +15,7 @@ if(MOY_INSTALLER_NET)
     list(APPEND srcs installer_net.c ${N}/moy_net/moy_net_port.c ${N}/moy_net/moy_http.c
          ${MOY_INSTALLER_LFS2_DIR}/lfs2.c ${MOY_INSTALLER_LFS2_DIR}/lfs2_util.c)
     list(APPEND incs ${MOY_INSTALLER_LFS2_DIR})
-    list(APPEND defs MOY_INSTALLER_NET=1
+    list(APPEND defs MOY_INSTALLER_HAS_NET=1
          LFS2_NO_MALLOC LFS2_NO_DEBUG LFS2_NO_WARN LFS2_NO_ERROR LFS2_NO_ASSERT)
     list(APPEND reqs esp_wifi esp_netif esp_event lwip)
 endif()

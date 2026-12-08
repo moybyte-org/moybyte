@@ -1,4 +1,4 @@
-// The installer's network source (docs/future/installer_2026-12.md section
+// The installer's network source (docs/installer_2026-12.md section
 // 2): the OS's request, the network the OS saved, and the image streamed
 // through the OS's own client.
 //

@@ -107,6 +107,18 @@ int moy_slot_exists(void) {
     return 0;
 }
 
+int moy_installer_speaks(void) {
+    return 0;
+}
+
+int moy_installer_boot(const char *manifest, size_t n) {
+    (void)manifest, (void)n;
+    return -19;
+}
+
+void moy_installer_forget(void) {
+}
+
 int moy_table_read(uint32_t at, void *p, size_t n) {
     (void)at, (void)p, (void)n;
     return -2;

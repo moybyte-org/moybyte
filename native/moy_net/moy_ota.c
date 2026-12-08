@@ -11,6 +11,12 @@
 #include "moy_json.h"
 #include "moy_net.h"
 #include "moy_ota.h"
+#if __has_include("moy_vol.h")
+#include "moy_vol.h"
+#define FILE_SINK 1
+#else
+#define FILE_SINK 0
+#endif
 #pragma weak moy_c6_ota_begin
 #pragma weak moy_c6_ota_write
 #pragma weak moy_c6_ota_end
@@ -1388,6 +1394,17 @@ int moy_httpc_get_ex(const char *url, const char *agent, uint32_t flags, size_t 
 
 #define DL_BUF 16384
 #define AGENT "moybyte-ota"
+#define MOY_OTA_PATH_MAX 96
+
+// The file sink's volumes are the store's (moy_vol.h), taken weak: a build
+// without the store (the installer, a fuzzer) has no file sink.
+#if FILE_SINK
+#pragma weak moy_vol_at
+#pragma weak moy_vol_open
+#pragma weak moy_vol_write
+#pragma weak moy_vol_close
+#pragma weak moy_vol_remove
+#endif
 
 typedef struct {
     moy_ota_state_t st;
@@ -1399,6 +1416,8 @@ typedef struct {
     char *buf;                      // DL_BUF, the step's bytes
     uint8_t *carry;                 // the C6 sink's partial chunk
     uint32_t carry_n;
+    void *file;                     // the file sink's open file (moy_vol_file_t)
+    char path[MOY_OTA_PATH_MAX];    // and its path
 } ota_t;
 
 // The updater's state is kernel memory, made by moy_ota_reserve at the
@@ -1452,11 +1471,35 @@ static int c6_present(void) {
            && moy_c6_ota_end != NULL && moy_c6_ota_activate != NULL;
 }
 
+// The file sink's file closed, and removed unless it is whole and verified.
+static int file_close(int keep) {
+    #if FILE_SINK
+    int rc = 0;
+    if (s_u.file != NULL) {
+        rc = moy_vol_close(s_u.file);
+        s_u.file = NULL;
+    }
+    moy_vol_t v;
+    const char *rest;
+    if ((!keep || rc != 0) && s_u.path[0] != '\0' && moy_vol_at(s_u.path, &v, &rest) == 0) {
+        moy_vol_remove(&v, rest);
+    }
+    s_u.path[0] = '\0';
+    return rc;
+    #else
+    (void)keep;
+    return -1;
+    #endif
+}
+
 static void drop_sink(void) {
     if (s_u.st.sink == MOY_OTA_SINK_SLOT
         && (s_u.st.phase == MOY_OTA_FETCHING || s_u.st.phase == MOY_OTA_WRITING
             || s_u.st.phase == MOY_OTA_VERIFIED)) {
         moy_slot_abort();
+    }
+    if (s_u.st.sink == MOY_OTA_SINK_FILE && s_u.file != NULL) {
+        file_close(0);
     }
     s_u.carry_n = 0;
 }
@@ -1524,7 +1567,7 @@ int moy_ota_check(const char *url, const char *board, int require_sig,
     }
     char running[MOY_OTA_LAYOUT_HEX + 1];
     int needs = moy_ota_needs(body, got, moy_ota_layout(running) == 0 ? running : NULL,
-                              moy_slot_exists());
+                              moy_slot_exists() || moy_installer_speaks() != 0);
     *text = body;
     *n = got;
     return needs;
@@ -1551,7 +1594,8 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
     if (sink == MOY_OTA_SINK_C6 && !c6_present()) {
         return fail("no c6 updater");
     }
-    if (sink != MOY_OTA_SINK_SLOT && sink != MOY_OTA_SINK_C6) {
+    if (sink != MOY_OTA_SINK_SLOT && sink != MOY_OTA_SINK_C6
+        && !(sink == MOY_OTA_SINK_FILE && s_u.path[0] != '\0')) {
         return fail("bad sink");
     }
     size_t sn = sha_hex != NULL ? strlen(sha_hex) : 0;
@@ -1589,6 +1633,24 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
         if (rc != 0) {
             close_stream();
             return sink_fail(rc);
+        }
+    } else if (sink == MOY_OTA_SINK_FILE) {
+        #if FILE_SINK
+        moy_vol_t v;
+        const char *rest;
+        moy_vol_file_t *f = NULL;
+        int rc = moy_vol_at(s_u.path, &v, &rest);
+        if (rc == 0) {
+            rc = moy_vol_open(&v, rest, MOY_VOL_WRITE | MOY_VOL_HELD, &f);
+        }
+        s_u.file = f;
+        #else
+        int rc = 19;
+        #endif
+        if (rc != 0) {
+            s_u.file = NULL;
+            close_stream();
+            return sink_fail(-rc);
         }
     } else {
         if (s_u.carry == NULL) {
@@ -1635,6 +1697,18 @@ static int sink_put(const uint8_t *p, size_t n) {
     if (s_u.st.sink == MOY_OTA_SINK_C6) {
         if (c6_put(p, n, 0) != 0) {
             return fail("c6 write refused");
+        }
+    } else if (s_u.st.sink == MOY_OTA_SINK_FILE) {
+        if (s_u.first && n > 0 && p[0] != 0xE9) {
+            return fail("not an app image");
+        }
+        #if FILE_SINK
+        int rc = moy_vol_write(s_u.file, p, n);
+        #else
+        int rc = 19;
+        #endif
+        if (rc != 0) {
+            return sink_fail(-rc);
         }
     } else {
         if (s_u.first && n > 0 && p[0] != 0xE9) {
@@ -1731,8 +1805,33 @@ int moy_ota_dl_finish(void) {
             return -1;
         }
     }
+    if (s_u.st.sink == MOY_OTA_SINK_FILE && file_close(1) != 0) {
+        sink_fail(0);
+        return dl_failed();
+    }
     s_u.st.phase = MOY_OTA_VERIFIED;
     return 0;
+}
+
+int moy_ota_dl_file(const char *url, uint32_t size, const char *sha_hex, const char *path) {
+    if (!ota_ready()) {
+        return -1;
+    }
+    moy_ota_cancel();
+    #if FILE_SINK
+    int none = moy_vol_at == NULL;
+    #else
+    int none = 1;
+    #endif
+    if (none || path == NULL || strlen(path) >= sizeof(s_u.path)) {
+        return fail("no file sink");
+    }
+    snprintf(s_u.path, sizeof(s_u.path), "%s", path);
+    int rc = moy_ota_dl_begin(url, size, sha_hex, MOY_OTA_SINK_FILE);
+    if (rc != 0) {
+        s_u.path[0] = '\0';
+    }
+    return rc;
 }
 
 void moy_ota_cancel(void) {

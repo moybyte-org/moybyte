@@ -944,7 +944,83 @@ void moy_slot_abort(void) {
 }
 
 int moy_slot_exists(void) {
-    return esp_ota_get_next_update_partition(NULL) != NULL;
+    // One app slot wraps to itself: ESP-IDF's next slot is then the running one.
+    const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
+    return next != NULL && next != esp_ota_get_running_partition();
+}
+
+// THE INSTALLER (moy_ota.h): the factory app, when it is native/moy_installer
+// and the board has no second slot. Its version string says which sources it
+// reads ("moyinst1 card net"), so what the OS offers is what the installed
+// installer speaks, whatever image it was cabled with.
+static const esp_partition_t *installer_part(esp_app_desc_t *desc) {
+    if (moy_slot_exists()) {
+        return NULL;
+    }
+    const esp_partition_t *f = esp_partition_find_first(ESP_PARTITION_TYPE_APP,
+                                                        ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL);
+    if (f == NULL || esp_ota_get_partition_description(f, desc) != ESP_OK
+        || strcmp(desc->project_name, "moy_installer") != 0
+        || strncmp(desc->version, "moyinst1", 8) != 0) {
+        return NULL;
+    }
+    return f;
+}
+
+int moy_installer_speaks(void) {
+    esp_app_desc_t d;
+    if (installer_part(&d) == NULL) {
+        return 0;
+    }
+    int got = 0;
+    if (strstr(d.version, " card") != NULL) {
+        got |= MOY_INSTALLER_CARD;
+    }
+    if (strstr(d.version, " net") != NULL) {
+        got |= MOY_INSTALLER_NET;
+    }
+    return got;
+}
+
+int moy_installer_boot(const char *manifest, size_t n) {
+    esp_app_desc_t d;
+    const esp_partition_t *f = installer_part(&d);
+    if (f == NULL) {
+        return -ENODEV;
+    }
+    esp_partition_pos_t pos = {.offset = f->address, .size = f->size};
+    esp_image_metadata_t meta;
+    if (esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &pos, &meta) != ESP_OK) {
+        return -EINVAL;
+    }
+    nvs_handle_t h;
+    if (nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
+        return -EIO;
+    }
+    esp_err_t e = manifest != NULL ? nvs_set_blob(h, MOY_INSTALLER_WANT, manifest, n)
+                                   : nvs_erase_key(h, MOY_INSTALLER_WANT);
+    if (e == ESP_ERR_NVS_NOT_FOUND) {
+        e = ESP_OK;
+    }
+    if (e == ESP_OK) {
+        e = nvs_commit(h);
+    }
+    nvs_close(h);
+    if (e != ESP_OK) {
+        return -EIO;
+    }
+    return esp_ota_set_boot_partition(f) == ESP_OK ? 0 : -EIO;
+}
+
+void moy_installer_forget(void) {
+    nvs_handle_t h;
+    if (nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (nvs_erase_key(h, MOY_INSTALLER_WANT) == ESP_OK) {
+        nvs_commit(h);
+    }
+    nvs_close(h);
 }
 
 int moy_table_read(uint32_t at, void *p, size_t n) {
@@ -1128,6 +1204,36 @@ uint32_t moy_store_host_area;
 
 int moy_slot_exists(void) {
     return moy_slot_host_cap != 0;
+}
+
+// The host's installer: what the tests set `moy_installer_host` to speak,
+// and the request it was last handed (`moy_installer_host_want`, its length,
+// -1 for none).
+int moy_installer_host;
+char moy_installer_host_want[MOY_OTA_MANIFEST_MAX];
+int moy_installer_host_n = -1;
+
+int moy_installer_speaks(void) {
+    return moy_slot_exists() ? 0 : moy_installer_host;
+}
+
+int moy_installer_boot(const char *manifest, size_t n) {
+    if (moy_installer_speaks() == 0) {
+        return -ENODEV;
+    }
+    if (manifest == NULL) {
+        moy_installer_host_n = -1;
+    } else if (n <= sizeof(moy_installer_host_want)) {
+        memcpy(moy_installer_host_want, manifest, n);
+        moy_installer_host_n = (int)n;
+    } else {
+        return -EFBIG;
+    }
+    return 0;
+}
+
+void moy_installer_forget(void) {
+    moy_installer_host_n = -1;
 }
 
 int moy_table_read(uint32_t at, void *p, size_t n) {

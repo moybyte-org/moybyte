@@ -2,7 +2,7 @@
 
 The one-slot consoles (#111) run the OS from `ota_0` and keep this app in
 `factory`: it copies a new OS into the slot, from a card the OS staged or
-from the network, and boots it. `docs/future/installer_2026-12.md` is the
+from the network, and boots it. `docs/installer_2026-12.md` is the
 design (the sources, the boot ladder, the tables); this file is the code's
 map.
 
@@ -16,7 +16,10 @@ map.
   and a streamed one.
 - `app/`: the ESP-IDF project, the port. `installer_main.c` (the slot, the
   boot, the boot count, the console, the loop), `installer_card.c` (the
-  card), `installer_screen.c` over a panel's `screen_*.c` (the screen).
+  card), `installer_net.c` (the network: the OS's request in NVS, its saved
+  networks read from the card or its internal LittleFS, the station, the
+  stream with its resume), `installer_screen.c` over a panel's `screen_*.c`
+  (the screen).
 
 ## Taken, not copied
 
@@ -44,15 +47,22 @@ the board's partition table, then `app/sdkconfig.installer`, the
 installer's last word). ESP-IDF's FatFS has no exFAT option, so the build
 takes a copy of the component with `FF_FS_EXFAT` on.
 
-A board gains an installer by naming its screen in board.toml's
-`[installer]` (`axs15231b` or `dsi`); a board without that table builds none.
+A board gains an installer by board.toml's `[installer]`: its `screen`
+(`axs15231b` or `dsi`), its `net` (`native`: the chip's own radio; none
+reads the card alone) and `headroom_floor_kib`, the part of `factory` it
+keeps free (`tools/installer_build.py place` fails the build under it). A
+board without that table builds none. The version string the build gives it
+(`installer_build.speaks`) is what the OS reads to know its sources.
 
 ## The console
 
 Lines on the USB-Serial/JTAG, `MOYINST ` first: `boot`, `screen up` or
-`screen none: <step>`, `card: <why>`, `refused <source>: <why>`, `progress
-<stage> <permille>`, `installed <source> <bytes> B in <ms> ms`, `failed
-<source>: <why>`, `boot slot state=<n>` and `waiting: ...`. It answers two
+`screen none: <step>`, `card: <why>`, `joining <ssid>`, `joined <ssid>`,
+`join <ssid>: <why>`, `network: <why>`, `http <status> at <offset>`,
+`download stopped at <offset>`, `resume at <offset>: <why>`,
+`resumed at <offset>`, `refused <source>: <why>`, `progress <stage>
+<permille>`, `installed <source> <bytes> B in <ms> ms`, `failed <source>:
+<why>`, `boot slot state=<n>` and `waiting: ...`. It answers two
 lines: `state` (the slot's state, whether its image verifies, the boot count,
 the screen) and `shot` (the framebuffer, every eighth pixel of every eighth
 row, as hex: `MOYINST shot W H swap=S`, then H lines).

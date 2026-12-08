@@ -15,7 +15,7 @@ The C is compiled here with the host's compiler against the same sources a
 board links, with `moy_ota.c`'s net layer stubbed
 (`tests/moy_installer_harness/net_stub.c`). What stays on glass: the flash and
 its erase, `esp_image_verify`, the bootloader's otadata, the card, the
-station and the download (docs/future/installer_2026-12.md).
+station and the download (docs/installer_2026-12.md).
 """
 
 import ctypes
