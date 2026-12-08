@@ -926,6 +926,19 @@ def _probe(table, dirs, known):
 # A board just reset is not written to until it has printed a line, or until
 # this long has passed in silence (a board whose boot is already over).
 HEAR_S = 10.0
+# What a chip's ROM prints when a reset left it in its serial loader.
+IN_LOADER = "waiting for download"
+
+
+class NoDesk(BoardError):
+    """A wait that ran out. `booting`: the board printed lines and the last
+    was not its ROM loader's, so it is running something: a first boot that
+    is slow, or an installer at work, which a reset would cut (a reset before
+    a new image confirms itself marks it ABORTED, native/moy_installer)."""
+
+    def __init__(self, msg, booting):
+        super().__init__(msg)
+        self.booting = booting
 
 
 def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
@@ -944,6 +957,7 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
     end = time.time() + timeout
     last = None
     heard = not reset
+    said = []
     t0 = time.time()
     while time.time() < end:
         try:
@@ -951,6 +965,7 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
             b = P4Board(p, board_dir=dirs[name])
             try:
                 got = b.drain(0.5 if heard else 2.0)
+                said += [ln for ln in got if ln.strip()]
                 heard = heard or bool(got) or time.time() - t0 > HEAR_S
                 st = state_or_none(b, timeout=4.0) if heard else None
                 at_repl = any(ln.startswith(">>>") or "isn't defined" in ln
@@ -967,7 +982,8 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
         except Exception as exc:  # noqa: BLE001 -- booting: the port may not exist yet
             last = str(exc).splitlines()[0]
         time.sleep(3.0 if heard else 0.5)
-    raise BoardError("%s did not answer within %.0fs (%s)" % (name, timeout, last))
+    raise NoDesk("%s did not answer within %.0fs (%s)" % (name, timeout, last),
+                 booting=bool(said) and IN_LOADER not in said[-1])
 
 
 def esptool_reset(name, dirs, port):
@@ -1067,12 +1083,18 @@ def cmd_flash(name, dirs, a):
     t0 = time.monotonic()
     try:
         wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
-    except BoardError:
-        # A board can sit in the loader after write_flash's own reset; one
-        # reset through esptool starts the image just written.
-        print("no desk yet -- one reset through esptool, then waiting again")
-        esptool_reset(name, dirs, port)
-        wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
+    except NoDesk as exc:
+        if exc.booting:
+            # A board still printing its boot is left to finish it: a reset
+            # during a new image's first boot aborts that image.
+            print("no desk yet, but it is booting -- waiting, never resetting it")
+            wait_for_desk(name, dirs, port, a.timeout)
+        else:
+            # A board can sit in the loader after write_flash's own reset;
+            # one reset through esptool starts the image just written.
+            print("no desk yet -- one reset through esptool, then waiting again")
+            esptool_reset(name, dirs, port)
+            wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
     print("board flash: desk in %.1fs" % (time.monotonic() - t0), flush=True)
     return 0
 

@@ -26,9 +26,16 @@
 
 // THE BOOT LADDER (moy_install_settle): with nothing to install, the slot's
 // image boots when it verifies and was not ABORTED or INVALID; an ABORTED one
-// that verifies gets ONE more boot (a reset before the new OS confirmed
-// itself, a person's or a power cut's, also marks it ABORTED), counted where
-// a power cut keeps the count; anything else waits for a card or a cable.
+// that verifies gets MOY_INST_RETRIES more boots, counted where a power cut
+// keeps the count; anything else waits for a card or a cable. Any reset
+// before the new OS confirms itself marks it ABORTED, a person's, a power
+// cut's or a tool's (two in one first boot stranded a good image on
+// 2026-12-08), so the count is of boots, not of failures the OS proved: a
+// mark of "this boot got far" would need a write from every OS's first boot
+// and a bound of its own for an image that resets after it. An image that
+// crashes at boot costs MOY_INST_RETRIES more crashes before the wait. A
+// boot the ladder gives to a slot that was not ABORTED (a cable install's
+// first, an image that confirmed itself) starts the count again.
 
 #ifndef MOY_INSTALL_H
 #define MOY_INSTALL_H
@@ -113,12 +120,16 @@ enum {
 // What the installer does with the slot when nothing installs.
 enum {
     MOY_SETTLE_BOOT = 0,            // point the boot at it and restart
-    MOY_SETTLE_RETRY = 1,           // the same, its one more boot counted first
+    MOY_SETTLE_RETRY = 1,           // the same, one more of its boots counted first
     MOY_SETTLE_WAIT = 2,            // wait for a card or a cable
 };
 
+// The more boots an ABORTED image that verifies is given.
+#define MOY_INST_RETRIES 3
+
 // `state` a MOY_SLOT_*, `verifies` whether the slot's image verifies,
-// `given` the more boots an ABORTED image already had.
-int moy_install_settle(int state, int verifies, int given);
+// `*given` the more boots an ABORTED image already had, set to what the port
+// keeps before it acts (the count only changes on BOOT and RETRY).
+int moy_install_settle(int state, int verifies, int *given);
 
 #endif // MOY_INSTALL_H

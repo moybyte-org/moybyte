@@ -156,12 +156,17 @@ int moy_install_run(const moy_inst_ops_t *o, const moy_inst_want_t *w, uint32_t 
     return MOY_INST_DONE;
 }
 
-int moy_install_settle(int state, int verifies, int given) {
+int moy_install_settle(int state, int verifies, int *given) {
     if (!verifies || state == MOY_SLOT_INVALID) {
         return MOY_SETTLE_WAIT;
     }
     if (state == MOY_SLOT_ABORTED) {
-        return given < 1 ? MOY_SETTLE_RETRY : MOY_SETTLE_WAIT;
+        if (*given >= MOY_INST_RETRIES) {
+            return MOY_SETTLE_WAIT;
+        }
+        *given += 1;
+        return MOY_SETTLE_RETRY;
     }
+    *given = 0;
     return MOY_SETTLE_BOOT;
 }

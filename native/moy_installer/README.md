@@ -124,7 +124,7 @@ never erases anything.
 
 With nothing to install, the installer looks at `ota_0`: an image that
 verifies and was not `ABORTED` or `INVALID` gets the boot back, an `ABORTED`
-one that verifies gets one more boot (section 3), and anything else waits,
+one that verifies gets more boots (section 3), and anything else waits,
 saying what it needs (a card or a cable) and polling the card.
 
 ## 2. The network install
@@ -194,8 +194,13 @@ console's today) and one OTA slot beside `factory`:
   reset counts, a person's reset button or a power cut during the new OS's
   first boot included, so a good image can arrive at the installer
   `ABORTED`. The installer therefore gives an `ABORTED` image that verifies
-  one more boot (a count of its own, kept where a power cut keeps it) before
-  it waits for a card or a cable.
+  `MOY_INST_RETRIES` more boots (a count of its own in NVS, `moy_inst`/`given`,
+  started again by any boot of a slot that was not `ABORTED`) before it waits
+  for a card or a cable: a count of boots rather than of failures the OS
+  proved, for the reasons in `moy_install.h`'s THE BOOT LADDER. The cable
+  flash (`tools/board.py BOARD flash`) never resets a board that is still
+  printing its boot; it resets only one that is silent or sits in its ROM
+  loader.
 - An image that fails `esp_image_verify` in the bootloader is skipped for
   `factory` on any boot the bootloader validates. With
   `CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON` (every console's) a power-on

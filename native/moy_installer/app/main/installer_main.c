@@ -386,17 +386,18 @@ static int slot_state(void) {
 
 // Nothing to install: back to the slot where the ladder says so, else wait.
 static void settle(void) {
-    int state = slot_state(), ok = slot_verifies(), given = given_get();
-    int to = moy_install_settle(state, ok, given);
+    int state = slot_state(), ok = slot_verifies(), had = given_get(), given = had;
+    int to = moy_install_settle(state, ok, &given);
     static int said = -1;
     if (s_net_wanted && s_net_failed < NET_TRIES && to != MOY_SETTLE_WAIT) {
         return;                     // the network's turn first: the request is the OS's
     }
     if (to != MOY_SETTLE_WAIT) {
-        if (to == MOY_SETTLE_RETRY && given_set((uint8_t)(given + 1)) != 0) {
-            to = MOY_SETTLE_WAIT;
+        if (given != had && given_set((uint8_t)given) != 0 && to == MOY_SETTLE_RETRY) {
+            to = MOY_SETTLE_WAIT;       // a retry whose count cannot be kept is not given
         } else if (op_boot(NULL, MOY_INST_TO_SLOT) == 0) {
-            inst_log("boot slot state=%d%s", state, to == MOY_SETTLE_RETRY ? " retry" : "");
+            inst_log("boot slot state=%d%s given=%d", state, to == MOY_SETTLE_RETRY ? " retry" : "",
+                     given);
             esp_restart();
         }
     }

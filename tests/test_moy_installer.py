@@ -462,17 +462,49 @@ def test_a_failure_at_any_operation_leaves_the_installer_to_try_again(lib, strea
 # ---- the boot ladder -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("state,verifies,given,want", [
-    (SLOT_NONE, 1, 0, BOOT),         # a cable install's first boot
-    (SLOT_NEW, 1, 0, BOOT),
-    (SLOT_PENDING, 1, 0, BOOT),
-    (SLOT_VALID, 1, 1, BOOT),
-    (SLOT_VALID, 0, 0, WAIT),        # a VALID image a bit flipped in
-    (SLOT_INVALID, 1, 0, WAIT),
-    (SLOT_ABORTED, 1, 0, RETRY),     # reset before its first confirm: one more boot
-    (SLOT_ABORTED, 1, 1, WAIT),
-    (SLOT_ABORTED, 0, 0, WAIT),
-    (SLOT_NONE, 0, 0, WAIT),
+RETRIES = 3                          # moy_install.h's MOY_INST_RETRIES
+
+
+def _settle(lib, state, verifies, given):
+    g = ctypes.c_int(given)
+    return lib.moy_install_settle(state, verifies, ctypes.byref(g)), g.value
+
+
+@pytest.mark.parametrize("state,verifies,given,want,after", [
+    (SLOT_NONE, 1, 0, BOOT, 0),         # a cable install's first boot
+    (SLOT_NONE, 1, 2, BOOT, 0),         # ... starts the count again
+    (SLOT_NEW, 1, 0, BOOT, 0),
+    (SLOT_PENDING, 1, 0, BOOT, 0),
+    (SLOT_VALID, 1, 1, BOOT, 0),
+    (SLOT_VALID, 0, 0, WAIT, 0),        # a VALID image a bit flipped in
+    (SLOT_INVALID, 1, 0, WAIT, 0),
+    (SLOT_ABORTED, 1, 0, RETRY, 1),     # reset before its first confirm: more boots
+    (SLOT_ABORTED, 1, RETRIES - 1, RETRY, RETRIES),
+    (SLOT_ABORTED, 1, RETRIES, WAIT, RETRIES),
+    (SLOT_ABORTED, 0, 0, WAIT, 0),
+    (SLOT_NONE, 0, 0, WAIT, 0),
 ])
-def test_the_boot_ladder(lib, state, verifies, given, want):
-    assert lib.moy_install_settle(state, verifies, given) == want
+def test_the_boot_ladder(lib, state, verifies, given, want, after):
+    assert _settle(lib, state, verifies, given) == (want, after)
+
+
+def test_resets_in_a_good_image_s_first_boot_never_strand_it(lib):
+    """Each reset before the confirm comes back ABORTED. A good image reset
+    RETRIES times in its first boots still gets its boot, and confirms."""
+    given = 0
+    for _ in range(RETRIES):
+        to, given = _settle(lib, SLOT_ABORTED, 1, given)
+        assert to == RETRY
+    # the boot after the last retry confirms: the next settle (a later
+    # update's) boots a VALID image and the count starts again
+    assert _settle(lib, SLOT_VALID, 1, given) == (BOOT, 0)
+
+
+def test_an_image_that_crashes_at_boot_waits_after_its_retries(lib):
+    given, boots = 0, 0
+    while True:
+        to, given = _settle(lib, SLOT_ABORTED, 1, given)
+        if to == WAIT:
+            break
+        boots += 1
+    assert boots == RETRIES
