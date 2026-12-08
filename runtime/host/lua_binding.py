@@ -1,5 +1,5 @@
 # Map (grep -n a name to jump there):
-#   _lua_names     the verb names the C table binds, read from its source
+#   _lua_names     every vendored Lua file the library compiles
 #   build          the host's one library, None with no C compiler
 #   _img_decode    a paint image decoded by the Python codec for the C side
 #   kernel         the audio sessions wired to the audio library
