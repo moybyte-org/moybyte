@@ -243,12 +243,18 @@ def test_host_and_device_make_api_agree_with_every_capability_gate_open():
 
     modules_dir = ROOT / "device"
     sys.path.insert(0, str(modules_dir))
+    # The three are imported afresh from device/ for this comparison, and the
+    # modules they replace go back after it: a test file that imported
+    # `device_canvas` before this one keeps reading the module its canvases
+    # are made from (test_cart_palette's table identity).
+    held = {name: sys.modules.pop(name, None) for name in ("device_util", "device_canvas", "device_api")}
     try:
-        for stale in ("device_util", "device_canvas", "device_api"):
-            sys.modules.pop(stale, None)
         dev = importlib.import_module("device_api")
     finally:
         sys.path.remove(str(modules_dir))
+        for name, mod in held.items():
+            if mod is not None:
+                sys.modules[name] = mod
 
     def names(mod, **kw):
         return set(mod.make_api(_Stub(), StubInput(), {}, **kw).keys())
