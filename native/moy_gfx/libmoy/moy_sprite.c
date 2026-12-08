@@ -333,12 +333,13 @@ void moy_bitmap_sspr(moy_canvas *c, const moy_bitmap *b,
 
     {
         /* Any other stretch: moy_sspr's per-pixel division, over the clipped
-         * pixels only. The products take 64 bits where a stretch is wide
-         * enough to need them. */
-        int wide = (int64_t)dw * sw > 0x7fffffff || (int64_t)dh * sh > 0x7fffffff;
+         * pixels only, in 32 bits -- a 64-bit divide is a library call a
+         * pixel on a 32-bit core. So a stretch whose dw * sw or dh * sh
+         * passes 2^31 (both sides past 46,340 pixels) draws nothing. */
+        if ((int64_t)dw * sw > 0x7fffffff || (int64_t)dh * sh > 0x7fffffff) return;
         for (py = gy0; py < gy1; py++) {
             int j = j0 + py - gy0, px;
-            int v = wide ? (int)(((int64_t)j * sh) / dh) : (j * sh) / dh;
+            int v = (j * sh) / dh;
             int64_t ry = (int64_t)sy + (fy ? sh - 1 - v : v);
             const uint8_t *srow;
             moy_pixel *drow;
@@ -347,7 +348,7 @@ void moy_bitmap_sspr(moy_canvas *c, const moy_bitmap *b,
             drow = cpix + (size_t)py * (size_t)cw;
             for (px = gx0; px < gx1; px++) {
                 int i = i0 + px - gx0;
-                int u = wide ? (int)(((int64_t)i * sw) / dw) : (i * sw) / dw;
+                int u = (i * sw) / dw;
                 int64_t rx = (int64_t)sx + (fx ? sw - 1 - u : u);
                 int32_t q;
                 if (rx < 0 || rx >= bw) continue;

@@ -285,7 +285,8 @@ typedef struct {
  * A whole-number enlargement on each axis (dw a multiple of sw and dh of sh,
  * 1:1 included) is the same formula's pixels resolved once per source pixel,
  * so a picture placed, flipped or scaled costs a table lookup per pixel and
- * no copy of the picture. */
+ * no copy of the picture. Any other stretch is computed in 32 bits, so one
+ * whose dw * sw or dh * sh passes 2^31 draws nothing. */
 void moy_bitmap_sspr(moy_canvas *c, const moy_bitmap *b,
                      int sx, int sy, int sw, int sh,
                      int dx, int dy, int dw, int dh, int colorkey, int flip);
