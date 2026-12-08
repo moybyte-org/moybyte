@@ -322,6 +322,16 @@ class Zero:
         self.b.close()
 
 
+def _settings_row(line):
+    """Whether `line` is a settings file's whole row: `key = <JSON>`."""
+    key, eq, value = line.partition(" = ")
+    try:
+        json.loads(value)
+    except ValueError:
+        return False
+    return bool(key and eq)
+
+
 def _snapshot(r):
     """(tree, {path: bytes}) of the store: every path's size, and the bytes
     of each file outside the carts' folders."""
@@ -2353,9 +2363,17 @@ def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, 
     print("%s: the page said %s; its state %s; the board: %s; landed: %s; after it "
           "the fill held %d B and %d blocks were free"
           % (zero.name, said, state, refused[-5:], landed, filled, left_after))
-    # what a page's pairing writes, and the publish marker every save
-    # overwrites (runtime/carts/moy_fs.py: never cleared)
-    ours = (STORE + "/system/webkeys", STORE + "/.publish")
+    # what a page's pairing writes, the publish marker every save overwrites
+    # (runtime/carts/moy_fs.py: never cleared), and the settings the page
+    # keeps on the board with their backup (a Zero keeps everything its page
+    # sets: runtime/carts/moy_sync.py's key_class), which a full store leaves
+    # whole, a `key = value` row a line
+    settings = STORE + "/system/settings"
+    ours = (STORE + "/system/webkeys", STORE + "/.publish", settings,
+            STORE + "/system/.settings.moybak")
+    rows = (files1.get(settings) or b"").decode()
+    assert rows.endswith("\n") and all(_settings_row(ln) for ln in rows.splitlines()), \
+        "the settings were left torn: %r" % rows[-300:]
     changed = sorted(p for p, data in files0.items() if p not in ours and files1.get(p) != data)
     sizes = sorted(p for p, s in tree0.items() if p not in ours and tree1.get(p) != s)
     new = sorted(p for p in tree1 if p not in tree0 and p not in ours)
