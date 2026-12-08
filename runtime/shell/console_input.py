@@ -20,6 +20,7 @@ mode, back, the trackball's steps -- is the input policy's
 from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, SUPER as _SUPER, MODS_AT as _MODS_AT
 from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN, KEY_LEFT as _KEY_LEFT, KEY_RIGHT as _KEY_RIGHT
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
+from moy_input import KEY_F1 as _KEY_F1
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
@@ -157,7 +158,7 @@ class InputRouter:
                     ws.system_key()
                 return
         if (self._esc_hold(i) or self._alt_tab(i) or self._window_key(i) or self._super_ctrl(i)
-                or self._task_key(i)
+                or self._task_key(i) or self._help_key(i)
                 or (i.typed == 0x08 and self._backspace(i))):
             return
         policy = ws.input_policy
@@ -940,6 +941,25 @@ class InputRouter:
             return False
         i.spend_edges()
         return True
+
+    def _help_key(self, i):
+        """F1, before any layer but a game holding the keys: the Handbook,
+        on the page for the Editor's tab in front (`EditorApp.help`), else
+        on its Shortcuts page. True where it opened it."""
+        if self._press_ev != _KEY_F1 or i.cart_keys:
+            return False
+        ws = self.ws
+        if ws.wm.input_kind() == "menu":
+            took = ws.editor_app.help()
+        else:
+            app = ws.app("handbook")
+            took = (app is not None and ws.wm.input_kind() != "handbook"
+                    and ws.spine.open_app(app))
+            if took:
+                app.show("shortcuts")
+        if took:
+            i.spend_edges()
+        return bool(took)
 
     def _mic_ctrl(self, i):
         """The T-Deck's Mic held with Z, Y, X, C, V or A inside text: that

@@ -498,6 +498,12 @@ extends the selection (`InputRouter._mic_ctrl`, `moy_kbd.c`'s raw pass).
 A board's Super with C, V, X, Z, A or F is the Ctrl chord on every surface
 but a game, as a Mac's Cmd is in the browser page (`_super_ctrl`).
 
+**Every key is listed.** The Handbook's Shortcuts page names each verb's
+keys per input and per host, generated from one table
+(`runtime/host/shortcuts.py`, whose test fails a verb with no key on a
+host). F1 opens the Handbook from every surface but a game: on the page
+for the Editor's tab in front, else on Shortcuts (`InputRouter._help_key`).
+
 **Raw keys.** Every Ctrl chord and Esc reach the Terminal (a shell's
 interrupt, vi's INSERT); Ctrl+Shift+C and Ctrl+Shift+V are its copy and
 paste, and the console's key and the Super chords are never its
