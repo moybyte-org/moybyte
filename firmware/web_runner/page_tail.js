@@ -19,7 +19,7 @@ gotAssets=false,assetsBusy=false,assetsAt=0;
 // Assets are METADATA now (size, title, audio rate, input hint) -- a few dozen
 // bytes, fetched on a cart change rather than per missing cover. The coalescing
 // throttle stays because a cart change and a reload can land together.
-var ASSETS_MIN_MS=1000;
+var ASSETS_MIN_MS=1000,UNSAVED=false;
 function fetchAssets(){
 return new Promise(function(res,rej){
 var now=Date.now();
@@ -51,6 +51,7 @@ else if(m.t==="clip"){clipOut(m.s);}
 else if(m.t==="ask"){asks(m.a);}
 else if(m.t==="cursor"){setCursor(m.c,m.i);}
 else if(m.t==="text"){kbText(m.on);}
+else if(m.t==="unsaved"){UNSAVED=!!m.on;}
 else if(m.t==="frame"){
 if(pendingFB&&WORKER)WORKER.postMessage({t:"fbret",b:pendingFB},[pendingFB]);
 pendingFrame=m.s;pendingFB=m.fb||null;}
@@ -537,6 +538,11 @@ try {
   // beside it and can be refused memory. A page brought back from that cache
   // has no VM any more, so it boots again.
   addEventListener("pagehide", function () { if (WORKER) WORKER.terminate(); });
+  // THE UNSAVED GUARD: an Editor edit still waiting for its autosave (the
+  // worker's {t:"unsaved"}) makes the browser ask before the tab closes.
+  addEventListener("beforeunload", function (e) {
+    if (UNSAVED) { e.preventDefault(); e.returnValue = ""; }
+  });
   addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
   // The console starts as the page loads, under the start (THE START): a
   // page has no play button, and its sound starts at the visitor's first
