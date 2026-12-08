@@ -84,6 +84,7 @@ moybyte_patch_import_cache
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- two slots and no installer: its app is ota_0, the first app partition, as stock.
 
 # The console is the SoC's USB-Serial/JTAG, and Improv's setup (below) writes
 # to it while the board boots, right after a flash: it takes what arrived

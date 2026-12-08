@@ -108,6 +108,7 @@ moybyte_patch_usj_rx_init
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+moybyte_patch_makeimg_slot
 
 # 2e) REPR_C -- FLOAT WIDTH IS PART OF THE LOCKSTEP CONTRACT (the Waveshare's
 #     build.sh carries the measured argument): every board that can hold a

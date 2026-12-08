@@ -162,9 +162,10 @@ rasterizes from the same bytes the host draws from."""
 
 [flash]
 # Read by tools/board_flash.py (#202 Phase A). The merged image flashes at
-# 0x2000 (the P4's bootloader offset); otadata is at 0xd000 on this table
-# (the Waveshare's table head, on 16MB instead of 32MB) and is erased first so a
-# board that has taken an OTA boots the slot the cable flash just wrote.
+# 0x2000 (the P4's bootloader offset) and carries the installer at factory;
+# otadata is at 0x1d000 on this table (the S3 consoles' place) and is erased
+# first, so the cable install's first boot is the installer's, which boots the
+# slot the flash just wrote.
 # No `before`: this board flashes over the P4's OWN USB-Serial/JTAG (no
 # external UART bridge), which esptool's default reset drives cleanly --
 # measured 2026-09-06: chip_id, a 16MB read_flash and the first write_flash
@@ -172,7 +173,7 @@ rasterizes from the same bytes the host draws from."""
 image          = "dist/guition_p4/moybyte_guition_p4.bin"
 offset         = "0x2000"
 baud           = 921600
-otadata_offset = "0xd000"
+otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
 [input]
@@ -189,9 +190,14 @@ isr_iram = 1
 [installer]
 # The installer in the factory partition (#111, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
-# text screen's driver: the JD9365 over MIPI-DSI, landscape on its portrait glass, drawn with the kernel's splash
-# at the geometry mpconfigboard.h gives the kernel's screens.
+# text screen's driver: the JD9365 over MIPI-DSI, landscape on its portrait
+# glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
+# the kernel's screens.
 screen = "dsi"
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
 
 [image]
 # The OTA-slot headroom this board's app image keeps.
@@ -208,9 +214,10 @@ screen = "dsi"
 # to 7.875 MiB (owner, 2026-11-06) for the SSH server and its mDNS responder
 # (native/moy_ssh, about 67 KB, and the IDF's mdns, about 27 KB), which at
 # 7.75 MiB left the image under the floor; the internal vfs went to 192 KiB.
-# They are 6.5 MiB since 2026-11-17, when the browser console left the image
-# for its add-on cart (native/moy_net/moy_page.h), and the internal vfs has
-# the 2.5 MiB back.
+# They were 6.5 MiB from 2026-11-17, when the browser console left the image
+# for its add-on cart (native/moy_net/moy_page.h), and the internal vfs had
+# the 2.5 MiB back. The one slot is 8.5 MiB since 2026-12-08, beside the
+# installer (#111).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
@@ -220,9 +227,10 @@ headroom_floor_kib = 0
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
 # stops this far short of the auto-built vfs tail's end, and installed code is
-# written there once and run in place. A quarter of the 2.69 MiB tail, rounded
-# to 256 KiB; the whole tail lies inside the cache's 16 MB window.
-code_kib = 768
+# written there once and run in place. A quarter of the 5.875 MiB tail the
+# one-slot table leaves (#111), rounded to 256 KiB; the whole tail lies inside
+# the cache's 16 MB window.
+code_kib = 1536
 
 [serial]
 # Read by tools/push_cart.py. THE LINE STATE AT OPEN IS BOARD-SPECIFIC AND

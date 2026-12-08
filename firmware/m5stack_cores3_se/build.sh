@@ -72,6 +72,7 @@ moybyte_patch_native_code_psram
 moybyte_patch_native_lines
 moybyte_patch_usj_rx_init
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- two slots and no installer yet (#111): its app is ota_0, the first app partition, as stock.
 moybyte_patch_mdns_psram
 # A TCP connection's control block is a fixed slot, not a heap block made at
 # its SYN: one PSRAM block made before app_main, beside lwIP's other blocks.

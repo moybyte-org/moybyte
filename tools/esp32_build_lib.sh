@@ -606,6 +606,15 @@ moybyte_patch_pwm_ledc_book() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_pwm_ledc_book.py" "${MPY_DIR}" || exit 1
 }
 
+# The cable image puts the OS in ota_0 where the table has one, not in the
+# first app partition, which on a board with an installer (native/moy_installer)
+# is its factory: tools/patch_makeimg_slot.py is the patch; all-or-nothing,
+# idempotent. moybyte_build_installer then writes the installer into factory.
+moybyte_patch_makeimg_slot() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_makeimg_slot.py" "${MPY_DIR}" || exit 1
+}
+
 # The mDNS responder's four function-static scratch buffers (about 1.8 KB of
 # internal .bss in every image that links espressif/mdns) become one PSRAM
 # block mdns_init allocates and mdns_free frees, so a console whose responder
@@ -1479,7 +1488,9 @@ moybyte_build_and_collect() {
 # The installer (native/moy_installer/README.md): the factory partition's app,
 # built after the OS image with the same ESP-IDF from the board's own files
 # (tools/installer_build.py config writes them into the build dir, read by the
-# project through MOY_INSTALLER_GEN), out to ${DIST_DIR}/<stem>_installer.bin.
+# project through MOY_INSTALLER_GEN), out to ${DIST_DIR}/<stem>_installer.bin
+# and into the cable image's factory partition (tools/installer_build.py place,
+# whose guard fails a build whose installer does not fit with its floor).
 # ESP-IDF's FatFS has no option for exFAT, which the OS reads cards with, so
 # the build takes a copy of the component with FF_FS_EXFAT on. A change to the
 # board's sdkconfig fragments starts the installer's config again (Kconfig
@@ -1512,6 +1523,9 @@ moybyte_build_installer() {
   MOY_INSTALLER_GEN="${gen}" idf.py -C "${REPO_ROOT}/native/moy_installer/app" -B "${out}" \
     -DSDKCONFIG="${top}/sdkconfig" -DEXTRA_COMPONENT_DIRS="${comp}" build || exit 1
   cp "${out}/moy_installer.bin" "${DIST_DIR}/${stem}_installer.bin"
+  # Into the cable image's factory, under the guard: it fits with its floor.
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/installer_build.py" place "${SCRIPT_DIR}" \
+    "${DIST_DIR}/${stem}.bin" "${DIST_DIR}/${stem}_installer.bin" || exit 1
   echo "OK -> ${DIST_DIR}/${stem}_installer.bin (the installer, factory partition)"
 }
 

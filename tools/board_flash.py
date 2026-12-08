@@ -42,7 +42,7 @@ the tail MicroPython builds from the end of the last partition. A filesystem
 does not mount at another offset or size, and MicroPython's `inisetup` formats
 only a first sector that reads all 0xFF: anything else prints "filesystem
 appears to be corrupted" on every boot and the console never starts. So the
-flash reads the board's table (0x8000) before it writes, and when the image's
+flash reads the board's table (PT_OFFSETS) before it writes, and when the image's
 table puts the store somewhere else it erases the new store's first sectors
 too, and says so. Same table, same store: nothing extra is erased and the
 store survives the flash. The coredump partition is held the same way: when
@@ -147,8 +147,21 @@ def _esptool(chip, port, baud, *args, stub=None):
     return subprocess.call(cmd, env=env)
 
 
-PT_OFFSET = 0x8000   # ESP-IDF's default table offset, which every board here keeps
+# Where a table may sit (CONFIG_PARTITION_TABLE_OFFSET): ESP-IDF's default,
+# and 0x10000 on the P4s with an installer, whose bootloader nearly fills the
+# room below 0x8000. A table is the first of them whose first row has the magic:
+# a merged image pads what lies below its table with 0xFF, so a board flashed
+# onto the later offset holds no stale table at the earlier one.
+PT_OFFSETS = (0x8000, 0x10000)
 PT_SIZE = 0xC00      # the entries; the rest of the sector is the signature area
+
+
+def table_offset(board_dir):
+    """Where the board's image puts its table: its CONFIG_PARTITION_TABLE_OFFSET."""
+    try:
+        return int(board_config.sdkconfig_get(board_dir, "CONFIG_PARTITION_TABLE_OFFSET"), 0)
+    except KeyError:
+        return PT_OFFSETS[0]
 _ENTRY = struct.Struct("<2sBBII16sI")   # magic, type, subtype, offset, size, label, flags
 _MAGIC = b"\xaa\x50"
 _TYPE_DATA = 1
@@ -276,25 +289,33 @@ def _describe_store(store):
 
 def _image_table(image, offset):
     """The partition table sector inside a merged image written at `offset`,
-    or None when the image does not reach it (an app-only image)."""
-    at = PT_OFFSET - offset
-    if at < 0:
-        return None
+    or None when the image does not reach one (an app-only image)."""
     with open(image, "rb") as f:
-        f.seek(at)
-        blob = f.read(PT_SIZE)
-    return blob if len(blob) == PT_SIZE else None
+        for pt in PT_OFFSETS:
+            if pt < offset:
+                continue
+            f.seek(pt - offset)
+            blob = f.read(PT_SIZE)
+            if len(blob) == PT_SIZE and blob[:2] == _MAGIC:
+                return blob
+    return None
 
 
-def _read_board_table(chip, port, baud, before, stub=None):
-    """(esptool's return code, the board's table sector)."""
+def read_table(chip, port, baud, before, stub=None):
+    """(esptool's return code, the board's table sector: the first of
+    PT_OFFSETS holding one, else the last read)."""
+    rc, blob = 0, b""
     with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "table.bin"
-        args = ["--before", str(before)] if before else []
-        rc = _esptool(chip, port, baud, *args, "--after", "no_reset",
-                      "read_flash", hex(PT_OFFSET), hex(PT_SIZE), str(out),
-                      stub=stub)
-        return rc, out.read_bytes() if out.exists() else b""
+        for pt in PT_OFFSETS:
+            out = Path(tmp) / ("table-%x.bin" % pt)
+            args = ["--before", str(before)] if before else []
+            rc = _esptool(chip, port, baud, *args, "--after", "no_reset",
+                          "read_flash", hex(pt), hex(PT_SIZE), str(out),
+                          stub=stub)
+            blob = out.read_bytes() if out.exists() else b""
+            if rc or blob[:2] == _MAGIC:
+                break
+    return rc, blob
 
 
 def _verify_identity(board_dir, port):
@@ -357,8 +378,7 @@ def flash(board_dir, port, verify=True, wipe_nvs=False):
     offset = int(str(fl["offset"]), 0)
     image_table = _image_table(image, offset)
     if image_table:
-        rc, board_table = _read_board_table(chip, port, baud, fl.get("before"),
-                                           stub)
+        rc, board_table = read_table(chip, port, baud, fl.get("before"), stub)
         if rc:
             return rc
         new_store = moved_store(board_table, image_table)

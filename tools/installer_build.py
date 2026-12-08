@@ -21,6 +21,14 @@ writes into OUT_DIR what `native/moy_installer/app` builds with:
 Nothing is restated: a board gains an installer by naming its screen in
 board.toml's `[installer]`, and a board without that table has none.
 
+    installer_build.py place BOARD_DIR MERGED INSTALLER
+
+writes the installer into the merged cable image (the OS in `ota_0`,
+tools/patch_makeimg_slot.py) at the table's `factory`, after THE GUARD: a
+table with one app slot beside `factory` is a board with an installer, and
+the installer fits its partition with `[installer] headroom_floor_kib` to
+spare. The partition is written only by a cable, so the floor is the room
+the installer keeps for what it may still need to carry.
 """
 
 import re
@@ -120,6 +128,9 @@ def config(board_dir, port_dir, out_dir):
              'set(IDF_TARGET "%s")' % board_config.load(board_dir)["board"]["chip"],
              'set(MOY_INSTALLER_SCREEN "%s")' % (screen or ""),
              'set(MOY_INSTALLER_NET "%s")' % (net or ""),
+             # What it reads, which the OS asks before it offers an install
+             # (moy_ota.h, THE INSTALLER: moy_installer_speaks).
+             'set(PROJECT_VER "%s")' % speaks(net),
              'set(MOY_INSTALLER_PANEL_DIR "%s")' % (board_dir / "native"),
              'set(MOY_INSTALLER_LFS2_DIR "%s")' % (port_dir.parent.parent / "lib" / "littlefs"),
              'set(MOY_INSTALLER_SDKCONFIG_DEFAULTS "%s")' % ";".join(frags),
@@ -133,9 +144,46 @@ def config(board_dir, port_dir, out_dir):
     print(";".join(frags))
 
 
+def speaks(net):
+    """The installer's version string: its vocabulary and what it reads."""
+    return "moyinst1 card" + (" net" if net else "")
+
+
+def place(board_dir, merged, inst):
+    import store_image
+    board_dir = Path(board_dir)
+    cfg = board_config.load(board_dir)
+    offset = int(str(cfg["flash"]["offset"]), 0)
+    image = bytearray(Path(merged).read_bytes())
+    parts = {p[0]: p for p in store_image.partitions(bytes(image), offset)}
+    if "factory" not in parts or "ota_0" not in parts or "ota_1" in parts:
+        raise SystemExit("%s: the table is no one-slot layout (factory and ota_0 alone)"
+                         % board_dir)
+    floor = int(cfg.get("installer", {}).get("headroom_floor_kib", 0)) * 1024
+    _l, _k, _s, at, size = parts["factory"]
+    blob = Path(inst).read_bytes()
+    headroom = size - len(blob)
+    print("Installer: %d bytes of a %d-byte factory partition -- %d bytes headroom (%d KB), "
+          "floor %d KB" % (len(blob), size, headroom, headroom // 1024, floor // 1024))
+    if headroom < floor:
+        raise SystemExit("!! Moybyte BUILD FAILED: %s's installer leaves %d bytes of its factory "
+                         "partition, under its floor of %d ([installer] headroom_floor_kib)"
+                         % (board_dir.name, headroom, floor))
+    start = at - offset
+    if len(image) < start + len(blob) or any(b != 0xFF for b in image[start:start + size]):
+        raise SystemExit("%s: the merged image holds something at factory (0x%x)"
+                         % (merged, at))
+    image[start:start + len(blob)] = blob
+    Path(merged).write_bytes(bytes(image))
+    print("OK -> %s carries the installer at 0x%x" % (merged, at))
+
+
 def main(argv):
     if len(argv) == 5 and argv[1] == "config":
         config(argv[2], argv[3], argv[4])
+        return 0
+    if len(argv) == 5 and argv[1] == "place":
+        place(argv[2], argv[3], argv[4])
         return 0
     print(__doc__, file=sys.stderr)
     return 2

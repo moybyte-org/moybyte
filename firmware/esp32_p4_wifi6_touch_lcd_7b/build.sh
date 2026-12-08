@@ -176,6 +176,7 @@ moybyte_patch_stdin_ring
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- two slots and no installer yet (#111): its app is ota_0, the first app partition, as stock.
 
 # DECLINED moybyte_patch_usj_improv -- Improv's frames off the USB-Serial/JTAG
 # console: a console with a screen sets its Wi-Fi on glass

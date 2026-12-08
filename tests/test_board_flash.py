@@ -437,7 +437,7 @@ def _flash_over(monkeypatch, tmp_path, board_table, image_entries, codes=()):
     fl = board_config.load(P4)["flash"]
     path = tmp_path / fl["image"]
     path.parent.mkdir(parents=True, exist_ok=True)
-    at = board_flash.PT_OFFSET - int(fl["offset"], 0)
+    at = board_flash.table_offset(P4) - int(fl["offset"], 0)
     path.write_bytes((b"\xe9" * at) + _table(image_entries) + b"\xe9" * 64)
     return board_flash.flash(str(P4), "/dev/fake", verify=False), fake
 
@@ -645,7 +645,7 @@ def test_every_board_s_nvs_lies_where_the_flash_can_write_around_it(
     off, size = int(row[3], 0), int(row[4], 0)
     assert row[0] == "nvs"
     assert off % board_flash.SECTOR == 0 and size % board_flash.SECTOR == 0
-    assert int(str(fl["offset"]), 0) < board_flash.PT_OFFSET < off
+    assert int(str(fl["offset"]), 0) < board_flash.table_offset(board_dir) < off
 
 
 ZERO = ROOT / "firmware" / "seeed_xiao_esp32s3_zero"

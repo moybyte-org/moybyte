@@ -26,9 +26,11 @@ Lua, C and AOT take the same area next, in the owner's order.
   from RAM until its store is made new. No shrink and no rebuild at boot is
   built. If one is ever needed, the route is the store's backup door: back
   up, make the store new, restore (`runtime/carts/moy_backup.py`).
-- `code_kib` is sized again, generously, when the one-slot tables of issue
-  111 land, which grow the store to about 6.5 MiB on the S3 consoles and
-  6.0 MiB on the 16 MB P4s. Until then the tables stay as they are.
+- `code_kib` is a quarter of the store, rounded to 256 KiB: 1536 KiB on the
+  boards with the one-slot table of #111 (the Guition S3 and the Guition P4,
+  since 2026-12-08), whose stores grew to 6.375 and 5.875 MiB, and 1024 KiB
+  on the T-Deck and the CoreS3 and 768 KiB on the Elecrow P4 until they take
+  it.
 
 ## 1. Where it sits: one partition, LittleFS at the front
 
@@ -150,8 +152,7 @@ boot:
   is LittleFS's claim on them. A store that fills grows only up to the
   lowest held extent, so in the worst case (every extent near the boundary
   has run) none of the area goes back to data until the reset: at most the
-  whole `code_kib`, 1024 KiB on the T-Deck and both S3s (256 sectors) and
-  768 KiB on the P4s (192). A write past that answers the store-full notice
+  whole `code_kib` (its board.toml's). A write past that answers the store-full notice
   that a reboot would have room for.
 - **An update of a cart launched since the boot.** The new extent is written
   beside the old, and the old, dropped, stays held: each such update costs

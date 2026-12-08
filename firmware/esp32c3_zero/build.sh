@@ -61,6 +61,7 @@ moybyte_patch_import_cache
 # machine.PWM takes its LEDC channels and timers from the kernel's book: every
 # board that links moy_kernel takes it.
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- one factory slot and no installer: its app is the first app partition, as stock.
 # Improv's setup over the USB-Serial/JTAG console, and the console taking what
 # a host sent while the board booted (the XIAO's reasons).
 moybyte_patch_usj_rx_init
