@@ -2,10 +2,12 @@
 of every shot that lowers, converted from the viewer (tools/island_convert.py),
 built into the cart, and played by the host's Player on the boards' Lua.
 
-  * every frame the cart draws is the converter's replay of that frame, pixel
-    for pixel, from its first shot through its cuts and back round the loop,
-    though it paints each draw list once, into a layer, and only where the
-    picture changed (the first of a shot whole);
+  * every frame the cart draws is the converter's replay of the film frame
+    the console's clock has reached, pixel for pixel, from its first shot
+    through its cuts and back round the loop, though it paints each draw list
+    once, into a layer, and only where the picture changed (the first of a
+    shot whole), and its atlases are a stream made ready ahead of the film;
+  * every sound cue fires once a loop, none skipped;
   * every shot is played: the bake inserts (Shots 01, 08 and 09) as their
     frames' images, the glass's shots (an accepted overlay, their characters
     carried mirrored and keyed) and the drain (images through a colour table);
@@ -15,12 +17,14 @@ built into the cart, and played by the host's Player on the boards' Lua.
   * a circle outline wider than RING draws as lines whose pixels are the
     film's circle's, never libmoy's circb, which is another circle;
   * main.lua is the generic player with the build's tables filled in: the
-    shots' draw lists are film.bin's, read a shot at a time.
+    shots' draw lists are film.bin's, read a list at a time.
 """
 
 import collections
 import os
+import re
 import shutil
+import time
 
 import pytest
 
@@ -57,8 +61,10 @@ def test_main_lua_is_the_generic_player_with_the_tables_filled_in(built):
     _scene, cart, info = built
     with open(os.path.join(cart, "main.lua"), encoding="utf-8") as f:
         lua = f.read()
-    head, body = island_cart.PLAYER.split("@SHOTS@\n}\n")
-    assert lua.endswith(body)
+    at = 0
+    for piece in re.split("@[A-Z_]+@", island_cart.PLAYER):              # the player's text, in order
+        at = lua.index(piece, at) + len(piece)
+    assert at == len(lua)
     assert all('{"%s", ' % s in lua for s in PLAYS)
     assert os.path.getsize(os.path.join(cart, "film.bin")) == info["bytes"]["film.bin"]
 
@@ -73,14 +79,14 @@ def test_a_wide_circle_outline_is_lines_drawing_the_film_s_circle():
     assert len(island_cart._arcs(o, (320, 240))) < len(island_cart._ring(o, (320, 240)))
 
 
-def test_the_cart_draws_the_replay_s_every_frame(built, tmp_path):
+def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
     from runtime import lua_binding
     if not lua_binding.HostLuaRun.available():
         pytest.skip("host lua binding not built (needs a C compiler)")
     from ws_helpers import select_on_home
-    from runtime import host_app
+    from runtime import host_app, moycore
     from runtime.host_canvas import indices_of
-    scene, cart, _info = built
+    scene, cart, info = built
     rp = island_convert.Replay(scene)
     film = []                                   # (shot, its pixels) per film frame, in the cart's order
     for shot in rp.doc["shots"]:
@@ -94,35 +100,43 @@ def test_the_cart_draws_the_replay_s_every_frame(built, tmp_path):
     host_app.moy_carts.ensure_dirs(carts)
     shutil.copytree(cart, os.path.join(carts, os.path.basename(cart)))
     ws = host_app.build_workstation(carts)
+    ws.ach.seed({"first_open": 20261208, "first_run": 20261208})      # no badge over the film
     assert select_on_home(ws, island_cart.TITLE) is not None
     ws.open()
     pl = ws.run.player
     assert pl.cart_error is None, pl.cart_error
-    ticks = len(film) * island_cart.RATE // rp.doc["fps"] + 8        # round the loop and into it again
     fps, rate = rp.doc["fps"], island_cart.RATE
-    seen, wrong, k, g = collections.Counter(), collections.Counter(), [0], [0]
+    seen, wrong, cells = collections.Counter(), collections.Counter(), [0] * 256
+    early, late = [], []            # per draw: the frame's start and end, less the film time of what it shows
+    t0 = [0.0]
     play = pl.play
 
     def tick(n, dt, draw):
         play(n, dt, draw)
-        for _ in range(n):                      # the cart's clock: G ticks into the loop, back to 0 past its end
-            k[0] += 1
-            g[0] += 1
-            if g[0] * fps // rate >= len(film):
-                g[0] = 0
-        if n and draw:
-            sid, want = film[g[0] * fps // rate]
-            seen[sid] += 1
-            wrong[sid] += bytes(indices_of(ws.run.canvas)) != want
+        if not (n and draw):
+            return
+        moycore.pmem_image(cells)
+        g = cells[2]                            # the film frame the cart says it shows
+        at = (cells[0] * len(film) + g) * 1000 / fps
+        early.append(t0[0] - at)
+        late.append(time.monotonic() * 1000 - at)
+        sid, want = film[g]
+        seen[sid] += 1
+        wrong[sid] += bytes(indices_of(ws.run.canvas)) != want
     pl.play = tick
-    for _ in range(2 * ticks):
-        if k[0] >= ticks:
-            break
+    end = time.monotonic() + 30
+    while time.monotonic() < end and not (cells[0] == 1 and cells[2] > 2):     # round the loop and into it
+        t0[0] = time.monotonic() * 1000
         ws.input.begin_frame()
-        ws.frame(1 / island_cart.RATE)
+        ws.frame(1 / rate)
         assert pl.cart_error is None, pl.cart_error
-    assert k[0] >= ticks
+    assert cells[0] == 1
     assert set(seen) == set(PLAYS) and not +wrong, dict(wrong)
+    cues = info["sound"]["cues"]                # every sound cue fired once a loop, none skipped
+    assert cues and len(cues) <= cells[3] <= len(cues) + sum(1 for c in cues if c[0] <= 250) and cells[5] == 0
+    # the cart's clock is the console's: a frame shows the film frame its time is in, so some one offset
+    # puts every frame's span over its film frame's 1 / fps (give or take the clock's whole ms)
+    assert max(early) - 1000 / fps < min(late) + 2, (max(early), min(late))
 
 
 def test_a_draw_list_paints_only_the_pixels_each_op_shows():

@@ -11,18 +11,23 @@ file the cart reads a shot at a time.
 The cart (`build`) holds:
 
   manifest.json      a Lua game cart, ticking at RATE
-  main.lua           PLAYER: generic, with the atlas names and the shot table
-                     (each shot's place in film.bin and the atlases it draws)
-                     filled in; nothing in it is written per shot
-  film.bin           per shot, little-endian int16s (_segment): its clips, then
-                     its draw lists as the cart paints them (`paints`), each
-                     held `hold` frames at the film's fps; the cart reads a
-                     shot's bytes at its cut and unpacks a draw list when it
-                     comes up
+  main.lua           PLAYER: generic, with its tables filled in: the atlases,
+                     the shots (each one's place in film.bin), the atlases'
+                     need (the frames each shot draws one first and last) and
+                     the sound's cues; nothing in it is written per shot
+  film.bin           per shot, little-endian int16s (_segment): its head (its
+                     clips, and each draw list's hold, in frames at the film's
+                     fps, and its length), then its draw lists as the cart
+                     paints them (`paints`)
   images/aNN.moyimg  the atlases: the part of every image the draw lists show
-                     (`_pieces_of`), packed once into the atlases of the first
-                     shot that draws it (ATLAS_W wide), index 64 the key (past
-                     the palette, so sspr draws nothing there)
+                     (`_pieces_of`, a piece taller than an atlas cut into
+                     bands, `_bands`), packed once, each piece with the others
+                     the same shots draw (one shot's alone with those it draws
+                     first in the same BUCKET seconds), into atlases of
+                     ATLAS_PX pixels, index 64 the key (past the palette, so
+                     sspr draws nothing there)
+  sounds.json        the film's sound, tools/island_sound.py's bank, and the
+  chime.pcm          boot chime's clip
 
 The lowering (`lower`) turns every scene op into one of the cart's: cls, rect
 (and its fillp pattern), rectb, line, circ (and its pattern), and sspr from an
@@ -52,18 +57,30 @@ insert's frame (island_convert's TREATMENT) showing or going, the changed
 pixels themselves are painted, as images of their own (`_patch`): an insert
 is the picture of its first frame and then only the pixels that change.
 
-An atlas is decoded at the first cut that needs it and held for the run: a
-Lua run's image(name) is memoised and nothing frees its pixels before the run
-closes (native/moycore/moycore_lua.c), so the cart's picture memory is every
-atlas it has reached.
+The film follows the console's clock: a tick shows the frame time() has
+reached, painting every list it passed (a late tick drops frames, never
+slows the film), and fires the sound cues the film has reached.
+
+A Lua run's decoded images are a cache under a budget (1 MB on the T-Deck,
+native/moycore/moycore_lua.c): a decode gives back the pixels of the images
+drawn least recently. So the cart streams its atlases: in the ticks that
+paint nothing it decodes, one a tick, each atlas some frame draws within
+HORIZON seconds, while those still to be drawn hold under LIVE_PX (within SOON
+whatever they hold), drawing a pixel of every one still to be drawn first so
+the decode gives back only pixels no frame ahead draws; and in the same ticks
+it reads the next shot's head and its draw lists, one a tick. Every atlas is
+ATLAS_PX: what one tick decodes, and one size, so the pixels a decode gives
+back are the next decode's, which keeps PSRAM whole round the loop.
 
 The cart's own clock is in pmem: cell 0 the loops played, cell 1 the shot on
-screen (1-based), and per shot k the STATS cells from STATS * k: the frames
-drawn in its last whole pass, the sum and worst of their draw ms (the
-picture's copy and the painting since the draw before, its first list's at
-the cut included), the sum and worst of the period between draws, its last
-cut ms, its first cut ms (when its atlases decoded), and the Lua heap in KB
-after the cut.
+screen (1-based), cell 2 the film frame shown, cells 3-5 the sound cues fired,
+the worst one's lateness (ms) and those skipped, LATE_MS late or more; and per
+shot k the STATS cells from STATS * k, of its last whole pass: the frames
+drawn, the sum and worst of their draw ms (the picture's copy and the work
+since the draw before: painting, the cut, the stream), the sum and worst of
+the period between draws, its cut's ms, the worst atlas decode and the worst
+read in its stream, how late (ms) its cut came on the clock, the film frames
+it never showed, and its worst sound cue's lateness.
 """
 
 import argparse
@@ -78,12 +95,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from tools import island_convert  # noqa: E402
+from tools import island_convert, island_sound  # noqa: E402
 
 KEY = island_convert.KEY
 RATE = 30                       # the cart's ticks a second (a game's default rate)
-ATLAS_W = (512, 640, 768, 1024)  # the widths an atlas tries; the least area wins
-ATLAS_H = 1024                  # ...and its most rows before the next atlas
+ATLAS_PX = 49152                # an atlas's most pixels: what one tick decodes
+SIZES = (ATLAS_PX,)             # its pixels, one of these: one size, so the decoded pixels an atlas gives
+                                # back are the next one's whatever came between
+ATLAS_W = (128, 192, 256, 384, 512)   # its widths (each dividing every size); the least area wins
 CART_ID = "moybyte.moybyte_island_live"
 TITLE = "Moybyte Island Live"
 RING = 32                       # a circle outline wider than this draws as runs of rects, not an image
@@ -95,7 +114,14 @@ SPLIT = 0.75                    # an atlas holds an image's shown boxes apart wh
 # The scene's ops drawn unlike the film on purpose (`accept`) that the cart plays: the screen glass's overlay
 # (the owner's, 2026-12-08) and Shot 05's dither following the art under its shake (SCREEN_DITHER's default).
 ACCEPTED = ("glass", "dither")
-STATS = 8                       # pmem cells a shot: shot k's are STATS*k .. STATS*k+7
+STATS = 11                      # pmem cells a shot: shot k's are STATS*k .. STATS*k+10
+AHEAD_MS = 4                    # a tick makes the film ahead ready until it has spent this (one step at least)
+HORIZON = 2.5                   # ...which is the atlases drawn within this many seconds and the next shot's lists,
+LIVE_PX = 700000                # ...while the atlases still to be drawn hold under this many pixels (the run's
+                                # decoded images are a cache of 1 MB on the T-Deck)
+SOON = 0.25                     # ...or within this many seconds whatever they hold
+LATE_MS = 250                   # a sound cue this late is skipped (the film was held up)
+BUCKET = 1                      # an atlas holds pieces one shot draws first within this many seconds of each other
 
 # The cart's ops, as SEGMENT stores them: the opcode, the clip (0: none, else
 # the shot's clip k), then the arguments.
@@ -605,30 +631,32 @@ def paints(frames, rp, dims, bakes=()):
 
 # -- the atlases ---------------------------------------------------------------------
 
-def _shelf(sizes, width):
-    """{key: (atlas, x, y)}, [(w, h)] of the sizes {key: (w, h)} packed into atlases `width` wide, tallest
-    first, each at the lowest place along the skyline of what is packed (the leftmost of equals)."""
-    place, atlases = {}, []
-    sky = [[0, width, 0]]                                     # [x, w, y] segments, left to right
+def _shelf(sizes, width, rows):
+    """{key: (atlas, x, y)}, [(w, h)] of the sizes {key: (w, h)} packed into atlases `width` wide and at
+    most `rows` tall, tallest first, each into the first atlas it fits, at the lowest place along the
+    skyline of what is packed there (the leftmost of equals)."""
+    place, skies = {}, []
     for k in sorted(sizes, key=lambda k: (-sizes[k][1], -sizes[k][0], k)):
         w, h = sizes[k]
-        best = None
-        for i, (x, _sw, _y) in enumerate(sky):
-            if x + w > width:
-                break
-            top, j = 0, i
-            while sky[j][0] < x + w:
-                top = max(top, sky[j][2])
-                j += 1
-                if j == len(sky):
+        for a, sky in enumerate(skies + [[[0, width, 0]]]):     # [x, w, y] segments, left to right
+            best = None
+            for i, (x, _sw, _y) in enumerate(sky):
+                if x + w > width:
                     break
-            if best is None or top < best[0]:
-                best = (top, x)
-        if best[0] + h > ATLAS_H:
-            atlases.append((max(s[0] + s[1] for s in sky if s[2]), max(s[2] for s in sky)))
-            sky, best = [[0, width, 0]], (0, 0)
+                top, j = 0, i
+                while sky[j][0] < x + w:
+                    top = max(top, sky[j][2])
+                    j += 1
+                    if j == len(sky):
+                        break
+                if best is None or top < best[0]:
+                    best = (top, x)
+            if best is not None and (best[0] + h <= rows or a == len(skies)):
+                break
+        if a == len(skies):
+            skies.append(sky)
         y, x = best
-        place[k] = (len(atlases), x, y)
+        place[k] = (a, x, y)
         cut = []
         for sx, sw, sy in sky:                                # the segments with [x, x + w) raised to y + h
             if sx + sw <= x or sx >= x + w:
@@ -640,35 +668,38 @@ def _shelf(sizes, width):
                 cut.append([x + w, sx + sw - x - w, sy])
         cut.append([x, w, y + h])
         cut.sort()
-        sky = []
+        sky[:] = []
         for seg in cut:
             if sky and sky[-1][2] == seg[2] and sky[-1][0] + sky[-1][1] == seg[0]:
                 sky[-1][1] += seg[1]
             else:
                 sky.append(seg)
-    atlases.append((max(s[0] + s[1] for s in sky if s[2]), max(s[2] for s in sky)))
-    return place, atlases
+    return place, [(max(s[0] + s[1] for s in sky if s[2]), max(s[2] for s in sky)) for sky in skies]
+
+
+def _rows(width):
+    """The most rows of a piece `width` wide: the rows of the widest atlas, so any atlas it fits holds it."""
+    return ATLAS_PX // max(ATLAS_W)
 
 
 def pack(groups, sizes):
     """{image id: (atlas, x, y)}, [(w, h, [image ids])]: each group (a list of image ids) packed into
-    atlases of its own, at the width of ATLAS_W that takes the least area."""
+    atlases of its own, each of one of SIZES at the width of ATLAS_W that takes the least (a piece is
+    never taller than its width's rows: `_bands`)."""
     where, atlases = {}, []
     for ids in groups:
         sz = {i: sizes[i] for i in ids}
         width = max(max(w for w, _h in sz.values()), 1)
+        tall = max(h for _w, h in sz.values())
         best = None
         for aw in ATLAS_W:
-            if aw < width:
+            if aw < width or ATLAS_PX // aw < tall:
                 continue
-            place, boxes = _shelf(sz, aw)
-            area = sum(w * h for w, h in boxes)
-            if best is None or area < best[0]:
-                best = (area, place, boxes)
-        if best is None:
-            place, boxes = _shelf(sz, width)
-            best = (0, place, boxes)
-        _area, place, boxes = best
+            place, boxes = _shelf(sz, aw, ATLAS_PX // aw)
+            boxes = [(aw, min(n for n in SIZES if n >= aw * h) // aw) for _w, h in boxes]
+            if best is None or sum(w * h for w, h in boxes) < sum(w * h for w, h in best[2]):
+                best = (aw, place, boxes)
+        aw, place, boxes = best
         base = len(atlases)
         for w, h in boxes:
             atlases.append([w, h, []])
@@ -716,11 +747,50 @@ def _pieces_of(images, shown):
     return ref, pieces
 
 
+def _bands(painted, ref, pieces, W, H):
+    """Each piece taller than an atlas it fits (`_rows`) cut into bands of those rows, in place: `pieces`
+    holds the bands, and each sspr drawing from one is drawn as one sspr a band it draws rows of, in
+    `painted` and `ref`."""
+    for key in [k for k in pieces if k[1] > _rows(k[0])]:
+        del pieces[key]
+    for sid in painted:
+        for _h, ops in painted[sid]:
+            i = 0
+            while i < len(ops):
+                o = ops[i]
+                i += 1
+                if o["op"] != SPR:
+                    continue
+                key, u0, v0 = ref[(o["img"], o["box"])]
+                pw, ph, data = key
+                rows = _rows(pw)
+                if ph <= rows:
+                    continue
+                sx, sy, sw, sh = o["src"]
+                k = o["h"] // sh
+                cut = []
+                for b0 in range(0, ph, rows):
+                    b1 = min(ph, b0 + rows)
+                    r0, r1 = max(sy, v0 + b0), min(sy + sh, v0 + b1)
+                    if r1 <= r0:
+                        continue
+                    band = dict(o, src=[sx, r0, sw, r1 - r0], y=o["y"] + (r0 - sy) * k, h=(r1 - r0) * k)
+                    band["box"] = _shown(band, W, H)
+                    if band["box"] is None:
+                        continue
+                    bkey = (pw, b1 - b0, data[b0 * pw:b1 * pw])
+                    pieces[bkey] = bkey
+                    ref[(o["img"], band["box"])] = (bkey, u0, v0 + b0)
+                    cut.append(band)
+                ops[i - 1:i] = cut
+                i += len(cut) - 1
+
+
 def _segment(frames, place):
-    """A shot's int16s: its clips (count, then x, y, w, h each), its draw lists (count, then each as
-    hold, its values' count, its ops); `place` {op id: (atlas, x, y)} where each sspr's image's (0, 0)
-    lies in its atlas."""
-    clips, vals = {}, []
+    """(a shot's int16s, its head's bytes): the head, its clips (count, then x, y, w, h each) and its draw
+    lists (count, then each list's hold and values' count), then each list's ops; `place` {op id: (atlas,
+    x, y)} where each sspr's image's (0, 0) lies in its atlas."""
+    clips, vals, lists = {}, [], []
     for hold, ops in frames:
         body = []
         for o in ops:
@@ -745,138 +815,261 @@ def _segment(frames, place):
                 args = [a + 1, ax + sx, ay + sy, sw, sh, o["x"], o["y"], o["w"], o["h"], o["flip"]]
             assert len(args) == ARGS[op]
             body += [op, cid] + args
-        vals += [hold, len(body)] + body
-    assert all(-0x8000 <= v <= 0xFFFF for v in vals)
+        lists += [hold, len(body)]
+        vals += body
     head = [len(clips)]
     for c, _k in sorted(clips.items(), key=lambda kv: kv[1]):
         head += list(c)
-    vals = head + [len(frames)] + vals
-    return struct.pack("<%dh" % len(vals), *[v - 0x10000 if v > 0x7FFF else v for v in vals])
+    head += [len(frames)] + lists
+    vals = head + vals
+    assert all(-0x8000 <= v <= 0xFFFF for v in vals)
+    return struct.pack("<%dh" % len(vals), *[v - 0x10000 if v > 0x7FFF else v for v in vals]), 2 * len(head)
 
 
 PLAYER = r"""-- Moybyte Island, drawn live. tools/island_cart.py writes this file, film.bin
 -- and the atlases; the tables below are its, the rest is the same for every film.
-local FPS, RATE, STATS = @FPS@, @RATE@, @STATS@
+local FPS, STATS, AHEAD_MS, HORIZON, SOON, LIVE_PX, LATE_MS = @FPS@, @STATS@, @AHEAD_MS@, @HORIZON@, @SOON@, @LIVE_PX@, @LATE_MS@
+-- each atlas: its name, its pixels
 local ATLAS = {@ATLAS@}
--- each shot: its id, its bytes in film.bin (offset, count), the atlases it draws
+-- each shot: its id, its place in film.bin and its head's bytes, its frames
 local SHOTS = {
 @SHOTS@
 }
+-- each atlas a shot draws: the film frames of its first draw and its last there, the atlas;
+-- in the order of the first
+local NEED = {
+@NEED@
+}
+-- each sound cue: its film ms, its sound (-1: every channel stopped), its channel
+local CUES = {
+@CUES@
+}
 
-local sunpack, srep = string.unpack, string.rep
+local sunpack = string.unpack
 local IMG = {}
-local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp
-local S, CL, EF, EP, EN = "", {}, {}, {}, {}
-local si, N, NE, SF, G, shown, work = 0, 0, 0, 0, 0, 0, 0
-local loops, drawn, dsum, dmax, psum, pmax, last = 0, 0, 0, 0, 0, 0, nil
+local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp, T, Tsspr
+local CL, EF, EN, EL = "", {}, {}, {}
+local si, N, NE, SF, F, G, shown, work = 0, 0, 0, 0, 0, 0, 0, 0
+local T0, LOOP, loops = nil, 0, 0
+local drawn, dsum, dmax, psum, pmax, last, seen, lost = 0, 0, 0, 0, 0, nil, -1, 0
+local ni, nbase, live, NX, amax, rmax = 1, 0, {}, nil, 0, 0
+local ci, cn, clate, cskip, clmax = 1, 0, 0, 0, 0
 
 local function keep(k)
   local b = STATS * k
   pmem(b, drawn) pmem(b + 1, dsum) pmem(b + 2, dmax) pmem(b + 3, psum) pmem(b + 4, pmax)
+  pmem(b + 6, amax) pmem(b + 7, rmax) pmem(b + 9, lost) pmem(b + 10, clmax)
 end
 
--- draw list e of the shot painted into the picture P
+-- shot k's head read: {its bytes (its clips from the third), each list's
+-- first frame, its values' count, its bytes (read as it comes up), where the
+-- next list starts}
+local function head(k)
+  local s = SHOTS[k]
+  local S = read("film.bin", s[2], s[3])
+  local x = {clips = S, F = {}, N = {}, L = {}, at = s[2] + s[3]}
+  local ne, f, pos
+  ne, pos = sunpack("<h", S, 3 + 8 * sunpack("<h", S))
+  f = 0
+  for e = 1, ne do
+    local hold, n
+    hold, n, pos = sunpack("<hh", S, pos)
+    x.F[e], x.N[e], f = f, n, f + hold
+  end
+  return x
+end
+
+-- list e of the read head x: its bytes
+local function list(x, e)
+  local n = 2 * x.N[e]
+  x.L[e] = read("film.bin", x.at, n)
+  x.at = x.at + n
+end
+
+-- atlas a decoded (the run's images are a cache: one not drawn lately may
+-- have given its pixels back) and marked drawn this tick, by a pixel copied
+-- into T
+local function ready(a)
+  local im = IMG[a]
+  if not im then
+    im = image(ATLAS[2 * a - 1])
+    IMG[a] = im
+  end
+  Tsspr(T, im, 0, 0, 1, 1, 0, 0, 1, 1, -1, 0)
+end
+
+-- the atlases made ready whose last draw is still ahead (live: atlas, last
+-- frame, ...), and their pixels
+local function prune()
+  local j, px = 1, 0
+  for i = 1, #live, 2 do
+    if live[i + 1] >= G then
+      live[j], live[j + 1] = live[i], live[i + 1]
+      px = px + ATLAS[2 * live[i]]
+      j = j + 2
+    end
+  end
+  for i = #live, j, -1 do live[i] = nil end
+  return px
+end
+
+-- the next atlas NEED holds made ready: the live ones drawn first, so its
+-- decode gives back only pixels no frame ahead draws
+local function need()
+  prune()
+  for i = 1, #live, 2 do ready(live[i]) end
+  ready(NEED[ni + 2])
+  live[#live + 1], live[#live + 2] = NEED[ni + 2], NEED[ni + 1] + nbase
+  ni = ni + 3
+  if ni > #NEED then ni, nbase = 1, nbase + LOOP end
+end
+
+-- the film ahead made ready in ticks that paint nothing, until a tick has
+-- spent AHEAD_MS (one step at least): each atlas drawn within HORIZON frames
+-- while the live ones hold under LIVE_PX pixels (within SOON frames whatever
+-- they hold), one a step, and the next shot's head and lists, one a step
+local function ahead()
+  local t0, t = time(), 0
+  repeat
+    local s = time()
+    local at = NEED[ni] + nbase
+    if at <= G + SOON or (at <= G + HORIZON and prune() < LIVE_PX) then
+      need()
+      t = time()
+      if t - s > amax then amax = t - s end
+    else
+      if not NX then
+        NX = head(si % #SHOTS + 1)
+      elseif #NX.L < #NX.N then
+        list(NX, #NX.L + 1)
+      else
+        break
+      end
+      t = time()
+      if t - s > rmax then rmax = t - s end
+    end
+  until t - t0 >= AHEAD_MS
+  work = work + time() - t0
+end
+
+-- draw list e of the shot painted into the picture P, an op at a time
 local function paint(e)
-  local T = {sunpack("<" .. srep("h", EN[e]), S, EP[e])}
-  local i, n, cc, cp = 1, EN[e] + 1, 0, 0
+  local S, pos, stop, cc, cp = EL[e], 1, 2 * EN[e] + 1, 0, 0
+  local op, c, a, b, x, y, w, h, k, p
   Pclip(P)
   Pfillp(P)
-  while i < n do
-    local op, c = T[i], T[i + 1]
+  while pos < stop do
+    op, c, pos = sunpack("<hh", S, pos)
     if c ~= cc then
       if c == 0 then Pclip(P) else
-        local b = 4 * c - 3
-        Pclip(P, CL[b], CL[b + 1], CL[b + 2], CL[b + 3])
+        x, y, w, h = sunpack("<hhhh", CL, 8 * c - 5)
+        Pclip(P, x, y, w, h)
       end
       cc = c
     end
     if op == 6 then
-      Psspr(P, IMG[T[i + 2]], T[i + 3], T[i + 4], T[i + 5], T[i + 6], T[i + 7], T[i + 8], T[i + 9], T[i + 10], -1, T[i + 11])
-      i = i + 12
-    elseif op == 2 then
-      local p = T[i + 7] & 0xFFFF
+      local sx, sy, sw, sh, fl
+      a, sx, sy, sw, sh, x, y, w, h, fl, pos = sunpack("<hhhhhhhhhh", S, pos)
+      Psspr(P, IMG[a], sx, sy, sw, sh, x, y, w, h, -1, fl)
+    elseif op == 2 or op == 5 then
+      if op == 2 then
+        x, y, w, h, k, p, pos = sunpack("<hhhhhH", S, pos)
+      else
+        x, y, w, k, p, pos = sunpack("<hhhhH", S, pos)
+      end
       if p ~= cp then
         if p == 0 then Pfillp(P) else Pfillp(P, p) end
         cp = p
       end
-      Prect(P, T[i + 2], T[i + 3], T[i + 4], T[i + 5], T[i + 6])
-      i = i + 8
-    elseif op == 5 then
-      local p = T[i + 6] & 0xFFFF
-      if p ~= cp then
-        if p == 0 then Pfillp(P) else Pfillp(P, p) end
-        cp = p
-      end
-      Pcirc(P, T[i + 2], T[i + 3], T[i + 4], T[i + 5])
-      i = i + 7
-    elseif op == 4 then
+      if op == 2 then Prect(P, x, y, w, h, k) else Pcirc(P, x, y, w, k) end
+    elseif op == 4 or op == 3 then
+      x, y, w, h, k, pos = sunpack("<hhhhh", S, pos)
       if cp ~= 0 then Pfillp(P) cp = 0 end
-      Pline(P, T[i + 2], T[i + 3], T[i + 4], T[i + 5], T[i + 6])
-      i = i + 7
-    elseif op == 3 then
-      if cp ~= 0 then Pfillp(P) cp = 0 end
-      Prectb(P, T[i + 2], T[i + 3], T[i + 4], T[i + 5], T[i + 6])
-      i = i + 7
+      if op == 4 then Pline(P, x, y, w, h, k) else Prectb(P, x, y, w, h, k) end
     else
-      Pcls(P, T[i + 2])
-      i = i + 3
+      k, pos = sunpack("<h", S, pos)
+      Pcls(P, k)
     end
   end
 end
 
--- the cut: shot k's atlases (decoded at their first use) and its bytes, kept
--- as they are; its first draw list painted whole
+-- the cut: shot k's head and lists (read ahead) kept as they are; its first
+-- draw list painted whole
 local function cut(k)
   local t0 = time()
   if si > 0 then keep(si) end
-  drawn, dsum, dmax, psum, pmax, last = 0, 0, 0, 0, 0, nil
+  drawn, dsum, dmax, psum, pmax, last, seen, lost = 0, 0, 0, 0, 0, nil, -1, 0
   if k > #SHOTS then
-    k, G, SF = 1, 0, 0
+    k, SF, ci = 1, 0, 1
     loops = loops + 1
     pmem(0, loops)
   elseif si > 0 then
     SF = SF + N
   end
   si = k
-  local s = SHOTS[k]
-  local first = false
-  for _, a in ipairs(s[4]) do
-    if not IMG[a] then IMG[a] = image(ATLAS[a]) first = true end
-  end
-  S = read("film.bin", s[2], s[3])
-  local nc, pos = sunpack("<h", S)
-  CL = {sunpack("<" .. srep("h", 4 * nc), S, pos)}
-  pos = CL[4 * nc + 1]
-  NE, pos = sunpack("<h", S, pos)
-  EF, EP, EN = {}, {}, {}
-  local f = 0
-  for e = 1, NE do
-    local hold, n = sunpack("<hh", S, pos)
-    EF[e], EP[e], EN[e] = f, pos + 4, n
-    f, pos = f + hold, pos + 4 + 2 * n
-  end
-  N = f
-  if collectgarbage then collectgarbage() end
+  local x = NX or head(k)
+  for e = #x.L + 1, #x.N do list(x, e) end
+  CL, EF, EN, EL, NE, NX = x.clips, x.F, x.N, x.L, #x.N, nil
+  N = SHOTS[k][4]
   local t1 = time()
   local b = STATS * k
   pmem(1, k) pmem(b + 5, t1 - t0)
-  if first then pmem(b + 6, t1 - t0) end
-  if collectgarbage then pmem(b + 7, collectgarbage("count") // 1) end
-  paint(1)
-  shown, work = 1, time() - t1
+  pmem(b + 8, t0 - T0 - (loops * LOOP + SF) * 1000 // FPS)
+  amax, rmax, clmax, shown = 0, 0, 0, 0
+  work = work + t1 - t0
 end
 
 function _init()
   P = make_layer(W, H)
   Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp = P.sspr, P.rect, P.rectb, P.line, P.circ, P.cls, P.clip, P.fillp
-  cut(1)
+  T = make_layer(1, 1)
+  Tsspr = T.sspr
+  for k = 1, #SHOTS do LOOP = LOOP + SHOTS[k][4] end
+  repeat need() until nbase > 0 or NEED[ni] > HORIZON
 end
 
--- each draw list painted once, as the film comes to it
+-- the sound cues the film has reached: each fired once, a cue LATE_MS late
+-- or more (the film held up) skipped
+local function cues(ms)
+  while ci <= #CUES and CUES[ci] <= ms do
+    local late = ms - CUES[ci]
+    if late >= LATE_MS then
+      cskip = cskip + 1
+      pmem(5, cskip)
+    elseif CUES[ci + 1] < 0 then
+      sound_stop()
+    else
+      sfx(CUES[ci + 1], CUES[ci + 2])
+    end
+    cn = cn + 1
+    pmem(3, cn)
+    if late > clmax then clmax = late end
+    if late > clate then
+      clate = late
+      pmem(4, clate)
+    end
+    ci = ci + 3
+  end
+end
+
+-- the film follows the clock: each tick shows the frame time() has reached,
+-- its draw lists painted once, as the film comes to them (a late tick paints
+-- every list it passed and shows only the last)
 function _update()
-  G = G + 1
-  if G * FPS // RATE - SF >= N then cut(si + 1) end
-  local f = G * FPS // RATE - SF
+  if not T0 then
+    T0 = time()
+    cut(1)
+  end
+  local now = time() - T0
+  G = now * FPS // 1000
+  local f = G - loops * LOOP - SF
+  if f >= N then
+    cut(si + 1)
+    f = G - loops * LOOP - SF
+  end
+  cues(now - loops * LOOP * 1000 // FPS)
+  F = f
+  while NEED[ni] + nbase <= G do need() end
   if shown < NE and EF[shown + 1] <= f then
     local t0 = time()
     repeat
@@ -884,10 +1077,12 @@ function _update()
       paint(shown)
     until shown >= NE or EF[shown + 1] > f
     work = work + time() - t0
+  else
+    ahead()
   end
 end
 
--- a draw is the picture's copy, and its ms the painting since the last one too
+-- a draw is the picture's copy, and its ms the work since the last one too
 function _draw()
   local t0 = time()
   draw_layer(P)
@@ -901,6 +1096,11 @@ function _draw()
     if p > pmax then pmax = p end
   end
   last = t0
+  if F ~= seen then
+    if F > seen + 1 then lost = lost + F - seen - 1 end
+    seen = F
+    pmem(2, SF + F)
+  end
 end
 """
 
@@ -931,15 +1131,23 @@ def build(scene_dir, cart_dir, shots=None):
                     o["box"] = _shown(o, W, H)
                     shown.setdefault(o["img"], set()).add(o["box"])
     ref, pieces = _pieces_of(rp.images, shown)
-    uses = {}
+    _bands(painted, ref, pieces, W, H)
+    uses, first = {}, {}            # each piece's shots, and the frame of a shot's first draw of it
     for sid in order:
-        for _h, ops in painted[sid]:
+        f = 0
+        for h, ops in painted[sid]:
             for o in ops:
                 if o["op"] == SPR:
-                    uses.setdefault(ref[(o["img"], o["box"])][0], set()).add(sid)
-    groups = {}                     # by the first shot that draws them: a cut decodes the atlases new to it
+                    key = ref[(o["img"], o["box"])][0]
+                    uses.setdefault(key, set()).add(sid)
+                    first.setdefault((sid, key), f)
+            f += h
+    groups = {}                     # by the shots that draw them, and one shot's alone by the second it starts in
     for key, sids in uses.items():
-        groups.setdefault(min(order.index(sid) for sid in sids), []).append(key)
+        sig = tuple(sorted(order.index(sid) for sid in sids))
+        if len(sids) == 1:
+            sig += (first[(next(iter(sids)), key)] // (BUCKET * doc["fps"]),)
+        groups.setdefault(sig, []).append(key)
     names = {key: "%d" % i for i, key in enumerate(pieces)}
     where, atlases = pack([sorted(groups[g], key=names.get) for g in sorted(groups)], {k: k[:2] for k in pieces})
     os.makedirs(os.path.join(cart_dir, "images"), exist_ok=True)
@@ -960,23 +1168,47 @@ def build(scene_dir, cart_dir, shots=None):
         with open(os.path.join(cart_dir, "images", name + ".moyimg"), "w", encoding="utf-8") as f:
             f.write(text)
         part["images"] += len(text)
-    rows, blob = [], b""
+    rows, blob, need, start, heard = [], b"", [], 0, []
+    shots = {s["id"]: s for s in doc["shots"]}
     for sid in order:
-        place = {}
-        for _h, ops in painted[sid]:
+        place, span = {}, {}
+        f = 0
+        for h, ops in painted[sid]:
             for o in ops:
                 if o["op"] == SPR:
                     key, u0, v0 = ref[(o["img"], o["box"])]
                     a, x, y = where[key]
                     place[id(o)] = (a, x - u0, y - v0)          # the image's (0, 0) in the atlas
-        seg = _segment(painted[sid], place)
-        need = sorted({a + 1 for a, _x, _y in place.values()})
-        rows.append('  {"%s", %d, %d, {%s}},' % (sid, len(blob), len(seg), ", ".join(map(str, need))))
+                    span[a] = (span.get(a, (f, f))[0], f)
+            f += h
+        seg, head = _segment(painted[sid], place)
+        rows.append('  {"%s", %d, %d, %d},' % (sid, len(blob), head, f))
+        need += [(start + f0, start + f1, a + 1) for a, (f0, f1) in span.items()]
         blob += seg
+        heard += [dict(v, t=start / doc["fps"] + v["t"]) for v in shots[sid].get("voices", []) if v["t"] * doc["fps"] < f]
+        start += f
+    need.sort()
+    snd = island_sound.build(heard)
+    for old in ("sounds.json", island_sound.CHIME):
+        if os.path.exists(os.path.join(cart_dir, old)):
+            os.remove(os.path.join(cart_dir, old))
+    if snd["bank"]["sfx"]:
+        with open(os.path.join(cart_dir, "sounds.json"), "w", encoding="utf-8") as f:
+            json.dump(snd["bank"], f, separators=(",", ":"))
+        part["sounds.json"] = os.path.getsize(os.path.join(cart_dir, "sounds.json"))
+    if {"clip": island_sound.CHIME} in snd["bank"]["sfx"]:
+        pcm = island_sound.chime_pcm(os.path.join(ROOT, "native", "moy_kernel", "moy_chime_data.h"))
+        with open(os.path.join(cart_dir, island_sound.CHIME), "wb") as f:
+            f.write(pcm)
+        part[island_sound.CHIME] = len(pcm)
     with open(os.path.join(cart_dir, "film.bin"), "wb") as f:
         f.write(blob)
-    lua = (PLAYER.replace("@FPS@", str(doc["fps"])).replace("@RATE@", str(RATE)).replace("@STATS@", str(STATS))
-           .replace("@ATLAS@", ", ".join('"%s"' % n for n, _w, _h in atlas_names)).replace("@SHOTS@", "\n".join(rows)))
+    lua = (PLAYER.replace("@FPS@", str(doc["fps"])).replace("@STATS@", str(STATS)).replace("@AHEAD_MS@", str(AHEAD_MS))
+           .replace("@ATLAS@", ", ".join('"%s", %d' % (n, w * h) for n, w, h in atlas_names)).replace("@SHOTS@", "\n".join(rows))
+           .replace("@HORIZON@", str(int(HORIZON * doc["fps"]))).replace("@LATE_MS@", str(LATE_MS))
+           .replace("@SOON@", str(int(SOON * doc["fps"]))).replace("@LIVE_PX@", str(LIVE_PX))
+           .replace("@NEED@", "\n".join("  %d, %d, %d," % n for n in need))
+           .replace("@CUES@", "\n".join("  %d, %d, %d," % c for c in snd["cues"])))
     with open(os.path.join(cart_dir, "main.lua"), "w", encoding="utf-8") as f:
         f.write(lua)
     manifest = {
@@ -989,7 +1221,7 @@ def build(scene_dir, cart_dir, shots=None):
     with open(os.path.join(cart_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     part.update({"film.bin": len(blob), "main.lua": len(lua.encode("utf-8"))})
-    return {"included": order, "left_out": out, "atlases": atlas_names, "bytes": part,
+    return {"included": order, "left_out": out, "atlases": atlas_names, "bytes": part, "sound": snd,
             "pixels": sum(w * h for _n, w, h in atlas_names), "images": len(uses), "cost": cost}
 
 
