@@ -109,6 +109,43 @@ to drop, the cart runs from RAM. Removing a cart drops its extents
 (`code_area.forget`); one a removal path missed is found by nobody and taken
 by the next put that needs the room.
 
+**Capacity, with extents held until the reset (decided 2026-12-08).** A
+launch writes nothing when the cart's extent is there (the install wrote
+it), so holding changes only what the area can give back before the next
+boot:
+
+- **Many carts launched in one session.** Each distinct extent run is held,
+  up to `MOY_CODE_HELD` (64) a boot; the 65th distinct one runs from RAM.
+  The area's contents are what installs put there; what holding takes away
+  is LittleFS's claim on them. A store that fills grows only up to the
+  lowest held extent, so in the worst case (every extent near the boundary
+  has run) none of the area goes back to data until the reset: at most the
+  whole `code_kib`, 1024 KiB on the T-Deck and both S3s (256 sectors) and
+  768 KiB on the P4s (192). A write past that answers the store-full notice
+  that a reboot would have room for.
+- **An update of a cart launched since the boot.** The new extent is written
+  beside the old, and the old, dropped, stays held: each such update costs
+  its cart's extent once more until the reset. When no free run fits the new code, the
+  install writes no extent and the new version runs from RAM until the next
+  boot frees the old.
+- **What the user sees when the area is exhausted:** nothing. The cart runs
+  the same code from RAM (`code_area.run`, section 4), which costs what
+  importing an `.mpy` costs (issue 81 has both against each other), and
+  no notice is shown. The
+  correct code always runs; only the RAM and the launch time differ.
+
+**Why the hold is not narrower.** A hold only as long as something points
+into the extent would need to know that nothing does, and three kinds of
+pointer reach it: names interned in place (every qstr pool would have to be
+scanned for one inside the extent), strings over its constants, and
+function objects over its bytecode, either of which the shell may keep past
+the run (a callback registered with it, a title, a cached dict). The first
+is a walk of the pools. The other two are a conservative scan of every live
+block of the heap after a collection, at each cart's stop. And the narrowing
+would free almost nothing: a cart's own names (its functions, its globals,
+its attributes) are new to the image, so nearly every cart interns some, and
+its extent would be held anyway. The hold until the reset is kept.
+
 ## 3. Python
 
 **A compiled Python cart** names `main.mpy` as its main
