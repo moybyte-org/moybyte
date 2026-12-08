@@ -138,13 +138,20 @@ def test_what_is_not_an_index_is_refused():
         _read(MemNet({}), URL, "snake.moy")
 
 
-def test_an_entry_past_its_bound_is_left_unread(monkeypatch):
+@pytest.mark.parametrize("shape", [0, 1])
+def test_an_entry_past_its_bound_is_refused_and_the_others_read(monkeypatch, shape):
+    """The entry asked for past what this console reads of one is refused
+    with why (TOO_BIG), never answered as an index that does not list it;
+    any other entry past it is passed over."""
     repo = _repo()
     bound = max(len(json.dumps(c)) for c in repo.carts) + 8
     monkeypatch.setattr(ci, "entry_max", lambda: bound)
     repo.carts[1]["name"] = "x" * bound
-    assert _read(MemNet({URL: repo.index()}), URL, "dm.moy") == []
-    assert _read(MemNet({URL: repo.index()}), URL, "snake.moy")[0]["id"] == "snake"
+    index = _shapes(repo)[shape]
+    with pytest.raises(ci.InstallError) as got:
+        _read(MemNet({URL: index}), URL, "dm.moy")
+    assert got.value.text == ci.TOO_BIG and "dm.moy" in got.value.detail
+    assert _read(MemNet({URL: index}), URL, "snake.moy")[0]["id"] == "snake"
 
 
 def test_an_entry_s_bound_is_a_c3_s_on_a_c3_s_heap(monkeypatch):

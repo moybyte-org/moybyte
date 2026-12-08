@@ -283,6 +283,7 @@ NO_WIFI = "Wi-Fi isn't connected. Join a network, then try again."
 BAD_SIGNATURE = "The cart shelf's signature doesn't match."
 NOT_FOR_APPS = "It uses a part of the console apps can't: %s."
 NOT_HERE = "This cart can't be installed on this console."
+TOO_BIG = "This cart has more files than this console has memory to install."
 REVOKED = "Its store took this cart back, so it can't be installed."
 
 _MP = getattr(sys, "implementation", None) is not None \
@@ -1657,7 +1658,9 @@ class _Scan:
     place holds that entry and no other. The bytes its
     signature covers are hashed as they pass, all but the last _SIG_HOLD,
     which `finish` reads for the `sig` member (split_signed). No capture
-    grows past `most` bytes (entry_max())."""
+    grows past `most` bytes (entry_max()): an entry past them that names
+    the folder `tag` names is `over`, and EntryRead refuses it (TOO_BIG)
+    rather than answer that the index does not list it."""
 
     def __init__(self, tag, want, keep=None, only=None, most=None):
         self.most = entry_max() if most is None else most
@@ -1693,6 +1696,7 @@ class _Scan:
         self.top = {}
         self.found = []
         self.big = 0              # entries past `most`, never read
+        self.over = False         # one of them names the folder `tag` names
 
     def feed(self, b):
         n = len(b)
@@ -1740,8 +1744,19 @@ class _Scan:
         k, blank = _unlaid(b, start, end, was, None, 0)
         self.blank = blank
         if cn + k > self.most:
-            self.cn = -1
-            return
+            named = _member_str(cap, cn, b"folder") if self.what == "entry" else None
+            if self.what == "entry" and named is None and self.only is None \
+                    and self.keep is not None and not self.naming:
+                self._naming()              # its folder decides whether it is the one asked for
+                if self.drop:
+                    return
+                cn = self.cn
+            else:
+                if self.what == "entry" and (self.only is not None or (
+                        named is not None and b'"' + named + b'"' == self.tag)):
+                    self.over = True        # the entry asked for: named so, or the one `only` holds
+                self.cn = -1
+                return
         if cn + k > len(cap) and self.what == "entry":
             # an entry that names another folder is never parsed, so it is
             # never held past the buffer it filled, nor one not yet named
@@ -2045,6 +2060,9 @@ class EntryRead:
         scan, self._scan = self._scan, None
         index, signed = scan.finish(self.src)
         missed = scan.missed if scan.only is None and not scan.found else None
+        if scan.over and not scan.found:
+            raise InstallError(TOO_BIG, "%s: its entry for %s is larger than the %d bytes this "
+                               "console reads of one" % (self.src, self._wants[0].decode(), scan.most))
         scan = None
         if missed is not None:
             index = None

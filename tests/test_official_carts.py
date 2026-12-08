@@ -444,6 +444,29 @@ def test_moybyte_island_installs_from_its_release_as_it_is_committed(tmp_path, k
             assert f.read() == (src / n).read_bytes(), n
 
 
+def test_moybyte_island_on_a_c3_and_on_a_console_before_level_2(tmp_path, keys, monkeypatch):
+    """A C3's Python heap reads at most ENTRY_MAX of one entry, and the
+    island's (about 200 files, each one's size and sha256) is past it: the
+    read refuses it with why (TOO_BIG), never as a cart the index lacks. A
+    console at API level 1 lists it as needing a newer firmware."""
+    folder = "moybyte.moybyte_island.moy"
+    digest, routes = _release(tmp_path)
+    monkeypatch.setattr(ci, "page_want", lambda: digest)
+    most = ci.entry_max
+    monkeypatch.setattr(ci, "entry_max", lambda: ci.ENTRY_MAX)
+    read = ci.EntryRead(MemNet(routes), OWN, folder, "moybyte.moybyte_island", OWN)
+    with pytest.raises(ci.InstallError) as got:
+        while read.step():
+            pass
+    assert got.value.text == ci.TOO_BIG and folder in got.value.detail
+    monkeypatch.setattr(ci, "entry_max", most)
+    c, = [c for c in ci.parse_index(routes[OWN], OWN, OWN) if c["folder"] == folder]
+    assert c["moybyte"]["api"] == moy_store_base.API_LEVEL == 2
+    assert ci.newer_why(c) is None
+    monkeypatch.setattr(moy_store_base, "API_LEVEL", 1)
+    assert "API level 2" in ci.newer_why(c)
+
+
 def _rows(root, carts):
     rec = ci.load_record(root)
     out = {}
