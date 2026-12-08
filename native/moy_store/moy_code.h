@@ -90,10 +90,17 @@ typedef struct {
 } moy_code_ext_t;
 
 // The area as the store's volume has it: false when there is none (no
-// mounted kernel volume, a store that fills its partition, or a partition
-// the mapping does not reach). `lo` and `hi` are byte offsets in the
-// partition; `map` is the partition through the cache.
+// mounted kernel volume, a store an older image formatted to the partition's
+// end, or a partition the mapping does not reach). `lo` and `hi` are byte
+// offsets in the partition; `map` is the partition through the cache. The
+// area's last sector is never LittleFS's (moy_code_room), so a store made
+// with an area keeps one however full it grows.
 bool moy_code_area(uint32_t *lo, uint32_t *hi, const uint8_t **map);
+
+// Whether the store has an area, its volume mounted first where nothing has
+// yet (the recovery floor's update runs with no VM): what an image's layout
+// adds to its partition table's (native/moy_net/moy_ota.h, THE LAYOUT).
+bool moy_code_exists(void);
 
 // Each live extent, bottom up, to `fn`; stops at a nonzero return.
 int moy_code_each(int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx);
@@ -137,12 +144,13 @@ bool moy_code_mapped(const void *p, size_t n);
 // the area's that no live or held extent holds. `used` is lfs2_fs_size's.
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used);
 // ...and the volume's size as the store reports it: every block no live or
-// held extent holds.
+// held extent holds, but the area's last sector.
 uint32_t moy_code_size_blocks(lfs2_t *l);
 
 // Room for the kernel's LittleFS after a call answered NOSPC: grows it over
-// the area's free bottom, dropping the unheld extents in its way. True when it
-// grew, and the call may be made again. False for any other instance.
+// the area's free bottom, dropping the unheld extents in its way, and never
+// over the area's last sector. True when it grew, and the call may be made
+// again. False for any other instance.
 bool moy_code_room(lfs2_t *l);
 
 // The store's littlefs calls that may run out of room, each made again after
@@ -176,6 +184,9 @@ typedef struct {
     uint32_t blocks;                        // the partition's
 } moy_kvol_raw_t;
 bool moy_kvol_raw(moy_kvol_raw_t *out);
+// The kernel's volume, mounted at the first ask on a board: false where it
+// is not (no partition, a store that does not mount, an image with none).
+bool moy_kvol_up(void);
 int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n);
 int moy_kvol_erase(uint32_t at, uint32_t n);
 

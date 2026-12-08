@@ -143,7 +143,7 @@ _SIGS = (
      _I),
     ("moy_ota_check", [_P, _P, _I, ctypes.POINTER(ctypes.c_void_p), _PZ], _I),
     ("moy_ota_trust", [ctypes.c_void_p, _I], None),
-    ("moy_ota_layout_of", [_P, _Z, ctypes.c_void_p], _I),
+    ("moy_ota_layout_of", [_P, _Z, _I, ctypes.c_void_p], _I),
     ("moy_ota_error", [], _P),
     ("moy_ota_dl_begin", [_P, ctypes.c_uint32, _P, _I], _I),
     ("moy_ota_dl_step", [ctypes.c_uint32], _I),
@@ -721,11 +721,12 @@ def ota_check(url, board, require_sig):
     return (rc, _ota_err() if rc < 0 else None)
 
 
-def _layout_of(table):
-    """moy_ota_layout_of: a partition table's layout id, or None."""
+def _layout_of(table, area=False):
+    """moy_ota_layout_of: a partition table's layout id, with a code area or
+    without, or None."""
     t = _bytes(table)
     out = ctypes.create_string_buffer(17)
-    if _lib().moy_ota_layout_of(t, len(t), out) != 0:
+    if _lib().moy_ota_layout_of(t, len(t), 1 if area else 0, out) != 0:
         return None
     return out.value.decode("ascii")
 
@@ -816,12 +817,14 @@ def _slot_reset(cap=4 << 20, room=0xFFFFFFFF):
         d, "moy_slot_host_booted")), 0, 16)
 
 
-def _table(data=b""):
-    """The host's running partition table: `data`, b"" for none."""
+def _table(data=b"", area=False):
+    """The host's running partition table: `data`, b"" for none; and whether
+    its store has a code area."""
     d = _lib()
     buf = (ctypes.c_uint8 * 0xC00).in_dll(d, "moy_table_host")
     ctypes.memmove(buf, data, min(len(data), 0xC00))
     ctypes.c_uint32.in_dll(d, "moy_table_host_n").value = min(len(data), 0xC00)
+    ctypes.c_uint32.in_dll(d, "moy_store_host_area").value = 1 if area else 0
 
 
 def _link(ip=None):

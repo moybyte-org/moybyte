@@ -112,19 +112,25 @@ enum {
     MOY_OTA_ERR = -1,           // the reason is moy_ota_error()
 };
 
-// THE LAYOUT: what an image needs of the flash that an OTA cannot carry, its
-// partition table. Its id is the first 8 bytes of the SHA-256 over the
-// table's entries (the 32-byte rows that open with ESP_PARTITION_MAGIC, up to
-// the first that does not), as 16 lowercase hex: tools/ota_layout.py's
-// layout_of, which the build stamps into ota_build.json and the publisher
-// into the manifest (`layout`, unsigned: it can only refuse an install).
+// THE LAYOUT: what an image needs of the flash that an OTA cannot carry: its
+// partition table, and a store with a code area (native/moy_store/code_area.md),
+// which only a new store has. Its id is the first 8 bytes of the SHA-256 over
+// the table's entries (the 32-byte rows that open with ESP_PARTITION_MAGIC, up
+// to the first that does not) and then, for an area, MOY_OTA_AREA_ROW, as 16
+// lowercase hex: tools/ota_layout.py's layout_of, which the build stamps into
+// ota_build.json (an area where board.toml declares `code_kib`) and the
+// publisher into the manifest (`layout`, unsigned: it can only refuse an
+// install).
 #define MOY_OTA_LAYOUT_HEX 16
 #define MOY_OTA_TABLE_ROW 32
 #define MOY_OTA_TABLE_MAX 0xC00
-// The id of `n` bytes of a table into `out`: 0, or -1 for no entry.
-int moy_ota_layout_of(const uint8_t *table, size_t n, char out[MOY_OTA_LAYOUT_HEX + 1]);
-// The running table's id: 0, or -1 where the board cannot read one (absence:
-// nothing is compared).
+#define MOY_OTA_AREA_ROW "moybyte code area"     // zero-padded to a row
+// The id of `n` bytes of a table, with a code area or without, into `out`:
+// 0, or -1 for no entry.
+int moy_ota_layout_of(const uint8_t *table, size_t n, int area,
+                      char out[MOY_OTA_LAYOUT_HEX + 1]);
+// The running table's id, with the area where the store has one: 0, or -1
+// where the board cannot read its table (absence: nothing is compared).
 int moy_ota_layout(char out[MOY_OTA_LAYOUT_HEX + 1]);
 // What a judged manifest needs of this board: OK (it installs over the air),
 // FRESH (its `layout` is not `running`: a cable install, and the store
@@ -344,6 +350,9 @@ void moy_slot_abort(void);
 // board cannot read it).
 int moy_slot_exists(void);
 int moy_table_read(uint32_t at, void *p, size_t n);
+// Whether the board's store has a code area (moy_code.h's moy_code_exists): 1
+// or 0, and 0 where the image has no store.
+int moy_store_area(void);
 
 // The companion radio's sink and its version, where the image has one
 // (native/p4/moy_c6): 0, or an ESP error.

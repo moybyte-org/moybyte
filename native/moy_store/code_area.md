@@ -8,6 +8,19 @@ issue 81 holds the measurements and what is open. The Python tier on the
 consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`);
 Lua, C and AOT take the same area next, in the owner's order.
 
+**Decided 2026-12-08 (owner).**
+
+- The area's cost over frozen code is small enough to move the seven shell
+  apps out of the firmware into carts. Shaving its per-function records is
+  later work.
+- Every board takes an image with an area by cable (section 1).
+- Official apps ship their source as the main file (`main.py`) with the
+  compiled code beside it (section 3), so they stay editable and an older
+  console runs the source.
+- Machine code from flash comes after Lua (Python's native code, C modules,
+  WAMR's XIP AOT), starting from the spike on native code in an `.mpy`
+  (section 5).
+
 ## 1. Where it sits: one partition, LittleFS at the front
 
 The internal store is LittleFS straight on the "vfs" partition, which the
@@ -44,9 +57,17 @@ new kernel formatted.
 **What a store from an older image has.** Its LittleFS fills the partition,
 so it has no area, and every compiled cart runs from RAM (section 4). The area
 appears when the store is made new: a cable flash that erases it, or the
-website's install. Whether an image that moves the shell's apps out of the
-firmware should ask such a board for a cable install (#86 step 6) is the
-owner's call, on issue 81.
+website's install. So an image with an area is a different LAYOUT for such a
+board (`tools/ota_layout.py`): its id hashes, after the partition table, one
+record saying the store has an area, which the build adds when the board
+declares `code_kib` and the kernel adds when its store has one
+(`moy_ota_layout`). A board whose store has none is offered the cable
+install (#86 step 6), never an update that leaves it without an area; a board
+already on an area updates over the air. The record says only that an area
+exists, not its size: a store keeps the room it was made with, and a new
+`code_kib` changes only a new store. The area keeps its last sector from
+LittleFS's growth, so a store full to the end still has one and reads as the
+layout it was made with.
 
 **The 32 MB Waveshare P4 (decided 2026-12-08: it keeps no area until its
 table changes).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,

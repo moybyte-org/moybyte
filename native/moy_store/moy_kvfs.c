@@ -921,6 +921,14 @@ bool moy_kvol_raw(moy_kvol_raw_t *out) {
     return true;
 }
 
+bool moy_kvol_up(void) {
+    #if MOY_KVFS_FLASH
+    return moy_kvol_lfs() != NULL;
+    #else
+    return s_kv != NULL && s_kv->err == 0;
+    #endif
+}
+
 int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
     if (s_kv == NULL || at + n > s_kv->blocks * 4096u) {
         return -MP_EINVAL;
@@ -957,6 +965,9 @@ int moy_kvol_erase(uint32_t at, uint32_t n) {
 #include "moy_code.h"
 bool moy_kvol_raw(moy_kvol_raw_t *out) {
     (void)out;
+    return false;
+}
+bool moy_kvol_up(void) {
     return false;
 }
 int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {

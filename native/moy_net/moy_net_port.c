@@ -954,6 +954,17 @@ int moy_table_read(uint32_t at, void *p, size_t n) {
     return esp_flash_read(NULL, p, ESP_PARTITION_TABLE_OFFSET + at, n) == ESP_OK ? 0 : -EIO;
 }
 
+#if __has_include("moy_code.h")
+#include "moy_code.h"
+#else
+bool moy_code_exists(void);
+#endif
+#pragma weak moy_code_exists
+
+int moy_store_area(void) {
+    return moy_code_exists != NULL && moy_code_exists();
+}
+
 #elif MOY_NET_POSIX
 #include <netdb.h>
 
@@ -1108,10 +1119,12 @@ void moy_slot_abort(void) {
     s_closed = 0;
 }
 
-// A host with a slot of 0 bytes has none (a one-slot board's), and its
-// partition table is `moy_table_host_n` bytes the tests write (0: none).
+// A host with a slot of 0 bytes has none (a one-slot board's), its
+// partition table is `moy_table_host_n` bytes the tests write (0: none), and
+// its store has a code area where they set `moy_store_host_area`.
 uint8_t moy_table_host[MOY_OTA_TABLE_MAX];
 uint32_t moy_table_host_n;
+uint32_t moy_store_host_area;
 
 int moy_slot_exists(void) {
     return moy_slot_host_cap != 0;
@@ -1123,6 +1136,10 @@ int moy_table_read(uint32_t at, void *p, size_t n) {
     }
     memcpy(p, moy_table_host + at, n);
     return 0;
+}
+
+int moy_store_area(void) {
+    return moy_store_host_area != 0;
 }
 #endif
 

@@ -112,6 +112,10 @@ int moy_table_read(uint32_t at, void *p, size_t n) {
     return -2;
 }
 
+int moy_store_area(void) {
+    return 0;
+}
+
 int moy_udp_listen(uint16_t port) {
     (void)port;
     return -98;

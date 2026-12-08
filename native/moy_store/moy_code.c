@@ -82,6 +82,11 @@ bool moy_code_area(uint32_t *lo, uint32_t *hi, const uint8_t **map) {
     return true;
 }
 
+bool moy_code_exists(void) {
+    area_t a;
+    return moy_kvol_up() && area_of(&a);
+}
+
 static bool pinned(uint32_t at) {
     for (int i = 0; i < MOY_CODE_PINS; i++) {
         if (s_pins[i] == at) {
@@ -416,7 +421,8 @@ uint32_t moy_code_size_blocks(lfs2_t *l) {
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
-    return a.raw.blocks - f.held / MOY_CODE_SECTOR;
+    // an extent at the very top holds the area's last sector, else it is spare
+    return a.raw.blocks - f.held / MOY_CODE_SECTOR - (f.top == a.hi ? 0u : 1u);
 }
 
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
@@ -446,9 +452,16 @@ bool moy_code_room(lfs2_t *l) {
             return false;
         }
     }
+    // the area's last sector stays: the mark that the store was made with one
     uint32_t to = a.lo + GROW_STEP * MOY_CODE_SECTOR;
     if (to > f.bottom) {
         to = f.bottom;
+    }
+    if (to > a.hi - MOY_CODE_SECTOR) {
+        to = a.hi - MOY_CODE_SECTOR;
+    }
+    if (to <= a.lo) {
+        return false;
     }
     // The allocator forgets its window (littlefs's lfs2_alloc_drop), before
     // the grow's own commit and after it: a call that ran out left it spent,

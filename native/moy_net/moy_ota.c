@@ -678,7 +678,17 @@ static void layout_hex(moy_sha256_t *s, char *out) {
     out[MOY_OTA_LAYOUT_HEX] = '\0';
 }
 
-int moy_ota_layout_of(const uint8_t *table, size_t n, char out[MOY_OTA_LAYOUT_HEX + 1]) {
+// The id's end: the area's row where there is one, then the hex.
+static void layout_end(moy_sha256_t *s, int area, char *out) {
+    if (area) {
+        uint8_t row[MOY_OTA_TABLE_ROW] = MOY_OTA_AREA_ROW;
+        moy_sha256_update(s, row, sizeof(row));
+    }
+    layout_hex(s, out);
+}
+
+int moy_ota_layout_of(const uint8_t *table, size_t n, int area,
+                      char out[MOY_OTA_LAYOUT_HEX + 1]) {
     moy_sha256_t s;
     moy_sha256_init(&s);
     size_t at = 0;
@@ -688,7 +698,7 @@ int moy_ota_layout_of(const uint8_t *table, size_t n, char out[MOY_OTA_LAYOUT_HE
     if (at == 0) {
         return -1;
     }
-    layout_hex(&s, out);
+    layout_end(&s, area, out);
     return 0;
 }
 
@@ -704,7 +714,7 @@ int moy_ota_layout(char out[MOY_OTA_LAYOUT_HEX + 1]) {
     if (at == 0) {
         return -1;
     }
-    layout_hex(&s, out);
+    layout_end(&s, moy_store_area(), out);
     return 0;
 }
 

@@ -117,7 +117,7 @@ print("SAME", all(open("/kv/f%d" % i, "rb").read() == blob for i in range(40)))
 print("STAT", os.statvfs("/kv")[2], moy_store.kvol()[2])
 ''')
     got = dict(ln.split(" ", 1) for ln in out)
-    assert got["SIZE"] == "4096"                    # the volume reports every block
+    assert got["SIZE"] == "4095"                    # every block but the area's last
     assert got["GREW"] == "True"
     assert got["SAME"] == "True"
     assert "'pin'" in got["KEPT"] and "'top'" in got["KEPT"]
@@ -148,6 +148,36 @@ print("READ", all(open("/kv/" + n, "rb").read() == blob for n in os.listdir("/kv
     assert got["NOSPC"] == "28"
     assert got["KEPT"] == "['held'] 4095"           # data wins over a cache, not over a run
     assert got["READ"] == "True"
+
+
+def test_a_store_full_to_its_end_keeps_the_areas_last_sector(tmp_path):
+    """The mark that the store was made with an area, which its OTA layout
+    reads (moy_ota.h, THE LAYOUT): LittleFS grows over every other sector."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code, os, vfs
+moy_store.kvol_load(None, 4090)            # six sectors of area, no extent
+vfs.mount(moy_store.KVfs(), "/kv")
+print("SIZE", os.statvfs("/kv")[2])
+blob = bytes(4096 * 2)
+try:
+    i = 0
+    while True:
+        with open("/kv/f%d" % i, "wb") as f:
+            f.write(blob)
+        i += 1
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("LFS", moy_store.kvol()[2])
+print("AREA", moy_code.area())
+one = moy_code.put(moy_code.PYTHON, "one", 1, b"o" * 10)
+print("PUT", one, os.statvfs("/kv")[2])
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["SIZE"] == "4095"
+    assert got["NOSPC"] == "28"
+    assert got["LFS"] == "4095"
+    assert got["AREA"] == "(%d, %d)" % (4095 * 4096, 4096 * 4096)
+    assert got["PUT"] == "%d 4095" % (4095 * 4096)  # the sector still takes an extent
 
 
 def test_a_compiled_main_runs_in_place_from_the_area_and_from_ram_without(tmp_path):

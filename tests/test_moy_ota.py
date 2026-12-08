@@ -1599,6 +1599,8 @@ def test_the_kernel_and_the_tool_agree_on_a_layout():
     import ota_layout
     for t in (TABLE, TABLE_GROWN, TABLE[:64]):
         assert nb._layout_of(t) == ota_layout.layout_of(t)
+        assert nb._layout_of(t, area=True) == ota_layout.layout_of(t, area=True)
+        assert ota_layout.layout_of(t, area=True) != ota_layout.layout_of(t)
     assert ota_layout.layout_of(TABLE) != ota_layout.layout_of(TABLE_GROWN)
     assert nb._layout_of(b"\xff" * 64) is None and ota_layout.layout_of(b"") is None
 
@@ -1612,6 +1614,23 @@ def test_another_layout_installs_by_cable_onto_a_fresh_store(layout_board):
     import ota_layout
     got = _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN))
     assert got == layout_board.mod.CABLE_FRESH == "fresh"
+
+
+def test_an_image_with_a_code_area_installs_by_cable_onto_a_store_without_one(layout_board):
+    """The same table, but the image's board declares a code area and this
+    store was made by an older image: only a new store has one (owner,
+    2026-12-08, native/moy_store/code_area.md)."""
+    import ota_layout
+    got = _cable_check(layout_board, layout=ota_layout.layout_of(TABLE, area=True))
+    assert got == layout_board.mod.CABLE_FRESH
+
+
+def test_a_store_with_a_code_area_takes_its_next_image_over_the_air(layout_board):
+    import ota_layout
+    nb._table(TABLE, area=True)
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE, area=True)) is None
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN, area=True)) \
+        == "fresh"
 
 
 def test_a_board_with_no_slot_installs_by_cable_and_keeps_its_store(layout_board):

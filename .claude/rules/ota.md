@@ -46,13 +46,16 @@ paths:
     keeps in NVS from its last address.
   - **An image OTA cannot carry is a CABLE INSTALL, said, never attempted**
     (owner, 2026-12-04, #86 step 6). An OTA writes an app slot and nothing
-    else, so a changed partition table (a slot resized, the store moved) or
-    a board with no slot has no migration: the board is reflashed by cable.
-    The build stamps the table it built into `ota_build.json` (`layout`,
-    `tools/ota_layout.py`), the publisher and the LAN mirror carry it into
-    the manifest, unsigned (it can only refuse), and the kernel's check
-    compares it with the table the board runs (`moy_ota_needs`): another
-    table is `MOY_OTA_FRESH` (a cable install, the store starts fresh), no
+    else, so a changed partition table (a slot resized, the store moved), a
+    code area on a store made without one (owner, 2026-12-08,
+    `native/moy_store/code_area.md`) or a board with no slot has no
+    migration: the board is reflashed by cable. The build stamps the table
+    it built, and whether its board declares an area, into `ota_build.json`
+    (`layout`, `tools/ota_layout.py`), the publisher and the LAN mirror
+    carry it into the manifest, unsigned (it can only refuse), and the
+    kernel's check compares it with the table the board runs and its
+    store's area (`moy_ota_needs`): another layout is `MOY_OTA_FRESH` (a
+    cable install, the store starts fresh), no
     slot `MOY_OTA_CABLE` (a cable install that keeps the store). A manifest
     without the field, or a board that cannot read its table, compares
     nothing. The offer is then a notice, never a download: the update screen's
