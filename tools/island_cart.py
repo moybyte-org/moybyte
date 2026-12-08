@@ -35,9 +35,9 @@ rect whole before it, a keyed one where the frame cleared the surface to its
 key and drew nothing in it. A circle outline is never circb, which is a
 different midpoint circle from the film's: up to RING wide it is an image,
 wider it is the lines whose Bresenham walks draw its pixels (runs of rects on
-a carried surface). An insert, an fx, a tint and an op the scene marks
-`accept` for a look not in ACCEPTED have no lowering: a shot holding one is
-left out, and `build` says which op.
+a carried surface). An fx, a tint and an op the scene marks `accept` for a
+look not in ACCEPTED have no lowering: a shot holding one is left out, and
+`build` says which op.
 
 An atlas is decoded at the first cut that needs it and held for the run: a
 Lua run's image(name) is memoised and nothing frees its pixels before the run
@@ -228,8 +228,7 @@ def _plain(o, shapes, dims):
                 for a, b in _arcs(o, dims)]
     if kind == "circle":
         return _as_image(o, shapes, dims)
-    raise Unlowerable({"insert": "a bake insert (its pixels come from a stream the cart has not)",
-                       "fx": "an effect the scene leaves undrawn",
+    raise Unlowerable({"fx": "an effect the scene leaves undrawn",
                        "tint": "a tint (each pixel under a mask mapped through a table)"}.get(kind, kind))
 
 

@@ -4,10 +4,9 @@ built into the cart, and played by the host's Player on the boards' Lua.
 
   * every frame the cart draws is the converter's replay of that frame, pixel
     for pixel, from its first shot through its cuts and back round the loop;
-  * a shot holding an op the cart's verbs cannot draw (Shot 01's bake inserts)
-    is left out, and the build says which op; the glass's shots (an accepted
-    overlay, their characters carried mirrored and keyed) and the drain
-    (images through a colour table) are played;
+  * every shot is played: the bake inserts (Shots 01, 08 and 09) as their
+    frames' images, the glass's shots (an accepted overlay, their characters
+    carried mirrored and keyed) and the drain (images through a colour table);
   * a circle outline wider than RING draws as lines whose pixels are the
     film's circle's, never libmoy's circb, which is another circle;
   * main.lua is the generic player with the build's tables filled in: the
@@ -23,13 +22,13 @@ import pytest
 from test_island_convert import _node
 from tools import island_cart, island_convert
 
-# A few frames of each shot the cart plays (the glass's shots with their mirrored, keyed characters, Shot 05
-# shaken and at rest, the drain through its table), and Shot 01, which it leaves out.
-PICK = {"shot01": [10], "shot02": [5, 30], "shot03": [20], "shot04": [30], "shot05": [20, 30, 31],
-        "shot06": [0, 10, 40], "shot07": [0, 6], "shot10": [2, 30], "shot11": [10, 25], "shot12": [10, 30],
-        "shot13": [10, 19, 25, 50, 70], "shot14": [5, 20, 40], "shot15": [10, 40], "shot16": [0, 2, 20]}
-PLAYS = ("shot02", "shot03", "shot04", "shot05", "shot06", "shot07", "shot10", "shot11", "shot12", "shot13",
-         "shot14", "shot15", "shot16")
+# A few frames of each shot (the bake inserts, the glass's shots with their mirrored, keyed characters, Shot 05
+# shaken and at rest, the drain through its table).
+PICK = {"shot01": [10, 11, 45, 80], "shot02": [5, 30], "shot03": [20], "shot04": [30], "shot05": [20, 30, 31],
+        "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [15, 16, 30], "shot09": [5, 6, 25], "shot10": [2, 30],
+        "shot11": [10, 25], "shot12": [10, 30], "shot13": [10, 19, 25, 50, 70], "shot14": [5, 20, 40],
+        "shot15": [10, 40], "shot16": [0, 2, 20]}
+PLAYS = tuple(sorted(PICK))
 
 
 @pytest.fixture(scope="module")
@@ -42,10 +41,9 @@ def built(tmp_path_factory):
     return scene, cart, island_cart.build(scene, cart)
 
 
-def test_the_shots_that_lower_are_played_and_the_rest_left_out_saying_why(built):
+def test_every_shot_is_played(built):
     _scene, cart, info = built
-    assert tuple(info["included"]) == PLAYS
-    assert list(info["left_out"]) == ["shot01"] and "insert" in info["left_out"]["shot01"]
+    assert tuple(info["included"]) == PLAYS and not info["left_out"]
     assert len(info["atlases"]) < 256
     assert sorted(os.listdir(os.path.join(cart, "images"))) == ["%s.moyimg" % n for n, _w, _h in info["atlases"]]
 

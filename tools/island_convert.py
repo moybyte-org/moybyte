@@ -21,7 +21,8 @@ the ordered things composed into each of its surfaces. This writes, into OUT:
                            prop (any other sprite cell, and art a function
                            draws whole), game (a piece of the game's
                            picture on a screen, CUT), art (an effect's pixels,
-                           TREATMENT, or a frame's shapes, BUDGET),
+                           TREATMENT, or a frame's shapes, BUDGET), bake (an
+                           insert's pixels in one frame, TREATMENT),
                            overlay (drawn over a picture in place of tints,
                            TINT), mask (where a tint applies, --tint).
   scene.json               per shot, its frames as draw lists, each held for
@@ -51,9 +52,6 @@ are buffers a `surf` op carries onto another surface):
   tint   {img, x, y, pal}             each pixel under the image's non-key
                                       pixels mapped through pal (NOT an op of
                                       the cart's set: only with --tint, TINT)
-  insert {name, rect, h}              a bake: the effect's pixels inside rect,
-                                      which a stream supplies (`effects` sizes
-                                      it); the replay takes them from the viewer
   fx     {name, n}                    an effect: n pixels the viewer writes
                                       that no op above draws (replay skips it)
 
@@ -62,14 +60,14 @@ one drawn unlike the film on purpose carries `accept`, the reason: "dither"
 (SCREEN_DITHER) or "glass" (TINT).
 
 --verify rebuilds every frame from scene.json and the images (the ops above,
-inserts from the viewer, fx skipped) and compares it with the viewer's own
-frame: per shot the frames that match exactly with no insert or tint showing,
-given the inserts, and given the tints too; the frames that differ only where
-an op marked accept draws (accepted difference); for the rest the pixels that
-differ, each laid to the effects whose writes it carries; the most draws and
-full-screen keyed draws in a frame; the large images (over LARGE px a side)
-the shot draws; and per art or insert effect its images and the bytes it
-would cost as a stream (report.json beside scene.json).
+fx skipped) and compares it with the viewer's own frame: per shot the frames
+that match exactly with no tint showing, and given the tints too; the frames
+that differ only where an op marked accept draws (accepted difference); for
+the rest the pixels that differ, each laid to the effects whose writes it
+carries; the most draws and full-screen keyed draws in a frame; the large
+images (over LARGE px a side) the shot draws; and per art or insert effect its
+images and the bytes it would cost as island_film's span-coded stream
+(report.json beside scene.json).
 """
 
 import argparse
@@ -255,8 +253,9 @@ def _crop(img):
 #   art     (DEFAULT: any effect not named here) its pixels, cut into clusters (CLUSTER), each a keyed image of
 #           its own ("art" kind; one image per distinct content, a piece of a larger one drawn through a
 #           src rect): static art drawn per pixel and small animations, a frame an image
-#   insert  a bake: the video-like or procedural region a stream supplies (its pixels at that point of
-#           the list), which the replay takes from the viewer; its cost is island_film's span-coded stream
+#   insert  a bake: the video-like or procedural region, its pixels at that point of the list one keyed
+#           image a frame over their box ("bake" kind; one image per distinct frame), which the cart draws
+#           whole only where a shot starts and otherwise only where its picture changed (tools/island_cart.py)
 #   fx      left an effect, the residual
 TREATMENT = (
     ("renderCloseView: the boot animation's picture", "insert"),
@@ -470,7 +469,7 @@ def _glass(shots, tr, images):
             for o in f["ops"]:
                 if o is over:
                     break
-                if o["op"] not in ("fx", "insert"):
+                if o["op"] != "fx":
                     rp.op(o)
             key, now, film = over["glass"], rp.surf[0], tr.pixels[over["frame"]]
             m0 = images[key[0][0][0]]
@@ -765,14 +764,14 @@ class _Arts:
     def __init__(self):
         self.ids, self.images, self.tags, self.ids_wh = {}, {}, Counter(), {}
 
-    def id(self, name, w, h, data):
+    def id(self, name, w, h, data, kind="art"):
         key = (w, h, data)
         if key not in self.ids:
             tag = "".join(ch if ch.isalnum() else "_" for ch in name.split(":")[-1].strip().lower())[:24].strip("_")
             self.tags[tag] += 1
             iid = "%s~%d" % (tag, self.tags[tag])
             self.ids[key] = iid
-            self.images[iid] = dict(kind="art", w=w, h=h, data=data, tag=tag)
+            self.images[iid] = dict(kind=kind, w=w, h=h, data=data, tag=tag)
             self.ids_wh[iid] = (w, h)
         return self.ids[key]
 
@@ -819,11 +818,17 @@ def _scene_ops(op, i, tr, crops, arts):
             w = tr.surfaces[op["s"]][0]
             return [{"op": "img", "s": op["s"], "kind": "art", "img": arts.id(name, cw, ch, data), "x": x, "y": y,
                      "sc": 1, "flip": 0, "fx": i} for x, y, cw, ch, data in _clusters(op["runs"], op["vals"], w)]
-        n = sum(op["runs"][1::2])
         if how == "insert":
-            return [{"op": "insert", "s": op["s"], "name": name, "rect": list(_box(op["runs"], tr.surfaces[op["s"]][0])),
-                     "h": op["h"], "fx": i, "n": n}]
-        return [{"op": "fx", "s": op["s"], "name": name, "fx": i, "n": n}]
+            W = tr.surfaces[op["s"]][0]
+            x, y, w, h = _box(op["runs"], W)
+            data, k = bytearray([KEY]) * (w * h), 0
+            for a, n in zip(op["runs"][0::2], op["runs"][1::2]):
+                for p in range(a, a + n):
+                    data[(p // W - y) * w + p % W - x] = op["vals"][k]
+                    k += 1
+            return [{"op": "img", "s": op["s"], "kind": "bake", "img": arts.id(name, w, h, bytes(data), "bake"),
+                     "x": x, "y": y, "sc": 1, "flip": 0, "fx": i}]
+        return [{"op": "fx", "s": op["s"], "name": name, "fx": i, "n": sum(op["runs"][1::2])}]
     if kind == "layer":
         cx, cy, cw, ch = crops[op["img"]]
         X0, Y0, X1, Y1 = op["rect"]
@@ -1025,9 +1030,8 @@ class Replay:
         return self._runs[k]
 
     def op(self, o, fx=None, bit=0):
-        """Draw the op o; an fx taints its pixels (the viewer's fx op `fx`) with `bit`, an insert writes
-        its pixels (`fx`'s values) tainted with `bit`, a tint taints what it maps with `bit`, as does an
-        image marked accept."""
+        """Draw the op o; an fx taints its pixels (the viewer's fx op `fx`) with `bit`, a tint taints what
+        it maps with `bit`, as does an image marked accept."""
         s, kind = o["s"], o["op"]
         self.clip = o.get("clip")
         if kind == "clear":
@@ -1062,17 +1066,6 @@ class Replay:
             self._tint(o, bit)
         elif kind == "surf":
             self._surf(o)
-        elif kind == "insert":
-            W = self.dims[s][0]
-            runs, k = [], 0
-            for a, ln in zip(fx["runs"][0::2], fx["runs"][1::2]):
-                runs.append((a % W, a // W, fx["vals"][k:k + ln]))
-                k += ln
-            self._put(s, _rows(runs, W))
-            tn = self.taint[s]
-            for a, ln in zip(fx["runs"][0::2], fx["runs"][1::2]):
-                for i in range(a, a + ln):
-                    tn[i] = bit
         elif kind == "fx":
             tn, n = self.taint[s], len(self.taint[s])
             for a, ln in zip(fx["runs"][0::2], fx["runs"][1::2]):
@@ -1136,18 +1129,6 @@ def _clip(runs, clip):
     return out
 
 
-def _rows(runs, w):
-    """runs [(x, y, bytes)] on a w-wide surface, each split where it wraps a row."""
-    out = []
-    for x, y, b in runs:
-        while x + len(b) > w:
-            out.append((x, y, b[:w - x]))
-            b, x, y = b[w - x:], 0, y + 1
-        if b:
-            out.append((x, y, b))
-    return out
-
-
 def _opaque(row, sc, key):
     """[(x, bytes)] of a row's runs of non-key pixels, scaled by sc."""
     out, i, n = [], 0, len(row)
@@ -1203,8 +1184,8 @@ def _disc(cx, cy, r):
                 yield cx + dx, cy + dy
 
 
-DRAWS = ("clear", "img", "rect", "line", "circle", "surf", "tint", "insert")
-IN_SET = ("clear", "img", "rect", "line", "circle", "surf", "insert")   # "tint" is not in the cart's set
+DRAWS = ("clear", "img", "rect", "line", "circle", "surf", "tint")
+IN_SET = ("clear", "img", "rect", "line", "circle", "surf")   # "tint" is not in the cart's set
 
 
 def _frame_cost(ops, doc):
@@ -1282,19 +1263,18 @@ def effects(doc, tr):
 
 
 def verify(out, tr):
-    """Per shot: {frames, exact (no effect, insert or tint shows), exact_inserts (only inserts show),
-    exact_tint (inserts and tints show), accepted [frames, pixels] (differing only where an op marked accept
+    """Per shot: {frames, exact (no effect or tint shows), exact_tint (tints show), accepted [frames, pixels] (differing only where an op marked accept
     drew), residual (the other pixels differing over the shot), causes {effect:
     pixels it is under}, frames_with {effect: frames it differs in}, variants {effect: distinct
     writes over the shot}, unattributed, draws (the most in a frame), full (the most full-screen keyed
     draws in a frame), large [count, bytes]} of the film rebuilt from `out` against the Trace's own
-    frames, inserts supplied from the Trace."""
+    frames."""
     rp = Replay(out)
     n = tr.w * tr.h
     report, k = {}, 0
     for shot in rp.doc["shots"]:
         rp.start()
-        bits, names, cat = {}, {}, {"insert": 0, "tint": 0, "accept": 0}
+        bits, names, cat = {}, {}, {"tint": 0, "accept": 0}
 
         def bit(name, kind):
             if name not in bits:
@@ -1306,7 +1286,7 @@ def verify(out, tr):
 
         def accept(o):
             return bit("accepted: " + o["accept"], "accept") if o.get("accept") else 0
-        res = {"frames": 0, "exact": 0, "exact_inserts": 0, "exact_tint": 0, "accepted": [0, 0], "residual": 0,
+        res = {"frames": 0, "exact": 0, "exact_tint": 0, "accepted": [0, 0], "residual": 0,
                "unattributed": 0,
                "causes": Counter(), "frames_with": Counter(), "draws": 0, "full": 0,
                "large": list(large_images(shot, rp.doc))}
@@ -1317,9 +1297,9 @@ def verify(out, tr):
             for _ in range(entry["hold"]):
                 fxs = [o for o in tr.frames[k]["ops"] if o["op"] == "fx"]
                 for o in entry["ops"]:
-                    if o["op"] in ("fx", "insert"):
+                    if o["op"] == "fx":
                         fx = fxs[o["fx"]]
-                        rp.op(o, fx, bit(("bake: " if o["op"] == "insert" else "") + o["name"], o["op"]))
+                        rp.op(o, fx, bit(o["name"], o["op"]))
                         looks[o["name"]].add(fx["h"])
                     elif o["op"] == "tint":
                         rp.op(o, None, bit("tint: " + o["pal"], "tint") | accept(o))
@@ -1331,8 +1311,7 @@ def verify(out, tr):
                     shows = 0
                     for t in rp.taint[0]:
                         shows |= t
-                    res["exact"] += not shows & (cat["insert"] | cat["tint"])
-                    res["exact_inserts"] += not shows & cat["tint"]
+                    res["exact"] += not shows & cat["tint"]
                     res["exact_tint"] += 1
                 else:
                     tn, here, pinned, before = rp.taint[0], Counter(), 0, res["residual"]
@@ -1387,17 +1366,17 @@ def main(argv):
               % (sid, sum(f["hold"] for f in shot["frames"]), len(shot["frames"]), kinds, large[sid]))
         if sid in report:
             r = report[sid]
-            print("  exact %d/%d, given the inserts %d, and the tint %d; accepted difference %d frames (%d px); "
-                  "residual %d px, unattributed %d" % (r["exact"], r["frames"], r["exact_inserts"], r["exact_tint"],
+            print("  exact %d/%d, given the tint %d; accepted difference %d frames (%d px); "
+                  "residual %d px, unattributed %d" % (r["exact"], r["frames"], r["exact_tint"],
                                                        *r["accepted"], r["residual"], r["unattributed"]))
             print("  draws a frame at most %d, full-screen keyed %d; large images %d (%d B)"
                   % (r["draws"], r["full"], *r["large"]))
             for name, px in r["causes"].most_common():
-                looks = r["variants"].get(name.split(": ", 1)[-1] if name.startswith(("bake: ", "tint: ")) else name, 0)
+                looks = r["variants"].get(name.split(": ", 1)[-1] if name.startswith("tint: ") else name, 0)
                 print("    %8d px in %3d frames, %3d looks  %s" % (px, r["frames_with"][name], looks, name))
         for e in costs:
             if e["shot"] == sid:
-                art = ", %d images (%d B)" % (e["images"], e["image_bytes"]) if e["how"] == "art" else ""
+                art = ", %d images (%d B)" % (e["images"], e["image_bytes"])
                 print("  %-6s %s: rect %s, %d frames, %d B as a stream%s"
                       % (e["how"], e["name"], e["rect"], e["frames"], e["stream"], art))
     print("film: " + ", ".join("%s %d (%d px, %d B)" % (kd, *v) for kd, v in sorted(tot.items()))

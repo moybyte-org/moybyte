@@ -17,8 +17,9 @@ inside a clip.
     columns, the game's picture is its pieces;
   * Shot 05's shaken frames draw the backdrop and glass of the frames at rest, the dither following the
     art, and differ from the film only where those draw (--screen-dither keeps the film's);
-  * every shot replays exactly given its bake inserts (a few frames of each
-    shot, the layers learned from those frames), with no tint: Shot 10's drain
+  * every shot replays exactly, its bake inserts as their frames' images (a
+    few frames of each shot, the layers learned from those frames), with no
+    tint: Shot 10's drain
     drawn again through its table, the inside view's screen glass an overlay
     that differs from the film only where it draws; with the film's tints kept
     (--tint), the glass and the drain replay exactly given those;
@@ -97,7 +98,7 @@ def test_a_frame_no_effect_shows_in_replays_exactly(converted):
         for _ in range(entry["hold"]):
             fxs = [o for o in tr.frames[k]["ops"] if o["op"] == "fx"]
             for o in entry["ops"]:
-                rp.op(o, fxs[o["fx"]], 1) if o["op"] in ("fx", "insert") else rp.op(o, None, 1)
+                rp.op(o, fxs[o["fx"]], 1) if o["op"] == "fx" else rp.op(o, None, 1)
             if not any(rp.taint[0]):
                 plain += 1
                 exact += rp.surf[0] == tr.pixels[k][:n]
@@ -165,7 +166,7 @@ def test_a_pattern_is_fillp_s():
 
 
 @pytest.mark.parametrize("shot", sorted(PICK))
-def test_the_shot_replays_exactly_given_its_inserts(picked, shot):
+def test_the_shot_replays_exactly(picked, shot):
     doc, report = picked[False]
     r = report[shot]
     assert r["frames"] == len(PICK[shot])
@@ -177,9 +178,8 @@ def test_the_shot_replays_exactly_given_its_inserts(picked, shot):
     if shot in GLASS:
         assert r["accepted"][0] == r["frames"] and "overlay" in kinds
     else:
-        assert r["exact_inserts"] == r["frames"] and "overlay" not in kinds
-    if shot in ("shot01", "shot08", "shot09"):
-        assert "insert" in ops and r["exact"] < r["frames"]
+        assert r["exact"] == r["frames"] and "overlay" not in kinds
+    assert ("bake" in kinds) == (shot in ("shot01", "shot08", "shot09"))
     if shot != "shot10":                # the drain's redraw through its table is up to 147 draws of its own
         assert r["draws"] <= island_convert.BUDGET
 
@@ -199,4 +199,4 @@ def test_the_film_s_tints_replay_exactly(picked, shot):
     r = report[shot]
     assert r["residual"] == 0 and r["unattributed"] == 0
     assert r["exact_tint"] + r["accepted"][0] == r["frames"] and "tint" in _ops(doc, shot)
-    assert r["exact_inserts"] < r["frames"]
+    assert r["exact"] < r["frames"]
