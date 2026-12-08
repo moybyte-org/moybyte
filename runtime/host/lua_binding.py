@@ -1,3 +1,10 @@
+# Map (grep -n a name to jump there):
+#   _lua_names     the verb names the C table binds, read from its source
+#   build          the host's one library, None with no C compiler
+#   _img_decode    a paint image decoded by the Python codec for the C side
+#   kernel         the audio sessions wired to the audio library
+#   HostLuaRun     one Lua run: open, tick, draw, its images and layers
+#   play_lib       the Player's library handle
 """The host's Lua run and the kernel's Player, by ctypes.
 
 CPython runs a Lua cart through the C a board runs, not a twin of it: the VM
