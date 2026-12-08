@@ -734,3 +734,45 @@ def test_a_host_runs_a_copys_cart_from_its_source(tmp_path):
     p = ws.run.player
     assert p.cart_error is None, p.cart_error
     assert ws.cart["src"] == src and p.code is None
+
+
+class _Compiler:
+    """moy_code as a board built with MOY_CODE_SAVE has it, its compile
+    returning what it is handed as the module's bytes."""
+
+    def __init__(self):
+        self.seen = []
+
+    def compile(self, text):
+        self.seen.append(text)
+        return b"M\x06\x00\x1f" + text.encode()
+
+
+def test_a_source_cart_saved_by_the_console_runs_its_copy_until_an_edit(tmp_path, monkeypatch):
+    """The #81 spike's save (code_area.save_copy): the board's compile of the
+    rewritten text goes beside main with the trailer the release writes, so
+    the store's load takes it as the current copy; an edit drops it."""
+    from runtime import code_area, moy_carts
+    fake = _Compiler()
+    monkeypatch.setattr(code_area, "_code", fake)
+    cart = tmp_path / "src.moy"
+    cart.mkdir()
+    src = "def _layout(w, h, fs):\n    pass\n"
+    (cart / "manifest.json").write_text(json.dumps({"title": "Copy", "id": "moybyte.copy",
+                                                     "version": 1, "main": "main.py"}))
+    (cart / "main.py").write_text(src)
+    loaded = moy_carts.load(str(cart))
+    assert code_area.saves() and loaded.get("mpy") is None
+    assert code_area.save_copy(loaded, src, "@native\n" + src)
+    assert fake.seen == ["@native\n" + src] and loaded["mpy"] == "main.mpy"
+    again = moy_carts.load(str(cart))
+    assert again["mpy"] == "main.mpy" and again["mpy_layout"] is True
+    assert not code_area.copy_native(again)          # the stand-in's header names no arch
+    assert moy_carts.save_code(again, src + "x = 1\n")[0] == moy_carts.SAVE_OK
+    assert not (cart / "main.mpy").exists() and moy_carts.load(str(cart)).get("mpy") is None
+
+
+def test_a_console_that_saves_nothing_leaves_the_source_alone(tmp_path):
+    from runtime import code_area
+    assert not code_area.saves()
+    assert not code_area.save_copy({"path": str(tmp_path), "main": "main.py"}, "x = 1\n")

@@ -112,6 +112,21 @@
 // its .mpy lies there. It needs no "romfs" partition: each extent is its own.
 #define MICROPY_VFS_ROM                     (1)
 
+// The console saves a source cart's compiled code (#81 spike, MOY_CODE_SAVE):
+// a cart run from its source is compiled by the board, saved as the compiled
+// copy beside its main (moy_code.compile, code_area.save_copy) and run from
+// the code area from then on. Saving needs the size and children of every
+// function the compiler makes (MICROPY_PERSISTENT_CODE_SAVE), kept on code
+// compiled in RAM alone (tools/patch_code_save.py), and it makes the native
+// emitter's code position-independent: qstrs through the module's table.
+// Off: a build turns it on (-DMOY_CODE_SAVE=1, or here) to try it.
+#ifndef MOY_CODE_SAVE
+#define MOY_CODE_SAVE                       (0)
+#endif
+#if MOY_CODE_SAVE
+#define MICROPY_PERSISTENT_CODE_SAVE        (1)
+#endif
+
 // The map-lookup cache, 128 -> 512 slots (384 bytes of .bss). One shared
 // uint8_t table hints where a key was last found in ANY map, and this console
 // runs a shell, a WM and a cart through it at once. Under REPR_C the stock

@@ -3,6 +3,9 @@
 #   wants           whether a cart runs compiled Python (a compiled cart, or a copy)
 #   runs            ...and whether this console runs it
 #   beside          whether a source main's compiled copy lies beside it
+#   saves           whether this console compiles a source cart and saves it
+#   copy_native     whether a cart's compiled copy holds machine code
+#   save_copy       a source cart compiled here and saved as its compiled copy
 #   signature       a compiled cart's code files' sizes and times, as one number
 #   installed       the live extent holding a cart's code at its signature, or None
 #   install         a compiled cart's code written into the area: the one writer
@@ -52,7 +55,7 @@ except ImportError:  # pragma: no cover -- every target ships binascii
 import os
 import sys
 
-from moy_fs import _read_bytes
+from moy_fs import _read_bytes, _write_bytes
 
 MAIN = "main.mpy"
 LIB = "lib"                         # a cart's modules: lib/*.mpy
@@ -125,6 +128,53 @@ def beside(cart):
     except OSError:
         return False
     return True
+
+
+def saves():
+    """Whether this console compiles a source cart's code itself and saves
+    it as the cart's compiled copy (`moy_code.compile`: a board built with
+    MOY_CODE_SAVE, #81 spike)."""
+    return _code is not None and hasattr(_code, "compile")
+
+
+def save_copy(cart, src, text=None):
+    """`cart`'s main, `src`, compiled by this board and saved as the compiled
+    copy beside it, naming `src` as main stands (the trailer
+    tools/mpy_cart.py writes): later runs run the copy from the area, and an
+    edit drops it (`moy_carts.drop_copy`). `text`: what is compiled in its
+    place, the Player's native rewrite of it. True when saved; False where
+    this console does not save, or the compile or the write fails, and the
+    run takes the source as it did."""
+    main = cart.get("main") or "main.py"
+    if (not saves() or not cart.get("path") or not main.endswith(".py")
+            or (cart.get("runtime") or "python") != "python"):
+        return False
+    import struct
+    raw = src.encode()
+    layout = src.startswith("def _layout(") or "\ndef _layout(" in src
+    try:
+        body = _code.compile(text if text is not None else src)
+        _write_bytes(cart["path"] + "/" + main[:-3] + ".mpy",
+                     body + struct.pack("<III", len(raw), _crc32(raw) & 0xFFFFFFFF,
+                                        1 if layout else 0) + b"MOYS")
+    except Exception as exc:  # noqa: BLE001 -- the source path runs instead
+        print("Moybyte code: %s not saved: %r" % (cart.get("id") or main, exc))
+        return False
+    cart["mpy"] = main[:-3] + ".mpy"
+    cart["mpy_layout"] = layout
+    return True
+
+
+def copy_native(cart):
+    """Whether `cart`'s compiled copy holds machine code: its `.mpy` header
+    names an architecture, as only a board's own save of the Player's native
+    rewrite does (`save_copy`); the release's copies are bytecode."""
+    try:
+        with open(cart["path"] + "/" + (cart.get("mpy") or MAIN), "rb") as f:
+            head = f.read(4)
+    except (OSError, KeyError, TypeError):
+        return False
+    return len(head) > 2 and head[2] != 0
 
 
 def runs(cart):

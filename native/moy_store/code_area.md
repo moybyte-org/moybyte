@@ -211,6 +211,27 @@ this tier. A user's own cart in the dev loop is source and runs from source,
 compiled in RAM as it always was; publishing it through the store is what
 compiles it.
 
+**A console that saves its own compiles** (`MOY_CODE_SAVE`, a board's
+`mpconfigboard.h`: the T-Deck's carries it, off; the spike of 2026-12-08,
+its numbers on issue 81)
+compiles a source cart at its first run, the Player's native rewrite as it
+always does, and saves the result as the compiled copy beside main
+(`moy_code.compile`, `code_area.save_copy`), with the trailer the release
+writes; that run and every later one run the copy from the area, and an
+edit drops it as it drops the release's. Saving needs each compiled
+function's size and children (`MICROPY_PERSISTENT_CODE_SAVE`), which stock
+MicroPython also writes into every frozen function's record: 215,968 B on
+the T-Deck, past its slot. `tools/patch_code_save.py` keeps them on code
+compiled in RAM alone, and the option costs the image 3,104 B. The option
+also makes the native emitter's code position-independent (its qstrs
+through the module's table), on every compile. The copy holds this chip's
+machine code: on another chip's console the loader refuses it
+("incompatible .mpy arch", `py/persistentcode.c`) and the run shows that
+error rather than taking the source. Its machine code also calls this
+firmware's `mp_fun_table` by index, which Moybyte's MicroPython patches
+extend, and neither the trailer nor the extent's signature names the
+firmware, so a copy outlives an update that moves the table.
+
 **What is stored.** One extent a cart: a ROMFS image (MicroPython's
 `extmod/vfs_rom.c` format, `code_area.romfs`) of its `.mpy` files, filed under
 the cart's id and a signature of the files' names, sizes and times and the

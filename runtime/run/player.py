@@ -659,6 +659,12 @@ class Player(PlayerDiag):
         decorator lines inserted at-or-before it. Identity when the cart ran the
         pristine bytecode path."""
         ins = self._native_ins
+        if ins is None and line is not None and NATIVE_CARTS and self.run.project is not None:
+            # A copy this console saved from the rewrite (code_area.save_copy)
+            # names the rewrite's lines, which the current source gives again.
+            cart = self.run.project.cart
+            if _carts.compiled_copy(cart) and _code_area.copy_native(cart):
+                ins = self._native_ins = _nativize(_carts.source_text(cart))[1]
         if line is None or not ins:
             return line
         n = 0
@@ -1112,8 +1118,11 @@ class Player(PlayerDiag):
         # its code runs from the code area in place, or is read in
         # (code_area.run). A console that runs no .mpy reads the source.
         mpy = _compiled(cart) or _code_area.runs(cart)
+        self._native_ins = None
         if not mpy and src is None:
             src = _carts.source_text(cart)
+        if not mpy and src is not None and _code_area.saves():
+            mpy = self._save_copy(project, src, ns)
         if mpy:
             code, t_compile_native, _ckey, _csig = None, 0, None, None
         else:
@@ -1692,6 +1701,31 @@ class Player(PlayerDiag):
                       % (project.cart.get("title") or _ckey, self._native_fail))
         t_compile_native = _ticks_diff(_ticks_ms(), t3)
         return code, t_compile_native, _ckey, _csig
+
+    def _save_copy(self, project, src, ns):
+        """A source run on a console that saves its compiles (#81 spike,
+        code_area.save_copy): the source compiled here, the native rewrite
+        first and its bytecode where the emitter refuses it, as
+        `_compile_python` compiles, and saved as the cart's compiled copy,
+        which this run and every later one runs from the code area. False
+        when nothing was saved, and the run compiles its source as before."""
+        procs = getattr(self.ws, "procs", None)
+        alone = procs is None or not procs.list
+        self._native_ins = None
+        self._native_fail = None
+        ok = False
+        if NATIVE_CARTS:
+            if alone:
+                _CODE_CACHE.clear()
+                _free_native_code()
+            text, ins = _nativize(src)
+            ns["micropython"] = _micropython
+            ok = _code_area.save_copy(project.cart, src, text)
+            if alone:
+                _free_native_code()     # the compile's own machine code, never run
+            if ok:
+                self._native_ins = ins
+        return ok or _code_area.save_copy(project.cart, src)
 
     def _loop_dt(self, dt):
         """The dt an UNPACED tick gets: the loop's own for a tool/app, and for

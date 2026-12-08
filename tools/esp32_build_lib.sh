@@ -397,6 +397,16 @@ moybyte_patch_native_code_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
+# A board built with MOY_CODE_SAVE (#81 spike) saves its compiles with the
+# save fields on RAM-compiled code alone, its frozen code's records as they
+# were. tools/patch_code_save.py is the patch and why; all-or-nothing,
+# idempotent, inert where MOY_CODE_SAVE is not defined. After
+# moybyte_patch_native_lines, whose text it edits.
+moybyte_patch_code_save() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_code_save.py" "${MPY_DIR}" || exit 1
+}
+
 # A P4's I-caches let go of each new native function's range before it runs:
 # the code runs from the gc block the emitter assembled it in, which other
 # code may have run from. tools/patch_native_code_icache.py is the patch and
