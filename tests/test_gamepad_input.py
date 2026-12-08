@@ -48,8 +48,7 @@ def _lib():
     lib.moy_hidrep_decode.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
                                       ctypes.POINTER(_In)]
     lib.moy_hidrep_decode.restype = ctypes.c_bool
-    lib.moy_hidpad_held.argtypes = [ctypes.POINTER(_In), ctypes.c_uint8,
-                                    ctypes.POINTER(ctypes.c_uint8)]
+    lib.moy_hidpad_held.argtypes = [ctypes.POINTER(_In), ctypes.c_uint8]
     lib.moy_hidpad_held.restype = ctypes.c_uint32
     lib.moy_hidpad_layout.argtypes = [ctypes.c_uint16, ctypes.c_uint16]
     lib.moy_hidpad_layout.restype = ctypes.c_uint8
@@ -76,10 +75,10 @@ def _names(bits):
 
 
 def held(o, layout=ANDROID):
-    """The console's names a decoded report holds, and its shoulders."""
-    sh = ctypes.c_uint8()
-    bits = _lib().moy_hidpad_held(ctypes.byref(o), layout, ctypes.byref(sh))
-    return _names(bits), {n for b, n in ((1, "L"), (2, "R")) if sh.value & b}
+    """The console's names a decoded report holds, and its shoulders (the
+    `l` and `r` buttons) apart."""
+    names = _names(_lib().moy_hidpad_held(ctypes.byref(o), layout))
+    return names - {"l", "r"}, {n.upper() for n in names & {"l", "r"}}
 
 
 # -- the reports, built as each pad lays them out ---------------------------------------
@@ -328,39 +327,24 @@ def test_two_pads_are_two_sources_and_an_unplugged_one_lets_go(con):
     assert N.pads() == 3
 
 
-def test_the_shoulders_type_the_tab_keys_and_in_a_field_press_ctrl_pgup_and_pgdn(con):
+def test_the_shoulders_are_the_l_and_r_buttons_and_type_nothing(con):
+    """THE PAD's shoulders are `l` and `r` (the router makes them the tab
+    keys outside a game, `_tab_key`), in a game and a field alike: no key is
+    typed for them."""
     table = con
     _plug_pad(5, _fix("dualshock4_usb.bin"))
-    N.sim_hid_in(5, 0, ds4(buttons=1 << 4))                     # L1
-    _frame(table)
-    assert table.last_key == ord("q")
-    N.sim_hid_in(5, 0, ds4())
-    _frame(table)
-    N.sim_hid_in(5, 0, ds4(buttons=1 << 5))                     # R1
-    _frame(table)
-    assert table.last_key == ord("e")
-    N.sim_hid_in(5, 0, ds4())
-    _frame(table)
-    _frame(table)
-    table.cart_keys = True                                      # a game's: nothing
-    N.sim_hid_in(5, 0, ds4(buttons=1 << 4))
-    _frame(table)
-    assert table.last_key == 0
-    N.sim_hid_in(5, 0, ds4())
-    _frame(table)
-    table.cart_keys = False
-    table.text_mode = True                                      # a field's: no letter typed
-    for bit, code in ((4, mi.KEY_PGUP), (5, mi.KEY_PGDN)):
-        N.sim_hid_in(5, 0, ds4(buttons=1 << bit))
-        _frame(table)
-        assert table.typed == 0
-        assert table.key_event == code | mi.CTRL << mi.MODS_AT
-        N.sim_hid_in(5, 0, ds4())
-        _frame(table)
-    table.text_mode = False
+    for cart, text in ((False, False), (True, False), (False, True)):
+        table.cart_keys, table.text_mode = cart, text
+        for bit, name in ((4, "l"), (5, "r")):
+            N.sim_hid_in(5, 0, ds4(buttons=1 << bit))
+            _frame(table)
+            assert table.pressed(name) and table.typed == 0 and table.last_key == 0
+            N.sim_hid_in(5, 0, ds4())
+            _frame(table)
+    table.cart_keys = table.text_mode = False
 
 
-def test_in_a_game_start_held_with_a_shoulder_still_types_its_tab_key(con):
+def test_in_a_game_start_held_with_a_shoulder_holds_both(con):
     # Start with L or R steps the screens (runtime/shell/screens.py), a game
     # playing or not
     table = con
@@ -370,7 +354,7 @@ def test_in_a_game_start_held_with_a_shoulder_still_types_its_tab_key(con):
     _frame(table)
     N.sim_hid_in(5, 0, ds4(buttons=(1 << 9) | (1 << 5)))        # ... and R1
     _frame(table)
-    assert table.held("start") and table.last_key == ord("e")
+    assert table.held("start") and table.pressed("r")
     N.sim_hid_in(5, 0, ds4())
     _frame(table)
     table.cart_keys = False
@@ -505,7 +489,7 @@ def test_a_ble_pads_map_is_read_once_its_link_is_encrypted():
     m.notify(3, 5, xbox(buttons=1 << 6)[1:])                     # LB
     m.frame()
     table.begin_frame()
-    assert src.held_names() == set() and table.last_key == ord("q")
+    assert src.held_names() == {"l"} and table.last_key == 0
 
 
 def test_a_map_refused_before_encryption_is_read_again_once_it_is():

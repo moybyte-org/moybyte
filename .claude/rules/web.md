@@ -107,10 +107,10 @@ nor those docs will warn you about:
   source, `gamepad`, which joins the console's inputs as the `pad` kind
   while one is connected (`web_boot._gamepad`, `Workstation.input_joined`),
   so its focus and its hints show from the moment it connects. So the
-  browser's table is the boards' sixteen-name `InputTable`, never the
-  simulator's eight: X, Y, Select and Start reach the shell as a board's
-  do, and the shoulders type Q and E, the T-Deck's L and R (none while a
-  field takes text or a game owns the keys). **A browser shows a pad only
+  browser's table is the boards' eighteen-name `InputTable`, never the
+  simulator's eight: X, Y, Select, Start and the shoulders `l` and `r`
+  reach the shell as a board's do (the router makes the shoulders the tab
+  keys outside a game). **A browser shows a pad only
   to a secure context**: Firefox's `getGamepads()` answers none over plain
   HTTP, so a board-served page may see no pad where the site (https) and
   localhost do.

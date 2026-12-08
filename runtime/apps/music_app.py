@@ -19,9 +19,9 @@ design is docs/media/music_2026-11/README.md.
   * Now playing: the media card at its full density (the art, the title,
     the artist and the station, LIVE or a file's bar a tap seeks along, the
     transport, the volume meter between - and +), its keys the page's own
-    (Enter the focused button, Q E step, W S the volume, A D seek a file
-    SEEK_STEP seconds, M the list); on a handheld the strip over either
-    list's foot opens it;
+    (Enter the focused button, Q E step, the arrows the volume and seek a
+    file SEEK_STEP seconds, Back the list); on a handheld the strip over
+    either list's foot, and its Player button, open it;
   * on the desk one window: the Library's two places beside the table, the
     media card in one row across its foot.
 
@@ -1121,19 +1121,19 @@ ui.action("add", "Add", submit, when="!err", off="grey")
 ui.action("main", "{main_word}", main, when="playing", off="hide")
 ui.action("toggle", "{main_word}", main, when="playing", off="hide")     # Now playing's, focused
 ui.action("stop", "Stop", stop, when="playing", off="hide")
-ui.action("rewind", "Seek", back_seek, keys=("role:left", "a"), when="seekable && view=now",
+ui.action("rewind", "Seek", back_seek, keys=("role:left",), when="seekable && view=now",
           off="hide")
-ui.action("ahead", "Seek", ahead, keys=("role:right", "d"), when="seekable && view=now",
+ui.action("ahead", "Seek", ahead, keys=("role:right",), when="seekable && view=now",
           off="hide")
-ui.action("louder", "Volume", louder, keys=("role:up", "w"), when="playing && view=now", off="hide")
-ui.action("quieter", "Volume", quieter, keys=("role:down", "s"), when="playing && view=now",
+ui.action("louder", "Volume", louder, keys=("role:up",), when="playing && view=now", off="hide")
+ui.action("quieter", "Volume", quieter, keys=("role:down",), when="playing && view=now",
           off="hide")
-ui.action("player", "{view=now?List:Player}", player, keys=("m", "role:more"), when="playing",
-          off="hide")
-ui.action("prev", "Previous", prev, keys=("q",), when="playing && view=now", off="hide",
-          hint="{radio?Station:Song}")
-ui.action("next", "Next", next_, keys=("e",), when="playing && view=now", off="hide",
-          hint="{radio?Station:Song}")
+# its own button, the strip's (a pad's way to it); Back leaves it for the list
+ui.action("player", "{view=now?List:Player}", player, when="playing", off="hide")
+# , and . on a desk keyboard, off the console's tab keys; the T-Deck types
+# them under Sym, so the band names neither: the Now view's foot holds both
+ui.action("prev", "Previous", prev, keys=(",",), when="playing && view=now", off="hide", hint="")
+ui.action("next", "Next", next_, keys=(".",), when="playing && view=now", off="hide", hint="")
 ui.action("back_one", "Previous", prev, when="playing", off="hide")    # the desk card's, keyless
 ui.action("on_one", "Next", next_, when="playing", off="hide")
 ui.action("softer", "Quieter", quieter, when="playing", off="hide")
@@ -1241,6 +1241,7 @@ def build():
         with ui.foot(look="band", shown="playing && listing && !@desk"):
             with ui.row("strip", gap=0):
                 ui.canvas("strip", draw_strip, grow=True, h=34, pointer="strip_at")
+                ui.button("player", icon="music", label="", w=42)
                 ui.button("main", "tonal", icon="{main_icon}", label="", w=42)
 
 
@@ -1307,13 +1308,6 @@ class MusicAppLayer(uitree_app.app_layer("jukebox", "Music", build)):
 
     def has_page(self):
         return self.state().view in TITLES or super().has_page()
-
-    def cancel(self):
-        """The T-Deck's Mic in a field: Add a station cancelled."""
-        if self.state().view != "add":
-            return False
-        self.do(back)
-        return True
 
     def has_wifi(self):
         """Whether the radio can reach a network: a transport, and on a

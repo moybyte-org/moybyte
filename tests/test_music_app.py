@@ -304,12 +304,17 @@ def test_enter_on_add_a_station_types_into_its_address(tmp_path, face, desk):
     M.STREAM.stations = M.STATIONS
 
 
-def test_mic_cancels_add_a_station(tmp_path, face):
+def test_back_cancels_add_a_station(tmp_path, face):
     ws = build_ws(tmp_path)
     app = _app(ws)
     ws.spine.open_app(app)
     app.do(M.add_open)
-    assert ws.input_policy.cancel() and app.state().view == "radio"
+    drv = make_drv(ws)
+    drv.frame(1 / 30)
+    ws.input_policy.back()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert app.state().view == "radio"
 
 
 def test_back_leaves_and_the_stream_plays_on(tmp_path, face):
@@ -555,16 +560,16 @@ def test_now_playing_takes_its_own_keys_and_the_strip_opens_it(tmp_path, face):
     drv.touch_up()
     _settle(ws)
     assert app.state().view == "now"
-    for ch, want in (("w", 60), ("s", 50)):
-        drv.type_char(ord(ch))
+    drv.type_char(ord("w"))
+    _frames(drv)
+    assert face.n["volume"] == 50, "W is the console's (a T-Deck direction), never an app letter"
+    for button, want in (("up", 60), ("down", 50), ("up", 60)):
+        drv.press(button)
         _frames(drv)
         assert face.n["volume"] == want
-    drv.press("up")
+    drv.press("right")
     _frames(drv)
-    assert face.n["volume"] == 60
-    drv.type_char(ord("d"))
-    _frames(drv)
-    drv.type_char(ord("a"))
+    drv.press("left")
     _frames(drv)
     assert face.seeks == [60 + M.SEEK_STEP, 60]
     vx, vy, vw, vh = app.page_host().box("vol")
@@ -574,5 +579,8 @@ def test_now_playing_takes_its_own_keys_and_the_strip_opens_it(tmp_path, face):
     _frames(drv, 2)
     assert face.n["volume"] == 100
     drv.type_char(ord("m"))
+    _frames(drv)
+    assert app.state().view == "now", "List and Player are a button of their own, off M"
+    app.do(M.player)
     _frames(drv)
     assert app.state().view == "radio"

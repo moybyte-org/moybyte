@@ -223,11 +223,6 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
       {"type":"rdown"|"rup","x":..,"y":..} -> the right button (on_secondary)
       a "down" with "mods" says the modifiers held as it went down
       {"type":"key","code":<ascii>}  -> typed key (on_key)
-      {"type":"key",...,"src":"gamepad"} -> a key the pad presses (its
-                                        shoulders' Q and E) into that source,
-                                        Ctrl+PgUp or Ctrl+PgDn while a field
-                                        takes text (`pad_tab_key`); none while
-                                        a game owns the keys
       {"type":"gamepad","on":bool}   -> a gamepad connected, or the last one
                                         gone (on_gamepad)
       {"type":"esc"}                 -> Esc (on_esc): a menu closes, a page
@@ -311,11 +306,8 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
             elif t == "key":
                 code = ev.get("code")
                 src = ev.get("src")
-                if not (isinstance(code, int) and 0 <= code <= 0xFF):
+                if not (isinstance(code, int) and 0 <= code <= 0xFF) or src in PAD_SOURCES:
                     pass
-                elif src in PAD_SOURCES:
-                    if not getattr(input, "cart_keys", False):
-                        input.source(src).key(pad_tab_key(code, getattr(input, "text_mode", False)))
                 elif on_key is not None:
                     on_key(code)
             elif t == "gamepad":
@@ -382,17 +374,6 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
                     on_paste(text)
         except Exception:  # noqa: BLE001 -- one bad event must not drop the batch
             pass
-
-
-def pad_tab_key(code, text):
-    """The key a pad's shoulder presses for `code` (Q or E, which the page
-    sends): those, or where a text field has the keys and they would type,
-    Ctrl+PgUp or Ctrl+PgDn, which step tabs there too (THE PAD's
-    MOY_INPUT_TAB_KEY, native/moy_input/moy_input.h)."""
-    if not text or code not in (0x71, 0x65):
-        return code
-    return (moy_input.KEY_PGUP if code == 0x71 else moy_input.KEY_PGUP + 1) | (
-        moy_input.CTRL << moy_input.MODS_AT)
 
 
 def effective_input_kinds(ws):

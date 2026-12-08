@@ -64,8 +64,8 @@ class Layer:
     The INPUT PROTOCOL is what the console's input policy asks of the surface
     that holds the keys (runtime/shell/input_policy.py), each verb defaulted
     here: `ui_host` (the AppHost its pages draw through, which answers the
-    toolkit's half: a field's open edit types, Mic and back cancel it, back
-    dismisses a popover), `typing`, `cancel`, `back` and `has_page` (its own
+    toolkit's half: a field's open edit types, back cancels it and
+    dismisses a popover), `typing`, `back` and `has_page` (its own
     page step, after the toolkit's), `paste` (a paste from outside the
     console taken whole), `close` (leaving it, by any route),
     `page_title`, `ball_steps`, `step_tab` (Q and E: its tabs) and `context`
@@ -133,8 +133,8 @@ class Layer:
 
     def takes_char(self, ch):
         """Whether a key typing byte `ch` is the surface's own outside text:
-        an action of its page names it (`chars=`). Backspace is back
-        wherever no text is typed but on a surface that takes it
+        an action of its page names it (`chars=`). The T-Deck's Backspace
+        is back wherever no text is typed but on a surface that takes it
         (`InputRouter._backspace`): Calc's digit delete."""
         return False
 
@@ -144,15 +144,6 @@ class Layer:
         h = self.page_host()
         return h is not None and _ui_draw.app_typing(h.ctx)
 
-    def cancel(self):
-        """The host's cancel (the T-Deck's Mic) inside the surface: True where
-        it took it. By default a focused field's edit gives its draft back."""
-        h = self.page_host()
-        if h is not None and _ui_draw.app_cancel(h.ctx, True):
-            h.owed = True
-            return True
-        return False
-
     def back(self):
         """One page of the surface back, after the toolkit's step (a field's
         edit, a popover): True where it took it, False on its first page,
@@ -161,6 +152,13 @@ class Layer:
 
     def has_page(self):
         """Whether a page of its own is open, which `back` steps out of."""
+        return False
+
+    def dismiss(self):
+        """Esc in a text of its own (docs/input_review_2026-12.md §5.1 rule
+        4): drop the selection, else the text's focus, and keep what was
+        typed. True where it dropped one; False where nothing is focused,
+        and Esc is back (`InputPolicy.typed_escape`)."""
         return False
 
     def back_offered(self):
@@ -296,8 +294,19 @@ class _PlayerLayer(Layer):
 
     id = "desktop"
     domain = "game"
-    ESC_LEAVES = False
     KEYS_IDLE = True                  # `Player.handle_input` takes nothing: the cart reads its own keys
+
+    @property
+    def B_BACK(self):
+        """An app run as a cart takes B as back on its first page, as a
+        registered app does; a game's B is its own."""
+        return self.ws.run.player.is_app()
+
+    @property
+    def ESC_LEAVES(self):
+        """Esc on an app cart's first page leaves it; a game's Esc is its
+        own, but where it plays fullscreen (`InputPolicy.takes_stop`)."""
+        return self.ws.run.player.is_app()
 
     def ball_steps(self):
         """An app's page takes the trackball as its W A S D (`AppFace.ball_steps`);
@@ -319,21 +328,15 @@ class _PlayerLayer(Layer):
         keyboard's: `AppFace.typing_ctx`)."""
         return self.ws.run.player.face.typing_ctx()
 
-    def cancel(self):
-        """Mic in a script's prompt is its Stop; in an app's field, the
-        field's edit given back (`AppFace.cancel`)."""
-        ws = self.ws
-        if (ws.cart is not None and ws.cart.get("type") == "script"
-                and ws.script_console.reading()):
-            ws.spine.exit_to_caller()
-            return True
-        return ws.run.player.face.cancel()
-
     def back(self):
         return self.ws.run.player.face.back()
 
     def has_page(self):
         return self.ws.run.player.face.has_page()
+
+    def dismiss(self):
+        tree = self.ws.run.player.tree
+        return tree is not None and tree.dismiss()
 
     def back_offered(self):
         return self.ws.run.player.face.back_offered()
@@ -384,14 +387,12 @@ class _BlocksLayer(Layer):
         """An entry prompt's keypad types."""
         return self.ws.block_ui.blk_kbd is not None
 
-    def cancel(self):
-        """Mic, Esc or B in an entry prompt: it closes, as its Cancel does."""
+    def back(self):
+        """Esc or B in an entry prompt: it closes, as its Cancel does."""
         if not self.ws.block_ui.cancel_prompt():
             return False
         self.ws.mark_dirty()
         return True
-
-    back = cancel
 
     def handle_pointer(self, px, py, click):
         self.ws.block_ui._blocks_pointer(px, py, click)   # outline + insert menu
@@ -520,15 +521,13 @@ class _SceneLayer(Layer):
         """A tag's popover types."""
         return self.ws.scene_ui.popover()
 
-    def cancel(self):
-        """Mic, Esc or B in a tag's popover: it closes."""
+    def back(self):
+        """Esc or B in a tag's popover: it closes."""
         su = self.ws.scene_ui
         if not su.popover():
             return False
         su.close_pop()
         return True
-
-    back = cancel
 
     def draw(self, dt):
         ws = self.ws

@@ -50,6 +50,7 @@ _Static_assert((int)MOYCORE_UI_SNAP_BTN == (int)SNAP_BTN
                && (int)MOYCORE_UI_SNAP_ROOM_X == (int)SNAP_ROOM_X
                && (int)MOYCORE_UI_SNAP_ROOM_H == (int)SNAP_ROOM_H
                && (int)MOYCORE_UI_SNAP_MODS == (int)SNAP_MODS
+               && (int)MOYCORE_UI_SNAP_KEY_PRESS == (int)SNAP_KEY_PRESS
                && (int)MOYCORE_UI_SNAP_WHEEL_X == (int)SNAP_WHEEL_X
                && (int)MOYCORE_UI_SNAP_WHEEL_Y == (int)SNAP_WHEEL_Y,
                "moy_ui_run.h's snapshot slots are moycore_run.h's");
@@ -167,6 +168,24 @@ static void *s_hint_e;
 static uint32_t s_hint_serial;
 static char s_hints[256];                  // moy_ui_run_hints' answer
 
+// The role key a pressed key event is (uit_role_keys' `key`): the byte it
+// types, a Ctrl+letter's control byte, or for a key that types none its event
+// with Shift alone kept (F2, Shift+F10, the Menu key); 0 for an Alt or Super
+// chord.
+static int32_t role_key_of(int32_t ev) {
+    int32_t code = ev & 0xFFFF, mods = (ev >> 16) & 0xFF;
+    if (code >= 0x100) {
+        return code | ((mods & 2) << 16);
+    }
+    if (mods & (4 | 8)) {
+        return 0;
+    }
+    if (mods & 1) {
+        return (code | 0x20) >= 'a' && (code | 0x20) <= 'z' ? code & 0x1F : 0;
+    }
+    return code;
+}
+
 static moy_ui_ctx_t *run_ctx(const void *target) {
     const moy_canvas *c = (const moy_canvas *)target;
     uint32_t tick = 0, serial = 0;
@@ -183,6 +202,7 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
     }
     if (tick != s_tick) {
         int32_t in[MOY_UI_IN_LEN] = {0};
+        int32_t role = 0;
         int flags = 0;
         if (snap != NULL) {
             int32_t face = snap[MOYCORE_UI_SNAP_FACE];
@@ -195,6 +215,7 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
             in[MOY_UI_IN_Y] = snap[MOYCORE_UI_SNAP_Y];
             in[MOY_UI_IN_PTR] = snap[MOYCORE_UI_SNAP_PTR];
             in[MOY_UI_IN_KEY] = snap[MOYCORE_UI_SNAP_KEY];
+            role = role_key_of(snap[MOYCORE_UI_SNAP_KEY_PRESS]);
             in[MOY_UI_IN_MODS] = snap[MOYCORE_UI_SNAP_MODS];
             in[MOY_UI_IN_WHEEL_X] = snap[MOYCORE_UI_SNAP_WHEEL_X];
             in[MOY_UI_IN_WHEEL_Y] = snap[MOYCORE_UI_SNAP_WHEEL_Y];
@@ -204,9 +225,10 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
         s_rep = s_keyrep = 0;
         if (s_taken) {                      // the app's canvas took them
             in[MOY_UI_IN_BTNP] = in[MOY_UI_IN_KEY] = in[MOY_UI_IN_REP] = in[MOY_UI_IN_KEYREP] = 0;
+            role = 0;
         }
         s_taken = 0;
-        s_role[0] = in[MOY_UI_IN_KEY];
+        s_role[0] = role;
         s_role[1] = s_pad;
         s_pad = 0;
         in[MOY_UI_IN_DT] = moycore_ui_dt_take();   // the ticks' clock since the last frame
@@ -280,12 +302,6 @@ int moy_ui_run_way_taken(void) {
     uint32_t tick = 0, serial = 0;
     (void)moycore_ui_snap(&tick, &serial);
     return s_ctx != NULL && s_live && serial == s_serial ? moy_ui_api_way_taken(s_ctx) : 0;
-}
-
-int moy_ui_run_cancel(int take) {
-    uint32_t tick = 0, serial = 0;
-    (void)moycore_ui_snap(&tick, &serial);
-    return s_ctx != NULL && s_live && serial == s_serial ? moy_ui_api_cancel(s_ctx, take) : 0;
 }
 
 // The run's context while the run that drew in it is the one open, else NULL.

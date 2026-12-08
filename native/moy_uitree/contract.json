@@ -354,11 +354,23 @@
    "stage": [
     "build"
    ],
-   "meaning": "a bad key: a chord other than `ctrl+LETTER`, an unknown role",
+   "meaning": "a bad key: not a letter, `,` or `.`, a chord other than `ctrl+LETTER`, an unknown role",
    "fix": {
     "python": "`keys=[\"ctrl+f\", \"role:search\"]`",
     "lua": "`keys = { \"ctrl+f\", \"role:search\" }`",
     "c": "one `moy_ui_prop(\"keys\", ...)` each"
+   },
+   "as_run": "A03"
+  },
+  "K04": {
+   "stage": [
+    "read"
+   ],
+   "meaning": "an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K",
+   "fix": {
+    "python": "a role (`\"role:menu\"`, `\"role:new\"`) or another letter",
+    "lua": "as Python",
+    "c": "as Python"
    },
    "as_run": "A03"
   },
@@ -2440,6 +2452,22 @@
    "level": 2
   },
   "menu": {
+   "owner": "app",
+   "level": 2
+  },
+  "rename": {
+   "owner": "app",
+   "level": 2
+  },
+  "new": {
+   "owner": "app",
+   "level": 2
+  },
+  "duplicate": {
+   "owner": "app",
+   "level": 2
+  },
+  "delete": {
    "owner": "app",
    "level": 2
   },

@@ -44,7 +44,7 @@ def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
     assert [BOOK.title(p) for p in BOOK.pages("first")] == [
         "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play, save and name it"]
     assert [BOOK.title(p) for p in BOOK.pages("tricks")] == [
-        "Boxes that touch", "Damage and safe time", "Sparks", "Juice", "Music and sounds"]
+        "Boxes that touch", "Damage and safe time", "Sparks", "Juice", "Music and sounds", "Shortcuts"]
 
 
 def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():

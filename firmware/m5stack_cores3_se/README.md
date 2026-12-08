@@ -60,7 +60,7 @@ output and the mix at the rates it gives (2026-11-27). `moy_cores3.reg(0x36,
 | Start | `start` | the console's key: a tap the system menu or the pause card, held the task manager |
 | Select | `select` | and the shift: |
 | Select + A, Select + B | `x`, `y` | B's is the more menu (`Y` on a full gamepad) |
-| Select + left/right | types Q / E (in a text field Ctrl+PgUp / Ctrl+PgDn) | the tabs (the browser pad's shoulders); in a game the directions stay |
+| Select + left/right | the shoulders `l` / `r` | the tabs (the router's tab keys, in a text field too); in a game the directions stay |
 | Select + Start | | the Editor's Play |
 
 The hints draw these chords (`MOY_UI_PAD_TABS`, `MOY_UI_PAD_MORE` in

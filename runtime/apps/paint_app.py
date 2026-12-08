@@ -54,14 +54,14 @@ from drawing_pages import GamePage, StoryPage, shown, stories_here, dot as _dot
 
 
 # The tools, in their order: (icon, key, word). Shape's icon is the shape in use.
-TOOLS = (("pencil", "P", "Pencil"), ("paint", "B", "Brush"), ("eraser", "E", "Eraser"),
+TOOLS = (("pencil", "P", "Pencil"), ("paint", "B", "Brush"), ("eraser", "X", "Eraser"),
          ("bucket", "F", "Fill"), ("rect", "S", "Shape"), ("spray", "A", "Spray"),
          ("picker", "I", "Pick"), ("pan", "Space", "Move"))
 PENCIL, BRUSH, ERASER, FILL, SHAPE, SPRAY, PICK, MOVE = range(8)
 TOOL_IDS = ("pencil", "brush", "eraser", "fill", "shape", "spray", "pick", "move")
 SHAPES = (("line", "Line"), ("rect", "Rect"), ("oval", "Oval"))
 # A tool's key, typed: the tool (a repeat on the tool in use opens the brush).
-_TOOL_KEYS = {ord("p"): PENCIL, ord("b"): BRUSH, ord("e"): ERASER, ord("f"): FILL,
+_TOOL_KEYS = {ord("p"): PENCIL, ord("b"): BRUSH, ord("x"): ERASER, ord("f"): FILL,
               ord("s"): SHAPE, ord("a"): SPRAY, ord("i"): PICK}
 # The verbs' keys, typed.
 KEYS = {ord("c"): "colours", ord("m"): "more", ord("z"): "zoom", ord("n"): "new",
@@ -358,7 +358,7 @@ ui.action("show", "Show", _verb("show"), icon="maximize")
 ui.action("colours", "Colours", _verb("colours"), keys=("c",), hint="Colours", when="draw",
           off="hide")
 ui.action("brush", "Brush", _verb("brush"), icon="brush")
-ui.action("more", "More\tM", _verb("more"), icon="more", keys=("m", "role:more"), hint="More")
+ui.action("more", "More\tM", _verb("more"), icon="more", keys=("role:more",), hint="More")
 ui.action("zoom", "Zoom", _verb("zoom"), keys=("z",), hint="Zoom")
 ui.action("close_pop", "Close", close_pop)
 ui.hook("use_moved", use_moved)

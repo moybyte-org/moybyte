@@ -1107,13 +1107,16 @@ void moy_ui_api_table_state(moy_ui_ctx_t *c, int32_t out[3]) {
 // the first edit): MOY_UI_API_EDITS at once, a new edit taking the place of
 // the one used least recently where every place is taken. The field's
 // record (moy_ui_keep_t, MOY_UI_KEEP_FIELD) says whether its edit is in
-// progress and carries a cancel.
+// progress and carries a cancel. A cancel keeps the typing it dropped
+// (`gone`), which Ctrl+Z on the field puts back until Enter confirms.
 
 typedef struct mua_edit {
     const void *ctx;                // NULL: free
     uint32_t id, seq;
-    uint16_t n;
+    uint16_t n, gone_n;
+    uint8_t gone;                   // 1: gone_buf holds the typing a cancel dropped
     uint8_t buf[MOY_UI_API_UNDO];
+    uint8_t gone_buf[MOY_UI_API_UNDO];
 } mua_edit_t;
 
 static mua_edit_t *edit_of(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id, int make) {
@@ -1141,6 +1144,7 @@ static mua_edit_t *edit_of(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id,
     pick->ctx = c;
     pick->id = id;
     pick->n = 0;
+    pick->gone = 0;
     pick->seq = ++I->edit_seq;
     return pick;
 }
@@ -1219,10 +1223,19 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     mua_edit_t *e = fk != NULL ? edit_of(I, c, id, 0) : NULL;
     if (fk != NULL && fk->cancel == 2) {
         if (e != NULL && e->n <= cap) {
+            memcpy(e->gone_buf, buf, len <= MOY_UI_API_UNDO ? len : MOY_UI_API_UNDO);
+            e->gone_n = (uint16_t)(len <= MOY_UI_API_UNDO ? len : MOY_UI_API_UNDO);
+            e->gone = 1;                    // the typing it drops, for Ctrl+Z
             memcpy(buf, e->buf, e->n);      // a cancel: the text the edit began from
             len = e->n;
         }
         fk->cancel = 0;
+    } else if (fk != NULL && focused && e != NULL && e->gone && c->typed == 0x1A && e->gone_n <= cap) {
+        c->typed = 0;                       // Ctrl+Z: the typing a cancel dropped, back
+        memcpy(buf, e->gone_buf, e->gone_n);
+        len = e->gone_n;
+        e->gone = 0;
+        fk->tail = 0;
     }
     int open = (o->flags2 & MOY_UI_O2_TYPING) != 0;
     if (at >= 0) {
@@ -1465,6 +1478,7 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
         if (e != NULL && done && len <= sizeof e->buf) {
             memcpy(e->buf, buf, len);       // Enter keeps what it confirmed
             e->n = (uint16_t)len;
+            e->gone = 0;
         }
         fk->live = (uint8_t)(e != NULL && (len != e->n || memcmp(buf, e->buf, len) != 0));
         if (!fk->live && !focused) {

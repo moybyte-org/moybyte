@@ -1,15 +1,16 @@
-"""Backspace is back wherever no text is typed, on every keyboard (owner,
-2026-12-06): `InputPolicy.back`, the chevron's, Esc's and B's step. Inside
-text it deletes, and the T-Deck, which has no Esc, goes back there by
-Mic+Backspace. A game holding the keys reads it as any other key. The
-T-Deck's hints draw the back key as the one that does it there."""
+"""The T-Deck's Backspace is back wherever no text is typed (owner,
+2026-12-07: the one keyboard without Esc): `InputPolicy.back`, the
+chevron's, Esc's and B's step. Inside text it deletes, and the T-Deck goes
+back there by Mic+Backspace. A desk keyboard's Backspace is the page's, its
+back Esc. A game holding the keys reads it as any other key. The T-Deck's
+hints draw the back key as the one that does it there."""
 
 import pytest
 
 from runtime import ui_draw
-from ws_helpers import build_desktop_ws, build_ws, hold_ticks, make_drv, open_cart
+from ws_helpers import build_ws, hold_ticks, make_drv, open_cart
 from test_field_cancel import _name_field, _type
-from test_tdeck_input import _frame, _keyboard
+from test_system_key import tdeck_keys
 from ui_checks import action_keys
 
 _DT = 1 / 30
@@ -32,29 +33,49 @@ def _frames(drv, n=3):
         drv.frame(_DT)
 
 
-def test_backspace_outside_text_leaves_a_surface_on_a_handheld(tmp_path):
+def test_the_tdecks_backspace_outside_text_leaves_a_surface(tmp_path):
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     ws.open_settings()
     _frames(drv)
     assert ws.screen == "settings"
-    drv.type_char(0x08)
+    ui_draw.input_kind("tdeck")
+    key = _tdeck(ws)
+    key(d4=BSP)
+    key()
     _frames(drv)
     assert ws.screen != "settings"
 
 
-def test_backspace_on_the_desk_is_the_focused_windows_back_and_keeps_it(tmp_path, monkeypatch):
-    ws = build_desktop_ws(tmp_path)
+def test_a_desk_keyboards_backspace_is_the_pages(tmp_path, monkeypatch):
+    """A desk keyboard has Esc: its Backspace never leaves a page."""
+    ws = build_ws(tmp_path)
     drv = make_drv(ws)
-    ws.home.open_desk()
-    ws.spine.open_app(ws.app("files"))
+    ws.open_settings()
     _frames(drv)
     backs = []
-    real = ws.input_policy.back
-    monkeypatch.setattr(ws.input_policy, "back", lambda *a: (backs.append(a), real(*a)))
+    monkeypatch.setattr(ws.input_policy, "back", lambda *a: backs.append(a))
     drv.type_char(0x08)
     _frames(drv)
-    assert backs == [()] and "files" in ws.wm.windows, "a desk window is left by its X"
+    assert backs == [] and ws.screen == "settings"
+
+
+def test_a_held_backspace_is_back_once(tmp_path, monkeypatch):
+    """The T-Deck's Backspace held past its repeat delay is one back: a
+    repeat is never taken as back (owner, 2026-12-07)."""
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.open_settings()
+    _frames(drv)
+    backs = []
+    monkeypatch.setattr(ws.input_policy, "back", lambda *a: backs.append(a))
+    ui_draw.input_kind("tdeck")
+    key = _tdeck(ws)
+    key()
+    for _ in range(45):                       # 1.5 s held
+        key(d4=BSP)
+    key()
+    assert len(backs) == 1
 
 
 def test_backspace_inside_text_deletes(tmp_path):
@@ -80,23 +101,7 @@ def test_a_game_holding_the_keys_reads_backspace(tmp_path):
 
 
 def _tdeck(ws):
-    """The T-Deck's keyboard on the raw matrix, a frame at a time through
-    the console's router (test_system_key's `_tdeck_frame`, kept across
-    frames so a held key stays held)."""
-    table, kdrv, fake = _keyboard(raw=True, cart=False)
-
-    def frame(d0=0, d4=0):
-        table.text_mode = ws.input_policy.typing()
-        fake.frames = bytes([d0, 0, 0, 0, d4])
-        _frame(kdrv, table)
-        was = ws.input
-        ws.input = table
-        try:
-            ws.router.handle_input()
-        finally:
-            ws.input = was
-        _NOW[0] += 33
-    return frame
+    return tdeck_keys(ws, _NOW)
 
 
 def test_the_tdecks_mic_and_backspace_is_back_inside_text(tmp_path):
@@ -122,7 +127,7 @@ def test_the_tdecks_hints_show_backspace_outside_text_and_mic_backspace_inside()
     ui_draw.hint_text(True)
     assert action_keys("tdeck", "back") == "Mic backspace"
     assert action_keys("keys", "back") == "Esc", "a desk keyboard keeps Esc"
-    assert action_keys("tdeck", "clear") == "", "Backspace clears nothing on the T-Deck"
+    assert action_keys("tdeck", "clear") == "backspace", "the sprite tab's clear"
 
 
 def test_calc_takes_backspace_and_its_back_stays_esc(tmp_path):
@@ -161,3 +166,28 @@ def test_calc_takes_backspace_and_its_back_stays_esc(tmp_path):
     drv.escape()
     _frames(drv)
     assert ws.screen != "calc"
+
+
+def test_the_tdecks_backspace_clears_the_sprite_and_stays(tmp_path):
+    """The sprite tab takes Backspace for its clear (`PaintLayer.takes_char`),
+    the one key the T-Deck has for it; its back is Mic+Backspace there."""
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.launcher.sel = 0
+    ws.open()
+    ws.text.open_paint()
+    pe = ws.paint
+    pe.color = 7
+    pe.begin_stroke()
+    pe.paint(0, 0)
+    pe.end_stroke()
+    _frames(drv)
+    ox, oy = ws.sheet.tile_origin(pe.n)
+    assert ws.sheet.pget(ox, oy) == 7
+    ui_draw.input_kind("tdeck")
+    key = _tdeck(ws)
+    key(d4=BSP)
+    key()
+    _frames(drv, 2)
+    assert ws.menu_view == "paint" and ws.sheet.pget(ox, oy) == 0
+    assert action_keys("tdeck", "back") == "Mic backspace"

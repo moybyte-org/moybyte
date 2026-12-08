@@ -2,16 +2,17 @@
 edit is open (Enter opened it, owner 2026-11-24), Enter is Done -- the text
 kept, the edit ended (Settings' Name moves focus on) -- and Cancel puts back
 the text it had when the edit began and ends it, focus staying on the
-field. The T-Deck's Cancel is Mic, which never types (its K types a letter
-there); outside an edit Mic stays the console's key. Esc and a pad's B
-cancel too, and the first back in Settings' Name field cancels it rather
-than leaving Settings with what was typed (design review N3-13)."""
+field. The T-Deck's Cancel is Mic+Backspace, its back inside text (its K
+and Backspace type there); a Mic tap is the console's key, inside a field
+too (owner, 2026-12-07). Esc and a pad's B cancel too, and the first back
+in Settings' Name field cancels it rather than leaving Settings with what
+was typed (design review N3-13)."""
 
 import pytest
 
 from runtime import ui_draw
 from ws_helpers import build_ws, make_drv
-from test_system_key import MIC, _mic
+from test_system_key import MIC, _mic, mic_backspace
 from test_hint_inputs import _strip
 
 _DT = 1 / 30
@@ -57,12 +58,12 @@ def test_enter_keeps_the_text_and_leaves_the_field(tmp_path):
     assert not sl.typing(), "Done leaves the field"
 
 
-def test_the_tdeck_mic_cancels_the_field_and_puts_its_text_back(tmp_path):
+def test_the_tdecks_mic_backspace_cancels_the_field_and_puts_its_text_back(tmp_path):
     ws, drv, sl = _name_field(tmp_path)
     _type(drv, "xyz")
     ui_draw.input_kind("tdeck")
-    _mic(ws, MIC, text=True)
-    assert not ws.sysmenu.open, "inside a field Mic is Cancel, not the console's key"
+    mic_backspace(ws)
+    assert not ws.sysmenu.open, "the chord opens no menu"
     drv.frame(_DT)
     drv.frame(_DT)
     assert ws.system.get("name") == "Ada"
@@ -78,7 +79,7 @@ def test_the_strip_follows_focus_out_of_the_field_in_the_same_frame(tmp_path, mo
     from ui_said import said
     _type(drv, "q")
     ui_draw.input_kind("tdeck")
-    _mic(ws, MIC, text=True)
+    mic_backspace(ws)
     ws.mark_dirty()
     with said() as got:
         drv.frame(_DT)
@@ -86,16 +87,39 @@ def test_the_strip_follows_focus_out_of_the_field_in_the_same_frame(tmp_path, mo
     assert drawn and drawn[-1] != tuple(settings_layer._HINT_TYPE), drawn
 
 
-def test_mic_outside_a_field_is_still_the_console_key(tmp_path):
+def test_mic_inside_a_field_is_the_console_key(tmp_path):
+    """Mic never changes meaning (owner, 2026-12-07): in a field's edit its
+    tap opens the system menu, and the edit is still open under it."""
     ws, drv, sl = _name_field(tmp_path)
     _type(drv, "q")
     ui_draw.input_kind("tdeck")
-    _mic(ws, MIC, text=True)            # cancels: focus leaves the field
-    drv.frame(_DT)
-    drv.frame(_DT)
-    ui_draw.input_kind("tdeck")
-    _mic(ws, MIC)
+    _mic(ws, MIC, text=True)
     assert ws.sysmenu.open
+    ws.sysmenu.close()
+    drv.frame(_DT)
+    assert sl.typing()
+
+
+def test_undo_brings_back_the_typing_a_cancel_dropped(tmp_path):
+    """Leaving text never throws typing away (owner, 2026-12-07): a one-line
+    field's cancel puts its old text back, and Ctrl+Z on the field then
+    brings what was typed back."""
+    ws, drv, sl = _name_field(tmp_path)
+    _type(drv, "xyz")
+    ws.input_policy.back()
+    drv.frame(_DT)
+    drv.frame(_DT)
+    assert ws.system.get("name") == "Ada" and ws.screen == "settings"
+    drv.type_char(0x1A)
+    drv.frame(_DT)
+    drv.frame(_DT)
+    drv.press("run")
+    for _ in range(2):
+        drv.frame(_DT)
+    drv.type_char(13)
+    drv.frame(_DT)
+    drv.frame(_DT)
+    assert ws.system.get("name") == "Adaxyz"
 
 
 def test_esc_cancels_first_then_leaves(tmp_path):
@@ -109,7 +133,7 @@ def test_esc_cancels_first_then_leaves(tmp_path):
     assert ws.screen != "settings"
 
 
-def test_mic_cancels_the_wifi_password_prompt(tmp_path):
+def test_mic_backspace_cancels_the_wifi_password_prompt(tmp_path):
     class _Wifi:
         def status(self):
             return (False, None, None)
@@ -131,17 +155,17 @@ def test_mic_cancels_the_wifi_password_prompt(tmp_path):
     _type(drv, "abc")
     assert sl.typing()
     ui_draw.input_kind("tdeck")
-    _mic(ws, MIC, text=True)
+    mic_backspace(ws)
     assert sl.wifi_pick is None and not ws.sysmenu.open
 
 
-def test_the_home_search_is_a_field_mic_cancels(tmp_path):
+def test_the_home_search_is_a_field_mic_backspace_cancels(tmp_path):
     ws = build_ws(tmp_path)
     make_drv(ws).frame(_DT)
     ws.home.open_search()
     ws.home.set_search_query("sta")
     ui_draw.input_kind("tdeck")
-    _mic(ws, MIC, text=True)
+    mic_backspace(ws)
     assert not ws.search_typing and ws.search_query == "" and not ws.sysmenu.open
 
 
@@ -150,7 +174,7 @@ def test_a_fields_hints_read_done_and_cancel_with_each_inputs_keys():
     from runtime import chrome
     th = chrome.theme_colors("night")
     assert settings_layer._HINT_TYPE == ("confirm", "Done", "cancel", "Cancel")
-    for kind, keys in (("tdeck", "Mic"), ("keys", "Esc"), ("pad", "B")):
+    for kind, keys in (("tdeck", "Mic backspace"), ("keys", "Esc"), ("pad", "B")):
         assert _strip(th, ("cancel", "Cancel"), kind) == _strip(th, (keys, "Cancel"), kind)
     assert _strip(th, ("confirm", "Done", "cancel", "Cancel"), "tdeck")[0] \
-        == _strip(th, ("enter", "Done", "Mic", "Cancel"), "tdeck")[0]
+        == _strip(th, ("enter", "Done", "Mic backspace", "Cancel"), "tdeck")[0]

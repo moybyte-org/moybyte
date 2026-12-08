@@ -263,9 +263,10 @@ def test_the_star_word_follows_its_state(tmp_path, kind):
     assert items[verbs.index("favourite") * 2 + 1] == "Remove favourite"
 
 
-def test_y_is_copy_and_nothing_else(tmp_path):
-    """Y is Copy on a keyboard, and a gamepad's Y names nothing on the
-    home (R3-19): the pad reaches the star through X's menu. A letter
+def test_the_homes_keys_are_the_consoles(tmp_path):
+    """Del deletes and Ctrl+D duplicates, as everywhere on a desk keyboard
+    (docs/input_review_2026-12.md change 10); a gamepad's Y names nothing on
+    the home (R3-19): the pad reaches the star through X's menu. A key
     names one verb, and none is a T-Deck game key (moy_kbd.c's w a s d l
     k)."""
     ws = _ws(tmp_path)
@@ -276,11 +277,12 @@ def test_y_is_copy_and_nothing_else(tmp_path):
     assert "Y" not in items[::2]
     home.handle_input(_Pad("y"))
     assert not ws.carts.is_favorite(it)
-    assert home_hints._VERB_KEY["y"] == "copy"
+    assert home_hints._VERB_KEY["\x04"] == "copy" and home_hints._VERB_KEY["\x7f"] == "delete"
+    assert "x" not in home_hints._VERB_KEY and "y" not in home_hints._VERB_KEY
     caps = {}
     for v, (k, _w) in home_grid._VERB_HINT.items():
-        if k in ("confirm", "X"):
-            continue                          # the tap's; Delete's and a pad's Options
+        if k == "confirm":
+            continue                          # the tap's
         assert caps.setdefault(k, v) == v, "%s names %s and %s" % (k, caps[k], v)
         assert k.lower() not in "wasdlk"
 
