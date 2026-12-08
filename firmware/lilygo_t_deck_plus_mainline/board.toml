@@ -366,6 +366,14 @@ before         = "usb_reset"
 # which wipes the store.
 headroom_floor_kib = 0
 
+[store]
+# The code area (#81, native/moy_store/moy_code.h): a new store's LittleFS
+# stops this far short of the "vfs" partition's end, where installed code is
+# written once and run in place; LittleFS grows over the area's free bottom
+# whenever it runs out, so a card-less store still fills the partition. A
+# quarter of this board's 3.6 MiB store.
+code_kib = 1024
+
 [serial]
 # Read by tools/push_cart.py. This board's USB-Serial/JTAG is ON the SoC, which
 # inverts the P4's rule: opening with dtr/rts LOW is a CHIP RESET (rst:0x15,

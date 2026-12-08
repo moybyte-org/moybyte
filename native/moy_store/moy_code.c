@@ -1,0 +1,483 @@
+// The code area: its extents, its one writer, LittleFS's growth over it, and
+// the module that runs a compiled Python cart's code in place (moy_code.h).
+
+#include "py/mpconfig.h"
+#if MICROPY_VFS_LFS2
+
+#include <string.h>
+
+#include "moy_code.h"
+#include "moy_fs.h"
+#include "moy_vol.h"
+
+#include "py/bc.h"
+#include "py/emitglue.h"
+#include "py/mperrno.h"
+#include "py/objarray.h"
+#include "py/persistentcode.h"
+#include "py/reader.h"
+#include "py/runtime.h"
+
+// How far LittleFS grows past what it asked for, at least: one growth is a
+// superblock commit, and a store being filled asks again every block.
+#define GROW_STEP 64u                       // blocks
+#define MOY_ENOENT 2
+
+static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 free
+static uint32_t s_seq;                      // the highest seq seen, 0 before a walk
+
+// -- the walk -----------------------------------------------------------------
+
+typedef struct {
+    moy_kvol_raw_t raw;
+    uint32_t lo, hi;                        // the area, bytes
+} area_t;
+
+static bool area_of(area_t *a) {
+    if (!moy_kvol_raw(&a->raw)) {
+        return false;
+    }
+    a->lo = a->raw.lfs->block_count * MOY_CODE_SECTOR;
+    a->hi = a->raw.blocks * MOY_CODE_SECTOR;
+    return a->lo < a->hi && a->hi <= a->raw.mapped;
+}
+
+bool moy_code_area(uint32_t *lo, uint32_t *hi, const uint8_t **map) {
+    area_t a;
+    if (!area_of(&a)) {
+        return false;
+    }
+    *lo = a.lo;
+    *hi = a.hi;
+    *map = a.raw.map;
+    return true;
+}
+
+static bool pinned(uint32_t at) {
+    for (int i = 0; i < MOY_CODE_PINS; i++) {
+        if (s_pins[i] == at) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static uint32_t word_at(const area_t *a, uint32_t at) {
+    uint32_t w;
+    memcpy(&w, a->raw.map + at, 4);
+    return w;
+}
+
+// The header at `at`, when one is there whole and its CRC holds.
+static const moy_code_head_t *head_at(const area_t *a, uint32_t at) {
+    const moy_code_head_t *h = (const moy_code_head_t *)(a->raw.map + at);
+    if (h->magic != MOY_CODE_MAGIC || h->version != MOY_CODE_VERSION
+        || h->sectors == 0 || h->key_n > MOY_CODE_KEY_MAX
+        || h->sectors > (a->hi - at) / MOY_CODE_SECTOR
+        || h->size > h->sectors * MOY_CODE_SECTOR - MOY_CODE_PAYLOAD
+        || moy_fs_crc32(0, h, offsetof(moy_code_head_t, crc)) != h->crc) {
+        return NULL;
+    }
+    return h;
+}
+
+static bool live(const area_t *a, uint32_t at) {
+    return word_at(a, at + MOY_CODE_COMMIT_AT) == MOY_CODE_COMMITTED
+           && word_at(a, at + MOY_CODE_DEAD_AT) == 0xffffffffu;
+}
+
+// Each extent that holds its sectors -- live, or pinned whatever its state --
+// bottom up. A sector no such extent starts at is free; a dead extent's
+// sectors are walked one by one, since a later put may have taken part of it.
+static int walk(const area_t *a, int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx) {
+    for (uint32_t at = a->lo; at < a->hi;) {
+        const moy_code_head_t *h = head_at(a, at);
+        if (h != NULL && h->seq > s_seq) {
+            s_seq = h->seq;
+        }
+        if (h != NULL && (live(a, at) || pinned(at))) {
+            moy_code_ext_t x = { at, h, pinned(at) };
+            int rc = fn(ctx, &x);
+            if (rc != 0) {
+                return rc;
+            }
+            at += h->sectors * MOY_CODE_SECTOR;
+        } else {
+            at += MOY_CODE_SECTOR;
+        }
+    }
+    return 0;
+}
+
+typedef struct {
+    int (*fn)(void *ctx, const moy_code_ext_t *x);
+    void *ctx;
+} each_t;
+
+static int each_live(void *ctx, const moy_code_ext_t *x) {
+    each_t *e = ctx;
+    area_t a;
+    if (!area_of(&a) || !live(&a, x->at)) {
+        return 0;                           // a pinned dead one holds sectors, no code
+    }
+    return e->fn(e->ctx, x);
+}
+
+int moy_code_each(int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx) {
+    area_t a;
+    if (!area_of(&a)) {
+        return 0;
+    }
+    each_t e = { fn, ctx };
+    return walk(&a, each_live, &e);
+}
+
+// -- the writer -----------------------------------------------------------------
+
+typedef struct {
+    uint32_t want;                          // bytes
+    uint32_t top;                           // the run below the next held extent starts here
+    uint32_t best;                          // the highest run that fits: its end, 0 none
+    uint32_t held;                          // bytes held, for the size
+    uint32_t bottom;                        // the lowest held extent's offset
+} fit_t;
+
+static int fit_step(void *ctx, const moy_code_ext_t *x) {
+    fit_t *f = ctx;
+    if (x->at - f->top >= f->want) {
+        f->best = x->at;                    // bottom up: the last that fits is the highest
+    }
+    if (f->bottom == 0) {
+        f->bottom = x->at;
+    }
+    f->top = x->at + x->head->sectors * MOY_CODE_SECTOR;
+    f->held += x->head->sectors * MOY_CODE_SECTOR;
+    return 0;
+}
+
+static void fit(const area_t *a, fit_t *f) {
+    f->top = a->lo;
+    f->best = 0;
+    f->held = 0;
+    f->bottom = 0;
+    walk(a, fit_step, f);
+    if (a->hi - f->top >= f->want) {
+        f->best = a->hi;
+    }
+    if (f->bottom == 0) {
+        f->bottom = a->hi;
+    }
+}
+
+int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                     const uint8_t *data, size_t n) {
+    if (key_n == 0 || key_n > MOY_CODE_KEY_MAX) {
+        return -MOY_EINVAL;
+    }
+    moy_store_lock();
+    area_t a;
+    int32_t rc;
+    if (!area_of(&a)) {
+        rc = -MOY_ENODEV;
+        goto out;
+    }
+    uint32_t sectors = (uint32_t)((MOY_CODE_PAYLOAD + n + MOY_CODE_SECTOR - 1) / MOY_CODE_SECTOR);
+    fit_t f = { .want = sectors * MOY_CODE_SECTOR };
+    fit(&a, &f);
+    if (f.best == 0) {
+        rc = -MOY_ENOSPC;
+        goto out;
+    }
+    uint32_t at = f.best - f.want;
+    moy_code_head_t h;
+    memset(&h, 0xff, sizeof(h));
+    h.magic = MOY_CODE_MAGIC;
+    h.version = MOY_CODE_VERSION;
+    h.kind = kind;
+    h.key_n = (uint8_t)key_n;
+    h.pad = 0;
+    h.sectors = sectors;
+    h.size = (uint32_t)n;
+    h.seq = s_seq + 1u;
+    h.sig = sig;
+    memset(h.key, 0, sizeof(h.key));
+    memcpy(h.key, key, key_n);
+    h.crc = moy_fs_crc32(0, &h, offsetof(moy_code_head_t, crc));
+    // the payload first, then the header, then the commit: a put cut short
+    // anywhere leaves free space behind it, never an extent
+    uint32_t committed = MOY_CODE_COMMITTED;
+    if (moy_kvol_erase(at, f.want) != 0
+        || (n > 0 && moy_kvol_prog(at + MOY_CODE_PAYLOAD, data, (uint32_t)n) != 0)
+        || moy_kvol_prog(at, &h, sizeof(h)) != 0
+        || moy_kvol_prog(at + MOY_CODE_COMMIT_AT, &committed, 4) != 0) {
+        rc = -MOY_EIO;
+        goto out;
+    }
+    s_seq = h.seq;
+    rc = (int32_t)at;
+out:
+    moy_store_unlock();
+    return rc;
+}
+
+int moy_code_drop(uint32_t at) {
+    moy_store_lock();
+    area_t a;
+    int rc = -MOY_ENOENT;
+    if (area_of(&a) && at >= a.lo && at < a.hi && head_at(&a, at) != NULL) {
+        uint32_t dead = 0;
+        rc = word_at(&a, at + MOY_CODE_DEAD_AT) == 0u ? 0
+             : moy_kvol_prog(at + MOY_CODE_DEAD_AT, &dead, 4) == 0 ? 0 : -MOY_EIO;
+    }
+    moy_store_unlock();
+    return rc;
+}
+
+int moy_code_pin(uint32_t at, bool on) {
+    int rc = on ? -MOY_ENOMEM : 0;
+    moy_store_lock();
+    for (int i = 0; i < MOY_CODE_PINS; i++) {
+        if (on ? s_pins[i] == 0u : s_pins[i] == at) {
+            s_pins[i] = on ? at : 0u;
+            rc = 0;
+            break;
+        }
+    }
+    moy_store_unlock();
+    return rc;
+}
+
+bool moy_code_mapped(const void *p, size_t n) {
+    area_t a;
+    if (!area_of(&a)) {
+        return false;
+    }
+    const uint8_t *b = p;
+    return b >= a.raw.map + a.lo && b + n <= a.raw.map + a.hi;
+}
+
+// -- LittleFS's side ------------------------------------------------------------
+
+uint32_t moy_code_size_blocks(lfs2_t *l) {
+    area_t a;
+    if (!area_of(&a) || a.raw.lfs != l) {
+        return l->block_count;
+    }
+    fit_t f = { .want = 0xffffffffu };
+    fit(&a, &f);
+    return a.raw.blocks - f.held / MOY_CODE_SECTOR;
+}
+
+uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
+    uint32_t size = moy_code_size_blocks(l);
+    return used < size ? size - used : 0;
+}
+
+bool moy_code_room(lfs2_t *l) {
+    area_t a;
+    if (!area_of(&a) || a.raw.lfs != l) {
+        return false;
+    }
+    fit_t f = { .want = 0xffffffffu };
+    for (;;) {
+        fit(&a, &f);
+        if (f.bottom > a.lo) {
+            break;
+        }
+        // an extent sits on the boundary: LittleFS takes it unless it runs
+        if (pinned(a.lo) || moy_code_drop(a.lo) != 0) {
+            return false;
+        }
+    }
+    uint32_t to = a.lo + GROW_STEP * MOY_CODE_SECTOR;
+    if (to > f.bottom) {
+        to = f.bottom;
+    }
+    return lfs2_fs_grow(l, to / MOY_CODE_SECTOR) == 0;
+}
+
+lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n) {
+    lfs2_soff_t at = lfs2_file_tell(l, f);
+    lfs2_ssize_t r = lfs2_file_write(l, f, buf, n);
+    while (r == LFS2_ERR_NOSPC && at >= 0 && moy_code_room(l)) {
+        lfs2_size_t done = (lfs2_size_t)(lfs2_file_tell(l, f) - at);
+        r = lfs2_file_write(l, f, (const uint8_t *)buf + done, n - done);
+        if (r >= 0) {
+            r += (lfs2_ssize_t)done;
+        }
+    }
+    return r;
+}
+
+int moy_lfs_sync(lfs2_t *l, lfs2_file_t *f) {
+    int r = lfs2_file_sync(l, f);
+    while (r == LFS2_ERR_NOSPC && moy_code_room(l)) {
+        f->flags &= ~(uint32_t)LFS2_F_ERRED;
+        r = lfs2_file_sync(l, f);
+    }
+    return r;
+}
+
+int moy_lfs_close(lfs2_t *l, lfs2_file_t *f) {
+    int r = (f->flags & LFS2_O_WRONLY) ? moy_lfs_sync(l, f) : 0;
+    int c = lfs2_file_close(l, f);
+    return r < 0 ? r : c;
+}
+
+// -- the module -------------------------------------------------------------------
+
+static void raise_errno(int rc) {
+    mp_raise_OSError(-rc);
+}
+
+// area() -> (lo, hi) in the partition, or None: no area on this store.
+static mp_obj_t mod_area(void) {
+    uint32_t lo, hi;
+    const uint8_t *map;
+    moy_store_lock();
+    bool ok = moy_code_area(&lo, &hi, &map);
+    moy_store_unlock();
+    if (!ok) {
+        return mp_const_none;
+    }
+    mp_obj_t t[2] = { mp_obj_new_int_from_uint(lo), mp_obj_new_int_from_uint(hi) };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_area_obj, mod_area);
+
+static int list_one(void *ctx, const moy_code_ext_t *x) {
+    mp_obj_t t[7] = {
+        mp_obj_new_int_from_uint(x->at),
+        mp_obj_new_int_from_uint(x->head->sectors * MOY_CODE_SECTOR),
+        MP_OBJ_NEW_SMALL_INT(x->head->kind),
+        mp_obj_new_str(x->head->key, x->head->key_n),
+        mp_obj_new_int_from_uint(x->head->sig),
+        mp_obj_new_int_from_uint(x->head->seq),
+        mp_obj_new_bool(x->pinned),
+    };
+    mp_obj_list_append(MP_OBJ_FROM_PTR(ctx), mp_obj_new_tuple(7, t));
+    return 0;
+}
+
+// entries() -> [(at, bytes, kind, key, sig, seq, pinned)], each live extent
+// bottom up.
+static mp_obj_t mod_entries(void) {
+    mp_obj_t out = mp_obj_new_list(0, NULL);
+    moy_store_lock();
+    moy_code_each(list_one, MP_OBJ_TO_PTR(out));
+    moy_store_unlock();
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_entries_obj, mod_entries);
+
+// put(kind, key, sig, data) -> the new extent's offset. OSError(ENOSPC) when
+// no free run fits it.
+static mp_obj_t mod_put(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    size_t key_n;
+    const char *key = mp_obj_str_get_data(args[1], &key_n);
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(args[3], &bi, MP_BUFFER_READ);
+    int32_t rc = moy_code_put((uint8_t)mp_obj_get_int(args[0]), key, key_n,
+                              (uint32_t)mp_obj_get_int_truncated(args[2]), bi.buf, bi.len);
+    if (rc < 0) {
+        raise_errno(rc);
+    }
+    return mp_obj_new_int_from_uint((uint32_t)rc);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_obj, 4, 4, mod_put);
+
+static mp_obj_t mod_drop(mp_obj_t at) {
+    int rc = moy_code_drop((uint32_t)mp_obj_get_int(at));
+    if (rc < 0) {
+        raise_errno(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_drop_obj, mod_drop);
+
+static mp_obj_t mod_pin(mp_obj_t at, mp_obj_t on) {
+    int rc = moy_code_pin((uint32_t)mp_obj_get_int(at), mp_obj_is_true(on));
+    if (rc < 0) {
+        raise_errno(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_pin_obj, mod_pin);
+
+// view(at) -> the live extent's payload as a read-only memoryview of the
+// mapped flash.
+static mp_obj_t mod_view(mp_obj_t at_in) {
+    uint32_t at = (uint32_t)mp_obj_get_int(at_in);
+    moy_store_lock();
+    area_t a;
+    const moy_code_head_t *h = NULL;
+    if (area_of(&a) && at >= a.lo && at < a.hi && (at % MOY_CODE_SECTOR) == 0) {
+        h = head_at(&a, at);
+        if (h != NULL && !live(&a, at)) {
+            h = NULL;
+        }
+    }
+    moy_store_unlock();
+    if (h == NULL) {
+        raise_errno(-MOY_ENOENT);
+    }
+    return mp_obj_new_memoryview('B', h->size, (void *)(a.raw.map + at + MOY_CODE_PAYLOAD));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_view_obj, mod_view);
+
+// run(mpy, globals): a compiled module's code run with `globals` as its
+// namespace, as exec runs a code object. Bytes inside the area's mapping are
+// referenced where they lie -- the bytecode, its strings, the names it
+// interns -- as frozen code's are; any other buffer is copied in, as an
+// import from a file copies.
+static mp_obj_t mod_run(mp_obj_t mpy, mp_obj_t globals) {
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(mpy, &bi, MP_BUFFER_READ);
+    if (!mp_obj_is_type(globals, &mp_type_dict)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("globals must be a dict"));
+    }
+    moy_store_lock();
+    bool rom = moy_code_mapped(bi.buf, bi.len);
+    moy_store_unlock();
+    mp_module_context_t *ctx = m_new_obj(mp_module_context_t);
+    ctx->module.base.type = &mp_type_module;
+    ctx->module.globals = MP_OBJ_TO_PTR(globals);
+    mp_compiled_module_t cm;
+    cm.context = ctx;
+    mp_reader_t reader;
+    mp_reader_new_mem(&reader, bi.buf, bi.len, rom ? MP_READER_IS_ROM : 0);
+    mp_raw_code_load(&reader, &cm);
+    mp_obj_t fun = mp_make_function_from_proto_fun(cm.rc, ctx, NULL);
+    nlr_jump_callback_node_globals_locals_t saved;
+    saved.globals = mp_globals_get();
+    saved.locals = mp_locals_get();
+    mp_globals_set(MP_OBJ_TO_PTR(globals));
+    mp_locals_set(MP_OBJ_TO_PTR(globals));
+    nlr_push_jump_callback(&saved.callback, mp_globals_locals_set_from_nlr_jump_callback);
+    mp_call_function_0(fun);
+    nlr_pop_jump_callback(true);
+    return mp_obj_new_bool(rom);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_run_obj, mod_run);
+
+static const mp_rom_map_elem_t moy_code_globals_table[] = {
+    {MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_code)},
+    {MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj)},
+    {MP_ROM_QSTR(MP_QSTR_entries), MP_ROM_PTR(&mod_entries_obj)},
+    {MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&mod_put_obj)},
+    {MP_ROM_QSTR(MP_QSTR_drop), MP_ROM_PTR(&mod_drop_obj)},
+    {MP_ROM_QSTR(MP_QSTR_pin), MP_ROM_PTR(&mod_pin_obj)},
+    {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},
+    {MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mod_run_obj)},
+    {MP_ROM_QSTR(MP_QSTR_PYTHON), MP_ROM_INT(MOY_CODE_KIND_PYTHON)},
+};
+static MP_DEFINE_CONST_DICT(moy_code_globals, moy_code_globals_table);
+
+const mp_obj_module_t moy_code_module = {
+    .base = {&mp_type_module},
+    .globals = (mp_obj_dict_t *)&moy_code_globals,
+};
+MP_REGISTER_MODULE(MP_QSTR_moy_code, moy_code_module);
+
+#endif

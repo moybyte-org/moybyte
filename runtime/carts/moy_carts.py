@@ -596,13 +596,15 @@ def compile_check(src):
 
 
 def is_compiled(cart):
-    """True for a compiled cart: a `"runtime": "wasm"` module, or a native one
-    (its manifest's `"moybyte": {"native": [chips]}`, main `main.<chip>.elf`).
+    """True for a compiled cart: a `"runtime": "wasm"` module, a native one
+    (its manifest's `"moybyte": {"native": [chips]}`, main `main.<chip>.elf`),
+    or a compiled Python one (main `main.mpy`, runtime/carts/code_area.py).
     Its main is a module, never text, rebuilt from its `src/` on a
     computer: no code write reaches it or its `src/`, the Code tab shows its
     `src/` to read, and a crash has no line to open."""
     cart = cart or {}
-    return cart.get("runtime") == "wasm" or bool(cart.get("native"))
+    return (cart.get("runtime") == "wasm" or bool(cart.get("native"))
+            or str(cart.get("main") or "").endswith(".mpy"))
 
 
 def is_python(cart):

@@ -38,7 +38,10 @@ flash from the end of the last partition to the end of the chip (ports/esp32
 main.c), the chip's size being the one its bootloader's header names. The
 image holds the used blocks only: it is made at the fewest blocks that fit,
 so every block it allocates is in that prefix, and then grown to the
-partition's count (lfs_fs_grow), which rewrites only the superblock.
+partition's count (lfs_fs_grow), which rewrites only the superblock -- or,
+on a board whose board.toml gives the store a code area (`[store]
+code_kib`), to that count short of the area, as the kernel formats a new
+store (native/moy_store/moy_code.h, THE BOUNDARY).
 
 littlefs-python (pyproject's dev extra) writes it; CI's firmware build
 installs it beside zopfli. tests/test_store_image.py mounts the result in the
@@ -193,7 +196,14 @@ def addon_files(pack):
     return {"%s/%s/%s" % (CARTS, folder, name): data for name, data in files.items()}
 
 
-def install_image(merged, offset, pack, carts=None):
+def lfs_blocks(blocks, code_kib):
+    """The blocks a new store's LittleFS takes of a partition of `blocks`:
+    all but the code area's first room, moy_kvfs.c's kv_first."""
+    code = code_kib // 4
+    return blocks - code if code and code * 2 < blocks else blocks
+
+
+def install_image(merged, offset, pack, carts=None, code_kib=0):
     """The install: `merged` (written at `offset`), 0xFF to the store, and the
     store holding the add-on for `pack`, none where `pack` is None (a board
     whose console is online), and `carts` ({path: bytes}, `installs`).
@@ -202,7 +212,7 @@ def install_image(merged, offset, pack, carts=None):
     if at - offset < len(merged):
         raise ImageError("the merged image runs into the store at 0x%x" % at)
     files = dict(addon_files(pack) if pack is not None else {}, **(carts or {}))
-    store = store_image(files, size // BLOCK)
+    store = store_image(files, lfs_blocks(size // BLOCK, code_kib))
     return merged + b"\xff" * (at - offset - len(merged)) + store
 
 
@@ -370,7 +380,7 @@ def main():
             with open(pack, "rb") as f:
                 body = f.read()
         carts = installs(a.board_dir)
-        out = install_image(merged, offset, body, carts)
+        out = install_image(merged, offset, body, carts, board_config.code_kib(a.board_dir))
     except (ImageError, web_pack.PageError) as exc:
         print("!! %s: %s" % (a.board_dir, exc), file=sys.stderr)
         return 1

@@ -1,0 +1,131 @@
+// The code area (docs/code_area_2026-12.md, #81): installed code, written
+// once at install time into the internal store's partition and run in place
+// from flash through the mapping the store already reads by.
+//
+// ONE PARTITION, TWO TENANTS. The "vfs" partition's front is the store's
+// LittleFS, which a new store formats short of the partition's end
+// (MOY_CODE_KIB short) and which only ever grows (lfs2_fs_grow); the blocks
+// past it are the code area, filled from the back in extents of whole 4 KB
+// sectors. A store an older image formatted fills the partition: it has no
+// code area, and every cart runs its code the way it did.
+//
+// AN EXTENT is one install of one cart's code: a 128-byte header at its first
+// sector, then its payload at MOY_CODE_PAYLOAD. The header is programmed once,
+// after the payload, with a CRC over itself; two words after it are
+// programmed later, each only ever from erased (all ones) to its value, which
+// NOR flash takes without an erase: COMMIT once the payload and the header
+// are down, DEAD when the extent is dropped. An extent is
+//   live     header valid, committed, not dead;
+//   pending  header valid, not committed: a put cut short, free space;
+//   dead     dropped: free space once no running cart pins it.
+// There is no index: the area is its headers, walked from the boundary up.
+//
+// THE BOUNDARY MOVES ONE WAY. LittleFS takes the area's free bottom when it
+// runs out of room (moy_code_room, on a littlefs call's NOSPC, which the
+// store retries); it never gives a block back. Data wins over code: an
+// extent nobody pins is a cache of code its cart's folder still holds, so
+// LittleFS growing into it drops it, and the cart copies it in again at its
+// next start, or runs it from the folder when there is no room.
+//
+// Every call here is made under the store's lock (moy_vol.h, THE STORE'S
+// LOCK), which the module's verbs and the store's littlefs calls take.
+
+#ifndef MOY_CODE_H
+#define MOY_CODE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lib/littlefs/lfs2.h"
+
+#define MOY_CODE_SECTOR   4096u
+#define MOY_CODE_MAGIC    0x43594f4du      // "MOYC", little-endian
+#define MOY_CODE_VERSION  1u
+#define MOY_CODE_KEY_MAX  96u
+#define MOY_CODE_COMMIT_AT 128u            // the commit word's offset
+#define MOY_CODE_DEAD_AT  132u             // the dead word's
+#define MOY_CODE_PAYLOAD  256u             // where the payload starts
+#define MOY_CODE_COMMITTED 0x0d0e0d0eu
+#define MOY_CODE_PINS     16               // extents running carts hold at once
+
+// The kinds of code an extent holds. Python's is a ROMFS image (MicroPython's
+// extmod/vfs_rom.c) of a compiled cart's .mpy files.
+#define MOY_CODE_KIND_PYTHON 1u
+
+typedef struct {
+    uint32_t magic;
+    uint8_t version, kind, key_n, pad;
+    uint32_t sectors;                       // the extent's length, header included
+    uint32_t size;                          // the payload's bytes
+    uint32_t seq;                           // install order, area-wide
+    uint32_t sig;                           // the installed files' signature
+    char key[MOY_CODE_KEY_MAX];             // the cart's identity
+    uint32_t crc;                           // crc32 of every byte above
+} moy_code_head_t;
+
+typedef struct {
+    uint32_t at;                            // the extent's offset in the partition
+    const moy_code_head_t *head;            // through the mapping
+    bool pinned;
+} moy_code_ext_t;
+
+// The area as the store's volume has it: false when there is none (no
+// mounted kernel volume, a store that fills its partition, or a partition
+// the mapping does not reach). `lo` and `hi` are byte offsets in the
+// partition; `map` is the partition through the cache.
+bool moy_code_area(uint32_t *lo, uint32_t *hi, const uint8_t **map);
+
+// Each live extent, bottom up, to `fn`; stops at a nonzero return.
+int moy_code_each(int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx);
+
+// One cart's code put down whole: a new extent, erased, written and
+// committed. Its offset, or a negative errno (MP_ENOSPC: no free run fits).
+int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                     const uint8_t *data, size_t n);
+
+// The extent at `at` dropped (0), or a negative errno.
+int moy_code_drop(uint32_t at);
+
+// A running cart's hold on its extent: neither a put nor LittleFS's growth
+// takes a pinned extent's sectors, dead or live.
+int moy_code_pin(uint32_t at, bool on);
+
+// Whether `p..p+n` lies inside the area's mapping: the bytes stay put.
+bool moy_code_mapped(const void *p, size_t n);
+
+// The kernel volume's blocks LittleFS may still take: its own free ones plus
+// the area's that no live or pinned extent holds. `used` is lfs2_fs_size's.
+uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used);
+// ...and the volume's size as the store reports it: every block no live or
+// pinned extent holds.
+uint32_t moy_code_size_blocks(lfs2_t *l);
+
+// Room for the kernel's LittleFS after a call answered NOSPC: grows it over
+// the area's free bottom, dropping unpinned extents in its way. True when it
+// grew, and the call may be made again. False for any other instance.
+bool moy_code_room(lfs2_t *l);
+
+// The store's littlefs calls that may run out of room, each made again after
+// the area gave room (moy_code_room). A write that ran out part-way goes on
+// from where it stopped; a sync that did is made again once its file's
+// error flag is cleared, which only the out-of-room answer leaves set.
+lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n);
+int moy_lfs_sync(lfs2_t *l, lfs2_file_t *f);
+int moy_lfs_close(lfs2_t *l, lfs2_file_t *f);
+#define MOY_LFS_ROOM(l, call) __extension__({ int r_; \
+    while ((r_ = (call)) == LFS2_ERR_NOSPC && moy_code_room(l)) { } r_; })
+
+// The raw medium under the kernel's volume (moy_kvfs.c): its mapping, its
+// blocks, and programs and erases outside littlefs.
+typedef struct {
+    lfs2_t *lfs;                            // the mounted instance
+    const uint8_t *map;                     // the partition through the cache
+    uint32_t mapped;                        // how much of it, from its start
+    uint32_t blocks;                        // the partition's
+} moy_kvol_raw_t;
+bool moy_kvol_raw(moy_kvol_raw_t *out);
+int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n);
+int moy_kvol_erase(uint32_t at, uint32_t n);
+
+#endif

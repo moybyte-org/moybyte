@@ -958,6 +958,11 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
             }
         }
     }
+    // A compiled Python cart's main is its bytecode (runtime/carts/code_area.py):
+    // a module, as a wasm cart's is, with its source to read under src/.
+    if (main_n > 4u && memcmp(main + main_n - 4u, ".mpy", 4u) == 0) {
+        e->compiled = 1;
+    }
     // A web cart's main is the browser console's pack (native/moy_net/moy_page.h):
     // bytes the webhost serves a piece at a time, never text a load reads.
     if (c != NULL && !e->compiled && !is_str(e->runtime, "web")) {

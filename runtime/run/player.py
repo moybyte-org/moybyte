@@ -212,6 +212,7 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
+import code_area as _code_area          # a compiled Python cart's code (#81)
 
 
 # Compiled-code cache (#66 exec-arena fix, see Player.start): one entry per
@@ -266,6 +267,7 @@ class Player(PlayerDiag):
     us_draw = 0
     cpu = None
     mem = None
+    code = None                       # a compiled cart's code_area.Running, while it runs
 
     def __init__(self, ws, NAMES, run):
         self.ws = ws
@@ -773,6 +775,9 @@ class Player(PlayerDiag):
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
+        # ...and its compiled code's hold on the code area (code_area.Running),
+        # once nothing of the run can call it.
+        code, self.code = self.code, None
         # The dead run's `view(w, h)` must not outlive it: every fullscreen
         # surface shares viewport(), and a lingering view would crop chrome.
         self.run.view = None
@@ -845,6 +850,8 @@ class Player(PlayerDiag):
         self.update = None
         self.draw = None
         self._restore_bg = None
+        if code is not None:
+            code.release()
         # #65: drop the net handler/inbox with the dead run so a stale on_net
         # callback (closing over the cleared ns) can't fire into the next run.
         if self._net is not None:
@@ -1099,26 +1106,36 @@ class Player(PlayerDiag):
             elif run:
                 _moy_play.end(run, _moy_play.END_CRASH)
             return ok
-        code, t_compile_native, _ckey, _csig = self._compile_python(project, src, ns)
+        # A compiled cart (main.mpy) has no source to compile: its code runs
+        # from the code area in place, or is read in (code_area.run).
+        mpy = _compiled(cart)
+        if mpy:
+            code, t_compile_native, _ckey, _csig = None, 0, None, None
+        else:
+            code, t_compile_native, _ckey, _csig = self._compile_python(project, src, ns)
         if self.netplay is not None:
             # The desync check's world digest, when the link has it armed:
             # the cart's globals entering a checkpoint frame.
             self.netplay.world = lambda: _world_text(ns)
         try:
             t4 = _ticks_ms()
-            if code is None:
+            if code is None and not mpy:
                 # The kid's own syntax error surfaces HERE -> the friendly panel.
                 code = compile(src, "<cart>", "exec")
-            # Cache the outcome (native OR bytecode-fallback) for this source
-            # version -- a repeat PLAY re-execs the same code object (see above).
-            _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
+            if not mpy:
+                # Cache the outcome (native OR bytecode-fallback) for this source
+                # version -- a repeat PLAY re-execs the same code object (see above).
+                _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
             t_compile = t_compile_native + _ticks_diff(_ticks_ms(), t4)
             t5 = _ticks_ms()
             _was = _cart_text(self._boundary)
             a0 = _allocated()
             self._hook = None
             try:
-                exec(code, ns)
+                if mpy:
+                    self.code = _code_area.run(cart, ns)
+                else:
+                    exec(code, ns)
                 t_exec = _ticks_diff(_ticks_ms(), t5)
                 t6 = _ticks_ms()
                 # A RESPONSIVE app cart (#181) is told its geometry BEFORE _init, so

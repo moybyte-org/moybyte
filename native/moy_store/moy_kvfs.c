@@ -66,6 +66,7 @@
 // STORE'S LOCK): the instance is the kernel's, and a program's task works it too.
 #include "moy_vol.h"
 #include "moy_plog.h"
+#include "moy_code.h"
 #define KL(call) __extension__({ moy_store_lock(); __typeof__(call) r_ = (call); \
     moy_store_unlock(); r_; })
 
@@ -78,6 +79,7 @@ typedef struct {
     uint8_t *ram;
     #endif
     struct lfs2_config cfg;
+    uint32_t blocks;                    // the medium's; LittleFS's own is lfs.block_count
     lfs2_t lfs;
     uint8_t read[KV_CACHE], prog[KV_CACHE], look[KV_LOOKAHEAD];
     int err;                            // the mount's, 0 when it holds
@@ -211,7 +213,8 @@ static kvol_t *kvol_new(void) {
     c->read_size = KV_READ;
     c->prog_size = KV_PROG;
     c->block_size = 4096;
-    c->block_count = blocks;
+    c->block_count = 0;                 // the superblock's (kv_mount)
+    k->blocks = blocks;
     c->block_cycles = 100;
     c->cache_size = KV_CACHE;
     c->lookahead_size = KV_LOOKAHEAD;
@@ -241,6 +244,30 @@ static bool kv_blank(const kvol_t *k) {
 }
 #endif
 
+// THE BOUNDARY (moy_code.h). A new store's LittleFS takes the partition but
+// its last MOY_CODE_KIB (board.toml's [store] code_kib), the code area's
+// first room, and grows over the area when it runs out (moy_code_room). The
+// mount reads the count from the superblock, so a store an older image
+// formatted to the partition's end mounts whole and has no area.
+#ifndef MOY_CODE_KIB
+#define MOY_CODE_KIB 0
+#endif
+
+#if MOY_KVFS_FLASH
+static uint32_t kv_first(uint32_t blocks) {
+    uint32_t code = MOY_CODE_KIB / 4u;
+    return code > 0u && code * 2u < blocks ? blocks - code : blocks;
+}
+#endif
+
+// A new LittleFS of `count` blocks: the only call that names a count.
+static int kv_format(kvol_t *k, uint32_t count) {
+    k->cfg.block_count = count;
+    int rc = lfs2_format(&k->lfs, &k->cfg);
+    k->cfg.block_count = 0;
+    return rc;
+}
+
 // The kernel's instance, mounted at the first ask: the lfs2_t, or NULL. An
 // erased partition (a cable flash erases the store's first sectors when its
 // table moves it) is formatted first, so the first boot mounts the kernel's
@@ -254,7 +281,7 @@ lfs2_t *moy_kvol_lfs(void) {
         }
         int rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
         #if MOY_KVFS_FLASH
-        if (rc < 0 && kv_blank(s_kv) && KL(lfs2_format(&s_kv->lfs, &s_kv->cfg)) == 0) {
+        if (rc < 0 && kv_blank(s_kv) && KL(kv_format(s_kv, kv_first(s_kv->blocks))) == 0) {
             rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
         }
         #endif
@@ -272,16 +299,16 @@ lfs2_t *moy_kvol_lfs(void) {
 #if !MOY_KVFS_FLASH
 // The host's medium: its image as bytes, a new image (formatted when `img` is
 // NULL), mounted again either way. 0, or an errno.
-static int ram_load(const uint8_t *img, size_t n);
+static int ram_load(const uint8_t *img, size_t n, uint32_t count);
 
-int moy_kvol_ram_load(const uint8_t *img, size_t n) {
+int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count) {
     moy_store_lock();
-    int rc = ram_load(img, n);
+    int rc = ram_load(img, n, count);
     moy_store_unlock();
     return rc;
 }
 
-static int ram_load(const uint8_t *img, size_t n) {
+static int ram_load(const uint8_t *img, size_t n, uint32_t count) {
     if (s_kv == NULL && (s_kv = kvol_new()) == NULL) {
         return MP_ENOMEM;
     }
@@ -296,7 +323,7 @@ static int ram_load(const uint8_t *img, size_t n) {
         memcpy(s_kv->ram, img, n);
     } else {
         memset(s_kv->ram, 0xff, cap);
-        KL(lfs2_format(&s_kv->lfs, &s_kv->cfg));
+        KL(kv_format(s_kv, count != 0u && count < MOY_KVFS_RAM_BLOCKS ? count : MOY_KVFS_RAM_BLOCKS));
     }
     int rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
     s_kv->err = rc < 0 ? -rc : 0;
@@ -437,7 +464,7 @@ static mp_obj_t kvfs_open(mp_obj_t self_in, mp_obj_t path_in, mp_obj_t mode_in) 
     o->cfg.attrs = o->attrs;
     o->cfg.attr_count = 1;
     const char *path = make_path(self, path_in);
-    int ret = KL(lfs2_file_opencfg(self->lfs, &o->file, path, flags, &o->cfg));
+    int ret = KL(MOY_LFS_ROOM(self->lfs, lfs2_file_opencfg(self->lfs, &o->file, path, flags, &o->cfg)));
     if (ret < 0) {
         o->vfs = NULL;
         raise_lfs(ret);
@@ -461,7 +488,7 @@ static mp_uint_t file_write(mp_obj_t self_in, const void *buf, mp_uint_t size, i
     kvfs_file_t *self = MP_OBJ_TO_PTR(self_in);
     file_check(self);
     get_mtime(self->mtime);
-    lfs2_ssize_t sz = KL(lfs2_file_write(self->vfs->lfs, &self->file, buf, size));
+    lfs2_ssize_t sz = KL(moy_lfs_write(self->vfs->lfs, &self->file, buf, size));
     if (sz < 0) {
         *errcode = -sz;
         return MP_STREAM_ERROR;
@@ -487,7 +514,7 @@ static mp_uint_t file_ioctl(mp_obj_t self_in, mp_uint_t request, uintptr_t arg, 
     }
     if (request == MP_STREAM_FLUSH) {
         file_check(self);
-        int res = KL(lfs2_file_sync(self->vfs->lfs, &self->file));
+        int res = KL(moy_lfs_sync(self->vfs->lfs, &self->file));
         if (res < 0) {
             *errcode = -res;
             return MP_STREAM_ERROR;
@@ -498,7 +525,7 @@ static mp_uint_t file_ioctl(mp_obj_t self_in, mp_uint_t request, uintptr_t arg, 
         if (self->vfs == NULL) {
             return 0;
         }
-        int res = KL(lfs2_file_close(self->vfs->lfs, &self->file));
+        int res = KL(moy_lfs_close(self->vfs->lfs, &self->file));
         self->vfs = NULL;
         if (res < 0) {
             *errcode = -res;
@@ -631,7 +658,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kvfs_ilistdir_obj, 1, 2, kvfs_ilistdi
 static mp_obj_t kvfs_remove(mp_obj_t self_in, mp_obj_t path_in) {
     kvfs_t *self = MP_OBJ_TO_PTR(self_in);
     const char *path = make_path(self, path_in);
-    int ret = KL(lfs2_remove(self->lfs, path));
+    int ret = KL(MOY_LFS_ROOM(self->lfs, lfs2_remove(self->lfs, path)));
     if (ret < 0) {
         raise_lfs(ret);
     }
@@ -650,7 +677,7 @@ static mp_obj_t kvfs_rename(mp_obj_t self_in, mp_obj_t old_in, mp_obj_t new_in) 
     }
     vstr_add_str(&nu, path);
     const char *to = vstr_null_terminated_str(&nu);
-    int ret = KL(lfs2_rename(self->lfs, old, to));
+    int ret = KL(MOY_LFS_ROOM(self->lfs, lfs2_rename(self->lfs, old, to)));
     vstr_clear(&nu);
     if (ret < 0) {
         raise_lfs(ret);
@@ -662,7 +689,7 @@ static MP_DEFINE_CONST_FUN_OBJ_3(kvfs_rename_obj, kvfs_rename);
 static mp_obj_t kvfs_mkdir(mp_obj_t self_in, mp_obj_t path_in) {
     kvfs_t *self = MP_OBJ_TO_PTR(self_in);
     const char *path = make_path(self, path_in);
-    int ret = KL(lfs2_mkdir(self->lfs, path));
+    int ret = KL(MOY_LFS_ROOM(self->lfs, lfs2_mkdir(self->lfs, path)));
     if (ret < 0) {
         raise_lfs(ret);
     }
@@ -776,10 +803,11 @@ static mp_obj_t kvfs_statvfs(mp_obj_t self_in, mp_obj_t path_in) {
     mp_obj_tuple_t *t = MP_OBJ_TO_PTR(mp_obj_new_tuple(10, NULL));
     t->items[0] = MP_OBJ_NEW_SMALL_INT(self->lfs->cfg->block_size);
     t->items[1] = t->items[0];
-    t->items[2] = MP_OBJ_NEW_SMALL_INT(self->lfs->cfg->block_count);
+    // the volume is every block no installed code holds: LittleFS's own and
+    // the code area's free ones, which it takes as it needs them
+    t->items[2] = MP_OBJ_NEW_SMALL_INT(KL(moy_code_size_blocks(self->lfs)));
     // a block two files share is counted for each: none free, never fewer
-    uint32_t count = self->lfs->cfg->block_count;
-    t->items[3] = MP_OBJ_NEW_SMALL_INT(used < count ? count - used : 0);
+    t->items[3] = MP_OBJ_NEW_SMALL_INT(KL(moy_code_free_blocks(self->lfs, used)));
     t->items[4] = t->items[3];
     for (int i = 5; i < 9; i++) {
         t->items[i] = MP_OBJ_NEW_SMALL_INT(0);
@@ -871,8 +899,71 @@ void *moy_kvfs_lfs(mp_obj_t obj) {
 void moy_kvol_state(int *mounted, int *err, uint32_t *blocks, uint32_t *bsize) {
     *mounted = s_kv != NULL && s_kv->err == 0;
     *err = s_kv != NULL ? s_kv->err : MP_ENODEV;
-    *blocks = s_kv != NULL ? s_kv->cfg.block_count : 0;
+    *blocks = s_kv != NULL && s_kv->err == 0 ? s_kv->lfs.block_count : 0;
     *bsize = s_kv != NULL ? s_kv->cfg.block_size : 0;
 }
 
+// The raw medium under the mounted volume, for the code area (moy_code.h).
+bool moy_kvol_raw(moy_kvol_raw_t *out) {
+    if (s_kv == NULL || s_kv->err != 0) {
+        return false;
+    }
+    out->lfs = &s_kv->lfs;
+    out->blocks = s_kv->blocks;
+    #if MOY_KVFS_FLASH
+    out->map = s_kv->map;
+    out->mapped = s_kv->map != NULL ? s_kv->mapped : 0u;
+    #else
+    out->map = s_kv->ram;
+    out->mapped = s_kv->blocks * 4096u;
+    #endif
+    return true;
+}
+
+int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
+    if (s_kv == NULL || at + n > s_kv->blocks * 4096u) {
+        return -MP_EINVAL;
+    }
+    #if MOY_KVFS_FLASH
+    kv_quiet();
+    moy_store_tick();
+    return esp_partition_write(s_kv->part, at, buf, n) == ESP_OK ? 0 : -MP_EIO;
+    #else
+    uint8_t *d = s_kv->ram + at;            // NOR: a program only clears bits
+    for (uint32_t i = 0; i < n; i++) {
+        d[i] &= ((const uint8_t *)buf)[i];
+    }
+    return 0;
+    #endif
+}
+
+int moy_kvol_erase(uint32_t at, uint32_t n) {
+    if (s_kv == NULL || at % 4096u != 0u || n % 4096u != 0u || at + n > s_kv->blocks * 4096u) {
+        return -MP_EINVAL;
+    }
+    #if MOY_KVFS_FLASH
+    kv_quiet();
+    moy_store_tick();
+    return esp_partition_erase_range(s_kv->part, at, n) == ESP_OK ? 0 : -MP_EIO;
+    #else
+    memset(s_kv->ram + at, 0xff, n);
+    return 0;
+    #endif
+}
+
+#elif MICROPY_VFS_LFS2
+// An image with no kernel volume (the browser's) has no code area.
+#include "moy_code.h"
+bool moy_kvol_raw(moy_kvol_raw_t *out) {
+    (void)out;
+    return false;
+}
+int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
+    (void)at, (void)buf, (void)n;
+    return -5;
+}
+int moy_kvol_erase(uint32_t at, uint32_t n) {
+    (void)at, (void)n;
+    return -5;
+}
 #endif

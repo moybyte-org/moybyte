@@ -1107,6 +1107,26 @@ def services_defines(board_dir):
     return _param_defines(board_dir, "services", SERVICES_PARAMS)
 
 
+# board.toml [store]: the internal store's partition, as the kernel formats a
+# new one (native/moy_store/moy_code.h, THE BOUNDARY). `code_kib` is the code
+# area's first room at the partition's end; LittleFS grows over it as it
+# needs. A board without it formats LittleFS to the partition's end and has
+# no code area.
+STORE_PARAMS = {
+    "code_kib": "MOY_CODE_KIB",
+}
+
+
+def store_defines(board_dir):
+    """board.toml [store] as (DEFINE, value) pairs, as input_defines."""
+    return _param_defines(board_dir, "store", STORE_PARAMS)
+
+
+def code_kib(board_dir):
+    """The code area's first room on a new store, KiB (0: none)."""
+    return dict(store_defines(board_dir)).get("MOY_CODE_KIB", 0)
+
+
 def _param_defines(board_dir, table, params):
     got = load(board_dir).get(table, {})
     out = []
@@ -1160,7 +1180,8 @@ def stage_native(board_dir, root=ROOT, quiet=False):
              # are already built with NDEBUG. The .mk twins need no equivalent:
              # the unix and wasm ports put -DNDEBUG in their own CFLAGS.
              "target_compile_definitions(usermod INTERFACE NDEBUG)"]
-    for define, v in input_defines(board_dir) + net_defines(board_dir) + services_defines(board_dir):
+    for define, v in (input_defines(board_dir) + net_defines(board_dir)
+                      + services_defines(board_dir) + store_defines(board_dir)):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in hw_defines(board_dir):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))

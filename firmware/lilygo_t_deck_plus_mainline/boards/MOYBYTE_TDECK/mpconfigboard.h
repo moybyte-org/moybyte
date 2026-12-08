@@ -106,6 +106,12 @@
 // fails at the moment a kid presses save and nowhere earlier.
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 
+// MicroPython's ROM filesystem (extmod/vfs_rom.c), for the code area
+// (native/moy_store/moy_code.h): a compiled cart's bytecode, strings and
+// names are read in place from the mapped flash, as frozen code's are, when
+// its .mpy lies there. It needs no "romfs" partition: each extent is its own.
+#define MICROPY_VFS_ROM                     (1)
+
 // The map-lookup cache, 128 -> 512 slots (384 bytes of .bss). One shared
 // uint8_t table hints where a key was last found in ANY map, and this console
 // runs a shell, a WM and a cart through it at once. Under REPR_C the stock
