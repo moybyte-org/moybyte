@@ -39,8 +39,8 @@ def _sources():
     return sorted(LUA.glob("*.c")) + [ROOT / "native/moy_lua/moy_strtof.c", HARNESS]
 
 
-@pytest.fixture(scope="module")
-def exe():
+def build():
+    """The harness binary (cached by its sources), or skips."""
     cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if cc is None:
         pytest.skip("no C compiler")
@@ -58,6 +58,11 @@ def exe():
         assert proc.returncode == 0, proc.stderr
         os.replace(tmp, out)
     return str(out)
+
+
+@pytest.fixture(scope="module")
+def exe():
+    return build()
 
 
 def _go(exe, *args):

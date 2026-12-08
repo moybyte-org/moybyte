@@ -557,7 +557,9 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 15, 15, mod_run_be
 // cart's source arriving here is the one door those bans do not cover. A chunk
 // that opens with ESC, as every binary one does, fails with Lua's own load
 // error (moycore_lua_exec). runtime/host/moyhost_lua.c's hl_exec is the host's
-// twin of this call.
+// twin of this call. An INT src is the exception, and the only one: an
+// installed Lua extent's offset, whose chunk the release signed and the area's
+// writer verified (native/moy_store/moy_code.h), loaded with its code in place.
 //
 // A `bytes` src is that text raw-deflated, with a window of at most
 // MOYCORE_Z_WINDOW bytes (tools/uitree_lua_freeze.py's): Lua's parser takes
@@ -591,8 +593,31 @@ static const char *zchunk_read(lua_State *L, void *ud, size_t *size)
 }
 #endif
 
+#if __has_include("moy_code.h")
+#include "moy_code.h"
+#else
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+#endif
+#pragma weak moy_code_chunk
+
 static mp_obj_t run_chunk(mp_obj_t src_obj, mp_obj_t name_obj)
 {
+    if (mp_obj_is_int(src_obj)) {
+        // An installed Lua extent's offset: the release's signed chunk, the
+        // one binary this door takes (moycore_lua_exec_fixed).
+        const uint8_t *chunk;
+        size_t len;
+        char err[192];
+        if (moy_code_chunk == NULL
+            || !moy_code_chunk((uint32_t)mp_obj_get_int(src_obj), &chunk, &len)) {
+            return mp_obj_new_str("moycore: no installed chunk there", 33);
+        }
+        if (moycore_lua_exec_fixed((const char *)chunk, len, mp_obj_str_get_str(name_obj),
+                                   err, sizeof(err)) != 0) {
+            return mp_obj_new_str(err, strlen(err));
+        }
+        return mp_const_none;
+    }
     size_t srclen = 0;
     const char *src = mp_obj_str_get_data(src_obj, &srclen);
     const char *name = mp_obj_str_get_str(name_obj);

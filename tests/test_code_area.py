@@ -543,3 +543,53 @@ print("PY", bytes(moy_code.view(py)) == files["unsigned"], moy_code.chunk(py))
     assert got["CHUNK"] == "True"
     assert got["BUF"] == "13" and got["BUFOK"] == "True"
     assert got["PY"] == "True None"
+
+
+def test_a_lua_cart_loads_its_installed_chunk_by_offset(tmp_path):
+    """moycore.load takes an installed Lua extent's offset where it takes a
+    chunk's text (modmoycore.c's run_chunk): the chunk the area's writer
+    verified, loaded in mode "bf" with its code in place, and it runs as the
+    text does. Any other offset is refused, and so is any other binary."""
+    from test_lua_fixed import build
+    exe = build()
+    src = tmp_path / "main.lua"
+    src.write_text("N = 0 function _update() N = N + 1 end function _draw() cls(1) end G = 'fixed'")
+    chunk = tmp_path / "main.luac"
+    subprocess.run([exe, "dump", str(src), str(chunk)], check=True)
+    signed = _signed(chunk.read_bytes())
+    out = _run(tmp_path, '''
+import moy_store, moy_code, moycore, vfs
+from array import array
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+with open("/kv/c.luac", "wb") as f:
+    f.write(%r)
+at = moy_code.put_file(moy_code.LUA, "moybyte.c", 1, "/kv/c.luac")
+py = moy_code.put(moy_code.PYTHON, "moybyte.p", 1, b"x" * 100)
+def begin():
+    fb = bytearray(16 * 16 * 2)
+    snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+    aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+    return moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
+                             None, None, True, None), fb, snap, aq
+r = begin()
+print("LOAD", moycore.load([(at, "@cart")]))
+moycore.tick(1 / 30)
+moycore.tick(1 / 30)
+print("RAN", moycore.get_global("N"), moycore.get_global("G"))
+moycore.close()
+print("HELD", [e[6] for e in moy_code.entries() if e[0] == at])
+for bad in (py, at + 4096, 12345):
+    r = begin()
+    print("BAD", moycore.load([(bad, "@cart")]))
+    moycore.close()
+r = begin()
+print("TEXT", "binary" in moycore.load([("".join(chr(c) for c in moy_code.chunk(at)), "@cart")]))
+moycore.close()
+''' % (signed,))
+    got = [ln.split(" ", 1) for ln in out]
+    assert ["LOAD", "None"] in got
+    assert ["RAN", "2 fixed"] in got
+    assert ["HELD", "[True]"] in got                # the loader's pointers keep it
+    assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 3
+    assert ["TEXT", "True"] in got                  # the same bytes as text: refused

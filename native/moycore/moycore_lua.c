@@ -1526,6 +1526,17 @@ int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err
     return 0;
 }
 
+int moycore_lua_exec_fixed(const char *chunk, size_t len, const char *name, char *err, size_t n)
+{
+    if (luaL_loadbufferx(RUN.L, chunk, len, name, "bf") != LUA_OK
+        || lua_pcall(RUN.L, 0, 0, 0) != LUA_OK) {
+        put_err(err, n, lua_tostring(RUN.L, -1));
+        lua_pop(RUN.L, 1);
+        return -1;
+    }
+    return 0;
+}
+
 void moycore_lua_load_begin(void)
 {
     HOOK(load_begin, RUN.L);

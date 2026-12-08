@@ -185,9 +185,16 @@ costs. A host has no area and runs no compiled Python cart.
   tree's VM (its `lua_dump` with `LUA_DUMP_FIXED`: the chunk format follows
   the VM, not upstream `luac`) and writes the chunk with its signature
   appended; and those files published beside the cart, for the install to
-  write with `moy_code.put_file`. A console's Lua carts load in mode `t`
-  until a cart's run takes the extent (moycore's loader, `bf` over
-  `moy_code_chunk`).
+  write with `moy_code.put_file`.
+
+  **The door into a run.** `moycore.load` takes, in place of a chunk's text,
+  an installed Lua extent's offset (`modmoycore.c`'s `run_chunk`): it is
+  resolved by `moy_code_chunk`, which answers only for a live extent of the
+  Lua kind and holds it until the reset, and loaded in mode `bf`
+  (`moycore_lua_exec_fixed`). That is the one binary a run takes; every text
+  chunk stays mode `t`. Which cart's run hands it an offset, and from which
+  file the install writes the extent, follow the release's format for a
+  compiled Lua cart.
 - **C modules** (`moy_elf`): relocated once at install against the extent's
   address on the instruction bus, which needs the area mapped for execution
   too (64 KB MMU pages over the same physical sectors), and the module stopped

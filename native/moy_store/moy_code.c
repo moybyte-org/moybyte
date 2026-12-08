@@ -100,6 +100,20 @@ static bool held(uint32_t at) {
     return false;
 }
 
+// `at` held until the reset: false when the boot's table is full.
+static bool hold(uint32_t at) {
+    if (held(at)) {
+        return true;
+    }
+    for (int i = 0; i < MOY_CODE_HELD; i++) {
+        if (s_held[i] == 0u) {
+            s_held[i] = at;
+            return true;
+        }
+    }
+    return false;
+}
+
 void moy_code_reset(void) {
     memset(s_pins, 0, sizeof(s_pins));
     memset(s_held, 0, sizeof(s_held));
@@ -337,17 +351,20 @@ int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t 
 }
 
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
+    moy_store_lock();
     area_t a;
-    if (!area_of(&a) || at < a.lo || at >= a.hi) {
-        return false;
+    const moy_code_head_t *h = NULL;
+    if (area_of(&a) && at >= a.lo && at < a.hi) {
+        h = head_at(&a, at);
     }
-    const moy_code_head_t *h = head_at(&a, at);
-    if (h == NULL || !live(&a, at) || h->kind != MOY_CODE_KIND_LUA || h->size <= MOY_CODE_SIG_N) {
-        return false;
+    bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_LUA
+              && h->size > MOY_CODE_SIG_N && hold(at);
+    if (ok) {
+        *p = a.raw.map + at + MOY_CODE_PAYLOAD;
+        *n = h->size - MOY_CODE_SIG_N;
     }
-    *p = a.raw.map + at + MOY_CODE_PAYLOAD;
-    *n = h->size - MOY_CODE_SIG_N;
-    return true;
+    moy_store_unlock();
+    return ok;
 }
 
 int moy_code_drop(uint32_t at) {
@@ -366,15 +383,8 @@ int moy_code_drop(uint32_t at) {
 int moy_code_pin(uint32_t at, bool on) {
     int rc = on ? -MOY_ENOMEM : 0;
     moy_store_lock();
-    if (on && !held(at)) {
-        int i = 0;
-        while (i < MOY_CODE_HELD && s_held[i] != 0u) {
-            i++;
-        }
-        if (i == MOY_CODE_HELD) {
-            goto out;                       // the bytes could not be kept: no pin
-        }
-        s_held[i] = at;
+    if (on && !hold(at)) {
+        goto out;                           // the bytes could not be kept: no pin
     }
     for (int i = 0; i < MOY_CODE_PINS; i++) {
         if (on ? s_pins[i] == 0u : s_pins[i] == at) {

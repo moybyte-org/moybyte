@@ -110,8 +110,9 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                           const char *path);
 
-// A live Lua extent's chunk, where it lies: its bytes without the signature.
-// False for any other extent.
+// A live Lua extent's chunk, where it lies: its bytes without the signature,
+// the extent held until the reset (a loader keeps pointers into it). False
+// for any other extent, or when the boot's holds are full.
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
 
 // The extent at `at` dropped (0), or a negative errno.
