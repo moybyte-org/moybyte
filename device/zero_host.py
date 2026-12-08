@@ -964,7 +964,7 @@ def make_system(services=None):
 
 def make_services():
     """The apps' services this board runs (zero_svc.Services), made at the
-    start (THE HEAP'S SHAPE), or None where this image runs none (the C3)."""
+    start (THE HEAP'S SHAPE), or None where this image runs none."""
     try:
         import zero_svc
     except ImportError:
