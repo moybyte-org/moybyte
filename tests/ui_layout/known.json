@@ -464,6 +464,7 @@
     "small runtime.music_app build button home @guition_s3_480x320_fs1/music_noaudio",
     "small runtime.music_app build button louder @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button main @guition_s3_480x320_fs1/music",
+    "small runtime.music_app build button player @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button quieter @guition_s3_480x320_fs1/music",
     "small runtime.music_app build button wifi @guition_s3_480x320_fs1/music",
     "small runtime.music_app build field name @guition_s3_480x320_fs1/music",
