@@ -1334,6 +1334,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     memcpy(c->prev, c->cur, c->n_cur * sizeof(moy_ui_stop_t));
     c->n_prev = c->n_cur;
     c->n_cur = 0;
+    c->twin_prev = c->twin_cur;
+    c->twin_cur.w = 0;
+    c->twin_next = c->twin_hit = 0;
     memcpy(c->grey_prev, c->grey_cur, c->n_grey_cur * sizeof(moy_ui_box_t));
     c->n_grey_prev = c->n_grey_cur;
     c->n_grey_cur = 0;
@@ -1750,6 +1753,12 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         int h = stop_at(v, n, x, y);
         c->press = h >= 0 ? v[h].id : 0;
         c->press_bare = (uint8_t)(mark_at(v, n, x, y) < 0);
+        c->twin_at = c->twin_prev;
+        if (c->twin_at.w > 0 && mua_inside(c->twin_at, x, y)) {
+            c->press = 0;           // the menu button's: no stop under it takes the press
+        } else {
+            c->twin_at.w = 0;
+        }
         int pg = mua_page_at(v, n, x, y);
         moy_ui_keep_t *pk = pg >= 0 ? mua_keep_of(c, v[pg].id) : NULL;
         if (pk != NULL && (pk->sc.flags & MOY_UI_SCROLL_FLING)) {
@@ -1845,6 +1854,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 k->sc.flags &= ~MOY_UI_SCROLL_DRAG;
             }
         }
+        if (c->gesture != 2 && c->twin_at.w > 0 && live && mua_inside(c->twin_at, x, y)) {
+            c->twin_hit = 1;
+        }
+        c->twin_at.w = 0;
         if (c->gesture != 2 && c->press && live) {
             int h = stop_at(v, n, x, y);
             if (h >= 0 && v[h].id == c->press) {
@@ -4136,6 +4149,27 @@ void moy_ui_api_group(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t cap
     c->grp_top = c->y;
 }
 
+// The menu button on the link row whose box is b and whose stop's state is st, where the
+// row is focused and moy_ui_api_twin asked for it: its box this frame's. 1 where it is.
+static int twin_put(moy_ui_ctx_t *c, moy_ui_box_t b, int st) {
+    int on = c->twin_next && (st & MOY_UI_ST_FOCUS);
+    c->twin_next = 0;
+    if (on) {
+        moy_ui_twin_box(b, c->fs, 0, &c->twin_cur);
+    }
+    return on;
+}
+
+void moy_ui_api_twin(moy_ui_ctx_t *c) {
+    c->twin_next = 1;
+}
+
+int moy_ui_api_twin_taken(moy_ui_ctx_t *c) {
+    int t = c->twin_hit;
+    c->twin_hit = 0;
+    return t;
+}
+
 int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_span_t label,
                      moy_ui_span_t value, const moy_ui_over_t *o) {
     if (said) {
@@ -4151,6 +4185,7 @@ int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_s
     int st = kind == MOY_UI_V_LINK ? mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label) : 0;
     moy_ui_vrow_t r;
     mua_vrow_init(c, &r, label);
+    r.twin = (int16_t)twin_put(c, b, st);
     r.value = value;
     r.signal = o->signal;
     r.tag = o->tag;
@@ -4723,12 +4758,16 @@ int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     moy_ui_row2_t r2 = *two;
     r2.title = label;
     r2.pad = (int16_t)(mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * c->fs);
+    int twin = twin_put(c, b, st);
     clip_t k;
     mua_band_mark(c, b, stacked, f);
     EACH_ROW(c, k, s, b, stacked, c->page) {
         mua_band(c, s, b, stacked);
         moy_ui_row(s, b, MOY_UI_K_ROW_LIST, f, ia, &r, MOY_UI_PHASE_ALL);
         moy_ui_row2(s, b, &r2, c->fs, pflags);
+        if (twin) {
+            moy_ui_twin(s, c->twin_cur, c->fs, mua_ground_of(c));
+        }
         mua_clip_out(&k);
     }
     return (st & MOY_UI_ST_ACTIVATED) != 0;

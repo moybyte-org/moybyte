@@ -492,6 +492,7 @@ static void host_stood(moy_ui_ctx_t *c) {
     c->n_cur = c->n_prev;
     memcpy(c->cap_cur, c->cap_prev, c->n_cap_prev * sizeof(moy_ui_cap_t));
     c->n_cap_cur = c->n_cap_prev;
+    c->twin_cur = c->twin_prev;
     for (int i = 0; i < MOY_UI_API_KEEP; i++) {
         if (c->keep[i].id) {
             c->keep[i].seen = 1;
