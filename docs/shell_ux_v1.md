@@ -454,30 +454,63 @@ do the same thing, and on an app's first page they leave it
 (`InputPolicy.back`, one cascade; docs/history/look_2026-10.md step 27a). On the desk the X
 lives only in a window's title strip and closes the window.
 
-| App | Presentation | Exit affordance | BACKSPACE (outside text) is… |
+| App | Presentation | Exit affordance | the T-Deck's BACKSPACE (outside text) is… |
 |---|---|---|---|
 | Launcher (back-stack root) | taskbar | **no back** where it is its mode's floor (nothing beneath it); on the windowed tier's console mode, back → the desk beneath | back |
-| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | the focused window's back, which never closes it but where the window was handed a screen (the Editor a full-screen Projects opened: back to Projects) |
+| Desk (the windowed tier's desktop-mode floor) | taskbar + windows | **none** — the PLAY icon enters console mode; a window's X closes it | — (no desk on the T-Deck; a desk keyboard's Esc is the focused window's back, which never closes it but where the window was handed a screen: the Editor a full-screen Projects opened, back to Projects) |
 | Editor | taskbar | back → pop back, to where it was opened from | back; the Code tab types |
 | Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | back — **delete in the password field just works** |
 | Running game | fullscreen, on the desk too (§3's 2026-10-31 paragraph) | the console's key (§9a) → the pause menu's Quit → return to caller (§2); a game moved to a desk window also closes by its X | a plain key the game reads |
 | Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
-| Running tool/app cart | minimal bar (back + title + status) | back → return to caller | back — delete in text fields |
+| Running tool/app cart | minimal bar (back + title + status) | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
 
-**Backspace is back wherever no text is typed** (owner, 2026-12-06), on
-every keyboard, the T-Deck's and a desk's USB or BLE one: the chevron's,
-Esc's and B's step (`InputPolicy.back`, reached from
-`InputRouter._backspace`). Where text is typed (the console's text mode: a
-field's edit, the Code tab, a `textmode(True)` run) it deletes, so the wifi
-password field gets BACKSPACE=delete with no carve-out. The T-Deck, which has
-no Esc, goes back there by Mic+Backspace (`InputRouter._start_step`); a desk
-keyboard keeps Esc. The one exception is a page that takes Backspace itself,
-an action's `chars="\b"` (`Layer.takes_char`): Calc's, where it drops a digit
-on every keyboard and back stays Esc, the chevron, B and the T-Deck's
-Mic+Backspace (owner, 2026-12-06). Files, Notes and My Art move to the Trash
+**The T-Deck's Backspace is back wherever no text is typed** (owner,
+2026-12-07, replacing 2026-12-06's "on every keyboard"): it is the one
+keyboard without Esc. It is the chevron's, Esc's and B's step
+(`InputPolicy.back`, reached from `InputRouter._backspace`), on a press: a
+held key's repeat is never back. A desk keyboard's USB or BLE Backspace is
+the page's, and its back is Esc. Where text is typed (the console's text
+mode: a field's edit, the Code tab, a `textmode(True)` run) Backspace
+deletes, so the wifi password field gets BACKSPACE=delete with no carve-out,
+and the T-Deck goes back there by Mic+Backspace (`InputRouter._start_step`).
+A page that edits without a field takes Backspace itself, by an action's
+`chars="\b"` (`Layer.takes_char`): Calc's drops a digit on every keyboard,
+the sprite tab's clears, and back there stays Esc, the chevron, B and the
+T-Deck's Mic+Backspace. Files, Notes and My Art move to the Trash
 by Del, and on the T-Deck, which has no Del, by the row menu (M)
 and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
 Mic ⌫ inside (`moy_ui_hint_text`).
+
+**Leaving text never throws typing away, and in text Esc dismisses** (owner,
+2026-12-07). A multi-line text (a Notes body, the Code buffer) keeps its
+text however it is left. A one-line field's cancel puts back the text its
+edit began from, and Ctrl+Z on the field then brings the dropped typing
+back (`moy_ui_api_field`) until Enter confirms. Esc typed in a text editor
+of an app's page drops its selection, then its focus (`Layer.dismiss`,
+`PlayerTree.dismiss`): the page's keys are then the page's, and a tap in
+the text, Enter or a typed character gives it the keys again. Only with
+nothing focused is Esc back.
+
+**The text chords of a keyboard without Ctrl.** Inside text the T-Deck's
+Mic held with Z, Y, X, C, V or A is that letter's Ctrl chord (undo, redo,
+cut, copy, paste, select all), and its Shift held with the trackball
+extends the selection (`InputRouter._mic_ctrl`, `moy_kbd.c`'s raw pass).
+A board's Super with C, V, X, Z, A or F is the Ctrl chord on every surface
+but a game, as a Mac's Cmd is in the browser page (`_super_ctrl`).
+
+**Every key is listed.** The Handbook's Shortcuts page names each verb's
+keys per input and per host, generated from one table
+(`runtime/host/shortcuts.py`, whose test fails a verb with no key on a
+host). F1 opens the Handbook from every surface but a game: on the page
+for the Editor's tab in front, else on Shortcuts (`InputRouter._help_key`).
+
+**Raw keys.** Every Ctrl chord and Esc reach the Terminal (a shell's
+interrupt, vi's INSERT); Ctrl+Shift+C and Ctrl+Shift+V are its copy and
+paste, and the console's key and the Super chords are never its
+(`runtime/apps/terminal_app.py`). A Ctrl chord the Code tab leaves unbound
+is the Editor's (its Run chord among them, owner 2026-12-07), and Esc
+there closes an overlay, then drops the selection (`CodeLayer.dismiss`),
+and only then leaves the tab.
 
 For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
@@ -508,9 +541,9 @@ cart ever reads it. It is the `start` button (`Workstation.system_key`,
 | input | the console key |
 |---|---|
 | a BLE or USB keyboard | its GUI key tapped (the simulator's Super, Cmd or Meta): it acts on its release, and only when no other key went down while it was held, so Super leads chords (`native/moy_input/moy_input.h`'s key events, 2026-10-21) |
-| the T-Deck's keyboard | **Mic**: d0 bit 6 of the raw matrix, and in the C3's ASCII mode (which sends no byte for a bare Mic) Shift+Mic (`firmware/lilygo_t_deck_plus_mainline/README.md`); inside a text field being typed into, Mic is the field's Cancel instead (owner call 2026-10-18: K types a letter there, and Mic never types), an app's `ui.field` while it has an edit in progress (`InputPolicy.cancel`, which asks the surface holding the keys: `AppFace.cancel` for a cart, a shell app's AppHost, Settings' Name and Wi-Fi password) |
+| the T-Deck's keyboard | **Mic**: d0 bit 6 of the raw matrix, and in the C3's ASCII mode (which sends no byte for a bare Mic) Shift+Mic (`firmware/lilygo_t_deck_plus_mainline/README.md`); inside a text field being typed into too: a field's cancel there is Mic+Backspace, the T-Deck's back inside text (owner call 2026-12-07, reversing 2026-10-18's Mic cancel) |
 | a gamepad | Start |
-| the browser page | a lone Alt tap, which its hints name (2026-11-25: the OS takes Super before a page sees it, and no OS or cart takes a bare Alt; `firmware/web_runner/page_core.html`), a Meta tap where the page sees one (on a Mac Cmd is Ctrl), the page's ☰, and Esc during play. In a fullscreen the page asked for (the system menu's Full screen; F11 is the console's full key), it locks Super, Esc, Alt and Tab with the Keyboard Lock API where the browser has it (Chromium), so Super reaches the console, Esc the Terminal and Alt+Tab the desk's windows; a Mac's OS keeps Cmd+Tab and its Cmd is Ctrl here |
+| the browser page | a lone Alt tap, which its hints name (2026-11-25: the OS takes Super before a page sees it, and no OS or cart takes a bare Alt; `firmware/web_runner/page_core.html`), a Meta tap where the page sees one (on a Mac Cmd is Ctrl), the page's ☰, and Esc during play. In a fullscreen the page asked for (the system menu's Full screen; F11 is the console's full key), it locks Super, Esc, Alt and Tab with the Keyboard Lock API where the browser has it (Chromium), so Super reaches the console, Esc the Terminal and Alt+Tab the desk's windows; a Mac's OS keeps Cmd+Tab and its Cmd is Ctrl here. While an Editor edit waits for its autosave the page asks before its tab closes (`web_boot._step`'s `unsaved`, page_tail.js's THE UNSAVED GUARD) |
 | touch | the bar's Moy button, where a bar shows |
 
 A tap over a fullscreen game opens the **pause menu**; anywhere else it opens the
@@ -539,8 +572,11 @@ takes the keys (`PauseMenu.step_aside`).
 The key acts when it comes up. **Held** for half a second (`START_HOLD_MS`) on
 any board it opens the **task manager** instead (owner, 2026-11-03;
 `docs/os_2026-11/processes.md` §6), from every surface, a text field
-included, whose text it leaves as it was; the system menu's Tasks opens it
-too. From it the running games and apps are switched to or closed, and on a
+included, whose text it leaves as it was, and the on-screen keyboard under a
+pad, whose Enter is Start's tap, typed on its release; the system menu's
+Tasks and a desk keyboard's Ctrl+Shift+Esc open it too. A key pressed while
+the console key is down makes a chord of it (owner, 2026-12-07): its hold
+then opens nothing, whatever the chord did. From it the running games and apps are switched to or closed, and on a
 handheld Home goes home with the game that played kept minimised. Held with a
 pad's L or R it steps the screens instead (THE SCREENS, above).
 
@@ -554,7 +590,12 @@ DECLINED by the owner (`firmware/guition_jc3248w535/README.md`); a visible butto
 is the way out instead (owner, 2026-12-01): on a console played by touch the
 touch pad stands beside the game, a stick, A, B and a pause button that opens
 the pause card the console key opens (`runtime/shell/touch_pad.py`). A paired
-keyboard's GUI key still works; tools and apps keep the bar's back.
+keyboard's GUI key still works; tools and apps keep the bar's back. A mouse
+moved keeps that pause drawn alone beside the game, whatever keys come, and
+Esc held for `START_HOLD_MS` pauses every game, one that reads Esc as a key
+included (a text game, a windowed one; `InputRouter._esc_hold`), while a
+tap of Esc stays the game's but where it plays fullscreen (owner,
+2026-12-07: a game can always be left).
 
 ---
 

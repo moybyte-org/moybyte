@@ -3540,7 +3540,8 @@ function loop() {
         if (LOOP) longest("step", _d);
         const sounded = shipPCM();
         if (s && (s.indexOf('"clip"') >= 0 || s.indexOf('"ask"') >= 0
-                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"text"') >= 0)) {
+                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"text"') >= 0
+                  || s.indexOf('"unsaved"') >= 0)) {
             // A copy in the console: the page puts its text on the browser's
             // clipboard. An ask of a console row: the page does it
             // (page_link.py). The pointer's shape turned: the page sets its
@@ -3552,6 +3553,7 @@ function loop() {
             if (o.ask) self.postMessage({ t: "ask", a: o.ask });
             if (o.cursor) self.postMessage({ t: "cursor", c: o.cursor, i: o.cimg || null });
             if (o.text !== undefined) self.postMessage({ t: "text", on: !!o.text });
+            if (o.unsaved !== undefined) self.postMessage({ t: "unsaved", on: !!o.unsaved });
             if (!o.paint) s = "";
         }
         if (s) { WP.painted++; WP.bytes += s.length; shipFrame(s); }

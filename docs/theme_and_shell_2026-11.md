@@ -383,9 +383,10 @@ The input decisions of #77 (the input tracker is #18):
    home card's verbs and, under a pad, the desk Editor's other workspaces.
    `tests/test_pad_minimum.py` walks every app and Editor tab with the four
    alone and fails the first surface that needs a fifth.
-4. **L and R are the tab keys**: Q and E on the T-Deck and every keyboard,
-   which a pad's shoulders type (`native/moy_input/moy_hid.h`'s THE PAD;
-   Ctrl+PgUp and Ctrl+PgDn while a text field has the keys).
+4. **L and R are the tab keys**: Q and E on the T-Deck and every keyboard;
+   a pad's shoulders are the `l` and `r` buttons (`native/moy_input/moy_hid.h`'s
+   THE PAD), which the router makes the tab keys outside a game, in a text
+   field too (`InputRouter._tab_key`).
 5. **The on-screen keyboard (#58) turns its pages with a key of its own**
    (123, #+=, ABC) and hides with its Hide key; a pad's X and Select are
    their shortcuts.
@@ -2346,7 +2347,7 @@ B comes back to the shelf. The hint strip names
 its keys: on a keyboard C, /, N, Y and X its verbs, and the tabs' action;
 on a gamepad, which has no letters, the verb its confirm does (Play,
 Open, New, or Change on Make), X for the card's list and the tabs'
-shoulders, L and R, which type Q and E. Both are shortcuts (§1.6): the
+shoulders, L and R. Both are shortcuts (§1.6): the
 system menu Start opens carries the card's list too, and up reaches the
 tabs. Under touch there is no strip, and the home lays out in its
 height too; a long press opens the card's list.

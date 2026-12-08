@@ -53,19 +53,20 @@ def test_every_surface_is_a_layer(tmp_path):
         assert isinstance(ws.layer_of(tab), layers.Layer), tab
 
 
-# -- a field in focus types; Mic gives its draft back -------------------------
+# -- a field in focus types; back gives its draft back, or closes its dialog -----
 
 def _files_rename(ws):
     f = ws.app("files")
     f.rename_text = "note"
     f.dialog = "rename"
-    return lambda: f.rename_text, "note"
+    from runtime import files_app
+    return lambda: f.rename_text if files_app.s.asking != "none" else "note", "note"
 
 
 def _appearance_name(ws):
     a = ws.app("appearance")
     a.open_name()
-    return lambda: a.name_text, ""
+    return lambda: a.name_text if a.naming else "", ""
 
 
 def _music_add(ws):
@@ -81,7 +82,7 @@ FIELDS = {"files": _files_rename, "appearance": _appearance_name,
 
 
 @pytest.mark.parametrize("app_id", sorted(FIELDS))
-def test_a_shell_apps_field_types_and_mic_gives_it_back(tmp_path, app_id):
+def test_a_shell_apps_field_types_and_back_gives_it_back(tmp_path, app_id):
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     assert ws.spine.open_app(ws.app(app_id))
@@ -92,7 +93,7 @@ def test_a_shell_apps_field_types_and_mic_gives_it_back(tmp_path, app_id):
     assert ws.input.text_mode, "a focused field holds the keyboard in text mode"
     _type(drv, "xy")
     assert read() == was + "xy"
-    assert ws.input_policy.cancel(), "Mic inside an edit takes it"
+    ws.input_policy.back()                  # Esc, B, the T-Deck's Mic+Backspace
     _frames(drv)
     assert not ws.sysmenu.open, "and opens no menu"
     assert read() == was, "the draft is given back"
@@ -126,7 +127,7 @@ def _focus_name(ws, drv):
     _frames(drv)
 
 
-def test_settings_name_types_and_mic_gives_it_back(tmp_path):
+def test_settings_name_types_and_back_gives_it_back(tmp_path):
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     sl = ws.settings_layer
@@ -137,7 +138,7 @@ def test_settings_name_types_and_mic_gives_it_back(tmp_path):
     name = str(ws.system.get("name", "") or "")
     _type(drv, "zq")
     assert sl.rows.draft("name") == name + "zq"
-    assert ws.input_policy.cancel()
+    ws.input_policy.back()
     _frames(drv)
     assert sl.rows.draft("name") in (None, name) and not ws.sysmenu.open
     assert not ws.input.text_mode

@@ -492,15 +492,13 @@ def test_projects_hands_its_screen_to_the_editor_it_opens(tmp_path):
     assert [n for n, _r, _s in ws.wm.frame_buttons(e)][0] == "back"   # the way back shows
 
 
-@pytest.mark.parametrize("how", ["backspace", "esc", "b", "chevron", "close"])
+@pytest.mark.parametrize("how", ["esc", "b", "chevron", "close"])
 def test_the_editors_back_gives_the_screen_to_projects_again(tmp_path, how):
     ws, drv, s, card = _projects_full(tmp_path)
     ws.home.change_selected(ws.projects_grid)
     _frames(ws, drv)
     e = ws.wm.windows["menu"]
-    if how == "backspace":
-        drv.type_char(0x08)
-    elif how == "esc":
+    if how == "esc":
         drv.escape()
     elif how == "b":
         drv.press("b")

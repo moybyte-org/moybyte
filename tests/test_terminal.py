@@ -872,20 +872,20 @@ def test_python_is_a_line_app_over_the_prompt(term):
     assert plain(app)[-1] == "0"
 
 
-def test_mic_enters_the_app_key_row_on_the_tdeck(term):
-    """On the T-Deck the board's cancel (Mic) goes to a full-screen app's key
-    row, whose Quit ends it; with no app in front Mic stays the console's."""
+def test_back_enters_the_app_key_row_on_the_tdeck(term):
+    """On the T-Deck back (Mic+Backspace) goes to a full-screen app's key
+    row, whose Quit ends it; with no app in front back is the console's."""
     from runtime import ui_draw
     ws, app = term
     kinds = ui_draw.input_kind(), ui_draw.hint_kind()
     ui_draw.input_kind("tdeck")
     ui_draw.hint_kind("tdeck")
     try:
-        assert not app.cancel()
+        assert not app.back()
         run(app, "top")
         _frame(ws)
-        assert app.cancel() and app.face.in_row()
-        assert app.cancel() and not app.face.in_row()
+        assert app.back() and app.face.in_row()
+        assert app.back() and not app.face.in_row()
         app.face.press("Quit")
         assert app.face.app() is None
     finally:
@@ -1235,3 +1235,25 @@ def test_passwd_asks_the_password_twice_unseen_and_the_terminal_never_holds_it(t
     assert not any("moonbeam4" in ln and "passwd " not in ln for ln in f.history()), f.history()
     run(app, "passwd -S")
     assert "password set" in [ln.rstrip() for ln in plain(app)][-3:], plain(app)
+
+
+def test_ctrl_shift_v_pastes_the_consoles_clipboard_and_ctrl_v_is_the_shells(tmp_path):
+    """Raw keys (docs/input_review_2026-12.md §5.2, change 11): the Terminal
+    takes every Ctrl chord, and copies and pastes with Ctrl+Shift+C and V."""
+    from runtime import moy_input as mi
+    ws, app, drv = _desk_or_console(tmp_path / "ws", True)
+    try:
+        ws.clipboard.put_text("echo pasted\n")
+        drv.key_down(ord("v"), mi.CTRL)
+        drv.frame(1 / 30)
+        drv.key_up(ord("v"), mi.CTRL)
+        drv.frame(1 / 30)
+        assert not any("pasted" in ln for ln in plain(app)), "Ctrl+V alone is the shell's"
+        drv.key_down(ord("v"), mi.CTRL | mi.SHIFT)
+        drv.frame(1 / 30)
+        drv.key_up(ord("v"), mi.CTRL | mi.SHIFT)
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+        assert [ln for ln in plain(app) if ln.strip()][-2:] == ["$ echo pasted", "pasted"]
+    finally:
+        app.close_session()

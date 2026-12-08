@@ -126,6 +126,7 @@ static int32_t plain_of(uint8_t u) {
         case 0x4B: return MOY_INPUT_KEY_PGUP;
         case 0x4D: return MOY_INPUT_KEY_END;
         case 0x4E: return MOY_INPUT_KEY_PGDN;
+        case 0x65: return MOY_INPUT_KEY_MENU;
         default: return 0;
     }
 }
@@ -224,7 +225,7 @@ enum {
     B_LEFT = 1u << 0, B_RIGHT = 1u << 1, B_UP = 1u << 2, B_DOWN = 1u << 3,
     B_A = 1u << 4, B_B = 1u << 5, B_RUN = 1u << 6, B_HOME = 1u << 7, B_X = 1u << 8,
     B_Y = 1u << 9, B_STOP = 1u << 10, B_SELECT = 1u << 13, B_START = 1u << 14,
-    B_FULL = 1u << 15,
+    B_FULL = 1u << 15, B_L = 1u << 16, B_R = 1u << 17,
 };
 
 // The GUI keys (left 0x08, right 0x80): Super, the console's system key.
@@ -1537,7 +1538,7 @@ void moy_input_watch_motion(void (*moved)(void)) {
 // -- THE PAD (moy_hid.h) --
 
 enum { P_A = 1, P_B, P_X, P_Y, P_SEL, P_START, P_HOME, P_L, P_R };
-static const uint32_t P_BITS[P_L] = {0, B_A, B_B, B_X, B_Y, B_SELECT, B_START, B_HOME};
+static const uint32_t P_BITS[P_R + 1] = {0, B_A, B_B, B_X, B_Y, B_SELECT, B_START, B_HOME, B_L, B_R};
 #define P_BUTTONS 15
 
 // Each layout's HID buttons 1..15, what each is.
@@ -1557,17 +1558,11 @@ uint8_t moy_hidpad_layout(uint16_t vid, uint16_t pid) {
     return MOY_HIDPAD_ANDROID;
 }
 
-uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout, uint8_t *sh) {
+uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout) {
     const uint8_t *map = LAYOUT[layout < 3 ? layout : 0];
     uint32_t held = 0;
-    *sh = 0;
     for (int i = 0; i < P_BUTTONS; i++) {
-        if (!(in->pad & (1u << i)) || map[i] == 0) {
-            continue;
-        }
-        if (map[i] == P_L || map[i] == P_R) {
-            *sh |= map[i] == P_L ? MOY_HIDPAD_L : MOY_HIDPAD_R;
-        } else {
+        if ((in->pad & (1u << i)) && map[i] != 0) {
             held |= P_BITS[map[i]];
         }
     }
@@ -1582,15 +1577,12 @@ uint32_t moy_hidpad_held(const moy_hidrep_in_t *in, uint8_t layout, uint8_t *sh)
 }
 
 void moy_hidin_pad(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in, uint8_t layout) {
-    uint8_t sh;
-    uint32_t held = moy_hidpad_held(in, layout, &sh);
+    uint32_t held = moy_hidpad_held(in, layout);
     MOY_DRV_LOCK(&s->lock);
     moy_hidin_slot_t *rep = slot_of(s, tag, true);
     if (rep != NULL) {
         s->pend_pad |= held & ~rep->pad;    // a press that may end before the next frame
-        s->pend_sh |= (uint8_t)(sh & ~rep->sh);
         rep->pad = held;
-        rep->sh = sh;
     }
     MOY_DRV_UNLOCK(&s->lock);
 }
@@ -1634,7 +1626,6 @@ void moy_hidin_clear(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     s->mdx = s->mdy = s->mwheel = s->mpan = 0;
     s->mbuttons = 0;
     s->pend_pad = 0;
-    s->pend_sh = 0;
     MOY_DRV_UNLOCK(&s->lock);
     moy_input_release(table, src);
     moy_input_set_key(table, src, 0);
@@ -1701,7 +1692,7 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     uint8_t mods = 0;
     bool any = false;
     MOY_DRV_LOCK(&s->lock);
-    bool pending = s->pend_mods != 0 || s->gui_seen || s->pend_pad != 0 || s->pend_sh != 0;
+    bool pending = s->pend_mods != 0 || s->gui_seen || s->pend_pad != 0;
     for (int i = 0; i < 32 && !pending; i++) {
         pending = s->pend_usage[i] != 0;
     }
@@ -1735,9 +1726,7 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     for (int i = 0; i < MOY_HIDIN_SLOTS; i++) {
         pad |= s->slot[i].pad;
     }
-    uint8_t sh = s->pend_sh;
     s->pend_pad = 0;
-    s->pend_sh = 0;
     bool caps = s->caps;
     // Super's tap: released with no other key gone down while it was held.
     bool tap = false;
@@ -1779,17 +1768,6 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     moy_input_set_mask(table, src, buttons & ((1u << moy_input_nbuttons(table)) - 1u));
     moy_input_set_key(table, src, key);
     moy_input_set_typing(table, src, key);  // the held key repeats as typing
-    if (sh && (!cart || (pad & B_START))) {
-        // the shoulders press the tab keys (THE PAD), after the level they
-        // would otherwise clear; in a game too while Start is held, where
-        // they step the screens (runtime/shell/screens.py)
-        if (sh & MOY_HIDPAD_L) {
-            moy_input_key(table, src, MOY_INPUT_TAB_KEY(-1, text));
-        }
-        if (sh & MOY_HIDPAD_R) {
-            moy_input_key(table, src, MOY_INPUT_TAB_KEY(1, text));
-        }
-    }
     s->level_idle = !any && !mods && !tap;
 }
 

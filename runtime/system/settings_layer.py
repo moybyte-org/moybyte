@@ -1495,17 +1495,6 @@ class SettingsLayer(Layer):
         return (self.page is None and self._focused == "name" and self.ws.text.can_type()
                 and Layer.typing(self))
 
-    def cancel(self):
-        """Mic in a field: the password prompt closes; the Name's open edit
-        ends with the text it began from, focus staying on it (the toolkit's
-        cancel)."""
-        if self.page == "wifi":
-            if self.wifi_pick is None:
-                return False
-            self._wifi_cancel()
-            return True
-        return Layer.cancel(self)
-
     # -- the frame --------------------------------------------------------------------
 
     def _input_host(self):

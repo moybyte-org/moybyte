@@ -1350,14 +1350,15 @@ _TAB_NAME = dict(HOME_TABS)
 _TAB_NOUN = {"games": ("GAME", "GAMES"), "mine": ("CART", "CARTS"),
              "apps": ("APP", "APPS"), "make": ("PROJECT", "PROJECTS")}
 _KIND_NAME = {"game": "Game", "app": "App", "tool": "Tool", "wallpaper": "Wallpaper"}
-# The home's hint strip (steps 17 and 18): each verb's key and words. The
-# keys stay off the T-Deck keyboard's buttons (moy_kbd.c: w a s d, l, k), so
-# Duplicate is Y on a keyboard, and a gamepad's Y names nothing on the home: its X
-# opens the card's verbs ("options"), the star among them.
+# The home's hint strip (steps 17 and 18): each verb's key and words, the
+# console's keys for them (docs/input_review_2026-12.md §5.1 rule 8): Del
+# deletes and Ctrl+D duplicates on a desk keyboard; the T-Deck, which has
+# neither, reaches both in the card's menu, which M opens there as a pad's X
+# does ("options"), the star among its rows.
 _VERB_HINT = {"play": ("confirm", "Play"), "open": ("confirm", "Open"),
               "change": ("C", "Change"), "search": ("search", "Search"),
-              "new": ("N", "New"), "copy": ("Y", "Duplicate"),
-              "delete": ("X", "Delete"),
+              "new": ("N", "New"), "copy": ("Ctrl D", "Duplicate"),
+              "delete": ("Del", "Delete"),
               "favourite": ("F", "Add favourite"), "options": ("options", "Options"),
               "window": ("P", "Play")}
 SHELF_GAP = 42       # the details block's foot to the shelf's caption, in

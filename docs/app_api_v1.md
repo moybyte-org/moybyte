@@ -321,7 +321,7 @@ handler)` is a handler no person sees, named by a node's `on=` or
 | `takes=` | what every site hands the handler: `"none"`, `"row"` (the model row the action came from), `"arg"` (a site's `arg=`), `"char"` (a typed character, with `chars=`), `"pointer"` (a canvas's event) |
 | `when=`, `off=` | a condition under which the action is available; `off="hide"` removes its nodes meanwhile, `off="grey"` dims them and takes them out of focus |
 | `row=` | the `row_of` whose row the handler gets wherever it is taken (a list's verbs in a band or a menu) |
-| `keys=` | key shortcuts: a letter, `"ctrl+d"`, or a role, `"role:search"` (§4) |
+| `keys=` | key shortcuts: a letter, `","` or `"."`, `"ctrl+d"`, or a role, `"role:search"` (§4) |
 | `hint=` | the hints band's words for it (`""` keeps it out of the band) |
 | `icon=` | the icon a button or tool shows for it |
 | `push=` | a page function the action opens, with no handler |
@@ -954,7 +954,8 @@ Python and once in Lua.
 | I02 | an action's `icon=` is a template | a site's `icon="{...}"`, or a name |
 | K01 | an app names a shell role (`home`, `full`, `system`) | a role of the app's (§4) |
 | K02 | two actions on one key live together in one unit, or an app action beside a unit action | one key, one action |
-| K03 | a bad key: a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
+| K03 | a bad key: not a letter, `,` or `.`, a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
+| K04 | an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K | a role (`"role:menu"`, `"role:new"`) or another letter |
 | L03 | two shown lenders on one site | lend to two sites |
 | N01 | an unknown kind or prop, a bad prop value, a missing required prop (`progress` with no `max=`; a `derive` with neither or both of `cond=` and `text=`), a wrong count of arguments, a function given where its result belongs or the reverse | the near name the message offers |
 | N02 | two siblings with one key | a key of its own: `ui.row("find_strip")` |
@@ -1177,11 +1178,11 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
 - **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`. **`off=`:** `hide`, `grey`.
-- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`.
+- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
 - **The shell's own**, kept on the shell's pages: `tools lend=`, kind `lent`, `cards look="column"`, `card fill=`, kind `slot`, app field `slots`, refused in an app (N09); roles `home`, `full`, `system` (K01).
-- **Error codes:** A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, L03, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
+- **Error codes:** A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
 - **Reserved codes**, never raised: A04, A05, A06, D03, D05, D06, F01, F02, F03, F04, F05, F06, F07, F08, I01, L01, L02, M01, M02, M03, M04, O03, S10, U01, U03, U04, U05, U06, U07, U10, V01, V02, Y01, Y02, Y03, Y04, Y05, Y06.
 - **Retired names**, each refused with its replacement (N04): verbs `at`, `cell`, `fmt`, `has_symbols`, `head`, `key`, `peek`, `per`, `rebuild`, `ref`, `scope`; kinds `cell`, `text`; props `below@scroll`, `disabled`, `does@action`, `fixed@split`, `ink`, `key@action`, `keyname@item`, `lit`, `mkind@item`, `paint@cards`, `tools@app`; takes `change`; system values `fs`, `h`, `symbols`, `w`.
 
@@ -1238,7 +1239,7 @@ paste, Backspace or Delete takes the selection's place; an arrow alone ends
 it at its end that way. The T-Deck has no Delete, Shift-arrows or Ctrl: its
 Backspace and the trackball are its edit, and a tap its caret. Enter, or the trackball's press, ends the edit
 and commits it (`on=` runs, a `commit=True` draft is written); Esc, B or
-the T-Deck's Mic end it and give back the text it began from. Focus stays
+the T-Deck's Mic+Backspace end it and give back the text it began from. Focus stays
 on the field either way, and focus leaving it ends the edit too. A field
 with `edit="open"` is for a page that exists for typing (a search box a
 search key opens, the Terminal's line, a dialog that asks a name): focus
@@ -1248,26 +1249,34 @@ name the dialog refused); Esc gives back what was typed and ends the edit,
 and on one with nothing to give back it is its page's Back (the dialog,
 the popover, the strip closes).
 
-**Shortcuts are an action's `keys=`.** `ui.action("trash", "Move to Trash",
-trash, takes="row", row="cur", keys=("t",), ...)` fires on T wherever the
+**Shortcuts are an action's `keys=`.** `ui.action("star", "Star", star,
+takes="row", row="cur", keys=("f",), ...)` fires on F wherever the
 keys do not type into a field, on the row the cursor holds, and the hints
-band names it. A key is a letter, `"ctrl+LETTER"` or a role, `"role:NAME"`:
+band names it. A key is a letter, `","` or `"."`, `"ctrl+LETTER"` or a role, `"role:NAME"`:
 `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`,
-`complete`, `undo`, `redo`, `play`, `tools`, `menu`, each the input's own
-keys for it (`menu`: the menu of the row or card a right click or a long press lands on,
-which the host makes current first, or the focused one's on a gamepad's X; `more`: a
-gamepad's Y, where a keyboard presses the action's own letter, and a Lua or compiled app's
-also `m`). One engine rule runs X, Y and that `m` on every tier
-(`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where the action hangs
-from a list's node, else on the page, never into a field's open edit or under a dialog; the
-system menu offers both as rows, for a pad with no X or Y (`Layer.pad_roles`). Under a gamepad, which types no
-letter, the band names no letter key: it names the `menu` and `more` actions by X and Y
-(their `hint=`; `hint=""` leaves them out), and a label's key after a tab is not shown. `home`, `full` and `system` are the
-shell's (K01), and two actions on one key is K02. A canvas that takes keys of its own does so in its `keys=`
+`complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`,
+`delete`, each the input's own keys for it (`menu`: the menu of the row or card a right
+click or a long press lands on, which the host makes current first, or the focused one's on
+a gamepad's X and M on every keyboard; `more`: a gamepad's Y, and M where nothing focused
+has a menu; `rename` F2, `new` N and Ctrl+N, `duplicate` Ctrl+D, `delete` Del and `search`
+/ and Ctrl+F on a desk keyboard, the T-Deck reaching rename, duplicate and delete in the
+row's menu; Shift+F10 and the Menu key are M). A verb is a role, never a letter, so every
+app's F2 is Rename (docs/input_review_2026-12.md §5.2). One engine rule runs these keys on
+every tier (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where
+the action hangs from a list's node, else on the page, never into a field's open edit or
+under a dialog; the system menu offers `menu` and `more` as rows, for a pad with no X or Y
+(`Layer.pad_roles`). The band names each by the input's key (M for `menu` on a keyboard,
+X and Y under a gamepad, which types no letter; `hint=""` leaves one out), and a label's
+key after a tab is not shown. `home`, `full` and `system` are the
+shell's (K01), two actions on one key is K02, and a letter the console keeps on every
+surface (Q and E the tabs, M the menu, N new, the T-Deck's W A S D its directions and L
+and K its A and B) is K04, the checkers' (`tools/uitree_check.py`,
+`tools/uitree_lua_check.py`): a run drops such a letter, the console's meaning
+standing, so an app made before the rule still runs. A canvas that takes keys of its own does so in its `keys=`
 (§3, Canvases).
 
 **Back is the host's, and steps out of your views first.** Esc, B, the
-T-Deck's K (its B), Backspace wherever no text is typed (the T-Deck's
+T-Deck's K (its B) and its Backspace wherever no text is typed (its
 Mic+Backspace inside text; a page whose action's `chars=` holds `"\b"` takes
 Backspace instead, as Calc's does), the bar's back chevron and a desk window's
 are the console's way back; a page never reads them. Back steps out of the app's own
@@ -2482,10 +2491,7 @@ it paints the strip after `draw()` and routes a tap in its band before
   `leave_asked` (its own way out, taken as the bar's back), `BACK_MINIMISES`
   (a back on the first page minimises on the desk), `typing()` (True
   where the app types outside a `ui.field`, as the Terminal does; by
-  default a field whose edit is open on its `ctx.ui` page), `cancel()` (the T-Deck's
-  Mic inside a field's open edit; by default its `ctx.ui` context's,
-  `ui_draw.app_cancel`, so a `ui.field` it draws gives its draft back and
-  a `ui.popover` it draws is dismissed),
+  default a field whose edit is open on its `ctx.ui` page),
   `DESK_TILE` (False: off the desk's column; an app no cart in the store
   carries is off it too, as on the home). `layers.AppLayer` defaults
   each; the console asks them through its input policy and nowhere else.

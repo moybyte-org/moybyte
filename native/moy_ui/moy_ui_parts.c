@@ -3112,22 +3112,27 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 
 // The keys each input does each action with. The T-Deck's are its keyboard's
 // (native/moy_input/moy_kbd.c): Enter is `run`, Backspace is back (as the
-// bar's chevron is; owner call, 2026-12-06), Mic+Backspace inside text,
-// where Backspace types (`moy_ui_hint_text`), so the sprite tab's clear has
-// no key there (its more menu clears), W A S D are the directions, and so
+// bar's chevron is; owner calls, 2026-12-06 and 2026-12-07: the T-Deck's
+// alone, the one keyboard without Esc), Mic+Backspace inside text, where
+// Backspace types, and on a page that takes Backspace itself
+// (`moy_ui_hint_text`): the sprite tab, whose clear it is, and Calc. W A S
+// D are the directions, and so
 // is a roll of the trackball on every surface but a running cart, a canvas
 // and a caret, its click Enter
 // (`ball_lr`, its sign; owner calls 2026-10-23 and 2026-10-26,
 // Workstation.ball_steps), Q and E are the
 // home's tab keys and Mic is `start`. A gamepad's are its face buttons, its
 // d-pad (`dpad_lr`), its shoulders and Start. Touch has none. Cancel is a
-// field's: in one the T-Deck's K types a letter, so Mic, which never types,
-// cancels there (owner call, 2026-10-18). The sprite tab's operations are
+// field's: in one the T-Deck's K and Backspace type, so its cancel is
+// Mic+Backspace, its back inside text; a Mic tap is always the console key
+// (owner call, 2026-12-07, reversing 2026-10-18's Mic cancel). The sprite tab's operations are
 // letters on a keyboard (PICO-8's), its shift the arrows where the keyboard
 // has them -- the T-Deck's trackball moves the grid's cursor -- and a
 // gamepad reaches them through its more menu, on Y (2026-10-19). Search is
 // the slash a keyboard types: on the T-Deck the Sym+G chord (moy_kbd.c's
-// symbol layer). A game's buttons are the keys a running cart reads as them:
+// symbol layer). The menu of what has focus (`options`, a row's or a card's
+// verbs) is M on every keyboard, as More is where nothing focused has one
+// (owner, 2026-12-07), and a pad's X. A game's buttons are the keys a running cart reads as them:
 // A and B are Z and X on a keyboard and L and K on the T-Deck's, its
 // directions a keyboard's arrows and the T-Deck's W A S D, and a gamepad's
 // own A, B and d-pad.
@@ -3159,9 +3164,9 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 #endif
 static const char *const ACT_KEYS[MOY_UI_INPUTS][MOY_UI_ACTS] = {
     {"enter", "Esc", "left right", "Q E", KEYS_START, "Esc", "F V", "R", "left right up down",
-     "Del", "Ctrl C", "M", "/", "up down left right", "up down", "", "Z", "X", "left", "right", "up", "down"},
-    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic", "F V", "R", "", "", "", "M", "Sym G",
-     "WASD", "W S", "", "L", "K", "A", "D", "W", "S"},
+     "Del", "Ctrl C", "M", "/", "up down left right", "up down", "M", "Z", "X", "left", "right", "up", "down"},
+    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic backspace", "F V", "R", "", "backspace", "", "M", "Sym G",
+     "WASD", "W S", "M", "L", "K", "A", "D", "W", "S"},
     {"A", "B", "dpad_lr", MOY_UI_PAD_TABS, "Start", "B", "", "", "", "", "", MOY_UI_PAD_MORE, "",
      "up down left right", "up down", MOY_UI_PAD_OPTIONS, "A", "B", "left", "right", "up",
      "down"},

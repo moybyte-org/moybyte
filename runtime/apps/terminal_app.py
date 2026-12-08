@@ -14,7 +14,9 @@ draws the selection), a double click the word under it (`_word`: a run of
 anything but blanks and the shell's brackets and quotes) and a triple
 click its line; Ctrl+Shift+C, or Ctrl+C while there is a selection,
 puts its text on the console's clipboard (a browser page's follows it), and
-Ctrl+C with none is the shell's interrupt. A paste (`paste`) types its text
+Ctrl+C with none is the shell's interrupt. Ctrl+Shift+V pastes the
+clipboard; every other Ctrl chord and Esc are the shell's (the console's
+key and Super chords stay the console's). A paste (`paste`) types its text
 whole, as a terminal sends it: a line break is Enter, and a line that waits
 holds the rest until its run ends.
 
@@ -53,6 +55,7 @@ _LINKED = _sh is not None and hasattr(_sh, "link_want")
 _HIT, _KEYS = 1, 2                      # the face's input answer
 _MODS_AT, _SHIFT = 16, 2                # a key event's modifiers (moy_input.h)
 _CTRL_C = 3
+_CTRL_V = 0x16
 _PASTE_FRAME = 2048                     # a paste's bytes one frame types at most
 _AGAIN, _DAMAGE = 1, 2                  # its draw answer
 _ROWS = (None, "tdeck", "pad", "touch")
@@ -204,21 +207,15 @@ class TerminalAppLayer(AppLayer):
         """The Terminal types, always."""
         return True
 
-    def cancel(self):
-        """The board's cancel key (the T-Deck's Mic) for the text app in
-        front (`edit`, `top`, `python`): True when it took it; with none in
-        front Mic stays the console's key."""
+    def back(self):
+        """Back over the text app in front (`edit`, `top`, `python`) is its
+        cancel (on the T-Deck its key row, whose Quit ends it); while a run
+        is parked, the run's cancel, as Ctrl-C is (True: the Terminal stays);
+        with neither it is the console's back out of the Terminal."""
         f = self.face
         if f is not None and f.cancel(self.layout.desk):
             self._damage.all()
             return True
-        return False
-
-    def back(self):
-        """B and the bar's back while a run is parked are the run's cancel,
-        as Ctrl-C is (True: the Terminal stays); with none it is the
-        console's back out of the Terminal."""
-        f = self.face
         if f is not None and f.busy():
             f.interrupt()
             self._damage.all()
@@ -288,6 +285,19 @@ class TerminalAppLayer(AppLayer):
         self._held = k
         return True
 
+    def _paste_key(self, inp, k):
+        """Ctrl+Shift+V: the console's clipboard typed whole, as `paste`
+        types a paste (True); Ctrl+V alone is the shell's byte."""
+        if inp.typed != _CTRL_V or self._clip is None:
+            return False
+        if not ((getattr(inp, "key_event", 0) or 0) >> _MODS_AT) & _SHIFT:
+            return False
+        self._held = k
+        text = self._clip.text()
+        if text:
+            self.paste(text)
+        return True
+
     def handle_input(self, inp):
         f = self.face
         if f is None:
@@ -295,7 +305,7 @@ class TerminalAppLayer(AppLayer):
         k = getattr(inp, "last_key", 0) or 0
         if not isinstance(k, int):
             k = ord(k[0]) if k else 0
-        if self._copy_key(inp, k):
+        if self._copy_key(inp, k) or self._paste_key(inp, k):
             k = 0
         elif inp.typed == _CTRL_C:
             self._paste = ""

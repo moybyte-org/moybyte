@@ -387,10 +387,10 @@ def test_the_homes_verb_keys_arrive_in_raw_mode():
     `/` is Sym+G, the chord printed on that key."""
     from runtime import home_grid, home_hints
     mod = _input_module()
-    keys = ({ord(ch) for ch in home_hints._VERB_KEY}
+    keys = ({ord(ch) for ch in home_hints._VERB_KEY if " " < ch < "\x7f"}   # Del, Ctrl+D: a desk's
             | {ord(home_hints._FAVOURITE_KEY), ord("q"), ord("e")})
-    for cap, _words in home_grid._VERB_HINT.values():
-        if len(cap) == 1:
+    for v, (cap, _words) in home_grid._VERB_HINT.items():
+        if len(cap) == 1 and v not in home_hints._MENU_VERBS:
             keys.add(ord(cap.lower()))
     plain = {code for _i, _b, code in mod.RAW_KEYS}
     for k in sorted(keys):
@@ -441,7 +441,8 @@ def test_the_tdeck_home_acts_on_letters_from_the_matrix(tmp_path):
     """Design review R3-02, end to end on the host: the home's verb keys
     arrive through the board's own keyboard driver in raw mode, the mode the
     home runs in, and act -- F stars the card, Sym+G opens Search, C
-    changes it (the Editor); on Make, Y copies and X asks before it deletes."""
+    changes it (the Editor); on Make, M opens the card's menu, where Duplicate
+    and Delete are (the T-Deck has no Del or Ctrl)."""
     mod = _input_module()
     ws, drv = _home(tmp_path)
     assert ws.launcher.tab == "games"
@@ -461,13 +462,8 @@ def test_the_tdeck_home_acts_on_letters_from_the_matrix(tmp_path):
     drv.frame(1 / 30)
     ws.home.set_home_tab("make")
     _real_card(ws)
-    n = len(ws.carts.all)
-    _matrix_press(ws, drv, _chord(mod, ord("y")))
-    assert len(ws.carts.all) == n + 1, "Y on Make is Copy"
-    _real_card(ws)
-    _matrix_press(ws, drv, _chord(mod, ord("x")))
-    assert ws.confirm.open, "X on Make asks first (tests/test_delete_confirm.py)"
-    assert len(ws.carts.all) == n + 1
+    _matrix_press(ws, drv, _chord(mod, ord("m")))
+    assert ws.sysmenu.open, "M on Make: the card's menu"
 
 
 def test_the_console_puts_the_keyboard_on_the_matrix_at_boot(tmp_path):
@@ -532,3 +528,37 @@ def test_the_game_buttons_keys_are_the_keymaps_inverted():
         assert ui_draw.game_key(button, "pad") == (button.upper() if len(button) == 1
                                                     else button), button
         assert ui_draw.game_key(button, "touch") == "", button
+
+
+def test_a_desk_keyboards_del_and_ctrl_d_delete_and_duplicate_on_the_home(tmp_path):
+    """The home takes the console's keys (docs/input_review_2026-12.md
+    change 10): Ctrl+D duplicates, Del asks before it deletes, M opens the
+    card's menu; X and Y are no verbs there."""
+    from runtime import moy_input as mi
+    ws, drv = _home(tmp_path)
+    ws.home.set_home_tab("make")
+    _real_card(ws)
+    n = len(ws.carts.all)
+    for code in (ord("x"), ord("y")):
+        drv.key_down(code)
+        drv.frame(1 / 30)
+        drv.key_up(code)
+        drv.frame(1 / 30)
+    assert len(ws.carts.all) == n and not ws.confirm.open
+    drv.key_down(ord("d"), mi.CTRL)
+    drv.frame(1 / 30)
+    drv.key_up(ord("d"))
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert len(ws.carts.all) == n + 1, "Ctrl+D duplicates"
+    _real_card(ws)
+    drv.type_char(0x7F)
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert ws.confirm.open, "Del asks first (tests/test_delete_confirm.py)"
+    ws.confirm.cancel()
+    drv.frame(1 / 30)
+    drv.type_char(ord("m"))
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert ws.sysmenu.open, "M: the card's menu"

@@ -144,6 +144,40 @@ def _tdeck_frame(ws, frame, raw=True, text=False):
 MIC = bytes([0x40, 0, 0, 0, 0])             # the matrix with only Mic down
 
 
+def tdeck_keys(ws, now=None):
+    """The T-Deck's keyboard on the raw matrix, a frame at a time through
+    the console's router, kept across frames so a held key stays held:
+    `frame(d0, d4)` (d0 bit 6 Mic, d4 bit 3 Backspace). `now`, a held
+    clock's list, steps a frame's 33 ms."""
+    from test_tdeck_input import _frame, _keyboard
+    table, kdrv, fake = _keyboard(raw=True, cart=False)
+
+    def frame(d0=0, d4=0):
+        table.text_mode = ws.input_policy.typing()
+        fake.frames = bytes([d0, 0, 0, 0, d4])
+        _frame(kdrv, table)
+        was = ws.input
+        ws.input = table
+        try:
+            ws.router.handle_input()
+        finally:
+            ws.input = was
+        if now is not None:
+            now[0] += 33
+    return frame
+
+
+def mic_backspace(ws):
+    """The T-Deck's Mic held and Backspace pressed under it: its back inside
+    text, a field's cancel (owner, 2026-12-07)."""
+    key = tdeck_keys(ws)
+    key()
+    key(d0=0x40)
+    key(d0=0x40, d4=0x08)
+    key(d0=0x40)
+    key()
+
+
 def _mic(ws, frame=MIC, raw=True, text=False):
     """Mic tapped on the T-Deck: its frame down, then the matrix with
     nothing down (the console's key acts on its release)."""

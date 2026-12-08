@@ -12,7 +12,7 @@ clock `_tick_pointer_dt`), directional input (`nav`), the trackball as
 W A S D (`ball_frame`/`ball` and the roll/coast steppers under them), the
 bar's key routing (`bar_where`/`_bar_keys`/`bar_open_x`), the caret step and
 `focused_cart_editor`. What the keys mean on the surface holding them -- text
-mode, cancel, back, the trackball's steps -- is the input policy's
+mode, back, the trackball's steps -- is the input policy's
 (runtime/shell/input_policy.py), which the router asks. The console's
 `ws.router`; the state it reads is created in console.py's `_init_state`.
 """
@@ -20,11 +20,16 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, SUPER as _SUPER, MODS_AT as _MODS_AT
 from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN, KEY_LEFT as _KEY_LEFT, KEY_RIGHT as _KEY_RIGHT
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
+from moy_input import KEY_F1 as _KEY_F1
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
 from input_policy import LONG_PRESS_MS
 import ui_draw as _ui_draw
+
+# the letters whose Ctrl chord the T-Deck's Mic makes inside text, and a board's Super anywhere
+_MIC_CTRL = tuple(ord(c) for c in "zyxcva")
+_SUPER_CTRL = tuple(ord(c) for c in "cvxzaf")
 
 
 # How long the console's key is held to open the task manager, ms.
@@ -38,9 +43,11 @@ class InputRouter:
 
     _start_down = 0               # when the console's key went down; 0: not armed
     _start_chord = False          # it stepped the screens and is still held
+    _esc_down = 0                 # when Esc went down over a game; 0: not armed
     _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
     _press_ev = 0                 # this frame's key event where it is new, else 0
     _sec = 0                      # the secondary button held last frame
+    _mx = _my = -1                # where a mouse's pointer was last frame (-1: none yet)
     _hold_ms = -1                 # a finger's press held still: its ms held (-1 none)...
     _hold_x = _hold_y = 0         # ...where it went down
     _crows = None                 # the contacts a cart's slots read (_publish_contacts)
@@ -102,17 +109,20 @@ class InputRouter:
             i.cart_keys = ck
         # Super (the `start` button) is the console's from every surface, before
         # any layer, and acts when it comes up: a tap is the system menu, or
-        # the pause menu over a fullscreen game (a T-Deck text field's Cancel);
-        # held START_HOLD_MS it opens the task manager, and its release is
-        # spent. Another key going down while it is held spends it too (a
-        # chord), as the host's Super does. On a T-Deck a tap inside a field
-        # is its cancel (`InputPolicy.cancel`). Held with a tab key (a pad's
-        # L or R types one) it steps the screens (`Screens.step`), and each
-        # tab key after, while it stays held, steps again; held with
-        # Backspace it is back (`_start_step`).
+        # the pause menu over a fullscreen game, inside a field too (the
+        # T-Deck's Mic never cancels one: Mic+Backspace does, owner,
+        # 2026-12-07); held START_HOLD_MS it opens the task manager, and its
+        # release is spent. Another key going down while it is held spends it
+        # too (a chord), as the host's Super does, so a chord never ends in
+        # the task manager. Held with a tab key (a pad's L or R types one) it
+        # steps the screens (`Screens.step`), and each tab key after, while
+        # it stays held, steps again; held with Backspace it is back
+        # (`_start_step`).
         # The on-screen keyboard's grid takes a gamepad's buttons while it
-        # shows, Start (its Enter) and Select (its Hide) included.
+        # shows, Select (its Hide) included; Start's tap is its Enter, on
+        # the release, so Start held is the task manager there too.
         if ws.osk.handle_keys(i):
+            self._start_down = 0            # a key under Start held: a chord
             return
         if i.pressed("start"):
             desk = ws.built_editor_desk
@@ -122,12 +132,17 @@ class InputRouter:
             return
         if self._start_chord:
             if i.held("start"):
-                self._start_step(i)
-                return
-            self._start_chord = False
+                if not self._mic_ctrl(i):
+                    self._start_step(i)
+                    return
+            else:
+                self._start_chord = False
         if self._start_down:
             if i.held("start"):
-                if self._start_step(i):
+                if self._mic_ctrl(i):
+                    self._start_down = 0
+                    self._start_chord = True
+                elif self._start_step(i):
                     self._start_down = 0
                     self._start_chord = True
                     return
@@ -139,10 +154,12 @@ class InputRouter:
                     return
             else:
                 self._start_down = 0
-                if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
+                if not ws.osk.start_enter():
                     ws.system_key()
                 return
-        if self._alt_tab(i) or self._window_key(i) or (i.typed == 0x08 and self._backspace(i)):
+        if (self._esc_hold(i) or self._alt_tab(i) or self._window_key(i) or self._super_ctrl(i)
+                or self._task_key(i) or self._help_key(i)
+                or (i.typed == 0x08 and self._backspace(i))):
             return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
@@ -174,7 +191,7 @@ class InputRouter:
         if pressed and self._caret_step(i):
             return
         d = self._tab_key(i)
-        if d and policy.tab_step(d, chord=not i.typed):
+        if d and policy.tab_step(d, chord=not i.typed or i.pressed("l") or i.pressed("r")):
             return
         if self._press_ev and self._caret_jump(self._press_ev):
             return
@@ -268,6 +285,11 @@ class InputRouter:
         p = ws.pointer
         if ws.osk.hidden and p is not None and p.click:
             ws.osk.tapped()
+        if p is not None and getattr(p, "hovers", False) and (p.x != self._mx or p.y != self._my):
+            if self._mx >= 0:
+                ws.tpad.mouse_used()            # a mouse moved: pause beside a game
+            self._mx = p.x
+            self._my = p.y
         sec = getattr(ws.input, "pointer_buttons", 0) & _PB_SECONDARY
         if sec and not self._sec and ws.pointer is not None:
             ws.input_policy.context(ws.pointer.x, ws.pointer.y)
@@ -881,13 +903,17 @@ class InputRouter:
         return True
 
     def _backspace(self, i):
-        """Backspace is back wherever no text is typed, on every keyboard
-        (owner, 2026-12-06): `InputPolicy.back`, the bar's chevron's, Esc's
-        and a pad's B's step; a game holding the keys keeps it, as it keeps
-        B, and so does a surface whose page takes it (`Layer.takes_char`: an
-        action's `chars="\\b"`, Calc's digit delete). True where it took the
-        frame's keys. Asked only where the frame typed it."""
-        if i.text_mode or i.cart_keys or self.ws.input_policy.takes_backspace():
+        """Backspace is back on the T-Deck, the one keyboard without Esc,
+        wherever no text is typed (owner, 2026-12-07): `InputPolicy.back`,
+        the bar's chevron's, Esc's and a pad's B's step; a game holding the
+        keys keeps it, as it keeps B, and so does a surface whose page takes
+        it (`Layer.takes_char`: an action's `chars="\\b"`, Calc's digit
+        delete, the sprite tab's clear). On a desk keyboard, which has Esc,
+        Backspace is the page's. True where it took the frame's keys. Asked
+        only where the frame typed it, a press: a held key's repeat is never
+        back."""
+        if (i.text_mode or i.cart_keys or _ui_draw.input_kind() != "tdeck"
+                or self.ws.input_policy.takes_backspace()):
             return False
         self.ws.input_policy.back()
         i.spend_edges()
@@ -916,6 +942,88 @@ class InputRouter:
         i.spend_edges()
         return True
 
+    def _help_key(self, i):
+        """F1, before any layer but a game holding the keys: the Handbook,
+        on the page for the Editor's tab in front (`EditorApp.help`), else
+        on its Shortcuts page. True where it opened it."""
+        if self._press_ev != _KEY_F1 or i.cart_keys:
+            return False
+        ws = self.ws
+        if ws.wm.input_kind() == "menu":
+            took = ws.editor_app.help()
+        else:
+            app = ws.app("handbook")
+            took = (app is not None and ws.wm.input_kind() != "handbook"
+                    and ws.spine.open_app(app))
+            if took:
+                app.show("shortcuts")
+        if took:
+            i.spend_edges()
+        return bool(took)
+
+    def _mic_ctrl(self, i):
+        """The T-Deck's Mic held with Z, Y, X, C, V or A inside text: that
+        letter's Ctrl chord (undo, redo, cut, copy, paste, select all), the
+        frame's key event made the chord for every layer after. True where
+        it made one."""
+        k = i.typed | 0x20
+        if i.cart_keys or not i.text_mode or k not in _MIC_CTRL:
+            return False
+        i.key_event = k | (_CTRL << _MODS_AT)
+        return True
+
+    def _super_ctrl(self, i):
+        """Super+C, V, X, Z, A and F, a desk keyboard's on a board (a
+        Mac's Cmd as a P4's keyboards send it): the Ctrl chord, the frame's
+        key event made it for every layer after; a game holding the keys
+        reads Super raw. Never takes the frame's keys: False."""
+        ev = self._press_ev
+        if not ev or i.cart_keys or (ev >> _MODS_AT) & ~_SHIFT & 0xFF != _SUPER:
+            return False
+        k = (ev & 0xFFFF) | 0x20
+        if k in _SUPER_CTRL:
+            i.key_event = k | ((_CTRL | ((ev >> _MODS_AT) & _SHIFT)) << _MODS_AT)
+            self._press_ev = self._ev = i.key_event
+        return False
+
+    def _esc_hold(self, i):
+        """Esc held START_HOLD_MS over a game holding the keys pauses it,
+        one that reads Esc included (a text game, a windowed one), so a
+        game can always be left (owner, 2026-12-07); a tap of Esc stays the
+        game's, but where it plays fullscreen (`InputPolicy.takes_stop`).
+        Held is `stop` held (a game's keys) or, where Esc types its byte,
+        the byte's repeats: a repeat comes only while the key is down.
+        Another key between makes it no hold. True where it took the
+        frame's keys."""
+        ws = self.ws
+        if i.typed == 0x1B or i.pressed("stop"):
+            self._esc_down = (_ticks_ms() or 1) if ws._cart_keys and not ws.pause.open else 0
+            return False
+        if not self._esc_down:
+            return False
+        if not (i.held("stop") or (getattr(i, "key_repeats", 0) and i.repeat_key == 0x1B)):
+            if i.typed or i.any_pressed():
+                self._esc_down = 0
+            return False
+        if (_ticks_diff(_ticks_ms(), self._esc_down) < START_HOLD_MS
+                or not ws._cart_keys or ws.pause.open):
+            return False
+        self._esc_down = 0
+        ws.system_key()
+        i.spend_edges()
+        return True
+
+    def _task_key(self, i):
+        """Ctrl+Shift+Esc, before any layer: the task manager, as a desktop
+        opens its own, beside the held console key. On a press. True where
+        it took the frame's keys."""
+        ev = self._press_ev
+        if (ev & 0xFFFF) != 0x1B or (ev >> _MODS_AT) & 0xFF != _CTRL | _SHIFT:
+            return False
+        self.ws.open_tasks()
+        i.spend_edges()
+        return True
+
     def _caret_step(self, i):
         """A direction pressed while a caret has the keys: `nav` it, and
         no layer sees the press. False where no caret wants it."""
@@ -938,10 +1046,13 @@ class InputRouter:
         return True
 
     def _tab_key(self, i):
-        """The tab step a key asks this frame (`InputPolicy.tab_step`): Q -1
-        and E 1, typed alone (a gamepad's L and R type them); Ctrl+Tab 1 and
-        Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1 (a gamepad's L and R
-        press them where a text field has the keys). Else 0."""
+        """The tab step a key asks this frame (`InputPolicy.tab_step`): a
+        pad's shoulders, L -1 and R 1 (the producers' `l` and `r` buttons;
+        a game holding the keys reads them raw); Q -1 and E 1, typed alone;
+        Ctrl+Tab 1 and Ctrl+Shift+Tab -1; Ctrl+PgUp -1 and Ctrl+PgDn 1.
+        Else 0."""
+        if i.pressed("l") or i.pressed("r"):
+            return -1 if i.pressed("l") else 1
         k = i.typed
         if k in (0x71, 0x51, 0x65, 0x45) and not getattr(i, "mods", 0) & (_CTRL | _ALT):
             return -1 if k in (0x71, 0x51) else 1

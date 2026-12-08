@@ -177,11 +177,11 @@ def test_apply_events_gates_unknown_button_names():
 
 def test_button_names_pinned_to_the_shared_table():
     """Pin the ONE table every input consumer reads (runtime.web_input
-    .BUTTON_NAMES): the boards' sixteen names, since a gamepad held at the
-    page presses X, Y, Select and Start as a board's does."""
+    .BUTTON_NAMES): the boards' eighteen names, since a gamepad held at the
+    page presses X, Y, Select, Start and the shoulders as a board's does."""
     assert set(web_input.BUTTON_NAMES) == {
         "left", "right", "up", "down", "a", "b", "run", "home",
-        "x", "y", "stop", "save", "share", "select", "start", "full"}
+        "x", "y", "stop", "save", "share", "select", "start", "full", "l", "r"}
 
 
 def test_button_names_is_the_board_input_table_itself():
@@ -218,7 +218,7 @@ def test_the_browser_table_is_the_boards_in_their_order():
     libmoy's order, the host's eight its prefix
     (tests/test_moy_button_order.py says why the order is libmoy's)."""
     from runtime.moy_input import HOST_NAMES
-    assert len(web_input.BUTTON_NAMES) == 16
+    assert len(web_input.BUTTON_NAMES) == 18
     assert web_input.BUTTON_NAMES[:8] == HOST_NAMES
 
 

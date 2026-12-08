@@ -533,3 +533,16 @@ def test_an_unavailable_touch_spends_no_bus_time():
     n = fake.reads
     t.pass_()
     assert not t.available and fake.reads == n and t.poll() is None
+
+
+def test_a_shift_held_on_the_matrix_is_the_frames_modifier():
+    """The T-Deck's Shift is a modifier in raw mode (the trackball with it
+    selects: `InputRouter.nav`), Left Shift and Right Shift alike."""
+    table, drv, fake = _keyboard(raw=True, cart=False)
+    for frame in (bytes([0, 0x40, 0, 0, 0]), bytes([0, 0, 0x08, 0, 0])):
+        fake.frames = frame
+        _frame(drv, table)
+        assert table.mods & mi.SHIFT
+    fake.frames = bytes(5)
+    _frame(drv, table)
+    assert not table.mods & mi.SHIFT

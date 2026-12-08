@@ -42,10 +42,11 @@ PY = {
     "E02": (H + "s = ui.state(e=ui.enum(\"a\", \"b\", init=\"c\"))\n", 2),
     "E03": (H + "s = ui.state(e=ui.enum(\"a\", init=\"a\"))\n", 2),
     "H01": (H + NOTHING + "s = ui.state(n=0)\nui.hook(\"tick\", nothing)\n" + PAGE + "        ui.link(\"tick\")\n", 8),
-    "K02": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, keys=[\"s\"])\n"
-            "ui.action(\"stop\", \"Stop\", nothing, keys=[\"s\"])\n", 6),
+    "K02": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, keys=[\"v\"])\n"
+            "ui.action(\"stop\", \"Stop\", nothing, keys=[\"v\"])\n", 6),
     "I02": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, icon=3)\n", 5),
     "K03": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, keys=[\"ctrl+shift+x\"])\n", 5),
+    "K04": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, keys=[\"q\"])\n", 5),
     "N01": (H + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\", nope=1)\n", 5),
     "N02": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing)\n" + PAGE
             + "        ui.link(\"go\")\n        ui.link(\"go\")\n", 9),

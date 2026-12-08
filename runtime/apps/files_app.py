@@ -46,8 +46,6 @@ import intents as _intents
 # The carts root, as a place beside the user-files kinds. NOT a
 # `moy_carts.FILE_KINDS` name and never passed to the files store: its items
 # are `.moy` FOLDERS, each shown as ONE item and opened as a project.
-# A desk keyboard's F2 (moy_input.h's MOY_INPUT_KEY_F1 + 1): Rename.
-_F2 = 0x101 + 1
 PROJECTS = "projects"
 # The store's theme packages: a theme is data the Appearance app picks,
 # never a project the Editor opens (docs/history/theming_2026-09.md §9 phase 6).
@@ -225,17 +223,8 @@ def empty_trash():
     _f()._act("EMPTY")
 
 
-def del_key(c):
-    _f()._act("DEL")
-
-
 def undel_key():
     _f()._act("UNDEL")
-
-
-def rename_key(row):
-    """F2 (`FilesAppLayer.handle_input`): the current row's Rename."""
-    _verb("NAME")(row)
 
 
 def rename_it():
@@ -284,14 +273,13 @@ for _v, _act in VERBS:
     ui.action(_act, _LABELS[_v], _verb(_v), takes="row", row="cur",
               when="cur." + FIELD.get(_v, _act), off="hide")
 ui.action("empty", "Empty", empty_trash, when="in_trash && trashed", off="hide")
-ui.action("del_key", "Delete", del_key, takes="char", chars="\x7f",
-          when="files_shown && cur.v_del && asking=none", off="hide")
-# A desk keyboard's keys for two of the verbs, where the files show: F2
-# renames (`FilesAppLayer.handle_input`) and Ctrl+D duplicates, as in Notes
-# and My Art.
-ui.action("f2_name", "Rename", rename_key, takes="row", row="cur",
+# The verbs' roles, where the files show: the console binds their keys per
+# input (Del, F2, Ctrl+D on a desk keyboard; the row's menu, M, elsewhere).
+ui.action("del_key", "Delete", _verb("DEL"), takes="row", row="cur", keys=("role:delete",),
+          when="files_shown && cur.v_del && asking=none", off="hide", hint="")
+ui.action("f2_name", "Rename", _verb("NAME"), takes="row", row="cur", keys=("role:rename",),
           when="files_shown && cur.v_name && asking=none && !menu", off="hide", hint="")
-ui.action("dup_key", "Duplicate", _verb("COPY"), takes="row", row="cur", keys=("ctrl+d",),
+ui.action("dup_key", "Duplicate", _verb("COPY"), takes="row", row="cur", keys=("role:duplicate",),
           when="files_shown && cur.v_copy && asking=none", off="hide", hint="")
 # Ctrl+Z takes the last Delete back out of the Trash, as a desktop's file
 # manager does.
@@ -434,25 +422,8 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self.used_name = None
         self.move_to = ()             # Move to's (place label, kind) rows
 
-    _ev = 0                       # the key event the last frame's keys held
-
     def handle_input(self, i):
-        """The page's keys, and F2: Rename on the current row, a desk file
-        manager's key, which an action's keys= cannot name (a letter, a
-        Ctrl+letter or a role). The T-Deck has no F-keys: its Rename is
-        the row menu's (M) and the foot's."""
-        ev = getattr(i, "key_event", 0) or 0
-        was, self._ev = self._ev, ev
-        if ev == _F2 and was != ev and self._in(self._f2):
-            return True
         return self.engine.keys(i)
-
-    def _f2(self):
-        a = self.engine.actions["f2_name"]
-        if not a.can():
-            return False
-        rename_key(a.cur_row())
-        return True
 
     # -- the page's state, read and written from the console's side -------------
 

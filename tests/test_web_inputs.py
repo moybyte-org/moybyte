@@ -232,3 +232,26 @@ def test_a_frame_says_where_text_mode_turned(web_boot, tmp_path, monkeypatch):
         assert got[0] == 0 and got[1:] == [None] * 3, got
     finally:
         app.close_session()
+
+
+def test_a_frame_says_where_an_edit_waits_for_its_autosave(web_boot, tmp_path, monkeypatch):
+    """The page's unsaved guard (page_tail.js, THE UNSAVED GUARD): the frame
+    where an Editor edit began waiting for its autosave names it
+    (`unsaved` 1), and the frame where the autosave took it names that."""
+    ws = build_ws(Path(tmp_path))
+    drv = make_drv(ws)
+    monkeypatch.setitem(web_boot._S, "ws", ws)
+    monkeypatch.setitem(web_boot._S, "driver", drv)
+    monkeypatch.setattr(web_boot, "_UNSAVED", [0])
+    monkeypatch.setattr(ws.history, "idle_tick", lambda: None)     # the autosave waits
+
+    def unsaved():
+        s = web_boot.step_frame_json(1 / 30)
+        return json.loads(s).get("unsaved") if s else None
+
+    assert unsaved() is None
+    ws.history.edit_ms = 1
+    assert unsaved() == 1
+    assert unsaved() is None, "said once"
+    ws.history.edit_ms = None
+    assert unsaved() == 0

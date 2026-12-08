@@ -491,3 +491,16 @@ def test_a_tap_inside_one_frame_still_presses(tmp_path):
               {"type": "ku", "code": mi.KEY_RIGHT, "mods": 0}])
     kb.frame(2)
     assert (ed.row, ed.col) == (0, 1)
+
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_esc_drops_the_code_selection_and_keeps_the_code(tmp_path, path, desk):
+    """In text Esc dismisses before it navigates (§5.1 rule 4), in the desk
+    Editor's Code pane as on the Code tab (`EditorDesk.dismiss`)."""
+    ws, kb, ed = (_code_pane if desk else _code)(tmp_path, path, "abc\ndef")
+    kb.tap(ord("a"), mi.CTRL)
+    assert ed.has_selection()
+    kb.tap(0x1B)
+    kb.frame(2)
+    assert not ed.has_selection() and ed.lines == ["abc", "def"]
+    assert ws.wm.input_kind() == "menu"
