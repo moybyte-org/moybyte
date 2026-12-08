@@ -2324,6 +2324,16 @@ paused (`docs/os_2026-11/processes.md` §1). An app opened again while
 its window is open comes forward as it was. Closing the app ends its
 process, its sound and its wakes.
 
+**On a handheld, going home ends an app's run** (owner, 2026-12-09): Home,
+the bar's back and the home key end it, as closing does, and only services
+run on in the background. An app stays alive there only by the user's
+explicit Minimise (the system menu's, which the console key opens over an
+app; a game's is its pause card's), or by switching away from it in the task
+manager or the screens; it then runs minimised as above and comes back as it
+was. So an app's state (`ui.state`, its module's names) lasts while its run
+does: what it should remember across home, it saves itself, in `prefs` or
+its files (§5).
+
 **Three strikes (#160).** An exception opens the stop card, whose See why
 opens your code at the line. What the Player cannot catch (a hang, an
 out-of-memory, a native fault) is caught by the crash guard
