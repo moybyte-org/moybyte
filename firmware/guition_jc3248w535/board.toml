@@ -315,6 +315,15 @@ baud           = 460800
 otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the AXS15231B over QSPI, landscape on its portrait glass, drawn with the kernel's splash
+# at the geometry mpconfigboard.h gives the kernel's screens. `net` is its
+# network source with no card (`native`: the chip's own radio).
+screen = "axs15231b"
+net = "native"
+
 [image]
 # The OTA-slot headroom this board's app image keeps.
 # The build FAILS under it (moybyte_app_size_guard, tools/esp32_build_lib.sh,

@@ -1,111 +1,99 @@
 # The installer and the one-slot consoles (2026-12)
 
 The owner's decisions are #111's: the 16 MB consoles keep ONE app slot
-(`ota_0`) and an installer in the `factory` partition; the running OS
-downloads and fully verifies an image, the installer copies it into the slot.
-This doc is the design the spike of 2026-12-08 (`experiments/installer/`)
-left: what the installer is, the PSRAM hand-off for a console with no card,
-the boot ladder, and the tables. Its measurements (sizes, times, the
-retention runs) are #111's comments, not this doc's.
+(`ota_0`) and an installer in the `factory` partition, which copies a new OS
+into the slot. This doc is its design: the installer and its two sources, the
+boot ladder and the tables. Its measurements (sizes, times, the failure runs)
+are #111's comments, not this doc's.
 
 ## 1. The installer
 
-A plain ESP-IDF app, built per board, flashed once at the cable install and
-never written by an OS update (the OS may update it over the air, verified
-before any reboot into it: #111 decision 3). What it links: ESP-IDF's
-startup, `spi_flash`, `app_update`, `bootloader_support` (for
-`esp_image_verify`), mbedTLS's SHA-256 (the chip's engine), and
-`native/moy_net/moy_ota.c`'s pure half with `native/moy_spine/moy_json.c`:
-the manifest is judged by `moy_ota_judge` under the baked keys, exactly as
-the OS judges it. No Wi-Fi, no VM, no store.
+A plain ESP-IDF app (`native/moy_installer/`, whose README is its authority),
+built by each board's build from the board's own files: its profile (the
+card's bus, the panel's pins), its sdkconfig fragments and its screen's
+geometry. It is flashed at the cable install and never written by an OS
+update (the OS may update it over the air, verified before any reboot into
+it: #111 decision 3). It judges a manifest with `native/moy_net/moy_ota.c`
+under the baked keys, exactly as the OS does, and shows its progress on the
+kernel's boot splash (`native/moy_gfx`'s `moy_splash`).
 
 Its sources, in order:
 
-1. **The PSRAM hand-off** (section 2), on a console with no card.
-2. **The card**: `update/new.bin` and its manifest `update/new.json`, on the
-   board's own card bus (SPI3 on the Guition S3, SDMMC slot 0 behind LDO4 on
-   the P4s), FAT or exFAT as the OS reads cards (ESP-IDF's FatFS built with
-   exFAT on). An installed image is renamed `update/old.bin`.
+1. **The card**: `update/new.bin` and its manifest `update/new.json`, written
+   by the OS after it downloaded and verified them, on the board's own card
+   bus (`native/moy_sd`), FAT or exFAT as the OS reads cards. An installed
+   image is renamed `update/old.bin`; the installer never writes it back by
+   itself.
+2. **The network**, when no card holds an update: the OS asked for an
+   install (section 2) and the installer joins the saved network and fetches
+   the image itself.
 
-**The order of operations is the invariant**, and the spike holds it in one
-function (`install` in `experiments/installer/main/installer.c`):
+**The order of operations is the invariant** (`native/moy_installer/moy_install.h`,
+held by `tests/test_moy_installer.py` with the run cut after every operation):
 
-1. The manifest judged (board, signature) and the staged image's SHA-256 the
-   manifest's, before anything is erased.
+1. The manifest judged (board, signature), its size inside the slot, the
+   battery not low where a board has a gauge; from a card, the staged image's
+   SHA-256 the manifest's, before anything is erased.
 2. The next boot points at `factory` (`esp_ota_set_boot_partition`, which
    for the factory partition erases `otadata`), and is checked to.
-3. Erase the image's span of `ota_0`, write it, read it back through the
-   flash and hash it again, then `esp_image_verify` the slot.
-4. Only then the next boot points at `ota_0`; the staged copy is consumed;
+3. Erase the image's span of `ota_0`, write it (from the network as it
+   streams), read it back through the flash and hash it against the
+   manifest, then `esp_image_verify` the slot.
+4. Only then the next boot points at `ota_0`; the source is consumed;
    restart.
 
 A cut anywhere before step 4 boots the installer again (otadata is erased),
-which finds the staged image again on a card and starts over. A cut after
-step 4 boots the new OS, which deletes a staged `update/new.bin` whose
-SHA-256 is its own image's.
+which finds its source again and starts over. A cut after step 4 boots the new
+OS, which deletes a staged `update/new.bin` whose SHA-256 is its own image's.
+A card's image is whole before the erase, so a bad one is refused with the
+slot untouched. A streamed image cannot be: a download that breaks or bytes
+that are not the manifest's are found after the erase, and the boot stays the
+installer's until a download verifies. That is why the OS asks for a network
+install only after it has fetched and judged the manifest itself: a bad offer
+never erases anything.
 
-With nothing staged, or a stage refused before the erase, the installer looks
-at `ota_0`: an image that verifies and was not `ABORTED` or `INVALID` gets
-the boot back, an `ABORTED` one that verifies gets one more boot (section 3),
-and anything else waits, saying so, polling the card.
+With nothing to install, the installer looks at `ota_0`: an image that
+verifies and was not `ABORTED` or `INVALID` gets the boot back, an `ABORTED`
+one that verifies gets one more boot (section 3), and anything else waits,
+saying what it needs (a card or a cable) and polling the card.
 
-**PSRAM is mapped and never in a heap** (`CONFIG_SPIRAM_USE_MEMMAP`), and its
-memory test is off: its bytes are the OS's. A text screen, where an installer
-has one, takes its framebuffer from a heap made of the TOP of physical PSRAM
-(`heap_caps_add_region`), so the hand-off is staged below it.
+## 2. The network install
 
-## 2. The PSRAM hand-off
+The OS fetches and judges the board's manifest, then records the request
+where a power cut keeps it (the installer's NVS namespace, `moy_inst`: the
+manifest's text), points the boot at `factory` and restarts. The installer,
+finding no update on a card and a request:
 
-The OS writes, anywhere in PSRAM on a 16-byte boundary of PHYSICAL address,
-physically contiguous: a 32-byte header (`MOYSTAGE`, version, the manifest's
-length, the image's length: `experiments/installer/main/stage.h`), the signed
-manifest after it, and the app image at +4096. It writes the data cache back
-over that range (`esp_cache_msync`, direction C2M), points the next boot at
-`factory` and restarts by software. The installer scans the physical PSRAM
-(`esp_mmu_paddr_to_vaddr`) for the magic and trusts nothing it finds: the
-manifest is judged again and the image hashed before anything is erased.
+- judges the manifest again;
+- joins the network the OS saved (`wifi.json` beside the store, read-only:
+  on the card where the store is the card's, else on the internal LittleFS);
+- streams the manifest's `url` through the OS's own client
+  (`moy_httpc`, the signed-payload trust of `MOY_HTTPC_SIGNED`: TLS without a
+  certificate check, the RSA-signed manifest and the image's SHA-256 doing
+  the work) into the slot, in the order above. A connection that drops
+  resumes from the last written byte (a range request); one that cannot is
+  a failed install, and the next poll starts over;
+- forgets the request only after the boot points at the new image.
 
-What the spike found, every byte of PSRAM checked after each reset (#111 has
-the runs):
+A reset at any moment before that boots the installer again with the request
+still there, so a console with no card recovers by itself once the network
+is back. With no saved network, a wrong password or no network in reach, the
+screen says so and what else installs an OS: a card or a cable.
 
-- **Every reset short of the RTC domain keeps PSRAM**: `esp_restart`, a panic, the
-  interrupt watchdog, a timer-group watchdog's system reset, the RTC
-  watchdog's system reset, and the cable's reset through the
-  USB-Serial/JTAG. A watchdog that fires while the CPU is writing PSRAM
-  loses the word in flight and nothing else.
-- **An RTC-domain reset does not**: the RTC watchdog's RTC reset loses all of
-  PSRAM on the P4 every time, and on the S3 keeps it when it lands on an idle
-  bus and loses most of it when it lands during PSRAM or flash traffic. Deep
-  sleep loses all of it on both; a power cycle is expected to.
-- **What the installer's own boot writes**: the MSPI timing tuning's test
-  pattern at the bottom of PSRAM (the first 64 bytes on the S3, bytes 0x80 to
-  0xFF on the P4) and 8 bytes at 0 on the P4. Nothing else: the bootloader,
-  the PSRAM init and the S3's 120 MHz profile leave every other byte. The OS
-  stages nothing in the first 4 KiB of physical PSRAM.
-- **The write-back is the OS's job.** `esp_restart` does not write the data
-  cache back on the S3 and writes back only the L1 on the P4; without an
-  explicit write-back the last lines written are lost.
-- **The magic is not enough.** The scan meets `MOYSTAGE` in the OS's own
-  memory (the code that wrote it) and abandoned stagings survive in freed
-  memory across boots. The installer passes over every header whose manifest
-  does not judge, and clears the one it installed; the header carries a
-  checksum of itself in the product, so the scan judges only real ones.
-- **Capacity decides it per board.** The Guition P4's OS staged its whole
-  image from the running console and the installer installed it. The
-  Guition S3 has 8 MB of PSRAM: its running console cannot hold the image (its Python heap would not
-  give a staging buffer of one megabyte), and an image that
-  grows towards its 8 MiB slot cannot be staged raw at all. On the S3 the
-  hand-off needs the image deflated (`tinfl_decompress` is in both chips'
-  ROM) and staged from C, outside the Python heap, with the VM stopped, or
-  it is not offered.
+### The PSRAM hand-off (decided against, owner, 2026-12-08)
 
-The flash write takes the staged bytes through an internal buffer: written
-straight from PSRAM, `esp_partition_write` goes through the flash driver's
-small bounce buffer and the copy takes several times longer.
-
-A power cut during an install from PSRAM loses the staged image and leaves
-`ota_0` half written: the installer then has nothing to install and waits for
-a card or a cable. That is the hand-off's one weakness against the card.
+The first card-less design handed a verified image from the OS to the
+installer in PSRAM across a software restart. The spike built and measured it
+(`283697815`, `9f87aed5c`; the retention runs are #111's): every reset short
+of the RTC domain keeps PSRAM but for the MSPI timing tuning's few bytes at
+its bottom, an RTC-domain reset or deep sleep loses it, the OS must write its
+data cache back itself, and a magic alone is not a record (the scan meets it
+in the OS's own memory). The Guition P4 staged and installed its whole image;
+the Guition S3's 8 MB could not hold its image beside a running console. It
+was not taken: a power cut mid-write loses the staged image with the slot
+half written, leaving the console needing a card or a cable, and the owner
+spends the installer's room on Wi-Fi instead, whose request survives a power
+cut.
 
 ## 3. The boot ladder
 
@@ -197,8 +185,8 @@ the Waveshare's area is its `code` partition whole.
   which makes every console's next offer a cable install (`MOY_OTA_FRESH`).
 - The OS's updater (`native/moy_net/moy_ota.c`, `moy_net_port.c`'s slot):
   with one slot there is no inactive slot to stream into; the sink becomes
-  the card's `update/` or the PSRAM hand-off, and activation points the boot
-  at `factory`. `device/moy_ota.py` and `device/moy_ota_health.py` stop
+  the card's `update/`, or with no card the request of section 2, and
+  activation points the boot at `factory`. `device/moy_ota.py` and `device/moy_ota_health.py` stop
   naming `ota_1`, and the card's `update/` folder, where `moy_ota.py` takes
   the biggest `*.bin` as a copied image today, holds the installer's
   `new.bin`, `new.json` and `old.bin` instead.

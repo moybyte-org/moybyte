@@ -162,15 +162,10 @@
 #include "moy_fold.h"     // the GAME FOLD: the latch, the fence, both gathers
 #include "moy_light_ledc.h"
 #include "moy_board.h"
+#include "moy_axs_panel.h"  // the glass: geometry, opcodes, the init sequence
 
 // ---- board facts (Guition JC3248W535; pins from the owner's working ESPHome
 // definition -- treat as verified)
-// LOGICAL geometry (what the console draws; WIDTH/HEIGHT exports): landscape.
-#define MOY_AXS_W            480
-#define MOY_AXS_H            320
-// PHYSICAL geometry (what the panel scans; the window + the bands): portrait.
-#define MOY_AXS_PANEL_W      320
-#define MOY_AXS_PANEL_H      480
 #define MOY_AXS_FB_BYTES     (MOY_AXS_W * MOY_AXS_H * 2)
 #define MOY_AXS_PANEL_ROW_BYTES (MOY_AXS_PANEL_W * 2)
 
@@ -185,9 +180,6 @@ static int axs_bl(void) {
     return pin;
 }
 
-// 40 MHz -- the ESPHome data_rate proven on this glass. The QSPI bridge's
-// ceiling is unpublished; do not raise without an on-glass A/B.
-#define MOY_AXS_PCLK_HZ      (40 * 1000 * 1000)
 
 // Bands of 32 PHYSICAL rows = 20480 B. 480/32 = 15 bands a frame; a band is
 // ~1.0ms of transfer at 40MHz x 4 lines, so two slots buffer ~2ms.
@@ -213,15 +205,6 @@ static int axs_bl(void) {
 _Static_assert(MOY_AXS_BAND_BYTES <= 32768,
                "a band must fit one SPI DMA transaction (S3: 32768 B)");
 
-// The QSPI opcodes (see THE QSPI PROTOCOL above).
-#define AXS_OP_CMD1          0x02   // header byte 0: params follow on 1 line
-#define AXS_OP_PIX4          0x32   // header byte 0: data follows on 4 lines
-#define CMD_INVOFF           0x20
-#define CMD_SLPOUT           0x11
-#define CMD_DISPON           0x29
-#define CMD_MADCTL           0x36
-#define CMD_COLMOD           0x3A
-#define CMD_RAMWR            0x2C
 
 static spi_device_handle_t s_dev;
 static bool s_bus_up;
@@ -532,26 +515,6 @@ static void moy_axs_set_full_window(void) {
     s_win_bands = MOY_AXS_BANDS;
 }
 
-typedef struct {
-    uint8_t cmd;
-    uint8_t len;
-    uint16_t delay_ms;
-    uint8_t data[8];
-} moy_axs_cmd_t;
-
-// ESPHome's AXS15231 model init, verbatim, plus the DCS tail its display.py
-// appends (PIXFMT/MADCTL/INVOFF/SLPOUT/DISPON) -- the sequence proven on this
-// exact glass by the owner's working ESPHome build. See INIT above.
-static const moy_axs_cmd_t MOY_AXS_INIT[] = {
-    { 0xBB, 8,   0, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5A, 0xA5} },
-    { 0xC1, 1,   0, {0x33} },
-    { 0xBB, 8,   0, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} },
-    { CMD_COLMOD, 1, 0, {0x55} },      // RGB565
-    { CMD_MADCTL, 1, 0, {0x00} },      // portrait-native, RGB order, no flips
-    { CMD_INVOFF, 0, 0, {0} },
-    { CMD_SLPOUT, 0, 130, {0} },
-    { CMD_DISPON, 0, 20, {0} },
-};
 
 // ---- the panel brought up: the binding's init() and the kernel's ----------
 // No raise and no VM in here: the kernel's recovery floor (native/moy_kernel)

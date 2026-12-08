@@ -1,0 +1,27 @@
+# The installer's last word over the board's own sdkconfig fragments (the OS
+# image's list, then its partition table, then this): what makes it the
+# installer and not the OS. native/moy_installer/README.md has why.
+
+# PSRAM is a heap as in the OS, without the OS's memory test at every boot.
+CONFIG_SPIRAM_MEMTEST=n
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# Small and quiet: every byte is the factory partition's.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL_ERROR=
+CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=
+CONFIG_PM_ENABLE=n
+CONFIG_ULP_COPROC_ENABLED=n
+
+# One task does the work; a flash erase runs for seconds and yields inside.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_ESP_TASK_WDT_PANIC=n
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+
+# The card: FAT and exFAT as the OS reads them (the build turns FatFS's exFAT
+# on in its copy of the component: ESP-IDF has no option for it).
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_USE_LABEL=y

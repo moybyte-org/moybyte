@@ -222,3 +222,5 @@ moybyte_sdkconfig_guard "${BOARD_DIR}" \
 # ---------------------------------------------------------------------------
 moybyte_build_and_collect "${BOARD_PARTITION_CSV}" \
   moybyte_guition_p4 "flash at offset 0x2000"
+# The installer in the factory partition (native/moy_installer).
+moybyte_build_installer moybyte_guition_p4

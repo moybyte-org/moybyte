@@ -1,8 +1,0 @@
-# Name,   Type, SubType,  Offset,   Size
-nvs,      data, nvs,      0x11000,  0xC000,
-otadata,  data, ota,      0x1D000,  0x2000,
-phy_init, data, phy,      0x1F000,  0x1000,
-factory,  app,  factory,  0x20000,  0x140000,
-ota_0,    app,  ota_0,    0x160000, 0x880000,
-coredump, data, coredump, 0x9E0000, 0x20000,
-pmem,     data, 0x40,     0xA00000, 0x20000,

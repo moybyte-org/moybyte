@@ -1,0 +1,40 @@
+include($ENV{MOY_INSTALLER_GEN}/installer.cmake)
+set(N ${CMAKE_CURRENT_LIST_DIR}/../../..)
+set(srcs installer_main.c installer_card.c installer_screen.c
+    ${N}/moy_installer/moy_install.c
+    ${N}/moy_net/moy_ota.c ${N}/moy_spine/moy_json.c
+    ${N}/moy_sd/moy_sd.c ${N}/moy_kernel/moy_board.c)
+set(incs shim ${N}/moy_installer ${N}/moy_net ${N}/moy_spine ${N}/moy_kernel ${N}/moy_sd
+    ${N}/moy_gfx $ENV{MOY_INSTALLER_GEN})
+set(defs ${MOY_INSTALLER_DEFINES})
+set(reqs)
+if(MOY_INSTALLER_NET)
+    # The network source: the station, the OS's client (moy_httpc over its
+    # connection layer), and MicroPython's littlefs2, built as the port builds
+    # it, to read the OS's saved networks.
+    list(APPEND srcs installer_net.c ${N}/moy_net/moy_net_port.c ${N}/moy_net/moy_http.c
+         ${MOY_INSTALLER_LFS2_DIR}/lfs2.c ${MOY_INSTALLER_LFS2_DIR}/lfs2_util.c)
+    list(APPEND incs ${MOY_INSTALLER_LFS2_DIR})
+    list(APPEND defs MOY_INSTALLER_NET=1
+         LFS2_NO_MALLOC LFS2_NO_DEBUG LFS2_NO_WARN LFS2_NO_ERROR LFS2_NO_ASSERT)
+    list(APPEND reqs esp_wifi esp_netif esp_event lwip)
+endif()
+if(MOY_INSTALLER_SCREEN)
+    # The kernel's splash, taken whole: the screen the console boots to.
+    list(APPEND srcs ${N}/moy_gfx/moy_scr.c ${N}/moy_gfx/moy_path.c ${N}/moy_gfx/moy_gfx_base.c)
+    list(APPEND defs MOY_INSTALLER_SCREEN=1)
+    if(MOY_INSTALLER_SCREEN STREQUAL "axs15231b")
+        list(APPEND srcs screen_axs.c)
+        list(APPEND incs ${MOY_INSTALLER_PANEL_DIR}/moy_axs)
+    elseif(MOY_INSTALLER_SCREEN STREQUAL "dsi")
+        list(APPEND srcs screen_dsi.c ${N}/p4/moy_dsi/vendor_jd9365/esp_lcd_jd9365.c)
+        list(APPEND incs ${N}/p4/moy_dsi ${N}/p4/moy_dsi/vendor_jd9365/include)
+    endif()
+endif()
+idf_component_register(
+    SRCS ${srcs}
+    INCLUDE_DIRS ${incs}
+    PRIV_REQUIRES mbedtls app_update bootloader_support esp_partition esp_psram esp_mm
+                  esp_timer spi_flash nvs_flash esp_driver_usb_serial_jtag esp_driver_gpio
+                  esp_lcd esp_driver_spi fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi ${reqs})
+target_compile_definitions(${COMPONENT_LIB} PRIVATE ${defs})

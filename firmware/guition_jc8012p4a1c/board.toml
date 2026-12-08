@@ -186,6 +186,13 @@ isr_ring_max = 1024
 # pin's ISR stays hot through a collection; a board without it pays none.
 isr_iram = 1
 
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the JD9365 over MIPI-DSI, landscape on its portrait glass, drawn with the kernel's splash
+# at the geometry mpconfigboard.h gives the kernel's screens.
+screen = "dsi"
+
 [image]
 # The OTA-slot headroom this board's app image keeps.
 # The build FAILS under it (moybyte_app_size_guard, tools/esp32_build_lib.sh,
