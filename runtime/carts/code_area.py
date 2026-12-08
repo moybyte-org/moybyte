@@ -6,6 +6,7 @@
 #   install         a compiled cart's code written into the area: the one writer
 #   forget          a cart's extents dropped (its removal)
 #   run             a compiled Python cart's main run, in place where it can
+#   run_at          an extent's main run in place, its modules on the path
 """The code area's Python side (native/moy_store/code_area.md, #81): a compiled
 Python cart's code installed into the flash the store's partition keeps past
 its LittleFS (native/moy_store/moy_code.h) and run from there in place.
@@ -16,7 +17,8 @@ release compiles the official carts and the store a published one, with the
 pinned MicroPython's mpy-cross; a cart in the dev loop is source, and runs
 from its source as it always did.
 
-Its code is one EXTENT: a ROMFS image of its `.mpy` files, written once by
+Its code is one EXTENT: a ROMFS image of its `.mpy` files (main and its
+modules under `lib/`, which its code imports for the run), written once by
 `install` and found again by the cart's identity and `signature`. `run`
 runs main's bytecode where it lies, so only what the code builds takes the
 Python heap, as with frozen code; with no area (an older store, a board
@@ -41,10 +43,12 @@ except ImportError:  # pragma: no cover -- every target ships binascii
     _crc32 = None
 
 import os
+import sys
 
 from moy_fs import _read_bytes
 
 MAIN = "main.mpy"
+LIB = "lib"                         # a cart's modules: lib/*.mpy
 MPY_MAX = 512 * 1024                # the most a cart's main may read into RAM
 
 
@@ -62,14 +66,30 @@ def _record(kind, payload):
     return _uint(kind) + _uint(len(payload)) + payload
 
 
-def romfs(files):
-    """`files`, (name, bytes) pairs at the root, as one ROMFS image: the
-    format `vfs.VfsRom` mounts (extmod/vfs_rom.c), each file's bytes verbatim
-    so a reader of the image reads them in place."""
+def _records(files):
     body = bytearray()
+    dirs = []
     for name, data in files:
+        top, _, rest = name.partition("/")
+        if rest:
+            if top not in dirs:
+                dirs.append(top)
+            continue
         n = name.encode()
         body += _record(5, _uint(len(n)) + n + _record(2, bytes(data)))
+    for top in dirs:
+        inner = [(n[len(top) + 1:], d) for n, d in files if n.startswith(top + "/")]
+        n = top.encode()
+        body += _record(4, _uint(len(n)) + n + _records(inner))
+    return body
+
+
+def romfs(files):
+    """`files`, (path, bytes) pairs, as one ROMFS image: the format
+    `vfs.VfsRom` mounts (extmod/vfs_rom.c), a path's folders as its directory
+    records and each file's bytes verbatim, so a reader of the image reads
+    them in place."""
+    body = _records(files)
     head = b"\xd2\xcd\x31"          # the filesystem record's kind, 0x14a6b1
     size = _uint(len(body))
     if (len(head) + len(size) + len(body)) % 2:
@@ -89,7 +109,14 @@ def key_of(cart):
 
 
 def _code_files(cart):
-    return (MAIN,)
+    """main.mpy, then the cart's modules: `lib/*.mpy`, which its code imports."""
+    names = [MAIN]
+    try:
+        names += sorted(LIB + "/" + n for n in os.listdir(cart["path"] + "/" + LIB)
+                        if n.endswith(".mpy"))
+    except OSError:
+        pass
+    return names
 
 
 def signature(cart):
@@ -184,13 +211,30 @@ def forget(cart):
 
 class Running:
     """A compiled cart's code as one run holds it: `where` is "area" (run in
-    place) or "ram" (read in); `release` lets the extent go."""
+    place) or "ram" (read in); `release` lets the extent go.
 
-    def __init__(self, at, where):
+    A cart with modules has their folder first on `sys.path` for the run: the
+    extent's image mounted (`vfs.VfsRom`, read in place) or, from RAM, the
+    cart's own `lib/`. The release takes the folder off the path, forgets
+    every module imported from it, and unmounts the image."""
+
+    def __init__(self, at, where, mount=None, lib=None):
         self.at = at
         self.where = where
+        self.mount = mount
+        self.lib = lib
 
     def release(self):
+        lib, self.lib = self.lib, None
+        if lib is not None:
+            while lib in sys.path:
+                sys.path.remove(lib)
+            for name, mod in list(sys.modules.items()):
+                if str(getattr(mod, "__file__", "")).startswith(lib + "/"):
+                    del sys.modules[name]
+        mount, self.mount = self.mount, None
+        if mount is not None:
+            _vfs.umount(mount)
         if self.at is not None:
             _code.pin(self.at, False)
             self.at = None
@@ -203,21 +247,50 @@ def run(cart, ns):
     if _code is None:
         raise ImportError("this console runs no compiled Python cart")
     at = install(cart)
-    if at is not None:
-        try:
-            _code.pin(at, True)
-        except OSError:             # held extents fill the boot's table: RAM
-            at = None
-    if at is not None:
-        try:
-            main = _vfs.VfsRom(_code.view(at)).open(MAIN, "rb")
-            _code.run(main, ns)
-        except BaseException:
-            _code.pin(at, False)
-            raise
-        return Running(at, "area")
+    got = run_at(at, ns) if at is not None else None
+    if got is not None:
+        return got
     data = _read_bytes(cart["path"] + "/" + MAIN, MPY_MAX)
     if data is None:
         raise OSError(27, "main.mpy is too big")
-    _code.run(data, ns)
-    return Running(None, "ram")
+    run = Running(None, "ram")
+    if len(_code_files(cart)) > 1:
+        run.lib = cart["path"] + "/" + LIB
+        sys.path.insert(0, run.lib)
+    try:
+        _code.run(data, ns)
+    except BaseException:
+        run.release()
+        raise
+    return run
+
+
+def run_at(at, ns):
+    """The main.mpy of extent `at` run in place with `ns` as its namespace,
+    its modules on the path for the run: its Running, or None when the boot
+    already holds as many extents as it can (moy_code.pin), for the caller
+    to run the cart from RAM instead."""
+    try:
+        _code.pin(at, True)
+    except OSError:
+        return None
+    fs = _vfs.VfsRom(_code.view(at))
+    run = Running(at, "area")
+    try:
+        if _has_lib(fs):
+            run.mount = "/.code%x" % at
+            _vfs.mount(fs, run.mount)
+            run.lib = run.mount + "/" + LIB
+            sys.path.insert(0, run.lib)
+        _code.run(fs.open(MAIN, "rb"), ns)
+    except BaseException:
+        run.release()
+        raise
+    return run
+
+
+def _has_lib(fs):
+    try:
+        return fs.stat(LIB)[0] & 0x4000 != 0
+    except OSError:
+        return False

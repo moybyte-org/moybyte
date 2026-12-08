@@ -8,8 +8,9 @@ RAM the code area exists to save.
 
     python3 tools/mpy_cart.py SRC.moy OUT.moy [--src] [--mpy-cross PATH]
 
-The manifest's `main` becomes `main.mpy` (`moy_carts.is_compiled`); every
-other file is copied as it is. The bytecode is compiled with the source name
+The manifest's `main` becomes `main.mpy` (`moy_carts.is_compiled`), and each
+of the cart's modules, `lib/*.py`, becomes `lib/*.mpy`; every other file is
+copied as it is. The bytecode is compiled with the source name
 `<cart>`, so a traceback names the cart's lines as a source run's does. The
 compiler is the one `make unix-micropython` builds at the tag
 `tools/upstream_pins.env` names, the boards' own: `.mpy` is the same on every
@@ -45,6 +46,11 @@ def compile_cart(src, out, mpy_cross=MPY_CROSS, keep_src=False):
     (out / main).rename(out / "src" / main)
     subprocess.run([str(mpy_cross), "-s", "<cart>", "-o", str(out / "main.mpy"),
                     str(out / "src" / main)], check=True)
+    for py in sorted((out / "lib").glob("*.py")) if (out / "lib").is_dir() else ():
+        (out / "src" / "lib").mkdir(exist_ok=True)
+        py = py.rename(out / "src" / "lib" / py.name)
+        subprocess.run([str(mpy_cross), "-s", "lib/" + py.name, "-o",
+                        str(out / "lib" / (py.stem + ".mpy")), str(py)], check=True)
     if not keep_src:
         shutil.rmtree(out / "src")
     man["main"] = "main.mpy"

@@ -220,13 +220,20 @@ def test_internal_flash_commits_under_a_running_cart(board):
 
 # The code area (native/moy_store/code_area.md): compiled bytecode written into
 # an extent by the one writer and run where it lies, not copied into RAM.
-CODE_CHECK = "glass_area = 6 * 7\n"
+CODE_CHECK = {
+    "main.py": "import glass_area_lib\nglass_area = glass_area_lib.twice(21)\n"
+               "glass_from = glass_area_lib.__file__\n",
+    "lib/glass_area_lib.py": "def twice(x):\n    return 2 * x\n",
+}
 
 
 def code_runs_in_place(board):
-    """A compiled module put into the area as a ROMFS image, run from its
-    mapping: (read in place, its result). None when this board's store
-    predates the area (a store an older image formatted keeps none)."""
+    """A compiled main and its module under lib/ put into the area as a
+    ROMFS image and run by `code_area.run_at`, as the Player runs a compiled
+    cart: (where it ran, its result, whether the module came from the
+    extent, whether the release took the module, its path and the mount
+    away). None when this board's store predates the area (a store an older
+    image formatted keeps none)."""
     import base64
     import subprocess
     import tempfile
@@ -234,26 +241,36 @@ def code_runs_in_place(board):
     from tools.mpy_cart import MPY_CROSS
     if board.pyval("__import__('moy_code').area()", strict=True) is None:
         return None
+    files = []
     with tempfile.TemporaryDirectory() as d:
-        src = Path(d) / "m.py"
-        src.write_text(CODE_CHECK)
-        subprocess.run([str(MPY_CROSS), "-o", str(src.with_suffix(".mpy")), str(src)],
-                       check=True)
-        mpy = base64.b64encode(src.with_suffix(".mpy").read_bytes()).decode()
+        for name, text in CODE_CHECK.items():
+            src = Path(d) / name.replace("/", "_")
+            src.write_text(text)
+            subprocess.run([str(MPY_CROSS), "-o", str(src.with_suffix(".mpy")), str(src)],
+                           check=True)
+            files.append((name[:-3] + ".mpy",
+                          base64.b64encode(src.with_suffix(".mpy").read_bytes()).decode()))
     board.pyexec('''
-import binascii, code_area, moy_code, vfs
-def _code_check(b=binascii.a2b_base64(%r)):
-    at = moy_code.put(moy_code.PYTHON, "glass.code_check", 1, code_area.romfs([("main.mpy", b)]))
-    moy_code.pin(at, True)
+import binascii, code_area, moy_code, os, sys
+def _code_check(files=%r):
+    img = code_area.romfs([(n, binascii.a2b_base64(b)) for n, b in files])
+    at = moy_code.put(moy_code.PYTHON, "glass.code_check", 1, img)
     ns = {}
+    r = code_area.run_at(at, ns)
+    lib, mount = r.lib, r.mount
     try:
-        rom = moy_code.run(vfs.VfsRom(moy_code.view(at)).open("main.mpy", "rb"), ns)
+        got = (r.where, ns["glass_area"], ns["glass_from"].startswith(lib + "/"))
     finally:
-        moy_code.pin(at, False)
+        r.release()
         moy_code.drop(at)
-    return rom, ns["glass_area"]
+    try:
+        os.listdir(mount)
+        gone = False
+    except OSError:
+        gone = "glass_area_lib" not in sys.modules and lib not in sys.path
+    return got + (gone,)
 ws._g["_code_check"] = _code_check
-''' % mpy, strict=True)
+''' % (files,), strict=True)
     try:
         return tuple(board.pyval("ws._g['_code_check']()", strict=True))
     finally:
@@ -265,4 +282,4 @@ def test_compiled_code_runs_in_place_from_the_code_area(board):
     got = code_runs_in_place(board)
     if got is None:
         pytest.skip("this board's store predates the code area (an older image formatted it)")
-    assert got == (True, 42)
+    assert got == ("area", 42, True, True)

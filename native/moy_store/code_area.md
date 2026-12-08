@@ -48,10 +48,31 @@ website's install. Whether an image that moves the shell's apps out of the
 firmware should ask such a board for a cable install (#86 step 6) is the
 owner's call, on issue 81.
 
-**The 32 MB Waveshare P4.** The cache reaches only the first 16 MB of flash
-and its store sits past it, unmapped (`moy_kvfs.c` reads it uncached), so the
-same code finds no area there (`moy_code_area` is false). It needs a region
-inside the window, ahead of the store: a table change on that board alone.
+**The 32 MB Waveshare P4 (decided 2026-12-08: it keeps no area until its
+table changes).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
+`0x1000000`), and that board's store is the auto-built tail from `0xD50000`
+to 32 MB: its first 2.69 MiB lie inside the window and the rest, where the
+area would sit, past it. So `moy_code_area` is false there (`hi` past
+`mapped`), every compiled cart runs from RAM, and its board.toml declares no
+`code_kib`. An area there needs all of:
+
+- **A region of its own inside the window.** The only free flash under
+  16 MB is the store's head, `0xD50000` to `0x1000000` (2.69 MiB, after
+  `pmem`): a `code` partition there (data, a subtype of ours beside `pmem`'s
+  `0x40`), and the store's tail starting at `0x1000000` (16 MiB, read
+  uncached as most of it is now).
+- **A table change on that board alone, by cable.** The store moves, so its
+  LittleFS is made new and re-seeded (`tools/board_flash.py` erases a moved
+  store's first blocks); what is on its card stays. An OTA keeps the table
+  it was cabled with, so an OTA'd board keeps no area.
+- **The area found in that partition.** `moy_code.c`'s `area_of` reads the
+  store's own partition past its LittleFS; it would take the `code`
+  partition whole where one exists, and LittleFS would never grow into it.
+  Its 16 MiB store needs no growth to share.
+- **Its guard.** `tests/test_code_area.py` holds every board that declares
+  an area to `MICROPY_VFS_ROM`; it would count a `code` partition as one.
+
+The table and the store it moves are the owner's (the board is the owner's).
 
 ## 2. An extent, and the one writer
 
@@ -124,10 +145,13 @@ the heap. The run's end unpins it. A board that declares an area and lacks
 `MICROPY_VFS_ROM` would copy every cart in silently;
 `tests/test_code_area.py` fails it.
 
-**What is not built yet.** A cart's own modules (`lib/*.mpy`, the app carts
-of `docs/store_seeding_2026-12.md` §4.1) go into the same image; their import
-mounts it (`vfs.mount(VfsRom(view), ...)`) on `sys.path` for the run.
-Machine code (`@micropython.native`, which the Player applies to a source
+**A cart's own modules** (`lib/*.mpy`; `tools/mpy_cart.py` compiles a
+cart's `lib/*.py`) go into the same image under `lib/`. For the run the image
+is mounted (`vfs.mount(VfsRom(view), "/.code<offset>")`) and its `lib/` is
+first on `sys.path`, so the cart's `import` reads each module in place as it
+reads main; the run's end takes the folder off the path, forgets every module
+imported from it and unmounts the image (`code_area.Running.release`). Run
+from RAM, the cart's own `lib/` is the path, by the same rule. Machine code (`@micropython.native`, which the Player applies to a source
 cart's functions) is not run in place: a compiled cart is bytecode, and
 native code in place is the C tier's relocation (section 5).
 

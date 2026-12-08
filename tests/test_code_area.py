@@ -423,3 +423,61 @@ print("KEY", list(keep))
 ''' % str(cart))
     got = dict(ln.split(" ", 1) for ln in out)
     assert got["KEY"] == "['zq_a_key_the_shell_keeps']"
+
+
+LIBCART = {
+    "main.py": "import zq_helper\nans = zq_helper.twice(add)\nwhere = zq_helper.__file__\n",
+    "lib/zq_helper.py": "def twice(x):\n    return 2 * x\n",
+}
+
+
+def _lib_cart(tmp_path):
+    src = tmp_path / "src.moy"
+    (src / "lib").mkdir(parents=True)
+    (src / "manifest.json").write_text(json.dumps({"title": "Lib", "id": "moybyte.lib"}))
+    for name, text in LIBCART.items():
+        (src / name).write_text(text)
+    return compile_cart(src, tmp_path / "lib.moy")
+
+
+def test_a_compiled_carts_modules_import_from_its_extent_for_its_run(tmp_path):
+    """A cart's `lib/*.mpy` go into its extent's image beside main; for the run
+    the image is mounted and its lib/ is first on sys.path, so `import` reads
+    the module in place. At the release the path, the module and the mount
+    are gone. Without the area, the cart's own lib/ is the path."""
+    cart = _lib_cart(tmp_path)
+    assert (cart / "lib/zq_helper.mpy").exists() and not (cart / "lib/zq_helper.py").exists()
+    out = _run(tmp_path, '''
+import sys, vfs, moy_store, moy_code
+import code_area
+moy_store.kvol_load(None, 4000)
+cart = {"id": "moybyte.lib", "path": %r, "version": 1, "main": "main.mpy"}
+ns = {"add": 21}
+r = code_area.run(cart, ns)
+print("RUN", r.where, ns["ans"], ns["where"].startswith(r.lib), sys.path[0] == r.lib)
+lib, mount = r.lib, r.mount
+r.release()
+import os
+try:
+    os.listdir(mount)
+    mounted = True
+except OSError:
+    mounted = False
+print("GONE", "zq_helper" in sys.modules, lib in sys.path, mounted)
+moy_store.kvol_load(None)                   # no area: the cart's own lib/
+ns = {"add": 5}
+r = code_area.run(cart, ns)
+print("RAM", r.where, ns["ans"], ns["where"].startswith(%r))
+r.release()
+print("RAMGONE", "zq_helper" in sys.modules)
+''' % (str(cart), str(cart / "lib")))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["RUN"] == "area 42 True True"
+    assert got["GONE"] == "False False False"
+    assert got["RAM"] == "ram 10 True"
+    assert got["RAMGONE"] == "False"
+
+
+def test_a_compiled_cart_carries_its_modules_compiled(tmp_path):
+    cart = _lib_cart(tmp_path)
+    assert sorted(p.name for p in (cart / "lib").iterdir()) == ["zq_helper.mpy"]
