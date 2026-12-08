@@ -1788,7 +1788,7 @@ ROLES = ("search", "goto", "complete", "undo", "redo", "play", "more", "tools", 
 ARROWS = ("left", "right", "up", "down")
 # the roles the shell keeps for itself: an app that names one is refused (K01)
 SHELL_ROLES = ("home", "full", "system")
-# the letters the console keeps on every surface (docs/input_review_2026-12.md
+# the letters the console keeps on every surface (docs/history/input_review_2026-12.md
 # §5.2): Q and E the tabs, M the menu, N new, and the T-Deck's W A S D, L and K,
 # its directions, A and B; the checker refuses an app's letter on one (K04),
 # and a run drops it, the console's meaning standing, so a cart made before

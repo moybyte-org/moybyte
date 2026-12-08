@@ -531,7 +531,7 @@ def test_the_game_buttons_keys_are_the_keymaps_inverted():
 
 
 def test_a_desk_keyboards_del_and_ctrl_d_delete_and_duplicate_on_the_home(tmp_path):
-    """The home takes the console's keys (docs/input_review_2026-12.md
+    """The home takes the console's keys (docs/history/input_review_2026-12.md
     change 10): Ctrl+D duplicates, Del asks before it deletes, M opens the
     card's menu; X and Y are no verbs there."""
     from runtime import moy_input as mi

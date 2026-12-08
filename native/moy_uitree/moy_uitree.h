@@ -469,7 +469,7 @@ int uit_letter(uit_t *e, int ch);
 // The role keys: a pad's X (`pad` bit UIT_PAD_X) the menu role's action, its Y
 // (UIT_PAD_Y) the more role's, and the keyboard's `key` -- a typed byte, or a
 // key that types none as moy_input's key event (code | mods << 16) -- the role
-// the console binds it to (docs/input_review_2026-12.md §5.2): M, Shift+F10 and
+// the console binds it to (docs/history/input_review_2026-12.md §5.2): M, Shift+F10 and
 // the Menu key the menu role's, else the more role's; F2 rename, Ctrl+N and N
 // new, Ctrl+D duplicate, Del delete, Ctrl+F and / search. Each is owed as an
 // action event (uit_next) where no dialog shows and no field's edit is open: on

@@ -836,7 +836,7 @@ def test_the_pads_numbers_are_moy_tpads():
 
 def test_a_mouse_keeps_pause_beside_a_full_screen_game(tmp_path):
     """With a mouse a fullscreen game keeps a drawn pause button, whatever
-    keys come (docs/input_review_2026-12.md §5.1 rule 6): pause alone."""
+    keys come (docs/history/input_review_2026-12.md §5.1 rule 6): pause alone."""
     ws, drv = _play(tmp_path, inputs=(("touch", "touch"), ("local", "keys")))
     tp = ws.tpad
     drv.press("a")

@@ -1,4 +1,4 @@
-"""The text chords a keyboard without Ctrl makes (docs/input_review_2026-12.md
+"""The text chords a keyboard without Ctrl makes (docs/history/input_review_2026-12.md
 §5.2, changes 12 and 14): the T-Deck's Mic held with Z, Y, X, C, V or A
 inside text, and a board's Super with C, V, X, Z, A or F, are that letter's
 Ctrl chord (`InputRouter._mic_ctrl`, `_super_ctrl`)."""

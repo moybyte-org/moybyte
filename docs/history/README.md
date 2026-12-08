@@ -23,6 +23,7 @@ orientation); `moybyte_console_plan_2026-07.md` here is the plan it replaced.
 | `refactor_2026-11.md`, `refactor_2026-11/` | the refactor sprint's plan and the audits behind it, run to `fbc81427d`; `docs/os_2026-11.md` §10 carries what it decided |
 | `moy_island_cold_open_2026-12-03/` | the first cold-open storyboard (10 panels) and 40-second animatic, replaced by `docs/design/moy_island_coldopen_animatic/`, which is built from the script |
 | `moy_island_reviews_2026-12/` | the art and animatic reviews of the Moy Island cold open, each acted on in the script and READMEs it names |
+| `input_review_2026-12.md` | the input review: every way a person acts on the console, the owner's answers and decisions of 2026-12-06/07, and its sixteen changes, landed with the `inputbuild` merge; its §5 rules are what code comments cite, its §7 the follow-ups |
 
 ## Cut out of live documents (2026-12)
 

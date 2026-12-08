@@ -1261,7 +1261,7 @@ a gamepad's X and M on every keyboard; `more`: a gamepad's Y, and M where nothin
 has a menu; `rename` F2, `new` N and Ctrl+N, `duplicate` Ctrl+D, `delete` Del and `search`
 / and Ctrl+F on a desk keyboard, the T-Deck reaching rename, duplicate and delete in the
 row's menu; Shift+F10 and the Menu key are M). A verb is a role, never a letter, so every
-app's F2 is Rename (docs/input_review_2026-12.md §5.2). One engine rule runs these keys on
+app's F2 is Rename (docs/history/input_review_2026-12.md §5.2). One engine rule runs these keys on
 every tier (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where
 the action hangs from a list's node, else on the page, never into a field's open edit or
 under a dialog; the system menu offers `menu` and `more` as rows, for a pad with no X or Y

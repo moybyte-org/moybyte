@@ -155,7 +155,7 @@ class Layer:
         return False
 
     def dismiss(self):
-        """Esc in a text of its own (docs/input_review_2026-12.md §5.1 rule
+        """Esc in a text of its own (docs/history/input_review_2026-12.md §5.1 rule
         4): drop the selection, else the text's focus, and keep what was
         typed. True where it dropped one; False where nothing is focused,
         and Esc is back (`InputPolicy.typed_escape`)."""

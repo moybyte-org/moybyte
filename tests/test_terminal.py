@@ -1238,7 +1238,7 @@ def test_passwd_asks_the_password_twice_unseen_and_the_terminal_never_holds_it(t
 
 
 def test_ctrl_shift_v_pastes_the_consoles_clipboard_and_ctrl_v_is_the_shells(tmp_path):
-    """Raw keys (docs/input_review_2026-12.md §5.2, change 11): the Terminal
+    """Raw keys (docs/history/input_review_2026-12.md §5.2, change 11): the Terminal
     takes every Ctrl chord, and copies and pastes with Ctrl+Shift+C and V."""
     from runtime import moy_input as mi
     ws, app, drv = _desk_or_console(tmp_path / "ws", True)

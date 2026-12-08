@@ -1,6 +1,6 @@
 """The console's keys, per input and per host: the one table the Handbook's
 Shortcuts page is generated from (`runtime/host/handbook_source.py`), host-only
-like the book's other sources. docs/input_review_2026-12.md §5 is the design;
+like the book's other sources. docs/history/input_review_2026-12.md §5 is the design;
 `tests/test_shortcuts.py` fails a verb with no key on a host, and a browser
 key that the browser keeps for itself.
 

@@ -1,5 +1,5 @@
 """An app run as a cart takes B and Esc as back on its first page, as a
-registered app does (docs/input_review_2026-12.md §5.1 rule 1); a game keeps
+registered app does (docs/history/input_review_2026-12.md §5.1 rule 1); a game keeps
 its B, and its Esc pauses it only where it plays fullscreen."""
 
 import pytest

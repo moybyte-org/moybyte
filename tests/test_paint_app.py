@@ -1266,7 +1266,7 @@ def test_a_drawing_opens_straight_into_the_documents_pixels(tmp_path, monkeypatc
 
 
 def test_paints_letters_stay_off_the_consoles_tab_keys():
-    """Q and E are the console's tab keys (docs/input_review_2026-12.md
+    """Q and E are the console's tab keys (docs/history/input_review_2026-12.md
     §5.2): no tool sits on them; the Eraser is X."""
     from runtime import paint_app
     assert paint_app._TOOL_KEYS[ord("x")] == paint_app.ERASER

@@ -1,4 +1,4 @@
-"""The verbs' roles (docs/input_review_2026-12.md §5.2, changes 9 and 13): an
+"""The verbs' roles (docs/history/input_review_2026-12.md §5.2, changes 9 and 13): an
 app declares `role:rename`, `role:new`, `role:duplicate`, `role:delete`,
 `role:search` and `role:menu`, and the engine binds each input's keys for
 them, one rule on every front: F2, N or Ctrl+N, Ctrl+D, Del, / or Ctrl+F on

@@ -265,7 +265,7 @@ def test_the_star_word_follows_its_state(tmp_path, kind):
 
 def test_the_homes_keys_are_the_consoles(tmp_path):
     """Del deletes and Ctrl+D duplicates, as everywhere on a desk keyboard
-    (docs/input_review_2026-12.md change 10); a gamepad's Y names nothing on
+    (docs/history/input_review_2026-12.md change 10); a gamepad's Y names nothing on
     the home (R3-19): the pad reaches the star through X's menu. A key
     names one verb, and none is a T-Deck game key (moy_kbd.c's w a s d l
     k)."""

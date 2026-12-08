@@ -1,4 +1,4 @@
-"""A game can always be left (docs/input_review_2026-12.md §5.1 rule 6):
+"""A game can always be left (docs/history/input_review_2026-12.md §5.1 rule 6):
 Esc held as long as the console key's hold pauses every game, one that
 reads Esc included; a tap of Esc stays a text game's key. (A mouse's pause
 button: tests/test_touch_pad.py.)"""

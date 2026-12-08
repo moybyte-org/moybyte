@@ -1,5 +1,5 @@
 """The console's key table (`runtime/host/shortcuts.py`) and the Handbook's
-Shortcuts page generated from it (docs/input_review_2026-12.md §5.3,
+Shortcuts page generated from it (docs/history/input_review_2026-12.md §5.3,
 change 15): every verb has a key on every host, a browser's never one the
 browser keeps, and F1 opens the Handbook from every surface."""
 

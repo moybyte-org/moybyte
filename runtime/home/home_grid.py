@@ -1351,7 +1351,7 @@ _TAB_NOUN = {"games": ("GAME", "GAMES"), "mine": ("CART", "CARTS"),
              "apps": ("APP", "APPS"), "make": ("PROJECT", "PROJECTS")}
 _KIND_NAME = {"game": "Game", "app": "App", "tool": "Tool", "wallpaper": "Wallpaper"}
 # The home's hint strip (steps 17 and 18): each verb's key and words, the
-# console's keys for them (docs/input_review_2026-12.md §5.1 rule 8): Del
+# console's keys for them (docs/history/input_review_2026-12.md §5.1 rule 8): Del
 # deletes and Ctrl+D duplicates on a desk keyboard; the T-Deck, which has
 # neither, reaches both in the card's menu, which M opens there as a pad's X
 # does ("options"), the star among its rows.
