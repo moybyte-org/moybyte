@@ -2,8 +2,9 @@
 // section 1): the file commands over the store (find and du among them), the
 // text tools (head, tail, wc, grep, sort, uniq, cut, tr, tee, xxd, md5sum and
 // sha256sum), ps, free, df, log/dmesg, reboot, date, sleep, clear and help
-// over the host's tables, and uptime, hostname, ifconfig, nslookup and ping
-// over the kernel's clock, its station and lwIP. Each is one function taking
+// over the host's tables, uptime, hostname, ifconfig, nslookup and ping over
+// the kernel's clock, its station and lwIP, and ssh, which opens the ssh app
+// (moy_sh_ssh.c). Each is one function taking
 // dash's (argc, argv), its options read with dash's nextopt, writing through
 // dash's output to the process's descriptors, so redirection and pipes reach
 // it as they reach any built-in. They keep working while the VM is stopped:
@@ -3146,6 +3147,72 @@ static void ping_end(const ping_t *p, const char *host) {
 // at a time: the next goes at its interval or, when its reply is later, once
 // that reply is in or its TIMEOUT is up. It exits 0 with a reply, 1 with none
 // and 2 for an error.
+// `ssh [-p PORT] USER@HOST[:PORT]`: a shell on another machine, in front of
+// the face as the `ssh` app (moy_sh_ssh.c, the SSH client's session, #21).
+// The password is asked first, unseen (the line runs again with it); the
+// radio is held and the host's name resolved as ping's are, and the hold
+// goes with the request to the app when it opens, and the app lets it go at
+// its end. Where the board builds no client (moy_sh_ssh_here) it says so
+// before asking.
+int moy_sh_ssh_here(void);
+#pragma weak moy_sh_ssh_here
+
+static int sshcmd(int argc, char **argv) {
+    moy_sh_t *s = moy_sh_cur;
+    const char *port = "22";
+    int i = 1;
+    if (i + 1 < argc && strcmp(argv[i], "-p") == 0) {
+        port = argv[i + 1];
+        i += 2;
+    }
+    const char *at = i == argc - 1 ? strchr(argv[i], '@') : NULL;
+    if (at == NULL || at == argv[i] || at[1] == 0) {
+        return moy_sh_fail("usage: ssh [-p PORT] USER@HOST[:PORT]");
+    }
+    if (moy_sh_ssh_here == NULL || !moy_sh_ssh_here()) {
+        return moy_sh_fail("ssh: this console has no SSH client");
+    }
+    if (s->host.app == NULL) {
+        return moy_sh_fail("ssh: needs a screen");
+    }
+    char user[33], host[65], pbuf[8];
+    snprintf(user, sizeof user, "%.*s", (int)(at - argv[i]), argv[i]);
+    snprintf(host, sizeof host, "%s", at + 1);
+    char *colon = strchr(host, ':');
+    if (colon != NULL) {
+        *colon = 0;
+        port = colon + 1;
+    }
+    snprintf(pbuf, sizeof pbuf, "%s", port);
+    char *end;
+    long pn = strtol(pbuf, &end, 10);
+    if (*end != 0 || pn < 1 || pn > 65535) {
+        return moy_sh_fail("ssh: %s: not a port", pbuf);
+    }
+    const char *pw = moy_sh_answer(s);
+    if (pw == NULL) {
+        char q[MOY_SH_ASK_MAX];
+        snprintf(q, sizeof q, "%s@%s's password: ", user, host);
+        return moy_sh_ask(s, q, MOY_SH_ASK_SECRET) == 0 ? 0
+               : moy_sh_fail("ssh: no password can be asked here");
+    }
+    uint32_t ip;
+    int r;
+    net_run_t *n = net_up("ssh", host, &ip, 1, &r);
+    if (n == NULL) {
+        return r;
+    }
+    moy_sh_ssh_req_t req = { user, host, pbuf, pw, n->held, 0 };
+    s->app_arg = &req;
+    r = appcmd(argc, argv);
+    s->app_arg = NULL;
+    if (req.took) {
+        n->held = 0;                    // the app's from here
+    }
+    moy_sh_pfree(n);
+    return r;
+}
+
 static int pingcmd(int argc, char **argv) {
     (void)argc;
     uint32_t count = UINT32_MAX, every = 1000u, wait = 1000u;
@@ -3267,6 +3334,7 @@ static const struct builtincmd core[] = {
     { "sha256sum", sumcmd, BUILTIN_REGULAR },
     { "sleep", sleepcmd, BUILTIN_REGULAR },
     { "sort", sortcmd, BUILTIN_REGULAR },
+    { "ssh", sshcmd, BUILTIN_REGULAR },
     { "tail", tailcmd, BUILTIN_REGULAR },
     { "tee", teecmd, BUILTIN_REGULAR },
     { "top", appcmd, BUILTIN_REGULAR },

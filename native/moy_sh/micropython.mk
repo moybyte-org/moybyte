@@ -28,7 +28,7 @@ SRC_USERMOD_LIB_C += $(MOY_SH_DASH_SRC) \
     $(MOY_SH_DIR)/moy_sh_board.c $(MOY_SH_DIR)/moy_sh_screen.c $(MOY_SH_DIR)/moy_sh_job.c \
     $(MOY_SH_DIR)/moy_sh_store.c \
     $(MOY_SH_DIR)/moy_term.c $(MOY_SH_DIR)/moy_sh_app.c $(MOY_SH_DIR)/moy_sh_edit.c \
-    $(MOY_SH_DIR)/moy_sh_top.c $(MOY_SH_DIR)/moy_sh_face.c
+    $(MOY_SH_DIR)/moy_sh_top.c $(MOY_SH_DIR)/moy_sh_ssh.c $(MOY_SH_DIR)/moy_sh_face.c
 
 # md5sum and sha256sum hash with moy_net's vendored mbedTLS, whose sources,
 # include path and config its micropython.mk gives every module of the build

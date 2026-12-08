@@ -62,8 +62,12 @@
 // "http", a stream's "media", a native process's "native", a radio link's
 // port's "net") are one row it owns, so its end
 // (moy_lease_sweep) lets exactly its holds go and the listing names who
-// holds the radio. A hold is idempotent per tag and owner; a row goes with
-// its last tag; the station is held while any row is. The rows are the
+// holds the radio. A hold is idempotent per tag and owner, but for the
+// shell's "sh", which is counted: each network command holds it for its run,
+// several at once across the faces and the door (an `ssh` session's for its
+// whole length), and each release lets go one, the tag with the last; owner
+// 0's release lets every hold go. A row goes with its last tag; the station
+// is held while any row is. The rows are the
 // station's one book: after every change (a hold, a release, a drop, a
 // sweep, a reset) the table hands its mask to the WiFi driver
 // (moy_wifi_book, weak), which powers the station on at the first holder and

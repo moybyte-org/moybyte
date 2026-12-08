@@ -11,10 +11,23 @@
 set(MOY_SSH ${CMAKE_CURRENT_LIST_DIR})
 file(GLOB MOY_SSH_DB_SRCS ${MOY_SSH}/dropbear/src/*.c ${MOY_SSH}/dropbear/libtommath/*.c)
 file(GLOB_RECURSE MOY_SSH_LTC_SRCS ${MOY_SSH}/dropbear/libtomcrypt/*.c)
+# The SSH client (#21, moy_ssh_cli.c over Dropbear's cli-*.c) where the board
+# has PSRAM: its session's buffers and stack are PSRAM there. A board without
+# builds the server alone, and the shell's ssh says it has no client.
+if(CONFIG_SPIRAM)
+    set(MOY_SSH_CLIENT 1)
+else()
+    set(MOY_SSH_CLIENT 0)
+    list(FILTER MOY_SSH_DB_SRCS EXCLUDE REGEX "/cli-[^/]*\\.c$")
+endif()
 
 add_library(moy_ssh_core STATIC ${MOY_SSH_DB_SRCS} ${MOY_SSH_LTC_SRCS}
     ${MOY_SSH}/moy_ssh.c
     ${MOY_SSH}/moy_ssh_run.c)
+if(MOY_SSH_CLIENT)
+    target_sources(moy_ssh_core PRIVATE ${MOY_SSH}/moy_ssh_cli.c)
+    target_compile_definitions(moy_ssh_core PRIVATE DROPBEAR_CLIENT)
+endif()
 set_source_files_properties(${MOY_SSH_LTC_SRCS} PROPERTIES COMPILE_DEFINITIONS LTC_SOURCE)
 
 idf_build_get_property(_moy_ssh_inc INCLUDE_DIRECTORIES GENERATOR_EXPRESSION)
@@ -53,4 +66,10 @@ add_library(usermod_moy_ssh INTERFACE)
 target_sources(usermod_moy_ssh INTERFACE ${MOY_SSH}/modmoy_ssh.c)
 target_include_directories(usermod_moy_ssh INTERFACE ${MOY_SSH} ${MOY_SSH}/../moy_tty)
 target_link_libraries(usermod_moy_ssh INTERFACE moy_ssh_core moy_tty_core)
+# The client is reached only weakly (the shell's ssh app, moy_sh_ssh.c), and a
+# weak reference pulls no archive member: -u pulls its object in, or the
+# image links without it and `ssh` says the console has no client.
+if(MOY_SSH_CLIENT)
+    target_link_options(usermod_moy_ssh INTERFACE "-Wl,-u,moy_ssh_cli_start")
+endif()
 target_link_libraries(usermod INTERFACE usermod_moy_ssh)

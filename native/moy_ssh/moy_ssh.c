@@ -181,6 +181,20 @@ int moy_ssh_globals(void) {
            && moy_ssh_g_ciphers && moy_ssh_g_hashes ? 0 : -1;
 }
 
+// -- THE LOCK (moy_ssh.h) ---------------------------------------------------------
+
+static volatile int s_holder;
+
+int moy_ssh_hold(int who) {
+    int none = 0;
+    return __atomic_compare_exchange_n(&s_holder, &none, who, 0, __ATOMIC_ACQ_REL,
+                                       __ATOMIC_ACQUIRE);
+}
+
+void moy_ssh_let_go(int who) {
+    __atomic_compare_exchange_n(&s_holder, &who, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
 // -- the store's files ------------------------------------------------------------
 
 // `name` in the system folder read whole, on the console's task: 0 and its
@@ -746,6 +760,17 @@ int moy_ssh_serve_one(int lfd, int wait_ms) {
         s_stats.ended++;
         return 0;
     }
+    if (!moy_ssh_hold(MOY_SSH_SERVER)) {
+        // the client's session is inside Dropbear (THE LOCK)
+        moy_ssh_free(c.keys);
+        close(fd);
+        s_stats.ended++;
+        printf("SSH a connection came while an outgoing session runs: closed\n");
+        return 0;
+    }
+    // the client's own, if one ran since setup
+    _dropbear_exit = svr_dropbear_exit;
+    _dropbear_log = svr_dropbear_log;
     conf_take(&c);
     s_session_base = s_stats.heap_now;
     s_stats.session_peak = 0;
@@ -793,6 +818,7 @@ int moy_ssh_serve_one(int lfd, int wait_ms) {
     g->keys = NULL;
     g->keys_n = 0;
     s_hash[0] = 0;
+    moy_ssh_let_go(MOY_SSH_SERVER);
     return 0;
 }
 

@@ -1,5 +1,5 @@
 // Dropbear's build options for the console (default_options.h names every
-// one): a server only, one user, one connection at a time, inside the
+// one): a server, one user, one connection at a time, inside the
 // kernel's process. The algorithm set is the smallest an OpenSSH client
 // accepts without being told anything: curve25519 key exchange, an ed25519
 // host key, chacha20-poly1305; sign-in by password or an ed25519 key.
@@ -22,6 +22,13 @@
 #define DROPBEAR_CLI_LOCALTCPFWD 0
 #define DROPBEAR_CLI_REMOTETCPFWD 0
 #define DROPBEAR_CLI_AGENTFWD 0
+// The client's (#21, moy_ssh_cli.h): a session's shell, signed in by password
+// or keyboard-interactive; no proxy command or netcat (no subprocess), no
+// password from the environment, no key sign-in yet.
+#define DROPBEAR_CLI_PROXYCMD 0
+#define DROPBEAR_CLI_NETCAT 0
+#define DROPBEAR_USE_PASSWORD_ENV 0
+#define DROPBEAR_CLI_PUBKEY_AUTH 0
 
 #define DROPBEAR_AES128 0
 #define DROPBEAR_AES256 0

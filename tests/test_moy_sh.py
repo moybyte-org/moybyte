@@ -59,9 +59,9 @@ def shell_sources():
 # The board's side, compiled without dash's shim: its host table and the
 # serial face, the screen face and its grid.
 BOARD_SOURCES = ("moy_sh_board.c", "moy_sh_screen.c", "moy_sh_store.c", "moy_term.c",
-                 "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c")
+                 "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c", "moy_sh_ssh.c")
 # What the text apps' harness (host/app_main.c) links of them: the apps alone.
-APP_SOURCES = ("moy_term.c", "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c")
+APP_SOURCES = ("moy_term.c", "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c", "moy_sh_ssh.c")
 # The Terminal's face and the recovery floor's screen over it draw through the
 # toolkit's engine, so they compile against native/moy_ui and the harnesses,
 # which have no toolkit, leave them out.
@@ -80,7 +80,10 @@ def _objects(cc, out):
     jobs.append((os.path.join(SH, "host", "sh_main.c"), CFLAGS + ["-I", SH, "-I", KERNEL]))
     # the network and the kernel's clock the shell's network commands reach
     jobs.append((os.path.join(SH, "host", "net_fake.c"), CFLAGS))
-    board = CFLAGS + ["-I", SH, "-I", KERNEL, "-I", STORE, "-I", SPINE]
+    # moy_ssh's header: the ssh app finds the client there, weak until a
+    # build links it (the SSH harness, tests/test_moy_ssh.py)
+    board = CFLAGS + ["-I", SH, "-I", KERNEL, "-I", STORE, "-I", SPINE,
+                      "-I", os.path.join(ROOT, "native", "moy_ssh")]
     for name in BOARD_SOURCES:
         jobs.append((os.path.join(SH, name), board))
     jobs.append((os.path.join(SH, "host", "board_main.c"), board))

@@ -683,4 +683,22 @@ int moy_ssh_algos(void) {
 		| moy_algos_copy(&moy_ssh_g_sigalgs, moy_sigalgs, sizeof moy_sigalgs)
 		| moy_algos_copy(&moy_ssh_g_sshkex, moy_sshkex, sizeof moy_sshkex);
 }
+
+/* Every list back to the build's tables: a client's session starts and ends
+ * so (moy_ssh_cli.c), so neither role's marks (the strict-kex markers each
+ * role's algos_initialise turns off) reach the other's next session. */
+void moy_ssh_algos_reset(void) {
+	if (moy_ssh_algos() != 0) {
+		return;
+	}
+	memcpy(moy_ssh_g_sshciphers, moy_sshciphers, sizeof moy_sshciphers);
+	memcpy(moy_ssh_g_sshhashes, moy_sshhashes, sizeof moy_sshhashes);
+#ifndef DISABLE_ZLIB
+	memcpy(moy_ssh_g_ssh_compress, moy_ssh_compress, sizeof moy_ssh_compress);
+	memcpy(moy_ssh_g_ssh_delaycompress, moy_ssh_delaycompress, sizeof moy_ssh_delaycompress);
+#endif
+	memcpy(moy_ssh_g_ssh_nocompress, moy_ssh_nocompress, sizeof moy_ssh_nocompress);
+	memcpy(moy_ssh_g_sigalgs, moy_sigalgs, sizeof moy_sigalgs);
+	memcpy(moy_ssh_g_sshkex, moy_sshkex, sizeof moy_sshkex);
+}
 #endif

@@ -537,6 +537,26 @@ def test_a_process_holds_the_radio_in_its_own_row_and_its_end_lets_exactly_it_go
         w.hold("cart", 0)                         # a hold names its holder
 
 
+def test_the_shells_network_commands_each_let_go_their_own_hold():
+    """"sh" is counted: an `ssh` session's hold (C, for its whole length)
+    stays when a `wifi scan` that started after it (Python, across the
+    door) lets go its own; the last release lets the tag go. A reset, or a
+    release for every owner, leaves no count behind."""
+    w = N.Wifi()
+    sh = 1 << N.WIFI_TAGS.index("sh")
+    assert w.hold("sh") == w.hold("sh") == sh   # the ssh session, then the scan
+    assert w.release("sh") == sh and w.held("sh")
+    assert w.release("sh") == 0 and not N.leases()
+    assert w.release("sh") == 0                 # never held: no error, no count
+    w.hold("sh")
+    w.hold("sh")
+    N.wifi_reset()
+    assert w.hold("sh") == sh and w.release("sh") == 0
+    w.hold("sh")
+    w.hold("sh")
+    assert w.release("sh", 0) == 0 and not w.held("sh")
+
+
 def test_the_radios_row_takes_no_pin_and_holds_no_offer():
     N.Wifi().hold("ssh")
     h = N.take(2, N.GPIO, 0, (4,))
@@ -572,7 +592,7 @@ def test_a_random_walk_of_the_radio_agrees_with_its_mask():
     seeded order: the row answers as a plain mask does, and is in the table
     exactly while the mask is not 0."""
     rnd = random.Random(1)
-    w, mask = N.Wifi(), 0
+    w, mask, sh = N.Wifi(), 0, 0
     tags = list(N.WIFI_TAGS) + ["", "wasm", "we", "Dev", "carts "]
     for _ in range(4000):
         tag, hold = rnd.choice(tags), rnd.random() < 0.5
@@ -581,7 +601,11 @@ def test_a_random_walk_of_the_radio_agrees_with_its_mask():
                 (w.hold if hold else w.release)(tag)
             continue
         bit = 1 << N.WIFI_TAGS.index(tag)
-        mask = mask | bit if hold else mask & ~bit
+        if tag == "sh":                         # the one counted tag
+            sh = sh + 1 if hold else max(sh - 1, 0)
+            mask = mask | bit if sh else mask & ~bit
+        else:
+            mask = mask | bit if hold else mask & ~bit
         assert (w.hold if hold else w.release)(tag) == mask == w.mask()
         assert len(N.leases()) == (1 if mask else 0)
 

@@ -94,6 +94,41 @@ int moy_ssh_run_listening(void);
 int moy_ssh_run_parked(void);
 void moy_ssh_run_tasks(uintptr_t *server, uintptr_t *face);
 
+// THE LOCK. Dropbear's allocator and globals are one set, so one role at a
+// time is inside it: the server from a connection's accept to its end, the
+// client from its start to its end. A connection accepted while the client
+// runs is closed unanswered; a client asked to start while a session is
+// served refuses (MOY_SSH_EBUSY). moy_ssh_hold is a try, never a wait.
+#define MOY_SSH_SERVER 1
+#define MOY_SSH_CLIENT 2
+int moy_ssh_hold(int who);
+void moy_ssh_let_go(int who);
+
+// THE CLIENT (#21, moy_ssh_cli.c), where a board builds one
+// (MOY_SSH_HAS_CLIENT): one outgoing session at a time on a task of its own,
+// made at the first start and parked between sessions. A start connects to
+// `host`:`port` as `user` (the password asked before, given here: Dropbear
+// asks nothing mid-session), checks the host's key against `system_dir`'s
+// known_hosts (moy_ssh_cli.h, THE HOST KEY) and opens a shell on a terminal
+// of `cols` x `rows`. It answers the console's end of the session's pipe (the
+// remote's output to read, the keys to write; closing it ends the session),
+// or MOY_SSH_EBUSY (a session runs, out or in) or MOY_SSH_ENOMEM. The session
+// runs until the remote ends it, its connection fails or moy_ssh_cli_stop;
+// moy_ssh_cli_ended is then 1, with the session's last word in `why` and the
+// remote's exit status in *status, until the next start. MOY_SSH_CLI_WHY
+// holds the longest last word, Dropbear's "Connection to user@host:port
+// exited: " ahead of the reason included.
+#define MOY_SSH_EBUSY (-3)
+#define MOY_SSH_CLI_WHY 256
+typedef struct {
+    const char *user, *host, *port, *password, *system_dir;
+    unsigned cols, rows;
+} moy_ssh_cli_req_t;
+int moy_ssh_cli_start(const moy_ssh_cli_req_t *req);
+int moy_ssh_cli_ended(char *why, size_t n, int *status);
+void moy_ssh_cli_resize(unsigned cols, unsigned rows);
+void moy_ssh_cli_stop(void);
+
 void *moy_ssh_calloc(size_t n, size_t size);
 void moy_ssh_free(void *p);
 
