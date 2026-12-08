@@ -96,7 +96,8 @@ the runs):
   give a staging buffer of one megabyte), and an image that
   grows towards its 8 MiB slot cannot be staged raw at all. On the S3 the
   hand-off needs the image deflated (`tinfl_decompress` is in both chips'
-  ROM) and staged with the VM stopped, or it is not offered.
+  ROM) and staged from C, outside the Python heap, with the VM stopped, or
+  it is not offered.
 
 The flash write takes the staged bytes through an internal buffer: written
 straight from PSRAM, `esp_partition_write` goes through the flash driver's
