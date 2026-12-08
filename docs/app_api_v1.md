@@ -955,7 +955,7 @@ Python and once in Lua.
 | K01 | an app names a shell role (`home`, `full`, `system`) | a role of the app's (§4) |
 | K02 | two actions on one key live together in one unit, or an app action beside a unit action | one key, one action |
 | K03 | a bad key: not a letter, `,` or `.`, a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
-| K04 | an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K (docs/input_review_2026-12.md §5.2) | `keys=["role:new"]` or another letter |
+| K04 | an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K | a role (`"role:menu"`, `"role:new"`) or another letter |
 | L03 | two shown lenders on one site | lend to two sites |
 | N01 | an unknown kind or prop, a bad prop value, a missing required prop (`progress` with no `max=`; a `derive` with neither or both of `cond=` and `text=`), a wrong count of arguments, a function given where its result belongs or the reverse | the near name the message offers |
 | N02 | two siblings with one key | a key of its own: `ui.row("find_strip")` |
