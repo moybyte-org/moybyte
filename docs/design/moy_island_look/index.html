@@ -1424,13 +1424,15 @@
   // The draw list (tools/island_convert.py, through MOY_SCENE.renderTraced(t, {ops: true})): each frame as
   // the ordered things composed into each buffer it draws (a "surface": the frame, the cut-in's and the
   // inside mirror's buffers): clears, keyed images (a character frame or a prop as the cell it draws; a
-  // background or layer as the image its loop reads, learned over a first pass, {learn: true}), filled and
-  // outlined rects, lines, circles, and the passes that carry one buffer onto another. Whatever else
-  // changes a surface's pixels is logged as an effect ("fx": the pixels, and the function and script lines
-  // that changed them), as is a layer pixel that differs from its learned image. The wrappers below call
+  // background or layer as the image its loop reads, learned over a first pass, {learn: true}; a gem, a
+  // socket or a piece of art a function draws whole as its cell), filled and outlined rects, lines, circles
+  // (the buffering ring's disc a patterned one), the game's picture as keyed draws (blitGame), the screen
+  // glass as tints (drawScreenGlass), and the passes that carry one buffer onto another. Whatever else
+  // changes a surface's pixels is logged as an effect ("fx": the pixels and their values, and the function
+  // and script lines that changed them), as is a layer pixel that differs from its learned image. The wrappers below call
   // the function they wrap and nothing else while the list is off; on, they read and never write a pixel.
   const DL = { on: false, learn: false, dry: false, depth: 0, w: 0, h: 0, surf: new Map(), ops: [],
-               scopes: [], imgs: new Map(), tags: new Map(), newImgs: [], layers: new Map(), pending: null, names: null };
+               scopes: [], imgs: new Map(), tags: new Map(), newImgs: [], layers: new Map(), pals: new Map(), pending: null, names: null };
   const dlNativeFill = Uint8Array.prototype.fill, DL_M = 32;
   function dlSurf(buf, w, h) {
     let s = DL.surf.get(buf);
@@ -1468,6 +1470,14 @@
     if (runs) runs.h = dlHash(runs, a);
     return runs;
   }
+  // The values a surface holds at runs, in order.
+  function dlVals(runs, buf) {
+    let n = 0;
+    for (let r = 1; r < runs.length; r += 2) n += runs[r];
+    const v = new Uint8Array(n);
+    for (let r = 0, k = 0; r < runs.length; k += runs[r + 1], r += 2) v.set(buf.subarray(runs[r], runs[r] + runs[r + 1]), k);
+    return v;
+  }
   function dlHash(runs, buf) {
     let h = 2166136261;
     for (let r = 0; r < runs.length; r += 2) {
@@ -1483,7 +1493,7 @@
     for (const s of DL.surf.values()) {
       const runs = dlDiff(s);
       if (runs) DL.ops.push({ op: "fx", s: s.id, fn: sc ? sc.name : (site ? site.fn : ""), a: sc ? sc.last || 0 : 0, b: site ? site.line : 0,
-                               mark: sc && sc.mark, h: runs.h, runs });
+                               mark: sc && sc.mark, h: runs.h, runs, vals: dlVals(runs, s.buf) });
     }
     if (sc) sc.mark = null;
     if (sc && site) sc.last = site.line;
@@ -1533,6 +1543,37 @@
         DL.ops.push(op);
         s.cp.set(s.buf);
       }
+      return r;
+    };
+  }
+  // A function that only draws (never reads the buffer) as one image: what it draws into a clear buffer the
+  // surface's size, cut to its box, named tag.
+  function dlArt(tag, fn) {
+    return dlOp(fn, (a) => {
+      const [, vpW, vpH, ...rest] = a;
+      const cell = dlCell(vpW, vpH, (buf) => fn(buf, vpW, vpH, ...rest));
+      let x0 = vpW, y0 = vpH, x1 = -1, y1 = -1;
+      for (let y = 0; y < vpH; y++) for (let x = 0; x < vpW; x++) {
+        if (cell[y * vpW + x] === TRANSP) continue;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      if (x1 < 0) return null;
+      const w = x1 + 1 - x0, h = y1 + 1 - y0, img = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) img.set(cell.subarray((y0 + y) * vpW + x0, (y0 + y) * vpW + x0 + w), y * w);
+      return { op: "img", kind: "prop", img: dlImage("prop", tag, w, h, img), x: x0, y: y0, sc: 1, flip: 0 };
+    });
+  }
+  // dlOp for a function that draws as several ops (describe returns them, [] for none).
+  function dlOps(fn, describe) {
+    return function dlOpsCall(...a) {
+      if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return fn.apply(this, a);
+      const s = dlSurf(a[0], a[1], a[2]);
+      dlBoundary();
+      const ops = describe(a);
+      DL.depth++;
+      let r;
+      try { r = fn.apply(this, a); } finally { DL.depth--; }
+      dlClose(a[0], ops);
       return r;
     };
   }
@@ -1605,7 +1646,7 @@
     for (const l of ls) {
       DL.ops.push({ op: "layer", s: s.id, img: l.id, kind: l.kind, sc, dx: l.dx + DL_M * sc, dy: l.dy + DL_M * sc, rect: [p.X0, p.Y0, p.X1, p.Y1] });
     }
-    for (const l of ls) if (l.runs) DL.ops.push({ op: "fx", s: s.id, fn: "layer " + l.id, a: 0, b: 0, h: dlHash(l.runs, p.buf), runs: l.runs });
+    for (const l of ls) if (l.runs) DL.ops.push({ op: "fx", s: s.id, fn: "layer " + l.id, a: 0, b: 0, h: dlHash(l.runs, p.buf), runs: l.runs, vals: dlVals(l.runs, p.buf) });
     for (let y = p.Y0; y < p.Y1; y++) s.cp.set(p.buf.subarray(y * p.vpW + p.X0, y * p.vpW + p.X1), y * p.vpW + p.X0);
     const scp = DL.scopes[DL.scopes.length - 1];
     if (scp) scp.last = dlSite().line;
@@ -1616,6 +1657,59 @@
     dlBoundary();
     const sc = DL.scopes[DL.scopes.length - 1];
     if (sc) sc.mark = name;
+  }
+  // dlOpen(buf, w, h) ... dlClose(buf, ops): what a loop writes between the two is the ops given, not an effect.
+  function dlOpen(buf, vpW, vpH) {
+    if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return;
+    dlSurf(buf, vpW, vpH);
+    dlBoundary();
+  }
+  function dlClose(buf, ops) {
+    if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return;
+    const s = DL.surf.get(buf);
+    for (const op of ops) { op.s = s.id; DL.ops.push(op); }
+    s.cp.set(s.buf);
+  }
+  // The pixels of a vpW x vpH surface where inside(x, y) as filled rects of colour c: each row's runs, a run
+  // the rows below repeat merged into one rect.
+  function dlSpans(vpW, vpH, inside, c) {
+    if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return [];
+    const open = new Map(), out = [];
+    for (let y = 0; y <= vpH; y++) {
+      const runs = new Set();
+      for (let x = 0; y < vpH && x < vpW; x++) {
+        if (!inside(x, y)) continue;
+        const x0 = x;
+        while (x < vpW && inside(x, y)) x++;
+        runs.add(x0 + "," + x);
+      }
+      for (const [k, r] of open) if (!runs.has(k)) { out.push(r); open.delete(k); }
+      for (const k of runs) {
+        if (open.has(k)) open.get(k).h++;
+        else { const [a, b] = k.split(",").map(Number); open.set(k, { op: "rect", fill: 1, x: a, y, w: b - a, h: 1, c }); }
+      }
+    }
+    return out;
+  }
+  // A tint (op "tint") over a vpW x vpH surface where inside(x, y): a mask image (tag) cut to its box and
+  // the table (name) its pixels go through.
+  function dlTint(vpW, vpH, tag, inside, name, table) {
+    if (!DL.on || DL.learn || DL.dry || DL.depth > 0) return [];
+    let x0 = vpW, y0 = vpH, x1 = -1, y1 = -1;
+    for (let y = 0; y < vpH; y++) for (let x = 0; x < vpW; x++) {
+      if (!inside(x, y)) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    if (x1 < 0) return [];
+    const w = x1 + 1 - x0, h = y1 + 1 - y0, m = new Uint8Array(w * h);
+    dlNativeFill.call(m, TRANSP);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inside(x0 + x, y0 + y)) m[y * w + x] = 0;
+    return [{ op: "tint", kind: "mask", img: dlImage("mask", tag, w, h, m), x: x0, y: y0, pal: dlPal(name, table) }];
+  }
+  // A 64-entry colour table an op names (op.pal), by its name.
+  function dlPal(name, table) {
+    if (!DL.pals.has(name)) DL.pals.set(name, Array.from(table, (c) => c));
+    return name;
   }
   // A buffer the frame draws into, known as a surface before anything writes it.
   function dlTouch(buf, vpW, vpH) {
@@ -1693,7 +1787,7 @@
     Uint8Array.prototype.fill = dlNativeFill;
     DL.on = false;
   }
-  const dlRaw = { drawChar, blitSprite, blitLitSprite };
+  const dlRaw = { drawChar, blitSprite, blitLitSprite, drawDiamondGem, drawHollowSocket, drawScreenGlass };
   drawChar = dlOp(drawChar, (a, r) => {
     const [, , , name, size, pose, fi, , , opts = {}] = a;
     const ent = CHARS[name][size], [cw, ch] = ent.cell, sc = r.w / cw, flip = !!opts.flip;
@@ -1734,29 +1828,101 @@
   // Everything else that draws: its own writes are its effects.
   drawSleepZzz = dlScope("drawSleepZzz", drawSleepZzz);
   blitZipAndSmoke = dlScope("blitZipAndSmoke", blitZipAndSmoke);
-  drawCRTLipButton = dlScope("drawCRTLipButton", drawCRTLipButton);
+  drawCRTLipButton = dlArt("crt_lip_button", drawCRTLipButton);
   drawTerraceBtnDown = dlScope("drawTerraceBtnDown", drawTerraceBtnDown);
   drawImpactStar = dlScope("drawImpactStar", drawImpactStar);
   drawSweatDrop = dlScope("drawSweatDrop", drawSweatDrop);
-  blitGame = dlScope("blitGame", blitGame);
+  // A view's picture as draws: the picture an image (its sky keyed out when o.sprites) drawn per band of rows
+  // the tear shoves alike, flipped when o.mirror, under o.clip; with o.sprites the rim first, the picture's
+  // silhouette in black at the four diagonal 1 px offsets (at sc >= 2 their union is each pixel's square grown
+  // by 1; at sc 1, all nine offsets); without, a shove's uncovered columns are the sky's rect.
+  blitGame = dlOps(blitGame, (a) => {
+    const [, vpW, vpH, x0, y0, v, sc, o = {}] = a;
+    const cl = o.clip || { x0: 0, y0: 0, x1: vpW, y1: vpH };
+    const clip = [Math.max(0, cl.x0), Math.max(0, cl.y0), Math.min(vpW, cl.x1), Math.min(vpH, cl.y1)];
+    const img = dlImage("game", "game_" + v.w + "x" + v.h, v.w, v.h, o.sprites ? v.pic.map((c) => (c === GAME_SKY ? TRANSP : c)) : v.pic.slice());
+    const bands = [];
+    for (let gy = 0; gy < v.h; gy++) {
+      let d = 0;
+      if (o.tear) for (const [r0, r1, dx] of o.tear) if (gy >= r0 && gy < r1) d = dx;
+      const b = bands[bands.length - 1];
+      if (b && b.d === d) b.r1 = gy + 1;
+      else bands.push({ r0: gy, r1: gy + 1, d });
+    }
+    const X = (gx0, gx1) => (o.mirror ? x0 + (v.w - gx1) * sc : x0 + gx0 * sc);   // game columns [gx0, gx1) on the glass
+    const ops = [];
+    const draw = (b, ox, oy, pal) => {
+      const u0 = Math.max(0, -b.d), u1 = Math.min(v.w, v.w - b.d);
+      if (u1 <= u0) return;
+      const op = { op: "img", kind: "game", img, x: X(u0 + b.d, u1 + b.d) + ox, y: y0 + b.r0 * sc + oy, sc, flip: o.mirror ? 1 : 0,
+                   src: [u0, b.r0, u1 - u0, b.r1 - b.r0], clip };
+      if (pal) op.pal = pal;
+      ops.push(op);
+    };
+    if (o.sprites) {
+      const black = dlPal("black", new Uint8Array(64));
+      const offs = sc >= 2 ? [[-1, -1], [1, -1], [-1, 1], [1, 1]] : [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+      for (const b of bands) for (const [ox, oy] of offs) draw(b, ox, oy, black);
+    }
+    for (const b of bands) {
+      draw(b, 0, 0, null);
+      if (o.sprites || !b.d) continue;
+      const [g0, g1] = b.d > 0 ? [0, Math.min(v.w, b.d)] : [Math.max(0, v.w + b.d), v.w];
+      const xa = Math.max(clip[0], X(g0, g1)), xb = Math.min(clip[2], X(g0, g1) + (g1 - g0) * sc);
+      const ya = Math.max(clip[1], y0 + b.r0 * sc), yb = Math.min(clip[3], y0 + b.r1 * sc);
+      if (xb > xa && yb > ya) ops.push({ op: "rect", fill: 1, x: xa, y: ya, w: xb - xa, h: yb - ya, c: GAME_SKY });
+    }
+    return ops;
+  });
   drawSpinner = dlScope("drawSpinner", drawSpinner);
   renderCloseView = dlScope("renderCloseView", renderCloseView);
   drawGlassGame = dlScope("drawGlassGame", drawGlassGame);
-  drawInsideDeck = dlScope("drawInsideDeck", drawInsideDeck);
-  drawInsideJoystick = dlScope("drawInsideJoystick", drawInsideJoystick);
+  drawInsideDeck = dlArt("inside_deck", drawInsideDeck);
+  drawInsideJoystick = dlArt("inside_joystick", drawInsideJoystick);
   fbEllipseFill = dlScope("fbEllipseFill", fbEllipseFill);
   renderInsideCRTFrame = dlScope("renderInsideCRTFrame", renderInsideCRTFrame);
-  drawScreenGlass = dlScope("drawScreenGlass", drawScreenGlass);
-  drawDiamondGem = dlScope("drawDiamondGem", drawDiamondGem);
-  drawHollowSocket = dlScope("drawHollowSocket", drawHollowSocket);
+  // The screen glass as three tints, each a mask image over the glass and the table its pixels go through
+  // (op "tint": a draw that maps the pixels under the mask's through the table). The masks are read off the
+  // function itself, run over a probe colour every table takes somewhere else.
+  drawScreenGlass = dlOps(drawScreenGlass, (a) => {
+    const [, vpW, vpH, gx, gy, gw, gh] = a, T = BUNDLE.tints;
+    const tabs = [["glassLine", T.glassLine], ["glassShade", T.glassShade], ["glassGlare", T.glassGlare]];
+    let c0 = 0;
+    while (c0 < 64 && new Set([c0, ...tabs.map(([, t]) => t[c0])]).size < 4) c0++;
+    const X0 = Math.max(0, gx), Y0 = Math.max(0, gy), X1 = Math.min(vpW, gx + gw), Y1 = Math.min(vpH, gy + gh);
+    if (c0 === 64 || X1 <= X0 || Y1 <= Y0) return [];
+    const probe = new Uint8Array(vpW * vpH);
+    dlNativeFill.call(probe, c0);
+    dlDry(() => dlRaw.drawScreenGlass(probe, vpW, vpH, gx, gy, gw, gh));
+    const w = X1 - X0, h = Y1 - Y0, ops = [];
+    for (const [name, t] of tabs) {
+      const m = new Uint8Array(w * h);
+      dlNativeFill.call(m, TRANSP);
+      let any = false;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (probe[(Y0 + y) * vpW + X0 + x] === t[c0]) { m[y * w + x] = 0; any = true; }
+      if (any) ops.push({ op: "tint", kind: "mask", img: dlImage("mask", name, w, h, m), x: X0, y: Y0, pal: dlPal(name, t) });
+    }
+    return ops;
+  });
+  // A gem or a socket: the cell it draws round its centre.
+  drawDiamondGem = dlOp(drawDiamondGem, (a) => {
+    const [, , , cx, cy, r, gemIdx] = a, n = 2 * r + 1;
+    const cell = dlCell(n, n, (buf) => dlRaw.drawDiamondGem(buf, n, n, r, r, r, gemIdx));
+    return { op: "img", kind: "prop", img: dlImage("prop", "gem" + gemIdx + "_r" + r, n, n, cell), x: Math.round(cx) - r, y: Math.round(cy) - r, sc: 1, flip: 0 };
+  });
+  drawHollowSocket = dlOp(drawHollowSocket, (a) => {
+    const [, , , cx, cy, r = 5, rimCol = 51] = a, n = 2 * r + 1;
+    const cell = dlCell(n, n, (buf) => dlRaw.drawHollowSocket(buf, n, n, r, r, r, rimCol));
+    return { op: "img", kind: "prop", img: dlImage("prop", "socket_r" + r + "_" + rimCol, n, n, cell), x: Math.round(cx) - r, y: Math.round(cy) - r, sc: 1, flip: 0 };
+  });
   renderTerraceMedBG = dlScope("renderTerraceMedBG", renderTerraceMedBG);
   renderIslandWideDim = dlScope("renderIslandWideDim", renderIslandWideDim);
   drawGemArrival = dlScope("drawGemArrival", drawGemArrival);
-  drawBlueprintRoll = dlScope("drawBlueprintRoll", drawBlueprintRoll);
-  drawBlueprintSheet = dlScope("drawBlueprintSheet", drawBlueprintSheet);
+  drawBlueprintRoll = dlArt("blueprint_roll", drawBlueprintRoll);
+  drawBlueprintSheet = dlArt("blueprint_sheet", drawBlueprintSheet);
   drawBlueprintPlan = dlScope("drawBlueprintPlan", drawBlueprintPlan);
-  drawWideStrip = dlScope("drawWideStrip", drawWideStrip);
-  drawWideRoll = dlScope("drawWideRoll", drawWideRoll);
+  drawWideStrip = dlArt("wide_strip", drawWideStrip);
+  drawWideRoll = dlArt("wide_roll", drawWideRoll);
   renderShot13Wide = dlScope("renderShot13Wide", renderShot13Wide);
   drawDiamondOutlineNat = dlScope("drawDiamondOutlineNat", drawDiamondOutlineNat);
   renderShot02 = dlScope("renderShot02", renderShot02);
@@ -2010,12 +2176,14 @@
     const mask = sp.mask === undefined ? 255 : sp.mask;
     if (sc >= 2) {
       const R = sc === 3 ? 29 : 19;
+      dlOpen(fb, vpW, vpH);
       for (let y = -R; y <= R; y++) {
         const py = cy + y;
         if (py < 0 || py >= vpH) continue;
         const half = Math.floor(Math.sqrt(R * R - y * y));
         for (let px = Math.max(0, cx - half); px <= Math.min(vpW - 1, cx + half); px++) if (((px + py) & 1) === 0) fb[py * vpW + px] = 1;
       }
+      dlClose(fb, [{ op: "circle", fill: 1, cx, cy, r: R, c: 1, pat: 0xA5A5 }]);
     }
     for (let i = 0; i < 8; i++) {
       if (!(mask & (1 << i))) continue;
@@ -2231,8 +2399,8 @@
     const ax0 = Math.max(0, ax - ox), ax1 = Math.min(vpW, ax + aw - ox);
     const ay0 = Math.max(0, ay - oy), ay1 = Math.min(vpH, ay + ah - oy);
 
-    dlLayers(fb, vpW, vpH, ax0, ay0, ax1, ay1, 1, [["inside_backdrop~o" + overload + (coughDip ? "c" : "") + "~sea" + waterPhase,
-             "background", ox, oy, null]]);
+    dlLayers(fb, vpW, vpH, ax0, ay0, ax1, ay1, 1, [["inside_backdrop~o" + overload + (coughDip ? "c" : "") + "~sea" + waterPhase
+             + "~p" + (ox & 3) + (oy & 3), "background", ox, oy, null]]);
     for (let y = ay0; y < ay1; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -2882,7 +3050,7 @@
     if (mach) {
       const mdata = mach.data;
       const mldata = machL ? machL.data : null;
-      dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["s02_game_machine" + out + (pipeHot ? "~hot" : ""), "layer", ox, oy, mach]]);
+      dlLayers(fb, vpW, vpH, 0, 0, vpW, vpH, 1, [["s02_game_machine" + out + (pipeHot ? "~hot~p" + (ox & 3) + (oy & 3) : ""), "layer", ox, oy, mach]]);
       for (let y = 0; y < vpH; y++) {
         const wy = y + oy;
         if (wy < 0 || wy >= WORLD_H) continue;
@@ -3476,6 +3644,7 @@
 
     // 2) Wide perspective terracotta brick road emerging out of gatehouse arch (x=82..370, y=155..181):
     //    Peels up left->right into ONE continuous springy coiled ribbon showing brick top face + dark underside!
+    dlMark("the brick road peeling off");
     const roadTop = 155, roadBot = 181;
     const drawFlatRoadSlice = (wx0, wx1) => {
       for (let wy = roadTop; wy <= roadBot; wy++) {
@@ -3533,6 +3702,7 @@
         fbRectFill(fb, vpW, vpH, scx - 16 - ox, 180 - oy, 32, 3, 33);
       }
 
+      dlMark("the peeled road's coiled ribbon");
       const drawHelixPass = (wantFront) => {
         for (let i = 0; i < helix.length - 1; i++) {
           const [x0, y0, w0, f0] = helix[i];
@@ -3565,6 +3735,7 @@
       drawHelixPass(true);  // front brick ribbon face cleanly over underside!
 
       // Dust puffs rising where the road peeled off the bare dirt trough
+      dlMark("the dust puffs where the road peeled");
       if (age < 0.95 && props) {
         for (let p = 0; p < 3; p++) {
           const pu = Math.min(1, age / 0.85);
@@ -3793,6 +3964,7 @@
 
     // Plane 3 (Mid): S-CURVED 5-line musical staves clipped cleanly to the turquoise water (Shot 01 signature!)
     // + pale foam wave crests + bold 2px eighth-notes that FLIP TO MIRROR IMAGES when reversed!
+    dlMark("the musical staves");
     const staffYAt = (wx, bandY, sIdx) => {
       const wave = Math.sin(wx * 0.032 + scrollPx * 0.035) * 4.5 + Math.cos(wx * 0.017) * 2.5;
       return Math.round(bandY + wave + sIdx * 5);
@@ -4028,9 +4200,11 @@
 
       // LIVE SWIRL-DRAIN INTO THE YELLOW GEM PLUGHOLE (0.65..1.40 s): top of peak -> trees -> Doodle -> palette puddle!
       if (isDraining && monoLut) {
-        dlMark("the swirl-drain through monoLut");
         const drainU = Math.min(1, (lt - hitT) / (drainEnd - hitT));
         const thresh = drainU * 1.18;
+        const drained = (x, y) => (1 - (y + oy) / 215.0) * 0.56
+          + Math.min(1, Math.hypot(x + ox - gemWorldX, y + oy - gemWorldY) / 260.0) * 0.44 >= 1.0 - thresh;
+        dlOpen(fb, vpW, vpH);
         for (let y = 0; y < vpH; y++) {
           const wy = y + oy;
           const yTerm = (1 - wy / 215.0) * 0.56;
@@ -4043,6 +4217,7 @@
             }
           }
         }
+        dlClose(fb, dlTint(vpW, vpH, "swirl_drain", drained, "powerOut_mono", monoLut));
         // Vivid colour ribbons peeling off slopes, splashed trees & Doodle spiraling straight into the palette puddle!
         const ribbons = [
           { x0: 196, y0: 44,  col: 10, hi: 18, bend: -26 }, // yellow summit ribbon
@@ -5261,6 +5436,7 @@
         }
       }
       // Dust motes drifting slowly through the dim air in front of the crown
+      dlMark("the dust motes in front of the crown");
       for (let m = 0; m < 7; m++) {
         const span = Math.ceil(vpW / SC);
         const mx = cx0 + Math.floor(((m * 37 + t * (2 + (m % 3))) % span + span) % span);
@@ -5688,10 +5864,10 @@
 
     // 5) Brisk 0.40 s circular iris opening from a disc already half the frame wide, so no frame is all black
     if (lt < 0.40) {
-      dlMark("the iris");
       const u = lt / 0.40;
       const rad2 = Math.pow((0.5 + 0.5 * u) * 230, 2);
       const cx = Math.floor(vpW / 2), cy = Math.floor(vpH / 2);
+      dlOpen(fb, vpW, vpH);
       for (let y = 0; y < vpH; y++) {
         const dy2 = (y - cy) * (y - cy);
         const row = y * vpW;
@@ -5699,6 +5875,7 @@
           if ((x - cx) * (x - cx) + dy2 > rad2) fb[row + x] = 0;
         }
       }
+      dlClose(fb, dlSpans(vpW, vpH, (x, y) => (x - cx) * (x - cx) + (y - cy) * (y - cy) > rad2, 0));
     }
   }
 
@@ -7043,6 +7220,7 @@ class AnimaticAudio {
     },
     drawListLayers: () => [...DL.layers].map(([id, L]) => ({ id, kind: L.kind, w: L.w, h: L.h, data: L.cand })),
     drawListSurfaces: () => [...DL.surf.values()].map((s) => ({ id: s.id, w: s.w, h: s.h })),
+    drawListPals: () => Object.fromEntries(DL.pals),
     shots: { len: SHOT_LEN, order: SHOT_ORDER, start: SHOT_START },
     // The sound: every cue's film time and label, and the whole mix rendered offline (a mono AudioBuffer)
     cues: () => audio.events.map((e) => ({ t: e.t, label: e.label || "" })),
