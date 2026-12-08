@@ -24,18 +24,20 @@ The cart (`build`) holds:
 
 The lowering (`lower`) turns every scene op into one of the cart's: cls, rect
 (and its fillp pattern), rectb, line, circ (and its pattern), and sspr from an
-atlas. A `surf` (a surface carried scaled onto the frame, key -1) becomes the
-ops that drew that surface in the frame, each mapped through the carry: an
-image enlarged by sspr; a rect, a clear or an axis-aligned line as a scaled
-rect; anything else (a diagonal line, a circle, a pattern) rasterized at the
-surface's resolution into an image and enlarged like one. A circle outline is
-never circb, which is a different midpoint circle from the film's: up to RING
-wide it is an image, wider it is the lines whose Bresenham walks draw its
-pixels (runs of rects on a carried surface). A carry is lowered only where the
-frame redrew the carried rect whole before it. An insert, an fx, a tint, a
-colour table, a keyed or flipped carry, and an op the scene marks `accept`
-(drawn unlike the film, in a look not yet accepted) have no lowering: a shot
-holding one is left out, and `build` says which op.
+atlas; an image through a colour table is drawn from a copy of it through the
+table. A `surf` (a surface carried onto the frame, scaled, mirrored, keyed)
+becomes the ops that drew that surface in the frame, each mapped through the
+carry: an image enlarged (and mirrored) by sspr; a rect, a clear or an
+axis-aligned line as a scaled rect; anything else (a diagonal line, a circle,
+a pattern) rasterized at the surface's resolution into an image and enlarged
+like one. An unkeyed carry is lowered only where the frame redrew the carried
+rect whole before it, a keyed one where the frame cleared the surface to its
+key and drew nothing in it. A circle outline is never circb, which is a
+different midpoint circle from the film's: up to RING wide it is an image,
+wider it is the lines whose Bresenham walks draw its pixels (runs of rects on
+a carried surface). An insert, an fx, a tint and an op the scene marks
+`accept` for a look not in ACCEPTED have no lowering: a shot holding one is
+left out, and `build` says which op.
 
 An atlas is decoded at the first cut that needs it and held for the run: a
 Lua run's image(name) is memoised and nothing frees its pixels before the run
@@ -69,6 +71,9 @@ ATLAS_H = 1024                  # ...and its most rows before the next atlas
 CART_ID = "moybyte.moybyte_island_live"
 TITLE = "Moybyte Island Live"
 RING = 32                       # a circle outline wider than this draws as runs of rects, not an image
+# The scene's ops drawn unlike the film on purpose (`accept`) that the cart plays: the screen glass's overlay
+# (the owner's, 2026-12-08) and Shot 05's dither following the art under its shake (SCREEN_DITHER's default).
+ACCEPTED = ("glass", "dither")
 STATS = 8                       # pmem cells a shot: shot k's are STATS*k .. STATS*k+7
 
 # The cart's ops, as SEGMENT stores them: the opcode, the clip (0: none, else
@@ -116,6 +121,17 @@ class _Shapes:
         return self._seen[k]
 
 
+    def paled(self, iid, pal):
+        """The id of the image iid with each pixel through the colour table pal, made on first use."""
+        out = "%s~pal~%s" % (iid, pal)
+        if out not in self.rp.images:
+            w, h, data = self.rp.images[iid]
+            tab = self.rp.pals[pal]
+            self.images[out] = (w, h, bytes(c if c == KEY else tab[c] for c in data))
+            self.rp.images[out] = self.images[out]
+        return out
+
+
 def _meet(a, b):
     """The intersection of clips [x0, y0, x1, y1) a and b (either None: no clip)."""
     if a is None:
@@ -144,45 +160,50 @@ def _covered(ops, src, rect, dims, shapes):
 
 
 def _carry(o, m, dims, shapes):
-    """The cart ops drawing the surface op o through the carry m (x, y, sc, rx, ry, clip, the screen's
-    dims): its pixels at (u, v) land in the sc x sc block at (x + (u - rx) * sc, y + (v - ry) * sc)."""
-    X, Y, sc, rx, ry, D = m
-    def mx(u):
-        return X + (u - rx) * sc
+    """The cart ops drawing the surface op o through the carry m (x, y, sc, flip, key, rx, ry, rw, the dest
+    clip): its pixel (u, v) lands in the sc x sc block at (x + (u - rx) * sc, y + (v - ry) * sc), mirrored
+    within the carried rect's rw columns when flip; a clear to the key draws nothing."""
+    X, Y, sc, flip, key, rx, ry, rw, D = m
+
+    def span(u0, u1):
+        """(x, w) on the screen of the surface's columns [u0, u1)."""
+        return (X + (rx + rw - u1) * sc if flip else X + (u0 - rx) * sc), (u1 - u0) * sc
 
     def my(v):
         return Y + (v - ry) * sc
-    clip = D if "clip" not in o else _meet(D, [mx(o["clip"][0]), my(o["clip"][1]), mx(o["clip"][2]), my(o["clip"][3])])
+
+    def box(x, y, w, h, c, clip):
+        sx, sw = span(x, x + w)
+        return {"op": RECT, "x": sx, "y": my(y), "w": sw, "h": h * sc, "c": c, "pat": 0, "clip": clip}
+    clip = D
+    if "clip" in o:
+        cx, cw = span(o["clip"][0], o["clip"][2])
+        clip = _meet(D, [cx, my(o["clip"][1]), cx + cw, my(o["clip"][3])])
     kind = o["op"]
     if kind == "clear":
-        return [{"op": RECT, "x": D[0], "y": D[1], "w": D[2] - D[0], "h": D[3] - D[1], "c": o["c"], "pat": 0, "clip": None}]
+        return [] if o["c"] == key else [
+            {"op": RECT, "x": D[0], "y": D[1], "w": D[2] - D[0], "h": D[3] - D[1], "c": o["c"], "pat": 0, "clip": None}]
     if kind == "img":
-        if o.get("pal"):
-            raise Unlowerable("img through the colour table %s" % o["pal"])
-        iw, ih = shapes.rp.images[o["img"]][:2]
+        img = shapes.paled(o["img"], o["pal"]) if o.get("pal") else o["img"]
+        iw, ih = shapes.rp.images[img][:2]
         src = o.get("src") or [0, 0, iw, ih]
-        return [_spr(o["img"], src, mx(o["x"]), my(o["y"]), o["sc"] * sc, o["flip"], clip)]
+        x, _w = span(o["x"], o["x"] + src[2] * o["sc"])
+        return [_spr(img, src, x, my(o["y"]), o["sc"] * sc, o["flip"] ^ flip, clip)]
     if kind == "rect" and "pat" not in o:
-        if o["fill"]:
-            boxes = [(o["x"], o["y"], o["w"], o["h"])]
-        else:
-            x, y, w, h = o["x"], o["y"], o["w"], o["h"]
-            boxes = [(x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)]
-        return [{"op": RECT, "x": mx(x), "y": my(y), "w": w * sc, "h": h * sc, "c": o["c"], "pat": 0, "clip": clip}
-                for x, y, w, h in boxes if w > 0 and h > 0]
+        x, y, w, h = o["x"], o["y"], o["w"], o["h"]
+        boxes = [(x, y, w, h)] if o["fill"] else [(x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)]
+        return [box(x, y, w, h, o["c"], clip) for x, y, w, h in boxes if w > 0 and h > 0]
     if kind == "line" and (o["x0"] == o["x1"] or o["y0"] == o["y1"]):
         x, y = min(o["x0"], o["x1"]), min(o["y0"], o["y1"])
-        w, h = abs(o["x1"] - o["x0"]) + 1, abs(o["y1"] - o["y0"]) + 1
-        return [{"op": RECT, "x": mx(x), "y": my(y), "w": w * sc, "h": h * sc, "c": o["c"], "pat": 0, "clip": clip}]
+        return [box(x, y, abs(o["x1"] - o["x0"]) + 1, abs(o["y1"] - o["y0"]) + 1, o["c"], clip)]
     if kind == "circle" and not o["fill"] and 2 * o["r"] + 1 > RING:
-        return [{"op": RECT, "x": mx(x), "y": my(y), "w": w * sc, "h": h * sc, "c": o["c"], "pat": 0, "clip": D}
-                for x, y, w, h in _ring(o, dims)]
+        return [box(x, y, w, h, o["c"], D) for x, y, w, h in _ring(o, dims)]
     if kind in ("rect", "line", "circle"):
         got = shapes.image(o, dims)
         if got is None:
             return []
         iid, x, y, w, h = got
-        return [_spr(iid, (0, 0, w, h), mx(x), my(y), sc, 0, D)]
+        return [_spr(iid, (0, 0, w, h), span(x, x + w)[0], my(y), sc, flip, D)]
     raise Unlowerable("%s on a carried surface" % kind)
 
 
@@ -192,10 +213,9 @@ def _plain(o, shapes, dims):
     if kind == "clear":
         return [{"op": CLS, "c": o["c"], "clip": None}]
     if kind == "img":
-        if o.get("pal"):
-            raise Unlowerable("img through the colour table %s" % o["pal"])
-        iw, ih = shapes.rp.images[o["img"]][:2]
-        return [_spr(o["img"], o.get("src") or [0, 0, iw, ih], o["x"], o["y"], o["sc"], o["flip"], clip)]
+        img = shapes.paled(o["img"], o["pal"]) if o.get("pal") else o["img"]
+        iw, ih = shapes.rp.images[img][:2]
+        return [_spr(img, o.get("src") or [0, 0, iw, ih], o["x"], o["y"], o["sc"], o["flip"], clip)]
     if kind == "rect":
         return [{"op": RECT if o["fill"] else RECTB, "x": o["x"], "y": o["y"], "w": o["w"], "h": o["h"], "c": o["c"],
                  "pat": o.get("pat", 0), "clip": clip}] if o["fill"] or "pat" not in o else _as_image(o, shapes, dims)
@@ -304,17 +324,19 @@ def lower(doc, rp):
             for entry in shot["frames"]:
                 ops, got = entry["ops"], []
                 for i, o in enumerate(ops):
-                    if o.get("accept"):
+                    if o.get("accept") and o["accept"] not in ACCEPTED:
                         raise Unlowerable("an op drawn unlike the film (accept: %s)" % o["accept"])
                     if o["op"] == "surf":
-                        if o["key"] >= 0 or o["flip"]:
-                            raise Unlowerable("a surface carried keyed or flipped")
                         src = [p for p in ops[:i] if p["s"] == o["src"]]
-                        if not _covered(src, o["src"], o["rect"], dims[o["src"]], shapes):
+                        if o["key"] >= 0:
+                            if not src or src[0]["op"] != "clear" or src[0]["c"] != o["key"] \
+                                    or any(p.get("c") == o["key"] for p in src[1:]):
+                                raise Unlowerable("a keyed carry of a surface not cleared to its key")
+                        elif not _covered(src, o["src"], o["rect"], dims[o["src"]], shapes):
                             raise Unlowerable("a carry of a surface the frame did not redraw whole")
                         rx, ry, rw, rh = o["rect"]
                         D = _meet([o["x"], o["y"], o["x"] + rw * o["sc"], o["y"] + rh * o["sc"]], [0, 0, W, H])
-                        m = (o["x"], o["y"], o["sc"], rx, ry, D)
+                        m = (o["x"], o["y"], o["sc"], o["flip"], o["key"], rx, ry, rw, D)
                         for p in src:
                             got += _carry(p, m, dims[o["src"]], shapes)
                     elif o["s"] == 0:
