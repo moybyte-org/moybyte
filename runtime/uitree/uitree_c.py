@@ -87,6 +87,21 @@ def _stirs(i):
         return True
 
 
+def _role_key(ev):
+    """The role key a pressed key event is (`uit_role_keys`' key, as the run
+    face's `role_key_of`): the byte it types, a Ctrl+letter's control byte,
+    or for a key that types none its event with Shift alone kept (F2,
+    Shift+F10, the Menu key); 0 for an Alt or Super chord."""
+    code, mods = ev & 0xFFFF, (ev >> 16) & 0xFF
+    if code >= 0x100:
+        return code | ((mods & 2) << 16)
+    if mods & 12:
+        return 0
+    if mods & 1:
+        return code & 0x1F if "a" <= chr(code | 0x20) <= "z" else 0
+    return code
+
+
 class EngineGap(S.UIError):
     """What the C engine does not draw yet, by name: never drawn wrong."""
 
@@ -103,7 +118,10 @@ F_PAGES_SHIFT = 8
 F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across it
 OWE = 1 << 16
 A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_SHIFT_ENTER, A_ARROWS_V, A_ARROWS_H, A_APP_BACK = 1, 2, 4, 16, 64, 128, 256
-A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X
+A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X, the M key
+# the verbs' roles, whose keys the engine binds per input (uit_role_keys)
+_VERB_ROLES = {"role:rename": 1024, "role:new": 2048, "role:duplicate": 4096,
+               "role:delete": 8192, "role:search": 16384}
 PAD_X, PAD_Y = 1, 2                    # uit_role_keys' pad bits
 INPUTS = ("keys", "tdeck", "pad", "touch")
 # the size classes a handler and a derive read (`uitree._ref`'s @desk...), by their bits: 4 the
@@ -203,6 +221,7 @@ class CEngine(Engine):
 
     PLACED = False          # the page is stacked by the engine's layout (uit_set_placed)
     _band_extra = ""        # the items its host adds to the band before Back, NUL-separated
+    _role_ev = 0            # the key event the last frame's keys held (a role key fires on a press)
     th = None               # the theme's colours the last frame drew in
     unit = 0                # a placed page's unit, the host's (0: the engine's own)
     scale = 0               # the scale its spacing is drawn at, the host's (0: layout_base.scale's)
@@ -398,6 +417,8 @@ class CEngine(Engine):
                 A_ARROWS_H if {"role:left", "role:right"} & set(a.keys) else 0) | (
                 A_APP_BACK if self.decl.app is not None and self.decl.app.back == a.name else 0) | (
                 A_ROLE_MORE if "role:more" in a.keys else 0) | (A_ROLE_MENU if "role:menu" in a.keys else 0)
+            for k in a.keys:
+                flags |= _VERB_ROLES.get(k, 0)
             off = {"hide": 1, "grey": 2}.get(getattr(a, "off", None), 0)
             self._aidx[a.name] = self._ck(x.action(
                 a.name, a.label or "", a.hint if isinstance(a.hint, str) else "", a.when_src, off, flags,
@@ -1349,7 +1370,10 @@ class CEngine(Engine):
             self._resume()
         self._bind()
         pad = (PAD_X if i.pressed("x") else 0) | (PAD_Y if i.pressed("y") else 0)
-        if pad and self._x.role_keys(pad, 0):
+        ev = getattr(i, "key_event", 0) or 0
+        key = _role_key(ev) if ev != self._role_ev else 0
+        self._role_ev = ev
+        if (pad or key) and self._x.role_keys(pad, key):
             self._drain()           # the role's action, queued ahead of a canvas's keys
             self._damage.all()
             return True
@@ -1813,8 +1837,10 @@ class CEditorEngine(CEngine, _ed.Engine):
                 return _KIND_NAMES[got[0]]
             i += 1
 
+    rest = False    # Esc dropped the shown text editor's focus (`PlayerTree.dismiss`)
+
     def editor_keys(self):
-        if not self._visiting() or self.popover_shown() or self._focused_kind() in ("field", "link"):
+        if self.rest or not self._visiting() or self.popover_shown() or self._focused_kind() in ("field", "link"):
             return None
         for k in self.views:
             if self.views[k] is not None:
@@ -1828,6 +1854,11 @@ class CEditorEngine(CEngine, _ed.Engine):
             self._resume()
         self._bind()
         ch = getattr(i, "typed", 0) & 0xFF
+        if self.rest and self.views and (32 <= ch < 127 or (ch == 13 and self.focus_key is None)):
+            self.rest = False           # the text's focus back: Enter, or a character it types
+            if ch == 13:
+                self._damage.all()
+                return True
         was, S._NOW.app = S._NOW.app, self
         try:
             if self._pane_keys(i) or self._chord(ch) or self._doc_keys(i, ch):

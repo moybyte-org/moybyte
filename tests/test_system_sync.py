@@ -96,8 +96,10 @@ def test_a_board_with_no_screen_takes_its_services_switches_from_its_page():
     for key in moy_sync.HEADLESS_KEYS:
         assert moy_sync.key_class(key) == BOARD
         assert moy_sync.key_class(key, headless=True) == PORTABLE
-    for key in ("ssh", "ota_channel", "ntp_server", "setup", "consent", "volume"):
-        assert moy_sync.key_class(key, headless=True) == moy_sync.key_class(key)
+    for key in ("ssh", "ota_channel", "ntp_server", "setup"):
+        assert moy_sync.key_class(key, headless=True) == BOARD
+    for key in ("consent", "volume", "never_heard_of_it"):
+        assert moy_sync.key_class(key, headless=True) == PORTABLE, "a Zero keeps the rest"
     run = {"moymesh": False}
     rows = _Rows({"theme": "dusk", "service_run": run})
     assert _doc(moy_sync.system_pull(rows)[SETTINGS]) == {"theme": "dusk"}
@@ -225,8 +227,8 @@ def test_a_page_cannot_change_a_key_the_board_keeps():
 NATIVE = {"a.b": {"perms": ["full_access"], "off": []}}
 
 
-def test_a_page_can_never_consent_to_unsigned_code_or_move_the_channel():
-    """A page that sends a consent record granting "full_access" (what admits
+def test_a_consoles_page_can_never_consent_to_unsigned_code_or_move_the_channel():
+    """A console's page that sends a consent record granting "full_access" (what admits
     unsigned code) and the unstable channel changes neither."""
     page = dict(BOARD_DOC, consent=NATIVE, ota_channel="unstable")
     rows, changed = _merge(page)
@@ -236,6 +238,34 @@ def test_a_page_can_never_consent_to_unsigned_code_or_move_the_channel():
     # ...and a board that never had the row does not gain it either.
     rows, _ = _merge({"consent": NATIVE, "theme": "dusk"}, board={"theme": "dusk"})
     assert rows.get("consent") is None
+
+
+def test_a_zero_keeps_everything_its_page_sets_but_its_board_keys():
+    """A Zero's page is its only screen (owner, 2026-12-07: "we keep
+    everything on the board"): its consent records, a cart's prefs and its
+    LOCAL settings land; its update channel does not."""
+    page = dict(BOARD_DOC, consent=NATIVE, ota_channel="unstable", font_scale=3,
+                moymesh_key="k1")
+    rows = _Rows(BOARD_DOC)
+    changed = moy_sync.merge_system(rows, _text(page), "/carts", headless=True)
+    assert rows.get("consent") == NATIVE and rows.get("font_scale") == 3
+    assert rows.get("moymesh_key") == "k1"
+    assert rows.get("ota_channel") == "stable" and "ota_channel" not in changed
+    pulled = _doc(moy_sync.system_pull(rows, headless=True)[SETTINGS])
+    assert pulled["consent"] == NATIVE and pulled["moymesh_key"] == "k1"
+    assert "ota_channel" not in pulled
+
+
+def test_an_installed_carts_prefs_cross_whatever_its_id():
+    """A shelf's ids carry no dot ("moymesh"): an installed cart's prefs
+    cross by its id, and an unknown namespace's stay LOCAL."""
+    page = dict(BOARD_DOC, moymesh_key="k1", gone_key="x")
+    rows = _Rows(BOARD_DOC)
+    changed = moy_sync.merge_system(rows, _text(page), "/carts", carts={"moymesh"})
+    assert "moymesh_key" in changed and rows.get("moymesh_key") == "k1"
+    assert rows.get("gone_key") is None
+    rows, _ = _merge(page)
+    assert rows.get("moymesh_key") is None, "not installed: LOCAL"
 
 
 def test_a_value_of_the_wrong_shape_is_passed_over():
@@ -344,6 +374,7 @@ class _Ws:
     def __init__(self, doc=None):
         self.system = _Rows(BOARD_DOC if doc is None else doc)
         self.carts_root = "/sd/moybyte/carts"
+        self.carts = type("Carts", (), {"all": []})()
         self.applied = []
         self.spine = self            # the console's spine, answered here
 
@@ -454,7 +485,7 @@ def test_a_zero_keeps_the_pages_settings_in_its_store(tmp_path, monkeypatch):
         {"p": SETTINGS, "t": _text(sent)}])))
     assert st == 200 and doc == {"ok": 1, "err": []}
     kept = _doc((tmp_path / SETTINGS).read_text())
-    assert kept == {"theme": "custom", "theme_variant": "dark", "show_fps": True}
+    assert kept == sent, "a Zero keeps everything its page sets (owner, 2026-12-07)"
     # A reset: the next host reads the store, and a new page pulls them.
     h2 = wh.WebHost(str(carts), auth=str(tmp_path / "system"),
                     system=wh.StoreSystem(str(carts)), port=0)

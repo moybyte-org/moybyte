@@ -22,7 +22,7 @@ class _Band:
 def test_an_action_draws_the_keys_of_the_input():
     assert ui_checks.action_keys("keys", "back") == "Esc"
     assert ui_checks.action_keys("tdeck", "back") == "backspace"
-    assert ui_checks.action_keys("tdeck", "cancel") == "Mic"
+    assert ui_checks.action_keys("tdeck", "cancel") == "Mic backspace"
     assert ui_checks.action_keys("pad", "back") == "B"
 
 

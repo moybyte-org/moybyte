@@ -1,0 +1,24 @@
+$ # a shell on another machine (moy_sh_ssh.c); this console builds no SSH client,
+$ # so after the usage it says so before asking a password
+$ ssh; echo bad=$?
+usage: ssh [-p PORT] USER@HOST[:PORT]
+bad=1
+$ ssh host.lan; echo bad=$?
+usage: ssh [-p PORT] USER@HOST[:PORT]
+bad=1
+$ ssh @host.lan; echo bad=$?
+usage: ssh [-p PORT] USER@HOST[:PORT]
+bad=1
+$ ssh moy@; echo bad=$?
+usage: ssh [-p PORT] USER@HOST[:PORT]
+bad=1
+$ ssh -p 22 moy@a.lan moy@b.lan; echo bad=$?
+usage: ssh [-p PORT] USER@HOST[:PORT]
+bad=1
+$ ssh moy@router.lan; echo none=$?
+ssh: this console has no SSH client
+none=1
+$ ssh -p 2222 moy@router.lan:22; echo none=$?
+ssh: this console has no SSH client
+none=1
+[exit 0]

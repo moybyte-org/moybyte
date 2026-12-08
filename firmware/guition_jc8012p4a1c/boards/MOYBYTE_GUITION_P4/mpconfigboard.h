@@ -29,10 +29,6 @@
 
 #define MICROPY_HW_ENABLE_SDCARD            (1)
 
-// The TF card's power (native/moy_sd/moy_sd.h; its SDMMC slot 0 pins are
-// board.toml's `sdmmc0` row): LDO channel 4, which PMU_EXT_LDO_P1_0P2A owns.
-#define MOY_SD_MMC_LDO_REG                  (0x501151D8u)
-
 // exFAT in FatFS (lib/oofatfs, whose ffconf.h reads this define; ESP32 ports
 // leave it off). A card over 32 GB ships exFAT, and without it a read-only
 // vfs.mount of one fails with ENODEV: the TF slot is the console's cart store
@@ -145,21 +141,11 @@
 #define MOY_BOOT_PLAY_FPS                   (30)
 #define MOY_KERNEL_IDLE_SAFE_MS             (30000)
 
-// The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
-// board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the GSL3680 touch
-// and the ES8311/ES7210 codecs.
-#define MOY_BUS_I2C_PORT                    (0)
-#define MOY_BUS_I2C_HZ                      (400000)
-
-// The speaker (native/moy_audio/moy_aud_out.c, #82): the ES8311 codec on the
-// bus above, clocked from MCLK, and its power amplifier's enable, on the pins
-// of board.toml's `speaker` row (MOY_HW_SPEAKER_*).
-#define MOY_AUDIO_CODEC_ES8311              (1)
-// 44.1 kHz stereo out (docs/os_2026-11/hardware.md section 3): the mix,
+// Stereo out at the profile's 44.1 kHz (board.toml [profile.speaker], the
+// codec and the rate; docs/os_2026-11/hardware.md section 3): the mix,
 // 22,050 Hz mono as on every board, upsampled 2x by the feeder, the streams
 // added after it. The ES8311 is a mono DAC that reads one slot, so the two
 // channels reach it as their mean.
-#define MOY_AUDIO_RATE                      (44100)
 #define MOY_AUDIO_STEREO                    (1)
 #define MOY_AUDIO_DAC_MONO                  (1)
 // The feeder on core 0, off the VM's: its stereo stage on core 1 cost a heavy
@@ -172,39 +158,12 @@
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
 #define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
 
-// Input's touch (native/moy_input/moy_input_task.c): the GSL3680 at 0x40, RST
-// and INT on board.toml's `i2c0` row (INT held low across a reset to pick the
-// address), RAM-loaded with
-// this glass's firmware (gsl_fw_jc8012.c, deflated pages). It reports
-// LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no flips), in
-// its sensor's space: 26 x 14 electrodes of 64 counts, 1664 x 896 (the
-// panel configuration's, gsl_config_data_id in Guition's demo), whose edge
-// bands (moy_touch.h's THE EDGES) are stretched back out first; then the
-// space the owner's held targets measured (2026-12-05, eighteen of them)
-// maps onto the 1280x800 glass. At ROTATION 90 both flips go true.
-#define MOY_INPUT_TOUCH_KIND                (2)     // MOY_TOUCH_GSL3680
-#define MOY_INPUT_TOUCH_ADDR                (0x40)
+// Input's touch (native/moy_input/moy_input_task.c): the GSL3680, RAM-loaded
+// with this glass's firmware (gsl_fw_jc8012.c, deflated pages); its address,
+// pins and mapping are board.toml's [profile.touch].
 #define MOY_INPUT_TOUCH_FW                  moy_gsl_fw
 #define MOY_INPUT_TOUCH_FW_LEN              moy_gsl_fw_LEN
 #define MOY_INPUT_TOUCH_FW_PAGES            moy_gsl_fw_PAGES
-#define MOY_INPUT_TOUCH_SWAP                (0)
-#define MOY_INPUT_TOUCH_FLIP_X              (0)
-#define MOY_INPUT_TOUCH_FLIP_Y              (0)
-#define MOY_INPUT_TOUCH_RAW_X0              (3)
-#define MOY_INPUT_TOUCH_RAW_Y0              (-12)
-#define MOY_INPUT_TOUCH_RAW_W               (1651)
-#define MOY_INPUT_TOUCH_RAW_H               (933)
-#define MOY_INPUT_TOUCH_EDGE_W              (1664)
-#define MOY_INPUT_TOUCH_EDGE_H              (896)
-// Each edge's bands, x's low and high end then y's: {bounds}, {gains in
-// 1/128}, unused bands 0. Two measurements anchor each edge (2026-12-05): a
-// finger slid along the bezel lands on the glass's last pixel (raw top ~17,
-// right ~1642, bottom ~883, left ~20), and a press 40 px in lands where it was
-// aimed. The bottom is the sensor's weak edge: its last 40 px are ~8 counts.
-#define MOY_INPUT_TOUCH_EDGES               {{{45}, {218}}, \
-                                             {{45}, {191}}, \
-                                             {{36, 45}, {320, 142}}, \
-                                             {{20, 45}, {735, 150}}}
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is

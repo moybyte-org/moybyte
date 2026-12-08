@@ -2069,11 +2069,6 @@ def app_cancel(ctx, take=True):
     return _C.api_cancel(ctx, take)
 
 
-def run_cancel(take=True):
-    """`app_cancel` over the running cart's own context."""
-    return _C.api_run_cancel(take)
-
-
 def app_typing(ctx):
     """Whether the frame `ctx` drew last has a field whose edit is open: its surface
     takes typed bytes, the keyboard in text mode (runtime/shell/input_policy.py)."""

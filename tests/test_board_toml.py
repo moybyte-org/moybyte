@@ -1188,19 +1188,18 @@ def test_a_class_row_names_a_device_api_the_image_stages(board):
 
 def _pin_keys():
     """What a define that names a GPIO ends in: each pin key a board.toml row
-    gives (`MOY_HW_<ROW>_<PIN>`'s last word), and GPIO and PINS."""
+    gives (its last word), and GPIO and PINS."""
     keys = {"GPIO", "PINS"}
     for d in BOARDS.values():
-        for name, _v in board_config.hw_defines(d):
-            if name.startswith("MOY_HW_"):
-                keys.add(name.rsplit("_", 1)[1])
+        for _row, pin, _gpio in board_config.profile_pins(d):
+            keys.add(pin.upper().rsplit("_", 1)[-1])
     return keys
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))
 def test_no_board_header_hand_writes_a_pin(board):
-    """A pin reaches C from board.toml alone (board_config.hw_defines and
-    lease_defines): a `MOY_*` define in mpconfigboard.h that names one is a
+    """A pin reaches C from board.toml alone (the board profile,
+    board_config.profile_pins, and lease_defines): a `MOY_*` define in mpconfigboard.h that names one is a
     second copy of the row, and copies drift."""
     keys = _pin_keys()
     for header in (BOARDS[board] / "boards").glob("*/mpconfigboard.h"):
@@ -1264,29 +1263,34 @@ def test_the_lease_rows_are_the_boards_offer_spec(tmp_path):
 
 
 def test_the_class_rows_are_the_drivers_defines():
-    """A class row's API and the named pins of a class or os row reach the C
-    (board_config.hw_defines, staged into the board's cmake): the T-Deck's
-    SX1262 and ES7210, the Zero's SX1262, a P4's mic sharing the speaker's
-    clocks."""
+    """A class row's API and the named pins of a class or os row reach the C:
+    the API and each pin's presence as defines (board_config.hw_defines,
+    staged into the board's cmake), each pin's GPIO as the board profile's
+    (board_config.profile_pins): the T-Deck's SX1262 and ES7210, the Zero's
+    SX1262, a P4's mic sharing the speaker's clocks."""
+    def pins(b):
+        return {"%s.%s" % (r, p): g for r, p, g in board_config.profile_pins(BOARDS[b])}
     d = dict(board_config.hw_defines(BOARDS["tdeck"]))
     assert d["MOY_API_LORA"] == d["MOY_API_MIC"] == d["MOY_API_HTTP"] == d["MOY_API_BLE"] == 1
-    assert (d["MOY_HW_LORA_RST"], d["MOY_HW_LORA_BUSY"], d["MOY_HW_LORA_IRQ"]) == (17, 13, 45)
-    assert d["MOY_HW_SPI2_RADIO_CS"] == 9
-    assert (d["MOY_HW_MIC_MCLK"], d["MOY_HW_MIC_SCK"], d["MOY_HW_MIC_LRCK"],
-            d["MOY_HW_MIC_DIN"]) == (48, 47, 21, 14)
+    assert d["MOY_HAS_LORA_RST"] == d["MOY_HAS_SPI2_RADIO_CS"] == d["MOY_HAS_MIC_SCK"] == 1
+    t = pins("tdeck")
+    assert (t["lora.rst"], t["lora.busy"], t["lora.irq"]) == (17, 13, 45)
+    assert t["spi2.radio_cs"] == 9
+    assert (t["mic.mclk"], t["mic.sck"], t["mic.lrck"], t["mic.din"]) == (48, 47, 21, 14)
     for b in ("p4", "guition-p4"):
         p4 = dict(board_config.hw_defines(BOARDS[b]))
-        assert p4["MOY_HW_MIC_DIN"] == 11 and "MOY_HW_MIC_SCK" not in p4
+        assert pins(b)["mic.din"] == 11 and "MOY_HAS_MIC_SCK" not in p4
         assert "MOY_API_LORA" not in p4
     assert "MOY_API_MIC" not in dict(board_config.hw_defines(BOARDS["guition-s3"]))
     # The Zero's Wio-SX1262 names its own SPI pins, so its driver owns the bus
     # (no panel, no band-gap gate) and switches the RX path itself.
     z = dict(board_config.hw_defines(BOARDS["zero"]))
-    assert z["MOY_API_LORA"] == 1 and "MOY_HW_SPI2_RADIO_CS" not in z
-    assert (z["MOY_HW_LORA_SCK"], z["MOY_HW_LORA_MISO"], z["MOY_HW_LORA_MOSI"],
-            z["MOY_HW_LORA_CS"], z["MOY_HW_LORA_RST"], z["MOY_HW_LORA_BUSY"],
-            z["MOY_HW_LORA_IRQ"], z["MOY_HW_LORA_RXEN"]) == (7, 8, 9, 41, 42, 40, 39, 38)
-    assert "MOY_HW_LORA_SCK" not in d
+    assert z["MOY_API_LORA"] == 1 and "MOY_HAS_SPI2_RADIO_CS" not in z
+    zp = pins("zero")
+    assert tuple(zp["lora." + k] for k in ("sck", "miso", "mosi", "cs", "rst", "busy", "irq",
+                                           "rxen")) == (7, 8, 9, 41, 42, 40, 39, 38)
+    assert "MOY_HAS_LORA_SCK" not in d and z["MOY_HAS_LORA_SCK"] == 1
+    assert not any(k.startswith("MOY_HW_") for k in list(d) + list(z))
 
 
 # -- THE SHARES' lines (native/moy_play/moy_play.h) ----------------------------------

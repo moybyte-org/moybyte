@@ -46,8 +46,8 @@ cart's `main(argv)` in the shell's VM, a Lua cart's `main(argv)` in a Lua
 state of its own, a wasm command's WASI `_start`
 (`tiers.md` §3), an ELF's `main(argc, argv)` over the POSIX rows (`tiers.md`
 §1)) and **full-screen text apps** (`top`, an editor, a mesh chat) over the shell's
-**terminal emulation**: an ANSI/VT100 subset (below), so full-screen apps, a
-future SSH client and a laptop's `ssh` session all speak one standard. The
+**terminal emulation**: an ANSI/VT100 subset (below), so full-screen apps, the
+SSH client and a laptop's `ssh` session all speak one standard. The
 `python` REPL into the shell's VM is one command among many.
 
 As built, a Python line program is a command cart's `main(argv)` in the
@@ -125,7 +125,7 @@ mostly C, one implementation moved down, Python calling it). With the VM
 stopped these answer, each over the C the console itself calls: the file
 commands, the text tools, `ps`, `kill` (the run in front), `free`,
 `log`/`dmesg`, `reboot`, `date`, `uptime`, `ifconfig`, `nslookup`, `ping`,
-`sleep`, `clear`, `help`, `neofetch` (the
+`ssh` (out, below), `sleep`, `clear`, `help`, `neofetch` (the
 rows only the console knows, its name, board, firmware, display, theme and
 WiFi, read from the door's `/proc/console`, left out), `edit` and `top` (below), `settings`
 `list`, `get`, `set` and `unset` (§5), and `pkg list` and `pkg remove` (§6),
@@ -235,7 +235,10 @@ serial face's output.
 writes an ANSI/VT100 subset to its stdout and reads keys from stdin, as on
 any Unix; the C shell's emulator keeps the cell grid (`moy_term.h` lists the
 subset it reads: cursor motion, erase, SGR inks, grounds and reverse video,
-scrolling and wrap), and the screen face draws that grid through
+scrolling and wrap, scroll regions, lines and characters in and out, the
+alternate screen and line drawing, what xterm-256color's terminfo writes,
+the terminal the SSH client asks a remote for), and the screen face draws
+that grid through
 `ui.text_view`, whose ANSI inks are the theme's tones and whose RGB inks and
 grounds are the nearest of the sixteen base colours, exactly, a reversed
 cell filled with its ink (vi's visual selection); the half and whole blocks
@@ -342,7 +345,9 @@ it; the Guition P4's slots grew for it (its board.toml's `[image]`), and so
 did the Zero's (2026-11-07), whose faces are this and the web terminal: its
 station and name are up while it serves its webhost, so it holds no lease,
 and its password is the one its setup form sets.
-The serial terminal needs no sign-in, being the owner's cable.
+The serial terminal needs no sign-in, being the owner's cable. Out, the
+shell's `ssh USER@HOST` opens a session on another machine, on a board with
+PSRAM (`native/moy_ssh/README.md`, The client).
 
 **The web terminal** is the Terminal of the browser console, in both web
 modes, one face and one look (`docs/os_2026-11/web_terminal_spike.md`, the

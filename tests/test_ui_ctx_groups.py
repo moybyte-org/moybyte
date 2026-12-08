@@ -40,7 +40,7 @@ def _sources():
 
 def test_every_group_names_an_owner_that_exists():
     groups = _groups()
-    assert len(groups) >= 12, groups
+    assert len(groups) >= 11, groups
     for g, owner in groups.items():
         assert os.path.exists(os.path.join(ROOT, "native", "moy_ui", owner)), (g, owner)
         assert re.search(r"\bmoy_ui_%s_t %s;" % (g, g), open(H).read()), g

@@ -785,7 +785,7 @@ the board's toml declares the absence.
 | a_gpio_lease_loses_no_tap | WGE | 2 | – | -/1 | KEEP on a `gpio` lease row |
 | a_lease_runs_a_driver_and_a_crash_leaves_it_safe | WGE | 2 | – | -/2 | KEEP on the lease and `spi2` rows |
 | the_homes_letter_keys_arrive_from_the_matrix | T | 2 | – | 5/- | KEEP, board-own |
-| a_field_reads_the_matrix_and_mic_cancels_it | T | 2 | – | 6/- | KEEP, board-own |
+| a_field_reads_the_matrix_and_mic_backspace_cancels_it | T | 2 | – | 6/- | KEEP, board-own |
 | a_press_on_the_pad_reaches_the_console | C | 2 | – | -/- | KEEP → generic pad check |
 | the_gamepad_answers_on_its_irq_line | C | 2 | – | -/- | KEEP → generic pad check |
 | the_touch_controller_answers | C | 2 | – | -/- | KEEP → generic touch check |

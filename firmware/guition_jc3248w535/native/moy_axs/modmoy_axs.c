@@ -161,6 +161,7 @@
 #include "moy_flush.h"
 #include "moy_fold.h"     // the GAME FOLD: the latch, the fence, both gathers
 #include "moy_light_ledc.h"
+#include "moy_board.h"
 
 // ---- board facts (Guition JC3248W535; pins from the owner's working ESPHome
 // definition -- treat as verified)
@@ -174,13 +175,15 @@
 #define MOY_AXS_PANEL_ROW_BYTES (MOY_AXS_PANEL_W * 2)
 
 #define MOY_AXS_SPI_HOST     SPI2_HOST
-#define MOY_AXS_PIN_SCK      47
-#define MOY_AXS_PIN_D0       21
-#define MOY_AXS_PIN_D1       48
-#define MOY_AXS_PIN_D2       40
-#define MOY_AXS_PIN_D3       39
-#define MOY_AXS_PIN_CS       45
-#define MOY_AXS_PIN_BL       1
+// The pins are the board profile's (native/moy_kernel/moy_board.h): the panel
+// row's clk, d0..d3 and cs, read at the bring-up, and the backlight row's bl.
+static int axs_bl(void) {
+    static int pin = -2;
+    if (pin == -2) {
+        pin = moy_board_pin("backlight", "bl");
+    }
+    return pin;
+}
 
 // 40 MHz -- the ESPHome data_rate proven on this glass. The QSPI bridge's
 // ceiling is unpublished; do not raise without an on-glass A/B.
@@ -413,7 +416,11 @@ static IRAM_ATTR void moy_axs_post_cb(spi_transaction_t *t) {
     }
 }
 
+// A pin the profile does not have (-1) is absent: nothing to park.
 static void moy_axs_park_pin(int gpio, int level) {
+    if (gpio < 0) {
+        return;
+    }
     gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << gpio,
         .mode = GPIO_MODE_OUTPUT,
@@ -553,7 +560,7 @@ static void moy_axs_decide_window(void);
 
 static esp_err_t moy_axs_bringup(int nfbs, int pclk_hz, const char **what) {
     // Backlight LOW before anything else (#45): power-on GRAM is noise.
-    moy_axs_park_pin(MOY_AXS_PIN_BL, 0);
+    moy_axs_park_pin(axs_bl(), 0);
 
     for (int i = 0; i < nfbs; i++) {
         s_fbs[i] = heap_caps_malloc(MOY_AXS_FB_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -578,11 +585,11 @@ static esp_err_t moy_axs_bringup(int nfbs, int pclk_hz, const char **what) {
     }
 
     spi_bus_config_t bus_cfg = {
-        .sclk_io_num = MOY_AXS_PIN_SCK,
-        .data0_io_num = MOY_AXS_PIN_D0,
-        .data1_io_num = MOY_AXS_PIN_D1,
-        .data2_io_num = MOY_AXS_PIN_D2,
-        .data3_io_num = MOY_AXS_PIN_D3,
+        .sclk_io_num = moy_board_pin("panel", "clk"),
+        .data0_io_num = moy_board_pin("panel", "d0"),
+        .data1_io_num = moy_board_pin("panel", "d1"),
+        .data2_io_num = moy_board_pin("panel", "d2"),
+        .data3_io_num = moy_board_pin("panel", "d3"),
         .max_transfer_sz = MOY_AXS_BAND_BYTES + 64,
         .flags = SPICOMMON_BUSFLAG_MASTER | SPICOMMON_BUSFLAG_QUAD,
         // The done-ISR lands on CORE 0 with the feeder (the VM core never
@@ -601,7 +608,7 @@ static esp_err_t moy_axs_bringup(int nfbs, int pclk_hz, const char **what) {
     spi_device_interface_config_t dev_cfg = {
         .clock_speed_hz = pclk_hz,
         .mode = 0,
-        .spics_io_num = MOY_AXS_PIN_CS,
+        .spics_io_num = moy_board_pin("panel", "cs"),
         // Bands the ISR has not STARTED yet: with NO_RETURN_RESULT a slot
         // frees the moment the ISR picks the band up, and the engine never
         // hands over more than its bounce slots' worth -- so a full queue can
@@ -806,7 +813,7 @@ int moy_axs_kland(void) {
 
 // The light at `level` (moy_light.h: 0 off, 255 full; see BACKLIGHT above).
 void moy_axs_kbacklight(int level) {
-    moy_light_ledc_set(MOY_AXS_PIN_BL, false, level);
+    moy_light_ledc_set(axs_bl(), false, level);
 }
 
 // The light's hardware setting now: the channel's duty (moy_light_ledc_duty).

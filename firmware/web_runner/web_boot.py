@@ -1165,8 +1165,10 @@ def _step(dt, played):
     Returns "" when the console skipped the redraw (#44 dirty gate: nothing
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
-    whether it painted, the cart title and the input hint, and where a copy
-    changed the console's clipboard its text (`clip`), and where text mode
+    whether it painted, the cart title and the input hint, where a copy
+    changed the console's clipboard its text (`clip`), where an Editor edit
+    began or ended waiting for its autosave (`unsaved`: the page asks before
+    a tab closes over one), and where text mode
     turned its new state (`text`: the page opens and closes the phone's
     keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
     that did not paint carries too (its `paint` 0). `played` is the
@@ -1213,8 +1215,11 @@ def _step(dt, played):
     text = 1 if ws.input.text_mode else 0
     typed = text != _TEXT[0]
     _TEXT[0] = text
+    unsaved = 0 if ws.history.edit_ms is None else 1
+    owed = unsaved != _UNSAVED[0]
+    _UNSAVED[0] = unsaved
     if (clip is None and asks is None and not moved and not painted and not turned
-            and not typed):
+            and not typed and not owed):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(),
@@ -1227,6 +1232,8 @@ def _step(dt, played):
         out["zoom"] = zoom
     if typed:
         out["text"] = text
+    if owed:
+        out["unsaved"] = unsaved
     if turned:
         out["cursor"] = shape or "arrow"
         out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
@@ -1287,6 +1294,10 @@ _ZOOM = [None]
 # Whether the console was in text mode at the last frame (`text` in the JSON
 # of a frame where it turned).
 _TEXT = [0]
+
+# Whether an Editor edit waited for its autosave at the last frame
+# (`unsaved` in the JSON of a frame where it turned: the page's guard).
+_UNSAVED = [0]
 
 
 def glass(w, h, zoom, zooms):

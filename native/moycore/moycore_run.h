@@ -49,6 +49,8 @@ enum {
                                         // MOY_INPUT_MODS_AT), 0 none: an app's keys
     SNAP_KEY_PRESS,      // the same where it is a press (it differs from the tick before's), else 0
     SNAP_MODS,           // the modifiers held now, every source's (moy_input_mods)
+    SNAP_WHEEL_X,        // the frame's wheel notches, every source's (moy_input_wheel):
+    SNAP_WHEEL_Y,        // an app's ui frame scrolls the page under the pointer by them
     SNAP_LEN,
 };
 

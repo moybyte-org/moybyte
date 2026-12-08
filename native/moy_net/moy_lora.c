@@ -23,8 +23,9 @@
 #endif
 #endif
 
-#if defined(MOY_ON_BOARD) && defined(MOY_API_LORA) && defined(MOY_HW_LORA_RST)
+#if defined(MOY_ON_BOARD) && defined(MOY_API_LORA) && defined(MOY_HAS_LORA_RST)
 #define LORA_BOARD 1
+#include "moy_board.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_heap_caps.h"
@@ -35,7 +36,7 @@
 // A radio row that names its own SPI pins owns its bus (the Zero's Wio-SX1262);
 // one that does not rides SPI2 beside the panel, inside the flush's band gaps
 // (the T-Deck).
-#ifdef MOY_HW_LORA_SCK
+#ifdef MOY_HAS_LORA_SCK
 #define LORA_OWN_BUS 1
 // portYIELD_FROM_ISR expands this IDF trace hook, whose empty default sits
 // past where a usermod's include order reaches (moy_flush.h carries the same
@@ -214,15 +215,17 @@ enum { RADIO_NONE = 0, RADIO_TX_DONE = 1, RADIO_RX_DONE = 2, RADIO_TIMEOUT = 3 }
 
 #ifdef LORA_BOARD
 
-#define PIN_RST MOY_HW_LORA_RST
-#define PIN_BUSY MOY_HW_LORA_BUSY
-#define PIN_IRQ MOY_HW_LORA_IRQ
+// The radio's pins, the board profile's (moy_board.h), taken at the open: the
+// lora row's, and its CS the lora row's own or the spi2 row's radio_cs.
+static int s_rst = -1, s_busy = -1, s_irq = -1, s_cs = -1, s_rxen = -1;
+#define PIN_RST s_rst
+#define PIN_BUSY s_busy
+#define PIN_IRQ s_irq
+#define PIN_CS s_cs
 #ifdef LORA_OWN_BUS
-#define PIN_CS MOY_HW_LORA_CS
 #define gate_take()
 #define gate_give()
 #else
-#define PIN_CS MOY_HW_SPI2_RADIO_CS
 #define gate_take() moy_flush_gate_take()
 #define gate_give() moy_flush_gate_give()
 #endif
@@ -231,11 +234,9 @@ enum { RADIO_NONE = 0, RADIO_TX_DONE = 1, RADIO_RX_DONE = 2, RADIO_TIMEOUT = 3 }
 // An RF switch the radio's DIO2 does not drive: its receive path on while it
 // listens, off otherwise.
 static void rx_path(int on) {
-    #ifdef MOY_HW_LORA_RXEN
-    gpio_set_level(MOY_HW_LORA_RXEN, on);
-    #else
-    (void)on;
-    #endif
+    if (s_rxen >= 0) {
+        gpio_set_level(s_rxen, on);
+    }
 }
 
 
@@ -339,22 +340,29 @@ static void task_fn(void *arg) {
 }
 
 static int radio_up(void) {
+    s_rst = moy_board_pin("lora", "rst");
+    s_busy = moy_board_pin("lora", "busy");
+    s_irq = moy_board_pin("lora", "irq");
+    s_rxen = moy_board_pin("lora", "rxen");
     #ifdef LORA_OWN_BUS
-    spi_bus_config_t bc = { .mosi_io_num = MOY_HW_LORA_MOSI, .miso_io_num = MOY_HW_LORA_MISO,
-                            .sclk_io_num = MOY_HW_LORA_SCK, .quadwp_io_num = -1,
+    s_cs = moy_board_pin("lora", "cs");
+    spi_bus_config_t bc = { .mosi_io_num = moy_board_pin("lora", "mosi"),
+                            .miso_io_num = moy_board_pin("lora", "miso"),
+                            .sclk_io_num = moy_board_pin("lora", "sck"), .quadwp_io_num = -1,
                             .quadhd_io_num = -1, .max_transfer_sz = 264 };
     if (spi_bus_initialize(SPI2_HOST, &bc, SPI_DMA_CH_AUTO) != ESP_OK) {
         return -MOY_LORA_EIO;
     }
     R->bus = 1;
     #else
+    s_cs = moy_board_pin("spi2", "radio_cs");
     moy_flush_gate_open();
     #endif
-    #ifdef MOY_HW_LORA_RXEN
-    gpio_config_t rxen = { .pin_bit_mask = 1ULL << MOY_HW_LORA_RXEN, .mode = GPIO_MODE_OUTPUT };
-    gpio_config(&rxen);
-    rx_path(0);
-    #endif
+    if (s_rxen >= 0) {
+        gpio_config_t rxen = { .pin_bit_mask = 1ULL << s_rxen, .mode = GPIO_MODE_OUTPUT };
+        gpio_config(&rxen);
+        rx_path(0);
+    }
     R->tx = heap_caps_malloc(264, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     R->rx = heap_caps_malloc(264, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (R->tx == NULL || R->rx == NULL) {

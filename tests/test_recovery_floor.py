@@ -51,7 +51,7 @@ LINES = ["The console kept crashing.", "Last: fault in mp_task", "app: paint",
 # The crc32 of each console's settled first screen for LINES and its hint, the
 # shell at its home (the prompt `files $`), the words in the framebuffer's order.
 GOLDEN = {
-    "tdeck": 0xCC2536FD,
+    "tdeck": 0xA8A22ABC,
     "guition_s3": 0xE2EB9378,
     "p4": 0x5E02C492,
     "guition_p4": 0x77130E47,
@@ -115,7 +115,7 @@ def test_a_command_runs_on_screen_and_a_word_at_the_prompt_is_a_choice(built, bo
 # The crc32 of the T-Deck's and the Waveshare P4's floor with the editor open
 # on EDITED's settings file, the cursor on its second line.
 EDIT_GOLDEN = {
-    "tdeck": 0x26D767C5,
+    "tdeck": 0x5B588095,
     "p4": 0x35823BA6,
 }
 EDITED = 'theme = "dusk"\n'

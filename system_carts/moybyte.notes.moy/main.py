@@ -205,15 +205,6 @@ def trash(row):
     _refresh()
 
 
-def del_key(c):
-    """Del on the list: the current note to the Trash, as T does
-    (Backspace there is back, `InputPolicy.back`)."""
-    for row in s.notes:
-        if row.name == s.cur:
-            trash(row)
-            return
-
-
 def make():
     """The dialog's verb: make the new note and open it, or rename the
     row's."""
@@ -302,13 +293,12 @@ ui.hook("open_name", _open_name, takes="arg")
 ui.hook("restatus", restatus)
 ui.action("open", "Open", open_row, takes="row", hint="")
 ui.action("close", "Close", close, when="editing && !routed", off="hide")
-ui.action("new", "New note", new, keys=("n",), when="store && listed", off="hide")
-ui.action("rename", "Rename", rename, takes="row", row="cur", keys=("m",), when="listed", off="hide")
-ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("ctrl+d",), when="listed",
+ui.action("new", "New note", new, keys=("role:new",), when="store && listed", off="hide")
+ui.action("rename", "Rename", rename, takes="row", row="cur", keys=("role:rename",), when="listed", off="hide")
+ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("role:duplicate",),
+          when="listed", off="hide")
+ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("role:delete",), when="listed",
           off="hide")
-ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), when="listed", off="hide")
-ui.action("del_key", "Move to Trash", del_key, takes="char", chars="\x7f",
-          when="listed && asking=none && !menu", off="hide", hint="")
 ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
           when="listed && asking=none && !menu && cur!=+new", off="hide")
 ui.action("close_menu", "Close", close_menu)

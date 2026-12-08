@@ -211,9 +211,11 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `runtime/system/dev_media.py`), `ssh` (the SSH server while a password
   is set, `runtime/system/ssh_service.py`), `native` (a native command
   from its first socket to its end, `runtime/run/elf_run.py`) and `sh`
-  (the shell's network commands while one runs: `ping` and `nslookup` in
-  C, `native/moy_sh/moy_sh_cmds.c`, which works with no VM, and `wifi
-  scan` and `join`, `runtime/shell/sh_roles.py`). `cart`,
+  (the shell's network commands while one runs: `ping`, `nslookup` and
+  `ssh`, the last for its session's length, in C, `native/moy_sh/moy_sh_cmds.c`,
+  which works with no VM, and `wifi scan` and `join`,
+  `runtime/shell/sh_roles.py`; the one counted tag, each command letting go
+  its own hold). `cart`,
   `http`, `media` and `native` are a process's (`console_spine.PROC_TAGS`):
   held under its pid in a lease row it owns, so its end (`moy_lease_sweep`)
   lets exactly its holds go and another process's survive.
@@ -315,8 +317,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   ignores `0x03` (or raw turned off), where the `0x04` revert drains — the
   README has the mechanism. **Mic is the console's key** (`start`,
   2026-10-18), seen only in the matrix (ASCII sends the idle byte for a bare
-  Mic), and a text field's Cancel while one has an edit in progress
-  (`InputPolicy.cancel`); which mode the keyboard is in is the input
+  Mic), inside a text field too, whose cancel is Mic+Backspace (owner,
+  2026-12-07); which mode the keyboard is in is the input
   policy's, derived from the focused surface (`runtime/shell/input_policy.py`). Backspace is a
   plain key.
 - **Serial reads are unreliable ACROSS a reset** on the SoC-USB boards: a reset
@@ -446,7 +448,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   (`1a86:7522`; both lines LOW at rest, resettable, so its suite resets it as
   the Waveshare's does). It differs in its panel reset pin, a TF slot on a
   1-bit SDMMC bus (a `sdmmc0` row with no `d1`), two I2S amplifiers and a PDM
-  microphone with no codec (`MOY_AUDIO_I2S_NUM`, `MOY_MIC_PDM`), and a C6
+  microphone with no codec (`[profile.speaker]` `i2s = 1`, `MOY_MIC_PDM`), and a C6
   running Elecrow's factory slave, which no tool here flashes. Its README is
   the authority and lists what is still unconfirmed.
 

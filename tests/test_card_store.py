@@ -455,36 +455,41 @@ def test_a_card_with_no_filesystem_leaves_the_bus_up_and_says_so(monkeypatch):
 
 
 @pytest.mark.parametrize("board,want", [
-    (TDECK, {"MOY_HW_SPI2_SD_CS": 39, "MOY_HW_SPI2_RADIO_CS": 9}),
-    (GUITION_S3, {"MOY_HW_SPI3_SCLK": 12, "MOY_HW_SPI3_MOSI": 11,
-                  "MOY_HW_SPI3_MISO": 13, "MOY_HW_SPI3_CS": 10}),
+    (TDECK, {"spi2.sd_cs": 39, "spi2.radio_cs": 9}),
+    (GUITION_S3, {"spi3.sclk": 12, "spi3.mosi": 11, "spi3.miso": 13, "spi3.cs": 10}),
     (ROOT_DIR / "firmware" / "esp32_p4_wifi6_touch_lcd_7b",
-     {"MOY_HW_SDMMC0_CLK": 43, "MOY_HW_SDMMC0_CMD": 44, "MOY_HW_SDMMC0_D0": 39,
-      "MOY_HW_SDMMC0_D1": 40, "MOY_HW_SDMMC0_D2": 41, "MOY_HW_SDMMC0_D3": 42}),
+     {"sdmmc0.clk": 43, "sdmmc0.cmd": 44, "sdmmc0.d0": 39,
+      "sdmmc0.d1": 40, "sdmmc0.d2": 41, "sdmmc0.d3": 42}),
     (ROOT_DIR / "firmware" / "guition_jc8012p4a1c",
-     {"MOY_HW_SDMMC0_CLK": 43, "MOY_HW_SDMMC0_CMD": 44, "MOY_HW_SDMMC0_D0": 39,
-      "MOY_HW_SDMMC0_D1": 40, "MOY_HW_SDMMC0_D2": 41, "MOY_HW_SDMMC0_D3": 42}),
+     {"sdmmc0.clk": 43, "sdmmc0.cmd": 44, "sdmmc0.d0": 39,
+      "sdmmc0.d1": 40, "sdmmc0.d2": 41, "sdmmc0.d3": 42}),
 ])
 def test_the_card_c_reads_its_pins_from_the_boards_hardware_table(board, want):
-    """native/moy_sd/moy_sd.c picks the card's shape and pins from the
-    board.toml [hardware] rows (hw_defines): the T-Deck's `sd_cs` on the
+    """native/moy_sd/moy_sd.c picks the card's shape from which board.toml
+    [hardware] rows the board has (hw_defines' MOY_HAS_*) and reads their pins
+    from the board's profile at the bring-up: the T-Deck's `sd_cs` on the
     panel's spi2 is an attach, with the radio's CS parked; the Guition S3's
     spi3 a bus of its own (host 2, never the panel's SPI2); the P4s' sdmmc0
     slot 0 -- the C6's slot 1 is never named."""
     from tools import board_config
+    pins = {"%s.%s" % (r, p): g for r, p, g in board_config.profile_pins(str(board))}
+    assert {k: pins.get(k) for k in want} == want
     d = dict(board_config.hw_defines(str(board)))
-    assert {k: d.get(k) for k in want} == want
-    shapes = [k for k in ("MOY_HW_SDMMC0_CLK", "MOY_HW_SPI2_SD_CS", "MOY_HW_SPI3_CS") if k in d]
+    shapes = [k for k in ("MOY_HAS_SDMMC0_CLK", "MOY_HAS_SPI2_SD_CS", "MOY_HAS_SPI3_CS") if k in d]
     assert len(shapes) == 1, shapes
+    mod = (ROOT_DIR / "native" / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    for key in want:
+        row, pin = key.split(".")
+        assert '"%s"' % pin in mod, key
 
 
 def test_the_p4s_name_the_ldo_that_powers_their_slot():
     """moy_sd's SDMMC bring-up switches the slot's LDO on before CMD0; without
     it the card times out whether one is there or not."""
-    for b in ("esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4",
-              "guition_jc8012p4a1c/boards/MOYBYTE_GUITION_P4"):
-        text = (ROOT_DIR / "firmware" / b / "mpconfigboard.h").read_text()
-        assert "#define MOY_SD_MMC_LDO_REG                  (0x501151D8u)" in text, b
+    from tools import board_config
+    for b in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"):
+        prof = board_config.profile(str(ROOT_DIR / "firmware" / b))
+        assert prof["card"]["ldo_reg"] == 0x501151D8, b
 
 
 @pytest.mark.parametrize("path,names", [

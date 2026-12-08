@@ -217,7 +217,7 @@ in the schematic, is two NS4168 I2S amplifiers (U13 for J4, U3 for J6) on the
 same I2S lines, one per channel. This unit plays through plain I2S, so it has
 the second arrangement or a variant of it: one amplifier per speaker, each
 taking one slot. The speaker row names no master clock, and the board runs 44.1
-kHz stereo (`MOY_AUDIO_RATE`, `MOY_AUDIO_STEREO`, the other P4s' setting, the
+kHz stereo (`[profile.speaker]`'s `rate`, `MOY_AUDIO_STEREO`, the other P4s' setting, the
 mix upsampled 2x), where the first codec-less image ran the default 22,050 Hz
 mono; `moy_aud_out.c`'s codec-less slot format now follows `MOY_AUDIO_STEREO`.
 
@@ -228,9 +228,9 @@ ES7210 never answered on I2C. The vendor's recording lesson uses a PDM
 microphone on GPIO24 (clock) and GPIO26 (data), I2S0's PDM receiver at 16 kHz
 mono on the left slot, which is the schematic's alternative population (U176,
 an `LMA3526B381` part, with R132, R134 and R161/R162 fitted instead of the
-ES7210 path). The `mic` row names those two pins, and `MOY_MIC_PDM`,
-`MOY_MIC_RATE (16000)` and `MOY_AUDIO_I2S_NUM (I2S_NUM_1)` in mpconfigboard.h
-select `moy_mic.c`'s PDM path: the speaker moves to I2S1 because only I2S0 has
+ES7210 path). The `mic` row names those two pins, and `MOY_MIC_PDM` and
+`MOY_MIC_RATE (16000)` in mpconfigboard.h select `moy_mic.c`'s PDM path: the
+speaker moves to I2S1 (`[profile.speaker]`'s `i2s = 1`) because only I2S0 has
 the PDM receiver. The filter's start is a step of about 12,000 counts, which
 the reader drops with the first quarter second. A recording read 16,000
 samples a second with no drops; room noise peaked at about 100 to 180 counts

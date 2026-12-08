@@ -1157,7 +1157,8 @@ def cart_state(cart, p, entry, present, manifest=None):
 def listing(c, state=None, had=None):
     """Index entry `c` as a page lists it: what its row and page show and
     what its install takes in the store, without the asset urls and digests
-    only the board's install reads; with `state` (cart_index.cart_state's
+    only the board's install reads (its cover's url stays: the page fetches
+    the cover of a cart the board does not hold); with `state` (cart_index.cart_state's
     word, as the board's own store has it) and `had` (the version its record
     holds). Its `moybyte.api` stays, so the page says when it needs a newer
     firmware."""
@@ -1179,7 +1180,7 @@ def listing(c, state=None, had=None):
                      for a in c["assets"]]
     cover = c.get("cover")
     if cover is not None:
-        out["cover"] = {"size": cover["size"], "sha256": cover["sha256"]}
+        out["cover"] = {"url": cover["url"], "size": cover["size"], "sha256": cover["sha256"]}
     if state is not None:
         out["state"] = state
         out["had"] = had

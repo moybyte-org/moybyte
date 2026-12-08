@@ -166,10 +166,10 @@ as a Home Assistant panel.
   right and ~13 at the bottom, and a linear map leaves the glass's outer
   pixels and its corners out of reach (the 2026-09-06 fit missed presses
   40 px from the top and bottom edges by 25–34 px). Each edge's bands
-  (`MOY_INPUT_TOUCH_EDGES`) stretch those counts back out, anchored on two
+  (board.toml `[profile.touch]`'s `edges`) stretch those counts back out, anchored on two
   measurements: the bezel slide lands on the glass's last pixel, and a
   press 40 px in lands where it was aimed (eighteen held targets give the
-  linear stage, `MOY_INPUT_TOUCH_RAW_*`). The bottom is the sensor's weak
+  linear stage, its `raw_*`). The bottom is the sensor's weak
   edge: its last 40 px are ~8 counts, so a count of jitter there is ~5 px,
   and a finger held in a bottom corner reads as a press 40 px in does: the
   corner holds land at (5, 3), (1276, 6), (1278, 775) and (3, 780).

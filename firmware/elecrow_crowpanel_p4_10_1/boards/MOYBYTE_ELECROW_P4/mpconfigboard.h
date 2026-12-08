@@ -113,7 +113,7 @@
 #define MOY_WASM_POOL_BYTES                 (320 * 1024)
 
 // The kernel's recovery floor (native/moy_kernel): moy_dsi's entry points, the
-// 1024x600 DPI framebuffer. Its input is the GT911 touch below (MOY_INPUT_TOUCH_*).
+// 1024x600 DPI framebuffer. Its input is the GT911 touch below (board.toml's [profile.touch]).
 #define MOY_KERNEL_PANEL(fn)                moy_dsi_k##fn
 #define MOY_KERNEL_PANEL_W                  (1024)
 #define MOY_KERNEL_PANEL_H                  (600)
@@ -126,30 +126,12 @@
 #define MOY_BOOT_PLAY_SCAN                  (1)
 #define MOY_BOOT_PLAY_FPS                   (60)
 
-// The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
-// board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the GT911 touch
-// and the ES8311/ES7210 codecs. Its pull-ups sit on LDO4's rail.
-#define MOY_BUS_I2C_PORT                    (0)
-#define MOY_BUS_I2C_HZ                      (400000)
-
-// The speaker (native/moy_audio/moy_aud_out.c, #82): the I2S amplifiers the
-// vendor firmware drives directly, on the pins of board.toml's `speaker` row
-// (MOY_HW_SPEAKER_*), with no codec and no master clock: the schematic's ES8311
-// does not answer on this unit's I2C bus (2026-11-20), and the vendor's
-// examples play through plain I2S. The amplifier's control pin is active LOW
-// (the vendor firmware drives it low to play); it does not gate the speakers on
-// this unit.
-#define MOY_AUDIO_PA_ACTIVE_LOW             (1)
-// 44.1 kHz stereo out as on the other P4s (docs/os_2026-11/hardware.md section
-// 3): the mix, 22,050 Hz mono, upsampled 2x by the feeder, the streams added
-// after it. Two speakers (the J4 and J6 connectors), one amplifier each, so no
+// Stereo out at the profile's 44.1 kHz as on the other P4s (board.toml
+// [profile.speaker], its I2S1 and its active-low enable;
+// docs/os_2026-11/hardware.md section 3): the mix, 22,050 Hz mono, upsampled
+// 2x by the feeder, the streams added after it. Two speakers (the J4 and J6 connectors), one amplifier each, so no
 // MOY_AUDIO_DAC_MONO: a codec reading one slot is what that is for.
-#define MOY_AUDIO_RATE                      (44100)
 #define MOY_AUDIO_STEREO                    (1)
-// The speaker's I2S controller is I2S1: the PDM microphone below can only be
-// I2S0's.
-#define MOY_AUDIO_I2S_NUM                   I2S_NUM_1
-
 // The microphone (native/moy_audio/moy_mic.c): a PDM part on GPIO24 (clock) and
 // GPIO26 (data), the vendor firmware's wiring (the schematic's ES7210 and its
 // I2C bus never answered on this unit), read as 16-bit mono PCM at the vendor's
@@ -164,19 +146,6 @@
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
 #define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
-
-// Input's touch (native/moy_input/moy_input_task.c): the GT911, whose address
-// (0x5D or 0x14) its INT pin's level at reset picks and which this board leaves
-// undriven, so the driver probes both (ADDR 0); self-configured for the
-// 1024x600 panel, its status cleared before the point is read. The vendor
-// firmware maps the touch with no swap or mirror; the calibration on this glass
-// has not been run.
-#define MOY_INPUT_TOUCH_KIND                (1)     // MOY_TOUCH_GT911
-#define MOY_INPUT_TOUCH_ADDR                (0)
-#define MOY_INPUT_TOUCH_CLEAR_FIRST         (1)
-#define MOY_INPUT_TOUCH_SWAP                (0)
-#define MOY_INPUT_TOUCH_FLIP_X              (0)
-#define MOY_INPUT_TOUCH_FLIP_Y              (0)
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is

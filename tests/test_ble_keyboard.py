@@ -122,6 +122,15 @@ def test_advertisement_recognises_hid_service_and_name():
     assert mi.adv_has_hid(bytes((5, 0x16, 0x12, 0x18, 0, 0)))       # service data
 
 
+def test_a_razer_orochi_v2s_pairing_advertisement_is_a_hid_device():
+    """The Orochi V2's advertisement in Bluetooth pairing mode, as the
+    Waveshare P4 heard it (2026-12-08, random static address, an empty scan
+    response): Appearance mouse, flags, HIDS, Swift Pair, its name."""
+    adv = bytes.fromhex("0319c2030201050303121806ff06000300800a094f726f636869205632")
+    assert mi.adv_has_hid(adv)
+    assert mi.adv_name(adv) == "Orochi V2"
+
+
 def test_boot_report_and_ascii_mapping_cover_typing_shortcuts_and_symbols():
     assert mi.decode_report(b"\x02\x00\x04\x00\x00\x00\x00\x00") == (0x02, (0x04,))
     assert mi.decode_report(b"\x07\x02\x00\x04\x00\x00\x00\x00\x00") == (0x02, (0x04,))
@@ -632,6 +641,52 @@ def _boot_mouse(table, m):
     m.on_write_done(5, 9, 0)
     m.on_enc_change(5, True, True)
     assert m.state == "ready" and m.protocol == "boot"
+
+
+def test_a_long_services_boot_mouse_cccd_is_found_past_its_other_attributes():
+    """Find Information over the HID service names every attribute in it --
+    declarations and values as well as descriptors. A mouse whose service
+    holds several Reports before its Boot Mouse Input (the Orochi V2's
+    shape) puts its CCCD past the descriptor table's size: only CCCDs and
+    Report References are kept, so it is still found and subscribed."""
+    table, stack, m = _machine(cart=False)
+    _pick(m)
+    m.connected(5, ADDR)
+    m.on_svc(5, 1, 60, mi.HID_SERVICE)
+    m.on_svc_done(5, 0)
+    decl, ref, info = 0x2803, 0x2908, 0x2A4A
+    m.on_chr(5, 2, 3, 0x06, mi.HID_PROTOCOL)
+    attrs = [(2, decl), (3, mi.HID_PROTOCOL)]
+    h = 4
+    for _ in range(6):                            # six input Reports
+        m.on_chr(5, h, h + 1, mi.HID_NOTIFY, mi.HID_REPORT)
+        attrs += [(h, decl), (h + 1, mi.HID_REPORT), (h + 2, mi.HID_CCCD), (h + 3, ref)]
+        h += 4
+    m.on_chr(5, h, h + 1, 0x02, 0x2A4B)           # the Report Map
+    attrs += [(h, decl), (h + 1, 0x2A4B)]
+    h += 2
+    m.on_chr(5, h, h + 1, mi.HID_NOTIFY, mi.HID_BOOT_MOUSE)
+    attrs += [(h, decl), (h + 1, mi.HID_BOOT_MOUSE), (h + 2, mi.HID_CCCD)]
+    boot_val, boot_cccd = h + 1, h + 2
+    h += 3
+    m.on_chr(5, h, h + 1, 0x02, info)
+    attrs += [(h, decl), (h + 1, info)]
+    m.on_chr_done(5, 0)
+    assert len(attrs) > 24 and attrs.index((boot_cccd, mi.HID_CCCD)) >= 24
+    for handle, uuid in attrs[2:]:
+        m.on_dsc(5, handle, uuid)
+    m.on_dsc_done(5, 0)
+    assert m.protocol == "boot" and m.error is None
+    assert ("write", 5, boot_cccd, b"\x01\x00", True) in stack.calls
+    m.on_write_done(5, boot_cccd, 0)
+    m.on_enc_change(5, True, True)
+    assert m.state == "ready"
+    p = mi.Pointer(320, 240)
+    p.place(10, 10)
+    m.notify(5, boot_val, bytes((0x01, 3, 2, 0)))
+    assert m.apply_mouse(p)
+    table.begin_frame()
+    assert (p.x, p.y) == (13, 12) and table.pointer_buttons == mi.PB_PRIMARY
 
 
 def _mouse_frame(m, table, p, *reports):

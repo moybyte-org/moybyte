@@ -19,7 +19,7 @@ gotAssets=false,assetsBusy=false,assetsAt=0;
 // Assets are METADATA now (size, title, audio rate, input hint) -- a few dozen
 // bytes, fetched on a cart change rather than per missing cover. The coalescing
 // throttle stays because a cart change and a reload can land together.
-var ASSETS_MIN_MS=1000;
+var ASSETS_MIN_MS=1000,UNSAVED=false;
 function fetchAssets(){
 return new Promise(function(res,rej){
 var now=Date.now();
@@ -51,6 +51,7 @@ else if(m.t==="clip"){clipOut(m.s);}
 else if(m.t==="ask"){asks(m.a);}
 else if(m.t==="cursor"){setCursor(m.c,m.i);}
 else if(m.t==="text"){kbText(m.on);}
+else if(m.t==="unsaved"){UNSAVED=!!m.on;}
 else if(m.t==="frame"){
 if(pendingFB&&WORKER)WORKER.postMessage({t:"fbret",b:pendingFB},[pendingFB]);
 pendingFrame=m.s;pendingFB=m.fb||null;}
@@ -352,26 +353,23 @@ document.getElementById("ctl").style.display="flex";}
 // by their place and the standard mapping's names, bottom A, right B, left X,
 // top Y; Back/Select is `select`, Start `start` (the console's key: the system
 // menu, the pause card over a game), the centre button `home`; the shoulders
-// type the tab keys Q and E, the T-Deck's L and R. A pad appearing makes it an
+// `l` and `r`, which the router makes the tab keys outside a game. A pad appearing makes it an
 // input (the `gamepad` event: its focus and its keys show), and the last one
 // leaving takes it away. A browser shows pads only to a secure context
 // (https, localhost), and only after a button of one is pressed on the page.
 var GP_BTN={0:"a",1:"b",2:"x",3:"y",8:"select",9:"start",12:"up",13:"down",
-14:"left",15:"right",16:"home"},GP_KEY={4:113,5:101},GP_DZ=0.5;
-var gpOn=false,gpHeld={},gpKeys={};
+14:"left",15:"right",16:"home",4:"l",5:"r"},GP_DZ=0.5;
+var gpOn=false,gpHeld={};
 function gpPoll(){var ps=navigator.getGamepads?navigator.getGamepads():null,
-now={},keys={},any=false,i,k,n;
+now={},any=false,i,k,n;
 if(ps)for(i=0;i<ps.length;i++){var p=ps[i];if(!p||!p.connected)continue;any=true;
 var b=p.buttons||[],ax=p.axes||[],x=ax[0]||0,y=ax[1]||0;
 for(k in GP_BTN)if(b[k]&&b[k].pressed)now[GP_BTN[k]]=1;
-for(k in GP_KEY)if(b[k]&&b[k].pressed)keys[k]=1;
 if(x<-GP_DZ)now.left=1;if(x>GP_DZ)now.right=1;if(y<-GP_DZ)now.up=1;if(y>GP_DZ)now.down=1;}
 if(!any&&!gpOn)return;
 if(any&&!gpOn){gpOn=true;send({type:"gamepad",on:true});}
 for(n in gpHeld)if(!now[n]){delete gpHeld[n];send({type:"hold",name:n,down:false,src:"gamepad"});}
 for(n in now)if(!gpHeld[n]){gpHeld[n]=1;wakeInput(true);send({type:"hold",name:n,down:true,src:"gamepad"});}
-for(k in keys)if(!gpKeys[k]){wakeInput(true);send({type:"key",code:GP_KEY[k],src:"gamepad"});}
-gpKeys=keys;
 if(!any){gpOn=false;send({type:"gamepad",on:false});}}
 var panWas=false;
 function pump(){gpPoll();var v=pv();if(v[0]||v[1]){panWas=true;send({type:"pan",dx:v[0],dy:v[1]});}
@@ -540,6 +538,11 @@ try {
   // beside it and can be refused memory. A page brought back from that cache
   // has no VM any more, so it boots again.
   addEventListener("pagehide", function () { if (WORKER) WORKER.terminate(); });
+  // THE UNSAVED GUARD: an Editor edit still waiting for its autosave (the
+  // worker's {t:"unsaved"}) makes the browser ask before the tab closes.
+  addEventListener("beforeunload", function (e) {
+    if (UNSAVED) { e.preventDefault(); e.returnValue = ""; }
+  });
   addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
   // The console starts as the page loads, under the start (THE START): a
   // page has no play button, and its sound starts at the visitor's first

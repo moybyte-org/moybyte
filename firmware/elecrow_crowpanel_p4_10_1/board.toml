@@ -211,6 +211,43 @@ recv_baud   = 921600
 baud = 115200
 
 # ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the GT911 touch and the ES8311/ES7210
+# codecs. Its pull-ups sit on LDO4's rail.
+[profile.bus]
+port = 0
+hz = 400000
+
+# The speaker (native/moy_audio/moy_aud_out.c, #82): the I2S amplifiers the
+# vendor firmware drives directly, on the `speaker` row's pins, with no codec
+# and no master clock: the schematic's ES8311 does not answer on this unit's
+# I2C bus (2026-11-20), and the vendor's examples play through plain I2S. The
+# amplifier's control pin is active LOW (the vendor firmware drives it low to
+# play); it does not gate the speakers on this unit. 44.1 kHz as on the other
+# P4s, on I2S1: the PDM microphone can only be I2S0's.
+[profile.speaker]
+i2s = 1
+rate = 44100
+pa_active_low = true
+
+# The GT911 (native/moy_input/moy_input_task.c), whose address (0x5D or 0x14)
+# its INT pin's level at reset picks and which this board leaves undriven, so
+# the driver probes both (no addr); self-configured for the 1024x600 panel,
+# its status cleared before the point is read. The vendor firmware maps the
+# touch with no swap or mirror; the calibration on this glass has not been run.
+[profile.touch]
+kind = "gt911"
+clear_first = true
+swap = false
+flip_x = false
+flip_y = false
+
+# ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
 # in exactly one row. The pins are README.md's board map (schematic V1.2); the
 # flash, the PSRAM, the MIPI lanes and the USB 2.0 port have pads of their own.

@@ -30,7 +30,7 @@ def opened():
 
 ui.app("Kinds", icon="check", min=(160, 120))
 ui.hook("opened", opened)
-ui.action("mark", "Mark", mark, keys=("m",), icon="check")
+ui.action("mark", "Mark", mark, keys=("x",), icon="check")
 ui.action("left", "Less", left, keys=("role:left",))
 ui.action("right", "More", right, keys=("role:right",))
 ui.action("grow", "Add a line", grow, keys=("g",))

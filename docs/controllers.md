@@ -18,7 +18,7 @@ them:
 | right face button (Xbox B, Circle, Nintendo A) | `b`: back, a game's B |
 | left face button (Xbox X, Square, Nintendo Y) | `x`: the menu of the card or row it is on (a right click's) |
 | top face button (Xbox Y, Triangle, Nintendo X) | `y`: the more menu (Paint's More, Music's Player) |
-| L / R shoulders | the tabs (they type Q and E; in a text field Ctrl+PgUp and Ctrl+PgDn, which type nothing), except in a game |
+| L / R shoulders | the tabs (the `l` and `r` buttons, which the router makes the tab keys, in a text field too), except in a game, which reads them raw |
 | Back / Select / View / Create | `select` |
 | Start / Menu / Options | `start`: the console's key (the system menu, a game's pause card) |
 | the centre button (Xbox, PS, Home) | `home` |
@@ -85,3 +85,10 @@ mode) has its A and B, and X and Y, the other way round.
 | Stadia Controller (Bluetooth mode), Amazon Luna Controller | Bluetooth LE | mapped from their published report maps (host tests) |
 | Switch Pro Controller | cable | does not work: it sends nothing until a host sends Nintendo's handshake, which the console does not |
 | any Bluetooth Classic pad | Bluetooth | never appears (above) |
+
+## Mice and keyboards
+
+| device | how | result |
+|---|---|---|
+| Logitech mouse | its USB dongle, Guition P4 | works (owner, 2026-12-08) |
+| Razer Orochi V2, Bluetooth mode | Bluetooth LE, Waveshare P4 | listed in the picker and bonds (2026-12-08); its pointer on glass is #5's BLE-mouse row |

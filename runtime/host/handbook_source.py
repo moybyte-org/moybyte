@@ -11,7 +11,8 @@ The pages:
     its paragraph as the doc writes them, with the example, the picture
     and the Python and Lua notes `docs/handbook/verbs.md` gives it;
   * the first-game chapters (`docs/handbook/first_game.md`) and the tricks
-    (`docs/handbook/tricks.md`);
+    (`docs/handbook/tricks.md`), after them the Shortcuts page, generated
+    from the console's key table (`runtime/host/shortcuts.py`);
   * the sample sprites and room the pictures draw with, the Handbook's
     identity cart's (`system_carts/moybyte.handbook.moy`).
 
@@ -271,6 +272,8 @@ def collect(root=ROOT):
     for kind, fname in PARTS:
         for p in pages(_read(BOOK, fname), fname):
             out.append((kind, p))
+    import shortcuts
+    out.append(("tricks", shortcuts.page()))
     for p in verb_pages(_read(API), _read(BOOK, "verbs.md")):
         out.append(("verbs", p))
     return out

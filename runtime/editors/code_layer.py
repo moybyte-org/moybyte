@@ -483,8 +483,8 @@ class CodeLayer(Layer):
             return True
         return False
 
-    def cancel(self):
-        """Mic, Esc or B over the editor: See why's popover closes, else an
+    def back(self):
+        """Esc or B over the editor: See why's popover closes, else an
         open overlay."""
         ws = self.ws
         if ws.crash_popup is not None:
@@ -493,7 +493,20 @@ class CodeLayer(Layer):
             return True
         return self.close_overlay()
 
-    back = cancel
+    def dismiss(self):
+        """Esc in the code with no overlay open (`back` closes those): the
+        selection dropped, the text kept (§5.1 rule 4). False with none:
+        Esc is then the tab's back."""
+        ws = self.ws
+        ed = ws.editor
+        if ed is None or ws.crash_popup is not None or self.s.over != "none" or self.s.finding:
+            return False
+        if not ed.has_selection():
+            return False
+        ed.clear_select()
+        ed.select_sticky = False
+        ws.mark_dirty()
+        return True
 
     def reset(self):
         """A fresh editor (`ws.text.set_menu_view`): no overlay, no select

@@ -28,6 +28,9 @@ local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 local EV_ACTION, EV_WRITE, EV_CELL = 1, 2, 3
 local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
+-- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
+local VERB_ROLES = { ["role:rename"] = 1024, ["role:new"] = 2048, ["role:duplicate"] = 4096,
+                     ["role:delete"] = 8192, ["role:search"] = 16384 }
 local E_CHECK = -6
 local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, toggle = 7, rows = 8, dialog = 9,
                 seg = 10, slider = 11, field = 12, empty = 13, progress = 14, text_view = 15, scroll = 16, menu = 17,
@@ -146,8 +149,9 @@ local function declare()
       if k == "role:confirm" then flags = flags | A_ROLE_CONFIRM
       elseif k == "role:back" then flags = flags | A_ROLE_BACK
       elseif k == "role:more" then flags = flags | A_ROLE_MORE      -- the `m` key, a pad's Y (uit_role_keys)
-      elseif k == "role:menu" then flags = flags | A_ROLE_MENU      -- a pad's X
-      elseif k:match("^%l$") then letters[#letters + 1] = k; LETTERS[#LETTERS + 1] = string.byte(k) end
+      elseif k == "role:menu" then flags = flags | A_ROLE_MENU      -- a pad's X, the `m` key
+      elseif VERB_ROLES[k] then flags = flags | VERB_ROLES[k]
+      elseif k:match("^[%l,%.]$") and not k:match("^[qemnwasdlk]$") then letters[#letters + 1] = k; LETTERS[#LETTERS + 1] = string.byte(k) end
     end
     local off = a.off == "hide" and 1 or a.off == "grey" and 2 or 0
     -- its hint, where it names none, its label (the Python layer's Action)

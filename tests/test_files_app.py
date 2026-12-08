@@ -402,16 +402,16 @@ def test_nothing_under_a_dialog_takes_input(tmp_path):
     assert app.cur == 0 and app.dialog == "rename", "the list under it took the tap"
 
 
-def test_del_on_the_list_moves_the_current_file_to_the_trash_and_backspace_is_back(tmp_path):
+def test_del_on_the_list_moves_the_current_file_to_the_trash_and_backspace_is_not(tmp_path):
+    """Del is the delete role's key on a desk keyboard; its Backspace is the
+    page's, which takes none (the T-Deck's is back)."""
     carts = str(tmp_path / "carts")
     ws = _ws(tmp_path)
     _seed_drawing(carts, "dragon")
     app, drv = _files(ws)
     _art(ws, drv)
     _type(drv, "\b")
-    assert not app.trash, "Backspace outside text is back, never Delete"
-    assert app.level != "files", "it stepped back out of the place"
-    _press(drv, "a")
+    assert not app.trash, "Backspace is never Delete"
     assert (app.place, app.level) == (files_app.PICTURES, "files")
     _type(drv, "\x7f")
     assert app.names_shown() == []

@@ -321,7 +321,7 @@ body and nothing executable guarded it.**
   be per-frame: on the boot path it runs once and reads statically identical.
 - **Derived values get one author.** Both tiers' InputState are one table
   (`runtime/host/moy_input.py`'s `InputTable`) over two vocabularies — the boards'
-  sixteen names, which the browser's table takes too, and the simulator's first
+  eighteen names, which the browser's table takes too, and the simulator's first
   eight of the same order — and a mask's bit
   order is the caller's (`button_masks(order, player)`), never the vocabulary's.
 - **Storage READS take the SD gate too, not just writes.** The webhost's poll

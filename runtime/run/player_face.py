@@ -518,28 +518,6 @@ class AppFace:
         pl.ws.request_frame()
         return True
 
-    def cancel(self):
-        """The host's cancel -- the T-Deck's Mic -- into the running app:
-        True where the field its page focuses has an edit in progress, which
-        the next frame gives back (its `ui.field` answers the text the edit
-        began from) as focus steps up off it; False where none is, and Mic
-        keeps its own meaning. Esc, B and the bar's chevron reach the same
-        cancel through `back`."""
-        pl = self.pl
-        if not pl._tool or pl.cart_error is not None:
-            return False
-        lua = pl.lua
-        if lua is not None:
-            took = not getattr(lua, "own_screen", False) and _ui_draw.run_cancel(True)
-        else:
-            ui = pl.ui
-            took = ui is not None and _ui_draw.app_cancel(ui[0], True)
-        if not took:
-            return False
-        self._owe = max(self._owe, 1)
-        pl.ws.request_frame()
-        return True
-
     def _app_back(self, take):
         pl = self.pl
         if not pl._tool or pl.cart_error is not None:

@@ -262,15 +262,17 @@ def test_the_vaults_verbs_answer_their_keys(tmp_path):
     _seed(ws, "twin")
     ns, drv = _open(ws)
     assert _s(ws)["cur"] == "twin"
-    _type(drv, [0x04])                         # Ctrl+D
+    _type(drv, [0x04])                         # Ctrl+D: the duplicate role
     assert len(ns["names"]) == 2
-    _type(drv, "t")                            # T: to the Trash
+    _type(drv, "t")                            # T is no verb (it was Trash)
+    assert len(ns["names"]) == 2
+    _type(drv, [0x7F])                         # Del: the delete role, to the Trash
     assert len(ns["names"]) == 1
 
 
-def test_del_trashes_the_current_note_and_backspace_leaves_notes(tmp_path):
-    """Backspace outside text is back (owner, 2026-12-06), never Delete:
-    Del moves the row to the Trash."""
+def test_del_trashes_the_current_note_and_backspace_does_not(tmp_path):
+    """A desk keyboard's Backspace is the page's (owner, 2026-12-07), never
+    Delete: Del moves the row to the Trash."""
     ws = build_ws(tmp_path)
     _seed(ws, "one", "two")
     ns, drv = _open(ws)
@@ -279,7 +281,6 @@ def test_del_trashes_the_current_note_and_backspace_leaves_notes(tmp_path):
     trashed = len(moy_carts.trash_list(ws.carts_root))
     _type(drv, [0x08])
     assert len(moy_carts.trash_list(ws.carts_root)) == trashed, "Backspace trashes nothing"
-    assert ws.wm.top_kind() == "launcher", "it left Notes"
 
 
 def test_an_empty_vault_is_an_empty_page_whose_verb_makes_a_note(tmp_path):
@@ -790,3 +791,49 @@ def test_on_the_desk_run_comes_back_to_the_notes_window(tmp_path):
     assert ws.wm.top_is_player() and ws.cart.get("title") == "Notes"
     assert ws.run.player.ns["ed"].name() == "hi.py"
     assert ws.run.app_window_canvas, "back in its window"
+
+
+def test_m_opens_the_rows_menu_and_f2_renames(tmp_path):
+    """M is the menu of what has focus on every keyboard (owner decision 2,
+    2026-12-07): the row's, where Rename now lives beside F2."""
+    from runtime import moy_input as mi
+    ws = build_ws(tmp_path)
+    _seed(ws, "twin")
+    ns, drv = _open(ws)
+    _type(drv, "m")
+    assert _s(ws)["menu"] and _s(ws)["asking"] == "none", "M: the row's menu, no rename"
+    _act(ws, drv, "close_menu")
+    drv.key_down(mi.KEY_F1 + 1)
+    _frames(drv, 2)
+    drv.key_up(mi.KEY_F1 + 1)
+    _frames(drv, 2)
+    assert _s(ws)["asking"] == "rename"
+
+
+def test_esc_in_a_note_dismisses_the_selection_then_the_focus_then_goes_back(tmp_path):
+    """In text Esc dismisses and never navigates (owner, 2026-12-07): the
+    selection first, then the text's focus, the note as typed; only then is
+    Esc back, which closes the note. A character typed brings the focus back."""
+    ws = build_ws(tmp_path)
+    _seed(ws, "one")
+    ns, drv = _open(ws)
+    _press(drv, "a")
+    assert _s(ws)["view"] == "note" and ws.input.text_mode
+    _type(drv, "hi")
+    _type(drv, [0x01])                          # Ctrl+A: all of it selected
+    doc = _s(ws)["note"]
+    assert doc.sel
+    drv.escape()
+    _frames(drv, 2)
+    assert not doc.sel and _s(ws)["view"] == "note" and ws.input.text_mode, "the selection goes first"
+    drv.escape()
+    _frames(drv, 2)
+    assert _s(ws)["view"] == "note" and not ws.input.text_mode, "then the text's focus"
+    _type(drv, "x")
+    assert ws.input.text_mode and "x" in doc.text(), "a character typed takes the focus back"
+    drv.escape()
+    _frames(drv, 2)
+    drv.escape()
+    _frames(drv, 2)
+    assert _s(ws)["view"] == "list", "with nothing focused Esc is back: the note closes"
+    assert ws.screen == "desktop"

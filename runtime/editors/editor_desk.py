@@ -2269,6 +2269,13 @@ class EditorDesk(Layer):
         a grown pane goes back."""
         return self.escape()
 
+    def dismiss(self):
+        """Esc in the focused pane's text: that pane's dismiss (the Code
+        pane's selection, `CodeLayer.dismiss`)."""
+        tab = P.CONTENTS[self.tab_of(self._focused_pane())][2]
+        layer = self.ws.layer_of(tab) if tab is not None else None
+        return layer is not None and layer.dismiss()
+
     def _chord(self, code, mods):
         """The workspace keys (EDITOR_LAYOUT.md's input table): True where
         one acted."""

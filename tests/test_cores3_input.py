@@ -115,14 +115,12 @@ def _down(*names):
 
 def test_select_is_the_shift_for_x_y_and_the_tabs():
     """Two face buttons and no shoulders: Select+A is x, Select+B is y, and
-    Select+left/right type the tab keys Q and E instead of moving."""
+    Select+left/right are the shoulders `l` and `r` instead of moving."""
     assert set(mi.pad3_held(_down("select", "a"))) == {"select", "x"}
     assert set(mi.pad3_held(_down("select", "b"))) == {"select", "y"}
-    assert set(mi.pad3_held(_down("select", "left"))) == {"select"}
-    assert mi.pad3_typed(_down("select"), _down("select", "left")) == "q"
-    assert mi.pad3_typed(_down("select"), _down("select", "right")) == "e"
-    assert mi.pad3_typed(_down("select", "right"), _down("select", "right")) == ""
-    assert mi.pad3_typed(0xFF, _down("left")) == ""
+    assert set(mi.pad3_held(_down("select", "left"))) == {"select", "l"}
+    assert set(mi.pad3_held(_down("select", "right"))) == {"select", "r"}
+    assert set(mi.pad3_held(_down("left"))) == {"left"}
     assert set(mi.pad3_held(_down("select", "start"))) == {"select", "start"}
 
 
@@ -163,4 +161,3 @@ def test_a_games_directions_are_no_chord():
 
 def test_a_game_keeps_its_directions_under_select_and_types_nothing():
     assert set(mi.pad3_held(_down("select", "left"), game=True)) == {"select", "left"}
-    assert mi.pad3_typed(_down("select"), _down("select", "left"), game=True) == ""

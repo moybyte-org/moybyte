@@ -137,6 +137,27 @@ class CartTree:
             if gp is not None and (gp[2] or self._held is not None):
                 self._text_pointer(gp[0], gp[1], gp[2], gp[3])
 
+    def dismiss(self):
+        """Esc in the shown text editor: its selection dropped, else its
+        focus (`CEditorEngine.rest`: the page's keys are the page's until a
+        tap, Enter or a typed character comes back into the text); the text
+        stays as typed. False where no text editor holds the keys."""
+        if not self.typing():
+            return False
+        eng = self.engine
+        ek = eng.editor_keys()
+        if ek is None:
+            return False                # a field of the page's has the keys: its cancel is back's
+        doc = eng.s._v[ek]
+        if doc.sel:
+            doc.ed.clear_select()
+            doc.ed.select_sticky = False
+            doc.gen += 1
+        else:
+            eng.rest = True
+        eng._damage.all()
+        return True
+
     def _text_pointer(self, px, py, click, down):
         eng = self.engine
         if click:
@@ -148,6 +169,7 @@ class CartTree:
                 key = docs[i]
                 got = _ui_draw.text_at(self._host, key, px, py) if key in eng.views else None
                 if got is not None:
+                    eng.rest = False            # a tap in the text takes its keys back
                     self._held = key
                     self._place(key, got, False)
                     return
@@ -223,7 +245,7 @@ class CartTree:
         if not self.editor:
             return False
         eng = self.engine
-        if eng.dialog_shown() or eng.popover_shown():
+        if eng.rest or eng.dialog_shown() or eng.popover_shown():
             return False
         docs = self._docs
         for i in range(len(docs)):

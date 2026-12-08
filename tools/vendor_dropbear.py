@@ -42,7 +42,9 @@ TOPS = {SHA256: "dropbear-DROPBEAR_%s" % VERSION, RELEASE_SHA256: "dropbear-%s" 
 
 # What the server build compiles and includes (native/moy_ssh/micropython.cmake):
 # the server, curve25519 and ed25519, chacha20-poly1305, SHA-2 and the few
-# libtommath calls the buffer code makes. A file the build stops needing
+# libtommath calls the buffer code makes; and the client's half (cli-*.c),
+# which a board with PSRAM compiles beside it (password and keyboard-
+# interactive sign-in, a session's shell). A file the build stops needing
 # leaves this list; one it starts needing joins it.
 FILES = [
     "LICENSE",
@@ -117,6 +119,13 @@ FILES = [
     "src/chansession.h",
     "src/circbuffer.c",
     "src/circbuffer.h",
+    "src/cli-auth.c",
+    "src/cli-authinteract.c",
+    "src/cli-authpasswd.c",
+    "src/cli-channel.c",
+    "src/cli-chansession.c",
+    "src/cli-kex.c",
+    "src/cli-session.c",
     "src/common-algo.c",
     "src/common-channel.c",
     "src/common-chansession.c",

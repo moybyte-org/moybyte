@@ -37,6 +37,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "moy_board.h"
 #include "moy_bus.h"
 #include "moy_light.h"
 #include "moy_net.h"
@@ -50,10 +51,18 @@
 // base's LED IO switch (S1, its schematic A168) puts on one of two M-Bus
 // pins: pin 8, G5 on the CoreS3, or pin 23, G13 -- the speaker's I2S data, so
 // in that position every sound the console plays is a frame to the bar.
-// `leds` drives G5, the position the README asks for; the bring-up writes the
-// bar dark on both before the speaker takes G13.
-#define BAR_PIN 5
-#define BAR_PIN_ALT MOY_HW_SPEAKER_DOUT
+// `leds` drives G5 (the bar row's data), the position the README asks for;
+// the bring-up writes the bar dark on both before the speaker takes G13 (the
+// speaker row's dout). Both are the board's profile (moy_board.h).
+static int bar_pin(void) {
+    static int pin = -2;
+    if (pin == -2) {
+        pin = moy_board_pin("bar", "data");
+    }
+    return pin;
+}
+#define BAR_PIN bar_pin()
+#define BAR_PIN_ALT moy_board_pin("speaker", "dout")
 #define BAR_LEDS 10
 
 // The AW9523's ports: P0 output 0x02, P1 output 0x03, P0/P1 direction 0x04/0x05
@@ -105,6 +114,9 @@ static int bits(uint8_t addr, uint8_t *d, uint8_t reg, uint8_t set, uint8_t clea
 
 // The bar's ten pixels, GRB, sent once on `pin`.
 static void bar_show(int pin, uint8_t px[BAR_LEDS * 3]) {
+    if (pin < 0) {
+        return;
+    }
     gpio_set_direction(pin, GPIO_MODE_OUTPUT);
     gpio_set_level(pin, 0);
     uint32_t timing_ns[4] = {400, 850, 800, 450};   // T0H T0L T1H T1L

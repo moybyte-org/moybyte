@@ -278,6 +278,49 @@ baud = 115200
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The TF card's power (native/moy_sd/moy_sd.h; its SDMMC slot 0 pins are the
+# `sdmmc0` row): LDO channel 4's register, which PMU_EXT_LDO_P1_0P2A owns.
+[profile.card]
+ldo_reg = 0x501151D8
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the GT911 touch and the ES8311/ES7210 codecs.
+[profile.bus]
+port = 0
+hz = 400000
+
+# The speaker (native/moy_audio/moy_aud_out.c, #82): the ES8311 codec on the
+# bus, clocked from MCLK, and its power amplifier's enable, on I2S0 and the
+# `speaker` row's pins, at 44.1 kHz (the mix's layout, stereo to a mono DAC,
+# is the board's mpconfigboard.h).
+[profile.speaker]
+codec = "es8311"
+i2s = 0
+rate = 44100
+
+# The GT911 at 0x5D (native/moy_input/moy_input_task.c), self-configured for
+# the 1024x600 panel (INT and RST not wired), its status cleared before the
+# point is read; the panel is mounted 180 degrees. Palm rejection (moy_touch.h's
+# PALM REJECTION), in the GT911's size unit from the owner's presses
+# (2026-12-05, `tools/board.py p4 touches`): every sample of a fingertip read
+# 26-67 and of a flat palm 86-221, so palm_large sits between. No stylus was
+# measured, so no palm_small. palm_near is px: about 9 mm of this glass.
+[profile.touch]
+kind = "gt911"
+addr = 0x5D
+clear_first = true
+swap = false
+flip_x = true
+flip_y = true
+palm_large = 80
+palm_near = 60
+
+# ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
 # in exactly one row -- `os`, `class` (with the device API it names), `lease`,
 # `never` -- or in `unused`. The pins are README.md's board maps; the flash,

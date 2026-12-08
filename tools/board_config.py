@@ -481,25 +481,152 @@ def lease_defines(board_dir):
 def hw_defines(board_dir):
     """The `[hardware]` table as C defines, for the drivers a `class` row's
     device API names: `MOY_API_<API>` 1 for each API a class row names, and
-    `MOY_HW_<ROW>_<PIN>` for each named pin of a class or os row (the LoRa
-    row's `MOY_HW_LORA_RST`, its bus's `MOY_HW_SPI2_RADIO_CS`). Empty for a
-    target with no table."""
+    `MOY_HAS_<ROW>_<PIN>` 1 for each named pin of a class or os row (the LoRa
+    row's `MOY_HAS_LORA_RST`, its bus's `MOY_HAS_SPI2_RADIO_CS`): whether a
+    driver is compiled in. The pin's GPIO is the profile's (`profile_pins`),
+    read at boot. Empty for a target with no table."""
     hw = hardware(board_dir)
     if hw is None:
         return []
-    apis, pins = [], []
+    apis = []
     for r in hw[2]:
         if r["class"] == "class":
             for a in r["api"]:
                 d = "MOY_API_" + a.upper()
                 if (d, 1) not in apis:
                     apis.append((d, 1))
-        named = load(board_dir)["hardware"]["resource"]
+    has = [("MOY_HAS_%s_%s" % (row.upper(), pin.upper()), 1)
+           for row, pin, _gpio in profile_pins(board_dir)]
+    return apis + has
+
+
+def profile_pins(board_dir):
+    """[(row, pin, gpio)]: every named pin of a class or os row, the
+    profile's pin table (native/moy_kernel/moy_board.h). Empty for a target
+    with no `[hardware]` table."""
+    hw = hardware(board_dir)
+    if hw is None:
+        return []
+    named = load(board_dir)["hardware"]["resource"]
+    out = []
+    for r in hw[2]:
         row = [x for x in named if x.get("name") == r["name"]][0]
         if r["class"] in ("class", "os") and isinstance(row.get("pins"), dict):
             for k, v in row["pins"].items():
-                pins.append(("MOY_HW_%s_%s" % (r["name"].upper(), k.upper()), v))
-    return apis + pins
+                out.append((r["name"], k, v))
+    return out
+
+
+# board.toml [profile.<device>]: what a driver reads beside its row's pins,
+# one table a device (native/moy_kernel/moy_board.h, THE PROFILE). Each key's
+# kind: "uint" a whole number >= 0, "int" any whole number, "bool", "edges"
+# (touch's four edges, each [bounds, gains] of up to MOY_BOARD_EDGE_BANDS),
+# or a dict, a name of the part it maps to its C number. A key in the second
+# set may be left out: 0, false or none, which the driver reads as its own.
+TOUCH_KINDS = {"gt911": 1, "gsl3680": 2, "axs15231": 3, "ft6x36": 4}  # moy_drivers.h MOY_TOUCH_*
+CODECS = {"es8311": 1, "aw88298": 2}                                  # moy_board.h MOY_BOARD_CODEC_*
+EDGE_BANDS = 4                                                        # moy_board.h MOY_BOARD_EDGE_BANDS
+PROFILE = {
+    "bus": ({"port": "uint", "hz": "uint"}, {"stretch_us": "uint"}),
+    "card": ({"ldo_reg": "uint"}, {}),
+    "panel": ({"pclk_hz": "uint"}, {}),
+    "speaker": ({"i2s": "uint", "rate": "uint"},
+                {"codec": CODECS, "mclk_whole": "bool", "pa_active_low": "bool"}),
+    "touch": ({"kind": TOUCH_KINDS, "swap": "bool", "flip_x": "bool", "flip_y": "bool"},
+              {"addr": "uint", "yx": "bool", "clear_first": "bool", "extrapolate": "bool",
+               "hold_ms": "uint", "raw_x0": "int", "raw_y0": "int", "raw_w": "uint",
+               "raw_h": "uint", "edge_w": "uint", "edge_h": "uint", "edges": "edges",
+               "palm_small": "uint", "palm_large": "uint", "palm_near": "uint"}),
+}
+# What a device absent from the profile reads as, where 0 would name a unit.
+PROFILE_ABSENT = {"bus": {"port": -1}, "speaker": {"i2s": -1}}
+
+
+def _profile_value(where, key, kind, v):
+    if isinstance(kind, dict):
+        if v not in kind:
+            raise ValueError("%s %s %r is not one of %s" % (where, key, v, sorted(kind)))
+        return kind[v]
+    if kind == "bool":
+        if not isinstance(v, bool):
+            raise ValueError("%s %s must be true or false" % (where, key))
+        return int(v)
+    if kind == "edges":
+        ok = (isinstance(v, list) and len(v) == 4 and all(
+            isinstance(e, list) and len(e) == 2 and all(
+                isinstance(b, list) and len(b) <= EDGE_BANDS
+                and all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 65536
+                        for n in b) for b in e) for e in v))
+        if not ok:
+            raise ValueError("%s %s must be four edges, each [bounds, gains] of at most "
+                             "%d whole numbers" % (where, key, EDGE_BANDS))
+        return v
+    if isinstance(v, bool) or not isinstance(v, int) or (kind == "uint" and v < 0):
+        raise ValueError("%s %s must be a whole number%s" % (where, key,
+                                                             " >= 0" if kind == "uint" else ""))
+    return v
+
+
+def profile(board_dir):
+    """board.toml [profile] checked: {device: {key: C value}}, only the
+    devices the board has. Refuses an unknown device or key, a missing
+    required key, a value of the wrong kind, and a kernel bus on a chip with
+    one I2C controller (the device bus needs it)."""
+    cfg = load(board_dir)
+    got = cfg.get("profile", {})
+    out = {}
+    for dev, table in got.items():
+        where = "%s/board.toml [profile.%s]" % (board_dir, dev)
+        if dev not in PROFILE:
+            raise ValueError("%s: no such device (the profile has %s)"
+                             % (where, ", ".join(PROFILE)))
+        need, may = PROFILE[dev]
+        for key in table:
+            if key not in need and key not in may:
+                raise ValueError("%s has no %r (it takes %s)"
+                                 % (where, key, ", ".join(list(need) + list(may))))
+        for key in need:
+            if key not in table:
+                raise ValueError("%s needs %s" % (where, key))
+        out[dev] = {k: _profile_value(where, k, dict(need, **may)[k], v)
+                    for k, v in table.items()}
+    if "bus" in out and cfg.get("hardware", {}).get("chip_gpio") == "esp32c3":
+        raise ValueError("%s/board.toml [profile.bus]: the C3 has one I2C controller, "
+                         "the device bus's" % board_dir)
+    return out
+
+
+def profile_header(board_dir):
+    """moy_board.gen.h's text: this image's board profile as C, the pin table
+    and MOY_BOARD_IMAGE (native/moy_kernel/moy_board.h)."""
+    pins = profile_pins(board_dir)
+    prof = profile(board_dir)
+    lines = ["// AUTO-GENERATED by tools/board_config.py from %s/board.toml: this"
+             % Path(board_dir).resolve().name,
+             "// image's board profile (moy_board.h). Never edited by hand.", ""]
+    if pins:
+        lines.append("static const moy_board_pin_t MOY_BOARD_PINS[] = {")
+        lines += ['    {"%s", "%s", %d},' % p for p in pins]
+        lines += ["};", ""]
+    lines.append("static const moy_board_t MOY_BOARD_IMAGE = {")
+    lines.append("    .pins = %s, .npins = %d," % ("MOY_BOARD_PINS" if pins else "NULL",
+                                                    len(pins)))
+    for dev in PROFILE:
+        vals = dict(prof[dev]) if dev in prof else dict(PROFILE_ABSENT.get(dev, {}))
+        if not vals:
+            continue
+        parts = []
+        for k, v in vals.items():
+            if k == "edges":
+                v = "{%s}" % ", ".join("{{%s}, {%s}}" % (", ".join(map(str, e[0])) or "0",
+                                                         ", ".join(map(str, e[1])) or "0")
+                                       for e in v)
+            elif k in ("ldo_reg", "addr"):
+                v = "0x%X" % v
+            parts.append(".%s = %s" % (k, v))
+        lines.append("    .%s = {%s}," % (dev, ", ".join(parts)))
+    lines += ["};", ""]
+    return "\n".join(lines)
 
 
 def _pins_of(row):
@@ -1046,6 +1173,9 @@ def stage_native(board_dir, root=ROOT, quiet=False):
     for m, src in mods:
         mirror(src, dest / m, ignore=("__pycache__", "*.pyc", GENERATED),
                keep=(GENERATED,))
+        if m == "moy_kernel":
+            write_if_changed(dest / m / "moy_board.gen.h",
+                             profile_header(board_dir).encode("utf-8"))
         lines.append("include(${CMAKE_CURRENT_LIST_DIR}/%s/micropython.cmake)"
                      % m)
     mods = [m for m, _src in mods]

@@ -90,8 +90,9 @@ The screens, in the order a kid meets them:
              and checks, the page shows the licence and the install prompt
              (`pkg.manifest_check` over the manifest it checked), and it
              writes its own store, the page waiting with its progress,
-             then brings its copy of the cart over this page's. A cover
-             shows for a cart the console holds.
+             then brings its copy of the cart over this page's. A cart
+             the console holds shows its copy's cover; the rest are
+             fetched over this page's fetch, as its indexes are.
 
 The installing is cart_index's; this module is the screens and the lease. The
 radio is held while something is fetched -- the indexes, a licence and the
@@ -1110,25 +1111,31 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         """The shelf's covers, fetched after it shows rather than before:
         COVERS_AHEAD asked of the http worker at once, the card in view
         first, each stepped every drawn frame while any is owed and drawn
-        from the frame it lands in. On a Zero's page a cover is the copy of
-        a cart the console holds, one read a frame."""
+        from the frame it lands in. On a page a console serves, a cart the
+        console holds shows its copy's cover, one read a frame, and the rest
+        are fetched over the page's own fetch, as its indexes are."""
         self._put_wait()
-        if self._inst.board() is not None:
-            cart = self._next_cover()
-            try:
-                self._local_cover(cart)
-            except Exception as exc:  # noqa: BLE001 -- a cover never takes the shelf down
-                _ci._log("%r" % (exc,))
-            self._cover_done(cart, False)
-            if self._covers:
-                self._damage.step()
-            return
-        self._hold()
+        board = self._inst.board()
+        if board is None:
+            net = self._inst.net()
+            self._hold()
+        else:
+            net = board.net()             # the page's fetch: the board's radio is not asked
         jobs = self._jobs
         while self._covers and len(jobs) < COVERS_AHEAD:
             cart = self._next_cover()
+            if board is not None and self._board_holds(cart):
+                try:
+                    self._local_cover(cart)
+                except Exception as exc:  # noqa: BLE001 -- a cover never takes the shelf down
+                    _ci._log("%r" % (exc,))
+                self._cover_done(cart, False)
+                break
+            if "url" not in cart["cover"]:
+                self._cover_done(cart, None)  # one the board listed: no address this page reads
+                continue
             try:
-                jobs.append((cart, _ci.cover_fetch(self._inst.net(), cart)))
+                jobs.append((cart, _ci.cover_fetch(net, cart)))
             except _ci.InstallError as exc:
                 _ci._log(exc.detail)
                 self._cover_done(cart, None)
@@ -1184,14 +1191,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._covers[:0] = [cart for cart, _job in jobs]
 
     def _covers_to_fetch(self, carts):
-        """The carts whose covers are fetched: those not on the console, one
-        a cover, whose cover the engine does not hold yet."""
+        """The carts whose covers the shelf owes (`_pump_covers`): those not
+        on the console, each with a cover the engine does not hold yet."""
         self._find_here()
         out = []
         owed = {}
         flying = {cart["cover"]["sha256"]: True for cart, _job in self._jobs}
-        board = self._inst.board() is not None
-        root = self._inst.root()
         for c in carts:
             ref = c.get("cover")
             if ref is None or c["folder"] in self._here:
@@ -1199,14 +1204,18 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             sha = ref["sha256"]
             if sha in owed or sha in flying:
                 continue
-            if board and (root is None or not moy_store.exists("%s/%s/cover.png" % (root, c["folder"]))):
-                continue
             if not self.thumbs.get(sha):
                 out.append(c)
                 owed[sha] = True
         owed.update(flying)
         self._owed = owed
         return out
+
+    def _board_holds(self, cart):
+        """Whether the console that serves this page holds `cart`'s cover:
+        this page's copy of its store has it."""
+        root = self._inst.root()
+        return root is not None and moy_store.exists("%s/%s/cover.png" % (root, cart["folder"]))
 
     def _find_here(self):
         """Which of the shelf's carts are on the console (`_here`)."""

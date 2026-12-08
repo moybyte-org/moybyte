@@ -14,10 +14,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   mode.
   No surface sets it: a field taking focus, a prompt opening, a cart's
   `textmode()` all reach the keyboard through their answer here.
-- CANCEL (`cancel`, the T-Deck's Mic) asks the popover a field types in,
-  then the holder.
-- BACK (`back`: B, Esc, the bar's chevron, Backspace wherever no text is
-  typed and the console's key held with it inside text, a page's own way
+- BACK (`back`: B, Esc, the bar's chevron, the T-Deck's Backspace wherever
+  no text is typed and Mic held with it inside text, a page's own way
   out) is one cascade: a menu, a fullscreen game's pause (over the game Editor
   Junior's Play put full screen, straight back to Junior instead), the
   toolkit's step, the surface's own page step, then leaving the surface.
@@ -246,25 +244,6 @@ class InputPolicy:
         if kb is not None:
             kb.set_game_mode(not self.ws.input.text_mode)
 
-    # -- cancel ----------------------------------------------------------------
-
-    def cancel(self):
-        """The host's cancel (the T-Deck's Mic inside a field): the popover a
-        field types in, else the holder (`Layer.cancel`). True where one
-        took it; False and the key keeps its own meaning."""
-        ws = self.ws
-        pop = self._typing_popover()
-        if pop is not None:
-            took = pop.cancel()
-        elif self._modal():
-            return False
-        else:
-            s = self.holder()
-            took = s is not None and s.cancel()
-        if took:
-            ws.mark_dirty()
-        return bool(took)
-
     # -- back ------------------------------------------------------------------
 
     def back(self, leave=None):
@@ -311,16 +290,20 @@ class InputPolicy:
         dialog, an app's declared back on offer (Notes' open note) -- or
         one whose Esc leaves it (`ESC_LEAVES`: the Editor's Code tab, whose
         back closes its find strip or popups first) is its
-        back, as `stop` is elsewhere. True where it took it; a running app
-        and a game keep the byte (a terminal's Esc, a game's `key()`)."""
+        back, as `stop` is elsewhere. True where it took it; a run in text
+        mode with no view open keeps the byte (a script's prompt, a cart's
+        `textmode()`, a game's `key()`), as the Terminal does."""
         if i.typed != 27 or not i.text_mode:
             return False
         ws = self.ws
         if ws.modal_layer() is not None or ws.sysmenu.open:
             return False
         s = self.holder()
-        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)
-                             or s.back_offered()):
+        if s is None:
+            return False
+        if s.dismiss():
+            return True                 # in text Esc dismisses, and never navigates
+        if not (self.has_page(s) or s.back_offered() or (s.ESC_LEAVES and s.id != "desktop")):
             return False
         self.back()
         return True
@@ -335,8 +318,8 @@ class InputPolicy:
     def takes_stop(self, s):
         """Whether Esc (`stop`) is the host's back over surface `s`: a
         fullscreen game's (its pause), one with a page open, and every
-        surface whose Esc leaves it (`ESC_LEAVES`; a running app's stays its
-        own on its first page, which its bar's chevron leaves), and a desk
+        surface whose Esc leaves it (`ESC_LEAVES`: an app run as a cart's
+        too, a game's not), and a desk
         window handed a screen, whose back gives it back
         (`WindowedWM.hands_back`)."""
         ws = self.ws
@@ -451,17 +434,15 @@ class InputPolicy:
     # -- tabs --------------------------------------------------------------------
 
     def tab_step(self, d, chord=False):
-        """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's, a
-        gamepad's L and R shoulders, which type them (the browser page's
-        pad, #254) -- or a `chord`, Ctrl+Tab or Ctrl+PgUp/PgDn (a gamepad's
-        shoulders where a text field has the keys): the tab before or after
-        on the surface holding the keys, where no menu is over it and, for
-        Q and E, it types no text (a chord types none). Its own tabs (`Layer.step_tab`: Editor Junior's rail),
-        else, on the Editor, the Editor's (`EditorApp.step_tab`), but where
-        Q and E are the tab's own keys (`OWN_QE`) and the keys are not a
-        gamepad's, whose shoulders are the tab keys everywhere. True where a tab
-        stepped; False and the key keeps its meaning (the home's and an
-        app page's tabs read Q and E themselves)."""
+        """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's -- or a
+        `chord` that types nothing: a pad's shoulder L or R, Ctrl+Tab or
+        Ctrl+PgUp/PgDn. The tab before or after on the surface holding the
+        keys, where no menu is over it and, for Q and E, it types no text.
+        Its own tabs (`Layer.step_tab`: Editor Junior's rail), else, on the
+        Editor, the Editor's (`EditorApp.step_tab`), but where Q and E are
+        the tab's own keys (`OWN_QE`), which a chord never is. True where a
+        tab stepped; False and the key keeps its meaning (the home's and an
+        app page's tabs read Q, E and the shoulders themselves)."""
         ws = self.ws
         if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
                 or ws.wm.popover_takes_keys() or (ws.input.text_mode and not chord):
@@ -471,7 +452,7 @@ class InputPolicy:
             return False
         if s.step_tab(d):
             pass
-        elif ws.wm.input_kind() == "menu" and (not s.OWN_QE or _ui_draw.input_kind() == "pad"):
+        elif ws.wm.input_kind() == "menu" and (not s.OWN_QE or chord):
             ws.editor_app.step_tab(d)
         else:
             return False

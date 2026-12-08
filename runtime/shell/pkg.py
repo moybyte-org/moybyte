@@ -120,7 +120,7 @@ SHELL_NAMES = (
     "help", "hostname", "ifconfig", "jobs", "kill", "less", "local", "log", "ls", "md5sum",
     "mkdir", "more", "mv", "neofetch", "nslookup", "ping", "printf", "ps", "pwd", "read",
     "readonly", "reboot", "return", "rm", "rmdir", "set", "sh", "sha256sum", "shift", "sleep",
-    "sort", "tail", "tee", "test", "top", "touch", "tr", "trap", "true", "type", "umask",
+    "sort", "ssh", "tail", "tee", "test", "top", "touch", "tr", "trap", "true", "type", "umask",
     "unalias", "uname", "uniq", "unset", "uptime", "vi", "view", "vim", "wait", "wc", "xxd",
     # the role commands (runtime/shell/sh_roles.py)
     "at", "ble", "cron", "http", "lease", "lora", "media", "mic", "midi", "notify",

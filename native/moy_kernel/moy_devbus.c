@@ -13,7 +13,7 @@
 
 #ifdef MOY_ON_BOARD
 
-#include "py/mpconfig.h"        // the board's MOY_BUS_I2C_PORT (mpconfigboard.h)
+#include "moy_board.h"
 #include "driver/i2c.h"
 #include "driver/ledc.h"
 #include "driver/spi_master.h"
@@ -24,17 +24,19 @@
 #include "freertos/FreeRTOS.h"
 #include "soc/soc_caps.h"
 
-// The device bus takes the controller the kernel's own bus (MOY_BUS_I2C_PORT)
-// leaves. A chip with one controller (the C3) has only port 0, so a board on
-// one has no kernel bus to declare beside it.
-#if SOC_I2C_NUM < 2 && defined(MOY_BUS_I2C_PORT)
-#error "one I2C controller: the kernel's bus and the device bus cannot both have it"
-#endif
-#if (defined(MOY_BUS_I2C_PORT) && MOY_BUS_I2C_PORT == 1) || SOC_I2C_NUM < 2
-#define MOY_DEVBUS_I2C_PORT I2C_NUM_0
-#else
-#define MOY_DEVBUS_I2C_PORT I2C_NUM_1
-#endif
+// The device bus takes the controller the kernel's own bus (the profile's
+// bus port, moy_board.h) leaves. A chip with one controller (the C3) has only
+// port 0, so a board on one has no kernel bus beside it (board_config.profile
+// refuses one).
+static i2c_port_t devbus_port(void) {
+    #if SOC_I2C_NUM < 2
+    return I2C_NUM_0;
+    #else
+    return moy_board()->bus.port == 1 ? I2C_NUM_0 : I2C_NUM_1;
+    #endif
+}
+
+static i2c_port_t s_port;           // the port, from the open
 #define I2C_WAIT pdMS_TO_TICKS(50)      // machine.I2C's own timeout
 
 // A timer's clock and duty bits are machine.PWM's choice for the frequency
@@ -260,13 +262,14 @@ int32_t moy_devbus_i2c_open(int scl, int sda, uint32_t freq) {
     };
     // The install first: a port another driver installed refuses it, and is
     // left as it was.
-    int32_t rc = esp_rc(i2c_driver_install(MOY_DEVBUS_I2C_PORT, I2C_MODE_MASTER, 0, 0, 0));
+    s_port = devbus_port();
+    int32_t rc = esp_rc(i2c_driver_install(s_port, I2C_MODE_MASTER, 0, 0, 0));
     if (rc != 0) {
         return rc == MOY_DEV_EIO ? MOY_DEV_EBUSY : rc;
     }
-    rc = esp_rc(i2c_param_config(MOY_DEVBUS_I2C_PORT, &conf));
+    rc = esp_rc(i2c_param_config(s_port, &conf));
     if (rc != 0) {
-        i2c_driver_delete(MOY_DEVBUS_I2C_PORT);
+        i2c_driver_delete(s_port);
         return rc;
     }
     s_i2c = true;
@@ -275,7 +278,7 @@ int32_t moy_devbus_i2c_open(int scl, int sda, uint32_t freq) {
 
 void moy_devbus_i2c_close(void) {
     if (s_i2c) {
-        i2c_driver_delete(MOY_DEVBUS_I2C_PORT);
+        i2c_driver_delete(s_port);
         s_i2c = false;
     }
 }
@@ -286,16 +289,16 @@ static int32_t i2c_rc(esp_err_t e, size_t n) {
 }
 
 int32_t moy_devbus_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
-    return i2c_rc(i2c_master_write_to_device(MOY_DEVBUS_I2C_PORT, addr, data, n, I2C_WAIT), n);
+    return i2c_rc(i2c_master_write_to_device(s_port, addr, data, n, I2C_WAIT), n);
 }
 
 int32_t moy_devbus_i2c_read(uint8_t addr, uint8_t *out, size_t n) {
-    return i2c_rc(i2c_master_read_from_device(MOY_DEVBUS_I2C_PORT, addr, out, n, I2C_WAIT), n);
+    return i2c_rc(i2c_master_read_from_device(s_port, addr, out, n, I2C_WAIT), n);
 }
 
 int32_t moy_devbus_i2c_write_read(uint8_t addr, const uint8_t *data, size_t n, uint8_t *out,
                                   size_t cap) {
-    return i2c_rc(i2c_master_write_read_device(MOY_DEVBUS_I2C_PORT, addr, data, n, out, cap,
+    return i2c_rc(i2c_master_write_read_device(s_port, addr, data, n, out, cap,
                                                I2C_WAIT), cap);
 }
 

@@ -45,6 +45,7 @@
 // leaves it with moy_kernel_rest, so the REPL is never watched.
 
 #include "moy_kernel_int.h"
+#include "moy_board.h"
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
@@ -426,8 +427,10 @@ void moy_k_scr_reserve(void) {
 void moy_k_geom(moy_rgeom_t *g) {
     moy_rgeom_init(g, MOY_KERNEL_PANEL_W, MOY_KERNEL_PANEL_H,
                    MOY_KERNEL_PANEL_ROT, MOY_KERNEL_PANEL_SWAP);
-    #if defined(MOY_INPUT_TOUCH_KIND) && !defined(MOY_INPUT_KBD_TDECK)
-    g->touch = 1;                       // touch only: the web screen's handheld sizes
+    #if !defined(MOY_INPUT_KBD_TDECK)
+    if (moy_board()->touch.kind != MOY_BOARD_NONE) {
+        g->touch = 1;                   // touch only: the web screen's handheld sizes
+    }
     #endif
     moy_k_scr_reserve();
     if (s_scr_mem == NULL) {

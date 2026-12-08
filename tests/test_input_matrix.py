@@ -10,8 +10,8 @@ layer an app is written in.
     fake: typing, and its move keys), a BLE keyboard (moy_hid.c, over a fake
     stack), the desk keyboard, the touchscreen, a mouse, the trackball and a
     gamepad (the host driver's entry points: runtime/run/host_api.py's
-    ConsoleDriver), Esc as the host delivers it, and the T-Deck's Mic key (the
-    matrix). Every column runs on a board's input table (moy_input's
+    ConsoleDriver), Esc as the host delivers it, and the T-Deck's
+    Mic+Backspace, its back inside text (the matrix). Every column runs on a board's input table (moy_input's
     InputTable), the one the boards' drivers write.
   * LAYERS, the fronts of the one engine: a Python shell app (a system app's
     `uitree_app.App`), a Python cart app, a Lua app and a compiled app (C on
@@ -46,7 +46,7 @@ DT = 1.0 / 30.0
 
 ROWS = ("field", "list", "button", "popover", "dialog", "text_view")
 COLUMNS = ("kbd_text", "kbd_move", "ble_kbd", "desk_kbd", "touch", "mouse", "trackball", "gamepad",
-           "esc", "mic")
+           "esc", "mic_bksp")
 LAYERS = ("py_shell", "py_app", "lua_app", "wasm_app")
 
 # What each input does to each widget: the gesture a cell runs. A widget an
@@ -57,19 +57,19 @@ LAYERS = ("py_shell", "py_app", "lua_app", "wasm_app")
 GESTURES = {
     "field": {"kbd_text": "type", "kbd_move": "type_move", "ble_kbd": "type",
               "desk_kbd": "type", "touch": "edit", "mouse": "edit", "trackball": "edit",
-              "gamepad": "edit", "esc": "cancel", "mic": "cancel"},
+              "gamepad": "edit", "esc": "cancel", "mic_bksp": "cancel"},
     "list": {"kbd_move": "next", "ble_kbd": "next", "desk_kbd": "next", "touch": "next",
              "trackball": "next", "gamepad": "next"},
     "button": {"kbd_text": "press", "kbd_move": "press", "ble_kbd": "press", "desk_kbd": "press",
                "touch": "press", "trackball": "press", "gamepad": "press"},
     "popover": {"ble_kbd": "dismiss", "desk_kbd": "dismiss", "touch": "dismiss",
-                "gamepad": "dismiss", "esc": "dismiss", "mic": "dismiss"},
+                "gamepad": "dismiss", "esc": "dismiss", "mic_bksp": "dismiss"},
     "dialog": {"kbd_text": "choose", "kbd_move": "choose", "ble_kbd": "choose",
                "desk_kbd": "choose", "trackball": "choose", "gamepad": "choose"},
     "text_view": {"touch": "scroll"},
 }
 # Not cells, because the engine's contract (docs/app_api_v1.md) defines no
-# such gesture: a dialog's Esc, B or Mic take its first button (Back's
+# such gesture: a dialog's Esc, B or Mic+Backspace take its first button (Back's
 # order), and a text view's keys, pad and trackball step it as a stop.
 
 NOT_CELLS = set()
@@ -449,7 +449,7 @@ class Rig:
             shutil.copytree(built[row], os.path.join(root, "matrix_c.moy"))
         self.ws = ws = host_app.build_workstation(root)
         # A board's inputs as the hints know them, the T-Deck's and the
-        # host's: the Mic key's tap is a field's Cancel where the T-Deck
+        # host's: Mic+Backspace is a field's Cancel where the T-Deck
         # keyboard is the input in use.
         ws.use_inputs((("kbd", "tdeck"), ("ball", "tdeck"), ("ble", "keys"),
                        ("local", "keys"), ("touch", "touch")))
@@ -555,6 +555,13 @@ class Rig:
         self.kbd_bus.frames = [_matrix(*keys, mic=mic)]
         self.frames(1)
         self.kbd_bus.frames = [bytes(5)]
+        self.frames(2)
+
+    def kbd_mic_backspace(self):
+        """Mic held on the matrix and Backspace pressed under it."""
+        self.kbd_bus.frames = [_matrix(mic=True), _matrix("\b", mic=True),
+                               _matrix(mic=True), bytes(5)]
+        self.frames(4)
         self.frames(2)
 
     def ble_key(self, usage):
@@ -700,11 +707,11 @@ def gesture(rig, col, what):
             rig.desk_type(TYPED)
         rig.drv.escape()
         rig.frames(3)
-    elif col == "mic":
+    elif col == "mic_bksp":
         if what == "cancel":
             rig.kbd_key("\r")
             rig.desk_type(TYPED)
-        rig.kbd_key(mic=True)
+        rig.kbd_mic_backspace()
 
 
 def effect(what, before, after):

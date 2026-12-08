@@ -16,23 +16,44 @@
 // ring's memory comes from the caller's `alloc` at moy_term_new and resize
 // (PSRAM on a board), nothing else is kept.
 //
-// WHAT IT READS. Text as UTF-8 (a malformed sequence is U+FFFD); `\n` is a
-// new line at column 0, as a tty's output processing makes it; `\r`, `\b`,
-// `\t` (the next stop of eight); a write past the last column wraps at the
-// next character. Escapes, `ESC [` with its parameters:
+// WHAT IT READS: what xterm-256color's terminfo writes, the terminal the SSH
+// client asks a remote for (native/moy_ssh), but its queries (u7, which
+// wants a reply the grid has no way to send) and the mouse. Text as UTF-8 (a
+// malformed sequence is U+FFFD); `\n` is a new line at column 0, as a tty's
+// output processing makes it, or with LNM off (CSI 20 l: the ssh app's, whose
+// remote's pty did that already) a move down that keeps the column; `\r`,
+// `\b`, `\t` (the next stop of eight); a write past the last column wraps at
+// the next character. Escapes, `ESC [` with its parameters:
 //   A B C D E F G d H f   the cursor up, down, right, left, to a line's start
-//                         below or above, to a column, a row, a place
+//   a e ` I Z             below or above, to a column, a row, a place; right,
+//                         down, to a column, tab stops forward and back
 //   J (0 1 2 3)           erase below, above, the screen, the scrollback
 //   K (0 1 2)             erase right, left, the line
+//   r                     the scroll region, rows T;B (none: the screen), the
+//                         cursor home: a line feed at its bottom turns its
+//                         rows in place, and only the whole main screen's
+//                         top line joins the scrollback
+//   L M S T               lines in or out at the cursor within the region,
+//                         the region up or down
+//   @ P X b               blanks in, cells out, cells blank at the cursor;
+//                         the last character again (REP)
 //   m                     SGR: 0 reset, 2 dim, 22 normal, 7 reverse, 27 not,
 //                         30-37 and 90-97 the ink, 39 the default, 38;5;N
-//                         its first sixteen, 38;2;R;G;B the nearest base
-//                         colour; 48;2;R;G;B and 48;5;N (N < 16: that base
-//                         colour) the ground, 49 none; the rest (bold,
-//                         40-47) are read and drop
+//                         its first sixteen and past them the nearest base
+//                         colour, 38;2;R;G;B the nearest base colour;
+//                         48;2;R;G;B and 48;5;N the ground the same way
+//                         (N < 16: that base colour), 49 none; the rest
+//                         (bold, 40-47) are read and drop
+//   4 h / l, 20 h / l     insert mode (a character pushes the line right),
+//                         LNM
 //   s u, ESC 7 ESC 8      the cursor saved and restored
-//   ? 25 h / l            the cursor shown and hidden
-// and ESC D (index), ESC E (next line), ESC M (up a row), ESC c (reset).
+//   ? 25, ? 7 h / l       the cursor shown and hidden, autowrap
+//   ? 1049 (1047, 47)     the alternate screen: the main screen's rows and
+//                         cursor kept until it goes, all its rows shown, no
+//                         scrollback
+// and ESC D (index), ESC E (next line), ESC M (up a row, the region turning
+// at its top), ESC ( 0 and ESC ( B (DEC line drawing in and out), ESC c
+// (reset: the main screen, no region, the modes as made, LNM as it was).
 // Anything else is read whole and ignored.
 //
 // THE VIEW. The lines a view shows are the scrollback and the screen down to

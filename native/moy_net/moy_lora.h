@@ -6,16 +6,17 @@
 // catch, the windows timed here in C.
 //
 // THE RADIO is the board's `[hardware]` lora row (MOY_API_LORA,
-// MOY_HW_LORA_RST/_BUSY/_IRQ), an SX1262 on SPI2, one of two shapes:
-// - the T-Deck's rides the panel's bus with CS MOY_HW_SPI2_RADIO_CS, the bus
+// its rst, busy and irq, the board profile's pins), an SX1262 on SPI2, one of
+// two shapes:
+// - the T-Deck's rides the panel's bus with CS the spi2 row's radio_cs, the bus
 //   the flush holds for most of every frame. Every radio transaction runs in
 //   the flush's band gaps (moy_flush_gate_take/_give,
 //   native/moy_flush/moy_flush.h): the feeder stops queuing bands while a
 //   transaction waits, lets the bands in flight finish, steps aside, and takes
 //   the bus back;
-// - the Zero's (a Wio-SX1262) names its own bus (MOY_HW_LORA_SCK/_MISO/_MOSI/
-//   _CS): the driver brings SPI2 up at the open and frees it at the close,
-//   with no gate, and drives the module's receive switch (MOY_HW_LORA_RXEN)
+// - the Zero's (a Wio-SX1262) names its own bus (the lora row's sck, miso,
+//   mosi and cs): the driver brings SPI2 up at the open and frees it at the close,
+//   with no gate, and drives the module's receive switch (the lora row's rxen)
 //   on while it listens.
 // The SX1262 runs off its TCXO (DIO3, 1.8 V), DIO2 switching its RF path,
 // DC-DC, and DIO1 raising its interrupts, which wake the driver's task on

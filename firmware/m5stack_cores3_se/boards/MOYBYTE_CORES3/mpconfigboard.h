@@ -1,7 +1,8 @@
 // Moybyte M5Stack CoreS3 SE (mainline MicroPython). Board facts, plus the
-// MicroPython-level knobs sdkconfig cannot carry. The pins are board.toml's
-// [hardware] rows (MOY_HW_*); everything tuned at the IDF level lives in
-// sdkconfig.board beside this file. Where a knob is the T-Deck's for the T-Deck's
+// MicroPython-level knobs sdkconfig cannot carry. The pins and the values a
+// driver reads beside them are board.toml's [hardware] rows and [profile]
+// tables, the board profile read at boot (native/moy_kernel/moy_board.h);
+// everything tuned at the IDF level lives in sdkconfig.board beside this file. Where a knob is the T-Deck's for the T-Deck's
 // reason (the other 320x240 S3 handheld), its verdict is in that board's
 // mpconfigboard.h and is not repeated here.
 
@@ -38,11 +39,10 @@
 #define MOY_SERIAL_RING_BYTES               (32768)
 
 // The panel (native/moy_lcd): an ILI9342C on SPI2, landscape-native, its D/C
-// on the bus's MISO pad (the spi2 row names no tft_dc), at M5GFX's 40 MHz
-// write clock; the rails, its reset and its light are this board's own C
-// (native/moy_cores3: the AXP2101 and the AW9523).
+// on the bus's MISO pad (the spi2 row names no tft_dc), its write clock the
+// profile's (board.toml [profile.panel]); the rails, its reset and its light
+// are this board's own C (native/moy_cores3: the AXP2101 and the AW9523).
 #define MOY_LCD_PANEL_ILI9342               (1)
-#define MOY_LCD_PCLK_HZ                     (40 * 1000 * 1000)
 #define MOY_LCD_BOARD_HOOKS                 (1)
 
 // The kernel's recovery floor (native/moy_kernel): moy_lcd's entry points over
@@ -61,38 +61,14 @@
 #define MOY_BOOT_PLAY_FPS                   (60)
 #define MOY_VM_STOP                         (1)
 
-// The kernel's I2C bus (native/moy_kernel/moy_bus.h): the board's internal bus
-// (board.toml's i2c0 row), carrying the AXP2101 (0x34), the AW9523 (0x58), the
-// FT6336U (0x38), the Faces Gamepad3 (0x08, through the Faces Bottom3's
-// M-Bus), the AW88298 (0x36), the ES7210 (0x40) and the BM8563 (0x51).
-#define MOY_BUS_I2C_PORT                    (0)
-#define MOY_BUS_I2C_HZ                      (400000)
-
 #define MOY_INPUT_BLE                       (1)
 #define MICROPY_PY_BLUETOOTH                (0)
 // Input's drivers (native/moy_input/moy_input_task.c), passed on the input
 // task once a frame: the Gamepad3, gated by its IRQ (the i2c0 row's pad_int),
-// and the FT6336U, which reports in the panel's own landscape coordinates. Its
-// INT reaches the S3 only through the AW9523's INTN, so its reads are not gated.
+// and the FT6336U (board.toml's [profile.touch]).
 #define MOY_INPUT_TASK                      (1)
 #define MOY_INPUT_TASK_STACK                (2560)
 #define MOY_INPUT_PAD3                      (1)
-#define MOY_INPUT_TOUCH_KIND                (4)     // MOY_TOUCH_FT6X36
-#define MOY_INPUT_TOUCH_SWAP                (0)
-#define MOY_INPUT_TOUCH_FLIP_X              (0)
-#define MOY_INPUT_TOUCH_FLIP_Y              (0)
-#define MOY_INPUT_TOUCH_RAW_W               (320)
-#define MOY_INPUT_TOUCH_RAW_H               (240)
-
-// The speaker (native/moy_audio/moy_aud_out.c): the AW88298 amplifier on I2S1's
-// pins (board.toml's speaker row: BCK 34, WS 33, DOUT 13, and MCLK 0, which the
-// ES7210 microphone codec clocks from), set up over the bus; its rail is the
-// AXP2101's ALDO1 and its enable the AW9523's P0.2 (native/moy_cores3).
-// The AW88298's PLL locks on BCK and loses the lock on a fractional MCLK
-// divider's jitter (SYSST's PLLS flickering, no sound), so the divider is
-// whole: 160 MHz / 28 at 256 fs, 22,321 Hz mono.
-#define MOY_AUDIO_CODEC_AW88298             (1)
-#define MOY_AUDIO_MCLK_WHOLE                (1)
 
 #define MOY_GLASS_POOL_BYTES                (160 * 1024)
 

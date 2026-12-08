@@ -24,8 +24,9 @@ class HomeSearch:
         """A query being typed takes the keyboard."""
         return self.ws.search_typing
 
-    def cancel(self):
-        """Mic while a query is typed: the box closes, cleared."""
+    def back(self):
+        """Back while a query is typed (the T-Deck's Mic+Backspace): the box
+        closes, cleared."""
         if not self.ws.search_typing:
             return False
         self.ws.home.close_search(clear=True)

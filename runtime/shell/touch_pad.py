@@ -18,7 +18,9 @@ WHEN IT SHOWS. On a console whose declared inputs (`Workstation.use_inputs`)
 name a touch input, and no page pad of its own (the browser's, which draws
 its d-pad, A and B in the page and has multi-touch), while touch is the
 input in use or no key or pad has been pressed since boot. A key or pad
-press hides it; a touch brings it back (`Workstation.input_used`).
+press hides it; a touch brings it back (`Workstation.input_used`). A mouse
+moved keeps pause alone drawn, keys or not, so a fullscreen game can be
+left by the pointer (owner, 2026-12-07; `mouse_used`), until a touch.
 
 WHERE. A surface that shows a game places it every frame it draws the game
 (`place`): console mode's full-screen play in the letterbox bands
@@ -137,6 +139,7 @@ class TouchPad:
         self.ws = ws
         self.on = False             # wanted on this console now (`sync`)
         self.keys_seen = False      # a key or pad pressed since boot
+        self.mouse = False          # a mouse moved since the last touch: pause alone shows
         self.fits = False           # the last place holds it at a finger's size
         self.grab = G_NONE          # what the primary finger holds
         self._sec = [0, 0, 0, 0, 0]     # the contact id holding each control (G_*), 0 none
@@ -151,6 +154,7 @@ class TouchPad:
         self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
+        self._asked = -9            # frames_drawn when a surface last drew a game (`place`)
         self._released = -9         # frames_drawn when `release` gave its faces back
         self._paints = 0            # paints since a change: one per retained buffer
         self._moved = -99           # frames_drawn when what it shows last changed
@@ -195,11 +199,21 @@ class TouchPad:
         hides the pad, a touch shows it again."""
         if kind == "keys" or kind == "tdeck" or kind == "pad":
             self.keys_seen = True
+        elif kind == "touch":
+            self.mouse = False
         self.sync()
+
+    def mouse_used(self):
+        """A mouse moved (`InputRouter.handle_pointer`): pause shows beside
+        a game, alone, whatever keys come (`buttons`)."""
+        if not self.mouse:
+            self.mouse = True
+            self.sync()
 
     def sync(self):
         """Wanted or not as the inputs say, the change applied once."""
-        on = self.available() and (_ui.input_kind() == "touch" or not self.keys_seen)
+        on = ((self.available() and (_ui.input_kind() == "touch" or not self.keys_seen))
+              or (self.mouse and not self.ws.soft_keyboard))
         if on == self.on:
             return
         self.on = on
@@ -207,7 +221,8 @@ class TouchPad:
         self._paints = 0
         self._moved = self.ws.frame_state.frames_drawn
         self._key[0] = 0
-        self.ws.mark_dirty()
+        if self.ws.frame_state.frames_drawn - self._asked <= 1:
+            self.ws.mark_dirty()    # a game shows: the pad comes or goes beside it
 
     def shows(self):
         """Whether it stood on the glass in the last frame drawn."""
@@ -276,7 +291,9 @@ class TouchPad:
     def buttons(self):
         """Whether the game beside it has buttons to press: False for a cart
         whose `input` hint names its inputs without "buttons", which gets
-        pause alone."""
+        pause alone, as a mouse does (`mouse_used`)."""
+        if self.mouse and _ui.input_kind() != "touch":
+            return False
         cart = self.ws.cart
         hint = cart.get("input") if cart else None
         return not hint or "buttons" in hint
@@ -286,6 +303,7 @@ class TouchPad:
         (gx, gy, gw, gh) inside the area (ax, ay, aw, ah), or in a ROW that
         area is (the game rect unused). `bg` is the colour under it. True
         when the pad shows there."""
+        self._asked = self.ws.frame_state.frames_drawn
         if not self.on or self._released == self.ws.frame_state.frames_drawn:
             return False
         k = self._key

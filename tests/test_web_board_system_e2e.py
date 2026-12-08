@@ -7,8 +7,10 @@ board's VM runs (runtime/carts/moy_sync.py's SystemReceiver). So a theme named
 through Appearance and a badge earned by opening a cart land in the twin's
 system/settings (the badges as the achievements process's row) beside its carts, and the next page load --
 a fresh profile, since board mode keeps nothing in the browser -- comes back
-on them. The keys the board keeps for itself never reach the page and are
-never moved. A twin flashed before the root (--no-system) is sent no system
+on them. The twin is a Zero's (no `--update glass`), which keeps every key
+its page sets and sends them back, its consent records and LOCAL settings
+among them (moy_sync.key_class's `headless`); its BOARD keys never reach the
+page, and none is moved. A twin flashed before the root (--no-system) is sent no system
 batch at all.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_board_system_e2e.py
@@ -29,6 +31,7 @@ import pytest
 import web_e2e
 from web_e2e import RUNNER, ROOT
 from runtime.moy_carts import parse_settings, settings_text  # noqa: E402
+from runtime import moy_sync  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("MOYBYTE_WEB_E2E"),
@@ -126,8 +129,9 @@ def test_the_theme_and_badges_a_page_picks_live_on_the_board(tmp_path):
         assert "first_open" in back["ach"], back
         assert "/moy/carts/moybyte.star_catcher.moy" in back["mru"], back
         for key in BOARD_ROWS:
-            assert key not in back["keys"], \
-                "the page was sent the board's %s" % key
+            kept = moy_sync.key_class(key, headless=True) == moy_sync.BOARD
+            assert (key in back["keys"]) != kept, \
+                "the page was %ssent the board's %s" % ("" if kept else "not ", key)
     finally:
         server.terminate()
         server.wait(timeout=10)

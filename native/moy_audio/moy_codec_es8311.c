@@ -7,10 +7,10 @@
 #include "moy_aud.h"            // MOY_ON_BOARD
 
 #if MOY_ON_BOARD
-#include "py/mpconfig.h"        // the board's MOY_AUDIO_CODEC_ES8311
+#include "py/mpconfig.h"        // MOY_HAS_SPEAKER_BCK: the board has a speaker
 #endif
 
-#if MOY_ON_BOARD && MOY_AUDIO_CODEC_ES8311
+#if MOY_ON_BOARD && defined(MOY_HAS_SPEAKER_BCK)
 
 #include <stddef.h>
 

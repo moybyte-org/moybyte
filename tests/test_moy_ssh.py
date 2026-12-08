@@ -65,7 +65,7 @@ def _cflags():
             "-I" + TTY, "-I" + os.path.join(native, "moy_net"),
             "-I" + os.path.join(native, "moy_sh"), "-I" + os.path.join(native, "moy_store"),
             "-I" + os.path.join(native, "moy_kernel"),
-            "-DDROPBEAR_SERVER", "-DLOCALOPTIONS_H_EXISTS", "-DLTC_SOURCE",
+            "-DDROPBEAR_SERVER", "-DDROPBEAR_CLIENT", "-DLOCALOPTIONS_H_EXISTS", "-DLTC_SOURCE",
             "-D_GNU_SOURCE", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0"]
 
 
@@ -81,7 +81,8 @@ def _build(out, face=()):
     srcs = [os.path.join(d, f) for top in ("src", "libtommath", "libtomcrypt")
             for d, _dirs, files in os.walk(os.path.join(DB, top))
             for f in files if f.endswith(".c")]
-    srcs += [os.path.join(MOD, f) for f in ("moy_ssh.c", "moy_ssh_run.c", "host/ssh_main.c")]
+    srcs += [os.path.join(MOD, f)
+             for f in ("moy_ssh.c", "moy_ssh_run.c", "moy_ssh_cli.c", "host/ssh_main.c")]
     srcs += [os.path.join(TTY, f) for f in TTY_SOURCES]
     flags = _cflags()
     objs, procs = [], []
@@ -962,3 +963,255 @@ def test_the_consoles_fingerprint_is_the_one_ssh_sees(harness, monkeypatch):
     seen = subprocess.run(["ssh-keygen", "-lf", "-"], input=scan.stdout,
                           capture_output=True, timeout=30).stdout.decode()
     assert mine and mine.startswith("SHA256:") and mine in seen, (mine, seen)
+
+
+# -- the client (moy_ssh.h, THE CLIENT; #21) --------------------------------------
+#
+# A second harness is the client: its `cli` line starts a session to the
+# module's server, `clisend` types a line into it, and the log carries what
+# the remote printed ("CLI out", hex) and the session's end ("CLI end").
+
+@pytest.fixture(scope="module")
+def client(built):
+    out, exe = built
+    h = serve(exe, out / "client")
+    yield h
+    end(h)
+
+
+def cli_send(h, line):
+    h["server"].stdin.write(line.encode() + b"\n")
+    h["server"].stdin.flush()
+
+
+def cli_log_of(h):
+    with open(h["log"].name) as f:
+        return f.read()
+
+
+def cli_out(h):
+    """What the client's sessions printed so far, decoded."""
+    hexes = [line[8:] for line in cli_log_of(h).split("\n") if line.startswith("CLI out ")]
+    return b"".join(bytes.fromhex(x) for x in hexes).decode(errors="replace")
+
+
+def cli_until(fn, what, wait=20.0):
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.05)
+    raise AssertionError(what)
+
+
+def cli_session(h, server, password):
+    """A client session to `server` started; the count of ends before it."""
+    ends = cli_log_of(h).count("CLI end ")
+    assert say(h, "cli %d %s" % (server["port"], password), "CLI start") == "CLI start 0"
+    return ends
+
+
+def cli_ended(h, ends):
+    """The line of the session's end after `ends` earlier ones."""
+    cli_until(lambda: cli_log_of(h).count("CLI end ") > ends, "the client's session never ended")
+    text = cli_log_of(h)
+    return text[text.rindex("CLI end "):].split("\n", 1)[0]
+
+
+def test_the_client_signs_in_runs_a_shell_and_keeps_the_host_s_key(client, harness):
+    known = client["system"] / "known_hosts"
+    if known.exists():
+        known.unlink()
+    seen = cli_out(client).count("kept in known_hosts")
+    ends = cli_session(client, harness, PASSWORD)
+    cli_until(lambda: cli_out(client).count("kept in known_hosts") > seen, "no host key note")
+    cli_send(client, "clisend echo moy$((40+2))moy")
+    cli_until(lambda: "moy42moy" in cli_out(client), "the remote shell's output never came")
+    cli_send(client, "clisend exit")
+    assert "status=0" in cli_ended(client, ends)
+    line = known.read_text().strip()
+    assert line.startswith("127.0.0.1 %d SHA256:" % harness["port"]), line
+    # a second session finds the key it kept, and says nothing of it
+    ends = cli_session(client, harness, PASSWORD)
+    cli_send(client, "clisend echo again$((1+1))")
+    cli_until(lambda: "again2" in cli_out(client), "the second session's output never came")
+    cli_send(client, "clisend exit")
+    cli_ended(client, ends)
+    assert cli_out(client).count("kept in known_hosts") == seen + 1
+    assert known.read_text().strip() == line
+
+
+def test_a_host_whose_key_changed_is_refused_before_the_password(client, harness):
+    known = client["system"] / "known_hosts"
+    # behind another host's line, so the message must name the right one
+    known.write_text("10.0.0.9 22 SHA256:%s\n127.0.0.1 %d SHA256:%s\n"
+                     % ("B" * 43, harness["port"], "A" * 43))
+    ends = cli_session(client, harness, PASSWORD)
+    line = cli_ended(client, ends)
+    assert "changed" in line, line
+    assert "delete line 2 of /etc/known_hosts" in line, line
+    known.unlink()
+
+
+def test_a_wrong_password_ends_the_client_s_session_saying_so(client, harness):
+    ends = cli_session(client, harness, "not-" + PASSWORD)
+    line = cli_ended(client, ends)
+    assert "refused the password" in line, line
+
+
+def test_a_connection_in_is_closed_while_the_client_s_session_runs(client, harness):
+    ends = cli_session(client, harness, PASSWORD)
+    cli_send(client, "clisend echo up$((2+2))")
+    cli_until(lambda: "up4" in cli_out(client), "the session never came up")
+    r = ssh(client, PASSWORD, "moy@127.0.0.1", "true")
+    assert r.returncode != 0
+    cli_send(client, "clisend exit")
+    cli_ended(client, ends)
+    r = ssh(client, PASSWORD, "moy@127.0.0.1", "true")
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.fixture
+def web_closed(client):
+    """The client's web face closed at the test's end, passed or failed: the
+    harness answers a second `webshell` with nothing while one is open, so a
+    face left behind would fail every test after it."""
+    yield
+    cli_send(client, "noweb")
+
+
+def web_out(h):
+    """What the `webshell` face sent so far, its escapes dropped."""
+    hexes = [line[8:] for line in cli_log_of(h).split("\n") if line.startswith("WEB out ")]
+    text = b"".join(bytes.fromhex(x) for x in hexes).decode(errors="replace")
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+
+
+def test_the_ssh_command_signs_in_through_its_app_and_lets_the_radio_go(client, harness, web_closed):
+    """The shell's `ssh` (native/moy_sh/moy_sh_ssh.c) in a web face, typed as
+    a terminal does: the password asked unseen, the remote's shell in front
+    of the face as the ssh app, its end said until a key closes the app, and
+    the radio held from the command to the app's close (the stand-in
+    network's /.radio, native/moy_sh/host/net_fake.c)."""
+    radio = client["out"] / "tree" / ".radio"
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+    cli_until(lambda: "moy@127.0.0.1's password: " in web_out(client), "no password asked")
+    cli_send(client, "webtype " + PASSWORD)
+    cli_send(client, "webtype echo remote-$((6*7))")
+    cli_until(lambda: "remote-42" in web_out(client), "the remote's shell never answered")
+    assert PASSWORD not in web_out(client)
+    assert radio.read_text().strip() == "1"
+    cli_send(client, "webtype exit")
+    cli_until(lambda: "a key closes this]" in web_out(client), "the session's end never showed")
+    assert radio.read_text().strip() == "1"
+    cli_send(client, "webkey 20")
+    # the app's close lets the radio go; a key typed before it reaches the app
+    cli_until(lambda: radio.read_text().strip() == "0", "the radio was never let go")
+    cli_send(client, "webtype echo back-$((1+1))")
+    cli_until(lambda: "back-2" in web_out(client), "the face's shell never came back")
+    assert say(client, "noweb", "NOWEB") == "NOWEB"
+
+
+def test_the_ssh_command_s_wrong_password_is_said_on_the_app_s_screen(client, harness, web_closed):
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    seen = web_out(client).count("refused the password")
+    cli_send(client, "webtype ssh moy@127.0.0.1:%d" % harness["port"])
+    cli_until(lambda: web_out(client).count("password: ") > 0, "no password asked")
+    cli_send(client, "webtype not-" + PASSWORD)
+    cli_until(lambda: web_out(client).count("refused the password") > seen,
+              "the refusal never showed")
+    cli_send(client, "webkey 20")
+    assert say(client, "noweb", "NOWEB") == "NOWEB"
+
+
+def test_the_ssh_app_s_tilde_dot_ends_its_session_here(client, harness, web_closed):
+    """`~.` after an Enter, a key at a time, ends the session on the console's
+    side (Dropbear's escape), whatever the remote is doing."""
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+    cli_until(lambda: "password: " in web_out(client), "no password asked")
+    cli_send(client, "webtype " + PASSWORD)
+    cli_send(client, "webtype echo tilde-$((3*3))")
+    cli_until(lambda: "tilde-9" in web_out(client), "the remote's shell never answered")
+    for key in ("0d", "7e", "2e"):
+        time.sleep(0.3)
+        cli_send(client, "webkey " + key)
+    cli_until(lambda: "exited: Terminated" in web_out(client), "~. never ended the session")
+    cli_send(client, "webkey 20")
+    assert say(client, "noweb", "NOWEB") == "NOWEB"
+
+
+def test_a_face_that_ends_mid_session_leaves_the_next_ssh_its_own(client, harness, web_closed):
+    """The face ending closes the app with its session running (the client
+    stopped); the next face's `ssh` gets a session of its own, not the last
+    one's end, and the radio goes back to none at each app's close."""
+    radio = client["out"] / "tree" / ".radio"
+    for word in ("first", "second"):
+        assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+        cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+        before = len(web_out(client))
+        cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+        cli_until(lambda: "password: " in web_out(client)[before:], "no password asked")
+        cli_send(client, "webtype " + PASSWORD)
+        cli_send(client, "webtype echo %s-$((5+5))" % word)
+        cli_until(lambda: "%s-10" % word in web_out(client)[before:],
+                  "the %s session never answered" % word)
+        assert "a key closes this" not in web_out(client)[before:]
+        assert say(client, "noweb", "NOWEB") == "NOWEB"
+        cli_until(lambda: radio.read_text().strip() == "0", "the radio was never let go")
+
+
+
+def face_rows(h):
+    """The rows a full-screen app shows through the face, each its last
+    write (the face sends a changed row as `ESC [ ROW ;1H ... ESC [0m ESC [K`)."""
+    hexes = [line[8:] for line in cli_log_of(h).split("\n") if line.startswith("WEB out ")]
+    text = b"".join(bytes.fromhex(x) for x in hexes).decode(errors="replace")
+    text = text[text.rfind("\x1b[?1049h"):]
+    rows = {}
+    for row, body in re.findall(r"\x1b\[(\d+);1H(.*?)\x1b\[0m\x1b\[K", text, re.S):
+        rows[int(row)] = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", body)
+    return rows
+
+
+def test_a_remote_s_scroll_region_turns_inside_the_ssh_app(client, harness, web_closed):
+    """The remote's escapes reach the app's grid (native/moy_sh/moy_term.c):
+    a line feed at a scroll region's bottom turns the region's rows, the row
+    above it stays, and the prompt comes back at the region's last row."""
+    assert say(client, "webshell", "WEBSHELL") == "WEBSHELL 0"
+    cli_until(lambda: "$ " in web_out(client), "the face's shell never prompted")
+    cli_send(client, "webtype ssh -p %d moy@127.0.0.1" % harness["port"])
+    cli_until(lambda: "password: " in web_out(client), "no password asked")
+    cli_send(client, "webtype " + PASSWORD)
+    cli_send(client, "webtype echo in-$((2*3))")
+    cli_until(lambda: "in-6" in web_out(client), "the remote's shell never answered")
+    cli_send(client, r"webtype printf '\033[2J\033[Htop\033[2;4r\033[2;1Hr2\033[3;1Hr3"
+                     r"\033[4;1Hr4\n'")
+    want = {1: "top", 2: "r3", 3: "r4"}
+
+    def turned():
+        rows = face_rows(client)
+        return all(rows.get(r) == v for r, v in want.items()) and \
+            rows.get(4, "").startswith("files$")
+    cli_until(turned, "the region never turned")
+    cli_send(client, "webtype exit")
+    cli_until(lambda: "a key closes this]" in web_out(client), "the session's end never showed")
+    cli_send(client, "webkey 20")
+
+
+
+def test_a_board_that_builds_the_client_links_it():
+    """The shell reaches the client only weakly (moy_sh_ssh.c), and a weak
+    reference pulls no member out of a static archive: the T-Deck's first
+    image with the client compiled linked none of it. Where moy_ssh's cmake
+    builds moy_ssh_cli.c it pulls the object in with -u."""
+    with open(os.path.join(MOD, "micropython.cmake"), encoding="utf-8") as f:
+        cmake = f.read()
+    gate = cmake.split("if(MOY_SSH_CLIENT)")
+    assert "moy_ssh_cli.c" in gate[1].split("endif()")[0]
+    assert any('"-Wl,-u,moy_ssh_cli_start"' in g.split("endif()")[0] for g in gate[1:])

@@ -1393,7 +1393,7 @@ print("DRIVER_DONE")
 '''
 
 INPUT_TRACE = """\
-names left,right,up,down,a,b,run,home,x,y,stop,save,share,select,start,full
+names left,right,up,down,a,b,run,home,x,y,stop,save,share,select,start,full,l,r
 host left,right,up,down,a,b,run,home
 refuse VALUE ok VALUE
 sources 6.1.1 6.2.1 6.3.1

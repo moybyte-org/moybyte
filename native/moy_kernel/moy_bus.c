@@ -5,20 +5,18 @@
 #include "moy_bus.h"
 
 #ifdef MOY_ON_BOARD
-#include "py/mpconfig.h"        // the board's MOY_BUS_I2C_* (mpconfigboard.h); its pins
-                                // are board.toml's i2c0 row (MOY_HW_I2C0_*)
+#include "py/mpconfig.h"        // MOY_HAS_I2C0_SDA: the board has the i2c0 row
 #endif
 
-#if defined(MOY_ON_BOARD) && defined(MOY_BUS_I2C_PORT)
+#if defined(MOY_ON_BOARD) && defined(MOY_HAS_I2C0_SDA)
 
 #include <stdbool.h>
 
 #include "driver/i2c.h"
-#include "freertos/FreeRTOS.h"
-#ifdef MOY_BUS_I2C_STRETCH_US
 #include "esp_clk_tree.h"
+#include "freertos/FreeRTOS.h"
 #include "hal/i2c_ll.h"
-#endif
+#include "moy_board.h"
 #include "freertos/semphr.h"
 
 typedef struct {
@@ -31,28 +29,37 @@ static uint8_t s_ndev;
 static bool s_up;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
+static i2c_port_t s_port;
+
+// The profile's bus (moy_board.h), read once: its port, clock and stretch,
+// its pins the i2c0 row's.
 static int bus_up(void) {
     if (s_up) {
         return MOY_BUS_OK;
     }
+    const moy_board_t *b = moy_board();
+    if (b->bus.port < 0) {
+        return MOY_BUS_NONE;
+    }
+    s_port = (i2c_port_t)b->bus.port;
     i2c_config_t conf = {
         .mode = I2C_MODE_MASTER,
-        .sda_io_num = MOY_HW_I2C0_SDA,
-        .scl_io_num = MOY_HW_I2C0_SCL,
+        .sda_io_num = moy_board_pin("i2c0", "sda"),
+        .scl_io_num = moy_board_pin("i2c0", "scl"),
         .sda_pullup_en = GPIO_PULLUP_ENABLE,
         .scl_pullup_en = GPIO_PULLUP_ENABLE,
-        .master.clk_speed = MOY_BUS_I2C_HZ,
+        .master.clk_speed = b->bus.hz,
     };
-    if (i2c_param_config(MOY_BUS_I2C_PORT, &conf) != ESP_OK) {
+    if (i2c_param_config(s_port, &conf) != ESP_OK) {
         return MOY_BUS_ERR;
     }
-    #ifdef MOY_BUS_I2C_STRETCH_US
-    uint32_t sclk = 0;
-    esp_clk_tree_src_get_freq_hz(I2C_CLK_SRC_DEFAULT, ESP_CLK_TREE_SRC_FREQ_PRECISION_APPROX, &sclk);
-    int to = i2c_ll_calculate_timeout_us_to_reg_val(sclk, MOY_BUS_I2C_STRETCH_US);
-    i2c_set_timeout(MOY_BUS_I2C_PORT, to > I2C_LL_MAX_TIMEOUT ? I2C_LL_MAX_TIMEOUT : to);
-    #endif
-    if (i2c_driver_install(MOY_BUS_I2C_PORT, I2C_MODE_MASTER, 0, 0, 0) != ESP_OK) {
+    if (b->bus.stretch_us != 0) {
+        uint32_t sclk = 0;
+        esp_clk_tree_src_get_freq_hz(I2C_CLK_SRC_DEFAULT, ESP_CLK_TREE_SRC_FREQ_PRECISION_APPROX, &sclk);
+        int to = i2c_ll_calculate_timeout_us_to_reg_val(sclk, b->bus.stretch_us);
+        i2c_set_timeout(s_port, to > I2C_LL_MAX_TIMEOUT ? I2C_LL_MAX_TIMEOUT : to);
+    }
+    if (i2c_driver_install(s_port, I2C_MODE_MASTER, 0, 0, 0) != ESP_OK) {
         return MOY_BUS_ERR;
     }
     s_up = true;
@@ -94,7 +101,7 @@ int moy_bus_write(uint8_t dev, const uint8_t *src, size_t n) {
     if (d == NULL) {
         return MOY_BUS_ERR;
     }
-    return i2c_master_write_to_device(MOY_BUS_I2C_PORT, d->addr, src, n, d->timeout)
+    return i2c_master_write_to_device(s_port, d->addr, src, n, d->timeout)
            == ESP_OK ? MOY_BUS_OK : MOY_BUS_ERR;
 }
 
@@ -103,7 +110,7 @@ int moy_bus_read(uint8_t dev, uint8_t *dst, size_t n) {
     if (d == NULL) {
         return MOY_BUS_ERR;
     }
-    return i2c_master_read_from_device(MOY_BUS_I2C_PORT, d->addr, dst, n, d->timeout)
+    return i2c_master_read_from_device(s_port, d->addr, dst, n, d->timeout)
            == ESP_OK ? MOY_BUS_OK : MOY_BUS_ERR;
 }
 
@@ -113,7 +120,7 @@ int moy_bus_write_read(uint8_t dev, const uint8_t *src, size_t n_src,
     if (d == NULL) {
         return MOY_BUS_ERR;
     }
-    return i2c_master_write_read_device(MOY_BUS_I2C_PORT, d->addr, src, n_src,
+    return i2c_master_write_read_device(s_port, d->addr, src, n_src,
                                         dst, n_dst, d->timeout)
            == ESP_OK ? MOY_BUS_OK : MOY_BUS_ERR;
 }

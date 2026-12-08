@@ -51,16 +51,14 @@ uint32_t moy_pad3_held(uint8_t raw, bool game, uint8_t *chorded) {
         if (down & PAD3_B) {
             chord |= bit_of("y");
         }
+        if (!game && (down & PAD3_LEFT)) {
+            chord |= bit_of("l");
+        }
+        if (!game && (down & PAD3_RIGHT)) {
+            chord |= bit_of("r");
+        }
     }
     return moy_pad3_buttons((uint8_t)~(down & ~*chorded)) | chord;
-}
-
-int moy_pad3_typed(uint8_t was, uint8_t raw, bool game, bool text) {
-    uint8_t down = (uint8_t)~raw, edge = (uint8_t)(was & ~raw);
-    if (game || !(down & PAD3_SELECT)) {
-        return 0;
-    }
-    return edge & PAD3_LEFT ? MOY_INPUT_TAB_KEY(-1, text) : edge & PAD3_RIGHT ? MOY_INPUT_TAB_KEY(1, text) : 0;
 }
 
 void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src) {
@@ -107,14 +105,9 @@ void moy_pad3_pass(moy_pad3_t *p, const moy_i2c_t *bus) {
         return;                         // the firmware's stale buffer, not eight buttons
     }
     if (raw != p->raw) {
-        uint8_t was = p->raw;
         p->raw = raw;
         moy_input_t *t = (moy_input_t *)p->table;
         moy_input_set_mask(t, p->src, moy_pad3_held(raw, moy_input_cart_keys(t), &p->chorded));
-        int key = moy_pad3_typed(was, raw, moy_input_cart_keys(t), moy_input_text_mode(t));
-        if (key) {
-            moy_input_key(t, p->src, key);
-        }
     }
 }
 

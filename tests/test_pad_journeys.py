@@ -31,7 +31,7 @@ class Pad:
         self.drv = host_app.ConsoleDriver(ws)
         self.pads = sim.Pads()
         self.frames(2)
-        sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
+        sim.pad_apply(self.drv, self.pads.events(True, set()))
         self.frames(2)
 
     def frames(self, n=1):
@@ -40,9 +40,9 @@ class Pad:
 
     def tap(self, *buttons, n=4):
         """Buttons pressed together for a frame, then let go."""
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(buttons), set()))
+        self.sim.pad_apply(self.drv, self.pads.events(True, set(buttons)))
         self.frames(1)
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
+        self.sim.pad_apply(self.drv, self.pads.events(True, set()))
         self.frames(n)
 
     def taps(self, button, k):
@@ -50,12 +50,8 @@ class Pad:
             self.tap(button)
 
     def shoulder(self, side, n=4):
-        """L (`side` "l") or R, as the page's pad sends them: their tab key."""
-        key = {ord("q") if side == "l" else ord("e")}
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(), key))
-        self.frames(1)
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
-        self.frames(n)
+        """L (`side` "l") or R, the pad's `l` and `r` buttons."""
+        self.tap(side, n=n)
 
     def until(self, button, done, most=20):
         """`button` tapped until `done()` holds; whether it came to."""
@@ -215,7 +211,7 @@ def test_notes_by_pad_names_no_letter_and_x_opens_a_notes_menu(handheld):
     assert not eng.s.menu
 
 
-def test_music_by_pad_y_is_the_player(handheld):
+def test_music_by_pad_its_player_button(handheld):
     from runtime import music_app
     p = handheld
     ws = p.ws
@@ -226,12 +222,12 @@ def test_music_by_pad_y_is_the_player(handheld):
     p.tap("a", n=6)                     # a station plays
     try:
         hints = _hints(eng)
-        assert ("more", "Player") in tuple(zip(hints[0::2], hints[1::2])), hints
         assert not _keyboard_letters(hints), hints
-        p.tap("y", n=6)
-        assert eng.s.view == "now", "Y opens the player"
-        p.tap("y", n=6)
-        assert eng.s.view != "now"
+        assert p.until("down", lambda: eng.focused_id() == "player", most=60), eng.focused_id()
+        p.tap("a", n=6)
+        assert eng.s.view == "now", "the strip's Player button opens the player"
+        p.tap("b", n=6)
+        assert eng.s.view != "now", "B is back to the list"
         assert p.until("b", lambda: ws.wm.input_kind() != "jukebox", most=4)
     finally:
         # the stream is the process's (`music_app.STREAM`), as it is the
@@ -385,12 +381,11 @@ def test_a_menu_under_a_pad_names_no_keyboard_key(handheld):
     assert all("\t" not in h for h in hints), hints
 
 
-def test_the_gamepad3s_tab_chord_in_a_field_presses_ctrl_pgup_and_pgdn():
+def test_the_gamepad3s_tab_chord_is_the_shoulders():
     from runtime import moy_input as mi
-    sel, left, right = 0xFF & ~0x40, 0xFF & ~0x40 & ~0x04, 0xFF & ~0x40 & ~0x08
-    ev = mi.CTRL << mi.MODS_AT
-    got = {mi.pad3_typed(sel, left, text=True), mi.pad3_typed(sel, right, text=True)}
-    assert got == {mi.KEY_PGUP | ev, mi.KEY_PGDN | ev}
+    left, right = 0xFF & ~0x40 & ~0x04, 0xFF & ~0x40 & ~0x08
+    assert set(mi.pad3_held(left)) == {"select", "l"}
+    assert set(mi.pad3_held(right)) == {"select", "r"}
 
 
 def test_y_opens_paints_more_in_a_desk_window(desk):
