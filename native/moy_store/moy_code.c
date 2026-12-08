@@ -1,6 +1,7 @@
 // The code area: its extents, its one writer, LittleFS's growth over it, and
 // the module that runs a compiled Python cart's code in place (moy_code.h).
 
+#include "moy_cold.h"
 #include "py/mpconfig.h"
 #if MICROPY_VFS_LFS2
 
@@ -24,6 +25,11 @@
 #define MOY_ENOENT 2
 
 static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 free
+// Every extent pinned since the reset: MicroPython's loader interns a name it
+// reads from mapped bytes in place, and a long constant becomes a str over
+// them, both for the rest of the boot (persistentcode.c, MICROPY_VFS_ROM). So
+// an extent that ran keeps its bytes until a reset, live or dropped.
+static uint32_t s_held[MOY_CODE_HELD];
 static uint32_t s_seq;                      // the highest seq seen, 0 before a walk
 
 // -- the walk -----------------------------------------------------------------
@@ -62,6 +68,21 @@ static bool pinned(uint32_t at) {
     return false;
 }
 
+static bool held(uint32_t at) {
+    for (int i = 0; i < MOY_CODE_HELD; i++) {
+        if (s_held[i] == at) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void moy_code_reset(void) {
+    memset(s_pins, 0, sizeof(s_pins));
+    memset(s_held, 0, sizeof(s_held));
+    s_seq = 0;
+}
+
 static uint32_t word_at(const area_t *a, uint32_t at) {
     uint32_t w;
     memcpy(&w, a->raw.map + at, 4);
@@ -86,7 +107,7 @@ static bool live(const area_t *a, uint32_t at) {
            && word_at(a, at + MOY_CODE_DEAD_AT) == 0xffffffffu;
 }
 
-// Each extent that holds its sectors -- live, or pinned whatever its state --
+// Each extent that holds its sectors -- live, or held whatever its state --
 // bottom up. A sector no such extent starts at is free; a dead extent's
 // sectors are walked one by one, since a later put may have taken part of it.
 static int walk(const area_t *a, int (*fn)(void *ctx, const moy_code_ext_t *x), void *ctx) {
@@ -95,8 +116,8 @@ static int walk(const area_t *a, int (*fn)(void *ctx, const moy_code_ext_t *x), 
         if (h != NULL && h->seq > s_seq) {
             s_seq = h->seq;
         }
-        if (h != NULL && (live(a, at) || pinned(at))) {
-            moy_code_ext_t x = { at, h, pinned(at) };
+        if (h != NULL && (live(a, at) || held(at))) {
+            moy_code_ext_t x = { at, h, pinned(at), held(at) };
             int rc = fn(ctx, &x);
             if (rc != 0) {
                 return rc;
@@ -118,7 +139,7 @@ static int each_live(void *ctx, const moy_code_ext_t *x) {
     each_t *e = ctx;
     area_t a;
     if (!area_of(&a) || !live(&a, x->at)) {
-        return 0;                           // a pinned dead one holds sectors, no code
+        return 0;                           // a held dead one holds sectors, no code
     }
     return e->fn(e->ctx, x);
 }
@@ -236,6 +257,16 @@ int moy_code_drop(uint32_t at) {
 int moy_code_pin(uint32_t at, bool on) {
     int rc = on ? -MOY_ENOMEM : 0;
     moy_store_lock();
+    if (on && !held(at)) {
+        int i = 0;
+        while (i < MOY_CODE_HELD && s_held[i] != 0u) {
+            i++;
+        }
+        if (i == MOY_CODE_HELD) {
+            goto out;                       // the bytes could not be kept: no pin
+        }
+        s_held[i] = at;
+    }
     for (int i = 0; i < MOY_CODE_PINS; i++) {
         if (on ? s_pins[i] == 0u : s_pins[i] == at) {
             s_pins[i] = on ? at : 0u;
@@ -243,6 +274,7 @@ int moy_code_pin(uint32_t at, bool on) {
             break;
         }
     }
+out:
     moy_store_unlock();
     return rc;
 }
@@ -273,6 +305,12 @@ uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
     return used < size ? size - used : 0;
 }
 
+static void drop_window(lfs2_t *l) {
+    l->lookahead.size = 0;
+    l->lookahead.next = 0;
+    l->lookahead.ckpoint = l->block_count;
+}
+
 bool moy_code_room(lfs2_t *l) {
     area_t a;
     if (!area_of(&a) || a.raw.lfs != l) {
@@ -284,8 +322,8 @@ bool moy_code_room(lfs2_t *l) {
         if (f.bottom > a.lo) {
             break;
         }
-        // an extent sits on the boundary: LittleFS takes it unless it runs
-        if (pinned(a.lo) || moy_code_drop(a.lo) != 0) {
+        // an extent sits on the boundary: LittleFS takes it unless it ran
+        if (held(a.lo) || moy_code_drop(a.lo) != 0) {
             return false;
         }
     }
@@ -293,7 +331,14 @@ bool moy_code_room(lfs2_t *l) {
     if (to > f.bottom) {
         to = f.bottom;
     }
-    return lfs2_fs_grow(l, to / MOY_CODE_SECTOR) == 0;
+    // The allocator forgets its window (littlefs's lfs2_alloc_drop), before
+    // the grow's own commit and after it: a call that ran out left it spent,
+    // and a window is reckoned against the old count. Between calls nothing is
+    // in flight but an open file's blocks, which the scan finds (mlist).
+    drop_window(l);
+    int rc = lfs2_fs_grow(l, to / MOY_CODE_SECTOR);
+    drop_window(l);
+    return rc == 0;
 }
 
 lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n) {
@@ -353,13 +398,13 @@ static int list_one(void *ctx, const moy_code_ext_t *x) {
         mp_obj_new_str(x->head->key, x->head->key_n),
         mp_obj_new_int_from_uint(x->head->sig),
         mp_obj_new_int_from_uint(x->head->seq),
-        mp_obj_new_bool(x->pinned),
+        mp_obj_new_bool(x->held),
     };
     mp_obj_list_append(MP_OBJ_FROM_PTR(ctx), mp_obj_new_tuple(7, t));
     return 0;
 }
 
-// entries() -> [(at, bytes, kind, key, sig, seq, pinned)], each live extent
+// entries() -> [(at, bytes, kind, key, sig, seq, held)], each live extent
 // bottom up.
 static mp_obj_t mod_entries(void) {
     mp_obj_t out = mp_obj_new_list(0, NULL);

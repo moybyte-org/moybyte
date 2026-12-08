@@ -1,5 +1,6 @@
 """Flash and the store on real media: the card as the cart store, a card
-transfer's memory, and a commit to internal flash under a running cart."""
+transfer's memory, a commit to internal flash under a running cart, and
+compiled code run in place from the code area."""
 
 import pytest
 
@@ -215,3 +216,53 @@ def test_a_card_transfer_takes_no_memory_of_its_own(board):
 def test_internal_flash_commits_under_a_running_cart(board):
     ms = internal_flash_commits_under_a_cart(board)
     print("\nlongest internal-flash commit under a cart: %d ms" % ms)
+
+
+# The code area (native/moy_store/code_area.md): compiled bytecode written into
+# an extent by the one writer and run where it lies, not copied into RAM.
+CODE_CHECK = "glass_area = 6 * 7\n"
+
+
+def code_runs_in_place(board):
+    """A compiled module put into the area as a ROMFS image, run from its
+    mapping: (read in place, its result). None when this board's store
+    predates the area (a store an older image formatted keeps none)."""
+    import base64
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    from tools.mpy_cart import MPY_CROSS
+    if board.pyval("__import__('moy_code').area()", strict=True) is None:
+        return None
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d) / "m.py"
+        src.write_text(CODE_CHECK)
+        subprocess.run([str(MPY_CROSS), "-o", str(src.with_suffix(".mpy")), str(src)],
+                       check=True)
+        mpy = base64.b64encode(src.with_suffix(".mpy").read_bytes()).decode()
+    board.pyexec('''
+import binascii, code_area, moy_code, vfs
+def _code_check(b=binascii.a2b_base64(%r)):
+    at = moy_code.put(moy_code.PYTHON, "glass.code_check", 1, code_area.romfs([("main.mpy", b)]))
+    moy_code.pin(at, True)
+    ns = {}
+    try:
+        rom = moy_code.run(vfs.VfsRom(moy_code.view(at)).open("main.mpy", "rb"), ns)
+    finally:
+        moy_code.pin(at, False)
+        moy_code.drop(at)
+    return rom, ns["glass_area"]
+ws._g["_code_check"] = _code_check
+''' % mpy, strict=True)
+    try:
+        return tuple(board.pyval("ws._g['_code_check']()", strict=True))
+    finally:
+        board.pyexec("del ws._g['_code_check']", strict=True)
+
+
+@needs("console", "code_area")
+def test_compiled_code_runs_in_place_from_the_code_area(board):
+    got = code_runs_in_place(board)
+    if got is None:
+        pytest.skip("this board's store predates the code area (an older image formatted it)")
+    assert got == (True, 42)

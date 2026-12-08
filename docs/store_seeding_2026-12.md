@@ -235,7 +235,7 @@ modules in `runtime/` with that pin's `mpy-cross`; the repository holds no
 and 11): the importer reads an `.mpy` in small pieces, and each costs more
 through the internal LittleFS. Two levers, neither needed for Junior to land:
 read each `.mpy` whole before the import, and the code area
-(`docs/code_area_2026-12.md`), where an installed cart's `.mpy` files lie in
+(`native/moy_store/code_area.md`), where an installed cart's `.mpy` files lie in
 mapped flash as a ROMFS image and their bytecode runs in place as frozen
 code runs. It answers §12's question 5 with no table change.
 
@@ -478,6 +478,6 @@ from `sys.modules`.
    could reach a handheld later with a layout of its own; is that wanted, or
    does Junior stay a desk app?
 5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #81): every tier runs its
-   installed code in place; `docs/code_area_2026-12.md` is the design.
+   installed code in place; `native/moy_store/code_area.md` is the design.
 6. **The other apps (§4.5).** All six, or only the big three (Storybook,
    Paint, Music), leaving Calc and Terminal frozen?

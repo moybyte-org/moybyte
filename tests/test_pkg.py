@@ -808,3 +808,48 @@ def test_pkg_install_through_the_shells_door(tmp_path):
     assert _role(ws, "pkg", "remove", "dm")[0] == 0
     assert app_keys.public(ws.carts_root, aid, "node") is None, "its keys go with it"
     assert _role(ws, "pkg", "frob")[0] == 2
+
+
+class _Code:
+    """code_area's writer as pkg reaches it, recording what it is asked."""
+
+    def __init__(self):
+        import code_area
+        self.wants = code_area.wants
+        self.calls = []
+
+    def install(self, cart):
+        self.calls.append(("install", cart["id"]))
+
+    def forget(self, cart):
+        self.calls.append(("forget", cart["id"]))
+
+
+def test_a_compiled_python_cart_lands_in_the_code_area_and_leaves_it(tmp_path, monkeypatch):
+    """native/moy_store/code_area.md section 2: the install writes a compiled
+    Python cart's code into the area once it has landed, and its removal
+    drops it; a cart of another kind is never handed to the area."""
+    code = _Code()
+    monkeypatch.setattr(pkg, "_code", code)
+    repo = Repo(BASE)
+    for cid, main in (("pc", "main.mpy"), ("src", "main.py")):
+        man = {"format": "moy-1", "title": cid, "runtime": "python", "main": main,
+               "id": cid}
+        repo.add(cid, runtime="python", files={"manifest.json": json.dumps(man).encode(),
+                                               main: b"M\x06\x00\x1f"})
+    inst, p, out, err = _pkg(tmp_path, repo)
+
+    def find(folder):
+        d = inst.root() + "/" + folder
+        if not os.path.isdir(d):
+            return None
+        with open(d + "/manifest.json") as f:
+            man = json.load(f)
+        return {"id": man["id"], "path": d, "main": man["main"], "runtime": man["runtime"]}
+    inst.find = find
+    inst.locked = lambda: False             # a console with no password set
+    assert done(p.install(["pc", "src"], yes=True)) == 0, err
+    assert code.calls == [("install", "pc")]
+    for _ in pkg.through(pkg.removed(inst, "pc.moy")):
+        pass
+    assert code.calls[-1] == ("forget", "pc")

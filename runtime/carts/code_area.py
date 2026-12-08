@@ -6,7 +6,7 @@
 #   install         a compiled cart's code written into the area: the one writer
 #   forget          a cart's extents dropped (its removal)
 #   run             a compiled Python cart's main run, in place where it can
-"""The code area's Python side (docs/code_area_2026-12.md, #81): a compiled
+"""The code area's Python side (native/moy_store/code_area.md, #81): a compiled
 Python cart's code installed into the flash the store's partition keeps past
 its LittleFS (native/moy_store/moy_code.h) and run from there in place.
 
@@ -22,8 +22,9 @@ runs main's bytecode where it lies, so only what the code builds takes the
 Python heap, as with frozen code; with no area (an older store, a board
 without one), no room, or on a host, main's bytes are read in and run from
 RAM, which is what importing an `.mpy` costs. A cart running pins its extent
-(`moy_code.pin`), so neither a later install nor the store's growth takes
-its sectors while its code may be called.
+(`moy_code.pin`), and the pin holds its sectors until the next reset, past
+the run: neither a later install nor the store's growth takes them while a
+name or string MicroPython read from them may still be in use (moy_code.h).
 """
 
 try:
@@ -159,7 +160,8 @@ def install(cart):
 
 
 def _evict():
-    """The oldest extent no running cart pins, dropped: True when one was."""
+    """The oldest extent not held (none that ran since the reset: its bytes
+    stay until then, moy_code.h), dropped: True when one was."""
     old = None
     for x in _code.entries():
         if not x[6] and (old is None or x[5] < old[5]):
@@ -202,7 +204,11 @@ def run(cart, ns):
         raise ImportError("this console runs no compiled Python cart")
     at = install(cart)
     if at is not None:
-        _code.pin(at, True)
+        try:
+            _code.pin(at, True)
+        except OSError:             # held extents fill the boot's table: RAM
+            at = None
+    if at is not None:
         try:
             main = _vfs.VfsRom(_code.view(at)).open(MAIN, "rb")
             _code.run(main, ns)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A Python cart compiled for the consoles' code area (#81,
-docs/code_area_2026-12.md): its main as `main.mpy`, the pinned MicroPython's
+native/moy_store/code_area.md): its main as `main.mpy`, the pinned MicroPython's
 bytecode, and with `--src` the source under `src/` to read, as a compiled
 wasm cart keeps its own. Without it the cart carries no text: a compiled
 cart's `src/` is read whole into RAM with the cart (moy_cat.c), which is the

@@ -1,4 +1,4 @@
-// The code area (docs/code_area_2026-12.md, #81): installed code, written
+// The code area (native/moy_store/code_area.md, #81): installed code, written
 // once at install time into the internal store's partition and run in place
 // from flash through the mapping the store already reads by.
 //
@@ -38,6 +38,17 @@
 #include <stdint.h>
 
 #include "lib/littlefs/lfs2.h"
+#ifdef MOY_STORE_MICROPYTHON
+#include "py/mpconfig.h"
+#endif
+
+// The area builds with MicroPython's LittleFS (moy_code.c); the store's
+// sanitizer and fuzz builds take littlefs bare, with no area to grow into.
+#if defined(MOY_STORE_MICROPYTHON) && MICROPY_VFS_LFS2
+#define MOY_CODE_AREA 1
+#else
+#define MOY_CODE_AREA 0
+#endif
 
 #define MOY_CODE_SECTOR   4096u
 #define MOY_CODE_MAGIC    0x43594f4du      // "MOYC", little-endian
@@ -48,6 +59,7 @@
 #define MOY_CODE_PAYLOAD  256u             // where the payload starts
 #define MOY_CODE_COMMITTED 0x0d0e0d0eu
 #define MOY_CODE_PINS     16               // extents running carts hold at once
+#define MOY_CODE_HELD     64               // extents run since the reset
 
 // The kinds of code an extent holds. Python's is a ROMFS image (MicroPython's
 // extmod/vfs_rom.c) of a compiled cart's .mpy files.
@@ -67,7 +79,8 @@ typedef struct {
 typedef struct {
     uint32_t at;                            // the extent's offset in the partition
     const moy_code_head_t *head;            // through the mapping
-    bool pinned;
+    bool pinned;                            // a running cart's
+    bool held;                              // run since the reset: its sectors stay
 } moy_code_ext_t;
 
 // The area as the store's volume has it: false when there is none (no
@@ -87,22 +100,30 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);
 
-// A running cart's hold on its extent: neither a put nor LittleFS's growth
-// takes a pinned extent's sectors, dead or live.
+// A running cart's hold on its extent. Pinning also holds it until the next
+// reset, unpinned and dropped alike: MicroPython keeps names and strings it
+// read from the mapped bytes for the whole boot, so neither a put nor
+// LittleFS's growth takes a held extent's sectors. -MP_ENOMEM when that many
+// extents are held already: the cart's code is then read into RAM instead.
 int moy_code_pin(uint32_t at, bool on);
+
+// Every pin and hold let go: the medium was mounted afresh (the host's
+// kvol_load; a board's reset clears them with its RAM).
+void moy_code_reset(void);
 
 // Whether `p..p+n` lies inside the area's mapping: the bytes stay put.
 bool moy_code_mapped(const void *p, size_t n);
 
+#if MOY_CODE_AREA
 // The kernel volume's blocks LittleFS may still take: its own free ones plus
-// the area's that no live or pinned extent holds. `used` is lfs2_fs_size's.
+// the area's that no live or held extent holds. `used` is lfs2_fs_size's.
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used);
 // ...and the volume's size as the store reports it: every block no live or
-// pinned extent holds.
+// held extent holds.
 uint32_t moy_code_size_blocks(lfs2_t *l);
 
 // Room for the kernel's LittleFS after a call answered NOSPC: grows it over
-// the area's free bottom, dropping unpinned extents in its way. True when it
+// the area's free bottom, dropping the unheld extents in its way. True when it
 // grew, and the call may be made again. False for any other instance.
 bool moy_code_room(lfs2_t *l);
 
@@ -113,6 +134,18 @@ bool moy_code_room(lfs2_t *l);
 lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n);
 int moy_lfs_sync(lfs2_t *l, lfs2_file_t *f);
 int moy_lfs_close(lfs2_t *l, lfs2_file_t *f);
+#else
+static inline uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
+    return used < l->block_count ? l->block_count - used : 0;
+}
+static inline bool moy_code_room(lfs2_t *l) {
+    (void)l;
+    return false;
+}
+#define moy_lfs_write lfs2_file_write
+#define moy_lfs_sync lfs2_file_sync
+#define moy_lfs_close lfs2_file_close
+#endif
 #define MOY_LFS_ROOM(l, call) __extension__({ int r_; \
     while ((r_ = (call)) == LFS2_ERR_NOSPC && moy_code_room(l)) { } r_; })
 

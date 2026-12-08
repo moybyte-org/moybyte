@@ -55,6 +55,8 @@ HAND_WRITTEN = {
     "moy_store": "the store's kv volume, journal and shelf: rows answer dicts and "
                  "call back into Python under nlr; every name is a `hand` row of "
                  "its face",
+    "moy_code": "runs a compiled cart's module body in the namespace Python hands "
+                "it, and answers memoryviews over the flash its code lies in",
     # -- memory and buffers the generator has no kind for ---------------------
     "moy_alloc": "answers memoryviews over heap_caps memory and frees by view; "
                  "board only; every name is a `hand` row of its face",

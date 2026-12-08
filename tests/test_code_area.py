@@ -1,11 +1,11 @@
-"""The code area (#81, docs/code_area_2026-12.md): installed code written once
+"""The code area (#81, native/moy_store/code_area.md): installed code written once
 into the store's partition past its LittleFS and run in place
 (native/moy_store/moy_code.h, runtime/carts/code_area.py).
 
 The area's C runs in the desktop MicroPython in the boards' model over the
 unix port's RAM medium, formatted short of its end as a board's new store
 is: the one writer's extents, their walk and drop, the pin, LittleFS growing
-over the area's free bottom (and over an extent nobody pins, never a pinned
+over the area's free bottom (and over an extent that never ran, never a held
 one) with every byte it wrote intact, the area's offsets surviving a reload,
 and a compiled cart's main run from the area in place and, without it, from
 RAM. CPython holds the parts that need no VM: the ROMFS image, the compiled
@@ -47,7 +47,7 @@ def _run(tmp_path, body):
     exe = require_unix_mp(board_model=True, why="the code area's C")
     script = tmp_path / "drive.py"
     script.write_text("import sys\nsys.path.insert(0, %r)\n" % runtime_tree() + body)
-    out = subprocess.run([exe, "-X", "heapsize=32m", str(script)],
+    out = subprocess.run([exe, "-X", "heapsize=64m", str(script)],
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stdout + out.stderr
     return [ln for ln in out.stdout.splitlines()]
@@ -123,7 +123,7 @@ print("STAT", os.statvfs("/kv")[2], moy_store.kvol()[2])
     assert "'pin'" in got["KEPT"] and "'top'" in got["KEPT"]
 
 
-def test_growth_takes_an_unpinned_extent_and_stops_at_a_pinned_one(tmp_path):
+def test_growth_takes_an_extent_that_never_ran_and_stops_at_a_held_one(tmp_path):
     out = _run(tmp_path, '''
 import moy_store, moy_code, os, vfs
 moy_store.kvol_load(None, 4090)            # six sectors of area
@@ -180,8 +180,7 @@ import code_area
 moy_store.kvol_load(None, 4095)            # one sector: one cart's extent at a time
 cart = {"id": "moybyte.c", "path": %r, "version": 1, "main": "main.mpy"}
 other = {"id": "moybyte.o", "path": %r, "version": 1, "main": "main.mpy"}
-r = code_area.run(other, {"add": 0})
-r.release()
+code_area.install(other)                   # installed, never run: the cache
 ns = {"add": 100}
 r = code_area.run(cart, ns)
 print("RUN", r.where, ns["ans"], [e[3] for e in moy_code.entries()])
@@ -189,6 +188,8 @@ print("AGAIN", code_area.install(cart) == r.at, code_area.installed(cart) == r.a
 cart["version"] = 2                         # a new version: a new extent, the old dropped
 print("NEW", code_area.install(other), [e[3] for e in moy_code.entries()])
 r.release()
+print("HELD", code_area.install(cart))      # the run's bytes stay until the reset
+moy_store.kvol_load(moy_store.kvol_image())
 at = code_area.install(cart)
 print("SWAP", [(e[3], e[0] == at) for e in moy_code.entries()])
 code_area.forget(cart)
@@ -201,7 +202,8 @@ print("NOAREA", moy_code.area(), r.where, ns["ans"])
     got = dict(ln.split(" ", 1) for ln in out)
     assert got["RUN"] == "area 142 ['moybyte.c']"   # the other's extent evicted for it
     assert got["AGAIN"] == "True True"
-    assert got["NEW"] == "None ['moybyte.c']"       # a pinned extent is never evicted
+    assert got["NEW"] == "None ['moybyte.c']"       # a running one is never evicted
+    assert got["HELD"] == "None"
     assert got["SWAP"] == "[('moybyte.c', True)]"
     assert got["FORGOT"] == "[]"
     assert got["NOAREA"] == "None ram 43"
@@ -248,12 +250,24 @@ def test_every_board_with_an_area_reads_its_code_in_place():
         assert hdrs, b
         for h in hdrs:
             assert re.search(r"#define\s+MICROPY_VFS_ROM\s+\(1\)", h.read_text()), h
-        csv = list(b.glob("boards/*/partitions*.csv"))
-        for c in csv:
-            for line in c.read_text().splitlines():
-                cells = [x.strip() for x in line.split(",")]
-                if cells[0] == "vfs":
-                    assert board_config.code_kib(b) * 1024 * 2 < int(cells[4], 16), c
+        for c in b.glob("boards/*/partitions*.csv"):
+            assert board_config.code_kib(b) * 1024 * 2 < _store_bytes(c), c
+
+
+def _store_bytes(csv):
+    """The "vfs" partition's size: its row's, or with none the tail past the
+    last row up to the flash's end, which MicroPython builds the vfs over."""
+    end = 0
+    for line in csv.read_text().splitlines():
+        cells = [x.strip() for x in line.split(",")]
+        if len(cells) < 5 or cells[0].startswith("#"):
+            continue
+        if cells[0] == "vfs":
+            return int(cells[4], 16)
+        end = max(end, int(cells[3], 16) + int(cells[4], 16))
+    mb = re.search(r"^CONFIG_ESPTOOLPY_FLASHSIZE_(\d+)MB=y",
+                   (csv.parent / "sdkconfig.board").read_text(), re.M)
+    return int(mb.group(1)) * 1024 * 1024 - end
 
 
 def test_the_website_install_and_the_kernel_format_draw_one_boundary():
@@ -268,3 +282,144 @@ def test_the_website_install_and_the_kernel_format_draw_one_boundary():
     assert store_image.lfs_blocks(928, 1024) == 672
     assert store_image.lfs_blocks(928, 0) == 928
     assert store_image.lfs_blocks(400, 1024) == 400      # the area never takes half
+
+
+def test_small_files_that_run_out_at_their_close_are_written_whole(tmp_path):
+    """A file under littlefs's inline size goes down in its directory's commit
+    at the close, so a full store runs out THERE, not in the write: the close
+    (sync) is made again once the area gave room, and every file reads back."""
+    out = _run(tmp_path, '''
+import moy_store, os, vfs
+moy_store.kvol_load(None, 8)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/d")
+for i in range(600):
+    with open("/kv/d/%d" % i, "wb") as f:
+        f.write(b"%05d" % i * 10)
+print("GREW", moy_store.kvol()[2])
+print("SAME", all(open("/kv/d/%d" % i, "rb").read() == b"%05d" % i * 10 for i in range(600)))
+for i in range(40):
+    os.mkdir("/kv/e%d" % i)
+print("DIRS", len([n for n in os.listdir("/kv") if n.startswith("e")]))
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert int(got["GREW"]) > 8
+    assert got["SAME"] == "True"
+    assert got["DIRS"] == "40"
+
+
+CUT = '''
+import moy_store, moy_code, os, vfs
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+with open("/kv/keep", "wb") as f:
+    f.write(b"kept")
+at = moy_code.put(moy_code.PYTHON, "c", 1, b"p" * 5000)
+img = bytearray(moy_store.kvol_image())
+vfs.umount("/kv")
+def ff(a, b):
+    img[a:b] = b"\\xff" * (b - a)
+STAGE
+moy_store.kvol_load(img)
+img = None
+vfs.mount(moy_store.KVfs(), "/kv")
+print("STORE", open("/kv/keep", "rb").read())
+print("ENT", moy_code.entries())
+again = moy_code.put(moy_code.PYTHON, "c", 1, b"q" * 5000)
+print("REUSED", again == at, bytes(moy_code.view(again)[:2]))
+'''
+
+# The stages a put goes through (moy_code_put): erase, payload, header, commit.
+STAGES = {
+    "erased": "ff(at, at + 8192)",
+    "payload partly down": "ff(at, at + 256); ff(at + 256 + 3000, at + 8192)",
+    "payload down, no header": "ff(at, at + 256)",
+    "header down, no commit": "ff(at + 128, at + 132)",
+    "torn header": "ff(at + 60, at + 128)",
+}
+
+
+@pytest.mark.parametrize("stage", sorted(STAGES))
+def test_a_put_cut_short_leaves_free_space_and_a_whole_store(tmp_path, stage):
+    out = _run(tmp_path, CUT.replace("STAGE", STAGES[stage]))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["STORE"] == "b'kept'"
+    assert got["ENT"] == "[]"
+    assert got["REUSED"] == "True b'qq'"
+
+
+def test_a_cart_updated_while_it_runs_keeps_its_old_code_until_it_stops(tmp_path):
+    mpy = _mpy(tmp_path)
+    cart = tmp_path / "c.moy"
+    cart.mkdir()
+    (cart / "main.mpy").write_bytes(mpy.read_bytes())
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+import code_area
+moy_store.kvol_load(None, 4093)            # three sectors
+cart = {"id": "moybyte.c", "path": %r, "version": 1, "main": "main.mpy"}
+ns = {"add": 100}
+old = code_area.run(cart, ns)
+cart["version"] = 2                         # the update lands while it runs
+new = code_area.install(cart)
+print("BOTH", new != old.at, [e[3] for e in moy_code.entries()])
+print("OLDCODE", ns["f"]())                 # the running code still reads its bytes
+filler = moy_code.put(moy_code.PYTHON, "other", 1, b"x")
+try:
+    moy_code.put(moy_code.PYTHON, "more", 1, b"x")
+    print("FULL", False)
+except OSError as e:
+    print("FULL", e.args[0])                # the old extent's sectors stay held
+old.release()                               # the run stops: its extent goes
+print("GONE", sorted(e[3] for e in moy_code.entries()))
+try:
+    moy_code.put(moy_code.PYTHON, "more", 1, b"x")
+    print("STILL", False)
+except OSError as e:
+    print("STILL", e.args[0])               # ...but its sectors stay held until a reset
+moy_store.kvol_load(moy_store.kvol_image())  # the host's reset: the same medium, mounted again
+print("RESET", moy_code.put(moy_code.PYTHON, "more", 1, b"x") > 0)
+''' % str(cart))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["BOTH"] == "True ['moybyte.c']"
+    assert got["OLDCODE"] == "42"
+    assert got["FULL"] == "28"
+    assert got["GONE"] == "['moybyte.c', 'other']"
+    assert got["STILL"] == "28"
+    assert got["RESET"] == "True"
+
+
+NAMES = '''
+zq_only_this_cart_names_it = 7
+keep["zq_a_key_the_shell_keeps"] = zq_only_this_cart_names_it
+'''
+
+
+def test_names_a_cart_interned_in_place_outlive_its_run(tmp_path):
+    """MicroPython's loader interns a name it reads from mapped bytes in place
+    (persistentcode.c's load_qstr), and the qstr pool is never freed: a name
+    the cart made new points into its extent for the rest of the boot, and a
+    dict the shell keeps holds it. So an extent that ran keeps its bytes until
+    a reset, dropped or not."""
+    mpy = _mpy(tmp_path, NAMES)
+    cart = tmp_path / "c.moy"
+    cart.mkdir()
+    (cart / "main.mpy").write_bytes(mpy.read_bytes())
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+import code_area
+moy_store.kvol_load(None, 4094)            # two sectors: one extent and one more
+cart = {"id": "moybyte.c", "path": %r, "version": 1, "main": "main.mpy"}
+keep = {}
+r = code_area.run(cart, {"keep": keep})
+r.release()
+code_area.forget(cart)
+for i in range(2):
+    try:
+        moy_code.put(moy_code.PYTHON, "over%%d" %% i, 1, b"\\x00" * 3000)
+    except OSError:
+        pass
+print("KEY", list(keep))
+''' % str(cart))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["KEY"] == "['zq_a_key_the_shell_keeps']"

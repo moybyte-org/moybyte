@@ -325,6 +325,7 @@ static int ram_load(const uint8_t *img, size_t n, uint32_t count) {
         memset(s_kv->ram, 0xff, cap);
         KL(kv_format(s_kv, count != 0u && count < MOY_KVFS_RAM_BLOCKS ? count : MOY_KVFS_RAM_BLOCKS));
     }
+    moy_code_reset();
     int rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
     s_kv->err = rc < 0 ? -rc : 0;
     return s_kv->err;

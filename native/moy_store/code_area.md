@@ -24,8 +24,8 @@ it, past the blocks LittleFS owns:
   free bottom (`lfs2_fs_grow`, a superblock commit) and is made again
   (`moy_code_room`, `MOY_LFS_ROOM`); a write that ran out part-way goes on
   from where it stopped. Data wins over code: an extent on the boundary that
-  no running cart pins is dropped for LittleFS, since its cart's folder still
-  holds the code. A pinned one stops the growth.
+  has not run since the reset is dropped for LittleFS, since its cart's folder
+  still holds the code. A held one (below) stops the growth.
 - **Code fills from the back**, in extents of whole 4 KB sectors. The two
   meet in the middle. The store reports every block no extent holds
   (`statvfs`, `moy_vol_room`), so a user sees the same storage as before.
@@ -66,16 +66,24 @@ the area is its headers, walked from the boundary up.
 `moy_code_put` is the one writer, under the store's lock: the highest free run
 that fits, erased, the payload, the header, the commit. A put cut short leaves
 free space, never an extent. A drop programs DEAD. A pin (a running cart's)
-keeps an extent's sectors from both a later put and LittleFS's growth, dead or
-alive. The writes stop the cache on both cores, as every store write to
+also holds the extent until the next reset: neither a later put nor
+LittleFS's growth takes a held extent's sectors, dead or alive. The hold
+outlives the run because MicroPython's loader keeps what it read in place for
+the whole boot: a name the code interns new is a qstr over the mapped bytes
+(`persistentcode.c`'s `load_qstr`) and a long constant a str over them, the
+qstr pool is never freed, and a dict the shell keeps may hold either. An
+extent rewritten under them would rename them
+(`test_names_a_cart_interned_in_place_outlive_its_run`). A dropped extent's
+sectors therefore come back at the reset, and an area that fills with held
+extents in one boot runs the next cart from RAM. The writes stop the cache on both cores, as every store write to
 internal flash does: the writer drains the panel feeder first (`kv_quiet`).
 
 **When it writes.** At install, and at a compiled cart's start when its code
 is not there yet (a cart copied in by a path that did not install it, or one
 whose extent LittleFS took): the start writes it and runs it. An update writes
 a new extent beside the running one, never over it, and drops the old once it
-is down; the old one's sectors stay pinned until its run ends. A full area
-drops the oldest unpinned extents until the new one fits; when nothing is left
+is down; the old one's sectors stay held until the reset. A full area
+drops the oldest extents not held until the new one fits; when nothing is left
 to drop, the cart runs from RAM. Removing a cart drops its extents
 (`code_area.forget`); one a removal path missed is found by nobody and taken
 by the next put that needs the room.
