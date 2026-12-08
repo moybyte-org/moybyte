@@ -64,7 +64,19 @@ chip changes.
   (`tools/store_image.py`), and, as the C3's only update, the merged image
   as it is, which keeps the store while the table stays. The slot grew by
   64 KB for the fast console (below; owner, 2026-11-26, at the store's
-  expense), and the flash that brings that table formats the store once.
+  expense) and by 256 KB for the apps' services (below; owner, 2026-12-07),
+  and the flash that brings each table formats the store once.
+- **It runs apps' services, and no carts** (owner, 2026-12-07, #81). It
+  takes moycore as its services part (board.toml's `part = "services"`,
+  `native/moycore/micropython.cmake`'s THE SERVICES PART): the Lua tier's
+  services, with moy_lua and moy_app, and no cart runtime, PICO-8 machine,
+  raster or glass, which a board with no screen never runs.
+  `tests/test_moycore_services.py` holds the part to what this board
+  compiles. The service host is the XIAO's (`device/zero_svc.py`), and
+  its budget is board.toml's `[services] ram_kib`; a service past it, or
+  one whose scripts the 64 KB Python heap cannot read, runs in the page
+  instead. Services load their scripts as source text; precompiled
+  chunks and a flash code area for them are #81.
 - **The browser console is not in its install** (owner, 2026-11-23): the
   add-on cart outgrew this store, so board.toml declares the console online
   (`[web] console = "online"`): the website's install lays down an empty

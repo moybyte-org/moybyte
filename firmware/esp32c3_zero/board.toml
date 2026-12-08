@@ -75,6 +75,14 @@ files = ["ssh_service.py"]
 why = "The SSH server's Python side, which zero_shell hands its console, as on the XIAO."
 
 [[modules.shared.group]]
+files = ["app_keys.py"]
+why = """
+Each app's own X25519 key pairs (`moybyte.key_make`, `key_shared`), which an
+app's service on this board asks the console for (device/zero_svc.py's
+console calls): Moy Mesh's node key, as on the XIAO. mbedTLS's Curve25519 is
+on for it (sdkconfig.board)."""
+
+[[modules.shared.group]]
 files = ["web_addon.py", "cart_index.py", "cart_unpack.py", "cart_files.py",
          "app_imports.py", "rsa_check.py"]
 why = """
@@ -114,6 +122,26 @@ The version ladder (moy_ota.FIRMWARE_VERSION, its label and board stamp) every
 board reports, and the updater zero_host constructs. With one app slot the
 updater's available() is False and /update names the install page
 (`cable`), which the update screen opens."""
+
+[[modules.device.group]]
+files = ["zero_svc.py"]
+why = """
+The apps' services this board runs (#81, owner 2026-12-07): an installed
+app's Lua service on moycore's services part, under its grant (moy_app), its
+window in the browser this board serves, as on the XIAO. A service whose
+scripts do not fit this board's 64 KB Python heap is refused with the reason
+and runs in the page."""
+
+[services]
+# The RAM this board gives the apps' services, every service's Lua state
+# summed (native/moycore/moycore_svc.h, THE BUDGET). Small: there is no
+# PSRAM, and a service's task stack, grant and handles come out of the same
+# internal heap the store host and a page's live socket use (#81 has the
+# numbers). It is a service's start (zero_svc.LUA_SVC_NEED, 40 KB) and a
+# little room for its state: one small service. A service that would not fit
+# is refused with the reason and runs in the page instead (device/zero_svc.py);
+# Moy Mesh's state is larger than this (#81).
+ram_kib = 48
 
 # ---------------------------------------------------------------------------
 
@@ -261,9 +289,9 @@ why = "No card: the store is the internal flash (the XIAO's reason)."
 module = "moy_play"
 why = "No carts and no game run here: the browser plays them, a match included, on this board's radio through the live socket in moy_net (the XIAO's reason)."
 
-[[native.shared.deny]]
+[[native.shared.take]]
 module = "moy_app"
-why = "No apps run here (the XIAO's reason)."
+why = "The grant an installed app's service runs under and the roles it reaches (native/moy_app), beside moycore's services part: the apps' services this board runs (device/zero_svc.py; owner, 2026-12-07, #81)."
 
 [[native.shared.deny]]
 module = "moy_ui"
@@ -275,7 +303,7 @@ why = "Nothing draws here (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_gfx"
-why = "No canvas: nothing dispatches into the draw kernel (the XIAO's reason)."
+why = "No canvas: nothing dispatches into the draw kernel, and moycore's services part compiles none of the raster the XIAO takes moycore whole for."
 
 [[native.shared.deny]]
 module = "moy_alloc"
@@ -297,13 +325,22 @@ why = "No speaker (the XIAO's reason)."
 module = "moy_media"
 why = "Its mix is moy_audio's, denied here: a stream has nowhere to play (the XIAO's reason)."
 
-[[native.shared.deny]]
+[[native.shared.take]]
 module = "moy_lua"
-why = "No carts run here (the XIAO's reason)."
+why = "The vendored Lua 5.4 VM the apps' services run on (moycore's services part; #81)."
 
-[[native.shared.deny]]
+[[native.shared.take]]
 module = "moycore"
-why = "No carts run here (the XIAO's reason)."
+part = "services"
+why = """
+The Lua tier's services alone (native/moycore/micropython.cmake, THE
+SERVICES PART): an installed app's service runs here while its window runs in
+the browser this board serves (device/zero_svc.py). Owner, 2026-12-07 (#81):
+a headless board with no PSRAM runs no carts, so the cart runtime, the PICO-8
+machine, the raster and the glass the XIAO takes with moycore whole (its
+2026-11-26 decision, which stands on boards with PSRAM) would never run here.
+The services part costs 261 KiB of flash against the whole module's 568 KiB
+(#81's measurements), and the factory slot grew for it (the partition CSV)."""
 
 [[native.shared.deny]]
 module = "moy_prof"
@@ -323,7 +360,7 @@ why = "The kernel's entry, the VM service and the serial floor (the XIAO's reaso
 
 [[native.shared.deny]]
 module = "moy_glass"
-why = "No glass (the XIAO's reason)."
+why = "No glass, and moycore's services part includes none of it (the XIAO takes it for moycore whole)."
 
 [[native.shared.deny]]
 module = "moy_input"

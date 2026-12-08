@@ -285,6 +285,9 @@ for _table in (NATIVE, HOST_ONLY, GENERATED, PACKAGES):
 # The XIAO adds the Lua tier its apps' services run on (device/zero_svc.py,
 # #256), taken whole as the consoles take it (owner, 2026-11-26).
 NATIVE["zero"] = NATIVE["zero"] | {"moycore", "moy_lua", "moy_app", "moy_gfx", "moy_glass"}
+# The C3 adds the same services over moycore's services part, which needs
+# neither the raster nor the glass (owner, 2026-12-07, #81).
+NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moycore", "moy_lua", "moy_app"}
 
 # The Elecrow P4 is the Waveshare's console on a 16 MB flash
 # (firmware/elecrow_crowpanel_p4_10_1/board.toml): the same native modules and

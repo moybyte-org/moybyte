@@ -232,7 +232,7 @@ class Services:
             folder = _cart_path(self.root, name)
             try:
                 m = json.loads(_read(folder + "/manifest.json"))
-            except (OSError, ValueError):
+            except (OSError, ValueError, MemoryError):
                 continue
             if isinstance(m, dict) and m.get("runtime") == "lua" and entry_of(m):
                 out.append((moy_app.id_for(m.get("id"), m.get("title")), folder, m))
@@ -326,6 +326,11 @@ class Services:
                 src = chunks(folder, m, entry_of(m))
             except OSError as e:
                 why = "its scripts do not read: %s" % e
+            except MemoryError:
+                # The C3's Python heap is one block of 64 KB that never
+                # grows (zero_host.py): scripts longer than its free room
+                # leave the service to the page, never the boot.
+                why = "its scripts do not fit this board's memory"
         if why is not None:
             s.why = why
             _log(ERR, pid, "%s: %s" % (app_id, why))

@@ -88,7 +88,7 @@ def _lua_names():
 # context (native/moycore/moycore_uitree.h, native/moy_ui/moy_ui_run.h).
 PART = native_build.Part("lua", list(_RASTER) + [
     "moy_lua.c", "moy_cartpath.h", "moy_p8.c", "moycore_run.h", "moycore_run.c", "moycore_lua.h",
-    "moycore_lua.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
+    "moycore_lua.c", "moycore_sandbox.h", "moycore_sandbox.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
     "moycore_layers.h", "moycore_superset.h", "moycore_scene.h",
     "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
     "moy_text.h", "moy_text.c",

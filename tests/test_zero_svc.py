@@ -82,6 +82,24 @@ def test_a_service_the_budget_cannot_hold_is_refused_with_the_reason(carts, monk
                                            "services 1024 KB, 1024 KB of it free")
 
 
+def test_scripts_the_heap_cannot_hold_are_refused_and_the_boot_goes_on(carts, monkeypatch):
+    # The C3's Python heap is one 64 KB block: a long service's scripts
+    # raise MemoryError on read, which must leave the service to the page.
+    _install(carts)
+    host = zero_svc.Services(carts)
+
+    read = zero_svc._read
+
+    def full(path):
+        if path.endswith(".lua"):
+            raise MemoryError
+        return read(path)
+
+    monkeypatch.setattr(zero_svc, "_read", full)
+    assert host.boot() == []
+    assert host.running == {}
+
+
 def test_its_console_calls_are_the_board_s(carts):
     _install(carts)
     host = zero_svc.Services(carts)

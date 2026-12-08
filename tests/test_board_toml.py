@@ -494,18 +494,17 @@ def test_every_console_takes_the_player_and_the_zero_denies_it(board):
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))
-def test_every_console_takes_the_app_abi_and_the_c3_zero_denies_it(board):
+def test_every_board_takes_the_app_abi(board):
     """native/moy_app is the app ABI's kernel half
-    (docs/history/kernel_appabi_2026-10.md): every console takes it, and the
-    XIAO Zero for the apps' services it runs (device/zero_svc.py, #256); the
-    C3 Zero, which runs none, denies it."""
+    (docs/history/kernel_appabi_2026-10.md): every console takes it, and both
+    Zeros for the apps' services they run (device/zero_svc.py, #256; the C3
+    over moycore's services part, #81)."""
     takes = board_config.native_takes(BOARDS[board])
     denies = board_config.native_denials(BOARDS[board])
     assert "moy_app" in takes or "moy_app" in denies, (
         "%s/board.toml neither takes nor denies moy_app" % board)
     staged = "moy_app" in board_config.native_modules(BOARDS[board], ROOT)
-    assert staged == (board in CONSOLE_BOARDS + ("zero",)), (
-        "%s: the app ABI is on every console and the XIAO, and only there" % board)
+    assert staged, "%s: the app ABI is on every board" % board
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))

@@ -6,7 +6,7 @@
 
 #include "moycore_svc.h"
 #include "moycore_moybyte.h"
-#include "moycore_lua.h"
+#include "moycore_sandbox.h"      // the tier's one sandbox, without the cart runtime
 
 #include <stdio.h>
 #include <stdlib.h>
