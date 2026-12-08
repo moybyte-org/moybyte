@@ -303,7 +303,7 @@ typedef struct {
     uint16_t hid_start, hid_end;
     moy_hid_chr_t chrs[MOY_HID_CHRS];
     uint8_t nchrs;
-    uint16_t dscs[MOY_HID_DSCS][2];     // handle, uuid
+    uint16_t dscs[MOY_HID_DSCS][2];     // handle, uuid: its CCCDs and Report References
     uint8_t ndscs;
     uint16_t protocol_handle;
     uint8_t protocol;           // 0 none, 1 boot, 2 report
