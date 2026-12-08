@@ -1003,7 +1003,7 @@ def _parked_desk(tmp_path):
     """A P4-shaped console in console mode over three parked windows."""
     ws = host_app.build_workstation(_store(tmp_path, _hello), sys_size=(1024, 600),
                                     font_scale=1, windowed=True)
-    for app in ("settings", "calc", "files"):
+    for app in ("settings", "handbook", "files"):
         if app == "settings":
             ws.open_settings()
         else:
@@ -1036,7 +1036,7 @@ def test_a_failed_fit_releases_parked_stamps_until_it_passes(tmp_path):
     ws.runtimes["wasm"] = Growing(rt)
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
-    assert [k for k, w in wins.items() if w.buf is None] == ["settings", "calc"]
+    assert [k for k, w in wins.items() if w.buf is None] == ["settings", "handbook"]
     assert wins["files"].buf is not None
     assert ws.launcher_layer._lib_cache is not None
     ws.spine.exit_to_caller()

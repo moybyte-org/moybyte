@@ -351,7 +351,7 @@ def test_role_objects_are_allocated_once_at_boot_and_never_per_frame(tmp_path,
                                                           sorted(set(built)))
 
 
-@pytest.mark.parametrize("kind", ("calc", "files", "storybook"))
+@pytest.mark.parametrize("kind", ("handbook", "files", "storybook"))
 def test_an_open_app_still_paints_only_on_damage(tmp_path, kind):
     """The redraw gate, per app. `ctx.damage.all()` replaced ~90 `ws.frame_state.dirty =
     True` assignments, and a role verb called where a bare assignment was not
@@ -827,10 +827,10 @@ def test_nav_opens_a_registered_app_by_id_and_refuses_an_unknown_one(tmp_path):
     assert ws.screen == "launcher"
     assert nav.open_app("no_such_app") is False
     assert ws.screen == "launcher"
-    assert nav.open_app("calc") is True
+    assert nav.open_app("handbook") is True
     ws.input.begin_frame()
     ws.frame(1 / 30)                  # the open runs at the frame's start
-    assert ws.screen == "calc"
+    assert ws.screen == "handbook"
 
 
 # -- the CART-facing narrowing of ctx.files (system_api.ScopedFiles) -----------
@@ -956,10 +956,10 @@ def test_the_launch_grant_opens_apps_by_id_and_nothing_else(tmp_path):
     # A grant no run holds is no app on screen: the front's gate
     # (runtime/system/front.py) asks by a notification, whose act opens it.
     from runtime.notifications import NOTES
-    assert ns["open_app"]("calc") is True
+    assert ns["open_app"]("handbook") is True
     assert ws.screen == "launcher"
     assert NOTES.act(NOTES.list[0].id)
-    assert ws.screen == "calc"
+    assert ws.screen == "handbook"
 
 
 def test_an_untitled_cart_still_gets_a_stable_prefs_namespace():
@@ -1031,9 +1031,10 @@ def test_every_persisting_app_implements_the_leaving_hook(kind, tmp_path):
 # `runtime/*_app.py runtime/apps/artwork.py`, whose glob also catches editor_app.py
 # and host_app.py -- neither is a system app and neither is in Phase 6's scope,
 # so that condition is unsatisfiable as written.
-MIGRATED = ("calc_app", "appearance_app", "storybook_app", "files_app",
+MIGRATED = ("appearance_app", "storybook_app", "files_app",
             "artwork", "picture_copies", "app_shell", "getcarts_app",
-            "file_widgets", "web_console_ui", "achievements_ui", "about_ui")
+            "file_widgets", "web_console_ui", "achievements_ui", "about_ui",
+            "handbook_app")
 
 # Kernel chrome: screens the console draws as itself, never apps, so they keep
 # the console and get no AppContext. The update screen drives the updater, and
@@ -1050,12 +1051,20 @@ def test_no_migrated_module_reaches_the_workstation(mod):
     one that matters, because `getattr(self.ws, "clipboard", None)` is invisible
     to a `ws.` grep -- which is how the source plan concluded the clipboard had
     zero consumers while five shipped."""
+    import io
+    import tokenize
     src = runtime_file(mod + ".py").read_text(encoding="utf-8")
-    for line_no, line in enumerate(src.splitlines(), 1):
-        assert "self.ws" not in line, "%s:%d still holds a ws reference" % (mod, line_no)
-        code = line.split("#", 1)[0]
-        assert "ws." not in code.replace("news.", "").replace("rows.", ""), \
-            "%s:%d still reaches through ws" % (mod, line_no)
+    # Read as tokens, not text: "shows." in a docstring is no reach, and a
+    # name `ws` is one wherever a dot stands beside it, `ws.x` or `self.ws`.
+    toks = [t for t in tokenize.generate_tokens(io.StringIO(src).readline)
+            if t.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT)]
+    for i, t in enumerate(toks):
+        if t.type != tokenize.NAME or t.string != "ws":
+            continue
+        after = toks[i + 1].string if i + 1 < len(toks) else ""
+        before = toks[i - 1].string if i else ""
+        assert before != "." and after != ".", \
+            "%s:%d still reaches through ws" % (mod, t.start[0])
 
 
 def test_kernel_chrome_is_not_an_app():

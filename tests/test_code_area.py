@@ -734,3 +734,135 @@ def test_a_host_runs_a_copys_cart_from_its_source(tmp_path):
     p = ws.run.player
     assert p.cart_error is None, p.cart_error
     assert ws.cart["src"] == src and p.code is None
+
+
+class _Compiler:
+    """moy_code as a board built with MOY_CODE_SAVE has it, its compile
+    returning what it is handed as the module's bytes."""
+
+    def __init__(self):
+        self.seen = []
+        self.tag = 0x5EED0001
+
+    def build(self):
+        return self.tag
+
+    def area(self):
+        return None
+
+    def compile(self, text):
+        self.seen.append(text)
+        return b"M\x06\x00\x1f" + text.encode()
+
+
+def test_a_source_cart_saved_by_the_console_runs_its_copy_until_an_edit(tmp_path, monkeypatch):
+    """The #81 spike's save (code_area.save_copy): the board's compile of the
+    rewritten text goes beside main with the trailer the release writes, so
+    the store's load takes it as the current copy; an edit drops it."""
+    from runtime import code_area, moy_carts
+    fake = _Compiler()
+    monkeypatch.setattr(code_area, "_code", fake)
+    cart = tmp_path / "src.moy"
+    cart.mkdir()
+    src = "def _layout(w, h, fs):\n    pass\n"
+    (cart / "manifest.json").write_text(json.dumps({"title": "Copy", "id": "moybyte.copy",
+                                                     "version": 1, "main": "main.py"}))
+    (cart / "main.py").write_text(src)
+    loaded = moy_carts.load(str(cart))
+    assert code_area.saves() and loaded.get("mpy") is None
+    assert code_area.save_copy(loaded, src, "@native\n" + src)
+    assert fake.seen == ["@native\n" + src] and loaded["mpy"] == "main.mpy"
+    again = moy_carts.load(str(cart))
+    assert again["mpy"] == "main.mpy" and again["mpy_layout"] is True
+    assert not code_area.copy_native(again)          # the stand-in's header names no arch
+    assert moy_carts.save_code(again, src + "x = 1\n")[0] == moy_carts.SAVE_OK
+    assert not (cart / "main.mpy").exists() and moy_carts.load(str(cart)).get("mpy") is None
+
+
+def test_a_console_that_saves_nothing_leaves_the_source_alone(tmp_path):
+    from runtime import code_area
+    assert not code_area.saves()
+    assert not code_area.save_copy({"path": str(tmp_path), "main": "main.py"}, "x = 1\n")
+
+
+def _saved_cart(tmp_path, src="x = 1\n"):
+    cart = tmp_path / "src.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps({"title": "Copy", "id": "moybyte.copy",
+                                                     "version": 1, "main": "main.py"}))
+    (cart / "main.py").write_text(src)
+    return cart
+
+
+def test_a_copy_saved_by_another_firmware_is_dropped(tmp_path, monkeypatch):
+    """A saved copy's machine code calls its firmware's mp_fun_table by index,
+    so the trailer names the firmware (`moy_code.build`): an image whose table
+    moved drops the copy (`current`), and the source runs and saves again."""
+    from runtime import code_area, moy_carts
+    fake = _Compiler()
+    monkeypatch.setattr(code_area, "_code", fake)
+    cart = _saved_cart(tmp_path)
+    loaded = moy_carts.load(str(cart))
+    assert code_area.save_copy(loaded, "x = 1\n")
+    again = moy_carts.load(str(cart))
+    assert again["mpy"] == "main.mpy" and again["mpy_flags"] & code_area.SAVED
+    raw = (cart / "main.mpy").read_bytes()
+    assert raw[-20:-16] == (0x5EED0001).to_bytes(4, "little")   # the whole 32-bit tag
+    assert raw[-4:] == b"MOYS" and not again["mpy_flags"] >> 16  # the flags hold no tag
+    assert code_area.current(again)
+    fake.tag = 0x6EED0001                       # an image whose table moved: the tag's high half
+    stale = moy_carts.load(str(cart))
+    assert stale["src"] is None                  # the load read no source for the copy
+    assert not code_area.current(stale)
+    assert stale.get("mpy") is None and not (cart / "main.mpy").exists()
+    assert moy_carts.source_text(stale) == "x = 1\n"      # the run takes main's source
+    assert moy_carts.load(str(cart)).get("mpy") is None
+
+
+def test_a_release_copy_is_current_on_every_firmware(tmp_path, monkeypatch):
+    """mpy-cross's copies are bytecode, which calls no table: the trailer
+    names no firmware and every image runs them."""
+    from runtime import code_area, moy_carts
+    from tools.mpy_cart import trailer
+    monkeypatch.setattr(code_area, "_code", _Compiler())
+    cart = _saved_cart(tmp_path)
+    (cart / "main.mpy").write_bytes(b"M\x06\x00\x1f" + trailer(b"x = 1\n"))
+    loaded = moy_carts.load(str(cart))
+    assert loaded["mpy"] == "main.mpy" and not loaded["mpy_flags"] & code_area.SAVED
+    assert code_area.current(loaded) and (cart / "main.mpy").exists()
+
+
+def test_a_copy_this_vm_cannot_load_runs_the_source(tmp_path, monkeypatch):
+    """Another chip's copy (or another .mpy version's) is refused by the
+    loader before any of it runs; the source runs in its place and a copy a
+    console saved is dropped, never an error panel."""
+    from runtime import code_area, moy_carts
+    fake = _Compiler()
+    monkeypatch.setattr(code_area, "_code", fake)
+    cart = _saved_cart(tmp_path)
+    loaded = moy_carts.load(str(cart))
+    assert code_area.save_copy(loaded, "x = 1\n")
+    exc = ValueError("incompatible .mpy arch")
+    assert code_area.foreign(exc) and not code_area.foreign(ValueError("x"))
+    again = moy_carts.load(str(cart))
+    code_area.drop_copy(again)
+    assert again.get("mpy") is None and not (cart / "main.mpy").exists()
+
+
+def test_a_source_saves_its_copy_on_its_second_launch_as_it_stands(tmp_path, monkeypatch):
+    """The dev loop burns no extent: a playtest never saves, and a source
+    saves on its second launch as it stands, so an edit between runs starts
+    the count again (`Player._saves_now`)."""
+    from runtime import code_area
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path)
+    monkeypatch.setattr(code_area, "_code", _Compiler())
+    pl = ws.run.player
+    cart = {"path": str(tmp_path / "x.moy")}
+    assert not pl._saves_now(cart, "a = 1\n")
+    assert pl._saves_now(cart, "a = 1\n")
+    assert not pl._saves_now(cart, "a = 2\n")
+    assert pl._saves_now(cart, "a = 2\n")
+    pl._playtest = True
+    assert not pl._saves_now(cart, "a = 2\n")
+    assert ws.system.dirty()                    # the count rides the launch's rows

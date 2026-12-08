@@ -493,16 +493,32 @@ class CartManager:
     def note_recent(self, cart):
         """Record `cart` as most-recently-run: move its path to the front of
         system/settings' `desk_mru` list (issue #105's naming), capped at
-        _MRU_CAP. Called from every launcher-driven run/open (open/open_app) --
-        a pseudo tile (no path) is never recorded."""
+        _MRU_CAP, and count the run (`_note_play`). Called from every
+        launcher-driven run/open (open/open_app) -- a pseudo tile (no path) is
+        never recorded.
+
+        The rows change and are not written here: a settings write is the
+        slowest thing an open does (two of them were half the T-Deck's app
+        open), and what it records is a convenience. The next write of the
+        rows carries them -- the crash guard's arm, a setting -- and the end
+        of the run and `go_home` flush them (`flush_recent`); a power pull
+        before either forgets this one run."""
         path = cart.get("path") if cart else None
         if not path:
             return
         ws = self.ws
         mru = [p for p in ws.system.get("desk_mru", []) if p != path]
         mru.insert(0, path)
-        ws.system.set("desk_mru", mru[:self._MRU_CAP])
+        ws.system.set("desk_mru", mru[:self._MRU_CAP], persist=False)
         self._note_play(path)
+
+    def flush_recent(self):
+        """Write the rows `note_recent` left unwritten, if any: nothing when
+        they are clean."""
+        try:
+            self.ws.system.flush()
+        except Exception as exc:  # noqa: BLE001 -- the next write carries them
+            print("Moybyte recent save failed:", exc)
 
     def _plays_rows(self):
         """{path: (count, day)} of the well-formed play records."""
@@ -547,7 +563,7 @@ class CartManager:
             drop = min(out, key=lambda p: out[p][1])
             del out[drop]
         out[path] = [(old[0] if old is not None else 0) + 1, day]
-        self.ws.system.set("plays", out)
+        self.ws.system.set("plays", out, persist=False)
 
     def recent(self):
         """The desk_mru path list resolved back to live cart dicts (newest first),

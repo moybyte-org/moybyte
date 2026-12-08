@@ -212,6 +212,31 @@ this tier. A user's own cart in the dev loop is source and runs from source,
 compiled in RAM as it always was; publishing it through the store is what
 compiles it.
 
+**A console that saves its own compiles** (`MOY_CODE_SAVE`, a board's
+`mpconfigboard.h`: the T-Deck's carries it, off; the spike of 2026-12-08,
+its numbers on issue 81)
+compiles a source cart that has run once as it stands (a playtest the Editor
+starts never saves, so the dev loop burns no extent: `Player._saves_now`),
+the Player's native rewrite as it always does, and saves the result as the
+compiled copy beside main (`moy_code.compile`, `code_area.save_copy`), with
+the trailer the release writes; that run and every later one run the copy
+from the area, and an edit drops it as it drops the release's. Saving needs
+each compiled function's size and children (`MICROPY_PERSISTENT_CODE_SAVE`),
+which stock MicroPython also writes into every frozen function's record:
+215,968 B on the T-Deck, past its slot. `tools/patch_code_save.py` keeps them
+on code compiled in RAM alone, and the option costs the image 2,288 B. The
+option also makes the native emitter's code position-independent (its qstrs
+through the module's table), on every compile. A saved copy's machine code
+calls its firmware's `mp_fun_table` by index, which Moybyte's MicroPython
+patches extend, so its trailer's flags carry `MOY_MPY_SAVED` and the 4
+bytes before the trailer the firmware's 32-bit tag (`moy_code.build`, a crc
+of that table; MicroPython's loader reads neither): a copy another image
+saved, after an update or in a store restored from another board, is
+dropped at its next run and saved again (`code_area.current`). A copy the
+loader refuses as another VM's ("incompatible .mpy", `py/persistentcode.c`,
+before any of it runs) runs main's source in its place
+(`code_area.foreign`).
+
 **What is stored.** One extent a cart: a ROMFS image (MicroPython's
 `extmod/vfs_rom.c` format, `code_area.romfs`) of its `.mpy` files, filed under
 the cart's id and a signature of the files' names, sizes and times and the

@@ -372,7 +372,6 @@ PENDING.update(("tab:" + t, ("menu", _tab_edit(t))) for t in COMMIT_TABS)
 NO_PENDING = {
     "myart": "a rename's draft is a dialog's: every exit gives it back, as Back does",
     "files": "a rename's draft is a dialog's: every exit gives it back, as Back does",
-    "calc": "its entry and tape reset on a fresh open by design",
     "getcarts": "an install is no edit: its close lands one in flight",
     "jukebox": "a station is written as it is added; Add's draft is a dialog's",
     "terminal": "a shell session, not an edit: a command runs as it is entered",
@@ -391,7 +390,7 @@ def _exit_home(ws, drv, kind):
 
 
 def _exit_jump(ws, drv, kind):
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
 
 
 def _exit_window_x(ws, drv, kind):

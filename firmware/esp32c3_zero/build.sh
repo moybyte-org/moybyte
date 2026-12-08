@@ -51,6 +51,7 @@ moybyte_patch_native_code_free
 # internal SRAM, which no cache stands in front of.
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is a T-Deck spike; this board's header does not carry it
 # An equal-length slice store moves no tail: every board takes it.
 moybyte_patch_slice_store
 # DECLINED moybyte_patch_fatfs_lfn -- the Zero runs no program on a task of its

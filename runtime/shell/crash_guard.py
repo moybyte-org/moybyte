@@ -59,24 +59,22 @@ it, and `Spine.forgive_reseeded` forgives it in both roles, as new code.
 An armed run costs two small `system/settings` writes: one at `arm`, one at the
 heal. A settings write is flash, so this is NOT free, and it is NOT armed for
 games -- a game that always crashes shows the panel and the kid moves on, which
-is not a brick. An app pays it per open, deliberately and rarely, beside a cart
-load and a compile that already cost more. What a write costs on each board is
-#154's to state: a per-write floor plus the payload, and the first write of a
-boot is the cold one.
+is not a brick. What a write costs on each board is #154's to state: a per-write
+floor plus the payload, and the first write of a boot is the cold one.
 
-The wallpaper runs at EVERY boot, so the same bracket would put those two writes,
-the cold one included, on every boot. Two writes per healthy run is the floor for
-a ledger kept only in the store: the run that dies has to have written before its
-code ran, and the run that lives has to leave the store different from the one
-that died. So the wallpaper arms with a PROOF -- a hash of the firmware build and
-the cart's source -- and the heal records it in the write it already makes. An
-`arm` whose proof is on record writes nothing and returns True: the code has
-already run healthy on this firmware. A wallpaper boots for free from its second
-boot on, and pays the two writes again only when its source or the firmware
-changes. What that gives up is attribution for a PROVEN wallpaper that starts
-dying with neither changed (a hang that depends on chance or the clock, a heap
-grown tight around it). A failure that repeats on every boot is the boot loop
-this exists for, and code that dies on every boot never earns a proof.
+Two writes per healthy run is the floor for a ledger kept only in the store: the
+run that dies has to have written before its code ran, and the run that lives has
+to leave the store different from the one that died. The wallpaper runs at EVERY
+boot and an app at every open, so both arm with a PROOF (`proof`): a hash of the
+firmware build and the code about to run -- the source, or an app's compiled
+copy -- and the heal records it in the write it already makes. An `arm` whose
+proof is on record writes nothing and returns True: the code has already run
+healthy on this firmware. A wallpaper boots and an app opens for free from the
+second time on, and pays the two writes again only when its code or the firmware
+changes. What that gives up is attribution for PROVEN code that starts dying with
+neither changed (a hang that depends on chance or the clock, a heap grown tight
+around it). A failure that repeats on every run is the loop this exists for, and
+code that dies on every run never earns a proof.
 
 `HEAL_FRAMES` is small on purpose (3): the window between "armed" and "healed"
 is the window in which an unrelated power pull charges a false strike, and three
@@ -113,6 +111,37 @@ except ImportError:
     _native = None
 
 _ROLE = {KEY: 1, WALLPAPER_KEY: 2}       # moy_crash.APP, moy_crash.WALLPAPER
+
+try:
+    from binascii import crc32 as _crc32
+except ImportError:  # pragma: no cover -- every target ships binascii
+    _crc32 = None
+
+
+def build_id():
+    """The firmware build, as a proof names it: the interpreter's version
+    line (a MicroPython build carries its date there) and
+    `moy_ota.FIRMWARE_VERSION` (a beta stamps its build epoch into it) on
+    the tiers that stage moy_ota."""
+    import sys
+    try:
+        import moy_ota
+        v = moy_ota.FIRMWARE_VERSION
+    except Exception:  # noqa: BLE001 -- the host and the web stage no OTA
+        v = None
+    return "%s|%s" % (sys.version, v)
+
+
+def proof(data):
+    """What is about to run, as `arm` takes it: `data` (bytes naming the
+    code) with the firmware build, as its length and a crc32 over both. A
+    software crc, because the first hardware hash of a boot holds ~240 B of
+    internal SRAM (its DMA channel) for the rest of it. None (always arm)
+    without crc32 or without data."""
+    if _crc32 is None or data is None:
+        return None
+    crc = _crc32(data, _crc32(build_id().encode())) & 0xFFFFFFFF
+    return "%x-%08x" % (len(data), crc)
 
 
 def last_crash():

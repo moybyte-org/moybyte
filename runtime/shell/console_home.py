@@ -389,6 +389,7 @@ class Home:
         # here directly, bypassing any per-app CLOSE affordance, and must never
         # drop an edit still sitting in its idle-debounce window.
         ws.leave_every_surface()
+        ws.carts.flush_recent()      # the launches' recent rows (CartManager.note_recent)
         _editor_app = getattr(ws, "editor_app", None)
         # The parked Editor's workspace (console mode): its window comes back
         # to it, so neither it nor the run state it holds is torn down.

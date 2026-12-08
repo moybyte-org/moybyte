@@ -332,6 +332,11 @@ def test_recents_persist_across_reboot(tmp_path):
     star = _find(ws, "Star Catcher")
     ws.launcher.sel = ws.launcher.items.index(star)
     ws.home.launch_selected()
+    # The launch changes the rows and leaves them for the run's end: its
+    # open writes nothing (CartManager.note_recent).
+    assert ws.system.dirty()
+    ws.home.go_home()
+    assert not ws.system.dirty()
 
     ws2 = host_app.build_workstation(carts_dir)
     assert ws2.system.get("desk_mru") == [star["path"]]

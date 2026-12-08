@@ -324,7 +324,7 @@ def decode_text(blob):
 # copy, `compiled_copy`), its assets, its tile flags and its config. Only a
 # loaded cart reads the last two (the Project's flag table, a wallpaper after
 # `rehydrate`), and the shelf draws neither.
-PAYLOADS = ("src", "mpy", "mpy_layout", "src_before", "src_after", "sprites", "sounds", "map",
+PAYLOADS = ("src", "mpy", "mpy_layout", "mpy_flags", "src_before", "src_after", "sprites", "sounds", "map",
             "images", "blocks", "scenes", "flags", "cfg")
 
 
@@ -486,7 +486,7 @@ def set_editor(cart_dir, editor):
 # title + author, the tracker's gap 2 ("Cart manifest / metadata editing --
 # title, author, permissions not editable here"). `permissions` stays
 # READ-ONLY -- it gates privileged system-app identity + the network
-# capability (app_shell.py/artwork.py/appearance_app.py/calc_app.py check it,
+# capability (app_shell.py/artwork.py/appearance_app.py check it,
 # a cart's "network" grant hands it the wifi service), so turning it into a free-form kid toggle
 # is a separate, security-sensitive design question the tracker doesn't settle;
 # title/author are the unambiguous, low-risk half of the gap.

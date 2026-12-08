@@ -1411,10 +1411,10 @@ def test_console_mode_hangs_each_widgets_popover_from_it(tmp_path):
 
 
 def test_a_surface_switch_closes_the_popover_and_its_lease(tmp_path):
-    """go_home and open_app close an open bar popover, so the surface they
-    switch to is not drawn under it, and the Wi-Fi card's radio lease goes
-    with it -- in both modes."""
-    from ws_helpers import build_desktop_ws, build_ws
+    """go_home, open_app and a cart's open close an open bar popover, so
+    the surface they switch to is not drawn under it, and the Wi-Fi card's
+    radio lease goes with it -- in both modes."""
+    from ws_helpers import build_desktop_ws, build_ws, open_calc
     from runtime import host_app
     for mode, build in (("console", build_ws), ("desktop", build_desktop_ws)):
         ws = build(tmp_path / mode)
@@ -1423,7 +1423,8 @@ def test_a_surface_switch_closes_the_popover_and_its_lease(tmp_path):
         assert ws.wm.mode == mode
         m = ws.sysmenu
         for switch in (ws.home.go_home,
-                       lambda: ws.spine.open_app(ws.app("calc"))):
+                       lambda: ws.spine.open_app(ws.app("handbook")),
+                       lambda: open_calc(ws)):
             ws.widget_tap("wifi")
             drv.frame(1 / 30)
             assert m.open and m.widget == "wifi"

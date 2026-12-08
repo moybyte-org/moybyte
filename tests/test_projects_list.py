@@ -340,13 +340,13 @@ def test_an_apps_pick_opens_its_app_window(tmp_path):
     ws.home.open_projects()
     g = ws.projects_grid
     ws.home.set_home_tab("apps", g)
-    i = next(i for i, it in enumerate(g.items)
-             if ws.app("calc").is_app(it))
+    i = next(i for i, it in enumerate(g.items) if it.get("title") == "Calc")
     g.sel = i
     ws.home.launch_selected(g)
-    drv.frame(1 / 30)
+    for _ in range(3):
+        drv.frame(1 / 30)
     assert ws.wm.mode == "desktop"
-    assert ws.wm.z_order == ["projects", "calc"]
+    assert ws.wm.z_order == ["projects", "desktop"]
 
 
 def test_the_window_draws_through_the_window_bar(tmp_path):
@@ -367,10 +367,10 @@ def test_the_window_draws_through_the_window_bar(tmp_path):
 
 def test_b_closes_the_window_alone(tmp_path):
     ws, drv = _desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("files"))
     ws.home.open_projects()
     drv.frame(1 / 30)
-    assert ws.wm.z_order == ["calc", "projects"]
+    assert ws.wm.z_order == ["files", "projects"]
     ws.projects_layer.handle_input(_Keys({"b"}))
     drv.frame(1 / 30)
-    assert ws.wm.mode == "desktop" and ws.wm.z_order == ["calc"]
+    assert ws.wm.mode == "desktop" and ws.wm.z_order == ["files"]

@@ -188,9 +188,9 @@ def test_a_boot_builds_no_app_and_an_open_builds_the_one(tmp_path):
         ws.home.go_home()
         device_frames(ws, 2)
     assert all(isinstance(a, AppSlot) for a in ws.app_layers)
-    ws.spine.open_app(ws.app_layers[[d["id"] for d in app_decls.APPS].index("calc")])
+    ws.spine.open_app(ws.app_layers[[d["id"] for d in app_decls.APPS].index("handbook")])
     built = [a.id for a in ws.app_layers if not isinstance(a, AppSlot)]
-    assert built == ["calc"]
+    assert built == ["handbook"]
 
 
 def test_the_declaration_says_what_the_built_app_says(tmp_path):
@@ -206,7 +206,7 @@ def test_the_declaration_says_what_the_built_app_says(tmp_path):
             lay = getattr(app, "layout", None)
             if getattr(lay, "MIN_W", None) is not None:
                 floor = (int(lay.MIN_W), int(lay.MIN_H))
-        if floor is not None:           # (else the declaration's is the only one: Calc's)
+        if floor is not None:           # (else the declaration's is the only one)
             assert d.get("min_size") == tuple(floor), d["id"]
 
 

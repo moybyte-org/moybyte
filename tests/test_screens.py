@@ -9,7 +9,7 @@ import pytest
 
 from runtime import moy_input as mi
 from runtime import ui_draw
-from ws_helpers import (build_desktop_ws, build_ws, hold_ticks, make_drv, no_unlock_banner,
+from ws_helpers import (build_desktop_ws, build_ws, hold_ticks, make_drv, no_unlock_banner, open_calc,
                         open_cart, settle_badges)
 
 _DT = 1 / 30
@@ -150,12 +150,12 @@ def test_a_full_screen_row_is_the_desks_bar_in_size(tmp_path):
     ws, drv = _desk(tmp_path, panel_diagonal_in=7.0)
     a = _full(ws, drv, "settings")
     _full(ws, drv, "files")
-    _full(ws, drv, "calc")
+    _full(ws, drv, "handbook")
     ws.screens.go(0)
     _frames(ws, drv)
     bar, cell = ws.bar_layer.cell("desk", "screens")
     import bar_engine
-    r = bar_engine._PAGE[0].rect_of("3/screen")     # Calc's: no neighbour of it marked
+    r = bar_engine._PAGE[0].rect_of("3/screen")     # Handbook's: no neighbour of it marked
     on_bar = _ink(ws.wm.root_canvas, (r[0], bar[1][1] + cell[1], r[2], cell[3]))
     ws.screens.go(1)
     _frames(ws, drv)
@@ -360,7 +360,7 @@ def _calc_and_full(tmp_path, slide, whole):
     from the drag's backdrop cache."""
     ws, drv = _desk(tmp_path, slide, panel_diagonal_in=7.0)
     ws.wm.backdrop_disabled = whole
-    ws.spine.open_app(ws.app("calc"))
+    open_calc(ws)
     _frames(ws, drv)
     _full(ws, drv, "settings")
     return ws, drv
@@ -384,7 +384,7 @@ def test_a_window_dragged_after_a_slide_shows_a_whole_repaint(tmp_path, bufs):
         _ringed(ws, drv, rs)
         _ringed(tw, tdrv, rt)
     assert rs.glass() == rt.glass()
-    win = ws.wm.windows["calc"]
+    win = ws.wm.windows["desktop"]
     x0, y0 = win.x, win.y
     gx, gy = win.x + win.w // 2, win.y + win.title_h // 2
     for d in (drv, tdrv):

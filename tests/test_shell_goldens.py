@@ -320,7 +320,7 @@ GOLDEN_EXCLUDE = {}
 # test_every_registered_app_is_covered), so adding a tab or an app without
 # adding its golden is a red test rather than a silent coverage hole.
 TABS = ("cards", "blocks", "code", "paint", "map", "scene", "music")
-APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "handbook", "getcarts", "jukebox",
+APPS = ("artwork", "myart", "appearance", "storybook", "files", "handbook", "getcarts", "jukebox",
         "terminal")
 
 # Apps that are CARTS, not registered layers (#181): rendered by RUNNING them,
@@ -332,7 +332,17 @@ APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "handboo
 # The "a running cart is not covered here" note above still holds for GAMES: a
 # game is the spec's domain and free to use rnd(). An app cart draws a settled
 # surface out of stored content, which is what every other row here does.
-APP_CARTS = (("notes", "Notes"),)
+APP_CARTS = (("calc", "Calc"), ("notes", "Notes"))
+
+
+def _close_run_window(ws):
+    if "desktop" in getattr(ws.wm, "windows", {}):
+        ws.wm.close_window_kind("desktop")
+
+
+def _open_calc(ws):
+    """Calc, a cart: opened as the desk's icon and the home's Apps tab open it."""
+    ws.open(next(c for c in ws.carts.all if c["title"] == "Calc"))
 
 # Moy Mesh, an installable app (moybyte-org/carts' carts/moymesh/, its copy the
 # fixture): a Lua window over a Lua service, installed into the store last,
@@ -860,7 +870,7 @@ def _surface_plan(ws, cfg):
         # the desk's PROJECTS: the home in a window, on Make, alone on the desk.
         plan.append(("desk", lambda: ws.home.open_desk()))
         plan.append(("desk_window_calc",
-                     lambda: ws.spine.open_app(ws.app("calc"))))
+                     lambda: _open_calc(ws)))
 
         def projects():
             ws.home.open_desk()
@@ -966,7 +976,9 @@ def _surface_plan(ws, cfg):
                          _after_appearance(ws, _name_page(ws))))
             pages = True
     for surface, title in APP_CARTS:
-        enter = (lambda title=title: open_cart(ws, title))
+        # each app cart opens as itself: on a desk the run window the one
+        # before stood in goes first, or the next would open in its size
+        enter = (lambda title=title: (_close_run_window(ws), open_cart(ws, title)))
         if surface == "notes":
             enter = _notes_vault(ws, enter)
         plan.append(("app_" + surface, enter))
@@ -2145,7 +2157,7 @@ def _popover_plan(ws):
     popover stays open through the render (`_golden_popover`)."""
     def desk():
         ws.home.open_desk()
-        ws.spine.open_app(ws.app("calc"))
+        _open_calc(ws)
 
     def popover(widget):
         def enter():
@@ -2484,7 +2496,7 @@ def _sidebar_plan(ws, cfg):
             ws.home.open_library()
     if cfg["windowed"]:
         return [("desk", lambda: ws.home.open_desk()),
-                ("desk_window_calc", lambda: ws.spine.open_app(ws.app("calc"))),
+                ("desk_window_calc", lambda: _open_calc(ws)),
                 ("launcher", home)]
     return [("launcher", home), ("settings", lambda: ws.open_settings())]
 
@@ -2785,7 +2797,7 @@ def _desk_popover_plan(ws):
             ws.close_popover()
             if widget == "clock":
                 ws.home.open_desk()
-                ws.spine.open_app(ws.app("calc"))
+                _open_calc(ws)
             ws.bar_layer.today = lambda: day       # the card sizes as it opens
             ws._golden_popover = True
             ws.widget_tap(widget)
@@ -2822,7 +2834,11 @@ def _desk_popover_plan(ws):
                 ITEMS._free(it)
         _music(ws, _MUSIC_LIST, ("list", "Road trip mix", "/m/r.m3u"), tab=1,
                files=_MUSIC_FILES)
-        ws.spine.open_app(ws.app("calc"))
+        # Calc's window, open since the clock's, over Music's. Not opened
+        # again: a cart opened while it runs runs afresh, and this code runs
+        # as its process, so Music's item above is the run's.
+        assert "desktop" in ws.wm.windows
+        ws.wm.bring_to_front("desktop")
         _music_wake_off()
         ws.notices.open_status_menu(ITEMS.at(0))
         assert ws.sysmenu.open and ws.sysmenu.widget == "status"

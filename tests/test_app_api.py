@@ -1,7 +1,7 @@
 """The console APP API (docs/app_api_v1.md): register_app wires a cartridge
 identity to a responsive system process -- launcher dispatch, router kind,
-window minimums, text mode, relayout fan-out -- and Calc is the reference app
-built only on the public seams (ui toolkit + the registry)."""
+window minimums, text mode, relayout fan-out -- and Calc, a cart on the
+public UI tree, holds the window floor a cart's `ui.app(min=)` declares."""
 
 from pathlib import Path
 
@@ -41,13 +41,13 @@ def test_builtin_apps_are_registered(tmp_path):
     ws = _ws(tmp_path)
     kinds = [app.id for app in ws.app_layers]
     assert kinds == ["artwork", "myart", "appearance", "storybook",
-                     "files", "calc", "handbook", "getcarts", "jukebox", "terminal"]
+                     "files", "handbook", "getcarts", "jukebox", "terminal"]
     for kind in kinds:
         assert ws.layer_of(kind) is None                   # nothing to route to until it is built
         app = ws.app(kind)
         assert ws.layer_of(kind) is app                    # router wired, built at its first ask
     assert ws.spine.app_min_size("artwork") == (310, 230)       # registered minimum
-    assert ws.spine.app_min_size("calc") == (170, 190)          # its manifest's min_size
+    assert ws.spine.app_min_size("handbook") == (300, 220)      # its declaration's min_size
 
 
 def test_register_app_dispatches_a_custom_app(tmp_path):
@@ -136,47 +136,36 @@ def test_files_types_only_while_its_rename_field_shows(tmp_path):
     assert not ws.input.text_mode
 
 
-# -- Calc, the reference app ----------------------------------------------------
+# -- Calc, a cart on the UI tree ------------------------------------------------
 
-def test_calc_opens_from_its_identity_cart(tmp_path):
+def test_calc_opens_from_its_cart(tmp_path):
     ws = _ws(tmp_path)
     _select(ws, "Calc")
     ws.home.launch_selected()
-    assert ws.screen == "calc"
+    assert ws.screen == "desktop"
     ws.frame(1 / 30)                                      # draws without error
-    # Exit returns home (the tool-bar context X path uses ws.spine.exit).
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert ws.run.player.tree is not None                 # its page is the UI tree's
     ws.spine.exit()
     assert ws.screen == "launcher"
 
 
-class _Key:
-    """One frame's input as an app's handler reads it: button `name`
-    pressed, `typed` the key typed."""
-
-    def __init__(self, name=None, typed=0):
-        self.name = name
-        self.last_key = self.typed = typed
-
-    def steps(self, n):
-        return int(bool(self.pressed(n)))
-
-    def pressed(self, n):
-        return n == self.name
-
-
 def _calc(tmp_path, **kw):
+    """Calc opened from the launcher, its driver and its page."""
+    from runtime import host_app
     ws = _ws(tmp_path, **kw)
+    drv = host_app.ConsoleDriver(ws)
     _select(ws, "Calc")
     ws.home.launch_selected()
-    calc = ws._content_layers["calc"]
-    ws.frame(1 / 30)
-    return ws, calc
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return ws, drv, ws.run.player.tree
 
 
-def _settle_calc(ws, calc, n=3):
+def _frames(drv, n=3):
     for _ in range(n):
-        calc.handle_input(_Key())
-        ws.frame(1 / 30)
+        drv.frame(1 / 30)
 
 
 def _st(calc, name):
@@ -187,33 +176,38 @@ def _key_rect(calc, key):
     return calc.engine._ui.box("dot" if key == "." else "key/" + key)
 
 
-def _tap(ws, calc, key):
-    """A tap on `key`: the press frame, then the release that activates it."""
+def _tap(drv, calc, key):
+    """A tap on `key`: the press, the release that activates it, the frames after."""
     x, y, w, h = _key_rect(calc, key)
-    calc.handle_pointer(x + w // 2, y + h // 2, True)
-    ws.frame(1 / 30)
-    _settle_calc(ws, calc)
+    drv.click(x + w // 2, y + h // 2)
+    _frames(drv)
+
+
+def _type(drv, text):
+    for ch in text:
+        drv.type_char(ord(ch))
+        drv.frame(1 / 30)
 
 
 def test_calc_math_via_taps(tmp_path):
     """7 x 8 = 56 through taps on the keys the page drew: the engine
     resolves the tap to the stop it went down on."""
-    ws, calc = _calc(tmp_path)
+    ws, drv, calc = _calc(tmp_path)
     for k in ("7", "*", "8", "="):
-        _tap(ws, calc, k)
+        _tap(drv, calc, k)
     assert _st(calc, "entry") == "56"
-    _tap(ws, calc, "C")
+    _tap(drv, calc, "C")
     assert _st(calc, "entry") == "0" and _st(calc, "op") == ""
     # Division by zero stays kid-friendly.
     for k in ("9", "/", "0", "="):
-        _tap(ws, calc, k)
+        _tap(drv, calc, k)
     assert _st(calc, "entry") == "OOPS"
     # % is the remainder, the backspace key drops the last digit.
     for k in ("C", "1", "7", "%", "5", "="):
-        _tap(ws, calc, k)
+        _tap(drv, calc, k)
     assert _st(calc, "entry") == "2"
     for k in ("1", "2", "3", "<"):
-        _tap(ws, calc, k)
+        _tap(drv, calc, k)
     assert _st(calc, "entry") == "12"                  # a digit after a sum starts afresh
     # Calc counts in whole numbers: the point key is drawn and is no stop.
     assert _key_rect(calc, ".") is None
@@ -222,57 +216,54 @@ def test_calc_math_via_taps(tmp_path):
 def test_calc_arrows_move_focus_and_enter_presses(tmp_path):
     """Focus opens on 5; the arrows move it key to key and `a` presses the
     focused key; the keyboard types digits and operators."""
-    ws, calc = _calc(tmp_path)
+    ws, drv, calc = _calc(tmp_path)
+    assert calc.engine.focus_key == "key/5"
     for name in ("a", "right", "a", "down", "a"):
-        calc.handle_input(_Key(name))
-        ws.frame(1 / 30)
-        _settle_calc(ws, calc, 1)
+        drv.press(name)
+        _frames(drv, 2)
     assert _st(calc, "entry") == "563"
-    for ch in "*2=":
-        calc.handle_input(_Key(typed=ord(ch)))
-        ws.frame(1 / 30)
+    _type(drv, "*2=")
     assert _st(calc, "entry") == "1126"
-    calc.handle_input(_Key(typed=8))
-    ws.frame(1 / 30)
+    _type(drv, "\b")
     assert _st(calc, "entry") == "112"
     # A tap owes its release and rest frames, and then Calc paints nothing.
     _quiesce_frame(ws)
-    _tap(ws, calc, "4")
+    _tap(drv, calc, "4")
+    _frames(drv)
     before = ws.frame_state.frames_drawn
-    _settle_calc(ws, calc, 8)
+    _frames(drv, 8)
     assert ws.frame_state.frames_drawn == before
 
 
 def test_calc_keeps_a_tape(tmp_path):
     """Each sum lands on the tape, its newest at the foot; the operand
     banked shows over the result; a fresh open starts it empty."""
-    ws, calc = _calc(tmp_path)
+    ws, drv, calc = _calc(tmp_path)
     for expr in ("48+72=", "120-36=", "84/7=", "12*7="):
-        for ch in expr:
-            calc.handle_input(_Key(typed=ord(ch)))
-            ws.frame(1 / 30)
+        _type(drv, expr)
     assert [r._f["line"] for r in _st(calc, "tape")] == [
         "48 + 72 = 120", "120 - 36 = 84", "84 / 7 = 12", "12 * 7 = 84"]
     assert _st(calc, "result") == "84" and _st(calc, "expr") == ""
-    for ch in "5-":
-        calc.handle_input(_Key(typed=ord(ch)))
-        ws.frame(1 / 30)
+    _type(drv, "5-")
     assert _st(calc, "expr") == "5 −" and len(_st(calc, "tape")) == 4
     for _ in range(6):
-        for ch in "1+1=":
-            calc.handle_input(_Key(typed=ord(ch)))
-            ws.frame(1 / 30)
+        _type(drv, "1+1=")
     assert len(_st(calc, "tape")) == 8                   # the tape keeps its last eight
-    calc.open()
-    ws.frame(1 / 30)
+    ws.spine.exit()
+    _frames(drv)
+    _select(ws, "Calc")
+    ws.home.launch_selected()
+    _frames(drv)
+    calc = ws.run.player.tree
     assert len(_st(calc, "tape")) == 0 and _st(calc, "entry") == "0"
 
 
-def test_calc_tags_its_keys_by_kind():
+def test_calc_tags_its_keys_by_kind(tmp_path):
     """Calc's one per-key decision (DESIGN.md, "Button kinds"): = the one
     primary, C danger, the operators tonal, the rest normal."""
-    from runtime.calc_app import KEYS, kind_of
-    kinds = dict((k, kind_of(k)) for k in KEYS)
+    ws, _drv, _calc_page = _calc(tmp_path)
+    ns = ws.run.player.ns
+    kinds = dict((k, ns["kind_of"](k)) for k in ns["KEYS"])
     assert kinds["="] == "primary" and kinds["C"] == "danger"
     assert {kinds[k] for k in "+-*/%"} == {"tonal"}
     assert {kinds[k] for k in "0123456789.<"} == {"normal"}
@@ -281,13 +272,13 @@ def test_calc_tags_its_keys_by_kind():
 def test_calc_reflows_and_declares_minimum(tmp_path):
     """The keys beside the display on a wide page, under it in a tall
     window; they grow with the page and stay inside it, the 0 two keys
-    wide."""
-    ws, calc = _calc(tmp_path)
-    assert ws.spine.app_min_size("calc") == (170, 190)
+    wide. Its `ui.app(min=)` is its run window's floor."""
+    ws, _drv, calc = _calc(tmp_path)
+    assert ws.spine.app_min_size("desktop") == (170, 190)
     zero, equals, five = (_key_rect(calc, k) for k in "0=5")
     assert zero[2] > equals[2] * 2
     assert five[0] > ws.sys_canvas.w // 3                # beside the display
-    ws2, calc2 = _calc(tmp_path / "desk", sys_size=(1024, 600))
+    ws2, _drv2, calc2 = _calc(tmp_path / "desk", sys_size=(1024, 600))
     big = _key_rect(calc2, "5")
     assert big[2] > five[2]
     for k in "C<%/789*456-123+0=":
@@ -295,13 +286,13 @@ def test_calc_reflows_and_declares_minimum(tmp_path):
         assert x >= 0 and y >= 0 and x + w <= 1024 and y + h <= 600
 
 
-def test_calc_is_app_rejects_lookalikes():
+def test_an_app_s_claim_rejects_lookalikes():
     from runtime.app_slot import AppSlot
-    is_app = AppSlot(next(d for d in APPS if d["id"] == "calc")).is_app
+    is_app = AppSlot(next(d for d in APPS if d["id"] == "files")).is_app
     assert not is_app(None)
-    assert not is_app({"title": "Calc", "permissions": ("graphics",), "path": "/x/moybyte.calc.moy"})
-    assert not is_app({"title": "My Calc", "permissions": ("calc",), "path": "/x/moybyte.calc.moy"})
-    assert is_app({"title": "Calc", "permissions": ("calc",), "path": "/carts/moybyte.calc.moy"})
+    assert not is_app({"title": "Files", "permissions": ("graphics",), "path": "/x/moybyte.files.moy"})
+    assert not is_app({"title": "My Files", "permissions": ("files",), "path": "/x/moybyte.files.moy"})
+    assert is_app({"title": "Files", "permissions": ("files",), "path": "/carts/moybyte.files.moy"})
 
 # -- the bar contract is a HOST GUARANTEE (ui_refactor_2026-08 Phase 2) --------
 #
@@ -318,7 +309,7 @@ import hashlib
 _DT = 1.0 / 30.0
 _MAX_FRAMES = 6
 _SHIPPED_APPS = ("artwork", "myart", "appearance", "storybook",
-                 "files", "calc", "getcarts", "jukebox")
+                 "files", "handbook", "getcarts", "jukebox")
 
 
 class _NakedApp(AppLayer):
@@ -494,7 +485,7 @@ def test_the_windowed_tier_still_suppresses_the_app_bar(tmp_path):
     """In the desk world the WM's title strip carries the close, so the host
     must draw NO app strip -- muting it may not change a single pixel."""
     ws = _ws(tmp_path, sys_size=(1024, 600), windowed=True)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     assert ws.windowed_chrome                     # the make world is open
     with_bar = _settle(ws)
     _mute_app_strip(ws)
@@ -505,7 +496,7 @@ def test_the_windowed_tier_still_suppresses_the_app_bar(tmp_path):
 def test_no_app_module_carries_the_bar_ritual():
     """The old road is closed: the strip/tap pair lives in the router, so no
     app module may reach the bar surface at all."""
-    for name in ("calc_app", "artwork", "appearance_app", "files_app",
+    for name in ("handbook_app", "artwork", "appearance_app", "files_app",
                  "storybook_app"):
         src = runtime_file(name + ".py").read_text(encoding="utf-8")
         assert "bar_layer" not in src, name + " still reaches ws.bar_layer"

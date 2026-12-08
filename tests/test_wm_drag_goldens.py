@@ -147,7 +147,7 @@ def _set_up(state, desks):
         _frames(desks)
         assert all(d.ws.osk.shown for d in desks)
         return "settings"
-    _each(desks, lambda ws, drv: ws.spine.open_app(ws.app("calc")))
+    _each(desks, lambda ws, drv: ws.open(_cart_by_title(ws, "Calc")))   # Calc, a cart
     _frames(desks)
     if state == "screen":
         _each(desks, lambda ws, drv: ws.open_settings())
@@ -162,11 +162,11 @@ def _set_up(state, desks):
         _frames(desks)
         assert desks[0].ws.screens.current() == 0
     elif state == "restored":
-        _each(desks, lambda ws, drv: _full_and_back(ws, "calc"))
+        _each(desks, lambda ws, drv: _full_and_back(ws, "desktop"))
         _frames(desks)
-        _each(desks, lambda ws, drv: ws.wm.toggle_max(ws.wm.windows["calc"]))
+        _each(desks, lambda ws, drv: ws.wm.toggle_max(ws.wm.windows["desktop"]))
         _frames(desks)
-    return "calc"
+    return "desktop"
 
 
 def _drag(desks, kind, shot):

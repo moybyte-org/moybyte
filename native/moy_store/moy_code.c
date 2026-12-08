@@ -667,6 +667,76 @@ static mp_obj_t mod_run(mp_obj_t mpy, mp_obj_t globals) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_run_obj, mod_run);
 
+#if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
+#include "py/compile.h"
+#include "py/lexer.h"
+#include "py/nativeglue.h"
+#include "py/parse.h"
+#if defined(__has_include)
+#if __has_include("sdkconfig.h")
+#include "sdkconfig.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "soc/ext_mem_defs.h"
+#ifndef SOC_IRAM0_CACHE_ADDRESS_LOW
+#error "an ESP32-S3's native code is read through its D-bus alias: no address map"
+#endif
+#endif
+#endif
+#endif
+
+// Each native function of `rc`'s tree pointed at the address a data load
+// reads its code at. An ESP32-S3 commits a function into PSRAM and runs it
+// through the I-bus alias, which a byte load faults on; the same bytes lie
+// at the D-bus alias (tools/patch_native_code_psram.py). The tree is only
+// saved after this, never run.
+static void readable(mp_raw_code_t *rc) {
+    #if defined(SOC_IRAM0_CACHE_ADDRESS_LOW) && defined(SOC_DRAM0_CACHE_ADDRESS_LOW)
+    uintptr_t a = (uintptr_t)rc->fun_data;
+    if (rc->kind != MP_CODE_BYTECODE
+        && a >= SOC_IRAM0_CACHE_ADDRESS_LOW && a < SOC_IRAM0_CACHE_ADDRESS_HIGH) {
+        rc->fun_data = (const void *)(a - SOC_IRAM0_CACHE_ADDRESS_LOW + SOC_DRAM0_CACHE_ADDRESS_LOW);
+    }
+    #endif
+    for (size_t i = 0; i < rc->n_children; i++) {
+        readable(rc->children[i]);
+    }
+}
+
+// compile(src): the module `src` compiled by this board, as the Player's
+// compile does (the name "<cart>", native where it says so), and saved: the
+// bytes of a compiled copy (code_area.save_copy), this chip's machine code
+// in it. The compile's own functions are never run.
+static mp_obj_t mod_compile(mp_obj_t src) {
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(src, &bi, MP_BUFFER_READ);
+    mp_lexer_t *lex = mp_lexer_new_from_str_len(MP_QSTR__lt_cart_gt_, bi.buf, bi.len, 0);
+    mp_parse_tree_t pt = mp_parse(lex, MP_PARSE_FILE_INPUT);
+    mp_compiled_module_t cm;
+    cm.context = m_new_obj(mp_module_context_t);
+    cm.context->module.base.type = &mp_type_module;
+    cm.context->module.globals = mp_globals_get();
+    cm.arch_flags = 0;                  // this chip's own: its loader takes them
+    mp_compile_to_raw_code(&pt, MP_QSTR__lt_cart_gt_, false, &cm);
+    readable((mp_raw_code_t *)cm.rc);
+    vstr_t vstr;
+    mp_print_t print;
+    vstr_init_print(&vstr, 1024, &print);
+    mp_raw_code_save(&cm, &print);
+    return mp_obj_new_bytes_from_vstr(&vstr);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_compile_obj, mod_compile);
+
+// build(): this firmware's tag for the copies it saves, a crc32 over its
+// mp_fun_table, which the machine code of a saved copy calls by index: the
+// table's entries are this image's own (Moybyte's MicroPython patches add
+// to it), so another image's copy may call the wrong ones
+// (code_area.save_copy, code_area.current).
+static mp_obj_t mod_build(void) {
+    return mp_obj_new_int_from_uint(moy_fs_crc32(0, &mp_fun_table, sizeof(mp_fun_table)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_build_obj, mod_build);
+#endif
+
 static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_code)},
     {MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj)},
@@ -676,6 +746,10 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_pin), MP_ROM_PTR(&mod_pin_obj)},
     {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},
     {MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mod_run_obj)},
+    #if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
+    {MP_ROM_QSTR(MP_QSTR_compile), MP_ROM_PTR(&mod_compile_obj)},
+    {MP_ROM_QSTR(MP_QSTR_build), MP_ROM_PTR(&mod_build_obj)},
+    #endif
     {MP_ROM_QSTR(MP_QSTR_PYTHON), MP_ROM_INT(MOY_CODE_KIND_PYTHON)},
     {MP_ROM_QSTR(MP_QSTR_LUA), MP_ROM_INT(MOY_CODE_KIND_LUA)},
     {MP_ROM_QSTR(MP_QSTR_put_file), MP_ROM_PTR(&mod_put_file_obj)},

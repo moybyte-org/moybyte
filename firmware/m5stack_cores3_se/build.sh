@@ -70,6 +70,7 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is a T-Deck spike; this board's header does not carry it
 moybyte_patch_usj_rx_init
 moybyte_patch_pwm_ledc_book
 # DECLINED moybyte_patch_makeimg_slot -- two slots and no installer yet (#111): its app is ota_0, the first app partition, as stock.

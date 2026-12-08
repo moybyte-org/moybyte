@@ -2,6 +2,13 @@
 #   romfs           files -> one ROMFS image (MicroPython's extmod/vfs_rom.c format)
 #   wants           whether a cart runs compiled Python (a compiled cart, or a copy)
 #   runs            ...and whether this console runs it
+#   beside          whether a source main's compiled copy lies beside it
+#   saves           whether this console compiles a source cart and saves it
+#   copy_native     whether a cart's compiled copy holds machine code
+#   save_copy       a source cart compiled here and saved as its compiled copy
+#   current         whether a copy a console saved is this firmware's
+#   foreign         whether a load refused a copy as another VM's
+#   drop_copy       a copy this console cannot run, set aside
 #   signature       a compiled cart's code files' sizes and times, as one number
 #   installed       the live extent holding a cart's code at its signature, or None
 #   install         a compiled cart's code written into the area: the one writer
@@ -51,9 +58,13 @@ except ImportError:  # pragma: no cover -- every target ships binascii
 import os
 import sys
 
-from moy_fs import _read_bytes
+from moy_fs import _read_bytes, _write_bytes
 
 MAIN = "main.mpy"
+LAYOUT = 1                          # the trailer's flags: main defines a top-level _layout
+SAVED = 2                           # ...a console compiled and saved it: the 4 bytes
+TAG_BYTES = 4                       # before the trailer are its firmware's tag (moy_code.build)
+TRAILER = 16                        # the trailer's bytes, the file's last
 LIB = "lib"                         # a cart's modules: lib/*.mpy
 MPY_MAX = 512 * 1024                # the most a cart's main may read into RAM
 
@@ -108,6 +119,137 @@ def wants(cart):
     compiled cart, or a current compiled copy of its main."""
     return ((cart.get("runtime") or "python") == "python"
             and (cart.get("main") == MAIN or bool(cart.get("mpy"))))
+
+
+def beside(cart):
+    """Whether a compiled copy lies beside `cart`'s Python source main (its
+    folder holds `main.mpy` by `main.py`). A shelf entry carries no `mpy`;
+    whether the copy names main as it stands is the full load's to say
+    (`moy_carts.compiled_copy`)."""
+    main = cart.get("main") or "main.py"
+    if (cart.get("runtime") or "python") != "python" or not main.endswith(".py") \
+            or not cart.get("path"):
+        return False
+    try:
+        os.stat(cart["path"] + "/" + main[:-3] + ".mpy")
+    except OSError:
+        return False
+    return True
+
+
+def saves():
+    """Whether this console compiles a source cart's code itself and saves
+    it as the cart's compiled copy (`moy_code.compile`: a board built with
+    MOY_CODE_SAVE, #81 spike)."""
+    return _code is not None and hasattr(_code, "compile") and hasattr(_code, "build")
+
+
+def save_copy(cart, src, text=None):
+    """`cart`'s main, `src`, compiled by this board and saved as the compiled
+    copy beside it, naming `src` as main stands (the trailer
+    tools/mpy_cart.py writes): later runs run the copy from the area, and an
+    edit drops it (`moy_carts.drop_copy`). `text`: what is compiled in its
+    place, the Player's native rewrite of it. True when saved; False where
+    this console does not save, or the compile or the write fails, and the
+    run takes the source as it did."""
+    main = cart.get("main") or "main.py"
+    if (not saves() or not cart.get("path") or not main.endswith(".py")
+            or (cart.get("runtime") or "python") != "python"):
+        return False
+    import struct
+    raw = src.encode()
+    layout = src.startswith("def _layout(") or "\ndef _layout(" in src
+    try:
+        flags = (LAYOUT if layout else 0) | SAVED
+        tag = struct.pack("<I", _tag())
+        body = _code.compile(text if text is not None else src)
+        _write_bytes(cart["path"] + "/" + main[:-3] + ".mpy",
+                     body + tag + struct.pack("<III", len(raw), _crc32(raw) & 0xFFFFFFFF,
+                                              flags) + b"MOYS")
+    except Exception as exc:  # noqa: BLE001 -- the source path runs instead
+        print("Moybyte code: %s not saved: %r" % (cart.get("id") or main, exc))
+        return False
+    cart["mpy"] = main[:-3] + ".mpy"
+    cart["mpy_layout"] = layout
+    cart["mpy_flags"] = flags
+    return True
+
+
+def _tag():
+    """This firmware's 32-bit tag for the copies it saves: its mp_fun_table's
+    crc (`moy_code.build`), which a saved copy's machine code calls by index.
+    None where this console cannot name it."""
+    build = getattr(_code, "build", None)
+    return None if build is None else build() & 0xFFFFFFFF
+
+
+def _saved_tag(cart):
+    """The firmware tag a saved copy carries: the 4 bytes before its
+    trailer (MicroPython's loader stops at the module's end and reads
+    neither), or None where they do not read."""
+    try:
+        with open(cart["path"] + "/" + cart["mpy"], "rb") as f:
+            f.seek(-(TRAILER + TAG_BYTES), 2)
+            b = f.read(TAG_BYTES)
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    if len(b) != TAG_BYTES:
+        return None
+    return b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24
+
+
+def current(cart):
+    """Whether `cart`'s compiled copy may run here. A copy a console saved
+    (SAVED in its trailer) holds machine code that calls its firmware's
+    mp_fun_table by index, so it runs only on the firmware whose tag it
+    carries: another image's (an update moved the table, a store restored
+    from another board) is dropped here (`drop_copy`) and the run takes the
+    source, which saves it again. The release's copies are bytecode, which
+    calls no table: every firmware runs them."""
+    flags = cart.get("mpy_flags") or 0
+    if not cart.get("mpy") or not flags & SAVED:
+        return True
+    tag = _tag()
+    if tag is not None and _saved_tag(cart) == tag:
+        return True
+    drop_copy(cart)
+    return False
+
+
+def foreign(exc):
+    """Whether `exc`, raised loading a compiled copy, is the loader refusing
+    it as another VM's (another chip's machine code, another `.mpy`
+    version), before any of it ran: py/persistentcode.c's words."""
+    return isinstance(exc, ValueError) and str(exc).startswith("incompatible .mpy")
+
+
+def drop_copy(cart):
+    """A compiled copy this console cannot run set aside for the run, which
+    takes main's source: a copy a console saved is removed, with its extents,
+    and saved again; the release's stays where the store put it (its next
+    update replaces it)."""
+    import moy_carts
+    moy_carts.source_text(cart)         # main's text, which the load left unread for the copy
+    if (cart.get("mpy_flags") or 0) & SAVED and cart.get("path"):
+        try:
+            os.remove(cart["path"] + "/" + cart["mpy"])
+        except OSError:
+            pass
+        forget(cart)
+    cart["mpy"] = None
+    cart["mpy_flags"] = 0
+
+
+def copy_native(cart):
+    """Whether `cart`'s compiled copy holds machine code: its `.mpy` header
+    names an architecture, as only a board's own save of the Player's native
+    rewrite does (`save_copy`); the release's copies are bytecode."""
+    try:
+        with open(cart["path"] + "/" + (cart.get("mpy") or MAIN), "rb") as f:
+            head = f.read(4)
+    except (OSError, KeyError, TypeError):
+        return False
+    return len(head) > 2 and head[2] != 0
 
 
 def runs(cart):

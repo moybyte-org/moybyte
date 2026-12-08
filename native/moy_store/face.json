@@ -154,6 +154,7 @@
     "about": "the code area: installed code past the store's LittleFS, run in place (moy_code.h)",
     "c": "moy_code.c",
     "host": null,
+    "when": {"SAVE": "MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER"},
     "rows": [
       {"py": "area()", "hand": true},
       {"py": "entries()", "hand": true},
@@ -165,7 +166,11 @@
       {"py": "PYTHON", "hand": true},
       {"py": "LUA", "hand": true},
       {"py": "put_file(kind, key, sig, path)", "hand": true},
-      {"py": "chunk(at)", "hand": true}
+      {"py": "chunk(at)", "hand": true},
+      {"py": "compile(src)", "hand": true, "when": "SAVE",
+       "doc": "src compiled by this board and saved as an .mpy's bytes (a board built with MOY_CODE_SAVE)"},
+      {"py": "build()", "hand": true, "when": "SAVE",
+       "doc": "this firmware's tag for the copies it saves: a crc32 of its mp_fun_table"}
     ]
   }
 }

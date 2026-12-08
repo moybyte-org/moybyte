@@ -271,8 +271,7 @@ def test_a_healthy_wallpaper_boots_for_free_once_proven(tmp_path, monkeypatch):
     assert len(writes) == 2
 
     # So is a new firmware build.
-    wp_mod = sys.modules[type(ws.wallpaper).__module__]
-    monkeypatch.setattr(wp_mod, "_build_id", lambda: "another build")
+    monkeypatch.setattr(sys.modules["crash_guard"], "build_id", lambda: "another build")
     del writes[:]
     ws = build_ws(tmp_path)
     assert len(writes) == 1

@@ -2317,7 +2317,8 @@ API, has `_init()` once, then `_update(dt)` and `_draw()` (a game's three, in
 (§3). `quit()` leaves. Several apps run at once: an app the user minimises keeps
 its `_update` every frame with no `_draw` (a player, a download), hearing
 `_minimise()` going in and `_restore()` coming out; a minimised game is
-paused (`docs/os_2026-11/processes.md` §1). Closing the app ends its
+paused (`docs/os_2026-11/processes.md` §1). An app opened again while
+its window is open comes forward as it was. Closing the app ends its
 process, its sound and its wakes.
 
 **Three strikes (#160).** An exception opens the stop card, whose See why
@@ -2351,12 +2352,16 @@ cart stays on Make, where editing it is how it gets fixed. It arms for
 ## 13. Shipped apps: the console's own
 
 Everything above is a USER app: a cart, editable on Make. A SHIPPED app
-(Settings, Files, Paint, Calc) is a Layer class
+(Settings, Files, Paint, the Handbook) is a Layer class
 in `runtime/`, frozen into the firmware and registered from a manifest; only
-the console's own apps take this path. **Calc** (`runtime/apps/calc_app.py`,
-`system_carts/moybyte.calc.moy`) is the reference: its screen is one
+the console's own apps take this path. **Files** (`runtime/apps/files_app.py`,
+`system_carts/moybyte.files.moy`) is the reference: its screen is a
 `uitree` page, and `uitree_app.app_layer(id, title, build)` makes
-the Layer class below from it, which its manifest's `entry` names.
+the Layer class below from it, which its manifest's `entry` names. Calc
+(`system_carts/moybyte.calc.moy`) is a built-in app cart instead, the
+same page as a cart's `build` with its window floor in `ui.app(min=)`: it
+runs from the store's code area like any installed app (#81), and keeps
+the `calc` marker so an older console still opens the Calc it froze.
 
 **The two files.** An identity cart, `system_carts/moybyte.<slug>.moy`,
 gives the app its tile, title and re-seed, and its manifest declares the
@@ -2418,7 +2423,7 @@ no cart as their identity: they join the router, the app table and
 `ws.app(id)`, not the launcher's claims, and what the frame asks of them is the
 `Layer` protocol's (`moved`, `leave`, ...), never their id.
 `tests/test_app_registry.py` fails a hand-written app name anywhere else, and
-`tests/test_app_api.py` holds the Calc set.
+`tests/test_app_api.py` holds the registry's set, and Calc's as a cart.
 
 **The AppContext** (`runtime/shell/app_context.py`) carries only the roles
 a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
@@ -2466,7 +2471,7 @@ No role hands out the console: `tests/test_app_context.py` fails an app
 module that names the Workstation.
 
 **What it draws with.** Its UI tree page (§3; `uitree_app.app_layer`, as
-Calc's above), into the frame its host, `ctx.ui` (`ui_host.AppHost`),
+Files' above), into the frame its host, `ctx.ui` (`ui_host.AppHost`),
 begins, with `UI = True`; its handlers hand the host the input (`keys`,
 `point`). The engine under it, `runtime/toolkit/ui_draw.py`, is the
 chrome's.

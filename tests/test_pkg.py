@@ -816,6 +816,7 @@ class _Code:
     def __init__(self):
         import code_area
         self.wants = code_area.wants
+        self.beside = code_area.beside
         self.calls = []
 
     def install(self, cart):
@@ -853,3 +854,35 @@ def test_a_compiled_python_cart_lands_in_the_code_area_and_leaves_it(tmp_path, m
     for _ in pkg.through(pkg.removed(inst, "pc.moy")):
         pass
     assert code.calls[-1] == ("forget", "pc")
+
+
+def test_a_source_cart_with_its_compiled_copy_lands_in_the_code_area(tmp_path, monkeypatch):
+    """An official app's layout (main.py, main.mpy beside it) lands in the
+    area at install, not at its first open: the shelf entry carries no copy,
+    so the landing takes the cart's full load, which runs the copy only
+    while it names main as it stands; a stale copy is left to the source."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    from mpy_cart import trailer
+    code = _Code()
+    monkeypatch.setattr(pkg, "_code", code)
+    repo = Repo(BASE)
+    src = b"def _draw():\n    cls(0)\n"
+    for cid, named in (("cp", src), ("old", b"x = 1\n")):
+        man = {"format": "moy-1", "title": cid, "runtime": "python", "main": "main.py",
+               "id": cid}
+        repo.add(cid, runtime="python", files={"manifest.json": json.dumps(man).encode(),
+                                               "main.py": src,
+                                               "main.mpy": b"M\x06\x00\x1f" + trailer(named)})
+    inst, p, out, err = _pkg(tmp_path, repo)
+
+    def find(folder):
+        d = inst.root() + "/" + folder
+        if not os.path.isdir(d):
+            return None
+        with open(d + "/manifest.json") as f:
+            man = json.load(f)
+        return {"id": man["id"], "path": d, "main": man["main"], "runtime": man["runtime"]}
+    inst.find = find
+    inst.locked = lambda: False
+    assert done(p.install(["cp", "old"], yes=True)) == 0, err
+    assert code.calls == [("install", "cp")]

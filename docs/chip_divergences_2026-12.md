@@ -64,6 +64,11 @@ Each file outside the vendored trees that branches on the chip
 - `native/moy_lua/lua/luaconf.h`: `MOY_HOT` (the hot-code row).
 - `native/moy_alloc/modmoy_alloc.c`: the P4's cache-aligned PSRAM buffers.
 - `native/moy_pages/moy_pages_esp.c`: the PSRAM MMU's write path.
+- `native/moy_store/moy_code.c`: the code-save spike's saver (`MOY_CODE_SAVE`,
+  off on every board) reads an S3's committed native functions at their
+  D-bus alias, because they lie in PSRAM at the I-bus alias, which a byte
+  load faults on (the machine-code row); a P4's stay in the gc heap and are
+  read where they are.
 - `native/moy_prof/modmoy_prof.c`, `native/moycore/modmoycore_int.h`: the
   sampler's backtrace and the performance counters each core has.
 - `native/moy_play/moy_play_stop.c`: the chip a compiled cart's footprint

@@ -300,6 +300,9 @@ class Run:
         if app == "settings":
             self.ex("ws.open_settings()")
             return True
+        if app == "calc":                   # a cart: run as the home's Apps tab runs it
+            self.ex("ws.open(next(c for c in ws.carts.all if c['title'] == 'Calc'))")
+            return True
         return bool(self.pb.pyval(self.b,
                                   "ws.spine.open_app(ws.app(%r))" % app))
 

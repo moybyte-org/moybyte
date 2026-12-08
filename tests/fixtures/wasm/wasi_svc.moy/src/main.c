@@ -30,7 +30,7 @@
 // until the service ends; a "wake" carrying ["front"] listens
 // on "moy_open" (there, not at its start: beside its six names, a wake's
 // "moybyte.timer" and "moybyte.at" fill a process's eight) and asks for the
-// front three ways, printing each answer and its errno: the app "calc"
+// front three ways, printing each answer and its errno: the app "handbook"
 // opened (nav_open_app, under `launch` and the front's gate), a document
 // shared and one picked; the pick reaches it as "moy_open" (handle, mime,
 // mode, name), whose item it reads, writes and reads again through its
@@ -336,7 +336,7 @@ int main(void) {
                    && strcmp(m.b + sizeof m.ev, "[\"front\"]") == 0) {
             int r = moy_on("moy_open", 1);
             printf("on.moy_open %d errno %d\n", r, r < 0 ? errno : 0);
-            r = moy_nav_open_app("calc");
+            r = moy_nav_open_app("handbook");
             printf("nav.open_app %d errno %d\n", r, r < 0 ? errno : 0);
             r = moy_share("# shared\n", 9, "text/markdown");
             printf("share %d errno %d\n", r, r < 0 ? errno : 0);

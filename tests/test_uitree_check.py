@@ -86,7 +86,6 @@ PORTED = (
     "uitree_band_status",
     "uitree_canvas_reads",
     "uitree_derive_sys",
-    "calc_app",
     "handbook_app",
     "getcarts_app",
     "music_app",
@@ -120,7 +119,8 @@ def test_every_ported_surface_checks_clean(module):
 
 
 @pytest.mark.parametrize("cart", ["tests/uitree_conformance/counter/counter_py.moy",
-                                  "tests/fixtures/apps/shopping.moy", "system_carts/moybyte.notes.moy"])
+                                  "tests/fixtures/apps/shopping.moy", "system_carts/moybyte.notes.moy",
+                                  "system_carts/moybyte.calc.moy"])
 def test_a_python_cart_checks_by_its_folder(cart):
     r = uitree_check.check(str(ROOT / cart))
     assert not r.errors, r.text()

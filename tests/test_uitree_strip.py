@@ -136,4 +136,4 @@ def test_no_surface_builds_a_page_an_image_leaves_to_the_host(compiled, monkeypa
     ws = build_desktop_ws(tmp_path) if desk else build_ws(tmp_path, sys_size=(320, 240))
     _tour(ws)
     assert not called, called
-    assert len(set(loaded) & cut) >= 25, sorted(set(loaded))
+    assert len(set(loaded) & cut) >= 24, sorted(set(loaded))
