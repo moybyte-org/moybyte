@@ -42,7 +42,9 @@ The cart (`build`) holds:
                      shot's lists before it (`_Packer`: literals and copies, which
                      the cart joins with string.sub and table.concat as it
                      reads the list ahead of its frame)
-  images/aNN.moyimg  the atlases: the part of every image the draw lists show
+  images.moypak      the atlases, each a .moyimg in the cart's image pack
+                     (runtime/carts/moyimg.py's pack_images), so the cart is
+                     a few files: the part of every image the draw lists show
                      (`_pieces_of`, a piece taller than an atlas cut into
                      bands, `_bands`), packed once, each piece with the others
                      the same shots draw (one shot's alone with those it draws
@@ -53,9 +55,9 @@ The cart (`build`) holds:
   chime.pcm          boot chime's clip
   cover.png          COVER, where that file exists
 
-A console whose copy has no film.bin (a page a Zero serves: its sync carries
-no binary file but a cover, a save or a sound) shows that the film did not
-reach it, and plays nothing.
+A copy without its film.bin (one cut short on its way) shows that the film
+did not reach it, and plays nothing. A page a Zero serves has it: the sync
+carries a cart's `*.bin` data and its image pack (runtime/carts/moy_sync.py).
 
 The lowering (`lower`) turns every scene op into one of the cart's: cls, rect
 (and its fillp pattern), rectb, line, circ (and its pattern), and sspr from an
@@ -126,6 +128,7 @@ import hashlib
 import itertools
 import json
 import os
+import shutil
 import struct
 import sys
 
@@ -133,6 +136,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from runtime.moyimg import PACK_FILE, pack_images  # noqa: E402
 from tools import island_convert, island_sound  # noqa: E402
 
 KEY = island_convert.KEY
@@ -142,7 +146,7 @@ ATLAS_PX = 381 * 129            # one size whose decoded bytes (and the run's on
 SIZES = (ATLAS_PX,)             # boundary of the allocator, so a decode takes the bytes a decode gave back
 CART_ID = "moybyte.moybyte_island"
 TITLE = "Moybyte Island"
-VERSION = 2                     # the manifest's: up by one with every change to the cart this builds
+VERSION = 3                     # the manifest's: up by one with every change to the cart this builds
 API = 2                         # the console API level it needs: sspr(img, ...) (moy_store_base.API_LEVEL)
 COVER = os.path.join(ROOT, "docs", "design", "moy_island_look", "cover.png")   # the cart's, where it exists
 CART = os.path.join(ROOT, "system_carts", CART_ID + ".moy")     # the official cart, this build of the whole film
@@ -1338,11 +1342,10 @@ def build(scene_dir, cart_dir, shots=None):
         groups.setdefault(sig, []).append(key)
     names = {key: "%d" % i for i, key in enumerate(pieces)}
     where, atlases = pack([sorted(groups[g], key=names.get) for g in sorted(groups)], {k: k[:2] for k in pieces})
-    os.makedirs(os.path.join(cart_dir, "images"), exist_ok=True)
-    for old in os.listdir(os.path.join(cart_dir, "images")):
-        if old.endswith(".moyimg"):
-            os.remove(os.path.join(cart_dir, "images", old))
-    atlas_names, part = [], {"images": 0}
+    os.makedirs(cart_dir, exist_ok=True)
+    if os.path.isdir(os.path.join(cart_dir, "images")):
+        shutil.rmtree(os.path.join(cart_dir, "images"))
+    atlas_names, part, packed = [], {}, []
     for k, (w, h, ids) in enumerate(atlases):
         px = bytearray([KEY]) * (w * h)
         for key in ids:
@@ -1352,10 +1355,11 @@ def build(scene_dir, cart_dir, shots=None):
                 px[(y + j) * w + x:(y + j) * w + x + pw] = data[j * pw:(j + 1) * pw]
         name = "a%02d" % k
         atlas_names.append((name, w, h))
-        text = _atlas_text(w, h, bytes(px))
-        with open(os.path.join(cart_dir, "images", name + ".moyimg"), "w", encoding="utf-8") as f:
-            f.write(text)
-        part["images"] += len(text)
+        packed.append((name, _atlas_text(w, h, bytes(px))))
+    pak = pack_images(packed)
+    with open(os.path.join(cart_dir, PACK_FILE), "wb") as f:
+        f.write(pak)
+    part[PACK_FILE] = len(pak)
     rows, blob, need, start, heard = [], b"", [], 0, []
     shots = {s["id"]: s for s in doc["shots"]}
     for sid in order:

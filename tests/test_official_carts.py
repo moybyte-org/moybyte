@@ -421,10 +421,10 @@ def test_a_removed_optional_cart_stays_removed_and_a_get_brings_it_back(
 
 
 def test_moybyte_island_installs_from_its_release_as_it_is_committed(tmp_path, keys, monkeypatch):
-    """The largest official cart by its files (about 200: its atlases): a
-    console's Get Carts reads the whole index and installs it, and a board
-    asked by a page reads its entry as the index streams (EntryRead), which
-    holds the entry whole; what lands is the committed folder."""
+    """The largest official cart by its bytes, its 197 atlases one image
+    pack: a console's Get Carts reads the whole index and installs it, and a
+    board asked by a page reads its entry as the index streams (EntryRead);
+    what lands is the committed folder."""
     root, _seed, _shelf = _seeded(tmp_path)
     folder = "moybyte.moybyte_island.moy"
     assert not os.path.exists(root + "/" + folder), "an unseeded cart"
@@ -435,7 +435,7 @@ def test_moybyte_island_installs_from_its_release_as_it_is_committed(tmp_path, k
     while read.step():
         pass
     c, = ci.fitting(read.carts)
-    assert len(c["assets"][0]["files"]) > 150 and len(json.dumps(c)) > ci.ENTRY_MAX
+    assert len(c["assets"][0]["files"]) < 10 and len(json.dumps(c)) < ci.ENTRY_MAX
     job = ci.Install(c, ci.plan(c), inst.net(), root, inst.op)
     while job.step():
         pass
@@ -453,19 +453,26 @@ def test_moybyte_island_installs_from_its_release_as_it_is_committed(tmp_path, k
 
 def test_moybyte_island_on_a_c3_and_on_a_console_before_level_2(tmp_path, keys, monkeypatch):
     """A C3's Python heap reads at most ENTRY_MAX of one entry, and the
-    island's (about 200 files, each one's size and sha256) is past it: the
-    read refuses it with why (TOO_BIG), never as a cart the index lacks. A
-    console at API level 1 lists it as needing a newer firmware."""
+    island's (seven files, its atlases one image pack) is inside it: the read
+    finds it and the install lands it (in the heap a C3 has:
+    tests/test_install_heap.py). A console at API level 1 lists it as
+    needing a newer firmware."""
     folder = "moybyte.moybyte_island.moy"
+    root, _seed, _shelf = _seeded(tmp_path)
     digest, routes = _release(tmp_path)
     monkeypatch.setattr(ci, "page_want", lambda: digest)
     most = ci.entry_max
     monkeypatch.setattr(ci, "entry_max", lambda: ci.ENTRY_MAX)
     read = ci.EntryRead(MemNet(routes), OWN, folder, "moybyte.moybyte_island", OWN)
-    with pytest.raises(ci.InstallError) as got:
-        while read.step():
-            pass
-    assert got.value.text == ci.TOO_BIG and folder in got.value.detail
+    while read.step():
+        pass
+    c, = ci.fitting(read.carts)
+    inst = OwnInst(root, MemNet(routes))
+    job = ci.Install(c, ci.plan(c), inst.net(), root, inst.op)
+    while job.step():
+        pass
+    assert job.path, job.error
+    assert sorted(os.listdir(os.path.join(root, folder))) == sorted(os.listdir(SEEDS / folder))
     monkeypatch.setattr(ci, "entry_max", most)
     c, = [c for c in ci.parse_index(routes[OWN], OWN, OWN) if c["folder"] == folder]
     assert c["moybyte"]["api"] == moy_store_base.API_LEVEL == 2

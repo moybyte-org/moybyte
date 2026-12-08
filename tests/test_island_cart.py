@@ -18,8 +18,7 @@ built into the cart, and played by the host's Player on the boards' Lua.
     film's circle's, never libmoy's circb, which is another circle;
   * main.lua is the generic player with the build's tables filled in: the
     shots' draw lists are film.bin's, read and unpacked a list at a time;
-  * a console whose copy has no film.bin (a page a Zero serves) says so and
-    plays nothing;
+  * a copy without its film.bin says so and plays nothing;
   * the official cart (system_carts/moybyte.moybyte_island.moy) is the build
     of the whole film, byte for byte.
 """
@@ -58,20 +57,26 @@ def test_every_shot_is_played(built):
     _scene, cart, info = built
     assert tuple(info["included"]) == PLAYS and not info["left_out"]
     assert len(info["atlases"]) < 256
-    assert sorted(os.listdir(os.path.join(cart, "images"))) == ["%s.moyimg" % n for n, _w, _h in info["atlases"]]
+    from runtime.moyimg import pack_directory
+    assert sorted(pack_directory(cart)) == sorted(n for n, _w, _h in info["atlases"])
+    assert not os.path.exists(os.path.join(cart, "images"))
 
 
 def _files(top):
-    """{path in the cart: its bytes, or an atlas's decoded pixels}: a .moyimg's deflate stream is the
-    machine's zlib's, which another version may write otherwise for the same pixels."""
-    from runtime.carts.moyimg import decode_moyimg
+    """{path in the cart: its bytes, or for the image pack each atlas's decoded pixels, under
+    images.moypak/<name>}: an atlas's deflate stream is zopfli's, which another version may write
+    otherwise for the same pixels."""
+    from runtime.carts.moyimg import PACK_FILE, decode_moyimg, pack_directory
     out = {}
     for base, _dirs, names in os.walk(top):
         for n in names:
+            path = os.path.relpath(os.path.join(base, n), top)
+            if path == PACK_FILE:
+                for name, ref in pack_directory(top).items():
+                    out[PACK_FILE + "/" + name] = decode_moyimg(ref)
+                continue
             with open(os.path.join(base, n), "rb") as f:
-                data = f.read()
-            out[os.path.relpath(os.path.join(base, n), top)] = (
-                decode_moyimg(data.decode("utf-8")) if n.endswith(".moyimg") else data)
+                out[path] = f.read()
     return out
 
 
@@ -188,9 +193,8 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
 
 
 def test_a_copy_without_its_film_says_so_and_plays_nothing(built, tmp_path):
-    """A page a Zero serves pulls the board's carts but no binary file of
-    theirs but a cover, a save or a sound (moy_sync.BINARY_FILES): there the
-    cart has its atlases and no film.bin, and says so instead of failing."""
+    """A copy without its film.bin (one cut short on its way) has its
+    atlases and no film, and says so instead of failing."""
     from runtime import lua_binding
     if not lua_binding.HostLuaRun.available():
         pytest.skip("host lua binding not built (needs a C compiler)")

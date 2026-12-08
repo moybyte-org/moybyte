@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 2,
+  "version": 3,
   "title": "Moybyte Island",
   "id": "moybyte.moybyte_island",
   "runtime": "lua",
