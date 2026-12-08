@@ -24,7 +24,7 @@ import pytest
 import runtime  # noqa: F401  (registers the host's moy_ui)
 import moy_ui
 from runtime import gfx_binding as gfx
-from ws_helpers import no_unlock_banner, quiesce, use_theme
+from ws_helpers import no_unlock_banner, open_calc, quiesce, use_theme
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(ROOT, "native", "moy_ui", "style.json")) as _f:
@@ -214,9 +214,10 @@ def test_the_backdrop_rasters_once_per_theme_load_on_the_desk(tmp_path):
     assert ws.screen == "desk" and ws.look.wallpaper_id is None
     assert ws.wallpaper.rasters == 1
     assert _at(drv, 200, 595) == M.q("#e5e3f1")       # Day's left disc
-    ws.spine.open_app(ws.app("calc"))
-    drv.frame(1 / 30)
-    win = ws.wm.windows["calc"]
+    open_calc(ws)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    win = ws.wm.windows["desktop"]
     for i in range(12):                                # a window moving over it
         win.x += 9
         ws.wm.dirty = True
@@ -277,7 +278,7 @@ def test_the_desk_comes_back_from_console_mode_out_of_its_cache(tmp_path):
     quiesce(ws)
     drv = host_app.ConsoleDriver(ws)
     ws.look.set_theme("moy", variant="light")
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("files"))
     for _ in range(6):
         drv.frame(1 / 30)
     assert not ws.animating(1 / 30)
@@ -292,7 +293,7 @@ def test_the_desk_comes_back_from_console_mode_out_of_its_cache(tmp_path):
     ws.home.open_desk()
     for _ in range(6):
         drv.frame(1 / 30)
-    assert ws.wm.mode == "desktop" and "calc" in ws.wm.windows
+    assert ws.wm.mode == "desktop" and "files" in ws.wm.windows
     assert renders == []
     kept = drv.rgb888()
     ws.wm._desk_sig = None                          # the desk rendered afresh

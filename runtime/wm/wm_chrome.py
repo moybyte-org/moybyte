@@ -433,12 +433,13 @@ class WindowChrome:
 
     def _win_edge(self, win):
         """The columns `win`'s content stands in from its frame each side:
-        the frame's edge, and in the player's window its foot too, so the
-        game sits as far from the frame at its sides as above the foot."""
+        the frame's edge, and in the player's window running a game its
+        foot too, so the game sits as far from the frame at its sides as
+        above the foot; an app's page lies on the body, as a shipped app's."""
         if win.saved is not None:
             return 0                      # full screen: no frame
         e = self._frame_edge()
-        if win.kind == "desktop":
+        if win.kind == "desktop" and not self.ws.run.player.is_app():
             return max(e, self._win_foot(win))
         return e
 

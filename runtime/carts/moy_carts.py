@@ -486,7 +486,7 @@ def set_editor(cart_dir, editor):
 # title + author, the tracker's gap 2 ("Cart manifest / metadata editing --
 # title, author, permissions not editable here"). `permissions` stays
 # READ-ONLY -- it gates privileged system-app identity + the network
-# capability (app_shell.py/artwork.py/appearance_app.py/calc_app.py check it,
+# capability (app_shell.py/artwork.py/appearance_app.py check it,
 # a cart's "network" grant hands it the wifi service), so turning it into a free-form kid toggle
 # is a separate, security-sensitive design question the tracker doesn't settle;
 # title/author are the unambiguous, low-risk half of the gap.

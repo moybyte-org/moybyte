@@ -414,24 +414,24 @@ def test_a_game_gets_prefs_and_no_other_app_api(tmp_path):
 
 
 def test_an_identity_cart_of_a_shipped_app_is_not_a_user_app(tmp_path):
-    """`moybyte.calc.moy` is `type: "app"` too, but the launcher dispatches it to the
-    shell's CalcAppLayer -- its `main.py` is only the older-shell fallback. It
+    """`moybyte.files.moy` is `type: "app"` too, but the launcher dispatches it to the
+    shell's FilesAppLayer -- its `main.py` is only the older-shell fallback. It
     must not be handed the user-app surface, and it must not take crash
     strikes for a body nobody runs."""
     ws = build_ws(tmp_path)
-    calc = next(c for c in ws.carts.all if c["title"] == "Calc")
-    assert ws.spine.is_user_app(calc) is False
-    assert ws.spine.cart_broken(calc) is False
+    files = next(c for c in ws.carts.all if c["title"] == "Files")
+    assert ws.spine.is_user_app(files) is False
+    assert ws.spine.cart_broken(files) is False
 
 
-def _copy_of_calc(carts_dir, folder):
-    """A cart in `folder` whose manifest is the built-in Calc's, word for
+def _copy_of_files(carts_dir, folder):
+    """A cart in `folder` whose manifest is the built-in Files's, word for
     word: its id, its title, its marker and `"system": true`."""
     import shutil
     d = Path(carts_dir) / folder
-    shutil.copytree(ROOT / "system_carts" / "moybyte.calc.moy", d)
+    shutil.copytree(ROOT / "system_carts" / "moybyte.files.moy", d)
     man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-    man["id"] = "moybyte.calc"
+    man["id"] = "moybyte.files"
     man.setdefault("moybyte", {})["system"] = True
     (d / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
     return d
@@ -439,24 +439,24 @@ def _copy_of_calc(carts_dir, folder):
 
 def test_a_user_cart_copying_a_built_ins_manifest_gets_no_built_in_privileges(tmp_path):
     """A built-in is known by where it came from, the firmware's seed, not by
-    anything its manifest says: a cart installed beside it with Calc's
+    anything its manifest says: a cart installed beside it with Files's
     manifest, and one copied onto the card into a folder of the built-ins'
-    namespace the seed never wrote, are neither Calc nor any built-in, and
-    share none of Calc's grant key (its prefs and consent)."""
+    namespace the seed never wrote, are neither Files nor any built-in, and
+    share none of Files's grant key (its prefs and consent)."""
     from runtime.moy_store_base import builtin_name
     carts = tmp_path / "carts"
     carts.mkdir()
-    _copy_of_calc(carts, "my_calc.moy")
-    _copy_of_calc(carts, "moybyte.calc_too.moy")
+    _copy_of_files(carts, "my_files.moy")
+    _copy_of_files(carts, "moybyte.files_too.moy")
     ws = build_ws(tmp_path)
     by = {Path(c["path"]).name: c for c in ws.carts.all if c.get("path")}
-    calc = by["moybyte.calc.moy"]
-    assert ws.spine.is_system_app(calc) and system_api.draws_in_look(calc)
-    for folder in ("my_calc.moy", "moybyte.calc_too.moy"):
+    files = by["moybyte.files.moy"]
+    assert ws.spine.is_system_app(files) and system_api.draws_in_look(files)
+    for folder in ("my_files.moy", "moybyte.files_too.moy"):
         fake = by[folder]
-        assert fake["title"] == "Calc" and "calc" in fake["permissions"]
+        assert fake["title"] == "Files" and "files" in fake["permissions"]
         assert fake["id"] == folder[:-4]
-        assert app_perms.app_id(fake) != app_perms.app_id(calc)
+        assert app_perms.app_id(fake) != app_perms.app_id(files)
         assert builtin_name(fake["path"]) is None
         assert not ws.spine.is_system_app(fake)
         assert not system_api.draws_in_look(fake)

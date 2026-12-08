@@ -33,8 +33,9 @@ owner can answer. The numbers this plan measured are in §11 and nowhere else.
    and the browser: precompiled `.mpy`, its pictures a file of the cart,
    loaded through a named host object the Editor hands it, refused with
    "Needs an update." when it was built for another host.
-7. **The other apps follow Junior one at a time** (Paint, Storybook, Music,
-   My Art, Calc, Terminal), each once its crossings into the shell are cut.
+7. **The other apps follow Junior one at a time** (Calc first, a cart
+   since 2026-12-08; then Paint, Storybook, Music, My Art, Terminal), each
+   once its crossings into the shell are cut.
 8. **One door step** (STORE_FORMAT 2) records what each store's official
    carts were seeded as, after the backup archive.
 
@@ -317,8 +318,9 @@ boards and the browser (`targets`), and its removal holds like any other.
 
 ### 4.5 The other apps
 
-Paint, Storybook, Music, My Art, Calc and Terminal are system apps whose
-modules only they import on every console board (§11 row 5). They follow
+Paint, Storybook, Music, My Art and Terminal are system apps whose
+modules only they import on every console board (§11 row 5); Calc, the
+sixth, became a built-in app cart on 2026-12-08 (#81). They follow
 Junior the same way, one per landing, each with the host it needs (most need
 nothing beyond the app API's contexts, `docs/app_api_v1.md`). Two crossings
 come first: the shell's media status calls `music_app.follow`
@@ -479,5 +481,5 @@ from `sys.modules`.
    does Junior stay a desk app?
 5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #81): every tier runs its
    installed code in place; `native/moy_store/code_area.md` is the design.
-6. **The other apps (§4.5).** All six, or only the big three (Storybook,
-   Paint, Music), leaving Calc and Terminal frozen?
+6. **The other apps (§4.5).** The five left, or only the big three
+   (Storybook, Paint, Music), leaving Terminal frozen? (Calc is a cart.)

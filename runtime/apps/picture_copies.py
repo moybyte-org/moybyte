@@ -74,7 +74,7 @@ class PictureCopies:
         return True
 
     def _targets(self):
-        # System-app identities (Paint itself, Files, Calc, ...) are not game
+        # System-app identities (Paint itself, Files, Handbook, ...) are not game
         # projects; offering them a bg copy would just be clutter.
         return [cart for cart in self._carts.all()
                 if cart.get("type") in ("game", "app") and cart.get("path")

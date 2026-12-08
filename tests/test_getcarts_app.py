@@ -383,12 +383,12 @@ def test_play_on_an_installed_app_opens_the_app_not_its_stub(tmp_path):
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
     _open(ws, app)
-    app.cur = {"cart": {"folder": "moybyte.calc.moy", "runtime": "python"},
+    app.cur = {"cart": {"folder": "moybyte.files.moy", "runtime": "python"},
                "state": "installed"}
     app._go("cart")
     app._press("PLAY")
     _frames(ws)
-    assert ws.wm.top_kind() == "calc", "the stub ran: " + str(ws.wm.top_kind())
+    assert ws.wm.top_kind() == "files", "the stub ran: " + str(ws.wm.top_kind())
 
 
 def test_a_first_check_is_the_first_page_and_a_recheck_cancels_to_the_shelf(tmp_path):

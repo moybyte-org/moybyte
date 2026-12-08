@@ -304,8 +304,8 @@ BUDGETS = {
     "storybook": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1,
                   "theme.colors": 2, "carts.all": 1},
     "files": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1, "theme.colors": 1},
-    "calc": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1, "theme.colors": 1,
-             "theme.light": 1},
+    "handbook": {"surface.canvas": 2, "surface.windowed": 2, "surface.chrome_scale": 2,
+                 "theme.colors": 1},
     "getcarts": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1, "theme.colors": 1},
 }
 
@@ -430,17 +430,17 @@ def test_the_surface_and_theme_rows_follow_the_desk(tmp_path, monkeypatch):
     bad = _checked_rows(monkeypatch, ws)
     ws.home.open_desk()
     drv.frame(1 / 30)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     for _ in range(4):
         drv.frame(1 / 30)
-    calc = ws.wm.windows["calc"]
+    calc = ws.wm.windows["handbook"]
     ws.wm.resize_window(calc, 360, 300)
     ws.spine.open_app(ws.app("files"))
     for _ in range(4):
         drv.frame(1 / 30)
     files = ws.wm.windows["files"]
     assert (calc.w, calc.h) != (files.w, files.h)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     for _ in range(3):
         drv.frame(1 / 30)
     cx, cy, cw, ch = calc.content_rect()

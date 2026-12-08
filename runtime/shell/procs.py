@@ -247,7 +247,8 @@ class Procs:
         self.gen = 0                # moves with every sample and every change
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
-        self._scr = [None, -1, -1]      # the front Run, the set's size and the stack's gen (`screen_moved`)
+        self._scr = [None, -1, -1, None]    # the front Run, the set's size, the stack's gen and
+                                            # the front's cart (`screen_moved`)
 
     # -- the running set ----------------------------------------------------
 
@@ -654,16 +655,18 @@ class Procs:
 
     def screen_moved(self):
         """Whether the screens or the one that shows may have moved since
-        the last ask: the front Run, the set's size or the stack's top (the
+        the last ask: the front Run, the cart it runs (one cart opened from
+        another keeps the Run), the set's size or the stack's top (the
         window manager's `content_gen`, which every change of it moves).
         Allocates nothing."""
         m = self._scr
         run = self.ws.run
         n = len(self.list)
         top = self.ws.wm.content_gen
-        if m[0] is run and m[1] == n and m[2] == top:
+        cart = run.project.cart if run.project is not None else None
+        if m[0] is run and m[1] == n and m[2] == top and m[3] is cart:
             return False
-        m[0], m[1], m[2] = run, n, top
+        m[0], m[1], m[2], m[3] = run, n, top, cart
         return True
 
     def screen_icon(self, run):

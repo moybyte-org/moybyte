@@ -344,8 +344,8 @@ def test_a_drag_touches_no_storage_and_rebuilds_no_cache(board):
     a_drag_touches_no_storage_and_rebuilds_no_cache(board)
 
 
-# Calc opens as a window whatever this board remembers of it (`win_full`,
-# `_places`), over a desk no window covers: a full-screen one covers the
+# Calc, a cart, opens in the run window (kind "desktop") whatever this
+# board remembers of it (`win_full`, `_places`), over a desk no window covers: a full-screen one covers the
 # desk, which then draws nothing and holds no cache in any buffer
 # (`WindowedWM.full_cover`). An earlier test leaves its window open (the
 # drag's projects window, full screen where this board remembers it so).
@@ -354,12 +354,12 @@ import time
 _wm = ws.wm
 for _k in [k for k in _wm.z_order if _wm.windows[k].saved is not None]:
     _wm.close_window_kind(_k)
-_wm._places.pop('calc', None)
-_wm._opens_full = lambda kind, f=_wm._opens_full: kind != 'calc' and f(kind)
+_wm._places.pop('desktop', None)
+_wm._opens_full = lambda kind, f=_wm._opens_full: kind != 'desktop' and f(kind)
 ws.ach.toast = ('You found a badge!', 'First Steps', 'trophy', False)
 ws.toast_at = time.ticks_ms()
 ws.toast_until = ws.toast_at + 2600
-ws.spine.open_app(ws.app('calc'))
+ws.open([c for c in ws.carts.all if c.get('title') == 'Calc'][0])
 """
 
 _DESK_COUNT = """
@@ -388,19 +388,19 @@ def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_de
     a desk that moved is a change, never a repeat of it, surface model
     §14.6), so the first tap on the window's content restores no desk and
     draws no frame -- its frames are the content's alone."""
-    had = board.pyval("'calc' in ws.wm.windows", strict=True)
+    had = board.pyval("'desktop' in ws.wm.windows", strict=True)
     if had:
-        board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
+        board.pyexec("ws.wm.close_window_kind('desktop')", strict=True)
         board.drain(1.0)
     try:
         board.pyexec(_BANNER_OPEN, strict=True)
         board.drain(4.5)                    # its 2.6 s, and the frames after it
         assert board.pyval("ws.wm.full_cover()", strict=True) == -1, "calc opened full screen"
         held = board.pyval("(lambda wm: (wm._backdrop_valid, wm._desk_streak >= wm.retained_n(),"
-                           " wm.windows['calc']._chrome_streak >= wm.retained_n()))(ws.wm)",
+                           " wm.windows['desktop']._chrome_streak >= wm.retained_n()))(ws.wm)",
                            strict=True)
         assert list(held) == [True, True, True], "cache, desk streak, chrome streak: %r" % (held,)
-        cx, cy, cw, ch = board.pyval("ws.wm.windows['calc'].content_rect()", strict=True)
+        cx, cy, cw, ch = board.pyval("ws.wm.windows['desktop'].content_rect()", strict=True)
         board.pyexec(_DESK_COUNT, strict=True)
         try:
             board.tap(cx + cw // 2, cy + ch - 4, settle=1.2)     # the window's empty foot
@@ -415,7 +415,7 @@ def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_de
         board.pyexec("try:\n    del ws.wm._opens_full\nexcept AttributeError:\n    pass",
                      strict=True)
         if not had:
-            board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
+            board.pyexec("ws.wm.close_window_kind('desktop')", strict=True)
             board.drain(1.0)
 
 

@@ -18,6 +18,7 @@ import pytest
 
 from runtime import host_app, layout_base, ui_draw
 from runtime.chrome import text_scale_floor
+from ws_helpers import open_calc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONTS = os.path.join(ROOT, "native", "moy_ui", "fonts")
@@ -137,9 +138,12 @@ def test_the_desk_windows_take_its_title_strip_and_content_sizes(tmp_path):
     ws = _ws(tmp_path)
     ws.home.open_desk()
     for app_id, size in (("files", (548, 534)), ("calc", (344, 488))):
-        ws.spine.open_app(ws.app(app_id))
-        _frames(ws, 2)
-        win = ws.wm.windows[app_id]
+        if app_id == "calc":
+            open_calc(ws)
+        else:
+            ws.spine.open_app(ws.app(app_id))
+        _frames(ws, 3)
+        win = ws.wm.windows["desktop" if app_id == "calc" else app_id]
         assert win.title_h == 44
         assert (win.w, win.h) == size, app_id
 

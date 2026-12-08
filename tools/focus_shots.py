@@ -371,7 +371,7 @@ SHELL = {
     "bar": [("focus-cluster", L.HANDHELD, _bar_focus("cluster")),
             ("focus-menu-button", L.HANDHELD, _bar_focus("menu"))],
     "cells": [("home-tiles", L.HANDHELD, L._home),
-              ("calc", L.HANDHELD, _open("calc", L._key_calc)),
+              ("calc", L.HANDHELD, L._calc),
               ("desk-projects", L.DESK, L._projects())],
     "fields": [("settings-name", L.HANDHELD, L._settings_at("name"))],
 }

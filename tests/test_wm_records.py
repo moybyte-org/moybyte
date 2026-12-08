@@ -327,8 +327,8 @@ class Pair:
 
 
 APPS = ("settings", "licences", "achievements", "myart", "getcarts", "files",
-        "storybook", "appearance", "calc")
-SHIFTS = ("settings", "licences", "achievements", "myart", "getcarts", "files", "calc",
+        "storybook", "appearance", "handbook")
+SHIFTS = ("settings", "licences", "achievements", "myart", "getcarts", "files",
           "storybook", "appearance")
 
 
@@ -639,13 +639,13 @@ def _strip(p, kind):
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
 def test_overlapping_windows_a_focus_change_and_a_move_mid_coast(tmp_path, bufs):
-    """Settings over Calc: a fling's coast, a tap on Calc mid-coast (the
+    """Settings over Files: a fling's coast, a tap on Files mid-coast (the
     window that lost focus is stamped from its buffer, which direct render
     left behind the glass), back to Settings, a key's glide, and a drag of
     Settings' strip mid-coast (the move stamps its buffer)."""
-    p = Pair(tmp_path, "settings", bufs, apps=("calc",))
+    p = Pair(tmp_path, "settings", bufs, apps=("files",))
     w = p.a.wm
-    c = p.win("calc")
+    c = p.win("files")
     for ws in (p.a, p.b):
         ws.wm._move_window(ws.wm.windows["settings"], 4, ws.wm.windows["settings"].y)
         ws.mark_dirty()
@@ -661,10 +661,10 @@ def test_overlapping_windows_a_focus_change_and_a_move_mid_coast(tmp_path, bufs)
     cx, cy, cw, chh = c.content_rect()
     vis = next((x, y) for y in range(cy + chh - 4, cy, -8) for x in range(cx + 4, cx + cw, 8)
                if not (s.x <= x < s.x + s.w and s.y <= y < s.y + s.h)
-               and w._resize_zone_at(x, y) is None)   # a tap on Calc, not a grab of an edge
+               and w._resize_zone_at(x, y) is None)   # a tap on Files, not a grab of an edge
     p.both("click", *vis)
     p.frame()
-    assert w.focus_key == "calc"
+    assert w.focus_key == "files"
     p.settle()
     p.both("click", s.x + 24, _strip(p, "settings")[1])
     p.frame()

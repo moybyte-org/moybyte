@@ -2301,7 +2301,7 @@ def roles_trace(ws):
         return ws.wm.top_kind()
     nv = ctx.nav
     say("nav", nv.is_system_app(cart), cart in nv.projects())
-    say("open_app", nv.open_app("calc"), nv.open_app("nope"), top())
+    say("open_app", nv.open_app("handbook"), nv.open_app("nope"), top())
     ws.home.go_home()
     say("edit", nv.edit(cart, "code"), top())
     ws.home.go_home()
@@ -2583,7 +2583,7 @@ carts 1 True
 journal [1,None] [None,'NO CART']
 cart image {} None [None,None] [2,2,b4]
 nav False True
-open_app True False calc
+open_app True False handbook
 edit True menu
 edit_file True desktop
 open_image True artwork

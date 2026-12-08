@@ -17,7 +17,7 @@ import pytest
 
 from runtime import audio_session, ui_draw
 from runtime.moy_input import InputTable
-from ws_helpers import (build_desktop_ws, build_ws, build_ws_with_cart, make_drv, open_cart,
+from ws_helpers import (build_desktop_ws, build_ws, build_ws_with_cart, make_drv, open_calc, open_cart,
                         quiesce, select_on_home)
 
 _DT = 1 / 30
@@ -86,7 +86,7 @@ def test_super_opens_the_system_menu_from_every_surface(tmp_path, surface):
     if surface == "settings":
         ws.open_settings()
     elif surface == "calc":
-        ws.spine.open_app(ws.app("calc"))
+        open_calc(ws)
     else:
         open_cart(ws, "Star Catcher")
         ws.spine.exit_to_caller()
@@ -144,11 +144,12 @@ def _tdeck_frame(ws, frame, raw=True, text=False):
 MIC = bytes([0x40, 0, 0, 0, 0])             # the matrix with only Mic down
 
 
-def tdeck_keys(ws, now=None):
+def tdeck_keys(ws, now=None, whole=False):
     """The T-Deck's keyboard on the raw matrix, a frame at a time through
     the console's router, kept across frames so a held key stays held:
     `frame(d0, d4)` (d0 bit 6 Mic, d4 bit 3 Backspace). `now`, a held
-    clock's list, steps a frame's 33 ms."""
+    clock's list, steps a frame's 33 ms. `whole` runs the console's whole
+    frame on it, so a running cart's page reads the keys too."""
     from test_tdeck_input import _frame, _keyboard
     table, kdrv, fake = _keyboard(raw=True, cart=False)
 
@@ -160,6 +161,8 @@ def tdeck_keys(ws, now=None):
         ws.input = table
         try:
             ws.router.handle_input()
+            if whole:
+                ws.frame(1 / 30)
         finally:
             ws.input = was
         if now is not None:
@@ -740,13 +743,13 @@ def test_play_in_a_window_from_console_mode_gives_the_desk_back_with_the_game(tm
     going on: no restart, no full screen."""
     ws, drv = _desk_game(tmp_path)
     ws.spine.exit_to_caller()
-    ws.spine.open_app(ws.app("calc"))          # a desk window to come back to
+    ws.spine.open_app(ws.app("handbook"))      # a desk window to come back to
     _frames(drv, 2)
     ws.home.open_library()
     assert select_on_home(ws, "Counter") is not None
     ws.open()
     _frames(drv, 3)
-    assert ws.wm.mode == "console" and "calc" in ws.wm.parked.kinds
+    assert ws.wm.mode == "console" and "handbook" in ws.wm.parked.kinds
     drv.system_key()
     n0 = ws.run.player.ns["n"]
     _choose(ws, ws.pause.WINDOW)
@@ -756,7 +759,7 @@ def test_play_in_a_window_from_console_mode_gives_the_desk_back_with_the_game(tm
     assert ws.run.player.ns["n"] > n0, "the same run goes on"
     win = wm.windows["desktop"]
     assert not win.full() and win.content_rect()[1] > win.y and win.own
-    assert "calc" in wm.windows and wm.z_order[-1] == "desktop" and wm.focus_key == "desktop"
+    assert "handbook" in wm.windows and wm.z_order[-1] == "desktop" and wm.focus_key == "desktop"
 
 
 def test_play_in_a_window_keeps_the_run_and_maximize_gives_full_screen_back(tmp_path):

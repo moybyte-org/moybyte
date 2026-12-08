@@ -461,7 +461,7 @@ lives only in a window's title strip and closes the window.
 | Editor | taskbar | back → pop back, to where it was opened from | back; the Code tab types |
 | Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | back — **delete in the password field just works** |
 | Running game | fullscreen, on the desk too (§3's 2026-10-31 paragraph) | the console's key (§9a) → the pause menu's Quit → return to caller (§2); a game moved to a desk window also closes by its X | a plain key the game reads |
-| Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
+| Registered app (Files, Handbook, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
 | Running tool/app cart | minimal bar (back + title + status) | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
 
 **The T-Deck's Backspace is back wherever no text is typed** (owner,

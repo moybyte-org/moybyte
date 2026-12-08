@@ -19,7 +19,7 @@ import pytest
 from runtime import layout_base
 from runtime.layout_base import LayoutBase
 from ws_helpers import build_ws, build_desktop_ws, select_on_home
-from ws_helpers import boot_on_fixture, settle_badges
+from ws_helpers import boot_on_fixture, open_calc, settle_badges
 
 @pytest.fixture(autouse=True)
 def _on_the_night_fixture(monkeypatch):
@@ -232,7 +232,7 @@ SURFACES = {
     "menu": lambda ws: (ws.open_in_editor(next(
         c for c in ws.carts.all if c.get("title") == "Star Catcher")),
         ws.text.set_menu_view("code")),
-    "app": lambda ws: ws.spine.open_app(ws.app("calc")),
+    "app": lambda ws: ws.spine.open_app(ws.app("handbook")),
 }
 
 
@@ -290,11 +290,11 @@ def test_the_system_menu_opens_from_the_bottom_bar_upward(tmp_path, size):
 def test_an_app_exits_on_the_bottom_bars_x(tmp_path, size):
     ws = build_ws(tmp_path, **SIZES[size])
     _bottom(ws)
-    app = ws.app("calc")
+    app = ws.app("handbook")
     assert ws.spine.open_app(app)
     x, y, w, h = ws.layout.context_x_btn
     _tap(ws, x + w // 2, y + h // 2)              # the app's own top rows now
-    assert ws.screen == "calc"
+    assert ws.screen == "handbook"
     assert ws._app_bar_route(app, x + w // 2, y + h // 2) is None
     by = ws.bar_layer.bar_rect(0, "app")[1]
     _tap(ws, x + w // 2, by + y + h // 2)
@@ -415,8 +415,9 @@ def test_the_desk_keeps_windows_and_icons_off_the_bottom_bar(tmp_path):
     assert (dx, dy, dw, dh) == (0, 0, 1024, 600 - bh) and by == dh
     for _key, box, pill, _label, _cart in wm._backdrop_layer._icon_rects():
         assert _inside(box, (dx, dy, dw, dh)) and _inside(pill, (dx, dy, dw, dh))
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(DT)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(DT)
     win = wm.windows[wm.z_order[-1]]
     assert dy <= win.y and win.y + win.h <= dy + dh
     wm._move_window(win, win.x, 10_000)

@@ -20,6 +20,7 @@ from array import array as _array
 
 from cart_api import CART_BUTTONS as _NET_BUTTONS
 from moy_input import pointer_state as _pointer_state
+from system_api import look_app as _look_app
 import layout_base as _layout_base
 import ui_draw as _ui_draw
 from ui_draw import (ui_owes as _ui_owes, ui_moving as _ui_moving, UI_IN_LEN as _UI_IN_LEN, _P_MIDDLE, _PB_MIDDLE,
@@ -90,7 +91,7 @@ class AppFace:
         """Give a Python app or script its frame (`Player.ui`), which its UI
         tree page draws in, and draw it on change unless it animates."""
         pl = self.pl
-        self._uh = _ui_draw.AppHost()
+        self._uh = _ui_draw.AppHost(_look_app(cart))
         pl.ui = [self._uh.ctx, _array("i", [0] * _UI_IN_LEN), pl.run.canvas]
         # Bound once: a getattr that finds a method allocates its
         # bound method every frame.

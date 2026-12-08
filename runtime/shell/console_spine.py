@@ -66,9 +66,9 @@ class Spine:
         """True when `cart` is an app cart the Player runs as a USER APP -- a
         `type: "app"` cart that no registered shell app claims as its identity.
 
-        The claim check matters: `moybyte.calc.moy` is also `type: "app"`, but the
-        launcher dispatches it to `CalcAppLayer` and its `main.py` is only the
-        older-shell fallback body."""
+        The claim check matters: `moybyte.files.moy` is also `type: "app"`, but
+        the launcher dispatches it to the Files app the shell registers, and
+        its `main.py` is only the older-shell fallback body."""
         return (cart is not None and cart.get("type") == "app"
                 and not self.is_system_app(cart))
 
@@ -500,11 +500,17 @@ class Spine:
     def app_min_size(self, kind):
         """The registered windowed resize minimum for app `kind`, or None.
         The Editor's window stops at its workspace's combined minimum while
-        the desk Editor shows workspaces (`EditorDesk.min_window`)."""
+        the desk Editor shows workspaces (`EditorDesk.min_window`); the run's
+        window at its UI tree app's `ui.app(min=)` (an app cart's, Calc's)."""
         ws = self.ws
         if kind == "menu":
             desk = ws.editor_desk
             return desk.min_window() if desk is not None and desk.active() else None
+        if kind == "desktop":
+            tree = getattr(getattr(ws.run, "player", None), "tree", None)
+            app = getattr(getattr(tree, "decl", None), "app", None)
+            m = getattr(app, "min", None)
+            return (int(m[0]), int(m[1])) if m is not None else None
         h = ws.apps.find(kind)
         return ws.apps.min_size(h) if h else None
 

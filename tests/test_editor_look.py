@@ -4,7 +4,7 @@ configs and pinning): the measurements a design review takes off a render,
 taken here off the same frame."""
 
 import pytest
-from ws_helpers import paint_grid_at  # noqa: E402
+from ws_helpers import open_calc, paint_grid_at  # noqa: E402
 
 import test_shell_goldens as g
 
@@ -255,12 +255,16 @@ def test_the_sprite_tool_row_keeps_the_mockups_spacing(tmp_path, theme, mode):
 @pytest.mark.parametrize("app_id", ("appearance", "calc"))
 @pytest.mark.parametrize("theme,mode", THEMES)
 def test_under_touch_a_handheld_app_keeps_no_hint_band(tmp_path, app_id, theme, mode):
-    """Touch draws no keycaps, so Appearance and Calc on the handheld keep no
-    empty band for them: the content's last 20 rows hold the page (design
-    review R3-07); a key input brings the hints back."""
+    """Touch draws no keycaps, so Appearance and Calc (a cart) on the
+    handheld keep no empty band for them: the content's last 20 rows hold
+    the page (design review R3-07); a key input brings the hints back."""
     ws = _ws(tmp_path, HANDHELD, theme, mode)
     ws.use_inputs([("local", "touch")])
-    ws.spine.open_app(ws.app(app_id))
+    if app_id == "calc":
+        open_calc(ws)
+        _frame(ws)
+    else:
+        ws.spine.open_app(ws.app(app_id))
     _frame(ws)
     lay = ws.layout
     px = _px(ws)

@@ -14,6 +14,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import test_shell_goldens as g  # noqa: E402
+from ws_helpers import open_calc  # noqa: E402
 
 HANDHELD = "tdeck_320x240_fs1_dark"
 DESK = "p4_1024x600_cs2_fs1_windowed"
@@ -91,7 +92,7 @@ def test_the_desk_dims_under_the_system_menu_once(tmp_path):
     ws.home.open_desk()
     ws.spine.open_app(ws.app("files"))
     _frames(ws, 2)
-    ws.spine.open_app(ws.app("calc"))   # Files behind it: a window the desk may retain
+    open_calc(ws)                       # Files behind it: a window the desk may retain
     _frames(ws, 6)
     _check_menu(ws, 4)
 

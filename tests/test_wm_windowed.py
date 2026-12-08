@@ -1083,25 +1083,37 @@ def test_resize_grip_reflows_content(tmp_path):
 
 # -- the z-order: a window behind comes to the front -----------------------------
 
+def _open_calc(ws, drv=None):
+    """The Calc cart opened as its desk tile opens it: an app cart, in the
+    run's window ("desktop"), at Calc's own size (DESK_SIZES)."""
+    cart = next(c for c in ws.carts.all if c["title"] == "Calc")
+    ws.wm._backdrop_layer._open_icon("calc", cart)
+    for _ in range(3):
+        ws.mark_dirty()
+        (drv.frame if drv is not None else ws.frame)(1 / 30)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return ws.wm.windows["desktop"]
+
+
 def _two_apps(tmp_path):
-    """Files, then Calc opened above it and lying over its right half."""
+    """Files, then Handbook opened above it and lying over its right half."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     ws.home.open_desk()
     drv.frame(1 / 30)
     ws.spine.open_app(ws.app("files"))
     drv.frame(1 / 30)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     drv.frame(1 / 30)
-    files, calc = ws.wm.windows["files"], ws.wm.windows["calc"]
+    files, handbook = ws.wm.windows["files"], ws.wm.windows["handbook"]
     ws.wm._move_window(files, ws.wm.desk_rect()[0], files.y)
-    ws.wm._move_window(calc, files.x + files.w // 2, files.y + 60)
+    ws.wm._move_window(handbook, files.x + files.w // 2, files.y + 60)
     _quiesce(ws)
     for _ in range(3):
         ws.mark_dirty()
         drv.frame(1 / 30)
-    assert ws.wm.z_order == ["files", "calc"]
-    return ws, drv, files, calc
+    assert ws.wm.z_order == ["files", "handbook"]
+    return ws, drv, files, handbook
 
 
 def _open_point(ws, win, key, strip=False):
@@ -1130,10 +1142,10 @@ def test_a_click_on_a_window_behind_brings_it_to_the_front(tmp_path):
     """Clicking a window behind another focuses it AND raises it, as on
     every desktop: it paints over the window that covered it, and nothing
     closes."""
-    ws, drv, files, calc = _two_apps(tmp_path)
+    ws, drv, files, handbook = _two_apps(tmp_path)
     cx, cy, cw, ch = files.content_rect()
-    band = (calc.x + 8, cy + 80, cx + cw - calc.x - 16, 60)   # Files' content, under Calc
-    assert ws.wm._win_at(band[0], band[1]) == "calc"
+    band = (handbook.x + 8, cy + 80, cx + cw - handbook.x - 16, 60)   # Files' content, under Calc
+    assert ws.wm._win_at(band[0], band[1]) == "handbook"
     assert not _shows_content(ws, files, band)
     kinds = ws.wm.stack.kinds()
     x, y = _open_point(ws, files, "files")
@@ -1141,21 +1153,21 @@ def test_a_click_on_a_window_behind_brings_it_to_the_front(tmp_path):
     drv.frame(1 / 30)
     drv.touch_up()
     drv.frame(1 / 30)
-    assert ws.wm.z_order == ["calc", "files"] and ws.wm.focus_key == "files"
+    assert ws.wm.z_order == ["handbook", "files"] and ws.wm.focus_key == "files"
     assert ws.wm.stack.kinds() == kinds                # nothing closed
     assert ws.wm._win_at(band[0], band[1]) == "files"
     assert _shows_content(ws, files, band)             # painted on top
-    x, y = _open_point(ws, calc, "calc")               # and back again
+    x, y = _open_point(ws, handbook, "handbook")               # and back again
     drv.touch(x, y)
     drv.frame(1 / 30)
     drv.touch_up()
     drv.frame(1 / 30)
-    assert ws.wm.z_order == ["files", "calc"] and ws.wm.focus_key == "calc"
-    assert ws.wm._win_at(band[0], band[1]) == "calc"
+    assert ws.wm.z_order == ["files", "handbook"] and ws.wm.focus_key == "handbook"
+    assert ws.wm._win_at(band[0], band[1]) == "handbook"
 
 
 def test_a_drag_of_a_window_behind_raises_it_and_moves_it(tmp_path):
-    ws, drv, files, calc = _two_apps(tmp_path)
+    ws, drv, files, handbook = _two_apps(tmp_path)
     x0, y0 = files.x, files.y
     x, y = _open_point(ws, files, "files", strip=True)
     drv.touch(x, y)
@@ -1168,42 +1180,41 @@ def test_a_drag_of_a_window_behind_raises_it_and_moves_it(tmp_path):
     drv.touch_up()
     drv.frame(1 / 30)
     assert (files.x, files.y) == (x0 + 61, y0 + 31)
-    assert ws.wm.z_order == ["calc", "files"] and ws.wm.focus_key == "files"
+    assert ws.wm.z_order == ["handbook", "files"] and ws.wm.focus_key == "files"
 
 
 def test_the_chips_keep_the_order_the_windows_opened(tmp_path):
-    ws, drv, files, calc = _two_apps(tmp_path)
+    ws, drv, files, handbook = _two_apps(tmp_path)
     ws.wm.chip_tap("files")                           # a chip raises too
     drv.frame(1 / 30)
     assert ws.wm.z_order[-1] == "files"
-    assert [k for k, _r, _l in ws.wm.chip_rects()] == ["files", "calc"]
+    assert [k for k, _r, _l in ws.wm.chip_rects()] == ["files", "handbook"]
 
 
 def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
     """The desk's launcher opens an app that has a window by bringing that
     window forward: the windows above it stay open (a goto would have
     returned to it, closing them) and the app keeps what it showed."""
-    ws, drv, files, calc = _two_apps(tmp_path)
-    from runtime import calc_app, uitree
-    eng = ws.app("calc").engine
-    for k in "12+3":
-        eng.run(calc_app.press, k, action="press")
+    ws, drv, files, handbook = _two_apps(tmp_path)
+    from runtime import handbook_app, uitree
+    eng = ws.app("handbook").engine
+    eng.run(handbook_app.next_step, action="press")
     uitree.commit(eng)
-    entry = eng.s._v["entry"]
-    assert entry == "3"
+    entry = eng.s._v["step_i"]
+    assert entry == 1
     ws.wm.chip_tap("files")
     drv.frame(1 / 30)
     kinds = ws.wm.stack.kinds()
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     drv.frame(1 / 30)
     assert ws.wm.stack.kinds() == kinds
-    assert ws.wm.z_order == ["files", "calc"] and ws.wm.focus_key == "calc"
-    assert eng.s._v["entry"] == entry
-    calc.minimized = True                              # a minimized one is shown
+    assert ws.wm.z_order == ["files", "handbook"] and ws.wm.focus_key == "handbook"
+    assert eng.s._v["step_i"] == entry
+    handbook.minimized = True                              # a minimized one is shown
     ws.wm.move_focus("files")
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     drv.frame(1 / 30)
-    assert not calc.minimized and ws.wm.z_order[-1] == "calc"
+    assert not handbook.minimized and ws.wm.z_order[-1] == "handbook"
 
 
 def test_a_window_over_the_game_takes_the_game_off_the_quiet_stack(tmp_path):
@@ -1260,7 +1271,7 @@ def test_a_chip_names_its_window_whole_while_the_bar_has_room(tmp_path):
     ws = _ws(tmp_path)
     drv = _drv(ws)
     ws.home.open_desk()
-    for app in ("files", "appearance", "calc"):
+    for app in ("files", "appearance", "handbook"):
         ws.spine.open_app(ws.app(app))
         drv.frame(1 / 30)
     labels = {k: lb for k, _r, lb in ws.wm.chip_rects()}
@@ -2631,8 +2642,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "561db238b41d9e721f29694f73e055be2b9a9355338ede2aca97db445669efb2",
-    "480c725e031e3e162228330070e5bf9ea3f34546b48e2b427cfdb80821321576",
+    "97b75dba4b083e2fb831aff9028106f77fc5126d69664229eba169d33cc3639c",
+    "6afd93b070858660e9d363b6857552f2390594d165bd00803f230e400d915b3f",
 )
 
 
@@ -2693,23 +2704,23 @@ def test_two_app_windows_of_different_sizes_match_their_golden(tmp_path):
     _still(ws)
     ws.home.open_desk()
     drv.frame(1 / 30)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     for _ in range(5):
         drv.frame(1 / 30)
-    calc = ws.wm.windows["calc"]
-    calc.x, calc.y = 24, 48
-    ws.wm.resize_window(calc, 360, 300)
+    handbook = ws.wm.windows["handbook"]
+    handbook.x, handbook.y = 24, 48
+    ws.wm.resize_window(handbook, 360, 300)
     ws.spine.open_app(ws.app("files"))
     for _ in range(5):
         drv.frame(1 / 30)
     files = ws.wm.windows["files"]
-    assert (calc.w, calc.h) != (files.w, files.h)
+    assert (handbook.w, handbook.h) != (files.w, files.h)
     got = [_render(ws, "two windows", "desk")]
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     for _ in range(5):
         drv.frame(1 / 30)
-    assert ws.wm.z_order[-1] == "calc"
-    got.append(_render(ws, "two windows, calc on top", "desk"))
+    assert ws.wm.z_order[-1] == "handbook"
+    got.append(_render(ws, "two windows, handbook on top", "desk"))
     assert tuple(got) == TWO_WINDOWS
 
 
@@ -2728,17 +2739,17 @@ def _desk_with_three(ws, drv):
     """The desk with Settings, Calc and the Editor (CHANGE on the home's
     selected cart), the Editor on top and focused."""
     ws.open_settings()
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     ws.home.change_selected()
     drv.frame(1 / 30)
-    assert ws.wm.z_order == ["settings", "calc", "menu"]
+    assert ws.wm.z_order == ["settings", "handbook", "menu"]
     return {k: ws.wm.windows[k] for k in ws.wm.z_order}
 
 
 def _content_draws(ws, monkeypatch):
     """Count each content layer's draws by window kind."""
     seen = []
-    for kind in ("settings", "calc"):
+    for kind in ("settings", "handbook"):
         layer = ws.wm.content_for(kind)
         orig = layer.draw
         monkeypatch.setattr(layer, "draw",
@@ -2764,8 +2775,8 @@ def test_play_enters_console_mode_and_parks_the_windows(tmp_path):
     assert wm.z_order == [] and wm.windows == {}
     assert wm.visible_stack()[0] is ws.launcher_layer
     p = wm.parked
-    assert p.kinds == ["settings", "calc", "menu"]
-    assert p.order == ["settings", "calc", "menu"] and p.focus == "menu"
+    assert p.kinds == ["settings", "handbook", "menu"]
+    assert p.order == ["settings", "handbook", "menu"] and p.focus == "menu"
     for k, w in wins.items():                    # the records, stamps and all
         assert p.wins[k] is w
         assert (w.x, w.y, w.w, w.h) == rects[k]
@@ -2786,10 +2797,10 @@ def test_the_x_leaves_console_mode_with_the_windows_unrendered(tmp_path, monkeyp
     assert ws.bar_layer.handle_bar_tap("home", x, y)   # the home's X
     wm = ws.wm
     assert wm.mode == "desktop"
-    assert wm.stack.kinds() == ["launcher", "desk", "settings", "calc",
+    assert wm.stack.kinds() == ["launcher", "desk", "settings", "handbook",
                                 "menu"]
     assert seen == [], "a restored window re-rendered on the way back"
-    assert wm.z_order == ["settings", "calc", "menu"] and wm.focus_key == "menu"
+    assert wm.z_order == ["settings", "handbook", "menu"] and wm.focus_key == "menu"
     for k, w in wins.items():
         assert wm.windows[k] is w and w.buf is bufs[k]
     assert wm.parked is None
@@ -2832,7 +2843,7 @@ def test_a_released_stamp_re_renders_once_on_return(tmp_path, monkeypatch):
     old = wins["settings"].buf._comp
     assert ws.wm.release_cache()                  # the oldest parked stamp
     assert wins["settings"].buf is None and old._buf is None
-    assert wins["calc"].buf is not None
+    assert wins["handbook"].buf is not None
     seen = _content_draws(ws, monkeypatch)
     ws.home.open_desk()                               # the X's verb
     assert seen == ["settings"]                  # once, the path a resize takes
@@ -2851,10 +2862,10 @@ def test_the_fit_release_goes_oldest_first_then_the_home_frame(tmp_path):
     assert ws.launcher_layer._lib_cache is not None
     freed = []
     while ws.wm.release_cache():
-        freed.append([k for k in ("settings", "calc", "menu")
+        freed.append([k for k in ("settings", "handbook", "menu")
                       if wins[k].buf is None])
-    assert freed[:3] == [["settings"], ["settings", "calc"],
-                         ["settings", "calc", "menu"]]
+    assert freed[:3] == [["settings"], ["settings", "handbook"],
+                         ["settings", "handbook", "menu"]]
     assert len(freed) == 4 and ws.launcher_layer._lib_cache is None
     assert not ws.wm.release_cache()
     ws.home.open_desk()
@@ -2904,7 +2915,7 @@ def test_branch_slots_reads_the_mode(tmp_path):
     ws = _ws(tmp_path)
     drv = _drv(ws)
     _desk_with_three(ws, drv)
-    assert ws.wm._slots() == ["settings", "calc", "menu"]
+    assert ws.wm._slots() == ["settings", "handbook", "menu"]
     ws.home.open_library()
     ws.wm.stack.goto("desk")                     # a stack shape no longer asks
     assert ws.wm._slots() == []
@@ -2923,7 +2934,7 @@ def test_an_idle_desk_frame_lists_no_stack_and_keeps_its_game_pointer(tmp_path):
     listed = []
     real = st.kinds
     st.kinds = lambda: listed.append(1) or real()
-    for windows in ([], ["settings", "calc", "menu"]):
+    for windows in ([], ["settings", "handbook", "menu"]):
         if windows:
             _desk_with_three(ws, drv)
         for _ in range(3):
@@ -3002,12 +3013,12 @@ def test_branch_focus_and_sync_windows_come_back_as_parked(tmp_path):
     ws = _ws(tmp_path)
     drv = _drv(ws)
     wins = _desk_with_three(ws, drv)
-    ws.wm.focus_key = "calc"                        # a lower window held focus
+    ws.wm.focus_key = "handbook"                        # a lower window held focus
     ws.home.open_library()
     ws.home.open_desk()
     ws.wm.sync_windows()
-    assert ws.wm.focus_key == "calc"
-    assert ws.wm.z_order == ["settings", "calc", "menu"]
+    assert ws.wm.focus_key == "handbook"
+    assert ws.wm.z_order == ["settings", "handbook", "menu"]
     assert ws.wm.windows["menu"] is wins["menu"] and wins["menu"].kind == "menu"
 
 
@@ -3018,7 +3029,7 @@ def test_branch_a_relayout_in_console_mode_releases_the_parked_stamps(tmp_path):
     ws.home.open_library()
     ws.relayout()                               # a font-scale or theme relayout
     assert all(w.buf is None for w in wins.values())
-    assert ws.wm.parked.order == ["settings", "calc", "menu"]
+    assert ws.wm.parked.order == ["settings", "handbook", "menu"]
     ws.home.open_desk()
     for w in wins.values():                      # rebuilt at the new layout
         assert w.buf is not None and w.ctx.layout.w == w.buf.w
@@ -3058,7 +3069,7 @@ def test_branch_a_console_run_closes_the_parked_editors_project(tmp_path):
     ws = _ws(tmp_path)
     drv = _drv(ws)
     wins = _desk_with_three(ws, drv)
-    rect = (wins["calc"].x, wins["calc"].y)
+    rect = (wins["handbook"].x, wins["handbook"].y)
     ws.home.open_library()
     ws.open()                                    # a game, fullscreen
     drv.frame(1 / 30)
@@ -3067,11 +3078,11 @@ def test_branch_a_console_run_closes_the_parked_editors_project(tmp_path):
     drv.frame(1 / 30)
     assert ws.wm.stack.kinds() == ["launcher"]
     ws.home.open_desk()
-    assert ws.wm.stack.kinds() == ["launcher", "desk", "settings", "calc"]
-    assert ws.wm.z_order == ["settings", "calc"]
+    assert ws.wm.stack.kinds() == ["launcher", "desk", "settings", "handbook"]
+    assert ws.wm.z_order == ["settings", "handbook"]
     assert "menu" not in ws.wm.windows and wins["menu"].buf is None
-    w = ws.wm.windows["calc"]
-    assert w is wins["calc"] and (w.x, w.y) == rect
+    w = ws.wm.windows["handbook"]
+    assert w is wins["handbook"] and (w.x, w.y) == rect
 
 
 def test_branch_exit_doors_in_console_mode(tmp_path):
@@ -3141,7 +3152,7 @@ def test_home_on_the_desk_minimises_every_window_and_home_again_restores(tmp_pat
     drv.press("home")
     drv.frame(1 / 30)
     wm = ws.wm
-    assert wm.mode == "desktop" and wm.z_order == ["settings", "calc", "menu"]
+    assert wm.mode == "desktop" and wm.z_order == ["settings", "handbook", "menu"]
     assert all(w.minimized for w in wins.values())       # kept, as chips
     assert wm.focus_key is None
     assert wm.stack.kinds()[-1] == "menu"                # nothing closed
@@ -3183,7 +3194,7 @@ def test_home_in_console_mode_backs_out_one_level(tmp_path):
     drv.press("home")
     drv.frame(1 / 30)
     assert ws.wm.mode == "desktop"
-    assert ws.wm.z_order == ["settings", "calc", "menu"]
+    assert ws.wm.z_order == ["settings", "handbook", "menu"]
     assert not any(w.minimized for w in ws.wm.windows.values())
 
 
@@ -3294,7 +3305,7 @@ def _popover_desk(tmp_path, game=False, fs=1):
     ws.bar_layer.clock_text = lambda: "00:00"
     ws.bar_layer.today = lambda: (2026, 10, 14)
     ws.home.open_desk()
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("files"))
     if game:
         select_on_home(ws, "Star Catcher")
         ws.open()
@@ -3336,9 +3347,9 @@ def test_a_tap_outside_closes_the_popover_and_reaches_nothing(tmp_path):
     ws, drv = _popover_desk(tmp_path)
     _tap_widget(ws, drv, "clock")
     drv.frame(1 / 30)
-    calc = ws.wm.windows["calc"]
+    files = ws.wm.windows["files"]
     focus = ws.wm.focus_key
-    drv.click(calc.x + calc.w // 2, calc.y + calc.h // 2)
+    drv.click(files.x + files.w // 2, files.y + files.h // 2)
     drv.frame(1 / 30)
     assert not ws.sysmenu.open
     assert ws.wm.focus_key == focus                      # the tap was the popover's
@@ -3419,7 +3430,7 @@ def test_a_popover_change_paints_its_rect_alone(tmp_path):
     ws.sys_canvas.note_damage = lambda *r: damage.append(r)
     ring = _Ring(ws, 1)
     ring.settle(drv)
-    win = ws.wm.windows["calc"].content_rect()
+    win = ws.wm.windows["files"].content_rect()
     for step, marks in ((lambda: ws.widget_tap("control"), [win]),
                         (lambda: ws.sysmenu_layer.handle_input(_Key("down")), []),
                         (lambda: ws.widget_tap("control"), [win])):
@@ -3515,12 +3526,12 @@ def test_an_app_opened_from_its_desk_tile_never_renders_the_desk(tmp_path, monke
     live = []
     real = bd._draw_desktop
     monkeypatch.setattr(bd, "_draw_desktop", lambda dt: (live.append(1), real(dt)))
-    box = next(r[1] for r in bd._icon_rects() if r[0] == "calc")
+    box = next(r[1] for r in bd._icon_rects() if r[0] == "handbook")
     drv.touch(box[0] + box[2] // 2, box[1] + box[3] // 2)
     ring.frame(drv)
     drv.touch_up()
     ring.settle(drv)
-    assert "calc" in ws.wm.windows and not live
+    assert "handbook" in ws.wm.windows and not live
     seen = list(ring.bufs)
     assert seen == ring.full(drv)
 
@@ -3627,16 +3638,16 @@ def test_a_popover_keeps_the_focused_windows_buffer_for_its_close(tmp_path, monk
     ws, drv = _popover_desk(tmp_path)
     ring = _Ring(ws, 3)
     ring.settle(drv)
-    calc = ws.wm.content_for("calc")
+    files = ws.wm.content_for("files")
     seen = []
-    orig = calc.draw
-    monkeypatch.setattr(calc, "draw", lambda dt: (seen.append(dt), orig(dt))[1])
+    orig = files.draw
+    monkeypatch.setattr(files, "draw", lambda dt: (seen.append(dt), orig(dt))[1])
     ws.widget_tap("clock")
     assert ring.settle(drv) == ["pop"] * 3
-    assert len(seen) == 1 and not ws.wm.windows["calc"]._marked
+    assert len(seen) == 1 and not ws.wm.windows["files"]._marked
     ws.widget_tap("clock")
     assert ring.settle(drv) == ["pop"] * 3
-    assert len(seen) == 1 and ws.wm.windows["calc"]._marked
+    assert len(seen) == 1 and ws.wm.windows["files"]._marked
 
 
 def test_under_touch_a_menu_leaves_the_focused_window_as_it_is(tmp_path, monkeypatch):
@@ -3653,10 +3664,10 @@ def test_under_touch_a_menu_leaves_the_focused_window_as_it_is(tmp_path, monkeyp
             ws.mark_dirty()
             ring.frame(drv)
         ring.settle(drv)
-        calc = ws.wm.content_for("calc")
+        files = ws.wm.content_for("files")
         seen = []
-        orig = calc.draw
-        monkeypatch.setattr(calc, "draw", lambda dt: (seen.append(dt), orig(dt))[1])
+        orig = files.draw
+        monkeypatch.setattr(files, "draw", lambda dt: (seen.append(dt), orig(dt))[1])
         for name in ("clock", "menu"):
             ws.widget_tap(name)
             ring.settle(drv)
@@ -4035,15 +4046,15 @@ def test_a_window_under_the_look_is_titled_and_drawn_whole(tmp_path):
     of the strip page) and the chip's are the set's slot for the app, and
     the rounded frame draws no grip (its corner still resizes)."""
     ws = _moy_desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("files"))
     ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
-    assert wm._win_title(win) == "Calc"
+    win = wm.windows["files"]
+    assert wm._win_title(win) == "Files"
     grips = []
     real_fill = wm.root_canvas.rect
-    assert wm._strip_icon(win) == "calc"
-    assert [r["icon"] for r in wm.chip_model()] == ["calc"]
+    assert wm._strip_icon(win) == "files"
+    assert [r["icon"] for r in wm.chip_model()] == ["files"]
     gx, gy, gw, gh = wm._grip_rect(win)
     wm.root_canvas.rect = lambda *a: (grips.append(a), real_fill(*a))[1]
     try:
@@ -4060,15 +4071,15 @@ def test_a_chip_that_minimizes_its_window_takes_the_focus_with_it(tmp_path):
     does, so no window behind draws as the focused one and no key reaches a
     hidden window; the chip again restores and focuses it."""
     ws = _moy_desk(tmp_path)
-    for app in ("files", "calc"):
+    for app in ("files", "handbook"):
         ws.spine.open_app(ws.app(app))
         ws.frame(1 / 30)
     wm = ws.wm
-    assert wm.focus_key == "calc"
-    wm.chip_tap("calc")
-    assert wm.windows["calc"].minimized and wm.focus_key is None
-    wm.chip_tap("calc")
-    assert not wm.windows["calc"].minimized and wm.focus_key == "calc"
+    assert wm.focus_key == "handbook"
+    wm.chip_tap("handbook")
+    assert wm.windows["handbook"].minimized and wm.focus_key is None
+    wm.chip_tap("handbook")
+    assert not wm.windows["handbook"].minimized and wm.focus_key == "handbook"
 
 
 @pytest.mark.parametrize("held", [True, False], ids=["under-a-menu", "free"])
@@ -4079,10 +4090,10 @@ def test_the_root_takes_back_its_marks_after_the_windows_draw(tmp_path, held):
     content drawn after them marks no second focus under the menu."""
     from runtime import ui_draw
     ws = _moy_desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["handbook"]
     try:
         ui_draw.marks(not held)
         wm.install_window(win.ctx, win)
@@ -4101,11 +4112,11 @@ def test_the_focused_chip_prints_in_the_current_ink(tmp_path, theme):
     ws = _moy_desk(tmp_path)
     if theme != "moy":
         ws.look.set_theme(theme, persist=False, variant="light")
-    for app in ("files", "calc"):
+    for app in ("files", "handbook"):
         ws.spine.open_app(ws.app(app))
         ws.frame(1 / 30)
     rows = dict((r["title"], r) for r in ws.wm.chip_model())
-    assert rows["Calc"]["on"] and rows["Calc"]["tone"] == ""
+    assert rows["Handbook"]["on"] and rows["Handbook"]["tone"] == ""
     assert not rows["Files"]["on"] and rows["Files"]["tone"] == "chrome_ink_dim"
 
 
@@ -4140,20 +4151,16 @@ def test_a_new_window_keeps_clear_of_the_wallpapers_subject(tmp_path):
     cascade put it."""
     ws = _moy_desk(tmp_path)
     wm = ws.wm
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
-    win = wm.windows["calc"]
+    win = _open_calc(ws)
     plain = (win.x, win.y, win.w, win.h)
     ws.spine.exit()
     ws.frame(1 / 30)
-    assert "calc" not in wm.windows
+    assert "desktop" not in wm.windows
 
     # a subject square in the middle of where Calc opens
     sub = (plain[0] + plain[2] // 2 - 20, plain[1] + plain[3] // 2 - 20, 40, 40)
     ws.wallpaper.subject = sub
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
-    win = wm.windows["calc"]
+    win = _open_calc(ws)
     got = (win.x, win.y, win.w, win.h)
     dx, dy, dw, dh = wm.desk_rect()
     assert got[2:] == plain[2:]
@@ -4165,18 +4172,14 @@ def test_a_new_window_keeps_clear_of_the_wallpapers_subject(tmp_path):
 
     # a subject Calc does not cover moves nothing
     ws.wallpaper.subject = (dx + dw - 30, dy + dh - 30, 20, 20)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
-    win = wm.windows["calc"]
+    win = _open_calc(ws)
     assert (win.x, win.y) == plain[:2]
     ws.spine.exit()
     ws.frame(1 / 30)
 
     # a subject no place on the desk avoids leaves the cascade's place
     ws.wallpaper.subject = (dx, dy, dw, dh)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
-    win = wm.windows["calc"]
+    win = _open_calc(ws)
     assert (win.x, win.y) == plain[:2]
 
 
@@ -4192,10 +4195,12 @@ def test_a_new_window_opens_clear_of_the_icon_column(tmp_path, key):
         ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Star Catcher"))
     elif key == "appearance":
         ws.spine.open_app(ws.app("appearance"))
+    elif key == "calc":
+        _open_calc(ws)                                   # an app cart, in the run's window
     else:
         ws.spine.open_app(ws.app(key))
     ws.frame(1 / 30)
-    win = ws.wm.windows[key]
+    win = ws.wm.windows["desktop" if key == "calc" else key]
     rects = ws.wm._backdrop_layer._icon_rects()
     right = max(max(b[0] + b[2], l[0] + l[2]) for _k, b, l, _t, _c in rects)
     dx, _dy, dw, _dh = ws.wm.desk_rect()
@@ -4437,10 +4442,10 @@ def test_a_drag_right_after_a_close_leaves_no_ghost(tmp_path):
     ws, drv, win = _settled(tmp_path)
     wm = ws.wm
     ring = _Ring(ws, 3)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     _quiesce(ws)
     ring.settle(drv, 6)
-    wm.close_window_kind("calc")
+    wm.close_window_kind("handbook")
     ring.frame(drv)
     x, y = win.x + win.w // 2, win.y + win.title_h // 2
     drv.touch(x, y)
@@ -4539,7 +4544,7 @@ def _scrim_desk(tmp_path, ride=True, windows=False):
     ws.home.open_desk()
     if windows:
         ws.open_settings()
-        for app in ("calc", "files"):
+        for app in ("handbook", "files"):
             ws.spine.open_app(ws.app(app))
     for _ in range(20):
         _quiesce(ws)
@@ -4702,7 +4707,7 @@ def test_a_repeated_frame_counts_for_the_desk_and_window_streaks(tmp_path):
     leave it."""
     ws, drv, ring = _scrim_desk(tmp_path, windows=True)
     wm = ws.wm
-    wm.close_window_kind("calc")              # a shape change: the desk anew
+    wm.close_window_kind("handbook")              # a shape change: the desk anew
     assert ring.settle(drv) == ["full", "repeat", "repeat"]
     ws.mark_dirty()
     assert ring.settle(drv) == ["full", "repeat", "repeat"]
@@ -4841,7 +4846,7 @@ def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path
         assert not wm._backdrop_valid and not wm._backdrop_unsupported
     finally:
         del rc.new_layer
-    wm.close_window_kind("calc")                   # what is free moved
+    wm.close_window_kind("handbook")                   # what is free moved
     ring.settle(drv)
     assert wm._backdrop_valid
     ws.mark_dirty()
@@ -5022,7 +5027,7 @@ def _drag_over(tmp_path, theme, under):
     if theme is not None:
         ws.look.set_theme(theme, persist=False, variant="light")
     ws.open_settings()
-    for app in ("calc", "files"):
+    for app in ("handbook", "files"):
         ws.spine.open_app(ws.app(app))
     for _ in range(20):
         _quiesce(ws)
@@ -5198,8 +5203,8 @@ def test_an_idle_snapshot_mint_with_no_room_is_asked_once(tmp_path):
     for _ in range(12):
         drv.frame(1 / 30)
     assert len(asks) == 1, asks
-    ws.close_app(ws.app("calc")) if hasattr(ws, "close_app") else \
-        wm.close_window_kind("calc")
+    ws.close_app(ws.app("handbook")) if hasattr(ws, "close_app") else \
+        wm.close_window_kind("handbook")
     for _ in range(12):
         _quiesce(ws)
         drv.frame(1 / 30)
@@ -5237,7 +5242,7 @@ def test_alt_tab_walks_the_windows_and_alt_s_release_ends_the_walk(tmp_path):
     from moy_input import ALT, SHIFT
     ws = _moy_desk(tmp_path)
     drv = ConsoleDriver(ws)
-    for app in ("files", "calc", "terminal"):
+    for app in ("files", "handbook", "terminal"):
         ws.spine.open_app(ws.app(app))
         drv.frame(1 / 30)
     wm = ws.wm
@@ -5253,11 +5258,11 @@ def test_alt_tab_walks_the_windows_and_alt_s_release_ends_the_walk(tmp_path):
     try:
         drv.set_mods(ALT)
         tab(ALT)
-        assert wm.focus_key == "calc"
+        assert wm.focus_key == "handbook"
         tab(ALT)
         assert wm.focus_key == "files" and not wm.windows["files"].minimized
         tab(ALT | SHIFT)
-        assert wm.focus_key == "calc"
+        assert wm.focus_key == "handbook"
         drv.set_mods(0)
         drv.frame(1 / 30)
         drv.set_mods(ALT)
@@ -5281,7 +5286,7 @@ def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
     ws = _moy_desk(tmp_path)
     ws.look.zoom_glass(0, (0, 100, 200))
     drv = ConsoleDriver(ws)
-    for app in ("files", "calc"):
+    for app in ("terminal", "files"):
         ws.spine.open_app(ws.app(app))
         drv.frame(1 / 30)
     wm = ws.wm
@@ -5289,9 +5294,9 @@ def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
     assert ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080))
     drv.frame(1 / 30)
     assert (ws.sys_canvas.w, ws.sys_canvas.h) == (1920, 1080)
-    assert wm.mode == "desktop" and set(wm.z_order) >= {"files", "calc"}
-    assert wm.focus_key == "calc"
-    win = wm.windows["calc"]
+    assert wm.mode == "desktop" and set(wm.z_order) >= {"files", "terminal"}
+    assert wm.focus_key == "files"
+    win = wm.windows["files"]
     win.x = 1900                                   # hangs off the right edge
     ws.resize_glass(1100, 640, lb.desk_diagonal_in(1100, 640))
     drv.frame(1 / 30)
@@ -5300,12 +5305,12 @@ def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
     ws.resize_glass(569, 240, lb.desk_diagonal_in(569, 240))
     drv.frame(1 / 30)
     assert ws.wm is wm and wm.mode == "console" and ws.metric_class == lb.HANDHELD
-    assert {"files", "calc"} <= set(wm.parked.wins)
+    assert {"files", "terminal"} <= set(wm.parked.wins)
     wm.leave_console()
     assert wm.mode == "console", "no desk without its room"
     ws.resize_glass(1280, 720, lb.desk_diagonal_in(1280, 720))
     drv.frame(1 / 30)
-    assert wm.mode == "desktop" and {"files", "calc"} <= set(wm.z_order)
+    assert wm.mode == "desktop" and {"files", "terminal"} <= set(wm.z_order)
     assert ws.metric_class == lb.DESK
 
 
