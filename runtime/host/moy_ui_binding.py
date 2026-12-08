@@ -158,6 +158,8 @@ _DRAW_SIGS = (
      _I),
     ("moy_ui_set_input", [_I], None),
     ("moy_ui_input", [], _I),
+    ("moy_ui_set_menu_twin", [_I], None),
+    ("moy_ui_menu_twin", [], _I),
     ("moy_ui_set_hint_input", [_I], None),
     ("moy_ui_hint_input", [], _I),
     ("moy_ui_set_hint_text", [_I], None),

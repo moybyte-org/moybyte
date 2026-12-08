@@ -539,6 +539,45 @@ int moy_ui_icon_in(const moy_ui_sink_t *s, int slot, int glyph, moy_ui_box_t b, 
     return icon_d(&d, slot, glyph, b, ci);
 }
 
+// -- the menu button -------------------------------------------------------------------
+
+void moy_ui_twin_box(moy_ui_box_t b, int fs, int corner, moy_ui_box_t *out) {
+    int k = fs < 1 ? 1 : fs, side = 22 * k, pad = 4 * k;
+    if (!corner && side > b.h - 2 * k) {
+        side = b.h - 2 * k;
+    }
+    if (side > b.w / 2) {
+        side = b.w / 2;
+    }
+    side = side < 0 ? 0 : side;
+    out->x = (int16_t)(b.x + b.w - side - pad);
+    out->y = (int16_t)(corner ? b.y + b.h - side - pad : b.y + (b.h - side) / 2);
+    out->w = out->h = (int16_t)side;
+}
+
+static void twin_d(pd_t *d, moy_ui_box_t tb) {
+    int16_t c[3];
+    moy_ui_colors(d->look, MOY_UI_K_BUTTON_PRIMARY, MOY_UI_REST, c);
+    int fc = c[0] >= 0 ? c[0] : tok(d, MOY_UI_T_ACCENT, MOY_UI_T_FOCUS);
+    int ink = c[1] >= 0 ? c[1] : tok(d, MOY_UI_T_INK, MOY_UI_T_CHROME_INK);
+    rrect(d, tb.x, tb.y, tb.w, tb.h, tb.w / 2, 1, pal(d, fc), 0, 0);
+    int in = 2 * d->fs;
+    moy_ui_box_t ib = {(int16_t)(tb.x + in), (int16_t)(tb.y + in), (int16_t)(tb.w - 2 * in),
+                       (int16_t)(tb.h - 2 * in)};
+    icon_d(d, moy_ui_icon_slot((const uint8_t *)"more", 4), moy_ui_icon_glyph((const uint8_t *)"more", 4),
+           ib, ink);
+}
+
+int moy_ui_twin(const moy_ui_sink_t *s, moy_ui_box_t tb, int fs, int desk) {
+    if (tb.w <= 0) {
+        return MOY_UI_OK;
+    }
+    pd_t d;
+    open_pd(s, &d, fs, desk);
+    twin_d(&d, tb);
+    return MOY_UI_OK;
+}
+
 // -- value rows -------------------------------------------------------------------------
 
 static int signal_d(pd_t *d, int x, int foot, int n, uint16_t under);
@@ -1008,6 +1047,11 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                                    tok(&d, MOY_UI_T_VALUE, MOY_UI_T_ACCENT), d.fs);
                 }
                 x -= gap;
+            } else if (kind == MOY_UI_V_LINK && r->twin) {
+                moy_ui_box_t tb;
+                moy_ui_twin_box(b, d.fs, 0, &tb);
+                twin_d(&d, tb);
+                x = tb.x - gap;
             } else if (kind != MOY_UI_V_INFO) {
                 x -= chev;
                 chevron(&d, x, cy, chev, 1, cdim);
@@ -3154,6 +3198,21 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 #ifndef MOY_UI_PAD_OPTIONS
 #define MOY_UI_PAD_OPTIONS "X"
 #endif
+// Such a board draws the menu chord's twin on screen, the menu button on the
+// focused row or card (moy_ui_twin), where it defines MOY_UI_MENU_TWIN.
+#ifndef MOY_UI_MENU_TWIN
+#define MOY_UI_MENU_TWIN 0
+#endif
+static int s_menu_twin = MOY_UI_MENU_TWIN;
+
+int moy_ui_menu_twin(void) {
+    return s_menu_twin;
+}
+
+void moy_ui_set_menu_twin(int on) {
+    s_menu_twin = on != 0;
+}
+
 // A keyboard's console key is its GUI key; a browser page's is a lone Alt
 // tap, since the OS takes Super before a page sees it
 // (firmware/web_runner/page_core.html, THE CONSOLE KEY'S FALLBACK).

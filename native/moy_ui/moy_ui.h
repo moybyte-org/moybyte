@@ -321,6 +321,17 @@ uint32_t moy_ui_icon_font(int size24);
 // `slot`, the largest that `b` holds, centred, else glyph `glyph` at the
 // font scale `fs`. 1 when drawn.
 int moy_ui_icon_in(const moy_ui_sink_t *s, int slot, int glyph, moy_ui_box_t b, int ci, int fs);
+// The menu button a focused row or card draws on a board whose pad reaches the menu of a
+// thing only by a chord (the CoreS3's Select+A; docs/history/input_review_2026-12.md §5.1):
+// whether this board's do (moy_ui_menu_twin: the board's MOY_UI_MENU_TWIN, which the host
+// sets), the button's box in a row's or a card's box `b` at font scale `fs` (`corner`: a
+// card's, in its bottom right corner, the top ones the favourite's and the broken mark's;
+// else a row's, at its right end) and the button drawn in
+// box `tb`: a disc in the primary button's colours with the `more` icon on it.
+int moy_ui_menu_twin(void);
+void moy_ui_set_menu_twin(int on);
+void moy_ui_twin_box(moy_ui_box_t b, int fs, int corner, moy_ui_box_t *out);
+int moy_ui_twin(const moy_ui_sink_t *s, moy_ui_box_t tb, int fs, int desk);
 // The columns icon slot `slot` inks in a square box `box` wide, as
 // moy_ui_icon_in draws it there: 1 and *x0 up to *x1 (exclusive) from the
 // box's left, or 0 (*x0, *x1 untouched) where the live set draws it as no
@@ -942,6 +953,7 @@ typedef struct {
                                     // (moy_ui_pics_two), the row a line taller
     moy_ui_span_t icons;            // seg: each option's icon before its word, by name,
                                     // NUL-separated as value's (n 0: none; an empty name none)
+    int16_t twin;                   // link: the menu button (moy_ui_twin) in its chevron's place
 } moy_ui_vrow_t;
 enum { MOY_UI_VROW_PLAIN = 0, MOY_UI_VROW_DANGER = 1 };
 int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,

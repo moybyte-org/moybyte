@@ -632,6 +632,12 @@ typedef struct {
     uint32_t mid_page;              // the page a middle-button drag scrolls
     int16_t mid_y;
     int16_t tap_x, tap_y;           // where the activating tap was released
+    // The menu button a focused row or card drew (moy_ui_twin): where this frame drew it and the
+    // last frame did, where a press went down on it (0 wide: none), whether the next link row
+    // carries it where focused (moy_ui_api_twin), and whether a tap came up on it this frame
+    // (moy_ui_api_twin_taken).
+    moy_ui_box_t twin_cur, twin_prev, twin_at;
+    uint8_t twin_next, twin_hit;
     // The taps in a run on one stop, each released within MOY_UI_DOUBLE_MS of
     // the one before and near it (moy_ui_api_taps): the last one's stop, time
     // on the context's clock (`clock`, its frames' dt summed) and place.
@@ -1097,6 +1103,13 @@ int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_s
 // frame it is activated.
 int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label,
                       const moy_ui_row2_t *two, const moy_ui_over_t *o);
+// The next link row (moy_ui_api_value, moy_ui_api_value2), where it is focused, draws the menu
+// button (moy_ui_twin) at its right end: a press on it is no stop's, and its tap is
+// moy_ui_api_twin_taken's.
+void moy_ui_api_twin(moy_ui_ctx_t *c);
+// Whether a tap came up this frame on the menu button the last frame drew where it went down
+// (the menu of the row or card it is on opens), once.
+int moy_ui_api_twin_taken(moy_ui_ctx_t *c);
 // A choice of `n` options with `cur` (from 0, -1 none) current: `kind`
 // MOY_UI_V_CYCLE, MOY_UI_V_SEG and MOY_UI_V_TABS (a tab row: its options
 // from the left, its label only its id) take `opts` NUL-separated,
@@ -1516,6 +1529,10 @@ void moy_ui_api_tile_blank(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_
 // After the picture: the lifted tile's rim, where moy_ui_api_tile drew a mark.
 void moy_ui_api_tile_end(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t tile[10],
                          const int32_t clip[4]);
+// The menu button (moy_ui_twin) on a card whose box is t[0..3], drawn inside `clip`: a press
+// on it is no stop's, and its tap is moy_ui_api_twin_taken's.
+void moy_ui_api_tile_twin(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t t[4],
+                          const int32_t clip[4]);
 // The caption under a carousel's tiles (geometry `g`, moy_ui_api_carousel_geom's, band
 // `band`), drawn inside `clip`: `title` in the hero face at its scale, cut to the band less
 // 8 px a side at the font scale and centred; `sub`'s items (apart by tabs) in the ui face, centred, a dot

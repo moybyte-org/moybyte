@@ -48,6 +48,10 @@
     "osk_wifi": [27, 15],
     "osk_wifi_shown": [27, 15]
   },
+  "cores3_320x240_fs1_twin": {
+    "twin_files": [14, 9],
+    "twin_home": [0, 0]
+  },
   "guition_480x320_fs1_dark": {
     "about": [9, 6],
     "app_appearance": [10, 3],

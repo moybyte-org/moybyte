@@ -1725,6 +1725,16 @@ static mp_obj_t ui_input(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_input_obj, 0, 1, ui_input);
 
+// menu_twin([on]) -> on: whether a focused row or card draws the menu button
+// (moy_ui_menu_twin: the board's MOY_UI_MENU_TWIN); set when `on` is given.
+static mp_obj_t ui_menu_twin(size_t n_args, const mp_obj_t *a) {
+    if (n_args > 0) {
+        moy_ui_set_menu_twin(mp_obj_is_true(a[0]));
+    }
+    return mp_obj_new_bool(moy_ui_menu_twin());
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_menu_twin_obj, 0, 1, ui_menu_twin);
+
 // hint_input([kind]) -> kind: the input whose keys the hints draw
 // (moy_ui_hint_input); set when `kind` is given.
 static mp_obj_t ui_hint_input(size_t n_args, const mp_obj_t *a) {
@@ -3155,6 +3165,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_tab), MP_ROM_PTR(&ui_tab_obj) },
     { MP_ROM_QSTR(MP_QSTR_hints), MP_ROM_PTR(&ui_hints_obj) },
     { MP_ROM_QSTR(MP_QSTR_input), MP_ROM_PTR(&ui_input_obj) },
+    { MP_ROM_QSTR(MP_QSTR_menu_twin), MP_ROM_PTR(&ui_menu_twin_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_input), MP_ROM_PTR(&ui_hint_input_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_text), MP_ROM_PTR(&ui_hint_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_keys), MP_ROM_PTR(&ui_hint_keys_obj) },
