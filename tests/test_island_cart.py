@@ -3,10 +3,15 @@ of every shot that lowers, converted from the viewer (tools/island_convert.py),
 built into the cart, and played by the host's Player on the boards' Lua.
 
   * every frame the cart draws is the converter's replay of that frame, pixel
-    for pixel, from its first shot through its cuts and back round the loop;
+    for pixel, from its first shot through its cuts and back round the loop,
+    though it paints each draw list once, into a layer, and only where the
+    picture changed (the first of a shot whole);
   * every shot is played: the bake inserts (Shots 01, 08 and 09) as their
     frames' images, the glass's shots (an accepted overlay, their characters
     carried mirrored and keyed) and the drain (images through a colour table);
+  * a draw list painted is the ops that show a pixel, each clipped to where it
+    shows: an op drawn over whole is not drawn, a keyed frame round the screen
+    is drawn as its sides;
   * a circle outline wider than RING draws as lines whose pixels are the
     film's circle's, never libmoy's circb, which is another circle;
   * main.lua is the generic player with the build's tables filled in: the
@@ -22,8 +27,8 @@ import pytest
 from test_island_convert import _node
 from tools import island_cart, island_convert
 
-# A few frames of each shot (the bake inserts, the glass's shots with their mirrored, keyed characters, Shot 05
-# shaken and at rest, the drain through its table).
+# A few frames of each shot (the bake inserts in frames that follow each other, the glass's shots with their
+# mirrored, keyed characters, Shot 05 shaken and at rest, the drain through its table).
 PICK = {"shot01": [10, 11, 45, 80], "shot02": [5, 30], "shot03": [20], "shot04": [30], "shot05": [20, 30, 31],
         "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [15, 16, 30], "shot09": [5, 6, 25], "shot10": [2, 30],
         "shot11": [10, 25], "shot12": [10, 30], "shot13": [10, 19, 25, 50, 70], "shot14": [5, 20, 40],
@@ -118,3 +123,35 @@ def test_the_cart_draws_the_replay_s_every_frame(built, tmp_path):
         assert pl.cart_error is None, pl.cart_error
     assert k[0] >= ticks
     assert set(seen) == set(PLAYS) and not +wrong, dict(wrong)
+
+
+def test_a_draw_list_paints_only_the_pixels_each_op_shows():
+    from tools.island_cart import CLS, RECT, SPR, _Paint
+    rp = island_convert.Replay.__new__(island_convert.Replay)
+    ring = bytearray([island_cart.KEY]) * (320 * 240)          # a keyed frame 10 px wide round the screen
+    for y in range(240):
+        for x in range(320):
+            if not (10 <= x < 310 and 10 <= y < 230):
+                ring[y * 320 + x] = 5
+    rp.images, rp.pals = {"ring": (320, 240, bytes(ring))}, {}
+    ops = [{"op": CLS, "c": 1, "clip": None},
+           {"op": RECT, "x": 0, "y": 0, "w": 320, "h": 240, "c": 2, "pat": 0, "clip": None},
+           {"op": RECT, "x": 50, "y": 50, "w": 20, "h": 20, "c": 3, "pat": 0, "clip": None},
+           {"op": SPR, "img": "ring", "src": [0, 0, 320, 240], "x": 0, "y": 0, "w": 320, "h": 240, "flip": 0,
+            "clip": None}]
+    pt = _Paint(rp, (320, 240))
+    pic, who = pt.paint(ops)
+    got = island_cart._draws(ops, island_cart._shows(who, 320, 240), [[0, 0, 320, 240]])
+    assert [o["op"] for o in got] == [RECT, RECT] + [SPR] * 4          # the clear drawn over is gone
+    assert sum(island_cart.area(o, 320, 240) for o in got) < 320 * 240 * 11 // 10   # each pixel about once
+    assert pt.paint(got)[0] == pic
+    moved = [dict(o, x=60) if o.get("c") == 3 else o for o in ops]
+    pic2, who2 = pt.paint(moved)
+    regions = island_cart._changed(island_cart._diff(pic, pic2, 320, 240), 320, 240, 8)
+    assert all(48 <= r[0] and r[2] <= 80 and 48 <= r[1] and r[3] <= 72 for r in regions)   # its CELL-px cells
+    painted = bytearray(pic)
+    pt.start()
+    pt.surf[0][:] = painted
+    for o in island_cart._draws(moved, island_cart._shows(who2, 320, 240), regions):
+        pt.op(island_cart._scene_op(o))
+    assert bytes(pt.surf[0]) == pic2
