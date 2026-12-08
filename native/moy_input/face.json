@@ -128,7 +128,6 @@
       {"py": "Pad3Driver", "hand": true, "absent": ["mp"]},
       {"py": "pad3_buttons(raw)", "hand": true, "absent": ["mp"]},
       {"py": "pad3_held(raw, game=False)", "hand": true, "absent": ["mp"]},
-      {"py": "pad3_typed(was, raw, quiet=False)", "hand": true, "absent": ["mp"]},
       {"py": "RingSource", "hand": true, "absent": ["mp"]},
       {"py": "STALE", "hand": true, "absent": ["mp"]},
       {"py": "TOUCH_HOLD_MS", "hand": true, "absent": ["mp"]},
