@@ -1027,7 +1027,9 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     update_from(cfg, c->cfg_file.p, c->cfg_file.e);
     put(d, MP_QSTR_cfg, cfg);
     put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
-    put(d, MP_QSTR_src, big_str(c->src, c->src_n));
+    put(d, MP_QSTR_src, c->src != NULL ? big_str(c->src, c->src_n) : mp_const_none);
+    put(d, MP_QSTR_mpy, c->mpy != NULL ? mp_obj_new_str(c->mpy, c->mpy_n) : mp_const_none);
+    put(d, MP_QSTR_mpy_layout, mp_obj_new_bool(c->mpy_flags & MOY_MPY_LAYOUT));
     put(d, MP_QSTR_src_before, files_list(c->before, c->before_n));
     put(d, MP_QSTR_src_after, files_list(c->after, c->after_n));
     put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));

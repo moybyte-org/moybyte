@@ -189,6 +189,56 @@ static int at(rd_t *r, const char *name, moy_vol_t *v, const char **rest) {
     return moy_vol_at(full, v, rest);
 }
 
+// Whether `copy`, a compiled copy of the Python main `main`, names main as it
+// stands: its trailer (moy_load.h, MOY_MPY_TRAILER) holds main's length and
+// crc32, which main is read for a piece at a time, never whole. Its flags
+// into `flags`. Any doubt is no: main's text is then what runs.
+static uint32_t le32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static int has(rd_t *r, const char *name);
+
+static int copy_current(rd_t *r, const char *main, const char *copy, uint32_t *flags) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    uint8_t buf[256];
+    uint32_t n = 0;
+    size_t got = 0;
+    if (!has(r, copy) || at(r, copy, &v, &rest) != 0
+        || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return 0;
+    }
+    int ok = moy_vol_size(f, &n) == 0 && n > MOY_MPY_TRAILER
+             && moy_vol_seek(f, n - MOY_MPY_TRAILER) == 0
+             && moy_vol_read(f, buf, MOY_MPY_TRAILER, &got) == 0 && got == MOY_MPY_TRAILER
+             && memcmp(buf + 12, MOY_MPY_MAGIC, 4u) == 0;
+    moy_vol_close(f);
+    if (!ok) {
+        return 0;
+    }
+    uint32_t want_n = le32(buf), want_crc = le32(buf + 4);
+    *flags = le32(buf + 8);
+    if (at(r, main, &v, &rest) != 0 || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return 0;
+    }
+    uint32_t crc = 0, total = 0;
+    ok = moy_vol_size(f, &n) == 0 && n == want_n;
+    while (ok) {
+        if (moy_vol_read(f, buf, sizeof buf, &got) != 0) {
+            ok = 0;
+        } else if (got == 0) {
+            break;
+        } else {
+            crc = moy_fs_crc32(crc, buf, got);
+            total += (uint32_t)got;
+        }
+    }
+    moy_vol_close(f);
+    return ok && total == want_n && crc == want_crc;
+}
+
 // `_has`: the listing's answer, or a lookup when it cannot say.
 static int has(rd_t *r, const char *name) {
     if (r->lst != NULL && lst_exact(r->lst, name, strlen(name)) != NULL) {
@@ -963,9 +1013,25 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     if (main_n > 4u && memcmp(main + main_n - 4u, ".mpy", 4u) == 0) {
         e->compiled = 1;
     }
+    // A Python main with its compiled copy beside it runs the copy while the
+    // copy names main as it stands, and main's text is not read (copy_current).
+    const char *copy = NULL;
+    uint32_t copy_flags = 0;
+    if (c != NULL && !e->compiled && main_n > 3u && memcmp(main + main_n - 3u, ".py", 3u) == 0
+        && (e->runtime.v == NULL || is_str(e->runtime, "python"))) {
+        char *m = aalloc(&r->a, main_n + 2u);
+        if (m == NULL) {
+            return 0;
+        }
+        memcpy(m, main, main_n - 3u);
+        memcpy(m + main_n - 3u, ".mpy", 5u);
+        if (copy_current(r, main, m, &copy_flags)) {
+            copy = m;
+        }
+    }
     // A web cart's main is the browser console's pack (native/moy_net/moy_page.h):
     // bytes the webhost serves a piece at a time, never text a load reads.
-    if (c != NULL && !e->compiled && !is_str(e->runtime, "web")) {
+    if (c != NULL && !e->compiled && copy == NULL && !is_str(e->runtime, "web")) {
         moy_buf_t b = { NULL, 0 };
         char *full = ajoin(&r->a, r->path, main);
         int src_rc = full == NULL ? MOY_ENOMEM
@@ -996,6 +1062,11 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
             note(ctx, "main missing", r->path, NULL);
         }
         return 0;
+    } else if (copy != NULL) {
+        c->src = NULL;
+        c->mpy = copy;
+        c->mpy_n = strlen(copy);
+        c->mpy_flags = copy_flags;
     } else if (c != NULL) {
         c->src = "";                    // a module or a pack has no text
     }

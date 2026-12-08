@@ -76,7 +76,7 @@
       {"c": "moy_cat_entry_t", "addr": ["folder", "id", "man", "main", "desc"]},
       {"c": "moy_load_file_t", "addr": ["name", "text"]},
       {"c": "moy_load_json_t", "addr": ["p", "e"]},
-      {"c": "moy_cart_t", "addr": ["src", "flags", "sprites", "map"]}
+      {"c": "moy_cart_t", "addr": ["src", "flags", "sprites", "map", "mpy"]}
     ],
     "rows": [
       {"py": "kvol()", "hand": true, "absent": ["host"]},

@@ -178,10 +178,27 @@ its extent would be held anyway. The hold until the reset is kept.
 
 ## 3. Python
 
+**An app's source with its compiled copy beside it** is the official apps'
+layout (decided 2026-12-08): the manifest's main stays `main.py`, and
+`main.mpy` beside it is that source compiled, followed by a 16-byte trailer
+naming the source it was compiled from (its length, its crc32, whether it
+defines a top-level `_layout`; `native/moy_store/moy_load.h`,
+`MOY_MPY_TRAILER`). No manifest field says so: the copy's presence does. The
+store's load (`moy_cat.c`) reads the trailer and then main a piece at a
+time, never whole; while the two agree, the copy runs in main's place and the
+loaded cart's `src` is None (`moy_carts.compiled_copy`). Main's text is read
+when something asks for it (`moy_carts.source_text`: the Editor, a crash's
+line, a service, a console that runs no `.mpy`, such as the host or a
+browser). An Editor write of main removes the copy (`moy_carts.drop_copy`),
+and a main changed any other way no longer agrees with the trailer, so stale
+code never runs. An older console knows nothing of the copy and runs the
+source. The cart's modules (`lib/*.py`) stay source. `tools/mpy_cart.py`
+makes this layout by default.
+
 **A compiled Python cart** names `main.mpy` as its main
 (`moy_carts.is_compiled`, `moy_cat.c`), as a wasm cart names its module: the
 pinned MicroPython's bytecode, the same on every chip. `tools/mpy_cart.py`
-makes one from a source cart. It carries no source unless asked to (`--src`
+makes one from a source cart (`--module`). It carries no source unless asked to (`--src`
 keeps it under `src/`, to read), because a compiled cart's `src/` is read
 whole into RAM with the cart.
 

@@ -28,7 +28,7 @@ typedef struct {
 
 typedef struct {
     moy_cat_entry_t e;          // scenes/scene_n: the loaded scenes' order
-    const char *src;            // the main script ("" for a compiled cart)
+    const char *src;            // the main script ("" for a compiled cart, NULL: mpy)
     size_t src_n;
     const moy_load_file_t *before, *after;
     size_t before_n, after_n;
@@ -39,7 +39,19 @@ typedef struct {
     moy_load_json_t sounds, blocks;     // when the file reads as JSON
     const moy_load_file_t *images, *scenes;
     size_t images_n, scenes_n;
+    // A Python main's compiled copy beside it that names main as it stands
+    // (native/moy_store/code_area.md section 3): its name, and its trailer's
+    // flags (MOY_MPY_LAYOUT). `src` is then NULL: main's text is not read.
+    const char *mpy;            // NULL: none, or not current
+    size_t mpy_n;
+    uint32_t mpy_flags;
 } moy_cart_t;
+
+// The compiled copy's trailer, its last MOY_MPY_TRAILER bytes: main's length
+// and crc32 (moy_fs_crc32) and its flags, little-endian, then MOY_MPY_MAGIC.
+#define MOY_MPY_TRAILER 16u
+#define MOY_MPY_MAGIC "MOYS"
+#define MOY_MPY_LAYOUT 1u          // main defines a top-level _layout
 
 typedef int (*moy_load_fn)(void *ctx, const moy_cart_t *c);
 

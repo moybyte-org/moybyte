@@ -252,7 +252,7 @@ for files in ([("a", b"x")], [("main.mpy", bytes(range(256)) * 3), ("b.mpy", b""
 
 
 def test_a_compiled_cart_is_compiled_and_carries_no_source(tmp_path):
-    out = compile_cart(ROOT / "system_carts/moybyte.notes.moy", tmp_path / "n.moy")
+    out = compile_cart(ROOT / "system_carts/moybyte.notes.moy", tmp_path / "n.moy", module=True)
     man = json.loads((out / "manifest.json").read_text())
     assert man["main"] == "main.mpy"
     assert (out / "main.mpy").read_bytes()[:1] == b"M"
@@ -260,8 +260,96 @@ def test_a_compiled_cart_is_compiled_and_carries_no_source(tmp_path):
     from runtime import moy_carts
     assert moy_carts.is_compiled(man) and not moy_carts.is_python(man)
     kept = compile_cart(ROOT / "system_carts/moybyte.notes.moy", tmp_path / "k.moy",
-                        keep_src=True)
+                        keep_src=True, module=True)
     assert (kept / "src/main.py").exists()
+
+
+COPY_CART = '''
+x = 41
+def f():
+    return x + 1
+ans = f() + add
+'''
+
+
+def _copy_cart(tmp_path, src=COPY_CART):
+    """A source cart compiled in the official apps' layout: main.py, and
+    main.mpy beside it."""
+    cart = tmp_path / "src.moy"
+    cart.mkdir(parents=True)
+    (cart / "manifest.json").write_text(json.dumps({"title": "Copy", "id": "moybyte.copy",
+                                                     "version": 1, "main": "main.py"}))
+    (cart / "main.py").write_text(src)
+    return compile_cart(cart, tmp_path / "copy.moy")
+
+
+def test_a_cart_keeps_its_source_as_main_with_the_compiled_copy_beside(tmp_path):
+    import struct
+    import zlib
+    from runtime import moy_carts
+    out = _copy_cart(tmp_path)
+    man = json.loads((out / "manifest.json").read_text())
+    assert man["main"] == "main.py" and (out / "main.py").read_text() == COPY_CART
+    assert not moy_carts.is_compiled(man) and moy_carts.is_python(man)
+    mpy = (out / "main.mpy").read_bytes()
+    src = COPY_CART.encode()
+    assert mpy[:1] == b"M" and mpy[-4:] == b"MOYS"
+    assert struct.unpack("<III", mpy[-16:-4]) == (len(src), zlib.crc32(src), 0)
+    laid = _copy_cart(tmp_path / "l", "def _layout(w, h, fs):\n    pass\n")
+    assert struct.unpack("<I", (laid / "main.mpy").read_bytes()[-8:-4]) == (1,)
+
+
+def test_the_load_runs_a_current_copy_and_reads_no_source(tmp_path):
+    """The store's load (moy_cat.c) over the host's C: a copy that names main
+    as it stands leaves `src` None and names the copy; the source reads on
+    demand. A main changed behind the copy's back (same length, other bytes)
+    is the source again, with no copy; and the Editor's write drops it."""
+    from runtime import moy_carts
+    out = _copy_cart(tmp_path)
+    c = moy_carts.load(str(out))
+    assert c["src"] is None and c["mpy"] == "main.mpy" and c["mpy_layout"] is False
+    assert moy_carts.compiled_copy(c) == "main.mpy"
+    assert moy_carts.source_text(c) == COPY_CART and c["src"] == COPY_CART
+    (out / "main.py").write_text(COPY_CART.replace("41", "40"))
+    c = moy_carts.load(str(out))
+    assert c["mpy"] is None and "40" in c["src"]
+    (out / "main.py").write_text(COPY_CART)
+    c = moy_carts.load(str(out))
+    assert c["mpy"] == "main.mpy"
+    moy_carts.source_text(c)
+    assert moy_carts.save_code(c, COPY_CART.replace("41", "1"))[0] == moy_carts.SAVE_OK
+    assert c["mpy"] is None and not (out / "main.mpy").exists()
+    assert moy_carts.load(str(out))["src"] == COPY_CART.replace("41", "1")
+
+
+def test_a_copy_runs_from_the_area_and_its_edit_runs_its_source(tmp_path):
+    """On a console: the copy's cart runs from the area with no source read
+    (the load's `src` None), the Editor's write drops the copy, and the next
+    load runs the edited source."""
+    out = _copy_cart(tmp_path)
+    got = _run(tmp_path, '''
+import moy_store, moy_code, moy_carts, code_area
+moy_store.kvol_load(None, 4000)
+c = moy_carts.load(%r)
+print("LOAD", c["src"], c["mpy"], code_area.runs(c))
+ns = {"add": 100}
+r = code_area.run(c, ns)
+print("RUN", r.where, ns["ans"])
+r.release()
+moy_carts.source_text(c)
+print("SAVE", moy_carts.save_code(c, c["src"].replace("41", "1"))[0] == moy_carts.SAVE_OK)
+c = moy_carts.load(%r)
+print("EDIT", c["mpy"], code_area.runs(c))
+ns = {"add": 100}
+exec(compile(c["src"], "<cart>", "exec"), ns)
+print("SRC", ns["ans"])
+''' % (str(out), str(out)))
+    got = dict(ln.split(" ", 1) for ln in got)
+    assert got["LOAD"] == "None main.mpy True"
+    assert got["RUN"] == "area 142"
+    assert got["SAVE"] == "True"
+    assert got["EDIT"] == "None False"
+    assert got["SRC"] == "102"
 
 
 def _boards():
@@ -467,7 +555,7 @@ def _lib_cart(tmp_path):
     (src / "manifest.json").write_text(json.dumps({"title": "Lib", "id": "moybyte.lib"}))
     for name, text in LIBCART.items():
         (src / name).write_text(text)
-    return compile_cart(src, tmp_path / "lib.moy")
+    return compile_cart(src, tmp_path / "lib.moy", module=True)
 
 
 def test_a_compiled_carts_modules_import_from_its_extent_for_its_run(tmp_path):
@@ -623,3 +711,26 @@ moycore.close()
     assert ["HELD", "[True]"] in got                # the loader's pointers keep it
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 3
     assert ["TEXT", "True"] in got                  # the same bytes as text: refused
+
+
+def test_a_host_runs_a_copys_cart_from_its_source(tmp_path):
+    """A console that runs no .mpy (the host, a browser) plays the cart from
+    main's text, read when the run starts; an edit then runs as written."""
+    import os
+    import shutil
+    from runtime import host_app
+    from ws_helpers import make_drv, no_unlock_banner, open_cart, quiesce
+    src = 'n = 41\ndef _draw():\n    cls(n % 16)\n'
+    out = _copy_cart(tmp_path, src)
+    root = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(root)
+    shutil.copytree(out, os.path.join(root, "copy.moy"))
+    ws = no_unlock_banner(host_app.build_workstation(root))
+    quiesce(ws)
+    open_cart(ws, "Copy")
+    drv = make_drv(ws)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    p = ws.run.player
+    assert p.cart_error is None, p.cart_error
+    assert ws.cart["src"] == src and p.code is None

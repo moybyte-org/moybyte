@@ -213,6 +213,7 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#81)
+import moy_carts as _carts
 
 
 # Compiled-code cache (#66 exec-arena fix, see Player.start): one entry per
@@ -1106,9 +1107,13 @@ class Player(PlayerDiag):
             elif run:
                 _moy_play.end(run, _moy_play.END_CRASH)
             return ok
-        # A compiled cart (main.mpy) has no source to compile: its code runs
-        # from the code area in place, or is read in (code_area.run).
-        mpy = _compiled(cart)
+        # A compiled cart (main.mpy) has no source to compile, and a source
+        # with its current compiled copy runs the copy (moy_carts.compiled_copy):
+        # its code runs from the code area in place, or is read in
+        # (code_area.run). A console that runs no .mpy reads the source.
+        mpy = _compiled(cart) or _code_area.runs(cart)
+        if not mpy and src is None:
+            src = _carts.source_text(cart)
         if mpy:
             code, t_compile_native, _ckey, _csig = None, 0, None, None
         else:
@@ -1166,7 +1171,8 @@ class Player(PlayerDiag):
             # exception whose __str__ itself raises would otherwise escape here and
             # become the exact silent device hang the panel exists to prevent.
             self.cart_error = _err_text(exc)
-            self.crash_line = self._python_crash_line(exc, src)
+            self.crash_line = self._python_crash_line(
+                exc, src if src is not None else _carts.source_text(cart))
             self._crashed(exc, self.cart_error)
             self.crash_file = None      # the python tier runs main and nothing else
             h1 = _hs()
@@ -1431,6 +1437,8 @@ class Player(PlayerDiag):
         A runtime with no such answer, or one that fails, is fixed."""
         rt = _perms.run_tier(ws, cart)
         if rt == "python":
+            if cart.get("src") is None and _carts.compiled_copy(cart):
+                return _tree.wants(cart) or bool(cart.get("mpy_layout"))   # the copy's trailer
             return _tree.wants(cart) or wants_layout(cart.get("src"))
         probe = getattr((getattr(ws, "runtimes", None) or {}).get(rt), "wants_layout", None)
         if probe is None:
@@ -2272,7 +2280,7 @@ class Player(PlayerDiag):
                 self.cart_error, ws.cart)
         else:
             self.cart_error = _err_text(exc)
-            self.crash_line = self._python_crash_line(exc, ws.cart.get("src"))
+            self.crash_line = self._python_crash_line(exc, _carts.source_text(ws.cart))
             self.crash_file = None
         self._crashed(exc if self.lua is None else None, self.cart_error)
         self._app_drawn = False     # a run that stopped keeps its strike

@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   romfs           files -> one ROMFS image (MicroPython's extmod/vfs_rom.c format)
-#   wants           whether a cart is a compiled Python one
+#   wants           whether a cart runs compiled Python (a compiled cart, or a copy)
+#   runs            ...and whether this console runs it
 #   signature       a compiled cart's code files' sizes and times, as one number
 #   installed       the live extent holding a cart's code at its signature, or None
 #   install         a compiled cart's code written into the area: the one writer
@@ -11,14 +12,19 @@
 Python cart's code installed into the flash the store's partition keeps past
 its LittleFS (native/moy_store/moy_code.h) and run from there in place.
 
-A COMPILED PYTHON CART names `main.mpy` as its main, beside `src/` with the
-source to read, as a compiled wasm cart does (`moy_carts.is_compiled`). The
+A Python cart runs compiled code in one of two layouts (`tools/mpy_cart.py`):
+its SOURCE with a COMPILED COPY beside it (`main.py` and `main.mpy`, which
+the load runs in main's place while the copy names main as it stands:
+`moy_carts.compiled_copy`), the official apps' layout (owner, 2026-12-08);
+or a COMPILED CART, whose main is `main.mpy`, beside `src/` with the source
+to read, as a compiled wasm cart does (`moy_carts.is_compiled`). The
 release compiles the official carts and the store a published one, with the
 pinned MicroPython's mpy-cross; a cart in the dev loop is source, and runs
 from its source as it always did.
 
-Its code is one EXTENT: a ROMFS image of its `.mpy` files (main and its
-modules under `lib/`, which its code imports for the run), written once by
+Its code is one EXTENT: a ROMFS image of its `.mpy` files (main and, for a
+compiled cart, its modules under `lib/`, which its code imports for the
+run; a copy's cart keeps its modules as source, its own `lib/`), written once by
 `install` and found again by the cart's identity and `signature`. `run`
 runs main's bytecode where it lies, so only what the code builds takes the
 Python heap, as with frozen code; with no area (an older store, a board
@@ -98,8 +104,16 @@ def romfs(files):
 
 
 def wants(cart):
-    """Whether `cart` is a compiled Python cart, whose code the area takes."""
-    return (cart.get("runtime") or "python") == "python" and cart.get("main") == MAIN
+    """Whether `cart` runs compiled Python, whose code the area takes: a
+    compiled cart, or a current compiled copy of its main."""
+    return ((cart.get("runtime") or "python") == "python"
+            and (cart.get("main") == MAIN or bool(cart.get("mpy"))))
+
+
+def runs(cart):
+    """Whether this console runs `cart`'s compiled Python. A host or a
+    browser does not, and runs a copy's cart from its source."""
+    return _code is not None and wants(cart)
 
 
 def key_of(cart):
@@ -109,7 +123,10 @@ def key_of(cart):
 
 
 def _code_files(cart):
-    """main.mpy, then the cart's modules: `lib/*.mpy`, which its code imports."""
+    """main.mpy, then a compiled cart's modules: `lib/*.mpy`, which its code
+    imports. A copy's cart has its copy alone."""
+    if cart.get("main") != MAIN:
+        return [cart.get("mpy") or MAIN]
     names = [MAIN]
     try:
         names += sorted(LIB + "/" + n for n in os.listdir(cart["path"] + "/" + LIB)
@@ -170,7 +187,7 @@ def install(cart):
         data = _read_bytes(cart["path"] + "/" + name, MPY_MAX)
         if data is None:
             return None
-        files.append((name, data))
+        files.append((name if files else MAIN, data))     # main is MAIN in the image
     image = romfs(files)
     files = None
     while True:
@@ -247,14 +264,15 @@ def run(cart, ns):
     if _code is None:
         raise ImportError("this console runs no compiled Python cart")
     at = install(cart)
-    got = run_at(at, ns) if at is not None else None
+    got = run_at(at, ns, _source_lib(cart)) if at is not None else None
     if got is not None:
         return got
-    data = _read_bytes(cart["path"] + "/" + MAIN, MPY_MAX)
+    main = _code_files(cart)[0]
+    data = _read_bytes(cart["path"] + "/" + main, MPY_MAX)
     if data is None:
-        raise OSError(27, "main.mpy is too big")
+        raise OSError(27, "%s is too big" % main)
     run = Running(None, "ram")
-    if len(_code_files(cart)) > 1:
+    if len(_code_files(cart)) > 1 or _source_lib(cart):
         run.lib = cart["path"] + "/" + LIB
         sys.path.insert(0, run.lib)
     try:
@@ -265,9 +283,20 @@ def run(cart, ns):
     return run
 
 
-def run_at(at, ns):
+def _source_lib(cart):
+    """A copy's cart's own modules folder (`lib/`, source), or None."""
+    if cart.get("main") == MAIN or not cart.get("path"):
+        return None
+    try:
+        return cart["path"] + "/" + LIB if os.stat(cart["path"] + "/" + LIB)[0] & 0x4000 else None
+    except OSError:
+        return None
+
+
+def run_at(at, ns, lib=None):
     """The main.mpy of extent `at` run in place with `ns` as its namespace,
-    its modules on the path for the run: its Running, or None when the boot
+    its modules on the path for the run (the image's `lib/`, else `lib`, a
+    copy's cart's source folder): its Running, or None when the boot
     already holds as many extents as it can (moy_code.pin), for the caller
     to run the cart from RAM instead."""
     try:
@@ -281,6 +310,9 @@ def run_at(at, ns):
             run.mount = "/.code%x" % at
             _vfs.mount(fs, run.mount)
             run.lib = run.mount + "/" + LIB
+            sys.path.insert(0, run.lib)
+        elif lib is not None:
+            run.lib = lib
             sys.path.insert(0, run.lib)
         _code.run(fs.open(MAIN, "rb"), ns)
     except BaseException:

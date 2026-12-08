@@ -663,7 +663,11 @@ class Wallpaper:
         if rt != "python":
             return ns, _Hosted.start(ws, rt, ns, cart, canvas,
                                      _Project(cart, sheet, tilemap, flags, pmem, cfg))
-        exec(compile(cart["src"], name, "exec"), ns)
+        src = cart["src"]
+        if src is None:                 # a compiled copy's cart: its main's text
+            import moy_carts
+            src = moy_carts.source_text(cart)
+        exec(compile(src, name, "exec"), ns)
         if quiet is not None:       # after the module's own default, before _init
             ns["QUIET"] = quiet
         if ns.get("_init"):
