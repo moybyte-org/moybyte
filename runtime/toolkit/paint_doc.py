@@ -25,12 +25,10 @@ def _invalidate_bitmap(img):
     """Drop every bake a canvas keeps on `img`: its pixels all changed."""
     if img is None:
         return
-    for name, value in (("_rgb_i", None), ("_rgb", None),
-                        ("_rgb_variants", {})):
-        try:
-            setattr(img, name, value)
-        except Exception:  # noqa: BLE001 -- host bitmap has no device cache
-            pass
+    try:
+        img._rgb_i = None
+    except Exception:  # noqa: BLE001 -- host bitmap has no device cache
+        pass
 
 
 class PaintDocument:

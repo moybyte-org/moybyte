@@ -815,6 +815,40 @@ static mp_obj_t moy_gfx_sspr(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sspr_obj, 24, 24, moy_gfx_sspr);
 
+// image(dst, dw, dh, pix, pw, ph, sx, sy, sw, sh, dx, dy, ddw, ddh,
+//       colorkey, colorkey2, flip, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1)
+// -- a cart's picture: the sw x sh region at (sx, sy) of a pw x ph index
+// bitmap stretched to ddw x ddh at (dx, dy), sspr's pixels (libmoy's
+// moy_bitmap_sspr). `lut` and `palt` as sspr's; colorkey2 a second
+// transparent index (an Image's own, -1 none). moy_gfx_kernels.c's mg_image.
+static mp_obj_t moy_gfx_image(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t cap;
+    uint16_t *dst = moy_gfx_buf_w(a[0], &cap);
+    mp_buffer_info_t ib, pb, lb;
+    mp_get_buffer_raise(a[3], &ib, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[17], &lb, MP_BUFFER_READ);
+    const uint8_t *palt = NULL;
+    if (a[18] != mp_const_none) {
+        mp_get_buffer_raise(a[18], &pb, MP_BUFFER_READ);
+        if (pb.len >= 64) palt = (const uint8_t *)pb.buf;
+    }
+    if (lb.len < 64 * 2) return mp_const_none;
+    mg_image(dst, cap, mp_obj_get_int(a[1]), (const uint8_t *)ib.buf, ib.len,
+             mp_obj_get_int(a[4]), mp_obj_get_int(a[5]),
+             mp_obj_get_int(a[6]), mp_obj_get_int(a[7]),
+             mp_obj_get_int(a[8]), mp_obj_get_int(a[9]),
+             mp_obj_get_int(a[10]), mp_obj_get_int(a[11]),
+             mp_obj_get_int(a[12]), mp_obj_get_int(a[13]),
+             mp_obj_get_int(a[14]), mp_obj_get_int(a[15]), mp_obj_get_int(a[16]),
+             (const uint16_t *)lb.buf, palt,
+             mp_obj_get_int(a[19]), mp_obj_get_int(a[20]),
+             mp_obj_get_int(a[21]), mp_obj_get_int(a[22]),
+             mp_obj_get_int(a[23]), mp_obj_get_int(a[24]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_image_obj, 25, 25, moy_gfx_image);
+
 // tline(dst, dw, dh, cells, mw, mh, sheet, sheetw, sheeth, x0, y0, x1, y1,
 //       u, v, du, dv, colorkey, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1)
 // -- SPEC.md 6.1's textured line: exactly line()'s Bresenham pixels, sampling
@@ -2429,6 +2463,7 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_fill_spans), MP_ROM_PTR(&moy_gfx_fill_spans_obj) },
     { MP_ROM_QSTR(MP_QSTR_tri),        MP_ROM_PTR(&moy_gfx_tri_obj) },
     { MP_ROM_QSTR(MP_QSTR_sspr),       MP_ROM_PTR(&moy_gfx_sspr_obj) },
+    { MP_ROM_QSTR(MP_QSTR_image),      MP_ROM_PTR(&moy_gfx_image_obj) },
     { MP_ROM_QSTR(MP_QSTR_tline),      MP_ROM_PTR(&moy_gfx_tline_obj) },
     { MP_ROM_QSTR(MP_QSTR_shape),      MP_ROM_PTR(&moy_gfx_shape_obj) },
     { MP_ROM_QSTR(MP_QSTR_rrect),      MP_ROM_PTR(&moy_gfx_rrect_obj) },

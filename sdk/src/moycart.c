@@ -835,32 +835,26 @@ int32_t image_size(int32_t h) {
     return (int32_t)((im->w & 0xFFFFu) << 16 | (im->h & 0xFFFFu));
 }
 
-// moycore_wasm_ext.h's mx_image_spr: an index past the palette and a
-// palt-transparent one skipped, the rest through the target's store, camera
-// and clip applied.
+// moycore_wasm_ext.h's mx_image_draw: libmoy's moy_bitmap_sspr onto the
+// target, under its store, palt, camera and clip.
+void image_sspr(int32_t h, int32_t sx, int32_t sy, int32_t sw, int32_t sh,
+                int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t colorkey,
+                int32_t flip) {
+    if (h < 1 || h > g_images) {
+        return;
+    }
+    const image_t *im = &g_image[h - 1];
+    moy_bitmap b = {im->pix, (int)im->w, (int)im->h};
+    moy_bitmap_sspr(g_target, &b, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip);
+}
+
 void image_spr(int32_t h, int32_t x, int32_t y) {
     if (h < 1 || h > g_images) {
         return;
     }
     const image_t *im = &g_image[h - 1];
-    moy_canvas *c = g_target;
-    int64_t x0 = (int64_t)x - c->cam_x, y0 = (int64_t)y - c->cam_y;
-    for (uint32_t sy = 0; sy < im->h; sy++) {
-        int64_t ty = y0 + sy;
-        if (ty < c->clip_y0 || ty >= c->clip_y1) {
-            continue;
-        }
-        const uint8_t *src = im->pix + (size_t)sy * im->w;
-        moy_pixel *row = c->pix + (size_t)ty * (size_t)c->w;
-        for (uint32_t sx = 0; sx < im->w; sx++) {
-            int64_t tx = x0 + sx;
-            uint8_t p = src[sx];
-            if (tx < c->clip_x0 || tx >= c->clip_x1 || p >= MOY_PALETTE || c->palt[p]) {
-                continue;
-            }
-            row[tx] = c->store[p];
-        }
-    }
+    image_sspr(h, 0, 0, (int32_t)im->w, (int32_t)im->h, x, y, (int32_t)im->w,
+               (int32_t)im->h, -1, 0);
 }
 
 // moybyte.prefs: the app's prefs rows (moy_prefs_get ...) over the grant the

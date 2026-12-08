@@ -227,6 +227,137 @@ void moy_sspr(moy_canvas *c, const moy_sheet *s, int sx, int sy, int sw, int sh,
     }
 }
 
+/* ------------------------------------------------------------- bitmaps -- */
+
+/* What each byte of a bitmap draws as, for one call: its store entry, or -1
+ * where it draws nothing -- the colorkey, a palt index, an index past the
+ * palette. One lookup a pixel then answers both questions, and the whole
+ * table costs less than one row of a full-screen picture. */
+static void bitmap_lut(const moy_canvas *c, int colorkey, int32_t lut[256])
+{
+    int i;
+    for (i = 0; i < MOY_PALETTE; i++)
+        lut[i] = (i == colorkey || c->palt[i]) ? -1 : (int32_t)c->store[i];
+    for (; i < 256; i++) lut[i] = -1;
+}
+
+void moy_bitmap_sspr(moy_canvas *c, const moy_bitmap *b,
+                     int sx, int sy, int sw, int sh,
+                     int dx, int dy, int dw, int dh, int colorkey, int flip)
+{
+    /* The destination is clipped ONCE into loop bounds, as moy_spr's hot path
+     * does, and every coordinate a cart can push past an int's range is held
+     * in 64 bits until the clip has brought it back inside the canvas. The
+     * pixels are moy_sspr's formula: destination pixel (i, j) of the dw x dh
+     * rect samples source column i * sw / dw and row j * sh / dh, each
+     * mirrored within the region by `flip`. */
+    int32_t lut[256];
+    int fx = flip & 1, fy = (flip >> 1) & 1;
+    int64_t px0, py0, x0, y0, x1, y1;
+    int gx0, gx1, gy0, gy1, i0, j0, py, bw, bh, cw;
+    const uint8_t *bp;
+    moy_pixel *cpix;
+    if (b == NULL || b->pix == NULL || b->w <= 0 || b->h <= 0) return;
+    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+    px0 = (int64_t)dx - c->cam_x;
+    py0 = (int64_t)dy - c->cam_y;
+    x0 = px0 > c->clip_x0 ? px0 : c->clip_x0;
+    y0 = py0 > c->clip_y0 ? py0 : c->clip_y0;
+    x1 = px0 + dw < c->clip_x1 ? px0 + dw : c->clip_x1;
+    y1 = py0 + dh < c->clip_y1 ? py0 + dh : c->clip_y1;
+    if (x0 >= x1 || y0 >= y1) return;
+    gx0 = (int)x0; gx1 = (int)x1; gy0 = (int)y0; gy1 = (int)y1;
+    i0 = (int)(x0 - px0);                 /* the first drawn column of the rect */
+    j0 = (int)(y0 - py0);                 /* and row: both in [0, dw) / [0, dh) */
+    bitmap_lut(c, colorkey, lut);
+    bp = b->pix; bw = b->w; bh = b->h;
+    cpix = c->pix; cw = c->w;
+
+    if (dw % sw == 0 && dh % sh == 0) {
+        /* A whole-number enlargement: i * sw / (kx * sw) is i / kx, so each
+         * source pixel is one block. The blocks that sample inside the bitmap
+         * are found once, so the row loops carry no bounds test at all. */
+        int kx = dw / sw, ky = dh / sh, alo, ahi;
+        int64_t lo = fx ? (int64_t)sx + sw - bw : -(int64_t)sx;
+        int64_t hi = fx ? (int64_t)sx + sw : (int64_t)bw - sx;
+        int64_t a0 = i0 / kx, a1 = (gx1 - 1 - gx0 + i0) / kx + 1;
+        if (a0 < lo) a0 = lo;
+        if (a1 > hi) a1 = hi;
+        if (a0 >= a1) return;
+        alo = (int)a0; ahi = (int)a1;
+        for (py = gy0; py < gy1; py++) {
+            int v = (j0 + py - gy0) / ky;
+            int64_t ry = (int64_t)sy + (fy ? sh - 1 - v : v);
+            const uint8_t *srow;
+            moy_pixel *drow;
+            if (ry < 0 || ry >= bh) continue;
+            srow = bp + (size_t)ry * (size_t)bw;
+            drow = cpix + (size_t)py * (size_t)cw;
+            if (kx == 1) {
+                /* 1:1 across: a run of bytes, forwards or backwards. */
+                int n = ahi - alo, k;
+                moy_pixel *d = drow + (size_t)(px0 + alo);
+                if (!fx) {
+                    const uint8_t *s = srow + (size_t)((int64_t)sx + alo);
+                    for (k = 0; k < n; k++) {
+                        int32_t q = lut[s[k]];
+                        if (q >= 0) d[k] = (moy_pixel)q;
+                    }
+                } else {
+                    const uint8_t *s = srow + (size_t)((int64_t)sx + sw - 1 - alo);
+                    for (k = 0; k < n; k++) {
+                        int32_t q = lut[*(s - k)];
+                        if (q >= 0) d[k] = (moy_pixel)q;
+                    }
+                }
+            } else {
+                /* Block a covers columns base + a*kx onward, base being
+                 * where the rect's column 0 would sit (int-ranged: the
+                 * clipped gx0 less a column of the rect). */
+                int base = gx0 - i0, a;
+                for (a = alo; a < ahi; a++) {
+                    int32_t q = lut[srow[(size_t)((int64_t)sx + (fx ? sw - 1 - a : a))]];
+                    int e, e0, e1;
+                    moy_pixel w;
+                    if (q < 0) continue;
+                    e0 = base + a * kx;
+                    e1 = e0 + (kx < gx1 - e0 ? kx : gx1 - e0);
+                    if (e0 < gx0) e0 = gx0;
+                    w = (moy_pixel)q;
+                    for (e = e0; e < e1; e++) drow[e] = w;
+                }
+            }
+        }
+        return;
+    }
+
+    {
+        /* Any other stretch: moy_sspr's per-pixel division, over the clipped
+         * pixels only. The products take 64 bits where a stretch is wide
+         * enough to need them. */
+        int wide = (int64_t)dw * sw > 0x7fffffff || (int64_t)dh * sh > 0x7fffffff;
+        for (py = gy0; py < gy1; py++) {
+            int j = j0 + py - gy0, px;
+            int v = wide ? (int)(((int64_t)j * sh) / dh) : (j * sh) / dh;
+            int64_t ry = (int64_t)sy + (fy ? sh - 1 - v : v);
+            const uint8_t *srow;
+            moy_pixel *drow;
+            if (ry < 0 || ry >= bh) continue;
+            srow = bp + (size_t)ry * (size_t)bw;
+            drow = cpix + (size_t)py * (size_t)cw;
+            for (px = gx0; px < gx1; px++) {
+                int i = i0 + px - gx0;
+                int u = wide ? (int)(((int64_t)i * sw) / dw) : (i * sw) / dw;
+                int64_t rx = (int64_t)sx + (fx ? sw - 1 - u : u);
+                int32_t q;
+                if (rx < 0 || rx >= bw) continue;
+                q = lut[srow[(size_t)rx]];
+                if (q >= 0) drow[px] = (moy_pixel)q;
+            }
+        }
+    }
+}
+
 void moy_tline(moy_canvas *c, const moy_sheet *s, const moy_map *m,
                int x0, int y0, int x1, int y1,
                int32_t u, int32_t v, int32_t du, int32_t dv, int colorkey)

@@ -167,6 +167,13 @@ int32_t image_size(int32_t h) MOYBYTE_IMAGES(image_size);
 // It placed at x, y on the draw target (the screen, or the layer `target`
 // chose), under the target's camera, clip, pal and palt.
 void image_spr(int32_t h, int32_t x, int32_t y) MOYBYTE_IMAGES(image_spr);
+// Its sw x sh region at sx, sy stretched to dw x dh at dx, dy, as sspr
+// stretches the sheet (a whole-number dw/sw and dh/sh is the fast case):
+// colorkey transparent (-1 none), flip as spr's, a sample past the image
+// drawing nothing.
+void image_sspr(int32_t h, int32_t sx, int32_t sy, int32_t sw, int32_t sh,
+                int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t colorkey,
+                int32_t flip) MOYBYTE_IMAGES(image_sspr);
 
 // moybyte.prefs
 // The game's prefs, each a JSON value under a key, kept across runs

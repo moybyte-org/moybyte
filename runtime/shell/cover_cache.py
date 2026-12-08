@@ -880,15 +880,14 @@ class CoverCache:
 
     def _free_img(self, img):
         """#186: release an evicted picture's off-heap payloads -- its pixels
-        plus any RGB565 bake the device canvas stamped on an ICON drawn as a
-        sprite (_rgb / the variant dict). Alias-safe: the hot _rgb slot SHARES
-        a variant entry's buffer, so each distinct buffer frees once. Fields
-        are nulled afterwards, so if anything ever drew an evicted cover it
-        would raise loudly instead of blitting freed memory."""
+        plus the RGB565 bake a canvas's `picture` keeps on it (_rgb_i). The
+        bake can be the pixels' own buffer, so each distinct buffer frees
+        once. Fields are nulled afterwards, so if anything ever drew an
+        evicted cover it would raise loudly instead of blitting freed memory."""
         if img is None:
             return
         freed = []
-        for name in ("pix", "_rgb_i", "_rgb"):
+        for name in ("pix", "_rgb_i"):
             b = getattr(img, name, None)
             if isinstance(b, memoryview):
                 dup = False
@@ -900,17 +899,3 @@ class CoverCache:
                     freed.append(b)
                     _moybuf.free(b)
             setattr(img, name, None)
-        var = getattr(img, "_rgb_variants", None)
-        if var:
-            for v in var.values():
-                b = v[0]
-                if isinstance(b, memoryview):
-                    dup = False
-                    for s in freed:
-                        if b is s:
-                            dup = True
-                            break
-                    if not dup:
-                        freed.append(b)
-                        _moybuf.free(b)
-            var.clear()

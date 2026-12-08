@@ -7,7 +7,8 @@ WAMR, through the same C a board runs (native/moycore/moycore_wasm_ext.h):
     permissions and their consent;
   * scene, load_scene, scene_name and scene_flags read its scenes as
     Python's Scenes reads them;
-  * image, image_size and image_spr reach its paint image;
+  * image, image_size, image_spr and image_sspr reach its paint image, the
+    last drawing Python's sspr(img, ...) pixels;
   * moy's touch(0) answers Python's touch(), and a press on a console frame
     that runs no tick reaches the next tick (the kernel Player's pointer latch);
     touch(1) reads a second finger in its slot;
@@ -159,6 +160,15 @@ def test_a_compiled_game_places_its_paint_image(game):
                 continue
             at = ((100 + y) * c.w + 100 + x) * 2
             assert struct.unpack_from("<H", c._buf, at)[0] == c._wire[i], (x, y, i)
+    # image_sspr(dot, 0, 0, 4, 2, 120, 100, 8, 4, 2, 1) is Python's sspr(img, ...).
+    from runtime import host_canvas
+    from runtime.moy_image import Image
+    ref = host_canvas.make_canvas(c.w, c.h)
+    ref._buf[:] = c._buf
+    ref.image(Image(w, h, bytes(idx), -1), 0, 0, 4, 2, 120, 100, 8, 4, 2, 1)
+    assert bytes(ref._buf) == bytes(c._buf)
+    key = (100 * c.w + 120 + 2 * (4 - 1 - 2)) * 2   # source (2, 0), mirrored, at 2x
+    assert struct.unpack_from("<H", c._buf, key)[0] == c._wire[1], "colour 2 is keyed"
 
 
 def test_a_compiled_games_touch_is_pythons(game):

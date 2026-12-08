@@ -129,6 +129,30 @@ void mg_sspr(uint16_t *dst, size_t cap, int dw,
     moy_sspr(&c, &s, sx, sy, sw, sh, dx, dy, ddw, ddh, ck, flip);
 }
 
+/* A cart's picture: libmoy's moy_bitmap_sspr over an index bitmap of any
+ * size, so a placed, keyed, flipped or scaled picture is drawn from its
+ * indices on every call and never baked. `ck2` is a second transparent index
+ * (a Python Image's own key, -1 for none), folded into this call's palt. A
+ * bitmap shorter than pw * ph draws nothing. */
+void mg_image(uint16_t *dst, size_t cap, int dw,
+              const uint8_t *pix, size_t pix_len, int pw, int ph,
+              int sx, int sy, int sw, int sh, int dx, int dy, int ddw, int ddh,
+              int ck, int ck2, int flip, const uint16_t *lut, const uint8_t *palt,
+              int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1)
+{
+    moy_canvas c;
+    moy_bitmap b;
+    if (dw <= 0 || pw <= 0 || ph <= 0) return;
+    if (pix_len / (size_t)pw < (size_t)ph) return;
+    mg_clip(dw, cap, &cx0, &cy0, &cx1, &cy1);
+    mg_canvas(&c, dst, dw, cap, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1);
+    if (ck2 >= 0 && ck2 < MOY_PALETTE) c.palt[ck2] = 1;
+    b.pix = pix;
+    b.w = pw;
+    b.h = ph;
+    moy_bitmap_sspr(&c, &b, sx, sy, sw, sh, dx, dy, ddw, ddh, ck, flip);
+}
+
 void mg_tline(uint16_t *dst, size_t cap, int dw,
               const uint8_t *cells, size_t cells_len, int mw, int mh,
               const uint8_t *sheet, size_t sheet_len, int sheetw, int sheeth,

@@ -21,7 +21,7 @@ _LayerComp its off-GC-heap DMA buffer as a BUF row and every canvas its CANVAS
 row. Also here: Image (indexed sprite, re-exported from
 moy_image), _LayerComp (the scroll-layer compositor), the MOY64 RGB565
 palette LUTs (PAL565 / PAL565_SW / PAL565_WIRE / _PAL565_WIRE_BUF), and the native-detection flags
-(LAYER_COPY_ASYNC / _RGB_KEY / _FONT8).
+(LAYER_COPY_ASYNC / _FONT8).
 
 Imports: `array` + the leaf device_util tick helpers; the native modules
 (moy_gfx/moy_alloc/framebuf) are imported lazily inside methods, and the
@@ -156,7 +156,7 @@ def _bake_buf(img, nbytes):
 
     Not for an image that names an OWNER, whose bakes are the loan register's
     business alone. This path's buffers are freed by whoever owns the pixels
-    (CoverCache for a cover) and by _cache_rgb's variant eviction, and a buffer
+    (CoverCache for a cover), and a buffer
     the register also held would be freed twice -- which the C registry turns
     into a ValueError, or worse if the id were reused. The desktop backdrop is
     the first image to have both an owner and off-heap pixels (#186), so this
@@ -249,6 +249,29 @@ def _release_bakes(owner, owners=_OWNERS):
     if h is not None:
         _glass_mod.reclaim(h, _BAKE_MASK)
         _sweep_bakes()
+
+def _indices(img):
+    """An Image's pixels as one byte each, which moy_gfx.image reads: a bytes,
+    bytearray or memoryview `pix` as it stands (a paint image, a cart's
+    buffer), so an edit to it shows on the next draw; any other sequence (the
+    list from_ascii builds) converted once and kept on the image as `_ix`,
+    a negative index, its own `transparent` one and a missing tail as 255,
+    which draws nothing, and every other index masked to the palette."""
+    pix = img.pix
+    if isinstance(pix, (bytes, bytearray, memoryview)):
+        return pix
+    ix = getattr(img, "_ix", None)
+    if ix is None:
+        n = img.w * img.h
+        t = img.transparent
+        m = len(pix)
+        ix = bytearray(n)
+        for i in range(n):
+            p = pix[i] if i < m else -1
+            ix[i] = p & 63 if p is not None and p >= 0 and p != t else 255
+        img._ix = ix
+    return ix
+
 
 # MOY64 palette as RGB565 (libmoy's moy_data.c, the spec's palette.json, baked).
 PAL565 = (
@@ -398,12 +421,6 @@ _PAL565_INDEX = {}
 for _i in range(len(PAL565_WIRE) - 1, -1, -1):
     _PAL565_INDEX[PAL565_WIRE[_i]] = _i
 del _i
-
-# RGB565 colour-key for native sprite blits: transparent sprite pixels are baked
-# to this value so moy_gfx.blit565 skips them. Magenta is absent from MOY64; a
-# visible pixel that happens to equal it is nudged by one LSB when the cache is
-# built (see DeviceCanvas._cache_rgb), so it can never read as transparent.
-_RGB_KEY = 0xF81F
 
 # GDMA async layer copy (#54 St.2 / #63 / #66): tied to the SRAM-bounce flush.
 # The copy is correct and fast (layer 7ms -> 0.04ms, plus it keeps the dcache
@@ -654,7 +671,6 @@ class DeviceCanvas:
         # (#72's Letter Blitz disease) now re-bakes once per distinct tint.
         self._pal_state_ids = None    # state key -> id (lazy; identity = 0)
         self._pal_state_next = 1
-        self._rgb_bakes = 0           # per-pixel bake count (test/diag proof)
         # Alloc-free state keys for the COMMON tints: a running count of entries that
         # differ from identity (pal) / opaque (palt), and the single differing index
         # while exactly one does (-1 none, -2 unknown/multi). A one-entry remap -- the
@@ -2074,128 +2090,59 @@ class DeviceCanvas:
                         self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def spr(self, img, x, y, scale=1, flip=0):
-        # TIC-80 flip: 0=none, 1=h, 2=v, 3=both (#11). Camera offsets the dst; the
-        # clip rect is passed to the native blit (or honoured in the fallback). pal +
-        # palt are baked into the cached RGB565 copy (re-baked when _palgen changes).
-        # An Image blit is NOT part of an auto-batch (#63): flush any pending sheet-tile
-        # run first (so it lands underneath), then draw this one immediately.
-        if self._batch_arr[0] > 4:
-            self.flush_batch()
-        x = int(x) - self._cam_x
-        y = int(y) - self._cam_y
+        # An Image placed at x, y: `scale` a whole-number enlargement, `flip`
+        # TIC-80's (0 none, 1 h, 2 v, 3 both, #11). The whole picture through
+        # image(), so nothing is baked -- but for the SYSTEM's pictures (the
+        # desk's backdrop, a window's raster: `_paint`), which a 1:1 opaque
+        # placement under the identity palette bakes to RGB565 once
+        # (_bake_indices, kept on the image as _rgb_i, lent off the gc heap to
+        # an owned one) and stamps with blit565, the desk's per-frame copy.
         scale = int(scale)
-        flip = int(flip)
         if scale < 1:
             scale = 1
-        # Paint-image fast path (#63 Fold 3): a big MOY64 index bitmap (images/*.moyimg)
-        # bakes to RGB565 ONCE via the native blit_indices kernel (one C call over the
-        # whole bitmap, NOT the per-pixel _cache_rgb loop over ~77k px), cached on the
-        # Image by identity; then blit565 stamps it opaquely per frame. Only the 1:1
-        # placement under an identity palette takes it (a scaled/flipped/recoloured paint
-        # image falls through to the general cached path -- correct, just slower once).
-        # The clean full-screen-background path is spr(bg, 0, 0) into a make_layer once,
-        # then draw_layer per frame -- the bake happens off the per-frame hot path.
-        if (getattr(img, "_paint", False) and scale == 1 and flip == 0
-                and self._palgen == 0):
+        if (scale == 1 and flip == 0 and self._palgen == 0
+                and getattr(img, "_paint", False)):
+            if self._batch_arr[0] > 4:
+                self.flush_batch()
             if getattr(img, "_rgb_i", None) is None:
                 self._bake_indices(img)
-            self._gfx.blit565(self._buf, self._stride, self._bh, x, y,
+            self._gfx.blit565(self._buf, self._stride, self._bh,
+                              int(x) - self._cam_x, int(y) - self._cam_y,
                               img._rgb_i, img.w, img.h, -1,
                               self._clip_x0, self._clip_y0,
                               self._clip_x1, self._clip_y1)
             return
-        # Blit a cached, pre-scaled+flipped+pal-applied RGB565 copy in one C call. The
-        # cache lives on the Image (sheet tiles are reused across frames via the
-        # make_api tile cache, so the rebuild is once-per-(sprite,scale,flip,pal)).
-        # #63 fast-by-default: the last-used bake is the hot single slot; on a miss the
-        # per-Image VARIANT dict ((scale, flip, pal-state-id) -> bake) is consulted
-        # before re-baking, so a sprite drawn at alternating tints/scales each frame
-        # (the pal()/spr()/pal() kid idiom, glyphs at 2 sizes, ...) bakes each variant
-        # ONCE and swaps, instead of the per-frame per-pixel rebake #72 diagnosed.
-        if (getattr(img, "_rgb", None) is None
-                or getattr(img, "_rgb_scale", 0) != scale
-                or getattr(img, "_rgb_flip", -1) != flip
-                or getattr(img, "_rgb_palgen", -1) != self._palgen):
-            if not self._rgb_variant(img, scale, flip):
-                self._cache_rgb(img, scale, flip)
-        self._gfx.blit565(self._buf, self._stride, self._bh, x, y,
-                          img._rgb, img._rgb_w, img._rgb_h, _RGB_KEY,
-                          self._clip_x0, self._clip_y0,
-                          self._clip_x1, self._clip_y1)
+        w = img.w
+        h = img.h
+        self.image(img, 0, 0, w, h, x, y, w * scale, h * scale, -1, flip)
 
-    def _rgb_variant(self, img, scale, flip):
-        # Promote a previously-baked (scale, flip, pal-state) variant into the hot
-        # single slot (reference swaps, no pixel work). False -> the caller re-bakes.
-        var = getattr(img, "_rgb_variants", None)
-        if var is None:
-            return False
-        v = var.get((scale, flip, self._palgen))
-        if v is None:
-            return False
-        img._rgb, img._rgb_w, img._rgb_h = v
-        img._rgb_scale = scale
-        img._rgb_flip = flip
-        img._rgb_palgen = self._palgen
-        return True
-
-    def _cache_rgb(self, img, scale, flip=0):
-        # Bake the indexed sprite into an RGB565 buffer at `scale`, mirrored per
-        # `flip`, with pal remap + palt transparency applied; transparent pixels set
-        # to _RGB_KEY so blit565 skips them. Built rarely (cached), so the per-pixel
-        # loop here is fine -- it's the per-frame blit that matters.
-        import framebuf
-
-        w = img.w * scale
-        h = img.h * scale
-        buf = _bake_buf(img, w * h * 2)   # #186: off-heap for off-heap images
-        fb = framebuf.FrameBuffer(buf, w, h, framebuf.RGB565)
-        fb.fill(_RGB_KEY)
-        pal = self._wire
-        pmap = self._pal_map
-        palt = self._palt
+    def image(self, img, sx, sy, sw, sh, dx, dy, dw=None, dh=None,
+              colorkey=-1, flip=0):
+        # The sw x sh region at (sx, sy) of an Image stretched to dw x dh at
+        # (dx, dy): sspr's pixels sampled from the picture -- libmoy's
+        # moy_bitmap_sspr, through moy_gfx.image -- under camera, clip, pal
+        # and palt, with `colorkey` and the Image's own `transparent` index
+        # both keyed. A sample past the picture, or an index past the palette
+        # (a negative one in a list), draws nothing. Drawn from the indices on
+        # every call: a whole-number enlargement resolves each source pixel
+        # once, and nothing is baked or kept beyond a list's one conversion
+        # (_indices). An Image blit is NOT part of an auto-batch (#63): a
+        # pending sheet-tile run is flushed first, so it lands underneath.
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        sw = int(sw)
+        sh = int(sh)
+        dw = sw if dw is None else int(dw)
+        dh = sh if dh is None else int(dh)
+        if sw <= 0 or sh <= 0 or dw <= 0 or dh <= 0:
+            return
         t = img.transparent
-        pix = img.pix
-        iw = img.w
-        ih = img.h
-        fx = flip & 1
-        fy = (flip >> 1) & 1
-        for sy in range(ih):
-            ssy = (ih - 1 - sy) if fy else sy
-            base = ssy * iw
-            for sx in range(iw):
-                ssx = (iw - 1 - sx) if fx else sx
-                p = pix[base + ssx]
-                if p == t or p < 0 or palt[p & 63]:
-                    continue
-                col = pal[pmap[p & 63]]
-                if col == _RGB_KEY:
-                    col ^= 0x20          # nudge a visible pixel off the colour-key
-                fb.fill_rect(sx * scale, sy * scale, scale, scale, col)
-        img._rgb = buf
-        img._rgb_w = w
-        img._rgb_h = h
-        img._rgb_scale = scale
-        img._rgb_flip = flip
-        img._rgb_palgen = self._palgen
-        # #63 fast-by-default: remember this bake in the per-Image variant dict so a
-        # later return to this (scale, flip, tint) swaps references instead of
-        # re-baking. Capped small: sprites are tiny (a variant is w*h*scale^2*2B) but
-        # a pathological cart could churn states -- past 6 variants, drop and re-learn.
-        var = getattr(img, "_rgb_variants", None)
-        if var is None:
-            var = img._rgb_variants = {}
-        elif len(var) >= 6:
-            if _moybuf is not None:
-                # #186: off-heap variants must be returned before the dict
-                # forgets them -- EXCEPT the buffer the hot _rgb slot still
-                # aliases (it frees when the image is evicted, or when a
-                # later re-bake drops it from both places).
-                for _v in var.values():
-                    if isinstance(_v[0], memoryview) and _v[0] is not img._rgb:
-                        _moybuf.free(_v[0])
-            var.clear()
-        var[(scale, flip, self._palgen)] = (buf, w, h)
-        self._rgb_bakes += 1
+        ck2 = t if type(t) is int and 0 <= t < 64 else -1
+        self._gfx.image(self._buf, self._stride, self._bh, _indices(img), img.w, img.h,
+                        int(sx), int(sy), sw, sh, int(dx), int(dy), dw, dh,
+                        int(colorkey), ck2, int(flip), self._wire_pal(), self._palt,
+                        self._cam_x, self._cam_y,
+                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def _bake_indices(self, img):
         # Bake a paint image's MOY64 indices -> an opaque RGB565 buffer ONCE via the
