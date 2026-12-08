@@ -84,6 +84,9 @@
 #define MOY_UI_PAD_TABS                     "Select dpad_lr"
 #define MOY_UI_PAD_MORE                     "Select B"
 #define MOY_UI_PAD_OPTIONS                  "Select A"
+// ...and a kids' device draws that chord's twin: the menu button on the
+// focused row or card (moy_ui_twin).
+#define MOY_UI_MENU_TWIN                    (1)
 #define MOY_GLASS_BANDED                    (1)
 #define MICROPY_PY_ESPNOW                   (0)
 #define MOY_NET_LINK                        (1)

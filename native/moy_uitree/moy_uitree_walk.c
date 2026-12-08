@@ -1073,6 +1073,25 @@ static int on_row(uit_t *e)
     return e->has_focused && e->focused.gen == e->gen && e->focused.row >= 0;
 }
 
+// Whether row `row` of model `m`, node k's, draws the menu button where it is focused (the
+// toolkit's moy_ui_twin): on a board whose pad reaches the menu only by a chord (the CoreS3's
+// Select+A), under that pad, where the menu role's action runs on it as role_key runs it.
+static int twin_on(uit_t *e, int k, int m, int row)
+{
+    if (!moy_ui_menu_twin() || e->input != UIT_IN_PAD || m < 0 || row < 0)
+        return 0;
+    int act = -1;
+    for (int a = 0; a < e->nacts && act < 0; a++)
+        if (e->acts[a].flags & UIT_A_ROLE_MENU)
+            act = a;
+    if (act < 0)
+        return 0;
+    for (int g = 0; g < e->nnodes; g++)
+        if (hangs(e, g, act) && uit_model_of(e, g) >= 0)
+            return hangs(e, k, act) && uit_act_can(e, act, m, row);
+    return uit_act_can(e, act, -1, -1);
+}
+
 // The keys a keyboard does a verb's role with (uit_role_keys), as the band spells
 // them: the desk keyboard's and the T-Deck's, which has no F-keys, Del or Ctrl and
 // reaches rename, duplicate and delete in the row's menu (M). NULL: none there.
@@ -1736,6 +1755,12 @@ static void draw_card(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     int32_t out[5];
     moy_ui_api_card(c, s, sspan(e, a1, n1), sspan(e, a2, n2), &o, out);
     pic_draw(e, c, k, pa, pn, out);
+    if ((out[4] & MOY_UI_ST_FOCUS) && out[2] > 0 && twin_on(e, k, model, row)) {
+        // the menu button over its picture, as clipped
+        int32_t q[4] = {e->rect[0], e->rect[1], e->rect[2], e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0};
+        moy_ui_api_card_clip(c, q);
+        moy_ui_api_tile_twin(c, s, out, q);
+    }
     if ((out[4] & 2) && N->act >= 0 && uit_act_can(e, N->act, model, row))
         fire(e, N->act, k, model, row, NULL);
 }
@@ -1953,6 +1978,8 @@ static UIT_OWN_FRAME void draw_carousel(uit_t *e, moy_ui_ctx_t *c, const moy_ui_
             }
             e->scratch.n = mark;
             moy_ui_api_tile_end(c, s, tile, Q);
+            if (rest && focused && twin_on(e, cd, m, r))
+                moy_ui_api_tile_twin(c, s, tile, Q);
         }
         if (n && cd >= 0) {
             uint32_t mark = e->scratch.n, n1, n2;
@@ -2138,6 +2165,8 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
                     n1 = 0;
                 moy_ui_api_cells_card(c, s, g, t, V, on, sspan(e, a1, n1), ink >= 0 ? ink : MOY_UI_O_NONE);
                 e->scratch.n = mark;
+                if (on && twin_on(e, cd, m, r))
+                    moy_ui_api_tile_twin(c, s, pt, V);
             }
         }
     }
@@ -4543,6 +4572,8 @@ static void link_two(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     r2.count = sspan(e, a[4], n[4]);
     r2.tag = sspan(e, a[5], n[5]);
     r2.mark = sspan(e, a[6], n[6]);
+    if (twin_on(e, k, model, row))
+        moy_ui_api_twin(c);
     if (moy_ui_api_value2(c, s, sspan(e, a[0], n[0]), &r2, &o) && uit_act_can(e, N->act, model, row))
         fire(e, N->act, k, model, row, NULL);
 }
@@ -4744,6 +4775,8 @@ static UIT_OWN_FRAME void draw_leaf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         a2 = text(e, k, 1, model, row, &n2);
         over_for(e, k, model, row, c, &o, id);
         value_over(e, k, model, row, &o);
+        if (N->kind == UIT_LINK && twin_on(e, k, model, row))
+            moy_ui_api_twin(c);
         if (moy_ui_api_value(c, s, N->kind == UIT_INFO ? MOY_UI_V_INFO : MOY_UI_V_LINK, sspan(e, a1, n1),
                              sspan(e, a2, n2), &o) &&
             N->kind == UIT_LINK && uit_act_can(e, N->act, model, row))
@@ -7579,6 +7612,8 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->fs = fs;
     e->input = input;
     e->taps = moy_ui_api_taps(c);
+    if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
+        role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
     e->sink = s;
     uit_pics_frame(e);
     e->cx = (int16_t)x, e->cy = (int16_t)y, e->cw = (int16_t)w, e->ch = (int16_t)h;

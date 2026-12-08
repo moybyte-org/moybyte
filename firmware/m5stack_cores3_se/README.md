@@ -59,12 +59,14 @@ output and the mix at the rates it gives (2026-11-27). `moy_cores3.reg(0x36,
 | A, B | `a`, `b` | confirm, back |
 | Start | `start` | the console's key: a tap the system menu or the pause card, held the task manager |
 | Select | `select` | and the shift: |
-| Select + A, Select + B | `x`, `y` | B's is the more menu (`Y` on a full gamepad) |
+| Select + A, Select + B | `x`, `y` | A's is the menu of what has focus, B's the more menu (`X` and `Y` on a full gamepad) |
 | Select + left/right | the shoulders `l` / `r` | the tabs (the router's tab keys, in a text field too); in a game the directions stay |
 | Select + Start | | the Editor's Play |
 
-The hints draw these chords (`MOY_UI_PAD_TABS`, `MOY_UI_PAD_MORE` in
-`boards/MOYBYTE_CORES3/mpconfigboard.h`). Touch works beside the pad, and a
+The hints draw these chords (`MOY_UI_PAD_TABS`, `MOY_UI_PAD_MORE`,
+`MOY_UI_PAD_OPTIONS` in `boards/MOYBYTE_CORES3/mpconfigboard.h`), and under the
+pad the focused row or card draws Select+A's twin, a menu button a tap opens
+the same menu with (`MOY_UI_MENU_TWIN`). Touch works beside the pad, and a
 paired BLE keyboard is a desk keyboard.
 
 The card is the store's when its volume mounts: FAT or exFAT, on an MBR
