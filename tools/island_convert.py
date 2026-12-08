@@ -54,13 +54,16 @@ are buffers a `surf` op carries onto another surface):
   fx     {name, n}                    an effect: n pixels the viewer writes
                                       that no op above draws (replay skips it)
 
-An op made from an effect carries `fx`, its place among the frame's effects.
+An op made from an effect carries `fx`, its place among the frame's effects;
+one SCREEN_DITHER pins to the art carries `pin`.
 
 --verify rebuilds every frame from scene.json and the images (the ops above,
 inserts from the viewer, fx skipped) and compares it with the viewer's own
 frame: per shot the frames that match exactly with no insert or tint showing,
-given the inserts, and given the tints too; for the rest the pixels that
-differ, each laid to the effects whose writes it carries; the most draws and
+given the inserts, and given the tints too; the frames that differ only where
+an op marked pin draws (accepted: Shot 05's dither pinned to the art, which
+--screen-dither turns off, SCREEN_DITHER); for the rest the pixels that differ, each laid to the effects whose
+writes it carries; the most draws and
 full-screen keyed draws in a frame; the large images (over LARGE px a side)
 the shot draws; and per art or insert effect its images and the bytes it
 would cost as a stream (report.json beside scene.json).
@@ -70,6 +73,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -267,6 +271,34 @@ CLUSTER = 8                     # an art effect's pixels in touching CLUSTER-px 
 SPARSE = 8                      # ...re-cut in 2 px cells where it covers under 1/SPARSE of a box over LARGE^2
 
 
+# Shot 05's shake moves the inside view's backdrop and glass while their dither stays on the screen's 4x4
+# grid, so each shake offset is another backdrop (`~pXY`, the offset mod 4) and another set of glass masks.
+# Off (the default), a frame shaken off phase draws the ~p00 backdrop and the masks drawn over it: the
+# dither moves with the art, and those frames differ from the film (verify's "accepted").
+SCREEN_DITHER = False
+_PHASE = re.compile(r"~p(\d)(\d)$")
+
+
+def _pin_dither(shots, images):
+    """Point every off-phase backdrop draw of `shots` at its ~p00 image (when `images` has it) and the glass
+    masks over it at the ones a ~p00 frame of its shot draws, each such op marked pin."""
+    for shot in shots:
+        base, frames = {}, [f["ops"] for f in shot["frames"]]
+        for ops in frames:
+            if any(o.get("kind") == "background" and o["img"].endswith("~p00") for o in ops):
+                for o in ops:
+                    if o["op"] == "tint":
+                        base.setdefault((o["img"].split("~")[0], o["pal"]), o["img"])
+        for ops in frames:
+            bg = [o for o in ops if o.get("kind") == "background" and _PHASE.search(o["img"])]
+            if not bg or _PHASE.sub("~p00", bg[0]["img"]) not in images or bg[0]["img"].endswith("~p00"):
+                continue
+            bg[0].update(img=_PHASE.sub("~p00", bg[0]["img"]), pin=1)
+            for o in ops:
+                if o["op"] == "tint" and (o["img"].split("~")[0], o["pal"]) in base:
+                    o.update(img=base[(o["img"].split("~")[0], o["pal"])], pin=1)
+
+
 def treatment(name):
     """'art', 'insert' or 'fx' (the residual) for an effect's name."""
     return next((t for prefix, t in TREATMENT if name.startswith(prefix)), DEFAULT)
@@ -452,6 +484,8 @@ def scene(tr):
         cues = [dict(c, t=round(c["t"] - start, 4)) for c in (tr.cues or []) if start - 1e-6 <= c["t"] < end - 1e-6]
         shots.append({"id": sid, "len": float(length), "frames": frames, "cues": cues})
         start = end
+    if not SCREEN_DITHER:
+        _pin_dither(shots, images)
     moved = arts.resolve()
     for shot in shots:
         for f in shot["frames"]:
@@ -541,7 +575,8 @@ class Replay:
         self.surf = {i: bytearray(w * h) for i, (w, h) in self.dims.items()}
         self.taint = {i: [0] * (w * h) for i, (w, h) in self.dims.items()}
 
-    # Every op writes through _put: rows of (x, y, bytes) runs, clipped; their taint cleared.
+    # Every op writes through _put: rows of (x, y, bytes) runs, clipped; their taint cleared, or set to
+    # taint (an int: every pixel's; a dict: per run, by its (x, y)).
     def _put(self, s, runs, taint=None):
         W, H = self.dims[s]
         buf, tn = self.surf[s], self.taint[s]
@@ -552,7 +587,8 @@ class Replay:
             e = min(len(b), W - x)
             i = y * W + x
             buf[i + a:i + e] = b[a:e]
-            tn[i + a:i + e] = [0] * (e - a) if taint is None else taint[(x, y)][a:e]
+            tn[i + a:i + e] = ([taint or 0] * (e - a) if taint is None or isinstance(taint, int)
+                               else taint[(x, y)][a:e])
 
     def _rect(self, s, x, y, w, h, c):
         W, H = self.dims[s]
@@ -584,7 +620,8 @@ class Replay:
 
     def op(self, o, fx=None, bit=0):
         """Draw the op o; an fx taints its pixels (the viewer's fx op `fx`) with `bit`, an insert writes
-        its pixels (`fx`'s values) tainted with `bit`, a tint taints what it maps with `bit`."""
+        its pixels (`fx`'s values) tainted with `bit`, a tint taints what it maps with `bit`, as does an
+        image marked pin."""
         s, kind = o["s"], o["op"]
         if kind == "clear":
             self.surf[s][:] = bytes([o["c"]]) * len(self.surf[s])
@@ -610,7 +647,7 @@ class Replay:
             runs = [(o["x"] + dx, o["y"] + dy, seg) for dx, dy, seg in runs]
             if "clip" in o:
                 runs = _clip(runs, o["clip"])
-            self._put(s, runs)
+            self._put(s, runs, bit if o.get("pin") else None)
         elif kind == "tint":
             self._tint(o, bit)
         elif kind == "surf":
@@ -633,8 +670,15 @@ class Replay:
                     tn[i] |= bit
 
     def _tint(self, o, bit):
+        """Map the pixels under the mask's non-key pixels through its table, tainting them with bit; a pinned
+        tint taints its mask's whole box (a pixel its mask leaves may be one the film's mapped)."""
         W, H = self.dims[o["s"]]
         buf, tn, pal = self.surf[o["s"]], self.taint[o["s"]], self.pals[o["pal"]]
+        if o.get("pin"):
+            iw, ih, _d = self.images[o["img"]]
+            for y in range(max(0, o["y"]), min(H, o["y"] + ih)):
+                for i in range(y * W + max(0, o["x"]), y * W + min(W, o["x"] + iw)):
+                    tn[i] |= bit
         for dx, dy, seg in self._image_runs(o["img"], o.get("src"), o.get("flip", 0), o.get("sc", 1)):
             x, y = o["x"] + dx, o["y"] + dy
             if not 0 <= y < H:
@@ -819,9 +863,13 @@ def effects(doc, tr):
     return out
 
 
+PINNED = "the dither pinned to the art (SCREEN_DITHER)"
+
+
 def verify(out, tr):
     """Per shot: {frames, exact (no effect, insert or tint shows), exact_inserts (only inserts show),
-    exact_tint (inserts and tints show), residual (pixels differing over the shot), causes {effect:
+    exact_tint (inserts and tints show), accepted [frames, pixels] (differing only where an op marked pin
+    drew), residual (the other pixels differing over the shot), causes {effect:
     pixels it is under}, frames_with {effect: frames it differs in}, variants {effect: distinct
     writes over the shot}, unattributed, draws (the most in a frame), full (the most full-screen keyed
     draws in a frame), large [count, bytes]} of the film rebuilt from `out` against the Trace's own
@@ -831,7 +879,7 @@ def verify(out, tr):
     report, k = {}, 0
     for shot in rp.doc["shots"]:
         rp.start()
-        bits, names, cat = {}, {}, {"insert": 0, "tint": 0}
+        bits, names, cat = {}, {}, {"insert": 0, "tint": 0, "pin": 0}
 
         def bit(name, kind):
             if name not in bits:
@@ -840,7 +888,8 @@ def verify(out, tr):
                 if kind in cat:
                     cat[kind] |= bits[name]
             return bits[name]
-        res = {"frames": 0, "exact": 0, "exact_inserts": 0, "exact_tint": 0, "residual": 0, "unattributed": 0,
+        res = {"frames": 0, "exact": 0, "exact_inserts": 0, "exact_tint": 0, "accepted": [0, 0], "residual": 0,
+               "unattributed": 0,
                "causes": Counter(), "frames_with": Counter(), "draws": 0, "full": 0,
                "large": list(large_images(shot, rp.doc))}
         looks = defaultdict(set)
@@ -855,9 +904,9 @@ def verify(out, tr):
                         rp.op(o, fx, bit(("bake: " if o["op"] == "insert" else "") + o["name"], o["op"]))
                         looks[o["name"]].add(fx["h"])
                     elif o["op"] == "tint":
-                        rp.op(o, None, bit("tint: " + o["pal"], "tint"))
+                        rp.op(o, None, bit("tint: " + o["pal"], "tint") | (bit(PINNED, "pin") if o.get("pin") else 0))
                     else:
-                        rp.op(o)
+                        rp.op(o, None, bit(PINNED, "pin") if o.get("pin") else 0)
                 got, want = rp.surf[0], tr.pixels[k][:n]
                 res["frames"] += 1
                 if got == want:
@@ -868,9 +917,11 @@ def verify(out, tr):
                     res["exact_inserts"] += not shows & cat["tint"]
                     res["exact_tint"] += 1
                 else:
-                    tn, here = rp.taint[0], Counter()
+                    tn, here, pinned, before = rp.taint[0], Counter(), 0, res["residual"]
                     for i in range(n):
-                        if got[i] != want[i]:
+                        if got[i] != want[i] and tn[i] & cat["pin"]:
+                            pinned += 1
+                        elif got[i] != want[i]:
                             res["residual"] += 1
                             t = tn[i]
                             if not t:
@@ -881,6 +932,8 @@ def verify(out, tr):
                                 t ^= b
                     res["causes"].update(here)
                     res["frames_with"].update(here.keys())
+                    res["accepted"][0] += res["residual"] == before
+                    res["accepted"][1] += pinned
                 k += 1
         res["variants"] = {name: len(v) for name, v in looks.items()}
         report[shot["id"]] = res
@@ -892,7 +945,11 @@ def main(argv):
     ap.add_argument("out", help="the folder scene.json and images/ go into")
     ap.add_argument("--shot", action="append", default=[], help="a shot to convert (repeatable; default: all)")
     ap.add_argument("--verify", action="store_true", help="replay the scene against the viewer's frames")
+    ap.add_argument("--screen-dither", action="store_true",
+                    help="keep the film's screen-anchored dither under Shot 05's shake (SCREEN_DITHER)")
     args = ap.parse_args(argv)
+    global SCREEN_DITHER
+    SCREEN_DITHER = args.screen_dither
     try:
         tr = trace(tuple(args.shot) or None)
     except island_film.NodeMissing as exc:
@@ -909,8 +966,9 @@ def main(argv):
               % (sid, sum(f["hold"] for f in shot["frames"]), len(shot["frames"]), kinds, large[sid]))
         if sid in report:
             r = report[sid]
-            print("  exact %d/%d, given the inserts %d, and the tint %d; residual %d px, unattributed %d"
-                  % (r["exact"], r["frames"], r["exact_inserts"], r["exact_tint"], r["residual"], r["unattributed"]))
+            print("  exact %d/%d, given the inserts %d, and the tint %d; accepted difference %d frames (%d px); "
+                  "residual %d px, unattributed %d" % (r["exact"], r["frames"], r["exact_inserts"], r["exact_tint"],
+                                                       *r["accepted"], r["residual"], r["unattributed"]))
             print("  draws a frame at most %d, full-screen keyed %d; large images %d (%d B)"
                   % (r["draws"], r["full"], *r["large"]))
             for name, px in r["causes"].most_common():

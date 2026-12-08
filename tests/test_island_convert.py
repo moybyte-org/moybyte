@@ -11,6 +11,8 @@ draws, rects, lines, circles and surface carries.
   * the images are 64-colour indexed PNGs whose index 64 is the key, every one
     the scene names, and nothing else;
   * a patterned fill draws as fillp's pattern does;
+  * Shot 05's shaken frames draw the backdrop and glass of the frames at rest, the dither following the
+    art, and differ from the film only where those draw (--screen-dither keeps the film's);
   * every shot replays exactly given its bake inserts, and the inside view's
     screen glass and Shot 10's drain given their tints too (a few frames of
     each shot, the layers learned from those frames);
@@ -32,7 +34,7 @@ SHOT = "shot12"
 # the buffering ring, the knocked dots, the terrace machine's frozen screen, the comets, the road peeling and
 # its dust, the tide and the staves, the drain, the blueprint, the CRT bezel and the tinks, the iris
 PICK = {"shot01": [10, 45, 80], "shot02": [5, 30, 45], "shot03": [5, 20], "shot04": [10, 30],
-        "shot05": [5, 20, 30], "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [5, 15, 30],
+        "shot05": [5, 20, 30, 31], "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [5, 15, 30],
         "shot09": [5, 25], "shot10": [2, 10, 30], "shot11": [10, 25], "shot12": [10, 30],
         "shot13": [10, 50, 70], "shot14": [5, 20, 40], "shot15": [10, 40], "shot16": [0, 2, 20]}
 TINTED = ("shot02", "shot03", "shot04", "shot05", "shot10")     # the screen glass, the drain
@@ -116,6 +118,23 @@ def test_the_images_are_the_ones_the_scene_names(converted):
     assert {m["kind"] for m in doc["images"].values()} <= {"background", "layer", "char", "prop", "game", "art", "mask"}
 
 
+@pytest.mark.parametrize("screen", (False, True))
+def test_shot05_s_dither_follows_the_art_unless_it_keeps_the_screen_s(tmp_path, monkeypatch, screen):
+    _node()
+    tr = island_convert.trace(("shot05",), {"shot05": [30, 31]})        # shaken two rows down, then at rest
+    monkeypatch.setattr(island_convert, "SCREEN_DITHER", screen)
+    doc = island_convert.write(tr, str(tmp_path))
+    r = island_convert.verify(str(tmp_path), tr)["shot05"]
+    names = {o["img"] for f in doc["shots"][0]["frames"] for o in f["ops"] if "img" in o}
+    masks = {i for i in names if doc["images"][i]["kind"] == "mask"}
+    assert r["residual"] == 0
+    if screen:
+        assert r["exact_tint"] == 2 and "inside_backdrop~o2~sea3~p02" in names and len(masks) == 6
+    else:
+        assert r["accepted"][0] == 1 and r["exact_tint"] == 1 and r["accepted"][1] > 0
+        assert "inside_backdrop~o2~sea3~p02" not in names and len(masks) == 3
+
+
 def test_a_pattern_is_fillp_s():
     """The replay leaves a hole where fillp's pattern sets bit 15 - ((y & 3) * 4 + (x & 3))."""
     assert island_convert.fillp(0xA5A5) == 0x5A5A and island_convert.fillp(0x0001) == 0x7FFF
@@ -136,7 +155,7 @@ def test_the_shot_replays_exactly_given_its_inserts_and_tints(picked, shot):
     ops = {o["op"] for s in doc["shots"] if s["id"] == shot for f in s["frames"] for o in f["ops"]}
     assert "fx" not in ops
     if shot in TINTED:
-        assert r["exact_tint"] == r["frames"] and "tint" in ops and r["exact_inserts"] < r["frames"]
+        assert r["exact_tint"] + r["accepted"][0] == r["frames"] and "tint" in ops and r["exact_inserts"] < r["frames"]
     else:
         assert r["exact_inserts"] == r["frames"] and "tint" not in ops
     if shot in ("shot01", "shot08", "shot09"):
