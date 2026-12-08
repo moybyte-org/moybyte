@@ -10,6 +10,7 @@ draws, rects, lines, circles and surface carries.
     nothing else is);
   * the images are 64-colour indexed PNGs whose index 64 is the key, every one
     the scene names, and nothing else;
+  * a patterned fill draws as fillp's pattern does;
   * every shot replays exactly given its bake inserts, and the inside view's
     screen glass and Shot 10's drain given their tints too (a few frames of
     each shot, the layers learned from those frames);
@@ -113,6 +114,17 @@ def test_the_images_are_the_ones_the_scene_names(converted):
     with open(os.path.join(out, "scene.json"), encoding="utf-8") as f:
         assert json.load(f) == doc
     assert {m["kind"] for m in doc["images"].values()} <= {"background", "layer", "char", "prop", "game", "art", "mask"}
+
+
+def test_a_pattern_is_fillp_s():
+    """The replay leaves a hole where fillp's pattern sets bit 15 - ((y & 3) * 4 + (x & 3))."""
+    assert island_convert.fillp(0xA5A5) == 0x5A5A and island_convert.fillp(0x0001) == 0x7FFF
+    rp = island_convert.Replay.__new__(island_convert.Replay)
+    rp.dims = {0: (8, 8)}
+    rp.start()
+    rp.op({"op": "rect", "s": 0, "x": 0, "y": 0, "w": 8, "h": 8, "c": 5, "fill": 1, "pat": 0x7FFF ^ 0x0400})
+    assert {(i % 8, i // 8) for i, c in enumerate(rp.surf[0]) if c} == {
+        (x, y) for x0, y0 in ((0, 0), (1, 1)) for x in (x0, x0 + 4) for y in (y0, y0 + 4)}
 
 
 @pytest.mark.parametrize("shot", sorted(PICK))

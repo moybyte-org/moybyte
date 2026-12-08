@@ -39,8 +39,10 @@ are buffers a `surf` op carries onto another surface):
   rect   {x, y, w, h, c, fill, pat?}  filled, or its 1 px outline
   line   {x0, y0, x1, y1, c}          Bresenham, both ends drawn
   circle {cx, cy, r, c, fill, pat?}   midpoint outline, or every pixel within
-                                      r; pat (a fill's) draws only the pixels
-                                      whose bit (y & 3) * 4 + (x & 3) is set
+                                      r; pat is fillp's: the pixel (x, y) of
+                                      the surface is a hole (left as it was)
+                                      where bit 15 - ((y & 3) * 4 + (x & 3))
+                                      of pat is set
   surf   {src, x, y, sc, flip, key, rect}   surface src drawn like an img; its
                                       pixels equal to key (-1: none) not drawn
   tint   {img, x, y, pal}             each pixel under the image's non-key
@@ -405,7 +407,15 @@ def _scene_ops(op, i, tr, crops, arts):
                  "y": v0 * sc - dy, "sc": sc, "flip": 0, "src": [u0 - cx, v0 - cy, u1 - u0, v1 - v0]}]
     if kind == "rect" and op["fill"] and (op["w"] <= 0 or op["h"] <= 0):
         return []
+    if "pat" in op:
+        op["pat"] = fillp(op["pat"])
     return [dict(op=kind, **op)]
+
+
+def fillp(pat):
+    """fillp's pattern for the viewer's pat (which draws the pixels whose bit (y & 3) * 4 + (x & 3) is set):
+    the same pixels drawn, each other one a hole, set bit 15 - ((y & 3) * 4 + (x & 3))."""
+    return sum(1 << (15 - i) for i in range(16) if not pat >> i & 1)
 
 
 def scene(tr):
@@ -553,7 +563,7 @@ class Replay:
     def _px(self, s, pts, c, pat=None):
         W, H = self.dims[s]
         self._put(s, [(x, y, bytes([c])) for x, y in pts if 0 <= x < W and 0 <= y < H
-                      and (pat is None or pat >> ((y & 3) * 4 + (x & 3)) & 1)])
+                      and (pat is None or not pat >> (15 - (y & 3) * 4 - (x & 3)) & 1)])
 
     def _patrect(self, s, x, y, w, h, c, pat):
         self._px(s, ((xx, yy) for yy in range(y, y + h) for xx in range(x, x + w)), c, pat)
