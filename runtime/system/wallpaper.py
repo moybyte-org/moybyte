@@ -56,11 +56,7 @@ faults the board at every boot strikes out and the desk boots on the fill. A
 proven wallpaper (its source already healed on this firmware) arms for free --
 runtime/shell/crash_guard.py, "What it costs".
 """
-import sys
-try:
-    from binascii import crc32
-except ImportError:  # pragma: no cover - no proof: every compile arms
-    crc32 = None
+from crash_guard import proof as _guard_proof
 from ui_draw import cart_text as _cart_text
 from widgets import Pmem, _Blit, _err_text
 from file_widgets import Bitmap, cover_indices
@@ -134,19 +130,6 @@ def pick_picture(sizes, w, h):
             if best is None or (s[0] * s[1], s[2]) > (best[0] * best[1], best[2]):
                 best = s
     return best[2]
-
-
-def _build_id():
-    """The firmware build, as the wallpaper guard's proof names it: the
-    interpreter's version line (a MicroPython build carries its date there)
-    and `moy_ota.FIRMWARE_VERSION` (a beta stamps its build epoch into it) on
-    the tiers that stage moy_ota."""
-    try:
-        import moy_ota
-        v = moy_ota.FIRMWARE_VERSION
-    except Exception:  # noqa: BLE001 -- the host and the web stage no OTA
-        v = None
-    return "%s|%s" % (sys.version, v)
 
 
 class _Strip:
@@ -687,15 +670,9 @@ class Wallpaper:
                     print("Moybyte wallpaper close:", _err_text(exc))
 
     def _proof(self, cart):
-        """What is about to run, for the crash guard: the source's length and a
-        crc32 over the firmware build and the source. A software crc, because
-        the first hardware hash of a boot holds ~240 B of internal SRAM (its DMA
-        channel) for the rest of it. None (always arm) without crc32."""
-        if crc32 is None:
-            return None
-        src = (cart.get("src") or "").encode()
-        crc = crc32(src, crc32(_build_id().encode())) & 0xFFFFFFFF
-        return "%x-%08x" % (len(src), crc)
+        """What is about to run, for the crash guard: its source, with the
+        firmware build (`crash_guard.proof`)."""
+        return _guard_proof((cart.get("src") or "").encode())
 
     def _painted(self, live):
         """A backdrop frame painted without raising -- the crash guard's heal

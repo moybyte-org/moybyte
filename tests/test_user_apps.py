@@ -746,6 +746,57 @@ def test_a_healthy_app_leaves_no_strike_behind(tmp_path):
     assert ws.spine.cart_broken(ws.cart) is False
 
 
+def _count_writes(monkeypatch):
+    writes = []
+    real = moy_carts.save_system
+
+    def counted(settings, root=moy_carts.CARTS_DIR):
+        writes.append(json.loads(settings if isinstance(settings, str)
+                                 else json.dumps(settings)))
+        return real(settings, root)
+
+    monkeypatch.setattr(moy_carts, "save_system", counted)
+    return writes
+
+
+def test_a_proven_app_opens_with_no_settings_write(tmp_path, monkeypatch):
+    """The guard's two writes are paid once per firmware and code
+    (crash_guard.proof), and the launch's recent and play rows are written
+    after the run, not before its first frame: a second open of a healthy
+    app writes nothing until it is left."""
+    ws = build_ws(tmp_path)
+    writes = _count_writes(monkeypatch)
+    _open(ws, "Notes")
+    assert len(writes) == 1                  # the arm, carrying the recent rows
+    notes = ws.cart["path"]
+    assert writes[0]["desk_mru"][0] == notes
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    assert writes[-1][crash_guard.KEY]["proven"]["moybyte.notes"]   # the heal
+    ws.home.go_home()
+    del writes[:]
+
+    _open(ws, "Notes")
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert writes == [], "a proven app wrote on its open"
+    assert ws.system.dirty()
+    ws.home.go_home()
+    assert writes and writes[-1]["plays"][notes][0] == 2
+    assert not ws.system.dirty()
+
+
+def test_a_proven_app_arms_again_when_its_code_changes(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    _open(ws, "Notes")
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    ws.home.go_home()
+    main = Path(next(c for c in ws.carts.all if c.get("title") == "Notes")["path"]) / "main.py"
+    main.write_text(main.read_text() + "\n# changed\n")
+    writes = _count_writes(monkeypatch)
+    _open(ws, "Notes")
+    assert writes and writes[0][crash_guard.KEY]["open"] == "moybyte.notes"
+
+
 def test_a_game_is_not_guarded(tmp_path):
     """Two writes per open is not free, and a game that always crashes shows
     the panel and is not a brick. The guard is for content the shell runs on

@@ -213,6 +213,7 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#81)
+from crash_guard import proof as _guard_proof
 import moy_carts as _carts
 
 
@@ -819,6 +820,8 @@ class Player(PlayerDiag):
             if self._app_drawn and self.cart_error is None:
                 self.ws.app_guard.heal()
             self.ws.app_guard.release()
+        # The launch's recent and play rows, left unwritten by the open.
+        self.ws.carts.flush_recent()
         self._end_grant()
         # Nor may its SOUND. The device mixer is a global the cart only ever
         # posts notes to -- libmoy keeps sequencing a looping sfx or music track
@@ -1409,7 +1412,7 @@ class Player(PlayerDiag):
             self._app_id = ws.spine.app_cart_id(cart)
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
-            if not ws.app_guard.arm(self._app_id):
+            if not ws.app_guard.arm(self._app_id, self._guard_proof(cart)):
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
                                    % ws.app_guard.STRIKES)
@@ -1435,6 +1438,19 @@ class Player(PlayerDiag):
         elif self.script:
             ws.binding.bind_app_canvas()
         return None
+
+    @staticmethod
+    def _guard_proof(cart):
+        """What the crash guard's proof names for an app about to run
+        (`crash_guard.proof`): its compiled copy's signature where it runs
+        from that copy, else its source. A run whose proof healed before
+        arms with no write, and its heal writes nothing: the guard's two
+        settings writes are paid once per firmware and code."""
+        if _code_area.runs(cart):
+            sig = _code_area.signature(cart)
+            return None if sig is None else _guard_proof(b"copy:%d" % sig)
+        src = cart.get("src")
+        return None if src is None else _guard_proof(src.encode())
 
     @staticmethod
     def _wants_layout(ws, cart):
