@@ -324,7 +324,7 @@ def decode_text(blob):
 # copy, `compiled_copy`), its assets, its tile flags and its config. Only a
 # loaded cart reads the last two (the Project's flag table, a wallpaper after
 # `rehydrate`), and the shelf draws neither.
-PAYLOADS = ("src", "mpy", "mpy_layout", "src_before", "src_after", "sprites", "sounds", "map",
+PAYLOADS = ("src", "mpy", "mpy_layout", "mpy_flags", "src_before", "src_after", "sprites", "sounds", "map",
             "images", "blocks", "scenes", "flags", "cfg")
 
 

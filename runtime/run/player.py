@@ -1120,7 +1120,7 @@ class Player(PlayerDiag):
         # with its current compiled copy runs the copy (moy_carts.compiled_copy):
         # its code runs from the code area in place, or is read in
         # (code_area.run). A console that runs no .mpy reads the source.
-        mpy = _compiled(cart) or _code_area.runs(cart)
+        mpy = _compiled(cart) or (_code_area.runs(cart) and _code_area.current(cart))
         self._native_ins = None
         if not mpy and src is None:
             src = _carts.source_text(cart)
@@ -1150,7 +1150,17 @@ class Player(PlayerDiag):
             self._hook = None
             try:
                 if mpy:
-                    self.code = _code_area.run(cart, ns)
+                    try:
+                        self.code = _code_area.run(cart, ns)
+                    except ValueError as exc:
+                        # A copy the loader refuses as another VM's, before
+                        # any of it ran: main's source runs in its place.
+                        if _compiled(cart) or not _code_area.foreign(exc):
+                            raise
+                        print("Moybyte code: %s's copy is another console's: its source runs"
+                              % (cart.get("id") or cart.get("title")))
+                        _code_area.drop_copy(cart)
+                        exec(compile(_carts.source_text(cart), "<cart>", "exec"), ns)
                 else:
                     exec(code, ns)
                 t_exec = _ticks_diff(_ticks_ms(), t5)

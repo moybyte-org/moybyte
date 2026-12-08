@@ -1030,6 +1030,7 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     put(d, MP_QSTR_src, c->src != NULL ? big_str(c->src, c->src_n) : mp_const_none);
     put(d, MP_QSTR_mpy, c->mpy != NULL ? mp_obj_new_str(c->mpy, c->mpy_n) : mp_const_none);
     put(d, MP_QSTR_mpy_layout, mp_obj_new_bool(c->mpy_flags & MOY_MPY_LAYOUT));
+    put(d, MP_QSTR_mpy_flags, mp_obj_new_int_from_uint(c->mpy_flags));
     put(d, MP_QSTR_src_before, files_list(c->before, c->before_n));
     put(d, MP_QSTR_src_after, files_list(c->after, c->after_n));
     put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));

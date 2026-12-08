@@ -6,6 +6,9 @@
 #   saves           whether this console compiles a source cart and saves it
 #   copy_native     whether a cart's compiled copy holds machine code
 #   save_copy       a source cart compiled here and saved as its compiled copy
+#   current         whether a copy a console saved is this firmware's
+#   foreign         whether a load refused a copy as another VM's
+#   drop_copy       a copy this console cannot run, set aside
 #   signature       a compiled cart's code files' sizes and times, as one number
 #   installed       the live extent holding a cart's code at its signature, or None
 #   install         a compiled cart's code written into the area: the one writer
@@ -58,6 +61,9 @@ import sys
 from moy_fs import _read_bytes, _write_bytes
 
 MAIN = "main.mpy"
+LAYOUT = 1                          # the trailer's flags: main defines a top-level _layout
+SAVED = 2                           # ...a console compiled and saved it, and the top
+TAG_SHIFT = 16                      # 16 bits are its firmware's tag (moy_code.build)
 LIB = "lib"                         # a cart's modules: lib/*.mpy
 MPY_MAX = 512 * 1024                # the most a cart's main may read into RAM
 
@@ -134,7 +140,7 @@ def saves():
     """Whether this console compiles a source cart's code itself and saves
     it as the cart's compiled copy (`moy_code.compile`: a board built with
     MOY_CODE_SAVE, #81 spike)."""
-    return _code is not None and hasattr(_code, "compile")
+    return _code is not None and hasattr(_code, "compile") and hasattr(_code, "build")
 
 
 def save_copy(cart, src, text=None):
@@ -153,16 +159,68 @@ def save_copy(cart, src, text=None):
     raw = src.encode()
     layout = src.startswith("def _layout(") or "\ndef _layout(" in src
     try:
+        flags = (LAYOUT if layout else 0) | SAVED | (_tag() << TAG_SHIFT)
         body = _code.compile(text if text is not None else src)
         _write_bytes(cart["path"] + "/" + main[:-3] + ".mpy",
                      body + struct.pack("<III", len(raw), _crc32(raw) & 0xFFFFFFFF,
-                                        1 if layout else 0) + b"MOYS")
+                                        flags) + b"MOYS")
     except Exception as exc:  # noqa: BLE001 -- the source path runs instead
         print("Moybyte code: %s not saved: %r" % (cart.get("id") or main, exc))
         return False
     cart["mpy"] = main[:-3] + ".mpy"
     cart["mpy_layout"] = layout
+    cart["mpy_flags"] = flags
     return True
+
+
+def _tag():
+    """This firmware's 16-bit tag for the copies it saves: its mp_fun_table's
+    crc (`moy_code.build`), which a saved copy's machine code calls by index.
+    None where this console cannot name it."""
+    build = getattr(_code, "build", None)
+    return None if build is None else build() & 0xFFFF
+
+
+def current(cart):
+    """Whether `cart`'s compiled copy may run here. A copy a console saved
+    (SAVED in its trailer) holds machine code that calls its firmware's
+    mp_fun_table by index, so it runs only on the firmware whose tag it
+    carries: another image's (an update moved the table, a store restored
+    from another board) is dropped here (`drop_copy`) and the run takes the
+    source, which saves it again. The release's copies are bytecode, which
+    calls no table: every firmware runs them."""
+    flags = cart.get("mpy_flags") or 0
+    if not cart.get("mpy") or not flags & SAVED:
+        return True
+    tag = _tag()
+    if tag is not None and flags >> TAG_SHIFT == tag:
+        return True
+    drop_copy(cart)
+    return False
+
+
+def foreign(exc):
+    """Whether `exc`, raised loading a compiled copy, is the loader refusing
+    it as another VM's (another chip's machine code, another `.mpy`
+    version), before any of it ran: py/persistentcode.c's words."""
+    return isinstance(exc, ValueError) and str(exc).startswith("incompatible .mpy")
+
+
+def drop_copy(cart):
+    """A compiled copy this console cannot run set aside for the run, which
+    takes main's source: a copy a console saved is removed, with its extents,
+    and saved again; the release's stays where the store put it (its next
+    update replaces it)."""
+    import moy_carts
+    moy_carts.source_text(cart)         # main's text, which the load left unread for the copy
+    if (cart.get("mpy_flags") or 0) & SAVED and cart.get("path"):
+        try:
+            os.remove(cart["path"] + "/" + cart["mpy"])
+        except OSError:
+            pass
+        forget(cart)
+    cart["mpy"] = None
+    cart["mpy_flags"] = 0
 
 
 def copy_native(cart):

@@ -670,6 +670,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mod_run_obj, mod_run);
 #if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
 #include "py/compile.h"
 #include "py/lexer.h"
+#include "py/nativeglue.h"
 #include "py/parse.h"
 #if defined(__has_include)
 #if __has_include("sdkconfig.h")
@@ -724,6 +725,16 @@ static mp_obj_t mod_compile(mp_obj_t src) {
     return mp_obj_new_bytes_from_vstr(&vstr);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_compile_obj, mod_compile);
+
+// build(): this firmware's tag for the copies it saves, a crc32 over its
+// mp_fun_table, which the machine code of a saved copy calls by index: the
+// table's entries are this image's own (Moybyte's MicroPython patches add
+// to it), so another image's copy may call the wrong ones
+// (code_area.save_copy, code_area.current).
+static mp_obj_t mod_build(void) {
+    return mp_obj_new_int_from_uint(moy_fs_crc32(0, &mp_fun_table, sizeof(mp_fun_table)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_build_obj, mod_build);
 #endif
 
 static const mp_rom_map_elem_t moy_code_globals_table[] = {
@@ -737,6 +748,7 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mod_run_obj)},
     #if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
     {MP_ROM_QSTR(MP_QSTR_compile), MP_ROM_PTR(&mod_compile_obj)},
+    {MP_ROM_QSTR(MP_QSTR_build), MP_ROM_PTR(&mod_build_obj)},
     #endif
     {MP_ROM_QSTR(MP_QSTR_PYTHON), MP_ROM_INT(MOY_CODE_KIND_PYTHON)},
     {MP_ROM_QSTR(MP_QSTR_LUA), MP_ROM_INT(MOY_CODE_KIND_LUA)},

@@ -742,6 +742,13 @@ class _Compiler:
 
     def __init__(self):
         self.seen = []
+        self.tag = 0x5EED0001
+
+    def build(self):
+        return self.tag
+
+    def area(self):
+        return None
 
     def compile(self, text):
         self.seen.append(text)
@@ -776,3 +783,64 @@ def test_a_console_that_saves_nothing_leaves_the_source_alone(tmp_path):
     from runtime import code_area
     assert not code_area.saves()
     assert not code_area.save_copy({"path": str(tmp_path), "main": "main.py"}, "x = 1\n")
+
+
+def _saved_cart(tmp_path, src="x = 1\n"):
+    cart = tmp_path / "src.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps({"title": "Copy", "id": "moybyte.copy",
+                                                     "version": 1, "main": "main.py"}))
+    (cart / "main.py").write_text(src)
+    return cart
+
+
+def test_a_copy_saved_by_another_firmware_is_dropped(tmp_path, monkeypatch):
+    """A saved copy's machine code calls its firmware's mp_fun_table by index,
+    so the trailer names the firmware (`moy_code.build`): an image whose table
+    moved drops the copy (`current`), and the source runs and saves again."""
+    from runtime import code_area, moy_carts
+    fake = _Compiler()
+    monkeypatch.setattr(code_area, "_code", fake)
+    cart = _saved_cart(tmp_path)
+    loaded = moy_carts.load(str(cart))
+    assert code_area.save_copy(loaded, "x = 1\n")
+    again = moy_carts.load(str(cart))
+    assert again["mpy"] == "main.mpy" and again["mpy_flags"] & code_area.SAVED
+    assert code_area.current(again)
+    fake.tag = 0x5EED0002                       # an image whose table moved
+    stale = moy_carts.load(str(cart))
+    assert stale["src"] is None                  # the load read no source for the copy
+    assert not code_area.current(stale)
+    assert stale.get("mpy") is None and not (cart / "main.mpy").exists()
+    assert moy_carts.source_text(stale) == "x = 1\n"      # the run takes main's source
+    assert moy_carts.load(str(cart)).get("mpy") is None
+
+
+def test_a_release_copy_is_current_on_every_firmware(tmp_path, monkeypatch):
+    """mpy-cross's copies are bytecode, which calls no table: the trailer
+    names no firmware and every image runs them."""
+    from runtime import code_area, moy_carts
+    from tools.mpy_cart import trailer
+    monkeypatch.setattr(code_area, "_code", _Compiler())
+    cart = _saved_cart(tmp_path)
+    (cart / "main.mpy").write_bytes(b"M\x06\x00\x1f" + trailer(b"x = 1\n"))
+    loaded = moy_carts.load(str(cart))
+    assert loaded["mpy"] == "main.mpy" and not loaded["mpy_flags"] & code_area.SAVED
+    assert code_area.current(loaded) and (cart / "main.mpy").exists()
+
+
+def test_a_copy_this_vm_cannot_load_runs_the_source(tmp_path, monkeypatch):
+    """Another chip's copy (or another .mpy version's) is refused by the
+    loader before any of it runs; the source runs in its place and a copy a
+    console saved is dropped, never an error panel."""
+    from runtime import code_area, moy_carts
+    fake = _Compiler()
+    monkeypatch.setattr(code_area, "_code", fake)
+    cart = _saved_cart(tmp_path)
+    loaded = moy_carts.load(str(cart))
+    assert code_area.save_copy(loaded, "x = 1\n")
+    exc = ValueError("incompatible .mpy arch")
+    assert code_area.foreign(exc) and not code_area.foreign(ValueError("x"))
+    again = moy_carts.load(str(cart))
+    code_area.drop_copy(again)
+    assert again.get("mpy") is None and not (cart / "main.mpy").exists()
