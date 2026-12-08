@@ -154,6 +154,7 @@ class TouchPad:
         self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
+        self._asked = -9            # frames_drawn when a surface last drew a game (`place`)
         self._released = -9         # frames_drawn when `release` gave its faces back
         self._paints = 0            # paints since a change: one per retained buffer
         self._moved = -99           # frames_drawn when what it shows last changed
@@ -220,7 +221,8 @@ class TouchPad:
         self._paints = 0
         self._moved = self.ws.frame_state.frames_drawn
         self._key[0] = 0
-        self.ws.mark_dirty()
+        if self.ws.frame_state.frames_drawn - self._asked <= 1:
+            self.ws.mark_dirty()    # a game shows: the pad comes or goes beside it
 
     def shows(self):
         """Whether it stood on the glass in the last frame drawn."""
@@ -301,6 +303,7 @@ class TouchPad:
         (gx, gy, gw, gh) inside the area (ax, ay, aw, ah), or in a ROW that
         area is (the game rect unused). `bg` is the colour under it. True
         when the pad shows there."""
+        self._asked = self.ws.frame_state.frames_drawn
         if not self.on or self._released == self.ws.frame_state.frames_drawn:
             return False
         k = self._key
