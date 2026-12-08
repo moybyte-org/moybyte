@@ -354,8 +354,10 @@ def landed(inst, path, consented):
     permissions)`, or None when it asked nothing) recorded, a built-in's
     removal record dropped (it is the seed's to keep current again) and so is
     the browser console's, then the shelf re-read there, and a compiled
-    Python cart's code written into the code area (`code_area.install`).
-    Get Carts and `pkg install` both step it."""
+    Python cart's code written into the code area (`code_area.install`): a
+    compiled cart's, or a current compiled copy's, which the cart's full
+    load finds (the shelf entry carries none), so its first open already
+    runs in place. Get Carts and `pkg install` both step it."""
     yield from consent_steps(inst, consented)
     folder = path.rsplit("/", 1)[-1]
     if _store.recorded(folder):
@@ -364,6 +366,9 @@ def landed(inst, path, consented):
     yield
     inst.rescan(path)
     cart = inst.find(folder)
+    if cart is not None and not _code.wants(cart) and _code.beside(cart):
+        yield
+        cart = inst.op(lambda p=cart["path"]: _store.load(p))
     if cart is not None and _code.wants(cart):
         yield
         inst.op(lambda: _code.install(cart))

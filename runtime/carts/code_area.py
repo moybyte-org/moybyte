@@ -2,6 +2,7 @@
 #   romfs           files -> one ROMFS image (MicroPython's extmod/vfs_rom.c format)
 #   wants           whether a cart runs compiled Python (a compiled cart, or a copy)
 #   runs            ...and whether this console runs it
+#   beside          whether a source main's compiled copy lies beside it
 #   signature       a compiled cart's code files' sizes and times, as one number
 #   installed       the live extent holding a cart's code at its signature, or None
 #   install         a compiled cart's code written into the area: the one writer
@@ -108,6 +109,22 @@ def wants(cart):
     compiled cart, or a current compiled copy of its main."""
     return ((cart.get("runtime") or "python") == "python"
             and (cart.get("main") == MAIN or bool(cart.get("mpy"))))
+
+
+def beside(cart):
+    """Whether a compiled copy lies beside `cart`'s Python source main (its
+    folder holds `main.mpy` by `main.py`). A shelf entry carries no `mpy`;
+    whether the copy names main as it stands is the full load's to say
+    (`moy_carts.compiled_copy`)."""
+    main = cart.get("main") or "main.py"
+    if (cart.get("runtime") or "python") != "python" or not main.endswith(".py") \
+            or not cart.get("path"):
+        return False
+    try:
+        os.stat(cart["path"] + "/" + main[:-3] + ".mpy")
+    except OSError:
+        return False
+    return True
 
 
 def runs(cart):
