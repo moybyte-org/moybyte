@@ -2104,14 +2104,13 @@ class DeviceCanvas:
     def spr(self, img, x, y, scale=1, flip=0):
         # An Image placed at x, y: `scale` a whole-number enlargement, `flip`
         # TIC-80's (0 none, 1 h, 2 v, 3 both, #11). The whole picture through
-        # image(), so nothing is baked -- but for the SYSTEM's pictures (the
-        # desk's backdrop, a window's raster: `_paint`), which a 1:1 opaque
-        # placement under the identity palette bakes to RGB565 once
+        # moy_gfx.image, so nothing is baked -- but for the SYSTEM's pictures
+        # (the desk's backdrop, a window's raster: `_paint`), which a 1:1
+        # opaque placement under the identity palette bakes to RGB565 once
         # (_bake_indices, kept on the image as _rgb_i, lent off the gc heap to
         # an owned one) and stamps with blit565, the desk's per-frame copy.
-        scale = int(scale)
-        if scale < 1:
-            scale = 1
+        # A cart's numbers go to the kernel as they are (it truncates a float
+        # as int() does): each int() here was a builtin's lookup and call.
         if (scale == 1 and flip == 0 and self._palgen == 0
                 and getattr(img, "_paint", False)):
             if self._batch_arr[0] > 4:
@@ -2124,9 +2123,19 @@ class DeviceCanvas:
                               self._clip_x0, self._clip_y0,
                               self._clip_x1, self._clip_y1)
             return
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        scale = scale // 1
+        if scale < 1:
+            scale = 1
         w = img.w
         h = img.h
-        self.image(img, 0, 0, w, h, x, y, w * scale, h * scale, -1, flip)
+        if self._gfx.image(self._buf, self._stride, self._bh, img.pix, w, h,
+                           0, 0, w, h, x, y, w * scale, h * scale,
+                           -1, img.transparent, flip, self._wire_pal(), self._palt,
+                           self._cam_x, self._cam_y, self._clip_x0, self._clip_y0,
+                           self._clip_x1, self._clip_y1) is False:
+            self.image(img, 0, 0, w, h, x, y, w * scale, h * scale, -1, flip)
 
     def image(self, img, sx, sy, sw, sh, dx, dy, dw=None, dh=None,
               colorkey=-1, flip=0):
@@ -2142,19 +2151,19 @@ class DeviceCanvas:
         # pending sheet-tile run is flushed first, so it lands underneath.
         if self._batch_arr[0] > 4:
             self.flush_batch()
-        sw = int(sw)
-        sh = int(sh)
-        dw = sw if dw is None else int(dw)
-        dh = sh if dh is None else int(dh)
-        if sw <= 0 or sh <= 0 or dw <= 0 or dh <= 0:
-            return
-        t = img.transparent
-        ck2 = t if type(t) is int and 0 <= t < 64 else -1
-        self._gfx.image(self._buf, self._stride, self._bh, _indices(img), img.w, img.h,
-                        int(sx), int(sy), sw, sh, int(dx), int(dy), dw, dh,
-                        int(colorkey), ck2, int(flip), self._wire_pal(), self._palt,
-                        self._cam_x, self._cam_y,
-                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
+        if dw is None:
+            dw = sw
+        if dh is None:
+            dh = sh
+        if self._gfx.image(self._buf, self._stride, self._bh, img.pix, img.w, img.h,
+                           sx, sy, sw, sh, dx, dy, dw, dh, colorkey, img.transparent,
+                           flip, self._wire_pal(), self._palt, self._cam_x, self._cam_y,
+                           self._clip_x0, self._clip_y0,
+                           self._clip_x1, self._clip_y1) is False:
+            self._gfx.image(self._buf, self._stride, self._bh, _indices(img), img.w, img.h,
+                            sx, sy, sw, sh, dx, dy, dw, dh, colorkey, img.transparent,
+                            flip, self._wire_pal(), self._palt, self._cam_x, self._cam_y,
+                            self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def _bake_indices(self, img):
         # Bake a paint image's MOY64 indices -> an opaque RGB565 buffer ONCE via the

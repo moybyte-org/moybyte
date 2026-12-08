@@ -815,18 +815,35 @@ static mp_obj_t moy_gfx_sspr(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sspr_obj, 24, 24, moy_gfx_sspr);
 
+// A picture's number: an int, or a float truncated toward zero as int()
+// does (a cart's coordinates are often floats), so the canvas passes a
+// cart's values through without an int() a value.
+static mp_int_t image_num(mp_obj_t o) {
+    if (mp_obj_is_small_int(o)) return MP_OBJ_SMALL_INT_VALUE(o);
+    if (mp_obj_is_float(o)) {
+        mp_float_t f = mp_obj_get_float(o);
+        if (!(f > (mp_float_t)-2147483648.0 && f < (mp_float_t)2147483647.0))
+            mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("picture coordinate out of range"));
+        return (mp_int_t)f;
+    }
+    return mp_obj_get_int(o);
+}
+
 // image(dst, dw, dh, pix, pw, ph, sx, sy, sw, sh, dx, dy, ddw, ddh,
-//       colorkey, colorkey2, flip, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1)
+//       colorkey, transparent, flip, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1)
 // -- a cart's picture: the sw x sh region at (sx, sy) of a pw x ph index
 // bitmap stretched to ddw x ddh at (dx, dy), sspr's pixels (libmoy's
-// moy_bitmap_sspr). `lut` and `palt` as sspr's; colorkey2 a second
-// transparent index (an Image's own, -1 none). moy_gfx_kernels.c's mg_image.
+// moy_bitmap_sspr). `lut` and `palt` as sspr's; `transparent` the Image's
+// own key, an int in 0..63 or anything else for none. Every number may be
+// a float (image_num). False, drawing nothing, when `pix` is not a buffer
+// (an Image built from a list), which the canvas converts and passes again.
+// moy_gfx_kernels.c's mg_image.
 static mp_obj_t moy_gfx_image(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     size_t cap;
     uint16_t *dst = moy_gfx_buf_w(a[0], &cap);
     mp_buffer_info_t ib, pb, lb;
-    mp_get_buffer_raise(a[3], &ib, MP_BUFFER_READ);
+    if (!mp_get_buffer(a[3], &ib, MP_BUFFER_READ)) return mp_const_false;
     mp_get_buffer_raise(a[17], &lb, MP_BUFFER_READ);
     const uint8_t *palt = NULL;
     if (a[18] != mp_const_none) {
@@ -834,13 +851,15 @@ static mp_obj_t moy_gfx_image(size_t n_args, const mp_obj_t *a) {
         if (pb.len >= 64) palt = (const uint8_t *)pb.buf;
     }
     if (lb.len < 64 * 2) return mp_const_none;
+    mp_int_t ck2 = mp_obj_is_small_int(a[15]) ? MP_OBJ_SMALL_INT_VALUE(a[15]) : -1;
+    if (ck2 < 0 || ck2 >= 64) ck2 = -1;
     mg_image(dst, cap, mp_obj_get_int(a[1]), (const uint8_t *)ib.buf, ib.len,
-             mp_obj_get_int(a[4]), mp_obj_get_int(a[5]),
-             mp_obj_get_int(a[6]), mp_obj_get_int(a[7]),
-             mp_obj_get_int(a[8]), mp_obj_get_int(a[9]),
-             mp_obj_get_int(a[10]), mp_obj_get_int(a[11]),
-             mp_obj_get_int(a[12]), mp_obj_get_int(a[13]),
-             mp_obj_get_int(a[14]), mp_obj_get_int(a[15]), mp_obj_get_int(a[16]),
+             image_num(a[4]), image_num(a[5]),
+             image_num(a[6]), image_num(a[7]),
+             image_num(a[8]), image_num(a[9]),
+             image_num(a[10]), image_num(a[11]),
+             image_num(a[12]), image_num(a[13]),
+             image_num(a[14]), (int)ck2, image_num(a[16]),
              (const uint16_t *)lb.buf, palt,
              mp_obj_get_int(a[19]), mp_obj_get_int(a[20]),
              mp_obj_get_int(a[21]), mp_obj_get_int(a[22]),

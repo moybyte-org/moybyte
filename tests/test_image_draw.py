@@ -114,6 +114,19 @@ def test_an_images_own_key_and_a_list_of_indices():
     assert bytes(cv._buf) == bytes(ref._buf)
 
 
+def test_a_carts_float_numbers_draw_as_their_ints_do():
+    """The canvas hands a cart's numbers to the kernel as they are, which
+    truncates a float as int() does."""
+    cv, ns = _py_canvas()
+    ref, rns = _py_canvas()
+    img = ns["image"]("pic")
+    ns["spr"](img, 30.7, 20.9, -1, 2.6, 1.0)
+    rns["spr"](img, 30, 20, -1, 2, 1)
+    ns["sspr"](img, 1.5, 0.2, 6.9, 5.1, 40.8, 10.3, 18.6, 15.2, KEY, 2.0)
+    rns["sspr"](img, 1, 0, 6, 5, 40, 10, 18, 15, KEY, 2)
+    assert bytes(cv._buf) == bytes(ref._buf)
+
+
 needs_lua = pytest.mark.skipif(not lb.HostLuaRun.available(),
                                reason="no C compiler for the host lua binding")
 

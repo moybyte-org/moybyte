@@ -279,6 +279,9 @@ image(buf, 16, 8, idx, 5, 4, 1, 0, 3, 4, 2, 1, 9, 8, 3, 7, 3, lut, palt, 1, 1, 0
 image(buf, 16, 8, idx, 5, 4, -2, -1, 9, 6, 0, 0, 13, 7, -1, 0, 1, lut, palt, 0, 0, 2, 1, 15, 7)
 image(buf, 16, 8, idx, 5, 4, 0, 0, 5, 4, 14, 6, 10, 8, -1, -1, 2, lut, None, 0, 0, 0, 0, 17, 9)
 image(buf, 16, 8, idx, 5, 99, 0, 0, 5, 4, 0, 0, 5, 4, -1, -1, 0, lut, None, 0, 0, 0, 0, 16, 8)
+image(buf, 16, 8, idx, 5, 4, 0.9, 0, 5, 4, 2.7, -0.5, 10.2, 8.9, -1, None, 1.0, lut, None, 0, 0, 0, 0, 16, 8)
+image(buf, 16, 8, idx, 5, 4, 0, 0, 5, 4, 3, 2, 5, 4, -1, 70, 0, lut, None, 0, 0, 0, 0, 16, 8)
+image(buf, 16, 8, [1, 2, 3], 5, 4, 0, 0, 5, 4, 0, 0, 5, 4, -1, -1, 0, lut, None, 0, 0, 0, 0, 16, 8)
 # -- blit_batch: a sheet that is not SPEC 3.2's, and the cursor/scale clamps -
 blit_batch(buf, 16, 8, quads, sheet, 64, 256, lut, palt, -1, 1, 0, 0, 0, 0, 16, 8)
 blit_batch(buf, 16, 8, quads, sheet, 128, 256, lut, palt, -1, 0, 0, 0, -4, -4, 99, 99)
