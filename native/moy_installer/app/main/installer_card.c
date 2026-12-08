@@ -87,9 +87,9 @@ static int card_up(const char **why) {
     s_drv[0] = (char)('0' + s_pdrv);
     s_drv[1] = ':';
     s_drv[2] = 0;
-    s_fs = calloc(1, sizeof(FATFS));
+    s_fs = moy_kalloc(sizeof(FATFS), MOY_KMEM_ZERO);
     if (s_fs == NULL || f_mount(s_fs, s_drv, 1) != FR_OK) {
-        free(s_fs);
+        moy_kfree(s_fs);
         s_fs = NULL;
         ff_diskio_unregister(s_pdrv);
         moy_sd_card_release();
@@ -106,7 +106,7 @@ void card_down(void) {
     }
     if (s_fs != NULL) {
         f_mount(NULL, s_drv, 0);
-        free(s_fs);
+        moy_kfree(s_fs);
         s_fs = NULL;
         ff_diskio_unregister(s_pdrv);
     }

@@ -4,6 +4,7 @@
 #ifndef INSTALLER_H
 #define INSTALLER_H
 
+#include "moy_kmem.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -27,6 +28,10 @@ void card_down(void);
 
 // `name` (from the card's root) into `buf`: 0 and its length, or -1.
 int card_file(const char *name, char *buf, size_t cap, size_t *n);
+
+// A board with a battery gauge defines this (1: too low to install); a board
+// without one has no refusal, and the installer takes it weak.
+int moy_installer_power_low(void);
 
 // ---- the network (installer_net.c, where board.toml's [installer] names one) ---------
 #if MOY_INSTALLER_HAS_NET

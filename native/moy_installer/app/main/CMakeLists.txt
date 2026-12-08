@@ -3,7 +3,7 @@ set(N ${CMAKE_CURRENT_LIST_DIR}/../../..)
 set(srcs installer_main.c installer_card.c installer_screen.c
     ${N}/moy_installer/moy_install.c
     ${N}/moy_net/moy_ota.c ${N}/moy_spine/moy_json.c
-    ${N}/moy_sd/moy_sd.c ${N}/moy_kernel/moy_board.c)
+    ${N}/moy_sd/moy_sd.c ${N}/moy_kernel/moy_board.c ${N}/moy_kernel/moy_kmem.c)
 set(incs shim ${N}/moy_installer ${N}/moy_net ${N}/moy_spine ${N}/moy_kernel ${N}/moy_sd
     ${N}/moy_gfx $ENV{MOY_INSTALLER_GEN})
 set(defs ${MOY_INSTALLER_DEFINES})
@@ -12,7 +12,9 @@ if(MOY_INSTALLER_NET)
     # The network source: the station, the OS's client (moy_httpc over its
     # connection layer), and MicroPython's littlefs2, built as the port builds
     # it, to read the OS's saved networks.
+    # The TLS layer's random bytes are the OS's one random source (moy_seal.h).
     list(APPEND srcs installer_net.c ${N}/moy_net/moy_net_port.c ${N}/moy_net/moy_http.c
+         ${N}/moy_net/moy_seal.c
          ${MOY_INSTALLER_LFS2_DIR}/lfs2.c ${MOY_INSTALLER_LFS2_DIR}/lfs2_util.c)
     list(APPEND incs ${MOY_INSTALLER_LFS2_DIR})
     list(APPEND defs MOY_INSTALLER_HAS_NET=1
@@ -38,3 +40,8 @@ idf_component_register(
                   esp_timer spi_flash nvs_flash esp_driver_usb_serial_jtag esp_driver_gpio
                   esp_lcd esp_driver_spi fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi ${reqs})
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${defs})
+if(MOY_INSTALLER_NET)
+    # moy_seal.c's board half: the chip's generator under its DRBG.
+    set_source_files_properties(${N}/moy_net/moy_seal.c TARGET_DIRECTORY ${COMPONENT_LIB}
+                                PROPERTIES COMPILE_DEFINITIONS MOY_ON_BOARD=1)
+endif()

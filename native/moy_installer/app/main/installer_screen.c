@@ -10,7 +10,6 @@
 #include <string.h>
 
 #include "driver/usb_serial_jtag.h"
-#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 
 #include "installer.h"
@@ -30,8 +29,8 @@ static char s_status[96];
 static int s_permille = -2;
 
 int screen_up(const char **what) {
-    s_scratch = heap_caps_malloc(SCRATCH, MALLOC_CAP_8BIT);
-    s_band = heap_caps_malloc((size_t)W * BAND_ROWS * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    s_scratch = moy_kalloc(SCRATCH, MOY_KMEM_LIBC);
+    s_band = moy_kalloc((size_t)W * BAND_ROWS * 2, MOY_KMEM_INTERNAL);
     if (s_scratch == NULL || s_band == NULL) {
         *what = "no memory";
         return -1;
@@ -73,7 +72,7 @@ void screen_shot(void) {
     }
     const int k = 8, w = FB_W / k, h = FB_H / k;
     inst_log("shot %d %d swap=%d", w, h, MOY_KERNEL_PANEL_SWAP);
-    char *line = malloc((size_t)w * 4 + 2);
+    char *line = moy_kalloc((size_t)w * 4 + 2, MOY_KMEM_LIBC);
     if (line == NULL) {
         return;
     }
@@ -89,7 +88,7 @@ void screen_shot(void) {
         line[w * 4] = '\n';
         usb_serial_jtag_write_bytes(line, (size_t)w * 4 + 1, pdMS_TO_TICKS(1000));
     }
-    free(line);
+    moy_kfree(line);
 }
 
 #endif

@@ -13,13 +13,11 @@
 #include "freertos/task.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
-#include "esp_heap_caps.h"
 #include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_system.h"
-#include "esp_timer.h"
 #include "mbedtls/sha256.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -50,7 +48,7 @@ void inst_log(const char *fmt, ...) {
 }
 
 static uint32_t ms(void) {
-    return (uint32_t)(esp_timer_get_time() / 1000);
+    return (uint32_t)moy_now_ms();
 }
 
 // ---- what the shared C needs of its hosts ------------------------------------------
@@ -59,11 +57,11 @@ static uint32_t ms(void) {
 // moy_ota.c's three from its net layer, which a board with a network source
 // links whole (native/moy_net/moy_net_port.c).
 void *moy_net_alloc(size_t n) {
-    return calloc(1, n);
+    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 void moy_net_free(void *p) {
-    free(p);
+    moy_kfree(p);
 }
 
 void moy_net_sha256(const void *p, size_t n, uint8_t out[32]) {
@@ -71,34 +69,20 @@ void moy_net_sha256(const void *p, size_t n, uint8_t out[32]) {
 }
 #endif
 
-// moy_kmem.h's allocator for the shared C taken here: PSRAM where it asks
-// for it and the board has it, else the internal heap.
-void *moy_kalloc(size_t n, unsigned flags) {
-    void *p = NULL;
-    if (flags & MOY_KMEM_PSRAM) {
-        p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    }
-    if (p == NULL) {
-        p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    }
-    if (p != NULL && (flags & MOY_KMEM_ZERO)) {
-        memset(p, 0, n);
-    }
-    return p;
+// The allocator is the kernel's (native/moy_kernel/moy_kmem.c), which asks
+// the kernel's small-object pool first for MOY_KMEM_SMALL; the installer
+// keeps no pool, so that ask always goes to the heap.
+void *moy_kpool_alloc(size_t n) {
+    (void)n;
+    return NULL;
 }
 
-void *moy_krealloc(void *p, size_t n, unsigned flags) {
-    (void)flags;
-    return heap_caps_realloc(p, n, MALLOC_CAP_8BIT);
+bool moy_kpool_free(void *p) {
+    (void)p;
+    return false;
 }
 
-void moy_kfree(void *p) {
-    heap_caps_free(p);
-}
-
-// A board with a battery gauge defines this (1: too low to install); a board
-// without one has no refusal.
-int moy_installer_power_low(void) __attribute__((weak));
+#pragma weak moy_installer_power_low
 
 // ---- the sources --------------------------------------------------------------------
 

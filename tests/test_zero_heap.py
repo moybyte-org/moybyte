@@ -141,6 +141,8 @@ NOT_ON_A_ZERO = {
     "zero_svc": "the apps' services, staged where the image runs them (the XIAO); "
                 "zero_host.make_services imports it at the start, before the host",
     "zero_offline": "Works offline, staged where the image has an updater (the XIAO)",
+    "card_store": "a console's card: moy_ota asks it only where the board has an installer "
+                  "(OtaUpdater.installer(), #111), which no Zero has",
 }
 
 

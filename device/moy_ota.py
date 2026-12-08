@@ -1,7 +1,8 @@
 # Map (grep -n a name to jump there):
 #   poll_online                      report the link, dialling saved credentials first; never waits
 #   OtaUpdater                       the Settings screens' updater, over the kernel's
-#   C6Updater                        the companion radio's updater: moy_ota_c6.py (the P4s)
+#   OtaUpdater.begin_download        the stream's sink: the inactive slot, the card, or the installer's fetch
+#   OtaUpdater.finish                the next boot's: the slot, or the installer (one slot)
 #   verify_sig                       does a signature sign the payload (the reference)
 """The firmware's identity and the updater's Python face.
 

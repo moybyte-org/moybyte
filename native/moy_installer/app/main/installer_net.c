@@ -1,4 +1,4 @@
-// The installer's network source (docs/installer_2026-12.md section
+// The installer's network source (native/moy_installer/README.md section
 // 2): the OS's request, the network the OS saved, and the image streamed
 // through the OS's own client.
 //
@@ -25,7 +25,6 @@
 #include "esp_flash.h"
 #include "esp_netif.h"
 #include "esp_partition.h"
-#include "esp_random.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -36,7 +35,6 @@
 #include "lfs2.h"
 #include "moy_json.h"
 #include "moy_ota.h"
-#include "moy_seal.h"
 
 #define NVS_NS "moy_inst"
 #define NVS_WANT "want"
@@ -44,12 +42,6 @@
 #define JOIN_MS 20000
 #define RESUMES 5
 #define AGENT "moybyte-installer/" MOY_INSTALLER_BOARD
-
-// The TLS layer's random bytes (moy_net_port.c's rng): the chip's generator,
-// which the radio keeps an entropy source for while the station is up.
-void moy_seal_random(void *p, size_t n) {
-    esp_fill_random(p, n);
-}
 
 // ---- the request ---------------------------------------------------------------------
 

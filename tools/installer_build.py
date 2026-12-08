@@ -178,16 +178,27 @@ def place(board_dir, merged, inst):
     print("OK -> %s carries the installer at 0x%x" % (merged, at))
 
 
-def main(argv):
-    if len(argv) == 5 and argv[1] == "config":
-        config(argv[2], argv[3], argv[4])
-        return 0
-    if len(argv) == 5 and argv[1] == "place":
-        place(argv[2], argv[3], argv[4])
-        return 0
-    print(__doc__, file=sys.stderr)
-    return 2
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("config", help="write the installer's inputs from a board's files")
+    c.add_argument("board_dir")
+    c.add_argument("mpy_port_dir")
+    c.add_argument("out_dir")
+    p = sub.add_parser("place", help="write the installer into the cable image's factory")
+    p.add_argument("board_dir")
+    p.add_argument("merged")
+    p.add_argument("installer")
+    a = ap.parse_args(argv)
+    if a.cmd == "config":
+        config(a.board_dir, a.mpy_port_dir, a.out_dir)
+    else:
+        place(a.board_dir, a.merged, a.installer)
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main())

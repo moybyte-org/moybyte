@@ -11,7 +11,6 @@
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
-#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -54,8 +53,8 @@ int panel_up(uint16_t **fb, const char **what) {
         gpio_set_direction(bl, GPIO_MODE_OUTPUT);
         gpio_set_level(bl, 0);       // dark until the first picture: power-on GRAM is noise
     }
-    s_fb = heap_caps_calloc(1, FB_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    s_band = heap_caps_malloc(BAND_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    s_fb = moy_kalloc(FB_BYTES, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    s_band = moy_kalloc(BAND_BYTES, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (s_fb == NULL || s_band == NULL) {
         *what = "no framebuffer";
         return -1;
