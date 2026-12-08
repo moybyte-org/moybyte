@@ -6,6 +6,7 @@
     python3 tools/island_convert.py /tmp/island                   # the whole film
     python3 tools/island_convert.py /tmp/island --shot shot02     # one shot (repeatable)
     python3 tools/island_convert.py /tmp/island --verify          # ...and replay it against the viewer
+    python3 tools/island_convert.py /tmp/island --cart /tmp/island_live.moy   # ...and the Lua cart (tools/island_cart.py)
 
 The film is the viewer's (docs/design/moy_island_look/index.html), run in node
 behind tools/island_film.py's stub page at the 320x240 framing and the
@@ -1294,6 +1295,8 @@ def main(argv):
     ap.add_argument("--screen-dither", action="store_true",
                     help="keep the film's screen-anchored dither under Shot 05's shake (SCREEN_DITHER)")
     ap.add_argument("--tint", action="store_true", help="keep the film's tints, which the cart's set has not (TINT)")
+    ap.add_argument("--cart", metavar="OUT.moy",
+                    help="write the live Lua cart of the shots that lower (tools/island_cart.py) into this folder")
     args = ap.parse_args(argv)
     global SCREEN_DITHER, TINT
     SCREEN_DITHER, TINT = args.screen_dither, args.tint
@@ -1332,6 +1335,9 @@ def main(argv):
         with open(os.path.join(args.out, "report.json"), "w", encoding="utf-8") as f:
             json.dump({"shots": {s: dict(r, causes=dict(r["causes"]), frames_with=dict(r["frames_with"]))
                                  for s, r in report.items()}, "effects": costs}, f, indent=1)
+    if args.cart:
+        from tools import island_cart
+        island_cart.report(island_cart.build(args.out, args.cart))
     return 0
 
 
