@@ -258,10 +258,12 @@ console at that level or above runs it and lists it. Below it:
 - Get Carts still lists it, as "Needs update", saying which level it needs
   and which this console has (`cart_index.newer_why`), and will not get it.
 
-An official cart (a seed cart its release publishes, `tools/web_pack.py`) needs
-the level of the build that published it, so a console a release ahead or
-behind lists its release's carts by level, whatever its build; only the browser
-console add-on is matched to the image's own page (#271).
+An official cart (a seed cart its release publishes, `tools/web_pack.py`) is
+published at the level it needs: the higher of the level its manifest names
+and the one its files show it uses (`tools/api_level.py`'s `cart_level`: a
+compiled cart's imports, a source cart's image draws), so a console of an
+earlier level still lists and gets every official cart that uses nothing newer.
+Only the browser console add-on is matched to the image's own page (#271).
 
 **The rule, from the first public release (owner, 2026-11-21):** the API is
 add-only. A level adds; it never removes or repurposes anything a lower level

@@ -414,7 +414,11 @@ def test_an_earlier_signed_index_keeps_its_entries(tmp_path):
     official = [c for c in doc["carts"] if c not in addons]
     assert len({c["id"] for c in official}) == len(official) and official, \
         "the official entries are this build's alone"
-    assert {c["moybyte"]["api"] for c in official} == {web_pack.API_LEVEL}
+    from tools import api_level
+    for c in official:
+        src = str(ROOT / "system_carts" / c["folder"])
+        with open(os.path.join(src, "manifest.json"), encoding="utf-8") as f:
+            assert c["moybyte"]["api"] == api_level.cart_level(src, json.load(f)) <= web_pack.API_LEVEL
     assert not any("fits" in c["moybyte"] for c in official), \
         "an official entry names its API level, not a page"
 

@@ -27,6 +27,7 @@ import board_flash  # noqa: E402
 import gen_device_carts as gen  # noqa: E402
 import gen_web_blob  # noqa: E402
 import web_pack  # noqa: E402
+from tools import api_level  # noqa: E402
 from test_ota_signing import TEST_KEYS  # noqa: E402
 from test_pkg import Inst, _sign  # noqa: E402
 
@@ -277,7 +278,8 @@ def test_every_seed_cart_but_a_fixture_is_an_official_entry_of_its_release(tmp_p
         "a fixture's zip or cover was published"
     assert set(board_flash.offered_carts()) == {cid + ".moy" for cid in mans}
     for cid, c in official.items():
-        assert c["moybyte"]["api"] == moy_store_base.API_LEVEL and "fits" not in c["moybyte"]
+        src = str(ROOT / "system_carts" / (cid + ".moy"))
+        assert c["moybyte"]["api"] == api_level.cart_level(src, mans[cid]) and "fits" not in c["moybyte"]
         assert c["moybyte"]["core"] == (cid in moy_seed.CORE)
         assert c["version"] == mans[cid]["version"] and c["name"] == mans[cid]["title"]
         assert c["runtime"] == mans[cid].get("runtime", "python")
@@ -324,13 +326,18 @@ def test_another_build_lists_its_release_s_official_carts_by_api_level(tmp_path,
     assert ci.addon_unfit(ci.parse_index(routes[OWN], OWN, OWN))
     monkeypatch.setattr(ci, "page_want", lambda: digest)
     assert not ci.addon_unfit(ci.parse_index(routes[OWN], OWN, OWN))
-    # a release a level ahead: listed, each saying it needs a newer firmware
+    # a console a level behind: every cart listed, the ones that need this level
+    # saying they need a newer firmware, the rest got as before
     monkeypatch.setattr(moy_store_base, "API_LEVEL", moy_store_base.API_LEVEL - 1)
     ahead = [c for c in ci.fitting(ci.parse_index(routes[OWN], OWN, OWN)) if ci.is_official(c)]
     assert len(ahead) == len(official)
+    newer = {c["id"] for c in ahead if ci.newer_why(c) is not None}
+    assert newer == {c["id"] for c in official if c["moybyte"]["api"] > moy_store_base.API_LEVEL}
+    assert "moybyte.moybyte_island" in newer and len(newer) < len(ahead)
     for c in ahead:
-        assert "Needs a newer firmware" in ci.newer_why(c)
-        assert "API level %d" % (moy_store_base.API_LEVEL + 1) in ci.newer_why(c)
+        if c["id"] in newer:
+            assert "Needs a newer firmware" in ci.newer_why(c)
+            assert "API level %d" % (moy_store_base.API_LEVEL + 1) in ci.newer_why(c)
 
 
 def test_a_python_built_in_from_anywhere_else_is_still_refused():
