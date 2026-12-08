@@ -5,10 +5,14 @@ draws, rects, lines, circles and surface carries.
 
   * a frame where no effect's pixels show (none drawn, or all drawn over by
     the ops after it) replays pixel for pixel, and Shot 12 has such frames;
-  * every pixel a replayed frame gets wrong lies under an effect the draw list
-    names (the effects are the residual, and nothing else is);
+  * with the effects left effects, every pixel a replayed frame gets wrong
+    lies under one the draw list names (the effects are the residual, and
+    nothing else is);
   * the images are 64-colour indexed PNGs whose index 64 is the key, every one
     the scene names, and nothing else;
+  * every shot replays exactly given its bake inserts, and the inside view's
+    screen glass and Shot 10's drain given their tints too (a few frames of
+    each shot, the layers learned from those frames);
   * a machine with no node warns and skips, and a run that expects the suite
     (CI, MOYBYTE_REQUIRE_NODE) fails.
 """
@@ -23,11 +27,17 @@ import pytest
 from tools import island_convert
 
 SHOT = "shot12"
+# A few frames of each shot: the boot insert, the god rays, the game on the glass with its tear and blocks,
+# the buffering ring, the knocked dots, the terrace machine's frozen screen, the comets, the road peeling and
+# its dust, the tide and the staves, the drain, the blueprint, the CRT bezel and the tinks, the iris
+PICK = {"shot01": [10, 45, 80], "shot02": [5, 30, 45], "shot03": [5, 20], "shot04": [10, 30],
+        "shot05": [5, 20, 30], "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [5, 15, 30],
+        "shot09": [5, 25], "shot10": [2, 10, 30], "shot11": [10, 25], "shot12": [10, 30],
+        "shot13": [10, 50, 70], "shot14": [5, 20, 40], "shot15": [10, 40], "shot16": [0, 2, 20]}
+TINTED = ("shot02", "shot03", "shot04", "shot05", "shot10")     # the screen glass, the drain
 
 
-@pytest.fixture(scope="module")
-def converted(tmp_path_factory):
-    """(the output folder, its scene, the Trace, the replay's report) for SHOT."""
+def _node():
     if shutil.which("node") is None:
         text = ("the check did not run: no node on PATH to run the film's viewer in "
                 "(docs/design/moy_island_look/index.html)")
@@ -35,10 +45,26 @@ def converted(tmp_path_factory):
             pytest.fail(text)
         warnings.warn(UserWarning(text), stacklevel=2)
         pytest.skip("no node (see the warning above)")
+
+
+@pytest.fixture(scope="module")
+def converted(tmp_path_factory):
+    """(the output folder, its scene, the Trace, the replay's report) for SHOT."""
+    _node()
     out = str(tmp_path_factory.mktemp("island"))
     tr = island_convert.trace((SHOT,))
     doc = island_convert.write(tr, out)
     return out, doc, tr, island_convert.verify(out, tr)
+
+
+@pytest.fixture(scope="module")
+def picked(tmp_path_factory):
+    """(scene, report) of PICK's frames."""
+    _node()
+    out = str(tmp_path_factory.mktemp("island_pick"))
+    tr = island_convert.trace(tuple(PICK), PICK)
+    doc = island_convert.write(tr, out)
+    return doc, island_convert.verify(out, tr)
 
 
 def test_a_frame_no_effect_shows_in_replays_exactly(converted):
@@ -49,9 +75,9 @@ def test_a_frame_no_effect_shows_in_replays_exactly(converted):
     plain = exact = k = 0
     for entry in doc["shots"][0]["frames"]:
         for _ in range(entry["hold"]):
-            fxs = iter(o for o in tr.frames[k]["ops"] if o["op"] == "fx")
+            fxs = [o for o in tr.frames[k]["ops"] if o["op"] == "fx"]
             for o in entry["ops"]:
-                rp.op(o, next(fxs)["runs"], 1) if o["op"] == "fx" else rp.op(o)
+                rp.op(o, fxs[o["fx"]], 1) if o["op"] in ("fx", "insert") else rp.op(o, None, 1)
             if not any(rp.taint[0]):
                 plain += 1
                 exact += rp.surf[0] == tr.pixels[k][:n]
@@ -61,9 +87,11 @@ def test_a_frame_no_effect_shows_in_replays_exactly(converted):
     assert report[SHOT]["exact"] >= plain
 
 
-def test_every_wrong_pixel_lies_under_a_named_effect(converted):
-    _out, _doc, _tr, report = converted
-    r = report[SHOT]
+def test_every_wrong_pixel_lies_under_a_named_effect(converted, tmp_path, monkeypatch):
+    _out, _doc, tr, _report = converted
+    monkeypatch.setattr(island_convert, "DEFAULT", "fx")       # every effect left an effect
+    island_convert.write(tr, str(tmp_path))
+    r = island_convert.verify(str(tmp_path), tr)[SHOT]
     assert r["unattributed"] == 0
     assert r["residual"] > 0 and sum(r["causes"].values()) >= r["residual"]
 
@@ -84,4 +112,20 @@ def test_the_images_are_the_ones_the_scene_names(converted):
             assert max(im.tobytes()) <= island_convert.KEY
     with open(os.path.join(out, "scene.json"), encoding="utf-8") as f:
         assert json.load(f) == doc
-    assert {m["kind"] for m in doc["images"].values()} <= {"background", "layer", "char", "prop"}
+    assert {m["kind"] for m in doc["images"].values()} <= {"background", "layer", "char", "prop", "game", "art", "mask"}
+
+
+@pytest.mark.parametrize("shot", sorted(PICK))
+def test_the_shot_replays_exactly_given_its_inserts_and_tints(picked, shot):
+    doc, report = picked
+    r = report[shot]
+    assert r["frames"] == len(PICK[shot])
+    assert r["residual"] == 0 and r["unattributed"] == 0
+    ops = {o["op"] for s in doc["shots"] if s["id"] == shot for f in s["frames"] for o in f["ops"]}
+    assert "fx" not in ops
+    if shot in TINTED:
+        assert r["exact_tint"] == r["frames"] and "tint" in ops and r["exact_inserts"] < r["frames"]
+    else:
+        assert r["exact_inserts"] == r["frames"] and "tint" not in ops
+    if shot in ("shot01", "shot08", "shot09"):
+        assert "insert" in ops and r["exact"] < r["frames"]

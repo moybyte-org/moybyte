@@ -17,30 +17,51 @@ the ordered things composed into each of its surfaces. This writes, into OUT:
                            indexed PNG whose index 64 is the key (transparent).
                            Kinds: background (an opaque backdrop), layer (a
                            keyed layer), char (a character frame as its cell),
-                           prop (any other sprite cell).
+                           prop (any other sprite cell, and art a function
+                           draws whole), game (the game's picture on a
+                           screen), art (an effect's pixels, TREATMENT), mask
+                           (where a tint applies).
   scene.json               per shot, its frames as draw lists, each held for
-                           `hold` frames at `fps`, and the sound's cues.
+                           `hold` frames at `fps`; the colour tables the ops
+                           name (`pals`); the sound's cues.
 
 A draw list is a list of ops, each on surface `s` (0 is the frame; the others
 are buffers a `surf` op carries onto another surface):
 
   clear  {c}                          the whole surface one colour
-  img    {img, x, y, sc, flip, src?}  an image's src rect [x, y, w, h] (the
+  img    {img, x, y, sc, flip, src?, pal?, clip?}
+                                      an image's src rect [x, y, w, h] (the
                                       whole image without one), flipped left-
                                       right when flip, scaled by sc, its top-
-                                      left at (x, y); key pixels not drawn
-  rect   {x, y, w, h, c, fill}        filled, or its 1 px outline
+                                      left at (x, y), each colour through the
+                                      table pal, inside clip [x0, y0, x1, y1);
+                                      key pixels not drawn
+  rect   {x, y, w, h, c, fill, pat?}  filled, or its 1 px outline
   line   {x0, y0, x1, y1, c}          Bresenham, both ends drawn
-  circle {cx, cy, r, c, fill}         midpoint outline, or every pixel within r
+  circle {cx, cy, r, c, fill, pat?}   midpoint outline, or every pixel within
+                                      r; pat (a fill's) draws only the pixels
+                                      whose bit (y & 3) * 4 + (x & 3) is set
   surf   {src, x, y, sc, flip, key, rect}   surface src drawn like an img; its
                                       pixels equal to key (-1: none) not drawn
+  tint   {img, x, y, pal}             each pixel under the image's non-key
+                                      pixels mapped through pal (NOT an op of
+                                      the cart's set: the screen glass needs it)
+  insert {name, rect, h}              a bake: the effect's pixels inside rect,
+                                      which a stream supplies (`effects` sizes
+                                      it); the replay takes them from the viewer
   fx     {name, n}                    an effect: n pixels the viewer writes
                                       that no op above draws (replay skips it)
 
---verify rebuilds every frame from scene.json and the images alone (the ops
-above, fx skipped) and compares it with the viewer's own frame: per shot the
-frames that match exactly, and for the rest the pixels that differ, each laid
-to the effects whose writes it carries (report.json beside scene.json).
+An op made from an effect carries `fx`, its place among the frame's effects.
+
+--verify rebuilds every frame from scene.json and the images (the ops above,
+inserts from the viewer, fx skipped) and compares it with the viewer's own
+frame: per shot the frames that match exactly with no insert or tint showing,
+given the inserts, and given the tints too; for the rest the pixels that
+differ, each laid to the effects whose writes it carries; the most draws and
+full-screen keyed draws in a frame; the large images (over LARGE px a side)
+the shot draws; and per art or insert effect its images and the bytes it
+would cost as a stream (report.json beside scene.json).
 """
 
 import argparse
@@ -81,6 +102,7 @@ for (const [shot, t] of reqs) {
   go(shot);
   const r = S.renderTraced(t, { ops: true });
   for (const im of r.images) out({ image: im.id, kind: im.kind, w: im.w, h: im.h, data: b64(im.data) });
+  for (const o of r.ops) if (o.vals) { o.v = b64(o.vals); delete o.vals; }
   out({ shot, t, cut: r.cut, ops: r.ops });
   fs.writeSync(fd, r.frame);
 }
@@ -88,7 +110,7 @@ fs.closeSync(fd);
 for (const L of S.drawListLayers()) out({ image: L.id, kind: L.kind, w: L.w, h: L.h, data: b64(L.data) });
 let cues = [];
 try { cues = S.cues(); } catch (e) { cues = null; }
-out({ surfaces: S.drawListSurfaces(), cues, palette: window.MOY_ISLAND_BUNDLE.moy64 });
+out({ surfaces: S.drawListSurfaces(), pals: S.drawListPals(), cues, palette: window.MOY_ISLAND_BUNDLE.moy64 });
 """
 
 
@@ -124,9 +146,13 @@ class Trace:
                 self.images[o["image"]] = dict(kind=o["kind"], w=o["w"], h=o["h"],
                                                data=base64.b64decode(o["data"]))
             elif "ops" in o:
+                for op in o["ops"]:
+                    if "v" in op:
+                        op["vals"] = base64.b64decode(op.pop("v"))
                 self.frames.append(o)
             else:
                 self.surfaces = {s["id"]: (s["w"], s["h"]) for s in o["surfaces"]}
+                self.pals = o["pals"]
                 self.cues = o["cues"]
                 self.palette = o["palette"]
         assert len(self.frames) == len(reqs) == len(pixels)
@@ -172,15 +198,17 @@ def _comment(a, b):
     return ""
 
 
-def trace(shots=None):
-    """The Trace of the film's `shots` (ids; None: every shot)."""
+def trace(shots=None, pick=None):
+    """The Trace of the film's `shots` (ids; None: every shot), only the frames `pick` names when given
+    ({shot id: [its frame indices]}: the layers then learn from those frames alone)."""
     if shutil.which("node") is None:
         raise island_film.NodeMissing("no node on PATH to run the film's viewer in")
     table = [s for s in island_film.viewer_shots() if shots is None or s[0] in shots]
     missing = set(shots or ()) - {s[0] for s in table}
     if missing:
         raise ValueError("the viewer has no %s" % ", ".join(sorted(missing)))
-    reqs = [r for shot in island_film.plan(table, FPS) for r in shot]
+    reqs = [r for shot in island_film.plan(table, FPS) for k, r in enumerate(shot)
+            if pick is None or k in pick.get(r[0], ())]
     with tempfile.TemporaryDirectory() as tmp:
         raw = os.path.join(tmp, "frames")
         script, html_line = _script(_DRIVER % (json.dumps(reqs), json.dumps(island_film.FRAMING),
@@ -214,12 +242,157 @@ def _crop(img):
     return x0, rows[0], x1 - x0, rows[-1] + 1 - rows[0]
 
 
-def _scene_op(op, tr, crops):
-    """The op as scene.json carries it, or None for one that draws nothing."""
+# How an effect (an fx the viewer logs) enters the scene, by the start of its name:
+#   art     (DEFAULT: any effect not named here) its pixels, cut into clusters (CLUSTER), each a keyed image of
+#           its own ("art" kind; one image per distinct content, a piece of a larger one drawn through a
+#           src rect): static art drawn per pixel and small animations, a frame an image
+#   insert  a bake: the video-like or procedural region a stream supplies (its pixels at that point of
+#           the list), which the replay takes from the viewer; its cost is island_film's span-coded stream
+#   fx      left an effect, the residual
+TREATMENT = (
+    ("renderCloseView: the boot animation's picture", "insert"),
+    ("renderFrameX1: the sun's god rays", "insert"),
+    ("layer s09_cove_water", "insert"),                                     # the tide
+    # A dithered glow pulsing in a swaying layer, the road's flying coil, scrolling staves: as art each frame is an image of
+    # its own, many times the bytes of the stream
+    ("layer 05_near_island (", "insert"),
+    ("layer 07_game_machine (", "insert"),
+    ("renderShot08: the peeled road's coiled ribbon", "insert"),
+    ("renderShot09: the musical staves", "insert"),
+)
+DEFAULT = "art"                 # the treatment of an effect TREATMENT does not name
+CLUSTER = 8                     # an art effect's pixels in touching CLUSTER-px cells are one image
+SPARSE = 8                      # ...re-cut in 2 px cells where it covers under 1/SPARSE of a box over LARGE^2
+
+
+def treatment(name):
+    """'art', 'insert' or 'fx' (the residual) for an effect's name."""
+    return next((t for prefix, t in TREATMENT if name.startswith(prefix)), DEFAULT)
+
+
+def _clusters(runs, vals, w):
+    """[(x, y, w, h, bytes)] of an effect's pixels (runs on a w-wide surface) in clusters, each its box
+    with KEY where the effect wrote nothing."""
+    px, k = {}, 0
+    for a, n in zip(runs[0::2], runs[1::2]):
+        for i in range(a, a + n):
+            px[i] = vals[k]
+            k += 1
+    out = []
+    for idx in _cut(px, w, CLUSTER):
+        xs = [i % w for i in idx]
+        box = (max(xs) + 1 - min(xs)) * (idx[-1] // w + 1 - idx[0] // w)
+        out += _cut({i: px[i] for i in idx}, w, 2) if box > LARGE * LARGE and box > SPARSE * len(idx) else [idx]
+    imgs = []
+    for idx in out:
+        xs, ys = [i % w for i in idx], [i // w for i in idx]
+        x0, y0 = min(xs), min(ys)
+        bw, bh = max(xs) + 1 - x0, max(ys) + 1 - y0
+        img = bytearray([KEY]) * (bw * bh)
+        for i in idx:
+            img[(i // w - y0) * bw + i % w - x0] = px[i]
+        imgs.append((x0, y0, bw, bh, bytes(img)))
+    return sorted(imgs, key=lambda c: (c[1], c[0]))
+
+
+def _cut(px, w, cell):
+    """The pixels px {index: value} as clusters, each its indices in order: those in touching cell-px
+    cells together."""
+    cells = defaultdict(list)
+    for i in px:
+        cells[(i % w // cell, i // w // cell)].append(i)
+    parent = {c: c for c in cells}
+
+    def root(c):
+        while parent[c] != c:
+            parent[c] = parent[parent[c]]
+            c = parent[c]
+        return c
+    for (cx, cy) in cells:
+        for d in ((1, 0), (0, 1), (1, 1), (-1, 1)):
+            o = (cx + d[0], cy + d[1])
+            if o in cells:
+                parent[root(o)] = root((cx, cy))
+    groups = defaultdict(list)
+    for c, idx in cells.items():
+        groups[root(c)].extend(idx)
+    return [sorted(idx) for idx in groups.values()]
+
+
+def _box(runs, w):
+    """(x, y, w, h) round an effect's runs on a w-wide surface."""
+    xs, ys = [], []
+    for a, n in zip(runs[0::2], runs[1::2]):
+        ys += [a // w, (a + n - 1) // w]
+        xs += [a % w, (a + n - 1) % w] if a // w == (a + n - 1) // w else [0, w - 1]
+    return min(xs), min(ys), max(xs) + 1 - min(xs), max(ys) + 1 - min(ys)
+
+
+class _Arts:
+    """The art images: one id per distinct content."""
+
+    def __init__(self):
+        self.ids, self.images, self.tags, self.ids_wh = {}, {}, Counter(), {}
+
+    def id(self, name, w, h, data):
+        key = (w, h, data)
+        if key not in self.ids:
+            tag = "".join(ch if ch.isalnum() else "_" for ch in name.split(":")[-1].strip().lower())[:24].strip("_")
+            self.tags[tag] += 1
+            iid = "%s~%d" % (tag, self.tags[tag])
+            self.ids[key] = iid
+            self.images[iid] = dict(kind="art", w=w, h=h, data=data, tag=tag)
+            self.ids_wh[iid] = (w, h)
+        return self.ids[key]
+
+    def resolve(self):
+        """{id: (the id of a larger image of the same tag holding it whole, its x, y there)}, the larger
+        images kept and the rest dropped from self.images."""
+        kept, moved = defaultdict(list), {}
+        for iid, im in sorted(self.images.items(), key=lambda kv: -kv[1]["w"] * kv[1]["h"]):
+            at = next(((big, xy) for big in kept[im["tag"]] for xy in [_inside(im, self.images[big])] if xy), None)
+            if at:
+                moved[iid] = (at[0],) + at[1]
+            else:
+                kept[im["tag"]].append(iid)
+        for iid in moved:
+            del self.images[iid]
+        return moved
+
+
+def _inside(small, big):
+    """(x, y) where the image small is a piece of big, or None."""
+    w, h, W = small["w"], small["h"], big["w"]
+    if w > W or h > big["h"]:
+        return None
+    s, b = small["data"], big["data"]
+    first = s[:w]
+    for y in range(big["h"] - h + 1):
+        row = b[y * W:(y + 1) * W]
+        x = row.find(first)
+        while 0 <= x <= W - w:
+            if all(b[(y + j) * W + x:(y + j) * W + x + w] == s[j * w:(j + 1) * w] for j in range(1, h)):
+                return x, y
+            x = row.find(first, x + 1)
+    return None
+
+
+def _scene_ops(op, i, tr, crops, arts):
+    """The ops as scene.json carries the viewer's op (i: its place among the frame's effects)."""
     op = dict(op)
     kind = op.pop("op")
     if kind == "fx":
-        return {"op": "fx", "s": op["s"], "name": tr.label(op), "n": sum(op["runs"][1::2])}
+        name = tr.label(op)
+        how = treatment(name)
+        if how == "art":
+            w = tr.surfaces[op["s"]][0]
+            return [{"op": "img", "s": op["s"], "kind": "art", "img": arts.id(name, cw, ch, data), "x": x, "y": y,
+                     "sc": 1, "flip": 0, "fx": i} for x, y, cw, ch, data in _clusters(op["runs"], op["vals"], w)]
+        n = sum(op["runs"][1::2])
+        if how == "insert":
+            return [{"op": "insert", "s": op["s"], "name": name, "rect": list(_box(op["runs"], tr.surfaces[op["s"]][0])),
+                     "h": op["h"], "fx": i, "n": n}]
+        return [{"op": "fx", "s": op["s"], "name": name, "fx": i, "n": n}]
     if kind == "layer":
         cx, cy, cw, ch = crops[op["img"]]
         X0, Y0, X1, Y1 = op["rect"]
@@ -227,18 +400,18 @@ def _scene_op(op, tr, crops):
         u0, u1 = max(cx, (X0 + dx) // sc), min(cx + cw, (X1 - 1 + dx) // sc + 1)
         v0, v1 = max(cy, (Y0 + dy) // sc), min(cy + ch, (Y1 - 1 + dy) // sc + 1)
         if u1 <= u0 or v1 <= v0:
-            return None
-        return {"op": "img", "s": op["s"], "kind": op["kind"], "img": op["img"], "x": u0 * sc - dx,
-                "y": v0 * sc - dy, "sc": sc, "flip": 0, "src": [u0 - cx, v0 - cy, u1 - u0, v1 - v0]}
+            return []
+        return [{"op": "img", "s": op["s"], "kind": op["kind"], "img": op["img"], "x": u0 * sc - dx,
+                 "y": v0 * sc - dy, "sc": sc, "flip": 0, "src": [u0 - cx, v0 - cy, u1 - u0, v1 - v0]}]
     if kind == "rect" and op["fill"] and (op["w"] <= 0 or op["h"] <= 0):
-        return None
-    return dict(op=kind, **op)
+        return []
+    return [dict(op=kind, **op)]
 
 
 def scene(tr):
     """(scene, {image id: image}) of a Trace: the scene.json document, and
     every image it names (layers cropped to their pixels)."""
-    crops, images = {}, {}
+    crops, images, arts = {}, {}, _Arts()
     for iid, img in tr.images.items():
         if img["kind"] in ("background", "layer"):
             box = _crop(img)
@@ -256,7 +429,10 @@ def scene(tr):
         frames = []
         while k < len(tr.frames) and tr.frames[k]["shot"] == sid:
             f = tr.frames[k]
-            ops = [o for o in (_scene_op(op, tr, crops) for op in f["ops"]) if o]
+            ops, i = [], 0
+            for op in f["ops"]:
+                ops += _scene_ops(op, i, tr, crops, arts)
+                i += op["op"] == "fx"
             if frames and frames[-1]["ops"] == ops and frames[-1]["cut"] == f["cut"]:
                 frames[-1]["hold"] += 1
             else:
@@ -266,12 +442,23 @@ def scene(tr):
         cues = [dict(c, t=round(c["t"] - start, 4)) for c in (tr.cues or []) if start - 1e-6 <= c["t"] < end - 1e-6]
         shots.append({"id": sid, "len": float(length), "frames": frames, "cues": cues})
         start = end
-    used = {o["img"] for s in shots for f in s["frames"] for o in f["ops"] if o["op"] == "img"}
+    moved = arts.resolve()
+    for shot in shots:
+        for f in shot["frames"]:
+            for o in f["ops"]:
+                if o.get("img") in moved:
+                    big, x, y = moved[o["img"]]
+                    o["src"] = [x, y, arts.ids_wh[o["img"]][0], arts.ids_wh[o["img"]][1]]
+                    o["img"] = big
+    images.update({i: {k: v for k, v in im.items() if k != "tag"} for i, im in arts.images.items()})
+    used = {o["img"] for s in shots for f in s["frames"] for o in f["ops"] if "img" in o}
     images = {i: im for i, im in images.items() if i in used}
+    pals = sorted({o["pal"] for s in shots for f in s["frames"] for o in f["ops"] if "pal" in o})
     doc = {"fps": FPS, "w": tr.w, "h": tr.h, "key": KEY,
            "surfaces": [{"id": i, "w": w, "h": h} for i, (w, h) in sorted(tr.surfaces.items())],
            "images": {i: {"kind": im["kind"], "file": "images/%s/%s.png" % (im["kind"], i), "w": im["w"], "h": im["h"]}
                       for i, im in sorted(images.items())},
+           "pals": {p: tr.pals[p] for p in pals},
            "shots": shots}
     return doc, images
 
@@ -308,7 +495,7 @@ def inventory(doc, out):
         for f in shot["frames"]:
             x2 = {o["src"] for o in f["ops"] if o["op"] == "surf" and o["sc"] == 2}
             for o in f["ops"]:
-                if o["op"] != "img":
+                if o["op"] not in ("img", "tint"):
                     continue
                 kind = doc["images"][o["img"]]["kind"]
                 seen[kind].add(o["img"])
@@ -337,6 +524,7 @@ class Replay:
             with Image.open(os.path.join(out, m["file"])) as im:
                 self.images[iid] = (im.width, im.height, im.tobytes())
         self.dims = {s["id"]: (s["w"], s["h"]) for s in self.doc["surfaces"]}
+        self.pals = self.doc.get("pals", {})
         self._runs = {}
 
     def start(self):
@@ -362,9 +550,13 @@ class Replay:
         if x1 > x0:
             self._put(s, [(x0, yy, bytes([c]) * (x1 - x0)) for yy in range(y0, y1)])
 
-    def _px(self, s, pts, c):
+    def _px(self, s, pts, c, pat=None):
         W, H = self.dims[s]
-        self._put(s, [(x, y, bytes([c])) for x, y in pts if 0 <= x < W and 0 <= y < H])
+        self._put(s, [(x, y, bytes([c])) for x, y in pts if 0 <= x < W and 0 <= y < H
+                      and (pat is None or pat >> ((y & 3) * 4 + (x & 3)) & 1)])
+
+    def _patrect(self, s, x, y, w, h, c, pat):
+        self._px(s, ((xx, yy) for yy in range(y, y + h) for xx in range(x, x + w)), c, pat)
 
     def _image_runs(self, iid, src, flip, sc):
         k = (iid, tuple(src) if src else None, flip, sc)
@@ -380,14 +572,18 @@ class Replay:
             self._runs[k] = [(dx, j * sc + r, seg) for dx, j, seg in runs for r in range(sc)]
         return self._runs[k]
 
-    def op(self, o, fx_runs=None, bit=0):
+    def op(self, o, fx=None, bit=0):
+        """Draw the op o; an fx taints its pixels (the viewer's fx op `fx`) with `bit`, an insert writes
+        its pixels (`fx`'s values) tainted with `bit`, a tint taints what it maps with `bit`."""
         s, kind = o["s"], o["op"]
         if kind == "clear":
             self.surf[s][:] = bytes([o["c"]]) * len(self.surf[s])
             self.taint[s][:] = [0] * len(self.surf[s])
         elif kind == "rect":
             x, y, w, h, c = o["x"], o["y"], o["w"], o["h"], o["c"]
-            if o["fill"]:
+            if o["fill"] and "pat" in o:
+                self._patrect(s, x, y, w, h, c, o["pat"])
+            elif o["fill"]:
                 self._rect(s, x, y, w, h, c)
             else:
                 for r in ((x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)):
@@ -395,17 +591,48 @@ class Replay:
         elif kind == "line":
             self._px(s, _line(o["x0"], o["y0"], o["x1"], o["y1"]), o["c"])
         elif kind == "circle":
-            self._px(s, (_disc if o["fill"] else _circle)(o["cx"], o["cy"], o["r"]), o["c"])
+            self._px(s, (_disc if o["fill"] else _circle)(o["cx"], o["cy"], o["r"]), o["c"], o.get("pat"))
         elif kind == "img":
-            self._put(s, [(o["x"] + dx, o["y"] + dy, seg) for dx, dy, seg in
-                          self._image_runs(o["img"], o.get("src"), o["flip"], o["sc"])])
+            runs = self._image_runs(o["img"], o.get("src"), o["flip"], o["sc"])
+            pal = self.pals.get(o.get("pal"))
+            if pal:
+                runs = [(dx, dy, bytes(pal[c] for c in seg)) for dx, dy, seg in runs]
+            runs = [(o["x"] + dx, o["y"] + dy, seg) for dx, dy, seg in runs]
+            if "clip" in o:
+                runs = _clip(runs, o["clip"])
+            self._put(s, runs)
+        elif kind == "tint":
+            self._tint(o, bit)
         elif kind == "surf":
             self._surf(o)
+        elif kind == "insert":
+            W = self.dims[s][0]
+            runs, k = [], 0
+            for a, ln in zip(fx["runs"][0::2], fx["runs"][1::2]):
+                runs.append((a % W, a // W, fx["vals"][k:k + ln]))
+                k += ln
+            self._put(s, _rows(runs, W))
+            tn = self.taint[s]
+            for a, ln in zip(fx["runs"][0::2], fx["runs"][1::2]):
+                for i in range(a, a + ln):
+                    tn[i] = bit
         elif kind == "fx":
             tn, n = self.taint[s], len(self.taint[s])
-            for a, ln in zip(fx_runs[0::2], fx_runs[1::2]):
+            for a, ln in zip(fx["runs"][0::2], fx["runs"][1::2]):
                 for i in range(a, min(n, a + ln)):
                     tn[i] |= bit
+
+    def _tint(self, o, bit):
+        W, H = self.dims[o["s"]]
+        buf, tn, pal = self.surf[o["s"]], self.taint[o["s"]], self.pals[o["pal"]]
+        for dx, dy, seg in self._image_runs(o["img"], o.get("src"), o.get("flip", 0), o.get("sc", 1)):
+            x, y = o["x"] + dx, o["y"] + dy
+            if not 0 <= y < H:
+                continue
+            for xx in range(max(0, x), min(W, x + len(seg))):
+                i = y * W + xx
+                buf[i] = pal[buf[i]]
+                tn[i] |= bit
 
     def _surf(self, o):
         sw, sh = self.dims[o["src"]]
@@ -424,6 +651,29 @@ class Replay:
                     runs.append(at + (seg,))
                     taint[at] = t
         self._put(o["s"], runs, taint)
+
+
+def _clip(runs, clip):
+    """runs [(x, y, bytes)] cut to the clip [x0, y0, x1, y1)."""
+    x0, y0, x1, y1 = clip
+    out = []
+    for x, y, b in runs:
+        if y0 <= y < y1 and x < x1 and x + len(b) > x0:
+            a, e = max(0, x0 - x), min(len(b), x1 - x)
+            out.append((x + a, y, b[a:e]))
+    return out
+
+
+def _rows(runs, w):
+    """runs [(x, y, bytes)] on a w-wide surface, each split where it wraps a row."""
+    out = []
+    for x, y, b in runs:
+        while x + len(b) > w:
+            out.append((x, y, b[:w - x]))
+            b, x, y = b[w - x:], 0, y + 1
+        if b:
+            out.append((x, y, b))
+    return out
 
 
 def _opaque(row, sc, key):
@@ -481,38 +731,132 @@ def _disc(cx, cy, r):
                 yield cx + dx, cy + dy
 
 
+DRAWS = ("clear", "img", "rect", "line", "circle", "surf", "tint", "insert")
+IN_SET = ("clear", "img", "rect", "line", "circle", "surf", "insert")   # "tint" is not in the cart's set
+
+
+def _frame_cost(ops, doc):
+    """(draws, full-screen keyed draws) of a frame's ops."""
+    draws = full = 0
+    for o in ops:
+        if o["op"] not in DRAWS:
+            continue
+        draws += 1
+        if o["op"] in ("img", "surf", "tint") and doc["images"].get(o.get("img"), {}).get("kind") != "background":
+            if o["op"] == "surf" and o["key"] < 0:
+                continue
+            W, H = next((s["w"], s["h"]) for s in doc["surfaces"] if s["id"] == o["s"])
+            if o["op"] == "surf":
+                w, h = o["rect"][2] * o["sc"], o["rect"][3] * o["sc"]
+            elif "src" in o:
+                w, h = o["src"][2] * o.get("sc", 1), o["src"][3] * o.get("sc", 1)
+            else:
+                m = doc["images"][o["img"]]
+                w, h = m["w"] * o.get("sc", 1), m["h"] * o.get("sc", 1)
+            x0, y0 = max(0, o["x"]), max(0, o["y"])
+            x1, y1 = min(W, o["x"] + w), min(H, o["y"] + h)
+            if "clip" in o:
+                x0, y0, x1, y1 = max(x0, o["clip"][0]), max(y0, o["clip"][1]), min(x1, o["clip"][2]), min(y1, o["clip"][3])
+            full += (x0, y0, x1, y1) == (0, 0, W, H)
+    return draws, full
+
+
+def large_images(shot, doc):
+    """(count, indexed bytes w*h) of the distinct images over LARGE px on a side a shot draws."""
+    big = {o["img"] for f in shot["frames"] for o in f["ops"] if "img" in o
+           and max(doc["images"][o["img"]]["w"], doc["images"][o["img"]]["h"]) > LARGE}
+    return len(big), sum(doc["images"][i]["w"] * doc["images"][i]["h"] for i in big)
+
+
+def effects(doc, tr):
+    """[{shot, name, how ('art' or 'insert'), rect [x, y, w, h], frames, stream, images, image_bytes}] of
+    every effect the scene draws as art or inserts: its region over the shot, the frames it draws in,
+    the bytes of those frames as island_film's span-coded stream (a pixel the effect leaves alone is 0,
+    one it writes its colour + 1), and for art its distinct images and their indexed bytes (w*h)."""
+    out, k = [], 0
+    for shot in doc["shots"]:
+        got, imgs = defaultdict(list), defaultdict(set)
+        for entry in shot["frames"]:
+            for _ in range(entry["hold"]):
+                fxs = [o for o in tr.frames[k]["ops"] if o["op"] == "fx"]
+                seen = set()
+                for o in entry["ops"]:
+                    if "fx" in o and o["op"] != "fx":
+                        name = tr.label(fxs[o["fx"]])
+                        if o["op"] == "img":
+                            imgs[name].add(o["img"])
+                        if (name, o["fx"]) not in seen:
+                            seen.add((name, o["fx"]))
+                            got[name].append((o["s"], fxs[o["fx"]]))
+                k += 1
+        for name, occ in got.items():
+            boxes = [_box(fx["runs"], tr.surfaces[s][0]) for s, fx in occ]
+            x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+            x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+            w, h, frames = x1 - x0, y1 - y0, []
+            for s, fx in occ:
+                W = tr.surfaces[s][0]
+                f, j = bytearray(w * h), 0
+                for a, n in zip(fx["runs"][0::2], fx["runs"][1::2]):
+                    for i in range(a, a + n):
+                        f[(i // W - y0) * w + i % W - x0] = fx["vals"][j] + 1
+                        j += 1
+                frames.append(bytes(f))
+            _idx, mfs = island_film.encode(w, h, [frames], FPS)
+            out.append({"shot": shot["id"], "name": name, "how": treatment(name), "rect": [x0, y0, w, h],
+                        "frames": len(frames), "stream": len(mfs) - 4, "images": len(imgs[name]),
+                        "image_bytes": sum(doc["images"][i]["w"] * doc["images"][i]["h"] for i in imgs[name])})
+    return out
+
+
 def verify(out, tr):
-    """Per shot: {frames, exact, residual (pixels differing over the shot),
-    causes {effect: pixels it is under}, frames_with {effect: frames it
-    differs in}, variants {effect: distinct writes (where and what) over the
-    shot}, unattributed} of the film rebuilt
-    from `out` against the Trace's own frames."""
+    """Per shot: {frames, exact (no effect, insert or tint shows), exact_inserts (only inserts show),
+    exact_tint (inserts and tints show), residual (pixels differing over the shot), causes {effect:
+    pixels it is under}, frames_with {effect: frames it differs in}, variants {effect: distinct
+    writes over the shot}, unattributed, draws (the most in a frame), full (the most full-screen keyed
+    draws in a frame), large [count, bytes]} of the film rebuilt from `out` against the Trace's own
+    frames, inserts supplied from the Trace."""
     rp = Replay(out)
     n = tr.w * tr.h
     report, k = {}, 0
     for shot in rp.doc["shots"]:
         rp.start()
-        bits, names = {}, {}
-        res = {"frames": 0, "exact": 0, "residual": 0, "unattributed": 0, "causes": Counter(), "frames_with": Counter()}
+        bits, names, cat = {}, {}, {"insert": 0, "tint": 0}
+
+        def bit(name, kind):
+            if name not in bits:
+                bits[name] = 1 << len(bits)
+                names[bits[name]] = name
+                if kind in cat:
+                    cat[kind] |= bits[name]
+            return bits[name]
+        res = {"frames": 0, "exact": 0, "exact_inserts": 0, "exact_tint": 0, "residual": 0, "unattributed": 0,
+               "causes": Counter(), "frames_with": Counter(), "draws": 0, "full": 0,
+               "large": list(large_images(shot, rp.doc))}
         looks = defaultdict(set)
         for entry in shot["frames"]:
+            d, fl = _frame_cost(entry["ops"], rp.doc)
+            res["draws"], res["full"] = max(res["draws"], d), max(res["full"], fl)
             for _ in range(entry["hold"]):
                 fxs = [o for o in tr.frames[k]["ops"] if o["op"] == "fx"]
-                fi = 0
                 for o in entry["ops"]:
-                    if o["op"] == "fx":
-                        if o["name"] not in bits:
-                            bits[o["name"]] = 1 << len(bits)
-                            names[bits[o["name"]]] = o["name"]
-                        rp.op(o, fxs[fi]["runs"], bits[o["name"]])
-                        looks[o["name"]].add(fxs[fi]["h"])
-                        fi += 1
+                    if o["op"] in ("fx", "insert"):
+                        fx = fxs[o["fx"]]
+                        rp.op(o, fx, bit(("bake: " if o["op"] == "insert" else "") + o["name"], o["op"]))
+                        looks[o["name"]].add(fx["h"])
+                    elif o["op"] == "tint":
+                        rp.op(o, None, bit("tint: " + o["pal"], "tint"))
                     else:
                         rp.op(o)
                 got, want = rp.surf[0], tr.pixels[k][:n]
                 res["frames"] += 1
                 if got == want:
-                    res["exact"] += 1
+                    shows = 0
+                    for t in rp.taint[0]:
+                        shows |= t
+                    res["exact"] += not shows & (cat["insert"] | cat["tint"])
+                    res["exact_inserts"] += not shows & cat["tint"]
+                    res["exact_tint"] += 1
                 else:
                     tn, here = rp.taint[0], Counter()
                     for i in range(n):
@@ -547,6 +891,7 @@ def main(argv):
     doc = write(tr, args.out)
     per, tot, large = inventory(doc, args.out)
     report = verify(args.out, tr) if args.verify else {}
+    costs = effects(doc, tr)
     for shot in doc["shots"]:
         sid = shot["id"]
         kinds = ", ".join("%s %d (%d px, %d B)" % (kd, *v) for kd, v in sorted(per[sid].items()))
@@ -554,16 +899,24 @@ def main(argv):
               % (sid, sum(f["hold"] for f in shot["frames"]), len(shot["frames"]), kinds, large[sid]))
         if sid in report:
             r = report[sid]
-            print("  exact %d/%d (%.0f%%), residual %d px, unattributed %d"
-                  % (r["exact"], r["frames"], 100.0 * r["exact"] / r["frames"], r["residual"], r["unattributed"]))
+            print("  exact %d/%d, given the inserts %d, and the tint %d; residual %d px, unattributed %d"
+                  % (r["exact"], r["frames"], r["exact_inserts"], r["exact_tint"], r["residual"], r["unattributed"]))
+            print("  draws a frame at most %d, full-screen keyed %d; large images %d (%d B)"
+                  % (r["draws"], r["full"], *r["large"]))
             for name, px in r["causes"].most_common():
-                print("    %8d px in %3d frames, %3d looks  %s" % (px, r["frames_with"][name], r["variants"][name], name))
+                looks = r["variants"].get(name.split(": ", 1)[-1] if name.startswith(("bake: ", "tint: ")) else name, 0)
+                print("    %8d px in %3d frames, %3d looks  %s" % (px, r["frames_with"][name], looks, name))
+        for e in costs:
+            if e["shot"] == sid:
+                art = ", %d images (%d B)" % (e["images"], e["image_bytes"]) if e["how"] == "art" else ""
+                print("  %-6s %s: rect %s, %d frames, %d B as a stream%s"
+                      % (e["how"], e["name"], e["rect"], e["frames"], e["stream"], art))
     print("film: " + ", ".join("%s %d (%d px, %d B)" % (kd, *v) for kd, v in sorted(tot.items()))
           + "; total %d B" % sum(v[2] for v in tot.values()))
     if report:
         with open(os.path.join(args.out, "report.json"), "w", encoding="utf-8") as f:
-            json.dump({s: dict(r, causes=dict(r["causes"]), frames_with=dict(r["frames_with"]))
-                       for s, r in report.items()}, f, indent=1)
+            json.dump({"shots": {s: dict(r, causes=dict(r["causes"]), frames_with=dict(r["frames_with"]))
+                                 for s, r in report.items()}, "effects": costs}, f, indent=1)
     return 0
 
 
