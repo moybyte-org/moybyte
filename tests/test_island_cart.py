@@ -60,11 +60,16 @@ def test_every_shot_is_played(built):
 
 
 def _files(top):
+    """{path in the cart: its bytes, or an atlas's decoded pixels}: a .moyimg's deflate stream is the
+    machine's zlib's, which another version may write otherwise for the same pixels."""
+    from runtime.carts.moyimg import decode_moyimg
     out = {}
     for base, _dirs, names in os.walk(top):
         for n in names:
             with open(os.path.join(base, n), "rb") as f:
-                out[os.path.relpath(os.path.join(base, n), top)] = f.read()
+                data = f.read()
+            out[os.path.relpath(os.path.join(base, n), top)] = (
+                decode_moyimg(data.decode("utf-8")) if n.endswith(".moyimg") else data)
     return out
 
 
