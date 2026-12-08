@@ -9,7 +9,7 @@
     "native/moy_gfx/libmoy/moy_canvas.c": "f6b6d8482718a66ac8140dd60bd273b1cb494746fed1d6839da2ad01cea0b750",
     "native/moy_gfx/libmoy/moy_data.c": "091a8271274d6165dd8ac73e1d577c65c6cf86a03da44223368c564eddbd366c",
     "native/moy_gfx/libmoy/moy_pixel.h": "faa0910d14d416436a77e84f710e625d88d2d7bedff1207668bb57ca8de054fc",
-    "native/moy_gfx/libmoy/moy_sprite.c": "90ac6f7a30c3c08aa8e318caaa1853bc6fda7d26208a103263d9985b2e1d7366",
+    "native/moy_gfx/libmoy/moy_sprite.c": "6a10abf52610f133e0e87dc691964a5a318a8e5dee8d4b120fccb1f675983ef4",
     "native/moy_wasm_web/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moy_wasm_web/libmoy/embed.c": "4128d0dae5245595cb43c0dfd89dd617e0fe0bac5a2335902c5dd8e609321633",
     "native/moycore/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
@@ -22,7 +22,7 @@
     "tools/wat.py": "cc7332d29d4642fede58d2521f343c836c3e4457f4b309b9f1f8553d24817796"
   },
   "upstream": {
-    "commit": "4b93b349a9a077716939b0c05c15173a95fe292f",
+    "commit": "178fa57cd1afff21f84a02a158b0ba1e78cbe5da",
     "date": "2026-12-08",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"

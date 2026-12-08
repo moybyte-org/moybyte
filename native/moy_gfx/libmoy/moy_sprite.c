@@ -300,6 +300,26 @@ void moy_bitmap_sspr(moy_canvas *c, const moy_bitmap *b,
             if (ry < 0 || ry >= bh) { py += rows; continue; }
             s0 = bp + (size_t)ry * (size_t)bw + (size_t)((int64_t)sx + (fx ? sw - 1 : 0));
             drow = cpix + (size_t)py * (size_t)cw;
+            if (rows == 1 && kx == 1) {
+                /* 1:1 across, one row: nothing to copy down, so a plain run
+                 * of bytes, forwards or backwards. */
+                int n = ahi - alo, k;
+                moy_pixel *d = drow + (base + alo);
+                const uint8_t *s = s0 + (ptrdiff_t)alo * step;
+                if (!fx) {
+                    for (k = 0; k < n; k++) {
+                        int32_t q = lut[s[k]];
+                        if (q >= 0) d[k] = (moy_pixel)q;
+                    }
+                } else {
+                    for (k = 0; k < n; k++) {
+                        int32_t q = lut[*(s - k)];
+                        if (q >= 0) d[k] = (moy_pixel)q;
+                    }
+                }
+                py++;
+                continue;
+            }
             a = alo;
             while (a < ahi) {
                 int ra, e0, e1;
