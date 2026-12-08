@@ -1528,10 +1528,15 @@ def index_fetch(net, url):
 
 
 # EntryRead's knobs: the most of one entry (or of a member beside the carts)
-# held at once, the piece an index is read in, and the end of the document
+# held at once, which is ENTRY_MOST on a heap with ENTRY_ROOM times that free
+# and ENTRY_MAX on a smaller one, a C3's (entry_max: an entry's members an
+# install reads grow with its cart's files, a few hundred files past
+# ENTRY_MAX); the piece an index is read in; and the end of the document
 # kept back from the digest until the end shows whether it is the `sig`
 # member (a 4096-bit key's 1024 hex digits and the closing brace fit).
 ENTRY_MAX = 16384
+ENTRY_MOST = 65536
+ENTRY_ROOM = 8
 INDEX_READ = 1024
 _SIG_HOLD = 1100
 _TOP = (b"version", b"name", b"revoked")
@@ -1546,6 +1551,17 @@ _NAMING = (b"folder", b"id")
 # description or build record weigh.
 INSTALL_KEEPS = (b"id", b"name", b"version", b"folder", b"runtime", b"depends",
                  b"licence", b"cover", b"assets", b"external", b"moybyte", b"needs")
+
+
+def entry_max():
+    """The most of one entry a read holds on the heap free now (ENTRY_MAX,
+    ENTRY_MOST)."""
+    try:
+        import gc
+        free = gc.mem_free()
+    except (ImportError, AttributeError):
+        return ENTRY_MOST
+    return ENTRY_MOST if free >= ENTRY_ROOM * ENTRY_MOST else ENTRY_MAX
 
 
 def _member_str(b, n, key):
@@ -1640,9 +1656,11 @@ class _Scan:
     its place among the entries is `missed`: a read with `only` that
     place holds that entry and no other. The bytes its
     signature covers are hashed as they pass, all but the last _SIG_HOLD,
-    which `finish` reads for the `sig` member (split_signed)."""
+    which `finish` reads for the `sig` member (split_signed). No capture
+    grows past `most` bytes (entry_max())."""
 
-    def __init__(self, tag, want, keep=None, only=None):
+    def __init__(self, tag, want, keep=None, only=None, most=None):
+        self.most = entry_max() if most is None else most
         self.tag = tag
         self.want = want
         self.keep = keep
@@ -1662,7 +1680,7 @@ class _Scan:
         self.key = None
         self.what = None          # what `cap` holds: "key", "value" or "entry"
         self.cap = bytearray(INDEX_READ)
-        self.cn = 0               # its length; -1 past ENTRY_MAX
+        self.cn = 0               # its length; -1 past `most`
         self.hit = False          # the entry being read holds `tag`
         self.blank = False        # the capture is inside a newline's indentation
         self.ek = 0               # in an entry read with `keep`: 1 while a member's key is due, 2 inside it
@@ -1674,7 +1692,7 @@ class _Scan:
         self.sig = False
         self.top = {}
         self.found = []
-        self.big = 0              # entries past ENTRY_MAX, never read
+        self.big = 0              # entries past `most`, never read
 
     def feed(self, b):
         n = len(b)
@@ -1721,7 +1739,7 @@ class _Scan:
         was = self.blank
         k, blank = _unlaid(b, start, end, was, None, 0)
         self.blank = blank
-        if cn + k > ENTRY_MAX:
+        if cn + k > self.most:
             self.cn = -1
             return
         if cn + k > len(cap) and self.what == "entry":
@@ -1790,7 +1808,7 @@ class _Scan:
             self.drop = True
 
     def _end(self, read=True):
-        """The capture's bytes (None past ENTRY_MAX, or unless `read`), ended."""
+        """The capture's bytes (None past `most`, or unless `read`), ended."""
         cn = self.cn
         self.what = None
         self.cn = 0
@@ -1921,7 +1939,7 @@ class _Scan:
         raw = self._end()
         if raw is None:
             raise InstallError(UNREACHABLE, "its %s member is larger than %d bytes"
-                               % (key, ENTRY_MAX))
+                               % (key, self.most))
         self.top[key] = raw
 
     def finish(self, url, keys=None):
@@ -1947,7 +1965,7 @@ class _Scan:
         if self.sig:
             index["sig"] = True
         if self.big:
-            _log("%s: %d entries larger than %d bytes not read" % (url, self.big, ENTRY_MAX))
+            _log("%s: %d entries larger than %d bytes not read" % (url, self.big, self.most))
         return index, signed
 
 

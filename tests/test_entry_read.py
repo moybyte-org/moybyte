@@ -140,10 +140,24 @@ def test_what_is_not_an_index_is_refused():
 
 def test_an_entry_past_its_bound_is_left_unread(monkeypatch):
     repo = _repo()
-    monkeypatch.setattr(ci, "ENTRY_MAX", max(len(json.dumps(c)) for c in repo.carts) + 8)
-    repo.carts[1]["name"] = "x" * ci.ENTRY_MAX
+    bound = max(len(json.dumps(c)) for c in repo.carts) + 8
+    monkeypatch.setattr(ci, "entry_max", lambda: bound)
+    repo.carts[1]["name"] = "x" * bound
     assert _read(MemNet({URL: repo.index()}), URL, "dm.moy") == []
     assert _read(MemNet({URL: repo.index()}), URL, "snake.moy")[0]["id"] == "snake"
+
+
+def test_an_entry_s_bound_is_a_c3_s_on_a_c3_s_heap(monkeypatch):
+    """A cart of a few hundred files has an entry past ENTRY_MAX (Moybyte
+    Island's is about 23 KB): a heap with room reads it, a C3's holds no
+    more than ENTRY_MAX of one."""
+    import sys
+    import types
+    for free, most in ((44 * 1024, ci.ENTRY_MAX), (ci.ENTRY_ROOM * ci.ENTRY_MOST, ci.ENTRY_MOST)):
+        monkeypatch.setitem(sys.modules, "gc", types.SimpleNamespace(mem_free=lambda free=free: free))
+        assert ci.entry_max() == most
+    monkeypatch.undo()
+    assert ci.entry_max() == ci.ENTRY_MOST          # the host's gc has no mem_free
 
 
 @pytest.mark.parametrize("k", [1, 5, 4096])

@@ -79,6 +79,7 @@ def test_the_official_cart_is_the_build_of_the_whole_film(tmp_path):
     island_convert.write(island_convert.trace(), scene)
     info = island_cart.build(scene, cart)
     assert not info["left_out"], info["left_out"]
+    assert len(info["atlases"]) < 256, "a Lua run holds at most 256 images (native/moycore/moycore_lua.c)"
     got, have = _files(cart), _files(island_cart.CART)
     stale = sorted(n for n in set(got) | set(have) if got.get(n) != have.get(n))
     assert not stale, ("%s differs from the build: python3 tools/island_convert.py /tmp/island --cart %s, "

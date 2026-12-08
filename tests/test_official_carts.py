@@ -413,6 +413,37 @@ def test_a_removed_optional_cart_stays_removed_and_a_get_brings_it_back(
     assert _rows(root, carts)[quest] == "installed"
 
 
+def test_moybyte_island_installs_from_its_release_as_it_is_committed(tmp_path, keys, monkeypatch):
+    """The largest official cart by its files (about 200: its atlases): a
+    console's Get Carts reads the whole index and installs it, and a board
+    asked by a page reads its entry as the index streams (EntryRead), which
+    holds the entry whole; what lands is the committed folder."""
+    root, _seed, _shelf = _seeded(tmp_path)
+    folder = "moybyte.moybyte_island.moy"
+    assert not os.path.exists(root + "/" + folder), "an unseeded cart"
+    digest, routes = _release(tmp_path)
+    monkeypatch.setattr(ci, "page_want", lambda: digest)
+    inst = OwnInst(root, MemNet(routes))
+    read = ci.EntryRead(MemNet(routes), OWN, folder, "moybyte.moybyte_island", OWN)
+    while read.step():
+        pass
+    c, = ci.fitting(read.carts)
+    assert len(c["assets"][0]["files"]) > 150 and len(json.dumps(c)) > ci.ENTRY_MAX
+    job = ci.Install(c, ci.plan(c), inst.net(), root, inst.op)
+    while job.step():
+        pass
+    assert job.path, job.error
+    _drain(pkg.landed(inst, job.path, None))
+    src = SEEDS / folder
+    want = sorted(str(f.relative_to(src)) for f in src.rglob("*") if f.is_file())
+    got = sorted(os.path.relpath(os.path.join(b, n), root + "/" + folder)
+                 for b, _d, ns in os.walk(root + "/" + folder) for n in ns)
+    assert [n for n in got if n in want] == want
+    for n in want:
+        with open(os.path.join(root, folder, n), "rb") as f:
+            assert f.read() == (src / n).read_bytes(), n
+
+
 def _rows(root, carts):
     rec = ci.load_record(root)
     out = {}
