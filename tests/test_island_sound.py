@@ -11,11 +11,13 @@ sounds of at most 64 notes.
   * the boot chime's clip is the kernel's chime, at the clip rate, 2 s.
 """
 
+import json
 import os
 
 import pytest
 
-from tools import island_sound
+from test_island_convert import _node
+from tools import island_convert, island_sound
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -31,11 +33,8 @@ def _noise(t, dur, label="", **o):
 @pytest.fixture(scope="module")
 def film():
     """The film's voices, from the viewer in node."""
-    from test_island_convert import _node
     _node()
-    import json
-    from tools import island_film
-    return json.loads(island_film._node("process.stdout.write(JSON.stringify(window.MOY_SCENE.voices()));"))
+    return json.loads(island_convert._node("process.stdout.write(JSON.stringify(window.MOY_SCENE.voices()));"))
 
 
 def test_the_film_s_mix_fits_the_bank(film):

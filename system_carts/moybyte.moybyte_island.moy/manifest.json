@@ -3,11 +3,13 @@
   "version": 1,
   "title": "Moybyte Island",
   "id": "moybyte.moybyte_island",
-  "runtime": "wasm",
-  "main": "main.wasm",
-  "memory": 4,
+  "runtime": "lua",
+  "main": "main.lua",
   "canvas": "320x240",
-  "description": "The cold open of Moybyte Island, a short film drawn in 64 colours.",
+  "extensions": [
+    "moybyte.images"
+  ],
+  "description": "Moybyte Island, a short film in 64 colours, drawn live with its sound.",
   "genre": "toy",
   "moybyte": {
     "type": "game",
@@ -15,7 +17,8 @@
     "seed": false,
     "order": 136,
     "permissions": [
-      "graphics"
+      "graphics",
+      "audio"
     ]
   }
 }

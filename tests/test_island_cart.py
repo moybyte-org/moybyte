@@ -17,7 +17,9 @@ built into the cart, and played by the host's Player on the boards' Lua.
   * a circle outline wider than RING draws as lines whose pixels are the
     film's circle's, never libmoy's circb, which is another circle;
   * main.lua is the generic player with the build's tables filled in: the
-    shots' draw lists are film.bin's, read a list at a time.
+    shots' draw lists are film.bin's, read a list at a time;
+  * the official cart (system_carts/moybyte.moybyte_island.moy) is the build
+    of the whole film, byte for byte.
 """
 
 import collections
@@ -55,6 +57,27 @@ def test_every_shot_is_played(built):
     assert tuple(info["included"]) == PLAYS and not info["left_out"]
     assert len(info["atlases"]) < 256
     assert sorted(os.listdir(os.path.join(cart, "images"))) == ["%s.moyimg" % n for n, _w, _h in info["atlases"]]
+
+
+def _files(top):
+    out = {}
+    for base, _dirs, names in os.walk(top):
+        for n in names:
+            with open(os.path.join(base, n), "rb") as f:
+                out[os.path.relpath(os.path.join(base, n), top)] = f.read()
+    return out
+
+
+def test_the_official_cart_is_the_build_of_the_whole_film(tmp_path):
+    _node()
+    scene, cart = str(tmp_path / "scene"), str(tmp_path / "cart.moy")
+    island_convert.write(island_convert.trace(), scene)
+    info = island_cart.build(scene, cart)
+    assert not info["left_out"], info["left_out"]
+    got, have = _files(cart), _files(island_cart.CART)
+    stale = sorted(n for n in set(got) | set(have) if got.get(n) != have.get(n))
+    assert not stale, ("%s differs from the build: python3 tools/island_convert.py /tmp/island --cart %s, "
+                       "with island_cart.VERSION up by one" % (", ".join(stale[:8]), island_cart.CART))
 
 
 def test_main_lua_is_the_generic_player_with_the_tables_filled_in(built):

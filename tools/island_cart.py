@@ -1,12 +1,32 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   Unlowerable              an op the cart's verbs cannot draw as the film does
+#   -- the lowering          scene ops as the cart's verbs
+#   lower                    every shot's draw lists in the cart's verbs
+#   -- what the cart paints  each draw list painted once, only where the picture changed
+#   paints                   a shot's draw lists as the cart paints them
+#   area                     the pixels an op draws
+#   -- the atlases           the images the draw lists show, packed
+#   pack                     pieces packed into atlases of one size
+#   -- the cart              the files of the cart
+#   build                    the cart for a converted scene: main.lua (PLAYER) and its files
+#   report                   a build's numbers, printed
+#   main                     the command line
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Nikola Jovicic
 """Moybyte Island as a live-drawn Lua cart: tools/island_convert.py's scene
 lowered to the cart's verbs, its images packed into atlases, its timeline a
 file the cart reads a shot at a time.
 
-    python3 tools/island_convert.py /tmp/island --cart /tmp/island_live.moy --shot shot06 ...
-    python3 tools/island_cart.py /tmp/island /tmp/island_live.moy    # from a converted folder
+    python3 tools/island_convert.py /tmp/island --cart system_carts/moybyte.moybyte_island.moy
+    python3 tools/island_convert.py /tmp/island --shot shot06 --cart /tmp/island.moy    # some shots
+    python3 tools/island_cart.py /tmp/island /tmp/island.moy        # from a converted folder
+
+The official cart (CART: an official cart no store is seeded with, which Get
+Carts installs) is this build of the whole film, committed as built: the
+release publishes the folder as it is, and tests/test_island_cart.py fails
+when the build no longer writes it byte for byte (it needs node, as the
+converter does). Rebuilding it means VERSION up by one.
 
 The cart (`build`) holds:
 
@@ -106,8 +126,10 @@ RATE = 30                       # the cart's ticks a second (a game's default ra
 ATLAS_W = (381,)                # every atlas's width and rows: what one tick decodes (~25 ms on the T-Deck),
 ATLAS_PX = 381 * 129            # one size whose decoded bytes (and the run's one more) are 48 KiB, a class
 SIZES = (ATLAS_PX,)             # boundary of the allocator, so a decode takes the bytes a decode gave back
-CART_ID = "moybyte.moybyte_island_live"
-TITLE = "Moybyte Island Live"
+CART_ID = "moybyte.moybyte_island"
+TITLE = "Moybyte Island"
+VERSION = 1                     # the manifest's: up by one with every change to the cart this builds
+CART = os.path.join(ROOT, "system_carts", CART_ID + ".moy")     # the official cart, this build of the whole film
 RING = 32                       # a circle outline wider than this draws as runs of rects, not an image
 CELLS = (8, 16, 32, 64)         # where two pictures differ is painted again in cells of one of these sizes
 PIECE = 16                      # an op shows its pixels through clips of PIECE-px cells merged into rectangles...
@@ -1215,11 +1237,11 @@ def build(scene_dir, cart_dir, shots=None):
     with open(os.path.join(cart_dir, "main.lua"), "w", encoding="utf-8") as f:
         f.write(lua)
     manifest = {
-        "format": "moy-1", "version": 1, "title": TITLE, "id": CART_ID, "runtime": "lua", "main": "main.lua",
+        "format": "moy-1", "version": VERSION, "title": TITLE, "id": CART_ID, "runtime": "lua", "main": "main.lua",
         "canvas": "320x240", "extensions": ["moybyte.images"],
-        "description": "Moybyte Island drawn live, shot by shot: %s." % ", ".join(order),
+        "description": "Moybyte Island, a short film in 64 colours, drawn live with its sound.",
         "genre": "toy",
-        "moybyte": {"type": "game", "seed": False, "permissions": ["graphics"]},
+        "moybyte": {"type": "game", "system": True, "seed": False, "order": 136, "permissions": ["graphics", "audio"]},
     }
     with open(os.path.join(cart_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)

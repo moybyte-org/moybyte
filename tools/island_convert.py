@@ -1,4 +1,21 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   -- the viewer, in node   the viewer's script run behind a stub page
+#   NodeMissing              no node on this machine to run the viewer in
+#   viewer_shots             the film's shots and their lengths, as the viewer has them
+#   plan                     which picture each film frame is
+#   trace                    the film as the viewer drew it: ops, pixels, images
+#   Trace                    one trace: frames, images, surfaces, the effects' labels
+#   -- the scene             the draw lists, images and colour tables a cart draws
+#   treatment                how an effect enters the scene: art, a bake insert, or left an effect
+#   scene                    the trace lowered to scene.json's shots
+#   write                    scene.json and the images, into a folder
+#   inventory                per shot, the images it draws and their bytes
+#   -- the replay            the scene drawn again, pixel by pixel
+#   Replay                   draws scene.json's ops into surfaces as a cart would
+#   effects                  every effect drawn as art or an insert, and what it costs
+#   verify                   the replay against the viewer's own frames
+#   main                     the command line
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Nikola Jovicic
 """Convert the Moybyte Island film into a draw list and the images it draws.
@@ -6,11 +23,11 @@
     python3 tools/island_convert.py /tmp/island                   # the whole film
     python3 tools/island_convert.py /tmp/island --shot shot02     # one shot (repeatable)
     python3 tools/island_convert.py /tmp/island --verify          # ...and replay it against the viewer
-    python3 tools/island_convert.py /tmp/island --cart /tmp/island_live.moy   # ...and the Lua cart (tools/island_cart.py)
+    python3 tools/island_convert.py /tmp/island --cart /tmp/island.moy        # ...and the Lua cart (tools/island_cart.py)
 
 The film is the viewer's (docs/design/moy_island_look/index.html), run in node
-behind tools/island_film.py's stub page at the 320x240 framing and the
-authored 12 fps. The viewer's draw list (MOY_SCENE.renderTraced with
+behind a stub page (_PAGE) at the 320x240 framing and the authored 12 fps
+(`plan` says which picture a frame is). The viewer's draw list (MOY_SCENE.renderTraced with
 {ops: true}; its comment in index.html says what it logs) gives each frame as
 the ordered things composed into each of its surfaces. This writes, into OUT:
 
@@ -69,8 +86,7 @@ that differ only where an op marked accept draws (accepted difference); for
 the rest the pixels that differ, each laid to the effects whose writes it
 carries; the most draws and full-screen keyed draws in a frame; the large
 images (over LARGE px a side) the shot draws; and per art or insert effect its
-images and the bytes it would cost as island_film's span-coded stream
-(report.json beside scene.json).
+images and the pixels it writes (report.json beside scene.json).
 """
 
 import argparse
@@ -83,16 +99,85 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
+from fractions import Fraction
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from tools import island_film  # noqa: E402
-
 FPS = 12
 KEY = 64
 LARGE = 64                      # a character frame drawn wider or taller than this is large
+VIEWER = os.path.join(ROOT, "docs", "design", "moy_island_look")
+FRAMING = "tdeck"               # the viewer's 320x240 framing
+TOD = "morning"
+
+
+class NodeMissing(RuntimeError):
+    """This machine has no node to run the viewer in."""
+
+
+# -- the viewer, in node -------------------------------------------------------
+
+# What the viewer's script touches of a page, as build_assets.py's harness
+# stubs it (render_viewer_frames_via_node).
+_PAGE = """
+const makeEl = () => ({
+  style: {}, classList: { toggle() {}, add() {}, remove() {} }, className: "", textContent: "",
+  innerHTML: "", width: 340, height: 200, title: "", dataset: {},
+  appendChild() {}, addEventListener() {},
+  getBoundingClientRect() { return { left: 0, top: 0, width: 340, height: 200 }; },
+  getContext(kind) {
+    if (kind === "webgl2") return null;
+    return { createImageData(w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+             putImageData() {}, fillRect() {}, imageSmoothingEnabled: false };
+  },
+});
+const els = new Map();
+globalThis.window = globalThis;
+globalThis.location = { protocol: "file:", hash: "" };
+globalThis.requestAnimationFrame = () => 0;
+globalThis.addEventListener = () => {};
+globalThis.document = {
+  getElementById(id) { if (!els.has(id)) els.set(id, makeEl()); return els.get(id); },
+  createElement() { return makeEl(); },
+  querySelectorAll() { return []; },
+};
+"""
+
+def _node(body, *args):
+    """What `body` (JavaScript, run once the viewer is ready) writes to
+    stdout, the viewer's own script and its layers loaded before it; `args`
+    go to node before the script."""
+    if shutil.which("node") is None:
+        raise NodeMissing("no node on PATH to run the film's viewer in")
+    proc = subprocess.run(["node", *args], input=_script(body)[0].encode("utf-8"), capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError("the viewer failed in node:\n" + proc.stderr.decode("utf-8", "replace"))
+    return proc.stdout
+
+
+def viewer_shots():
+    """[(shot id, its length in seconds as a Fraction)], in the film's order."""
+    got = json.loads(_node("process.stdout.write(JSON.stringify(window.MOY_SCENE.shots));"))
+    return [(s, Fraction(str(got["len"][s]))) for s in got["order"]]
+
+
+def plan(shots, fps):
+    """[[(shot id, seconds into it)] a shot] for the film of `shots`
+    ([(id, length)]) at `fps`: the shots end to end, each as long as the
+    viewer says (MOY_SCENE.shots), film frame k the picture at k / fps
+    seconds, the shot that time falls in drawn at its own time."""
+    out, start, k = [], Fraction(0), 0
+    for sid, length in shots:
+        out.append([])
+        while Fraction(k, fps) < start + length:
+            out[-1].append((sid, float(Fraction(k, fps) - start)))
+            k += 1
+        start += length
+    return [s for s in out if s]
+
+
 
 _DRIVER = """
 const fs = require("fs");
@@ -127,13 +212,13 @@ out({ surfaces: S.drawListSurfaces(), pals: S.drawListPals(), cues, voices, pale
 def _script(body):
     """(the node script running `body` once the viewer is ready, a function
     from a script line to its line in index.html)."""
-    with open(os.path.join(island_film.VIEWER, "index.html"), encoding="utf-8") as f:
+    with open(os.path.join(VIEWER, "index.html"), encoding="utf-8") as f:
         html = f.read()
     needle = '<script src="layers_bundle.js"></script>'
     s0 = html.index("<script>", html.index(needle) + len(needle)) + len("<script>")
-    with open(os.path.join(island_film.VIEWER, "layers_bundle.js"), encoding="utf-8") as f:
+    with open(os.path.join(VIEWER, "layers_bundle.js"), encoding="utf-8") as f:
         bundle = f.read()
-    prefix = island_film._PAGE + "\n" + bundle + "\n"
+    prefix = _PAGE + "\n" + bundle + "\n"
     script = prefix + "\n".join((
         html[s0:html.index("</script>", s0)],
         "(async () => {", "await window.MOY_SCENE.ready;", body,
@@ -190,7 +275,7 @@ def _comment(a, b):
     one function: the first after a when a comes before b, else the last
     above b, else the first after a."""
     if not _HTML:
-        with open(os.path.join(island_film.VIEWER, "index.html"), encoding="utf-8") as f:
+        with open(os.path.join(VIEWER, "index.html"), encoding="utf-8") as f:
             _HTML.extend(f.read().split("\n"))
     if a and b and a < b:
         span = range(a + 1, b)
@@ -212,27 +297,21 @@ def _comment(a, b):
 def trace(shots=None, pick=None):
     """The Trace of the film's `shots` (ids; None: every shot), only the frames `pick` names when given
     ({shot id: [its frame indices]}: the layers then learn from those frames alone)."""
-    if shutil.which("node") is None:
-        raise island_film.NodeMissing("no node on PATH to run the film's viewer in")
-    table = [s for s in island_film.viewer_shots() if shots is None or s[0] in shots]
+    table = [s for s in viewer_shots() if shots is None or s[0] in shots]
     missing = set(shots or ()) - {s[0] for s in table}
     if missing:
         raise ValueError("the viewer has no %s" % ", ".join(sorted(missing)))
-    reqs = [r for shot in island_film.plan(table, FPS) for k, r in enumerate(shot)
+    reqs = [r for shot in plan(table, FPS) for k, r in enumerate(shot)
             if pick is None or k in pick.get(r[0], ())]
     with tempfile.TemporaryDirectory() as tmp:
         raw = os.path.join(tmp, "frames")
-        script, html_line = _script(_DRIVER % (json.dumps(reqs), json.dumps(island_film.FRAMING),
-                                               json.dumps(island_film.TOD), json.dumps(raw)))
-        proc = subprocess.run(["node", "--max-old-space-size=4096"], input=script.encode("utf-8"),
-                              capture_output=True)
-        if proc.returncode != 0:
-            raise RuntimeError("the viewer failed in node:\n" + proc.stderr.decode("utf-8", "replace"))
+        out = _node(_DRIVER % (json.dumps(reqs), json.dumps(FRAMING), json.dumps(TOD), json.dumps(raw)),
+                    "--max-old-space-size=4096")
         with open(raw, "rb") as f:
             data = f.read()
-    lines = proc.stdout.decode("utf-8").splitlines()
+    lines = out.decode("utf-8").splitlines()
     n = len(data) // len(reqs)
-    tr = Trace(reqs, lines, [data[i * n:(i + 1) * n] for i in range(len(reqs))], html_line)
+    tr = Trace(reqs, lines, [data[i * n:(i + 1) * n] for i in range(len(reqs))], _script("")[1])
     tr.table = table
     return tr
 
@@ -265,8 +344,8 @@ TREATMENT = (
     ("renderCloseView: the boot animation's picture", "insert"),
     ("renderFrameX1: the sun's god rays", "insert"),
     ("layer s09_cove_water", "insert"),                                     # the tide
-    # A dithered glow pulsing in a swaying layer, the road's flying coil, scrolling staves: as art each frame is an image of
-    # its own, many times the bytes of the stream
+    # A dithered glow pulsing in a swaying layer, the road's flying coil, scrolling staves: as art each frame is
+    # images of its own clusters; as an insert, one image painted only where it changed
     ("layer 05_near_island (", "insert"),
     ("layer 07_game_machine (", "insert"),
     ("renderShot08: the peeled road's coiled ribbon", "insert"),
@@ -1227,10 +1306,9 @@ def large_images(shot, doc):
 
 
 def effects(doc, tr):
-    """[{shot, name, how ('art' or 'insert'), rect [x, y, w, h], frames, stream, images, image_bytes}] of
+    """[{shot, name, how ('art' or 'insert'), rect [x, y, w, h], frames, pixels, images, image_bytes}] of
     every effect the scene draws as art or inserts: its region over the shot, the frames it draws in,
-    the bytes of those frames as island_film's span-coded stream (a pixel the effect leaves alone is 0,
-    one it writes its colour + 1), and for art its distinct images and their indexed bytes (w*h)."""
+    the pixels it writes over them, and its distinct images and their indexed bytes (w*h)."""
     out, k = [], 0
     for shot in doc["shots"]:
         got, imgs = defaultdict(list), defaultdict(set)
@@ -1251,18 +1329,9 @@ def effects(doc, tr):
             boxes = [_box(fx["runs"], tr.surfaces[s][0]) for s, fx in occ]
             x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
             x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
-            w, h, frames = x1 - x0, y1 - y0, []
-            for s, fx in occ:
-                W = tr.surfaces[s][0]
-                f, j = bytearray(w * h), 0
-                for a, n in zip(fx["runs"][0::2], fx["runs"][1::2]):
-                    for i in range(a, a + n):
-                        f[(i // W - y0) * w + i % W - x0] = fx["vals"][j] + 1
-                        j += 1
-                frames.append(bytes(f))
-            _idx, mfs = island_film.encode(w, h, [frames], FPS)
-            out.append({"shot": shot["id"], "name": name, "how": treatment(name), "rect": [x0, y0, w, h],
-                        "frames": len(frames), "stream": len(mfs) - 4, "images": len(imgs[name]),
+            out.append({"shot": shot["id"], "name": name, "how": treatment(name),
+                        "rect": [x0, y0, x1 - x0, y1 - y0], "frames": len(occ),
+                        "pixels": sum(sum(fx["runs"][1::2]) for _s, fx in occ), "images": len(imgs[name]),
                         "image_bytes": sum(doc["images"][i]["w"] * doc["images"][i]["h"] for i in imgs[name])})
     return out
 
@@ -1357,7 +1426,7 @@ def main(argv):
     SCREEN_DITHER, TINT = args.screen_dither, args.tint
     try:
         tr = trace(tuple(args.shot) or None)
-    except island_film.NodeMissing as exc:
+    except NodeMissing as exc:
         sys.exit(str(exc))
     os.makedirs(args.out, exist_ok=True)
     doc = write(tr, args.out)
@@ -1382,8 +1451,8 @@ def main(argv):
         for e in costs:
             if e["shot"] == sid:
                 art = ", %d images (%d B)" % (e["images"], e["image_bytes"])
-                print("  %-6s %s: rect %s, %d frames, %d B as a stream%s"
-                      % (e["how"], e["name"], e["rect"], e["frames"], e["stream"], art))
+                print("  %-6s %s: rect %s, %d frames, %d px written%s"
+                      % (e["how"], e["name"], e["rect"], e["frames"], e["pixels"], art))
     print("film: " + ", ".join("%s %d (%d px, %d B)" % (kd, *v) for kd, v in sorted(tot.items()))
           + "; total %d B" % sum(v[2] for v in tot.values()))
     if report:
