@@ -81,6 +81,8 @@ extern moycore_run_t *moycore_run_cur;
 uint32_t moycore_run_now_ms(void);
 // The tick begins: time() counts from here.
 void moycore_run_tick_begin(void);
+// The ticks begun so far: what a paint image's last draw is stamped with.
+uint32_t moycore_run_ticks(void);
 // The tick's dt in seconds, the host's injected clock: what the public UI
 // API's RUN face hands its pages' motion (moycore_ui_dt_take).
 void moycore_run_tick_dt(float dt);

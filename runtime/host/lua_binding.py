@@ -1,3 +1,10 @@
+# Map (grep -n a name to jump there):
+#   _lua_names     every vendored Lua file the library compiles
+#   build          the host's one library, None with no C compiler
+#   _img_decode    a paint image decoded by the Python codec for the C side
+#   kernel         the audio sessions wired to the audio library
+#   HostLuaRun     one Lua run: open, tick, draw, its images and layers
+#   play_lib       the Player's library handle
 """The host's Lua run and the kernel's Player, by ctypes.
 
 CPython runs a Lua cart through the C a board runs, not a twin of it: the VM
@@ -164,6 +171,8 @@ _SIGS = (
     ("hl_set_dispatch", [_P, _P], None),
     ("hl_register", [_P, _C, _I], None),
     ("hl_image_put", [_P, _C, _C, _I], _I),
+    ("hl_image_held", [_P], ctypes.c_long),
+    ("moycore_lua_image_cache", [ctypes.c_size_t], ctypes.c_size_t),
     ("hl_scene_put", [_P, _C, _C, _I], _I),
     ("hl_layer_bind", [_P, _P, _I, _I, _I], _I),
     ("hl_layer_restore", [_P, _P], None),
@@ -394,6 +403,16 @@ class HostLuaRun:
         raw = text.encode() if isinstance(text, str) else bytes(text)
         if self._d.hl_image_put(self._r, str(name).encode(), raw, len(raw)) != 0:
             raise MemoryError("image_put: the run holds its images")
+
+    def image_held(self):
+        """The bytes the run's decoded images hold (moycore_lua.c's THE
+        INDICES ARE A CACHE)."""
+        return self._d.hl_image_held(self._r)
+
+    def image_cache(self, nbytes=0):
+        """The decoded images' budget, every run's: set to `nbytes` unless
+        0, and returned."""
+        return self._d.moycore_lua_image_cache(int(nbytes))
 
     def scene_put(self, name, text):
         """A scene's .moyscene text for the run's scene verbs, which parse
