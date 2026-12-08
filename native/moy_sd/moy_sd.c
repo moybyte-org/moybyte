@@ -30,7 +30,7 @@
 
 #include <string.h>
 
-#include "py/mpconfig.h"         // mpconfigboard.h: MOY_SD_MMC_LDO_REG
+#include "py/mpconfig.h"         // the board's MOY_HAS_<ROW>_<PIN>
 #include "moy_sd.h"
 
 #ifdef MOY_ON_BOARD
@@ -47,6 +47,7 @@
 #if SOC_SDMMC_HOST_SUPPORTED
 #include "driver/sdmmc_host.h"
 #endif
+#include "moy_board.h"
 #define MOY_SD_HAVE_IDF 1
 #else
 #define MOY_SD_HAVE_IDF 0
@@ -71,25 +72,22 @@ static void card_gate(int on) {
     }
 }
 
-// Which card the board has, from its board.toml [hardware] rows
-// (tools/board_config.py's hw_defines): `sdmmc0` an SDMMC card on slot 0; an
-// `sd_cs` on `spi2` a card attached to the panel's bus, the `radio_cs` beside
-// it parked; `spi3` a card on a bus of its own.
-#if defined(MOY_HW_SDMMC0_CLK)
+// Which card the board has, from which of its board.toml [hardware] rows it
+// has (tools/board_config.py's hw_defines): `sdmmc0` an SDMMC card on slot 0;
+// an `sd_cs` on `spi2` a card attached to the panel's bus, the `radio_cs`
+// beside it parked where there is one; `spi3` a card on a bus of its own. The
+// pins are the profile's, read at the bring-up (moy_board.h).
+#if defined(MOY_HAS_SDMMC0_CLK)
 #define SD_MMC 1
-#elif defined(MOY_HW_SPI2_SD_CS)
+#elif defined(MOY_HAS_SPI2_SD_CS)
 #define SD_SPI_HOST SPI2_HOST
-#define SD_SPI_CS MOY_HW_SPI2_SD_CS
+#define SD_SPI_ROW "spi2"
+#define SD_SPI_CS "sd_cs"
 #define SD_SPI_ATTACH 1
-#if defined(MOY_HW_SPI2_RADIO_CS)
-#define SD_PARK_CS MOY_HW_SPI2_RADIO_CS
-#endif
-#elif defined(MOY_HW_SPI3_CS)
+#elif defined(MOY_HAS_SPI3_CS)
 #define SD_SPI_HOST SPI3_HOST
-#define SD_SPI_CS MOY_HW_SPI3_CS
-#define SD_SPI_SCK MOY_HW_SPI3_SCLK
-#define SD_SPI_MOSI MOY_HW_SPI3_MOSI
-#define SD_SPI_MISO MOY_HW_SPI3_MISO
+#define SD_SPI_ROW "spi3"
+#define SD_SPI_CS "cs"
 #endif
 
 #define MOY_SD_SECTOR 512
@@ -206,9 +204,9 @@ static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
 static int spi_up(const char **what) {
 #if !defined(SD_SPI_ATTACH)
     spi_bus_config_t bus = {
-        .sclk_io_num = SD_SPI_SCK,
-        .mosi_io_num = SD_SPI_MOSI,
-        .miso_io_num = SD_SPI_MISO,
+        .sclk_io_num = moy_board_pin(SD_SPI_ROW, "sclk"),
+        .mosi_io_num = moy_board_pin(SD_SPI_ROW, "mosi"),
+        .miso_io_num = moy_board_pin(SD_SPI_ROW, "miso"),
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
         .max_transfer_sz = MOY_SD_RUN * MOY_SD_SECTOR,
@@ -223,15 +221,16 @@ static int spi_up(const char **what) {
 #else
     esp_err_t err;
 #endif
-#if defined(SD_PARK_CS)
-    gpio_set_level(SD_PARK_CS, 1);
-    gpio_config_t park = {
-        .pin_bit_mask = 1ULL << SD_PARK_CS,
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    gpio_config(&park);
-    gpio_set_level(SD_PARK_CS, 1);
-#endif
+    int park_cs = moy_board_pin(SD_SPI_ROW, "radio_cs");
+    if (park_cs >= 0) {
+        gpio_set_level(park_cs, 1);
+        gpio_config_t park = {
+            .pin_bit_mask = 1ULL << park_cs,
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        gpio_config(&park);
+        gpio_set_level(park_cs, 1);
+    }
     err = sdspi_host_init();
     if (err != ESP_OK) {
         return failed(err, "host_init", what);
@@ -239,7 +238,7 @@ static int spi_up(const char **what) {
     s_host_inited = true;
     sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
     dev.host_id = SD_SPI_HOST;
-    dev.gpio_cs = (gpio_num_t)SD_SPI_CS;
+    dev.gpio_cs = (gpio_num_t)moy_board_pin(SD_SPI_ROW, SD_SPI_CS);
     err = sdspi_host_init_device(&dev, &s_dev);
     if (err != ESP_OK) {
         return failed(err, "init_device", what);
@@ -257,29 +256,23 @@ static int spi_up(const char **what) {
 // Stock MicroPython never enables it, and without it the card times out
 // whether one is there or not.
 static int mmc_up(const char **what) {
-#if defined(MOY_SD_MMC_LDO_REG)
-    volatile uint32_t *ldo = (volatile uint32_t *)MOY_SD_MMC_LDO_REG;
-    *ldo |= (1u << 7) | (1u << 14);
-    *ldo |= 1u << 8;
-    vTaskDelay(pdMS_TO_TICKS(10));
-#endif
+    uint32_t ldo_reg = moy_board()->card.ldo_reg;
+    if (ldo_reg != 0) {
+        volatile uint32_t *ldo = (volatile uint32_t *)ldo_reg;
+        *ldo |= (1u << 7) | (1u << 14);
+        *ldo |= 1u << 8;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     sdmmc_slot_config_t cfg = SDMMC_SLOT_CONFIG_DEFAULT();
-    cfg.clk = (gpio_num_t)MOY_HW_SDMMC0_CLK;
-    cfg.cmd = (gpio_num_t)MOY_HW_SDMMC0_CMD;
-    cfg.d0 = (gpio_num_t)MOY_HW_SDMMC0_D0;
-#if defined(MOY_HW_SDMMC0_D1)
-    cfg.width = 4;
-    cfg.d1 = (gpio_num_t)MOY_HW_SDMMC0_D1;
-    cfg.d2 = (gpio_num_t)MOY_HW_SDMMC0_D2;
-    cfg.d3 = (gpio_num_t)MOY_HW_SDMMC0_D3;
-#else
+    cfg.clk = (gpio_num_t)moy_board_pin("sdmmc0", "clk");
+    cfg.cmd = (gpio_num_t)moy_board_pin("sdmmc0", "cmd");
+    cfg.d0 = (gpio_num_t)moy_board_pin("sdmmc0", "d0");
     // A row with no d1 is a 1-bit bus: the pins D1 to D3 would use are other
     // signals on that board.
-    cfg.width = 1;
-    cfg.d1 = GPIO_NUM_NC;
-    cfg.d2 = GPIO_NUM_NC;
-    cfg.d3 = GPIO_NUM_NC;
-#endif
+    cfg.d1 = (gpio_num_t)moy_board_pin("sdmmc0", "d1");
+    cfg.d2 = (gpio_num_t)moy_board_pin("sdmmc0", "d2");
+    cfg.d3 = (gpio_num_t)moy_board_pin("sdmmc0", "d3");
+    cfg.width = cfg.d1 == GPIO_NUM_NC ? 1 : 4;
     // The host is initialised here or by whoever holds another slot
     // (ESP-Hosted's).
     esp_err_t err = sdmmc_host_init();

@@ -1,23 +1,27 @@
 // moy_lcd: the SPI panel backend of the S3 handhelds that PUSH 320x240 frames
 // down SPI2 -- the T-Deck's ST7789 and the CoreS3's ILI9342C -- one body, its
-// board facts read from the board's spi2 row (board.toml, as MOY_HW_SPI2_*)
-// and its mpconfigboard.h:
+// board facts the board's profile (native/moy_kernel/moy_board.h), read at
+// the bring-up, and its mpconfigboard.h:
 //
-//   MOY_HW_SPI2_SCK/_MOSI/_MISO/_TFT_CS   the bus and the panel's select
-//   MOY_HW_SPI2_TFT_DC                    the panel's D/C; a board without it
+//   spi2 {sck, mosi, miso, tft_cs}        the bus and the panel's select
+//   spi2 tft_dc                           the panel's D/C; a board without it
 //                                         wires D/C to the MISO pad (the
-//                                         CoreS3, see D/C ON MISO below)
-//   MOY_HW_SPI2_SD_CS, _RADIO_CS          the bus's other selects, parked high
-//   MOY_HW_POWER_POWERON                  a rail raised before the bus
-//   MOY_HW_BACKLIGHT_BL                   a pulse-stepped light on a GPIO
+//                                         CoreS3, see D/C ON MISO below:
+//                                         MOY_HAS_SPI2_TFT_DC compiles it)
+//   spi2 {sd_cs, radio_cs}                the bus's other selects, parked high
+//   power poweron                         a rail raised before the bus
+//   backlight bl                          a pulse-stepped light on a GPIO
 //                                         (the T-Deck's, see the light below)
+//   [profile.panel] pclk_hz               the write clock
 //   MOY_LCD_PANEL_ILI9342                 the ILI9342C's vendor block and
 //                                         its landscape-native MADCTL, where
 //                                         the ST7789's are the default
-//   MOY_LCD_PCLK_HZ                       the write clock
 //   MOY_LCD_BOARD_HOOKS                   the board's own C brings the rails
 //                                         up and drives the light:
 //                                         moy_lcd_board_up / _light below
+//
+// The panel's size is the part's (both are 320x240): it sizes the band, whose
+// one-DMA-transaction bound is a compile-time assert below.
 //
 // The T-Deck's notes, which hold for both:
 //
@@ -170,7 +174,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"   // pulls in esp_lcd_panel_st7789.h
 #include "esp_rom_sys.h"
-#ifndef MOY_HW_SPI2_TFT_DC
+#ifndef MOY_HAS_SPI2_TFT_DC
 #include "esp_rom_gpio.h"
 #include "soc/gpio_sig_map.h"
 #include "soc/spi_periph.h"
@@ -187,6 +191,7 @@
 #include "moy_light.h"
 #include "moy_lcd.h"
 #include "moy_kmem.h"     // the frame buffers; moy_platform.h, the clock
+#include "moy_board.h"    // the board's pins and write clock, read at the bring-up
 
 // ---- board facts: the spi2 row (header)
 #define MOY_LCD_W            320
@@ -195,20 +200,13 @@
 #define MOY_LCD_ROW_BYTES    (MOY_LCD_W * 2)
 
 #define MOY_LCD_SPI_HOST     SPI2_HOST   // == 1, the host moy_sd attaches to
-#define MOY_LCD_PIN_SCK      MOY_HW_SPI2_SCK
-#define MOY_LCD_PIN_MOSI     MOY_HW_SPI2_MOSI
-#define MOY_LCD_PIN_MISO     MOY_HW_SPI2_MISO
-#define MOY_LCD_PIN_CS       MOY_HW_SPI2_TFT_CS
-#ifdef MOY_HW_SPI2_TFT_DC
-#define MOY_LCD_PIN_DC       MOY_HW_SPI2_TFT_DC
-#else
+#ifndef MOY_HAS_SPI2_TFT_DC
 // D/C ON MISO (the CoreS3): the panel is write-only and its D/C line is the
 // bus's MISO pad. The pad is the panel's D/C (a GPIO output) while a frame or
 // a command is on the wire and the card's MISO (the SPI input) while a card
 // session is open, which the SD guard serializes against frames: the turn is
 // moy_lcd_dc_pad below, M5GFX's Panel_M5StackCoreS3::cs_control in the vendor's
 // tree.
-#define MOY_LCD_PIN_DC       MOY_HW_SPI2_MISO
 #define MOY_LCD_DC_IS_MISO   1
 #endif
 
@@ -225,14 +223,11 @@ static int s_bl_step;               // 0 off, 1..16
 static int64_t s_bl_off_us;         // when the pin last went low for off
 static portMUX_TYPE s_bl_mux = portMUX_INITIALIZER_UNLOCKED;
 
-// The write clock, 80 MHz unless the board names its own. The S3's SPI master
-// delivers it through the GPIO matrix (no pin here is IOMUX-native FSPI; a
-// write-only bus has no read timing for the matrix's delay to break), and
-// nothing clamps it: a panel that cannot take it shows black. The CoreS3's
-// ILI9342C is such a panel and names 40 MHz (its README).
-#ifndef MOY_LCD_PCLK_HZ
-#define MOY_LCD_PCLK_HZ      (80 * 1000 * 1000)
-#endif
+// The write clock is the profile's ([profile.panel] pclk_hz). The S3's SPI
+// master delivers it through the GPIO matrix (no pin here is IOMUX-native
+// FSPI; a write-only bus has no read timing for the matrix's delay to break),
+// and nothing clamps it: a panel that cannot take it shows black. The
+// CoreS3's ILI9342C is such a panel and names 40 MHz (its README).
 
 // Bands of 32 rows = 20480 B; two slots = 40960 B of internal DMA SRAM.
 //
@@ -294,6 +289,8 @@ static uint8_t *s_fbs[MOY_LCD_MAX_FBS];
 static int s_nfbs;
 static bool s_bus_up;
 static uint8_t s_madctl;
+static int s_dc = -1;               // the panel's D/C pad, from the profile at the bring-up
+static int s_bl = -1;               // the light's pin (the backlight row), the same
 
 // --- the in-flight flush (see OVERLAP in the header) -------------------------
 // The bookkeeping, the two internal-SRAM bounce slots, the CORE-0 FEEDER and
@@ -434,7 +431,11 @@ static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
 };
 #endif
 
+// A pin the profile does not have (-1) is absent: nothing to park.
 static void moy_lcd_park_pin(int gpio, int level) {
+    if (gpio < 0) {
+        return;
+    }
     gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << gpio,
         .mode = GPIO_MODE_OUTPUT,
@@ -469,28 +470,30 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // which is what the fork's tdeck_board.init_board_pins does; what the hard
     // constraints forbid is re-creating a Pin on TFT_CS/SD_CS AFTERWARDS, while
     // a driver owns it.
-    #ifdef MOY_HW_POWER_POWERON
-    moy_lcd_park_pin(MOY_HW_POWER_POWERON, 1);
+    int sck = moy_board_pin("spi2", "sck");
+    int mosi = moy_board_pin("spi2", "mosi");
+    int miso = moy_board_pin("spi2", "miso");
+    int cs = moy_board_pin("spi2", "tft_cs");
+    #ifdef MOY_LCD_DC_IS_MISO
+    s_dc = miso;
+    #else
+    s_dc = moy_board_pin("spi2", "tft_dc");
     #endif
-    #ifdef MOY_HW_SPI2_SD_CS
-    moy_lcd_park_pin(MOY_HW_SPI2_SD_CS, 1);
-    #endif
-    #ifdef MOY_HW_SPI2_RADIO_CS
-    moy_lcd_park_pin(MOY_HW_SPI2_RADIO_CS, 1);  // the SX1262 off the bus until moy_lora adds its device
-    #endif
-    moy_lcd_park_pin(MOY_LCD_PIN_CS, 1);
+    s_bl = moy_board_pin("backlight", "bl");
+    moy_lcd_park_pin(moy_board_pin("power", "poweron"), 1);
+    moy_lcd_park_pin(moy_board_pin("spi2", "sd_cs"), 1);
+    moy_lcd_park_pin(moy_board_pin("spi2", "radio_cs"), 1);  // the SX1262 off the bus until moy_lora adds its device
+    moy_lcd_park_pin(cs, 1);
     // Backlight OFF until the first composed frame has been flushed (#45): the
     // panel's power-on GRAM is noise and the user must never see it lit.
-    #ifdef MOY_HW_BACKLIGHT_BL
-    moy_lcd_park_pin(MOY_HW_BACKLIGHT_BL, 0);
-    #endif
+    moy_lcd_park_pin(s_bl, 0);
     #ifdef MOY_LCD_BOARD_HOOKS
     MOY_LCD_TRY(moy_lcd_board_up(), "board rails");
     #endif
     s_bl_step = 0;
     s_bl_off_us = moy_now_us();
     #ifndef MOY_LCD_DC_IS_MISO
-    gpio_set_pull_mode(MOY_LCD_PIN_MISO, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(miso, GPIO_PULLUP_ONLY);
     #endif
 
     // Framebuffers in PSRAM, bounce buffers in internal DMA-capable SRAM.
@@ -519,9 +522,9 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     }
 
     spi_bus_config_t bus_cfg = {
-        .sclk_io_num = MOY_LCD_PIN_SCK,
-        .mosi_io_num = MOY_LCD_PIN_MOSI,
-        .miso_io_num = MOY_LCD_PIN_MISO,
+        .sclk_io_num = sck,
+        .mosi_io_num = mosi,
+        .miso_io_num = miso,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
         // Sized for a whole frame even though the flush bands: it costs only DMA
@@ -542,8 +545,8 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     s_bus_up = true;
 
     esp_lcd_panel_io_spi_config_t io_cfg = {
-        .cs_gpio_num = MOY_LCD_PIN_CS,
-        .dc_gpio_num = MOY_LCD_PIN_DC,
+        .cs_gpio_num = cs,
+        .dc_gpio_num = s_dc,
         .spi_mode = 0,
         .pclk_hz = pclk_hz,
         .trans_queue_depth = 10,
@@ -614,7 +617,7 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
 
 int moy_lcd_kinit(void) {
     const char *what = "";
-    return s_panel != NULL ? ESP_OK : moy_lcd_bringup(MOY_LCD_KERNEL_FBS, MOY_LCD_PCLK_HZ, &what);
+    return s_panel != NULL ? ESP_OK : moy_lcd_bringup(MOY_LCD_KERNEL_FBS, moy_board()->panel.pclk_hz, &what);
 }
 
 uint16_t *moy_lcd_kfb(void) {
@@ -693,11 +696,11 @@ void moy_lcd_kbacklight(int level) {
     if (want > MOY_LCD_BL_STEPS) {
         want = MOY_LCD_BL_STEPS;
     }
-    if (want == s_bl_step) {
+    if (want == s_bl_step || s_bl < 0) {
         return;
     }
     if (want == 0) {
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 0);
+        gpio_set_level(s_bl, 0);
         s_bl_off_us = moy_now_us();
         s_bl_step = 0;
         return;
@@ -707,16 +710,16 @@ void moy_lcd_kbacklight(int level) {
         if (low < MOY_LCD_BL_OFF_US) {
             esp_rom_delay_us((uint32_t)(MOY_LCD_BL_OFF_US - low));
         }
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 1);
+        gpio_set_level(s_bl, 1);
         esp_rom_delay_us(MOY_LCD_BL_ON_US);
         s_bl_step = MOY_LCD_BL_STEPS;
     }
     int pulses = (MOY_LCD_BL_STEPS + s_bl_step - want) % MOY_LCD_BL_STEPS;
     portENTER_CRITICAL(&s_bl_mux);
     for (int i = 0; i < pulses; i++) {
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 0);
+        gpio_set_level(s_bl, 0);
         esp_rom_delay_us(1);
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 1);
+        gpio_set_level(s_bl, 1);
         esp_rom_delay_us(1);
     }
     portEXIT_CRITICAL(&s_bl_mux);
@@ -729,11 +732,11 @@ int moy_lcd_klight(void) {
     return s_bl_step;
 }
 
-// init(nfbs=2, pclk_hz=80000000) -> None
+// init(nfbs=2, pclk_hz=0) -> None; pclk_hz 0 is the profile's write clock
 static mp_obj_t moy_lcd_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
     static const mp_arg_t allowed[] = {
         { MP_QSTR_nfbs,    MP_ARG_INT, { .u_int = 2 } },
-        { MP_QSTR_pclk_hz, MP_ARG_INT, { .u_int = MOY_LCD_PCLK_HZ } },
+        { MP_QSTR_pclk_hz, MP_ARG_INT, { .u_int = 0 } },
     };
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
     mp_arg_parse_all(n_args, pos, kw, MP_ARRAY_SIZE(allowed), allowed, args);
@@ -757,7 +760,8 @@ static mp_obj_t moy_lcd_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
     }
 
     const char *what = "";
-    esp_err_t err = moy_lcd_bringup(nfbs, args[1].u_int, &what);
+    int pclk_hz = args[1].u_int != 0 ? args[1].u_int : (int)moy_board()->panel.pclk_hz;
+    esp_err_t err = moy_lcd_bringup(nfbs, pclk_hz, &what);
     if (err == ESP_ERR_NO_MEM) {
         mp_raise_msg_varg(&mp_type_MemoryError, MP_ERROR_TEXT("moy_lcd: %s"), what);
     }
@@ -823,12 +827,12 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_lcd_nfbs_obj, moy_lcd_nfbs);
 // the feeder (a frame) and a drained VM (a command, a session) turn it.
 static void moy_lcd_dc_pad(bool card) {
     if (card) {
-        gpio_set_direction(MOY_LCD_PIN_DC, GPIO_MODE_INPUT);
-        esp_rom_gpio_connect_in_signal(MOY_LCD_PIN_DC,
+        gpio_set_direction(s_dc, GPIO_MODE_INPUT);
+        esp_rom_gpio_connect_in_signal(s_dc,
                                        spi_periph_signal[MOY_LCD_SPI_HOST].spiq_in, false);
     } else {
-        gpio_set_direction(MOY_LCD_PIN_DC, GPIO_MODE_OUTPUT);
-        esp_rom_gpio_connect_out_signal(MOY_LCD_PIN_DC, SIG_GPIO_OUT_IDX, false, false);
+        gpio_set_direction(s_dc, GPIO_MODE_OUTPUT);
+        esp_rom_gpio_connect_out_signal(s_dc, SIG_GPIO_OUT_IDX, false, false);
     }
 }
 #define MOY_LCD_DC_PAD(card) moy_lcd_dc_pad(card)
@@ -1544,7 +1548,6 @@ static const mp_rom_map_elem_t moy_lcd_module_globals_table[] = {
     // same reason; nothing downstream should byte-swap again.
     { MP_ROM_QSTR(MP_QSTR_BYTE_SWAP),  MP_ROM_TRUE },
     { MP_ROM_QSTR(MP_QSTR_SPI_HOST),   MP_ROM_INT(MOY_LCD_SPI_HOST) },
-    { MP_ROM_QSTR(MP_QSTR_SD_CS),      MP_ROM_INT(MOY_HW_SPI2_SD_CS) },
 };
 static MP_DEFINE_CONST_DICT(moy_lcd_module_globals, moy_lcd_module_globals_table);
 

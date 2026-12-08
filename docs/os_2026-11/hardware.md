@@ -25,10 +25,13 @@ a per-chip GPIO list (`CHIP_GPIO`) that names the strapping, flash, PSRAM
 and USB pads, none of which a `lease` row may hold; every `class` row names a
 device API (`DEVICE_APIS`), and where that API has a module the image stages
 it; every `os` and `never` row has a `why`. `tests/test_board_toml.py`
-holds each board to it. The table reaches the C as defines
-(`board_config.hw_defines`, staged into the board's build): `MOY_API_<API>`
-for each API a class row names and `MOY_HW_<ROW>_<PIN>` for each named pin,
-which the device APIs' drivers are built from. This is the Zero's pin allowlist
+holds each board to it. The table reaches the C two ways. As defines
+(`board_config.hw_defines`, staged into the board's build), which decide what
+is compiled in: `MOY_API_<API>` for each API a class row names and
+`MOY_HAS_<ROW>_<PIN>` for each named pin. And as the board's profile
+(`native/moy_kernel/moy_board.h`, generated into the image beside the
+`[profile]` tables), which the drivers read their pins from at boot:
+`moy_board_pin(row, pin)`, -1 for a pin the board does not have. This is the Zero's pin allowlist
 generalised (`firmware/web_runner/gpio_link.py`: "the allowlist is the
 security model").
 

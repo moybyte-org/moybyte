@@ -364,9 +364,9 @@ def test_the_keyboard_boots_in_ascii_and_the_bus_caps_a_stretch():
     fake = _Kbd([b"\x00"])
     drv = mi.KbdDriver(mi.InputTable(), fake)
     assert drv.available and not drv.raw_mode and fake.writes == []
-    header = (ROOT / "firmware" / "lilygo_t_deck_plus_mainline" / "boards"
-              / "MOYBYTE_TDECK" / "mpconfigboard.h").read_text()
-    assert "#define MOY_BUS_I2C_STRETCH_US              (5000)" in header
+    from tools import board_config
+    prof = board_config.profile(str(ROOT / "firmware" / "lilygo_t_deck_plus_mainline"))
+    assert prof["bus"]["stretch_us"] == 5000
 
 
 # -- the GT911 on the input task ---------------------------------------------------

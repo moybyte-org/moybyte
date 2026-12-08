@@ -330,6 +330,48 @@ baud = 115200
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the AXP2101 (0x34), the AW9523 (0x58), the FT6336U (0x38),
+# the Faces Gamepad3 (0x08, through the Faces Bottom3's M-Bus), the AW88298
+# (0x36), the ES7210 (0x40) and the BM8563 (0x51).
+[profile.bus]
+port = 0
+hz = 400000
+
+# The ILI9342C on the `spi2` row (native/moy_lcd), at M5GFX's 40 MHz write
+# clock: a faster one shows black.
+[profile.panel]
+pclk_hz = 40000000
+
+# The speaker (native/moy_audio/moy_aud_out.c): the AW88298 amplifier on I2S0
+# and the `speaker` row's pins (MCLK the ES7210 microphone codec clocks from
+# too), set up over the bus; its rail is the AXP2101's ALDO1 and its enable the
+# AW9523's P0.2 (native/moy_cores3). The AW88298's PLL locks on BCK and loses
+# the lock on a fractional MCLK divider's jitter (SYSST's PLLS flickering, no
+# sound), so the divider is whole: 160 MHz / 28 at 256 fs, 22,321 Hz mono.
+[profile.speaker]
+codec = "aw88298"
+i2s = 0
+rate = 22050
+mclk_whole = true
+
+# The FT6336U (native/moy_input/moy_input_task.c), which reports in the
+# panel's own landscape coordinates. Its INT reaches the S3 only through the
+# AW9523's INTN, so its reads are not gated.
+[profile.touch]
+kind = "ft6x36"
+swap = false
+flip_x = false
+flip_y = false
+raw_w = 320
+raw_h = 240
+
+# ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
 # in exactly one row. The pins are M5Stack's: the CoreS3 page and schematic,
 # M5GFX's board data (src/board_detect/m5/generated/esp32s3_board_data.hpp,

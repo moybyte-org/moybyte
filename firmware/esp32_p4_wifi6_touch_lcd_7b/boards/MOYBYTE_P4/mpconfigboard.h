@@ -27,10 +27,6 @@
 
 #define MICROPY_HW_ENABLE_SDCARD            (1)
 
-// The TF card's power (native/moy_sd/moy_sd.h; its SDMMC slot 0 pins are
-// board.toml's `sdmmc0` row): LDO channel 4, which PMU_EXT_LDO_P1_0P2A owns.
-#define MOY_SD_MMC_LDO_REG                  (0x501151D8u)
-
 // exFAT in FatFS (lib/oofatfs, whose ffconf.h reads this define; ESP32 ports
 // leave it off). A card over 32 GB ships exFAT, and without it a read-only
 // vfs.mount of one fails with ENODEV: the TF slot is the console's cart store
@@ -112,7 +108,7 @@
 #define MOY_WASM_POOL_BYTES                 (320 * 1024)
 
 // The kernel's recovery floor (native/moy_kernel): moy_dsi's entry points, the
-// 1024x600 DPI framebuffer. Its input is the GT911 touch below (MOY_INPUT_TOUCH_*).
+// 1024x600 DPI framebuffer. Its input is the GT911 touch below (board.toml's [profile.touch]).
 #define MOY_KERNEL_PANEL(fn)                moy_dsi_k##fn
 #define MOY_KERNEL_PANEL_W                  (1024)
 #define MOY_KERNEL_PANEL_H                  (600)
@@ -128,21 +124,11 @@
 // boot's internal low water below the one it reaches without them.
 #define MOY_BOOT_PLAY_BAND_ROWS             (12)
 
-// The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
-// board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the GT911 touch
-// and the ES8311/ES7210 codecs.
-#define MOY_BUS_I2C_PORT                    (0)
-#define MOY_BUS_I2C_HZ                      (400000)
-
-// The speaker (native/moy_audio/moy_aud_out.c, #82): the ES8311 codec on the
-// bus above, clocked from MCLK, and its power amplifier's enable, on the pins
-// of board.toml's `speaker` row (MOY_HW_SPEAKER_*).
-#define MOY_AUDIO_CODEC_ES8311              (1)
-// 44.1 kHz stereo out (docs/os_2026-11/hardware.md section 3): the mix,
+// Stereo out at the profile's 44.1 kHz (board.toml [profile.speaker], the
+// codec and the rate; docs/os_2026-11/hardware.md section 3): the mix,
 // 22,050 Hz mono as on every board, upsampled 2x by the feeder, the streams
 // added after it. The ES8311 is a mono DAC that reads one slot, so the two
 // channels reach it as their mean.
-#define MOY_AUDIO_RATE                      (44100)
 #define MOY_AUDIO_STEREO                    (1)
 #define MOY_AUDIO_DAC_MONO                  (1)
 // The feeder on core 0, off the VM's: its stereo stage on core 1 cost a heavy
@@ -154,23 +140,6 @@
 #define MOY_INPUT_BLE                       (1)
 #define MOY_INPUT_BLE_HOSTED                (1)     // the C6 over ESP-Hosted
 #define MOY_INPUT_BLE_LINKS                 (3)     // the C6 controller's links: IDF's default CONFIG_BT_LE_MAX_CONNECTIONS, kept by c6_slave/
-
-// Input's touch (native/moy_input/moy_input_task.c): the GT911 at 0x5D,
-// self-configured for the 1024x600 panel (INT and RST not wired), its status
-// cleared before the point is read; the panel is mounted 180 degrees.
-#define MOY_INPUT_TOUCH_KIND                (1)     // MOY_TOUCH_GT911
-#define MOY_INPUT_TOUCH_ADDR                (0x5D)
-#define MOY_INPUT_TOUCH_CLEAR_FIRST         (1)
-#define MOY_INPUT_TOUCH_SWAP                (0)
-#define MOY_INPUT_TOUCH_FLIP_X              (1)
-#define MOY_INPUT_TOUCH_FLIP_Y              (1)
-// Palm rejection (moy_touch.h's PALM REJECTION), in the GT911's size unit
-// from the owner's presses (2026-12-05, `tools/board.py p4 touches`):
-// every sample of a fingertip read 26-67 and of a flat palm 86-221, so LARGE
-// sits between. No stylus was measured, so no SMALL.
-#define MOY_INPUT_TOUCH_SMALL               (0)
-#define MOY_INPUT_TOUCH_LARGE               (80)
-#define MOY_INPUT_TOUCH_NEAR                (60)    // px: about 9 mm of this glass
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run. A window's buffer is

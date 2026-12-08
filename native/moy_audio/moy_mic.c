@@ -16,7 +16,7 @@
 #include "py/mpconfig.h"        // the board's MOY_AUDIO_* (mpconfigboard.h)
 #endif
 
-#if MOY_ON_BOARD && defined(MOY_API_MIC) && defined(MOY_HW_MIC_DIN)
+#if MOY_ON_BOARD && defined(MOY_API_MIC) && defined(MOY_HAS_MIC_DIN)
 #define MIC_BOARD 1
 #include "driver/i2s_std.h"
 #include "driver/i2s_pdm.h"
@@ -24,24 +24,24 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+#include "moy_board.h"
 #include "moy_bus.h"
-#ifndef MOY_AUDIO_RATE
-#define MOY_AUDIO_RATE 22050
-#endif
-#if defined(MOY_HW_MIC_SCK)
+#if defined(MOY_HAS_MIC_SCK)
 #define MIC_OWN_CHANNEL 1       // the T-Deck's: its own pins, I2S1 as master
 #elif defined(MOY_MIC_PDM)
-// A PDM microphone on a clock and a data pin (MOY_HW_MIC_CLK, _DIN), read by
+// A PDM microphone on a clock and a data pin (the mic row's clk and din), read by
 // I2S0's PDM receiver (the only one with the filter) as 16-bit mono PCM at
 // MOY_MIC_RATE. No codec, no bus, and the speaker's channel is on another
-// controller (MOY_AUDIO_I2S_NUM).
+// controller (the profile's speaker i2s).
 #define MIC_OWN_CHANNEL 1
 #define MIC_PDM 1
 #endif
 #ifdef MOY_MIC_RATE
 #define MIC_RATE MOY_MIC_RATE
 #else
-#define MIC_RATE MOY_AUDIO_RATE
+// The speaker's rate (the profile's): the mic shares its clocks or runs beside
+// it at it.
+#define MIC_RATE moy_board()->speaker.rate
 #endif
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 #define LOCK() portENTER_CRITICAL(&s_mux)
@@ -174,8 +174,8 @@ static int chan_open(void) {
         .slot_cfg = I2S_PDM_RX_SLOT_PCM_FMT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
                                                            I2S_SLOT_MODE_MONO),
         .gpio_cfg = {
-            .clk = (gpio_num_t)MOY_HW_MIC_CLK,
-            .din = (gpio_num_t)MOY_HW_MIC_DIN,
+            .clk = (gpio_num_t)moy_board_pin("mic", "clk"),
+            .din = (gpio_num_t)moy_board_pin("mic", "din"),
         },
     };
     if (i2s_channel_init_pdm_rx_mode(M->rx, &pc) != ESP_OK || i2s_channel_enable(M->rx) != ESP_OK) {
@@ -190,11 +190,11 @@ static int chan_open(void) {
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
                                                         I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {
-            .mclk = (gpio_num_t)MOY_HW_MIC_MCLK,
-            .bclk = (gpio_num_t)MOY_HW_MIC_SCK,
-            .ws = (gpio_num_t)MOY_HW_MIC_LRCK,
+            .mclk = (gpio_num_t)moy_board_pin("mic", "mclk"),
+            .bclk = (gpio_num_t)moy_board_pin("mic", "sck"),
+            .ws = (gpio_num_t)moy_board_pin("mic", "lrck"),
             .dout = I2S_GPIO_UNUSED,
-            .din = (gpio_num_t)MOY_HW_MIC_DIN,
+            .din = (gpio_num_t)moy_board_pin("mic", "din"),
         },
     };
     sc.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;

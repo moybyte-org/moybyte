@@ -108,7 +108,7 @@
 
 // The kernel's recovery floor (native/moy_kernel): moy_axs's entry points, its
 // landscape 480x320 framebuffer in wire order (the module turns the bands onto
-// the portrait glass). Its input is the AXS15231's touch below (MOY_INPUT_TOUCH_*),
+// the portrait glass). Its input is the AXS15231's touch below (board.toml's [profile.touch]),
 // brought up by the floor on the kernel's bus.
 #define MOY_KERNEL_PANEL(fn)                moy_axs_k##fn
 #define MOY_KERNEL_PANEL_W                  (480)
@@ -129,26 +129,10 @@
 // for every run.
 #define MOY_VM_STOP                         (1)
 
-// The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
-// board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the AXS15231 touch.
-#define MOY_BUS_I2C_PORT                    (0)
-#define MOY_BUS_I2C_HZ                      (400000)
-
 // Input's BLE HID keyboard (native/moy_input/moy_ble_task.c): the kernel's
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MICROPY_PY_BLUETOOTH                (0)
-
-// Input's touch (native/moy_input/moy_input_task.c): the AXS15231B bridge at
-// 0x3B, portrait-native, mapped onto the landscape console (moy_axs rot 0:
-// swap, then flip x), extrapolated through its lift window with a 90 ms hold.
-#define MOY_INPUT_TOUCH_KIND                (3)     // MOY_TOUCH_AXS
-#define MOY_INPUT_TOUCH_ADDR                (0x3B)
-#define MOY_INPUT_TOUCH_SWAP                (1)
-#define MOY_INPUT_TOUCH_FLIP_X              (1)
-#define MOY_INPUT_TOUCH_FLIP_Y              (0)
-#define MOY_INPUT_TOUCH_EXTRAPOLATE         (1)
-#define MOY_INPUT_TOUCH_HOLD_MS             (90)
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run, inside the kernel's 1 MiB

@@ -31,7 +31,7 @@
 
 
 // The card on the panel's bus (the T-Deck): each transfer in a band gap.
-#if defined(MOY_HW_SPI2_SD_CS)
+#if defined(MOY_HAS_SPI2_SD_CS)
 #include "moy_flush.h"
 #define gate_take() moy_flush_gate_take()
 #define gate_give() moy_flush_gate_give()

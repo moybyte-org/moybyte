@@ -1,7 +1,8 @@
 // moy_codec_es8311: the ES8311 codec both P4 boards carry, on the kernel's I2C
 // bus at 0x18 (native/moy_kernel/moy_bus.h), as an I2S slave clocked from the
 // channel's MCLK at 256 x the rate, DAC on, ADC idle. A board takes it with
-// MOY_AUDIO_CODEC_ES8311 in mpconfigboard.h (native/moy_audio/moy_aud_out.c).
+// its profile's speaker codec, es8311 (board.toml [profile.speaker],
+// native/moy_audio/moy_aud_out.c).
 
 #ifndef MOY_CODEC_ES8311_H
 #define MOY_CODEC_ES8311_H

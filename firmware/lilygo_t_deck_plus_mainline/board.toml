@@ -417,6 +417,46 @@ ball_coast = 0
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the keyboard (0x55) and the GT911 touch.
+[profile.bus]
+port = 0
+hz = 400000
+# The C3 keyboard clock-stretches for tens of milliseconds (#69): a stretch
+# past this many microseconds fails the read, which the keyboard's driver holds
+# over as one stale frame.
+stretch_us = 5000
+
+# The ST7789 on the `spi2` row (native/moy_lcd), at the S3 SPI master's 80 MHz
+# write clock.
+[profile.panel]
+pclk_hz = 80000000
+
+# The speaker (native/moy_audio/moy_aud_out.c): the MAX98357 amp on I2S0 and
+# the `speaker` row's pins, behind the board power gate (GPIO 10, driven at
+# boot), 22,050 Hz mono.
+[profile.speaker]
+i2s = 0
+rate = 22050
+
+# The GT911 (native/moy_input/moy_input_task.c): y then x, its INT line (the
+# `i2c0` row's touch_int) gating the reads (#74); its Y runs opposite the
+# screen.
+[profile.touch]
+kind = "gt911"
+yx = true
+swap = false
+flip_x = false
+flip_y = true
+raw_w = 320
+raw_h = 240
+
+# ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
 # in exactly one row -- `os` (the OS drives it for itself), `class` (the OS
 # drives it and exposes the device API it names), `lease` (handed raw to one
