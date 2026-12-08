@@ -31,6 +31,10 @@ def _frozen_text():
     return _level_text().replace("API_FROZEN = False\n", "API_FROZEN = True\n")
 
 
+def _unfrozen_text():
+    return _level_text().replace("API_FROZEN = True\n", "API_FROZEN = False\n")
+
+
 def _tables_with(name, value):
     return [[n, value if n == name else t] for n, t in api_level.tables()]
 
@@ -59,9 +63,9 @@ def test_a_table_that_changes_without_a_bump_is_red_once_frozen_and_names_the_fi
 
 
 def test_unfrozen_a_table_change_re_pins_without_a_bump_and_a_stale_pin_fails_the_check():
-    text = _level_text()
-    assert api_level.frozen(text) is moy_store_base.API_FROZEN is False
-    assert api_level.frozen(_frozen_text()) is True
+    text = _unfrozen_text()
+    assert api_level.frozen(_level_text()) is moy_store_base.API_FROZEN is True
+    assert api_level.frozen(text) is False
     calls = api_level.os_calls_table()
     calls["rows"] = calls["rows"] + [{"name": "moybyte.new_verb", "in": [], "ret": "int"}]
     fp = api_level.fingerprint(_tables_with("os_calls", calls))
@@ -97,6 +101,29 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     doc["rows"][0]["server"] = "shell"
     same = api_level.os_calls_table(json.dumps(doc))
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
+
+
+def test_the_api_is_frozen_at_level_2_the_image_verbs():
+    """Level 1 is the API before the image verbs; level 2 adds them, and
+    the game table holds them, so neither moves without a bump."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (2, True)
+    game = api_level.game_table()
+    assert game["image_draws"] == ["spr", "sspr"]
+    assert ["image_sspr", "(iiiiiiiiiii)"] in game["extensions"]["moybyte.images"]
+    before = dict(game, image_draws=[], extensions=dict(game["extensions"], **{
+        "moybyte.images": [r for r in game["extensions"]["moybyte.images"] if r[0] != "image_sspr"]}))
+    fp = api_level.fingerprint(_tables_with("game", before))
+    assert fp != api_level.fingerprint()
+    assert "bump the API level" in api_level.check(_level_text(), fp)
+
+
+def test_the_game_table_reads_every_compiled_extension_row():
+    header = """static const NativeSymbol MX_IMAGES[] = {
+    { "image", (void *)mx_image, "(*~)i", NULL },
+    { "image_sspr", (void *)mx_image_sspr, "(iiiiiiiiiii)", NULL },
+};"""
+    assert api_level.game_table(header)["extensions"] == {
+        "moybyte.images": [["image", "(*~)i"], ["image_sspr", "(iiiiiiiiiii)"]]}
 
 
 def _uitree_doc():
@@ -147,7 +174,7 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
 
 def test_the_tables_are_the_ones_the_level_names():
     names = [n for n, _ in api_level.TABLES]
-    assert names == ["os_calls", "manifest", "format", "uitree"]
+    assert names == ["os_calls", "manifest", "format", "uitree", "game"]
     assert api_level.manifest_table() == sorted(moy_store_base.VENDOR_FIELDS)
     assert api_level.format_table() == player_fit.FORMAT_LEVEL
     assert "api" in moy_store_base.VENDOR_FIELDS

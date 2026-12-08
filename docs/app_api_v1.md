@@ -233,14 +233,20 @@ compiled and WASI imports, the ELF table), a manifest field
 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), or the UI tree's contract
 (`native/moy_uitree/contract.json`, §3: a kind, prop, word, verb, role,
 `takes=` value, retired name or error code, and whether each is built; its
-prose is left out). `tools/api_level.py` pins a
+prose is left out), or the game verbs Moybyte adds to moy-spec's (the cart
+verbs' names, a layer's methods, the verbs that also draw an Image and each
+`moybyte.*` extension a compiled cart imports, `tools/api_level.py`'s
+`game_table`). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
-The level is 1, and until the API is frozen at the first public release
-(`API_FROZEN` beside it) the fingerprint is re-pinned freely without a bump;
-from then on every change bumps the level and the API is add-only.
+The API is frozen (`API_FROZEN` beside the level; owner, 2026-12-08): every
+change bumps the level, and the API is add-only. Level 1 is the API as it was
+before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
+given as their first argument, on the screen and on a layer
+(`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`. A console
+built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
 that has everything it uses; a cart that names none needs the lowest, 1. A

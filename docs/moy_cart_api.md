@@ -164,7 +164,9 @@ The few Lua-specific notes:
   on the screen or a layer: `spr(img, x, y)` places it whole, and
   `sspr(img, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` keys, flips,
   scales or cuts a region from it (see Sprites below). `spr(img, ...)` with
-  more than `x, y` is an error.
+  more than `x, y` is an error. Drawing an Image with `spr` or `sspr` is
+  console API level 2: a cart that does names `"moybyte": {"api": 2}`
+  (`docs/app_api_v1.md`, "The API level").
 - Anything the document calls a **list** is a 1-based Lua **sequence**: walk it
   with `for _, a in ipairs(scene()) do … end` and size it with `#`. Anything it
   calls a **row** (a scene actor) is a Lua **table** with the same field names —

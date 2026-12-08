@@ -108,6 +108,26 @@ def uitree_table(text=None):
     }
 
 
+WASM_EXT = os.path.join(ROOT, "native", "moycore", "moycore_wasm_ext.h")
+_EXT_TABLE = re.compile(r"static const NativeSymbol MX_(\w+)\[\] = \{(.*?)\};", re.S)
+_EXT_ROW = re.compile(r'\{ "(\w+)", \(void \*\)\w+, "([^"]*)", NULL \}')
+
+
+def game_table(header=None):
+    """The game verbs Moybyte adds to moy-spec's: every cart verb's name
+    (cart_verbs.CART_VERBS), a layer's methods (lua_ext.LAYER_VERBS), the
+    verbs that also draw an Image (cart_verbs.IMAGE_DRAWS), and each
+    moybyte.* extension a compiled cart imports, its rows' names and
+    signatures (native/moycore/moycore_wasm_ext.h)."""
+    from runtime.cart_verbs import CART_VERBS, IMAGE_DRAWS
+    from runtime.lua_ext import LAYER_VERBS
+    exts = {}
+    for name, body in _EXT_TABLE.findall(_read(WASM_EXT) if header is None else header):
+        exts["moybyte." + name.lower()] = sorted(list(r) for r in _EXT_ROW.findall(body))
+    return {"verbs": sorted(CART_VERBS), "layer_verbs": sorted(LAYER_VERBS),
+            "image_draws": sorted(IMAGE_DRAWS), "extensions": exts}
+
+
 # The public tables, by name, in the fingerprint's order. A new app-facing
 # table joins here.
 TABLES = (
@@ -115,6 +135,7 @@ TABLES = (
     ("manifest", manifest_table),
     ("format", format_table),
     ("uitree", uitree_table),
+    ("game", game_table),
 )
 
 
