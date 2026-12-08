@@ -62,8 +62,9 @@ from moy_fs import _read_bytes, _write_bytes
 
 MAIN = "main.mpy"
 LAYOUT = 1                          # the trailer's flags: main defines a top-level _layout
-SAVED = 2                           # ...a console compiled and saved it, and the top
-TAG_SHIFT = 16                      # 16 bits are its firmware's tag (moy_code.build)
+SAVED = 2                           # ...a console compiled and saved it: the 4 bytes
+TAG_BYTES = 4                       # before the trailer are its firmware's tag (moy_code.build)
+TRAILER = 16                        # the trailer's bytes, the file's last
 LIB = "lib"                         # a cart's modules: lib/*.mpy
 MPY_MAX = 512 * 1024                # the most a cart's main may read into RAM
 
@@ -159,11 +160,12 @@ def save_copy(cart, src, text=None):
     raw = src.encode()
     layout = src.startswith("def _layout(") or "\ndef _layout(" in src
     try:
-        flags = (LAYOUT if layout else 0) | SAVED | (_tag() << TAG_SHIFT)
+        flags = (LAYOUT if layout else 0) | SAVED
+        tag = struct.pack("<I", _tag())
         body = _code.compile(text if text is not None else src)
         _write_bytes(cart["path"] + "/" + main[:-3] + ".mpy",
-                     body + struct.pack("<III", len(raw), _crc32(raw) & 0xFFFFFFFF,
-                                        flags) + b"MOYS")
+                     body + tag + struct.pack("<III", len(raw), _crc32(raw) & 0xFFFFFFFF,
+                                              flags) + b"MOYS")
     except Exception as exc:  # noqa: BLE001 -- the source path runs instead
         print("Moybyte code: %s not saved: %r" % (cart.get("id") or main, exc))
         return False
@@ -174,11 +176,26 @@ def save_copy(cart, src, text=None):
 
 
 def _tag():
-    """This firmware's 16-bit tag for the copies it saves: its mp_fun_table's
+    """This firmware's 32-bit tag for the copies it saves: its mp_fun_table's
     crc (`moy_code.build`), which a saved copy's machine code calls by index.
     None where this console cannot name it."""
     build = getattr(_code, "build", None)
-    return None if build is None else build() & 0xFFFF
+    return None if build is None else build() & 0xFFFFFFFF
+
+
+def _saved_tag(cart):
+    """The firmware tag a saved copy carries: the 4 bytes before its
+    trailer (MicroPython's loader stops at the module's end and reads
+    neither), or None where they do not read."""
+    try:
+        with open(cart["path"] + "/" + cart["mpy"], "rb") as f:
+            f.seek(-(TRAILER + TAG_BYTES), 2)
+            b = f.read(TAG_BYTES)
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    if len(b) != TAG_BYTES:
+        return None
+    return b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24
 
 
 def current(cart):
@@ -193,7 +210,7 @@ def current(cart):
     if not cart.get("mpy") or not flags & SAVED:
         return True
     tag = _tag()
-    if tag is not None and flags >> TAG_SHIFT == tag:
+    if tag is not None and _saved_tag(cart) == tag:
         return True
     drop_copy(cart)
     return False

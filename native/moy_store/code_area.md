@@ -227,8 +227,9 @@ on code compiled in RAM alone, and the option costs the image 2,288 B. The
 option also makes the native emitter's code position-independent (its qstrs
 through the module's table), on every compile. A saved copy's machine code
 calls its firmware's `mp_fun_table` by index, which Moybyte's MicroPython
-patches extend, so its trailer's flags carry `MOY_MPY_SAVED` and the
-firmware's tag (`moy_code.build`, a crc of that table): a copy another image
+patches extend, so its trailer's flags carry `MOY_MPY_SAVED` and the 4
+bytes before the trailer the firmware's 32-bit tag (`moy_code.build`, a crc
+of that table; MicroPython's loader reads neither): a copy another image
 saved, after an update or in a store restored from another board, is
 dropped at its next run and saved again (`code_area.current`). A copy the
 loader refuses as another VM's ("incompatible .mpy", `py/persistentcode.c`,

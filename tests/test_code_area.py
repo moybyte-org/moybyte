@@ -806,8 +806,11 @@ def test_a_copy_saved_by_another_firmware_is_dropped(tmp_path, monkeypatch):
     assert code_area.save_copy(loaded, "x = 1\n")
     again = moy_carts.load(str(cart))
     assert again["mpy"] == "main.mpy" and again["mpy_flags"] & code_area.SAVED
+    raw = (cart / "main.mpy").read_bytes()
+    assert raw[-20:-16] == (0x5EED0001).to_bytes(4, "little")   # the whole 32-bit tag
+    assert raw[-4:] == b"MOYS" and not again["mpy_flags"] >> 16  # the flags hold no tag
     assert code_area.current(again)
-    fake.tag = 0x5EED0002                       # an image whose table moved
+    fake.tag = 0x6EED0001                       # an image whose table moved: the tag's high half
     stale = moy_carts.load(str(cart))
     assert stale["src"] is None                  # the load read no source for the copy
     assert not code_area.current(stale)

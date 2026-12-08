@@ -52,8 +52,9 @@ typedef struct {
 #define MOY_MPY_TRAILER 16u
 #define MOY_MPY_MAGIC "MOYS"
 #define MOY_MPY_LAYOUT 1u          // main defines a top-level _layout
-#define MOY_MPY_SAVED 2u           // a console compiled and saved it: the top
-                                   // 16 bits are its firmware's tag (moy_code.build)
+#define MOY_MPY_SAVED 2u           // a console compiled and saved it: the 4 bytes
+                                   // before the trailer are its firmware's 32-bit tag
+                                   // (moy_code.build, code_area.current)
 
 typedef int (*moy_load_fn)(void *ctx, const moy_cart_t *c);
 
